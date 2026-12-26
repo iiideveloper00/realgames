@@ -28,6 +28,7 @@ for i, (s, name) in enumerate(G):
         lost = [n for n in need if not (T / n).exists()]
         if lost or not 4 <= len(t["steps"]) <= 6: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
         for n in need: shutil.copy(T / n, d / n)
+        if "--hold-new" in sys.argv: t.pop("whatsnew", None)   # 線上版還沒換成新篇章時，先不打「新篇章」
     except Exception as ex:
         miss.append(f"{s}: {ex}")
         t = dict(META[s], name=name, minutes="5–10", steps=[], tips=[], notut=1); shutil.copy(P / "covers" / f"{s}.jpg", d / "cover.jpg")
