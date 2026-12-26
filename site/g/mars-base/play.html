@@ -1,14 +1,42 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#000"><title>火星基地｜線上玩</title>
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;font:15px system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
-#h{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9;padding:0 22px 14px;background:none;border:0;touch-action:manipulation;cursor:pointer}
-#h i{display:block;width:54px;height:7px;border-radius:0 0 8px 8px;background:#fff;opacity:.5;box-shadow:0 0 0 1px #0006}
-#m{position:fixed;top:0;left:50%;z-index:10;transform:translate(-50%,-110%);transition:transform .22s;display:flex;gap:6px;padding:8px;border-radius:0 0 18px 18px;background:#10151aee;border:1px solid #ffffff26;border-top:0}
-#m.on{transform:translate(-50%,0)}#m a,#m button{display:inline-flex;align-items:center;gap:7px;min-height:46px;padding:0 15px;border-radius:12px;border:0;background:#ffffff14;color:#fff;font:inherit;font-weight:700;text-decoration:none;white-space:nowrap;cursor:pointer}
-#m a.go{background:#ffb547;color:#1b1305}svg{width:19px;height:19px}</style></head><body>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#000"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>火星基地｜線上玩</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;font:15px system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0}svg{width:22px;height:22px;flex:none}button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:inherit;color:inherit;cursor:pointer}
+/* 遊玩中：左邊緣中間的常駐小把手（十款的搖桿在左下、資訊在上緣，這裡都沒有東西） */
+#h{position:fixed;left:0;top:50%;z-index:9;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:calc(34px + env(safe-area-inset-left));height:64px;padding:0 0 0 env(safe-area-inset-left);border:1px solid #ffffff40;border-left:0;border-radius:0 16px 16px 0;background:#10151acc;box-shadow:0 2px 10px #0008}
+#h svg{width:20px;height:20px;opacity:.95}
+/* 選單：畫面正中間三顆大按鈕 */
+#m{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;background:#000a}#m.on{display:flex}
+#m nav{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:18px;max-width:92vw}
+#m nav>*{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:108px;height:96px;border-radius:20px;border:1px solid #ffffff2e;background:#1a2229;font-weight:700;text-decoration:none}
+#m nav svg{width:30px;height:30px}#m nav .go{background:#ffb547;color:#1b1305;border-color:transparent}
+/* 開始前：怎麼玩＋一顆開始鍵（按下去同時進全螢幕） */
+#s{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:#0b0f12 url(cover.jpg) center/cover}
+#s::before{content:"";position:absolute;inset:0;background:linear-gradient(#060a0ccc,#060a0cf2)}#s>*{position:relative}
+#s header{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 4px calc(12px + env(safe-area-inset-left))}
+#s header a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:14px;background:#ffffff1a;font-weight:700;text-decoration:none}
+#s h1{margin:0;font-size:19px;letter-spacing:.06em}
+#st{flex:1;min-height:0;display:flex;gap:12px;overflow:auto;scroll-snap-type:both mandatory;-webkit-overflow-scrolling:touch;padding:8px calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));scrollbar-width:none}#st::-webkit-scrollbar{display:none}
+#st figure{flex:none;margin:0;scroll-snap-align:center;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:#141b21;border:1px solid #ffffff1f}
+#st img{display:block;width:100%;min-height:0;flex:1;object-fit:cover;background:#000}
+#st figcaption{display:flex;align-items:center;gap:10px;padding:9px 12px}
+#st b{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#ffb547;color:#1b1305;font-size:14px}
+#st strong{display:block;font-size:16px}#st small{display:block;opacity:.72;font-size:13px;line-height:1.35}
+#s footer{display:flex;justify-content:center;padding:6px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+#go{display:flex;align-items:center;justify-content:center;gap:10px;width:min(440px,100%);min-height:60px;border:0;border-radius:20px;background:#ffb547;color:#1b1305;font-size:21px;font-weight:800;letter-spacing:.12em;box-shadow:0 6px 24px #ffb54755}
+#go svg{width:26px;height:26px}
+@media (orientation:landscape){#st figure{height:100%;aspect-ratio:1.72}#s h1{font-size:17px}#go{min-height:52px}}
+@media (orientation:portrait){#st{flex-direction:column}#st figure{width:100%}#st img{flex:none;aspect-ratio:1280/592}}
+[hidden]{display:none!important}@media (prefers-reduced-motion:no-preference){#go{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{transform:scale(1.035)}}}</style></head><body>
 <iframe id="g" src="../../play/mars-base/index.html" allow="autoplay; fullscreen; gamepad; screen-wake-lock; accelerometer; gyroscope" allowfullscreen title="火星基地"></iframe>
-<button id="h" aria-label="選單"><i></i></button>
-<nav id="m"><a class="go" href="../../index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>主頁</a><a href="./index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18"/></svg>教學</a><button id="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>全螢幕</button></nav>
-<script>const m=document.getElementById('m'),g=document.getElementById('g');let t;const show=v=>{m.classList.toggle('on',v);clearTimeout(t);if(v)t=setTimeout(()=>show(false),3000)};
-document.getElementById('h').addEventListener('pointerup',()=>show(!m.classList.contains('on')));
-document.getElementById('f').addEventListener('pointerup',async()=>{try{document.fullscreenElement?await document.exitFullscreen():await document.documentElement.requestFullscreen({navigationUI:'hide'});await screen.orientation?.lock?.('landscape')}catch{}show(false)});
-g.addEventListener('load',()=>g.contentWindow.focus());show(true)</script></body></html>
+<button id="h" aria-label="選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg></button>
+<div id="m"><nav><a class="go" href="../../index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>主頁</a><button id="how"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18"/></svg>怎麼玩</button><button id="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>全螢幕</span></button><button id="x"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>繼續</button></nav></div>
+<section id="s"><header><a href="../../index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>主頁</a><h1>火星基地</h1></header><div id="st"></div><footer><button id="go"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg><span>開始</span></button></footer></section>
+<script>const $=i=>document.getElementById(i),g=$('g'),m=$('m'),s=$('s'),D=document,E=D.documentElement,steps=[{"img": "01.jpg", "t": "按開始", "d": "點一下就能玩，片頭可以略過"}, {"img": "02.jpg", "t": "走一走", "d": "左手推搖桿走路，右手滑動看四周"}, {"img": "03.jpg", "t": "蓋基地", "d": "走到定點，按右下角大按鈕放下"}, {"img": "04.jpg", "t": "修好氧氣", "d": "按住轉手輪，讓指針停在綠色裡"}, {"img": "05.jpg", "t": "開車探險", "d": "走到車邊上車，左手推搖桿就會開"}, {"img": "06.jpg", "t": "每天新任務", "d": "首頁右上角，每天一個新任務"}];
+$('st').innerHTML=steps.map((x,i)=>`<figure><img alt="" ${i>1?'loading="lazy"':''}><figcaption><b>${i+1}</b><span><strong>${x.t}</strong><small>${x.d}</small></span></figcaption></figure>`).join('');$('st').querySelectorAll('img').forEach((im,i)=>{im.src=steps[i].img});if(!steps.length)$('st').hidden=$('how').hidden=true;
+const canFs=!!(E.requestFullscreen&&D.fullscreenEnabled!==false),isFs=()=>!!D.fullscreenElement;if(!canFs)$('f').hidden=true;
+async function fs(on){try{if(on&&!isFs()&&canFs)await E.requestFullscreen({navigationUI:'hide'});if(!on&&isFs())await D.exitFullscreen()}catch(e){}try{if(on)await screen.orientation.lock('landscape')}catch(e){}}
+D.addEventListener('fullscreenchange',()=>{$('f').querySelector('span').textContent=isFs()?'離開全螢幕':'全螢幕'});
+const menu=v=>m.classList.toggle('on',v),back=()=>{menu(false);s.hidden=true;try{g.contentWindow.focus()}catch(e){}};
+$('go').onclick=()=>{fs(true);$('go').querySelector('span').textContent='繼續';back()};
+$('h').onclick=()=>menu(true);$('x').onclick=back;m.onclick=e=>{if(e.target===m)back()};
+$('how').onclick=()=>{menu(false);s.hidden=false};$('f').onclick=()=>{fs(!isFs());back()};</script></body></html>

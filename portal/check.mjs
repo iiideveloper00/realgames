@@ -17,6 +17,6 @@ await p.goto(U + `g/${one}/index.html`); await sleep(500); await shot('game_phon
 // 走一遍：主頁 → 卡片 → 線上玩 → 選單 → 主頁
 await vp(844, 390, 1); await p.goto(U + 'index.html'); await p.click(`a.main[href="g/${one}/index.html"]`); await sleep(600); const at1 = p.url(); await p.click('.cta .btn.go'); await sleep(6000); const at2 = p.url(); await shot('play_menu')
 const fr = p.frames().find((f) => f.url().includes(`/play/${one}/`)), inGame = fr ? await fr.evaluate(() => ({ canvas: !!document.querySelector('canvas'), game: typeof window.__game })).catch((e) => String(e)) : '沒有框架'
-await sleep(5000); await shot('play_running'); await p.click('#h'); await sleep(400); await p.click('#m a.go'); await sleep(600)
+const steps = await p.$$eval('#st figure', (x) => x.length); await shot('play_start'); await p.click('#go'); await sleep(5000); await shot('play_running'); await p.click('#h'); await sleep(400); await shot('play_menu2'); const menu = await p.$$eval('#m nav > *', (x) => x.filter((y) => !y.hidden).map((y) => y.textContent)); await p.click('#m a.go'); await sleep(600); console.log('開始前步驟圖', steps, '｜選單', menu.join(' '))
 console.log('流程', at1.replace(U, ''), '→', at2.replace(U, ''), '→', p.url().replace(U, ''), '｜框架內', JSON.stringify(inGame), '｜錯誤', [...new Set(errs)].slice(0, 6))
 await Promise.race([b.close(), sleep(3000)]); process.exit(bad || errs.length ? 1 : 0)
