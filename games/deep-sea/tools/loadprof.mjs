@@ -2,7 +2,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import puppeteer from 'puppeteer-core'
-const [dir = 'dist', cpu = '4', q = ''] = process.argv.slice(2), M = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.json': 'application/json' }
+const [dir = 'dist', cpu = '4', q = ''] = process.argv.slice(2), M = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.json': 'application/json', '.wasm': 'application/wasm', '.ktx2': 'image/ktx2', '.bin': 'application/octet-stream' }
 const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio'] })
 try {
   for (let run = 0; run < 2; run++) {

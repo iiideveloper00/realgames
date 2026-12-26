@@ -41,11 +41,13 @@ const SONAR = /* glsl */`
     gl_FragColor.rgb+=sc*(ring*.9+tr*(rim*.75+line*.16*LINEK))*uSonarK*exp(-sd*.007)*(.25+.75*smoothstep(4.,22.,dist));
   } }`
 
-let uid = 0
-export interface SeaOpt { add?: boolean; caustic?: boolean; vert?: string; vertPars?: string; frag?: string; fragPars?: string; uniforms?: Record<string, THREE.IUniform>; mapCode?: string; line?: number; emis?: string; key?: string }
+const MATTE = `#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
+ iblIrradiance += getIBLIrradiance( geometryNormal ); radiance += iblIrradiance * RECIPROCAL_PI;
+#endif`
+export interface SeaOpt { add?: boolean; /** 沙、石、珊瑚這種不反光的：不查環境反射，每個像素省下好幾次取樣 */ matte?: boolean; caustic?: boolean; vert?: string; vertPars?: string; frag?: string; fragPars?: string; uniforms?: Record<string, THREE.IUniform>; mapCode?: string; line?: number; emis?: string; key?: string }
 /** 把海水吸收、散射、焦散與聲納輪廓掛進任何內建材質 */
 export function sea<T extends THREE.Material>(m: T, o: SeaOpt = {}): T {
-  const caustic = o.caustic !== false && !o.add
+  const caustic = o.caustic !== false && !o.add; if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true /* 半透明雙面只畫一次 */
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, o.uniforms ?? {})
     s.vertexShader = s.vertexShader
@@ -65,6 +67,7 @@ export function sea<T extends THREE.Material>(m: T, o: SeaOpt = {}): T {
     if (caustic && f.includes('#include <lights_fragment_end>')) f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 wn=normalize(vSeaN); float dk=max(-vSeaP.y,0.); if(vSeaP.y<0. && uSunAt.g>.002){ vec2 q=vSeaP.xz-uSunDir.xz/uSunDir.y*.62*vSeaP.y; float c=seaCaus(q);
         reflectedLight.directDiffuse+=diffuseColor.rgb*uSunAt*(c*c*5.2)*max(dot(wn,uSunDir),0.)*exp(-dk*.028); } }`)
+    if (o.matte) f = f.replace('#include <lights_fragment_maps>', MATTE)
     f = f.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${o.frag ?? ''}${o.add ? '' : '\n      { float lit=(1.-smoothstep(14.,58.,-vSeaP.y))*step(vSeaP.y,.3)*step(vSeaP.x,500.)*step(uAbove,.5); gl_FragColor.rgb*=mix(vec3(1.),vec3(1.62,.92,.70),lit); } /* 淺水：近處的東西補回被海水吃掉的紅光，和青色的水分得開 */'}
       { vec3 sv=vSeaP-cameraPosition; float dist=length(sv); vec3 sdv=sv/max(dist,.001);
         if(seaUnder(sdv)){ vec3 T=exp(-uAbs*dist); ${o.add ? 'gl_FragColor.rgb*=T;' : 'gl_FragColor.rgb=gl_FragColor.rgb*T+seaWater(sdv,dist,2)*(1.-T);'} }
@@ -72,7 +75,7 @@ export function sea<T extends THREE.Material>(m: T, o: SeaOpt = {}): T {
       }`)
     s.fragmentShader = f
   }
-  const id = o.key ?? 'sea' + uid++
+  const id = [m.type, o.add ? 'a' : '', caustic ? 'c' : '', o.matte ? 'm' : '', o.line ?? 0, o.vert, o.vertPars, o.frag, o.fragPars, o.mapCode, o.emis].join('|') /* 內容一樣的材質共用同一支著色器 */
   m.customProgramCacheKey = () => id
   return m
 }
@@ -88,7 +91,7 @@ export function softSprite(n = 64) {
 
 // ───────── 波浪（CPU 與 GPU 用同一組參數） ─────────
 const W = [[0.10, 0.06, 0.34, 0.9], [-0.05, 0.16, 0.2, 1.25], [0.23, -0.11, 0.1, 1.7], [0.31, 0.27, 0.055, 2.3]]
-export const waveH = (x: number, z: number, t: number) => W.reduce((s, w) => s + w[2] * Math.sin(w[0] * x + w[1] * z + w[3] * t), 0)
+export const waveH = (x: number, z: number, t: number) => .34 * Math.sin(.10 * x + .06 * z + .9 * t) + .2 * Math.sin(-.05 * x + .16 * z + 1.25 * t) + .1 * Math.sin(.23 * x - .11 * z + 1.7 * t) + .055 * Math.sin(.31 * x + .27 * z + 2.3 * t)
 const WAVE_GLSL = `vec3 wave(vec2 p){ vec3 r=vec3(0.); float a; ${W.map((w) => `a=${w[0].toFixed(3)}*p.x+${w[1].toFixed(3)}*p.y+${w[3].toFixed(3)}*uTime; r+=vec3(${w[2].toFixed(3)}*sin(a),${(w[2] * w[0]).toFixed(4)}*cos(a),${(w[2] * w[1]).toFixed(4)}*cos(a));`).join(' ')} return r; }`
 const SKY_GLSL = `uniform sampler2D uSky; uniform vec3 uDay; vec3 skyCol(vec3 d){ d.y=max(d.y,.004); vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5, asin(clamp(d.y,-1.,1.))*.31830989+.5);
   vec3 c=texture2D(uSky,uv).rgb; c=c*c*1.15+c*.28; float s=max(dot(d,uSunDir),0.); c+=vec3(1.,.82,.55)*(pow(s,900.)*60.+pow(s,60.)*.55+pow(s,8.)*.16); return c*uDay; }`
@@ -177,7 +180,7 @@ export class Ocean {
   update(dt: number, cam: THREE.Camera, focus: THREE.Vector3, px: number) {
     const cp = cam.position; U.uTime.value += dt
     const wl = waveH(cp.x, cp.z, U.uTime.value), above = cp.y > wl; U.uAbove.value = above ? 1 : 0; U.uWL.value = wl; cam.getWorldDirection(U.uCamF.value)
-    const E = this.env, u = Math.max(0, -cp.y), e = [Math.exp(-KD.x * u), Math.exp(-KD.y * u), Math.exp(-KD.z * u)]; U.uDay.value.setRGB(...E.day); U.uAbs.value.set(.060, .027, .021).multiplyScalar(E.vis)
+    const E = this.env, u = Math.max(0, -cp.y), e = [Math.exp(-KD.x * u), Math.exp(-KD.y * u), Math.exp(-KD.z * u)]; U.uDay.value.setRGB(E.day[0], E.day[1], E.day[2]); U.uAbs.value.set(.060, .027, .021).multiplyScalar(E.vis)
     // 暮光帶之後再多壓一層，1000 公尺以下是真的全黑
     const dark = 1 - smooth(150, 330, u) * 0.96
     const da = 3.9 * dark * E.k, ck = E.caus * E.k; U.uAmb.value.setRGB(SCATTER.r * e[0] * da * E.tint[0], SCATTER.g * e[1] * da * E.tint[1], SCATTER.b * e[2] * da * E.tint[2])

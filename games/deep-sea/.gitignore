@@ -12,3 +12,5 @@ art_src/raw
 release/*.apk
 android/local.properties
 android/app/src/main/assets/public
+.phone
+tutorial/out

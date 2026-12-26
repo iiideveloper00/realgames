@@ -13,5 +13,8 @@ git -c safe.directory='*' rev-parse --short HEAD > dist/build.txt
 python tools/android_patch.py
 npx cap sync android
 cd android && ./gradlew assembleDebug --no-daemon
-cp app/build/outputs/apk/debug/app-debug.apk $R/release/deep-sea-debug.apk
+A=app/build/outputs/apk/debug/app-debug.apk
+# 裝進去的一定要是剛剛那一份網頁，不是就不要放進 release/
+for f in index.html build.txt; do cmp <(unzip -p $A assets/public/$f) "$R/dist/$f" || { echo "APK 裡的 $f 和 dist 不同，停止"; exit 1; }; done
+cp $A $R/release/deep-sea-debug.apk
 ls -la $R/release

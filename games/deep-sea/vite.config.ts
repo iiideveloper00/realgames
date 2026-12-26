@@ -2,5 +2,5 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 2000, assetsInlineLimit: 0 },
-  server: { watch: { ignored: ['**/android/**', '**/art_src/**', '**/shots/**', '**/dist/**', '**/release/**'] } },
+  server: { watch: { ignored: ['**/android/**', '**/art_src/**', '**/shots/**', '**/dist/**', '**/release/**', '**/.tmp/**', '**/.phone/**'] } },
 })

@@ -16,14 +16,15 @@ class Pool {
         #include <colorspace_fragment>
       }` })); this.pts.frustumCulled = false; this.pts.renderOrder = kind ? 7 : 8
   }
-  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, r: number, g = 0) { const i = this.i; this.i = (i + 1) % this.n; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.a.set([r, g, 0, size], i * 4); this.life[i * 2] = this.life[i * 2 + 1] = life; this.base[i] = r; this.sz[i] = size }
-  base = new Float32Array(1024); sz = new Float32Array(1024)
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, r: number, g = 0) { const i = this.i; this.i = (i + 1) % this.n; const j = i * 3, k = i * 4, P = this.p, W = this.v, A = this.a; P[j] = x; P[j + 1] = y; P[j + 2] = z; W[j] = vx; W[j + 1] = vy; W[j + 2] = vz; A[k] = r; A[k + 1] = g; A[k + 2] = 0; A[k + 3] = size; this.live = true; this.life[i * 2] = this.life[i * 2 + 1] = life; this.base[i] = r; this.sz[i] = size }
+  base = new Float32Array(1024); sz = new Float32Array(1024); /** 還有沒有活著的粒子；沒有就不算、不上傳、不畫 */ live = true
   update(dt: number) {
-    for (let i = 0; i < this.n; i++) { const j = i * 3; if (this.life[i * 2] <= 0) { this.a[i * 4] = this.a[i * 4 + 1] = 0; this.p[j + 1] = -9999; continue } this.life[i * 2] -= dt; const k = this.life[i * 2] / this.life[i * 2 + 1]
+    if (!this.live) return; let any = false, lo = 1e9, hi = -1 /* 活著的（和剛消失的）在哪一段：只傳那一段 */
+    for (let i = 0; i < this.n; i++) { const j = i * 3; if (this.life[i * 2] <= 0) { if (this.p[j + 1] !== -9999) { this.a[i * 4] = this.a[i * 4 + 1] = 0; this.p[j + 1] = -9999; if (i < lo) lo = i; hi = i } continue } any = true; if (i < lo) lo = i; hi = i; this.life[i * 2] -= dt; const k = this.life[i * 2] / this.life[i * 2 + 1]
       if (this.kind) { const d = Math.exp(-dt * .9); this.v[j] *= d; this.v[j + 1] *= d; this.v[j + 2] *= d; this.a[i * 4] = this.base[i] * Math.min(1, k * 1.4) * Math.min(1, (1 - k) * 8); this.a[i * 4 + 3] = this.sz[i] * (1 + (1 - k) * 2.6) }
       else { this.v[j] *= .98; this.v[j + 2] *= .98; if (this.a[i * 4 + 1] === 0) this.v[j + 1] += (2.6 - this.v[j + 1]) * dt * 2; this.a[i * 4] = this.base[i] * Math.min(1, k * 4); if (this.a[i * 4 + 1] > 0) this.a[i * 4 + 1] = k * k; this.p[j] += Math.sin(this.life[i * 2] * 9 + i) * dt * .35 }
       this.p[j] += this.v[j] * dt; this.p[j + 1] += this.v[j + 1] * dt; this.p[j + 2] += this.v[j + 2] * dt; if (this.p[j + 1] > -.2) this.life[i * 2] = 0 }
-    this.pts.geometry.attributes.position.needsUpdate = true; this.pts.geometry.attributes.a.needsUpdate = true
+    this.live = any; this.pts.visible = any; if (hi >= 0) for (const k of ['position', 'a']) { const A = this.pts.geometry.attributes[k] as THREE.BufferAttribute; A.addUpdateRange(lo * A.itemSize, (hi - lo + 1) * A.itemSize); A.needsUpdate = true }
   }
 }
 /** 遠方的光：沉船紀錄器的閃光、熱泉的暖光。隔著海水先看到一團光，靠近就淡掉 */
@@ -38,17 +39,17 @@ export class Halo {
       fragmentShader: 'varying vec3 vC; void main(){ float r=length(gl_PointCoord*2.-1.); if(r>1.) discard; float k=(exp(-r*r*4.6)-.01)*(1.-r*r)*.62; gl_FragColor=vec4(vC*k,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); this.pts.frustumCulled = false; this.pts.renderOrder = 9
   }
 }
-const R = () => Math.random() * 2 - 1
+const R = () => Math.random() * 2 - 1, O = V()
 export class Fx {
   bub: Pool; puff: Pool; group = new THREE.Group()
   constructor(tex: THREE.Texture, q: number) { this.bub = new Pool(Math.round(420 * q), 0, tex); this.puff = new Pool(Math.round(110 * q), 1, tex); this.group.add(this.puff.pts, this.bub.pts) }
-  bubbles(p: THREE.Vector3, n: number, spread = .3, size = .05, v = V()) { for (let i = 0; i < n; i++) this.bub.emit(p.x + R() * spread, p.y + R() * spread, p.z + R() * spread, v.x + R() * .8, v.y + Math.random() * 1.5, v.z + R() * .8, size * (.4 + Math.random() * 1.2), 1.6 + Math.random() * 2.4, .8) }
-  sparks(p: THREE.Vector3, n: number, spread: number, v = V()) { for (let i = 0; i < n; i++) this.bub.emit(p.x + R() * spread, p.y + R() * spread, p.z + R() * spread, v.x + R() * .7, v.y + R() * .7, v.z + R() * .7, .05 + Math.random() * .10, .8 + Math.random() * 1.2, .02, 1) }
+  bubbles(p: THREE.Vector3, n: number, spread = .3, size = .05, v = O) { for (let i = 0; i < n; i++) this.bub.emit(p.x + R() * spread, p.y + R() * spread, p.z + R() * spread, v.x + R() * .8, v.y + Math.random() * 1.5, v.z + R() * .8, size * (.4 + Math.random() * 1.2), 1.6 + Math.random() * 2.4, .8) }
+  sparks(p: THREE.Vector3, n: number, spread: number, v = O) { for (let i = 0; i < n; i++) this.bub.emit(p.x + R() * spread, p.y + R() * spread, p.z + R() * spread, v.x + R() * .7, v.y + R() * .7, v.z + R() * .7, .05 + Math.random() * .10, .8 + Math.random() * 1.2, .02, 1) }
   silt(p: THREE.Vector3, n: number, spread = .6, size = .9) { for (let i = 0; i < n; i++) this.puff.emit(p.x + R() * spread, p.y + Math.random() * spread * .6, p.z + R() * spread, R() * 1.2, Math.random() * 1.2, R() * 1.2, size * (.6 + Math.random() * .8), 2.4 + Math.random() * 2, .42, 1) }
   ink(p: THREE.Vector3, n: number) { for (let i = 0; i < n; i++) this.puff.emit(p.x + R() * 1.4, p.y + R() * 1.4, p.z + R() * 1.4, R() * 2.6, R() * 2, R() * 2.6, 1.5 + Math.random() * 1.6, 5 + Math.random() * 4, .8, .001) }
   /** 水刀：細長的一束氣泡 */
   jet(p: THREE.Vector3, d: THREE.Vector3, l: number) { for (let i = 0; i < 5; i++) { const k = Math.random() * l * .5, v = 11 + Math.random() * 5; this.bub.emit(p.x + d.x * k + R() * .04, p.y + d.y * k + R() * .04, p.z + d.z * k + R() * .04, d.x * v + R() * .7, d.y * v + R() * .7, d.z * v + R() * .7, .05 + Math.random() * .05, .16 + l * .035, .9) } }
-  clear() { this.bub.life.fill(0); this.puff.life.fill(0); this.update(0, 1) }
+  clear() { this.bub.life.fill(0); this.puff.life.fill(0); this.bub.live = this.puff.live = true; this.update(0, 1) }
   update(dt: number, px: number) { for (const k of [this.bub, this.puff]) { (k.pts.material as THREE.ShaderMaterial).uniforms.uPx.value = px; k.update(dt) } }
 }
 

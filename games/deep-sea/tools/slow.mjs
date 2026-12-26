@@ -5,7 +5,7 @@ import puppeteer from 'puppeteer-core'
 import { readFileSync, existsSync } from 'node:fs'
 import { extname, join } from 'node:path'
 const [dir = 'dist', N = '3', CPU = '4', SH = '1', TR = ''] = process.argv.slice(2), W = 640, H = 360, sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const M = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.m4a': 'audio/mp4', '.webmanifest': 'application/json' }
+const M = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.m4a': 'audio/mp4', '.webmanifest': 'application/json', '.wasm': 'application/wasm', '.ktx2': 'image/ktx2', '.bin': 'application/octet-stream' }
 for (let run = 0; run < +N; run++) {
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 120000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] })
   const p = await b.newPage(); await p.setViewport({ width: W, height: H, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true, isLandscape: true }); const c = await p.createCDPSession()

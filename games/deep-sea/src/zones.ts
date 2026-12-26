@@ -10,8 +10,8 @@ export interface Ball { p: V3; r: V3 }
 /** 到岩面的距離，負的表示在岩石裡 */
 export type Solid = (p: V3) => number
 const C = (h: number) => new THREE.Color(h), M4 = () => new THREE.Matrix4()
-const flat = (o: THREE.MeshStandardMaterialParameters, key: string, x: any = {}) => sea(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, ...o }), { key, ...x })
-const glow = (c: number, k = 1) => sea(new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) }), { key: 'glow', add: true })
+export const flat = (o: THREE.MeshStandardMaterialParameters, key: string, x: any = {}) => sea(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, ...o }), { key, ...x })
+export const glow = (c: number, k = 1) => sea(new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) }), { key: 'glow', add: true })
 const triplanar = (tex: string, s: number) => `vec3 tw=pow(abs(normalize(vSeaN)),vec3(4.)); tw/=tw.x+tw.y+tw.z; vec3 tp=vSeaP*${s.toFixed(3)}; vec3 tc=texture2D(${tex},tp.zy).rgb*tw.x+texture2D(${tex},tp.xz).rgb*tw.y+texture2D(${tex},tp.xy).rgb*tw.z;`
 
 // ───────── 礁緣海拱：鯨鯊會穿過去 ─────────
@@ -159,18 +159,18 @@ export class Sensors {
   constructor() {
     const g = merge([paint(new THREE.CapsuleGeometry(.24, .62, 6, 16), 0xe8edec), paint(xf(new THREE.CylinderGeometry(.262, .262, .22, 18), [0, .05, 0]), 0xf07a1a), paint(xf(new THREE.CylinderGeometry(.03, .03, .5, 6), [0, .8, 0]), 0x20282c), ...[0, 1, 2].map((i) => paint(xf(new THREE.BoxGeometry(.03, .34, .24), [Math.cos(i * 2.094) * .30, -.34, Math.sin(i * 2.094) * .30], [0, -i * 2.094 + 1.571, 0]), 0x20282c))])
     this.body = new THREE.InstancedMesh(g, flat({ roughness: .35 }, 'sens'), Sensors.MAX); this.led = new THREE.InstancedMesh(merge([xf(new THREE.SphereGeometry(.085, 10, 8), [0, 1.08, 0]), xf(new THREE.TorusGeometry(.268, .022, 6, 22), [0, .2, 0], [1.571, 0, 0])]), glow(0x5dffd0, 7), Sensors.MAX); this.body.frustumCulled = this.led.frustumCulled = false; this.body.count = this.led.count = 0; this.group.add(this.body, this.led) }
-  place(ps: V3[]) { this.list = ps.slice(0, Sensors.MAX).map((p, i) => ({ p, got: false, ph: i * 1.7 })); this.body.count = this.led.count = this.list.length; this.group.visible = ps.length > 0 }
+  /** 個頭：洋流裡飛得快，要大一點才看得到 */ sc = 1.15; place(ps: V3[], sc = 1.15) { this.sc = sc; this.list = ps.slice(0, Sensors.MAX).map((p, i) => ({ p, got: false, ph: i * 1.7 })); this.body.count = this.led.count = this.list.length; this.group.visible = ps.length > 0 }
   private m = M4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private s = V()
-  update(t: number) { if (!this.list.length) return; this.list.forEach((o, i) => { const k = o.got ? 0 : 1; this.e.set(Math.sin(t * .7 + o.ph) * .22, t * .3 + o.ph, Math.cos(t * .6 + o.ph) * .22); this.q.setFromEuler(this.e); this.s.setScalar(k * 1.15); this.m.compose(V(o.p.x, o.p.y + Math.sin(t * .9 + o.ph) * .18, o.p.z), this.q, this.s); this.body.setMatrixAt(i, this.m); if ((t * 1.1 + o.ph) % 1 > .5) this.m.scale(V(.001, .001, .001)); this.led.setMatrixAt(i, this.m) }); this.body.instanceMatrix.needsUpdate = this.led.instanceMatrix.needsUpdate = true }
+  update(t: number) { if (!this.list.length) return; this.list.forEach((o, i) => { const k = o.got ? 0 : 1; this.e.set(Math.sin(t * .7 + o.ph) * .22, t * .3 + o.ph, Math.cos(t * .6 + o.ph) * .22); this.q.setFromEuler(this.e); this.s.setScalar(k * this.sc); this.m.compose(V(o.p.x, o.p.y + Math.sin(t * .9 + o.ph) * .18, o.p.z), this.q, this.s); this.body.setMatrixAt(i, this.m); if ((t * 1.1 + o.ph) % 1 > .5) this.m.scale(V(.001, .001, .001)); this.led.setMatrixAt(i, this.m) }); this.body.instanceMatrix.needsUpdate = this.led.instanceMatrix.needsUpdate = true }
 }
 
 // ───────── 纜繩：簡單的質點繩 ─────────
 export class Rope {
   mesh: THREE.InstancedMesh; p: V3[]; o: V3[]; constructor(public n = 12, public len = 7, r = .045, col = 0xe8a030) { this.p = Array.from({ length: n + 1 }, () => V()); this.o = this.p.map((q) => q.clone()); this.mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(r, r, 1, 6), sea(new THREE.MeshStandardMaterial({ color: col, roughness: .7 }), { key: 'org' }), n); this.mesh.frustumCulled = false; this.mesh.visible = false }
   reset(a: V3, b: V3) { this.p.forEach((q, i) => { q.lerpVectors(a, b, i / this.n); this.o[i].copy(q) }) }
-  private m = M4(); private q = new THREE.Quaternion(); private d = V(); private u = V(0, 1, 0)
+  private m = M4(); private q = new THREE.Quaternion(); private d = V(); private s = V(); private u = V(0, 1, 0)
   update(dt: number, a: V3, b: V3) { if (!this.mesh.visible) return; const n = this.n, L = this.len / n; for (let i = 1; i < n; i++) { const p = this.p[i], o = this.o[i], d = this.d.subVectors(p, o).multiplyScalar(.94); o.copy(p); p.add(d); p.y -= .7 * dt * dt } for (let k = 0; k < 6; k++) { this.p[0].copy(a); this.p[n].copy(b); for (let i = 0; i < n; i++) { const d = this.d.subVectors(this.p[i + 1], this.p[i]), l = d.length() || 1e-4, e = (l - L) / l * .5; if (l < L) continue; if (i > 0) this.p[i].addScaledVector(d, e); if (i < n - 1) this.p[i + 1].addScaledVector(d, -e) } } this.p[0].copy(a); this.p[n].copy(b)
-    for (let i = 0; i < n; i++) { const d = this.d.subVectors(this.p[i + 1], this.p[i]), l = d.length() || 1e-4; this.q.setFromUnitVectors(this.u, d.multiplyScalar(1 / l)); this.m.compose(V().addVectors(this.p[i], this.p[i + 1]).multiplyScalar(.5), this.q, V(1, l * 1.03, 1)); this.mesh.setMatrixAt(i, this.m) } this.mesh.instanceMatrix.needsUpdate = true }
+    for (let i = 0; i < n; i++) { const d = this.d.subVectors(this.p[i + 1], this.p[i]), l = d.length() || 1e-4; this.q.setFromUnitVectors(this.u, d.multiplyScalar(1 / l)); this.m.compose(this.d.addVectors(this.p[i], this.p[i + 1]).multiplyScalar(.5), this.q, this.s.set(1, l * 1.03, 1)); this.mesh.setMatrixAt(i, this.m) } this.mesh.instanceMatrix.needsUpdate = true }
 }
 
 // ───────── 浮力箱：氣袋體積跟著水壓變 ─────────
