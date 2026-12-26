@@ -27,7 +27,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}svg{width:22px;hei
 @media (orientation:landscape){#st figure{height:100%;aspect-ratio:1.72}#s h1{font-size:17px}#go{min-height:52px}}
 @media (orientation:portrait){#st{flex-direction:column}#st figure{width:100%}#st img{flex:none;aspect-ratio:1280/592}}
 [hidden]{display:none!important}@media (prefers-reduced-motion:no-preference){#go{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{transform:scale(1.035)}}}</style></head><body>
-<iframe id="g" src="../../play/{slug}/index.html" allow="autoplay; gamepad; screen-wake-lock; accelerometer; gyroscope" title="{name}"></iframe>
+<iframe id="g" src="../../play/{slug}/index.html" allow="autoplay; gamepad; screen-wake-lock; accelerometer; gyroscope; fullscreen 'none'" title="{name}"></iframe>
 <button id="h" aria-label="選單">{ic_home}</button>
 <div id="m"><nav><a class="go" href="../../index.html">{ic_home}主頁</a><button id="how">{ic_book}怎麼玩</button><button id="f">{ic_full}<span>全螢幕</span></button><button id="x">{ic_play}繼續</button></nav></div>
 <section id="s"><header><a href="../../index.html">{ic_home}主頁</a><h1>{name}</h1></header><div id="st"></div><footer><button id="go">{ic_play}<span>開始</span></button></footer></section>
@@ -35,7 +35,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}svg{width:22px;hei
 $('st').innerHTML=steps.map((x,i)=>`<figure><img alt="" ${i>1?'loading="lazy"':''}><figcaption><b>${i+1}</b><span><strong>${x.t}</strong><small>${x.d}</small></span></figcaption></figure>`).join('');$('st').querySelectorAll('img').forEach((im,i)=>{im.src=steps[i].img});if(!steps.length)$('st').hidden=$('how').hidden=true;
 const canFs=!!(E.requestFullscreen&&D.fullscreenEnabled!==false),isFs=()=>!!D.fullscreenElement;if(!canFs)$('f').hidden=true;
 async function fs(on){try{if(on&&!isFs()&&canFs)await E.requestFullscreen({navigationUI:'hide'});if(!on&&isFs())await D.exitFullscreen()}catch(e){}try{if(on)await screen.orientation.lock('landscape')}catch(e){}}
-D.addEventListener('fullscreenchange',()=>{$('f').querySelector('span').textContent=isFs()?'離開全螢幕':'全螢幕'});
+D.addEventListener('fullscreenchange',()=>{if(D.fullscreenElement&&D.fullscreenElement!==E)D.exitFullscreen().catch(()=>{});$('f').querySelector('span').textContent=isFs()?'離開全螢幕':'全螢幕'});
 const menu=v=>m.classList.toggle('on',v),back=()=>{menu(false);s.hidden=true;try{g.contentWindow.focus()}catch(e){}};
 $('go').onclick=()=>{fs(true);$('go').querySelector('span').textContent='繼續';back()};
 $('h').onclick=()=>menu(true);$('x').onclick=back;m.onclick=e=>{if(e.target===m)back()};
