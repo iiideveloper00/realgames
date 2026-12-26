@@ -15,11 +15,17 @@ IC = dict(home='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
           full='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
           prev='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 8 12l6.5 7"/></svg>',
           next='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5 16 12l-6.5 7"/></svg>')
+SITE = opt("--site", "https://realgames-bay.vercel.app")   # 分享縮圖要用完整網址
 e = html.escape; miss = []; META = json.loads((P / "meta.json").read_text(encoding="utf-8"))
-def head(title, css, desc=""): return f'<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d1114"><title>{e(title)}</title><meta name="description" content="{e(desc)}"><link rel="stylesheet" href="{css}"></head><body>'
+def head(title, css, desc="", img="g/ant-empire/cover.jpg", url=""):
+    root = css.replace("assets/site.css", "")
+    return (f'<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d1114"><title>{e(title)}</title><meta name="description" content="{e(desc)}">'
+            f'<meta property="og:type" content="website"><meta property="og:locale" content="zh_TW"><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:image" content="{SITE}/{img}"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="720"><meta property="og:url" content="{SITE}/{url}">'
+            f'<link rel="manifest" href="{root}site.webmanifest"><link rel="icon" href="{root}icon.png"><link rel="apple-touch-icon" href="{root}icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="{css}"></head><body>')
 if OUT.exists(): shutil.rmtree(OUT)
 (OUT / "assets").mkdir(parents=True); shutil.copy(P / "src/site.css", OUT / "assets/site.css")
 games = []
+HOLD = {"deep-sea": {"順流滑行"}, "fire-rescue": {"把車拖出來"}, "mountain-rail": {"噴雪堆雪人"}}
 for i, (s, name) in enumerate(G):
     T = Path(opt("--tut")) / s if opt("--tut") and (Path(opt("--tut")) / s).exists() else R / s / "tutorial"; d = OUT / "g" / s; d.mkdir(parents=True)
     try:
@@ -28,7 +34,8 @@ for i, (s, name) in enumerate(G):
         lost = [n for n in need if not (T / n).exists()]
         if lost or not 4 <= len(t["steps"]) <= 6: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
         for n in need: shutil.copy(T / n, d / n)
-        if "--hold-new" in sys.argv: t.pop("whatsnew", None)   # 線上版還沒換成新篇章時，先不打「新篇章」
+        if "--hold-new" in sys.argv:   # 線上版還沒換成新篇章時：不打「新篇章」，教新篇章操作的那一步也先拿掉（玩家照著找不到按鈕）
+            t.pop("whatsnew", None); t["steps"] = [x for x in t["steps"] if x["t"] not in HOLD.get(s, ())]
     except Exception as ex:
         miss.append(f"{s}: {ex}")
         t = dict(META[s], name=name, minutes="5–10", steps=[], tips=[], notut=1); shutil.copy(P / "covers" / f"{s}.jpg", d / "cover.jpg")
@@ -43,10 +50,10 @@ for i, g in enumerate(games):
     steps = "".join(f'<li><img src="{e(x["img"])}" alt="" loading="lazy"><div><b>{e(x["t"])}</b><span>{e(x["d"])}</span></div></li>' for x in g["steps"])
     tips = "".join(f"<li>{e(x)}</li>" for x in g.get("tips", []))
     new = f'<section class="wrap"><h2>最新內容</h2><ul class="tips"><li>{e(g["whatsnew"])}</li></ul></section>' if g.get("whatsnew") else ""
-    (d / "index.html").write_text(head(f'{g["name"]}｜擬真十部曲', "../../assets/site.css", g["tagline"]) + f'''
+    (d / "index.html").write_text(head(f'{g["name"]}｜擬真十部曲', "../../assets/site.css", g["tagline"], f"g/{s}/cover.jpg", f"g/{s}/index.html") + f'''
 <header class="bar"><div class="wrap"><a class="home" href="../../index.html">{IC["home"]}主頁</a><span class="name">{e(g["name"])}</span><a class="btn go sm" href="play.html">{IC["play"]}玩</a></div></header>
 <div class="hero"><img src="cover.jpg" alt=""><div class="wrap"><h1>{e(g["name"])}</h1><p>{e(g["tagline"])}</p><div class="tags">{"".join(f"<span>{e(x)}</span>" for x in g.get("tags", []))}<span>一局 {e(g.get("minutes", "5–10"))} 分鐘</span></div>
-<div class="cta"><a class="btn go" href="play.html">{IC["play"]}線上玩</a><a class="btn" href="#get">{IC["down"]}下載 Android 版 <small>{g["mb"]}</small></a>{"" if nt else f"""<a class="btn" href="#how">{IC["book"]}怎麼玩</a>"""}</div></div></div>
+<div class="cta"><a class="btn go" href="play.html">{IC["play"]}線上玩</a><a class="btn" href="{APK}{s}.apk" download>{IC["down"]}下載 Android 版 <small>{g["mb"]}</small></a>{"" if nt else f"""<a class="btn" href="#how">{IC["book"]}怎麼玩</a>"""}</div></div></div>
 {"" if nt else f"""<section class="wrap" id="how"><h2>教學影片</h2><div class="video"><video src="tutorial.mp4" poster="{e(g["steps"][0]["img"])}" controls playsinline preload="none"></video></div></section>
 <section class="wrap"><h2>怎麼玩</h2><ol class="steps">{steps}</ol></section>"""}
 {f'<section class="wrap"><h2>小訣竅</h2><ul class="tips">{tips}</ul></section>' if tips else ""}{new}
@@ -55,11 +62,14 @@ for i, g in enumerate(games):
 <div><h3>Android 版</h3><p>測試版安裝檔 {g["mb"]}，Android 7 以上，可離線玩。</p><a class="btn" href="{APK}{s}.apk" download>{IC["down"]}下載安裝檔</a><ol><li>下載後點開檔案</li><li>手機詢問時，允許這次安裝</li><li>裝好後從桌面開啟</li></ol></div></div></section>
 <div class="wrap nav"><a class="btn sm" href="../{pv["slug"]}/index.html">{IC["prev"]}{e(pv["name"])}</a><a class="btn sm go" href="../../index.html">{IC["home"]}回主頁</a><a class="btn sm" href="../{nx["slug"]}/index.html">{e(nx["name"])}{IC["next"]}</a></div>
 <footer><div class="wrap">擬真十部曲 · 全部原創 · 沒有廣告、付費與抽卡</div></footer></body></html>''', encoding="utf-8")
-    (d / "play.html").write_text((P / "src/play.html").read_text(encoding="utf-8").replace("{name}", e(g["name"])).replace("{slug}", s).replace("{ic_home}", IC["home"]).replace("{ic_book}", IC["book"]).replace("{ic_full}", IC["full"]).replace("{ic_play}", IC["play"]).replace("{steps}", json.dumps([{"img": x["img"], "t": e(x["t"]), "d": e(x["d"])} for x in g.get("steps", [])], ensure_ascii=False).replace("</", "<\\/")), encoding="utf-8")
-cards = "".join(f'''<article class="card"><img src="g/{g["slug"]}/cover.jpg" alt="" loading="lazy"><span class="no">{g["no"]}</span>{'<span class="new">新篇章</span>' if g.get("whatsnew") else ""}
-<a class="main" href="g/{g["slug"]}/index.html"><h2>{e(g["name"])}</h2><p>{e(g["tagline"])}</p></a><a class="btn go sm play" href="g/{g["slug"]}/play.html">{IC["play"]}玩</a></article>''' for g in games)
+    (d / "play.html").write_text((P / "src/play.html").read_text(encoding="utf-8").replace("{name}", e(g["name"])).replace("{slug}", s).replace("{tagline}", e(g["tagline"])).replace("{site}", SITE).replace("{ic_home}", IC["home"]).replace("{ic_book}", IC["book"]).replace("{ic_full}", IC["full"]).replace("{ic_play}", IC["play"]).replace("{steps}", json.dumps([{"img": x["img"], "t": e(x["t"]), "d": e(x["d"])} for x in g.get("steps", [])], ensure_ascii=False).replace("</", "<\\/")), encoding="utf-8")
+cards = "".join(f'''<article class="card"><img src="g/{g["slug"]}/cover.jpg" alt="" width="1280" height="720" decoding="async" {'fetchpriority="high"' if g["no"] == "01" else 'loading="lazy"'}><span class="no">{g["no"]}</span>{'<span class="new">新篇章</span>' if g.get("whatsnew") else ""}
+<a class="main" href="g/{g["slug"]}/index.html"><h2>{e(g["name"])}</h2><p>{e(g["tagline"])}</p></a><a class="btn go sm play" aria-label="玩{e(g["name"])}" href="g/{g["slug"]}/play.html">{IC["play"]}玩</a></article>''' for g in games)
 (OUT / "index.html").write_text(head("擬真十部曲｜十個真實世界", "assets/site.css", "十款原創擬真手機遊戲：線上玩、下載與教學") + f'''
 <div class="top"><div class="glow"></div><div class="wrap"><h1>擬真十部曲</h1><p>十個真實世界，手機上就能走進去。點一款看介紹，或直接開始玩。</p></div></div>
 <main class="wrap grid">{cards}</main><footer><div class="wrap">全部原創 · 沒有廣告、付費與抽卡 · 進度存在自己的裝置</div></footer></body></html>''', encoding="utf-8")
+shutil.copy(OUT / "play/deep-sea/icon.png", OUT / "icon.png") if (OUT / "play/deep-sea/icon.png").exists() else None
+(OUT / "site.webmanifest").write_text(json.dumps(dict(name="擬真十部曲", short_name="擬真十部曲", lang="zh-Hant", start_url="./index.html", scope="./", display="standalone", orientation="any", background_color="#0d1114", theme_color="#0d1114", icons=[dict(src="icon.png", sizes="192x192", type="image/png")]), ensure_ascii=False), encoding="utf-8")
+(OUT / "vercel.json").write_text(json.dumps(dict(headers=[dict(source="/play/:slug/assets/:file(.*-[A-Za-z0-9_-]{8}\\.(?:js|css|wasm))", headers=[dict(key="Cache-Control", value="public, max-age=31536000, immutable")])]), indent=1), encoding="utf-8")
 print(f"輸出 {OUT}：{len(games)} 款，{sum(f.stat().st_size for f in OUT.rglob('*') if f.is_file()) / 1048576:.0f} MB")
 if miss: print("還沒有教學素材（頁面先不放教學）：", *[m.split(":")[0] for m in miss]); sys.exit(2 if any("沒有 dist" in m for m in miss) else 0)
