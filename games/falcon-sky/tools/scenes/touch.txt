@@ -1,0 +1,18 @@
+### _boot
+await wait(300); return [...document.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => { const r = b.getBoundingClientRect(); return [b.getAttribute('aria-label') || b.innerText.trim() || b.id || b.className, Math.round(r.width), Math.round(r.height)] })
+### t_start
+!const t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) }); const b = await p.evaluate(() => { const r = document.querySelector('.bt.main').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }); await p.touchscreen.tap(...b); await wait(4200); return await p.evaluate(() => [(window.__game.sim.falcon.pos.y = 900, window.__game.sim.falcon.pos.x -= 500, 1), window.__game.sim.phase, window.__game.audio.ctx?.state, window.__game.audio.cur])
+### t_stick
+!const t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) }); await t('touchStart', [[170, 250, 1]]); for (let i = 1; i <= 10; i++) { await t('touchMove', [[170 + i * 6, 250, 1]]); await wait(30) } await wait(500); const a = await p.evaluate(() => { const g = window.__game; return { x: g.ctl.x, y: g.ctl.y, bank: g.sim.falcon.bank } }); await t('touchStart', [[230, 250, 1], [770, 320, 2]]); await wait(1500); const b = await p.evaluate(() => { const g = window.__game; return { x: g.ctl.x, tuck: g.ctl.tuck, T: g.sim.falcon.tuck, kmh: g.sim.kmh } }); return [a, b]
+### t_both
+!await wait(1200); return await p.evaluate(() => { const g = window.__game; return { x: g.ctl.x, tuck: g.ctl.tuck, kmh: g.sim.kmh } })
+### t_release
+!const t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) }); await t('touchMove', [[230, 250, 1]]); await wait(300); const a = await p.evaluate(() => [window.__game.ctl.x, window.__game.ctl.tuck]); await t('touchEnd', []); await wait(300); return [a, await p.evaluate(() => [window.__game.ctl.x, window.__game.ctl.tuck])]
+### t_pause
+!await p.touchscreen.tap(844 - 14 - 25, 35); await wait(600); return await p.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => { const r = b.getBoundingClientRect(); return [b.getAttribute('aria-label') || b.innerText.trim() || b.id, Math.round(r.width), Math.round(r.height), Math.round(r.top), Math.round(r.bottom)] }))
+### t_resume
+!const b = await p.evaluate(() => { const r = document.querySelector('.bt.main').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }); await p.touchscreen.tap(...b); await wait(500); await p.keyboard.down('KeyD'); await p.keyboard.down('Space'); await wait(700); const a = await p.evaluate(() => [window.__game.ctl.x, window.__game.ctl.tuck]); await p.keyboard.up('KeyD'); await p.keyboard.up('Space'); return a
+### t_fail
+!return await p.evaluate(async () => { const g = window.__game; g.sim.fail('撞上海面', '低空時提早放開收翅，往上拉起'); await new Promise(r => setTimeout(r, 1600)); return document.querySelector('#panel').innerText })
+### t_retry
+!const b = await p.evaluate(() => { const r = document.querySelector('.bt.main').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }); const t0 = Date.now(); await p.touchscreen.tap(...b); await p.waitForFunction(() => window.__game.sim.phase === 'fly' && window.__game.stage.dimTo === 0); return Date.now() - t0

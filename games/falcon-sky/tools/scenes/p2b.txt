@@ -1,0 +1,18 @@
+### _init
+g.manual(true); window.__at = (x, y, z, vx, vy, vz, s) => { const f = g.sim.falcon; f.pos.set(x, y, z); f.vel.set(vx, vy, vz); f.air.copy(f.vel); g.stage.cut(); g.step(s); g.stage.dim = 0; g.stage.dimTo = 0; g.frame(.001); return g.stats() }; window.__go = async i => { g.start(i); await wait(800); g.step(.5); g.hud.clearCaption(); g.stage.dim = g.stage.dimTo = 0 }; await g.bot(true)
+### c_chase1
+await __go(4); const R = g.sim.runner; const q = R.q.p; __at(q.x - 60, q.y + 14, q.z - 20, 20, 0, 6, .1); g.step(3.5); return [g.stats(), g.sim.cur.id, R.wind]
+### c_chase2
+g.step(4); return [g.stats(), g.sim.falcon.agl, g.sim.runner.q.p.distanceTo(g.sim.falcon.pos)]
+### c_chase3
+g.step(4); return [g.stats(), g.sim.falcon.agl]
+### d_duck
+await __go(5); const F = g.sim.flock, c = F.c; __at(c.x - 12, c.y + 7, c.z - 14, 11, -1, 12, .5); return g.stats()
+### d_duck2
+const c = g.sim.flock.birds[3].p; __at(c.x + 3, c.y + 1.2, c.z - 5, 11, -1, 12, .1); return g.stats()
+### d_snipe
+g.sim.flock.off(); g.sim.flock.spawn(2, 'snipe'); g.step(.2); const c = g.sim.flock.birds[3].p; __at(c.x + 2, c.y + 1, c.z - 5, 9, -1, 9, .1); return g.stats()
+### d_mate
+await __go(6); g.step(12, 1/60, s => s.cur.id === 'seek'); g.step(3); const M = g.sim.mate; const f = g.sim.falcon; M.p.copy(f.pos); M.p.x += 2.5; M.p.z += 3.5; M.p.y += .6; M.v.copy(f.vel); g.step(.1); return [g.stats(), M.mode]
+### d_kids
+await __go(7); g.sim.step = 6; g.sim.goto('home'); g.sim.give(); g.sim.step = 8; g.step(4); return [g.stats(), g.sim.cur.id]

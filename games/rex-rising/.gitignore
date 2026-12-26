@@ -1,0 +1,17 @@
+node_modules
+dist
+.pylib
+.tmp
+.shots
+*.log
+android/.gradle
+android/build
+android/app/build
+android/app/src/main/assets
+art/cache
+__pycache__
+release
+art/music
+art/voice
+.cache
+art/nrm93

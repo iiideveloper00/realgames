@@ -1,0 +1,12 @@
+### w_title
+await wait(2500)
+### w_start
+g.start(0); await wait(5200); return g.stats()
+### w_coast
+g.manual(true); const s = g.sim, f = s.falcon; f.reset(new f.pos.constructor(-1500, 150, 500), new f.pos.constructor(.35, 0, -1), 18); for (let i = 0; i < 50; i++) { s.input.x = .3; g.step(.02) } return g.stats()
+### w_forest
+{ const s = g.sim, f = s.falcon; f.reset(new f.pos.constructor(-300, 190, 900), new f.pos.constructor(.5, -.05, -1), 18); g.step(.6); return g.stats() }
+### w_low
+{ const s = g.sim, f = s.falcon; f.reset(new f.pos.constructor(-100, 120, 500), new f.pos.constructor(1, -.05, -.3), 20); const h = g.stage; g.step(.6); return [g.stats(), f.agl] }
+### w_dive
+{ const s = g.sim, f = s.falcon; f.reset(new f.pos.constructor(-1650, 560, 250), new f.pos.constructor(.6, -.9, -.8), 55); g.ctl.tuck = true; const u = g.ctl.update; g.ctl.update = () => { g.ctl.tuck = true; g.ctl.x = 0; g.ctl.y = 0 }; g.step(2.2); g.ctl.update = u; return [g.stats(), s.kmh] }

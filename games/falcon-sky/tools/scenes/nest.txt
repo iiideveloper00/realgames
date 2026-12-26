@@ -1,0 +1,8 @@
+### n_1
+g.manual(true); g.start(0); await wait(700); const s = g.sim, f = s.falcon; g.manual(true); g.step(.2); f.pos.copy(s.nest).y += 5; s.step = 5; s.stepT = 2; g.step(.4); await wait(500); g.step(1.5); return [s.phase, g.stage.view]
+### n_2
+g.stage.setNest(1, true); g.stage.view = 'nest'; for (let i = 0; i < 60; i++) g.frame(1/40); return g.stats()
+### n_3
+g.stage.setNest(3, false); for (let i = 0; i < 80; i++) g.frame(1/40)
+### n_out
+g.sim.phase = 'outro'; g.stage.view = 'outro'; g.stage.resetShow(-700); g.hud.hidePanel(); for (let i = 0; i < 400; i++) g.frame(1/40); return g.stats()

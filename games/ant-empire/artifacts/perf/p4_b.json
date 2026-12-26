@@ -1,0 +1,135 @@
+{
+ "peak": {
+  "full.low": {
+   "calls": 141,
+   "tris": 408880,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 144,
+   "textures": 28
+  },
+  "full.mid": {
+   "calls": 142,
+   "tris": 474552,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 144,
+   "textures": 32
+  },
+  "full.high": {
+   "calls": 144,
+   "tris": 506788,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 146,
+   "textures": 32
+  },
+  "dew.low": {
+   "calls": 101,
+   "tris": 301838,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 151,
+   "textures": 28
+  },
+  "dew.mid": {
+   "calls": 101,
+   "tris": 341760,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 151,
+   "textures": 32
+  },
+  "dew.high": {
+   "calls": 106,
+   "tris": 402916,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 157,
+   "textures": 32
+  }
+ },
+ "parts": {
+  "full.mid": {
+   "ant2": "1／33.4k",
+   "ant3": "1／29.5k",
+   "S ant0": "1／24.2k",
+   "ant1": "1／21.5k",
+   "grains": "1／17.4k",
+   "S rock": "4／16.1k",
+   "ground": "6／15.3k",
+   "antlion": "1／14.9k",
+   "shoots": "1／13.6k",
+   "Mesh": "5／13.3k",
+   "farGrass": "3／13.0k",
+   "S antlion": "1／10.0k",
+   "S Mesh": "9／9.7k",
+   "dew": "2／9.5k",
+   "ant0": "1／7.7k",
+   "tinyGrains": "1／7.4k",
+   "S bigGrains": "1／6.8k",
+   "bigGrains": "1／6.8k"
+  },
+  "full.high": {
+   "ant2": "1／33.4k",
+   "ant3": "1／29.5k",
+   "grains": "1／27.8k",
+   "S rock": "5／25.7k",
+   "S ant0": "1／24.2k",
+   "ant1": "1／21.5k",
+   "shoots": "1／21.4k",
+   "ground": "6／15.3k",
+   "antlion": "1／14.9k",
+   "Mesh": "5／13.3k",
+   "farGrass": "3／13.0k",
+   "S bigGrains": "1／12.6k",
+   "bigGrains": "1／12.6k",
+   "tinyGrains": "1／10.8k",
+   "rock": "2／10.2k",
+   "S antlion": "1／10.0k",
+   "S Mesh": "9／9.7k",
+   "dew": "2／9.5k"
+  },
+  "dew.mid": {
+   "ant3": "1／29.5k",
+   "shoots": "1／17.6k",
+   "S rock": "6／17.4k",
+   "rock": "4／16.7k",
+   "ground": "10／15.4k",
+   "farGrass": "3／13.0k",
+   "grains": "1／12.6k",
+   "dew": "2／11.7k",
+   "S stem": "3／7.4k",
+   "S bigGrains": "1／6.8k",
+   "bigGrains": "1／6.8k",
+   "tinyGrains": "1／6.0k",
+   "Mesh": "3／4.9k",
+   "stem": "2／4.7k",
+   "blade": "12／4.3k",
+   "S bark": "3／4.2k",
+   "barkThin": "2／3.7k",
+   "S leafGreen": "2／3.4k"
+  },
+  "dew.high": {
+   "S rock": "8／36.5k",
+   "ant3": "1／29.5k",
+   "rock": "4／23.6k",
+   "ground": "10／22.6k",
+   "grains": "1／21.8k",
+   "shoots": "1／21.6k",
+   "farGrass": "3／13.0k",
+   "S bigGrains": "1／12.6k",
+   "bigGrains": "1／12.6k",
+   "dew": "2／11.7k",
+   "tinyGrains": "1／8.0k",
+   "S leafGreen": "2／7.5k",
+   "S stem": "3／7.4k",
+   "leafGreen": "2／6.4k",
+   "Mesh": "3／4.9k",
+   "stem": "2／4.7k",
+   "S barkThin": "3／4.5k",
+   "blade": "12／4.3k"
+  }
+ },
+ "errs": []
+}

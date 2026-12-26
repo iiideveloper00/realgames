@@ -1,0 +1,54 @@
+{
+ "peak": {
+  "full.low": {
+   "calls": 142,
+   "tris": 398264,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 144,
+   "textures": 28
+  },
+  "full.mid": {
+   "calls": 143,
+   "tris": 469166,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 144,
+   "textures": 32
+  },
+  "full.high": {
+   "calls": 146,
+   "tris": 490956,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 145,
+   "textures": 32
+  },
+  "haul.low": {
+   "calls": 130,
+   "tris": 309524,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 149,
+   "textures": 28
+  },
+  "haul.mid": {
+   "calls": 131,
+   "tris": 379406,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 149,
+   "textures": 32
+  },
+  "haul.high": {
+   "calls": 137,
+   "tris": 422346,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 156,
+   "textures": 32
+  }
+ },
+ "parts": {},
+ "errs": []
+}

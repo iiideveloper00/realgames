@@ -1,0 +1,48 @@
+### a_home
+g.set({ mission: 1, stage: 1, prey: 1, cnt: { pigeon: 1 }, fe: 0, pts: 1, done: false }); g.toTitle(); await wait(2400); return [g.stage.home, g.stats().calls, g.stats().tris, (localStorage.getItem('falcon-sky-home') || '').length]
+### a_home2
+g.set({ mission: 2, stage: 2, prey: 5, cnt: { pigeon: 4, duck: 1 }, fe: 1, pts: 4 }); g.toTitle(); await wait(1500); return g.stage.home
+### a_home3
+g.set({ mission: 3, stage: 3, prey: 9, cnt: { pigeon: 6, duck: 3 }, fe: 3, pts: 7 }); g.toTitle(); await wait(1500); return g.stage.home
+### a_home4
+g.set({ mission: 8, stage: 8, done: true, prey: 40, cnt: { pigeon: 14, duck: 9, snipe: 4, starling: 3 }, fe: 1023, pts: 24, fam: [{ n: 0, y: 1 }, { n: 1, y: 1 }, { n: 2, y: 1 }] }); g.toTitle(); await wait(1500); return g.stage.home
+### a_home5
+g.set({ pts: 30 }); g.toTitle(); await wait(1500); return g.stage.home
+### b_catch
+g.set({ mission: 0, stage: 0, prey: 0, cnt: {}, fe: 0, pts: 0, done: false, stars: [] }); g.start(0); await wait(1500); const s = g.sim; g.step(14, 1 / 60, s => !!s.held); g.step(.5); return [s.cur.id, s.t0]
+### b_glimpse
+g.step(1.2, 1 / 60, () => g.stage.view === 'nest'); g.step(.9); return [g.stage.view, g.sim.cur.id]
+### b_wind
+g.step(3, 1 / 60, () => g.stage.view === 'chase'); g.step(1.2); return [g.stage.view, g.sim.falcon.pos.distanceTo(g.sim.nest)]
+### b_wind2
+g.step(2.4); return [g.stage.view, g.sim.falcon.pos.distanceTo(g.sim.nest)]
+### b_nest
+g.step(8, 1 / 60, s => s.phase === 'nest'); g.manual(false); await wait(1700); g.manual(true); g.frame(); return [g.sim.phase, g.stage.view]
+### b_next
+g.manual(false); await wait(4600); g.manual(true); g.step(.5); return [g.sim.phase, g.sim.cur.id, g.sim.step]
+### c2_1
+g.manual(false); g.set({ mission: 8, stage: 8, done: true, prey: 9, pts: 9 }); g.start(1); await wait(1200); g.manual(true); g.step(1); return 1
+### c2_5
+g.step(4); return [g.sim.cur.id, g.sim.flock.c.distanceTo(g.sim.falcon.pos)]
+### c3_1
+g.manual(false); g.start(2); await wait(1200); g.manual(true); g.step(1); return 1
+### c3_5
+g.step(4); return [g.sim.cur.id, g.sim.flock.c.distanceTo(g.sim.falcon.pos)]
+### c5_1
+g.manual(false); g.start(4); await wait(1200); g.manual(true); g.step(1); return 1
+### c5_5
+g.step(4); return [g.sim.cur.id, g.sim.runner.q.p.distanceTo(g.sim.falcon.pos)]
+### c6_1
+g.manual(false); g.start(5); await wait(1200); g.manual(true); g.step(1); return 1
+### c6_5
+g.step(4); return [g.sim.cur.id, g.sim.flock.c.distanceTo(g.sim.falcon.pos)]
+### c7_1
+g.manual(false); g.start(6); await wait(1200); g.manual(true); g.step(1); return 1
+### c7_5
+g.step(4); return [g.sim.cur.id, g.sim.mate.p.distanceTo(g.sim.falcon.pos)]
+### c8_1
+g.manual(false); g.start(7); await wait(1200); g.manual(true); g.step(1); return 1
+### c8_5
+g.step(4); return [g.sim.cur.id, g.sim.murmur.c.distanceTo(g.sim.falcon.pos)]
+### d_map
+g.manual(false); await wait(300); g.openMap(); await wait(700); return [...document.querySelectorAll('#panel button')].map(b => b.className)

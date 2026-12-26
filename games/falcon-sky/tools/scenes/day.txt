@@ -1,0 +1,16 @@
+### _boot
+g.date('2027-01-06T09:00:00'); g.toTitle(); await wait(1200); return [document.querySelector('#panel').innerText.replace(/\n+/g, ' / '), g.save.pts, g.save.v, JSON.stringify(g.save).slice(0, 400)]
+### y_title
+await wait(200)
+### y_brief
+document.querySelector('.bt.bare, .bt.main').click(); await wait(1800); return [g.sim.phase, g.sim.daily, g.sim.mission.name]
+### _play
+!return await p.evaluate(async () => { const g = window.__game; await g.bot(true); g.turbo(14); const t0 = performance.now(), log = []; let ph = ''; while (performance.now() - t0 < 52000) { await new Promise(r => setTimeout(r, 60)); if (g.sim.phase + g.sim.cur.id !== ph) { ph = g.sim.phase + g.sim.cur.id; log.push([Math.round(g.sim.t), g.sim.phase, g.sim.cur.id]) } if (g.sim.phase === 'fail') { g.turbo(1); return ['失敗', log] } if (g.sim.phase === 'result') break } g.turbo(1); await g.bot(false); return log })
+### y_result
+await wait(2600); return document.querySelector('#panel').innerText.replace(/\n+/g, ' / ')
+### y_family
+await g.family(); await wait(700); return document.querySelector('#panel').innerText.replace(/\n+/g, ' / ').slice(0, 300)
+### y_next
+g.date('2027-01-07T09:00:00'); g.toTitle(); await wait(1500); return document.querySelector('#panel').innerText.replace(/\n+/g, ' / ')
+### _again
+!await p.reload({ waitUntil: 'load' }); await p.waitForFunction('window.__game && window.__game.ready', { timeout: 60000 }); return await p.evaluate(() => { const s = window.__game.save; return ['重開後', s.pts, s.days, s.today, s.fam?.length, s.cnt] })

@@ -1,0 +1,9 @@
+// 找出是哪一種畫法讓瀏覽器當場編譯：每次開新的瀏覽器，拿掉一種效果再打開電力頁
+export default async ({ p, wait, log }) => {
+  const css = process.env.CSS_ ?? '', ink = process.env.INK_ ?? '', ready = () => p.waitForFunction('window.__game && document.querySelector("#boot").classList.contains("off")', { timeout: 90000 }), c = await p.createCDPSession(); await ready()
+  if (ink) { await p.evaluateOnNewDocument(s => addEventListener('DOMContentLoaded', () => { const e = document.createElement('style'); e.textContent = s; document.head.append(e) }), ink); await p.reload({ waitUntil: 'domcontentloaded' }); await ready() }
+  await p.evaluate(s => { const e = document.createElement('style'); e.textContent = s; document.head.append(e); document.querySelector('#title')?.remove(); __game.jump('decide'); const g = __game.g; for (let i = 0; i < 3; i++) { g.busy = 0; g.skip() } g.w.atmo.storm = .5 }, css); await wait(2200)
+  const ev = []; c.on('Tracing.dataCollected', e => ev.push(...e.value)); await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['toplevel', 'gpu'] } }); await wait(200)
+  const D = await p.evaluate(async () => { const g = __game.g, D = []; let l = performance.now(), n = 0; await new Promise(r => { const f = t => { D.push(Math.round(t - l)); l = t; if (n++ === 12) g.openPower(); n > 45 ? r() : requestAnimationFrame(f) }; requestAnimationFrame(f) }); return D.slice(10) })
+  const done = new Promise(r => c.once('Tracing.tracingComplete', r)); await c.send('Tracing.end'); await done; const P = {}; for (const e of ev) if (e.name === 'process_name') P[e.pid] = e.args.name; let m = 0; for (const e of ev) if (e.dur && P[e.pid] === 'GPU Process' && e.name === 'RunTask') m = Math.max(m, e.dur / 1000); log((process.env.N_ ?? '').padEnd(14), '最長一格', Math.max(...D), ' 顯示程序最長', m.toFixed(0))
+}

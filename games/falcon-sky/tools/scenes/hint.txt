@@ -1,0 +1,16 @@
+### _new
+localStorage.clear(); g.set({ mission: 0, stage: 0, stars: [], pts: 0, done: false, tips: 0 }); g.start(0); await wait(900); window.__h = []; const e = document.querySelector('#teach'); window.__hi = setInterval(() => { const r = e.getBoundingClientRect(), o = +getComputedStyle(e).opacity; window.__h.push([+g.sim.t.toFixed(1), Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2), +o.toFixed(2), e.className, document.querySelector('#tuck').className]) }, 60); return 1
+### n_1手勢
+await wait(2600); return [g.sim.cur.id, document.querySelector('#teach').className]
+### n_2放大
+await wait(2400); return [g.sim.cur.id, +g.sim.nag.toFixed(1), document.querySelector('#teach').className]
+### n_3示範
+const t0 = performance.now(); while (!g.sim.pressing && performance.now() - t0 < 26000) await wait(40); await wait(400); return [g.sim.cur.id, '等了', Math.round((performance.now() - t0) / 100) / 10, document.querySelector('#tuck').className]
+### _pos
+clearInterval(window.__hi); const v0 = window.__h.filter(x => x[3] > .02), bad = v0.filter(x => x[1] < 60 && x[2] < 60); return { 看得見的格數: v0.length, 在左上角: bad.length, 出現過的位置: [...new Set(v0.map(x => x[4] + '@' + Math.round(x[1] / 20) * 20 + ',' + Math.round(x[2] / 20) * 20))].slice(0, 12) }
+### n_4完成一步
+g.start(1); await wait(1500); g.sim.emit('stepDone'); await wait(170); return document.querySelector('#obj').className
+### n_5標記避開按鈕
+g.start(2); await wait(2600); g.manual(true); const S = g.stage, o = [], R = ['#tuck', '#brake', '#mini', '#pause', '#obj', '#food'].map(q => document.querySelector(q).getBoundingClientRect()); R.push({ left: 0, right: innerWidth * .3, top: innerHeight * .52, bottom: innerHeight }); const V = S.cam.position.constructor; for (let a = 0; a < 6.28; a += .1) for (const h of [-300, 0, 300]) { const c = S.cam.position, p = S.project(new V(c.x + Math.sin(a) * 600, c.y + h, c.z + Math.cos(a) * 600), 58); if (R.some(r => p.x + 26 > r.left && p.x - 26 < r.right && p.y + 44 > r.top && p.y - 26 < r.bottom)) o.push([Math.round(p.x), Math.round(p.y)]) } g.manual(false); return ['壓到按鈕的次數', o.length, o.slice(0, 5)]
+### n_6黃昏的雲
+g.start(3); await wait(3200); return 1

@@ -1,0 +1,14 @@
+### _init
+g.manual(true); g.start(2); await wait(800); await g.bot(true)
+### s_start
+g.step(9); return g.stats()
+### s_low
+g.step(200, 1/60, s => !!s.lock); g.stage.flash = .8; g.frame(.001); return g.stats()
+### s_nest
+g.step(300, 1/60, s => s.phase === 'nest'); await wait(600); g.step(1.6)
+### e_start
+g.start(3); await wait(800); await g.bot(true); g.step(5); return g.stats()
+### e_lock
+return g.step(120, 1/60, s => s.eagleLock && s.falcon.tuck > .8 && s.lockDist < 60)
+### e_near
+{ const s = g.sim, E = s.eagle; for (let i = 0; i < 40; i++) g.frame(1/60); const c = g.stage.cam, V = c.position.constructor, r = g.stage.r; const f = E.v.clone().normalize(), side = new V(-f.z, 0, f.x); c.position.copy(E.p).addScaledVector(f, 2.6).addScaledVector(side, 2.2); c.position.y += .9; c.fov = 45; c.lookAt(E.p); c.updateProjectionMatrix(); c.updateMatrixWorld(); g.stage.post.mat.uniforms.uBlur.value = 0; g.stage.post.render(g.stage.scene, c) }

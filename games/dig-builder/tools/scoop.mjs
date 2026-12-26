@@ -1,0 +1,6 @@
+// 幫手挖一斗推進多少：不同格數、不同關都要差不多。node tools/scoop.mjs [關] [斗數]
+import { open } from './lib.mjs'; const g = await open({ w: 640, h: 360 });
+for (const m of (process.argv[2] ?? '1,4,6,9').split(',')) for (const hz of [60, 30, 12]) {
+  const r = await g.p.evaluate(async (m, hz, N) => { const G = __game; await G.goto(m); G.manual(true); const q = G.game, E = q.m.excavator, out = []; for (let i = 0; i < 90; i++) G.step(1, 1 / 30); let p = q.prog; for (let n = 0; n < N; n++) { let mx = 0, t = 0, ph = '', d = null; while (t < 18) { if (!q.coach.on && !mx) q.coach.still = 17; G.step(1, 1 / hz); t += 1 / hz; if (E.phase !== ph) { if (ph === 'drag') d = [E.fill.toFixed(2), E.dragged.toFixed(1)]; ph = E.phase; } mx = Math.max(mx, E.fill); if (mx > .3 && E.fill < .03 && !q.coach.on) break; if ((t * hz | 0) % 90 === 0) await new Promise(r => setTimeout(r)); } G.step(75, 1 / 30); /* 等土落地 */ out.push([mx.toFixed(2), (q.prog - p).toFixed(3), t.toFixed(1), E.dig0 && [E.dig0.x.toFixed(1), E.dig0.z.toFixed(1)].join('/'), d + ''].join(' ')); p = q.prog; } return out; }, +m, hz, +(process.argv[3] ?? 3)); console.log(m, hz + ' 格', r.join(' ｜ '));
+}
+console.log([...new Set(g.errs)].slice(0, 4).join('\n')); await g.close();

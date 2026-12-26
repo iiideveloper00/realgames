@@ -1,0 +1,10 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { CrashSim } from '../src/sim/crash.ts'
+import { daily, shiftDay } from '../src/daily.ts'
+const { run } = await import('../tools/simcrash.mjs' as string) as { run: (seed: number, how: string, o?: object) => { ok: boolean; why: string; t: number; stars: number; people: number } }
+let rs = 7; { Math.random = () => { rs = (rs + 0x6d2b79f5) >>> 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } } // 水滴的亂數固定，測試才會每次一樣
+test('車禍場景 200 題：車不重疊、每扇門都站得到、駕駛座一定是大人', () => { for (let i = 0; i < 200; i++) { const s = new CrashSim(i, { hard: i % 2 === 1 }); assert.ok(s.valid(), 'seed ' + i); for (const c of s.cars) for (const d of c.doors) { assert.ok(d.v, 'seed ' + i); if (d.slot === 'FL') assert.notEqual(d.v!.kind, 'child', 'seed ' + i) } } })
+test('泡沫蓋住的油點不著，沒蓋的會延燒', () => { const go = (foam: boolean) => { const s = new CrashSim(7); for (const c of s.cars) { c.e = 0; c.eAt = 0; c.leak = 0 } s.fuel.fill(0); s.burn.fill(0); for (let j = 8; j < 20; j++) for (let i = 8; i < 20; i++) { s.fuel[j * 54 + i] = 0.4; if (foam && i > 12) s.foam[j * 54 + i] = 0.8 } s.burn[14 * 54 + 9] = 0.5; for (let i = 0; i < 300; i++) s.step(0.1); let n = 0; for (let k = 0; k < s.burn.length; k++) if (k % 54 > 13 && s.burn[k] > 0.1) n++; return n }; const a = go(false), b = go(true); assert.ok(a > 60 && b < a * 0.15, `${a} ${b}`) })
+test('先滅火再破門：救得到全部人；呆站會失敗', () => { /* 每題換三種水滴亂數，至少兩次全救到（車子零件數一變，亂數順序就會跟著變） */ for (const s of [7, 11, 2, 19]) { const R = [100, 200, 300].map((q) => { rs = q; return run(s, 'good') }); assert.ok(R.filter((r) => r.ok && r.people === 3).length >= 2, s + JSON.stringify(R)) } const z = run(7, 'idle'); assert.equal(z.ok, false); assert.equal(z.why, 'crash') })
+test('每日車禍題：手慢一點也過得了', () => { let k = '2026-12-26', n = 0; for (let i = 0; i < 60 && n < 8; i++, k = shiftDay(k, 1)) { const d = daily(k); if (!d.crash) continue; n++; const r = run(d.crash.seed, 'good', { slow: 0.5, m: d }); assert.equal(r.ok, true, k + JSON.stringify(r)) } assert.equal(n, 8) })

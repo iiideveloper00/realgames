@@ -1,0 +1,12 @@
+### f_catch
+!const o = []; await p.evaluate(async () => { localStorage.clear(); window.__game.set({ mission: 0, stage: 0, prey: 0, stars: [] }); window.__game.start(0); await new Promise(r => setTimeout(r, 1500)); window.__game.manual(true); window.__game.ctl.update = function () { this.x = this.y = 0; this.tuck = window.__tk; this.brake = false } }); const S = async (n, sec) => { const r = await p.evaluate(async sec => { const g = window.__game; for (let t = 0; t < sec; t += 1 / 60) g.step(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 120)); const s = g.sim, q = s.gift; return [s.cur.id, +s.t0.toFixed(1), q ? +q.p.distanceTo(s.falcon.pos).toFixed(1) : '-', +s.giftK.toFixed(2)] }, sec); await p.screenshot({ path: 'shots/r4c_' + n + '.png' }); o.push([n, ...r]) }; await S('a', 1.8); await S('b', 2.4); await S('c', 1.8); await p.evaluate(() => { window.__tk = true }); await S('d', 1.6); await S('e', .9); for (const n of 'fghijkl') await S(n, .32); await p.evaluate(() => { window.__tk = false }); await S('m', 1.6); return o
+### g_cliff
+g.manual(false); g.start(4); await wait(1200); g.manual(true); g.step(1); await wait(200); return 1
+### g_cliff2
+g.manual(false); g.start(7); await wait(1200); g.manual(true); g.step(1.5); await wait(200); return 1
+### g_mist
+g.manual(false); g.set({ mission: 8, stage: 8, done: true, pts: 9 }); g.date('2026-12-25T10:00:00'); g.goDaily(); await wait(1200); g.manual(true); g.step(3); await wait(200); return g.sim.mission.mood
+### g_storm
+g.manual(false); g.start(2); await wait(1200); g.manual(true); const f = g.sim.falcon, V = f.pos.constructor, n = g.sim.nest; f.reset(new V(n.x - 90, n.y - 30, n.z + 160), new V(.45, 0, -.9).normalize(), 19); g.stage.cut(); g.step(.8); await wait(200); return 1
+### g_day
+g.manual(false); g.start(1); await wait(1200); g.manual(true); g.step(1.2); await wait(200); return 1

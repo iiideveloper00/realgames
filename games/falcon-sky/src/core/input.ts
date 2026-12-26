@@ -1,0 +1,51 @@
+import { clamp, damp } from './math'
+
+/** 左半邊是浮動搖桿，右邊兩顆按鈕；電腦用方向鍵/WASD＋空白鍵收翅、Shift 煞車 */
+export class Controls {
+  x = 0; y = 0; tuck = false; brake = false; invert = false; touched = 0
+  private sx = 0; private sy = 0; private id = -1; private ox = 0; private oy = 0; private keys = new Set<string>(); private kx = 0; private ky = 0; private held = { tuck: new Set<number>(), brake: new Set<number>() }
+  onKey: (k: string) => boolean = () => false
+  /** 還按在螢幕上的手指，不管面板開著或關著都記得；own 是它原本握著什麼 */
+  private live = new Map<number, { x: number; y: number; own: 'pad' | 'tuck' | 'brake' | 'free' | 'btn'; t: boolean; /** 搖桿的圓心，接回時用原來的 */ o?: [number, number] }>(); private on = false
+  constructor(pad: HTMLElement, private stick: HTMLElement, private knob: HTMLElement, private tuckB: HTMLElement, private brakeB: HTMLElement) {
+    const D = (n: string, f: (e: PointerEvent) => void) => document.addEventListener(n, f as EventListener, { capture: true, passive: true })
+    D('pointerdown', e => { const t = e.target as Element | null, own = !t ? 'free' : pad.contains(t) ? 'pad' : tuckB.contains(t) ? 'tuck' : brakeB.contains(t) ? 'brake' : t.closest('button, input') ? 'btn' : 'free'; this.live.set(e.pointerId, { x: e.clientX, y: e.clientY, own, t: e.pointerType === 'touch' }) })
+    D('pointermove', e => { const q = this.live.get(e.pointerId); if (q) { q.x = e.clientX; q.y = e.clientY } if (e.pointerId === this.id) this.move(e.clientX, e.clientY) })
+    const up = (id: number) => { this.live.delete(id); if (id === this.id) this.drop(); this.let(id) }
+    D('pointerup', e => up(e.pointerId)); D('pointercancel', e => up(e.pointerId))
+    pad.addEventListener('pointerdown', e => { if (!this.on || this.id >= 0) return; try { pad.setPointerCapture(e.pointerId) } catch { } this.grab(e.pointerId, e.clientX, e.clientY); e.preventDefault() })
+    for (const [k, b] of [['tuck', tuckB], ['brake', brakeB]] as const) b.addEventListener('pointerdown', e => { if (!this.on) return; this.held[k].add(e.pointerId); b.classList.add('on'); try { b.setPointerCapture(e.pointerId) } catch { } e.preventDefault() })
+    // 備援：有些裝置多指時會漏送 pointerup；螢幕上的手指比記得的少，多出來的就放掉
+    const left = (e: TouchEvent) => {
+      const gone = [...this.live].filter(([, q]) => q.t && ![...e.touches].some(t => Math.hypot(t.clientX - q.x, t.clientY - q.y) < 40)).map(([id]) => id)
+      setTimeout(() => { for (const id of gone) if (this.live.has(id)) up(id) }, 30)
+    }
+    addEventListener('touchend', left, true); addEventListener('touchcancel', left, true)
+    addEventListener('keydown', e => { if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return } if (this.onKey(e.code)) { e.preventDefault(); return } this.keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault() })
+    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.live.clear(); this.release() })
+  }
+  get enabled() { return this.on }
+  /** 面板關掉、輪到你飛的那一刻：手指還在螢幕上，就接回原本的搖桿或按鈕，不必放開重按 */
+  set enabled(v: boolean) {
+    const was = this.on; this.on = v; if (!v || was) return
+    for (const [id, q] of this.live) { if (q.own === 'tuck' || q.own === 'brake') { this.held[q.own].add(id); (q.own === 'tuck' ? this.tuckB : this.brakeB).classList.add('on') } else if (this.id < 0 && (q.own === 'pad' || q.own === 'free' && q.x < innerWidth * .5)) { this.grab(id, q.x, q.y); if (q.o) { [this.ox, this.oy] = q.o; this.place(); this.move(q.x, q.y) } } }
+  }
+  private let(id: number) { for (const k of ['tuck', 'brake'] as const) if (this.held[k].delete(id)) (k === 'tuck' ? this.tuckB : this.brakeB).classList.toggle('on', this.held[k].size > 0) }
+  private grab(id: number, x: number, y: number) { const R = this.R, w = innerWidth, h = innerHeight; this.id = id; this.ox = clamp(x, R + 14, w * .55); this.oy = clamp(y, R + 20, h - R - 14); this.place(); this.stick.classList.add('on'); this.move(x, y) }
+  get R() { return Math.min(64, innerHeight * .17) }
+  private place() { this.stick.style.transform = `translate(${this.ox}px,${this.oy}px)`; this.stick.style.setProperty('--r', this.R + 'px') }
+  private move(X: number, Y: number) {
+    const R = this.R; let dx = X - this.ox, dy = Y - this.oy; const d = Math.hypot(dx, dy)
+    if (d > R * 1.35) { const k = (d - R * 1.35) / d; this.ox += dx * k; this.oy += dy * k; this.place(); dx = X - this.ox; dy = Y - this.oy }   // 手指滑遠時搖桿跟著走
+    const l = Math.hypot(dx, dy), m = Math.min(1, l / R); if (l > 0) { dx /= l; dy /= l } this.knob.style.transform = `translate(${dx * m * R}px,${dy * m * R}px)`
+    const c = m < .08 ? 0 : Math.pow((m - .08) / .92, 1.25); this.sx = dx * c; this.sy = -dy * c; this.touched = Math.max(this.touched, m)
+  }
+  private drop() { this.id = -1; this.sx = this.sy = 0; this.stick.classList.remove('on'); this.knob.style.transform = '' }
+  release() { const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.stick.classList.remove('on'); this.knob.style.transform = ''; document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
+  update(dt: number) {
+    const k = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0)
+    this.kx = damp(this.kx, k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), 7, dt); this.ky = damp(this.ky, k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), 7, dt)
+    const y = clamp(this.sy + this.ky, -1, 1); this.x = clamp(this.sx + this.kx, -1, 1); this.y = this.invert ? -y : y
+    this.tuck = this.held.tuck.size > 0 || this.keys.has('Space'); this.brake = this.held.brake.size > 0 || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+  }
+}

@@ -1,0 +1,26 @@
+### _init
+g.stage.setTier(2); g.manual(true); window.__at = (x, y, z, vx, vy, vz, s) => { const f = g.sim.falcon; f.pos.set(x, y, z); f.vel.set(vx, vy, vz); f.air.copy(f.vel); g.stage.cut(); g.step(s); g.stage.dim = 0; g.stage.dimTo = 0; g.frame(.001); return g.stats() }; window.__go = async i => { g.start(i); await wait(800); g.step(.5); g.hud.clearCaption(); await wait(500); g.stage.dim = g.stage.dimTo = 0 }; await g.bot(true); window.__n = (look, fed, t, kind) => { g.stage.view = 'nest'; g.stage.setNest(look, fed, kind); g.sim.phase = 'title'; g.stage.dim = g.stage.dimTo = 0; for (let i = 0; i < t * 30; i++) g.stage.frame(1 / 30, g.sim, { x: 0, y: 0 }, i > t * 30 - 3); return g.stats() }; return 1
+### doc_1
+await __go(4); g.step(20, 1/60, s => s.chasing); g.step(4.2); return g.stats()
+### doc_1b
+g.step(1.6); return g.stats()
+### doc_1c
+g.step(1.8); return g.stats()
+### doc_2
+await __go(7); await wait(300); const M = g.sim.murmur; g.step(2); return __at(M.c.x - 42, M.c.y - 9, M.c.z - 42, 13, 1, 13, .4)
+### doc_2b
+const M = g.sim.murmur; return __at(M.c.x - 58, M.c.y + 2, M.c.z - 30, 15, -1, 8, .4)
+### doc_3
+await __go(6); const M = g.sim.mate, f = g.sim.falcon; g.step(12, 1/60, s => s.cur.id === 'seek'); g.step(3); M.p.copy(f.pos); M.p.x += 2.5; M.p.z += 3.5; M.p.y += .6; M.v.copy(f.vel); g.step(.1); return g.stats()
+### doc_7
+g.openMap(); await wait(1000); const r = [g.map.isOpen, document.querySelectorAll('.map button').length]; return r
+### _doc7close
+g.closeMap(); await wait(300); return g.sim.phase
+### doc_4
+g.start(1); await wait(900); g.step(1); g.hud.show(false); g.hud.clearCaption(); await wait(500); const c = g.stage.cam, d = g.stage, f0 = d.nestCam; d.nestCam = function (dt, s) { f0.call(this, dt, s); c.fov = 21; c.updateProjectionMatrix() }; const r = __n(1, true, 3.2); delete d.nestCam; return r
+### doc_4b
+const c = g.stage.cam, d = g.stage, f0 = d.nestCam; d.nestCam = function (dt, s) { f0.call(this, dt, s); c.fov = 21; c.updateProjectionMatrix() }; const r = __n(3, false, 1.4); delete d.nestCam; return r
+### doc_5
+g.manual(false); g.date('2027-01-09T09:00:00'); g.set({ pts: 25 }); g.set({ mission: 8, stage: 8, done: true, stars: [7, 3, 5, 1, 7, 3, 1, 3] }); g.toTitle(); await wait(1600); return g.stats()
+### doc_6
+g.set({ pts: 40, fe: 0b010111011011, days: 21, prey: 47, best: 322, top: 1512 }); g.toTitle(); await wait(900); await g.family(); await wait(900); return g.stats()

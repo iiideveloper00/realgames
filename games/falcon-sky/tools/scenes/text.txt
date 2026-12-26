@@ -1,0 +1,24 @@
+### t_new
+g.set({ mission: 0, stage: 0, stars: [], pts: 0, done: false, tips: 0 }); g.toTitle(); await wait(1300); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_fly0
+g.start(0); await wait(1500); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_fly0b
+await wait(2600); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_title
+g.set({ mission: 6, stage: 6, stars: [7, 3, 5, 1, 1, 3], done: true, pts: 12, fe: 0b010011010011, days: 14, prey: 31, best: 287, top: 1320, cnt: { pigeon: 9, duck: 1, eagle: 3 }, fam: [0, 1, 2, 3, 4, 5].map(n => ({ n, y: 1 })) }); g.toTitle(); await wait(1300); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_family
+g.family(); await wait(700); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_settings
+g.toTitle(); await wait(300); document.querySelector('.gear').click(); await wait(500); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_daily
+g.toTitle(); await wait(300); [...document.querySelectorAll('.bt.bare')][0].click(); await wait(1700); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_hunt
+await g.bot(true); g.turbo(5); const t0 = performance.now(); while (g.sim.step < 1 && performance.now() - t0 < 9000) await wait(40); g.turbo(1); await wait(900); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_pause
+g.pause(); await wait(500); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_note
+document.querySelector('.bt.main').click(); await wait(200); g.sim.emit('eagleSteal'); await wait(300); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_fail
+await g.bot(false); g.sim.fail('撞上海面', '低空時提早放開收翅，往上拉起'); await wait(1700); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]
+### t_done
+g.goDaily(); await wait(1300); g.sim.falcon.dist = 9000; g.sim.topSpeed = 81; await g.bot(true); g.turbo(14); const t0 = performance.now(); while (!document.querySelector('#panel.res') && performance.now() - t0 < 60000) await wait(60); g.turbo(1); await g.bot(false); await wait(1300); const n = (document.querySelector('#ui').innerText.match(/[一-龥]/g) || []).length; return [n, document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 160)]

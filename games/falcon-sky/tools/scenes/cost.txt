@@ -1,0 +1,8 @@
+### _boot
+const R = window.requestAnimationFrame.bind(window); window.__c = { on: false, cur: 0, t: 0, js: [], gap: [], last: 0 }; const C = window.__c; window.requestAnimationFrame = f => R(t => { if (t !== C.t) { if (C.on && C.last) { C.js.push(C.cur); C.gap.push(t - C.last) } C.last = t; C.t = t; C.cur = 0 } const a = performance.now(); f(t); C.cur += performance.now() - a }); window.__q = (a) => { const d = a.slice().sort((x, y) => x - y), q = k => +(d[Math.min(d.length - 1, Math.floor(d.length * k))] ?? 0).toFixed(2); return [+(d.reduce((x, y) => x + y, 0) / d.length).toFixed(2), q(.5), q(.95), q(.99), q(1)] }; window.__m = async (m, s) => { g.start(m); await wait(900); await g.bot(true); await wait(600); C.js = []; C.gap = []; C.last = 0; C.on = true; await wait(s * 1000); C.on = false; return { 章: m, n: C.js.length, 'JS毫秒[平均,p50,p95,p99,最大]': __q(C.js), '間隔[同]': __q(C.gap), 超過50: C.gap.filter(x => x > 50).length } }; g.set({ mission: 8, stage: 8 }); return performance.now() | 0
+### _x1
+!return await p.evaluate(async () => [await window.__m(1, 9), await window.__m(2, 9)])
+### _x5
+!await cdp.send('Emulation.setCPUThrottlingRate', { rate: 5 }); const o = await p.evaluate(async () => [await window.__m(1, 10), await window.__m(2, 10)]); return o
+### _new
+!return await p.evaluate(async () => window.__game.MISSIONS.length < 6 ? ['第一階段沒有這些章'] : [await window.__m(4, 8), await window.__m(5, 8), await window.__m(7, 8)])

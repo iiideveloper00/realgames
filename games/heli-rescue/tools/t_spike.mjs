@@ -1,0 +1,13 @@
+// 卡頓來源：處理器降速下錄取樣剖析，找出最長的幾格各花在哪些函式。要先用 prof 建沒壓縮的版本。MS=0,3 RATE=6 Q=0 SEC=9
+export default async ({ p, ev, wait }) => {
+  const c = await p.createCDPSession(), rate = +(process.env.RATE ?? 6), q = +(process.env.Q ?? 0), sec = +(process.env.SEC ?? 9); await ev((q) => { __save.quality = q; __store() }, q); await p.reload(); await p.waitForFunction(() => window.__game?.mode === 'title', { timeout: 45000 }); await c.send('Profiler.enable'); await c.send('Performance.enable'); await c.send('Profiler.setSamplingInterval', { interval: 250 })
+  for (const i of (process.env.MS ?? '0,3').split(',').map(Number)) {
+    await ev((i) => __game.play(__game.missions()[i], true), i); await c.send('Emulation.setCPUThrottlingRate', { rate }); await wait(400)
+    await ev(() => { const g = __game; window.K = []; const s0 = g.sim.bind(g), r0 = g.scene.render.bind(g.scene); g.sim = (d) => { const a = performance.now(); s0(d); K.push(['模擬', a, performance.now() - a, g.time]) }; g.scene.render = (...a) => { const t = performance.now(); r0(...a); K.push(['繪製', t, performance.now() - t, g.time]) }; window.UN = () => { delete g.sim; g.scene.render = r0 } })
+    const m = (await c.send('Performance.getMetrics')).metrics.find((x) => x.name === 'Timestamp').value * 1e6, n = await ev(() => performance.now() * 1e3), off = m - n
+    await c.send('Profiler.start'); await wait(sec * 1000); const { profile: P } = await c.send('Profiler.stop'), K = await ev(() => { UN(); return K }); await c.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+    const by = new Map(P.nodes.map((x) => [x.id, x])); for (const x of P.nodes) for (const k of x.children ?? []) by.get(k).up = x; let t = P.startTime; const S = P.samples.map((id, j) => [(t += P.timeDeltas[j]), id, P.timeDeltas[j]])
+    for (const kind of ['模擬', '繪製']) { const L = K.filter((x) => x[0] === kind), top = [...L].sort((a, b) => b[2] - a[2]).slice(0, 4), md = [...L].sort((a, b) => a[2] - b[2])[L.length >> 1]?.[2]; console.log(`-- m${i + 1} ${kind} 中位 ${md?.toFixed(1)}ms 共 ${L.length} 格`)
+      for (const [, a, d, gt] of top) { const A = a * 1e3 + off, B = A + d * 1e3, self = {}, inc = {}; for (const [ts, id, dt] of S) if (ts >= A && ts <= B) { let x = by.get(id); const nm = (y) => y.callFrame.functionName || '(匿名)'; self[nm(x)] = (self[nm(x)] ?? 0) + dt; const seen = new Set(); for (; x; x = x.up) { const k = nm(x); if (!seen.has(k)) { seen.add(k); inc[k] = (inc[k] ?? 0) + dt } } } const f = (o, k) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, k).map(([k, v]) => k + ' ' + (v / 1e3).toFixed(0)).join('、'); console.log(`${d.toFixed(0)}ms 第 ${gt.toFixed(1)} 秒｜自身 ${f(self, 6)}｜含下層 ${f(inc, 16)}`) } }
+  }
+}

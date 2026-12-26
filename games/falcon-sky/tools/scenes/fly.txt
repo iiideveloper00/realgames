@@ -1,0 +1,14 @@
+### f_glide
+g.manual(true); g.start(0); await wait(700); await g.bot(true); g.step(6); return g.stats()
+### f_turn
+{ const s = g.sim; g.step(30, 1/60, s => Math.abs(s.falcon.bank) > .7 && s.kmh > 60) } return g.sim.kmh
+### f_stoop
+g.step(120, 1/60, s => s.falcon.tuck > .9 && s.kmh > 215); return g.sim.kmh
+### f_pull
+g.step(20, 1/60, s => s.falcon.load > 4.5 && s.falcon.tuck < .3); return [g.sim.kmh, g.sim.falcon.load]
+### f_river
+g.bot(false); { const f = g.sim.falcon; f.pos.set(-700, 105, 700); f.vel.set(-20, -1, -4); f.air.copy(f.vel); g.stage.cut(); g.step(1.2) }
+### f_mouth
+{ const f = g.sim.falcon; f.pos.set(-1750, 90, 560); f.vel.set(20, -1, 0); f.air.copy(f.vel); g.stage.cut(); g.step(1.2) }
+### f_trees
+{ const f = g.sim.falcon; f.pos.set(-560, 0, 420); f.pos.y = g.stage.nest.position.y + 20; f.vel.set(14, 0, 6); f.air.copy(f.vel); g.stage.cut(); g.step(.6); return [f.pos.y, f.agl] }

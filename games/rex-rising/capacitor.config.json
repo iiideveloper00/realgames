@@ -1,0 +1,7 @@
+{
+  "appId": "tw.ayan.rexrising",
+  "appName": "暴龍崛起",
+  "webDir": "dist",
+  "backgroundColor": "#0b0a08",
+  "android": { "webContentsDebuggingEnabled": true }
+}

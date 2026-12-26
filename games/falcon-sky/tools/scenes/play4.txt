@@ -1,0 +1,14 @@
+### _go
+g.set({ mission: 3, stage: 3, done: false }); g.start(3); await wait(600); await g.bot(true); g.turbo(5); return g.sim.phase
+### p4_strike
+const t0 = performance.now(); while (!(g.sim.slow > 0 && g.sim.lockDist < 30) && g.sim.phase === 'fly' && performance.now() - t0 < 45000) await wait(8); g.turbo(1); await wait(120); return [g.sim.lockDist, g.sim.kmh]
+### p4_nest
+g.turbo(5); const t0 = performance.now(); while (g.sim.phase === 'fly' && performance.now() - t0 < 70000) await wait(30); g.turbo(1); await wait(1800); return [g.sim.phase, g.stage.view, ((performance.now() - t0) / 1000).toFixed(1)]
+### p4_outro
+const t0 = performance.now(); while (g.stage.view !== 'outro' && performance.now() - t0 < 14000) await wait(50); await wait(6500); return [g.sim.phase, g.stage.view]
+### p4_end
+const t0 = performance.now(); while (!document.querySelector('#panel .cd') && performance.now() - t0 < 25000) await wait(50); await wait(900); return [document.querySelector('#panel').innerText, g.save.done]
+### p4_free
+document.querySelector('.bt.main').click(); await wait(2500); return [g.sim.phase, g.sim.mi, g.stage.view]
+### p4_title
+g.toTitle(); await wait(1500); return document.querySelector('#panel').innerText

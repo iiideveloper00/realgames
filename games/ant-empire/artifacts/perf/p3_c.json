@@ -1,0 +1,54 @@
+{
+ "peak": {
+  "dayspider.low": {
+   "calls": 105,
+   "tris": 353186,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 136,
+   "textures": 26
+  },
+  "dayspider.mid": {
+   "calls": 106,
+   "tris": 419013,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 138,
+   "textures": 30
+  },
+  "dayspider.high": {
+   "calls": 111,
+   "tris": 444291,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 138,
+   "textures": 30
+  },
+  "dayheavy.low": {
+   "calls": 114,
+   "tris": 285028,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 145,
+   "textures": 29
+  },
+  "dayheavy.mid": {
+   "calls": 115,
+   "tris": 357693,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 145,
+   "textures": 33
+  },
+  "dayheavy.high": {
+   "calls": 122,
+   "tris": 392827,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 145,
+   "textures": 33
+  }
+ },
+ "parts": {},
+ "errs": []
+}

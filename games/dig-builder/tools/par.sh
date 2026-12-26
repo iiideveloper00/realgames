@@ -1,0 +1,3 @@
+#!/bin/bash
+# 打包一次後同時跑幾件：tools/par.sh "cmd1" "cmd2" …
+H="python E:/1000_claude/realgames/_shared/heavy.py --"; npx tsc --noEmit || exit 1; $H npx vite build --minify false 2>&1 | grep -iE "error"; i=0; for c in "$@"; do i=$((i+1)); ($H $c > shots/_o$i.txt 2>&1) & done; wait; for ((k=1;k<=i;k++)); do echo "== $k"; cut -c1-420 shots/_o$k.txt; done

@@ -1,0 +1,12 @@
+### _init
+g.manual(true); g.start(3); await wait(900); await g.bot(true); g.stage.dim = g.stage.dimTo = 0
+### e_dive
+g.step(120, 1/60, s => s.eagleLock && s.falcon.tuck > .8 && s.lockDist < 70); g.stage.dim = 0; g.frame(.001); return [g.sim.lockDist, g.sim.kmh]
+### e_slow
+g.step(60, 1/60, s => s.slow > 0 && s.lockDist < 22); return [g.sim.lockDist, g.sim.kmh]
+### e_near
+{ const s = g.sim, E = s.eagle; for (let i = 0; i < 40; i++) g.frame(1/60); const c = g.stage.cam, V = c.position.constructor; const f = E.v.clone().normalize(), side = new V(-f.z, 0, f.x); c.position.copy(E.p).addScaledVector(f, 2.2).addScaledVector(side, 1.9); c.position.y += .7; c.fov = 45; c.lookAt(E.p); c.updateProjectionMatrix(); c.updateMatrixWorld(); g.stage.post.mat.uniforms.uBlur.value = 0; g.hud.show(false); g.stage.post.render(g.stage.scene, c) }
+### e_pig
+g.hud.show(true); g.start(1); await wait(900); g.step(1); { const s = g.sim, q = s.flock.birds[5], c = g.stage.cam, V = c.position.constructor; const f = q.v.clone().normalize(), side = new V(-f.z, 0, f.x); for (let i = 0; i < 20; i++) g.frame(1/60); c.position.copy(q.p).addScaledVector(f, 1.6).addScaledVector(side, 1.6); c.position.y += .5; c.fov = 50; c.lookAt(q.p); c.updateProjectionMatrix(); c.updateMatrixWorld(); g.hud.show(false); g.stage.post.mat.uniforms.uDim.value = 0; g.stage.post.render(g.stage.scene, c) }
+### e_crow
+{ const s = g.sim, c = g.stage.cam, V = c.position.constructor, q = s.crows.birds[0]; for (let i = 0; i < 20; i++) g.frame(1/60); const f = q.v.clone().normalize(), side = new V(-f.z, 0, f.x); c.position.copy(q.p).addScaledVector(f, 1.8).addScaledVector(side, 1.6); c.position.y += .4; c.fov = 50; c.lookAt(q.p); c.updateProjectionMatrix(); c.updateMatrixWorld(); g.stage.post.mat.uniforms.uDim.value = 0; g.stage.post.render(g.stage.scene, c); g.hud.show(true) }

@@ -1,0 +1,5 @@
+// 靠近目標時的鏡頭：從 300 公尺一路飛近漁船和基地，看不看得到目標；截圖 dp_<誰>_<距離>
+export default async ({ p, ev, snap, wait }) => {
+  await ev(async () => { __save.done.m1 = { stars: 3, best: 99 }; window.S = { up: 0, yaw: 0, fwd: 0, right: 0 }; __game.input.read = () => S; await __game.play(__game.missions()[1], true); window.at = (d, h, home) => { const g = __game, a = home ? new (g.fl.pos.constructor)(0, 17, 0) : g.goalAt(); const r = 0.7; g.place(g.fl.pos.clone().set(a.x - Math.sin(r) * d, a.y + h, a.z - Math.cos(r) * d), r); if (home) g.goal('回家', () => a); for (let i = 0; i < 75; i++) { Object.assign(S, { up: 0, yaw: 0, fwd: 0, right: 0 }); g.sim(1 / 30) } g.hud.update(0.1, g, g.fl.pos.y); g.scene.render(); g.scene.render(); return { d, dip: +g.dip.toFixed(2) } } })
+  for (const [n, d, h, home] of [['a', 300, 45], ['a', 110, 40], ['a', 45, 32], ['a', 14, 26], ['b', 160, 40, true], ['b', 35, 22, true]]) { console.log(n, JSON.stringify(await ev((d, h, o) => at(d, h, o), d, h, !!home))); await wait(150); await snap(`dp_${n}_${d}`) }
+}

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1418"><title>怒海直升機</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+<div id="app"><canvas id="view"></canvas></div>
+<div id="boot"><div class="im"></div><div class="menu show title"><div class="tt"><h1>怒海直升機</h1><button class="play" aria-label="起飛"><svg viewBox="0 0 24 24"><path d="M7 4.200v15.600a1 1 0 0 0 1.500.860l13-7.800a1 1 0 0 0 0-1.720l-13-7.800A1 1 0 0 0 7 4.200z" fill="currentColor"/></svg></button><div class="nx"></div></div></div><p></p></div>
+<script>(function(){var w='clear',b=document.getElementById('boot');try{w=localStorage.getItem('heli_sky')||w}catch(e){}b.firstChild.style.backgroundImage='url(boot/'+(/^(p_)?(clear|dusk|grey|moon|night|typhoon|gold|mist)$/.test(w)?w:'clear')+'.webp)';b.querySelector('button').addEventListener('pointerdown',function(){window.__early=1;b.classList.add('go')})})()</script>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

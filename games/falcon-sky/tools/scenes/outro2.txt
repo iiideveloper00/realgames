@@ -1,0 +1,12 @@
+### _boot
+g.set({ mission: 8, stage: 8, pts: 13 }); return 1
+### o_end1
+g.start(3); await wait(1200); g.sim.res = null; await g.bot(true); g.turbo(16); const t0 = performance.now(); while (g.sim.phase !== 'outro' && performance.now() - t0 < 40000) await wait(60); g.turbo(1); await wait(7600); return [g.sim.phase, g.stage.view, g.sim.cur?.id]
+### o_card1
+const t0 = performance.now(); while (!document.querySelector('#panel.res') && performance.now() - t0 < 15000) await wait(100); await wait(900); return document.querySelector('#panel').innerText.replace(/\n+/g, ' / ')
+### o_end2
+g.start(7); await wait(1200); await g.bot(true); g.turbo(16); const t0 = performance.now(); while (g.sim.phase !== 'outro' && performance.now() - t0 < 55000) await wait(60); g.turbo(1); await wait(7600); return [g.sim.phase, g.stage.view]
+### o_card2
+const t0 = performance.now(); while (!document.querySelector('#panel.res') && performance.now() - t0 < 16000) await wait(100); await wait(900); return document.querySelector('#panel').innerText.replace(/\n+/g, ' / ')
+### o_after
+g.goDaily(); await wait(700); g.toTitle(); await wait(1500); return document.querySelector('#panel').innerText.replace(/\n+/g, ' / ')

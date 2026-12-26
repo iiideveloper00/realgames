@@ -1,0 +1,3 @@
+export default async ({ snap, ev, wait }) => { await wait(1500); await snap('a_title'); console.log(JSON.stringify(await ev(() => __game.stats())))
+ await ev(() => __game.play(__game.missions()[0], false)); await wait(2500); await snap('a_m1')
+ console.log(await ev(() => { const g = __game, s = g.scene, act = new Set(s.getActiveMeshes().data.slice(0, s.getActiveMeshes().length)); return s.meshes.map((m) => [m.name, m.isEnabled() ? 1 : 0, act.has(m) ? 'A' : '-', m.getTotalIndices() / 3 | 0, m.isReady(true) ? 'ok' : 'NOTREADY', m.material?.name?.slice(0, 40), m.getBoundingInfo().boundingBox.centerWorld.asArray().map((x) => x.toFixed(0)).join(',')].join(' ')).join('\n') })) }

@@ -1,0 +1,63 @@
+{
+ "soak": [
+  {
+   "heapMB": 41.9,
+   "geo": 141,
+   "tex": 37,
+   "prog": 45,
+   "dom": 161,
+   "children": 97,
+   "simMin": 2.5
+  },
+  {
+   "heapMB": 42.7,
+   "geo": 143,
+   "tex": 37,
+   "prog": 47,
+   "dom": 161,
+   "children": 97,
+   "simMin": 5
+  },
+  {
+   "heapMB": 42.9,
+   "geo": 148,
+   "tex": 37,
+   "prog": 47,
+   "dom": 161,
+   "children": 97,
+   "simMin": 7.7
+  },
+  {
+   "heapMB": 43,
+   "geo": 148,
+   "tex": 37,
+   "prog": 47,
+   "dom": 161,
+   "children": 97,
+   "simMin": 10.3
+  },
+  {
+   "heapMB": 43.1,
+   "geo": 149,
+   "tex": 37,
+   "prog": 47,
+   "dom": 161,
+   "children": 97,
+   "simMin": 12.9
+  },
+  {
+   "heapMB": 43.1,
+   "geo": 149,
+   "tex": 37,
+   "prog": 47,
+   "dom": 161,
+   "children": 97,
+   "simMin": 15.6
+  }
+ ],
+ "auto": [
+  "mid",
+  "low@6s"
+ ],
+ "errs": []
+}

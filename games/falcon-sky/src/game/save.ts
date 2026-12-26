@@ -1,0 +1,73 @@
+import type { SeasonK } from '../world/atmos'
+
+export const KEY = 'falcon-sky-1'      // 沿用第一階段的位置，舊進度直接升級
+export interface Save {
+  v: number; mission: number; stage: number; best: number; prey: number; dist: number; done: boolean; invert: boolean; quality: number; music: number; sfx: number; /** 暫停頁那條總音量 */ vol: number; tips: number
+  pts: number; days: number; today: { k: string; bits: number; best: number; n: number; p?: number }; hist: Record<string, number>; stars: number[]; fam: { n: number; y: number }[]; fe: number; cnt: Record<string, number>; trait: number; top: number
+  /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; st?: Record<string, number> }
+}
+export const freshSave = (): Save => ({ v: 2, mission: 0, stage: 0, best: 0, prey: 0, dist: 0, done: false, invert: false, quality: -1, music: .7, sfx: 1, vol: 1, tips: 0, pts: 0, days: 0, today: { k: '', bits: 0, best: 0, n: 0 }, hist: {}, stars: [], fam: [], fe: 0, cnt: {}, trait: 0, top: 0 })
+/** 讀檔；第一階段的舊檔沒有 v，補上新欄位並把已完成的章節換成星等與家族 */
+export function parseSave(raw: string | null): Save {
+  const f = freshSave(); let o: any; try { o = JSON.parse(raw ?? '{}') } catch { return f }
+  if (!o || typeof o !== 'object') return f
+  const s: Save = { ...f, ...o, today: { ...f.today, ...o.today }, hist: { ...o.hist }, cnt: { ...o.cnt }, stars: Array.isArray(o.stars) ? o.stars : [], fam: Array.isArray(o.fam) ? o.fam : [], v: 2 }
+  for (const k of ['mission', 'stage', 'best', 'prey', 'dist', 'pts', 'days', 'fe', 'trait', 'top', 'tips', 'vol'] as const) if (!Number.isFinite(s[k])) s[k] = f[k]
+  const a = o.at; s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && a.s > 0 && a.s < a.n ? { i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number> } : undefined
+  if (raw && !o.v && s.mission > 0) {
+    for (let i = 0; i < Math.min(s.mission, 4); i++) s.stars[i] = 1
+    if (s.prey) s.cnt.pigeon = s.prey; if (s.done) { s.mission = Math.max(s.mission, 4); s.stage = Math.max(s.stage, 4); s.fam = [0, 1, 2].map(n => ({ n, y: 0 })); s.cnt.eagle = 3 }
+    s.pts = Math.min(s.mission, 4) * 2
+  }
+  return s
+}
+
+// ---------- 一年：飛得越多，季節往前走，巢裡的孩子也跟著長大 ----------
+export const YEAR = 28, NAMES = ['岩角', '海霧', '長風', '赤楊', '早潮', '星礁', '白浪', '松影', '遠汀', '初雪', '流雲', '石南', '晚霞', '細雨', '北岬', '銀波', '青嵐', '野莓', '孤帆', '月灣', '雷聲', '雲杉', '飛沫', '朝露']
+/** look：0 蛋 1 絨毛 2 大一點的雛鳥 3 長羽的幼鳥 4 空巢 */
+const LIFE: { at: number; s: SeasonK; look: number; name: string; now: string; next: string }[] = [
+  { at: 0, s: 'spring', look: 0, name: '春・抱卵', now: '三顆蛋，靜靜地等著', next: '雛鳥破殼' },
+  { at: 3, s: 'spring', look: 1, name: '春・絨毛', now: '雛鳥睜開眼睛了', next: '長大一圈' },
+  { at: 7, s: 'summer', look: 2, name: '夏・長羽', now: '絨毛底下冒出了羽管', next: '站上崖邊' },
+  { at: 10, s: 'summer', look: 3, name: '夏・練翅', now: '幼鳥在崖邊拍著翅膀', next: '第一次離巢' },
+  { at: 14, s: 'autumn', look: 4, name: '秋・學飛', now: '孩子們離巢了，跟著你學打獵', next: '各自遠行' },
+  { at: 21, s: 'winter', look: 4, name: '冬・相守', now: '孩子們飛遠了，崖上剩下你和伴侶', next: '新的春天' },
+]
+export const SEASON_NAME: Record<SeasonK, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' }
+export function life(pts: number) {
+  const y = Math.floor(pts / YEAR), d = pts - y * YEAR; let i = LIFE.length - 1; while (LIFE[i].at > d) i--
+  const L = LIFE[i], end = LIFE[i + 1]?.at ?? YEAR; return { ...L, i, year: y + 1, left: end - d, k: (d - L.at) / (end - L.at), from: L.at / YEAR, all: d / YEAR }
+}
+export type Life = ReturnType<typeof life>
+/** 加成長點數；跨過「離巢」時把孩子記進家族 */
+export function grow(s: Save, n: number) {
+  const a = life(s.pts), out: string[] = []; for (let k = 0; k < n; k++) { s.pts++; const l = life(s.pts), p = life(s.pts - 1); if (l.i !== p.i || l.year !== p.year) { out.push(l.i === 0 ? `第 ${l.year} 年的春天` : l.now); if (l.i === 4) for (let q = 0; q < 3; q++) s.fam.push({ n: s.fam.length % NAMES.length, y: l.year }) } }
+  return { from: a, to: life(s.pts), news: out }
+}
+
+// ---------- 羽毛收藏：每一根都是真的那種鳥的羽毛 ----------
+export interface Feather { name: string; how: string; icon: string; kind: 'pigeon' | 'duck' | 'snipe' | 'starling' | 'eagle' | 'gull' | 'crow' | 'falcon' | 'juvenile'; cell: number; have: (s: Save) => [number, number] }
+const c = (k: string, n: number) => (s: Save): [number, number] => [Math.min(s.cnt[k] ?? 0, n), n]
+export const FEATHERS: Feather[] = [
+  { name: '野鴿的次級飛羽', how: '帶回 3 隻鴿子', icon: 'flock', kind: 'pigeon', cell: 2, have: c('pigeon', 3) },
+  { name: '綠頭鴨的翼鏡', how: '帶回 2 隻綠頭鴨', icon: 'flock', kind: 'duck', cell: 2, have: c('duck', 2) },
+  { name: '田鷸的尾羽', how: '帶回 2 隻田鷸', icon: 'flock', kind: 'snipe', cell: 4, have: c('snipe', 2) },
+  { name: '林鴿的初級飛羽', how: '貼著樹冠追到 2 隻林鴿', icon: 'tree', kind: 'pigeon', cell: 0, have: c('runner', 2) },
+  { name: '椋鳥的星點羽', how: '從大群裡帶回 1 隻椋鳥', icon: 'swarm', kind: 'starling', cell: 4, have: c('starling', 1) },
+  { name: '金鵰的初級飛羽', how: '擊中金鵰 3 次', icon: 'eagle', kind: 'eagle', cell: 0, have: c('eagle', 3) },
+  { name: '海鷗的初級飛羽', how: '貼著水面掠過 5 次', icon: 'wave', kind: 'gull', cell: 0, have: c('skim', 5) },
+  { name: '烏鴉的次級飛羽', how: '甩開烏鴉群 2 次', icon: 'crow', kind: 'crow', cell: 2, have: c('crows', 2) },
+  { name: '伴侶的尾羽', how: '空中接食 2 次', icon: 'mate', kind: 'falcon', cell: 4, have: c('pass', 2) },
+  { name: '孩子換下的第一根羽', how: '教會 2 隻幼鳥空中接食', icon: 'family', kind: 'juvenile', cell: 0, have: c('teach', 2) },
+  { name: '自己的初級飛羽', how: '俯衝時速達到 320 公里', icon: 'tuck', kind: 'falcon', cell: 0, have: s => [Math.min(Math.round(s.best), 320), 320] },
+  { name: '走過四季的次級飛羽', how: '陪家族走完一整年', icon: 'day', kind: 'falcon', cell: 2, have: s => [Math.min(s.pts, YEAR), YEAR] },
+]
+/** 檢查有沒有新收集到的羽毛，回傳新的那幾根 */
+export function collect(s: Save) { const out: Feather[] = []; FEATHERS.forEach((f, i) => { if (s.fe >> i & 1) return; const [a, b] = f.have(s); if (a >= b) { s.fe |= 1 << i; out.push(f) } }); return out }
+export const nextFeather = (s: Save) => FEATHERS.map((f, i) => ({ f, i, h: f.have(s) })).filter(x => !(s.fe >> x.i & 1)).sort((a, b) => b.h[0] / b.h[1] - a.h[0] / a.h[1])[0] ?? null
+
+export const TRAITS = [
+  { name: '長翼', sub: '滑翔省力，轉彎稍慢', icon: 'wLong', up: 'wing', dn: 'steer', mod: { drag: .80, dive: .98, turn: .92, tire: .78 } },
+  { name: '尖翼', sub: '俯衝更快，拍翅較累', icon: 'wSharp', up: 'tuck', dn: 'wing', mod: { drag: 1, dive: 1.16, turn: 1, tire: 1.12 } },
+  { name: '闊尾', sub: '轉彎靈活，俯衝稍慢', icon: 'wBroad', up: 'steer', dn: 'tuck', mod: { drag: 1.04, dive: .93, turn: 1.24, tire: 1 } },
+]

@@ -1,0 +1,32 @@
+### _reset
+localStorage.clear(); g.set({ mission: 0, stage: 0, stars: [], pts: 0, done: false, tips: 0 }); while (!g.stage.full) await wait(100); return g.stage.full
+### a1首頁第一次
+g.toTitle(); await wait(1600)
+### a2首頁做了三步
+g.set({ at: { i: 0, s: 3, n: 6, t: 40 } }); g.toTitle(); await wait(1400); const q = [...document.querySelectorAll('.mi.cur u q')]; return ['點', q.length, '亮', q.filter(x => x.classList.contains('on')).length]
+### a3接著飛
+document.querySelector('#panel .bt.main').click(); await wait(2600); return [g.sim.cur.id, g.sim.step, '標記距離', Math.round(g.sim.marker?.p.distanceTo(g.sim.falcon.pos) ?? -1), '羽毛', g.sim.trail.motes.filter(m => m.on).length, '風', +g.sim.trail.show.toFixed(2)]
+### a4羽毛近看
+const s = g.sim, f = s.falcon; g.manual(true); const near = () => Math.min(99, ...s.trail.motes.filter(m => m.on).map(m => m.p.distanceTo(f.pos))); g.step(6, 1 / 60, () => near() < 19); g.frame(); return Math.round(near())
+### a5碰到羽毛
+const s = g.sim, n = s.trail.got; const sp = s.falcon; const m = s.trail.motes.find(m => m.on); m.p.copy(sp.pos).addScaledVector(sp.vel, .1); g.step(.18); const r = [n, s.trail.got]; return r
+### a6熱氣流裡
+const s = g.sim; await g.bot(true); g.step(60, 1 / 60, s => s.cur.id === 'climb' && s.falcon.thermal > .5 && s.stepT > 2.5); return [s.cur.id, Math.round(s.falcon.pos.y), '羽毛', s.trail.motes.filter(m => m.on).length]
+### a7平飛時的風
+g.manual(false); await g.bot(false); g.toTitle(); await wait(700); g.set({ at: { i: 0, s: 3, n: 6, t: 40 } }); g.start(0, true); await wait(1400); g.sim.falcon.pos.y += 20; await wait(1200); return [g.sim.cur.id, +g.sim.trail.show.toFixed(2)]
+### b1俯衝
+g.set({ at: undefined }); await g.bot(true); g.start(0); await wait(700); const s = g.sim; g.step(40, 1 / 60, s => s.cur.id === 'stoop' && s.kmh > 170); return [Math.round(s.kmh), 'fov', Math.round(g.stage.cam.fov), '鏡頭距離', +g.stage.cam.position.distanceTo(s.falcon.pos).toFixed(2)]
+### b2俯衝更快
+const s = g.sim; g.step(6, 1 / 60, s => s.kmh > 235); return Math.round(s.kmh)
+### b3出手
+g.set({ mission: 3, stage: 3 }); g.manual(false); g.start(1); await wait(900); const s = g.sim; g.step(90, 1 / 60, s => s.cur.id === 'dive' && s.falcon.tuck > .8 && s.ttc < 1.6 && s.falcon.speed > 30); return [Math.round(s.kmh), +s.ttc.toFixed(2)]
+### b4慢動作
+const s = g.sim; g.step(4, 1 / 60, s => s.slow > 0 && s.ttc < .45); return [Math.round(s.kmh), +s.ttc.toFixed(2), s.slow > 0]
+### c1風雨
+g.manual(false); await g.bot(false); g.start(2); await wait(3400); g.manual(true); const s = g.sim, n = s.nest, f = s.falcon, V = f.pos.constructor; f.reset(new V(n.x - 95, n.y - 12, n.z + 120), new V(.75, .02, -.66), 16); f.flapping = 0; g.stage.cut(); g.step(.9); return [Math.round(f.pos.y), 'uLit', g.stage.falcon.uni.uLit.value]
+### c2風雨遠一點
+const s = g.sim; s.input.x = .4; g.step(1.2); s.input.x = 0; return Math.round(s.kmh)
+### d1迷路
+g.manual(false); g.set({ mission: 2, stage: 1, prey: 0 }); g.start(1); await wait(900); g.manual(true); const s = g.sim, f = s.falcon, m = s.marker.p, V = f.pos.constructor; const d0 = m.distanceTo(f.pos); f.reset(new V(s.nest.x - 60, s.nest.y + 60, s.nest.z), new V(f.pos.x - m.x, 0, f.pos.z - m.z), 15); s.trail.key = ''; const log = []; for (let k = 0; k < 8; k++) { s.input.x = Math.sin(k * 2.3) * .8; g.step(1); log.push([Math.round(s.marker?.p.distanceTo(f.pos) ?? 0), +s.trail.lost.toFixed(2)]) } return log
+### d2快要找到
+const s = g.sim; for (let k = 0; k < 3; k++) { s.input.x = Math.sin(k * 2.3) * .8; g.step(1) } return [Math.round(s.marker?.p.distanceTo(s.falcon.pos) ?? 0), +s.trail.lost.toFixed(2)]

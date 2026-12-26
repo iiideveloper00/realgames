@@ -1,0 +1,14 @@
+### _p0
+window.__pg = new Map(); window.__pn = tag => { const out = []; for (const q of g.stage.r.info.programs) if (!window.__pg.has(q.cacheKey)) { window.__pg.set(q.cacheKey, 1); out.push((q.name || q.type) + '#' + q.cacheKey.length + ' ' + q.cacheKey.slice(-150)) } return [tag, out.length, tag === '載入完' ? '' : out] }; return window.__pn('載入完')
+### _p1
+g.set({ mission: 0, stage: 0, prey: 0, cnt: {}, fe: 0, pts: 0, done: false, stars: [] }); g.start(0); await wait(1500); g.step(14, 1 / 60, s => !!s.held); return window.__pn('抓到')
+### p_glimpse
+g.step(1.2, 1 / 60, () => g.stage.view === 'nest'); g.manual(false); await wait(420); g.manual(true); return window.__pn('看一眼')
+### _p3
+g.step(12, 1 / 60, s => s.phase === 'nest'); g.manual(false); await wait(1500); return window.__pn('回到巢')
+### _p4
+await wait(4500); return window.__pn('再出發')
+### _p5
+g.set({ mission: 8, stage: 8, done: true, prey: 9, pts: 9 }); for (let i = 1; i < 8; i++) { g.start(i); await wait(3200) } return window.__pn('各章開場')
+### _p6
+for (const P of [0, 1, 4, 8, 11, 16, 22]) { g.set({ pts: P }); g.toTitle(); await wait(1300) } return window.__pn('首頁各階段')

@@ -1,0 +1,7 @@
+// 批次截圖拼成一張：node tools/shot.mjs out.jpg W H cols url1 url2 ...（同一個瀏覽器、最多 3 頁並行）
+import puppeteer from 'puppeteer-core'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'
+const [out, W, H, cols, ...urls] = process.argv.slice(2), w = +W, h = +H, dir = '.shots/t' + process.pid; fs.mkdirSync(dir, { recursive: true })
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu'] })
+let k = 0; await Promise.all([0, 1, 2].map(async () => { while (k < urls.length) { const i = k++, p = await b.newPage(); p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warn') console.log(i, m.text().slice(0, 1500)) }); p.on('pageerror', (e) => console.log(i, 'ERR', e.message))
+  await p.setViewport({ width: w, height: h }); await p.goto('http://localhost:5305/viewer.html?' + urls[i]); try { await p.waitForFunction('window.__done', { timeout: 45000 }); console.log(i, urls[i], JSON.stringify(await p.evaluate('window.__done'))) } catch { console.log(i, 'timeout') } await p.screenshot({ path: `${dir}/${String(i).padStart(2, '0')}.png` }); await p.close() } }))
+await b.close(); execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${dir}/%02d.png`, '-vf', `tile=${cols}x${Math.ceil(urls.length / cols)}`, '-frames:v', '1', '-q:v', '3', out]); fs.rmSync(dir, { recursive: true })

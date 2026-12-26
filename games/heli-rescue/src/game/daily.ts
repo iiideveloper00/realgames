@@ -1,0 +1,58 @@
+import { hdist, rng, V } from '../core/math'
+import { dayKey, hasFac, logRescue, save, store, FACS, type DayRec } from '../core/save'
+import type { WeatherMod } from '../sea/env'
+import { PAD } from '../ships/island'
+import { OPS, wait, type Op, type OpId } from './events'
+import type { Game } from './game'
+import { home, padTop, type Kit, type Mission } from './missions'
+export const SKY: Record<string, string> = { gold: '黃昏金光', grey: '陰天長浪', clear: '晴空', moon: '滿月夜', mist: '海霧', dusk: '颱風外圍', night: '夜雨' }
+interface Cond { id: string; text: string; mod: WeatherMod; fuel: number }
+const CONDS: Cond[] = [{ id: 'none', text: '', mod: {}, fuel: 1 }, { id: 'gust', text: '陣風特別強', mod: { gust: 1.7, wind: 1.2 }, fuel: 1 }, { id: 'swell', text: '浪比平常高', mod: { hs: 1.45 }, fuel: 1 }, { id: 'fog', text: '能見度差', mod: { fog: 2.6 }, fuel: 1 }, { id: 'fuel', text: '只加了七成油', mod: {}, fuel: 0.72 }]
+export interface Goal { text: string; ic: 'man' | 'clock' | 'hull' | 'pad' | 'steady' | 'heart'; ok: (g: Game, t: number) => boolean }
+export interface Plan { key: string; seed: number; weather: string; cond: Cond; ops: Op[]; goals: Goal[]; par: number; title: string; kit: Kit }
+const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) % 1000003 }
+const shuffle = <T>(r: () => number, L: T[]) => { const a = [...L]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return a }
+const LEAD: OpId[] = ['turbine', 'capsize', 'medevac', 'yacht', 'rigfire', 'sick', 'drift', 'shipfire', 'trawler'], SKIES = ['gold', 'grey', 'clear', 'moon', 'mist', 'dusk', 'night']
+export const toDate = (key: string) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d) }
+export const addDays = (key: string, n: number) => { const d = toDate(key); d.setDate(d.getDate() + n); return dayKey(d) }
+/** 日期就是種子：同一天不管開幾次、在哪台手機都一樣。七種天候、九種主事件各自輪完一輪才會重複 */
+export function planFor(key = dayKey()): Plan {
+  const dt = toDate(key), day = Math.floor(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) / 864e5), seed = hash(key), r = rng(seed + 11); for (let i = 0; i < 3; i++) r(); const deck = <T>(L: T[], salt: number) => shuffle(rng(Math.floor(day / L.length) * 131 + salt), L)[day % L.length]
+  const weather = deck(SKIES, 7), dark = weather === 'moon' || weather === 'night', cs = CONDS.filter((c) => !(c.id === 'fog' && (weather === 'mist' || dark)) && !(c.id === 'swell' && (weather === 'dusk' || weather === 'night')) && !(c.id === 'gust' && weather === 'night')), cond = cs[Math.floor(r() * cs.length)]
+  let lead = deck(LEAD, 23); if (dark && (lead === 'drift' || lead === 'trawler')) lead = 'search'; const ops = [OPS[lead]], all = Object.values(OPS).filter((o) => !o.dark || dark), zone = (o: Op) => (o.id === 'rigfire' || o.id === 'medevac' ? 'rig' : o.id)
+  const want = r() < 0.35 ? 3 : 2; while (ops.length < want || ops.reduce((a, o) => a + o.par, 0) < 235) { const c = all.filter((o) => ops.every((p) => p.tag !== o.tag && zone(p) !== zone(o))); if (!c.length || ops.length > 2) break; ops.push(c[Math.floor(r() * c.length)]) } ops.sort((a, b) => +(a.tag === 'med') - +(b.tag === 'med')) // 後送最後做，醫院離基地最遠
+  const sum = ops.reduce((a, o) => a + o.par, 0) + 70, T = Math.ceil(sum * 1.3 / 30) * 30, has = (t: string) => ops.some((o) => o.tag === t), hoists = ops.filter((o) => o.tag === 'hoist' || o.tag === 'search' || o.tag === 'raft').length
+  const ex: Goal[] = [{ text: '機身保持九成以上', ic: 'hull', ok: (g) => g.hp >= 90 }, { text: '回基地降落偏差兩公尺內', ic: 'pad', ok: (g) => g.landErr < 2 }]; if (hoists) ex.push({ text: '平穩吊掛兩次', ic: 'steady', ok: (g) => g.smooth >= 2 }); if (has('med')) ex.push({ text: '病患生命跡象七成以上', ic: 'heart', ok: (g) => g.vitals_ >= 70 })
+  return { key, seed, weather, cond, ops, par: sum, kit: has('med') ? 'calm' : hoists > 1 || has('raft') ? 'double' : 'std', title: `${SKY[weather]}・${ops[0].name}`, goals: [{ text: '一個人都不能少', ic: 'man', ok: (g) => g.lostN === 0 && g.names.length >= g.total }, { text: `${Math.floor(T / 60)} 分${T % 60 ? ' 30 秒' : '鐘'}內返航`, ic: 'clock', ok: (_g, t) => t <= T }, ex[Math.floor(r() * ex.length)]] }
+}
+/** 飛行輔助調越低，分數越高 */
+export const bonus = () => 1 + save.assist * 0.2
+export function dailyMission(p: Plan): Mission {
+  return { id: 'day', key: p.key, kit: p.kit, kind: 'daily', no: '', name: p.title, weather: p.weather, mod: p.cond.mod, place: '外海', need: 0, total: 0, reward: 0, par: p.par, fuel: Math.max(640, p.par * 2.3), fill: p.cond.fuel, /* 油量照當天任務長度給：任務多的日子也要讓慢慢飛的人飛得完 */ zones: ['rig', 'farm', 'city'], staged: true,
+    *run(g) {
+      if (g.env.w.sunI < 0.8) g.spotOn(true); if (g.stage) g.place(V(60, 62, 100), 0.5); else { g.place(V(PAD.x, padTop + 1.98, PAD.z), 1.5); g.radio('基地', p.cond.text ? p.cond.text + '，小心。' : '出發吧，祝順風。'); g.goal('起飛', null); yield () => g.fl.pos.y > padTop + 9 }
+      for (let i = Math.min(g.stage, p.ops.length); i < p.ops.length; i++) { g.opN = i; yield* p.ops[i].run(g, rng(p.seed + 101 * (i + 1))); g.checkpoint(i + 1); if (i < p.ops.length - 1) yield wait(g, 1.6) } yield* home(g, '都完成了，回來吃飯。') },
+    finish(g, t) {
+      const ok = p.goals.map((q) => q.ok(g, t)), n = ok.filter(Boolean).length, mul = bonus(), score = Math.round((g.score + n * 250 + Math.max(0, p.par * 1.4 - t) * 2 + g.hp * 2) * mul / 10) * 10, old = save.daily[p.key] as DayRec | undefined, money = Math.round((140 + g.names.length * 55 + n * 80) * (old ? 0.4 : 1) * (hasFac('mast') ? 1.25 : 1) * mul / 10) * 10, best = score > save.dbest
+      save.daily[p.key] = { s: Math.max(score, old?.s ?? 0), g: Math.max(n, old?.g ?? 0), n: Math.max(g.names.length, old?.n ?? 0), t: Math.min(t, old?.t ?? 1e9) }; save.dbest = Math.max(save.dbest, score); save.money += money; if (save.resume?.key === p.key) save.resume = null; logRescue(g.names, ''); g.hud.dayResult(g, { plan: p, ok, score, best, old: old?.s ?? 0, money, t })
+    } }
+}
+/** 自由巡邏：事件一件接一件，想回家就回家；回基地會加油、修理，並把人登記下來 */
+export function patrolMission(weather: string): Mission {
+  return { id: 'patrol', kind: 'patrol', no: '', name: '自由巡邏', weather, place: '外海', need: 0, total: 0, reward: 0, par: 0, fuel: 560, zones: ['rig', 'farm', 'city'],
+    *run(g) {
+      const gust0 = g.env.w.gust, dark = g.env.w.sunI < 0.8, all = Object.values(OPS).filter((o) => !o.dark || dark); if (dark) g.spotOn(true); g.place(V(PAD.x, padTop + 1.98, PAD.z), 1.5); g.radio('基地', '想回家就回家。'); g.goal('起飛', null); yield () => g.fl.pos.y > padTop + 9; let last: string[] = []
+      for (let i = 0; ; i++) { const c = all.filter((o) => !last.includes(o.id) && !(last[last.length - 1] === 'rigfire' && o.id === 'medevac') && !(last[last.length - 1] === 'medevac' && o.id === 'rigfire') && !(i === 0 && o.par > 160)), o = c[Math.floor(Math.random() * c.length)]; last = [...last, o.id].slice(-3); g.from = hdist(g.fl.pos, V()) > 900 ? g.fl.pos.scale(0.4) : g.fl.pos.clone(); g.from.y = 0; g.opN = i; yield* o.run(g, Math.random); g.opN = i + 1; g.env.w.gust = Math.min(gust0 * 1.8, g.env.w.gust * 1.07); g.env.dirty = true; g.hud.pop(`完成 ${i + 1} 件`, o.name)
+        if (g.fuel / g.fuelMax < 0.38) { g.radio('基地', '回來加油。'); g.goal('回來加油', () => V(PAD.x, padTop + 1, PAD.z), 12); yield () => g.landed && g.padAt?.site === -1; g.goal('加油中', null); yield () => g.fuel > g.fuelMax * 0.95 || !g.landed } yield wait(g, 4) } },
+    finish(g, t) { const n = g.opN, money = Math.round((g.names.length * 60 + n * 90) * (g.down ? 0.7 : 1) / 10) * 10, best = g.score > save.patrol.best; save.patrol.n = Math.max(save.patrol.n, n); save.patrol.best = Math.max(save.patrol.best, g.score); save.money += money; logRescue(g.names.slice(g.credited), ''); g.hud.patrolResult(g, { n, money, best, t }) } }
+}
+/** 大鍵按下去飛什麼：飛到一半的 → 教學與第二關 → 今天的出勤 → 還沒飛過的任務 → 自由巡邏。玩家不必自己選 */
+export function nextFlight(M: Mission[]): Mission {
+  if (save.resume) return dailyMission(planFor(save.resume.key)); const n = M.find((m) => !save.done[m.id]); if (n?.id === 'm1' || n?.id === 'm2') return n
+  const t = planFor(); return !save.daily[t.key] ? dailyMission(t) : n ?? patrolMission(['gold', 'clear', 'moon', 'mist', 'grey'][Math.floor(Math.random() * 5)])
+}
+/** 下一個要蓋的設施 */
+export const nextFac = () => FACS.find((f) => !save.fac[f.k]) ?? null
+/** 救到一定人數會收到的信 */
+export const LETTERS: [number, string, string][] = [[5, '阿水嬸', '魚丸給你們留了一鍋。'], [15, '宜庭，小三', '我畫了那盞從天上下來的燈。'], [30, '海神平台', '看到你們經過，我們都會揮手。'], [50, '順漁發船長', '新船漆了一架小直升機。'], [80, '護理站', '那位先生今天自己走路來回診。'], [120, '不具名', '你叫我抓緊，我一直都有抓緊。']]
+export function newLetter() { const l = LETTERS.find(([n], i) => i >= save.mile && save.saved >= n); if (!l) return null; save.mile = LETTERS.indexOf(l) + 1; store(); return l }

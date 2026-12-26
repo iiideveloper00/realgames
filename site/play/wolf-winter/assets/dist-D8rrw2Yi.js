@@ -1,0 +1,1 @@
+export{t as Capacitor}from"./dist-B1y5177v.js";

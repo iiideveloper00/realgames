@@ -1,0 +1,2 @@
+#!/bin/bash
+BL=pond,cafe,mill,pool,house,court,tower,hill,school,store,fire,library,green,market,pond,cafe node tools/cams.mjs "v1|12|-30,16,-44|-5,0,-10||900" "v2|12|28,7,-16|0,2,-6" "v3|12|-62,14,-19|-30,1,-19" "v4|12|-8,1.7,-20|0,1.2,-23.5|(()=>{const c=__game.game.crowd,m=c.mc[0],d=m.subMeshes[0].materialDefines;return [m.isVerticesDataPresent('instanceColor'),d&&d.INSTANCESCOLOR,d&&d.VERTEXCOLOR,d&&d.INSTANCES,d&&d.THIN_INSTANCES,c.people.length]})()|900" "v5|12|||(()=>{const s=__game.stats();return [s.draws,s.tris,s.texMB]})()|900" "v6|12|62,14,-19|30,1,-19"

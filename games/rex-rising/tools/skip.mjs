@@ -1,0 +1,8 @@
+// 過場快轉：正常看完和點一下快轉各量一次「破殼到能走」的秒數
+import puppeteer from 'puppeteer-core'; import { spawnSync } from 'child_process'; import fs from 'fs'
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] }), p = await b.newPage(); await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true }); const err = []; p.on('pageerror', (e) => err.push(String(e)))
+const nap = (t) => new Promise((r) => setTimeout(r, t)), tap = (x, y) => p.touchscreen.tap(x, y)
+for (const skip of [false, true]) { await p.goto('http://localhost:5305/?q=low'); await p.evaluate(() => localStorage.removeItem('rex-rising-v1')); await p.reload(); await p.waitForFunction('window.__game?.ready', { timeout: 60000 }); await nap(700); const s = await p.$('#start'); await s.tap(); await nap(2600); for (let i = 0; i < 3; i++) { await tap(420, 200); await nap(700) } const t = Date.now(); if (skip) { await nap(400); await tap(420, 200) } await p.waitForFunction('!__game.g.lock', { timeout: 30000 }); console.log(skip ? '點一下快轉' : '正常看', ((Date.now() - t) / 1000).toFixed(1) + ' 秒', '暫停鈕', await p.evaluate(() => getComputedStyle(document.querySelector('#pause')).opacity)) }
+console.log('錯誤', err.length, err[0] ?? ''); await b.close()
+// 同一個名額內接著跑觸控全套（一次只開一個瀏覽器）
+fs.mkdirSync('.tmp', { recursive: true }); spawnSync('node', ['tools/touch.mjs', '.shots/touch'], { stdio: ['ignore', fs.openSync('.tmp/touch.log', 'w'), 'inherit'] }); console.log(fs.readFileSync('.tmp/touch.log', 'utf8').split('\n').filter((l) => !l.startsWith('通過')).join('\n'))

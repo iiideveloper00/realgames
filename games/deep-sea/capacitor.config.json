@@ -1,0 +1,1 @@
+{ "appId": "tw.ayan.deepsea", "appName": "深海潛航", "webDir": "dist", "backgroundColor": "#03151d", "android": { "backgroundColor": "#03151d", "allowMixedContent": false } }

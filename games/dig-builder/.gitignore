@@ -1,0 +1,10 @@
+node_modules/
+dist/
+android/
+art/raw/
+shots/
+release/*.apk
+*.log
+.tmp
+tools/_*
+.cache/

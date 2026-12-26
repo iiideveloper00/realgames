@@ -1,0 +1,6 @@
+// 看畫面用：node tools/snap.mjs [--q=mid] [--out=artifacts/tmp] 名稱 或 名稱=頁面裡的程式 …（先 npm run build:test）
+import { lab } from './lab.mjs'; import { SETUP } from './scenes.mjs'
+const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d, q = arg('q', 'high'), out = arg('out', 'artifacts/tmp'), list = process.argv.slice(2).filter((a) => !a.startsWith('--'))
+const L = await lab({ dpr: +arg('dpr', 2), dir: process.env.DIR ?? 'dist-test' }), { pg } = L; await L.boot(); await pg.evaluate(SETUP); await pg.evaluate((q) => g.setQuality(q), q)
+for (const s of list) { const i = s.indexOf('='), n = i < 0 ? s : s.slice(0, i), js = i < 0 ? `await window.SC['${s}']()` : s.slice(i + 1); const t = Date.now(); const r = await pg.evaluate(`(async()=>{ const r = await (async()=>{ ${js} })(); P.mute(false); P.frame(); const s = G.stats(); const e=document.querySelector('.banner'); e&&e.classList.remove('on'); return [r ?? null, s.calls, s.tris, s.mode] })()`); await new Promise((r) => setTimeout(r, 750)); await pg.screenshot({ path: `${out}/${n}.jpg`, type: 'jpeg', quality: 84 }); await pg.evaluate(() => P.mute(true)); console.log(n, JSON.stringify(r), Date.now() - t, 'ms') }
+if (L.errs.length) console.log('錯誤', [...new Set(L.errs)].slice(0, 6)); await L.close(); process.exit(0)

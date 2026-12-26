@@ -1,0 +1,10 @@
+### _boot
+await wait(1500); return 1
+### shot_title
+return g.stats()
+### _init
+g.manual(true); g.start(1); await wait(900); g.step(1); g.stage.dim = g.stage.dimTo = 0; document.querySelector('#cap')?.classList.remove('on'); window.__at = (x, y, z, vx, vy, vz, s, inp) => { const f = g.sim.falcon; f.pos.set(x, y, z); f.vel.set(vx, vy, vz); f.air.copy(f.vel); g.stage.cut(); g.step(s, inp); g.stage.dim = 0; g.frame(.001); return g.stats() }
+### shot_coast
+return __at(-1650, 150, -1100, 9, 0, 13, 1.2)
+### shot_valley
+return __at(-820, 175, 520, 15, -1, -3, 1.2)

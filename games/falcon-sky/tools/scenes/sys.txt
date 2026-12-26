@@ -1,0 +1,10 @@
+### _go
+await wait(500); const b = document.querySelector('.bt.main'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); await wait(1600); g.sim.falcon.pos.y = 900; g.sim.falcon.pos.x -= 900; return [g.sim.phase, g.audio.ctx?.state]
+### _hidden
+const set = v => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }; set(true); await wait(400); const t = g.sim.t, a = g.audio.ctx?.state; await wait(500); const o = ['藏起來', a, '時間停住', g.sim.t === t, '暫停選單', !!document.querySelector('#panel .bt.main') && !document.querySelector('#panel.hide')]; set(false); await wait(400); o.push('回來', g.audio.ctx?.state, '仍暫停', g.sim.t === t); return o
+### _slow
+document.querySelector('#panel .bt.main').click(); g.stage.setTier(2); let on = true; const o = [g.stage.tier], t0 = performance.now(), h = () => { const e = performance.now() + 48; while (performance.now() < e); if (on) requestAnimationFrame(h) }; requestAnimationFrame(h); while (g.stage.tier > 0 && performance.now() - t0 < 16000) { g.sim.falcon.pos.y = 900; const k = g.stage.tier; await wait(100); if (g.stage.tier !== k) o.push([((performance.now() - t0) / 1000).toFixed(1) + 's', g.stage.tier]) } on = false; return o
+### _save
+g.set({ mission: 2, stage: 2, best: 231, prey: 3 }); return JSON.parse(localStorage.getItem('falcon-sky-1')).mission
+### _reload
+!await p.reload({ waitUntil: 'load' }); await p.waitForFunction('window.__game && window.__game.ready', { timeout: 60000 }); await wait(900); return await p.evaluate(() => document.querySelector('#panel').innerText)

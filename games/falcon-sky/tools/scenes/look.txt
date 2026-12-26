@@ -1,0 +1,10 @@
+### _init
+g.manual(true); g.start(1); await wait(900); g.step(1); g.stage.dim = g.stage.dimTo = 0; window.__at = (x, y, z, vx, vy, vz, s) => { const f = g.sim.falcon; f.pos.set(x, y, z); f.vel.set(vx, vy, vz); f.air.copy(f.vel); g.stage.cut(); g.step(s); g.stage.dim = 0; g.frame(.001); return g.stats() }
+### l_mouth
+return __at(-1000, 420, -300, -14, -8, 0, .6)
+### l_coast
+return __at(-1500, 120, -700, 14, -2, 8, .8)
+### l_tier2
+g.stage.setTier(2); return __at(-560, 125, 470, 14, 0, 6, .8)
+### l_nest1
+g.stage.setTier(1); g.stage.setNest(1, false); g.stage.view = 'nest'; g.step(1); g.stage.dim = 0; g.frame(.001); return g.stats()

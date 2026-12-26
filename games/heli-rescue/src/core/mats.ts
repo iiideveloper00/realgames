@@ -1,0 +1,26 @@
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
+import { Color3 } from '@babylonjs/core/Maths/math.color'
+import type { Scene } from '@babylonjs/core/scene'
+export let mats: Mats
+/** 全遊戲共用的 PBR 材質，盡量少種，讓著色器編譯與繪製次數都低。 */
+export class Mats {
+  private tex = new Map<string, Texture>(); private m = new Map<string, PBRMaterial>()
+  constructor(public scene: Scene, public aniso: number, /** 中低檔用半尺寸貼圖 */ public half = '', /** 低檔：岩石、船殼也用半尺寸 */ private low: RegExp | null = null) { mats = this }
+  t(n: string, scale = 1) { if (this.low && this.low.test(n)) n += '_h'; const k = n + scale; let t = this.tex.get(k); if (!t) { t = new Texture(`tex/${n}.webp`, this.scene); t.uScale = t.vScale = scale; t.anisotropicFilteringLevel = this.aniso; this.tex.set(k, t) } return t }
+  /** 帶貼圖的面 */
+  surf(name: 'hull' | 'deck' | 'rock' | 'grass' | 'conc' | 'cont' | 'cloth', o: { scale?: number; key?: string; bump?: number; tint?: [number, number, number]; metal?: number; rough?: number } = {}) {
+    const key = `${name}|${JSON.stringify(o)}`; let m = this.m.get(key); if (m) return m
+    m = new PBRMaterial(key, this.scene); const s = o.scale ?? 1; m.albedoTexture = this.t(name + '_c', s); m.bumpTexture = this.t(name + '_n', s); m.bumpTexture.level = o.bump ?? 1; m.metallicTexture = this.t(name + '_r', s); m.useRoughnessFromMetallicTextureGreen = true; m.useRoughnessFromMetallicTextureAlpha = false; m.useMetallnessFromMetallicTextureBlue = true; m.useAmbientOcclusionFromMetallicTextureRed = true; m.metallic = 1; m.roughness = o.rough ?? 1
+    if (o.tint) m.albedoColor = new Color3(...o.tint); this.fin(m); this.m.set(key, m); return m
+  }
+  /** 純色／頂點色的面 */
+  plain(key: string, rough: number, metal: number, o: Partial<PBRMaterial> = {}) { let m = this.m.get(key); if (m) return m; m = new PBRMaterial(key, this.scene); m.metallic = metal; m.roughness = rough; Object.assign(m, o); this.fin(m); this.m.set(key, m); return m }
+  glow(key: string, c: [number, number, number], i = 1) { let m = this.m.get(key); if (m) return m; m = new PBRMaterial(key, this.scene); m.albedoColor = Color3.Black(); m.metallic = 0; m.roughness = 1; m.emissiveColor = new Color3(c[0], c[1], c[2]); m.emissiveIntensity = i; m.disableLighting = false; this.m.set(key, m); return m }
+  fin(m: PBRMaterial) { m.maxSimultaneousLights = 3; m.realTimeFiltering = false }
+  private cv = new Map<string, DynamicTexture>()
+  /** 畫一次就留著重用：船名、甲板標線每次任務都一樣，不能每次重做又不釋放 */
+  once(name: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, set: (m: PBRMaterial) => void) { let m = this.m.get('cv' + name); if (m) return m; const t = this.canvas(name, w, h, draw, true); this.cv.set(name, t); m = new PBRMaterial(name, this.scene); m.albedoTexture = t; m.metallic = 0; m.roughness = 0.65; set(m); this.fin(m); this.m.set('cv' + name, m); return m }
+  canvas(name: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, alpha = false) { const t = new DynamicTexture(name, { width: w, height: h }, this.scene, true); draw(t.getContext() as unknown as CanvasRenderingContext2D); t.hasAlpha = alpha; t.update(); t.anisotropicFilteringLevel = this.aniso; return t }
+}

@@ -1,0 +1,11 @@
+node_modules
+dist
+android
+art/raw
+shots
+*.log
+release/*.apk
+.tmp
+art/music
+art/voice*
+__pycache__

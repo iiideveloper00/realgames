@@ -1,0 +1,22 @@
+// 檢查組好的網站：node check.mjs <site 夾> <輸出夾>。所有連結都找得到檔案、每頁都能回主頁、截圖、線上玩的框架真的跑起來
+import { createRequire } from 'node:module'; import { readFileSync, existsSync, readdirSync, mkdirSync, statSync } from 'node:fs'; import { join, extname, dirname, posix } from 'node:path'
+const puppeteer = createRequire('E:/1000_claude/realgames/falcon-sky/package.json')('puppeteer-core'); const [site, out, only] = process.argv.slice(2); mkdirSync(out, { recursive: true })
+const M = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.mp4': 'video/mp4', '.ktx2': 'image/ktx2' }
+let bad = 0; const pages = ['index.html', ...readdirSync(join(site, 'g')).flatMap((s) => [`g/${s}/index.html`, `g/${s}/play.html`])]
+for (const pg of pages) { const h = readFileSync(join(site, pg), 'utf8'); for (const m of h.matchAll(/(?:href|src|poster)="([^"#]+)(#[^"]*)?"/g)) { if (/^(https?:|data:)/.test(m[1])) continue; const f = posix.join(dirname(pg), m[1]); if (!existsSync(join(site, f))) { console.log('壞連結', pg, '→', m[1]); bad++ } } if (pg !== 'index.html' && !/href="\.\.\/\.\.\/index\.html"/.test(h)) { console.log('沒有回主頁', pg); bad++ } }
+console.log('頁面', pages.length, '壞連結', bad)
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] })
+const p = await b.newPage(), errs = []; p.on('pageerror', (e) => errs.push(String(e.message).slice(0, 200)))
+await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()); if (u.protocol === 'data:' || u.protocol === 'blob:') return r.continue(); if (u.host !== 'localhost:5998') { errs.push('外連 ' + u.host); return r.abort() } let f = join(site, decodeURIComponent(u.pathname)); if (u.pathname.endsWith('/')) f = join(f, 'index.html'); if (!existsSync(f) || statSync(f).isDirectory()) { if (!/favicon/.test(f)) errs.push('404 ' + u.pathname); return r.respond({ status: 404, body: '' }) } const B = readFileSync(f), rg = /bytes=(\d+)-(\d*)/.exec(r.headers().range ?? ''), ct = M[extname(f)] ?? 'application/octet-stream'; if (rg) { const a = +rg[1], z = rg[2] ? +rg[2] : B.length - 1; return r.respond({ status: 206, contentType: ct, headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${z}/${B.length}` }, body: B.subarray(a, z + 1) }) } r.respond({ status: 200, contentType: ct, headers: { 'Accept-Ranges': 'bytes' }, body: B }) })
+const U = 'http://localhost:5998/', sleep = (ms) => new Promise((r) => setTimeout(r, ms)), shot = (n, full) => p.screenshot({ path: join(out, n + '.jpg'), type: 'jpeg', quality: 80, fullPage: !!full })
+const vp = (w, h, m) => p.setViewport({ width: w, height: h, deviceScaleFactor: m ? 2 : 1, isMobile: !!m, hasTouch: !!m })
+const one = only ?? readdirSync(join(site, 'g'))[2]
+await vp(1280, 800); await p.goto(U + 'index.html'); await sleep(500); await shot('home_desktop', 1)
+await vp(390, 844, 1); await p.goto(U + 'index.html'); await sleep(400); await shot('home_phone', 1)
+await p.goto(U + `g/${one}/index.html`); await sleep(500); await shot('game_phone', 1); await vp(1280, 800); await p.goto(U + `g/${one}/index.html`); await sleep(500); await shot('game_desktop', 1)
+// 走一遍：主頁 → 卡片 → 線上玩 → 選單 → 主頁
+await vp(844, 390, 1); await p.goto(U + 'index.html'); await p.click(`a.main[href="g/${one}/index.html"]`); await sleep(600); const at1 = p.url(); await p.click('.cta .btn.go'); await sleep(6000); const at2 = p.url(); await shot('play_menu')
+const fr = p.frames().find((f) => f.url().includes(`/play/${one}/`)), inGame = fr ? await fr.evaluate(() => ({ canvas: !!document.querySelector('canvas'), game: typeof window.__game })).catch((e) => String(e)) : '沒有框架'
+await sleep(5000); await shot('play_running'); await p.click('#h'); await sleep(400); await p.click('#m a.go'); await sleep(600)
+console.log('流程', at1.replace(U, ''), '→', at2.replace(U, ''), '→', p.url().replace(U, ''), '｜框架內', JSON.stringify(inGame), '｜錯誤', [...new Set(errs)].slice(0, 6))
+await Promise.race([b.close(), sleep(3000)]); process.exit(bad || errs.length ? 1 : 0)

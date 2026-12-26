@@ -1,0 +1,959 @@
+{
+ "cfb531b100": {
+  "text": "哇，好漂亮。",
+  "best": "cfb531b100_0.wav",
+  "rows": [
+   {
+    "f": "cfb531b100_0.wav",
+    "match": 1.0,
+    "db": -23.4,
+    "sec": 1.9,
+    "rate": 3.0,
+    "heard": "哇好漂亮",
+    "ok": true
+   },
+   {
+    "f": "cfb531b100_1.wav",
+    "match": 0.889,
+    "db": -21.9,
+    "sec": 2.1,
+    "rate": 2.6,
+    "heard": "哇好漂亮啊",
+    "ok": false
+   },
+   {
+    "f": "cfb531b100_2.wav",
+    "match": 0.889,
+    "db": -22.4,
+    "sec": 3.2,
+    "rate": 1.7,
+    "heard": "哇好漂亮啊",
+    "ok": false
+   }
+  ]
+ },
+ "dc0bf5e5ee": {
+  "text": "停電了！",
+  "best": "dc0bf5e5ee_1.wav",
+  "rows": [
+   {
+    "f": "dc0bf5e5ee_1.wav",
+    "match": 1.0,
+    "db": -21.6,
+    "sec": 1.4,
+    "rate": 5.6,
+    "heard": "停電了",
+    "ok": true
+   },
+   {
+    "f": "dc0bf5e5ee_0.wav",
+    "match": 1.0,
+    "db": -22.7,
+    "sec": 1.0,
+    "rate": 5.7,
+    "heard": "停電了",
+    "ok": true
+   },
+   {
+    "f": "dc0bf5e5ee_2.wav",
+    "match": 1.0,
+    "db": -22.8,
+    "sec": 1.2,
+    "rate": 6.1,
+    "heard": "停電了",
+    "ok": true
+   }
+  ]
+ },
+ "076c536865": {
+  "text": "日落是藍色的耶。",
+  "best": "076c536865_1.wav",
+  "rows": [
+   {
+    "f": "076c536865_1.wav",
+    "match": 1.0,
+    "db": -23.8,
+    "sec": 1.8,
+    "rate": 4.2,
+    "heard": "日落是藍色的耶",
+    "ok": true
+   },
+   {
+    "f": "076c536865_0.wav",
+    "match": 1.0,
+    "db": -25.5,
+    "sec": 2.2,
+    "rate": 5.3,
+    "heard": "日落是藍色的夜",
+    "ok": true
+   },
+   {
+    "f": "076c536865_2.wav",
+    "match": 1.0,
+    "db": -24.6,
+    "sec": 2.1,
+    "rate": 5.5,
+    "heard": "日落是藍色的耶",
+    "ok": true
+   }
+  ]
+ },
+ "8879b0d4d0": {
+  "text": "番茄紅了要叫我喔。",
+  "best": "8879b0d4d0_1.wav",
+  "rows": [
+   {
+    "f": "8879b0d4d0_1.wav",
+    "match": 1.0,
+    "db": -22.6,
+    "sec": 2.3,
+    "rate": 3.8,
+    "heard": "番茄紅了要叫我哦",
+    "ok": true
+   },
+   {
+    "f": "8879b0d4d0_0.wav",
+    "match": 0.75,
+    "db": -22.7,
+    "sec": 2.3,
+    "rate": 5.3,
+    "heard": "番茄紅了要叫娃娃",
+    "ok": false
+   },
+   {
+    "f": "8879b0d4d0_2.wav",
+    "match": 0.625,
+    "db": -20.9,
+    "sec": 1.8,
+    "rate": 5.9,
+    "heard": "三鞋紅了要加我哦",
+    "ok": false
+   }
+  ]
+ },
+ "09e50cbb1a": {
+  "text": "那顆亮星，是地球。",
+  "best": "09e50cbb1a_0.wav",
+  "rows": [
+   {
+    "f": "09e50cbb1a_0.wav",
+    "match": 1.0,
+    "db": -23.9,
+    "sec": 2.1,
+    "rate": 4.4,
+    "heard": "那顆亮星是地球",
+    "ok": true
+   },
+   {
+    "f": "09e50cbb1a_2.wav",
+    "match": 1.0,
+    "db": -23.9,
+    "sec": 2.0,
+    "rate": 4.6,
+    "heard": "那顆亮星是地球",
+    "ok": true
+   },
+   {
+    "f": "09e50cbb1a_1.wav",
+    "match": 1.0,
+    "db": -24.5,
+    "sec": 2.1,
+    "rate": 3.8,
+    "heard": "那顆亮星是地球",
+    "ok": true
+   }
+  ]
+ },
+ "aef0f67ae7": {
+  "text": "我帶了草莓種子。",
+  "best": "aef0f67ae7_0.wav",
+  "rows": [
+   {
+    "f": "aef0f67ae7_0.wav",
+    "match": 1.0,
+    "db": -23.9,
+    "sec": 1.7,
+    "rate": 6.0,
+    "heard": "我帶了草莓種子",
+    "ok": true
+   },
+   {
+    "f": "aef0f67ae7_1.wav",
+    "match": 1.0,
+    "db": -23.3,
+    "sec": 1.5,
+    "rate": 6.3,
+    "heard": "我帶了草莓種子",
+    "ok": true
+   },
+   {
+    "f": "aef0f67ae7_2.wav",
+    "match": 1.0,
+    "db": -23.6,
+    "sec": 1.4,
+    "rate": 7.0,
+    "heard": "我帶了草莓種子",
+    "ok": true
+   }
+  ]
+ },
+ "093b48e881": {
+  "text": "板子我來擦就好。",
+  "best": "093b48e881_2.wav",
+  "rows": [
+   {
+    "f": "093b48e881_2.wav",
+    "match": 1.0,
+    "db": -23.2,
+    "sec": 2.2,
+    "rate": 4.5,
+    "heard": "板子我來擦就好",
+    "ok": true
+   },
+   {
+    "f": "093b48e881_1.wav",
+    "match": 1.0,
+    "db": -23.4,
+    "sec": 1.9,
+    "rate": 4.9,
+    "heard": "板子我來擦就好",
+    "ok": true
+   },
+   {
+    "f": "093b48e881_0.wav",
+    "match": 1.0,
+    "db": -23.7,
+    "sec": 1.7,
+    "rate": 6.0,
+    "heard": "板子我來擦就好",
+    "ok": true
+   }
+  ]
+ },
+ "606890ce10": {
+  "text": "這裡哼歌沒人嫌。",
+  "best": "606890ce10_2.wav",
+  "rows": [
+   {
+    "f": "606890ce10_2.wav",
+    "match": 1.0,
+    "db": -22.2,
+    "sec": 1.8,
+    "rate": 5.1,
+    "heard": "這裏哼歌沒人閒",
+    "ok": true
+   },
+   {
+    "f": "606890ce10_0.wav",
+    "match": 1.0,
+    "db": -23.2,
+    "sec": 1.6,
+    "rate": 6.1,
+    "heard": "這裏橫格沒人閒",
+    "ok": true
+   },
+   {
+    "f": "606890ce10_1.wav",
+    "match": 0.857,
+    "db": -23.2,
+    "sec": 1.9,
+    "rate": 4.0,
+    "heard": "這裏哼歌沒人選",
+    "ok": false
+   }
+  ]
+ },
+ "44de388002": {
+  "text": "早安。我是阿塔。",
+  "best": "44de388002_1.wav",
+  "rows": [
+   {
+    "f": "44de388002_1.wav",
+    "match": 1.0,
+    "db": -23.4,
+    "sec": 1.9,
+    "rate": 3.6,
+    "heard": "早安我是阿塔",
+    "ok": true
+   },
+   {
+    "f": "44de388002_0.wav",
+    "match": 1.0,
+    "db": -27.1,
+    "sec": 2.6,
+    "rate": 3.5,
+    "heard": "早安我是阿塔",
+    "ok": true
+   },
+   {
+    "f": "44de388002_2.wav",
+    "match": 1.0,
+    "db": -24.4,
+    "sec": 2.4,
+    "rate": 3.4,
+    "heard": "早安我是阿塔",
+    "ok": true
+   }
+  ]
+ },
+ "bee7402ede": {
+  "text": "有電了！",
+  "best": "bee7402ede_1.wav",
+  "rows": [
+   {
+    "f": "bee7402ede_1.wav",
+    "match": 1.0,
+    "db": -23.6,
+    "sec": 1.1,
+    "rate": 6.2,
+    "heard": "有電了",
+    "ok": true
+   },
+   {
+    "f": "bee7402ede_0.wav",
+    "match": 1.0,
+    "db": -23.8,
+    "sec": 1.3,
+    "rate": 6.4,
+    "heard": "有電了",
+    "ok": true
+   },
+   {
+    "f": "bee7402ede_2.wav",
+    "match": 1.0,
+    "db": -22.6,
+    "sec": 1.1,
+    "rate": 7.0,
+    "heard": "有電了",
+    "ok": true
+   }
+  ]
+ },
+ "b49059924b": {
+  "text": "你聽，氧氣在流。",
+  "best": "b49059924b_0.wav",
+  "rows": [
+   {
+    "f": "b49059924b_0.wav",
+    "match": 1.0,
+    "db": -22.7,
+    "sec": 2.6,
+    "rate": 3.4,
+    "heard": "你聽氧氣在流",
+    "ok": true
+   },
+   {
+    "f": "b49059924b_1.wav",
+    "match": 1.0,
+    "db": -23.6,
+    "sec": 2.9,
+    "rate": 2.9,
+    "heard": "你聽氧氣在流",
+    "ok": true
+   },
+   {
+    "f": "b49059924b_2.wav",
+    "match": 0.833,
+    "db": -22.8,
+    "sec": 2.6,
+    "rate": 3.2,
+    "heard": "一聽氧氣在流",
+    "ok": false
+   }
+  ]
+ },
+ "811251cf35": {
+  "text": "看，冰河。",
+  "best": "811251cf35_0.wav",
+  "rows": [
+   {
+    "f": "811251cf35_0.wav",
+    "match": 1.0,
+    "db": -24.6,
+    "sec": 1.8,
+    "rate": 2.6,
+    "heard": "看冰河",
+    "ok": true
+   },
+   {
+    "f": "811251cf35_1.wav",
+    "match": 1.0,
+    "db": -25.4,
+    "sec": 2.0,
+    "rate": 2.5,
+    "heard": "看冰河",
+    "ok": true
+   },
+   {
+    "f": "811251cf35_2.wav",
+    "match": 1.0,
+    "db": -25.4,
+    "sec": 1.9,
+    "rate": 2.4,
+    "heard": "看冰河",
+    "ok": true
+   }
+  ]
+ },
+ "d4c84f19eb": {
+  "text": "天快黑了，回家吧。",
+  "best": "d4c84f19eb_2.wav",
+  "rows": [
+   {
+    "f": "d4c84f19eb_2.wav",
+    "match": 1.0,
+    "db": -23.6,
+    "sec": 2.9,
+    "rate": 4.0,
+    "heard": "天快黑了回家吧",
+    "ok": true
+   },
+   {
+    "f": "d4c84f19eb_0.wav",
+    "match": 1.0,
+    "db": -25.0,
+    "sec": 2.6,
+    "rate": 3.8,
+    "heard": "天快黑了回家吧",
+    "ok": true
+   },
+   {
+    "f": "d4c84f19eb_1.wav",
+    "match": 1.0,
+    "db": -24.0,
+    "sec": 3.0,
+    "rate": 3.8,
+    "heard": "天快黑了回家吧",
+    "ok": true
+   }
+  ]
+ },
+ "ad74394351": {
+  "text": "快去溫室看看！",
+  "best": "ad74394351_2.wav",
+  "rows": [
+   {
+    "f": "ad74394351_2.wav",
+    "match": 1.0,
+    "db": -22.7,
+    "sec": 1.7,
+    "rate": 6.2,
+    "heard": "快去溫室看看",
+    "ok": true
+   },
+   {
+    "f": "ad74394351_0.wav",
+    "match": 1.0,
+    "db": -22.7,
+    "sec": 1.5,
+    "rate": 6.4,
+    "heard": "快去溫室看看",
+    "ok": true
+   },
+   {
+    "f": "ad74394351_1.wav",
+    "match": 1.0,
+    "db": -23.7,
+    "sec": 1.4,
+    "rate": 6.8,
+    "heard": "快去溫室看看",
+    "ok": true
+   }
+  ]
+ },
+ "df875fae61": {
+  "text": "收到了！你種活了植物！",
+  "best": "df875fae61_2.wav",
+  "rows": [
+   {
+    "f": "df875fae61_2.wav",
+    "match": 1.0,
+    "db": -23.7,
+    "sec": 2.6,
+    "rate": 4.4,
+    "heard": "收到了你種活了職務",
+    "ok": true
+   },
+   {
+    "f": "df875fae61_0.wav",
+    "match": 1.0,
+    "db": -23.9,
+    "sec": 2.8,
+    "rate": 4.3,
+    "heard": "收到了你種活了植物",
+    "ok": true
+   },
+   {
+    "f": "df875fae61_1.wav",
+    "match": 0.889,
+    "db": -23.6,
+    "sec": 2.6,
+    "rate": 4.6,
+    "heard": "收到了你總活了職務",
+    "ok": false
+   }
+  ]
+ },
+ "813c02b671": {
+  "text": "沙塵暴往你那裡去了！",
+  "best": "813c02b671_0.wav",
+  "rows": [
+   {
+    "f": "813c02b671_0.wav",
+    "match": 1.0,
+    "db": -22.8,
+    "sec": 2.2,
+    "rate": 5.9,
+    "heard": "沙塵報往你那裏去了",
+    "ok": true
+   },
+   {
+    "f": "813c02b671_1.wav",
+    "match": 1.0,
+    "db": -22.7,
+    "sec": 2.1,
+    "rate": 6.1,
+    "heard": "沙塵暴往你那裏去了",
+    "ok": true
+   },
+   {
+    "f": "813c02b671_2.wav",
+    "match": 1.0,
+    "db": -23.8,
+    "sec": 2.4,
+    "rate": 6.4,
+    "heard": "沙塵暴往你那裏去了",
+    "ok": true
+   }
+  ]
+ },
+ "b7ec904098": {
+  "text": "電不夠了，你決定。",
+  "best": "b7ec904098_1.wav",
+  "rows": [
+   {
+    "f": "b7ec904098_1.wav",
+    "match": 1.0,
+    "db": -22.0,
+    "sec": 2.2,
+    "rate": 4.4,
+    "heard": "電不夠了你決定",
+    "ok": true
+   },
+   {
+    "f": "b7ec904098_0.wav",
+    "match": 1.0,
+    "db": -22.5,
+    "sec": 1.9,
+    "rate": 4.9,
+    "heard": "電不夠了你決定",
+    "ok": true
+   },
+   {
+    "f": "b7ec904098_2.wav",
+    "match": 1.0,
+    "db": -22.2,
+    "sec": 2.1,
+    "rate": 5.2,
+    "heard": "電不夠了你決定",
+    "ok": true
+   }
+  ]
+ },
+ "e2f63f1e0b": {
+  "text": "風停了。",
+  "best": "e2f63f1e0b_1.wav",
+  "rows": [
+   {
+    "f": "e2f63f1e0b_1.wav",
+    "match": 1.0,
+    "db": -25.4,
+    "sec": 2.1,
+    "rate": 4.7,
+    "heard": "風停了",
+    "ok": true
+   },
+   {
+    "f": "e2f63f1e0b_0.wav",
+    "match": 1.0,
+    "db": -24.1,
+    "sec": 1.3,
+    "rate": 5.4,
+    "heard": "風停了",
+    "ok": true
+   },
+   {
+    "f": "e2f63f1e0b_2.wav",
+    "match": 1.0,
+    "db": -24.9,
+    "sec": 1.4,
+    "rate": 5.6,
+    "heard": "風停了",
+    "ok": true
+   }
+  ]
+ },
+ "32350e300a": {
+  "text": "有人要下去陪你了。",
+  "best": "32350e300a_1.wav",
+  "rows": [
+   {
+    "f": "32350e300a_1.wav",
+    "match": 1.0,
+    "db": -23.4,
+    "sec": 1.8,
+    "rate": 6.7,
+    "heard": "有人要下去陪你了",
+    "ok": true
+   },
+   {
+    "f": "32350e300a_2.wav",
+    "match": 1.0,
+    "db": -23.6,
+    "sec": 1.8,
+    "rate": 6.8,
+    "heard": "有人要下去陪你了",
+    "ok": true
+   },
+   {
+    "f": "32350e300a_0.wav",
+    "match": 1.0,
+    "db": -23.6,
+    "sec": 2.0,
+    "rate": 6.9,
+    "heard": "有人要下去陪你了",
+    "ok": true
+   }
+  ]
+ },
+ "421040e1c0": {
+  "text": "我是若海。看到你的燈了！",
+  "best": "421040e1c0_1.wav",
+  "rows": [
+   {
+    "f": "421040e1c0_1.wav",
+    "match": 1.0,
+    "db": -23.6,
+    "sec": 2.9,
+    "rate": 4.5,
+    "heard": "我是若海看到你的燈了",
+    "ok": true
+   },
+   {
+    "f": "421040e1c0_2.wav",
+    "match": 1.0,
+    "db": -24.6,
+    "sec": 2.6,
+    "rate": 5.0,
+    "heard": "我是若海看到你的燈了",
+    "ok": true
+   },
+   {
+    "f": "421040e1c0_0.wav",
+    "match": 1.0,
+    "db": -23.4,
+    "sec": 2.3,
+    "rate": 5.5,
+    "heard": "我是若海看到你的燈了",
+    "ok": true
+   }
+  ]
+ },
+ "70e5ff0b39": {
+  "text": "哇，降得好穩！",
+  "best": "70e5ff0b39_2.wav",
+  "rows": [
+   {
+    "f": "70e5ff0b39_2.wav",
+    "match": 1.0,
+    "db": -22.5,
+    "sec": 1.8,
+    "rate": 3.7,
+    "heard": "哇降得好穩",
+    "ok": true
+   },
+   {
+    "f": "70e5ff0b39_0.wav",
+    "match": 1.0,
+    "db": -22.1,
+    "sec": 1.9,
+    "rate": 3.6,
+    "heard": "哇講得好穩",
+    "ok": true
+   },
+   {
+    "f": "70e5ff0b39_1.wav",
+    "match": 1.0,
+    "db": -22.1,
+    "sec": 2.2,
+    "rate": 3.4,
+    "heard": "哇降得好穩",
+    "ok": true
+   }
+  ]
+ },
+ "7f3ba12177": {
+  "text": "終於見到你了！",
+  "best": "7f3ba12177_1.wav",
+  "rows": [
+   {
+    "f": "7f3ba12177_1.wav",
+    "match": 1.0,
+    "db": -22.4,
+    "sec": 1.4,
+    "rate": 5.3,
+    "heard": "終於見到你了",
+    "ok": true
+   },
+   {
+    "f": "7f3ba12177_0.wav",
+    "match": 1.0,
+    "db": -23.1,
+    "sec": 1.2,
+    "rate": 7.1,
+    "heard": "終於見到你了",
+    "ok": true
+   },
+   {
+    "f": "7f3ba12177_2.wav",
+    "match": 1.0,
+    "db": -22.8,
+    "sec": 1.3,
+    "rate": 7.1,
+    "heard": "終於見到你了",
+    "ok": true
+   }
+  ]
+ },
+ "2344efbcb6": {
+  "text": "來改裝車子吧！",
+  "best": "2344efbcb6_2.wav",
+  "rows": [
+   {
+    "f": "2344efbcb6_2.wav",
+    "match": 1.0,
+    "db": -23.2,
+    "sec": 1.3,
+    "rate": 6.7,
+    "heard": "來改裝車子吧",
+    "ok": true
+   },
+   {
+    "f": "2344efbcb6_1.wav",
+    "match": 1.0,
+    "db": -22.9,
+    "sec": 1.4,
+    "rate": 6.8,
+    "heard": "來改裝車子吧",
+    "ok": true
+   },
+   {
+    "f": "2344efbcb6_0.wav",
+    "match": 1.0,
+    "db": -23.0,
+    "sec": 1.3,
+    "rate": 7.2,
+    "heard": "來改裝車子吧",
+    "ok": true
+   }
+  ]
+ },
+ "d25cb1d7b4": {
+  "text": "西邊有個好深的洞。",
+  "best": "d25cb1d7b4_1.wav",
+  "rows": [
+   {
+    "f": "d25cb1d7b4_1.wav",
+    "match": 1.0,
+    "db": -23.8,
+    "sec": 1.8,
+    "rate": 5.2,
+    "heard": "西邊有個好深的洞",
+    "ok": true
+   },
+   {
+    "f": "d25cb1d7b4_0.wav",
+    "match": 1.0,
+    "db": -25.1,
+    "sec": 2.0,
+    "rate": 6.0,
+    "heard": "西邊有個好深的洞",
+    "ok": true
+   },
+   {
+    "f": "d25cb1d7b4_2.wav",
+    "match": 1.0,
+    "db": -24.1,
+    "sec": 1.7,
+    "rate": 6.4,
+    "heard": "西邊有個好深的洞",
+    "ok": true
+   }
+  ]
+ },
+ "c05b71e8c9": {
+  "text": "好黑。放盞燈吧。",
+  "best": "c05b71e8c9_1.wav",
+  "rows": [
+   {
+    "f": "c05b71e8c9_1.wav",
+    "match": 1.0,
+    "db": -25.0,
+    "sec": 2.6,
+    "rate": 3.2,
+    "heard": "好黑放盞燈吧",
+    "ok": true
+   },
+   {
+    "f": "c05b71e8c9_0.wav",
+    "match": 1.0,
+    "db": -25.3,
+    "sec": 3.0,
+    "rate": 2.8,
+    "heard": "好黑放盞燈吧",
+    "ok": true
+   },
+   {
+    "f": "c05b71e8c9_2.wav",
+    "match": 1.0,
+    "db": -25.1,
+    "sec": 2.9,
+    "rate": 2.6,
+    "heard": "好黑放盞燈吧",
+    "ok": true
+   }
+  ]
+ },
+ "4814b5a718": {
+  "text": "別停，快跑！",
+  "best": "4814b5a718_0.wav",
+  "rows": [
+   {
+    "f": "4814b5a718_0.wav",
+    "match": 1.0,
+    "db": -23.9,
+    "sec": 1.8,
+    "rate": 3.8,
+    "heard": "別停快跑",
+    "ok": true
+   },
+   {
+    "f": "4814b5a718_2.wav",
+    "match": 1.0,
+    "db": -25.6,
+    "sec": 2.2,
+    "rate": 3.2,
+    "heard": "別停快跑",
+    "ok": true
+   },
+   {
+    "f": "4814b5a718_1.wav",
+    "match": 1.0,
+    "db": -23.0,
+    "sec": 2.2,
+    "rate": 3.1,
+    "heard": "別停快跑",
+    "ok": true
+   }
+  ]
+ },
+ "a8855cbf94": {
+  "text": "有光……是冰！",
+  "best": "a8855cbf94_0.wav",
+  "rows": [
+   {
+    "f": "a8855cbf94_0.wav",
+    "match": 1.0,
+    "db": -23.4,
+    "sec": 2.2,
+    "rate": 2.9,
+    "heard": "有光士兵",
+    "ok": true
+   },
+   {
+    "f": "a8855cbf94_2.wav",
+    "match": 1.0,
+    "db": -23.5,
+    "sec": 2.2,
+    "rate": 2.7,
+    "heard": "有光是冰",
+    "ok": true
+   },
+   {
+    "f": "a8855cbf94_1.wav",
+    "match": 1.0,
+    "db": -23.7,
+    "sec": 2.2,
+    "rate": 2.6,
+    "heard": "有光是冰",
+    "ok": true
+   }
+  ]
+ },
+ "010f201f7f": {
+  "text": "通訊斷了！跟著電線走。",
+  "best": "010f201f7f_0.wav",
+  "rows": [
+   {
+    "f": "010f201f7f_0.wav",
+    "match": 1.0,
+    "db": -21.4,
+    "sec": 2.6,
+    "rate": 4.3,
+    "heard": "通訊斷了跟着電線走",
+    "ok": true
+   },
+   {
+    "f": "010f201f7f_1.wav",
+    "match": 1.0,
+    "db": -21.8,
+    "sec": 2.6,
+    "rate": 4.3,
+    "heard": "通訊斷了跟着電線走",
+    "ok": true
+   },
+   {
+    "f": "010f201f7f_2.wav",
+    "match": 1.0,
+    "db": -21.9,
+    "sec": 2.8,
+    "rate": 4.3,
+    "heard": "通訊斷了跟着電線走",
+    "ok": true
+   }
+  ]
+ },
+ "39e22f8440": {
+  "text": "我在上面！抓緊！",
+  "best": "39e22f8440_1.wav",
+  "rows": [
+   {
+    "f": "39e22f8440_1.wav",
+    "match": 1.0,
+    "db": -23.8,
+    "sec": 1.7,
+    "rate": 4.8,
+    "heard": "我在上面抓緊",
+    "ok": true
+   },
+   {
+    "f": "39e22f8440_0.wav",
+    "match": 1.0,
+    "db": -23.7,
+    "sec": 1.4,
+    "rate": 5.2,
+    "heard": "我在上面抓緊",
+    "ok": true
+   },
+   {
+    "f": "39e22f8440_2.wav",
+    "match": 1.0,
+    "db": -23.3,
+    "sec": 1.5,
+    "rate": 5.6,
+    "heard": "我在上面抓緊",
+    "ok": true
+   }
+  ]
+ }
+}

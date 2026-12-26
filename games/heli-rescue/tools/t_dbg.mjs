@@ -1,0 +1,2 @@
+import { start } from './pilot.mjs'
+export default async (o) => { await start(o, 0); console.log((await o.ev(() => { const r = []; for (let i = 0; i < 34; i++) { P.run('', 0.25); const g = __game; r.push([g.time.toFixed(2), ...g.fl.pos.asArray().map((x) => x.toFixed(1)), '|v', ...g.fl.vel.asArray().map((x) => x.toFixed(1)), '|h', g.fl.heading.toFixed(2), 'tilt', g.fl.tilt.toFixed(2), 'hp', g.hp, g.failWhy, JSON.stringify(g.goalAt?.()?.asArray().map(Math.round))].join(' ')) } return r })).join('\n')) }

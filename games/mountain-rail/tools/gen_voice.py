@@ -1,0 +1,39 @@
+"""配音：本機 Qwen3-TTS 聲音設計（ComfyUI 節點）。必須經 _shared/gpu_run.py 執行。8188 沒開才自己開，做完只關自己開的。
+python tools/gen_voice.py <lines.json> <輸出資料夾> [每句版數]   lines.json：[[id, 角色, 文字], ...]"""
+import json, shutil, subprocess, sys, time, urllib.request
+from pathlib import Path
+CD = Path(r"D:\ComfyUI_windows_portable_nvidia_test"); URL = "http://127.0.0.1:8188"; ROOT = Path(__file__).resolve().parent.parent
+# 腔調要講得很具體，只寫「台灣口音」會唸成偏北方的捲舌音
+TW = "說的是台灣國語，台灣腔很明顯：捲舌音很輕、幾乎不捲，完全沒有兒化音，每個字都唸滿、很少輕聲，語調平緩柔和。絕對不要北京腔，不要中國北方口音，不要播音腔。"
+WHO = {
+ "shui": ("六十五歲的台灣老火車司機，嘉義人，嗓音低沉溫厚、帶一點沙啞，像師傅帶徒弟那樣輕鬆聊天，用平常講話的速度，句子一口氣講完，不拖長、不朗誦，偶爾帶笑意。" + TW, 6101),
+ "shui!": ("六十五歲的台灣老火車司機，嘉義人，嗓音低沉帶沙啞，情況危急，大聲、急促、堅定地下指令，但咬字清楚。" + TW, 6101),
+ "lan": ("四十歲左右的台灣女站長，在台灣的火車站用廣播講話，聲音清楚、親切、柔和，用平常講話的速度，句尾的喔輕輕帶過，不拖長、不朗誦。" + TW, 6207),
+ "he": ("八歲的台灣小女孩，在台灣長大，聲音清亮活潑，第一次坐火車上山，興奮又好奇，講話快快的。不要尖叫，不要卡通腔。" + TW, 6311),
+}
+def get(p, d=None): return json.load(urllib.request.urlopen(urllib.request.Request(URL + p, data=json.dumps(d).encode() if d else None, headers={"Content-Type": "application/json"}), timeout=30))
+def up():
+    try: get("/system_stats"); return True
+    except OSError: return False
+lines = json.loads(Path(sys.argv[1]).read_text(encoding="utf8")); O = Path(sys.argv[2]); O.mkdir(parents=True, exist_ok=True); N = int(sys.argv[3]) if len(sys.argv) > 3 else 1; own = None; bad = 0
+if not up(): own = subprocess.Popen([str(CD / "python_embeded/python.exe"), "-s", "ComfyUI/main.py", "--windows-standalone-build", "--disable-auto-launch", "--port", "8188"], cwd=CD, stdout=(O / "comfy.log").open("w"), stderr=subprocess.STDOUT)
+try:
+    for _ in range(150):
+        if up(): break
+        time.sleep(2)
+    for i, who, text in lines:
+        for take in range(1, N + 1):
+            out = O / f"{i}_{take}.wav"
+            if out.exists(): continue
+            ins, seed = WHO[who]; lim = max(4, .45 * len(text) + 2)
+            for shift in range(3):
+                t = time.time(); pid = get("/prompt", {"prompt": {"1": {"class_type": "FB_Qwen3TTSVoiceDesign", "inputs": {"model_choice": "1.7B", "device": "cuda", "precision": "bf16", "language": "Chinese", "max_new_tokens": 1024, "top_p": .8, "top_k": 20, "repetition_penalty": 1.05, "attention": "sdpa", "unload_model_after_generate": False, "text": text, "instruct": ins, "seed": seed + (take - 1) * 101 + shift * 7, "temperature": .7}}, "2": {"class_type": "SaveAudio", "inputs": {"audio": ["1", 0], "filename_prefix": "mountain_rail/v"}}}})["prompt_id"]; h = {}
+                while time.time() - t < 240 and pid not in h: time.sleep(.7); h = get(f"/history/{pid}")
+                try: a = h[pid]["outputs"]["2"]["audio"][0]
+                except Exception as e: print("FAIL", i, repr(e), json.dumps(h)[-300:], flush=True); bad = 1; break
+                src = CD / "ComfyUI/output" / a["subfolder"] / a["filename"]; tmp = O / f"{i}_{take}.flac"; shutil.copy2(src, tmp); subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(tmp), "-ac", "1", str(out)], check=True); tmp.unlink()
+                d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout or 0); print(i, take, f"{d:.1f}s / {lim:.1f}", f"{time.time()-t:.0f}s", flush=True)
+                if d <= lim: break
+finally:
+    if own: subprocess.run(["taskkill", "/PID", str(own.pid), "/T", "/F"], capture_output=True)
+sys.exit(bad)

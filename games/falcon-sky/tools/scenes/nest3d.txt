@@ -1,0 +1,22 @@
+### _init
+g.manual(true); g.start(1); await wait(900); g.step(1); g.hud.show(false); window.__n = (look, fed, t, kind) => { g.stage.view = 'nest'; g.stage.setNest(look, fed, kind); g.sim.phase = 'title'; g.stage.dim = g.stage.dimTo = 0; for (let i = 0; i < t * 30; i++) g.stage.frame(1 / 30, g.sim, { x: 0, y: 0 }, i > t * 30 - 3); return g.stats() }
+### n_0
+g.stage.mood('day','spring'); return __n(0, false, 2)
+### n_1
+return __n(1, true, 3.2)
+### n_1b
+return __n(1, false, 5.4)
+### n_2
+g.stage.mood('warm','summer'); return __n(2, true, 3, 'duck')
+### n_3
+g.stage.mood('clear','autumn'); return __n(3, false, 2.2)
+### n_4
+g.stage.mood('snow','winter'); return __n(4, true, 2)
+### _break
+const S = g.stage, o = {}, T = () => { S.frame(1/60, g.sim, {x:0,y:0}); return g.stats().tris }; S.mood('day','spring'); __n(3, false, 2); const all = T(); const parts = { terrain: S.terrain.mesh, forest: S.forest.group, falcon: S.falcon.mesh, clouds: S.clouds.mesh, sky: S.sky, sea: S.sea, river: S.river }; for (const k in parts) { const p = parts[k].parent; p.remove(parts[k]); o[k] = all - T(); p.add(parts[k]) } o.rocks = 0; for (const r of S.rocks) { const p = r.parent; p.remove(r); o.rocks += all - T(); p.add(r) } o.nest = {}; for (const c of [...S.nest.children]) { S.nest.remove(c); const k = c.userData.rock ? 'rock' : c.userData.twig ? 'twig' : 'other'; o.nest[k] = (o.nest[k] || 0) + all - T(); S.nest.add(c) } return [all, o]
+### n_close
+__n(3, false, 1.2); const c = g.stage.cam, n = g.stage.nest.position, d = g.stage; const f0 = d.nestCam; d.nestCam = function (dt, s) { f0.call(this, dt, s); c.fov = 15; c.updateProjectionMatrix() }; __n(3, false, 1.2); delete d.nestCam
+### n_close1
+const c = g.stage.cam, d = g.stage; const f0 = d.nestCam; d.nestCam = function (dt, s) { f0.call(this, dt, s); c.fov = 15; c.updateProjectionMatrix() }; __n(1, false, 6.4); delete d.nestCam
+### n_close0
+const c = g.stage.cam, d = g.stage; const f0 = d.nestCam; d.nestCam = function (dt, s) { f0.call(this, dt, s); c.fov = 18; c.updateProjectionMatrix() }; __n(0, false, 6.4); delete d.nestCam

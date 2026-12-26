@@ -1,0 +1,3 @@
+// 模型檢視截圖：node tools/view.mjs "view=hare&..." ... → shots/v-0.png…
+import { lab } from './lib.mjs'
+const L = await lab(); await L.pool(4, process.argv.slice(2).map((q, i) => async () => { const pg = await L.raw(`?${q}`, 'window.__v', 700, 460); await pg.waitForTimeout(q.includes('strip') ? 1500 : 1100); await pg.screenshot({ path: `shots/v-${i}.png` }); await pg.context().close() })); await L.done()

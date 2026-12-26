@@ -1,0 +1,44 @@
+{
+ "long": [
+  {
+   "heap": 22.7,
+   "geos": 46,
+   "tex": 27,
+   "prog": 27,
+   "nodes": 179,
+   "scene": 52
+  },
+  {
+   "heap": 22.7,
+   "geos": 47,
+   "tex": 27,
+   "prog": 27,
+   "nodes": 179,
+   "scene": 52
+  },
+  {
+   "heap": 22.9,
+   "geos": 47,
+   "tex": 27,
+   "prog": 27,
+   "nodes": 179,
+   "scene": 52
+  },
+  {
+   "heap": 23,
+   "geos": 47,
+   "tex": 27,
+   "prog": 27,
+   "nodes": 179,
+   "scene": 52
+  },
+  {
+   "heap": 23.2,
+   "geos": 47,
+   "tex": 27,
+   "prog": 27,
+   "nodes": 179,
+   "scene": 52
+  }
+ ]
+}

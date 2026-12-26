@@ -1,0 +1,126 @@
+{
+ "peak": {
+  "start.low": {
+   "calls": 98,
+   "tris": 228448,
+   "texMB": 41,
+   "bufMB": 11,
+   "geometries": 131,
+   "textures": 23
+  },
+  "start.mid": {
+   "calls": 98,
+   "tris": 276911,
+   "texMB": 41,
+   "bufMB": 23,
+   "geometries": 133,
+   "textures": 27
+  },
+  "start.high": {
+   "calls": 105,
+   "tris": 351527,
+   "texMB": 41,
+   "bufMB": 86,
+   "geometries": 133,
+   "textures": 27
+  },
+  "haul.low": {
+   "calls": 140,
+   "tris": 327334,
+   "texMB": 41,
+   "bufMB": 11,
+   "geometries": 151,
+   "textures": 26
+  },
+  "haul.mid": {
+   "calls": 141,
+   "tris": 390225,
+   "texMB": 41,
+   "bufMB": 23,
+   "geometries": 151,
+   "textures": 30
+  },
+  "haul.high": {
+   "calls": 144,
+   "tris": 479732,
+   "texMB": 41,
+   "bufMB": 86,
+   "geometries": 153,
+   "textures": 30
+  },
+  "spider.low": {
+   "calls": 133,
+   "tris": 358358,
+   "texMB": 41,
+   "bufMB": 11,
+   "geometries": 164,
+   "textures": 27
+  },
+  "spider.mid": {
+   "calls": 134,
+   "tris": 431833,
+   "texMB": 41,
+   "bufMB": 23,
+   "geometries": 165,
+   "textures": 31
+  },
+  "spider.high": {
+   "calls": 138,
+   "tris": 498227,
+   "texMB": 41,
+   "bufMB": 86,
+   "geometries": 173,
+   "textures": 31
+  },
+  "sand.low": {
+   "calls": 124,
+   "tris": 256306,
+   "texMB": 41,
+   "bufMB": 11,
+   "geometries": 173,
+   "textures": 27
+  },
+  "sand.mid": {
+   "calls": 124,
+   "tris": 313517,
+   "texMB": 41,
+   "bufMB": 23,
+   "geometries": 173,
+   "textures": 31
+  },
+  "sand.high": {
+   "calls": 129,
+   "tris": 351113,
+   "texMB": 41,
+   "bufMB": 86,
+   "geometries": 173,
+   "textures": 31
+  },
+  "dew.low": {
+   "calls": 94,
+   "tris": 196222,
+   "texMB": 41,
+   "bufMB": 11,
+   "geometries": 173,
+   "textures": 27
+  },
+  "dew.mid": {
+   "calls": 94,
+   "tris": 244479,
+   "texMB": 41,
+   "bufMB": 23,
+   "geometries": 174,
+   "textures": 31
+  },
+  "dew.high": {
+   "calls": 102,
+   "tris": 321779,
+   "texMB": 41,
+   "bufMB": 86,
+   "geometries": 179,
+   "textures": 31
+  }
+ },
+ "parts": {},
+ "errs": []
+}

@@ -1,0 +1,8 @@
+{
+  "appId": "tw.ayan.digbuilder",
+  "appName": "工地大師",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#12161a"
+  }
+}

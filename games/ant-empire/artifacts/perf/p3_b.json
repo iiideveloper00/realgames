@@ -1,0 +1,30 @@
+{
+ "peak": {
+  "full.low": {
+   "calls": 139,
+   "tris": 414682,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 143,
+   "textures": 28
+  },
+  "full.mid": {
+   "calls": 140,
+   "tris": 480197,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 143,
+   "textures": 32
+  },
+  "full.high": {
+   "calls": 143,
+   "tris": 529237,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 145,
+   "textures": 32
+  }
+ },
+ "parts": {},
+ "errs": []
+}

@@ -1,0 +1,11 @@
+// node tools/cards.mjs [開發伺服器網址]：把任務與修車廠的實景小圖存到 public/cards/*.webp（取景在 tools/cards.js），載入圖存到 public/poster/
+import puppeteer from 'puppeteer-core'
+import { readFileSync, mkdirSync, statSync } from 'node:fs'
+const url = process.argv[2] ?? 'http://localhost:5306/', only = process.argv.slice(3); mkdirSync('public/cards', { recursive: true })
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu'] })
+const p = await b.newPage(), size = async (width, height) => p.setViewport({ width, height, deviceScaleFactor: 1 }); await size(520, 500); await p.goto(url + '?q=0'); await p.waitForFunction(() => window.__game?.hotMs, { timeout: 90000 }); await p.evaluate(readFileSync('tools/cards.js', 'utf8'))
+const M = ['m1', 'm2', 'm3', 'm4'], U = ['loco', 'coach', 'boiler', 'brake', 'sand', 'view', 'diesel'], L = ['sakura', 'maple', 'snow', 'sea', 'stars', 'snownight'].map(q => 'l-' + q), want = q => !only.length || only.includes(q)
+for (const [ids, w, h, clip] of [[M, 520, 500, { x: 48, y: 0, width: 424, height: 500 }], [U, 480, 256, undefined], [L, 560, 156, undefined]]) { await size(w, h); for (const id of ids.filter(want)) { const r = await p.evaluate(`card('${id}')`), f = `public/cards/${id}.webp`; await p.screenshot({ path: f, type: 'webp', quality: 76, clip }); console.log(r, (statSync(f).size / 1024).toFixed(1) + ' KB') } }
+// 載入時先看到的首頁圖：跟首頁第一格同一個鏡頭，三種時段
+await size(1440, 620); for (const [id, h, lk] of [['morning', 9], ['dusk', 17], ['night', 22], ...['sakura', 'maple', 'snow'].flatMap(l => [[l + '-day', 9, l], [l + '-night', 22, l]])].filter(q => want(q[0]))) { await p.evaluate(`(async()=>{const g=__game.g,w=__game.w;delete g.tick;cardOff();__game.w.apply(0);Object.assign(g.save.up,{loco:0,coach:0,diesel:0,view:0});g.hour=${h};g.view=${lk ? `'${lk}'` : 'null'};g.save.pax=${lk ? '[3,0,2,5]' : '[]'};g.save.stars=${lk ? '{m1:3}' : '{}'};g.title();for(let i=0;i<90;i++){g.titleT=0;g.tick(1/60);w.render(1/60,false)}g.titleT=0;g.tick(1/60);g.tick=()=>{};w.render(0);await new Promise(r=>setTimeout(r,400))})()`); const f = `public/poster/${id}.webp`; await p.screenshot({ path: f, type: 'webp', quality: 80 }); console.log(id, (statSync(f).size / 1024).toFixed(1) + ' KB') }
+await b.close()

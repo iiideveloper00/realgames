@@ -1,0 +1,9 @@
+// 小地圖與海圖：各地點的位置名稱、方位距離是否正確，並截圖
+export default async ({ p, ev, snap, wait }) => {
+  const R = [], ok = (n, v, x = '') => { R.push(!!v); console.log((v ? 'OK   ' : 'FAIL ') + n + ' ' + x) }
+  await ev(async () => { for (const m of ['m1', 'm2']) __save.done[m] = { stars: 2, best: 200 }; const D = __daily; await __game.play(D.dailyMission(D.planFor('2026-12-26'))) }); const ready = () => p.waitForFunction(() => __game.mode === 'play', { timeout: 15000 }); await ready(); await wait(200)
+  const go = (x, z, h, n = 40) => ev((x, z, h, n) => { const g = __game; g.place(g.fl.pos.clone().set(x, 95, z), h); for (let i = 0; i < n; i++) { g.sim(1 / 30); } g.scene.render(); g.hud.openMap(true); const t = document.getElementById('map').getAttribute('aria-label'), w = document.getElementById('here').textContent; g.hud.openMap(false); return [w, t, g.mode + ' cine' + g.cine_ + ' t' + g.time.toFixed(1) + ' map' + g.hud.mapOn] }, x, z, h, n)
+  for (const [x, z, h, w] of [[60, 60, 0, '基地'], [-760, -420, -2, '海神平台'], [900, 200, 1.2, '離岸風場'], [230, -1250, 3.1, '港都'], [-440, 560, -0.6, '沉船角'], [130, 900, 0, '北礁外海'], [-430, -900, 2, '深溝漁場']]) { const [a, b, c] = await go(x, z, h); ok(w, a === w && b.includes(w), a + '｜' + b + '｜' + c) }
+  await go(-440, 560, 0.8, 60); await wait(200); await snap('m_mini'); await ev(() => __game.hud.openMap(true)); await wait(150); await snap('m_all'); await ev(() => { __game.hud.near = true; __game.hud.openMap(true) }); await wait(100); await snap('m_near'); await ev(() => __game.hud.openMap(false))
+  await ev(() => __game.play(__game.missions()[2], false)); await ready(); await wait(700); await snap('m_search'); await ev(() => { __game.hud.near = true; __game.hud.openMap(true) }); await wait(150); await snap('m_searchmap'); console.log(`地圖 ${R.filter(Boolean).length}/${R.length}`)
+}

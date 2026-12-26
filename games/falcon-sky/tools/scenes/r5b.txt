@@ -1,0 +1,8 @@
+### e_mate
+g.set({ mission: 8, stage: 8, done: true, prey: 9, pts: 9 }); g.start(6); await wait(1200); g.manual(true); g.step(1); return g.sim.mate.p.distanceTo(g.sim.falcon.pos)
+### e_reload
+!await p.evaluate(() => { localStorage.clear(); window.__game.set({ mission: 0, stage: 0, prey: 1, cnt: { pigeon: 1 }, fe: 0, pts: 1, done: false, stars: [] }) }); await p.reload({ waitUntil: 'domcontentloaded' }); await wait(250); return await p.evaluate(() => [document.getElementById('sp').src.slice(0, 80), !!window.__game?.ready])
+### e_reload2
+!await p.waitForFunction('window.__game && window.__game.ready', { timeout: 60000 }); await wait(700); return await p.evaluate(() => window.__game.stage.home)
+### e_reload3
+!await wait(2500); await p.reload({ waitUntil: 'domcontentloaded' }); await wait(250); return await p.evaluate(() => document.getElementById('sp').src.slice(0, 40))

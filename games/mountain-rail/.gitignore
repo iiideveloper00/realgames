@@ -1,0 +1,14 @@
+node_modules
+dist
+art_src/raw
+*.log
+android/.gradle
+android/build
+android/app/build
+android/app/src/main/assets/public
+shots
+.tmp
+release/*.idsig
+android/.idea
+release/voice_sample
+.cache/

@@ -1,0 +1,21 @@
+// 雲梯救援的不開瀏覽器模擬：會先壓火再接人的自動玩家、只接人不噴水的玩家、呆站的玩家。
+// node tools/simtower.mjs [起始seed] [數量]
+import { mk } from './sim.mjs'
+const THREE = await import('three'), { Tower } = await import('../src/game/tower.ts'), { COLS, CW, FH, Y0 } = await import('../src/sim/tower.ts'), { M4 } = await import('../src/missions.ts')
+const noop = () => {}, X0 = 8.45, wx = (c) => X0 + (c + 0.5) * CW, wy = (r) => Y0 + r * FH
+export function run(seed, how, o = {}) {
+  const { save, vm, input, stub, pl, TIERS } = mk(o.over); save.seen.tower = 1; let res = null; const fx = { fl: { extra: [], update: noop }, pt: { begin: noop, put: noop, end: noop } }, hud = stub(); hud.el = { classList: { add: noop, remove: noop } }
+  let lk = [0, 0]; input.look2 = () => lk; const T = new Tower(o.m ?? { ...M4, tower: { seed }, weather: o.weather }, pl, TIERS[0], fx, { hud, audio: stub(), input, save, vm, end: (r) => (res = r) }), S = T.sim, dt = 1 / 30, slow = o.slow ?? 0.75; let react = 0, goal = null, aimI = -1, log = o.log
+  while (!res && T.t < 420) {
+    input.mx = input.my = 0; input.spray = false; input.hold = false; lk = [0, 0]
+    if (how !== 'idle') {
+      const W = S.people.filter((v) => v.state === 'wait')
+      if ((react -= dt) < 0) { react = 0.5; if (T.carry.length >= 3 || (!W.length && T.carry.length)) goal = { down: 1 }; else { const sc = (v) => v.life / v.max * 60 + Math.hypot(wx(v.c) - T.x, wy(v.r) - T.y) * 1.6 + (v.bonus ? 25 : 0); goal = W.length ? { v: W.sort((a, b) => sc(a) - sc(b))[0] } : null } if (T.heat > 0.6) goal = { flee: 1, v: goal?.v } }
+      let tx = T.x, ty = T.y; if (goal?.down) ty = 0.4; else if (goal?.flee) { const h = [...S.burn].map((b, i) => [b, i]).filter((q) => q[0] > 0.4).sort((a, b) => Math.hypot(wx(a[1] % COLS) - T.x, wy((a[1] / COLS) | 0) - T.y) - Math.hypot(wx(b[1] % COLS) - T.x, wy((b[1] / COLS) | 0) - T.y))[0]; tx = T.x + (h && wx(h[1] % COLS) > T.x ? -5 : 5) } else if (goal?.v) { tx = wx(goal.v.c); ty = wy(goal.v.r) + 0.15 } else ty = Math.min(T.y, 8)
+      const dx = tx - T.x, dy = ty - T.y; input.mx = Math.max(-1, Math.min(1, dx * 0.8)) * slow; input.my = -Math.max(-1, Math.min(1, dy * 0.8)) * slow
+      const tg = T.target(); if (tg && goal?.v === tg && Math.abs(dy) < 0.8) { input.hold = true }
+      if (how === 'good') { let b = -1, bs = 0; const v = goal?.v; for (let i = 0; i < S.burn.length; i++) { const r = (i / COLS) | 0, c = i % COLS, d = Math.hypot(wx(c) - T.x, wy(r) + 1.6 - T.y - 1.5); if (S.burn[i] < 0.12 || d > 11) continue; let s = S.burn[i] / (1 + d * 0.12); if (v && c === v.c && (r === v.r || r === v.r - 1)) s += 2.5; if (i === aimI) s += 0.4; if (s > bs) { bs = s; b = i } } aimI = b; if (b >= 0) { const X = wx(b % COLS) - T.cam.position.x, Y = wy((b / COLS) | 0) + 1.65 - T.cam.position.y, Z = T.cam.position.z + 10.5; const yaw = Math.atan2(-X, Z), pit = Math.atan2(Y, Math.hypot(X, Z)), ey = yaw - T.yaw, ep = pit - T.pitch, m = 2.2 * dt; lk = [-Math.max(-m, Math.min(m, ey)) / 0.0036, -Math.max(-m, Math.min(m, ep)) / 0.0032]; if (Math.abs(ey) < 0.12 && Math.abs(ep) < 0.12) input.spray = true } }
+    }
+    T.update(dt); if (log && T.intro <= 0 && Math.floor(T.t / (o.every ?? 10)) !== Math.floor((T.t - dt) / (o.every ?? 10))) console.log(`  ${T.t | 0}s x${T.x.toFixed(1)} y${T.y.toFixed(1)} heat ${T.heat.toFixed(2)} burn ${S.total().toFixed(1)} n${[...S.burn].filter((b) => b > 0.1).length} 籃${T.carry.map((v) => v.name)} | ${S.people.map((v) => `${v.name}${v.r}-${v.c}${v.state[0]}${v.life | 0}`).join(' ')}`) }
+  const r = res ? { ok: res.ok, why: res.why, t: Math.round(res.time), stars: res.stars, people: res.people, pets: res.pets, water: Math.round(res.water), heat: +res.heat.toFixed(2) } : { ok: false, why: 'time', people: T.people, burn: S.total() }; T.dispose(); return r }
+if (process.argv[1]?.endsWith('simtower.mjs')) { const a = +(process.argv[2] ?? 1), n = +(process.argv[3] ?? 8); if (n === 1) console.log(JSON.stringify(run(a, process.argv[4] ?? 'good', { log: 1 }))); else for (let i = a; i < a + n; i++) console.log(i, ...['good', 'nospray', 'idle'].map((h) => { const r = run(i, h); return `| ${h} ${r.ok ? 'OK' : 'NG ' + r.why} t${r.t} ${r.stars}★ ${r.people}+${r.pets} w${r.water} h${r.heat}` })); process.exit(0) }

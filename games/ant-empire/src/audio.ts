@@ -1,0 +1,33 @@
+// 聲音：第一次觸控才啟動；配樂交叉淡接、用到才下載；切到背景就停
+import { VOICED } from './game/lines'
+const ONE = ['step', 'bite', 'grab', 'deliver', 'hurt', 'land', 'rally', 'sandthrow', 'snap', 'spider', 'aim', 'leap', 'thump', 'rattle', 'shake', 'spiderdie', 'escape', 'giant', 'drop', 'ui', 'win', 'hatch', 'dig', 'thunder', 'hook', 'splash', 'clunk', 'flip', 'tink', 'scrape', 'charge', 'hey', 'drum', 'star'] as const
+const LOOP = ['amb', 'rain', 'phero', 'sand', 'haul', 'vac', 'night'] as const
+const MUSIC = ['explore', 'danger', 'nest', 'storm', 'kitchen', 'machine', 'daily'] as const
+const FIXED = ['win', 'giant', 'thunder', 'ui', 'star', 'drum', 'clunk']
+export type Sfx = (typeof ONE)[number]
+export type Tune = (typeof MUSIC)[number]
+export class Audio {
+  ctx: AudioContext | null = null; private buf = new Map<string, AudioBuffer>(); private master!: GainNode; private mg!: GainNode; private sg!: GainNode; private vg!: GainNode; private loops = new Map<string, { g: GainNode; v: number }>(); private lv = new Map<(typeof LOOP)[number], number>(); private cur = ''; private want = ''; private tracks = new Map<string, { g: GainNode; s: AudioBufferSourceNode }>(); private last = new Map<string, number>(); music = 0.7; sfx = 0.9; speech = 0.9; private sandV = 0; private haulV = 0; played: string[] = []; private getting = new Set<string>(); private bad = new Set<string>(); private voice: AudioBufferSourceNode | null = null
+  async start() {
+    if (this.ctx) { void this.ctx.resume(); return }
+    const C = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; if (!C) return; const c = (this.ctx = new C()); void c.resume(); this.master = c.createGain(); const cp = c.createDynamicsCompressor(); cp.threshold.value = -14; cp.ratio.value = 5; this.master.connect(cp).connect(c.destination); this.mg = c.createGain(); this.sg = c.createGain(); this.vg = c.createGain(); for (const g of [this.mg, this.sg, this.vg]) g.connect(this.master); this.volume(this.music, this.sfx, this.speech)
+    const q = ['ui', 'bite', 'step', 'grab', 'deliver', ...LOOP, ...ONE], next = async () => { for (let n = q.shift(); n; n = q.shift()) await this.get(n) }; await Promise.all([next(), next(), next()]) /* 一次三個，不要一口氣解碼四十個檔 */; for (const n of LOOP) { const b = this.buf.get(n); if (!b) continue; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.loop = true; s.loopStart = 0.06; s.loopEnd = b.duration - 0.06; g.gain.value = 0; s.connect(g).connect(this.sg); s.start(); this.loops.set(n, { g, v: 0 }) } const lv = [...this.lv]; for (const [n, v] of lv) this.level(n, v)
+    for (const n of ['danger', 'nest'] as const) await this.get(n)
+  }
+  private async get(n: string) { const c = this.ctx; if (!c || this.buf.has(n) || this.getting.has(n) || this.bad.has(n)) return; this.getting.add(n); try { const r = await fetch(`./audio/${n}.mp3`); if (!r.ok) throw new Error(String(r.status)); this.buf.set(n, await c.decodeAudioData(await r.arrayBuffer())) } catch (e) { this.bad.add(n); console.warn('audio', n, String(e)) } this.getting.delete(n) }
+  volume(m: number, s: number, v = this.speech) { this.music = m; this.sfx = s; this.speech = v; if (this.ctx) { this.mg.gain.value = m * 0.55; this.sg.gain.value = s; this.vg.gain.value = v } }
+  play(n: Sfx, vol = 1, rate = 0) { const c = this.ctx, b = this.buf.get(n); this.played.push(n); if (this.played.length > 60) this.played.shift(); if (!c || !b) return; const t = c.currentTime; if (t - (this.last.get(n) ?? -9) < (n === 'step' ? 0.05 : 0.045)) return; this.last.set(n, t); const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = rate || (FIXED.includes(n) ? 1 : 0.9 + Math.random() * 0.2); g.gain.value = vol; s.connect(g).connect(this.sg); s.start() }
+  level(n: (typeof LOOP)[number], v: number) { this.lv.set(n, v); const l = this.loops.get(n); if (l && this.ctx && Math.abs(l.v - v) > 0.01) { l.v = v; l.g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.18) } }
+  loop(n: (typeof LOOP)[number], on: boolean) { this.level(n, on ? 0.5 : 0) }
+  sand(v: number) { this.sandV = Math.max(this.sandV, v) }
+  haul(v: number) { this.haulV = Math.max(this.haulV, Math.min(1, v)) }
+  update(dt: number) { this.level('sand', Math.round(this.sandV * 8) / 12); this.level('haul', Math.round(this.haulV * 8) / 18); this.sandV = Math.max(0, this.sandV - dt * 2); this.haulV = Math.max(0, this.haulV - dt * 2) }
+  playMusic(n: Tune) {
+    this.want = n; const c = this.ctx, b = this.buf.get(n); if (!c || this.cur === n) return; if (!b) { void this.get(n).then(() => { if (this.want === n && this.buf.has(n)) this.playMusic(n) }); return } this.cur = n; const t = c.currentTime
+    for (const [k, v] of this.tracks) if (k !== n) { v.g.gain.setTargetAtTime(0, t, 0.8); v.s.stop(t + 5); this.tracks.delete(k) }
+    const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.loop = true; s.loopStart = 0.05; s.loopEnd = b.duration - 0.05; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 2.2); s.connect(g).connect(this.mg); s.start(); this.tracks.set(n, { g, s })
+  }
+  /** 台詞：說話時配樂退後；檔案用到才下載，沒有檔案就只有字幕 */
+  async say(id: string) { const c = this.ctx; if (!c || !VOICED.has(id)) return; const k = 'v_' + id; await this.get(k); const b = this.buf.get(k); if (!b) return; try { this.voice?.stop() } catch { /* 已經播完 */ } const s = c.createBufferSource(); s.buffer = b; s.connect(this.vg); s.start(); this.voice = s; const t = c.currentTime; this.mg.gain.setTargetAtTime(this.music * 0.26, t, 0.15); this.mg.gain.setTargetAtTime(this.music * 0.55, t + b.duration, 0.5) }
+  hidden(h: boolean) { if (this.ctx) void (h ? this.ctx.suspend() : this.ctx.resume()) }
+}

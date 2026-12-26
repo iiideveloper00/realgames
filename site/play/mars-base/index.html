@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1a0d08">
+<title>火星基地</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23b5532a'/%3E%3Cpath d='M6 20h20M10 20a6 6 0 0 1 12 0' stroke='%23fff' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+  <script type="module" crossorigin src="./assets/index-BsHQ9anF.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-h8roeCia.css">
+</head>
+<body>
+<canvas id="c" aria-label="火星基地遊戲畫面"></canvas>
+<div id="ui"></div>
+<div id="boot"><img src="./boot.webp" alt=""><div class="ti"><h1>火星基地</h1><div class="row"><button class="go" id="bgo"><span>開始</span><u id="bar"></u></button></div><span id="btx"></span></div></div>
+<script>
+/* 主程式還沒下載完就能按：先記下來，畫面立刻往前推，載好直接進遊戲。回來的人看到的是自己的基地 */
+(function () {
+  var b = document.getElementById('boot'), g = document.getElementById('bgo'), s = null; window.__early = false
+  try { s = JSON.parse(localStorage.getItem('mars-base.v1') || 'null'); var p = localStorage.getItem('mars-base.shot'); if (s && s.step > 0) { g.firstChild.textContent = '繼續'; if (p) b.firstChild.src = p } } catch (e) { /* 照預設的畫面 */ }
+  b.addEventListener('pointerdown', function () { if (window.__early) return; window.__early = true; b.classList.add('tap') })
+})()
+</script>
+</body>
+</html>

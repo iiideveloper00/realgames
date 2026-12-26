@@ -1,0 +1,7 @@
+### _sfx
+const C = g.audio.constructor, out = {}
+const meas = async (sec, f) => { const c = new OfflineAudioContext(2, 44100 * sec, 44100), a = new C(); a.build(c); f(a); const b = await c.startRendering(), d = b.getChannelData(0); let p = 0, s = 0, n = 0, tail = 0; for (let i = 0; i < d.length; i++) { const x = Math.abs(d[i]); if (x > p) p = x; s += d[i] * d[i]; if (x > .003) n = i; if (!isFinite(d[i])) return 'NaN' } return [+(20 * Math.log10(p + 1e-9)).toFixed(1), +(10 * Math.log10(s / d.length + 1e-12)).toFixed(1), +(n / 44100).toFixed(2)] }
+for (const k of ['flap','tuck','open','hit','thud','splash','rustle','grab','lock','tick','slowmo','step','win','lose','kak','beg','caw','eagle','gull','chirp','clatter','thunder']) out[k] = await meas(4, a => a[k]())
+const env = { tuck: 0, load: 1, flap: 0, seaAlt: 150, coast: 1, forest: 0, storm: 0, lift: 0, slow: 0, leaves: 0, quiet: false }
+for (const [n, o] of [['glide15', { v: 15 }], ['dive45', { v: 45 }], ['dive90', { v: 90, tuck: 1 }], ['pull9g', { v: 80, load: 8 }], ['seaLow', { v: 15, seaAlt: 3 }], ['storm', { v: 15, storm: 1 }], ['nest', { v: 6, quiet: true }]]) out['env ' + n] = await meas(3, a => { for (let i = 0; i < 1; i++) a.frame({ ...env, ...o }, .001) })
+return out

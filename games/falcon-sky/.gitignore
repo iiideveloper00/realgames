@@ -1,0 +1,11 @@
+node_modules/
+dist/
+android/
+art/
+shots/
+*.log
+__pycache__/
+.cache/
+release/*.idsig
+dist-dev
+.tmp

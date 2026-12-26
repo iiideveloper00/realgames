@@ -1,0 +1,89 @@
+{
+ "rate": 1,
+ "log": [
+  {
+   "t": "不降速",
+   "tier": "high",
+   "pr": 1,
+   "fps": 60,
+   "calls": 48,
+   "tris": 33.9,
+   "tex": 42.1,
+   "w": 640,
+   "saved": "high",
+   "state": "play"
+  },
+  {
+   "t": "1s",
+   "tier": "high",
+   "pr": 1,
+   "fps": 4,
+   "calls": 48,
+   "tris": 34,
+   "tex": 42.1,
+   "w": 640,
+   "saved": "high",
+   "state": "play"
+  },
+  {
+   "t": "3s",
+   "tier": "mid",
+   "pr": 1,
+   "fps": 5,
+   "calls": 47,
+   "tris": 33.9,
+   "tex": 35.1,
+   "w": 640,
+   "saved": "mid",
+   "state": "play"
+  },
+  {
+   "t": "8s",
+   "tier": "low",
+   "pr": 1,
+   "fps": 5,
+   "calls": 47,
+   "tris": 33.2,
+   "tex": 30.1,
+   "w": 640,
+   "saved": "low",
+   "state": "play"
+  },
+  {
+   "t": "35s",
+   "tier": "low",
+   "pr": 1,
+   "fps": 4,
+   "calls": 41,
+   "tris": 28.6,
+   "tex": 30.1,
+   "w": 640,
+   "saved": "low",
+   "state": "play"
+  },
+  {
+   "t": "37s",
+   "tier": "low",
+   "pr": 1,
+   "fps": 4,
+   "calls": 41,
+   "tris": 28.6,
+   "tex": 30.1,
+   "w": 640,
+   "saved": "low",
+   "state": "play"
+  },
+  {
+   "t": "重新開啟",
+   "tier": "low",
+   "pr": 1,
+   "fps": 60,
+   "calls": 30,
+   "tris": 32.6,
+   "tex": 10.2,
+   "w": 640,
+   "saved": "low",
+   "state": "title"
+  }
+ ]
+}

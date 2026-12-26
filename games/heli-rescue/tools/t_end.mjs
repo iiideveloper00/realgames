@@ -1,0 +1,3 @@
+import { start } from './pilot.mjs'
+export default async (o) => { const { ev, snap } = o; await start(o, 3, true); await ev(() => (P.order = ['貨櫃', '船橋', '船頭'])); const go = (u, m) => ev((u, m) => P.run(u, m), u, m), shot = async (n) => { await ev(() => P.draw()); await o.wait(120); await ev(() => P.draw()); await snap(n) }
+ await go('', 1); await shot('e0'); await go("g.goalText.includes('最後一吊')&&g.winch.out&&g.winch.L>14", 330); await shot('e1'); await go('g.cineAt', 90); await go('', 5); await shot('e2'); await go('', 5); await shot('e3'); console.log(JSON.stringify(await ev(() => ({ ...P.stat(), ...__game.stats() })))) }

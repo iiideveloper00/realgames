@@ -1,0 +1,3 @@
+// 圖示：拿標題場景的直升機拍一張正方形
+export default async ({ p, ev, wait, snap }) => { await p.setViewport({ width: 600, height: 600, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await p.addStyleTag({ content: '#app>*:not(canvas){display:none!important}' }); await wait(500)
+ await ev(() => { const g = __game; g.engine.stopRenderLoop(); g.sim(1 / 30); const c = g.scene.activeCamera, f = g.fl.pos, a = g.fl.heading + 2.45; window.__shot = () => { const P = c.position; P.set(f.x + Math.sin(a) * 15, f.y - 0.6, f.z + Math.cos(a) * 15); c.rotationQuaternion = null; c.setTarget(f.clone().addInPlaceFromFloats(0, 0.5, 0)); c.fov = 0.78; g.scene.render() }; for (let i = 0; i < 4; i++) __shot() }); await wait(200); await ev(() => { __shot(); __shot() }); await snap('icon') }

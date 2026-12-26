@@ -1,0 +1,9 @@
+node_modules/
+dist/
+assets_src/
+android/
+release/*.apk
+*.log
+.shots/
+.tmp/
+.cache/

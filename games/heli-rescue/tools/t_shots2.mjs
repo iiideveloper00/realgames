@@ -1,0 +1,10 @@
+// 第 2 輪要看的畫面：四個夜間關開場與靠近、新鏡頭、飛回機坪、第一趟的提示。W=844 H=390
+export default async ({ p, ev, wait, snap }) => {
+  const go = async (i, s, name) => { await ev(async (i) => { await __game.play(__game.missions()[i]) }, i); await wait(400); await ev((s) => { const g = __game; g.engine.stopRenderLoop(); for (let k = 0; k < s * 30; k++) g.sim(1 / 30); g.engine.runRenderLoop(() => g.frame()) }, s); await wait(250); await snap(name) }
+  await ev(() => { __save.assist = 0; __save.done.m1 = { stars: 1, best: 200 } })
+  const near = async (name, dist, h) => { await ev((dist, h) => { const g = __game, t = g.goalAt?.() ?? g.fl.pos.clone(), a = 0.9; const p = t.clone(); p.x -= Math.sin(a) * dist; p.z -= Math.cos(a) * dist; p.y = t.y + h; g.engine.stopRenderLoop(); g.place(p, a); for (let k = 0; k < 90; k++) g.sim(1 / 30); g.engine.runRenderLoop(() => g.frame()) }, dist, h); await wait(250); await snap(name) }
+  await go(2, 2, 's2_m3a'); await go(2, 9, 's2_m3b'); await go(3, 3, 's2_m4a'); await near('s2_m4b', 90, 40); await near('s2_m4c', 32, 26); await go(6, 3, 's2_m7a'); await near('s2_m7b', 70, 30)
+  await go(1, 3, 's2_m2a'); await near('s2_m2b', 45, 26); await go(4, 3, 's2_m5a'); await near('s2_m5b', 50, 24); await go(5, 3, 's2_m6a')
+  await ev(async () => { await __game.play(__game.missions()[1]) }); await ev(() => { const g = __game; g.engine.stopRenderLoop(); g.goal('', null); g.goHome(); for (let k = 0; k < 30 * 2.2; k++) g.sim(1 / 30); g.engine.runRenderLoop(() => g.frame()) }); await wait(350); await snap('s2_home1'); await ev(() => { const g = __game; for (let k = 0; k < 30 * 2.2; k++) g.sim(1 / 30) }); await wait(200); await snap('s2_home2'); console.log(await ev(() => JSON.stringify({ npc: 1, homing: +__game.homing.toFixed(2), done: __game.homeDone, landed: __game.landed, y: +__game.fl.pos.y.toFixed(1), d: +Math.hypot(__game.fl.pos.x - 38, __game.fl.pos.z + 18).toFixed(1) })))
+  await ev(async () => { delete __save.done.m1; await __game.play(__game.missions()[0]) }); await wait(1800); await snap('s2_m1')
+}

@@ -1,0 +1,76 @@
+/** 全部圖示。遊戲裡能用圖說的，就不寫字 */
+const I = (p: string) => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
+const PAD = '<ellipse cx="24" cy="30" rx="7" ry="6"/><ellipse cx="13" cy="21" rx="3" ry="4.6"/><ellipse cx="35" cy="21" rx="3" ry="4.6"/><ellipse cx="20" cy="13" rx="3" ry="4.8"/><ellipse cx="28" cy="13" rx="3" ry="4.8"/>'
+/** 腳掌踩在冰上 */ const ICE = `<g transform="translate(1.6 -8.5) scale(.93)" stroke-width="2.8">${PAD}</g>`
+export const ICON = {
+  // 按鈕與群令
+  pounce: I('<path d="M6 33c5-1 9-4 12-8 3-5 8-8 14-8l5-5 1 6 4 3-3 3c-4 0-6 2-8 5l-3 7"/><path d="M18 25c-1 5-5 9-10 13"/><path d="M27 29l8 7"/><path d="M6 33c-2-2-3-5-2-8" opacity=".6"/>'),
+  scent: I('<path d="M10 14c6-4 10 4 16 0s8-4 12-1"/><path d="M8 24c7-4 11 4 18 0s9-4 14-1"/><path d="M11 34c6-4 10 4 16 0s7-3 10-1"/>'),
+  howl: I('<path d="M8 44c-1-11 1-18 6-23L11 10l9 6c2 0 3 0 5-1L37 4c3 2 3 4 1 7l-8 10c-2 4-4 7-3 12 0 4 1 8 3 11z" fill="currentColor" stroke-width="1.6"/><path d="M38 20c3 2 4 5 4 9M43 14c4 4 5 9 4 15"/>'),
+  stalk: I('<path d="M5 30c4-6 10-8 17-7l8-3 3-5 2 5 7 4-4 3h-5"/><path d="M12 29l-3 8M20 30l2 7M29 28l3 9"/><path d="M4 40h40" opacity=".45"/>'),
+  cmd: I('<circle cx="24" cy="24" r="4"/><path d="M24 14V6m0 0l-4 4m4-4l4 4M24 34v8M14 24H6m0 0l4-4m-4 4l4 4M34 24h8"/>'),
+  drive: I('<path d="M24 38V12m0 0l-9 9m9-9l9 9"/><path d="M12 38l-4-7M36 38l4-7" opacity=".6"/>'),
+  flank: I('<circle cx="24" cy="16" r="3.4"/><path d="M12 38c-7-9-6-21 2-27m0 0l-7 1m7-1l1 7"/><path d="M36 38c7-9 6-21-2-27m0 0l7 1m-7-1l-1 7"/>'),
+  ambush: I('<path d="M8 32c5-9 11-13 16-13s11 4 16 13"/><path d="M14 36h20" opacity=".5"/><path d="M19 27l1.5-1M29 27l-1.5-1"/><path d="M14 20l2-7 4 5M34 20l-2-7-4 5"/>'),
+  follow: I(PAD),
+  carry: I('<path d="M24 17V4m0 0l-6 6m6-6l6 6"/><path d="M12 19l4 5c5-2 11-2 16 0l4-5 1 9c0 7-6 15-13 15S11 35 11 28z"/><path d="M19 30v.4M29 30v.4M22.6 36h2.8" stroke-width="3.2"/>'),
+  drop: I('<path d="M24 6v24m0 0l-9-9m9 9l9-9"/><path d="M8 40h32"/>'),
+  dig: I('<path d="M5 41c5-12 11-16 19-16s14 4 19 16z"/><path d="M24 5v13m0 0l-6-6m6 6l6-6"/>'),
+  claw: I('<path d="M13 8c-2 11-2 21 2 33M24 6c-1 12-1 24 1 37M35 8c0 11-1 22-4 33" stroke-width="3.2"/>'),
+  // 動物
+  head: '<svg viewBox="0 0 40 40"><path d="M8 4.5l6.4 7.2c3.8-1.6 7.4-1.6 11.2 0L32 4.5l1.6 12.6c.6 4-1.4 7.6-4.4 9.8l-5 6.6c-2.2 2.4-6.2 2.4-8.4 0l-5-6.6c-3-2.2-5-5.8-4.4-9.8z" fill="currentColor" stroke="#fff" stroke-opacity=".42" stroke-width="1.1" stroke-linejoin="round"/><circle cx="15.4" cy="20.6" r="1.7" fill="#0b1118"/><circle cx="24.6" cy="20.6" r="1.7" fill="#0b1118"/><path d="M17.9 28.6h4.2L20 31.2z" fill="#0b1118" stroke="#0b1118" stroke-width=".8" stroke-linejoin="round"/></svg>',
+  hare: I('<path d="M18 22C15 12 15 6 18 5s5 6 5 15M24 20c1-9 3-14 6-14s2 8-1 16"/><path d="M14 30c0-6 5-10 11-10s10 4 10 10-4 12-10 12-11-5-11-12z"/><path d="M20 29v1M30 29v1M24 34l1 1 1-1"/>'),
+  elk: I('<path d="M17 20C9 18 7 12 8 5M12 14L6 12M31 20c8-2 10-8 9-15M36 14l6-2M12 9l4 3M36 9l-4 3"/><path d="M17 20c2-2 12-2 14 0l-2 12c-1 6-9 6-10 0z"/><path d="M21 25v1M27 25v1"/>'),
+  musk: I('<path d="M24 12c-7 0-9 4-12 8-3 5-7 4-7 0M24 12c7 0 9 4 12 8 3 5 7 4 7 0"/><path d="M15 17c0 12 2 24 9 24s9-12 9-24"/><path d="M20 26v1M28 26v1M21 35h6"/>'),
+  bear: I('<path d="M12 18a5 5 0 1 1 6-7M36 18a5 5 0 1 0-6-7"/><path d="M24 11c-10 0-15 7-15 15s6 15 15 15 15-7 15-15-5-15-15-15z"/><ellipse cx="24" cy="32" rx="5.5" ry="4.5"/><path d="M18 23v1M30 23v1M24 31v1"/>'),
+  gorge: I('<path d="M4 40l11-28 6 11 4-6 6 12 5-7 8 18"/><path d="M14 40c2-6 7-8 8-13M27 40c0-4 3-5 3-9" opacity=".7"/>'),
+  patrol: I('<path d="M24 4l9 14h-5l8 12H12l8-12h-5zM24 30v13"/><path d="M8 40c3-3 5-3 8 0M33 40c3-3 5-3 8 0" opacity=".7"/>'),
+  // 該怎麼做
+  warn: I('<path d="M24 6l19 34H5z"/><path d="M24 18v11M24 34.6v.4" stroke-width="3.6"/>'),
+  dodge: I('<path d="M17 11L5 24l12 13M31 11l12 13-12 13" stroke-width="5"/>'),
+  left: I('<path d="M23 7L6 24l17 17M41 7L24 24l17 17" stroke-width="5.4"/>'),
+  right: I('<path d="M25 7l17 17-17 17M7 7l17 17L7 41" stroke-width="5.4"/>'),
+  round: I('<ellipse cx="20" cy="19" rx="7" ry="11"/><circle cx="20" cy="35" r="4.4"/><path d="M15 39l-4 4M25 39l4 4M32 42c12-8 11-27-1-35m0 0l8-1m-8 1l3 7" />'),
+  hush: I('<path d="M7 19v10h7l10 8V11l-10 8z"/><path d="M32 19l10 10M42 19L32 29"/>'),
+  ice: I(ICE + '<path d="M2 35h12l6 4 6-5 6 3h14" stroke-width="3"/><path d="M20 39l-4 7M32 37l5 8"/>'),
+  crack: I(ICE + '<path d="M2 34l9 3 6-4 5 7 5-8 5 6 6-4 8 2" stroke="#ff7a48" stroke-width="3.6"/><path d="M22 40l-6 6M32 38l7 8M11 37l-6 7" stroke="#ff7a48" stroke-width="3"/>'),
+  dash: I('<path d="M8 10l13 14L8 38M24 10l13 14-13 14"/>'),
+  shelter: I('<path d="M23 41c0-15 4-21 10-21s11 8 11 21z"/><path d="M4 14h15c6 0 6-8 0-8M4 24h12M4 34h12"/>'),
+  gust: I('<path d="M4 17h24c8 0 8-11 0-11M4 25h32c8 0 8 11 0 11M4 34h17c6 0 6 9 0 9"/>'),
+  flame: I('<path d="M24 5c2 9 13 13 13 25a13 13 0 0 1-26 0c0-6 4-8 5-14 3 2 4 5 4 8 3-4 6-11 4-19z"/>'),
+  meat: I('<path d="M31 7c8 0 12 6 10 13-2 8-10 12-17 12l-6 5c-1 5-7 5-7 1-5 0-5-6 0-7l5-6c0-9 7-18 15-18z"/><circle cx="31" cy="17" r="4" opacity=".7"/>'),
+  bolt: I('<path d="M28 4L11 27h11l-2 17 17-24H26z"/>'),
+  heart: I('<path d="M24 41C8 29 5 22 7 15c3-8 13-8 17 0 4-8 14-8 17 0 2 7-1 14-17 26z"/>'),
+  eye: I('<path d="M4 24c8-14 32-14 40 0-8 14-32 14-40 0z"/><circle cx="24" cy="24" r="6"/>'),
+  ear: I('<path d="M14 20C14 10 20 5 26 5s12 5 12 13c0 9-8 11-9 18-1 5-9 6-11 1"/><path d="M20 20c0-5 3-8 6-8s6 2 6 6"/>'),
+  safe: I('<path d="M24 5l16 6c0 16-5 26-16 32C13 37 8 27 8 11z"/><path d="M17 23l6 6 9-12"/>'),
+  clock: I('<circle cx="24" cy="24" r="18"/><path d="M24 13v12l8 5"/>'),
+  aim: I('<circle cx="24" cy="24" r="15"/><path d="M24 4v10M24 34v10M4 24h10M34 24h10"/>'),
+  // 天候
+  fog: I('<path d="M10 12h30M4 21h30M14 30h30M8 39h24"/>'),
+  deep: I('<path d="M4 33c6-6 10-6 16 0s10 6 16 0 6-5 8-4v13H4z"/><path d="M24 5v13m0 0l-5-5m5 5l5-5"/>'),
+  cold: I('<path d="M24 5v38M8 14l32 20M40 14L8 34M24 13l-5-5M24 13l5-5M24 35l-5 5M24 35l5 5"/>'),
+  moon: I('<path d="M35 31A17 17 0 1 1 20 7a14 14 0 0 0 15 24z"/>'),
+  duo: I('<path d="M6 12l4 5c3-1 5-1 8 0l4-5v10c0 5-4 11-8 11s-8-6-8-11z"/><path d="M27 17l4 5c3-1 5-1 8 0l4-5v10c0 5-4 11-8 11s-8-6-8-11z"/>'),
+  // 選單
+  play: I('<path d="M15 8l26 16-26 16z" fill="currentColor"/>'),
+  retry: I('<path d="M40 24a16 16 0 1 1-5-12"/><path d="M36 4v9h-9"/>'),
+  home: I('<path d="M5 41c0-20 8-30 19-30s19 10 19 30z"/><path d="M17 41c0-10 3-14 7-14s7 4 7 14"/>'),
+  pause: I('<path d="M18 14v20M30 14v20" stroke-width="4"/>'),
+  close: I('<path d="M14 14l20 20M34 14L14 34"/>'),
+  back: I('<path d="M30 9L15 24l15 15"/>'),
+  map: I('<path d="M6 12l11-5 14 5 11-5v29l-11 5-14-5-11 5zM17 7v29M31 12v29"/>'),
+  book: I('<path d="M24 12c-5-4-11-5-18-4v28c7-1 13 0 18 4 5-4 11-5 18-4V8c-7-1-13 0-18 4zM24 12v28"/>'),
+  gear: I('<path d="M19.8 10.4L20.4 5.3L27.6 5.3L28.2 10.4L30.6 11.4L34.7 8.3L39.7 13.3L36.6 17.4L37.6 19.8L42.7 20.4L42.7 27.6L37.6 28.2L36.6 30.6L39.7 34.7L34.7 39.7L30.6 36.6L28.2 37.6L27.6 42.7L20.4 42.7L19.8 37.6L17.4 36.6L13.3 39.7L8.3 34.7L11.4 30.6L10.4 28.2L5.3 27.6L5.3 20.4L10.4 19.8L11.4 17.4L8.3 13.3L13.3 8.3L17.4 11.4z"/><circle cx="24" cy="24" r="6"/>'),
+  more: I('<path d="M7 9h13v13H7zM28 9h13v13H28zM7 28h13v13H7zM28 28h13v13H28z"/>'),
+  music: I('<path d="M17 36V10l22-4v26"/><circle cx="12" cy="36" r="5"/><circle cx="34" cy="32" r="5"/>'),
+  sound: I('<path d="M7 19v10h7l10 8V11l-10 8z"/><path d="M31 18c3 3 3 9 0 12M37 12c6 6 6 18 0 24"/>'),
+  talk: I('<path d="M6 9h36v24H24l-10 9v-9H6z"/><path d="M15 21h.5M24 21h.5M33 21h.5" stroke-width="4"/>'),
+  look: I('<path d="M4 24h40M4 24l8-8M4 24l8 8M44 24l-8-8M44 24l-8 8"/>'),
+  gem: I('<path d="M13 8h22l9 12-20 22L4 20z"/><path d="M4 20h40M17 20l7 22 7-22"/>'),
+  buzz: I('<rect x="16" y="7" width="16" height="34" rx="3"/><path d="M9 16v16M39 16v16M3 21v6M45 21v6"/>'),
+  wind: I('<path d="M24 5l9 34-9-7-9 7z" fill="currentColor" fill-opacity=".28"/>'),
+}
+export type Icon = keyof typeof ICON
+/** '@pounce' → 圖示；其他當文字 */
+export const art = (t: string) => (t[0] === '@' ? ICON[t.slice(1) as Icon] || '' : '')

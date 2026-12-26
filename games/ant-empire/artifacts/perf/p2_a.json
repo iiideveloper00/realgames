@@ -1,0 +1,102 @@
+{
+ "peak": {
+  "start.low": {
+   "calls": 99,
+   "tris": 231024,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 134,
+   "textures": 25
+  },
+  "start.mid": {
+   "calls": 100,
+   "tris": 283601,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 136,
+   "textures": 29
+  },
+  "start.high": {
+   "calls": 107,
+   "tris": 352007,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 136,
+   "textures": 29
+  },
+  "haul.low": {
+   "calls": 138,
+   "tris": 329430,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 156,
+   "textures": 28
+  },
+  "haul.mid": {
+   "calls": 139,
+   "tris": 392321,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 156,
+   "textures": 32
+  },
+  "haul.high": {
+   "calls": 142,
+   "tris": 482876,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 158,
+   "textures": 32
+  },
+  "spider.low": {
+   "calls": 134,
+   "tris": 347038,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 168,
+   "textures": 28
+  },
+  "spider.mid": {
+   "calls": 135,
+   "tris": 424705,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 169,
+   "textures": 32
+  },
+  "spider.high": {
+   "calls": 138,
+   "tris": 503716,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 177,
+   "textures": 32
+  },
+  "dayspider.low": {
+   "calls": 103,
+   "tris": 368002,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 178,
+   "textures": 29
+  },
+  "dayspider.mid": {
+   "calls": 104,
+   "tris": 433829,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 178,
+   "textures": 33
+  },
+  "dayspider.high": {
+   "calls": 109,
+   "tris": 508118,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 178,
+   "textures": 33
+  }
+ },
+ "parts": {},
+ "errs": []
+}

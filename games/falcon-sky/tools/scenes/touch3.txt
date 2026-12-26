@@ -1,0 +1,12 @@
+### _feathers
+await wait(2000); return ['補發羽毛', g.save.fe.toString(2).split('1').length - 1, document.querySelector('#toast').innerText, 1]
+### q_family
+await g.family(); await wait(700); return document.querySelector('#panel').innerText.replace(/\n+/g, ' / ').slice(0, 130)
+### _drop
+!await p.evaluate(async () => { const g = window.__game, w = m => new Promise(r => setTimeout(r, m)); g.set({ stage: 8, mission: 8 }); g.start(7); await w(1300); const S = g.sim, go = id => { S.step = S.mission.steps.findIndex(q => q.id === id); S.enter() }; go('pick'); S.give(); S.falcon.pos.y = 420; go('lift'); await w(200); S.kids.learner?.p.copy(S.falcon.pos); await w(200); if (S.cur.id !== 'drop') go('drop'); await w(300) }); const b = await p.evaluate(() => { const e = document.querySelector('#brake'), r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, e.getAttribute('aria-label'), !!window.__game.sim.held, window.__game.sim.cur.id] }); await p.touchscreen.tap(b[0], b[1]); await wait(400); const a = await p.evaluate(() => [!!window.__game.sim.held, window.__game.sim.cur.id]); return ['放手前', b.slice(2), '放手後', a]
+### q_pause
+g.start(6); await wait(1500); g.pause(); await wait(500); return document.querySelector('#cap').innerText
+### q_lost
+g.resume(); await wait(200); g.stage.r.getContext().getExtension('WEBGL_lose_context').loseContext(); const t = g.sim.t; await wait(2300); return ['停住', g.sim.t - t < .1, document.querySelector('#panel').innerText.replace(/\n+/g, ' / ')]
+### _reload
+!const b = await p.evaluate(() => { const r = document.querySelector('#panel .bt.main').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }); await Promise.all([p.waitForNavigation({ timeout: 20000 }), p.touchscreen.tap(...b)]); await p.waitForFunction('window.__game && window.__game.ready', { timeout: 60000 }); return ['重新載入後', await p.evaluate(() => [window.__game.save.mission, window.__game.save.prey])]

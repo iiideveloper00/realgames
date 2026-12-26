@@ -1,0 +1,107 @@
+// 食物與集體搬運：每隻蟻都占一個咬點並真的出力，重量由人數決定，會被石頭枯枝卡住
+import * as THREE from 'three'
+import { V, clamp, damp, lerp, rng } from '../core/math'
+import { settle, groundH, groundN, obst, SOLID, water, wet, bank } from '../world/sdf'
+import { NEST, PITS, SAND, MAP } from '../world/layout'
+import { BODY_H, type AntBody } from '../ants/rig'
+import { FOOD, foodMesh, type FoodDef, type FoodKind } from './foodgeo'
+import { flow } from './flow'
+import type { Game } from './game'
+import type { Player } from './player'
+import type { Ant } from './colony'
+import type { Trail } from './trail'
+
+export interface Item { id: number; kind: FoodKind; def: FoodDef; o: THREE.Object3D; c: THREE.Vector3; yaw: number; vel: THREE.Vector3; ants: (Ant | null)[]; player: number; holder: AntBody | null; lift: number; stuck: number; trail: Trail | null; eat: number; done: boolean; tag: string; perched: boolean; spin: number; blockN: THREE.Vector3; moved: number; locked: boolean; det: number; best: number; pt: number; d0: number; dry: boolean }
+const _a = V(), _b = V(), _n = V(), Y = V(0, 1, 0), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion()
+export class Food {
+  items: Item[] = []; mul = 1; extra = 0; rich = 1; stray = true; private id = 1; private r = rng(777); private spawnT = 4
+  constructor(private g: Game) {}
+  add(kind: FoodKind, x: number, z: number, tag = '', y?: number, obj?: THREE.Object3D) {
+    const D = FOOD[kind], def = this.extra && D.big ? { ...D, need: D.need + this.extra } : D, o = obj ?? foodMesh(kind); if (!obj) this.g.engine.scene.add(o)
+    const it: Item = { id: this.id++, kind, def, o, c: V(x, y ?? groundH(x, z) + def.h * 0.8, z), yaw: this.r() * 6.28, vel: V(), ants: Array(def.slots).fill(null), player: -1, holder: null, lift: 0, stuck: 0, trail: null, eat: 0, done: false, tag, perched: y !== undefined, spin: 0, blockN: V(), moved: 0, locked: false, det: 0, best: 1e9, pt: 0, d0: 0, dry: false }
+    this.items.push(it); this.pose(it, 1); return it
+  }
+  remove(it: Item) { it.done = true; for (const a of it.ants) if (a) a.unhaul(); this.g.engine.scene.remove(it.o); if ((it.o as THREE.InstancedMesh).isInstancedMesh) (it.o as THREE.InstancedMesh).dispose(); this.items = this.items.filter((x) => x !== it); if (this.g.player.grip === it) this.g.player.grip = null; if (this.g.player.carry === it) this.g.player.carry = null }
+  clear() { for (const it of [...this.items]) this.remove(it) }
+  byTag(t: string) { return this.items.find((i) => i.tag === t) ?? null }
+  private crew = 0; private aidT = 0
+  /** 要幾隻才扛得動：人手少的時候，大家咬緊一點也行 */
+  need(it: Item) { if (it.def.need <= 4) return it.def.need; if (!this.crew) this.crew = this.g.colony.own.length; return Math.min(it.def.need, Math.max(4, Math.round(this.crew * 0.7))) }
+  power(it: Item) { let n = 0; for (const a of it.ants) if (a?.set) n += a.soldier ? 1.8 : 1; return n + (it.player >= 0 ? 1.6 : 0) }
+  count(it: Item) { return it.ants.filter((a) => a?.set).length + (it.player >= 0 ? 1 : 0) }
+  slot(it: Item, i: number, out: THREE.Vector3) { const d = it.def, a = (i / d.slots) * 6.2832 + 0.2, k = it.kind === 'leg' ? 2.1 : 2.3; out.set(Math.sin(a) * (d.rx * 0.8 + k), 0, Math.cos(a) * (d.rz * 0.8 + k)); return out.applyAxisAngle(Y, it.yaw).add(it.c) }
+  freeSlot(it: Item, p: THREE.Vector3) { let b = -1, bd = 1e9; for (let i = 0; i < it.def.slots; i++) if (!it.ants[i] && it.player !== i) { const d = this.slot(it, i, _a).distanceToSquared(p); if (d < bd) { bd = d; b = i } } return b }
+  /** 玩家按「咬」：叼小的、咬住大的 */
+  /** 附近咬得到的東西（離表面多遠以內） */
+  close(p: Player, r: number, stray = r): Item | null {
+    let best: Item | null = null, bd = r; for (const it of this.items) { if (it.holder || it.done || it.eat > 0 || it.locked) continue; if (!it.tag && !it.def.big && it.c.distanceTo(p.b.c) > stray) continue /* 有正事時，路邊的碎屑留給同伴撿 */; const d = (it.perched ? Math.hypot(p.b.c.x - it.c.x, p.b.c.z - it.c.z) : p.b.c.distanceTo(it.c)) - (it.def.big ? Math.max(it.def.rx, it.def.rz) * 0.85 : it.def.r); if (d < bd && (it.perched || Math.abs(_a.copy(it.c).sub(p.b.c).dot(p.b.n)) < 12 + (it.def.big ? it.def.h : 0)) && !(it.def.big && this.freeSlot(it, p.b.c) < 0)) { bd = d; best = it } }
+    return best
+  }
+  tryGrab(p: Player, stray = true): boolean {
+    let best: Item | null = null, bd = 1e9
+    for (const it of this.items) { if (it.holder || it.done || it.eat > 0 || it.locked || (!stray && !it.tag && !it.def.big)) continue; const d = _a.copy(p.b.c).addScaledVector(p.b.f, 2 * p.b.s).distanceTo(it.c) - (it.def.big ? Math.max(it.def.rx, it.def.rz) * 0.85 : it.def.r); if (d < 4.4 && d - (it.def.big ? 4 : 0) < bd) { bd = d - (it.def.big ? 4 : 0); best = it } }
+    if (!best) return false
+    if (best.def.big) { const s = this.freeSlot(best, p.b.c); if (s < 0) return false; best.player = s; p.grip = best; this.g.audio.play('grab'); this.g.onGrip(best) }
+    else { best.holder = p.b; best.perched = false; p.carry = best; this.g.audio.play('grab'); this.g.onPick(best) }
+    return true
+  }
+  release(it: Item, p: Player) { it.player = -1; p.grip = null; p.b.snap(); this.g.audio.play('grab', 0.4) }
+  drop(p: Player) { if (p.carry) { const it = p.carry; it.holder = null; p.carry = null; it.perched = false; it.c.y = groundH(it.c.x, it.c.z) + it.def.h * 0.8 } else if (p.grip) this.release(p.grip, p) }
+  holdPlayer(it: Item, p: Player, dt: number) { const b = p.b; this.slot(it, it.player, _a); this.seat(b, _a, it, dt); }
+  /** 把螞蟻貼到咬點，面向食物 */
+  seat(b: AntBody, s: THREE.Vector3, it: Item, dt: number) { const y = Math.max(groundH(s.x, s.z), water.on && wet(s.x, s.z) < 1 ? 1.3 : -99) + BODY_H * b.s; _b.set(s.x, y, s.z); b.c.lerp(_b, damp(22, dt)); settle(b.c, BODY_H * b.s, SOLID, _n, 2, 1); b.n.lerp(_n, damp(14, dt)).normalize(); _b.copy(it.c).sub(b.c); _b.addScaledVector(b.n, -_b.dot(b.n)).normalize(); b.f.lerp(_b, damp(14, dt)).normalize(); b.f.addScaledVector(b.n, -b.f.dot(b.n)).normalize(); b.vel.copy(it.vel); b.turn = 0; b.headP = lerp(b.headP, 0.2 - it.lift * 0.3, damp(8, dt)); b.jaw = 0.3; b.basis(); b.gait(dt) }
+  private pose(it: Item, k: number) {
+    const o = it.o
+    if (it.holder) { const b = it.holder; _a.copy(b.c).addScaledVector(b.f, (2.75 + it.def.r * 0.5) * b.s).addScaledVector(b.n, 0.75 * b.s); it.c.copy(_a); o.position.copy(_a); o.quaternion.slerp(_q.copy(b.q), k > 0.9 ? 1 : 0.4); return }
+    o.position.copy(it.c); groundN(it.c.x, it.c.z, _n, it.def.big ? 6 : 2); if (it.perched) _n.set(0, 1, 0); _q.setFromUnitVectors(Y, _n); _q2.setFromAxisAngle(Y, it.yaw); _q.multiply(_q2); o.quaternion.slerp(_q, k)
+  }
+  update(dt: number) {
+    this.crew = 0; const gp = this.g.player?.grip; if (gp && (this.aidT -= dt) < 0) { this.aidT = 0.7; if (this.count(gp) < this.need(gp) * 1.4 && this.g.colony.followers) this.g.colony.assign(gp) } // 打完架、剛趕到的同伴，也會自己過來幫忙扛
+    const g = this.g
+    for (const it of [...this.items]) {
+      if (it.eat > 0) { // 到巢口切碎搬進去
+        it.eat -= dt; const k = clamp(it.eat / 2.6, 0, 1); it.o.scale.setScalar(0.15 + 0.85 * k); it.c.y -= dt * 1.4; it.o.position.copy(it.c); if (Math.random() < dt * 9) g.fx.crumbs(it.c, 2); if (it.eat <= 0) { this.remove(it); g.deliver(it) } continue
+      }
+      if (it.holder) { this.pose(it, 0.5); if (Math.hypot(it.c.x, it.c.z) < 11 && (it.holder !== g.player.b || !g.player.b.fly)) { const h = it.holder; it.holder = null; if (g.player.carry === it) g.player.carry = null; for (const a of g.colony.ants) if (a.b === h) a.item = null; this.remove(it); g.deliver(it) } continue }
+      if (it.def.big && !it.locked) this.haul(it, dt)
+      if (!it.perched) { const y = groundH(it.c.x, it.c.z) + it.def.h * 0.8 + it.lift * 1.5; it.c.y = lerp(it.c.y, y, damp(9, dt)) }
+      this.pose(it, damp(7, dt))
+    }
+    // 自由覓食用的零散碎屑
+    this.spawnT -= dt; if (this.stray && this.spawnT <= 0) { this.spawnT = 13; if (this.items.filter((i) => !i.def.big && !i.tag).length < 7) for (let n = 0; n < 12; n++) { const a = this.r() * 6.28, d = 70 + this.r() * 230, x = Math.cos(a) * d, z = Math.sin(a) * d; if ((MAP.id === 'kitchen' ? bank(x, z) > 0 || wet(x, z) < 14 || z < -290 : Math.hypot(x - SAND.x, z - SAND.z) < SAND.r + 8) || obst(x, groundH(x, z) + 1, z) < 4) continue; this.add(this.r() < 0.5 ? 'seed' : 'crumb', x, z); break } }
+  }
+  private haul(it: Item, dt: number) {
+    const g = this.g, P = this.power(it), need = this.need(it), up = P >= need, own = it.ants.some((a) => a && a.side === 0) || it.player >= 0
+    it.lift = lerp(it.lift, up ? 1 : clamp(P / need, 0, 1) * 0.35, damp(3, dt)); if (P <= 0) { it.vel.multiplyScalar(1 - damp(8, dt)); it.stuck = 0; return }
+    // 目標：有路線就沿路線，沒有就朝巢口
+    let gx = -it.c.x, gz = -it.c.z
+    if (!it.trail || !it.trail.linked) it.trail = g.trails.list.filter((t) => t.linked && !t.rec).map((t) => ({ t, d: g.trails.nearest(t, it.c).d })).filter((x) => x.d < 34).sort((a, b) => a.d - b.d)[0]?.t ?? null
+    if (it.trail) { const n = g.trails.nearest(it.trail, it.c), k = Math.max(0, n.i - (n.d > 9 ? 1 : 3)), q = it.trail.nodes[k]; if (n.i > 2) { gx = q.p.x - it.c.x; gz = q.p.z - it.c.z } }
+    let l = Math.hypot(gx, gz) || 1; const det = it.det > 0
+    // 繞路：沿流場走，直到在前方重新接回費洛蒙路線（沒有路線就一路走回巢）
+    if (det) { it.det += dt; const D = flow(it.c.x, it.c.z, it.def.r, _b), n = it.trail ? g.trails.nearest(it.trail, it.c) : null; if (it.d0 < 0) it.d0 = n ? n.i : 1; if (D < 0 || (n && n.d < 10 && n.i <= it.d0 - 7)) { it.det = 0; it.best = 1e9; it.pt = 0 } else { gx = _b.x; gz = _b.z; l = 1 } }
+    // 廚房沒有草叢擋路，但有水：一律照流場走，過不去就停下來等橋
+    if (water.on && !det) { it.dry = flow(it.c.x, it.c.z, it.def.r, _b) < 0; gx = it.dry ? 0 : _b.x; gz = it.dry ? 0 : _b.z; l = 1 } else it.dry = false
+    _a.set(gx / l, 0, gz / l); if (det) l = 99; const crew = P - (it.player >= 0 ? 1.6 : 0); _a.multiplyScalar(crew > 0 ? 1 : 0)
+    if (it.player >= 0) { const pl = g.player.pull; if (!det) _a.addScaledVector(_b.set(pl.x, 0, pl.z), crew > 0 ? 1.7 : 1) } const fl = _a.length(); if (fl > 1) _a.divideScalar(fl)
+    const sp = up ? 9.5 * this.mul * (g.player.grip === it ? g.rhythm.k : 1) * Math.min(1.75, Math.pow(P / need, 0.75)) : P / need > 0.55 ? 1.2 : 0; _a.multiplyScalar(sp)
+    // 還抬不動：大家輪流試拉，東西晃一晃
+    if (!up) { _a.x += Math.sin(g.engine.time * 9 + it.id) * 0.5 * (P / need); _a.z += Math.cos(g.engine.time * 7.3) * 0.5 * (P / need) }
+    it.vel.lerp(_a, damp(4, dt))
+    // 障礙
+    const y = groundH(it.c.x, it.c.z) + 3.6, R = it.def.r * (it.det > 25 ? 0.05 : it.det > 0 ? 0.45 : 1), d = obst(it.c.x, y, it.c.z); let block = false
+    if (d < R + 0.6) { const e = 0.8; _n.set(obst(it.c.x + e, y, it.c.z) - d, 0, obst(it.c.x, y, it.c.z + e) - d); if (_n.lengthSq() > 1e-6) { _n.normalize(); const vn = it.vel.dot(_n); if (vn < 0) { it.vel.addScaledVector(_n, -vn); block = vn < -1.5 } it.c.addScaledVector(_n, clamp(R - d, 0, 1) * dt * 8); it.blockN.copy(_n) } }
+    for (const p of PITS) { const q = Math.hypot(it.c.x - p.x, it.c.z - p.z); if (q < p.r + 4) { _n.set((it.c.x - p.x) / q, 0, (it.c.z - p.z) / q); const vn = it.vel.dot(_n); if (vn < 0) { it.vel.addScaledVector(_n, -vn); block = true } it.c.addScaledVector(_n, dt * 6); it.blockN.copy(_n) } }
+    // 卡住＝抬得動卻沒有前進；玩家先有機會自己拉開，太久同伴就沿流場繞路
+    const v = it.vel.length(), home = Math.hypot(it.c.x, it.c.z), rem = it.trail ? g.trails.nearest(it.trail, it.c).i * 4.2 + home * 0.3 : home; if (rem < it.best - 5) { it.best = rem; it.pt = 0 } else if (up && !it.dry) it.pt += dt
+    it.stuck = up && !it.dry && it.det <= 0 && (block || v < 2.4 || it.pt > 2.2) && home > 32 ? it.stuck + dt : Math.max(0, it.stuck - dt * 1.5)
+    if (it.det <= 0 && it.stuck > 4.2 && own) { it.det = 0.01; it.d0 = -1; it.stuck = 0 }
+    { const x = it.c.x, z = it.c.z, w = water.on ? wet(x, z) : 99; it.c.x += it.vel.x * dt; it.c.z += it.vel.z * dt; if (w >= 1 && w < 40 && wet(it.c.x, it.c.z) < 3) { const e = 1.5, nx = wet(x + e, z) - wet(x - e, z), nz = wet(x, z + e) - wet(x, z - e), l = Math.hypot(nx, nz) || 1, vn = (it.vel.x * nx + it.vel.z * nz) / l; if (vn < 0) { it.vel.x -= (vn * nx) / l; it.vel.z -= (vn * nz) / l } it.c.x = x + it.vel.x * dt; it.c.z = z + it.vel.z * dt; if (wet(it.c.x, it.c.z) < 3) { it.c.x += (nx / l) * dt * 5; it.c.z += (nz / l) * dt * 5 } } } it.moved += v * dt
+    // 長的東西會慢慢轉到順著走
+    const ty = Math.atan2(it.vel.x, it.vel.z), dy = Math.atan2(Math.sin((ty - it.yaw) * 2), Math.cos((ty - it.yaw) * 2)) / 2; if (v > 3 && it.kind !== 'berry') it.yaw += clamp(dy, -1, 1) * dt * 0.7
+    it.yaw += Math.sin(g.engine.time * 2.3 + it.id) * 0.02 * dt * v
+    if (v > 3 && Math.random() < dt * 5) g.fx.dust(_b.set(it.c.x + (Math.random() - 0.5) * 12, groundH(it.c.x, it.c.z) + 0.5, it.c.z + (Math.random() - 0.5) * 12), 1); g.audio.haul(v / 12)
+    if (Math.hypot(it.c.x, it.c.z) < 27 && it.eat <= 0) { it.eat = 2.6; for (const a of it.ants) a?.unhaul(); if (it.player >= 0) this.release(it, g.player); g.audio.play('deliver'); g.fx.crumbs(it.c, 24) }
+  }
+}
+export { NEST }

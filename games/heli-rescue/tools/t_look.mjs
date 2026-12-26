@@ -1,0 +1,9 @@
+// 自動駕駛飛到某個情境再拍：WHAT=op:rigfire SEE=bucket  （情境表在下面）
+import { install } from './pilot.mjs'
+const S = { bucket: ['g.winch.kind=="bucket"&&g.winch.water>.9', 'g.winch.dumping&&g.winch.water<.7', 'g.fire.list.some(f=>f.k===0)'], hook: ['g.near', 'g.winch.riders.length&&g.punch>.5', 'g.winch.riders.length&&g.winch.L<9'], raft: ['g.rafts.length', 'g.victims.some(v=>v.state=="safe")'], vit: ['g.landed&&g.npcs.length&&g.time>20', 'g.patient&&g.patient.t>6', 'g.patient&&g.patient.vf&&g.patient.steady>1', 'g.landed&&!g.patient&&g.padAt.name=="港都醫院"'], evac: ['g.landed&&g.aboard>1', 'g.cine_'], farm: ['g.farm&&Math.hypot(g.fl.pos.x-995,g.fl.pos.z-311)<260', 'g.near&&g.near.ship', 'g.cine_'], res: ['g.mode=="result"'] }
+export default async ({ ev, snap, wait }) => {
+  const W = process.env.WHAT, [k, a] = W.split(':'); await ev(install); await ev(() => { __save.quality = 0; for (const m of ['m1', 'm2', 'm3', 'm4']) __save.done[m] = { stars: 1, best: 300 } })
+  await ev(async (k, a, w) => { const g = __game, D = __daily; if (k === 'day') await g.play(D.dailyMission(D.planFor(a))); else if (k === 'op') await g.play({ ...D.dailyMission(D.planFor('2026-12-25')), weather: w || 'grey', mod: {}, *run(g) { g.place(g.fl.pos.clone().set(60, 60, 100), 0); yield* D.OPS[a].run(g, D.rng(7)) } }); else await g.play(g.missions()[+k.slice(1) - 1]) }, k, a, process.env.SKY ?? '')
+  let n = 0; for (const c of S[process.env.SEE]) { const t0 = Date.now(); while (Date.now() - t0 < 35000) if (await ev((c) => { P.run(c, 12); return !!new Function('g', 'return ' + c)(__game) || __game.mode === 'result' }, c)) break; await ev(async () => { P.draw(); await new Promise((r) => setTimeout(r, 250)); P.draw() }); await snap(`l_${W.replace(/\W/g, '_')}_${process.env.SEE}${n++}`) }
+  console.log(JSON.stringify(await ev(() => ({ ...P.stat(), ...__game.stats() }))))
+}

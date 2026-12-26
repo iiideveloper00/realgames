@@ -1,0 +1,1 @@
+H="python ../_shared/heavy.py --"; $H npx vite build -c vite.bake.config.ts >/dev/null 2>&1; for n in "$@"; do (timeout 900 $H node tools/bake.mjs sky $n | grep -v -i favicon | grep -v 404) & done; wait; python tools/skyview.py "D:/ClaudeTemp/claude/s/664804081997/scratchpad/sky.png" "$@"

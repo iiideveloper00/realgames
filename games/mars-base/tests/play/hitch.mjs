@@ -1,0 +1,28 @@
+// 慢手機上從按下「開始」到接上電纜，哪一刻會頓、頓在哪個函式（第一行是照真的流程走，其餘是直接跳到那一刻）。CPU=4 TOUCH=1 W=640 H=360
+export default async ({ p, wait, log }) => {
+  const c = await p.createCDPSession(); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU ?? 4) })
+  await p.waitForFunction('window.__game && document.querySelector("#boot").classList.contains("off")', { timeout: 90000 }); await wait(800)
+  // 照真的流程：按開始、略過、推搖桿走到箱子、拿出太陽能板
+  await p.evaluate(() => {
+    const g = __game.g, T0 = performance.now(), R = __game.R = { F: [], C: [], M: [], T0 }; let l = 0, id = ''; const f = t => { if (l && t - l > 40) R.F.push([Math.round(t - T0), Math.round(t - l)]); l = t; const n = g.step.id + (g.cineQ ? '（過場）' : '') + (g.build ? '（拿著）' : ''); if (n !== id) { id = n; R.M.push([n, Math.round(t - T0)]) } if (!R.end) requestAnimationFrame(f) }; requestAnimationFrame(f)
+    R.wrap = (o, n, name) => { const q = o[n]; if (typeof q !== 'function') return; o[n] = function (...a) { const t = performance.now(), v = q.apply(this, a), d = performance.now() - t; if (d > (n === 'render' ? 28 : 6)) R.C.push([Math.round(t - T0), n + (name ? ':' + name(a) : ''), Math.round(d)]); return v } }
+    for (const n of ['rebatch', 'startBuild', 'model', 'place', 'addView', 'addCable', 'ghost', 'cableTick', 'ui', 'camera', 'trail', 'coach', 'play1', 'snapshot', 'begin', 'play', 'interact', 'stock']) R.wrap(g, n); for (const n of ['rockBody', 'env', 'solidNear', 'shadows']) R.wrap(g.w, n); R.wrap(g.w.scene, 'render'); let cur = ''; const see = m => { if (!m || m.__s) return; m.__s = 1; const q = m.isReadyForSubMesh; if (q) m.isReadyForSubMesh = function (e, ...z) { cur = e.name + '｜' + m.name; return q.call(this, e, ...z) } }; g.w.scene.materials.forEach(see); g.w.scene.onNewMaterialAddedObservable.add(see); R.wrap(g.w.engine, 'createEffect', () => cur); for (const n of ['voice', 'step', 'hiss', 'clunk', 'play']) R.wrap(g.snd, n); for (const n of ['award', 'banner', 'action', 'marker', 'objective', 'say', 'gesture']) R.wrap(g.hud, n)
+  })
+  await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start'); const off = await p.evaluate(() => performance.now() - __game.R.T0), at = Date.now()
+  const q = await p.evaluate(() => { const r = [...document.querySelectorAll('#title .go')].at(-1).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }); await p.touchscreen.tap(...q); await wait(4500); await p.touchscreen.tap(320, 120); await wait(300)
+  await p.evaluate(() => { __game.g.hud.input.jy = 1; __game.g.hud.input.run = true }); await p.waitForFunction('__game.g.build', { timeout: 20000 }).catch(() => log('沒拿到')); await p.evaluate(() => { __game.g.hud.input.jy = 0 }); await wait(1500)
+  const { profile: P } = await c.send('Profiler.stop'); void at
+  const R = await p.evaluate(() => { const R = __game.R; R.end = 1; return { M: R.M, F: R.F, C: R.C } }); log('真的流程', JSON.stringify(R.M)); log('超過 40 毫秒的格', JSON.stringify(R.F)); log('慢的函式', JSON.stringify(R.C))
+  // 每個超過 40 毫秒的格：這段時間裡最花時間的函式（含它呼叫的）
+  { const N = new Map(P.nodes.map(n => [n.id, n])), par = new Map(); for (const n of P.nodes) for (const k of n.children ?? []) par.set(k, n.id); let t = P.startTime; const S = P.samples.map((id, i) => [id, ((t += P.timeDeltas[i]) - P.startTime) / 1000 + off, P.timeDeltas[i] / 1000])
+    for (const [e, d] of R.F.filter(x => x[1] > 60)) { const T = new Map(); for (const [id, t, w] of S) { if (t < e - d - 25 || t > e + 12) continue; const u = new Set(); for (let k = id; k; k = par.get(k)) { const f = N.get(k).callFrame, n = f.functionName || `?${f.lineNumber}:${f.columnNumber}`; if (!u.has(n)) { u.add(n); T.set(n, (T.get(n) ?? 0) + w) } } } log(`${e}（${d}）`, [...T].sort((a, b) => b[1] - a[1]).filter(x => !/^\((root|program|idle)/.test(x[0])).slice(0, 26).map(x => `${x[0]} ${x[1].toFixed(0)}`).join('、')) } }
+  if (process.env.REAL) return
+  const r = await p.evaluate(async () => {
+    const g = __game.g, W = ms => new Promise(r => setTimeout(r, ms)), T0 = performance.now(), F = [], C = [], now = () => Math.round(performance.now() - T0); let l = 0; const f = t => { if (l && t - l > 40) F.push([Math.round(t - T0), Math.round(t - l)]); l = t; requestAnimationFrame(f) }; requestAnimationFrame(f)
+    const wrap = (o, n) => { const q = o[n]; if (typeof q !== 'function') return; o[n] = function (...a) { const t = performance.now(), v = q.apply(this, a), d = performance.now() - t; if (d > (n === 'render' ? 28 : 6)) C.push([Math.round(t - T0), n, Math.round(d)]); return v } }
+    for (const n of ['rebatch', 'startBuild', 'place', 'addView', 'addCable', 'ghost', 'boxes', 'cableTick', 'ui', 'camera', 'trail', 'coach', 'play1', 'snapshot']) wrap(g, n); for (const n of ['rockBody', 'addCaster', 'dropCaster', 'env', 'solidNear']) wrap(g.w, n); wrap(g.batch, 'build'); wrap(g.w.scene, 'render'); wrap(g.w.engine, 'createEffect'); wrap(g.w.rocks, 'clear')
+    const M = []; localStorage.removeItem('mars-base.save'); g.restore(g.fresh()); g.hud.show(true); document.querySelector('#title')?.remove(); g.begin(); g.busy = 0; g.skip(); await W(1500); M.push(['走到箱子', now()]); g.hero.teleport(g.hero.pos.clone().set(g.crate.x, g.hero.pos.y, g.crate.z - 3), 0); await W(3200)
+    M.push(['放下', now()]); if (g.build?.ok) M.push(['不能放', g.build.ok]); g.place(); await W(3500); M.push(['接上', now()]); if (!g.cable) { const v = g.view('solar'); v && g.startCable(v.m.id) } await W(400); const h = g.hubNear; h && g.hero.teleport(h.clone(), 0); await W(2500); return { M, F, C }
+  })
+  log('時間點', JSON.stringify(r.M)); log('超過 40 毫秒的格', JSON.stringify(r.F)); log('慢的函式', JSON.stringify(r.C))
+}

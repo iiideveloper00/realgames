@@ -1,0 +1,9 @@
+// 完整基地的繪製次數：三檔 × 蓋好後、開車、擴建後
+import { boot } from './lib.mjs'
+/** 把所有基地計畫一次擺出來 */
+export const FULL = () => { const g = __game.g; const s = g.snapshot(false); s.proj = ['path', 'gh2', 'mast', 'dome', 'tree', 'camp', 'hab2']; s.sim.tree = 1; s.sim.grow = 1; s.sim.crop = [1, 3]; s.harvest = 3; s.hour = 10; const S = s.sim, add = (k, x, z, yaw) => { const id = S.nextId++; S.mods.push({ id, kind: k, x, z, yaw, linked: true, ok: true, dust: .05, built: 1 }); s.cables.push({ a: id, b: 1, seed: x }) }; add('greenhouse', -20, 9, -.9); add('dome', 14, 12, 0); add('hab', 2, 24, 0); add('solar', 18, 2, 0); add('battery', 9, -4, 0); g.restore(s); g.w.atmo.flushEnv(); g.hero.teleport(g.hero.pos.clone().set(-9, g.w.terrain.height(-9, -19) + .1, -19), .45); g.yaw = .45 }
+export default async ({ p, wait, log, shot }) => {
+  const full = process.env.FULL === '1'; await boot(p, wait, full ? 'free' : 'decide'); await p.evaluate(full => { const g = __game.g; g.gov.auto = false; g.cineQ = null; g.mode = 'walk'; g.yaw = .1; }, full); if (full) await p.evaluate(FULL); await wait(2500)
+  for (const q of [0, 1, 2]) { await p.evaluate(q => __game.w.setQuality(q), q); await wait(700); log(['省電', '標準', '精緻'][q], JSON.stringify(await p.evaluate(() => { const w = __game.w, c = {}, a = w.scene.getActiveMeshes(), k = n => n.replace(/[\d_].*$/, ''); for (let i = 0; i < a.length; i++) { const m = a.data[i]; if (!m.isAnInstance) { const e = c[k(m.name)] ??= [0, 0]; e[0]++; e[1] += Math.round(m.getTotalIndices() / 3 * (m.thinInstanceCount || m.forcedInstanceCount || 1)) } } const sh = w.sg.getShadowMap().renderList; return { s: __game.stats(), shadow: sh.length, c: Object.entries(c).sort((a, b) => b[1][1] - a[1][1]).slice(0, 26).map(e => e.flat().join(' ')).join(', ') } }))) }
+  await shot(full ? 'p2_full' : 'p2_base')
+}

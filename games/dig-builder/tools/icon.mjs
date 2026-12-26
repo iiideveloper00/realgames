@@ -1,0 +1,2 @@
+import { open, wait } from './lib.mjs'; const g = await open({ w: 512, h: 512, dpr: 2, touch: false });
+await g.p.evaluate(() => { __game.goto(1); }); await wait(1500); await g.p.evaluate(() => { const G = __game.game; document.getElementById('ui').style.display = 'none'; __game.manual(true); const E = G.m.excavator; for (let i = 0; i < 20; i++) __game.step(1); E.q = [.35, .72, -.95, -2.4]; E.pose(); G.dbg = { e: [7.2, 1.7, 5.4], l: [.3, 2.5, -2.2], f: .82 }; __game.step(1, .0001); }); await g.shot('icon'); await g.close();

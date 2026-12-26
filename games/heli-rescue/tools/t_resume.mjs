@@ -1,0 +1,13 @@
+// 每日出勤飛到一半關掉 App，再打開按「接著飛」：DAY=日期
+import { install } from './pilot.mjs'
+export default async ({ p, ev, snap, wait }) => {
+  const R = [], ok = (n, v, x = '') => { R.push(!!v); console.log((v ? 'OK   ' : 'FAIL ') + n + ' ' + x) }, DAY = process.env.DAY ?? (await ev(() => __daily.dayKey?.() ?? null)) ?? '2026-12-25'
+  const setup = async () => { await ev(install); await ev(() => { __save.quality = 0; for (const m of ['m1', 'm2', 'm3', 'm4']) __save.done[m] = { stars: 1, best: 300 } }) }, st = () => ev(() => ({ n: __save.resume?.n ?? 0, key: __save.resume?.key, names: __game.names.length, score: __game.score, stage: __game.stage, mode: __game.mode, kit: __game.kit, el: Math.round(__game.elapsed) }))
+  const tap = async (s) => { const r = await ev((s) => { const e = document.querySelector(s); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height } }, s); if (!r) { ok('找不到 ' + s, false); return } await p.touchscreen.tap(r.x, r.y); await wait(300); return r }
+  await setup(); await ev((k) => { void __game.play(__daily.dailyMission(__daily.planFor(k))) }, DAY); await p.waitForFunction(() => __game.mode === 'play', { timeout: 15000 })
+  for (let i = 0; i < 30; i++) { if (await ev(() => { P.run('__save.resume', 20); return !!__save.resume || __game.mode === 'result' })) break } const a = await st(); ok('做完一件就寫進存檔', a.key === DAY && a.n === 1, JSON.stringify(a))
+  await p.reload(); await p.waitForFunction(() => window.__game?.mode === 'title' && !document.getElementById('boot'), { timeout: 45000 }); await wait(300); ok('標題提示可以接著飛', await ev(() => document.querySelectorAll('.nx .done').length === 1) || DAY !== (await ev(() => __daily.dayKey?.())), await ev(() => document.querySelectorAll('.nx i').length + ' 個圖示、' + document.querySelectorAll('.nx .done').length + ' 個已完成'))
+  await setup(); await snap('u_resume'); const b = await tap('[data-a=go]'); ok('接著飛按鈕夠大', b && b.w >= 48 && b.h >= 48); await p.waitForFunction(() => __game.mode === 'play', { timeout: 15000 }); const c = await st()
+  ok('人數、分數、裝備都還在', c.names === a.names && c.score === a.score && c.stage === 1 && c.kit === a.kit, JSON.stringify(c)); ok('時間接著算', Math.abs(c.el - a.el) < 6, a.el + ' → ' + c.el)
+  for (let i = 0; i < 40; i++) { if (await ev(() => { P.run('', 25); return __game.mode === 'result' })) break } const d = await ev((k) => ({ h: document.querySelector('.mid h2')?.textContent, rec: __save.daily[k], re: __save.resume }), DAY); ok('飛完有成績、不再顯示接著飛', d.rec && !d.re, JSON.stringify(d)); console.log(`接著飛 ${R.filter(Boolean).length}/${R.length}`)
+}

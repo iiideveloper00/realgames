@@ -1,0 +1,1 @@
+{ "appId": "tw.ayan.wolfwinter", "appName": "狼群之冬", "webDir": "dist", "backgroundColor": "#0a0f18", "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": true } }

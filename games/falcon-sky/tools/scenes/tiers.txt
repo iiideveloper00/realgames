@@ -1,0 +1,12 @@
+### _init
+g.manual(true); g.start(1); await wait(900); g.step(1); g.stage.dim = g.stage.dimTo = 0; window.__view = (n, t) => { const f = g.sim.falcon, P = { coast: [-1500, 150, -700, 14, -2, 8], forest: [-700, 190, 420, 16, -4, 3], valley: [-300, 150, 640, -20, -2, 4], low: [-560, 125, 470, 14, 0, 6] }[n]; g.stage.setTier(t); f.pos.set(P[0], P[1], P[2]); f.vel.set(P[3], P[4], P[5]); f.air.copy(f.vel); g.stage.cut(); g.step(.8); g.stage.dim = 0; g.frame(.001); const s = g.stats(); return [n, t, s.calls, s.tris, s.trees, s.size.join('x')] }
+### _all
+const o = []; for (const t of [0, 1, 2]) for (const n of ['coast', 'forest', 'valley', 'low']) o.push(__view(n, t).join(' ')); return o
+### q0_forest
+return __view('forest', 0)
+### q2_forest
+return __view('forest', 2)
+### q0_coast
+return __view('coast', 0)
+### q2_coast
+return __view('coast', 2)

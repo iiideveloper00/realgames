@@ -1,0 +1,212 @@
+{
+ "explore_0.wav": [
+  3.52,
+  {
+   "coherence": 3.65,
+   "musicality": 3.55,
+   "memorability": 3.67,
+   "clarity": 3.31,
+   "naturalness": 3.39
+  }
+ ],
+ "daily_0.wav": [
+  3.42,
+  {
+   "coherence": 3.81,
+   "musicality": 3.37,
+   "memorability": 3.4,
+   "clarity": 3.19,
+   "naturalness": 3.33
+  }
+ ],
+ "explore_1.wav": [
+  3.41,
+  {
+   "coherence": 3.66,
+   "musicality": 3.46,
+   "memorability": 3.37,
+   "clarity": 3.23,
+   "naturalness": 3.35
+  }
+ ],
+ "daily_2.wav": [
+  3.39,
+  {
+   "coherence": 3.59,
+   "musicality": 3.44,
+   "memorability": 3.34,
+   "clarity": 3.21,
+   "naturalness": 3.37
+  }
+ ],
+ "storm.wav": [
+  3.37,
+  {
+   "coherence": 3.66,
+   "musicality": 3.34,
+   "memorability": 3.31,
+   "clarity": 3.25,
+   "naturalness": 3.3
+  }
+ ],
+ "explore.wav": [
+  3.37,
+  {
+   "coherence": 3.56,
+   "musicality": 3.39,
+   "memorability": 3.48,
+   "clarity": 3.22,
+   "naturalness": 3.2
+  }
+ ],
+ "nest.wav": [
+  3.13,
+  {
+   "coherence": 3.34,
+   "musicality": 3.24,
+   "memorability": 3.2,
+   "clarity": 2.9,
+   "naturalness": 2.98
+  }
+ ],
+ "kitchen_0.wav": [
+  3.11,
+  {
+   "coherence": 3.43,
+   "musicality": 3.05,
+   "memorability": 3.17,
+   "clarity": 2.91,
+   "naturalness": 3.0
+  }
+ ],
+ "storm_1.wav": [
+  3.1,
+  {
+   "coherence": 3.4,
+   "musicality": 3.15,
+   "memorability": 3.05,
+   "clarity": 2.91,
+   "naturalness": 2.99
+  }
+ ],
+ "nest_1.wav": [
+  3.07,
+  {
+   "coherence": 3.46,
+   "musicality": 3.02,
+   "memorability": 3.06,
+   "clarity": 2.88,
+   "naturalness": 2.95
+  }
+ ],
+ "machine_0.wav": [
+  3.06,
+  {
+   "coherence": 3.34,
+   "musicality": 2.98,
+   "memorability": 3.25,
+   "clarity": 2.78,
+   "naturalness": 2.96
+  }
+ ],
+ "storm_0.wav": [
+  3.02,
+  {
+   "coherence": 3.29,
+   "musicality": 3.11,
+   "memorability": 2.96,
+   "clarity": 2.82,
+   "naturalness": 2.93
+  }
+ ],
+ "nest_0.wav": [
+  3.01,
+  {
+   "coherence": 3.34,
+   "musicality": 3.01,
+   "memorability": 3.09,
+   "clarity": 2.79,
+   "naturalness": 2.82
+  }
+ ],
+ "daily_1.wav": [
+  2.98,
+  {
+   "coherence": 3.31,
+   "musicality": 3.04,
+   "memorability": 2.91,
+   "clarity": 2.73,
+   "naturalness": 2.88
+  }
+ ],
+ "kitchen_2.wav": [
+  2.93,
+  {
+   "coherence": 3.16,
+   "musicality": 2.91,
+   "memorability": 3.07,
+   "clarity": 2.75,
+   "naturalness": 2.77
+  }
+ ],
+ "kitchen_1.wav": [
+  2.81,
+  {
+   "coherence": 3.06,
+   "musicality": 2.8,
+   "memorability": 2.76,
+   "clarity": 2.7,
+   "naturalness": 2.72
+  }
+ ],
+ "machine_2.wav": [
+  2.79,
+  {
+   "coherence": 2.96,
+   "musicality": 2.9,
+   "memorability": 2.93,
+   "clarity": 2.45,
+   "naturalness": 2.72
+  }
+ ],
+ "danger_0.wav": [
+  2.75,
+  {
+   "coherence": 3.04,
+   "musicality": 2.78,
+   "memorability": 2.75,
+   "clarity": 2.52,
+   "naturalness": 2.67
+  }
+ ],
+ "machine_1.wav": [
+  2.69,
+  {
+   "coherence": 3.03,
+   "musicality": 2.66,
+   "memorability": 2.7,
+   "clarity": 2.5,
+   "naturalness": 2.57
+  }
+ ],
+ "danger_1.wav": [
+  2.68,
+  {
+   "coherence": 3.01,
+   "musicality": 2.65,
+   "memorability": 2.68,
+   "clarity": 2.45,
+   "naturalness": 2.61
+  }
+ ],
+ "danger.wav": [
+  2.61,
+  {
+   "coherence": 2.91,
+   "musicality": 2.52,
+   "memorability": 2.67,
+   "clarity": 2.36,
+   "naturalness": 2.58
+  }
+ ]
+}

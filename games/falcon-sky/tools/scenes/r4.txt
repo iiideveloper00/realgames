@@ -1,0 +1,32 @@
+### a_first
+!const o = []; await p.evaluate(async () => { localStorage.clear(); window.__game.set({ mission: 0, stage: 0, prey: 0, stars: [] }); window.__game.start(0); await new Promise(r => setTimeout(r, 1500)); window.__game.manual(true) }); const S = async (n, sec, inp) => { const r = await p.evaluate(async (sec, inp) => { const g = window.__game; for (let t = 0; t < sec; t += 1 / 60) { Object.assign(g.ctl, inp); g.step(1 / 60, 1 / 60) } await new Promise(r => setTimeout(r, 120)); const s = g.sim, q = s.gift; return [s.cur.id, +s.t0.toFixed(1), Math.round(s.kmh), q ? +q.p.distanceTo(s.falcon.pos).toFixed(1) : '-', +s.giftK.toFixed(2)] }, sec, inp || {}); await p.screenshot({ path: 'shots/r4_1' + n + '.png' }); o.push([n, ...r]) }; await S('a', .6); await S('b', 1.2); await S('c', 1.6); await p.evaluate(() => { window.__game.ctl.update = function () { this.x = this.y = 0; this.tuck = window.__tk; this.brake = false } }); await S('d', 2); await p.evaluate(() => { window.__tk = true }); await S('e', .9); await S('f', .9); await S('g', .7); for (const n of 'hijklm') await S(n, .4); return o
+### b_pause
+g.manual(false); window.__tk = false; await wait(600); g.pause(); await wait(500); return 1
+### b_map
+document.querySelector('.pz .mp').click(); await wait(2600); return [g.map.isOpen, document.querySelector('.x').className]
+### b_mapgone
+await wait(3400); return ['五秒後關掉', !g.map.isOpen, '繼續飛', g.ctl.enabled, g.sim.phase]
+### c_family
+g.set({ mission: 5, stage: 5, prey: 7, done: true, best: 243, days: 3, cnt: { pigeon: 3, duck: 1, eagle: 1 }, fe: 1, fam: [{ n: 0, y: 0 }, { n: 1, y: 0 }, { n: 2, y: 0 }], pts: 9 }); g.toTitle(); await wait(700); g.family(); await wait(700); return 1
+### c_family0
+g.set({ mission: 2, stage: 2, prey: 1, done: false, best: 95, days: 0, cnt: { pigeon: 1 }, fe: 0, fam: [], pts: 1 }); g.toTitle(); await wait(700); g.family(); await wait(700); return 1
+### d_mist
+g.set({ mission: 8, stage: 8, done: true, pts: 9 }); g.date('2026-12-25T10:00:00'); for (let d = 0; d < 9; d++) { const p = g.planFor(new Date(2026, 11, 25 + d), 9, 0); if (p.mood === 'mist') { g.date('2026-12-' + (25 + d) + 'T10:00:00'); break } } g.goDaily(); await wait(1200); g.manual(true); g.step(3); await wait(200); return [g.sim.mission.mood, g.sim.mission.name]
+### d_mist2
+g.step(4); await wait(200); return 1
+### d_mist3
+g.step(6); await wait(200); return 1
+### d_mist4
+g.manual(false); g.start(5); await wait(1200); g.manual(true); g.step(5); await wait(200); return g.sim.mission.name
+### d_mist5
+g.step(8); await wait(200); return 1
+### d_sun
+{ const f = g.sim.falcon, V = f.pos.constructor; g.manual(false); g.goDaily(); await wait(1200); g.manual(true); const n = g.sim.nest; f.reset(new V(n.x - 260, n.y + 60, n.z + 260), new V(.75, -.05, -.66).normalize(), 18); g.stage.cut(); g.step(1.2); await wait(200) } return 1
+### d_sun2
+{ const f = g.sim.falcon, V = f.pos.constructor; f.reset(new V(300, 170, 500), new V(.4, -.12, -.9).normalize(), 18); g.stage.cut(); g.step(1.2); await wait(200) } return 1
+### e_storm
+g.manual(false); g.start(2); await wait(1200); g.manual(true); g.step(2); await wait(200); return 1
+### e_storm2
+g.step(3); await wait(200); return 1
+### e_storm3
+const f = g.sim.falcon, V = f.pos.constructor, n = g.sim.nest; f.reset(new V(n.x - 90, n.y - 30, n.z + 160), new V(.45, 0, -.9).normalize(), 19); g.stage.cut(); g.step(.8); await wait(200); return 1

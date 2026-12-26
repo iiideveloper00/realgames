@@ -1,0 +1,11 @@
+// 會噴射、會提早煞車的自動駕駛，給計時賽和隕石雨用
+export const race = (p, cond, sec, jet = true) => p.evaluate(async (cond, sec, jet) => {
+  const g = __game.g, I = g.hud.input, ok = new Function('g', 'return ' + cond), t0 = performance.now(); let back = 0, stuck = 0, flips = 0, top = 0, air = 0, jets = 0, got0 = g.run?.got ?? 0, tg = t0; const slow = [], r_ = () => { const q = g.rover.root.absolutePosition; return [Math.round(q.x), Math.round(q.z)] }
+  while (performance.now() - t0 < sec * 1000 && !ok(g)) {
+    await new Promise(r => requestAnimationFrame(r)); if (g.run && g.run.got !== got0) { const s = (performance.now() - tg) / 1000; if (s > 22) slow.push(`${got0}→${g.run.got} ${s.toFixed(0)}秒`); got0 = g.run.got; tg = performance.now() } const m0 = g.step.at?.(g), m = m0 && { x: m0.x, z: m0.z }, r = g.rover, v = Math.abs(r.speed); top = Math.max(top, v); if (r.air >= 6) air++; if (!m) { I.jx = 0; I.jy = .5; I.jet = false; continue }
+    const q = r.root.absolutePosition, f = r.fwd, vel = r.body.getLinearVelocity(), dz = g.run?.rain?.rocks.find(o => o.r > 0 && [0, .5, 1].some(k => Math.hypot(q.x + vel.x * o.t * k - o.at.x, q.z + vel.z * o.t * k - o.at.z) < o.r + 2.5)); if (dz) { const s = Math.sign((dz.at.x - q.x) * f.z - (dz.at.z - q.z) * f.x) || 1; m.x = q.x + f.x * 6 - f.z * s * 14; m.z = q.z + f.z * 6 + f.x * s * 14 }
+    const d = Math.hypot(m.x - q.x, m.z - q.z), a = Math.atan2(m.x - q.x, m.z - q.z) - Math.atan2(f.x, f.z), e = Math.atan2(Math.sin(a), Math.cos(a)); I.jx = Math.max(-1, Math.min(1, e * 2.4)); I.jy = Math.abs(e) > 1.1 ? (v > 5 ? -.6 : .5) : d < 26 && Math.abs(e) > .45 && v > 5 ? -.3 : 1   // 門在側邊就先慢下來，跟真人一樣，不然會一直繞著它轉
+    I.jet = jet && Math.abs(e) < .22 && d > 14 && v < 17; if (I.jet && r.jetK > .5) jets++; if (v < .4) stuck++; else stuck = 0; if (stuck > 120) back = 80; if (back > 0) { back--; stuck = 0; I.jy = -1; I.jx = -I.jx; I.jet = false } if (r.flipped > .8) { flips++; r.right() }
+  }
+  I.jx = I.jy = 0; I.jet = false; return { ok: !!ok(g), 秒: +((performance.now() - t0) / 1000).toFixed(1), 最高時速: Math.round(top * 3.6), 翻車: flips, 騰空格數: air, 噴射格數: jets, 慢的門: slow, 卡在: ok(g) ? undefined : [got0, Math.round((performance.now() - tg) / 1000), ...r_()] }
+}, cond, sec, jet)

@@ -1,0 +1,10 @@
+### _boot
+window.__fr = { on: false, d: [], last: 0 }; const L = t => { const F = window.__fr; if (F.on && F.last) F.d.push(t - F.last); F.last = t; requestAnimationFrame(L) }; requestAnimationFrame(L); window.__rep = () => { const d = window.__fr.d.slice().sort((a, b) => a - b), q = k => +(d[Math.min(d.length - 1, Math.floor(d.length * k))] ?? 0).toFixed(1); return { n: d.length, p50: q(.5), p95: q(.95), p99: q(.99), max: q(1), over50: d.filter(x => x > 50).length, over100: d.filter(x => x > 100).length } }; return performance.now() | 0
+### _first
+const F = window.__fr; F.on = true; g.set({ mission: 3, stage: 3 }); g.start(1); await wait(700); await g.bot(true); await wait(9000); F.on = false; const r = window.__rep(); F.d = []; return ['首次進場9秒', r]
+### _cpu5
+!await cdp.send('Emulation.setCPUThrottlingRate', { rate: 5 }); return await p.evaluate(async () => { const g = window.__game, F = window.__fr, w = m => new Promise(r => setTimeout(r, m)); const t = g.stage.tier; F.d = []; F.on = true; await w(18000); F.on = false; const r = window.__rep(); F.d = []; return ['降速5倍18秒', r, '畫質', t, g.stage.tier] })
+### _heap0
+!await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await cdp.send('HeapProfiler.collectGarbage'); const u = await cdp.send('Runtime.getHeapUsage'); return ['堆積MB', +(u.usedSize / 1048576).toFixed(2), await p.evaluate(() => window.__game.stats())]
+### _long
+!const o = []; for (let k = 0; k < 4; k++) { await p.evaluate(async k => { const g = window.__game, w = m => new Promise(r => setTimeout(r, m)); g.start([1, 7, 4, 5][k]); await w(500); g.turbo(10); await w(7000); g.turbo(1) }, k); await cdp.send('HeapProfiler.collectGarbage'); const u = await cdp.send('Runtime.getHeapUsage'), s = await p.evaluate(() => { const s = window.__game.stats(), i = window.__game.stage.r.info; return [s.geometries, s.textures, i.programs?.length] }); o.push([+(u.usedSize / 1048576).toFixed(2), ...s]) } return ['每段約70秒遊戲時間後 [堆積MB,幾何,貼圖,著色器]', o]

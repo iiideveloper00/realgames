@@ -1,0 +1,14 @@
+### _up
+return ['舊存檔升級', g.save.v, g.save.pts, g.save.mission, (g.save.fam || []).length, JSON.stringify(g.save).slice(0, 260), document.querySelector('#panel').innerText.replace(/\n+/g, ' / ')]
+### x_title
+await wait(300); return [...document.querySelectorAll('#panel button')].filter(b => b.offsetWidth).map(b => { const r = b.getBoundingClientRect(); return [(b.getAttribute('aria-label') || b.innerText.trim() || b.className).replace(/\n/g, ' '), Math.round(r.width), Math.round(r.height)] })
+### x_chase
+!await p.evaluate(async () => { const g = window.__game; g.start(4); await new Promise(r => setTimeout(r, 1500)); const q = g.sim.runner.q.p, f = g.sim.falcon; f.pos.set(q.x - 70, q.y + 14, q.z - 20); f.vel.set(20, 0, 5); f.air.copy(f.vel); g.stage.cut() }); await wait(1500); const t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) }); const m = await p.evaluate(() => { const r = document.querySelector('#tuck')?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : [770, 320] }); await t('touchStart', [[170, 250, 1], [m[0], m[1], 2]]); await t('touchMove', [[205, 240, 1], [m[0], m[1], 2]]); await wait(900); const a = await p.evaluate(() => { const g = window.__game, f = g.sim.falcon; return { step: g.sim.cur.id, chasing: g.sim.chasing, sprint: +f.sprint.toFixed(2), x: +g.ctl.x.toFixed(2), kmh: g.sim.kmh, agl: +f.agl.toFixed(1), main: [...document.querySelectorAll('#hud button, .hud button')].map(b => b.getAttribute('aria-label') || b.innerText.trim()) } }); await t('touchEnd', []); return a
+### x_kid
+await (async () => { g.start(7); await wait(1200); g.sim.goto('home'); g.sim.give(); })(); await wait(300); return [g.sim.cur.id, !!g.sim.held, [...document.querySelectorAll('button')].filter(b => b.offsetWidth).map(b => b.getAttribute('aria-label') || b.innerText.trim())]
+### x_set
+g.pause(); await wait(600); return [...document.querySelectorAll('#panel button, #panel input')].filter(b => b.offsetWidth).map(b => { const r = b.getBoundingClientRect(); return [(b.getAttribute('aria-label') || b.innerText.trim() || b.dataset.k || b.className).replace(/\n/g, ' '), Math.round(r.width), Math.round(r.height), Math.round(r.top), Math.round(r.bottom)] })
+### x_family
+g.toTitle(); await wait(900); g.life; await g.family(); await wait(700)
+### x_lost
+const gl = g.stage.r.getContext(), e = gl.getExtension('WEBGL_lose_context'); g.start(0); await wait(1200); const t = g.sim.t; e.loseContext(); await wait(900); const s = document.body.innerText.replace(/\n+/g, ' / ').slice(0, 160); return ['繪圖環境遺失', s, localStorage.getItem('falcon-sky-1')?.length]

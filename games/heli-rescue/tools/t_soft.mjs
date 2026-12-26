@@ -1,0 +1,6 @@
+// 用軟體繪圖當「像素很貴」的替身，比較改前改後每幀成本（只看相對值）： DIST=... node tools/t_soft.mjs
+import { open, wait } from './chrome.mjs'
+const { b, p } = await open(process.env.DIST ?? 'dist', 'index.html', { w: 844, h: 390, dpr: 1, args: ['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swiftshader'] })
+await p.evaluateOnNewDocument(() => localStorage.setItem('heli-rescue-v1', JSON.stringify({ quality: 0 }))); await p.reload(); await p.waitForFunction(() => window.__game?.mode === 'title', { timeout: 100000 })
+for (const i of [0, 1, 3]) { await p.evaluate((i) => { __game.engine.stopRenderLoop(); return __game.play(__game.missions()[i], true) }, i); await wait(300); const r = await p.evaluate(() => { const g = __game, gl = g.engine._gl, px = new Uint8Array(4), o = []; for (const v of ['chase', 'hoist']) { g.setView(v); for (let k = 0; k < 3; k++) { g.sim(1 / 30); g.scene.render() } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t = []; for (let k = 0; k < 8; k++) { g.sim(1 / 30); const a = performance.now(); g.scene.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t.push(performance.now() - a) } t.sort((a, b) => a - b); o.push(v + ' ' + t[4].toFixed(0) + 'ms') } return o.join('  ') }); console.log('軟體繪圖 低檔 m' + (i + 1), r) }
+await b.close()

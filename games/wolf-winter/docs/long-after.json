@@ -1,0 +1,68 @@
+{
+ "long": [
+  {
+   "heap": 22.8,
+   "geos": 66,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  },
+  {
+   "heap": 23,
+   "geos": 67,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  },
+  {
+   "heap": 23.2,
+   "geos": 69,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  },
+  {
+   "heap": 23.3,
+   "geos": 71,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  },
+  {
+   "heap": 23.4,
+   "geos": 71,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  },
+  {
+   "heap": 23.5,
+   "geos": 72,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  },
+  {
+   "heap": 23.5,
+   "geos": 73,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  },
+  {
+   "heap": 23.4,
+   "geos": 76,
+   "tex": 28,
+   "prog": 28,
+   "nodes": 185,
+   "scene": 62
+  }
+ ]
+}

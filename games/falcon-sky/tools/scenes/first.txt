@@ -1,0 +1,20 @@
+### a_title
+await wait(800)
+### a_tap
+document.querySelector('.bt.main').click(); await wait(1500); return [g.sim.cur.id, Math.round(g.sim.falcon.pos.y)]
+### a_cap
+await wait(1600); return g.sim.cur.id
+### a_auto
+const t0 = performance.now(); while (g.sim.cur.id === 'steer' && performance.now() - t0 < 15000) await wait(100); await wait(900); return ['沒推搖桿也會往下走', g.sim.cur.id, Math.round(performance.now() - t0), document.querySelector('#teach').className]
+### a_dive
+!const b = await p.evaluate(() => { const r = document.querySelector('#tuck').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b[0], y: b[1], id: 5 }] }); await wait(3300); return await p.evaluate(() => [window.__game.sim.cur.id, Math.round(window.__game.sim.kmh)])
+### a_pull
+!await wait(2600); const o = await p.evaluate(() => ['沒放開也會自己拉起', window.__game.sim.cur.id, Math.round(window.__game.sim.falcon.agl), window.__game.sim.phase, window.__game.sim.guard]); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); return o
+### a_find
+await wait(6000); return [g.sim.cur.id, '放手自己飛', g.sim.idle.toFixed(1), Math.round(g.sim.marker?.p.distanceTo(g.sim.falcon.pos) ?? 0)]
+### a_hunt
+g.start(1); await wait(9000); return [g.sim.cur.id, g.sim.teach]
+### a_crash1
+g.start(2); await wait(1500); const f = g.sim.falcon; f.pos.y = 60; g.sim.crash('測試'); await wait(520); return ['摔落那一刻', g.sim.downT > 0, +g.stage.dim.toFixed(2), g.sim.phase]
+### a_crash2
+const f = g.sim.falcon; const o = []; for (let k = 0; k < 9; k++) { await wait(150); o.push([g.sim.phase, g.sim.downT > 0, Math.round(f.pos.y), +g.stage.dim.toFixed(2)].join()) } return ['回到空中', o]

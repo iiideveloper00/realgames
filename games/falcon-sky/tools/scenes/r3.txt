@@ -1,0 +1,44 @@
+### r3_a首頁
+await wait(900)
+### r3_b海面亮邊
+g.set({ mission: 3, stage: 3, prey: 3 }); g.start(0); await wait(2600); return g.sim.cur.id
+### _亮邊
+!const o = []; for (const [k, [a, b]] of [[0, 0], [.15, .24]].entries()) { await p.evaluate((a, b) => { const g = window.__game; g.RIM.lit = a; g.RIM.edge = b }, a, b); await wait(260); await p.screenshot({ path: 'shots/rim_' + k + '.png', clip: { x: 300, y: 150, width: 260, height: 150 } }) } await p.evaluate(() => { window.__game.RIM.lit = .15; window.__game.RIM.edge = .24 }); return 1
+### r3_b3海上
+g.manual(false); g.ctl.update = () => { }; g.ctl.x = g.ctl.y = 0; g.start(100); await wait(900); const f = g.sim.falcon, V = f.pos.constructor; f.reset(new V(-1700, 120, -500), new V(-.3, -.05, -1).normalize(), 20); g.stage.cut(); await wait(1500); return [g.stage.behind]
+### r3_b4崖邊
+const f = g.sim.falcon, V = f.pos.constructor, n = g.sim.nest; f.reset(new V(n.x - 90, n.y + 40, n.z + 160), new V(1, -.25, -1).normalize(), 20); g.stage.cut(); await wait(900); return [g.stage.behind]
+### r3_c轉彎
+g.manual(false); g.ctl.update = () => { g.ctl.x = .8; g.ctl.y = .1 }; await wait(1500); return 1
+### r3_d羊
+g.ctl.update = () => { g.ctl.x = 0; g.ctl.y = 0 }; g.start(100); await wait(1200); g.manual(true); const s = g.sim, f = s.falcon, V = f.pos.constructor, ok = (x, z) => { const [h, w] = g.at(x, z); return h > 8 && h < 250 && w < .08 && Math.abs(g.at(x + 12, z)[0] - h) < 6 && Math.abs(g.at(x, z + 12)[0] - h) < 6 }; let best = null, n0 = 0; for (let x = -1000; x < 900; x += 40) for (let z = -900; z < 1100; z += 40) { let n = 0; for (let k = 0; k < 12; k++) if (ok(x + k * 28, z)) n++; if (n > n0) { n0 = n; best = [x, z] } } const [x, z] = best; f.reset(new V(x - 30, g.at(x - 30, z)[0] + 26, z), new V(1, -.04, 0), 21); s.meadow.reset(); s.flock.off(); g.stage.cut(); g.step(3.4); const M = s.meadow, S = M.S, d = [S.on, Math.round(Math.hypot(S.x - f.pos.x, S.z - f.pos.z)), M.hareOn, Math.round(Math.hypot(M.H.x - f.pos.x, M.H.z - f.pos.z)), M.on, Math.round(M.c.distanceTo(f.pos)), Math.round(f.agl)]; window.__site = [x, z]; return [best, n0, d, g.stats()]
+### r3_e羊近看
+const s = g.sim, M = s.meadow, c = g.stage.cam, q = M.sheep.filter(q => q.y > -50)[4]; const r0 = g.stage.post.render.bind(g.stage.post); g.stage.post.render = (a, b) => { c.position.set(q.x - 9, q.y + 3.4, q.z - 7); c.lookAt(q.x, q.y + .6, q.z); c.fov = 42; c.updateProjectionMatrix(); c.updateMatrixWorld(); r0(a, b) }; g.stage.beasts.update(M, s.falcon, () => true); const u = g.stage.beasts.update.bind(g.stage.beasts); g.stage.beasts.update = (m, f) => u(m, f, () => true); g.frame(.001); window.__r0 = r0; window.__u0 = u; await wait(200); return 1
+### r3_f兔近看
+const s = g.sim, M = s.meadow, c = g.stage.cam, q = M.hares[4], r0 = window.__r0; g.stage.post.render = (a, b) => { c.position.set(q.x - 3.6, q.y + 1.5, q.z - 2.8); c.lookAt(q.x, q.y + .3, q.z); c.fov = 42; c.updateProjectionMatrix(); c.updateMatrixWorld(); r0(a, b) }; g.frame(.001); await wait(200); return M.hareOn
+### r3_g追兔
+g.stage.post.render = window.__r0; g.stage.beasts.update = window.__u0; const s = g.sim, f = s.falcon, V = f.pos.constructor, M = s.meadow; const [x, z] = window.__site; f.reset(new V(x - 10, g.at(x - 10, z)[0] + 13, z), new V(1, -.02, 0), 19); M.reset(); g.stage.cut(); g.step(3.2); return [M.hareOn, Math.round(Math.hypot(M.H.x - f.pos.x, M.H.z - f.pos.z)), Math.round(f.agl)]
+### r3_h野鴿
+g.manual(false); g.start(0); await wait(1200); g.manual(true); const s = g.sim, f = s.falcon, V = f.pos.constructor, M = s.meadow; const [x, z] = window.__site; f.reset(new V(x - 60, g.at(x, z)[0] + 95, z), new V(1, 0, 0), 19); M.reset(); g.stage.cut(); g.step(9); return [s.cur.id, M.on, Math.round(M.c.distanceTo(f.pos)), Math.round(M.c.y - f.pos.y), g.stats()]
+### r3_i野鴿散開
+const s = g.sim, f = s.falcon, V = f.pos.constructor, M = s.meadow; const a = new V().copy(M.c).sub(f.pos).normalize(); f.reset(new V().copy(M.c).addScaledVector(a, -46), a, 34); g.stage.cut(); g.step(1.1); return [M.burst, Math.round(M.c.distanceTo(f.pos))]
+### r3_i2亂飛遇到的
+g.manual(false); g.set({ at: { i: 0, s: 3, n: 6, t: 40 }, mission: 0 }); g.start(0, true); await wait(1200); const s = g.sim, f = s.falcon, M = s.meadow; let sd = 5, n = 0, tx = 0, ty = 0; const R = () => (sd = sd * 16807 % 2147483647) / 2147483647, V = f.pos.constructor; g.ctl.update = () => { g.ctl.x = tx; g.ctl.y = ty }; const see = (x, y, z, d) => { const a = new V(x - f.pos.x, y - f.pos.y, z - f.pos.z), l = a.length(); return l < d && a.dot(f.vel) / l / f.speed > .86 }; window.__see = see; window.__go2 = q => { let t = 0; g.step(70, 1 / 60, () => { t += 1 / 60; if (n++ % 50 === 0) { tx = R() * 2 - 1; ty = R() * 1.4 - .9 } return t > 1 && q() }); return Math.round(t) }; const t = window.__go2(() => M.herdOn && M.sheep.filter(q => q.y > -50 && see(q.x, q.y, q.z, 150)).length > 12); return [t, s.cur.id, Math.round(f.agl), g.stats()]
+### r3_i3再往前
+const s = g.sim, f = s.falcon, M = s.meadow, t = window.__go2(() => M.hareOn && M.hares.filter(q => window.__see(q.x, q.y, q.z, 95)).length > 4); return [t, s.cur.id, Math.round(f.agl), g.stats()]
+### r3_j第二章遠
+g.ctl.x = g.ctl.y = 0; g.ctl.tuck = g.ctl.brake = false; g.manual(false); g.ctl.update = () => { }; g.start(1); await wait(3200); return [...document.querySelectorAll('#mark.on,#lead.on')].map(e => e.id)
+### r3_k第二章近
+await g.bot(true); const t0 = performance.now(); g.turbo(4); while (performance.now() - t0 < 25000 && !(g.sim.cur.id === 'dive' && document.querySelector('#lead.on'))) await wait(20); g.turbo(1); await wait(350); return [g.sim.cur.id, [...document.querySelectorAll('#mark.on,#lead.on')].map(e => e.id), Math.round(g.sim.lockDist)]
+### r3_l守巢開場
+await g.bot(false); g.start(3); await wait(1500); return [g.stage.view, g.sim.t0]
+### r3_m守巢迎面
+await wait(2100); return [g.stage.view, Math.round(g.sim.eagle.p.distanceTo(g.sim.falcon.pos)), [...document.querySelectorAll('#mark.on,#lead.on')].map(e => e.id)]
+### r3_n守巢五秒
+await wait(3800); window.__e = () => { const E = g.sim.eagle, p = g.stage.project(E.p, 0); return ['鵰在畫面', Math.round(p.x), Math.round(p.y), p.off] }; return [window.__e(), Math.round(g.sim.eagle.p.distanceTo(g.sim.falcon.pos)), [...document.querySelectorAll('#mark.on,#lead.on')].map(e => e.id)]
+### r3_o守巢十秒
+await wait(4500); return [window.__e(), Math.round(g.sim.eagle.p.distanceTo(g.sim.falcon.pos)), [...document.querySelectorAll('#mark.on,#lead.on')].map(e => e.id)]
+### r3_p暫停
+g.pause(); await wait(500); return document.querySelector('#panel').innerText.length
+### r3_q設定
+g.toTitle(); await wait(300); document.querySelector('.gear').click(); await wait(500)

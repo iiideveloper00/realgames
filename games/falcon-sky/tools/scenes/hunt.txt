@@ -1,0 +1,14 @@
+### _init
+g.manual(true); g.start(1); await wait(1100); await g.bot(true); g.stage.dim = g.stage.dimTo = 0; return g.sim.mission.name
+### h_flock
+const t = g.step(150, 1/60, s => s.flock.c.distanceTo(s.falcon.pos) < 240); return [t, g.sim.kmh]
+### h_lock
+const t = g.step(200, 1/60, s => s.lock && s.falcon.tuck > .8 && s.kmh > 90); return [t, g.sim.lockDist, g.sim.kmh]
+### h_slow
+const t = g.step(60, 1/60, s => s.slow > 0 && s.slow < 1.1); return [t, g.sim.lockDist, g.sim.kmh, g.sim.ttc]
+### h_hit
+const t = g.step(60, 1/60, s => !!s.fallen); g.step(.12); return [t, g.sim.kmh, g.stats()]
+### h_carry
+const t = g.step(120, 1/60, s => !!s.held); g.step(3); return [t, g.sim.kmh]
+### h_home
+const t = g.step(200, 1/60, s => s.held && s.falcon.pos.distanceTo(s.nest) < 130); return t

@@ -1,0 +1,6 @@
+### u_title
+await wait(1200)
+### u_brief
+g.goDaily(); await wait(900)
+### u_family
+g.life(14); await g.family(); await wait(900)

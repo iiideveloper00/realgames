@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./web-DBnLw0zM.js","./dist-p3LnZbVm.js"])))=>i.map(i=>d[i]);
+import{n}from"./dist-p3LnZbVm.js";import{n as t}from"./preload-helper-Tajvzt7p.js";var e=n(`App`,{web:()=>t(()=>import(`./web-DBnLw0zM.js`).then(n=>()=>new n.AppWeb),__vite__mapDeps([0,1]),import.meta.url)});export{e as App};

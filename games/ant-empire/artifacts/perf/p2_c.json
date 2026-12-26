@@ -1,0 +1,102 @@
+{
+ "peak": {
+  "kit.low": {
+   "calls": 47,
+   "tris": 159768,
+   "texMB": 13,
+   "bufMB": 11,
+   "geometries": 69,
+   "textures": 27
+  },
+  "kit.mid": {
+   "calls": 48,
+   "tris": 211811,
+   "texMB": 13,
+   "bufMB": 23,
+   "geometries": 73,
+   "textures": 31
+  },
+  "kit.high": {
+   "calls": 48,
+   "tris": 258184,
+   "texMB": 13,
+   "bufMB": 86,
+   "geometries": 73,
+   "textures": 31
+  },
+  "bridge.low": {
+   "calls": 55,
+   "tris": 200208,
+   "texMB": 13,
+   "bufMB": 11,
+   "geometries": 88,
+   "textures": 29
+  },
+  "bridge.mid": {
+   "calls": 56,
+   "tris": 256213,
+   "texMB": 13,
+   "bufMB": 23,
+   "geometries": 88,
+   "textures": 33
+  },
+  "bridge.high": {
+   "calls": 57,
+   "tris": 288206,
+   "texMB": 13,
+   "bufMB": 86,
+   "geometries": 90,
+   "textures": 33
+  },
+  "robot.low": {
+   "calls": 121,
+   "tris": 133816,
+   "texMB": 13,
+   "bufMB": 11,
+   "geometries": 172,
+   "textures": 30
+  },
+  "robot.mid": {
+   "calls": 121,
+   "tris": 160529,
+   "texMB": 13,
+   "bufMB": 23,
+   "geometries": 172,
+   "textures": 34
+  },
+  "robot.high": {
+   "calls": 123,
+   "tris": 175529,
+   "texMB": 13,
+   "bufMB": 86,
+   "geometries": 173,
+   "textures": 34
+  },
+  "beetle.low": {
+   "calls": 57,
+   "tris": 221810,
+   "texMB": 13,
+   "bufMB": 11,
+   "geometries": 183,
+   "textures": 30
+  },
+  "beetle.mid": {
+   "calls": 58,
+   "tris": 269575,
+   "texMB": 13,
+   "bufMB": 23,
+   "geometries": 183,
+   "textures": 34
+  },
+  "beetle.high": {
+   "calls": 58,
+   "tris": 312156,
+   "texMB": 13,
+   "bufMB": 86,
+   "geometries": 183,
+   "textures": 34
+  }
+ },
+ "parts": {},
+ "errs": []
+}

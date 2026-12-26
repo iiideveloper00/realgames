@@ -1,0 +1,135 @@
+{
+ "peak": {
+  "dayspider.low": {
+   "calls": 105,
+   "tris": 355282,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 136,
+   "textures": 26
+  },
+  "dayspider.mid": {
+   "calls": 106,
+   "tris": 421109,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 138,
+   "textures": 30
+  },
+  "dayspider.high": {
+   "calls": 111,
+   "tris": 495398,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 138,
+   "textures": 30
+  },
+  "full.low": {
+   "calls": 140,
+   "tris": 404060,
+   "texMB": 12,
+   "bufMB": 11,
+   "geometries": 156,
+   "textures": 29
+  },
+  "full.mid": {
+   "calls": 141,
+   "tris": 475653,
+   "texMB": 12,
+   "bufMB": 23,
+   "geometries": 156,
+   "textures": 33
+  },
+  "full.high": {
+   "calls": 143,
+   "tris": 569376,
+   "texMB": 12,
+   "bufMB": 86,
+   "geometries": 159,
+   "textures": 33
+  }
+ },
+ "parts": {
+  "dayspider.mid": {
+   "ground": "15／44.7k",
+   "spider": "1／41.1k",
+   "ant2": "1／33.4k",
+   "ant3": "1／30.7k",
+   "S rock": "7／30.0k",
+   "ant1": "1／25.8k",
+   "rock": "7／23.8k",
+   "S ant0": "1／22.0k",
+   "shoots": "1／21.0k",
+   "Mesh": "4／15.2k",
+   "S spider": "1／15.1k",
+   "farGrass": "3／13.0k",
+   "grains": "1／12.6k",
+   "S Mesh": "10／11.8k",
+   "S stem": "4／8.7k",
+   "stem": "3／7.4k",
+   "S bigGrains": "1／6.8k",
+   "bigGrains": "1／6.8k"
+  },
+  "dayspider.high": {
+   "ant3": "1／61.3k",
+   "ground": "15／44.7k",
+   "spider": "1／41.1k",
+   "ant2": "1／33.4k",
+   "S rock": "7／30.0k",
+   "shoots": "1／28.8k",
+   "ant1": "1／25.8k",
+   "grains": "1／24.6k",
+   "rock": "7／23.8k",
+   "S ant0": "1／22.0k",
+   "farGrass": "3／15.4k",
+   "Mesh": "4／15.2k",
+   "S spider": "1／15.1k",
+   "S bigGrains": "1／15.1k",
+   "bigGrains": "1／15.1k",
+   "S Mesh": "10／11.8k",
+   "tinyGrains": "1／10.2k",
+   "S stem": "4／8.7k"
+  },
+  "full.mid": {
+   "ant2": "1／33.4k",
+   "ant3": "1／30.7k",
+   "S ant0": "1／26.4k",
+   "ant1": "1／25.8k",
+   "grains": "1／16.5k",
+   "S rock": "4／16.1k",
+   "ground": "7／15.7k",
+   "antlion": "1／14.9k",
+   "shoots": "1／13.6k",
+   "Mesh": "5／13.3k",
+   "farGrass": "3／13.0k",
+   "S antlion": "1／10.0k",
+   "S Mesh": "9／9.7k",
+   "dew": "2／9.5k",
+   "ant0": "1／7.7k",
+   "tinyGrains": "1／7.4k",
+   "S bigGrains": "1／6.8k",
+   "bigGrains": "1／6.8k"
+  },
+  "full.high": {
+   "ant3": "1／61.3k",
+   "ant2": "1／33.4k",
+   "grains": "1／30.4k",
+   "S ant0": "1／26.4k",
+   "ant1": "1／25.8k",
+   "S rock": "5／25.7k",
+   "shoots": "1／23.3k",
+   "ground": "7／15.7k",
+   "farGrass": "3／15.4k",
+   "S bigGrains": "1／15.1k",
+   "bigGrains": "1／15.1k",
+   "antlion": "1／14.9k",
+   "Mesh": "5／13.3k",
+   "tinyGrains": "1／12.4k",
+   "rock": "2／10.2k",
+   "S antlion": "1／10.0k",
+   "S Mesh": "9／9.7k",
+   "dew": "2／9.5k"
+  }
+ },
+ "errs": []
+}

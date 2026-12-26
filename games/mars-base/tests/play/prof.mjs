@@ -1,0 +1,11 @@
+// 處理器剖析：同一個畫面抓 4 秒，列出最花時間的函式。用 URL_ 指到不同版本就能前後對照
+import { boot } from './lib.mjs'
+import { FULL } from './base.mjs'
+export const make = full => async ({ p, wait, log }) => {
+  const c = await p.createCDPSession(); await boot(p, wait, full ? 'free' : 'decide', 1); await p.evaluate(() => { __game.g.gov.auto = false; __game.g.cineQ = null; __game.g.yaw = .1 }); if (full) await p.evaluate(FULL); await wait(2500); await c.send('Emulation.setCPUThrottlingRate', { rate: 6 }); await wait(1500)
+  const q = () => p.evaluate(async () => { const a = []; let l = performance.now(); for (let i = 0; i < 100; i++) { await new Promise(r => requestAnimationFrame(r)); const n = performance.now(); a.push(n - l); l = n } a.sort((x, y) => x - y); return [(a.reduce((x, y) => x + y) / 100).toFixed(1), a[95].toFixed(1), __game.w.inst.frameTimeCounter.lastSecAverage.toFixed(1), __game.stats().draws].join(' / ') }); log('6 倍慢 平均/p95/CPU/繪製', await q())
+  await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 400 }); await c.send('Profiler.start'); await wait(4000); const { profile } = await c.send('Profiler.stop'); const N = new Map(profile.nodes.map(n => [n.id, n])), self = new Map(); let tot = 0; profile.samples.forEach((s, i) => { const n = N.get(s), d = profile.timeDeltas[i], k = n.callFrame.functionName + ' ' + n.callFrame.url.split('/').pop().split('?')[0] + ':' + n.callFrame.lineNumber; self.set(k, (self.get(k) ?? 0) + d); tot += d })
+  const up = new Map(); const walk = (n, seen) => { let s = 0; const k = n.callFrame.functionName + ' ' + n.callFrame.url.split('/').pop().split('?')[0]; const own = !seen.has(k); if (own) seen.add(k); s += n._t ?? 0; for (const c of n.children ?? []) s += walk(N.get(c), seen); if (own) { seen.delete(k); up.set(k, (up.get(k) ?? 0) + s) } return s }; profile.samples.forEach((s, i) => { const n = N.get(s); n._t = (n._t ?? 0) + profile.timeDeltas[i] }); walk(profile.nodes[0], new Set())
+  log('自己', [...self].sort((a, b) => b[1] - a[1]).slice(0, 22).map(([k, v]) => `${(v / tot * 100).toFixed(1)}% ${k}`).join('｜')); log('含下層', [...up].sort((a, b) => b[1] - a[1]).slice(0, 46).map(([k, v]) => `${(v / tot * 100).toFixed(1)}% ${k}`).join('｜'))
+}
+export default make(false)
