@@ -2,7 +2,7 @@
 
 十款原創的擬真手機遊戲，用 Three.js 與 Babylon.js 製作。可以在瀏覽器直接玩，也可以下載 Android 測試版。
 
-**遊戲入口**：__URL__
+**遊戲入口**：https://realgames-bay.vercel.app
 
 | # | 遊戲 | 一句話 | 引擎 |
 |---|---|---|---|

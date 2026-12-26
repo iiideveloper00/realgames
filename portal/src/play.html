@@ -8,7 +8,7 @@
 <iframe id="g" src="../../play/{slug}/index.html" allow="autoplay; fullscreen; gamepad; screen-wake-lock; accelerometer; gyroscope" allowfullscreen title="{name}"></iframe>
 <button id="h" aria-label="選單"><i></i></button>
 <nav id="m"><a class="go" href="../../index.html">{ic_home}主頁</a><a href="./index.html">{ic_book}教學</a><button id="f">{ic_full}全螢幕</button></nav>
-<script>const m=document.getElementById('m'),g=document.getElementById('g');let t;const show=v=>{m.classList.toggle('on',v);clearTimeout(t);if(v)t=setTimeout(()=>show(false),4500)};
+<script>const m=document.getElementById('m'),g=document.getElementById('g');let t;const show=v=>{m.classList.toggle('on',v);clearTimeout(t);if(v)t=setTimeout(()=>show(false),3000)};
 document.getElementById('h').addEventListener('pointerup',()=>show(!m.classList.contains('on')));
 document.getElementById('f').addEventListener('pointerup',async()=>{try{document.fullscreenElement?await document.exitFullscreen():await document.documentElement.requestFullscreen({navigationUI:'hide'});await screen.orientation?.lock?.('landscape')}catch{}show(false)});
 g.addEventListener('load',()=>g.contentWindow.focus());show(true)</script></body></html>
