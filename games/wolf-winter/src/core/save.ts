@@ -35,10 +35,13 @@ export function veteran(s: SaveData) {
   on(m > 0 || s.cp > 0, 'move'); on(m > 0, 'look', 'dash', 'scent', 'howl'); on(m > 1, 'pounce', 'stalk', 'flank', 'drive'); on(m > 2, 'soft', 'carry', 'shield'); on(m > 3, 'dodge'); on(m > 5, 'dig'); on(!!s.best?.patrol, 'duel'); for (const k of ['flank', 'drive', 'ambush', 'follow']) on((s.used?.[k] || 0) > 0, k); return h
 }
 export function load() {
-  mark = rev(); try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && j.v === 2) { Object.assign(S, fresh(), j); if (!j.hands) S.hands = veteran(S); wrote = JSON.stringify(S); return S } } catch { /* 壞檔往下找舊檔 */ }
+  mark = rev(); snapshot = stored(); try { const j = JSON.parse(snapshot || 'null'); if (j && j.v === 2) { Object.assign(S, fresh(), j); if (!j.hands) S.hands = veteran(S); wrote = JSON.stringify(S); return S } } catch { /* 壞檔往下找舊檔 */ }
   if (KEY === REAL) try { const o = JSON.parse(localStorage.getItem(OLD) || 'null'); if (o && o.v === 1) { Object.assign(S, migrate(o)); S.hands = veteran(S); save() } } catch { /* 都壞了就當新局 */ } return S
 }
 /** 每寫一次就換一個記號。寫之前先看記號還是不是自己上次留的：不是，就代表別的分頁寫過了，手上這份是舊的 */
+// 舊版分頁只改存檔，不更新 .rev，storage 事件也可能還在排隊。
+const stored = () => { try { return localStorage.getItem(KEY) } catch { return null } }
+let snapshot: string | null = null
 let mark = '', wrote = '', other = false, tell: (() => void) | null = null
 const rev = () => { try { return localStorage.getItem(KEY + '.rev') || '' } catch { return '' } }
 const old = () => { if (!other) { other = true; tell?.() } }
@@ -48,14 +51,14 @@ export const stale = () => other
 /** 發現自己變舊的那一刻叫誰（只叫一次） */
 export const onStale = (f: () => void) => { tell = f; if (other) f() }
 export function save() {
-  if (other) return; if (rev() !== mark) return old(); const j = JSON.stringify(S); if (j === wrote) return   // 什麼都沒變就不寫：只是把分頁切走，不該讓另一頁以為有新進度
-  const put = (t: string) => { localStorage.setItem(KEY, t); wrote = t; const m = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); localStorage.setItem(KEY + '.rev', m); mark = m }
+  if (other) return; if (rev() !== mark || stored() !== snapshot) return old(); const j = JSON.stringify(S); if (j === wrote) return   // 什麼都沒變就不寫：只是把分頁切走，不該讓另一頁以為有新進度
+  const put = (t: string) => { localStorage.setItem(KEY, t); snapshot = wrote = t; const m = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); localStorage.setItem(KEY + '.rev', m); mark = m }
   try { put(j) } catch { // 空間滿了：先丟掉見聞錄的照片，進度一定要留住
     try { put(JSON.stringify({ ...S, last: undefined, book: Object.fromEntries(Object.entries(S.book).map(([k, b]) => [k, { d: b.d }])) })) } catch { /* 私密模式 */ } }
 }
 /** 換到測試用的那一份：先照抄一份現在的進度，之後跳關、清除、機器人都只動得到它 */
 export function sandbox() {
-  if (KEY === LAB) return; try { sessionStorage.setItem(LAB, '1'); const r = localStorage.getItem(REAL); for (const k of [LAB, LAB + '.rev']) localStorage.removeItem(k); if (r) localStorage.setItem(LAB, r) } catch { /* 私密模式 */ } KEY = LAB; mark = rev(); wrote = ''; other = false
+  if (KEY === LAB) return; try { sessionStorage.setItem(LAB, '1'); const r = localStorage.getItem(REAL); for (const k of [LAB, LAB + '.rev']) localStorage.removeItem(k); if (r) localStorage.setItem(LAB, r) } catch { /* 私密模式 */ } KEY = LAB; mark = rev(); snapshot = stored(); wrote = ''; other = false
 }
 /** 只清得掉測試用的那一份 */
 export function wipe() { if (KEY === LAB) for (const k of [LAB, LAB + '.rev']) localStorage.removeItem(k) }

@@ -33,7 +33,7 @@ export class Input {
   forget() { this.kept = null }
   /** 放開手指：底圈回到原來的位置，不留在螢幕邊上 */
   private home() { this.ring.classList.remove('on', 'dash'); this.knob.style.transform = ''; this.ring.style.left = this.ring.style.top = '' }
-  reset() { if (this.stick) this.kept = { ...this.stick, cx: this.cur.x, cy: this.cur.y }; this.keys.clear(); this.stick = this.look = this.cmd = null; this.scent = false; this.mx = this.my = this.mag = 0; this.home(); this.el.classList.remove('cmdopen'); this.pressed.clear(); this.order = null }
+  reset() { if (this.stick) this.kept = { ...this.stick, cx: this.cur.x, cy: this.cur.y }; this.keys.clear(); this.stick = this.look = this.cmd = null; this.scent = false; this.lookX = this.lookY = this.mx = this.my = this.mag = 0; this.home(); this.el.classList.remove('cmdopen'); this.pressed.clear(); this.order = null }
   /** 過場開始：清掉按下的動作，但手指還按著的搖桿要留著，演完接著跑 */
   calm() { this.scent = false; this.pressed.clear(); this.order = null; this.cmd = null; this.el.classList.remove('cmdopen'); this.lookX = this.lookY = 0 }
   private grab(e: PointerEvent) { this.kept = null; this.grabs++; this.cur = { x: e.clientX, y: e.clientY }; this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.ring.style.left = e.clientX + 'px'; this.ring.style.top = e.clientY + 'px'; this.ring.classList.add('on') }

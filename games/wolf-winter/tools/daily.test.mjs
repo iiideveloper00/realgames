@@ -13,4 +13,11 @@ mem['wolf-winter.v1'] = JSON.stringify({ v: 1, m: 4, cp: 0, traits: ['coat', 'le
 for (const m of [0, 1, 2, 3]) { const q = V.migrate({ v: 1, m, cp: 1, traits: ['nose'], food: .5, hunts: m > 1 ? 1 : 0, time: 9, done: false, tier: 'auto', music: .7, fx: .9, sens: 1 }); ok(q.m === m && q.cp === 1 && q.den === m >= 3 && q.traits[0] === 'nose', `第一階段存檔（第 ${m + 1} 章中途）接得起來`) } ok(V.migrate({ v: 1, m: 'x', traits: 5 }).m === 0, '壞掉的欄位不會讓升級失敗')
 // 長期成長模擬：每天玩一次、每次帶回 6 份
 Object.assign(V.S, V.migrate({ v: 1, m: 4, done: true, hunts: 1 })); V.S.m = 6; V.S.den = true; const log = []; for (let d = 1; d <= 60; d++) { const t = D.daily(D.keyOf(n0 + d), C.open()); V.S.land[t.region] = (V.S.land[t.region] || 0) + 1; for (const m of C.feed(6)) { C.promote(m, 'keen'); log.push(`${d}天 ${m.name}→${['幼狼', '半大', '成狼'][m.stage]}`) } if (C.wantsLone() && t.type === 'patrol') log.push(`${d}天 孤狼 ${C.adopt().name}`); const l = C.litter(); if (l) log.push(`${d}天 新的一窩 ${l.map((q) => q.name)}`); const g = C.goals({ pine: { name: '雪松坡' }, meadow: { name: 'm' }, ford: { name: 'f' }, home: { name: 'h' }, east: { name: 'e' }, north: { name: 'n' }, tundra: { name: 't' }, gorge: { name: 'g' } }); if (!g.length) ok(false, '第 ' + d + ' 天沒有下一個目標') } console.log('     ' + log.join('、')); ok(V.S.pack.length >= 8 && V.S.pack.length <= 12 && new Set(V.S.pack.map((m) => m.name)).size === V.S.pack.length, `60 天後狼群 ${V.S.pack.length + 1} 隻、地盤等級 ${C.levels()}／24，名字不重複`)
+// 只有記憶體裡的假存檔，不接觸玩家資料。
+const key = V.saveKey()
+V.S.m = 2; V.S.cp = 99; V.S.hands = {}; V.save(); V.S.cp = 0; V.load()
+ok(V.S.m === 2 && V.S.cp === 99 && !V.S.hands.move, '結尾待選能力重讀後保留，代做不補成學會')
+const newer = mem[key] = JSON.stringify({ ...V.S, m: 4, cp: 0, done: true })
+V.S.food = .23; V.save()
+ok(V.stale() && mem[key] === newer, '舊版分頁只更新內容，尚未收到通知也不覆蓋')
 process.exit(bad ? 1 : 0)

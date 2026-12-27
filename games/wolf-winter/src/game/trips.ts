@@ -154,7 +154,7 @@ class GorgeRun extends Mission {
 
 /** 領地巡守：聞、做記號、跟外來狼群比嚎叫；偶爾遇見孤狼 */
 class Patrol extends Mission {
-  title = '領地巡守'; posts: P2[] = []; n = 0; read = 0; private mark = 0; will = 1; round = 0; private beat = new Beat(this.g, .14, .32, (e) => this.judge(e)); get rt() { return this.beat.rt } get T1() { return this.beat.T1 } lone: Wolf | null = null; trust = 0; private loneAt = -1; private rp: P2[] = []; private cool = 0
+  title = '領地巡守'; posts: P2[] = []; n = 0; read = 0; private mark = 0; private manualMark = false; will = 1; round = 0; private beat = new Beat(this.g, .14, .32, (e) => this.judge(e)); get rt() { return this.beat.rt } get T1() { return this.beat.T1 } lone: Wolf | null = null; trust = 0; private loneAt = -1; private rp: P2[] = []; private cool = 0
   constructor(g: Game, T: Trip) { super(g); this.T = T }
   start(cp: number) {
     const g = this.g, T = this.T!, R = REGIONS[T.region], c = HUB[T.region] || R, r = rng(T.seed + 3); this.dress(T); const a0 = r() * 6.28, dir = r() < .5 ? 1 : -1; for (let i = 0; i < 4; i++) { let best: P2 | null = null, bs = 1e9; for (const t of g.stage.forest.trees) { if (t.kind > 1 || t.h < 8.5) continue; const D = dist(t, c); if (D > 78 || D < 24 || riverDist(t.x, t.z) < 7 || hyp(t.x, t.z) > 376) continue;   // 不能選到走不到的世界邊緣
@@ -168,13 +168,13 @@ class Patrol extends Mission {
   get rest() { return this.step === 'lone' && this.g.stalk && !!this.lone && dist(this.lone.pos, this.g.player.pos) < 13 }
   get feat() { return this.n * 2 + (this.read >= 1 ? 1 : 0) + this.round }
   act(): Icon | null { return this.step === 'walk' && this.read >= 1 && this.near() ? 'claw' : null }
-  onAct() { const g = this.g, q = this.posts[this.n], p = g.player; if (this.mark > 0) return; this.mark = 1.5; p.face(q); p.rig.want.rear = .8; g.sound.at('growl', q, .3, 1.5); for (let i = 0; i < 4; i++) g.after(.35 + i * .25, () => { g.sound.at('ice1', q, .5, .7); g.buzz(10); for (let k = 0; k < 3; k++) g.stage.puffs.emit(q.x + rand(-.4, .4), height(q.x, q.z) + rand(2.4, 4.2), q.z + rand(-.4, .4), rand(-.4, .4), -.4, rand(-.4, .4), 1.3, .15, .55, .6, 5) }) }
+  onAct() { const g = this.g, q = this.posts[this.n], p = g.player; if (this.mark > 0) return; this.manualMark = !g.coach.lending; this.mark = 1.5; p.face(q); p.rig.want.rear = .8; g.sound.at('growl', q, .3, 1.5); for (let i = 0; i < 4; i++) g.after(.35 + i * .25, () => { g.sound.at('ice1', q, .5, .7); g.buzz(10); for (let k = 0; k < 3; k++) g.stage.puffs.emit(q.x + rand(-.4, .4), height(q.x, q.z) + rand(2.4, 4.2), q.z + rand(-.4, .4), rand(-.4, .4), -.4, rand(-.4, .4), 1.3, .15, .55, .6, 5) }) }
   marks() { const g = this.g, q = this.posts[this.n]; if (this.step === 'walk' && dist(q, g.player.pos) < 22) g.mark(q, 2, this.read >= 1 ? '@claw' : '@scent', 'go'); else if (this.step === 'lone' && this.lone && this.trust > .4) g.mark(this.lone.pos, 1.35, '@heart', 'weak') }
   prey() { return this.step === 'fight' ? this.g.rivals.filter((r) => !r.leave) : [] }
   protected tick(dt: number) {
     const g = this.g, h = g.hud, p = g.player, q = this.posts[this.n]; this.cool -= dt
     switch (this.step) {
-      case 'walk': { const d = dist(p.pos, q); g.goal = d > 6 ? q : null; if (this.mark > 0) { this.mark -= dt; p.wantSpeed = 0; h.objective('claw', '', this.n, 4); if (this.mark <= 0) { g.coach.did('claw'); p.rig.want.rear = 0; g.sound.play('chime', .45); g.stage.scent.lay(g.stage.scent.add('mate'), [[q.x - 2, q.z - 2], [q.x, q.z + 1.5], [q.x + 2, q.z - 1], [q.x + 1, q.z - 3]], 3, 1); this.next() } break }
+      case 'walk': { const d = dist(p.pos, q); g.goal = d > 6 ? q : null; if (this.mark > 0) { this.mark -= dt; p.wantSpeed = 0; h.objective('claw', '', this.n, 4); if (this.mark <= 0) { if (this.manualMark) g.coach.did('claw'); p.rig.want.rear = 0; g.sound.play('chime', .45); g.stage.scent.lay(g.stage.scent.add('mate'), [[q.x - 2, q.z - 2], [q.x, q.z + 1.5], [q.x + 2, q.z - 1], [q.x + 1, q.z - 3]], 3, 1); this.next() } break }
         if (this.read < 1 && d < 2.9 && g.scentT > 0) { this.read += dt / 1.1; if (this.read >= 1) g.buzz(14) } h.objective(d > 2.9 ? 'patrol' : this.read < 1 ? 'scent' : 'claw', d > 2.9 ? '巡守' : '', this.n, 4); h.hand(d < 2.9 ? (this.read < 1 ? 'scent' : 'pounce') : ''); break }
       case 'lone': this.meet(dt); break
       case 'duel': this.duel(dt); break

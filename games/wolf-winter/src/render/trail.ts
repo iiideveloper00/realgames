@@ -36,6 +36,15 @@ export class Trail {
     this.full = new THREE.Mesh(this.gFull, mat); this.inc = new THREE.Mesh(this.gInc, mat); this.full.frustumCulled = this.inc.frustumCulled = false; this.scene.add(this.full, this.inc)
   }
   /** r 半寬（公尺）、depth 0–1（1＝0.5 m） */
+  /** 先在離屏貼圖畫過整批和增量腳印，正式場景會清空重畫。 */
+  prime(r: THREE.WebGLRenderer) {
+    this.stamp(0, 0, 0, .2, Print.Paw, 0)
+    this.update(r, 0, 0, 0)
+    this.lastInc = -1
+    this.stamp(0, 0, 0, .2, Print.Paw, 0)
+    this.update(r, 0, 0, 0)
+    this.clear()
+  }
   stamp(x: number, z: number, yaw: number, r: number, type: Print, depth: number, aspect = 1) {
     const o = this.head * F; const D = this.data; D[o] = x; D[o + 1] = z; D[o + 2] = yaw; D[o + 3] = r; D[o + 4] = type; D[o + 5] = depth; D[o + 6] = U.uTime.value; D[o + 7] = aspect; this.late = Math.min(MAX, this.late + 1); if (this.np < 128) this.pending[this.np++] = this.head; this.head = (this.head + 1) % MAX; this.n = Math.min(MAX, this.n + 1)
   }
