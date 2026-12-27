@@ -75,11 +75,32 @@ function compact(s: Save) {
   const first = dates.at(-60)
   if (first) for (const k in s.prizes) if (k.startsWith('daily/') && k.slice(6,16)<first) delete s.prizes[k]
 }
+// 別頁剛結清本頁的舊流水。只將上次寫入後的增量另開一筆。
+function carryTrip(s:Save, disk:Save) {
+  const key=sessions.get(s), cut=disk.through
+  if (!key || !cut || key>cut || !s.trips?.[key]) return
+  const prev:Trip|undefined=JSON.parse(base.get(s) ?? 'null')?.trips?.[key]
+  const current=s.trips[key]
+  delete s.trips[key]
+  const delta:Trip={n:0,xp:0,pts:0,saved:0,pets:0,calls:0}
+  for (const k of ['n','xp','pts','saved','pets','calls',...counters] as const) {
+    const diff=(current[k]??0)-(prev?.[k]??0)
+    if (diff>0) delta[k]=diff
+  }
+  if (Object.values(delta).some(Boolean)) {
+    const id=tripId(cut)
+    sessions.set(s,id)
+    s.trips[id]=delta
+  }
+}
+function tripId(cut?:string) {
+  const stamp = Math.max(Date.now(), (Number(cut?.split(':')[1]) || 0)+1)
+  return 'z:'+stamp+':'+crypto.getRandomValues(new Uint32Array(3)).join('-')
+}
 export function tripOf(s:Save):Trip {
   let key=sessions.get(s)
   if (!key || !s.trips?.[key]) {
-    const stamp = Math.max(Date.now(), (Number(s.through?.split(':')[1]) || 0)+1)
-    key='z:'+stamp+':'+crypto.getRandomValues(new Uint32Array(3)).join('-')
+    key=tripId(s.through)
     sessions.set(s,key)
   }
   return (s.trips ??= {})[key] ??= {n:0,xp:0,pts:0,saved:0,pets:0,calls:0}
@@ -116,6 +137,7 @@ export function store(s: Save) {
     if (cur !== base.get(s) || backup !== cur) {
       const b = combined(cur, backup)
       if (b) {
+        carryTrip(s,b)
         const m = merge(s, b)
         Object.assign(m, { set: s.set, truck: s.truck, veh: s.veh, last: s.last })
         absorb(s, m)
@@ -172,11 +194,13 @@ export function merge(mine: Save, their: Save): Save {
   for (const [id, q] of Object.entries(lo.prizes ?? {})) {
     if (oldest && id.startsWith('daily/') && id.slice(6,16)<oldest) continue
     const p = (r.prizes ??= {})[id], old = priorScore(r,id)
-    const stars = p?.stars ?? old?.stars ?? 0, bonus = p?.bonus ?? old?.bonus ?? false
+    const stars = Math.max(p?.stars??0, old?.stars??0, p?.priorStars??0)
+    const bonus = !!(p?.bonus || old?.bonus || p?.priorBonus)
     // 同時首通按低星先過、高星再補星。舊版已有成績時，每多一星只多一半的經驗。
     const need = MISSIONS.find(m=>m.id===id)?.need
     const people = Math.min(old?.saved??0,need??Infinity)
-    const premium = p?.xp ?? (old && q.xp ? Math.floor((people*10+(old.saved-people)*5+stars*4)/2) : 0)
+    // 只有 days 的舊檔以零占位。另一頁有首通獎勵時才還原差額。
+    const premium = p && !(p.legacy && !p.xp) ? p.xp : (old && q.xp ? Math.floor((people*10+(old.saved-people)*5+stars*4)/2) : 0)
     const xp = p || old ? Math.min(premium, q.xp || premium) : q.xp
     r.xp += xp - premium
     // 從 days 搬來的星與加分本來就在總額裡，只補搬移後新拿的部分。
@@ -210,6 +234,7 @@ export function sync(s: Save, raw: string | null) {
   try { backup = localStorage.getItem(KEEP) } catch { /* 仍可用通知裡的主檔 */ }
   if (raw === backup && raw === base.get(s)) return
   const b = combined(raw, backup); if (!b) return
+  carryTrip(s,b)
   const m = merge(s, b); absorb(s, m); base.set(s, raw)
   /* 對方那份缺了什麼（例如還開著的舊版分頁整份寫回來）：補回去 */ if (JSON.stringify(m) !== raw) store(s) }
 /** 重新看一眼存檔：從背景回來時用 */ export const resync = (s: Save) => { try { sync(s, localStorage.getItem(KEY)) } catch { /* 隱私模式 */ } }

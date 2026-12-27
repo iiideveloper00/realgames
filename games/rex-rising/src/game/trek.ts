@@ -7,10 +7,10 @@ import { Cancel, type Game } from './game'
 import type { Missions } from './missions'
 import type { Actor, Kind } from './actor'
 import * as B from './brains'
-import { save, putSave, meet, win, claimReunion } from './save'
+import { save, putSave, meet, win, claimReunion, saveEcho } from './save'
 import { buzz } from '../core/haptic'
 /** 第三章「大遷徙」：渡河 → 雷雨夜 → 孩子的家 → 南方巨龍。新動作：叼起孩子（可以游泳）、和孩子夾擊 */
-export const TREK_NAMES = ['渡河', '雷雨夜', '孩子的家', '南方巨龍', '歸隊']
+export const TREK_NAMES = ['渡河', '雷雨夜', '孩子的家', '南方巨龍', '歸隊', '回聲']
 const [PX, PZ] = PLAIN, [SX, SZ] = DEN2
 const to = (a: Actor, s: string) => { a.state = s; a.t = 0 }
 const ahead = (a: { x: number; z: number; yaw: number }, d: number, side = 0) => ({ x: a.x + Math.sin(a.yaw) * d + Math.cos(a.yaw) * side, z: a.z + Math.cos(a.yaw) * d - Math.sin(a.yaw) * side })
@@ -235,7 +235,7 @@ export const TREK: ((m: Missions, cont: boolean) => Promise<void>)[] = [
       const result = await claimReunion(active, g)
       if (!active()) throw new Cancel()
       if (g.paused) await g.until(() => !g.paused)
-      if (result === 'invalid') { m.onEnd?.(); return }
+      if (result === 'invalid') { m.onEnd?.(); throw new Cancel() }
       if (result !== 'failed') break
       let retry = false
       g.hud.card('<h2>無法存檔</h2><button id="retrySave">重試</button>')
@@ -247,6 +247,62 @@ export const TREK: ((m: Missions, cont: boolean) => Promise<void>)[] = [
     g.audio.play('win'); g.audio.loop('music', 'm_family', 0.6)
     await g.wait(2)
     await m.farewell('歸隊')
+  },
+  // 15 回聲。少年龍先示範一串動作，玩家照順序回應。答錯只重示範當拍。
+  async (m) => {
+    const g = m.g, p = m.setup(false, 'adult', PX, PZ, Math.PI, 1, 'dawn')
+    const kid = g.spawn('juv', 0.55, p.x + 4, p.z - 10, -0.38)
+    kid.solid = false
+    const active = () => g.player === p && g.actors.includes(p)
+    const groups = ['BR', 'RBB', 'BRRB']
+    const saved = save.tut?.['echo:step'] ?? 0
+    let step = saved >= 9 ? 0 : Math.max(0, Math.floor(saved))
+    let start = 0
+    const echo: NonNullable<Game['echo']> = { cue: null, answer: () => {} }
+    g.echo = echo; g.hud.root.classList.add('echo')
+    const perform = (a: Actor, bite: boolean) => {
+      if (bite) { a.strike(1); g.audio.play('snap', { vol: 0.7 }) }
+      else a.roar(0.85, a === p ? 'roar' : 'growl_juv', 0.65)
+    }
+    for (const row of groups) {
+      if (step >= start + row.length) { start += row.length; continue }
+      const show = (i: number) => {
+        g.hud.echo(row, step - start, i)
+        m.goal('', { a: kid, x: kid.x, z: kid.z, near: 0, h: 3.8, icon: row[i] === 'B' ? 'bite' : 'roar' })
+      }
+      for (let i = step - start; i < row.length; i++) {
+        show(i); perform(kid, row[i] === 'B'); await g.wait(1.05)
+      }
+      while (step < start + row.length) {
+        const i = step - start, bite = row[i] === 'B', op = bite ? 'echoBite' : 'echoRoar'
+        show(i); echo.cue = op
+        let correct = false
+        echo.answer = b => {
+          if (b !== bite) { g.coach.urge(5); perform(kid, bite); g.hud.pop('again'); return }
+          echo.cue = null; g.objective = null; g.hud.echo(row, i, -1)
+          correct = true; perform(p, bite); g.coach.learn(op)
+        }
+        await g.until(() => correct)
+        g.coach.clearHelp(op)
+        for (;;) {
+          const result = await saveEcho(step + 1, active, g)
+          if (!active()) throw new Cancel()
+          if (g.paused) await g.until(() => !g.paused)
+          if (result === 'invalid') { m.onEnd?.(); throw new Cancel() }
+          if (result === 'saved') break
+          let retry = false
+          g.hud.card('<h2>無法存檔</h2><button id="retrySave">重試</button>')
+          document.getElementById('retrySave')!.onclick = () => { retry = true }
+          await g.until(() => retry || g.input.keyAct())
+          g.hud.card(null)
+        }
+        step++; g.hud.echo(row, step - start, -1)
+        g.audio.play('chirp2'); g.hud.pop('foot', 'good'); await g.wait(0.95)
+      }
+      start += row.length
+    }
+    g.objective = null; g.lock = true; g.audio.play('win')
+    await m.farewell('回聲')
   },
 ]
 void G; void THREE

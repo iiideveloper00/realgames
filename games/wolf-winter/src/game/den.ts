@@ -4,7 +4,7 @@ import type { Game } from './game'
 import { Creature, clamp, rand } from './creature'
 import { Pup } from './young'
 import { Wolf, PERSONAS } from './pack'
-import { BOOK, FULL_AT, GIFT, HALF_AT, adults, color, feed, found, goals, hatch, level, litter, member, open, pending, perk, persona, promote, reach, wantsHatch, young } from './clan'
+import { BOOK, FULL_AT, GIFT, HALF_AT, adults, brood, color, feed, found, goals, hatch, level, litter, member, open, pending, perk, persona, promote, reach, wantsHatch, young } from './clan'
 import { MODS, SPRING, THAW, TYPE, daily, dayKey, dayNo, elapsed, goalText, harder, isChorus, isRelay, keyOf, make, nice, score, stat0, wild, type GoalId, type Stat, type Trip, type TripType } from './daily'
 import { S, type Gift, type Member } from '../core/save'
 import { REGIONS, PLACES, height, type RegionId } from '../render/field'
@@ -78,7 +78,31 @@ export class Den {
     this.tab = 'home'; const run = S.run, T = run ? run.T : this.today(), done = S.days[T.key], G = goals(REGIONS)[0], tm = daily(keyOf(dayNo(dayKey()) + 1), open()), st = STORY[S.m]
     const act = run ? `<button class="btn main go" data-k="cont" aria-label="接著走">${ICON.play}</button><button class="btn rb hold" data-hold="drop" aria-label="放棄這一趟">${ICON.close}<svg class="hr" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" pathLength="100"/></svg></button>` : `<button class="btn main go" data-go="day" aria-label="出發">${ICON.play}</button><button class="btn pty ${this.hard ? 'hard' : ''}" data-go="prep" aria-label="隊伍">${this.heads(this.party())}</button>`
     const p = this.panel(`<div class="side"><button data-go="title" class="x" aria-label="回標題">${ICON.close}</button><div class="card2"><div class="tc"><span class="ic">${ICON[T.type]}</span><div><b>${this.name(T)}</b>${run && isChorus(T) ? `<small>目前位置 ${Math.min(6,run.cp)}/6</small>` : ''}${run && isRelay(T) ? this.limits(T, !!run.stat.miss) + this.mods(T) : done && !run ? `<div class="tm">明天${ICON[tm.type]}</div>` : this.mods(T)}</div>${done && !run ? paws(done.p ? done.s & 7 : 0) : ''}</div><div class="act">${act}</div></div>${st && !run ? `<button class="sty ${S.m > 5 ? 'new' : ''}" data-go="story">${S.m === 11 ? ICON.howl : ICON[st.t]}<b>${st.n}</b>${S.m === 11 ? '<small>目前位置</small>' : ''}${S.m === 10 ? this.limits(this.tale()) : ''}${ICON.play}</button>` : ''}<button class="nx" data-go="${G.go}">${ICON[G.icon]}<b>${G.t}</b><div class="bar"><i style="width:${G.v * 100}%"></i></div></button><nav>${Object.entries(NAV).map(([k, [n, i]]) => `<button data-go="${k}" aria-label="${n}">${ICON[i]}${k === 'pack' && pending() ? '<u></u>' : ''}</button>`).join('')}</nav></div>`, 'home')
-    p.querySelector('[data-k=cont]')?.addEventListener('click', () => { if (!run || run !== S.run) return; const r = run; S.prep = r.prep; void this.g.trip(r.T, r.cp, { ...stat0(), ...r.stat } as Stat) }); p.querySelector('[data-hold=drop]')?.addEventListener('held', () => { if (!run || run !== S.run) return; S.run = null; this.g.save(); this.home() }); this.tags()
+    p.querySelector('[data-k=cont]')?.addEventListener('click', () => this.resume(run)); p.querySelector('[data-hold=drop]')?.addEventListener('held', () => { if (!run || run !== S.run) return; S.run = null; this.g.save(); this.home() }); this.tags()
+  }
+  private resume(run: typeof S.run) {
+    if (!run || run !== S.run) return
+    const go = () => {
+      if (run !== S.run) return
+      S.prep = run.prep
+      void this.g.trip(run.T, run.cp, { ...stat0(), ...run.stat } as Stat)
+    }
+    // 第七、九輪的單人舊檔沒有版本，只有救援順序不同時才需確認。
+    if (run.T.story === 11 && run.cp > 0 && run.cp < 3 && !run.pups && run.party.length === 1) {
+      const early = brood(3), later = brood(3, run.party)
+      if (early.some((m, i) => m.id !== later[i].id)) {
+        const names = (list: Member[]) => list.map(m => m.name).join(' → ')
+        const p = this.panel(`<h2>當時的救援順序？</h2><button class="btn" data-list="early">${names(early)}</button><button class="btn" data-list="later">${names(later)}</button><button class="btn rb" data-go="home">${ICON.back}</button>`, 'dim')
+        for (const [key, list] of [['early', early], ['later', later]] as const)
+          p.querySelector('[data-list=' + key + ']')!.addEventListener('click', () => {
+            if (run !== S.run || run.pups) return
+            run.pups = list.map(m => m.id)
+            go()
+          })
+        return
+      }
+    }
+    go()
   }
   private name(T: Trip) { return isChorus(T) ? STORY[11].n : isRelay(T) ? STORY[10].n : T.story ? STORY[T.story - 1].n : TYPE[T.type].name }
   private names: HTMLElement[] = []; private nameK: number[] = []; private nameT = 0; private nameAt = 0; private nameOdd = 0
@@ -116,9 +140,15 @@ export class Den {
   }
   // —— 自選與補走：點了就出發
   private wild() {
-    this.tab = 'wild'; this.g.hud.tags(''); const all: TripType[] = ['hare', 'elk', 'patrol', 'musk', 'gorge', ...(SPRING ? ['cub', 'floe'] as TripType[] : [])], O = open(), n = dayNo(dayKey()), past = [1, 2, 3, 4, 5, 6].map((d) => daily(keyOf(n - d), O, S.days[keyOf(n - d)])); const p = this.panel(`<div class="wide"><div class="hd"><button class="bk" data-go="home" aria-label="返回">${ICON.back}</button><b></b>${this.moon()}</div><div class="wl">${SPRING && S.m >= 11 ? `<button data-k="chorus">${ICON.howl}<b>星夜合唱</b><em>${S.m === 11 || S.run && isChorus(S.run.T) ? '目前位置' : S.best.chorus || ''}</em></button>` : ''}${all.map((t) => { const o = O.includes(t); return `<button data-t="${t}" class="${o ? '' : 'no'}">${ICON[t]}<b>${o ? TYPE[t].name : '？'}</b><em>${S.best[t] || ''}</em></button>` }).join('')}${SPRING && S.m >= 11 ? `<button data-k="relay">${ICON.follow}<b>春日尋蹤</b><em>${S.best.relay || ''}</em>${this.limits(this.hard ? harder(this.tale(true)) : this.tale(true))}</button>` : ''}</div><div class="ds">${past.map((T, i) => { const d = S.days[T.key], old = !!d && !d.k; return `<button data-d="${i}" class="${old ? 'old' : ''}"><b>${nice(T.key)}</b>${old ? ICON.book : ICON[T.type]}${paws(d ? d.s & 7 : 0)}</button>` }).join('')}</div></div>`, 'dimmed')
+    const run = S.run, blocked = run && !isChorus(run.T)
+    this.tab = 'wild'; this.g.hud.tags(''); const all: TripType[] = ['hare', 'elk', 'patrol', 'musk', 'gorge', ...(SPRING ? ['cub', 'floe'] as TripType[] : [])], O = open(), n = dayNo(dayKey()), past = [1, 2, 3, 4, 5, 6].map((d) => daily(keyOf(n - d), O, S.days[keyOf(n - d)])); const p = this.panel(`<div class="wide"><div class="hd"><button class="bk" data-go="home" aria-label="返回">${ICON.back}</button><b></b>${this.moon()}</div><div class="wl">${SPRING && S.m >= 11 ? `<button data-k="chorus" ${blocked ? 'class="no" disabled' : ''}>${ICON.howl}<b>星夜合唱</b><em>${blocked ? '先完成出獵' : run || S.m === 11 ? '目前位置' : S.best.chorus || ''}</em></button>` : ''}${all.map((t) => { const o = O.includes(t); return `<button data-t="${t}" class="${o ? '' : 'no'}">${ICON[t]}<b>${o ? TYPE[t].name : '？'}</b><em>${S.best[t] || ''}</em></button>` }).join('')}${SPRING && S.m >= 11 ? `<button data-k="relay">${ICON.follow}<b>春日尋蹤</b><em>${S.best.relay || ''}</em>${this.limits(this.hard ? harder(this.tale(true)) : this.tale(true))}</button>` : ''}</div><div class="ds">${past.map((T, i) => { const d = S.days[T.key], old = !!d && !d.k; return `<button data-d="${i}" class="${old ? 'old' : ''}"><b>${nice(T.key)}</b>${old ? ICON.book : ICON[T.type]}${paws(d ? d.s & 7 : 0)}</button>` }).join('')}</div></div>`, 'dimmed')
     p.querySelector('[data-k=relay]')?.addEventListener('click', () => this.story(true))
-    p.querySelector('[data-k=chorus]')?.addEventListener('click', () => this.start(this.tale(S.m === 11 ? false : 'chorus')))
+    p.querySelector('[data-k=chorus]')?.addEventListener('click', () => {
+      if (blocked) return
+      if (run) return this.resume(run)
+      const first = S.m === 11, T = this.tale(first ? false : 'chorus')
+      this.start(first && this.hard ? harder(T) : T)
+    })
     p.querySelector('[data-k=hard]')!.addEventListener('click', () => { this.hard = !this.hard; this.wild() }); p.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => b.addEventListener('click', () => { const t = b.dataset.t as TripType; if (O.includes(t)) this.start(wild(t, Math.floor(Math.random() * 1e9))) })); p.querySelectorAll<HTMLElement>('[data-d]').forEach((b) => b.addEventListener('click', () => this.start(past[+b.dataset.d!])))
   }
   // —— 狼群
@@ -147,7 +177,7 @@ export class Den {
     if (S.run?.T !== T) return // 這趟已結算或已換場
     this.tab = 'sum'; this.g.hud.tags(''); const g = this.g, R = score(T, s), record = isChorus(T) ? 'chorus' : isRelay(T) ? 'relay' : T.type, old = S.best[record] || 0, day = /^\d/.test(T.key), n0 = R.stars.filter(Boolean).length, L0 = level(T.region); const firstStory = T.story && S.m < T.story; const meat = Math.round((firstStory ? 8 : day ? 4 + n0 : 2 + n0 * .7) + perk('north') * 2) + (s.extra || 0); if (day) { const was = S.days[T.key]; if (was && !was.k) S.days['old-' + T.key] ??= { ...was };   /* 舊版沒記那天玩的是哪一種：另外留著，不跟這次的星星混在一起 */ const d = was?.k === T.type ? was : { s: 0, p: 0 }; S.days[T.key] = { s: d.s | R.bits | (T.hard ? 8 : 0), p: Math.max(d.p, R.sum), k: T.type } } S.best[record] = Math.max(old, R.sum); S.land[T.region] = (S.land[T.region] || 0) + 1; S.nights++; const yb = young().map((m) => [m.name, m.grow, m.stage === 0 ? HALF_AT : FULL_AT] as const); feed(meat); for (const i of S.run?.party || S.party) { const m = member(i); if (m) { m.trips++; if (m.stage === 1) m.grow = Math.min(FULL_AT, m.grow + 3) } } if (T.story) S.m = Math.max(S.m, T.story); const L1 = level(T.region); S.run = null; g.food = Math.min(1, g.food + .2); g.save(); this.last = T
     const ya = yb.map(([n, a, need]) => { const m = S.pack.find((q) => q.name === n)!, up = m.grow >= need; return `<div class="gr"><b>${n}</b><div class="bar ${up ? 'up' : ''}"><i style="width:${a / need * 100}%" data-w="${m.grow / need * 100}"></i></div></div>` }).join(''); const tm = daily(keyOf(dayNo(dayKey()) + 1), open()), rec = R.sum > old && old > 0
-    const p = g.hud.panel(`<div class="wide rs"><div class="hd"><span class="ic">${ICON[T.type]}</span><b>${this.name(T)}</b></div><div class="cols"><div class="lf"><div class="gl big">${T.goals.map((q, i) => `<div class="${R.stars[i] ? 'on' : ''}" style="--d:${.3 + i * .28}s">${PAW}${(isRelay(T) || isChorus(T)) && q === 'fast' ? elapsed(s.t > T.par ? Math.ceil(s.t) : s.t) + ' / ' : ''}${goalText(T, q)}</div>`).join('')}</div><div class="sum"><b data-sum="${R.sum}">0</b>${T.hard ? `<span>${ICON.moon}</span>` : ''}${rec ? '<em>新紀錄！</em>' : ''}</div></div><div class="rt"><div class="mt">${ICON.meat}<b>+${meat}</b></div><div class="ys ${yb.length > 3 ? 'many' : ''}">${ya}</div><div class="gr"><b>${REGIONS[T.region].name}</b>${pips(L1).replace('class="lv"', `class="lv ${L1 > L0 ? 'up' : ''}"`)}</div>${T.story && T.story < 9 ? `<div class="tmw new">${ICON[T.type]}<b>${TYPE[T.type].name}</b></div>` : `<div class="tmw">明天${ICON[tm.type]}</div>`}</div></div><div class="ft"><button class="btn rb" data-k="re" aria-label="再一次">${ICON.retry}</button><button class="btn main rb xl" data-k="ok" aria-label="回巢穴">${ICON.home}</button></div></div>`, 'dn dimmed')
+    const p = g.hud.panel(`<div class="wide rs"><div class="hd"><span class="ic">${ICON[T.type]}</span><b>${this.name(T)}</b></div><div class="cols"><div class="lf"><div class="gl big">${T.goals.map((q, i) => `<div class="${R.stars[i] ? 'on' : ''}" style="--d:${.3 + i * .28}s">${PAW}${(isRelay(T) || isChorus(T)) && q === 'fast' ? elapsed(s.t > T.par ? Math.ceil(s.t) : s.t) + ' / ' : ''}${isChorus(T) && q === 'clean' ? '失誤 ' + s.miss + ' / 2' : goalText(T, q)}</div>`).join('')}</div><div class="sum"><b data-sum="${R.sum}">0</b>${T.hard ? `<span>${ICON.moon}</span>` : ''}${rec ? '<em>新紀錄！</em>' : ''}</div></div><div class="rt"><div class="mt">${ICON.meat}<b>+${meat}</b></div><div class="ys ${yb.length > 3 ? 'many' : ''}">${ya}</div><div class="gr"><b>${REGIONS[T.region].name}</b>${pips(L1).replace('class="lv"', `class="lv ${L1 > L0 ? 'up' : ''}"`)}</div>${T.story && T.story < 9 ? `<div class="tmw new">${ICON[T.type]}<b>${TYPE[T.type].name}</b></div>` : `<div class="tmw">明天${ICON[tm.type]}</div>`}</div></div><div class="ft"><button class="btn rb" data-k="re" aria-label="再一次">${ICON.retry}</button><button class="btn main rb xl" data-k="ok" aria-label="回巢穴">${ICON.home}</button></div></div>`, 'dn dimmed')
     requestAnimationFrame(() => requestAnimationFrame(() => p.querySelectorAll<HTMLElement>('[data-w]').forEach((e) => (e.style.width = Math.min(100, +e.dataset.w!) + '%')))); const e = p.querySelector<HTMLElement>('[data-sum]')!, up = () => { const n = performance.now(); if (!g.hidden) ran += Math.min(n - at, 100); at = n; const k = Math.min(1, ran / 1300); e.textContent = String(Math.round(R.sum * (1 - Math.pow(1 - k, 3)) / 5) * 5); if (k < 1 && e.isConnected) requestAnimationFrame(up) }; let ran = 0, at = performance.now(); up(); R.stars.forEach((v, i) => v && g.hud.later(() => { if (e.isConnected) { g.sound.play('chime', .3, 1 + i * .12); g.buzz(12) } }, 420 + i * 280)); p.querySelector('[data-k=ok]')!.addEventListener('click', () => void g.enterDen()); p.querySelector('[data-k=re]')!.addEventListener('click', () => { if (T.story) void g.trip({ ...T, story: undefined, key: isChorus(T) ? 'free-chorus' : isRelay(T) ? 'free-relay' : 'free-' + T.type }); else void g.trip(T) })
   }
 }

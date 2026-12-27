@@ -6,7 +6,7 @@ export type Trait = 'coat' | 'legs' | 'nose'
 export type Gift = 'swift' | 'brave' | 'calm' | 'keen' | 'warm'
 export type Member = { id: string; name: string; coat: string; stage: 0 | 1 | 2; grow: number; gift: Gift | null; from: 'first' | 'born' | 'lone'; trips: number }
 /** 出獵中途離開時記住的進度 */
-export type Running = { T: Trip; cp: number; stat: Record<string, number>; prep: string; party: string[]; pups?: string[] }
+export type Running = { T: Trip; cp: number; stat: Record<string, number>; prep: string; party: string[]; pups?: string[]; beat?: { waiting: number; misses: number } }
 export type SaveData = {
   v: 2; m: number; cp: number; traits: Trait[]; food: number; time: number; hunts: number; done: boolean; seen: string[]
   den: boolean; pack: Member[]; party: string[]; land: Partial<Record<RegionId, number>>; book: Record<string, { d: string; img?: string }>; days: Record<string, { s: number; p: number; /** 那天玩的是哪一種 */ k?: TripType }>; best: Record<string, number>; nights: number; meat: number; litters: number; run: Running | null; prep: string; /** 每個按鈕用過幾次；用熟了就不再寫字 */ used: Record<string, number>; /** 每種操作做過幾次；沒做過的示範會一直留著 */ hands: Record<string, number>; /** 上次玩到哪裡的小圖 */ last?: string
@@ -35,7 +35,18 @@ export function veteran(s: SaveData) {
   on(m > 0 || s.cp > 0, 'move'); on(m > 0, 'look', 'dash', 'scent', 'howl'); on(m > 1, 'pounce', 'stalk', 'flank', 'drive'); on(m > 2, 'soft', 'carry', 'shield'); on(m > 3, 'dodge'); on(m > 5, 'dig'); on(!!s.best?.patrol, 'duel'); return h
 }
 export function load() {
-  mark = rev(); snapshot = stored(); try { const j = JSON.parse(snapshot || 'null'); if (j && j.v === 2) { Object.assign(S, fresh(), j); if (!j.hands) S.hands = veteran(S); wrote = JSON.stringify(S); return S } } catch { /* 壞檔往下找舊檔 */ }
+  mark = rev(); snapshot = stored(); queued = null
+  const pending = KEY === REAL ? recover() : null
+  try {
+    const j = JSON.parse(pending?.data || snapshot || 'null')
+    if (j && j.v === 2) {
+      Object.assign(S, fresh(), j)
+      if (!j.hands) S.hands = veteran(S)
+      wrote = JSON.stringify(S)
+      if (pending) submit(pending)
+      return S
+    }
+  } catch { /* 壞檔往下找舊檔 */ }
   if (KEY === REAL) try { const o = JSON.parse(localStorage.getItem(OLD) || 'null'); if (o && o.v === 1) { Object.assign(S, migrate(o)); S.hands = veteran(S); save() } } catch { /* 都壞了就當新局 */ } return S
 }
 /** 每寫一次就換一個記號。寫之前先看記號還是不是自己上次留的：不是，就代表別的分頁寫過了，手上這份是舊的 */
@@ -50,25 +61,74 @@ try { addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) 
 export const stale = () => other
 /** 發現自己變舊的那一刻叫誰（只叫一次） */
 export const onStale = (f: () => void) => { tell = f; if (other) f() }
-/** 同一來源的分頁排隊，取得鎖後才比版本。等待中切到量測模式的請求作廢。 */
+// 關頁不會等 Web Locks。每頁先同步留一份，連舊版沒更新 .rev 的內容也要比對。
+const prefix = REAL + '.pending.', slot = prefix + Date.now() + '.' + Math.random().toString(36).slice(2)
+type Pending = { key: string; raw: string; data: string; at: number }
+let queued: Pending | null = null
+function recover() {
+  let latest: Pending | null = null
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(prefix)) continue
+      try {
+        const raw = localStorage.getItem(key)!
+        if (key === queued?.key && raw === queued.raw) {
+          if (!latest || queued.at > latest.at) latest = queued
+          continue
+        }
+        const [base, before, at, data] = JSON.parse(raw)
+        if (base === mark && before === snapshot && Number.isFinite(at) && (!latest || at > latest.at) && JSON.parse(data).v === 2)
+          latest = { key, raw, data, at }
+      } catch { /* 其他頁可能已提交 */ }
+    }
+  } catch { /* 私密模式 */ }
+  return latest
+}
+function submit(item: Pending) {
+  queued = item
+  try {
+    void globalThis.navigator?.locks?.request(REAL, () => {
+      if (KEY !== REAL || queued !== item || other) return
+      if (rev() !== mark || stored() !== snapshot) return old()
+      if (item.raw && localStorage.getItem(item.key) !== item.raw) return old()
+      write(item.data)
+      if (snapshot === item.data) {
+        queued = null
+        if (item.raw && localStorage.getItem(item.key) === item.raw) localStorage.removeItem(item.key)
+      }
+    }).catch(() => {}) // 拿不到鎖只留待寫檔，不搶寫正式檔
+  } catch { /* WebView 可能拒絕存取 locks */ }
+}
+const compact = () => JSON.stringify({ ...S, last: undefined, book: Object.fromEntries(Object.entries(S.book).map(([k, b]) => [k, { d: b.d }])) })
 export function save() {
   if (other) return
-  const key = KEY, locks = globalThis.navigator?.locks
-  if (key !== REAL || !locks) return write()
-  void locks.request(key, () => { if (KEY === key) write() }).catch(() => {
-    // WebView 若拒絕鎖定，保留原有版本與內容比對。
-    if (KEY === key) write()
-  })
+  if (rev() !== mark || stored() !== snapshot) return old()
+  const data = JSON.stringify(S)
+  if (KEY !== REAL) { if (data !== wrote) write(data); return }
+  if (data === (queued?.data ?? wrote)) return
+  // 另一頁已暫存、但尚未拿到鎖（或根本沒有鎖），也不能用舊進度插隊。
+  const pending = recover()
+  if (pending && (pending.key !== queued?.key || pending.raw !== queued.raw)) return old()
+  const at = Math.max(Date.now(), (queued?.at ?? 0) + 1)
+  const stage = (value: string) => {
+    const raw = JSON.stringify([mark, snapshot, at, value])
+    localStorage.setItem(slot, raw)
+    submit({ key: slot, raw, data: value, at })
+  }
+  try { stage(data) } catch {
+    try { stage(compact()) } catch { submit({ key: slot, raw: '', data, at }) }
+  }
 }
-function write() {
-  if (other) return; if (rev() !== mark || stored() !== snapshot) return old(); const j = JSON.stringify(S); if (j === wrote) return   // 什麼都沒變就不寫：只是把分頁切走，不該讓另一頁以為有新進度
+function write(data: string) {
   const put = (t: string) => { localStorage.setItem(KEY, t); snapshot = wrote = t; const m = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); localStorage.setItem(KEY + '.rev', m); mark = m }
-  try { put(j) } catch { // 空間滿了：先丟掉見聞錄的照片，進度一定要留住
-    try { put(JSON.stringify({ ...S, last: undefined, book: Object.fromEntries(Object.entries(S.book).map(([k, b]) => [k, { d: b.d }])) })) } catch { /* 私密模式 */ } }
+  try { put(data) } catch {
+    try { put(compact()) } catch { /* 私密模式或空間已滿 */ }
+  }
 }
 /** 換到測試用的那一份：先照抄一份現在的進度，之後跳關、清除、機器人都只動得到它 */
 export function sandbox() {
-  if (KEY === LAB) return; try { sessionStorage.setItem(LAB, '1'); const r = localStorage.getItem(REAL); for (const k of [LAB, LAB + '.rev']) localStorage.removeItem(k); if (r) localStorage.setItem(LAB, r) } catch { /* 私密模式 */ } KEY = LAB; mark = rev(); snapshot = stored(); wrote = ''; other = false
+  if (KEY === LAB) return; try { sessionStorage.setItem(LAB, '1'); const r = localStorage.getItem(REAL); for (const k of [LAB, LAB + '.rev']) localStorage.removeItem(k); if (r) localStorage.setItem(LAB, r) } catch { /* 私密模式 */ } KEY = LAB; queued = null; mark = rev(); snapshot = stored(); wrote = ''; other = false
 }
 /** 只清得掉測試用的那一份 */
 export function wipe() { if (KEY === LAB) for (const k of [LAB, LAB + '.rev']) localStorage.removeItem(k) }

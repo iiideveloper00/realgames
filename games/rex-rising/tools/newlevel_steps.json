@@ -31,7 +31,7 @@
     ["wait", 2500],
     ["shot", "攜幼返巢"],
 
-    ["js", "(async()=>{const g=window.__game.g,{until,approach}=window.reunionShots;if(!g.held||g.objective?.icon!=='nest')throw Error('尚未攜幼返巢');approach(3,0);await until(()=>document.getElementById('fin'),'歸隊結算');return '歸隊'})()"],
+    ["js", "(async()=>{const g=window.__game.g,{until,approach}=window.reunionShots;if(!g.held||g.objective?.icon!=='nest')throw Error('尚未攜幼返巢');await until(()=>g.ctx==='dash'&&g.hot,'衝刺鍵');g.input.act=true;await until(()=>g.coach.known('dash')&&!g.acting,'完成衝刺');approach(3,0);await until(()=>document.getElementById('fin'),'歸隊結算');return '歸隊'})()"],
     ["wait", 2300],
     ["shot", "歸隊結算"]
   ]

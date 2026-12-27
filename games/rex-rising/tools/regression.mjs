@@ -62,7 +62,7 @@ for (const hz of [60,30]) for (const [name, speed] of [['edmonto',9], ['trike',1
 const data = new Map()
 Object.defineProperty(globalThis,'localStorage',{value:{
   getItem: k => data.get(k) ?? null,
-  setItem: (k,v) => data.set(k,v)
+  setItem: (k,v) => data.set(k,v), removeItem:k=>data.delete(k)
 }})
 const url = await bundle('src/game/save.ts')
 const a = await import(url+'#a'), b = await import(url+'#b')
@@ -84,7 +84,7 @@ for(const k of [key,key+'-b']){
   assert.equal(JSON.parse(data.get(k)).reunion,undefined)
 }
 const reload=await freshTab('reload')
-assert.equal(reload.nextTrek(),null)
+assert.equal(reload.nextTrek(),15)
 await reload.claimReunion()
 assert.equal(reload.save.h.relic.shell,1)
 console.log('86a352e rewrites both keys after reunion OK')
@@ -127,6 +127,7 @@ a.putSave()
 b.save.h.relic.horn = 2
 b.putSave()
 assert.equal(b.save.cp,8)
+assert.equal(b.save.el,250)
 const old = data.get(key)
 a.restartStory()
 b.save.cp = 9
@@ -181,6 +182,11 @@ tab.save.done=true
 tab.save.h.today={day:'2026-12-27',seed:73}
 tab.putSave()
 tab.restartStory()
+// Simulate a pre-epoch backup too. A valid legacy primary alone cannot prove
+// that a newer, tagged backup belongs to it (see the import-before-event case).
+const oldBackup=JSON.parse(data.get(key+'-b'))
+delete oldBackup.tut['save:epoch']
+data.set(key+'-b',JSON.stringify(oldBackup))
 data.set(key,JSON.stringify({cp:9,done:true,best:200}))
 tab.loadSave()
 assert.equal(tab.save.cp,0)
@@ -259,6 +265,45 @@ firstSeg.putSave()
 assert.equal(JSON.parse(data.get(key)).h.cur.t,91)
 console.log('later checkpoint and same-segment revision preserved OK')
 
+data.clear()
+const slow=await freshTab('slow')
+slow.save.cp=2;slow.save.el=100;slow.putSave()
+const fast=await freshTab('fast')
+fast.save.cp=4;fast.save.el=300;fast.putSave()
+slow.save.vm=.5;slow.putSave()
+assert.deepEqual([slow.save.cp,slow.save.el],[4,300],'#8 paired time')
+fast.sync();Object.assign(fast.save.h,{log:{[day]:2},topics:{[day]:daily12},cur:{s:daily12,runId:'repeat',seg:1}})
+fast.putSave();slow.putSave()
+assert.equal(slow.save.h.cur?.runId,'repeat','#4 repeat daily')
+console.log('paired story time and repeat daily OK')
+data.clear()
+const beforeImport=await freshTab('before-import')
+beforeImport.save.cp=12;beforeImport.save.restart=7;await beforeImport.putSave()
+data.set(key,JSON.stringify({cp:2}))
+assert.equal((await freshTab('before-event')).save.cp,2,'#7 import before storage event')
+await beforeImport.putSave()
+assert.equal(JSON.parse(data.get(key)).cp,2,'#7 stale writer must leave import alone')
+data.set(key,'{')
+assert.equal((await freshTab('broken-main')).save.cp,12,'#7 damaged primary rescued')
+console.log('legacy import before event and broken primary rescue OK')
+// 86a352e ignores new checkpoints for an already scored daily.
+data.clear()
+const replayTab=await freshTab('daily-repeat')
+Object.assign(replayTab.save.h,{today:daily12,n:1,log:{[day]:2},topics:{[day]:daily12}})
+await replayTab.putSave();legacy.loadSave()
+replayTab.save.h.cur={s:daily12,runId:'replay',seg:1}
+await replayTab.putSave()
+legacy.save.vm=.25;legacy.putSave()
+assert.ok(!JSON.parse(data.get(key)).h.cur)
+await replayTab.putSave()
+assert.equal(JSON.parse(data.get(key)).h.cur?.runId,'replay','#4 stale volume change')
+const dailyBefore=data.get(key+'-daily'),normalWrite=localStorage.setItem
+let dailyWrites=0
+localStorage.setItem=(k,v)=>{if(k===key+'-daily')dailyWrites++;normalWrite(k,v)}
+try {replayTab.save.vm=.35;await replayTab.putSave()}finally{localStorage.setItem=normalWrite}
+assert.equal(dailyWrites,0)
+assert.equal(data.get(key+'-daily'),dailyBefore,'#18 unchanged daily')
+console.log('legacy volume change keeps daily retry and stable backup OK')
 // Hold the lock at the boundary of each transaction. Neither tab may write outside it.
 const queue=[]
 Object.defineProperty(navigator,'locks',{configurable:true,value:{
@@ -266,6 +311,29 @@ Object.defineProperty(navigator,'locks',{configurable:true,value:{
 }})
 const flush=()=>queue.shift()()
 const next=()=>new Promise(resolve=>setImmediate(resolve))
+// Delete + immediate import, with Web Locks not granted yet.
+data.clear()
+const owner=await freshTab('owner')
+owner.save.cp=12;owner.save.restart=7
+Object.assign(owner.save.h,{log:{[day]:1},topics:{[day]:daily12}})
+owner.putSave();flush()
+data.set(key,JSON.stringify({cp:2,h:{log:{[day]:3},topics:{[day]:daily44}}}))
+owner.storageChanged({key,storageArea:localStorage,newValue:null})
+const opening=await freshTab('opening')
+assert.equal(opening.save.cp,2,'#6 pending backup isolation')
+while(queue.length)flush()
+const imported=await freshTab('imported')
+assert.equal(imported.save.h.log[day],3,'#7 imported daily')
+assert.equal(imported.save.h.topics[day].seed,44)
+while(queue.length)flush()
+assert.equal(JSON.parse(data.get(key+'-daily'))[day].s.seed,44)
+const updated=JSON.parse(data.get(key))
+data.set(key+'-daily',JSON.stringify({epoch:updated.tut['save:epoch'],rv:updated.rv-1,[day]:{s:daily12,claws:1}}))
+const intact=await freshTab('intact')
+assert.equal(intact.save.h.log[day],3)
+assert.equal(intact.save.h.topics[day].seed,44)
+console.log('immediate import, backup quarantine and conflicting daily OK')
+data.clear()
 const left=await freshTab('left'),right=await freshTab('right')
 const before=data.get(key)
 const pending=left.claimReunion()
@@ -304,6 +372,11 @@ assert.equal(await invalid,'invalid')
 assert.equal(JSON.parse(data.get(key)).reunion,undefined)
 inactive.loadSave()
 const realSet=localStorage.setItem
+let attempts=0
+data.set('rex-rising-bg','thumbnail')
+localStorage.setItem=(k,v)=>{if(k===key && !attempts++)throw Error('quota');realSet(k,v)}
+inactive.putSave();flush()
+assert.ok(attempts===2 && !data.has('rex-rising-bg') && !inactive.unsaved)
 localStorage.setItem=()=>{throw Error('quota')}
 const failed=inactive.claimReunion();flush()
 assert.equal(await failed,'failed')
@@ -371,6 +444,15 @@ input.pts.get(1).t-=500;input.poll()
 assert.ok(!input.skill)
 input.reset(true);handlers.pointerdown(pointer);handlers.pointerup({...pointer,type:'pointerup'})
 assert.ok(input.free&&input.take().act)
+input.requireRelease();handlers.pointerdown(pointer);input.reset()
+handlers.pointerup({...pointer,type:'pointerup'})
+handlers.pointerdown(pointer);handlers.pointerup({...pointer,type:'pointerup'})
+assert.ok(input.free && input.take().act)
+handlers.pointerdown(pointer);input.reset()
+handlers.pointerdown({...pointer,pointerId:2});input.reset()
+handlers.pointercancel({...pointer,type:'pointercancel'})
+handlers.pointerup({...pointer,type:'pointerup',pointerId:2})
+assert.ok(!input.free && input.confirmRelease)
 console.log('pending fingers, hold confirmation and clean scene reset OK')
 console.log('release during pause + cancellation + assisted hide OK')
 const trial=Object.assign(Object.create(Coach.prototype),{g,stuck:new Map(),helped:new Set(),clk:10,aid:0})

@@ -32,7 +32,7 @@ export class Bot {
       if (d > 70) { head(goal.set(cx, 0, cz)); i.y = clamp((b.w > 0 && clear < 70 ? .7 : .1)) } else { const side = Math.sign(dx * -f.air.z + dz * f.air.x) || 1; i.x = side * clamp(.35 + d / 60, 0, .95); i.y = .05 }
     }
     if (s.ring.on) {   // 盤旋：把圈子推向光柱，夠高了就收翅
-      const R = s.ring, q = R.q!, k = s.mission.wander ?? 12; if (s.cur.id === 'sail' || s.cur.id === 'break' || s.cur.id === 'reach' && R.t > 4) { i.tuck = R.t > .6; return }
+      const R = s.ring, q = R.q!, k = s.mission.wander ?? 12; if (s.free || s.cur.id === 'sail' || s.cur.id === 'break' || s.cur.id === 'reach' && R.t > 4) { i.tuck = R.t > .6; return }
       void q; void k; const dx = R.core.x - R.c.x, dz = R.core.z - R.c.z, d = Math.hypot(dx, dz), sy = Math.sin(R.yaw), cy = Math.cos(R.yaw); if (d > 2.5) { const m = clamp(d / 8, .2, 1) / d; i.y = (dx * sy + dz * cy) * m; i.x = (-dx * cy + dz * sy) * m } return
     }
     if (s.chasing && s.runner.city) { const q = s.runner.q, g = s.runner.lead(f.pos), d = q.p.distanceTo(f.pos); head(goal.set(g[0], q.p.y, g[1])); i.tuck = d > 11 && f.stamina > (this.sp ? .08 : .45) && Math.abs(i.x) < .7; this.sp = i.tuck; return }

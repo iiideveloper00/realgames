@@ -106,7 +106,7 @@ export class Dives {
 
   // ───────── 每一格 ─────────
   flow(p: V3, o: V3) { this.c2?.flow(p, o); const d = this.m === DAILY ? this.day : null; if (d?.cur) { const k = (.75 * d.cur) * (1 + .25 * Math.sin(this.g.t * .23)); o.x += Math.cos(d.dir) * k; o.z += Math.sin(d.dir) * k } }
-  visible(cam: V3, base: boolean) { this.arch.group.visible = !this.isIce && Math.hypot(cam.x - ARCH.x, cam.z - ARCH.z) < 105 && cam.y > -140 && cam.y < 3; this.relic.group.visible = Math.hypot(cam.x - RELIC.x, cam.z - RELIC.z) < 78 && cam.y > -130; this.base.group.visible = base || (Math.hypot(cam.x - BASE.x, cam.z - BASE.z) < 78 && cam.y < 2 && cam.y > -100); if (this.sens.list.length) this.sens.update(this.g.t) }
+  visible(cam: V3, base: boolean) { this.arch.group.visible = !this.isIce && Math.hypot(cam.x - ARCH.x, cam.z - ARCH.z) < 105 && cam.y > -140 && cam.y < 3; this.relic.group.visible = Math.hypot(cam.x - RELIC.x, cam.z - RELIC.z) < 78 && cam.y > -130; this.base.group.visible = base || (Math.hypot(cam.x - BASE.x, cam.z - BASE.z) < 78 && cam.y < 2 && cam.y > -100); if (this.sens.list.length) this.sens.update(this.g.t, this.m === 11 ? (this.c2?.cipher?.cue ? this.g.step : -1) : undefined) }
   tick(dt: number, x: Ctx) {
     const g = this.g, s = g.sub, dive = g.mode === 'dive'; this.more.update(dt, x); this.c2?.tick(dt, x); if (!dive) { if (this.film.on) this.film.on = false; return } this.time += dt; this.minHp = Math.min(this.minHp, g.hp); this.radio(dt); if (g.o2 < 26 && !g.cl) this.say('low'); if (g.pw < 22 && g.pw > 0 && !g.cl) this.say('bat')
     // 夜裡動起來會發光

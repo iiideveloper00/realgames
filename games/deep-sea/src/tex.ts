@@ -11,17 +11,19 @@ export const LATE_AT: Record<string, number[]> = { sixgill: [1, 2, 7, 9], rust: 
 const get = async (u: string) => { for (let i = 0; ; i++) try { const r = await fetch(u); if (!r.ok) throw new Error(u); return r } catch (e) { if (i) throw e; await new Promise((r) => setTimeout(r, 300)) } }
 export const bin = async (u: string) => (await get(u)).arrayBuffer()
 export class Bank {
-  t: Tex = {}; private jobs: Record<string, Promise<void>> = {}; private k2: KTX2Loader; /** 已經解好、等著上傳的 */ private q: THREE.Texture[] = []
+  t: Tex = {}; private jobs: Record<string, Promise<boolean>> = {}; private k2?: KTX2Loader; /** 已經解好、等著上傳的 */ private q: THREE.Texture[] = []
   /** 一直讀不到（多半是斷線）時叫一聲，讓等的人知道還在試 */ onBad: () => void = () => {}
   constructor(private r: THREE.WebGLRenderer, aniso: number) {
-    this.k2 = this.mk()
-    for (const k of [...EARLY, ...LATE]) { const t = new THREE.CompressedTexture([], 1, 1); t.colorSpace = k === 'sky' ? THREE.NoColorSpace : THREE.SRGBColorSpace; if (k !== 'seafan') { t.wrapS = THREE.RepeatWrapping; if (k !== 'sky') t.wrapT = THREE.RepeatWrapping } if (k === 'sky') t.minFilter = THREE.LinearFilter; else { t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso } t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; if (k === 'sixgill') {
-      // 先用灰藍色，下載成功後在原材質上換回完整貼圖。
-      ;(t as THREE.Texture).format = THREE.RGBAFormat
-      t.mipmaps = [{ width: 1, height: 1, data: new Uint8Array([109, 127, 141, 255]) }]
-      t.needsUpdate = true
+    addEventListener('online', () => this.retry())
+    for (const k of [...EARLY, ...LATE]) { const t = new THREE.CompressedTexture([], 1, 1); t.colorSpace = k === 'sky' ? THREE.NoColorSpace : THREE.SRGBColorSpace; if (k !== 'seafan') { t.wrapS = THREE.RepeatWrapping; if (k !== 'sky') t.wrapT = THREE.RepeatWrapping } if (k === 'sky') t.minFilter = THREE.LinearFilter; else { t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso } t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; this.t[k] = t
+      if (k === 'sixgill') this.placeholder(k)
     }
-    this.t[k] = t }
+  }
+  private placeholder(k: string) {
+    const t = this.t[k] as THREE.CompressedTexture
+    ;(t as THREE.Texture).format = THREE.RGBAFormat
+    t.mipmaps = [{ width: 1, height: 1, data: new Uint8Array([109, 127, 141, 255]) }]
+    t.needsUpdate = true
   }
   private mk() { return new KTX2Loader().setWorkerLimit(2).detectSupport(this.r) }
   /** 焦散圖是循環捲動的小圖，不壓縮 */
@@ -31,21 +33,65 @@ export class Bank {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 8000)
     try {
       const r = await fetch(`tex/${k}.ktx2`, { signal: ctrl.signal })
-      if (!r.ok) throw new Error(`tex/${k} ${r.status}`)
+      if (!r.ok) throw Object.assign(new Error(`tex/${k} ${r.status}`), { status: r.status })
       return await r.arrayBuffer()
     } finally { clearTimeout(timer) }
   }
-  load(k: string) { return (this.jobs[k] ??= this.one(k)) }
+  readonly fallback = new Set<string>()
+  private missing = new Set<string>()
+  private restoring = false
+  private closed = false
+  onRestore: (k: string) => void = () => {}
+  load(k: string) {
+    if (this.fallback.has(k)) return Promise.resolve(false)
+    return this.jobs[k] ??= this.one(k)
+  }
+  private async decode(b: ArrayBuffer) {
+    const loader = this.k2 ??= this.mk()
+    let ready = false, timer = 0
+    try {
+      const timeout = new Promise<never>((_, no) => { timer = window.setTimeout(() => no(new Error('KTX2 timeout')), 20000) })
+      await Promise.race([loader.init(), timeout])
+      ready = true
+      return await Promise.race([new Promise<THREE.CompressedTexture>((ok, no) => loader.parse(b, x => ok(x as THREE.CompressedTexture), no)), timeout])
+    } catch (e) {
+      // 初始化失敗的 Promise 會被 loader 永久保留。共用同一個失敗工作的下載只重設一次。
+      if (!ready && this.k2 === loader) { loader.dispose(); this.k2 = undefined }
+      if (ready) throw Object.assign(new Error('KTX2 decode', { cause: e }), { status: 422 })
+      throw e
+    } finally { clearTimeout(timer) }
+  }
   private async one(k: string) {
     for (let i = 0; ; i++) try {
-      const b = await this.download(k)
-      const s = await new Promise<THREE.CompressedTexture>((ok, no) => { const w = setTimeout(() => no(new Error('KTX2 timeout')), 20000); this.k2.parse(b, (x) => { clearTimeout(w); ok(x as THREE.CompressedTexture) }, (e) => { clearTimeout(w); no(e) }) }), t = this.t[k] as THREE.CompressedTexture; if (k === 'sixgill') t.dispose()
-      t.image = s.image; t.mipmaps = s.mipmaps; t.format = s.format; t.type = s.type; t.needsUpdate = true; this.q.push(t); return }
-    catch (e) {
-      if (i >= 3) { console.error(e); return }
-      if (i && k !== 'sixgill') this.onBad()
-      await new Promise(r => setTimeout(r, 300 * 2 ** i))
+      const s = await this.decode(await this.download(k)), t = this.t[k] as THREE.CompressedTexture
+      if (k === 'sixgill' || this.fallback.has(k)) t.dispose()
+      t.image = s.image; t.mipmaps = s.mipmaps; t.format = s.format; t.type = s.type; t.needsUpdate = true
+      if (!this.q.includes(t)) this.q.push(t)
+      return true
+    } catch (e) {
+      const permanent = [404, 410, 422].includes((e as { status?: number })?.status ?? 0)
+      if (i >= 3) {
+        console.error(e); delete this.jobs[k]
+        if (!this.fallback.has(k)) {
+          this.placeholder(k); this.q.push(this.t[k]); this.fallback.add(k)
+          if (!permanent) { this.missing.add(k); setTimeout(() => this.retry(), 5000) }
+        }
+        return false
+      }
+      if (i && k !== 'sixgill' && !this.restoring) this.onBad()
+      await new Promise(r => setTimeout(r, (permanent ? 300 : 1000) * 2 ** i))
     }
+  }
+  // 暫時斷線時先用替代色。稍後及恢復連線時逐張補回，壞檔不反覆下載。
+  private async retry() {
+    if (this.restoring || !this.missing.size) return
+    this.restoring = true
+    try {
+      for (const k of this.missing) {
+        if (!await (this.jobs[k] = this.one(k))) continue
+        this.put(k); this.fallback.delete(k); this.missing.delete(k); this.onRestore(k)
+      }
+    } finally { this.restoring = false; if (this.closed) this.close() }
   }
   /** 一次只上傳一張，由主迴圈安排；回傳還有沒有 */
   up() { const t = this.q.shift(); if (!t) return false; this.send(t); return this.q.length > 0 }
@@ -53,5 +99,5 @@ export class Bank {
   private send(t: THREE.Texture) { this.r.initTexture(t); (t as THREE.CompressedTexture).mipmaps = [] /* 上傳後主記憶體那份可以丟掉 */ }
   async need(ks: string[]) { await Promise.all(ks.map((k) => this.load(k))) }
   /** 全部載完後把背景執行緒收掉 */
-  close() { this.k2.dispose() }
+  close() { this.closed = true; if (!this.restoring) { this.k2?.dispose(); this.k2 = undefined } }
 }

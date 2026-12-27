@@ -40,8 +40,8 @@ export class Input {
   constructor(el: HTMLElement) {
     this.el = el; this.ring = document.createElement('div'); this.ring.className = 'stick'; this.ring.innerHTML = '<svg viewBox="0 0 120 120"><path class="u" d="M60 7l8 9H52z"/><path d="M60 113l8-9H52z"/><path d="M7 60l9-8v16zM113 60l-9-8v16z"/></svg>'; this.knob = document.createElement('i'); this.ring.append(this.knob); el.append(this.ring)
     el.addEventListener('pointerdown', (e) => this.down(e)); el.addEventListener('pointermove', (e) => this.move(e)); for (const t of ['pointerup', 'pointercancel'] as const) el.addEventListener(t, (e) => this.up(e))
-    addEventListener('keydown', (e) => { if (this.frozen || e.repeat) return; const k = e.code; this.keys.add(k); const m: Record<string, string> = { KeyE: 'act', KeyF: 'act2', KeyC: 'crouch', ControlLeft: 'crouch', KeyT: 'tic', KeyQ: 'fog', Escape: 'pause', KeyG: 'drop', Space: 'act' }; if (m[k]) this.fire(m[k]); if (k === 'KeyE' || k === 'Space') this.bHold = true; if (k === 'Tab') e.preventDefault() })
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); if ((e.code === 'KeyE' || e.code === 'Space') && this.bHold) { this.bHold = false; this.releasePending = true } }); addEventListener('blur', () => this.reset()); this.adopt(); addEventListener('contextmenu', (e) => e.preventDefault())
+    addEventListener('keydown', (e) => { if (this.frozen || e.repeat) return; const k = e.code; this.keys.add(k); const m: Record<string, string> = { KeyE: 'act', KeyF: 'act2', KeyC: 'crouch', ControlLeft: 'crouch', KeyT: 'tic', KeyQ: 'fog', Escape: 'pause', KeyG: 'drop', Space: 'act' }; if (m[k]) this.fire(m[k]); if (k === 'Tab') e.preventDefault() })
+    addEventListener('keyup', (e) => { if (this.keys.delete(e.code) && (e.code === 'KeyE' || e.code === 'Space') && !this.holding) this.releasePending = true }); addEventListener('blur', () => this.reset()); this.adopt(); addEventListener('contextmenu', (e) => e.preventDefault())
     document.addEventListener('mousemove', (e) => { if (!this.frozen && document.pointerLockElement) { this.lx += e.movementX * 0.7; this.ly += e.movementY * 0.7; this.swiped(e.movementX, e.movementY) } })
     document.addEventListener('mousedown', (e) => { if (!this.frozen && document.pointerLockElement) { if (e.button === 0) this.kSpray = true; if (e.button === 2) this.fire('fog') } }); document.addEventListener('mouseup', () => (this.kSpray = false))
   }
@@ -67,7 +67,7 @@ export class Input {
     })
     b.addEventListener('pointerdown', (e) => { if (this.frozen) return; e.stopPropagation(); e.preventDefault(); const id = e.pointerId; /* 同一顆鈕壓上第二根手指不算再按一次；全部放開才算放開 */ for (const k of [...ids.keys()]) if (k === id || !this.born.has(k)) ids.delete(k); const first = !ids.size; ids.set(id, [e.clientX, e.clientY]); this.mine.add(id); try { b.setPointerCapture(id) } catch { /* 合成事件 */ } b.classList.add('on'); if (first) { this.fire(name); grip(e.timeStamp) } })
     b.addEventListener('pointermove', (e) => { const p = ids.get(e.pointerId); if (this.frozen || !p || !o.aim) return; if (o.hold === 'spray') this.aimed += Math.hypot(e.clientX - p[0], e.clientY - p[1]); this.addLook(e.clientX - p[0], e.clientY - p[1]); p[0] = e.clientX; p[1] = e.clientY })
-    const up = (e: PointerEvent) => { if (!ids.delete(e.pointerId) || ids.size) return; b.classList.remove('on'); if (o.hold === 'spray') { this.bSpray = false; /* 被系統打斷的不算「點一下」 */ if (e.type === 'pointerup' && e.timeStamp - this.sprayT < 500) this.burst = 0.7 } if (o.hold === 'act') { this.bHold = false; this.releasePending = e.type === 'pointerup' } }
+    const up = (e: PointerEvent) => { if (!ids.delete(e.pointerId) || ids.size) return; b.classList.remove('on'); if (o.hold === 'spray') { this.bSpray = false; /* 被系統打斷的不算「點一下」 */ if (e.type === 'pointerup' && e.timeStamp - this.sprayT < 500) this.burst = 0.7 } if (o.hold === 'act') { this.bHold = false; this.releasePending = !this.holding && e.type === 'pointerup' } }
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up)
   }
   onButton?: (selector: string) => void
@@ -103,13 +103,16 @@ export class Input {
     if (e.pointerId === this.stick) { this.drag(e.clientX, e.clientY); return }
     const p = this.look.get(e.pointerId); if (p) { this.addLook(e.clientX - p[0], e.clientY - p[1]); p[0] = e.clientX; p[1] = e.clientY }
   }
-  private drag(x: number, y: number) { let dx = x - this.ox, dy = y - this.oy; const l = Math.hypot(dx, dy), R = 52; if (l > R) { dx *= R / l; dy *= R / l } this.knob.style.transform = `translate(${dx}px,${dy}px)`; const d = Math.min(1, l / R), k = d < 0.14 ? 0 : (d - 0.14) / 0.86 / Math.max(d, 0.01); this.tx = (dx / R) * k; this.ty = (dy / R) * k }
+  private drag(x: number, y: number) { let dx = x - this.ox, dy = y - this.oy; const l = Math.hypot(dx, dy), R = 52; if (l > R) { dx *= R / l; dy *= R / l } // 觸控仍推滿 52px，圓鈕半徑 27px，留在 62px 底圈內。
+    const scale = 35 / R
+    this.knob.style.transform = `translate(${dx*scale}px,${dy*scale}px)`; const d = Math.min(1, l / R), k = d < 0.14 ? 0 : (d - 0.14) / 0.86 / Math.max(d, 0.01); this.tx = (dx / R) * k; this.ty = (dy / R) * k }
   private tx = 0; private ty = 0
   private up(e: PointerEvent) { const q = this.downs.get(e.pointerId); if (q) { this.downs.delete(e.pointerId); if (e.type === 'pointerup' && e.timeStamp - q[2] < 280 && Math.hypot(e.clientX - q[0], e.clientY - q[1]) < 12) { this.taps.push({id:e.pointerId,at:[e.clientX,e.clientY],pin:this.pending.get(e.pointerId)}) } this.pending.delete(e.pointerId) } if (e.pointerId === this.stick) { this.stick = -1; this.tx = this.ty = 0; this.knob.style.transform = ''; this.ring.classList.remove('on'); this.home() } this.look.delete(e.pointerId) }
+  private get holding() { return this.bHold || this.keys.has('KeyE') || this.keys.has('Space') }
   poll(dt: number) {
-    this.released=this.releasePending; this.releasePending=false
+    this.released=this.releasePending && !this.holding; this.releasePending=false
     const k = this.keys, h = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0), v = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0), l = Math.hypot(h, v) || 1
-    this.mx = this.tx || h / l; this.my = this.ty || v / l; this.burst = Math.max(0, this.burst - dt); this.spray = this.bSpray || this.kSpray || this.burst > 0 || k.has('KeyR'); this.hold = this.bHold; this.moved += Math.hypot(this.mx, this.my) * dt
+    this.mx = this.tx || h / l; this.my = this.ty || v / l; this.burst = Math.max(0, this.burst - dt); this.spray = this.bSpray || this.kSpray || this.burst > 0 || k.has('KeyR'); this.hold = this.holding; this.moved += Math.hypot(this.mx, this.my) * dt
   }
   private delta = [0, 0]
   look2() { const r = this.delta; r[0] = this.lx * this.sens; r[1] = this.ly * this.sens; this.lx = this.ly = 0; return r }

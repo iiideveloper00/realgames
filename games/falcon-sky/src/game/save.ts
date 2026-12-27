@@ -1,3 +1,4 @@
+import { planFor } from './daily'
 import { MISSIONS } from './missions'
 import type { SeasonK } from '../world/atmos'
 
@@ -6,7 +7,7 @@ export const KEY = 'falcon-sky-2', LEGACY = 'falcon-sky-1', LAB = 'falcon-sky-la
 export interface Save {
   v: number; mission: number; stage: number; best: number; prey: number; dist: number; done: boolean; invert: boolean; quality: number; /** 省電：30 格、低解析度 */ eco: boolean; music: number; sfx: number; /** 暫停頁那條總音量 */ vol: number; tips: number
   pts: number; days: number; today: { k: string; bits: number; best: number; n: number; p?: number; /** 今天第一次打開時，主線走到哪裡 */ m?: number }; /** 前幾天的完整紀錄：日期調回去時，題目和星星要對得上 */ dates?: Record<string, Save['today']>; hist: Record<string, number>; stars: number[]; fam: { n: number; y: number }[]; fe: number; cnt: Record<string, number>; trait: number; top: number
-  /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; delivery?: number; fed?: boolean; st?: Record<string, number> }
+  /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; delivery?: number; fed?: boolean | null; st?: Record<string, number> }
 }
 export const freshSave = (): Save => ({ v: 2, mission: 0, stage: 0, best: 0, prey: 0, dist: 0, done: false, invert: false, quality: -1, eco: false, music: .7, sfx: 1, vol: 1, tips: 0, pts: 0, days: 0, today: { k: '', bits: 0, best: 0, n: 0 }, hist: {}, stars: [], fam: [], fe: 0, cnt: {}, trait: 0, top: 0 })
 // ---------- 學會的動作：第一次出現時，一定等玩家自己做過 ----------
@@ -21,8 +22,14 @@ export function parseSave(raw: string | null, legacy = false): Save {
   const s: Save = { ...f, ...o, today: { ...f.today, ...o.today }, hist: { ...o.hist }, cnt: { ...o.cnt }, stars: Array.isArray(o.stars) ? o.stars : [], fam: Array.isArray(o.fam) ? o.fam : [], v: 2 }
   for (const k of ['mission', 'stage', 'best', 'prey', 'dist', 'pts', 'days', 'fe', 'trait', 'top', 'tips', 'vol'] as const) if (!Number.isFinite(s[k])) s[k] = f[k]
   s.dates = Object.fromEntries(Object.entries(o.dates ?? {}).filter((e: any) => e[1] && Number.isFinite(e[1].bits) && Number.isFinite(e[1].n)).map((e: any) => [e[0], { ...f.today, ...e[1], k: e[0] }]))
-  // -1 槽捕獲時已計數。-2 槽的 3641033 和 cae51a1 無法辨別，缺欄位依後者在交巢時補發。
-  const a = o.at; s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && a.s > 0 && a.s < a.n ? { i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, delivery: a.delivery || MISSIONS[a.i]?.steps[a.s]?.carry ? 1 : undefined, fed: typeof a.fed === 'boolean' ? a.fed : MISSIONS[a.i]?.steps[a.s]?.carry ? legacy && !a.delivery : undefined, st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number> } : undefined
+  // -1 捕獲時已計數。-2 缺 fed 的兩版無法區分，保留未知，續玩時不重發。
+  const a = o.at
+  s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && Number.isInteger(a.s) &&
+    (a.s > 0 || a.i === 13 && a.s === 0) && a.s < a.n ? {
+      i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, delivery: a.delivery ? 1 : undefined,
+      fed: typeof a.fed === 'boolean' ? a.fed : MISSIONS[a.i]?.steps[a.s]?.carry ? (legacy ? true : null) : undefined,
+      st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number>
+    } : undefined
   if (raw && !o.v && s.mission > 0) {
     for (let i = 0; i < Math.min(s.mission, 4); i++) s.stars[i] = 1
     if (s.prey) s.cnt.pigeon = s.prey; if (s.done) { s.mission = Math.max(s.mission, 4); s.stage = Math.max(s.stage, 4); s.fam = [0, 1, 2].map(n => ({ n, y: 0 })); s.cnt.eagle = 3 }
@@ -31,13 +38,27 @@ export function parseSave(raw: string | null, legacy = false): Save {
   return s
 }
 
+// 同一天的兩種獵物輪替共用獎勵，比對初次出題的組合、挑戰順序和門檻。
+function samePlan(x: Save['today'], y: Save['today']) {
+  if (x.k !== y.k || !Number.isFinite(x.p) || !Number.isFinite(y.p)) return false
+  if (x.p === y.p && x.m === y.m) return true
+  const date = new Date(x.k + 'T12:00:00')
+  if (!Number.isFinite(date.getTime())) return false
+  const a = planFor(date, x.p!, 0, x.m), b = planFor(date, y.p!, 0, y.m)
+  return a.a === b.a && a.b === b.b && a.goals.every((g,i) => g.id === b.goals[i].id && g.v === b.goals[i].v)
+}
+
 /** 新槽有效後以它為準。舊分頁的點數或章節不能覆蓋新版檢查點、教學及每日紀錄。 */
 export function pickSave(now: string | null, old: string | null) {
   if (!old) return now
   const b = parseSave(old, true)
   try { if (!now || !Number.isFinite(JSON.parse(now)?.mission)) return JSON.stringify(b) } catch { return JSON.stringify(b) }
   const a = parseSave(now)
-  if (a.at || !Number.isInteger(b.mission) || b.mission <= a.mission || b.mission > MISSIONS.length) return now
+  if (!Number.isInteger(b.mission) || b.mission < 0 || b.mission > MISSIONS.length) return now
+  const steps = MISSIONS[b.mission]?.steps
+  const at = b.at && steps?.length === b.at.n && steps[b.at.s] ? b.at : undefined
+  const advance = !a.at && (b.mission > a.mission || b.mission === a.mission && !!at)
+  if (!advance && !b.today.k && !Object.keys(b.hist).length && !Object.keys(b.dates!).length) return now
   // 各自扣掉另一邊已有的獎勵，再比較兩份完整進度，不重加共同的底分。
   const extra = (x: number, y: number) => {
     const bits = x & ~y
@@ -49,29 +70,32 @@ export function pickSave(now: string | null, old: string | null) {
   }
   const days = (s: Save) => ({ ...s.dates, ...(s.today.k ? { [s.today.k]: s.today } : {}) })
   const ad = days(a), bd = days(b)
-  let daysA = 0, daysB = 0, dailyA = 0, dailyB = 0
+  let countA = 0, countB = 0, daysB = 0, dailyA = 0, dailyB = 0
   for (const k of new Set([...Object.keys(a.hist), ...Object.keys(b.hist), ...Object.keys(ad), ...Object.keys(bd)])) {
     const x = ad[k], y = bd[k], ax = a.hist[k] | x?.bits, by = b.hist[k] | y?.bits
-    if (x && y && x.p === y.p && x.m === y.m) {
+    if (x && y && samePlan(x, y)) {
       x.bits |= y.bits; x.best = Math.max(x.best, y.best); x.n = Math.max(x.n, y.n)
     } else if (!x && y) (a.dates ??= {})[k] = y
     // 題目不同時只合併領獎遮罩，不把別題的星星畫在本題上。
     if (ax || by) a.hist[k] = ax | by
     dailyA += extra(ax, by); dailyB += extra(by, ax)
-    if (ax && !by) daysA++
+    if (ax) countA++
+    if (by) countB++
     if (by && !ax) daysB++
   }
   // 日期只存六十天，不能從缺少的日期推斷另一份一定沒有領過。
-  if (Object.keys(a.hist).length <= 60 && a.days + daysB === b.days + daysA) {
+  const complete = countA === a.days && countB === b.days
+  if (complete) {
     a.days += daysB; fromA += dailyA; fromB += dailyB
   }
   for (const records of [a.dates!, a.hist]) {
     const keys = Object.keys(records).sort()
     while (keys.length > 60) delete records[keys.shift()!]
   }
+  // 進行中的新版檢查點優先。僅接回可核對的每日獎勵，不採用舊頁的主線或總分。
+  if (!advance) { if (complete && dailyB) grow(a, dailyB); return JSON.stringify(a) }
   for (const k of ['mission', 'stage', 'prey', 'best', 'dist', 'top', 'days'] as const) a[k] = Math.max(a[k], b[k])
-  const steps = MISSIONS[b.mission]?.steps
-  if (b.at && steps?.length === b.at.n && steps[b.at.s]?.cp) a.at = b.at
+  if (at) a.at = at // 舊版可能存到兩個檢查點中間，由 Sim.resume 回退並校正時間。
   a.done ||= b.done; a.fe |= b.fe
   if (b.fam.length > a.fam.length) a.fam.push(...b.fam.slice(a.fam.length))
   const total = Math.max(a.pts + fromB, b.pts + fromA)

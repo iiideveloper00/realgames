@@ -138,7 +138,7 @@ const headTo = (s: Sim, x: number, y: number, z: number, dx: number, dz: number,
 // 追風計時：每道風有七秒，錯過只重來這一道。章節進度和失手數沿用檢查點。
 const crosswind = (bank: number): Step => ({
   id: 'crosswind', bank, cp: true, text: bank > 0 ? '向右壓翼' : '向左壓翼',
-  marker: s => s.windMark(bank), bar: s => s.gateTime / 7,
+  marker: s => s.windMark(bank), bar: s => s.acc / .55,
   run: (s, dt) => s.bankTurn(bank, dt),
 })
 const climbTo = 290
@@ -176,7 +176,7 @@ export const MISSIONS: Mission[] = [
   { name: '燈海', look: 4, sub: '城市的光，困住了夜裡趕路的鳥', mood: 'night', season: 'autumn', reward: '天亮了', rewardSub: '', easy: .75, par: 220, place: 1, home: HOMES.crown, reach: 3400, wander: 26, goals: [G.save(20), G.quick(4)], start: s => { s.gather = 0; headTo(s, -60, 285, 2060, .1, 1); s.murmur.trap(s.falcon); s.kids.spawn(3, s.falcon.pos) }, steps: beam() },
   { name: '山谷接力', look: 4, sub: '帶孩子重返山谷', mood: 'warm', season: 'autumn', reward: '全家到齊', rewardSub: '', easy: .75, par: 270, goals: [G.clean(4), G.quick(5)], start: s => { meetRunner(s, -62, 846, 20); s.kids.spawn(2, s.falcon.pos) }, steps: [...chase(20), ...teach(true), ...hunt('duck', 3), toNest('帶獵物回巢')] },
   { name: '追風計時', look: 4, sub: '迎著風轉彎', mood: 'day', season: 'spring', reward: '風中穿梭', easy: .8, par: 90,
-    goals: [G.first(), G.quick(1)], start: s => headTo(s, s.nest.x - 330, 400, s.nest.z + 420, .12, -1),
+    goals: [{ ...G.first(), icon: 'quill', text: '失手 0 次' }, G.quick(1)], start: s => headTo(s, s.nest.x - 330, 400, s.nest.z + 420, .12, -1),
     steps: [1, -1, 1, -1, 1, -1].map(crosswind).concat(toNest('飛回巢', false)) },
 ]
 export const FREEM: Mission = {

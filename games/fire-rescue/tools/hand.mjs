@@ -77,7 +77,11 @@ export function play(M, how = 'follow', o = {}) {
   let n = 0, wait = 0, held = 0; while (!res && G.t < max) {
     if (how === 'idle' || how === 'push') { sec(0.5); continue }
     if (!D) { /* 會了的人看標記就知道下一步，不必等手出來。倒數撤離的時候不准作弊：手要自己出來 */ if (how !== 'slow' && !o.honest && !G.evac && (wait += 0.1) > 0.8) coach.idle = 9; sec(0.1); continue } wait = 0; const d = D; sec(how === 'slow' ? (o.reaction ?? 2.2) : 0.9); if (!D || D.id !== d.id || res) continue; const e = D, v = e.v ?? [0, 0], bad = o.mistakes ? (++n >= o.mistakes && (n-o.mistakes)%7 === 0) : how === 'clumsy' && ++n % 3 === 0; log.push([+G.t.toFixed(1), e.id + (bad ? "✗" : ""), at(), (G.p?.yaw ?? G.yaw).toFixed(2), v.map(Math.round).join("/"), hud.suggest()?.icon ?? "-", (hud.suggest()?.wx ?? 0).toFixed(1) + "," + (hud.suggest()?.wz ?? 0).toFixed(1), "熱" + (G.p?.heat ?? G.heat ?? 0).toFixed(2) + "火" + (G.w?.sim.totalBurn?.() ?? 0).toFixed(0)])
-    if (G.pipes) { G.turnPipe(Number(e.at.match(/p(\d+)\]/)[1])); continue }
+    if (G.pipes) {
+      const target=Number(e.at.match(/p(\d+)\]/)[1])
+      G.turnPipe(bad ? target%3===2 ? target-1 : target+1 : target)
+      continue
+    }
     const stick = /^(mv|mvt|back)$/.test(e.id), wrong = bad && o.mistakes
     if (e.kind !== 'lift') down(wrong && !stick && e.id !== 'lk' ? '.spray' : e.at,e.id)
     if (wrong) {

@@ -60,7 +60,7 @@ export interface Pad { p: Vector3; r: number; halfWidth?: number; name: string; 
 /** 會走動的配角 */
 export interface Npc { /** 動作錯開 */ ph?: number; h: Human; p: Vector3; yaw: number; to: (() => Vector3 | null) | null; speed: number; done: (() => void) | null; site: number; idle: Pose }
 export interface Patient { name: string; hp: number; vf: boolean; steady: number; need: number; shocks: number; t: number; beat: number }
-export interface Action { label: string; icon: 'water' | 'raft' | 'lamp'; ready: () => boolean; fn: () => void }
+export interface Action { label: string; icon: 'water' | 'raft' | 'lamp'; ready: () => boolean; fn: () => void; miss?: () => void }
 export interface Rec { r: string; w: string }
 interface Snap { aboard: number; total: number; names: Rec[]; score: number; fuel: number; t: number; lost: number; smooth: number; hoists: number; rough: number; hp: number; /** 病患送到時的狀態、連續平穩吊掛、上一個現場（舊的續飛紀錄沒有） */ vitals?: number; chain?: number; /** 貼壁打滑幾次 */ slips?: number; from?: [number, number] }
 export interface Chart { lkp: Vector3; cur: Vector3; mins: number; r: number }
@@ -147,7 +147,16 @@ export class Game {
   take(name: string, dummy = false) { this.aboard++; this.takeT = this.time; if (!dummy) this.names.push({ r: name, w: this.place_ }); this.score += 300 }
   /** 這個人已經救上來了（重試時名單會留著，不能再放一個出來） */ saved(nm: string) { return this.names.some((q) => q.r === nm) }
   setAction(a: Action | null) { this.action = a; this.hud.action(a) }
-  /** 情境動作：放水、投筏、回應燈號 */ act(mine = false) { const a = this.action; if (this.mode !== 'play' || this.held || this.hud.mapOn || this.blind || this.deadT >= 0 || !a?.ready()) return false; if (mine && a.icon === 'lamp') this.hud.les.got('lamp'); this.mineAct = mine; this.wetT = 0; a.fn(); this.snd.click(); return true }
+  /** 情境動作：放水、投筏、回應燈號 */
+  act(mine = false) {
+    const a = this.action
+    if (this.mode !== 'play' || this.held || this.hud.mapOn || this.blind || this.deadT >= 0 || !a) return false
+    if (!a.ready()) { if (mine) a.miss?.(); return false }
+    this.mineAct = mine; this.wetT = 0; a.fn()
+    // 手動回應當下就推進到續飛點或結算，學習與救援只存一次。逾時援助已在 advance 內。
+    if (mine && a.icon === 'lamp') { this.hud.les.got('lamp', false); this.advance() }
+    this.snd.click(); return true
+  }
   /** 這一次是玩家自己按的 */ private mineAct = false; /** 這一桶淋到火多久 */ private wetT = 0
   bucket(on: boolean) { this.pail = on; if (this.winch.out) this.winch.setOut(false, this.hoistW); this.winch.kind = on ? 'bucket' : 'man'; if (on) this.setAction({ label: '放水', icon: 'water', ready: () => this.winch.out && this.winch.water > (this.soft ? 0.5 : 0.08) && !this.winch.dumping, fn: () => { this.winch.dumping = true; this.snd.splash(1) } }); else this.setAction(null); this.hud.toggles(this) }
   raftDrop(on: boolean) { if (on) { if (this.input.winch > 0) this.hud.cancelLower(); if (this.input.auto > 0) this.input.auto = 0 } this.setAction(on ? { label: '投筏', icon: 'raft', ready: () => !this.rafts.length && this.fl.pos.y < 60, fn: () => this.dropRaft() } : null) }
@@ -203,7 +212,7 @@ export class Game {
     if (this.prepared === m && this.mode === 'title' && !save.done.m1 && this.ride === this.soft) {
       this.prepared = null
       this.hud.leave(); this.hud.launch()
-      this.wasHard = true; this.snd.home = false; this.waves.time = this.previewWave
+      this.wasHard = true; this.snd.home = false
       this.flown(m); this.mode = 'play'; this.input.enabled = true
       this.pace.settle(1); this.hud.fade(false)
     } else if (m.key && save.resume?.key === m.key) this.resume(m)
@@ -245,7 +254,11 @@ export class Game {
     for (const f of this.flares) o.lampAt(f.p.x, f.p.y, f.p.z, 60, 1500 * f.h.i * k, 420 * f.h.i * k, 200 * f.h.i * k); if (ga && d < 900) o.lampAt(ga.x, Math.max(4, ga.y + 2), ga.z, 30, 620 * k, 380 * k, 180 * k)
     for (const s of this.ships) { if (s === (this.farm as Ship) || (s.keep && s !== this.zones.rig) || hdist(s.pos, this.fl.pos) > 1100) continue; const q = s.keep || s.spec.L > 100 ? 5200 : s.spec.L > 10 ? 1700 : 0; if (q) o.lampAt(s.pos.x, s.pos.y + (s.keep ? RIG.deck + 8 : s.spec.L > 100 ? 26 : 9), s.pos.z, 260, q * k, q * 0.82 * k, q * 0.56 * k) }
   }
-  flare(at: Vector3) { this.flares.push({ p: V(at.x, this.waves.height(at.x, at.z) + 1.5, at.z), v: V(this.env.wind.x * 0.2, 46, this.env.wind.z * 0.2), t: 0, h: this.fx.addHalo([1, 0.16, 0.05], 5, 3.5, 0.012) }); this.snd.flare() }
+  flare(at: Vector3) {
+    const p = V(at.x, this.waves.height(at.x, at.z) + 1.5, at.z), h = this.fx.addHalo([1, 0.16, 0.05], 5, 3.5, 0.012)
+    h.p.copyFrom(p)
+    this.flares.push({ p, v: V(this.env.wind.x * 0.2, 46, this.env.wind.z * 0.2), t: 0, h }); this.snd.flare()
+  }
   shakeBy(k: number) { this.shake = Math.max(this.shake, k) }
   /** 上一個現場的位置（每日出勤用來決定下一個現場） */
   from = V()
@@ -360,21 +373,19 @@ export class Game {
   /** 試飛後保留新玩家第一趟的場景，首頁不推進任務時間。 */
   private prepared: Mission | null = null
   private previewTime = 0
-  private previewWave = 0
   private async rehearse() {
     const m = this.next()
     await this.play(m, false, true)
     if ((window as any).__early && !(m.key && save.resume?.key === m.key)) return true
     if (m.id === 'm1' && !save.tips.flown && !save.log.length) {
       // 保留試飛的船、人、陰影和已初始化的教學。首頁只動鏡頭與旋翼。
-      this.prepared = m; this.previewWave = this.waves.time
+      this.prepared = m
     } else { this.clear(); this.mission = null }
     return false
   }
   private preview(dt: number) {
     this.previewTime += dt
     this.camera(dt, this.previewTime)
-    this.waves.time += dt
     this.heli.update(dt, this.previewTime, false)
     this.ocean.update(this.cam.globalPosition, this.env)
     this.fx.update(dt, this.cam, this.fxState)
@@ -383,8 +394,16 @@ export class Game {
   get canScene() { return this.cp }
   private open() { const r = this.step?.next(); if (!r || r.done) return false; this.cond = r.value as () => boolean; return this.cond === breath }
   private advance() { while (this.step) { if (this.cond && !this.cond()) return; const r = this.step.next(); if (r.done) { this.step = null; this.cond = null; if (this.mode === 'play' && this.deadT < 0 && this.mission) this.win(); return } this.cond = r.value as () => boolean } }
-  private win() { const m = this.mission!; this.mode = 'result'; this.input.enabled = false; this.input.park(); this.input.auto = 0; const t = this.elapsed; if (m.finish) { this.snd.good(); if (this.snd.music) { this.snd.music.mood = 'win'; this.snd.music.intensity = 0.4 } save.stat.flights++; m.finish(this, t); store(); return } save.stat.flights++; if (m.id === 'm13') delete save.signals; logRescue(this.names, m.place); const saved = Math.min(this.aboard, m.total), all = saved >= m.total; let st = 1; if (all) st++; else if (this.soft && saved * 2 >= m.total) st++; if (all && this.soft && m.total > 2) st++; else if (all && this.hp > 65 && this.winch.hp > 60 && t < m.par * 1.25) st++; const first = !save.done[m.id], money = Math.round(m.reward * (0.35 + 0.65 * saved / m.total) * (first ? 1 : 0.6) + (st - 1) * 90 + Math.max(0, (m.par - t) * 0.6)); save.money += money; const o = save.done[m.id]; save.done[m.id] = { stars: Math.max(st, o?.stars ?? 0), best: Math.min(t, o?.best ?? 1e9) }; store(); this.snd.good(); if (this.snd.music) { this.snd.music.mood = 'win'; this.snd.music.intensity = 0.4 } this.hud.result(this, { ok: true, stars: st, money, t, saved, total: m.total }) }
-  fail(why: string) { if (this.soft || this.deadT >= 0 || this.mode !== 'play') return; this.deadT = 0; this.input.enabled = false; this.input.park(); this.input.auto = 0; this.snd.bad(); this.failWhy = why }
+  private win() { const m = this.mission!; this.mode = 'result'; this.input.enabled = false; this.input.park(); this.input.auto = 0; const t = this.elapsed; if (m.finish) { this.snd.good(); if (this.snd.music) { this.snd.music.mood = 'win'; this.snd.music.intensity = 0.4 } save.stat.flights++; m.finish(this, t); store(); return } save.stat.flights++; const assisted = m.id === 'm13' && (save.signals?.assisted || !this.mineAct); if (m.id === 'm13') delete save.signals; logRescue(this.names, m.place); const saved = Math.min(this.aboard, m.total), all = saved >= m.total; let st = 1; if (all) st++; else if (this.soft && saved * 2 >= m.total) st++; if (all && this.soft && m.total > 2) st++; else if (all && this.hp > 65 && this.winch.hp > 60 && t < m.par * 1.25) st++; if (assisted) st = Math.min(st, 2); const first = !save.done[m.id], money = Math.round(m.reward * (0.35 + 0.65 * saved / m.total) * (first ? 1 : 0.6) + (st - 1) * 90 + Math.max(0, (m.par - t) * 0.6)); save.money += money; const o = save.done[m.id]; save.done[m.id] = { stars: Math.max(st, o?.stars ?? 0), best: Math.min(t, o?.best ?? 1e9) }; store(); this.snd.good(); if (this.snd.music) { this.snd.music.mood = 'win'; this.snd.music.intensity = 0.4 } this.hud.result(this, { ok: true, stars: st, money, t, saved, total: m.total }) }
+  fail(why: string) {
+    if (this.soft || this.deadT >= 0 || this.mode !== 'play') return
+    this.deadT = 0; this.input.enabled = false; this.input.park(); this.input.auto = 0; this.snd.bad(); this.failWhy = why
+    if (this.action?.icon === 'lamp') {
+      this.step = null; this.cond = null; this.groups = []; this.op = ''
+      this.action.ready = () => false
+      for (const v of this.victims) v.light(false)
+    }
+  }
   private failWhy = ''; /** 自由巡邏時墜機 */ down = false
   /** 自由巡邏：玩家自己決定收工 */
   endFlight() { if (this.mode === 'pause') { this.hud.pause(false, this); this.mode = 'play'; this.quiet() } if (this.mission?.finish) { this.step = null; this.cond = null; this.win() } }

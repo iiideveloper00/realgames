@@ -27,7 +27,7 @@ import { Crowd } from './world/crowd';
 import { initPhysics } from './world/physics';
 import { makePaint } from './geo/machineMat';
 import { Pace, runFrame } from './core/pace';
-import { inFrames, slow, timed } from './core/util';
+import { entry, inFrames, slow, timed } from './core/util';
 import { tuneShadow } from './core/shadow';
 import { Game } from './game/game';
 
@@ -62,7 +62,7 @@ async function main() {
     game.update(dt); let end = timed('update', t);
     if (game.state !== 'pause') {
       ter.update(dt, game.cam.position, lod); end = timed('terrain', end);
-      move(dt); rain.update(game.cam.position); end = timed('physicsRain', end);
+      const physicsAt = end; move(dt); end = timed('physics', end); rain.update(game.cam.position); end = timed('rain', end); timed('physicsRain', physicsAt);
     }
     simMs = simMs * .95 + (end - t) * .05; scene.render(); timed('render', end);
   };
@@ -145,7 +145,7 @@ async function main() {
   const visible = (m: Mesh) => m.name !== 'pdome';
   await ready(visible); step(98); await draw(); step(99);
   game.warm = () => ready(m => visible(m) && warmed.get(m) !== signature(m), 1200);
-  frame(.016); slim(); open = true; live = game; if (outer) game.freeze(true); step(100); if ((window as any).__tap) { await game.thawed(); const id = (document.querySelector('.menu .go') as HTMLElement | null)?.dataset.a; if (id) { hud.on(id, true); for (let i = 0; i < 300 && (game.state === 'title' || game.loading); i++) await nap(20); } } boot.classList.add('off'); setTimeout(() => boot.remove(), 900);
+  frame(.016); slim(); open = true; live = game; if (outer) game.freeze(true); step(100); if ((window as any).__tap) { await game.thawed(); const id = game.bootAction(); if (id) { hud.on(id, true); for (let i = 0; i < 300 && (game.state === 'title' || game.loading); i++) await nap(20); } } boot.classList.add('off'); setTimeout(() => boot.remove(), 900);
   window.addEventListener('blur', () => { hud.drop(); inp.onCancelPoint?.(); });
   const away = () => { hud.drop(); if (game.state === 'play' || game.state === 'free') game.pause(); else game.flush(); snd.suspend(); }; window.addEventListener('pagehide', away); /* 別的分頁剛存過新進度：回到這一頁就重新載入，不拿舊的蓋掉新的 */ const again = () => { if (!document.hidden && outdated()) location.reload(); }; document.addEventListener('visibilitychange', again); window.addEventListener('focus', again); window.addEventListener('pageshow', () => { if (!document.hidden && !game.frozen) snd.resume(); });
   /* 有些瀏覽器要真的放開手指才肯出聲 */ window.addEventListener('pointerup', () => { if (snd.ctx && snd.ctx.state !== 'running' && !document.hidden && !game.frozen) snd.resume(); }, true);
@@ -153,7 +153,7 @@ async function main() {
   /* 只有 APK 裡才接：這個套件在網頁上也會聽「切到背景」，入口網站的假事件會被它當真，多跳一頁暫停 */ if ((window as any).Capacitor?.isNativePlatform?.()) import('@capacitor/app').then(({ App }) => { App.addListener('backButton', async () => { if (!game.back()) { if (await game.flush()) App.exitApp(); else hud.toast('warn', '未能存檔', true); } }); App.addListener('appStateChange', s => { s.isActive ? snd.resume() : away(); }); App.addListener('pause', away); /* 來電、半遮住的視窗 */ App.addListener('resume', () => { if (!document.hidden) snd.resume(); }); }).catch(() => { });
   window.addEventListener('keydown', e => { if (e.code === 'Escape') game.back(); if (e.code === 'KeyC') hud.on('cam', true); });
   const texMB = () => { let b = 0; for (const t of engine.getLoadedTexturesCache()) { if ((t as any)._bytes) { b += (t as any)._bytes; continue; } const bpp = (t.type === 2 ? 2 : t.type === 1 ? 4 : 1) * (t.format === 6 ? 1 : 4); b += (t.width || 0) * (t.height || 0) * (t.depth || 1) * (t.isCube ? 6 : 1) * bpp * (t.generateMipMaps ? 1.33 : 1); } return b / 1048576; };
-  /* 量測和測試用。外面的程式一碰到遊戲（跳關、機器人、改小鎮、直接拿 game），這個分頁就換到測試存檔，碰不到玩家的進度 */ (window as any).__game = { get key() { return slotKey(); }, get game() { sandbox(); return game; }, slow,
+  /* 量測和測試用。外面的程式一碰到遊戲（跳關、機器人、改小鎮、直接拿 game），這個分頁就換到測試存檔，碰不到玩家的進度 */ (window as any).__game = { get key() { return slotKey(); }, get game() { sandbox(); return game; }, slow, entry,
     get scene() { sandbox(); return scene; }, get engine() { sandbox(); return engine; },
     get world() { sandbox(); return world; }, get ter() { sandbox(); return ter; },
     get apply() { sandbox(); return apply; }, get sky() { sandbox(); return sky; },

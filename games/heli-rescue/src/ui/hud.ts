@@ -34,7 +34,7 @@ const fmt = (s: number) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)
 export class Hud {
   private hotOn(on: boolean) { if (on !== this.hot_) { this.hot_ = on; this.root.classList.toggle('hot', on) } }
-  root: HTMLElement; g!: Game; private q: Record<string, HTMLElement> = {}; private c: Record<string, string> = {}; private radioT = 0; private hintT = 0; private countdown = 0; private acc = 0; private ret!: Reticle; private tape!: CanvasRenderingContext2D; private map!: CanvasRenderingContext2D; private mm!: MiniMap; private near = false; private mv!: Record<'mark' | 'marka' | 'fuel' | 'hp' | 'mhp', Mover>; private ecg!: CanvasRenderingContext2D; private popT = 0; private ecgX = 0; private actOn = false; private menu: HTMLElement; /** 海圖打開時遊戲停住，慢慢看沒關係 */ mapOn = false; private vp = new Matrix(); private pv = new Vector3(); /** 用手指示範操作 */ les!: Lesson; get teachK() { return this.les.k }
+  root: HTMLElement; g!: Game; private q: Record<string, HTMLElement> = {}; private c: Record<string, string> = {}; private radioT = 0; private hintT = 0; private countdown = 0; private acc = 0; private ret!: Reticle; private tape!: CanvasRenderingContext2D; private map!: CanvasRenderingContext2D; private mm!: MiniMap; private near = false; private mv!: Record<'mark' | 'marka' | 'fuel' | 'hp' | 'mhp', Mover>; private ecg!: CanvasRenderingContext2D; private popT = 0; private ecgX = 0; private menu: HTMLElement; /** 海圖打開時遊戲停住，慢慢看沒關係 */ mapOn = false; private vp = new Matrix(); private pv = new Vector3(); /** 用手指示範操作 */ les!: Lesson; get teachK() { return this.les.k }
   constructor(root: HTMLElement, private input: Input, private snd: Sound) {
     this.root = root
     root.insertAdjacentHTML('beforeend', `<div class="hud" id="hud">
@@ -88,16 +88,39 @@ export class Hud {
   hint(t: string, bad: boolean) { this.set('hint', esc(t)); this.cls('hint', 'show', true); this.cls('hint', 'bad', bad); this.hintT = 1.9 }
   /** 暫停頁和失敗頁的「？」：現在該做的先看，再把其他操作示範一次。點一下看下一個；回到遊戲裡每個操作也會再示範一次。學過的紀錄不動 */
   replay(g: Game, back = () => this.pause(true, g)) {
+    if (g.action?.icon === 'lamp') {
+      // 用暫停中的目標示範熄燈、亮綠燈後再按。關閉時還原實際燈況。
+      const lamp = g.action
+      this.les.again(); this.snd.click(); this.root.classList.add('demo', 'lampDemo')
+      const out = () => {
+        this.leaveDemo = null; this.les.dismiss(); this.root.classList.remove('demo', 'lampDemo')
+        this.actionReady(lamp.ready(), true); back()
+      }
+      this.leaveDemo = out
+      const step = (on: boolean) => {
+        this.actionReady(on, true); this.les.show(on ? 'act' : null)
+        this.open('dm', `<button class="all" data-a="n" aria-label="下一個"></button><div class="pgs"><i class="${on ? '' : 'on'}"></i><i class="${on ? 'on' : ''}"></i></div>`, { n: on ? out : () => step(true) })
+      }
+      step(false); return
+    }
     const op = g.op, W = save.tips.wall || this.les.knows('rwall') ? (['rwall', 'rout'] as Op[]) : [], L = [...new Set([...(op ? [op] : []), 'rfwd', 'lyaw', 'lup', 'ldown', 'release', 'lower', 'raise', ...W, 'look', ...(save.done.m1 ? ['map'] : []), ...(g.chart || g.light ? ['light'] : []), ...(g.irNeed || g.ir ? ['ir'] : []), ...(g.action ? ['act'] : [])] as Op[])]; let i = -1; this.les.again(); this.snd.click(); this.root.classList.add('demo'); const out = () => { this.leaveDemo = null; this.les.dismiss(); this.needT = -1; this.root.classList.remove('demo'); back() }; this.leaveDemo = out
     const next = () => {
       const k = L[++i], w = k === 'lower' || k === 'raise'; this.hotOn(w && g.soft); this.cls('hud', 'nw', !w); this.cls('hud', 'one', w && g.soft); this.cls('hud', 'dn', k === 'lower'); for (const n of ['lower', 'raise']) { this.cls('b-' + n, 'lit', k === n); this.cls('b-' + n, 'no', k !== n) }
       if (!k) return out();
       if (k === 'light' || k === 'ir') this.cls('b-' + k, 'off', false)
-      this.open('dm', `<button class="all" data-a="n" aria-label="下一個"></button><div class="pgs">${L.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>`, { n: next }); this.les.show(k, k === 'lyaw' ? 1 : 0)
+      const turn = k === 'lyaw' ? g.bridgeTurn || (g.goalNow ? g.fl.bearingTo(g.goalNow) : 0) : 0
+      this.open('dm', `<button class="all" data-a="n" aria-label="下一個"></button><div class="pgs">${L.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>`, { n: next }); this.les.show(k, turn)
     }; next()
   }
   /** 情境動作鈕：放水、投筏、回應燈號 */
-  action(a: Action | null) { const b = this.q['b-act']; this.cls('hud', 'action', !!a); if (a) this.les.kind = a.icon; b.style.display = a ? '' : 'none'; if (a) { b.innerHTML = IC[a.icon]; this.les.arm(b); b.setAttribute('aria-label', a.label) } }
+  action(a: Action | null) {
+    const b = this.q['b-act']; this.cls('hud', 'action', !!a); b.style.display = a ? '' : 'none'
+    if (a) { this.les.kind = a.icon; b.innerHTML = IC[a.icon]; this.les.arm(b); b.setAttribute('aria-label', a.label) }
+    this.actionReady(!!a?.ready(), a?.icon === 'lamp')
+  }
+  private actionReady(on: boolean, lamp: boolean) {
+    this.cls('b-act', 'off', !on); this.cls('b-act', 'pulse', on); this.cls('mark', 'signal', on && lamp)
+  }
   /** 做對一步：打勾 */
   tick() { this.pop('✓'); this.popT = 1.1 }
   /** 手機直著拿：只放一個轉手機的圖示，遊戲停住 */ turned = false
@@ -273,32 +296,35 @@ export class Hud {
   update(dt: number, g: Game, agl: number) {
     this.g = g; this.radioT -= dt; this.hintT -= dt; if (this.radioT < 0) this.cls('radio', 'show', false); if (this.hintT < 0) this.cls('hint', 'show', false); if (g.mode !== 'play') return; const f = g.fl, W = this.W, H = this.H
     this.handoff(g.handoffSeconds)
-    this.popT -= dt; if (this.popT < 0) this.cls('pop', 'show', false); const A = g.action, rdy = !!A?.ready(); if (rdy !== this.actOn) { this.actOn = rdy; this.q['b-act'].classList.toggle('off', !rdy); this.q['b-act'].classList.toggle('pulse', rdy) } this.cls('mark', 'signal', rdy && A?.icon === 'lamp'); if (g.patient || this.k_.vit) this.vitals(dt, g)
+    this.popT -= dt; if (this.popT < 0) this.cls('pop', 'show', false); const A = g.action; this.actionReady(!!A?.ready(), A?.icon === 'lamp'); if (g.patient || this.k_.vit) this.vitals(dt, g)
     this.cls('hoist', 'show', g.winch.out); this.cls('hud', 'retract', A?.icon === 'raft' && g.winch.out)
     if (!g.winch.out) this.k_.ret = 0
     else if (!this.k_.ret && this.ret.size()) { this.k_.ret = 1; this.ret.draw(g) }
     // 目標標記：畫面內貼著目標，畫面外貼邊
     const at = g.closeup ? null : g.goalNow, cam = g.cam; if (at) { cam.getViewMatrix().multiplyToRef(cam.getProjectionMatrix(), this.vp); const m = this.vp.m, x = at.x, y = at.y, z = at.z, w = x * m[3] + y * m[7] + z * m[11] + m[15]; let sx = (x * m[0] + y * m[4] + z * m[8] + m[12]) / w, sy = (x * m[1] + y * m[5] + z * m[9] + m[13]) / w; const off = w < 0 || Math.abs(sx) > 0.90 || sy > 0.78 || sy < (Math.abs(sx) < 0.5 ? -0.88 : -0.78) /* 中間那一段沒有搖桿，標記可以再低一點 */; if (off) { const cf = cam.getWorldMatrix().m, cp = cam.globalPosition, tx = x - cp.x, tz = z - cp.z, side = tx * cf[0] + tz * cf[2], fore = tx * cf[8] + tz * cf[10]; if (g.view !== 'hoist' && (fore < 0 || Math.abs(side) > fore * 0.9)) { sx = side < 0 ? -9 : 9; sy = -0.4 } else if (w < 0) { sx = -sx; sy = -sy } // 不在畫面裡：箭頭指該往左轉還是往右轉
       const k = Math.max(Math.abs(sx) / 0.90, Math.abs(sy) / 0.74); sx /= k; sy /= k; const l = Math.hypot(sy * H, sx * W) || 1; this.mv.marka.at(sx * W / l * 36, -sy * H / l * 36, Math.atan2(-sy * H, sx * W)) } const d = Math.hypot(at.x - f.pos.x, at.z - f.pos.z); let px = (sx * 0.5 + 0.5) * W, py = (0.5 - sy * 0.5) * H; if (off) { px = Math.min(W - 118 - this.sr, Math.max(70 + this.sl, px)); py = Math.min(H - (px < 230 + this.sl || px > W - 230 - this.sr ? 186 : 150) /* 搖桿上面多讓一點，距離字才不會壓到 */, Math.max(70, py)); if (px > W - 215 - this.sr && py < 165) py = 165 } else if (px > W - 206 - this.sr && py < 196) { if (px - (W - 206 - this.sr) < 196 - py) px = W - 206 - this.sr; else py = 196 } if ((g.ir || g.ride) && !off) py -= g.ir ? 64 : 48; /* 熱像：標記移到上面，別蓋住發亮的人 */ const right = W - 14 - this.sr, left = 14 + this.sl, bottom = H - this.bottomInset
-      const compact = W <= 465 && (g.winch.out || A?.icon === 'lamp')
-      let moved = false
+      const narrow = W <= 465, compact = (narrow && g.winch.out) || (A?.icon === 'lamp' && (narrow || bottom - this.topInset < 272))
+      const targetX = (sx * 0.5 + 0.5) * W, targetY = (0.5 - sy * 0.5) * H
       if (compact) {
-        const x = (sx * 0.5 + 0.5) * W, y = (0.5 - sy * 0.5) * H
-        px = clamp(x, left + 30, right - 30); py = clamp(y, this.topInset + 30, bottom - 30)
-        if (px > right - 150 && py < this.topInset + 90) px = right - 150
+        px = clamp(targetX, left + 30, right - 30); py = clamp(targetY, this.topInset + 30, bottom - 30)
+        const mapLeft = right - (narrow ? 150 : 196)
+        if (px > mapLeft && py < this.topInset + (narrow ? 90 : 136)) px = mapLeft
         const clearance = A?.icon === 'lamp' || (g.soft && g.winchFull) ? 94 : 150
-        if (Math.abs(px - W / 2) < 58 && py > bottom - clearance) {
-          if (H < 250) py = this.topInset + 30
-          else px = W / 2 + (px < W / 2 ? -58 : 58)
+        const buttonX = narrow ? W / 2 : left + 182
+        if (Math.abs(px - buttonX) < 58 && py > bottom - clearance) {
+          if (H < 250 && g.winch.out) py = this.topInset + 30
+          else px = buttonX + (px < buttonX ? -58 : 58)
         }
         if (g.winch.out) {
           px = this.ret.avoid(px, py, left + 30, right - 120, this.topInset, bottom - 30, true)
           py = this.ret.markY
-        }
-        moved = !off && Math.hypot(x - px, y - py) > 2
-        if (moved) {
-          const a = Math.atan2(y - py, x - px)
-          this.mv.marka.at(Math.cos(a) * 36, Math.sin(a) * 36, a)
+          // 儀表右側也可能有探照燈、熱像和海圖。沿用 CSS 的按鈕位置，不逐格量版面。
+          const ir = !this.q['b-ir'].classList.contains('off')
+          const light = (W <= 355 || H <= 260) && !this.q['b-light'].classList.contains('off')
+          const occupied = light && ir ? 236 : light || ir ? 178 : 120
+          if (py < this.topInset + 86 && px > right - occupied - 30) {
+            px = Math.min(right - 30, W / 2 + 60); py = this.topInset + 86
+          }
         }
       } else {
         px = clamp(px, left + 48, right - 48); py = clamp(py, this.topInset + 42, bottom - 44)
@@ -311,6 +337,11 @@ export class Hud {
           px = this.ret.avoid(px, py, left + 56, right - 230, this.topInset + 56, bottom - clear, false)
           py = this.ret.markY
         }
+      }
+      const moved = !off && Math.hypot(targetX - px, targetY - py) > 2
+      if (moved) {
+        const a = Math.atan2(targetY - py, targetX - px)
+        this.mv.marka.at(Math.cos(a) * 36, Math.sin(a) * 36, a)
       }
       this.mv.mark.at(px, py, 0, compact ? 0.55 : 1); /* 貼邊時讓開右邊的按鈕、小地圖和兩個搖桿 */ const mk = px > W - 235 - this.sr && py > 105 && py < 225; if (mk !== this.mk) { this.mk = mk; this.q.hud.classList.toggle('mk', mk) } this.cls('mark', 'off', off || moved); this.cls('mark', 'close', d < 22 && g.winch.out); this.cls('mark', 'show', true); const dm = d > 12 && !g.ride ? Math.round(d) : -1; if (this.k_.dm !== dm) { this.k_.dm = dm; this.set('markd', dm < 0 ? '' : dm + ' m') } } else { this.cls('mark', 'show', false); if (this.mk) { this.mk = false; this.q.hud.classList.remove('mk') } }
     this.cls('mark', 'big', g.coachLv > 1); const op = g.op, wn = g.winch, rid = wn.riders.length > 0; this.needT = g.winchNeed || op === 'lower' || op === 'raise' ? 1.5 : Math.min(this.needT - dt, wn.out ? 9 : 0.12); this.cls('hud', 'nw', this.needT < 0); { const hot = g.soft && this.needT >= 0, up = hot && wn.out && (g.winchFull || g.goalText === '收回來'), dn = hot && !wn.out; this.hotOn(hot); this.cls('hud', 'one', up || dn); this.cls('hud', 'dn', dn) } /* 收放索用到時變大、靠近右拇指，但不蓋住搖桿；只有一顆能按就只放一顆 */ this.cls('b-lower', 'lit', op === 'lower'); this.cls('b-raise', 'lit', op === 'raise'); this.cls('b-lower', 'no', g.winchFull || wn.L > wn.cap - 0.1); this.cls('b-raise', 'no', !wn.out || (!op && !rid)); this.les.update(dt, g); this.cls('aid', 'show', (g.aid || this.les.assisted > 0) && !g.closeup)

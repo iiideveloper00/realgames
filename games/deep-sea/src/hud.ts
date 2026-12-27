@@ -53,6 +53,8 @@ export class Hud {
       const lamp = this.btn.lamp.getBoundingClientRect()
       // 矮螢幕的展翼鍵在燈鍵左邊，即使尚未解鎖也保留這一格。
       right = top + 46 > lamp.top ? lamp.left - 76 : VP.w - 10
+      // 兩側安全區都很寬時，緊鄰壓載桿，右端到展翼鍵左緣。
+      if (right - left < 74) { left -= 6; right = left + 74 }
     }
     const width = Math.min(w, Math.max(1, right - left))
     this.obj.style.top = below ? top + 'px' : ''
@@ -75,19 +77,21 @@ export class Hud {
   }
   placeMarker(q: { x: number; y: number; edge?: number | null; tx?: number; ty?: number }) {
     if (q.tx !== undefined) q.tx = q.ty = undefined
-    if (this.fits(q.x, q.y, 0, 0, 47)) return
+    const stick = this.stickBounds()
+    if (this.fits(q.x, q.y, 0, 0, 47, 47, 47, 47, stick)) return
     const move = (x: number, y: number) => {
-      if (!this.fits(x, y, 0, 0, 47)) return false
+      if (!this.fits(x, y, 0, 0, 47, 47, 47, 47, stick)) return false
       if (q.edge === null) { q.tx = q.x; q.ty = q.y }
       q.x = x; q.y = y; return true
     }
     for (let i = 1; i <= 16; i++)
       if (move(q.x + (VP.w / 2 - q.x) * i / 16, q.y + (VP.h / 2 - q.y) * i / 16)) return
-    for (let x = VP.w / 2; x >= 100; x -= 8)
-      for (let y = 48; y <= VP.h - 47; y += 8) if (move(x, y)) return
+    for (let d = 0; d <= VP.w / 2 - 47; d += 8)
+      for (let y = 48; y <= VP.h - 47; y += 8)
+        if (move(VP.w / 2 - d, y) || move(VP.w / 2 + d, y)) return
+    for (const b of this.bounds()) if (move(b.right + 47, 48)) return
   }
-  private steerAt(dir: number): { x: number; y: number; dx: number; dy: number; side: boolean; n: number } | null {
-    const w = VP.w, h = VP.h
+  private stickBounds() {
     if (this.stickMoved || !this.steerStick) {
       const k = this.sk
       if (!k.on) {
@@ -98,8 +102,13 @@ export class Hud {
         this.steerStick = { left: k.x-r, right: k.x+r, top: k.y-r, bottom: k.y+r }
       }
       this.stickMoved = false
+      this.steerBounds = null
     }
-    const stick = this.steerStick, margin = Math.max(15, Math.ceil(24 * Math.abs(Math.cos(dir))))
+    return this.steerStick
+  }
+  private steerAt(dir: number): { x: number; y: number; dx: number; dy: number; side: boolean; n: number } | null {
+    const w = VP.w, h = VP.h
+    const stick = this.stickBounds(), margin = Math.max(15, Math.ceil(24 * Math.abs(Math.cos(dir))))
     // 手指從指尖往右下延伸，窄處可改從左邊指過來。箭頭半寬 22，含描邊留 24。
     for (const n of [96, 72, 48, 36]) for (const side of [false, true]) {
       const dx = Math.round(Math.sin(dir) * n), dy = Math.round(-Math.cos(dir) * n)
@@ -122,7 +131,7 @@ export class Hud {
     for (const [k, c] of [['o2', '#7cc8ff'], ['pw', '#ffcf5c'], ['hull', '#84e39a']]) { const r = el('div', 'ring', `<svg viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="17"/><circle class="fg" cx="20" cy="20" r="17" stroke-dasharray="106.800"/>${ringIc[k]}</svg><span></span>`); r.style.setProperty('--k', c); this.rings[k] = r; bars.append(r) }
     const tr = el('div', 'tr'); const b = (k: Act, c: string, ic: string, l = '') => { const e = el('button', c, ic); e.setAttribute('aria-label', l || k); this.btn[k] = e; return e }
     tr.append(b('cam', 'ib', IC.cam), b('pause', 'ib', IC.pause)); b('map', 'mini', '<div class="mm"></div><span></span>').setAttribute('aria-label', '海圖'); this.hud.append(this.zone, this.red, g, this.obj, this.stick, this.lever, b('scan', 'act scan', IC.scan + S('<path d="M6 6l12 12M18 6L6 18"/>').replace('<svg', '<svg class="x"'), '掃描'), b('sonar', 'act sonar', IC.sonar, '聲納'), b('lamp', 'act lampb', IC.lamp, '燈'), b('film', 'act filmb', IC.film, '攝影'), b('arm', 'act armb hot', IC.arm, '機械臂'), b('use', 'act armb hot', IC.jet, '水刀'), b('drop', 'act drop', IC.drop + '<svg class="pg" viewBox="0 0 100 100" style="stroke-width:4"><circle cx="50" cy="50" r="47" stroke-dasharray="295.300" stroke-dashoffset="295.300"/></svg>', '按住'), tr, this.btn.map)
-    for (let i = 0; i < 14; i++) { const m = el('div', 'mk', '<svg viewBox="0 0 24 24"></svg><span></span>'); m.hidden = true; this.mks.push(m); this.hud.append(m) }
+    for (let i = 0; i < 14; i++) { const m = el('div', 'mk', '<svg viewBox="0 0 24 24"></svg><i></i><span></span>'); m.hidden = true; this.mks.push(m); this.hud.append(m) }
     this.ret.innerHTML = '<svg viewBox="0 0 100 100"><path d="M2 22V2h20M78 2h20v20M98 78v20H78M22 98H2V78"/><path class="p" d="M2 98h96" stroke="#ffb648" stroke-width="5" stroke-dasharray="96" stroke-dashoffset="96"/></svg><div class="nm"></div>'; this.ret.hidden = true
     this.vf.innerHTML = '<svg class="fr" viewBox="0 0 160 90" preserveAspectRatio="none"><path d="M2 20V2h22M136 2h22v18M158 70v18h-22M24 88H2V70"/></svg><div class="rec"><i></i><span>0:00</span></div><div class="msg"></div><div class="bar"><i></i></div><div class="lv"><i></i></div>'; this.vf.hidden = true; this.hud.insertBefore(this.vf, this.obj); this.hud.append(this.ret, this.card, this.rad, this.toastE, this.hintE); this.btn.arm.hidden = this.btn.drop.hidden = this.btn.use.hidden = true; this.hud.append(el('div', 'skp', '<svg viewBox="0 0 24 24"><path d="M6 6l7 6-7 6zM15 6v12"/></svg>')); this.root.append(this.hud, el('div', 'rot', IC.turn)); this.restStick()
   }
@@ -141,6 +150,7 @@ export class Hud {
   private was = new Map<string, unknown>(); private ch(k: string, v: unknown) { if (this.was.get(k) === v) return false; this.was.set(k, v); return true }
   cipher(on: boolean) {
     this.hud.classList.toggle('cipher', on)
+    this.stickMoved = true
     this.obstacles = null
   }
   armMode(on: boolean) { if (this.ch('armMode', on)) { this.hud.classList.toggle('armon', on); this.obstacles = null } }

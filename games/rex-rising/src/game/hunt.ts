@@ -69,26 +69,85 @@ const LATER: Record<string, string> = { dawn: 'day', day: 'dusk', dusk: 'night' 
 type Result = { claws: number; ok: [boolean, boolean]; t: number; rec: boolean; grew: number; form?: string; left?: string[]; first: boolean; land: number }
 const D2 = (x: number, z: number, a: number, r: number): [number, number] => [x + Math.sin(a) * r, z + Math.cos(a) * r]
 export class Hunts {
-  on = false; spec!: Spec; seg = 0; onDone?: () => void; t = 0; kids: Actor[] = []; ally: Actor | null = null; private s0 = { hits: 0, roars: 0, perfect: 0, pushes: 0 }; private flag = { amber: false, unseen: true, mosa: false, eggs: true, food: 1 }; private objs: THREE.Object3D[] = []; private lv = 0; private tk = 0
+  on = false; spec!: Spec; seg = 0; onDone?: (reason?: string) => void; t = 0; kids: Actor[] = []; ally: Actor | null = null; private s0 = { hits: 0, roars: 0, perfect: 0, pushes: 0 }; private flag = { amber: false, unseen: true, mosa: false, eggs: true, food: 1 }; private objs: THREE.Object3D[] = []; private lv = 0; private tk = 0
   constructor(public m: Missions) {}
   get g() { return this.m.g }
   private runId = ''
   private checkpointed = false
+  private replacing?: string
   /** 接著上次沒打完的那一趟 */
-  resume() { sync(); const c = save.h.cur; if (!c) return false; this.t = c.t; this.flag = { ...c.f }; const s = this.g.stats; this.s0 = { hits: s.hits - c.d[0], roars: s.roars - c.d[1], perfect: s.perfect - c.d[2], pushes: s.pushes - c.d[3] }; void this.start(c.s as Spec, c.seg, c.runId); return true }
-  private keep(seg: number) { const s = this.g.stats, o = this.s0, last = save.h.cur
-    // 同步後若這一趟的續玩點已被結算或替換，舊分頁不得重新建立。
-    if (this.checkpointed && last?.runId !== this.runId) return
-    if (last?.runId === this.runId && last.seg >= seg) return
-    this.checkpointed = true
-    save.h.cur = { runId: this.runId, updated: Date.now(), s: this.spec, seg, t: Math.round(this.t), f: { ...this.flag }, d: [s.hits - o.hits, s.roars - o.roars, s.perfect - o.perfect, s.pushes - o.pushes] }; putSave() }
-  async start(spec: Spec, seg = 0, id?: string) {
+  resume(expected = save.h.cur?.runId) { sync(); const c = save.h.cur; if (!c || c.runId !== expected) return false; this.t = c.t; this.flag = { ...c.f }; const s = this.g.stats; this.s0 = { hits: s.hits - c.d[0], roars: s.roars - c.d[1], perfect: s.perfect - c.d[2], pushes: s.pushes - c.d[3] }; void this.start(c.s as Spec, c.seg, c.runId); return true }
+  private keep(seg: number) {
+    const s = this.g.stats, o = this.s0, id = this.runId, previous = this.replacing
+    const opening = !this.checkpointed, tk = this.tk
+    const point = { runId: id, updated: Date.now(), s: this.spec, seg, t: Math.round(this.t), f: { ...this.flag }, d: [s.hits - o.hits, s.roars - o.roars, s.perfect - o.perfect, s.pushes - o.pushes] }
+    return settle(commit => {
+      const last = save.h.cur
+      if (last?.runId !== id && (!opening || last && last.runId !== previous)) return 'conflict' as const
+      if (last?.runId === id) {
+        if (last.f?.amber) point.f.amber = this.flag.amber = true
+        if (last.seg >= seg) { this.checkpointed = true; return true }
+      }
+      const rv = save.rv
+      save.h.cur = point
+      if (commit()) { this.checkpointed = true; return true }
+      save.h.cur = last; save.rv = rv
+      return false
+    }, () => this.on && this.tk === tk && this.runId === id, this.g)
+  }
+  private async collectAmber() {
+    const id = this.runId, tk = this.tk
+    return settle(commit => {
+      const cur = save.h.cur
+      if (cur?.runId !== id) return null
+      if (cur.f?.amber) { this.flag.amber = true; return false }
+      const updated = cur.updated, rv = save.rv, flags = cur.f
+      cur.updated = Math.max(Date.now(), (updated ?? 0) + 1)
+      cur.f = { ...flags, amber: true }; save.h.amber++
+      if (commit()) { this.flag.amber = true; return true }
+      cur.f = flags; cur.updated = updated; save.rv = rv; save.h.amber--
+      return false
+    }, () => this.on && tk === this.tk && this.runId === id, this.g)
+  }
+  private async retrySave(tk: number) {
+    const g = this.g
+    let retry = false, leave = false
+    g.hud.card('<h2>無法存檔</h2><div><button id="retrySave">重試</button><button class="b2" id="leaveSave">回巢</button></div>')
+    document.getElementById('retrySave')!.onclick = () => { retry = true }
+    document.getElementById('leaveSave')!.onclick = () => { leave = true }
+    await g.until(() => leave || retry || g.input.keyAct())
+    if (tk !== this.tk) return false
+    g.hud.card(null)
+    if (leave) { this.stop(); this.onDone?.(); return false }
+    return true
+  }
+  async start(spec: Spec, seg = 0, id?: string, previous: string | null = save.h.cur?.runId ?? null) {
+    if (!id) this.replacing = previous ?? undefined
     if (id !== this.runId) this.checkpointed = !!id
     this.runId = id ?? Date.now() + '-' + Math.random()
     const g = this.g, tk = ++this.tk; this.m.halt(); this.clearObjs(); this.on = true; this.spec = spec; this.lv = Math.min(4, Math.floor(save.h.n / 4)); this.m.redo = () => void this.start(this.spec, Math.min(this.seg, 3), this.runId)
-    if (!seg) { this.t = 0; this.flag = { amber: false, unseen: true, mosa: false, eggs: true, food: 1 }; const s = g.stats; this.s0 = { hits: s.hits, roars: s.roars, perfect: s.perfect, pushes: s.pushes } }
+    if (!seg) { this.t = 0; this.flag = { amber: !!id && (this.flag.amber || save.h.cur?.runId === id && !!save.h.cur.f?.amber), unseen: true, mosa: false, eggs: true, food: 1 }; const s = g.stats; this.s0 = { hits: s.hits, roars: s.roars, perfect: s.perfect, pushes: s.pushes } }
     const run = [() => this.track(), () => this.main(spec.goal, AREAS[spec.area].c, AREAS[spec.area].e), () => this.main(spec.goal2!, AREAS[spec.area].c2, AREAS[spec.area].e2 ?? AREAS[spec.area].c), () => this.home()]; if ((spec.goal === 'guard' || spec.goal === 'fish' || spec.goal === 'ferry') && !seg) seg = 1; /* 守巢和捕魚直接開始，不必先走一段 */ if (seg === 2 && !spec.goal2) seg = 3
-    try { for (let i = seg; i < 4; i++) { if (i === 2 && !spec.goal2) continue; this.seg = i; if (i > 0) this.keep(i); await run[i](); if (tk !== this.tk) return } await this.result() } catch (e) { if (e instanceof Cancel || tk !== this.tk) return; console.error(e); this.m.onFail?.() }
+    try {
+      for (let i = seg; i < 4; i++) {
+        if (i === 2 && !spec.goal2) continue
+        this.seg = i
+        // 等候寫入時停掉上一段的計時與操作，下一段 setup 會解除。
+        g.tick = null; g.lock = true
+        // 追蹤也要先取得場次，否則兩頁可以同時出發。
+        for (;;) {
+          const saved = await this.keep(i)
+          if (tk === this.tk && g.paused) await g.until(() => !g.paused)
+          if (tk !== this.tk) return
+          if (saved === true) break
+          if (saved !== false) { this.stop(); this.onDone?.('狩獵進度已變更'); return }
+          if (!await this.retrySave(tk)) return
+        }
+        await run[i]()
+        if (tk !== this.tk) return
+      }
+      await this.result()
+    } catch (e) { if (e instanceof Cancel || tk !== this.tk) return; console.error(e); this.m.onFail?.() }
   }
   stop() { this.tk++; this.on = false; this.m.redo = null; this.g.hud.wind(null); this.clearObjs() }
   /** 現在的天色：第二段以後時間往後走 */
@@ -143,7 +202,14 @@ export class Hunts {
     void go().catch((e) => { if (!(e instanceof Cancel)) throw e })
   }
   /** 可選的岔路：琥珀 */
-  private amber(x: number, z: number) { if (this.flag.amber) return; const g = this.g; let bx = x, bz = z; for (let i = 0; i < 30 && (ground(bx, bz) < 0.4 || this.crowd(bx, bz) > 1); i++) { const q = i * 2.4, k = Math.sqrt(i) * 3; bx = x + Math.cos(q) * k; bz = z + Math.sin(q) * k } const m = relic('amber', 1.5); this.put(m, bx, bz, 0.35); let tt = 0; const f = () => { if (this.flag.amber) return; tt++; if (tt % 14 === 0) g.fx.p(bx + (Math.random() - 0.5) * 1.4, ground(bx, bz) + 0.4, bz + (Math.random() - 0.5) * 1.4, { vy: 0.9, s: 0.22, gs: -0.05, life: 1.6, a: 0.9, c: [2.4, 1.3, 0.35] }) }; const loop = async () => { while (!this.flag.amber) { f(); if (this.m.near(bx, bz, 3.4)) { this.flag.amber = true; m.removeFromParent(); /* 這趟的存檔也記下：中途離開再回來不必重撿 */ const cur = save.h.cur; if (cur?.runId === this.runId) { cur.f.amber = true; cur.updated = Date.now() } save.h.amber++; putSave(); g.audio.play('win', { vol: 0.6, rate: 1.2 }); g.hud.pop('amber', 'good'); g.fx.spark(bx, ground(bx, bz) + 0.8, bz, 1, [2.2, 1.2, 0.3], 14) } await this.m.frame() } }; void loop().catch((e) => { if (!(e instanceof Cancel)) throw e }) }
+  private amber(x: number, z: number) { if (this.flag.amber) return; const g = this.g, tk = this.tk; let bx = x, bz = z; for (let i = 0; i < 30 && (ground(bx, bz) < 0.4 || this.crowd(bx, bz) > 1); i++) { const q = i * 2.4, k = Math.sqrt(i) * 3; bx = x + Math.cos(q) * k; bz = z + Math.sin(q) * k } const m = relic('amber', 1.5); this.put(m, bx, bz, 0.35); let tt = 0; const f = () => { if (this.flag.amber) return; tt++; if (tt % 14 === 0) g.fx.p(bx + (Math.random() - 0.5) * 1.4, ground(bx, bz) + 0.4, bz + (Math.random() - 0.5) * 1.4, { vy: 0.9, s: 0.22, gs: -0.05, life: 1.6, a: 0.9, c: [2.4, 1.3, 0.35] }) }; const loop = async () => { while (!this.flag.amber) { f(); if (this.m.near(bx, bz, 3.4)) { const collected = await this.collectAmber(); if (tk !== this.tk || !this.objs.includes(m)) return; if (collected === false && !this.flag.amber) {
+          // 空間不足時等離開再撿，避免站在原地每格都重寫。
+          await g.until(() => !this.m.near(bx, bz, 3.4))
+          continue
+        }
+        m.removeFromParent()
+        if (!collected) return
+        g.audio.play('win', { vol: 0.6, rate: 1.2 }); g.hud.pop('amber', 'good'); g.fx.spark(bx, ground(bx, bz) + 0.8, bz, 1, [2.2, 1.2, 0.3], 14) } await this.m.frame() } }; void loop().catch((e) => { if (!(e instanceof Cancel)) throw e }) }
   private crowd(x: number, z: number) { let n = 0; this.g.plants.near(x, z, 5, (t) => { if (t.big && Math.hypot(t.x - x, t.z - z) < 5) n++ }); return n }
   // ---- 第二段：主目標
   private async main(goal: Goal, c: [number, number], from: [number, number]) {
@@ -300,16 +366,23 @@ export class Hunts {
   }
   private async result() {
     const tk = this.tk, g = this.g
-    const R = await settle(commit => {
-      // 第三段的續玩點是這一局唯一的領獎憑據，結算同時清掉。
-      if (save.h.cur?.runId !== this.runId || save.h.cur.seg !== 3) return null
-      const result = this.score()
-      commit()
-      return result
-    }, () => tk === this.tk, g)
-    if (tk === this.tk && g.paused) await g.until(() => !g.paused)
-    if (tk !== this.tk) return
-    if (!R) { this.stop(); this.onDone?.(); return }
+    let R: Result | null | false
+    for (;;) {
+      R = await settle(commit => {
+        if (save.h.cur?.runId !== this.runId || save.h.cur.seg !== 3) return null
+        const before = JSON.parse(JSON.stringify(save.h)), rv = save.rv
+        this.flag.amber ||= !!save.h.cur.f?.amber
+        const result = this.score()
+        if (commit()) return result
+        save.h = before; save.rv = rv
+        return false as const
+      }, () => tk === this.tk, g)
+      if (tk === this.tk && g.paused) await g.until(() => !g.paused)
+      if (tk !== this.tk) return
+      if (R !== false) break
+      if (!await this.retrySave(tk)) return
+    }
+    if (!R) { this.stop(); this.onDone?.('狩獵進度已變更'); return }
     this.last = R; g.audio.play('grow', { vol: 0.8 }); g.hud.show(false); this.m.redo = null; this.showCard(R); let done = false; const b = document.getElementById('hdone'); if (b) b.onclick = () => { done = true }; await g.wait(0.8); await g.until(() => done || g.input.keyAct()); g.hud.card(null); g.hud.fade(1, 0.5); await g.wait(0.6); this.on = false; this.clearObjs(); this.onDone?.()
   }
   last: Result | null = null

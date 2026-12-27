@@ -136,6 +136,10 @@ svg { display: block; width: 100%; height: 100% }
 #turn { display: none; position: fixed; inset: 0; z-index: 60; background: #0b1420; place-items: center; pointer-events: auto } #turn svg { width: 84px; height: 84px; animation: tn 2.4s infinite ease-in-out } @keyframes tn { 0%, 20% { transform: none } 55%, 100% { transform: rotate(-90deg) } }
 @media (orientation: portrait) and (max-width: 700px) { #turn { display: grid } }
 #obj { display: flex; align-items: center; gap: 7px; left: calc(var(--sl) + 18px); top: calc(var(--st) + 12px); max-width: none } #obj q { quotes: none; width: 7px; height: 7px; border-radius: 50%; background: #ffffff4d; box-shadow: 0 0 0 1px #0b162040; flex: none } #obj q.on { background: var(--gold) }
+#obj[data-race] .now { order: -1 }
+#obj[data-race] q { transform: translateY(-10px) }
+#obj[data-race]::after { content: attr(data-race); position: absolute; left: 57px; top: 26px; white-space: pre; font-size: 14px; font-variant-numeric: tabular-nums }
+#obj[data-race] .now .ring .v { transition: none }
 #obj .now { animation: nwo .5s cubic-bezier(.2, 1.7, .4, 1) } #obj .now .ring { width: 50px; height: 50px; border-radius: 50%; background: #0b16204d } #obj .ring > div svg { width: 26px; height: 26px } #obj .ring .v { stroke-width: 3.4; transition: stroke-dashoffset .2s } @keyframes nwo { from { transform: scale(.4); opacity: 0 } }
 #gauge > span { display: inline-flex; align-items: center; min-width: 58px; font-size: 14px } #gauge > span svg { width: 15px; height: 15px; margin-right: 3px; opacity: .8 }
 .act svg { width: 58%; height: 58%; margin: 0 }

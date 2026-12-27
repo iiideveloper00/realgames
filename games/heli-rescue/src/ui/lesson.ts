@@ -44,7 +44,7 @@ export class Lesson {
   private need(k: Op) { return !this.knows(k) || (this.fresh && !this.redone.has(this.key(k))) }
   learn(k: Op) { this.got(this.key(k).slice(3)) }
   /** 真的做到了：水淋到火、筏接到人 */
-  got(id: string) { const k = 'op_' + id; this.redone.add(k); if (!save.tips[k]) { save.tips[k] = 1; store() } }
+  got(id: string, persist = true) { const k = 'op_' + id; this.redone.add(k); if (!save.tips[k]) { save.tips[k] = 1; if (persist) store() } }
   /** 做完馬上打勾 */
   win(k: Op) { if (!this.need(k)) return; this.learn(k); this.yes = 0.7; this.yk = k }
   reset() { this.pending = null; this.tryT = {}; this.assisted = 0; this.off = 9; this.gave.clear(); this.misses = {}; this.dismiss() }
@@ -79,7 +79,7 @@ export class Lesson {
     const k = this.want === op ? op : ''; this.retry -= dt; this.assisted -= dt
     // 只計真正輪到它的遊玩時間。短推又放開也算一次嘗試，換場、重試清空。
     if (this.pending && this.pending !== op) this.pending = null
-    if (k && !this.knows(k)) {
+    if (k && !(k === 'act' && this.kind === 'lamp') && !this.knows(k)) {
       const q = this.key(k), prev = this.tryT[q] ?? 0, t = this.tryT[q] = prev + dt
       if (prev < 20 && t >= 20) { this.retry = 1.5; this.latch = true; this.rest = 0 }
       if (t > (this.idle > 20 ? 65 : 45)) { this.gave.add(q); this.pending = k; this.tryT[q] = 0; this.assisted = 2 }

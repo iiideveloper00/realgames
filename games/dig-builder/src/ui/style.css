@@ -176,3 +176,6 @@ svg{display:block}
 #ui .cargo{min-width:56px;min-height:56px;gap:5px;padding:0 9px}
 #ui .cargo[aria-current]{outline:2px solid var(--y);color:var(--y)}
 #ui .cargo svg+u+svg{width:18px;color:#5fd37a}
+
+.saveNotice:not(:empty){position:absolute;z-index:6;bottom:var(--sb);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:16px;background:var(--pane);white-space:nowrap}
+.saveNotice .ic{min-width:56px;height:56px}.saveNotice .hb{height:64px}

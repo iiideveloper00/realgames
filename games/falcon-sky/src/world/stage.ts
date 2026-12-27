@@ -101,10 +101,10 @@ export class Stage {
   async prep(k: number) { if (landed(k) && (!k || this.city)) return; await fetchPlace(k); if (k) await this.build() }
   /** 換到另一個世界（畫面是暗的時候做）：同一組貼圖換內容，兩邊的石頭和樹各留一份 */
   async goto(k: number) {
-    if (k === place) return; await this.prep(k); setPlace(k); placeThermals(); rebakeMaps(this.r); this.terrain.ranges(); await frame()
+    if (k === place) return; await this.prep(k); setPlace(k); placeThermals(); this.invalidateWarmup(); rebakeMaps(this.r); this.terrain.ranges(); await frame()
     for (const q of this.rocks) q.visible = false; if (!this.rockSets[k]) { this.rockSets[k] = await slice(scatterRocks(this.rockM), this.lim); this.scene.add(...this.rockSets[k]) } this.rocks = this.rockSets[k]; for (const q of this.rocks) q.visible = true
     if (!k) { if (!this.river) { this.river = makeRiver(); this.scene.add(this.river) } this.nest.position.set(world.nest[0], world.nest[1] + .13, world.nest[2]) }
-    this.clouds.move(thermals); this.lit = false; this.dress(); this.forest.update(this.cam, true); this.snap = true
+    this.clouds.move(thermals); this.lit = false; this.dress(); this.forest.update(this.cam, true); this.snap = true; this.invalidateWarmup()
   }
   /** 哪個世界就擺出哪個世界的東西 */
   private dress() { const s = place === 1; if (this.river) this.river.visible = !s; if (this.city) this.city.group.visible = s; if (this.props) this.props.visible = s; (this.sea.material as any).uniforms.uCalm.value = s ? 1 : 0; this.updraft.off() }
@@ -149,8 +149,9 @@ export class Stage {
     this.drawWarm(L)
   }
   private draws = 0
+  private invalidateWarmup() { this.draws++; this.warmState = 'cold' }
   private drawWarm(L: THREE.Object3D[]) {
-    this.draws++; this.warmState = 'cold'
+    this.invalidateWarmup()
     const S = this.scene, r = this.r, old: [THREE.Object3D, boolean, boolean][] = []; for (const o of S.children) if (!(o as THREE.Light).isLight && !L.includes(o)) { old.push([o, o.visible, o.frustumCulled]); o.visible = false }
     let cast = false
     for (const o of L) o.traverse(q => { old.push([q, q.visible, q.frustumCulled]); q.visible = true; q.frustumCulled = false; cast ||= q.castShadow })
@@ -171,7 +172,7 @@ export class Stage {
     this.wake.update(.016, p, tmp, cam.position, 1); this.breeze.mesh.visible = true
     // 第一次收翅會進入速度模糊和風線分支，載入畫面先走一次。
     const u = this.post.mat.uniforms
-    u.uBlur.value = .12; u.uRush.value = .5
+    this.invalidateWarmup(); u.uBlur.value = .12; u.uRush.value = .5
     S.traverse(o => { L.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false }); this.post.render(S, cam); for (const [o, v, f] of L) { o.visible = v; o.frustumCulled = f }
     u.uBlur.value = u.uRush.value = 0
     for (const c of C) { c.begin(); c.end() } this.updraft.off(); this.beasts.off(); this.swarm.off(); this.parts.update(9, 0, cam.position, tmp2, 0); this.wake.off(); this.rain.update(0, ZERO, 0); this.snow.update(0, ZERO, 0, 400); this.breeze.off(); this.snap = true
@@ -207,7 +208,7 @@ export class Stage {
   }
   private async pollWarmup(limit: number) {
     const gl = this.r.getContext() as WebGL2RenderingContext
-    const submitted = this.draws, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    let submitted = this.draws, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
     if (!sync) { this.warmState = 'failed'; return }
     this.warmState = 'waiting'
     try {
@@ -216,11 +217,17 @@ export class Stage {
       do {
         await frame()
         const status = gl.clientWaitSync(sync, 0, 0)
-        if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) { this.warmState = submitted === this.draws ? 'ready' : 'cold'; return }
-        if (status !== gl.TIMEOUT_EXPIRED) { this.warmState = 'failed'; return }
+        if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+          if (submitted === this.draws) { this.warmState = 'ready'; return }
+          // 等待期間又送了資料，所有共用這次等待的起飛都要等到最新一批，沿用原期限。
+          if (performance.now() >= until) break
+          gl.deleteSync(sync); submitted = this.draws; sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+          if (!sync) { this.warmState = 'failed'; return }
+          this.warmState = 'waiting'; gl.flush()
+        } else if (status !== gl.TIMEOUT_EXPIRED) { this.warmState = 'failed'; return }
       } while (performance.now() < until)
       this.warmState = 'timeout'
-    } finally { gl.deleteSync(sync) }
+    } finally { if (sync) gl.deleteSync(sync) }
   }
   /** 巢裡的一家：蛋、絨毛雛鳥、換羽中的幼鳥、快離巢的幼鳥，全部是立體模型 */
   private *buildNestBirds(): Job<void> {
@@ -236,10 +243,10 @@ export class Stage {
   setTier(k: number, scale = 1) {
     const same = this.tier === k && this.set1; this.tier = k; this.rk = scale; if (same) { this.resize(); return } this.set1 = true; const T = TIERS[k]; this.terrain.rangeK = T.lod; this.terrain.uni.uHi.value = k ? 1 : 0; this.forest.nearR = T.near; this.forest.farR = T.far; this.post.mat.uniforms.uTaps.value = T.taps
     if (this.post.rt.samples !== T.msaa) { this.post.rt.dispose(); this.post.rt.samples = T.msaa }
-    const s = this.sun.shadow; if (s.mapSize.x !== T.shadow) { s.mapSize.set(T.shadow, T.shadow); s.map?.dispose(); s.map = null as any; this.snapS = true /* 下一格就重畫陰影，不然那一格沒有陰影圖可以取樣，整個畫面會漏畫 */ } this.resize(); this.forest.update(this.cam, true)
+    const s = this.sun.shadow; if (s.mapSize.x !== T.shadow) { this.invalidateWarmup(); s.mapSize.set(T.shadow, T.shadow); s.map?.dispose(); s.map = null as any; this.snapS = true /* 下一格就重畫陰影，不然那一格沒有陰影圖可以取樣，整個畫面會漏畫 */ } this.resize(); this.forest.update(this.cam, true)
   }
   private set1 = false; private rw = 0; private rh = 0
-  resize() { const w = innerWidth, h = innerHeight, p0 = Math.min(devicePixelRatio || 1, TIERS[this.tier].pr) * this.rk; if (w === this.rw && h === this.rh && this.r.getPixelRatio() === p0) return; this.rw = w; this.rh = h; this.r.setDrawingBufferSize(w, h, p0); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); const pr = this.r.getPixelRatio(); this.post.size(Math.max(2, Math.floor(w * pr)), Math.max(2, Math.floor(h * pr))) }
+  resize() { const w = innerWidth, h = innerHeight, p0 = Math.min(devicePixelRatio || 1, TIERS[this.tier].pr) * this.rk; if (w === this.rw && h === this.rh && this.r.getPixelRatio() === p0) return; this.invalidateWarmup(); this.rw = w; this.rh = h; this.r.setDrawingBufferSize(w, h, p0); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); const pr = this.r.getPixelRatio(); this.post.size(Math.max(2, Math.floor(w * pr)), Math.max(2, Math.floor(h * pr))) }
   /** 換天氣與季節：山影重烘、環境光重拍 */
   mood(k: string, s: SeasonK = season) { const S = season; setSeason(s); this.turn = -1; if ((current as any).k === k && S === s && this.lit) return this.lamps(); applyMood(MOODS[k], 1); (current as any).k = k; bakeSun(this.r, G.uSunDir.value); skyLight(); this.lit = true; this.lamps() }
   /** 城市的窗燈、光柱、樓影跟著天色走；從南方的存檔打開時城市比天色晚做好，所以每次都要對一遍（沒變就不重算） */
@@ -476,8 +483,27 @@ export class Stage {
   /** 用到的貼圖（算顯示記憶體用） */
   textures() { const S = new Set<THREE.Texture>(), add = (v: any) => { if (v?.isTexture) S.add(v) }; for (const u of Object.values(G)) add((u as any).value); this.scene.traverse(o => { for (const m of [(o as THREE.Mesh).material].flat() as any[]) if (m) { for (const k in m) add(m[k]); for (const k in m.uniforms ?? {}) add(m.uniforms[k].value) } }); add(this.scene.environment); return S }
   /** 投影到螢幕；off 代表在畫面外，已夾到邊緣 */
-  project(p: THREE.Vector3, margin = 46, out: { x: number; y: number; off: boolean; ang: number } = { x: 0, y: 0, off: false, ang: 0 }, stickX = Math.max(VIEW.w * .22, VIEW.left + 112), stickY = Math.min(VIEW.h * .7, VIEW.h - VIEW.bottom - 112), radius = Math.min(64, .17 * VIEW.h), ui?: Overlay) {
-    const w = VIEW.w, h = VIEW.h; tmp.copy(p).project(this.cam); tmp2.copy(p).applyMatrix4(this.cam.matrixWorldInverse); const behind = tmp2.z > 0; let x = tmp.x, y = tmp.y; if (behind) { x = -x; y = -y }
+  project(p: THREE.Vector3, margin = 46, out: { x: number; y: number; off: boolean; ang: number } = { x: 0, y: 0, off: false, ang: 0 }, stickX = Math.max(VIEW.w * .22, VIEW.left + 112), stickY = Math.min(VIEW.h * .7, VIEW.h - VIEW.bottom - 112), radius = Math.min(64, .17 * VIEW.h), ui?: Overlay, bank = 0) {
+    const w = VIEW.w, h = VIEW.h
+    if (bank) {
+      // 壓翼看左右，不追世界座標。窄框放不下完整留白時，縮到箭頭和數字的實際範圍。
+      out.off = true; out.ang = bank * Math.PI / 2
+      const edge = bank > 0 ? w - VIEW.right : VIEW.left
+      for (let pad = margin; pad >= 40; pad -= 18) {
+        for (let j = 0; j <= 8; j++) {
+          const x = lerp(edge - bank * pad, w / 2 + bank * 22, j / 8)
+          for (let k = 0; k < 7; k++) {
+            const y = clamp(h * (.45 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * .1), VIEW.top + pad, h - VIEW.bottom - pad)
+            // 水平推桿的手指不會向上移，窄框可用底圈上方的空位。
+            const reach = pad === 40 && y < stickY ? Math.min(radius, Math.max(46, VIEW.h * .17)) : radius
+            if (!blocked(x, y, pad, stickX, stickY, reach, ui)) { out.x = x; out.y = y; return out }
+          }
+        }
+      }
+      out.x = edge - bank * 44; out.y = VIEW.top + 96
+      return out
+    }
+    tmp.copy(p).project(this.cam); tmp2.copy(p).applyMatrix4(this.cam.matrixWorldInverse); const behind = tmp2.z > 0; let x = tmp.x, y = tmp.y; if (behind) { x = -x; y = -y }
     const l = VIEW.left + margin, r = w - VIEW.right - margin, t = VIEW.top + margin, b = h - VIEW.bottom - margin
     const sx = (x * .5 + .5) * w, sy = (.5 - y * .5) * h
     const off = behind || sx < l || sx > r || sy < t || sy > b || blocked(sx, sy, margin, stickX, stickY, radius, ui)

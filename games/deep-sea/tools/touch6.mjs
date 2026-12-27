@@ -55,6 +55,30 @@ const cases = {
     const v0=r.rev; await W(1200); const v1=(await LS(A)).rev
     ok('兩邊不會互相寫來寫去',v0===v1 && v0>0,[v0,v1])
     const z = await G(A, () => { const g = __game, d = g.dv.today(), k = d.key; g.s.log[k] = { s: 300, g: 'A', z: d.zone === 'reef' ? 'wreck' : 'reef' }; const x = g.dockState(0).day.best; g.s.log[k].z = d.zone; return [x, g.dockState(0).day.best?.s] }); ok('今天換過題目：舊成績不會算在新題目上', z[0] === null && z[1] === 300, z) },
+  解碼: async () => {
+    const p = await page(NEW(11))
+    await go(p, 1, 'wreck')
+    await G(p, () => {
+      const g=__game,v=g.wreck.vdrPos
+      g.step=2;g.sub.reset(v.x,v.y+1.4,v.z+3,0)
+      g.pick={id:'vdr',p:v.clone(),zh:''};g.enterArm()
+    })
+    await p.waitForSelector('.hud.armon')
+    await G(p, () => { __game.pause(true); __game.dock(1); __game.go(11) })
+    for (const [i,k] of ['lamp','sonar','sonar','lamp','lamp','sonar'].entries()) {
+      await p.waitForFunction(k=>__game.hud.hintK===k && __game.dv.c2.cipher.cue===k,{},k)
+      const r=await G(p,k=>{
+        const h=document.querySelector('.hint'),b=__game.hud.btn[k],s=getComputedStyle(b)
+        const x=parseFloat(h.style.left),y=parseFloat(h.style.top),rect=b.getBoundingClientRect()
+        const hit=document.elementFromPoint(x,y)?.closest('button')===b
+        return {x,y,hit,w:rect.width,h:rect.height,visible:s.visibility==='visible' && +s.opacity>.5 && s.pointerEvents!=='none' && !!h.querySelector('.hd')}
+      },k)
+      ok('解碼手指命中可用按鍵 '+(i+1),r.hit && r.visible && r.w>=56 && r.h>=56,r)
+      await p.touchscreen.tap(r.x,r.y)
+      await p.waitForFunction(i=>__game.step===i+1,{},i)
+    }
+    ok('六碼皆由觸控完成，試玩不存檔',await till(p,"__game.mode==='done' && __game.s.fin[11]===3") && !(await LS(p)).fin[11])
+  },
   瓷盤: async () => { const daily = bits => page({ ...NEW(10), rs:{m:99,ck:''}, bits, dish:[] })
     let p = await daily(3)
     const complete = async () => {
@@ -67,7 +91,7 @@ const cases = {
       await T(p,'.pz .sk')
       await till(p,"__game.mode==='done' && !__game.finishing",9000)
     }
-    const start = () => G(p, () => { const g = __game; const o = g.dv.today.bind(g.dv); g.dv.today = () => ({ ...o(), zone: 'stern', goals: [{ id: 'shard', n: 3, txt: '瓷片 ×3', pts: 150 }, { id: 'scan', n: 2, txt: '記錄 2 種', pts: 100 }, { id: 'air', n: 45, txt: '氧氣 45%', pts: 90 }] }); g.begin() })
+    const start = () => G(p, () => { const g = __game; const today = g.dv.today(); g.dv.today = () => ({ ...today, zone: 'stern', goals: [{ id: 'shard', n: 3, txt: '瓷片 ×3', pts: 150 }, { id: 'scan', n: 2, txt: '記錄 2 種', pts: 100 }, { id: 'air', n: 45, txt: '氧氣 45%', pts: 90 }] }); g.begin() })
     await start(); await till(p, "__game.mode==='dive'"); await G(p, () => { __game.dv.shards = 3; __game.dv.done() }); await p.waitForSelector('.pz.in', { timeout: 10e3 }); const a = await G(p,()=>[__game.s.bits,__game.s.dish.length]); ok('試玩拼到一半尚未入帳', a[0]===3 && a[1]===0,a); await complete(); const c = await G(p,()=>__game.s); ok('試玩拼完：瓷片和盤子一起記，正式檔不變', c.bits === 6 && c.dish.length === 1 && (await LS(p)).bits===3, [c.bits, c.dish])
     p = await daily(6); await start(); await till(p, "__game.mode==='dive'"); await G(p, () => { __game.dv.shards = 3; __game.dv.done() }); const e = await p.waitForSelector('.pz.in', { timeout: 6000 }).then(() => 1, () => 0); if (e) { await complete() } const f = await G(p,()=>__game.s); ok('以前少掉的那一個，下次就補回來', e && f.bits === 9 && f.dish.length === 1, [e, f.bits, f.dish]) },
   標記: async () => { const p = await page(null, { wait: '__game.ready' }); await T(p, '.title .go'); await till(p, "__game.mode==='dive'&&!__game.fall", 60e3); const a = await G(p, async () => { const g = __game, s = g.sub, R = document.querySelector('.ret'), n = () => [...document.querySelectorAll('.mk')].filter((e) => !e.hidden).length; for (let k = 0; k < 16; k++) { /* 轉到取景框收起來、該有標記的角度 */ s.ty = s.yaw += .4; for (let i = 0; i < 4; i++) g.tick(1 / 30); if (g.mkN > 0 && R.hidden) break } return { 該有: g.mkN, 看得到: [...document.querySelectorAll('.mk')].filter((e) => !e.hidden && e.querySelector('svg').getBoundingClientRect().width > 0).length, 框: !R.hidden, n: n() } }); ok('一開遊戲的第一個目標標記，畫面上真的有', a.該有 > 0 && a.看得到 === a.該有, a) },

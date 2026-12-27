@@ -13,31 +13,35 @@ try {
           G.S.den = true
           return G.trip('cub', story * 101, {story,region:'home',sky:story===11?'spring':'night',mods:[]})
         }, story)
-        await p.waitForSelector('.hand.on.h-howl i svg')
-        const check = () => p.evaluate(() => {
-          const hand = document.querySelector('.hand.on.h-howl')
-          if (!hand?.querySelector('i svg')) return null
-          for (let e=hand.querySelector('i svg');e;e=e.parentElement) {
-            const s=getComputedStyle(e)
-            if (s.display==='none'||s.visibility!=='visible'||+s.opacity===0) return null
+        for (const act of story===11?['howl']:['howl','pounce']) {
+          await p.waitForSelector('.hand.on.h-'+act+' i svg')
+          const check = () => p.evaluate(act => {
+            const svg=document.querySelector('.hand.on.h-'+act+' i svg')
+            if (!svg) return null
+            for (let e=svg;e;e=e.parentElement) {
+              const s=getComputedStyle(e)
+              if (s.display==='none'||s.visibility!=='visible'||+s.opacity===0) return null
+            }
+            // 手指輪廓第一點就是指尖，包含 SVG viewBox 及祖先動畫的實際變換。
+            const tip=svg.querySelector('path').getPointAtLength(0)
+            const {x,y}=tip.matrixTransform(svg.getScreenCTM())
+            const b=document.elementFromPoint(x,y)?.closest('[data-act='+act+']')
+            if (!b) return null
+            const r=b.getBoundingClientRect()
+            return r.width>=56 && r.height>=56 ? {x,y} : null
+          },act)
+          await p.waitForTimeout(500)
+          const pt=await check()
+          assert.ok(pt,act)
+          for (const content of ['#ui .hand.on{opacity:0!important}', '#ui .hand.on i svg{left:-400px!important}', '#ui [data-act='+act+'],#ui [data-act='+act+'] *{pointer-events:none!important}']) {
+            const tag=await p.addStyleTag({content})
+            assert.equal(await check(),null)
+            await tag.evaluate(e=>e.remove())
           }
-          const {x,y}=hand.getBoundingClientRect()
-          const b=document.elementFromPoint(x,y)?.closest('[data-act=howl]')
-          if (!b) return null
-          const r=b.getBoundingClientRect()
-          return r.width>=56 && r.height>=56 ? {x,y} : null
-        })
-        await p.waitForTimeout(650)
-        const pt=await check()
-        assert.ok(pt)
-        for (const content of ['#ui .hand.on{opacity:0!important}', '#ui .b4,#ui .b4 *{pointer-events:none!important}']) {
-          const tag=await p.addStyleTag({content})
-          assert.equal(await check(),null)
-          await tag.evaluate(e=>e.remove())
+          await p.touchscreen.tap(pt.x,pt.y)
+          await p.waitForFunction(([story,act])=>story===11?__game.g.mission.step==='trail':__game.g.mission.feat===(act==='howl'?1:2),[story,act])
+          console.log('ok', w, story, act)
         }
-        await p.touchscreen.tap(pt.x,pt.y)
-        await p.waitForFunction(story=>story===11?__game.g.mission.step==='trail':__game.g.mission.feat===1,story)
-        console.log('ok', w, story)
       }
     } finally { await p.context().close() }
   }

@@ -201,7 +201,9 @@ export class Excavator extends Machine {
     this.q[1] = (40 + 8 * Math.sin(t * 1.48)) * D2R;
     this.pose();
   }
-  resetArm() { this.q = [0, 42 * D2R, -72 * D2R, -150 * D2R]; this.qv = [0, 0, 0, 0]; this.fill = 0; this.phase = 'idle'; this.lastTip = null; this.pose(); }
+  resetArm() { this.q = [0, 42 * D2R, -72 * D2R, -150 * D2R]; this.qv = [0, 0, 0, 0]; this.fill = 0; this.phase = 'idle'; this.lastTip = null;
+    this.soilMesh.setEnabled(false); this.hyd = this.load = this.resist = 0; this.rpm = 1;
+    this.dumping = this.forceDump = false; this.pose(); }
   cabView() { return { eye: this.toWorld([-.9, 2.62, .35], this.swing), look: this.toWorld([-.2, .9, 6], this.swing) }; }
   _q = Quaternion;
 }

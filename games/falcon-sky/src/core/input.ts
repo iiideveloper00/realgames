@@ -7,7 +7,7 @@ export class Controls {
   private sx = 0; private sy = 0; private id = -1; private ox = 0; private oy = 0; private keys = new Set<string>(); private kx = 0; private ky = 0; private held = { tuck: new Set<number>(), brake: new Set<number>() }
   onKey: (k: string) => boolean = () => false
   /** 還按在螢幕上的手指，不管面板開著或關著都記得；own 是它原本握著什麼 */
-  private live = new Map<number, { x: number; y: number; own: 'pad' | 'tuck' | 'brake' | 'free' | 'btn' | 'ui'; t: boolean; /** 搖桿的圓心，接回時用原來的 */ o?: [number, number] }>(); private on = false
+  private live = new Map<number, { x: number; y: number; own: 'pad' | 'tuck' | 'brake' | 'free' | 'btn' | 'ui'; t: boolean; /** 搖桿的圓心，接回時用原來的 */ o?: [number, number, boolean] }>(); private on = false
   anchor = ''; private bounds?: DOMRect
   constructor(private pad: HTMLElement, private stick: HTMLElement, private knob: HTMLElement, private tuckB: HTMLElement, private brakeB: HTMLElement) {
     const D = (n: string, f: (e: PointerEvent) => void) => document.addEventListener(n, f as EventListener, { capture: true, passive: true })
@@ -31,7 +31,7 @@ export class Controls {
   /** 面板關掉、輪到你飛的那一刻：手指還在螢幕上，就接回原本的搖桿或按鈕，不必放開重按 */
   set enabled(v: boolean) {
     const was = this.on; this.on = v; if (!v || was) return
-    for (const [id, q] of this.live) { if (q.own === 'tuck' || q.own === 'brake') { this.held[q.own].add(id); (q.own === 'tuck' ? this.tuckB : this.brakeB).classList.add('on') } else if (this.id < 0 && (q.own === 'pad' || q.own === 'free' && q.x < VIEW.w * .5)) { this.grab(id, q.x, q.y); if (q.o) { [this.ox, this.oy] = q.o; this.place(); this.move(q.x, q.y) } } }
+    for (const [id, q] of this.live) { if (q.own === 'tuck' || q.own === 'brake') { this.held[q.own].add(id); (q.own === 'tuck' ? this.tuckB : this.brakeB).classList.add('on') } else if (this.id < 0 && (q.own === 'pad' || q.own === 'free' && q.x < VIEW.w * .5)) { this.grab(id, q.x, q.y); if (q.o) { [this.ox, this.oy, this.regrip] = q.o; this.place(); this.move(q.x, q.y) } } }
   }
   private let(id: number) { for (const k of ['tuck', 'brake'] as const) if (this.held[k].delete(id)) (k === 'tuck' ? this.tuckB : this.brakeB).classList.toggle('on', this.held[k].size > 0) }
   /** 手指按在哪，哪裡就是中心，不會一按就轉。離螢幕邊太近、推不滿一圈時，剩下的那一小段就當作推到底 */
@@ -60,7 +60,12 @@ export class Controls {
     this.stick.style.setProperty('--r', this.R + 'px')
   }
   private move(X: number, Y: number) {
-    if (this.regrip) { const b = this.bounds!; this.liftAt = `translate(${this.liftX = clamp(X, b.left + 22, b.right - 48)}px,${this.liftY = clamp(Y, b.top + 60, b.bottom - 52)}px)` }
+    if (this.regrip) {
+      const b = this.bounds!, scale = clamp((b.bottom - b.top - 66) / 112)
+      this.liftX = clamp(X, b.left + 22, b.right - 48)
+      this.liftY = clamp(Y, b.top + 66 + 60 * scale, b.bottom - 52 * scale)
+      this.liftAt = `translate(${this.liftX}px,${this.liftY}px) scale(${scale})`
+    }
     const R = this.R; let dx = X - this.ox, dy = Y - this.oy; const d = Math.hypot(dx, dy)
     if (d > R * 1.35) { const k = (d - R * 1.35) / d; this.ox += dx * k; this.oy += dy * k; this.place(); dx = X - this.ox; dy = Y - this.oy }   // 手指滑遠時搖桿跟著走
     const b = this.bounds!
@@ -72,7 +77,7 @@ export class Controls {
   /** 沒碰的時候底圈停在左下角等手指（位置寫在樣式裡） */
   private rest() { this.scale = 1; this.regrip = false; this.stick.classList.remove('on'); this.anchor = this.stick.style.transform = this.knob.style.transform = '' }
   private drop() { this.repress = this.regrip; this.id = -1; this.sx = this.sy = 0; this.rest() }
-  release() { this.repress = false; const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.rest(); document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
+  release() { this.repress = false; const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy, this.regrip]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.rest(); document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
   private key = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0)
   update(dt: number) {
     const k = this.key

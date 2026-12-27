@@ -36,7 +36,7 @@ export const loadSave = () => {
   try { raw = localStorage.getItem(SAVE); d = (replaced ? parse(raw) : read(raw)) ?? {} } catch { /* 無痕模式 */ }
   for (const k of Object.keys(save)) Reflect.deleteProperty(save, k)
   Object.assign(save, initial())
-  const { h, ...o } = d; Object.assign(save, o); if (!save.tut || typeof save.tut !== 'object') save.tut = {}; save.cp = clamp(Math.floor(+save.cp) || 0, 0, save.far ? 14 : 13); save.hatched = !!save.hatched || save.cp > 0 || (save.done && !save.restart); save.h = { ...fresh(), ...(h && typeof h === 'object' ? h : {}) }; save.h.fam = { ...fresh().fam, ...(save.h.fam ?? {}) }
+  const { h, ...o } = d; Object.assign(save, o); if (!save.tut || typeof save.tut !== 'object') save.tut = {}; save.cp = clamp(Math.floor(+save.cp) || 0, 0, save.reunion || save.tut?.['finish:14'] ? 15 : save.far ? 14 : 13); save.hatched = !!save.hatched || save.cp > 0 || (save.done && !save.restart); save.h = { ...fresh(), ...(h && typeof h === 'object' ? h : {}) }; save.h.fam = { ...fresh().fam, ...(save.h.fam ?? {}) }
   const migrate = save.reunion && !parse(raw)?.tut?.['finish:14']
   achievements(save); alignDaily(save.h)
   const cur = save.h.cur
@@ -45,7 +45,12 @@ export const loadSave = () => {
   for (const [k, at] of [['rex', 0], ['raptor', 1], ['edmonto', 2], ['trike', 5], ['anky', 8]] as const) if ((c >= at && (save.cp > 0 || save.done)) && !save.h.seen.includes(k)) save.h.seen.push(k)
   // 第九輪已存的對照表也要先備份，否則舊分頁下一次寫入就會丟失。
   let protectTopics = false
-  try { protectTopics = !!save.h.topics && Object.keys(save.h.topics).length > 0 && !localStorage.getItem(DAILY) } catch { /* 無痕模式 */ }
+  try {
+    if (save.h.topics && Object.keys(save.h.topics).length) {
+      const records = parse(localStorage.getItem(DAILY))
+      protectTopics = !records || !!records.previous || records.epoch !== save.tut?.['save:epoch']
+    }
+  } catch { /* 無痕模式 */ }
   if (migrate || protectTopics) putSave()
 }
 /** 同一份存檔的備份：舊版的分頁不認得這一份，蓋不到 */ const BAK = SAVE + '-b', DAILY = SAVE + '-daily'
@@ -55,10 +60,10 @@ function restoreDaily(d: Save) {
   const h = d?.h
   if (!h?.log) return
   const records = parse(localStorage.getItem(DAILY))
-  if (!records || records.previous) return
+  if (!records || records.previous || records.epoch !== d.tut?.['save:epoch']) return
   for (const day of Object.keys(h.log)) {
     const r = records[day]
-    if (!r?.s || r.s.day !== day) continue
+    if (!r?.s || r.s.day !== day || h.topics?.[day]) continue
     const topic = h.topics?.[day] ?? (h.today?.day === day ? h.today : null)
     h.log[day] = sameDaily(topic, r.s) ? Math.max(h.log[day], r.claws) : r.claws
     ;(h.topics ??= {})[day] = r.s
@@ -74,7 +79,10 @@ const join = (a: any, b: any): any => {
   if (n(a.restart) !== n(b.restart)) {
     const latest = n(a.restart) > n(b.restart) ? a : b
     Object.assign(r, { restart: latest.restart, cp: latest.cp, hatched: latest.hatched, el: latest.el })
-  } else r.hatched = a.hatched || b.hatched
+  } else {
+    r.hatched = a.hatched || b.hatched
+    if (n(b.cp) > n(a.cp) || n(b.cp) === n(a.cp) && n(b.el) > n(a.el)) r.el = b.el
+  }
   for (const k of ['done', 'far', 'reunion']) if (a[k] || b[k]) r[k] = true; achievements(r); if (n(b.best) && (!n(a.best) || b.best < a.best)) r.best = b.best; if (!b.h) return r; if (!a.h) { r.h = b.h; return r }
   const p = a.h, q = b.h, h: any = r.h = { ...p, log: top(p.log, q.log), terr: top(p.terr, q.terr), relic: top(p.relic, q.relic), best: { ...o(p.best) }, seen: [...new Set([...(p.seen ?? []), ...(q.seen ?? [])])] }; for (const k of ['n', 'days', 'amber', 'push']) h[k] = Math.max(n(p[k]), n(q[k])); if (String(q.last ?? '') > String(p.last ?? '')) h.last = q.last
   for (const k in o(q.best)) { const x = h.best[k], y = q.best[k]; if (y && (!x || y.c > x.c || y.c === x.c && y.t < x.t)) h.best[k] = y } const F = (x: any) => n(x?.gen) * 100 + n(x?.age); if (F(q.fam) > F(p.fam)) h.fam = q.fam
@@ -90,13 +98,15 @@ const join = (a: any, b: any): any => {
     h.topics[day] = other ? y : x
     if (!sameDaily(x, y)) h.log[day] = (other ? q : p).log[day]
   }
-  if (n(q.n) > n(p.n)) h.cur = null
-  const c = q.cur?.s
-  if (!h.cur && c && (c.free || !(c.day in h.log)) && n(q.n) >= n(p.n)) h.cur = q.cur
-  if (q.n === p.n && p.cur && q.cur) {
-    const x = p.cur, y = q.cur
-    const same = (x.runId ?? legacyId(p)) === (y.runId ?? legacyId(q))
-    if (same && x.seg !== y.seg ? y.seg > x.seg : n(y.updated) > n(x.updated)) h.cur = y
+  // 普通寫入不取得續玩權。不同場次以已落盤的為準，只有 Hunts.keep 能開新場。
+  const x = p.cur, y = q.cur
+  if (a === save || n(b.rv) >= n(a.rv) || n(q.n) > n(p.n)) {
+    // 舊頁調音量會丟掉已得分的每日重玩點，只有結算次數增加才表示結束。
+    if (y || n(q.n) > n(p.n)) h.cur = y ?? null
+    if (x && y && (x.runId ?? legacyId(p)) === (y.runId ?? legacyId(q))) {
+      h.cur = x.seg > y.seg || x.seg === y.seg && n(x.updated) > n(y.updated) ? x : y
+      if (x.f?.amber || y.f?.amber) (h.cur.f ??= {}).amber = true
+    }
   }
   alignDaily(h)
   return r
@@ -105,7 +115,8 @@ const join = (a: any, b: any): any => {
 function read(s: string | null) {
   if (s === null) return null
   const d = parse(s), b = parse(localStorage.getItem(BAK))
-  const result = b && !b.invalidated && ((b.restart ?? 0) > (d?.restart ?? 0) || (b.rv ?? 0) > (d?.rv ?? 0)) ? join(b, d ?? {}) : d
+  const epoch = d?.tut?.['save:epoch']
+  const result = b && !b.invalidated && (!d || epoch === b.tut?.['save:epoch']) && ((b.restart ?? 0) > (d?.restart ?? 0) || (b.rv ?? 0) > (d?.rv ?? 0)) ? join(b, d ?? {}) : d
   if (result?.h?.cur && typeof result.h.cur === 'object' && !result.h.cur.runId) result.h.cur.runId = legacyId(result.h)
   restoreDaily(result)
   return result
@@ -113,29 +124,32 @@ function read(s: string | null) {
 let generation = 0, stale = false, deleted = false
 // 刪除後可能馬上寫入另一份新檔，不能只看下一次讀取時鍵還在不在。
 export function storageChanged(e: StorageEvent) {
+  if (e.storageArea === localStorage && (e.key === BAK || e.key === DAILY) && parse(e.newValue)?.previous) deleted = true
   if (e.storageArea === localStorage && (e.key === SAVE || e.key === null) && e.newValue === null) {
     deleted = true
     if (simulation) return
-    void locked(() => {
+    // 讀檔是同步的，不能把隔離排到 Web Lock 後面。只隔離舊世代，保留原資料。
+    try {
       const b = parse(localStorage.getItem(BAK)), main = parse(localStorage.getItem(SAVE))
-      // 舊版只比較最外層的 rv、restart。隔離原內容，不能讓它再被挑中。
-      if (b && !b.previous && (!main || (b.rv ?? 0) > (main.rv ?? 0) || (b.restart ?? 0) > (main.restart ?? 0)))
+      const epoch = main?.tut?.['save:epoch']
+      if (b && !b.previous && (!epoch || b.tut?.['save:epoch'] !== epoch) && localStorage.getItem(BAK) !== localStorage.getItem(SAVE))
         localStorage.setItem(BAK, JSON.stringify({ invalidated: true, previous: b }))
       const records = parse(localStorage.getItem(DAILY))
-      if (records && !records.previous && (!main || !main.h?.topics))
+      if (records && !records.previous && (!epoch || records.epoch !== epoch))
         localStorage.setItem(DAILY, JSON.stringify({ previous: records }))
-    }).catch(() => { unsaved = true })
+    } catch { unsaved = true }
   }
 }
 export const sync = (writing = false) => {
   let s, d
   try {
     s = localStorage.getItem(SAVE)
-    if (!deleted && s === raw) return false
+    if (!deleted && s === raw && !stale) return false
     d = read(s)
   } catch { return false }
   // 舊局還在跑時不能把重開標記套在舊進度上。回首頁後才採用新局。
-  stale = deleted || s === null || (d?.restart ?? 0) > (save.restart ?? 0)
+  const epoch = save.tut?.['save:epoch'], incoming = d?.tut?.['save:epoch']
+  stale = deleted || s === null || !!(epoch && d && epoch !== incoming) || (d?.restart ?? 0) > (save.restart ?? 0)
   if (stale) { if (writing) return false; loadSave(); return true }
   raw = s
   if (!d) return false
@@ -159,6 +173,7 @@ async function locked<T>(fn: () => T): Promise<T | null> {
 function write() {
   if (simulation) return true
   achievements(save); alignDaily(save.h)
+  ;(save.tut ??= {})['save:epoch'] ??= Date.now() * 1000 + Math.floor(Math.random() * 1000)
   save.rv = Math.max(Date.now(), (save.rv ?? 0) + 1)
   const d = JSON.stringify(save)
   const put = () => {
@@ -167,7 +182,7 @@ function write() {
       localStorage.setItem(BAK, d)
       // 86a352e 會把主檔與備份的 topics 一起蓋掉。
       if (save.h.topics && Object.keys(save.h.topics).length) {
-        const records: Record<string, unknown> = {}
+        const records: Record<string, unknown> = { epoch: save.tut!['save:epoch'] }
         for (const [day, s] of Object.entries(save.h.topics))
           if (save.h.log[day]) records[day] = { s, claws: save.h.log[day] }
         const value = JSON.stringify(records)
@@ -181,14 +196,14 @@ function write() {
   return !unsaved
 }
 export function putSave() {
-  if (simulation) return
+  if (simulation) return Promise.resolve()
   const gen = generation
-  void locked(() => {
+  return locked(() => {
     if (generation !== gen) return
     sync(true)
-    if (stale) { unsaved = true; return }
-    write()
-  }).catch(() => { unsaved = true })
+    if (stale) { unsaved = true; return false }
+    return write()
+  }).catch(() => { unsaved = true; return false })
 }
 export async function restartStory(valid?: () => boolean) {
   const gen = generation, revision = save.rv
@@ -220,6 +235,17 @@ export async function settle<T>(award: (commit: typeof write) => T, valid = () =
     await clock!.until(() => !clock!.paused)
   }
 }
+// 每答對一拍就保存，舊版合併 tut 也能保留。第九拍即永久通關紀錄。
+export async function saveEcho(step: number, valid: () => boolean, clock: Clock) {
+  return (await settle(commit => {
+    const tut = save.tut ??= {}, old = tut['echo:step'] ?? 0, rv = save.rv
+    if (step <= old) return 'saved'
+    tut['echo:step'] = step
+    if (commit()) return 'saved'
+    tut['echo:step'] = old; save.rv = rv
+    return 'failed'
+  }, valid, clock)) ?? 'invalid'
+}
 export async function claimReunion(valid = () => true, clock?: Clock) {
   return (await settle(() => {
     if (save.reunion) return 'claimed' as const
@@ -243,7 +269,7 @@ export const FORMS: { at: number; name: string; kind: Kind; s0: number; s1: numb
 export const LEAVE = 12
 export const formOf = (age: number) => { let i = 0; while (i < 3 && age >= FORMS[i + 1].at) i++; const f = FORMS[i], n = FORMS[i + 1]?.at ?? LEAVE; return { i, f, S: lerp(f.s0, f.s1, clamp((age - f.at) / (n - f.at))), next: n - age, nextName: FORMS[i + 1]?.name ?? '離巢自立' } }
 /** 走過河以後，南邊才是自己的地盤 */
-export const nextTrek = () => !save.done ? null : !save.far ? Math.max(10, save.cp) : !save.reunion ? 14 : null
+export const nextTrek = () => !save.done ? null : !save.far ? Math.max(10, save.cp) : !save.reunion ? 14 : (save.tut?.['echo:step'] ?? 0) < 9 ? 15 : null
 export const southOpen = () => !!save.far || save.cp >= 11
 /** 離巢的孩子今天誰回來看你：每天換一個 */
 export const visitor = () => { const l = save.h.fam.grown; return save.far && l.length ? l[Math.floor(Date.now() / 864e5) % l.length] : null }

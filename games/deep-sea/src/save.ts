@@ -8,6 +8,7 @@ type Score = { s: number; g: string; z?: string }
 export interface Save {
   // 單一字串讓 ebaf144 的遞迴合併不會將兩趟的欄位拆開混用。
   checkpoint?: string
+  pulseCheckpoint?: string // 舊版會重建 checkpoint，但會原樣保留未知字串。
   paid?: string[]
   payouts?: Record<string, Payout>
   byZone?: Record<string, Record<string, Score>>
@@ -31,7 +32,14 @@ export function migrate(o: any): Save {
   }
   // 線上版連點選關可能已寫入錯配的檢查點，保留所選關卡，從該關起點出發。
   if (s.rs) {
-    const { m, ck } = s.rs
+    const { m } = s.rs
+    let ck = s.rs.ck
+    if (m === 11 && !ck && s.pulseCheckpoint && !s.paid?.includes(s.runId)) {
+      try {
+        const q = JSON.parse(s.pulseCheckpoint)
+        if (q.runId === s.runId && q.runRev === s.runRev && q.rs?.m === m) ck = q.rs.ck
+      } catch { /* 備份無效，仍使用主檔 */ }
+    }
     const valid: Record<number, string[]> = { 1: ['wreck'], 2: ['vent', 'climax'], 3: ['shark'], 5: ['tow'], 6: ['up'], 7: ['bone'], 9: ['tow', 'up'] }
     const code = m === 11 && /^pulse:[0-5]:[01]:[01]:[0-9]{1,9}(:[01])?$/.test(ck)
     s.ck = code || ck && valid[m]?.includes(ck) ? ck : ''
@@ -44,7 +52,7 @@ export function migrate(o: any): Save {
 /** 只跟自己這個分頁有關的：我改過才用我的，沒改過就跟著別的分頁 */
 export const resume = ({ runId, runRev, rs, ck, got, giantEye }: Save) => ({ runId, runRev, rs, ck, got, giantEye })
 export const sameRun = (a: Save, b: Save) => JSON.stringify(resume(a)) === JSON.stringify(resume(b))
-const OWN = ['music', 'sfx', 'voice', 'q', 'view', 'eco', 'last'] as const
+export const OWN = ['music', 'sfx', 'voice', 'q', 'view', 'eco', 'last'] as const
 /** 只會往前的進度：次數取大的，清單合在一起 */
 const mix = (m: any, o: any): any => { if (Array.isArray(m) && Array.isArray(o)) return [...new Set([...o, ...m])]; if (typeof m === 'number' && typeof o === 'number') return Math.max(m, o); if (typeof m === 'boolean' && typeof o === 'boolean') return m || o; if (m && o && typeof m === 'object' && typeof o === 'object') { const r: any = { ...o }; for (const k in m) r[k] = k in o ? mix(m[k], o[k]) : m[k]; return r } return o ?? m }
 /** 內容一不一樣：欄位先排好順序再比，寫入次數不算 */
@@ -95,8 +103,9 @@ export function dayBest(s: Save, key: string, zone: string) {
   return old?.z === zone ? higher(score, old) : score ?? null
 }
 
-export type Payout = { unseen?: boolean; gain: number; first: boolean; fast: boolean; rec: boolean }
+export type Payout = { unseen?: number; gain: number; first: boolean; fast: boolean; rec: boolean }
 export interface Receipt {
+  draft?: { key: string; points: number }
   id: string; m: number; time: number; stars: { t: string; ok: boolean }[]
   day?: { key: string; zone: string; tot: number; g: string }
   found: string[]; bits: number; dish: string[]; points: number
@@ -108,9 +117,14 @@ export function award(s: Save, r: Receipt) {
   const first = !s.fin[m], fast = !s.best[m] || r.time < s.best[m]
   const rec = !!day && day.tot > s.top
   if (s.paid?.includes(id)) return { gain: 0, first, fast, rec }
-  // 短期快取只用來顯示結果。延遲的結算另須持有未消耗的待結算單。
-  if (s.payouts && s.paid) for (const old of s.paid.slice(0, -63)) if (!s.payouts[old]?.unseen) delete s.payouts[old]
-  s.paid = [...(s.paid ?? []).slice(-63), id]
+  // 防重複的 ID 要等主檔寫入時確認收據已刪才能淘汰。顯示用結果獨立設限。
+  ;(s.paid ??= []).push(id)
+  if (s.payouts) {
+    const recent = new Set(s.paid.slice(-64))
+    const waiting = Object.keys(s.payouts).filter(k => (s.payouts![k].unseen ?? 0) > Date.now() - 86400000)
+    for (const k of waiting.slice(-16)) recent.add(k)
+    for (const k of Object.keys(s.payouts)) if (!recent.has(k)) delete s.payouts[k]
+  }
   for (const k of r.found) if (!s.relics.includes(k)) s.relics.push(k)
   let gain: number
   if (day) {

@@ -48,7 +48,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .tm:is(.rfwd,.rdir,.lup,.ldown) .fx svg{animation:fm 1.7s infinite ease-in-out}.tm.lyaw .fx svg{animation:fy 1.7s infinite ease-in-out}@keyframes fm{0%,12%{transform:translate(calc(var(--tx,0)*-.22),calc(var(--ty,0)*-.22))}70%,100%{transform:translate(calc(var(--tx,0)*.22),calc(var(--ty,0)*.22))}}@keyframes fy{0%,12%{transform:none}70%,100%{transform:rotate(calc(70deg*var(--ts,1)))}}
 /* 按鈕：手指從旁邊伸過來按 */.hud button .hand{display:none}.hud button.tch{overflow:visible}.hud button.tch .hand{display:block;left:50%;top:50%;width:84px;height:112px;margin:-6px 0 0 -42px;transform-origin:42px 6px;translate:-12px 6px;animation:hp 1.2s infinite ease-in-out;pointer-events:none}.ab button.tch .hand{--hr:-80deg;translate:12px 6px}/* 要按住的：按下去停著 */.hud #b-map.tch .hand{animation:hl 2s infinite ease-in-out}.hud #b-map.tch .rg{opacity:1;animation:rl 2s infinite linear}@keyframes hl{0%,100%{transform:rotate(var(--hr,80deg)) translateY(24px)}14%,72%{transform:rotate(var(--hr,80deg)) translateY(2px)}}@keyframes rl{0%,14%{stroke-dashoffset:100}66%,74%{stroke-dashoffset:0}80%,100%{stroke-dashoffset:0;opacity:0}}@keyframes hp{0%,100%{transform:rotate(var(--hr,80deg)) translateY(20px)}45%,65%{transform:rotate(var(--hr,80deg)) translateY(2px)}}
 .hud button.tch{z-index:2}.hud button.lit,.hud button.tch:not(#b-map){background:var(--org);color:#1a0d04;text-shadow:none;box-shadow:0 0 0 4px rgba(255,255,255,.75)}.wb button{transition:opacity .15s}.hud .wb button.no{opacity:.32}
-#app.demo .hud{opacity:1}#app.demo .pad.ghost{display:block}#app.demo :is(.radio,.hint,.pop,.mark){display:none!important}#app.demo #view{filter:brightness(.55)}.dm{z-index:0}.all{position:absolute;inset:0}.pgs{position:absolute;left:50%;pointer-events:none!important;bottom:calc(var(--sb) + 8px);transform:translateX(-50%);display:flex;gap:10px}.pgs i{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.35)}.pgs i.on{background:var(--org)}
+#app.demo .hud{opacity:1}#app.demo .pad.ghost{display:block}#app.demo :is(.radio,.hint,.pop),#app.demo:not(.lampDemo) .mark{display:none!important}#app.demo #view{filter:brightness(.55)}.dm{z-index:0}.all{position:absolute;inset:0}.pgs{position:absolute;left:50%;pointer-events:none!important;bottom:calc(var(--sb) + 8px);transform:translateX(-50%);display:flex;gap:10px}.pgs i{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.35)}.pgs i.on{background:var(--org)}
 .mark.big>svg:first-child,.mark.big>i{animation:bg .9s infinite}@keyframes bg{50%{transform:scale(2)}}
 .hud #b-map{width:104px;height:104px;margin:2px 0 0 auto;background:none;padding:0}.mm{position:absolute;inset:4px;border-radius:50%;overflow:hidden;background:#0c2836;opacity:.86}.mm canvas{position:absolute;left:50%;top:50%;width:220px;height:220px;margin:-110px;will-change:transform}.hud #b-map .mo{position:absolute;inset:0;width:104px;height:104px}.mk0{position:absolute;left:50%;top:50%;will-change:transform}.hud #b-map .home{width:14px;height:14px;margin:-7px}.mk0.aim{width:0;height:0}.mk0.aim::before{content:'';position:absolute;left:-5px;top:-5px;width:10px;height:10px;background:var(--org);border:1.500px solid #1a0d04;transform:rotate(45deg)}.mk0.nn{width:16px;margin:-8px;font:700 12px/16px system-ui;text-align:center;text-shadow:0 0 2px #06101699,0 0 3px #061016}.hud #b-map.lock{pointer-events:none}.hud #b-map .rg{position:absolute;inset:-2px;width:108px;height:108px;color:var(--org);transform:rotate(-90deg);stroke-dasharray:100;stroke-dashoffset:100;opacity:0}.hud #b-map.press .rg{opacity:1;stroke-dashoffset:0;transition:stroke-dashoffset .42s linear}.here{font-size:13px;font-weight:700;white-space:nowrap}
 .hud.cine>*:not(.radio):not(.tl){opacity:0!important}.hud.cine :is(button,.bars,.rb,.wb,.ab){pointer-events:none!important}#app.cine .pad{display:none!important}
@@ -101,8 +101,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .hud button.retry{animation:no .35s 2}
 .hud.nw .wb button.no{opacity:1}
 #app.demo .hud.nw .wb{display:none}
-#app.demo .hud.action:not(.nw) .wb{display:grid}
-#app.demo .hud.action:not(.nw) .ab{display:none}
+#app.demo:not(.lampDemo) .hud.action:not(.nw) .wb{display:grid}
+#app.demo:not(.lampDemo) .hud.action:not(.nw) .ab{display:none}
 .menu.mid{padding:var(--st) var(--sr) var(--sb) var(--sl)}
 .pl{right:50%;flex-wrap:wrap}
 .bs .who{top:34%}
@@ -123,6 +123,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
  #app.hot .wb button{width:64px;height:64px}
 }
 
+@media(min-width:466px) and (max-height:260px){
+ .hud #b-light{position:absolute;right:232px;top:0}
+ .hud:has(.hoist.show) #b-light{right:282px}
+}
 @media(min-width:466px) and (max-width:600px){
  #app .hud.retract .wb,#app .hud.retract .ab{left:calc(50% + 4px);right:auto;bottom:calc(var(--sb) + 2px)}
  #app .hud.retract .ab{left:calc(50% - 68px)}
@@ -141,7 +145,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
  .hud #b-map{scale:.55;transform-origin:top right;margin-bottom:-44px}
  .hud #b-ir{position:absolute;right:122px;top:0}
  .tm.mid{left:calc((100% - var(--sr) - 180px)/2);top:calc(22% - 64px)}
- @media(max-width:355px){
+ @media(max-width:355px),(max-height:260px){
   .hud #b-light{position:absolute;right:180px;top:0}
   .hud .rb:has(#b-ir.off) #b-light{right:122px}
   .tm.mid{left:50%;top:calc(var(--st) + 10px)}

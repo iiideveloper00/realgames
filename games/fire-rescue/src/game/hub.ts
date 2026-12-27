@@ -83,7 +83,7 @@ export function success(a: App, r: Result) {
   const ck = (i: string, t: string, y: boolean) => `<span class="ck ${y ? 'y' : ''}">${ic(i)}${t}</span>`, b = D || C ? bonusOf(m) : null, ch = b ? ck(b.i, b.n, p.bonus) : (CHAL[m.id] ?? []).map((c) => ck(c.i, c.n, (s.chal[m.id] ?? []).includes(c.k))).join('')
   a.after(1.7, () => { if (a.mode === 'result') a.audio.say('card_' + p.card.i) })
   const e = a.screen('shade2 res', `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < r.stars ? 'y' : ''}" style="animation-delay:${0.35 + i * 0.33}s">${I.star}</span>`).join('')}</div>
-  <div class="row got"><span>${m.id==='pipes'?ic('hose')+'9':ic('person')+r.people}</span>${r.pets ? `<span>${ic('paw')}${r.pets}</span>` : ''}<span class="${p.fast ? 'y' : ''}">${ic('clock')}${tm(r.time)}</span><span class="y">${ic('star')}+${p.gain}</span></div>
+  <div class="row got"><span>${m.id==='pipes'?ic('hose')+'9':ic('person')+r.people}</span>${r.pets ? `<span>${ic('paw')}${r.pets}</span>` : ''}<span class="${p.fast ? 'y' : ''}">${ic('clock')}${m.id==='pipes'?tm(Math.ceil(r.time))+' / '+tm(m.par):tm(r.time)}</span><span class="y">${ic('star')}+${p.gain}</span></div>
   <div class="row cks">${ch}</div>
   <div class="row rank ${p.up ? 'up' : ''}">${ic('badge')}<div><b>${RANKS[rk].n}</b><div class="bar"><i style="width:${Math.round(pr * 100)}%"></i></div></div>${p.up ? `<em>${RANKS[p.up].perk}</em>` : ''}${L ? `<u style="background:#${L.c.toString(16).padStart(6, '0')}">${ic('truck')}</u>` : ''}</div>
   ${p.card.fresh ? `<button class="fact" data-a="fact">${ic('book')}<span>${CARDS[p.card.i][0]}</span></button>` : ''}

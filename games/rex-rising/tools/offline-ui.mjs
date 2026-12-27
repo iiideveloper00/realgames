@@ -1,4 +1,5 @@
 ﻿import {readFileSync} from 'node:fs'
+import {Element} from './entry-dom.mjs'
 import postcss from 'postcss'
 import assert from 'node:assert/strict'
 
@@ -26,7 +27,7 @@ export function layout(w,h,sl=0,sr=0,st=0,sb=0){
     }
     const width=px('width'),height=px('height')
     const left=w-px('right')-width,top=props.top?px('top'):h-px('bottom')-height
-    Object.assign(get(id),{offsetLeft:left,offsetTop:top,offsetWidth:width,offsetHeight:height})
+    if(get(id))Object.assign(get(id),{offsetLeft:left,offsetTop:top,offsetWidth:width,offsetHeight:height})
   }
 }
 export class Rect {
@@ -36,55 +37,131 @@ export class Rect {
   contains(x,y){return x>=this.left&&x<=this.right&&y>=this.top&&y<=this.bottom}
   overlaps(b){return this.left<b.right&&this.right>b.left&&this.top<b.bottom&&this.bottom>b.top}
 }
-const nodes=new Map(), capture=new Map(), listeners=new Map()
-export function get(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)}
-function element(){
-  const children=new Map(), classes=new Set(),handlers={}
-  let html='',text=''
-  const checkText=v=>{
-    for(const line of String(v).split(/<[^>]+>/))if(/[一-龥]/.test(line))assert.ok([...line.trim()].length<=8,line)
+const capture=new Map(),listeners=new Map(),nodes=new Map()
+export const get=id=>nodes.get(id)??null
+export function checkText(html){
+  const lines=String(html).replace(/<\/?(?:br|div|p|h[1-6]|button|li)\b[^>]*>/gi,'\n').replace(/<[^>]+>/g,'').split('\n')
+  for(const line of lines)if(/[一-龥]/.test(line))assert.ok([...line.trim()].length<=8,line)
+}
+const proto=Element.prototype,markup=Object.getOwnPropertyDescriptor(proto,'innerHTML')
+const content=Object.getOwnPropertyDescriptor(proto,'textContent')
+Object.defineProperty(proto,'textContent',{get:content.get,set(v){checkText(v);content.set.call(this,v)}})
+Object.defineProperty(proto,'innerHTML',{
+  get(){return this.html??''},
+  set(v){
+    checkText(v);writes++;this.html=v
+    if(this.id)for(const [id,n] of nodes)if(n!==this && n.closest('#'+this.id)===this)nodes.delete(id)
+    markup.set.call(this,v)
+    const visit=n=>{if(n.id)nodes.set(n.id,n);n.children.forEach(visit)}
+    visit(this)
+    if(this.id==='hud'){
+      this.append(new Element('button'));const mini=this.children.at(-1)
+      mini.id='mini';nodes.set('mini',mini)
+      layout(innerWidth,innerHeight,safe['--sl'],safe['--sr'],safe['--st'],safe['--sb'])
+    }
   }
-  return {
-    style:{setProperty(k,v){this[k]=v}},dataset:{},setAttribute:noop,
-    get className(){return [...classes].join(' ')},
-    set className(v){classes.clear();for(const k of v.split(' '))if(k)classes.add(k)},
-    classList:{toggle:(k,v)=>v?classes.add(k):classes.delete(k),contains:k=>classes.has(k),
-      add:(...ks)=>ks.forEach(k=>classes.add(k)),remove:(...ks)=>ks.forEach(k=>classes.delete(k))},
-    get textContent(){return text},set textContent(v){checkText(v);text=v},
-    get innerHTML(){return html},set innerHTML(v){checkText(v);writes++;html=v},
-    append(e){if(e.id)nodes.set(e.id,e)},
-    querySelector(k){if(!children.has(k))children.set(k,element());return children.get(k)},
-    get firstElementChild(){return this.querySelector(':first')},
-    addEventListener(k,f){handlers[k]=f},
-    setPointerCapture(id){capture.set(id,this)},
-    emit(type,extra={}){
-      let stopped=false
-      const e={type,pointerType:'touch',pointerId:1,preventDefault:noop,stopPropagation:()=>{stopped=true},...extra}
-      e.target=capture.get(e.pointerId)??this
-      if(type==='pointerdown')capture.set(e.pointerId,e.target)
-      const fire=phase=>{for(const f of listeners.get(type+phase)??[])f(e)}
-      fire(true)
-      if(e.target===this)handlers[type]?.(e)
-      else e.target.dispatch(e)
-      if(!stopped)fire(false)
-      if(type==='pointerup'||type==='pointercancel')capture.delete(e.pointerId)
-    },
-    dispatch(e){handlers[e.type]?.(e)},
-    getBoundingClientRect(){return new Rect(this.offsetLeft,this.offsetTop,this.offsetWidth,this.offsetHeight)}
+})
+proto.getBoundingClientRect=function(){return new Rect(this.offsetLeft,this.offsetTop,this.offsetWidth,this.offsetHeight)}
+proto.setPointerCapture=function(id){capture.set(id,this)}
+proto.emit=function(type,extra={}){
+  let stopped=false
+  const e={type,pointerType:'touch',pointerId:1,preventDefault:noop,stopPropagation:()=>{stopped=true},...extra}
+  e.target=capture.get(e.pointerId)??this
+  if(type==='pointerdown')capture.set(e.pointerId,e.target)
+  const fire=phase=>{for(const f of listeners.get(type+phase)??[])f(e)}
+  fire(true)
+  for(const f of e.target.events[type]??[])f(e)
+  if(!stopped)fire(false)
+  if(type==='pointerup'||type==='pointercancel')capture.delete(e.pointerId)
+}
+// Model the centered card button row in our offline DOM. Text is two full-width
+// characters. Use shipped padding, margins, minimums and pointer overrides.
+function ruleProps(...selectors){
+  const props={}
+  css.walkRules(rule=>{
+    if(!rule.selectors.some(s=>selectors.includes(s)))return
+    const media=rule.parent.params?.match(/max-height:\s*(\d+)px/)
+    if(media&&innerHeight>+media[1])return
+    rule.walkDecls(d=>{if(!props[d.prop]?.important||d.important)props[d.prop]=d})
+  })
+  return Object.fromEntries(Object.entries(props).map(([k,d])=>[k,d.value]))
+}
+function cardRow(){
+  const card=get('card'),buttons=card.querySelectorAll('button')
+  const box=ruleProps('#card','#card.on')
+  if(box.display==='none'||box.opacity==='0'||box['pointer-events']!=='auto')return []
+  const { '--sl':left,'--sr':right,'--st':top,'--sb':bottom }=safe
+  const row=buttons.map(b=>{
+    const s=ruleProps('button','#hud button','#card button','#card #'+b.id,...(b.className?['#card button.'+b.className]:[]),
+      ...(!get('hud').classList.contains('play')?['#hud:not(.play) button']:[]))
+    const [py,px]=s.padding.split(' ').map(parseFloat),[mt,mx]=s.margin.split(' ').map(parseFloat)
+    const font=parseFloat(s['font-size'])
+    return {b,s,mx,mt:parseFloat(s['margin-top']??mt),w:Math.max(parseFloat(s['min-width']),2*font+2*px),
+      h:Math.max(parseFloat(s['min-height']),1.2*font+2*py)}
+  })
+  const header=1.2*Math.max(30,Math.min(innerHeight*.085,58))+(card.querySelector('.un')?82:0)
+  let x=(innerWidth+left-right-row.reduce((sum,k)=>sum+k.w+2*k.mx,0))/2
+  for(const {b,w,h,mx,mt} of row){
+    Object.assign(b,{offsetLeft:x+mx,offsetTop:(innerHeight+top-bottom+header+mt-h)/2,offsetWidth:w,offsetHeight:h})
+    x+=w+2*mx
   }
+  return row.filter(({s})=>s.display!=='none'&&s.visibility!=='hidden'&&s['pointer-events']==='auto')
+}
+export function hit(x,y){
+  if(x<0||y<0||x>=innerWidth||y>=innerHeight)return null
+  const visible=n=>{for(;n;n=n.parent)if(n.hidden||n.style.display==='none'||n.style.visibility==='hidden'||n.style.opacity==='0')return false;return true}
+  const hud=get('hud')
+  if(get('body').classList.contains('demo'))return null
+  const play=visible(hud)&&hud.classList.contains('play')&&!hud.classList.contains('cine')&&!hud.classList.contains('bare')
+  const pause=get('pause'),card=get('card')
+  if(play&&visible(pause)&&pause.getBoundingClientRect().contains(x,y))return pause
+  if(visible(card)&&card.classList.contains('on')){
+    for(const {b} of cardRow())if(visible(b)&&b.style.pointerEvents!=='none'&&b.getBoundingClientRect().contains(x,y))return b
+    return card
+  }
+  if(play){
+    for(const id of ['mini','act','skill']){
+      const b=get(id)
+      if(b&&visible(b)&&b.getBoundingClientRect().contains(x,y))return b
+    }
+  }
+  return get('c')
+}
+export function cardTap(id){
+  const b=get(id)
+  assert.ok(b&&cardRow().some(row=>row.b===b),'disabled card control '+id)
+  const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+  assert.ok(hit(x,y)===b&&r.width>=56&&r.height>=56,'occluded card control '+id)
+  const pos={pointerId:2,clientX:x,clientY:y}
+  b.emit('pointerdown',pos);b.emit('pointerup',pos)
+  if(hit(x,y)===b)b.onclick()
+}
+export function button(id){
+  const b=get(id),r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+  const target=hit(x,y),pos={pointerId:2,clientX:x,clientY:y}
+  assert.ok(target===b && r.width>=56 && r.height>=56,'occluded or undersized '+id)
+  target.emit('pointerdown',pos);assert.ok(b.classList.contains('dn'))
+  get('c').emit('pointerup',pos);assert.ok(!b.classList.contains('dn'))
 }
 export function install(){
   nodes.clear();capture.clear();listeners.clear()
+  for(const id of ['body','c','hud']){
+    const e=new Element(id==='hud'?'div':id==='c'?'canvas':'body')
+    e.id=id;nodes.set(id,e);if(id!=='body')get('body').append(e)
+  }
   Object.assign(globalThis,{window:globalThis,addEventListener:(k,f,opt)=>{
       const key=k+(opt===true||!!opt?.capture)
       if(!listeners.has(key))listeners.set(key,[])
       listeners.get(key).push(f)
-    },DOMRect:Rect,
-    getComputedStyle:()=>({getPropertyValue:k=>String(safe[k])}),
-    document:{createElement:element,getElementById:id=>{queries.push(id);return get(id)},body:get('body'),querySelector:k=>get(k.slice(1))}})
+    },DOMRect:Rect,getComputedStyle:()=>({getPropertyValue:k=>String(safe[k])}),
+    document:{createElement:k=>new Element(k),getElementById:id=>{queries.push(id);return get(id)},body:get('body'),
+      querySelector:k=>k.includes(' ')?get('body').querySelector(k):get(k.slice(1))}})
   layout(915,412)
 }
 export function checkLayout({Hud,Coach},camera,vector){
+  assert.equal(get('missing'),null)
+  assert.throws(()=>checkText('<span>一二三四</span><span>五六七八九</span>'))
+  assert.ok(css.nodes.some(n=>n.selector==="#mark[data-mk]:not([data-mk='']) .mi"))
   const swipe=css.nodes.find(n=>n.name==='keyframes'&&n.params==='hw')
   const ends=swipe.nodes.map(n=>parseFloat(n.nodes[0].value.split('(')[1]))
   assert.ok(Math.max(...ends)-Math.min(...ends)>70)
@@ -104,6 +181,31 @@ export function checkLayout({Hud,Coach},camera,vector){
     c.demo('look')
     for(let x=Math.min(...ends);x<=Math.max(...ends);x++)
       assert.ok(!rects.some(r=>r.contains(c.hand.x+x,c.hand.y)),'swipe '+size)
+    hud.show(true)
+    const ax=rects[0].left+30, ay=rects[0].top+30
+    assert.ok(hit(ax,ay)===get('act'))
+    hud.cine(true);assert.ok(hit(ax,ay)!==get('act'));hud.cine(false)
+    hud.card('<h2>無法存檔</h2>');assert.ok(hit(ax,ay)===get('card'));hud.card(null)
+    const center=innerWidth/2
+    hud.objective('歸隊');hud.pips(2,4)
+    const beforeIcon=writes
+    for(const icon of ['duo','', 'duo']){
+      hud.mark(vector.set(0,1-2*66/innerHeight,0).unproject(camera),camera,10,0,undefined,icon)
+      assert.equal(get('mark').dataset.mk,icon)
+      const marker=new Rect(hud.mx-24,hud.my-(icon?62:18),48,icon?80:36)
+      assert.ok(!marker.overlaps(new Rect(center-30,(size[4]??0)+16,60,62)))
+      hud.update(3)
+    }
+    assert.equal(writes-beforeIcon,1,'showing the same marker must reuse the SVG')
+    hud.card('<h2>無法存檔</h2><div><button id="retrySave">重試</button><button id="leaveSave" class="b2">回巢</button></div>')
+    assert.equal(hud.controls,undefined)
+    hud.cine(true)
+    let clicks=0
+    for(const id of ['retrySave','leaveSave']){get(id).onclick=()=>clicks++;cardTap(id)}
+    assert.equal(clicks,2)
+    get('leaveSave').style.pointerEvents='none';assert.throws(()=>cardTap('leaveSave'))
+    hud.cine(false);hud.card(null);assert.throws(()=>cardTap('retrySave'))
+    hud.objective('')
     const swipeRect=new Rect(c.hand.x-95,c.hand.y-6,190,12)
     const joy=new Rect(hud.base[0]-64,hud.base[1]-64,128,128)
     for(const [x,y] of [[430,109],hud.base,[400,90],...rects.map(r=>[r.left+r.width/2,r.top+r.height/2])]){

@@ -9,8 +9,8 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .hud{position:absolute;inset:0;transition:opacity .4s;pointer-events:none}
 .hud.off{opacity:0}
 .hud.guiding .act{visibility:hidden;pointer-events:none}
-.mk.link::before,.mk.link::after{content:"";position:absolute;background:currentColor;pointer-events:none}
-.mk.link::before{height:1px;width:var(--line);transform-origin:left;transform:rotate(var(--angle));opacity:.75}
+.mk.link>i,.mk.link::after{content:"";position:absolute;background:currentColor;pointer-events:none}
+.mk.link>i{left:0;top:0;height:1px;width:var(--line);transform-origin:left;transform:rotate(var(--angle));opacity:.75}
 .mk.link::after{width:6px;height:6px;border-radius:50%;left:var(--tx);top:var(--ty);margin:-3px}
 .skp{position:absolute;right:calc(var(--rr) + 14px);top:calc(var(--tt) + 6px);width:56px;height:56px;padding:9px;border-radius:50%;background:var(--g);opacity:0;pointer-events:none}.hud.cine .skp{opacity:.6;transition:opacity .6s 1.6s}.hud.cine>*:not(.rad):not(.skp){opacity:0!important;transition:opacity .5s;pointer-events:none}.yr{position:absolute;left:50%;top:50%;transform:translate(-50%,calc(28vh));font-size:52px;font-weight:200;color:#fff;text-shadow:0 2px 24px #000,0 0 6px #000;opacity:0;transition:opacity .8s;pointer-events:none}.yr.in{opacity:.95}.yr span{font-size:18px;margin-left:6px;font-weight:400}
 .zone{position:absolute;inset:0;pointer-events:auto}
@@ -170,6 +170,7 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .hint p{position:absolute;left:0;white-space:nowrap;transform:translateX(-50%);font-size:18px;font-weight:700;color:#fff;text-shadow:0 1px 6px #000,0 0 2px #000}
 .trk{position:absolute;left:0;top:0;width:0;height:0;transform:rotate(var(--r,0deg))}.trk svg{position:absolute;left:-22px;bottom:12px;width:44px;fill:#ffb648;stroke:#08222c;stroke-width:2.4;filter:drop-shadow(0 1px 4px rgba(0,16,24,.6))}
 .trk.w svg{bottom:0}.hint[data-k=steer][data-side="1"] .hd{transform-origin:26px 6px;transform:rotate(90deg)}
+.hint[data-k=lamp] .hd{transform-origin:26px 6px;transform:rotate(180deg)}
 .hint .rp{position:absolute;left:0;top:0;fill:none}.rp .c0{stroke:rgba(8,34,44,.6);stroke-width:9}.rp .c1{stroke:#ffb648;stroke-width:6}.rp.hl .c1{stroke-dasharray:283;transform:rotate(-90deg);transform-origin:50% 50%;animation:hl 1.8s infinite linear}.rp.tp .c1{transform-origin:50% 50%;animation:rp 1.2s infinite ease-out}
 .rp .c2{stroke:#ffb648;stroke-width:6;opacity:.9}.f.lf{animation:lf 1.7s infinite ease-in-out}@keyframes lf{0%,30%{transform:none;opacity:1}62%{transform:translate(16px,40px);opacity:.85}86%,100%{transform:translate(20px,48px);opacity:0}}.f.tp{animation:tp 1.2s infinite ease-in-out}.f.hp{animation:hp 1.8s infinite}.f.dg{animation:dg 1.7s infinite ease-in-out}
 @keyframes tp{0%,100%{transform:translate(5px,13px)}35%,50%{transform:none}}@keyframes rp{0%,35%{transform:scale(.9);opacity:1}100%{transform:scale(1.22);opacity:.35}}@keyframes hl{0%,8%{stroke-dashoffset:283}85%,100%{stroke-dashoffset:0}}@keyframes hp{0%{transform:translate(5px,13px)}8%,88%{transform:none}100%{transform:translate(5px,13px)}}@keyframes dg{0%,14%{transform:none}68%,88%{transform:translate(var(--dx,0),var(--dy,0))}100%{transform:none}}
@@ -230,10 +231,18 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
   .lever{left:calc(var(--l) + 10px)}
   .stick u svg{left:calc(50% - 20px)}
 }
-@media(max-width:500px){
+@media(max-width:520px){
   .lever::before{right:-1px}
   .stick{left:calc(var(--l) + 106px);width:68px;height:68px;margin:-34px}
   .drop{left:calc(50% + (var(--l) - var(--rr)) / 2 - 10px)}
+}
+@media(max-width:460px){
+  .tr{gap:2px}
+  /* 左側保留搖桿與壓載桿的 140px。雙側安全區壓縮到 346px 時才靠攏右鍵。 */
+  .filmb{right:min(calc(var(--rr) + 168px),calc(100% - var(--l) - 198px))}
+  .sonar{right:min(calc(var(--rr) + 104px),calc(100% - var(--l) - 258px))}
+  .lampb{right:min(calc(var(--rr) + 94px),calc(100% - var(--l) - 256px))}
+  .drop{left:calc(50% + (var(--l) - var(--rr)) / 2 - 3px);width:56px;height:56px;margin-left:-28px}
 }
 @media(max-height:350px){
   .ps .go{height:64px;min-width:180px}.qm{top:0}
@@ -243,7 +252,7 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 }
 @media(max-height:305px){
   .mini{right:calc(var(--rr) + 8px)}
-  .armb{right:calc(var(--rr) + 164px);bottom:calc(var(--bb) + 88px)}
+  .armb{right:min(calc(var(--rr) + 164px),calc(100% - var(--l) - 198px));bottom:calc(var(--bb) + 88px)}
   .ps .go{height:56px}.ps .qm{width:56px;height:56px}
 }
 

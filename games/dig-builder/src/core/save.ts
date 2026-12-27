@@ -67,12 +67,21 @@ async function exclusive(write: () => void): Promise<boolean> {
     return true;
   } catch { db = undefined; return false; }
 }
-function commit(raw: string) {
+function commit(raw: string, key: string, entry: string | null) {
   let prev = 0;
   try { prev = Number(JSON.parse(read() || '{}')?._rev) || 0; } catch { /* 讀檔已退回初始進度 */ }
   const n = Math.max(Number(localStorage.getItem(KEY + ':n')) || 0, prev) + 1;
   // 一次替換整份快照。寫不下就保留舊檔與待寫紀錄，不能把新獎金配上舊階段。
-  localStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(raw), _rev: n }));
+  const snapshot = JSON.stringify({ ...JSON.parse(raw), _rev: n });
+  try { localStorage.setItem(KEY, snapshot); }
+  catch (err) {
+    // 鎖內只借用這筆快照自己的暫存空間。主檔始終保留，重試不成就放回原紀錄。
+    if (!(err instanceof DOMException && err.name === 'QuotaExceededError') ||
+        !entry || localStorage.getItem(key) !== entry || JSON.parse(entry).raw !== raw) throw err;
+    localStorage.removeItem(key);
+    try { localStorage.setItem(KEY, snapshot); }
+    catch (retry) { localStorage.setItem(key, entry); throw retry; }
+  }
   try { localStorage.setItem(KEY + ':n', String(n)); } catch { /* 主檔內已有序號 */ }
 }
 // 載入前取回被系統結束的頁面留下的最後一筆。只重播基準完全相符的存檔。
@@ -92,7 +101,7 @@ export async function recover() {
       if (!entry) continue;
       try {
         const { base, raw } = JSON.parse(entry);
-        if (read() === base && JSON.parse(raw)?.v === 1) commit(raw);
+        if (read() === base && JSON.parse(raw)?.v === 1) commit(raw, k, entry);
         if (localStorage.getItem(k) === entry) localStorage.removeItem(k);
       } catch { /* 空間不足時保留待寫紀錄 */ }
     }
@@ -110,13 +119,14 @@ export async function store(s: Save): Promise<boolean> {
     if (pending !== null && raw !== baseline) localStorage.setItem(journal, JSON.stringify({ base: baseline, raw }));
     else localStorage.removeItem(journal);
   } catch { /* 暫存放不下仍嘗試直接存 */ }
+  if (pending === null) return !outdated();
   let ok = false;
   const ran = await exclusive(() => {
     if (K !== KEY) return;
     const next = pending, current = read();
     if (next === null) { ok = current === baseline; return; }
     if (current === baseline) {
-      if (current !== next) commit(next);
+      if (current !== next) commit(next, journal, localStorage.getItem(journal));
       baseline = read(); loaded = next; ok = true;
     }
     pending = null;

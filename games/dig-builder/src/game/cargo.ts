@@ -1,5 +1,5 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { view, clamp } from '../core/util';
+import { view } from '../core/util';
 import type { Game } from './game';
 import { IC, type Ic } from '../ui/hud';
 
@@ -53,7 +53,10 @@ export class Cargo {
     this.g.harbor.set.arrange(this.board);
     this.g.hud.notch(3); this.revision = -1;
   }
-  replay() { this.wait = this.misses = this.help = 0; this.pick = -1; this.revision = -1; }
+  replay() {
+    this.g.save.seen = this.g.save.seen.filter(k => k !== 'k:sort:27');
+    this.g.teach.enter();
+    this.wait = this.misses = this.help = 0; this.pick = -1; this.revision = -1; }
   private dest(i: number) { return i !== this.pick && legal(this.board[this.pick], this.board[i]); }
   private canPick(i: number) { return this.board.some((s, j) => i !== j && legal(this.board[i], s)); }
   private get next() {
@@ -89,12 +92,24 @@ export class Cargo {
     const g = this.g, h = g.hud, next = this.next;
     g.scene.updateTransformMatrix(true);
     this.revision = view.revision;
-    const html = this.board.map((s, i) => {
+    // 三層的八個外角，空位也保留相同按區。相鄰外角之間的空隙各分一半。
+    const boxes = this.board.map((_, i) => {
       const x = -4 + (i - 2) * 3.4;
-      const foot = g.screen(new Vector3(x, 1.62, -22.05)), top = g.screen(new Vector3(x, 5.5, -21));
-      const center = (foot.x + top.x) / 2, bottom = Math.min(view.h - view.sb, foot.y + 8);
-      const height = Math.max(56, bottom - Math.max(80, top.y - 4));
-      const width = clamp(Math.abs(g.screen(new Vector3(x + 2.8, 5.5, -21)).x - top.x), 56, 160);
+      let left = view.w, right = 0, top = view.h, bottom = 0;
+      for (const dx of [-1.05, 1.05]) for (const y of [1.63, 5.21]) for (const z of [-22.08, -19.92]) {
+        const p = g.screen(new Vector3(x + dx, y, z));
+        left = Math.min(left, p.x); right = Math.max(right, p.x);
+        top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+      }
+      return { left, right, top, bottom };
+    });
+    const html = this.board.map((s, i) => {
+      const b = boxes[i];
+      const left = i ? (boxes[i-1].right + b.left) / 2 + .25 : Math.max(view.sl, b.left - 6);
+      const right = i < 4 ? (b.right + boxes[i+1].left) / 2 - .25 : Math.min(view.w - view.sr, b.right + 6);
+      const center = (left + right) / 2, width = right - left;
+      const bottom = Math.min(view.h - view.sb, b.bottom + 9);
+      const height = Math.max(56, bottom - Math.max(72, b.top - 5));
       if (next === i) { this.target.x = center; this.target.y = bottom - height + 5; }
       const active = this.pick === i, ok = this.pick < 0 ? this.canPick(i) : this.dest(i);
       const icon = active ? 'hook' : full(s) ? 'check' : !s ? 'plus' : 'box';
@@ -114,6 +129,6 @@ export class Cargo {
     if (this.revision !== view.revision || !h.scr) this.layout();
     this.wait += dt; h.tag(this.target); h.aid(this.help > 0);
     if (!this.help && !g.teach.need('sort') && !this.misses && this.pick < 0 && this.wait < 5) h.hand(null);
-    else h.hand(this.target.x, this.target.y + 32, this.wait % 1.1 > .4);
+    else h.hand(this.target.x, this.target.y + 9, this.wait % 1.1 > .4, 1, -1, undefined, true);
   }
 }

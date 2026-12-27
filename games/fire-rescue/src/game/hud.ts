@@ -78,8 +78,25 @@ export interface VicIcon { id: string; icon: string; state: 'unknown' | 'seen' |
 let pressed = -1e9
 /** 按鈕：放開手指就算，不靠瀏覽器的 click——左手還按著搖桿時，第二根手指不會產生 click */
 export function press(b: HTMLElement, f: () => void, allow = () => true) {
-  let id = -1, x = 0, y = 0; b.addEventListener('pointerdown', (e) => { if (!allow()) return; id = e.pointerId; x = e.clientX; y = e.clientY; b.classList.add('on') }); const off = () => { id = -1; b.classList.remove('on') }
-  b.addEventListener('pointerup', (e) => { if (e.pointerId !== id) return; off(); if (!allow() || (b as HTMLButtonElement).disabled || Math.hypot(e.clientX - x, e.clientY - y) > 40) return; e.stopPropagation(); pressed = performance.now(); f() }); b.addEventListener('pointercancel', off); b.addEventListener('cancelhold', off)
+  const starts = new Map<number,[number,number]>()
+  b.addEventListener('pointerdown', (e) => {
+    if (!allow()) return
+    starts.set(e.pointerId,[e.clientX,e.clientY]); b.classList.add('on')
+    try { b.setPointerCapture(e.pointerId) } catch { /* 合成事件 */ }
+  })
+  const off = (e:PointerEvent) => {
+    const start=starts.get(e.pointerId)
+    starts.delete(e.pointerId)
+    if (!starts.size) b.classList.remove('on')
+    return start
+  }
+  b.addEventListener('pointerup', (e) => {
+    const start=off(e)
+    if (!start || !allow() || (b as HTMLButtonElement).disabled || Math.hypot(e.clientX-start[0],e.clientY-start[1])>40) return
+    e.stopPropagation(); pressed=performance.now(); f()
+  })
+  b.addEventListener('pointercancel',off); b.addEventListener('lostpointercapture',off)
+  b.addEventListener('cancelhold',()=>{starts.clear(); b.classList.remove('on')})
   b.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault() }, { passive: false }); b.addEventListener('click', (e) => { e.stopPropagation(); if (allow() && e.detail === 0 && performance.now() - pressed > 500 && !(b as HTMLButtonElement).disabled) f() }) }
 /** 按住 0.6 秒才算（重來、離開）：外圈跑滿就生效，提早放開什麼都不會發生，只讓字閃一下 */
 export const HOLD = 600

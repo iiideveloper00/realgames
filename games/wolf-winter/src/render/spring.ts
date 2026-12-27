@@ -55,7 +55,7 @@ export class Spring {
   /** 上游的冰壩垮了：一道浪從 z 往下游衝 */
   burst(z: number) { this.front = z; this.life = 7 }
   /** 載入時全部打開，一次把著色器和頂點送好 */
-  prime(on: boolean) { const { floe, bugs, hawk, logs } = this; for (const m of [floe.mesh, bugs.fly, bugs.vole, hawk.mesh, logs.mesh]) { m.visible = on; m.count = on ? 1 : 0 } this.meadow.prime(on) }
+  prime(on: boolean) { const { floe, bugs, hawk, logs } = this; for (const m of [floe.mesh, bugs.fly, bugs.vole, hawk.mesh, logs.mesh]) { m.visible = on; m.count = on ? 1 : 0 } if (on) this.meadow.prime(true); else this.meadow.show(U.uThaw.value.z) }
   update(dt: number) {
     if (this.t < 1) { this.t = Math.min(1, this.t + dt / this.dur); U.uThaw.value.lerpVectors(this.a, this.b, this.t * this.t * (3 - 2 * this.t)); if (this.t === 1) this.meadow.show(this.b.z) }
     this.v += (this.vt - this.v) * (1 - Math.exp(-dt * 1.2)); const F = U.uFlow.value; F.x = (F.x + this.v * dt) % 4096; F.y = Math.min(1, this.v / 5.5)

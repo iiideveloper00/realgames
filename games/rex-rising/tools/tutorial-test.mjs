@@ -1,4 +1,5 @@
-import { install, get, writes, checkLayout } from './offline-ui.mjs'
+import {execFileSync} from 'node:child_process'
+import { install, cardTap, get, writes, checkLayout, checkText } from './offline-ui.mjs'
 import { PerspectiveCamera,Vector3 } from 'three'
 import { build } from 'vite'
 import { readFileSync } from 'node:fs'
@@ -23,10 +24,12 @@ const noop=()=>{}
 install()
 const el=document.body
 globalThis.fetch=async url=>new Response(readFileSync('public/'+url))
-Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>null,setItem:noop}})
+Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>null,setItem:noop,removeItem:noop}})
 try {
   const lib=await import('data:text/javascript,'+encodeURIComponent(src))
   const {Coach,Game,save,Input,Hud,Audio_,GOALS}=lib
+  assert.deepEqual(lib.needs(15),['rex_adult','rex_juv'])
+  new Hud()
   const input=new Input(el), p={data:{},x:0,z:0,S:1,run:7,sp:0,strikeT:-1}
   const g={playing:true,stage:'adult',time:1,cy:0,input,player:p,bug:{},skillCd:0,
     hud:{skippable:noop,point:noop,keep:noop,hush:noop,soft:noop,pop:noop,base:[112,310]},
@@ -190,7 +193,7 @@ try {
   attack.update(.02);live.control(.03);live.coach.update(.03)
   assert.ok(live.coach.waiting(.03))
   const now=live.time
-  live.redraw=true
+  live.hud.joy({x:180,y:200,dx:.3,dy:0});live.redraw=true
   live.projectMarker(live.objective)
   const oldX=live.hud.mx
   const width=innerWidth
@@ -199,7 +202,7 @@ try {
   live.cam.updateProjectionMatrix()
   live.hud.inset()
   assert.equal(live.update(.03),false)
-  assert.equal(live.time,now);assert.notEqual(live.hud.mx,oldX)
+  assert.ok(!get("stick").classList.contains("on"));assert.equal(live.time,now);assert.notEqual(live.hud.mx,oldX)
   globalThis.innerWidth=width
   live.cam.aspect=width/innerHeight;live.cam.updateProjectionMatrix();live.hud.inset()
   console.log('frozen frame reprojects marker without ticking OK')
@@ -214,6 +217,10 @@ try {
   assert.notEqual(anky.wantYaw,anky.yaw)
   assert.ok(anky.data.onRoar())
   club(anky,.03);assert.equal(anky.wantYaw,anky.yaw)
+  anky.z=15;anky.yaw=0
+  for(let i=0;i<100;i++)club(anky,.04)
+  anky.z=10;assert.ok(anky.data.onRoar());club(anky,.03)
+  assert.equal(anky.state,'turn')
   anky.state='wind';assert.equal(anky.data.onRoar(),false)
   console.log('roar visibly interrupts armored turn OK')
   live.stage='juv';hero.S=.5;hero.sp=4;hero.yaw=0
@@ -273,6 +280,18 @@ try {
   assert.equal(writes,n)
   hud.pips(2,3);assert.equal(writes,n+1)
   console.log('unchanged pips skip DOM OK')
+  const river=new Hud(),stick=get('stick'),knob=stick.firstElementChild
+  const changes=[]
+  for(const [id,e] of [['base',stick],['knob',knob],['growth',get('life').querySelector('.gr')],['hp',get('life').querySelector('.hp')]]){
+    e.style=new Proxy(e.style,{set(o,k,v){changes.push(id);o[k]=v;return true}})
+  }
+  river.life(1,1);river.joy({x:100,y:220,dx:.3,dy:0})
+  changes.length=0
+  for(let i=0;i<120;i++){river.life(1,1);river.joy({x:100,y:220,dx:.3,dy:0})}
+  assert.deepEqual(changes,[])
+  river.life(.7,1);river.joy({x:100,y:220,dx:.5,dy:0})
+  assert.deepEqual(changes,['hp','knob'])
+  console.log('river HUD: 120 unchanged frames, independent HP and stick writes OK')
   const parent={add:noop}
   const ring=new lib.Danger(parent,'circle',0,0,0,4,Math.PI,2)
   ring.update(1);ring.end();ring.end()
@@ -307,6 +326,7 @@ try {
   const data=new Map()
   localStorage.getItem=k=>data.get(k)??null
   localStorage.setItem=(k,v)=>data.set(k,v)
+  localStorage.removeItem=k=>data.delete(k)
   const saveBuild=await build({configFile:false,logLevel:'error',build:{write:false,lib:{entry:'src/game/save.ts',formats:['es']}}})
   const other=await import('data:text/javascript,'+encodeURIComponent((saveBuild[0]??saveBuild).output[0].code))
   lib.loadSave();save.h.relic.shell=5;save.h.fam.age=11
@@ -314,7 +334,7 @@ try {
   lib.putSave();other.loadSave()
   const fish=new lib.Hunts({g:{stats:live.stats,hud:live.hud,audio:{play:noop},wait:noop,until:noop}})
   fish.spec={...lib.free('coast'),goal:'fish'}
-  fish.runId='fish-1';fish.keep(3);other.loadSave()
+  fish.on=true;fish.runId='fish-1';await fish.keep(3);other.loadSave()
   const peer=await import('data:text/javascript,'+encodeURIComponent(src)+'#peer')
   peer.loadSave()
   const duplicate=new peer.Hunts({g:fish.g,halt:noop})
@@ -324,24 +344,168 @@ try {
   Object.defineProperty(navigator,'locks',{configurable:true,value:{
     request(key,f){assert.equal(key,lib.SAVE);return new Promise(resolve=>queue.push(()=>resolve(f())))}
   }})
-  const race=Promise.all([other.claimReunion(),fish.result()])
-  assert.equal(queue.length,2)
+  const race=Promise.all([other.claimReunion(),fish.result(),duplicate.result()])
+  assert.equal(queue.length,3)
   assert.equal(JSON.parse(data.get(lib.SAVE)).h.relic.shell,5)
-  queue.shift()();queue.shift()();await race
+  queue.shift()();queue.shift()();queue.shift()();await race
   assert.equal(queue.length,0)
   delete navigator.locks
   lib.loadSave()
   assert.equal(save.h.relic.shell,7)
   assert.ok(save.reunion)
   assert.ok(get('card').innerHTML.includes('孩子離巢了') && names.every(n=>get('card').innerHTML.includes(n)))
-  for(const line of get('card').innerHTML.split(/<[^>]+>/))assert.ok([...line].length<=8,line)
+  checkText(get('card').innerHTML)
+  assert.equal(save.h.n,1)
+  assert.equal(save.h.fam.gen,2)
   const count=save.h.n, age=save.h.fam.age
   peer.save.vm=.6;peer.putSave()
-  duplicate.keep(3)
+  duplicate.on=true;await duplicate.keep(3)
   assert.equal(peer.save.h.cur,null)
   await duplicate.result()
   lib.loadSave()
   assert.equal(save.h.n,count);assert.equal(save.h.fam.age,age);assert.equal(save.h.relic.shell,7)
+  const drain=()=>new Promise(resolve=>setImmediate(resolve))
+  const clock=Object.assign(Object.create(Game.prototype),{time:0,calm:0,scale:1,waits:[],timers:[],coach:{waiting:()=>false}})
+  fish.g.input={keyAct:()=>false}
+  const tickWait=async()=>{clock.update(1/60);await drain()}
+  async function check(label,test){await test();console.log(label,'OK')}
+  const initial=data.get(lib.SAVE),write=localStorage.setItem
+  const resetHunt=()=>{
+    data.set(lib.SAVE,initial);data.set(lib.SAVE+'-b',initial);lib.loadSave();peer.loadSave()
+    fish.on=duplicate.on=true;fish.checkpointed=duplicate.checkpointed=false
+    fish.flag.amber=duplicate.flag.amber=false
+    fish.runId='A';fish.replacing=undefined;fish.g.until=noop;fish.g.paused=false
+    localStorage.setItem=write
+  }
+  await check('#8 story download waits during pause, including rejection',async()=>{
+    for(const fail of [false,true]){
+      const game=Object.assign(Object.create(Game.prototype),{reset:noop,weather:{set:noop},until:clock.until.bind(clock)})
+      const m=new lib.Missions(game)
+      let complete,entered=false,failed=false
+      game.arrive=()=>new Promise((ok,no)=>{complete=()=>fail?no(Error('offline')):ok()})
+      m.list=[async()=>{entered=true}];m.onFail=()=>{failed=true}
+      const run=m.run(0)
+      game.paused=true;complete();await drain();await tickWait()
+      assert.ok(!entered&&!failed)
+      const error=console.error
+      try{
+        console.error=e=>assert.equal(e.message,'offline')
+        game.paused=false;await tickWait();await run
+      }finally{console.error=error}
+      assert.equal(entered,!fail);assert.equal(failed,fail)
+    }
+  })
+  await check('#2 concurrent first segment',async()=>{
+    resetHunt();await fish.keep(1)
+    let entered=false,conflict=false
+    duplicate.main=()=>{entered=true;return new Promise(()=>{})}
+    duplicate.onDone=reason=>{conflict=!!reason}
+    void duplicate.start(fish.spec);await drain()
+    assert.ok(!entered && conflict && !duplicate.on)
+    duplicate.onDone=undefined
+  })
+  await check('#3 bf09eb9 volume after amber',async()=>{
+    resetHunt();await fish.keep(1)
+    const code=execFileSync('git',['show','bf09eb9:src/game/save.ts'],{encoding:'utf8'})
+    const oldBuild=await build({configFile:false,logLevel:'error',plugins:[{name:'old-save',enforce:'pre',
+      load(id){if(id.replaceAll('\\','/').endsWith('/game/save.ts'))return code}}],
+      build:{write:false,lib:{entry:'src/game/save.ts',formats:['es']}}})
+    const old=await import('data:text/javascript,'+encodeURIComponent((oldBuild[0]??oldBuild).output[0].code))
+    old.loadSave()
+    const now=Date.now
+    try {Date.now=()=>old.save.h.cur.updated;assert.ok(await fish.collectAmber())}finally{Date.now=now}
+    old.save.vm=.4;await old.putSave();lib.loadSave()
+    assert.ok(save.h.cur.f.amber && save.h.amber===1)
+    assert.ok(!await fish.collectAmber());assert.equal(save.h.amber,1)
+  })
+  await check('#5 failed replacement rolls back',async()=>{
+    resetHunt();await fish.keep(1)
+    const rv=save.rv,point=save.h.cur
+    fish.runId='B';fish.replacing='A';fish.checkpointed=false
+    localStorage.setItem=()=>{throw Error('quota')}
+    assert.equal(await fish.keep(1),false)
+    assert.ok(save.h.cur===point&&save.rv===rv&&!fish.checkpointed)
+    localStorage.setItem=write;assert.ok(await fish.keep(1))
+    assert.equal(JSON.parse(data.get(lib.SAVE)).h.cur.runId,'B')
+  })
+  await check('#6 stopped and paused checkpoints',async()=>{
+    resetHunt()
+    Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(k,f)=>new Promise(resolve=>queue.push(()=>resolve(f())))}})
+    try {
+      const stopped=fish.keep(1);fish.stop();queue.shift()();await stopped
+      assert.equal(data.get(lib.SAVE),initial)
+      fish.g.until=clock.until.bind(clock);fish.on=true
+      const paused=fish.keep(1);fish.g.paused=true;queue.shift()();await drain()
+      assert.equal(data.get(lib.SAVE),initial)
+      fish.g.paused=false;await tickWait();queue.shift()();assert.ok(await paused)
+    }finally{delete navigator.locks}
+  })
+  await check('#17 failed amber waits for re-entry',async()=>{
+    resetHunt();await fish.keep(1)
+    const point=JSON.stringify(save.h.cur),rv=save.rv
+    let near=true,attempts=0
+    Object.assign(fish.g,{plants:{near:noop},scene:live.scene,fx:{spark:noop,p:noop},until:clock.until.bind(clock)})
+    fish.m.near=()=>near;fish.m.frame=()=>clock.until(()=>true)
+    localStorage.setItem=()=>{attempts++;throw Error('quota')}
+    fish.amber(5,262);await drain()
+    for(let i=0;i<12;i++)await tickWait()
+    assert.equal(attempts,2);assert.equal(save.rv,rv);assert.equal(JSON.stringify(save.h.cur),point)
+    near=false;await tickWait();near=true;localStorage.setItem=write;await tickWait()
+    assert.ok(fish.flag.amber);assert.equal(save.h.amber,1);await tickWait()
+  })
+  await check('#1 quota exit retains third segment',async()=>{
+    resetHunt();await fish.keep(3)
+    fish.g.hud.cine(true);fish.g.until=clock.until.bind(clock)
+    let left=false
+    fish.onDone=()=>{left=true}
+    localStorage.setItem=()=>{throw Error('quota')}
+    const pending=fish.result();await drain()
+    assert.ok(get('leaveSave'),'missing home button')
+    cardTap('leaveSave');await tickWait();await pending
+    assert.ok(left&&!fish.on&&!fish.g.hud.carded)
+    lib.loadSave();assert.equal(save.h.cur.seg,3);assert.equal(save.h.n,count)
+  })
+  resetHunt();fish.onDone=undefined
+  // #1 Reject both writes. The modal must wait for explicit retry.
+  fish.runId='quota';fish.checkpointed=false;await fish.keep(3)
+  const before=JSON.stringify(save.h),set=localStorage.setItem
+  let attempts=0
+  localStorage.setItem=()=>{attempts++;throw Error('quota')}
+  fish.g.until=clock.until.bind(clock)
+  const pending=fish.result()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(attempts,2);assert.equal(JSON.stringify(save.h),before)
+  assert.match(get('card').innerHTML,/無法存檔/)
+  await tickWait();assert.equal(attempts,2);assert.equal(save.h.n,count)
+  localStorage.setItem=set;cardTap('retrySave');await tickWait()
+  assert.equal(save.h.n,count+1);assert.ok(get('hdone'))
+  cardTap('hdone');await tickWait();await pending
+  fish.g.until=noop
+  assert.equal(save.h.n,count+1)
+  // #2 Tracking in B while A completes, then #3 a stale A attempts to replace B.
+  fish.on=true;fish.runId='A';fish.checkpointed=false;await fish.keep(3);peer.loadSave()
+  duplicate.runId='B';duplicate.checkpointed=false
+  await fish.result();await duplicate.keep(1)
+  assert.equal(JSON.parse(data.get(lib.SAVE)).h.cur?.runId,'B')
+  lib.loadSave()
+  duplicate.runId='C';duplicate.replacing='B';duplicate.checkpointed=false;await duplicate.keep(1)
+  const realNow=Date.now
+  Date.now=()=>realNow()+1000 // 舊場次晚寫也不能搶回續玩點
+  try { fish.on=true;fish.runId='B';fish.checkpointed=true;await fish.keep(2) } finally { Date.now=realNow }
+  assert.equal(JSON.parse(data.get(lib.SAVE)).h.cur.runId,'C')
+  lib.loadSave();fish.on=true;fish.runId='C'
+  // #5 Two pages, one amber. Replaying the track must keep the claim.
+  for(const hunt of [fish,duplicate]){
+    hunt.g.plants={near:noop};hunt.g.scene=live.scene;hunt.g.fx={spark:noop,p:noop}
+    hunt.m.near=()=>true;hunt.m.frame=()=>new Promise(()=>{})
+    hunt.amber(5,262)
+  }
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.ok(fish.flag.amber && duplicate.flag.amber)
+  lib.loadSave();assert.equal(save.h.amber,1)
+  fish.track=()=>new Promise(()=>{});fish.m.halt=noop
+  void fish.start(fish.spec={...fish.spec,goal:'duel'},0,'C')
+  assert.ok(fish.flag.amber)
   console.log('same hunt checkpoint cannot claim twice OK')
   console.log('concurrent real hunt + reunion and visible departure card OK')
   await (await import('./reunion.mjs')).exercise(lib)

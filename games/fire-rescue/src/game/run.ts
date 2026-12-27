@@ -17,8 +17,8 @@ import { buzz, pinOf, type Hud, type Act, type Pin, type VicIcon } from './hud.t
 import { C, FUEL } from '../sim/level.ts'
 import type { Sound } from './audio.ts'
 import type { Input } from './input.ts'
-import { Pipes, readPipes } from './pipes.ts'
-import { count, keep, store, type Save } from './save.ts'
+import { Pipes, readPipes, joinPipes } from './pipes.ts'
+import { count, keep, resync, store, type Save } from './save.ts'
 import { has } from './meta.ts'
 export interface Vic { d: VictimDef; who: Who; p: Person; x: number; z: number; state: 'wait' | 'carried' | 'safe' | 'lost'; life: number; max: number; seen: boolean; cryT: number; bonus: boolean; yaw: number; /** 剛被放下：先別又自動抱起來 */ hush?: number; /** 救出來以後待在誰身邊、離地多高（在阿嬤腿上） */ by?: Person; up?: number }
 export interface Result { ok: boolean; why: string; time: number; saved: string[]; who: Who[]; people: number; pets: number; all: boolean; water: number; stars: number; m: MissionDef; air: number; heat: number; bd: number; left: number; snaps?: number; wet?: number }
@@ -32,24 +32,49 @@ const LESSON = new Set(['phook', 'pclip', 'pvalve']), lessonId = (a: Act) => 'a_
 export class Run {
   m: MissionDef; w: World; h: Host; p: Player; hose: Hose; gear: Gear; vics: Vic[]; npc: Person[] = []; t = 0; over = 0; done = false; tic = false; ticK = 0; mask = 0; felt = new Map<number, number>(); carry: Vic | null = null; hold = 0; private holdId = ''; axeT = 0; private hitAt = 0; private hit: (() => void) | null = null; flash = 0; fade = 1; evacT = -1; evac = false; private jets: { x: number; z: number; dx: number; dz: number; t: number }[] = []; private snap: unknown = null; hasSnap = false; private said = new Set<string>(); private tutS = 0; private tutT = 0; private oilCd = 0; falling = 0; steamA = 0; wetV = 0; retries = 0; bottle = 0; private dry = 0; onDeliver: (v: Vic) => void = () => {}; paused = false; tutorial: boolean; dmg = 0; carryMesh: THREE.Object3D | null = null; /** 城外篇的動作 */ op: Op | null = null
   pipes?: Pipes
+  // 同局才續接。別頁通關或重開後，舊盤的點擊不帶入新盤。
+  syncPipes() {
+    const p=this.pipes, {save,coach}=this.h
+    if (!p || this.done) return false
+    resync(save)
+    const round=p.state.round
+    if (save.pipes) {
+      p.state=joinPipes(p.state,save.pipes)
+      const elapsed=p.state.ms!/1000
+      this.t=round===p.state.round ? Math.max(this.t,elapsed) : elapsed
+      p.paint()
+      if (round!==p.state.round) { coach?.none(); p.idle=5; return false }
+    }
+    return true
+  }
+  savePipes() {
+    const p=this.pipes
+    if (!p || this.done) return
+    p.state.ms=Math.round(this.t*1000)
+    p.state.time=Math.floor(p.state.ms/1000)
+    this.h.save.pipes=structuredClone(p.state)
+    store(this.h.save)
+  }
   turnPipe(i:number) {
     const p=this.pipes, {save,coach,audio}=this.h
-    if (!p || this.done) return
+    if (!p || !this.syncPipes()) return
     if (!p.turn(i)) { coach?.fumble('pipe'); return }
     coach?.none()
     if (!p.state.left[i]) { coach?.did('pipe'); audio.ok() }
     if (p.next===undefined) {
+      // 學會操作的回呼也會存檔，發獎前再確認這局仍有效。
+      resync(save)
+      if (save.pipes && save.pipes.round!==p.state.round) { this.syncPipes(); return }
+      this.t=Math.round(Math.max(this.t,(save.pipes?.ms??0)/1000)*1000)/1000
       save.pipes=readPipes({round:p.state.round+1,left:[],time:0})
       this.finish(true)
     } else {
-      p.state.time=Math.floor(this.t)
-      save.pipes=structuredClone(p.state)
-      store(save)
+      this.savePipes()
     }
   }
   private readonly appliances: MissionDef['level']['props']
   constructor(m: MissionDef, w: World, h: Host) {
-    if (m.id==='pipes') { this.pipes=new Pipes(h.save.pipes); this.t=this.pipes.state.time }
+    if (m.id==='pipes') { this.pipes=new Pipes(h.save.pipes); this.t=this.pipes.state.ms!/1000 }
     this.appliances = m.level.props.filter(g => g.t === 'gas' || g.t === 'stove')
     this.m = m; this.w = w; this.h = h; const S = h.save, cond = (m as { cond?: string }).cond; this.gear = gearOf(S.up); this.gear.air *= (has(S, 4) ? 1.15 : 1) * (cond === 'oldtank' ? 0.72 : 1); this.gear.refill = has(S, 2) ? 2 : 1; this.rookie = m.id === 'kitchen' && !S.best.kitchen?.stars; this.newbie = !S.best['date' in m ? 'warehouse' : m.id]?.stars; this.firstRun = !('date' in m) && this.newbie; if (this.firstRun) {
       this.gear.air *= 2
@@ -272,6 +297,7 @@ export class Run {
     /* 水帶、鋼索一格最多重算一條，免得一起送上顯示卡 */ Drag.tok = 1
     const { p, h, hose } = this, s = this.w.sim, { L } = s, inp = h.input; if (!this.done) this.t += dt; if (this.done && (this.over -= dt) <= 0 && this.res) { const r = this.res; this.res = null; h.end(r); return }
     if (this.pipes) {
+      this.pipes.tick(this.t,this.m.par)
       if (!this.done && h.coach) this.pipes.teach(h.coach,dt)
       return
     }

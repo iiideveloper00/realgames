@@ -86,7 +86,10 @@ class MuskHunt extends Mission {
   pounceHint() {
     const g = this.g, p = g.player, R = this.ring
     if (R.state !== 'ring') return null
-    const gap = R.gapAt()
+    const gap = R.gapAt(), bull = R.gap
+    // 起跳至落地約半秒，回位速度 3 m/s，圓陣本身每秒最多轉動約 0.4 m。
+    if (gap && bull?.act === 'back' && bull.t < .52 &&
+        dist(bull.pos, gap) <= 1.4 + .4 * .52 + Math.max(3, bull.speed) * (.52 - Math.max(0, bull.t))) return false
     return !!gap && R.gap?.act !== 'warn' && dist(p.pos, gap) < 5 && g.facing(gap, 1.15) && !p.airborne && p.stun <= 0 && g.sta >= .08
   }
   // 缺口是空位，不能靠一般撲擊搜尋到牛才算命中。

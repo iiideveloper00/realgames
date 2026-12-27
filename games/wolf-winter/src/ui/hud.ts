@@ -56,12 +56,22 @@ export class HUD {
     const tr = this.q('.tr').style
     tr.gap = narrow ? '4px' : ''
     tr.right = narrow ? this.sr + 'px' : ''
+    // 留出地圖下緣，四向選項和中央鍵一起下移，不能擠到最下面的撲擊。
+    const drop = low && small ? Math.min(16, Math.max(0, 204 + parseInt(map.height) + 2 - height)) : 0
+    const compact = room < 206, axis = compact ? Math.max(88, Math.min(112, Math.floor(room) - 88)) : narrow ? 116 : 119
+    const paw = this.q('.b1').style, size = Math.min(88 - drop, axis - 24)
+    paw.width = paw.height = size < 88 ? size + 'px' : ''
+    this.root.style.setProperty('--paw', paw.width || '88px')
     const nose = this.q('.b2').style
-    nose.width = nose.height = narrow ? '56px' : ''
-    place('.b2', narrow ? 148 : 150, 9); place('.b3', narrow ? 144 : 155, low ? 144 : 152)
-    place('.b4', 14, low ? 144 : 152); place('.ring', 14, low ? 144 : 152)
-    place('.b5', narrow ? 85 : 88, low ? 85 : 89); place('.wheel', narrow ? 116 : 119, low ? 116 : 120)
-    for (const [k, x, y] of [['flank', narrow ? -62 : -66, 0], ['ambush', 75, 0], ['drive', 0, low ? -60 : -62], ['follow', 0, 76]] as const) {
+    nose.width = nose.height = narrow || drop > 8 ? '56px' : ''
+    const upper = low ? 144 - drop : 152, center = low ? 116 - drop : 120
+    place('.b2', compact ? axis + 32 : narrow ? 148 : 150, 9); place('.b3', compact ? axis + 28 : narrow ? 144 : 155, upper)
+    const howl = Math.min(14, axis - 88)
+    place('.b4', howl, upper); place('.ring', howl, upper)
+    const cmd = this.q('.b5').style, radius = compact ? 28 : 31
+    cmd.width = cmd.height = compact ? '56px' : ''
+    place('.b5', axis - radius, center - radius); place('.wheel', axis, center)
+    for (const [k, x, y] of [['flank', compact ? -60 : narrow ? -62 : -66, 0], ['ambush', Math.min(75, axis - 28), 0], ['drive', 0, low ? -60 : -62], ['follow', compact ? -4 : 0, Math.min(76, center - 28)]] as const) {
       const s = this.q('[data-ord=' + k + ']').style
       s.left = (small ? x : Math.sign(x) * 70) + 'px'
       s.top = (small ? y : Math.sign(y) * 64) + 'px'
@@ -130,6 +140,13 @@ export class HUD {
     if (this.num('dots', of ? of * 1024 + n : 0)) this.q('.obj u').innerHTML = Array.from({ length: of }, (_, i) => `<s class="${i < n ? 'on' : ''}"></s>`).join('')
   }
   private limits = false
+  chorus(time: string, late: boolean, miss: number) {
+    this.limits = true
+    this.cache.relay = ''
+    const el = this.q('.obj .limits')
+    el.classList.remove('late')
+    el.innerHTML = `${ICON.clock}<span class="${late ? 'lost' : ''}">${time}</span><span class="${miss > 2 ? 'lost' : ''}">✕ ${miss}/2</span>`
+  }
   relay(time = '', missed = false, home = false, late = false) {
     this.limits = !!time
     this.set('relay', time + missed + home + late, () => {
@@ -179,7 +196,7 @@ export class HUD {
     }
     return this.controls.length - (this.root.classList.contains('demo') || this.root.classList.contains('cmdopen') ? 0 : 4)
   }
-  private locate(x: number, y: number, r: number) {
+  private locate(x: number, y: number, r: number): { x: number; y: number; r: number } {
     const count = this.measureControls()
     const left = this.sl + r, right = VIEW.w - this.sr - r
     const top = this.st + (this.limits ? 78 : 48) + r, bottom = VIEW.h - this.sb - r
@@ -188,7 +205,7 @@ export class HUD {
     const cx = Math.max(left, Math.min(right, x)), cy = Math.max(top, Math.min(bottom, y))
     const spot = this.spots[this.used] ||= { x: 0, y: 0, r: 0 }
     spot.x = cx; spot.y = cy; spot.r = r
-    search: for (let d = 0; d < Math.max(VIEW.w, VIEW.h); d += 12) {
+    for (let d = 0; d < Math.max(VIEW.w, VIEW.h); d += 12) {
       for (let i = 0; i < (d ? around.length : 1); i++) {
         const px = Math.max(left, Math.min(right, cx + around[i].x * d)), py = Math.max(top, Math.min(bottom, cy + around[i].y * d))
         if ((px - sx) ** 2 + (py - sy) ** 2 < (58 + r) ** 2) continue
@@ -202,9 +219,11 @@ export class HUD {
           const b = this.spots[j]
           if ((px - b.x) ** 2 + (py - b.y) ** 2 < (r + b.r) ** 2) { free = false; break }
         }
-        if (free) { spot.x = px; spot.y = py; break search }
+        if (free) { spot.x = px; spot.y = py; this.used++; return spot }
       }
     }
+    // 上下都被安全區佔去時，放大版可能無處可放，改用原尺寸避開按鍵。
+    if (r === 54) return this.locate(x, y, 36)
     this.used++
     return spot
   }
@@ -213,6 +232,7 @@ export class HUD {
     this.used = 0
     if (performance.now() < this.cueT && y > VIEW.h * .6) on = false; if (this.num('mko', +on)) m.style.opacity = on ? '1' : '0'; if (!on) return
     const spot = this.locate(x, y, big ? 54 : turn === null ? 36 : 41)
+    big = spot.r === 54
     const mx = Math.round(spot.x * 2), my = Math.round(spot.y * 2); if (this.num('mkx', mx * 8192 + my)) m.style.transform = `translate(${mx / 2}px,${my / 2}px)`;
     if (this.num('mkc', (turn === null ? 0 : 2) + +big)) m.className = 'mk' + (turn === null ? '' : ' edge') + (big ? ' big' : '')
     if (this.num('mkk', Math.round(near * 100))) m.style.setProperty('--k', near.toFixed(2))
@@ -243,11 +263,12 @@ export class HUD {
   /** 搖桿要往哪一邊推：0 是正前方，正的往左 */ aim(a: number) { const n = Math.round(a / (Math.PI / 8)); if (this.num('aim', n)) { const e = this.q('.hand'), q = -n * Math.PI / 8; e.style.setProperty('--an', q.toFixed(2) + 'rad'); e.style.setProperty('--ux', Math.sin(q).toFixed(2)); e.style.setProperty('--uy', (-Math.cos(q)).toFixed(2)) } }
   /** 搖桿換了位置，手跟著過去 */ rehand() { const k = this.cache.hand as Hand; if (k) { this.cache.hand = '~'; this.showHand(k); for (const a of this.q('.hand').getAnimations({ subtree: true })) a.currentTime = 0 } }
   /** 手放在真正要按的地方：按鈕、搖桿，或右半邊畫面 */
+  lookDistance = 90
   private lookPath(h: HTMLElement) {
     // hl 從中心右方滑到左方，整條路徑都要落在能轉鏡頭的畫布上。
     const w = innerWidth, count = this.measureControls()
     // 包含放大到 1.5 倍的按壓圈、手掌縮放和抬指位移。窄框縮短示範，不縮按區。
-    for (const scale of [1, .8, .65, .5]) {
+    for (const scale of [1, .8, .65, .5, .4]) {
       const half = Math.min(80, w * .1) * scale
       for (let y = Math.round(innerHeight * .33); y >= this.st + 36 * scale; y -= 2) {
         for (let x = Math.round(w * .58); x >= w * .45 + half; x -= 2) {
@@ -256,10 +277,11 @@ export class HUD {
             const b = this.controls[j]
             if (x + half + 55 * scale >= b.left && x - half - 36 * scale <= b.right && y + 88 * scale >= b.top && y - 36 * scale <= b.bottom) { free = false; break }
           }
-          if (free) { h.style.setProperty('--look', String(scale)); h.style.left = x + 'px'; h.style.top = y + 'px'; return }
+          if (free) { this.lookDistance = Math.min(90, Math.floor(2 * half)); h.style.setProperty('--look', String(scale)); h.style.left = x + 'px'; h.style.top = y + 'px'; return }
         }
       }
     }
+    this.lookDistance = Math.min(80, Math.floor(w * .1))
     h.style.setProperty('--look', '.5'); h.style.left = w * .51 + 'px'; h.style.top = this.st + 20 + 'px'
   }
   private showHand(kind: Hand) {
@@ -272,11 +294,13 @@ export class HUD {
     })
   }
   /** 暫停頁的「？」：一個一個示範，三秒換一個，點一下換下一個；全部看完回到暫停頁 */ private reeling = 0
+  private wasJump = false
   reel(list: Hand[], done: () => void) {
-    let i = -1; const p = this.panel(`<div class="rd">${list.map(() => '<s></s>').join('')}</div>`, 'reel'); this.aim(0); this.root.classList.add('reeling')
-    const next = () => { this.drop(this.reeling); if (++i >= list.length) { this.unreel(); done(); return } this.root.querySelectorAll('.btns button').forEach((b) => b.classList.toggle('lock', !b.matches('.b1,.' + (BTN[list[i]] || 'b1')))); p.querySelectorAll('.rd s').forEach((e, n) => e.classList.toggle('on', n <= i)); this.cache.hand = '~'; this.showHand(list[i]); this.reeling = this.later(next, 3300) }; p.onpointerdown = (e) => { e.preventDefault(); next() }; next()
+    let i = -1; const p = this.panel(`<div class="rd">${list.map(() => '<s></s>').join('')}</div>`, 'reel'); this.aim(0); this.wasJump = this.root.classList.contains('jump'); this.root.classList.add('reeling')
+    const next = () => { this.drop(this.reeling); if (++i >= list.length) { this.unreel(); done(); return } this.root.querySelectorAll('.btns button').forEach((b) => b.classList.toggle('lock', !b.matches('.b1,.' + (BTN[list[i]] || 'b1')))); p.querySelectorAll('.rd s').forEach((e, n) => e.classList.toggle('on', n <= i)); if (this.root.classList.contains('chorus')) this.root.classList.toggle('jump', list[i] === 'pounce')
+      this.cache.hand = '~'; this.showHand(list[i]); this.reeling = this.later(next, 3300) }; p.onpointerdown = (e) => { e.preventDefault(); next() }; next()
   }
-  private unreel() { if (!this.reeling) return; this.drop(this.reeling); this.reeling = 0; this.root.classList.remove('reeling'); this.showHand(''); this.cache.ul = ''; this.need(['pause', 'pounce']); this.q('.panel').onpointerdown = null }
+  private unreel() { if (!this.reeling) return; this.drop(this.reeling); this.reeling = 0; this.root.classList.remove('reeling'); this.root.classList.toggle('jump', this.wasJump); this.showHand(''); this.cache.ul = ''; this.need(['pause', 'pounce']); this.q('.panel').onpointerdown = null }
   get allowed() { return this.can }
   /** 現在就是要別動，或只是在看，沒有事要做 */ get hushed() { const o = this.cache.obj || ''; return !o || o.startsWith('hush') || o.startsWith('still') }
   /** 已解鎖的按鍵常駐，四秒後只淡化，仍能操作。 */ private can: string[] = []; private seen: Record<string, number> = {}
@@ -308,7 +332,16 @@ export class HUD {
   stalkOn(v: boolean) { if (this.num('st', +v)) this.q('.b3').classList.toggle('active', v) }
   /** 並肩奔跑時，力氣條會亮起來 */ side(v: boolean) { if (this.num('side', +v)) this.q('.claws').classList.toggle('duo', v) }
   /** 嚎叫對決：圈縮到按鈕邊緣（k=1）就是按下的時刻 */
-  duel(k: number | null, res = '') { const r = this.q('.ring'); if (res) { r.className = 'ring ' + res + ' flash'; this.cache.du = res; return } this.set('du', k === null ? '-' : k.toFixed(2), () => { if (k === null) { if (!r.classList.contains('flash')) r.className = 'ring'; return } r.className = 'ring on' + (Math.abs(k - 1) < .09 ? ' hot' : ''); r.querySelector<HTMLElement>('u')!.style.transform = `scale(${Math.max(.6, 1 + (1 - k) * 2.1).toFixed(3)})` }) }
+  duel(k: number | null, res = '') {
+    if (res && this.root.classList.contains('chorus')) {
+      // 回饋留在剛按的按鈕，不隨下一拍換位或被縮圈蓋掉。
+      const b = this.q(this.root.classList.contains('jump') ? '.b1' : '.b4')
+      b.classList.remove('good', 'miss')
+      requestAnimationFrame(() => { if (this.root.classList.contains('chorus')) b.classList.add(res) })
+      this.duel(null)
+      return
+    }
+    const r = this.q('.ring'); if (res) { r.className = 'ring ' + res + ' flash'; this.cache.du = res; return } this.set('du', k === null ? '-' : k.toFixed(2), () => { if (k === null) { if (!r.classList.contains('flash')) r.className = 'ring'; return } r.className = 'ring on' + (Math.abs(k - 1) < .09 ? ' hot' : ''); r.querySelector<HTMLElement>('u')!.style.transform = `scale(${(this.root.classList.contains('chorus') ? 1 - .36 * k : Math.max(.6, 1 + (1 - k) * 2.1)).toFixed(3)})` }) }
   private popT = 0
   /** 重播一個 CSS 動畫：下一幀再加回去，不用強迫重排 */
   private again(e: HTMLElement, c: string) { e.classList.remove(c); requestAnimationFrame(() => e.classList.add(c)) }

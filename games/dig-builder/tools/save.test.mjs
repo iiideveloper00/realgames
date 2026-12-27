@@ -223,3 +223,34 @@ test('14-7 直接拿地形先隔離',async()=>{
   const s=a.load(); api.ter.soil.h=55; s.cp={soil:String(api.ter.soil.h)};
   await a.store(s); assert.equal(data.has(key),false); assert.equal(a.load().cp.soil,'55');
 });
+
+test('16-3 無變更不需要取得寫入鎖',async t=>{
+  data.clear(); const a=await import('../src/core/save.ts?noChanges'),s=a.load();
+  t.mock.method(navigator.locks,'request',async()=>{throw Error('offline');});
+  assert.ok(await a.store(s)); assert.equal(data.size,0);
+});
+test('16-4 待寫紀錄擠占正式檔增量，直接寫和重開復原皆能成功',async t=>{
+  const base=JSON.stringify({v:1,money:1}), next=JSON.stringify({...JSON.parse(base),money:3000,draft:'x'.repeat(600)});
+  t.mock.method(localStorage,'setItem',(k,v)=>{
+    if(k===key && [...data.keys()].some(q=>q.startsWith(key+':pending:'))) throw new DOMException('full','QuotaExceededError');
+    data.set(k,v);
+  });
+  for(const recover of [false,true]){
+    data.clear(); data.set(key,base); const a=await import('../src/core/save.ts?space'+recover);
+    if(recover){data.set(key+':pending:prev',JSON.stringify({base,raw:next})); await a.recover();}
+    else assert.ok(await a.store({...a.load(),...JSON.parse(next)}));
+    assert.equal(a.load().money,3000); assert.ok(![...data.keys()].some(q=>q.startsWith(key+':pending:')));
+  }
+});
+
+test('16-4 釋放暫存後重試仍失敗，原檔不變且待寫紀錄可復原',async t=>{
+  data.clear(); const a=await import('../src/core/save.ts?restoreAfterQuota');
+  const base=JSON.stringify(a.fresh()); data.set(key,base);
+  const s=a.load(); s.money=8100;
+  const fail=t.mock.method(localStorage,'setItem',(k,v)=>{
+    if(k===key) throw new DOMException('full','QuotaExceededError');
+    data.set(k,v);
+  });
+  assert.equal(await a.store(s),false); assert.equal(data.get(key),base);
+  fail.mock.restore(); await a.recover(); assert.equal(a.load().money,8100);
+});

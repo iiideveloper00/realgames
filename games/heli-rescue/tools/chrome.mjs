@@ -3,12 +3,16 @@ import puppeteer from 'puppeteer-core'
 import { readFileSync, existsSync } from 'node:fs'
 import { extname, join } from 'node:path'
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.wasm': 'application/wasm', '.json': 'application/json', '.m4a': 'audio/mp4' }
-export async function open(dir, path, { w = 844, h = 390, dpr = 2, touch = true, args = ['--use-angle=d3d11'], /* 假裝這個檔案載不到 */ deny, /* false：和玩家一樣，測試入口碰不到正式存檔 */ own = true } = {}) {
-  const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 240000, args: [...args, '--ignore-gpu-blocklist', '--enable-gpu', '--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
+export async function open(dir, path, { w = 844, h = 390, dpr = 2, touch = true, args = ['--use-angle=d3d11'], /* 假裝這個檔案載不到 */ deny, /* false：和玩家一樣，測試入口碰不到正式存檔 */ own = true, browser, noLocks = false } = {}) {
+  const b = browser ?? await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 240000, args: [...args, '--ignore-gpu-blocklist', '--enable-gpu', '--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
   const p = await b.newPage(); await p.setViewport({ width: w, height: h, deviceScaleFactor: dpr, isMobile: touch, hasTouch: touch, isLandscape: w > h })
   const errors = []; p.on('pageerror', (e) => errors.push('PAGE ' + String(e.message).slice(0, 700))); p.on('console', (m) => { if (['error', 'warn'].includes(m.type())) errors.push(m.type() + ' ' + m.text().slice(0, 900)) })
   await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()); if (u.host !== 'localhost:5999') return r.continue(); if (deny?.(u.pathname)) return r.respond({ status: 404, contentType: 'text/html', body: '<h1>404</h1>' }); const f = join(dir, decodeURIComponent(u.pathname)); if (!existsSync(f)) { errors.push('404 ' + u.pathname); return r.respond({ status: 404, body: '' }) } const B = readFileSync(f), rg = /bytes=(\d+)-(\d*)/.exec(r.headers().range ?? ''); if (rg) { const a = +rg[1], z = rg[2] ? +rg[2] : B.length - 1; return r.respond({ status: 206, contentType: MIME[extname(f)] ?? 'application/octet-stream', headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${z}/${B.length}` }, body: B.subarray(a, z + 1) }) } r.respond({ status: 200, contentType: MIME[extname(f)] ?? 'application/octet-stream', headers: { 'Accept-Ranges': 'bytes' }, body: B }) })
   // 僅限本工具啟動的獨立設定檔。重載前後都讀寫同一份樣本，不改遊戲入口權限。
+  if (noLocks) await p.evaluateOnNewDocument(() => {
+    Object.defineProperty(navigator, 'locks', { value: undefined })
+    Object.defineProperty(window, 'indexedDB', { value: undefined })
+  })
   if (own) await p.evaluateOnNewDocument(() => {
     const proto = Storage.prototype
     for (const method of ['getItem', 'setItem', 'removeItem']) {

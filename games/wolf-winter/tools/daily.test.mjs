@@ -1,7 +1,7 @@
 // node tools/daily.test.mjs：每日種子、評分、存檔升級（純邏輯，不開瀏覽器）
 import { registerHooks } from 'node:module'
 registerHooks({ resolve(s, c, n) { return n(s.startsWith('.') && !/\.\w+$/.test(s) ? s + '.ts' : s, c) } })
-globalThis.__spring = process.argv[2] === 'spring'; const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = v } }
+globalThis.__spring = process.argv[2] === 'spring'; const mem = {}; globalThis.localStorage = { get length() { return Object.keys(mem).length }, key: i => Object.keys(mem)[i], removeItem: k => { delete mem[k] }, getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = v } }
 const D = await import('../src/game/daily.ts'), C = await import('../src/game/clan.ts'), V = await import('../src/core/save.ts'); let bad = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++ }
 const SP = D.SPRING, KN = SP ? 7 : 5, n0 = D.dayNo(SP ? '2026-12-27' : '2026-12-25'), span = Array.from({ length: 730 }, (_, i) => D.keyOf(n0 + i)), T = span.map((k) => D.daily(k, ['hare', 'elk', 'patrol', 'musk', 'gorge', ...(SP ? ['cub', 'floe'] : [])]))
 ok(JSON.stringify(D.daily('2026-12-25')) === JSON.stringify(D.daily('2026-12-25')), '同一天算兩次完全相同'); ok(T.every((t, i) => !i || t.type !== T[i - 1].type), '兩年內相鄰兩天玩法都不同'); const cnt = {}; for (const t of T) cnt[t.type] = (cnt[t.type] || 0) + 1; ok(Object.values(cnt).every((v) => Math.abs(v - 730 / KN) < 5) && Object.keys(cnt).length === KN, `${KN} 種玩法平均出現 ` + JSON.stringify(cnt))

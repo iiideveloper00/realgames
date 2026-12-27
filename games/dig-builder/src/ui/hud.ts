@@ -7,13 +7,14 @@ const ic = (k: string) => (k in IC ? IC[k as Ic] : '');
 const $ = (h: string) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstElementChild as HTMLElement; };
 /** 只有畫面需要的東西才出現 */
 export class Hud {
-  root = document.getElementById('ui')!; private e: Record<string, HTMLElement> = {}; on: (id: string, down: boolean, cancel?: boolean) => void = () => { }; private tT = 0; scr: HTMLElement | null = null; held = new Set<string>();
+  root = document.getElementById('ui')!; private e: Record<string, HTMLElement> = {}; on: (id: string, down: boolean, cancel?: boolean) => void = () => { }; private tT?: () => void; scr: HTMLElement | null = null; held = new Set<string>();
   constructor() {
     const add = (k: string, h: string) => (this.root.appendChild(this.e[k] = $(h)), this.e[k]);
     add('hands', `<div class="hands">${'<s class="pt"></s>'.repeat(8)}<svg class="tip" viewBox="0 0 24 24"><path d="M4 3 21 12 4 21 8.500 12z"/></svg><div class="ring hid"><i></i></div><div class="hand hid">${IC.hand}</div></div>`); add('aid', `<div class="aid hid">${IC.man}<b>幫忙中</b></div>`); add('gauge', '<svg class="gauge hid" viewBox="0 0 52 52"><circle cx="26" cy="26" r="20" fill="#0008" stroke="#fff3" stroke-width="6"/><circle class="g" cx="26" cy="26" r="20" fill="none" stroke="#ffb71b" stroke-width="6" stroke-dasharray="0 126" transform="rotate(-90 26 26)"/></svg>'); add('tag', `<div class="tag hid"><span></span>${IC.arrow}</div>`);
     add('top', `<div class="top hid"><button class="ib" data-a="pause" aria-label="暫停">${IC.pause}</button><div class="obj"><div><span></span><div class="bar"><i></i></div><em></em></div></div><div class="tr"><button class="ib" data-a="real" aria-label="切換操作模式">${IC.sticks}</button><button class="ib" data-a="cam" aria-label="切換鏡頭">${IC.cam}</button></div></div>`);
     add('cash', `<div class="cash hid"><span>${IC.coin}<b></b></span><span class="fuel">${IC.fuel}<i><b></b></i></span></div>`); add('mach', '<div class="mach hid"></div>'); add('sl', '<div class="stick hid"><u></u><u></u><u></u><u></u><i></i></div>'); add('sr', '<div class="stick hid"><u></u><u></u><u></u><u></u><i></i></div>'); add('acts', '<div class="acts hid"></div>'); add('meter', '<div class="meter hid"><div class="v"><i></i><b></b></div><span></span></div>');
     add('lmi', '<div class="lmi hid"><svg viewBox="0 0 104 58"><path d="M10 52a42 42 0 0 1 84 0" fill="none" stroke="#0009" stroke-width="12"/><path d="M10 52a42 42 0 0 1 58.100-38.800" fill="none" stroke="#5fd37a" stroke-width="7"/><path d="M68.100 13.200A42 42 0 0 1 85 26" fill="none" stroke="#ffb71b" stroke-width="7"/><path d="M85 26a42 42 0 0 1 9 26" fill="none" stroke="#ff6a3d" stroke-width="7"/><path class="n" d="M52 52 52 18" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="52" cy="52" r="5" fill="#fff"/></svg></div>');
+    add('save', '<div class="saveNotice" role="alert"></div>');
     add('toast', '<div class="toast hid"></div>'); add('cine', `<div class="cine hid"><b></b><button class="ib" data-a="skip" aria-label="略過">${IC.skip}</button></div>`); add('fade', '<div class="fade"></div>'); add('scr', '<div></div>'); add('port', '<div class="port"><svg viewBox="0 0 64 64" width="64" fill="none" stroke="#ffb71b" stroke-width="4"><rect x="8" y="20" width="48" height="26" rx="4"/><path d="M20 12a22 22 0 0 1 24 0l-1-7m1 7-7 1"/></svg></div>');
     this.root.addEventListener('pointerdown', e => this.down(e)); for (const k of ['pointerup', 'pointercancel'] as const) window.addEventListener(k, e => this.up(e.pointerId, k === 'pointercancel')); this.root.addEventListener('contextmenu', e => e.preventDefault()); this.refs(); measure();
   }
@@ -31,7 +32,7 @@ export class Hud {
   hold = false; private bt = 0;
   bump() { const o = this.e.top.querySelector('.obj')!; o.classList.add('up'); clearTimeout(this.bt); this.bt = window.setTimeout(() => o.classList.remove('up'), 420); }
   /** 進度條分幾格：大工程分細一點，讓一斗差不多推進一格 */
-  notch(n: number) { (this.e.top.querySelector('.bar') as HTMLElement).style.setProperty('--n', 160 / n + 'px'); }
+  notch(n: number) { (this.e.top.querySelector('.bar') as HTMLElement).style.setProperty('--n', 100 / n + '%'); }
   objective(ics: Ic[] | null, p: number, right = '', cur = 0) {
     const R = this.r; if (this.ov !== !!ics) { this.ov = !!ics; R.obj.style.visibility = ics ? '' : 'hidden'; } if (!ics) return; const K = this.ok; let same = K.length === ics.length && this.oc === cur; if (same) for (let i = 0; i < K.length; i++) if (K[i] !== ics[i]) { same = false; break; }
     if (!same) { this.ok = [...ics]; this.oc = cur; R.step.innerHTML = ics.map((q, i) => `<b class="${i === cur ? 'on' : i < cur ? 'ok' : ''}">${IC[q]}</b>`).join(''); } if (this.on_ !== right) { this.on_ = right; R.num.textContent = right; }
@@ -72,13 +73,13 @@ export class Hud {
     }
     return changed;
   }
-  hand(x: number | null, y = 0, down = false, a = 1, fill = -1, path?: number[]) {
+  hand(x: number | null, y = 0, down = false, a = 1, fill = -1, path?: number[], above = false) {
     const R = this.r, on = x !== null, n = on && path ? path.length >> 1 : 0; if (this.sh.hh !== on) { this.sh.hh = on; R.ring.classList.toggle('hid', !on); R.hand.classList.toggle('hid', !on); }
     if (this.dn !== n) { this.dn = n; R.dots.forEach((d, i) => { d.style.opacity = i < n - 1 ? '1' : '0'; }); R.tip.style.opacity = n > 1 ? '1' : '0'; }
     if (n > 1 && this.changedPath(path!)) { const P = this.points; for (let i = 0; i < n - 1 && i < 8; i++) R.dots[i].style.transform = `translate(${P[i * 2]}px,${P[i * 2 + 1]}px)`; const X = P[n * 2 - 2], Y = P[n * 2 - 1]; R.tip.style.transform = `translate(${X}px,${Y}px) rotate(${Math.atan2(Y - P[n * 2 - 3], X - P[n * 2 - 4])}rad)`; }
-    if (x === null) return; x = Math.round(x); y = Math.round(y); const H = this.hp, d = +down; if (H[0] !== x || H[1] !== y || H[2] !== d || H[3] !== a || H[5] !== view.revision || H[6] !== +!!this.flags?.big) { H[5] = view.revision; H[6] = +!!this.flags?.big; H[0] = x!; H[1] = y; H[2] = d; H[3] = a; const right = view.w - x - view.sr, bottom = view.h - y - view.sb;
+    if (x === null) return; x = Math.round(x); y = Math.round(y); const H = this.hp, d = +down; if (H[0] !== x || H[1] !== y || H[2] !== d || H[3] !== a || H[5] !== view.revision || H[6] !== +!!this.flags?.big || H[7] !== +above) { H[7] = +above; H[5] = view.revision; H[6] = +!!this.flags?.big; H[0] = x!; H[1] = y; H[2] = d; H[3] = a; const right = view.w - x - view.sr, bottom = view.h - y - view.sb;
       const left = x - view.sl, edge = Math.min(left, right, bottom, y), big = this.flags?.big;
-      const flipX = right < (big ? 66 : 48), flipY = bottom < (big ? 88 : 64);
+      const flipX = right < (big ? 66 : 48), flipY = above || bottom < (big ? 88 : 64);
       const scale = Math.min(down ? .92 : 1.08, Math.max(0, Math.min(left, right)) / (big ? 28 : 20));
       R.hand.style.transform = `translate(${x}px,${y}px) scale(${flipX ? -scale : scale},${flipY ? -scale : scale})`; R.hand.style.opacity = a + ''; R.ring.style.transform = `translate(${x}px,${y}px) scale(${Math.min(down ? 1 : 1.22, Math.max(0, edge - 1) / (big ? 46 : 28))})`; R.ring.style.opacity = a * (down ? 1 : .55) + ''; }
     if (H[4] !== fill) { H[4] = fill; R.fill.style.transform = `scale(${Math.max(0, fill)})`; }
@@ -89,6 +90,11 @@ export class Hud {
   /** 世界裡的標記：一個圖示加箭頭；目標在畫面外時停在邊緣、箭頭轉過去指 */
   private machineBox?: DOMRect; private actionBox?: DOMRect;
   private boxSize = 0;
+  overActions(x: number, y: number) {
+    if (this.boxSize !== view.revision) { this.boxSize = view.revision; this.machineBox = this.actionBox = undefined; }
+    const b = this.actionBox ??= this.e.acts.getBoundingClientRect();
+    return b.width > 0 && x + 24 > b.left && x - 24 < b.right && y + 12 > b.top && y - 12 < b.bottom;
+  }
   tag(p: { x: number; y: number; t: string; rot?: number } | null) { this.vis('tag', !!p); if (p) { let x = Math.round(p.x), y = Math.round(p.y);
       if (this.ml.length > 1) {
         const size = view.revision;
@@ -129,14 +135,41 @@ export class Hud {
     if (name === 'big') this.hp[0] = -1;
   }
   /** 語音字幕 */
-  sub(who: string, t: string) { document.querySelector('.subt')?.remove(); const d = $(`<div class="subt"><b>${who}</b>${t}</div>`); this.root.appendChild(d); setTimeout(() => d.remove(), 1400 + t.length * 190); }
+  private clocks = new Set<{ pause(): void; resume(): void }>();
+  private after(ms: number, run: () => void) {
+    let at = 0, timer = 0;
+    const clock = {
+      pause: () => { clearTimeout(timer); ms -= performance.now() - at; },
+      resume: () => {
+        at = performance.now();
+        timer = window.setTimeout(() => { this.clocks.delete(clock); run(); }, ms);
+      },
+    };
+    this.clocks.add(clock);
+    if (!this.root.inert) clock.resume();
+    return () => { clearTimeout(timer); this.clocks.delete(clock); };
+  }
+  freeze(on: boolean) {
+    this.clocks?.forEach(c => on ? c.pause() : c.resume());
+    for (const el of [this.e.fade, this.e.toast]) {
+      el?.getAnimations?.({ subtree: true }).forEach(a => on ? a.pause() : a.play());
+    }
+  }
+  sub(who: string, t: string) { document.querySelector('.subt')?.remove(); const d = $(`<div class="subt"><b>${who}</b>${t}</div>`); this.root.appendChild(d); this.after(1400 + t.length * 190, () => d.remove()); }
+  get unsaved() { return !!this.e.save?.firstChild; }
+  saveWarning(html: string) {
+    if (this.e.save && (html || this.e.save.firstChild)) this.e.save.innerHTML = html;
+  }
   get toasting() { return !!this.sh.toast; }
   /** 事件：大圖示，最多再加一個名字或數字 */
-  toast(i: Ic | '', t = '', bad = false, ms = 1500) { this.e.toast.innerHTML = ic(i) + (t ? `<b>${t}</b>` : ''); this.e.toast.classList.toggle('bad', bad); this.vis('toast', true); clearTimeout(this.tT); this.tT = window.setTimeout(() => this.vis('toast', false), ms); }
+  toast(i: Ic | '', t = '', bad = false, ms = 1500) { this.e.toast.innerHTML = ic(i) + (t ? `<b>${t}</b>` : ''); this.e.toast.classList.toggle('bad', bad); this.vis('toast', true); this.tT?.(); this.tT = this.after(ms, () => this.vis('toast', false)); }
   cine(t: string | null) { this.vis('cine', t !== null); if (t !== null) this.e.cine.querySelector('b')!.textContent = t; }
-  private fT = 0;
+  private fT?: () => void;
   /** 黑幕；慢手機要等久一點時才轉圈 */
-  fade(v: boolean) { const f = this.e.fade; f.classList.toggle('cover', v); clearTimeout(this.fT); f.classList.remove('wait'); if (v) this.fT = window.setTimeout(() => f.classList.add('wait'), 900); f.style.opacity = v ? '1' : '0'; return new Promise(r => setTimeout(r, 380)); }
+  fade(v: boolean) { const f = this.e.fade; f.classList.toggle('cover', v); this.fT?.(); f.classList.remove('wait');
+    if (v) this.fT = this.after(900, () => f.classList.add('wait'));
+    f.style.opacity = v ? '1' : '0';
+    return new Promise<void>(r => this.after(380, r)); }
   planTick?: (dt: number) => void;
   finishStroke?: () => void;
   screen(h: string | null) {

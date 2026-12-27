@@ -44,13 +44,14 @@ function footSkin(buf,d,r) {
   }
 }
 const scales = { baby:0.092, juv:0.42, rex:0.96, raptor:0.25, ornitho:0.4, anky:1.2, trike:1.12, edmonto:0.78, titan:2.42 }
-console.log('kind scale Hz gait slip bend sole tailY minX maxX harmonic footMesh grade')
+console.log('kind scale Hz gait slip bend sole tailY minX maxX harmonic footMesh grade hipRange tailCorr gradeSlip peak turnBias')
 let cases=0
 for (const [kind,k] of Object.entries(K)) {
   if (kind==='mosa'||kind==='croc') continue // Swim, no stance
   const name=k.asset
-  for (const S of new Set([scales[kind],1])) for (const hz of [60,30]) for (const mode of ['walk','run']) {
-  const speed=k[mode]*Math.sqrt(S)
+  const rex=['rex','baby','juv'].includes(kind)
+  for (const S of new Set([scales[kind],1,...(kind==='rex'?[1.08]:kind==='baby'?[.125]:[])])) for (const hz of [60,30]) for (const mode of (rex?['slow','walk','trot','run']:['walk','run'])) {
+  const speed=(mode==='slow'?k.walk*.5:mode==='trot'?(k.walk+k.run)*.5:k[mode])*Math.sqrt(S)
   const buf = readFileSync('public/dino/'+name+'.bin')
   const d = new Group()
   d.asset = JSON.parse(buf.subarray(4,4+buf.readUInt32LE()).toString())
@@ -66,17 +67,38 @@ for (const [kind,k] of Object.entries(K)) {
   const r = new Rig(d, k.quad ? QUAD : BIPED, S, () => 0)
   const H=r.hipH*S, at=n=>d.bones[n].getWorldPosition(new Vector3())
   const skin=footSkin(buf,d,r)
+  const padOf=l=>{
+    const pad=new Vector3()
+    for(const {e,x,y,z,w} of l.padSkin) {
+      pad.x+=(x*e[0]+y*e[4]+z*e[8]+e[12])*w
+      pad.y+=(x*e[1]+y*e[5]+z*e[9]+e[13])*w
+      pad.z+=(x*e[2]+y*e[6]+z*e[10]+e[14])*w
+    }
+    return pad
+  }
+  let minHip=Infinity,maxHip=-Infinity,xy=0,xx=0,yy=0,turnSlip=0,turnPeak=0,turnCount=0,worstBias=-Infinity
   let mesh=Infinity,grade=Infinity
   r.place(0,0,0)
   r.phase=r.t=0
   let low=Infinity,high=-Infinity,bend=Infinity,sole=Infinity,tail=Infinity,cs=0,sn=0
   for(const l of r.legs) { l.count=l.slip=l.padSlip=0 }
+  const contactEnd=l=>{
+    if(l.stanceFrames>=2){
+      assert.ok(l.stanceMin<.04,kind+' '+l.toe+' floating stance '+l.stanceMin)
+      l.stances=(l.stances??0)+1
+    }
+    l.stanceFrames=0;l.stanceMin=Infinity
+  }
+  for(const l of r.legs)contactEnd(l)
   for(let i=0;i<hz*16;i++){
     r.z+=speed/hz
     r.update(1/hz)
     if(i<2*hz) continue
     mesh=Math.min(mesh,skin())
     const tip=at(r.c.tail.at(-1)), x=(tip.x-at('tail1').x)/H
+    const hip=at('root').y/H, sway=at('root').x/H
+    minHip=Math.min(minHip,hip);maxHip=Math.max(maxHip,hip)
+    xy+=x*sway;xx+=x*x;yy+=sway*sway
     tail=Math.min(tail,tip.y/H)
     low=Math.min(low,x); high=Math.max(high,x)
     cs+=x*Math.cos(r.phase*Math.PI*2); sn+=x*Math.sin(r.phase*Math.PI*2)
@@ -84,11 +106,11 @@ for (const [kind,k] of Object.entries(K)) {
       const h=at(l.hip),b=at(l.knee),a=at(l.ank),v=at(l.toe)
       bend=Math.min(bend,b.clone().sub(h).normalize().cross(a.sub(b).normalize()).x * l.dir)
       sole=Math.min(sole,(v.y-l.rest.y*S)/H)
-      const pad=new Vector3()
-      for(const {e,x,y,z,w} of l.padSkin){
-        pad.x+=(x*e[0]+y*e[4]+z*e[8]+e[12])*w
-        pad.z+=(x*e[2]+y*e[6]+z*e[10]+e[14])*w
-      }
+      const pad=padOf(l)
+      if(l.down){
+        l.stanceFrames++
+        l.stanceMin=Math.min(l.stanceMin,pad.y/H)
+      }else if(l.stanceFrames)contactEnd(l)
       if(l.down && l.last){
         l.padSlip+=pad.distanceTo(l.lastPad)/H
         l.slip+=Math.hypot(v.x-l.last.x,v.z-l.last.z)/H
@@ -97,31 +119,88 @@ for (const [kind,k] of Object.entries(K)) {
       l.last=l.down?v:null; l.lastPad=pad
     }
   }
+  for(const l of r.legs){contactEnd(l);assert.ok(l.stances>0,l.toe)}
   const worst=Math.max(...r.legs.map(l=>Math.max(l.slip,l.padSlip)*hz/l.count))
   const wave=2*Math.hypot(cs,sn)/(14*hz)
-  assert.ok(bend>0 && sole>=-1e-6,'signed knee / elbow bend and sole clearance')
-  assert.ok(tail>0 && low<0 && high>0 && high-low<1 && wave>0.01,'tail clearance and stride harmonic')
+  assert.ok(bend>(rex ? 0.44:.20) && sole>=-1e-6 && sole<.04,'signed knee / elbow bend and sole clearance')
+  assert.ok(tail>(rex ? 0.8:.40) && low<-.05 && high>.05 && high-low<.75 && wave>(rex ? 0.14:.025),'tail clearance and stride harmonic')
   // Start, bank through a turn and brake on a gentle grade. Keep this
   // separate from the steady, straight-line acceptance measurements.
-  r.ground=(x,z)=>0.04*x+0.03*z
-  r.place(0,0,0)
-  for(let i=0;i<hz*6;i++){
-    const t=i/hz, v=speed*Math.min(1,t,Math.max(0,5-t))
-    r.yaw=Math.min(1.2,Math.max(0,t-2))*0.8
-    r.x+=Math.sin(r.yaw)*v/hz
-    r.z+=Math.cos(r.yaw)*v/hz
-    r.update(1/hz)
-    grade=Math.min(grade,skin(true))
-    for(const l of r.legs) {
-      const v=at(l.toe)
-      assert.ok(Number.isFinite(v.length()) && v.y>r.ground(v.x,v.z),'slope toe joint')
+  for (const side of rex?[1,-1]:[1]) {
+    r.ground=(x,z)=>side*(0.04*x+0.03*z)
+    for(const l of r.legs)l.contact=null
+    r.place(0,0,0)
+    let floorHip=Infinity,ceilingHip=-Infinity
+    for(let i=0;i<hz*6;i++){
+      const t=i/hz, v=speed*Math.min(1,t,Math.max(0,5-t))
+      r.yaw=side*Math.min(1.2,Math.max(0,t-2))*0.8
+      r.x+=Math.sin(r.yaw)*v/hz
+      r.z+=Math.cos(r.yaw)*v/hz
+      r.update(1/hz)
+      grade=Math.min(grade,skin(true))
+      for(const l of r.legs) {
+        const pad=padOf(l)
+        if(l.down&&l.contact){
+          const slip=pad.distanceTo(l.contact)*hz/H
+          turnSlip+=slip;turnPeak=Math.max(turnPeak,slip);turnCount++
+        }
+        l.contact=l.down?pad:null
+        const v=at(l.toe)
+        assert.ok(Number.isFinite(v.length()) && v.y>r.ground(v.x,v.z),'slope toe joint')
+      }
+      const tip=at(r.c.tail.at(-1))
+      assert.ok(tip.y>r.ground(tip.x,tip.z),'slope tail')
+      if(rex&&t>=1.2&&t<4){
+        const h=(at('root').y-r.ground(r.x,r.z))/H
+        floorHip=Math.min(floorHip,h);ceilingHip=Math.max(ceilingHip,h)
+      }
     }
-    const tip=at(r.c.tail.at(-1))
-    assert.ok(tip.y>r.ground(tip.x,tip.z),'slope tail')
+    if(rex)assert.ok(ceilingHip-floorHip>.02 && ceilingHip-floorHip<.16,'hip range on grade')
   }
-  console.log(kind,S,hz,mode,...[worst,bend,sole,tail,low,high,wave,mesh,grade].map(n=>n.toFixed(5)))
-  assert.ok(r.legs.every(l=>l.count>=20) && worst<0.05,'stance slip (hip heights/s)')
-  assert.ok(mesh>=-1e-6 && grade>=-1e-6,'skinned sole clearance')
+  // Compare each direction over opposite gait phases. A single 0.8s window
+  // can contain less than one stride and include the normal walking sway.
+  if(rex)for(const side of [1,-1]){
+    let turnBias=0,turnFrames=0
+    r.ground=(x,z)=>side*(0.04*x+0.03*z)
+    for(const phase of [0,.5]){
+      r.place(0,0,0);r.phase=phase;r.t=0
+      for(let i=0;i<hz*3.2;i++){
+        const t=i/hz,v=speed*Math.min(1,t)
+        r.yaw=side*Math.max(0,t-2)*.8
+        r.x+=Math.sin(r.yaw)*v/hz;r.z+=Math.cos(r.yaw)*v/hz;r.update(1/hz)
+        if(t<2.4)continue
+        const tailVector=at(r.c.tail.at(-1)).sub(at('tail1'))
+        turnBias+=side*(tailVector.x*Math.cos(r.yaw)-tailVector.z*Math.sin(r.yaw))/H
+        turnFrames++
+      }
+    }
+    assert.ok(turnFrames>0 && turnBias/turnFrames<-.04,'tail counterbalances turn '+side)
+    worstBias=Math.max(worstBias,turnBias/turnFrames)
+  }
+  const bob=maxHip-minHip, balance=xy/Math.sqrt(xx*yy)
+  console.log(kind,S,hz,mode,...[worst,bend,sole,tail,low,high,wave,mesh,grade,bob,balance,turnSlip/turnCount,turnPeak,rex?worstBias:0].map(n=>n.toFixed(5)))
+  assert.ok(r.legs.every(l=>l.count>=20) && worst<(rex ? 0.0001:.03),'stance slip (hip heights/s)')
+  assert.ok(mesh>=-1e-6 && grade>=-1e-6 && mesh<.006 && grade<.005,'skinned sole clearance')
+  if(rex){
+    // Skip the pose solve through a lift, a turn and a new landing.
+    r.ground=()=>0;r.place(0,0,0);r.update(1/hz)
+    const foot=r.legs.find(l=>l.down)
+    assert.ok(foot&&Number.isFinite(foot.plantedYaw))
+    d.still=true
+    let lifted=false
+    for(let i=0;i<5*hz;i++){
+      r.yaw=Math.min(.8,(i+1)/hz)
+      r.x+=Math.sin(r.yaw)*speed/hz;r.z+=Math.cos(r.yaw)*speed/hz;r.update(1/hz)
+      if(!foot.down)lifted=true
+      else if(lifted)break
+    }
+    assert.ok(lifted&&foot.down&&Number.isNaN(foot.plantedYaw),'offscreen step cleared old planted foot')
+    d.still=false;r.update(1/hz)
+    assert.ok(foot.down&&foot.plantedYaw===r.yaw,'first visible stance')
+    assert.ok(bob>.028&&bob<.10&&balance<-.68,'hip bob and opposing tail')
+    assert.ok(turnCount>50 && turnSlip/turnCount<.008 && turnPeak/hz<.014,'turn contact drift')
+    if(kind!=='juv')assert.ok(turnPeak<.0001,'adult/baby planted sole peak speed')
+  }
   cases++
   }
 }

@@ -77,6 +77,7 @@ export class Terrain {
     const s = this.soil, { S, C, chunk: c, h, l } = s; this.rush = 20; for (let j = 0; j < S; j++) for (let a = 0; a < C; a++) { let u = -1, v = -1; for (let i = a * c, e = a === C - 1 ? S : i + c; i < e; i++) { const k = j * S + i, y = at(k); if (Math.abs(y - h[k]) > .002 || loose && l[k]) { h[k] = y; if (loose) l[k] = 0; if (u < 0) u = i; v = i; } } if (u >= 0) s.mark(u, j, v, j); }
   }
   async reset(m: number, fill: (s: Soil, row?: number, end?: number) => void) {
+    this.soil.collapsed = this.soil.moved = 0;
     this.mission = m; if (this.refill()) { await this.paint(this.memo!.st); return this.done(m); }
     if (m < 6 || m >= 21) await inFrames('soil', this.soil.S, y => fill(this.soil, y, y + 1));
     else fill(this.soil);

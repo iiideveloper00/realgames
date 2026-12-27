@@ -194,7 +194,10 @@ export class Harbor {
   undoPier() {
     const g = this.g;
     if ((g.mission !== 23 && g.mission !== STRAIT) || g.stage || this.draw || !this.piers.length) return;
-    const i = this.lastPier === undefined ? -1 : this.piers.indexOf(this.lastPier);
+    // 舊檔只有排序後的座標，不能猜測放置順序。只允許撤銷剛剛那一根。
+    if (this.lastPier === undefined) return;
+    const i = this.piers.indexOf(this.lastPier);
+    if (i < 0) return;
     this.piers.splice(i, 1); this.lastPier = undefined;
     this.ghosts(); this.savePiers();
   }
@@ -360,7 +363,7 @@ export class Harbor {
   /** 這一關要不要用手指指東西 */
   get points() { const m = this.g.mission; return !(m === 24 && !this.g.stage); }
   get sticks() { const m = this.g.mission; return m === 22 || m === 24 && !this.g.stage; }
-  acts(): Act[] { if (this.lighting) return [{id:'pour', icon:'light', label:'點燈', hot:true}]; const g = this.g, m = g.mission; if (m === 21 && !g.stage && !this.gone) return [{ id: 'pour', icon: 'hook', label: '按住往上拉', hot: true }]; if (m === 22 && !g.stage) return [{ id: 'pour', icon: 'pump', label: '按住倒混凝土', hot: false }]; if ((m === 23 || m === 26) && !g.stage) return [{ id: 'gobuild', disabled: !this.piers.length || !!this.draw || this.badPier() !== undefined, icon: 'hammer', label: '開始造橋', hot: this.allOk && !this.draw }, { id: 'undoPier', icon: 'retry', label: '移除最後一根橋墩', disabled: !this.piers.length || !!this.draw }]; if ((m === 23 || m === 26) && this.canDrive) return [{ id: 'pour', icon: 'go', label: '按住開快一點', hot: true }]; return []; }
+  acts(): Act[] { if (this.lighting) return [{id:'pour', icon:'light', label:'點燈', hot:true}]; const g = this.g, m = g.mission; if (m === 21 && !g.stage && !this.gone) return [{ id: 'pour', icon: 'hook', label: '按住往上拉', hot: true }]; if (m === 22 && !g.stage) return [{ id: 'pour', icon: 'pump', label: '按住倒混凝土', hot: false }]; if ((m === 23 || m === 26) && !g.stage) return [{ id: 'gobuild', disabled: !this.piers.length || !!this.draw || this.badPier() !== undefined, icon: 'hammer', label: '開始造橋', hot: this.allOk && !this.draw }, { id: 'undoPier', icon: 'retry', label: '移除最後一根橋墩', disabled: this.lastPier === undefined || !this.piers.includes(this.lastPier) || !!this.draw }]; if ((m === 23 || m === 26) && this.canDrive) return [{ id: 'pour', icon: 'go', label: '按住開快一點', hot: true }]; return []; }
   slot() { return this.g.mission === 24 && !this.g.stage ? this.hoist.slot() : null; }
   private lastQ: V2 | null = null;
   private guidePoints?: Vector3[];

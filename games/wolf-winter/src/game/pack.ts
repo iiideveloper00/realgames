@@ -17,13 +17,20 @@ export class Wolf extends Creature {
   /** 看到家人，叫一聲 */ hail(p: P2) { this.face(p); this.env.sound.at('bark', this.pos, .9, 1.15) }
   command(o: Order) { this.next = o; this.delay = this.p.obey * rand(.6, 1.4) }
   /** 狼會自己判斷：累了就小跑、膽小的離熊遠一點、大膽的先衝 */
-  think(dt: number, c: { leader: Creature; mates: Wolf[]; herd: Herd | null; target: Deer | null; bear: Bear | null; crumbs: P2[]; stalk: boolean; huddle: boolean; hold: boolean }) {
+  think(dt: number, c: { leader: Creature; mates: Wolf[]; herd: Herd | null; target: Deer | null; bear: Bear | null; crumbs: P2[]; stalk: boolean; huddle: boolean; hold: boolean }, rushing = false) {
     if (this.mind) { this.mind(dt); return }
     if (this.next && (this.delay -= dt) < 0) { this.order = this.next; this.next = null; this.ready = false }
     const L = c.leader, r = this.rig, spd = this.speed; if (!this.alive) return
     this.sta = clamp(this.sta + dt * (spd > 7 ? -.030 / this.p.wind * (1 + (1 - this.slow)) : spd > 4 ? -.004 / this.p.wind : .035), 0, 1); if (this.sta < .06) this.tired = true; if (this.sta > .4) this.tired = false
     const top = (this.tired ? 4.6 : 11.4) * this.p.pace; let crouch = 0; this.hidden = 0; this.look(null); this.bite -= dt; r.tailUp = 0; r.headLow = 0; const sh = c.stalk
     this.head = wrap(this.head + wrap(L.yaw - this.head) * (L.speed < .5 ? 1 : 1 - Math.exp(-dt * 1.3)))   // 頭狼左右晃時，站位跟著平均的方向走
+    // 方陣已決定跑向哪裡，仍須更新體力、命令及姿勢。
+    if (rushing) {
+      this.idle = ''
+      r.want.crouch = r.want.sit = r.want.shake = r.want.feed = r.want.lie = 0
+      if (this.stun > 0) this.wantSpeed = 0
+      return
+    }
     const seat = () => { // 跟在後面散開成楔形；深雪靠攏一點，但不站在鏡頭和主角中間
       const n = c.crumbs.length, deep = 1 - L.slow > .12 || L.onIce, sd = this.slot % 2 ? 1 : -1, ly = L.yaw; if (L.speed < .5 && !deep) { const a = ly + sd * (1.15 - Math.floor(this.slot / 2) * .55), D = 2.5 + this.slot * .5; return { x: L.pos.x + Math.sin(a) * D, z: L.pos.z + Math.cos(a) * D } }   // 停下來時站到主角兩旁偏前，鏡頭前面留空
       if (this.slot < 2 && !L.onIce) { const w = deep ? 2.2 : 2.5, f = 1 + L.speed * .32 + Math.sin(this.env.t * .3 + this.wob) * .4, hy = this.head; return { x: L.pos.x + Math.sin(hy) * f + Math.cos(hy) * sd * w, z: L.pos.z + Math.cos(hy) * f - Math.sin(hy) * sd * w } }   // 前兩隻跑在主角兩旁，畫面上看得到一群一起跑

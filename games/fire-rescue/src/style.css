@@ -147,6 +147,13 @@ h1{margin:0;font-size:min(15vh,60px);font-weight:900;letter-spacing:.09em;line-h
 .pipes{--tile:clamp(56px,min((100vh - var(--t) - var(--b) - 32px)/3,(100vw - var(--l) - var(--rr) - 148px)/3),104px);position:relative;display:grid;grid-template-columns:repeat(3,var(--tile));gap:4px;padding:8px;background:#10171f;border-radius:16px}
 .pipes button{width:var(--tile);height:var(--tile);background:#2a3642;border-radius:9px;color:#8594a3}
 .pipes button svg{transition:transform .18s ease-out}
+.coach.pipeHand .hd{scale:var(--pipe-scale)}
+.coach.pipeHand .rg{scale:.64}
+.pipeTime{position:absolute;right:100%;top:45%;width:64px;display:grid;justify-items:center;font-weight:800;font-variant-numeric:tabular-nums;background:var(--dk);border-radius:10px;padding:4px 0}
+.pipeTime svg{width:18px;height:18px;vertical-align:middle}
+.pipeTime span{color:#ffc24a}
+.pipeTime.late span svg:last-child{color:#9da6b1}
+.title .nx i .ic{display:block;margin:5px auto;width:40px;height:40px;color:white;background:var(--dk);border-radius:50%;padding:4px}
 .pipes button.on{background:#526273}
 .pipes .target{color:var(--o);outline:3px solid var(--o);outline-offset:-3px}
 .pipes .wet,.pipes i:first-child{color:#5dc9ff}

@@ -170,14 +170,18 @@ export class Cipher extends Lv {
     if (prev < 0 && this.beat >= 0) {
       g.snd.play('tick'); g.pulse(this.at)
     }
-    if (this.beat >= this.window) { this.miss = true; this.beat = -.65; g.hud.redo() }
+    if (this.beat >= this.window) { this.mistake(); this.beat = -.65; g.hud.redo() }
     this.settle = this.cue ? 1 - this.beat / this.window : 0
     this.readyPing = this.cue === 'sonar'
     if (g.stuck('pulse', dt)) this.accept(false)
   }
+  private mistake() {
+    if (!this.miss) { this.miss = true; this.g.save() }
+  }
   reply(a: string) {
+    if (!this.cue) return
     if (a !== this.cue) {
-      this.miss = true
+      this.mistake()
       this.g.snd.play('tick', .6, .6); this.g.hud.redo()
       return
     }

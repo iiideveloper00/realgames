@@ -77,7 +77,7 @@ export class SeaMap {
   }
 
   /** 大海圖（遊戲暫停）。點圖可以放標記 */
-  open(v: MapView, cb: { close: () => void; way: (p: V3 | null) => void; /** 還沒取消過標記：手指示範再點一次就拿掉 */ hand: () => boolean }) {
+  open(v: MapView, cb: { close: () => void; way?: (p: V3 | null) => void; /** 還沒取消過標記：手指示範再點一次就拿掉 */ hand: () => boolean }) {
     const r = this.reg(v.pos.x), e = document.createElement('div'); e.className = 'scr mapv'; e.innerHTML = '<div class="mpl"><canvas></canvas><div class="me"><i></i><b>你在這裡</b></div></div><div class="mpr"><h1></h1><p></p><button class="go">繼續</button></div>'; (e.querySelector('.go') as HTMLElement).onclick = cb.close; let out = -1; const off = (t: EventTarget | null) => !(t as Element).closest('.mpl,button'); e.addEventListener('pointerdown', (q) => { out = off(q.target) ? q.pointerId : -1 }); e.addEventListener('pointerup', (q) => { if (out === q.pointerId && off(q.target)) cb.close() }) /* 點海圖外面也會關 */
     const cv = e.querySelector('canvas')!, me = e.querySelector('.me') as HTMLElement, L = r.z0 - r.z1, B = r.x1 - r.x0, PH = 68, GAP = 6, main = r === this.R[0]; let k = 1, way = v.way; const mh = document.createElement('div'); mh.className = 'mh'; mh.innerHTML = HAND; mh.hidden = true; e.querySelector('.mpl')!.append(mh)
     const draw = () => {
@@ -102,6 +102,8 @@ export class SeaMap {
       for (const d of main ? [200, 600, 1200] : [20, 50]) { const y = Z(-toUnits(d)); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(0, y, 7, 1); text(`${d.toLocaleString()} m`, 10, y + 4, 'rgba(226,244,242,.85)', '11px', 'left') }
     }
     const f = height(v.pos.x, v.pos.z), $ = (q: string) => e.querySelector(q)!; $('h1').textContent = place(v.pos, v.ship, f); $('p').textContent = `${Math.round(toMeters(Math.max(0, -v.pos.y))).toLocaleString()} m`
-    cv.addEventListener('pointerdown', (q) => { const b = cv.getBoundingClientRect(), z = r.z0 - (q.clientX - b.left) / k, x = r.x0 + (q.clientY - b.top) / k; if (x > r.x1) return; way = way && Math.hypot(way.x - x, way.z - z) * k < 40 ? null : V(x, Math.min(-3, height(x, z) + 7), z); cb.way(way); draw() }); requestAnimationFrame(draw); RELAY.set(e, draw); return e
+    const placeWay = cb.way
+    if (placeWay) cv.addEventListener('pointerdown', (q) => { const b = cv.getBoundingClientRect(), z = r.z0 - (q.clientX - b.left) / k, x = r.x0 + (q.clientY - b.top) / k; if (x > r.x1) return; way = way && Math.hypot(way.x - x, way.z - z) * k < 40 ? null : V(x, Math.min(-3, height(x, z) + 7), z); placeWay(way); draw() })
+    requestAnimationFrame(draw); RELAY.set(e, draw); return e
   }
 }

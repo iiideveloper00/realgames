@@ -7,7 +7,7 @@ import { clamp, hyp } from '../core/math'
 const HALF = 4096, SEA = '#5f8a99', /** 小地圖：半徑幾個畫面點、一公尺幾個畫面點 */ MC = 46, MM = 44.5 / 560
 type Icon = keyof typeof I
 export interface Pin { x: number; z: number; kind: Icon; name: string }
-export interface MapState { you: { x: number; z: number; a: number } | null; nest: { x: number; z: number; k: Icon }; radius: number; target: Pin | null; pins: Pin[]; trail: number[] }
+export interface MapState { bank?: number; you: { x: number; z: number; a: number } | null; nest: { x: number; z: number; k: Icon }; radius: number; target: Pin | null; pins: Pin[]; trail: number[] }
 
 // r：這個地方大約多大；sea：字畫在海上
 const PLACES: { n: string; x: number; z: number; r: number; k?: 'sea' | 'big' }[] = [
@@ -29,9 +29,10 @@ export function placeAt(x: number, z: number) {
   for (const p of place ? SOUTH : PLACES) { if ((p.k === 'sea') !== sea || p.r > 5e3) continue; const d = hyp(p.x - x, p.z - z) / p.r; if (d < bd) { bd = d; b = p.n } }
   return b
 }
+let iconVersion = 0
 const icons = new Map<string, HTMLImageElement>()
 function icon(k: Icon, c: string) {
-  let e = icons.get(k + c); if (!e) { e = new Image(); e.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(I[k].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" ').replace(/currentColor/g, c)); icons.set(k + c, e) } return e
+  let e = icons.get(k + c); if (!e) { e = new Image(); e.onload = () => { iconVersion++ }; e.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(I[k].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" ').replace(/currentColor/g, c)); icons.set(k + c, e) } return e
 }
 const TINT: Partial<Record<Icon, string>> = { perch: '#ffd9a0', light: '#ffe9b8', nest: '#ffd9a0', prey: '#ffd9a0', eagle: '#ffb08a', mate: '#d6f5e2', family: '#d6f5e2' }
 function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number, k: Icon, hot = false) {
@@ -63,7 +64,7 @@ export class GameMap {
     const img = this.mr.querySelector('img')!
     img.style.visibility = 'hidden'; img.src = FILES[place]; void this.ready()
   }
-  constructor() { this.img.decoding = 'async'; this.img.src = FILES[0]; for (const k of ['perch', 'light', 'nest', 'prey', 'flock', 'eagle', 'mate', 'swarm', 'thermal', 'family'] as Icon[]) icon(k, TINT[k] ?? '#ffffff') }
+  constructor() { this.img.decoding = 'async'; this.img.src = FILES[0]; for (const k of ['perch', 'light', 'nest', 'prey', 'flock', 'eagle', 'mate', 'swarm', 'thermal', 'family', 'quill'] as Icon[]) icon(k, TINT[k] ?? '#ffffff') }
 
   /** 飛行中的小地圖：前進方向朝上。底圖固定一張，只移動和旋轉；標記固定幾顆輪流用，不重畫任何東西 */
   private mr!: HTMLElement; private pins: { e: HTMLElement; k: string; on: boolean; x: number; y: number }[] = []; private dots: HTMLElement[] = []; private rad!: HTMLElement; private north!: HTMLElement; private di = 0; private rk = NaN; private nx = NaN; private nz = NaN; private bearing = NaN; private used = 0
@@ -85,7 +86,9 @@ export class GameMap {
     const a = s.you.a, x = this.mx = s.you.x, z = this.mz = s.you.z; this.sn = Math.sin(-a); this.cs = Math.cos(-a); this.used = 0
     this.mr.style.transform = `translate(${MC}px,${MC}px) rotate(${(-a).toFixed(3)}rad) translate(${(-(x + HALF) * MM).toFixed(2)}px,${(-(z + HALF) * MM).toFixed(2)}px)`
     if (this.rk !== s.radius || this.nx !== s.nest.x || this.nz !== s.nest.z) { this.rk = s.radius; this.nx = s.nest.x; this.nz = s.nest.z; const r = s.radius * MM; this.rad.style.cssText = `width:${2 * r}px;height:${2 * r}px;transform:translate(${(s.nest.x + HALF) * MM - r}px,${(s.nest.z + HALF) * MM - r}px)` }
-    if (s.target && s.target.kind !== s.nest.k) this.pin(s.target.x, s.target.z, s.target.kind, MC - 10, true, true)
+    // 風羽指示左右壓翼，不是地面座標。只在朝前的小地圖邊緣畫。
+    if (s.bank) this.pin(x + s.bank * this.cs * 500, z - s.bank * this.sn * 500, 'quill', MC - 10, true, true)
+    else if (s.target && s.target.kind !== s.nest.k) this.pin(s.target.x, s.target.z, s.target.kind, MC - 10, true, true)
     if (hyp(s.nest.x - x, s.nest.z - z) * MM > 10) this.pin(s.nest.x, s.nest.z, s.nest.k, MC - 10, true)
     for (const p of s.pins) this.pin(p.x, p.z, p.kind, MC - 9, false); for (const q of thermals) this.pin(q.x, q.z, 'thermal', MC - 9, false)
     for (let i = this.used; i < this.pins.length; i++) { const p = this.pins[i]; if (p.on) { p.on = false; p.e.classList.remove('on') } }
@@ -103,9 +106,9 @@ export class GameMap {
     fit(); cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.clientX, e.clientY]); gap = 0; if (P.size === 2) { const [a, b] = [...P.values()]; gap = hyp(a[0] - b[0], a[1] - b[1]); k0 = this.k } }   // 第二指一按下就記住原本的大小，捏得再快也算得到
     cv.onpointermove = e => { const q = P.get(e.pointerId); if (!q) return; if (P.size === 1) { this.cx -= (e.clientX - q[0]) / this.k; this.cz -= (e.clientY - q[1]) / this.k; if ((went += hyp(e.clientX - q[0], e.clientY - q[1])) > 60) this.did('pan') } q[0] = e.clientX; q[1] = e.clientY; if (P.size === 2) { const [a, b] = [...P.values()], d = hyp(a[0] - b[0], a[1] - b[1]); if (gap) { zoom(d / gap, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); if (k0 && Math.abs(Math.log(this.k / k0)) > .1) this.did('zoom') } gap = d } moved = true }
     cv.onpointerup = cv.onpointercancel = e => { P.delete(e.pointerId); gap = 0 }; cv.onwheel = e => { zoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); this.did('zoom') }
-    let last = 0, W = 0, H = 0, ok = false; const draw = (t: number) => {
-      if (!this.isOpen) return; this.raf = requestAnimationFrame(draw); const img = this.img.complete && this.img.naturalWidth > 0; if (!moved && W === innerWidth && H === innerHeight && ok === img || t - last < this.gap) return
-      moved = false; last = t; W = innerWidth; H = innerHeight; ok = img; this.big(g, cv, s); dot.style.display = u ? '' : 'none'; if (u) dot.style.transform = `translate(${(u.x - this.cx) * this.k + W / 2}px,${(u.z - this.cz) * this.k + H / 2}px)`   // 沒動就不重畫；自己的位置那一圈脈動交給樣式表
+    let last = 0, W = 0, H = 0, ok = false, drawnIcons = -1; const draw = (t: number) => {
+      if (!this.isOpen) return; this.raf = requestAnimationFrame(draw); const img = this.img.complete && this.img.naturalWidth > 0; if (!moved && W === innerWidth && H === innerHeight && ok === img && drawnIcons === iconVersion || t - last < this.gap) return
+      moved = false; last = t; W = innerWidth; H = innerHeight; ok = img; drawnIcons = iconVersion; this.big(g, cv, s); dot.style.display = u ? '' : 'none'; if (u) dot.style.transform = `translate(${(u.x - this.cx) * this.k + W / 2}px,${(u.z - this.cz) * this.k + H / 2}px)`   // 沒動就不重畫；自己的位置那一圈脈動交給樣式表
     }; cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(draw)
   }
   /** 兩張之間至少隔幾毫秒（省電時 30 格） */ gap = 14

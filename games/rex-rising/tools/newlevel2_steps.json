@@ -1,0 +1,59 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 330,
+  "do": [
+    [
+      "js",
+      "(async()=>{const until=async f=>{for(let i=0;i<400;i++){if(f())return;await new Promise(r=>setTimeout(r,100))}throw Error('回聲等待逾時')};await until(()=>window.__game?.ready);const G=window.__game;G.save.tut['echo:step']=0;G.jump(15);const g=G.g;const next=async n=>{while((G.save.tut['echo:step']||0)<n){await until(()=>g.echo?.cue);const before=G.save.tut['echo:step']||0;g.input[g.echo.cue==='echoBite'?'act':'skill']=true;await until(()=>G.save.tut['echo:step']>before)}await until(()=>n===9?document.querySelector('#card.on #fin'):g.echo?.cue);return n};window.echoShots=next;await until(()=>G.m.cp===15&&g.echo?.cue&&g.coach.hand.on);return '回聲'})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "shot",
+      "進關教學"
+    ],
+    [
+      "js",
+      "window.echoShots(4)"
+    ],
+    [
+      "wait",
+      850
+    ],
+    [
+      "shot",
+      "遊玩中段"
+    ],
+    [
+      "js",
+      "window.echoShots(8)"
+    ],
+    [
+      "wait",
+      850
+    ],
+    [
+      "shot",
+      "快完成"
+    ],
+    [
+      "js",
+      "window.echoShots(9)"
+    ],
+    [
+      "wait",
+      1200
+    ],
+    [
+      "shot",
+      "結算"
+    ]
+  ]
+}

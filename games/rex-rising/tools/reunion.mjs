@@ -1,7 +1,7 @@
 ﻿import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {DirectionalLight,Texture} from 'three'
-import {get,install,layout} from './offline-ui.mjs'
+import {get,install,layout,button,hit,cardTap} from './offline-ui.mjs'
 
 const noop=()=>{}
 // Only the visible HUD feeds the player. Keep a one-second delay between seeing
@@ -9,11 +9,6 @@ const noop=()=>{}
 function player(run) {
   const canvas=get('c'), stick=get('stick'), arrow=stick.querySelector('u')
   const seen=new Set()
-  const button=id=>{
-    const b=get(id), r=b.getBoundingClientRect(), pos={pointerId:2,clientX:r.left+r.width/2,clientY:r.top+r.height/2}
-    b.emit('pointerdown',pos);assert.ok(b.classList.contains('dn'))
-    canvas.emit('pointerup',pos);assert.ok(!b.classList.contains('dn'))
-  }
   let drag=false,wrong=false
   return function observe(second) {
     const hand=get('hand'),aim=arrow.style.opacity==='1'?parseFloat(arrow.style.transform.slice(7)):null
@@ -26,6 +21,8 @@ function player(run) {
     if(hand.classList.contains('on')&&hand.classList.contains('drag')){
       const [sx,sy]=stick.style.transform.match(/-?\d+(?:\.\d+)?/g).map(Number)
       assert.ok(Math.hypot(pos[0]-sx,pos[1]-sy)<8)
+      const dx=parseFloat(hand.style['--dx']),dy=parseFloat(hand.style['--dy'])
+      if(aim!==null)assert.ok(Math.cos(aim-Math.atan2(dx,-dy))>.96,'hand points away from arrow')
       seen.add('move')
     }
     if(shown('skill'))seen.add('rally')
@@ -40,14 +37,14 @@ function player(run) {
     return ()=>{
       if(finish){
         if(run!==10)for(const op of ['move','rally','lift'])assert.ok(seen.has(op),'no hand for '+op)
-        get('fin').onclick();return
+        cardTap('fin');return
       }
       if(second===1)button('skill') // too early
       else if(call && !wrong){button('act');wrong=true} // wrong button once
       else if(call || act)button(call?'skill':'act')
       const move=mark && aim!==null && !call && !act
       if(move){
-        if(!drag)canvas.emit('pointerdown',{clientX:x,clientY:y})
+        if(!drag){assert.ok(hit(x,y)===canvas);hit(x,y).emit('pointerdown',{clientX:x,clientY:y})}
         canvas.emit('pointermove',{clientX:x+54*Math.sin(angle),clientY:y-54*Math.cos(angle)})
       } else if(drag)canvas.emit('pointerup')
       drag=move
@@ -55,10 +52,11 @@ function player(run) {
   }
 }
 
-export async function exercise({Game,Actor,K,Missions,Plants,Props,save,nextTrek,ground,loadSave,bigZ}) {
+export async function exercise({ICON,Game,Actor,K,Missions,Plants,Props,save,nextTrek,ground,loadSave,bigZ}) {
   const data=new Map(), key='rex-rising-v1'
   localStorage.getItem=k=>data.get(k)??null
   localStorage.setItem=(k,v)=>data.set(k,v)
+  localStorage.removeItem=k=>data.delete(k)
   data.set(key,JSON.stringify({done:true,cp:13,far:false,best:810}))
   loadSave();assert.equal(nextTrek(),13)
   const start=JSON.stringify({...save,far:true,h:{...save.h,amber:17}})
@@ -75,11 +73,11 @@ export async function exercise({Game,Actor,K,Missions,Plants,Props,save,nextTrek
     hip[kind]=JSON.parse(b.subarray(4,4+b.readUInt32LE())).meta.hip
   }
   const originalRandom=Math.random
-  for(let run=0;run<=12;run++){
+  for(let run=-1;run<=22;run++){
     const replay=run===10
     if(!replay){data.clear();data.set(key,start)}
     loadSave()
-    assert.equal(nextTrek(),replay?null:14)
+    assert.equal(nextTrek(),replay?15:14)
     assert.equal(save.cp,replay?14:13)
     assert.equal(!!save.tut.rally,replay)
     let seed=73+run*313
@@ -104,9 +102,138 @@ export async function exercise({Game,Actor,K,Missions,Plants,Props,save,nextTrek
         swim:kind==='croc'?{y:0,roll:0,update:noop}:null})
       obj.place(x,z,yaw);g.actors.push(obj);return obj
     }
-    const m=new Missions(g),observe=player(run),counts=[],crossed=new Set()
-    let finished=false,click=noop,bank=1,wet=0,baby,checked=false
-    m.onEnd=()=>{finished=true}
+    const m=new Missions(g)
+    const advance=async frames=>{
+      for(let i=0;i<frames;i++){
+        g.update(1/30)
+        await Promise.resolve();await Promise.resolve();await Promise.resolve()
+      }
+    }
+    if(run===-1){ // Real hatch mission with CPU-only actor doubles.
+      data.clear();loadSave()
+      const crack=props.crackEgg.bind(props),taps=[]
+      props.crackEgg=(egg,n,v)=>{taps.push(n);crack(egg,n,v)}
+      m.title()
+      const mom=g.actors.find(a=>a.name==='mom')
+      const first=m.run(0,true)
+      assert.equal(g.actors.find(a=>a.name==='mom')===mom,true)
+      await advance(45)
+      const tap=async()=>{
+        const hand=g.coach.hand
+        assert.ok(hand.on && hand.how==='tap')
+        const canvas=hit(hand.x,hand.y)
+        assert.ok(canvas===get('c'))
+        canvas.emit('pointerdown',{clientX:hand.x,clientY:hand.y})
+        canvas.emit('pointerup');await advance(15)
+      }
+      await tap();await tap()
+      assert.deepEqual(taps,[0,1,2]);assert.ok(!save.hatched&&!g.coach.known('hatch'))
+      m.halt();await first
+      const again=m.run(0);await advance(40)
+      await tap();await tap();await tap();await advance(330)
+      assert.deepEqual(taps,[0,1,2,0,1,2,3])
+      assert.ok(save.hatched&&g.coach.known('hatch')&&!g.lock&&!g.cine&&g.objective)
+      m.halt();await again;loadSave();assert.ok(save.hatched)
+      props.crackEgg=crack
+      console.log('real hatch: reuse title, two taps, restart, three taps, cinematic + save OK')
+      continue
+    }
+    if(run>=13){
+      data.clear();data.set(key,JSON.stringify({...JSON.parse(start),cp:14,reunion:true}))
+      loadSave();assert.equal(nextTrek(),15)
+      const rows=['BR','RBB','BRRB'], demos=[],answers=[]
+      const spawn=g.spawn
+      g.spawn=function(...args){
+        const a=spawn.apply(this,args)
+        for(const [method,key] of [['strike','B'],['roar','R']]){
+          const perform=a[method]
+          a[method]=function(...args){
+            if(a.kind==='juv')demos.push(key)
+            else answers.push(key)
+            return perform.apply(this,args)
+          }
+        }
+        return a
+      }
+      let needDemo=true,task=m.run(15), right=0, attempted=0, finished=0, resumed=false
+      m.onEnd=()=>finished++
+      m.onFail=()=>{throw Error('echo mission error')}
+      const waitFor=async(test,limit=300)=>{
+        for(let i=0;i<limit;i++){if(test())return;await advance(1)}
+        assert.fail('echo timeout '+[run,right,attempted,g.echo?.cue,g.coach.op])
+      }
+      const hot=()=>get('act').classList.contains('hot')?'act':get('skill').classList.contains('hot')?'skill':null
+      await waitFor(()=>g.coach.hand.on && hot(),300)
+      assert.ok(g.time<10)
+      g.input.camX=100;await advance(1);assert.ok(!save.tut.look)
+      if(run===13){
+        button('act');button('skill');await advance(1)
+        assert.equal(g.echo.cue,'echoBite');assert.equal(demos.pop(),'B')
+        assert.ok(!save.tut.echoBite&&!save.tut.echoRoar&&!answers.length)
+        assert.ok(get('pop').innerHTML===ICON.again)
+      }
+      const original=localStorage.setItem
+      let quota=0
+      if(run===13)localStorage.setItem=(k,v)=>{
+        if(k===key&&JSON.parse(v).tut?.['echo:step']===9&&quota<2){quota++;throw Error('quota')}
+        original(k,v)
+      }
+      while(right<9){
+        await waitFor(hot)
+        const group=right<2?0:right<5?1:2,row=rows[group],i=right-[0,2,5][group]
+        const expected=row[i],id=expected==='B'?'act':'skill',before=save.tut['echo:step']??0
+        assert.equal(demos.splice(0).join(''),needDemo?row.slice(i):'')
+        needDemo=false
+        assert.equal(g.objective.icon,id==='act'?'bite':'roar')
+        assert.equal(get('pips').innerHTML,[...row].map((k,j)=>'<i class="'+(j<i?'on':j===i?'now':'')+'">'+ICON[k==='B'?'bite':'roar']+'</i>').join(''))
+        await advance(36) // 1.2s after seeing the highlighted button
+        assert.equal(hot(),id);assert.equal(before,right)
+        if(run===13&&!g.coach.hand.on)await waitFor(()=>g.coach.hand.on,165)
+        if(run===13||right<2||g.coach.hand.on){
+          const hand=g.coach.hand
+          assert.ok(hand.on&&hand.how==='tap'&&hit(hand.x,hand.y)===get(id))
+        }
+        // Each five attempts contain exactly three correct and two incorrect taps.
+        const good=attempted%5===4 || (attempted+run+Math.floor(attempted/5))%4<2
+        attempted++
+        button(good?id:id==='act'?'skill':'act')
+        await advance(3)
+        if(good){
+          assert.equal(answers.splice(0).join(''),expected)
+          assert.equal(g.objective,null);assert.equal(g.echo.cue,null)
+          assert.ok(!get('pips').innerHTML.includes('class="now"'))
+        }else{
+          assert.equal(demos.splice(0).join(''),expected)
+          assert.equal(answers.length,0)
+        }
+        if(run===13 && good && right===8){
+          await waitFor(()=>get('card').classList.contains('on') && get('retrySave'))
+          assert.equal(quota,2);assert.equal(save.tut['echo:step'],8);assert.equal(nextTrek(),15)
+          assert.equal(JSON.parse(data.get(key)).tut['echo:step'],8)
+          cardTap('retrySave');await advance(4)
+          localStorage.setItem=original
+        }
+        if(good){right++;needDemo=right===2||right===5}
+        assert.equal(save.tut['echo:step']??0,right)
+        assert.ok(!g.coach.helped.size)
+        if(!resumed && right===4){
+          m.halt();await task;loadSave()
+          assert.equal(save.tut['echo:step'],4);assert.equal(save.cp,15)
+          task=m.run(15);resumed=needDemo=true
+        }
+      }
+      await waitFor(()=>get('card').classList.contains('on') && !!get('fin'))
+      cardTap('fin');await advance(55)
+      assert.equal(finished,1)
+      m.halt();await task;loadSave()
+      assert.equal(nextTrek(),null);assert.equal(save.tut['echo:step'],9);assert.equal(right/attempted,.6)
+      assert.ok(save.reunion&&save.tut.echoBite&&save.tut.echoRoar&&save.best===810)
+      console.log('echo',run-12,'OK',right+'/'+attempted,'resume 4 → 9')
+      continue
+    }
+    const observe=player(run),counts=[],crossed=new Set()
+    let finished=0,click=noop,bank=1,wet=0,baby,checked=false
+    m.onEnd=()=>{finished++}
     m.onFail=()=>{throw Error('mission failed')}
     const set=localStorage.setItem
     let blocked=false, retried=false
@@ -135,20 +262,20 @@ export async function exercise({Game,Actor,K,Missions,Plants,Props,save,nextTrek
       if(release){
         delete navigator.locks
         if(run===11)data.set(key,JSON.stringify({cp:1,restart:Date.now()}))
-        else {m.halt();finished=true}
+        else m.halt()
         release();release=null
         await new Promise(resolve=>setImmediate(resolve))
         assert.ok(!get('card').classList.contains('on'))
         assert.ok(!JSON.parse(data.get(key)).reunion && !save.h.relic.shell)
-        assert.equal(counts.at(-1),3)
-        assert.ok(finished)
+        assert.equal((get('pips').innerHTML.match(/class="on"/g)??[]).length,run===11?3:0)
+        assert.equal(finished,run===11?1:0)
         break
       }
       if(g.held)baby=g.held
       if(g.coach.skillAs==='rally'&&g.objective?.a)assert.equal(!!p.data.skillGlow,g.objective.a.dist(p)<=14)
       if(get('card').classList.contains('on')&&get('card').innerHTML.includes('id="retrySave"')){
         assert.ok(blocked&&!save.reunion&&counts.at(-1)===3&&!save.h.relic.shell)
-        if(!retried){retried=true;get('retrySave').onclick()}
+        if(!retried){retried=true;cardTap('retrySave')}
       } else if(get('card').classList.contains('on')){
         assert.ok(baby&&!g.held&&!baby.ghost&&Math.hypot(baby.x-nest[0],baby.z-nest[1])<12.1)
         checked=true
@@ -165,9 +292,9 @@ export async function exercise({Game,Actor,K,Missions,Plants,Props,save,nextTrek
       if(frame===3*hz&&!replay)assert.ok(!save.tut.rally && counts.at(-1)===0)
       assert.ok(!p.dead && Number.isFinite(p.x) && !g.coach.helped.size)
     }
-    assert.ok(finished,'stalled '+JSON.stringify([run,counts,p.x,p.z,g.coach.op,get('stick').querySelector('u').style]))
+    assert.ok(finished=== (run===12?0:1),'stalled '+JSON.stringify([run,counts,p.x,p.z,g.coach.op,get('stick').querySelector('u').style]))
     if(run>=11){
-      assert.ok(!checked);await done
+      assert.ok(frame<420*hz && !checked,'must reach the pending reward lock');await done
       console.log(run===11?'replaced story':'cancelled reunion','no award or victory card OK')
       continue
     }
@@ -178,7 +305,7 @@ export async function exercise({Game,Actor,K,Missions,Plants,Props,save,nextTrek
     assert.deepEqual([...crossed],[0,1,2,3])
     assert.ok(ground(p.x,p.z)>0 && save.tut.rally && save.tut.lift)
     loadSave()
-    assert.ok(save.cp===14 && save.reunion && nextTrek()===null && save.best===810 && save.h.amber===17)
+    assert.ok(save.cp===14 && save.reunion && nextTrek()===15 && save.best===810 && save.h.amber===17)
     assert.equal(save.h.relic.shell,1)
     console.log(replay?'replay':'first '+(run+1),'OK',(frame/hz).toFixed(1),'s',counts.join('→'),'4 crossings, shell=1')
   }

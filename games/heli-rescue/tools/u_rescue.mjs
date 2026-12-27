@@ -494,7 +494,7 @@ test('夜搜代開燈後重播不會失去發現資格',()=>{
   assert.ok(v.found)
   assert.ok(!les.knows('light'))
 })
-test('兩分頁同時結算，第二頁必須在鎖內再讀並拒寫', async()=>{
+test('兩分頁同時結算，第二頁必須在落盤前檢查並拒寫', async()=>{
   const key='heli-rescue-v1', saved=new Map(data)
   try {
     const tabs=await Promise.all(['a','b'].map(async x=>(await import('../.tmp/u/rescue.mjs?lock='+x)).db))
@@ -505,8 +505,8 @@ test('兩分頁同時結算，第二頁必須在鎖內再讀並拒寫', async()=
       writes=tabs.map(d=>d.store())
       await new Promise(resolve=>setImmediate(resolve))
       assert.equal(data.get(key),initial,'持鎖期間兩頁都不能寫入')
-      assert.equal([...data.keys()].filter(k=>k.startsWith('heli-rescue-pending')).length,2)
-      assert.ok(tabs.every(t=>!t.clash))
+      assert.equal([...data.keys()].filter(k=>k.startsWith('heli-rescue-pending')).length,1)
+      assert.ok(!tabs[0].clash && tabs[1].clash)
     })
     assert.deepEqual(await Promise.all(writes),[true,false]);assert.ok(tabs[1].clash)
     tabs[0].save.money=403;assert.ok(await tabs[0].store());assert.equal(JSON.parse(data.get(key)).money,403);assert.equal(data.get(key+'b'),data.get(key))
@@ -840,14 +840,21 @@ test('288×200 海圖安排捲動欄位，另由瀏覽器檢查命中',()=>{
   for(const pin of pins)assert.ok(parseFloat(pin.style.left)+28<=288-64)
 })
 
-function realButtons(g){
+function realButtons(g,attach=false){
   const root=element(),previous=globalThis.window,style=globalThis.getComputedStyle,clash=db.onSave.clash,lost=db.onSave.lost
   let nodes=[]
   root.insertAdjacentHTML=(_,s)=>nodes=[...s.matchAll(/ id="([^"]+)"/g)].map(m=>element(m[1]))
   root.querySelectorAll=()=>nodes
   globalThis.getComputedStyle=()=>({});globalThis.window={addEventListener:noop}
   try{
-    const hud=new Hud(root,g.input,g.snd);hud.g=g;return hud.q
+    const hud=new Hud(root,g.input,g.snd);hud.g=g
+    if(attach){
+      hud.mm.draw=noop;hud.ret.draw=noop;hud.menu.querySelectorAll=()=>[]
+      hud.fade=noop;hud.result=g.hud.result;g.hud=hud
+      const m=Matrix.Identity()
+      g.cam.getViewMatrix=g.cam.getProjectionMatrix=()=>m
+    }
+    return hud.q
   }finally{globalThis.window=previous;globalThis.getComputedStyle=style;Object.assign(db.onSave,{clash,lost})}
 }
 test('翻船進場前已放索，全員失溫後不必投空筏',()=>{
@@ -870,8 +877,8 @@ const key='heli-rescue-v1'
 async function isolatedSave(fn){
   const prior=new Map(data);data.clear()
   let id=0, tag=Math.random()
-  const fresh=async()=>{const {db:d}=await import('../.tmp/u/rescue.mjs?save='+tag+'-'+id++);d.load();return d}
-  try{await fn(await fresh(),fresh)}finally{data.clear();for(const [k,v] of prior)data.set(k,v)}
+  const fresh=async(full=false)=>{const api=await import('../.tmp/u/rescue.mjs?save='+tag+'-'+id++);api.db.load();return full?api:api.db}
+  try{await fn(await fresh(),fresh)}finally{await navigator.locks.request(key,noop);data.clear();for(const [k,v] of prior)data.set(k,v)}
 }
 test('等鎖時程序中止，重開可取回結算及當日續飛點',()=>isolatedSave(async(d,fresh)=>{
   let writing
@@ -892,12 +899,48 @@ test('舊 v3 同時蓋掉主檔及備份，保留新名冊、消費後餘額與�
   assert.equal(next.save.money,120);assert.equal(next.save.done.m12.stars,3);assert.deepEqual(next.save.log,d.save.log)
   next.save.money++;assert.ok(await next.store());assert.equal((await fresh()).save.money,121)
 }))
-test('沒有 Web Locks 且 IndexedDB 開啟失敗仍可重開',()=>isolatedSave(async(d,fresh)=>{
+test('等鎖頁已中止，舊頁改音量不能取代待復原的通關紀錄',()=>isolatedSave(async(d,fresh)=>{
+  const old=await fresh()
+  let write
+  await navigator.locks.request(key,async()=>{
+    d.save.done.m13={stars:3,best:20};write=d.store();d.sandbox()
+  })
+  assert.equal(await write,false)
+  old.save.music=.2;assert.equal(await old.store(),false);assert.ok(old.clash)
+  assert.equal((await fresh()).save.done.m13.stars,3)
+}))
+test('排隊後才出現未知候選，即使時間較早，鎖內也停止提交且不刪候選',()=>isolatedSave(async d=>{
+  const k='heli-rescue-pending-other',other=JSON.stringify({rev:1,base:'initial',id:'other',at:1,save:{v:3,money:451}})
+  let write
+  await navigator.locks.request(key,async()=>{
+    d.save.music=.1;write=d.store();data.set(k,other)
+  })
+  assert.equal(await write,false);assert.ok(d.clash);assert.equal(data.get(k),other);assert.ok(!data.has(key))
+}))
+async function withoutLocks(run){
   const locks=Object.getOwnPropertyDescriptor(navigator,'locks')
   Object.defineProperty(navigator,'locks',{value:undefined,configurable:true})
-  try{d.save.money=789;assert.ok(await d.store());assert.equal((await fresh()).save.money,789)}
+  try{await run()}
   finally{if(locks)Object.defineProperty(navigator,'locks',locks);else delete navigator.locks}
-}))
+}
+test('沒有 Web Locks 且 IndexedDB 開啟失敗仍可重開',()=>isolatedSave((d,fresh)=>withoutLocks(async()=>{
+  d.save.money=789;assert.ok(await d.store());assert.equal((await fresh()).save.money,789)
+})))
+test('無鎖舊頁不能以較晚的時間覆蓋另一頁的進度',()=>isolatedSave((d,fresh)=>withoutLocks(async()=>{
+  const old=await fresh()
+  d.save.money=123;assert.ok(await d.store())
+  old.save.vib=false;assert.equal(await old.store(),false);assert.ok(old.clash)
+  assert.equal((await fresh()).save.money,123)
+})))
+test('無鎖多次重開，未改不重寫，修改後只留最新候選',()=>isolatedSave((d,fresh)=>withoutLocks(async()=>{
+  assert.ok(await d.store())
+  for(let i=1;i<=6;i++){
+    const page=await fresh(), before=[...data]
+    assert.equal(page.save.money,i-1);assert.ok(await page.store());assert.deepEqual([...data],before)
+    page.save.money=i;assert.ok(await page.store());assert.equal(data.size,1)
+  }
+  assert.equal((await fresh()).save.money,6)
+})))
 test('空間不足時警告，先前進度仍在，恢復可寫後解除警告',()=>isolatedSave(async(d,fresh)=>{
   d.save.money=310;assert.ok(await d.store())
   const orig=localStorage.setItem, notice=[]
@@ -944,12 +987,12 @@ test('較舊的成功寫入不能關掉新失敗提示',()=>isolatedSave(async(d
   assert.ok(await d.store());assert.equal(notice.at(-1),false)
 }))
 
-test('等鎖的兩頁遇到另一版復原紀錄，即使候選都還在也不能覆寫',()=>isolatedSave(async(d,fresh)=>{
+test('第二頁先拒寫，第一頁等鎖期間遇到另一版復原紀錄也不能覆寫',()=>isolatedSave(async(d,fresh)=>{
   const b=await fresh(),winner=JSON.stringify({rev:1,id:'winner',save:{v:3,money:803}})
   let writes
   await navigator.locks.request(key,async()=>{
     d.save.money=101;b.save.money=202;writes=Promise.all([d.store(),b.store()])
-    assert.equal([...data.keys()].filter(k=>k.startsWith('heli-rescue-pending-')).length,2)
+    assert.equal([...data.keys()].filter(k=>k.startsWith('heli-rescue-pending-')).length,1)
     data.set('heli-rescue-recovery',winner)
   })
   assert.deepEqual(await writes,[false,false]);assert.ok(d.clash&&b.clash)
@@ -989,40 +1032,161 @@ test('首頁開始同步只回饋並排一格，保留試飛物件，不重建�
   assert.deepEqual(calls,[...sync,'launch','store']);assert.equal(g.mode,'play')
   t.diagnostic('同步回饋 1 次，排程 1 次，讀寫存檔、建場、初始化教學 0 次')
 })
-test('M13 燈號定位，慢 1.2 秒、命中率 60% 十趟，存檔重開及結算',async t=>{
-  // 五次裡有兩次點偏，十種排列各跑一次。
+function nextLight(g){
+  for(let i=0;i<100&&!g.action?.ready();i++)g.sim(.05)
+  assert.ok(g.action?.ready())
+}
+test('暫停重握不把轉頭手勢當成右搖桿，紅橋重播保留左轉方向',()=>{
+  setup();const {g,input}=flightScene()
+  globalThis.innerWidth=320;globalThis.innerHeight=200
+  const q=realButtons(g,true)
+  input.host={querySelector:()=>true};input.regrip=Input.prototype.regrip
+  input.lookId=-1;input.ptr.set(7,{x0:90,y0:80,x:90,y:80,side:''})
+  input.down({pointerId:7,clientX:90,clientY:80,pointerType:'touch'})
+  assert.ok(input.look.active);input.ptr.get(7).x=230
+  input.move({pointerId:7,clientX:230,clientY:80});input.park()
+  assert.equal(input.read().right,0);assert.equal(input.at('R'),null)
+  g.op='lyaw';g.bridgeTurn=-.45;g.hud.replay(g,noop)
+  assert.equal(q.tm.style['--tx'],'-46px');g.hud.backMenu()
+})
+test('M13 示範只教燈號，退出還原暗鍵，亮燈與信號彈首格即在現場',async()=>{
+  setup();delete db.save.signals
+  const {g}=flightScene(),q=realButtons(g,true)
+  await g.play(MISSIONS[12]);g.pause(true);g.hud.replay(g,noop)
+  assert.equal(g.hud.les.k,null);assert.ok(q['b-act'].classList.contains('off'))
+  g.hud.acts.n();assert.ok(q.mark.classList.contains('signal'));assert.equal(g.hud.les.k,'act')
+  g.hud.acts.n();assert.ok(!q.mark.classList.contains('signal'));assert.ok(q['b-act'].classList.contains('off'))
+  assert.ok(!db.save.tips.op_lamp);assert.equal(g.aboard,0);g.pause(false);nextLight(g)
+  const v=g.victims[0];assert.equal(v.lamp.p.x,v.pos.x);assert.equal(v.lamp.p.y,v.pos.y+1.75)
+  g.act(true);assert.deepEqual(g.flares[0].h.p,g.flares[0].p)
+})
+test('M13 墜機等待及結算後停止燈號、提示音和操作示範',async()=>{
+  setup();delete db.save.signals;db.save.assist=1
+  const {g,screen}=flightScene();await g.play(MISSIONS[12]);nextLight(g)
+  let clips=0;g.snd.clip=()=>clips++
+  g.fail('墜機')
+  for(let i=0;i<260;i++){g.sim(.05);assert.notEqual(screen.hand,'act')}
+  assert.equal(screen.result.ok,false);assert.equal(clips,0);assert.ok(!g.victims[0].lamp)
+})
+test('預載首頁只走鏡頭時間，波浪和任務維持同一刻',()=>{
+  setup();const {g}=flightScene();g.mode='title';g.waves.time=40
+  g.preview(.1);assert.equal(g.waves.time,40);assert.equal(g.previewTime,.1);assert.equal(g.time,0)
+})
+test('矮框燈號保留投影高度，吊掛儀旁標記避開探照燈且有箭頭',()=>{
+  setup()
+  for(const width of [480,288]){
+    const {g}=flightScene();globalThis.innerWidth=width;globalThis.innerHeight=200
+    const q=realButtons(g,true),hud=g.hud
+    g.mode='play';g.place(V(350,24,-320),0)
+    let x=width===480?120:60,y=60
+    g.goal('定位',()=>V(2*x/width-1,1-2*y/200,0))
+    if(width===480)g.setAction({icon:'lamp',ready:()=>true,fn:noop})
+    else{
+      g.winch.out=true;hud.ret.box={left:14,top:10,right:86,bottom:82}
+      q['b-ir'].classList.add('off');q['b-light'].classList.remove('off')
+    }
+    hud.update(.01,g,20)
+    if(width===480){
+      assert.match(q.mark.style.transform,/120px,60px/)
+      y=110;g.time+=.01;hud.update(.01,g,20);assert.match(q.mark.style.transform,/120px,110px/)
+      x=196;y=150;g.time+=.01;hud.update(.01,g,20)
+    }else assert.match(q.mark.style.transform,/204px,96px/)
+    assert.ok(q.mark.classList.contains('off'));assert.ok(q.marka.style.transform)
+  }
+})
+test('M13 按對當下就能關頁，前三人有續飛點，第四人只有結算',async()=>{
+  setup();delete db.save.signals
+  const {g}=flightScene();await g.play(MISSIONS[12])
+  for(let n=1;n<=4;n++){
+    nextLight(g);assert.ok(g.act(true))
+    const s=JSON.parse(data.get('heli-rescue-test'))
+    assert.equal(s.tips.op_lamp,1);assert.equal(s.signals?.n,n===4?undefined:n)
+    assert.equal(!!s.done.m13,n===4);assert.equal(g.aboard,n)
+  }
+})
+test('M13 燈號續飛保留機損、剩油比例及星等條件',async()=>{
+  setup();db.save.assist=1;db.save.signals={n:2,t:8}
+  const {g,screen}=flightScene();await g.play(MISSIONS[12])
+  nextLight(g);g.hp=52;g.fuel=g.fuelMax*.38;assert.ok(g.act(true));g.sim(.02)
+  const ready=new Promise(resolve=>g.hud.fade=on=>{if(!on)resolve()})
+  g.retry(true);await ready
+  assert.equal(g.aboard,3);assert.equal(g.hp,52);assert.ok(Math.abs(g.fuel/g.fuelMax-.38)<.001)
+  nextLight(g);g.act(true);assert.equal(screen.result.stars,2)
+})
+test('M13 已學會仍可錯過整輪，第四人重亮後延長，最後有援助',async()=>{
+  setup();db.save.tips.op_lamp=1;db.save.signals={n:3,t:10}
+  const {g,screen}=flightScene();await g.play(MISSIONS[12])
+  nextLight(g)
+  for(let i=0;i<64;i++)g.sim(.05)
+  assert.ok(!g.action.ready());assert.equal(g.aboard,3)
+  for(let i=0;i<38;i++)g.sim(.05)
+  assert.ok(!g.action.ready());g.sim(.05);g.sim(.05);assert.ok(g.action.ready())
+  for(let i=0;i<66;i++)g.sim(.05)
+  assert.ok(g.action.ready());assert.equal(g.aboard,3)
+  for(let i=0;i<1500&&!screen.result;i++)g.sim(.05)
+  assert.ok(screen.result?.ok);assert.equal(screen.result.stars,2)
+})
+// 450×200 的 56px 燈號鍵。Node 只模擬圓形命中，遮擋交由瀏覽器驗收。
+function lampTouch(g,dx){
+  const e={pointerType:'touch',pointerId:5,clientX:225+dx,clientY:158},i=g.input
+  if(Math.abs(dx)<=28)g.hud.q['b-act'].emit('pointerdown',e)
+  else{
+    i.pads=[{firstChild:element(),style:{},classList:element().classList,remove:noop}]
+    i.host={appendChild:noop};i.ptr.set(5,{x:e.clientX,y:e.clientY,side:''})
+    i.down(e);assert.equal(i.at('R')?.id,5);i.up(e);i.ptr.delete(5)
+  }
+}
+test('M13 同一套 HUD，慢 1.2 秒，五次有兩次點偏，十種排列',async t=>{
   const times=[],patterns=Array.from({length:32},(_,i)=>i.toString(2).padStart(5,'0')).filter(s=>s.split('1').length===4)
   assert.equal(patterns.length,10)
   for(const pattern of patterns){
     setup();delete db.save.signals
-    db.save.done.m12={stars:2,best:200}
-    const dailyPoint={key:'2026-12-26',n:1,s:{},valley:true}
-    db.save.resume=dailyPoint
-    let {g,screen}=flightScene(),wait=0,attempts=0,reloaded=false
-    await g.play(MISSIONS[12]);let button=realButtons(g)['b-act']
-    button.emit('pointerdown');assert.ok(!db.save.tips.op_lamp)
+    const {g,screen}=flightScene();globalThis.innerWidth=450;globalThis.innerHeight=200
+    const q=realButtons(g,true),button=q['b-act']
+    await g.play(MISSIONS[12]);assert.ok(button.classList.contains('off'))
+    lampTouch(g,0);assert.ok(!db.save.tips.op_lamp)
+    let wait=0,attempts=0
     for(let i=0;i<30*100&&!screen.result;i++){
       g.sim(1/30)
-      if(i===30)assert.equal(screen.hand,'act')
-      if(screen.hand==='act' && ++wait>=36){
-        wait=0
-        if(pattern[attempts++%5]==='1')button.emit('pointerdown')
-      }else if(screen.hand!=='act')wait=0
-      if(g.aboard===2&&!reloaded){
-        reloaded=true;const saved=db.upgrade(JSON.parse(data.get('heli-rescue-test')))
-        assert.equal(saved.signals.n,2);assert.deepEqual(saved.resume,dailyPoint)
-        Object.assign(db.save,saved);({g,screen}=flightScene())
-        assert.equal(g.next().id,'m13');await g.play(g.next());button=realButtons(g)['b-act']
-        assert.equal(g.aboard,2);assert.ok(g.elapsed>=saved.signals.t)
-      }
+      const hand=button.classList.contains('tch')
+      if(i===30)assert.ok(hand)
+      if(!hand){wait=0;continue}
+      if(++wait<36)continue
+      assert.ok(q.mark.classList.contains('signal'));assert.ok(button.classList.contains('pulse'))
+      const hit=pattern[attempts++%5]==='1',n=g.aboard
+      wait=0;lampTouch(g,hit?0:50);assert.equal(g.aboard,n+Number(hit))
     }
-    assert.ok(screen.result?.ok);assert.equal(g.aboard,4);assert.ok(reloaded)
-    const saved=JSON.parse(data.get('heli-rescue-test'))
-    assert.ok(saved.done.m13.stars);assert.ok(saved.tips.op_lamp);assert.equal(saved.signals,undefined)
-    assert.deepEqual(saved.resume,dailyPoint);times.push(Math.round(screen.result.t))
+    assert.ok(screen.result?.ok);assert.equal(g.aboard,4);assert.ok(db.save.tips.op_lamp)
+    times.push(Math.round(screen.result.t))
   }
   t.diagnostic('燈號定位 10/10，遊戲秒數 '+times.join(', '))
 })
+test('M13 正式存檔重開續飛，第四人等鎖中重讀，獎金、名冊及出勤只入帳一次',()=>isolatedSave(async(d,fresh)=>{
+  const dailyPoint={key:'2026-12-26',n:1,s:{},valley:true}
+  d.save.resume=dailyPoint;d.save.done.m12={stars:2,best:200};d.save.money=130
+  assert.ok(await d.store())
+  const first=await fresh(true),a=flightScene(first).g
+  await a.play(first.MISSIONS[12])
+  for(let i=0;i<2;i++){nextLight(a);a.act(true)}
+  await navigator.locks.request(key,noop)
+  const api=await fresh(true),{g,screen}=flightScene(api)
+  assert.equal(api.db.save.signals.n,2);assert.equal(g.next().id,'m13')
+  await g.play(g.next());assert.equal(g.aboard,2);assert.ok(g.elapsed>=api.db.save.signals.t)
+  nextLight(g);g.act(true);nextLight(g)
+  const check=s=>{
+    assert.deepEqual(s.resume,dailyPoint);assert.equal(s.signals,undefined)
+    assert.equal(s.done.m13.stars,3);assert.equal(s.tips.op_lamp,1)
+    assert.equal(s.money-130,Math.round(1080+Math.max(0,28-screen.result.t)*.6))
+    assert.equal(s.saved,4);assert.equal(s.stat.flights,1)
+    assert.deepEqual(s.log.map(x=>x.r),['船員甲','船員乙','船員丙','船員丁'])
+  }
+  await navigator.locks.request(key,async()=>{
+    assert.ok(g.act(true));assert.ok(screen.result.ok);check((await fresh()).save)
+  })
+  await navigator.locks.request(key,noop);check((await fresh()).save)
+  for(let i=0;i<60;i++)g.sim(1/30)
+  check((await fresh()).save)
+}))
 test('M13 逾時可放行，無人按燈不記成學會',async()=>{
   setup();delete db.save.signals
   const {g}=flightScene();await g.play(MISSIONS[12])
@@ -1030,4 +1194,8 @@ test('M13 逾時可放行，無人按燈不記成學會',async()=>{
   assert.equal(g.aboard,0)
   for(let i=0;i<1700&&!g.aboard;i++)g.sim(.05)
   assert.equal(g.aboard,1);assert.ok(!db.save.tips.op_lamp);assert.ok(g.hud.les.assisted>0)
+  for(let i=0;i<6000;i++)g.sim(.05)
+  assert.equal(g.aboard,1);assert.ok(!db.save.tips.op_lamp)
+  for(let i=0;i<3;i++){nextLight(g);g.act(true)}
+  assert.ok(db.save.tips.op_lamp);assert.equal(db.save.done.m13.stars,2)
 })

@@ -11,9 +11,9 @@ function matches(e,s){
   const [,tag,id,cls]=s.match(/^([\w-]*)(?:#([\w-]+))?(?:\.([\w-]+))?$/)
   return (!tag||e.tag===tag)&&(!id||e.id===id)&&(!cls||e.classList.contains(cls))
 }
-class Element {
+export class Element {
   constructor(tag){this.tag=tag}
-  children=[]; dataset={}; style={setProperty:noop}; relList={supports:()=>true}
+  children=[]; dataset={}; style={setProperty(k,v){this[k]=v}}; relList={supports:()=>true}
   events={}; id=''; className=''; hidden=false
   classList={
     contains:k=>this.className.split(/\s+/).includes(k),

@@ -1,3 +1,4 @@
+import { save } from './save'
 import { above, Coach, type Op } from './coach'
 /** 少年暴龍一撲最遠幾個身位 */ const LEAP = 24
 import * as THREE from 'three'
@@ -8,6 +9,7 @@ import { DinoMesh, loadDino, tex, type DinoAsset, type Skin } from '../dino/mode
 import { ktxInit, ktxSlot } from '../core/ktx'
 import { Sky } from '../world/sky'
 import { Terrain, makeWater, ground, ashy, molten, fbm2, noise2, LM } from '../world/terrain'
+import { PLAIN } from '../world/south'
 import { Volcano } from '../world/volcano'
 import { Plants, uCut, uBody, uHide, uShadow, type Tree } from '../world/plants'
 import { Props } from '../world/props'
@@ -94,7 +96,9 @@ export class Game {
     for (const sh of ['lane', 'arc', 'circle'] as const) dg.push(new Danger(box, sh, 0, 0, 0, 2, 0.6, 1)); this.fx.warm(box); (['amber', 'fish', 'horn', 'tooth', 'claw', 'club', 'ribs', 'feather', 'shell', 'meat', 'scute', 'spine'] as const).forEach((k, i) => { const m = relic(k, 0.4); m.position.set(i - 1, 0.5, 0); box.add(m) }); this.props.warm(box); this.bug.come(new THREE.Vector3(this.cam.position.x, 1, this.cam.position.z), 0.1); this.plants.warm(0, 0, 0, box); this.scene.add(box); this.weather.warm(true); this.actors = []
     const look = (x: number, z: number, yaw: number, h: number, back: number, view: number, dl: number) => { const y = ground(x, z); this.cam.near = 0.12; this.cam.far = 1500; this.cam.fov = 60; this.cam.updateProjectionMatrix(); this.plants.view = view; this.cam.position.set(x - Math.sin(yaw) * back, y + h, z - Math.cos(yaw) * back); this.cam.lookAt(x, y + h * 0.3, z); this.cam.updateMatrixWorld(); box.position.set(x, y + 0.2, z); box.traverse((o) => { o.frustumCulled = false }); ds.forEach((d, i) => { d.position.set((i - ds.length / 2) * 0.6, 0, 2); d.scale.setScalar(0.14); d.setLod(dl) }); this.sky.update(0.01, this.cam.position); this.terrain.update(this.cam.position, Q[this.quality].terr); this.plants.update(this.cam, new THREE.Vector3(x, 0, z), 0.01, 60, this.cam.aspect); this.plants.warm(x, y, z); this.props.update(this.cam, 1); this.fx.update(0.001, this.cam.position, 20); const L = this.sky.light, c = L.shadow.camera; c.left = c.bottom = -20; c.right = c.top = 20; c.near = 1; c.far = 260; c.updateProjectionMatrix(); L.target.position.set(x, 0, z); L.position.copy(G.uSunDir.value).multiplyScalar(130).add(L.target.position); this.r.shadowMap.needsUpdate = true; this.r.render(this.scene, this.cam) }
     this.volcano.group.visible = this.trail.m.visible = this.hop3.m.visible = true; G.uLava.value = 1; lap('預熱準備'); const ca = this.r.compileAsync(this.scene, this.cam); this.warmShadow(); lap('送出編譯'); await ca; lap('等編譯'); look(LM.nest[0], LM.nest[1], 0.6, 1.2, 3, 0.62, 0); lap('巢'); await nap(); look(LM.lake[0] - 30, LM.lake[1], 1.6, 5, 9, 1, 1); lap('湖'); await nap(); look(LM.meadow[0], LM.meadow[1], 2.4, 9, 17, 1.45, 2); lap('草原'); await nap(); look(LM.arena[0], LM.arena[1], -2.2, 9, 17, 1.45, 0); lap('火山'); await nap()
-    look(LM.coast[0], LM.coast[1], 1.5, 6, 14, 1.45, 1); lap('海岸'); await nap(); this.weather.warm(false); this.volcano.group.visible = this.trail.m.visible = this.hop3.m.visible = false; G.uLava.value = 0; this.scene.remove(box); for (const d of dg) d.end(); for (const d of ds) d.retire(); this.actors = old; this.fx.clear(); this.bug.off()
+    look(LM.coast[0], LM.coast[1], 1.5, 6, 14, 1.45, 1); lap('海岸'); await nap()
+    if (save.reunion) { look(PLAIN[0], PLAIN[1], Math.PI, 9.6, 17, 1.45, 0); lap('回聲'); await nap() }
+    this.weather.warm(false); this.volcano.group.visible = this.trail.m.visible = this.hop3.m.visible = false; G.uLava.value = 0; this.scene.remove(box); for (const d of dg) d.end(); for (const d of ds) d.retire(); this.actors = old; this.fx.clear(); this.bug.off()
   }
   /** 3D 解析度倍率（介面不受影響） */ private res = 1; setRes(k: number) { if (k === this.res) return; this.res = k; this.resize() }
   redraw = true
@@ -106,7 +110,7 @@ export class Game {
   /** 真實時間倒數（不受慢動作影響），重來時清掉 */
   later(s: number, f: () => void) { this.timers.push({ t: s, f }) }
   cancel() { this.timers = []; const w = this.waits; this.waits = []; for (const x of w) x.no(new Cancel()) }
-  reset() { this.cancel(); this.bug.off(); this.bugIn = 12; this.bugLife = 7; this.bugRest = this.miss = 0; this.noLatch = false; this.ashOn = false; this.ashT = 0; this.vista = 0; this.idle = 0; this.nook = null; this.duel = this.rush = this.punch = this.peek = this.swing = 0; this.spin = null; this.ff = this.noSkip = false; for (const a of this.actors) a.dispose(); this.actors = []; this.fx.clear(); this.hazards.clear(); this.focus = null; this.latch = null; this.grap = null; this.ctx = 'bite'; this.hot = false; this.drop(); this.held = null; this.liftable = []; this.onLift = undefined; this.dash = 0; this.hud.push(-1); this.hud.hush(); this.cine = null; this.objective = null; this.eatable = null; this.ctxT = null; this.tick = null; this.scale = this.scaleTo = 1; this.hidden = false; this.lock = false; this.zoom = this.zoomTo = 1; this.skillMax = 10; this.busy = 0; this.skillQ = this.ranT = this.lead = this.sniffT = 0; this.input.reset(true); /* 上一局按下的不能帶到這一局 */ this.invuln = 0; this.canPounce = true; this.skillCd = 0; this.onSkill = undefined; this.onCatch = undefined; this.snapDone = true; this.hud.boss(null); this.hud.eye(0); this.hud.hid(false); this.hud.cine(false); this.hud.bare(false); this.hud.card(null); this.coach.reset(); this.hud.objective(''); for (const p of G.uPush.value) p.set(0, -999, 0, 0.001) }
+  reset() { if (this.echo) this.hud.root.classList.remove('echo'); this.echo = undefined; this.cancel(); this.bug.off(); this.bugIn = 12; this.bugLife = 7; this.bugRest = this.miss = 0; this.noLatch = false; this.ashOn = false; this.ashT = 0; this.vista = 0; this.idle = 0; this.nook = null; this.duel = this.rush = this.punch = this.peek = this.swing = 0; this.spin = null; this.ff = this.noSkip = false; for (const a of this.actors) a.dispose(); this.actors = []; this.fx.clear(); this.hazards.clear(); this.focus = null; this.latch = null; this.grap = null; this.ctx = 'bite'; this.hot = false; this.drop(); this.held = null; this.liftable = []; this.onLift = undefined; this.dash = 0; this.hud.push(-1); this.hud.hush(); this.cine = null; this.objective = null; this.eatable = null; this.ctxT = null; this.tick = null; this.scale = this.scaleTo = 1; this.hidden = false; this.lock = false; this.zoom = this.zoomTo = 1; this.skillMax = 10; this.busy = 0; this.skillQ = this.ranT = this.lead = this.sniffT = 0; this.input.reset(true); /* 上一局按下的不能帶到這一局 */ this.invuln = 0; this.canPounce = true; this.skillCd = 0; this.onSkill = undefined; this.onCatch = undefined; this.snapDone = true; this.hud.boss(null); this.hud.eye(0); this.hud.hid(false); this.hud.cine(false); this.hud.bare(false); this.hud.card(null); this.coach.reset(); this.hud.objective(''); for (const p of G.uPush.value) p.set(0, -999, 0, 0.001) }
   setStage(s: Stage, x: number, z: number, yaw: number, grow = 0) { this.calm = 0; this.stage = s; const c = STAGE[s]; this.grow = grow; const a = this.spawn(c.kind, lerp(c.s0, c.s1, grow), x, z, yaw); this.player = a; a.name = 'player'; a.d.mat.userData.uHero.value = s === 'baby' ? 0.45 : 1; this.hp = 1; this.cy = yaw; this.cp = 0; this.cam.near = c.near; this.cam.fov = c.cam.fov; this.cam.updateProjectionMatrix(); this.plants.view = c.view; this.terrain.uTile.value = s === 'baby' ? 1.25 : s === 'juv' ? 2.1 : 3.0; this.skillMax = s === 'adult' ? 9 : 5; this.snapCam(); return a }
   spawn(k: Kind, S: number, x: number, z: number, yaw = 0, skin: Skin = {}) { const a = new Actor(this, k, S, x, z, yaw, skin); a.d.mat.userData.uHero.value = 0; this.actors.push(a); return a }
   remove(a: Actor) { const i = this.actors.indexOf(a); if (i >= 0) this.actors.splice(i, 1); a.dispose() }
@@ -161,8 +165,19 @@ export class Game {
   private threat(max = 0.95) { const b = max > 1 ? this.th2 : this.th1; b.on = false; b.a = null; for (let i = 0; i < this.actors.length; i++) { const a = this.actors[i]; if (a.danger) this.weigh(b, a.danger, a, max) } if (this.hazards.size) for (const d of this.hazards) this.weigh(b, d, null, max); const B = this.fx.bombs; for (let i = 0; i < B.length; i++) this.weigh(b, B[i].d, null, max); return b.on ? b : null }
   perfectWindow() { const th = this.threat(); return !!th && th.left >= 0 && th.left < 0.5 }
   private control(dt: number) {
-    const p = this.player, I = this.input; I.poll(); const T = I.take(); if (this.coach.ask?.op === 'hatch' ? T.act : T.down) this.tapped = true; if (!this.lock || !this.hud.inCine || this.hud.carded) this.ff = false; else if (T.down && this.playing && !this.noSkip) { this.ff = true; this.coach.learn('skip') } const st = STAGE[this.stage]; this.hud.joy(I.stick); this.coach.touch(T); this.coach.turned(Math.abs(T.camX) + Math.abs(T.camY))
-    this.freeCam = Math.max(0, this.freeCam - dt); if (T.camX || T.camY) { this.cy -= T.camX * 0.0052; this.cp = clamp(this.cp + T.camY * 0.0035, -0.32, 0.65); this.freeCam = 1.4 }
+    const p = this.player, I = this.input; I.poll(); const T = I.take(); if (this.coach.ask?.op === 'hatch' ? T.act : T.down) this.tapped = true; if (!this.lock || !this.hud.inCine || this.hud.carded) this.ff = false; else if (T.down && this.playing && !this.noSkip) { this.ff = true; this.coach.learn('skip') } const st = STAGE[this.stage]; this.hud.joy(I.stick); this.coach.touch(T)
+    if (this.echo) {
+      p.stop()
+      if (this.echo.cue && (T.act || T.skill)) this.echo.answer(T.act && T.skill ? null : T.act)
+      this.hot = this.echo.cue === 'echoBite'
+      this.hud.ctx('bite', '咬', this.hot, !!this.echo.cue)
+      return
+    }
+    this.freeCam = Math.max(0, this.freeCam - dt); if (T.camX || T.camY) {
+      const pitch = this.cp
+      this.cy -= T.camX * 0.0052; this.cp = clamp(pitch + T.camY * 0.0035, -0.32, 0.65); this.freeCam = 1.4
+      this.coach.turned(Math.abs(T.camX) + Math.abs(this.cp - pitch) / 0.0035)
+    }
     if (this.lock || p.dead || !this.playing) { if (!p.data.auto) p.stop(); return }
     const m = Math.hypot(I.mx, I.my); this.idle = m > 0.1 || T.act ? 0 : this.idle + dt; this.lead = this.idle ? Math.max(0, this.lead - dt) : 0; this.busy = Math.max(0, this.busy - dt); this.invuln = Math.max(0, this.invuln - dt); this.skillCd = Math.max(0, this.skillCd - dt); /* 咬到一半按吼叫：記著，咬完馬上吼 */ this.skillQ = T.skill ? 0.7 : Math.max(0, this.skillQ - dt)
     /* 決鬥時鏡頭從側面拍，「往上推」要當成朝對手走，不然會越跑越遠 */
@@ -285,11 +300,12 @@ export class Game {
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 4, rdt); this.cam.updateProjectionMatrix() } this.cam.updateMatrixWorld()
     const e = this.cam.matrixWorld.elements; audio.lx = this.cine ? this.camPos.x : lerp(this.camPos.x, p.x, 0.5); audio.lz = this.cine ? this.camPos.z : lerp(this.camPos.z, p.z, 0.5); audio.rx = e[0]; audio.rz = e[2]
   }
+  echo?: { cue: 'echoBite' | 'echoRoar' | null; answer: (bite: boolean | null) => void }
   canRally() { return (this.objective?.a?.dist(this.player) ?? Infinity) <= 14 }
   update(rdt: number) {
     rdt = Math.min(rdt, 0.05); if (this.paused) return false
     if (this.coach.waiting(rdt)) {
-      if (this.redraw) this.projectMarker(this.nook && !this.nook.in ? this.nookM : this.objective)
+      if (this.hud.joy(this.input.stick) || this.redraw) this.projectMarker(this.nook && !this.nook.in ? this.nookM : this.objective)
       return false
     }
     if (this.scaleT > 0) { this.scaleT -= rdt } else this.scaleTo = 1; this.scale = this.scaleT > 0 ? this.scale : damp(this.scale, this.scaleTo, 9, rdt); const dt = rdt * this.scale; this.time += dt; this.calm += rdt; { const L = this.timers; for (let i = 0, n = L.length; i < n && L === this.timers; i++) { const t = L[i]; if ((t.t -= rdt) <= 0) { L.splice(i--, 1); n--; t.f() } } }
@@ -323,7 +339,7 @@ export class Game {
     // 任務與角色剛更新的技能提示，要在教練可能停格之前畫出來。
     if (this.coach.skillAs === 'rally') p.data.skillGlow = this.canRally()
     const adult = this.stage === 'adult', pile = this.coach.skillAs === 'pile'
-    this.hud.skill(pile ? 'duo' : adult ? 'roar' : 'sniff', pile ? '一起上' : adult ? '怒吼' : '嗅聞', 1 - this.skillCd / this.skillMax, !!p.data.skillGlow && this.skillCd <= 0)
+    this.hud.skill(pile ? 'duo' : adult ? 'roar' : 'sniff', pile ? '一起上' : adult ? '怒吼' : '嗅聞', this.echo ? +!!this.echo.cue : 1 - this.skillCd / this.skillMax, this.echo ? this.echo.cue === 'echoRoar' : !!p.data.skillGlow && this.skillCd <= 0)
     this.hud.update(rdt); if (this.playing) { this.hud.life(this.hp, this.grow); this.hud.danger(this.hp < 0.36 ? 0.35 + 0.2 * Math.sin(this.time * 6) : 0) } else this.hud.danger(0)
     const N = this.nook, q0 = this.objective; if (q0?.a) { q0.x = q0.a.x; q0.z = q0.a.z } /* 要躲的時候，標記和手指都指著那叢草 */ const NM = this.nookM; if (N && !N.in) { NM.x = N.x; NM.z = N.z } const o: typeof q0 = N && !N.in ? NM : q0, od = o ? Math.hypot(o.x - p.x, o.z - p.z) : 0; this.guide(rdt, o, od); this.hop3.update(rdt, this.cine || this.lock ? null : this.hopTo, p.S); this.hopTo = null; this.coach.update(rdt); const ov = this.projectMarker(o, od); this.trail.update(rdt, ov && !this.lock && !this.nook?.in, p.x, p.z, o ? Math.atan2(o.x - p.x, o.z - p.z) : 0, od - (o?.a?.r ?? 0), p.S, p.front)
     return true
@@ -340,14 +356,14 @@ export class Game {
   private sees(a: Actor, d: number) { const R = (a.k.front + a.k.back) * a.S * 0.62 + 0.6, b = this.ball, s = G.uSunDir.value; if (d < R * 1.6) return true; b.radius = R * 1.12; const y = a.swim ? a.swim.y : a.rig.y + R * 0.4 + a.rig.pose.air; b.center.set(a.x, y, a.z); if (this.fr.intersectsSphere(b)) return true; if (d > STAGE[this.stage].sh * 1.7) return false; const L = Math.min(4.2 * a.S / Math.max(s.y, 0.12), 40), h = Math.hypot(s.x, s.z) || 1; for (let i = 1; i <= 2; i++) { b.center.set(a.x - s.x / h * L * i / 2, y - 1, a.z - s.z / h * L * i / 2); if (this.fr.intersectsSphere(b)) return true } return false }
   /** 主角在畫面上佔的範圍（像素）：標記不要疊上去 */
   private rc = [0, 0, 0, 0]
-  private selfRect() { const p = this.player, W = innerWidth, H = innerHeight, v = this.weakV, S = p.S, q = this.rc, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); q[0] = q[2] = 1e9; q[1] = q[3] = -1e9; for (let i = 0; i < 5; i++) { const l = i === 0 ? p.k.front * 0.95 : i === 1 ? p.k.front * 0.6 : i === 2 ? -p.k.back * 0.5 : 0, h = SELF_H[i]; v.set(p.x + sy * l * S, p.rig.y + h * S, p.z + cy * l * S).project(this.cam); if (v.z > 1) continue; const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H; q[0] = Math.min(q[0], x); q[1] = Math.max(q[1], x); q[2] = Math.min(q[2], y); q[3] = Math.max(q[3], y) } return q }
+  private selfRect() { const p = this.player, W = this.hud.width, H = this.hud.height, v = this.weakV, S = p.S, q = this.rc, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); q[0] = q[2] = 1e9; q[1] = q[3] = -1e9; for (let i = 0; i < 5; i++) { const l = i === 0 ? p.k.front * 0.95 : i === 1 ? p.k.front * 0.6 : i === 2 ? -p.k.back * 0.5 : 0, h = SELF_H[i]; v.set(p.x + sy * l * S, p.rig.y + h * S, p.z + cy * l * S).project(this.cam); if (v.z > 1) continue; const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H; q[0] = Math.min(q[0], x); q[1] = Math.max(q[1], x); q[2] = Math.min(q[2], y); q[3] = Math.max(q[3], y) } return q }
   /** 卡住才幫忙：發呆就示範拖曳；一直沒靠近目標，標記跳一跳、目標名再閃一次、飄出帶路的氣味 */
   /** 過場時點一下就快轉；noSkip 用在需要玩家點擊的過場（破殼） */
   ff = false; noSkip = false
   /** 會走了、還是不動：自己先走幾步（手指同時在示範），手指一碰就把控制權交回。沒學會走之前不代走 */
   private lead = 0; private gd = { o: null as unknown, best: 1e9, t: 0, n: 0 }
   private guide(dt: number, o: { near?: number; a?: Actor } | null, d: number) {
-    const G_ = this.gd; if (!o || !this.playing || this.lock || this.cine || this.focus || this.latch || this.grap || this.hidden) { G_.t = 0; return }
+    const G_ = this.gd; if (!o || this.echo || !this.playing || this.lock || this.cine || this.focus || this.latch || this.grap || this.hidden) { G_.t = 0; return }
     const k = o.a ?? o; if (k !== G_.o) G_.n = 0; if (k !== G_.o || d < G_.best - this.player.S * 4 || d < (o.near ?? 3) * 1.6) { G_.o = k; G_.best = d; G_.t = 0; return }
     G_.t += dt
     if (G_.t > 6) { G_.t = 0; G_.best = d; if (this.stage === 'adult' || this.coach.done('sniff')) this.sniffT = Math.max(this.sniffT, 4); this.hud.nudge(); if (G_.n++ < 2) this.coach.urge(2.5, true); const p = this.player; if (this.coach.known('move') && this.idle > 20 && !o.a && d > (o.near ?? 3) * 2) {

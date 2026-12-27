@@ -12,7 +12,13 @@ export class Victim {
   constructor(private scene: Scene, private fx: Fx, outfit: Outfit, public name: string, public ship: Ship | null, public local: Vector3, public posed: Pose = 'wave') {
     this.human = new Human(scene, outfit); this.human.root.rotationQuaternion = new Quaternion(); this.human.pose = ship ? posed : 'water'; if (outfit === 'dummy') this.human.pose = 'stand'; if (!ship) this.pos.copyFrom(local)
   }
-  light(on: boolean) { if (on && !this.lamp) this.lamp = this.fx.addHalo([0.9, 1, 0.95], 3, 0.6, 0.0035); if (!on && this.lamp) { this.fx.removeHalo(this.lamp); this.lamp = null } }
+  light(on: boolean) {
+    if (on && !this.lamp) {
+      this.lamp = this.fx.addHalo([0.9, 1, 0.95], 3, 0.6, 0.0035)
+      this.lamp.p.set(this.pos.x, this.pos.y + 1.75, this.pos.z)
+    }
+    if (!on && this.lamp) { this.fx.removeHalo(this.lamp); this.lamp = null }
+  }
   /** 身體中心 */
   private target = V(); private identity = Quaternion.Identity()
   private sample = { h: 0, nx: 0, ny: 1, nz: 0, vx: 0, vy: 0, vz: 0, jac: 1 }

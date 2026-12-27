@@ -14,17 +14,31 @@ const [NX, NZ] = LM.nest, [EX, EZ] = LM.eggs, [MX, MZ] = LM.mother, [DX, DZ] = L
 export const CP_NAMES = ['破殼', '偷蛋', '回到媽媽身邊', '追逐', '第一次狩獵', '回到出生地', '繞過三支角', '尾錘', '爭奪領地', '霸主', ...TREK_NAMES]
 /** 選單上放短名字，一眼找得到 */
 export const CP_SHORT: Record<number, string> = { 2: '找媽媽', 4: '初獵', 5: '回家', 6: '三角龍', 7: '甲龍', 8: '爭地盤', 13: '巨龍' }
-/** 每一關要到齊的恐龍；第三關起全部 */
-export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : DINOS
+/** 只用暴龍的回聲不等其他物種下載 */
+export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : cp === 15 ? ['rex_adult', 'rex_juv'] : DINOS
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3()
 export class Missions {
   cp = 0; elapsed = 0; /** 這趟是從破殼一路玩下來的，才拿來比最佳時間 */ ranked = false; /** 每日狩獵進行中時，重來交給它 */ redo: (() => void) | null = null; onFail?: () => void; private token = 0
   constructor(public g: Game) { g.onDeath = () => { g.later(1.7, () => g.hud.fade(1, 0.5)); g.hud.pop('again'); g.later(2.4, () => this.redo ? this.redo() : void this.run(this.cp)) } }
   /** 停掉正在跑的故事 */
   halt() { this.token++; this.g.reset(); this.redo = null }
-  async run(from: number) {
-    const g = this.g, tk = ++this.token; g.reset(); this.redo = null; g.weather.set('clear', true); this.cp = from; let cont = false
-    try { for (let i = from; i < this.list.length; i++) { this.cp = i; if (i > save.cp) { save.cp = i; putSave() } if (this.ranked && !save.done) { save.el = Math.round(this.elapsed); putSave() } for (const [q, at] of [['raptor', 0], ['edmonto', 1], ['rex', 2], ['trike', 4], ['anky', 7]] as const) if (i >= at) meet(q); const w = g.arrive(needs(i)); if (w) { await w; if (tk !== this.token) return } g.onDeath && (g.playing = true); await this.list[i](cont); cont = true; if (tk !== this.token) return; if (LOOT[i]) { win(LOOT[i]); putSave() } } } catch (e) { if (e instanceof Cancel || tk !== this.token) return; /* 檔案拿不到：回到首頁，不把人留在走不下去的畫面 */ console.error(e); this.onFail?.() }
+  private async downloaded(w: Promise<unknown>, tk: number) {
+    try { await w } finally {
+      // 成功進場、失敗回巢都要等遊戲恢復。換場時 reset 會取消等待。
+      if (tk !== this.token) throw new Cancel()
+      if (this.g.paused) await this.g.until(() => !this.g.paused)
+      if (tk !== this.token) throw new Cancel()
+    }
+  }
+  async run(from: number, reuseNest = false) {
+    const g = this.g, tk = ++this.token
+    const opening = reuseNest && !from && !save.hatched && !g.playing && !!this.egg && g.actors.length === 2 && g.actors.some(a => a.name === 'mom')
+    if (opening) { g.cancel(); g.coach.reset(); g.input.reset(true) } else g.reset(); this.redo = null; g.weather.set('clear', true); this.cp = from; let cont = false
+    try { for (let i = from; i < this.list.length; i++) { this.cp = i; const advance = i > save.cp, timed = this.ranked && i >= save.cp && !save.done
+      if (advance) save.cp = i
+      if (timed) save.el = Math.round(this.elapsed)
+      if (advance || timed) putSave()
+      for (const [q, at] of [['raptor', 0], ['edmonto', 1], ['rex', 2], ['trike', 4], ['anky', 7]] as const) if (i >= at) meet(q); const w = g.arrive(needs(i)); if (w) { await this.downloaded(w, tk); if (tk !== this.token) return } g.onDeath && (g.playing = true); await this.list[i](cont || i === 0 && opening); cont = true; if (tk !== this.token) return; if (LOOT[i]) { win(LOOT[i]); putSave() } } } catch (e) { if (e instanceof Cancel || tk !== this.token) return; /* 檔案拿不到：回到首頁，不把人留在走不下去的畫面 */ console.error(e); this.onFail?.() }
   }
   /** 標題畫面：媽媽守著搖晃的蛋 */
   title(home = true, den = false) {
@@ -57,7 +71,7 @@ export class Missions {
     // 巢外九公尺有一顆滾出來的蛋：鏡頭慢慢帶過去，咬開它
       if (Math.hypot(EX - p.x, EZ - p.z) > 20) { const ea = Math.atan2(EX - p.x, EZ - p.z), e = this.stray(p.x + Math.sin(ea) * 9, p.z + Math.cos(ea) * 9), te = g.time; let lt = te; this.goal('', { x: e.x, z: e.z, near: 2.4, h: 0.6 }); try { while (!e.eaten) { await this.frame(); const dt = g.time - lt, d = Math.hypot(e.x - p.x, e.z - p.z); lt = g.time; e.steer(dt); if (g.time - te > 4) this.roll(e, dt); if (g.objective) { g.objective.x = e.x; g.objective.z = e.z } g.eatable = d < 1.3 ? { x: e.x, z: e.z, r: 1.3, fn: e.eat } : null } } finally { g.eatable = null } this.goal('去找媽媽', { x: EX, z: EZ + 9, near: 4 }); if (e.eaten) await g.wait(0.8) }
     // 第一次躲藏：一隻迅猛龍經過。最近的蕨叢發亮，靠近就會被帶進去；拖越久帶得越遠，第一次一定躲得成
-      const th = g.time; await g.until(() => Math.hypot(p.x - NX, p.z - NZ) > 13 && !g.bug.on || g.time - th > 5); const own = this.token; await g.need(['raptor']); /* 下載途中回巢或重來了：這一段作廢 */ if (own !== this.token) throw new Cancel(); const a = Math.atan2(EX - p.x, EZ - p.z), r = g.spawn('raptor', 0.24, p.x + Math.sin(a + 0.25) * 14, p.z + Math.cos(a + 0.25) * 14, a + Math.PI); let N = this.cover(p.x, p.z); g.nook = { ...N, pull: 3, grab: 16, hold: 2.6, in: false }; const o = { x: N.x, z: N.z, near: 0.2, h: 0.85, icon: 'hid' }
+      const th = g.time; await g.until(() => Math.hypot(p.x - NX, p.z - NZ) > 13 && !g.bug.on || g.time - th > 5); const own = this.token, download = g.need(['raptor']); if (download) await this.downloaded(download, own); /* 下載途中回巢或重來了：這一段作廢 */ if (own !== this.token) throw new Cancel(); const a = Math.atan2(EX - p.x, EZ - p.z), r = g.spawn('raptor', 0.24, p.x + Math.sin(a + 0.25) * 14, p.z + Math.cos(a + 0.25) * 14, a + Math.PI); let N = this.cover(p.x, p.z); g.nook = { ...N, pull: 3, grab: 16, hold: 2.6, in: false }; const o = { x: N.x, z: N.z, near: 0.2, h: 0.85, icon: 'hid' }
       let st = 0, tt = 0, w = 0; const side = Math.random() < 0.5 ? -1 : 1; r.data.keep = true; r.brain = (q, dt) => { tt += dt; w += dt; /* 第一次躲：手放開了牠才會走 */ if (st === 2 && !g.coach.done('stay')) w = Math.min(w, 0.8); if (st > 0 && g.nook?.in) g.cy += wrap(p.to(q) - g.cy) * (1 - Math.exp(-dt * 1.7)); const n = g.nook ?? N, d = q.dist(p); if (st === 0) { const b = Math.atan2(q.x - p.x, q.z - p.z) + Math.sin(tt * 0.45) * 0.5, D = Math.max(7.5, 13 - tt * 0.6); q.go(p.x + Math.sin(b) * D, p.z + Math.cos(b) * D, q.walk * 0.85); if (d < D + 1) q.face(p); q.rig.lookYaw = Math.sin(q.t * 1.3) * 0.7; B.spot.v = g.hidden ? 0 : clamp(0.24 + (15 - d) * 0.03, 0, 0.5) } else if (st === 1) { const b = Math.atan2(q.x - n.x, q.z - n.z), X = n.x + Math.sin(b) * 3.3, Z = n.z + Math.cos(b) * 3.3, e = Math.hypot(X - q.x, Z - q.z); q.go(X, Z, Math.min(q.walk * 2.7, 0.5 + e * 1.3)); q.solid = false; if (e < 0.6 || w > 6) { st = 2; w = 0; g.audio.play('chatter', { x: q.x, z: q.z, vol: 1, ref: 8 }) } } else if (st === 2) { q.stop(); q.wantYaw = Math.atan2(n.x - q.x, n.z - q.z) + 0.3 * side; q.rig.lookYaw = Math.sin(w * 3.4) * 0.8; q.target.lower = 0.5; if (w > 1.9) { st = 3; q.target.lower = 0; q.rig.lookYaw = 0 } } else { const b = Math.atan2(q.x - n.x, q.z - n.z) + side * 0.35; q.go(q.x + Math.sin(b) * 12, q.z + Math.cos(b) * 12, q.walk * 2.2) } }
       g.audio.play('chatter', { x: r.x, z: r.z, vol: 1, ref: 14 }); g.slow(0.35, 1.0); this.goal('躲起來', o); g.objective = o; const T0 = g.time; let nx = 0
       const tk = g.tick; void tk; this.watch(); const wt = g.tick!; g.tick = (dt) => { wt(dt); const n = g.nook; if (n?.in && st && st < 3) n.hold = 0.25; if (!n || n.in || st) return; const t = g.time - T0; if (t < 1.4 || g.idle > 0.3) g.cy += wrap(Math.atan2(n.x - p.x, n.z - p.z) - g.cy) * (1 - Math.exp(-dt * (t < 1.4 ? 9 : 2.2))); n.pull = t > 3 ? 40 : 3 + t * 0.8; n.grab = 40; if ((nx -= dt) <= 0) { nx = 0.5; const c = this.cover(p.x, p.z); if (Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(n.x - p.x, n.z - p.z) - 2) { n.x = o.x = c.x; n.z = o.z = c.z; N = c } } }
@@ -85,8 +99,8 @@ export class Missions {
   // ---- 十個檢查點
   list: ((cont: boolean) => Promise<void>)[] = [
     // 0 破殼：點三下破殼 → 拖曳走出巢
-    async () => {
-      if (save.hatched) return this.outside(); const g = this.g; g.hud.fade(0, 0.8); g.playing = true; g.sky.set('dawn'); g.fx.mood('dawn'); g.audio.loop('music', 'm_dawn', 0.5); g.audio.loop('amb', 'amb_forest', 0.55); this.title(false); g.playing = true; g.lock = true; g.hud.show(true); g.hud.bare(true)
+    async (opening) => {
+      if (save.hatched) return this.outside(); const g = this.g; g.hud.fade(0, 0.8); if (!opening) { g.sky.set('dawn'); g.fx.mood('dawn'); g.audio.loop('music', 'm_dawn', 0.5); g.audio.loop('amb', 'amb_forest', 0.55); this.title(false) } g.playing = true; g.lock = true; g.hud.show(true); g.hud.bare(true)
       const mom = g.actors.find((a) => a.name === 'mom')!, p = g.player; const c0 = { p: 0, k: 0, f: 0, s: 0, fk: 0, sk: 0 }; let shake = 0, taps = 0; const chips: { m: THREE.Mesh; v: number[]; w: number }[] = []; g.tick = (dt) => { for (const c of chips) { if (c.v[1] < -90) continue; c.v[1] -= dt * 7; c.m.position.x += c.v[0] * dt; c.m.position.y += c.v[1] * dt; c.m.position.z += c.v[2] * dt; c.m.rotation.x += c.w * dt; c.m.rotation.y += c.w * 0.6 * dt; const y = ground(c.m.position.x, c.m.position.z) + 0.03; if (c.m.position.y < y) { c.m.position.y = y; c.m.rotation.x = c.w > 0 ? 1.4 : 1.8; c.v[1] = -99 } } shake = Math.max(0, shake - dt * 1.6); this.egg.rotation.z = 0.18 + Math.sin(g.time * 34) * 0.16 * shake; this.egg.rotation.x = Math.cos(g.time * 27) * 0.12 * shake; c0.k = Math.min(1, c0.k + dt * 0.45); c0.p += (taps / 3 - c0.p) * Math.min(1, dt * 7); c0.fk = clamp(c0.fk + dt * c0.f / 0.45); c0.sk = clamp(c0.sk + dt * c0.s / 1.5) }
       const from = new THREE.Vector3().copy(g.cam.position); g.cineT = 0; g.cine = (t, pos, look) => { const k = smooth(0, 1, c0.k), gy = ground(NX, NZ); pos.set(lerp(from.x, NX - 0.62, k), lerp(from.y, gy + 0.55, k), lerp(from.z, NZ + 1.72, k)); look.set(lerp(NX + 0.9, NX + 0.12, k), gy + lerp(1.95, 0.50, k), lerp(NZ - 1.4, NZ - 0.1, k)); pos.lerp(look, c0.p * 0.42); pos.x += Math.sin(t * 0.7) * 0.035 * k; pos.y += Math.sin(t * 1.1) * 0.018 * k; look.x = lerp(look.x, NX, c0.p); let fv = lerp(52, 46, k) - c0.p * 4
         // 正面低角度看牠鑽出來 → 繞到側面，讓牠和低下頭的母龍同框對看

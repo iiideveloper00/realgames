@@ -25,8 +25,18 @@ addEventListener('resize', measure);
 
 // 與 PerformanceObserver 的 startTime 同一時間軸。每段只留最慢的一次，避免長時間遊玩累積資料。
 export const slow: Record<string, { at: number; ms: number }> = {};
+// 開工與進場前兩秒分開留峰值，讓正式版也能對照長工作發生的時間。
+export const entry: typeof slow = {};
+let until = 0;
+export function startTiming(playing = false) {
+  for (const key of Object.keys(entry)) {
+    if (!playing || !['start', 'closeMenu', 'pitHud'].includes(key)) delete entry[key];
+  }
+  until = performance.now() + (playing ? 2000 : 1500);
+}
 export function timed(name: string, at: number) {
   const end = performance.now(), ms = end - at;
+  if (at < until && ms > (entry[name]?.ms ?? 0)) entry[name] = { at, ms };
   if (ms > 8 && ms > (slow[name]?.ms ?? 0)) slow[name] = { at, ms };
   return end;
 }

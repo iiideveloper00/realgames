@@ -57,8 +57,12 @@ const {dayBest,award}=await import('../src/save.ts')
 const attempt={id:'today',m:99,found:[],stars:[],day:{key:'today',zone:'reef',tot:250,g:'B'}}
 test('05 higher legacy log wins against a stale zone score on migration and merge',()=>{
   const b={...fresh(),byZone:{today:{reef:{s:100,g:'A',z:'reef'}}}}
-  const old={...b,rev:1,log:{today:{s:300,g:'B',z:'reef'}}}
-  for(const x of [migrate(old),merge(b,b,old)]){
+  const old={...structuredClone(b),rev:1,log:{today:{s:300,g:'B',z:'reef'}}}
+  const migrated=migrate(structuredClone(old))
+  assert.equal(b.byZone.today.reef.s,100)
+  assert.equal(old.byZone.today.reef.s,100)
+  assert.equal(old.log.today.s,300)
+  for(const x of [migrated,merge(structuredClone(b),structuredClone(b),structuredClone(old))]){
     assert.deepEqual(dayBest(x,'today','reef'),{s:300,g:'A',z:'reef'})
     assert.equal(award(x,attempt).gain,50)
   }
@@ -69,4 +73,13 @@ test('06 unzoned history cannot claim the first score of a new zone',()=>{
   assert.equal(award(s,attempt).gain,250)
   assert.equal(dayBest(s,'today','reef').s,250)
   assert.equal(s.log.today.s,500)
+})
+
+test('R16 20 stale display payouts outside paid are pruned and unseen results bounded',()=>{
+  const s={...fresh(),payouts:{orphan:{unseen:true}}}
+  for(let i=0;i<100;i++){
+    award(s,{...attempt,id:'id'+i})
+    s.payouts['id'+i].unseen=Date.now()
+  }
+  assert.ok(!s.payouts.orphan && Object.keys(s.payouts).length<=80)
 })

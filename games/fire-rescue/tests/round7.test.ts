@@ -200,7 +200,8 @@ test('抵達後按？重看，仍會完成駕駛收尾', async () => {
   input.fire('act'); ticks(20); assert.ok(c.knows('hn') && !d.done)
   const before = d.t
   input.my = 1; ticks(7); assert.equal(d.t,before); assert.equal(a.dv,0); assert.equal(d.v,0); assert.equal(d.vz,0); assert.ok(d.braked)
-  ticks(3); input.my = 0
+  ticks(40); assert.equal(c.cur?.kind,'lift'); assert.equal(d.t,before); assert.ok(Math.abs(d.cam.fov-54)<0.1)
+  input.my = 0
   for (let j = 0; !d.done && j < 100; j++) ticks(1)
   assert.ok(d.done && !d.end)
   c.again(); ticks(40); assert.ok(a.complete)

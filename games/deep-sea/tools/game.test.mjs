@@ -19,10 +19,13 @@ const localLocks={request(_key,run){return Promise.resolve(run())}}
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:Object.create({locks:localLocks})})
 const noop = () => {}
 function element() {
-  const child = { style: {} }
+  const child = { style: {} }, classes = new Set()
   return { append: noop, insertBefore: noop, setAttribute: noop, setPointerCapture: noop,
     addEventListener(k, fn) { this[k] = fn }, dataset: {}, style: { setProperty: noop },
-    firstChild: child, firstElementChild: child, lastElementChild: {}, classList: { add: noop, remove: noop, toggle: noop } }
+    firstChild: child, firstElementChild: child, lastElementChild: {}, classList: {
+      add: k=>classes.add(k), remove: k=>classes.delete(k), contains: k=>classes.has(k),
+      toggle(k,on=!classes.has(k)){ if(on) classes.add(k); else classes.delete(k); return on }
+    } }
 }
 Object.assign(globalThis, { window: globalThis, innerWidth: 915, innerHeight: 412, addEventListener: noop,
   document: { createElement: element, getElementById: element, documentElement: element() } })
@@ -390,7 +393,7 @@ test('actual CSS button rectangles, HUD slots, markers and steering paths clear 
   const overlaps = (a,b) => a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top
   const original = [innerWidth,innerHeight]
   t.after(() => { [globalThis.innerWidth,globalThis.innerHeight] = original; VP.now() })
-  for (const [w,h,l,r,top,bottom] of [[450,250,14,14,10,12],[434,260,14,44,10,12],[434,260,44,14,10,12],[480,260,14,44,10,12],[434,260,14,14,10,12],[480,260,14,14,10,12],[522,320,14,14,10,12],[568,290,40,16,8,20],
+  for (const [w,h,l,r,top,bottom] of [[434,260,44,44,10,12],[461,260,44,44,10,12],[450,250,14,14,10,12],[434,260,14,44,10,12],[434,260,44,14,10,12],[480,260,14,44,10,12],[434,260,14,14,10,12],[480,260,14,14,10,12],[522,320,14,14,10,12],[568,290,40,16,8,20],
       [667,375,14,14,10,12],[844,390,44,44,10,21],[915,412,14,14,10,12]]) {
     globalThis.innerWidth=w; globalThis.innerHeight=h; VP.now()
     // Resolve the actual cascade for the absolute controls, including media rules and min-size.
@@ -403,7 +406,7 @@ test('actual CSS button rectangles, HUD slots, markers and steering paths clear 
       for (const sel of rule.selectors) rule.walkDecls(d => (rules[sel] ??= {})[d.prop]=d.value)
     })
     const px = value => Number.parseFloat(value)
-    const inset = (v,s) => s + (v.startsWith('calc') ? px(v.split('+')[1]) : 0)
+    const inset = (v,s) => v.startsWith('min(') ? Math.min(s+px(v.split('+')[1]),w-l-Number(v.match(/- (\d+)px/)[1])) : s + (v.startsWith('calc') ? px(v.split('+')[1]) : 0)
     const boxes = {}, hud = new Hud()
     for (const [key,cls] of Object.entries({scan:'.scan',film:'.filmb',use:'.armb',lamp:'.lampb',sonar:'.sonar',map:'.mini'})) {
       const style=rules[cls], scale=style.transform ? px(style.transform.slice(6)) : 1
@@ -477,9 +480,15 @@ test('actual CSS button rectangles, HUD slots, markers and steering paths clear 
     hud.hint('steer','',Math.PI/4)
     assert.equal(hud.steerStick.right,w*.46-1+radius)
     assert.ok(Math.hypot(px(hud.hintE.style.left)-(w*.46-1),px(hud.hintE.style.top)-oldY)>radius)
+    const moving={x:w*.46-1,y:oldY,edge:null}
+    hud.placeMarker(moving)
+    assert.ok(!overlaps(rect(moving.x-46,moving.y-46,92,92),hud.steerStick),w+' floating stick')
     hud.restStick();hud.hint('steer','',Math.PI/4)
     assert.equal(hud.steerStick.left,base.left)
     hud.hint('')
+    const resting={x:sx,y:sy,edge:null}
+    hud.placeMarker(resting)
+    assert.ok(!overlaps(rect(resting.x-46,resting.y-46,92,92),base))
     const center={x:w/2,y:h/2,edge:null}
     hud.placeMarker(center)
     if(w>=667) assert.deepEqual(center,{x:w/2,y:h/2,edge:null})
@@ -1252,6 +1261,7 @@ test('recovery and delayed settlement cannot both award the same run', async t =
   assert.equal(read().rs,null)
   queue[0]()
   assert.deepEqual([read().pts,read().bits],[711,3])
+  assert.equal(read().payouts['run-a'].unseen,undefined)
   assert.equal(displayed.pts,711)
   assert.equal(localStorage.length,1)
 })
@@ -1356,7 +1366,7 @@ test('01 sixgill cannot block the reef and a stalled response is abandoned',asyn
   const {Bank,EARLY}=await import('../src/tex.ts')
   assert.ok(!EARLY.includes('sixgill'))
   t.mock.timers.enable({apis:['setTimeout']})
-  const bank=Object.assign(Object.create(Bank.prototype),{jobs:{},onBad:noop})
+  const bank=new Bank({},1)
   let calls=0,done=false
   t.mock.method(console,'error',noop)
   t.mock.method(globalThis,'fetch',(_,opts)=>new Promise((_,reject)=>{
@@ -1365,7 +1375,7 @@ test('01 sixgill cannot block the reef and a stalled response is abandoned',asyn
     else reject(new TypeError('offline'))
   }))
   bank.load('sixgill').then(()=>done=true)
-  for(let i=0;i<40&&!done;i++){t.mock.timers.tick(30000);await Promise.resolve()}
+  for(let i=0;i<40&&!done;i++){t.mock.timers.tick(1000);await new Promise(r=>setImmediate(r))}
   assert.ok(done && calls>1 && calls<=4)
 })
 function queuedLocks(t){
@@ -1459,7 +1469,7 @@ test('start acknowledges immediately with no storage, scene or tutorial work bef
   }
 })
 
-test('cipher 10/10 with 1.2 s reactions, six correct of ten touches per player, reload at midpoint',async t=>{
+test('cipher simulation 10/10 with 1.2 s reactions, six correct of ten inputs, reload at midpoint',async t=>{
   const old={v:1,done:3,fin:{6:2,7:2,8:2,9:2,10:1},ups:{hull:2},tut:true,pts:123,rs:null}
   for(let run=0;run<10;run++){
     const read=storage(old)
@@ -1485,7 +1495,7 @@ test('cipher 10/10 with 1.2 s reactions, six correct of ten touches per player, 
       const correct=attempts===9 || (attempts*5+run)%9<5
       const k=correct ? hand : hand==='lamp'?'sonar':'lamp'
       const box=g.hud.btn[k].getBoundingClientRect(), x=box.left+box.width/2,y=box.top+box.height/2
-      assert.ok(box.width>=56 && box.height>=56 && hit(x,y)===k)
+      assert.equal(hit(x,y),k) // Node 只測狀態機，真實尺寸與命中由 touch6 驗證。
       const before=g.step
       g.hud.btn[k].pointerdown(contact(1,x,y));g.hud.btn[k].pointerup(contact(1,x,y))
       assert.equal(g.step,before+Number(correct))
@@ -1512,10 +1522,18 @@ test('cipher rejects early input, replays, then assists without teaching or a ma
   const read=storage(g.s)
   g.dive(11);g.press('lamp')
   assert.equal(g.step,0)
-  let replays=0;g.hud.redo=()=>replays++
+  assert.deepEqual(d.c2.cur.stars(),[true,true])
+  let replays=0,timeouts=0,inStuck=false
+  const stuck=g.stuck.bind(g)
+  g.stuck=(...args)=>{inStuck=true;try{return stuck(...args)}finally{inStuck=false}}
+  g.hud.redo=()=>{if(inStuck)replays++;else timeouts++}
+  for(let i=0;i<19;i++)d.c2.cur.tick(1)
+  assert.ok(timeouts>0);assert.equal(replays,0)
+  d.c2.cur.tick(1)
+  assert.equal(replays,1);assert.equal(g.step,0)
   for(let i=0;i<20;i++)d.c2.cur.tick(1)
-  assert.ok(replays>0);assert.equal(g.step,0)
-  for(let i=0;i<21;i++)d.c2.cur.tick(1)
+  assert.equal(g.step,0);assert.equal(replays,2)
+  d.c2.cur.tick(1)
   assert.equal(g.step,1);assert.equal(read().lab.pulse,undefined)
   assert.deepEqual(d.c2.cur.stars(),[false,false])
 })
@@ -1653,4 +1671,231 @@ test('storage denied without Web Locks still shows results and preserves the pen
   assert.equal(shown.pts,700)
   assert.equal(read().pts,0)
   assert.ok(localStorage.getItem('deep-sea-1:pending:'+a.s.runId))
+})
+
+function backToDock(g) {
+  g.dv.dress=noop; g.hud.dock=noop; g.music=noop; g.dest=()=>({m:0})
+  g.dock(0,'job')
+}
+test('R16 01 leaving an extended arm clears the button mask before cipher',async t=>{
+  const {g}=await voyage(t)
+  storage(g.s)
+  g.dive(1,'wreck'); g.arm={prog:0}; g.hud.armMode(true)
+  assert.ok(g.hud.hud.classList.contains('armon'))
+  backToDock(g); g.dive(11); g.tick(.03)
+  assert.equal(g.hud.hud.classList.contains('armon'),false)
+})
+test('R16 02 pre-cipher tab rebuilding the checkpoint cannot erase five answers',async t=>{
+  const {g}=await voyage(t),read=storage(g.s)
+  const ck='pulse:5:0:1:348:1'
+  g.dive(11,ck)
+  const old=read()
+  // b9b55ff keeps unknown fields, clears unrecognized ck, then rebuilds checkpoint.
+  const {resume}=await import('../src/save.ts')
+  old.ck=old.rs.ck='';old.eco=true;old.rev++
+  old.checkpoint=JSON.stringify(resume(old))
+  assert.equal(migrate(structuredClone(old)).rs.ck,ck)
+  old.runId='another';old.runRev++;old.checkpoint=JSON.stringify(resume(old))
+  assert.equal(migrate(old).rs.ck,'')
+})
+test('R16 03 closing with a blocked save restores progress and settings on the next page',async t=>{
+  const {g,d}=await voyage(t),read=storage(g.s)
+  g.dive(11)
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:()=>new Promise(()=>{})}})
+  t.after(()=>delete navigator.locks)
+  d.c2.cipher.tick(1);g.press('lamp');g.s.music=.3;g.leave()
+  assert.match(read().rs.ck,/^pulse:0:/)
+  delete navigator.locks
+  const b=game({mode:'load',raw:JSON.stringify(read()),s:migrate(read())})
+  await b.recover()
+  assert.match(read().rs.ck,/^pulse:1:0:0:/)
+  assert.equal(b.s.music,.3);assert.equal(b.s.lab.pulse,1)
+})
+test('R16 04 both locks denied from launch still leave a redeemable receipt',async t=>{
+  const {g}=await voyage(t),read=storage(g.s)
+  Object.defineProperty(navigator,'locks',{configurable:true,value:undefined})
+  t.after(()=>delete navigator.locks)
+  g.dive(11,'pulse:5:0:0:100:1')
+  assert.ok(g.storageBlocked)
+  g.dv.c2.cipher.tick(1);g.press('sonar')
+  assert.equal(read().pts,0)
+  assert.ok(localStorage.getItem('deep-sea-1:pending:'+g.s.runId))
+  delete navigator.locks
+  const b=game({s:read(),raw:JSON.stringify(read())})
+  await b.recover();await b.recover()
+  assert.equal(read().pts,740)
+})
+for(const wrong of [true,false])test('R16 05 last code '+(wrong?'mistake':'timeout')+' survives docking',async t=>{
+  const {g,d}=await voyage(t),read=storage(g.s)
+  g.dive(11,'pulse:5:0:0:80:1')
+  d.c2.cipher.tick(1)
+  if(wrong)g.press('lamp');else d.c2.cipher.tick(4)
+  assert.match(g.s.ck,/^pulse:5:0:1:/)
+  d.time=15
+  backToDock(g)
+  assert.equal(read().rs.ck,'pulse:5:0:1:150:1')
+  g.dive(11);d.c2.cipher.tick(1);g.press('sonar')
+  assert.equal(read().fin[11],2)
+})
+test('R16 06 an undeletable receipt stays spent beyond the last 64 trips',async t=>{
+  const {a,read}=activeTabs(),{award}=await import('../src/save.ts')
+  a.s.runId='sticky'
+  const remove=localStorage.removeItem
+  localStorage.removeItem=k=>{if(k.endsWith(':sticky'))throw Error('busy');remove(k)}
+  await a.finish()
+  for(let i=0;i<66;i++)award(a.s,{id:'more'+i,m:10,time:800,found:[],stars:[{ok:true}]})
+  await a.save()
+  const pts=read().pts
+  localStorage.removeItem=remove
+  await game({s:read(),raw:JSON.stringify(read())}).recover()
+  assert.equal(read().pts,pts)
+  assert.equal(localStorage.getItem('deep-sea-1:pending:sticky'),null)
+})
+test('R16 07 unpausing defers departure until a real pending lock resolves',async t=>{
+  const {g,d}=await voyage(t),read=storage(g.s)
+  g.dive(11,'pulse:5:0:0:100:1')
+  const jobs=[]
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(_,f)=>new Promise(resolve=>jobs.push(()=>resolve(f())))}})
+  t.after(()=>{delete navigator.locks;CLOCK.freeze(false)})
+  d.c2.cipher.tick(1);g.press('sonar')
+  const calls=[],b=game({mode:'load',s:read(),raw:JSON.stringify(read()),inp:{clear:noop},snd:{pause:noop},hud:{freeze:noop},
+    dive:(m,ck)=>calls.push([m,ck]), dock:()=>calls.push('dock')})
+  b.portal(true)
+  const p=b.recover();jobs[1]();await p
+  b.mode='title'; b.then=()=>b.depart();b.portal(false)
+  await Promise.resolve()
+  assert.deepEqual(calls,[])
+  jobs[2]();await new Promise(r=>setImmediate(r))
+  assert.deepEqual(calls,['dock']);assert.equal(read().rs,null)
+})
+
+test('R16 08/09 LED, hint and buttons change on the exact cue frames',async t=>{
+  const {g,d,screen}=await voyage(t)
+  storage(g.s);g.dive(11)
+  function check(hand,led) {
+    assert.equal(screen.hand,hand)
+    assert.equal(g.hud.btn.lamp.classList.contains('no'),hand!=='lamp')
+    assert.equal(g.hud.btn.sonar.classList.contains('no'),hand!=='sonar')
+    const a=d.sens.led.instanceMatrix.array
+    for(let i=0;i<6;i++)assert.equal(Math.hypot(...a.slice(i*16,i*16+3))>.1,i===led)
+  }
+  g.tick(.01);check('',-1)
+  d.c2.cipher.beat=-.01;g.tick(.02);check('lamp',0)
+  d.c2.cipher.beat=4.99;g.tick(.02);check('',-1)
+  g.press('lamp');assert.equal(g.step,0)
+  d.c2.cipher.beat=-.01;g.tick(.02);g.press('lamp')
+  g.tick(.01);check('',-1)
+  d.c2.cipher.beat=-.01;g.tick(.02);check('sonar',1)
+})
+test('R16 10 cipher chart has neither a waypoint handler nor a waypoint hint',async t=>{
+  const {g}=await voyage(t)
+  storage(g.s);g.dive(11)
+  let cb
+  g.map.open=(_,opts)=>cb=opts
+  g.chart(true)
+  assert.equal(cb.way,undefined);assert.equal(cb.hand(),false)
+})
+test('R16 13 only the original pause screen can reload after a successful quality save',async t=>{
+  const {a}=activeTabs()
+  let reloads=0,release
+  globalThis.location={reload:()=>reloads++}
+  t.after(()=>delete globalThis.location)
+  a.paused=true;a.tier=1;a.hud.scr={}
+  a.save=()=>new Promise(resolve=>release=resolve)
+  for(const reason of ['failed','continued','reopened','held','ok']){
+    const changing=a.switchQuality()
+    a.paused=reason!=='continued';a.held=reason==='held'
+    if(reason==='reopened')a.hud.scr={}
+    release(reason!=='failed');await changing
+    assert.equal(reloads,Number(reason==='ok'))
+  }
+})
+test('R16 17 transient KTX2 failure uses a pixel and restores the same texture after close',async t=>{
+  const {Bank}=await import('../src/tex.ts')
+  t.mock.timers.enable({apis:['setTimeout']});t.mock.method(console,'error',noop)
+  const sent=[],bank=new Bank({initTexture:q=>sent.push([q,q.image.width])},1),tex=bank.t.ice
+  let calls=0,restored
+  bank.onRestore=k=>restored=k
+  bank.download=async()=>{if(++calls<=4)throw TypeError('offline');return new ArrayBuffer(1)}
+  bank.mk=()=>({init:async()=>{},parse:(_,ok)=>ok({image:{width:32},mipmaps:[],format:1,type:2}),dispose:noop})
+  const job=bank.load('ice')
+  const step=async ms=>{await new Promise(r=>setImmediate(r));t.mock.timers.tick(ms)}
+  for(const ms of [1000,2000,4000])await step(ms)
+  assert.equal(await job,false);assert.ok(bank.fallback.has('ice'));assert.equal(bank.jobs.ice,undefined)
+  assert.equal(tex.mipmaps[0].data.length,4)
+  bank.put('ice');bank.close();await step(5000);await step(0)
+  assert.deepEqual(sent,[[tex,1],[tex,32]]);assert.equal(restored,'ice')
+  assert.ok(!bank.fallback.has('ice'));assert.equal(await bank.load('ice'),true);assert.equal(calls,5)
+})
+test('R16 18 concurrent failed initializations replace one shared decoder once',async t=>{
+  const {Bank}=await import('../src/tex.ts')
+  const bank=new Bank({},1)
+  let made=0,disposed=0
+  bank.mk=()=>{const n=++made;return {init:async()=>{if(n===1)throw Error('wasm')},parse:(_,ok)=>ok('done'),dispose:()=>disposed++}}
+  const both=await Promise.allSettled([bank.decode(),bank.decode()])
+  assert.ok(both.every(r=>r.status==='rejected'))
+  assert.equal(await bank.decode(),'done')
+  assert.deepEqual([made,disposed],[2,1])
+})
+test('R16 19 first visible flora frame fills all sets, subsequent frames are paced',async t=>{
+  const {g}=await voyage(t)
+  storage(g.s);g.dive(11)
+  const flags=[];g.flora.update=(...args)=>flags.push(args.at(-1))
+  g.tick(.03);g.tick(.03)
+  assert.deepEqual(flags,[true,false])
+})
+
+test('R16 04 two unlocked results do not include a previous uncommitted reward',async t=>{
+  const {g,d}=await voyage(t),read=storage(g.s)
+  Object.defineProperty(navigator,'locks',{configurable:true,value:undefined})
+  t.after(()=>delete navigator.locks)
+  for(let i=0;i<2;i++){
+    g.dive(11,'pulse:5:0:0:100:1')
+    d.c2.cipher.tick(1);g.press('sonar')
+  }
+  delete navigator.locks
+  await game({s:read(),raw:JSON.stringify(read())}).recover()
+  assert.equal(read().pts,957)
+  await g.save()
+  assert.equal(read().pts,957)
+})
+test('R16 03 a page can advance again after another page has recovered its draft',async t=>{
+  const {g,d}=await voyage(t),read=storage(g.s)
+  g.dive(11)
+  const q=queuedLocks(t)
+  d.c2.cipher.tick(1);g.press('lamp');g.leave()
+  delete navigator.locks
+  await game({s:read(),raw:JSON.stringify(read())}).recover()
+  q[0]()
+  d.c2.cipher.tick(1);g.press('sonar')
+  assert.match(read().rs.ck,/^pulse:2:/)
+})
+
+test('R16 03 unfinished dive income survives a stalled lock exactly once',async t=>{
+  const {a,read}=activeTabs()
+  a.s.runId='collect';await a.save()
+  const q=queuedLocks(t)
+  a.bank(35);a.leave()
+  delete navigator.locks
+  await game({s:read(),raw:JSON.stringify(read())}).recover()
+  assert.equal(read().pts,35)
+  q[0]();assert.equal(read().pts,35)
+  await a.finish();assert.equal(read().pts,735)
+})
+test('R16 03 draft cannot replace a newer run or its changed settings',async t=>{
+  const {a,b,read}=activeTabs()
+  queuedLocks(t)
+  a.s.runId='stale';a.s.music=.2;a.leave()
+  delete navigator.locks
+  b.s.runId='new';b.s.music=.8;await b.save()
+  await game({s:read(),raw:JSON.stringify(read())}).recover()
+  assert.deepEqual([read().runId,read().music],['new',.8])
+})
+test('R16 12 selected location follows the ship while recommendation stays daily',()=>{
+  const {a:g}=activeTabs()
+  delete g.dockState
+  g.s.rs=null;g.tab='job';g.dest=()=>({m:DAILY,cost:0})
+  g.nextGoal=()=>({tab:'day'});g.dv.today=()=>({zone:'reef',key:'today',goals:[]});g.dv.condTxt=noop
+  const s=g.dockState(3)
+  assert.equal(s.current,3);assert.equal(s.next.tab,'day')
 })

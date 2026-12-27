@@ -16,7 +16,7 @@ import { Input } from './input'
 import { MapView, SeaMap } from './map'
 import { Sound, Track } from './audio'
 import { CLOCK, RELAY, T3, V, VP, lazyMatrix, noise2, safeNormals, stillMatrix } from './util'
-import { type Know, type Save, type Receipt, award, dayBest, fresh, merge, migrate, resume, sameRun, sig } from './save'
+import { type Know, type Save, type Receipt, OWN, award, dayBest, fresh, merge, migrate, resume, sameRun, sig } from './save'
 /** 讓出主執行緒一下，按鈕和畫面才有機會動 */
 const frame = () => new Promise<void>(r => requestAnimationFrame(() => r()))
 const tick = () => new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r() }; c.port2.postMessage(0) })
@@ -24,7 +24,7 @@ const tick = () => new Promise<void>((r) => { const c = new MessageChannel(); c.
 /** 礁緣跟拍：依序自己游過來的動物 */
 const REEF3: SpeciesId[] = ['fusilier', 'turtle', 'manta', 'angelfish']
 const isFilm = (q: { id: string }) => q.id === 'film'
-const KEY = 'deep-sea-1', PENDING = KEY + ':pending:'
+const KEY = 'deep-sea-1', PENDING = KEY + ':pending:', DRAFT = KEY + ':draft:'
 type Mode = 'load' | 'title' | 'dock' | 'dive' | 'fail' | 'end' | 'done'
 type Climax = '' | 'erupt' | 'rise' | 'grab' | 'charge' | 'fight' | 'escape'
 
@@ -41,11 +41,18 @@ export class Game {
     addEventListener('click', (e) => { if (!(e.target as Element).closest('button,.up')) this.hallTog() }); addEventListener('resize', () => this.resize()); addEventListener('storage', (e) => { if (e.key !== KEY || !e.newValue || this.trial || this.pend >= 0 || (this.mode !== 'title' && this.mode !== 'dock')) return /* 潛航中、正要出發：下次存檔時再合 */; const v = this.s.eco; const now = localStorage.getItem(KEY); if (!now || now === this.raw || !this.join(now)) return; if (this.s.eco !== v) this.pace.setEco(this.s.eco); this.snd.setVol(this.s.music, this.s.sfx, this.s.voice); if (this.mode === 'title') { if (!this.launch) this.toTitle() } else this.redock?.() }); document.addEventListener('visibilitychange', () => { this.still = 4; if (parent !== window && Object.prototype.hasOwnProperty.call(document, 'hidden')) return this.portal(true) /* 入口網站開了選單，假裝切到背景 */; if (this.held) return; if (document.hidden) { this.snd.pause(true); this.leave(); if (this.mode === 'dive' && !this.auto) this.pause(true) } else if (!this.paused || this.mapOn) { this.snd.pause(false) } this.pace?.skip(performance.now()) }); addEventListener('message', (e) => { if (parent !== window && e.origin === location.origin && e.source === parent && e.data?.type === 'portal-pause') this.portal(!!e.data.paused) }); addEventListener('pagehide', () => this.leave()); addEventListener('pointerdown', () => { if (this.held) return; if (!this.paused || this.mapOn || this.dv?.pz.on) this.snd.unlock() /* 暫停頁上亂點，機器聲不會跑出來 */ }, true)
   }
   /** 潛航中（失敗、收尾動畫也算）記著是哪一趟；回到船上由 dock() 和 finish() 清掉。從首頁看圖鑑不算回船，檢查點還在 */
-  save() {
-    if (this.finishing) return // 等結算一起寫入
+  private snapshotProgress() {
     if (this.mode === 'dive' && this.dv?.c2?.cipher && this.step < 6) this.s.ck = this.dv.c2.cipher.checkpoint()
-    this.s.view = this.view; if (this.mode === 'dive') this.s.rs = { m: this.mission, ck: this.s.ck }; if (this.trial || this.auto) return
-    return this.locked(() => { if (!this.finishing) this.writeSave() })
+    this.s.view = this.view; if (this.mode === 'dive') this.s.rs = { m: this.mission, ck: this.s.ck }
+  }
+  save(leaving = false) {
+    if (this.finishing) return false // 等結算一起寫入
+    this.snapshotProgress()
+    if (this.trial || this.auto) return false
+    if (leaving) this.keepDraft()
+    let saved = false
+    const wait = this.locked(() => { if (!this.finishing) saved = this.writeSave() })
+    return wait ? wait.then(() => saved) : saved
   }
   private writeSave() {
     if (this.trial || this.auto || this.storageBlocked) return false
@@ -57,12 +64,23 @@ export class Game {
       const out = this.detached ? { ...this.s, ...resume(base) } : this.s
       if (!sameRun(out, base)) out.runRev = Math.max(out.runRev, base.runRev + 1)
       out.checkpoint = JSON.stringify(resume(out))
+      if (out.rs?.m === 11) out.pulseCheckpoint = out.checkpoint
+      else delete out.pulseCheckpoint
+      if (out.paid && out.paid.length > 64) {
+        const pinned = out.paid.slice(0, -64).filter(id => localStorage.getItem(PENDING + id) !== null)
+        out.paid = this.s.paid = pinned.concat(out.paid.slice(-64))
+      }
       const k = sig(out)
       if (!this.raw || k !== this.kept) {
         out.rev = this.s.rev + 1
         const r = JSON.stringify(out)
         localStorage.setItem(KEY, r)
         this.s.rev = out.rev; this.raw = r; this.kept = k
+      }
+      this.unposted?.clear()
+      if (this.draftKey) {
+        try { localStorage.removeItem(this.draftKey) } catch { /* 下次按基準比對 */ }
+        this.draftKey = ''; this.draftPoints = 0
       }
       if (this.detached && (this.mode === 'dock' || this.mode === 'done')) {
         Object.assign(this.s, resume(out)); this.detached = false
@@ -88,7 +106,21 @@ export class Game {
         Object.assign(o, resume(b)); o.checkpoint = b.checkpoint
       }
       const local = resume(this.s), merged = merge(b, this.s, o)
-      if (!sameRun(b, o) && o.rev > b.rev && (this.mode === 'dive' || this.mode === 'fail' || this.mode === 'end' || this.finishing)) this.detached = true
+      // 原頁從背景回來：同一趟的離頁快照已被別頁補回，仍由原頁繼續記錄。
+      const restored = this.draftKey && local.runId && local.runId === o.runId && o.rs && !o.paid?.includes(local.runId)
+      if (restored) Object.assign(merged, local, { runRev: o.runRev })
+      if (this.draftPoints && o.paid?.includes(this.draftKey)) {
+        merged.pts = Math.max(0, merged.pts - this.draftPoints)
+        this.draftPoints = 0; this.draftKey = ''
+      }
+      // 失去鎖時畫面已給過的金額，別頁補發後不能再當成本頁新收入。
+      this.unposted?.forEach((amount, id) => {
+        if (o.paid?.includes(id) || localStorage.getItem(PENDING + id) === null) {
+          merged.pts = Math.max(0, merged.pts - amount.points); merged.bits = Math.max(0, merged.bits - amount.bits)
+          this.unposted!.delete(id)
+        } else if (!merged.paid?.includes(id)) (merged.paid ??= []).push(id)
+      })
+      if (!restored && !sameRun(b, o) && o.rev > b.rev && (this.mode === 'dive' || this.mode === 'fail' || this.mode === 'end' || this.finishing)) this.detached = true
       Object.assign(this.s, merged, this.detached ? local : {})
       this.raw = now; this.kept = received; this.view = this.s.view
       return true
@@ -101,8 +133,13 @@ export class Game {
   async load() {
     this.snd.prepare() // 載入中就點下潛也不在觸控事件裡產生音訊緩衝區
     await this.recover()
+    this.snd.setVol(this.s.music, this.s.sfx, this.s.voice)
+    if ([0, 1, 2].includes(this.s.q) && !/^[012]$/.test(new URLSearchParams(location.search).get('q') ?? '')) {
+      this.tier = this.s.q; this.r.shadowMap.enabled = this.tier > 0
+    }
     this.hud.loading(0); const mk = (n: string) => performance.mark('ds' + n); let t0 = performance.now(); const br = async () => { if (performance.now() - t0 > 6) { await tick(); t0 = performance.now() } }, q = [.55, .8, 1][this.tier]
     const B = this.texs = new Bank(this.r, [2, 4, 8][this.tier]), T = B.t, causP = B.caus(), gridP = bin('bake/h.bin'), floraP = bin(`bake/f${this.tier}.bin`), sky = B.load('sky'); void B.load('sixgill'); this.early = B.need(EARLY).then(async () => { while (B.up()) await tick() }); B.onBad = () => { if (this.pend >= 0 || this.hud.want) this.hud.busy(true, '連線中') }; mk('fetch'); await tick()
+    B.onRestore = k => { this.texOk.add(k); this.ring() }
     this.ocean = new Ocean(this.scene, this.r, [500, 1100, 2000][this.tier], [2, 4, 6][this.tier]); this.ocean.setSun([0, 1024, 2048][this.tier]); mk('ocean'); this.hud.loading(.2); await br()
     const mkRock = () => patchBump(rockMaterial(T, this.tier === 0), .42), rock = mkRock(); loadGrid(await gridP); t0 = performance.now(); this.terrain = new Terrain(rock); this.scene.add(this.terrain.group); mk('terrain'); await br(); loadFlora(await floraP); t0 = performance.now(); this.flora = new Flora(T, mkRock() /* 成片的石頭另用一份：同一份材質混用兩種畫法，每格都得重新查著色器 */, q); this.scene.add(this.flora.group); mk('flora'); this.hud.loading(.4); await br(); this.wreck = new Wreck(T); this.scene.add(this.wreck.group); mk('wreck'); await br()
     const spr = softSprite(); this.life = new Life(T, q, spr); mk('life'); this.scene.add(this.life.group); this.life.addPoints('tubeworm', this.flora.wormP, 1); this.life.addPoints('squatlobster', this.flora.crabP, .8); this.hud.loading(.6); await br(); this.fx = new Fx(spr, [.5, .8, 1][this.tier]); this.scene.add(this.fx.group, this.line.mesh); { const c = this.flora.chimneys, top = (i: number) => c[i].p.clone().add(V(0, c[i].h * .8, 0)); this.halo = new Halo([{ p: V(WRECK.x - 1, WRECK.floor + 12, WRECK.z + 9), c: [.8, .55, .30], s: 5, k: 1 }, /* 船後面的一片微光，襯出船的輪廓 */ { p: V(WRECK.x + 11, WRECK.floor + 15, WRECK.z - 22), c: this.tier ? [.045, .19, .28] : [.03, .12, .18], s: 74, k: 2 }, { p: V(VENT.x, VENT.floor + 46, VENT.z), c: [.95, .36, .10], s: 60, k: 3 }, { p: top(0), c: [1, .40, .12], s: 17, k: 0 }, { p: top(6), c: [1, .34, .10], s: 13, k: 0 }, { p: top(5), c: [.9, .42, .16], s: 11, k: 0 }, ...WLIT.uWp.value.slice(0, 2).map((p) => ({ p, c: [.6, .8, .85] as [number, number, number], s: 3.4, k: 0 })), { p: V(0, -900, 0), c: [1, .5, .16], s: 9, k: 1 }]); this.haloIce = this.halo.pts.geometry.attributes.position.count - 1; this.scene.add(this.halo.pts) } this.ship = supportShip(T); this.scene.add(this.ship); mk('ship'); await br(); this.sub = new Sub(this.tier); this.scene.add(this.sub.o); mk('sub'); this.hud.loading(.75); await br(); this.sub.posts = this.flora.chimneys; this.makeSamples(); this.dv = new Dives(this, T, rock, q); mk('dives'); await br(); this.map = new SeaMap(this.hud.btn.map); void this.map.load()
@@ -147,10 +184,10 @@ export class Game {
   /** 今天的海域看得到的東西跟哪一關一樣 */ private dayLv() { return { reef: 0, arch: 3, relic: 4, wreck: 1, trench: 2, vent: 2, ice: 5, stream: 6, fall: 7, stern: 8 }[this.dv.today().zone] }
   private texOk = new Set<string>()
   /** 第 m 關要用的都好了沒：其餘的繼續在背景做，不必等 */
-  private can(m: number) { return this.full || (LATE.every((k) => this.texOk.has(k) || !this.needs(LATE_AT[k], m)) && (m === 11 ? !!this.dv.c2 : (m === DAILY ? this.dayLv() : m) <= this.dv.up2) && !this.jobs.some((j) => this.needs(j.at, m))) }
+  private can(m: number) { return this.full || (LATE.every((k) => this.texOk.has(k) || this.texs.fallback.has(k) || !this.needs(LATE_AT[k], m)) && (m === 11 ? !!this.dv.c2 : (m === DAILY ? this.dayLv() : m) <= this.dv.up2) && !this.jobs.some((j) => this.needs(j.at, m))) }
   private okGo(m: number) { return this.earlyOk && (!m || this.can(m)) }
   /** 準備好一樣就看一下：有人在等的那一關能去了就出發。關卡和檢查點是同一次選的，後按的整組蓋掉前一次 */
-  private ring() { if (this.pend < 0 || this.held || !this.okGo(this.pend)) return; const m = this.pend, ck = this.pendCk; void Promise.resolve().then(() => { if (!this.held && this.pend === m && this.pendCk === ck) this.dive(m, ck) }) }
+  private ring() { if (this.pend < 0 || this.held || this.recovering || !this.okGo(this.pend)) return; const m = this.pend, ck = this.pendCk; void Promise.resolve().then(() => { if (!this.held && !this.recovering && this.pend === m && this.pendCk === ck) this.dive(m, ck) }) }
   /** 不等了：換頁、去看圖鑑、回首頁 */
   private calm() { this.launch = null; if (this.pend < 0) return; this.pend = -1; this.pendCk = ''; this.rush = false; this.hud.busy(false) }
   private async rest() {
@@ -170,7 +207,7 @@ export class Game {
     await go()
     const each = async (o: THREE.Object3D) => { await this.compile1(o, go); if (this.late.length) await Promise.all(this.late.splice(0)); const c = o.children.filter((q) => !(q as THREE.Light).isLight), L = (o as THREE.Mesh).isMesh || c.length < 2 ? [o] : c; for (const q of L) { this.prime([q]); this.lock(q, false); await go() } this.lock(o, false) }
     /* 先做哪一關的：有人按了在等的、正在玩的、下一站 */ const next = () => (this.rush && this.pend > 0 ? this.pend : this.mode === 'dive' ? this.mission : this.dest().m), lv = (m: number) => (m === DAILY ? this.dayLv() : m === 11 && D.c2 ? 5 : m)
-    let lane = Promise.resolve(); const TX = [...LATE], put = (k: string) => (lane = lane.then(async () => { while (this.mode === 'dive' && !this.rush) await nod(); await tick(); B.put(k) })), pull = async () => { while (TX.length) { const w = next(); if (this.rush ? !TX.some((q) => this.needs(LATE_AT[q], w)) : this.mode === 'dive') { await nod(); continue } /* 有人在等時只載那一關的 */ const k = TX.splice(Math.max(0, TX.findIndex((q) => this.needs(LATE_AT[q], w))), 1)[0]; if (!k) break; await B.load(k); await put(k); this.texOk.add(k); this.ring() } }, txP = Promise.all([pull(), pull(), pull()]) /* 上了顯示晶片才算好；一次一張，不擠在同一格 */; const J = this.jobs, G = D.build2((o) => this.lock(o))
+    let lane = Promise.resolve(); const TX = [...LATE], put = (k: string) => (lane = lane.then(async () => { while (this.mode === 'dive' && !this.rush) await nod(); await tick(); B.put(k) })), pull = async () => { while (TX.length) { const w = next(); if (this.rush ? !TX.some((q) => this.needs(LATE_AT[q], w)) : this.mode === 'dive') { await nod(); continue } /* 有人在等時只載那一關的 */ const k = TX.splice(Math.max(0, TX.findIndex((q) => this.needs(LATE_AT[q], w))), 1)[0]; if (!k) break; const loaded = await B.load(k); await put(k); if (loaded) this.texOk.add(k); this.ring() } }, txP = Promise.all([pull(), pull(), pull()]) /* 上了顯示晶片才算好；一次一張，不擠在同一格 */; const J = this.jobs, G = D.build2((o) => this.lock(o))
     while (J.length || !this.built) {
       await go(); const w = next(), nr = near(); if (!nr && !this.built && (!J.length || lv(w) > D.up2)) { const r = G.next(); if (r.done) { this.built = true; this.ring() } else for (const [o, at] of r.value) J.push({ o, at }); continue }
       const j = nr ?? J.find((q) => this.needs(q.at, w)) ?? J[0]; if (nr) await B.need(LATE.filter((k) => nr.at?.some((m) => LATE_AT[k].includes(m)))) /* 游過去的那一樣，貼圖也要先到 */; await each(j.o); J.splice(J.indexOf(j), 1); this.ring()
@@ -225,7 +262,9 @@ export class Game {
     // 先送出按鈕變色與轉圈的畫面，再做出發準備。
     requestAnimationFrame(() => requestAnimationFrame(go))
   }
-  private depart() { const q = this.s.rs; if (q && (q.m === DAILY || MISSIONS[q.m])) return this.dive(q.m, q.ck); if (this.s.done === 0 && !this.s.ck && !Object.keys(this.s.fin).length) return this.dive(0); this.dock() }
+  private depart() {
+    if (this.recovering) { this.then = () => this.depart(); return }
+    const q = this.s.rs; if (q && (q.m === DAILY || MISSIONS[q.m])) return this.dive(q.m, q.ck); if (this.s.done === 0 && !this.s.ck && !Object.keys(this.s.fin).length) return this.dive(0); this.dock() }
   open(m: number) { const M = MISSIONS[m]; return (M.after < 0 || !!this.s.fin[M.after]) && (M.also === undefined || !!this.s.fin[M.also]) }
   /** 還沒去過、現在就能去的 */ private fresh1(l: number[]) { return l.find((i) => !this.s.fin[i] && this.open(i) && MISSIONS[i].hull <= this.s.ups.hull) }
   /** 買得到的改裝：滑翔翼和展廳要先在新篇章拿到 */ private canUp(k: UpId | ModId) { return k === 'wing' ? !!this.s.fin[6] : k === 'hall' ? !!this.s.fin[8] || !!this.s.base.hall : true }
@@ -246,9 +285,11 @@ export class Game {
   private todayBest() { const d = this.dv.today(); return dayBest(this.s, d.key, d.zone) }
   private dockState(sel: number): DockState {
     const S = this.s, d = this.dv.today(), log = Array.from({ length: 14 }, (_, i) => { const x = addDay(i - 13), k = dayKey(x); return { d: `${x.getMonth() + 1}/${x.getDate()}`, g: (k === d.key ? dayBest(S, k, d.zone) : S.log[k])?.g ?? '' } }), dots: Tab[] = [], D = this.dest(), B = D.m === DAILY ? null : MISSIONS[D.m]; if (!dayBest(S, d.key, d.zone) && this.tab !== 'day') dots.push('job'); if ((Object.keys(MODS) as ModId[]).some((k) => this.canUp(k) && (MODS[k].cost[S.base[k] ?? 0] ?? 1e9) <= S.pts)) dots.push('base'); if ((Object.keys(UPGRADES) as UpId[]).some((k) => this.canUp(k) && (UPGRADES[k].cost[S.ups[k]] ?? 1e9) <= S.pts)) dots.push('gear')
-    return { current: S.rs?.m ?? D.m, can: (k) => this.canUp(k), open: (i) => this.open(i), tab: this.tab, pts: S.pts, sel, fin: S.fin, ch: S.ch, best: S.best, ups: S.ups, base: S.base, seen: S.seen, photo: S.photo, relics: S.relics, needHull: MISSIONS.some((m, i) => this.open(i) && !S.fin[i] && m.hull > S.ups.hull), next: this.nextGoal(), dots, big: { pic: B ? B.pic : d.zone, name: B ? B.name : ZONES[d.zone].zh, st: S.fin[D.m] ?? 0, cost: D.cost }, day: { at: (([a, b, c, e]) => [(a + b) / 2, (c + e) / 2, -toUnits(ZONES[d.zone].m)] as [number, number, number])(ZONES[d.zone].area), m: `${ZONES[d.zone].m.toLocaleString()} m`, zone: ZONES[d.zone].zh, pic: d.zone, cond: this.dv.condTxt(d), mul: d.mul, goals: d.goals, rare: d.rare ? (S.seen[d.rare] ? SPECIES[d.rare].zh : '？') : '', best: dayBest(S, d.key, d.zone), log } }
+    return { current: S.rs?.m ?? sel, can: (k) => this.canUp(k), open: (i) => this.open(i), tab: this.tab, pts: S.pts, sel, fin: S.fin, ch: S.ch, best: S.best, ups: S.ups, base: S.base, seen: S.seen, photo: S.photo, relics: S.relics, needHull: MISSIONS.some((m, i) => this.open(i) && !S.fin[i] && m.hull > S.ups.hull), next: this.nextGoal(), dots, big: { pic: B ? B.pic : d.zone, name: B ? B.name : ZONES[d.zone].zh, st: S.fin[D.m] ?? 0, cost: D.cost }, day: { at: (([a, b, c, e]) => [(a + b) / 2, (c + e) / 2, -toUnits(ZONES[d.zone].m)] as [number, number, number])(ZONES[d.zone].area), m: `${ZONES[d.zone].m.toLocaleString()} m`, zone: ZONES[d.zone].zh, pic: d.zone, cond: this.dv.condTxt(d), mul: d.mul, goals: d.goals, rare: d.rare ? (S.seen[d.rare] ? SPECIES[d.rare].zh : '？') : '', best: dayBest(S, d.key, d.zone), log } }
   }
   dock(sel = this.sel, tab: Tab = 'go') {
+    if (this.mode === 'dive' && this.mission === 11) this.snapshotProgress()
+    if (this.arm) this.hud.armMode(false)
     this.calm(); if (this.mode !== 'title' && this.mode !== 'dock' && this.mode !== 'done' && this.s.rs?.m !== 11) this.s.rs = null /* 真的回到船上了 */; this.bookT = false; this.tab = tab; if (tab === 'go') sel = this.dest().m; if (sel >= DAILY) sel = this.sel < DAILY ? this.sel : 0; this.dv.hush(); this.arm = null; this.pick = null; this.inp.setLever(0); this.mode = 'dock'; this.resetClimax(); this.snd.frame(0, 0, 0, true, 0); this.music(0, true); this.sel = sel; this.paused = false; this.hud.show(false); this.hud.finder(false, 0, 0, 0, ''); this.hud.hint(''); this.inp.enabled = false; this.o2 = 100; this.pw = 100; this.hp = 100; this.toShip(sel); this.save(); this.dv.dress(); this.snapCam = true
     const go = (t: Tab) => { if (t !== this.tab && [t, this.tab].some((k) => k === 'base' || k === 'gear')) this.snapCam = true; this.tab = t; this.snd.play('tap'); draw() }, home = (): Tab => (this.nextGoal().tab === 'day' ? 'day' : 'job'), spend = (cost: number, price: () => number | undefined, apply: () => void) => {
       const trial = this.trial || this.auto
@@ -264,6 +305,7 @@ export class Game {
   }
   /** 按了但那片海域還沒準備好的任務，和它的檢查點 */ private pend = -1; private pendCk = ''
   dive(m: number, ck = '') {
+    if (this.recovering) { this.then = () => this.dive(m, this.s.rs?.m === m ? this.s.rs.ck : ''); return }
     this.launch = null
     if (m === 11 && !ck && this.s.rs?.m === 11) ck = this.s.rs.ck
     if (this.mode !== 'dive' && this.pend !== m) {
@@ -278,6 +320,7 @@ export class Game {
     if (this.mode !== 'fail' && this.mode !== 'dive') this.detached = false
     this.s.runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
     this.s.runRev = 0
+    this.hud.armMode(false)
     this.pace.fresh(); this.pace.skip(performance.now())
     if (m === DAILY) this.dv.day = this.dv.today(); this.snd.play('tap'); this.mode = 'dive'; this.mission = m; if (m < DAILY) this.sel = m; this.hud.screen(null); this.hud.clearToast(); this.hud.show(true); this.inp.enabled = true; this.inp.clear(); this.inp.setLever(0); this.inp.used = { stick: 0, steer: 0, look: 0, lever: 0 }; this.sonarShown = false; this.offT = this.force = this.bad = this.missN = 0; this.tries = {}; this.carried = this.autoS = false; this.air = false; this.rep.length = 0; this.tg = null; this.aimV = this.aimA = 0; this.o2 = 100; this.pw = 100; this.hp = 100; this.step = 0; this.earned = 0; this.arm = null; this.pick = null; this.scanT = null; this.scanning = false; this.scanP = 0; this.contacts.clear(); this.sonarR = -1; this.sinceProg = 0; this.resetClimax(); this.got = new Set(); this.objs.length = 0; this.gN = 3; this.toShip(m, true); this.sub.lampRange = [38, 50, 64][this.s.ups.lamp]; this.tut = m === 0 && !this.s.tut ? 2 : 0; this.stage(); this.met = false; this.lead = ''; this.hiT = 0; this.sweepT = 0; this.tzOn = false; this.life.guide = null; for (const q of this.life.schools) if (q.shift.lengthSq() > 1) { q.move(q.path(q.t, V())); q.shift.set(0, 0, 0) } this.tutT = 0; this.wreck.vdr.visible = true; this.putBack(); this.zone = -1; this.worms = this.flora.wormP; this.sub.lamp = m === 1 || m === 2 || m === 5 || m === 7 || m === 9 || m === 10; this.dv.far = false; this.map.reset(); this.way = null; this.mapOn = false; this.dv.start(m, ck); this.hud.cipher(m === 11); this.snapCam = true
     if (m === 2 && (ck === 'vent' || ck === 'climax')) { this.sub.reset(VENT.x + 4, VENT.floor + 24, VENT.z + 34, .15); this.o2 = 78; this.pw = 72; this.step = 1; if (ck === 'climax') { this.got = new Set(['worm', 'sulf']); this.step = 2; this.sub.reset(VENT.x, -458, VENT.z + 42, 0); this.inp.setLever(1); this.pw = 24; this.cl = 'rise'; this.clT = 0; this.sub.vel.y = 3 } this.camera(0, true) }
@@ -305,15 +348,32 @@ export class Game {
     if (this.arm) { this.arm.prog = 0; this.sub.grab = 0 }
   }
   private peek = 0; /** 暫停時還要再畫幾格（轉向、從背景回來）；畫完就停，不耗電 */ private still = 0
-  pause(p: boolean) { if (this.mode !== 'dive' || p === this.paused) return; this.paused = p; this.hud.pauseDive(p); this.clock(); this.still = 4; this.inp.enabled = !p; this.inp.clear(); if (p) { this.snd.pause(true); this.hud.show(false); this.hud.hasVoice = this.snd.hasVoice; const sl = this.hud.sliders(this.s, (m, s, v) => { this.s.music = m; this.s.sfx = s; this.s.voice = v; this.snd.setVol(m, s, v); /* 調音量時放出來聽一下 */ this.snd.pause(false); clearTimeout(this.peek); this.peek = window.setTimeout(() => { if (this.paused && !this.mapOn && !this.dv.pz.on) this.snd.pause(true) }, 1500) }); this.hud.ready(this.dockState(this.sel).big.pic); this.rep.length = 0; this.hud.paused({ go: () => this.pause(false), ask: () => { this.pause(false); this.replay() }, again: () => { this.paused = false; this.snd.pause(false); this.dive(this.mission, this.s.ck) }, home: () => { this.paused = false; this.snd.pause(false); this.dock(this.mission) }, ql: () => { this.s.q = (this.tier + 1) % 3; void Promise.resolve(this.save()).then(() => location.reload()) } }, sl, this.tier, this.hud.eco(this.s.eco, (on) => this.eco(on))) } else { this.snd.pause(false); this.hud.screen(null); this.hud.show(true); this.save() } this.pace?.skip(performance.now()) }
+  pause(p: boolean) { if (this.mode !== 'dive' || p === this.paused) return; this.paused = p; this.hud.pauseDive(p); this.clock(); this.still = 4; this.inp.enabled = !p; this.inp.clear(); if (p) { this.snd.pause(true); this.hud.show(false); this.hud.hasVoice = this.snd.hasVoice; const sl = this.hud.sliders(this.s, (m, s, v) => { this.s.music = m; this.s.sfx = s; this.s.voice = v; this.snd.setVol(m, s, v); /* 調音量時放出來聽一下 */ this.snd.pause(false); clearTimeout(this.peek); this.peek = window.setTimeout(() => { if (this.paused && !this.mapOn && !this.dv.pz.on) this.snd.pause(true) }, 1500) }); this.hud.ready(this.dockState(this.sel).big.pic); this.rep.length = 0; this.hud.paused({ go: () => this.pause(false), ask: () => { this.pause(false); this.replay() }, again: () => { this.paused = false; this.snd.pause(false); this.dive(this.mission, this.s.ck) }, home: () => { this.paused = false; this.snd.pause(false); this.dock(this.mission) }, ql: () => void this.switchQuality() }, sl, this.tier, this.hud.eco(this.s.eco, (on) => this.eco(on))) } else { this.snd.pause(false); this.hud.screen(null); this.hud.show(true); this.save() } this.pace?.skip(performance.now()) }
+  private async switchQuality() {
+    const screen = this.hud.scr, q = this.s.q = (this.tier + 1) % 3
+    if (await this.save() && !this.trial && !this.auto && this.s.q === q && this.mode === 'dive' && this.paused && !this.held && screen === this.hud.scr) location.reload()
+  }
   /** 入口網站的選單開著：整個遊戲（過場、計時、氧氣、音樂）停在原地，不出自己的選單；關掉就直接接著玩。玩家自己按的暫停不受影響 */
   held = false; private heldS = false; /** 選單關掉之後才做的事 */ private then: (() => void) | null = null
   /** 字幕、提示這些計時器跟著遊戲停：海圖和拼瓷盤時聲音還在，所以照走 */ private clock() { CLOCK.freeze(this.held || (this.paused && !this.mapOn && !this.dv?.pz.on)) }
-  private portal(on: boolean) { if (on === this.held) return; this.held = on; this.still = 4; this.inp.clear(); if (this.dv) this.dv.pz.freeze(on); this.clock(); this.hud.freeze(on); if (!on) { if (this.recoveryHeld) { this.recoveryHeld = false; void this.recover() } const f = this.then; this.then = null; if (f) void Promise.resolve().then(f); else void Promise.resolve().then(() => this.ring()) } if (on) { this.heldS = this.snd.wants; this.snd.pause(true); if (this.mode !== 'load') this.save() } else if (this.heldS) this.snd.pause(this.paused && !this.mapOn && !this.dv?.pz.on); this.pace?.skip(performance.now()) }
+  private portal(on: boolean) { if (on === this.held) return; this.held = on; this.still = 4; this.inp.clear(); if (this.dv) this.dv.pz.freeze(on); this.clock(); this.hud.freeze(on); if (!on) void this.resumePortal(); if (on) { this.heldS = this.snd.wants; this.snd.pause(true); if (this.mode !== 'load') this.save(true) } else if (this.heldS) this.snd.pause(this.paused && !this.mapOn && !this.dv?.pz.on); this.pace?.skip(performance.now()) }
+  private recovering = false
+  private async resumePortal() {
+    if (this.recovering) return
+    if (this.recoveryHeld) {
+      this.recovering = true
+      do { this.recoveryHeld = false; await this.recover() } while (this.recoveryHeld && !this.held)
+      this.recovering = false
+      if (this.pend >= 0 && this.pendCk) { this.calm(); this.then ??= () => this.depart() }
+    } else await Promise.resolve()
+    if (this.held) return
+    const f = this.then; this.then = null
+    if (f) f(); else this.ring()
+  }
   private mv: MapView | null = null; private addDot = (_: number, T: Target) => { this.mv!.dots.push(T.pos) }
   private mapView(): MapView { const s = this.sub, v = (this.mv ??= { pos: s.pos, yaw: 0, objs: this.objs, dots: [], ship: this.ship.position, sonar: -1, sonarAt: this.sonarAt, hull: 0, way: null, lead: true, exit: false }); v.yaw = s.yaw; v.objs = this.objs; v.dots.length = 0; this.contacts.forEach(this.addDot); v.sonar = this.soft ? -1 : this.sonarR; v.hull = this.s.ups.hull; v.way = this.way; v.lead = !this.dv.ice.closed; v.exit = !!this.s.fin[5] || Math.hypot(s.pos.x - ICE.exit.x, s.pos.y, s.pos.z - ICE.exit.z) < 60; return v }
   /** 海圖：打開時遊戲暫停，慢慢看不耗氧 */
-  chart(on: boolean) { if (this.mode !== 'dive' || on === this.mapOn || (on && this.paused)) return; this.mapOn = this.paused = on; if (!on) this.snd.pause(false); this.still = 4; this.s.chart = true; this.inp.enabled = !on; this.inp.clear(); this.snd.play('tap'); this.hud.show(!on); this.hud.screen(on ? this.map.open(this.mapView(), { close: () => this.chart(false), way: (p) => { this.way = p; if (!p) this.learn('way'); this.snd.play('tap', 1, p ? 1.3 : .9) }, hand: () => !this.s.lab.way }) : null); this.pace?.skip(performance.now()) }
+  chart(on: boolean) { if (this.mode !== 'dive' || on === this.mapOn || (on && this.paused)) return; this.mapOn = this.paused = on; if (!on) this.snd.pause(false); this.still = 4; this.s.chart = true; this.inp.enabled = !on; this.inp.clear(); this.snd.play('tap'); this.hud.show(!on); this.hud.screen(on ? this.map.open(this.mapView(), { close: () => this.chart(false), way: this.mission === 11 ? undefined : (p) => { this.way = p; if (!p) this.learn('way'); this.snd.play('tap', 1, p ? 1.3 : .9) }, hand: () => this.mission !== 11 && !this.s.lab.way }) : null); this.pace?.skip(performance.now()) }
   back() { if (this.finishing) return true; if (!this.ready || !this.dv) return false /* 還在載入：返回鍵就是離開 */; if (this.dv.pz.on) return true; if (this.mapOn) { this.chart(false); return true } if (this.mode === 'dive') { this.pause(!this.paused); return true } /* 暫停中再按一次返回＝繼續，連按不會離開這趟 */ if (this.mode === 'dock') { if (this.tab === 'go' || (this.tab === 'book' && this.bookT)) this.toTitle(); else if (this.tab === 'book') this.dock(this.sel, this.nextGoal().tab === 'day' ? 'day' : 'job'); else this.dock(); return true } if (this.mode === 'end') { this.finish(); return true } if (this.mode === 'fail' || this.mode === 'done') { this.dock(this.mission); return true } return false }
   fail(why: string) { if (this.mode !== 'dive') return; this.mode = 'fail'; this.failN[this.mission] = (this.failN[this.mission] ?? 0) + 1; this.failWhy = why; this.inp.enabled = false; this.hud.hint(''); this.hud.show(false); this.snd.play('crack', 1); this.snd.play('powerdown', .8); this.sub.lamp = false; const M: Record<string, [string, string]> = { hull: ['船殼壓潰', `極限 ${this.rating.toLocaleString()} m`], o2: ['氧氣耗盡', ''], crash: ['船殼破裂', ''], tow: ['雪燕號進水了', ''] }; const [a, b] = M[why]; CLOCK.set(() => { if (this.mode === 'fail') this.hud.middle(a, b, [['重來', () => this.dive(this.mission, this.s.ck), true], ['回船上', () => this.dock(this.mission)]]) }, 1300) }
   private win() { if (this.mission === 2) { this.inp.enabled = false; this.hud.hint(''); this.hud.show(false); this.dv.hush(); this.snd.play('upgrade'); this.mode = 'end'; this.endT = 0; this.s.ended = true; this.save(); return } this.finish() }
@@ -324,16 +384,53 @@ export class Game {
   pulse(p: V3) { U.uSonar.value.set(p.x, p.y, p.z, 0); this.sonarR = 0; this.sonarV = 26; this.soft = true }
   /** 收尾：算星、記最佳、預告下一步 */
   private finishing: Receipt | null = null
+  private unposted?: Map<string, { points: number; bits: number }>
   private leave() {
     if (this.mode === 'end') this.finish()
-    else if (!this.finishing && this.mode !== 'load') this.save()
+    else if (!this.finishing && this.mode !== 'load') this.save(true)
+  }
+  // 離頁不能等鎖。快照按分頁區隔，途中收入只在基準未變且沒有結算單時補一次。
+  private draftKey = ''
+  private draftPoints = 0
+  private keepDraft() {
+    try {
+      const s = this.s, base = this.baseline(), changes = OWN.filter(k => s[k] !== base[k])
+      const settings = changes.map(k => [k, base[k], s[k]])
+      const run = !this.detached && !sameRun(base, s) ? resume(s) : null
+      const { lab, tut, seen, photo, vis, chart, wing } = s
+      const key = this.draftKey ||= DRAFT + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
+      const points = !this.unposted?.size && s.runId ? Math.max(0, s.pts - base.pts) : 0
+      localStorage.setItem(key, JSON.stringify({ rev: base.rev, base: resume(base), run, runId: s.runId, points, settings, lab, tut, seen, photo, vis, chart, wing }))
+      this.draftPoints = points
+    } catch { /* 仍嘗試直接寫入主檔 */ }
+  }
+  private restoreDraft(key: string, raw: string) {
+    const d = JSON.parse(raw), s = this.s
+    if (sameRun(d.base, s) && !s.paid?.includes(d.runId) && !localStorage.getItem(PENDING + d.runId)) {
+      if (d.run) Object.assign(s, resume(d.run))
+      if (d.points > 0 && d.rev === s.rev && !s.paid?.includes(key)) {
+        s.pts += d.points
+        ;(s.paid ??= []).push(key)
+      }
+    }
+    for (const [key, before, value] of d.settings) {
+      const k = OWN.find(name => name === key)
+      if (k && s[k] === before) Object.assign(s, { [k]: value })
+    }
+    for (const k of ['lab', 'seen', 'photo', 'vis'] as const) {
+      const counts: Record<string, number> = s[k]
+      for (const id in d[k]) counts[id] = Math.max(counts[id] ?? 0, d[k][id])
+    }
+    s.tut ||= d.tut; s.chart ||= d.chart; s.wing = Math.max(s.wing, d.wing)
+    this.view = s.view
   }
   /** 離頁可能來不及取得鎖。先按趟留下待結算資料，重新開啟也走同一把鎖。 */
   private storageBlocked = false
   private writing = false
   private locked(run: () => void): void | Promise<void> {
-    if (this.writing || this.trial || this.auto || this.storageBlocked) return run()
-    const enter = () => {
+    if (this.writing || this.trial || this.auto) return run()
+    const enter = (blocked = false) => {
+      this.storageBlocked = blocked
       this.writing = true
       try { run() } finally { this.writing = false }
     }
@@ -344,10 +441,9 @@ export class Game {
         if (ran) return
         if (!hasLock) {
           // 兩種互斥機制都不可用，保留待結算單，仍可在記憶體內遊玩與看結算。
-          this.storageBlocked = true
           document.documentElement.classList.add('nosave')
         }
-        enter()
+        enter(!hasLock)
       }
       if (!('indexedDB' in globalThis)) return fallback()
       return new Promise<void>((resolve, reject) => {
@@ -380,8 +476,9 @@ export class Game {
       const keys: string[] = []
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i)
-        if (key?.startsWith(PENDING)) keys.push(key)
+        if (key?.startsWith(PENDING) || key?.startsWith(DRAFT)) keys.push(key)
       }
+      if (!keys.length && this.recovering) this.refreshSave() // 暫停期間另頁已補發並移除收據
       if (keys.length) await this.locked(() => {
         if (this.trial || this.auto || this.storageBlocked) return
         if (this.held) { this.recoveryHeld = true; return }
@@ -389,18 +486,26 @@ export class Game {
         for (const key of keys) {
           const raw = localStorage.getItem(key)
           if (!raw) continue
+          if (key.startsWith(DRAFT)) {
+            try { this.restoreDraft(key, raw) } catch { continue }
+            if (this.writeSave() && localStorage.getItem(key) === raw) {
+              try { localStorage.removeItem(key) } catch { /* 可重複套用 */ }
+            }
+            continue
+          }
           const r: Receipt = JSON.parse(raw)
           if (!r.id || key !== PENDING + r.id || !(MISSIONS[r.m] || r.m === DAILY && r.day)) continue
           const s = this.s
           if (!s.paid?.includes(r.id)) {
             s.bits += r.bits; s.pts += r.points
+            if (r.draft && s.paid?.includes(r.draft.key)) s.pts -= r.draft.points
             for (const dish of r.dish) if (!s.dish.includes(dish)) s.dish.push(dish)
             if (s.runId === r.id) { s.ck = ''; s.rs = null }
             award(s, r)
             // 補發時原分頁可能仍暫停，保留顯示結果到它取回。
-            s.payouts![r.id].unseen = true
+            s.payouts![r.id].unseen = Date.now()
           }
-          if (this.writeSave()) localStorage.removeItem(key)
+          if (this.writeSave()) { try { localStorage.removeItem(key) } catch { /* 保留已入帳 ID */ } }
         }
       })
     } catch { /* 無法讀寫時仍可進遊戲，保留待結算資料 */ }
@@ -415,9 +520,11 @@ export class Game {
       day: score ? { key: D.day!.key, zone: D.day!.zone, tot: score.tot, g: score.g } : undefined,
       stars: score ? score.st.map(x => ({ t: x.q.txt, ok: x.ok })) : D.stars()
     }
+    if (this.draftPoints) r.draft = { key: this.draftKey, points: this.draftPoints }
+    this.unposted?.forEach(a => { r.points -= a.points; r.bits -= a.bits })
     this.mode = 'done'; this.inp.enabled = false
     let posted = false
-    if (!this.trial && !this.auto && !this.storageBlocked) {
+    if (!this.trial && !this.auto) {
       try { localStorage.setItem(PENDING + r.id, JSON.stringify(r)); posted = true } catch { /* 仍嘗試直接結算 */ }
     }
     const queue = (): Promise<void> | void => this.locked(() => {
@@ -445,8 +552,14 @@ export class Game {
     const { gain, rec, fast, first } = consumed
       ? S.payouts?.[r.id] ?? { gain: 0, rec: false, fast: false, first: false }
       : award(S, r)
-    if (consumed && S.payouts?.[r.id]) delete S.payouts[r.id].unseen
-    if (!consumed && this.writeSave()) { try { localStorage.removeItem(PENDING + r.id) } catch { /* 重開時核對已入帳的識別碼 */ } }
+    if (consumed && S.payouts?.[r.id]?.unseen) { delete S.payouts[r.id].unseen; this.writeSave() }
+    if (!consumed) {
+      if (this.writeSave()) {
+        try { localStorage.removeItem(PENDING + r.id) } catch { /* 重開時核對已入帳的識別碼 */ }
+      } else if (!this.trial && !this.auto) {
+        (this.unposted ??= new Map()).set(r.id, { points: r.points + gain, bits: r.bits })
+      }
+    }
     const cb = { again: () => this.dive(m), ok: () => this.dock() }, pts = gain + this.earned
     if (day) {
       const t = daily(dayKey(addDay(1)), S.ups.hull, (k) => !!S.fin[k])
@@ -542,7 +655,10 @@ export class Game {
     // 聲納波
     if (this.sonarR >= 0) { this.sonarR += dt * this.sonarV; U.uSonar.value.w = this.sonarR; U.uSonarK.value = this.soft ? .55 * (1 - smooth(4, 26, this.sonarR)) : 1 - smooth(120, 260, this.sonarR); if (this.soft && this.sonarR > 26) { this.sonarR = -1; U.uSonarK.value = 0 } if (dive && !this.soft) for (const T of this.life.targets) if (T.on && !this.contacts.has(T) && s.pos.distanceTo(T.pos) < Math.min(this.sonarR, 115 * (1 + .2 * (this.s.base.mast ?? 0)))) this.contacts.set(T, 11); if (this.sonarR > 260) { this.sonarR = -1; U.uSonarK.value = 0 } } if (this.contacts.size) { this.fdt = dt; this.contacts.forEach(this.fade) }
     const cut = this.snapCam; this.camera(rd); const iceV = this.dv.ice.group.visible, wh = this.cam.position.y - waveH(this.cam.position.x, this.cam.position.z, U.uTime.value), above = !iceV && wh > 0, dip = above && wh < .16 /* 鏡頭快碰到水面：水線以下已經看得到海底 */; if (above !== this.wasAbove) { this.wasAbove = above; this.wet = 1; if (this.mode !== 'title' || this.t > 1) this.snd.play('splash', .7); if (!above && dive && dt > 0) { /* 穿過水面：鏡頭前湧上一片氣泡 */ const f = this.cam.getWorldDirection(this.fq); for (let i = 0; i < 5; i++) this.fx.bubbles(this.gq.copy(this.cam.position).addScaledVector(f, 1.3 + i * .9).add(T3((Math.random() - .5) * i, -.7 - i * .25, 0)), 22, 1 + i * .5, .035 + i * .012) } } this.wet = Math.max(0, this.wet - dt * 1.1); this.line.update(dt, this.cam, -wh, U.uAmb.value, !iceV && dive)
-    this.ship.visible = this.ship.visible && !(iceV && this.dv.ice.closed); const L = this.ocean.update(dt, this.cam, this.mode === 'dock' && this.tab === 'base' ? this.dv.base.lamp : s.pos, this.px); this.fill = damp(this.fill, this.cl && this.cl !== 'erupt' && !above ? .13 : 0, 1.2, dt || .001); this.scene.environmentIntensity = Math.max(this.scene.environmentIntensity, this.fill); const far = this.sonarR >= 0 ? 150 : this.cam.position.y > -90 ? 125 : 82; this.terrain.group.visible = this.flora.group.visible = !above || dip; if (!above || dip) { const cd = this.cam.getWorldDirection(this.cd); const instant = cut && !this.fall && this.mission !== 11; this.terrain.update(this.cam.position, far, instant); this.flora.update(dt, this.cam.position, cd, s.pos, s.lamp && this.pw > 0, instant) }
+    const floraCut = cut || !this.flora.group.visible
+    // 鏡頭仍在水上時先分批排好附近植被。首次看見海底時只補齊尚未就位的組別。
+    if (above && !dip && this.fall) this.flora.update(dt, this.cam.position, this.cam.getWorldDirection(this.cd), s.pos, false)
+    this.ship.visible = this.ship.visible && !(iceV && this.dv.ice.closed); const L = this.ocean.update(dt, this.cam, this.mode === 'dock' && this.tab === 'base' ? this.dv.base.lamp : s.pos, this.px); this.fill = damp(this.fill, this.cl && this.cl !== 'erupt' && !above ? .13 : 0, 1.2, dt || .001); this.scene.environmentIntensity = Math.max(this.scene.environmentIntensity, this.fill); const far = this.sonarR >= 0 ? 150 : this.cam.position.y > -90 ? 125 : 82; this.terrain.group.visible = this.flora.group.visible = !above || dip; if (!above || dip) { const cd = this.cam.getWorldDirection(this.cd); const instant = cut && !this.fall && this.mission !== 11; this.terrain.update(this.cam.position, far, instant); this.flora.update(dt, this.cam.position, cd, s.pos, s.lamp && this.pw > 0, floraCut) }
     const u = -this.cam.position.y, dark = 1 - smooth(.0, .32, L); s.setView(this.cockpit, dark, !!this.arm); const deepX = u < 60 ? lerp(1.85, 1.95, u / 60) : u < 150 ? lerp(1.95, 2.7, (u - 60) / 90) : u < 260 ? lerp(2.7, 2.1, (u - 150) / 110) : 2.1; { const e = this.ocean.env.k, lift = e < .3 ? 1.9 : e < .8 ? 1.22 : 1; const eT = above ? (e < .3 ? 1.5 : .66) : deepX * (1 + this.fill * 3) * lift; this.expo = cut ? eT : damp(this.expo, eT, 2.2 /* 換場那一格直接到位，從深海重來時天空不會白成一片 */, dt || .001) }; void KD
     s.crack.value = this.hp < 72 ? clamp((78 - this.hp) / 78, .1, 1) : 0
     if (++this.sfN % 5 === 0) { /* 音訊參數一秒改十二次就夠平順 */ if (!above && this.mode !== 'title') this.snd.frame(s.thrust, s.bal, m, above, s.powerK); else this.snd.frame(0, 0, 0, above, 0); this.music(m, above) } if (dive) this.ui(dt, m); if (this.mode === 'end') this.ending(dt)
@@ -561,12 +677,7 @@ export class Game {
       if (this.pick.id !== this.pickId) { this.pickId = this.pick.id; this.tries.pick = 0 }
       if (this.stuck('pick', dt)) { this.tries.pick = 0; this.press('arm') }
     }
-    if (this.dv.c2?.cipher) {
-      const cue = this.dv.c2.cipher.cue
-      this.hud.doing(false); this.hud.hint(cue ?? '')
-      return
-    }
-    this.tutorial(dt)
+    if (!this.dv.c2?.cipher) this.tutorial(dt)
   }
   /** 記進圖鑑並給點數 */
   /** 近到不用掃描也算看過 */ see(id: SpeciesId) { if (!this.got.has(id)) this.record(id) }
@@ -857,8 +968,10 @@ export class Game {
     const asked = !this.tut && this.sonarT < 9; for (const o of this.objs) { if (o === F || (!asked && !o.x && !(this.way && o === this.near)) || (this.scanT && o.p === this.scanT.pos)) continue; const q = this.proj(o.p, this.mkAt()); if (q.edge === null) { q.k = 'd'; q.txt = ''; q.a = asked ? clamp((9 - this.sonarT) / 2) * .8 : .6; this.mkN++ } }
     if (this.contacts.size && !(this.cl && this.cl !== 'rise')) this.contacts.forEach(this.blip); H.markers(this.mkp, this.mkN); H.finder(f.on, f.t, f.q, f.p, f.msg)
     const T = this.scanT, L2 = this.dv.c2?.cur; if (L2 && L2.settle >= 0 && !this.scanning && !this.shot) { /* 停著等：圈圈慢慢滿 */ const q = F?.p === L2.at && this.mkN ? this.mkp[0] : this.proj(L2.at, this.rq); if (q === this.rq) H.placeMarker(q); H.reticle(q.x, q.y, 92, '', L2.settle, true) } else if (T && !this.fall && !this.shot) { const q = this.rq, d = T.pos.distanceTo(this.cam.position), sz = clamp(T.r * 2.4 / d * VP.h / (2 * Math.tan(this.cam.fov * .00873)), 46, VP.h * .55), done = this.has(T.id); H.reticle(q.x, q.y, sz, (this.s.seen[T.id] ? SPECIES[T.id].zh : '？') + (done ? ' ✓' : ''), this.scanP, q.edge === null) } else if (this.arm) { const p = this.arm, q = this.proj(p.t, this.rq); H.reticle(q.x, q.y, 78, '', p.prog, true) } else H.reticle(0, 0, 0, '', 0, false)
-    if (all) {
-      H.controls(this.scanning, !!T && !this.got.has(T.id), !!T, !!this.arm, s.lamp, this.dv.c2?.cipher ? this.dv.c2.cipher.cue === 'lamp' : this.pw > 0, this.dv.c2?.cipher ? !!L2?.readyPing : this.sonarT >= 2.2, (this.cl === 'grab' && this.pw > 0) || !!L2?.readyPing, this.view === 1)
+    const cipher = this.dv.c2?.cipher
+    if (cipher) { H.doing(false); H.hint(cipher.cue ?? '') }
+    if (all || cipher) {
+      H.controls(this.scanning, !!T && !this.got.has(T.id), !!T, !!this.arm, s.lamp, cipher ? cipher.cue === 'lamp' : this.pw > 0, cipher ? !!L2?.readyPing : this.sonarT >= 2.2, (this.cl === 'grab' && this.pw > 0) || !!L2?.readyPing, this.view === 1)
       H.leverHidden(this.dropped)
     }
     if (all) { const q = !!F && !L2?.dark && !L2?.readyPing && (L2?.settle ?? -1) < 0 && !this.arm && !this.dv.film.on && !this.dv.c2?.tow && !this.dv.c2?.cine && !(T && on && !this.got.has(T.id)); H.aim(q && this.aimF && !this.aimV ? this.aimA : null, q ? this.aimV : 0) }

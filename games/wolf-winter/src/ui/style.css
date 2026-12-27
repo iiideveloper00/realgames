@@ -69,7 +69,9 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0}
 
 /* 第二階段：對決圈、好球、通知、巢穴 */
 .ring{position:absolute;right:22px;bottom:100px;width:60px;height:60px;pointer-events:none;opacity:0;border-radius:50%;border:2.5px solid #ffe2a8}.ring u{position:absolute;inset:-3px;border-radius:50%;border:3.5px solid #fff;box-shadow:0 0 12px #cfe9ff}.ring.on{opacity:1}.ring.hot{border-color:#fff}.ring.hot u{border-color:#ffd98a;box-shadow:0 0 22px #ffcf70}.ring.flash{animation:rf .7s}.ring.flash u{display:none}.ring.good{background:#ffe2a8;border-color:#ffe2a8}.ring.ok{background:#bfe4ff80}.ring.miss{background:#ff7b4a60;border-color:#ff7b4a}@keyframes rf{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(2.3)}}
-.chorus .stick{display:none}.chorus.jump .ring{right:0!important;bottom:0!important;width:88px;height:88px}
+.chorus .stick{display:none}.chorus.jump .ring{right:0!important;bottom:0!important;width:var(--paw,88px);height:var(--paw,88px)}
+.chorus .ring u{inset:0}.chorus .guide::after{inset:3px}.chorus .h-pounce i{transform:rotate(135deg) scale(.8)}.chorus .h-howl i{transform:rotate(90deg) scale(.8)}
+@media(max-width:620px){.chorus .top{left:calc((100% + var(--sl) - var(--sr)) / 2)}.chorus .obj b{display:none}.chorus .obj u{display:grid;grid-template-columns:repeat(3,11px)}.chorus .claws{width:128px}.chorus .limits{font-size:12px}}
 #ui .wl [data-k=chorus]{min-width:84px!important}.tc small{display:block}
 .pop{position:absolute;left:50%;top:41%;font-size:clamp(22px,6.4vh,34px);letter-spacing:.2em;font-weight:700;color:#fff3d6;text-shadow:0 2px 14px #000c,0 0 22px #ffb95a80;opacity:0;transform:translate(-50%,-50%);font-family:"Noto Serif TC","PMingLiU",serif;white-space:nowrap}.pop.on{animation:pp 1.1s}@keyframes pp{0%{opacity:0;transform:translate(-50%,-50%) scale(1.5)}14%{opacity:1;transform:translate(-50%,-50%) scale(1)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-90%)}}
 .toast{display:flex;align-items:center;gap:9px;position:absolute;right:calc(16px + var(--sr));top:calc(131px + var(--st));padding:6px 14px 7px;font-size:15px;border-radius:4px 14px;background:linear-gradient(90deg,#1a2b3de8,#0c1622d8);border-left:3px solid #ffc26e;opacity:0;transform:translateX(24px);transition:.4s;pointer-events:none;text-shadow:0 1px 3px #000}.toast.on{opacity:1;transform:none}.toast svg{width:24px;height:24px;color:#ffd9a0}.toast b{font-weight:600}.toast.solo{padding:7px;border:0;border-radius:50%;background:#0c1622a8;transform:scale(.4);transition:.25s}.toast.solo.on{transform:none}
@@ -90,7 +92,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0}
 .limits{display:inline-flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap;font-size:14px;letter-spacing:0;font-variant-numeric:tabular-nums}.limits:empty{display:none}
 #ui .limits svg,.limits .nodrop{width:20px;height:20px;margin:0;position:relative;display:block}.nodrop::after{content:"";position:absolute;left:0;top:9px;width:100%;height:2px;background:currentColor;transform:rotate(-45deg)}.nodrop.lost{color:#ff806e;opacity:.65}
 .obj .limits{position:absolute;top:40px;left:50%;transform:translateX(-50%)}.wl .limits{display:flex;font-size:13px}.wl [data-k=relay]{min-width:82px}.wl [data-k=relay]>svg{width:32px;height:32px}
-.obj .limits.late{color:#ff806e}
+.obj .limits .lost,.obj .limits.late{color:#ff806e}
 .sty{display:flex;align-items:center;gap:13px;padding:0 16px;min-height:54px;border-radius:14px;border:1.2px solid #9fd4ee80;background:#1d3a4eb0}.sty b{font-size:18px;flex:1;font-family:"Noto Serif TC","PMingLiU",serif;letter-spacing:.06em}.sty svg{width:32px;height:32px}.sty svg:last-child{width:20px;height:20px}.sty.new{border-color:#c6e89a;background:linear-gradient(100deg,#4d7a3ed8,#24485ab8);box-shadow:0 0 18px #b8e08a55}.sty.new svg:first-child{color:#e9f7b8}
 .nx{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 6px}.nx svg{width:25px;height:25px;color:#ffd9a0;flex:none}.nx b{font-size:15px;font-weight:600;white-space:nowrap}.nx .bar{flex:1;max-width:none}
 .dn nav{display:flex;gap:7px}.dn nav button{flex:1;height:54px;border-radius:14px;background:#101c2acc;border:1px solid #ffffff2a;position:relative}.dn nav svg{width:29px;height:29px;margin:auto}.dn nav u{position:absolute;right:7px;top:6px;width:10px;height:10px;border-radius:5px;background:#ffb04a}
@@ -159,6 +161,15 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0}
   .side{gap:2px}.wl{gap:4px}.ds{gap:4px}
 }
 @media(max-width:620px){.stick{left:calc(76px + var(--sl))}.po{gap:6px}.pg{width:calc(100% - 224px - var(--sl) - var(--sr))}}
+.chorus .btns button:is(.good,.miss)::before{content:"";position:absolute;inset:0;border-radius:50%;background:#ffe2a8;pointer-events:none;animation:beatFlash .7s both}
+.chorus .btns button.miss::before{background:#ff7b4a}
+@keyframes beatFlash{from{opacity:.95}to{opacity:0}}
+.chorus.reeling .ring{opacity:1}.chorus.reeling .ring u{animation:echoHowl 1.6s linear both}.chorus.reeling.jump .ring u{animation:echoJump 1.4s linear both}
+@keyframes echoHowl{0%{transform:scale(1);border-color:white}99%{border-color:white}100%{transform:scale(.64);border-color:#ffd98a}}
+@keyframes echoJump{0%{transform:scale(1);border-color:white}99%{border-color:white}100%{transform:scale(.64);border-color:#ffd98a}}
+.chorus.reeling .hand{animation:echoTap 1.6s step-end}.chorus.reeling.jump .hand{animation:echoJumpTap 1.4s step-end}
+@keyframes echoJumpTap{from{opacity:0}to{opacity:1}}
+@keyframes echoTap{from{opacity:0}to{opacity:1}}
 .reeling .top,.reeling .tr,.reeling .tl,.reeling .mk,.reeling .lb{opacity:0!important}
 @media(max-height:330px){.mm{width:64px;height:64px}.tr{top:calc(6px + var(--st))}.btns{bottom:calc(6px + var(--sb))}}
 .held *,.held *::before,.held *::after{animation-play-state:paused!important}

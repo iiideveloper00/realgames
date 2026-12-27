@@ -5,14 +5,14 @@ import { Hand, type How } from '../ui/hand'
 import type { Game } from './game'
 import { putSave, save } from './save'
 /** 遊戲裡每一種操作。沒做過的：輪到它就示範，玩家自己做對了才收、才算學會（遊戲不代做）；做過的：停住、一直推錯方向、按錯鍵或剛失手過才再提醒 */
-export type Op = 'start' | 'hatch' | 'move' | 'hide' | 'stay' | 'look' | 'bite' | 'eat' | 'dodge' | 'pounce' | 'lift' | 'dash' | 'shake' | 'push' | 'sniff' | 'roar' | 'counter' | 'taunt' | 'call' | 'pile' | 'rally' | 'sneak' | 'drive' | 'fish' | 'solo' | 'map' | 'skip'
+export type Op = 'echoBite' | 'echoRoar' | 'start' | 'hatch' | 'move' | 'hide' | 'stay' | 'look' | 'bite' | 'eat' | 'dodge' | 'pounce' | 'lift' | 'dash' | 'shake' | 'push' | 'sniff' | 'roar' | 'counter' | 'taunt' | 'call' | 'pile' | 'rally' | 'sneak' | 'drive' | 'fish' | 'solo' | 'map' | 'skip'
 type At = 'stick' | 'act' | 'skill' | 'look' | 'map' | 'skip' | 'ask'
-const DO: Record<Op, [How, At]> = { rally: ['tap', 'skill'], sneak: ['drag', 'stick'], drive: ['tap', 'skill'], fish: ['tap', 'act'], start: ['tap', 'ask'], hatch: ['tap', 'ask'], move: ['drag', 'stick'], hide: ['drag', 'stick'], stay: ['rest', 'stick'], look: ['swipe', 'look'], bite: ['tap', 'act'], eat: ['tap', 'act'], dodge: ['tap', 'act'], pounce: ['tap', 'act'], lift: ['tap', 'act'], dash: ['tap', 'act'], shake: ['mash', 'act'], push: ['mash', 'act'], sniff: ['tap', 'skill'], roar: ['tap', 'skill'], counter: ['tap', 'skill'], taunt: ['tap', 'skill'], solo: ['hold', 'look'], call: ['tap', 'skill'], pile: ['tap', 'skill'], map: ['tap', 'map'], skip: ['tap', 'skip'] }
+const DO: Record<Op, [How, At]> = { echoBite: ['tap', 'act'], echoRoar: ['tap', 'skill'], rally: ['tap', 'skill'], sneak: ['drag', 'stick'], drive: ['tap', 'skill'], fish: ['tap', 'act'], start: ['tap', 'ask'], hatch: ['tap', 'ask'], move: ['drag', 'stick'], hide: ['drag', 'stick'], stay: ['rest', 'stick'], look: ['swipe', 'look'], bite: ['tap', 'act'], eat: ['tap', 'act'], dodge: ['tap', 'act'], pounce: ['tap', 'act'], lift: ['tap', 'act'], dash: ['tap', 'act'], shake: ['mash', 'act'], push: ['mash', 'act'], sniff: ['tap', 'skill'], roar: ['tap', 'skill'], counter: ['tap', 'skill'], taunt: ['tap', 'skill'], solo: ['hold', 'look'], call: ['tap', 'skill'], pile: ['tap', 'skill'], map: ['tap', 'map'], skip: ['tap', 'skip'] }
 /** 慢一拍就來不及的，馬上示範 */ const NOW = new Set<Op>(['hatch', 'dodge', 'pounce', 'shake', 'push', 'counter', 'pile', 'dash', 'drive', 'fish', 'roar', 'rally'])
 /** 第一次遇到時放慢，讓人來得及看手指、自己按下去：[速度, 最多幾秒] */ const SLOW: Partial<Record<Op, [number, number]>> = { dodge: [0.1, 5], pounce: [0.3, 1.6], shake: [0.35, 2.6], counter: [0.35, 3] }
 /** 不做也玩得下去的：學會就不再提 */ const EXTRA = new Set<Op>(['look', 'map', 'skip'])
 const WAIT: Partial<Record<Op, number>> = { start: 0.5, skip: 1.2, look: 0.7, map: 0.7, dash: 0.7 }
-const LAB: Partial<Record<Op, string>> = { rally: '歸隊', sneak: '輕推', drive: '趕', fish: '捕魚', move: '走', hide: '躲', stay: '放開', look: '看四周', bite: '咬', eat: '吃', pounce: '撲', dodge: '閃開', shake: '甩', push: '推', lift: '叼', dash: '衝', sniff: '聞', roar: '吼', counter: '吼', taunt: '引過來', call: '呼喚', pile: '一起上', solo: '按住', map: '地圖' }
+const LAB: Partial<Record<Op, string>> = { echoBite: '咬', echoRoar: '吼', rally: '歸隊', sneak: '輕推', drive: '趕', fish: '捕魚', move: '走', hide: '躲', stay: '放開', look: '看四周', bite: '咬', eat: '吃', pounce: '撲', dodge: '閃開', shake: '甩', push: '推', lift: '叼', dash: '衝', sniff: '聞', roar: '吼', counter: '吼', taunt: '引過來', call: '呼喚', pile: '一起上', solo: '按住', map: '地圖' }
 /** 停住多久再示範一次：剛學會的很快就再提醒，熟了才等到五秒 */ const STILL = [0, 1.1, 2.4, 5], REACH = 50
 export class Coach {
   hand = new Hand(); /** 現在該做的操作 */ op: Op | null = null; /** 手指多久沒動了 */ still = 0; /** 關卡指定的：點蛋殼、技能鈕在這一段代表什麼 */ ask: { op: Op; v: THREE.Vector3 } | null = null; skillAs: Op | null = null; /** 首頁最該按的那顆 */ home?: () => HTMLElement | null
@@ -80,6 +80,7 @@ export class Coach {
   turned(px: number) { this.looked += px; if (this.looked > 70 && !this.known('look')) this.learn('look') }
   private want(): Op | null {
     const g = this.g, p = g.player; if (this.ask) return this.ask.op; if (!g.playing) return this.home?.() ? 'start' : null; if (p.dead) return null
+    if (g.echo) return g.echo.cue
     if (g.lock || g.cine) return g.skippable ? 'skip' : null; if (g.grap) return 'push'; if (g.latch) return 'shake'
     const c = g.ctx, ready = g.skillCd <= 0 && !g.held; if (c === 'dodge') return !p.leap && (this.done('dodge') || g.perfectWindow()) ? c : null
     if (this.reach < REACH && !this.done('sneak')) return 'sneak'
@@ -104,7 +105,7 @@ export class Coach {
         this.el = document.getElementById('mini')
         this.lookEdge = this.el?.getBoundingClientRect().left ?? Infinity
       }
-      return this.point(Math.min(innerWidth * 0.66, this.lookEdge - 98), innerHeight * 0.34)
+      return this.point(Math.min(g.hud.width * 0.66, this.lookEdge - 98), g.hud.height * 0.34)
     }
     if (at === 'ask' && op !== 'start') { if (!this.ask) return null; const v = this.v.copy(this.ask.v).project(g.cam); return this.point((v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight) }
     const e = at === 'ask' ? this.home?.() ?? null : this.el ?? document.getElementById(at === 'map' ? 'mini' : at === 'skip' ? 'ffw' : at); if (!e) return null
@@ -115,7 +116,7 @@ export class Coach {
   /** 放慢中的那一招 */ private slowed: Op | null = null; private clk = 0; private slowAt = -9
   update(dt: number) {
     if (this.fl > performance.now()) return; const g = this.g, I = g.input, p = g.player, st = this.canTry() && (Math.abs(I.mx) > 0.1 || Math.abs(I.my) > 0.1); this.clk += dt; this.rest += dt; this.push = st ? this.push + dt : 0; if (!st && this.went < 0) this.went = 0; /* 分好幾次短短地推，累積起來也算 */ this.still = st ? 0 : this.still + dt; if (!st && p) { this.wx = p.x; this.wz = p.z } g.hud.skippable(g.skippable, g.ff)
-    const o = g.playing && !g.lock && !g.cine && !g.latch && !g.grap && !g.nook?.in ? this.aim() : null, dir = o ? wrap(Math.atan2(o.x - p.x, o.z - p.z) - g.cy) : 0; g.hud.point(o ? Math.round(dir * 24) / 24 : null)
+    const o = g.playing && !g.echo && !g.lock && !g.cine && !g.latch && !g.grap && !g.nook?.in ? this.aim() : null, dir = o ? wrap(Math.atan2(o.x - p.x, o.z - p.z) - g.cy) : 0; g.hud.point(o ? Math.round(dir * 24) / 24 : null)
     /* 一直往別的方向推 */ this.astray = st && o && Math.abs(wrap(dir - Math.atan2(-I.mx, I.my))) > 1.25 ? this.astray + dt : 0
     if (g.nook?.in && this.canTry() && I.free && this.still > 0.8 && !this.known('stay')) this.learn('stay')
     const w = this.want()
@@ -140,9 +141,10 @@ export class Coach {
   }
   /** 暫停頁「？」：現在卡住的那一招排第一，再來是這個年紀用得到、已經遇過的，一個一個在真正的位置上示範 */
   lessons(): Op[] {
+    if (this.g.echo) return this.g.echo.cue === 'echoRoar' ? ['echoRoar', 'echoBite'] : ['echoBite', 'echoRoar']
     const g = this.g, s = g.stage, L: Op[] = [], met = (...o: Op[]) => { for (const q of o) if (this.known(q)) L.push(q) }; const w = this.op ?? this.want(); if (w && LAB[w]) L.push(w); if (this.skillAs) L.push(this.skillAs); if (g.held || g.liftable.length) L.push('lift', 'dash')
     L.push('move'); if (s === 'baby') { met('hide', 'stay'); L.push('bite'); met('eat', 'dodge'); L.push('sniff') } else if (s === 'juv') { L.push('pounce', 'bite', 'dodge'); met('shake', 'eat'); L.push('sniff') } else { L.push('bite', 'dodge'); met('shake', 'push'); L.push('roar'); met('counter', 'taunt') } L.push('solo', 'look'); if (s === 'adult') L.push('map'); return [...new Set(L)]
   }
-  demo(op: Op) { const g = this.g, at = DO[op][1], big = g.stage === 'adult'; if (at === 'act') g.hud.ctx(op, LAB[op]!, true, true); else g.hud.ctx('bite', '咬', false, true); g.hud.skill(op === 'pile' ? 'duo' : big ? 'roar' : 'sniff', LAB[op] ?? '', 1, at === 'skill' || op === 'solo'); this.hand.hide(); this.el = null; g.hud.keep(op === 'look' || op === 'pounce'); this.draw(op, LAB[op]) }
+  demo(op: Op) { const g = this.g, at = DO[op][1], big = g.stage === 'adult'; if (at === 'act') g.hud.ctx(op === 'echoBite' ? 'bite' : op, LAB[op]!, true, true); else g.hud.ctx('bite', '咬', false, true); g.hud.skill(op === 'pile' ? 'duo' : big ? 'roar' : 'sniff', LAB[op] ?? '', 1, at === 'skill' || op === 'solo'); this.hand.hide(); this.el = null; g.hud.keep(op === 'look' || op === 'pounce'); this.draw(op, LAB[op]) }
 }
 export const above = (a: { x: number; z: number; S: number; rig: { y: number } }, v: THREE.Vector3) => v.set(a.x, Math.max(ground(a.x, a.z), a.rig.y) + a.S * 6, a.z)

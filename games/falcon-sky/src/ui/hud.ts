@@ -91,7 +91,10 @@ export class Hud {
     const e = this.e.load; e.classList.toggle('go', flying); after(flying ? 60 : 0, () => { e.classList.add('out'); this.fading = e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: flying ? 320 : 600, easing: 'ease', fill: 'forwards' }); after(flying ? 320 : 620, () => { e.remove(); this.cover = false; const L = this.later; this.later = null; if (L) this.say(...L) }) })
   }
   private flightToast = false
+  private reward = false
+  pauseReward(on: boolean) { if (this.reward) this.e.toast.style.visibility = on ? 'hidden' : '' }
   clearFlight() {
+    this.pauseReward(false); this.reward = false
     clock.clearPlay(); this.clearCaption(); this.toastT(); this.e.toast.className = ''
     this.e.sty.className = ''
     this.miniBox.querySelector('.tap')?.remove(); this.miniBox.classList.remove('hintm')
@@ -102,6 +105,12 @@ export class Hud {
   objective(icons: string[], cur: number, label: string) {
     const a = this.ch('ob', icons.length), b = this.ch('oc', cur), c = this.ch('oi', icons[cur]); if (!a && !b && !c) return
     const o = this.e.obj; o.setAttribute('aria-label', label); o.innerHTML = icons.map((k, i) => i === cur ? `<div class="now">${ring(0, I[k as Ic])}</div>` : `<q class="${i < cur ? 'on' : ''}"></q>`).join(''); this.last.bar = -9; this.ringV = o.querySelector('.ring .v')
+  }
+  race(on: boolean, elapsed: number, misses: number) {
+    const left = Math.max(0, Math.ceil(60 - elapsed))
+    if (!this.ch('race', on ? left + misses * 61 : -1)) return
+    if (on) this.e.obj.dataset.race = `${Math.floor(left / 60)}:${String(left % 60).padStart(2,'0')}  ×${misses}`
+    else delete this.e.obj.dataset.race
   }
   private ringV: SVGElement | null = null
   bar(k: number | null) { const v = k === null ? 0 : Math.round(clamp(k) * 60) / 60; if (this.ch('bar', v) && this.ringV) this.ringV.style.strokeDashoffset = '' + (1 - v) * 100 }
@@ -146,6 +155,9 @@ export class Hud {
     this.tuck.classList.toggle('glow', k === 'tuck'); this.tuck.classList.toggle('more', k === 'tuck' && more)
     this.brake.classList.toggle('glow', k === 'brake'); this.brake.classList.toggle('more', k === 'brake' && more)
   }
+  replayPush() {
+    for (const a of this.e.teach.querySelector('.fg')!.getAnimations()) a.currentTime = 0
+  }
   /** 現在按了有沒有用：有用的亮、沒用的暗 */
   able(tuck: boolean, brake: boolean) { if (this.ch('at', tuck)) this.tuck.classList.toggle('dim', !tuck); if (this.ch('ab', brake)) this.brake.classList.toggle('dim', !brake) }
   /** 遊戲在幫忙轉彎：搖桿頭自己動（金色），不是玩家推的 */
@@ -156,11 +168,11 @@ export class Hud {
   /** 完成一步 */
   pop() { this.e.obj.classList.add('pop'); this.flash('radial-gradient(transparent 55%, #ffd9a066)', 620) }
   caption(t: string, ms = 3200, goals: GoalV[] = []) { if (this.cover) this.later = [t, ms, goals]; else this.say(t, ms, goals) }
-  private say(t: string, ms: number, goals: GoalV[]) { const c = this.e.cap; c.querySelector('h2')!.textContent = t; c.querySelector('p')!.innerHTML = goals.length ? `<ul class="gl">${goals.map(goal).join('')}</ul>` : ''; if (c.classList.contains('on')) { c.classList.remove('on'); void c.offsetWidth } c.classList.add('on'); this.cap(); this.overlay.caption = VIEW.h * .07 + clamp(VIEW.h * .08, 24, 42) * 1.3 + (goals.length ? 50 : 0); this.root.classList.add('cp'); this.cap = after(ms, () => { c.classList.remove('on'); this.cap = after(450, () => { this.overlay.caption = 0; this.root.classList.remove('cp') }, true) }, true) }
+  private say(t: string, ms: number, goals: GoalV[]) { const c = this.e.cap; c.querySelector('h2')!.textContent = t; c.querySelector('p')!.innerHTML = goals.length ? `<ul class="gl">${goals.map(goal).join('')}</ul>` : ''; if (c.classList.contains('on')) { c.classList.remove('on'); void c.offsetWidth } c.classList.add('on'); this.cap(); this.overlay.caption = VIEW.h * .07 + clamp(VIEW.h * .08, 24, 42) * 1.3 + (goals.length ? 50 : 0); this.root.classList.add('cp'); this.cap = after(ms, () => { c.classList.remove('on'); this.cap = after(850, () => { this.overlay.caption = 0; this.root.classList.remove('cp') }, true) }, true) }
   clearCaption() { this.overlay.caption = 0; this.cap(); this.later = null; this.e.cap.classList.remove('on'); this.root.classList.remove('cp') }
-  toast(t: string, warn = false, ms = 1900) { const e = this.e.toast; e.textContent = t; e.className = warn ? 'warn on' : 'on'; this.toastT(); this.flightToast = !this.e.hud.classList.contains('hide'); this.toastT = after(ms, () => e.classList.remove('on'), this.flightToast) }
+  toast(t: string, warn = false, ms = 1900, reward = false) { this.pauseReward(false); this.reward = reward; const e = this.e.toast; e.textContent = t; e.className = warn ? 'warn on' : 'on'; this.toastT(); this.flightToast = !reward && !this.e.hud.classList.contains('hide'); this.toastT = after(ms, () => e.classList.remove('on'), reward || this.flightToast) }
   /** 閃一下圖示（和一個數字），不用讀字 */
-  note(icon: Ic | null, warn = false, v = '') { this.toast('', warn, icon || !v ? 1300 : 1500); this.e.toast.innerHTML = (icon ? I[icon] : '') + (v ? `<b>${v}</b>` : ''); this.e.toast.classList.add('ic') }
+  note(icon: Ic | null, warn = false, v = '', reward = false) { this.toast('', warn, icon || !v ? 1300 : 1500, reward); this.e.toast.innerHTML = (icon ? I[icon] : '') + (v ? `<b>${v}</b>` : ''); this.e.toast.classList.add('ic') }
   hintMap() { const m = this.miniBox, t = H(`<div class="tap">${I.finger}</div>`); m.append(t); m.classList.add('hintm'); after(6000, () => { m.classList.remove('hintm'); t.remove() }, true) }
   private flashing?: Animation
   private fading?: Animation

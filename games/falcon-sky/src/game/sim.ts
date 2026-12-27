@@ -125,7 +125,10 @@ export class Sim {
   /** 落單或被趕出來的那隻 */
   lone(): Marker | null { const f = this.falcon.pos; let b: Pigeon | null = null, bd = 1e9; for (const q of this.flock.birds) if (!q.hide && (q.st === 'driven' || q.st === 'flee')) { const d = q.p.distanceTo(f); if (d < bd) { bd = d; b = q } } return b ? this.mark(b.p, 'prey') : null }
   goto(id: string) { if (id === 'seek' && this.cur.id === 'dive') this.flub++; let i = Math.min(this.step, this.mission.steps.length - 1); while (i > 0 && this.mission.steps[i].id !== id) i--; if (this.mission.steps[i].id === id && i !== this.step) { this.step = i; this.enter() } }
-  private wrongBank = -1
+  private bankStart = -1
+  private bankTries = 0
+  private bankAttempt = false
+  bankReplay = 0
   gateTime = 7
   windMark(side: number) {
     const f = this.falcon, a = Math.atan2(f.vel.x, f.vel.z) - side * (.45 - .55 * this.acc)
@@ -133,8 +136,15 @@ export class Sim {
     return this.mark(this.mk.set(f.pos.x + Math.sin(a) * d, f.pos.y + 3, f.pos.z + Math.cos(a) * d), 'quill')
   }
   bankTurn(side: number, dt: number) {
+    if (!this.quiet) {
+      if (this.bankStart < 0) this.bankStart = this.stepT
+      this.bankAttempt = true
+    }
+    this.bankReplay = Math.max(0, this.bankReplay - dt)
     if ((this.gateTime -= dt) <= 0) {
       this.acc = 0; this.gateTime = 7; this.st.miss++; this.emit('gustMiss')
+      if (this.bankAttempt) this.bankTries++
+      this.bankAttempt = false
     }
     const i = this.input, f = this.falcon
     this.good = this.stepT > .6 && !f.perched && !i.tuck && !i.brake && i.x * side > .35 && f.bank * side > .18
@@ -144,10 +154,9 @@ export class Sim {
       this.emit('mote', { p: f.pos.clone(), n: this.step + 1 })
       return true
     }
-    // 靜置後第一次碰到搖桿、或正往對的方向壓翼，先讓玩家試完。
-    if (this.quiet === 0 && (i.x * side <= .35 || i.tuck || i.brake)) {
-      if (this.wrongBank < 0) this.wrongBank = this.stepT
-      if (this.stepT < 35 || this.stepT - this.wrongBank < 1.2) return false
+    // 只算有試過的倒數。短推放開也能獲救，靜置、正確壓翼中則等玩家。
+    const trying = !this.quiet && i.x * side > .35 && !i.tuck && !i.brake
+    if (this.bankTries >= 2 && this.stepT - this.bankStart >= 35 && this.quiet < 1 && !trying) {
       if (!this.knows('bank')) this.save.cnt.m_bank = 0
       this.emit('assist', { k: 'bank', to: this.step })
       return true
@@ -158,14 +167,15 @@ export class Sim {
   private counted: Pigeon | null = null
   private enter() {
     const fed = this.held !== null && this.held === this.counted
-    this.gateTime = 7; this.wrongBank = -1; this.liftBrake = this.stepT = this.acc = 0; this.lesson = []; this.triedK = ''; this.good = false; this.attack = null; this.landed = false; this.cur.enter?.(this)
+    this.gateTime = 7; this.bankStart = -1; this.bankTries = this.bankReplay = 0; this.bankAttempt = false; this.liftBrake = this.stepT = this.acc = 0; this.lesson = []; this.triedK = ''; this.good = false; this.attack = null; this.landed = false; this.cur.enter?.(this)
     // 同一幀可能連過兩步，事件送出時就固定檢查點和統計。
-    const at = this.cur.cp && this.step ? { i: this.mi, s: this.step, n: this.mission.steps.length, t: Math.round(this.t0), v: this.topSpeed, delivery: 1, fed, st: { ...this.st } } : undefined
+    const at = this.cur.cp && (this.step || this.cur.bank) ? { i: this.mi, s: this.step, n: this.mission.steps.length, t: this.t0, v: this.topSpeed, delivery: 1, fed, st: { ...this.st } } : undefined
     this.emit('step', { text: this.cur.text, i: this.mi, s: this.step, cp: this.cur.cp, at })
   }
   checkpoint(event: { i: number; cp?: boolean; at?: Save['at'] }) {
     if (!event.cp || event.i !== this.save.mission || event.i >= MISSIONS.length) return false
     this.save.at = event.at
+    if (event.i === 13 && event.at?.s === this.step) event.at.t = this.t0
     return true
   }
   /** 需要的那一群不在場就放出來；i<0 隨機從哪裡來 */
@@ -218,7 +228,7 @@ export class Sim {
       this.topSpeed = from.v ?? 0
     }
     // 只看該檢查點的交付狀態，其他獵物的累計數不能判斷這一隻。
-    this.counted = from?.s === this.step && this.cur.carry && from.fed ? this.held : null
+    this.counted = from?.s === this.step && this.cur.carry && (from.fed || from.fed === null) ? this.held : null
     this.enter()
     { const m = this.marker?.p, n = this.nest; if (m && f.pos.distanceTo(n) < 40) { const a = -Math.PI / 2 + clamp(wrapPi(Math.atan2(m.x - n.x, m.z - n.z) + Math.PI / 2), -1.25, 1.25); f.reset(f.pos.clone(), new V3(Math.sin(a), .1, Math.cos(a)), instant ? 15 : 13); f.flapping = 1 } }   // 從崖邊跳出去就朝著目標那一側
   }
@@ -248,6 +258,11 @@ export class Sim {
     const dt = dt0 * this.scale; this.t += dt
     if (this.phase === 'fly') { const n = Math.max(1, Math.ceil(dt / .017)); for (let i = 0; i < n && this.phase === 'fly'; i++) this.tick(dt / n) }
     else if (this.phase !== 'title') { if (this.flock.active) this.flock.step(dt, this.t, this.falcon, null, 99, 1, this.emit); this.eagle.step(dt, this.t, this.falcon, this.nest, () => { }) }
+    // 追風只重生位置，挑戰成績跟著有效飛行時間走。仍由原本的存檔時機寫入。
+    if (this.mi === 13 && this.save.at?.i === 13 && this.step === this.save.at.s) {
+      this.save.at.t = this.t0
+      if (this.save.at.st) this.save.at.st.miss = this.st.miss
+    }
   }
   private flightInput: Input = { x: 0, y: 0, tuck: false, brake: false }
   private flightEvents: FlightEvents = {
@@ -257,11 +272,13 @@ export class Sim {
   private aimVector = new V3()
   private tick(dt: number) {
     if (this.downT > 0) { if ((this.downT -= dt) <= 0) this.recover(); else { this.flock.step(dt, this.t, this.falcon, null, 99, this.mission.easy, this.emit); return } }
-    const f = this.falcon, inp = this.input, S = this.st; this.stepT += dt; this.t0 += dt; this.missC -= dt; this.chainT -= dt
+    const f = this.falcon, inp = this.input, S = this.st; this.missC -= dt; this.chainT -= dt
     const i = this.flightInput; i.x = inp.x; i.y = inp.y; i.tuck = inp.tuck; i.brake = inp.brake; i.sprint = i.hug = undefined
     this.cachedMark = undefined; this.caching = true
     // 仍推著搖桿亂按不算重新接手。回中再推，或在中立時新按動作鍵才取消救援。
     const tilt = inp.x * inp.x + inp.y * inp.y
+    this.quiet = tilt < .12 ** 2 && !inp.tuck && !inp.brake ? this.quiet + dt : 0
+    if (this.mi !== 13 || this.quiet <= 25) { this.stepT += dt; this.t0 += dt }
     const guide = this.guiding, push = tilt > .35 ** 2 && !this.wasPushing
     if (guide === 'pass' ? push && !inp.tuck && this.following(this.passHint, this.direction(this.passHint))
       : guide && (push || tilt < .12 ** 2 && (inp.tuck && !this.wasTuck || inp.brake && !this.wasBrake))) this.takeControl()
@@ -308,7 +325,9 @@ export class Sim {
     for (let j = 0; j <= this.extra.length; j++) { const q = this.extra[j] ?? this.runner.q; if (q.st === 'fall' || q.st === 'down') { q.t += dt; tumble(q, dt, this.t, this.emit) } }
     this.react(); this.prey(dt)
     if (f.stamina <= 0 && f.speed < 7 && f.agl < 2 && heightAt(f.pos.x, f.pos.z) < 0) this.crash('體力耗盡，落入海中')
-    const away = this.quiet > 25; if (!away) this.mission.always?.(this, dt); if (this.phase !== 'fly' || away && !this.free) return   // 手放開很久了：故事停在這裡等，不會自己過關、不會自己到家，也不會挨餓失敗
+    const away = this.quiet > 25
+    if (away && this.cur.bank) { this.bankStart = -1; this.bankTries = 0; this.bankAttempt = false }
+    if (!away) this.mission.always?.(this, dt); if (this.phase !== 'fly' || away && !this.free) return   // 手放開很久了：故事停在這裡等，不會自己過關、不會自己到家，也不會挨餓失敗
     // 回巢
     const nd = hyp(f.pos.x - this.nest.x, f.pos.z - this.nest.z), ny = f.pos.y - this.nest.y, wantsNest = this.cur.id === 'home'
     if (nd < 50 && ny > -32 && ny < 125 && wantsNest && this.must !== 'brake' && this.stepT > .5 && this.glimT <= 0 && (this.homing || this.wind <= 0)) this.arrive()
@@ -377,7 +396,7 @@ export class Sim {
   }
   /** 重看一次：先重看這一步真正要做的，再來才是通用的 */
   review() {
-    if (this.cur.bank) { this.nag = 0; return }
+    if (this.cur.bank) { this.nag = 0; this.bankReplay = 1.5; return }
     if (this.guiding) this.takeControl()
     this.lesson = []; this.triedK = ''; this.nag = 0; const m = this.must; if (m && this.open(m) || this.wind > 0 || this.glimT > 0) return   // 正在學新動作：手指本來就指著它，不另外插隊
     const c = this.cur, id = c.id, R = this.ring, L: Move[] = R.on ? R.busy(this) || id === 'reach' && R.t < 6 ? ['ring'] : ['fling'] : id === 'climb' && this.inThermal > .2 ? ['circle'] : this.chasing ? ['steer', 'sprint'] : c.act === 'drop' && this.held ? ['drop']
@@ -416,7 +435,7 @@ export class Sim {
   }
   /** 玩家這一刻是不是正在做對：方向對、推到位、按對鍵。畫面上的手指會變淡，但要做滿才收 */ good = false
   private learn(dt: number) {
-    const r = this.input, l = hyp(r.x, r.y), R = this.ring; this.quiet = l < .12 && !r.tuck && !r.brake ? this.quiet + dt : 0
+    const r = this.input, l = hyp(r.x, r.y), R = this.ring
     const a = this.attack
     if (a && (a.until < this.t0 || r.brake || !r.tuck && this.falcon.tuck < .25 || a.k === 'aim' && a.target !== this.lock)) this.attack = null
     { const m = this.must; if (this.lesson.length && m && this.open(m)) this.lesson = [] }
@@ -757,6 +776,7 @@ export class Sim {
     } else { old = s.stars[i] ?? 0; best = s.cnt['m' + i] ?? 0; if (!old) pts++; s.stars[i] = old | bits; s.cnt['m' + i] = Math.max(best, score); s.stage = Math.max(s.stage, i + 1); s.mission = Math.max(s.mission, i + 1); if (i === 3 && !s.done) { s.done = true; if (!s.fam.length) for (let n = 0; n < 3; n++) s.fam.push({ n, y: 0 }) } }
     const fresh = bits & ~old; for (let n = 0; n < 3; n++) if (fresh >> n & 1) pts++
     s.top = Math.max(s.top, score); const g = grow(s, pts), feathers = collect(s)
+    if (s.at?.i === i) s.at = undefined
     this.res = { bits, fresh, score, best, record: score > best, pts, ...g, feathers }
     this.phase = i === 3 || i === 7 || i === 11 ? 'outro' : 'result'; this.applyUpgrades(); this.emit('complete', m)
   }

@@ -77,6 +77,12 @@ export class Chorus extends Family {
   private phase = 0
   private waiting = 0
   private misses = 0
+  private shownSecond = -1
+  private shownMiss = -1
+  get action() { return this.beats[this.n] }
+  progress() {
+    if (S.run?.T === this.T) S.run.beat = { waiting: this.waiting, misses: this.misses }
+  }
   constructor(g: Game, T: Trip) { super(g); this.T = T }
   get feat() { return this.n }
   private get singer() { return this.kids[this.n % 3].p }
@@ -87,13 +93,20 @@ export class Chorus extends Family {
     g.hud.unlock(['pause', 'howl', 'pounce'])
     g.hud.root.classList.add('chorus')
     this.n = Math.min(cp, this.beats.length - 1)
+    this.waiting = S.run?.beat?.waiting ?? 0
+    this.misses = S.run?.beat?.misses ?? 0
     g.team(g.crew(), b.x, b.z, Math.PI)
     if (S.run) S.run.pups ??= brood(3, S.run.party).map(p => p.id)
     this.bring(3, b.x, b.z, Math.PI, S.run?.pups)
     for (const k of this.kids) k.p.place(b.x + (k.slot - 1) * 2.4, b.z - (k.slot === 1 ? 6 : 4.5), 0)
     this.go('chorus')
   }
-  end() { this.g.hud.root.classList.remove('chorus', 'jump'); super.end() }
+  end() {
+    const h = this.g.hud
+    h.relay(); h.root.classList.remove('chorus', 'jump')
+    for (const b of h.root.querySelectorAll('.btns button')) b.classList.remove('good', 'miss')
+    super.end()
+  }
   marks() {
     if (this.step === 'chorus') this.g.mark(this.singer.pos, 1.25, '@' + this.beats[this.n], this.g.hud.asks ? 'go' : 'weak')
   }
@@ -128,7 +141,13 @@ export class Chorus extends Family {
     const timeout = ready && !g.coach.fresh(skill) && this.misses < 3 && this.phase > delay + (this.T!.hard ? 1.8 : 2.5)
     if (howl || paw || timeout) {
       this.stat.miss++; this.misses++; g.sound.play('thump', .4); h.rehand()
-      if (ready) { this.phase = 0; h.hand(''); h.duel(null, 'miss'); g.track(this.n); return }
+      h.duel(null, 'miss')
+      if (ready) { this.phase = 0; h.hand(''); g.track(this.n); return }
+    }
+    const late = this.stat.t > this.T!.par, sec = late ? Math.ceil(this.stat.t) : Math.floor(this.stat.t)
+    if (sec !== this.shownSecond || this.shownMiss !== this.stat.miss) {
+      this.shownSecond = sec; this.shownMiss = this.stat.miss
+      h.chorus(elapsed(sec) + ' / ' + elapsed(this.T!.par), late, this.stat.miss)
     }
     this.phase += dt
     const due = this.phase >= delay
@@ -465,7 +484,7 @@ export class Drift extends Family {
 export class Sows extends Family {
   title = '兩家人'; private sow!: Creature; private cub!: Creature; private c: P2 = { x: 0, z: 0 }; private q!: Kid; private mood: 'feed' | 'rise' | 'look' | 'rush' | 'calm' = 'feed'; private mt = 3; private from: P2 = { x: 0, z: 0 }; private sus = 0; private B: Bear | null = null; private swat = 0
   constructor(g: Game, T: Trip) { super(g); this.T = T; if (T.story) this.title = '第九章　兩家人' }
-  get feat() { return (this.g.carrying ? 4 : 0) + Math.round(40 - dist(this.g.player.pos, this.c)) / 8 + (this.B ? Math.round((1 - this.B.resolve) * 10) + 10 : 0) } get escort() { return !this.red && /^(sneak|back)$/.test(this.step) } get halt() { return this.red } /** 牠抬頭時站著不動就對了，不催 */ get rest() { return this.red && (!this.canStop || this.g.input.mag < .1) } get pace() { return 1.3 } get nosy() { return false } cozy() { return false }
+  get feat() { return (this.g.carrying ? 4 : 0) + Math.round(40 - dist(this.g.player.pos, this.c)) / 8 + (this.B ? Math.round((1 - this.B.resolve) * 10) + 10 : 0) } get escort() { return !this.red && /^(sneak|back)$/.test(this.step) } get halt() { return this.red } /** 牠抬頭時站著不動就對了，不催 */ get rest() { return this.red && this.g.input.mag <= .1 } get pace() { return 1.3 } get nosy() { return false } cozy() { return false }
   keys() { return ['stalk'] }
   /** 母熊抬頭了 */ private get red() { return this.mood === 'rise' || this.mood === 'look' } /** 牠抬頭前你正在走：這時候停下來才算會停 */ private went = false; private cancel = 0; /** 你有沒有真的出力：下令驅趕，或撲中公熊 */ private helped = false
   private get canStop() { return this.went && this.g.input.stickCancel === this.cancel }
@@ -484,11 +503,11 @@ export class Sows extends Family {
     const g = this.g, h = g.hud, p = g.player, S = this.sow, w = S.rig.want; this.bugs(); if (this.step !== 'over') { if (this.step !== 'fight') this.play(this.cub, this.q.p, 0, dt); else { this.cub.go({ x: S.pos.x - Math.sin(S.yaw) * 2, z: S.pos.z - Math.cos(S.yaw) * 2 }, 4, .8) } }
     if (this.step === 'sneak' || this.step === 'back') this.watchMe(dt)
     switch (this.step) {
-      case 'sneak': { const d = dist(p.pos, this.q.p.pos); g.goal = this.q.p.pos; const red = this.red; h.objective(red ? 'still' : 'stalk'); h.hand(red ? (this.canStop && g.input.mag > .1 ? 'stop' : '') : this.act() ? 'pounce' : !g.stalk && this.st > 1 ? 'stalk' : g.stalk && (this.st < 16 || d < 6) ? 'soft' : 'move'); break }
+      case 'sneak': { const d = dist(p.pos, this.q.p.pos); g.goal = this.q.p.pos; const red = this.red; h.objective(red ? 'still' : 'stalk'); h.hand(red ? (g.input.mag > .1 ? 'stop' : '') : this.act() ? 'pounce' : !g.stalk && this.st > 1 ? 'stalk' : g.stalk && (this.st < 16 || d < 6) ? 'soft' : 'move'); break }
       case 'back': { if (g.carrying !== this.q.p) { this.q.st = 'stray'; this.go('sneak'); break } const d = dist(p.pos, this.from); g.goal = this.from; const red = this.red; h.objective(red ? 'still' : 'home'); const wait = g.coach.owes('stop')
         if (d < 6 && wait && this.mood === 'feed' && g.input.mag <= .1) g.coach.wait(dt, 'stop')
         if (d < 6 && wait && this.mood === 'feed' && g.input.mag > .1) { this.mt = Math.min(this.mt, .45) }
-        h.hand(red ? (this.canStop && g.input.mag > .1 ? 'stop' : '') : 'move', wait)
+        h.hand(red ? (g.input.mag > .1 ? 'stop' : '') : 'move', wait)
         if (d < 6 && !wait) this.home(false); break }
       case 'fight': { const B = this.B!; w.feed = 0; if (!B.away) { const d = dist(S.pos, B.pos); S.look(B.rig.headPos); this.swat -= dt; if (d > 3.4) { S.go(B.pos, 6, 2.6); w.rear = 0 } else { S.wantSpeed = 0; S.face(B.pos); w.rear = this.swat < .7 ? .9 : 0; if (this.swat < 0) { this.swat = 2.6; B.nip(S, .035); B.shoveX = Math.sin(S.yaw) * 4; B.shoveZ = Math.cos(S.yaw) * 4; g.sound.at('thump', B.pos, 1, .7); g.sound.at('roar', S.pos, .8, 1.15); g.shake = .4 } } } const did = this.helped; B.floor = !did && this.T!.story && (this.st < 25 || (g.coach.owes('drive') && g.coach.owes('pounce'))) ? .7 : 0; /* 一起趕：你也要出一次力 */ g.goal = dist(B.pos, p.pos) > 9 ? B.pos : null; h.bear('bear', B.resolve, -1); h.objective('claw', '一起趕走牠'); h.hand(g.sweet(B) ? 'pounce' : !did && this.st > 1.5 ? 'drive' : ''); if (B.away) this.peace(); break }
     }

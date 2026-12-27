@@ -139,10 +139,10 @@ function options(back: () => void) {
   hud.settings({ v: save, set: (k, v) => { (save as any)[k] = v; if (k === 'quality' || k === 'eco') paceUp(); applyOpt(); store() }, btns: [{ t: '返回', main: true, icon: 'play', go: () => { hud.hidePanel(); back() } }] })
 }
 function pause() {
-  if (paused || sim.phase !== 'fly' && sim.phase !== 'nest' || busy) return; paused = true; ctl.enabled = false; ctl.release(); store(); hud.show(false); hud.clearCaption(); pauseMenu()
+  if (paused || sim.phase !== 'fly' && sim.phase !== 'nest' || busy) return; paused = true; ctl.enabled = false; ctl.release(); store(); hud.show(false); hud.pauseReward(true); hud.clearCaption(); pauseMenu()
 }
 function pauseMenu() {
-  hud.pause({ vol: save.vol, set: v => { save.vol = v; applyOpt(); store() }, go: () => { hud.hidePanel(); resume() }, map: sim.phase === 'fly' && !intro ? openMap : null, ask: sim.phase === 'fly' && !intro ? () => { sim.review(); hud.hidePanel(); resume() } : null, retry: () => start(sim.mi), home: goHome })
+  hud.pause({ vol: save.vol, set: v => { save.vol = v; applyOpt(); store() }, go: () => { hud.hidePanel(); resume() }, map: sim.phase === 'fly' && !intro ? openMap : null, ask: sim.phase === 'fly' && !intro ? () => { sim.review(); if (sim.cur.bank) hud.replayPush(); hud.hidePanel(); resume() } : null, retry: () => start(sim.mi), home: goHome })
 }
 // ---------- 地圖 ----------
 const map = new GameMap(); map.mount(hud.miniBox); let trail: number[] = [], trailT = 0
@@ -151,7 +151,7 @@ const KIND: Record<string, string> = { thermal: '上升氣流', nest: '巢', pre
 const PINS: Pin[] = Array.from({ length: 8 }, () => ({ x: 0, z: 0, kind: 'flock', name: '' })), YOU = { x: 0, z: 0, a: 0 }, TGT: Pin = { x: 0, z: 0, kind: 'flock', name: '' }, MS: MapState = { you: null, nest: { x: 0, z: 0, k: 'nest' }, radius: 0, trail: [], pins: [], target: null }; let tgt: THREE.Vector3 | null = null
 function pin(ok: boolean, p: THREE.Vector3, kind: Pin['kind'], name: string) { if (!ok || MS.pins.length >= PINS.length || tgt && hyp(p.x - tgt.x, p.z - tgt.z) < 60) return; const q = PINS[MS.pins.length]; q.x = p.x; q.z = p.z; q.kind = kind; q.name = name; MS.pins.push(q) }
 function mapState(): MapState {
-  const s = sim, f = s.falcon, on = s.phase === 'fly', m = on ? s.marker : null, n = QUARRY[s.flock.k?.id ?? 'pigeon'].name; tgt = m?.p ?? (on && s.lock ? s.lock.p : on && s.eagleLock ? s.eagle.p : null); MS.pins.length = 0
+  const s = sim, f = s.falcon, on = s.phase === 'fly', m = on && !s.cur.bank ? s.marker : null, n = QUARRY[s.flock.k?.id ?? 'pigeon'].name; tgt = m?.p ?? (on && s.lock ? s.lock.p : on && s.eagleLock ? s.eagle.p : null); MS.pins.length = 0; MS.bank = on ? s.cur.bank : undefined
   if (on) { pin(s.flock.active, s.flock.c, 'flock', n); pin(s.murmur.on, s.murmur.c, 'swarm', place ? '候鳥' : '椋鳥群'); pin(s.mate.mode !== 'off', s.mate.p, 'mate', '伴侶'); pin(s.eagle.mode !== 'off' && s.eagle.mode !== 'leave', s.eagle.p, 'eagle', '金鵰'); for (const k of s.kids.birds) if (k.st !== 'off') { pin(true, k.p, 'family', '孩子'); break } }
   if (on) { YOU.x = f.pos.x; YOU.z = f.pos.z; YOU.a = Math.atan2(f.vel.x, -f.vel.z) } MS.you = on ? YOU : null; MS.nest.x = s.nest.x; MS.nest.z = s.nest.z; MS.nest.k = place ? 'perch' : 'nest'; MS.radius = s.radius; MS.trail = on ? trail : []
   if (tgt) { TGT.x = tgt.x; TGT.z = tgt.z; TGT.kind = (m?.kind ?? (s.eagleLock ? 'eagle' : 'flock')) as Pin['kind']; TGT.name = m?.kind === 'flock' || !m && !s.eagleLock ? n : KIND[m?.kind ?? 'eagle'] } MS.target = tgt ? TGT : null; return MS
@@ -171,7 +171,7 @@ function openMap() {
 let mapBack = false, mapT = () => { }, mapOff: AbortController | null = null, mapWake: (() => void) | null = null
 function closeMap() { mapT(); mapOff?.abort(); mapOff = mapWake = null; map.close(); if (mapBack && paused) { mapBack = false; pauseMenu(); return } hud.hidePanel(); if (sim.phase === 'fly') resume(); else toTitle() }   // 從暫停頁打開的，關掉就回暫停頁
 hud.miniBox.addEventListener('click', () => { hud.click(); openMap() })
-function resume() { paused = false; clock.reset(); traceFrame = 0; const fly = sim.phase === 'fly' && !intro; ctl.enabled = fly; hud.show(fly); pace.reset() }
+function resume() { paused = false; hud.pauseReward(false); clock.reset(); traceFrame = 0; const fly = sim.phase === 'fly' && !intro; ctl.enabled = fly; hud.show(fly); pace.reset() }
 hud.onPause(() => { hud.click(); pause() })
 function onFail() { const m = sim; hud.clearCaption(); ctl.enabled = false; ctl.release(); audio.lose(); audio.play(null); after(900, () => { if (sim.phase !== 'fail') return; hud.show(false); hud.result({ ok: false, title: m.tries > 1 && m.failTip || m.failWhy, btns: [{ t: '再試一次', main: true, icon: 'retry', go: () => start(m.mi, true) }, { t: '回標題', icon: 'home', go: goHome }] }) }) }
 /** 結算的共同部分：分數、評價、成長、羽毛 */
@@ -183,7 +183,7 @@ function card() {
   }
 }
 function onComplete() {
-  const i = sim.mi, m = sim.mission; if (save.at?.i === i) save.at = undefined; store(); audio.win(); ctl.enabled = false; hud.show(false)
+  const i = sim.mi, m = sim.mission; store(); audio.win(); ctl.enabled = false; hud.show(false)
   if (i === 3 || i === 7 || i === 11) { outro(i); return }
   if (sim.daily) {
     const d = now(); d.setDate(d.getDate() + 1); const t = planFor(d, save.pts, 0, save.mission)
@@ -232,7 +232,7 @@ function events() {
   if (!sim.events.length) return; const f = sim.falcon, P = stage.parts, L = sim.events.splice(0)
   if (traceEnd) for (const [e, d] of L) first(e === 'step' ? 'step:' + d.s : e === 'learned' ? 'learned:' + d : e)
   for (const [e, d] of L) switch (e) {
-    case 'mission': lowGoal = sim.mission.goals.some(g => g.id === 'low'); mapN = false; hud.caption(d.name, 2000, intro || sim.mi === 13 || sim.mi === 0 && !save.mission ? [] : d.goals.map((g: any) => goalV(g, false))); break
+    case 'mission': lowGoal = sim.mission.goals.some(g => g.id === 'low'); mapN = false; hud.caption(d.name, 2000, intro || sim.mi === 0 && !save.mission ? [] : d.goals.map((g: any) => goalV(g, false))); break
     case 'step': teachT = 0; if (sim.checkpoint(d)) store(); break
     case 'mote': audio.spark(((d.n - 1) % 5) + 1); vib(10); P.emit(4.9, d.p, f.vel.clone().multiplyScalar(.7), 7, 3, .16, .9); break
     case 'assist': hud.note('steer'); break
@@ -271,7 +271,7 @@ function events() {
     case 'letGo': audio.open(); vib(20); break
     case 'kidGo': audio.beg(.12); break
     case 'kidCatch': audio.grab(); audio.beg(.14); audio.spark(4); hud.note('family'); break
-    case 'gustMiss': hud.note('clock', true); break
+    case 'gustMiss': store(); hud.note('clock', true); break
     case 'kidMiss': hud.note('prey', true); break
     case 'newFood': break
     case 'crows': audio.caw(.3); after(420, () => audio.caw(.26), true); hud.note('crow', true); break
@@ -295,7 +295,7 @@ function events() {
     case 'freed': audio.murmur(.2); audio.spark(5); hud.note('swarm'); break
     case 'nest': {
       hud.show(false); ctl.enabled = false; ctl.release(); store(); nestDone = false; audio.play('home'); const k = lookOf(), storm = sim.mission.food; void fade(async () => { if (!stage.brood) { stage.hurry = true; await stage.kin().catch(e => console.error(e)); stage.hurry = false } void stage.feathers(plumesOf()); stage.setNest(k, d.fed, d.kind); stage.view = 'nest' })
-      if (d.fe.length) after(1200, () => hud.note('quill', false, `+${d.fe.length}`), true); break
+      if (d.fe.length) after(1200, () => hud.note('quill', false, `+${d.fe.length}`, true), true); break
     }
     case 'crash': (/海/.test(d) ? audio.splash() : audio.thud(1)); vib(90); stage.shake = 1.2; P.emit(/海/.test(d) ? 1 : 2, f.pos, ZERO, 16, 4, .6, 1.2); hud.lead(null); stage.dimTo = 1; break
     case 'recover': stage.cut(); stage.dimTo = 0; hud.note('up'); break
@@ -315,6 +315,7 @@ function ui(dt: number) {
   const f = sim.falcon, fly = sim.phase === 'fly'
   if (!fly || intro > 0 || paused) { hud.marker(null); hud.lead(null); hud.teach(null); hud.drift(0); return }
   const c = sim.cur, m0 = sim.marker, chase = sim.chasing, t = sim.teach, lite = !sim.mi && !save.mission; hud.mode(chase, c.act === 'drop' && !!sim.held); hud.objective(stepIcons(m0), sim.step, c.text); hud.bar(c.bar ? c.bar(sim) : null); hud.lite(!lite ? 0 : sim.step < 3 ? 2 : 1); hud.gauge(sim.kmh, lite ? 0 : Math.max(lowGoal ? f.agl : f.pos.y - topAt(f.pos.x, f.pos.z), 0), f.stamina, f.staminaMax, f.lift, f.tired > 0, f.tuck > .35 && f.speed > 24 || f.speed > 42, lowGoal, dt, lowGoal ? sim.lowStage : 0)
+  hud.race(sim.mi === 13, sim.t0, sim.st.miss)
   const overlay = hud.overlay
   overlay.status = !!(sim.mission.food || sim.mission.wings && sim.kids.n || sim.mission.raid && !place && c.id === 'eagle')
   const demoPad = t && teachT + dt > .6 && t !== 'tuck' && t !== 'brake' && t !== 'release' && t !== 'releaseBrake'
@@ -327,15 +328,15 @@ function ui(dt: number) {
   const scale = gift ? 1.15 + (1 - sim.giftK) * 1.3 : pass ? 1.1 + (1 - clamp(sim.mate.hold / .8)) * 1.4 : chase ? clamp(d / 22, 1, 2.6) : clamp(1 + sim.ttc * .45, 1, 2.8)
   aim = can && !stage.project(chase || gift || pass ? tg! : tv.copy(tg!).lerp(sim.lead, clamp(.7 / Math.max(Math.min(sim.ttc, 3), .7)) ** 2), Math.ceil(19 * scale) + 2, PA, ctl.centerX, ctl.centerY, radius, overlay).off
   if (aim) hud.lead(PA, scale, gift ? sim.giftK > .3 : pass ? sim.mate.hold > 0 : chase ? sim.runner.tired : tv.copy(sim.lead).sub(f.pos).normalize().dot(tv2.copy(f.vel).normalize()) > .985); else hud.lead(null)
-  if (mp && !aim && (!gift || can) && (stage.project(mp, 58, PB, ctl.centerX, ctl.centerY, radius, overlay).off || !near)) hud.marker(PB, mk as any, c.bank ? 0 : mp.distanceTo(f.pos), c.bank ? Math.ceil(sim.gateTime) : 0); else hud.marker(null)
+  if (mp && !aim && (!gift || can) && (stage.project(mp, 58, PB, ctl.centerX, ctl.centerY, radius, overlay, c.bank).off || !near)) hud.marker(PB, mk as any, c.bank ? 0 : mp.distanceTo(f.pos), c.bank ? Math.ceil(sim.gateTime) : 0); else hud.marker(null)
   if (!paused && (trailT -= dt) < 0) { trailT = 1; trail.push(f.pos.x, f.pos.z); if (trail.length > 240) trail.splice(0, 2); map.dot(f.pos.x, f.pos.z) } if ((miniT -= dt) < 0) { miniT = .05; map.mini(mapState(), sim.t) } if (sim.t0 > 14 && sim.mi !== 0 && !(save.tips & 256) && !mapN && !t) { mapN = true; hud.hintMap() }   // 沒打開過地圖：每趟提醒一次，等沒有別的手指時才出來
   // 卡住：二十秒都沒有更靠近目標、畫面上又沒有示範，才再閃一次步驟圖示
   const key = sim.mi * 100 + sim.step; if (key !== stuckK) { stuckK = key; stuckN = 0 } if (sim.lag < 1) stuckT = 20; else if (sim.lag > stuckT && stuckN < 2 && !t) { stuckN++; stuckT = sim.lag + 20; hud.note(stepIcons(m0)[sim.step] as keyof typeof I) }
   hud.side('food', sim.mission.food ? sim.food : sim.mission.wings && sim.kids.n ? sim.kidE : null, sim.mission.wings ? 'family' : 'nest'); hud.side('danger', sim.mission.raid && !place && c.id === 'eagle' ? sim.danger : null)
   // 手勢示範：做對了就消失，卡住一陣子再出現
   teachT += dt
-  { const on = t && teachT > .6 ? t : null, btn = on === 'tuck' || on === 'brake' || on === 'releaseBrake' || on === 'release', w = on && !btn ? sim.direction(on) : 0; hud.teach(!on ? null : btn ? on as 'tuck' : w < 0 ? 'steer' : 'push', sim.nag > 3.5, !btn && save.invert && on !== 'ring' ? (8 - w) % 8 : w, !!on && (sim.good || !btn && sim.following(on, w)), ctl.regrip ? ctl.liftAt : ctl.anchor, ctl.regrip, ctl.repress); if (traceEnd && on && !hud.cover && !reveal) first('hint:' + on) }   // 盤旋時搖桿推的是畫面上的圈子，不管上下有沒有反過來
-  slowK = f.speed > 12 ? false : f.speed < 10.5 ? true : slowK; hud.able(!(f.perched && !sim.canGo) && !(chase && f.stamina < .1) && !sim.ring.busy(sim), c.act === 'drop' ? !!sim.held : !f.perched && !slowK && !sim.ring.on); hud.press(sim.pressing); hud.drift(sim.nudging); hud.nudge(!!mp && sim.lag > 5)
+  { const on = t && teachT > .6 ? t : null, btn = on === 'tuck' || on === 'brake' || on === 'releaseBrake' || on === 'release', w = on && !btn ? sim.direction(on) : 0; hud.teach(!on ? null : btn ? on as 'tuck' : w < 0 ? 'steer' : 'push', sim.nag > 3.5, !btn && save.invert && on !== 'ring' ? (8 - w) % 8 : w, !!on && (c.bank ? sim.good && !sim.bankReplay : sim.good || !btn && sim.following(on, w)), ctl.regrip ? ctl.liftAt : ctl.anchor, ctl.regrip, ctl.repress); if (traceEnd && on && !hud.cover && !reveal) first('hint:' + on) }   // 盤旋時搖桿推的是畫面上的圈子，不管上下有沒有反過來
+  slowK = f.speed > 12 ? false : f.speed < 10.5 ? true : slowK; hud.able(!(f.perched && !sim.canGo) && !(chase && f.stamina < .1) && !sim.ring.busy(sim), c.act === 'drop' ? !!sim.held : !f.perched && !slowK && !sim.ring.on); hud.press(sim.pressing); hud.drift(sim.nudging); hud.nudge(!c.bank && !!mp && sim.lag > 5)
   if (f.stall > .5 && f.stamina > .1 && once(2)) hud.note('tuck', true); if (f.stamina < .3 && !f.carry && !chase && once(4)) hud.note('thermal', true)
 
 }
@@ -381,8 +382,9 @@ function loop(now: number) {
   for (let i = 0; i < turbo; i++) advance(dt)
   if (paused) { traceFrame = 0; if (still++ > 3) return } else still = 0   // 暫停時畫面不動，畫過幾張就停，不發熱
   stage.idle = paused; stage.frame(paused ? 0 : dt, sim, sim.input)
-  ui(dt); if (reveal && !busy) { reveal = false; hud.show(true); if (trace) performance.mark('falcon:interactive') } sound(dt)
-  if (traceEnd && !paused && sim.phase === 'fly' && !busy) {
+  ui(dt); if (reveal && !busy && !paused) { reveal = false; hud.show(true) } sound(dt)
+  if (traceEnd && !paused && sim.phase === 'fly' && !busy && !intro && !hud.cover && ctl.enabled) {
+    first('interactive')
     traceGPU()
     if (sim.falcon.speed > 30 && sim.falcon.tuck > .3) first('rush')
     if (ctl.holding) first('stick')
@@ -398,10 +400,16 @@ function loop(now: number) {
 function sleep() { mapT(); hud.dropHold(); store(); if (ready && !halt) pause(); audio.suspend() }
 function wake() { traceFrame = 0; if (document.hidden) return; if (stale) { location.reload(); return } if (portalPaused) return; if (halt) { hush(false); return } clock.reset(); pace.reset(); if (!tall.matches) audio.resume(); if (map.isOpen) mapWake?.() }
 /** 放在入口網站的框架裡：外層的選單蓋上來時整個停住（畫面、計時、過場、聲音），不跳自己的暫停頁；外層收掉就原地接著玩。自己按的暫停不受影響 */
-const framed = window.top !== window; let halt = false, portalPaused = false; clock.playing = () => !paused; clock.run = () => !halt && !document.hidden && !tall.matches
+const framed = window.top !== window; let halt = false, portalPaused = false, resumeControls = false; clock.playing = () => !paused; clock.run = () => !halt && !document.hidden && !tall.matches
 function hush(on: boolean) {
   if (on === halt) return; halt = on; traceFrame = 0; hud.freeze(on); document.documentElement.classList.toggle('halt', on)
-  if (on) { mapT(); hud.dropHold(); ctl.release(); store(); audio.suspend() } else { clock.reset(); pace.reset(); still = 0; if (!document.hidden && !tall.matches) audio.resume(); if (map.isOpen) mapWake?.() }
+  if (on) {
+    resumeControls = ctl.enabled; ctl.enabled = false
+    mapT(); hud.dropHold(); ctl.release(); store(); audio.suspend()
+  } else {
+    if (resumeControls && !paused && !map.isOpen && sim.phase === 'fly' && !intro) ctl.enabled = true
+    clock.reset(); pace.reset(); still = 0; if (!document.hidden && !tall.matches) audio.resume(); if (map.isOpen) mapWake?.()
+  }
 }
 if (framed) addEventListener('message', e => { if (e.origin === location.origin && e.source === parent && e.data?.type === 'portal-pause') { portalPaused = !!e.data.paused; hush(portalPaused) } })
 /** 外層假裝把分頁切到背景：外層自己其實還看得見 */

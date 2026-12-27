@@ -100,6 +100,8 @@ MISSIONS.push({
     const names = ['船員甲', '船員乙', '船員丙', '船員丁']
     g.place(V(350, 24, -320), 0)
     const start = save.signals?.n ?? 0
+    g.hp = save.signals?.hp ?? g.hp
+    g.fuel = g.fuelMax * (save.signals?.fuel ?? 1)
     for (let i = 0; i < start; i++) g.take(names[i])
     const people = []
     for (const [x, z] of points.slice(start)) {
@@ -107,24 +109,33 @@ MISSIONS.push({
       yield breath
     }
     for (const v of people) {
-      let hit = false, until = 0, next = g.time + (g.aboard ? 1.4 + g.aboard * 0.45 : 0.4)
+      const began = g.time
+      let hit = false, auto = false, tried = false, rounds = 0, until = 0, next = began + (g.aboard ? 1.4 + g.aboard * 0.45 : 0.4)
       const ready = () => !hit && g.time < until
       g.goal('燈號', () => v.center())
       g.groups = [{ name: '燈號', n: () => 4 - g.aboard, at: () => v.center(), left: () => Math.max(0, (ready() ? until : next) - g.time) }]
-      g.setAction({ icon: 'lamp', label: '回應燈號', ready, fn: () => { hit = true } })
+      g.setAction({ icon: 'lamp', label: '回應燈號', ready, fn: () => { hit = true }, miss: () => { tried = true } })
       yield () => {
         if (!hit && g.time >= next) {
-          until = g.time + 4.5 - g.aboard * 0.45
+          // 每個人重新計時，第一次錯過就延長，20 秒後再放寬。
+          until = g.time + (g.time - began >= 20 ? 10 : rounds++ ? 6 : 4.5 - g.aboard * 0.45)
           next = until + 2
           v.light(true); g.snd.clip()
         }
         if (!ready()) v.light(false)
-        if (!hit && ready() && g.hud.les.takeHelp('act')) { g.hud.les.assisted = 2; g.act() }
+        // 代按後必須有新的嘗試，不能放著一路過關。按早了也能再獲援助。
+        if (ready() && (tried || !save.signals?.lastAuto) && g.time - began >= (tried ? 45 : 65)) {
+          auto = g.act()
+          if (auto) g.hud.les.assisted = 2
+        }
         return hit
       }
       v.light(false); v.state = 'aboard'; v.human.root.setEnabled(false)
       g.flare(v.pos); g.take(v.name); g.snd.good()
-      if (g.aboard < 4) { save.signals = { n: g.aboard, t: g.elapsed }; store() }
+      if (g.aboard < 4) {
+        save.signals = { n: g.aboard, t: g.elapsed, hp: g.hp, fuel: g.fuel / g.fuelMax, assisted: auto || !!save.signals?.assisted, lastAuto: auto }
+        store()
+      }
     }
     g.setAction(null); g.groups = []; g.goal('', null)
   },

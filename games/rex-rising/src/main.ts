@@ -1,6 +1,6 @@
 import { Game, lap, type Quality } from './game/game'
 import { Missions, CP_NAMES, CP_SHORT, loadSave, putSave, save } from './game/missions'
-import { unsaved, sync, SAVE, restartStory, simulate, storageChanged } from './game/save'
+import { unsaved, sync, SAVE, restartStory, simulate, storageChanged, nextTrek } from './game/save'
 import { beat } from './core/net'
 import { Den } from './ui/den'
 import type { Op } from './game/coach'
@@ -26,15 +26,64 @@ const title = $('#title'), menu = $('#menu')
 const cross = () => { g.render(); g.hud.melt(g.r.domElement) }
 /** 首頁上方一句短訊；again：變成重新載入的按鈕（index.html 裡，程式沒起來也能用） */ const oops = (t: string, again = false) => (window as any).__oops(t, again)
 let trip = 0, told = false; /** 正按住的那顆按鈕 */ let hb: HTMLElement | null = null, ht = 0, hid = -1
-function home() { trip++; menu.classList.remove('soon'); g.unbusy(); if (started) cross(); if (started && m.ranked && !save.done && !hunts.on) { save.el = Math.round(m.elapsed); putSave() } started = false; g.paused = false; audio.setPaused(false); menu.classList.remove('on'); title.classList.remove('off'); g.hud.show(false); g.hud.cine(false); g.hud.fade(0, 0.4); sync(); den.home(); label(); if (unsaved && !told) { told = true; oops('無法存檔') } }
+function warnSave(failed = unsaved) { if (failed && !told) { told = true; oops('無法存檔') } }
+function home() { trip++; document.body.classList.remove('want'); menu.classList.remove('soon'); g.unbusy(); if (started) cross(); if (started && m.ranked && m.cp === save.cp && !save.done && !hunts.on) { save.el = Math.round(m.elapsed); void putSave().then(ok => warnSave(ok === false)) } started = false; g.paused = portalPaused; audio.setPaused(portalPaused || document.hidden || lost); menu.classList.remove('on'); title.classList.remove('off'); g.hud.show(false); g.hud.cine(false); g.hud.fade(0, 0.4); sync(); den.home(); label(); warnSave() }
 function label() { const has = save.cp > 0 || save.hatched; document.body.classList.toggle('mine', has); $('#start').textContent = has ? '繼續' : '開始'; $('#again').hidden = !has; mark() }
 $('#again').innerHTML = ICON.again; menu.querySelectorAll<HTMLElement>('[data-i]').forEach((e) => { e.innerHTML = ICON[e.dataset.i!] }); const primed = prime()
-function begin(cp: number) { unhold(); if (started) return; if (!ready) return ask(() => begin(cp)); started = true; g.coach.learn('start'); const go = cp !== 0 || save.hatched; if (go) cross(); den.leave(); g.weather.set('clear', true); audio.unlock(); audio.play('tap', { vol: 0.6 }); title.classList.add('off'); g.input.reset(); if (!cp) { m.elapsed = 0; m.ranked = true } else { m.ranked = !save.done && cp === save.cp && save.el !== undefined; m.elapsed = m.ranked ? save.el! : 0 } void m.run(cp) }
-function hunt(s: Spec | null) { unhold(); if (started) return; if (!ready) return ask(() => hunt(s)); if (!s) { sync(); if (!save.h.cur) return home() } started = true; g.coach.learn('start'); den.leave(true); audio.unlock(); title.classList.add('off'); g.input.reset(); void full(() => { cross(); if (s) void hunts.start(s); else if (!hunts.resume()) home() }) }
+// 先讓按鈕變色並送出一格，再拆開離巢、切場和第一格任務。
+function afterPaint(id: number, work: () => void) {
+  const next = () => {
+    if (!started || id !== trip) return
+    if (portalPaused || document.hidden || g.paused) { requestAnimationFrame(next); return }
+    work()
+  }
+  requestAnimationFrame(next)
+}
+function begin(cp: number) {
+  unhold()
+  if (started) return
+  if (!ready) return ask(() => begin(cp))
+  started = true
+  const id = ++trip
+  const times: number[] = (window as any).__startMs = []
+  document.body.classList.add('want')
+  requestAnimationFrame(() => afterPaint(id, () => {
+    const t = performance.now()
+    g.coach.learn('start'); audio.unlock(); audio.play('tap', { vol: 0.6 })
+    const opening = cp === 0 && !save.hatched
+    den.leave(); title.classList.add('off')
+    document.body.classList.remove('want')
+    times.push(performance.now() - t)
+    afterPaint(id, () => {
+      const t = performance.now()
+      g.input.reset()
+      m.ranked = !cp || !save.done && cp === save.cp && save.el !== undefined
+      m.elapsed = cp && m.ranked ? save.el! : 0
+      void m.run(cp, opening)
+      times.push(performance.now() - t)
+    })
+  }))
+}
+function hunt(s: Spec | null, expected = save.h.cur?.runId) {
+  unhold()
+  if (started) return
+  if (!ready) return ask(() => hunt(s, expected))
+  if (!s) { sync(); if (!expected || save.h.cur?.runId !== expected) return home() }
+  started = true; g.coach.learn('start'); den.leave(true); audio.unlock(); title.classList.add('off'); g.input.reset()
+  void full(() => { cross(); if (s) void hunts.start(s, 0, undefined, expected ?? null); else if (!hunts.resume(expected)) home() })
+}
 /** 還有恐龍沒下載完就先亮腳印等一下；中途回巢就作罷 */
-async function full(f: () => void) { const w = g.arrive(), id = trip; if (w) { menu.classList.add('soon'); try { await w } catch (e) { console.error(e); if (id === trip) fail(); return } /* 等的時候回過巢：這一趟作廢，不能去搶新開的那一關 */ if (!started || id !== trip) return; menu.classList.remove('soon') } f() }
+async function full(f: () => void) {
+  const w = g.arrive(), id = trip
+  if (!w) return f()
+  menu.classList.add('soon')
+  let failed = false
+  try { await w } catch (e) { console.error(e); failed = true }
+  afterPaint(id, () => { menu.classList.remove('soon'); if (failed) fail(); else f() })
+}
 const fail = m.onFail = () => { home(); oops('載入失敗') }
-hunts.onDone = m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = hunt; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, Math.max(save.far ? 14 : 10, save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = CP_SHORT[i] ?? n; b.setAttribute('aria-label', n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
+hunts.onDone = reason => { home(); if (reason) oops(reason) }
+m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = hunt; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, Math.max(save.reunion ? 15 : save.far ? 14 : 10, save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = CP_SHORT[i] ?? n; const here = i === (nextTrek() ?? save.cp); if (here) { b.setAttribute('aria-current', 'step'); b.textContent = '▶ ' + b.textContent } b.setAttribute('aria-label', here ? n + '，目前位置' : n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
 function pause(on: boolean) { if (!started || g.paused === on || portalPaused && !on) return; unhold(); g.paused = on; menu.classList.toggle('on', on); g.coach.flash(null); audio.setPaused(on); g.input.reset(); if (on) { (document.querySelector('#vm') as HTMLInputElement).value = String(audio.vol.music); (document.querySelector('#vs') as HTMLInputElement).value = String(audio.vol.sfx); (document.querySelector('#vv') as HTMLInputElement).value = String(audio.vol.voice) } else { last = performance.now(); g.hud.peek() } }
 function openMap(on: boolean) { if (on) { if (!started || g.paused || !g.playing) return; g.paused = true; g.coach.learn('map'); g.coach.hand.hide(); audio.setPaused(true); g.input.reset(); audio.play('tap', { vol: 0.5 }); map.show() } else if (map.open) { map.hide(); g.paused = false; audio.setPaused(false); g.input.reset(); last = performance.now(); g.hud.peek() } }
 /** 首頁最該按的那一顆：第一次玩會有手指點著它 */
@@ -73,7 +122,7 @@ addEventListener('pointerdown', () => audio.unlock(), { passive: true }); let la
 /** 入口網站的選單、重看怎麼玩、直拿手機：外層假裝切到背景並送訊息。停住但不跳自己的暫停選單，回來直接接著玩；玩家自己按的暫停不幫忙恢復 */
 let held = false, portalPaused = false; const faked = () => FRAME && Object.prototype.hasOwnProperty.call(document, 'hidden')
 const portal = (on: boolean) => { portalPaused = on; unhold(); doze(on); if (on) { if (map.open) { map.hide(); g.paused = false } if (g.paused) return; held = g.paused = true; g.coach.flash(null); audio.setPaused(true); g.input.reset() } else if (held) { held = g.paused = false; if (!lost) audio.setPaused(false); g.input.reset(); last = performance.now() } }
-/* 另一個分頁也開著這一款：停在首頁的這一頁跟上那邊的進度 */ addEventListener('storage', (e) => { storageChanged(e); if ((e.key === SAVE || e.key === null) && ready && !started) { unhold(); if (sync()) { den.home(); label() } } })
+/* 另一個分頁也開著這一款：停在首頁的這一頁跟上那邊的進度 */ addEventListener('storage', (e) => { storageChanged(e); if ((e.key === SAVE || e.key === null || e.key === SAVE + '-b' || e.key === SAVE + '-daily') && ready && !started) { unhold(); if (sync()) { den.home(); label() } } })
 addEventListener('message', (e) => { if (FRAME && e.origin === location.origin && e.source === parent && e.data?.type === 'portal-pause') portal(!!e.data.paused) })
 document.addEventListener('visibilitychange', () => document.hidden ? faked() ? portal(true) : away() : back()); CapApp.addListener('pause', away).catch(() => {}); CapApp.addListener('resume', back).catch(() => {})
 /** Android 返回鍵 */ const onBack = () => { if (portalPaused) return; if (di >= 0) undemo(); else if (map.open) openMap(false); else if (started) pause(!menu.classList.contains('on')); /* 暫停時再按就回遊戲：要離開得按住回巢 */ else if (document.querySelector('#story.on')) document.querySelector('#story')!.classList.remove('on'); else if (den.view !== 'home') den.home(); else void CapApp.exitApp() }; CapApp.addListener('backButton', onBack).catch(() => {})
@@ -98,7 +147,7 @@ function frame(t: number) { requestAnimationFrame(frame); if (!ready || manual |
 let first: HTMLCanvasElement | null = null
 function snap() { const w = 128, h = Math.round(w * innerHeight / innerWidth); first = document.createElement('canvas'); first.width = w; first.height = h; first.getContext('2d')!.drawImage($('#c') as HTMLCanvasElement, 0, 0, w, h) }
 function keep() { try { if (first && !manual) localStorage.setItem('rex-rising-bg', first.toDataURL('image/webp', 0.5)) } catch { /* 存不下就用內建那張 */ } first = null }
-label(); den.draw(); const T0 = performance.now(); g.load((f) => { beat(); [...bar.children].forEach((e, i) => e.classList.toggle('on', f >= (i + 0.5) / 9)) }, manual ? undefined : den.open ? ['rex_adult', 'rex_baby', 'rex_juv'] : save.cp > 2 ? ['rex_adult', 'rex_juv', 'rex_baby'] : ['rex_adult', 'rex_baby']).then(() => { const t = performance.now(); map.bake(); lap('地圖'); (window as any).__mapMs = Math.round(performance.now() - t); ready = true; den.home(); lap('首頁'); g.update(1 / 60); g.render(); if (den.open || save.hatched) snap(); lap('第一格'); label(); document.body.classList.add('ready'); $('#oops').hidden = true; primed(); last = performance.now(); (window as any).__loadMs = Math.round(last - T0); if (want) { const f = want; want = null; f() } document.body.classList.remove('want'); void g.rest(); setTimeout(keep, 2500) }).catch((e) => { console.error(e); document.body.classList.remove('want'); oops('點此重試', true) })
+label(); den.draw(); const T0 = performance.now(); g.load((f) => { beat(); [...bar.children].forEach((e, i) => e.classList.toggle('on', f >= (i + 0.5) / 9)) }, manual ? undefined : den.open ? ['rex_adult', 'rex_baby', 'rex_juv'] : save.cp > 2 ? ['rex_adult', 'rex_juv', 'rex_baby'] : ['rex_adult', 'rex_baby']).then(() => { const t = performance.now(); map.bake(); lap('地圖'); (window as any).__mapMs = Math.round(performance.now() - t); ready = true; den.home(); lap('首頁'); g.update(1 / 60); g.render(); if (den.open || save.hatched) snap(); lap('第一格'); label(); document.body.classList.add('ready'); $('#oops').hidden = true; primed(); last = performance.now(); (window as any).__loadMs = Math.round(last - T0); document.body.classList.remove('want'); if (want) { const f = want; want = null; f() } void g.rest(); setTimeout(keep, 2500) }).catch((e) => { console.error(e); document.body.classList.remove('want'); oops('點此重試', true) })
 // 系統回收顯示資源時，天空與遠樹的烘焙圖會不見：先停下來（看不到畫面不能繼續挨打），拿回來就重新載入，進度已存檔
 $('#c').addEventListener('webglcontextlost', () => { lost = true; g.input.reset(); audio.setPaused(true) })
 $('#c').addEventListener('webglcontextrestored', () => location.reload())
@@ -108,7 +157,7 @@ requestAnimationFrame(frame)
 ;(window as any).__game = { cps: CP_NAMES.length, get g() { simulate(); return g }, get m() { simulate(); return m }, get audio() { simulate(); return audio }, get save() { simulate(); return save }, get den() { simulate(); return den }, get hunts() { simulate(); return hunts }, get map() { simulate(); return map },
   get pace() { const { lv, half, eco, off, target, res } = pace; return Object.freeze({ lv, half, eco, off, target, res }) },
   openMap(on: boolean) { simulate(); openMap(on) }, daily, today() { simulate(); return today() }, free, get AREAS() { simulate(); return AREAS },
-  hunt(s: Spec, seg = 0) { simulate(); started = true; den.leave(true); title.classList.add('off'); g.input.reset(); void full(() => void hunts.start(s, seg)) }, get ready() { return ready }, jump(cp: number) { simulate(); started = true; hunts.stop(); den.leave(); title.classList.add('off'); g.input.reset(); void full(() => void m.run(cp)) }, step(s: number, dt = 1 / 30) { simulate(); for (let t = 0; t < s; t += dt) g.update(dt); g.render() }, async run(s: number, dt = 1 / 30, f?: () => void) { simulate(); for (let t = 0; t < s; t += dt) { f?.(); g.update(dt); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() } g.render() }, set(k: Record<string, any>) { simulate(); Object.assign(g, k) }, pause(on: boolean) { simulate(); pause(on) }, home() { simulate(); home() }, begin(cp: number) { simulate(); begin(cp) }, onBack() { simulate(); onBack() },
+  hunt(s: Spec, seg = 0) { simulate(); trip++; document.body.classList.remove('want'); started = true; den.leave(true); title.classList.add('off'); g.input.reset(); void full(() => void hunts.start(s, seg)) }, get ready() { return ready }, jump(cp: number) { simulate(); trip++; document.body.classList.remove('want'); started = true; hunts.stop(); den.leave(); title.classList.add('off'); g.input.reset(); void full(() => void m.run(cp)) }, step(s: number, dt = 1 / 30) { simulate(); for (let t = 0; t < s; t += dt) g.update(dt); g.render() }, async run(s: number, dt = 1 / 30, f?: () => void) { simulate(); for (let t = 0; t < s; t += dt) { f?.(); g.update(dt); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() } g.render() }, set(k: Record<string, any>) { simulate(); Object.assign(g, k) }, pause(on: boolean) { simulate(); pause(on) }, home() { simulate(); home() }, begin(cp: number) { simulate(); begin(cp) }, onBack() { simulate(); onBack() },
   /** 三角形明細（除錯） */
   tris() { const o: [string, number][] = []; g.scene.traverseVisible((x: any) => { if (!x.isMesh) return; const t = (x.geometry.index ? x.geometry.index.count : x.geometry.attributes.position.count) / 3 * (x.isInstancedMesh ? x.count : x.geometry.instanceCount ?? 1); if (t > 1500) o.push([`${x.name || x.parent?.name || x.type}${x.castShadow ? '*' : ''} n${x.isInstancedMesh ? x.count : x.geometry.instanceCount ?? 1}`, Math.round(t)]) }); return o.sort((a, b) => b[1] - a[1]).slice(0, 22).map((v) => v.join(':')).join(' | ') },
   stats() { let tex = 0; const seen = new Set<any>(); g.scene.traverse((o: any) => { for (const mt of [o.material].flat().filter(Boolean)) for (const v of [...Object.values(mt), ...Object.values(mt.uniforms ?? {}).map((u: any) => u?.value)] as any[]) if (v?.isTexture && !seen.has(v)) { seen.add(v); const i = v.image; if (v.isCompressedTexture) { tex += v.userData.bytes ?? 0; continue } if (i) tex += (i.width ?? 0) * (i.height ?? 0) * (i.depth ?? 1) * 4 * (v.generateMipmaps ? 1.33 : 1) } }); return { ...g.frame, fps: Math.round(fps), quality: g.quality, res: pace.res, half: pace.half, texMB: +(tex / 1048576).toFixed(1), geos: g.r.info.memory.geometries, texs: g.r.info.memory.textures, actors: g.actors.length, cp: m.cp, stage: g.stage, hp: g.hp } } }
