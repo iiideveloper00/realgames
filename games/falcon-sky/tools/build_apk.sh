@@ -11,3 +11,4 @@ python tools/patch_android.py
 mkdir -p "$R/.tmp" release; T="$(cygpath -w "$R/.tmp")"; export TMP="$T" TEMP="$T" JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=$T -Djava.io.tmpdir=$T"
 cd android && ./gradlew assembleDebug --no-daemon -q
 cp app/build/outputs/apk/debug/app-debug.apk "$R/release/falcon-sky-debug.apk"; ls -la "$R/release"
+cd "$R" && python tools/check_apk.py   # 網頁逐檔相同、簽章和版本能直接蓋上玩家手上那一版

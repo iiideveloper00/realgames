@@ -1,2 +1,2 @@
-import { plant, ranges, unpack, type World } from './height'
-onmessage = async (e: MessageEvent<[ArrayBuffer, World]>) => { const H = await unpack(e.data[0]), F = plant(H, e.data[1]), [a, b] = ranges(H); postMessage([H, F, a, b], { transfer: [H.buffer, F.buffer, a.buffer, b.buffer] }) }
+import { survey } from './trees'
+onmessage = async (e: MessageEvent<Parameters<typeof survey>>) => { const v = await survey(...e.data); postMessage(v, { transfer: Object.values(v).map(a => a.buffer) }) }

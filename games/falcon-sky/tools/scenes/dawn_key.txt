@@ -1,0 +1,2 @@
+### _dk
+await g.stage.more(); g.start(11); while (g.sim.mi !== 11 || g.sim.phase !== 'fly' || g.stage.dimTo > 0) await wait(100); const S = g.stage, C = S.city, R = [], s = t => R.push([t, C.key, C.next.key, +S.turn.toFixed(2), C.uni.tCast.value === C.tex]); s('夜'); S.sunrise(); for (let i = 0; i < 9; i++) { await wait(900); s(i) } return JSON.stringify(R)

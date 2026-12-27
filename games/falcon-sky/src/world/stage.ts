@@ -1,17 +1,26 @@
 import * as THREE from 'three'
-import { clamp, damp, lerp, noise2, smooth, wrapPi } from '../core/math'
-import { G, MOODS, Mood, SeasonK, applyMood, current, installAtmos, season, setSeason } from './atmos'
-import { painted, prepaint } from '../birds/coat'
+import { VIEW } from '../core/view'
+import { clamp, damp, lerp, noise2, smooth, wrapPi, hyp } from '../core/math'
+import { sunDirOf, turnMood, G, MOODS, Mood, SeasonK, applyMood, current, installAtmos, skyLight, season, setSeason } from './atmos'
+import { feathersReady, nestTex, painted, wearCoats } from '../birds/coat'
+import { loadBaked } from '../core/baked'
+import { initKtx, loadPack, setup, stack } from '../core/ktx'
 import type { BirdKind } from '../birds/species'
-import { TerrainMesh, bakeMaps, bakeSun, forestAt, heightAt, loadArray, loadTerrain, surfaceAt, tick, world } from './terrain'
+import { TerrainMesh, bakeMaps, bakeSun, fetchPlace, landed, place, rebakeMaps, setPlace, forestAt, groundMat, fieldTex, heightAt, loadTerrain, noiseData, prebake, surfaceAt, tick, world } from './terrain'
 import { roofAt } from './trees'
-import { Clouds, makeNoiseTex, makeRiver, makeSea, makeSky } from './skysea'
+import { Clouds, cloudMat, makeNoiseTex, makeRiver, makeSea, makeSky, riverMat } from './skysea'
 import { placeThermals, thermals } from './wind'
-import { Forest } from './forest'
+import { City } from './city'
+import { LAMP, POSTS, makeProps } from './props'
+import { Updraft } from './updraft'
+import { BEAM, inCity, wallAt } from './towers'
+import { HOMES, type Spot } from '../game/missions'
+import { Forest, prebakeTrees, treeMats } from './forest'
 import { Breeze, Particles, Post, Wake, makeRain, makeSnow } from './fx'
-import { Plumes, makeNest, rockMaterial, scatterRocks } from './nest'
+import { Plumes, makeNest, rockMaterial, scatterRocks, type Rocks } from './nest'
 import { Chick, chickKit, eggs, fluffOn } from './chick'
 import { Beasts } from './beasts'
+import { Reeds, Turf, reedMat, turfMat } from './turf'
 import { frame, slice, type Job } from '../core/slice'
 import { Bird, restPose } from '../birds/bird'
 import { Crowd, Swarm, orient } from '../birds/crowd'
@@ -25,7 +34,7 @@ const V3 = THREE.Vector3
 export interface Tier { pr: number; msaa: number; lod: number; near: number; far: number; shadow: number; taps: number; rain: number }
 export const TIERS: Tier[] = [
   { pr: 1, msaa: 0, lod: .62, near: 48, far: 800, shadow: 512, taps: 5, rain: 600 },
-  { pr: 1.35, msaa: 2, lod: .82, near: 78, far: 1200, shadow: 1024, taps: 7, rain: 1100 },
+  { pr: 1.35, msaa: 2, lod: .71, near: 78, far: 1200, shadow: 1024, taps: 7, rain: 1100 },
   { pr: 1.75, msaa: 4, lod: .88, near: 90, far: 1600, shadow: 2048, taps: 10, rain: 1500 },
 ]
 /** 晴天時整體提亮、翅膀上緣陽光亮邊的強度 */ export const RIM = { lit: .15, edge: .24, /** 往下看海面上的金鵰要多亮 */ gold: 5, /** 風雨裡暗岩壁前的亮邊 */ storm: 3, /** 翼尖氣流 */ wake: .75, /** 岩壁前壓暗 */ dim: .72 }
@@ -34,15 +43,16 @@ export type View = 'title' | 'chase' | 'nest' | 'outro'
 /** 畫面這一側的全部東西：載入、場景、鏡頭、鳥的姿勢。只讀取遊戲邏輯，不改它 */
 export class Stage {
   r: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(52, 2, .35, 17000); post!: Post; tier = 1
-  terrain!: TerrainMesh; sea!: THREE.Mesh; river!: THREE.Mesh; sky!: THREE.Mesh; clouds!: Clouds; forest!: Forest; nest!: THREE.Group; parts!: Particles; rain!: ReturnType<typeof makeRain>; snow!: ReturnType<typeof makeSnow>
+  terrain!: TerrainMesh; turf!: Turf; reeds!: Reeds; sea!: THREE.Mesh; river!: THREE.Mesh; sky!: THREE.Mesh; clouds!: Clouds; forest!: Forest; nest!: THREE.Group; parts!: Particles; rain!: ReturnType<typeof makeRain>; snow!: ReturnType<typeof makeSnow>
   falcon!: Bird; eagle!: Bird; juv!: Bird; mate!: Bird; prey!: Record<Kind, Crowd>; mates!: Crowd; swarm!: Swarm; crows!: Crowd; gulls!: Crowd; juvs!: Crowd
-  sun = new THREE.DirectionalLight(0xffffff, 1); private pm!: THREE.PMREMGenerator; private env: THREE.WebGLRenderTarget | null = null; private envScene = new THREE.Scene()
-  rocks: ReturnType<typeof scatterRocks> = []
+  sun = new THREE.DirectionalLight(0xffffff, 1); private lit = false
+  rocks: Rocks[] = []
   beasts = new Beasts()
   chicks: Chick[] = []; private kidsN: Bird[] = []; private fluff: THREE.Object3D[] = []; private eggs!: THREE.Mesh
+  /** 畫面三角形快超過預算時縮多少（0～1，真的到 29.6 萬才用到 1.5）：先縮地形的細緻範圍，再縮近樹的範圍。飛行和巢邊各記各的，離開巢邊時森林馬上是完整的 */ private fit = [0, 1]
   t = 0; view: View = 'title'; shake = 0; punch = 0; flash = 0; dim = 0; dimTo = 0; aim = new V3(); fovAdd = 0; stats = { calls: 0, tris: 0 }
   private camDir = new V3(0, 0, 1); private camP = new V3(); private camUp = new V3(0, 1, 0); private D = 2.7; private roll = 0; private camQ = new THREE.Quaternion(); private snap = true; private look = new V3(); private leafT = 0; private boom = 0; private hugK = 0
-  breeze = new Breeze(); wake = new Wake()
+  breeze = new Breeze(); wake = new Wake(); city: City | null = null; props: THREE.Mesh | null = null; updraft = new Updraft(); /** 南方：停在哪個落腳處 */ spot: Spot = HOMES.light
   private show = { p: new V3(), v: new V3(0, 0, 12), bank: 0, phase: 0, flap: 0, t: 0, k: 0 }
   constructor(canvas: HTMLCanvasElement) {
     installAtmos(); applyMood(MOODS.day)
@@ -50,47 +60,71 @@ export class Stage {
     this.r.debug.checkShaderErrors = location.hash === '#check'   // 逐支查錯會讓載入變慢，只在測試時開
     this.r.toneMapping = THREE.NoToneMapping; this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.scene.fog = new THREE.Fog(0) as any
   }
-  async load(tier: number, step: (k: number, t: string) => void) {
-    this.tier = tier; const r = this.r, S = this.scene, T = TIERS[tier]; prepaint()
-    step(.05, '展開地形'); await loadTerrain(t => step(t === '展開地形' ? .1 : .3, t)); placeThermals(); G.tNoise.value = makeNoiseTex(); bakeMaps(r); bakeSun(r, G.uSunDir.value)
-    const TL = new THREE.TextureLoader(), tex = (n: string, rep = false) => TL.loadAsync(`./tex/${n}.webp`).then(t => { t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t })
-    step(.4, '鋪上岩石與草地'); const NM = ['rock', 'grass', 'canopy', 'scree', 'shingle', 'rock2'], sz = tier === 0 ? 512 : 1024
-    const [alb, det, wn, spr, lea, cl] = await Promise.all([loadArray(NM.map(n => `./tex/${n}.webp`), sz, r), loadArray(NM.map(n => `./tex/${n}_n.webp`), tier === 0 ? 256 : 512, r), tex('water_n', true), tex('spruce'), tex('leaves'), tex('clouds')])
-    G.tWaterN.value = wn; step(.6, '種下整片森林'); await tick()
-    this.terrain = new TerrainMesh({ albedo: alb, detail: det }); this.sea = makeSea(tier); this.river = makeRiver(); this.sky = makeSky(); this.clouds = new Clouds(cl, thermals); S.add(this.terrain.mesh, this.sea, this.river, this.sky, this.clouds.mesh)
-    this.forest = new Forest(r, { spruce: spr, leaves: lea, rock: spr }); S.add(this.forest.group)
-    step(.72, '堆起海崖'); await tick(); const rm = rockMaterial(alb, det); this.rocks = scatterRocks(rm, 1300); S.add(...this.rocks); this.nest = makeNest(rm); this.nest.position.set(world.nest[0], world.nest[1] + .13, world.nest[2]); S.add(this.nest)
-    step(.8, '梳理羽毛'); await tick(); await painted('falcon'); this.falcon = new Bird(spec('falcon')); this.falcon.mesh.castShadow = this.falcon.mesh.receiveShadow = true; S.add(this.falcon.mesh); await painted('gull')
-    this.gulls = new Crowd(spec('gull'), 26, { dihedral: .05, amp: .5 }); this.parts = new Particles(); this.rain = makeRain(T.rain); this.snow = makeSnow(T.rain * .7 | 0); S.add(this.wake.mesh, this.beasts.group, this.gulls.mesh, this.parts.mesh, this.rain.mesh, this.snow.mesh, this.breeze.mesh); this.sun.castShadow = true; S.add(this.sun, this.sun.target)
-    this.pm = new THREE.PMREMGenerator(r); this.envScene.add(makeSky()); this.post = new Post(r, T.msaa); this.setTier(tier); this.mood('day'); step(.96, '起風了'); await tick(); await this.compile(S); this.warmup()
+  /** 載入：最慢的著色器一開始就交給背景編譯，同時在背景解高度圖和貼圖；主執行緒的工作切成小段，首頁的按鈕隨時按得動 */
+  async load(tier: number, step: (k: number, t: string) => void, mood: string, sea0: SeasonK, first = 0) {
+    this.tier = tier; const r = this.r, S = this.scene, T = TIERS[tier], mark = (k: number, t: string) => { performance.mark(t); step(k, t) }, go = <X>(g: Job<X>) => slice(g, () => 16)
+    for (const e of ['EXT_texture_filter_anisotropic', 'OES_texture_half_float_linear', 'OES_texture_float_linear', 'EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'WEBGL_multisampled_render_to_texture']) r.extensions.has(e)   // 先問好：著色器排進去之後再問會被卡住
+    initKtx(r); const ground = loadPack('./tex/ground.bin'), core = loadPack('./tex/core.bin'), kit = loadBaked('./data/mesh0.bin'), land = loadTerrain(t => mark(t === '展開地形' ? .1 : .3, t), first); mark(.05, '開始'); await tick()
+    S.updateMatrixWorld = f => { for (const o of S.children) if (o.visible) o.updateMatrixWorld(f) };   // 藏起來的整棵都不用算；一出現，同一格畫之前就會補上
+    this.sun.castShadow = true; S.add(this.sun, this.sun.target); setSeason(sea0); applyMood(MOODS[mood], 1); this.post = new Post(r, T.msaa); this.sea = makeSea(tier); this.sky = makeSky(); S.add(this.sea, this.sky); await tick()
+    const g = new THREE.PlaneGeometry(1, 1), early = new THREE.Group(), bakes = prebake(r), rock = new THREE.InstancedMesh(g, rockMaterial(null, null), 1); early.add(...[groundMat(), turfMat(), reedMat(), cloudMat(), riverMat(), ...treeMats(), rockMaterial(null, null)].map(m => new THREE.Mesh(g, m)), rock, this.sea.clone(), this.sky.clone()); const shaders = this.compile(early), shots = prebakeTrees(r); mark(.15, '著色器送編'); await tick()
+    await land; placeThermals(); G.tNoise.value = makeNoiseTex(noiseData); await bakes; mark(.35, '烘山影'); bakeMaps(r); await tick(); this.mood(mood, sea0); await tick()
+    mark(.45, '種下整片森林'); const CL = await core, [spr, lea, cl, wn] = [setup(CL[0], 2), setup(CL[1], 2), setup(CL[2], 1), setup(CL[3], 2, true)]; wearCoats(['falcon', 'gull', 'pigeon'], CL.slice(4)); G.tWaterN.value = wn
+    await shots; await kit; this.forest = new Forest(r, { spruce: spr, leaves: lea, rock: spr }); S.add(this.forest.group); this.clouds = new Clouds(cl, thermals); S.add(this.clouds.mesh); if (!place) { this.river = makeRiver(); S.add(this.river) } mark(.55, '梳理羽毛'); await tick()
+    this.falcon = await go(Bird.make(spec('falcon'))); this.falcon.mesh.castShadow = this.falcon.mesh.receiveShadow = true; S.add(this.falcon.mesh)
+    this.gulls = await go(Crowd.make(spec('gull'), 26, { dihedral: .05, amp: .5 })); this.parts = new Particles(); this.rain = makeRain(T.rain); this.snow = makeSnow(T.rain * .7 | 0); this.swarm = new Swarm(1900); S.add(this.swarm.mesh, this.wake.mesh, this.beasts.group, this.gulls.mesh, this.parts.mesh, this.rain.mesh, this.snow.mesh, this.breeze.mesh); mark(.7, '堆起海崖'); await tick()
+    const GL = await ground, alb = stack(GL.slice(0, 6), 2), det = stack(GL.slice(6), 2), rm = this.rockM = rockMaterial(alb, det); this.terrain = new TerrainMesh({ albedo: alb, detail: det }); S.add(this.terrain.mesh); this.turf = new Turf(fieldTex()[0], fieldTex()[1]); this.reeds = new Reeds(fieldTex()[0]); S.add(this.reeds.mesh); S.add(this.turf.mesh); await tick()
+    this.rocks = this.rockSets[place] = await go(scatterRocks(rm)); S.add(...this.rocks); this.nest = await go(makeNest(rm)); this.nest.position.set(world.nest[0], world.nest[1] + .13, world.nest[2]); S.add(this.nest); S.add(this.updraft.group); if (place) { await this.build(); this.dress() }
+    this.setTier(tier); mark(.85, '起風了'); await tick(); await shaders; await this.compile(S); mark(.95, '暖機'); this.warmup(); mark(.99, '好了')
   }
+  private rockM!: THREE.Material; private rockSets: Rocks[][] = []; private built: Promise<void> | null = null
+  /** 南方才有的東西：城市、燈塔、木樁。只做一次，之後留著 */
+  /** 只做一次；做到一半斷線就把結果清掉，下次再要才會重來 */
+  private once(k: 'built' | 'rest' | 'firstJob' | 'kinJob', f: () => Promise<void>) { return this[k] ??= f().catch(e => { this[k] = null; throw e }) }
+  private build() { return this.once('built', async () => { await frame(); this.city = new City(); this.city.group.visible = false; this.props = makeProps(); this.props.visible = false; this.scene.add(this.city.group, this.props); await this.warm(this.city.group, this.props) }) }
+  /** 先在背景把另一個世界準備好，換過去時就不用等 */
+  async prep(k: number) { if (landed(k) && (!k || this.city)) return; await fetchPlace(k); if (k) await this.build() }
+  /** 換到另一個世界（畫面是暗的時候做）：同一組貼圖換內容，兩邊的石頭和樹各留一份 */
+  async goto(k: number) {
+    if (k === place) return; await this.prep(k); setPlace(k); placeThermals(); rebakeMaps(this.r); this.terrain.ranges(); await frame()
+    for (const q of this.rocks) q.visible = false; if (!this.rockSets[k]) { this.rockSets[k] = await slice(scatterRocks(this.rockM), () => 40); this.scene.add(...this.rockSets[k]) } this.rocks = this.rockSets[k]; for (const q of this.rocks) q.visible = true
+    if (!k) { if (!this.river) { this.river = makeRiver(); this.scene.add(this.river) } this.nest.position.set(world.nest[0], world.nest[1] + .13, world.nest[2]) }
+    this.clouds.move(thermals); this.lit = false; this.dress(); this.forest.update(this.cam, true); this.snap = true
+  }
+  /** 哪個世界就擺出哪個世界的東西 */
+  private dress() { const s = place === 1; if (this.river) this.river.visible = !s; if (this.city) this.city.group.visible = s; if (this.props) this.props.visible = s; (this.sea.material as any).uniforms.uCalm.value = s ? 1 : 0; this.updraft.off() }
   /** 巢裡的一家做好了沒 */ brood = false; private kinJob: Promise<void> | null = null; private firstJob: Promise<void> | null = null; private plumes = new Plumes()
   /** 首頁停在巢邊：孩子多大（look）、這個階段走了多少（k）；null＝還沒帶過獵物回家，首頁是飛行 */ home: { look: number; k: number } | null = null; /** 這一眼只看孩子，自己還在外面 */ away = false
-  /** 鏡頭現在是不是在巢邊 */ get atNest() { return this.view === 'nest' || this.view === 'title' && !!this.home && this.brood }
+  /** 鏡頭現在是不是在巢邊 */ get atNest() { return this.view === 'nest' || !place && this.view === 'title' && !!this.home && this.brood }
   setHome(h: { look: number; k: number } | null) { this.home = h; if (h) { this.setNest(h.look, false); this.snap = true } }
   /** 其他的鳥都做好了沒 */ full = false; /** 有人在等，不要慢慢來 */ hurry = false; private rest: Promise<void> | null = null
   /** 首頁和第一章用不到的鳥：首頁出現後才在背景一種一種做，要用到的章節先等它 */
-  more() { return this.rest ??= this.others() }
+  more() { return this.once('rest', () => this.others()) }
   /** 第一章一開始就要看到的那隻鴿子 */
-  first() { return this.firstJob ??= this.crowd('pigeon', 32, { dihedral: .16, amp: .95 }).then(c => { this.prey = { pigeon: c } as typeof this.prey }) }
+  first() { return this.once('firstJob', () => this.crowd('pigeon', 32, { dihedral: .16, amp: .95 }).then(c => { this.prey = { pigeon: c } as typeof this.prey })) }
   /** 巢裡的一家：去過巢的人一開頁就先做這些 */
-  kin() { return this.kinJob ??= this.nestling() }
+  kin() { return this.once('kinJob', () => this.nestling()) }
   /** 帶回來的羽毛 */
-  async feathers(L: { kind: BirdKind; cell: number }[]) { await Promise.all(L.map(f => painted(f.kind))); this.plumes.set(L) }
+  async feathers(L: { kind: BirdKind; cell: number }[]) { if (L.length) await feathersReady(); this.plumes.set(L) }
   private lim = () => this.hurry ? 40 : this.view === 'title' ? 7 : 3
-  private async bird(k: BirdKind) { await painted(k); const b = await slice(Bird.make(spec(k)), this.lim); b.mesh.castShadow = false; b.mesh.visible = false; this.scene.add(b.mesh); await this.warm(b.mesh); return b }
-  private async crowd(k: BirdKind, n: number, o: { dihedral: number; amp: number }) { const at = this.nest.position; await painted(k); const c = await slice(Crowd.make(spec(k), n, o), this.lim); c.mesh.visible = false; this.scene.add(c.mesh); c.begin(); c.add(at, qT.identity(), 0); c.add(tmp.copy(at).setX(at.x + 400), qT, 0); c.end(); await this.warm(c.mesh); c.begin(); c.end(); c.mesh.visible = true; return c }
+  private kit1: Promise<void> | null = null; /** 首頁和第一章用不到的模型 */ private models() { return this.kit1 ??= loadBaked('./data/mesh1.bin').catch(e => { this.kit1 = null; throw e }) }
+  private async bird(k: BirdKind) { await Promise.all([painted(k), this.models()]); const b = await slice(Bird.make(spec(k)), this.lim); b.mesh.castShadow = false; b.mesh.visible = false; this.scene.add(b.mesh); await this.warm(b.mesh); return b }
+  private async crowd(k: BirdKind, n: number, o: { dihedral: number; amp: number }) { const at = this.nest.position; await painted(k); if (k !== 'pigeon') await this.models(); const c = await slice(Crowd.make(spec(k), n, o), this.lim); c.mesh.visible = false; this.scene.add(c.mesh); c.begin(); c.add(at, qT.identity(), 0); c.add(tmp.copy(at).setX(at.x + 400), qT, 0); c.end(); await this.warm(c.mesh); c.begin(); c.end(); c.mesh.visible = true; return c }
   private async nestling() {
-    this.juv = await this.bird('juvenile'); this.mate = await this.bird('falcon'); await slice(this.buildNestBirds(), this.lim)
+    this.juv = (await this.bird('juvenile')).thin(8); this.mate = (await this.bird('falcon')).thin(8); await slice(this.buildNestBirds(), this.lim)
     for (const o of [this.eggs, this.plumes.mesh, ...this.chicks.map(c => c.g)]) await this.warm(o); for (const b of this.kidsN) await this.warm(b.mesh)
     this.eggs.position.set(0, 0, 0); this.nest.add(this.eggs, this.plumes.mesh, ...this.chicks.map(c => c.g)); this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false; this.brood = true
   }
+  /** 正在飛就先等著：別章的鳥等回到巢邊、暫停或首頁再做，有章節在等就不等 */
+  private async calm() { while (this.view === 'chase' && !this.hurry && !this.idle) await new Promise(r => setTimeout(r, 250)) }
+  /** 暫停或開著面板，畫面沒有在動 */ idle = false
   private async others() {
     // 切成小段：首頁每格最多 7 毫秒、已經在飛只用 3 毫秒；有章節在等（畫面是暗的）就一口氣做完
-    const S = this.scene, at = this.nest.position; await this.first(); await this.kin()
-    Object.assign(this.prey, { duck: await this.crowd('duck', 16, { dihedral: .06, amp: .75 }), snipe: await this.crowd('snipe', 10, { dihedral: .02, amp: .85 }), starling: await this.crowd('starling', 52, { dihedral: .08, amp: .8 }) })
-    this.juvs = await this.crowd('juvenile', 3, { dihedral: .08, amp: .6 }); this.mates = await this.crowd('falcon', 2, { dihedral: .06, amp: .6 }); this.eagle = await this.bird('eagle'); this.crows = await this.crowd('crow', 8, { dihedral: .08, amp: .6 })
-    await frame(); const sw = new Swarm(1900); sw.update(1, new Float32Array([at.x, at.y, at.z]), new Float32Array([0, 0, 1]), at, 0, () => false); sw.mesh.visible = false; S.add(sw.mesh); await this.warm(sw.mesh); sw.off(); this.swarm = sw; this.full = true
+    await this.first(); await this.kin()
+    const P = this.prey, C = async (k: BirdKind, n: number, dihedral: number, amp: number) => { await this.calm(); return this.crowd(k, n, { dihedral, amp }) }
+    P.duck ??= await C('duck', 16, .06, .75); P.snipe ??= await C('snipe', 10, .02, .85); P.starling ??= await C('starling', 52, .08, .8)
+    this.juvs ??= await C('juvenile', 3, .08, .6); this.mates ??= await C('falcon', 40, .06, .6); await this.calm(); this.eagle ??= await this.bird('eagle'); this.crows ??= await C('crow', 8, .08, .6)
+    this.full = true
   }
   /** 著色器在背景編譯，不卡畫面 */
   private async compile(o: THREE.Object3D) { const r = this.r, a = r.getRenderTarget(); r.setRenderTarget(this.post.rt); const p = r.compileAsync(o, this.cam, this.scene); r.setRenderTarget(a); await p }
@@ -105,31 +139,37 @@ export class Stage {
   private warmup() {
     const S = this.scene, cam = this.cam, L: [THREE.Object3D, boolean, boolean][] = [], C = [this.gulls], p = new V3()
     cam.position.set(world.nest[0] - 9, world.nest[1] + 6, world.nest[2] - 9); cam.lookAt(this.nest.position); cam.updateMatrixWorld(); this.terrain.update(cam); this.forest.update(cam, true); for (const k of this.rocks) k.pick(cam, 800); this.sun.position.copy(cam.position); this.sun.target.position.copy(this.nest.position); this.sun.target.updateMatrixWorld()
-    p.copy(this.nest.position); p.y += 1; Crowd.eye.copy(cam.position); tmp.copy(p).addScaledVector(cam.getWorldDirection(tmp2), 150); for (const c of C) { c.begin(); c.add(p, qT.identity(), 0); c.add(tmp, qT, 0); c.end() } this.beasts.prime(p)
+    p.copy(this.nest.position); p.y += 1; Crowd.eye.copy(cam.position); tmp.copy(p).addScaledVector(cam.getWorldDirection(tmp2), 150); for (const c of C) { c.begin(); c.add(p, qT.identity(), 0); c.add(tmp, qT, 0); c.end() } this.beasts.prime(p); this.swarm.update(1, new Float32Array([tmp.x, tmp.y, tmp.z]), new Float32Array([0, 0, 1]), cam.position, 0, () => false)
     for (let k = 0; k < 4; k++) this.parts.emit(k, p, ZERO, 1, .1, .1, .1); this.parts.update(.001, 0, cam.position, cam.getWorldDirection(tmp2), 0); this.rain.update(0, ZERO, 1); this.snow.update(0, ZERO, 1, 400); this.breeze.mesh.visible = this.wake.mesh.visible = true
     S.traverse(o => { L.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false }); this.post.render(S, cam); for (const [o, v, f] of L) { o.visible = v; o.frustumCulled = f }
-    for (const c of C) { c.begin(); c.end() } this.beasts.off(); this.parts.update(9, 0, cam.position, tmp2, 0); this.wake.off(); this.rain.update(0, ZERO, 0); this.snow.update(0, ZERO, 0, 400); this.breeze.off(); this.snap = true
+    for (const c of C) { c.begin(); c.end() } this.beasts.off(); this.swarm.off(); this.parts.update(9, 0, cam.position, tmp2, 0); this.wake.off(); this.rain.update(0, ZERO, 0); this.snow.update(0, ZERO, 0, 400); this.breeze.off(); this.snap = true
   }
   /** 巢裡的一家：蛋、絨毛雛鳥、換羽中的幼鳥、快離巢的幼鳥，全部是立體模型 */
   private *buildNestBirds(): Job<void> {
-    const k = yield* chickKit(), q = yield* fluffOn(this.juv, k), sg = new THREE.SphereGeometry(1, 12, 8), sm = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })   // 陰影替身：看不見、只投影，省掉整隻鳥再畫一遍
+    const k = yield* chickKit(nestTex[0]), q = yield* fluffOn(this.juv), sg = new THREE.SphereGeometry(1, 12, 8), sm = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })   // 陰影替身：看不見、只投影，省掉整隻鳥再畫一遍
     const proxy = (o: THREE.Object3D, L: number[][]) => { for (const [y, z, rx, ry, rz] of L) { const m = new THREE.Mesh(sg, sm); m.position.set(0, y, z); m.scale.set(rx, ry, rz); m.castShadow = true; o.add(m) } }
-    this.eggs = yield* eggs(); const put = (o: THREE.Object3D) => { o.visible = false; o.position.copy(this.nest.position); this.scene.add(o) }; put(this.eggs); yield   // 先放在場景裡暖好，再搬進巢
+    this.eggs = yield* eggs(nestTex[1]); const put = (o: THREE.Object3D) => { o.visible = false; o.position.copy(this.nest.position); this.scene.add(o) }; put(this.eggs); yield   // 先放在場景裡暖好，再搬進巢
     for (let i = 0; i < 3; i++) {
       const c = new Chick(k); proxy(c.g, [[.062, -.004, .064, .062, .064], [.17, .024, .034, .034, .038]]); this.chicks.push(c); put(c.g); yield
-      const b = new Bird(this.juv.sp, 0, undefined, this.juv); b.mesh.visible = false; b.mesh.receiveShadow = true; b.mesh.castShadow = false; proxy(b.mesh, [[0, .02, .052, .050, .14], [.004, -.20, .034, .010, .14], [.03, .135, .028, .030, .034]]); this.kidsN.push(b); this.scene.add(b.mesh); this.fluff.push(b.attach(q, k.mat)); yield
+      const b = new Bird(this.juv.sp, 0, undefined, this.juv).slim(); b.mesh.visible = false; b.mesh.receiveShadow = true; b.mesh.castShadow = false; proxy(b.mesh, [[0, .02, .052, .050, .14], [.004, -.20, .034, .010, .14], [.03, .135, .028, .030, .034]]); this.kidsN.push(b); this.scene.add(b.mesh); this.fluff.push(b.attach(q, k.mat)); yield
     }
   }
-  setTier(k: number) {
-    this.tier = k; const T = TIERS[k]; this.r.setPixelRatio(Math.min(devicePixelRatio || 1, T.pr)); this.terrain.rangeK = T.lod; const tm = this.terrain.mesh.material as THREE.Material, low = k === 0; if (!!tm.defines?.LOW !== low) { tm.defines ??= {}; if (low) tm.defines.LOW = 1; else delete tm.defines.LOW; tm.needsUpdate = true } this.forest.nearR = T.near; this.forest.farR = T.far; this.post.mat.uniforms.uTaps.value = T.taps
+  /** 解析度倍率：撐不住時先降這個，介面不受影響 */ private rk = 1
+  setTier(k: number, scale = 1) {
+    const same = this.tier === k && this.set1; this.tier = k; this.rk = scale; if (same) { this.resize(); return } this.set1 = true; const T = TIERS[k]; this.terrain.rangeK = T.lod; this.terrain.uni.uHi.value = k ? 1 : 0; this.forest.nearR = T.near; this.forest.farR = T.far; this.post.mat.uniforms.uTaps.value = T.taps
     if (this.post.rt.samples !== T.msaa) { this.post.rt.dispose(); this.post.rt.samples = T.msaa }
-    const s = this.sun.shadow; if (s.mapSize.x !== T.shadow) { s.mapSize.set(T.shadow, T.shadow); s.map?.dispose(); s.map = null as any } this.resize(); this.forest.update(this.cam, true)
+    const s = this.sun.shadow; if (s.mapSize.x !== T.shadow) { s.mapSize.set(T.shadow, T.shadow); s.map?.dispose(); s.map = null as any; this.snapS = true /* 下一格就重畫陰影，不然那一格沒有陰影圖可以取樣，整個畫面會漏畫 */ } this.resize(); this.forest.update(this.cam, true)
   }
-  resize() { const w = innerWidth, h = innerHeight; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); const pr = this.r.getPixelRatio(); this.post.size(Math.max(2, Math.floor(w * pr)), Math.max(2, Math.floor(h * pr))) }
+  private set1 = false; private rw = 0; private rh = 0
+  resize() { const w = innerWidth, h = innerHeight, p0 = Math.min(devicePixelRatio || 1, TIERS[this.tier].pr) * this.rk; if (w === this.rw && h === this.rh && this.r.getPixelRatio() === p0) return; this.rw = w; this.rh = h; this.r.setPixelRatio(p0); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); const pr = this.r.getPixelRatio(); this.post.size(Math.max(2, Math.floor(w * pr)), Math.max(2, Math.floor(h * pr))) }
   /** 換天氣與季節：山影重烘、環境光重拍 */
-  mood(k: string, s: SeasonK = season) { const S = season; setSeason(s); if ((current as any).k === k && S === s && this.env) return; applyMood(MOODS[k], 1); (current as any).k = k; bakeSun(this.r, G.uSunDir.value); this.refreshEnv() }
-  private refreshEnv() { const o = this.env; this.env = this.pm.fromScene(this.envScene, 0, .1, 10); this.scene.environment = this.env.texture; this.scene.environmentIntensity = 1; o?.dispose() }
-  cut() { this.snap = true; const u = this.post?.mat.uniforms; if (u) u.uBlur.value = u.uRush.value = 0 }
+  mood(k: string, s: SeasonK = season) { const S = season; setSeason(s); this.turn = -1; if ((current as any).k === k && S === s && this.lit) return this.lamps(); applyMood(MOODS[k], 1); (current as any).k = k; bakeSun(this.r, G.uSunDir.value); skyLight(); this.lit = true; this.lamps() }
+  /** 城市的窗燈、光柱、樓影跟著天色走；從南方的存檔打開時城市比天色晚做好，所以每次都要對一遍（沒變就不重算） */
+  private lamps() { const k = (current as any).k as string, m = MOODS[k]; if (!this.city || !place || !m) return; this.city.mood(m.lit ?? (k === 'dusk' ? .85 : k === 'mist' || k === 'glow' ? .22 : 0), m.beam ?? 0); if (k === 'night') this.city.prime(sunDirOf(MOODS.dawn), this.r) }
+  /** 日出：一邊飛、天一邊亮 */ private turn = -1
+  sunrise() { if (this.turn < 0) this.turn = 0 }
+  private brighten(dt: number) { const a = this.turn; this.turn = Math.min(1, a + dt / 6.5); if (a < .28 && this.turn >= .28) this.city?.swap(); turnMood(MOODS.night, MOODS.dawn, this.turn); if (((a * 40) | 0) !== ((this.turn * 40) | 0)) skyLight(); this.city?.mood(1 - .75 * this.turn, Math.max(0, 1 - this.turn * 1.4), true); if (this.turn >= 1) this.turn = -1; this.lit = false }
+  cut() { this.snap = this.snapS = true; const u = this.post?.mat.uniforms; if (u) u.uBlur.value = u.uRush.value = 0 }
 
   // ---------- 主角姿勢 ----------
   private body(b: Bird, f: Falcon, dt: number, sx: number, target: THREE.Vector3 | null) {
@@ -146,36 +186,38 @@ export class Stage {
   frame(dt: number, s: Sim, input: { x: number; y: number }, draw = true) {
     const g = dt * s.scale; this.t += g; G.uTime.value = this.t; const cam = this.cam, f = s.falcon, d3 = this.view === 'chase'
     const nv = this.atNest; if (!nv && this.wasNest) { for (const b of this.brood ? [this.falcon, this.mate] : [this.falcon]) b.mesh.scale.setScalar(b.sp.scale); for (const b of this.kidsN) b.mesh.visible = false } if (nv !== this.wasNest) this.terrain.rangeK = TIERS[this.tier].lod * (nv ? .55 : 1); this.wasNest = nv
-    if (!nv && (this.view === 'title' || this.view === 'outro')) this.showcase(dt); else {
+    if (!nv && (this.view === 'title' || this.view === 'outro')) { if (place) this.southShow(dt, s); else this.showcase(dt) } else {
       this.falcon.mesh.visible = true; if (this.brood) this.juv.mesh.visible = false; if (this.full && this.view === 'title') { this.juvs.begin(); this.juvs.end(); this.mates.begin(); this.mates.end() }
-      if (d3) { const tg = s.lock?.p ?? s.prize?.p ?? (s.eagleLock ? s.eagle.p : null) ?? (s.chasing ? s.runner.q.p : null) ?? s.fallen?.p ?? (s.kids.target?.p ?? null); this.body(this.falcon, f, g, input.x, tg); this.chase(dt, s, tg) } else this.nestCam(dt, s)
+      if (d3) { const tg = s.lock?.p ?? s.prize?.p ?? (s.eagleLock ? s.eagle.p : null) ?? (s.chasing ? s.runner.q.p : null) ?? s.fallen?.p ?? (s.kids.target?.p ?? null); this.body(this.falcon, f, g, s.ring.on ? 0 : input.x, tg); this.chase(dt, s, tg); this.ringCam(dt, s) } else if (place) this.ledgeCam(dt); else this.nestCam(dt, s)
     }
     if (!draw) { this.snap = false; return }
     // 群鳥：鏡頭後面和小到看不見的不畫
-    cam.getWorldDirection(e2); const seen = (p: THREE.Vector3) => { const d = tmp2.copy(p).sub(cam.position).length(); return d < 6 || d < 900 && tmp2.dot(e2) > d * .3 }
-    Crowd.eye.copy(this.cam.position); this.gullsAt(cam.position); if (d3) this.beasts.update(s.meadow, f, seen); else this.beasts.off(); if (this.prey) this.birds(s, g, seen)
+    cam.getWorldDirection(e2); const seen = this.seen
+    Crowd.eye.copy(this.cam.position); this.gullsAt(cam.position); if (d3 && !place) this.beasts.update(s.meadow, f, seen); else this.beasts.off(); if (this.prey) this.birds(s, g, seen)
+    if (this.turn >= 0) this.brighten(dt)
     // 天氣與閃電
     G.uFlash.value = this.flash = Math.max(0, this.flash - dt * 3.2) * (Math.random() < .25 ? .6 : 1); this.rain.update(g, d3 ? f.vel : ZERO, current.snow ? 0 : current.storm * (nv ? .8 : 1)); this.snow.update(g, d3 ? f.vel : nv ? ZERO : this.show.v, current.snow, this.post.rt.height); this.leafFall(dt)
     if (d3) { this.breeze.update(g, f.pos, f.vel, s.trail.to, s.trail.show * (1 - T01(f.tuck)) * (1 - .4 * current.storm)); this.parts.motes = s.trail.motes } else { this.breeze.off(); this.parts.motes = NONE }
     if (d3) {   // 獵隼背後是什麼：海面和風雨裡的岩壁是暗的，翅膀要亮；向陽的岩壁和天空是亮的，維持深色
-      const v = tmp2.copy(f.pos).sub(cam.position).normalize(), low = v.y < -.03, L = low ? Math.min(f.pos.y / -v.y, 2600) : 700; let want = low ? 1 : 0, dim = 0
+      const v = tmp2.copy(f.pos).sub(cam.position).normalize(), low = v.y < -.03, L = low ? Math.min(f.pos.y / -v.y, 2600) : 700; let want = low ? (current as any).k === 'glow' ? .15 : 1 : 0, dim = 0   /* 濕地的淺水反著天光，是亮的 */
       for (let k = 1; k <= 9; k++) { const q = L * (k / 9) ** 1.6, x = f.pos.x + v.x * q, z = f.pos.z + v.z * q; if (heightAt(x, z) > Math.max(f.pos.y + v.y * q, .5)) { want = smooth(.5, .9, current.storm); dim = 1 - want; break } }
       this.behind = this.snapB ? want : damp(this.behind, want, 3, g); this.dimK = this.snapB ? dim : damp(this.dimK, dim, dim > this.dimK ? 7 : 1.6, g); this.snapB = false; const dk = smooth(.3, .6, this.dimK) * (1 - this.pz); this.behind = Math.min(this.behind, 1 - dk); this.falcon.uni.uDim.value = RIM.dim * dk   /* 岩壁和海面交界時偏向深色，不停在中間灰 */
       const b = this.falcon, m = b.mesh; tmp.copy(b.tip).multiplyScalar(b.sp.scale).applyQuaternion(m.quaternion).add(m.position); tmp3.copy(b.tip).setX(-b.tip.x).multiplyScalar(b.sp.scale).applyQuaternion(m.quaternion).add(m.position)
       this.wake.update(g, tmp, tmp3, cam.position, f.perched ? 0 : RIM.wake * Math.max(this.behind * smooth(.5, .9, current.storm), smooth(1.6, 3.6, f.load) * .8, f.tuck * .3) * smooth(10, 17, f.speed))
     } else { this.snapB = true; this.wake.off(); this.falcon.uni.uDim.value = 0 }
-    { const st = smooth(.5, .9, current.storm), K = RIM.edge * (.12 + .88 * this.behind); this.falcon.uni.uLit.value = d3 ? Math.max(current.storm * (1 + .7 * this.behind), current.snow ? 0 : (current as any).k === 'mist' ? .4 * this.behind : 0, f.tuck * .42, .03 + RIM.lit * this.behind) : 0; this.falcon.uni.uEdge.value = d3 ? lerp((1 - current.storm) * (current.snow ? .3 : 1) * K, RIM.storm * this.behind, st) : 0 }
+    { const st = smooth(.5, .9, current.storm), K = RIM.edge * (.12 + .88 * this.behind); this.falcon.uni.uLit.value = d3 ? Math.max(current.storm * (1 + .7 * this.behind), current.snow ? 0 : (current as any).k === 'glow' ? .10 : (current as any).k === 'mist' ? .4 * this.behind : 0, f.tuck * .42, .03 + RIM.lit * this.behind) : 0; this.falcon.uni.uEdge.value = d3 ? lerp((1 - current.storm) * (current.snow ? .3 : 1) * K, RIM.storm * this.behind, st) : 0 }
     this.parts.update(g, s.t, cam.position, cam.getWorldDirection(tmp2), d3 ? clamp(f.thermal * .4 + f.ridge * .2) * (1 - current.storm) : 0)
     // 鏡頭晃動
     this.shake = Math.max(0, this.shake - dt * 1.8); const sh = this.shake * this.shake * .05 + (d3 ? smooth(42, 95, f.speed) * .006 + f.sprint * this.hugK * .0022 + clamp((f.load - 4) / 5) * .008 : 0); if (sh > 0) { const w = performance.now() * .001; cam.rotateX(noise2(w * 21, 3) * sh); cam.rotateY(noise2(w * 19, 9) * sh); cam.rotateZ(noise2(w * 17, 5) * sh * .8) }
-    cam.updateMatrixWorld(); this.lights(); this.terrain.update(cam); this.forest.update(cam); { const nd = cam.position.distanceTo(this.nest.position); this.nest.visible = nd < 900; for (const c of this.nest.children) if (c.userData.twig) c.visible = nd < 70; if (!this.wasNest && this.brood) { this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false } } for (const k of this.rocks) k.pick(cam, TIERS[this.tier].far * (this.wasNest ? .32 : 1)); (this.sea.material as any).uniforms.uC.value.set(cam.position.x, cam.position.z); (this.sea.material as any).uniforms.uAmp.value = 1 + current.storm * 1.3; this.clouds.update(cam.position)
+    cam.updateMatrixWorld(); this.lights(); { const q = this.fit[nv ? 1 : 0] * 2; const x = Math.max(0, q - 2) * .1; this.terrain.trim = 1 - (nv ? .34 : .22) * Math.min(1, q) - x; this.forest.k = 1 - (nv ? .46 : .3) * clamp(q - 1) - x } this.terrain.update(cam); this.forest.update(cam); this.turf.update(cam, cam.position.y - surfaceAt(cam.position.x, cam.position.z), nv && !place, this.nest.position, this.terrain); this.reeds.update(cam, !!place); if (place) this.city?.frame(cam); this.draft(s, d3); { const nd = cam.position.distanceTo(this.nest.position); this.nest.visible = nd < 900 && !place; const seen = nv || nd < 5 || cam.getWorldDirection(tmp).dot(tmp2.copy(this.nest.position).sub(cam.position)) > nd * .35; for (const c of this.nest.children) if (c.userData.twig) { c.visible = nd < 70 && seen; c.castShadow = c.userData.twig > 1 && this.atNest }   /* 飛行時影子只算獵隼身邊一公尺多，上千根巢枝不必畫進影子；巢在背後時整個不畫 */ if (!this.wasNest && this.brood) { this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false } } for (const k of this.rocks) k.pick(cam, TIERS[this.tier].far * (this.wasNest ? .32 : 1)); (this.sea.material as any).uniforms.uC.value.set(cam.position.x, cam.position.z); (this.sea.material as any).uniforms.uAmp.value = 1 + current.storm * 1.3; this.clouds.update(cam.position)
     // 後處理
     const u = this.post.mat.uniforms; this.dim = damp(this.dim, this.dimTo, 9, dt); u.uDim.value = this.dim; u.uExp.value = current.exposure; u.uSlow.value = damp(u.uSlow.value, s.slow > 0 ? 1 : 0, 8, dt); u.uSat.value = damp(u.uSat.value, 0.97 - .26 * u.uSlow.value - current.storm * .08, 6, dt)
     u.uBlur.value = damp(u.uBlur.value, d3 ? smooth(38, 96, f.speed) * .20 * (1 - s.slow * .3) + this.punch * .1 + f.sprint * this.hugK * .10 : 0, 9, dt); this.punch = Math.max(0, this.punch - dt * 2.5); u.uRed.value = damp(u.uRed.value, d3 && f.stamina < .12 ? .5 + .3 * Math.sin(performance.now() * .008) : 0, 5, dt); u.uVig.value = .24 + (d3 ? smooth(40, 95, f.speed) * .22 * (1 - f.tuck * .7) + clamp((f.load - 4) / 5) * .3 : .08)
     u.uRush.value = damp(u.uRush.value, d3 ? smooth(30, 62, f.speed) * f.tuck : 0, 6, dt)
     if (d3) { tmp.copy(f.vel).normalize().multiplyScalar(200).add(f.pos).project(cam); if (tmp.z < 1) (u.uC.value as THREE.Vector2).lerp(v2.set(clamp(tmp.x * .5 + .5), clamp(tmp.y * .5 + .5)), 1 - Math.exp(-6 * dt)) } else (u.uC.value as THREE.Vector2).set(.5, .5)
-    this.snap = false; this.post.render(this.scene, cam); this.stats.calls = this.post.calls; this.stats.tris = this.post.tris
+    this.snap = false; this.post.render(this.scene, cam); this.stats.calls = this.post.calls; { const a = this.post.tris, m = Math.max(a, this.stats.tris), i = nv ? 1 : 0; this.stats.tris = a; if (m > 270e3) this.fit[i] = Math.min(m > 296e3 ? 1.5 : Math.max(1, this.fit[i]), this.fit[i] + (m > 296e3 ? .4 : m > 288e3 ? .16 : m > 279e3 ? .05 : .01)); else if (m < 252e3) this.fit[i] = Math.max(0, this.fit[i] - .003) }
   }
+  private seen = (p: THREE.Vector3) => { const d = tmp2.copy(p).sub(this.cam.position).length(); return d < 6 || d < 900 && tmp2.dot(e2) > d * .3 }
   /** 獵物、椋鳥大群、烏鴉、金鵰、家人 */
   private birds(s: Sim, g: number, seen: (p: THREE.Vector3) => boolean) {
     const cam = this.cam, f = s.falcon
@@ -187,30 +229,48 @@ export class Stage {
       if (q.st === 'fall') { e1.set(q.spin * 1.3, q.spin * .8, q.spin); qT.setFromEuler(e1) } else if (q.st === 'down') { e1.set(-.2 + q.spin * .3, q.id, 2.6); qT.setFromEuler(e1) } else orient(q.v, q.bank, qT, q.st === 'held' ? -.15 : .1)
       pg[q.k]?.add(q.p, qT, q.phase % 1, q.st === 'run' && s.runner.tired ? .25 : 0, q.limp, /* 見面禮那隻畫大一點，小孩才看得到 */ q === s.gift ? 1.75 - .75 * smooth(.9, 1, s.giftK) : 1)
     }
-    if (this.view === 'nest' && this.fed) { const n = this.nest.position; e1.set(-.1, .35, 2.75); qT.setFromEuler(e1); tmp.set(n.x + Math.cos(-2.32) * .27 + Math.sin(-2.32) * .20, n.y + .165, n.z - Math.sin(-2.32) * .27 + Math.cos(-2.32) * .20); pg[this.food].add(tmp, qT, 0, 0, 1) }   // 帶回來的獵物
+    if (this.view === 'nest' && this.fed && place) { const p = this.spot.p, y = this.spot.yaw; e1.set(-.1, y + 1.2, 2.75); qT.setFromEuler(e1); tmp.set(p[0] + Math.sin(y) * .1 + Math.cos(y) * .24, p[1] + .05, p[2] + Math.cos(y) * .1 - Math.sin(y) * .24); pg[this.food].add(tmp, qT, 0, 0, 1) } else if (this.view === 'nest' && this.fed) { const n = this.nest.position; e1.set(-.1, .35, 2.75); qT.setFromEuler(e1); tmp.set(n.x + Math.cos(-2.32) * .27 + Math.sin(-2.32) * .20, n.y + .165, n.z - Math.sin(-2.32) * .27 + Math.cos(-2.32) * .20); pg[this.food].add(tmp, qT, 0, 0, 1) }   // 帶回來的獵物
     if (!this.full) { if (on0) for (const q of s.extra) put(q); for (const k in pg) pg[k as Kind].end(); return }   // 其他的鳥還在做：先畫得出見面禮那一隻
     if (on0) { if (s.flock.active) for (const q of s.flock.birds) put(q); for (const q of s.extra) put(q); put(s.runner.q); if (s.meadow.on && !s.flock.active && this.view === 'chase') for (const q of s.meadow.doves) { if (!seen(q.p)) continue; orient(q.v, q.bank, qT, .1); pg.pigeon.add(q.p, qT, q.ph % 1, 0) } }
     // 椋鳥群：近的畫精細、遠的一次畫完
-    if (on0 && s.murmur.on) { const M = s.murmur; this.swarm.update(M.n, M.p, M.d, cam.position, 24, i => { if (pg.starling.n >= 46) return false; tmp.fromArray(M.p, i * 3); if (!seen(tmp)) return true; tmp2.fromArray(M.d, i * 3); orient(tmp2, Math.sin(this.t * .8 + i) * .5, qT, .05); pg.starling.add(tmp, qT, (this.t * 9 + i * .618) % 1, i % 4 ? 0 : .6); return true }) } else this.swarm.off()
+    if (on0 && s.murmur.on) { const M = s.murmur, W = this.swarm.tint, bm = M.mode === 'beam' && !!G.uNight.value; if (M.mode === 'free') W.uTint.value.setRGB(.022, .019, .021); else if (M.mode === 'herd') W.uTint.value.setRGB(.27, .245, .215); else W.uTint.value.setRGB(.17, .15, .125); W.uAxis.value.set(BEAM.x, BEAM.z, bm ? 1 : 0); W.uSize.value = M.mode === 'herd' ? 1.75 : 1; W.uGlow.value.setRGB(.50, .62, .74); const bw = M.mode === 'beam' || M.mode === 'away', lim = M.mode === 'herd' ? 0 : bw ? 60 : 46; pg.starling.cut = bw ? .06 : 1; this.swarm.update(M.n, M.p, M.d, cam.position, bw ? 26 : 24, i => { if (pg.starling.n >= lim) return false; tmp.fromArray(M.p, i * 3); if (!seen(tmp)) return true; tmp2.fromArray(M.d, i * 3); orient(tmp2, Math.sin(this.t * .8 + i) * .5, qT, .05); pg.starling.add(tmp, qT, (this.t * 9 + i * .618) % 1, i % 4 ? 0 : .6); return true }) } else this.swarm.off()
     for (const k in pg) pg[k as Kind].end()
     if (on0) this.family(s, g)
     const cr = this.crows; cr.begin(); if (s.crows.mode !== 'off' && this.view !== 'title') for (const q of s.crows.birds) { if (!seen(q.p)) continue; orient(q.v, q.bank, qT, .08); cr.add(q.p, qT, q.phase % 1, 0) } cr.end()
-    const E = s.eagle, on = E.mode !== 'off' && this.view !== 'title' && this.view !== 'outro'; this.eagle.mesh.visible = on
+    const E = s.eagle, eye = tmp.copy(E.p).sub(cam.position), on = E.mode !== 'off' && this.view !== 'title' && this.view !== 'outro' && eye.dot(cam.getWorldDirection(tmp2)) > eye.length() * .3 - 25   /* 在鏡頭後面就不送出去畫：一隻有兩萬五千個三角形 */; this.eagle.mesh.visible = on
     if (on) { const P = this.eagle.pose; P.phase = E.phase; const far = smooth(14, 90, E.p.distanceTo(cam.position)); P.amp = E.flap * .55 + far * .3; P.fold = E.tuck * .8 + (E.mode === 'stunned' ? .35 : 0); P.dihedral = .16; P.spread = .35 + E.talons * .5; P.legs = E.talons; P.twist = E.talons * .3; P.flutter = .2; P.headPitch = -E.talons * .3; orient(E.v, E.bank * (1 - far * .5) + far * .22 * Math.sin(this.t * 1.15), qT, .05 + E.talons * .55); /* 遠看時把翅膀面轉向鏡頭一些，才不會只剩一條線 */ tmp.set(0, 1, 0).applyQuaternion(qT); tmp2.copy(cam.position).sub(E.p).normalize().multiplyScalar(1.1 * far).add(tmp).normalize(); qT.premultiply(qF.setFromUnitVectors(tmp, tmp2)); this.eagle.mesh.quaternion.slerp(qT, 1 - Math.exp(-8 * g)); this.eagle.mesh.position.copy(E.p); this.eagle.mesh.scale.setScalar(this.eagle.sp.scale * lerp(1, 6, far)); const dist = E.p.distanceTo(cam.position), gold = smooth(12, 42, dist), low = smooth(.36, .2, G.uSunDir.value.y) * gold * smooth(-.475, -.445, (cam.position.y - E.p.y) / -dist); this.eagle.uni.uLit.value = lerp(.6, RIM.gold, gold) * (1 - low); this.eagle.uni.uEdge.value = lerp(.25, 1.3, gold) * (1 - current.storm) * (1 - low); (this.eagle.mesh.material as THREE.MeshStandardMaterial).color.setScalar(lerp(1 + RIM.gold * .5 * gold, .2, low))   /* 夕陽在背後：往海平線看要深色剪影，往下看深色的海面要亮，才分得開 */; this.eagle.apply(this.t) }
   }
   /** 伴侶與幼鳥：離鏡頭近的用精細骨架，遠的用群體模型 */
   private family(s: Sim, g: number) {
     this.mate.mesh.castShadow = false   // 空中的同伴影子落不到任何東西上，不必再畫一遍
-    const cam = this.cam.position, M = s.mate, k = 1 - Math.exp(-9 * g), on = M.mode !== 'off' && this.view === 'chase', near = on && M.p.distanceTo(cam) < 34; this.mates.begin(); if (this.view === 'chase') this.mate.mesh.visible = near; if (near) this.mate.mesh.scale.setScalar(this.mate.sp.scale)
-    if (on) { orient(M.v, M.bank, qT, .04 + M.talons * .3); if (near) { const b = this.mate, P = b.pose; Object.assign(P, restPose()); P.phase = M.phase; P.amp = M.flap * .62; P.fold = M.tuck; P.sweep = .15 + M.tuck * .3; P.spread = .15 + M.talons * .5; P.legs = Math.max(M.talons, M.has ? .25 : 0); P.dihedral = .06; P.flutter = .15; P.headYaw = clamp(-M.bank * .5, -.6, .6); b.mesh.quaternion.slerp(qT, k); b.mesh.position.copy(M.p); b.apply(this.t) } else this.mates.add(M.p, qT, (M.phase / 6.283) % 1, 1 - M.flap) } this.mates.end()
-    let best = -1, bd = 14; s.kids.birds.forEach((q, i) => { if (q.st !== 'off') { const d = q.p.distanceTo(cam); if (d < bd) { bd = d; best = i } } }); this.juvs.begin(); this.juv.mesh.visible = best >= 0 && this.view === 'chase'
+    const cam = this.cam.position, M = s.mate, k = 1 - Math.exp(-9 * g), on = M.mode !== 'off' && this.view === 'chase', near = on && M.p.distanceTo(cam) < 20; this.mates.begin(); if (this.view === 'chase') this.mate.mesh.visible = near; if (near) this.mate.mesh.scale.setScalar(this.mate.sp.scale)
+    if (on) { orient(M.v, M.bank, qT, .04 + M.talons * .3); if (near) { const b = this.mate, P = b.pose; Object.assign(P, restPose()); P.phase = M.phase; P.amp = M.flap * .62; P.fold = M.tuck; P.sweep = .15 + M.tuck * .3; P.spread = .15 + M.talons * .5; P.legs = Math.max(M.talons, M.has ? .25 : 0); P.dihedral = .06; P.flutter = .15; P.headYaw = clamp(-M.bank * .5, -.6, .6); b.mesh.quaternion.slerp(qT, k); b.mesh.position.copy(M.p); b.apply(this.t) } else this.mates.add(M.p, qT, (M.phase / 6.283) % 1, 1 - M.flap) } if (place) this.kettle(s); this.mates.end()
+    let best = -1, bd = place ? 6.5 : 14; s.kids.birds.forEach((q, i) => { if (q.st !== 'off') { const d = q.p.distanceTo(cam); if (d < bd) { bd = d; best = i } } }); this.juvs.begin(); this.juv.mesh.visible = best >= 0 && this.view === 'chase'
     if (this.view === 'chase') s.kids.birds.forEach((q, i) => { if (q.st === 'off') return; orient(q.v, q.bank, qT, .05); if (i === best) { const b = this.juv, P = b.pose; Object.assign(P, restPose()); P.phase = q.phase; P.amp = q.flap * .6; P.dihedral = .10; P.spread = .3; P.sweep = .1; P.legs = q.has ? .3 : 0; P.flutter = .1; if (this.kidId !== i) b.mesh.quaternion.copy(qT); else b.mesh.quaternion.slerp(qT, k); this.kidId = i; b.mesh.position.copy(q.p); b.apply(this.t) } else this.juvs.add(q.p, qT, (q.phase / 6.283) % 1, 1 - q.flap) }); this.juvs.end()
   }
   private kidId = -1
-  private lights() {
-    const L = this.sun, nest = this.atNest, c = L.shadow.camera, R = nest ? 3.2 : 1.35, p = nest ? tmp.set(world.nest[0], world.nest[1] + .3, world.nest[2]) : this.falcon.mesh.position
-    L.color.copy(G.uSunCol.value); L.target.position.copy(p); L.position.copy(p).addScaledVector(G.uSunDir.value, nest ? 12 : 4); if (c.right !== R || c.far !== (nest ? 30 : 110)) { c.left = c.bottom = -R; c.right = c.top = R; c.near = .5; c.far = nest ? 30 : 110; c.updateProjectionMatrix(); L.shadow.bias = nest ? -.0006 : -.00006; L.shadow.normalBias = nest ? .02 : .005 } L.target.updateMatrixWorld()
+  /** 鷹柱：先是遠遠幾隻在盤旋，跟著你轉得越久、靠過來的越多 */
+  private flockAt(q: { x: number; z: number; r: number }, cy: number, n: number, side: number) {
+    for (let i = 0; i < Math.ceil(n); i++) { const k = clamp(n - i), w = (this.t * (.30 + (i % 5) * .035) + i * 2.4) * -side, y = cy + ((i * 13.7) % 58) - 26 + Math.sin(this.t * .2 + i) * 3, l = (y - 120) * .1, R = 13 + (i % 6) * 4.6 + 90 * (1 - k) ** 2; if (y < surfaceAt(q.x, q.z) + 12) continue; tmp.set(q.x + l + Math.sin(w) * R, y, q.z + l * .16 + Math.cos(w) * R); if (!this.seen(tmp)) continue; tmp2.set(-side * Math.cos(w), .06, side * Math.sin(w)); orient(tmp2, side * .42, qT, .04); this.mates.add(tmp, qT, (this.t * 2.2 + i * .37) % 1, Math.sin(this.t * .5 + i * 2.7) > .86 ? 0 : 1, 0, 1.05 + (i % 4) * .16) }
   }
+  private kettle(s: Sim) {
+    if (this.view !== 'chase' || !s.canRing || s.murmur.on || s.mission.gust) { if (this.view === 'chase' && s.mission.gust && s.ring.on) this.flockAt(s.gust, s.falcon.pos.y + 8, Math.min(s.ring.kettle, 7), s.ring.side); return }
+    const R = s.ring, m = s.marker; if (R.on && R.q) this.flockAt(R.q, s.falcon.pos.y + 6, 5 + R.kettle, R.side); else { let b = null as (typeof thermals)[0] | null, bd = 1e9; const p = m?.kind === 'thermal' ? m.p : s.falcon.pos; for (const q of thermals) { const d = hyp(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; b = q } } if (b) this.flockAt(b, clamp(s.falcon.pos.y + 14, 120, b.top - 60), 9, 1) }
+  }
+  /** 上升的光柱和圈子 */
+  private draft(s: Sim, d3: boolean) {
+    const U = this.updraft, R = s.ring, f = s.falcon.pos; if (!d3 || !s.canRing) { U.off(); return }
+    if (R.on && R.q) { U.column(R.core, 1, R.str, R.q.w * 1.5); U.circle(R.c, f.y, R.r, R.a, R.side, smooth(0, .8, R.t) * .9, R.str); return }
+    const m = s.marker, q = s.mission.gust ? s.gust : m && (m.kind === 'thermal' || m.kind === 'light') ? thermals.reduce((a, b) => hyp(b.x - m.p.x, b.z - m.p.z) < hyp(a.x - m.p.x, a.z - m.p.z) ? b : a) : null; if (!q || s.cur.id === 'sail') { U.off(); return }
+    tmp.copy(R.place(q, clamp(f.y, 40, q.top - 40), s.t, s.mission.wander ?? 12)); U.column(tmp, smooth(520, 260, tmp.distanceTo(f)), .3, q.w * 1.5); U.circle(ZERO, 0, 1, 0, 1, 0, 0)
+  }
+  private lights() {
+    this.falcon.mesh.castShadow = this.rk2 < .9 && G.uNight.value < .5;
+    const L = this.sun, nest = this.atNest, c = L.shadow.camera, R = nest ? 3.2 : 1.35, p = nest ? place ? tmp.set(this.spot.p[0], this.spot.p[1] + .1, this.spot.p[2]) : tmp.set(world.nest[0], world.nest[1] + .3, world.nest[2]) : this.falcon.mesh.position
+    L.color.copy(G.uSunCol.value); L.target.position.copy(p); L.position.copy(p).addScaledVector(G.uSunDir.value, nest ? 12 : 4); if (c.right !== R || c.far !== (nest ? 30 : 110)) { c.left = c.bottom = -R; c.right = c.top = R; c.near = .5; c.far = nest ? 30 : 110; c.updateProjectionMatrix(); L.shadow.bias = nest ? -.0006 : -.00006; L.shadow.normalBias = nest ? .02 : .005 } L.target.updateMatrixWorld()
+    const S = this.r.shadowMap; S.autoUpdate = false; if (this.shN++ % 2 === 0 || this.shNest !== nest || this.snapS) { S.needsUpdate = true; this.shP.copy(p); this.shNest = nest; this.snapS = false; this.shK = 0 } else { this.shD.makeTranslation(this.shP.x - p.x, this.shP.y - p.y, this.shP.z - p.z); L.shadow.matrix.multiply(this.shD); this.shP.copy(p) }
+  }
+  private shN = 0; private shNest = false; private snapS = true; private shK = 0; private shP = new V3(); private shD = new THREE.Matrix4()
   /** 追尾鏡頭：速度越快越貼近、視角越寬；傾斜跟一半；有目標時把目標留在畫面裡 */
   private pz = 0; private dimK = 0
   private chase(dt: number, s: Sim, tg: THREE.Vector3 | null) {
@@ -224,7 +284,7 @@ export class Stage {
     const D = lerp(2.3, 1.04, T) + clamp((f.load - 1) * .12, -.2, .6) * (1 - T * .7) + f.brake * .3 - sl * lerp(.35, .06, T) + pz * .95 + hg * (.55 - .5 * f.sprint) + this.boom; this.D += (D - this.D) * k(4); this.roll += (clamp(-f.bank * .24, -.17, .17) - this.roll) * k(2.8); this.boom = damp(this.boom, 0, 2, dt)
     r1.set(-this.camDir.z, 0, this.camDir.x).normalize(); u1.crossVectors(r1, this.camDir).normalize()
     this.camP.copy(f.pos).addScaledVector(this.camDir, -this.D).addScaledVector(u1, lerp(.92 + current.storm * .2, .56, T) + hg * .30 - pz * .04).addScaledVector(r1, sl * .42 * (1 - T * .4) + T * (1 - sl) * .2 + pz * .28)
-    const g = surfaceAt(this.camP.x, this.camP.z) + .9; if (this.camP.y < g) this.camP.y = g
+    const g = surfaceAt(this.camP.x, this.camP.z) + .9; if (this.camP.y < g) this.camP.y = g; if (place && inCity(this.camP.x, this.camP.z, 5)) this.clearWall(this.camP)
     cam.position.copy(this.camP); this.look.copy(f.pos).addScaledVector(this.camDir, 9).addScaledVector(u1, lerp(-2.0, -2.85, T)); if ((sl || pz > .02) && tg) { tmp.copy(f.pos).sub(this.camP).normalize(); tmp2.copy(tg).sub(this.camP).normalize(); this.look.lerp(e2.copy(this.camP).addScaledVector(tmp, 5.2).addScaledVector(tmp2, 4.8), .85 * Math.max(sl, pz)) }   // 慢動作時主角與獵物同框
     this.camUp.copy(u1).multiplyScalar(Math.cos(this.roll)).addScaledVector(r1, -Math.sin(this.roll)); cam.up.copy(this.camUp); cam.lookAt(this.look); cam.up.set(0, 1, 0)
     if (this.snap) this.camQ.copy(cam.quaternion); else { this.camQ.rotateTowards(cam.quaternion, dt * (s.chasing ? 2.4 : 1.9)); cam.quaternion.copy(this.camQ) }   // 轉頭速度有上限，亂推也不會甩到暈
@@ -232,6 +292,40 @@ export class Stage {
     // 穿過樹冠：葉子四散
     if (s.leaves > 0) { this.leafT -= dt; if (this.leafT < 0) { this.leafT = .04; this.parts.emit(3, f.pos, tmp.copy(f.vel).multiplyScalar(.4), 4, 3, .10, 1.4) } } else if (s.near2 < 1.6 && V > 18 && Math.random() < dt * 22) this.parts.emit(3, f.pos, tmp.copy(f.vel).multiplyScalar(.15), 1, 2, .08, 1.2)
     if (f.agl < 5 && heightAt(f.pos.x, f.pos.z) < 0 && V > 16 && Math.random() < dt * 14) this.parts.emit(1, tmp.copy(f.pos).setY(.2), tmp2.copy(f.vel).multiplyScalar(.25), 1, 1.5, .5, .9)
+  }
+  /** 鏡頭不要鑽進樓裡 */
+  private clearWall(p: THREE.Vector3) { for (let n = 0; n < 2; n++) { const w = wallAt(p.x, p.y, p.z, .75); if (w.deep <= 0) return; if (w.roof) p.y += w.deep; else { p.x += w.nx * w.deep; p.z += w.nz * w.deep } } }
+  // ---------- 盤旋：鏡頭退到圈子外面，看得到自己、光柱和要去的方向 ----------
+  private rk2 = 0; private wasRing = false; private rYaw = 0; private rP = new V3(); private rC = new V3(); private rQ = new THREE.Quaternion()
+  private ringCam(dt: number, s: Sim) {
+    const R = s.ring, on = R.on, f = s.falcon.pos, cam = this.cam, first = on && (!this.wasRing || this.snap); this.wasRing = on; this.rk2 = this.snap ? on ? 1 : 0 : damp(this.rk2, on ? 1 : 0, on ? 2.4 : 3.4, dt); this.falcon.mesh.scale.setScalar(this.falcon.sp.scale * (1 + .55 * this.rk2)); /* 鏡頭退遠時主角畫大一點 */ if (this.rk2 < .004) { this.rk2 = 0; return }
+    if (on) { if (first) { this.rYaw = R.yaw; this.rC.copy(R.c).setY(f.y) } this.rYaw += wrapPi(R.yaw - this.rYaw) * (1 - Math.exp(-3 * dt)); const e = 1 - Math.exp(-3.2 * dt); this.rC.x += (lerp(R.c.x, f.x, .66) - this.rC.x) * e; this.rC.z += (lerp(R.c.z, f.z, .66) - this.rC.z) * e; this.rC.y += (f.y - this.rC.y) * (1 - Math.exp(-6 * dt)) }
+    const sy = Math.sin(this.rYaw), cy = Math.cos(this.rYaw), D = 6.3; this.rP.set(this.rC.x - sy * D, this.rC.y + 2.25, this.rC.z - cy * D); const g = surfaceAt(this.rP.x, this.rP.z) + 1; if (this.rP.y < g) this.rP.y = g; if (inCity(this.rP.x, this.rP.z, 5)) this.clearWall(this.rP)
+    const k = this.rk2 * this.rk2 * (3 - 2 * this.rk2); this.rQ.copy(cam.quaternion); cam.position.lerp(this.rP, k); cam.lookAt(tmp.set(this.rC.x + sy * 6, this.rC.y + .7, this.rC.z + cy * 6)); cam.quaternion.slerpQuaternions(this.rQ, tQ.copy(cam.quaternion), k); cam.fov = lerp(cam.fov, 56, k); cam.updateProjectionMatrix()
+  }
+  // ---------- 南方的落腳處：獵隼和孩子排排站，背後就是這一章的風景 ----------
+  private ledgeCam(dt: number) {
+    const cam = this.cam, S = this.spot, [x, y, z] = S.p, Y = S.yaw, t = this.feed += dt, a = Y + LEDGE_CAM[S.k][0] + Math.sin(t * .12) * .08, R = LEDGE_CAM[S.k][1] + .5 * Math.exp(-t * .5), up = LEDGE_CAM[S.k][2]
+    cam.position.set(x + Math.sin(a) * R, y + up, z + Math.cos(a) * R); cam.up.set(0, 1, 0); const rx = Math.cos(a), rz = -Math.sin(a), o = LEDGE_CAM[S.k][3]; cam.lookAt(x + rx * o, y + .30, z + rz * o); cam.fov = 40; cam.near = .08; cam.updateProjectionMatrix(); if (!this.brood) return
+    const f = new V3(x, y, z), eat = this.fed ? smooth(.8, 1.4, t % 1.9) * smooth(1.85, 1.45, t % 1.9) : 0; this.perch(this.falcon, f, Y, { hy: Math.sin(t * .6) * .6 * (1 - eat), hp: Math.sin(t * .43) * .1, bow: eat, size: 1.02 }); this.falcon.mesh.receiveShadow = true; this.mate.mesh.visible = false; this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false
+    this.kidsN.forEach((b, i) => { b.mesh.visible = true; this.fluff[i].visible = false; const ex = i === Math.floor(t / 4) % 3 ? smooth(.3, 1, t % 4) * smooth(3, 2.2, t % 4) : 0; const p = this.seat(S, i); this.perch(b, p, Y + [.35, -.3, .15][i] + (S.k === 'light' ? this.seatA : 0), { hy: Math.sin(t * .7 + i * 2.3) * .7, hp: .1 * Math.sin(t * .5 + i), size: [.92, .97, .90][i], wing: ex * .8, wave: t * 17, up: .95 - ex * .2 }) })
+  }
+  private seatV = new V3(); private seatA = 0
+  private seat(S: Spot, i: number) {
+    const [x, y, z] = S.p, v = this.seatV; this.seatA = 0; if (S.k === 'post') { const q = POSTS[i + 1]; return v.set(-420 + q[0], q[2], 420 + q[1]) }
+    if (S.k === 'light') { const a0 = Math.atan2(x - LAMP.x, z - LAMP.z), a = a0 + [-.22, .22, .45][i]; this.seatA = a - a0; return v.set(LAMP.x + Math.sin(a) * 2.6, y, LAMP.z + Math.cos(a) * 2.6) }
+    return v.set(x + [-.62, .66, 1.3][i], y, z + [.05, 0, .07][i])
+  }
+  // ---------- 南方的首頁與尾聲：帶著孩子往下一站飛 ----------
+  showK = 0
+  private southShow(dt: number, s: Sim) {
+    const h = this.show, cam = this.cam, P = SHOW[clamp(this.showK, 0, 4)]; h.t += dt; const L = hyp(P[3], P[4]), dx = P[3] / L, dz = P[4] / L, d = (h.t * 12.5) % P[5], sw = Math.sin(h.t * .22) * 9, out = this.view === 'outro'; if (d < 12.5 * dt) this.snap = true
+    h.p.set(P[0] + dx * d - dz * sw, P[1] + Math.sin(h.t * .3) * 3, P[2] + dz * d + dx * sw); h.v.set(dx * 12.5 - dz * Math.cos(h.t * .22) * 2, Math.cos(h.t * .3) * .9, dz * 12.5 + dx * Math.cos(h.t * .22) * 2); h.bank = damp(h.bank, Math.sin(h.t * .22) * .16, 2, dt); h.flap = damp(h.flap, this.t % 9 < 2.6 ? 1 : 0, 4, dt); h.phase += dt * lerp(8, 25, h.flap)
+    const f = this.falcon, Q = f.pose; Object.assign(Q, restPose()); Q.phase = h.phase; Q.amp = h.flap * .6; Q.sweep = .18; Q.dihedral = .05; Q.spread = .16; Q.flutter = .12; Q.bend = .08; Q.headYaw = Math.sin(this.t * .5) * .5; f.mesh.visible = true; orient(h.v, h.bank, qT, .03); f.mesh.quaternion.slerp(qT, this.snap ? 1 : 1 - Math.exp(-6 * dt)); f.mesh.position.copy(h.p); f.apply(this.t)
+    const all = this.full, yaw = Math.atan2(dx, dz); if (all) { this.mate.mesh.visible = false; this.juv.mesh.visible = true; this.juvs.begin(); for (let i = 0; i < 3; i++) { const w = this.t * 1.1 + i * 2, sx = [1.35, -1.5, .6][i] + Math.sin(w) * .22, b = [-1.7, -2.4, -3.7][i] + Math.sin(w * .7) * .3; tmp.set(h.p.x - dz * -sx + dx * b, h.p.y + [-.1, .25, .5][i] + Math.sin(w * 1.3) * .2, h.p.z - dx * sx + dz * b); orient(h.v, h.bank + Math.sin(w * 1.7) * .22, qT, .05); if (i === 0) { const J = this.juv; Object.assign(J.pose, restPose()); J.pose.phase = h.phase * 1.12 + 1; J.pose.amp = .35 + .3 * Math.sin(w * .8); J.pose.dihedral = .10; J.pose.spread = .3; J.mesh.position.copy(tmp); J.mesh.quaternion.copy(qT); J.apply(this.t) } else this.juvs.add(tmp, qT, ((h.phase * 1.08 + i) / 6.283) % 1, .4 + .35 * Math.sin(w * .6)) } this.juvs.end()
+      this.mates.begin(); if (P[6]) this.flockAt({ x: h.p.x + dx * 60 - dz * 26, z: h.p.z + dz * 60 + dx * 26, r: 40 }, h.p.y + 6, 10 + Math.min(s.save.cnt.kettle ?? 0, 3) * 8, 1); this.mates.end() }
+    const a = yaw + (out ? 2.5 + Math.sin(h.t * .1) * .4 : Math.PI + .62 + Math.sin(h.t * .085) * .4), R = out ? 4.6 : 1.55, el = out ? .16 : .16 + Math.sin(h.t * .11) * .10; cam.position.copy(h.p).add(tmp.set(Math.sin(a) * Math.cos(el) * R, Math.sin(el) * R, Math.cos(a) * Math.cos(el) * R)); const g = surfaceAt(cam.position.x, cam.position.z) + 1; if (cam.position.y < g) cam.position.y = g
+    tmp2.copy(h.p).sub(cam.position).normalize(); r1.set(-tmp2.z, 0, tmp2.x).normalize(); cam.up.set(0, 1, 0); cam.lookAt(tmp.copy(h.p).addScaledVector(r1, out ? 0 : -.46).add(tmp2.set(0, out ? .2 : .06, 0))); cam.fov = out ? 46 : 44; cam.near = .2; cam.updateProjectionMatrix()
   }
   /** 秋天：樹林上方隨風飄的落葉 */
   private leafFall(dt: number) { const a = G.uSeason.value.y; if (a < .5 || this.wasNest) return; const c = this.cam.position; if (Math.random() > dt * 16 || c.y - surfaceAt(c.x, c.z) > 70 || forestAt(c.x, c.z) < .15) return; this.cam.getWorldDirection(tmp); tmp.multiplyScalar(12 + Math.random() * 26).add(c); tmp.x += (Math.random() - .5) * 30; tmp.z += (Math.random() - .5) * 30; tmp.y = Math.min(tmp.y + 4, roofAt(tmp.x, tmp.z) + 7 * Math.random() + 1); this.parts.emit(3, tmp, tmp2.set(1.5, -.4, .3), 1, 1.5, .15, 4) }
@@ -285,21 +379,28 @@ export class Stage {
   }
   private gullsAt(c: THREE.Vector3) {
     const g = this.gulls; g.begin(); if (current.storm < .5) {
-      const L = thermals.map(t => [Math.hypot(t.x - c.x, t.z - c.z), t] as const).filter(x => x[0] < 1500).sort((a, b) => a[0] - b[0]).slice(0, 2)
-      for (const [far, q] of L) { const gy = Math.max(surfaceAt(q.x, q.z), 0), by = smooth(650, 300, far) /* 靠近時海鷗就在身邊一起盤旋 */, base = lerp(gy + 75, clamp(c.y - 6, gy + 34, gy + 260), by), gap = lerp(26, 9, by); for (let i = 0; i < 8; i++) { const w = this.t * (.26 + i * .012) + i * 2.4, R = q.r * (.42 + (i % 4) * .13), y = base + i * gap + Math.sin(this.t * .1 + i) * gap * .54, lean = (y - 120) * .1; tmp.set(q.x + lean + Math.cos(w) * R, y, q.z + lean * .16 + Math.sin(w) * R); tmp2.set(-Math.sin(w), .05, Math.cos(w)); orient(tmp2, .42, qT); const fl = Math.sin(this.t * .7 + i * 3) > .82; g.add(tmp, qT, (this.t * 2.6 + i * .37) % 1, fl ? 0 : 1) } }
+      let a0 = -1, a1 = -1, d0 = 1500, d1 = 1500; for (let i = 0; i < thermals.length; i++) { const t = thermals[i], d = hyp(t.x - c.x, t.z - c.z); if (d < d0) { a1 = a0; d1 = d0; a0 = i; d0 = d } else if (d < d1) { a1 = i; d1 = d } }   // 最近的兩道熱氣流
+      for (let n = 0; n < 2; n++) { const far = n ? d1 : d0, q = thermals[n ? a1 : a0]; if (!q) continue; const gy = Math.max(surfaceAt(q.x, q.z), 0), by = smooth(650, 300, far) /* 靠近時海鷗就在身邊一起盤旋 */, base = lerp(gy + 75, clamp(c.y - 6, gy + 34, gy + 260), by), gap = lerp(26, 9, by); for (let i = 0; i < 8; i++) { const w = this.t * (.26 + i * .012) + i * 2.4, R = q.r * (.42 + (i % 4) * .13), y = base + i * gap + Math.sin(this.t * .1 + i) * gap * .54, lean = (y - 120) * .1; tmp.set(q.x + lean + Math.cos(w) * R, y, q.z + lean * .16 + Math.sin(w) * R); tmp2.set(-Math.sin(w), .05, Math.cos(w)); orient(tmp2, .42, qT); const fl = Math.sin(this.t * .7 + i * 3) > .82; g.add(tmp, qT, (this.t * 2.6 + i * .37) % 1, fl ? 0 : 1) } }
       // 沿崖滑翔的幾隻
+      if (!place)
       for (let i = 0; i < 8; i++) { const z = world.nest[2] + ((i * 311 + this.t * 11 * (i & 1 ? 1 : -1)) % 1600 + 1600) % 1600 - 800, x = this.coastC(z) - 26 - (i % 3) * 16, y = surfaceAt(x + 60, z) * .55 + 34 + (i % 4) * 11 + Math.sin(this.t * .5 + i) * 4; tmp.set(x, y, z); tmp2.set(Math.sin(this.t * .4 + i) * .2, 0, i & 1 ? 1 : -1); orient(tmp2, Math.sin(this.t * .5 + i) * .3, qT); g.add(tmp, qT, (this.t * 2.4 + i * .3) % 1, Math.sin(this.t * .5 + i * 2) > .5 ? 0 : 1) }
     } g.end()
   }
   private cc = new Map<number, number>()
   private coastC(z: number) { const a = Math.floor(z / 40), v = (i: number) => { let x = this.cc.get(i); if (x === undefined) { x = this.coast(i * 40); this.cc.set(i, x) } return x }; const x0 = v(a), x1 = v(a + 1), t = z / 40 - a; return lerp(x0, x1, t) }
+  /** 用到的貼圖（算顯示記憶體用） */
+  textures() { const S = new Set<THREE.Texture>(), add = (v: any) => { if (v?.isTexture) S.add(v) }; for (const u of Object.values(G)) add((u as any).value); this.scene.traverse(o => { for (const m of [(o as THREE.Mesh).material].flat() as any[]) if (m) { for (const k in m) add(m[k]); for (const k in m.uniforms ?? {}) add(m.uniforms[k].value) } }); add(this.scene.environment); return S }
   /** 投影到螢幕；off 代表在畫面外，已夾到邊緣 */
-  project(p: THREE.Vector3, margin = 46) {
-    const w = innerWidth, h = innerHeight; tmp.copy(p).project(this.cam); tmp2.copy(p).applyMatrix4(this.cam.matrixWorldInverse); const behind = tmp2.z > 0; let x = tmp.x, y = tmp.y; if (behind) { x = -x; y = -y }
-    const mx = 1 - margin / w * 2 * 1.5, my = 1 - margin / h * 2, sx = (x * .5 + .5) * w, sy = (.5 - y * .5) * h, off = behind || Math.abs(x) > mx || Math.abs(y) > my || margin > 40 && (sx < Math.max(282, w * .335) && (sy < 78 || sy > h * .39) || sx > w - 270 && sy > h - 178 || sx > w - 200 && sy < 158 || sx > w - 370 && sy < 100); if (off) { if (behind && Math.hypot(x, y) < .2) y = -1; const k = Math.max(Math.abs(x) / mx, Math.abs(y) / my, 1e-3); x /= k; y = Math.max(y / k, -.40) }
+  project(p: THREE.Vector3, margin = 46, out: { x: number; y: number; off: boolean; ang: number } = { x: 0, y: 0, off: false, ang: 0 }) {
+    const w = VIEW.w, h = VIEW.h; tmp.copy(p).project(this.cam); tmp2.copy(p).applyMatrix4(this.cam.matrixWorldInverse); const behind = tmp2.z > 0; let x = tmp.x, y = tmp.y; if (behind) { x = -x; y = -y }
+    const mx = 1 - margin / w * 2 * 1.5, my = 1 - margin / h * 2, sx = (x * .5 + .5) * w, sy = (.5 - y * .5) * h, off = behind || Math.abs(x) > mx || Math.abs(y) > my || margin > 40 && (sx < Math.max(282, w * .335) && (sy < 78 || sy > h * .39) || sx > w - 270 && sy > h - 178 || sx > w - 200 && sy < 158 || sx > w - 370 && sy < 100); if (off) { if (behind && hyp(x, y) < .2) y = -1; const k = Math.max(Math.abs(x) / mx, Math.abs(y) / my, 1e-3); x /= k; y = Math.max(y / k, -.40) }
     const px = (x * .5 + .5) * w; let py = (.5 - y * .5) * h; if (off) { if (px > w - 370) py = clamp(py, px > w - 200 ? 158 : 100, px > w - 270 ? h - 178 : h); else { if (px < 250) py = Math.max(py, 104); if (margin > 40) py = Math.min(py, lerp(Math.max(h * .39, 106), h, smooth(w * .35, w * .46, px))) } }   // 畫面外的指示避開右邊的按鈕、小地圖、巢糧條、左上的進度，和左手拇指的搖桿區
-    return { x: px, y: py, off, ang: Math.atan2(x * w, y * h) }
+    out.x = px; out.y = py; out.off = off; out.ang = Math.atan2(x * w, y * h); return out
   }
 }
-const tmp = new V3(), tmp2 = new V3(), tmp3 = new V3(), r1 = new V3(), u1 = new V3(), qT = new THREE.Quaternion(), qF = new THREE.Quaternion(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(), e2 = new V3(), v2 = new THREE.Vector2(), ZERO = new V3(), NONE: Mote[] = [], T01 = (t: number) => smooth(.2, .6, t)
+const tmp = new V3(), tmp2 = new V3(), tmp3 = new V3(), r1 = new V3(), u1 = new V3(), qT = new THREE.Quaternion(), qF = new THREE.Quaternion(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(), e2 = new V3(), v2 = new THREE.Vector2(), tQ = new THREE.Quaternion(), ZERO = new V3(), NONE: Mote[] = [], T01 = (t: number) => smooth(.2, .6, t)
+/** 落腳處的鏡頭：[從正面偏多少, 多遠, 多高, 主角往旁邊讓多少] */
+const LEDGE_CAM: Record<Spot['k'], number[]> = { light: [.95, 2.3, .52, .35], post: [.8, 3.0, .35, .3], ledge: [1.0, 2.3, .42, .4], crown: [.9, 2.6, .5, .4] }
+/** 首頁在哪裡飛：[x, y, z, 往哪裡, 往哪裡, 多長, 有沒有鷹群] */
+const SHOW = [[40, 170, -2560, .12, 1, 1500, 1], [-760, 44, 40, .55, 1, 900, 0], [-900, 92, 1560, 1, .02, 1700, 0], [-40, 250, 1760, .02, 1, 560, 0], [-1040, 250, 3100, -.35, 1, 800, 1]]
 export type { Mood }

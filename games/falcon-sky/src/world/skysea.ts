@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { ATMOS_PARS, G } from './atmos'
+import { noiseBytes } from './height'
 import { heightAt, world } from './terrain'
-import { rng } from '../core/math'
+import { rng, hyp } from '../core/math'
 
 export const CLOUD_BASE = 900
 const cirrus = /* glsl */ `
@@ -35,6 +36,7 @@ void main(){ vec3 d = normalize(vD); vec3 c = skyBase(d);
   c = withClouds(c, d, 0.0);
   float disc = smoothstep(.99985, .99995, s) * 20.0 + pow(max(s, 0.0), 2600.0) * 1.1;
   c += uSunCol * disc * (1.0 - uStorm) * smoothstep(-.02, .02, d.y);
+  if (uNight > .01 && d.y > .02) { vec3 q = d * 190.0, i = floor(q); float h = fract(sin(dot(i, vec3(12.99, 78.23, 37.72))) * 43758.55); vec3 f = fract(q) - .5; c += vec3(.8, .88, 1.0) * uNight * step(.985, h) * smoothstep(.30, .0, length(f)) * (.4 + 2.4 * fract(h * 777.0)) * smoothstep(.04, .4, d.y); float m = dot(d, uSunDir); c += vec3(.55, .62, .78) * uNight * (smoothstep(.99992, .99996, m) * 3.0 + pow(max(m, 0.0), 900.0) * .16); }
   if (d.y < 0.0) c = fogColor3(d);
   gl_FragColor = vec4(c, 1.0); }`,
   })
@@ -52,7 +54,7 @@ export function makeSea(quality: number) {
   for (let r = 0; r < rings - 1; r++) for (let i = 0; i < seg; i++) { const a = 1 + r * seg + i, b = 1 + r * seg + (i + 1) % seg, c = a + seg, d = b + seg; idx.push(a, b, c, b, d, c) }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx)
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...G, uC: { value: new THREE.Vector2() }, uAmp: { value: 1 } },
+    uniforms: { ...G, uC: { value: new THREE.Vector2() }, uAmp: { value: 1 }, /** 南方的濕地和河：淺而平靜，沒有浪花 */ uCalm: { value: 0 } },
     vertexShader: `uniform vec2 uC; uniform float uTime, uAmp; uniform sampler2D tAux; varying vec3 vW; varying float vCrest;
 vec3 gw(vec2 p, vec2 d, float L, float A, float sp){ float k = 6.28318 / L; float f = k * (dot(d, p) - sp * uTime); return vec3(d.x * A * cos(f), A * sin(f), d.y * A * cos(f)); }
 void main(){ vec2 p = position.xz + uC; float r = length(position.xz);
@@ -61,7 +63,7 @@ void main(){ vec2 p = position.xz + uC; float r = length(position.xz);
   vec2 au = clamp(p / 8192.0 + .5, 0.0, 1.0); float dep = p.x < -4090.0 ? 40.0 : 32.0 - texture2D(tAux, au).b * 64.0;   // 水淺的地方浪就平
   o *= uAmp * fade * smoothstep(3.5, 15.0, dep); vCrest = o.y; vW = vec3(p.x, 0.0, p.y) + o;
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
-    fragmentShader: `varying vec3 vW; varying float vCrest; uniform sampler2D tWaterN; uniform float uAmp;
+    fragmentShader: `varying vec3 vW; varying float vCrest; uniform sampler2D tWaterN; uniform float uAmp, uCalm;
 ${ATMOS_PARS}
 ${cirrus}
 void main(){
@@ -73,7 +75,7 @@ void main(){
   vec2 n4 = texture2D(tWaterN, u * .19 + vec2(-t * .12, t * .05)).xy * 2.0 - 1.0;
   float far = smoothstep(150.0, 2600.0, dist);
   vec2 n = n1 * mix(.34, .10, far) + n2 * mix(.26, .05, far) + n3 * mix(.16, .22, far) + n4 * .22 * exp(-dist * .02);
-  n *= .62 * mix(1.0, 1.55, uStorm);
+  n *= .62 * mix(1.0, 1.55, uStorm); float mk = uCalm > .5 ? smoothstep(-640.0, -470.0, u.y) : 0.0; if (mk > 0.0) n = mix(n, n1 * .035 + n2 * .03 + n3 * mix(.05, .02, far), mk);
   vec3 N = normalize(vec3(n.x, 1.0, n.y));
   // 遠處法線平均後等於變粗糙：把反射方向抬高
   vec3 R = reflect(-V, N); R.y = abs(R.y) + .05 * far; R = normalize(R);
@@ -87,20 +89,21 @@ void main(){
   float cs = cloudShade(u); float lit = mix(1.0, ax.r, out_) ;
   vec3 light = uSunCol * max(uSunDir.y, 0.0) * cs * lit * .42 + uAmbSky * .8;
   vec3 deep = vec3(.006, .032, .045), sh = vec3(.05, .19, .17);
-  vec3 body = mix(deep, sh, shal * .8) * light * 1.5;
+  vec3 body = mix(deep, sh, shal * .8) * light * 1.5; if (uCalm > .5) { float marsh = smoothstep(-640.0, -470.0, u.y); body = mix(body, mix(vec3(.030, .040, .026), vec3(.105, .098, .058), shal) * light * 1.2, marsh); }
+  if (mk > 0.0) { float rd = reedAt(u, h), md = smoothstep(.75, .1, depth + (texture2D(tNoise, u * .05).b - .5) * .9) * mk; body = mix(body, vec3(.085, .066, .042) * light * 1.3, md * .8); body = mix(body, mix(vec3(.10, .070, .024), vec3(.24, .165, .066), texture2D(tNoise, u * .11).b) * (uSunCol * max(uSunDir.y, .12) * .55 + uAmbSky) , rd * .85); fr *= 1.0 - .75 * max(rd, md * .5); }
   body += vec3(.01, .09, .075) * light * smoothstep(.1, 1.1, vCrest) * .8;
   vec3 col = mix(body, refl * mix(.8, 1.0, cs), fr);
   // 太陽碎光
   vec3 H = normalize(V + uSunDir); float nh = max(dot(N, H), 0.0);
   float gl = pow(nh, mix(520.0, 170.0, far)) * mix(5.0, 1.5, far);
-  float spk = texture2D(tNoise, u * .9 + t * .05).b; gl *= mix(.35 + 1.5 * spk, 1.0, smoothstep(30.0, 300.0, dist));
+  vec2 gu = u * .9 + t * .05, gx = dFdx(gu), gy = dFdy(gu); if (dist < 300.0) gl *= mix(.35 + 1.5 * textureGrad(tNoise, gu, gx, gy).b, 1.0, smoothstep(30.0, 300.0, dist));
   col += uSunCol * gl * cs * lit * (1.0 - uStorm);
   // 浪花：岸邊推進的浪帶＋開闊海面的白沫
   float fn = texture2D(tNoise, u * .045 + n1 * .05).b * .6 + texture2D(tNoise, u * .17 - t * .015).g * .4;
   float band = sin(depth * 1.05 + t * .85 + texture2D(tNoise, u * .006).r * 9.0) * .5 + .5;
   float foam = smoothstep(.40, .75, fn + band * .28 * exp(-depth * .09) + exp(-depth * .55) * .42 - .06 * depth * .2) * exp(-depth * .13) * out_;
   float caps = smoothstep(mix(.70, .60, uStorm), mix(.80, .76, uStorm), texture2D(tNoise, u * vec2(.012, .03) + vec2(-t * .011, 0.0)).b * .62 + fn * .32 + vCrest * .07) * mix(.55, .82, uStorm) * (1.0 - far * .65) * (1.0 - .8 * smoothstep(260.0, 620.0, cameraPosition.y - 0.0));   // 飛很高時收掉，免得看到重複花紋
-  foam = clamp(max(foam, caps), 0.0, 1.0);
+  float calm = uCalm * smoothstep(-640.0, -470.0, u.y); foam = clamp(max(foam, caps), 0.0, 1.0) * (1.0 - .97 * calm);
   col = mix(col, (uSunCol * max(uSunDir.y, .1) * lit * cs * .5 + uAmbSky) * .78, foam * .88);
   gl_FragColor = vec4(applyAtmos(col, ray, cameraPosition), 1.0); }`,
   })
@@ -115,13 +118,18 @@ export function makeRiver() {
   for (let i = 0; i < L.length; i++) { let z = 0, w = 0; for (let k = -3; k <= 3; k++) { const q = L[Math.min(Math.max(i + k, 0), L.length - 1)]; z += q[1]; w++ } pts.push([L[i][0], z / w, Math.max(L[i][2] - .15, .22)]) }
   const pos: number[] = [], uv: number[] = [], idx: number[] = []; let s = 0
   for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz)
-    if (i) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+    const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = hyp(dx, dz)
+    if (i) s += hyp(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
     for (let k = 0; k < 5; k++) { const o = (k / 4 - .5) * 96; pos.push(pts[i][0] - dz / l * o, pts[i][2], pts[i][1] + dx / l * o); uv.push(o, s) }
     if (i) for (let k = 0; k < 4; k++) { const q = (i - 1) * 5 + k; idx.push(q, q + 1, q + 5, q + 1, q + 6, q + 5) }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)
-  const m = new THREE.ShaderMaterial({
+  const m = riverMat()
+  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2
+  return mesh
+}
+
+export const riverMat = () => new THREE.ShaderMaterial({
     uniforms: { ...G }, side: THREE.DoubleSide, transparent: true, depthWrite: false,
     vertexShader: `varying vec3 vW; varying vec2 vU; void main(){ vW = position; vU = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `varying vec3 vW; varying vec2 vU; uniform sampler2D tWaterN; ${ATMOS_PARS}
@@ -138,24 +146,8 @@ void main(){ vec3 ray = vW - cameraPosition; float dist = length(ray); vec3 V = 
   col += uSunCol * pow(max(dot(N, normalize(V + uSunDir)), 0.0), 380.0) * 2.5 * ax.r * cs;
   gl_FragColor = vec4(applyAtmos(col, ray, cameraPosition), mouth); }`,
   })
-  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2
-  return mesh
-}
-
-export interface Thermal { x: number; z: number; r: number; w: number; top: number }
-/** 積雲：體積感來自雲圖；熱氣流的上方一定有一朵，玩家可以看雲找氣流 */
-export class Clouds {
-  mesh: THREE.Mesh; private data: Float32Array; private attr: THREE.InstancedBufferAttribute; private base: number[][] = []
-  constructor(tex: THREE.Texture, thermals: Thermal[]) {
-    const r = rng(77), L = this.base
-    for (const t of thermals) L.push([t.x, CLOUD_BASE + 40 + r() * 40, t.z, 330 + t.r * 1.6, Math.floor(r() * 2) * 2, r()])
-    for (let i = 0; i < 46; i++) { const a = r() * 6.283, d = 3600 + Math.sqrt(r()) * 8000; L.push([Math.cos(a) * d, CLOUD_BASE + 60 + r() * 420, Math.sin(a) * d, 560 + r() * 1100, [0, 2, 0, 3][Math.floor(r() * 4)], r()]) }
-    const q = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv)
-    this.data = new Float32Array(L.length * 6); const ib = new THREE.InstancedInterleavedBuffer(this.data, 6); ib.setUsage(THREE.DynamicDrawUsage)
-    g.setAttribute('aP', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute('aK', new THREE.InterleavedBufferAttribute(ib, 2, 4)); this.attr = ib as any
-    g.instanceCount = L.length
-    const m = new THREE.ShaderMaterial({
-      uniforms: { ...G, tC: { value: tex } }, transparent: true, depthWrite: false,
+export const cloudMat = () => new THREE.ShaderMaterial({
+      uniforms: { ...G, tC: { value: null } }, transparent: true, depthWrite: false,
       vertexShader: `attribute vec4 aP; attribute vec2 aK; varying vec2 vU; varying vec3 vW; varying float vF;
 void main(){ vec3 c = aP.xyz; vec3 f = normalize(cameraPosition - c); vec3 r = normalize(cross(vec3(0.0,1.0,0.0), f)); vec3 u = normalize(mix(cross(f, r), vec3(0.0,1.0,0.0), .35));
   float fl = aK.y > .5 ? -1.0 : 1.0; vW = c + (r * position.x * fl + u * position.y * .82) * aP.w;
@@ -170,36 +162,37 @@ void main(){ vec4 t = texture2D(tC, vU); if (t.a < .01) discard; vec3 ray = vW -
   c = mix(c, vec3(.20,.225,.25) * (.6 + .8 * l) , uStorm * .9) + vec3(.4,.45,.6) * uFlash * l;
   gl_FragColor = vec4(applyAtmos(c, ray * .62, cameraPosition), t.a * vF * mix(1.0, .55, uStorm)); }`,
     })
+export interface Thermal { x: number; z: number; r: number; w: number; top: number }
+/** 積雲：體積感來自雲圖；熱氣流的上方一定有一朵，玩家可以看雲找氣流 */
+export class Clouds {
+  /** 換了世界：積雲跟著熱氣流搬家 */
+  move(T: Thermal[]) { this.base.forEach((p, i) => { if (i >= this.nT) return; const t = T[i % T.length]; p[0] = t.x + (i >= T.length ? 700 : 0); p[2] = t.z }); this.at.set(1e9, 0, 0) }
+  private nT = 0
+  mesh: THREE.Mesh; private data: Float32Array; private attr: THREE.InstancedBufferAttribute; private base: number[][] = []
+  constructor(tex: THREE.Texture, thermals: Thermal[]) {
+    this.nT = thermals.length
+    const r = rng(77), L = this.base
+    for (const t of thermals) L.push([t.x, CLOUD_BASE + 40 + r() * 40, t.z, 330 + t.r * 1.6, Math.floor(r() * 2) * 2, r()])
+    for (let i = 0; i < 46; i++) { const a = r() * 6.283, d = 3600 + Math.sqrt(r()) * 8000; L.push([Math.cos(a) * d, CLOUD_BASE + 60 + r() * 420, Math.sin(a) * d, 560 + r() * 1100, [0, 2, 0, 3][Math.floor(r() * 4)], r()]) }
+    const q = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv)
+    this.data = new Float32Array(L.length * 6); const ib = new THREE.InstancedInterleavedBuffer(this.data, 6); ib.setUsage(THREE.DynamicDrawUsage)
+    g.setAttribute('aP', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute('aK', new THREE.InterleavedBufferAttribute(ib, 2, 4)); this.attr = ib as any
+    g.instanceCount = L.length
+    const m = cloudMat(); m.uniforms.tC.value = tex
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6
   }
-  private o: number[] = []
-  update(cam: THREE.Vector3) {   // 由遠到近排序，半透明才不會互相切掉
-    const L = this.base, o = this.o.length ? this.o : (this.o = L.map((_, i) => i))
-    const d = L.map(p => (p[0] - cam.x) ** 2 + (p[1] - cam.y) ** 2 + (p[2] - cam.z) ** 2)
-    o.sort((a, b) => d[b] - d[a]); for (let i = 0; i < o.length; i++) this.data.set(L[o[i]], i * 6)
+  private o: number[] = []; private d: number[] = []; private at = new THREE.Vector3(1e9, 0, 0); private cmp = (a: number, b: number) => this.d[b] - this.d[a]
+  update(cam: THREE.Vector3) {   // 由遠到近排序，半透明才不會互相切掉；雲不動，走遠一點才需要重排
+    if (this.at.distanceToSquared(cam) < 1600) return; this.at.copy(cam)
+    const L = this.base, o = this.o, first = !o.length; if (first) for (let i = 0; i < L.length; i++) o.push(i)
+    for (let i = 0; i < L.length; i++) { const p = L[i]; this.d[i] = (p[0] - cam.x) ** 2 + (p[1] - cam.y) ** 2 + (p[2] - cam.z) ** 2 }
+    let ok = !first; for (let i = 1; ok && i < o.length; i++) ok = this.d[o[i - 1]] >= this.d[o[i]]; if (ok) return
+    o.sort(this.cmp); for (let i = 0; i < o.length; i++) this.data.set(L[o[i]], i * 6)
     this.attr.needsUpdate = true
   }
 }
 
-/** 可拼接的多尺度雜訊貼圖（R 大尺度、G 中、B 細） */
-export function makeNoiseTex() {
-  const S = 256, d = new Uint8Array(S * S * 4), chans: Float32Array[] = []
-  for (let c = 0; c < 3; c++) {
-    const out = new Float32Array(S * S); let amp = 1
-    for (let o = 0; o < 5; o++) {
-      const f = (c === 0 ? 4 : c === 1 ? 7 : 12) << o; if (f > 128) break
-      const r = rng(c * 31 + o * 7 + 1), g = Float32Array.from({ length: f * f }, r)
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-        const u = x / S * f, v = y / S * f, i = Math.floor(u), j = Math.floor(v); let a = u - i, b = v - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b)
-        const q = (p: number, w: number) => g[((j + w) % f) * f + (i + p) % f]
-        out[y * S + x] += amp * ((q(0, 0) * (1 - a) + q(1, 0) * a) * (1 - b) + (q(0, 1) * (1 - a) + q(1, 1) * a) * b)
-      }
-      amp *= .55
-    }
-    let mn = 9, mx = -9; for (const v of out) { mn = Math.min(mn, v); mx = Math.max(mx, v) } for (let i = 0; i < out.length; i++) out[i] = (out[i] - mn) / (mx - mn); chans.push(out)
-  }
-  for (let i = 0; i < S * S; i++) { d[i * 4] = chans[0][i] * 255; d[i * 4 + 1] = chans[1][i] * 255; d[i * 4 + 2] = chans[2][i] * 255; d[i * 4 + 3] = 255 }
-  const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true
+export function makeNoiseTex(d: Uint8Array = noiseBytes()) {
+  const t = new THREE.DataTexture(d as any, 256, 256); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true
   return t
 }
-void heightAt

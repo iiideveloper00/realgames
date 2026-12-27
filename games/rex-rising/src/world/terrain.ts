@@ -1,5 +1,8 @@
+import { grab } from '../core/net'
+import { ktxArray } from '../core/ktx'
 import * as THREE from 'three'
 import { G, fx, clamp, lerp, smooth, rng, TAU } from '../core/g'
+import { southH } from './south'
 /** 640×640 公尺河谷。高度格 2 公尺，查詢與網格用同一種三角切法，腳踩得準 */
 export const SIZE = 640, CELL = 2, N = SIZE / CELL + 1, HALF = SIZE / 2, WATER = 0
 const P = (() => { const r = rng(20261225), p = new Uint8Array(512); for (let i = 0; i < 256; i++) p[i] = i; for (let i = 255; i > 0; i--) { const j = (r() * (i + 1)) | 0;[p[i], p[j]] = [p[j], p[i]] } for (let i = 0; i < 256; i++) p[i + 256] = p[i]; return p })()
@@ -26,7 +29,8 @@ const VDX = -0.7518, VDZ = -0.6594
 export function ashy(x: number, z: number) { if (x > -40 || z > 90) return 0; const dx = x - ASH.x, dz = z - ASH.z, t = dx * VDX + dz * VDZ, s = Math.abs(dx * VDZ - dz * VDX), w = fbm2(x * 0.03 + 7, z * 0.03, 2) * 16; return Math.max(1 - smooth(60, 92, Math.hypot(dx, dz) + w), t > 0 ? 1 - smooth(74, 112, s + w) : 0) }
 /** 火山山體的高度（公尺）；山腳和地形接在一起 */
 export function volcH(x: number, z: number) { const dx = x - VOLC.x, dz = z - VOLC.z, r = Math.hypot(dx, dz); if (r > VOLC.r) return 0; const a = Math.atan2(dx, dz), q = Math.max(0, r - 17), k = clamp(1 - q / (VOLC.r - 17)); const rid = (fbm2(Math.sin(a) * 4.2 + 20, Math.cos(a) * 4.2 + r * 0.004, 4) * 0.9 + fbm2(Math.sin(a) * 11, Math.cos(a) * 11 + r * 0.012, 3) * 0.35) * smooth(0, 60, q) * smooth(0, 0.5, k); return VOLC.h * Math.pow(k, 1.32) * (1 + rid * 0.62) - (r < 17 ? (1 - r / 17) * 15 : 0) }
-function rawH(x: number, z: number, sea = true, volc = true) {
+function rawH(x: number, z: number, sea = true, volc = true, south = true): number {
+  if (south && z > 156) return southH(x, z, rawH(x, z, sea, volc, false), fbm2(x * 0.03 + 60, z * 0.03, 3))
   let h = 2.6 + fbm2(x * 0.0085 + 3, z * 0.0085, 4) * 6.5 + fbm2(x * 0.045, z * 0.045 + 9, 3) * 0.75
   h = Math.max(h, 0.5 + h * 0.25)
   h = lerp(h, 2.7, flat(x, z, LM.nest, 34) * 0.85); h = lerp(h, 2.6, flat(x, z, LM.meadow, 95) * 0.6); h = lerp(h, 4.0, flat(x, z, LM.arena, 80) * 0.8); h = lerp(h, 3.2, flat(x, z, LM.ankyFlat, 60) * 0.75); h = lerp(h, 2.4, flat(x, z, LM.eggs, 22) * 0.7); h = lerp(h, 2.2, flat(x, z, LM.mother, 30) * 0.8)
@@ -42,9 +46,22 @@ function rawH(x: number, z: number, sea = true, volc = true) {
   return sea ? coast(x, z, h, hill) : h + hill
 }
 export const H = new Float32Array(N * N)
-for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = rawH(i * CELL - HALF, j * CELL - HALF)
 /** 沒有海岸時的舊高度：植物與岩石的亂數判斷沿用它，內陸的佈置才會和第一階段一模一樣 */
-let H0: Float32Array | null = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i * CELL - HALF; const z = j * CELL - HALF; H0[j * N + i] = x < 118 ? x < -100 && z < 120 ? rawH(x, z, true, false) : H[j * N + i] : rawH(x, z, false) }
+let H0: Float32Array | null = new Float32Array(N * N)
+/** 同一片地形每次算出來都一樣：正式版直接讀 tools/bake.mjs 算好的檔（順序：高度、舊高度、四層權重、沙、灰、裂縫）；開發版或檔案不對時才現算 */
+const NN = N * N, CS = 256, SIZES = [NN * 4, NN * 4, NN * 4, NN, NN, CS * CS * 2], BYTES = SIZES.reduce((a, b) => a + b)
+type Surf = { spl: Uint8Array; snd: Uint8Array; ah: Uint8Array }; let baked: (Surf & { crk: Uint8Array }) | null = null
+/** 讀事先算好的檔；開發版要驗證時網址加 ?baked */
+export async function readBaked(url: string) { if ((import.meta as any).env?.DEV && !(globalThis.location?.search ?? '').includes('baked')) return null; try { return await grab(url, 1) } catch { return null } }
+{ const b = await readBaked('world/ground.bin'); if (b?.byteLength === BYTES) { let o = 0; const cut = (k: number) => { const u = new Uint8Array(b, o, SIZES[k]); o += SIZES[k]; return u }, f = (u: Uint8Array) => new Float32Array(b, u.byteOffset, u.byteLength / 4); H.set(f(cut(0))); H0.set(f(cut(1))); baked = { spl: cut(2), snd: cut(3), ah: cut(4), crk: cut(5) } } else solve() }
+function solve() {
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = rawH(i * CELL - HALF, j * CELL - HALF)
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i * CELL - HALF; const z = j * CELL - HALF; H0![j * N + i] = x < 118 ? x < -100 && z < 120 ? rawH(x, z, true, false) : z > 156 ? rawH(x, z, true, true, false) : H[j * N + i] : rawH(x, z, false, true, false) }
+}
+/** 每個格點的地面權重、沙、火山灰 */
+function surface(): Surf { const spl = new Uint8Array(NN * 4), snd = new Uint8Array(NN), ah = new Uint8Array(NN); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i, nx = (H[j * N + Math.max(0, i - 1)] - H[j * N + Math.min(N - 1, i + 1)]) / (2 * CELL), nz = (H[Math.max(0, j - 1) * N + i] - H[Math.min(N - 1, j + 1) * N + i]) / (2 * CELL), x = i * CELL - HALF, z = j * CELL - HALF, s = splat(x, z, H[k], Math.hypot(nx, nz)); for (let t = 0; t < 4; t++) spl[k * 4 + t] = Math.round(clamp(s[t]) * 255); snd[k] = Math.round(beach(x, z) * (1 - s[3]) * 255); ah[k] = Math.round(ashy(x, z) * 255) } return { spl, snd, ah } }
+/** 給 tools/bake.mjs：把上面那些排成一個檔 */
+export function bakeGround() { solve(); const s = surface(), c = cracks().image.data as Uint8Array, crk = new Uint8Array(CS * CS * 2), o = new Uint8Array(BYTES); for (let i = 0; i < CS * CS; i++) { crk[i * 2] = c[i * 4]; crk[i * 2 + 1] = c[i * 4 + 1] } let at = 0; for (const p of [new Uint8Array(H.buffer), new Uint8Array(H0!.buffer), s.spl, s.snd, s.ah, crk]) { o.set(p, at); at += p.byteLength } return o }
 export const dropOld = () => { H0 = null }
 export function ground0(x: number, z: number) { const u = clamp((x + HALF) / CELL, 0, N - 1.001), v = clamp((z + HALF) / CELL, 0, N - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * N + i, h = H0 ?? H, h00 = h[k], h11 = h[k + N + 1]; return a > b ? h00 + (h[k + 1] - h00) * a + (h11 - h[k + 1]) * b : h00 + (h11 - h[k + N]) * a + (h[k + N] - h00) * b }
 export function slope0(x: number, z: number) { const e = 2; return Math.hypot(ground0(x + e, z) - ground0(x - e, z), ground0(x, z + e) - ground0(x, z - e)) / (2 * e) }
@@ -66,16 +83,15 @@ export function splat(x: number, z: number, h: number, sl: number): [number, num
 /** 裂縫圖：到最近一條裂縫的距離（r）與每塊岩板的明暗（g），可無縫拼接 */
 let CRK: THREE.DataTexture | null = null
 export function cracks() {
-  if (CRK) return CRK; const S = 256, M = 7, r = rng(9091), px: number[] = [], py: number[] = [], pv: number[] = []; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { px.push(i + 0.12 + r() * 0.76); py.push(j + 0.12 + r() * 0.76); pv.push(r()) }
-  const d = new Uint8Array(S * S * 4); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const wx = Math.sin((y / S) * TAU * 3) * 0.10 + Math.sin((x + y * 2) / S * TAU * 5) * 0.035, wy = Math.cos((x / S) * TAU * 3) * 0.10 + Math.sin((x * 2 - y) / S * TAU * 6) * 0.03, u = (x / S) * M + wx, v = (y / S) * M + wy, ci = Math.floor(u), cj = Math.floor(v); let a = 9, b = 9, ax = 0, ay = 0, bx = 0, by = 0, id = 0; for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) { const m = ((i % M) + M) % M, n = ((j % M) + M) % M, k = n * M + m, X = px[k] - m + i - u, Y = py[k] - n + j - v, q = X * X + Y * Y; if (q < a) { b = a; bx = ax; by = ay; a = q; ax = X; ay = Y; id = k } else if (q < b) { b = q; bx = X; by = Y } }
+  if (CRK) return CRK; const S = CS, M = 7, r = rng(9091), px: number[] = [], py: number[] = [], pv: number[] = []; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { px.push(i + 0.12 + r() * 0.76); py.push(j + 0.12 + r() * 0.76); pv.push(r()) }
+  const d = new Uint8Array(S * S * 4); if (baked) for (let i = 0; i < S * S; i++) { d[i * 4] = baked.crk[i * 2]; d[i * 4 + 1] = baked.crk[i * 2 + 1]; d[i * 4 + 3] = 255 } else for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const wx = Math.sin((y / S) * TAU * 3) * 0.10 + Math.sin((x + y * 2) / S * TAU * 5) * 0.035, wy = Math.cos((x / S) * TAU * 3) * 0.10 + Math.sin((x * 2 - y) / S * TAU * 6) * 0.03, u = (x / S) * M + wx, v = (y / S) * M + wy, ci = Math.floor(u), cj = Math.floor(v); let a = 9, b = 9, ax = 0, ay = 0, bx = 0, by = 0, id = 0; for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) { const m = ((i % M) + M) % M, n = ((j % M) + M) % M, k = n * M + m, X = px[k] - m + i - u, Y = py[k] - n + j - v, q = X * X + Y * Y; if (q < a) { b = a; bx = ax; by = ay; a = q; ax = X; ay = Y; id = k } else if (q < b) { b = q; bx = X; by = Y } }
     const ex = bx - ax, ey = by - ay, L = Math.hypot(ex, ey) || 1, e = ((ax + bx) * 0.5 * ex + (ay + by) * 0.5 * ey) / L, o = (y * S + x) * 4; d[o] = clamp(e * 2) * 255; d[o + 1] = pv[id] * 255; d[o + 3] = 255 }
   const t = CRK = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t
 }
 /** 四層地面貼圖：同時解碼，解好直接送進顯示卡，不經過畫布讀回（慢手機省下一大段主執行緒時間） */
-async function layers(r: THREE.WebGLRenderer, names: string[], suf: string, size: number, srgb: boolean) {
-  const t = new THREE.DataArrayTexture(null, size, size, names.length); t.source.dataReady = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true
-  await Promise.all(names.map(async (n, i) => { const b = await createImageBitmap(await (await fetch(`tex/${n}_${suf}.webp`)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', resizeWidth: size, resizeHeight: size, resizeQuality: 'medium' }), s = new THREE.Texture(b); r.copyTextureToTexture(s, t, null, new THREE.Vector3(0, 0, i)); b.close() })); return t
-}
+/** 值雜訊的格點：著色器一次雙線性取樣就等於算四個角 */
+function lattice() { const d = new Uint8Array(4096); for (let i = 0; i < 4096; i++) { const v = Math.sin((i % 64) * 12.9898 + Math.floor(i / 64) * 78.233) * 43758.5453; d[i] = Math.floor((v - Math.floor(v)) * 255.99) } const t = new THREE.DataTexture(d, 64, 64, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t }
+const layers = (names: string[], suf: string, size: number, srgb: boolean) => ktxArray(names.map((n) => `tex/${n}_${suf}.ktx2`), srgb, size)
 /** 岩漿熱區：著色器和程式用同一個算得準的雜訊，踩到的地方才會和畫面一致 */
 const gk = (x: number, y: number) => { const a = ((x % 61) + 61) % 61, b = ((y % 61) + 61) % 61, v = a * a * 0.1731 + b * b * 0.2713 + a * b * 0.0937 + a * 0.377 + b * 0.613; return v - Math.floor(v) }
 const gq = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); return lerp(lerp(gk(i, j), gk(i + 1, j), u), lerp(gk(i, j + 1), gk(i + 1, j + 1), u), v) }
@@ -86,17 +102,17 @@ export function molten(x: number, z: number) {
 }
 export class Terrain {
   group = new THREE.Group(); mat!: THREE.MeshStandardMaterial; heightTex: THREE.DataTexture
+  /** 遠處 2×2 併成一塊的地面 */ private blocks: { m: THREE.Mesh; q: { c: THREE.Vector3; r: number; m: THREE.Mesh; g: THREE.BufferGeometry[] }[] }[] = []
   private chunks: { c: THREE.Vector3; r: number; m: THREE.Mesh; g: THREE.BufferGeometry[] }[] = []
   uTile = { value: 1.7 }
   constructor() { const d = new Float32Array(N * N); d.set(H); this.heightTex = new THREE.DataTexture(d, N, N, THREE.RedFormat, THREE.FloatType); this.heightTex.needsUpdate = true }
-  async load(size: number, normals: boolean, r: THREE.WebGLRenderer) {
-    const names = ['litter', 'moss', 'mud', 'rock'], [alb, nr] = await Promise.all([layers(r, names, 'c', size, true), layers(r, names, 'n', size, false)])
+  async load(size: number, normals: boolean) {
+    const names = ['litter', 'moss', 'mud', 'rock'], [alb, nr] = await Promise.all([layers(names, 'c', size, true), layers(names, 'n', normals ? size : 256, false)])
     this.mat = fx(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), {
-      key: 'terrain' + normals, uniforms: { uAlb: { value: alb }, uNr: { value: nr }, uTile: this.uTile, uWet: G.uWet, uAsh: G.uAsh, uLava: G.uLava, uCrk: { value: cracks() } },
+      key: 'terrain' + normals, ibl: 0.6, uniforms: { uAlb: { value: alb }, uNr: { value: nr }, uTile: this.uTile, uWet: G.uWet, uAsh: G.uAsh, uLava: G.uLava, uCrk: { value: cracks() }, uNoi: { value: lattice() } },
       vertPars: 'attribute vec4 splat; attribute vec2 sand; varying vec4 vSp; varying vec3 vNw; varying vec2 vSa;', vert: 'vSp = splat; vNw = normal; vSa = sand;',
       fragPars: `varying vec4 vSp; varying vec3 vNw; varying vec2 vSa; uniform float uWet, uAsh, uLava; uniform sampler2D uCrk; vec3 gE = vec3(0.0); uniform mediump sampler2DArray uAlb; uniform mediump sampler2DArray uNr; uniform float uTile; vec3 gN; float gR;
-        float gh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-        float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
+        uniform sampler2D uNoi; vec3 un(vec4 t){ return vec3(t.r, t.a, clamp(0.5 + (t.b - t.r) * 2.0, 0.0, 1.0)); } float gn(vec2 p){ vec2 i = floor(p), f = p - i; return textureLod(uNoi, (i + f*f*(3.0-2.0*f) + 0.5) / 64.0, 0.0).r; }
         float gk(vec2 p){ p = mod(p, 61.0); return fract(p.x * p.x * 0.1731 + p.y * p.y * 0.2713 + p.x * p.y * 0.0937 + p.x * 0.377 + p.y * 0.613); }
         float gq(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(gk(i), gk(i+vec2(1,0)), f.x), mix(gk(i+vec2(0,1)), gk(i+vec2(1,1)), f.x), f.y); }`,
       frag: [['#include <map_fragment>', /* glsl */`
@@ -106,7 +122,7 @@ export class Terrain {
           for (int i = 0; i < 4; i++) { A[i] = vec3(0.0); Nn[i] = vec3(0.5, 0.5, 0.5); if (w[i] > 0.02) { float l = float(i);
             vec3 a1 = far < 0.98 ? textureGrad(uAlb, vec3(u1, l), dx1, dy1).rgb : vec3(0.0), a2 = textureGrad(uAlb, vec3(u2, l), dx2, dy2).rgb; A[i] = mix(a1 * mix(0.8, 1.35, a2.g / max(0.02, 0.6 * (a1.g + a2.g))), a2, clamp(far, 0.0, 1.0));
             A[i] = far < 0.98 ? mix(a1 * (0.65 + 0.7 * smoothstep(0.02, 0.22, a2.g)), a2, far) : a2;
-            ${normals ? 'vec3 n1 = far < 0.98 ? textureGrad(uNr, vec3(u1, l), dx1, dy1).xyz : vec3(0.5), n2 = textureGrad(uNr, vec3(u2, l), dx2, dy2).xyz; Nn[i] = mix(n1, n2, far * 0.8);' : ''}
+            ${normals ? 'vec3 n1 = far < 0.98 ? un(textureGrad(uNr, vec3(u1, l), dx1, dy1)) : vec3(0.5), n2 = un(textureGrad(uNr, vec3(u2, l), dx2, dy2)); Nn[i] = mix(n1, n2, far * 0.8);' : ''}
             hgt[i] = w[i] + Nn[i].z * 0.55 * step(0.02, w[i]); } }
           float mx = max(max(hgt.x, hgt.y), max(hgt.z, hgt.w)) - 0.22; vec4 b = max(hgt - mx, 0.0); b /= (b.x + b.y + b.z + b.w);
           vec3 c = A[0]*b.x + A[1]*b.y + A[2]*b.z + A[3]*b.w; float sand = smoothstep(0.30, 0.75, vSa.x); vec3 nn = Nn[0]*b.x + Nn[1]*b.y + Nn[2]*b.z + Nn[3]*b.w;
@@ -125,31 +141,40 @@ export class Terrain {
     this.build()
   }
   private build() {
-    const K = 8, n = (N - 1) / K, nor = new Float32Array(N * N * 3), spl = new Uint8Array(N * N * 4), snd = new Float32Array(N * N), ah = new Uint8Array(N * N)
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i, l = H[j * N + Math.max(0, i - 1)], r = H[j * N + Math.min(N - 1, i + 1)], d = H[Math.max(0, j - 1) * N + i], u = H[Math.min(N - 1, j + 1) * N + i], nx = (l - r) / (2 * CELL), nz = (d - u) / (2 * CELL), q = 1 / Math.hypot(nx, 1, nz); nor.set([nx * q, q, nz * q], k * 3); const s = splat(i * CELL - HALF, j * CELL - HALF, H[k], Math.hypot(nx, nz)); for (let t = 0; t < 4; t++) spl[k * 4 + t] = Math.round(clamp(s[t]) * 255); snd[k] = beach(i * CELL - HALF, j * CELL - HALF) * (1 - s[3]); ah[k] = Math.round(ashy(i * CELL - HALF, j * CELL - HALF) * 255) }
+    const K = 8, n = (N - 1) / K, nor = new Float32Array(NN * 3), { spl, snd, ah } = baked ?? surface(); baked = null
+    for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { const nx = (H[i ? k - 1 : k] - H[i < N - 1 ? k + 1 : k]) / (2 * CELL), nz = (H[j ? k - N : k] - H[j < N - 1 ? k + N : k]) / (2 * CELL), q = 1 / Math.sqrt(nx * nx + 1 + nz * nz); nor[k * 3] = nx * q; nor[k * 3 + 1] = q; nor[k * 3 + 2] = nz * q }
     for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
-      const g = [1, 2, 5].map((st) => { const m = n / st + 1, P_: number[] = [], Q: number[] = [], W: number[] = [], I: number[] = [], Sd: number[] = []
-        const add = (i: number, j: number, dy: number) => { const a = ci * n + i, b = cj * n + j, k = b * N + a; P_.push(a * CELL - HALF, H[k] - dy, b * CELL - HALF); Q.push(nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]); W.push(spl[k * 4], spl[k * 4 + 1], spl[k * 4 + 2], spl[k * 4 + 3]); Sd.push(Math.round(snd[k] * 255), ah[k]); return P_.length / 3 - 1 }
+      let lo = 1e9, hi = -1e9; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const h = H[(cj * n + j) * N + ci * n + i]; if (h < lo) lo = h; if (h > hi) hi = h }
+      /* 三種細度共用一個外框球，往下多留裙邊 */ const w = n * CELL / 2, mid = (lo + hi - 6) / 2, ball = new THREE.Sphere(new THREE.Vector3(ci * n * CELL - HALF + w, mid, cj * n * CELL - HALF + w), Math.hypot(w, w, hi - mid))
+      const g = [1, 2, 5].map((st) => { const m = n / st + 1, nv = m * m + m * 4, P_ = new Float32Array(nv * 3), Q = new Float32Array(nv * 3), W = new Uint8Array(nv * 4), Sd = new Uint8Array(nv * 2), I = new Uint16Array((m - 1) * (m - 1) * 6 + (m - 1) * 4 * 12); let v = 0, e = 0
+        const add = (i: number, j: number, dy: number) => { const a = ci * n + i, b = cj * n + j, k = b * N + a, t = v * 3; P_[t] = a * CELL - HALF; P_[t + 1] = H[k] - dy; P_[t + 2] = b * CELL - HALF; Q[t] = nor[k * 3]; Q[t + 1] = nor[k * 3 + 1]; Q[t + 2] = nor[k * 3 + 2]; for (let c = 0; c < 4; c++) W[v * 4 + c] = spl[k * 4 + c]; Sd[v * 2] = snd[k]; Sd[v * 2 + 1] = ah[k]; return v++ }
+        const tri = (a: number, b: number, c: number) => { I[e++] = a; I[e++] = b; I[e++] = c }
         for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) add(i * st, j * st, 0)
-        for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) { const a = j * m + i; I.push(a, a + m, a + m + 1, a, a + m + 1, a + 1) }
-        const skirt = (list: [number, number][]) => { let pv = -1, pt = -1; for (const [i, j] of list) { const t = j * m + i, v = add(i * st, j * st, 1.5 + st * 0.8); if (pv >= 0) I.push(pt, t, pv, t, v, pv, pt, pv, t, t, pv, v); pv = v; pt = t } }
-        if (st > 1 || true) { const r = [...Array(m).keys()]; skirt(r.map((i) => [i, 0])); skirt(r.map((i) => [i, m - 1])); skirt(r.map((i) => [0, i])); skirt(r.map((i) => [m - 1, i])) }
-        const B = new THREE.BufferGeometry(); B.setAttribute('position', new THREE.Float32BufferAttribute(P_, 3)); B.setAttribute('normal', new THREE.Float32BufferAttribute(Q, 3)); B.setAttribute('splat', new THREE.BufferAttribute(new Uint8Array(W), 4, true)); B.setAttribute('sand', new THREE.BufferAttribute(new Uint8Array(Sd), 2, true)); B.setIndex(I); B.computeBoundingSphere(); return B })
-      const m = new THREE.Mesh(g[2], this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.chunks.push({ c: g[0].boundingSphere!.center.clone(), r: g[0].boundingSphere!.radius, m, g })
+        for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) { const a = j * m + i; tri(a, a + m, a + m + 1); tri(a, a + m + 1, a + 1) }
+        /* 裙邊：四邊往下垂一圈，不同細度相接時才看不到縫 */ for (let sd = 0; sd < 4; sd++) { let pv = -1, pt = -1; for (let q = 0; q < m; q++) { const i = sd < 2 ? q : sd === 2 ? 0 : m - 1, j = sd > 1 ? q : sd ? m - 1 : 0, t = j * m + i, u = add(i * st, j * st, 1.5 + st * 0.8); if (pv >= 0) { tri(pt, t, pv); tri(t, u, pv); tri(pt, pv, t); tri(t, pv, u) } pv = u; pt = t } }
+        const B = new THREE.BufferGeometry(); B.setAttribute('position', new THREE.BufferAttribute(P_, 3)); B.setAttribute('normal', new THREE.BufferAttribute(Q, 3)); B.setAttribute('splat', new THREE.BufferAttribute(W, 4, true)); B.setAttribute('sand', new THREE.BufferAttribute(Sd, 2, true)); B.setIndex(new THREE.BufferAttribute(I, 1)); B.boundingSphere = ball; return B })
+      const m = new THREE.Mesh(g[2], this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.chunks.push({ c: ball.center, r: ball.radius, m, g })
+    }
+    /* 遠處的地面 2×2 塊併成一塊畫：遠景關卡少一半以上的繪製次數，畫出來一模一樣 */
+    for (let bj = 0; bj < K; bj += 2) for (let bi = 0; bi < K; bi += 2) {
+      const q = [0, 1, K, K + 1].map((k) => this.chunks[bj * K + bi + k]), src = q.map((c) => c.g[2]), B = new THREE.BufferGeometry(), nv = src[0].attributes.position.count, ni = src[0].index!.count
+      for (const k of ['position', 'normal', 'splat', 'sand']) { const a = src[0].attributes[k] as THREE.BufferAttribute, L = a.array.length, out = new (a.array.constructor as Float32ArrayConstructor)(L * 4); src.forEach((s, i) => out.set(s.attributes[k].array as Float32Array, L * i)); B.setAttribute(k, new THREE.BufferAttribute(out, a.itemSize, a.normalized)) }
+      const I = new Uint16Array(ni * 4); src.forEach((s, i) => { const a = s.index!.array; for (let e = 0; e < ni; e++) I[ni * i + e] = a[e] + nv * i }); B.setIndex(new THREE.BufferAttribute(I, 1))
+      const ball = q.reduce((b, c) => b.union(new THREE.Sphere(c.c, c.r)), new THREE.Sphere(q[0].c.clone(), q[0].r)); B.boundingSphere = ball; const m = new THREE.Mesh(B, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false; this.group.add(m); this.blocks.push({ m, q })
     }
   }
-  update(cam: THREE.Vector3, q: number) { for (const c of this.chunks) { const d = Math.max(0, Math.hypot(cam.x - c.c.x, cam.z - c.c.z) - 57); c.m.geometry = c.g[d < 30 * q ? 0 : d < 150 * q ? 1 : 2] } }
+  update(cam: THREE.Vector3, q: number) { for (const c of this.chunks) { const d = Math.max(0, Math.hypot(cam.x - c.c.x, cam.z - c.c.z) - 57); c.m.geometry = c.g[d < 30 * q ? 0 : d < 150 * q ? 1 : 2] } for (const b of this.blocks) { let far = true; for (const c of b.q) if (c.m.geometry !== c.g[2]) far = false; if (b.m.visible !== far) { b.m.visible = far; for (const c of b.q) c.m.visible = !far } } }
 }
 /** 水面：深度漸層、菲涅耳、雙層波紋 */
 export function makeWater(height: THREE.Texture, env: { value: THREE.Texture | null }, nrm: THREE.Texture) {
   nrm.wrapS = nrm.wrapT = THREE.RepeatWrapping
   const m = new THREE.MeshStandardMaterial({ color: 0x1b2a24, roughness: 0.06, metalness: 0, transparent: true, depthWrite: false })
-  fx(m, { key: 'water', uniforms: { uHt: { value: height }, uWn: { value: nrm }, uRain: G.uRain }, fragPars: 'uniform highp sampler2D uHt; uniform sampler2D uWn; uniform float uRain; vec3 wN; float rh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); } vec2 rip(vec2 p, float t){ vec2 i = floor(p), f = fract(p) - 0.5; float k = rh(i), u = fract(t + k); vec2 o = f - (vec2(rh(i + 3.1), rh(i + 7.7)) - 0.5) * 0.5; float r = length(o); return o / max(r, 1e-3) * sin((r - u * 0.42) * 46.0) * smoothstep(0.09, 0.0, abs(r - u * 0.42)) * (1.0 - u); }',
+  fx(m, { key: 'water', ibl: 1, uniforms: { uHt: { value: height }, uWn: { value: nrm }, uRain: G.uRain }, fragPars: 'uniform highp sampler2D uHt; uniform sampler2D uWn; uniform float uRain; vec3 wN; float rh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); } vec2 rip(vec2 p, float t){ vec2 i = floor(p), f = fract(p) - 0.5; float k = rh(i), u = fract(t + k); vec2 o = f - (vec2(rh(i + 3.1), rh(i + 7.7)) - 0.5) * 0.5; float r = length(o); return o / max(r, 1e-3) * sin((r - u * 0.42) * 46.0) * smoothstep(0.09, 0.0, abs(r - u * 0.42)) * (1.0 - u); }',
     frag: [['#include <map_fragment>', /* glsl */`{ vec2 p = vFogW.xz; vec2 uv = (p + ${HALF.toFixed(1)}) / ${CELL.toFixed(1)}; uv = clamp(uv, vec2(0.0), vec2(319.99)); ivec2 i0 = ivec2(floor(uv)); vec2 f = fract(uv); float sea = smoothstep(176.0, 214.0, p.x);
         float h = mix(mix(texelFetch(uHt, i0, 0).r, texelFetch(uHt, i0 + ivec2(1,0), 0).r, f.x), mix(texelFetch(uHt, i0 + ivec2(0,1), 0).r, texelFetch(uHt, i0 + ivec2(1,1), 0).r, f.x), f.y);
-        float dep = ${WATER.toFixed(1)} - h; vec2 fl = vec2(1.0, 0.25); vec3 n = texture2D(uWn, p * 0.11 + fl * uTime * 0.035).xyz + texture2D(uWn, p * 0.31 - fl.yx * uTime * 0.05).xyz + texture2D(uWn, p * 0.9 + uTime * 0.07).xyz * 0.6 - 1.3; n += (texture2D(uWn, p * vec2(0.035, 0.018) - vec2(uTime * 0.022, 0.0)).xyz * 2.0 - 1.0) * sea * 1.1; float nk = mix(0.42, 0.62, sea) / (1.0 + distance(vFogW, cameraPosition) * 0.004); wN = normalize(vec3(n.x * nk, 1.0, n.y * nk)); if (uRain > 0.0) { float rf = uRain * smoothstep(60.0, 8.0, distance(vFogW, cameraPosition)); if (rf > 0.0) { vec2 q = rip(p * 1.3, uTime * 1.3) + rip(p * 2.1 + 5.0, uTime * 1.7); wN = normalize(wN + vec3(q.x, 0.0, q.y) * 0.55 * rf); } }
+        float dep = ${WATER.toFixed(1)} - h; vec2 fl = vec2(1.0, 0.25); vec3 n = texture2D(uWn, p * 0.11 + fl * uTime * 0.035).xyz + texture2D(uWn, p * 0.31 - fl.yx * uTime * 0.05).xyz + texture2D(uWn, p * 0.9 + uTime * 0.07).xyz * 0.6 - 1.3; n += (texture2D(uWn, p * vec2(0.035, 0.018) - vec2(uTime * 0.022, 0.0)).xyz * 2.0 - 1.0) * sea * 1.1; float riv = smoothstep(164.0, 186.0, p.y) * (1.0 - sea); if (riv > 0.0) n += (texture2D(uWn, vec2(p.x * 0.045 - uTime * 0.13, p.y * 0.13)).xyz * 2.0 - 1.0 + texture2D(uWn, vec2(p.x * 0.11 - uTime * 0.27, p.y * 0.24)).xyz - 0.5) * riv * 0.9; float nk = mix(0.42, 0.62, sea) / (1.0 + distance(vFogW, cameraPosition) * 0.004); wN = normalize(vec3(n.x * nk, 1.0, n.y * nk)); if (uRain > 0.0) { float rf = uRain * smoothstep(60.0, 8.0, distance(vFogW, cameraPosition)); if (rf > 0.0) { vec2 q = rip(p * 1.3, uTime * 1.3) + rip(p * 2.1 + 5.0, uTime * 1.7); wN = normalize(wN + vec3(q.x, 0.0, q.y) * 0.55 * rf); } }
         diffuseColor.rgb = mix(mix(vec3(0.10, 0.105, 0.07), vec3(0.012, 0.03, 0.028), smoothstep(0.0, 1.6, dep)), mix(vec3(0.085, 0.135, 0.115), vec3(0.008, 0.034, 0.045), smoothstep(0.0, 3.2, dep)), sea); diffuseColor.a = smoothstep(0.0, 0.10, dep) * mix(0.42, 0.95, smoothstep(0.0, 0.9, dep));
-        float foam = smoothstep(0.16, 0.02, dep + (n.x + n.y) * 0.09) * step(0.0, dep); diffuseColor.rgb += foam * 0.05;
+        float foam = smoothstep(0.16, 0.02, dep + (n.x + n.y) * 0.09) * step(0.0, dep); diffuseColor.rgb += foam * 0.05; if (riv > 0.0) { /* 水流拉出的泡沫線 */ float st = texture2D(uWn, vec2(p.x * 0.030 - uTime * 0.085, p.y * 0.34)).r * texture2D(uWn, vec2(p.x * 0.012 - uTime * 0.03, p.y * 0.09 + 0.4)).g, f2 = smoothstep(0.36, 0.52, st + smoothstep(1.3, 0.2, dep) * 0.10) * riv * step(0.02, dep); diffuseColor.rgb = mix(diffuseColor.rgb, uFogCol * 0.85 + 0.03, f2 * 0.34); }
         if (sea > 0.0) { float w = dep * 3.4 + uTime * 0.62 + (n.x * 1.6 + texture2D(uWn, p * 0.021).g * 5.0), cr = pow(0.5 + 0.5 * sin(w), 9.0) * smoothstep(1.5, 0.15, dep) * step(0.0, dep), lace = smoothstep(0.42, 0.62, texture2D(uWn, p * 0.42 + uTime * 0.02).g + texture2D(uWn, p * 0.13).r * 0.35 - 0.1), fm = clamp((cr * (0.45 + 0.75 * lace) + smoothstep(0.20, 0.0, dep + n.x * 0.05) * step(0.0, dep) * lace) * sea, 0.0, 1.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.80), fm * 0.85); diffuseColor.a = max(diffuseColor.a, fm * 0.9); } }`],
       ['#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);'],
       ['#include <opaque_fragment>', '{ float fr = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 4.0); diffuseColor.a = clamp(diffuseColor.a + fr * 0.6 * step(0.01, diffuseColor.a), 0.0, 1.0); }\n#include <opaque_fragment>']] })

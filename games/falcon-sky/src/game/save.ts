@@ -1,18 +1,25 @@
 import type { SeasonK } from '../world/atmos'
 
-export const KEY = 'falcon-sky-1'      // 沿用第一階段的位置，舊進度直接升級
+/** 還開著的舊版分頁會一直把舊進度寫回 LEGACY，所以新版換一個位置；LAB 是測試入口用的，永遠不碰玩家的進度 */
+export const KEY = 'falcon-sky-2', LEGACY = 'falcon-sky-1', LAB = 'falcon-sky-lab'
 export interface Save {
-  v: number; mission: number; stage: number; best: number; prey: number; dist: number; done: boolean; invert: boolean; quality: number; music: number; sfx: number; /** 暫停頁那條總音量 */ vol: number; tips: number
-  pts: number; days: number; today: { k: string; bits: number; best: number; n: number; p?: number }; hist: Record<string, number>; stars: number[]; fam: { n: number; y: number }[]; fe: number; cnt: Record<string, number>; trait: number; top: number
+  v: number; mission: number; stage: number; best: number; prey: number; dist: number; done: boolean; invert: boolean; quality: number; /** 省電：30 格、低解析度 */ eco: boolean; music: number; sfx: number; /** 暫停頁那條總音量 */ vol: number; tips: number
+  pts: number; days: number; today: { k: string; bits: number; best: number; n: number; p?: number; /** 今天第一次打開時，主線走到哪裡 */ m?: number }; /** 前幾天的完整紀錄：日期調回去時，題目和星星要對得上 */ dates?: Record<string, Save['today']>; hist: Record<string, number>; stars: number[]; fam: { n: number; y: number }[]; fe: number; cnt: Record<string, number>; trait: number; top: number
   /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; st?: Record<string, number> }
 }
-export const freshSave = (): Save => ({ v: 2, mission: 0, stage: 0, best: 0, prey: 0, dist: 0, done: false, invert: false, quality: -1, music: .7, sfx: 1, vol: 1, tips: 0, pts: 0, days: 0, today: { k: '', bits: 0, best: 0, n: 0 }, hist: {}, stars: [], fam: [], fe: 0, cnt: {}, trait: 0, top: 0 })
+export const freshSave = (): Save => ({ v: 2, mission: 0, stage: 0, best: 0, prey: 0, dist: 0, done: false, invert: false, quality: -1, eco: false, music: .7, sfx: 1, vol: 1, tips: 0, pts: 0, days: 0, today: { k: '', bits: 0, best: 0, n: 0 }, hist: {}, stars: [], fam: [], fe: 0, cnt: {}, trait: 0, top: 0 })
+// ---------- 學會的動作：第一次出現時，一定等玩家自己做過 ----------
+export type Move = 'steer' | 'tuck' | 'pull' | 'circle' | 'brake' | 'sprint' | 'drop' | 'ring' | 'fling' | 'herd'
+/** 每個動作第一次出現在哪一章（從 0 算）；走過那一章的人都算會了，舊存檔不用重學。煞車在第一章最後就教，但以前沒教過，舊存檔到燈塔那一章還會再教一次 */
+const FIRST: Record<Move, number> = { steer: 0, tuck: 0, pull: 0, circle: 0, brake: 8, sprint: 4, drop: 7, ring: 8, fling: 8, herd: 9 }
+export const knows = (s: Save, k: Move) => s.mission > FIRST[k] || !!s.cnt['m_' + k]
 /** 讀檔；第一階段的舊檔沒有 v，補上新欄位並把已完成的章節換成星等與家族 */
 export function parseSave(raw: string | null): Save {
   const f = freshSave(); let o: any; try { o = JSON.parse(raw ?? '{}') } catch { return f }
   if (!o || typeof o !== 'object') return f
   const s: Save = { ...f, ...o, today: { ...f.today, ...o.today }, hist: { ...o.hist }, cnt: { ...o.cnt }, stars: Array.isArray(o.stars) ? o.stars : [], fam: Array.isArray(o.fam) ? o.fam : [], v: 2 }
   for (const k of ['mission', 'stage', 'best', 'prey', 'dist', 'pts', 'days', 'fe', 'trait', 'top', 'tips', 'vol'] as const) if (!Number.isFinite(s[k])) s[k] = f[k]
+  s.dates = Object.fromEntries(Object.entries(o.dates ?? {}).filter((e: any) => e[1] && Number.isFinite(e[1].bits) && Number.isFinite(e[1].n)).map((e: any) => [e[0], { ...f.today, ...e[1], k: e[0] }]))
   const a = o.at; s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && a.s > 0 && a.s < a.n ? { i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number> } : undefined
   if (raw && !o.v && s.mission > 0) {
     for (let i = 0; i < Math.min(s.mission, 4); i++) s.stars[i] = 1
@@ -20,6 +27,17 @@ export function parseSave(raw: string | null): Save {
     s.pts = Math.min(s.mission, 4) * 2
   }
   return s
+}
+
+/** 兩份存檔挑走得比較遠的那一份：換過位置以後，玩家可能又在舊版分頁裡多玩了一段 */
+export function pickSave(now: string | null, old: string | null) {
+  if (!now || !old) return now ?? old; const a = parseSave(now), b = parseSave(old); return b.mission > a.mission || b.mission === a.mission && b.pts > a.pts ? old : now
+}
+/** 換到某一天的紀錄：手上這一天收起來；那天玩過就原封不動拿出來。只剩星星、不知道當時題目的，只留「飛過了」 */
+export function dayOf(s: Save, k: string) {
+  if (s.today.k === k) return s.today; const D = s.dates ??= {}; if (s.today.k) D[s.today.k] = { ...s.today }
+  s.today = D[k] ?? { k, bits: s.hist[k] ? 1 : 0, best: 0, n: 0, p: s.pts, m: s.mission }; delete D[k]
+  const ks = Object.keys(D).sort(); while (ks.length > 60) delete D[ks.shift()!]; return s.today
 }
 
 // ---------- 一年：飛得越多，季節往前走，巢裡的孩子也跟著長大 ----------
@@ -61,6 +79,10 @@ export const FEATHERS: Feather[] = [
   { name: '孩子換下的第一根羽', how: '教會 2 隻幼鳥空中接食', icon: 'family', kind: 'juvenile', cell: 0, have: c('teach', 2) },
   { name: '自己的初級飛羽', how: '俯衝時速達到 320 公里', icon: 'tuck', kind: 'falcon', cell: 0, have: s => [Math.min(Math.round(s.best), 320), 320] },
   { name: '走過四季的次級飛羽', how: '陪家族走完一整年', icon: 'day', kind: 'falcon', cell: 2, have: s => [Math.min(s.pts, YEAR), YEAR] },
+  { name: '過境鵟鷹的初級飛羽', how: '和鷹群一起盤上高空 3 次', icon: 'kettle', kind: 'eagle', cell: 1, have: c('kettle', 3) },
+  { name: '濱鷸的飛羽', how: '把水鳥趕給孩子 6 次', icon: 'reed', kind: 'snipe', cell: 1, have: c('flush', 6) },
+  { name: '城裡鴿子的飛羽', how: '在樓間追到 2 隻鴿子', icon: 'city', kind: 'pigeon', cell: 3, have: c('city', 2) },
+  { name: '候鳥留下的羽毛', how: '帶候鳥離開光柱 1 次', icon: 'light', kind: 'starling', cell: 1, have: c('beam', 1) },
 ]
 /** 檢查有沒有新收集到的羽毛，回傳新的那幾根 */
 export function collect(s: Save) { const out: Feather[] = []; FEATHERS.forEach((f, i) => { if (s.fe >> i & 1) return; const [a, b] = f.have(s); if (a >= b) { s.fe |= 1 << i; out.push(f) } }); return out }

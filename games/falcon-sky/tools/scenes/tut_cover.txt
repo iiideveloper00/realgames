@@ -1,0 +1,12 @@
+### cov_a
+document.documentElement.requestFullscreen = async () => {}; const st = document.createElement('style'); st.textContent = '#hud,#panel,#load,#cap,#toast{display:none!important}'; document.head.append(st); g.start(1); await wait(3500); await g.bot(); g.step(4); return [g.sim.cur.id]
+### cov_b
+g.step(40, 1/60, s => s.cur.id === 'dive' && s.falcon.tuck > .9 && s.falcon.speed > 32); return [g.sim.cur.id, g.sim.falcon.speed]
+### cov_c
+await g.bot(false); g.sim.phase = 'title'; g.stage.setHome(null); g.stage.view = 'title'; g.stage.resetShow(-600); g.stage.mood('warm', 'summer'); g.manual(false); await wait(3500); return 1
+### cov_d
+await wait(6000); return 1
+### cov_e
+await wait(6000); return 1
+### cov_f
+g.stage.mood('dusk', 'autumn'); g.stage.resetShow(-300); await wait(5000); return 1

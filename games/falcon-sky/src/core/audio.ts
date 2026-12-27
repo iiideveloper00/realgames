@@ -2,8 +2,8 @@ import { clamp, smooth } from './math'
 import { Job, run, slice } from './slice'
 
 /** 聲音：風、浪、雨、雷、鳥鳴與打擊全部即時合成；配樂是四段音檔交叉淡接 */
-export type Track = 'soar' | 'hunt' | 'storm' | 'home' | 'chase' | 'dusk'
-const ALL: Track[] = ['soar', 'hunt', 'storm', 'home', 'chase', 'dusk']
+export type Track = 'soar' | 'hunt' | 'storm' | 'home' | 'chase' | 'dusk' | 'south' | 'lights'
+const ALL: Track[] = ['soar', 'hunt', 'storm', 'home', 'chase', 'dusk', 'south', 'lights']
 const RATE = 48000
 export class GameAudio {
   ctx: AudioContext | null = null
@@ -14,16 +14,16 @@ export class GameAudio {
   get on() { return !!this.ctx && this.ctx.state === 'running' }
 
   start() {   // 必須在觸控事件裡呼叫（iOS 規定）
-    if (this.cx) { void this.cx.resume(); return }
-    const C = this.cx = new (window.AudioContext || (window as any).webkitAudioContext)(); void C.resume(); const t0 = performance.now()
+    if (this.cx) { if (!document.hidden && (this.cx.state !== 'running' || this.muted())) this.resume(); return }
+    const C = this.cx = new (window.AudioContext || (window as any).webkitAudioContext)(); void C.resume().catch(() => { }); const t0 = performance.now()
     // 只在這裡喚醒，其餘一小段一小段組起來，不擠在按下去那一刻
-    void slice(this.assemble(C), () => 4).then(() => { this.volume(this.music, this.sfx); if (this.want) this.play(this.want); if (this.late && performance.now() - t0 < 300) this.tick(); ALL.forEach((k, i) => setTimeout(() => this.track(k), 1500 + i * 700)) })
+    void slice(this.assemble(C), () => 4).then(() => { this.volume(this.music, this.sfx); if (document.hidden) void C.suspend(); if (this.want) this.play(this.want); if (this.late && performance.now() - t0 < 300) this.tick(); ALL.forEach((k, i) => setTimeout(() => this.track(k), 1500 + i * 700)) })
   }
   private cx: AudioContext | null = null; private want: Track | null = null; private late = false
   /** 用到才建立；其他的隔一陣子補一個，不要全擠在按下去那一刻 */
   private track(k: Track) {
     if (this.tracks[k]) return this.tracks[k]!; const C = this.ctx!
-    const el = new Audio(`./audio/${k}.m4a`); el.loop = true; el.preload = k === 'soar' || k === 'home' ? 'auto' : 'metadata'; const g = C.createGain(); g.gain.value = 0; C.createMediaElementSource(el).connect(g).connect(this.mBus); return this.tracks[k] = { el, g }
+    const el = new Audio(`./audio/${k}.m4a`); el.loop = true; el.preload = k === 'soar' || k === 'home' ? 'auto' : 'metadata'; if (k === 'south' || k === 'lights') el.addEventListener('error', () => { el.src = `./audio/${k === 'south' ? 'soar' : 'dusk'}.m4a`; if (this.cur === k) void el.play().catch(() => { }) }, { once: true }); const g = C.createGain(); g.gain.value = 0; C.createMediaElementSource(el).connect(g).connect(this.mBus); return this.tracks[k] = { el, g }
   }
   /** 風、浪、雨的底噪和山谷殘響，停在首頁時一小段一小段先算好 */
   private raw: Float32Array[] = []; private job?: Job<void>
@@ -45,7 +45,7 @@ export class GameAudio {
     this.sBus = bus(this.sfx * 1.7); this.aBus = bus(this.sfx * .42); this.mBus = bus(this.music * .8)
     const mk = (rate: number, ...d: Float32Array[]) => { const b = C.createBuffer(d.length, d[0].length, rate); d.forEach((x, c) => b.getChannelData(c).set(x)); return b }
     this.wh = mk(RATE, this.raw[0]); yield; this.pk = mk(RATE, this.raw[1]); yield
-    this.rev = C.createConvolver(); this.rev.buffer = mk(C.sampleRate, this.raw[2], this.raw[3]); yield; const rg = C.createGain(); rg.gain.value = .28; this.rev.connect(rg).connect(this.out)
+    this.rev = C.createConvolver(); this.rev.buffer = mk(C.sampleRate, this.raw[2], this.raw[3]); yield; const rg = C.createGain(); rg.gain.value = .28 / 1.7; this.rev.connect(rg).connect(this.sBus)
     const loop = (b: AudioBuffer, type: BiquadFilterType, f: number, q: number, rate = 1) => { const s = C.createBufferSource(); s.buffer = b; s.loop = true; s.playbackRate.value = rate; const fl = C.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = C.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.aBus); s.start(0, Math.random() * 2); return { g, f: fl } }
     this.L.wind = loop(this.pk, 'bandpass', 420, .55); this.L.body = loop(this.pk, 'lowpass', 220, .3, .7); yield; this.L.hiss = loop(this.wh, 'highpass', 3200, .4); this.L.whistle = loop(this.wh, 'bandpass', 1500, 9); yield; this.L.sea = loop(this.pk, 'lowpass', 620, .3, .8); this.L.rain = loop(this.wh, 'highpass', 1700, .2, .8); yield; this.L.leaf = loop(this.wh, 'bandpass', 4200, .5)
     // 羽毛顫動：高速時以 30 Hz 左右調幅的噗噗聲
@@ -53,31 +53,34 @@ export class GameAudio {
   }
   volume(m: number, s: number) { this.music = m; this.sfx = s; if (!this.ctx) return; const t = this.ctx.currentTime; this.mBus.gain.setTargetAtTime(m * .8, t, .1); this.sBus.gain.setTargetAtTime(s * 1.7, t, .1); this.aBus.gain.setTargetAtTime(s * .42, t, .1) }
   suspend() { void this.cx?.suspend?.(); for (const k in this.tracks) this.tracks[k as Track]!.el.pause() }
-  resume() { void this.cx?.resume?.(); if (this.cur) void this.tracks[this.cur]?.el.play().catch(() => { }) }
+  /** 該放的那一首沒有在放（第一次被瀏覽器擋下來） */ private muted() { const e = this.cur && this.tracks[this.cur]?.el; return !!e && e.paused }
+  resume() { void this.cx?.resume?.().catch(() => { }); if (this.cur) void this.tracks[this.cur]?.el.play().catch(() => { }) }
 
   play(k: Track | null, fade = 1.8) {
     if (!this.ctx) { this.want = k; return } if (k === this.cur) return
     const t = this.ctx.currentTime, a = this.cur && this.tracks[this.cur], b = k && this.track(k)
     if (a) { a.g.gain.cancelScheduledValues(t); a.g.gain.setTargetAtTime(0, t, fade / 3); const el = a.el; setTimeout(() => { if (this.tracks[this.cur!]?.el !== el) el.pause() }, fade * 1600) }
-    if (b) { void b.el.play().catch(() => { }); b.g.gain.cancelScheduledValues(t); b.g.gain.setTargetAtTime(1, t, fade / 2.5) }
+    if (b) { if (!document.hidden) void b.el.play().catch(() => { }); b.g.gain.cancelScheduledValues(t); b.g.gain.setTargetAtTime(1, t, fade / 2.5) }
     this.cur = k
   }
   /** 每幀更新環境聲 */
-  frame(s: { v: number; tuck: number; load: number; flap: number; seaAlt: number; coast: number; forest: number; storm: number; lift: number; slow: number; leaves: number; quiet: boolean }, dt: number) {
+  frame(s: { v: number; tuck: number; load: number; flap: number; seaAlt: number; coast: number; forest: number; storm: number; lift: number; slow: number; leaves: number; quiet: boolean; /** 城市低低的車聲 */ city: number }, dt: number) {
     const C = this.ctx; if (!C) return; const t = C.currentTime, set = (k: string, g: number, f?: number, tc = .09) => { const l = this.L[k]; l.g.gain.setTargetAtTime(g, t, tc); if (f && l.f) l.f.frequency.setTargetAtTime(f, t, tc) }
     const v = clamp(s.v / 90), T = clamp(s.tuck), q = s.quiet ? .35 : 1, sl = 1 - s.slow * .55, gust = 1 + .25 * Math.sin(t * .9) * Math.sin(t * .37 + 1)
     set('wind', (.10 + .95 * Math.pow(v, 1.15)) * (1 + .45 * T) * gust * q * sl, (320 + 1500 * v + 420 * T) * (1 - s.slow * .5)); set('body', (.12 * s.storm + .9 * v * v + clamp((s.load - 2) / 7) * .55) * q, 120 + 260 * v); set('hiss', (Math.pow(clamp((s.v - 28) / 60), 1.5) * .16 + T * clamp((s.v - 18) / 40) * .07) * sl, 3600 - 1500 * v); set('whistle', (Math.pow(clamp((s.v - 38) / 50), 1.6) * .20 + T * clamp((s.v - 26) / 40) * .06) * sl, 900 + 1500 * v)
     set('flut', (clamp((s.v - 32) / 50) * .22 + clamp((s.load - 3) / 6) * .22) * sl); this.L.flut.o!.frequency.setTargetAtTime((22 + 24 * v) * (1 - s.slow * .6), t, .1)
-    set('sea', s.coast * clamp(1 - s.seaAlt / 260) ** 1.6 * (.42 + .16 * Math.sin(t * .55)) * (1 + s.storm * .7), 380 + 500 * clamp(1 - s.seaAlt / 80), .4); set('rain', s.storm * .13, 1700, .5); set('leaf', s.leaves * .3, 4200, .04)
+    if (s.city > .02) set('sea', s.city * clamp(1 - s.seaAlt / 420) * (.17 + .03 * Math.sin(t * .4)), 190, .5); else set('sea', s.coast * clamp(1 - s.seaAlt / 260) ** 1.6 * (.42 + .16 * Math.sin(t * .55)) * (1 + s.storm * .7), 380 + 500 * clamp(1 - s.seaAlt / 80), .4); set('rain', s.storm * .13, 1700, .5); set('leaf', s.leaves * .3, 4200, .04)
     const n = this.next; for (const k in n) (n as any)[k] -= dt
     if (n.gull < 0) { n.gull = 5 + Math.random() * 9; if (s.coast > .3 && s.storm < .5) this.gull(.05 + .08 * clamp(1 - s.seaAlt / 300)) }
     if (n.chirp < 0) { n.chirp = 1.2 + Math.random() * 3; if (s.forest > .3 && s.storm < .4) this.chirp(.035 * s.forest) }
     if (n.thunder < 0) n.thunder = 0
   }
   // ---------- 合成工具 ----------
-  private noise(dur: number, g: number, type: BiquadFilterType, f0: number, f1: number, q = .7, at = 0, a = .004, wet = .15) { const C = this.ctx!; const t = C.currentTime + at, s = C.createBufferSource(); s.buffer = this.wh; const f = C.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(f1, 20), t + dur); const e = C.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + a); e.gain.exponentialRampToValueAtTime(.0004, t + dur); s.connect(f).connect(e); e.connect(this.sBus); if (wet) { const w = C.createGain(); w.gain.value = wet; e.connect(w).connect(this.rev) } s.start(t, Math.random() * 2); s.stop(t + dur + .05) }
+  /** 同時發聲的上限：一堆事件擠在一起時，多的就不響，不拖慢手機 */
+  private voices = 0; private voice<T extends AudioScheduledSourceNode>(s: T) { this.voices++; s.onended = () => { this.voices-- }; return s }
+  private noise(dur: number, g: number, type: BiquadFilterType, f0: number, f1: number, q = .7, at = 0, a = .004, wet = .15) { if (this.voices >= 40) return; const C = this.ctx!; const t = C.currentTime + at, s = this.voice(C.createBufferSource()); s.buffer = this.wh; const f = C.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(f1, 20), t + dur); const e = C.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + a); e.gain.exponentialRampToValueAtTime(.0004, t + dur); s.connect(f).connect(e); e.connect(this.sBus); if (wet) { const w = C.createGain(); w.gain.value = wet; e.connect(w).connect(this.rev) } s.start(t, Math.random() * 2); s.stop(t + dur + .05) }
   private tone(f: number[], dur: number, g: number, type: OscillatorType = 'sine', at = 0, o: { a?: number; lp?: number; wet?: number; vib?: number; am?: number } = {}) {
-    const C = this.ctx!, t = C.currentTime + at, s = C.createOscillator(), e = C.createGain(); s.type = type; f.forEach((x, i) => i ? s.frequency.exponentialRampToValueAtTime(x, t + dur * i / (f.length - 1)) : s.frequency.setValueAtTime(x, t))
+    if (this.voices >= 40) return; const C = this.ctx!, t = C.currentTime + at, s = this.voice(C.createOscillator()), e = C.createGain(); s.type = type; f.forEach((x, i) => i ? s.frequency.exponentialRampToValueAtTime(x, t + dur * i / (f.length - 1)) : s.frequency.setValueAtTime(x, t))
     if (o.vib) { const l = C.createOscillator(), lg = C.createGain(); l.frequency.value = o.vib; lg.gain.value = f[0] * .03; l.connect(lg).connect(s.frequency); l.start(t); l.stop(t + dur) }
     e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + (o.a ?? .008)); e.gain.exponentialRampToValueAtTime(.0004, t + dur); let n: AudioNode = s; if (o.lp) { const p = C.createBiquadFilter(); p.type = 'lowpass'; p.frequency.value = o.lp; n = n.connect(p) }
     n.connect(e); e.connect(this.sBus); const w = C.createGain(); w.gain.value = o.wet ?? .3; e.connect(w).connect(this.rev); s.start(t); s.stop(t + dur + .05)

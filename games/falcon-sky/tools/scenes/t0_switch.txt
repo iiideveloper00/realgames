@@ -1,0 +1,2 @@
+### _sw
+await g.stage.more(); g.start(4); await wait(3500); const out = []; for (const [t, k] of [[1, .86], [1, .74], [0, 1], [0, .86], [0, .72], [1, 1], [0, 1], [1, 1], [0, 1], [1, 1]]) { const a = performance.now(); g.stage.setTier(t, k); g.frame(); const b = performance.now(); g.frame(); out.push([t, k, Math.round(b - a), Math.round(performance.now() - b)]); await wait(230) } return out

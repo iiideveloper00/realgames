@@ -2,8 +2,10 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ATMOS_PARS, G } from './atmos'
 import { rng } from '../core/math'
-import { CS, Cell, cells, plantTrees } from './trees'
+import { CS, Cell, cells } from './trees'
 import { heightAt } from './terrain'
+import { baked } from '../core/baked'
+import { run } from '../core/slice'
 
 const LIGHT = /* glsl */ `
 /** 季節：kind 0 雲杉、1 闊葉；r 是每棵樹自己的亂數 */
@@ -22,15 +24,21 @@ vec3 treeLight(vec3 alb, vec3 N, vec3 V, vec3 w, float ao){
 }`
 
 /** 兩種樹（雲杉、闊葉）各有近景枝葉模型，遠景用同一個模型現場拍出來的替身圖 */
+/** 只為了先編譯：樹近、遠、拍替身用的著色器 */
+export const treeMats = () => [treeMat(null, 0), farMat({ col: null, nor: null })]
+const shotMat = (p: number) => new THREE.ShaderMaterial({
+        uniforms: { t: { value: null } }, side: THREE.DoubleSide, vertexShader: `attribute float ao; varying vec2 vU; varying vec3 vN; varying float vA; void main(){ vU = uv; vN = normal; vA = ao; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform sampler2D t; varying vec2 vU; varying vec3 vN; varying float vA; void main(){ vec4 c = vU.x < -.5 ? vec4(.225,.20,.18,1.0) : texture2D(t, vU); if (c.a < .4) discard; gl_FragColor = ${p ? 'vec4(normalize(vN) * .5 + .5, vA)' : 'vec4(c.rgb, 1.0)'}; }`,
+      })
+export function prebakeTrees(r: THREE.WebGLRenderer) { const s = new THREE.Scene(), g = new THREE.PlaneGeometry(1, 1); s.add(new THREE.Mesh(g, shotMat(0)), new THREE.Mesh(g, shotMat(1))); return r.compileAsync(s, new THREE.Camera()) }
 export class Forest {
   group = new THREE.Group()
   private near: Inst[] = []; private far: Inst
   private fr = new THREE.Frustum(); private pm = new THREE.Matrix4(); private box = new THREE.Box3()
   private lastP = new THREE.Vector3(1e9, 0, 0); private lastD = new THREE.Vector3()
-  nearR = 120; farR = 1500; shown = 0
+  nearR = 120; farR = 1500; shown = 0; /** 整個畫面的三角形快超過預算時，近樹的範圍往內縮一點，遠景替身早一點接手（stage 決定） */ k = 1; private lastK = 1
   constructor(renderer: THREE.WebGLRenderer, tex: { spruce: THREE.Texture; leaves: THREE.Texture; rock: THREE.Texture }) {
-    plantTrees()
-    const g0 = spruceGeo(), g1 = leafGeo()
+    const one = (k: string, f: () => THREE.BufferGeometry) => run(baked(k, function* () { return { geo: { g: f() }, arr: {}, num: [] } })).geo.g, g0 = one('spruce', spruceGeo), g1 = one('leaf', leafGeo)
     const nm = [treeMat(tex.spruce, 0), treeMat(tex.leaves, 1)]
     const atlas = bakeImpostors(renderer, [g0, g1], [tex.spruce, tex.leaves])
     this.near = [new Inst(g0, nm[0], 700), new Inst(g1, nm[1], 1100)]
@@ -45,12 +53,12 @@ export class Forest {
   }
   update(cam: THREE.PerspectiveCamera, force = false) {
     const f = cam.getWorldDirection(this.dir)
-    if (!force && this.lastP.distanceToSquared(cam.position) < 64 && this.lastD.dot(f) > .9985) return
-    this.lastP.copy(cam.position); this.lastD.copy(f)
+    if (!force && Math.abs(this.k - this.lastK) < .02 && this.lastP.distanceToSquared(cam.position) < 64 && this.lastD.dot(f) > .9985) return
+    this.lastP.copy(cam.position); this.lastD.copy(f); this.lastK = this.k
     const wide = this.wide; wide.fov = cam.fov + 9; wide.aspect = cam.aspect; wide.near = cam.near; wide.far = cam.far; wide.updateProjectionMatrix()
     this.pm.multiplyMatrices(wide.projectionMatrix, cam.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.pm)
     for (const n of this.near) n.n = 0; this.far.n = 0
-    const p = cam.position, nr = this.nearR, list: [number, Cell][] = []
+    const p = cam.position, nr = this.nearR * this.k, list: [number, Cell][] = []
     for (const c of cells) {
       if (!c) continue
       const dx = Math.max(c.x - p.x, 0, p.x - c.x - CS), dz = Math.max(c.z - p.z, 0, p.z - c.z - CS), dy = Math.max(c.y0 - p.y, 0, p.y - c.y1), d2 = dx * dx + dz * dz + dy * dy
@@ -132,7 +140,7 @@ void main(){ float c = cos(aK.x), s = sin(aK.x); vec3 p = position * aP.w; p.xz 
   float sw = position.y * position.y * .0016 * (1.0 + 2.2 * uStorm); float ph = uTime * 1.5 + aP.x * .13 + aP.z * .09;
   p.xz += uWind * sw * (sin(ph) + .7 + .35 * sin(uTime * 6.1 + position.x * 2.0 + aP.x));
   vW = aP.xyz + p; vN = n; vU = uv; vA = vec2(ao, aK.y); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`
-function treeMat(t: THREE.Texture, kind: number) {
+function treeMat(t: THREE.Texture | null, kind: number) {
   return new THREE.ShaderMaterial({
     uniforms: { ...G, tL: { value: t }, uKind: { value: kind } }, side: THREE.DoubleSide, vertexShader: NEAR_V,
     fragmentShader: `uniform sampler2D tL; uniform float uKind; varying vec2 vU, vA; varying vec3 vN, vW; ${ATMOS_PARS}
@@ -153,7 +161,7 @@ function impostorGeo() {
   return mergeGeometries(L)!
 }
 const BOX = [[4.4, 19.6], [6.0, 14.2]]     // 每種樹替身的半寬與高
-function farMat(atlas: { col: THREE.Texture; nor: THREE.Texture }) {
+function farMat(atlas: { col: THREE.Texture | null; nor: THREE.Texture | null }) {
   return new THREE.ShaderMaterial({
     uniforms: { ...G, tL: { value: atlas.col }, tNr: { value: atlas.nor } }, side: THREE.DoubleSide,
     vertexShader: `attribute vec4 aP; attribute vec3 aK; attribute float ao; varying vec2 vU; varying vec3 vW; varying vec4 vA; varying float vTop, vK;
@@ -166,7 +174,7 @@ ${LIGHT}
 void main(){ vec3 ray = vW - cameraPosition; float d = length(ray); vec3 V = -ray / d;
   if (vTop > .5 && abs(V.y) < .28) discard;
   vec4 t = texture2D(tL, vU); float m = texture2D(tNoise, vU * vec2(5.0, 1.4) + vA.z * 5.0).b; if (t.a < .38 || vK > .5 && uSeason.z > .3 && m > .56 && d < 500.0) discard;
-  vec4 n4 = texture2D(tNr, vU); vec3 n = n4.xyz * 2.0 - 1.0; n.xz = mat2(vA.x, -vA.y, vA.y, vA.x) * n.xz; if (vTop < .5 && dot(n.xz, V.xz) < 0.0) n.xz = -n.xz * .4;
+  vec4 n4 = texture2D(tNr, vU); vec3 n = n4.xyz / max(t.a, .38) * 2.0 - 1.0; /* 邊緣混到了空白，要除回來，不然法線朝下、樹會描一圈黑邊 */ n.xz = mat2(vA.x, -vA.y, vA.y, vA.x) * n.xz; if (vTop < .5 && dot(n.xz, V.xz) < 0.0) n.xz = -n.xz * .4;
   vec3 a = t.rgb / max(t.a, .4); a = a * a * mix(vec3(.80, .88, .84), vec3(1.12, 1.0, .80), vA.z) * 1.75; a = leafTone(a, vTop > .5 ? vec3(0.0, .9, 0.0) : normalize(n + vec3(0.0, .25, 0.0)), vK, vA.z, m);
   gl_FragColor = vec4(applyAtmos(treeLight(a, normalize(n), V, vW, clamp(n4.a / max(t.a, .35), 0.0, 1.0)), ray, cameraPosition), 1.0); }`,
   })
@@ -178,10 +186,7 @@ function bakeImpostors(renderer: THREE.WebGLRenderer, geos: THREE.BufferGeometry
     const rt = new THREE.WebGLRenderTarget(W * 4, H, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 })
     renderer.setRenderTarget(rt); renderer.setClearColor(pass ? 0x80ff80 : 0x1a2410, 0); renderer.clear(); renderer.autoClear = false
     geos.forEach((g, k) => {
-      const m = new THREE.ShaderMaterial({
-        uniforms: { t: { value: texs[k] } }, side: THREE.DoubleSide, vertexShader: `attribute float ao; varying vec2 vU; varying vec3 vN; varying float vA; void main(){ vU = uv; vN = normal; vA = ao; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `uniform sampler2D t; varying vec2 vU; varying vec3 vN; varying float vA; void main(){ vec4 c = vU.x < -.5 ? vec4(.225,.20,.18,1.0) : texture2D(t, vU); if (c.a < .4) discard; gl_FragColor = ${pass ? 'vec4(normalize(vN) * .5 + .5, vA)' : 'vec4(c.rgb, 1.0)'}; }`,
-      })
+      const m = shotMat(pass); m.uniforms.t.value = texs[k]
       const mesh = new THREE.Mesh(g, m), sc = new THREE.Scene(); sc.add(mesh); const [w, h] = BOX[k]
       const side = new THREE.OrthographicCamera(-w, w, h, 0, -30, 30), top = new THREE.OrthographicCamera(-w, w, w, -w, -30, 30); side.position.set(0, 0, 0)
       top.up.set(0, 0, 1); top.position.set(0, 0, 0); top.lookAt(0, -1, 0)

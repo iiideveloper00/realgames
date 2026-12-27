@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { clamp, damp, lerp, rng, smooth, wrapPi } from '../core/math'
+import { clamp, damp, lerp, rng, smooth, wrapPi, hyp } from '../core/math'
 import { forestAt, heightAt, surfaceAt } from '../world/terrain'
 import type { Falcon } from './flight'
 
@@ -27,7 +27,7 @@ export class Meadow {
     for (let k = 0; k < 16; k++) { const a = h + (r() - .5) * 2 * w, d = lerp(lo, hi, r()), x = f.pos.x + Math.sin(a) * d, z = f.pos.z + Math.cos(a) * d; let n = 0; for (let q = 0; q < 5; q++) if (grassy(x + [0, 16, -16, 0, 0][q], z + [0, 0, 0, 16, -16][q])) n++; if (n >= need) return [x, z] }
     return null
   }
-  private away(f: Falcon, x: number, z: number, far: number) { const dx = x - f.pos.x, dz = z - f.pos.z, d = Math.hypot(dx, dz), V = Math.hypot(f.vel.x, f.vel.z) || 1; return d > far || d > 90 && (dx * f.vel.x + dz * f.vel.z) / (d * V) < -.25 }
+  private away(f: Falcon, x: number, z: number, far: number) { const dx = x - f.pos.x, dz = z - f.pos.z, d = hyp(dx, dz), V = hyp(f.vel.x, f.vel.z) || 1; return d > far || d > 90 && (dx * f.vel.x + dz * f.vel.z) / (d * V) < -.25 }
   /** quiet：場上另有主角（鴿群、椋鳥、追逐）時，野鴿先不出來 */
   step(dt: number, f: Falcon, quiet: boolean, emit: (e: string, d?: any) => void) {
     this.t += dt; const S = this.S, H = this.H, r = this.r, low = f.pos.y - surfaceAt(f.pos.x, f.pos.z)
@@ -41,22 +41,22 @@ export class Meadow {
     }
     // 羊：平常低頭慢慢走，獵隼低空掠過才整群跑開
     if (S.on) {
-      const dx = S.x - f.pos.x, dz = S.z - f.pos.z, d = Math.hypot(dx, dz, low); if (d < 95 && S.run <= 0) { S.run = 3.2; S.a = Math.atan2(dx, dz) + (r() - .5) * .5; emit('herd', { x: S.x, z: S.z }) } S.run = Math.max(0, S.run - dt)
+      const dx = S.x - f.pos.x, dz = S.z - f.pos.z, d = hyp(dx, dz, low); if (d < 95 && S.run <= 0) { S.run = 3.2; S.a = Math.atan2(dx, dz) + (r() - .5) * .5; emit('herd', { x: S.x, z: S.z }) } S.run = Math.max(0, S.run - dt)
       const go = smooth(0, .8, S.run); for (const b of this.sheep) { if (b.y < -90) continue; const want = go > .05 ? S.a + Math.sin(b.ph * 3) * .35 : b.a + Math.sin(this.t * .13 + b.ph * 5) * .3 * dt, v = go > .05 ? 6.4 * go * (.8 + .2 * Math.sin(b.ph)) : Math.sin(this.t * .21 + b.ph * 4) > .55 ? .32 : 0; b.v = damp(b.v, v, 3, dt); b.a += clamp(wrapPi(want - b.a), -3.4 * dt, 3.4 * dt); this.walk(b, dt); b.h = b.v > 1.5 ? Math.abs(Math.sin(this.t * 11 + b.ph)) * .16 : 0 }
       S.x += Math.sin(S.a) * 6 * go * dt; S.z += Math.cos(S.a) * 6 * go * dt
     }
     // 野兔：獵隼一靠近就順著你的方向狂奔、左右急轉，貼地飛就能一路追
     if (H.on) {
-      const dx = H.x - f.pos.x, dz = H.z - f.pos.z, d = Math.hypot(dx, dz), V = Math.hypot(f.vel.x, f.vel.z); if (d < 230) H.run = 2.5; H.run = Math.max(0, H.run - dt); const go = smooth(0, 1, H.run)
+      const dx = H.x - f.pos.x, dz = H.z - f.pos.z, d = hyp(dx, dz), V = hyp(f.vel.x, f.vel.z); if (d < 230) H.run = 2.5; H.run = Math.max(0, H.run - dt); const go = smooth(0, 1, H.run)
       H.w -= dt; if (H.w < 0) { H.w = 1 + r() * 1.3; this.side = -this.side; H.a = Math.atan2(f.vel.x, f.vel.z) + this.side * (.25 + r() * .5); for (let k = 1; k < 7 && !grassy(H.x + Math.sin(H.a) * 45, H.z + Math.cos(H.a) * 45); k++) H.a += (k & 1 ? 1 : -1) * k * .5 }
       const sp = clamp(V * .92 - (d - 70) * .05, 11, 21); for (const b of this.hares) { b.v = damp(b.v, sp * go * (.93 + .07 * Math.sin(b.ph * 7)), 2.4, dt); b.a += clamp(wrapPi(H.a + Math.sin(this.t * 1.7 + b.ph) * .16 - b.a), -5 * dt, 5 * dt); this.walk(b, dt); const s = Math.sin(this.t * 13 + b.ph); b.h = b.v > 2 ? Math.max(0, s) * .34 : 0 }
       let x = 0, z = 0; for (const b of this.hares) { x += b.x; z += b.z } H.x = x / this.hares.length; H.z = z / this.hares.length
     }
     // 野鴿：從草地成群飛起，在你前下方兜圈；衝進去就炸開，過一會兒又在前面聚起來
     if (this.on) {
-      const c = this.c, d = c.distanceTo(f.pos), a0 = Math.atan2(f.vel.x, f.vel.z); this.burst = Math.max(0, this.burst - dt); this.give = d > 34 && ((c.x - f.pos.x) * f.vel.x + (c.z - f.pos.z) * f.vel.z) / (Math.hypot(c.x - f.pos.x, c.z - f.pos.z) * Math.hypot(f.vel.x, f.vel.z) + 1) < .5 ? this.give + dt : 0; if (this.give > 1.8 && this.burst <= 0) { this.on = false; this.look = Math.min(this.look, .1) }   // 你轉走了，換前方另一群飛起來
+      const c = this.c, d = c.distanceTo(f.pos), a0 = Math.atan2(f.vel.x, f.vel.z); this.burst = Math.max(0, this.burst - dt); this.give = d > 34 && ((c.x - f.pos.x) * f.vel.x + (c.z - f.pos.z) * f.vel.z) / (hyp(c.x - f.pos.x, c.z - f.pos.z) * hyp(f.vel.x, f.vel.z) + 1) < .5 ? this.give + dt : 0; if (this.give > 1.8 && this.burst <= 0) { this.on = false; this.look = Math.min(this.look, .1) }   // 你轉走了，換前方另一群飛起來
       this.fa += dt * .42; const w = Math.sin(this.fa) * 1.1, D = 72, tx = f.pos.x + Math.sin(a0 + w * .42) * D, tz = f.pos.z + Math.cos(a0 + w * .42) * D, g = Math.max(surfaceAt(c.x + this.cv.x * 3, c.z + this.cv.z * 3), 0), ty = clamp(f.pos.y - 17, g + 14, g + 190)
-      const sp = 12 + clamp(Math.hypot(tx - c.x, tz - c.z) * .13, 0, 11), l = Math.hypot(tx - c.x, ty - c.y, tz - c.z) || 1; tv.set((tx - c.x) / l, clamp((ty - c.y) / l, -.45, .34), (tz - c.z) / l).multiplyScalar(sp); this.cv.lerp(tv, 1 - Math.exp(-1.3 * dt)); c.addScaledVector(this.cv, dt); if (c.y < g + 5) c.y = damp(c.y, g + 9, 3, dt)
+      const sp = 12 + clamp(hyp(tx - c.x, tz - c.z) * .13, 0, 11), l = hyp(tx - c.x, ty - c.y, tz - c.z) || 1; tv.set((tx - c.x) / l, clamp((ty - c.y) / l, -.45, .34), (tz - c.z) / l).multiplyScalar(sp); this.cv.lerp(tv, 1 - Math.exp(-1.3 * dt)); c.addScaledVector(this.cv, dt); if (c.y < g + 5) c.y = damp(c.y, g + 9, 3, dt)
       if (d < 26 && this.burst <= 0) { this.burst = 4.5; emit('doves', { p: c.clone(), v: f.speed, dive: f.speed > 26 || f.tuck > .4, near: true }) }
       const yaw = Math.atan2(this.cv.x, this.cv.z), cs = Math.cos(yaw), sn = Math.sin(yaw), open = 1 + 2.6 * smooth(0, 1.2, this.burst) * smooth(4.5, 3.6, this.burst) + 1.3 * smooth(0, 2.5, this.burst)
       for (const q of this.doves) {

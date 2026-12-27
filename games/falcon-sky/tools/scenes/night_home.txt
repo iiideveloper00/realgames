@@ -1,0 +1,4 @@
+### nh_title
+await wait(2500); return JSON.stringify([g.stage.city.key, g.stage.city.uni.uLit.value, g.stage.city.beam.visible, g.stage.showK])
+### nh_fly
+g.start(11); while (g.sim.mi !== 11 || g.sim.phase !== 'fly' || g.stage.dimTo > 0) await wait(100); await wait(2500); return JSON.stringify([g.stage.city.key, g.stage.city.uni.uLit.value])

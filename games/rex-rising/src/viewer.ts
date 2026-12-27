@@ -4,8 +4,9 @@ import { loadDino, DinoMesh } from './dino/model'
 import { Rig, BIPED, QUAD } from './dino/rig'
 import { Swim } from './dino/swim'
 import { G } from './core/g'
+import { ktxInit } from './core/ktx'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-const q = new URLSearchParams(location.search), r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.append(r.domElement)
+const q = new URLSearchParams(location.search), r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); ktxInit(r); document.body.append(r.domElement)
 r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.toneMappingExposure = 1.0
 const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8f9aa0); sc.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; sc.environmentIntensity = 0.55
 G.uFogP.value.x = 0
@@ -13,7 +14,7 @@ const sun = new THREE.DirectionalLight(0xffe6c0, 3.2); sun.position.set(6, 12, 7
 const fl = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6b6154, roughness: 1 })); fl.receiveShadow = true; sc.add(fl)
 const grid = new THREE.GridHelper(200, 200, 0x444444, 0x5a5248); grid.position.y = 0.004; sc.add(grid)
 const name = q.get('m') ?? 'rex_adult', a = await loadDino(name), d = new DinoMesh(a); sc.add(d)
-const S = +(q.get('S') ?? 1), sea = name === 'mosa', swim = sea ? new Swim(d, S) : null; if (swim) { swim.y = 2.6; fl.visible = false }
+const S = +(q.get('S') ?? 1), sea = name === 'mosa' || name === 'croc', swim = sea ? new Swim(d, S) : null; if (swim) { swim.y = 2.6; fl.visible = false }
 const quad = !!a.bones.find((b) => b.n === 'wrist.L'), rig = sea ? null as unknown as Rig : new Rig(d, quad ? QUAD : BIPED, S, () => 0)
 if (q.get('lod')) d.setLod(+q.get('lod')!)
 const mode = q.get('mode') ?? 'stand', T = +(q.get('t') ?? 0), hip = sea ? 3 : a.meta.hip * S, spd = mode === 'walk' ? Math.sqrt(9.81 * hip) * 0.45 : mode === 'run' ? Math.sqrt(9.81 * hip) * 1.25 : 0

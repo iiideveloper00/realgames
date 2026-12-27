@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { clamp, damp, lerp, noise2, rng, smooth, wrapPi } from '../core/math'
+import { clamp, damp, lerp, noise2, rng, smooth, wrapPi, hyp } from '../core/math'
 import { forestAt, heightAt, normalAt, surfaceAt, world } from '../world/terrain'
 import { windAt } from '../world/wind'
 import type { Falcon } from './flight'
@@ -35,7 +35,7 @@ export function tumble(q: Pigeon, dt: number, t: number, emit: (e: string, d?: a
     const h = surfaceAt(q.p.x, q.p.z); if (q.p.y < h + .12) { q.p.y = h + .12; q.v.set(0, 0, 0); q.st = 'down'; q.t = 0; emit('landed', q) }
   } else if (q.st === 'down') {
     if (heightAt(q.p.x, q.p.z) < 0) { q.v.set(0, 0, 0); q.p.y = .1 + Math.sin(t * 1.4) * .15; q.p.x += .4 * dt }
-    else { normalAt(q.p.x, q.p.z, 3, nrm); const h = Math.hypot(nrm.x, nrm.z), w = nrm.y < .89 ? Math.min(q.t * 4, 7) : 0
+    else { normalAt(q.p.x, q.p.z, 3, nrm); const h = hyp(nrm.x, nrm.z), w = nrm.y < .89 ? Math.min(q.t * 4, 7) : 0
       if (w > .1) { q.v.set(nrm.x / h * w, 0, nrm.z / h * w); q.p.addScaledVector(q.v, dt); q.p.y = surfaceAt(q.p.x, q.p.z) + .12; q.spin += dt * w } else q.v.set(0, 0, 0) }
     if (q.t > 110) { q.st = 'gone'; q.hide = true; q.t = 0; emit('lost', q) }
   }
@@ -79,7 +79,7 @@ export class Flock {
       c.y = lerp(c.y, this.alt(this.c.x + this.cv.x * 4, this.c.z + this.cv.z * 4), .8)
       steer(this.c, this.cv, c, scare ? k.flee : k.cruise, scare ? .9 : .4, 5, dt)
       const fl = surfaceAt(this.c.x, this.c.z) + 24; if (this.c.y < fl) this.c.y = damp(this.c.y, fl, 3, dt)
-      if (!this.stay && Math.hypot(this.c.x - wx, this.c.z - wz) < 130) this.wp = (this.wp + 1) % k.route.length
+      if (!this.stay && hyp(this.c.x - wx, this.c.z - wz) < 130) this.wp = (this.wp + 1) % k.route.length
     }
     // 落單的都躲起來了：過幾秒就有一隻自然落後，玩家不會在天上空等
     if (free) { this.alone = this.birds.some(q => !q.hide && (q.st === 'stray' || q.st === 'flee' || q.st === 'driven')) ? 0 : this.alone + dt; if (this.alone > 5) { this.alone = 0; const g = this.birds.filter(q => !q.hide && q.st === 'flock'), q = g[g.length - 1]; if (q) { q.st = 'stray'; q.alert = 0 } } }
@@ -107,7 +107,7 @@ export class Flock {
           const dF = a.copy(q.p).sub(f.pos), dist = dF.length(); dF.setY(0).normalize()
           const goal = c.copy(q.p).addScaledVector(dF, 90)
           if (k.id === 'duck') {                       // 鴨子只想回到水面
-            let bd = 1e9; for (const p of world.river) { const d = Math.hypot(p[0] - q.p.x - dF.x * 60, p[1] - q.p.z - dF.z * 60); if (d < bd) { bd = d; goal.set(p[0], 0, p[1]) } } if (q.p.x < -1250) goal.set(q.p.x + dF.x * 80 - 30, 0, q.p.z + dF.z * 80); goal.y = surfaceAt(goal.x, goal.z) + 1
+            let bd = 1e9; for (const p of world.river) { const d = hyp(p[0] - q.p.x - dF.x * 60, p[1] - q.p.z - dF.z * 60); if (d < bd) { bd = d; goal.set(p[0], 0, p[1]) } } if (q.p.x < -1250) goal.set(q.p.x + dF.x * 80 - 30, 0, q.p.z + dF.z * 80); goal.y = surfaceAt(goal.x, goal.z) + 1
           } else if (k.id === 'starling') { if (q.t < 14) { goal.copy(q.p).addScaledVector(dF, 60); goal.x += (q.id - 1.5) * 26; goal.y = Math.max(surfaceAt(q.p.x, q.p.z) + 22, q.p.y - 24) } else goal.copy(this.c) }   // 落單的先往低處逃，過一陣子才飛回大群
           else {                                       // 往低處、樹林或崖腳逃
             let best = -1; for (let h8 = 0; h8 < 8; h8++) { const h = h8 / 8 * 6.283, x = q.p.x + Math.sin(h) * 130, z = q.p.z + Math.cos(h) * 130, s = forestAt(x, z) + .5 * (Math.sin(h) * dF.x + Math.cos(h) * dF.z); if (s > best) { best = s; goal.set(x, 0, z) } }
@@ -119,7 +119,7 @@ export class Flock {
           const bk = steer(q.p, q.v, goal, k.flee * (1 - .3 * clamp((easy - .85) / .35)), q.jink > 0 ? .4 : 1.5, 12, dt)
           if (q.jink > 0) { const s = q.v.length(); b.set(-q.v.z, 0, q.v.x).normalize().multiplyScalar(q.jv * 26 * dt); q.v.add(b).setLength(s); q.v.y -= 5 * dt }
           q.bank = damp(q.bank, q.jink > 0 ? q.jv * 1.35 : bk, 9, dt); q.phase += dt * (k.beat + 12) / 6.283
-          if (k.id === 'duck' ? q.p.y < surfaceAt(q.p.x, q.p.z) + 5.5 && (Math.hypot(goal.x - q.p.x, goal.z - q.p.z) < 40 || q.p.x < -1250 && q.t > 5) : k.id === 'starling' ? q.t > 14 && q.p.distanceTo(this.c) < 20 : forestAt(q.p.x, q.p.z) > .5 && q.p.y < heightAt(q.p.x, q.p.z) + 12) { q.st = 'gone'; q.hide = true; q.t = 0; emit('sheltered', q) }
+          if (k.id === 'duck' ? q.p.y < surfaceAt(q.p.x, q.p.z) + 5.5 && (hyp(goal.x - q.p.x, goal.z - q.p.z) < 40 || q.p.x < -1250 && q.t > 5) : k.id === 'starling' ? q.t > 14 && q.p.distanceTo(this.c) < 20 : forestAt(q.p.x, q.p.z) > .5 && q.p.y < heightAt(q.p.x, q.p.z) + 12) { q.st = 'gone'; q.hide = true; q.t = 0; emit('sheltered', q) }
           else if (free && (dist > 260 && q.t > 5 || q.t > 22)) { q.st = q.id < k.stray ? 'stray' : 'flock'; q.alert = 0 }
           break
         }
@@ -156,8 +156,8 @@ export class Eagle {
         this.ang += dt * .55
         if (this.diving) { to.copy(home).add(b.set(-3, 2, 0)); sp = 20; turn = 1.7; if (this.p.distanceTo(home) < 24) { danger = 1; this.talons = 1; sp = 7; this.near += dt } if (this.t > 13 || this.near > 5.5) { this.diving = false; this.t = 0; this.near = 0 } }
         else {
-          const l = Math.hypot(f.vel.x, f.vel.z) || 1, hx = f.vel.x / l, hz = f.vel.z / l, w = Math.sin(this.ang) * 45, hd = Math.hypot(this.p.x - f.pos.x, this.p.z - f.pos.z); to.set(f.pos.x + hx * LEAD + hz * w, 0, f.pos.z + hz * LEAD - hx * w)
-          const cx = home.x - 110, ox = to.x - cx, oz = to.z - home.z, o = Math.hypot(ox, oz), R = 210; if (o > R) { to.x = cx + ox / o * R; to.z = home.z + oz / o * R }
+          const l = hyp(f.vel.x, f.vel.z) || 1, hx = f.vel.x / l, hz = f.vel.z / l, w = Math.sin(this.ang) * 45, hd = hyp(this.p.x - f.pos.x, this.p.z - f.pos.z); to.set(f.pos.x + hx * LEAD + hz * w, 0, f.pos.z + hz * LEAD - hx * w)
+          const cx = home.x - 110, ox = to.x - cx, oz = to.z - home.z, o = hyp(ox, oz), R = 210; if (o > R) { to.x = cx + ox / o * R; to.z = home.z + oz / o * R }
           if (f.tuck < .3 && f.vel.y > -12) this.lvl = clamp(f.pos.y - 42, home.y + 4, home.y + 78); else if (this.brave > .7) to.copy(f.pos); this.brave = f.tuck > .3 ? this.brave + dt : 0; to.y = this.lvl + Math.sin(t * .4) * 4; sp = f.tuck > .3 ? 11.5 : lerp(25, 13, smooth(LEAD * .53, LEAD, hd)); /* 你衝下來，牠就轉身迎戰 */ turn = 1; flap = .35; if (this.t > 20) { this.diving = true; this.t = 0; emit('eagleDive') } }
         break
       }

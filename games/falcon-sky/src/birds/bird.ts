@@ -5,6 +5,7 @@ import { CELL, contourUV, flightUV, type PlumeSpec, type RGB } from './plumage'
 import type { BirdKind } from './species'
 import { coat } from './coat'
 import { run, type Job } from '../core/slice'
+import { baked, type Rec } from '../core/baked'
 
 /** 座標：+z 前、+y 上、+x 左。body 系列頂點用身體座標，翅膀頂點用各自骨頭的局部座標。 */
 export interface BirdSpec {
@@ -56,19 +57,23 @@ export class Bird {
     for (let i = 0; i < w.nSec; i++) this.stations.push({ s: (i + .5) / w.nSec, seg: 0 })                    // 前臂
     for (let i = 0; i < w.nPri; i += 2) this.stations.push({ s: (i + .7) / w.nPri, seg: 1 })                 // 掌
     for (let k = 0; k < 2; k++) { this.iF[k] = this.nb; this.nb += nf; this.iC[k] = this.nb; this.nb += this.stations.length }
-    if (from) { this.uni = from.uni; this.footPos.copy(from.footPos); this.rig(from.mesh.geometry, from.mesh.material as THREE.MeshStandardMaterial); return }   // 同一種鳥的第二隻：共用模型與材質，只有骨架自己一份
+    if (from) { this.uni = from.uni; this.footPos.copy(from.footPos); this.cut = from.cut; this.rig(from.mesh.geometry, from.mesh.material as THREE.MeshStandardMaterial); return }   // 同一種鳥的第二隻：共用模型與材質，只有骨架自己一份
     if (!later) run(this.grow(mat))
   }
   /** 分段長出一隻鳥，中間可以隨時停下來讓畫面先走 */
   static *make(sp: BirdSpec, lod = 0): Job<Bird> { const b = new Bird(sp, lod, undefined, undefined, true); yield* b.grow(); return b }
-  private *grow(mat?: THREE.MeshStandardMaterial): Job<void> {
-    const g = new Geo(), r = rng(4), sp = this.sp
+  private *build(): Job<Rec> {
+    const g = new Geo(), r = rng(4)
     yield* this.body(g, r); this.head(g); yield; if (!this.lod) yield* this.legs(g)
     for (let k = 0; k < 2; k++) { yield* this.wing(g, k, r); yield }
     this.tail(g); yield
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3)); yield
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(g.si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(g.sw, 4)); geo.setAttribute('aEx', new THREE.Float32BufferAttribute(g.ex, 2)); geo.setIndex(g.idx); yield
+    return { geo: { g: geo }, arr: {}, num: this.footPos.toArray() }
+  }
+  private *grow(mat?: THREE.MeshStandardMaterial): Job<void> {
+    const sp = this.sp, rec = yield* baked(`bird_${sp.kind}_${this.lod}`, () => this.build()), geo = rec.geo.g; this.footPos.fromArray(rec.num); { const n = geo.index!.count, f = rec.num[3] ?? n; this.cut = [f, n - f]; geo.setDrawRange(0, f) }
     mat = mat ?? new THREE.MeshStandardMaterial({ map: coat(sp), vertexColors: true, roughness: .78, metalness: 0, alphaTest: .42, envMapIntensity: 1 })
     const u = this.uni
     mat.onBeforeCompile = s => {
@@ -89,11 +94,16 @@ roughnessFactor = mix(.14, roughnessFactor, vGl); roughnessFactor *= mix(1.0, .7
   // 羽毛邊緣透光的柔光
   float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0); reflectedLight.indirectDiffuse += diffuseColor.rgb * rim * (uAmbSky * .5 + uSunCol * .06 * sh) * vGl;
   float e = 1.0 - saturate(dot(normal, normalize(vViewPosition))); reflectedLight.indirectDiffuse += uLit * (diffuseColor.rgb * uAmbSky * 1.1 + uHorizon * (e * e * .5 + .04));
+  if (uNight > 0.0) reflectedLight.indirectDiffuse += uNight * (diffuseColor.rgb * mix(vec3(.62, .46, .32), vec3(.20, .26, .40), .5 + .5 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))) + mix(vec3(.55, .40, .26), vec3(.40, .52, .80), .5 + .5 * normal.y) * pow(e, 2.6) * .40);
   vec3 up = normalize((viewMatrix * vec4(uSunDir * .55 + vec3(0.0, .8, 0.0), 0.0)).xyz); reflectedLight.indirectDiffuse += uEdge * mix(.45, 1.0, sh) * uSunCol * pow(e, 4.0) * smoothstep(-.1, .5, dot(normal, up));
   reflectedLight.directDiffuse *= 1.0 - uDim; reflectedLight.indirectDiffuse *= 1.0 - uDim * .8; reflectedLight.directSpecular *= 1.0 - uDim * .6; }`)
     }
     this.rig(geo, mat)
   }
+  /** 完整外形和精簡外形各有多少個索引（tools/lean.mjs 接在後面的） */ private cut: [number, number] = [0, 0]
+  /** 不是主角、或只是要投影子時，畫三分之一三角形的精簡外形；畫完立刻換回來，因為同種鳥共用同一份模型 */
+  thin(m: number) { const [f, n] = this.cut, g = this.mesh.geometry, e = this.mesh.matrixWorld.elements; if (n) { this.mesh.onBeforeRender = (_r, _s, cam) => { const c = cam.matrixWorld.elements; if ((e[12] - c[12]) ** 2 + (e[13] - c[13]) ** 2 + (e[14] - c[14]) ** 2 > m * m) g.setDrawRange(f, n) }; this.mesh.onAfterRender = () => g.setDrawRange(0, f) } return this }
+  slim() { const [f, n] = this.cut, g = this.mesh.geometry; if (n) { this.mesh.onBeforeRender = () => g.setDrawRange(f, n); this.mesh.onAfterRender = () => g.setDrawRange(0, f) } return this }
   private rig(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial) {
     this.M = new Float32Array(this.nb * 16)
     const dummy = Array.from({ length: this.nb }, () => new THREE.Bone())
@@ -103,13 +113,14 @@ roughnessFactor = mix(.14, roughnessFactor, vGl); roughnessFactor *= mix(1.0, .7
     this.mesh = new THREE.SkinnedMesh(geo, mat); this.mesh.boundingSphere = new THREE.Sphere(new V3(), 1.2)   /* 直接給定，不然第一次畫時要把每個頂點都算一遍 */; this.mesh.bindMode = THREE.DetachedBindMode
     this.mesh.bind(this.skel, new THREE.Matrix4()); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.receiveShadow = false
     this.mesh.scale.setScalar(this.sp.scale)
+    { const [f, n] = this.cut; if (n) { this.mesh.onBeforeShadow = () => geo.setDrawRange(f, n); this.mesh.onAfterShadow = () => geo.setDrawRange(0, f) } }
     this.apply(0)
   }
   /** 黏在同一副骨架上的附加物（換羽時的殘絨） */
   attach(geo: THREE.BufferGeometry, mat: THREE.Material) { const m = new THREE.SkinnedMesh(geo, mat); m.boundingSphere = new THREE.Sphere(new V3(), 1.2); m.bindMode = THREE.DetachedBindMode; m.bind(this.skel, new THREE.Matrix4()); m.frustumCulled = false; this.mesh.add(m); return m }
   /** 腳掌現在的位置（世界座標） */
   footAt(out: THREE.Vector3) { this.mesh.updateMatrix(); return out.copy(this.footPos).applyMatrix4(m4.fromArray(this.M, this.iLeg * 16)).applyMatrix4(this.mesh.matrix) }
-  get tris() { return this.mesh.geometry.index!.count / 3 }
+  get tris() { return this.cut[0] / 3 }
 
   // ---------- 身體 ----------
   private prof(z: number) {

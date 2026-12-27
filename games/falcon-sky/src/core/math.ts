@@ -1,4 +1,6 @@
 export const clamp = (x: number, a = 0, b = 1) => x < a ? a : x > b ? b : x
+/** 和 Math.hypot 一樣，但不會每次呼叫都配置記憶體 */
+export const hyp = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z)
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }
 /** 與影格率無關的趨近 */

@@ -1,0 +1,8 @@
+### t0_ch1
+g.start(0); await wait(4000); return [g.stage.tier, g.stats().calls]
+### t0_ch5
+await g.stage.more(); g.start(4); await wait(3500); return g.stage.tier
+### t0_nest
+g.start(3); await wait(2500); return g.stage.view
+### t0_strait
+g.start(8); await wait(4000); return g.stage.tier

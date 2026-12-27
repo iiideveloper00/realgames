@@ -1,0 +1,2 @@
+### h_mid
+await wait(3200); const s = JSON.parse(localStorage.getItem('falcon-sky-lab')); return [document.querySelector('#panel .bt.main').textContent, '第幾章', s.mission, '全破過', s.done, '獵物', s.prey, '星', (s.stars ?? []).length, '現在在', g.stage.showK >= 0 && g.sim.south ? '南方' : '北方']

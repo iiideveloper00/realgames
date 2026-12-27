@@ -1,0 +1,12 @@
+### d0_coast
+g.set({ mission: 8, done: true, prey: 40, pts: 30, days: 9 }); g.start(0); await wait(900); while (g.stage.dimTo > 0) await wait(100); g.hud.show(false); g.manual(true); window.__p = (x, z, h, vx, vz) => { const f = g.sim.falcon; f.pos.set(x, Math.max(g.at(x, z)[0], 0) + h, z); f.vel.set(vx, 0, vz); g.stage.cut(); g.step(.05); g.hud.show(false); return g.stats() }; return JSON.stringify([window.__p(-1700, 0, 9, 16, 4), g.stage.terrain.count, g.stage.turf.mesh.visible])
+### d0_cliff
+return JSON.stringify([window.__p(-1500, 300, 60, 14, -10), g.stage.terrain.count, g.stage.turf.mesh.visible])
+### d0_low
+return JSON.stringify([window.__p(-2300, 600, 5, 16, -2), g.stage.terrain.count, g.stage.turf.mesh.visible])
+### d0_out
+return JSON.stringify([window.__p(-1900, -900, 120, 10, 12), g.stage.terrain.count, g.stage.turf.mesh.visible])
+### d0_grass
+return JSON.stringify([window.__p(-600, 200, 6, 14, 4), g.stage.terrain.count, g.stage.turf.mesh.visible])
+### d0_nest
+g.manual(false); g.toTitle(); await g.stage.kin(); g.toTitle(); await wait(3500); return g.stats()

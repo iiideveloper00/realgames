@@ -1,18 +1,24 @@
 import * as THREE from 'three'
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { inject } from './atmos'
 import { fbm2, noise2, rng } from '../core/math'
-import { heightAt } from './terrain'
+import { LAYERS } from './terrain'
+import { boulders } from './trees'
+import { baked, loose } from '../core/baked'
+import type { Job } from '../core/slice'
 import { featherImage } from '../birds/coat'
 import type { BirdKind } from '../birds/species'
 
 /** 岩石：雜訊擾動球體，三向投影同一套岩壁貼圖 */
-export function rockGeo(seed: number, detail = 3, flat = .7, sc = [1, 1, 1]) {
+export function* rockGeo(seed: number, detail = 3, flat = .7, sc = [1, 1, 1]): Job<THREE.BufferGeometry> {
+  return (yield* baked(`rock_${seed}_${detail}_${flat}`, function* () { return { geo: { g: rough(seed, detail, flat, sc) }, arr: {}, num: [] } })).geo.g
+}
+function rough(seed: number, detail: number, flat: number, sc: number[]) {
   let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-4); const p = g.attributes.position, v = new THREE.Vector3()
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = noise2(v.x * 1.4 + seed * 7, v.y * 1.4 + v.z) * .30 + noise2(v.z * 2.7 + seed, v.x * 2.7 - v.y * 2) * .16 + fbm2(v.x * 5 + seed, v.y * 5 + v.z * 4, 3) * .16; const q = Math.round((v.y + n * .3) * 4) / 4; v.y = v.y * .6 + q * .4; v.multiplyScalar(1 + n); v.y *= flat; p.setXYZ(i, v.x * sc[0], v.y * sc[1], v.z * sc[2]) }
   g.computeVertexNormals(); return g
 }
-export function rockMaterial(alb: THREE.Texture, det: THREE.Texture) {
+export function rockMaterial(alb: THREE.Texture | null, det: THREE.Texture | null) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff })
   m.onBeforeCompile = s => {
     inject(s); s.uniforms.tAlb = { value: alb }; s.uniforms.tDet = { value: det }
@@ -22,12 +28,14 @@ vec4 wp4 = vec4(transformed, 1.0); vec3 nw = objectNormal;
 wp4 = instanceMatrix * wp4; nw = mat3(instanceMatrix) * nw;
 #endif
 vW = (modelMatrix * wp4).xyz; vN2 = normalize(mat3(modelMatrix) * nw);`)
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN2; uniform mediump sampler2DArray tAlb, tDet;')
-      .replace('#include <map_fragment>', `vec3 gN = normalize(vN2), bw = pow(abs(gN), vec3(4.0)); bw /= bw.x + bw.y + bw.z; float k = .16;
-#define TR(T, L) (texture(T, vec3(vW.zy * k, L)) * bw.x + texture(T, vec3(vW.xz * k, L)) * bw.y + texture(T, vec3(vW.xy * k, L)) * bw.z)
-vec4 A = TR(tAlb, 0.0); vec3 D = TR(tDet, 0.0).rgb; k = .05; vec3 A2 = TR(tAlb, 5.0).rgb; k = .83; float nr = smoothstep(12.0, 2.0, distance(vW, cameraPosition)); vec3 A3 = TR(tAlb, 0.0).rgb, D3 = TR(tDet, 0.0).rgb; vec3 c = A.rgb * A.rgb * mix(vec3(1.0), A2 * 1.9, .6) * mix(vec3(1.0), A3 * 1.75, nr * .75) * vec3(1.30, 1.24, 1.13); D = mix(D, D3, nr * .6);
-float gr = smoothstep(.62, .9, gN.y + (A.a - .5) * .5); vec3 gA = texture(tAlb, vec3(vW.xz * .22, 1.0)).rgb; c = mix(c, gA * gA * mix(vec3(.70, .72, .6), vec3(.95, .78, .42), max(uSeason.y * .8, uSeason.z)), gr * .5);
-c = mix(c, vec3(.74, .79, .86), uSeason.x * smoothstep(.55, .85, gN.y + (A.a - .5) * .6 + (D.b - .5) * .3) * smoothstep(3.0, 20.0, vW.y));
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN2;' + LAYERS)
+      .replace('#include <map_fragment>', `gx = dFdx(vW); gy = dFdy(vW); vec3 gN = normalize(vN2), bw = pow(abs(gN), vec3(6.0)); bw /= bw.x + bw.y + bw.z; bw = max(bw - .06, 0.0); bw /= bw.x + bw.y + bw.z;
+float dist = distance(vW, cameraPosition), nr = smoothstep(12.0, 2.0, dist), mid = smoothstep(90.0, 60.0, dist); vec3 A = vec3(0.0), D = A, A2 = A, A3 = A, D3 = A;
+#define AX(S, W) if (W > 0.0) { A += ALB(S, .16, 0.0) * W; D += DET(S, .16, 0.0) * W; if (mid > 0.0) A2 += ALB(S, .05, 5.0) * W; if (nr > 0.0) { A3 += ALB(S, .83, 0.0) * W; D3 += DET(S, .83, 0.0) * W; } }
+AX(zy, bw.x) AX(xz, bw.y) AX(xy, bw.z)
+vec3 c = sq(A) * mix(vec3(1.0), A2 * 1.9, .6 * mid) * mix(vec3(1.0), A3 * 1.75, nr * .75) * vec3(1.30, 1.24, 1.13); D = mix(D, D3, nr * .6);
+float gr = smoothstep(.62, .9, gN.y + (D.b - .5) * .5); if (gr > 0.0) { vec3 gA = ALB(xz, .22, 1.0); if (nr > 0.0) gA = mix(gA, gA * ALB(zx, 1.1, 1.0) * 2.6, nr * .8); c = mix(c, gA * gA * mix(vec3(.70, .72, .6), vec3(.95, .78, .42), max(uSeason.y * .8, uSeason.z)), gr * .5); }
+c = mix(c, vec3(.74, .79, .86), uSeason.x * smoothstep(.55, .85, gN.y + (D.b - .5) * .9) * smoothstep(3.0, 20.0, vW.y));
 c *= mix(1.0, .6, uWet * .8); diffuseColor.rgb = c;`)
       .replace('#include <normal_fragment_maps>', `{ vec2 d2 = D.rg * 2.0 - 1.0; vec3 T = normalize(cross(vec3(0.0, 1.0, .01), gN)), B = cross(gN, T); normal = normalize((viewMatrix * vec4(normalize(gN + (T * d2.x + B * d2.y) * 1.1), 0.0)).xyz); }`)
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
@@ -35,31 +43,30 @@ reflectedLight.directDiffuse *= auxAt(vW.xz).r * cloudShade(vW.xz); reflectedLig
   }
   return m
 }
+export type Rocks = THREE.InstancedMesh & { pick: (cam: THREE.PerspectiveCamera, far: number) => void }
 /** 崖面碎岩：沿著海岸陡坡散布，打破高度場的平滑輪廓 */
-export function scatterRocks(mat: THREE.Material, count = 900) {
-  const out: (THREE.InstancedMesh & { pick: (cam: THREE.PerspectiveCamera, far: number) => void })[] = [], r = rng(91), pts: number[][] = []
-  for (let i = 0; i < 60000 && pts.length < count; i++) {
-    const z = -3300 + r() * 6600; let x = -2000 + r() * 1100; const h = heightAt(x, z); if (h < -4 || h > 210) continue
-    const s = Math.hypot(heightAt(x + 5, z) - heightAt(x - 5, z), heightAt(x, z + 5) - heightAt(x, z - 5)) / 10, foot = h < 6
-    if (!(foot && r() < .75) && (s < .7 || s > 1.25)) continue   // 陡壁上不掛石頭
-    pts.push([x, h, z, foot ? 1.4 + r() ** 3 * 7 : 1.0 + r() ** 2 * 3.2, r() * 6.283, s])
-  }
-  const o = new THREE.Object3D()
+export function* scatterRocks(mat: THREE.Material): Job<Rocks[]> {
+  const out: Rocks[] = [], r = rng(92), pts: Float32Array[] = []; for (let i = 0; i < boulders.length; i += 6) pts.push(boulders.subarray(i, i + 6))
+  const o = new THREE.Object3D(), FL = [.7, .95, .55]
+  // 畫面上半徑不到 6 個點的石頭，三種共用一份 80 個三角形的外形（近的是 320），一次畫完
+  const lo = Object.assign(new THREE.InstancedMesh(yield* rockGeo(3, 1, FL[0]), mat, pts.length), { pick() { } }) as Rocks, la = lo.instanceMatrix.array as Float32Array; let ln = 0; lo.instanceMatrix.setUsage(THREE.DynamicDrawUsage); lo.frustumCulled = false
   for (let k = 0; k < 3; k++) {
-    const L = pts.filter((_, i) => i % 3 === k), m = new THREE.InstancedMesh(rockGeo(k + 3, 2, [.7, .95, .55][k]), mat, L.length)
+    yield; const L = pts.filter((_, i) => i % 3 === k), m = new THREE.InstancedMesh(yield* rockGeo(k + 3, 2, FL[k]), mat, L.length)
     L.forEach((p, i) => { o.position.set(p[0], p[1] - p[3] * .32, p[2]); o.rotation.set((r() - .5) * .5, p[4], (r() - .5) * .5); o.scale.set(p[3] * (.8 + r() * .6), p[3], p[3] * (.8 + r() * .6)); o.updateMatrix(); m.setMatrixAt(i, o.matrix) })
     const all = (m.instanceMatrix.array as Float32Array).slice(), last = new THREE.Vector3(1e9, 0, 0), dir = new THREE.Vector3(), d0 = new THREE.Vector3(); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     m.frustumCulled = false; out.push(Object.assign(m, { pick(cam: THREE.PerspectiveCamera, far: number) {
-      cam.getWorldDirection(dir); if (last.distanceToSquared(cam.position) < 100 && d0.dot(dir) > .985) return; last.copy(cam.position); d0.copy(dir); let n = 0; const a = m.instanceMatrix.array as Float32Array, c = cam.position
-      for (let i = 0; i < L.length; i++) { const p = L[i], x = p[0] - c.x, y = p[1] - c.y, z = p[2] - c.z, d = Math.hypot(x, y, z); if (d > far * (.35 + p[3] * .13) || d > 30 && (x * dir.x + y * dir.y + z * dir.z) / d < .30) continue; a.set(all.subarray(i * 16, i * 16 + 16), n++ * 16) }
+      cam.getWorldDirection(dir); if (last.distanceToSquared(cam.position) < 100 && d0.dot(dir) > .985) return; last.copy(cam.position); d0.copy(dir); let n = 0; const a = m.instanceMatrix.array as Float32Array, c = cam.position, px = 206 / Math.tan(cam.fov * .00873); if (!k) ln = 0   // px：一公尺外一公尺大的東西佔幾個點；三種石頭總是同一格一起重挑
+      for (let i = 0; i < L.length; i++) { const p = L[i], x = p[0] - c.x, y = p[1] - c.y, z = p[2] - c.z, d = Math.hypot(x, y, z); if (d > Math.min(far * (.35 + p[3] * .13), px * p[3]) || d > 30 && (x * dir.x + y * dir.y + z * dir.z) / d < .30) continue; if (d * 6 < p[3] * px) a.set(all.subarray(i * 16, i * 16 + 16), n++ * 16); else { const q = ln++ * 16; la.set(all.subarray(i * 16, i * 16 + 16), q); if (k) for (let j = 4; j < 7; j++) la[q + j] *= FL[k] / FL[0] } }
       m.count = n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true
+      if (k === 2) { lo.count = ln; lo.visible = ln > 0; lo.instanceMatrix.clearUpdateRanges(); lo.instanceMatrix.addUpdateRange(0, ln * 16); lo.instanceMatrix.needsUpdate = true }
     } }))
   }
+  out.push(lo)
   return out
 }
 
 /** 巢：崖壁岩架上的舊枝巢 */
-export function makeNest(mat: THREE.Material) {
+export function* makeNest(mat: THREE.Material): Job<THREE.Group> {
   const g = new THREE.Group(), r = rng(12), o = new THREE.Object3D(), n = 620, n2 = 420
   const sg = new THREE.CylinderGeometry(.45, 1, 1, 4, 3, true), sp = sg.attributes.position; for (let i = 0; i < sp.count; i++) { const y = sp.getY(i); sp.setX(i, sp.getX(i) + Math.sin(y * 5.5 + 1) * 2.6); sp.setZ(i, sp.getZ(i) + Math.cos(y * 4.2) * 2.2 + (y > .1 ? (y - .1) * 5 : 0)) } sg.computeVertexNormals()   // 有彎有節的枯枝
   const st = new THREE.InstancedMesh(sg, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }), n + n2), c = new THREE.Color()
@@ -75,12 +82,14 @@ export function makeNest(mat: THREE.Material) {
   }
   st.castShadow = st.receiveShadow = true; st.frustumCulled = false
   const bed = new THREE.Mesh(new THREE.SphereGeometry(.58, 24, 10, 0, 6.283, 0, 1.2), new THREE.MeshStandardMaterial({ color: 0x4a3d2b, roughness: 1 })); bed.scale.set(1, .10, 1); bed.position.y = .03; bed.receiveShadow = true
-  st.userData.twig = bed.userData.twig = 1; g.add(st, bed)
-  // 巢底的岩台
-  for (const [x, y, z, sx, sy, sz, k] of [[.1, -.50, 0, 3.3, .60, 3.2, 14], [-1.9, -.66, 1.7, 2.0, .62, 1.9, 15], [-1.7, -.64, -2.0, 2.1, .60, 1.8, 16], [-3.0, -.80, -.2, 1.9, .66, 2.0, 17]]) { const m = new THREE.Mesh(rockGeo(k, 10, .8, [sx, sy, sz]), mat); m.userData.rock = 1; m.position.set(x, y, z); m.receiveShadow = true; g.add(m) }
-  // 岩架周圍的石塊與背後的崖壁
+  st.userData.twig = 2; bed.userData.twig = 1; g.add(st, bed)
+  yield
+  // 巢底的岩台、岩架周圍的石塊與背後的崖壁：同一種材質，合成兩件（投影子／只接影子），不要一塊一次地送去畫
+  const flat: THREE.BufferGeometry[] = [], cast: THREE.BufferGeometry[] = [], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
+  for (const [x, y, z, sx, sy, sz, k] of [[.1, -.50, 0, 3.3, .60, 3.2, 14], [-1.9, -.66, 1.7, 2.0, .62, 1.9, 15], [-1.7, -.64, -2.0, 2.1, .60, 1.8, 16], [-3.0, -.80, -.2, 1.9, .66, 2.0, 17]]) { yield; flat.push(loose(yield* rockGeo(k, 10, .8, [sx, sy, sz])).translate(x, y, z)) }
   const R = [[1.9, -.2, 1.5, 1.0, 1], [2.3, -.1, -1.3, 1.25, 2], [-.6, -.55, 2.2, .85, 3], [.4, -.45, -2.3, .8, 4], [3.6, .7, .2, 2.4, 5], [3.4, 1.0, 3.0, 2.3, 6], [3.6, 1.1, -3.2, 2.5, 7], [-1.5, -.62, -1.2, .55, 8], [-1.45, -.6, 1.0, .5, 9], [1.0, -.42, 1.55, .4, 2]]
-  for (const [x, y, z, s, k] of R) { const m = new THREE.Mesh(rockGeo(k, s > 2 ? 9 : 5, .8), mat); m.userData.rock = 1; m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = k * 1.7; m.castShadow = m.receiveShadow = true; g.add(m) }
+  for (const [x, y, z, s, k] of R) { yield; cast.push(loose(yield* rockGeo(k, s > 2 ? 8 : 5, .8)).applyMatrix4(M.compose(new THREE.Vector3(x, y, z), Q.setFromAxisAngle(up, k * 1.7), new THREE.Vector3(s, s, s)))) }
+  for (const [L, c] of [[flat, false], [cast, true]] as const) { yield; const m = new THREE.Mesh(mergeGeometries(L, false), mat); for (const q of L) q.dispose(); m.userData.rock = 1; m.castShadow = c; m.receiveShadow = true; g.add(m) }
   return g
 }
 
@@ -92,7 +101,7 @@ export class Plumes {
   /** 每根羽毛是哪種鳥的哪一根；前面的插在巢緣，後面的躺在巢底 */
   set(L: { kind: BirdKind; cell: number }[]) {
     const key = L.map(f => f.kind + f.cell).join(); if (key === this.key) return; this.key = key; this.mesh.visible = L.length > 0; if (!L.length) return
-    const ids = [...new Set(L.map(f => f.kind + ':' + f.cell))], W = 64, H = 512, g = this.cv.getContext('2d')!; g.clearRect(0, 0, 1024, H)
+    const ids = [...new Set(L.map(f => f.kind + ':' + f.cell))], W = 64, H = 512, g = this.cv.getContext('2d', { willReadFrequently: true })!; g.clearRect(0, 0, 1024, H)   /* 放在一般記憶體：放在顯示晶片上的話，送進貼圖前要先讀回來，那一格會停一百毫秒 */
     ids.slice(0, 16).forEach((id, i) => {
       const [k, n] = id.split(':'), x = i * W, m = x + W / 2; g.save(); g.beginPath()   // 真羽毛的輪廓：下端是細羽軸，往上變寬，尖端收圓；羽軸偏一邊
       g.moveTo(m - 2, H); g.lineTo(m - 2.5, H * .86); g.bezierCurveTo(m - 24, H * .80, x + 3, H * .70, x + 3, H * .52); g.lineTo(x + 4, H * .20); g.bezierCurveTo(x + 6, H * .07, m - 8, 3, m + 3, 2); g.bezierCurveTo(m + 14, 4, x + W - 7, H * .10, x + W - 4, H * .24); g.lineTo(x + W - 3, H * .54); g.bezierCurveTo(x + W - 3, H * .72, m + 20, H * .81, m + 2.5, H * .87); g.lineTo(m + 2, H); g.closePath(); g.clip()

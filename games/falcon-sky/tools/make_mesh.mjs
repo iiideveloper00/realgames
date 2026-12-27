@@ -1,0 +1,16 @@
+// 把鳥、雛鳥、樹、巢石這些「程式長出來的模型」事先烘成檔案：遊戲開頁就不必在手機上現算
+// python ../_shared/heavy.py -- node tools/make_mesh.mjs　改了 bird.ts／species.ts／crowd.ts／chick.ts／nest.ts／forest.ts 的形狀就要重跑
+// 產出 public/data/mesh0.bin（首頁與第一章）、mesh1.bin（其他），和 tex_src/down.png、egg.png（再跑 make_ktx2.mjs down egg）
+import { createRequire } from 'node:module'; import { readFileSync, existsSync, writeFileSync, rmSync } from 'node:fs'; import { extname, join } from 'node:path'; import { execFileSync } from 'node:child_process'; import { build } from 'vite'
+const root = new URL('..', import.meta.url).pathname.slice(1), dir = root + 'art/bake_build', puppeteer = createRequire(import.meta.url)('puppeteer-core'); process.chdir(root)
+for (const f of ['mesh0', 'mesh1']) rmSync(`public/data/${f}.bin`, { force: true })
+await build({ root, mode: 'bake', logLevel: 'error', build: { outDir: dir, emptyOutDir: true } })
+const M = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' }
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 240000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio'] }), kill = setTimeout(() => { console.log('逾時'); b.process()?.kill(); process.exit(3) }, 280e3), p = await b.newPage()
+p.on('pageerror', e => console.log('PAGE', e.message)); await p.setRequestInterception(true); p.on('request', r => { const u = new URL(r.url()); if (u.protocol !== 'http:') return r.continue(); const f = join(dir, u.pathname === '/' ? 'index.html' : u.pathname); if (!existsSync(f)) return r.respond({ status: 404, body: '' }); r.respond({ status: 200, contentType: M[extname(f)] ?? 'application/octet-stream', body: readFileSync(f) }) })
+await p.goto('http://localhost:5997/'); await p.waitForFunction('window.__game?.ready', { timeout: 120000 }); const first = await p.evaluate(async () => { const B = await __bake(); return B.list().map(s => s.split(' ')[0]) })
+await p.evaluate(async () => { const S = __game.stage; S.hurry = true; await S.first(); await S.more() }); const L = await p.evaluate(async () => (await __bake()).list()); console.log(L.join('\n'))
+const pig = L.map(s => s.split(' ')[0]).filter(k => /_pigeon_/.test(k)), A = new Set([...first, ...pig].filter(k => !/juvenile|chick|fluff|eggs/.test(k)))
+for (const [f, on] of [['mesh0', true], ['mesh1', false]]) { const s = await p.evaluate(async (A, on) => (await __bake()).pack(k => !/^bird_.*_[12]$/.test(k) && A.includes(k) === on), [...A], on), B = Buffer.from(s, 'base64'); writeFileSync(`public/data/${f}.bin`, B); console.log(f, (B.length / 1024).toFixed(0) + ' KB') }
+for (const k of ['down', 'egg']) { const v = await p.evaluate(async k => (await __bake()).image(k), k); writeFileSync(`art/${k}.raw`, Buffer.from(v.d, 'base64')); execFileSync('python', ['-c', 'import sys;from PIL import Image;Image.frombytes("RGBA",(int(sys.argv[2]),int(sys.argv[3])),open(sys.argv[1],"rb").read()).save(sys.argv[4])', `art/${k}.raw`, String(v.w), String(v.h), `tex_src/${k}.png`]) }
+clearTimeout(kill); await b.close(); rmSync(dir, { recursive: true, force: true }); await import('./lean.mjs'); process.exit(0)   // 最後補上鳥的精簡外形

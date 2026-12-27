@@ -9,3 +9,5 @@ __pycache__/
 release/*.idsig
 dist-dev
 .tmp
+.phone/
+tutorial/out/

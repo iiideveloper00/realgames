@@ -1,0 +1,8 @@
+### t0_ch8
+await g.stage.more(); g.start(7); await wait(4000); return [g.stage.tier]
+### t0_marsh
+g.start(9); await wait(4000); return g.stage.tier
+### t0_city
+g.start(10); await wait(4000); return g.stage.tier
+### t0_night
+g.start(11); await wait(4000); return g.stage.tier

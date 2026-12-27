@@ -10,7 +10,7 @@ export class Swim {
   update(dt: number) {
     if (dt <= 0) return
     this.t += dt; const L = this.d.asset.meta.len * this.S, f = clamp(this.speed / (L * 0.62) + 0.16, 0.16, 1.7); this.w += f * Math.PI * 2 * dt
-    this.turn = damp(this.turn, wrap(this.yaw - this.ly) / dt, 6, dt); this.ly = this.yaw
+    this.turn = damp(this.turn, wrap(this.yaw - this.ly) / dt, 6, dt); this.ly = this.yaw; if (this.d.still) { this.d.position.set(this.x, this.y, this.z); return }
     const amp = lerp(0.06, 0.20, clamp(this.speed / (L * 0.8))), d = this.d, B = d.bones, rot = (n: string, x: number, y: number, z: number) => { const b = B[n]; if (b) { e.set(x, y, z, 'YXZ'); b.quaternion.setFromEuler(e) } }
     d.position.set(this.x, this.y, this.z); d.scale.setScalar(this.S); e.set(this.pitch, this.yaw, this.roll - clamp(this.turn * 0.35, -0.5, 0.5), 'YXZ'); d.quaternion.setFromEuler(e)
     const T = clamp(this.turn * 0.22, -0.4, 0.4), s = (k: number) => Math.sin(this.w - k)

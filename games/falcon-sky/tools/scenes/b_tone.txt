@@ -1,0 +1,6 @@
+### _tone0
+await g.stage.more(); g.start(9); await wait(3500); await g.bot(); g.manual(true); g.step(8, 1/60, s => false); await g.bot(false); g.stage.cut(); return g.sim.cur.id
+### b_tone1
+g.frame(); await wait(300); return 1
+### b_tone2
+g.stage.view = 'chase'; g.manual(false); await wait(2500); return [g.sim.cur.id]

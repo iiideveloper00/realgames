@@ -382,7 +382,7 @@ def build(mo, tris, tex, res, quick=False):
         _,ix=distance_transform_edt(~m,return_indices=True); return img[ix[0],ix[1]]
     alb=np.zeros((S,S,3),F); alb[m]=np.clip(col,0,1); nr=np.zeros((S,S,3),F); nr[m]=np.c_[tn[:,0]*.5+.5,tn[:,1]*.5+.5,np.clip(rough,0,1)]
     alb,nr=fill(alb),fill(nr)
-    od=ROOT/"public/dino"; od.mkdir(parents=True,exist_ok=True)
+    od=ROOT/"art/tex_src/dino"; od.mkdir(parents=True,exist_ok=True)
     Image.fromarray((np.clip(alb,0,1)*255+.5).astype(np.uint8)).save(od/f"{mo.name}_c.webp",quality=86,method=5)
     Image.fromarray((np.clip(nr,0,1)*255+.5).astype(np.uint8)).save(od/f"{mo.name}_n.webp",quality=93,method=5,exact=True)
     # ---- 匯出（之後由 node 工具加 LOD）

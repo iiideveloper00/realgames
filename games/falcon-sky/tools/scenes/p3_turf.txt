@@ -1,0 +1,8 @@
+### t_nest
+g.set({ mission: 8, done: true, prey: 40, pts: 30, days: 9 }); await g.stage.kin(); g.toTitle(); await wait(3500); return [g.stats(), g.stage.turf.mesh.visible]
+### t_nest2
+g.set({ mission: 8, done: true, prey: 40, pts: 30, days: 3 }); g.toTitle(); await wait(2500); const c = g.stage.cam, n = g.stage.nest.position; g.manual(true); await wait(100); c.position.set(n.x + 1.0, n.y + .9, n.z - 1.4); c.lookAt(n.x + 5, n.y - .2, n.z + 1.5); c.updateMatrixWorld(); g.stage.post.render(g.stage.scene, c); return 1
+### t_low
+g.start(0); await wait(900); while (g.stage.dimTo > 0) await wait(100); g.manual(true); const f = g.sim.falcon; f.pos.set(-880, 0, -900); f.pos.y = g.at(-880, -900)[0] + 5; f.vel.set(16, 0, -10); g.stage.cut(); g.step(.6); return [g.stats(), g.stage.turf.mesh.visible]
+### t_low2
+const f = g.sim.falcon; f.pos.set(-700, 0, -700); f.pos.y = g.at(-700, -700)[0] + 3; f.vel.set(14, 0, 12); g.stage.cut(); g.step(.5); return g.stats()

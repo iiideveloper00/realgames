@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf8"><title>入口網站的框（開發用）</title><style>body{margin:0;background:#111}iframe{border:0;width:844px;height:390px;display:block}</style>
+<iframe id="g" allow="autoplay"></iframe><script>
+// 照 portal/src/play.html 的 hold()：先假裝分頁切到背景，再送訊息。hold(true／false)
+const g = document.getElementById('g'); g.src = '/' + (new URLSearchParams(location.search).get('q') ?? '?q=low&s9=1')
+const hold = (on) => { const d = g.contentDocument, w = g.contentWindow
+  if (on) { Object.defineProperty(d, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(d, 'visibilityState', { configurable: true, get: () => 'hidden' }) } else { delete d.hidden; delete d.visibilityState }
+  d.dispatchEvent(new Event('visibilitychange')); w.dispatchEvent(new Event(on ? 'blur' : 'focus')); w.postMessage({ type: 'portal-pause', paused: on }, location.origin) }
+const nap = (t) => new Promise((r) => setTimeout(r, t))
+async function check() {
+  const R = [], ok = (t, v, x = '') => R.push(`${v ? '通過' : '沒過'} ${t}${x === '' ? '' : `（${x}）`}`), W = () => g.contentWindow, G = () => W().__game; for (let i = 0; i < 300 && !G()?.ready; i++) await nap(100)
+  const menu = () => W().document.querySelector('#menu').classList.contains('on'), q = G().g, moving = async () => { const a = q.time; await nap(500); return q.time - a > 0.05 }
+  hold(true); await nap(150); ok('首頁：外層暫停，不跳選單', q.paused && !menu()); hold(false); await nap(150); ok('首頁：恢復', !q.paused && !menu())
+  W().document.querySelector('#start').click(); Object.assign(G().save, { cp: 14, hatched: true, done: true, far: true }); G().jump(5); for (let i = 0; i < 200 && !(q.playing && G().m.cp === 5); i++) await nap(50); await nap(400)
+  ok('遊玩中時間在走', await moving()); hold(true); await nap(150); ok('外層暫停：時間停住、不跳自己的選單', q.paused && !(await moving()) && !menu()); hold(false); await nap(150); ok('外層恢復：直接接著玩', !q.paused && !menu() && await moving())
+  G().pause(true); hold(true); await nap(100); hold(false); await nap(150); ok('玩家自己按的暫停：外層恢復後還是暫停', q.paused && menu()); G().pause(false)
+  hold(true); hold(true); await nap(100); hold(false); await nap(100); ok('重複送暫停也只要恢復一次', !q.paused)
+  G().openMap(true); await nap(300); hold(true); await nap(150); ok('地圖開著時：停住', q.paused && !menu()); hold(false); await nap(5600); ok('恢復後沒有卡在暫停', !q.paused && !menu())
+  /* 真的切到背景（不是外層）：還是照舊跳暫停選單 */ const d = g.contentDocument; Object.defineProperty(W().Document.prototype, 'hidden', { configurable: true, get: () => true }); d.dispatchEvent(new (W().Event)('visibilitychange')); await nap(100); ok('真的切到背景：跳暫停選單', q.paused && menu())
+  return R.join('\n')
+}
+</script>

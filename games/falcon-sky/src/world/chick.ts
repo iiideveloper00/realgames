@@ -5,6 +5,7 @@ import { clamp, lerp, rng, smooth } from '../core/math'
 import type { Bird } from '../birds/bird'
 import { inject } from './atmos'
 import type { Job } from '../core/slice'
+import { baked, type Rec } from '../core/baked'
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 type Ell = [number, number, number, number, number, number]   // 中心、半徑
@@ -16,22 +17,6 @@ const W: [number, number] = [.97, .97]   // 貼圖上全白的一角：沒有羽
 const BODY: Ell[] = [[0, .060, -.004, .060, .060, .064], [0, .106, .008, .046, .046, .042], [0, .138, .016, .030, .030, .030], [.045, .036, .030, .025, .028, .036], [-.045, .036, .030, .025, .028, .036], [.056, .092, -.006, .015, .040, .024], [-.056, .092, -.006, .015, .040, .024], [0, .036, -.062, .020, .018, .026]]
 const HEAD: Ell[] = [[0, .012, .004, .0315, .0305, .0345], [0, -.006, .012, .024, .022, .026], [0, .002, .030, .012, .011, .014]]
 
-/** 一簇絨羽：很多根從根部散開的細絲，四種長相 */
-function* downTexture(): Job<THREE.DataTexture> {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d')!, r = rng(31); x.lineCap = 'round'
-  for (let k = 0; k < 4; k++) {
-    const ox = k * 128
-    x.save(); x.beginPath(); x.rect(ox + 1, 0, 126, 256); x.clip()
-    for (let i = 0; i < 150; i++) {
-      const a = (r() - .5) * 1.15, L = 120 + r() * 125 * (1 - Math.abs(a) * .7), cv = (r() - .5) * 60, g = 205 + r() * 50 | 0; x.strokeStyle = `rgba(${g},${g},${g},${.45 + r() * .5})`; x.lineWidth = .9 + r() * 1.5
-      x.beginPath(); x.moveTo(ox + 64 + (r() - .5) * 26, 252); x.quadraticCurveTo(ox + 64 + Math.sin(a) * L * .4, 252 - L * .55, ox + 64 + Math.sin(a) * L * .62 + cv * .4, 252 - L); x.stroke()
-    }
-    x.restore(); yield
-  }
-  // 顏色一律填滿，避免縮小時暗邊；右上角留一塊全白不透明
-  const d = x.getImageData(0, 0, 512, 256), a = d.data; for (let i = 0; i < a.length; i += 4) { const v = a[i + 3] ? a[i] : 235; a[i] = a[i + 1] = a[i + 2] = v } for (let y = 0; y < 14; y++) for (let q = 482; q < 512; q++) { const i = (y * 512 + q) * 4; a[i] = a[i + 1] = a[i + 2] = a[i + 3] = 255 }
-  const t = new THREE.DataTexture(new Uint8Array(a.buffer.slice(0)), 512, 256, THREE.RGBAFormat); t.flipY = true; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t
-}
 type B = { p: number[]; n: number[]; u: number[]; c: number[]; g: number[]; i: number[] }
 const nb = (): B => ({ p: [], n: [], u: [], c: [], g: [], i: [] })
 const push = (b: B, p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: number[], gl: number) => { b.p.push(p.x, p.y, p.z); b.n.push(n.x, n.y, n.z); b.u.push(u, v); b.c.push(...c); b.g.push(gl); return b.p.length / 3 - 1 }
@@ -70,8 +55,9 @@ export function downMaterial(map: THREE.Texture) {
   return m
 }
 export interface ChickKit { body: THREE.BufferGeometry; head: THREE.BufferGeometry; jaw: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; tex: THREE.Texture }
-export function* chickKit(): Job<ChickKit> {
-  const tex = yield* downTexture(), r = rng(57), white = (g = 1) => [.86 * g, .84 * g, .79 * g], F = field(BODY, .022), H = field(HEAD, .012)
+export function* chickKit(tex: THREE.Texture): Job<ChickKit> { const v = yield* baked('chick', hatch); return { body: v.geo.body, head: v.geo.head, jaw: v.geo.jaw, tex, mat: downMaterial(tex) } }
+function* hatch(): Job<Rec> {
+  const r = rng(57), white = (g = 1) => [.86 * g, .84 * g, .79 * g], F = field(BODY, .022), H = field(HEAD, .012)
   // ---- 身體 ----
   const b = nb(), wing = (p: THREE.Vector3) => smooth(.046, .056, Math.abs(p.x)) * smooth(.050, .062, p.y) * smooth(.135, .118, p.y) * smooth(.030, .012, p.z)
   const pick = yield* skin(b, F, V(0, .090, .006), 28, 24, p => white(.62 * lerp(.55, 1, smooth(-.005, .05, p.y))))
@@ -101,7 +87,7 @@ export function* chickKit(): Job<ChickKit> {
   for (const s of [1, -1]) ball(h, V(s * .0066, .0120, .0372), V(.0012, .0012, .0012), [.02, .02, .02], .1, 6)
   ball(h, V(0, .0005, .0310), V(.0066, .0042, .0105), [.42, .09, .10], .35, 10)   // 口腔
   const j = nb(); tube(j, [0, .35, .7, 1].map(t => V(0, -.0012 * t, .0175 * t)), [[.0080, .0034], [.0070, .0032], [.0048, .0026], [.0006, .0006]], [cere, horn, horn, tip], .5, 12); ball(j, V(0, .0014, .0055), V(.0044, .0014, .0065), [.50, .13, .14], .4, 10)
-  yield; const body = done(b); yield; const head = done(h); yield; return { body, head, jaw: done(j), tex, mat: downMaterial(tex) }
+  yield; const body = done(b); yield; const head = done(h); yield; return { geo: { body, head, jaw: done(j) }, arr: {}, num: [] }
 }
 /** 一隻雛鳥：look = 歪頭與左右看、gape = 張嘴、perk = 伸脖子 */
 export class Chick {
@@ -110,7 +96,8 @@ export class Chick {
   pose(yaw: number, tilt: number, pitch: number, gape: number, perk: number, breath: number) { this.head.position.set(0, .158 + perk * .020, .020 + perk * .010); this.head.rotation.set(-pitch - gape * .45, yaw, tilt, 'YXZ'); this.jaw.rotation.x = .06 + gape * .85; this.body.scale.set(1 + breath * .015, 1 + perk * .06, 1 + breath * .015) }
 }
 /** 換羽中的幼鳥：羽毛長好了，身上還黏著沒掉光的絨毛。直接長在鳥的骨架上，跟著動 */
-export function* fluffOn(b: Bird, k: ChickKit, count = 260): Job<THREE.BufferGeometry> {
+export function* fluffOn(b: Bird): Job<THREE.BufferGeometry> { return (yield* baked('fluff', () => shed(b, 260))).geo.g }
+function* shed(b: Bird, count: number): Job<Rec> {
   const g = b.mesh.geometry, P = g.attributes.position, N = g.attributes.normal, I = g.attributes.skinIndex, S = g.attributes.skinWeight, r = rng(23), o = nb(), si: number[] = [], sw: number[] = [], p = V(), n = V()
   for (let t = 0, m = 0; m < count && t < 60000; t++) {
     if (t % 400 === 399) yield
@@ -119,11 +106,13 @@ export function* fluffOn(b: Bird, k: ChickKit, count = 260): Job<THREE.BufferGeo
     const f = V(0, 0, -1), d = f.addScaledVector(n, -f.dot(n)).normalize().addScaledVector(n, .5 + r() * .5).add(V(r() - .5, r() - .5, r() - .5).multiplyScalar(.6)).normalize(), c = o.p.length / 3; tuft(o, p, n, d, (.012 + r() * .016) * (crown ? .7 : 1), .011 + r() * .008, [.84, .81, .76], r() * 4 | 0, r, .1)
     for (let q = c; q < o.p.length / 3; q++) { si.push(0, I.getY(i), 0, 0); sw.push(S.getX(i), S.getY(i), 0, 0) } m++
   }
-  const q = done(o); q.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); q.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); return q
+  const q = done(o); q.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); q.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); return { geo: { g: q }, arr: {}, num: [] }
 }
 /** 蛋：赤褐色、滿是細斑 */
-export function* eggs(): Job<THREE.Mesh> {
+export function* eggs(t: THREE.Texture): Job<THREE.Mesh> {
+  const m = new THREE.Mesh((yield* baked('eggs', clutch)).geo.g, new THREE.MeshStandardMaterial({ map: t, color: 0xb9b0a6, roughness: .74 })); m.castShadow = m.receiveShadow = true; return m
+}
+function* clutch(): Job<Rec> {
   const r = rng(8), L: THREE.BufferGeometry[] = []; for (let k = 0; k < 3; k++) { const g = new THREE.SphereGeometry(.026, 36, 24), p = g.attributes.position, c = new Float32Array(p.count * 3); yield; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = y / .026; p.setXYZ(i, x * (1 - .10 * t), y * 1.26, z * (1 - .10 * t)) } yield; g.computeVertexNormals(); yield; g.setAttribute('color', new THREE.BufferAttribute(c.fill(1), 3)); g.rotateZ(1.35 + r() * .3); g.rotateY(k * 2.1 + .4); g.translate([.030, -.028, .004][k], .042, [.012, .018, -.036][k]); L.push(g); yield }
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d')!; x.fillStyle = '#8f6246'; x.fillRect(0, 0, 256, 128); for (let i = 0; i < 2600; i++) { const y = r() * 128, a = r(), big = r() < .06; x.fillStyle = `rgba(${70 + a * 60 | 0},${26 + a * 26 | 0},${14 + a * 12 | 0},${.25 + r() * .5})`; x.beginPath(); x.ellipse(r() * 256, y, (big ? 3 + r() * 5 : .5 + r() * 1.5), (big ? 2 + r() * 3 : .5 + r()), r() * 3, 0, 7); x.fill(); if (i % 400 === 399) yield } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; yield
-  const m = new THREE.Mesh(mergeGeometries(L)!, new THREE.MeshStandardMaterial({ map: t, color: 0xb9b0a6, roughness: .74 })); m.castShadow = m.receiveShadow = true; return m
+  yield; return { geo: { g: mergeGeometries(L)! }, arr: {}, num: [] }
 }

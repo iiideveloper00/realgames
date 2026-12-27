@@ -1,18 +1,25 @@
 import * as THREE from 'three'
-import { clamp, damp, lerp, smooth, wrapPi } from '../core/math'
-import { heightAt, surfaceAt } from '../world/terrain'
+import { clamp, damp, lerp, smooth, wrapPi, hyp } from '../core/math'
+import { heightAt, surfaceAt, topAt } from '../world/terrain'
+import { inCity, wallAt } from '../world/towers'
 import { canopy, roofAt } from '../world/trees'
 import { homeThermal, thermals } from '../world/wind'
 import { Crows, Eagle, Flock, Kind, Pigeon, QUARRY, nestPos, tumble } from './ai'
 import { Falcon, Input } from './flight'
-import { DAILY, FREE, FREEM, MISSIONS, Marker, Mission, Step } from './missions'
+import { DAILY, FREE, FREEM, FREES, MISSIONS, Marker, Mission, Step } from './missions'
 import type { Plan } from './daily'
-import { Feather, Life, Save, TRAITS, collect, grow, life } from './save'
+import { Feather, Life, Move, Save, TRAITS, collect, dayOf, grow, knows, life } from './save'
 import { Meadow } from './meadow'
 import { Trail } from './trail'
 import { Kids, Mate, Murmur, Runner, bare } from './wild'
+import { RINGS, Ring } from './ring'
+import type { Thermal } from '../world/skysea'
 
 const V3 = THREE.Vector3
+/** 手指可以示範的手勢：sink 往下推、release 把按著收翅的手放開 */
+export type Hint = 'steer' | 'circle' | 'ring' | 'tuck' | 'pull' | 'brake' | 'sink' | 'release'
+/** 這些步驟的目標在低處：飛太高要往下推，不是收翅 */
+const LOW = new Set(['herd', 'pass', 'pick', 'home'])
 export type Phase = 'title' | 'fly' | 'nest' | 'result' | 'fail' | 'outro'
 export const RADIUS = [1500, 2300, 3100, 3700]
 const freshStat = () => ({ flap: 0, bumps: 0, miss: 0, hits: 0, low: 0, skim: 0, hurt: 0, splits: 0, style: 0 })
@@ -20,7 +27,7 @@ export interface Result { bits: number; fresh: number; score: number; best: numb
 
 export class Sim {
   falcon = new Falcon(); flock = new Flock(); eagle = new Eagle(); crows = new Crows(); runner = new Runner(); murmur = new Murmur(); mate = new Mate(); kids = new Kids(); extra: Pigeon[] = [bare(200), bare(201), bare(202)]
-  input: Input = { x: 0, y: 0, tuck: false, brake: false }; trail = new Trail(); meadow = new Meadow(); /** 第一章要爬到的高度 */ topY = 290; baseY = 150
+  input: Input = { x: 0, y: 0, tuck: false, brake: false }; trail = new Trail(); ring = new Ring(); meadow = new Meadow(); /** 第一章要爬到的高度 */ topY = 290; baseY = 150
   nest = nestPos(); phase: Phase = 'title'; t = 0; real = 0; phaseT = 0; scale = 1; slow = 0; freeze = 0
   mission: Mission = MISSIONS[0]; mi = 0; plan: Plan | null = null; step = 0; stepT = 0; acc = 0; landed = false; delivered = 0; food = .5; danger = 0; stolen = 0; flights = 0
   lock: Pigeon | null = null; cand: Pigeon | null = null; candT = 0; held: Pigeon | null = null; fallen: Pigeon | null = null
@@ -42,34 +49,62 @@ export class Sim {
   get free() { return this.mi === FREE }
   get daily() { return this.mi === DAILY }
   get chasing() { return this.phase === 'fly' && !!this.cur.chase && this.runner.run && !this.held }
-  missionOf(i: number): Mission { return i === DAILY && this.plan ? this.plan.mission : MISSIONS[i] ?? FREEM }
+  /** 自由翱翔在哪一邊 */ south = false
+  missionOf(i: number): Mission { return i === DAILY && this.plan ? this.plan.mission : MISSIONS[i] ?? (this.south ? FREES : FREEM) }
   applyUpgrades() { const s = this.save.stage, f = this.falcon; f.staminaMax = s >= 6 ? 1.4 : s >= 3 ? 1.3 : s >= 1 ? 1.12 : 1; f.tuckPower = s >= 7 ? 1.18 : s >= 2 ? 1.12 : 1; f.mod = { ...(this.save.done || this.mi >= FREE ? TRAITS[this.save.trait] ?? TRAITS[1] : { mod: { drag: 1, dive: 1, turn: 1, tire: 1 } }).mod }; this.tire = f.mod.tire }
   private tire = 1
   private tm = new V3(); private mk = new V3()
+  // ---------- 遷徙 ----------
+  /** 現在朝哪一道熱氣流去、甩出盤旋後還能乘風滑多久、光柱裡跟上來的比例、離開城市要去的東邊，太陽從那裡出來 */ at = 0; sail = 0; gather = 0; away = new V3(965, 400, 2400); /** 大樓迎風面的那道風 */ gust: Thermal = { x: 163, z: 2105, r: 30, w: 5.2, top: 205 }; /** 鳥群離孩子多遠 */ herdD = 999; private hm = new V3()
+  /** 盤旋這個動作能不能用：南方的每一趟都可以 */ get canRing() { return !!this.mission.place && this.mission.wander !== undefined && (this.free || RINGS.has(this.cur.id)) }
+  /** 鷂鷹守著的那一塊 */ hold = new V3(); /** 換到這一章所在的世界（畫面或測試各自接上） */ static swap: (place: number) => void = () => { }
+  /** 盤旋和甩出去時，鏡頭和方向要對著的地方 */
+  get ahead(): THREE.Vector3 | null { const id = this.cur.id; if (id === 'break' || id === 'gather' || id === 'lead') return this.away; if (this.mission.gust) return null; const L = this.mission.steps; for (let i = this.step; i < L.length; i++) if (L[i].id === 'sail') { const n = this.stationOf(i) + 1; return n < 3 ? this.hm.set(thermals[n].x, 300, thermals[n].z) : this.nest } return this.nest }
+  private stationOf(i: number) { const L = this.mission.steps, k = L.slice(0, i + 1).filter(s => s.id === 'sail').length, all = L.filter(s => s.id === 'sail').length; return 3 - all + k - 1 }
+  columnMark(n: number, kind: Marker['kind'] = 'thermal'): Marker { const q = n < 0 ? this.gust : thermals[n], y = clamp(this.falcon.pos.y, surfaceAt(q.x, q.z) + 60, q.top - 80), l = (y - 120) * .1; return { p: this.mk.set(q.x + l, y, q.z + l * .16), kind } }
+  /** 空中交接：要飛到的是伴侶下方那一點，不是伴侶身上 */
+  passMark(): Marker { return { p: this.mk.copy(this.mate.p).setY(this.mate.p.y - 9), kind: 'prey' } }
+  /** 要爬高時：前方天上那一點，高度就是該到的高度；飛過了就往前挪 */
+  riseMark(need: number): Marker { const f = this.falcon, m = this.rk, d = hyp(m.x - f.pos.x, m.z - f.pos.z); if (d < 70 || d > 260) { const h = Math.atan2(f.vel.x, f.vel.z); m.set(f.pos.x + Math.sin(h) * 180, 0, f.pos.z + Math.cos(h) * 180) } m.y = surfaceAt(m.x, m.z) + need + 6; return { p: m, kind: 'up' } }
+  private rk = new V3(1e6, 0, 0)
+  nextMark(): Marker { return this.at < 3 ? this.columnMark(this.at) : this.clearMark(this.nest, 'perch') }
+  /** 還沒吃到的那幾隻先到前面等 */
+  wait(n: number, x: number, z: number) { this.kids.post = this.away2.set(x, 24, z); this.murmur.goal = null; this.kids.birds.forEach((k, i) => { if (k.st !== 'off') { k.st = i === n ? 'wait' : k.st === 'wait' ? 'follow' : k.st; k.t = 0 } }); this.herdD = this.baseY = hyp(this.murmur.c.x - x, this.murmur.c.z - z) }
+  private away2 = new V3(); private bh = new V3()
+  /** 該從哪裡趕：站錯邊就先繞到鳥群後面；已經在後面就回傳 null（直接往孩子那邊壓） */
+  behind(): THREE.Vector3 | null {
+    const M = this.murmur.c, P = this.kids.post, f = this.falcon.pos; if (!P) return M; let ux = M.x - P.x, uz = M.z - P.z; const l = hyp(ux, uz) || 1; ux /= l; uz /= l; const dx = f.x - M.x, dz = f.z - M.z, s = dx * ux + dz * uz, w = dx * -uz + dz * ux, o = Math.sign(w) || 1
+    if (s > 15 && Math.abs(w) < s * 1.6 + 25) return hyp(dx, dz) > 150 ? M : null
+    return s < -20 ? this.bh.set(M.x - uz * o * 155, 34, M.z + ux * o * 155) : this.bh.set(M.x + ux * 95 - uz * o * 45, 34, M.z + uz * 95 + ux * o * 45)
+  }
+  /** 正貼著水面、從鳥群後面往牠們飛 */
+  get driving() { if (this.cur.id !== 'herd' || this.behind()) return false; const f = this.falcon, c = this.murmur.c, x = c.x - f.pos.x, z = c.z - f.pos.z; return hyp(x, z) < 125 && f.pos.y - c.y < 70 && x * f.vel.x + z * f.vel.z > 0 }
+  /** 鳥群湧到孩子面前：牠衝進去抓到一隻 */
+  serve(n: number) { const k = this.kids.birds[n], q = this.spare(); q.k = 'snipe'; q.p.copy(k.p); k.has = q; k.st = 'eat'; k.t = 0; this.kids.post = null; this.murmur.goal = null; this.count('flush'); this.style('趕進包圍', 120); this.emit('kidCatch', k); return true }
   thermalMark() { const q = thermals[0]; return this.tm.set(q.x + 12, Math.max(this.falcon.pos.y + 14, heightAt(q.x, q.z) + 90), q.z) }
   /** 把教學用的上升氣流搬到前方一百五十公尺左右：四周沒有比自己高的崖壁，越靠近現在的航向越好 */
   nearThermal() {
     const f = this.falcon, q = thermals[0]; if (!q) return; const a0 = Math.atan2(f.vel.x, f.vel.z), px = f.pos.x + clamp(f.vel.x * 1.5, -70, 70), pz = f.pos.z + clamp(f.vel.z * 1.5, -70, 70); let bs = 1e9, bx = q.x, bz = q.z
     for (let a = 0; a < 21; a++) for (const r of [120, 150, 180, 215, 260]) {
       const w = (a & 1 ? -1 : 1) * Math.ceil(a / 2) * .3, x = px + Math.sin(a0 + w) * r, z = pz + Math.cos(a0 + w) * r; let hi = -99, land = -99; for (let k = 0; k < 8; k++) { const c = k * .785; hi = Math.max(hi, surfaceAt(x + Math.sin(c) * 48, z + Math.cos(c) * 48)); land = Math.max(land, surfaceAt(x + Math.sin(c) * 150, z + Math.cos(c) * 150)) }
-      const v = Math.abs(w) * 62 + Math.abs(r - 150) * .5 + Math.max(0, hi - f.pos.y + 25) * 3 + (land < 30 ? 160 : 0) + (Math.hypot(x - this.nest.x, z - this.nest.z) > this.radius - 200 ? 400 : 0); if (v < bs) { bs = v; bx = x; bz = z }
+      const v = Math.abs(w) * 62 + Math.abs(r - 150) * .5 + Math.max(0, hi - f.pos.y + 25) * 3 + (land < 30 ? 160 : 0) + (hyp(x - this.nest.x, z - this.nest.z) > this.radius - 200 ? 400 : 0); if (v < bs) { bs = v; bx = x; bz = z }
     }
     q.x = bx; q.z = bz
   }
   /** 還不夠高時標記在獵物上方，夠高了才落到獵物身上 */
-  over(c: THREE.Vector3, up: number, kind: Marker['kind']): Marker { const f = this.falcon.pos, k = 1 - smooth(up, up + 25, f.y - c.y), x = f.x - c.x, z = f.z - c.z, d = Math.hypot(x, z) || 1, o = k * 115 / d; return { p: this.mk.set(c.x + x * o, c.y + (up + 22) * k, c.z + z * o), kind } }
+  over(c: THREE.Vector3, up: number, kind: Marker['kind']): Marker { const f = this.falcon.pos, k = 1 - smooth(up, up + 25, f.y - c.y), x = f.x - c.x, z = f.z - c.z, d = hyp(x, z) || 1, o = k * 115 / d; return { p: this.mk.set(c.x + x * o, c.y + (up + 22) * k, c.z + z * o), kind } }
   /** 中間有山擋住時，把標記抬高到飛得過去的方向 */
-  clearMark(p: THREE.Vector3, kind: Marker['kind']): Marker { const f = this.falcon.pos, d = Math.hypot(p.x - f.x, p.z - f.z); let y = p.y, hi = 0; if (d > 130) for (let k = 1; k < 9; k++) { const t = k / 10, s = surfaceAt(f.x + (p.x - f.x) * t, f.z + (p.z - f.z) * t) + 20; hi = Math.max(hi, s); y = Math.max(y, f.y + (s - f.y) / t) } return { p: this.mk.set(p.x, Math.max(p.y, Math.min(y, hi + 14 + 40 * smooth(200, 900, d))), p.z), kind } }
+  clearMark(p: THREE.Vector3, kind: Marker['kind']): Marker { const f = this.falcon.pos, d = hyp(p.x - f.x, p.z - f.z); let y = p.y, hi = 0; if (d > 130) for (let k = 1; k < 9; k++) { const t = k / 10, s = surfaceAt(f.x + (p.x - f.x) * t, f.z + (p.z - f.z) * t) + 20; hi = Math.max(hi, s); y = Math.max(y, f.y + (s - f.y) / t) } return { p: this.mk.set(p.x, Math.max(p.y, Math.min(y, hi + 14 + 40 * smooth(200, 900, d))), p.z), kind } }
   overMark() { return this.over(this.flock.c, this.flock.k.id === 'duck' ? 105 : 62, 'flock') }
   flockMark(): Marker { return { p: this.flock.c, kind: 'flock' } }
   /** 落單或被趕出來的那隻 */
   lone(): Marker | null { const f = this.falcon.pos; let b: Pigeon | null = null, bd = 1e9; for (const q of this.flock.birds) if (!q.hide && (q.st === 'driven' || q.st === 'flee')) { const d = q.p.distanceTo(f); if (d < bd) { bd = d; b = q } } return b ? { p: b.p, kind: 'prey' } : null }
   goto(id: string) { if (id === 'seek' && this.cur.id === 'dive') this.flub++; let i = Math.min(this.step, this.mission.steps.length - 1); while (i > 0 && this.mission.steps[i].id !== id) i--; if (this.mission.steps[i].id === id && i !== this.step) { this.step = i; this.enter() } }
-  private enter() { this.stepT = this.acc = 0; this.landed = false; this.cur.enter?.(this); this.emit('step', this.cur) }
+  private enter() { this.stepT = this.acc = 0; this.lesson = []; this.triedK = ''; this.good = false; this.landed = false; this.cur.enter?.(this); this.emit('step', this.cur) }
   /** 需要的那一群不在場就放出來；i<0 隨機從哪裡來 */
   ensure(kind: Kind, i: number) { const F = this.flock; if (F.active && F.k.id === kind && F.birds.some(q => !q.hide)) return; F.off(); F.spawn(this.near0(kind, i < 0 ? Math.floor(Math.random() * 9) : i + this.tries), kind) }
   /** 路線上離你 600 公尺左右、正往這邊飛的地方；i 換不同的一處 */
-  private near0(kind: Kind, i: number) { const R = QUARRY[kind].route, p = this.falcon.pos, d = R.map(r => Math.hypot(r[0] - p.x, r[1] - p.z)); return R.map((_, k) => [Math.abs(d[k] - 620) + (d[(k + 1) % R.length] > d[k] ? 160 : 0), k]).sort((a, b) => a[0] - b[0])[i % 4][1] }
+  private near0(kind: Kind, i: number) { const R = QUARRY[kind].route, p = this.falcon.pos, d = R.map(r => hyp(r[0] - p.x, r[1] - p.z)); return R.map((_, k) => [Math.abs(d[k] - 620) + (d[(k + 1) % R.length] > d[k] ? 160 : 0), k]).sort((a, b) => a[0] - b[0])[i % 4][1] }
   spare() { const q = this.extra.find(q => q.st === 'gone') ?? this.extra[0]; Object.assign(q, { st: 'held', hide: false, limp: 1, t: 0 }); return q }
   /** 第一章的見面禮：一隻鴿子從頭頂飛過、停在正前方；收翅追下去，三秒就抓到 */
   gift: Pigeon | null = null; /** 0 還在前方，1 撞上 */ giftK = 0; private gr = new V3(); private giftS = false
@@ -77,11 +112,12 @@ export class Sim {
   get prize() { return this.gift && this.cur.id === 'stoop' ? this.gift : null }
   meet() { if (this.gift || this.held) return; const q = this.spare(), f = this.falcon; q.k = 'pigeon'; q.st = 'stray'; q.limp = 0; this.gift = q; this.giftK = 0; this.giftS = false; A.copy(f.vel).setY(0).normalize(); this.gr.set(A.x * -7 - A.z * 1.5, 2.4, A.z * -7 + A.x * 1.5); q.p.copy(f.pos).add(this.gr); q.v.copy(f.vel) }
   private lure(dt: number) {
-    const q = this.gift; if (!q) return; const f = this.falcon, on = this.cur.id === 'stoop', fwd = A.copy(f.vel).normalize(), h = Math.hypot(fwd.x, fwd.z) || 1
-    if (on) this.giftK = Math.min(1, this.giftK + dt / 3 * (f.tuck > .35 ? 1 : .4 * smooth(3, 6, this.stepT)))
+    const q = this.gift; if (!q) return; const f = this.falcon, on = this.cur.id === 'stoop', fwd = A.copy(f.vel).normalize(), h = hyp(fwd.x, fwd.z) || 1
+    if (on) this.giftK = Math.min(this.past('tuck') ? 1 : .86 /* 點點停停追不到：要按住過一次 */, this.giftK + dt / 3 * (f.tuck > .35 || this.input.tuck ? 1 : 0))
     // 平飛時在前方偏下，收翅以後慢慢滑進你的俯衝線，最後一定在你面前
     const k = this.giftK, gap = (8.5 + 22 * k) * (1 - k) + .8, w = gap * (1 - smooth(.6, .95, k)), rx = -fwd.z / h, rz = fwd.x / h, sway = Math.sin(this.t * 1.5) * .17 * w
     B.set(fwd.x / h, -.24, fwd.z / h).normalize().lerp(fwd, smooth(0, .45, k)).normalize().multiplyScalar(gap); B.x += rx * sway; B.z += rz * sway; B.y += Math.sin(this.t * 2.3) * .06 * w
+    if (!on && this.must === 'steer') { const a = .46 * (1 - clamp(this.tried / .9)), s = Math.sin(a), c = Math.cos(a), x = B.x, z = B.z; B.x = x * c - z * s; B.z = z * c + x * s }   // 先飛在右前方：往牠推，牠就回到正前面
     const o = C.copy(this.gr); this.gr.lerp(B, 1 - Math.exp(-(on || this.t0 > .9 ? lerp(1.7, 16, k * k) : 0) * dt)); q.v.copy(f.vel).addScaledVector(o.sub(this.gr), -.6 / Math.max(dt, 1e-4)); q.p.copy(f.pos).add(this.gr)
     const g = surfaceAt(q.p.x, q.p.z) + 3; if (q.p.y < g) q.p.y = g
     q.phase += dt * lerp(5.2, 8, k); q.bank = damp(q.bank, -Math.cos(this.t * 1.5) * .5 * (1 - k), 5, dt)
@@ -91,19 +127,20 @@ export class Sim {
     this.gift = null; q.st = 'held'; q.limp = 1; this.held = q; f.carry = 1; f.invuln = 1; this.slow = Math.max(this.slow, 1); this.freeze = .1; this.save.prey++; this.st.hits++; this.count('pigeon')
     this.emit('hit', { p: f.pos.clone().addScaledVector(fwd, 1.2), v: f.vel.clone().multiplyScalar(1.5), kmh: this.kmh, closing: 14, k: 'pigeon', gift: true }); this.emit('grab'); this.style('第一隻', 100)
   }
-  /** 抓到第一隻以後：慢動作演完，鏡頭看一眼巢裡張嘴的孩子，再切回來時風已經把你往巢推；怎麼按都會到 */
-  wind = 0; private glimT = 0
+  /** 抓到第一隻以後：慢動作演完，鏡頭看一眼巢裡張嘴的孩子，再切回來時巢在斜前方；自己朝巢推一下，風就把你送到家 */
+  wind = 0; private glimT = 0; /** 已經自己朝巢推過了，風才開始送 */ homing = false; private homeT = 0
+  /** 正在看一眼巢 */ get glimT0() { return this.glimT > 0 }
   sweep() { this.glimT = this.stepT === 0 && this.slow > 0 ? 1.05 : .01; this.wind = 0 }
   private approach() {
     const f = this.falcon, n = this.nest, a = -Math.PI / 2 + clamp(wrapPi(Math.atan2(f.pos.x - n.x, f.pos.z - n.z) + Math.PI / 2), -.9, .9), x = Math.sin(a), z = Math.cos(a); let y = n.y + 46; for (let d = 60; d <= 200; d += 20) y = Math.max(y, surfaceAt(n.x + x * d, n.z + z * d) + 24)
-    f.reset(A.set(n.x + x * 185, y, n.z + z * 185), B.set(-x, -.08, -z), 21); f.carry = 1; this.slow = this.freeze = 0; this.scale = 1; this.guard = this.demo = 0; this.wind = 1; this.trail.reset(); this.emit('glimpse')
+    const s = z < 0 ? -.62 : .62, c = Math.cos(s), v = Math.sin(s); f.reset(A.set(n.x + x * 185, y, n.z + z * 185), B.set(-x * c - z * v, -.02, -z * c + x * v), 21); f.carry = 1; this.slow = this.freeze = 0; this.scale = 1; this.guard = this.demo = 0; this.wind = 1; this.homing = false; this.homeT = 0; this.trail.reset(); this.emit('glimpse')
   }
-  give() { const q = this.spare(); q.p.copy(this.falcon.pos); this.held = q; this.fallen = null; this.falcon.carry = 1 }
+  give() { const q = this.spare(); if (this.mission.place) q.k = 'pigeon'; q.p.copy(this.falcon.pos); this.held = q; this.fallen = null; this.falcon.carry = 1 }
 
   /** 從巢邊起飛開始一個任務 */
   begin(i: number, instant = false, from?: { s: number; t: number }) {
     if (this.mi !== i) this.tries = 0
-    this.mi = i; this.mission = this.missionOf(i); this.phase = 'fly'; this.phaseT = 0; this.step = 0; this.held = this.fallen = this.lock = this.cand = this.gift = null; this.giftK = 0; this.delivered = 0; this.food = .5; this.danger = 0; this.stolen = 0; this.topSpeed = 0; this.slow = this.freeze = 0; this.scale = 1; this.out = 0; this.missT = 0; this.t0 = 0; this.falcon.dist = 0
+    this.mi = i; this.mission = this.missionOf(i); Sim.swap(this.mission.place ?? 0); { const h = this.mission.home; if (h) this.nest.set(h.p[0], h.p[1], h.p[2]); else if (!this.mission.place) this.nest.copy(nestPos()) } this.lesson = []; this.waive = null; this.tryT = 0; this.tryK = this.gave = ''; this.wasTuck = false; this.quiet = 0; this.triedK = ''; this.homing = false; this.lag = 0; this.lagK = -1; this.rk.x = 1e6; this.ring.reset(); this.sail = 0; this.gather = 0; this.at = 0; this.kids.post = null; this.herdD = 999; this.phase = 'fly'; this.phaseT = 0; this.step = 0; this.held = this.fallen = this.lock = this.cand = this.gift = null; this.giftK = 0; this.delivered = 0; this.food = .5; this.danger = 0; this.stolen = 0; this.topSpeed = 0; this.slow = this.freeze = 0; this.scale = 1; this.out = 0; this.missT = 0; this.t0 = 0; this.falcon.dist = 0
     this.glimT = this.wind = 0; this.st = freshStat(); this.chain = 0; this.chainT = 0; this.res = null; this.near = 1e9; this.dive.on = false; this.fast = false; this.leaves = 0; this.soft = 0; this.help = this.idle = this.guard = this.downT = this.maxStep = this.hardT = this.flail = 0; this.flub = this.swoop = this.nag = this.demo = this.demoX = this.noTuck = 0; this.falls = Math.min(this.tries, 2)
     this.flock.off(); this.eagle.mode = 'off'; this.crows.mode = 'off'; this.runner.off(); this.runner.q.st = 'gone'; this.runner.q.hide = true; this.murmur.on = false; this.mate.mode = 'off'; this.mate.has = null; this.kids.off(); this.kids.target = null; for (const q of this.extra) { q.st = 'gone'; q.hide = true }
     this.applyUpgrades(); const f = this.falcon; f.carry = 0
@@ -114,7 +151,14 @@ export class Sim {
   /** 接著上次做到的地方：退到最近一個能從頭開始的步驟，該帶著的獵物還在爪上 */
   private resume(o: { s: number; t: number }) {
     const L = this.mission.steps; let k = clamp(Math.floor(o.s), 0, L.length - 1); while (k > 0 && !L[k].cp) k--
-    this.step = this.maxStep = k; this.t0 = Math.max(0, o.t); if (L[k].id === 'home' && (this.mi || k > 2)) this.falcon.reset(new V3(this.nest.x - 330, this.nest.y + 130, this.nest.z + 420), new V3(.5, 0, -.8), 18); if (L[k].id === 'find') this.falcon.reset(new V3(this.nest.x - 200, this.nest.y + 95, this.nest.z + 330), new V3(.25, .02, -.95), 17); if (L[k].carry) { this.give(); this.delivered = L.slice(0, k).filter(s => s.id === 'home').length } if (this.mission.raid) { const n = L.slice(0, k).filter(s => s.id === 'eagle').length; this.eagle.hp = 3 - n; if (n > 2) this.eagle.mode = 'off' }
+    this.step = this.maxStep = k; this.t0 = Math.max(0, o.t) * (o.s > k ? k / o.s : 1) /* 舊存檔可能記在兩個檢查點中間：退回去的那一段不收時間 */; if (L[k].id === 'home' && (this.mi || k > 2)) this.falcon.reset(new V3(this.nest.x - 330, this.nest.y + 130, this.nest.z + 420), new V3(.5, 0, -.8), 18); if (L[k].id === 'find') this.falcon.reset(new V3(this.nest.x - 200, this.nest.y + 95, this.nest.z + 330), new V3(.25, .02, -.95), 17); if (L[k].id === 'pass') this.mate.mode = 'off' /* 讓牠重新帶著獵物飛來 */; if (L[k].carry) { this.give(); if (this.mi === 5) this.held!.k = 'duck'; else if (this.mi === 7) this.held!.k = 'starling'; this.delivered = L.slice(0, k).filter(s => s.id === 'home').length } if (this.mission.place) this.rejoin(L[k].id); else if (this.mission.raid) { const n = L.slice(0, k).filter(s => s.id === 'eagle').length; this.eagle.hp = 3 - n; if (n > 2) this.eagle.mode = 'off' }
+  }
+  /** 遷徙途中接著玩：從上一道氣流上方、或這一段開始的地方出發 */
+  private rejoin(id: string) {
+    const n = this.mission.steps.slice(0, this.step + 1).filter(s => s.id === 'sail').length, f = this.falcon; if (this.mission.wings || this.mission.name === '海峽') { const n0 = 3 - this.mission.steps.filter(s => s.id === 'sail').length + n; if (n) { const q = thermals[n0 - 1], b = id === 'land' ? this.nest : thermals[n0]; f.reset(new V3(q.x, q.top - 80, q.z), new V3(b.x - q.x, 0, b.z - q.z).normalize(), 18) } }
+    else if (id === 'break') { const q = thermals[10]; this.at = 10; this.gather = 1; f.reset(new V3(q.x, q.top - 85, q.z), new V3(1, 0, 0), 18); this.murmur.trap(f, true); this.ring.start(this, q) }   // 燈海：牠們已經聚齊了，從光柱頂端接著甩出去
+    else if (id === 'land') { const h = this.nest; f.reset(new V3(h.x - 130, h.y + 60, h.z - 330), new V3(.35, 0, .94), 17) }
+    this.kids.spawn(3, f.pos)
   }
   fail(why: string, tip = '') { if (this.phase !== 'fly') return; this.phase = 'fail'; this.phaseT = 0; this.failWhy = why; this.failTip = tip; this.tries++; this.emit('fail', why) }
   /** 花式加分：連著做會加倍 */
@@ -134,43 +178,63 @@ export class Sim {
     if (this.downT > 0) { if ((this.downT -= dt) <= 0) this.recover(); else { this.flock.step(dt, this.t, this.falcon, null, 99, this.mission.easy, this.emit); return } }
     const f = this.falcon, inp = this.input, S = this.st; this.stepT += dt; this.t0 += dt; this.missC -= dt; this.chainT -= dt
     const i: Input = { x: inp.x, y: inp.y, tuck: inp.tuck, brake: inp.brake }
+    const fresh = inp.tuck && !this.wasTuck; this.wasTuck = inp.tuck; if (!inp.tuck) this.ring.hold = false; this.learn(dt); this.stall(dt)
     // 領地邊界：先提醒，再輕輕把頭轉回來
-    const hx = this.nest.x - f.pos.x, hz = this.nest.z - f.pos.z, hd = Math.hypot(hx, hz)
+    const hx = this.nest.x - f.pos.x, hz = this.nest.z - f.pos.z, hd = hyp(hx, hz)
     if (hd > this.radius) { this.out += dt; if (this.out > 0 && this.out - dt <= 0) this.emit('border'); const e = wrapPi(Math.atan2(hx, hz) - Math.atan2(f.air.x, f.air.z)); i.x = lerp(i.x, clamp(-e * 2, -1, 1), smooth(0, 320, hd - this.radius)) } else this.out = Math.min(this.out, 0)
-    this.trail.step(dt, this); this.guide(dt, i)
-    if (this.wind > 0) { const D = Math.max(hd, 20); i.x = clamp(-this.off(this.nest.x, this.nest.z) * 2.2 + inp.x * .22, -1, 1); i.y = clamp((Math.atan2(this.nest.y + 12 + D * .10 - f.pos.y, D) - Math.asin(clamp(f.vel.y / Math.max(f.speed, 1), -1, 1))) * 2.4 + inp.y * .12, -.6, 1); i.tuck = i.brake = false }   // 順風回家：搖桿只會讓身體晃一晃
+    const R = this.ring, auto = R.on && this.demo > 0; if (R.on) { this.idle = 0; this.guard = 0; this.trail.rest(dt); this.coach(dt); if (this.demo > 0) { this.demo -= dt; i.tuck = true } } else { if (R.hold) i.tuck = false; /* 甩出去以後手指還按著：放開再按才是俯衝 */ this.trail.step(dt, this); this.guide(dt, i); if (this.canRing) R.sense(dt, this, i) }
+    const ring = R.on
+    if (this.wind > 0 && !this.homing) { const e = this.off(this.nest.x, this.nest.z); i.tuck = i.brake = false; i.y = Math.max(i.y, 0); if (inp.x * e < -.1 && Math.abs(inp.x) > .35 && (this.homeT += dt) > .35 || this.homeT > 0 && Math.abs(e) < .12 || (this.wind += dt) > 13) this.homing = true }   // 轉彎早就學過了：等十二秒還沒推，才由風送
+    else if (this.wind > 0) { const D = Math.max(hd, 20); i.x = clamp(-this.off(this.nest.x, this.nest.z) * 2.2 + inp.x * .22, -1, 1); i.y = clamp((Math.atan2(this.nest.y + 12 + D * .10 - f.pos.y, D) - Math.asin(clamp(f.vel.y / Math.max(f.speed, 1), -1, 1))) * 2.4 + inp.y * .12, -.6, 1); i.tuck = i.brake = false }   // 順風回家：搖桿只會讓身體晃一晃
     if (f.pos.y > 830) i.y = Math.min(i.y, lerp(1, -.2, smooth(830, 880, f.pos.y)))
-    if (f.perched && f.pos.distanceTo(this.nest) > 20 && (Math.hypot(i.x, i.y) > .3 || i.tuck) && this.stepT > .3) { f.takeoff(f.vel.lengthSq() > .1 ? f.vel : this.tm.set(-hx, 0, -hz).lengthSq() > 1 ? this.tm.set(hx, 0, hz) : this.tm.set(-1, 0, 0)); this.emit('takeoff') }
+    if (f.perched && this.canGo && (hyp(i.x, i.y) > .3 || i.tuck) && this.stepT > .3) { f.takeoff(f.vel.lengthSq() > .1 ? f.vel : this.tm.set(-hx, 0, -hz).lengthSq() > 1 ? this.tm.set(hx, 0, hz) : this.tm.set(-1, 0, 0)); this.emit('takeoff') }
     // 放手鍵
-    if (this.cur.act === 'drop' && this.held) { if (inp.brake && !this.wasBrake) this.letGo(); i.brake = false }
+    if (this.cur.act === 'drop' && this.held) { if (inp.brake && !this.wasBrake) { this.letGo(); this.did('drop') } i.brake = false }
     this.wasBrake = inp.brake
-    { const m = this.cur.id === 'home' ? hd : this.cur.id === 'seek' || this.cur.id === 'find' ? this.marker?.p.distanceTo(f.pos) ?? 0 : this.cur.id === 'dive' && !this.fallen && !this.held ? this.flock.c.distanceTo(f.pos) + 200 : 0; f.boost = damp(f.boost, smooth(this.cur.id === 'home' ? 150 : 380, this.cur.id === 'home' ? 380 : 620, m), 2, dt); const q = this.marker?.p ?? (this.cur.id === 'dive' ? this.lock?.p : null), l = q ? Math.hypot(q.x - f.pos.x, q.z - f.pos.z) || 1 : 1; f.tail.set(q ? (q.x - f.pos.x) / l : 0, 0, q ? (q.z - f.pos.z) / l : 0).multiplyScalar(this.wind > 0 ? inp.tuck ? 18 : 11 : f.boost * (f.tuck > .3 ? 0 : 9)) }   // 趕路時順風，路程不拖
+    { const m = this.cur.id === 'home' ? hd : this.cur.id === 'seek' || this.cur.id === 'find' ? this.marker?.p.distanceTo(f.pos) ?? 0 : this.cur.id === 'dive' && !this.fallen && !this.held ? this.flock.c.distanceTo(f.pos) + 200 : 0; f.boost = damp(f.boost, smooth(this.cur.id === 'home' ? 150 : 380, this.cur.id === 'home' ? 380 : 620, m), 2, dt); const q = this.marker?.p ?? (this.cur.id === 'dive' ? this.lock?.p : null), l = q ? hyp(q.x - f.pos.x, q.z - f.pos.z) || 1 : 1; f.tail.set(q ? (q.x - f.pos.x) / l : 0, 0, q ? (q.z - f.pos.z) / l : 0).multiplyScalar(this.wind > 0 ? !this.homing ? 0 : inp.tuck ? 18 : 11 : f.boost * (f.tuck > .3 ? 0 : 9)); if (this.sail > 0) { this.sail -= dt; const k = smooth(0, 8, this.sail) * (1 - f.tuck), v = hyp(f.vel.x, f.vel.z) || 1; f.tail.set(f.vel.x / v * 9 * k, 0, f.vel.z / v * 9 * k) } }   // 趕路時順風，路程不拖
     const c0 = this.cur; this.locking(dt, i)
     f.boon = c0.id === 'climb' || c0.id === 'lift' ? .35 + this.help : this.help * .5; if ((c0.id === 'seek' || c0.id === 'dive') && this.flock.active && !this.flock.stay && this.stepT > 12 && this.flock.c.distanceTo(f.pos) < 800) this.flock.loiter()   // 追了一陣子，鳥群就在附近兜圈子，不會越飛越遠
     f.mod.tire = this.tire * (1 - .8 * this.help)
     f.safe = this.chasing ? 1 : this.mission.raid && f.pos.distanceToSquared(this.nest) < 8100 ? 2 : 0   // 貼樹冠時高度由輔助控制，擦到地面只掉速度，不算墜落
     if (this.chasing && !f.perched) this.hug(i, dt); else this.soft = Math.max(0, this.soft - dt)
-    f.step(dt, i, this.t, { crash: why => this.crash(why), bump: k => { S.bumps++; this.emit('bump', k) }, splash: () => this.emit('splash'), perch: () => this.emit('perch'), flap: () => this.emit('flap') })
+    if (this.mission.place && !ring) this.street(i)
+    if (ring) { if (!auto && !this.past('fling')) i.tuck = fresh; R.step(dt, this, i); if (!R.on && fresh && this.cur.learn === 'fling' && !this.knows('fling')) this.did('fling') }   // 第一次甩出去：鈕亮了以後按下去的那一下才算
+    else f.step(dt, i, this.t, { crash: why => this.crash(why), bump: k => { S.bumps++; this.emit('bump', k) }, splash: () => this.emit('splash'), perch: () => this.emit('perch'), flap: () => this.emit('flap') })
     if (this.phase !== 'fly' || this.downT > 0) return
     this.lure(dt); this.topSpeed = Math.max(this.topSpeed, f.speed); this.save.best = Math.max(this.save.best, this.kmh); if (f.flapping > .4) S.flap += dt
     this.tricks(dt)
     this.flock.step(dt, this.t, f, this.lock, this.ttc, lerp(this.mission.easy, 1.2, this.help * .85), this.emit)
     this.crows.step(dt, this.t, f, this.emit)
-    this.meadow.step(dt, f, this.flock.active || this.murmur.on || this.chasing || !!this.mission.raid || !!this.held && this.mi !== 0 || !!this.gift || !!this.fallen, this.emit)
-    this.eagle.ease = Math.min(this.tries, 3) * .8 + this.help * 3 + (this.rookie ? 1.2 : 0); this.eagle.soft = this.mate.soft = this.murmur.soft = this.help
-    this.danger = clamp(this.danger + this.eagle.step(dt, this.t, f, this.nest, this.emit) / (60 + 16 * (3 - this.eagle.hp) + 22 * Math.min(this.tries, 3)) - (this.eagle.mode === 'raid' ? 0 : dt / 60))
-    this.runner.step(dt, f, this.emit); this.murmur.step(dt, f, this.emit); if (this.murmur.on && this.flock.k.id === 'starling') this.flock.c.copy(this.murmur.c)
-    this.mate.step(dt, f, this.flock, this.fallen, this.nest, this.emit); this.kids.step(dt, this.t, f, this.kids.target, this.nest, this.emit)
+    if (!this.mission.place) this.meadow.step(dt, f, this.flock.active || this.murmur.on || this.chasing || !!this.mission.raid || !!this.held && this.mi !== 0 || !!this.gift || !!this.fallen, this.emit)
+    this.eagle.ease = Math.min(this.tries, 3) * .8 + this.help * 3 + (this.rookie ? 1.2 : 0) + (this.mission.place ? 2 : 0); this.mate.soft = this.murmur.soft = this.help; this.eagle.soft = this.mission.place ? Math.max(.45, this.help) : this.help   /* 鷂鷹比金鵰小得多 */
+    this.danger = clamp(this.danger + this.eagle.step(dt, this.t, f, this.mission.place ? this.hold : this.nest, this.emit) / (60 + 16 * (3 - this.eagle.hp) + 22 * Math.min(this.tries, 3)) - (this.eagle.mode === 'raid' ? 0 : dt / 60))
+    this.runner.shy = this.must === 'sprint'; this.runner.give = smooth(110, 200, this.hardT); this.runner.step(dt, f, this.emit); if (this.murmur.mode === 'beam' || this.murmur.mode === 'away') this.murmur.swirl(dt, f, R, this.gather); else this.murmur.step(dt, f, this.emit); if (this.murmur.mode === 'herd') this.herdD = this.kids.post ? hyp(this.murmur.c.x - this.kids.post.x, this.murmur.c.z - this.kids.post.z) : 999; if (this.murmur.on && this.flock.k.id === 'starling') this.flock.c.copy(this.murmur.c)
+    this.mate.step(dt, f, this.flock, this.fallen, this.nest, this.emit); this.kids.step(dt, this.t, f, this.kids.target, this.nest, this.emit, R); if (this.mission.wings) this.tireKids(dt)
     for (const q of [...this.extra, this.runner.q]) if (q.st === 'fall' || q.st === 'down') { q.t += dt; tumble(q, dt, this.t, this.emit) }
     this.react(); this.prey(dt)
     if (f.stamina <= 0 && f.speed < 7 && f.agl < 2 && heightAt(f.pos.x, f.pos.z) < 0) this.crash('體力耗盡，落入海中')
-    this.mission.always?.(this, dt); if (this.phase !== 'fly') return
+    const away = this.quiet > 25; if (!away) this.mission.always?.(this, dt); if (this.phase !== 'fly' || away && !this.free) return   // 手放開很久了：故事停在這裡等，不會自己過關、不會自己到家，也不會挨餓失敗
     // 回巢
-    const nd = Math.hypot(f.pos.x - this.nest.x, f.pos.z - this.nest.z), ny = f.pos.y - this.nest.y, wantsNest = this.cur.id === 'home'
-    if (nd < 50 && ny > -32 && ny < 125 && wantsNest && this.stepT > .5 && this.glimT <= 0) this.arrive()
+    const nd = hyp(f.pos.x - this.nest.x, f.pos.z - this.nest.z), ny = f.pos.y - this.nest.y, wantsNest = this.cur.id === 'home'
+    if (nd < 50 && ny > -32 && ny < 125 && wantsNest && this.must !== 'brake' && this.stepT > .5 && this.glimT <= 0 && (this.homing || this.wind <= 0)) this.arrive()
+    // 落腳：靠近而且夠慢，才停得上去；太快就會飛過頭
+    if (this.cur.id === 'land' && !ring && this.must !== 'brake' && nd < 26 + 14 * this.help + clamp(this.stepT - 35, 0, 16) && ny > -14 && ny < 34 + 20 * this.help && this.stepT > .5) { if (f.speed < 15.5 + 7 * this.help || f.perched) this.arrive(); else if (this.fastT <= 0) { this.fastT = 5; this.emit('tooFast') } } this.fastT -= dt
     if (this.phase === 'fly' && this.cur.run(this, dt)) this.next()
   }
-  private next() { if (this.step >= this.mission.steps.length - 1) return; this.step++; this.emit('stepDone'); this.enter() }
+  private fastT = 0
+  /** 樓間：快要擦到牆時幫忙帶開一點 */
+  private street(i: Input) {
+    const f = this.falcon, p = f.pos, v = f.vel; if (f.perched || !inCity(p.x, p.z, 40)) return
+    for (const T of [.4, .8, 1.2]) { const w = wallAt(p.x + v.x * T, p.y + v.y * T, p.z + v.z * T, 2.2); if (w.deep <= 0 || w.roof) continue; const e = wrapPi(Math.atan2(w.nx, w.nz) - Math.atan2(v.x, v.z)); i.x = lerp(i.x, clamp(-e * 1.2, -1, 1), (1.15 - T * .5) * (.5 + .4 * this.help)); return }
+  }
+  /** 帶著孩子飛海：在海上會慢慢沒力，盤旋時休息；真的飛不動了就一起退回上一道氣流 */
+  private tireKids(dt: number) {
+    const f = this.falcon, sea = heightAt(f.pos.x, f.pos.z) < 0, R = this.ring; let low = 1
+    for (const k of this.kids.birds) { if (k.st === 'off') continue; k.e = clamp(k.e + dt * (R.on ? .035 + .09 * R.str : f.perched ? .2 : sea ? -(1 + (f.pos.y < 40 ? .8 : 0) - .35 * this.help) / 82 * (1 + k.id * .1) : .03)); low = Math.min(low, k.e) }
+    this.kidE = low; if (low <= 0 && this.downT <= 0 && this.cur.id !== 'land') { this.downT = .75; this.falls++; this.emit('kidTired'); this.back = true }
+  }
+  /** 最累的那隻孩子還剩多少力氣 */ kidE = 1; private back = false
+  private next() { if (this.step >= this.mission.steps.length - 1) return; if (this.cur.id === 'ring' && this.ring.kettle >= 8) this.count('kettle'); this.step++; this.emit('stepDone'); this.enter() }
   /** 其他動物在這一刻發生的事，影響到任務狀態的在這裡接 */
   private react() {
     for (let n = 0; n < this.events.length; n++) {
@@ -182,7 +246,7 @@ export class Sim {
         case 'kidMiss': if (!this.held && d) { const q = this.extra.concat(this.flock.birds, this.runner.q).find(q => (q.st === 'fall' || q.st === 'down') && !q.hide); this.fallen = q ?? null } break
         case 'split': this.st.splits++; this.style('衝散鳥群', 60); if (this.cur.id === 'split') this.flock.burst(this.falcon.pos, A.copy(this.falcon.vel).setY(this.falcon.vel.y * .3).normalize()); break
         case 'eagleDive': this.flub += .8; break
-        case 'eagleHit': this.flub *= .5; this.count('eagle'); this.freeze = .07; this.style('擊退金鵰', 100); break
+        case 'eagleHit': this.flub *= .5; this.count('eagle'); this.freeze = .07; this.style(this.mission.place ? '擊退鷂鷹' : '擊退金鵰', 100); break
         case 'eagleGrab': this.st.hurt++; if (this.held) { const h = this.held; h.st = 'fall'; h.t = 0; h.v.copy(this.falcon.vel).multiplyScalar(.4); this.held = null; this.fallen = h; this.falcon.carry = 0; this.emit('dropped') } break
         case 'peck': this.st.hurt++; break
         case 'doves': if (d.dive) this.style('衝散野鴿', 40); break
@@ -194,97 +258,204 @@ export class Sim {
   // ---------- 幫忙：放手時自己朝目標飛、快撞地時拉起；摔了或卡住就多幫一點 ----------
   /** 0..1。前兩章一開始就有一點，之後只在摔過或卡很久才出現 */
   help = 0; idle = 0; /** 自動拉起中（秒） */ guard = 0; /** 摔落後，還要幾秒才回到空中 */ downT = 0; private falls = 0; private maxStep = 0; private hardT = 0; /** 搖桿來回亂甩的程度：瞄準的人不會每秒換方向 */ private flail = 0; private get dist2() { return this.runner.q.p.distanceTo(this.falcon.pos) } private fx = 0; private fy = 0; /** 已經替玩家把這一次俯衝按住（秒） */ private swoop = 0; /** 這一隻已經衝空幾次；抓到就歸零 */ private flub = 0
+  // ---------- 學操作：第一次出現的動作，只示範、不代勞，等玩家自己做過才往下 ----------
+  /** 手放開幾秒了；和 idle 不同，盤旋時也算，而且只看玩家自己的手 */ quiet = 0; /** 從暫停頁叫出來重看的示範，做完一個換下一個 */ lesson: Move[] = []; private tried = 0; private triedK = ''
+  knows(k: Move) { return knows(this.save, k) }
+  /** 這一步第一次用到、玩家還沒親手做過的動作 */
+  get must(): Move | null { const k = this.cur.learn; return k && !this.past(k) ? k : null }
+  /** 一直在試、示範也一直在，還是做不到：這一次由遊戲帶過去，不記成學會，下一次碰到再教 */ private waive: { k: Move; to: number } | null = null; private tryT = 0; private tryK = ''; private gave = ''; private wasTuck = false
+  /** 學會了，或這一次先帶過 */ past(k: Move) { return knows(this.save, k) || !!this.waive && this.waive.k === k && this.step <= this.waive.to }
+  private patience(dt: number) {
+    const m = this.must, k = m ?? (this.cur.id === 'reach' && this.canRing && !this.past('ring') ? 'ring' : null); if (!k) return; if (k !== this.tryK) { this.tryK = k; this.tryT = 0 }
+    if (this.quiet > 4 || m && !this.open(m) || this.wind > 0 || this.glimT > 0 || (this.tryT += dt) < (this.gave.includes(k) ? 20 : m ? 45 : 70)) return   // 手放開的時間不算：沒有人在試，就等他回來
+    this.waive = { k, to: this.step + (m ? 0 : 1) }; this.gave += k + ' '; this.tryT = 0; this.hardT += 60; this.lag = Math.max(this.lag, 9)
+  }
+  /** 重看一次：先重看這一步真正要做的，再來才是通用的 */
+  review() {
+    this.lesson = []; this.triedK = ''; this.nag = 0; const m = this.must; if (m && this.open(m) || this.wind > 0 || this.glimT > 0) return   // 正在學新動作：手指本來就指著它，不另外插隊
+    const c = this.cur, id = c.id, R = this.ring, L: Move[] = R.on ? R.busy(this) || id === 'reach' && R.t < 6 ? ['ring'] : ['fling'] : id === 'climb' && this.inThermal > .2 ? ['circle'] : this.chasing ? ['steer', 'sprint'] : c.act === 'drop' && this.held ? ['drop']
+      : id === 'land' && this.nd < 260 && !this.high ? ['steer', 'brake'] : id === 'lift' || id === 'find' || id === 'climb' ? ['steer', 'pull'] : id === 'herd' || id === 'pick' || id === 'pass' ? ['steer'] : ['stoop', 'dive', 'split', 'eagle'].includes(id) ? ['steer', 'tuck'] : ['steer', 'pull', 'tuck']
+    this.lesson = L
+  }
+  private get nd() { return hyp(this.nest.x - this.falcon.pos.x, this.nest.z - this.falcon.pos.z) }
+  /** 這個動作現在做得了嗎？要不要示範 */
+  private open(k: Move) {
+    switch (k) {
+      case 'circle': return this.falcon.thermal > .2
+      case 'ring': case 'fling': return this.ring.on
+      case 'sprint': return this.chasing
+      case 'drop': return this.cur.act === 'drop' && !!this.held
+      case 'brake': return !this.ring.on && this.nd < 260 && !(this.cur.id === 'land' && this.high)
+      default: return !this.ring.on
+    }
+  }
+  /** 手指指的方向，玩家正在推 */ get along() { if (this.teach === 'ring') return this.toCore() > .3; const w = this.way, i = this.input; return w === 0 ? i.x > .35 : w === 4 ? i.x < -.35 : w === 6 ? i.y > .35 : w === 2 ? i.y < -.3 : false }
+  /** 玩家這一刻是不是正在做對：方向對、推到位、按對鍵。畫面上的手指會變淡，但要做滿才收 */ good = false
+  private learn(dt: number) {
+    const r = this.input, l = hyp(r.x, r.y), R = this.ring; this.quiet = l < .12 && !r.tuck && !r.brake ? this.quiet + dt : 0
+    this.patience(dt); { const m = this.must; if (this.lesson.length && m && this.open(m)) this.lesson = [] }
+    while (this.lesson.length && !this.open(this.lesson[0])) this.lesson.shift()   // 盤旋甩出去了、鴿子抓到了：做不到的就不再教
+    const again = this.lesson.length > 0, k = this.lesson[0] ?? this.must; this.good = false
+    if (!k) { this.triedK = ''; return } if (k !== this.triedK) { this.triedK = k; this.tried = 0 } if (k === 'fling' || !this.open(k) || this.wind > 0 || this.glimT > 0) return
+    let need = .9; const on = this.good = k === 'steer' ? again ? Math.abs(r.x) > .35 : r.x > .35 : k === 'pull' ? (need = .7, r.y > .35) : k === 'circle' ? Math.abs(r.x) > .25 : k === 'ring' ? (need = .6, l > .35 && (R.str > .5 || this.toCore() > .3)) : k === 'herd' ? (need = 1, this.quiet < 1.5 && this.driving) /* 對準了就不必一直推；手要在操作 */ : k === 'drop' ? false : k === 'brake' ? (need = .35, r.brake && !r.tuck) : k === 'sprint' ? (need = .5, r.tuck && this.falcon.stamina > .1) : (need = 1, r.tuck)
+    if (!on) { if (k === 'tuck' || k === 'sprint' || k === 'brake' || k === 'herd') this.tried = Math.max(0, this.tried - dt * 4); return }   // 這幾個要連續做：點點停停湊不滿
+    if ((this.tried += dt) < need || k === 'ring' && R.str < .5) return
+    this.did(k)
+  }
+  /** 親手做對了一次 */
+  private did(k: Move) { this.triedK = ''; if (this.lesson[0] === k) this.lesson.shift(); if (!knows(this.save, k) || !this.save.cnt['m_' + k]) this.count('m_' + k); this.nag = this.tryT = 0; this.lag = 0; this.emit('learned', k) }
+  /** 推的方向和光柱的方向有多一致，-1..1 */
+  private toCore() { const R = this.ring, X = this.input.x, Y = this.save.invert ? -this.input.y : this.input.y, dx = R.core.x - R.c.x, dz = R.core.z - R.c.z, s = Math.sin(R.yaw), c = Math.cos(R.yaw), l = hyp(X, Y) * hyp(dx, dz) || 1; return ((-dx * c + dz * s) * X + (dx * s + dz * c) * Y) / l }
+  /** 幾秒沒有更靠近目標了。和手放開無關：一直推錯、一直按錯也算 */ lag = 0; private lagK = -1; private lagD = 0
+  private stall(dt: number) {
+    const c = this.cur, k = this.mi * 100 + this.step, p = c.bar && !['pass', 'eagle', 'climb', 'ring'].includes(c.id) ? null : this.toward, d = p ? p.distanceTo(this.falcon.pos) : c.bar ? -c.bar(this) * 600 : 0
+    if (k !== this.lagK || d < this.lagD - 25) { this.lagK = k; this.lagD = d; this.lag = 0 } else { this.lag += dt; if (d > this.lagD + 150) this.lagD = d }
+  }
+  /** 手指該往哪推：0 右、2 下、4 左、6 上（一格 45 度）；-1 是左右都推推看 */
+  get way() {
+    const t = this.teach; if (t === 'pull') return 6; if (t === 'sink') return 2
+    if (t === 'circle') return this.orbit() < 0 ? 4 : 0
+    if (t === 'ring') { const R = this.ring, dx = R.core.x - R.c.x, dz = R.core.z - R.c.z, s = Math.sin(R.yaw), c = Math.cos(R.yaw); return (Math.round(Math.atan2(-(dx * s + dz * c), -dx * c + dz * s) / .7854) + 8) % 8 }
+    if (this.lesson[0]) return -1; if (this.must === 'steer') return 0
+    const e = this.lean; this.leanS = Math.abs(e) > .35 ? -Math.sign(e) : Math.abs(e) < .15 ? 0 : this.leanS; return this.leanS ? this.leanS > 0 ? 0 : 4 : -1
+  }
+  /** 要去的地方偏左還是偏右（弧度，正的在左邊）；追進街道時看的是下一個街角 */
+  private get lean() { if (this.chasing && this.runner.city) { const g = this.runner.lead(this.falcon.pos); return this.off(g[0], g[1]) } const p = this.toward; return p ? this.off(p.x, p.z) : 0 }
+  private leanS = 0
+  /** 現在該去的地方 */ private get toward() { return this.marker?.p ?? this.lock?.p ?? (this.eagleLock ? this.eagle.p : this.chasing ? this.runner.q.p : null) }
   /** 同一個手勢示範了幾秒還沒照做 */ nag = 0; private nagK = ''; /** 自己示範收翅中（秒） */ demo = 0; private demoX = 0; private noTuck = 0; private puff = false; private dip = 0; /** 太靠近獵物正上方：先飛開一點，回頭才俯衝得下去 */ private wide = false
   private guide(dt: number, i: Input) {
     this.coach(dt)
-    const f = this.falcon, c = this.cur, still = Math.hypot(i.x, i.y) < .12 && !i.tuck && !i.brake; this.idle = still ? this.idle + dt : 0
-    if (this.step > this.maxStep) { this.maxStep = this.step; this.hardT *= .4; this.falls = Math.max(0, this.falls - 1) } else this.hardT += dt
-    { const x = this.input.x, y = this.input.y, l = Math.hypot(x, y); this.flail = Math.max(0, this.flail - dt * .2); if (l > .4 && (x * this.fx + y * this.fy) / l < .3) { this.fx = x / l; this.fy = y / l; this.flail = Math.min(this.flail + 1, 9) } }
-    const early = this.mi <= 1 && !this.save.done; this.help = clamp(smooth(2, 6, this.flail) * smooth(12, 40, this.hardT) * .5 + (early ? .3 : this.mi <= 3 && !this.save.done ? .12 : 0) + this.falls * .25 + clamp((this.hardT - (early ? 18 : 45)) / (early ? 50 : 100)) * .6 + Math.min(this.st.miss * .06 + this.flub * .13, .5))
-    if (f.perched) { if (this.idle > 3 && this.stepT > 3 && f.pos.distanceTo(this.nest) > 20) i.x = .5; return }
-    const h = this.help, m = (c.id === 'pass' ? D0.copy(this.mate.v).multiplyScalar(clamp(f.pos.distanceTo(this.mate.p) / 22, .3, 2.5)).add(this.mate.p).setY(this.mate.p.y - 13) : this.marker?.p) ?? this.lock?.p ?? (this.chasing ? this.runner.q.p : null), rest = smooth(1, 2.4, this.idle), up = c.id === 'dive' && !this.fallen && !this.held && m ? (this.flock.k.id === 'duck' ? 66 : this.flock.k.id === 'starling' ? 16 : 46) * (1 - smooth(.3, .9, -this.input.y)) : 0 /* 還沒收翅前保持在獵物上方，不要慢慢滑到同高 */, led = this.trail.lost * (this.rookie || this.flail > 2 ? .8 : 0), k = Math.max(rest, led, h > .35 ? Math.min((h - .2) * 1.2, .9) : 0); if ((h > .5 || led > .5) && i.tuck && ['find', 'climb', 'seek'].includes(c.id) && !(m && f.pos.y > m.y + 15)) i.tuck = false   // 卡了很久又還不夠高：先別往下掉
+    const f = this.falcon, c = this.cur, still = hyp(i.x, i.y) < .12 && !i.tuck && !i.brake; this.idle = still ? this.idle + dt : 0
+    if (this.step > this.maxStep) { this.maxStep = this.step; this.hardT *= .4; this.falls = Math.max(0, this.falls - 1) } else if (!(this.must && this.quiet > 2)) this.hardT += dt
+    { const x = this.input.x, y = this.input.y, l = hyp(x, y); this.flail = Math.max(0, this.flail - dt * .2); if (l > .4 && (x * this.fx + y * this.fy) / l < .3) { this.fx = x / l; this.fy = y / l; this.flail = Math.min(this.flail + 1, 9) } }
+    const early = this.mi <= 1 && !this.save.done; this.help = clamp(smooth(2, 6, this.flail) * smooth(12, 40, this.hardT) * .5 + (early ? .3 : this.mi <= 3 && !this.save.done ? .12 : 0) + this.falls * .25 + clamp((this.hardT - (early ? 18 : 45)) / (early ? 50 : 100)) * .6 + Math.min(this.st.miss * .06 + this.flub * .13, .5) + (this.waive ? .6 : 0) /* 先帶過的這一步：明顯幫到底 */)
+    if (f.perched) { if (this.idle > 3 && this.stepT > 3 && this.canGo) i.x = .5; return }
+    const h = this.help, m = (c.id === 'lift' || c.id === 'watch' ? null : c.id === 'pass' ? D0.copy(this.mate.v).multiplyScalar(clamp(f.pos.distanceTo(this.mate.p) / 22, .3, 2.5)).add(this.mate.p).setY(this.mate.p.y - 13) : c.id === 'herd' ? this.behind() ?? this.murmur.c : this.marker?.p) ?? this.lock?.p ?? (this.chasing ? this.runner.q.p : null), rest = smooth(1, 2.4, this.idle), up = c.id === 'dive' && !this.fallen && !this.held && m ? (this.flock.k.id === 'duck' ? 66 : this.flock.k.id === 'starling' ? 16 : 46) * (1 - smooth(.3, .9, -this.input.y)) : 0 /* 還沒收翅前保持在獵物上方，不要慢慢滑到同高 */, led = this.trail.lost * (this.rookie || this.flail > 2 ? .8 : 0), k = this.must === 'herd' ? rest /* 還沒自己趕過：不替他轉到鳥群後面 */ : Math.max(rest, led, h > .35 ? Math.min((h - .2) * 1.2, .9) : 0); if ((h > .5 || led > .5) && i.tuck && ['find', 'climb', 'seek'].includes(c.id) && !(m && f.pos.y > m.y + 15)) i.tuck = false   // 卡了很久又還不夠高：先別往下掉
 
     // 還不熟的人在熱氣流裡：往下推只推一點、收翅只衝一下，不會一直掉回原點
     if (c.id === 'climb' && this.rookie) { if (i.y < 0) i.y *= .35; this.dip = i.tuck ? this.dip + dt : Math.max(0, this.dip - dt * .5); if (this.dip > .8) i.tuck = false } else this.dip = 0
+    // 掉到比目標還低、被懸崖或大樓擋著很久：有一陣風把你托上去
+    if ((c.id === 'reach' || c.id === 'land' || c.id === 'pass') && m && h > .35 && f.pos.y < m.y + 6 && hyp(m.x - f.pos.x, m.z - f.pos.z) < 420) { i.tuck = false; f.air.y = Math.max(f.air.y, 6.5 * smooth(.35, .7, h) * smooth(0, 14, m.y + 6 - f.pos.y)) }
     // 卡很久時，對準了點一下就會衝到底，不用一直按著
     const foe = c.id === 'dive' && this.lock ? this.lock.p : c.id === 'eagle' && this.eagleLock ? this.eagle.p : null; if (h > (c.id === 'eagle' ? .3 : .55) && i.tuck && foe && f.pos.y > foe.y + 12 && this.aimed(foe, 1.3)) this.swoop = 7
     if (this.swoop > 0) { this.swoop -= dt; if (!foe || i.brake && c.id === 'dive' || f.pos.y < foe.y + 3) this.swoop = 0; else { i.tuck = true; i.x *= .15; i.y *= .15 } }
     // 剛才已經幫忙拉起，手指卻還按著：先平飛，不會一下俯衝一下拉起
     if (!i.tuck || this.chasing || c.id === 'dive' && this.lock && f.pos.y > this.lock.p.y + 28 && this.aimed(this.lock.p)) this.noTuck = 0; else if (this.noTuck > 0 && this.swoop <= 0) { this.noTuck = f.agl < 80 ? Math.max(this.noTuck - dt, .1) : this.noTuck - dt; i.tuck = false }
-    if (this.prize && i.tuck && this.demo <= 0 && this.guard <= 0) this.demo = 3.4   // 第一次俯衝：點一下就幫忙按到抓到為止
     if (this.demo > 0) { this.demo -= dt; if (this.guard > 0 || this.stepT < .1) this.demo = 0; else { i.tuck = true; i.y *= .2 } }
+    if (this.chasing && this.waive?.k === 'sprint') { i.brake = false; i.tuck = Math.abs(this.off(this.runner.q.p.x, this.runner.q.p.z)) < .9 }   // 試了很久都沒衝起來：這一段由遊戲帶著衝
     if (this.chasing && h > .6 && i.brake && this.dist2 > 9) i.brake = false   // 追不上時不小心按到煞車，不算
     if (this.chasing && h > .25) { if (f.stamina < .1) this.puff = true; else if (f.stamina > .5) this.puff = false; if (this.puff) i.tuck = false }   // 一直按著衝刺：喘一口氣再衝，不會整路沒力
     if (this.demoX > 0) { this.demoX -= dt; i.x = .6 }
     if (this.swoop > 0) { /* 交給瞄準輔助 */ }
-    else if (c.hint === 'circle' && f.thermal > .25 && (h > 0 || rest > 0)) i.x = lerp(i.x, this.orbit(), Math.max(rest, clamp(.45 + h * .6)))
+    else if (rest > 0 && (this.must && (c.id === 'steer' || c.id === 'stoop' || c.id === 'find' || c.id === 'home' || c.id === 'herd') || this.wind > 0 && !this.homing)) {   // 還沒動手：在崖邊的海上慢慢繞圈等你，不掉高度、不耗力氣
+      const near = c.id === 'home', M = this.murmur.c, P = this.kids.post, hd = c.id === 'herd' && P, u = hd ? 220 / (hyp(M.x - P.x, M.z - P.z) || 1) : 0; i.x = lerp(i.x, hd ? this.orbit(M.x + (M.x - P.x) * u, M.z + (M.z - P.z) * u, 80, .3) : near ? this.orbit(this.nest.x - 200, this.nest.z + 60, 110, .2) : this.orbit(this.nest.x - 330, this.nest.z + 150, 190, .12), rest); f.air.y = Math.max(f.air.y, clamp(((hd ? 62 : near ? this.nest.y + 60 : c.id === 'find' ? 230 : 350) - f.pos.y) * .05, -9, 5)); f.stamina = Math.max(f.stamina, f.staminaMax * .9)
+    }
+    else if (c.hint === 'circle' && f.thermal > .25 && (h > 0 || rest > 0) && this.must !== 'circle') i.x = lerp(i.x, this.orbit(), Math.max(rest, clamp(.45 + h * .6)))
     else if (k > 0) {
       let x: number | null = null
-      if (m && Math.hypot(m.x - f.pos.x, m.z - f.pos.z) > 22) x = clamp(-this.off(m.x, m.z) * 1.5, -1, 1)
-      if (c.id === 'dive' && m && !this.fallen && !this.held && this.flock.k.id !== 'starling') { const D = Math.hypot(m.x - f.pos.x, m.z - f.pos.z), H = f.pos.y - m.y; if (H > 24) this.wide = this.wide ? D < H * 1.25 + 25 : D < H * .6; else this.wide = false; if (this.wide) x = clamp(-this.off(2 * f.pos.x - m.x, 2 * f.pos.z - m.z) * 1.5, -1, 1) } else this.wide = false
+      if (m && hyp(m.x - f.pos.x, m.z - f.pos.z) > 22) x = clamp(-this.off(m.x, m.z) * 1.5, -1, 1)
+      if (c.id === 'dive' && m && !this.fallen && !this.held && this.flock.k.id !== 'starling') { const D = hyp(m.x - f.pos.x, m.z - f.pos.z), H = f.pos.y - m.y; if (H > 24) this.wide = this.wide ? D < H * 1.25 + 25 : D < H * .6; else this.wide = false; if (this.wide) x = clamp(-this.off(2 * f.pos.x - m.x, 2 * f.pos.z - m.z) * 1.5, -1, 1) } else this.wide = false
       if (x !== null) i.x = lerp(i.x, x, k)
       const lk = c.id === 'lift' ? Math.max(rest, clamp((h - .3) * 1.4)) : 0; if (lk > 0) { if (f.stamina < .15) this.puff = true; else if (f.stamina > .6) this.puff = false; i.x = lerp(i.x, .35, lk); i.y = lerp(i.y, this.puff ? .05 : .85, lk); if (h > .45) i.tuck = i.brake = false }   // 要爬高卻放著手：繞著圈自己拍上去
-      if (m && !this.chasing && (h > .25 || led > .4 || this.idle > 2.4 && !this.mission.goals.some(g => g.id === 'save')) && !i.tuck && (this.marker?.kind !== 'thermal' || m.y - f.pos.y > 25) && f.stamina > .12) { const D = Math.max(Math.hypot(m.x - f.pos.x, m.z - f.pos.z), 30); let y = clamp((Math.atan2(m.y + up + 6 - f.pos.y, D) - Math.asin(clamp(f.vel.y / Math.max(f.speed, 1), -1, 1))) * 2.4, -.5, 1); if (m.y + up - f.pos.y > 14 && f.stamina > .3) y = Math.max(y, .75)   /* 要爬高就確實拍翅，不要慢慢平飛 */; i.y = lerp(i.y, y, Math.max(k * .8, rest)) }
+      if (m && !this.chasing && this.must !== 'pull' && (h > .25 || led > .4 || this.idle > 2.4 && !this.mission.goals.some(g => g.id === 'save')) && !i.tuck && (this.marker?.kind !== 'thermal' || m.y - f.pos.y > 25) && f.stamina > .12) { const D = Math.max(hyp(m.x - f.pos.x, m.z - f.pos.z), 30); let y = clamp((Math.atan2(m.y + up + 6 - f.pos.y, D) - Math.asin(clamp(f.vel.y / Math.max(f.speed, 1), -1, 1))) * 2.4, -.5, 1); if (m.y + up - f.pos.y > 14 && f.stamina > .3) y = Math.max(y, .75)   /* 要爬高就確實拍翅，不要慢慢平飛 */; i.y = lerp(i.y, y, Math.max(k * .8, rest)) }
     }
+    if (c.id === 'land' && (h > .35 || rest > .2)) { const D = hyp(this.nest.x - f.pos.x, this.nest.z - f.pos.z), e = Math.abs(this.off(this.nest.x, this.nest.z)); if (e < .7 && this.high) i.tuck = true; else if (D < 120 && e < .6 && this.must !== 'brake') i.brake = f.speed > 12.5; else if (D < 95 && e > 1) i.x = lerp(i.x, 0, k) }   // 放手也會自己慢下來停好
     f.calm = 0; if (this.chasing || !(h > 0 || rest > 0 || this.rookie)) { this.guard = 0; return }
     // 前方地勢：沿著現在的航向看三秒
-    let top = -1e9; for (const T of [0, .5, 1, 1.7, 2.6]) { const y = surfaceAt(f.pos.x + f.vel.x * T, f.pos.z + f.vel.z * T) - f.vel.y * T * .25; if (y > top) top = y }
+    let top = -1e9; for (const T of [0, .5, 1, 1.7, 2.6]) { const y = topAt(f.pos.x + f.vel.x * T, f.pos.z + f.vel.z * T) - f.vel.y * T * .25; if (y > top) top = y }
     const V = Math.max(f.speed, 8), down = -f.vel.y, room = f.pos.y - top
     if (down > 6) { const R = Math.max(V * V / 38, V / 1.12), need = R * (1 - Math.sqrt(Math.max(0, 1 - (down / V) ** 2))) + down * .3 + 7; if (room < need && !(this.lock && (this.ttc < .55 && this.lead.y > top + 5 || this.swoop > 0 && this.ttc < 2.4 && this.lead.y > top + 2.5 && room > 3 + down * .35))) this.guard = .45 }
     this.guard = Math.max(0, this.guard - dt); if (this.guard > 0) { if (i.tuck) this.noTuck = 3.5; i.tuck = false; i.y = 1; f.calm = smooth(8, 26, room); return }
-    if (!i.tuck && (i.y > -.3 || h > .5) && c.act !== 'drop') { const lift = smooth(34, 10, room) * (c.id === 'home' && Math.hypot(this.nest.x - f.pos.x, this.nest.z - f.pos.z) < 160 ? .5 : 1); if (lift > i.y) i.y = lerp(i.y, lift, Math.min(1, lift * 3)) }
+    if (!i.tuck && (i.y > -.3 || h > .5) && c.act !== 'drop') { const lift = smooth(34, 10, room) * (c.id === 'home' && hyp(this.nest.x - f.pos.x, this.nest.z - f.pos.z) < 160 ? .5 : 1); if (lift > i.y) i.y = lerp(i.y, lift, Math.min(1, lift * 3)) }
   }
-  /** 示範了九秒還沒照做，就自己做一次給玩家看；畫面會同時把那顆鈕按亮 */
+  /** 學會以後又卡住：示範了九秒還沒照做，才自己做一次給玩家看；畫面會同時把那顆鈕按亮。還沒學會的動作絕不代做 */
   private coach(dt: number) {
     const k = this.teach; if (!k) { this.nag = Math.max(0, this.nag - dt); return }
     if (k !== this.nagK) { this.nagK = k; this.nag = Math.min(this.nag, 1) } if (this.demo > 0 || this.swoop > 0) return
-    if ((this.nag += dt) < (this.cur.id === 'dive' ? this.idle > 5 ? 1.6 : lerp(9, 1.6, this.help) : this.cur.id === 'stoop' ? 3.5 : 9)) return; this.nag = Math.min(this.nag, 4)
-    if (k === 'tuck') { if (this.cur.id === 'dive' && this.lock) this.swoop = 7; else this.demo = this.chasing ? 2 : 3.6 } else if (k === 'steer' || k === 'circle') this.demoX = 1.6; else if (k === 'brake' && this.cur.act === 'drop' && this.held) this.letGo()
+    if (this.lesson.length || this.must || k === 'release' || k === 'sink' || this.quiet > 4 && (k === 'steer' || k === 'pull')) { this.nag = Math.min(this.nag + dt, 4); return }   // 正在學的動作不替他做
+    if (this.quiet > 25 && !this.free) return   // 人不在：故事停著等，也不替他按
+    if ((this.nag += dt) < (this.cur.id === 'dive' ? this.idle > 5 ? 1.6 : lerp(9, 1.6, this.help) : this.cur.id === 'stoop' ? 3.5 : this.canRing ? 6 : 9)) return; this.nag = Math.min(this.nag, 4)
+    if (k === 'tuck') { if (this.cur.id === 'dive' && this.lock) this.swoop = 7; else this.demo = this.chasing ? 2 : 3.6 } else if (k === 'circle' && this.canRing) { if (!this.past('ring')) return; const q = this.ring.near(this); if (q) this.ring.start(this, q) } else if (k === 'steer' || k === 'circle') this.demoX = 1.6; else if (k === 'brake' && this.cur.act === 'drop' && this.held) this.letGo()
   }
+  /** 風在帶路、或遊戲替他轉一下：畫面上的搖桿跟著動，看得出是在幫忙。0＝沒有在幫，正負是左右 */
+  get nudging() { return this.input.x || this.input.y ? 0 : this.demoX > 0 ? .6 : this.wind > 0 && this.homing ? clamp(-this.off(this.nest.x, this.nest.z) * 2.2, -.8, .8) || .01 : 0 }
   /** 收翅鍵該不該亮成按下的樣子（玩家沒按、但正在示範） */
   get pressing() { return (this.demo > 0 || this.swoop > 0) && !this.input.tuck }
   /** 繞著熱氣流中心轉：離中心遠就收緊，太近就放開 */
-  private orbit() { const f = this.falcon, q = thermals[0], lean = (f.pos.y - 120) * .1, dx = q.x + lean - f.pos.x, dz = q.z + lean * .16 - f.pos.z, d = Math.hypot(dx, dz) || 1, side = Math.sign(dx * -f.vel.z + dz * f.vel.x) || 1, want = Math.atan2(dx, dz) + side * 1.5708 * clamp(1.9 - d / 42, 0, 1); return clamp(side * .42 - wrapPi(want - Math.atan2(f.vel.x, f.vel.z)) * 1.3, -1, 1) }
+  private orbit(cx = NaN, cz = 0, R = 42, b = .42) { const f = this.falcon, q = this.canRing && this.ring.near(this) || thermals[0], lean = (f.pos.y - 120) * .1; if (cx !== cx) { cx = q.x + lean; cz = q.z + lean * .16 } const dx = cx - f.pos.x, dz = cz - f.pos.z, d = hyp(dx, dz) || 1, side = Math.sign(dx * -f.vel.z + dz * f.vel.x) || 1, want = Math.atan2(dx, dz) + side * 1.5708 * clamp(1.9 - d / R, 0, 1); return clamp(side * b - wrapPi(want - Math.atan2(f.vel.x, f.vel.z)) * 1.3, -1, 1) }
+  /** 停著時能不能再飛：只有真的在交差（回巢、落腳）那一步，停在巢邊才算到家 */ get canGo() { return this.falcon.pos.distanceTo(this.nest) > 20 || this.cur.id !== 'home' && this.cur.id !== 'land' }
+  /** 離落腳處還太高：先收翅往下 */ private get high() { const f = this.falcon.pos, D = hyp(this.nest.x - f.x, this.nest.z - f.z); return f.y - this.nest.y > 42 + D * .42 }
   private off(x: number, z: number) { const f = this.falcon; return wrapPi(Math.atan2(x - f.pos.x, z - f.pos.z) - Math.atan2(f.vel.x, f.vel.z)) }
   /** 摔落：不算失敗。暗一下，回到附近的空中，手上的東西和進度都還在 */
   private crash(why: string) { if (this.downT > 0) return; this.downT = .75; this.falls++; this.st.bumps++; this.chain = 0; this.chainT = 0; this.slow = 0; this.lock = this.cand = null; this.guard = 0; this.emit('crash', why) }
   private recover() {
+    if (this.back) { this.back = false; const q = thermals[Math.max(0, this.cur.id === 'reach' ? this.at - 1 : Math.min(this.at, 2))]; this.falcon.pos.set(q.x - 60, 0, q.z - 70); for (const k of this.kids.birds) k.e = Math.max(k.e, .75) }
     const f = this.falcon, m = this.marker?.p ?? this.nest, d = A.set(m.x - f.pos.x, 0, m.z - f.pos.z); if (d.lengthSq() < 400) d.set(-.6, 0, -.8); d.normalize()
-    let top = 0; for (let k = -1; k < 9; k++) top = Math.max(top, surfaceAt(f.pos.x + d.x * k * 45, f.pos.z + d.z * k * 45)); f.reset(B.set(f.pos.x, Math.min(top + 95, 700), f.pos.z), d, 17); f.stamina = f.staminaMax * .85; f.invuln = 2.5; this.dive.on = false; this.emit('recover')
+    let top = 0; for (let k = -1; k < 9; k++) top = Math.max(top, topAt(f.pos.x + d.x * k * 45, f.pos.z + d.z * k * 45)); f.reset(B.set(f.pos.x, Math.min(top + 95, 700), f.pos.z), d, 17); f.stamina = f.staminaMax * .85; f.invuln = 2.5; this.dive.on = false; this.emit('recover')
   }
-  /** 現在該示範的手勢；畫面和自動測試共用同一套判斷 */
-  get teach(): 'steer' | 'circle' | 'tuck' | 'pull' | 'brake' | null {
-    if (this.phase !== 'fly' || this.downT > 0) return null
-    const f = this.falcon, i = this.input, h = this.cur.hint, m = this.marker
-    if (this.guard > 0 && !this.chasing) return 'pull'
+  /** 現在該示範的手勢；畫面和自動測試共用同一套判斷。正在學的動作一直示範到做對為止，不會碰一下就收 */
+  get teach(): Hint | null {
+    if (this.phase !== 'fly' || this.downT > 0 || this.glimT > 0) return null; if (this.wind > 0) return this.homing ? null : 'steer'
+    const L = this.lesson[0], f = this.falcon, i = this.input, k = L ?? this.must
+    if (!L && this.guard > 0 && !this.chasing && k !== 'steer' && k !== 'tuck') return this.cur.id === 'pick' && this.fallen && i.tuck ? 'release' : 'pull'
+    if (k && this.open(k) && !(k === 'brake' && !L && (this.nd > 240 || Math.abs(this.off(this.nest.x, this.nest.z)) > .9 && !f.perched))) { if (k !== 'sprint') { if (k === 'drop') return 'brake'; if (k === 'fling') return this.input.tuck ? 'release' : 'tuck'; if (k !== 'herd') return k; const c = this.murmur.c; if (f.pos.y - c.y > 62 && hyp(c.x - f.pos.x, c.z - f.pos.z) < 260) return 'sink'; return this.driving || this.quiet >= 4 || Math.abs(this.lean) > .3 ? 'steer' : null } if (f.stamina > .2) return 'tuck' }
+    const t = this.cue; if (t) return t
+    // 手放開四秒，或一直在推、在按，卻五秒沒有更靠近：再示範一次，指著要去的方向
+    const dull = this.quiet >= 4; if (!dull && this.lag < 5 || this.demo > 0 || this.swoop > 0 || this.demoX > 0) return null
+    if (f.perched) return this.canGo ? 'pull' : null; if (this.ring.on) return !dull && this.toCore() > .3 ? null : 'ring'
+    const p = this.toward; if (p && !this.chasing) { const D = hyp(p.x - f.pos.x, p.z - f.pos.z), H = p.y - f.pos.y; if (H > 25 && D < H * 5) return dull || i.y < .3 ? 'pull' : null; if (H < -60 && D < -H * 2.5 && LOW.has(this.cur.id)) return dull || i.y > -.3 ? 'sink' : null }
+    return dull || Math.abs(this.lean) > .35 ? 'steer' : null
+  }
+  /** 還沒卡住也該提醒的：這一步眼前就要做的動作 */
+  private get cue(): Hint | null {
+    const f = this.falcon, i = this.input, id = this.cur.id, h = this.cur.hint; if (this.ring.hold && i.tuck && this.stepT > 1.2) return 'release'
     if (h === 'steer') return Math.abs(i.x) > .4 ? null : 'steer'
+    if (h === 'orbit') return this.ring.on ? id === 'reach' && this.ring.t > 6 && this.quiet < 25 && !i.tuck ? 'tuck' : null : !this.canRing || !this.ring.near(this) ? null : 'circle'
+    if (h === 'land' && this.high) return i.tuck || Math.abs(this.off(this.nest.x, this.nest.z)) > .7 ? null : 'tuck'
+    if (h === 'land') return this.stepT > 2 && f.pos.distanceTo(this.nest) < 170 && f.speed > 15 && !i.brake ? 'brake' : null
+    if (id === 'sail' || id === 'break') return this.ring.on && !i.tuck ? 'tuck' : null
     if (h === 'circle') return f.thermal > .4 && Math.abs(i.x) < .25 ? 'circle' : null
     if (h === 'tuck') return i.tuck ? null : 'tuck'
-    if (h === 'pull') return i.y > .4 ? null : 'pull'
+    if (id === 'lift' && this.above <= 100 - 40 * this.help) return i.y > .4 ? null : 'pull'
+    if (id === 'pick' && this.fallen && i.tuck && this.stepT > .4) return 'release'   // 打下來以後要把手放開，才接得到
+    if (id === 'pass' && this.mate.has && f.pos.y > this.mate.p.y - 1 && hyp(this.mate.p.x - f.pos.x, this.mate.p.z - f.pos.z) < 70) return i.y < -.3 ? null : 'sink'
+    if (id === 'herd' && f.pos.y - this.murmur.c.y > 70 && hyp(this.murmur.c.x - f.pos.x, this.murmur.c.z - f.pos.z) < 260) return i.y < -.3 ? null : 'sink'
     if (this.chasing) return f.stamina > .5 && f.pos.distanceTo(this.runner.q.p) > 30 && !i.tuck ? 'tuck' : null
     if (this.cur.act === 'drop' && this.held) return 'brake'
-    if (!i.tuck && this.rookie) {
+    if (!i.tuck && (this.rookie || this.lag > 5 || this.quiet >= 4)) {
       if (this.eagleLock && f.pos.y > this.eagle.p.y + 34 && this.aimed(this.eagle.p)) return 'tuck'
-      if (this.cur.id === 'dive' && this.lock && f.pos.y > this.lock.p.y + (this.lock.k === 'duck' ? 58 - 25 * this.help : this.lock.k === 'starling' ? 6 : 26) && this.aimed(this.lock.p)) return 'tuck'
-      if (this.cur.id === 'split' && f.pos.y > this.murmur.c.y + 35 && this.aimed(this.murmur.c)) return 'tuck'
+      if (id === 'dive' && this.lock && f.pos.y > this.lock.p.y + (this.lock.k === 'duck' ? 58 - 25 * this.help : this.lock.k === 'starling' ? 6 : 26) && this.aimed(this.lock.p)) return 'tuck'
+      if (id === 'split' && f.pos.y > this.murmur.c.y + 35 && this.aimed(this.murmur.c)) return 'tuck'
     }
-    if (m?.kind === 'nest' && this.mi <= 1 && m.p.distanceTo(f.pos) < 170 && f.speed > 24 && !i.brake) return 'brake'
     return null
   }
   /** 還不熟：抓到的獵物還少，或這一章正不順 */
   get rookie() { return this.help > .2 || this.save.prey < 4 || this.mi === 3 && !this.save.done }
-  private aimed(p: THREE.Vector3, k = 1) { const f = this.falcon.pos, d = Math.hypot(p.x - f.x, p.z - f.z); const h = f.y - p.y; return Math.abs(this.off(p.x, p.z)) < .5 * k && d < h * 2.8 * k + 30 && d > h * .5 }
+  private aimed(p: THREE.Vector3, k = 1) { const f = this.falcon.pos, d = hyp(p.x - f.x, p.z - f.z); const h = f.y - p.y; return Math.abs(this.off(p.x, p.z)) < .5 * k && d < h * 2.8 * k + 30 && d > h * .5 }
 
   // ---------- 貼樹冠：高度自動跟著樹冠起伏，左右閃高樹交給玩家 ----------
   private hug(i: Input, dt: number) {
+    if (this.runner.city) { this.alley(i, dt); return }
     const f = this.falcon, r = this.runner, q = r.q, V = Math.max(f.speed, 12); this.soft = Math.min(1, this.soft + dt)
     i.sprint = i.tuck; i.tuck = false; const L = (T: number) => roofAt(f.pos.x + f.vel.x * T, f.pos.z + f.vel.z * T)
     const H = Math.max(L(.1) - 1, L(.45), L(.9), L(1.4) - 2) + 5.2 + (i.y > 0 ? i.y * 13 : i.y * 5); i.hug = Math.atan2(H - f.pos.y, V * lerp(1.6, .85, this.soft))
     const d = f.pos.distanceTo(q.p), c = B.copy(q.p).sub(f.pos).normalize().dot(A.copy(f.vel).normalize())
     if (d < 36 && c > .75) { f.aim = C.copy(q.p).addScaledVector(q.v, Math.min(d / V, .8)).sub(f.pos).clone(); f.aimK = (r.tired ? .62 : .26) * smooth(36, 9, d) * smooth(.75, .95, c) }
-    if (d < (r.tired ? 3.0 : 1.9) + V * dt && f.speed > 13) {
+    if (d < (r.tired ? 3.0 : 1.9) + 4 * r.give + V * dt && f.speed > 13 && !r.shy) {
       if (!r.tired) this.style('直接擒住', 160); q.st = 'held'; q.limp = 1; this.held = q; r.on = r.run = false; this.st.hits++; this.count('runner'); this.save.prey++; this.freeze = .05; this.emit('grab'); this.emit('caught')
     } else if (r.lost > 4.5) { r.off(); this.st.miss++; this.emit('runnerLost'); this.goto('seek') }
+  }
+  /** 樓間：高度跟著牠，轉彎和衝刺交給你 */
+  private alley(i: Input, dt: number) {
+    const f = this.falcon, r = this.runner, q = r.q, V = Math.max(f.speed, 12); this.soft = Math.min(1, this.soft + dt); i.sprint = i.tuck; i.tuck = false
+    i.hug = Math.atan2(q.p.y + 1.4 + i.y * 6 - f.pos.y, V * lerp(1.6, .9, this.soft))
+    // 順著牠飛過的街角走：放手也會自己轉彎，推了就聽你的
+    { const g = r.lead(f.pos), rest = smooth(1, 2.4, this.idle); i.x = lerp(i.x, clamp(-this.off(g[0], g[1]) * 1.9, -1, 1), Math.max(rest, .34 + .5 * this.help)) }
+    const d = f.pos.distanceTo(q.p), c = B.copy(q.p).sub(f.pos).normalize().dot(A.copy(f.vel).normalize())
+    if (d < 44 && c > .5 && r.seen(f.pos)) { f.aim = C.copy(q.p).addScaledVector(q.v, Math.min(d / V, .7)).sub(f.pos).clone(); f.aimK = ((r.tired ? .66 : .36) + .3 * this.help) * smooth(44, 12, d) * smooth(.5, .9, c) }
+    if (d < (r.tired ? 3.2 : 2) + 4 * r.give + V * dt && f.speed > 11 && !r.shy) { if (!r.tired) this.style('直接擒住', 160); q.st = 'held'; q.limp = 1; this.held = q; r.on = r.run = false; this.st.hits++; this.count('city'); this.save.prey++; this.freeze = .05; this.emit('grab'); this.emit('caught') }
+    else if (r.lost > 5.5) { r.off(); this.st.miss++; this.emit('runnerLost'); this.goto('seek') }
   }
   // ---------- 花式：低空拉起、掠水、貼樹、破風 ----------
   private tricks(dt: number) {
@@ -357,11 +528,13 @@ export class Sim {
     if (this.held) { this.held.p.copy(f.pos); this.held.p.y -= .25; f.carry = 1; return }
     f.carry = 0; if (!q) return
     if (q.st === 'gone' || q.st === 'held') { this.fallen = null; return }
+    if (this.cur.id === 'pick' && this.input.tuck && this.help < .5) return   // 收著翅膀伸不出腳：放手才接得到（畫面上正在示範放手）
     const d = f.pos.distanceTo(q.p), r = q.st === 'down' ? 9 : 3.9
     if (d < r + f.speed * dt && q.t > .45 && f.speed < 60) { if (q.st === 'fall') { if (q.id >= 200 || this.mate.mode !== 'off') { this.count('pass'); this.style('空中接食', 100) } else this.style('半空接住', 50) } q.st = 'held'; q.limp = 1; this.held = q; this.fallen = null; this.emit('grab') }
   }
   /** 餵食與任務結束 */
-  private arrive() {
+  arrive() {
+    this.ring.on = false; this.kids.post = null
     const f = this.falcon; this.phase = 'nest'; this.phaseT = this.wind = 0; this.landed = true; f.perched = true; f.air.set(0, 0, 0); f.vel.set(0, 0, 0); f.stamina = f.staminaMax; f.tuck = f.flapping = 0; this.slow = 0
     const fed = !!this.held, kind = this.held?.k ?? 'pigeon'; if (this.held) { this.held.st = 'gone'; this.held.hide = true; this.held.t = 0; this.held = null; f.carry = 0; this.delivered++; this.food = clamp(this.food + .42) }
     if (this.eagle.mode === 'steal') this.eagle.mode = 'leave', this.eagle.t = 0
@@ -374,7 +547,7 @@ export class Sim {
     if (this.phase !== 'nest') return
     if (this.missionComplete) { this.finish(); return }
     this.phase = 'fly'; this.phaseT = 0; this.landed = false; const f = this.falcon; f.perched = false; this.flock.off(); this.mate.has = null
-    f.reset(this.nest.clone().add(new V3(-14, 9, 0)), new V3(-.62, .10, -.78), 14); f.flapping = 1; if (this.kids.n) this.kids.spawn(this.kids.n, this.nest)
+    const h = this.mission.home; if (h) f.reset(new V3(h.p[0] + Math.sin(h.yaw) * 14, h.p[1] + 5, h.p[2] + Math.cos(h.yaw) * 14), new V3(Math.sin(h.yaw), .05, Math.cos(h.yaw)), 14); else f.reset(this.nest.clone().add(new V3(-14, 9, 0)), new V3(-.62, .10, -.78), 14); f.flapping = 1; if (this.kids.n) this.kids.spawn(this.kids.n, this.nest)
     this.step = this.free ? 0 : this.step + 1; this.enter(); this.emit('takeoff')
   }
   /** 結算：星等、分數、成長點數、羽毛 */
@@ -383,13 +556,13 @@ export class Sim {
     let bits = 1; m.goals.forEach((g, n) => { if (g.ok(this)) bits |= 2 << n })
     const score = Math.round(300 + this.st.style + this.topSpeed * 3.6 + Math.max(0, m.par * 1.4 - this.t0) * 1.5); let old = 0, best = 0, pts = 0
     if (this.daily && this.plan) {
-      const T = s.today.k === this.plan.key ? s.today : s.today = { k: this.plan.key, bits: 0, best: 0, n: 0 }; old = T.bits; best = T.best; if (!old) { s.days++; pts++ } T.bits |= bits; T.best = Math.max(best, score); T.n++; s.hist[T.k] = T.bits
+      const T = dayOf(s, this.plan.key); old = T.bits; best = T.best; if (!old) { s.days++; pts++ } T.bits |= bits; T.best = Math.max(best, score); T.n++; s.hist[T.k] = (s.hist[T.k] ?? 0) | T.bits
       const ks = Object.keys(s.hist).sort(); while (ks.length > 60) delete s.hist[ks.shift()!]
     } else { old = s.stars[i] ?? 0; best = s.cnt['m' + i] ?? 0; if (!old) pts++; s.stars[i] = old | bits; s.cnt['m' + i] = Math.max(best, score); s.stage = Math.max(s.stage, i + 1); s.mission = Math.max(s.mission, i + 1); if (i === 3 && !s.done) { s.done = true; if (!s.fam.length) for (let n = 0; n < 3; n++) s.fam.push({ n, y: 0 }) } }
     const fresh = bits & ~old; for (let n = 0; n < 3; n++) if (fresh >> n & 1) pts++
     s.top = Math.max(s.top, score); const g = grow(s, pts), feathers = collect(s)
     this.res = { bits, fresh, score, best, record: score > best, pts, ...g, feathers }
-    this.phase = i === 3 || i === 7 ? 'outro' : 'result'; this.applyUpgrades(); this.emit('complete', m)
+    this.phase = i === 3 || i === 7 || i === 11 ? 'outro' : 'result'; this.applyUpgrades(); this.emit('complete', m)
   }
 }
 const A = new V3(), B = new V3(), C = new V3(), D0 = new V3()

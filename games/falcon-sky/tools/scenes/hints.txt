@@ -1,0 +1,12 @@
+### hn_tuck
+localStorage.clear(); g.set({ mission: 0, stage: 0, stars: [], pts: 0, prey: 0, cnt: { m_steer: 1 }, done: false, at: undefined }); g.start(0); await wait(700); while (g.stage.dimTo > 0) await wait(50); await wait(6500); return [g.sim.cur.id, document.querySelector('#teach').className]
+### hn_pull
+g.save.cnt.m_tuck = 1; g.save.at = { i: 0, s: 3, n: 6, t: 20 }; g.start(0, true); await wait(700); while (g.stage.dimTo > 0) await wait(50); await wait(2500); return [g.sim.cur.id, document.querySelector('#teach').className]
+### hn_pause
+g.pause(); await wait(700); return [...document.querySelectorAll('#panel button')].map(b => b.getAttribute('aria-label'))
+### hn_again
+document.querySelector('.ak').click(); await wait(1500); return [g.sim.lesson.join(), document.querySelector('#teach').className, g.sim.phase]
+### hn_ring
+g.set({ mission: 8, stage: 8, prey: 40, pts: 30, days: 9 }); g.save.at = undefined; await g.stage.more(); g.start(8); await wait(3500); for (let i = 0; i < 400 && !g.sim.ring.on; i++) await wait(50); await wait(1600); return [g.sim.cur.id, document.querySelector('#teach').className]
+### hn_drop
+g.set({ mission: 7, stage: 7, prey: 40 }); g.start(7); await wait(2500); await g.bot(true); let n = 0; for (; n < 40 && !(g.sim.cur.id === 'drop' && g.sim.held); n++) g.step(30, 1 / 60, s => s.cur.id === 'drop' && !!s.held); await g.bot(false); g.sim.save.cnt.m_drop = 0; g.stage.cut(); g.manual(false); await wait(1300); return [n, g.sim.cur.id, document.querySelector('#teach').className, g.sim.above | 0]

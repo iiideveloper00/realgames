@@ -1,0 +1,27 @@
+// 顯示晶片用時拆解（由 tools/gpu.py 排隊呼叫）：同一格畫面連畫 N 次再等晶片做完，得到每格真正的毫秒數
+import { createRequire } from 'node:module'; import { readFileSync, existsSync, mkdirSync } from 'node:fs'; import { extname, join } from 'node:path'; import { execSync } from 'node:child_process'
+const puppeteer = createRequire(import.meta.url)('puppeteer-core'), A = process.argv.slice(2), F = A.filter(a => a.startsWith('--')), P = A.filter(a => !a.startsWith('--')), dir = P[0] ?? 'dist', want = P[1]?.split(','), cuts = F.includes('--cuts'), shot = F.includes('--shot'), q = F.find(a => a.startsWith('--tier='))?.slice(7)
+const M = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.wasm': 'application/wasm', '.json': 'application/json', '.m4a': 'audio/mp4' }
+const luid = execSync(`powershell -NoProfile -Command "(Get-ChildItem HKLM:/SOFTWARE/Microsoft/DirectX | Get-ItemProperty | ? { $_.Description -like 'Intel*' } | Sort LastSeen -Desc | Select -First 1).AdapterLuid"`).toString().trim()
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 180000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-adapter-luid=0,' + luid] })
+const kill = setTimeout(() => { console.log('逾時'); b.process()?.kill(); process.exit(3) }, 280e3), p = await b.newPage(); await p.setViewport({ width: 915, height: 412, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, isLandscape: true })
+p.on('pageerror', e => console.log('PAGE', String(e.message).slice(0, 300))); p.on('console', m => { if (m.type() === 'error') console.log('error', m.text().slice(0, 300)) })
+await p.setRequestInterception(true); p.on('request', r => { const u = new URL(r.url()); if (u.protocol === 'data:' || u.protocol === 'blob:') return r.continue(); const f = join(dir, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname)); if (!existsSync(f)) return r.respond({ status: 404, body: '' }); r.respond({ status: 200, contentType: M[extname(f)] ?? 'application/octet-stream', body: readFileSync(f) }) })
+await p.goto('http://localhost:5999/?uncap=1'); await p.waitForFunction('window.__game?.ready', { timeout: 60000 }); if (q) await p.evaluate(q => __game.stage.setTier(+q), q)
+await p.evaluate(() => { const G = window.__game, S = G.stage, gl = S.r.getContext(), px = new Uint8Array(4)
+  window.__ms = (n = 40) => { const one = k => { const t = performance.now(); for (let i = 0; i < k; i++) { if (!S.r.shadowMap.autoUpdate && !window.__nosh) S.r.shadowMap.needsUpdate = i % 2 === 0; S.post.render(S.scene, S.cam) } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return (performance.now() - t) / k }; one(12); const a = [one(n), one(n), one(n)].sort((x, y) => x - y); return +a[1].toFixed(2) } })
+const SC = { title: [-1, 1.5], ch1: [0, 4], ch2: [1, 6], ch3: [2, 5], ch4: [3, 5], ch5: [4, 6], ch6: [5, 6], ch7: [6, 8], ch8: [7, 14], nest: [-2, 2] , winter: ['clear', 5], ch9: [8, 6], ch10: [9, 6], ch11: [10, 6], ch12: [11, 6] }
+if (shot) mkdirSync('.phone/gpu', { recursive: true })
+for (const k of want ?? ['title', 'ch1', 'ch3', 'ch5', 'ch8', 'nest', 'winter']) {
+  const [m, t] = SC[k], r = await p.evaluate(async (m, t, cuts) => { const G = window.__game, S = G.stage, w = ms => new Promise(r => setTimeout(r, ms)), out = {}
+    G.manual(false); if (typeof m === 'string') { G.start(0); await w(1200); S.mood(m, 'winter') } else if (m >= 0) { G.start(m); await w(900); while (S.dimTo > 0 || !S.full && m) await w(200); await w(400) } else if (m === -2) { S.setNest(1, true); S.view = 'nest'; await w(300) } else { G.toTitle(); await w(600) }
+    G.manual(true); if (m >= 0 || typeof m === 'string') G.step(t); else for (let i = 0; i < 20; i++) S.frame(.05, G.sim, G.sim.input); S.dim = S.dimTo = 0; S.post.mat.uniforms.uDim.value = 0
+    out.all = window.__ms(); const i = S.stats; out.i = `${S.post.rt.width}x${S.post.rt.height} 繪製 ${i.calls} 三角 ${(i.tris / 1e4).toFixed(1)}萬`; if (!cuts) return out
+    const T = { 天空: [S.sky], 雲: [S.clouds.mesh], 海: [S.sea], 河: [S.river], 地形: [S.terrain.mesh], 樹近: S.forest.group.children.slice(0, 2), 樹遠: S.forest.group.children.slice(2), 岩: S.rocks, 巢: [S.nest], 獵隼: [S.falcon.mesh], 粒子: [S.parts.mesh, S.breeze.mesh, S.wake.mesh] }
+    for (const n in T) { const v = T[n].map(o => o?.visible); T[n].forEach(o => o && (o.visible = false)); out[n] = +(out.all - window.__ms(24)).toFixed(2); T[n].forEach((o, i) => o && (o.visible = v[i])) }
+    const sh = S.r.shadowMap, au = sh.autoUpdate; sh.autoUpdate = false; window.__nosh = 1; out.陰影圖 = +(out.all - window.__ms(24)).toFixed(2); sh.autoUpdate = au; window.__nosh = 0
+    const V = S.scene.children.map(o => o.visible); S.scene.children.forEach(o => { if (!o.isLight) o.visible = false }); out.空畫面加後製 = window.__ms(24); S.scene.children.forEach((o, i) => o.visible = V[i])
+    const rt = S.post.rt, s = rt.samples; for (const x of [0, 4]) if (x !== s) { rt.dispose(); rt.samples = x; out['MSAA' + x] = window.__ms(24) } rt.dispose(); rt.samples = s; return out }, m, t, cuts)
+  const { all, i, ...rest } = r; console.log(`${k}: ${all} ms（${(1000 / all).toFixed(0)} 格） ${i}` + (cuts ? '｜拿掉可省 ' + Object.entries(rest).map(([n, v]) => `${n} ${v}`).join('、') : '')); if (shot) await p.screenshot({ path: `.phone/gpu/${dir.replace(/\W/g, '_')}_${k}.png` })
+}
+clearTimeout(kill); await b.close(); process.exit(0)

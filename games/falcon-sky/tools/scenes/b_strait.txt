@@ -1,0 +1,14 @@
+### b_title
+await wait(2500); return [g.stats().calls, g.stats().tris]
+### b_strait1
+g.start(8); await wait(3600); return [g.sim.cur.id, g.stats().calls, document.querySelector('#danger').className]
+### b_strait2
+await g.bot(); g.step(45, 1/60, s => s.ring.on); g.manual(false); await wait(2600); return [g.sim.cur.id, g.sim.ring.on, g.sim.ring.str, g.stats().calls, g.stats().tris]
+### b_strait3
+await wait(3000); return [g.sim.cur.id, g.sim.ring.kettle, g.stats().calls, g.stats().tris]
+### b_strait4
+g.manual(true); g.step(40, 1/60, s => s.cur.id === 'ring' && s.ring.kettle > 14); g.manual(false); await wait(500); return [g.sim.cur.id, g.sim.ring.kettle]
+### b_strait5
+g.manual(true); g.step(120, 1/60, s => s.cur.id === 'land'); g.step(8); g.manual(false); await wait(400); return [g.sim.cur.id, g.sim.t0]
+### b_strait6
+g.manual(true); g.step(60, 1/60, s => s.phase === 'nest'); g.manual(false); await wait(2600); return [g.sim.phase, g.stage.view]

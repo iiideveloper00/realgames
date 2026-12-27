@@ -1,0 +1,10 @@
+### _setup
+window.__churn = async (ch, ms, tag) => { g.start(ch); await wait(400); while (g.sim.mi !== ch || g.stage.dimTo > 0) await wait(100); await wait(1500); await g.bot(true); await wait(2500); const M = new Map(), n0 = g.stage.r.info.render.frame; let fr = 0, on = 1; const f = () => { fr++; if (on) requestAnimationFrame(f) }; requestAnimationFrame(f); const nm = e => { e = e.nodeType === 3 ? e.parentElement : e; let s = e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : ''); const p = e.parentElement; return (p?.id || p?.className?.split?.(' ')[0] || '') + '>' + s + ' [' + getComputedStyle(e).willChange + ']' }; const o = new MutationObserver(L => { const S = new Set(); for (const q of L) { let w = q.type; if (q.type === 'attributes') { w = q.attributeName; if (w === 'style') { const a = q.oldValue ?? '', b = q.target.getAttribute('style') ?? ''; const P = s => Object.fromEntries(s.split(';').map(x => x.split(':').map(y => y.trim())).filter(x => x[0])); const A = P(a), B = P(b); const ks = [...new Set([...Object.keys(A), ...Object.keys(B)])].filter(k => A[k] !== B[k]); w = 'style:' + (ks.join('+') || '同值') } } S.add(nm(q.target) + ' ' + w) } for (const k of S) M.set(k, (M.get(k) ?? 0) + 1) }); o.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true, characterData: true }); await wait(ms); on = 0; o.disconnect(); await g.bot(false); return JSON.stringify([tag, fr, [...M].sort((a, b) => b[1] - a[1]).slice(0, 16).map(q => q[1] + ' ' + q[0])]) }; await g.stage.more(); return 'ok'
+### _m9
+return await window.__churn(9, 4000, '濕地')
+### _m7
+return await window.__churn(7, 4000, '萬翅')
+### _m11
+return await window.__churn(11, 4000, '燈海')
+### _m0
+return await window.__churn(0, 4000, '第一章')

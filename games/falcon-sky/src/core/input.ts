@@ -1,3 +1,4 @@
+import { VIEW } from './view'
 import { clamp, damp } from './math'
 
 /** 左半邊是浮動搖桿，右邊兩顆按鈕；電腦用方向鍵/WASD＋空白鍵收翅、Shift 煞車 */
@@ -25,23 +26,28 @@ export class Controls {
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.live.clear(); this.release() })
   }
   get enabled() { return this.on }
+  /** 有手指握著搖桿 */ get holding() { return this.id >= 0 }
   /** 面板關掉、輪到你飛的那一刻：手指還在螢幕上，就接回原本的搖桿或按鈕，不必放開重按 */
   set enabled(v: boolean) {
     const was = this.on; this.on = v; if (!v || was) return
-    for (const [id, q] of this.live) { if (q.own === 'tuck' || q.own === 'brake') { this.held[q.own].add(id); (q.own === 'tuck' ? this.tuckB : this.brakeB).classList.add('on') } else if (this.id < 0 && (q.own === 'pad' || q.own === 'free' && q.x < innerWidth * .5)) { this.grab(id, q.x, q.y); if (q.o) { [this.ox, this.oy] = q.o; this.place(); this.move(q.x, q.y) } } }
+    for (const [id, q] of this.live) { if (q.own === 'tuck' || q.own === 'brake') { this.held[q.own].add(id); (q.own === 'tuck' ? this.tuckB : this.brakeB).classList.add('on') } else if (this.id < 0 && (q.own === 'pad' || q.own === 'free' && q.x < VIEW.w * .5)) { this.grab(id, q.x, q.y); if (q.o) { [this.ox, this.oy] = q.o; this.place(); this.move(q.x, q.y) } } }
   }
   private let(id: number) { for (const k of ['tuck', 'brake'] as const) if (this.held[k].delete(id)) (k === 'tuck' ? this.tuckB : this.brakeB).classList.toggle('on', this.held[k].size > 0) }
-  private grab(id: number, x: number, y: number) { const R = this.R, w = innerWidth, h = innerHeight; this.id = id; this.ox = clamp(x, R + 14, w * .55); this.oy = clamp(y, R + 20, h - R - 14); this.place(); this.stick.classList.add('on'); this.move(x, y) }
-  get R() { return Math.min(64, innerHeight * .17) }
-  private place() { this.stick.style.transform = `translate(${this.ox}px,${this.oy}px)`; this.stick.style.setProperty('--r', this.R + 'px') }
+  /** 手指按在哪，哪裡就是中心，不會一按就轉。離螢幕邊太近、推不滿一圈時，剩下的那一小段就當作推到底 */
+  private grab(id: number, x: number, y: number) { this.id = id; this.ox = x; this.oy = y; this.place(); this.stick.classList.add('on'); this.move(x, y) }
+  get R() { return Math.min(64, VIEW.h * .17) }
+  private place() { const R = this.R; this.stick.style.transform = `translate(${clamp(this.ox, R + 14, VIEW.w * .55)}px,${clamp(this.oy, R + 20, VIEW.h - R - 14)}px)`; this.stick.style.setProperty('--r', this.R + 'px') }
   private move(X: number, Y: number) {
     const R = this.R; let dx = X - this.ox, dy = Y - this.oy; const d = Math.hypot(dx, dy)
     if (d > R * 1.35) { const k = (d - R * 1.35) / d; this.ox += dx * k; this.oy += dy * k; this.place(); dx = X - this.ox; dy = Y - this.oy }   // 手指滑遠時搖桿跟著走
+    const room = (n: number) => R / clamp(n - 6, 26, R); dx *= dx < 0 ? room(this.ox) : 1; dy *= dy < 0 ? room(this.oy) : room(VIEW.h - this.oy)
     const l = Math.hypot(dx, dy), m = Math.min(1, l / R); if (l > 0) { dx /= l; dy /= l } this.knob.style.transform = `translate(${dx * m * R}px,${dy * m * R}px)`
     const c = m < .08 ? 0 : Math.pow((m - .08) / .92, 1.25); this.sx = dx * c; this.sy = -dy * c; this.touched = Math.max(this.touched, m)
   }
-  private drop() { this.id = -1; this.sx = this.sy = 0; this.stick.classList.remove('on'); this.knob.style.transform = '' }
-  release() { const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.stick.classList.remove('on'); this.knob.style.transform = ''; document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
+  /** 沒碰的時候底圈停在左下角等手指（位置寫在樣式裡） */
+  private rest() { this.stick.classList.remove('on'); this.stick.style.transform = this.knob.style.transform = '' }
+  private drop() { this.id = -1; this.sx = this.sy = 0; this.rest() }
+  release() { const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.rest(); document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
   update(dt: number) {
     const k = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0)
     this.kx = damp(this.kx, k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), 7, dt); this.ky = damp(this.ky, k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), 7, dt)

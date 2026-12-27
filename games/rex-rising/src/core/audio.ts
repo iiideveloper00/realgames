@@ -20,20 +20,22 @@ export class Audio_ {
   async say(text: string) { const f = this.vset[text], c = this.ctx; if (!f || !c || this.vol.voice <= 0) return; try { const d = await c.decodeAudioData(await (await fetch(`voice/${f}`)).arrayBuffer()); this.vs?.stop(); const s = c.createBufferSource(); s.buffer = d; s.connect(this.voc); this.mus.gain.setTargetAtTime(this.vol.music * 0.45, c.currentTime, 0.15); s.onended = () => { if (this.vs === s) { this.vs = null; this.mus.gain.setTargetAtTime(this.vol.music, c.currentTime, 0.5) } }; s.start(); this.vs = s } catch { /* 播不出來就看字幕 */ } }
   get names() { return Object.keys(DUR).filter((n) => !this.big(n)) }
   unlock() {
-    if (this.ctx) { if (this.ctx.state !== 'running' && !this.paused) void this.ctx.resume(); return }
+    if (this.ctx) { if (this.ctx.state !== 'running' && !this.paused) this.wake(); return }
     const C = window.AudioContext ?? (window as any).webkitAudioContext; if (!C) return
     const c = (this.ctx = new C({ latencyHint: 'interactive' })), comp = c.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 4; this.master = c.createGain(); this.master.connect(comp); comp.connect(c.destination)
-    this.sfx = c.createGain(); this.mus = c.createGain(); this.sfx.connect(this.master); this.mus.connect(this.master); this.voc = c.createGain(); this.voc.connect(this.master); this.levels(); void c.resume()
+    this.sfx = c.createGain(); this.mus = c.createGain(); this.sfx.connect(this.master); this.mus.connect(this.master); this.voc = c.createGain(); this.voc.connect(this.master); this.levels(); c.onstatechange = () => { if (c.state === 'running') this.ran = true }; this.wake()
     /* 開場馬上要用的先解碼，其餘一次六個分批：全部一起送會讓按下開始那一格卡 40 毫秒以上 */
     const first = ['tap', 'crack', 'chirp1', 'chirp2', 'growl'], q = [...this.raw.keys()].filter((n) => !this.big(n)).sort((a, b) => +first.includes(b) - +first.includes(a)), go = () => { for (const n of q.splice(0, 6)) { const b = this.raw.get(n); if (!b) continue; this.raw.delete(n); c.decodeAudioData(b).then((d) => { this.buf.set(n, d) }).catch(() => {}) } if (q.length) setTimeout(go, 40) }; go()
     for (const [k, w] of Object.entries(this.want)) if (w) void this.open(k, w[0])
   }
   levels() { if (this.ctx) { this.sfx.gain.value = this.vol.sfx; this.mus.gain.value = this.vol.music; this.voc.gain.value = this.vol.voice } }
-  setPaused(p: boolean) { this.paused = p; if (this.ctx) void (p ? this.ctx.suspend() : this.ctx.resume()) }
+  /** 醒不過來就等下一次手指按下再試 */ private wake() { void this.ctx?.resume().catch(() => {}) }
+  setPaused(p: boolean) { this.paused = p; if (p) void this.ctx?.suspend().catch(() => {}); else this.wake() }
+  private ran = false; private act = new Set<AudioBufferSourceNode>()
   play(n: string, o: Opt = {}) {
-    const c = this.ctx, b = this.buf.get(n); if (!c || !b || this.paused) return
+    const c = this.ctx, b = this.buf.get(n); if (!c || !b || this.paused || this.vol.sfx <= 0 || this.ran && c.state !== 'running' /* 來電時系統會把聲音停掉：不要排隊，免得回來一起響 */) return
     let g = o.vol ?? 1, pan = 0; if (o.x !== undefined) { const dx = o.x - this.lx, dz = o.z! - this.lz, d = Math.hypot(dx, dz), ref = o.ref ?? 12; g *= ref / (ref + Math.max(0, d - ref * 0.3)); if (d > ref * 14) return; pan = d > 0.5 ? clamp((dx * this.rx + dz * this.rz) / d, -1, 1) * 0.7 : 0 }
-    if (g < 0.012) return; const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = o.rate ?? 1; const a = c.createGain(); a.gain.value = g; const p = c.createStereoPanner(); p.pan.value = pan; s.connect(a); a.connect(p); p.connect(this.sfx); s.start(c.currentTime + (o.delay ?? 0))
+    /* 同時最多 32 個；超過 22 個就只留近的、大聲的，獸群的腳步不會蓋掉咬中的聲音 */ if (g < 0.012 || this.act.size >= (g > 0.4 ? 32 : 22)) return; const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = o.rate ?? 1; const a = c.createGain(); a.gain.value = g; const p = c.createStereoPanner(); p.pan.value = pan; s.connect(a); a.connect(p); p.connect(this.sfx); s.start(c.currentTime + (o.delay ?? 0)); this.act.add(s); s.onended = () => { this.act.delete(s); s.disconnect(); a.disconnect(); p.disconnect() }
   }
   loop(ch: 'music' | 'amb' | string, n: string | null, vol = 1, fade = 2.5) {
     this.want[ch] = n ? [n, vol] : null; const c = this.ctx; if (!c) return; const cur = this.loops[ch], t = c.currentTime

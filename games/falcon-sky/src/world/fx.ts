@@ -7,7 +7,7 @@ import { surfaceAt } from './terrain'
 export class Post {
   rt: THREE.WebGLRenderTarget; mat: THREE.ShaderMaterial; private sc = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   constructor(private r: THREE.WebGLRenderer, samples: number) {
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, depthBuffer: true })
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { ...(r.extensions.has('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type as any, format: THREE.RGBFormat } : { type: THREE.HalfFloatType }), samples, depthBuffer: true, resolveDepthBuffer: false, storeMultisampledDepthBuffer: false })   // R11G11B10：一個像素四位元組，頻寬是半浮點的一半
     this.mat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
       uniforms: { t: { value: this.rt.texture }, uBlur: { value: 0 }, uC: { value: new THREE.Vector2(.5, .5) }, uExp: { value: 1 }, uSat: { value: 1 }, uVig: { value: .3 }, uFade: { value: 0 }, uDim: { value: 0 }, uTaps: { value: 8 }, uAsp: { value: 1 }, uSlow: { value: 0 }, uRed: { value: 0 }, uTime: G.uTime, uWet: G.uWet, tNoise: G.tNoise, uRush: { value: 0 } },
@@ -53,11 +53,11 @@ void main(){
 const CAP = 428
 /** 柔性粒子：0 羽毛 1 水花/霧 2 塵 3 葉 4 飄種子（跟著風場走，讓上升氣流看得見） */
 export class Particles {
-  mesh: THREE.Mesh; private a = new Float32Array(CAP * 9); private ib: THREE.InstancedInterleavedBuffer; private P: { p: THREE.Vector3; v: THREE.Vector3; t: number; life: number; s: number; k: number; r: number; w: number; c: number }[] = []; private i = 0
-  seeds: { p: THREE.Vector3; r: number }[] = []; /** 路上要碰的發亮羽毛 */ motes: { p: THREE.Vector3; on: boolean; t: number }[] = []
+  mesh: THREE.Mesh; private a = new Float32Array(CAP * 9); private ib: THREE.InstancedInterleavedBuffer; private P: { p: THREE.Vector3; v: THREE.Vector3; t: number; life: number; s: number; k: number; r: number; w: number; c: number; /** 這顆粒子身邊的風 */ u: THREE.Vector3; n: number }[] = []; private i = 0
+  seeds: { p: THREE.Vector3; r: number; u: THREE.Vector3; n: number }[] = []; /** 路上要碰的發亮羽毛 */ motes: { p: THREE.Vector3; on: boolean; t: number }[] = []
   constructor() {
-    for (let i = 0; i < CAP - 98; i++) this.P.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), t: 9, life: 1, s: 0, k: 0, r: 0, w: 0, c: 1 })
-    for (let i = 0; i < 90; i++) this.seeds.push({ p: new THREE.Vector3(1e5, 0, 0), r: Math.random() * 6 })
+    for (let i = 0; i < CAP - 98; i++) this.P.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), t: 9, life: 1, s: 0, k: 0, r: 0, w: 0, c: 1, u: new THREE.Vector3(), n: i & 3 })
+    for (let i = 0; i < 90; i++) this.seeds.push({ p: new THREE.Vector3(1e5, 0, 0), r: Math.random() * 6, u: new THREE.Vector3(), n: i & 3 })
     const q = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv)
     this.ib = new THREE.InstancedInterleavedBuffer(this.a, 9); this.ib.setUsage(THREE.DynamicDrawUsage)
     g.setAttribute('aP', new THREE.InterleavedBufferAttribute(this.ib, 4, 0)); g.setAttribute('aK', new THREE.InterleavedBufferAttribute(this.ib, 4, 4)); g.setAttribute('aC', new THREE.InterleavedBufferAttribute(this.ib, 1, 8)); g.instanceCount = 0
@@ -85,13 +85,14 @@ void main(){ vec2 q = vU * 2.0 - 1.0; float a = 0.0; vec3 c = vec3(.8); float k 
     let n = 0; const a = this.a, put = (p: THREE.Vector3, s: number, r: number, k: number, al: number, c: number) => { const o = n++ * 9; a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z; a[o + 3] = s; a[o + 4] = r; a[o + 5] = k; a[o + 6] = al; a[o + 7] = 0; a[o + 8] = c }
     for (const q of this.P) {
       if (q.t >= q.life) continue; q.t += dt
-      const drag = q.k === 0 || q.k === 3 ? 2.4 : 1.6, w = windAt(q.p, t).v, e = 1 - Math.exp(-drag * dt); q.v.x += (w.x - q.v.x) * e; q.v.z += (w.z - q.v.z) * e; q.v.y += (w.y - (q.k === 0 ? .9 : q.k === 1 ? 2.5 : q.k === 3 ? 1.6 : .2) - q.v.y) * e
+      if (q.t <= dt || (q.n = (q.n + 1) & 3) === 0) q.u.copy(windAt(q.p, t).v); const drag = q.k === 0 || q.k === 3 ? 2.4 : 1.6, w = q.u, e = 1 - Math.exp(-drag * dt);   // 風四格算一次就夠
+      q.v.x += (w.x - q.v.x) * e; q.v.z += (w.z - q.v.z) * e; q.v.y += (w.y - (q.k === 0 ? .9 : q.k === 1 ? 2.5 : q.k === 3 ? 1.6 : .2) - q.v.y) * e
       q.p.addScaledVector(q.v, dt); q.r += q.w * dt; const l = q.t / q.life; put(q.p, q.s * (q.k === 1 || q.k === 2 ? 1 + l * 3 : 1), q.r, q.k, Math.min(1, (1 - l) * 3) * (q.k === 1 || q.k === 2 ? 1 - l : 1), q.c)
     }
     for (const q of this.motes) if (q.on) { const d = q.p.distanceTo(cam); tmp.copy(q.p); tmp.y += Math.sin(t * 1.7 + q.p.x) * .25; put(tmp, Math.max(1.15, d * .062) * Math.min(1, q.t * 3), Math.sin(t * 1.3 + q.p.z) * .5 + .3, 5, 1, 1) }
     if (seedAmt > 0) for (const s of this.seeds) {
       const d = s.p.distanceTo(cam); if (d > 62 || tmp.copy(s.p).sub(cam).dot(fwd) < -8) { s.p.copy(cam).addScaledVector(fwd, 14 + Math.random() * 42).add(R3(30)); const g = surfaceAt(s.p.x, s.p.z) + 1; if (s.p.y < g) s.p.y = g }
-      s.p.addScaledVector(windAt(s.p, t).v, dt); s.r += dt; put(s.p, .16, s.r, 4, seedAmt * Math.min(1, d / 9) * Math.min(1, (62 - d) / 20), 1)
+      if ((s.n = (s.n + 1) & 3) === 0) s.u.copy(windAt(s.p, t).v); s.p.addScaledVector(s.u, dt); s.r += dt; put(s.p, .16, s.r, 4, seedAmt * Math.min(1, d / 9) * Math.min(1, (62 - d) / 20), 1)
     }
     const g = this.mesh.geometry as THREE.InstancedBufferGeometry; g.instanceCount = n; this.mesh.visible = n > 0; this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, n * 9); this.ib.needsUpdate = true
   }

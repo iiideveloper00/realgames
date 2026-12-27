@@ -1,0 +1,8 @@
+### nl_a
+await g.stage.more(); g.start(0); await wait(900); while (g.stage.dimTo > 0) await wait(100); g.manual(true); g.stage.setNest(1, true); g.sim.phase = 'nest'; g.stage.view = 'nest'; for (let i = 0; i < 150; i++) g.frame(1/40); return g.stats().tris
+### nl_b
+g.stage.setNest(2, true); for (let i = 0; i < 150; i++) g.frame(1/40); return g.stats().tris
+### nl_c
+g.stage.setNest(3, true); for (let i = 0; i < 150; i++) g.frame(1/40); return g.stats().tris
+### nl_d
+g.stage.setNest(4, true); for (let i = 0; i < 150; i++) g.frame(1/40); return g.stats().tris

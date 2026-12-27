@@ -15,3 +15,7 @@ art/music
 art/voice
 .cache
 art/nrm93
+.phone
+art/tex_src/_tmp
+tutorial/out/
+public/world

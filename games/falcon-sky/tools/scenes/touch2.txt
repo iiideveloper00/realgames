@@ -11,4 +11,4 @@ g.pause(); await wait(600); return [...document.querySelectorAll('#panel button,
 ### x_family
 g.toTitle(); await wait(900); g.life; await g.family(); await wait(700)
 ### x_lost
-const gl = g.stage.r.getContext(), e = gl.getExtension('WEBGL_lose_context'); g.start(0); await wait(1200); const t = g.sim.t; e.loseContext(); await wait(900); const s = document.body.innerText.replace(/\n+/g, ' / ').slice(0, 160); return ['繪圖環境遺失', s, localStorage.getItem('falcon-sky-1')?.length]
+const gl = g.stage.r.getContext(), e = gl.getExtension('WEBGL_lose_context'); g.start(0); await wait(1200); const t = g.sim.t; e.loseContext(); await wait(900); const s = document.body.innerText.replace(/\n+/g, ' / ').slice(0, 160); return ['繪圖環境遺失', s, localStorage.getItem('falcon-sky-lab')?.length]

@@ -1,0 +1,38 @@
+{
+"tag": "cover",
+"w": 1280,
+"h": 720,
+"dpr": 1,
+"max": 90,
+"query": "?q=high",
+"do": [
+[
+"js",
+"window.__game.jump(13);'ok'"
+],
+[
+"wait",
+9000
+],
+[
+"js",
+"(()=>{const g=window.__game.g,p=g.player,A=g.actors.filter(a=>a!==p),T=A.filter(a=>a.kind==='titan'),R=A.filter(a=>a.kind==='rex'),X=16,Z=247,h=2.35;g.lock=true;g.tick=null;g.focus=null;p.data.auto=true;for(const a of g.actors){a.brain=null;a.stop();a.threat(null)}for(const h of [...g.hazards])h.end();g.hazards.clear();p.place(X,Z,2.35);T[3].place(X-16,Z+18.5,2.05);T[2].place(X-62,Z+72,1.9);T[1].place(X+52,Z+66,1.9);T[0].place(X-110,Z+100,1.7);R[0].place(X-10,Z+3.5,2.3);R[1].place(X-22,Z+13,2.4);R[2].place(X+80,Z-60,0);p.roar(3.4,'roar',0);g.cineT=0;g.cine=(t,pos,look)=>{pos.set(X+0.4,h+1.5,Z-13.2);look.set(X-1.6,h+3.7,Z);return 47};for(const e of document.body.children)if(e.id!=='c'&&!e.querySelector('#c'))e.style.visibility='hidden';return A.length})()"
+],
+[
+"wait",
+1500
+],
+[
+"shot",
+"cover"
+],
+[
+"wait",
+500
+],
+[
+"shot",
+"cover2"
+]
+]
+}

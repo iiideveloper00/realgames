@@ -108,8 +108,8 @@ export function herd(cx: number, cz: number, R: number, hx: number, hz: number, 
 /** 三角龍：低頭刨地 → 直線衝撞 → 煞車時露出側面 */
 export function charger(o: { hp: number; dmg: number; R?: number; guard?: { x: number; z: number; r: number }; every?: number; grap?: boolean; onHp?: (f: number) => void; onDown?: () => void }): Brain {
   const R = o.R ?? 27; let cd = 1.6, run = 0; const calm = graze(o.guard?.x ?? 0, o.guard?.z ?? 0, 6)
-  return (a, dt) => {
-    const g = a.g, p = g.player, d = a.dist(p); if (!a.data.init) { a.data.init = true; a.hp = a.max = o.hp
+  return (a, dt) => { if (a.dead) return; /* 瞄準到一半被打倒 */
+    const g = a.g, p = g.player, d = a.dist(p); if (!a.data.init) { a.data.init = true; a.hp = a.max = o.hp; a.data.grap = !!o.grap
       a.onBite = (z) => { const rec = a.state === 'rec' || a.stun > 0; if (z === 'front' && !rec) { if (!o.grap || a.state !== 'turn' && a.state !== 'aim' || g.time - (a.data.gt ?? -99) < 8) return 'block'; g.grapple(a, 0.135, (ok) => { a.data.gt = g.time; a.data.recT = 3; a.solid = true; to(a, ok ? 'rec' : 'turn'); cd = 1.4 }); return 'lock' } if (a.state === 'charge') return null; const dm = rec && z !== 'front' ? 2 : 1; a.hp -= dm; o.onHp?.(a.hp / a.max); g.audio.play('bellow', { x: a.x, z: a.z, vol: 0.8, rate: 1.1 }); if (a.hp <= 0) { a.threat(null); a.dead = true; o.onDown?.() } else if (!rec) { a.threat(null); to(a, 'turn'); cd = 0.7 } else if (shove(a)) { a.target.jaw = 0; to(a, 'turn'); cd = 1.3 } return dm > 1 ? 'crit' : 'hit' }
       a.data.onRoar = () => { if (a.state === 'aim' || a.state === 'turn' || a.state === 'idle') { a.threat(null); a.stun = 2.1; to(a, 'rec'); a.data.recT = 2.2; a.target.lower = 0 } } }
     if (a.state === 'idle') { if (o.guard) { calm(a, dt); if (Math.hypot(p.x - o.guard.x, p.z - o.guard.z) < o.guard.r && d < 26) { a.target.eat = 0; to(a, 'turn') } } else if (d < 34) { to(a, 'turn'); a.target.eat = 0; g.audio.play('bellow', { x: a.x, z: a.z, vol: 1, rate: 0.8, ref: 26 }) } return }
@@ -122,7 +122,7 @@ export function charger(o: { hp: number; dmg: number; R?: number; guard?: { x: n
 /** 甲龍：慢慢轉身把尾巴對著你，靠近就橫掃；掃完有空檔 */
 export function clubber(o: { hp: number; dmg: number; onHp?: (f: number) => void; onDown?: () => void }): Brain {
   let cd = 1.2, side = 1
-  return (a, dt) => {
+  return (a, dt) => { if (a.dead) return; /* 瞄準到一半被打倒 */
     const g = a.g, p = g.player, d = a.dist(p); if (!a.data.init) { a.data.init = true; a.hp = a.max = o.hp; a.onBite = () => { const rec = a.state === 'rec'; if (!rec) { cd = Math.min(cd, 0.5); return 'armor' } a.hp -= 2; o.onHp?.(a.hp / a.max); g.audio.play('bellow', { x: a.x, z: a.z, vol: 0.8, rate: 0.75 }); if (a.hp <= 0) { a.threat(null); a.dead = true; o.onDown?.() } else if (shove(a)) { a.target.jaw = 0; to(a, 'turn'); cd = 1.2 } return 'crit' }; a.data.onRoar = () => { a.data.slow = 1.6 } }
     a.data.slow = Math.max(0, (a.data.slow ?? 0) - dt)
     if (a.state === 'idle') { a.target.eat = 0.7; a.stop(); if (d < 24) { a.target.eat = 0; to(a, 'turn'); g.audio.play('bellow', { x: a.x, z: a.z, vol: 1, rate: 0.62, ref: 26 }) } return }
@@ -135,7 +135,7 @@ export function clubber(o: { hp: number; dmg: number; onHp?: (f: number) => void
 /** 敵對暴龍：撲咬、衝撞、怒吼對決，三段變化 */
 export function rival(o: { hp: number; onHp: (f: number) => void; onDown: () => void; onRoarOff: (a: Actor) => void }): Brain {
   let cd = 1.5, last = '', combo = 0, roars = 0, run = 0
-  return (a, dt) => { const ph0 = () => 3 - Math.ceil((a.hp / a.max) * 3)
+  return (a, dt) => { if (a.dead) return; /* 瞄準到一半被打倒 */ const ph0 = () => 3 - Math.ceil((a.hp / a.max) * 3)
     const g = a.g, p = g.player, d = a.dist(p); if (!a.data.init) { a.data.init = true; a.hp = a.max = o.hp
       a.onBite = (z) => { const rec = a.state === 'rec' || a.stun > 0; if (a.state === 'charge' || a.state === 'roaroff') return null; /* 剛開打時搶先咬到就是咬到，角力留到後面 */ const first = a.state === 'bite' && z === 'front' && a.hp > a.max * 0.87; if (first) { a.threat(null); a.strikeT = -1; a.target.strike = a.target.jaw = 0; to(a, 'rec'); a.data.recT = 1.1 } else if (a.state === 'bite' && z === 'front') { if (g.time - (a.data.gt ?? -99) < 7) return 'block'; a.data.gt = g.time; g.grapple(a, 0.13 + ph0() * 0.012, (ok) => { a.data.recT = 2.7; a.data.gt = g.time; to(a, ok ? 'rec' : 'stalk'); cd = 1 }); return 'lock' } const dm = rec || first ? 2 : 1; a.hp -= dm; o.onHp(a.hp / a.max); g.audio.play('growl', { x: a.x, z: a.z, vol: 0.9, rate: 1.2 }); if (a.hp <= 0) { a.threat(null); a.dead = true; o.onDown() } else if (rec) { if (shove(a)) { a.target.jaw = 0; a.target.lower = 0; to(a, 'stalk'); cd = 1.1 } } else { cd = Math.min(cd, 0.55) } return dm > 1 ? 'crit' : 'hit' }
       a.data.onRoar = () => { if (a.state === 'roaroff') { a.data.won = true } else if (a.state === 'aim' || a.state === 'bite') { a.threat(null); a.stun = 1.5; a.data.recT = 1.6; to(a, 'rec') } } }
@@ -147,7 +147,7 @@ export function rival(o: { hp: number; onHp: (f: number) => void; onDown: () => 
     else if (a.state === 'bite') { a.stop(); const D = a.danger!; if (D.left > 0.42) { a.face(p); D.set(a.x, a.z, a.yaw) } else a.wantYaw = a.yaw; a.target.strike = -0.5; a.target.jaw = 0.8; if (D.left < 0.3 && a.strikeT < 0) { a.strike(); a.target.strike = a.target.jaw = 0 } if (a.strikeT > 0.2 && D.left < 0.25 && D.left > -0.02) { const v = 11 * dt; a.x += Math.sin(a.yaw) * v; a.z += Math.cos(a.yaw) * v } if (D.left <= 0) { g.audio.play('snap', { x: a.x, z: a.z, vol: 1 }); if (D.has(p.x, p.z, p.r * 0.4)) g.hurt(0.24, a, 9); a.threat(null); if (combo > 0) { combo--; to(a, 'bite'); a.data.open = 0; a.threat(new Danger(g.scene, 'arc', a.x, a.z, a.yaw, 9.2, 0.7, 0.95)) } else { to(a, 'rec'); a.data.recT = 1.9 + (a.data.open ? 1.2 : 0) } } }
     else if (a.state === 'aim') { a.stop(); a.target.crouch = 0.35; const D = a.danger!; if (D.left > 0.45) { a.face(p); D.set(a.x, a.z, a.yaw) } else a.wantYaw = a.yaw; if (D.left <= 0) { a.target.crouch = 0; to(a, 'charge'); run = 0; a.sp = a.run * 0.6; a.solid = false; a.target.jaw = 1.2 } }
     else if (a.state === 'charge') { a.wantSp = a.run * 1.5; a.sp = Math.min(a.wantSp, a.sp + dt * 14); a.wantYaw = a.yaw; run += a.sp * dt; const h = ahead(a, a.front * 0.8); if (Math.hypot(h.x - p.x, h.z - p.z) < p.r + a.r * 1.25 + 0.4 && !p.leap) g.hurt(0.28, a, 12); if (run > 23 || (run > 9 && past(a) > 6)) { a.threat(null); a.solid = true; a.target.jaw = 0; to(a, 'rec'); a.data.recT = 2.4 + (a.data.open ? 1.2 : 0); g.fx.dust(a.x, a.z, 2.4, 9, 0.5) } }
-    else if (a.state === 'roaroff') { a.stop(); a.face(p); if (a.data.won && a.t > 0.4) { a.roarT = -1; a.stun = 3.2; a.data.recT = 3.4; to(a, 'rec'); g.hud.pop('roar', 'good') } else if (a.t > 3.6) { g.hurt(0.12, a, 6); g.hud.pop('roar', 'bad'); to(a, 'stalk'); cd = 1 } }
+    else if (a.state === 'roaroff') { a.stop(); a.face(p); if (a.data.won && a.t > 0.4) { a.roarT = -1; a.stun = 3.2; a.data.recT = 3.4; to(a, 'rec'); g.hud.pop('roar', 'good') } else if (a.t > 3.6) { g.coach.slip('counter'); g.hurt(0.12, a, 6); g.hud.pop('roar', 'bad'); to(a, 'stalk'); cd = 1 } }
     else if (a.state === 'rec') { a.stop(); a.target.jaw = 0.45; a.target.lower = 0.35; if (a.t > a.data.recT) { a.target.jaw = 0; a.target.lower = 0; to(a, 'stalk'); cd = ph === 2 ? 0.5 : 0.95 } }
   }
 }

@@ -1,3 +1,4 @@
+import { hyp } from '../core/math'
 import * as THREE from 'three'
 import { ATMOS_PARS, G } from './atmos'
 import { heightAt } from './terrain'
@@ -8,7 +9,7 @@ type P = { p: number[]; n: number[]; c: number[]; i: number[] }
 /** 橢球：中心、半徑、顏色；bump 讓羊毛有起伏 */
 function ball(b: P, [x, y, z]: number[], [rx, ry, rz]: number[], col: number[], nu: number, nv: number, bump = 0) {
   const o = b.p.length / 3
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const t = j / nv * Math.PI, a = i / nu * 6.28318, s = Math.sin(t), X = s * Math.cos(a), Y = Math.cos(t), Z = s * Math.sin(a), k = 1 + bump * Math.sin(i * 2.51 + j * 1.9) * s, l = Math.hypot(X / rx, Y / ry, Z / rz), g = .72 + .28 * (Y * .5 + .5) + bump * .8 * Math.sin(i * 2.51 + j * 1.9); b.p.push(x + X * rx * k, y + Y * ry * k, z + Z * rz * k); b.n.push(X / rx / l, Y / ry / l, Z / rz / l); b.c.push(col[0] * g, col[1] * g, col[2] * g) }
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const t = j / nv * Math.PI, a = i / nu * 6.28318, s = Math.sin(t), X = s * Math.cos(a), Y = Math.cos(t), Z = s * Math.sin(a), k = 1 + bump * Math.sin(i * 2.51 + j * 1.9) * s, l = hyp(X / rx, Y / ry, Z / rz), g = .72 + .28 * (Y * .5 + .5) + bump * .8 * Math.sin(i * 2.51 + j * 1.9); b.p.push(x + X * rx * k, y + Y * ry * k, z + Z * rz * k); b.n.push(X / rx / l, Y / ry / l, Z / rz / l); b.c.push(col[0] * g, col[1] * g, col[2] * g) }
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const q = o + j * (nu + 1) + i; if (j) b.i.push(q, q + 1, q + nu + 1); if (j < nv - 1) b.i.push(q + 1, q + nu + 2, q + nu + 1) }
 }
 function leg(b: P, x: number, z: number, h: number, r: number, col: number[]) { const o = b.p.length / 3; for (let k = 0; k < 3; k++) { const a = k * 2.094, X = Math.cos(a), Z = Math.sin(a); b.p.push(x + X * r, h, z + Z * r, x + X * r * .7, 0, z + Z * r * .7); b.n.push(X, 0, Z, X, 0, Z); b.c.push(...col, ...col) } for (let k = 0; k < 3; k++) { const q = o + k * 2, w = o + (k + 1) % 3 * 2; b.i.push(q, w, q + 1, w, w + 1, q + 1) } }

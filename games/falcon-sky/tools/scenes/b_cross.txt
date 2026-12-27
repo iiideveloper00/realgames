@@ -1,0 +1,7 @@
+### _slow
+!const c = await p.createCDPSession(); await c.send('Emulation.setCPUThrottlingRate', { rate: 4 }); return '降速 4 倍'
+### _cross
+await g.stage.more(); const out = [], t0 = performance.now(); await g.stage.kin?.(); out.push('家人模型 ' + Math.round(performance.now() - t0));
+for (const i of [0, 8, 9, 10, 11, 3, 8, 7, 11, 5]) { const a = performance.now(); let worst = 0, last = a, stop = 0; const tick = t => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (!stop) requestAnimationFrame(tick) }; requestAnimationFrame(tick); g.start(i); await wait(60); while (!(g.sim.mi === i && g.stage.view === 'chase' && g.ctl.enabled && g.stage.dimTo === 0) && performance.now() - a < 15000) await wait(15); const b = performance.now() - a; await wait(1500); stop = 1; out.push(`第${i + 1}章 ${Math.round(b)}ms 最長一格${Math.round(worst)}`) } return out
+### _title
+const out = []; for (const m of [9, 2, 12]) { const a = performance.now(); g.set({ mission: m, stage: m, done: m >= 8 }); g.toTitle(); await wait(60); while (!(g.stage.view === 'title' && g.stage.dimTo === 0) && performance.now() - a < 15000) await wait(15); out.push(`首頁${m} ${Math.round(performance.now() - a)}ms`); await wait(900) } return out

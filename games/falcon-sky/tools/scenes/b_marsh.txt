@@ -1,0 +1,14 @@
+### b_marsh1
+await g.stage.more(); g.start(9); await wait(3600); return [g.sim.cur.id, g.stats().calls, g.stats().tris]
+### _tri_marsh
+{ const L = []; const vis = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true }; g.stage.scene.traverse(o => { if (!o.isMesh && !o.isInstancedMesh || !vis(o)) return; const q = o.geometry, n = (Math.min(q.drawRange.count, q.index ? q.index.count : q.attributes.position.count)) / 3 * (o.isInstancedMesh ? o.count : q.isInstancedBufferGeometry ? Math.min(q.instanceCount, 1e6) : 1); L.push([Math.round(n), o.name || o.material.name || o.geometry.type, o.position.x | 0, q.instanceCount ?? o.count ?? 0]) }); L.sort((a, b) => b[0] - a[0]); return [L.reduce((a, b) => a + b[0], 0), ...L.slice(0, 16).map(q => q.join('/'))] }
+### b_marsh2
+await g.bot(); await wait(5000); return [g.sim.cur.id, g.sim.herdD, g.stats().calls, g.stats().tris]
+### b_marsh3
+g.manual(true); g.step(25); g.manual(false); await wait(900); return [g.sim.falcon.pos.toArray().map(Math.round), g.sim.murmur.c.toArray().map(Math.round), g.stage.swarm.geo.instanceCount, g.sim.cur.id, g.stats().calls, g.stats().tris]
+### b_marsh3b
+await wait(5000); return [g.sim.cur.id, g.sim.falcon.pos.toArray().map(Math.round), g.sim.murmur.c.toArray().map(Math.round), g.stage.swarm.geo.instanceCount]
+### b_marsh4
+g.manual(true); g.step(200, 1/60, s => s.phase === 'nest'); g.manual(false); await wait(2600); return [g.sim.phase]
+### b_marsh5
+await g.bot(false); g.set({mission:9}); g.toTitle(); await wait(4500); return 1

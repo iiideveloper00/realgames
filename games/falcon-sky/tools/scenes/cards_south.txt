@@ -1,0 +1,29 @@
+### _setup
+g.manual(true); g.hud.show(false); g.hud.hidePanel(); g.audio.suspend?.();
+const S = g.stage, V = S.cam.position.constructor, Q = S.cam.quaternion.constructor, E = S.falcon.mesh.rotation.constructor, vv = (x, y, z) => new V(x, y, z), q = (yaw, pitch = 0, bank = 0) => new Q().setFromEuler(new E(-pitch, yaw, -bank, 'YXZ'));
+const W = 192, H = 192, A = document.createElement('canvas'); A.width = W * 4; A.height = H * 3; const X = A.getContext('2d'); window.__A = A; X.imageSmoothingQuality = 'high';
+const C = { ...S.prey, crow: S.crows, gull: S.gulls, juv: S.juvs, mate: S.mates };
+window.__card = async (i, o) => {
+  if (o.mood) S.mood(o.mood, o.season ?? 'summer'); S.dim = S.dimTo = 0; const cam = S.cam, p = o.at;
+  for (const b of [S.falcon, S.juv, S.mate, S.eagle, ...S.kidsN]) b.mesh.visible = false; for (const c of S.chicks) c.g.visible = false; S.eggs.visible = false; S.swarm.off(); S.falcon.mesh.position.copy(p);
+  cam.position.copy(p).add(o.eye); cam.up.set(0, 1, 0); cam.lookAt(p.clone().add(o.look ?? vv(0, 0, 0))); cam.fov = o.fov ?? 26; cam.near = .1; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); S.crows.constructor.eye.copy(cam.position);
+  for (const c of Object.values(C)) c.begin(); for (const [k, x, y, z, yaw, wing, glide = 0, bank = 0, pitch = 0] of o.birds ?? []) C[k].add(p.clone().add(vv(x, y, z)), q(yaw, pitch, bank), wing, glide, 0); for (const c of Object.values(C)) c.end();
+  for (const [b, x, y, z, yaw, pose, bank = 0, pitch = 0] of o.fine ?? []) { const m = S[b]; Object.assign(m.pose, { phase: 0, amp: 0, fold: 0, dihedral: .06, sweep: 0, twist: 0, spread: .1, tailPitch: 0, tailRoll: 0, legs: 0, headYaw: 0, headPitch: 0, flutter: 0, bend: 0, brake: 0, perch: 0 }, pose); m.mesh.visible = true; m.mesh.scale.setScalar(m.sp.scale); m.mesh.position.copy(p).add(vv(x, y, z)); m.mesh.quaternion.copy(q(yaw, pitch, bank)); m.apply(1) }
+  if (o.swarm) { const M = g.sim.murmur; S.swarm.update(M.n, M.p, M.d, cam.position, 0, () => false) }
+  const u = S.post.mat.uniforms; u.uDim.value = 0; u.uVig.value = .1; u.uBlur.value = 0; u.uRed.value = 0; u.uSlow.value = 0;
+  for (let k = 0; k < 4; k++) { S.lights(); S.terrain.update(cam); S.forest.update(cam, true); S.nest.visible = p.distanceTo(S.nest.position) < 200; for (const r of S.rocks) r.pick(cam, 1600); S.sea.material.uniforms.uC.value.set(cam.position.x, cam.position.z); S.clouds.update(cam.position); S.post.render(S.scene, cam); if (k < 3) await wait(60) }
+  const cv = S.r.domElement, s = cv.height; X.drawImage(cv, (cv.width - s) / 2, 0, s, s, (i % 4) * W, (i / 4 | 0) * H, W, H); return i };
+window.__go = async (k, until) => { g.start(k); await wait(900); g.hud.show(false); g.step(1.2, 1 / 60, until); g.hud.show(false); g.hud.clearCaption(); return g.sim }; window.__k = { vv, S };
+return 1
+### _south
+const { vv, S } = window.__k, card = window.__card, L = []; g.start(8); await wait(3500); g.hud.show(false); g.step(.5); const u = S.clouds.update.bind(S.clouds); S.clouds.update = p => { u(p); S.city.frame(S.cam) }; S.updraft.off();
+const K = []; for (let i = 0; i < 17; i++) { const a = i * 2.4, r = 1.6 + (i % 5) * 1.1; K.push(['mate', Math.sin(a) * r, -3.6 + i * .52, Math.cos(a) * r, a + 1.57, .1, 1, .45]) }
+await card(0, { at: vv(-40, 190, -2560), eye: vv(-6.5, -5.2, -9), look: vv(0, .4, 0), mood: 'sail', season: 'autumn', fov: 44, birds: K });
+g.start(9); await wait(2500); g.hud.show(false); await g.bot(); g.step(9); g.hud.show(false); const M = g.sim.murmur, c = M.c.clone(); S.swarm.tint.uTint.value.setRGB(.27, .245, .215); S.swarm.tint.uSize.value = 1.75; S.updraft.off();
+await card(1, { at: c, eye: vv(46, 5, -40), mood: 'glow', season: 'autumn', fov: 34, swarm: true });
+await card(2, { at: vv(96, 46, 2030), eye: vv(-1.0, .5, -2.6), mood: 'gold', season: 'autumn', fov: 34, birds: [['pigeon', 0, 0, 0, .5, .1, 0, .5], ['pigeon', .8, .5, 1.4, .4, .5, 0, .2]] });
+await g.bot(false); g.start(11); await wait(2500); await g.bot(); g.step(30, 1 / 60, x => x.gather > .3); g.hud.show(false); const N = g.sim.murmur; S.swarm.tint.uSize.value = 1; S.updraft.off();
+await card(3, { at: vv(-15, 330, 2465), eye: vv(-60, -58, -96), mood: 'night', season: 'autumn', fov: 46, swarm: true });
+return [c.toArray().map(Math.round), N.n]
+### _write
+!const b = await p.evaluate(() => window.__A.toDataURL('image/png')); process.getBuiltinModule('node:fs').writeFileSync('art/cards_south.png', Buffer.from(b.split(',')[1], 'base64')); return 1

@@ -1,10 +1,10 @@
-"""程序化貼圖：可無縫拼接的地面四層（枯葉、苔蘚、泥灰、玄武岩）、樹皮、植物圖集、水波法線、腳印、柔粒子。"""
+"""程序化貼圖：可無縫拼接的地面四層（枯葉、苔蘚、泥灰、玄武岩）、樹皮、植物圖集、水波法線、腳印、柔粒子。c／n 與 plants 再用 tools/make_ktx2.mjs 壓進 public/tex；print、puff 直接複製成 webp。"""
 import sys, math
 from pathlib import Path
 import numpy as np, cv2
 from PIL import Image
 from scipy.ndimage import zoom, gaussian_filter, distance_transform_edt
-ROOT=Path(__file__).resolve().parent.parent; OUT=ROOT/'public/tex'; OUT.mkdir(parents=True,exist_ok=True)
+ROOT=Path(__file__).resolve().parent.parent; OUT=ROOT/'art/tex_src/tex'; OUT.mkdir(parents=True,exist_ok=True)
 R=np.random.default_rng(7); S=1024
 def vn(n,s=S,rg=R):
     g=rg.random((n,n)); return np.clip(zoom(g,s/n,order=3,mode='grid-wrap',grid_mode=True),-.2,1.2)

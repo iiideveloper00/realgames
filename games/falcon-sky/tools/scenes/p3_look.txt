@@ -1,0 +1,12 @@
+### p3_title
+await wait(1500); return [g.stats(), g.stage.r.info.programs.length]
+### p3_nest
+g.set({ mission: 8, done: true, prey: 40, pts: 30, days: 9 }); await g.stage.kin(); g.toTitle(); await wait(4500); return g.stats()
+### p3_ch1
+g.start(0); await wait(900); while (g.stage.dimTo > 0) await wait(100); g.step(4); return g.stats()
+### p3_ch5
+g.start(4); await wait(900); while (g.stage.dimTo > 0) await wait(100); g.step(6); return g.stats()
+### p3_low
+g.start(6); await wait(900); while (g.stage.dimTo > 0) await wait(100); g.manual(true); const f = g.sim.falcon; f.pos.set(-980, 0, -1000); f.pos.y = g.at(-980, -1000)[0] + 14; f.vel.set(16, 0, -10); g.stage.cut(); g.step(.6); return g.stats()
+### p3_map
+g.manual(false); await wait(2500); return document.querySelectorAll('.pn.on').length

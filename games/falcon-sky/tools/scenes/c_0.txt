@@ -1,0 +1,6 @@
+### c0_nest
+g.set({ mission: 8, done: true, prey: 40, pts: 30, days: 9 }); await g.stage.kin(); g.toTitle(); await wait(3500); return g.stats()
+### c0_rocks
+g.manual(true); g.start(0); await wait(700); const s = g.sim, f = s.falcon; g.manual(true); g.step(.2); g.hud.show(false); const c = g.stage.cam; f.pos.copy(s.nest).add(f.pos.clone().set(-9, 4, 0)); g.stage.cut(); g.step(.1); c.position.copy(s.nest); c.position.x -= 7; c.position.y += 2.6; c.position.z += 2; c.lookAt(s.nest.x + 1, s.nest.y - .2, s.nest.z); c.updateMatrixWorld(); g.stage.render?.(); await wait(300); return g.stats()
+### c0_wings
+g.start(7); await wait(1200); while (g.stage.dimTo > 0) await wait(100); const s = g.sim; g.manual(true); for (let i = 0; i < 400 && !s.murmur.on; i++) g.step(.1); g.step(1); const M = s.murmur, p = s.falcon.pos; if (M.on) { let x = 0, y = 0, z = 0; for (let i = 0; i < M.n; i++) { x += M.p[i*3] / M.n; y += M.p[i*3+1] / M.n; z += M.p[i*3+2] / M.n } p.set(x - 95, y + 8, z); s.falcon.vel.set(16, 0, 0); g.stage.cut(); g.step(.2) } await wait(400); return [M.on, M.n, g.stats()]

@@ -1,0 +1,14 @@
+### b_city1
+await g.stage.more(); g.start(10); await wait(3600); return [g.sim.cur.id, g.stats().calls, g.stats().tris]
+### b_city2
+await g.bot(); g.step(60, 1/60, s => s.ring.on && s.ring.t > 1); g.manual(false); await wait(2600); return [g.sim.cur.id, g.stats().calls, g.stats().tris]
+### _tri_city
+{ const L = []; const vis = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true }; g.stage.scene.traverse(o => { if (!o.isMesh && !o.isInstancedMesh || !vis(o)) return; const q = o.geometry, n = (Math.min(q.drawRange.count, q.index ? q.index.count : q.attributes.position.count)) / 3 * (o.isInstancedMesh ? o.count : q.isInstancedBufferGeometry ? Math.min(q.instanceCount, 1e6) : 1); L.push([Math.round(n), o.name || o.material.name || o.geometry.type, o.position.x | 0, q.instanceCount ?? o.count ?? 0]) }); L.sort((a, b) => b[0] - a[0]); return [L.reduce((a, b) => a + b[0], 0), ...L.slice(0, 16).map(q => q.join('/'))] }
+### b_city3
+g.manual(true); g.step(60, 1/60, s => s.runner.run); g.manual(false); await wait(1800); return [g.sim.cur.id, g.stats().calls, g.stats().tris]
+### b_city4
+g.manual(true); g.step(90, 1/60, s => s.cur.id === 'land'); g.manual(false); await wait(1500); return [g.sim.cur.id]
+### b_city5
+g.manual(true); g.step(90, 1/60, s => s.phase === 'nest'); g.manual(false); await wait(2600); return [g.sim.phase]
+### b_city6
+await g.bot(false); g.set({mission:10}); g.toTitle(); await wait(4500); return 1

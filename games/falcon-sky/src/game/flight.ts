@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { clamp, damp, lerp, smooth, wrapPi } from '../core/math'
-import { heightAt, normalAt, surfaceAt } from '../world/terrain'
+import { clamp, damp, lerp, smooth, wrapPi, hyp } from '../core/math'
+import { heightAt, normalAt, place, surfaceAt } from '../world/terrain'
+import { wallAt } from '../world/towers'
 import { windAt } from '../world/wind'
 
 const g = 9.81, RHO = 1.2
@@ -48,10 +49,10 @@ export class Falcon {
       rate = lerp(rate, clamp(eg * 5, -2.4, 2.4) + y * .45, k); latCmd = lerp(latCmd, clamp(-eh * 5 * V * Math.cos(gam), -70, 70) + inp.x * 12, k)
     }
     const latMax = Math.max(0, Lmax / m) , vert = clamp(V * rate + g * Math.cos(gam), -.45 * latMax, 1e9)
-    let aV = vert, aL = latCmd; const need = Math.hypot(aV, aL)
+    let aV = vert, aL = latCmd; const need = hyp(aV, aL)
     let st = 0; if (need > latMax) { st = need / Math.max(latMax, .1) - 1; const k = latMax / need; aV *= k; aL *= k }
     this.stall = damp(this.stall, V < 10.5 ? clamp(st * 1.2) : 0, 6, dt)
-    const L = m * Math.hypot(aV, aL)
+    const L = m * hyp(aV, aL)
     this.load = damp(this.load, L / (m * g), 9, dt); this.turn = aL / V
     // --- 阻力與推力 ---
     const b = lerp(1.05, .36, T), CDA = lerp(.0042 * this.mod.drag, .00118, T) * (1 + .62 * smooth(90, 109, V)) + this.brake * .075 + this.stall * .03 + this.carry * .0016
@@ -74,7 +75,14 @@ export class Falcon {
     const vb = Math.atan2(aL, Math.max(aV, g * .55)); this.bank = damp(this.bank, clamp(vb, -1.45, 1.45), 5.5, dt)
     this.alpha = damp(this.alpha, clamp(L / Math.max(q * S, .3) * .16, -.1, .42) + this.brake * .35, 8, dt)
     this.vel.copy(a).add(this.wind); this.pos.addScaledVector(this.vel, dt); this.dist += this.vel.length() * dt; this.lift = this.vel.y
-    this.ground(ev)
+    this.ground(ev); if (place) this.wall(ev)
+  }
+  /** 樓房：擦到牆面彈開，慢慢落在屋頂上就停下來 */
+  private wall(ev: FlightEvents) {
+    const p = this.pos, w = wallAt(p.x, p.y, p.z, .55); if (w.deep <= 0 || this.perched) return
+    if (w.roof) { p.y += w.deep; this.agl = 0; if (this.speed < 12.5 && this.invuln <= 0) { this.perched = true; this.air.multiplyScalar(.01); this.vel.set(0, 0, 0); ev.perch?.(); return } if (this.air.y < 2) { if (this.vel.y < -6 && this.invuln <= 0) { this.invuln = .8; ev.bump?.(-this.vel.y) } this.air.y = 3 } return }
+    p.x += w.nx * w.deep; p.z += w.nz * w.deep; const vn = -(this.vel.x * w.nx + this.vel.z * w.nz); if (vn <= 0) return
+    this.air.x += w.nx * (vn * 1.15 + 1.5); this.air.z += w.nz * (vn * 1.15 + 1.5); if (vn > 5) { this.air.multiplyScalar(.86); this.wallT = Math.max(this.wallT, .35); if (this.invuln <= 0) { this.invuln = .7; this.stamina = Math.max(0, this.stamina - .07); ev.bump?.(vn) } }
   }
   private ground(ev: FlightEvents) {
     const p = this.pos, h = heightAt(p.x, p.z), s = Math.max(h, 0); this.agl = p.y - s
@@ -93,7 +101,7 @@ export class Falcon {
     if (hard && !this.safe && (vn > 30 || this.stamina < .4)) { ev.crash?.('撞上地面'); return }
     if (vn > 0) { this.air.addScaledVector(n, vn * 1.35 + 1.5).multiplyScalar(.80); p.addScaledVector(n, .3)
       if (n.y < .62) {   // 陡壁：乾淨地彈開，留出轉身的空間，不會黏在崖面上一路擦
-        const q = Math.hypot(n.x, n.z) || 1, x = n.x / q, z = n.z / q, o = this.air.x * x + this.air.z * z; if (o < 9) { this.air.x += x * (9 - o); this.air.z += z * (9 - o) } this.air.y = Math.max(this.air.y, 1.5); this.wallT = 1.4
+        const q = hyp(n.x, n.z) || 1, x = n.x / q, z = n.z / q, o = this.air.x * x + this.air.z * z; if (o < 9) { this.air.x += x * (9 - o); this.air.z += z * (9 - o) } this.air.y = Math.max(this.air.y, 1.5); this.wallT = 1.4
       }
       if (this.invuln <= 0 && vn > 3) { this.stamina = Math.max(0, this.stamina - (hard ? .40 : .10 / (1 + this.scrape))); this.scrape = Math.min(4, this.scrape + 1); this.invuln = hard ? 1.6 : .8; ev.bump?.(vn) } }
   }

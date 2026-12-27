@@ -1,0 +1,16 @@
+### b_night1
+await g.stage.more(); g.start(11); await wait(3600); return [g.sim.cur.id, g.stats().calls, g.stats().tris]
+### b_night2
+await g.bot(); g.step(60, 1/60, s => s.gather > .3); g.manual(false); await wait(1500); return [g.sim.cur.id, g.sim.gather, g.stats().calls, g.stats().tris]
+### _tri_night
+{ const L = []; const vis = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true }; g.stage.scene.traverse(o => { if (!o.isMesh && !o.isInstancedMesh || !vis(o)) return; const q = o.geometry, n = (Math.min(q.drawRange.count, q.index ? q.index.count : q.attributes.position.count)) / 3 * (o.isInstancedMesh ? o.count : q.isInstancedBufferGeometry ? Math.min(q.instanceCount, 1e6) : 1); L.push([Math.round(n), o.name || o.material.name || o.geometry.type, o.position.x | 0, q.instanceCount ?? o.count ?? 0]) }); L.sort((a, b) => b[0] - a[0]); return [L.reduce((a, b) => a + b[0], 0), ...L.slice(0, 16).map(q => q.join('/'))] }
+### b_night3
+await wait(2500); return [g.sim.cur.id, g.sim.gather]
+### b_night4
+g.manual(true); g.step(60, 1/60, s => s.cur.id === 'lead'); g.manual(false); await wait(2500); return [g.sim.cur.id]
+### b_night5
+await wait(3000); return [g.sim.cur.id, g.stats().calls, g.stats().tris]
+### b_night6
+await wait(4500); return [g.sim.phase]
+### b_night7
+g.manual(true); g.step(60, 1/60, s => s.phase !== 'fly'); g.manual(false); await wait(6000); return [g.sim.phase, g.stage.view]

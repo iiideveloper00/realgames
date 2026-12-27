@@ -1,0 +1,12 @@
+### b_fam
+await g.stage.more(); g.set({ mission: 12, stage: 12, done: true, fe: 0xffff, cnt: { south: 1, kettle: 2 }, pts: 60 }); g.toTitle(); await wait(3500); document.querySelector('.life').click(); await wait(1500); const e = [...document.querySelectorAll('.fe')].map(q => q.getBoundingClientRect()); return [e.length, Math.round(Math.max(...e.map(r => r.bottom))), innerHeight, Math.round(Math.min(...e.map(r => r.width)))]
+### b_fam2
+g.set({ fe: 0x0fff, pts: 40 }); g.hud.hidePanel(); g.toTitle(); await wait(2500); document.querySelector('.life').click(); await wait(1500); return 1
+### b_title12
+g.hud.hidePanel(); g.set({ mission: 12 }); g.toTitle(); await wait(4000); return [g.stage.spot?.k]
+### b_result
+g.start(8); await wait(3500); await g.bot(); g.step(300, 1/60, s => s.phase === 'nest'); g.step(30, 1/60, s => s.phase === 'result' || s.phase === 'done'); g.manual(false); await wait(5000); return [g.sim.phase]
+### b_daily
+const d = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01'], out = []; for (const x of d) { g.date(x); out.push(x + ' ' + (g.sim.plan ? g.sim.plan.a + '+' + g.sim.plan.b : '-')) } g.date('2026-12-31'); g.start(g.DAILY); await wait(4000); return out
+### b_daily2
+g.date('2026-12-26'); g.start(g.DAILY); await wait(5000); return [g.sim.mission.name, g.sim.mission.mood]
