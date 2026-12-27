@@ -34,6 +34,10 @@ export class Piler extends Machine {
   /** 這一錘最剛好的高度：越深越硬、要舉越高 */ get sweet() { return lerp(.55, .98, this.prog); }
   get leader() { const s = Math.sin(this.yaw), c = Math.cos(this.yaw); return { x: this.x + s * F, z: this.z + c * F }; }
   next() { const l = this.leader; return this.piles.filter(p => !p.done).sort((a, b) => Math.hypot(a.x - l.x, a.z - l.z) - Math.hypot(b.x - l.x, b.z - l.z))[0] ?? null; }
+  cancelLift() {
+    if (this.falling) return;
+    this.lift = this.fv = 0; this.one = false;
+  }
   update(dt: number, ctl: Ctl, hold: boolean, real: boolean) {
     const S = this.ctx; this.cool -= dt; let dr = 0, st = 0; const wantUp = (this.one ? this.lift < this.sweet * .88 : hold) && this.stage === 'drive' && !this.falling && this.cool <= 0;
     if (this.stage === 'walk') {

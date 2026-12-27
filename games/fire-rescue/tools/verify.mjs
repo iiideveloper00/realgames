@@ -40,6 +40,35 @@ if (on('out')) { const title = (p) => p.waitForFunction("window.__game?.mode==='
 if (on('early')) { net.slow = /assets\/main/; const p = await open(true); await (await p.waitForSelector('#boot .cta')).tap(); await sl(300); ok(await p.evaluate(() => !window.__game && !!window.__boot.ac && window.__boot.go), '主程式還沒到就先按：聲音先開'); net.slow = null; await p.waitForFunction("window.__game?.audio.ac", { timeout: 30000 }).catch(() => {}); ok(await p.evaluate(() => window.__game.audio.ac === window.__boot.ac && window.__game.audio.ac.state === 'running'), '遊戲接手同一個聲音'); await p.browserContext().close() }
 if (on('ui')) { const full = "localStorage.setItem('fire-rescue',JSON.stringify({v:2,xp:900,pts:9,met:['ama','agong','kid','clerk'],best:Object.fromEntries(['kitchen','apartment','warehouse','tower','crash','park'].map(k=>[k,{stars:2,time:99,saved:2}])),drive:{runs:0},joy:{pump:61}}))"
   const audit = () => { const L = []; for (const e of document.querySelectorAll('.scr.show button,.scr.show input')) { const r = e.getBoundingClientRect(); if (!r.width || getComputedStyle(e).visibility === 'hidden' || e.classList.contains('wb')) continue; const n = e.getAttribute('aria-label') || e.textContent.trim().slice(0, 8); if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) L.push(n + ' 出界 ' + [r.left, r.top, r.right, r.bottom].map(Math.round)); if (Math.min(r.width, r.height) < 43.5) L.push(n + ' 太小 ' + Math.round(r.width) + 'x' + Math.round(r.height)); for (const [u, v] of [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8]]) { const h = document.elementFromPoint(r.left + r.width * u, r.top + r.height * v)?.closest('button,input'); if (h !== e) { L.push(n + ' 被擋住（' + (h?.getAttribute('aria-label') ?? '空的') + '）'); break } } } return L }
+  // 在正式車庫量 DOM 和 CSS。沿用同一頁，旋轉後 compact-ups 也要重新套用。
+  {
+    const p = await open(false, { pre: full }), c = await p.createCDPSession()
+    await (await p.$('[data-a=sq]')).tap()
+    await p.waitForSelector('.gar .ups')
+    for (const [width,height,bottom] of [[522,320,18],[620,320,18],[620,312,34],[844,390,18],[900,421,34],[915,412,18],[920,450,34]]) {
+      const insets = {left:36,right:24,top:0,bottom}
+      await c.send('Emulation.setSafeAreaInsetsOverride',{insets})
+      await p.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true,isLandscape:true})
+      await sl(350)
+      const errors = await p.evaluate(({left,right,bottom}) => {
+        const root = document.documentElement, ups = document.querySelector('.gar .ups')
+        const compact = innerWidth <= 730 || innerHeight <= 420 || innerHeight-10-bottom < 393
+        const bad = [], rects = []
+        if (root.classList.contains('compact-ups') !== compact || getComputedStyle(ups).gridTemplateColumns.split(' ').length !== (compact ? 2 : 1)) bad.push('升級欄數')
+        for (const b of document.querySelectorAll('.gar .ups button,.gar .veh button,.gar .joy,.gar .sw')) {
+          const r = b.getBoundingClientRect()
+          if (r.left < left-0.1 || r.right > innerWidth-right+0.1 || r.top < 0 || r.bottom > innerHeight-bottom+0.1 ||
+              Math.min(r.width,r.height) < 55.9 || rects.some(q => q.right > r.left+0.1 && q.left < r.right-0.1 && q.top < r.bottom-0.1 && q.bottom > r.top+0.1))
+            bad.push(b.dataset.a)
+          rects.push(r)
+        }
+        if (rects.length !== 16) bad.push('按鈕數')
+        return bad
+      },insets)
+      ok(!errors.length,width+'x'+height,'車庫安全區與實際外框',errors)
+    }
+    await p.browserContext().close()
+  }
   for (const [w, h, inset] of [[568, 320], [640, 360], [667, 375], [844, 390, 47], [932, 430, 59]]) { const p = await open(true, { pre: full }); await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true, isLandscape: true }); if (inset) await (await p.createCDPSession()).send('Emulation.setSafeAreaInsetsOverride', { insets: { left: inset, right: inset, bottom: 21 } }).catch((e) => console.log('  安全區沒設成', e.message)); await p.reload({ waitUntil: 'domcontentloaded' }); await p.waitForFunction("window.__game?.mode==='title'", { timeout: 40000 }); await sl(900)
     const see = async (n) => { await sl(700); const L = await p.evaluate(audit); ok(!L.length, w + 'x' + h, n, L.join('、')); await shot(p, 'ui_' + w + '_' + n) }, E = (f, ...a) => p.evaluate(f, ...a)
     await see('首頁'); await E(() => window.__game.list()); await see('任務'); await E(() => window.__game.settings(() => window.__game.menu())); await see('設定'); await E(() => window.__game.menu()); await sl(300); await (await p.$('[data-a=day]')).tap(); await see('每日'); await E(() => window.__game.menu()); await sl(300); await (await p.$('[data-a=sq]')).tap(); await sl(900); await see('車庫')

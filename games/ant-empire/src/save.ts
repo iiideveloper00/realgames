@@ -1,4 +1,5 @@
 import type { Snap } from './game/snap'
+import { dayMission, GOALS } from './game/daily'
 import { CH } from './game/missions'
 import { seed } from './game/coach'
 export type RoomId = 'granary' | 'queen' | 'nursery' | 'barracks' | 'scent' | 'garden' | 'track' | 'honey'
@@ -23,27 +24,52 @@ export function migrate(raw: unknown): Save {
     return { ...f, ...(raw as Partial<Save>), v: 2, rooms, total: Math.max(o.food ?? 0, REWARD.slice(0, done).reduce((a, b) => a + b, 0), (o.delivered ?? 0) * 5), stars: f.stars.map((_x, i) => (i < done ? 1 : 0)), best: f.best, days: {}, dbest: {}, tips: seed({ mission: done, ch2: 0, ch3: 0, delivered: o.delivered ?? 0 }), snap: null, seen: ['seed', 'dew', 'leg', 'cookie', 'antlion', 'rival', 'spider', 'berry'].slice(0, [0, 2, 3, 6, 8][done]) }
   }
   if (o.v !== 2) return f; const s = { ...f, ...(raw as Partial<Save>), v: 2 as const }; for (const k of ['stars', 'best'] as const) { const a = Array.isArray(s[k]) ? s[k] : []; s[k] = f[k].map((_v, i) => +(a[i] ?? 0) || 0) } /* 舊存檔保留原位置，新關卡補零 */ if (!('ch3' in o) && s.days) for (const [k, d] of Object.entries(s.days)) if (k >= '2026-12-28') d.old = true; s.eggs = Math.max(0, Math.min(3, +s.eggs || 0)); s.ch3 = Math.max(0, Math.min(5, +s.ch3 || 0)); s.rooms = (Array.isArray(s.rooms) ? s.rooms : f.rooms).filter((r) => r && typeof r.slot === 'number'); if (!s.rooms.some((r) => r.id === 'queen')) s.rooms = f.rooms; if (!s.snap?.run || !Array.isArray(s.snap.items)) s.snap = null; if (!Array.isArray(s.tips)) s.tips = []; const r = s.snap?.run
-  if (r?.kind === 'story' && (!Number.isInteger(r.ch) || !Number.isInteger(r.i) || !CH[r.ch]?.[r.i])) s.snap = null
+  if (s.snap && r) {
+    const mission = r.kind === 'story' && Number.isInteger(r.ch) && Number.isInteger(r.i) ? CH[r.ch]?.[r.i]
+      : r.kind === 'day' && r.day && Object.hasOwn(GOALS, r.day.goal) ? dayMission(r.day) : null
+    if (!mission || !Number.isInteger(s.snap.step) || !mission.steps[s.snap.step]) s.snap = null
+  }
   if (!('ch3' in o) && r?.kind === 'day' && r.day?.key >= '2026-12-28') r.day.old = true
   if (!('ch3' in o) && !s.tips.some((t) => typeof t === 'string' && t.startsWith('k:'))) s.tips = [...s.tips, ...seed(s)] /* 以前的「教過」只是看過；照進度補上學會了哪些 */; return s
 }
 /** 量測端取得可寫物件或操作遊戲後，本頁直到重載都只用記憶體。 */
 let measuring = false
 export function isolateMeasurement() { measuring = true }
-let previous: string | null = null
+let previous: string | null = null, source: string | null = null
 export function load(): Save {
   try {
     previous = localStorage.getItem(K)
     if (previous !== null) return migrate(JSON.parse(previous))
-    const old = localStorage.getItem(legacy)
-    if (old === null) return fresh()
-    const raw = JSON.parse(old), save = migrate(raw)
-    if (raw?.v === 1 || raw?.v === 2) store(save)
-    return save
+    // 僅開頁不搬移。第一次正常存檔前，舊分頁也可能更新來源。
+    source = localStorage.getItem(legacy)
+    return source === null ? fresh() : migrate(JSON.parse(source))
   } catch { return fresh() }
 }
 /** 別的分頁存了更新的進度：這一頁就不再寫，等使用者回來重新載入 */
 let other = false; globalThis.addEventListener?.('storage', (e) => { if (e.key === K && e.newValue !== previous) other = true })
 export const behind = () => other
 /** 存不進去（空間滿了、無痕模式）：首頁左上角亮一個記號 */
-export function store(s: Save) { if (measuring || import.meta.env?.MODE && import.meta.env.MODE !== 'production') return true; if (other) return false; let ok = true; try { if (localStorage.getItem(K) !== previous) { other = true; return false } const raw = JSON.stringify(s); localStorage.setItem(K, raw); previous = raw } catch { ok = false } globalThis.document?.body.classList.toggle('nosave', !ok); return ok }
+export function store(s: Save) {
+  if (measuring || import.meta.env?.MODE && import.meta.env.MODE !== 'production') return true
+  if (other) return false
+  const failed = () => { globalThis.document?.body.classList.add('nosave'); return false }
+  try {
+    const raw = JSON.stringify(s)
+    const write = () => {
+      if (measuring || other) return false
+      if (localStorage.getItem(K) !== previous || (previous === null && localStorage.getItem(legacy) !== source)) {
+        other = true
+        return false
+      }
+      localStorage.setItem(K, raw)
+      previous = raw
+      globalThis.document?.body.classList.remove('nosave')
+      return true
+    }
+    // 同源新版分頁共用一把鎖。舊 WebView 沒有 Web Locks 時仍保留寫前比對。
+    const locks = globalThis.navigator?.locks
+    if (!locks) return write()
+    void locks.request(K, write).catch(failed)
+    return true
+  } catch { return failed() }
+}

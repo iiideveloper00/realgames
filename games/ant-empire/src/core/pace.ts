@@ -25,8 +25,8 @@ export class Pace {
   suspend() { this.n = this.late = this.js = this.sum = this.calm = this.hits = 0 }
   /** 畫完一格：花了多久、程式佔多少。drop＝再降一檔，沒得降就回 false */
   note(ms: number, js: number, drop: () => boolean) {
-    if (this.free) return; this.age += ms / 1000; if (this.scale > this.top) this.scale = this.top; if (this.mute > 0) { this.mute -= ms / 1000; return }
-    const T = Math.max(1000 / this.cap, this.period); if (ms > 250) return; this.n++; this.sum += ms; this.js += js; if (ms > T * 1.45) this.late++; if (this.sum < 1000) return
+    if (this.free || ms > 250) return; this.age += ms / 1000; if (this.scale > this.top) this.scale = this.top; if (this.mute > 0) { this.mute -= ms / 1000; return }
+    const T = Math.max(1000 / this.cap, this.period); this.n++; this.sum += ms; this.js += js; if (ms > T * 1.45) this.late++; if (this.sum < 1000) return
     /* 90 赫茲的手機每兩次更新才畫一格，每格只有 22 毫秒，算不上慢格，但一秒只剩 45 格：所以也看實際畫了幾格 */ const got = (1000 * this.n) / this.sum / (1000 / T), bad = Math.max(this.late / this.n, got < 0.92 ? (1 - got) * 1.5 : 0), cpu = this.js / this.n, sec = this.sum / 1000, q = this.scale; this.n = this.late = this.js = this.sum = 0; if (this.deaf > 0) this.deaf -= sec
     if (bad > 0.2) {
       this.calm = 0; if (++this.hits < (bad > 0.5 ? 2 : 3)) return

@@ -1,0 +1,36 @@
+{
+  "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 460,
+  "do": [
+    ["js", "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.S.den=true;G.S.m=10;await G.trip('cub',1111,{story:11,region:'home',sky:'spring',mods:[]});const m=G.g.mission;Object.assign(m.T,{key:'story',goals:['done','fast','pack'],par:270});return [G.key(),m.title,m.step]})()"],
+    ["wait", 2500],
+    ["shot", "嚎叫示範"],
+
+    ["js", "(()=>{const g=window.__game.g,m=g.mission,q=m.kids[m.feat].at,a=Math.atan2(q.x-m.home.x,q.z-m.home.z);m.onHowl();g.player.place(q.x-11*Math.sin(a),q.z-11*Math.cos(a),a);g.camYaw=a;return m.step})()"],
+    ["wait", 2500],
+    ["shot", "循著腳印"],
+
+    ["js", "(()=>{const g=window.__game.g,m=g.mission,q=m.kids[m.feat].at,a=g.camYaw;g.player.place(q.x-5*Math.sin(a),q.z-5*Math.cos(a),a);return m.step})()"],
+    ["wait", 2500],
+    ["shot", "嗅聞線索"],
+
+    ["js", "(()=>{const G=window.__game,g=G.g,m=g.mission,p=m.kids[m.feat].p.pos;g.input.scent=true;try{G.sim(.55)}finally{g.input.scent=false}if(m.step!=='find')throw Error(m.step);g.player.place(p.x,p.z+6,Math.PI);g.camYaw=Math.PI;return m.step})()"],
+    ["wait", 2500],
+    ["shot", "慢步靠近"],
+
+    ["js", "(()=>{const g=window.__game.g,m=g.mission,p=m.kids[m.feat].p.pos;g.player.place(p.x,p.z+1.5,Math.PI);return [m.step,m.act()]})()"],
+    ["wait", 2500],
+    ["shot", "叼起幼狼"],
+
+    ["js", "(()=>{const g=window.__game.g,m=g.mission,b=m.home;if(m.act()!=='carry')throw Error(m.step);m.onAct();g.player.place(b.x,b.z-11,0);g.camYaw=0;return m.step})()"],
+    ["wait", 2500],
+    ["shot", "叼回巢穴"],
+
+    ["js", "(()=>{const G=window.__game,g=G.g,m=g.mission,b=m.home;g.player.place(b.x,b.z-3,0);m.onAct();for(let i=1;i<=2;i++){if(m.feat!==i||m.step!=='call')throw Error(m.step);const k=m.kids[i];m.onHowl();g.player.place(k.at.x,k.at.z,Math.PI);g.input.scent=true;try{G.sim(.55)}finally{g.input.scent=false}g.player.place(k.p.pos.x,k.p.pos.z+1.4,Math.PI);if(m.act()!=='carry')throw Error(m.step);m.onAct();g.player.place(b.x,b.z-3,0);if(i===1)m.onAct()}g.camYaw=0;return [m.feat,m.step,m.act()]})()"],
+    ["wait", 2500],
+    ["shot", "最後一隻"],
+
+    ["js", "(async()=>{const g=window.__game.g,m=g.mission;if(m.feat!==2||m.act()!=='drop')throw Error(m.step);m.onAct();for(let i=0;i<200&&g.state!=='end';i++)await new Promise(r=>setTimeout(r,100));if(g.state!=='end')throw Error(g.state);return [m.feat,g.state]})()"],
+    ["wait", 2500],
+    ["shot", "全員到家"]
+  ]
+}

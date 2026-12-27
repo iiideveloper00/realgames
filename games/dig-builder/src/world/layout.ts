@@ -72,12 +72,12 @@ export function baseHeight(x: number, z: number, m: number) {
   return h;
 }
 
-export function fillSoil(s: Soil, m: number) {
+export function fillSoil(s: Soil, m: number, row = 0, end = s.S) {
   if (m >= 21) return fillPort(s, m);
   if (m >= 11) return fillTown(s);
   if (m >= 6) return fillHill(s, m);
-  s.l.fill(0); s.hard.fill(0); s.pipe.fill(NaN);
-  for (let j = 0; j < s.S; j++) for (let i = 0; i < s.S; i++) {
+  if (!row) { s.l.fill(0); s.hard.fill(0); s.pipe.fill(NaN); }
+  for (let j = row; j < end; j++) for (let i = 0; i < s.S; i++) {
     const k = j * s.S + i, x = s.ox + i * s.cell, z = s.oz + j * s.cell; s.h[k] = baseHeight(x, z, m); s.o[k] = s.h[k];
     if (m === 1 && Math.abs(x - PIPE.x) < .2 && z < 4.4) s.pipe[k] = PIPE.y;
     if (m >= 2 && Math.abs(x) < 3.8 && z > .1 && z < 3.7) s.hard[k] = 1;                       // 橋台
@@ -85,7 +85,7 @@ export function fillSoil(s: Soil, m: number) {
     if (m === 2) { const ax = Math.abs(x); if (ax < 3.6 && z > -20 && z < 0) { const d = s.h[k] - roadY(z); if (d > 0) s.l[k] = d; s.o[k] = roadY(z) + (d > 0 ? d : 0); } }
     if (z > 20.4 && z < 24 && Math.abs(x) < 3.8) s.hard[k] = 1;
   }
-  s.active.fill(0); s.touchAll();
+  if (end === s.S) { s.active.fill(0); s.touchAll(); }
 }
 /** 表面種類：草 0..1、碎石 0..1 */
 export function surface(x: number, z: number, m: number): [number, number] {

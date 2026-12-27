@@ -12,56 +12,63 @@ import '@babylonjs/core/Meshes/thinInstanceMesh'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { Geo, Kit, rngOf, V3 } from '../geo'
 import { M, stick, wrapOn } from '../mats'
-import { G, Lamp, mat, MarsMat, tex } from '../world/materials'
+import { G, Lamp, mat, MarsMat, tex, veil } from '../world/materials'
 import type { Terrain } from '../world/terrain'
 import type { Mod, ModKind, Sim } from './sim'
 
 export const INFO: Record<ModKind, { name: string; r: number; slope: number; port: V3; desc: string }> = {
   hab: { name: '居住艙', r: 3.4, slope: .3, port: [2.55, .5, -1.3], desc: '' },
-  solar: { name: '太陽能板', r: 2.9, slope: .30, port: [0, .4, .35], desc: '白天發電，要記得清灰塵' },
-  oxy: { name: '製氧機', r: 1.6, slope: .2, port: [-1.05, .45, .3], desc: '用電把水分解成氧氣' },
-  battery: { name: '電池櫃', r: 1.2, slope: .22, port: [-.55, .3, .2], desc: '把白天的電留到晚上' },
-  greenhouse: { name: '溫室', r: 5.0, slope: .13, port: [2.45, .4, -3.2], desc: '保溫、補光，讓植物在火星活下來' },
+  solar: { name: '太陽能板', r: 2.9, slope: .30, port: [0, .4, .35], desc: '清灰能多發電' },
+  oxy: { name: '製氧機', r: 1.6, slope: .2, port: [-1.05, .45, .3], desc: '通電製氧' },
+  battery: { name: '電池櫃', r: 1.2, slope: .22, port: [-.55, .3, .2], desc: '白天蓄電' },
+  greenhouse: { name: '溫室', r: 5.0, slope: .13, port: [2.45, .4, -3.2], desc: '保溫、補光' },
   shop: { name: '工坊車庫', r: 4.4, slope: .15, port: [3.3, .45, -2.2], desc: '改裝六輪車' },
   dome: { name: '觀景圓頂', r: 3.7, slope: .15, port: [3.0, .4, .8], desc: '坐下來看火星' },
-  tower: { name: '通訊塔', r: 1.8, slope: .25, port: [.75, .5, .2], desc: '透過軌道衛星和地球說話' },
+  tower: { name: '通訊塔', r: 1.8, slope: .25, port: [.75, .5, .2], desc: '聯絡地球' },
 }
 /** 五種作物：葉片大小、傾斜、莖高、果實。長相差很多，遠遠就看得出種了什麼 */
 export interface Crop { n: string; d: string; leaf: number; n0: number; s: number; tilt: number; h: number; tint: [number, number, number]; fr?: { c: [number, number, number]; r: number; n: number; y: number; sq: number; c2?: [number, number, number] } }
 export const CROPS: Crop[] = [
-  { n: '萵苣', d: '長得最快，太空站上也種過', leaf: 0, n0: 13, s: .26, tilt: .35, h: 0, tint: [1.15, 1.2, 1.05] },
+  { n: '萵苣', d: '發芽最快', leaf: 0, n0: 13, s: .26, tilt: .35, h: 0, tint: [1.15, 1.2, 1.05] },
   { n: '番茄', d: '補光夠久才會變紅', leaf: 1, n0: 11, s: .33, tilt: .55, h: .46, tint: [1.15, 1.2, 1.05], fr: { c: [.72, .055, .02], r: .043, n: 5, y: .34, sq: .9 } },
   { n: '馬鈴薯', d: '最能填飽肚子', leaf: 1, n0: 14, s: .30, tilt: .75, h: .24, tint: [.95, 1.05, .8], fr: { c: [.82, .80, .74], r: .026, n: 6, y: .34, sq: .35, c2: [.85, .55, .06] } },
-  { n: '草莓', d: '科學上沒必要，心情上很需要', leaf: 1, n0: 12, s: .22, tilt: .95, h: .05, tint: [1.0, 1.25, .9], fr: { c: [.80, .035, .03], r: .030, n: 7, y: .07, sq: 1.25 } },
-  { n: '向日葵', d: '跟著補光燈慢慢轉頭', leaf: 1, n0: 8, s: .34, tilt: .65, h: .86, tint: [1.1, 1.15, .85], fr: { c: [.95, .55, .03], r: .125, n: 1, y: .98, sq: .22, c2: [.12, .055, .02] } },
+  { n: '草莓', d: '看了心情好', leaf: 1, n0: 12, s: .22, tilt: .95, h: .05, tint: [1.0, 1.25, .9], fr: { c: [.80, .035, .03], r: .030, n: 7, y: .07, sq: 1.25 } },
+  { n: '向日葵', d: '跟著光轉', leaf: 1, n0: 8, s: .34, tilt: .65, h: .86, tint: [1.1, 1.15, .85], fr: { c: [.95, .55, .03], r: .125, n: 1, y: .98, sq: .22, c2: [.12, .055, .02] } },
 ]
 /** 製氧機面板：壓力表刻度與小螢幕，近看時才有東西可讀 */
-function oxyFace(s: Scene, root: TransformNode, own: MarsMat[]) {
+const faces = new WeakMap<Scene, DynamicTexture>()
+function faceTexture(s: Scene) {
+  const ready = faces.get(s); if (ready) return ready
   const t = new DynamicTexture('oxyFace', { width: 512, height: 256 }, s, true), c = t.getContext() as CanvasRenderingContext2D, F = '"Noto Sans TC","Microsoft JhengHei",sans-serif', at = (v: number) => -Math.PI / 2 - (2.1 - v * 4.2)
   c.fillStyle = '#e9e5da'; c.fillRect(0, 0, 256, 256); const arc = (a: number, b: number, col: string) => { c.strokeStyle = col; c.lineWidth = 15; c.beginPath(); c.arc(128, 128, 98, at(a), at(b)); c.stroke() }; arc(.44, .80, '#4b9a63'); arc(.90, 1, '#c23b22')
   c.strokeStyle = c.fillStyle = '#23272b'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `700 23px ${F}`
   for (let i = 0; i <= 20; i++) { const a = at(i / 20), big = i % 5 === 0, x = Math.cos(a), y = Math.sin(a), r = big ? 82 : 94; c.lineWidth = big ? 5 : 2.5; c.beginPath(); c.moveTo(128 + x * r, 128 + y * r); c.lineTo(128 + x * 106, 128 + y * 106); c.stroke(); if (big) c.fillText(String(i / 5 * 2), 128 + x * 64, 128 + y * 64) }
   c.font = `700 21px ${F}`; c.fillText('氧氣壓力', 128, 196); c.beginPath(); c.arc(128, 128, 9, 0, 7); c.fill()
   c.fillStyle = '#04161d'; c.fillRect(256, 0, 256, 256); c.fillStyle = '#7fe6ff'; c.textAlign = 'left'; c.font = `700 26px ${F}`; c.fillText('電解製氧', 272, 26); c.font = '600 28px Arial'; c.fillText('2H₂O → 2H₂ + O₂', 270, 68); c.strokeStyle = '#2f8ba3'; c.lineWidth = 2; c.strokeRect(272, 96, 224, 24); c.fillStyle = '#58d6a0'; for (let i = 0; i < 9; i++) c.fillRect(277 + i * 24, 101, 19, 14)
-  t.update(); t.anisotropicFilteringLevel = 8
+  t.update(); t.anisotropicFilteringLevel = 8; faces.set(s, t); return t
+}
+function oxyFace(s: Scene, root: TransformNode, own: MarsMat[]) {
+  const t = faceTexture(s)
   const make = (n: string, P: number[], U: number[], m: MarsMat, x: number, y: number, z: number) => { const o = new Mesh(n, s), d = new VertexData(), k = P.length / 3; d.positions = P; d.uvs = U; d.normals = P.map((_, i) => i % 3 === 2 ? -1 : 0); d.indices = Array.from({ length: k - 2 }, (_, i) => [0, i + 1, i + 2]).flat(); d.applyToMesh(o); m.backFaceCulling = false; o.material = m; o.parent = root; o.position.set(x, y, z); own.push(m); return o }
   const P: number[] = [], U: number[] = []; for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2, x = Math.cos(a), y = Math.sin(a); P.push(x * .112, y * .112, 0); U.push(.25 + x * .235, .5 + y * .47) }
   const scr = mat(s, 'oxyScr', { color: [.02, .03, .04], rough: .2, dust: 0 }); scr.emissiveTexture = t; scr.emissiveColor = new Color3(1.1, 1.1, 1.1)
   return [make('dial', P, U, mat(s, 'oxyDial', { tex: t, rough: .35, dust: .1 }), -.55, 1.08, -.6405), make('scr', [-.17, -.09, 0, .17, -.09, 0, .17, .09, 0, -.17, .09, 0], [.5, .48, 1, .48, 1, 1, .5, 1], scr, .52, .98, -.3925)]
 }
+const LAMP_POWER: Record<ModKind, number> = { hab: 2.6, solar: 0, oxy: .7, battery: .35, greenhouse: 2.5, tower: .3, shop: 1.7, dome: 1.3 }
 const NEAR = new Set(['dial', 'scr', 'needle', 'valve'])
 export class ModView {
   root: TransformNode; meshes: Mesh[] = []; lamps: Lamp[] = []; body: PhysicsBody | null = null; spin: TransformNode | null = null; wings: TransformNode[] = []; plants: Plants | null = null; own: MarsMat[] = []; doors: Mesh[] = []; door = 0; valve: TransformNode | null = null; needle: TransformNode | null = null; panelMat: MarsMat | null = null; lit = 0; deploy = 1; beacon: MarsMat | null = null; glow: MarsMat[] = []
   constructor(private s: Scene, private T: Terrain, public m: Mod, ghost = false) {
-    this.root = new TransformNode('mod_' + m.kind, s); this.place(m.x, m.z, m.yaw); (this as any)[m.kind](); if (ghost) for (const o of this.meshes as any[]) { o.cast0 = o.castS; o.castS = false }
+    this.root = new TransformNode('mod_' + m.kind, s); this.place(m.x, m.z, m.yaw); Geo.low(() => (this as any)[m.kind]()); if (ghost) for (const o of this.meshes as any[]) { o.cast0 = o.castS; o.castS = false }
     if (!ghost) this.collide()
   }
   /** 還在挑位置時：溫室自己先亮燈，天黑也看得到蓋在哪 */
   preview(night: number) { const k = this.m.kind === 'greenhouse' ? .3 + .7 * night : 0; for (const g of this.glow) { const b = (g as any).base as V3; g.emissiveColor.set(b[0] * k, b[1] * k, b[2] * k) } for (const l of this.lamps as (Lamp & { at: V3 })[]) { l.pos.copyFrom(this.world(...l.at)); l.power = k * 2.6 } }
   /** 預覽放下去就變成真的，不必再做一次模型 */
-  settle(m: Mod) { this.m = m; this.place(m.x, m.z, m.yaw); for (const o of this.meshes as any[]) { o.visibility = 1; o.castS = o.cast0 } for (const l of this.lamps as (Lamp & { at: V3 })[]) l.pos.copyFrom(this.world(...l.at)); this.collide(); return this }
-  place(x: number, z: number, yaw: number) { this.root.position.set(x, this.T.height(x, z), z); this.root.rotation.y = yaw }
-  port() { const p = INFO[this.m.kind].port; this.root.computeWorldMatrix(true); return Vector3.TransformCoordinates(new Vector3(...p), this.root.getWorldMatrix()) }
+  settle(m: Mod) { this.m = m; this.place(m.x, m.z, m.yaw); for (const o of this.meshes as any[]) { veil(o, false); o.castS = o.cast0 } for (const l of this.lamps as (Lamp & { at: V3 })[]) l.pos.copyFrom(this.world(...l.at)); this.collide(); return this }
+  place(x: number, z: number, yaw: number) { this.doorPos = this.portPos = null; this.root.position.set(x, this.T.height(x, z), z); this.root.rotation.y = yaw }
+  private portPos: Vector3 | null = null
+  port() { return (this.portPos ??= this.world(...INFO[this.m.kind].port)).clone() }
   world(x: number, y: number, z: number) { this.root.computeWorldMatrix(true); return Vector3.TransformCoordinates(new Vector3(x, y, z), this.root.getWorldMatrix()) }
   private lamp(p: V3, c: V3, range: number) { const l: Lamp & { at?: V3 } = { at: p, pos: this.world(...p), color: new Color3(...c), power: 0, range, on: true }; this.lamps.push(l); G.lamps.push(l); return l }
   private clone(k: MarsMat, n: string) { const o = mat(this.s, n, { color: [k.albedoColor.r, k.albedoColor.g, k.albedoColor.b], tex: k.albedoTexture ?? undefined, rough: k.roughness!, metal: k.metallic!, dust: k.mars.dust }); this.own.push(o); return o }
@@ -209,8 +216,10 @@ export class ModView {
     const d = this.spin = new TransformNode('dish', this.s); d.parent = this.root; d.position.set(0, H + .18, 0); const D = new Geo().col(1, 1, 1); D.at(0, 0, 0, -.75); D.at(0, .28, 0).lathe([[0, 0], [.3, .018], [.6, .085], [.85, .19], [1.0, .28], [1.02, .28], [.86, .165], [.6, .055], [.3, -.012], [0, -.03]], 36, Math.PI * 2, .5).end(); D.col(.1, .1, .11).at(0, .12, 0).cyl(.12, .3, 16).end(); D.col(.8, .8, .82); for (let i = 0; i < 3; i++) { const a = i / 3 * 6.283; D.tube([[Math.cos(a) * .8, .46, Math.sin(a) * .8], [0, 1.0, 0]], .012, 5) } D.col(.95, .26, .05).at(0, 1.0, 0).cyl(.06, .14, 12).end(); D.end(); D.col(.1, .1, .11).at(0, -.05, 0).cyl(.14, .26, 16).end(); const dm = D.mesh('dish', this.s, M.white); dm.parent = d; this.meshes.push(dm)
     const b = new Geo(); b.at(.18, H + .05, 0).sphere(.055, 10).end(); const bm = b.mesh('beacon', this.s, B); bm.parent = this.root; this.meshes.push(bm); this.lamp([0, H - .2, 0], [1, .12, .06], 14); this.lamp([.6, 1, -1], [.95, .86, .66], 4)
   }
+  /** 碰撞的小零件：拆掉建築時要自己一個一個還，只還外層會越積越多 */
+  private kids: PhysicsShape[] = []
   private collide() {
-    const s = this.s, c = new PhysicsShapeContainer(s), q = Quaternion.Identity(), add = (o: PhysicsShape) => { o.filterMembershipMask = 1; c.addChild(o) } /* 分組要設在每個小零件上，只設外層沒有用 */, box = (x: number, y: number, z: number, w: number, h: number, d: number, r = q) => add(new PhysicsShapeBox(new Vector3(x, y, z), r, new Vector3(w, h, d), s)), cyl = (x: number, z: number, r: number, h: number, y0 = 0) => add(new PhysicsShapeCylinder(new Vector3(x, y0, z), new Vector3(x, y0 + h, z), r, s))
+    const s = this.s, c = new PhysicsShapeContainer(s), q = Quaternion.Identity(), add = (o: PhysicsShape) => { o.filterMembershipMask = 1; c.addChild(o); this.kids.push(o) } /* 分組要設在每個小零件上，只設外層沒有用 */, box = (x: number, y: number, z: number, w: number, h: number, d: number, r = q) => add(new PhysicsShapeBox(new Vector3(x, y, z), r, new Vector3(w, h, d), s)), cyl = (x: number, z: number, r: number, h: number, y0 = 0) => add(new PhysicsShapeCylinder(new Vector3(x, y0, z), new Vector3(x, y0 + h, z), r, s))
     switch (this.m.kind) {
       case 'hab': { cyl(0, 0, 2.45, 3.6, .7); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; cyl(Math.cos(a) * 3.2, Math.sin(a) * 3.2, .4, .5) } const ang = Math.atan2(1.43, 2.55); box(0, .74, -5.0, 1.5, .08, 2.95, Quaternion.RotationYawPitchRoll(0, -ang, 0)); box(0, 1.48, -3.3, 1.6, .08, .95); box(0, 2.4, -2.6, 1.5, 1.8, .8); box(2.5, .55, -1.3, .5, .9, .7); break }
       case 'solar': cyl(0, 0, .16, 1.4); box(0, 1.35, 0, 4.9, .08, 2.2, Quaternion.RotationYawPitchRoll(0, -.62, 0)); break
@@ -227,22 +236,41 @@ export class ModView {
   fixed() { const S = new Set<unknown>(Object.values(M)); S.delete(M.glass); return this.meshes.filter(m => !this.doors.includes(m) && (S.has(m.material) || m.name.endsWith('_shadow') || (m.material && m.material === this.panelMat)) && (m.parent === this.root || (this.settled && this.wings.includes(m.parent as TransformNode)))) }
   get settled() { return !this.wings.length || (this.deploy > .998 && this.m.built >= 1) }
   /** 近看才需要的小零件：離鏡頭遠就不畫 */
-  near(d: number) { const small = d < 22, mid = d < 70; if (small !== this.nearK) { this.nearK = small; for (const m of this.meshes) if (NEAR.has(m.name)) m.setEnabled(small) } if (mid !== this.midK) { this.midK = mid; if (this.plants) this.plants.far = !mid } }
+  near(distanceSquared: number) { const small = distanceSquared < 484, mid = distanceSquared < 4900; if (small !== this.nearK) { this.nearK = small; for (const m of this.meshes) if (NEAR.has(m.name)) m.setEnabled(small) } if (mid !== this.midK) { this.midK = mid; if (this.plants) this.plants.far = !mid } }
+  private doorPos: Vector3 | null = null
+  private lastLight = -1; private lastNight = -1
   private nearK = true; private midK = true
   /** lit：這個模組現在有沒有電 */
   update(dt: number, t: number, S: Sim, lit: boolean, night: number, sunYaw: number, hero: Vector3 | null) {
-    const m = this.m; this.lit += ((lit ? 1 : 0) - this.lit) * Math.min(1, dt * 2.2); const fl = lit || this.lit > .02 ? this.lit : 0
-    for (const g of this.glow) { const b = (g as any).base as V3, k = fl * (.35 + .65 * night); g.emissiveColor.set(b[0] * k, b[1] * k, b[2] * k) }
-    const pw: Record<ModKind, number> = { hab: 2.6, solar: 0, oxy: .7, battery: .35, greenhouse: 2.5, tower: .3, shop: 1.7, dome: 1.3 }; this.lamps.forEach((l, i) => { l.power = fl * pw[m.kind] * (m.kind === 'hab' || m.kind === 'greenhouse' || m.kind === 'shop' || m.kind === 'dome' ? (m.kind === 'greenhouse' ? .45 + .55 * night : .15 + .85 * night) : 1); if (m.kind === 'tower' && i === 0) l.power = 0 })
+    const m = this.m, target = lit ? 1 : 0
+    if (this.lit !== target) {
+      this.lit += (target - this.lit) * Math.min(1, dt * 2.2)
+      if (Math.abs(this.lit - target) < .00001) this.lit = target
+    }
+    const fl = lit || this.lit > .02 ? this.lit : 0
+    if (fl !== this.lastLight || night !== this.lastNight) {
+      this.lastLight = fl; this.lastNight = night
+      for (const g of this.glow) { const b = (g as any).base as V3, k = fl * (.35 + .65 * night); g.emissiveColor.set(b[0] * k, b[1] * k, b[2] * k) }
+    }
+    const power = fl * LAMP_POWER[m.kind] * (m.kind === 'greenhouse' ? .45 + .55 * night : m.kind === 'hab' || m.kind === 'shop' || m.kind === 'dome' ? .15 + .85 * night : 1)
+    for (let i = this.beacon ? 1 : 0; i < this.lamps.length; i++) if (this.lamps[i].power !== power) this.lamps[i].power = power
     if (this.panelMat) this.panelMat.mars.dust = .08 + m.dust * 1.5
-    if (m.kind === 'solar') { this.deploy += (m.built - this.deploy) * Math.min(1, dt * 1.4); const d = this.deploy; this.wings.forEach((w, i) => { const sg = i < 2 ? -1 : 1, k = i % 2; w.rotation.z = sg * (1 - d) * (k ? -3.05 : 1.5) }) }
-    if (this.beacon) { const on = fl > .4 && (t % 1.6) < .16 ? 1 : 0; this.beacon.emissiveColor.set(on * 7, on * .5, on * .25); this.lamps[0].power = on * 5 }
+    if (m.kind === 'solar' && this.deploy !== m.built) { this.deploy += (m.built - this.deploy) * Math.min(1, dt * 1.4); if (this.settled) this.deploy = 1; const d = this.deploy; this.wings.forEach((w, i) => { const sg = i < 2 ? -1 : 1, k = i % 2; w.rotation.z = sg * (1 - d) * (k ? -3.05 : 1.5) }) }
+    if (this.beacon) { const on = fl > .4 && (t % 1.6) < .16 ? 1 : 0; if (this.lamps[0].power !== on * 5 || this.beacon.emissiveColor.r !== on * 7) { this.beacon.emissiveColor.set(on * 7, on * .5, on * .25); this.lamps[0].power = on * 5 } }
     if (m.kind === 'tower' && this.spin && m.ok && fl > .4) this.spin.rotation.y += (.4 + Math.sin(t * .05) * .5 - this.spin.rotation.y) * dt * .3
-    if (this.valve && lit) this.needle!.rotation.z += (-.75 + Math.sin(t * 9) * .02 - this.needle!.rotation.z) * dt * 3
-    if (this.doors.length && hero) { const p = this.world(0, 1, -3.6), n = Math.hypot(p.x - hero.x, p.z - hero.z) < 2.3; this.door += ((n ? 1 : 0) - this.door) * Math.min(1, dt * 5); this.doors[0].position.x = -this.door * .62; this.doors[1].position.x = this.door * .62 }
+    if (this.valve && lit && this.nearK) this.needle!.rotation.z += (-.75 + Math.sin(t * 9) * .02 - this.needle!.rotation.z) * dt * 3
+    if (this.doors.length) {
+      const p = this.doorPos ??= this.world(0, 1, -3.6)
+      const open = hero && (p.x - hero.x) ** 2 + (p.z - hero.z) ** 2 < 2.3 ** 2 ? 1 : 0
+      if (this.door !== open) {
+        this.door += (open - this.door) * Math.min(1, dt * 5)
+        if (Math.abs(open - this.door) < .00001) this.door = open
+        this.doors[0].position.x = -this.door * .62; this.doors[1].position.x = this.door * .62
+      }
+    }
     this.plants?.update(S.planted ? S.grow : -1, S.plantHealth, t); this.tree?.update(S.tree ?? -1)
   }
-  dispose() { for (const l of this.lamps) G.lamps.splice(G.lamps.indexOf(l), 1); this.body?.shape?.dispose(); this.body?.transformNode.dispose(); this.body?.dispose(); this.root.dispose(false, false); this.plants?.dispose(); this.tree?.dispose(); for (const m of this.own) { if (m.emissiveTexture) m.emissiveTexture.dispose(); m.dispose() } }
+  dispose() { for (const l of this.lamps) G.lamps.splice(G.lamps.indexOf(l), 1); this.body?.shape?.dispose(); this.body?.transformNode.dispose(); this.body?.dispose(); for (const o of this.kids.splice(0)) o.dispose(); this.root.dispose(false, false); this.plants?.dispose(); this.tree?.dispose(); for (const m of this.own) { if (m.emissiveTexture && m.emissiveTexture !== faces.get(this.s)) m.emissiveTexture.dispose(); m.dispose() } }
 }
 /** 每片葉子有自己的長出時間：先子葉、再一輪一輪展開 */
 export class Plants {
@@ -261,6 +289,9 @@ export class Plants {
         if (c.fr) for (let k = 0; k < c.fr.n; k++) { const a = a0 + k * 2.399, q = c.fr.n === 1 ? .03 : .07 + r() * .08; this.fr.push({ x: x + Math.cos(a) * q, z: z + Math.sin(a) * q, y: c.fr.y * (c.fr.n === 1 ? .94 + r() * .1 : .6 + .7 * k / c.fr.n), at: .66 + r() * .16, c, a }) }
       }
     }
+    // 葉片、果實原本無條件送繪。整座溫室的外接球出界才略過，不影響投影。
+    ;(root as any).cr = 6
+    for (const m of this.meshes) (m as any).who = root
   }
   private cnt = [0, 0, 0, 0]
   dispose() { for (const m of [...this.mm, this.sm, this.fmat]) { m.albedoTexture?.dispose(); m.dispose() } }
@@ -268,8 +299,15 @@ export class Plants {
     const P: number[] = [], U: number[] = [], N: number[] = [], I: number[] = [], n = 5; for (let j = 0; j <= n; j++) for (let i = 0; i <= 2; i++) { const u = i / 2 - .5, v = j / n; P.push(u * .92, .20 * Math.sin(v * 2.1) - .22 * v * v + (kind ? 0 : Math.abs(u) * .28 * (1 - v * .4)), v); U.push(i / 2, 1 - v); N.push(-u * .5, 1, -.1) }
     for (let j = 0; j < n; j++) for (let i = 0; i < 2; i++) { const a = j * 3 + i; I.push(a, a + 1, a + 4, a, a + 4, a + 3) } const o = new Mesh('leaves' + kind, s), v = new VertexData(); v.positions = P; v.uvs = U; v.normals = N; v.indices = I; v.applyToMesh(o); o.material = m; o.receiveShadows = true; o.alwaysSelectAsActiveMesh = true; o.isPickable = false; return o
   }
+  private visible?: boolean
   update(g: number, health: number, t: number) {
-    void t; const on = g >= 0 && !this.far; this.meshes.forEach((m, i) => { const v = on && this.cnt[i] > 0; if (m.isEnabled() !== v) m.setEnabled(v) }); if (g < 0) return
+    void t; const on = g >= 0 && !this.far
+    if (this.visible !== on) {
+      this.visible = on
+      this.meshes.forEach((m, i) => m.setEnabled(on && this.cnt[i] > 0))
+      if (!on) this.last = -1
+    }
+    if (!on) return
     if (Math.abs(g - this.last) < .003 && Math.abs(health - this.lh) < .02) return; this.last = g; this.lh = health
     const buf: number[][] = [[], [], [], []], m = new Matrix(), q = new Quaternion(), tmp = new Array(16).fill(0), stems = new Map<string, number>()
     for (const l of this.leaves) { const k = Math.max(0, Math.min(1, (g * 1.05 + .03 - l.at) / .30)), e = 1 - (1 - k) ** 2; if (e <= .01) continue; const s = l.s * (.12 + .88 * e) * (.35 + .65 * Math.min(1, g * 1.6 + .1)), dr = (1 - health) * .9; Quaternion.RotationYawPitchRollToRef(l.a, -(l.tilt * (.6 + .4 * e)) + dr, 0, q); const y = .765 + l.h * e; Matrix.ComposeToRef(new Vector3(s, s, s), q, new Vector3(l.x, y, l.z), m); m.copyToArray(tmp); buf[l.kind].push(...tmp); if ([this.ca, this.cb][l.kind].h > .1) { const id = `${l.x},${l.z}`; stems.set(id, Math.max(stems.get(id) ?? 0, y - .75)) } }

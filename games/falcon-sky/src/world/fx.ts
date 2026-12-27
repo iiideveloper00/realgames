@@ -53,7 +53,7 @@ void main(){
 const CAP = 428
 /** 柔性粒子：0 羽毛 1 水花/霧 2 塵 3 葉 4 飄種子（跟著風場走，讓上升氣流看得見） */
 export class Particles {
-  mesh: THREE.Mesh; private a = new Float32Array(CAP * 9); private ib: THREE.InstancedInterleavedBuffer; private P: { p: THREE.Vector3; v: THREE.Vector3; t: number; life: number; s: number; k: number; r: number; w: number; c: number; /** 這顆粒子身邊的風 */ u: THREE.Vector3; n: number }[] = []; private i = 0
+  mesh: THREE.Mesh; private a = new Float32Array(CAP * 9); private ib: THREE.InstancedInterleavedBuffer; private P: { p: THREE.Vector3; v: THREE.Vector3; t: number; life: number; s: number; k: number; r: number; w: number; c: number; /** 這顆粒子身邊的風 */ u: THREE.Vector3; n: number }[] = []; private i = 0; private active = false
   seeds: { p: THREE.Vector3; r: number; u: THREE.Vector3; n: number }[] = []; /** 路上要碰的發亮羽毛 */ motes: { p: THREE.Vector3; on: boolean; t: number }[] = []
   constructor() {
     for (let i = 0; i < CAP - 98; i++) this.P.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), t: 9, life: 1, s: 0, k: 0, r: 0, w: 0, c: 1, u: new THREE.Vector3(), n: i & 3 })
@@ -79,22 +79,28 @@ void main(){ vec2 q = vU * 2.0 - 1.0; float a = 0.0; vec3 c = vec3(.8); float k 
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 8
   }
   emit(k: number, p: THREE.Vector3, v: THREE.Vector3, n: number, spread: number, size: number, life: number, c = 1) {
+    this.active = true
     for (let i = 0; i < n; i++) { const q = this.P[this.i = (this.i + 1) % this.P.length]; q.p.copy(p).add(R3(spread * .12)); q.v.copy(v).add(R3(spread)); q.t = 0; q.life = life * (.6 + Math.random() * .8); q.s = size * (.5 + Math.random()); q.k = k; q.r = Math.random() * 6; q.w = (Math.random() - .5) * 9; q.c = c * (.7 + Math.random() * .5) }
   }
+  private used = 0
+  private put(p: THREE.Vector3, s: number, r: number, k: number, al: number, c: number) { const a = this.a, o = this.used++ * 9; a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z; a[o + 3] = s; a[o + 4] = r; a[o + 5] = k; a[o + 6] = al; a[o + 7] = 0; a[o + 8] = c }
   update(dt: number, t: number, cam: THREE.Vector3, fwd: THREE.Vector3, seedAmt: number) {
-    let n = 0; const a = this.a, put = (p: THREE.Vector3, s: number, r: number, k: number, al: number, c: number) => { const o = n++ * 9; a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z; a[o + 3] = s; a[o + 4] = r; a[o + 5] = k; a[o + 6] = al; a[o + 7] = 0; a[o + 8] = c }
-    for (const q of this.P) {
-      if (q.t >= q.life) continue; q.t += dt
-      if (q.t <= dt || (q.n = (q.n + 1) & 3) === 0) q.u.copy(windAt(q.p, t).v); const drag = q.k === 0 || q.k === 3 ? 2.4 : 1.6, w = q.u, e = 1 - Math.exp(-drag * dt);   // 風四格算一次就夠
-      q.v.x += (w.x - q.v.x) * e; q.v.z += (w.z - q.v.z) * e; q.v.y += (w.y - (q.k === 0 ? .9 : q.k === 1 ? 2.5 : q.k === 3 ? 1.6 : .2) - q.v.y) * e
-      q.p.addScaledVector(q.v, dt); q.r += q.w * dt; const l = q.t / q.life; put(q.p, q.s * (q.k === 1 || q.k === 2 ? 1 + l * 3 : 1), q.r, q.k, Math.min(1, (1 - l) * 3) * (q.k === 1 || q.k === 2 ? 1 - l : 1), q.c)
+    this.used = 0
+    if (this.active) {
+      this.active = false
+      for (const q of this.P) {
+        if (q.t >= q.life) continue; this.active = true; q.t += dt
+        if (q.t <= dt || (q.n = (q.n + 1) & 3) === 0) q.u.copy(windAt(q.p, t).v); const drag = q.k === 0 || q.k === 3 ? 2.4 : 1.6, w = q.u, e = 1 - Math.exp(-drag * dt);   // 風四格算一次就夠
+        q.v.x += (w.x - q.v.x) * e; q.v.z += (w.z - q.v.z) * e; q.v.y += (w.y - (q.k === 0 ? .9 : q.k === 1 ? 2.5 : q.k === 3 ? 1.6 : .2) - q.v.y) * e
+        q.p.addScaledVector(q.v, dt); q.r += q.w * dt; const l = q.t / q.life; this.put(q.p, q.s * (q.k === 1 || q.k === 2 ? 1 + l * 3 : 1), q.r, q.k, Math.min(1, (1 - l) * 3) * (q.k === 1 || q.k === 2 ? 1 - l : 1), q.c)
+      }
     }
-    for (const q of this.motes) if (q.on) { const d = q.p.distanceTo(cam); tmp.copy(q.p); tmp.y += Math.sin(t * 1.7 + q.p.x) * .25; put(tmp, Math.max(1.15, d * .062) * Math.min(1, q.t * 3), Math.sin(t * 1.3 + q.p.z) * .5 + .3, 5, 1, 1) }
+    for (const q of this.motes) if (q.on) { const d = q.p.distanceTo(cam); tmp.copy(q.p); tmp.y += Math.sin(t * 1.7 + q.p.x) * .25; this.put(tmp, Math.max(1.15, d * .062) * Math.min(1, q.t * 3), Math.sin(t * 1.3 + q.p.z) * .5 + .3, 5, 1, 1) }
     if (seedAmt > 0) for (const s of this.seeds) {
       const d = s.p.distanceTo(cam); if (d > 62 || tmp.copy(s.p).sub(cam).dot(fwd) < -8) { s.p.copy(cam).addScaledVector(fwd, 14 + Math.random() * 42).add(R3(30)); const g = surfaceAt(s.p.x, s.p.z) + 1; if (s.p.y < g) s.p.y = g }
-      if ((s.n = (s.n + 1) & 3) === 0) s.u.copy(windAt(s.p, t).v); s.p.addScaledVector(s.u, dt); s.r += dt; put(s.p, .16, s.r, 4, seedAmt * Math.min(1, d / 9) * Math.min(1, (62 - d) / 20), 1)
+      if ((s.n = (s.n + 1) & 3) === 0) s.u.copy(windAt(s.p, t).v); s.p.addScaledVector(s.u, dt); s.r += dt; this.put(s.p, .16, s.r, 4, seedAmt * Math.min(1, d / 9) * Math.min(1, (62 - d) / 20), 1)
     }
-    const g = this.mesh.geometry as THREE.InstancedBufferGeometry; g.instanceCount = n; this.mesh.visible = n > 0; this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, n * 9); this.ib.needsUpdate = true
+    const n = this.used, g = this.mesh.geometry as THREE.InstancedBufferGeometry; if (!n && !this.mesh.visible) return; g.instanceCount = n; this.mesh.visible = n > 0; this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, n * 9); this.ib.needsUpdate = true
   }
 }
 const tmp = new THREE.Vector3(), rv = new THREE.Vector3(); const R3 = (s: number) => rv.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(s * 2)
@@ -141,8 +147,9 @@ void main(){ float k = aI.x, c = fract(uT * (.20 + .09 * aI.y) + aI.y), len = .1
 
 /** 翼尖拉出的兩條淡淡氣流：背景再暗也看得出自己在哪裡 */
 export class Wake {
-  mesh: THREE.Mesh; private P: { p: THREE.Vector3; t: number }[][] = [[], []]; private pos: Float32Array; private al: Float32Array; private amt = 0; private t = 0
+  mesh: THREE.Mesh; private P: { p: THREE.Vector3; t: number }[][]; private count = [0, 0]; private pos: Float32Array; private al: Float32Array; private amt = 0; private t = 0
   constructor(private n = 16) {
+    this.P = [0, 1].map(() => Array.from({ length: n }, () => ({ p: new THREE.Vector3(), t: 0 })))
     const g = new THREE.BufferGeometry(), ix: number[] = []; this.pos = new Float32Array(n * 4 * 3); this.al = new Float32Array(n * 4 * 2)
     for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) { const o = (k * n + i) * 2; this.al[o * 2 + 1] = -1; this.al[o * 2 + 3] = 1; if (i < n - 1) ix.push(o, o + 1, o + 2, o + 1, o + 3, o + 2) }
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('aA', new THREE.BufferAttribute(this.al, 2).setUsage(THREE.DynamicDrawUsage)); g.setIndex(ix)
@@ -150,18 +157,26 @@ export class Wake {
       fragmentShader: `uniform vec3 uHorizon, uSunCol; varying vec2 vA; void main(){ float a = vA.x * (1.0 - vA.y * vA.y); if (a < .006) discard; gl_FragColor = vec4(mix(uHorizon, vec3(1.0), .6) * 1.15 + uSunCol * .06, a); }` }))
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.mesh.visible = false
   }
-  off() { this.P[0].length = this.P[1].length = 0; this.amt = 0; this.mesh.visible = false }
+  off() { this.count[0] = this.count[1] = 0; this.amt = 0; this.mesh.visible = false }
   update(dt: number, L: THREE.Vector3, R: THREE.Vector3, cam: THREE.Vector3, amt: number) {
     this.t += dt; this.amt += (amt - this.amt) * (1 - Math.exp(-5 * dt)); const n = this.n; this.mesh.visible = this.amt > .02
     for (let k = 0; k < 2; k++) {
-      const Q = this.P[k], h = k ? R : L; while (Q.length && (this.t - Q[Q.length - 1].t > .5 || Q.length >= n)) Q.pop(); if (!Q.length || Q[0].p.distanceToSquared(h) > .012) Q.unshift({ p: h.clone(), t: this.t }); else Q[0].p.copy(h)
+      const Q = this.P[k], h = k ? R : L; let count = this.count[k]
+      while (count && (this.t - Q[count - 1].t > .5 || count >= n)) count--
+      if (!count || Q[0].p.distanceToSquared(h) > .012) {
+        const q = Q[count]; for (let i = count++; i > 0; i--) Q[i] = Q[i - 1]
+        Q[0] = q; q.t = this.t
+      }
+      Q[0].p.copy(h); this.count[k] = count
+      if (!this.mesh.visible) continue
       for (let i = 0; i < n; i++) {
-        const q = Q[Math.min(i, Q.length - 1)], a = Q[Math.max(0, Math.min(i, Q.length - 1) - 1)].p, b = Q[Math.min(i + 1, Q.length - 1)].p, v = (k * n + i) * 2, d = q.p.distanceTo(cam)
+        const q = Q[Math.min(i, count - 1)], a = Q[Math.max(0, Math.min(i, count - 1) - 1)].p, b = Q[Math.min(i + 1, count - 1)].p, v = (k * n + i) * 2, d = q.p.distanceTo(cam)
         W1.copy(a).sub(b); W2.copy(cam).sub(q.p); W1.cross(W2); const l = W1.length() || 1, s = Math.min(1, q.p.distanceTo(h) / .95), w = .005 + .016 * s + d * .0008; W1.multiplyScalar(w / l)
         this.pos[v * 3] = q.p.x + W1.x; this.pos[v * 3 + 1] = q.p.y + W1.y; this.pos[v * 3 + 2] = q.p.z + W1.z; this.pos[v * 3 + 3] = q.p.x - W1.x; this.pos[v * 3 + 4] = q.p.y - W1.y; this.pos[v * 3 + 5] = q.p.z - W1.z
-        const o = i >= Q.length ? 0 : this.amt * (1 - s) * (1 - s) * Math.min(1, Math.max(0, (d - .4) / .8)) * Math.min(1, s * 14 + .1); this.al[v * 2] = this.al[v * 2 + 2] = o
+        const o = i >= count ? 0 : this.amt * (1 - s) * (1 - s) * Math.min(1, Math.max(0, (d - .4) / .8)) * Math.min(1, s * 14 + .1); this.al[v * 2] = this.al[v * 2 + 2] = o
       }
     }
+    if (!this.mesh.visible) return
     const g = this.mesh.geometry; g.attributes.position.needsUpdate = true; g.attributes.aA.needsUpdate = true
   }
 }

@@ -3,67 +3,128 @@ import type { Built } from '../world/shops';
 import type { Job } from '../game/jobs';
 export interface Save { v: 1; done: number; stars: number[]; money: number; up: Record<'excavator' | 'truck' | 'dozer' | 'crane', number>; q: 'auto' | 'low' | 'mid' | 'high'; real: boolean; seen: string[]; cp: Check | null; tc: Check | null; /** 港口的續玩點，和舊主線分開放 */ pc: Check | null; /** 小鎮（第二階段加的，舊存檔讀進來會補預設值） */ town: Built[]; job: Job | null; day: { last: number; n: number; stars: Record<number, number> }; ex: number; finds: number[]; rec: Record<string, number>; draft: string; /** 自動降級學到的畫質，兩週後再重新試 */ tier?: { t: 'low' | 'mid' | 'high'; d: number }; hap: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; /** 自由工地送來的樹、路燈、長椅：關卡 → [x, z, 種類]；送了幾件 */ yard: Record<number, [number, number, number][]>; gigs: number; /** 逛小鎮送貨：總趟數、最長連續準時 */ trips: number; run: number; /** 港口：來過幾艘船、造過幾道海峽、玩家自己排的墩位 */ port: { cargo: number; ships: number; bridges: number; last: number; stars: number; piers: number[] | null; seen: number; /** 今天的海峽排到一半的橋墩，記著是哪一天的題目 */ daily?: { d: number; p: number[] } | null }; vol: { mus: number; fx: number; voice: number }; /** 暫停頁靜音之前的音量 */ vol0?: { mus: number; fx: number; voice: number } }
 export interface Check { m: number; stage: number; t: number; fuel: number; cost: number; acc: number; soil: string; extra: number[]; /** 灌到一半的混凝土 */ concrete?: number[]; /** 品質、進度的起點、倒了幾車、打好的是哪幾根樁（舊存檔沒有） */ q?: number; p0?: number; loads?: number; piles?: number[] }
-/** 線上舊版（0.2.0 以前）的分頁還開著時會把整份舊資料寫回 OLD，所以新版換一格來寫；第一次打開才從 OLD 搬過來，OLD 留著當備份 */
-const OLD = 'dig-builder-1', KEY = 'dig-builder-2', TEST = 'dig-builder-test', lab = () => { try { return sessionStorage.getItem(TEST) === '1'; } catch { return false; } }; let K = lab() ? TEST : KEY;
-const measuring = typeof location !== 'undefined' && new URLSearchParams(location.search).get('uncap') === '1';
-/** 測試入口（跳關、機器人、改小鎮）一用下去，這個分頁就改寫到另一格，玩家真正的進度碰不到 */
-export function sandbox() { if (K === TEST) return; K = TEST; stale = false; rev = 0; try { localStorage.removeItem(TEST); localStorage.removeItem(TEST + ':n'); sessionStorage.setItem(TEST, '1'); } catch { /* 無痕模式 */ } } export const slotKey = () => K;
+// 舊版分頁不參加互斥，保留兩代原檔，只在新版尚無進度時單向搬移。
+const KEY = 'dig-builder-3', TEST = 'dig-builder-test', PREFIX = KEY + ':pending:';
+const journal = PREFIX + Date.now() + '-' + Math.random().toString(36).slice(2);
+let K = KEY, baseline: string | null = null, original: string | null = null;
+const legacy = () => localStorage.getItem('dig-builder-2') ?? localStorage.getItem('dig-builder-1');
+const read = () => localStorage.getItem(K) ?? (K === TEST ? localStorage.getItem(KEY) : original) ?? legacy();
+export const slotKey = () => K;
+export function sandbox() {
+  if (K === TEST) return;
+  K = TEST;
+  try {
+    localStorage.removeItem(journal);
+    localStorage.removeItem(TEST); localStorage.removeItem(TEST + ':n');
+  } catch { /* 無痕模式 */ }
+}
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('uncap') === '1') sandbox();
 export const fresh = (): Save => ({ v: 1, done: 0, stars: Array(24).fill(0), money: 0, up: { excavator: 0, truck: 0, dozer: 0, crane: 0 }, q: 'auto', real: false, seen: [], cp: null, tc: null, pc: null, town: [], job: null, day: { last: 0, n: 0, stars: {} }, ex: 0, finds: [], rec: {}, draft: '', hap: true, eco: false, yard: {}, gigs: 0, trips: 0, run: 0, port: { cargo: 0, ships: 0, bridges: 0, last: 0, stars: 0, piers: null, seen: 0 }, vol: { mus: .7, fx: 1, voice: 1 } });
-let original: string | null = null, baseline: string | null = null;
-export function load(): Save { if (measuring) sandbox(); try { rev = saved(); const raw = baseline = read(), s = JSON.parse(raw || ''); if (s?.v === 1) {
+let loaded: string | undefined;
+export function load(): Save {
+  const s = readSave();
+  // 首次遊玩或舊檔補欄位也不算玩家做過變更。
+  loaded = JSON.stringify(s);
+  return s;
+}
+function readSave(): Save { try { const raw = baseline = read(), s = JSON.parse(raw || ''); if (s?.v === 1) {
   // 載入途中還會再讀一次，先保留有效舊檔，避免舊分頁在這段時間寫回。
   if (K === KEY && raw && localStorage.getItem(KEY) === null) {
     original = raw;
     void exclusive(() => { if (K === KEY && localStorage.getItem(KEY) === null) localStorage.setItem(KEY, raw); });
   }
   if (s.cp?.m > 20) { s.pc = s.cp; s.cp = null; } return { ...fresh(), ...s, stars: fresh().stars.map((_, i) => s.stars?.[i] ?? 0), up: { ...fresh().up, ...s.up }, day: { ...fresh().day, ...s.day }, port: { ...fresh().port, ...s.port }, vol: { ...fresh().vol, ...(s.vol ?? (s.mute ? { mus: 0, fx: 0 } : s.music === false ? { mus: 0 } : {})) } }; } } catch { /* 第一次玩 */ } return fresh(); }
-/** 別的分頁剛存過：這一頁手上的是舊資料，不能再寫回去；回到這一頁時重新載入 */
-let stale = false; addEventListener('storage', e => { if (e.key === K && e.newValue && e.newValue !== baseline) stale = true; }); export const outdated = () => stale ||= saved() > rev;
-/** 存檔的流水號：手上這份是第幾次存的。睡著的分頁收不到上面那個通知，寫之前再比一次號碼，舊的不准蓋新的 */
-let rev = 0; const saved = () => { try { return +(localStorage.getItem(K + ':n') ?? 0) || 0; } catch { return 0; } }, read = () => localStorage.getItem(K) ?? (K === TEST ? localStorage.getItem(KEY) : original) ?? localStorage.getItem(OLD);
+// 以當下的完整內容為準，避免遲到的 storage 事件或單獨變更的流水號誤判。
+export function outdated() {
+  try { return K === KEY && read() !== baseline; } catch { return false; }
+}
 // 鎖只包住同步的版本檢查和寫入。沒有 Web Locks 的 WebView 用同一個 IDB 物件庫的讀寫交易排隊。
 let db: Promise<IDBDatabase> | undefined;
-async function exclusive(write: () => void) {
+async function exclusive(write: () => void): Promise<boolean> {
   try {
-    if (navigator.locks) { await navigator.locks.request(KEY, write); return; }
+    if (navigator.locks) { await navigator.locks.request(KEY, write); return true; }
     db ??= new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open(KEY, 1);
       open.onupgradeneeded = () => open.result.createObjectStore('lock');
       open.onerror = () => reject(open.error);
-      open.onsuccess = () => resolve(open.result);
+      open.onsuccess = () => {
+        const conn = open.result;
+        conn.onclose = () => { db = undefined; };
+        conn.onversionchange = () => { db = undefined; conn.close(); };
+        resolve(conn);
+      };
     });
     const conn = await db;
     await new Promise<void>((resolve, reject) => {
       const tx = conn.transaction('lock', 'readwrite');
-      tx.objectStore('lock').get(0).onsuccess = write;
+      tx.objectStore('lock').get(0).onsuccess = () => {
+        try { write(); } catch (err) { reject(err); }
+      };
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
     });
-  } catch { /* 儲存空間不可用時不冒險寫回舊檔 */ }
+    return true;
+  } catch { db = undefined; return false; }
 }
-/** 排隊之前拍下當下進度，等鎖時若已跳關，取消這次正式寫入。 */
-export function store(s: Save) {
-  const slot = K, raw = JSON.stringify(s);
-  const save = () => {
-    if (slot !== K || outdated()) return;
-    try {
-      // 流水號若因額度不足沒寫成，仍以存檔本身辨識前一頁的變更。
-      const current = localStorage.getItem(K);
-      if (K === KEY && current !== null && current !== baseline) { stale = true; return; }
-      put(raw);
-      baseline = localStorage.getItem(K);
-      localStorage.setItem(K + ':n', String(rev + 1));
-      rev++;
-    } catch { /* 無痕模式 */ }
-  };
-  if (slot === TEST) { save(); return; }
-  return exclusive(save);
+function commit(raw: string) {
+  const n = Number(localStorage.getItem(K + ':n')) || 0;
+  put(raw);
+  try { localStorage.setItem(K + ':n', String(n + 1)); } catch { /* 仍能用內容辨識舊頁 */ }
+}
+// 載入前取回被系統結束的頁面留下的最後一筆。只重播基準完全相符的存檔。
+export async function recover() {
+  if (K !== KEY) return;
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(PREFIX)) keys.push(k);
+    }
+  } catch { return; }
+  if (keys.length) await exclusive(() => {
+    for (const k of keys) {
+      if (K !== KEY) return;
+      const entry = localStorage.getItem(k);
+      if (!entry) continue;
+      try {
+        const { base, raw } = JSON.parse(entry);
+        if (read() === base && JSON.parse(raw)?.v === 1) commit(raw);
+        if (localStorage.getItem(k) === entry) localStorage.removeItem(k);
+      } catch { /* 空間不足時保留待寫紀錄 */ }
+    }
+  });
+}
+let pending: string | null = null;
+export async function store(s: Save): Promise<boolean> {
+  const raw = JSON.stringify(s);
+  if (K === TEST) {
+    try { put(raw); return true; } catch { return false; }
+  }
+  // 同頁尚在排隊的多次記帳合併成最新快照，關頁不必等鎖。鎖內仍要重讀正式檔。
+  pending = raw === loaded ? null : raw;
+  try {
+    if (pending !== null && raw !== baseline) localStorage.setItem(journal, JSON.stringify({ base: baseline, raw }));
+    else localStorage.removeItem(journal);
+  } catch { /* 暫存放不下仍嘗試直接存 */ }
+  let ok = false;
+  const ran = await exclusive(() => {
+    if (K !== KEY) return;
+    const next = pending, current = read();
+    if (next === null) { ok = current === baseline; return; }
+    if (current === baseline || current === next) {
+      if (current !== next) commit(next);
+      baseline = read(); loaded = baseline ?? undefined; ok = true;
+    }
+    pending = null;
+    localStorage.removeItem(journal);
+  });
+  return ran && ok;
 }
 /** 空間不足時先留住上一次存好的續玩點，真的放不下才不存地形 */
 function put(raw: string) {
   try { localStorage.setItem(K, raw); } catch {
     const s = JSON.parse(raw);
-    try { const o = JSON.parse(read() || '{}'); localStorage.setItem(K, JSON.stringify({ ...s, cp: o.cp ?? null, tc: o.tc ?? null, pc: o.pc ?? null })); }
+    try { const o = JSON.parse(read() || '{}'); localStorage.setItem(K, JSON.stringify({ ...s, cp: s.cp && s.cp.m === o.cp?.m ? o.cp : null, tc: s.tc && JSON.stringify(o.job) === JSON.stringify(s.job) ? o.tc ?? null : null, pc: s.pc && s.pc.m === o.pc?.m ? o.pc : null })); }
     catch { localStorage.setItem(K, JSON.stringify({ ...s, cp: null, tc: null, pc: null })); }
   }
 }

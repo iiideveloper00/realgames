@@ -57,16 +57,29 @@ export const farOpen = (s: Save) => MISSIONS.slice(0, 5).every((m) => !!s.best[m
 // ── 完成：結算只做一次，畫面可以重畫 ──
 /** 首頁大按鈕與「下一件」：主任務 → 今天的 → 臨時出勤，一直有得玩 */
 export const nextOf = (s: Save): MissionDef => MISSIONS.find((m) => !s.best[m.id]) ?? (s.days[today()] ? call(s.call.no, true) : daily(today()))
+const sessions = new WeakMap<Save, string>()
 interface Paid { gain: number; xp: number; card: { i: number; fresh: boolean }; up: number; ch: string[]; bonus: boolean; fast: boolean; first: boolean }
-export function settle(a: App, r: Result): Paid {
-  const q = r as Result & { paid?: Paid }; if (q.paid) return q.paid; resync(a.save); const s = a.save, m = r.m, D = isDaily(m), C = isCall(m), key = D ? m.date : m.id, prior = D && s.days[key]?.kind === m.kind ? s.days[key] : undefined, old = D ? prior : C ? undefined : s.best[key], rk0 = rankOf(s.xp), f = { t: r.time, water: r.water, heat: r.heat, air: r.air, bd: r.bd, left: r.left, all: r.all, snaps: r.snaps, wet: r.wet }
+export function settle(a: Pick<App, 'save'>, r: Result): Paid {
+  const q = r as Result & { paid?: Paid }; if (q.paid) return q.paid; resync(a.save); const s = a.save, m = r.m, D = isDaily(m), C = isCall(m), key = D ? m.date : m.id
+  const id = D || C ? `${m.id}/${m.date}/${m.kind}` : m.id, prize = s.prizes?.[id]
+  const prior = D && s.days[key]?.kind === m.kind ? s.days[key] : D && prize ? { ...prize, time:Infinity, saved:0 } : undefined, old = D ? prior : C ? undefined : s.best[key], rk0 = rankOf(s.xp), f = { t: r.time, water: r.water, heat: r.heat, air: r.air, bd: r.bd, left: r.left, all: r.all, snaps: r.snaps, wet: r.wet }
   let gain = old ? Math.max(0, r.stars - old.stars) : m.reward + r.stars - (D ? 1 : 0); const ch: string[] = []; let bonus = false
   if (C) { bonus = bonusOf(m).ok(f); gain = r.stars - 1 + (bonus ? 1 : 0); s.call.done++; /* 城外開通後的題號是 far- */ if (m.date === 'call-' + s.call.no || m.date === 'far-' + s.call.no) s.call.no++ } else if (D) { bonus = bonusOf(m).ok(f); if (bonus && !prior?.bonus) gain++ } else for (const c of CHAL[m.id] ?? []) if (c.ok(f) && !(s.chal[m.id] ??= []).includes(c.k)) { s.chal[m.id].push(c.k); ch.push(c.k); gain++ }
-  if (has(s, 6) && !old) gain++; if (m.tower) { const l = s.ladder; l.runs++; l.saved += r.people; l.best = l.best ? Math.min(l.best, Math.round(r.time)) : Math.round(r.time) } const xp = Math.round(xpFor(r) * (old ? 0.5 : 1)), fast = !!old && r.time < old.time - 0.5; s.pts += gain; s.xp += xp; s.saved += r.people; s.pets += r.pets; s.last = { who: [...new Set(r.who)].sort((x, y) => +(y in FACES) - +(x in FACES)).slice(0, 3), pic: thumbOf(m) }
-  const award = (s.awards ??= {})[m.id] ??= { xp: 0, pts: 0 }
-  award.xp += xp; award.pts += gain
+  if (has(s, 6) && !old) gain++; if (m.tower) { const l = s.ladder; l.runs++; l.saved += r.people; l.best = l.best ? Math.min(l.best, Math.round(r.time)) : Math.round(r.time) } const xp = Math.round(xpFor(r) * (old ? 0.5 : 1)), fast = !!old && Number.isFinite(old.time) && r.time < old.time - 0.5; s.pts += gain; s.xp += xp; s.saved += r.people; s.pets += r.pets; s.last = { who: [...new Set(r.who)].sort((x, y) => +(y in FACES) - +(x in FACES)).slice(0, 3), pic: thumbOf(m) }
+  let session = sessions.get(s)
+  if (!session) { session = crypto.getRandomValues(new Uint32Array(3)).join('-'); sessions.set(s,session) }
+  const trip = (s.trips ??= {})[C ? session + '/' + id : session] ??= { n:0, xp:0, pts:0, saved:0, pets:0, calls:0 }
+  trip.n++; trip.saved += r.people; trip.pets += r.pets
+  // 臨時出勤每趟都給全額。其餘任務每趟有一半經驗，首通補另一半。
+  if (C) { trip.xp += xp; trip.pts += gain; trip.calls++ }
+  else {
+    const repeat = Math.round(xpFor(r) / 2)
+    trip.xp += repeat
+    const paid = (s.prizes ??= {})[id] ??= { xp:xp-repeat, pts:old ? 0 : gain-r.stars-ch.length-Number(bonus), stars:old?.stars ?? 0, bonus:!!prior?.bonus }
+    paid.stars = Math.max(paid.stars,r.stars); paid.bonus ||= bonus
+  }
   for (const w of r.who) if (!s.met.includes(w)) s.met.push(w)
-  const best = { stars: Math.max(r.stars, old?.stars ?? 0), time: Math.min(Math.round(r.time * 10) / 10, old?.time ?? 1e9), saved: Math.max(r.saved.length, old?.saved ?? 0) }; if (D) s.days[key] = { ...best, bonus: bonus || !!prior?.bonus, kind: m.kind }; else if (!C) s.best[key] = best
+  const best = { stars: Math.max(r.stars, old?.stars ?? 0), time: Math.min(Math.round(r.time * 10) / 10, old?.time ?? 1e9), saved: Math.max(r.saved.length, old?.saved ?? 0) }; if (D) { if (!s.days[key] || s.days[key].kind === m.kind || best.stars > s.days[key].stars) s.days[key] = { ...best, bonus: bonus || !!prior?.bonus, kind: m.kind } } else if (!C) s.best[key] = best
   if (!D && !C && !s.facts.includes(m.id)) s.facts.push(m.id); const card = draw(s, m.id); if (card.fresh) s.cards.push(card.i); store(s); const rk = rankOf(s.xp); return (q.paid = { gain, xp, card, up: rk > rk0 ? rk : 0, ch, bonus, fast, first: !old }) }
 export function success(a: App, r: Result) {
   const p = settle(a, r), m = r.m, s = a.save, D = isDaily(m), C = isCall(m), n = D || C ? undefined : MISSIONS[MISSIONS.indexOf(m) + 1], rk = rankOf(s.xp), nx = RANKS[rk + 1], pr = nx ? (s.xp - RANKS[rk].xp) / (nx.xp - RANKS[rk].xp) : 1, L = p.up ? LIVERY.find((l) => l.r === p.up) : undefined, tom = D && m.date === today() ? dayOf(s, shiftDay(m.date, 1)) : null

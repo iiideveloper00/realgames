@@ -81,8 +81,8 @@ export class Actor {
     s.roll = damp(s.roll, T.roll ?? 0, 4, dt); s.jaw = damp(s.jaw, this.target.jaw ?? 0, 12, dt); s.x = this.x; s.z = this.z; s.yaw = this.yaw; s.speed = Math.max(this.sp, T.thrash ?? 0); s.update(dt); this.rig.y = s.y; if (this.hurtT > 0) this.hurtT -= dt; (this.d.mat.userData.uHit as { value: number }).value = Math.max(0, this.hurtT) * 1.6
   }
   private collide(dt: number) {
-    const r = this.r * 0.8, S = this.S; this.g.plants.near(this.x, this.z, r + 2 + this.front, (t) => {
-      const s = Math.sin(this.yaw), c = Math.cos(this.yaw), f = clamp((t.x - this.x) * s + (t.z - this.z) * c, -this.k.back * S * 0.35, this.front * 0.5), px = this.x + s * f, pz = this.z + c * f, dx = px - t.x, dz = pz - t.z, d = Math.hypot(dx, dz), m = r + t.r; if (d >= m || this.S < 0.2 && d >= t.r + this.r * 0.4) return
+    const r = this.r * 0.8, S = this.S, s = Math.sin(this.yaw), c = Math.cos(this.yaw); this.g.plants.near(this.x, this.z, r + 2 + this.front, (t) => {
+      const f = clamp((t.x - this.x) * s + (t.z - this.z) * c, -this.k.back * S * 0.35, this.front * 0.5), px = this.x + s * f, pz = this.z + c * f, dx = px - t.x, dz = pz - t.z, d = Math.hypot(dx, dz), m = r + t.r; if (d >= m || this.S < 0.2 && d >= t.r + this.r * 0.4) return
       if (!t.big && S > 0.75 && this.sp > 1.6) { this.g.onBreak(this, t); this.sp *= 0.82; return }
       if (!t.big && S > 0.35 && S < 0.75 && t.s < 4.6 && this.sp > 6) { this.g.onBreak(this, t); this.sp *= 0.6; return }
       const o = (m - d) / Math.max(d, 1e-3); this.x += dx * o * Math.min(1, dt * 14); this.z += dz * o * Math.min(1, dt * 14); if (t.big && S > 0.75 && this.sp > 4 && f > 0) { this.sp *= 0.5; this.g.onBump(this, t) } })

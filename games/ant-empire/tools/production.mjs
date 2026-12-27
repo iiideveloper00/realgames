@@ -19,16 +19,16 @@ const [, guard, game] = expr.match(/get g\(\)\{return ([$\w]+)\(\),([$\w]+)\}/)
 const binding = re => { const m = expr.match(re); assert.ok(m, String(re)); return m[1] }
 // 取同一份 dist 的隔離旗標、跨頁保護和 store，入口各自從全新頁面開始。
 const start = src.lastIndexOf('var ', src.indexOf('function ' + guard + '()'))
-const body = src.slice(start).match(/^.*?function ([$\w]+)\(\w+\)\{[^{}]*try\{.*?localStorage\.setItem\(([$\w]+),.*?nosave.*?\}/s)
+const body = src.slice(start).match(/^.*?function ([$\w]+)\(\w+\)\{[^{}]*try\{.*?localStorage\.getItem\(([$\w]+)\).*?localStorage\.getItem\(([$\w]+)\).*?localStorage\.setItem\(\2,.*?catch\{[^{}]+\}\}/s)
 assert.ok(body, '找不到正式版 store')
-const [, write, storageKey] = body
+const [, write, storageKey, legacyKey] = body
 for (const action of ['g', 'ui', 'go', 'play', 'day', 'free', 'tp', 'manual', 'run']) {
   let writes = 0, calls = 0, save, store, raw = null
   const localStorage = { getItem: () => raw, setItem: (_, value) => { writes++; raw = value; save = JSON.parse(raw) } }
   const change = () => { calls++; assert.ok(store({ bad: true })); assert.equal(writes, 1, action) }
   const g = { run: { kind: 'day', day: { key: '2026-12-28' } }, save: {}, colony: { ants: [] }, player: { spawn: change }, start: change, startMission: change, engine: { stats: () => ({}), render() {} }, frame: change }
   const ctx = {
-    structuredClone, localStorage, [storageKey]: 'save', [game]: g,
+    structuredClone, localStorage, [storageKey]: 'save', [legacyKey]: 'old', [game]: g,
     [binding(/marks:([$\w]+)/)]: [],
     [binding(/cap:([$\w]+)\.free/)]: { free: true, period: 4, log: ['ok'] },
     [binding(/later:([$\w]+)\.left/)]: {},

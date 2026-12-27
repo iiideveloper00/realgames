@@ -47,6 +47,9 @@ export class Forest {
   }
   private b = new Float32Array(6); private wide = new THREE.PerspectiveCamera(); private dir = new THREE.Vector3()   // 重複使用，不在飛行中製造垃圾
   /** 樹腳的灌木：用闊葉樹冠縮小埋進地裡，位置由那棵樹決定，不會跳動 */
+  private visible: [number, Cell][] = []
+  private pool: [number, Cell][] = []
+  private byDistance = (a: [number, Cell], b: [number, Cell]) => a[0] - b[0]
   private bush(a: Float32Array, k: number, q: number) {
     const b = this.b, w = a[k + 4] * 7.3, n = w % 1 > .35 ? 2 : 1, d = Math.sqrt(q)
     for (let i = 0; i < n; i++) { const an = w * 5 + i * 2.6, R = 2.6 + (w * 3.7 + i * .43) % 1 * 3.4, x = a[k] + Math.cos(an) * R, z = a[k + 2] + Math.sin(an) * R, s = (.22 + (w * 9.1 + i * .31) % 1 * .22) * Math.min(1, (80 - d) / 22); b[0] = x; b[1] = heightAt(x, z) - s * 6.4; b[2] = z; b[3] = s; b[4] = an; b[5] = (w * 2.3 + i * .5) % 1; if (!this.near[1].push(b, 0, 0)) return }
@@ -58,15 +61,15 @@ export class Forest {
     const wide = this.wide; wide.fov = cam.fov + 9; wide.aspect = cam.aspect; wide.near = cam.near; wide.far = cam.far; wide.updateProjectionMatrix()
     this.pm.multiplyMatrices(wide.projectionMatrix, cam.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.pm)
     for (const n of this.near) n.n = 0; this.far.n = 0
-    const p = cam.position, nr = this.nearR * this.k, list: [number, Cell][] = []
+    const p = cam.position, nr = this.nearR * this.k, list = this.visible; list.length = 0
     for (const c of cells) {
       if (!c) continue
       const dx = Math.max(c.x - p.x, 0, p.x - c.x - CS), dz = Math.max(c.z - p.z, 0, p.z - c.z - CS), dy = Math.max(c.y0 - p.y, 0, p.y - c.y1), d2 = dx * dx + dz * dz + dy * dy
       if (d2 > this.farR ** 2) continue
       this.box.min.set(c.x, c.y0, c.z); this.box.max.set(c.x + CS, c.y1, c.z + CS)
-      if (this.fr.intersectsBox(this.box)) list.push([d2, c])
+      if (this.fr.intersectsBox(this.box)) { const pair = this.pool[list.length] ??= [0, c]; pair[0] = d2; pair[1] = c; list.push(pair) }
     }
-    list.sort((a, b) => a[0] - b[0])
+    list.sort(this.byDistance)
     for (const [d2, c] of list) {
       const thin = d2 > (this.farR * .6) ** 2 ? 2 : 1     // 遠處隔一棵畫一棵，底下的樹冠貼圖接手
       let k = 0

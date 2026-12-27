@@ -14,8 +14,17 @@ export interface Save {
   fac: Partial<Record<FacKey, 1>>; daily: Record<string, DayRec>; dbest: number; patrol: { best: number; n: number }; stat: { flights: number; hoists: number; smooth: number; ops: number; fires: number; patients: number }; tips: Record<string, number>; mile: number; skin: number; resume: Resume | null
 }
 let K = 'heli-rescue-v1'; /** 備份：舊版的頁面還開著時，它不會檢查就直接蓋掉整份存檔，下次開新版時靠這一份補回來 */ const B = 'heli-rescue-v1b'
+// 保留原本兩個鍵。舊 v3 會同時覆蓋它們，所以另存最後一次提交和正在等鎖的快照。
+const recovery = 'heli-rescue-recovery', pending = 'heli-rescue-pending'
+let last: string | null = null, journal: string | null = null, revision = 0
+let writing: Promise<boolean> | undefined
+const parse = (s: string | null) => { try { return JSON.parse(s || 'null') } catch { return null } }
+function discardPending() {
+  if (journal && localStorage.getItem(pending) === journal) localStorage.removeItem(pending)
+  journal = null
+}
 /** 測試用的入口（跳關、自動駕駛、改存檔）一被用到，這一頁就改寫到另一個存檔鍵，碰不到玩家的進度 */
-export function sandbox() { if (K === 'heli-rescue-test') return; K = 'heli-rescue-test'; raw = null; try { raw = localStorage.getItem(K) } catch { /* 無痕模式 */ } }
+export function sandbox() { if (K === 'heli-rescue-test') return; try { if (writing) discardPending() } catch { /* 無痕模式 */ } K = 'heli-rescue-test'; raw = null; try { raw = localStorage.getItem(K) } catch { /* 無痕模式 */ } }
 export function storeSky(sky: string) {
   if (K !== 'heli-rescue-test') try { localStorage.setItem('heli-rescue-sky', sky) } catch { /* 無痕模式 */ }
 }
@@ -24,9 +33,27 @@ export let save: Save = def()
 /** 上次讀到或寫進去的原文：和現在存著的不一樣，表示另一個分頁飛了更新的進度，這一頁就不能再寫，免得蓋回去 */
 let raw: string | null = null
 /** 給畫面接：另一頁有更新的進度、進度寫不進去 */
-export const onSave = { clash: () => {}, lost: (_on: boolean) => {} }
+export const onSave = { clash: () => {}, loadFailed: false, lost: (_on: boolean) => {} }
 export let clash = false; const stale = () => { if (!clash) { clash = true; onSave.clash() } }
-export function load() { try { raw = localStorage.getItem(K); const s = JSON.parse(raw || 'null'), b = s && (s.v ?? 0) < 3 ? JSON.parse(localStorage.getItem(B) || 'null') : null; if (s) save = b?.v > 2 ? merge(upgrade(s), upgrade(b)) : upgrade(s) } catch { /* 存檔損壞就重新開始 */ } try { window.addEventListener('storage', (e) => { if (e.key === K && e.newValue && e.newValue !== raw) stale() }) } catch { /* 不支援 */ } }
+export function load() {
+  try {
+    raw = localStorage.getItem(K)
+    const s = parse(raw)
+    if (K === 'heli-rescue-test') { if (s) save = upgrade(s); return }
+    last = localStorage.getItem(recovery)
+    journal = localStorage.getItem(pending)
+    const r = parse(last), p = parse(journal)
+    revision = r?.rev ?? 0
+    // 等鎖期間程序結束，只接回以目前版本為起點的寫入。
+    const restored = p?.rev === revision + 1 && p.base === (r?.id ?? raw) ? p.save : r?.save
+    const b = restored ?? parse(localStorage.getItem(B))
+    if (s && (s.v ?? 0) < 3 && b?.v === 3) save = merge(upgrade(s), upgrade(b))
+    else if (restored || s || b) save = upgrade(restored || s || b)
+  } catch { onSave.loadFailed = true; onSave.lost(true) }
+  try { window.addEventListener('storage', (e) => {
+    if (K !== 'heli-rescue-test' && (e.key === K || e.key === recovery) && localStorage.getItem(e.key) !== (e.key === K ? raw : last)) stale()
+  }) } catch { /* 不支援 */ }
+}
 /** 第一階段的存檔沒有版本號：經費、改裝、星等原樣保留，並把已完成任務救過的人補進名冊 */
 export function upgrade(s: any): Save {
   const d = def(), o: Save = { ...d, ...s, up: { ...d.up, ...s.up }, done: { ...s.done }, fac: { ...s.fac }, daily: { ...s.daily }, patrol: { ...d.patrol, ...s.patrol }, stat: { ...d.stat, ...s.stat }, tips: { ...s.tips }, log: Array.isArray(s.log) ? s.log : [] }
@@ -41,39 +68,60 @@ function merge(a: Save, b: Save): Save {
   for (const k in a.done) if (b.done[k]) o.done[k] = { stars: Math.max(a.done[k].stars, b.done[k].stars), best: Math.min(a.done[k].best, b.done[k].best) }; for (const k in a.daily) if (b.daily[k] && a.daily[k].s > b.daily[k].s) o.daily[k] = a.daily[k]; return o
 }
 // 等鎖期間可能已經讀過測試入口，不能讓排隊中的寫入碰到正式鍵。
-function commit(key: string, s: string) {
+function current(key: string) {
   if (clash || key !== K) return false
+  if (localStorage.getItem(key) !== raw || (key !== 'heli-rescue-test' &&
+      (localStorage.getItem(recovery) !== last || localStorage.getItem(pending) !== journal))) { stale(); return false }
+  return true
+}
+function commit(key: string) {
   try {
-    if (localStorage.getItem(key) !== raw) { stale(); return false }
+    if (!current(key) || !journal) return false
+    const entry = JSON.parse(journal), s = JSON.stringify(entry.save)
+    delete entry.base
+    const next = JSON.stringify(entry)
+    localStorage.setItem(recovery, next); last = next; revision = entry.rev
     localStorage.setItem(key, s); raw = s
-    if (key !== 'heli-rescue-test') try { localStorage.setItem(B, s) } catch { /* 備份放不下 */ }
+    discardPending()
+    try { localStorage.setItem(B, s) } catch { /* 另有獨立復原紀錄 */ }
     onSave.lost(false); return true
   } catch { onSave.lost(true); return false }
 }
 // 沒有 Web Locks 的 WebView 用同一個 IndexedDB 讀寫交易排隊，資料仍存在原來的鍵。
 let queue: Promise<IDBDatabase> | undefined
-async function queued(key: string, s: string) {
+async function queued(key: string, flush: () => boolean) {
   const db = await (queue ??= new Promise<IDBDatabase>((resolve, reject) => {
     const r = indexedDB.open('heli-rescue-lock', 1)
     r.onupgradeneeded = () => r.result.createObjectStore('writes')
     r.onsuccess = () => resolve(r.result)
+    r.onblocked = () => reject(new Error('IDB blocked'))
     r.onerror = () => reject(r.error)
   }))
   return new Promise<boolean>((resolve, reject) => {
     const tx = db.transaction('writes', 'readwrite')
     tx.onabort = () => reject(tx.error)
-    tx.objectStore('writes').get(key).onsuccess = () => resolve(commit(key, s))
+    tx.objectStore('writes').get(key).onsuccess = () => resolve(flush())
   })
 }
-export function store() {
-  if (clash) return false
+export async function store(): Promise<boolean> {
   const key = K
-  const failed = () => { queue = undefined; if (K === key) onSave.lost(true); return false }
   try {
-    const s = JSON.stringify(save)
-    if (key === 'heli-rescue-test') return commit(key, s)
-    return (navigator.locks ? navigator.locks.request(key, () => commit(key, s)) : queued(key, s)).catch(failed)
-  } catch { return failed() }
+    if (!current(key)) return false
+    if (key === 'heli-rescue-test') {
+      const s = JSON.stringify(save); localStorage.setItem(key, s); raw = s; return true
+    }
+    // 在顯示獎勵、離開或切到背景前同步落盤。同頁連續寫入以最新快照為準。
+    const next = JSON.stringify({ rev: revision + 1, id: Date.now() + '-' + Math.random(), base: parse(last)?.id ?? raw, save })
+    localStorage.setItem(pending, next); journal = next
+    if (writing) return writing
+    const flush = () => { writing = undefined; return commit(key) }
+    const fallback = () => { queue = undefined; return flush() }
+    try {
+      writing = navigator.locks ? navigator.locks.request(key, flush).catch(fallback) : queued(key, flush).catch(fallback)
+      const request = writing
+      try { return await request } finally { if (writing === request) writing = undefined }
+    } catch { return fallback() }
+  } catch { onSave.lost(true); return false }
 }
 export function wipe() { const { assist, quality, sfx, music, voice, vib, sens, auto, res, eco } = save; save = { ...def(), assist, quality, sfx, music, voice, vib, sens, auto, res, eco }; store() }
 export const UPS: Record<UpKey, { name: string; desc: string[]; cost: number[] }> = {

@@ -87,7 +87,7 @@ export class Land {
     this.trees = this.mesh('trees', tp, ti, tc, tu, this.tree)
     const T = (k: string) => mats.t(k, 1, false), m = this.mat, tx = (n: string, sm: string) => m.setTexture(sm, T(n)); tx('valley_c', 'uBase'); tx('valley_n', 'uNor'); tx('rock_c', 'uRock'); tx('rock_n', 'uRockN'); tx('leaf_c', 'uLeaf'); tx('leaf_n', 'uLeafN'); for (const k of ['valley_c', 'valley_n']) { const t = T(k); t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE } const t = T('tree'); t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE; this.tree.setTexture('uTree', t)
   }
-  private mesh(name: string, P: Float32Array, I: Uint32Array, C: Float32Array | null, U: Float32Array | null, mat: ShaderMaterial) { const m = new Mesh(name, this.scene), vd = new VertexData(); vd.positions = P; vd.indices = I; if (C) vd.colors = C; if (U) vd.uvs = U; vd.applyToMesh(m); m.material = mat; m.parent = this.root; m.isPickable = false; m.hasVertexAlpha = false; m.doNotSyncBoundingInfo = false; return m }
+  private mesh(name: string, P: Float32Array, I: Uint32Array, C: Float32Array | null, U: Float32Array | null, mat: ShaderMaterial) { const m = new Mesh(name, this.scene), vd = new VertexData(); vd.positions = P; vd.indices = I; if (C) vd.colors = C; if (U) vd.uvs = U; vd.applyToMesh(m); m.material = mat; m.parent = this.root; m.isPickable = false; m.hasVertexAlpha = false; m.computeWorldMatrix(true); m.freezeWorldMatrix(); m.doNotSyncBoundingInfo = true; return m }
   /** 一條往下掉的水：上緣中心、下緣中心、寬度。座標是山谷裡的位置 */
   /** 潰壩：一大片水順著壩面往下灌。先藏著，front() 給水頭走到哪裡（z） */
   burst(z0: number, z1: number, w: number, foam: Texture) {
@@ -106,7 +106,14 @@ export class Land {
   update(cam: Vector3, env: Env, sea: Ocean, t: number, level: number) {
     this.wet.set(level, env.w.rain, 0, 0); this.put(this.mat, cam, env, sea, t); this.mat.setVector4('uWet', this.wet); this.put(this.tree, cam, env, sea, t); for (const f of this.falls) if (f.m.isEnabled()) { this.put(f.s, cam, env, sea, t); f.s.setVector3('uMud', env.scatter) }
   }
-  private put(m: ShaderMaterial, cam: Vector3, env: Env, sea: Ocean, t: number) { m.setVector4('uO', this.o4); m.setFloat('uT', t); m.setVector3('uCam', cam); m.setVector3('uSunDir', env.sunDir); m.setVector3('uSunCol', env.sunCol); m.setVector3('uAmb', env.amb); m.setVector4('uFlash', env.flash); m.setFloat('uFog', env.fog); m.setVector4('uTone', env.tone); m.setTexture('uEnv', env.cube ?? env.blank); m.setVector4('uSpotP', sea.spotP); m.setVector4('uSpotD', sea.spotD); m.setVector3('uSpotC', sea.spotC); m.setVector4('uHeli', sea.heliShadow); m.setArray4('uLP', sea.lp); m.setArray3('uLC', sea.lc); m.setFloat('uNL', sea.nl) }
+  // Babylon 的向量、陣列保留參照。原地更新的參數每個材質只綁一次。
+  private bound = new WeakSet<ShaderMaterial>()
+  private put(m: ShaderMaterial, cam: Vector3, env: Env, sea: Ocean, t: number) {
+    m.setFloat('uT', t); m.setVector3('uCam', cam); m.setFloat('uFog', env.fog); m.setTexture('uEnv', env.cube ?? env.blank); m.setFloat('uNL', sea.nl)
+    if (this.bound.has(m)) return
+    this.bound.add(m)
+    m.setVector4('uO', this.o4); m.setVector3('uSunDir', env.sunDir); m.setVector3('uSunCol', env.sunCol); m.setVector3('uAmb', env.amb); m.setVector4('uFlash', env.flash); m.setVector4('uTone', env.tone); m.setVector4('uSpotP', sea.spotP); m.setVector4('uSpotD', sea.spotD); m.setVector3('uSpotC', sea.spotC); m.setVector4('uHeli', sea.heliShadow); m.setArray4('uLP', sea.lp); m.setArray3('uLC', sea.lc)
+  }
 }
 /** 陽光方位：山谷的光影是照這個角度烘的 */
 export const VALLEY_ROT = 140 * DEG + 0.6

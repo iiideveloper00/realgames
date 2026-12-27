@@ -1,0 +1,36 @@
+{
+  "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 300,
+  "do": [
+    ["js", "(async()=>{window.waitForM12=async(test,label)=>{const end=performance.now()+30000;while(!test()){if(performance.now()>end)throw Error(label+'逾時');await new Promise(r=>setTimeout(r,100))}return label};await window.waitForM12(()=>window.__ready,'載入');const G=window.__game,M=G.missions()[11];if(M.id!=='m12')throw Error('關卡順序變更');await G.play(M);G.hud.les.again();return M.name})()"],
+    ["wait", 2500],
+    ["shot", "入谷指引"],
+
+    ["js", "(()=>{const G=window.__game,p=G.goalNow.clone();p.y+=17;p.z+=3;G.place(p,Math.PI);G.setView('hoist');return G.goalText})()"],
+    ["wait", 2500],
+    ["shot", "校舍放索"],
+
+    ["js", "(async()=>{const G=window.__game;for(const v of G.victims){v.state='aboard';G.take(v.name)}G.checkpoint(1);await G.play(G.mission,1);G.hud.les.again();const W=G.wall,p=W.tgt.clone();p.x+=3*W.nx;p.z+=3*W.nz;p.y+=0.6;G.place(p,W.yaw);return window.waitForM12(()=>W.cap,'貼壁')})()"],
+    ["wait", 2500],
+    ["shot", "岩棚貼壁"],
+
+    ["js", "(async()=>{const G=window.__game;for(const q of G.wall.people)G.take(q.name);G.checkpoint(2);await G.play(G.mission,2);G.hud.les.again();const p=G.valley.bridgeAt.clone();p.y+=12;G.place(p,Math.PI/2);return G.goalText})()"],
+    ["wait", 2500],
+    ["shot", "紅橋降落"],
+
+    ["js", "(()=>{const G=window.__game,p=G.valley.bridgeAt.clone(),L=G.hud.les;L.gave.add(L.key('ldown'));p.y+=1.98;G.place(p,Math.PI/2);return window.waitForM12(()=>G.goalText==='停穩別動','橋上停穩')})()"],
+    ["wait", 2100],
+    ["shot", "橋上接人"],
+
+    ["js", "(()=>{const G=window.__game;return window.waitForM12(()=>G.aboard===7&&G.goalText==='起飛','全員登機')})()"],
+    ["wait", 2300],
+    ["shot", "紅橋起飛"],
+
+    ["js", "(async()=>{const G=window.__game,L=G.hud.les,p=G.valley.bridgeAt.clone();L.gave.add(L.key('lup'));p.y+=16;G.place(p,Math.PI/2);await window.waitForM12(()=>G.goalText==='回家','返航');const c=G.valley.camp.clone();c.y+=17;c.z-=32;G.place(c,0);return G.goalText})()"],
+    ["wait", 2500],
+    ["shot", "營地進場"],
+
+    ["js", "(()=>{const G=window.__game,p=G.valley.camp.clone();p.y+=2.04;G.place(p,0);return window.waitForM12(()=>G.mode==='result','任務結算')})()"],
+    ["wait", 2500],
+    ["shot", "救援結算"]
+  ]
+}

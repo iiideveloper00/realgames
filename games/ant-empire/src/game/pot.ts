@@ -20,7 +20,7 @@ import type { Game, Run } from './game'
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = V(1, 1, 1), _p = V()
 /** 三片花瓣在水面上的位置 */
 const SEAT = [120, 146, 172], HR = 34, HN = 22
-export interface PotSnap { raft: number; honey: number; best: number; hits: number; herd: number[]; wilt: number[]; out: number; eaten: number; wave: number; pending?: number[]; active?: ReturnType<Ladies['snap']>; wait?: number; pad?: number; /** 這一段採蜜從第幾份算起 */ mark?: number; /** 第二個巢挖好了 */ nest2?: boolean; motes?: number }
+export interface PotSnap { raft: number; honey: number; best: number; hits: number; herd: number[]; positions?: ReturnType<Herd['positions']>; slowRelease?: boolean; wilt: number[]; out: number; eaten: number; wave: number; retryWave?: boolean; pending?: number[]; active?: ReturnType<Ladies['snap']>; wait?: number; pad?: number; /** 這一段採蜜從第幾份算起 */ mark?: number; /** 第二個巢挖好了 */ nest2?: boolean; motes?: number }
 export class Pot {
   herd: Herd; ladies: Ladies; rain: Showers; flight: Flight; /** 浮橋上有幾片花瓣 */ raft = 0; /** 瓢蟲第幾波 */ wave = 0; /** 第二個巢挖好了（這一局） */ founded = false; /** 地形改過，換局要重建 */ dirty = false; /** 關卡開始時的蜜露數，算新葉子上收了多少 */ mark = 0
   private seat: { t: number; x: number; z: number; a: number }[] = []; private im!: THREE.InstancedMesh; private heap!: THREE.Mesh; private hk = -1; private undo: (() => void) | null = null; private waves: number[] = []; private waveT = 0; private pad = 1; private joltT = 9; private tradeT = 6; private ladyT = 120; private wetT = 90; private job: Promise<void> | null = null; private free = false; private beatT = 0; private beatHeld = false
@@ -39,7 +39,7 @@ export class Pot {
     })())
   }
   // ---- 開場與收場 ----
-  clear() { this.beatHeld = false; this.undo?.(); this.undo = null; this.raft = 0; this.seat = []; this.waves = []; this.wave = 0; this.mark = 0; this.free = this.founded = false; this.herd.clear(); this.ladies.clear(); this.rain.clear(); this.flight.stop(); this.herd.hide(); if (this.im) this.im.visible = this.heap.visible = false; this.hk = -1; U.uJolt.value.set(0, 0, 0, 0) }
+  clear() { this.retryWave = false; this.beatHeld = false; this.undo?.(); this.undo = null; this.raft = 0; this.seat = []; this.waves = []; this.wave = 0; this.mark = 0; this.free = this.founded = false; this.herd.clear(); this.ladies.clear(); this.rain.clear(); this.flight.stop(); this.herd.hide(); if (this.im) this.im.visible = this.heap.visible = false; this.hk = -1; U.uJolt.value.set(0, 0, 0, 0) }
   /** 直接擺好浮橋（第二關以後） */
   build(n = 3) { for (let i = this.raft; i < n; i++) this.seat.push({ t: 1, x: SEAT[i], z: B.dock.z, a: 0 }); this.raft = n; if (n >= 3) this.join() }
   private join() { if (this.undo) return; this.undo = raiseBridge(B.dock.x, B.dock.z, B.far.x, B.far.z, 1.5); clearFlow(); askFlow(6) }
@@ -50,7 +50,8 @@ export class Pot {
   /** 自由覓食與每日遠征：能做的事都打開 */
   open(lv: number, free: boolean) { this.free = free; this.build(3); this.herd.put(this.herd.fresh(), lv >= 2 ? 9 : 7); this.ladyT = 70 + Math.random() * 60; this.wetT = 60 + Math.random() * 60; this.tradeT = 3 }
   // ---- 瓢蟲 ----
-  raid(pad: number, waves: number[], wait = 5) { this.pad = pad; this.waves = [...waves]; this.wave = 0; this.waveT = wait }
+  retryWave = false
+  raid(pad: number, waves: number[], wait = 5) { this.retryWave = false; this.pad = pad; this.waves = [...waves]; this.wave = 0; this.waveT = wait }
   get raidPad() {
     const current = this.ladies.first()
     if (current) return current.pad
@@ -82,8 +83,19 @@ export class Pot {
   /** 對岸的巢把東西放在門口，路通了就有螞蟻搬回家 */
   private trade(dt: number) { if ((this.tradeT -= dt) > 0) return; this.tradeT = this.road ? 6 : 16; const F = this.g.food; let n = 0; for (const i of F.items) if (!i.def.big && !i.holder && hyp(i.c.x - B.nest2.x, i.c.z - B.nest2.z) < 46) n++; if (n > 4) return; const a = Math.random() * 6.28, r = 15 + Math.random() * 14; F.add(Math.random() < 0.55 ? 'seed' : 'crumb', B.nest2.x + Math.cos(a) * r, B.nest2.z + Math.sin(a) * r) }
   // ---- 大按鈕 ----
-  press() { if (!this.on) return false; if (this.flight.st !== 'off') { this.flight.press(); return true } if (this.dance) { this.beatHeld = true; this.g.rhythm.press(); return true } if (this.g.player.grip || this.g.player.carry) return false; return this.herd.press() }
-  icon(): string { if (!this.on) return ''; const f = this.flight.st; if (f === 'walk') return this.flight.top ? 'wing' : 'jaw'; if (f === 'fly' || f === 'shed') return 'wing'; if (f !== 'off') return 'dig'; if (this.dance) return 'heave'; if (this.herd.carrying) return this.herd.under(this.g.player.b.c, 4) >= 0 ? 'put' : 'jaw'; return this.herd.cur || this.herd.ripe() ? 'stroke' : '' }
+  endPress(cancelled: boolean, quick: boolean) {
+    const beat = this.beatHeld
+    this.beatHeld = false
+    if (cancelled) this.herd.cancelStroke()
+    else if (this.on && !beat && !this.dance && this.flight.st === 'off') {
+      // 按下和放開都在兩格之間時，採蜜也要逐次判斷，不受咬合冷卻限制。
+      if (quick && this.herd.ripe()) { this.g.coach.miss(); return true }
+      this.herd.releaseStroke()
+    }
+    return false
+  }
+  press() { if (!this.on) return false; if (this.flight.st !== 'off') { this.flight.press(); return true } if (this.dance) { this.beatHeld = this.g.input.hold || this.g.input.helpHold; this.g.rhythm.press(); return true } if (this.g.player.grip || this.g.player.carry) return false; return this.herd.press() }
+  icon(): string { if (!this.on) return ''; const f = this.flight.st; if (f === 'walk') return this.flight.top ? 'wing' : 'jaw'; if (f === 'fly' || f === 'shed') return 'wing'; if (f !== 'off') return 'dig'; if (this.dance) return 'heave'; if (this.herd.carrying) { const k = this.herd.under(this.g.player.b.c, 4); return k >= 0 && this.herd.fits(k) ? 'put' : 'jaw' } return this.herd.cur || this.herd.ripe() ? 'stroke' : '' }
   // ---- 每格 ----
   update(dt: number, idle: boolean) {
     if (!this.on || !this.im) return; const g = this.g, hold = !idle && (g.input.hold || g.input.helpHold) && g.input.enabled, T = g.engine.time; this.ladies.update(dt)
@@ -108,7 +120,6 @@ export class Pot {
   }
   // ---- 存檔 ----
   snap(): PotSnap {
-    const falling = this.ladies.list.filter(l => l.st === 'fall').length
-    const h = this.herd; return { raft: this.raft, honey: h.honey, best: h.best, hits: this.rain.hits, herd: [0, 1, 2].map((k) => h.list.filter((a) => !a.gone && (a.pad === k || (a.pad < 0 && k === 0))).length), wilt: h.wilt.map((w) => Math.round(w * 100) / 100), out: this.ladies.out + falling, eaten: this.ladies.eaten, wave: this.wave, active: this.ladies.snap(), pending: [...this.waves], wait: Math.max(0, this.waveT), pad: this.pad, mark: this.mark, nest2: this.founded, motes: this.flight.got } }
-  restore(s: PotSnap) { const h = this.herd; for (let i = this.raft; i < s.raft; i++) this.seat.push({ t: 1, x: SEAT[i], z: B.dock.z, a: 0 }); this.raft = s.raft; if (s.raft >= 3) this.join(); h.list = []; s.herd.forEach((n, k) => h.put(k, n)); h.wilt = [...s.wilt]; h.honey = s.honey; this.mark = s.mark ?? 0; h.best = s.best; this.rain.hits = s.hits; this.ladies.out = s.out; this.ladies.eaten = s.eaten; this.ladies.restore(s.active ?? []); this.waves = s.pending?.slice() ?? this.waves.slice(s.wave); this.waveT = s.wait ?? this.waveT; this.pad = s.pad ?? this.pad; this.wave = s.wave; if (s.nest2) { this.g.onFounded(); this.flight.got = s.motes ?? 0 } }
+    const h = this.herd; return { raft: this.raft, honey: h.honey, positions: h.positions(), slowRelease: h.slowRelease, best: h.best, hits: this.rain.hits, herd: [0, 1, 2].map((k) => h.list.filter((a) => !a.gone && (a.pad === k || (a.pad < 0 && k === 0))).length), wilt: h.wilt.map((w) => Math.round(w * 100) / 100), out: this.ladies.out, eaten: this.ladies.eaten, wave: this.wave, retryWave: this.retryWave, active: this.ladies.snap(), pending: [...this.waves], wait: Math.max(0, this.waveT), pad: this.pad, mark: this.mark, nest2: this.founded, motes: this.flight.got } }
+  restore(s: PotSnap) { const h = this.herd; for (let i = this.raft; i < s.raft; i++) this.seat.push({ t: 1, x: SEAT[i], z: B.dock.z, a: 0 }); this.raft = s.raft; if (s.raft >= 3) this.join(); h.list = []; h.slowRelease = s.slowRelease ?? false; if (s.positions) h.restore(s.positions); else s.herd.forEach((n, k) => h.put(k, n)); h.wilt = [...s.wilt]; h.honey = s.honey; this.mark = s.mark ?? 0; h.best = s.best; this.rain.hits = s.hits; this.ladies.out = s.out; this.ladies.eaten = s.eaten; this.ladies.restore(s.active ?? []); this.waves = s.pending?.slice() ?? this.waves.slice(s.wave); this.waveT = s.wait ?? this.waveT; this.pad = s.pad ?? this.pad; this.wave = s.wave; this.retryWave = !!s.retryWave; if (s.nest2) { this.g.onFounded(); this.flight.got = s.motes ?? 0 } }
 }

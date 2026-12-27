@@ -14,6 +14,7 @@ export class Ring {
   on = false; t = 0; /** 圈心 */ c = new THREE.Vector3(); /** 光柱現在的位置（腳下那一點） */ core = new THREE.Vector3(); side = 1; a = 0; r = 11
   /** 圈子蓋住光柱的程度、爬升率、一起轉的鷹有幾隻 */ str = 0; up = 0; kettle = 0; /** 鏡頭朝哪個方向看 */ yaw = 0; q: Thermal | null = null
   private cool = 0; private acc = 0; private wait = 0; private ang = 9; private still = 0; private n = 0; /** 剛甩出去：手指還按著收翅，先不要往下衝 */ hold = false
+  get entering() { return this.acc > 0 }
   reset() { this.on = false; this.t = this.str = this.up = this.kettle = this.cool = this.acc = this.wait = this.still = this.n = 0; this.hold = false; this.q = null }
   /** 這個高度的熱氣柱中心：被風吹斜，光柱在裡面慢慢繞 */
   place(q: Thermal, y: number, t: number, wander: number) { const l = (y - 120) * .1; return this.core.set(q.x + l + Math.sin(t * .23) * wander + Math.sin(t * .61 + 2) * wander * .35, y, q.z + l * .16 + Math.cos(t * .19 + 1) * wander) }

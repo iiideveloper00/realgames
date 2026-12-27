@@ -134,7 +134,7 @@ F[m] = map_coordinates(gaussian_filter(H, 6), [FZ[m] + S / 2, FX[m] + S / 2], or
 lo, hi = min(H.min(), F.min()) - 1, max(H.max(), F.max()) + 1
 q = lambda a: np.round((a - lo) / (hi - lo) * 65535).astype("<u2")
 ilo, ihi = H.min() - .5, H.max() + .5
-np.round((H - ilo) / (ihi - ilo) * 65535).astype("<u2").tofile(DATA / "height.bin"); q(F).tofile(DATA / "far.bin")
+hq = np.round((H - ilo) / (ihi - ilo) * 65535).astype(np.int64); hd = (np.diff(np.diff(hq, axis=1, prepend=0), axis=0, prepend=0) & 65535).astype("<u2").tobytes(); (DATA / "height1.bin").write_bytes(hd[0::2] + hd[1::2]); q(F).tofile(DATA / "far.bin")   # 高度：二維差分、高低位元組分開放
 
 # 法線（加 1 m 以下看不到的細節）與環境遮蔽
 gz, gx = np.gradient(H); AO = np.clip(1 + (H - gaussian_filter(H, 3)) * .28 + (H - gaussian_filter(H, 14)) * .035, .45, 1)

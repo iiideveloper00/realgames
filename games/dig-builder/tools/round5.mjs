@@ -1,7 +1,7 @@
 // Codex 第五輪：存檔不被舊分頁蓋掉、測試入口碰不到正式存檔、貼圖逾時、暫停放開按鈕、港口鏡頭與橋墩、雙搖桿打樁、
 // 停格時不換階段、獎勵和續玩點同步、沒學會不代倒、一直做錯有出口（不記成學會）、跨午夜、航線亮度。
-// node tools/round5.mjs [save|tabs|test|hung|dump|cam|pier|piler|freeze|frame|pay|scoop|wrong|sail|day|route|exit]；exit 用 M=1,2 分批
-import { open, wait } from './lib.mjs'; const part = process.argv[2] ?? 'all', on = k => part === 'all' || part.split(',').includes(k), OLD = 'dig-builder-1', KEY = 'dig-builder-2', TEST = 'dig-builder-test';
+// node tools/round5.mjs [save|tabs|test|hung|dump|cam|pier|piler|freeze|frame|pay|scoop|wrong|sail|day|route|layout|exit]；exit 用 M=1,2 分批
+import { open, wait } from './lib.mjs'; const part = process.argv[2] ?? 'all', on = k => part === 'all' || part.split(',').includes(k), OLD = 'dig-builder-1', KEY = 'dig-builder-3', TEST = 'dig-builder-test';
 const base = { v: 1, done: 24, stars: Array(24).fill(2), money: 90000, up: {}, cp: null, seen: [] }, sv = (o = {}, k = OLD) => `if(!localStorage.getItem('${k}')&&!localStorage.getItem('seeded')){localStorage.setItem('seeded','1');localStorage.setItem('${k}',${JSON.stringify(JSON.stringify({ ...base, ...o }))})}`;
 let bad = 0; const ok = (n, v, x = '') => { if (!v) bad++; console.log(v ? 'PASS' : 'FAIL', n, typeof x === 'string' ? x : JSON.stringify(x)); };
 const errs = []; let g, p, T, S; const boot = async (o = {}) => { g = await open({ dpr: 1, w: 740, h: 360, q: sv(), ...o }); p = g.p; T = p.touchscreen; S = (f, ...a) => p.evaluate(f, ...a); }; const shut = async () => { errs.push(...g.errs); await g.close(); };
@@ -19,12 +19,55 @@ if (on('tabs')) {   // 兩個新版分頁：睡著的那個收不到通知，醒
   if (!on('save')) { await boot({ q: sv({ done: 3, money: 1234 }) }); await wait(600); await tap(...(await box('.menu .go'))); await wait(3500); await S(() => window.dispatchEvent(new Event('pagehide'))); } const r = await S(k => { const q = JSON.parse(localStorage.getItem(k)), n = +localStorage.getItem(k + ':n'); q.money = 777777; localStorage.setItem(k, JSON.stringify(q)); localStorage.setItem(k + ':n', String(n + 1)); window.dispatchEvent(new Event('pagehide')); return [n, JSON.parse(localStorage.getItem(k)).money, localStorage.getItem(k + ':n')]; }, KEY); ok('別的分頁存過之後，這一頁寫不進去', r[1] === 777777 && r[0] > 0, r); await p.reload(); await until(() => !!window.__game, 40000); await wait(700); await tap(...(await box('.menu .go'))); await wait(3500); await S(() => window.dispatchEvent(new Event('pagehide'))); const m = (await J(KEY)).money; ok('重新載入後接著新的那份，而且又可以存', m === 777777 && (await S(k => +localStorage.getItem(k + ':n'), KEY)) > r[2], [m, r[2]]);
 }
 if (on('test')) {   // 跳關、機器人、直接改 game 都碰不到正式存檔
-  if (!g) { await boot({ q: sv({ done: 3, money: 1234 }) }); await wait(600); await tap(...(await box('.menu .go'))); await wait(3500); await S(() => window.dispatchEvent(new Event('pagehide'))); } const k0 = await S(() => __game.key), a = await S(k => localStorage.getItem(k), KEY); await S(async () => { __game.game.save.money = 5; await __game.goto(9); __game.game.auto = () => { }; await new Promise(r => setTimeout(r, 1500)); __game.game.auto = null; __game.game.flush(); __game.town('house'); __game.build(['house']); __game.game.flush(); }); const b = await S(k => localStorage.getItem(k), KEY), t = await J(TEST); ok('一開始寫的是正式存檔', k0 === KEY, k0); ok('測試入口動過之後，正式存檔一個字都沒變', a === b && a.length > 50, a.length); ok('測試的進度寫在另一格', t?.money === 5 && (await S(() => __game.key)) === TEST, [t?.money, t?.done]); await p.reload(); await until(() => !!window.__game, 40000); await wait(500); ok('這個分頁重開還是測試存檔', (await S(() => __game.key)) === TEST && (await S(() => __game.game.save.money)) === 5); await shut(); g = null;
+  if (!g) { await boot({ q: sv({ done: 3, money: 1234 }) }); await wait(600); await tap(...(await box('.menu .go'))); await wait(3500); await S(() => window.dispatchEvent(new Event('pagehide'))); } const k0 = await S(() => __game.key), a = await S(k => localStorage.getItem(k), KEY); await S(async () => { __game.game.save.money = 5; await __game.goto(9); __game.game.auto = () => { }; await new Promise(r => setTimeout(r, 1500)); __game.game.auto = null; __game.game.flush(); __game.town('house'); __game.build(['house']); __game.game.flush(); }); const b = await S(k => localStorage.getItem(k), KEY), t = await J(TEST); ok('一開始寫的是正式存檔', k0 === KEY, k0); ok('測試入口動過之後，正式存檔一個字都沒變', a === b && a.length > 50, a.length); ok('測試的進度寫在另一格', t?.money === 5 && (await S(() => __game.key)) === TEST, [t?.money, t?.done]); await p.reload(); await until(() => !!window.__game, 40000); await wait(500); ok('正常網址重開回到正式進度', (await S(() => __game.key)) === KEY && (await J(KEY)).money === JSON.parse(a).money); await shut(); g = null;
 } else if (g) { await shut(); g = null; }
 if (on('hung')) {   // 解碼器下載到一半沒下文：不能永遠停在載入畫面
   const t0 = Date.now(); g = null; const { default: pp } = await import('puppeteer-core'); void pp; const q = open({ dpr: 1, w: 740, h: 360, q: sv(), pre: async p => { await p.setRequestInterception(true); p.on('request', r => { if (/basis_transcoder/.test(r.url())) return; r.continue().catch(() => { }); }); } }); g = await q; p = g.p; S = (f, ...a) => p.evaluate(f, ...a); let end = ''; while (Date.now() - t0 < 110000 && !end) { end = await S(() => (window.__game ? 'game' : [...document.querySelectorAll('h1')].some(h => h.textContent === '載入失敗') ? 'retry' : '')); await wait(500); } const s = ((Date.now() - t0) / 1000).toFixed(0); await g.shot('r5x_hung'); ok('解碼器卡住：會停止等待，給重試鈕', end === 'retry' && +s < 60, `${end || '一直在等'} ${s}s`); g.errs.length = 0; await shut();
 }
 if (part !== 'all' ? !/^(save|tabs|test|hung|,)+$/.test(part) : true) { await boot(); await until(() => __game.game.state === 'title', 9000); await S(() => __game.game.snd.start()); }
+if (on('layout')) {
+  // 只讀真實版面與手指狀態，透過瀏覽器觸控命中，不能直接呼叫按鈕事件。
+  for (const [width, inset] of [[568,0],[522,24]]) {
+    await p.setViewport({width,height:320,deviceScaleFactor:2,isMobile:true,hasTouch:true,isLandscape:true});
+    await S(n=>{
+      if(n) for(const k of ['--sr','--sb']) document.documentElement.style.setProperty(k,n+'px');
+      window.dispatchEvent(new Event('resize'));
+    },inset);
+    await S(async()=>{const g=__game.game;g.save.done=24;g.save.seen=[];await g.begin(25,false,true);});
+    await until(()=>document.querySelector('#ui.big .acts .hot') && !__game.game.hud.hp[2],20000);
+    const light=await S(inset=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      const [x,y]=__game.game.hud.hp;
+      const hit=document.elementFromPoint(x,y)?.closest('button');
+      const inside=r=>r.width>0 && r.left>=0 && r.top>=0 && r.right<=innerWidth-inset && r.bottom<=innerHeight-inset;
+      return {x,y,ok:hit?.dataset.a==='pour' && !!document.querySelector('#ui.big') &&
+        ['.hand:not(.hid)','.ring:not(.hid)','.acts .hot'].every(s=>inside(rect(s)))};
+    },inset);
+    ok('放大手勢完整且指尖命中 '+width,light.ok,light);
+    const finger=await T.touchStart(light.x,light.y);
+    const down=await until(()=>__game.game.hud.hp[2]===1,900,15);
+    const up=await until(()=>__game.game.hud.hp[2]===0,2500,15);
+    await finger.end();
+    ok('照手勢抬手點亮 '+width,down && up && await until(()=>!__game.game.harbor.lighting,1200));
+    await S(()=>__game.game.setReal(true)); await go(12);
+    await until(()=>__game.game.town.busyTrip,6000);
+    ok('卡車箭頭避開機具 '+width,await S(()=>{
+      const a=document.querySelector('.tag:not(.hid)>svg')?.getBoundingClientRect();
+      const buttons=[...document.querySelectorAll('.mach button')];
+      return a && !document.querySelector('#ui.dual') && buttons.length===3 && buttons.every(b=>{
+        const r=b.getBoundingClientRect();
+        return a.right<=r.left || a.left>=r.right || a.bottom<=r.top || a.top>=r.bottom;
+      });
+    }));
+    await tap(...await box('[data-a="m:excavator"]'));
+    await until(()=>__game.game.pd==='b:real',35000);
+    const [x,y]=await S(()=>__game.game.hud.hp.slice(0,2));
+    ok('簡易模式示範命中 '+width,await S((x,y)=>document.elementFromPoint(x,y)?.closest('button')?.dataset.a==='real',x,y));
+    await tap(x,y); ok('真的切回簡易模式 '+width,await until(()=>!__game.game.real,1000));
+  }
+  await S(()=>{for(const k of ['--sr','--sb']) document.documentElement.style.removeProperty(k);});
+  await p.setViewport({width:740,height:360,deviceScaleFactor:1,isMobile:true,hasTouch:true,isLandscape:true});
+}
 const K = (...a) => a.map(q => 'k:' + q);
 
 if (on('dump')) {   // 第 2 關：按著倒土時暫停，回來車斗不能一直翹著
@@ -79,4 +122,4 @@ if (on('frame')) {   // 真的放進同源框架：載入中就先送暫停
   await F('w => w.__game.game.pause()'); await wait(200); await q.evaluate(() => window.hold(true)); await wait(200); await q.evaluate(() => window.hold(false)); await wait(400); ok('自己按的暫停，外層關上也不會被解除', (await F('w => w.__game.game.state')) === 'pause'); await F('w => w.__game.game.ui("back", true)'); await wait(300);
   await q.setViewport({ width: 360, height: 786, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await q.evaluate(() => window.hold(true)); await wait(600); await q.evaluate(() => window.hold(false)); await q.setViewport({ width: 786, height: 360, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); await wait(500); ok('轉直再轉橫：不留下多的暫停頁', (await F('w => w.__game.game.state')) === 'play', await F('w => w.__game.game.state')); await q.close();
 }
-console.log(bad ? 'FAILED ' + bad : 'ALL PASS'); if (g) { try { await shut(); } catch { } } console.log([...new Set(errs)].filter(e => !/404/.test(e)).slice(0, 5).join('\n')); process.exit(0);
+console.log(bad ? 'FAILED ' + bad : 'ALL PASS'); if (g) { try { await shut(); } catch { } } console.log([...new Set(errs)].filter(e => !/404/.test(e)).slice(0, 5).join('\n')); process.exit(bad ? 1 : 0);

@@ -41,12 +41,11 @@ test('安全區和臨界高度：按鍵不重疊、放大的動畫邊緣能點�
       const hud = Object.create(Hud.prototype); hud.boxes = () => boxes
       const [pause] = boxes, act = boxes.at(-2)!, l = layout()
       assert.ok(act[2] + 8 <= pause[0] || act[1] >= pause[3] + 8)
-      if (w > 730 && h > 350) {
-        const upgradesBottom = l.top + 74 + (l.twoColumns ? 2*56 + 6 : 4*56 + 3*9)
-        assert.ok(upgradesBottom + 8 <= h - l.bottom - 60)
-      }
+      const narrow = w <= 730 || h <= 350
+      const upgradesBottom = l.top + (narrow ? 61 : 74) + (l.twoColumns ? 2*56 + (narrow ? 4 : 6) : 4*56 + 3*9)
+      assert.ok(upgradesBottom + 8 <= h - l.bottom - 62)
       for (let j = 0; j < 60; j++) {
-        const pins = Array.from({length: 7}, (_,i) => ({ x: j * 17 % w, y: j * 23 % h, k:i ? 1 : 1.45 })) as Pin[]
+        const pins = Array.from({length: 7}, (_,i) => ({ x: j * 17 % w, y: j * 23 % h, main:i === 0, k:i ? 1 : 1.45 })) as Pin[]
         spread(pins,w,h,boxes); hud.shown = pins
         for (const p of pins) for (const dx of [-28,27]) for (const dy of [-28,27]) {
           const x = p.x + dx, y = p.y + dy
@@ -55,7 +54,7 @@ test('安全區和臨界高度：按鍵不重疊、放大的動畫邊緣能點�
           assert.equal(hud.pick(x,y), p)
         }
         const q = pins[0]
-        for (const dy of [30, 17*1.45+8, (17*1.25+9)*1.45]) assert.equal(hud.pick(q.x,q.y-dy),q)
+        for (const dy of [30, 17*1.45+8, (17*1.25+9)*1.45, 35*1.45+8]) assert.equal(hud.pick(q.x,q.y-dy),q)
       }
       for (const v of [[0,120],[0,-120],[130,0],[-130,0]]) {
         // 民宿的拋管／拉繩各只有一顆動作鍵。轉頭則要容得下同時開門、摸門把。
@@ -199,7 +198,9 @@ test('抵達後按？重看，仍會完成駕駛收尾', async () => {
   input.mx = 1; ticks(16); input.mx = 0
   ticks(300); assert.ok(d.x >= d.len - 2 && !d.done)
   input.fire('act'); ticks(20); assert.ok(c.knows('hn') && !d.done)
-  input.my = 1; ticks(10); input.my = 0
+  const before = d.t
+  input.my = 1; ticks(7); assert.equal(d.t,before); assert.equal(a.dv,0)
+  ticks(3); input.my = 0
   for (let j = 0; !d.done && j < 100; j++) ticks(1)
   assert.ok(d.done && !d.end)
   c.again(); ticks(40); assert.ok(a.complete)

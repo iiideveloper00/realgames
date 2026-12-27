@@ -1,4 +1,6 @@
+import type { Hand } from './hand'
 import * as THREE from 'three'
+import { SOFT_LIMIT, SOFT_RING } from '../game/input'
 import { clamp } from '../core/g'
 const I = (d: string, extra = '') => `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">${d}${extra}</svg>`
 /** 圖示全部手繪 */
@@ -35,24 +37,26 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T
 /** 載入時先把整套遊玩介面疊在底圖上面畫一遍（1% 不透明，看不見）。向量圖示和陰影第一次出現時，瀏覽器的顯示卡行程要現場編譯，會停 60–250 毫秒；先畫過，開玩和暫停時就不會頓。回傳收掉用的函式 */
 export function prime() {
   const w = document.createElement('div'); w.inert = true; w.style.cssText = 'position:fixed;inset:0;z-index:99;opacity:.01;will-change:opacity;pointer-events:none;contain:strict'
-  const layer = (hand: string, eye: string, icon: string) => { const h = $('#hud').cloneNode(true) as HTMLElement, q = (s: string) => h.querySelector<HTMLElement>(s)!; h.className = 'play'; q('#act .ic').innerHTML = q('#skill .ic').innerHTML = icon; q('#skill .cd').style.setProperty('--p', '.4'); q('#obj').textContent = '暴龍崛起'; q('#obj').className = 'on'; q('#pips').innerHTML = '<i class="on"></i><i></i>'; q('#boss').className = 'on'; q('#boss span').innerHTML = ICON.fish; q('#push').className = 'on'; q('#cap').textContent = q('#toast').textContent = '森林的早晨'; q('#cap').className = q('#toast').className = 'on'; q('#pop').innerHTML = ICON.fin; const hd = $('#hand').cloneNode(true) as HTMLElement; hd.className = hand; hd.style.transform = 'translate(200px,200px)'; h.append(hd); q('#mark .mi').innerHTML = ICON.hid; q('#mark').dataset.i = 'hid'; for (const s of ['#pop', '#mark', '#wind', '#hid', '#stick', '#ffw']) q(s).style.opacity = '1'; q('#eye').style.cssText = 'opacity:1;--v:.6'; q('#eye').className = eye; q('#mark').style.transform = 'translate(300px,150px)'; w.append(h) }
+  const layer = (hand: string, eye: string, icon: string) => { const h = $('#hud').cloneNode(true) as HTMLElement, q = (s: string) => h.querySelector<HTMLElement>(s)!; h.className = 'play'; q('#act .ic').innerHTML = q('#skill .ic').innerHTML = icon; q('#skill .cd').style.setProperty('--p', '.4'); q('#obj').textContent = '暴龍崛起'; q('#obj').className = 'on'; q('#pips').innerHTML = '<i class="on"></i><i></i>'; q('#boss').className = 'on'; q('#boss span').innerHTML = ICON.fish; q('#push').className = 'on'; q('#cap').textContent = q('#toast').textContent = '森林的早晨'; q('#cap').className = q('#toast').className = 'on'; q('#pop').innerHTML = ICON.fin; const hd = $('#hand').cloneNode(true) as HTMLElement; hd.className = hand; hd.style.transform = 'translate(200px,200px)'; h.append(hd); q('#mark .mi').innerHTML = ICON.hid; q('#mark').dataset.mk = 'hid'; for (const s of ['#pop', '#mark', '#wind', '#hid', '#stick', '#ffw']) q(s).style.opacity = '1'; q('#eye').style.cssText = 'opacity:1;--v:.6'; q('#eye').className = eye; q('#mark').style.transform = 'translate(300px,150px)'; w.append(h) }
   layer('tap on', '', ICON.bite + ICON.roar + ICON.dodge); layer('drag on', 'hot', ICON.pounce + ICON.sniff + ICON.crack + ICON.eat); const m = $('#menu').cloneNode(true) as HTMLElement; m.className = 'on'; w.append(m); document.body.append(w); return () => w.remove()
 }
 export class Hud {
-  root = $('#hud'); private hpv = 1; private mk = $('#mark'); private stick = $('#stick'); private toastT = 0; onAct?: () => void; onSkill?: () => void; onPause?: () => void; onTick?: (dt: number) => void; private lastCtx = ''; private lastHot = false; private lastUse = true; private sk = { k: '', r: -1, g: false }; private lf_ = { hp: -1, gr: -1, low: false }; private dg = -1; private pv = -1; private ev = -1; private wd = { on: false, a: 0, bad: false }; private jo = false; private jp = [0, 0, 0, 0]; private mo = ''; private ar = 1e9; private bf = -1; private cd = $('#skill .cd'); private v = new THREE.Vector3(); private capT = 0; private bossOn = false; private upK = 0; private eyeX = 0
+  root = $('#hud'); private hpv = 1; private mk: HTMLElement; private stick: HTMLElement; private toastT = 0; onAct?: () => void; onSkill?: () => void; onPause?: () => void; onTick?: (dt: number) => void; private lastCtx = ''; private lastHot = false; private lastUse = true; private sk = { k: '', r: -1, g: false }; private lf_ = { hp: -1, gr: -1, low: false }; private dg = -1; private pv = -1; private ev = -1; private wd = { on: false, a: 0, bad: false }; private jo = false; private jp = [0, 0, 0, 0]; private mo = ''; private ar = 1e9; private bf = -1; private cd: HTMLElement; private v = new THREE.Vector3(); private capT = 0; private bossOn = false; private upK = 0; private eyeX = 0
   constructor() { this.inset(); addEventListener('resize', () => { this.inset(); this.rest() });
     this.root.innerHTML = `<div id="vig"></div><div id="bars"><i></i><i></i></div>
     <div id="life"><div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/><circle class="gr" cx="50" cy="50" r="42" pathLength="100"/><circle class="hb" cx="50" cy="50" r="34" pathLength="100"/><circle class="hp" cx="50" cy="50" r="34" pathLength="100"/></svg><div class="ic">${ICON.foot}</div></div></div>
-    <div id="obj"></div><div id="pips"></div><div id="push"><i></i><b></b></div><div id="boss"><span></span><div><i></i></div></div><div id="eye">${ICON.eye}<i></i></div><div id="wind">${ICON.arrow}</div><div id="hid">${ICON.hid}</div><div id="mark"><div class="ar"></div><div class="mi"></div></div><div id="cap"></div><div id="toast"></div><div id="pop"></div>
+    <div id="obj"></div><div id="pips"></div><div id="push"><i></i><b></b></div><div id="boss"><span></span><div><i></i></div></div><div id="eye">${ICON.eye}<i></i></div><div id="wind">${ICON.arrow}</div><div id="hid">${ICON.hid}</div><div id="mark" data-mk=""><div class="ar"></div><div class="mi"></div></div><div id="cap"></div><div id="toast"></div><div id="pop"></div>
     <button id="pause" aria-label="暫停">${ICON.pause}</button><button id="skill"><div class="cd"></div><span class="ic"></span></button><button id="act"><span class="ic"></span></button><div id="stick"><i></i><u></u><svg viewBox="0 0 128 128" fill="currentColor"><path d="m64 9 8 10H56ZM64 119l8-10H56ZM9 64l10 8V56ZM119 64l-10 8V56Z"/></svg></div><div id="ffw">${ICON.ffw}</div><div id="fade"></div><div id="card"></div>`
     this.mk = $('#mark'); this.stick = $('#stick'); this.cd = $('#skill .cd'); this.rest()
     const press = (id: string, f: () => void) => { const b = $(id); b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); b.classList.add('dn'); f() }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, () => b.classList.remove('dn')) }
     press('#act', () => this.onAct?.()); press('#skill', () => this.onSkill?.()); $('#pause').addEventListener('click', () => this.onPause?.())
   }
   show(on: boolean) { this.root.classList.toggle('play', on) }
-  cine(on: boolean) { this.root.classList.toggle('cine', on) }
+  private cinematic = false; private stripped = false
+  cine(on: boolean) { this.cinematic = on; this.root.classList.toggle('cine', on) }
   /** 只剩畫面：按鈕先收起來，但不拉黑邊 */
-  bare(on: boolean) { this.root.classList.toggle('bare', on) }
+  get mapHidden() { return this.stripped || this.cinematic || this.carded }
+  bare(on: boolean) { this.stripped = on; this.root.classList.toggle('bare', on) }
   /** 閃避鈕的箭頭往左還是往右 */
   side(left: boolean) { if (left === this.lf) return; this.lf = left; $('#act').classList.toggle('lf', left) } private lf = false
   /** use：現在按下去有用；沒有東西可咬時圖示變暗 */
@@ -60,11 +64,12 @@ export class Hud {
   skill(k: string, label: string, ready: number, glow = false) { const L = this.sk; ready = Math.round(clamp(ready) * 60) / 60; if (L.k === k && L.r === ready && L.g === glow) return; L.k = k; L.r = ready; L.g = glow; const b = $('#skill'); if (b.dataset.k !== k) { b.dataset.k = k; b.querySelector('.ic')!.innerHTML = ICON[k]; b.setAttribute('aria-label', label) } this.cd.style.setProperty('--p', String(1 - clamp(ready))); b.classList.toggle('rdy', ready >= 1); b.classList.toggle('hot', glow) }
   life(hp: number, grow: number) { this.hpv += (hp - this.hpv) * 0.2; const L = this.lf_, h = Math.round(this.hpv * 400), g = Math.round(clamp(grow) * 400), low = hp < 0.36; if (L.hp === h && L.gr === g && L.low === low) return; L.hp = h; L.gr = g; L.low = low; const r = $('#life'); (r.querySelector('.hp') as SVGElement).style.strokeDashoffset = String(100 - this.hpv * 100); (r.querySelector('.gr') as SVGElement).style.strokeDashoffset = String(100 - clamp(grow) * 100); r.classList.toggle('low', hp < 0.36) }
   /** 目標名稱只出現幾秒就淡出；暫停回來會再出現一次 */
-  objective(t: string, keep = !!t) { this.goalT = t; $('#obj').textContent = t; /* 沒有名字、但還有下一站的：數到一半的格子留著 */ if (!keep) $('#pips').innerHTML = ''; this.peek() }
+  objective(t: string, keep = !!t) { this.goalT = t; $('#obj').textContent = t; /* 沒有名字、但還有下一站的：數到一半的格子留著 */ if (!keep) { this.pn = -1; $('#pips').innerHTML = '' } this.peek() }
   private goalT = ''; private objT = 0; private popT = 0; private lastPop = ''
   peek() { this.objT = this.goalT ? 2.6 : 0; $('#obj').classList.toggle('on', !!this.goalT) }
   /** 數量用爪痕、蛋或肉來數 */
-  pips(n: number, need: number, k: 'claw' | 'egg' | 'eat' = 'claw') { const e = $('#pips'), key = `${k}${n}/${need}`; if (e.dataset.k === key && e.innerHTML) return; e.dataset.k = key; e.className = k; e.innerHTML = Array.from({ length: need }, (_, i) => `<i class="${i < n ? 'on' : ''}">${k === 'eat' ? ICON.eat : ''}</i>`).join('') }
+  private pn = -1; private need = -1; private pk = ''
+  pips(n: number, need: number, k: 'claw' | 'egg' | 'eat' = 'claw') { if (n === this.pn && need === this.need && k === this.pk) return; this.pn = n; this.need = need; this.pk = k; const e = $('#pips'); e.className = k; e.innerHTML = Array.from({ length: need }, (_, i) => `<i class="${i < n ? 'on' : ''}">${k === 'eat' ? ICON.eat : ''}</i>`).join('') }
   /** 一眼看懂的圖示：好事橘色、壞事紅色 */
   pop(k: string, cls: 'good' | 'bad' | '' = '') { const e = $('#pop'); if (this.popT > 0.45 && this.lastPop === k + cls) return; this.lastPop = k + cls; e.innerHTML = ICON[k] ?? ''; e.className = cls; void e.offsetWidth; e.classList.add('go'); this.popT = 0.95 }
   /** 風向：箭頭朝著風吹去的方向；紅色代表氣味正飄向獵物 */
@@ -74,8 +79,9 @@ export class Hud {
   push(v: number) { v = Math.round(v * 100) / 100; if (v === this.pv) return; this.pv = v; const e = $('#push'); e.classList.toggle('on', v >= 0); if (v >= 0) e.style.setProperty('--v', String(v)) }
   eye(v: number) { v = Math.round(v * 60) / 60; if (v === this.ev) return; this.ev = v; const e = $('#eye'); e.style.opacity = String(clamp(v * 3)); e.style.setProperty('--v', String(clamp(v))); e.classList.toggle('hot', v >= 1) }
   /** 幼龍躲進蕨叢：畫面邊緣變暗綠、閉眼圖示 */
-  hid(on: boolean) { this.root.classList.toggle('hidn', on) }
-  get inCine() { return $('#hud').classList.contains('cine') }
+  private hidden = false
+  hid(on: boolean) { if (this.hidden === on) return; this.hidden = on; this.root.classList.toggle('hidn', on) }
+  get inCine() { return this.cinematic }
   hush() { this.capT = 0; $('#cap').classList.remove('on') }
   /** 示範必要的操作時不放字幕：畫面上一次只講一件事 */
   caption(t: string, s = 3.6) { if (this.teaching) return; const c = $('#cap'); c.textContent = t; c.classList.add('on'); this.capT = s }
@@ -88,23 +94,69 @@ export class Hud {
   melt(src: HTMLCanvasElement, s = 0.5) { this.mt = performance.now(); const x = this.xf ??= (() => { const c = document.createElement('canvas'); c.id = 'xf'; src.after(c); return c })(); x.width = src.width >> 1; x.height = src.height >> 1; x.getContext('2d')!.drawImage(src, 0, 0, x.width, x.height); x.style.transition = 'none'; x.style.opacity = '1'; clearTimeout(this.xt); requestAnimationFrame(() => requestAnimationFrame(() => { x.style.transition = `opacity ${s}s`; x.style.opacity = '0' })); this.xt = window.setTimeout(() => { x.width = x.height = 1 }, s * 1000 + 400) }
   fade(a: number, s = 0.6) { const f = $('#fade'); f.style.transition = `opacity ${s}s`; f.style.opacity = String(a) }
   /** 左手要繼續按著：搖桿鈕外面亮一圈 */ keep(on: boolean) { if (on !== this.kp) { this.kp = on; this.stick.classList.toggle('keep', on) } } private kp = false
-  /** 潛行：搖桿裡畫一個小圈，推在圈裡就是慢慢走 */ soft(on: boolean) { if (on !== this.sf) { this.sf = on; this.stick.classList.toggle('soft', on) } } private sf = false
+  /** 潛行：搖桿裡畫一個小圈，推在圈裡就是慢慢走 */ soft(on: boolean) { if (on !== this.sf) { this.sf = on; this.jp.fill(0); this.stick.style.setProperty('--soft', SOFT_RING + 'px'); this.stick.classList.toggle('soft', on) } } private sf = false
   /** 結算卡片開著 */ carded = false; card(html: string | null) { this.carded = !!html; const c = $('#card'); c.classList.toggle('on', !!html); document.body.classList.toggle('card', !!html); if (html) c.innerHTML = html }
   /** 正在示範必要的操作 */ teaching = false; private sk_ = ''; /** 過場可以點一下快轉 */ skippable(on: boolean, go = false) { const v = on ? go ? 'on go' : 'on' : ''; if (v !== this.sk_) { this.sk_ = v; $('#ffw').className = v } }
   /** 搖桿圈上的橘色指向：現在該往哪推。a 是相對鏡頭的角度，null 收起 */ point(a: number | null) { if (a === this.pa) return; const e = this.stick.querySelector<HTMLElement>('u')!; if (a === null) e.style.opacity = '0'; else { if (this.pa === null) e.style.opacity = '1'; e.style.transform = `rotate(${-a}rad)` } this.pa = a } private pa: number | null = null
   /** 搖桿沒碰之前待著的位置 */ base: [number, number] = [0, 0]; private rest() { this.base = [this.safe[0] + 112, innerHeight - this.safe[3] - (innerHeight < 381 ? 92 : 102)]; if (!this.jo) { this.jp.fill(0); this.stick.style.transform = `translate(${this.base[0]}px,${this.base[1]}px)`; (this.stick.firstElementChild as HTMLElement).style.transform = '' } }
   /** 卡住時：標記跳動、目標名再出現一次 */
   nudge() { this.peek(); const e = $('#mark'); e.classList.remove('hey'); void e.offsetWidth; e.classList.add('hey') }
-  joy(s: { x: number; y: number; dx: number; dy: number } | null) { if (!!s !== this.jo) { this.jo = !!s; this.stick.classList.toggle('on', !!s); if (!s) this.rest() } if (s && (s.x !== this.jp[0] || s.y !== this.jp[1] || s.dx !== this.jp[2] || s.dy !== this.jp[3])) { this.jp[0] = s.x; this.jp[1] = s.y; this.jp[2] = s.dx; this.jp[3] = s.dy; this.stick.style.transform = `translate(${s.x}px,${s.y}px)`; (this.stick.firstElementChild as HTMLElement).style.transform = `translate(${s.dx * 40}px,${s.dy * 40}px)` } }
+  joy(s: { x: number; y: number; dx: number; dy: number } | null) { if (!!s !== this.jo) { this.jo = !!s; this.stick.classList.toggle('on', !!s); if (!s) this.rest() } if (s && (s.x !== this.jp[0] || s.y !== this.jp[1] || s.dx !== this.jp[2] || s.dy !== this.jp[3])) { this.jp[0] = s.x; this.jp[1] = s.y; this.jp[2] = s.dx; this.jp[3] = s.dy; this.stick.style.transform = `translate(${s.x}px,${s.y}px)`; const scale = this.sf ? Math.min(SOFT_RING / SOFT_LIMIT, 44 / Math.max(0.01, Math.hypot(s.dx, s.dy))) : 40; (this.stick.firstElementChild as HTMLElement).style.transform = `translate(${s.dx * scale}px,${s.dy * scale}px)` } }
+  hand?: Hand
+  private controls?: DOMRect[]
+  private stickBox = new DOMRect()
+  private handBox = new DOMRect()
   /** 目標指示：畫面內指在上方，畫面外貼邊 */
   mark(p: THREE.Vector3 | null, cam: THREE.PerspectiveCamera, dist: number, near: number, self?: number[], icon?: string): boolean {
     if (!p || dist < near) { this.op('0'); this.upK = 0; if (this.eyeX) { this.eyeX = 0; $('#eye').style.transform = '' } return false } const v = this.v.copy(p).project(cam), W = innerWidth, H = innerHeight; let x = v.x, y = v.y; const beh = v.z > 1; if (beh) { x = -x; y = -1 } const off = beh || Math.abs(x) > 0.86 || Math.abs(y) > 0.74; if (off) { const k = Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.70, 1e-3); if (k > 1 || beh) { x /= k; y /= k } }
-    const Z = this.safe; let px = clamp((x * 0.5 + 0.5) * W, Z[0] + 58 /* 左邊緣中間留給入口網站的主頁把手 */, W - Z[1] - 24), py = clamp((-y * 0.5 + 0.5) * H, Z[2] + (icon && !off ? 66 : 22), H - Z[3] - 24), a = off ? Math.atan2(x * W, y * H) : Math.PI; if (px > W - 215) { if (py < 138) py = 138; else if (off && py > H - 165) py = H - 165 }
-    // 目標剛好在主角背後：標記疊在自己身上會像在指自己，收起來，改由地上的箭頭帶路（fx.ts 的 Trail）
+    const Z = this.safe, tx = (x * 0.5 + 0.5) * W, ty = (0.5 - y * 0.5) * H
+    let px = clamp(tx, Z[0] + 58, W - Z[1] - 24), py = clamp(ty, Z[2] + (icon && !off ? 66 : 22), H - Z[3] - 24)
+    let a = off ? Math.atan2(x * W, y * H) : Math.PI
     const m = this.upK ? 34 : 20, hit = !off && !!self && px > self[0] - m && px < self[1] + m && py > self[2] - m - 14 && py < self[3] + m; this.upK = hit ? 1 : 0
-    const ic = icon && !off && !hit ? icon : ''; /* 正上方的眼睛往旁邊讓，不和標記疊在一起 */ const dx = px - W / 2, mv = ic && Math.abs(dx) < 78 && py < 215 ? (dx > 0 ? -1 : 1) * (78 - Math.abs(dx)) : 0; if (Math.abs(mv - this.eyeX) > 3 || !mv && this.eyeX) { this.eyeX = mv; $('#eye').style.transform = mv ? `translateX(${Math.round(mv)}px)` : '' } if (this.mk.dataset.i !== ic) { this.mk.dataset.i = ic; this.mk.querySelector('.mi')!.innerHTML = ic ? ICON[ic] : '' }
-    /* 目標在主角正後方：標記移到頭頂上、箭頭朝上，意思是往前走 */ if (hit) { px = clamp((self![0] + self![1]) / 2, Z[0] + 58, W - Z[1] - 24); py = Math.max(Z[2] + (this.ev > 0 ? H * 0.18 + 72 : 96), self![2] - 30); a = 0 } this.op('1'); px = Math.round(px * 2) / 2; py = Math.round(py * 2) / 2; a = Math.round(a * 50) / 50; if (px !== this.mx || py !== this.my) { this.mx = px; this.my = py; this.mk.style.transform = `translate(${px}px,${py}px)` } if (a !== this.ar) { this.ar = a; (this.mk.firstElementChild as HTMLElement).style.transform = `rotate(${a}rad)` } return hit }
-  /** 瀏海、圓角佔掉的寬度：左右上下 */ private safe = [0, 0, 0, 0]; private inset() { const c = getComputedStyle(document.documentElement); this.safe = ['--sl', '--sr', '--st', '--sb'].map((k) => parseFloat(c.getPropertyValue(k)) || 0) }
-  private mx = -1; private my = -1; private op(v: string) { if (v !== this.mo) { this.mo = v; this.mk.style.opacity = v } }
+    /* 目標在主角正後方：標記移到頭頂上、箭頭朝上，意思是往前走 */ if (hit) { px = clamp((self![0] + self![1]) / 2, Z[0] + 58, W - Z[1] - 24); py = Math.max(Z[2] + (this.ev > 0 ? H * 0.18 + 72 : 96), self![2] - 30); a = 0 }
+    // 按鈕的定位不含按下、彈跳的縮放。只在首次顯示或尺寸改變後量一次。
+    const rects = this.controls ??= ['pause', 'mini', 'act', 'skill'].map(id => {
+      const e = document.getElementById(id)!
+      return new DOMRect(e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight)
+    })
+    // 按鈕不動，搖桿和手指則依這一格的示範更新。只在相交時才找最近的空位。
+    const stick = this.jo ? this.jp : this.base, h = this.hand
+    const j = this.stickBox, b = this.handBox
+    j.x = stick[0] - 64; j.y = stick[1] - 64; j.width = j.height = 128
+    rects[4] = j
+    if (h?.on) {
+      const swipe = h.how === 'swipe', dx = h.dx * 1.32, dy = h.dy * 1.32
+      b.x = h.x - (swipe ? 104 : 34) + Math.min(0, dx); b.y = h.y - 28 + Math.min(0, dy)
+      b.width = (swipe ? 214 : 74) + Math.abs(dx); b.height = 90 + Math.abs(dy)
+      rects[5] = b
+    } else rects.length = 5
+    const up = icon && !off && !hit ? 66 : 22
+    for (const r of rects) {
+      if (px + 26 <= r.left || px - 26 >= r.right || py + 22 <= r.top || py - up >= r.bottom) continue
+      let best = Infinity, bx = px, by = py
+      const fit = (x: number, y: number) => {
+        if (x < Z[0] + 26 || x > W - Z[1] - 24 || y < Z[2] + up || y > H - Z[3] - 24) return
+        const d = (x - px) ** 2 + (y - py) ** 2
+        if (d >= best) return
+        for (const a of rects) if (x + 26 > a.left && x - 26 < a.right && y + 22 > a.top && y - up < a.bottom) return
+        best = d; bx = x; by = y
+      }
+      for (const a of rects) {
+        fit(a.left - 26, py); fit(a.right + 26, py); fit(px, a.top - 22); fit(px, a.bottom + up)
+      }
+      if (best === Infinity) for (const a of rects) for (const c of rects) {
+        fit(a.left - 26, c.top - 22); fit(a.left - 26, c.bottom + up)
+        fit(a.right + 26, c.top - 22); fit(a.right + 26, c.bottom + up)
+      }
+      px = bx; py = by; break
+    }
+    if (!hit && (px !== tx || py !== ty)) {
+      const dx = (beh ? tx : (v.x * 0.5 + 0.5) * W) - px, dy = (beh ? H : (0.5 - v.y * 0.5) * H) - py
+      if (Math.abs(dx) + Math.abs(dy) > 1) a = Math.atan2(dx, -dy)
+    }
+    const ic = icon && !off && !hit ? icon : ''; /* 正上方的眼睛往旁邊讓，不和標記疊在一起 */ const dx = px - W / 2, mv = ic && Math.abs(dx) < 78 && py < 215 ? (dx > 0 ? -1 : 1) * (78 - Math.abs(dx)) : 0; if (Math.abs(mv - this.eyeX) > 3 || !mv && this.eyeX) { this.eyeX = mv; $('#eye').style.transform = mv ? `translateX(${Math.round(mv)}px)` : '' } if (this.markIcon !== ic) { this.markIcon = this.mk.dataset.mk = ic; this.mk.querySelector('.mi')!.innerHTML = ic ? ICON[ic] : '' }
+    this.op('1'); px = Math.round(px * 2) / 2; py = Math.round(py * 2) / 2; a = Math.round(a * 50) / 50; if (px !== this.mx || py !== this.my) { this.mx = px; this.my = py; this.mk.style.transform = `translate(${px}px,${py}px)` } if (a !== this.ar) { this.ar = a; (this.mk.firstElementChild as HTMLElement).style.transform = `rotate(${a}rad)` } return hit }
+  /** 瀏海、圓角佔掉的寬度：左右上下 */ private safe = [0, 0, 0, 0]; private inset() { this.controls = undefined; const c = getComputedStyle(document.documentElement); this.safe = ['--sl', '--sr', '--st', '--sb'].map((k) => parseFloat(c.getPropertyValue(k)) || 0) }
+  private markIcon = ''; private mx = -1; private my = -1; private op(v: string) { if (v !== this.mo) { this.mo = v; this.mk.style.opacity = v } }
   update(dt: number) { this.onTick?.(dt); if (this.objT > 0 && (this.objT -= dt) <= 0) $('#obj').classList.remove('on'); if (this.popT > 0 && (this.popT -= dt) <= 0) $('#pop').className = ''; if (this.toastT > 0 && (this.toastT -= dt) <= 0) $('#toast').className = ''; if (this.capT > 0 && (this.capT -= dt) <= 0) $('#cap').classList.remove('on') }
 }

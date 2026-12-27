@@ -2,15 +2,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // 一般案例同步執行鎖內工作，跨分頁案例另排交錯順序。
-Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(_,fn)=>Promise.resolve(fn())}});
-
-const data = new Map();
+const data = new Map(), session = new Map();
+const events=[];
+test.beforeEach(()=>{
+  events.length=0; session.clear();
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(_,fn)=>Promise.resolve(fn())}});
+});
+globalThis.sessionStorage={getItem:k=>session.get(k)??null,setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)};
 Object.defineProperty(globalThis, 'localStorage', { value: {
+  get length(){return data.size;}, key:i=>[...data.keys()][i]??null, removeItem:k=>data.delete(k),
   getItem: k => data.get(k) ?? null,
   setItem: (k, v) => data.set(k, v),
 } });
-globalThis.addEventListener = () => {};
-const old = 'dig-builder-1', key = 'dig-builder-2';
+globalThis.addEventListener = (k,f) => {if(k==='storage') events.push(f);};
+const old = 'dig-builder-1', key = 'dig-builder-3';
 
 test('第一次讀檔就保留舊進度，載入途中舊分頁寫回也不會倒退', async () => {
   data.clear();
@@ -71,7 +76,6 @@ test('兩頁交錯要求寫入，鎖內重讀版本，後到的舊資料不能�
     queue=queue.then(()=>{locked=true; try {fn();} finally {locked=false;}});
     return queue;
   }}});
-  t.after(()=>delete navigator.locks);
   t.mock.method(localStorage,'getItem',k=>{
     const v=data.get(k)??null;
     if(k===key+':n' && !nested) {nested=true; b.store(B);}
@@ -88,6 +92,7 @@ test('量測網址第一次讀舊檔及進港首頁就已隔離',async t=>{
   globalThis.location={search:'?uncap=1'}; t.after(()=>delete globalThis.location);
   const a=await import('../src/core/save.ts?uncapped');
   const s=a.load(); assert.equal(s.done,24); s.port.seen=1; await a.store(s);
+  assert.equal(a.slotKey(),'dig-builder-test'); assert.equal(JSON.parse(data.get(a.slotKey())).port.seen,1);
   assert.equal(data.has(key),false); assert.equal(data.has(key+':n'),false);
 });
 
@@ -96,7 +101,6 @@ test('正式寫入在等鎖時跳關，排隊中的存檔也不能落到正式�
   const a=await import('../src/core/save.ts?queued');
   let run;
   Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(_,fn)=>new Promise(resolve=>run=()=>resolve(fn()))}});
-  t.after(()=>delete navigator.locks);
   const s=a.load(); s.money=123;
   const saving=a.store(s); a.sandbox(); s.money=9999; run(); await saving;
   assert.equal(data.has(key),false); assert.equal(data.has(key+':n'),false);
@@ -109,4 +113,73 @@ test('流水號額度不足時，舊頁也不能蓋掉已寫入的船次',async 
   t.mock.method(localStorage,'setItem',(k,v)=>{if(k===key+':n') throw Error('quota'); data.set(k,v);});
   await a.store(A); await b.store(B);
   assert.equal(JSON.parse(data.get(key)).port.ships,12); assert.ok(b.outdated());
+});
+
+test('鎖還沒拿到就關頁，重開只復原最後一筆，不能覆蓋別頁新進度',async t=>{
+  for(const conflict of [false,true]){
+    data.clear();
+    const a=await import('../src/core/save.ts?lost'+conflict);
+    const k=a.slotKey(), s=a.fresh(); data.set(k,JSON.stringify(s)); a.load();
+    const lock=navigator.locks;
+    Object.defineProperty(navigator,'locks',{configurable:true,value:{request:()=>new Promise(()=>{})}});
+    s.money=2000; a.store(s); s.money=4500; a.store(s);
+    assert.equal(JSON.parse(data.get(k)).money,0);
+    if(conflict) data.set(k,JSON.stringify({...s,money:7000}));
+    Object.defineProperty(navigator,'locks',{configurable:true,value:lock});
+    const b=await import('../src/core/save.ts?reopen'+conflict);
+    await b.recover(); assert.equal(b.load().money,conflict?7000:4500);
+  }
+});
+test('未上鎖的第二版舊頁覆寫後，重開仍保有新版船次',async()=>{
+  data.clear(); const a=await import('../src/core/save.ts?secondVersion');
+  const prev='dig-builder-2'; data.set(prev,JSON.stringify({...a.fresh(),money:2300}));
+  const s=a.load(); assert.equal(s.money,2300); s.port.ships=3; await a.store(s);
+  data.set(prev,JSON.stringify(a.fresh()));
+  assert.equal(a.load().port.ships,3);
+});
+test('無 Web Locks 時首次 IDB 失敗可重開再存',async t=>{
+  data.clear(); Object.defineProperty(navigator,'locks',{configurable:true,value:undefined}); let opens=0;
+  globalThis.indexedDB={open(){
+    const r={result:{transaction(){
+      const req={}, tx={objectStore:()=>({get:()=>req})};
+      queueMicrotask(()=>{req.onsuccess();tx.oncomplete();}); return tx;
+    }}};
+    queueMicrotask(()=>++opens===1?r.onerror():r.onsuccess()); return r;
+  }}; t.after(()=>delete globalThis.indexedDB);
+  const a=await import('../src/core/save.ts?retry'), s=a.load(); s.money=123;
+  const failed=await a.store(s), ok=await a.store(s);
+  assert.equal(opens,2); assert.equal(failed,false); assert.equal(ok,true); assert.equal(a.load().money,123);
+});
+test('首頁沒改內容不增加版本，不會讓另一頁不能存',async()=>{
+  data.clear(); const a=await import('../src/core/save.ts?idleA'),b=await import('../src/core/save.ts?idleB');
+  const k=a.slotKey(); data.set(k,JSON.stringify(a.fresh())); data.set(k+':n','5');
+  const s=a.load(); await b.store(b.load()); assert.equal(data.get(k+':n'),'5');
+  data.set(k+':n','6'); s.money=500; await a.store(s); assert.equal(b.load().money,500);
+});
+test('啟動第二次 load 接受新基準，遲到的舊事件不影響寫入',async()=>{
+  data.clear(); const a=await import('../src/core/save.ts?late'),k=a.slotKey();
+  a.load(); const newer=JSON.stringify({...a.fresh(),money:20}); data.set(k,newer);
+  events.forEach(f=>f({key:k,newValue:newer})); const s=a.load();
+  events.forEach(f=>f({key:k,newValue:'old'})); s.money++; await a.store(s);
+  assert.equal(JSON.parse(data.get(k)).money,21);
+});
+test('移除 uncap 後同分頁回正式進度，測試鍵確實寫入',async t=>{
+  data.clear(); globalThis.location={search:''}; t.after(()=>delete globalThis.location);
+  const normal=await import('../src/core/save.ts?normalSlot'),k=normal.slotKey();
+  const raw=JSON.stringify({...normal.fresh(),money:50}); data.set(k,raw);data.set(k+':n','9');
+  location.search='?uncap=1'; const a=await import('../src/core/save.ts?measure'); const s=a.load(); s.port.seen=1; await a.store(s);
+  assert.equal(a.slotKey(),'dig-builder-test'); assert.equal(JSON.parse(data.get(a.slotKey())).port.seen,1);
+  assert.deepEqual([data.get(k),data.get(k+':n')],[raw,'9']);
+  location.search=''; const b=await import('../src/core/save.ts?back');
+  assert.equal(b.slotKey(),k); assert.equal(b.load().port.seen,0);
+});
+
+test('空白頁與只補了欄位的舊檔切到背景都不搶先寫入',async()=>{
+  for(const v of [null,'{"v":1,"money":8}']){
+    data.clear(); if(v) data.set(key,v);
+    const a=await import('../src/core/save.ts?blankA'+!!v), b=await import('../src/core/save.ts?blankB'+!!v);
+    const s=a.load(); assert.ok(await b.store(b.load()));
+    assert.equal(data.get(key)??null,v); assert.equal(data.has(key+':n'),false);
+    s.money=35; assert.ok(await a.store(s)); assert.equal(b.load().money,35);
+  }
 });

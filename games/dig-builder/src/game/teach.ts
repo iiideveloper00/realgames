@@ -17,15 +17,17 @@ export class Teach {
   private known = new Set<string>(); private n: Record<string, number> = {}; private miss: Record<string, number> = {}; private full = false; private had = false; private hung = false; private placed = 0; private scoops = 0; private prog = 0; private fwd = 0; private rev = 0; private off = 0; private sw = 0; private ax = 0; private ran = 0; private run = 0; private orb = 0; private a0 = '';
   /** 這一斗是按倒土鈕倒的 */ btn = false;
   /** 還沒學會的動作：做錯幾次、手一直在動卻做不出來幾秒；系統帶過的是哪些 */ private bad: Record<string, number> = {}; private hard: Record<string, number> = {}; private led = new Set<string>(); /** 手剛離開兩秒內也算還在試（小朋友多半是一下一下點） */ private act = 0; private oldPoint: Game['inp']['point'] = null; private oldStick: Game['inp']['left'] = null; private oldHold = false; private pst = '';
+  private sailX = 0; private sailY = 0;
+  private lastAngle = 0; private wrongTurn = 0;
   pileInput = false;
   private prompt = ''; private elapsed = 0; get offerSimple() { return this.elapsed >= 22 && (this.elapsed - 22) % 8 < 2; }
   constructor(readonly g: Game) { }
   private tag(k: string) { return `k:${k}:${once(k) ? 0 : this.g.mission}`; }
   /** 進關、換階段：從這一關的紀錄開始算 */
-  enter() { const g = this.g; this.pileInput = false; this.prompt = ''; this.elapsed = this.act = 0; this.oldPoint = this.oldStick = null; this.oldHold = false; this.known.clear(); for (const q of g.save.seen) { const [h, k, m] = q.split(':'); if (h === 'k' && (m === '0' ? once(k) : +m === g.mission)) this.known.add(k); } this.n = {}; this.miss = {}; this.bad = {}; this.hard = {}; this.led.clear(); this.btn = false; this.base(); this.fwd = this.rev = this.off = this.sw = this.ax = this.ran = this.run = this.orb = 0; }
+  enter() { const g = this.g; this.lastAngle = this.wrongTurn = 0; this.pileInput = false; this.prompt = ''; this.elapsed = this.act = 0; this.oldPoint = this.oldStick = null; this.oldHold = false; this.known.clear(); for (const q of g.save.seen) { const [h, k, m] = q.split(':'); if (h === 'k' && (m === '0' ? once(k) : +m === g.mission)) this.known.add(k); } this.n = {}; this.miss = {}; this.bad = {}; this.hard = {}; this.led.clear(); this.btn = false; this.base(); this.fwd = this.rev = this.off = this.sw = this.ax = this.ran = this.run = this.orb = 0; }
   need(k: string) { return !this.known.has(k); }
   /** 真的試過還是不行（動手 25 秒沒做出來，或 12 秒裡錯了六次；帶過一次之後減半）：輪到系統帶他做這一步。完全沒碰不算，放著不動什麼都不會完成 */
-  tired(k: string) { const z = this.led.has(k) ? .5 : 1; const h = this.hard[k] ?? 0; return !!k && this.need(k) && (k === this.prompt && (h > 25 * z || this.elapsed > 12 * z && (k !== 'sail' || h > 0) && (this.bad[k] ?? 0) >= 6 * z)); }
+  tired(k: string) { const z = this.led.has(k) ? .5 : 1; const h = this.hard[k] ?? 0; return !!k && this.need(k) && (k === this.prompt && (h > 25 * z || this.elapsed > 12 * z && (this.bad[k] ?? 0) >= 6 * z)); }
   /** 系統開始帶這一步：不記成學會，只是之後這一步不再卡住他 */
   lead(k: string) { this.elapsed = this.act = 0; this.led.add(k); this.bad[k] = this.hard[k] = 0; }
   /** 這一步還要不要「做對才往下」 */
@@ -50,6 +52,19 @@ export class Teach {
   /** 搖桿有沒有往示範的方向推 */
   push(q: Axis) { const s = q[1] === 'l' ? this.g.inp.left : this.g.inp.right; return s ? s.dx * q[2] + s.dy * q[3] : 0; }
   private base() { const g = this.g, m = g.m, P = g.mission >= 21 && !!g.harbor.ship; /* 一打開就在港口時，船還沒蓋好 */ this.full = m.excavator.loaded; this.had = this.full; this.hung = g.has('crane') && !!m.crane.load_; this.placed = g.placed; this.scoops = P ? g.harbor.scoops : 0; this.prog = g.prog; this.a0 = g.active; this.pst = g.has('piler') ? m.piler.stage : ''; }
+  /** 第一次送貨轉向：自己推對側、車有往前走，而且真的轉進直行範圍。 */
+  steer(angle: number | null, dt: number) {
+    const prev = this.lastAngle, g = this.g;
+    this.lastAngle = angle ?? 0;
+    if (angle === null || g.bot || g.auto || g.coach.on || Math.abs(prev) <= .32 || Math.abs(prev) > 2.8) {
+      this.wrongTurn = 0; return;
+    }
+    const x = (g.inp.left?.dx ?? 0) + g.inp.axis('KeyA','KeyD') + g.inp.axis('ArrowLeft','ArrowRight');
+    const push = Math.sign(prev) * x;
+    if (push > .2 && g.m.truck.v > .15 && Math.abs(angle) <= .32) this.did('turn');
+    this.wrongTurn = push < -.2 && Math.abs(angle) >= Math.abs(prev) ? this.wrongTurn + dt : 0;
+    if (this.wrongTurn > 1.3) { this.wrongTurn = 0; this.wrong('turn'); }
+  }
   /** hk、pad＝剛才在示範哪個動作、哪個方向 */
   update(dt: number, hk: string, pad: string) {
     const g = this.g, m = g.m, i = g.inp, a = g.active, P = g.mission >= 21 && !!g.harbor.ship, E = m.excavator; if (g.coach.on || g.auto || g.bot /* 教練剛做完的那一格也不算玩家的 */) { this.pileInput = false; this.base(); return; }
@@ -68,9 +83,10 @@ export class Teach {
     const steering = i.left && i.left !== this.oldStick && Math.hypot(i.left.dx, i.left.dy) > .2;
     const trying = hk === 'hammer' ? point || pressing : pad === 'hold' || pad.startsWith('b:') ? pressing :
       pad === 'drive' || pad === 'back' ? steering :
-      hk === 'sail' ? point && i.point?.far :
+      hk === 'sail' ? i.point && g.harbor.drawing && Math.hypot(i.point.x - this.sailX, i.point.y - this.sailY) > 1 :
       hk === 'pour' || hk === 'roll' ? point || pressing || steering :
       hk === 'pileAim' ? point || steering : point;
+    if (hk === 'sail' && i.point) { this.sailX = i.point.x; this.sailY = i.point.y; }
     if (trying) this.act = 2; else this.act = Math.max(0, this.act - dt);
     if (hk && this.need(hk) && this.act > 0) this.hard[hk] = (this.hard[hk] ?? 0) + dt;
     if (this.a0 !== a) { this.a0 = a; this.fwd = this.rev = this.off = 0; }

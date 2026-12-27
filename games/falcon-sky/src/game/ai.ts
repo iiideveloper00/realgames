@@ -138,7 +138,7 @@ export class Eagle {
   p = new V3(); v = new V3(0, 0, 14); bank = 0; phase = 0; flap = 0; mode: EagleMode = 'off'; hp = 3; t = 0; cool = 0; ang = 0; tuck = 0; talons = 0; diving = false; near = 0; private to = new V3(); private lvl = 0; private brave = 0
   spawn(mode: EagleMode, p: THREE.Vector3) { this.mode = mode; this.p.copy(p); this.v.set(0, 0, 14); this.t = 0; this.cool = 2; this.diving = false; this.near = 0; this.lvl = p.y }
   /** 回傳巢穴受到的威脅增量 */
-  step(dt: number, t: number, f: Falcon, home: THREE.Vector3, emit: (e: string, d?: any) => void) {
+  step(dt: number, t: number, f: Falcon, home: THREE.Vector3, emit: (e: string, d?: any) => void, canHit = true) {
     if (this.mode === 'off') return 0
     this.t += dt; this.cool = Math.max(0, this.cool - dt); let sp = 15, turn = .8, danger = 0, flap = 0
     const d = this.p.distanceTo(f.pos), to = this.to
@@ -174,7 +174,7 @@ export class Eagle {
     // 接觸：隼高速俯衝命中 → 金鵰受創；否則被抓傷
     if (d < (f.speed > 30 - 8 * this.soft && f.pos.y > this.p.y ? 4.6 + this.ease : 2.9) && this.cool <= 0 && this.mode !== 'leave' && this.mode !== 'stunned' && f.invuln <= 0) {
       const close = a.copy(f.vel).sub(this.v).length(), above = f.pos.y > this.p.y - .5 || f.vel.y < -8
-      if (f.speed > 30 - 8 * this.soft && close > 20 - 7 * this.soft && above) { this.hp--; this.mode = 'stunned'; this.t = 0; this.cool = 3; f.invuln = 1.5; this.v.addScaledVector(f.vel, .22); emit('eagleHit', this.hp) }
+      if (canHit && f.speed > 30 - 8 * this.soft && close > 20 - 7 * this.soft && above) { this.hp--; this.mode = 'stunned'; this.t = 0; this.cool = 3; f.invuln = 1.5; this.v.addScaledVector(f.vel, .22); emit('eagleHit', this.hp) }
       else if (this.mode !== 'patrol') { this.cool = 5; f.invuln = 1.5; f.stamina = Math.max(0, f.stamina - .26); f.air.multiplyScalar(.6); emit('eagleGrab'); if (this.mode === 'steal') { this.mode = 'leave'; this.t = 0 } }
     }
     return danger * dt

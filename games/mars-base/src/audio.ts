@@ -2,31 +2,64 @@
 type Loop = 'rotor' | 'jet2' | 'drill' | 'brush' | 'valve' | 'laser' | 'jet'
 import { have } from './env'
 export class Sound {
-  ctx: AudioContext | null = null; private out!: GainNode; private sfx!: GainNode; private suit!: BiquadFilterNode; private noise!: AudioBuffer; private brown!: AudioBuffer; private breathG!: GainNode; private breathF!: BiquadFilterNode; private windG!: GainNode; private windF!: BiquadFilterNode; private motG!: GainNode; private mot: OscillatorNode[] = []; private rumG!: GainNode; private motF!: BiquadFilterNode; private fan!: GainNode; private nextB = 0; private loops = new Map<Loop, { g: GainNode; stop: () => void }>()
-  vol = 1; mus = .55; voc = 1; private voiceG!: GainNode; private voices: Record<string, string> | null = null; private vsrc: AudioBufferSourceNode | null = null; private vb = new Map<string, Promise<AudioBuffer>>(); private music = new Map<string, { b: AudioBuffer | null; g: GainNode; s: AudioBufferSourceNode | null }>(); private cur = ''; private alarmT = 0
+  ctx: AudioContext | null = null; private lim!: DynamicsCompressorNode; private live = 0; private out!: GainNode; private sfx!: GainNode; private suit!: BiquadFilterNode; private noise!: AudioBuffer; private brown!: AudioBuffer; private breathG!: GainNode; private breathF!: BiquadFilterNode; private windG!: GainNode; private windF!: BiquadFilterNode; private motG!: GainNode; private mot: OscillatorNode[] = []; private rumG!: GainNode; private motF!: BiquadFilterNode; private fan!: GainNode; private nextB = 0; private loops = new Map<Loop, { g: GainNode; stop: () => void }>()
+  vol = 1; mus = .55; voc = 1; private voiceG!: GainNode; private voices: Record<string, string> | null = null; private vsrc: AudioBufferSourceNode | null = null; private vb = new Map<string, Promise<AudioBuffer>>(); private music = new Map<string, { b: AudioBuffer | null; g: GainNode; s: AudioBufferSourceNode | null; off: number; bad: number }>(); private cur = ''; private alarmT = 0
+  /** 兩段雜訊（十幾萬個亂數）趁載入畫面先算好：以前是按下「開始」那一刻才算，手機上會卡一格 */
+  prep(c?: AudioContext) {
+    const R = c?.sampleRate ?? 48000, n = R * 3, mk = () => c ? c.createBuffer(1, n, R) : new AudioBuffer({ length: n, sampleRate: R, numberOfChannels: 1 }); try { this.noise = mk(); this.brown = mk() } catch { return /* 舊瀏覽器不能先做：按下去再算 */ }
+    const a = this.noise.getChannelData(0), b = this.brown.getChannelData(0); let l = 0; for (let i = 0; i < n; i++) { a[i] = Math.random() * 2 - 1; l = (l + a[i] * .02) / 1.02; b[i] = l * 3.4 } for (let i = 0; i < 4000; i++) { const k = i / 4000; a[i] = a[i] * k + a[n - 4000 + i] * (1 - k); b[i] = b[i] * k + b[n - 4000 + i] * (1 - k) }
+  }
   start() {
-    if (this.ctx) { void this.ctx.resume(); return }
-    const C = window.AudioContext ?? (window as any).webkitAudioContext; if (!C) return; const c = this.ctx = new C(); void c.resume()
-    const lim = c.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 5; lim.connect(c.destination); this.out = c.createGain(); this.out.gain.value = this.vol; this.out.connect(lim); this.sfx = c.createGain(); this.sfx.gain.value = .9; this.sfx.connect(this.out); this.voiceG = c.createGain(); this.voiceG.gain.value = this.voc; this.voiceG.connect(lim); this.suit = c.createBiquadFilter(); this.suit.type = 'lowpass'; this.suit.frequency.value = 1500; this.suit.connect(this.sfx)
-    const n = c.sampleRate * 3; this.noise = c.createBuffer(1, n, c.sampleRate); this.brown = c.createBuffer(1, n, c.sampleRate); const a = this.noise.getChannelData(0), b = this.brown.getChannelData(0); let l = 0; for (let i = 0; i < n; i++) { a[i] = Math.random() * 2 - 1; l = (l + a[i] * .02) / 1.02; b[i] = l * 3.4 } for (let i = 0; i < 4000; i++) { const k = i / 4000; a[i] = a[i] * k + a[n - 4000 + i] * (1 - k); b[i] = b[i] * k + b[n - 4000 + i] * (1 - k) }
-    const loop = (buf: AudioBuffer, f: number, type: BiquadFilterType, q = .6) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.loopEnd = 3 - 4000 / c.sampleRate; const F = c.createBiquadFilter(); F.type = type; F.frequency.value = f; F.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(F); F.connect(g); s.start(0, Math.random() * 2); return { F, g } }
+    if (this.ctx) { this.pause(false); return }
+    const C = window.AudioContext ?? (window as any).webkitAudioContext; if (!C) return; const c = this.ctx = new C(); this.pause(false)
+    const lim = this.lim = c.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 5; lim.connect(c.destination); this.out = c.createGain(); this.out.gain.value = this.vol; this.out.connect(lim); this.sfx = c.createGain(); this.sfx.gain.value = .9; this.sfx.connect(this.out); this.voiceG = c.createGain(); this.voiceG.gain.value = this.voc; this.voiceG.connect(lim); this.suit = c.createBiquadFilter(); this.suit.type = 'lowpass'; this.suit.frequency.value = 1500; this.suit.connect(this.sfx)
+    if (!this.noise) this.prep(c)
+    const loop = (buf: AudioBuffer, f: number, type: BiquadFilterType, q = .6) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.loopEnd = 3 - 4000 / buf.sampleRate; const F = c.createBiquadFilter(); F.type = type; F.frequency.value = f; F.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(F); F.connect(g); s.start(0, Math.random() * 2); return { F, g } }
     const br = loop(this.noise, 700, 'bandpass', .9); this.breathF = br.F; this.breathG = br.g; br.g.connect(this.sfx); const w = loop(this.brown, 260, 'lowpass'); this.windF = w.F; this.windG = w.g; w.g.connect(this.sfx); const r = loop(this.brown, 170, 'lowpass'); this.rumG = r.g; r.g.connect(this.sfx); const f = loop(this.noise, 210, 'bandpass', 2); this.fan = f.g; f.g.gain.value = .012; f.g.connect(this.sfx)
     this.motG = c.createGain(); this.motG.gain.value = 0; this.motF = c.createBiquadFilter(); this.motF.type = 'lowpass'; this.motF.frequency.value = 500; this.motF.connect(this.motG); this.motG.connect(this.sfx); for (const [t, d] of [['sawtooth', 0], ['triangle', 7], ['sawtooth', -9]] as const) { const o = c.createOscillator(); o.type = t; o.detune.value = d; o.frequency.value = 50; o.connect(this.motF); o.start(); this.mot.push(o) }
     this.nextB = c.currentTime + .5; if (this.cur) { const k = this.cur; this.cur = ''; this.play(k) }
   }
-  pause(p: boolean) { if (!this.ctx) return; p ? void this.ctx.suspend() : void this.ctx.resume() }
+  pause(p: boolean) { if (!this.ctx) return; (p ? this.ctx.suspend() : this.ctx.resume()).catch(() => { /* 系統還不給開：下一次碰螢幕會再試 */ }) }
+  /** 停掉所有連續音：暫停、換地方時用；還在做的那件事下一格會自己再開 */
+  calm() { for (const k of [...this.loops.keys()]) this.loop(k, false) }
   volume(v: number, m: number, k = this.voc) { this.vol = v; this.mus = m; this.voc = k; if (!this.ctx) return; this.voiceG.gain.setTargetAtTime(k, this.ctx.currentTime, .05); this.out.gain.setTargetAtTime(v, this.ctx.currentTime, .05); const x = this.music.get(this.cur); if (x) x.g.gain.setTargetAtTime(m, this.ctx.currentTime, .2) }
   /** 配音清單：{ "說話者|台詞": 檔名 }。沒有檔案就只有字幕 */
+  // 只解碼遊戲自帶的開場素材。播放仍等第一次操作，沒有離線解碼時走原有路徑。
+  private opening: Promise<AudioBuffer> | null = null
+  async primeOpening() {
+    if (typeof OfflineAudioContext === 'undefined') return this.loadVoices()
+    try {
+      const c = new OfflineAudioContext(1, 1, 48000)
+      const decode = async (url: string) => {
+        const r = await fetch(url)
+        if (!r.ok) throw Error(String(r.status))
+        return c.decodeAudioData(await r.arrayBuffer())
+      }
+      if (!this.ctx) {
+        this.opening = decode('./audio/explore.m4a')
+        this.opening.catch(() => { this.opening = null })
+      }
+      await this.loadVoices()
+      const f = this.voices?.['阿塔|早安。我是阿塔。']
+      if (f && !this.vb.has(f)) {
+        const v = decode('./voice/' + f)
+        this.vb.set(f, v)
+        v.catch(() => this.vb.delete(f))
+      }
+    } catch { await this.loadVoices() }
+  }
   async loadVoices() { if (have('voice/index.json')) try { const r = await fetch('./voice/index.json'); if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) this.voices = await r.json() } catch { /* 沒有配音 */ } }
   get hasVoice() { return !!this.voices && Object.keys(this.voices).length > 0 }
   hush() { try { this.vsrc?.stop() } catch { /* 已停 */ } this.vsrc = null }
   voice(who: string, t: string) { this.hush(); const c = this.ctx, f = this.voices?.[`${who}|${t}`]; if (!c || !f || !this.voc) return; let b = this.vb.get(f); if (!b) { b = fetch(`./voice/${f}`).then(r => r.arrayBuffer()).then(a => c.decodeAudioData(a)); this.vb.set(f, b); if (this.vb.size > 10) this.vb.delete(this.vb.keys().next().value!) } b.then(b => { this.hush(); const s = this.vsrc = c.createBufferSource(); s.buffer = b; s.connect(this.voiceG); s.start() }).catch(() => this.vb.delete(f)) }
   play(name: string) {
     name = ALT[name] && !HAVE.has(name) ? ALT[name] : name; if (name === this.cur) return; const c = this.ctx, was = this.cur, old = this.music.get(was); this.cur = name; if (!c) return
-    if (old) { old.g.gain.setTargetAtTime(0, c.currentTime, 1.2); const s = old.s; old.s = null; setTimeout(() => { try { s?.stop() } catch { /* 已停 */ } if (this.cur !== was && !old.s) old.b = null }, 6000) } /* 解壓後一段約 30 MB，換歌就放掉 */ if (!name) return
-    let m = this.music.get(name); if (!m) { m = { b: null, g: c.createGain(), s: null }; m.g.gain.value = 0; m.g.connect(this.out); this.music.set(name, m) }
-    const go = () => { if (this.cur !== name || !m!.b || m!.s) return; const s = c.createBufferSource(); s.buffer = m!.b; s.loop = true; s.connect(m!.g); s.start(); m!.s = s; m!.g.gain.cancelScheduledValues(c.currentTime); m!.g.gain.setTargetAtTime(this.mus, c.currentTime, 1.6) }
-    if (m.b) go(); else fetch(`./audio/${name}.m4a`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => c.decodeAudioData(b)).then(b => { m!.b = b; go() }).catch(e => console.warn('music', name, e))
+    if (old) { old.g.gain.cancelScheduledValues(c.currentTime); old.g.gain.setTargetAtTime(0, c.currentTime, 1.2); clearTimeout(old.off); old.off = window.setTimeout(() => { if (this.cur === was) return; try { old.s?.stop() } catch { /* 已停 */ } old.s = old.b = null }, 6000) } /* 解壓後一段約 30 MB，換歌就放掉；六秒內又換回來就接著同一份，不會疊播 */ if (!name) return
+    let m = this.music.get(name); if (!m) { m = { b: null, g: c.createGain(), s: null, off: 0, bad: 0 }; m.g.gain.value = 0; m.g.connect(this.lim) /* 不經過音效的總音量：把音效關掉，配樂還在 */; this.music.set(name, m) }
+    const go = () => { if (this.cur !== name || !m!.b) return; if (!m!.s) { const s = c.createBufferSource(); s.buffer = m!.b; s.loop = true; s.connect(m!.g); s.start(); m!.s = s } m!.g.gain.cancelScheduledValues(c.currentTime); m!.g.gain.setTargetAtTime(this.mus, c.currentTime, 1.6) }
+    const opening = name === 'explore' ? this.opening : null
+    if (opening) this.opening = null
+    if (m.b) go(); else (opening ?? fetch(`./audio/${name}.m4a`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => c.decodeAudioData(b))).then(b => { m!.b = b; go() }).catch(e => { console.warn('music', name, e); if (++m!.bad < 3) setTimeout(() => { if (this.cur === name && !m!.s) { this.cur = ''; this.play(name) } }, 4000 * m!.bad) })
   }
   /** 每影格更新連續音 */
   update(o: { exert: number; o2: number; storm: number; speed: number; power: number; air: number; driving: boolean; helmet: boolean; inside: boolean; quiet: boolean }) {
@@ -39,8 +72,8 @@ export class Sound {
     const d = o.driving ? 1 : 0, sp = Math.min(1, Math.abs(o.speed) / 10); S(this.motG.gain, d * (.035 + .075 * Math.min(1, o.power) + sp * .03)); S(this.motF.frequency, 240 + sp * 900 + o.power * 300); this.mot.forEach((m, i) => S(m.frequency, (42 + sp * 150) * [1, 2.01, 3.02][i], .08)); S(this.rumG.gain, sp * (1 - o.air / 6) * .95 * (o.driving ? 1 : .3), .06)
   }
   private env(g: GainNode, v: number, a: number, d: number, t: number) { g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d) }
-  private ns(v: number, f: number, d: number, type: BiquadFilterType = 'lowpass', q = .7, dst: AudioNode = this.suit, when = 0, f2 = 0) { const c = this.ctx; if (!c) return; const t = c.currentTime + when, s = c.createBufferSource(), F = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; F.type = type; F.frequency.setValueAtTime(f, t); if (f2) F.frequency.exponentialRampToValueAtTime(f2, t + d); F.Q.value = q; s.connect(F); F.connect(g); g.connect(dst); this.env(g, v, .006, d, t); s.start(t, Math.random() * 2, d + .1) }
-  private tone(f: number, v: number, d: number, type: OscillatorType = 'sine', when = 0, f2 = 0, dst: AudioNode = this.sfx, a = .008) { const c = this.ctx; if (!c) return; const t = c.currentTime + when, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); o.connect(g); g.connect(dst); this.env(g, v, a, d, t); o.start(t); o.stop(t + a + d + .05) }
+  private ns(v: number, f: number, d: number, type: BiquadFilterType = 'lowpass', q = .7, dst: AudioNode = this.suit, when = 0, f2 = 0) { const c = this.ctx; if (!c || this.live > 47) return; const t = c.currentTime + when, s = c.createBufferSource(), F = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; F.type = type; F.frequency.setValueAtTime(f, t); if (f2) F.frequency.exponentialRampToValueAtTime(f2, t + d); F.Q.value = q; s.connect(F); F.connect(g); g.connect(dst); this.env(g, v, .006, d, t); this.live++; s.onended = () => { this.live-- }; s.start(t, Math.random() * 2, d + .1) }
+  private tone(f: number, v: number, d: number, type: OscillatorType = 'sine', when = 0, f2 = 0, dst: AudioNode = this.sfx, a = .008) { const c = this.ctx; if (!c || this.live > 47) return; const t = c.currentTime + when, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); o.connect(g); g.connect(dst); this.env(g, v, a, d, t); this.live++; o.onended = () => { this.live-- }; o.start(t); o.stop(t + a + d + .05) }
   /** 連跳與過門：音階一階一階往上 */
   chain(n: number) { const f = 330 * 2 ** ([0, 2, 4, 7, 9, 12][Math.min(5, n - 1)] / 12); this.tone(f, .07, .22, 'triangle', 0, 0, this.sfx, .01); this.tone(f * 2, .03, .3, 'sine', .02) }
   gate(n: number) { const f = 392 * 2 ** ([0, 2, 4, 5, 7, 9, 11, 12, 14, 16][Math.min(9, n - 1)] / 12); this.tone(f, .08, .35, 'triangle', 0, 0, this.sfx, .01); this.tone(f * 1.5, .06, .5, 'triangle', .08, 0, this.sfx, .01) }

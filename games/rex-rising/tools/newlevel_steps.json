@@ -1,0 +1,38 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 330,
+  "do": [
+    ["js", "(async()=>{const until=async(test,label)=>{for(let i=0;i<300;i++){if(test())return;await new Promise(r=>setTimeout(r,100))}throw Error('等待逾時：'+label)};await until(()=>window.__game?.ready,'首頁');const G=window.__game;G.jump(14);const g=G.g;await until(()=>G.m.cp===14&&g.objective?.icon==='duo','歸隊');const p=g.player;const approach=(d,yaw)=>{const o=g.objective;p.place(o.x-d*Math.sin(yaw),o.z-d*Math.cos(yaw),yaw);g.cy=yaw+0.32;g.snapCam();g.actors.filter(a=>a.kind==='juv'&&a!==o.a).forEach((a,i)=>a.place(p.x-(6+2*i)*Math.sin(yaw)+(i%2?-3:3)*Math.cos(yaw),p.z-(6+2*i)*Math.cos(yaw)-(i%2?-3:3)*Math.sin(yaw),yaw));return o.icon};const rally=async(n,yaw)=>{const old=g.objective;if(old?.icon!=='duo'||g.actors.filter(a=>a.kind==='juv').length!==n)throw Error('召回順序錯誤');await until(()=>p.data.skillGlow&&g.skillCd<=0,'歸隊鍵');g.input.skill=true;await until(()=>g.objective!==old&&g.objective?.icon===(n===3?'lift':'duo')&&g.skillCd<=0,'召回第'+n+'隻');return approach(n===3?p.front+1:11,yaw)};window.reunionShots={until,approach,rally};return G.m.cp})()"],
+    ["wait", 2500],
+    ["shot", "出發教學"],
+
+    ["js", "window.reunionShots.approach(11,Math.PI)"],
+    ["wait", 2500],
+    ["shot", "召回第一隻"],
+
+    ["js", "window.reunionShots.rally(1,0)"],
+    ["wait", 2500],
+    ["shot", "召回第二隻"],
+
+    ["js", "window.reunionShots.rally(2,Math.PI)"],
+    ["wait", 2500],
+    ["shot", "雨中召回第三隻"],
+
+    ["js", "window.reunionShots.rally(3,-Math.PI/2)"],
+    ["wait", 2500],
+    ["shot", "叼起幼龍"],
+
+    ["js", "(async()=>{const g=window.__game.g,{until,approach}=window.reunionShots;await until(()=>g.objective?.icon==='lift'&&g.ctx==='lift','叼起鍵');g.input.act=true;await until(()=>g.held&&g.objective?.icon==='nest','叼住幼龍');return approach(17,0)})()"],
+    ["wait", 2500],
+    ["shot", "攜幼返巢"],
+
+    ["js", "(async()=>{const g=window.__game.g,{until,approach}=window.reunionShots;if(!g.held||g.objective?.icon!=='nest')throw Error('尚未攜幼返巢');approach(3,0);await until(()=>document.getElementById('fin'),'歸隊結算');return '歸隊'})()"],
+    ["wait", 2300],
+    ["shot", "歸隊結算"]
+  ]
+}

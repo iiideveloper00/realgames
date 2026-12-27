@@ -62,5 +62,3 @@ export const wrap = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); return (
 export const TAU = Math.PI * 2
 /** 可重現亂數 */
 export function rng(seed: number) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
-/** 除錯入口（跳關、手動推進、解除格數上限）只給開發版和自動檢查用的瀏覽器；玩家開的正式版沒有 */
-export const DEBUG = import.meta.env.DEV || navigator.webdriver === true

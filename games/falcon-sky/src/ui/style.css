@@ -22,7 +22,7 @@ svg { display: block; width: 100%; height: 100% }
 #stick { position: absolute; left: 0; top: 0; width: 0; height: 0; --r: min(64px, 17vh); opacity: .62; transform: translate(22vw, 70vh); transition: opacity .18s }
 #stick.on { opacity: 1 } #stick.show { opacity: .95 } #stick.show:not(.on) i { opacity: 0 } #stick.good::before { border-color: var(--gold) }
 /* 遊戲在幫忙：搖桿頭變金色、自己動 */
-#stick.auto:not(.on) { opacity: .95 } #stick.auto:not(.on) i { opacity: 1; background: var(--gold); transform: translateX(calc(var(--ax, 0) * var(--r))) }
+#stick.auto { opacity: .95 } #stick.auto i { opacity: 1; background: var(--gold); transform: translateX(calc(var(--ax, 0) * var(--r))) !important }
 #stick::before { content: ""; position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; border: 1.5px solid #ffffffb0; background: #ffffff14; box-shadow: 0 0 0 1.5px #10223859 }
 #stick i { position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; border-radius: 50%; background: #ffffffd0; box-shadow: 0 0 0 2px #06101c38 }
 
@@ -76,7 +76,7 @@ svg { display: block; width: 100%; height: 100% }
 #teach.steer .tr::before { left: -26px; transform: rotate(-135deg) } #teach.steer .tr::after, #teach.push .tr::after { right: -26px; transform: rotate(45deg) }
 #teach.steer .tr { left: -78px; top: -14px; width: 160px; height: 28px } #teach.steer .fg { animation: st 1.9s infinite ease-in-out alternate } @keyframes st { from { transform: translateX(-62px) } to { transform: translateX(62px) } }
 #teach.push .tr { left: -16px; top: -16px; width: 96px; height: 32px; transform: rotate(var(--turn, 0deg)); transform-origin: 16px 16px } #teach.push .fg { animation: ps 1.5s infinite ease-in-out } @keyframes ps { 0% { transform: none; opacity: .6 } 16% { transform: none; opacity: 1 } 60%, 90% { transform: translate(var(--x, 60px), var(--y, 0px)); opacity: 1 } 100% { transform: translate(var(--x, 60px), var(--y, 0px)); opacity: .6 } }
-#teach:is(.tuck, .release) { right: calc(var(--sr) + 26px + clamp(44px, 13.5vh, 56px)); bottom: calc(var(--sb) + 24px + clamp(44px, 13.5vh, 56px)) } #teach.brake { right: calc(var(--sr) + 40px + clamp(88px, 27vh, 112px) + clamp(32px, 9.5vh, 40px)); bottom: calc(var(--sb) + 18px + clamp(32px, 9.5vh, 40px)) }
+#teach:is(.tuck, .release) { right: calc(var(--sr) + 26px + clamp(44px, 13.5vh, 56px)); bottom: calc(var(--sb) + 24px + clamp(44px, 13.5vh, 56px)) } #teach:is(.brake, .releaseBrake) { right: calc(var(--sr) + 40px + clamp(88px, 27vh, 112px) + clamp(32px, 9.5vh, 40px)); bottom: calc(var(--sb) + 18px + clamp(32px, 9.5vh, 40px)) }
 #teach.tuck .fg, #teach.brake .fg { animation: pr 1.3s infinite } @keyframes pr { 0%, 100% { transform: translate(10px, 14px) scale(1.1); opacity: .65 } 25%, 80% { transform: none; opacity: 1 } }
 
 #cap { position: absolute; left: 0; right: 0; top: 7%; text-align: center; opacity: 0; transition: opacity .8s; text-shadow: 0 1px 0 #04101cb0, 0 3px 0 #04101c66, 2px 1px 0 #04101c4d, -2px 1px 0 #04101c4d } #cap.on { opacity: 1 } #cap.hi { top: 5% } #cap.hi h2 { font-size: clamp(24px, 9vh, 44px) }
@@ -166,12 +166,12 @@ svg { display: block; width: 100%; height: 100% }
 .map .x { left: calc(var(--sl) + 14px); right: auto; top: calc(var(--st) + 12px); background: #0b1620c0 }
 .rows { display: flex; flex-direction: column; gap: 6px } .fam .fe:not(.no) { background: #efe6d4 } .fam .fe:not(.no) canvas { filter: drop-shadow(0 1px 2px #0006) } .fam .fe i { width: 74px; height: 68px } .fam .fe:not(.no) canvas { height: 78px; width: 17px } .fe.new { padding: 6px 16px 6px 6px; border-radius: 14px; background: #efe6d4; color: #1b2733; text-shadow: none; font-weight: 600 } .fe.new canvas { filter: none }
 @media (max-width: 760px) { .fam .top { gap: 14px } .tr3 { gap: 7px } .tr3 button { width: 68px } .tr3 button > svg { width: 34px; height: 34px } .tr3 small em { margin: 0 3px 0 1px } .tr3 small svg { width: 15px; height: 15px } .fam .top .ring { width: 74px; height: 74px } }
-#ui .act.gone { opacity: 0 !important; pointer-events: none } .act.dim:not(.on, .glow, .demo) { opacity: .4 }
+.act.dim:not(.on, .glow, .demo) { opacity: .4 }
 @media (max-height: 420px) { .set .cd { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px } .set .bs { margin: 6px 0 } .set .rows { width: 100% } }
 /* 示範升級：先手勢，再放大，最後遊戲自己按一次 */
 #teach { transition: opacity .3s, transform .35s } #teach:is(.steer, .push) { transition: opacity .3s } #teach.on.held { opacity: .8 } #teach.on.ok { opacity: .4 } #teach.ok .fg { animation: none } #teach.push.ok .fg { transform: translate(var(--x, 60px), var(--y, 0px)) }
 /* 把手放開：手指從鈕上抬起來 */
-#teach.release .fg { animation: lf 1.2s infinite } @keyframes lf { 0%, 25% { transform: none; opacity: 1 } 70%, 100% { transform: translate(14px, -46px) scale(1.2); opacity: .3 } } .act.let::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 3.5px dashed #fff }
+#teach:is(.release, .releaseBrake) .fg { animation: lf 1.2s infinite } @keyframes lf { 0%, 25% { transform: none; opacity: 1 } 70%, 100% { transform: translate(14px, -46px) scale(1.2); opacity: .3 } } .act.let::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 3.5px dashed #fff }
  #teach.more:is(.tuck, .brake) { transform: scale(1.3) } #teach.more .tr { border-color: var(--gold); background: #ffd9a02e } .act.glow.more { border-width: 3px; background: #6d614fa0 } .act.glow.more::after { animation-duration: .7s }
 .act.demo, .act.glow.more.demo { background: #ffe9c8f0; color: #14202c; transform: scale(.94) } .act.demo svg { filter: none !important }
 .mk .ic { transition: transform .3s } .mk.more .ic { transform: scale(1.5); animation: mm .8s infinite alternate ease-in-out } @keyframes mm { to { transform: scale(1.25) } }
@@ -209,7 +209,7 @@ svg { display: block; width: 100%; height: 100% }
 /* 時速只在俯衝時大大跳出來 */
 #gauge div { position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 6px) scale(.6); opacity: 0; transition: opacity .25s, transform .25s cubic-bezier(.2, 1.5, .4, 1) } #gauge.dv div { opacity: 1; transform: translate(-50%, 0) } #gauge b { font-size: 46px !important; min-width: 0; text-align: center; transform-origin: 50% 90%; transition: transform .3s !important } #gauge.fast b { transform: scale(1.3) } #gauge > span { transition: opacity .2s; min-width: 0 } #gauge.dv > span { opacity: 0 }
 /* 第一次玩先只有體力條 */
-#obj, #mini { transition: opacity .6s } #hud.l1 #gauge > span { opacity: 0 } #hud.l2 :is(#obj, #mini) { opacity: 0; pointer-events: none }
+#obj, #mini { transition: opacity .6s } #hud.l1 #gauge > span { opacity: 0 } #hud.l2 #obj { opacity: 0; pointer-events: none }
 /* 收藏：下一根放大上色；有的亮、沒的暗，但看得出是一根羽毛 */
 .fam .col { display: flex; gap: 12px; align-items: stretch } .fam .fg12 { flex: 1 } .nx { position: relative; flex: none; width: clamp(180px, 27vw, 236px); border-radius: 18px; overflow: hidden; box-shadow: 0 0 0 2.5px var(--gold), 0 6px 26px #0007; cursor: pointer } .nx > b { position: absolute; inset: 0; background: 0 0 / 400% 400% no-repeat } .nx::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, #06121ed8) } .nx > i { position: absolute; right: 8px; top: 8px; width: 60px; height: 92px; z-index: 1 } .nx canvas { position: absolute; left: 50%; top: 50%; width: 21px; height: 96px; transform: translate(-50%, -50%) rotate(28deg); filter: brightness(1.25) drop-shadow(0 1px 4px #000a) }
 .nx span { position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px } .nx span svg { width: 32px; height: 32px } .nx em { font: 600 18px/1 "DIN Alternate", "Bahnschrift", var(--sans); font-style: normal } .nx strong { font-size: 34px; color: var(--gold) } .nx u { width: 100%; height: 7px; border-radius: 4px; background: #ffffff3d; overflow: hidden } .nx s { display: block; height: 100%; background: var(--gold); transform-origin: 0 0 }
@@ -223,3 +223,45 @@ svg { display: block; width: 100%; height: 100% }
 /* 第一次玩的首頁：起飛鈕上有一根手指在點 */
 .title .bt.main { position: relative } .bt .tap { position: absolute; left: 62%; top: 52%; width: 46px; height: 58px; pointer-events: none; animation: tp 1.3s infinite } .bt .tap svg { width: 100%; height: 100%; filter: none } @keyframes tp { 0%, 100% { transform: translate(12px, 16px) } 30%, 62% { transform: none } }
 .pz .lo .ak { font-size: 0 }
+
+/* 橫拿時把命中範圍本身留在安全區內。圖示仍用原尺寸。 */
+.ib { width: 56px; height: 56px; padding: 16px }
+.bt { min-height: 56px }
+.mi, .pg, .sg button, .st4 span, .fam .fe, .nx, #panel .gl li, input[type=range] { min-width: 56px; min-height: 56px }
+.bt:active { transform: none }
+.sw { height: 56px; margin: 0; background: none; border: 0 }
+.sw::before { inset: 11px 0; background: #ffffff26; border: 1px solid #ffffff48; border-radius: 17px }
+.sw.on { background: none }
+.sw.on::before { background: #8fce9a }
+.sw i { top: 15px; left: 4px }
+#hud { --action: calc(46px + clamp(88px, 27vh, 112px) + clamp(64px, 19vh, 80px)) }
+#pad { left: var(--sl); top: var(--st); bottom: var(--sb); width: min(56%, calc(100% - var(--sl) - var(--sr) - var(--action))) }
+#stick, #teach:is(.steer, .push) { transform: translate(max(22vw, calc(var(--sl) + 112px)), min(70vh, calc(100vh - var(--sb) - 112px))) }
+#hud :is(.act, #pause, #mini) { z-index: 2 }
+#teach { z-index: 3 }
+#teach.again .tr { display: none }
+#teach.again .fg { animation: pr 1.3s infinite }
+#gauge.dv.lowGoal > span { opacity: 1; transform: translateY(-60px) }
+#teach, #teach *, #mark, #lead, .act::after, #mini::after, .holdDemo, .tap, .mapDemo { pointer-events: none }
+#panel.res:not(.pz) { padding: var(--st) var(--sr) var(--sb) var(--sl) }
+.res:not(.fam, .set) .cd { margin-left: 6vw; max-width: calc(100% - 8vw) }
+.set .cd, .fam .cd { max-width: min(100%, 88vw) }
+.fam .cd { max-width: min(840px, 100% - 24px) }
+.fam .top, .nf { flex-wrap: wrap }
+@media (max-width: 740px) {
+  .fam .fg12, .fam .fg12.all { grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)) !important }
+}
+.pz .lo { gap: clamp(8px, 2vw, 22px) }
+.pz .bt.main.bare { left: auto; right: calc(var(--sr) + 6vw) }
+.pz input { width: clamp(56px, calc(100vw - var(--sl) - var(--sr) - 440px), 210px) }
+@media (max-width: 620px) {
+  .title .tt, .ms { left: calc(var(--sl) + 12px) }
+  .title .bt.main { min-width: 124px; padding: 0 12px }
+  .title .bs, .ms { gap: 4px }
+  .title .tt { right: calc(var(--sr) + 12px) }
+  .ms { right: calc(var(--sr) + 88px); overflow-x: auto; touch-action: pan-x }
+  .fam .col { flex-wrap: wrap }
+  .fam .fg12 { flex-basis: 260px }
+  .fam .nx { min-height: 128px }
+  .pz .bt.main.bare { width: 104px; height: 104px; margin-top: -52px; right: calc(var(--sr) + 12px) }
+}

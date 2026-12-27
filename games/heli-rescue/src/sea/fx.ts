@@ -109,7 +109,28 @@ export class Fx {
     // 閃電
     this.boltT += dt; if (this.bolt) { this.bolt.setEnabled(e.flash.w > 0.12 && !e.ir); if (this.boltT > 1) { this.bolt.setEnabled(false); this.bolt = null } }
     // 光暈
-    let i = 0; for (const h of this.halos) { if (i >= 96) break; if (!h.on || !h.i) continue; for (let k = i * 4; k < i * 4 + 4; k++) { const A = this.hp, B = this.hc, C = this.h2, a = k * 3, b = k * 4, c = k * 2; A[a] = h.p.x; A[a + 1] = h.p.y; A[a + 2] = h.p.z; B[b] = h.c[0]; B[b + 1] = h.c[1]; B[b + 2] = h.c[2]; B[b + 3] = h.i; C[c] = h.size; C[c + 1] = h.px } i++ } const was = this.haloN; this.haloN = i; if (!i && !was) { this.halo.setEnabled(false); return } for (let k = i * 12; k < was * 12; k++) this.hp[k] = 0; for (let k = i * 8; k < was * 8; k++) this.h2[k] = 0
-    this.halo.updateVerticesData('position', this.hp); this.halo.updateVerticesData('color', this.hc); this.halo.updateVerticesData('uv2', this.h2); (this.halo.material as ShaderMaterial).setVector4('uTone', e.tone); this.halo.setEnabled(i > 0)
+    // 機身帶著燈移動，但燈色、強度、光圈尺寸多半不變。沿用上一次的頂點資料。
+    const A = this.hp, B = this.hc, C = this.h2
+    let i = 0, color = false, size = false
+    for (const h of this.halos) {
+      if (i >= 96) break
+      if (!h.on || !h.i) continue
+      const b = i * 16, c = i * 8
+      color ||= B[b] !== Math.fround(h.c[0]) || B[b + 1] !== Math.fround(h.c[1]) || B[b + 2] !== Math.fround(h.c[2]) || B[b + 3] !== Math.fround(h.i)
+      size ||= C[c] !== Math.fround(h.size) || C[c + 1] !== Math.fround(h.px)
+      for (let k = i * 4; k < i * 4 + 4; k++) {
+        const a = k * 3, b = k * 4, c = k * 2
+        A[a] = h.p.x; A[a + 1] = h.p.y; A[a + 2] = h.p.z
+        if (color) { B[b] = h.c[0]; B[b + 1] = h.c[1]; B[b + 2] = h.c[2]; B[b + 3] = h.i }
+        if (size) { C[c] = h.size; C[c + 1] = h.px }
+      }
+      i++
+    }
+    if (i !== this.haloN) { this.haloN = i; this.halo.subMeshes[0].indexCount = i * 6; this.halo.setEnabled(i > 0) }
+    if (!i) return
+    this.halo.updateVerticesData('position', A)
+    if (color) this.halo.updateVerticesData('color', B)
+    if (size) this.halo.updateVerticesData('uv2', C)
+    ;(this.halo.material as ShaderMaterial).setVector4('uTone', e.tone)
   }
 }

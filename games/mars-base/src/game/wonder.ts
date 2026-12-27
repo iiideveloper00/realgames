@@ -2,6 +2,7 @@
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Game } from './game'
 import { Geo, Kit } from '../geo'
@@ -24,6 +25,7 @@ export class Wonder {
     this.meshes = K.build('gem', s, r); r.setEnabled(false); this.lamp = { pos: V(0, -99, 0), color: new Color3(1, 1, 1), power: 0, range: 7, on: false }; G.lamps.push(this.lamp); this.streak = streakMesh(s).m; this.streak.rotationQuaternion = new Quaternion(); this.streak.alwaysSelectAsActiveMesh = true; this.streak.isPickable = false; this.streak.setEnabled(false)
   }
   /** 載入時先畫過一次，第一次出現才不會頓 */
+  parts(): [ShaderMaterial, Mesh] { return [this.streak.material as ShaderMaterial, this.streak] }
   prime(on: boolean, x: number, z: number) { this.root.setEnabled(on); if (on) { this.root.position.set(x, this.g.w.terrain.height(x, z), z); this.tint(0, 1) } }
   private tint(c: number, k: number) { const h = HUE[c]; this.glow.emissiveColor.set(h[0] * k, h[1] * k, h[2] * k) }
   clear() { this.gem = null; this.fall = null; this.root.setEnabled(false); this.lamp.on = false; this.streak.setEnabled(false) }
@@ -47,7 +49,7 @@ export class Wonder {
     if (k === 'pass') { if (A.storm > .4 || g.ata.leading || drive) return false; g.ata.pass(h, yaw); return true }
     if (k === 'star') {
       if (A.storm > .25) return false; const f = V(Math.sin(yaw), 0, Math.cos(yaw)), r = V(Math.cos(yaw), 0, -Math.sin(yaw)); const a = h.add(f.scale(250)).add(r.scale(sd * 130)).add(V(0, 76, 0)), b = h.add(f.scale(285)).add(r.scale(-sd * 60)).add(V(0, 30, 0)), n = a.subtract(b).normalize()
-      Quaternion.FromUnitVectorsToRef(Vector3.Up(), n, this.streak.rotationQuaternion!); this.fall = { a, b, t: 0, d: 2.1 }; this.streak.position.copyFrom(a); this.streak.setEnabled(true); setTimeout(() => g.snd.boom(210), 2600); return true
+      Quaternion.FromUnitVectorsToRef(Vector3.Up(), n, this.streak.rotationQuaternion!); this.fall = { a, b, t: 0, d: 2.1 }; this.streak.position.copyFrom(a); this.streak.setEnabled(true); g.after(2600, () => g.snd.boom(210)); return true
     }
     if (g.S.step < 4 || this.gem) return false
     for (let i = 0; i < 14; i++) { const a = yaw + (Math.random() - .5) * (drive ? .35 : 1.1), d = drive ? 42 + Math.random() * 18 : 9 + Math.random() * 6, x = h.x + Math.sin(a) * d, z = h.z + Math.cos(a) * d; if (this.clear2(x, z)) { this.gem = { p: V(x, T.surface(x, z), z), t: 0, c: ((g.S.flags.gems ?? 0) + (g.S.flags.gemk ?? 0)) % HUE.length }; this.root.position.copyFrom(this.gem.p); this.root.rotation.y = Math.random() * TAU; this.root.setEnabled(true); const c = HUE[this.gem.c]; this.lamp.color.set(c[0] / 3, c[1] / 3, c[2] / 3); this.lamp.pos.copyFrom(this.gem.p).addInPlaceFromFloats(0, .5, 0); this.lamp.on = true; g.snd.chain(2); return true } }

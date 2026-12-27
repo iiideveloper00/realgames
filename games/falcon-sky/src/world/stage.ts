@@ -31,6 +31,16 @@ import type { Falcon } from '../game/flight'
 import type { Kind, Pigeon } from '../game/ai'
 
 const V3 = THREE.Vector3
+// 與 style.css 的兩顆圓鈕、小地圖、暫停和搖桿共用 CSS 像素，投影時不讀 DOM。
+function blocked(x: number, y: number, pad: number, stickX: number, stickY: number) {
+  const h = VIEW.h, right = VIEW.w - VIEW.right, bottom = h - VIEW.bottom
+  const tuck = clamp(.27 * h, 88, 112), brake = clamp(.19 * h, 64, 80)
+  return (x - stickX) ** 2 + (y - stickY) ** 2 < (Math.min(64, .17 * h) + pad) ** 2 ||
+    (right - 26 - tuck / 2 - x) ** 2 + (bottom - 24 - tuck / 2 - y) ** 2 < (tuck / 2 + pad) ** 2 ||
+    (right - 40 - tuck - brake / 2 - x) ** 2 + (bottom - 18 - brake / 2 - y) ** 2 < (brake / 2 + pad) ** 2 ||
+    (right - 120 - x) ** 2 + (VIEW.top + 56 - y) ** 2 < (46 + pad) ** 2 ||
+    y < VIEW.top + 66 + pad && (x < VIEW.left + 215 + pad || x > right - 70 - pad)
+}
 export interface Tier { pr: number; msaa: number; lod: number; near: number; far: number; shadow: number; taps: number; rain: number }
 export const TIERS: Tier[] = [
   { pr: 1, msaa: 0, lod: .62, near: 48, far: 800, shadow: 512, taps: 5, rain: 600 },
@@ -81,7 +91,7 @@ export class Stage {
   /** 南方才有的東西：城市、燈塔、木樁。只做一次，之後留著 */
   /** 只做一次；做到一半斷線就把結果清掉，下次再要才會重來 */
   private once(k: 'built' | 'rest' | 'firstJob' | 'kinJob', f: () => Promise<void>) { return this[k] ??= f().catch(e => { this[k] = null; throw e }) }
-  private build() { return this.once('built', async () => { await frame(); this.city = new City(); this.city.group.visible = false; this.props = makeProps(); this.props.visible = false; this.scene.add(this.city.group, this.props); await this.warm(this.city.group, this.props) }) }
+  private build() { return this.once('built', async () => { await frame(); this.city = new City(); this.city.group.visible = false; this.props = makeProps(); this.props.visible = false; this.scene.add(this.city.group, this.props); const city = this.city, props = this.props; await city.warmOrders(() => this.warm(city.group, props)) }) }
   /** 先在背景把另一個世界準備好，換過去時就不用等 */
   async prep(k: number) { if (landed(k) && (!k || this.city)) return; await fetchPlace(k); if (k) await this.build() }
   /** 換到另一個世界（畫面是暗的時候做）：同一組貼圖換內容，兩邊的石頭和樹各留一份 */
@@ -106,20 +116,20 @@ export class Stage {
   kin() { return this.once('kinJob', () => this.nestling()) }
   /** 帶回來的羽毛 */
   async feathers(L: { kind: BirdKind; cell: number }[]) { if (L.length) await feathersReady(); this.plumes.set(L) }
-  private lim = () => this.hurry ? 40 : this.view === 'title' ? 7 : 3
+  private lim = () => this.hurry ? 10 : this.view === 'title' ? 7 : 3
   private kit1: Promise<void> | null = null; /** 首頁和第一章用不到的模型 */ private models() { return this.kit1 ??= loadBaked('./data/mesh1.bin').catch(e => { this.kit1 = null; throw e }) }
   private async bird(k: BirdKind) { await Promise.all([painted(k), this.models()]); const b = await slice(Bird.make(spec(k)), this.lim); b.mesh.castShadow = false; b.mesh.visible = false; this.scene.add(b.mesh); await this.warm(b.mesh); return b }
-  private async crowd(k: BirdKind, n: number, o: { dihedral: number; amp: number }) { const at = this.nest.position; await painted(k); if (k !== 'pigeon') await this.models(); const c = await slice(Crowd.make(spec(k), n, o), this.lim); c.mesh.visible = false; this.scene.add(c.mesh); c.begin(); c.add(at, qT.identity(), 0); c.add(tmp.copy(at).setX(at.x + 400), qT, 0); c.end(); await this.warm(c.mesh); c.begin(); c.end(); c.mesh.visible = true; return c }
+  private async crowd(k: BirdKind, n: number, o: { dihedral: number; amp: number }) { await painted(k); if (k !== 'pigeon') await this.models(); const c = await slice(Crowd.make(spec(k), n, o), this.lim); c.mesh.visible = false; this.scene.add(c.mesh); c.begin(); c.add(Crowd.eye, qT.identity(), 0); c.add(tmp.copy(Crowd.eye).setX(Crowd.eye.x + 400), qT, 0); c.end(); await this.warm(c.mesh); c.begin(); c.end(); c.mesh.visible = true; return c }
   private async nestling() {
     this.juv = (await this.bird('juvenile')).thin(8); this.mate = (await this.bird('falcon')).thin(8); await slice(this.buildNestBirds(), this.lim)
     for (const o of [this.eggs, this.plumes.mesh, ...this.chicks.map(c => c.g)]) await this.warm(o); for (const b of this.kidsN) await this.warm(b.mesh)
-    this.eggs.position.set(0, 0, 0); this.nest.add(this.eggs, this.plumes.mesh, ...this.chicks.map(c => c.g)); this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false; this.brood = true
+    this.eggs.position.set(0, 0, 0); this.plumes.mesh.position.set(0, 0, 0); this.nest.add(this.eggs, this.plumes.mesh, ...this.chicks.map(c => c.g)); this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false; this.brood = true
   }
   /** 正在飛就先等著：別章的鳥等回到巢邊、暫停或首頁再做，有章節在等就不等 */
   private async calm() { while (this.view === 'chase' && !this.hurry && !this.idle) await new Promise(r => setTimeout(r, 250)) }
   /** 暫停或開著面板，畫面沒有在動 */ idle = false
   private async others() {
-    // 切成小段：首頁每格最多 7 毫秒、已經在飛只用 3 毫秒；有章節在等（畫面是暗的）就一口氣做完
+    // 切成小段：首頁每格最多 7 毫秒、已經在飛只用 3 毫秒；有章節在等時每格 10 毫秒
     await this.first(); await this.kin()
     const P = this.prey, C = async (k: BirdKind, n: number, dihedral: number, amp: number) => { await this.calm(); return this.crowd(k, n, { dihedral, amp }) }
     P.duck ??= await C('duck', 16, .06, .75); P.snipe ??= await C('snipe', 10, .02, .85); P.starling ??= await C('starling', 52, .08, .8)
@@ -132,7 +142,10 @@ export class Stage {
   private async warm(...L: THREE.Object3D[]) {
     for (const o of L) { await frame(); await this.compile(o) } await frame()
     const S = this.scene, r = this.r, old: [THREE.Object3D, boolean, boolean][] = []; for (const o of S.children) if (!(o as THREE.Light).isLight && !L.includes(o)) { old.push([o, o.visible, o.frustumCulled]); o.visible = false }
-    for (const o of L) o.traverse(q => { old.push([q, q.visible, q.frustumCulled]); q.visible = true; q.frustumCulled = false })
+    let cast = false
+    for (const o of L) o.traverse(q => { old.push([q, q.visible, q.frustumCulled]); q.visible = true; q.frustumCulled = false; cast ||= q.castShadow })
+    // 首頁開始畫之後 shadowMap 已關閉自動更新，暖機也要實際畫過投影替身。
+    if (cast) r.shadowMap.needsUpdate = this.snapS = true
     r.setRenderTarget(this.post.rt); r.render(S, this.cam); r.setRenderTarget(null); for (const [q, v, f] of old) { q.visible = v; q.frustumCulled = f }
   }
   /** 載入時就把所有會用到的東西畫過一次：著色器編譯與貼圖上傳都在載入畫面完成，進場不卡 */
@@ -140,15 +153,39 @@ export class Stage {
     const S = this.scene, cam = this.cam, L: [THREE.Object3D, boolean, boolean][] = [], C = [this.gulls], p = new V3()
     cam.position.set(world.nest[0] - 9, world.nest[1] + 6, world.nest[2] - 9); cam.lookAt(this.nest.position); cam.updateMatrixWorld(); this.terrain.update(cam); this.forest.update(cam, true); for (const k of this.rocks) k.pick(cam, 800); this.sun.position.copy(cam.position); this.sun.target.position.copy(this.nest.position); this.sun.target.updateMatrixWorld()
     p.copy(this.nest.position); p.y += 1; Crowd.eye.copy(cam.position); tmp.copy(p).addScaledVector(cam.getWorldDirection(tmp2), 150); for (const c of C) { c.begin(); c.add(p, qT.identity(), 0); c.add(tmp, qT, 0); c.end() } this.beasts.prime(p); this.swarm.update(1, new Float32Array([tmp.x, tmp.y, tmp.z]), new Float32Array([0, 0, 1]), cam.position, 0, () => false)
-    for (let k = 0; k < 4; k++) this.parts.emit(k, p, ZERO, 1, .1, .1, .1); this.parts.update(.001, 0, cam.position, cam.getWorldDirection(tmp2), 0); this.rain.update(0, ZERO, 1); this.snow.update(0, ZERO, 1, 400); this.breeze.mesh.visible = this.wake.mesh.visible = true
+    for (let k = 0; k < 4; k++) this.parts.emit(k, p, ZERO, 1, .1, .1, .1); this.parts.update(.001, 0, cam.position, cam.getWorldDirection(tmp2), 0); this.rain.update(0, ZERO, 1); this.snow.update(0, ZERO, 1, 400); this.updraft.column(p, 1, 1, 6); this.updraft.circle(p, p.y, 40, 0, 1, 1, 1)
+    // Turf 沒有每實例屬性，第一次 update 前 instanceCount 是 Infinity，強制可見也畫不出草。
+    this.turf.update(cam, 0, true, this.nest.position, this.terrain)
+    this.wake.update(.016, p, tmp, cam.position, 1); this.breeze.mesh.visible = true
+    // 第一次收翅會進入速度模糊和風線分支，載入畫面先走一次。
+    const u = this.post.mat.uniforms
+    u.uBlur.value = .12; u.uRush.value = .5
     S.traverse(o => { L.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false }); this.post.render(S, cam); for (const [o, v, f] of L) { o.visible = v; o.frustumCulled = f }
-    for (const c of C) { c.begin(); c.end() } this.beasts.off(); this.swarm.off(); this.parts.update(9, 0, cam.position, tmp2, 0); this.wake.off(); this.rain.update(0, ZERO, 0); this.snow.update(0, ZERO, 0, 400); this.breeze.off(); this.snap = true
+    u.uBlur.value = u.uRush.value = 0
+    for (const c of C) { c.begin(); c.end() } this.updraft.off(); this.beasts.off(); this.swarm.off(); this.parts.update(9, 0, cam.position, tmp2, 0); this.wake.off(); this.rain.update(0, ZERO, 0); this.snow.update(0, ZERO, 0, 400); this.breeze.off(); this.snap = true
+  }
+  /** 指令已送出不代表貼圖已上傳。只在首次開飛的黑幕等，逐幀查詢，不阻塞主執行緒。 */
+  private warmed = false
+  async finishWarmup() {
+    if (this.warmed) return
+    const gl = this.r.getContext() as WebGL2RenderingContext
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (!sync) return
+    gl.flush()
+    try {
+      const until = performance.now() + 2000
+      do {
+        await frame()
+        if (gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED) break
+      } while (performance.now() < until)
+    } finally { gl.deleteSync(sync) }
+    this.warmed = true
   }
   /** 巢裡的一家：蛋、絨毛雛鳥、換羽中的幼鳥、快離巢的幼鳥，全部是立體模型 */
   private *buildNestBirds(): Job<void> {
     const k = yield* chickKit(nestTex[0]), q = yield* fluffOn(this.juv), sg = new THREE.SphereGeometry(1, 12, 8), sm = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })   // 陰影替身：看不見、只投影，省掉整隻鳥再畫一遍
     const proxy = (o: THREE.Object3D, L: number[][]) => { for (const [y, z, rx, ry, rz] of L) { const m = new THREE.Mesh(sg, sm); m.position.set(0, y, z); m.scale.set(rx, ry, rz); m.castShadow = true; o.add(m) } }
-    this.eggs = yield* eggs(nestTex[1]); const put = (o: THREE.Object3D) => { o.visible = false; o.position.copy(this.nest.position); this.scene.add(o) }; put(this.eggs); yield   // 先放在場景裡暖好，再搬進巢
+    this.eggs = yield* eggs(nestTex[1]); const put = (o: THREE.Object3D) => { o.visible = false; o.position.copy(this.nest.position); this.scene.add(o) }; put(this.eggs); put(this.plumes.mesh); yield   // 先放在場景裡暖好，再搬進巢
     for (let i = 0; i < 3; i++) {
       const c = new Chick(k); proxy(c.g, [[.062, -.004, .064, .062, .064], [.17, .024, .034, .034, .038]]); this.chicks.push(c); put(c.g); yield
       const b = new Bird(this.juv.sp, 0, undefined, this.juv).slim(); b.mesh.visible = false; b.mesh.receiveShadow = true; b.mesh.castShadow = false; proxy(b.mesh, [[0, .02, .052, .050, .14], [.004, -.20, .034, .010, .14], [.03, .135, .028, .030, .034]]); this.kidsN.push(b); this.scene.add(b.mesh); this.fluff.push(b.attach(q, k.mat)); yield
@@ -161,7 +198,7 @@ export class Stage {
     const s = this.sun.shadow; if (s.mapSize.x !== T.shadow) { s.mapSize.set(T.shadow, T.shadow); s.map?.dispose(); s.map = null as any; this.snapS = true /* 下一格就重畫陰影，不然那一格沒有陰影圖可以取樣，整個畫面會漏畫 */ } this.resize(); this.forest.update(this.cam, true)
   }
   private set1 = false; private rw = 0; private rh = 0
-  resize() { const w = innerWidth, h = innerHeight, p0 = Math.min(devicePixelRatio || 1, TIERS[this.tier].pr) * this.rk; if (w === this.rw && h === this.rh && this.r.getPixelRatio() === p0) return; this.rw = w; this.rh = h; this.r.setPixelRatio(p0); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); const pr = this.r.getPixelRatio(); this.post.size(Math.max(2, Math.floor(w * pr)), Math.max(2, Math.floor(h * pr))) }
+  resize() { const w = innerWidth, h = innerHeight, p0 = Math.min(devicePixelRatio || 1, TIERS[this.tier].pr) * this.rk; if (w === this.rw && h === this.rh && this.r.getPixelRatio() === p0) return; this.rw = w; this.rh = h; this.r.setDrawingBufferSize(w, h, p0); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); const pr = this.r.getPixelRatio(); this.post.size(Math.max(2, Math.floor(w * pr)), Math.max(2, Math.floor(h * pr))) }
   /** 換天氣與季節：山影重烘、環境光重拍 */
   mood(k: string, s: SeasonK = season) { const S = season; setSeason(s); this.turn = -1; if ((current as any).k === k && S === s && this.lit) return this.lamps(); applyMood(MOODS[k], 1); (current as any).k = k; bakeSun(this.r, G.uSunDir.value); skyLight(); this.lit = true; this.lamps() }
   /** 城市的窗燈、光柱、樓影跟著天色走；從南方的存檔打開時城市比天色晚做好，所以每次都要對一遍（沒變就不重算） */
@@ -206,7 +243,7 @@ export class Stage {
       this.wake.update(g, tmp, tmp3, cam.position, f.perched ? 0 : RIM.wake * Math.max(this.behind * smooth(.5, .9, current.storm), smooth(1.6, 3.6, f.load) * .8, f.tuck * .3) * smooth(10, 17, f.speed))
     } else { this.snapB = true; this.wake.off(); this.falcon.uni.uDim.value = 0 }
     { const st = smooth(.5, .9, current.storm), K = RIM.edge * (.12 + .88 * this.behind); this.falcon.uni.uLit.value = d3 ? Math.max(current.storm * (1 + .7 * this.behind), current.snow ? 0 : (current as any).k === 'glow' ? .10 : (current as any).k === 'mist' ? .4 * this.behind : 0, f.tuck * .42, .03 + RIM.lit * this.behind) : 0; this.falcon.uni.uEdge.value = d3 ? lerp((1 - current.storm) * (current.snow ? .3 : 1) * K, RIM.storm * this.behind, st) : 0 }
-    this.parts.update(g, s.t, cam.position, cam.getWorldDirection(tmp2), d3 ? clamp(f.thermal * .4 + f.ridge * .2) * (1 - current.storm) : 0)
+    this.parts.update(g, s.t, cam.position, e2, d3 ? clamp(f.thermal * .4 + f.ridge * .2) * (1 - current.storm) : 0)
     // 鏡頭晃動
     this.shake = Math.max(0, this.shake - dt * 1.8); const sh = this.shake * this.shake * .05 + (d3 ? smooth(42, 95, f.speed) * .006 + f.sprint * this.hugK * .0022 + clamp((f.load - 4) / 5) * .008 : 0); if (sh > 0) { const w = performance.now() * .001; cam.rotateX(noise2(w * 21, 3) * sh); cam.rotateY(noise2(w * 19, 9) * sh); cam.rotateZ(noise2(w * 17, 5) * sh * .8) }
     cam.updateMatrixWorld(); this.lights(); { const q = this.fit[nv ? 1 : 0] * 2; const x = Math.max(0, q - 2) * .1; this.terrain.trim = 1 - (nv ? .34 : .22) * Math.min(1, q) - x; this.forest.k = 1 - (nv ? .46 : .3) * clamp(q - 1) - x } this.terrain.update(cam); this.forest.update(cam); this.turf.update(cam, cam.position.y - surfaceAt(cam.position.x, cam.position.z), nv && !place, this.nest.position, this.terrain); this.reeds.update(cam, !!place); if (place) this.city?.frame(cam); this.draft(s, d3); { const nd = cam.position.distanceTo(this.nest.position); this.nest.visible = nd < 900 && !place; const seen = nv || nd < 5 || cam.getWorldDirection(tmp).dot(tmp2.copy(this.nest.position).sub(cam.position)) > nd * .35; for (const c of this.nest.children) if (c.userData.twig) { c.visible = nd < 70 && seen; c.castShadow = c.userData.twig > 1 && this.atNest }   /* 飛行時影子只算獵隼身邊一公尺多，上千根巢枝不必畫進影子；巢在背後時整個不畫 */ if (!this.wasNest && this.brood) { this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false } } for (const k of this.rocks) k.pick(cam, TIERS[this.tier].far * (this.wasNest ? .32 : 1)); (this.sea.material as any).uniforms.uC.value.set(cam.position.x, cam.position.z); (this.sea.material as any).uniforms.uAmp.value = 1 + current.storm * 1.3; this.clouds.update(cam.position)
@@ -218,35 +255,42 @@ export class Stage {
     this.snap = false; this.post.render(this.scene, cam); this.stats.calls = this.post.calls; { const a = this.post.tris, m = Math.max(a, this.stats.tris), i = nv ? 1 : 0; this.stats.tris = a; if (m > 270e3) this.fit[i] = Math.min(m > 296e3 ? 1.5 : Math.max(1, this.fit[i]), this.fit[i] + (m > 296e3 ? .4 : m > 288e3 ? .16 : m > 279e3 ? .05 : .01)); else if (m < 252e3) this.fit[i] = Math.max(0, this.fit[i] - .003) }
   }
   private seen = (p: THREE.Vector3) => { const d = tmp2.copy(p).sub(this.cam.position).length(); return d < 6 || d < 900 && tmp2.dot(e2) > d * .3 }
+  private put(s: Sim, q: Pigeon) {
+    const pg = this.prey, f = s.falcon
+    if (q.hide || q.st === 'gone') return
+    if (q === s.held) { if (this.view === 'chase') { tmp.copy(this.falcon.footPos).applyQuaternion(this.falcon.mesh.quaternion).add(f.pos); tmp.y -= .10; orient(f.vel, f.bank * .5, qT, -.15); pg[q.k].add(tmp, qT, 0, 0, 1) } return }
+    if (!this.seen(q.p)) return
+    if (q.st === 'fall') { e1.set(q.spin * 1.3, q.spin * .8, q.spin); qT.setFromEuler(e1) } else if (q.st === 'down') { e1.set(-.2 + q.spin * .3, q.id, 2.6); qT.setFromEuler(e1) } else orient(q.v, q.bank, qT, q.st === 'held' ? -.15 : .1)
+    pg[q.k]?.add(q.p, qT, q.phase % 1, q.st === 'run' && s.runner.tired ? .25 : 0, q.limp, /* 見面禮那隻畫大一點，小孩才看得到 */ q === s.gift ? 1.75 - .75 * smooth(.9, 1, s.giftK) : 1)
+  }
   /** 獵物、椋鳥大群、烏鴉、金鵰、家人 */
   private birds(s: Sim, g: number, seen: (p: THREE.Vector3) => boolean) {
     const cam = this.cam, f = s.falcon
     const pg = this.prey, on0 = this.view !== 'title' && this.view !== 'outro'; for (const k in pg) pg[k as Kind].begin()
-    const put = (q: Pigeon) => {
-      if (q.hide || q.st === 'gone') return
-      if (q === s.held) { if (this.view === 'chase') { tmp.copy(this.falcon.footPos).applyQuaternion(this.falcon.mesh.quaternion).add(f.pos); tmp.y -= .10; orient(f.vel, f.bank * .5, qT, -.15); pg[q.k].add(tmp, qT, 0, 0, 1) } return }
-      if (!seen(q.p)) return
-      if (q.st === 'fall') { e1.set(q.spin * 1.3, q.spin * .8, q.spin); qT.setFromEuler(e1) } else if (q.st === 'down') { e1.set(-.2 + q.spin * .3, q.id, 2.6); qT.setFromEuler(e1) } else orient(q.v, q.bank, qT, q.st === 'held' ? -.15 : .1)
-      pg[q.k]?.add(q.p, qT, q.phase % 1, q.st === 'run' && s.runner.tired ? .25 : 0, q.limp, /* 見面禮那隻畫大一點，小孩才看得到 */ q === s.gift ? 1.75 - .75 * smooth(.9, 1, s.giftK) : 1)
-    }
     if (this.view === 'nest' && this.fed && place) { const p = this.spot.p, y = this.spot.yaw; e1.set(-.1, y + 1.2, 2.75); qT.setFromEuler(e1); tmp.set(p[0] + Math.sin(y) * .1 + Math.cos(y) * .24, p[1] + .05, p[2] + Math.cos(y) * .1 - Math.sin(y) * .24); pg[this.food].add(tmp, qT, 0, 0, 1) } else if (this.view === 'nest' && this.fed) { const n = this.nest.position; e1.set(-.1, .35, 2.75); qT.setFromEuler(e1); tmp.set(n.x + Math.cos(-2.32) * .27 + Math.sin(-2.32) * .20, n.y + .165, n.z - Math.sin(-2.32) * .27 + Math.cos(-2.32) * .20); pg[this.food].add(tmp, qT, 0, 0, 1) }   // 帶回來的獵物
-    if (!this.full) { if (on0) for (const q of s.extra) put(q); for (const k in pg) pg[k as Kind].end(); return }   // 其他的鳥還在做：先畫得出見面禮那一隻
-    if (on0) { if (s.flock.active) for (const q of s.flock.birds) put(q); for (const q of s.extra) put(q); put(s.runner.q); if (s.meadow.on && !s.flock.active && this.view === 'chase') for (const q of s.meadow.doves) { if (!seen(q.p)) continue; orient(q.v, q.bank, qT, .1); pg.pigeon.add(q.p, qT, q.ph % 1, 0) } }
+    if (on0) {
+      if (s.flock.active) for (const q of s.flock.birds) this.put(s, q)
+      for (const q of s.extra) this.put(s, q)
+      this.put(s, s.runner.q)
+      if (s.meadow.on && !s.flock.active && this.view === 'chase') for (const q of s.meadow.doves) { if (!seen(q.p)) continue; orient(q.v, q.bank, qT, .1); pg.pigeon.add(q.p, qT, q.ph % 1, 0) }
+    }
+    // 第一章只需鴿子，也要畫草地上的野鴿。
+    if (!this.full) { for (const k in pg) pg[k as Kind].end(); return }
     // 椋鳥群：近的畫精細、遠的一次畫完
     if (on0 && s.murmur.on) { const M = s.murmur, W = this.swarm.tint, bm = M.mode === 'beam' && !!G.uNight.value; if (M.mode === 'free') W.uTint.value.setRGB(.022, .019, .021); else if (M.mode === 'herd') W.uTint.value.setRGB(.27, .245, .215); else W.uTint.value.setRGB(.17, .15, .125); W.uAxis.value.set(BEAM.x, BEAM.z, bm ? 1 : 0); W.uSize.value = M.mode === 'herd' ? 1.75 : 1; W.uGlow.value.setRGB(.50, .62, .74); const bw = M.mode === 'beam' || M.mode === 'away', lim = M.mode === 'herd' ? 0 : bw ? 60 : 46; pg.starling.cut = bw ? .06 : 1; this.swarm.update(M.n, M.p, M.d, cam.position, bw ? 26 : 24, i => { if (pg.starling.n >= lim) return false; tmp.fromArray(M.p, i * 3); if (!seen(tmp)) return true; tmp2.fromArray(M.d, i * 3); orient(tmp2, Math.sin(this.t * .8 + i) * .5, qT, .05); pg.starling.add(tmp, qT, (this.t * 9 + i * .618) % 1, i % 4 ? 0 : .6); return true }) } else this.swarm.off()
     for (const k in pg) pg[k as Kind].end()
     if (on0) this.family(s, g)
     const cr = this.crows; cr.begin(); if (s.crows.mode !== 'off' && this.view !== 'title') for (const q of s.crows.birds) { if (!seen(q.p)) continue; orient(q.v, q.bank, qT, .08); cr.add(q.p, qT, q.phase % 1, 0) } cr.end()
-    const E = s.eagle, eye = tmp.copy(E.p).sub(cam.position), on = E.mode !== 'off' && this.view !== 'title' && this.view !== 'outro' && eye.dot(cam.getWorldDirection(tmp2)) > eye.length() * .3 - 25   /* 在鏡頭後面就不送出去畫：一隻有兩萬五千個三角形 */; this.eagle.mesh.visible = on
+    const E = s.eagle, eye = tmp.copy(E.p).sub(cam.position), on = E.mode !== 'off' && this.view !== 'title' && this.view !== 'outro' && eye.dot(e2) > eye.length() * .3 - 25   /* 在鏡頭後面就不送出去畫：一隻有兩萬五千個三角形 */; this.eagle.mesh.visible = on
     if (on) { const P = this.eagle.pose; P.phase = E.phase; const far = smooth(14, 90, E.p.distanceTo(cam.position)); P.amp = E.flap * .55 + far * .3; P.fold = E.tuck * .8 + (E.mode === 'stunned' ? .35 : 0); P.dihedral = .16; P.spread = .35 + E.talons * .5; P.legs = E.talons; P.twist = E.talons * .3; P.flutter = .2; P.headPitch = -E.talons * .3; orient(E.v, E.bank * (1 - far * .5) + far * .22 * Math.sin(this.t * 1.15), qT, .05 + E.talons * .55); /* 遠看時把翅膀面轉向鏡頭一些，才不會只剩一條線 */ tmp.set(0, 1, 0).applyQuaternion(qT); tmp2.copy(cam.position).sub(E.p).normalize().multiplyScalar(1.1 * far).add(tmp).normalize(); qT.premultiply(qF.setFromUnitVectors(tmp, tmp2)); this.eagle.mesh.quaternion.slerp(qT, 1 - Math.exp(-8 * g)); this.eagle.mesh.position.copy(E.p); this.eagle.mesh.scale.setScalar(this.eagle.sp.scale * lerp(1, 6, far)); const dist = E.p.distanceTo(cam.position), gold = smooth(12, 42, dist), low = smooth(.36, .2, G.uSunDir.value.y) * gold * smooth(-.475, -.445, (cam.position.y - E.p.y) / -dist); this.eagle.uni.uLit.value = lerp(.6, RIM.gold, gold) * (1 - low); this.eagle.uni.uEdge.value = lerp(.25, 1.3, gold) * (1 - current.storm) * (1 - low); (this.eagle.mesh.material as THREE.MeshStandardMaterial).color.setScalar(lerp(1 + RIM.gold * .5 * gold, .2, low))   /* 夕陽在背後：往海平線看要深色剪影，往下看深色的海面要亮，才分得開 */; this.eagle.apply(this.t) }
   }
   /** 伴侶與幼鳥：離鏡頭近的用精細骨架，遠的用群體模型 */
   private family(s: Sim, g: number) {
     this.mate.mesh.castShadow = false   // 空中的同伴影子落不到任何東西上，不必再畫一遍
     const cam = this.cam.position, M = s.mate, k = 1 - Math.exp(-9 * g), on = M.mode !== 'off' && this.view === 'chase', near = on && M.p.distanceTo(cam) < 20; this.mates.begin(); if (this.view === 'chase') this.mate.mesh.visible = near; if (near) this.mate.mesh.scale.setScalar(this.mate.sp.scale)
-    if (on) { orient(M.v, M.bank, qT, .04 + M.talons * .3); if (near) { const b = this.mate, P = b.pose; Object.assign(P, restPose()); P.phase = M.phase; P.amp = M.flap * .62; P.fold = M.tuck; P.sweep = .15 + M.tuck * .3; P.spread = .15 + M.talons * .5; P.legs = Math.max(M.talons, M.has ? .25 : 0); P.dihedral = .06; P.flutter = .15; P.headYaw = clamp(-M.bank * .5, -.6, .6); b.mesh.quaternion.slerp(qT, k); b.mesh.position.copy(M.p); b.apply(this.t) } else this.mates.add(M.p, qT, (M.phase / 6.283) % 1, 1 - M.flap) } if (place) this.kettle(s); this.mates.end()
-    let best = -1, bd = place ? 6.5 : 14; s.kids.birds.forEach((q, i) => { if (q.st !== 'off') { const d = q.p.distanceTo(cam); if (d < bd) { bd = d; best = i } } }); this.juvs.begin(); this.juv.mesh.visible = best >= 0 && this.view === 'chase'
-    if (this.view === 'chase') s.kids.birds.forEach((q, i) => { if (q.st === 'off') return; orient(q.v, q.bank, qT, .05); if (i === best) { const b = this.juv, P = b.pose; Object.assign(P, restPose()); P.phase = q.phase; P.amp = q.flap * .6; P.dihedral = .10; P.spread = .3; P.sweep = .1; P.legs = q.has ? .3 : 0; P.flutter = .1; if (this.kidId !== i) b.mesh.quaternion.copy(qT); else b.mesh.quaternion.slerp(qT, k); this.kidId = i; b.mesh.position.copy(q.p); b.apply(this.t) } else this.juvs.add(q.p, qT, (q.phase / 6.283) % 1, 1 - q.flap) }); this.juvs.end()
+    if (on) { orient(M.v, M.bank, qT, .04 + M.talons * .3); if (near) { const b = this.mate, P = b.pose; Object.assign(P, REST); P.phase = M.phase; P.amp = M.flap * .62; P.fold = M.tuck; P.sweep = .15 + M.tuck * .3; P.spread = .15 + M.talons * .5; P.legs = Math.max(M.talons, M.has ? .25 : 0); P.dihedral = .06; P.flutter = .15; P.headYaw = clamp(-M.bank * .5, -.6, .6); b.mesh.quaternion.slerp(qT, k); b.mesh.position.copy(M.p); b.apply(this.t) } else this.mates.add(M.p, qT, (M.phase / 6.283) % 1, 1 - M.flap) } if (place) this.kettle(s); this.mates.end()
+    let best = -1, bd = place ? 6.5 : 14; const kids = s.kids.birds; for (let i = 0; i < kids.length; i++) { const q = kids[i]; if (q.st !== 'off') { const d = q.p.distanceTo(cam); if (d < bd) { bd = d; best = i } } } this.juvs.begin(); this.juv.mesh.visible = best >= 0 && this.view === 'chase'
+    if (this.view === 'chase') for (let i = 0; i < kids.length; i++) { const q = kids[i]; if (q.st === 'off') continue; orient(q.v, q.bank, qT, .05); if (i === best) { const b = this.juv, P = b.pose; Object.assign(P, REST); P.phase = q.phase; P.amp = q.flap * .6; P.dihedral = .10; P.spread = .3; P.sweep = .1; P.legs = q.has ? .3 : 0; P.flutter = .1; if (this.kidId !== i) b.mesh.quaternion.copy(qT); else b.mesh.quaternion.slerp(qT, k); this.kidId = i; b.mesh.position.copy(q.p); b.apply(this.t) } else this.juvs.add(q.p, qT, (q.phase / 6.283) % 1, 1 - q.flap) } this.juvs.end()
   }
   private kidId = -1
   /** 鷹柱：先是遠遠幾隻在盤旋，跟著你轉得越久、靠過來的越多 */
@@ -307,10 +351,10 @@ export class Stage {
   private ledgeCam(dt: number) {
     const cam = this.cam, S = this.spot, [x, y, z] = S.p, Y = S.yaw, t = this.feed += dt, a = Y + LEDGE_CAM[S.k][0] + Math.sin(t * .12) * .08, R = LEDGE_CAM[S.k][1] + .5 * Math.exp(-t * .5), up = LEDGE_CAM[S.k][2]
     cam.position.set(x + Math.sin(a) * R, y + up, z + Math.cos(a) * R); cam.up.set(0, 1, 0); const rx = Math.cos(a), rz = -Math.sin(a), o = LEDGE_CAM[S.k][3]; cam.lookAt(x + rx * o, y + .30, z + rz * o); cam.fov = 40; cam.near = .08; cam.updateProjectionMatrix(); if (!this.brood) return
-    const f = new V3(x, y, z), eat = this.fed ? smooth(.8, 1.4, t % 1.9) * smooth(1.85, 1.45, t % 1.9) : 0; this.perch(this.falcon, f, Y, { hy: Math.sin(t * .6) * .6 * (1 - eat), hp: Math.sin(t * .43) * .1, bow: eat, size: 1.02 }); this.falcon.mesh.receiveShadow = true; this.mate.mesh.visible = false; this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false
+    const f = this.ledgePos.set(x, y, z), eat = this.fed ? smooth(.8, 1.4, t % 1.9) * smooth(1.85, 1.45, t % 1.9) : 0; this.perch(this.falcon, f, Y, { hy: Math.sin(t * .6) * .6 * (1 - eat), hp: Math.sin(t * .43) * .1, bow: eat, size: 1.02 }); this.falcon.mesh.receiveShadow = true; this.mate.mesh.visible = false; this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false
     this.kidsN.forEach((b, i) => { b.mesh.visible = true; this.fluff[i].visible = false; const ex = i === Math.floor(t / 4) % 3 ? smooth(.3, 1, t % 4) * smooth(3, 2.2, t % 4) : 0; const p = this.seat(S, i); this.perch(b, p, Y + [.35, -.3, .15][i] + (S.k === 'light' ? this.seatA : 0), { hy: Math.sin(t * .7 + i * 2.3) * .7, hp: .1 * Math.sin(t * .5 + i), size: [.92, .97, .90][i], wing: ex * .8, wave: t * 17, up: .95 - ex * .2 }) })
   }
-  private seatV = new V3(); private seatA = 0
+  private ledgePos = new V3(); private seatV = new V3(); private seatA = 0
   private seat(S: Spot, i: number) {
     const [x, y, z] = S.p, v = this.seatV; this.seatA = 0; if (S.k === 'post') { const q = POSTS[i + 1]; return v.set(-420 + q[0], q[2], 420 + q[1]) }
     if (S.k === 'light') { const a0 = Math.atan2(x - LAMP.x, z - LAMP.z), a = a0 + [-.22, .22, .45][i]; this.seatA = a - a0; return v.set(LAMP.x + Math.sin(a) * 2.6, y, LAMP.z + Math.cos(a) * 2.6) }
@@ -321,8 +365,8 @@ export class Stage {
   private southShow(dt: number, s: Sim) {
     const h = this.show, cam = this.cam, P = SHOW[clamp(this.showK, 0, 4)]; h.t += dt; const L = hyp(P[3], P[4]), dx = P[3] / L, dz = P[4] / L, d = (h.t * 12.5) % P[5], sw = Math.sin(h.t * .22) * 9, out = this.view === 'outro'; if (d < 12.5 * dt) this.snap = true
     h.p.set(P[0] + dx * d - dz * sw, P[1] + Math.sin(h.t * .3) * 3, P[2] + dz * d + dx * sw); h.v.set(dx * 12.5 - dz * Math.cos(h.t * .22) * 2, Math.cos(h.t * .3) * .9, dz * 12.5 + dx * Math.cos(h.t * .22) * 2); h.bank = damp(h.bank, Math.sin(h.t * .22) * .16, 2, dt); h.flap = damp(h.flap, this.t % 9 < 2.6 ? 1 : 0, 4, dt); h.phase += dt * lerp(8, 25, h.flap)
-    const f = this.falcon, Q = f.pose; Object.assign(Q, restPose()); Q.phase = h.phase; Q.amp = h.flap * .6; Q.sweep = .18; Q.dihedral = .05; Q.spread = .16; Q.flutter = .12; Q.bend = .08; Q.headYaw = Math.sin(this.t * .5) * .5; f.mesh.visible = true; orient(h.v, h.bank, qT, .03); f.mesh.quaternion.slerp(qT, this.snap ? 1 : 1 - Math.exp(-6 * dt)); f.mesh.position.copy(h.p); f.apply(this.t)
-    const all = this.full, yaw = Math.atan2(dx, dz); if (all) { this.mate.mesh.visible = false; this.juv.mesh.visible = true; this.juvs.begin(); for (let i = 0; i < 3; i++) { const w = this.t * 1.1 + i * 2, sx = [1.35, -1.5, .6][i] + Math.sin(w) * .22, b = [-1.7, -2.4, -3.7][i] + Math.sin(w * .7) * .3; tmp.set(h.p.x - dz * -sx + dx * b, h.p.y + [-.1, .25, .5][i] + Math.sin(w * 1.3) * .2, h.p.z - dx * sx + dz * b); orient(h.v, h.bank + Math.sin(w * 1.7) * .22, qT, .05); if (i === 0) { const J = this.juv; Object.assign(J.pose, restPose()); J.pose.phase = h.phase * 1.12 + 1; J.pose.amp = .35 + .3 * Math.sin(w * .8); J.pose.dihedral = .10; J.pose.spread = .3; J.mesh.position.copy(tmp); J.mesh.quaternion.copy(qT); J.apply(this.t) } else this.juvs.add(tmp, qT, ((h.phase * 1.08 + i) / 6.283) % 1, .4 + .35 * Math.sin(w * .6)) } this.juvs.end()
+    const f = this.falcon, Q = f.pose; Object.assign(Q, REST); Q.phase = h.phase; Q.amp = h.flap * .6; Q.sweep = .18; Q.dihedral = .05; Q.spread = .16; Q.flutter = .12; Q.bend = .08; Q.headYaw = Math.sin(this.t * .5) * .5; f.mesh.visible = true; orient(h.v, h.bank, qT, .03); f.mesh.quaternion.slerp(qT, this.snap ? 1 : 1 - Math.exp(-6 * dt)); f.mesh.position.copy(h.p); f.apply(this.t)
+    const all = this.full, yaw = Math.atan2(dx, dz); if (all) { this.mate.mesh.visible = false; this.juv.mesh.visible = true; this.juvs.begin(); for (let i = 0; i < 3; i++) { const w = this.t * 1.1 + i * 2, sx = [1.35, -1.5, .6][i] + Math.sin(w) * .22, b = [-1.7, -2.4, -3.7][i] + Math.sin(w * .7) * .3; tmp.set(h.p.x - dz * -sx + dx * b, h.p.y + [-.1, .25, .5][i] + Math.sin(w * 1.3) * .2, h.p.z - dx * sx + dz * b); orient(h.v, h.bank + Math.sin(w * 1.7) * .22, qT, .05); if (i === 0) { const J = this.juv; Object.assign(J.pose, REST); J.pose.phase = h.phase * 1.12 + 1; J.pose.amp = .35 + .3 * Math.sin(w * .8); J.pose.dihedral = .10; J.pose.spread = .3; J.mesh.position.copy(tmp); J.mesh.quaternion.copy(qT); J.apply(this.t) } else this.juvs.add(tmp, qT, ((h.phase * 1.08 + i) / 6.283) % 1, .4 + .35 * Math.sin(w * .6)) } this.juvs.end()
       this.mates.begin(); if (P[6]) this.flockAt({ x: h.p.x + dx * 60 - dz * 26, z: h.p.z + dz * 60 + dx * 26, r: 40 }, h.p.y + 6, 10 + Math.min(s.save.cnt.kettle ?? 0, 3) * 8, 1); this.mates.end() }
     const a = yaw + (out ? 2.5 + Math.sin(h.t * .1) * .4 : Math.PI + .62 + Math.sin(h.t * .085) * .4), R = out ? 4.6 : 1.55, el = out ? .16 : .16 + Math.sin(h.t * .11) * .10; cam.position.copy(h.p).add(tmp.set(Math.sin(a) * Math.cos(el) * R, Math.sin(el) * R, Math.cos(a) * Math.cos(el) * R)); const g = surfaceAt(cam.position.x, cam.position.z) + 1; if (cam.position.y < g) cam.position.y = g
     tmp2.copy(h.p).sub(cam.position).normalize(); r1.set(-tmp2.z, 0, tmp2.x).normalize(); cam.up.set(0, 1, 0); cam.lookAt(tmp.copy(h.p).addScaledVector(r1, out ? 0 : -.46).add(tmp2.set(0, out ? .2 : .06, 0))); cam.fov = out ? 46 : 44; cam.near = .2; cam.updateProjectionMatrix()
@@ -335,12 +379,12 @@ export class Stage {
   private showcase(dt: number) {
     const h = this.show, cam = this.cam; h.t += dt; if (h.p.z > 3000) this.resetShow(-3000); const x0 = this.coast(h.p.z + 30), x1 = this.coast(h.p.z + 90), tx = Math.min(x0, x1) - 46, ty = clamp(surfaceAt(x0 + 40, h.p.z + 30) + 16, 105, 190)
     const ax = clamp((tx - h.p.x) * .10 - h.v.x * .55, -3.2, 3.2), ay = clamp((ty - h.p.y) * .10 - h.v.y * .7, -1.4, 1.4); h.v.x += ax * dt; h.v.y += ay * dt; h.v.z = 12.5; h.p.addScaledVector(h.v, dt); h.bank = damp(h.bank, -Math.atan(ax / 9.8) * 1.0 + Math.sin(this.t * .6) * .10, 2, dt); const cyc = this.t % 9; h.flap = damp(h.flap, cyc < 2.3 || ay > .9 ? 1 : 0, 4, dt); h.phase += dt * lerp(8, 25, h.flap)
-    const f = this.falcon, P = f.pose; Object.assign(P, restPose()); P.phase = h.phase; P.amp = h.flap * .6; P.sweep = .18; P.dihedral = .05; P.spread = .16; P.twist = .03; P.flutter = .12; P.bend = .08; P.headYaw = Math.sin(this.t * .5) * .5; P.headPitch = -.12 + Math.sin(this.t * .33) * .1; f.mesh.visible = true; orient(h.v, h.bank, qT, .03); f.mesh.quaternion.slerp(qT, this.snap ? 1 : 1 - Math.exp(-6 * dt)); f.mesh.position.copy(h.p); f.apply(this.t)
+    const f = this.falcon, P = f.pose; Object.assign(P, REST); P.phase = h.phase; P.amp = h.flap * .6; P.sweep = .18; P.dihedral = .05; P.spread = .16; P.twist = .03; P.flutter = .12; P.bend = .08; P.headYaw = Math.sin(this.t * .5) * .5; P.headPitch = -.12 + Math.sin(this.t * .33) * .1; f.mesh.visible = true; orient(h.v, h.bank, qT, .03); f.mesh.quaternion.slerp(qT, this.snap ? 1 : 1 - Math.exp(-6 * dt)); f.mesh.position.copy(h.p); f.apply(this.t)
     const out = this.view === 'outro', all = this.full, kin = all && (out || this.company === 1), pair = all && !out && this.company === 2; if (all) { this.juv.mesh.visible = kin; this.mate.mesh.visible = pair; this.juvs.begin(); this.mates.begin(); this.mates.end() }
-    if (pair) { const w = this.t * .5, M = this.mate; Object.assign(M.pose, restPose()); M.pose.phase = h.phase * .97 + 1.4; M.pose.amp = h.flap * .55; M.pose.sweep = .15; M.pose.spread = .14; M.pose.flutter = .1; M.pose.headYaw = .4; tmp.copy(h.p).add(tmp2.set(1.5 + Math.sin(w) * .4, .30 + Math.sin(w * 1.3) * .25, -2.3 + Math.cos(w * .7) * .5)); orient(h.v, h.bank + Math.sin(w * 1.1) * .12, qT, .03); M.mesh.quaternion.copy(qT); M.mesh.position.copy(tmp); M.apply(this.t) }
+    if (pair) { const w = this.t * .5, M = this.mate; Object.assign(M.pose, REST); M.pose.phase = h.phase * .97 + 1.4; M.pose.amp = h.flap * .55; M.pose.sweep = .15; M.pose.spread = .14; M.pose.flutter = .1; M.pose.headYaw = .4; tmp.copy(h.p).add(tmp2.set(1.5 + Math.sin(w) * .4, .30 + Math.sin(w * 1.3) * .25, -2.3 + Math.cos(w * .7) * .5)); orient(h.v, h.bank + Math.sin(w * 1.1) * .12, qT, .03); M.mesh.quaternion.copy(qT); M.mesh.position.copy(tmp); M.apply(this.t) }
     if (kin) for (let i = 0; i < 3; i++) {   // 幼鳥跟在旁邊，還不太穩
       const w = this.t * 1.1 + i * 2, a = h.t < 6 ? lerp(-14, 0, smooth(0, 6, h.t)) : 0; tmp.copy(h.p).add(tmp2.set([1.25, -1.35, .5][i] + Math.sin(w) * .22, [-.15, .2, .55][i] + Math.sin(w * 1.3) * .2, (out ? [-1.0, -1.5, -2.6] : [-2.0, -2.9, -3.8])[i] + a + Math.sin(w * .7) * .3)); const bk = h.bank + Math.sin(w * 1.7) * .28; orient(h.v, bk, qT, .06)
-      if (i === 0) { const J = this.juv; Object.assign(J.pose, restPose()); J.pose.phase = h.phase * 1.12 + 1; J.pose.amp = .35 + .3 * Math.sin(w * .8); J.pose.dihedral = .10; J.pose.spread = .3; J.pose.sweep = .1; J.mesh.position.copy(tmp); J.mesh.quaternion.copy(qT); J.apply(this.t) } else this.juvs.add(tmp, qT, ((h.phase * 1.08 + i) / 6.283) % 1, .35 + .35 * Math.sin(w * .6))
+      if (i === 0) { const J = this.juv; Object.assign(J.pose, REST); J.pose.phase = h.phase * 1.12 + 1; J.pose.amp = .35 + .3 * Math.sin(w * .8); J.pose.dihedral = .10; J.pose.spread = .3; J.pose.sweep = .1; J.mesh.position.copy(tmp); J.mesh.quaternion.copy(qT); J.apply(this.t) } else this.juvs.add(tmp, qT, ((h.phase * 1.08 + i) / 6.283) % 1, .35 + .35 * Math.sin(w * .6))
     } if (all) this.juvs.end()
     // 鏡頭：由側前方慢慢繞行，主角留在畫面右側讓出標題
     const a = out ? -2.35 + Math.sin(h.t * .10) * .5 : -.95 + Math.sin(h.t * .085) * .62, R = out ? 4.6 : 1.45, el = out ? .16 : .13 + Math.sin(h.t * .11) * .16; cam.position.copy(h.p).add(tmp.set(Math.sin(a) * Math.cos(el) * R, Math.sin(el) * R, Math.cos(a) * Math.cos(el) * R)); const g = surfaceAt(cam.position.x, cam.position.z) + 1; if (cam.position.y < g) cam.position.y = g
@@ -355,7 +399,7 @@ export class Stage {
   private food: Kind = 'pigeon'; private wasNest = false
   /** 停棲：身體直立、腳站在 foot，頭轉回水平 */
   private perch(b: Bird, foot: THREE.Vector3, yaw: number, o: { hy?: number; hp?: number; bow?: number; size?: number; wing?: number; wave?: number; up?: number } = {}) {
-    const P = b.pose, bow = o.bow ?? 0, w = o.wing ?? 0, s = b.sp.scale * (o.size ?? 1), up = (o.up ?? .95) - bow * .62; Object.assign(P, restPose()); P.fold = 1 - w; P.amp = w * .55; P.phase = o.wave ?? 0; P.dihedral = .2 * w; P.legs = (1.72 - up) / 2.47; P.spread = .1 + w * .5; P.headYaw = o.hy ?? 0; P.headPitch = -up * .84 + (o.hp ?? 0) - bow * .75; P.flutter = .03 + w * .3; P.tailPitch = -.05
+    const P = b.pose, bow = o.bow ?? 0, w = o.wing ?? 0, s = b.sp.scale * (o.size ?? 1), up = (o.up ?? .95) - bow * .62; Object.assign(P, REST); P.fold = 1 - w; P.amp = w * .55; P.phase = o.wave ?? 0; P.dihedral = .2 * w; P.legs = (1.72 - up) / 2.47; P.spread = .1 + w * .5; P.headYaw = o.hy ?? 0; P.headPitch = -up * .84 + (o.hp ?? 0) - bow * .75; P.flutter = .03 + w * .3; P.tailPitch = -.05
     const m = b.mesh; m.visible = true; m.scale.set(s * 1.12, s * 1.12, s); e1.set(-up, yaw, 0, 'YXZ'); m.quaternion.setFromEuler(e1); m.position.set(0, 0, 0); b.apply(this.t); b.footAt(tmp3); m.position.copy(foot).sub(tmp3).setY(foot.y - tmp3.y)
   }
   private nestCam(dt: number, s: Sim) {
@@ -391,13 +435,31 @@ export class Stage {
   /** 用到的貼圖（算顯示記憶體用） */
   textures() { const S = new Set<THREE.Texture>(), add = (v: any) => { if (v?.isTexture) S.add(v) }; for (const u of Object.values(G)) add((u as any).value); this.scene.traverse(o => { for (const m of [(o as THREE.Mesh).material].flat() as any[]) if (m) { for (const k in m) add(m[k]); for (const k in m.uniforms ?? {}) add(m.uniforms[k].value) } }); add(this.scene.environment); return S }
   /** 投影到螢幕；off 代表在畫面外，已夾到邊緣 */
-  project(p: THREE.Vector3, margin = 46, out: { x: number; y: number; off: boolean; ang: number } = { x: 0, y: 0, off: false, ang: 0 }) {
+  project(p: THREE.Vector3, margin = 46, out: { x: number; y: number; off: boolean; ang: number } = { x: 0, y: 0, off: false, ang: 0 }, stickX = Math.max(VIEW.w * .22, VIEW.left + 112), stickY = Math.min(VIEW.h * .7, VIEW.h - VIEW.bottom - 112)) {
     const w = VIEW.w, h = VIEW.h; tmp.copy(p).project(this.cam); tmp2.copy(p).applyMatrix4(this.cam.matrixWorldInverse); const behind = tmp2.z > 0; let x = tmp.x, y = tmp.y; if (behind) { x = -x; y = -y }
-    const mx = 1 - margin / w * 2 * 1.5, my = 1 - margin / h * 2, sx = (x * .5 + .5) * w, sy = (.5 - y * .5) * h, off = behind || Math.abs(x) > mx || Math.abs(y) > my || margin > 40 && (sx < Math.max(282, w * .335) && (sy < 78 || sy > h * .39) || sx > w - 270 && sy > h - 178 || sx > w - 200 && sy < 158 || sx > w - 370 && sy < 100); if (off) { if (behind && hyp(x, y) < .2) y = -1; const k = Math.max(Math.abs(x) / mx, Math.abs(y) / my, 1e-3); x /= k; y = Math.max(y / k, -.40) }
-    const px = (x * .5 + .5) * w; let py = (.5 - y * .5) * h; if (off) { if (px > w - 370) py = clamp(py, px > w - 200 ? 158 : 100, px > w - 270 ? h - 178 : h); else { if (px < 250) py = Math.max(py, 104); if (margin > 40) py = Math.min(py, lerp(Math.max(h * .39, 106), h, smooth(w * .35, w * .46, px))) } }   // 畫面外的指示避開右邊的按鈕、小地圖、巢糧條、左上的進度，和左手拇指的搖桿區
+    const l = VIEW.left + margin, r = w - VIEW.right - margin, t = VIEW.top + margin, b = h - VIEW.bottom - margin
+    const sx = (x * .5 + .5) * w, sy = (.5 - y * .5) * h
+    const off = behind || sx < l || sx > r || sy < t || sy > b || blocked(sx, sy, margin, stickX, stickY)
+    let px = sx, py = sy
+    if (off) {
+      if (behind && hyp(x, y) < .2) y = -1
+      const k = Math.max(Math.abs(x), Math.abs(y), .001)
+      px = clamp((x / k + 1) * w / 2, l, r); py = clamp((1 - y / k) * h / 2, t, b)
+      // 沿同一個方向向內找空位，箭頭仍指向原來的目標。
+      const dx = (w / 2 - px) / 16, dy = (h / 2 - py) / 16
+      for (let j = 0; j < 16 && blocked(px, py, margin, stickX, stickY); j++) { px += dx; py += dy }
+      // 搖桿可能被拖到畫面中央，整條射線都被擋時，再從兩側找位置。
+      if (blocked(px, py, margin, stickX, stickY)) {
+        search: for (const row of [.5, .75, .25, 1, 0]) for (let i = 0; i <= 8; i++) {
+          const ax = lerp(l, r, x > 0 ? 1 - i / 8 : i / 8), ay = lerp(t, b, row)
+          if (!blocked(ax, ay, margin, stickX, stickY)) { px = ax; py = ay; break search }
+        }
+      }
+    }
     out.x = px; out.y = py; out.off = off; out.ang = Math.atan2(x * w, y * h); return out
   }
 }
+const REST = restPose()
 const tmp = new V3(), tmp2 = new V3(), tmp3 = new V3(), r1 = new V3(), u1 = new V3(), qT = new THREE.Quaternion(), qF = new THREE.Quaternion(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(), e2 = new V3(), v2 = new THREE.Vector2(), tQ = new THREE.Quaternion(), ZERO = new V3(), NONE: Mote[] = [], T01 = (t: number) => smooth(.2, .6, t)
 /** 落腳處的鏡頭：[從正面偏多少, 多遠, 多高, 主角往旁邊讓多少] */
 const LEDGE_CAM: Record<Spot['k'], number[]> = { light: [.95, 2.3, .52, .35], post: [.8, 3.0, .35, .3], ledge: [1.0, 2.3, .42, .4], crown: [.9, 2.6, .5, .4] }

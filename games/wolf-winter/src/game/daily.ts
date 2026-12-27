@@ -25,7 +25,8 @@ export const TYPE: Record<TripType, { name: string; verb: string; where: RegionI
 export const MODS: Record<Mod, string> = { fog: '凍霧', deep: '新雪', gale: '陣風', cold: '酷寒', moon: '滿月', duo: '兩隻狼' }
 const GOAL: Record<GoalId, string> = { done: '', noHurt: '不受傷', warm: '不受凍', quiet: '不嚎叫', fast: '', clean: '少撲空', pack: '同伴平安' }
 /** 目標的短詞；圖示在巢穴那邊配 */
-export const goalText = (t: Trip, g: GoalId) => (g === 'done' ? isRelay(t) ? '全員到家' : TYPE[t.type].verb : g === 'fast' ? `${Math.floor(t.par / 60)}:${String(t.par % 60).padStart(2, '0')}` : t.type === 'floe' && g === 'noHurt' ? '不落水' : isRelay(t) && g === 'pack' ? '途中不放下' : GOAL[g])
+export const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`
+export const goalText = (t: Trip, g: GoalId) => (g === 'done' ? isRelay(t) ? '全員到家' : TYPE[t.type].verb : g === 'fast' ? elapsed(t.par) : t.type === 'floe' && g === 'noHurt' ? '不落水' : isRelay(t) && g === 'pack' ? '途中不放下' : GOAL[g])
 /** mulberry32 */
 export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 export const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }

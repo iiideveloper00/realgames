@@ -14,10 +14,13 @@ import { Geo, Kit } from '../geo'
 import { M, stick, wrapOn } from '../mats'
 import { G, Lamp, mat, MarsMat } from '../world/materials'
 import type { Terrain } from '../world/terrain'
+import { TONE_GLSL, TONE_U, toned } from '../world/tone'
 
 Effect.ShadersStore.jetVertexShader = `precision highp float;attribute vec3 position;attribute vec3 normal;attribute vec2 uv;uniform mat4 worldViewProjection;uniform mat4 world;uniform vec3 eye;varying vec2 vU;varying float vF;void main(){vec3 p=(world*vec4(position,1.)).xyz;vF=abs(dot(normalize(mat3(world)*normal),normalize(eye-p)));vU=vec2(uv.x,position.y);gl_Position=worldViewProjection*vec4(position,1.);}`
-Effect.ShadersStore.jetFragmentShader = `precision highp float;varying vec2 vU;varying float vF;uniform float uK;uniform float uT;void main(){float y=-vU.y;float core=pow(vF,2.2);float a=core*(1.-smoothstep(.25,1.,y))*(.75+.25*sin(y*38.-uT*70.));vec3 c=mix(vec3(.55,.75,1.6),vec3(1.7,.85,.42),smoothstep(.0,.65,y));gl_FragColor=vec4(c*a*uK*2.2,1.);}`
+Effect.ShadersStore.jetFragmentShader = `precision highp float;varying vec2 vU;varying float vF;uniform float uK;uniform float uT;${TONE_GLSL}void main(){float y=-vU.y;float core=pow(vF,2.2);float a=core*(1.-smoothstep(.25,1.,y))*(.75+.25*sin(y*38.-uT*70.));vec3 c=mix(vec3(.55,.75,1.6),vec3(1.7,.85,.42),smoothstep(.0,.65,y));gl_FragColor=vec4(tone(c*a*uK*2.2),1.);}`
 
+/** 降落規則要用到的飛行器介面：登陸艇和火箭助推器都符合 */
+export interface Craft { root: TransformNode; meshes: Mesh[]; thr: number; set(p: Vector3, pitch: number, roll: number): void; update(dt: number, eye: Vector3): void; settle(T: Terrain, x: number, z: number): void; free(): void; dispose(): void }
 /** 小型登陸艇：錐形乘員艙、金箔推進段、四隻可收放的腳、四具噴嘴 */
 export class Lander {
   root: TransformNode; meshes: Mesh[] = []; thr = 0; lamp: Lamp; body: PhysicsBody | null = null; door: TransformNode; private jets: Mesh; private jm: ShaderMaterial; private glow: MarsMat; t = 0
@@ -42,7 +45,7 @@ export class Lander {
     g.alu.tube([[.35, 4.1, .2], [.35, 5.1, .2]], .018, 6); g.white.at(-.35, 4.35, .1, .7).lathe([[0, 0], [.14, .02], [.26, .08], [.33, .15], [.34, .15], [.265, .065], [.14, 0], [0, -.015]], 24).end(); this.meshes = K.build('lander', s, r)
     this.door = new TransformNode('ldoor', s); this.door.parent = r
     const jg = new Geo(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; jg.at(Math.cos(a) * .85, 0, Math.sin(a) * .85).lathe([[.30, 0], [.36, -.18], [.30, -.5], [.16, -.8], [.02, -1]], 16, Math.PI * 2, 2).end() }
-    const jm = this.jm = new ShaderMaterial('jet', s, 'jet', { attributes: ['position', 'normal', 'uv'], uniforms: ['worldViewProjection', 'world', 'eye', 'uK', 'uT'], needAlphaBlending: true }); jm.alphaMode = Constants.ALPHA_ADD; jm.backFaceCulling = false; jm.disableDepthWrite = true; this.jets = jg.mesh('jets', s, jm, false); this.jets.parent = r; this.jets.position.y = .5; this.jets.alphaIndex = 70; this.jets.setEnabled(false)
+    const jm = this.jm = toned(new ShaderMaterial('jet', s, 'jet', { attributes: ['position', 'normal', 'uv'], uniforms: ['worldViewProjection', 'world', 'eye', 'uK', 'uT', ...TONE_U], needAlphaBlending: true })); jm.alphaMode = Constants.ALPHA_ADD; jm.backFaceCulling = false; jm.disableDepthWrite = true; this.jets = jg.mesh('jets', s, jm, false); this.jets.parent = r; this.jets.position.y = .5; this.jets.alphaIndex = 70; this.jets.setEnabled(false)
     this.lamp = { pos: new Vector3(), color: new Color3(1, .72, .45), power: 0, range: 34, on: true }; G.lamps.push(this.lamp)
   }
   set(p: Vector3, pitch: number, roll: number) { this.root.position.copyFrom(p); Quaternion.RotationYawPitchRollToRef(0, pitch, roll, this.root.rotationQuaternion!) }
@@ -54,15 +57,16 @@ export class Lander {
 }
 /** 降落場：燒結過的火星磚、導引燈。燈一盞一盞架起來 */
 export class Pad {
-  root: TransformNode; meshes: Mesh[] = []; posts: { p: Vector3; m: TransformNode; ms: Mesh[] }[] = []; glow: MarsMat; tiles: Mesh[]
+  root: TransformNode; meshes: Mesh[] = []; posts: { p: Vector3; m: TransformNode; ms: Mesh[] }[] = []; glow: MarsMat; tiles: Mesh[]; /** 四盞都架好後改畫這一份：每種材質只畫一次 */ private all: Mesh[]
   constructor(s: Scene, T: Terrain, public x: number, public z: number) {
     const r = this.root = new TransformNode('pad', s); r.position.set(x, T.surface(x, z), z); this.glow = mat(s, 'padGlow', { color: [.4, .5, .4], rough: .4, emissive: [.4, 2.4, 1.3], dust: 0 })
     const K = new Kit({ dark: M.dark, white: M.white, orange: M.orange }), g = K.g, R = .92; for (let q = -5; q <= 5; q++) for (let k = -5; k <= 5; k++) { const X = R * 1.732 * (q + k / 2), Z = R * 1.5 * k, d = Math.hypot(X, Z); if (d > 7.2) continue; g.dark.at(X, .02, Z, 0, Math.PI / 6).cyl(R * .97, .09, 6, .02).end() }
     for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283; if (i % 6 === 0) continue; g.white.at(Math.cos(a) * 5.2, .07, Math.sin(a) * 5.2, 0, -a).box(.16, .012, 1.1, .004).end() } g.white.at(0, .07, 0).box(.18, .012, 2.6, .004).end(); g.white.at(0, .071, 0).box(2.6, .012, .18, .004).end(); for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283; g.orange.at(Math.cos(a) * 6.3, .07, Math.sin(a) * 6.3, 0, -a).box(.7, .012, .22, .004).end() }
     this.tiles = K.build('padT', s, r, false); this.meshes.push(...this.tiles)
-    for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283 + .785, X = Math.cos(a) * 7.9, Z = Math.sin(a) * 7.9, n = new TransformNode('post', s); n.parent = r; n.position.set(X, T.surface(x + X, z + Z) - r.position.y, Z); const P = new Kit({ alu: M.alu, orange: M.orange, glow: this.glow }); for (let k = 0; k < 3; k++) { const b = k / 3 * 6.283; P.g.alu.tube([[0, .5, 0], [Math.cos(b) * .28, .02, Math.sin(b) * .28]], .018, 6) } P.g.alu.at(0, .8, 0).cyl(.03, .7, 10).end(); P.g.orange.at(0, 1.02, 0).cyl(.075, .08, 14).end(); P.g.glow.at(0, 1.17, 0).cyl(.07, .2, 14, .03).end(); const ms = P.build('post', s, n, false); this.meshes.push(...ms); this.posts.push({ p: r.position.add(new Vector3(X, n.position.y, Z)), m: n, ms }) }
+    const A = new Kit({ alu: M.alu, orange: M.orange, glow: this.glow }), lit = (P: typeof A) => { for (let k = 0; k < 3; k++) { const b = k / 3 * 6.283; P.g.alu.tube([[0, .5, 0], [Math.cos(b) * .28, .02, Math.sin(b) * .28]], .018, 6) } P.g.alu.at(0, .8, 0).cyl(.03, .7, 10).end(); P.g.orange.at(0, 1.02, 0).cyl(.075, .08, 14).end(); P.g.glow.at(0, 1.17, 0).cyl(.07, .2, 14, .03).end() }
+    for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283 + .785, X = Math.cos(a) * 7.9, Z = Math.sin(a) * 7.9, n = new TransformNode('post', s); n.parent = r; n.position.set(X, T.surface(x + X, z + Z) - r.position.y, Z); const P = new Kit({ alu: M.alu, orange: M.orange, glow: this.glow }); lit(P); A.at(X, n.position.y, Z); lit(A); A.end(); const ms = P.build('post', s, n, false); this.meshes.push(...ms); this.posts.push({ p: r.position.add(new Vector3(X, n.position.y, Z)), m: n, ms }) } this.all = A.build('posts', s, r, false); this.meshes.push(...this.all); for (const m of this.all) m.setEnabled(false)
   }
   /** n 盞燈已經架好；tiles：磚鋪好了沒 */
-  show(n: number, tiles: boolean) { this.posts.forEach((o, i) => o.m.setEnabled(i < n)); for (const m of this.tiles) m.setEnabled(tiles) }
+  show(n: number, tiles: boolean) { this.posts.forEach((o, i) => o.m.setEnabled(i < n && n < 4)); for (const m of this.all) m.setEnabled(n >= 4); for (const m of this.tiles) m.setEnabled(tiles) }
   update(t: number, night: number) { const k = (.35 + .65 * night) * (.6 + .4 * Math.sin(t * 4)); this.glow.emissiveColor.set(.5 * k, 3.2 * k, 1.7 * k) }
 }

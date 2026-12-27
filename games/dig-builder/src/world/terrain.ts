@@ -9,7 +9,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { Soil } from './soil';
 import { baseHeight, CELL, CREST, HALF, N, surface } from './layout';
-import { clamp, hash2, noise2 } from '../core/util';
+import { clamp, hash2, inFrames, noise2 } from '../core/util';
 import { F32, I16, indices, pack, type Attr } from '../core/vb';
 
 /** 一格最多送多少地形頂點（位元組） */ const ROOM = 52000;
@@ -76,30 +76,37 @@ export class Terrain {
   morph(at: (k: number) => number, loose = false) {
     const s = this.soil, { S, C, chunk: c, h, l } = s; this.rush = 20; for (let j = 0; j < S; j++) for (let a = 0; a < C; a++) { let u = -1, v = -1; for (let i = a * c, e = a === C - 1 ? S : i + c; i < e; i++) { const k = j * S + i, y = at(k); if (Math.abs(y - h[k]) > .002 || loose && l[k]) { h[k] = y; if (loose) l[k] = 0; if (u < 0) u = i; v = i; } } if (u >= 0) s.mark(u, j, v, j); }
   }
-  reset(m: number, fill: (s: Soil) => void) {
-    this.mission = m; if (this.refill()) { this.paint(this.memo!.st); this.done(m); return; }
-    fill(this.soil); const st = new Uint32Array(65536);
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+  async reset(m: number, fill: (s: Soil, row?: number, end?: number) => void) {
+    this.mission = m; if (this.refill()) { await this.paint(this.memo!.st); return this.done(m); }
+    if (m < 6) await inFrames('soil', this.soil.S, y => fill(this.soil, y, y + 1));
+    else fill(this.soil);
+    const st = new Uint32Array(65536);
+    await inFrames('surface', 256, y => { for (let x = 0; x < 256; x++) {
       const [g, r] = surface(-HALF + (x + .5) / 4, -HALF + (y + .5) / 4, m); st[y * 256 + x] = 128 | (g * 255) << 8 | (r * 255) << 16;
-    }
-    this.paint(st);
-    if (m < 11 || m > 20 && m < 26) { const s = this.soil; this.memo = { m, a: { h: s.h.slice(), l: s.l.slice(), o: s.o.slice(), pipe: s.pipe.slice() }, hard: s.hard.slice(), st }; } this.outerM = 0; this.done(m);
+    } });
+    await this.paint(st);
+    if (m < 11 || m > 20 && m < 26) { const s = this.soil; this.memo = { m, a: { h: s.h.slice(), l: s.l.slice(), o: s.o.slice(), pipe: s.pipe.slice() }, hard: s.hard.slice(), st }; } this.outerM = 0; await this.done(m);
   }
   /** 在進場遮幕下先建好整片地形，讓碰撞體一次讀到還原後的高度。 */
   async prepare() {
     const s = this.soil;
-    for (let k = 0; k < this.chunks.length; k++) {
-      if (s.chunkDirty[k] !== 1) continue;
+    await inFrames('chunk', this.chunks.length, k => {
+      if (s.chunkDirty[k] !== 1) return;
       this.buildChunk(this.chunks[k], k, null);
       this.pend[4 * k + 1] = s.chunk + 1; this.pend[4 * k + 3] = -1;
       s.chunkDirty[k] = 0; this.onRebuild?.(k, null);
-      if (k % 4 === 3) await new Promise(r => setTimeout(r));
-    }
-    this.sendHeight(); this.hDirty = false;
+    });
+    if (!this.hDirty) return;
+    // 啟動時整張高度圖都髒了，分列轉成半精度並上傳。
+    await inFrames('height', Math.ceil(s.S / 8), i => {
+      this.hR[0] = 0; this.hR[1] = i * 8; this.hR[2] = s.S - 1; this.hR[3] = Math.min(s.S - 1, i * 8 + 7);
+      this.sendHeight();
+    });
+    this.hDirty = false;
   }
   /** 256² 的底圖放大成 1024² 表面狀態 */
-  private paint(st: Uint32Array) { const d = new Uint32Array(this.state.buffer); for (let y = 0; y < 256; y++) { const o = y * 4 * TEX; for (let x = 0; x < 256; x++) d.fill(st[y * 256 + x], o + x * 4, o + x * 4 + 4); for (let b = 1; b < 4; b++) d.copyWithin(o + b * TEX, o, o + TEX); } }
-  private done(m: number) { this.stateTex.update(this.state); this.texRects.length = 0; this.soil.stateRects.length = 0; this.soil.chunkDirty.fill(1); if (this.outerM !== m) this.buildOuter(); this.outerM = m; this.hDirty = true; this.hR = [0, 0, this.soil.S - 1, this.soil.S - 1]; }
+  private paint(st: Uint32Array) { const d = new Uint32Array(this.state.buffer); return inFrames('paint', 256, y => { const o = y * 4 * TEX; for (let x = 0; x < 256; x++) d.fill(st[y * 256 + x], o + x * 4, o + x * 4 + 4); for (let b = 1; b < 4; b++) d.copyWithin(o + b * TEX, o, o + TEX); }); }
+  private async done(m: number) { this.stateTex.update(this.state); this.texRects.length = 0; this.soil.stateRects.length = 0; this.soil.chunkDirty.fill(1); if (this.outerM !== m) await this.buildOuter(); this.outerM = m; this.hDirty = true; this.hR = [0, 0, this.soil.S - 1, this.soil.S - 1]; }
   /** 挖動或堆土後：草皮剝落、壓痕清掉 */
   private refresh(r: number[]) {
     const s = this.soil, d = this.state, k0 = TPM * s.cell; const x0 = clamp(Math.floor((r[0] - 1) * k0), 0, TEX - 1), x1 = clamp(Math.ceil((r[2] + 1) * k0), 0, TEX - 1), y0 = clamp(Math.floor((r[1] - 1) * k0), 0, TEX - 1), y1 = clamp(Math.ceil((r[3] + 1) * k0), 0, TEX - 1);
@@ -155,9 +162,9 @@ export class Terrain {
     if ((b - a + 1) & 1) { if (a) a--; else if (b < S - 1) b++; else { put(0, S - 1); put(S - 2, 2); return; } } put(a, b - a + 1);
   }
   /** 外圍粗網格（到 420 m） */
-  private buildOuter() {
+  private async buildOuter() {
     const xs: number[] = []; for (let v = 0; v <= 32; v += 2) xs.push(v); let st = 3; while (xs[xs.length - 1] < 430) { xs.push(xs[xs.length - 1] + st); st *= 1.17; } const ax = [...xs.slice(1).reverse().map(v => -v), ...xs]; const az = this.mission >= 6 && this.mission < 11 ? [...ax.filter(z => z < -134 || z > -90), -132, -129, -126, -123, -112, -101, -98, -95, -92].sort((a, b) => a - b) : ax; const V = ax.length, W = az.length, ind: number[] = [], ring: [number, number][] = [], ix = [ax.indexOf(-32), ax.indexOf(32)], jz = [az.indexOf(-32), az.indexOf(32)]; for (const i of ix) for (let j = jz[0]; j < jz[1]; j++) ring.push([j * V + i, (j + 1) * V + i]); for (const j of jz) for (let i = ix[0]; i < ix[1]; i++) ring.push([j * V + i, j * V + i + 1]); const n = V * W + ring.length * 2, B = new ArrayBuffer(n * VB), F = new Float32Array(B), I = new Int16Array(B);
-    for (let j = 0; j < W; j++) for (let i = 0; i < V; i++) { const x = ax[i], z = az[j], y = baseHeight(x, z, this.mission), e = Math.max(.5, Math.hypot(x, z) * .02); const a = baseHeight(x - e, z, this.mission) - baseHeight(x + e, z, this.mission), b = baseHeight(x, z - e, this.mission) - baseHeight(x, z + e, this.mission), l = Math.hypot(a, b, 2 * e); const k = (j * V + i) * 7, o = k * 2; F[k] = x; F[k + 1] = y - .015; F[k + 2] = z; I[o + 6] = a / l * Q; I[o + 7] = 2 * e / l * Q; I[o + 8] = b / l * Q; const [g, r] = surface(x, z, this.mission); I[o + 12] = i16((1 + clamp(g) * .5 + (r > .5 ? 10 : 0)) / 16); }
+    await inFrames('outer', W, j => { for (let i = 0; i < V; i++) { const x = ax[i], z = az[j], y = baseHeight(x, z, this.mission), e = Math.max(.5, Math.hypot(x, z) * .02); const a = baseHeight(x - e, z, this.mission) - baseHeight(x + e, z, this.mission), b = baseHeight(x, z - e, this.mission) - baseHeight(x, z + e, this.mission), l = Math.hypot(a, b, 2 * e); const k = (j * V + i) * 7, o = k * 2; F[k] = x; F[k + 1] = y - .015; F[k + 2] = z; I[o + 6] = a / l * Q; I[o + 7] = 2 * e / l * Q; I[o + 8] = b / l * Q; const [g, r] = surface(x, z, this.mission); I[o + 12] = i16((1 + clamp(g) * .5 + (r > .5 ? 10 : 0)) / 16); } });
     for (let j = 0; j < W - 1; j++) for (let i = 0; i < V - 1; i++) { const mx = (ax[i] + ax[i + 1]) / 2, mz = (az[j] + az[j + 1]) / 2; if (Math.abs(mx) < 32 && Math.abs(mz) < 32) continue; const p = j * V + i; ind.push(p, p + 1, p + V + 1, p, p + V + 1, p + V); }
     // 外圈的格子粗，陡坡的地方會跟內圈對不齊：沿著接縫往下垂一片，才不會看穿
     { const U = new Uint8Array(B); ring.forEach(([a, b], q) => { const o = V * W + q * 2; for (const [f, t] of [[a, o], [b, o + 1]]) { U.copyWithin(t * VB, f * VB, (f + 1) * VB); F[t * 7 + 1] -= 2.6; } ind.push(a, b, o + 1, a, o + 1, o, b, a, o, b, o, o + 1); }); }

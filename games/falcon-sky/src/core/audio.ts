@@ -1,5 +1,5 @@
 import { clamp, smooth } from './math'
-import { Job, run, slice } from './slice'
+import { frame, Job, run, slice } from './slice'
 
 /** 聲音：風、浪、雨、雷、鳥鳴與打擊全部即時合成；配樂是四段音檔交叉淡接 */
 export type Track = 'soar' | 'hunt' | 'storm' | 'home' | 'chase' | 'dusk' | 'south' | 'lights'
@@ -13,17 +13,29 @@ export class GameAudio {
   private tracks: Partial<Record<Track, { el: HTMLAudioElement; g: GainNode }>> = {}; cur: Track | null = null; private next = { gull: 4, chirp: 2, kak: 0, thunder: 6 }
   get on() { return !!this.ctx && this.ctx.state === 'running' }
 
+  private assembling?: Promise<void>
+  private sleeping = false
   start() {   // 必須在觸控事件裡呼叫（iOS 規定）
+    if (this.sleeping) return
     if (this.cx) { if (!document.hidden && (this.cx.state !== 'running' || this.muted())) this.resume(); return }
     const C = this.cx = new (window.AudioContext || (window as any).webkitAudioContext)(); void C.resume().catch(() => { }); const t0 = performance.now()
     // 只在這裡喚醒，其餘一小段一小段組起來，不擠在按下去那一刻
-    void slice(this.assemble(C), () => 4).then(() => { this.volume(this.music, this.sfx); if (document.hidden) void C.suspend(); if (this.want) this.play(this.want); if (this.late && performance.now() - t0 < 300) this.tick(); ALL.forEach((k, i) => setTimeout(() => this.track(k), 1500 + i * 700)) })
+    this.assembling = slice(this.assemble(C), () => 4).then(() => { this.volume(this.music, this.sfx); if (document.hidden || this.sleeping) void C.suspend(); if (this.want) this.play(this.want); if (this.late && performance.now() - t0 < 300) this.tick() })
   }
   private cx: AudioContext | null = null; private want: Track | null = null; private late = false
-  /** 用到才建立；其他的隔一陣子補一個，不要全擠在按下去那一刻 */
+  /** 在換場黑幕裡接好播放器。第一章只會用到首頁和飛行兩首。 */
+  async prime(first: boolean) {
+    await this.assembling
+    if (!this.ctx) return
+    for (const k of ALL) {
+      if (this.tracks[k] || first && k !== 'soar' && k !== 'home') continue
+      this.track(k)
+      await frame()
+    }
+  }
   private track(k: Track) {
     if (this.tracks[k]) return this.tracks[k]!; const C = this.ctx!
-    const el = new Audio(`./audio/${k}.m4a`); el.loop = true; el.preload = k === 'soar' || k === 'home' ? 'auto' : 'metadata'; if (k === 'south' || k === 'lights') el.addEventListener('error', () => { el.src = `./audio/${k === 'south' ? 'soar' : 'dusk'}.m4a`; if (this.cur === k) void el.play().catch(() => { }) }, { once: true }); const g = C.createGain(); g.gain.value = 0; C.createMediaElementSource(el).connect(g).connect(this.mBus); return this.tracks[k] = { el, g }
+    const el = new Audio(`./audio/${k}.m4a`); el.loop = true; el.preload = k === 'soar' || k === 'home' ? 'auto' : 'metadata'; if (k === 'south' || k === 'lights') el.addEventListener('error', () => { el.src = `./audio/${k === 'south' ? 'soar' : 'dusk'}.m4a`; if (this.cur === k && !document.hidden && !this.sleeping) void el.play().catch(() => { }) }, { once: true }); const g = C.createGain(); g.gain.value = 0; C.createMediaElementSource(el).connect(g).connect(this.mBus); return this.tracks[k] = { el, g }
   }
   /** 風、浪、雨的底噪和山谷殘響，停在首頁時一小段一小段先算好 */
   private raw: Float32Array[] = []; private job?: Job<void>
@@ -52,15 +64,15 @@ export class GameAudio {
     const fl = loop(this.pk, 'bandpass', 700, .8), am = C.createGain(); am.gain.value = 0; const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 31; o.connect(am).connect(fl.g.gain); o.start(); this.L.flut = { g: am, f: fl.f, o }; this.ctx = C as AudioContext
   }
   volume(m: number, s: number) { this.music = m; this.sfx = s; if (!this.ctx) return; const t = this.ctx.currentTime; this.mBus.gain.setTargetAtTime(m * .8, t, .1); this.sBus.gain.setTargetAtTime(s * 1.7, t, .1); this.aBus.gain.setTargetAtTime(s * .42, t, .1) }
-  suspend() { void this.cx?.suspend?.(); for (const k in this.tracks) this.tracks[k as Track]!.el.pause() }
+  suspend() { this.sleeping = true; void this.cx?.suspend?.(); for (const k in this.tracks) this.tracks[k as Track]!.el.pause() }
   /** 該放的那一首沒有在放（第一次被瀏覽器擋下來） */ private muted() { const e = this.cur && this.tracks[this.cur]?.el; return !!e && e.paused }
-  resume() { void this.cx?.resume?.().catch(() => { }); if (this.cur) void this.tracks[this.cur]?.el.play().catch(() => { }) }
+  resume() { this.sleeping = false; void this.cx?.resume?.().catch(() => { }); if (this.cur) void this.tracks[this.cur]?.el.play().catch(() => { }) }
 
   play(k: Track | null, fade = 1.8) {
     if (!this.ctx) { this.want = k; return } if (k === this.cur) return
     const t = this.ctx.currentTime, a = this.cur && this.tracks[this.cur], b = k && this.track(k)
     if (a) { a.g.gain.cancelScheduledValues(t); a.g.gain.setTargetAtTime(0, t, fade / 3); const el = a.el; setTimeout(() => { if (this.tracks[this.cur!]?.el !== el) el.pause() }, fade * 1600) }
-    if (b) { if (!document.hidden) void b.el.play().catch(() => { }); b.g.gain.cancelScheduledValues(t); b.g.gain.setTargetAtTime(1, t, fade / 2.5) }
+    if (b) { if (!document.hidden && !this.sleeping) void b.el.play().catch(() => { }); b.g.gain.cancelScheduledValues(t); b.g.gain.setTargetAtTime(1, t, fade / 2.5) }
     this.cur = k
   }
   /** 每幀更新環境聲 */

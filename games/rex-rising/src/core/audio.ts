@@ -8,8 +8,24 @@ export class Audio_ {
   lx = 0; lz = 0; rx = 1; rz = 0; vol = { sfx: 1, music: 0.8, voice: 1 }; private voc!: GainNode; private vset: Record<string, string> = {}; private vs: AudioBufferSourceNode | null = null; paused = false
   /** 先載短音效；配樂和環境音又大又長，用到才下載、解碼，換掉就釋放（六首全解開要一百多 MB 記憶體） */
   private big = (n: string) => n.startsWith('m_') || n.startsWith('amb_')
-  private async grab(n: string) { if (this.raw.has(n)) return; try { const r = await fetch(`audio/${n}.m4a`); if (!r.ok) return; const b = await r.arrayBuffer(); /* 已經開玩才到的短音效直接解碼 */ if (this.ctx && !this.big(n)) this.buf.set(n, await this.ctx.decodeAudioData(b)); else this.raw.set(n, b) } catch { /* 缺音效不擋遊戲 */ } }
-  async load(onp: () => void) { await Promise.all(this.names.map((n) => this.grab(n).then(onp))) }
+  private fetching = new Map<string, Promise<void>>()
+  private decoder?: OfflineAudioContext
+  private grab(n: string) {
+    const pending = this.fetching.get(n)
+    if (pending) return pending
+    const task = this.fetchSound(n).finally(() => this.fetching.delete(n))
+    this.fetching.set(n, task)
+    return task
+  }
+  private async fetchSound(n: string) { if (this.raw.has(n) || this.buf.has(n)) return; try { const r = await fetch(`audio/${n}.m4a`); if (!r.ok) return; const b = await r.arrayBuffer(); /* 已經開玩才到的短音效直接解碼 */ const decoder = this.ctx ?? this.decoder
+      if (!decoder || this.big(n)) this.raw.set(n, b)
+      else try { this.buf.set(n, await decoder.decodeAudioData(b.slice(0))) } catch { if (!this.ctx) this.raw.set(n, b); else if (decoder !== this.ctx) this.buf.set(n, await this.ctx.decodeAudioData(b)) } } catch { /* 缺音效不擋遊戲 */ } }
+  async load(onp: () => void) {
+    // 離線解碼不啟動喇叭。舊 WebView 不支援時仍在首次觸控分批解碼。
+    try { if (!this.ctx) this.decoder = new OfflineAudioContext(2, 1, 48000) } catch { /* fallback */ }
+    await Promise.all(this.names.map((n) => this.grab(n).then(onp)))
+    this.decoder = undefined
+  }
   /** 開玩後在背景慢慢把其餘長音檔抓齊 */
   async rest() { for (const n of ['m_dawn', 'amb_forest', ...Object.keys(DUR).filter(this.big)]) await this.grab(n) }
   private async open(ch: string, n: string) { await this.grab(n); const c = this.ctx, d = this.raw.get(n); if (!c || !d || this.want[ch]?.[0] !== n) return; if (!this.buf.has(n)) try { this.buf.set(n, await c.decodeAudioData(d.slice(0))) } catch { return } const w = this.want[ch]; if (w?.[0] === n && !this.loops[ch]) this.loop(ch, n, w[1]); else if (w?.[0] !== n) this.drop(n) }

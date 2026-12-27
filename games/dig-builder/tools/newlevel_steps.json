@@ -1,0 +1,36 @@
+{
+  "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 300,
+  "do": [
+    ["js", "(async()=>{for(let i=0;!window.__game && i<600;i++) await new Promise(r=>setTimeout(r,100)); const g=window.__game.game; g.save.done=24; await g.begin(25,false,true); if(!g.harbor.convoy) throw Error('未進入燈塔值班'); return g.state})()"],
+    ["wait", 2600],
+    ["shot", "點燈教學"],
+
+    ["js", "(()=>{const G=window.__game,g=G.game,h=g.harbor; G.manual(true); g.hud.held.add('pour'); h.charge=h.target; G.step(1); return [h.lighting,h.charge,h.target]})()"],
+    ["wait", 2200],
+    ["shot", "綠線放手"],
+
+    ["js", "(()=>{const G=window.__game,g=G.game,h=g.harbor; g.hud.held.delete('pour'); g.bot={hold:false}; try{h.free(1/30)}finally{g.bot=null; G.manual(false)} return h.lighting})()"],
+    ["wait", 2400],
+    ["shot", "船頭引路"],
+
+    ["js", "(()=>{const h=window.__game.game.harbor,p=h.thread(); h.ship.path=p.slice(0,Math.ceil(p.length/2)); return h.ship.path.length})()"],
+    ["wait", 2200],
+    ["shot", "接畫航線"],
+
+    ["js", "(()=>{const h=window.__game.game.harbor,p=h.ship.path; p.push(...h.thread(p[p.length-1])); return h.aimed})()"],
+    ["wait", 2500],
+    ["shot", "沿線進港"],
+
+    ["js", "(()=>{const g=window.__game.game,h=g.harbor; g.bot={hold:false}; try{for(let i=h.shipN;i<4;i++){if(h.lighting){h.charge=h.target; h.free(1/30)} h.ship.moor(); h.ship.onDock(); for(let k=0;k<158;k++) h.free(.05); h.away=9; h.free(.05)}}finally{g.bot=null} return [h.shipN,h.lighting,h.target]})()"],
+    ["wait", 2800],
+    ["shot", "末船點燈"],
+
+    ["js", "(()=>{const g=window.__game.game,h=g.harbor; h.charge=h.target; g.bot={hold:false}; try{h.free(1/30)}finally{g.bot=null} h.ship.moor(); h.ship.onDock(); for(let k=0;k<56;k++) h.free(.05); return [h.shipN,h.arrive]})()"],
+    ["wait", 2800],
+    ["shot", "末船卸貨"],
+
+    ["js", "(()=>{const g=window.__game.game; for(let i=0;i<160 && g.state==='free';i++) g.harbor.free(.05); if(g.state!=='result') throw Error('卸貨後未結算'); return g.state})()"],
+    ["wait", 2400],
+    ["shot", "值班結算"]
+  ]
+}

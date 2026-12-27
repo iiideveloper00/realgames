@@ -8,7 +8,7 @@ console.log('目標', JSON.stringify(cnt('goal')), '\n天候', JSON.stringify(cn
 for (const d of days.slice(0, 7)) console.log(' ', d.key, G.dayTitle(d), G.CONDS[d.cond].name)
 const key = '2026-12-28', original = G.makeDay(key, true)
 delete original.old
-const pending = G.migrate({ v: 2, delivered: 1, tips: [], snap: { items: [], run: { kind: 'day', day: original } } })
+const pending = G.migrate({ v: 2, delivered: 1, tips: [], snap: { step: 0, items: [], run: { kind: 'day', day: original } } })
 ck('舊每日未結算仍沿用原題', pending.snap.run.day.old && G.makeDay(key, pending.snap.run.day.old).goal === original.goal && original.goal !== G.makeDay(key).goal)
 ck('送過一份不推定學會操作', pending.tips.length === 0)
 ck('新版空白教學紀錄不重新推定', G.migrate({ ...G.fresh(), mission: 4 }).tips.length === 0)
@@ -22,18 +22,48 @@ for (const x of [null, 3, 'x', {}, { v: 2, rooms: 5 }, { v: 1, rooms: ['???'] }]
   const disk = new Map([[old, JSON.stringify(legacy)]])
   globalThis.localStorage = { getItem: k => disk.get(k) ?? null, setItem: (k,v) => disk.set(k,v) }
   const upgrade = G.load()
+  ck('只讀舊檔尚未寫入正式鍵', disk.size === 1 && disk.has(old))
+  for (const run of [{kind:'story',ch:2,i:4},{kind:'day',day:original}]) {
+    for (const step of [-1, .5, undefined, 999]) {
+      const s = G.migrate({ ...upgrade, snap:{ run, step, items:[] } })
+      ck('拒絕異常步驟 ' + run.kind + ' ' + step, !s.snap && s.food === 53 && s.ch3 === 4)
+    }
+  }
   ck('首次搬移沿用舊進度', upgrade.food === 53 && upgrade.ch3 === 4)
+  const stale = await import('../'+f+'?old')
+  const prior = stale.load()
+  disk.set(old, JSON.stringify({...legacy,food:54}))
+  const flush = () => globalThis.navigator?.locks?.request('ant-empire-save-v3', () => {})
+  stale.store(prior); await flush()
+  ck('搬移前舊頁更新不能被蓋掉', stale.behind() && disk.size===1)
+  disk.set(old, JSON.stringify(legacy))
   upgrade.ch3 = 5; upgrade.stars[12] = 3; upgrade.best[12] = 197
-  G.store(upgrade)
+  G.store(upgrade); await flush()
+  ck('首次正常存檔才建立新版鍵', JSON.parse(disk.get('ant-empire-save-v3')).food===53)
   disk.set(old, JSON.stringify({ ...legacy, music: .1 }))
   const back = G.load()
   ck('舊版另存設定不截掉第五關', back.ch3 === 5 && back.stars[12] === 3 && back.best[12] === 197)
   for (const [ch, i] of [[0,4],[2,-1],[3,0],[1,3],[1,1.5]]) {
-    const s = G.migrate({ ...back, snap: { run: { kind:'story', ch, i }, items: [] } })
+    const s = G.migrate({ ...back, snap: { run: { kind:'story', ch, i }, step:0, items: [] } })
     ck('略過無效續玩 ' + ch + '-' + i, !s.snap && s.food === 53)
   }
   const current = [...disk.keys()].find(k=>k !== old)
   ck('留存舊鍵供舊版使用', current && JSON.parse(disk.get(old)).ch3 === 4)
+  // 兩頁同時排隊，第一頁寫完才輪到第二頁重新比對。
+  const A = await import('../'+f+'?a'), B = await import('../'+f+'?b')
+  const a = A.load(), b = B.load(), queue = []
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request(key,fn) {
+    queue.push([key,fn]); return Promise.resolve()
+  }}}})
+  a.food = 77; A.store(a); B.store(b); a.food = 99
+  const locked = queue.length === 2 && queue[0][0] === queue[1][0]
+  for (const [,fn] of queue) fn()
+  ck('兩頁搶存只能由第一頁寫入當時的進度', locked && B.behind() && JSON.parse(disk.get(current)).food === 77)
+  const C = await import('../'+f+'?c')
+  const c = C.load(); C.store({...c,food:88}); C.isolateMeasurement()
+  queue.at(-1)?.[1]()
+  ck('排隊後跳關也不寫檔', JSON.parse(disk.get(current)).food === 77)
+  delete globalThis.navigator
   const first = G.load()
   ck('同一分頁可連續存檔', G.store(first) && G.store(first))
   const newer = JSON.stringify({ ...first, mission: 3 }); disk.set(current, newer)

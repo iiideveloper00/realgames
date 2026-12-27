@@ -23,7 +23,7 @@ export function planEditor(hud: Hud, draft: string, save: (p: string) => void, g
   const panel = R.querySelector<HTMLElement>('.sd')!, frame = gr.parentElement!;
   const arrows = [...panel.querySelectorAll<HTMLButtonElement>('.nav button')];
   let pointer: number | null = null;
-  const finish = hud.finishStroke = () => { if (pointer !== null) { pointer = null; save(planStr(P)); } };
+  const finish = hud.finishStroke = () => { if (pointer !== null) { pointer = null; show(); save(planStr(P)); } };
   let win = planWindow(0, 0), bounds: DOMRect | undefined;
   const centers = new Map<Element, number[]>(), D: number[] = [];
   const mid = (e: Element) => {
@@ -43,17 +43,18 @@ export function planEditor(hud: Hud, draft: string, save: (p: string) => void, g
     bounds = undefined; centers.clear();
   };
   fit(); const re = () => { if (gr.isConnected) fit(); else removeEventListener('resize', re); }; addEventListener('resize', re); const at = (n: number) => { const j = Math.floor(n / GN), i = n % GN; return (GM - 1 - j) * GN + i; };   // 畫面上方＝北
-  const show = () => { cs.forEach((c, n) => { c.className = 'c' + (P[at(n)] + 2); }); const v = planVol(P), ok = v.cut > 1.5 && v.fill <= v.cut * 1.15 + .2; goB.disabled = !ok; const M = Math.max(12, v.cut, v.fill); [v.cut, v.fill].forEach((q, i) => { (bal[i].firstElementChild as HTMLElement).style.width = q / M * 100 + '%'; }); bal[0].classList.toggle('no', !ok); bal[1].classList.toggle('no', !ok && v.fill > 1); for (const b of R.querySelectorAll('.br button')) b.classList.toggle('on', (b as HTMLElement).dataset.b === String(brush)); };
+  const show = () => { cs.forEach((c, n) => { c.className = 'c' + (P[at(n)] + 2); }); const v = planVol(P), ok = v.cut > 1.5 && v.fill <= v.cut * 1.15 + .2; goB.disabled = pointer !== null || !ok; const M = Math.max(12, v.cut, v.fill); [v.cut, v.fill].forEach((q, i) => { (bal[i].firstElementChild as HTMLElement).style.width = q / M * 100 + '%'; }); bal[0].classList.toggle('no', !ok); bal[1].classList.toggle('no', !ok && v.fill > 1); for (const b of R.querySelectorAll('.br button')) b.classList.toggle('on', (b as HTMLElement).dataset.b === String(brush)); };
   const paint = (e: PointerEvent) => { const r = bounds ??= gr.getBoundingClientRect(), i = Math.floor((e.clientX - r.left - 2) / 56), j = Math.floor((e.clientY - r.top - 2) / 56);
     if (i < win.x || j < win.y || i >= win.x + win.cols || j >= win.y + win.rows) return; const k = at(j * GN + i); if (P[k] !== brush) { P[k] = brush; snd('ui'); show(); } };
   /* 手指一次示範一件事：拿到會挖的筆 → 在還沒挖的格子上橫著塗 → 按開工 */
   let elapsed = 0, was = '';
   hud.planTick = dt => {
-    const on = pointer !== null, step = goB.disabled ? brush >= 0 ? 'pen' : 'dig' : 'go';
+    if (pointer !== null) { hud.hand(null); return; }
+    const step = goB.disabled ? brush >= 0 ? 'pen' : 'dig' : 'go';
     if (step !== was) { was = step; elapsed = 0; }
     const t = ((elapsed += dt) / (step === 'dig' ? 2.6 : 1.5)) % 1;
-    if (step !== 'dig') { const [x, y] = mid(step === 'go' ? goB : pen); hud.hand(x, y, t > .3 && t < .8, on ? .55 : 1); return; }
-    if (on) { hud.hand(null); return; } /* 正在塗，手讓開 */ let b = [win.y, win.x, 0]; for (let j = win.y; j < win.y + win.rows; j++) { let s = -1; for (let i = win.x; i <= win.x + win.cols; i++) { const free = i < win.x + win.cols && P[at(j * GN + i)] >= 0; if (free && s < 0) s = i; else if (!free && s >= 0) { const l = Math.min(i - s, 6) - Math.abs(j - 3) * .3; if (l > b[2]) b = [j, s, l]; s = -1; } } }
+    if (step !== 'dig') { const [x, y] = mid(step === 'go' ? goB : pen); hud.hand(x, y, t > .3 && t < .8, 1); return; }
+    let b = [win.y, win.x, 0]; for (let j = win.y; j < win.y + win.rows; j++) { let s = -1; for (let i = win.x; i <= win.x + win.cols; i++) { const free = i < win.x + win.cols && P[at(j * GN + i)] >= 0; if (free && s < 0) s = i; else if (!free && s >= 0) { const l = Math.min(i - s, 6) - Math.abs(j - 3) * .3; if (l > b[2]) b = [j, s, l]; s = -1; } } }
     if (!b[2]) {
       const next = P.findIndex(v => v >= 0), col = next % GN, row = GM - 1 - Math.floor(next / GN);
       const [x, y] = mid(arrows[col < win.x ? 0 : row < win.y ? 1 : row >= win.y + win.rows ? 2 : 3]);
@@ -63,7 +64,7 @@ export function planEditor(hud: Hud, draft: string, save: (p: string) => void, g
   };
   gr.addEventListener('pointerdown', e => {
     if (pointer !== null) return;
-    pointer = e.pointerId; gr.setPointerCapture(pointer); paint(e); e.preventDefault();
+    pointer = e.pointerId; goB.disabled = true; hud.hand(null); gr.setPointerCapture(pointer); paint(e); e.preventDefault();
   });
   gr.addEventListener('pointermove', e => { if (pointer === e.pointerId) paint(e); });
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)

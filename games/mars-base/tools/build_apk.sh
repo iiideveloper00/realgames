@@ -13,4 +13,8 @@ python tools/android_patch.py
 npx cap sync android
 cd android && ./gradlew assembleDebug --no-daemon
 cp app/build/outputs/apk/debug/app-debug.apk $R/release/mars-base-debug.apk; cd $R; python tools/check_apk.py
+# 簽章要和上一版同一把金鑰，不然手機會要求先解除安裝，進度就沒了
+WANT=e740b8b8ce3dc336f29b050447bf4ee31e79f33a11149dd11b8ba573d80d8e18
+S=$(ls -d $ANDROID_HOME/build-tools/*/lib/apksigner.jar | tail -1); "$JAVA_HOME/bin/java" -jar "$S" verify --print-certs release/mars-base-debug.apk | tr -d ':' | grep -qi $WANT && echo "簽章和上一版相同" || { echo "!! 簽章和上一版不同，不能交付"; exit 1; }
+python -c "import re;c=int(re.search(r'versionCode (\d+)',open('android/app/build.gradle').read()).group(1));open('tools/version.json','w').write('{\"code\": %d}\n'%c);print('版本號',c)"   # 下一次會再加一
 ls -la $R/release

@@ -1,6 +1,7 @@
 // 大氣：太陽位置、天空、藍色日落、霧、環境光照。天空公式同時給天空球、霧、反射貼圖與球諧光使用，所以顏色永遠一致。
 import { Scene } from '@babylonjs/core/scene'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { TONE_GLSL, TONE_U, toned } from './tone'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -23,8 +24,10 @@ const LAT = 40 * Math.PI / 180, DEC = 8 * Math.PI / 180
 /** 天空輻射亮度。uSun = 太陽方向；uSky = (沙塵暴 0..1, 白天量, 黃昏量, 夜光)。b = 模糊量（反射用） */
 export const SKY_GLSL = `
 vec3 skyCol(vec3 d, vec3 sun, vec4 k, float b){
-  float h=max(d.y,0.), mu=clamp(dot(d,sun),-1.,1.), ang=acos(mu*.99999);
-  float hz=pow(1.-h,3.2);
+  float h=max(d.y,0.),hz=pow(1.-h,3.2);
+  // 深夜的日光和暮光係數為零，天空和每個 PBR 頂點都可以略過日暈。
+  if(k.y==0. && k.z==0.)return mix(vec3(.0075,.0085,.0125)*k.w*(.6+.6*hz),vec3(.36,.165,.070)*(.75+.45*h)*.006,k.x);
+  float mu=clamp(dot(d,sun),-1.,1.), ang=acos(mu*.99999);
   vec3 dayC=mix(vec3(.300,.196,.118),vec3(.640,.452,.300),hz);
   vec3 dusk=mix(vec3(.050,.040,.040),vec3(.255,.165,.110),hz)*(.55+.45*mu);
   vec3 c=mix(dusk*k.z,dayC,k.y);
@@ -46,24 +49,24 @@ function skyJS(d: Vector3, s: Vector3, k: number[], out: Color3) {
 }
 
 Effect.ShadersStore.marsSkyVertexShader = `precision highp float;attribute vec3 position;uniform mat4 worldViewProjection;varying vec3 vD;
-void main(){vD=position;vec4 p=worldViewProjection*vec4(position,1.);gl_Position=p;}`
-Effect.ShadersStore.marsSkyFragmentShader = `precision highp float;varying vec3 vD;uniform vec3 uSun;uniform vec4 uSky;uniform vec4 uMoon;uniform vec4 uEarth;uniform float uT;
-${SKY_GLSL}
+void main(){vD=position;vec4 p=worldViewProjection*vec4(position,1.);gl_Position=p.xyww;}`   // 貼在最遠處、最後才畫：被地面擋住的天空就不必算
+Effect.ShadersStore.marsSkyFragmentShader = `precision highp float;varying vec3 vD;uniform vec3 uSun;uniform vec4 uSky;uniform vec4 uMoon;uniform vec4 uEarth;uniform float uT;uniform mat4 uStar;uniform vec3 uBand;
+${SKY_GLSL}${TONE_GLSL}
 float h3(vec3 p){p=fract(p*.3183+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 void main(){vec3 d=normalize(vD);vec3 c=skyCol(d,uSun,uSky,0.);
- float mu=dot(d,uSun),ang=acos(clamp(mu,-1.,1.));float vis=1.-uSky.x;
+ float vis=1.-uSky.x;
  // 火星上看到的太陽只有地球上的三分之二大
- float disc=smoothstep(.0064,.0048,ang);float low=smoothstep(.0,.35,uSun.y);
- c+=disc*mix(vec3(2.2,2.7,3.4),vec3(26.,24.,21.),low)*vis*vis*smoothstep(-.03,-.005,d.y);
+ if(uSun.y>-.037 && d.y>-.03){float disc=smoothstep(.0064,.0048,acos(clamp(dot(d,uSun),-1.,1.)));float low=smoothstep(.0,.35,uSun.y);
+ c+=disc*mix(vec3(2.2,2.7,3.4),vec3(26.,24.,21.),low)*vis*vis*smoothstep(-.03,-.005,d.y);}
  float night=uSky.w*vis;
- if(night>.02){vec3 q=d*170.;vec3 id=floor(q);float r=h3(id);vec3 f=fract(q)-.5;float tw=.8+.2*sin(uT*2.+r*400.);
-  float s=smoothstep(.985,1.,r)*smoothstep(.30,.0,length(f))*(.35+3.*pow(fract(r*917.),6.))*tw;
-  vec3 ax=normalize(vec3(.45,.5,-.74));float band=exp(-pow(dot(d,ax)*4.2,2.));vec3 g=d*9.;float n=.5+.5*sin(g.x*1.7+sin(g.y*2.3+g.z))*sin(g.z*2.1+sin(g.x*1.3));
+ if(night>.02 && d.y>-.02){vec3 e=(uStar*vec4(d,0.)).xyz;vec3 q=e*170.;vec3 id=floor(q);float r=h3(id);vec3 f=fract(q)-.5;float tw=.8+.2*sin(uT*2.+r*400.);
+  float s=smoothstep(.985,1.,r)*smoothstep(.30,.0,length(f))*(.35+1.5*pow(fract(r*917.),6.))*tw;
+  float b=dot(e,uBand)*4.2;float band=exp(-b*b);vec3 g=e*9.;float n=.5+.5*sin(g.x*1.7+sin(g.y*2.3+g.z))*sin(g.z*2.1+sin(g.x*1.3));
   c+=night*smoothstep(-.02,.18,d.y)*(vec3(1.,.95,.9)*s*.8+vec3(.020,.018,.022)*band*(.45+.8*n));}
  // 火衛一：又小又不圓，自西向東飛快移動；地球：像一顆藍白色的亮星
  vec3 m=d-uMoon.xyz;float md=length(m*vec3(1.,1.35,1.));if(dot(d,uMoon.xyz)>0.)c+=smoothstep(.0034,.0026,md)*vec3(.36,.32,.29)*uMoon.w*vis;
- float ed=acos(clamp(dot(d,uEarth.xyz),-1.,1.));c+=(smoothstep(.0022,.0004,ed)*2.4+exp(-ed*520.)*.35)*vec3(.72,.86,1.)*uEarth.w*vis*smoothstep(0.,.05,d.y);
- gl_FragColor=vec4(c,1.);}`
+ if(uEarth.w>0. && d.y>0.){float ed=acos(clamp(dot(d,uEarth.xyz),-1.,1.));c+=(smoothstep(.0022,.0004,ed)*2.4+exp(-ed*520.)*.35)*vec3(.72,.86,1.)*uEarth.w*vis*smoothstep(0.,.05,d.y);}
+ c=tone(c);if(uTM.x>0.)c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/200.;gl_FragColor=vec4(c,1.);}`   // 直接輸出 8 位元時加一點抖動，天空的漸層才不會一圈一圈
 
 export class Atmosphere {
   sun = new Vector3(0, 1, 0)          // 指向太陽
@@ -72,9 +75,13 @@ export class Atmosphere {
   hour = 9; density = .00042
   light: DirectionalLight; dome: Mesh; mat: ShaderMaterial; env: BaseTexture
   exposure = 1; cave = 0
+  /** 飛得多高（0 地面、1 快到太空）：天空變黑、星星露出來，地面照樣亮 */
+  alt = 0
   /** 給地面物體用的天空參數：在洞裡沒有天光 */
   get kg() { return this.cave ? DARK : this.k }
   readonly fog = [0, 0, 0, 0]
+  /** 給著色器用的天空、霧參數（每影格更新，直接拿去用） */
+  readonly v0 = new Vector4(); readonly vk = new Vector4(); readonly vf = new Vector4(); private v1 = new Vector4(); private v2 = new Vector4(); private ve = new Vector3()
   private rt: RenderTargetWrapper; private er: EffectRenderer; private ew: EffectWrapper; private step = 0; private envSun = new Vector3(); private envK = [9, 9, 9, 9]
   private dirs: Vector3[] = []; private t = 0
   static size = 64
@@ -83,7 +90,7 @@ export class Atmosphere {
     const engine = scene.getEngine()
     this.light = new DirectionalLight('sun', new Vector3(0, -1, 0), scene); this.light.shadowMinZ = 1; this.light.shadowMaxZ = 260
     this.dome = CreateSphere('sky', { diameter: 2, segments: 24, sideOrientation: 1 }, scene)
-    this.mat = new ShaderMaterial('sky', scene, 'marsSky', { attributes: ['position'], uniforms: ['worldViewProjection', 'uSun', 'uSky', 'uMoon', 'uEarth', 'uT'] })
+    this.mat = toned(new ShaderMaterial('sky', scene, 'marsSky', { attributes: ['position'], uniforms: ['worldViewProjection', 'uSun', 'uSky', 'uMoon', 'uEarth', 'uT', 'uStar', 'uBand', ...TONE_U] }))
     this.mat.backFaceCulling = false; this.mat.disableDepthWrite = true
     this.dome.material = this.mat; this.dome.infiniteDistance = true; this.dome.isPickable = false; this.dome.applyFog = false; this.dome.scaling.setAll(5000); this.dome.alwaysSelectAsActiveMesh = true
     this.dome.renderingGroupId = 0; this.dome.alphaIndex = -1000
@@ -117,34 +124,35 @@ void main(){vec3 n=normalize(vD);vec3 t=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.
   }
   /** 光學厚度 → 直射日照比例 */
   get direct() { return Math.max(0, this.sun.y) > 0 ? Math.exp(-(.35 + this.storm * 5.2) / Math.max(.12, this.sun.y)) * 1.45 : 0 }
-  update(dt: number, focus: Vector3) {
+  /** turn：這一格會重畫陰影，光的方向才可以動（不然陰影會晃） */
+  update(dt: number, turn = true) {
     this.t += dt
     this.storm += Math.max(-this.stormRate * dt, Math.min(this.stormRate * dt, this.stormTarget - this.storm))
     Atmosphere.sunDir(this.hour, this.sun)
     const y = this.sun.y, sm = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
     const day = sm(.02, .42, y), dusk = sm(-.30, .06, y) , st = sm(0, 1, this.storm)
-    this.k = [st * .97, day, dusk, 1 - sm(-.24, .0, y)]
+    const K = this.k; K[0] = st * .97; K[1] = day; K[2] = dusk; K[3] = 1 - sm(-.24, .0, y)
     const li = this.light, sh = sm(-.035, .05, y)
     // 太陽落到地平線下時由微弱的星光／火衛一代替，方向保持向下，避免從地底打光
-    const L = this.sun; li.direction.set(-L.x, -Math.max(L.y, .045), -L.z).normalize()
+    const L = this.sun, night = y < -.035; if (turn) (night ? li.direction.set(.42, -.80, .43) : li.direction.set(-L.x, -Math.max(L.y, .045), -L.z)).normalize()
     const vis = Math.exp(-st * 4.2)
     li.intensity = (.10 + 3.5 * Math.pow(sm(0, .55, y), .75)) * sh * vis
     li.diffuse.set(1, .88 + .06 * (1 - day), .74 + .24 * (1 - day)); li.specular.copyFrom(li.diffuse)
     // 夜裡：火衛一與星光的微弱冷光，加上放大的環境光，讓人看得見路
-    if (y < -.035) { li.direction.set(.42, -.80, .43).normalize(); li.intensity = .16 * this.k[3] * vis; li.diffuse.set(.62, .74, 1); li.specular.copyFrom(li.diffuse) } this.scene.environmentIntensity = 1 + .9 * (1 - day) + 3.6 * this.k[3] + st * .5
-    li.position.copyFrom(focus).subtractInPlace(li.direction.scale(120))
+    if (night) { li.intensity = .16 * this.k[3] * vis; li.diffuse.set(.62, .74, 1); li.specular.copyFrom(li.diffuse) } this.scene.environmentIntensity = 1 + .9 * (1 - day) + 3.6 * this.k[3] + st * .5
     this.exposure = 1.18 + (1 - day) * .52 + (1 - dusk) * 1.7 + st * .75
     if (this.cave) { li.intensity = 0; this.scene.environmentIntensity = .05; this.exposure = 1.9 }
     const f = this.fog; f[0] = this.density + st * st * .030; f[1] = .012 * (1 - st); f[2] = st; f[3] = this.t; if (this.cave) { f[0] = .006; f[1] = .0001; f[2] = .32 }
-    const m = this.mat; m.setVector3('uSun', this.sun); m.setVector4('uSky', { x: this.k[0], y: this.k[1], z: this.k[2], w: this.k[3] } as any); m.setFloat('uT', this.t)
+    this.vf.set(f[0], f[1], f[2], f[3]); const q = this.kg; this.vk.set(q[0], q[1], q[2], q[3])
+    const m = this.mat; m.setVector3('uSun', this.sun); const a = this.alt; m.setVector4('uSky', this.v0.set(K[0] * (1 - a), K[1] * (1 - a), K[2] * (1 - a), Math.max(K[3], a * .8))); m.setFloat('uT', this.t)
     // 火衛一繞火星只要 7.65 小時，比火星自轉快，所以由西升、向東落
-    const pa = this.hour / 24.65 * Math.PI * 2 * (24.65 / 7.65 - 1) * .5 + 2.2; m.setVector4('uMoon', { x: -Math.cos(pa) * .8, y: Math.sin(pa) * .75, z: -.55, w: Math.sin(pa) > 0 ? .35 + .65 * this.k[3] : 0 } as any)
-    const e = Atmosphere.sunDir(this.hour - 1.9, new Vector3()); e.y += .04; e.normalize(); m.setVector4('uEarth', { x: e.x, y: e.y, z: e.z, w: Math.max(0, this.k[3] - .1) } as any)
+    const pa = this.hour / 24.65 * Math.PI * 2 * (24.65 / 7.65 - 1) * .5 + 2.2; m.setVector4('uMoon', this.v1.set(-Math.cos(pa) * .8, Math.sin(pa) * .75, -.55, Math.sin(pa) > 0 ? .35 + .65 * K[3] : 0))
+    const e = Atmosphere.sunDir(this.hour - 1.9, this.ve); e.y += .04; e.normalize(); m.setVector4('uEarth', this.v2.set(e.x, e.y, e.z, Math.max(0, K[3] - .1)))
     this.refreshEnv()
   }
   /** 每影格只重畫反射貼圖的一兩個小面，攤平成本 */
   private refreshEnv(all = false) {
-    const d = Math.abs(this.envSun.x - this.sun.x) + Math.abs(this.envSun.y - this.sun.y) + this.envK.reduce((a, v, i) => a + Math.abs(v - this.k[i]), 0)
+    const d = Math.abs(this.envSun.x - this.sun.x) + Math.abs(this.envSun.y - this.sun.y) + Math.abs(this.envK[0] - this.k[0]) + Math.abs(this.envK[1] - this.k[1]) + Math.abs(this.envK[2] - this.k[2]) + Math.abs(this.envK[3] - this.k[3])
     if (this.step === 0 && d < .02 && !all) return
     if (!this.ew.effect.isReady()) return
     if (this.step === 0) { this.envSun.copyFrom(this.sun); this.envK = [...this.k]; this.sh() }
@@ -169,8 +177,10 @@ void main(){vec3 n=normalize(vD);vec3 t=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.
       h.addLight(d, c, w)
     }
     h.convertIncidentRadianceToIrradiance(); h.convertIrradianceToLambertianRadiance()
-    this.env.sphericalPolynomial = SphericalPolynomial.FromHarmonics(h)
+    this.env.sphericalPolynomial = SphericalPolynomial.FromHarmonics(h); this.shT++
   }
+  /** 環境光換了幾次（材質看這個數字決定要不要重送） */
+  shT = 0
   flushEnv() { this.step = 0; this.refreshEnv(true) }
 }
 import { Matrix } from '@babylonjs/core/Maths/math.vector'

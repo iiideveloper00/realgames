@@ -23,7 +23,7 @@ import { trip } from './trips'
 import { Floes } from './floes'
 import { Den, denThaw } from './den'
 import { Wild } from './wild'
-import { BOOK, adults, gift, member, perk, persona, reach } from './clan'
+import { BOOK, adults, brood, gift, member, perk, persona, reach } from './clan'
 import { SPRING, THAW, dayKey, isRelay, stat0, type Trip } from './daily'
 import type { Persona } from './pack'
 import { hyp } from '../core/num'
@@ -72,11 +72,21 @@ export class Game {
     mini(this.hud.mini, st.forest, P.pos.x, P.pos.z, this.camYaw, this.pins())
     st.puffs.emit(P.pos.x, P.pos.y, P.pos.z, 0, 0, 0, .001, .1, .2, 0)
     const trail = st.scent.add('mate'), { x, z } = P.pos
-    st.scent.lay(trail, [[x, z], [x + 5, z]], 4, 1)
+    // 少於五點會被 ScentFX.flush 丟掉。預熱時要真的畫到絲帶。
+    st.scent.lay(trail, [[x, z], [x + 12, z]], 4, 1, 1)
     try { await this.warm(kinds, true, false, true) }
     finally { st.scent.remove(trail) }
   }
-  private async warm(ks: string[], wait = false, bud = false, boot = false) { if (bud) { this.hot.add('spring'); this.stage.spring.prime(true) } const m = this.stage.cam, d = m.getWorldDirection(this.tp), x = m.position.x + d.x * 5, z = m.position.z + d.z * 5, c = ks.map((k, i) => { this.hot.add(k); const q = new Creature(this.env, k as any, (k === 'stag' ? 'deer' : k) as any); q.place(x + i * .3, z, 0); q.update(.016); q.render(.016); q.a.all(); return q }); const s = U.uScent.value, P = this.player; if (boot) { this.wild.prime(); U.uScent.value = 1; P.a.fade = .5; P.render(.016); P.a.soften() } if (wait) await this.cook(); this.stage.render(0, P.pos); if (boot) this.shots.take(28, 16, 1.75, () => 0); this.wild.sleep(); if (bud) this.stage.spring.prime(false); U.uScent.value = s; P.a.fade = 1; c.forEach((q) => q.remove()) }
+  private async warm(ks: string[], wait = false, bud = false, boot = false) { if (bud) { this.hot.add('spring'); this.stage.spring.prime(true) } const m = this.stage.cam, d = m.getWorldDirection(this.tp), x = m.position.x + d.x * 5, z = m.position.z + d.z * 5, c = ks.map((k, i) => { this.hot.add(k); const q = new Creature(this.env, k as any, (k === 'stag' ? 'deer' : k) as any); q.place(x + i * .3, z, 0); q.update(.016); q.render(.016); q.a.all(); return q }); const s = U.uScent.value, P = this.player; if (boot) { this.wild.prime(); U.uScent.value = 1; P.a.fade = .5; P.render(.016); P.a.soften() } if (wait) await this.cook(); this.stage.render(0, P.pos)
+    if (boot) {
+      // 沿用縮圖的非同步 GPU fence，等上一張預畫真的完成再撤載入畫面。
+      await new Promise<void>(resolve => {
+        const limit = setTimeout(resolve, 1000)
+        const done = () => { clearTimeout(limit); resolve() }
+        if (!this.shots.take(336, 192, 1.75, done)) done()
+      })
+    }
+    this.wild.sleep(); if (bud) this.stage.spring.prime(false); U.uScent.value = s; P.a.fade = 1; c.forEach((q) => q.remove()) }
   private hot = new Set<string>(); private pre: (() => void) | null = null; /** 載入圖還蓋著，不用再演黑幕 */ private covered = false
   /** 首頁的播放鍵：接著上次，或從頭 */
   private play() { const cont = S.m > 0 || S.cp > 0 || S.done || S.den; void this.sound.start(); return S.den ? this.enterDen() : this.begin(S.m, S.cp, !cont) }
@@ -126,7 +136,15 @@ export class Game {
     this.hud.closePanel(); await this.dark(.35); await this.need(); if (cp >= WON && isRelay(T) && S.run?.T === T) S.run.party = this.crew().slice(0, 1)
     if (cp >= WON || (T.type === 'floe' && cp >= (T.hard ? 3 : 2))) { this.den.enter(); this.den.results(T, stat); return void this.light(.7) }   // 上次已經做完、結尾沒看完就關掉：直接拿成績，不用再做一次
     this.clear(); this.warmth = this.sta = this.hp = 1; this.food = Math.max(.6, S.food); this.state = 'play'; this.stage.trail.clear(); clearPacked(); snowMod.deep = T.mods.includes('deep') ? .26 : 0; if (S.run?.T !== T) S.run = { T, cp, stat: { ...stat }, prep: S.prep, party: S.party.slice() }
-    if (isRelay(T)) S.run.party = this.crew().slice(0, 1)
+    if (isRelay(T)) {
+      const run = S.run, party = this.crew().slice(0, 1)
+      // 第七輪存整隊，當時救援名單未排除同伴。第九輪已只存實際出勤者。
+      // 兩版若都只選一隻就無法區分，按舊排序保留其他兩個位置。
+      const legacy = cp > 0 && !run.pups && (run.party.length > 1 || S.party.length === 1)
+      const slots = legacy ? brood(3).map(m => m.id) : run.pups
+      run.party = party
+      run.pups = brood(3, party, slots).map(m => m.id)
+    }
     const M = (this.mission = trip(this, T)); this.lead = true; M.stat = { ...stat }; M.start(cp); if (!cp && !T.story && !THAW[T.type]) M.bury(); this.camYaw = this.player.yaw; this.camPitch = .11; this.camPos.set(0, 0, 0); this.learned(); this.hud.show(true); this.input.reset(); this.input.back(); this.stage.trail.update(this.stage.r, this.player.pos.x, this.player.pos.z, 0); await this.ready(); void this.light(.7); this.save()
   }
   /** 黑畫面時先把這一場會用到的材質編好、先畫一張，淡入後才不會頓 */
@@ -206,7 +224,7 @@ export class Game {
   say(t: string, sec = 4.6) { this.hud.say(t, sec); if (this.sound.hasVoice && !this.noRender) void this.sound.speak(t) }
   /** 群令用過幾次：熟了就把輪盤上的字收起來 */
   private use(a: string) { const n = (S.used[a] = (S.used[a] || 0) + 1); if (n < 14) this.learned() }
-  private learned() { this.hud.known(Object.keys(S.used).filter((k) => S.used[k] >= 3)) }
+  private learned() { this.hud.known(Object.keys(S.used).filter((k) => S.used[k] >= 3 && S.hands[k])) }
   once(k: string, f: () => void) { if (!this.warned.has(k)) { this.warned.add(k); f() } }
   has(t: Trait) { return S.traits.includes(t) }
   cine(dur: number, fn: CineFn, end?: () => void) { this.cineFn = fn; this.cineT = 0; this.cineDur = dur; this.cineEnd = end || null; this.cineSkip = 0; this.hud.cine(true); this.input.calm(); this.player.wantSpeed = 0; this.stalk = false }
@@ -330,7 +348,7 @@ export class Game {
   tired = false
   howl() { if (this.howlCd > 0 || this.player.howlT > 0 || this.player.airborne) return; this.coach.did('howl'); this.howlCd = 5.5; this.howled++; if (this.mission) this.mission.stat.howl++; this.stalk = false; this.player.howl(3.3); this.sound.howl(this.player, .95)
     const here = this.mates.filter((m) => m.here && dist(m.pos, this.player.pos) < 90); here.forEach((m, i) => this.after(.9 + i * .55 + rand(.3), () => { m.howl(2.4); this.sound.howl(m, .7); if (!this.bear && !this.mission?.prey().length) m.command('follow') })); this.mission?.onHowl(here.filter((m) => dist(m.pos, this.player.pos) < 26).length); if (this.herd && this.herd.state === 'calm' && this.herd.active && dist(this.herd.center, this.player.pos) < 110) { this.herd.alert = Math.min(1, this.herd.alert + .75); this.herd.source = { x: this.player.pos.x, z: this.player.pos.z } } }
-  command(o: Order, assisted = false) { if (!this.mates.length) return; if (!assisted && this.mission?.wantsOrder(o)) this.coach.did(o); this.lastOrder = o; this.orders++; this.mates.forEach((m) => m.command(o)); this.sound.play('bark', .55, rand(.95, 1.05)); this.player.rig.jaw = .8; if (!assisted) this.use(o); this.hud.label(9, VIEW.w / 2, VIEW.h * .74, '@' + o, 'go'); this.after(.9, () => this.hud.label(9, 0, 0, '')); this.mission?.onOrder(o) }
+  command(o: Order, assisted = false) { if (!this.mates.length) return; if (!assisted && this.mission?.wantsOrder(o)) { this.coach.did(o); this.use(o) } this.lastOrder = o; this.orders++; this.mates.forEach((m) => m.command(o)); this.sound.play('bark', .55, rand(.95, 1.05)); this.player.rig.jaw = .8; this.hud.label(9, VIEW.w / 2, VIEW.h * .74, '@' + o, 'go'); this.after(.9, () => this.hud.label(9, 0, 0, '')); this.mission?.onOrder(o) }
   /** 面前最近、角度最合的目標 */
   /** 現在撲過去打得中嗎：夠近、面對牠、又不在牠正面 */
   sweet(T: Creature) { const P = this.player.pos; return dist(T.pos, P) < 5.4 && this.facing(T.pos, 1.15) && Math.abs(wrap(Math.atan2(P.x - T.pos.x, P.z - T.pos.z) - T.yaw)) > (T.kind === 'bear' ? 1.15 : .85) }
@@ -415,7 +433,7 @@ export class Game {
       h.coax('')
       return
     }
-    const shown = C.tick(dt, q), ask = h.asks || shown, far = q && dist(q, P.pos) > (ask === 'move' || ask === 'soft' || !ask ? 1.25 : 9), key = (C.key = ask === 'move' && M.shieldingPup ? 'shield' : ask === 'pounce' ? M.skill() : ask === 'stalk' && M.step === 'hide' ? 'hide' : /^(left|right)$/.test(ask) ? 'dodge' : ask), green = C.owes('move') || C.owes(key) && !!key; if (ask && !this.cineFn && !M.rest) { C.wait(dt); if (key !== 'move') C.wait(dt, 'move') } h.coax(shown)
+    const shown = C.tick(dt, q), ask = h.asks || shown, far = q && dist(q, P.pos) > (ask === 'move' || ask === 'soft' || !ask ? 1.25 : 9), key = (C.key = ask === 'move' && M.shieldingPup ? 'shield' : ask === 'scent' && M.T && isRelay(M.T) ? 'trailSniff' : ask === 'pounce' ? M.skill() : ask === 'stalk' && M.step === 'hide' ? 'hide' : /^(left|right)$/.test(ask) ? 'dodge' : ask), green = C.owes('move') || C.owes(key) && !!key; if (ask && !this.cineFn && !M.rest) { C.wait(dt); if (key !== 'move') C.wait(dt, 'move') } h.coax(shown)
     if (this.cineFn || P.stun > 0 || P.airborne) { this.helpT = 0; h.auto(false); return }
     const still = this.input.mag < .1; if (green || !still) this.helpT = 0   // 現在要教的還沒自己做對過：只重播示範，不代做。示範很久還是不會，教練才放行（owes 變 false）
     const given = !!key && C.fresh(key) && !C.owes(key)   // 一直不會、由系統帶過的：早一點動手，不然小狼會先沉下去
@@ -426,7 +444,7 @@ export class Game {
     h.auto(this.helpT > 0)   // 系統在幫忙走的時候，搖桿和手變成藍色
   }
   /** 等很久都沒按：頭狼自己做一次給你看 */
-  private act1(k: string) { const I = this.input; if (k === 'howl' || k === 'pounce' || k === 'stalk') I.pressed.add(k); else if (k === 'scent') { I.scent = true; this.after(1.5, () => (I.scent = false)) } else if (k === 'flank' || k === 'drive' || k === 'follow' || k === 'ambush') { this.hud.press(k); this.command(k, true); return true } else if (k === 'look') this.peekT = 2.4; else return false; this.hud.press(k as Hand); this.coach.lend(k === 'scent' ? 3.4 : 1.2); return true }
+  private act1(k: string) { const I = this.input; if (k === 'howl' || k === 'pounce' || k === 'stalk') I.pressed.add(k); else if (k === 'scent') { I.autoScent = true; this.after(1.5, () => (I.autoScent = false)) } else if (k === 'flank' || k === 'drive' || k === 'follow' || k === 'ambush') { this.hud.press(k); this.command(k, true); return true } else if (k === 'look') this.peekT = 2.4; else return false; this.hud.press(k as Hand); this.coach.lend(k === 'scent' ? 3.4 : 1.2); return true }
   /** 往哪裡走才對 */
   private toward() { const q = this.mission?.lead(); return q ? Math.atan2(q.x - this.player.pos.x, q.z - this.player.pos.z) : null }
   /** 雪底下的田鼠：沒有獵物時亂撲，撲個兩下就會撲到一隻。撲就該有收穫 */
@@ -503,7 +521,7 @@ export class Game {
     const gd = g ? dist(g, P.pos) : 0
     const q = g && !this.cineFn && (gd > 2.5 || h.lock) && !this.tagged(g)
       ? this.proj(g.x, ((g as { y?: number }).y ?? this.env.ground(g.x, g.z)) + 1.7, g.z, this.screen) : null
-    if (g && q && (gd > (this.bear ? 3 : 7) || h.lock || !q.on)) { const mx = 52, mt = 96, mb = 64; let { x, y } = q; if (!q.on) { const cx = VIEW.w / 2, cy = VIEW.h / 2; const a = Math.atan2(g.x - P.pos.x, g.z - P.pos.z), d = wrap(a - this.camYaw); x = cx - Math.sin(d) * (cx - mx); y = clamp(cy - Math.cos(d) * (cy - mt) * .6, mt, VIEW.h - mb) } if (this.goalKey !== this.mission?.step || hyp(g.x - this.goalAt.x, g.z - this.goalAt.z) > 14) { this.goalKey = this.mission?.step || ''; this.goalFar = 0 } this.goalAt.x = g.x; this.goalAt.z = g.z; this.goalFar = Math.max(this.goalFar, gd, 16); const hp = this.proj(P.pos.x, P.pos.y + 1.2, P.pos.z, this.headScreen); if (q.on && Math.abs(x - hp.x) < 78 && y > hp.y - 44) y = hp.y - 44; h.marker(x, y, true, q.on ? null : wrap(this.camYaw - Math.atan2(g.x - P.pos.x, g.z - P.pos.z)), clamp(1 - (gd - 6) / (this.goalFar - 6), 0, 1), this.coax >= 2) } else h.marker(0, 0, false)
+    if (g && q && (gd > (this.bear ? 3 : 7) || h.lock || !q.on)) { const mx = 52, mt = 96, mb = 64; let { x, y } = q; if (!q.on) { const cx = VIEW.w / 2, cy = VIEW.h / 2; const a = Math.atan2(g.x - P.pos.x, g.z - P.pos.z), d = wrap(a - this.camYaw); x = cx - Math.sin(d) * (cx - mx); y = clamp(cy - Math.cos(d) * (cy - mt) * .6, mt, VIEW.h - mb) } if (this.goalKey !== this.mission?.step || hyp(g.x - this.goalAt.x, g.z - this.goalAt.z) > 14) { this.goalKey = this.mission?.step || ''; this.goalFar = 0 } this.goalAt.x = g.x; this.goalAt.z = g.z; this.goalFar = Math.max(this.goalFar, gd, 16); const hp = this.proj(P.pos.x, P.pos.y + 1.2, P.pos.z, this.headScreen); if (q.on && Math.abs(x - hp.x) < 78 && y > hp.y - 44) y = hp.y - 44; h.marker(x, y, true, q.on ? null : wrap(this.camYaw - Math.atan2(g.x - P.pos.x, g.z - P.pos.z)), clamp(1 - (gd - 6) / (this.goalFar - 6), 0, 1), this.coax >= 2, q.y) } else h.marker(0, 0, false)
     let n = 0; const T = this.target; const near2 = this.bear && !this.bear.away ? this.bear : this.duel ? this.rivals[0] : T; this.stage.look2 = near2 && (this.cineFn || dist(near2.pos, P.pos) < (this.duel ? 60 : 20)) ? near2.pos : null; if (T && T.alive && T.known && !this.cineFn) { const q = this.proj(T.pos.x, T.pos.y + 1.65, T.pos.z, this.screen); if (q.on) { const near = this.sweet(T); h.label(n++, q.x, q.y, near ? '@pounce' : T.atBay ? '@round' : dist(T.pos, P.pos) > 13 ? '@aim' : '', near ? 'go' : 'weak') } }
     let act: 'pounce' | 'carry' | 'drop' = this.carrying ? 'drop' : 'pounce'; for (const p of this.pups) if (p.inWater > 0) { const q = this.proj(p.pos.x, p.pos.y + .8, p.pos.z, this.screen); if (q.on) h.label(n++, q.x, q.y, `@carry ${Math.ceil(p.inWater)}`, 'hot'); if (dist(p.pos, P.pos) < 3.6) act = 'carry' } else if (!this.carrying && !p.saved && this.gust > .3 && dist(p.pos, P.pos) < 1.8) act = 'carry'
     const ca = this.mission?.cache; if (!this.cineFn) { if (ca && ca.n < 3 && dist(ca.p, P.pos) < 18) this.mark(ca.p, 1.1, '@dig', 'weak'); for (let i = 0; i < this.tn; i++) { const m = this.tags[i], q = this.proj(m.p.x, this.env.ground(m.p.x, m.p.z) + m.y, m.p.z, this.screen); if (q.on) h.label(n++, q.x, q.y, m.t, m.c) } } h.side(this.side > .6)

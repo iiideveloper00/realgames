@@ -14,6 +14,11 @@ export class Geo {
   /** 蒙皮：每個頂點綁兩根骨頭 [骨頭a, 骨頭b, b 的比重]；bone 是目前要綁的 */
   bone: [number, number, number] | null = null; j: number[] = []; w: number[] = []
   private m = Matrix.Identity(); private stack: Matrix[] = []
+  /** 精細度：1 是原樣；調低時圓的東西少切幾段、小倒角省掉（永遠站在幾步外的隊友用） */
+  static lod = 1
+  /** 在手機上用低一點的精細度做一批東西（大圓筒的輪廓不減，看得出來） */
+  static low<T>(f: () => T, k = .75) { const o = Geo.lod; if (globalThis.matchMedia?.('(pointer:coarse)').matches) Geo.lod = Math.min(o, k); try { return f() } finally { Geo.lod = o } }
+  private static cut(n: number, min: number, k = Geo.lod) { return Geo.lod === 1 ? n : Math.min(n, Math.max(min, Math.round(n * k))) }
   at(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s = 1) { this.stack.push(this.m); this.m = Matrix.Compose(new Vector3(s, s, s), Quaternion.RotationYawPitchRoll(ry, rx, rz), new Vector3(x, y, z)).multiply(this.m); return this }
   end() { this.m = this.stack.pop()!; return this }
   col(r: number, g: number, b: number) { this.color = [r, g, b]; this.hasColor = true; return this }
@@ -32,7 +37,7 @@ export class Geo {
   grid(w: number, h: number, f: (i: number, j: number) => number) { const g: number[] = []; for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) g.push(f(i, j)); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const a = j * (w + 1) + i; this.tri(g[a], g[a + 1], g[a + w + 2]); this.tri(g[a], g[a + w + 2], g[a + w + 1]) } }
   /** 圓角方塊（倒角帶平滑法線，邊緣會吃到高光） */
   box(x: number, y: number, z: number, r = .02) {
-    const hx = x / 2, hy = y / 2, hz = z / 2; if (r <= .004) return this.slab(x, y, z); r = Math.min(r, hx * .99, hy * .99, hz * .99)
+    const hx = x / 2, hy = y / 2, hz = z / 2; if (r <= (Geo.lod < 1 ? .012 : .004)) return this.slab(x, y, z); r = Math.min(r, hx * .99, hy * .99, hz * .99)
     const F: [Vector3, Vector3, Vector3, number, number, number][] = []
     for (const s of [1, -1]) { F.push([new Vector3(s, 0, 0), new Vector3(0, 0, 1), new Vector3(0, 1, 0), hx, hz, hy], [new Vector3(0, s, 0), new Vector3(1, 0, 0), new Vector3(0, 0, 1), hy, hx, hz], [new Vector3(0, 0, s), new Vector3(1, 0, 0), new Vector3(0, 1, 0), hz, hx, hy]) }
     for (const [N, U, W, a, b, c] of F) {
@@ -52,6 +57,7 @@ export class Geo {
   bolts(pts: V3[], r = .012, h = .008) { for (const p of pts) this.at(...p).lathe([[r, 0], [r * .92, h], [0, h]], 6).end(); return this }
   /** 旋轉體：profile = [半徑, 高度]...，相鄰點夾角大時自動硬邊 */
   lathe(prof: [number, number][], seg = 24, arc = TAU, hard = .6) {
+    if (!prof.some(p => p[0] > .8)) seg = Geo.cut(seg, 6)
     for (let k = 0; k < prof.length - 1; k++) {
       const [r0, y0] = prof[k], [r1, y1] = prof[k + 1]; const nrm = (a: [number, number], b: [number, number]) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dy / l, -dx / l] }
       const me = nrm(prof[k], prof[k + 1]), blend = (o: number[] | null) => { if (!o || o[0] * me[0] + o[1] * me[1] < 1 - hard) return me; const x = me[0] + o[0], y = me[1] + o[1], l = Math.hypot(x, y); return [x / l, y / l] }
@@ -66,10 +72,11 @@ export class Geo {
   /** 沿 z 軸的圓柱 */
   cylZ(r: number, h: number, seg = 16, b = .008) { this.at(0, 0, 0, Math.PI / 2); this.cyl(r, h, seg, b); return this.end() }
   cylX(r: number, h: number, seg = 16, b = .008) { this.at(0, 0, 0, 0, 0, Math.PI / 2); this.cyl(r, h, seg, b); return this.end() }
-  sphere(r: number, seg = 20, from = 0, to = 1) { const P: [number, number][] = []; const n = Math.max(4, seg >> 1); for (let i = 0; i <= n; i++) { const a = Math.PI * (from + (to - from) * i / n); P.push([Math.sin(a) * r, -Math.cos(a) * r]) } return this.lathe(P, seg, TAU, 2) }
-  torus(R: number, r: number, seg = 28, s2 = 8, arc = TAU) { this.grid(seg, s2, (i, j) => { const a = i / seg * arc, b = j / s2 * TAU, c = Math.cos(a), s = Math.sin(a), n = new Vector3(c * Math.cos(b), Math.sin(b), s * Math.cos(b)); return this.v(new Vector3(c * R, 0, s * R).add(n.scale(r)), n, a * R, b * r) }); return this }
+  sphere(r: number, seg = 20, from = 0, to = 1) { const P: [number, number][] = []; const n = Math.max(4, Geo.cut(seg, 7) >> 1); for (let i = 0; i <= n; i++) { const a = Math.PI * (from + (to - from) * i / n); P.push([Math.sin(a) * r, -Math.cos(a) * r]) } return this.lathe(P, seg, TAU, 2) }
+  torus(R: number, r: number, seg = 28, s2 = 8, arc = TAU) { seg = Geo.cut(seg, 10); s2 = Geo.cut(s2, 4); this.grid(seg, s2, (i, j) => { const a = i / seg * arc, b = j / s2 * TAU, c = Math.cos(a), s = Math.sin(a), n = new Vector3(c * Math.cos(b), Math.sin(b), s * Math.cos(b)); return this.v(new Vector3(c * R, 0, s * R).add(n.scale(r)), n, a * R, b * r) }); return this }
   /** 沿折線的圓管 */
   tube(pts: V3[], r: number, seg = 7, smooth = 0) {
+    if (Geo.lod < 1) { seg = Geo.cut(seg, 4); smooth = Math.min(smooth, 1) }
     let P = pts.map(p => new Vector3(...p))
     for (let k = 0; k < smooth; k++) { const q = [P[0]]; for (let i = 0; i < P.length - 1; i++) { q.push(Vector3.Lerp(P[i], P[i + 1], .25), Vector3.Lerp(P[i], P[i + 1], .75)) } q.push(P[P.length - 1]); P = q }
     let up = Math.abs(P[1].subtract(P[0]).normalize().y) > .9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0); const fr = P.map((p, i) => { const t = P[Math.min(i + 1, P.length - 1)].subtract(P[Math.max(i - 1, 0)]).normalize(); const s = Vector3.Cross(up, t).normalize(); up = Vector3.Cross(t, s).normalize(); return { p, s, up: up.clone() } })
@@ -77,6 +84,7 @@ export class Geo {
   }
   /** 連續斷面的軟殼：rows×(seg+1) 個點，法線由曲面自動算（接縫處首尾相接）。f 回傳位置、骨頭與明暗 */
   loft(rows: number, seg: number, f: (j: number, a: number) => { p: Vector3; b?: [number, number, number]; k?: number }, uLen: number, vLen: number, flip = false) {
+    rows = Geo.cut(rows, Math.min(rows, 3), Geo.lod ** .7); seg = Geo.cut(seg, 8)
     const P: Vector3[][] = [], X: ReturnType<typeof f>[][] = []; for (let j = 0; j <= rows; j++) { const r: Vector3[] = [], x: ReturnType<typeof f>[] = []; for (let i = 0; i < seg; i++) { const o = f(j / rows, i / seg * TAU); r.push(o.p); x.push(o) } P.push(r); X.push(x) }
     this.hasColor = true; const c0 = this.color, b0 = this.bone
     this.grid(seg, rows, (i, j) => { const q = i % seg, du = P[j][(q + 1) % seg].subtract(P[j][(q + seg - 1) % seg]), dv = P[Math.min(rows, j + 1)][q].subtract(P[Math.max(0, j - 1)][q]); const n = Vector3.Cross(dv, du); if (flip) n.scaleInPlace(-1); if (n.lengthSquared() < 1e-14) n.set(0, j ? 1 : -1, 0); n.normalize(); const x = X[j][q], k = x.k ?? 1; this.color = [c0[0] * k, c0[1] * k, c0[2] * k]; this.bone = x.b ?? b0; return this.v(x.p, n, i / seg * uLen, j / rows * vLen) })

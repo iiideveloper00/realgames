@@ -53,5 +53,5 @@ export async function stage(g: any) {
     lampMat.emissiveColor.set(2.6 * on, 1.95 * on, 1.2 * on); coil.emissiveColor.set(5.2 * on, 1.15 * on, .16 * on); scr.emissiveColor.set(.05 * on, .30 * on, .38 * on); void (null as unknown as MarsMat)
   }
   G0.camera = () => { const c = w.cam, y = T.height(0, 0); c.position.set(0, y + 3.0, -76); c.rotation.set(-Math.atan2(5.7 - 3.0, 76), 0, 0); c.fov = 2 * Math.atan(TALL / 2 / 76) }; G0.camL.set(0, T.height(0, 0) + 4, 0); G0.camP.set(0, 4, -20)
-  G0.gov.auto = false; w.setQuality(2); w.scale = 1; w.apply?.(); show('dark'); return { show, hour: (h: number) => { w.atmo.hour = h; w.atmo.storm = w.atmo.stormTarget = .12; w.atmo.update(0, V(0, 0, 0)); w.atmo.flushEnv() } }
+  G0.gov.auto = false; w.setQuality(2); w.scale = 1; w.apply?.(); show('dark'); return { show, hour: (h: number) => { w.atmo.hour = h; w.atmo.storm = w.atmo.stormTarget = .12; w.atmo.update(0); w.atmo.flushEnv() } }
 }

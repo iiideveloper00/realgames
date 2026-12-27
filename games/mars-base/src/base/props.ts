@@ -44,7 +44,7 @@ export class Crate {
   show(on: boolean) { this.on = on; this.root.setEnabled(on); if (on && !this.body) this.body = solid(this.s, this.root.position, this.yaw, 1.75, .95, 1.1); if (!on && this.body) { this.body.shape?.dispose(); this.body.transformNode.dispose(); this.body.dispose(); this.body = null } }
   /** 箱身永遠不動；蓋子掀開之後也不會再動 */
   fixed(done: boolean) { return this.meshes.filter(m => (m.material !== M.lampG) && (m.parent === this.root || done)) }
-  update(dt: number) { this.open += (this.openT - this.open) * Math.min(1, dt * 2.2); this.lid.rotation.x = this.open * 4.05 }   // 整片翻到箱子後面靠著，不會像一面牆擋在鏡頭前
+  update(dt: number) { if (this.open === this.openT && this.lid.rotation.x === this.open * 4.05) return; this.open += (this.openT - this.open) * Math.min(1, dt * 2.2); if (Math.abs(this.openT - this.open) < .00001) this.open = this.openT; this.lid.rotation.x = this.open * 4.05 }   // 整片翻到箱子後面靠著，不會像一面牆擋在鏡頭前
 }
 /** 取冰鑽機：三腳架、馬達、旋轉鑽桿 */
 export class Drill {
@@ -94,7 +94,7 @@ export class SiteView {
     const o = new Mesh('slab', this.s), vd = new VertexData(); vd.positions = p; vd.normals = n; vd.indices = p.filter((_, i) => i % 3 === 0).map((_, i) => i); vd.applyToMesh(o); o.material = m; m.backFaceCulling = false; o.parent = this.root; o.position.set(x, y + this.T.height(this.d.x + x, this.d.z + z) - this.root.position.y, z); o.rotation.set(rx, ry, rz); o.receiveShadows = true; o.isPickable = false; this.meshes.push(o); return o
   }
   private scatter(n: number, rad: number, size: [number, number], m: MarsMat, seed: number, sq = .75, base?: (r: () => number) => [number, number, number]) {
-    const g = new Geo(); g.sphere(1, 12); const o = g.mesh('bits', this.s, m); o.parent = this.root; const r = rngOf(seed), b: number[] = [], q = new Quaternion(), M4 = new Matrix(), t = new Array(16).fill(0)
+    const g = new Geo(); g.sphere(1, 8); const o = g.mesh('bits', this.s, m); o.parent = this.root; const r = rngOf(seed), b: number[] = [], q = new Quaternion(), M4 = new Matrix(), t = new Array(16).fill(0)
     for (let i = 0; i < n; i++) { let x: number, y: number, z: number; const s = size[0] + (size[1] - size[0]) * r() ** 2.4; if (base) [x, y, z] = base(r); else { const a = r() * 6.283, d = rad * Math.sqrt(r()); x = Math.cos(a) * d; z = Math.sin(a) * d; y = this.T.height(this.d.x + x, this.d.z + z) - this.root.position.y + s * .3 } Quaternion.RotationYawPitchRollToRef(r() * 6, r() * .5, r() * .5, q); Matrix.ComposeToRef(new Vector3(s * (1 + r() * .4), s * sq, s), q, new Vector3(x, y, z), M4); M4.copyToArray(t); b.push(...t) }
     o.thinInstanceSetBuffer('matrix', new Float32Array(b), 16, true); o.alwaysSelectAsActiveMesh = false; o.thinInstanceRefreshBoundingInfo(); this.meshes.push(o); return o
   }

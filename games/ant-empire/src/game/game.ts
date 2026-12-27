@@ -59,7 +59,14 @@ export class Game {
   shakeV = 0; stormTo = 0; rainT = 0; walked = 0; looked = 0; step = 0; eggs = 0; clock = 0; got = 0; stolen = 0; hurts = 0; losses = 0; bridges = 0; raids = false; speedMul = 1; encore = -1; wave = 0; doneT = -1; private snap: Snap | null = null; private snapT = 0; private got0 = 0
   /** 過關慶祝過了幾秒；−1＝沒有 */ party = -1; private eggAt: THREE.Vector3[] = []; /** 開場帶你看大甲蟲的鏡頭還剩幾秒 */ shot = 0
   private hatchT = 6; private fadeTo = 0; private downT = -1; private lackT = 0; private met: Item | null = null; private roundT = 0; private aidT = 0; private road: { x: number; z: number }[] = []; /** 正要回巢替它找人 */ private fetch: Item | null = null; /** 開場放在腳邊的第一口 */ private snack: Item | null = null; private hintNow: Hint | '' = ''; private nudgeT = 0; private along = 0; private nBest = 0; private nStep = -1; private nAt = V(); private goalAt: THREE.Vector3 | null = null; /** 鏡頭該慢慢轉過去的方向；沒有就不轉 */ camAt: THREE.Vector3 | null = null; private calmT = 0; private freeT = 0; private spT = 160; private wallT = 0;  private biteT = 0; private last = V(); private hitT = 0; private stash: { w: number; s: number } | null = null; private from: 'play' | 'title' | 'result' = 'play'; private said = new Set<string>(); private helpT = 0
-  constructor(canvas: HTMLCanvasElement) { this.engine = new Engine(canvas); this.hud = new Hud() }
+  constructor(canvas: HTMLCanvasElement) { this.engine = new Engine(canvas); this.hud = new Hud()
+    this.input.onButtonEnd = (act, cancelled, quick) => {
+      if (act === 'phero' && cancelled) this.trails?.cancelStroke()
+      if (act !== 'bite' || !this.pot) return false
+      if (cancelled) this.pot.flight.cancelHold()
+      return this.pot.endPress(cancelled, quick)
+    }
+  }
   /** 世界準備好了沒：沒好之前首頁就能看、能按，按了先記著 */ ready = false
   get input() { return this.hud.input }
   get herd() { return this.pot.herd }
@@ -159,7 +166,7 @@ export class Game {
   newGame() { this.restore(); const s = fresh(); for (const k of ['quality', 'eco', 'music', 'sfx', 'voice', 'buzz'] as const) (s as unknown as Record<string, unknown>)[k] = this.save[k]; this.save = s; this.eggs = this.colony.lost = 0; this.applyRooms(); this.colony.reset(s.workers, 0); store(s) }
   cancelInput() {
     this.coach.stopHelp(); this.input.interrupt()
-    this.pot?.herd.cancelStroke()
+    this.pot?.endPress(true, false)
     this.trails?.cancelStroke()
     this.pot?.flight.cancelHold()
   }
@@ -267,8 +274,9 @@ export class Game {
   // ---- 每幀 ----
   private pauseDraw = -1
   frame(dt: number, real: number) {
-    const e = this.engine; void real; e.post.scale = pace.scale; e.every = pace.cap < 60 ? 1 : 2; this.shakeV *= 1 - damp(4.5, dt); e.post.hurt = lerp(e.post.hurt, this.player.hp < 35 && this.mode === 'play' ? 0.45 : 0, damp(3, dt)); e.post.fade = lerp(e.post.fade, this.fadeTo, damp(7, dt)); this.hud.update(dt)
+    const e = this.engine; void real; e.post.scale = pace.scale; e.every = pace.cap < 60 ? 1 : 2; this.shakeV *= 1 - damp(4.5, dt); e.post.hurt = lerp(e.post.hurt, this.player.hp < 35 && this.mode === 'play' ? 0.45 : 0, damp(3, dt)); e.post.fade = lerp(e.post.fade, this.fadeTo, damp(7, dt))
     if (this.mode === 'load') return
+    if (this.mode !== 'pause') this.hud.update(dt)
     if (this.mode === 'nest') { this.nest.update(dt); this.hatch(dt); this.inNest(dt); this.wallT -= dt; if (this.wallT < 0) { this.wallT = 1; this.nest.labels() } e.post.storm = 0; e.r.shadowMap.needsUpdate = true; e.post.render(this.nest.scene, this.nest.cam, false); return }
     if (this.mode === 'pause') {
       // 暫停後保留最後一格；淡入淡出、視窗改變與裝置恢復時重畫。
@@ -440,7 +448,7 @@ export class Game {
     if (this.eggs < 2 && this.colony.workers + this.eggs < this.cap && (s.food >= 2 || few)) { this.eggs++; if (!few) s.food -= 1.5 } if (this.eggs <= 0) return; this.hatchT -= dt * [1, 1.8, 2.1, 2.4][lv(s, 'nursery')] * (pairOn(s, 'feed') ? 1.5 : 1) * (few ? 2.4 : 1); if (this.hatchT <= 0) { this.hatchT = 13; this.eggs--; const sol = this.colony.soldiers < this.soldierCap && Math.random() < 0.3, a = this.colony.birth(sol); if (this.mode === 'play') this.colony.emerge(a); this.audio.play('hatch', 0.5); this.persist() }
   }
   private world(dt: number, idle: boolean, draw = true) {
-    const e = this.engine; this.engine.storm = lerp(e.storm, this.stormTo, damp(0.35, dt)); if (!idle) { if (!this.pot.flight.busy) this.player.update(dt); this.rhythm.update(dt); this.bridge.update(dt) } this.food.update(dt); this.trails.update(dt); this.colony.update(dt); this.pot.update(dt, idle); this.antlion.update(dt); if (!idle || this.spider.item) this.spider.update(dt); if (!idle || this.beetle.item) this.beetle.update(dt); if (!idle) this.robot.update(dt); this.fx.update(dt); this.audio.update(dt); U.uWet.value = lerp(U.uWet.value, this.fx.raining > 0.3 ? 0.85 : 0, damp(0.12, dt))
+    const e = this.engine; this.engine.storm = lerp(e.storm, this.stormTo, damp(0.35, dt)); if (!idle) { if (!this.pot.flight.busy) this.player.update(dt); this.bridge.update(dt) } this.food.update(dt); this.trails.update(dt); this.colony.update(dt); this.pot.update(dt, idle); if (!idle) this.rhythm.update(dt); this.antlion.update(dt); if (!idle || this.spider.item) this.spider.update(dt); if (!idle || this.beetle.item) this.beetle.update(dt); if (!idle) this.robot.update(dt); this.fx.update(dt); this.audio.update(dt); U.uWet.value = lerp(U.uWet.value, this.fx.raining > 0.3 ? 0.85 : 0, damp(0.12, dt))
     // 畫螞蟻：最近的用精細模型
     const cam = e.cam.position, dir = e.cam.getWorldDirection(_dir), R = this.ants, L = this.seenAnts, pd = this.player.b.c.distanceTo(cam); let nl = 0, out = 0
     for (const a of this.colony.ants) { if (a.st === 'nest') continue; out++; const d = (a.far2 = a.b.c.distanceTo(cam)); if (d < 420 && (d < 40 || _v.copy(a.b.c).sub(cam).dot(dir) > -10)) { let i = nl++; while (i > 0 && L[i - 1].far2 > d) { L[i] = L[i - 1]; i-- } L[i] = a } }

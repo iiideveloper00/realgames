@@ -26,7 +26,7 @@ function element(name = '') {
 function querySelector(s) { if (!nodes.has(s)) nodes.set(s, element(s)); return nodes.get(s) }
 const body = element()
 function pointer(type, id, target = body, x = 30, y = 30, receiver = target) {
-  const e = { pointerType:'touch', pointerId:id, clientX:x, clientY:y, target, preventDefault() {}, stopPropagation() {} }
+  const e = { type, pointerType:'touch', pointerId:id, clientX:x, clientY:y, target, preventDefault() {}, stopPropagation() {} }
   if (type === 'pointerdown') emit(type,e)
   receiver.fire(type,e)
   if (type !== 'pointerdown') emit(type,e)
@@ -41,17 +41,17 @@ const pause = main.slice(main.indexOf('const hold ='), main.indexOf("addEventLis
 const tick = main.slice(main.indexOf('const tick ='), main.indexOf('requestAnimationFrame(tick); { let n'))
 const harness = `
   import { freeze } from '${R}/src/core/timers.ts'
-  import { pace } from '${R}/src/core/pace.ts'
   import { behind } from '${R}/src/save.ts'
-  export function portal(g,ui){ ${pause} }
-  export function mainLoop(g,pace) {
-    const hold = new Set(), manual = false, cover = null, requestAnimationFrame = () => {}, later = { tick() {} }
+  export function mainLoop(g,pace,ui) {
+    const addEventListener = ui ? globalThis.addEventListener : () => {}
+    ${pause}
+    const manual = false, cover = null, requestAnimationFrame = () => {}, later = { tick() {} }
     let last = 0
     const drop = () => false
     ${tick}
     return tick
   }`
-const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { portal, mainLoop } from 'pause.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { MAP } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
+const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { MAP } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
 await b.write({ file: out }); const api = {pointer, emit, element, ...await import('file:///' + path.resolve(out).replace(/\\/g, '/'))}; (await import('node:fs')).unlinkSync(out)
 const { Game, pilot, makeDay, flow, flowReady } = api
 const g = new Game(el); await g.init(() => {}); const P = pilot(g), wrap = (r) => g.start(r); globalThis.setTimeout0 = setTimeout

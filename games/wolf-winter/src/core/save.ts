@@ -6,7 +6,7 @@ export type Trait = 'coat' | 'legs' | 'nose'
 export type Gift = 'swift' | 'brave' | 'calm' | 'keen' | 'warm'
 export type Member = { id: string; name: string; coat: string; stage: 0 | 1 | 2; grow: number; gift: Gift | null; from: 'first' | 'born' | 'lone'; trips: number }
 /** 出獵中途離開時記住的進度 */
-export type Running = { T: Trip; cp: number; stat: Record<string, number>; prep: string; party: string[] }
+export type Running = { T: Trip; cp: number; stat: Record<string, number>; prep: string; party: string[]; pups?: string[] }
 export type SaveData = {
   v: 2; m: number; cp: number; traits: Trait[]; food: number; time: number; hunts: number; done: boolean; seen: string[]
   den: boolean; pack: Member[]; party: string[]; land: Partial<Record<RegionId, number>>; book: Record<string, { d: string; img?: string }>; days: Record<string, { s: number; p: number; /** 那天玩的是哪一種 */ k?: TripType }>; best: Record<string, number>; nights: number; meat: number; litters: number; run: Running | null; prep: string; /** 每個按鈕用過幾次；用熟了就不再寫字 */ used: Record<string, number>; /** 每種操作做過幾次；沒做過的示範會一直留著 */ hands: Record<string, number>; /** 上次玩到哪裡的小圖 */ last?: string

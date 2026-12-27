@@ -9,5 +9,9 @@ export const PROJ: Proj[] = [
   { id: 'tree', t: '第一棵樹', icon: 'tree', sp: 6 },
   { id: 'camp', t: '地底前哨', icon: 'box', sp: 12 },
   { id: 'hab2', t: '二號居住艙', icon: 'two', sp: 15, kind: 'hab' },
+  // 第三階段：小聚落慢慢變成小鎮
+  { id: 'avenue', t: '發射場大道', icon: 'lamp', sp: 14 },
+  { id: 'obs', t: '天文台', icon: 'star', sp: 18 },
+  { id: 'plaza', t: '小鎮廣場', icon: 'flag', sp: 24 },
 ]
 export const nextProj = (done: string[]) => PROJ.find(p => !done.includes(p.id)) ?? null

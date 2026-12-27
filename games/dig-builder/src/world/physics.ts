@@ -10,6 +10,7 @@ import { PhysicsShapeBox } from '@babylonjs/core/Physics/v2/physicsShape';
 import HavokPhysics from '@babylonjs/havok';
 import wasm from '@babylonjs/havok/lib/esm/HavokPhysics.wasm?url';
 import type { Scene } from '@babylonjs/core/scene';
+import { inFrames } from '../core/util';
 import type { Terrain } from './terrain';
 import type { Machine } from '../machines/base';
 
@@ -21,6 +22,11 @@ export class GroundCollider {
   constructor(readonly ter: Terrain, readonly scene: Scene) { for (let k = 0; k < ter.chunks.length; k++) { this.b.push(null); this.n.push(new TransformNode('gc' + k, scene)); this.dirty.add(k); } }
   mark(k: number) { this.dirty.add(k); }
   update(dt: number, all = false) { this.t -= dt; if (!this.dirty.size || (this.t > 0 && !all)) return; this.t = .3; let left = 2; for (const k of this.dirty) { this.dirty.delete(k); this.make(k); if (!all && !--left) break; } }
+  async prepare() {
+    const keys = [...this.dirty];
+    await inFrames('collider', keys.length, i => { this.make(keys[i]); this.dirty.delete(keys[i]); });
+    this.t = .3;
+  }
   private make(k: number) {
     const c = this.ter.chunks[k], s = this.ter.soil, N = 33, st = s.chunk / (N - 1), d = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) d[(N - 1 - j) * N + i] = s.h[(c.cj * s.chunk + j * st) * s.S + c.ci * s.chunk + i * st];
     const w = s.chunk * s.cell, sh = new PhysicsShape({ type: PhysicsShapeType.HEIGHTFIELD, parameters: { numHeightFieldSamplesX: N, numHeightFieldSamplesZ: N, heightFieldSizeX: w, heightFieldSizeZ: w, heightFieldData: d } }, this.scene); sh.material = { friction: .9, restitution: 0 }; let b = this.b[k]; if (!b) { this.n[k].position.set(c.cx, 0, c.cz); this.n[k].computeWorldMatrix(true); b = this.b[k] = new PhysicsBody(this.n[k], PhysicsMotionType.STATIC, false, this.scene); } const old = b.shape; b.shape = sh; old?.dispose();

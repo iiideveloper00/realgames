@@ -9,8 +9,8 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / ".tmp/pylib"))   # 
 from faster_whisper import WhisperModel
 import opencc; cc = opencc.OpenCC("s2t")
 from pypinyin import lazy_pinyin
-D = Path(sys.argv[1]); L = json.loads(Path(sys.argv[2]).read_text(encoding="utf8")); m = WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo", device="cpu", compute_type="int8", cpu_threads=8, local_files_only=True)
-han = lambda t: "".join(c for c in cc.convert(t).replace('着', '著') if "\u4e00" <= c <= "\u9fff"); py = lambda t: [x.rstrip("g") for x in lazy_pinyin(t)]; out = {}
+D = Path(sys.argv[1]); L = json.loads(Path(sys.argv[2]).read_text(encoding="utf8")); m = WhisperModel("mobiuslabsgmbh/faster-whisper-large-v3-turbo", device="cpu", compute_type="int8", cpu_threads=4, local_files_only=True)
+han = lambda t: "".join(c for c in cc.convert(t).replace('着', '著').replace('咯', '囉').replace('嘍', '囉') if "\u4e00" <= c <= "\u9fff"); py = lambda t: [x.rstrip("g") for x in lazy_pinyin(t)]; out = {}
 if (D / "check.json").exists(): out = {k: v for k, v in json.loads((D / "check.json").read_text(encoding="utf8")).items() if k in L}   # 聽過的不重聽
 for key, text in L.items():
     if key in out and len(out[key]["rows"]) >= len(list(D.glob(key + "_*.wav"))): continue

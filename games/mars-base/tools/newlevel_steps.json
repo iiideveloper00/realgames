@@ -1,0 +1,49 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 420,
+  "do": [
+    ["js", "(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.jump('free');if(G.key()!=='mars-base.test')throw Error('未隔離存檔');G.g.openHab();return G.g.step.id})()"],
+    ["wait", 600],
+    ["text", "地質接力"],
+    ["js", "(async()=>{const g=window.__game.g,end=Date.now()+15000;while(g.step.id!=='survey'||g.hud.popping){if(Date.now()>end)throw Error('地質接力未就緒');await new Promise(r=>setTimeout(r,100))}const T=g.w.terrain,car=()=>g.rover.root.absolutePosition,face=(p,dx,dz)=>{const x=p.x+dx,z=p.z+dz;g.yaw=Math.atan2(-dx,-dz);g.pitch=.24;g.hero.teleport(p.clone().set(x,T.height(x,z),z),g.yaw);g.snap()};window.surveyShot={face,car,station:(n)=>{const f=g.S.flags;f.survey=n;delete f.sample;delete f.parked;delete f.parking;delete f.waitPark;const p=g.step.at(g),x=p.x-6,z=p.z-3;g.rover.teleport(p.clone().set(x,T.surface(x,z)+1,z),0);g.yaw=Math.atan2(6,3);g.pitch=.24;g.snap();return n},work:id=>{const s=g.cur;if(s?.id!==id||!s.ok())throw Error('預期 '+id+'，目前 '+s?.id);s.run();return g.step.id}};face(car(),2.6,-1);g.help();return g.step.id})()"],
+    ["wait", 2400],
+    ["shot", "上車示範"],
+
+    ["js", "(()=>{const g=window.__game.g;g.enter();return window.surveyShot.station(1)})()"],
+    ["wait", 2800],
+    ["shot", "首站停車"],
+
+    ["js", "(()=>{const g=window.__game.g;g.leave(true);g.S.flags.parked=1;window.surveyShot.face(g.step.at(g),1,-2.6);return g.S.flags.survey})()"],
+    ["wait", 2400],
+    ["shot", "紋路採樣"],
+
+    ["js", "(()=>{const s=window.surveyShot;s.work('collect');s.face(s.car(),2.8,-1);return window.__game.g.S.flags.sample})()"],
+    ["wait", 2400],
+    ["shot", "樣本裝車"],
+
+    ["js", "(()=>{const g=window.__game.g,s=window.surveyShot;s.work('loadSample');s.visit=n=>{g.enter();s.station(n);g.leave(true);g.S.flags.parked=1;s.face(g.step.at(g),1,-2.6);return g.S.flags.survey};return s.visit(2)})()"],
+    ["wait", 2500],
+    ["shot", "卵石採樣"],
+
+    ["js", "window.surveyShot.visit(3)"],
+    ["wait", 2500],
+    ["shot", "探測器採樣"],
+
+    ["js", "window.surveyShot.visit(4)"],
+    ["wait", 2500],
+    ["shot", "泥岩採樣"],
+
+    ["js", "window.surveyShot.visit(5)"],
+    ["wait", 2500],
+    ["shot", "返艙交樣"],
+
+    ["js", "(()=>{const g=window.__game.g,before=g.S.sp;window.surveyShot.work('deliver');if(g.step.id!=='free'||!g.S.flags.surveyDone||g.S.sp!==before+5)throw Error('交樣未結算');return g.S.sp-before})()"],
+    ["wait", 2100],
+    ["shot", "交樣獎勵"]
+  ]
+}

@@ -9,10 +9,21 @@ export class Reticle {
   /** 儀表寬度變了（轉向、換尺寸）才需要重量 */ size() { const w = this.root.offsetWidth; if (w) { this.U = w / 300; this.box = this.root.getBoundingClientRect() } return w > 0 }
   private box?: DOMRect
   /** 包含目標箭頭的半徑。只在顯示或轉向時量位置。 */
-  avoid(x: number, y: number, min: number) {
-    const b = this.box
-    return b && x > b.left - 56 && x < b.right + 56 && y > b.top - 56 && y < b.bottom + 56 ? Math.max(min, b.left - 56) : x
+  avoid(x: number, y: number, min: number, max: number, top: number, bottom: number, compact: boolean) {
+    const b = this.box, r = compact ? 30 : 56
+    if (b && compact) {
+      // 小框上排只有儀表和縮小的海圖之間可容納完整箭頭。
+      x = (b.right + max) / 2; y = top + r
+    } else if (b && x > b.left - r && x < b.right + r && y > b.top - r && y < b.bottom + r) {
+      if (b.left - r >= min) x = b.left - r
+      else if (b.right + r <= max) x = b.right + r
+      else if (b.bottom + r <= bottom) y = b.bottom + r
+      else if (b.top - r >= top) y = b.top - r
+    }
+    this.markY = y
+    return x
   }
+  markY = 0
   private prog(k: number) { const n = Math.round(k * 50); if (n === this.pc) return; this.pc = n; this.ring.style.strokeDasharray = `${n * 2} 200`; this.ring.style.opacity = n ? '1' : '0' }
   draw(g: Game) {
     const w = g.winch, h = g.fl.heading, s = Math.sin(h), c = Math.cos(h), U = this.U, H = g.hoistAt, dx = w.pos.x - H.x, dz = w.pos.z - H.z, k = 132 / Math.max(6, w.L * 0.5), px = clamp((dx * c - dz * s) * k, -120, 120), py = clamp((dx * s + dz * c) * k, -120, 120), bad = w.swing > 0.24, pail = w.kind === 'bucket', v = pail ? null : g.reachNow; let hot = false

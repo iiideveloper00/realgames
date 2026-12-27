@@ -37,7 +37,7 @@ svg{display:block}
 .mach{position:absolute;right:var(--sr);top:calc(var(--st) + 62px);display:flex;flex-direction:column;gap:8px}
 /* 幫忙中 */.aid{position:absolute;left:50%;top:calc(var(--st) + 58px);transform:translateX(-50%);display:flex;align-items:center;gap:7px;height:36px;padding:0 14px 0 10px;border-radius:18px;background:#1c7fc4;font-size:16px;font-weight:800}.aid svg{width:20px;height:20px}.aiding .ring{border-color:#5cc0ff}
 /* 提示手勢 */
-.hand{position:absolute;left:0;top:0;width:64px;height:64px;margin:-6px 0 0 -20px;will-change:transform,opacity}
+.hand{transform-origin:20px 6px;position:absolute;left:0;top:0;width:64px;height:64px;margin:-6px 0 0 -20px;will-change:transform,opacity}
 .ring{position:absolute;left:0;top:0;width:56px;height:56px;margin:-28px;border:4px solid var(--y);border-radius:50%;will-change:transform,opacity}.ring i{position:absolute;inset:0;border-radius:50%;background:rgba(255,183,27,.6);transform:scale(0)}
 .hands{position:absolute;left:0;top:0;z-index:5;pointer-events:none}.pt{position:absolute;left:0;top:0;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #0007;opacity:0;text-decoration:none}.tip{position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px;fill:var(--y);stroke:#000a;stroke-width:1.500;opacity:0}
 .toast{position:absolute;left:50%;top:27%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:12px;white-space:nowrap;text-shadow:0 2px 7px #000d;padding:8px 40px;background:radial-gradient(closest-side,#0007,transparent);transition:opacity .3s,transform .35s cubic-bezier(.2,1.6,.4,1)}.toast svg{width:58px;height:58px;color:var(--y)}.toast b{font-size:26px;font-weight:900}
@@ -52,7 +52,7 @@ svg{display:block}
 /* 畫面 */
 .scr{position:absolute;inset:0;pointer-events:none;transition:opacity .4s}
 .scr.pz{pointer-events:auto}.scr.pz .go{position:absolute;right:16%;top:50%;width:min(32vw,250px);height:min(34vh,130px);transform:translateY(-50%)}.scr.pz .go:active{transform:translateY(calc(-50% + 4px))}.scr.pz .go svg{width:64px;height:64px}.pz .tl{position:absolute;left:calc(var(--sl) + 18px);top:calc(var(--st) + 16px);display:flex;gap:16px}.pz .ic{height:64px;min-width:64px;padding:0 14px!important}.hb{position:relative;width:64px;height:64px;border-radius:50%;padding:0!important}.hb:active{transform:none}.hr{position:absolute;inset:0;width:64px!important;height:64px!important;transform:rotate(-90deg)}.hr circle{fill:none;stroke:var(--y);stroke-width:6;stroke-dasharray:0 176}.hb:not(.down):not(.try) .hr circle{stroke-dasharray:36 176;opacity:.55;animation:hh 1.9s linear infinite}@keyframes hh{from{stroke-dashoffset:0}to{stroke-dashoffset:-176}}.hb.try .hr circle{stroke-dasharray:176 176;transition:stroke-dasharray .9s linear}.hb.down .hr circle{stroke-dasharray:176 176;transition:stroke-dasharray .6s linear}
-.big .tag>svg{width:46px;height:46px}.big .ring{width:92px;height:92px;margin:-46px;border-width:5px}.big .hand{width:88px;height:88px;margin:-8px 0 0 -28px}
+.big .tag>svg{width:46px;height:46px}.big .ring{width:92px;height:92px;margin:-46px;border-width:5px}.big .hand{transform-origin:28px 8px;width:88px;height:88px;margin:-8px 0 0 -28px}
 .scr.menu{background:linear-gradient(90deg,rgba(12,14,15,.80) 0,rgba(12,14,15,.52) 34%,rgba(12,14,15,0) 62%)}
 .menu .in{position:absolute;left:calc(var(--sl) + 26px);top:50%;transform:translateY(-50%);width:min(44vw,430px)}
 .menu h1{font-size:clamp(40px,9.6vh,68px);line-height:1;margin:0 0 6px;font-weight:900;letter-spacing:.05em}

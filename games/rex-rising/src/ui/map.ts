@@ -31,12 +31,21 @@ export class GameMap {
   private tri(c: CanvasRenderingContext2D, x: number, y: number, a: number, s: number, f: string) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.72, s * 0.8); c.lineTo(0, s * 0.38); c.lineTo(-s * 0.72, s * 0.8); c.closePath(); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.85)'; c.lineWidth = s * 0.22; c.stroke(); c.fill(); c.restore() }
   private dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, f: string) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.8)'; c.lineWidth = r * 0.5; c.stroke(); c.fill() }
   private kids() { return this.g.actors.filter((a) => !a.dead && this.hunts.on && this.hunts.kids.includes(a)) }
+  private uv: [number, number, number] = [0, 0, 0]
+  private project(x: number, z: number, k: number, co: number, si: number, S: number, D: number) {
+    const p = this.g.player, u = (x - p.x) * k, v = (z - p.z) * k
+    const f = Math.min(1, (S / 2 - 6 * D) / (Math.hypot(u, v) || 1))
+    this.uv[0] = S / 2 + (u * co - v * si) * f
+    this.uv[1] = S / 2 + (u * si + v * co) * f
+    this.uv[2] = f
+    return this.uv
+  }
   update(dt: number) {
     const p = this.g.player; if (!p || !this.g.playing) return; const l = this.trail[this.trail.length - 1], q = l ? Math.hypot(l[0] - p.x, l[1] - p.z) : 0; if (!l || q > 40) this.trail = [[p.x, p.z]]; else if (q > 3) { this.trail.push([p.x, p.z]); if (this.trail.length > 240) this.trail.shift() }
-    if ((this.t -= dt) > 0) return; this.t = 0.1; const D = DPR(), S = 84 * D, m = this.mini; if (m.width !== S) m.width = m.height = S; const c = m.getContext('2d')!, R = this.g.stage === 'baby' ? 34 : this.g.stage === 'juv' ? 60 : 92, k = S / 2 / R, a = this.g.cy - Math.PI, co = Math.cos(a), si = Math.sin(a), at = (x: number, z: number): [number, number, number] => { const u = (x - p.x) * k, v = (z - p.z) * k, r = Math.hypot(u, v), f = Math.min(1, (S / 2 - 6 * D) / (r || 1)); return [S / 2 + (u * co - v * si) * f, S / 2 + (u * si + v * co) * f, f] }
+    if (this.g.hud.mapHidden || (this.t -= dt) > 0) return; this.t = 0.1; const D = DPR(), S = Math.round(84 * D), m = this.mini; if (m.width !== S) m.width = m.height = S; const c = m.getContext('2d')!, R = this.g.stage === 'baby' ? 34 : this.g.stage === 'juv' ? 60 : 92, k = S / 2 / R, a = this.g.cy - Math.PI, co = Math.cos(a), si = Math.sin(a)
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#2b3526'; c.fillRect(0, 0, S, S); c.translate(S / 2, S / 2); c.rotate(a); c.scale(k, k); c.translate(-p.x, -p.z); c.drawImage(this.base, -HALF, -HALF, SIZE, SIZE); c.setTransform(1, 0, 0, 1, 0, 0)
-    const nn = at(LM.nest[0], LM.nest[1]); if (nn[2] === 1) this.dot(c, nn[0], nn[1], 3 * D, '#c9a06a'); for (const b of this.kids()) { const v = at(b.x, b.z); if (v[2] === 1) this.dot(c, v[0], v[1], 2.4 * D, '#f1e8d6') }
-    const o = this.g.objective; if (o) { const v = at(o.x, o.z); this.dot(c, v[0], v[1], 4 * D, '#ff7b32') } this.tri(c, S / 2, S / 2, a + Math.PI - p.yaw, 7.5 * D, '#f1e8d6')
+    const nn = this.project(LM.nest[0], LM.nest[1], k, co, si, S, D); if (nn[2] === 1) this.dot(c, nn[0], nn[1], 3 * D, '#c9a06a'); if (this.hunts.on) for (const b of this.hunts.kids) { if (b.dead || !this.g.actors.includes(b)) continue; const v = this.project(b.x, b.z, k, co, si, S, D); if (v[2] === 1) this.dot(c, v[0], v[1], 2.4 * D, '#f1e8d6') }
+    const o = this.g.objective; if (o) { const v = this.project(o.x, o.z, k, co, si, S, D); this.dot(c, v[0], v[1], 4 * D, '#ff7b32') } this.tri(c, S / 2, S / 2, a + Math.PI - p.yaw, 7.5 * D, '#f1e8d6')
     const w = this.where(p.x, p.z); if (w !== this.name) { this.lab.textContent = this.name = w; this.lab.style.animation = 'none'; void this.lab.offsetWidth; this.lab.style.animation = '' }
   }
   private idle = 0

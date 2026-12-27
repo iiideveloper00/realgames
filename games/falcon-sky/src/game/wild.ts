@@ -87,7 +87,7 @@ export class Murmur {
     { const ox = -330 - c.x, oz = 430 - c.z, o = hyp(ox, oz), w = smooth(560, 760, o) * 24; vx += ox / (o || 1) * w; vz += oz / (o || 1) * w }
     const e = 1 - Math.exp(-1.5 * dt); this.bv.x += (vx - this.bv.x) * e; this.bv.z += (vz - this.bv.z) * e; this.base.x += this.bv.x * dt; this.base.z += this.bv.z * dt; this.base.y = damp(this.base.y, 27 + 9 * k, 1, dt)
   }
-  step(dt: number, f: Falcon | null, emit?: Emit) {
+  step(dt: number, f: Falcon | null, emit?: Emit, canSplit = true) {
     if (!this.on) return
     if (this.mode === 'herd' && f) this.push(dt, f)
     this.t += dt; this.cool = Math.max(0, this.cool - dt); const T = this.t; this.at(T - .75, this.v).sub(this.at(T - .85, this.c)).multiplyScalar(10)
@@ -106,7 +106,7 @@ export class Murmur {
       this.p[j] = px; this.p[j + 1] = py; this.p[j + 2] = pz
     }
     if (!all) near *= 2; this.dense = near
-    if (f && emit && this.mode === 'free' && near > 110 - 75 * this.soft && f.speed > 25 - 12 * this.soft && this.cool <= 0) { this.cool = 7; this.splits++; emit('split', near) }
+    if (canSplit && f && emit && this.mode === 'free' && near > 110 - 75 * this.soft && f.speed > 25 - 12 * this.soft && this.cool <= 0) { this.cool = 7; this.splits++; emit('split', near) }
   }
   // ---------- 光柱裡的候鳥 ----------
   /** 每隻鳥跟上你的程度；你飛過的路，牠們一隻接一隻照著飛 */ private j = new Float32Array(this.n); private H = new Float32Array(3 * 200); private hi = 0; private ht = 0; private rk = 0; private go = new V3(); private fv = new V3(); /** 已經跟著你的比例 */ joined = 0
@@ -136,8 +136,9 @@ export type MateMode = 'off' | 'circle' | 'drive' | 'fetch' | 'bring' | 'escort'
 export class Mate {
   p = new V3(); v = new V3(0, 0, 13); bank = 0; phase = 0; flap = 0; tuck = 0; talons = 0; mode: MateMode = 'off'; t = 0; has: Pigeon | null = null; hold = 0; soft = 0; private at = new V3(); private ang = 0
   spawn(p: THREE.Vector3, mode: MateMode = 'circle') { this.p.copy(p); this.v.set(0, 0, 13); this.at.copy(p); this.mode = mode; this.t = 0; this.has = null; this.hold = 0 }
-  set(m: MateMode) { this.mode = m; this.t = 0; this.hold = 0 }
-  step(dt: number, f: Falcon, flock: Flock, fallen: Pigeon | null, home: THREE.Vector3, emit: Emit) {
+  inRange = false
+  set(m: MateMode) { this.inRange = false; this.mode = m; this.t = 0; this.hold = 0 }
+  step(dt: number, f: Falcon, flock: Flock, fallen: Pigeon | null, home: THREE.Vector3, emit: Emit, canPass = true, learning = false) {
     if (this.mode === 'off') return
     this.t += dt; let sp = 14, turn = 1.1, flap = 0; const to = c
     switch (this.mode) {
@@ -150,13 +151,13 @@ export class Mate {
       case 'fetch': {   // 半空中接住掉落的獵物
         if (!fallen || fallen.st === 'held' || fallen.st === 'gone') { this.at.copy(this.p); this.set('circle'); break }
         const d = this.p.distanceTo(fallen.p); to.copy(fallen.p).addScaledVector(fallen.v, clamp(d / 40, 0, 1.6)); if (fallen.st === 'down') to.y += .4; sp = lerp(16, 46, smooth(8, 120, d)); turn = 2.6; flap = 1
-        if (d < 2.6 || d < 6 && fallen.st === 'down') { fallen.st = 'held'; fallen.limp = 1; this.has = fallen; this.set('bring'); emit('mateHas') } break
+        if (d < 2.6 || d < 10 && fallen.st === 'down' /* 伴侶避地高度 7 公尺，仍要夠得著地面 */) { fallen.st = 'held'; fallen.limp = 1; this.has = fallen; this.set('bring'); emit('mateHas') } break
       }
       case 'bring': {   // 帶到巢外的空中慢慢兜，等你飛到下方
         const A = home; this.ang += dt * .23; to.set(A.x - 120 + Math.cos(this.ang) * 95, A.y + 62, A.z + 40 + Math.sin(this.ang) * 95); const far = this.p.distanceTo(to); sp = far > 160 ? 21 : 13.5; flap = .5
         const d = this.p.distanceTo(f.pos), dy = this.p.y - f.pos.y, ok = this.has && d < 24 + 16 * this.soft && dy > .5 && dy < 18 + 12 * this.soft && !f.perched
-        this.hold = ok ? this.hold + dt : Math.max(0, this.hold - dt * .7)
-        if (this.hold > .8 && this.has) { const h = this.has; h.st = 'fall'; h.t = 0; h.v.copy(this.v).multiplyScalar(.9); h.v.y = 1; this.has = null; emit('passDrop', h); this.at.copy(this.p); this.set('circle') } break
+        this.inRange = !!ok; this.hold = ok && canPass ? Math.min(.82, this.hold + dt) : learning ? 0 : Math.max(0, this.hold - dt * .7)
+        if (ok && canPass && this.hold >= .8 && this.has) { const h = this.has; h.st = 'fall'; h.t = 0; h.v.copy(this.v).multiplyScalar(.9); h.v.y = 1; this.has = null; emit('passDrop', h); this.at.copy(this.p); this.set('circle') } break
       }
     }
     const g = surfaceAt(to.x, to.z) + 7; if (to.y < g) to.y = g
@@ -170,11 +171,18 @@ export interface Kid { p: THREE.Vector3; v: THREE.Vector3; bank: number; phase: 
 /** 離巢後跟著飛的幼鳥：還飛不穩，會追著掉下來的獵物練習空中接食 */
 export class Kids {
   birds: Kid[] = [0, 1, 2].map(id => ({ p: new V3(), v: new V3(0, 0, 13), bank: 0, phase: id * 2, flap: 0, st: 'off', t: 0, has: null, fed: false, id, e: 1 }))
-  get n() { return this.birds.filter(k => k.st !== 'off').length }
+  get n() { let n = 0; for (const k of this.birds) if (k.st !== 'off') n++; return n }
   off() { this.target = this.pick = null; for (const k of this.birds) { k.st = 'off'; k.has = null; k.fed = false } }
-  /** 還有幾隻沒學會 */ get left() { return this.birds.filter(k => k.st !== 'off' && !k.fed).length }
+  /** 還有幾隻沒學會 */ get left() { let n = 0; for (const k of this.birds) if (k.st !== 'off' && !k.fed) n++; return n }
   spawn(n: number, p: THREE.Vector3) { this.off(); for (const k of this.birds) if (k.id < n) { k.st = 'follow'; k.t = 0; k.e = 1; k.p.copy(p).add(a.set(-8 - k.id * 7, 3 + k.id * 2, (k.id - 1) * 9)); k.v.set(-8, 0, -9) } }
-  get learner() { return this.birds.find(k => k.st === 'follow' && !k.fed) ?? null }
+  learner(p: THREE.Vector3) {
+    let best: Kid | null = null, dist = Infinity
+    for (const k of this.birds) if (k.st === 'follow' && !k.fed) {
+      const d = k.p.distanceToSquared(p)
+      if (d < dist) { best = k; dist = d }
+    }
+    return best
+  }
   /** 在哪裡等你 */ post: THREE.Vector3 | null = null
   step(dt: number, t: number, f: Falcon, fallen: Pigeon | null, home: THREE.Vector3, emit: Emit, ring: Ring | null = null) {
     for (const k of this.birds) {
@@ -201,6 +209,6 @@ export class Kids {
   }
   target: Pigeon | null = null; pick: Kid | null = null
   /** 你放手的那一刻：離最近、還沒學會的那隻去追 */
-  drop(q: Pigeon) { this.target = q; this.pick = this.birds.filter(k => k.st === 'follow' && !k.fed).sort((x, y) => x.p.distanceToSquared(q.p) - y.p.distanceToSquared(q.p))[0] ?? null; return this.pick }
+  drop(q: Pigeon, p = q.p) { this.target = q; this.pick = this.learner(p); return this.pick }
 }
 void wrapPi

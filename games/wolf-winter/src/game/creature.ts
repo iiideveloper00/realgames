@@ -35,7 +35,7 @@ export class Creature {
   a: Animal; spec: (typeof SPEC)[Kind]; wantYaw = 0; wantSpeed = 0; sta = 1; warmth = 1; hp = 1; alive = true; trail: ScentTrail | null = null; stun = 0; onIce = false; fallen = 0; slow = 1; ghost = false; vx = 0; vz = 0; private air = 0; private airV = 0; private breathT = Math.random() * 2; private snowOn = 0; lunge = 0; private lungeV = 0; private lungeYaw = 0; howlT = 0; voice = 1; gone = false; shoveX = 0; shoveZ = 0; /** 正面頂著樹走不動：繞開的方向與剩餘時間 */ private jam = 0; private jamT = 0; private jamS = 1; /** 站在哪一塊浮冰上 */ floe: unknown = null; /** 河開了以後在水裡游 */ swim = false; carried = false; private dive = 0; private wet = false
   constructor(public env: Env, public kind: Kind, coat: string | Coat, scale = 1) { this.a = new Animal(env.stage.scene, kind, coat, scale); this.spec = SPEC[kind]; this.a.rig.onFoot = (i, p, y, v) => this.foot(i, p, y, v) }
   get pos() { return this.a.rig.pos } get yaw() { return this.a.rig.yaw } get speed() { return this.a.rig.speed } get rig() { return this.a.rig }
-  get airborne() { return this.air > .02 || this.airV > 0 }
+  get airborne() { return this.air > 0 || this.airV > 0 }
   place(x: number, z: number, yaw: number) { this.a.rig.place(x, z, yaw, this.env.ground); this.floe = null; this.swim = false; this.dive = 0; this.wantYaw = yaw; this.wantSpeed = 0; this.air = this.airV = this.lunge = this.stun = this.fallen = 0 }
   scent(kind: ScentKind) { this.trail = this.env.stage.scent.add(kind); return this.trail }
   face(p: P2) { this.wantYaw = Math.atan2(p.x - this.pos.x, p.z - this.pos.z) }
@@ -76,7 +76,7 @@ export class Creature {
     this.pos.x += (nx - x) * cl + this.shoveX * dt; this.pos.z += (nz - z) * cl + this.shoveZ * dt; this.shoveX = damp(this.shoveX, 0, 5, dt); this.shoveZ = damp(this.shoveZ, 0, 5, dt)
     const hit = !this.ghost && S.forest.collide(this.pos, sp.r * r.scale), R = hyp(this.pos.x, this.pos.z); if (R > 392) { this.pos.x *= 392 / R; this.pos.z *= 392 / R }
     if ((hit || R > 392) && !this.ghost && r.speed > .7 && hyp(this.pos.x - x, this.pos.z - z) < r.speed * dt * .3) { if ((this.jam += dt) > .3) { this.jam = 0; this.jamT = .8; this.jamS = -this.jamS } } else this.jam = Math.max(0, this.jam - dt)
-    const jumping = this.air > 0 || this.airV > 0
+    const jumping = this.airborne
     if (jumping) { this.airV -= 9.8 * dt; this.air += this.airV * dt; r.airPitch = clamp(this.airV * .10, -.42, .42); if (this.airV < -1.2) r.want.air = .25; if (this.air <= 0) { this.air = this.airV = 0; r.want.air = 0; r.airPitch = 0; r.speed = Math.max(r.speed, this.lungeV * .35); { const q = this.pos; if (thaw && riverDist(q.x, q.z) < -.35 && !this.env.raft(q.x, q.z)) { S.puffs.splash(q, 20, 4, .6); this.env.sound.at('splash', q, .8, this.kind === 'pup' ? 1.4 : 1) } else S.puffs.burst(q, 9, 2.2, .7, .6) } if (riverDist(this.pos.x, this.pos.z) > 0) S.trail.stamp(this.pos.x, this.pos.z, r.yaw, (this.kind === 'pup' ? .2 : this.kind === 'hare' ? .12 : .45) * r.scale, Print.Pit, .42 + e * .6, 1.4) } }
     this.dive = damp(this.dive, this.swim ? -.30 - G(this.pos.x, this.pos.z) - .84 * this.a.sp.height * r.scale : 0, 7, dt); if (this.swim) { r.want.air = 1; r.airPitch = .10 + Math.sin(this.env.t * 3.1) * .03 } else if (this.wet && !this.airborne) { r.want.air = 0; r.airPitch = 0 } this.wet = this.swim
     r.airY = this.alive ? this.air + this.dive : -.05 - snowDepth(this.pos.x, this.pos.z) * packedAt(this.pos.x, this.pos.z) * .42; if (!this.alive) r.lookW = 0; r.sink = damp(r.sink, clamp(e * (this.kind === 'pup' ? .35 : .55) * (rd < 0 ? 0 : 1), 0, .34 * this.a.sp.height * r.scale), 8, dt)
@@ -86,7 +86,7 @@ export class Creature {
     r.jaw = damp(r.jaw, eff > .55 && this.howlT <= 0 ? .32 + Math.sin(this.env.t * 14) * .08 : 0, 5, dt); r.earBack = damp(r.earBack, this.stun > 0 ? 1 : 0, 4, dt)
     this.snowOn = clamp(this.snowOn + dt * (U.uFog.value.z * .018 - r.speed * .0022 - .0008), 0, .85); this.a.fur.u.uSnow.value = this.snowOn
     if (this.trail && this.alive) S.scent.drop(this.trail, this.pos.x, this.pos.z)
-    return jumping && this.air === 0 // 真正著地的這一步。airborne 在距地兩公分時就可能解除。
+    return jumping && this.air === 0 // 真正著地的這一步。
   }
   render(dt: number) { if (this.gone) { this.a.visible = false } this.a.update(dt, this.env.ground, this.env.stage.cam, this.env.stage.frustum, 42) }
   remove() { this.env.stage.scent.remove(this.trail); this.a.dispose(this.env.stage.scene); this.gone = true }

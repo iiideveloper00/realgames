@@ -215,8 +215,33 @@ export class SimTextures {
   statics() {
     const { L } = this.sim, { nx, nz, n } = L, D = new Float32Array(n).fill(9)
     for (let i = 0; i < n; i++) if (L.solid[i] || L.obst[i] > 0.3) D[i] = 0
-    for (let p = 0; p < 2; p++) for (let q = 0; q < n; q++) { const i = p ? n - 1 - q : q, x = i % nx, z = (i / nx) | 0; for (const [a, b, w] of [[-1, 0, 1], [0, -1, 1], [1, 0, 1], [0, 1, 1], [-1, -1, 1.41], [1, 1, 1.41], [1, -1, 1.41], [-1, 1, 1.41]]) { const X = x + a, Z = z + b; if (X < 0 || Z < 0 || X >= nx || Z >= nz) continue; D[i] = Math.min(D[i], D[Z * nx + X] + w * 0.25) } }
-    for (let i = 0; i < n; i++) { this.b[i * 4] = Math.min(255, D[i] * 255); let H = L.ceil[i]; if (L.solid[i]) { H = 0; for (const o of [1, -1, nx, -nx]) if (i + o >= 0 && i + o < n && !L.solid[i + o]) H = Math.max(H, L.ceil[i + o]) ; if (!H) H = L.def.h } this.b[i * 4 + 1] = Math.min(255, H * 25.5); const o = L.room[i] >= 0 ? L.rooms[L.room[i]] : L.solid[i] ? [1, -1, nx, -nx].map((q) => L.rooms[L.room[i + q]]).find((q) => q?.out) : undefined; this.b[i * 4 + 3] = o?.out ? 255 : 0 }
+    // 保留兩趟掃描方向和 Float32 捨入順序，不在每格建立八組鄰居座標。
+    const dx = [-1,0,1,0,-1,1,1,-1], dz = [0,-1,0,1,-1,1,-1,1]
+    for (let p = 0; p < 2; p++) for (let q = 0; q < n; q++) {
+      const i = p ? n - 1 - q : q, x = i % nx, z = (i / nx) | 0
+      if (!D[i]) continue
+      for (let j = 0; j < 8; j++) {
+        const X = x + dx[j], Z = z + dz[j]
+        if (X >= 0 && Z >= 0 && X < nx && Z < nz) D[i] = Math.min(D[i], D[Z*nx+X] + (j < 4 ? 1 : 1.41) * 0.25)
+      }
+    }
+    const near = [1,-1,nx,-nx]
+    for (let i = 0; i < n; i++) {
+      this.b[i * 4] = Math.min(255, D[i] * 255)
+      let H = L.ceil[i], out = L.rooms[L.room[i]]?.out
+      if (L.solid[i]) {
+        H = 0
+        for (const offset of near) {
+          const j = i + offset
+          if (j < 0 || j >= n) continue
+          if (!L.solid[j]) H = Math.max(H, L.ceil[j])
+          if (L.room[i] < 0 && L.rooms[L.room[j]]?.out) out = true
+        }
+        if (!H) H = L.def.h
+      }
+      this.b[i * 4 + 1] = Math.min(255,H*25.5)
+      this.b[i * 4 + 3] = out ? 255 : 0
+    }
     this.stat.needsUpdate = true
   }
   /** 大地圖：同一塊記憶體橫切成幾段，一格只送一段 */ private cut = 1; private half: { t: THREE.DataTexture; h: THREE.DataTexture; z: number }[] | null = null

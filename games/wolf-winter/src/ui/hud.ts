@@ -19,7 +19,7 @@ export class HUD {
     <div class="sniff"></div><div class="frost"></div><div class="hurt"></div><div class="bars"><i></i><i></i></div>
     <div class="hud">
       <div class="tl"><svg class="claws" viewBox="-14 -2 166 62">${claw('warm', 0, ICON.flame)}${claw('food', 19, ICON.meat)}${claw('sta', 38, ICON.bolt)}</svg><div class="pack"></div></div>
-      <div class="top"><div class="obj"><i></i><b></b><u></u></div><div class="alert"><svg viewBox="0 0 120 34"><path d="M10 26C34 4 86 4 110 26" stroke="#fff" stroke-opacity=".25" stroke-width="3" fill="none"/><path class="al" d="M10 26C34 4 86 4 110 26" stroke-width="3.4" fill="none" pathLength="100" stroke-dasharray="0 100"/><path d="M52 27c2-6 14-6 16 0-2 5-14 5-16 0z" fill="none" stroke="#fff" stroke-width="1.6"/><circle cx="60" cy="27" r="2.2" fill="#fff"/></svg></div><div class="bear"><b></b><i><u></u></i><em>${ICON.meat}</em><i class="k"><u></u></i></div></div>
+      <div class="top"><div class="obj"><i></i><b></b><u></u><span class="limits"></span></div><div class="alert"><svg viewBox="0 0 120 34"><path d="M10 26C34 4 86 4 110 26" stroke="#fff" stroke-opacity=".25" stroke-width="3" fill="none"/><path class="al" d="M10 26C34 4 86 4 110 26" stroke-width="3.4" fill="none" pathLength="100" stroke-dasharray="0 100"/><path d="M52 27c2-6 14-6 16 0-2 5-14 5-16 0z" fill="none" stroke="#fff" stroke-width="1.6"/><circle cx="60" cy="27" r="2.2" fill="#fff"/></svg></div><div class="bear"><b></b><i><u></u></i><em>${ICON.meat}</em><i class="k"><u></u></i></div></div>
       <div class="tr"><button data-act="pause" class="pz" aria-label="暫停">${ICON.pause}</button><button data-act="map" class="mm" aria-label="地圖"><canvas width="184" height="184"></canvas><i class="wind">${ICON.wind}</i><b data-n=""></b></button></div>
       <div class="mk"><div><i></i><b></b><u></u></div></div>
       <div class="stick"><div class="knob"></div></div>
@@ -42,6 +42,12 @@ export class HUD {
     const room = innerWidth * .55 - this.sr, small = room < 369 || innerWidth - this.sl - this.sr < 600
     const pad = Math.max(0, Math.min(16, room - 220))
     this.q('.btns').style.right = small ? (this.sr + pad) + 'px' : ''
+    // 窄版最上排距底 212px。先收上下留白，再視安全區縮小地圖（最小 56px）。
+    const height = innerHeight - this.st - this.sb, map = this.q('.mm').style
+    const tight = small && height < (innerHeight <= 330 ? 290 : innerHeight <= 380 ? 322 : 334)
+    this.q('.tr').style.top = tight ? this.st + 'px' : ''
+    this.q('.btns').style.bottom = tight ? this.sb + 'px' : ''
+    map.width = map.height = tight ? Math.max(56, Math.min(innerHeight <= 330 ? 64 : 80, height - 214)) + 'px' : ''
     const place = (key: string, right: number, bottom: number) => {
       const s = this.q(key).style
       s.right = small ? right + 'px' : ''; s.bottom = small ? bottom + 'px' : ''
@@ -61,11 +67,16 @@ export class HUD {
   async prime() {
     const t = ['.obj b', '.sub', '.pop', '.toast'].map((q) => this.q(q)), W = ['家人！呼喚找黑杉鐵尾', '狼群走散了', '細雪黑杉鐵尾', '+2'], frame = () => new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 90) }); for (const e of this.cold) { e.style.display = ''; await frame() } this.root.classList.add('prime'); await frame(); for (const [i, e] of t.entries()) { e.textContent = W[i]; await frame() }   // 用第一章真的會出現的字：每個字第一次畫都要找字型；一次排一句，全部一起排要 130 ms
     this.q('.obj i').innerHTML = this.q('.cue').innerHTML = this.q('.bear b').innerHTML = ICON.scent; ['@pounce', '@warn', '@dig'].forEach((c, i) => this.label(i, 300 + i * 60, 160, c, ['', 'weak', 'go'][i]))
+    // 開場會動的手勢、方向箭頭與放大標記也要在可見範圍內畫過。
+    this.showHand('move')
+    this.mk.querySelector('b')!.innerHTML = ICON.follow
+    this.marker(VIEW.w / 2, VIEW.h / 2, true, null, .5, true)
     const fam = this.q('.fam')
     fam.innerHTML = `<i class="new">${ICON.head}</i><i></i><i></i>`
     fam.style.opacity = '1'
     for (let i = 0, t0 = performance.now(); i < 12 && performance.now() - t0 < 600; i++) await frame()   // 背景分頁不會有新的一幀，不能一直等
     fam.style.opacity = ''; fam.replaceChildren()
+    this.showHand(''); this.marker(0, 0, false); this.mk.className = 'mk'
     this.root.classList.remove('prime'); for (const e of t) e.textContent = ''; this.q('.obj i').innerHTML = this.q('.cue').innerHTML = this.q('.bear b').innerHTML = ''; this.cache = {}; this.nums = {}; for (const l of this.labels) { l.remove() } this.labels = []; this.labelStyle.length = this.labelText.length = this.labelOn.length = this.labelPos.length = 0
   }
   show(on: boolean) { this.root.classList.toggle('play', on); if (on) this.controls = [] }
@@ -108,6 +119,11 @@ export class HUD {
     if (this.lock) { [icon, word] = this.lock; n = of = 0 } if (this.cache.icon !== icon || this.cache.word !== word) { this.cache.icon = icon; this.cache.word = word; this.cache.obj = icon + word; const o = this.q('.obj'); o.querySelector('i')!.innerHTML = icon ? ICON[icon] : ''; this.mk.querySelector('b')!.innerHTML = ICON[icon || 'follow']; const b = o.querySelector('b')!; if (b.textContent !== word) { b.textContent = word; if (word) this.again(o, 'in') } o.classList.toggle('off', !icon) }
     if (this.num('dots', of ? of * 1024 + n : 0)) this.q('.obj u').innerHTML = Array.from({ length: of }, (_, i) => `<s class="${i < n ? 'on' : ''}"></s>`).join('')
   }
+  relay(time = '', missed = false) {
+    this.set('relay', time + missed, () => {
+      this.q('.obj .limits').innerHTML = time ? `${ICON.clock}${time}<i class="nodrop${missed ? ' lost' : ''}" aria-label="途中不放下">${ICON.drop}</i>` : ''
+    })
+  }
   /** 主角腳邊閃一下的圖：剛剛怎麼了、該怎麼做。放在畫面最下面，牠和對手的動作才看得到 */
   /** 圖示還在時，目標標記不要疊上來 */ private cueT = 0
   cue(icon: Icon, good = false) { this.cueT = performance.now() + 1500; const e = this.q('.cue'); e.innerHTML = ICON[icon]; e.className = 'cue' + (good ? ' good' : '') + (icon === 'left' || icon === 'right' ? ' go ' + icon : ''); this.q('.pop').classList.remove('on'); this.again(e, 'on') }
@@ -143,13 +159,16 @@ export class HUD {
   private controls: DOMRect[] = []
   private spots: {x: number; y: number; r: number}[] = []
   private used = 0
-  private locate(x: number, y: number, r: number) {
+  private measureControls() {
     if (!this.controls.length) {
       for (const el of this.root.querySelectorAll<HTMLElement>('.tr button,.btns button,[data-ord]')) this.controls.push(el.getBoundingClientRect())
     }
+    return this.controls.length - (this.root.classList.contains('demo') || this.root.classList.contains('cmdopen') ? 0 : 4)
+  }
+  private locate(x: number, y: number, r: number) {
+    const count = this.measureControls()
     const left = this.sl + r, right = VIEW.w - this.sr - r
     const top = this.st + 48 + r, bottom = VIEW.h - this.sb - r
-    const wheel = this.root.classList.contains('demo') || this.root.classList.contains('cmdopen')
     const stick = this.q('.stick').style
     const sx = parseFloat(stick.left) || this.sl + (VIEW.w <= 620 ? 76 : 104), sy = parseFloat(stick.top) || VIEW.h - this.sb - 100
     const cx = Math.max(left, Math.min(right, x)), cy = Math.max(top, Math.min(bottom, y))
@@ -157,10 +176,10 @@ export class HUD {
     spot.x = cx; spot.y = cy; spot.r = r
     search: for (let d = 0; d < Math.max(VIEW.w, VIEW.h); d += 12) {
       for (let i = 0; i < (d ? around.length : 1); i++) {
-        const px = cx + around[i].x * d, py = cy + around[i].y * d
-        if (px < left || px > right || py < top || py > bottom || (px - sx) ** 2 + (py - sy) ** 2 < (58 + r) ** 2) continue
+        const px = Math.max(left, Math.min(right, cx + around[i].x * d)), py = Math.max(top, Math.min(bottom, cy + around[i].y * d))
+        if ((px - sx) ** 2 + (py - sy) ** 2 < (58 + r) ** 2) continue
         let free = true
-        for (let j = 0; j < this.controls.length - (wheel ? 0 : 4); j++) {
+        for (let j = 0; j < count; j++) {
           const b = this.controls[j]
           if (px + r > b.left && px - r < b.right && py + r > b.top && py - r < b.bottom) { free = false; break }
         }
@@ -176,22 +195,30 @@ export class HUD {
     return spot
   }
   /** 目標標記：現在要做的事的圖示，外圈越靠近越滿；在畫面外時尖角指向那邊；big＝卡住了，放大閃動 */
-  marker(x: number, y: number, on: boolean, turn: number | null = null, near = 0, big = false) { const m = this.mk;
+  marker(x: number, y: number, on: boolean, turn: number | null = null, near = 0, big = false, targetY = y) { const m = this.mk;
     this.used = 0
     if (performance.now() < this.cueT && y > VIEW.h * .6) on = false; if (this.num('mko', +on)) m.style.opacity = on ? '1' : '0'; if (!on) return
-    const spot = this.locate(x, y, big ? 36 : 28)
+    const spot = this.locate(x, y, big ? 54 : turn === null ? 36 : 41)
     const mx = Math.round(spot.x * 2), my = Math.round(spot.y * 2); if (this.num('mkx', mx * 8192 + my)) m.style.transform = `translate(${mx / 2}px,${my / 2}px)`;
     if (this.num('mkc', (turn === null ? 0 : 2) + +big)) m.className = 'mk' + (turn === null ? '' : ' edge') + (big ? ' big' : '')
     if (this.num('mkk', Math.round(near * 100))) m.style.setProperty('--k', near.toFixed(2))
-    if (this.num('mka', Math.round((turn ?? Math.PI) * 100))) m.style.setProperty('--a', (turn ?? Math.PI) + 'rad')
+    const angle = turn ?? (spot.x === x && spot.y === targetY ? Math.PI : Math.atan2(x - spot.x, spot.y - targetY))
+    if (this.num('mka', Math.round(angle * 100))) m.style.setProperty('--a', angle + 'rad')
   }
-  private labelOn: boolean[] = []; private labelPos: number[] = []
+  private labelAngle: (number | null)[] = []; private labelOn: boolean[] = []; private labelPos: number[] = []
   private labelStyle: string[] = []; private labelText: string[] = []
   /** 掛在世界裡的記號：'@圖示'（可加「 5」顯示倒數）或短字 */
-  label(i: number, x: number, y: number, t: string, cls = '') { let l = this.labels[i]; if (!l) { l = document.createElement('div'); this.q('.hud').append(l); this.labels[i] = l } if (this.labelStyle[i] !== cls || this.labelText[i] !== t) { this.labelStyle[i] = cls; l.className = 'lb ' + cls + (t[0] === '@' ? ' ic' : '') } if (this.labelText[i] !== t) { this.labelText[i] = t; l.dataset.t = t; const [a, n] = t.split(' '); if (t[0] === '@') l.innerHTML = art(a) + (n ? `<b>${n}</b>` : ''); else l.textContent = t } const top = this.nums.foe ? 130 : 88; if (y < top && t[0] === '@') { x += Math.min(1, (top - y) / 16) * 62; y = top }   // 對手的頭頂已經到畫面上緣：記號改放在牠頭旁邊
+  label(i: number, x: number, y: number, t: string, cls = '') { let l = this.labels[i]; if (!l) { l = document.createElement('div'); this.q('.hud').append(l); this.labels[i] = l } if (this.labelStyle[i] !== cls || this.labelText[i] !== t) { this.labelStyle[i] = cls; this.labelAngle[i] = null; l.className = 'lb ' + cls + (t[0] === '@' ? ' ic' : '') } if (this.labelText[i] !== t) { this.labelText[i] = t; l.dataset.t = t; const [a, n] = t.split(' '); if (t[0] === '@') l.innerHTML = art(a) + (n ? `<b>${n}</b>` : ''); else l.textContent = t } const ox = x, oy = y, top = this.nums.foe ? 130 : 88; if (y < top && t[0] === '@') { x += Math.min(1, (top - y) / 16) * 62; y = top }   // 對手的頭頂已經到畫面上緣：記號改放在牠頭旁邊
     if (this.labelOn[i] !== !!t) { this.labelOn[i] = !!t; l.style.display = t ? '' : 'none' } if (!t) return
-    const spot = this.locate(x, y - 21, 24)
-    const lx = Math.round(spot.x * 2), ly = Math.round((spot.y + 21) * 2), pos = lx * 8192 + ly; if (this.labelPos[i] === pos) return; this.labelPos[i] = pos; l.style.transform = `translate(${lx / 2}px,${ly / 2}px) translate(-50%,-100%)` }
+    const spot = this.locate(x, y - 21, t.includes(' ') ? 39 : 24)
+    const moved = t[0] === '@' && (Math.abs(spot.x - ox) > 1 || Math.abs(spot.y + 21 - oy) > 1)
+    const angle = moved ? Math.round(Math.atan2(ox - spot.x, spot.y - oy) * 100) : null
+    if (this.labelAngle[i] !== angle) {
+      this.labelAngle[i] = angle
+      l.classList.toggle('point', moved)
+      if (angle !== null) l.style.setProperty('--a', angle / 100 + 'rad')
+    }
+    const lx = Math.round(spot.x * 2), ly = Math.round((spot.y + 21) * 2), pos = lx * 8192 + ly; if (this.labelPos[i] === pos) return; this.labelPos[i] = pos; l.style.translate = `calc(${lx / 2}px - 50%) calc(${ly / 2}px - 100%)` }
   labelsOff(from: number) { for (let i = from; i < this.labels.length; i++) if (this.labelOn[i]) { this.labels[i].style.display = 'none'; this.labelOn[i] = false } }
   /** 任務想教的手勢；真正要不要示範由 Coach 決定（coax） */ private hk: Hand = ''; /** 很急，不等五秒 */ now = false
   hand(k: Hand, now = false) { this.hk = k; this.now = now }
@@ -202,11 +229,28 @@ export class HUD {
   /** 搖桿要往哪一邊推：0 是正前方，正的往左 */ aim(a: number) { const n = Math.round(a / (Math.PI / 8)); if (this.num('aim', n)) { const e = this.q('.hand'), q = -n * Math.PI / 8; e.style.setProperty('--an', q.toFixed(2) + 'rad'); e.style.setProperty('--ux', Math.sin(q).toFixed(2)); e.style.setProperty('--uy', (-Math.cos(q)).toFixed(2)) } }
   /** 搖桿換了位置，手跟著過去 */ rehand() { const k = this.cache.hand as Hand; if (k) { this.cache.hand = '~'; this.showHand(k); for (const a of this.q('.hand').getAnimations({ subtree: true })) a.currentTime = 0 } }
   /** 手放在真正要按的地方：按鈕、搖桿，或右半邊畫面 */
+  private lookPath(h: HTMLElement) {
+    // hl 從中心右方滑到左方，整條路徑都要落在能轉鏡頭的畫布上。
+    const w = innerWidth, half = Math.min(80, w * .1), count = this.measureControls()
+    for (const pad of [16, 4, 0]) {
+      for (let y = Math.round(innerHeight * .33); y >= this.st + 32; y--) {
+        for (let x = Math.round(w * .58); x >= w * .45 + half; x -= 3) {
+          let free = true
+          for (let j = 0; j < count; j++) {
+            const b = this.controls[j]
+            if (x + half + pad >= b.left && x - half - pad <= b.right && y + pad >= b.top && y - pad <= b.bottom) { free = false; break }
+          }
+          if (free) { h.style.left = x + 'px'; h.style.top = y + 'px'; return }
+        }
+      }
+    }
+    h.style.left = w * .56 + 'px'; h.style.top = this.st + 48 + 'px'
+  }
   private showHand(kind: Hand) {
     if (this.cache.hand === kind) return
     this.set('hand', kind, () => {
       const h = this.q('.hand'), b = BTN[kind], ord = b === 'b5'; this.root.querySelectorAll('.guide').forEach((e) => e.classList.remove('guide')); this.root.querySelectorAll('.wheel .want').forEach((e) => e.classList.remove('want')); this.root.classList.toggle('demo', ord); if (!kind) { h.className = 'hand'; return }
-      if (kind === 'look') { h.style.left = '58%'; h.style.top = '33%' } else { const r = this.q(b ? '.' + b : '.stick').getBoundingClientRect(); h.style.left = `${r.x + r.width / 2}px`; h.style.top = `${r.y + r.height / 2}px` } if (b) this.q('.' + b).classList.add('guide'); h.style.removeProperty('--gx'); h.style.removeProperty('--gy')
+      if (kind === 'look') this.lookPath(h); else { const r = this.q(b ? '.' + b : '.stick').getBoundingClientRect(); h.style.left = `${r.x + r.width / 2}px`; h.style.top = `${r.y + r.height / 2}px` } if (b) this.q('.' + b).classList.add('guide'); h.style.removeProperty('--gx'); h.style.removeProperty('--gy')
       if (ord) { const item = this.q('[data-ord=' + kind + ']'); item.classList.add('want'); h.style.setProperty('--gx', item.style.left); h.style.setProperty('--gy', item.style.top) }
       h.className = 'hand on h-' + kind + (/^(move|soft|dash)$/.test(kind) ? ' h-way' : '')
     })

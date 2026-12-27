@@ -1,3 +1,4 @@
+import { S } from '../core/save'
 import { Print } from '../render/trail'
 import type { ScentTrail } from '../render/scentfx'
 import { Beat } from './beat'
@@ -8,7 +9,7 @@ import { Mission, P, mid, orbit } from './missions'
 import { Pup, Rival } from './young'
 import { Bear } from './bear'
 import type { Wolf } from './pack'
-import { SEASON, rng, type Trip } from './daily'
+import { SEASON, elapsed, goalText, rng, type Trip } from './daily'
 import { brood, perk } from './clan'
 import { PLACES, REGIONS, height, riverDist, riverW, riverX } from '../render/field'
 import { U } from '../render/shared'
@@ -51,7 +52,7 @@ type Kid = { p: Pup; slot: number; /** 看著你嗎（0–1） */ eye: number; b
 /** 帶著小狼的場次共用：牠們跟著你、看著你、學你剛剛做的事 */
 abstract class Family extends Mission {
   kids: Kid[] = []; hawk = new Hawk(this.g); protected all = 0
-  protected bring(n: number, x: number, z: number, yaw: number) { const g = this.g; brood(n, g.mates.map(m => m.p.id)).forEach((m, i) => { const u = new Pup(g.env, m.name, m.coat === 'sand' ? 'pup' : m.coat, .56 + clamp(m.grow / 24, 0, 1) * .12); u.place(x - Math.sin(yaw) * (1.5 + i * .8) + Math.cos(yaw) * (i - 1) * .9, z - Math.cos(yaw) * (1.5 + i * .8) - Math.sin(yaw) * (i - 1) * .9, yaw); g.pups.push(u); const k: Kid = { p: u, slot: i, eye: 0, bore: rand(5, 9), fly: 0, st: 'follow', t: 0, at: { x, z }, n: 0, mark: { x, z } }; u.mind = (dt) => this.kid(k, dt); this.kids.push(k) }); this.all = this.kids.length }
+  protected bring(n: number, x: number, z: number, yaw: number, slots?: string[]) { const g = this.g; brood(n, g.mates.map(m => m.p.id), slots).forEach((m, i) => { const u = new Pup(g.env, m.name, m.coat === 'sand' ? 'pup' : m.coat, .56 + clamp(m.grow / 24, 0, 1) * .12); u.place(x - Math.sin(yaw) * (1.5 + i * .8) + Math.cos(yaw) * (i - 1) * .9, z - Math.cos(yaw) * (1.5 + i * .8) - Math.sin(yaw) * (i - 1) * .9, yaw); g.pups.push(u); const k: Kid = { p: u, slot: i, eye: 0, bore: rand(5, 9), fly: 0, st: 'follow', t: 0, at: { x, z }, n: 0, mark: { x, z } }; u.mind = (dt) => this.kid(k, dt); this.kids.push(k) }); this.all = this.kids.length }
   end() { this.hawk.off(); this.g.stage.spring.bugs.flush('fly', 0); this.g.stage.spring.bugs.flush('vole', 0) }
   /** 沿著你走過的路跟上來 */
   protected follow(k: Kid) { const g = this.g, L = g.player, C = g.crumbs, n = C.length, q = n ? C[Math.max(0, n - 1 - Math.round((1.2 + k.slot * 1.0) / .7))] : L.pos, m = dist(k.p.pos, q); if (m > .7 || L.speed > .5) k.p.go(q, clamp((L.speed || .6) + (m - .5) * 1.3, .6, 7), .3); else { k.p.wantSpeed = 0; k.p.rig.want.sit = 1; k.p.look(L.rig.headPos) } }
@@ -73,6 +74,9 @@ export class Relay extends Family {
   title = '第十一章　春日尋蹤'
   private home = P('newDen')
   private trailSniff = 0
+  private release = 0
+  private shownSecond = -1
+  end() { this.clearTrail(); this.g.hud.relay(); super.end() }
   private trail: ScentTrail | null = null
   private n = 0
   constructor(g: Game, T: Trip) { super(g); this.T = T }
@@ -89,7 +93,7 @@ export class Relay extends Family {
     this.dress(this.T!)
     this.n = Math.min(2, cp)
     g.team(g.crew(), b.x, b.z, Math.PI)
-    this.bring(3, b.x, b.z, Math.PI)
+    this.bring(3, b.x, b.z, Math.PI, S.run?.pups)
     // 三條路都在同一河岸。只在各自終點附近微調，避開樹石。
     const ends = [[136, 160], [279, 198], [211, 147]]
     for (const k of this.kids) {
@@ -106,21 +110,31 @@ export class Relay extends Family {
     }
     this.go('call')
   }
+  private clearTrail() {
+    this.g.stage.scent.remove(this.trail)
+    this.g.stage.trail.clearRoute()
+    this.trail = null
+    this.trailSniff = 0
+  }
+  private route(from: P2, to: P2) {
+    const { scent, trail } = this.g.stage
+    const t = this.trail = scent.add('pup')
+    t.fixed = true
+    // 只鋪當下要走的那一段。短路線也要有足夠的點畫出氣味帶。
+    const n = Math.max(8, Math.ceil(dist(from, to) / 2.4))
+    const yaw = Math.atan2(to.x - from.x, to.z - from.z)
+    for (let i = 0; i <= n; i++) {
+      const x = from.x + (to.x - from.x) * (i / n), z = from.z + (to.z - from.z) * (i / n)
+      scent.drop(t, x, z, 0)
+      if (!i) continue
+      trail.stamp(x, z, yaw, .14, Print.Paw, .65, 1, true)
+      trail.stamp(x - .7 * Math.sin(yaw) + .15 * Math.cos(yaw), z - .7 * Math.cos(yaw) - .15 * Math.sin(yaw), yaw, .14, Print.Paw, .65, 1, true)
+    }
+  }
   onHowl() {
     if (this.step !== 'call' && this.step !== 'trail' && this.step !== 'find') return
-    const k = this.kids[this.n], p = k.p.pos, { scent, trail } = this.g.stage
-    if (!this.trail) {
-      this.trail = scent.add('pup')
-      this.trail.fixed = true
-      // 線索原本就在中點。半途放下後再嚎，改指向幼狼現在的位置。
-      scent.lay(this.trail, [[this.home.x, this.home.z], [p.x, p.z]], 0, 0, 2.4)
-    }
-    const pts = this.trail.pts
-    for (let i = 1; i < pts.length; i++) {
-      const q = pts[i], prev = pts[i-1], yaw = Math.atan2(q.x - prev.x, q.z - prev.z)
-      trail.stamp(q.x, q.z, yaw, .14, Print.Paw, .65)
-      trail.stamp(q.x - .7 * Math.sin(yaw) + .15 * Math.cos(yaw), q.z - .7 * Math.cos(yaw) - .15 * Math.sin(yaw), yaw, .14, Print.Paw, .65)
-    }
+    const k = this.kids[this.n], p = k.p.pos
+    if (!this.trail) this.route(this.home, this.step === 'find' ? p : k.at)
     this.g.sound.at('pupcry', p, 1, 1, 250)
     if (this.step === 'call') this.go('trail')
   }
@@ -134,7 +148,7 @@ export class Relay extends Family {
   onAct() {
     const g = this.g, k = this.kids[this.n], a = this.act()
     if (a === 'carry') {
-      g.stage.scent.remove(this.trail); this.trail = null; this.trailSniff = 0
+      this.clearTrail()
       g.grab(k.p); this.go('return')
     } else if (a === 'drop') {
       g.drop(); g.coach.did('deliver'); k.p.saved = true; this.lick(k); g.hud.cue('safe', true)
@@ -151,13 +165,26 @@ export class Relay extends Family {
   protected tick(dt: number) {
     if (this.step === 'over') return
     const g = this.g, h = g.hud, k = this.kids[this.n]
-    if (this.step === 'return' && !g.carrying) { this.stat.miss++; this.go('find'); h.cue('carry') } // 半途放下，回原地重叼
+    if (this.step === 'return' && !g.carrying) {
+      if (++this.stat.miss === 1 && S.run) { S.run.stat.miss = 1; g.save() }
+      this.shownSecond = -1
+      this.go('find') // 接著直接在叼取鍵上示範，避免畫面底部的圖示蓋住嗅聞。
+    }
+    if (this.shownSecond !== Math.floor(this.stat.t)) {
+      this.shownSecond = Math.floor(this.stat.t)
+      h.relay(elapsed(this.stat.t) + ' / ' + goalText(this.T!, 'fast'), !!this.stat.miss)
+    }
     if (this.step === 'call') { g.goal = null; h.objective('howl', '', this.n, 3); h.hand('howl'); return }
     if (this.step === 'trail') {
       const near = dist(g.player.pos, k.at) < 8
       g.goal = k.at; h.objective('scent', '', this.n, 3); h.hand(near ? 'scent' : 'move', true)
-      this.trailSniff = near && this.trail && g.input.scent && g.scentT > 0 ? this.trailSniff + dt : 0
-      if (this.trailSniff >= .4 - 1e-8) this.go('find')
+      const I = g.input
+      if (this.release !== I.scentRelease) { this.release = I.scentRelease; this.trailSniff = 0 }
+      this.trailSniff = near && this.trail && I.scent && g.scentT > 0 && !g.player.airborne && g.player.stun <= 0 ? this.trailSniff + dt : 0
+      if (this.trailSniff >= .4 - 1e-8) {
+        if (!I.autoScent) g.coach.did('trailSniff')
+        this.clearTrail(); this.route(k.at, k.p.pos); this.go('find')
+      }
       return
     }
     const back = this.step === 'return'
@@ -358,7 +385,7 @@ export class Sows extends Family {
   constructor(g: Game, T: Trip) { super(g); this.T = T; if (T.story) this.title = '第九章　兩家人' }
   get feat() { return (this.g.carrying ? 4 : 0) + Math.round(40 - dist(this.g.player.pos, this.c)) / 8 + (this.B ? Math.round((1 - this.B.resolve) * 10) + 10 : 0) } get escort() { return !this.red && /^(sneak|back)$/.test(this.step) } get halt() { return this.red } /** 牠抬頭時站著不動就對了，不催 */ get rest() { return this.red && this.g.input.mag < .1 && !this.g.coach.owes('stop') } get pace() { return 1.3 } get nosy() { return false } cozy() { return false }
   keys() { return ['stalk'] }
-  /** 母熊抬頭了 */ private get red() { return this.mood === 'rise' || this.mood === 'look' } /** 牠抬頭前你正在走：這時候停下來才算會停 */ private went = false; /** 你有沒有真的出力：下令驅趕，或撲中公熊 */ private helped = false
+  /** 母熊抬頭了 */ private get red() { return this.mood === 'rise' || this.mood === 'look' } /** 牠抬頭前你正在走：這時候停下來才算會停 */ private went = false; private cancel = 0; /** 你有沒有真的出力：下令驅趕，或撲中公熊 */ private helped = false
   onOrder(o: string) { if (this.step === 'fight' && o === 'drive') this.helped = true }
   onHit(c: Creature, good: boolean) { if (this.step === 'fight' && c === this.B && good) this.helped = true }
   get wary() { return this.step === 'sneak' || this.step === 'back' ? this.sus : null }
@@ -376,7 +403,7 @@ export class Sows extends Family {
     switch (this.step) {
       case 'sneak': { const d = dist(p.pos, this.q.p.pos); g.goal = this.q.p.pos; const red = this.red; h.objective(red ? 'still' : 'stalk'); h.hand(red ? (g.input.mag > .1 || g.coach.owes('stop') ? 'stop' : '') : this.act() ? 'pounce' : !g.stalk && this.st > 1 ? 'stalk' : g.stalk && (this.st < 16 || d < 6) ? 'soft' : 'move'); break }
       case 'back': { if (g.carrying !== this.q.p) { this.q.st = 'stray'; this.go('sneak'); break } const d = dist(p.pos, this.from); g.goal = this.from; const red = this.red; h.objective(red ? 'still' : 'home'); const wait = g.coach.owes('stop')
-        if (d < 6 && wait && this.mood === 'feed' && g.input.mag > .1) { this.went = true; this.mt = Math.min(this.mt, .45) }
+        if (d < 6 && wait && this.mood === 'feed' && g.input.mag > .1) { this.mt = Math.min(this.mt, .45) }
         h.hand(red ? (g.input.mag > .1 || wait ? 'stop' : '') : 'move', wait)
         if (d < 6 && !wait) this.home(false); break }
       case 'fight': { const B = this.B!; w.feed = 0; if (!B.away) { const d = dist(S.pos, B.pos); S.look(B.rig.headPos); this.swat -= dt; if (d > 3.4) { S.go(B.pos, 6, 2.6); w.rear = 0 } else { S.wantSpeed = 0; S.face(B.pos); w.rear = this.swat < .7 ? .9 : 0; if (this.swat < 0) { this.swat = 2.6; B.nip(S, .035); B.shoveX = Math.sin(S.yaw) * 4; B.shoveZ = Math.cos(S.yaw) * 4; g.sound.at('thump', B.pos, 1, .7); g.sound.at('roar', S.pos, .8, 1.15); g.shake = .4 } } } const did = this.helped; B.floor = !did && this.T!.story && (this.st < 25 || (g.coach.owes('drive') && g.coach.owes('pounce'))) ? .7 : 0; /* 一起趕：你也要出一次力 */ g.goal = dist(B.pos, p.pos) > 9 ? B.pos : null; h.bear('bear', B.resolve, -1); h.objective('claw', '一起趕走牠'); h.hand(g.sweet(B) ? 'pounce' : !did && this.st > 1.5 ? 'drive' : ''); if (B.away) this.peace(); break }
@@ -384,11 +411,11 @@ export class Sows extends Family {
   }
   /** 母熊：低頭吃 → 站起來 → 看一圈。看的時候動就會被發現 */
   private watchMe(dt: number) {
-    const g = this.g, S = this.sow, w = S.rig.want, p = g.player, d = dist(p.pos, S.pos); this.mt -= dt; if (g.input.mag > .1 && this.mood !== 'look') this.went = this.mood === 'feed' ? this.mt < 1.5 : true; w.feed = this.mood === 'feed' ? 1 : 0; w.rear = this.mood === 'rush' ? 0 : this.mood === 'rise' || this.mood === 'look' ? .55 : 0; S.look(this.mood === 'look' ? p.rig.headPos : null)
-    if (this.mood !== 'rush') { S.wantSpeed = 0; const moving = p.speed > .7 && !p.airborne, seen = this.mood === 'look' && moving && d < 40, loud = this.mood === 'feed' && p.speed > 4.4 && d < 22; this.sus = clamp(this.sus + dt * (seen ? 1.5 : loud ? .8 : -.35), 0, 1); if (this.sus >= 1) { this.mood = 'rush'; this.mt = 2.4; g.sound.at('roar', S.pos, 1); g.shake = .4; g.hud.cue('warn') } }
-    if (this.mood === 'feed') { if (this.mt < 0) { this.mood = 'rise'; this.mt = .75; g.sound.at('snort', S.pos, .9, .7); S.wantYaw = Math.atan2(p.pos.x - S.pos.x, p.pos.z - S.pos.z) } }
+    const g = this.g, S = this.sow, w = S.rig.want, p = g.player, d = dist(p.pos, S.pos); this.mt -= dt; w.feed = this.mood === 'feed' ? 1 : 0; w.rear = this.mood === 'rush' ? 0 : this.mood === 'rise' || this.mood === 'look' ? .55 : 0; S.look(this.mood === 'look' ? p.rig.headPos : null)
+    if (this.mood !== 'rush') { S.wantSpeed = 0; const moving = p.speed > .7 && !p.airborne, seen = this.mood === 'look' && moving && d < 40, loud = this.mood === 'feed' && p.speed > 4.4 && d < 22; this.sus = clamp(this.sus + dt * (seen ? 1.5 : loud ? .8 : -.35), 0, 1); if (this.sus >= 1) { this.went = false; this.mood = 'rush'; this.mt = 2.4; g.sound.at('roar', S.pos, 1); g.shake = .4; g.hud.cue('warn') } }
+    if (this.mood === 'feed') { if (this.mt < 0) { this.cancel = g.input.stickCancel; this.went = g.input.mag > .1 && p.speed > .1 && !p.airborne && p.stun <= 0; this.mood = 'rise'; this.mt = .75; g.sound.at('snort', S.pos, .9, .7); S.wantYaw = Math.atan2(p.pos.x - S.pos.x, p.pos.z - S.pos.z) } }
     else if (this.mood === 'rise') { if (this.mt < 0) { this.mood = 'look'; this.mt = rand(1.7, 2.6) } }
-    else if (this.mood === 'look') { if (this.mt < 0) { if (this.sus < .3 && this.went && g.input.mag < .1 && p.speed < .7 && !p.airborne && p.stun <= 0) g.coach.did('stop'); this.went = false; this.mood = 'feed'; this.mt = rand(3, 4.6) } }
+    else if (this.mood === 'look') { if (this.mt < 0) { if (this.sus < .3 && this.went && g.input.stickCancel === this.cancel && g.input.mag < .1 && p.speed < .7 && !p.airborne && p.stun <= 0) g.coach.did('stop'); this.went = false; this.mood = 'feed'; this.mt = rand(3, 4.6) } }
     else if (this.mood === 'rush') { S.go(p.pos, 10, 2.2); if (d < 3) { const a = Math.atan2(p.pos.x - this.c.x, p.pos.z - this.c.z); this.stat.hurt++; if (g.carrying) { const k = this.q; g.drop(); k.st = 'stray'; this.go('sneak') } p.shoveX = Math.sin(a) * 14; p.shoveZ = Math.cos(a) * 14; p.stun = .8; g.shake = .7; g.sound.at('thump', p.pos, .8); g.buzz(50) } if (d < 3 || this.mt < 0) { this.mood = 'calm'; this.mt = 2.4; this.sus = 0 } }
     else { S.go({ x: this.c.x + Math.sin(S.yaw) * .1 + 4, z: this.c.z }, 3.4, 1); if (this.mt < 0) { this.mood = 'feed'; this.mt = 3.4 } }
   }

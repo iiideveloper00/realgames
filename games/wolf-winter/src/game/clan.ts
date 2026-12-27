@@ -26,7 +26,18 @@ export function hatch(n = 3) { const out: Member[] = []; while (S.pack.filter((m
 /** 春天只生一窩；長大一點的也照樣跟著出門，全長大了才再生 */
 export const wantsHatch = () => young().length < 3 || !S.pack.some((m) => m.id[0] === 'v')
 /** 這一趟帶哪幾隻：先帶最小的；真的不夠（全長大了、家裡也滿了），就借鄰居的小狼 */
-export function brood(n = 3, excluded: string[] = []): Member[] { if (young().length < n) hatch(n); const o = S.pack.filter((m) => m.stage < 2 && !excluded.includes(m.id)).sort((a, b) => a.stage - b.stage || a.grow - b.grow).slice(0, n); while (o.length < n) { const k = o.length; o.push({ id: 'g' + k, name: ['小葉', '小溪', '芽芽'][k], coat: COATS[k], stage: 0, grow: 6, gift: null, from: 'born', trips: 0 }) } return o }
+export function brood(n = 3, excluded: string[] = [], slots?: string[]): Member[] {
+  if (young().length < n) hatch(n)
+  const pool = young().filter(m => !excluded.includes(m.id)).sort((a, b) => a.stage - b.stage || a.grow - b.grow)
+  const guest = (k: number): Member => ({ id: 'g' + k, name: ['小葉', '小溪', '芽芽'][k], coat: COATS[k], stage: 0, grow: 6, gift: null, from: 'born', trips: 0 })
+  const choices = pool.slice(0, n)
+  while (choices.length < n) choices.push(guest(choices.length))
+  if (!Array.isArray(slots) || slots.length !== n || new Set(slots).size !== n) return choices
+  // 保留每隻原來的位置，只有出勤衝突或已離隊的空位需要遞補。
+  const fixed = slots.map(id => pool.find(m => m.id === id) || (/^g[0-2]$/.test(id) ? guest(+id[1]) : undefined))
+  const spare = choices.filter(m => !slots.includes(m.id))
+  return fixed.map(m => m || spare.shift()!)
+}
 /** 孤狼加入 */
 export function adopt() { const k = S.pack.filter((m) => m.from === 'lone').length; const m: Member = { id: 'l' + k, name: freeName(), coat: COATS[(k * 3) % COATS.length], stage: 2, grow: FULL_AT, gift: (['keen', 'warm', 'swift', 'brave'] as Gift[])[k % 4], from: 'lone', trips: 0 }; S.pack.push(m); if (S.party.length < 3) S.party.push(m.id); return m }
 const born0 = () => S.pack.filter((m) => m.id[0] !== 'v').length, lones = () => S.pack.filter((m) => m.from === 'lone').length

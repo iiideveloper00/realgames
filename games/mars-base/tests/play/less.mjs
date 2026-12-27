@@ -20,5 +20,11 @@ export default async ({ p, shot, wait, log }) => {
   await G(() => { const g = __game.g; g.hud.closeSheet(); g.paused = false; g.openMap() }); await wait(700); await count('map'); await G(() => { const g = __game.g; g.hud.closeSheet(); g.paused = false; g.pause() }); await wait(500); await count('pause')
   await G(() => { const g = __game.g; g.hud.closeSheet(); g.paused = false; g.science(g.sites[0].d) }); await wait(700); await count('card'); await G(() => { document.querySelector('.card .go').click(); const g = __game.g; g.startDay({ ...g.today(), type: 'shower', cond: 'big', wx: 'dusk' }) }); await wait(3000); await count('day'); await wait(3000); await count('how')
   await G(() => { const g = __game.g; g.run.extra = 34; g.run.time = g.run.par + 1 }); await wait(2600); await count('end'); await G(() => { document.querySelector('#eh').click() }); await wait(900); await G(() => __game.g.die('氧氣用完了')); await wait(2600); await count('fail')
+  // 長途遠征的新畫面：峽谷開車、看星星、跟著星光、接火箭、蓋新家、點火
+  if (await G(() => !!__game.g.trip)) {
+    const far = async (id, sec = 900) => { await G(() => { const g = __game.g; g.hud.closeSheet?.(); g.paused = false }); await p.evaluate(i => __game.jump(i), id); await p.waitForFunction(i => __game.g.step.id === i && !__game.g.frozen && !__game.g.trip.busy, { timeout: 25000 }, id); await wait(500); for (let i = 0; i < 4; i++) { await G(() => { const g = __game.g; if (g.cineQ) { g.busy = 0; g.skip() } }); await wait(250) } await wait(sec) }
+    await far('gorge'); await G(() => __game.g.enter()); await wait(900); await count('gorge'); await far('stars'); await G(() => { const g = __game.g; g.step.spots(g)[0].run() }); await wait(2600); await count('gaze'); await far('follow'); await G(() => __game.g.enter()); await wait(1200); await count('follow'); await far('brush'); await count('brush')
+    await far('crew', 200); await p.waitForFunction(() => !!__game.g.mini, { timeout: 15000 }).catch(() => log('crew 沒有開始降落')); await wait(1500); await count('land2'); await far('homes'); await count('homes'); await far('fuel'); await count('fuel'); await far('launch'); await p.waitForFunction(() => !!__game.g.mini, { timeout: 12000 }).catch(() => {}); await wait(900); await count('launch')
+  }
   if (bad.length) throw Error('字太多：' + bad); if (lay.length) throw Error('版面有問題：' + lay)
 }

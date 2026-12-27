@@ -1,6 +1,8 @@
 // 合併過的分塊：每一種材質只算一次繪製，一次送出看得到的那幾段（遠近分級、照近到遠排，擋住的先不畫）
 import * as THREE from 'three'
 
+/** 只給載入預繪的圖層。 */
+export const EYE = 31
 const F = new THREE.Frustum(), PM = new THREE.Matrix4(); let seenCam: THREE.Camera | null = null, stamp = 0, seenAt = -1
 /** 每畫一格之前叫一次：鏡頭動過了，視野要重算 */
 export const newView = () => { stamp++ }
@@ -18,6 +20,12 @@ export class StripMesh {
   lod(f: (x: number, z: number, r: number) => number) { const s = this.seg, w = this.w; for (let i = 0; i < this.n; i++) this.pick[i] = Math.min(this.lv - 1, f(s[i * w], s[i * w + 2], s[i * w + 3])) }
   /** 挑出看得到的段；第一段交給 three.js 自己畫（順便把狀態設好） */
   private gather(cam: THREE.Camera, sort: boolean) {
+    // 即使預繪鏡頭看不到這一種地形，也要實際送出三角形（含陰影）。
+    if (this.mesh.layers.isEnabled(EYE)) {
+      this.k = 0
+      this.mesh.geometry.setDrawRange(0, 3)
+      return
+    }
     view(cam); const s = this.seg, w = this.w, P = F.planes, e = cam.matrixWorld.elements, K = this.key; let n = 0
     for (let i = 0; i < this.n; i++) {
       const o = i * w, x = s[o], y = s[o + 1], z = s[o + 2], r = s[o + 3]; let on = true; for (let p = 0; p < 6; p++) { const q = P[p], a = q.normal; if (a.x * x + a.y * y + a.z * z + q.constant < -r) { on = false; break } } if (!on) continue

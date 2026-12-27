@@ -1,0 +1,9 @@
+// 第二輪補看：選裝備的圖示、每日頁的數字與斜線燈、玩過的任務有寫進存檔。TOUCH=1 W=844 H=390
+import { boot } from './lib.mjs'
+export default async ({ p, wait, log, shot }) => {
+  await boot(p, wait, 'upgrade', 1); await p.waitForFunction(() => document.querySelector('.sheet'), { timeout: 20000 }); await wait(500); await shot('c2/pick'); log('選裝備', await p.evaluate(() => document.querySelector('.sheet').textContent.trim()))
+  await p.evaluate(() => { const g = __game.g; g.hud.closeSheet(); g.paused = false; __game.jump('free') }); await wait(1500); await p.evaluate(() => { const g = __game.g; g.snapshot(true); g.toTitle() }); await wait(1200)
+  for (const [type, cond, wx] of [['rally', 'half', 'dusk'], ['cave', 'dark', 'night'], ['cave', 'few', 'clear'], ['meteor', 'thin', 'clear'], ['devil', 'turbo', 'haze']]) { await p.evaluate(o => { const g = __game.g, f = Object.getPrototypeOf(g).today; g.today = n => n === 0 || n === undefined ? { ...f.call(g, 0), ...o } : f.call(g, n); g.openDays() }, { type, cond, wx }); await wait(400); await shot('c2/d_' + cond); log(type, cond, wx, '→', JSON.stringify(await p.evaluate(() => document.querySelector('.dayh').textContent.trim()))); await p.evaluate(() => { delete __game.g.today; __game.g.hud.closeSheet() }); await wait(200) }
+  // 玩過的那天：存檔記下任務，重開後排法照存檔
+  const r = await p.evaluate(async () => { const g = __game.g, W = ms => new Promise(r => setTimeout(r, ms)), d = g.today(-3); g.startDay(d); for (let i = 0; i < 100 && !g.run; i++) await W(100); await W(800); g.run.finish(g, [['clock', '', true], ['star', '', false]]); await W(1800); const s = JSON.parse(localStorage.getItem(__game.key())); return { key: d.key, want: [d.type, d.wx, d.cond].join(), done: s.done, days: s.days } }).catch(e => ({ err: String(e).slice(0, 200) })); log('存檔', JSON.stringify(r)); await shot('c2/end')
+}

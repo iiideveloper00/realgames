@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 // 讀實際樣式的尺寸及錨點。這只驗證矩形，不代替瀏覽器 hit-test。
-function checkButtons(g, api) {
+function buttonStyles() {
   const css = readFileSync(new URL('../src/ui/style.css', import.meta.url), 'utf8')
   const rule = name => {
     const body = css.split('.' + name + '{')[1].split('}')[0]
@@ -16,11 +16,46 @@ function checkButtons(g, api) {
   assert.doesNotMatch(css, /[.]acts[{][^}]*transform:scale/)
   assert.match(css, /[.]gest[^{}]*[{][^}]*pointer-events:none/)
   const box = name => ({ ...rule('btn'), ...rule(name) })
-  for (const [w, h, left, right, top, bottom] of [[915,412,18,18,12,16], [568,320,48,18,12,21], [522,320,18,48,12,21], [640,320,44,44,24,24]]) {
+  return { css, rule, box }
+}
+
+// 慢反應模擬使用 CSS 錨點算出觸控中心，逐顆檢查圓形命中範圍。
+export function touchPad(g, api) {
+  const { rule, box } = buttonStyles()
+  const { right, top, bottom } = g.input
+  const buttons = ['bite','rally','drop','phero','enter','assist','pause'].map(key => {
+    const b = box(key === 'pause' ? 'btn.small' : key), r = b.width/2, node = g.hud.b[key]
+    const x = key === 'assist' ? innerWidth/2 : innerWidth-right-(b.right || 0)-r
+    const y = key === 'pause' ? top+r : innerHeight-bottom-(key==='enter'||key==='assist'?0:rule('acts').bottom)-(b.bottom || 0)-r
+    return { key, node, r, x, y }
+  })
+  const visible = b => !b.node.classList.contains('gone') && (!['enter','assist','drop'].includes(b.key) || b.node.classList.contains('on'))
+  let owner
+  return (type,key) => {
+    if (type === 'pointerdown') {
+      assert.ok(g.hud.b.hud.classList.contains('on') && !g.hud.b.hud.classList.contains('fin'))
+      const { x,y,r } = buttons.find(b => b.key===key)
+      assert.ok(x-r>=innerWidth*.45 && x+r<=innerWidth-right && y-r>=top && y+r<=innerHeight-bottom)
+      const hit = buttons.filter(b => visible(b) && Math.hypot(x-b.x,y-b.y)<=b.r)
+      assert.deepEqual(hit.map(b=>b.key),[key])
+      owner = hit[0]
+    }
+    assert.equal(owner.key,key)
+    api.pointer(type,2,owner.node,owner.x,owner.y)
+    if (type === 'pointerup') owner = null
+  }
+}
+
+function checkButtons(g, api) {
+  const { css, rule, box } = buttonStyles()
+  for (const [w, h, left, right, top, bottom] of [[915,412,18,18,12,16], [568,320,48,18,12,21], [522,320,18,48,12,21], [480,320,18,48,12,21], [640,320,44,44,24,24]]) {
+    globalThis.innerWidth = w; globalThis.innerHeight = h
+    Object.assign(g.input, { left,right,top,bottom,enabled:true }); api.emit('resize')
     const bounds = []
     const add = (key,x,y,b) => {
       assert.ok(b.width >= 56 && b.height >= 56 && x >= left && y >= top && x + b.width <= w-right && y + b.height <= h-bottom, key)
       for (const [name,X,Y,W,H] of bounds) assert.ok(x+b.width<=X || y+b.height<=Y || X+W<=x || Y+H<=y, key+' × '+name)
+      assert.ok(x >= w*.45, key+' × stick')
       bounds.push([key,x,y,b.width,b.height])
     }
     for (const key of ['bite','rally','phero','drop']) {
@@ -33,30 +68,53 @@ function checkButtons(g, api) {
     add('enter',w-right-door.right-door.width,h-bottom-door.bottom-door.height,door)
     add('pause',w-right-pause.width,top,pause)
     const pos = css.match(/\.assist\{[^}]*left:([^;]+)/)[1]
-    const formula = pos.replaceAll('calc','').replaceAll('min','Math.min').replaceAll('var(--r)',right).replace(/([\d.]+)%/g,(_,v)=>v*w/100).replaceAll('px','')
-    assert.match(formula, /^Math\.min\([\d ,.()+-]+\)$/)
-    add('assist',Function('return '+formula)(),h-bottom-help.height,help)
+    const formula = pos.replaceAll('calc','').replaceAll('min','Math.min').replaceAll('max','Math.max').replaceAll('var(--r)',right).replace(/([\d.]+)%/g,(_,v)=>v*w/100).replaceAll('px','')
+    assert.match(formula, /^Math\.max\([\d .]+,Math\.min\([\d ,.()+-]+\)\)$/)
+    add('assist',Function('return '+formula)(),g.hud.b.assist.style.top ? top : h-bottom-help.height,help)
     const combo = rule('combo'), bite = bounds.find(b=>b[0]==='bite'), drop = bounds.find(b=>b[0]==='drop')
     assert.ok(bite[2]+combo.top >= drop[2]+drop[4])
-    globalThis.innerWidth = w; globalThis.innerHeight = h
-    Object.assign(g.input, { left,right,top,bottom,enabled:true }); api.emit('resize')
+    g.hud.flag('drop','on',true); g.hud.beatAt(0)
+    const scale = +g.hud.beatEl.style.transform.match(/[\d.]+/)[0]
+    const gap = Math.hypot(bite[1]+bite[3]/2-drop[1]-drop[3]/2,bite[2]+bite[4]/2-drop[2]-drop[4]/2)
+    assert.ok((bite[3]/2-rule('beat').inset)*scale + drop[3]/2 < gap)
     const hand = document.querySelector('.gk'), mid = parseFloat(hand.style.left), span = parseFloat(hand.style['--reach'])
     assert.ok(span > 0 && css.includes('translateX(calc(var(--x)*var(--reach)*-1))') && css.includes('translateX(calc(var(--x)*var(--reach)))'))
     for (const sign of [-1,1]) {
       const x = mid - sign*span, y = rule('gk').top*h/100
       for (const [key,X,Y,W,H] of bounds) assert.ok(y<Y || y>Y+H || mid+span<X || mid-span>X+W, 'look × '+key)
-      api.pointer('pointerdown',8,document.body,x,y)
-      api.pointer('pointermove',8,document.body,mid+sign*span,y)
-      assert.ok(!g.input.thumb && g.input.lookDelta()[0]*sign > 0)
-      api.pointer('pointercancel',8)
+      g.coach.reset(); g.save.tips = ['k:stick']
+      g.player.spawn(0,-70,0,1)
+      const target = g.player.b.c.clone().add(g.player.camF.clone().applyAxisAngle(g.player.b.n,-sign*1.3).multiplyScalar(48))
+      g.coach.guide(null,target,.4,0)
+      assert.equal(g.coach.op,'look')
+      for (let i=0; i<8 && !g.coach.knows('look'); i++) {
+        assert.equal(g.coach.op,'look', JSON.stringify([w,sign,i,g.coach.err,g.coach.turned,g.player.b.fly]))
+        api.pointer('pointerdown',8,document.body,x,y)
+        api.pointer('pointermove',8,document.body,mid+sign*span,y)
+        assert.ok(!g.input.thumb && g.input.dx*sign > 0)
+        g.coach.tick(.03); g.player.update(.03); api.pointer('pointerup',8)
+        g.coach.guide(null,target,.1,0)
+      }
+      assert.ok(g.coach.knows('look'))
     }
     const hud = g.hud, project = hud.project
     hud.flag('enter','on',true); hud.flag('drop','on',true); hud.flag('mark','big',true)
+    const tx = Math.min(225,w*.45-2)
+    api.pointer('pointerdown',9,document.body,tx,110)
     hud.marker(g.player.b.c, 50); hud.side = 1
     hud.project = () => ({ x:w, y:h, back:true }); hud.track(g.engine.cam); hud.project = project
     const [mx,my] = hud.b.mark.style.transform.match(/[\d.]+/g).map(Number)
     const radius = rule('mark span').width / 2 * rule('mark.big span').scale
     for (const [key,X,Y,W,H] of bounds) assert.ok(mx+radius<=X || mx-radius>=X+W || my+radius<=Y || my-radius>=Y+H, 'marker × '+key)
+    assert.ok(Math.hypot(mx-tx,my-110) >= 62+radius)
+    api.pointer('pointerup',9)
+    if (w===480) {
+      api.pointer('pointerdown',9,document.body,139,181)
+      hud.project = () => ({ x:w, y:h, back:true }); hud.track(g.engine.cam); hud.project = project
+      const [x,y] = hud.b.mark.style.transform.match(/[\d.]+/g).map(Number)
+      assert.ok(Math.hypot(x-139,y-181) >= 62+radius)
+      api.pointer('pointerup',9)
+    }
     hud.marker(null); hud.flag('enter','on',false); hud.flag('drop','on',false); hud.flag('mark','big',false)
   }
 }
@@ -82,6 +140,11 @@ async function round9(g, G, P, api, check) {
   g.save.tips = []
   fl.takeoff(); fl.next = 11; P.frame()
   check('末段接回仍有三顆練習光點', fl.next === 9)
+  const before = fl.got
+  touchMote()
+  const once = fl.got
+  fl.next = 9; touchMote()
+  check('重碰練習光點只加一次分', once === before+1 && fl.got === once && fl.next === 10)
   await G.play(2,4)
   const pot = g.pot, h = g.herd, l = pot.ladies
   P.wait(.7)
@@ -101,26 +164,60 @@ async function round9(g, G, P, api, check) {
   check('瓢蟲飛入中不提示合拍', !pot.dance && !l.jolt(1,1,1))
   l.list[0].st = 'walk'; l.list[0].food = h.list[11]; l.list[0].stun = 1; l.list[0].b.c.copy(c)
   assert.ok(pot.dance)
-  g.input.hold = true; pot.update(.01,false)
+  api.pointer('pointerdown',11,g.hud.b.bite); pot.update(.01,false)
   l.list[0].grip = .01; pot.stomp(1); pot.update(.01,false)
   check('合拍打飛後持續按住不採蜜', !h.cur && !!h.ripe())
-  g.input.hold = false; l.clear(); pot.update(.01,false)
+  api.pointer('pointerup',11,g.hud.b.bite)
+  api.pointer('pointerdown',12,g.hud.b.bite); pot.update(.01,false)
+  check('合拍後兩格間重按能立即採蜜', !!h.cur)
+  api.pointer('pointercancel',12,g.hud.b.bite); l.clear(); pot.update(.01,false)
   pot.raid(0, [2,1], 3); pot.wave = 1
   l.come(0); l.come(0); l.come(0)
   const [fall, eat, incoming] = l.list
   fall.st = 'walk'; fall.grip = .01; l.jolt(0,1,0)
-  eat.st = 'eat'; eat.ate = 3; eat.t = 2.2; eat.grip = .19; eat.food = h.list[4]; eat.b.c.copy(eat.food.p)
+  eat.st = 'eat'; eat.ate = 3; eat.t = 3.39; eat.grip = .19; eat.food = h.list[4]; eat.b.c.copy(eat.food.p)
   incoming.t = .92
+  h.eat(h.list[2])
+  // 先搬到另一葉，再回原葉填空，陣列次序與葉片格號不再相同。
+  h.hopTo(h.list[8],1); h.hopTo(h.list[8],0)
+  const spot = eat.food.p.clone(), slot = eat.food.slot
   h.give(h.list[0], 2); h.give(h.list[1], 1)
   g.persist()
   const s = api.load().snap
   await g.start(s.run, s)
-  check('打飛途中續玩不復活', l.out === 1 && l.list.length === 2 && pot.wave === 1 && pot.snap().pending.join() === '2,1')
+  check('打飛途中續玩保留離場時間', l.out === 0 && l.list.length === 3 && l.list.some(x=>x.st==='fall') && pot.wave === 1 && pot.snap().pending.join() === '2,1')
   const a = l.list.find(x => x.st === 'eat'), b = l.list.find(x => x.st === 'in')
-  check('續玩保留受傷、進食與飛入狀態', a?.ate === 3 && a.grip === .19 && a.t === 2.2 && a.food?.pad === 0 && b?.t === .92)
+  check('續玩保留受傷、進食與飛入狀態', a?.ate === 3 && a.grip === .19 && a.t === 3.39 && a.food?.pad === 0 && b?.t === .92)
+  check('牧場有空位仍鎖定原位置', a.food.slot === slot && a.food.p.distanceTo(spot)<.01 && a.b.c.distanceTo(a.food.p)<9)
+  g.save.tips.push('k:beat')
+  l.update(.05)
+  check('巢口續玩不立即損失零傷星', !l.eaten && a.t === 3.39 && a.grip === .19)
+  c.copy(spot); l.update(.05)
+  assert.ok(!l.eaten && a.stun > 0)
+  for (let i=0;i<48;i++) l.update(.05)
+  assert.ok(l.eaten)
   const drops = g.food.items.filter(x => x.kind === 'dew')
   check('續玩蜜露價值及大小', drops.length === 2 && drops[0].def.value === 7 && drops[1].def.value === 4 && drops[1].o.scale.x === .72 && g.food.add('dew',0,0).def.value === 5)
-
+  for (const it of s.items) { delete it.value; delete it.scale }
+  s.items.push({...s.items.find(i=>i.k==='dew'),t:'dew'})
+  await g.start(s.run,s)
+  check('舊採蜜掉落按高值補償，地圖蜜露不加價', g.food.items.filter(i=>i.kind==='dew').map(i=>i.def.value).join()==='7,7,5')
+  l.clear(); pot.raid(1,[]); pot.wave = 8
+  check('全失守的補波換成單隻目標', !defend.done(g) && pot.retryWave && !defend.show(g)[1].includes('／8') && defend.show(g)[0].includes('×1'))
+  l.come(1); const landed = l.list[0]
+  c.copy(h.list.find(x=>x.pad===1).p)
+  landed.t = 1.89; g.rhythm.on = false
+  P.frame()
+  assert.ok(pot.dance && g.rhythm.on)
+  api.pointer('pointerdown',13,g.hud.b.bite); P.frame(); api.pointer('pointerup',13,g.hud.b.bite)
+  check('瓢蟲剛落地就能合拍', landed.grip<1 && g.rhythm.combo===1)
+  l.clear(); g.step = 5; h.wilt[0] = .78
+  for (const x of h.list) x.milk = .1
+  c.copy(h.list[0].p); h.press()
+  const final = g.mission.steps[5], to = final.at(g)
+  assert.ok(h.carrying && to!==P.pads[0].c && pot.icon()!=='put')
+  c.copy(to)
+  check('叼蚜蟲時改指能放下的新葉', final.hint(g)==='bite' && pot.icon()==='put' && h.press() && !h.carrying)
 }
 export async function run(g, G, P, api) {
   const { MAP, gen, take, migrate, Panels, delay, pointer, emit, Pace } = api
@@ -128,6 +225,19 @@ export async function run(g, G, P, api) {
   const pass = (label, ok) => { assert.ok(ok, label); n++; console.log('PASS', label) }
   const fresh = () => { g.newGame(); g.save.tips = [] }
   const known = k => g.coach.knows(k)
+  // 不建立 WebGL，直接呼叫實際繪製前的篩選及陰影回呼。
+  const { BufferGeometry, PerspectiveCamera, MeshBasicMaterial } = api
+  const strip = new api.StripMesh('test',new BufferGeometry(),new MeshBasicMaterial(),new Float32Array([0,0,100,1,0,6]),1,true)
+  const camera = new PerspectiveCamera(), mesh = strip.mesh
+  mesh.onBeforeRender(null,null,camera)
+  assert.equal(mesh.geometry.drawRange.count,0)
+  mesh.layers.set(api.EYE); mesh.onBeforeRender(null,null,camera)
+  assert.equal(mesh.geometry.drawRange.count,3)
+  const batch = g.spider.bt.mesh
+  batch.layers.set(api.EYE); batch.geometry.instanceCount = 1
+  batch.onBeforeShadow(); batch.onAfterShadow()
+  pass('預繪鏡頭外地形及無角色批次都有實際繪製數量', batch.geometry.instanceCount === 1)
+  batch.layers.set(0); batch.geometry.instanceCount = 0
   checkButtons(g, api)
   globalThis.innerWidth = 915; globalThis.innerHeight = 412
   Object.assign(g.input, { left:18,right:18,top:12,bottom:16,enabled:false }); emit('resize')
@@ -170,8 +280,27 @@ export async function run(g, G, P, api) {
   const sleep = t => new Promise(resolve => setTimeout(resolve, t))
   const ui = new Panels(g, g.hud.root)
   const portal = paused => emit('message',{ source:parent, origin:location.origin, data:{type:'portal-pause',paused} })
-  api.portal(g,ui)
+  const timing = new Pace(), playTick = api.mainLoop(g,timing,ui)
+  await G.play(2,2)
+  g.step = 1; g.pot.raid(1,[1],4); g.pot.ladies.come(1)
+  const enemy = g.pot.ladies.list[0]
+  enemy.st = 'eat'; enemy.food = g.herd.list[0]; enemy.b.c.copy(enemy.food.p)
+  g.player.b.c.copy(enemy.food.p)
+  playTick(17)
+  const state = () => [g.clock,enemy.t,g.pot.wave,g.pot.waveT,...g.player.b.c.toArray(),g.rhythm.t,timing.age,timing.mute]
+  const frozen = state()
+  portal(true)
+  for (let i=2;i<400;i++) playTick(i*17)
+  assert.deepEqual(state(),frozen)
+  portal(false); playTick(20000)
+  assert.deepEqual(state(),frozen)
+  playTick(20017)
+  pass('外層暫停期間及恢復首格不推進，下一格正常', g.clock > frozen[0] && g.clock-frozen[0] < .02 && enemy.t > frozen[1])
   await G.play(0,0); g.pause()
+  hud.toast('x','x'); hud.beat(1,true)
+  const times = [hud.toastT,hud.comboT,hud.noteT]
+  playTick(20100); playTick(20300)
+  assert.deepEqual([hud.toastT,hud.comboT,hud.noteT],times)
   const restart = api.element()
   restart.dataset.h = 'restart'
   assert.ok(ui.p.menu.innerHTML.includes('data-h="restart"'))
@@ -236,7 +365,7 @@ export async function run(g, G, P, api) {
   assert.equal(g.hud.flags.drop, true)
   P.press('drop'); P.wait(.2)
   pass('未破草地也能鬆開方糖', !g.player.grip && known('drop'))
-  await G.play(2, 3)
+  await G.play(2, 3); P.wait(.3)
   const T = g.trails, B = P.B, line = (a, b, swap) => {
     const nodes = Array.from({length: 12}, (_, i) => ({p: a.clone().lerp(b, i / 11), n: P.V(0, 1, 0), s: 1}))
     const t = { nodes: swap ? nodes.reverse() : nodes, rec: true, linked: false }
@@ -249,9 +378,20 @@ export async function run(g, G, P, api) {
     line(B.dock, P.NEST, pair & 1)
     pass('婚飛中斷兩次，端點組合 ' + pair, g.pot.road && known('phero'))
   }
-  T.clear(); g.save.tips = []; pointer('pointerdown',3,hud.b.phero); P.wait(.2)
+  T.clear(); g.save.tips = []
+  assert.ok(hud.b.phero.classList.contains('gone'))
+  g.onFounded(); P.wait(.4)
+  assert.ok(!hud.b.phero.classList.contains('gone') && g.pot.founded)
+  pointer('pointerdown',3,hud.b.phero); P.wait(.2)
+  assert.ok(T.cur)
+  pointer('pointerdown',8,hud.b.phero); pointer('pointercancel',8,hud.b.phero); P.frame()
+  assert.ok(T.cur && g.input.phero)
+  pointer('pointercancel',3,hud.b.phero)
+  pass('費洛蒙只跟第一指，取消不完成路線', !T.cur && !T.list.length)
+  pointer('pointerdown',3,hud.b.phero); P.wait(.2)
   assert.ok(T.cur); portal(true); portal(false); pointer('pointerup',3,hud.b.phero)
   pass('暫停取消費洛蒙', !T.cur && !T.list.length && !known('phero'))
+  await G.play(2,3)
   const fl = g.pot.flight
   fl.takeoff(); g.input.hold = true; P.wait(21)
   pass('婚飛一直按住不算學會', fl.st === 'fly' && !known('fly') && !known('turn'))
@@ -266,13 +406,25 @@ export async function run(g, G, P, api) {
   const partial = pot.snap()
   pot.ladies.list[1].st = 'back'
   const all = pot.snap()
-  assert.equal(partial.active.length, 1); assert.equal(all.active.length, 0); assert.deepEqual(all.pending, [2,3])
+  assert.equal(partial.active.length, 2); assert.equal(all.active.length, 2); assert.deepEqual(all.pending, [2,3])
   pot.clear(); pot.restore(partial)
-  pass('瓢蟲只補未離場及後續波次', pot.ladies.list.length === 1 && pot.snap().pending.join() === '2,3')
+  pass('瓢蟲保留離場及後續波次', pot.ladies.list.length === 2 && pot.ladies.list[0].st === 'out' && pot.snap().pending.join() === '2,3')
+  pot.clear(); pot.restore(all)
+  g.step = 1
+  for (let i=0;i<100;i++) pot.update(.05,false)
+  pass('翻倒和飛走未播完不提前倒數', pot.ladies.active && pot.snap().wait===4 && pot.snap().pending.length===2)
+  for (let i=0;i<20;i++) pot.update(.05,false)
+  assert.ok(!pot.ladies.active && pot.snap().wait<4)
   await G.play(2, 1)
   const h = g.herd, aphid = h.list[0]
   assert.equal(h.thirst, .4)
   g.player.b.c.copy(aphid.p); aphid.milk = 1
+  pointer('pointerdown',4,hud.b.bite); P.wait(1.15)
+  assert.ok(h.cur && h.fill >= .66 && h.fill <= 1)
+  pointer('pointerdown',5,hud.b.bite); pointer('pointerup',5,hud.b.bite); P.frame()
+  pass('第二指放開不結束金圈長按', !!h.cur && g.input.hold && !h.honey)
+  pointer('lostpointercapture',4,hud.b.bite); P.frame()
+  pass('失去指標不算成功放手', !h.cur && !h.honey && !known('milk'))
   pointer('pointerdown',4,hud.b.bite); P.wait(1.15)
   assert.ok(h.cur && h.fill >= .66 && h.fill <= 1)
   portal(true); portal(false); pointer('pointerup',4,hud.b.bite); P.wait(.2)
@@ -284,8 +436,17 @@ export async function run(g, G, P, api) {
     pointer('pointerup',4,hud.b.bite); P.wait(.06)
   }
   pass('極短點按各算一次，兩次後重播', g.coach.wrong === beforeTap+2 && g.coach.replayed && !h.honey)
+  const short = g.coach.wrong
+  for (let j=0;j<2;j++) { pointer('pointerdown',4,hud.b.bite); pointer('pointerup',4,hud.b.bite) }
+  P.frame()
+  pass('同一格按錯兩下都記錄', g.coach.wrong === short+2 && !h.honey)
   g.clock = 95; h.cur = aphid; h.fill = .3; g.player.b.c.copy(aphid.p); h.stroke(.01, false)
   pass('太早放手不算採蜜', !h.honey && !known('milk') && g.coach.wrong > 0)
+  pointer('pointerdown',4,hud.b.bite); P.wait(2.1)
+  pass('採蜜過頭持續提示放手', h.needsRelease && g.coach.gest === 'release')
+  pointer('pointerup',4,hud.b.bite)
+  const late = take(g); await g.start(late.run,late)
+  pass('過晚放手續玩保留慢速輔助', h.slowRelease && !h.needsRelease)
   await G.day(G.pick('honey'))
   pass('每日採蜜不沿用上局枯萎值', h.thirst === 2.6 && Math.max(...h.wilt) < .35)
   await G.play(2, 0)

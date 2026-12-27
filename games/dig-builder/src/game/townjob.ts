@@ -29,7 +29,7 @@ export class Town {
   /** 目前施工的是街上第幾塊地 */ get cur() { return this.g.save.town.length; }
   enter() { Object.assign(bounds, { x0: this.side > 0 ? -12 : -24, x1: this.side > 0 ? 24 : 12, z0: -26, z1: 14, low: -1.6 }); const g = this.g; g.str.hide(); g.water.site(3); }
   leave() { this.mesh.hide(); this.hoist.clear(); this.drop(); this.g.crowd.floor = null; }
-  private drop() { this.frame?.dispose(); this.frame = null; this.trip = null; this.form?.dispose(); this.form = null; this.find?.m.dispose(); this.find = null; }
+  private drop() { this.waitSwap = false; this.frame?.dispose(); this.frame = null; this.trip = null; this.form?.dispose(); this.form = null; this.find?.m.dispose(); this.find = null; }
   /** 已經蓋了東西的地塊中心 */ lots(): [number, number][] { return this.g.save.town.map((_, i) => { const [x, z, a] = plotAt(i, this.cur); return [x, z + (Math.cos(a) < 0 ? 0 : 0)] as [number, number]; }); }
   trees() { return townTrees(this.g.save.town, this.cur); }
   slot() { return this.step?.t === 'lift' ? this.hoist.slot() : null; } get high() { return this.hoist.high; }
@@ -78,16 +78,20 @@ export class Town {
   // ───────── 送貨 ─────────
   private trip: { n: string; x: number; z: number; t: number; lim: number; hold: number; from: number } | null = null; private frame: Mesh | null = null; private run = 0; private tripT = 2.5;
   /** 開車逛街時的小差事：把東西送到某一戶門口的藍框。準時連續加成；超時照樣給錢，不處罰 */
+  waitSwap = false;
+  continueTrips() { this.waitSwap = false; }
   courier(dt: number) {
     const g = this.g, T = g.m.truck, s = g.save; if (g.active !== 'truck') return;
     if (!this.trip) {
+      if (this.waitSwap && g.teach.need('swap')) return;
+      this.waitSwap = false;
       if ((this.tripT -= dt) > 0) return; const L = [...s.town.map((b, i) => ({ n: nameOf(b), x: plotAt(i, this.cur)[0] })), { n: '東邊路口', x: 78 }, { n: '西邊路口', x: -78 }].filter(q => Math.abs(q.x) < 84 && Math.abs(q.x - T.x) > 16 && Math.abs(q.x - T.x) < 95), near = L.filter(q => Math.abs(q.x) < 72), C = near.length > 1 ? near : L, fw = C.filter(q => (q.x - T.x) * Math.sin(T.yaw) > 0), P = fw.length && (s.trips < 5 || Math.random() < .7) ? fw : C; if (!P.length) return; /* 先派前方的，不用一開始就迴轉 */
       const q = P[(Math.random() * P.length) | 0], d = Math.abs(q.x - T.x), z = STREET - Math.sign(q.x - T.x) * 1.75; this.trip = { n: q.n, x: q.x, z, t: 0, lim: Math.round(9 + d / 3.6), hold: 0, from: T.x }; const f = new Geo(); for (const a of [-1, 1]) f.box(9.4, .05, .22, SURF.white, 0, { p: [0, 0, a * 1.72] }).box(.22, .05, 3.4, SURF.white, 0, { p: [a * 4.6, 0, 0] }); const m = this.frame = f.mesh('stop', g.scene, this.ghostMat); m.position.set(q.x, .06, z); g.snd.play('step'); return;
     }
     const q = this.trip, e = Math.hypot(T.x - q.x, T.z - q.z); q.t += dt; if (this.frame) this.frame.scaling.y = 1 + 5 * (.5 + .5 * Math.sin(q.t * 4)); g.hud.objective(['truck'], clamp(1 - e / Math.max(20, Math.abs(q.x - q.from))), q.t < q.lim ? mmss(Math.ceil(q.lim - q.t)) : '');
     q.hold = Math.abs(T.x - q.x) < 3.4 && Math.abs(T.z - q.z) < 4.6 && Math.abs(T.v) < .5 ? q.hold + dt : 0; if (q.hold < .45) return;
     g.teach.did('park'); const on = q.t < q.lim, sharp = e < 1.1; this.run = on ? this.run + 1 : 0; const pay = 800 + (on ? 200 * Math.min(this.run, 8) : 0) + (sharp ? 500 : 0); s.trips++; s.run = Math.max(s.run, this.run); s.money += pay; g.flush(); g.snd.play('coin'); if (this.run > 1) g.snd.play('combo', .8, 2 ** ([0, 2, 4, 5, 7, 9, 11, 12][Math.min(7, this.run - 1)] / 12)); g.buzz([18, 40, 24]);
-    for (const w of g.crowd.people) if (Math.hypot(w.x - q.x, w.z - q.z) < 16) w.wave = 2.4; g.hud.toast(sharp ? 'star' : 'coin', `+$${pay.toLocaleString('en-US')}${this.run > 1 ? `　×${this.run}` : ''}`, false, 2000); this.trip = null; this.frame?.dispose(); this.frame = null; this.tripT = g.teach.need('swap') ? 3 : 1.8;
+    for (const w of g.crowd.people) if (Math.hypot(w.x - q.x, w.z - q.z) < 16) w.wave = 2.4; g.hud.toast(sharp ? 'star' : 'coin', `+$${pay.toLocaleString('en-US')}${this.run > 1 ? `　×${this.run}` : ''}`, false, 2000); this.trip = null; this.frame?.dispose(); this.frame = null; this.waitSwap = g.teach.need('swap'); this.tripT = 1.8;
   }
   get busyTrip() { return !!this.trip; }
   /** 車已經在藍框裡：放手停穩就送到 */

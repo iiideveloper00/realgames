@@ -97,7 +97,7 @@ export class Coach {
       if (p.carry && (p.seek?.home || (m > 0.35 && !p.seek && this.to.distanceToSquared(NEST) < 4))) { this.homed += Math.max(0, go); if (this.homed > 8) this.learn('home') } else if (!p.carry) this.homed = 0
     } else this.d0 = -1
     // 滑畫面：往目標那一側滑，滑到看得見
-    if (i.dx && this.has && Math.sign(i.dx) === Math.sign(this.err)) { this.turned += Math.min(Math.abs(i.dx), Math.abs(this.err)); this.turnT = 0; if (this.turned > 1 || (this.turned > 0.35 && Math.abs(this.err) < 0.7)) this.learn('look') }
+    if (i.dx && this.has && Math.sign(i.dx) === Math.sign(this.err)) { this.turned += Math.min(Math.abs(i.dx), Math.abs(this.err)); this.turnT = 0; if (this.turned > 1 || (this.turned > 0.35 && Math.abs(this.err - i.dx) < 0.7)) this.learn('look') }
     // 閃開撲擊與衝撞：看準備動作開始之後有沒有自己走開、有沒有被碰到
     const st = g.boss.active ? (g.boss.st as string) : ''; if (st !== this.was) {
       if (st === 'aim' || st === 'wind') { this.dodged = false; this.dodgeAt = c.clone(); this.hurts = g.hurts } else if (this.dodgeAt && st !== 'leap' && st !== 'charge') { if (p.held > 0 || g.hurts > this.hurts || p.dead) this.miss(); else if (this.dodged && this.dodgeAt.distanceTo(c) > 10 && this.dodgeAt.distanceTo(g.boss.c) < 95) this.learn('dodge'); this.dodgeAt = null } this.was = st }
@@ -120,6 +120,7 @@ export class Coach {
       const T = fl.target(_t), dy = T.y - c.y, off = fl.err; now = true; op = 'fly'; if (Math.abs(off) > 0.6 && !this.knows('turn')) { op = 'turn'; ge = 'stick'; dir = [off > 0 ? -1 : 1, 0]; if (Math.abs(mx) > 0.35 && Math.sign(mx) === dir[0]) ge = '' } else if (dy > 6 && !i.hold) ge = 'hold'; else if (dy < -14 && i.hold) ge = 'release'; else if (Math.abs(off) > 0.9) { ge = 'stick'; dir = [off > 0 ? -1 : 1, 0]; if (Math.abs(mx) > 0.35 && Math.sign(mx) === dir[0]) ge = '' } if (this.knows('fly') && this.knows('turn') && this.idle < 3 && fl.lost < 5) ge = '' }
     else if (fl.st === 'walk' && fl.top) { op = 'fly'; ge = 'hold' } else if (fl.st === 'shed') { op = 'shed'; ge = 'tap' } else if (fl.st === 'dig') { op = 'dig'; ge = i.hold ? '' : 'hold'; now = true }
     else if (pot.dance) op = ge = 'beat'
+    else if (herd.needsRelease && i.hold) { op = 'milk'; ge = 'release'; now = true }
     else if (herd.cur) { op = 'milk'; ge = herd.fill < GOOD[0] ? (i.hold ? '' : 'hold') : i.hold ? 'release' : ''; now = !this.knows('milk') || herd.fill > 1 || this.shown === 'hold' || (this.shown === 'release' && this.gest === 'release') /* 示範了按住，就要準時示範放開 */ }
     else if (herd.carrying) { const k = herd.under(c, 2); if (k >= 0 && herd.fits(k)) { op = 'move'; ge = 'bite' } else op = ge = 'stick' }
     else if (p.grip) { const q = p.grip; if (q.dry || (g.mission?.id === 'm2' && g.step < 2)) { op = ge = 'drop'; now = true } else if (q.stuck > 1.2) { op = 'side'; ge = 'dodge'; now = true } else if (g.rhythm.on) op = ge = 'beat'; else if (g.food.count(q) < g.food.need(q) && this.since > 1.2) { op = 'call'; ge = 'bite' } else if (g.food.count(q) < g.food.need(q)) op = this.op === 'call' ? 'call' : 'side' }
@@ -139,7 +140,7 @@ export class Coach {
     else if (a && d > (pot.on && herd.list.some((x) => x.p === a) ? 9 : 12)) op = ge = 'stick'
     // 目標在背後、還不會轉鏡頭：先教轉鏡頭
     const way = to ? (fl.busy ? to : g.route(to)) : null; this.has = !!way; if (way) this.to.copy(way); const A = way ? this.aim(way, !!it?.perched) : null; this.err = A ? Math.atan2(A.x, A.y) : 0
-    if (A && !dir) dir = [A.x, -A.y]; if ((op === 'stick' || op === 'home') && !now && this.knows('stick') && !this.knows('look') && Math.abs(this.err) > 1.2 && !p.climbing && !p.seek) { op = ge = 'look'; dir = [Math.sign(this.err), 0] }
+    if (A && !dir) dir = [A.x, -A.y]; if ((op === 'stick' || op === 'home') && !now && this.knows('stick') && !this.knows('look') && (Math.abs(this.err) > 1.2 || (this.op === 'look' && this.turned > 0 && Math.abs(this.err) > .05)) && !p.climbing && !p.seek) { op = ge = 'look'; dir = [Math.sign(this.err), 0] }
     // 系統幫忙走一段：看得出是系統在推
     this.auto = g.autoT > 0 && !!p.seek; if (this.auto) { op = 'stick'; ge = 'stick'; now = true }
     if (fl.assisted || this.helping) this.auto = true

@@ -41,18 +41,31 @@ export class Fx {
   bomb(x: number, z: number, r: number, dur: number, hit: () => void) { const m = new THREE.Mesh(this.bg, this.bm); m.scale.setScalar(0.9); this.group.add(m); const d = new Danger(this.group, 'circle', x, z, 0, r, Math.PI, dur); this.bombs.push({ m, t: 0, dur, x, z, r, hit, d }) }
   update(dt: number, cam: THREE.Vector3, box: number) {
     G.uTime.value += dt; this.mu.uBox.value.set(cam.x, cam.y, cam.z, box)
-    for (let i = this.ps.length - 1; i >= 0; i--) { const p = this.ps[i]; p.t += dt; if (p.t > p.life) { this.pool.push(p); this.ps[i] = this.ps[this.ps.length - 1]; this.ps.length--; continue } p.vy -= p.g * dt; const k = Math.exp(-dt * (p.g ? 0.5 : 2.2)); p.vx *= k; p.vz *= k; if (!p.g) p.vy *= k; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.s += p.gs * dt }
+    const drag = Math.exp(-dt * 0.5), air = Math.exp(-dt * 2.2)
+    for (let i = this.ps.length - 1; i >= 0; i--) { const p = this.ps[i]; p.t += dt; if (p.t > p.life) { this.pool.push(p); this.ps[i] = this.ps[this.ps.length - 1]; this.ps.length--; continue } p.vy -= p.g * dt; const k = p.g ? drag : air; p.vx *= k; p.vz *= k; if (!p.g) p.vy *= k; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.s += p.gs * dt }
     const A = this.im.instanceMatrix.array as Float32Array, C = this.cA.array as Float32Array, f = G.uFogCol.value as THREE.Color; const lit = 0.55 + 0.45 * Math.min(1, f.g * 1.8); const n = this.ps.length; for (let i = 0; i < n; i++) { const p = this.ps[i], o = i * 16; A.fill(0, o, o + 16); A[o] = Math.max(0.001, p.s); A[o + 5] = p.rot + p.t * 0.4; A[o + 10] = 1; A[o + 12] = p.x; A[o + 13] = p.y; A[o + 14] = p.z; A[o + 15] = 1; const u = p.t / p.life; C[i * 4] = p.c[0] * lit; C[i * 4 + 1] = p.c[1] * lit; C[i * 4 + 2] = p.c[2] * lit; C[i * 4 + 3] = p.a * Math.min(1, u * 8) * (1 - u) } this.im.count = n; this.im.visible = n > 0; if (n) { part(this.im.instanceMatrix, n); part(this.cA, n) }
-    /* 腳印淡得很慢：一秒更新四次就夠 */ if ((this.pt += dt) > 0.25) { const a = this.pa.array as Float32Array; for (let i = 0; i < MAXD; i++) if (a[i] > 0) a[i] = Math.max(0, a[i] - this.pt / 28); this.pt = 0; this.pa.needsUpdate = true }
+    /* 腳印淡得很慢：一秒更新四次就夠 */ if ((this.pt += dt) > 0.25) { const a = this.pa.array as Float32Array; let dirty = false; for (let i = 0; i < MAXD; i++) if (a[i] > 0) { a[i] = Math.max(0, a[i] - this.pt / 28); dirty = true } this.pt = 0; if (dirty) this.pa.needsUpdate = true }
     for (const r of this.rifts) r.update(dt)
     for (let bi = this.bombs.length - 1; bi >= 0; bi--) { const b = this.bombs[bi]; b.t += dt; const u = b.t / b.dur, y = ground(b.x, b.z), h = (1 - u) * 62; b.m.position.set(b.x - (1 - u) * 30, y + h, b.z - (1 - u) * 24); b.m.rotation.x += dt * 5; b.d.update(dt); for (let k = 0; k < 2; k++) { const v = k * dt * 0.5 / b.dur, hot = Math.random() < 0.45; this.p(b.m.position.x - v * 30, b.m.position.y + v * 62, b.m.position.z - v * 24, hot ? { s: 1.1, gs: -0.9, life: 0.42, a: 0.95, c: [4.6, 1.25, 0.18] } : { s: 1.0, gs: 2.2, life: 1.3, a: 0.5, c: [0.12, 0.10, 0.095] }) } if (u >= 1) { this.bombs.splice(bi, 1); b.m.removeFromParent(); b.d.end(); this.dust(b.x, b.z, 2.6, 10, 0.7); this.spark(b.x, y + 0.6, b.z, 2.2, [3, 1.1, 0.25], 16); b.hit() } }
   }
 }
 /** 攻擊預告：貼地的範圍，隨時間填滿 */
 export class Danger {
+  // 每個形狀只保留少量已上傳的網格。多個同時出現的攻擊仍各有自己的頂點與倒數。
+  private static pool: Record<string, THREE.Mesh[]> = { lane: [], arc: [], circle: [] }
+  private ended = false
   m: THREE.Mesh; t = 0; u; shape: 'lane' | 'arc' | 'circle'
   constructor(parent: THREE.Object3D, shape: 'lane' | 'arc' | 'circle', public x: number, public z: number, public yaw: number, public R: number, public half: number, public dur: number, color = 0xff5a1f) {
-    this.shape = shape; const lane = shape === 'lane', nu = lane ? 4 : 24, nv = lane ? 14 : 5, p = new Float32Array((nu + 1) * (nv + 1) * 3), uv: number[] = [], id: number[] = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { uv.push(i / nu, j / nv); if (i < nu && j < nv) { const a = j * (nu + 1) + i; id.push(a, a + 1, a + nu + 2, a, a + nu + 2, a + nu + 1) } }
+    this.shape = shape
+    const cached = Danger.pool[shape].pop()
+    if (cached) {
+      this.m = cached
+      this.u = (cached.material as THREE.ShaderMaterial).uniforms
+      this.u.uT.value = 0; this.u.uA.value = 1; this.u.uC.value.setHex(color); this.u.uD.value = Math.min(2.2, R * 0.3)
+      cached.visible = true; parent.add(cached); this.set(x, z, yaw)
+      return
+    }
+    const lane = shape === 'lane', nu = lane ? 4 : 24, nv = lane ? 14 : 5, p = new Float32Array((nu + 1) * (nv + 1) * 3), uv: number[] = [], id: number[] = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { uv.push(i / nu, j / nv); if (i < nu && j < nv) { const a = j * (nu + 1) + i; id.push(a, a + 1, a + nu + 2, a, a + nu + 2, a + nu + 1) } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(id); this.u = { uT: { value: 0 }, uC: { value: new THREE.Color(color) }, uA: { value: 1 }, /* 深度往鏡頭移一點，預告才不會被高草擋住 */ uD: { value: Math.min(2.2, R * 0.3) } }
     this.m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.u, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8, defines: lane ? { LANE: 1 } : shape === 'circle' ? { CIRC: 1 } : {}, vertexShader: 'varying vec2 vU; uniform float uD; void main(){ vU = uv; vec4 v = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; v.xyz *= 1.0 - min(0.5, uD / max(length(v.xyz), 0.01)); vec4 n = projectionMatrix * v; gl_Position.z = n.z / n.w * gl_Position.w; }',
       fragmentShader: 'varying vec2 vU; uniform float uT, uA; uniform vec3 uC; void main(){ float ex = 1.0;\n#ifndef CIRC\n ex = min(vU.x, 1.0 - vU.x);\n#endif\n float e = max(smoothstep(0.93, 0.99, vU.y), smoothstep(0.045, 0.01, ex)); float fill = smoothstep(uT + 0.01, uT - 0.03, vU.y); float a = 0.10 + fill * 0.30 + e * 0.55;\n#ifdef LANE\n a += 0.22 * smoothstep(0.35, 0.5, fract(vU.y * 6.0 - uT * 3.0 - abs(vU.x - 0.5))) * fill;\n a *= 1.0 - smoothstep(0.85, 1.0, vU.y) * 0.6;\n#endif\n gl_FragColor = vec4(uC * (0.75 + fill * 0.7), a * uA); }' })); this.m.renderOrder = 3; this.m.frustumCulled = false; parent.add(this.m); this.set(x, z, yaw)
@@ -61,7 +74,14 @@ export class Danger {
   has(px: number, pz: number, r: number) { const dx = px - this.x, dz = pz - this.z, s = Math.sin(this.yaw), c = Math.cos(this.yaw), f = dx * s + dz * c, l = dx * c - dz * s; if (this.shape === 'lane') return f > -r && f < this.R + r && Math.abs(l) < this.half + r; const d = Math.hypot(dx, dz); return d < this.R + r && (this.shape === 'circle' || d < r || Math.abs(Math.atan2(l, f)) < this.half + r / Math.max(d, 1)) }
   update(dt: number) { this.t += dt; this.u.uT.value = clamp(this.t / this.dur) }
   get left() { return this.dur - this.t }
-  end() { this.m.removeFromParent(); this.m.geometry.dispose(); (this.m.material as THREE.Material).dispose() }
+  end() {
+    if (this.ended) return
+    this.ended = true
+    this.m.removeFromParent()
+    const pool = Danger.pool[this.shape]
+    if (pool.length < 4) pool.push(this.m)
+    else { this.m.geometry.dispose(); (this.m.material as THREE.Material).dispose() }
+  }
 }
 /** 往哪邊跳：危險範圍旁邊亮出一串三趾腳印，最大的那個就是落腳的地方 */
 export class Hop {

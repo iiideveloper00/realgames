@@ -153,12 +153,20 @@ export class Ocean {
   lampAt(x: number, y: number, z: number, soft: number, r: number, g: number, b: number) { const i = this.nl; if (i > 2) return; this.nl++; const p = this.lp, c = this.lc, k = i * 4, q = i * 3; p[k] = x; p[k + 1] = y; p[k + 2] = z; p[k + 3] = soft; c[q] = r; c[q + 1] = g; c[q + 2] = b }
   /** 河：x 水位、yz 順流位移、w 流動強度 */ riv = new Vector4(); /** 潰堤浪頭 */ surge = new Vector4(0, 0, 1, 0)
   clearObjs() { this.oa.fill(0); this.ob.fill(0) }
+  private bound?: Env
   update(cam: Vector3, env: Env) {
     const m = this.mat, w = this.waves, cell = NEAR * 2 / this.n
     this.c.set(Math.round(cam.x / cell / 2) * cell * 2, Math.round(cam.z / cell / 2) * cell * 2)
-    m.setVector2('uC', this.c); m.setVector3('uCam', cam); m.setFloat('uT', w.time); m.setArray4('uA', w.A); m.setArray4('uB', w.B); m.setVector2('uWind', this.wd.set(w.windX, w.windZ))
+    this.wd.set(w.windX, w.windZ); this.riv.set(w.level, w.fx, w.fz, w.flow); this.surge.set(w.sz, w.sh, w.sw, w.sk)
+    m.setVector3('uCam', cam); m.setFloat('uT', w.time); m.setFloat('uFog', env.fog); m.setTexture('uEnv', env.cube ?? env.blank)
+    let no = 0; for (let i = 0; i < NOBJ; i++) if (this.ob[i * 4 + 1] > 0) no = i + 1
+    m.setFloat('uNO', no); m.setFloat('uNL', this.nl)
+    // 與山谷材質相同，向量及陣列在原物件上更新。
+    if (this.bound === env) return
+    this.bound = env
+    m.setVector2('uC', this.c); m.setArray4('uA', w.A); m.setArray4('uB', w.B); m.setVector2('uWind', this.wd)
     m.setVector3('uSunDir', env.sunDir); m.setVector3('uSunCol', env.sunCol); m.setVector3('uAmb', env.amb); m.setVector3('uScat', env.scatter); m.setVector4('uSea', env.sea)
-    m.setVector4('uFlash', env.flash); m.setFloat('uFog', env.fog); m.setVector4('uTone', env.tone); m.setTexture('uEnv', env.cube ?? env.blank)
-    m.setVector4('uRiv', this.riv.set(w.level, w.fx, w.fz, w.flow)); m.setVector4('uSurge', this.surge.set(w.sz, w.sh, w.sw, w.sk)); m.setVector4('uWash', this.wash); m.setVector4('uSpotP', this.spotP); m.setVector4('uSpotD', this.spotD); m.setVector3('uSpotC', this.spotC); m.setArray4('uOA', this.oa); m.setArray4('uOB', this.ob); m.setVector4('uHeli', this.heliShadow); let no = 0; for (let i = 0; i < NOBJ; i++) if (this.ob[i * 4 + 1] > 0) no = i + 1; m.setFloat('uNO', no); m.setArray4('uLP', this.lp); m.setArray3('uLC', this.lc); m.setFloat('uNL', this.nl)
+    m.setVector4('uFlash', env.flash); m.setVector4('uTone', env.tone); m.setVector4('uRiv', this.riv); m.setVector4('uSurge', this.surge)
+    m.setVector4('uWash', this.wash); m.setVector4('uSpotP', this.spotP); m.setVector4('uSpotD', this.spotD); m.setVector3('uSpotC', this.spotC); m.setArray4('uOA', this.oa); m.setArray4('uOB', this.ob); m.setVector4('uHeli', this.heliShadow); m.setArray4('uLP', this.lp); m.setArray3('uLC', this.lc)
   }
 }

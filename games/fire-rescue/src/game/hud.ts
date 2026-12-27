@@ -15,7 +15,8 @@ export type Box = readonly [number, number, number, number]
 const HAND_SCALES = [1, 0.55, 0.36]
 const order: Pin[] = [], PAD = GAP / 2
 // 放大的標記要連同上下跳動和催促動畫一起避讓、一起命中。
-const pad = (p: Pin) => p.k && p.k > 1 ? Math.ceil((17 * 1.25 + 9) * p.k) : PAD
+// 主箭頭的尖端距中心約 35px，箭頭另向上跳 8px。
+const pad = (p: Pin) => Math.max(PAD, Math.ceil(p.main ? 35 * (p.k ?? 1) + 8 : 30.25 * (p.k ?? 1)))
 /** 每列往左右找最近的空位。每次越過一個已排好的標記或按鍵，不重排遊戲的目標優先順序。 */
 function freeX(x: number, y: number, dir: number, n: number, boxes: readonly Box[], radius = PAD) {
   for (let j = 0; j <= n + boxes.length; j++) {
@@ -36,14 +37,23 @@ export function spread(l: Pin[], W = view.w, H = view.h, B: readonly Box[] = [])
     while (i && order[i-1].x > p.x) { order[i] = order[i-1]; i-- }
     order[i] = p
   }
+  let packed = false
   for (let n = 0; n < order.length; n++) {
     const p = order[n], radius = pad(p), left = view.left + radius, right = W - view.right - radius
     const top = view.top + Math.max(30, radius), bottom = H - view.bottom - Math.max(30, radius)
-    const x = Math.round(Math.max(left, Math.min(right, p.x))), y = Math.round(Math.max(top, Math.min(bottom, p.y)))
+    const x = packed ? left : Math.round(Math.max(left, Math.min(right, p.x))), y = packed ? top : Math.round(Math.max(top, Math.min(bottom, p.y)))
     let best = Infinity
-    for (let j = 0; j <= 2 * Math.ceil((bottom - top) / GAP) + 2; j++) {
+    const rows = 2 * Math.ceil((bottom - top) / GAP) + 2
+    // 固定列距可能剛好跨過加大後僅剩的空隙，再沿已排好的外框找一次。
+    for (let j = 0; j <= rows + 2 * (n + B.length); j++) {
       const r = Math.ceil(j / 2) * GAP
-      const Y = j % 2 ? Math.max(top, y - r) : Math.min(bottom, y + r)
+      let Y = j % 2 ? Math.max(top, y - r) : Math.min(bottom, y + r)
+      if (j > rows) {
+        const i = (j - rows - 1) >> 1, q = order[i]
+        Y = i < n ? q.y + (j % 2 ? -1 : 1) * (radius + pad(q))
+          : j % 2 ? B[i-n][1] - radius : B[i-n][3] + radius
+        if (Y < top || Y > bottom) continue
+      }
       const dy = Math.abs(y - Y)
       if (dy >= best) continue
       for (let dir = 1; dir >= -1; dir -= 2) {
@@ -51,7 +61,13 @@ export function spread(l: Pin[], W = view.w, H = view.h, B: readonly Box[] = [])
         if (X >= left && X <= right && cost < best) { best = cost; p.x = X; p.y = Y }
         if (!best) break
       }
-      if (!best || (r && best <= r)) break
+      if (!best || (j <= rows && r && best <= r)) break
+    }
+    // 七個標記擠在窄畫面時，零碎空間放不下最後一個。僅此時從大到小靠邊排一次。
+    if (best === Infinity && !packed) {
+      packed = true
+      order.sort((a,b) => pad(b) - pad(a))
+      n = -1
     }
   }
 }
@@ -93,6 +109,7 @@ export class Hud {
   el: HTMLElement; private q: Record<string, HTMLElement> = {}; private last: Record<string, string> = {}; private radioT = 0; private bigT = 0; private cryT = 0; private queue: [string, number][] = []; onRadio: () => void = () => {}
   private stickAt?: () => [number, number]
   constructor(root: HTMLElement, input: Input, pause: () => void) {
+    input.pickPin = (x,y) => this.pick(x,y)
     input.onStick = () => this.invalidate()
     if (input.homeAt) this.stickAt = () => input.homeAt()
     const ic = (n: string) => `<span class="ic">${I[n]}</span>`
@@ -208,8 +225,8 @@ export class Hud {
   /** 窗口求救標記：在畫面上的位置（像素）；off = 在畫面外，箭頭指過去的角度 a */
   pins(l: Pin[]) {
     this.shown = l; for (const q of l) q.sel = Math.hypot(q.wx - this.selX, q.wy - this.selY, q.wz - this.selZ) < 0.9
-    if (l.length) spread(l, view.w, view.h, this.boxes()) // 標記不疊在一起，也不躲在按鈕底下
     const M = this.suggest(); for (const q of l) q.main = q === M
+    if (l.length) spread(l, view.w, view.h, this.boxes()) // 標記不疊在一起，也不躲在按鈕底下
     if (l.length > this.pinE.length) this.warmPins(l.length)
     for (let i = 0; i < this.pinE.length; i++) {
       const p = this.pinE[i], q = l[i], e = p.e
@@ -239,6 +256,6 @@ export class Hud {
     this.modeN = n; this.alt = alt
     this.set('fog', fog + alt, () => { this.q.sic.innerHTML = fog ? I[alt] : I.straight; this.q.fogi.innerHTML = fog ? I.straight : I[alt] }); this.set('cr', String(crouch), () => { this.q.cri.innerHTML = crouch ? I.stand : I.crouch; this.q.cr.classList.toggle('tg', crouch) }); this.set('tic', String(tic), () => this.q.tic.classList.toggle('tg', tic)); this.set('hands', String(hands), () => { this.q.spray.style.opacity = this.q.fog.style.opacity = hands ? '1' : '.25'; this.q.cross.style.display = hands ? '' : 'none' }) }
   cry(a: number, s = 1.3) { this.q.cry.style.transform = `rotate(${a}rad)`; this.q.cry.style.opacity = '1'; this.cryT = s }
-  count(s: number) { this.set('count', s < 0 ? '' : s.toFixed(0), (v) => { this.q.count.style.display = v ? 'block' : 'none'; this.q.count.textContent = v }) }
+  count(s: number) { this.set('count', s < 0 ? '' : String(Math.ceil(s)), (v) => { this.q.count.style.display = v ? 'block' : 'none'; this.q.count.textContent = v }) }
   update(dt: number) { if ((this.radioT > 0 || this.queue.length) && (this.radioT -= dt) <= 0) { const n = this.queue.shift(); if (n) { this.q.txt.textContent = n[0]; this.q.radio.classList.add('show'); this.radioT = n[1]; this.onRadio() } else this.q.radio.classList.remove('show') } if (this.bigT > 0 && (this.bigT -= dt) <= 0) this.q.big.classList.remove('show'); if (this.cryT > 0 && (this.cryT -= dt) <= 0) this.q.cry.style.opacity = '0' }
 }

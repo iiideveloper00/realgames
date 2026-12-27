@@ -92,6 +92,12 @@ export class City {
   /** 另一個時刻的樓影先算好送上晶片；swap 換過去，不在飛行中重算 */
   prime(D: THREE.Vector3, r: THREE.WebGLRenderer) { const k = D.x.toFixed(3) + D.z.toFixed(3), t = this.next; if (k === t.key || k === this.key) return; t.key = k; cast(D, t.data); t.tex.needsUpdate = true; r.initTexture(t.tex) }
   swap() { const t = this.next, o = { data: this.data, tex: this.tex, key: this.key }; if (!t.key) return; this.data = t.data; this.tex = t.tex; this.key = t.key; this.next = o; this.uni.tCast.value = this.tex }
+  /** 轉向會換一組樓房排序。載入時一起畫過，避免首次轉向才上傳其餘三組。 */
+  async warmOrders(draw: () => Promise<void>) {
+    const extra = this.order.slice(1).map(g => new THREE.Mesh(g, this.walls.material))
+    this.group.add(...extra)
+    try { await draw() } finally { this.group.remove(...extra) }
+  }
   frame(cam: THREE.Camera) { const e = cam.matrixWorld.elements, x = -e[8], z = -e[10], o = Math.abs(x) > Math.abs(z) ? x > 0 ? 0 : 1 : z > 0 ? 2 : 3; if (o !== this.o) { this.o = o; this.walls.geometry = this.order[o] } }
 }
 void hyp

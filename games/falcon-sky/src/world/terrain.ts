@@ -173,6 +173,7 @@ void main(){
   col *= uSunCol * max(dot(N, uSunDir), 0.0) * sun * .3183 + mix(uAmbGround, uAmbSky, N.y * .5 + .5) * ao + skyLit(N);
   if (uWet > .01) { float fz = pow(1.0 - max(dot(-ray / dist, gN), 0.0), 4.0); col += uHorizon * fz * .10 * uWet; }
   gl_FragColor = vec4(mix(col, vF.rgb, vF.a), 1.0); }`
+const tileAt = (x: number, n: number) => clamp(Math.floor((x + SIZE / 2) / LEAF), 0, n - 1)
 export class TerrainMesh {
   mesh: THREE.Mesh
   private inst: THREE.InstancedBufferAttribute
@@ -205,24 +206,33 @@ export class TerrainMesh {
     }
   }
   /** 這一塊範圍裡最高的地方（以 128 公尺的塊來看，只會高估） */
-  topIn(x: number, z: number, r: number) { const { max, n } = this.mm[0], c = (v: number) => clamp(Math.floor((v + SIZE / 2) / LEAF), 0, n - 1); let h = -1e9; for (let j = c(z - r); j <= c(z + r); j++) for (let i = c(x - r); i <= c(x + r); i++) h = Math.max(h, max[j * n + i]); return h }
+  topIn(x: number, z: number, r: number) {
+    const { max, n } = this.mm[0], x0 = tileAt(x - r, n), x1 = tileAt(x + r, n), z1 = tileAt(z + r, n)
+    let h = -1e9
+    for (let j = tileAt(z - r, n); j <= z1; j++) for (let i = x0; i <= x1; i++) h = Math.max(h, max[j * n + i])
+    return h
+  }
+  private changed = false
+  private tile(c: THREE.Vector3, K: number, l: number, i: number, j: number) {
+    const a = this.inst.array, box = this.box, fr = this.fr
+    const s = LEAF << l, x = i * s - SIZE / 2, z = j * s - SIZE / 2, m = this.mm[l], n = m.n
+    const mi = i < 0 ? -1 - i : i >= n ? 2 * n - 1 - i : i, mj = j < 0 ? -1 - j : j >= n ? 2 * n - 1 - j : j, k = mj * n + mi
+    if (m.max[k] < -8 || place && x > CITY.x0 && x + s + 4 < CITY.x1 && z > CITY.z0 && z + s + 4 < CITY.z1) return   // 海底、整塊壓在街道底下的不畫
+    box.min.set(x, m.min[k] - 6, z); box.max.set(x + s + 4, m.max[k] + 6, z + s + 4)
+    if (!fr.intersectsBox(box)) return
+    const d = box.distanceToPoint(c), split = 210 * (1 << l) * K
+    if (l > 0 && d < split) { const near = (c.x > x + s / 2 ? 1 : 0) | (c.z > z + s / 2 ? 2 : 0); for (const e of NEAR4) { const q = near ^ e; this.tile(c, K, l - 1, i * 2 + (q & 1), j * 2 + (q >> 1)) } }   // 近的先畫，後面的山被擋住就不用算
+    else if (this.count < 400) { const o = this.count++ * 4; if (a[o] === x + 2 && a[o + 1] === z + 2 && a[o + 2] === s) return; this.changed = true; a[o] = x + 2; a[o + 1] = z + 2; a[o + 2] = s; a[o + 3] = 420 * (1 << l) }
+  }
   update(cam: THREE.PerspectiveCamera) {
     this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.pm)
-    this.count = 0
-    const a = this.inst.array as Float32Array, top = LEVELS - 1, c = cam.position, fr = this.fr, box = this.box, K = this.rangeK * this.trim * (place ? .84 : 1)   // 南方多半是平的
+    this.count = 0; this.changed = false
+    const top = LEVELS - 1, c = cam.position, K = this.rangeK * this.trim * (place ? .84 : 1)
     this.uni.uLodK.value = K
-    const rec = (l: number, i: number, j: number) => {
-      const s = LEAF << l, x = i * s - SIZE / 2, z = j * s - SIZE / 2, m = this.mm[l], n = m.n
-      const mi = i < 0 ? -1 - i : i >= n ? 2 * n - 1 - i : i, mj = j < 0 ? -1 - j : j >= n ? 2 * n - 1 - j : j, k = mj * n + mi
-      if (m.max[k] < -8 || place && x > CITY.x0 && x + s + 4 < CITY.x1 && z > CITY.z0 && z + s + 4 < CITY.z1) return   // 海底、整塊壓在街道底下的不畫
-      box.min.set(x, m.min[k] - 6, z); box.max.set(x + s + 4, m.max[k] + 6, z + s + 4)
-      if (!fr.intersectsBox(box)) return
-      const d = box.distanceToPoint(c), split = 210 * (1 << l) * K
-      if (l > 0 && d < split) { const near = (c.x > x + s / 2 ? 1 : 0) | (c.z > z + s / 2 ? 2 : 0); for (const e of NEAR4) { const q = near ^ e; rec(l - 1, i * 2 + (q & 1), j * 2 + (q >> 1)) } }   // 近的先畫，後面的山被擋住就不用算
-      else if (this.count < 400) { const o = this.count++ * 4; a[o] = x + 2; a[o + 1] = z + 2; a[o + 2] = s; a[o + 3] = 420 * (1 << l) }
-    }
-    const j0 = c.z > SIZE / 2 ? 1 : c.z < -SIZE / 2 ? -1 : 0, i0 = c.x > SIZE / 2 ? 1 : 0; rec(top, i0, j0); for (let j = -1; j < 2; j++) for (let i = 0; i < 2; i++) if (i !== i0 || j !== j0) rec(top, i, j)
-    this.geo.instanceCount = this.count; this.inst.clearUpdateRanges(); this.inst.addUpdateRange(0, this.count * 4); this.inst.needsUpdate = true
+    const j0 = c.z > SIZE / 2 ? 1 : c.z < -SIZE / 2 ? -1 : 0, i0 = c.x > SIZE / 2 ? 1 : 0; this.tile(c, K, top, i0, j0); for (let j = -1; j < 2; j++) for (let i = 0; i < 2; i++) if (i !== i0 || j !== j0) this.tile(c, K, top, i, j)
+    const grew = this.count > this.geo.instanceCount; this.geo.instanceCount = this.count
+    if (!this.changed && !grew) return
+    this.inst.clearUpdateRanges(); this.inst.addUpdateRange(0, this.count * 4); this.inst.needsUpdate = true
   }
 }
 

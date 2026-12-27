@@ -10,11 +10,11 @@ export interface Mote { p: THREE.Vector3; on: boolean; t: number }
 export class Trail {
   motes: Mote[] = Array.from({ length: 5 }, () => ({ p: new V3(), on: false, t: 0 }))
   /** 0..1：迷路的程度，鏡頭、風帶和幫忙轉向都看它 */ lost = 0; /** 風帶的濃度 */ show = 0; /** 連續接到幾根，音會越來越高 */ run = 0; got = 0
-  to = new V3(); private key = ''; private best = 0; private t = 0; private back = 0; private on = false; private wait = 0; private h = 0; private yaw = 0
-  reset() { for (const m of this.motes) m.on = false; this.lost = this.show = this.run = this.got = this.t = this.wait = 0; this.key = ''; this.on = false }
+  to = new V3(); private key = -1; private best = 0; private t = 0; private back = 0; private on = false; private wait = 0; private h = 0; private yaw = 0
+  reset() { for (const m of this.motes) m.on = false; this.lost = this.show = this.run = this.got = this.t = this.wait = 0; this.key = -1; this.on = false }
   /** 盤旋時不需要指路 */ rest(dt: number) { for (const m of this.motes) m.on = false; this.on = false; this.lost = damp(this.lost, 0, 3, dt); this.show = damp(this.show, 0, 3, dt) }
   step(dt: number, s: Sim) {
-    const f = s.falcon, c = s.cur, m = s.marker, key = s.mi + ':' + s.step, first = s.mi <= 1 && !s.save.done
+    const f = s.falcon, c = s.cur, m = s.marker, key = s.mi * 100 + s.step, first = s.mi <= 1 && !s.save.done
     const T = m && c.id !== 'pass' && c.id !== 'lift' && c.id !== 'watch' && !s.chasing && !s.lock && !s.fallen && !f.perched ? m.p : null, d = T ? hyp(T.x - f.pos.x, T.z - f.pos.z) : 0, ring = c.id === 'climb' && f.thermal > .25
     const h = Math.atan2(f.vel.x, f.vel.z); this.yaw = damp(this.yaw, clamp(wrapPi(h - this.h) / Math.max(dt, 1e-3), -2, 2), 8, dt); this.h = h
     if (key !== this.key) { this.key = key; this.best = d; this.t = 0; this.on = false; for (const q of this.motes) q.on = false }

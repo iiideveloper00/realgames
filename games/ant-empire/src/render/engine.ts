@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { Post, QUALITY, type Quality } from './post'
 import { batchKit } from './batch'
-import { newView } from './strip'
+import { EYE, newView } from './strip'
 import { makeMaterials, previews, sharpen, skyMesh, NEED, SUN_DIR, U, TEX, M } from '../world/materials'
 import { roomMaterials, roomExtras, potExtras } from '../world/roommats'
 import { SKIES, type Sky, type SkyId } from '../world/skies'
@@ -31,7 +31,7 @@ const VOID = new THREE.Scene(), FULLG = new THREE.BufferGeometry().setAttribute(
 /** 著色器會不會一樣，看的是這幾件事 */
 const kind = (m: THREE.Mesh) => { const i = m as THREE.InstancedMesh; return [(m.material as THREE.Material).uuid, !!i.isInstancedMesh, !!i.instanceColor, m.castShadow, m.customDepthMaterial?.uuid].join() }
 /** 只有「先畫一次」看得到的圖層 */
-export const EYE = 31
+export { EYE }
 const  _f = V(), _c = V(), _d = new THREE.Vector2()
 export class Engine {
   r: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(52, 1, 0.4, 1500); post!: Post

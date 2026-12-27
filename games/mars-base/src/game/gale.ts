@@ -10,13 +10,14 @@ import type { Game } from './game'
 import { Geo } from '../geo'
 import { M } from '../mats'
 import { mat, tex } from '../world/materials'
+import { TONE_GLSL, TONE_U, toned } from '../world/tone'
 import { INFO } from '../base/modules'
 
 Effect.ShadersStore.galeVertexShader = `precision highp float;attribute vec3 position;attribute vec4 iS;uniform mat4 viewProjection;uniform vec4 uE;uniform vec4 uK;varying vec2 vU;varying float vA;
 void main(){vec3 L=vec3(30.,8.,30.);vec3 q=iS.xyz*L;float sp=17.+iS.w*13.;q.x+=uE.w*sp;q.y+=sin(uE.w*(1.3+iS.w)+iS.x*40.)*.35;q.z+=sin(uE.w*.7+iS.w*30.)*.8;vec3 p=mod(q-uE.xyz+L*.5,L)-L*.5;p.y+=.6;
 float d=length(p);vec3 f=normalize(vec3(1.,-.05+.10*sin(iS.w*50.),.10*sin(iS.x*70.)));vec3 s=normalize(cross(f,p+vec3(.0001)));float len=(.55+iS.w*1.5)*uK.y;p+=f*position.x*len+s*position.y*(.012+.028*iS.y)*max(1.,d*.16);
 vU=position.xy;vA=smoothstep(.9,2.6,d)*smoothstep(15.,8.,d)*uK.x*(.35+.65*fract(iS.w*7.3));gl_Position=viewProjection*vec4(p+uE.xyz,1.);}`
-Effect.ShadersStore.galeFragmentShader = `precision highp float;varying vec2 vU;varying float vA;uniform vec3 uC;void main(){float a=(1.-4.*vU.y*vU.y)*smoothstep(0.,.35,vU.x)*smoothstep(1.,.8,vU.x);gl_FragColor=vec4(uC,a*vA);}`
+Effect.ShadersStore.galeFragmentShader = `precision highp float;varying vec2 vU;varying float vA;uniform vec3 uC;${TONE_GLSL}void main(){float a=(1.-4.*vU.y*vU.y)*smoothstep(0.,.35,vU.x)*smoothstep(1.,.8,vU.x);gl_FragColor=vec4(tone(uC),a*vA);}`
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), N = 280
 interface Bit { root: TransformNode; m: Mesh[]; v: Vector3; w: Vector3; r: number; t: number }
@@ -26,14 +27,16 @@ export class Gale {
   private sand!: Mesh; private mat!: ShaderMaterial; private t = Math.random() * 9; private gt = 1; private ga = 9; private bt = 1; private lt = 5; private pt = 0; private flash = 0; private made = false
   constructor(private g: Game) {}
   get force() { return this.k * (.42 + .58 * this.gust) }
+  /** 給暖機用 */
+  parts(): [ShaderMaterial, Mesh] { this.make(); return [this.mat, this.sand] }
   /** 風暴快來時（過場中）先把東西做好，真的颳起來才不會頓 */
   make() {
     if (this.made) return; this.made = true; const s = this.g.w.scene, m = this.sand = new Mesh('gale', s), vd = new VertexData(); vd.positions = [0, -.5, 0, 1, -.5, 0, 1, .5, 0, 0, .5, 0]; vd.indices = [0, 1, 2, 0, 2, 3]; vd.applyToMesh(m)
     m.setVerticesBuffer(new VertexBuffer(s.getEngine(), Float32Array.from({ length: N * 4 }, () => Math.random()), 'iS', false, false, 4, true)); m.forcedInstanceCount = N; m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.alphaIndex = 60; (m as any).noShadow = true
-    const a = this.mat = new ShaderMaterial('gale', s, 'gale', { attributes: ['position', 'iS'], uniforms: ['viewProjection', 'uE', 'uK', 'uC'], needAlphaBlending: true }); a.backFaceCulling = false; a.disableDepthWrite = true; m.material = a; m.setEnabled(false)
+    const a = this.mat = toned(new ShaderMaterial('gale', s, 'gale', { attributes: ['position', 'iS'], uniforms: ['viewProjection', 'uE', 'uK', 'uC', ...TONE_U], needAlphaBlending: true })); a.backFaceCulling = false; a.disableDepthWrite = true; m.material = a; m.setEnabled(false)
     // 被吹走的：皺掉的隔熱金箔、空桶子、箱蓋、碎板
     const fn = tex(s, 'foil_n.webp', 1, true); fn.level = 1.4; const my = mat(s, 'mylar', { color: [.95, .93, .90], nrm: fn, rough: .34, metal: .55, dust: 0, low: 0 }), tp = mat(s, 'tarp', { color: [.80, .78, .72], nrm: fn, rough: .85, metal: 0, dust: .1, low: 0 }); my.backFaceCulling = tp.backFaceCulling = false
-    const add = (r: number, f: (o: Geo, p: Geo) => void, top = my) => { const root = new TransformNode('bit', s), A = new Geo(), B = new Geo(); f(A, B); const L = [A.mesh('bit', s, top, false), B.mesh('bit', s, M.white, false)].filter(x => x.getTotalVertices() > 0); for (const x of L) { x.parent = root; x.isPickable = false } root.rotation.set(1, 2, 0); root.setEnabled(false); this.bits.push({ root, m: L, v: new Vector3(), w: new Vector3(), r, t: -1 }) }
+    const add = (r: number, f: (o: Geo, p: Geo) => void, top = my) => { const root = new TransformNode('bit', s), A = new Geo(), B = new Geo(); f(A, B); const L = ([[A, top], [B, M.white]] as const).filter(([o]) => o.p.length).map(([o, t]) => o.mesh('bit', s, t, false)); for (const x of L) { x.parent = root; x.isPickable = false } root.rotation.set(1, 2, 0); root.setEnabled(false); this.bits.push({ root, m: L, v: new Vector3(), w: new Vector3(), r, t: -1 }) }
     // 布和隔熱箔：捲起來、皺掉、邊緣不整齊
     const foil = (o: Geo, w: number, sd: number) => { const P = (i: number, j: number) => { const u = i / 9 - .5, v = j / 7 - .5, e = 1 + .16 * Math.sin(i * 2.1 + j * 1.3 + sd), a = u * 2.5 + v * .7, R = .40 + .10 * Math.sin(v * 5 + sd), k = .055 * Math.sin(i * 2.7 + sd) * Math.cos(j * 2.3); return new Vector3(Math.sin(a) * (R + k) * w * e, (Math.cos(a) * (R + k) - .30) * w, v * .82 * w * e) }
       o.grid(9, 7, (i, j) => { const n = Vector3.Cross(P(i, j + .05).subtract(P(i, j)), P(i + .05, j).subtract(P(i, j))).normalize(); return o.v(P(i, j), n, i * .16, j * .16) }) }

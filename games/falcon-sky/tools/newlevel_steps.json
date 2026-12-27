@@ -1,0 +1,46 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    ["js", "(async()=>{const G=window.__game,waitFor=async test=>{for(let i=0;i<600;i++){if(test())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待遊戲狀態逾時')};await waitFor(()=>G.ready&&!G.hud.cover);G.set({mission:12,stage:12,done:true,pts:30,stars:Array(12).fill(7),fe:15,cnt:{south:0},tips:G.save.tips|256});await G.stage.more();G.start(12);await waitFor(()=>G.sim.mi===12&&G.sim.phase==='fly');G.turbo(0);G.step(.2);G.sim.review();G.manual(false);return [G.sim.mission.name,G.sim.step,G.sim.teach]})()"],
+    ["wait", 2600],
+    ["shot", "河谷轉向"],
+
+    ["js", "(async()=>{const G=window.__game;await G.bot();G.step(60,1/60,s=>s.chasing&&s.stepT>.4);G.manual(false);return [G.sim.step,G.sim.cur.id]})()"],
+    ["wait", 2400],
+    ["shot", "樹冠追逐"],
+
+    ["js", "(()=>{const G=window.__game;G.step(240,1/60,s=>s.cur.id==='lift'&&s.stepT>.5&&s.held);G.manual(false);return [G.sim.step,G.sim.cur.id]})()"],
+    ["wait", 2400],
+    ["shot", "帶幼鳥爬高"],
+
+    ["js", "(()=>{const G=window.__game;G.step(120,1/60,s=>s.cur.id==='drop'&&s.held);G.sim.review();G.manual(false);return [G.sim.step,G.sim.cur.id,G.sim.teach]})()"],
+    ["wait", 2400],
+    ["shot", "放手示範"],
+
+    ["js", "(()=>{const G=window.__game;G.step(30,1/60,s=>s.cur.id==='watch'&&s.kids.target&&s.stepT>.15);G.manual(false);return [G.sim.step,G.sim.cur.id]})()"],
+    ["wait", 2400],
+    ["shot", "幼鳥接食"],
+
+    ["js", "(()=>{const G=window.__game;G.step(240,1/60,s=>s.cur.id==='dive'&&s.flock.k.id==='duck'&&s.stepT>.1);G.manual(false);return [G.sim.step,G.sim.cur.id,G.sim.flock.k.id]})()"],
+    ["wait", 2400],
+    ["shot", "瞄準鴨群"],
+
+    ["js", "(()=>{const G=window.__game;G.step(240,1/60,s=>s.step===8&&s.cur.id==='pick'&&s.fallen&&s.stepT>.2);G.manual(false);return [G.sim.step,G.sim.cur.id]})()"],
+    ["wait", 2400],
+    ["shot", "接住獵物"],
+
+    ["js", "(()=>{const G=window.__game;G.step(180,1/60,s=>s.cur.id==='home'&&s.held&&s.falcon.pos.distanceTo(s.nest)<220);G.manual(false);return [G.sim.step,G.sim.cur.id,G.sim.phase]})()"],
+    ["wait", 2400],
+    ["shot", "攜獵返巢"],
+
+    ["js", "(async()=>{const G=window.__game;G.step(120,1/60,s=>s.phase==='nest');await G.bot(false);G.turbo(1);G.manual(false);for(let i=0;i<400;i++){if(G.sim.phase==='result')return [G.sim.phase,G.sim.res.score];await new Promise(r=>setTimeout(r,50))}throw Error('未進入結算 '+G.sim.phase)})()"],
+    ["wait", 2500],
+    ["shot", "全家到齊"]
+  ]
+}

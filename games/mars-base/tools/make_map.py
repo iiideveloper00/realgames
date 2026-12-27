@@ -6,7 +6,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, zoom, map_coordinates
 R = Path(__file__).resolve().parent.parent; M = json.loads((R / "public/data/terrain.json").read_text()); N = 2048; K = N / M["size"]; rng = np.random.default_rng(7)
-H = np.fromfile(R / "public/data/height.bin", "<u2").reshape(M["n"], M["n"]).astype(np.float32) / 65535 * (M["hi"] - M["lo"]) + M["lo"]
+_n = M["n"]; _u = np.fromfile(R / "public/data/height1.bin", "u1").astype(np.int64); _N = _n * _n   # 二維差分、高低位元組分開放：兩個方向各加回去一次
+H = (np.cumsum(np.cumsum((_u[:_N] + _u[_N:] * 256).reshape(_n, _n), axis=1), axis=0) & 65535).astype(np.float32) / 65535 * (M["hi"] - M["lo"]) + M["lo"]
 g = np.linspace(0, M["n"] - 1, N, dtype=np.float32); H = map_coordinates(H, np.meshgrid(g, g, indexing="ij"), order=3)      # 第 0 列是南邊
 S = np.asarray(Image.open(R / "public/tex/terrain_s.webp").convert("RGB").resize((N, N), Image.BICUBIC)).astype(np.float32) / 255; bed, sand, ice = S[..., 0], S[..., 1], S[..., 2]
 def noise(s, o=4):

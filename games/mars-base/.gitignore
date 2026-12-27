@@ -11,3 +11,5 @@ art/music/*.wav
 art/music/tmp_*
 art/voice/**/*.wav
 .cache
+.phone
+tutorial/out/

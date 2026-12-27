@@ -45,10 +45,20 @@ export class Trail {
     this.update(r, 0, 0, 0)
     this.clear()
   }
-  stamp(x: number, z: number, yaw: number, r: number, type: Print, depth: number, aspect = 1) {
+  private route = new Set<number>()
+  clearRoute() {
+    if (!this.route.size) return
+    for (const i of this.route) this.data[i * F + 5] = 0
+    this.route.clear()
+    this.late = this.n
+    this.center.set(1e9, 1e9) // 已蓋到貼圖的也要撤回，下一格重畫其餘動物的腳印。
+  }
+  stamp(x: number, z: number, yaw: number, r: number, type: Print, depth: number, aspect = 1, route = false) {
+    if (route) this.route.add(this.head)
+    else if (this.route.size) this.route.delete(this.head)
     const o = this.head * F; const D = this.data; D[o] = x; D[o + 1] = z; D[o + 2] = yaw; D[o + 3] = r; D[o + 4] = type; D[o + 5] = depth; D[o + 6] = U.uTime.value; D[o + 7] = aspect; this.late = Math.min(MAX, this.late + 1); if (this.np < 128) this.pending[this.np++] = this.head; this.head = (this.head + 1) % MAX; this.n = Math.min(MAX, this.n + 1)
   }
-  clear() { this.n = this.head = this.late = this.np = 0; this.center.set(1e9, 1e9) }
+  clear() { this.route.clear(); this.n = this.head = this.late = this.np = 0; this.center.set(1e9, 1e9) }
   update(r: THREE.WebGLRenderer, fx: number, fz: number, storm: number) {
     const now = U.uTime.value; this.life.value = 1500 - storm * 1390; const snap = 8, cx = Math.round(fx / snap) * snap, cz = Math.round(fz / snap) * snap
     const moved = cx !== this.center.x || cz !== this.center.y; const old = r.getRenderTarget(), ac = r.autoClear

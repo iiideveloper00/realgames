@@ -1,6 +1,8 @@
 // 各種面板。原則：圖示、數字和星星說得清楚的，就不寫字。
+import { VP } from './view'
+import { clearPin } from './touch'
 import { icon, stars } from './icons'
-import { $, Hud, ic } from './hud'
+import { $, brief, Hud, ic } from './hud'
 import { LOADS, Sim, SysId, cap, outTemp } from '../base/sim'
 import { SITES } from '../base/props'
 import { PAD, PIT } from '../world/route'
@@ -10,55 +12,82 @@ import { PROJ, Proj } from '../game/growth'
 
 const on = (r: ParentNode, s: string, f: (e: HTMLElement) => void) => r.querySelectorAll<HTMLElement>(s).forEach(e => { e.onclick = () => f(e) })
 const rb = (id: string, i: string, t: string, c = 'sub') => `<button class="go ${c} rb" id="${id}" aria-label="${t}">${icon(i, 26)}</button>`, X = (id = 'pc') => `<button class="cx" id="${id}" aria-label="關閉">${icon('x', 26)}</button>`
-export function title(h: Hud, has: boolean, go: (fresh: boolean) => void, day: { d: Day; stars?: number; open: () => void } | null = null, set: () => void = () => {}) {
+export function title(h: Hud, has: boolean, go: (fresh: boolean) => void, day: { d: Day; stars?: number; open: () => void } | null = null, set: () => void = () => {}, land = '') {
   const t = document.createElement('div'); t.id = 'title'; t.style.pointerEvents = 'auto'
-  t.innerHTML = `<h1>火星基地</h1><div class="row"><button class="go" data-g="${has ? 0 : 1}">${has ? '繼續' : '開始'}</button>${has ? `<button class="go sub" data-g="1" aria-label="重新開始">${icon('turn', 24)}</button>` : ''}</div>${day ? `<button class="today" id="td" aria-label="今天的火星日：${TYPES[day.d.type].n}">${icon(TYPES[day.d.type].i, 40)}<b>${TYPES[day.d.type].n}${stars(day.stars ?? 0, 3, 17)}</b>${icon(WX[day.d.wx].i, 24)}</button>` : ''}<button class="ib gr" id="ts" aria-label="設定">${icon('gear', 28)}</button>`
-  $('#over').append(t); on(t, '.go', e => { if (e.dataset.g === '1' && has && e.dataset.sure !== '1') { e.dataset.sure = '1'; e.textContent = '從頭來？'; return } t.remove(); go(e.dataset.g === '1') }); on(t, '#td', () => day!.open()); on(t, '#ts', set)
+  const main = has ? land ? `<button class="go land" data-g="0" aria-label="前往${land}"><i style="background-image:linear-gradient(90deg,rgba(24,9,3,.78),rgba(24,9,3,.12)),url(./tex/map2.webp)"></i><b>${land}</b>${icon('go', 26)}</button>` : '<button class="go" data-g="0">繼續</button>' : '<button class="go" data-g="1">開始</button>'
+  t.innerHTML = `<h1>火星基地</h1><div class="row">${main}${has ? `<button class="hb" id="t0" aria-label="重新開始（按住）"><svg class="rg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/></svg>${icon('turn', 26)}</button>` : ''}</div>${day ? `<button class="today" id="td" aria-label="今天的火星日：${TYPES[day.d.type].n}">${icon(TYPES[day.d.type].i, 40)}<b>${TYPES[day.d.type].n}${stars(day.stars ?? 0, 3, 17)}</b>${icon(WX[day.d.wx].i, 24)}</button>` : ''}<button class="ib gr" id="ts" aria-label="設定">${icon('gear', 28)}</button>`
+  $('#over').append(t); on(t, '[data-g]', () => { t.remove(); go(!has) }); press(t, '#t0', () => { t.remove(); go(true) }); on(t, '#td', () => day!.open()); on(t, '#ts', set)
 }
+const holds = new Set<() => void>()
+/** 切到背景、外層選單蓋上來：按到一半的都算放開 */
+export const letGo = () => { for (const f of [...holds]) f() }
 /** 按住 0.6 秒才算：外圈轉滿就執行，提早放開就退回去。鍵盤按 Enter 直接算 */
 const press = (r: ParentNode, s: string, f: () => void) => r.querySelectorAll<HTMLElement>(s).forEach(e => {
-  let t = 0; const off = () => { clearTimeout(t); t = 0; e.classList.remove('dn') }; e.addEventListener('pointerdown', v => { v.preventDefault(); try { e.setPointerCapture(v.pointerId) } catch { /* 手指已經離開 */ } off(); e.classList.add('dn'); t = window.setTimeout(() => { off(); f() }, 600) })
+  let t = 0; const off = () => { clearTimeout(t); t = 0; holds.delete(off); e.classList.remove('dn') }; e.addEventListener('pointerdown', v => { v.preventDefault(); try { e.setPointerCapture(v.pointerId) } catch { /* 手指已經離開 */ } off(); holds.add(off); e.classList.add('dn'); t = window.setTimeout(() => { off(); if (e.isConnected && !document.hidden) f() }, 600) }); e.addEventListener('pointerup', () => { if (!t || e.querySelector('.how')) return; off(); const h = document.createElement('i'); h.className = 'how'; h.innerHTML = icon('tap', 46); e.append(h); e.classList.add('demo'); setTimeout(() => { h.remove(); e.classList.remove('demo') }, 1300) } /* 點一下就放開：示範要按住 */)
   for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) e.addEventListener(k, off); e.onkeydown = k => { if (k.key === 'Enter') f() }
 })
 export interface VolO { vol: number; mus: number; voc: number; sound: (v: number, m: number, c: number) => void; click: () => void }
-export interface PauseO extends VolO { day: boolean; resume: () => void; rescue: () => void; retry: () => void; quit: () => void }
+export interface PauseO extends VolO { day: boolean; resume: () => void; help: () => void; rescue: () => void; retry: () => void; quit: () => void }
 const vols = (o: VolO) => ([['vol', 'sound', '音效'], ['mus', 'music', '配樂'], ...(o.voc >= 0 ? [['voc', 'mic', '語音']] : [])] as [string, string, string][]).map(([k, i, n]) => `<label class="vol">${icon(i, 28)}<input type="range" min="0" max="10" step="1" data-k="${k}" aria-label="${n}音量" value="${Math.round((o as any)[k] * 10)}"></label>`).join('')
 const volOn = (el: HTMLElement, o: VolO) => el.querySelectorAll<HTMLInputElement>('.vol input').forEach(e => { e.oninput = () => { (o as any)[e.dataset.k!] = Number(e.value) / 10; o.sound(o.vol, o.mus, Math.max(0, o.voc)) }; e.onchange = () => o.click() })
 export function pause(h: Hud, o: PauseO) {
   const hb = (id: string, i: string, t: string) => `<button class="hb" id="${id}" aria-label="${t}（按住）"><svg class="rg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/></svg>${icon(i, 26)}</button>`
-  h.sheet(`<div class="pzl">${hb('px', 'exit', o.day ? '離開任務' : '回到標題')}${hb('pt', 'turn', '這一步重來')}${hb('ph', 'home', '送我回基地')}</div><div class="pzv">${vols(o)}</div><button class="pzr" id="pr" aria-label="繼續"><span>${icon('go', 64)}</span></button>`, (el, close) => {
-    volOn(el, o); on(el, '#pr', () => { o.click(); close(); o.resume() }); press(el, '#pt', () => { close(); o.retry() }); press(el, '#ph', () => { close(); o.rescue() }); press(el, '#px', () => { close(); o.quit() })
+  h.sheet(`<div class="pzl">${hb('px', 'exit', o.day ? '離開任務' : '回到標題')}${hb('pt', 'turn', '這一步重來')}${hb('ph', 'home', '送我回基地')}<button class="hb tip" id="pq" aria-label="重看操作">?</button></div><div class="pzv">${vols(o)}</div><button class="pzr" id="pr" aria-label="繼續"><span>${icon('go', 64)}</span></button>`, (el, close) => {
+    volOn(el, o); on(el, '#pr', () => { o.click(); close(); o.resume() }); on(el, '#pq', () => { o.click(); close(); o.help() }); press(el, '#pt', () => { close(); o.retry() }); press(el, '#ph', () => { close(); o.rescue() }); press(el, '#px', () => { close(); o.quit() })
   }, 'pzw')
 }
 /** 首頁的設定：三段畫質（條狀圖示）和音量 */
-export function settings(h: Hud, o: VolO & { q: number; quality: (i: number) => void }) {
+export function settings(h: Hud, o: VolO & { q: number; quality: (i: number) => void; eco: boolean; setEco: (on: boolean) => void }) {
+  const save = `<svg viewBox="0 0 64 32" width="64" height="34" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="5" width="42" height="22" rx="5"/><path d="M55.500 12.500v7"/><path d="M21 21c0-6.500 5-11 17-11 0 8-4.500 13-11 13-3.500 0-6-1-6-2zM19 24.500c3-5 7-7.500 12-9"/></svg>`
   const bars = (n: number) => `<svg viewBox="0 0 48 32" width="60" height="40" aria-hidden="true">${[0, 1, 2].map(i => `<rect x="${5 + i * 14}" y="${21 - i * 8}" width="10" height="${8 + i * 8}" rx="2.500" fill="currentColor" opacity="${i <= n ? 1 : .2}"/>`).join('')}</svg>`
-  h.sheet(`<div class="row qs">${['省電', '標準', '精緻'].map((n, i) => `<button class="go sub" data-q="${i}" aria-label="畫質：${n}">${bars(i)}</button>`).join('')}</div>${vols(o)}${X('sx')}`, (el, close) => {
-    const mark = () => el.querySelectorAll<HTMLElement>('.qs button').forEach(b => { b.classList.toggle('sel', Number(b.dataset.q) === o.q); b.setAttribute('aria-pressed', String(Number(b.dataset.q) === o.q)) }); mark(); on(el, '.qs button', e => { o.click(); o.q = Number(e.dataset.q); o.quality(o.q); mark() }); volOn(el, o); on(el, '#sx', () => { o.click(); close() })
+  h.sheet(`<div class="row qs">${['省電', '標準', '精緻'].map((n, i) => `<button class="go sub" data-q="${i}" aria-label="畫質：${n}">${bars(i)}</button>`).join('')}<button class="go sub" id="sv" aria-label="省電模式">${save}</button></div>${vols(o)}${X('sx')}`, (el, close) => {
+    const eb = el.querySelector<HTMLElement>('#sv')!, em = () => { eb.classList.toggle('sel', o.eco); eb.setAttribute('aria-pressed', String(o.eco)) }; em(); on(el, '#sv', () => { o.click(); o.setEco(o.eco = !o.eco); em() })
+    const mark = () => el.querySelectorAll<HTMLElement>('.qs button[data-q]').forEach(b => { b.classList.toggle('sel', Number(b.dataset.q) === o.q); b.setAttribute('aria-pressed', String(Number(b.dataset.q) === o.q)) }); mark(); on(el, '.qs button[data-q]', e => { o.click(); o.q = Number(e.dataset.q); o.quality(o.q); mark() }); volOn(el, o); on(el, '#sx', () => { o.click(); close() })
   })
 }
 /** 地圖：滿版，打開時從全景拉近到「你」和目標；一指拖、兩指縮放，點圖釘就會帶路過去 */
-export function map(h: Hud, o: { me: [number, number, number]; rover: [number, number] | null; goal: [number, number] | null; goalI: string; wp: boolean; box?: number[] | null; pit?: boolean; pad?: boolean; sci: string[]; sol: number; hour: number; go: ((x: number, z: number, i: string) => void) | null; close: () => void }) {
-  type Pin = [number, number, string, string]; const me = o.me, L: Pin[] = []; if (o.goal) L.push([o.goal[0], o.goal[1], o.goalI, 'goal']); L.push([0, 0, 'home', '']); if (o.rover) L.push([o.rover[0], o.rover[1], 'wheel', '']); if (o.box) L.push([o.box[0], o.box[1], 'box', '']); if (o.pit) L.push([PIT[0], PIT[1], 'rope', '']); if (o.pad) L.push([PAD[0], PAD[1], 'jet', '']); for (const s of SITES) L.push([s.x, s.z, o.sci.includes(s.id) ? 'check' : 'scan', o.sci.includes(s.id) ? 'ok' : 'q'])
+export function map(h: Hud, o: { me: [number, number, number]; rover: [number, number] | null; goal: [number, number] | null; goalI: string; wp: boolean; box?: number[] | null; pit?: boolean; pad?: boolean; land?: [number, number, string][] | null; sci: string[]; sol: number; hour: number; learn: (() => void) | null; go: ((x: number, z: number, i: string) => void) | null; close: () => void }) {
+  type Pin = [number, number, string, string]; const me = o.me, L: Pin[] = []; if (o.goal) L.push([o.goal[0], o.goal[1], o.goalI, 'goal']); if (!o.land) L.push([0, 0, 'home', '']); if (o.rover) L.push([o.rover[0], o.rover[1], 'wheel', '']); if (o.land) for (const [x, z, i] of o.land) L.push([x, z, i, '']); else { if (o.box) L.push([o.box[0], o.box[1], 'box', '']); if (o.pit) L.push([PIT[0], PIT[1], 'rope', '']); if (o.pad) L.push([PAD[0], PAD[1], 'jet', '']); for (const s of SITES) L.push([s.x, s.z, o.sci.includes(s.id) ? 'check' : 'scan', o.sci.includes(s.id) ? 'ok' : 'q']) }
   const P = (x: number, z: number) => `left:${((x + 512) / 1024 * 100).toFixed(2)}%;top:${((512 - z) / 1024 * 100).toFixed(2)}%`, dist = o.goal ? Math.hypot(o.goal[0] - me[0], o.goal[1] - me[1]) : 0
-  h.sheet(`<div id="mapv" style="background-image:url(./tex/map.webp)">${L.map(([x, z, i, c], n) => `<button class="pn ${c}" data-n="${n}" style="${P(x, z)}">${icon(i, c === 'goal' ? 30 : 24)}${c === 'goal' && dist > 20 ? `<b>${Math.round(dist)}</b>` : ''}</button>`).reverse().join('')}<span class="me" style="${P(me[0], me[1])}"><i style="transform:rotate(${me[2] * 57.3}deg)"></i>${icon('astro', 34)}</span></div>
-<div class="side"><span>${ic('sun', o.sol)}</span><span>${ic('clock', `${Math.floor(o.hour).toString().padStart(2, '0')}:${Math.floor(o.hour % 1 * 60).toString().padStart(2, '0')}`)}</span><span>${ic('scan', `${o.sci.length}/${SITES.length}`)}</span></div>${X('mc')}`, (el, close) => {
-    const v = $('#mapv', el), W = innerWidth, H = innerHeight, lo = Math.max(W, H), hi = lo * 4.2; let S = lo, cx = 0, cz = 0, moved = 0, pinch = 0; const pt = new Map<number, [number, number]>()
+  h.sheet(`<div id="mapv" style="background-image:url(./tex/${o.land ? 'map2' : 'map'}.webp)">${L.map(([x, z, i, c], n) => `<button class="pn ${c}" data-n="${n}" style="${P(x, z)}">${icon(i, c === 'goal' ? 30 : 24)}${c === 'goal' && dist > 20 ? `<b>${Math.round(dist)}</b>` : ''}</button>`).reverse().join('')}<span class="me" style="${P(me[0], me[1])}"><i style="transform:rotate(${me[2] * 57.3}deg)"></i>${icon('astro', 34)}</span></div>
+<div class="side"><span>${ic('sun', o.sol)}</span><span>${ic('clock', `${Math.floor(o.hour).toString().padStart(2, '0')}:${Math.floor(o.hour % 1 * 60).toString().padStart(2, '0')}`)}</span>${o.land ? '' : `<span>${ic('scan', `${o.sci.length}/${SITES.length}`)}</span>`}</div>${X('mc')}`, (el, close) => {
+    // 第一次打開：手指先示範拖，再示範兩指張開；都做過才不再出現，也不會自己關掉
+    if (o.learn) el.dataset.stay = '1'; const show = (n: number) => { el.querySelectorAll('.mh').forEach(x => x.remove()); for (let i = 0; i < n; i++) { const h = document.createElement('i'); h.className = 'mh'; h.innerHTML = icon('tap', 62); el.append(h); const s = n < 2 ? 0 : i ? 1 : -1; h.animate(n < 2 ? [{ transform: 'translate(-60px,20px)', opacity: 0 }, { transform: 'translate(-60px,20px)', opacity: 1, offset: .15 }, { transform: 'translate(70px,-24px)', opacity: 1, offset: .75 }, { transform: 'translate(70px,-24px)', opacity: 0 }] : [{ transform: `translate(${s * 22}px,0)`, opacity: 0 }, { transform: `translate(${s * 22}px,0)`, opacity: 1, offset: .15 }, { transform: `translate(${s * 110}px,0)`, opacity: 1, offset: .75 }, { transform: `translate(${s * 110}px,0)`, opacity: 0 }], { duration: 1700, iterations: Infinity }) } }; let stage = o.learn ? 1 : 0; if (stage) show(1); let run_ = 0, sx = 0, sy = 0; const did = (k: number, d: number) => { if (stage !== k || (run_ += d) < 70) return; run_ = 0; if (stage === 1) { stage = 2; show(2) } else { stage = 0; show(0); o.learn!() } }
+    const v = $('#mapv', el), W = innerWidth, H = innerHeight, lo = Math.max(W, H), hi = lo * 4.2; let S = lo, cx = 0, cz = 0, moved = 0, multi = false, /** 第二根手指放下時，兩指離多遠 */ wide = 0; const pt = new Map<number, [number, number]>()
     const put = () => {   // 圖不會拖出畫面；太靠近的圖釘只留比較重要的，目標離自己太近就往外推一點，不會疊在一起
-      S = Math.max(lo, Math.min(hi, S)); const k = S / 1024, mx = 512 - W / 2 / k, mz = 512 - H / 2 / k; cx = Math.max(-mx, Math.min(mx, cx)); cz = Math.max(-mz, Math.min(mz, cz)); v.style.width = v.style.height = S + 'px'; v.style.left = W / 2 - (cx + 512) * k + 'px'; v.style.top = H / 2 - (512 - cz) * k + 'px'; if (o.goal) { const dx = (o.goal[0] - me[0]) * k, dy = (me[1] - o.goal[1]) * k, q = Math.hypot(dx, dy) || 1, m = Math.max(0, 66 - q) / q; $('[data-n="0"]', el).style.translate = `${(dx * m).toFixed(1)}px ${(dy * m).toFixed(1)}px` }
-      const kept: [number, number][] = [[me[0], me[1]]]; L.forEach(([x, z, , c], n) => { const near = kept.some(q => Math.hypot(q[0] - x, q[1] - z) * k < 40), hide = near && c !== 'goal'; if (!hide) kept.push([x, z]); $(`[data-n="${n}"]`, el).classList.toggle('no', hide) })
+      S = Math.max(lo, Math.min(hi, S)); const k = S / 1024, mx = 512 - W / 2 / k, mz = 512 - H / 2 / k; cx = Math.max(-mx, Math.min(mx, cx)); cz = Math.max(-mz, Math.min(mz, cz)); v.style.width = v.style.height = S + 'px'; v.style.left = W / 2 - (cx + 512) * k + 'px'; v.style.top = H / 2 - (512 - cz) * k + 'px'; let gx = 0, gy = 0; if (o.goal) { const dx = (o.goal[0] - me[0]) * k, dy = (me[1] - o.goal[1]) * k, q = Math.max(Math.abs(dx), Math.abs(dy)), m = q ? Math.max(0, 66 - q) / q : 0; gx = dx * m; gy = q ? dy * m : -66; $('[data-n="0"]', el).style.translate = `${gx.toFixed(1)}px ${gy.toFixed(1)}px` }
+      const ox = W / 2 - cx * k, oy = H / 2 + cz * k, kept: number[][] = [[ox + me[0] * k, oy - me[1] * k, 28]]; L.forEach(([x, z, , c], n) => { const G = c === 'goal', X = ox + x * k + (G ? gx : 0), Y = oy - z * k + (G ? gy : 0), R = G ? 29 : 28, hide = !clearPin(X, Y, R, kept, VP); if (!hide) kept.push([X, Y, R]); $(`[data-n="${n}"]`, el).classList.toggle('no', hide) })
     }
     const zoom = (f: number, x: number, y: number) => { const k = S / 1024, wx = cx + (x - W / 2) / k, wz = cz - (y - H / 2) / k; S = Math.max(lo, Math.min(hi, S * f)); const q = S / 1024; cx = wx - (x - W / 2) / q; cz = wz + (y - H / 2) / q; put() }
     cx = me[0]; cz = me[1]; put(); requestAnimationFrame(() => { v.classList.add('ease'); if (o.goal) { cx = (me[0] + o.goal[0]) / 2; cz = (me[1] + o.goal[1]) / 2 } S = 1024 * (dist ? Math.min(W * .42, H * .5) / Math.max(30, dist) : 1.8); S = Math.max(lo * 1.25, Math.min(lo * 3.2, S)); put() })
-    el.addEventListener('pointerdown', e => { if (pt.size === 0) moved = 0; pt.set(e.pointerId, [e.clientX, e.clientY]) })
-    el.addEventListener('pointermove', e => { const a = pt.get(e.pointerId); if (!a) return; const b: [number, number] = [e.clientX, e.clientY]; if (pt.size === 1) { moved += Math.hypot(b[0] - a[0], b[1] - a[1]); if (moved > 8) { v.classList.remove('ease'); cx -= (b[0] - a[0]) / S * 1024; cz += (b[1] - a[1]) / S * 1024; put() } } else { const c = [...pt.entries()].find(q => q[0] !== e.pointerId)![1], f = Math.hypot(b[0] - c[0], b[1] - c[1]) / Math.max(20, Math.hypot(a[0] - c[0], a[1] - c[1])); moved = 99; pinch = performance.now(); v.classList.remove('ease'); zoom(f, (b[0] + c[0]) / 2, (b[1] + c[1]) / 2) } pt.set(e.pointerId, b) })
-    for (const k of ['pointerup', 'pointercancel', 'pointerleave'] as const) el.addEventListener(k, e => pt.delete((e as PointerEvent).pointerId)); el.addEventListener('wheel', e => { e.preventDefault(); v.classList.remove('ease'); zoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY) }, { passive: false })
-    on(el, '#mc', () => { close(); o.close() }); on(el, '.pn', e => { if (!o.go || moved > 8 || performance.now() - pinch < 350) return; const [x, z, i, c] = L[Number(e.dataset.n)]; h.click(); close(); o.close(); if (c !== 'goal') o.go(x, z, i); else if (o.wp) o.go(0, 0, '') })
+    el.addEventListener('pointerdown', e => { if (pt.size === 0) { multi = false; moved = 0; sx = e.clientX; sy = e.clientY } run_ = 0; pt.set(e.pointerId, [e.clientX, e.clientY]); if (pt.size === 2) { multi = true; const [a, b] = [...pt.values()]; wide = Math.hypot(a[0] - b[0], a[1] - b[1]) } })
+    el.addEventListener('pointermove', e => { const a = pt.get(e.pointerId); if (!a) return; const b: [number, number] = [e.clientX, e.clientY]; if (pt.size === 1) { if (Math.hypot(b[0] - sx, b[1] - sy) >= 70) did(1, 70); moved += Math.hypot(b[0] - a[0], b[1] - a[1]); if (moved > 8) { v.classList.remove('ease'); cx -= (b[0] - a[0]) / S * 1024; cz += (b[1] - a[1]) / S * 1024; put() } } else if (pt.size === 2) { const c = [...pt.entries()].find(q => q[0] !== e.pointerId)![1], f = Math.hypot(b[0] - c[0], b[1] - c[1]) / Math.max(20, Math.hypot(a[0] - c[0], a[1] - c[1])); if (Math.abs(Math.hypot(b[0] - c[0], b[1] - c[1]) - wide) > 60) did(2, 70) /* 和剛放下時比，兩指距離真的有變才算縮放，一起滑不算 */; v.classList.remove('ease'); zoom(f, (b[0] + c[0]) / 2, (b[1] + c[1]) / 2) } pt.set(e.pointerId, b) })
+    for (const k of ['pointerup', 'pointercancel', 'pointerleave'] as const) el.addEventListener(k, e => {
+      if (!pt.delete((e as PointerEvent).pointerId) || !pt.size) return
+      const [a, b] = [...pt.values()]
+      if (b) wide = Math.hypot(a[0] - b[0], a[1] - b[1])
+      else { [sx, sy] = a; moved = run_ = 0 }
+    })
+    el.addEventListener('wheel', e => { e.preventDefault(); v.classList.remove('ease'); did(2, 24); zoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY) }, { passive: false })
+    on(el, '#mc', () => { close(); o.close() }); on(el, '.pn', e => { if (!o.go || moved > 8 || multi) return; const [x, z, i, c] = L[Number(e.dataset.n)]; h.click(); close(); o.close(); if (c !== 'goal') o.go(x, z, i); else if (o.wp) o.go(0, 0, '') })
   }, 'mapw')
 }
-export interface Opt { i: string; t: string; d?: string; off?: boolean; s?: number; b?: [string, number][]; sel?: boolean }
-export function pick(h: Hud, head: string, opts: Opt[], cb: (i: number) => void, cancel?: () => void, more?: { i: string; t: string; cb: () => void }) {
-  h.sheet(`${cancel ? X() : ''}${head ? `<h2>${head}</h2>` : ''}<div class="pick">${opts.map((o, i) => `<button data-i="${i}" class="${o.sel ? 'sel' : ''}" ${o.off ? 'disabled' : ''}>${icon(o.i, 44)}<b>${o.t}</b>${o.d ? `<small>${o.d}</small>` : ''}${o.b ? o.b.map(([n, k]) => `<em class="pb">${icon(n, 16)}<u><i style="width:${k * 100}%"></i></u></em>`).join('') : ''}${o.s !== undefined ? stars(o.s, 3, 20) : ''}</button>`).join('')}</div>${more ? `<div class="row"><button class="go sub" id="pm" aria-label="${more.t}">${icon(more.i, 24)}${more.t}</button></div>` : ''}`, (el, close) => { on(el, '#pm', () => { close(); more!.cb() }); on(el, '.pick button', e => { close(); cb(Number(e.dataset.i)) }); on(el, '#pc', () => { close(); cancel?.() }) }, 'sheet pk')
+export interface Opt { demo?: boolean; i: string; t: string; d?: string; off?: boolean; s?: number; b?: [string, number][]; sel?: boolean }
+export function pick(h: Hud, head: string, opts: Opt[], cb: (i: number) => void, cancel?: () => void, more?: { i: string; t: string; cb: () => void }, stay = false) {
+  h.sheet(`${cancel ? X() : ''}${head ? `<h2>${head}</h2>` : ''}<div class="pick">${opts.map((o, i) => `<button data-i="${i}" class="${o.sel ? 'sel' : ''}" ${o.off ? 'disabled' : ''}>${icon(o.i, 44)}<b>${o.t}</b>${o.d ? `<small>${o.d}</small>` : ''}${o.b ? o.b.map(([n, k]) => `<em class="pb">${icon(n, 16)}<u><i style="width:${k * 100}%"></i></u></em>`).join('') : ''}${o.s !== undefined ? stars(o.s, 3, 20) : ''}</button>`).join('')}</div>${more ? `<div class="row"><button class="go sub" id="pm" aria-label="${more.t}">${icon(more.i, 24)}${more.t}</button></div>` : ''}`, (el, close) => {
+    if (stay) el.dataset.stay = '1'
+    // 必選獎勵輪流提示各張卡，讓玩家自己決定。新出勤單在艙內排第一格。
+    const choices = el.querySelectorAll<HTMLElement>('.pick button:not(:disabled)')
+    if (!cancel || opts[0]?.demo) choices.forEach((b, i) => {
+      if (cancel && i) return
+      const hand = document.createElement('i')
+      hand.className = 'choiceHand'
+      hand.innerHTML = icon('tap', 42)
+      hand.style.animationDelay = (i * 1.2 + 1) + 's'
+      hand.style.animationDuration = (cancel ? 4 : Math.max(3, choices.length * 1.2)) + 's'
+      b.append(hand)
+    })
+    on(el, '#pm', () => { close(); more!.cb() }); on(el, '.pick button', e => { close(); cb(Number(e.dataset.i)) }); on(el, '#pc', () => { close(); cancel?.() }) }, 'sheet pk')
 }
 /** 失敗：看圖就知道缺了什麼，一顆鍵馬上再來 */
 export function fail(h: Hud, i: string, why: string, cb: () => void) { h.sheet(`<div class="fx" aria-label="${why}">${icon(i, 92)}</div>${rb('fr', 'turn', '再試一次', '')}`, (el, close) => on(el, '.go', () => { close(); cb() }), 'sheet fl') }
@@ -79,14 +108,16 @@ export class Radargram {
 }
 /** 小卡：名字、光譜、一句話 */
 export function find(h: Hud, o: { name: string; text: string; sp: number; spec: [number, number][]; seed: number; click: () => void }) {
-  h.card(`<h2>${o.name}<span class="gain">${ic('sci', '+' + o.sp)}</span></h2>${o.spec.length ? '<canvas></canvas>' : ''}<p>${o.text}</p><button class="go sub" aria-label="收好"></button>`, (el, close) => { const c = el.querySelector('canvas'); if (c) spectrum(c, o.spec, o.seed); (el.querySelector('.go') as HTMLElement).onclick = () => { o.click(); close() }; setTimeout(close, 6500) })
+  const card = h.card(`<h2>${o.name}<span class="gain">${ic('sci', '+' + o.sp)}</span></h2>${o.spec.length ? '<canvas></canvas>' : ''}<p>${brief(o.text)}</p><button class="go sub" aria-label="收好"></button>`, (el, close) => { const c = el.querySelector('canvas'); if (c) spectrum(c, o.spec, o.seed); (el.querySelector('.go') as HTMLElement).onclick = () => { o.click(); close() } })
+  return () => card.remove()
 }
 const DW = ['日', '一', '二', '三', '四', '五', '六'], dstr = (n: number) => { const d = new Date(n * 864e5); return n === dayNo() ? '今天' : `${d.getUTCMonth() + 1}/${d.getUTCDate()}` }, dw = (n: number) => DW[new Date(n * 864e5).getUTCDay()]
 const score = (t: DType, v: number) => t === 'land' ? ic('star', v) : t === 'shower' ? ic('meteor', v) : ic('clock', mmss(v))
+const SHORT: Partial<Record<string, string>> = { half: '40%', thin: '60%', few: '×3', dark: '', turbo: '' }
 /** 每日火星日：今天的任務、接下來的預報、補玩前幾天 */
 export function days(h: Hud, o: { list: Day[]; next: Day[]; log: Record<string, number>; best: Record<string, number>; go: (d: Day) => void; close: () => void; click: () => void }) {
   const t = o.list[0], T = TYPES[t.type], b = o.best[t.type], got = o.log[t.key]
-  h.sheet(`${X('dc')}<div class="dayh"><div class="dico">${icon(T.i, 54)}</div><div><h2>${T.n}</h2><p>${ic(WX[t.wx].i, WX[t.wx].n)}${ic(CONDS[t.cond].i, CONDS[t.cond].n)}${b !== undefined ? score(t.type, b) : ''}</p></div>${stars(got ?? 0, 3, 30)}</div>
+  h.sheet(`${X('dc')}<div class="dayh"><div class="dico">${icon(T.i, 54)}</div><div><h2>${T.n}</h2><p><span aria-label="${WX[t.wx].n}">${ic(WX[t.wx].i)}</span><span aria-label="${CONDS[t.cond].n}"${t.cond === 'dark' ? ' class="slash"' : ''}>${ic(CONDS[t.cond].i, SHORT[t.cond] ?? CONDS[t.cond].n)}</span>${b !== undefined ? score(t.type, b) : ''}</p></div>${stars(got ?? 0, 3, 30)}</div>
 <div class="row"><button class="go big1" id="dg" aria-label="出發">${icon('go', 30)}</button></div>
 <div class="dl"><div class="past">${o.list.slice(1).map((d, i) => `<button data-i="${i + 1}" aria-label="${dstr(d.n)} ${TYPES[d.type].n}"><small>${dw(d.n)}</small>${icon(TYPES[d.type].i, 26)}${stars(o.log[d.key] ?? 0, 3, 11)}</button>`).join('')}</div>${icon('next', 22)}<div class="nxt">${o.next.map(d => `<div aria-label="${dstr(d.n)} ${TYPES[d.type].n}"><small>${dw(d.n)}</small>${icon(TYPES[d.type].i, 26)}${icon(WX[d.wx].i, 14)}</div>`).join('')}</div></div>`, (el, close) => {
     on(el, '#dg', () => { o.click(); close(); o.go(t) }); on(el, '.past button', e => { o.click(); close(); o.go(o.list[Number(e.dataset.i)]) }); on(el, '#dc', () => { close(); o.close() })
@@ -94,17 +125,20 @@ export function days(h: Hud, o: { list: Day[]; next: Day[]; log: Record<string, 
 }
 const nextBar = (p: Proj, sp: number) => `<div class="pj">${icon(p.icon, 30)}<i><u style="width:${Math.min(100, sp / p.sp * 100)}%"></u></i><em>${sp}/${p.sp}</em></div>`
 /** 每日任務結算：每顆星下面就是它的條件，再來是離下一個基地計畫多遠，最後預告明天 */
-export function dayEnd(h: Hud, o: { d: Day; r: DayRes; gain: number; best: number; better: boolean; next: Day; count: number; sp: number; proj: Proj | null; again: () => void; home: () => void }) {
+const lostB = (o: { save: (() => boolean) | null }) => o.save ? `<p class="sum"><button class="go sub" id="es" aria-label="成績沒存到，再存一次">${icon('warn', 26)}沒存到${icon('turn', 22)}</button></p>` : ''
+/** 成績沒存進去：告訴玩家，按一下再存；存到了就變成勾 */
+const lostOn = (el: HTMLElement, o: { save: (() => boolean) | null }) => on(el, '#es', e => { if (o.save!()) { o.save = null; e.innerHTML = icon('check', 28); (e as HTMLButtonElement).disabled = true } else { e.classList.remove('shake'); void e.offsetWidth; e.classList.add('shake') } })
+export function dayEnd(h: Hud, o: { save: (() => boolean) | null; d: Day; r: DayRes; gain: number; best: number; better: boolean; next: Day; count: number; sp: number; proj: Proj | null; again: () => void; home: () => void }) {
   const N = TYPES[o.next.type]
   h.sheet(`<div class="big ck">${o.r.lines.map(([i, t, k]) => `<div class="${k ? 'y' : ''}">${stars(k ? 1 : 0, 1, 62)}${ic(i, t)}</div>`).join('')}</div>
-<p class="sum">${score(o.d.type, o.r.score)}${o.better ? '<b class="rec">新紀錄</b>' : `<small>${score(o.d.type, o.best)}</small>`}${o.gain ? ic('sci', '+' + o.gain, 'y') : ''}</p>${o.proj ? nextBar(o.proj, o.sp) : ''}
-<div class="row ed">${rb('eh', 'home', '回基地', '')}${rb('ea', 'turn', '再試一次')}<div class="tmr"><small>明天</small>${icon(N.i, 28)}${icon(WX[o.next.wx].i, 18)}</div></div>`, (el, close) => { on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() }) })
+<p class="sum">${score(o.d.type, o.r.score)}${o.better ? '<b class="rec">新紀錄</b>' : `<small>${score(o.d.type, o.best)}</small>`}${o.gain ? ic('sci', '+' + o.gain, 'y') : ''}</p>${lostB(o)}${o.proj && !o.save ? nextBar(o.proj, o.sp) : ''}
+<div class="row ed">${rb('eh', 'home', '回基地', '')}${rb('ea', 'turn', '再試一次')}<div class="tmr"><small>明天</small>${icon(N.i, 28)}${icon(WX[o.next.wx].i, 18)}</div></div>`, (el, close) => { lostOn(el, o); on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() }) })
 }
 /** 計時賽結算：差幾秒到下一面獎牌，一眼看得到 */
-export function trialEnd(h: Hud, o: { t: Trial; sec: number; stars: number; old?: number; better: boolean; gain: number; again: () => void; home: () => void }) {
+export function trialEnd(h: Hud, o: { save: (() => boolean) | null; t: Trial; sec: number; stars: number; old?: number; better: boolean; gain: number; again: () => void; home: () => void }) {
   const nx = o.sec > o.t.silver ? [o.t.silver, 2] : o.sec > o.t.gold ? [o.t.gold, 3] : null
   h.sheet(`<div class="big">${stars(o.stars, 3, 54)}</div><p class="tm"><b>${o.sec.toFixed(2)}</b>${o.old ? `<em class="${o.better ? 'y' : ''}">${o.better ? '−' : '+'}${Math.abs(o.sec - o.old).toFixed(2)}</em>` : ''}${o.better ? '<b class="rec">新紀錄</b>' : ''}</p>
-${nx ? `<p class="sum">${stars(nx[1], 3, 18)}<b>${nx[0].toFixed(0)}</b>${ic('clock', '−' + (o.sec - nx[0]).toFixed(1))}</p>` : ''}${o.gain ? `<p class="sum">${ic('sci', '+' + o.gain, 'y')}</p>` : ''}<div class="row ed">${rb('ea', 'turn', '再跑一次', '')}${rb('eh', 'home', '回基地')}</div>`, (el, close) => { on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() }) })
+${nx ? `<p class="sum">${stars(nx[1], 3, 18)}<b>${nx[0].toFixed(0)}</b>${ic('clock', '−' + (o.sec - nx[0]).toFixed(1))}</p>` : ''}${o.gain ? `<p class="sum">${ic('sci', '+' + o.gain, 'y')}</p>` : ''}${lostB(o)}<div class="row ed">${rb('ea', 'turn', '再跑一次', '')}${rb('eh', 'home', '回基地')}</div>`, (el, close) => { lostOn(el, o); on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() }) })
 }
 /** 基地計畫：一次只有一個目標，做完的打勾 */
 export function projects(h: Hud, o: { sp: number; done: string[]; close: () => void; buy: (p: Proj) => void; extra: (i: number) => void }) {

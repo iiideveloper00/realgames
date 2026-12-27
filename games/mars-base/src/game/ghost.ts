@@ -4,13 +4,14 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { Rover } from '../actors/rover'
 import type { Game } from './game'
+import { pref, setPref } from '../pref'
 import { mat, MarsMat } from '../world/materials'
 
-const HZ = 5, KEY = (id: string) => 'mars-base.ghost.' + id
+const HZ = 5
 export class Ghost {
   private rec: number[] = []; private old: number[] | null = null; splits: number[] = []; prev: number[] = []; private m: Mesh | null = null; private mt: MarsMat | null = null
   constructor(private g: Game, private id: string) {
-    try { const o = JSON.parse(localStorage.getItem(KEY(id)) ?? 'null'); if (o?.r?.length > 20) { this.old = o.r; this.prev = o.s } } catch { /* 沒有影子就自己跑 */ }
+    try { const o = JSON.parse(pref('ghost.' + id) ?? 'null'); if (o?.r?.length > 20) { this.old = o.r; this.prev = o.s } } catch { /* 沒有影子就自己跑 */ }
     if (this.old) { this.mt = mat(g.w.scene, 'ghost', { color: [.25, .5, .62], emissive: [.10, .34, .46], rough: .4, alpha: .34, dust: 0 }); this.mt.needDepthPrePass = true; this.m = shape(g.rover, this.mt); this.m.rotationQuaternion = new Quaternion() }
   }
   tick(t: number) {
@@ -20,7 +21,7 @@ export class Ghost {
   }
   /** 過門：回傳跟影子差幾秒（負的是比較快） */
   split(t: number) { this.splits.push(Math.round(t * 100) / 100); const p = this.prev[this.splits.length - 1]; return p === undefined ? null : t - p }
-  save() { try { localStorage.setItem(KEY(this.id), JSON.stringify({ r: this.rec, s: this.splits })) } catch { /* 空間不夠就不存影子 */ } }
+  save() { setPref('ghost.' + this.id, JSON.stringify({ r: this.rec, s: this.splits })) /* 空間不夠就不存影子 */ }
   dispose() { this.m?.dispose(); this.mt?.dispose() }
 }
 const A = new Quaternion(), B = new Quaternion()

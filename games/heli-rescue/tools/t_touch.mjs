@@ -17,5 +17,75 @@ export default async ({ p, ev, wait, snap }) => {
     await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [L] }); await wait(150); await two('#b-pause'); const a = await ev(() => __game.mode); await two('.menu [data-a=r]'); const b = await ev(() => __game.mode); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(200); ok('左手按著搖桿時，右手能暫停也能繼續', a === 'pause' && b === 'play', a + '→' + b); if (b !== 'play') await tap('.menu [data-a=r]') }
   await tap('#b-pause'); await audit('暫停'); await tap('.menu [data-a=o]', '暫停→設定'); await tap('[data-a=back]'); await tap('.menu [data-a=r]', '繼續'); ok('回到飛行', (await ev(() => __game.mode)) === 'play'); await tap('#b-pause'); await tap('.menu [data-a=t]', '短按離開'); ok('短按離開沒有作用', (await ev(() => __game.mode)) === 'pause'); await tap('.menu [data-a=s]', '短按重來'); ok('短按重來沒有作用', (await ev(() => __game.mode)) === 'pause'); await tap('.menu [data-a=t]', '按住離開', 700); await wait(900); ok('隨時可離開', (await ev(() => __game.mode)) === 'title')
   await wait(300); await tap('[data-a=map]'); await tap('[data-a=pat]', '自由巡邏'); await p.waitForFunction(() => __game.mode === 'play', { timeout: 20000 }); await wait(600); await tap('#b-pause'); await tap('.menu [data-a=t]', '離開巡邏', 700); await wait(600); ok('收工有結算', (await ev(() => __game.mode)) === 'result'); await audit('巡邏結算'); await snap('t_pat')
+  // 直接以小框的畫面座標觸控，避免 at() 自動捲到目標，掩蓋不能捲的問題。
+  const original = p.viewport(), size = async (width, height) => { await p.setViewport({ ...original, width, height }); await wait(300) }
+  await size(288, 200)
+  await ev(() => {
+    const g = __game
+    __save.done = Object.fromEntries(g.missions().map(m => [m.id, { stars: 3, best: 100 }]))
+    __save.tips = { flown: 1 }; g.title(); g.hud.pick(g)
+  })
+  await wait(400)
+  const pin = await ev(() => {
+    const box = document.querySelector('.pins'), b = box.getBoundingClientRect()
+    if (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY !== 'auto') return null
+    box.scrollTop = box.scrollHeight
+    const e = box.querySelector('[data-a="m:11"]'), r = e.getBoundingClientRect()
+    const x = r.left + r.width / 2, y = r.top + r.height / 2
+    return box.scrollTop > 0 && r.top >= b.top && r.bottom <= b.bottom + 1 && r.left >= b.left && r.right <= b.right + 1 &&
+      e.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+  })
+  ok('288×200 捲到底可按第十二關', !!pin)
+  if (pin) {
+    await p.touchscreen.tap(pin.x, pin.y)
+    await p.waitForFunction(() => __game.mode === 'play' && !document.getElementById('app').inert, { timeout: 45000 })
+    ok('圖釘觸控進入逆流接應', await ev(() => __game.mission.id === 'm12'))
+    await ev(() => { const g = __game; g.op = 'map'; g.hud.les.prompt('map') })
+    await tap('#b-map.tch', '示範查圖短按', 100)
+    ok('短按不開圖', await ev(() => !__game.hud.mapOn))
+    await tap('#b-map.tch', '示範查圖長按', 550)
+    ok('長按超過 420ms 開圖', await ev(() => __game.hud.mapOn))
+    await tap('#b-close')
+    await size(320, 200)
+    await ev(() => {
+      const g = __game
+      if (!g.ir) g.toggleIR()
+      g.op = 'look'; g.hud.les.prompt('look')
+    })
+    await wait(100)
+    const drag = await ev(() => {
+      const box = document.querySelector('.tm.look')?.getBoundingClientRect()
+      if (!box) return null
+      const x = box.left + 64, y = box.top + 60
+      for (let a = x - 70; a <= x + 70; a += 2) if (document.elementFromPoint(a, y)?.closest('button')) return null
+      return { x, y }
+    })
+    ok('320×200 轉頭示範不跨過按鈕', !!drag)
+    if (drag) {
+      const touch = await p.touchscreen.touchStart(drag.x - 70, drag.y)
+      await touch.move(drag.x + 70, drag.y); await wait(100)
+      ok('照示範拖曳鏡頭，沒有誤關熱像', await ev(() => __game.ir && __game.input.look.active))
+      await touch.end()
+    }
+    await ev(() => { const g = __game; if (g.ir) g.toggleIR(); g.op = '' })
+    await size(358, 252)
+    await ev(() => {
+      const g = __game
+      g.kit = 'double'; g.winch.setOut(true, g.fl.pos); g.winch.L = 18
+      g.op = 'raise'; g.hud.les.prompt('raise')
+    })
+    await wait(100)
+    const up = await at('#b-raise'), down = await at('#b-lower')
+    ok('收放索兩鍵都能按', up?.hit && down?.hit)
+    if (up?.hit && down?.hit) {
+      const left = await p.touchscreen.touchStart(133, 197)
+      const first = await p.touchscreen.touchStart(up.x, up.y)
+      const second = await p.touchscreen.touchStart(down.x, down.y)
+      await second.end()
+      ok('左手仍握搖桿，第三指放開不搶走收索', await ev(() => !!__game.input.at('L') && __game.input.winch === -1))
+      await first.end(); await left.end()
+    }
+  }
+  await p.setViewport(original)
   console.log(`觸控 ${R.filter(Boolean).length}/${R.length}`)
 }

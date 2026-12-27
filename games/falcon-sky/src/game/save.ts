@@ -5,14 +5,14 @@ export const KEY = 'falcon-sky-2', LEGACY = 'falcon-sky-1', LAB = 'falcon-sky-la
 export interface Save {
   v: number; mission: number; stage: number; best: number; prey: number; dist: number; done: boolean; invert: boolean; quality: number; /** 省電：30 格、低解析度 */ eco: boolean; music: number; sfx: number; /** 暫停頁那條總音量 */ vol: number; tips: number
   pts: number; days: number; today: { k: string; bits: number; best: number; n: number; p?: number; /** 今天第一次打開時，主線走到哪裡 */ m?: number }; /** 前幾天的完整紀錄：日期調回去時，題目和星星要對得上 */ dates?: Record<string, Save['today']>; hist: Record<string, number>; stars: number[]; fam: { n: number; y: number }[]; fe: number; cnt: Record<string, number>; trait: number; top: number
-  /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; st?: Record<string, number> }
+  /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; fed?: boolean; st?: Record<string, number> }
 }
 export const freshSave = (): Save => ({ v: 2, mission: 0, stage: 0, best: 0, prey: 0, dist: 0, done: false, invert: false, quality: -1, eco: false, music: .7, sfx: 1, vol: 1, tips: 0, pts: 0, days: 0, today: { k: '', bits: 0, best: 0, n: 0 }, hist: {}, stars: [], fam: [], fe: 0, cnt: {}, trait: 0, top: 0 })
 // ---------- 學會的動作：第一次出現時，一定等玩家自己做過 ----------
-export type Move = 'steer' | 'tuck' | 'pull' | 'circle' | 'brake' | 'sprint' | 'drop' | 'ring' | 'fling' | 'herd'
+export type Move = 'steer' | 'tuck' | 'pull' | 'circle' | 'brake' | 'sprint' | 'drop' | 'ring' | 'fling' | 'herd' | 'aim' | 'repel' | 'split' | 'pass'
 /** 每個動作第一次出現在哪一章（從 0 算）；走過那一章的人都算會了，舊存檔不用重學。煞車在第一章最後就教，但以前沒教過，舊存檔到燈塔那一章還會再教一次 */
-const FIRST: Record<Move, number> = { steer: 0, tuck: 0, pull: 0, circle: 0, brake: 8, sprint: 4, drop: 7, ring: 8, fling: 8, herd: 9 }
-export const knows = (s: Save, k: Move) => s.mission > FIRST[k] || !!s.cnt['m_' + k]
+const FIRST: Record<Move, number> = { steer: 0, tuck: 0, pull: 0, circle: 0, brake: 8, sprint: 4, drop: 7, ring: 8, fling: 8, herd: 9, aim: 1, repel: 3, split: 7, pass: 6 }
+export const knows = (s: Save, k: Move) => (s.cnt['m_' + k] ?? Number(s.mission > FIRST[k])) > 0
 /** 讀檔；第一階段的舊檔沒有 v，補上新欄位並把已完成的章節換成星等與家族 */
 export function parseSave(raw: string | null): Save {
   const f = freshSave(); let o: any; try { o = JSON.parse(raw ?? '{}') } catch { return f }
@@ -20,7 +20,7 @@ export function parseSave(raw: string | null): Save {
   const s: Save = { ...f, ...o, today: { ...f.today, ...o.today }, hist: { ...o.hist }, cnt: { ...o.cnt }, stars: Array.isArray(o.stars) ? o.stars : [], fam: Array.isArray(o.fam) ? o.fam : [], v: 2 }
   for (const k of ['mission', 'stage', 'best', 'prey', 'dist', 'pts', 'days', 'fe', 'trait', 'top', 'tips', 'vol'] as const) if (!Number.isFinite(s[k])) s[k] = f[k]
   s.dates = Object.fromEntries(Object.entries(o.dates ?? {}).filter((e: any) => e[1] && Number.isFinite(e[1].bits) && Number.isFinite(e[1].n)).map((e: any) => [e[0], { ...f.today, ...e[1], k: e[0] }]))
-  const a = o.at; s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && a.s > 0 && a.s < a.n ? { i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number> } : undefined
+  const a = o.at; s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && a.s > 0 && a.s < a.n ? { i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, fed: typeof a.fed === 'boolean' ? a.fed : undefined, st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number> } : undefined
   if (raw && !o.v && s.mission > 0) {
     for (let i = 0; i < Math.min(s.mission, 4); i++) s.stars[i] = 1
     if (s.prey) s.cnt.pigeon = s.prey; if (s.done) { s.mission = Math.max(s.mission, 4); s.stage = Math.max(s.stage, 4); s.fam = [0, 1, 2].map(n => ({ n, y: 0 })); s.cnt.eagle = 3 }
@@ -29,9 +29,29 @@ export function parseSave(raw: string | null): Save {
   return s
 }
 
-/** 兩份存檔挑走得比較遠的那一份：換過位置以後，玩家可能又在舊版分頁裡多玩了一段 */
+/** 新槽有效後以它為準。舊分頁的點數或章節不能覆蓋新版檢查點、教學及每日紀錄。 */
 export function pickSave(now: string | null, old: string | null) {
-  if (!now || !old) return now ?? old; const a = parseSave(now), b = parseSave(old); return b.mission > a.mission || b.mission === a.mission && b.pts > a.pts ? old : now
+  if (!now || !old) return now ?? old
+  try { if (!Number.isFinite(JSON.parse(now)?.mission)) return old } catch { return old }
+  const a = parseSave(now), b = parseSave(old)
+  if (a.at || !Number.isInteger(b.mission) || b.mission <= a.mission) return now
+  // 無進行中的章節才接回舊分頁多破的關卡，只合併累積進度。保留新設定、學習與同日題目。
+  for (const k of ['mission', 'stage', 'pts', 'prey', 'best', 'dist', 'top', 'days'] as const) a[k] = Math.max(a[k], b[k])
+  a.done ||= b.done; a.fe |= b.fe
+  if (b.fam.length > a.fam.length) a.fam.push(...b.fam.slice(a.fam.length))
+  b.stars.forEach((bits, i) => { a.stars[i] |= bits })
+  for (const [k, v] of Object.entries(b.cnt)) {
+    if (k === 'south' || !Number.isFinite(v)) continue
+    if (k.startsWith('m_')) a.cnt[k] ??= v
+    else a.cnt[k] = Math.max(a.cnt[k] ?? 0, v)
+  }
+  let slots = 60 - Object.keys(a.dates ?? {}).length
+  for (const [k, bits] of Object.entries(b.hist)) if (!(k in a.hist) && k !== a.today.k && !a.dates?.[k]) {
+    a.hist[k] = bits
+    const day = b.today.k === k ? b.today : b.dates?.[k]
+    if (day && slots > 0) { (a.dates ??= {})[k] = day; slots-- }
+  }
+  return JSON.stringify(a)
 }
 /** 換到某一天的紀錄：手上這一天收起來；那天玩過就原封不動拿出來。只剩星星、不知道當時題目的，只留「飛過了」 */
 export function dayOf(s: Save, k: string) {
@@ -67,22 +87,22 @@ export function grow(s: Save, n: number) {
 export interface Feather { name: string; how: string; icon: string; kind: 'pigeon' | 'duck' | 'snipe' | 'starling' | 'eagle' | 'gull' | 'crow' | 'falcon' | 'juvenile'; cell: number; have: (s: Save) => [number, number] }
 const c = (k: string, n: number) => (s: Save): [number, number] => [Math.min(s.cnt[k] ?? 0, n), n]
 export const FEATHERS: Feather[] = [
-  { name: '野鴿的次級飛羽', how: '帶回 3 隻鴿子', icon: 'flock', kind: 'pigeon', cell: 2, have: c('pigeon', 3) },
-  { name: '綠頭鴨的翼鏡', how: '帶回 2 隻綠頭鴨', icon: 'flock', kind: 'duck', cell: 2, have: c('duck', 2) },
-  { name: '田鷸的尾羽', how: '帶回 2 隻田鷸', icon: 'flock', kind: 'snipe', cell: 4, have: c('snipe', 2) },
-  { name: '林鴿的初級飛羽', how: '貼著樹冠追到 2 隻林鴿', icon: 'tree', kind: 'pigeon', cell: 0, have: c('runner', 2) },
-  { name: '椋鳥的星點羽', how: '從大群裡帶回 1 隻椋鳥', icon: 'swarm', kind: 'starling', cell: 4, have: c('starling', 1) },
-  { name: '金鵰的初級飛羽', how: '擊中金鵰 3 次', icon: 'eagle', kind: 'eagle', cell: 0, have: c('eagle', 3) },
-  { name: '海鷗的初級飛羽', how: '貼著水面掠過 5 次', icon: 'wave', kind: 'gull', cell: 0, have: c('skim', 5) },
-  { name: '烏鴉的次級飛羽', how: '甩開烏鴉群 2 次', icon: 'crow', kind: 'crow', cell: 2, have: c('crows', 2) },
-  { name: '伴侶的尾羽', how: '空中接食 2 次', icon: 'mate', kind: 'falcon', cell: 4, have: c('pass', 2) },
-  { name: '孩子換下的第一根羽', how: '教會 2 隻幼鳥空中接食', icon: 'family', kind: 'juvenile', cell: 0, have: c('teach', 2) },
-  { name: '自己的初級飛羽', how: '俯衝時速達到 320 公里', icon: 'tuck', kind: 'falcon', cell: 0, have: s => [Math.min(Math.round(s.best), 320), 320] },
-  { name: '走過四季的次級飛羽', how: '陪家族走完一整年', icon: 'day', kind: 'falcon', cell: 2, have: s => [Math.min(s.pts, YEAR), YEAR] },
-  { name: '過境鵟鷹的初級飛羽', how: '和鷹群一起盤上高空 3 次', icon: 'kettle', kind: 'eagle', cell: 1, have: c('kettle', 3) },
-  { name: '濱鷸的飛羽', how: '把水鳥趕給孩子 6 次', icon: 'reed', kind: 'snipe', cell: 1, have: c('flush', 6) },
-  { name: '城裡鴿子的飛羽', how: '在樓間追到 2 隻鴿子', icon: 'city', kind: 'pigeon', cell: 3, have: c('city', 2) },
-  { name: '候鳥留下的羽毛', how: '帶候鳥離開光柱 1 次', icon: 'light', kind: 'starling', cell: 1, have: c('beam', 1) },
+  { name: '野鴿的次級飛羽', how: '帶回鴿子×3', icon: 'flock', kind: 'pigeon', cell: 2, have: c('pigeon', 3) },
+  { name: '綠頭鴨的翼鏡', how: '帶回綠頭鴨×2', icon: 'flock', kind: 'duck', cell: 2, have: c('duck', 2) },
+  { name: '田鷸的尾羽', how: '帶回田鷸×2', icon: 'flock', kind: 'snipe', cell: 4, have: c('snipe', 2) },
+  { name: '林鴿的初級飛羽', how: '樹冠追鴿×2', icon: 'tree', kind: 'pigeon', cell: 0, have: c('runner', 2) },
+  { name: '椋鳥的星點羽', how: '帶回椋鳥×1', icon: 'swarm', kind: 'starling', cell: 4, have: c('starling', 1) },
+  { name: '金鵰的初級飛羽', how: '擊中金鵰×3', icon: 'eagle', kind: 'eagle', cell: 0, have: c('eagle', 3) },
+  { name: '海鷗的初級飛羽', how: '貼水飛行×5', icon: 'wave', kind: 'gull', cell: 0, have: c('skim', 5) },
+  { name: '烏鴉的次級飛羽', how: '甩開烏鴉×2', icon: 'crow', kind: 'crow', cell: 2, have: c('crows', 2) },
+  { name: '伴侶的尾羽', how: '空中接食×2', icon: 'mate', kind: 'falcon', cell: 4, have: c('pass', 2) },
+  { name: '幼鳥的第一根羽', how: '教幼鳥接食×2', icon: 'family', kind: 'juvenile', cell: 0, have: c('teach', 2) },
+  { name: '自己的初級飛羽', how: '俯衝時速320', icon: 'tuck', kind: 'falcon', cell: 0, have: s => [Math.min(Math.round(s.best), 320), 320] },
+  { name: '四季的次級飛羽', how: '飛滿一年', icon: 'day', kind: 'falcon', cell: 2, have: s => [Math.min(s.pts, YEAR), YEAR] },
+  { name: '鵟鷹的初級飛羽', how: '隨鷹盤升×3', icon: 'kettle', kind: 'eagle', cell: 1, have: c('kettle', 3) },
+  { name: '濱鷸的飛羽', how: '趕水鳥×6', icon: 'reed', kind: 'snipe', cell: 1, have: c('flush', 6) },
+  { name: '城裡鴿子的飛羽', how: '樓間追鴿×2', icon: 'city', kind: 'pigeon', cell: 3, have: c('city', 2) },
+  { name: '候鳥留下的羽毛', how: '帶離光柱×1', icon: 'light', kind: 'starling', cell: 1, have: c('beam', 1) },
 ]
 /** 檢查有沒有新收集到的羽毛，回傳新的那幾根 */
 export function collect(s: Save) { const out: Feather[] = []; FEATHERS.forEach((f, i) => { if (s.fe >> i & 1) return; const [a, b] = f.have(s); if (a >= b) { s.fe |= 1 << i; out.push(f) } }); return out }

@@ -57,13 +57,25 @@ export class Coach {
   private busy(d: Demo) { const i = this.inp; if (!i) return false; return d.id === 'brake' ? i.my > 0.3 : STICK.test(d.id) ? this.moving && this.antiT < 0.4 : d.id === 'lk' ? this.lookT > 0 : d.id === 'sa' ? i.spraying && this.lookT > 0 : d.id === 'sp' ? i.spraying : d.kind === 'lift' ? !i.hold : d.id[0] === 'a' ? i.hold : false }
   /** L：現在用得到的示範，急的排前面。還沒學會的先教；都會了就等他停住五秒，再示範第一個 */
   teach(dt: number, L: Maybe[], now = false) {
-    this.rest = now ? 0 : this.rest - dt; const l = this.choices; l.length = 0; for (const d of L) if (d) l.push(d); if (this.taps > 2) { this.taps = 0; if (l.some((d) => d.id === 'sp')) this.unlearn('sp') } /* 長按鈕太早放開：算錯一次 */ { const a = l.find((d) => d.kind === 'hold' && d.id[0] === 'a' && !d.loose)?.id ?? '', h = !!this.inp?.hold; if (h) this.grip ||= a || '-'; else { if (this.grip && this.grip === a) this.oops(a); this.grip = '' } }
+    this.rest = now ? 0 : this.rest - dt; const l = this.choices; l.length = 0; for (const d of L) if (d) {
+      // 先選可操作的示範，連錯、放行和學習判定才會跟著同一顆按鈕。
+      if ((d.id === 'su' || d.id === 'sd') && this.placeDrag && d.v && Array.isArray(d.at)) {
+        d.handScale = this.placeDrag(d.at,d.v)
+        if (!d.handScale) {
+          d.v[1] = Math.sign(d.v[1]) * 84
+          d.handScale = this.placeDrag(d.at,d.v)
+          if (!d.handScale) { l.push(tap(d.id === 'su' ? 'a_siphon' : 'a_cord', '.a1', 'E')); continue }
+        }
+      }
+      l.push(d)
+    }
+    if (this.taps > 2) { this.taps = 0; if (l.some((d) => d.id === 'sp')) this.unlearn('sp') } /* 長按鈕太早放開：算錯一次 */ { const a = l.find((d) => d.kind === 'hold' && d.id[0] === 'a' && !d.loose)?.id ?? '', h = !!this.inp?.hold; if (h) this.grip ||= a || '-'; else { if (this.grip && this.grip === a) this.oops(a); this.grip = '' } }
     let n = l.find((d) => !this.knows(d.id)); if (n) { const q = (this.tries[n.id] ??= [0, 0]), k = Math.floor(q[0] / RETRY); q[0] += dt; /* 叫他退開、放手的那種不能放過 */ if (!now) { if (q[1] > GIVE && q[0] > RETRY + 5) { this.gave.add(n.id); delete this.tries[n.id]; n = l.find((d) => !this.knows(d.id)); if (n) this.tries[n.id] ??= [0, 0] } else if (Math.floor(q[0] / RETRY) > k) this.retry() } }
     if (n?.id !== this.lesson?.id) this.errors = 0
     this.lesson = n ?? null; if (this.tour && !n) this.tour = false; /* 第一次出勤、重看示範：箭頭和光圈一直在，隨時看得出該往哪動；停手了手才出來 */ const soft = this.wait <= FIRST || this.tour; let T = n ?? (soft || this.idle >= this.wait ? (l[0] ?? null) : null), doing = false; this.last = T; if (T && n && this.rest > 0) T = null; if (T && (this.busy(T) || (!n && this.idle < this.wait && !(soft && this.antiT > 0.4)))) { if (n || soft) doing = true; else T = null }
     /* 一閃而過的不算：同一個穩定 0.2 秒才換上去 */ const id = T ? T.id + T.kind : ''; if (id !== this.pend) { this.pend = id; this.pendT = 0 } else this.pendT += dt; const button = T && typeof T.at === 'string' && SHOWN[T.at]
     if (button) this.reveal(button)
-    if (T && T.v && Array.isArray(T.at) && (T.id === 'lk' || T.id === 'su' || T.id === 'sd')) T.handScale = this.placeDrag?.(T.at, T.v)
+    if (T?.id === 'lk' && T.v && Array.isArray(T.at)) T.handScale = this.placeDrag?.(T.at,T.v)
     if (T && (!now || button) && this.pendT < 0.2 && this.on !== T.id) T = null; this.on = T?.id ?? ''; this.cur = doing ? null : T; this.stage?.show(T, doing) }
   /** 會走也會轉頭了、人又在動：手不會出來，不必替它找路 */ get quiet() { return this.knows('mv') && this.knows('lk') && !this.tour && this.idle < 0.8 }
   none() { this.cur = this.lesson = this.last = null; this.pend = this.on = ''; this.stage?.show(null) }

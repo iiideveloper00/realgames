@@ -17,7 +17,7 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture'
-import { bitmap, clamp, damp, DEG, smooth } from '../core/math'
+import { bitmap, clamp, DEG, smooth } from '../core/math'
 import { TONE } from './glsl'
 import type { Waves } from './waves'
 export interface Weather {
@@ -110,7 +110,7 @@ export class Env {
     for (let i = 0; i < 32; i++) { let r = 0, g = 0, b = 0; for (let k = 0; k < 8; k++) for (let j = H - 9; j < H - 4; j++) { const o = (j * W + ((i * 4 + k) % W)) * 4; r += lin(d[o]); g += lin(d[o + 1]); b += lin(d[o + 2]) } this.horizon.push(new Color3(r / 40, g / 40, b / 40)) }
   }
   /** 熱像：畫面轉灰、對比加強 */
-  setIR(on: boolean) { this.ir = on; this.curves.globalSaturation = on ? -100 : 0; const k = this.w.contrast + (on ? 0.42 : 0); this.tone.y = k; this.scene.imageProcessingConfiguration.contrast = k }
+  setIR(on: boolean) { this.ir = on; this.curves.globalSaturation = on ? -100 : 0; const k = this.w.contrast + (on ? 0.42 : 0); this.tone.y = k; this.scene.imageProcessingConfiguration.contrast = k; this.envI = on ? 0.35 : 1; this.syncLight() }
   private push() { const m = this.mat; m.setVector4('uP', this.p); m.setVector4('uFlash', this.flash); m.setVector3('uSunDir', this.sunDir); m.setVector3('uSunCol', this.sunCol); m.setVector4('uTone', this.tone); m.setFloat('uT', this.time) }
   /** 爆炸的閃光 */
   bang() { this.flashT = 0; this.flashA = 1.6 }
@@ -125,8 +125,13 @@ export class Env {
     const n = (s: number, k: number) => Math.sin(t * s + k) * 0.5 + Math.sin(t * s * 2.17 + k * 1.7) * 0.3 + Math.sin(t * s * 4.31 + k * 2.9) * 0.2
     this.gT += dt; const ev = this.gA * Math.max(0, Math.sin(clamp(this.gT / 3.6) * Math.PI)); const g = w.gust; this.gustLevel = ev / Math.max(1, g)
     this.gust.set(n(0.61, 1.3) * g + Math.sin(this.gDir) * ev, n(0.83, 4.1) * g * 0.28, n(0.53, 2.2) * g + Math.cos(this.gDir) * ev); if (Math.random() < dt / 9 && this.gT > 5) this.triggerGust(g * (0.8 + Math.random() * 0.7))
-    const az = ((Math.atan2(viewDir.x, viewDir.z) + w.skyRot) / (2 * Math.PI) % 1 + 1) % 1 * 32 - 1, i = Math.floor(az), k = az - i, H = this.horizon; if (H.length) { const p = H[(i + 32) % 32], q = H[(i + 33) % 32], fl = this.flash.w * 0.2; const L = (x: number, y: number, m: number) => Math.pow(x + (y - x) * k + fl * m, 1 / 2.2); if (this.ir) this.scene.fogColor.set(0.33, 0.33, 0.33); else this.scene.fogColor.set(L(p.r, q.r, 0.72), L(p.g, q.g, 0.82), L(p.b, q.b, 1)) }
-    this.envI = damp(this.envI, this.ir ? 0.35 : 1, 12, dt); this.scene.environmentIntensity = this.envI * (1 + this.flash.w * 2.2); this.light.intensity = this.ir ? 0 : w.sunI; this.tone.w = this.ir ? 1 : 0
+    this.viewAz = Math.atan2(viewDir.x, viewDir.z)
+    this.syncLight()
+  }
+  private viewAz = 0
+  private syncLight() {
+    const w = this.w, az = ((this.viewAz + w.skyRot) / (2 * Math.PI) % 1 + 1) % 1 * 32 - 1, i = Math.floor(az), k = az - i, H = this.horizon; if (H.length) { const p = H[(i + 32) % 32], q = H[(i + 33) % 32], fl = this.flash.w * 0.2; const L = (x: number, y: number, m: number) => Math.pow(x + (y - x) * k + fl * m, 1 / 2.2); if (this.ir) this.scene.fogColor.set(0.33, 0.33, 0.33); else this.scene.fogColor.set(L(p.r, q.r, 0.72), L(p.g, q.g, 0.82), L(p.b, q.b, 1)) }
+    this.scene.environmentIntensity = this.envI * (1 + this.flash.w * 2.2); this.light.intensity = this.ir ? 0 : w.sunI; this.tone.w = this.ir ? 1 : 0
     this.push()
   }
 }

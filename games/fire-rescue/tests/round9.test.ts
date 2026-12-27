@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import * as S from '../src/game/save.ts'
 import { MISSIONS } from '../src/missions.ts'
+import { view } from '../src/game/screen.ts'
 import { daily } from '../src/daily.ts'
 const { play } = await import('../tools/hand.mjs' as string)
 const { settle } = await import('../src/game/hub.ts')
@@ -121,11 +122,21 @@ test('入口暫停時放開水柱不續噴，一般短按仍噴', async () => {
   const { App } = await import('../src/game/app.ts')
   const input = await touchPad(), app = Object.assign(Object.create(App.prototype),
     {input, framed:true, fg:true, portal:true, audio:{pause(){}}, scr:{querySelectorAll:()=>[]} })
-  const b = Object.assign(new EventTarget(),{classList:{add(){},remove(){}}})
-  input.button(b,'sprayd',{hold:'spray'})
-  const send = (t:string) => b.dispatchEvent(Object.assign(new Event(t),{pointerId:2}))
-  send('pointerdown'); app.quiet(); send('pointerup')
-  app.portal = false; app.quiet(); input.poll(0.05); assert.ok(!input.spray)
+  const { Coach } = await import('../src/game/coach.ts')
+  const coach = new Coach({}), captured = new Set<number>()
+  const b = Object.assign(new EventTarget(),{classList:{add(){},remove(){}},
+    setPointerCapture:(id:number)=>captured.add(id), hasPointerCapture:(id:number)=>captured.has(id),
+    releasePointerCapture:(id:number)=>captured.delete(id)})
+  input.button(b,'sprayd',{aim:true,hold:'spray'})
+  const send = (t:string,id=2,y=0) => b.dispatchEvent(Object.assign(new Event(t),{pointerId:id,clientX:y,clientY:y}))
+  send('pointerdown'); coach.watch(0.05,input); app.quiet(); assert.equal(captured.size,0); send('pointermove',2,100)
+  send('pointerdown',3); send('pointermove',3,100); send('pointerup')
+  app.portal = false; app.quiet(); send('pointermove',3,200); send('pointerup',3)
+  input.poll(0.05); assert.ok(!input.spray && !input.hold && !input.spraying)
+  assert.deepEqual(input.look2(),[0,0]); assert.equal(input.dropped+input.turned+input.aimed,0)
+  assert.ok(!input.take('sprayd'))
+  for (let i=0; i<20; i++) coach.watch(0.05,input)
+  assert.deepEqual(coach.seen,{})
   send('pointerdown'); send('pointerup'); input.poll(0.05); assert.ok(input.spray)
 })
 
@@ -143,13 +154,39 @@ test('按著搖桿時縮放，避讓跟著實際中心，放開才歸位', async
   } finally { view.w = w }
 })
 
+function unlocked() {
+  const s = S.fresh()
+  for (const m of MISSIONS.slice(0,8)) s.best[m.id] = { stars:2, time:123, saved:m.need }
+  s.seen = { tut:1, door:1, lift:6, c_mv:1, c_lk:1, c_sp:1, c_pt:1, c_a_door:1, c_a_hand:1, c_a_axe:1, c_a_support:1, c_a_child:1 }
+  return s
+}
+
 test('雙戶急援首玩十次：只跟手、反應多一秒、偶爾推反或按錯鍵', () => {
   for (let mistakes=1; mistakes<=10; mistakes++) {
-    const r = play(MISSIONS[8],'slow',{ max:600, honest:true, fresh:true, help:true, reaction:1.9, mistakes })
+    const r = play(MISSIONS[8],'slow',{ max:600, honest:true, save:unlocked(), help:true, reaction:1.9, mistakes })
     const errors = r.log.filter((q:string[])=>q[1].includes('✗')).length
     assert.ok(errors > 0); assert.deepEqual(r.blind,[])
-    for (const id of ['mv','lk','a_axe','a_support','a_child']) assert.ok(r.learned.includes(id),id)
+    assert.equal(r.forced,false); assert.ok(!r.G.tutorial)
     assert.ok(r.ok && r.G.people === 2, '第'+mistakes+'局 '+r.why)
     console.log('雙戶急援',mistakes,'救出',r.G.people,'秒',r.t,'失誤',errors,'協助',r.helps)
   }
+})
+
+test('窄螢幕跟手救兩人，沒有按錯控制項或強制帶路', () => {
+  const old = {...view}
+  try {
+    for (const [w,h] of [[480,286],[522,320],[640,360]]) {
+      Object.assign(view,{w,h,left:36,right:24,bottom:34})
+      const r = play(MISSIONS[8],'slow',{max:600,honest:true,save:unlocked(),help:true,reaction:1.9,mistakes:3})
+      assert.ok(r.ok && r.G.people === 2,w+' '+r.why)
+      assert.equal(r.forced,false); assert.deepEqual(r.blind,[])
+    }
+  } finally { Object.assign(view,old) }
+})
+
+test('八關舊檔重看教學仍可救出兩人，沒有強制帶路', () => {
+  const r = play(MISSIONS[8],'slow',{max:600,honest:true,save:unlocked(),again:true,help:true,reaction:1.4})
+  assert.ok(r.ok && r.G.people === 2,r.why)
+  assert.deepEqual(r.blind,[]); assert.equal(r.forced,false)
+  for (const id of ['mv','lk','a_axe','a_support','a_child']) assert.ok(r.learned.includes(id),id)
 })

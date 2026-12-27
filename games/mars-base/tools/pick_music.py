@@ -3,10 +3,10 @@
 import json, re, subprocess, sys
 from pathlib import Path
 import numpy as np, soundfile as sf
-R = Path(__file__).resolve().parent.parent; D = R / "art/music"; W = sorted(D.glob("*_[0-9].wav")); S = D / "scores.json"
+R = Path(__file__).resolve().parent.parent; D = R / "art/music"; O = [x for a in sys.argv if a.startswith("--only=") for x in a[7:].split(",")]; W = sorted(w for w in D.glob("*_[0-9].wav") if not O or w.name.rsplit("_", 1)[0] in O); S = D / "scores.json"
 if not S.exists() or "--again" in sys.argv:
     o = subprocess.run([sys.executable, r"E:\1000_claude\xmas_mv\pipeline\aesthetic.py", *map(str, W)], capture_output=True, text=True, encoding="utf8"); print(o.stdout[-1500:], o.stderr[-400:])
-    S.write_text(json.dumps({m[2]: float(m[1]) for m in re.finditer(r"^(\d\.\d\d) (\S+\.wav)", o.stdout, re.M)}, indent=1), encoding="utf8")
+    S.write_text(json.dumps((json.loads(S.read_text(encoding="utf8")) if S.exists() else {}) | {m[2]: float(m[1]) for m in re.finditer(r"^(\d\.\d\d) (\S+\.wav)", o.stdout, re.M)}, indent=1), encoding="utf8")
 sc = json.loads(S.read_text(encoding="utf8"))
 for n in sorted({w.name.rsplit("_", 1)[0] for w in W}):
     c = sorted(((sc.get(w.name, 0), w) for w in W if w.name.rsplit("_", 1)[0] == n), reverse=True); best = c[0][1]

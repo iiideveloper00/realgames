@@ -21,8 +21,9 @@ export function controls<T extends object>(app: T, missions: { id: string }[] = 
     if (prior) return prior
     function wrap(v: unknown) {
       if (!v || typeof v !== 'object') return v
-      // 原生 DOM、繪圖緩衝區不能以 Proxy 當接收者。
-      if (ArrayBuffer.isView(v) || (typeof Node !== 'undefined' && v instanceof Node)) return v
+      // 模擬陣列的索引、fill、subarray 和 buffer 都不能改到遊戲本體。
+      if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return structuredClone(v)
+      if (typeof Node !== 'undefined' && v instanceof Node) return v
       return guard(v)
     }
     const p: object = new Proxy(o, {
@@ -30,6 +31,7 @@ export function controls<T extends object>(app: T, missions: { id: string }[] = 
         const v = Reflect.get(target, key)
         if (typeof v !== 'function') return wrap(v)
         if (target === app && (key === 'stats' || key === 'nextJob')) return () => structuredClone(v.call(target))
+        if ((key === 'totalBurn' || key === 'oilBurning') && target === (app as { run?: { w?: { sim?: object } } }).run?.w?.sim) return () => v.call(target)
         if (key === 'knows' && target === Reflect.get(app, 'coach')) return v.bind(target)
         // 查詢及迭代仍經過代理，push、sort 等真正改到元素時才由 set/delete 停存。
         if (Array.isArray(target) && key !== 'constructor' && v === Reflect.get(Array.prototype, key)) return v.bind(receiver)

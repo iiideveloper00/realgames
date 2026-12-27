@@ -69,7 +69,7 @@ export class Hud {
   say(who: string, text: string) { const e = this.b.sub; e.classList.toggle('on', !!text); if (text) { e.querySelector('b')!.textContent = who; e.querySelector('span')!.textContent = text; this.subT = 2.2 + text.length * 0.16 } else this.subT = 0 }
   beatOn(v: boolean) { this.b.bite.classList.toggle('beating', v); this.comboEl.classList.remove('on') }
   /** 1＝正在拍點上 */
-  beatAt(v: number) { if (this.onBeat) { const d = v > 0.68 /* 手指碰到按鈕的那一刻剛好在拍點上 */; if (d !== this.gd) { this.gd = d; this.gr.classList.toggle('dn', d) } } this.beatEl.style.transform = `scale(${(1.9 - 0.9 * v).toFixed(3)})`; this.beatEl.style.opacity = (0.2 + 0.8 * v).toFixed(2); const h = v > 0.62; if (h !== this.bh) { this.bh = h; this.beatEl.classList.toggle('hot', h) } } private bh = false; private gd = false; private onBeat = false
+  beatAt(v: number) { if (this.onBeat) { const d = v > 0.68 /* 手指碰到按鈕的那一刻剛好在拍點上 */; if (d !== this.gd) { this.gd = d; this.gr.classList.toggle('dn', d) } } this.beatEl.style.transform = `scale(${(1 + (this.flags.drop ? .16 : .9) * (1 - v)).toFixed(3)})`; this.beatEl.style.opacity = (0.2 + 0.8 * v).toFixed(2); const h = v > 0.62; if (h !== this.bh) { this.bh = h; this.beatEl.classList.toggle('hot', h) } } private bh = false; private gd = false; private onBeat = false
   beat(n: number, ok: boolean) { const e = this.comboEl; e.textContent = ok ? `×${n}` : '×0'; e.className = 'combo'; void e.offsetWidth; e.className = 'combo on' + (ok ? '' : ' miss'); this.comboT = 0.9 }
   /** 載入時先把所有會跳出來的介面淡到看不見地畫一次。不然第一次出現的那一格，瀏覽器要停下來準備 0.1～0.5 秒 */
   warm(v: boolean) {
@@ -153,13 +153,28 @@ export class Hud {
   private loadI = ''
   /** 搖桿該往哪一側推：目標在背後時，標記放同一側 */ side = 0
   track(cam: THREE.Camera) {
-    const s0 = this.mp && this.project(this.mp, 7, cam); if (!s0 || (this.md < 9 && !s0.back && s0.x > 0 && s0.x < VW && s0.y > 0 && s0.y < VH)) this.put(this.markEl, '0') /* 就在眼前才收掉 */; else { const s = s0, mx = Math.max(this.input.left, this.input.right) + 90, W = VW, H = VH, x0 = s.back ? ((this.side ? this.side < 0 : s.x < W / 2) ? mx : W - mx) : Math.min(W - mx, Math.max(mx, s.x)), low = x0 > W - 250 ? H * 0.29 : x0 > W - 390 ? H * 0.4 : H - 96, top = x0 < 250 ? Math.min(190, H * 0.5) : 92, y0 = Math.min(low, Math.max(top, s.back ? H * 0.4 : s.y)), M = this.mv; this.clear(x0, y0, 36, top, M); const y = y0 + M[1]
+    const s0 = this.mp && this.project(this.mp, 7, cam); if (!s0 || (this.md < 9 && !s0.back && s0.x > 0 && s0.x < VW && s0.y > 0 && s0.y < VH)) this.put(this.markEl, '0') /* 就在眼前才收掉 */; else { const s = s0, mx = Math.max(this.input.left, this.input.right) + 90, W = VW, H = VH, x0 = s.back ? ((this.side ? this.side < 0 : s.x < W / 2) ? mx : W - mx) : Math.min(W - mx, Math.max(mx, s.x)), low = x0 > W - 250 ? H * 0.29 : x0 > W - 390 ? H * 0.4 : H - 96, top = x0 < 250 ? Math.min(190, H * 0.5) : 92, y0 = Math.min(low, Math.max(top, s.back ? H * 0.4 : s.y)), M = this.mv; this.clear(x0, y0, 36, top, M); let y = y0 + M[1]
       // 包含放大後箭頭的半徑。依按鈕錨點留空，不在每格讀 DOM。
       const edge = W - this.input.right, base = H - this.input.bottom, radius = this.flags.mark ? 54 : 38
       let x = x0 + M[0]
       if (y - radius <= this.input.top + 56) x = Math.min(x, edge - 56 - radius)
       if (this.entering && y + radius >= base - 240 && y - 44 - radius <= base - 172) x = Math.min(x, edge - 152 - radius)
       if (y + radius >= base - (this.flags.drop ? 180 : 166)) x = Math.min(x, edge - 174 - radius)
+      // 右側按鍵可能把標記推回左手。最後再檢查實際搖桿，移到仍在安全區的空位。
+      const thumb = this.input.thumb
+      if (thumb) {
+        const sx = this.input.stickX(thumb.x), sy = this.input.stickY(thumb.y), gap = 62 + radius
+        if (Math.hypot(x - sx, y - sy) < gap) {
+          const left = this.input.left + radius, right = edge - 174 - radius
+          if (sx - gap >= left) x = sx - gap
+          else if (sx + gap <= right) x = sx + gap
+          else {
+            x = sx - left > right - sx ? left : right
+            const high = this.input.top + radius, low = base - radius
+            y = sy - high > low - sy ? Math.max(high, sy - gap) : Math.min(low, sy + gap)
+          }
+        }
+      }
       const lm = this.mo ? 0.55 : 1, off = s.back || Math.abs(x - s.x) > 34 * lm || s.y - y > 34 * lm || y - s.y > 90 * lm /* 只是為了讓開別的東西挪一點，箭頭照樣往下指；進出門檻不同，不會來回跳 */; this.put(this.markEl, '1', x, y, Math.round(!off ? 90 : s.back ? (x0 < W / 2 ? 180 : 0) : (Math.atan2(s.y - y, s.x - x) * 180) / Math.PI)); if (off !== this.mo) { this.mo = off; this.markEl.classList.toggle('off', off) } }
     if (!this.lp) { this.put(this.loadEl, '0'); return } const s = this.project(this.lp, 0, cam); if (s.back) { this.put(this.loadEl, '0'); return } const H = VH, x = Math.min(VW - this.input.right - 242, Math.max(this.input.left + 70, s.x)), y = Math.min(H - 110, Math.max(H * 0.3 + 14, s.y)), M = this.lv; this.clear(x, y + 46, 60, H * 0.3 + 60, M); this.put(this.loadEl, '1', x + M[0], y + M[1])
   }

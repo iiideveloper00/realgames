@@ -89,6 +89,29 @@ class MuskHunt extends Mission {
     const gap = R.gapAt()
     return !!gap && R.gap?.act !== 'warn' && dist(p.pos, gap) < 5 && g.facing(gap, 1.15) && !p.airborne && p.stun <= 0 && g.sta >= .08
   }
+  // 缺口是空位，不能靠一般撲擊搜尋到牛才算命中。
+  private landing: P2 | null = null
+  act() { return this.pounceHint() ? 'pounce' as const : null }
+  onAct() {
+    const g = this.g, p = g.player, gap = this.ring.gapAt()
+    if (!gap || !this.pounceHint()) return
+    this.landing = gap
+    g.pounced++; g.stalk = false; g.sta = Math.max(0, g.sta - .13)
+    g.sound.play('whoosh', .45, rand(.95, 1.1))
+    p.leap(Math.atan2(gap.x - p.pos.x, gap.z - p.pos.z), dist(p.pos, gap))
+  }
+  onLand() {
+    const g = this.g, R = this.ring, p = g.player, gap = this.landing
+    this.landing = null
+    if (!gap || R.state !== 'ring') return
+    if (dist(p.pos, gap) > 1.8) { this.stat.miss++; g.coach.wait(6, 'gap'); return }
+    g.coach.did('gap'); g.coach.did('pounce')
+    R.integrity = clamp(R.integrity - .23, 0, 1); this.stat.nice++; g.impact(gap, 1.2, true)
+    p.shoveX = Math.sin(p.yaw + 2.7) * 7; p.shoveZ = Math.cos(p.yaw + 2.7) * 7
+    for (const q of R.walls) if (q !== R.gap) {
+      q.stun = .5; q.rig.want.shake = .4; g.after(.5, () => (q.rig.want.shake = 0))
+    }
+  }
   lead() { return this.step === 'near' ? this.ring.c : this.step === 'ring' ? this.g.goal : this.step === 'chase' ? this.old.pos : null }
   get escort() { return this.step !== 'ring' || !this.g.coach.owes('gap') } get shove() { return true }
   get feat() { return Math.round((1 - this.ring.integrity) * 8) + this.solid }
@@ -132,7 +155,9 @@ class MuskHunt extends Mission {
   private press(m: Wolf, i: number, o: Musk) { if (m.stun > 0) return; const s = i % 2 ? 1 : -1, a = o.atBay ? this.g.env.t * .4 + i * 2.1 : o.yaw + Math.PI + s * (.7 + i * .2), R = o.atBay ? 3.6 : 3; m.go({ x: o.pos.x + Math.sin(a) * R, z: o.pos.z + Math.cos(a) * R }, 11, .5); if (o.atBay) m.face(o.pos); m.state = m.tired ? '喘息' : '追趕' }
   onHowl(near: number) { const g = this.g, R = this.ring; if (this.step !== 'ring') return; R.integrity = clamp(R.integrity - .015 - near * .014, 0, 1); g.shake = .2; for (const m of R.walls) if (Math.random() < .5) m.rig.want.shake = .5; g.after(.6, () => R.walls.forEach((m) => (m.rig.want.shake = 0))) }
   struck(c: Creature, rel: number, _good: boolean) {
-    const g = this.g, m = c as Musk, R = this.ring, p = g.player; if (R.state === 'ring') { const gp = R.gapAt(); if (gp && dist(p.pos, gp) < 4 && R.gap!.act !== 'warn') { g.coach.did('gap'); g.coach.did('pounce'); R.integrity = clamp(R.integrity - .23, 0, 1); this.stat.nice++; g.impact(m.pos, 1.2, true); p.shoveX = Math.sin(p.yaw + 2.7) * 7; p.shoveZ = Math.cos(p.yaw + 2.7) * 7; R.walls.forEach((q) => { if (q !== R.gap) { q.stun = .5; q.rig.want.shake = .4; g.after(.5, () => (q.rig.want.shake = 0)) } }); } else { g.coach.wait(6, 'gap'); this.stat.miss++; p.stun = .7; p.shoveX = Math.sin(p.yaw + 3.1) * 9; p.shoveZ = Math.cos(p.yaw + 3.1) * 9; g.hit(.14, 'round') } return }
+    const g = this.g, m = c as Musk, R = this.ring, p = g.player; if (R.state === 'ring') {
+      g.coach.wait(6, 'gap'); this.stat.miss++; p.stun = .7; p.shoveX = Math.sin(p.yaw + 3.1) * 9; p.shoveZ = Math.cos(p.yaw + 3.1) * 9; g.hit(.14, 'round'); return
+    }
     if (rel < .8) { p.stun = .8; p.shoveX = Math.sin(m.yaw) * 8; p.shoveZ = Math.cos(m.yaw) * 8; g.hit(.2, 'round') ; return } g.coach.did('pounce'); m.hits++; m.sta = Math.max(0, m.sta - .24); g.impact(m.pos, 1.1, rel > 1.9); if (rel > 1.9) this.stat.nice++; if (m.atBay) { if (++this.solid >= 2) this.down(m) } else if (m.hits >= 4) m.sta = 0
   }
   private down(m: Musk) {

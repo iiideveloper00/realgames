@@ -19,7 +19,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _x = V(), _s = V(),
 /** 撫摸到幾成放手算剛好 */
 export const GOOD = [0.66, 1] as const
 export class Herd {
-  list: Aphid[] = []; /** 每片葉子枯了幾成 */ wilt = [0, 0, 0]; honey = 0; best = 0; combo = 0; /** 正在撫摸的那一隻、蜜露多大 */ cur: Aphid | null = null; fill = 0; carrying = false; ready = false; /** 枯得多快（故事關卡自己調） */ thirst = 1; /** 搬家的關卡指定要搬到哪一片葉子；−1＝不指定 */ goal = -1; private im!: THREE.InstancedMesh; private drop!: THREE.InstancedMesh; private ring!: THREE.Mesh; private r = rng(91); private job: Promise<void> | null = null; private held = false; private chainT = 0; private chain: Aphid[] = []; private pickT = 0; private coolT = 0; private slowRelease = false
+  list: Aphid[] = []; /** 每片葉子枯了幾成 */ wilt = [0, 0, 0]; honey = 0; best = 0; combo = 0; /** 正在撫摸的那一隻、蜜露多大 */ cur: Aphid | null = null; fill = 0; carrying = false; ready = false; /** 枯得多快（故事關卡自己調） */ thirst = 1; /** 搬家的關卡指定要搬到哪一片葉子；−1＝不指定 */ goal = -1; private im!: THREE.InstancedMesh; private drop!: THREE.InstancedMesh; private ring!: THREE.Mesh; private r = rng(91); private job: Promise<void> | null = null; private held = false; private chainT = 0; private chain: Aphid[] = []; private pickT = 0; private coolT = 0; slowRelease = false
   constructor(private g: Game) {}
   want(now = false) {
     return (this.job ??= (async () => {
@@ -31,10 +31,21 @@ export class Herd {
       for (const o of [this.im, this.drop]) { o.frustumCulled = false; o.count = 1; o.visible = false; s.add(o); await foodKit.adopt(o, now); o.count = 0 } this.ring.frustumCulled = false; s.add(this.ring); await foodKit.adopt(this.ring, now); this.ring.visible = false; this.ready = true
     })())
   }
+  get needsRelease() { return this.held && !this.cur }
+  releaseStroke() { if (this.held) this.stroke(0, false) }
   cancelStroke() { this.cur = null; this.held = false; this.fill = 0 }
   clear() { this.slowRelease = false; this.wilt.fill(0); this.held = false; this.coolT = this.chainT = this.pickT = 0; this.list = []; this.cur = null; this.fill = 0; this.carrying = false; this.honey = this.best = this.combo = 0; this.chain = []; this.thirst = 1; this.goal = -1; this.g.player.load = false }
   /** 在第 k 片葉子上放 n 隻 */
-  put(k: number, n: number) { for (let i = 0; i < n && this.list.length < CAP; i++) { const a: Aphid = { p: V(), n: V(0, 1, 0), f: V(), pad: k, slot: this.slot(k), ant: null, hero: false, milk: 0.55 + this.r() * 0.6, pop: 0, hop: 1, from: V(), to: V(), t: this.r() * 9, size: 0.92 + this.r() * 0.3, gone: 0, fear: 0 }; this.spot(k, a.slot, a.p, a.n); const q = this.r() * 6.28; a.f.set(Math.cos(q), 0, Math.sin(q)); tangent(a.f, a.n); this.list.push(a) } }
+  put(k: number, n: number, slot?: number) { for (let i = 0; i < n && this.list.length < CAP; i++) { const a: Aphid = { p: V(), n: V(0, 1, 0), f: V(), pad: k, slot: slot ?? this.slot(k), ant: null, hero: false, milk: 0.55 + this.r() * 0.6, pop: 0, hop: 1, from: V(), to: V(), t: this.r() * 9, size: 0.92 + this.r() * 0.3, gone: 0, fear: 0 }; this.spot(k, a.slot, a.p, a.n); const q = this.r() * 6.28; a.f.set(Math.cos(q), 0, Math.sin(q)); tangent(a.f, a.n); this.list.push(a) } }
+  // 同一片葉上每隻各佔一格。先還原固定位置，再替搬運中的蚜蟲找空位。
+  positions() { return this.list.filter(a => !a.gone).map(({pad, slot, milk}) => ({pad, slot, milk})) }
+  restore(positions: ReturnType<Herd['positions']>) {
+    for (const a of positions) if (a.pad >= 0) {
+      this.put(a.pad, 1, a.slot)
+      this.list[this.list.length - 1].milk = a.milk
+    }
+    for (const a of positions) if (a.pad < 0) this.put(0, 1)
+  }
   private slot(k: number) { for (let i = 0; i < SLOTS.length; i++) if (!this.list.some((a) => a.pad === k && a.slot === i && !a.gone)) return i; return Math.floor(this.r() * SLOTS.length) }
   /** 葉面上的位置與朝上的方向 */
   spot(k: number, i: number, out: THREE.Vector3, n: THREE.Vector3) { const l = pads[k].leaf, [t, u] = SLOTS[i % SLOTS.length], j = t * (l.pts.length - 1), a = Math.floor(j), w = j - a; out.copy(l.pts[a]).lerp(l.pts[Math.min(a + 1, l.pts.length - 1)], w); const o = u * leafW(t) * l.hw * 0.74; out.addScaledVector(l.side[a], o); out.y += Math.abs(o) * Math.sin(l.tilt) + 2; settle(out, 0.05, SOLID, n, 6); return out }

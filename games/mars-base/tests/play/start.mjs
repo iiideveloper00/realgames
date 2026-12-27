@@ -18,8 +18,8 @@ export default async ({ p, shot, wait, log }) => {
   // 亂按跳：第一下就要有回饋
   await p.evaluate(() => { __game.jump('crate'); const g = __game.g; for (let i = 0; i < 3; i++) { g.busy = 0; g.skip() } }); await wait(1600)
   await p.evaluate(() => { window.__t = 0; new MutationObserver(() => { if (document.querySelector('#toast').classList.contains('on')) window.__t++ }).observe(document.querySelector('#toast'), { attributes: true }) }); q = await at('#bj'); for (let i = 0; i < 3; i++) { await dn(2, q[0], q[1]); await wait(90); await up(2); await wait(1700) } ok('亂按跳有回饋', await p.evaluate(() => window.__t > 0), String(await p.evaluate(() => window.__t)))
-  // 完全不動：5 秒手勢、10 秒標記放大、15 秒自己走一段
+  // 完全不動：5 秒手勢、10 秒標記放大、不會替玩家走
   await p.evaluate(() => { const g = __game.g; g.goto(1); g.still = g.aid = 0; g.hero.teleport(g.hero.pos.clone().set(3.2, g.w.terrain.height(3.2, -11.5), -11.5), 0) }); await wait(1200); const see = async () => p.evaluate(() => { const g = __game.g, m = g.goal() ?? g.hero.pos; return { aid: g.aid, hand: document.querySelector('#gest').dataset.k || '', hot: document.querySelector('#mk').classList.contains('hot'), arrows: g.guide.shown, d: +Math.hypot(m.x - g.hero.pos.x, m.z - g.hero.pos.z).toFixed(1) } }), S = []; for (const [n, ms] of [['1s', 0], ['7s', 6000], ['12s', 5000], ['17s', 5200], ['20s', 3000]]) { await wait(ms); S.push([n, await see()]); if (n !== '1s') await shot('s_idle' + n) } log(JSON.stringify(S)); log('外圍石頭碰撞做了幾格', await p.evaluate(() => [...__game.g.w.solid].reduce((a, b) => a + b, 0)))
-  ok('地上有箭頭', S[0][1].arrows > 2); ok('7 秒有手勢', S[1][1].hand === 'move'); ok('12 秒標記放大', S[2][1].hot); ok('20 秒自己走近', S[4][1].d < S[2][1].d - 3, `${S[2][1].d} → ${S[4][1].d}`)
+  ok('地上有箭頭', S[0][1].arrows > 2); ok('7 秒有手勢', S[1][1].hand === 'move'); ok('12 秒標記放大', S[2][1].hot); ok('放著不動，不會替你走', Math.abs(S[4][1].d - S[2][1].d) < .5, `${S[2][1].d} → ${S[4][1].d}`)
   if (bad.length) throw new Error('沒過：' + bad.join('、'))
 }

@@ -129,21 +129,23 @@ export const raftStep = (): Step => ({
 export const ladyStep = (waves: number): Step => ({
   show: (g) => {
     const p = g.pot, l = p.ladies
+    if (p.retryWave) return [I.heave + I.to + pic('lady') + '×1', p.soon ? I.clock + p.soon : '', true]
     const progress = Math.min(waves, p.wave) + '／' + waves + ' 波'
     return [pic('lady') + (l.out ? I.ok : '×1'), (p.soon ? I.clock + p.soon + '　' : '') + progress, l.list.some(x => x.st === 'eat')]
   },
   at: (g) => g.pot.dance ? g.pot.ladies.first()!.b.c : pads[g.pot.raidPad].c,
   rest: (g) => !g.pot.dance && g.herd.under(P(g), -8) === g.pot.raidPad,
-  /* 至少要自己踩翻一隻：牠們吃飽自己走掉的不算，再來一隻 */ done: (g) => { if (g.pot.left) return false; if (g.pot.ladies.out) return true; if (!g.herd.alive) g.herd.put(1, 5); g.pot.raid(1, [1], 2); g.pot.wave = waves; return false } })
+  /* 至少要自己踩翻一隻：牠們吃飽自己走掉的不算，再來一隻 */ done: (g) => { if (g.pot.left) return false; if (g.pot.ladies.out) return true; if (!g.herd.alive) g.herd.put(1, 5); g.pot.raid(1, [1], 2); g.pot.wave = waves; g.pot.retryWave = true; return false } })
 const readyHoney = (g: Game) => g.herd.near(P(g), Infinity, x => x.milk >= 1 && x.pad >= 0 && x.fear <= 0)
 export const milk = (n: number, tag = 'dew'): Step => ({
-  show: (g) => [pic(tag) + (g.herd.cur || readyHoney(g) ? '' : I.clock), `${Math.min(n, g.herd.honey - g.pot.mark)}／${n}`],
+  show: (g) => [g.herd.carrying ? pic('aphid') + I.to + I.leaf : pic(tag) + (g.herd.cur || readyHoney(g) ? '' : I.clock), `${Math.min(n, g.herd.honey - g.pot.mark)}／${n}`],
   at: (g) => {
     g.herd.goal = -1
+    if (g.herd.carrying) return pads[g.herd.fresh()].c
     if (g.herd.cur) return g.herd.cur.p
     return readyHoney(g)?.p ?? g.herd.near(P(g), Infinity, x => x.pad >= 0)?.p ?? pads[g.herd.fresh()].c
   },
-  hint: (g) => (g.herd.cur || g.herd.ripe() ? 'hold' : null),
+  hint: (g) => g.herd.carrying ? (g.pot.icon() === 'put' ? 'bite' : null) : (g.herd.cur || g.herd.ripe() ? 'hold' : null),
   done: (g) => g.herd.honey - g.pot.mark >= n && g.coach.passed('milk')
 })
 const relocate = (): Step => ({ show: (g) => [pic('aphid') + I.to + I.leaf, dots(g.herd.on(1), 6), g.herd.on(0) > 0 && !g.herd.carrying && g.herd.under(P(g)) === 0], at: (g) => { g.herd.goal = 1; return g.herd.carrying ? pads[1].c : (g.herd.near(P(g), 500, (a) => a.pad !== 1)?.p ?? pads[1].c) }, hint: (g) => (g.herd.carrying ? (g.herd.under(P(g), 2) === 1 ? 'bite' : null) : g.herd.move() ? 'bite' : null), done: (g) => g.herd.on(1) >= 6 && !g.herd.carrying && (g.coach.passed('move') || g.herd.on(1) === g.herd.alive), leave: (g) => { g.pot.mark = g.herd.honey } })

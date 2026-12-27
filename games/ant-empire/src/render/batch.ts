@@ -1,5 +1,6 @@
 // 關節模型合批：整隻動物的所有零件併成一個模型，每個零件的矩陣放在貼圖裡，一種動物不論幾隻都只要一次繪製
 import * as THREE from 'three'
+import { EYE } from './strip'
 import { gen } from '../gen/gen'
 import { unpack } from '../gen/pack'
 
@@ -21,7 +22,7 @@ export class Batch {
     for (const n of counts) { this.first.push(this.parts); this.parts += n } this.geo.instanceCount = 0; for (const k of ['position', 'normal', 'color']) this.geo.setAttribute(k, NONE) /* 先佔位：編著色器時要知道有哪些屬性 */
     this.data = new Float32Array(this.parts * 4 * cap * 4); this.tex = new THREE.DataTexture(this.data, this.parts * 4, cap, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true
     const u = { tPart: { value: this.tex } }, m = (this.mesh = new THREE.Mesh(this.geo, mat(u))); m.name = src; m.frustumCulled = false; m.matrixAutoUpdate = false; m.castShadow = shadow; m.receiveShadow = true; m.visible = false
-    if (shadow) { m.customDepthMaterial = depth(u); m.onBeforeShadow = () => { if (this.shadowN >= 0) this.geo.instanceCount = this.shadowN; if (this.hair) this.geo.setDrawRange(0, this.solid) }; m.onAfterShadow = () => { this.geo.instanceCount = this.n; if (this.hair) this.geo.setDrawRange(0, Infinity) } } parent.add(m)
+    if (shadow) { let before = 0; m.customDepthMaterial = depth(u); m.onBeforeShadow = () => { before = this.geo.instanceCount; if (this.shadowN >= 0 && !m.layers.isEnabled(EYE)) this.geo.instanceCount = this.shadowN; if (this.hair) this.geo.setDrawRange(0, this.solid) }; m.onAfterShadow = () => { this.geo.instanceCount = before; if (this.hair) this.geo.setDrawRange(0, Infinity) } } parent.add(m)
   }
   /** 請背景把模型算好、著色器編好；done 之後才看得到。adopt 換成自己的準備方式（蟻巢用） */
   want(now = false, adopt: (o: THREE.Object3D, now?: boolean) => Promise<void> = batchKit.adopt) { return (this.job ??= gen.body(this.src).then(async (b) => { unpack(b.geo, this.geo); this.solid = b.solid; this.hair = b.solid < b.geo.i!.length; await adopt(this.mesh, now); this.ready = true; this.show() })) }

@@ -1,4 +1,5 @@
 import { S } from '../core/save'
+import { isRelay } from './daily'
 import { wrap } from './creature'
 import type { Hand } from '../ui/hud'
 import type { Game } from './game'
@@ -25,7 +26,7 @@ export class Coach {
   tick(dt: number, q = this.g.mission!.lead()): Hand {
     const g = this.g, I = g.input, M = g.mission!, h = g.hud, P = g.player, live = !g.inCine && P.stun <= 0 && !P.airborne; this.lent = Math.max(0, this.lent - dt)
     const far = !!q && Math.hypot(q.x - P.pos.x, q.z - P.pos.z) > (M.approach ? 1 : 3), a = q ? wrap(Math.atan2(q.x - P.pos.x, q.z - P.pos.z) - g.camYaw) : 0, right = !far || I.my * Math.cos(a) - I.mx * Math.sin(a) > .5   // 往對的方向推才算會走
-    this.hold('move', live && I.mag > .3 && right, dt, .5); this.hold('dash', live && I.mag > 1.18 && right && P.speed > 6, dt, .4); this.hold('soft', live && I.mag > .1 && I.mag < .55 && right, dt, 1); this.hold('stalk', live && g.stalk && P.rig.want.crouch > .5, dt, .3); this.hold('scent', live && g.scentT > 0, dt, .4); if (g.looked - this.look0 > 90) { this.look0 = g.looked; this.did('look') }
+    this.hold('move', live && I.mag > .3 && right, dt, .5); this.hold('dash', live && I.mag > 1.18 && right && P.speed > 6, dt, .4); this.hold('soft', live && I.mag > .1 && I.mag < .55 && right, dt, 1); this.hold('stalk', live && g.stalk && P.rig.want.crouch > .5, dt, .3); this.hold('scent', live && g.scentT > 0 && !(M.T && isRelay(M.T)), dt, .4); if (g.looked - this.look0 > 90) { this.look0 = g.looked; this.did('look') }
     this.idle = I.mag > .1 || I.scent || g.looking ? 0 : I.cmding ? this.idle : this.idle + dt; this.miss = Math.max(0, this.miss - dt * .2); if (M.step !== this.step) { this.miss = this.off = 0; this.step = M.step; this.last = ''; this.idle = Math.min(this.idle, 3) } if (g.inCine) return h.live ? 'move' : ''
     const back = I.mag > .3 && !right && !g.bear && !g.rivals.length; this.off = back ? this.off + dt : I.mag > .1 && right ? 0 : Math.max(0, this.off - dt); if (this.off >= 5 && this.off - dt < 5) h.rehand(); const astray = this.off > 4 && g.coax >= 1, stuck = this.idle > 5 || this.miss > 2.5 || g.coax >= 2   // 停住、連續按錯、走反了、十秒沒進展，都算卡住
     const ask = h.asks, green = this.fresh('move'); if (ask) this.last = ask; if (g.duel) return ask   // 對嚎的時候只教對準那一下
@@ -35,7 +36,8 @@ export class Coach {
     if (!k && stuck && !h.hushed && !M.rest && M.pounceHint() !== false) k = M.ready() || M.prey().some((c) => Math.hypot(c.pos.x - P.pos.x, c.pos.z - P.pos.z) < 5.4 && g.facing(c.pos, 1.15)) ? 'pounce' : far ? (this.last === 'soft' || this.last === 'dash' ? this.last : 'move') : (this.last === 'stalk' && g.stalk ? '' : this.last) || (M.keys()[0] as Hand) || ''   // 該安靜不動、或只是在看的時候不催
     // 正在做，就不用再示範
     if (!this.owes(k) && (k === 'move' ? I.mag > .1 && (right || !green && !h.now && !astray) : k === 'dash' ? I.mag > 1.18 && right : k === 'soft' ? I.mag > .1 && I.mag < .55 && right : k === 'look' ? g.looking : k === 'scent' ? g.scentT > 0 && !h.now : k === 'howl' && P.howlT > 0)) return (this.shown = '')   // 群令：按住了手還在，一直到往對的方向滑開放手
-    if (k === 'move' || k === 'soft' || k === 'dash') { h.aim(a); if (I.grabs !== this.grabs) { this.grabs = I.grabs; h.rehand() } }
+    if (k === 'move' || k === 'soft' || k === 'dash') h.aim(a)
+    if (I.grabs !== this.grabs && /^(move|soft|dash|stop|left|right)$/.test(k)) { this.grabs = I.grabs; h.rehand() }
     return (this.shown = k)
   }
 }

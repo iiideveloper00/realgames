@@ -14,12 +14,15 @@ gen.open() // 兩條背景執行緒最先叫起來
 
 // 一打開就是首頁：靜態圖先鋪著、播放鈕馬上能按，真正的世界在後面準備
 const w = window as unknown as { __tap?: number }, root = document.getElementById('ui')!, cover = document.getElementById('cover'), marks: [number, string][] = [[Math.round(performance.now()), '程式碼']]
+pace.free = new URLSearchParams(location.search).has('uncap')
+if (pace.free) isolateMeasurement()
 const g = new Game(document.getElementById('view') as HTMLCanvasElement), ui = new Panels(g, root); ui.home(); if (w.__tap) ui.tap('go'); w.__tap = 0
 root.insertAdjacentHTML('beforeend', `<div class="rot" aria-label="把手機橫過來">${I.phone}</div>`)
 root.querySelector('.enter')!.addEventListener('click', () => g.enterNest())
 // 停住的理由：切到背景、入口網站開了選單、手機直拿、顯示晶片被收回。只要還有一個，畫面、時間與聲音全停；都沒了就從原地接著動
 const hold = new Set<string>(), framed = window.top !== window
 const held = new Map<number, HTMLElement>()
+let resetClock = false
 let pausedAnimations: Animation[] = []
 function halt(k: string, on: boolean) {
   if (on === hold.has(k)) return
@@ -37,6 +40,7 @@ function halt(k: string, on: boolean) {
     pausedAnimations = document.getAnimations().filter(a => a.playState === 'running')
     for (const a of pausedAnimations) a.pause()
   } else {
+    resetClock = true
     g.input.interrupt()
     for (const a of pausedAnimations) if (a.playState === 'paused') a.play()
     pausedAnimations = []
@@ -71,12 +75,14 @@ void g.audio.start(true).catch(() => {}) // 裝置若要求手勢，按下開始
 g.hud.warm(true) // 遊戲中的介面先在封面底下真的畫一次，瀏覽器才不會在按下開始那一刻才準備；留到可以玩之前才收，太早收會被載入的工作擠掉、等於沒畫
 await g.init((k, t) => { void k; marks.push([Math.round(performance.now()), t]) }).catch((x) => { document.body.classList.remove('queued'); for (const b of root.querySelectorAll('.go')) b.innerHTML = I.again; root.addEventListener('click', () => location.reload(), true); throw x }) // 準備失敗：播放鈕變成重來，按了重新載入
 
-let last = performance.now(), manual = false, drawn = 0; pace.free = new URLSearchParams(location.search).has('uncap')
+let last = performance.now(), manual = false, drawn = 0
 const drop = () => g.lower()
 // 顯示晶片被系統收回：停在暫停頁，還回來之後補畫環境光再繼續
 { const c = g.engine.r.domElement; c.addEventListener('webglcontextlost', () => { halt('lost', true); if (g.mode === 'play') g.pause() }); c.addEventListener('webglcontextrestored', () => void g.engine.revive().finally(() => halt('lost', false))) }
 const tick = (t: number) => {
-  requestAnimationFrame(tick); if (manual || hold.size || document.hidden) { last = t; return } if (!pace.due(t)) return; const ms = pace.smooth(t - last), real = Math.min(0.5, ms / 1000), t0 = performance.now(); last = t; g.frame(Math.min(0.05, real), real); later.tick()
+  requestAnimationFrame(tick); if (manual || hold.size || document.hidden) { last = t; return }
+  if (resetClock) { resetClock = false; last = t; return }
+  if (!pace.due(t)) return; const ms = pace.smooth(t - last), real = Math.min(0.5, ms / 1000), t0 = performance.now(); last = t; g.frame(Math.min(0.05, real), real); later.tick()
   if (g.mode === 'pause' || g.mode === 'load') pace.suspend()
   else pace.note(ms, performance.now() - t0, drop)
   if (cover && ++drawn === 2) { cover.classList.add('off'); delay(() => cover.remove(), 700) }

@@ -85,9 +85,28 @@ python tools/check_apk.py       # 打包時會自動跑：網頁逐檔相同、�
 
 ### 測試工具
 
+第七輪可在 PowerShell 直接驗證，不需要瀏覽器或顯示卡。先執行 `npm.cmd run build`（含型別檢查），再跑下列指令。模擬秒數為遊戲時間，不能當作手機效能數據。
+
+```powershell
+node tools/round7.mjs       # 讀 dist 核對正式量測入口、隔離寫檔、CSS 宣告
+node tools/simtest.mjs -23  # 教學邊界、每日與自由、短詞、尾流、HUD、換檔、城市、暫停及音訊
+node tools/simtest.mjs -24  # 第 13 章山谷接力，讀取舊檔到結算，再檢查續玩
+foreach ($i in -22,-21,-20,-2,-1,-6) { node tools/simtest.mjs $i 1 q }
+node tools/pace_sim.mjs
+node tools/simtest.mjs 100 1 q
+$env:SOUTH=1
+node tools/simtest.mjs 100 1 q
+Remove-Item Env:SOUTH
+$env:STORY=13
+node tools/simtest.mjs 200 48 q
+Remove-Item Env:STORY
+```
+
+`-1` 跑完 13 章，`-6` 從各步驟續玩。檢查輸出中是否有「逾時」、「失敗」或 ✗。`-3`、`-5`、`-7` 至 `-14` 是觀察用情境，包含刻意不完成操作的玩法。`-4` 是地圖素材匯出。
+
 | 指令 | 用途 |
 |---|---|
-| `node tools/simtest.mjs 0..11 [次數]` | 沒有畫面，自動玩家打完某一章（100 是自由翱翔，200+n 是第 n 天的今日飛行） |
+| `node tools/simtest.mjs 0..12 [次數]` | 沒有畫面，自動玩家打完某一章（100 是自由翱翔，200+n 是第 n 天的今日飛行） |
 | `WHO=one,follow,kid,hold CH=0,1,200 node tools/simtest.mjs -5 [次數]` | 模擬新手：單手只按亮起來的鈕、只跟著標記飛、亂推亂按、一直按著不放；印出卡在哪一步、幾秒 |
 | `node tools/simtest.mjs -6`、`-7` | 從每一章的每一步接著玩（只偶爾碰一下），看能不能玩完；亂推亂按時離目標有沒有變近、多久碰到一根羽毛 |
 | `node tools/simtest.mjs -21` | 每個動作一直做錯：45 秒後會不會被帶過去、有沒有誤記成學會 |

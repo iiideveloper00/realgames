@@ -21,7 +21,12 @@ export function take(g: Game): Snap | null | undefined {
 export function apply(g: Game, s: Snap) {
   const S = g.mission!.steps, F = g.food; let k = Math.min(s.step, S.length - 1); for (let i = 0; i < k; i++) S[i].leave?.(g)
   if (s.pot && g.pot.on) g.pot.restore(s.pot); F.clear(); for (const i of s.items) { const it = F.add(i.k, i.x, i.z, i.t, i.p ? i.y : undefined); it.locked = i.l; it.eat = i.e ?? 0
-    if (i.k === 'dew' && i.value !== undefined) { it.def = { ...it.def, value: i.value }; it.o.scale.setScalar(i.scale ?? 1) }
+    if (i.k === 'dew') {
+      // 舊檔採蜜沒存品質；沒人接力時標籤也會清空。按完美採蜜補，地圖原生露珠仍是 5。
+      const harvest = i.t === 'honey' || (!i.t && s.pot && s.pot.honey > 0)
+      it.def = { ...it.def, value: i.value ?? (harvest ? 7 : it.def.value) }
+      it.o.scale.setScalar(i.scale ?? 1)
+    }
   }
   if (g.daily) g.colony.reset(s.w, s.s); else g.colony.removeRivals(); for (const f of s.foes) if (f.r) g.colony.raid(f.x, f.z, 1); else g.colony.rivals(f.x, f.z, 1, null)
   if (s.boss?.k !== 'spider') g.spider.gone(); else g.spider.hp = s.boss.hp; if (s.boss?.k === 'beetle') { g.beetle.spawn(s.boss.x, s.boss.z, s.boss.sc); g.beetle.hp = s.boss.hp } else g.beetle.gone()

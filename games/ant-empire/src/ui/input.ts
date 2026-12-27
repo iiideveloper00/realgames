@@ -7,6 +7,8 @@ export class Input {
   get enabled() { return this.open }
   set enabled(v: boolean) { if (v && !this.open && this.stick.id < 0) { const w = this.was; let id = w && this.live.has(w.id) ? w.id : -1; if (id < 0) for (const [k, p] of this.live) if (p.free && p.x < innerWidth * 0.45) { id = k; break } if (id >= 0) { const p = this.live.get(id)!; this.stick = w && w.id === id ? w : { id, x: p.x, y: p.y }; this.push(p.x, p.y) } this.was = null } this.open = v }
   private lastX = 0; private lastY = 0
+  private owners = new Map<string, number>()
+  onButtonEnd?: (act: string, cancelled: boolean, quick: boolean) => boolean
   private q = new Set<string>(); private keys = new Set<string>(); private stick = { id: -1, x: 0, y: 0 }; private look = { id: -1, x: 0, y: 0 }
   constructor(private root: HTMLElement, private el: { base: HTMLElement; knob: HTMLElement }) {
     root.addEventListener('pointerdown', (e) => {
@@ -27,9 +29,9 @@ export class Input {
     const up = (e: PointerEvent) => { this.live.delete(e.pointerId); if (e.pointerId === this.stick.id) { this.stick.id = -1; this.mx = this.my = 0; this.home() } if (e.pointerId === this.look.id) this.look.id = -1 }
     addEventListener('pointerup', up); addEventListener('pointercancel', up)
     addEventListener('keydown', (e) => { if (e.repeat) return; this.n++; this.keys.add(e.code); const m: Record<string, string> = { Space: 'bite', KeyE: 'bite', KeyR: 'rally', KeyQ: 'drop', Escape: 'pause' }; if (m[e.code]) { this.q.add(m[e.code]); e.preventDefault() } if (e.code === 'KeyF') this.phero = true; if (m[e.code] === 'bite') this.hold = this.enabled })
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'KeyF') this.phero = false; if (e.code === 'Space' || e.code === 'KeyE') this.hold = false })
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'KeyF' && !this.owners.has('phero')) this.phero = false; if (this.hold && !this.owners.has('bite') && (e.code === 'Space' || e.code === 'KeyE')) this.endButton('bite', false) })
     addEventListener('resize', () => this.resize()); this.resize()
-    addEventListener('blur', () => { this.reset(); this.live.clear(); this.was = null })
+    addEventListener('blur', () => { this.onButtonEnd?.('bite', true, false); this.onButtonEnd?.('phero', true, false); this.interrupt() })
   }
   /** 搖桿推到哪裡 */
   private push(px: number, py: number) {
@@ -51,18 +53,31 @@ export class Input {
     }
     // 手指整段都落在鏡頭區，右側留給動作鍵。
     const start = innerWidth * .45 + 6, end = innerWidth - this.right - 180
-    const reach = Math.max(0, Math.min(74, (end - start) / 2))
+    const reach = Math.max(12, Math.min(74, (end - start) / 2))
     const hand = document.querySelector<HTMLElement>('.gk')!
     hand.style.left = Math.max(start + reach, Math.min(innerWidth * .64, end - reach)) + 'px'
     hand.style.setProperty('--reach', reach + 'px')
+    const help = document.querySelector<HTMLElement>('.assist')!
+    help.style.bottom = innerWidth * .55 < this.right + 242 ? 'auto' : ''
+    help.style.top = help.style.bottom ? 'var(--t)' : ''
     this.home()
   }
   stickX(x: number) { return Math.max(this.left + 66, Math.min(innerWidth - this.right - 66, x)) }
   stickY(y: number) { return Math.max(this.top + 66, Math.min(innerHeight - this.bottom - 66, y)) }
   private home() { this.hx = Math.max(innerWidth * 0.17, this.left + 86); this.hy = this.stickY(innerHeight - this.bottom - 110); const b = this.el.base; if (this.stick.id >= 0) { b.classList.toggle('rest', this.faint); return } b.classList.remove('on'); b.classList.toggle('rest', this.faint); b.style.transform = `translate(${this.hx}px,${this.hy}px)`; this.el.knob.style.transform = 'none' }
+  private endButton(act: string, cancelled: boolean) {
+    if (act === 'phero') this.phero = false
+    if (act === 'bite') this.hold = false
+    const handled = this.onButtonEnd?.(act, cancelled, this.q.has(act))
+    if (cancelled || handled) this.q.delete(act)
+  }
   bind(el: HTMLElement, act: string) {
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.enabled) return; this.n++; el.classList.add('down'); try { el.setPointerCapture(e.pointerId) } catch { /* 合成事件沒有可捕捉的指標 */ } if (act === 'phero') this.phero = true; else this.q.add(act); if (act === 'bite') this.hold = true })
-    const off = () => { el.classList.remove('down'); if (act === 'phero') this.phero = false; if (act === 'bite') this.hold = false }
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.enabled || this.owners.has(act)) return; this.owners.set(act, e.pointerId); this.n++; el.classList.add('down'); try { el.setPointerCapture(e.pointerId) } catch { /* 合成事件沒有可捕捉的指標 */ } if (act === 'phero') this.phero = true; else this.q.add(act); if (act === 'bite') this.hold = true })
+    const off = (e: PointerEvent) => {
+      if (this.owners.get(act) !== e.pointerId) return
+      this.owners.delete(act); el.classList.remove('down')
+      this.endButton(act, e.type !== 'pointerup')
+    }
     el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off)
   }
   helpMove = false; helpX = 0; helpY = 0; helpHold = false; helpTrail = false; helpPress = ''
@@ -81,6 +96,6 @@ export class Input {
   }
   take(a: string) { return (this.q.delete(a) || this.helpPress === a) && (this.enabled || a === 'pause') }
   lookDelta(): [number, number] { const r = this.delta; r[0] = this.enabled ? this.dx : 0; r[1] = this.enabled ? this.dy : 0; this.dx = this.dy = 0; return r }
-  interrupt() { this.reset(); this.live.clear(); this.was = null; for (const b of this.root.querySelectorAll('.btn.down')) b.classList.remove('down') }
-  reset() { this.clearHelp(); if (this.stick.id >= 0) this.was = { ...this.stick }; this.keys.clear(); this.q.clear(); this.phero = this.hold = false; this.mx = this.my = this.dx = this.dy = 0; this.stick.id = this.look.id = -1; this.home() }
+  interrupt() { this.reset(); this.live.clear(); this.was = null }
+  reset() { this.clearHelp(); if (this.stick.id >= 0) this.was = { ...this.stick }; if (this.owners.size) { this.owners.clear(); for (const b of this.root.querySelectorAll('.btn.down')) b.classList.remove('down') } this.keys.clear(); this.q.clear(); this.phero = this.hold = false; this.mx = this.my = this.dx = this.dy = 0; this.stick.id = this.look.id = -1; this.home() }
 }

@@ -89,7 +89,7 @@ export class Game {
     this.cam = new FreeCamera('cam', V(0, 30, -30), s); this.cam.minZ = 0.18; this.cam.maxZ = 8000; this.cam.fov = 0.95; this.cam.rotationQuaternion = new Quaternion()
     void prepBody('swimmer'); void prepBody('oilskin'); void prepBody('captain'); progress(0.1, '物理引擎'); const hk = await HavokPhysics({ locateFile: () => havokWasm }); s.enablePhysics(V(0, -9.81, 0), new HavokPlugin(true, hk)); s.physicsEnabled = false
     new Mats(s, [2, 4, 8][this.tier], this.tier < 2, this.tier === 0 ? /^(rock|hull)_[cn]$/ : null); progress(0.3, '計算海浪'); await frame(); const det = await slice(bakeDetail(this.tier === 0 ? 64 : 128)); this.ocean = new Ocean(s, this.waves, this.tier, det); await frame(); this.env = new Env(s, this.waves); progress(0.45, '天候'); await this.env.load(this.next().weather, this.next().mod); progress(0.6, '直升機'); await frame()
-    this.fx = new Fx(s, this.env, this.ocean, this.tier); this.fire = new FireSys(s, this.fx, this.env, this.tier); await frame(); this.heli = new HeliModel(); await slice(this.heli.build(s)); this.initBody(); progress(0.72, '救生員'); this.snd.prep(); await frame(); await prepHuman('swimmer'); this.winch = new Winch(s); progress(0.82, '島嶼'); await frame(); this.isle = new Island(); await slice(this.isle.build(s, this.ocean)); await prepHuman('crew'); this.mate = new Human(s, 'crew'); this.mate.root.rotationQuaternion = new Quaternion(); this.mate.root.setEnabled(false); for (const m of this.isle.root.getChildMeshes()) { m.computeWorldMatrix(true); m.freezeWorldMatrix(); m.doNotSyncBoundingInfo = true } for (const m of this.heli.root.getChildMeshes()) { m.alwaysSelectAsActiveMesh = true; m.doNotSyncBoundingInfo = true } this.pads = [{ p: V(PAD.x, PAD.y + PADH, PAD.z), r: 9.6, name: '基地', site: -1 }]; this.base = new BaseView(s, (m, on) => { if (on) this.sg?.addShadowCaster(m); else this.sg?.removeShadowCaster(m) }); this.growBase(); this.paint()
+    this.fx = new Fx(s, this.env, this.ocean, this.tier); this.fire = new FireSys(s, this.fx, this.env, this.tier); await frame(); this.heli = new HeliModel(); await slice(this.heli.build(s)); await frame(); this.initBody(); await frame(); progress(0.72, '救生員'); this.snd.prep(); await frame(); await prepHuman('swimmer'); this.winch = new Winch(s); progress(0.82, '島嶼'); await frame(); this.isle = new Island(); await slice(this.isle.build(s, this.ocean), 6); await frame(); await prepHuman('crew'); this.mate = new Human(s, 'crew'); this.mate.root.rotationQuaternion = new Quaternion(); this.mate.root.setEnabled(false); for (const m of this.isle.root.getChildMeshes()) { m.computeWorldMatrix(true); m.freezeWorldMatrix(); m.doNotSyncBoundingInfo = true } for (const m of this.heli.root.getChildMeshes()) { m.alwaysSelectAsActiveMesh = true; m.doNotSyncBoundingInfo = true } this.pads = [{ p: V(PAD.x, PAD.y + PADH, PAD.z), r: 9.6, name: '基地', site: -1 }]; await frame(); this.base = new BaseView(s, (m, on) => { if (on) this.sg?.addShadowCaster(m); else this.sg?.removeShadowCaster(m) }); this.growBase(); this.paint()
     if (this.tier > 0) { this.env.light.shadowFrustumSize = 46; this.env.light.shadowMinZ = 1; this.env.light.shadowMaxZ = 160; this.sg = new ShadowGenerator(this.tier === 2 ? 1536 : 1024, this.env.light, false, null, true); this.sg.usePercentageCloserFiltering = true; this.sg.filteringQuality = this.tier === 2 ? ShadowGenerator.QUALITY_MEDIUM : ShadowGenerator.QUALITY_LOW; this.sg.bias = 0.002; this.sg.normalBias = 0.02; for (const m of this.heli.casters) { this.sg.addShadowCaster(m); if (m.name !== 'blades') m.receiveShadows = true } for (const m of this.isle.casters) this.sg.addShadowCaster(m) }
     // 海和天空最後畫：被機身、船、島擋住的像素就不用算海面
     const late = (m: any) => (m.name === 'ocean' ? 1 : m.name === 'sky' ? 2 : 0); s.setRenderingOrder(0, (a, b) => late(a.getMesh()) - late(b.getMesh()) || (a._distanceToCamera ?? 0) - (b._distanceToCamera ?? 0))
@@ -97,7 +97,12 @@ export class Game {
     this.winch.onHit = (d, why) => { if (save.assist === 0) d = Math.min(12, d * 0.4); this.winch.hp = Math.max(this.soft ? 30 : 0, this.winch.hp - d * (hasFac('dorm') ? 0.7 : 1)); this.rough++; this.snd.thud(clamp(d / 25, 0.3, 1)); this.hint(`救生員${why}`, true); if (this.winch.hp <= 0) this.fail('救生員受重傷') }; this.winch.onSplash = (p, k) => { this.fx.splash(p, 26 * k, 5 * k + 2); this.snd.splash(k) }
     this.ins = new SceneInstrumentation(s); this.lamp(this.heli.root, V(1.92, 1.27, -7.72), [0.1, 1, 0.3], 0.9, 0.35); this.lamp(this.heli.root, V(-1.92, 1.27, -7.72), [1, 0.08, 0.05], 0.9, 0.35); this.lamp(this.heli.root, V(0, -1.34, -2.4), [1, 0.08, 0.05], 1.2, 0.5)
     this.tune()
-    progress(0.9, '準備起飛'); await frame(); let go = false; try { go = await this.rehearse() } catch (e) { console.warn(e) } if (go) this.takeoff(); else { progress(0.97, ''); this.title(); await Promise.race([s.whenReadyAsync(true), new Promise((r) => setTimeout(r, 4000))]) /* 有哪張圖一直沒來也照樣開門 */ } progress(1, '')
+    progress(0.9, '準備起飛'); await frame(); let go = false; try { go = await this.rehearse() } catch (e) { console.warn(e) } if (go) this.takeoff(); else { progress(0.97, ''); this.title(); await Promise.race([s.whenReadyAsync(true), new Promise((r) => setTimeout(r, 4000))]) /* 有哪張圖一直沒來也照樣開門 */ }
+    // 真正開門的首頁（含地勤、探照燈）與試飛的場景不同。讓第一格也在載入期間完成。
+    await paint(); await this.active()
+    if (!go) this.sim(0.001)
+    s.render(); await paint(); await this.active()
+    progress(1, '')
     this.engine.runRenderLoop(() => this.frame());  window.addEventListener('resize', () => this.engine.resize())
   }
   /** 3D 畫面的解析度；介面是網頁元素，不受影響 */
@@ -130,7 +135,7 @@ export class Game {
   /** 玩家自己做對過這個操作了嗎。未做對只在本趟示範逾時後才可代做 */
   can(k: Op) { return this.hud.les.may(k) }
   /** 遊戲現在正在幫忙飛、幫忙收放索（畫面上會亮出來） */ aid = false
-  /** 最近一次救到人的時間 */ private takeT = 0; private overT = -99
+  /** 最近一次救到人的時間 */ private takeT = 0; private overT = -99; handoffSeconds = 0
   /** 「輕鬆」：救到 n 個就算完成，熟手可以一直救下去；過了 s 秒都沒再救到，剩下的人由巡護艇接走 */
   /** who＝只交出這一段的人；後面幾站的家人還在等，不能一起帶走 */
   get mayHandOver() { return this.soft && this.can('rfwd') && this.can('lyaw') && this.can('lower') && this.can('raise') }
@@ -142,7 +147,7 @@ export class Game {
   /** 情境動作：放水、投筏 */ act(mine = false) { const a = this.action; if (this.mode !== 'play' || !a?.ready()) return false; this.mineAct = mine; this.wetT = 0; a.fn(); this.snd.click(); return true }
   /** 這一次是玩家自己按的 */ private mineAct = false; /** 這一桶淋到火多久 */ private wetT = 0
   bucket(on: boolean) { this.pail = on; if (this.winch.out) this.winch.setOut(false, this.hoistW); this.winch.kind = on ? 'bucket' : 'man'; if (on) this.setAction({ label: '放水', icon: 'water', ready: () => this.winch.out && this.winch.water > (this.soft ? 0.5 : 0.08) && !this.winch.dumping, fn: () => { this.winch.dumping = true; this.snd.splash(1) } }); else this.setAction(null); this.hud.toggles(this) }
-  raftDrop(on: boolean) { this.setAction(on ? { label: '投筏', icon: 'raft', ready: () => !this.rafts.length && this.fl.pos.y < 60, fn: () => this.dropRaft() } : null) }
+  raftDrop(on: boolean) { if (on && this.input.auto > 0) this.input.auto = 0; this.setAction(on ? { label: '投筏', icon: 'raft', ready: () => !this.rafts.length && this.fl.pos.y < 60, fn: () => this.dropRaft() } : null) }
   private dropRaft() { const s = makeRaftShip(this.scene); s.pos.copyFrom(this.door(1.6)); s.pos.y = this.fl.pos.y - 1; s.root.scaling.setAll(0.35); s.root.position.copyFrom(s.pos); this.rafts.push({ n: s, mine: this.mineAct, v: this.fl.vel.clone(), p: s.pos.clone(), t: 0 }); this.snd.clip() }
   onRaft: ((s: Ship, mine: boolean) => void) | null = null
   /** 固定設施：第一次用到時蓋好，之後一直留在世界裡，遠遠就看得到 */
@@ -196,7 +201,7 @@ export class Game {
   anyFound() { for (const v of this.victims) if (v.found) return true; return false }
   nearestWaiting() { let b: Victim | null = null, d = 1e9; for (const v of this.victims) if (v.state === 'wait' && v.found) { const q = hdist(v.pos, this.fl.pos); if (q < d) { d = q; b = v } } return b }
   lose(v: Victim, why: string) { if (this.soft) { if (this.aboard > 0 && this.time - this.takeT > 45) this.handOver([v]); return } v.state = 'lost'; v.light(false); v.human.root.setEnabled(false); this.lostN++; this.snd.bad(); this.radio('救生員', '我們晚了一步……') }
-  spotOn(on: boolean, mine = false) { if (on && mine) this.hud.les.learn('light'); this.light = on; this.fx.spotOn = on; this.hud.toggles(this) }
+  spotOn(on: boolean, mine = false) { if (on && mine) this.hud.les.learn('light'); this.frozenDirty = true; this.light = on; this.fx.spotOn = on; this.hud.toggles(this) }
   private warm: { v: Victim; h: ReturnType<Fx['addHalo']> }[] = []
   /** 熱像只在搜人、而且人就在附近時才用得到；按鈕也只在這時出現 */
   get irNeed() { if (this.mode === 'play' && /找|搜/.test(this.goalText)) for (const v of this.victims) if (v.state === 'wait' && !v.found && hdist(v.pos, this.fl.pos) < 330) return true; return false }
@@ -206,8 +211,8 @@ export class Game {
     this.matV++; for (const [m, c] of this.lifted) m.emissiveColor = c; this.lifted = []; if (!this.ir) return
     for (const m of this.scene.materials) if (m instanceof PBRMaterial && !m.emissiveTexture && m.alpha > 0.5 && !/human|blade|glass|debris|cloth/i.test(m.name) && m.emissiveColor.r + m.emissiveColor.g + m.emissiveColor.b < 0.05) { this.lifted.push([m, m.emissiveColor]); const k = /rock|grass|conc|padH/.test(m.name) ? 0.08 : /heli/i.test(m.name) ? 0.12 : 0.30; m.emissiveColor = new Color3(k, k, k) }
   }
-  toggleIR(mine = false) { this.ir = !this.ir; if (mine && this.ir) this.hud.les.learn('ir'); this.irOff = this.irLong = 0; if (this.ir && this.view === 'cockpit') this.setView('chase'); this.warmAll(); this.env.setIR(this.ir); this.heli.ghost(this.ir); for (const v of this.victims) v.human.heat(this.ir, v.human.outfit === 'dummy' ? 0.05 : v.ship ? 1 : 0.85); this.winch.man.heat(this.ir); for (const q of this.warm) this.fx.removeHalo(q.h); this.warm = this.ir ? this.victims.filter((v) => v.human.outfit !== 'dummy').map((v) => ({ v, h: this.fx.addHalo([1, 1, 1], 1.4, 1.8, 0.030) })) : []; this.hud.toggles(this); this.snd.click() }
-  setView(v: View) { this.view = v; this.heli.setInside(v === 'cockpit'); this.hud.toggles(this) }
+  toggleIR(mine = false) { this.frozenDirty = true; this.ir = !this.ir; if (mine && this.ir) this.hud.les.learn('ir'); this.irOff = this.irLong = 0; if (this.ir && this.view === 'cockpit') this.setView('chase'); this.warmAll(); this.env.setIR(this.ir); this.heli.ghost(this.ir); for (const v of this.victims) v.human.heat(this.ir, v.human.outfit === 'dummy' ? 0.05 : v.ship ? 1 : 0.85); this.winch.man.heat(this.ir); for (const q of this.warm) this.fx.removeHalo(q.h); this.warm = this.ir ? this.victims.filter((v) => v.human.outfit !== 'dummy').map((v) => ({ v, h: this.fx.addHalo([1, 1, 1], 1.4, 1.8, 0.030) })) : []; this.hud.toggles(this); this.snd.click() }
+  setView(v: View) { this.frozenDirty = true; this.view = v; this.heli.setInside(v === 'cockpit'); this.hud.toggles(this) }
   cycleView() { const L: View[] = ['chase', 'hoist', 'cockpit']; this.setView(L[(L.indexOf(this.view) + 1) % 3]); this.wantView = this.view; this.snd.click() }
   bigWave(at: Vector3) { this.fx.splash(V(at.x - 4, 3, at.z - 4), 120, 16, 1.2); this.snd.splash(1.6); this.snd.creak(1.2); this.shake = 1 }
   trail(ps: Vector3[], raft: Vector3) {
@@ -237,7 +242,7 @@ export class Game {
   kit: Kit = 'std'
 
   // ---- 流程 ----
-  clear() { this.restT = this.helpT = this.helpW = this.helpN = this.stuck = this.age = this.goalSince = this.aimT = this.climbT = 0; this.ck = this.ak = ''; this.cq_ = 1e9; this.pouring = false; this.relax = this.rideGo = this.aid = false; this.loT = this.rideT = this.rideS = 0; this.op = ''; this.homing = 0; this.homeDone = false; this.goT = this.drift = this.driftK = this.takeT = 0; this.topUp = this.sit = this.pail = false; this.busy = this.dockK = 0; this.dockOn = false; this.grabW = null; this.outT = this.dockT = this.handW = this.lift = 0; this.dockAt = null; this.unseat(); this.viewT = 0; for (const r of this.rafts) r.n.dispose(); this.rafts = []; this.dropSites(() => true); this.fire.clear(); this.npcs = []; this.patient = null; this.info = null; this.onRaft = null; this.slowT = 0; this.punch = 0; this.site = 0; this.padAt = null; this.pads = this.pads.slice(0, 1); this.winch.kind = 'man'; this.setAction(null); for (const e of this.extra) e.dispose(); this.extra = []; this.debris?.dispose(); this.debris = null; this.crate?.dispose(); this.crate = null; for (const b of this.beads) this.fx.removeHalo(b.h); this.beads = []; this.raft?.dispose(); this.raft = null; for (const f of this.flares) this.fx.removeHalo(f.h); this.flares = []; this.ocean.clearObjs(); for (const s of this.ships) s.slots = []; this.wall?.dispose(); this.wall = null; this.valley?.reset(); this.flood = 0; this.waves.still(); this.campView = false; this.zoneT = 0; this.farm?.reset(); this.tick = null; this.groups = []; this.chart = null; this.track = []; this.step = null; this.cond = null; this.fx.smokeAt = null; this.cineAt = null; this.goalAt = null; this.goalText = ''; this.winch.riders = []; this.near = null; this.hold = 0; if (this.ir) this.toggleIR() }
+  clear() { this.restT = this.helpT = this.helpW = this.helpN = this.stuck = this.age = this.goalSince = this.aimT = this.climbT = 0; this.ck = this.ak = ''; this.cq_ = 1e9; this.pouring = false; this.relax = this.rideGo = this.aid = false; this.loT = this.rideT = this.rideS = 0; this.op = ''; this.homing = 0; this.homeDone = false; this.goT = this.drift = this.driftK = this.takeT = 0; this.overT = -99; this.handoffSeconds = 0; this.topUp = this.sit = this.pail = false; this.busy = this.dockK = 0; this.dockOn = false; this.grabW = null; this.outT = this.dockT = this.handW = this.lift = 0; this.dockAt = null; this.unseat(); this.viewT = 0; for (const r of this.rafts) r.n.dispose(); this.rafts = []; this.dropSites(() => true); this.fire.clear(); this.npcs = []; this.patient = null; this.info = null; this.onRaft = null; this.slowT = 0; this.punch = 0; this.site = 0; this.padAt = null; this.pads = this.pads.slice(0, 1); this.winch.kind = 'man'; this.setAction(null); for (const e of this.extra) e.dispose(); this.extra = []; this.debris?.dispose(); this.debris = null; this.crate?.dispose(); this.crate = null; for (const b of this.beads) this.fx.removeHalo(b.h); this.beads = []; this.raft?.dispose(); this.raft = null; for (const f of this.flares) this.fx.removeHalo(f.h); this.flares = []; this.ocean.clearObjs(); for (const s of this.ships) s.slots = []; this.wall?.dispose(); this.wall = null; this.valley?.reset(); this.flood = 0; this.waves.still(); this.campView = false; this.zoneT = 0; this.farm?.reset(); this.tick = null; this.groups = []; this.chart = null; this.track = []; this.step = null; this.cond = null; this.fx.smokeAt = null; this.cineAt = null; this.goalAt = null; this.goalText = ''; this.winch.riders = []; this.near = null; this.hold = 0; if (this.ir) this.toggleIR() }
   title() { this.clear(); this.time = 0; this.baseCam = false; this.mode = 'title'; this.mission = null; this.input.enabled = false; const got = save.log.slice(-3), L = got.length || !save.tips.flown ? got : ['地勤', '機工長', '地勤員'].map((r) => ({ n: '', r, w: '', d: '' })); this.back = L.length > 0; if (this.back) { // 飛過之後：直升機停在機坪，還沒救到人就由地勤揮手；救過人之後：直升機停在機坪，剛救回來的人對你揮手
       this.place(V(PAD.x, PAD.y + PADH + 1.98, PAD.z), Math.atan2(-TF.x * 0.55 - TR.x * 0.83, -TF.z * 0.55 - TR.z * 0.83)); L.forEach((x, i) => { const e = [0.6, -1.5, 2.5][i], f = i ? -6.2 : -7.4, n = this.npc(/船長|船東/.test(x.r) ? 'captain' : (x.r.length + i) % 2 ? 'oilskin' : 'crew', V(PAD.x + TF.x * f + TR.x * e, PAD.y + PADH, PAD.z + TF.z * f + TR.z * e), Math.atan2(-TF.x, -TF.z) + (e - 1) * 0.06, 'wave'); n.ph = i * 1.7; n.h.phase = 0; n.h.update(1, n.ph) /* 一開始手就舉著，和靜態圖接得上 */ })
     } else this.place(V(120, 22, 150), 0.6); this.spotOn(true); this.setView('chase'); this.hp = 100; this.fuel = this.fuelMax = 400; this.hud.title(this); if (this.snd.music) { this.snd.music.intensity = 0.3; this.snd.music.mood = 'calm' } }
@@ -281,18 +286,51 @@ export class Game {
   /** 載入時就按了起飛：搭好的這一場直接開始，不必先回首頁 */
   private takeoff() { this.flown(this.mission!); this.mode = 'play'; this.input.enabled = true; this.hud.early() }
   /** 把眼前這一格畫到過場用的畫布上 */
-  still(c: HTMLCanvasElement) { if (this.mode === 'load' || this.blind || !this.canvas.width) return false; const v = this.canvas, k = Math.min(1, 1280 / v.width); try { c.width = Math.round(v.width * k); c.height = Math.round(v.height * k); this.scene.render(); c.getContext('2d', { alpha: false })!.drawImage(v, 0, 0, c.width, c.height); return true } catch { return false } }
+  still(c: HTMLCanvasElement, ready: () => void) {
+    if (this.mode === 'load' || this.blind || !this.canvas.width) return
+    this.scene.onAfterRenderObservable.addOnce(() => { if (!this.blind && this.copyFrame(c)) ready() })
+  }
+  copyFrame(c: HTMLCanvasElement) {
+    const v = this.canvas, k = Math.min(1, 1280 / v.width), w = Math.round(v.width * k), h = Math.round(v.height * k)
+    if (c.width !== w) c.width = w
+    if (c.height !== h) c.height = h
+    try { c.getContext('2d', { alpha: false })!.drawImage(v, 0, 0, w, h); return true } catch { return false }
+  }
   /** 黑幕裡把整場會用到的東西各畫一次（水珠、光柱、閃電、吊桶、座艙、遠處設施）：著色器先編好、模型先送進顯示卡，飛到一半第一次出現才不會頓一下 */
+  private firstDraw = true
   private async warmUp() {
     const off = new Set<TransformNode>(), cull: AbstractMesh[] = [], s = this.scene, tmp: { dispose(): void }[] = []; this.fx.arm(); this.heli.ghost(false) /* 熱像的透視機身也先編好 */
     // 每日出勤和巡邏是飛到一半才冒出新的船和人：第一次先在這裡做一份，模型和貼圖就都備好了
     if (!this.stocked && (this.mission?.kind === 'daily' || this.mission?.kind === 'patrol')) { this.stocked = true; for (const o of ['crew', 'oilskin', 'captain'] as const) { tmp.push(new Human(s, o)); await frame() } for (const mk of [makeYacht, makeTrawler, makeCapsized, makeRaftShip]) { tmp.push(mk(s)); await frame() } }
     for (const m of s.meshes) { for (let n: TransformNode | null = m; n; n = n.parent as TransformNode | null) if (!n.isEnabled(false)) { off.add(n); n.setEnabled(true) } if (!m.alwaysSelectAsActiveMesh) { cull.push(m); m.alwaysSelectAsActiveMesh = true } }
-    try { await this.brew(); await Promise.race([s.whenReadyAsync(true), new Promise((r) => setTimeout(r, 4000))]); await this.active(); this.sg?.getShadowMap()?.resetRefreshCounter(); s.render(); await paint(); await this.active(); s.render() } finally { for (const n of off) if (!n.isDisposed()) n.setEnabled(false); for (const m of cull) m.alwaysSelectAsActiveMesh = false; for (const t of tmp) t.dispose() }
+    try {
+      await frame(); await this.brew(); await frame()
+      await Promise.race([s.whenReadyAsync(true), new Promise((r) => setTimeout(r, 4000))])
+      await paint(); await this.active()
+      this.sg?.getShadowMap()?.resetRefreshCounter()
+      if (this.firstDraw) {
+        // 第一次綁定頂點、編譯陰影與上傳貼圖分批畫。最後再還原整場，包含平常休眠的粒子。
+        const visible = s.meshes.filter(m => m.isVisible)
+        const particles = [this.fx.washPS, this.fx.splashPS, this.fx.smokePS]
+        const states = particles.map(p => ({ count: p.manualEmitCount, paused: p.paused }))
+        try {
+          for (const p of particles) { p.paused = false; p.manualEmitCount = 1 }
+          for (let part = 0; part < 3; part++) {
+            for (let i = 0; i < visible.length; i++) visible[i].isVisible = i % 3 === part
+            s.render(); await paint(); await this.active()
+          }
+        } finally {
+          for (const m of visible) m.isVisible = true
+          particles.forEach((p, i) => { p.reset(); p.manualEmitCount = states[i].count; p.paused = states[i].paused })
+        }
+      } else { s.render(); await paint(); await this.active() }
+      s.render()
+      if (this.firstDraw) { this.firstDraw = false; this.hud.warmVeil(this); await paint(); await this.active() }
+    } finally { for (const n of off) if (!n.isDisposed()) n.setEnabled(false); for (const m of cull) m.alwaysSelectAsActiveMesh = false; for (const t of tmp) t.dispose() }
   }
   /** 著色器一次送一個去編、中間讓畫面動（全部一起送，慢手機會卡半秒）；送出去就換下一個，不等它編完，後面再一起等 */
   private async brew() {
-    const seen = new Set<string>(), t0 = performance.now(), later: AbstractMesh[] = []; for (const m of [...this.scene.meshes]) { if (m.isDisposed() || !m.isEnabled() || !m.material || !m.subMeshes?.length) continue; const c = m.material.getClassName(), first = !seen.has(c); seen.add(c); if (m.isReady(true)) continue; if (first) for (let n = 0; n < 80 && !m.isReady(true) && performance.now() - t0 < 6000; n++) await frame(); else { later.push(m); await rest() } }
+    const seen = new Set<string>(), t0 = performance.now(), later: AbstractMesh[] = []; let batch = t0; for (const m of [...this.scene.meshes]) { if (m.isDisposed() || !m.isEnabled() || !m.material || !m.subMeshes?.length) continue; const c = m.material.getClassName(), first = !seen.has(c); seen.add(c); if (m.isReady(true)) { if (performance.now() - batch > 6) { await rest(); batch = performance.now() } continue } if (first) for (let n = 0; n < 80 && !m.isReady(true) && performance.now() - t0 < 6000; n++) await frame(); else { later.push(m); await rest() } }
     for (const m of later) while (!m.isDisposed() && !m.isReady(true) && performance.now() - t0 < 6000) await frame()
   }
   /** 載入畫面後面先把等一下要飛的那一趟搭起來畫一次再收掉：編譯和建模都在這裡做完，按下大鍵就能飛 */
@@ -321,7 +359,7 @@ export class Game {
   get winchCapacity() { return this.upWinch >= 2 || this.kit === 'double' ? 2 : 1 }
   get winchFull() { return this.winch.riders.length >= this.winchCapacity }
   get winchNeed() {
-    const w = this.winch, p = this.fl.pos; if (this.mode !== 'play' || w.kind === 'bucket' || /投/.test(this.goalText)) return false; /* 吊桶自己收放；投筏時用不到 */ if (this.ride) return w.riders.length > 0 || this.op === 'lower'; if (w.out || this.input.auto) return true; if (this.landed || /降落|醫院|回家|回來加油/.test(this.goalText)) return false; /* 要降落的地方用不到吊索 */ const R = this.soft ? 22 : 130
+    const w = this.winch, p = this.fl.pos; if (this.mode !== 'play' || w.kind === 'bucket') return false; if (this.action?.icon === 'raft') return w.out; if (this.ride) return w.riders.length > 0 || this.op === 'lower'; if (w.out || this.input.auto) return true; if (this.landed || /降落|醫院|回家|回來加油/.test(this.goalText)) return false; /* 要降落的地方用不到吊索 */ const R = this.soft ? 22 : 130
     const ga = this.goalNow; if (ga && /圓圈|撈|救|吊|接/.test(this.goalText) && hdist(ga, p) < R) return true; for (const v of this.victims) if (v.state === 'wait' && hdist(v.pos, p) < (v.found ? R : Math.min(R, 40))) return true; return false
   }
   /** 卡住的人（只在「輕鬆」）：5 秒沒進展先比手勢，10 秒放大標記，15 秒遊戲自己幫一步。熟手等久一點才出現 */
@@ -393,7 +431,13 @@ export class Game {
     const fl = this.fl, pad = this.homePad.p, l = Math.hypot(pad.x, pad.z), ox = this.homePad.site < 0 ? pad.x / l : -1, oz = this.homePad.site < 0 ? pad.z / l : 0, a = this.homing; this.homing += dt; st.up = st.yaw = st.fwd = st.right = 0; fl.dock = false; fl.sink = 0; fl.ceil = CEIL; fl.guide = 0; fl.pull.setAll(0); if (this.homing < 0.32) return
     const y0 = pad.y; if (a < 0.32) { const v = V(-ox * 15, -2, -oz * 15); this.place(V(pad.x + ox * 78 - oz * 16, y0 + 24, pad.z + oz * 78 + ox * 16), Math.atan2(-ox, -oz)); this.body.setLinearVelocity(v); fl.vel.copyFrom(v); this.lastV.copyFrom(v); this.lv.copyFrom(v); this.setView('chase'); this.spotOn(this.dark > 0.45); if (this.homePad.site < 0) for (const [k, o] of [[0, 'crew'], [1, 'oilskin']] as const) this.npc(o, V(pad.x - ox * 8.4 + oz * (k * 2.2 + 0.6), y0, pad.z - oz * 8.4 - ox * (k * 2.2 + 0.6)), Math.atan2(ox, oz), 'wave'); this.hud.fade(false); return }
     const dx = pad.x - fl.pos.x, dz = pad.z - fl.pos.z, d = Math.hypot(dx, dz), vx = dx / (d || 1) * clamp(d * 0.42, 0, 15), vz = dz / (d || 1) * clamp(d * 0.42, 0, 15), s = Math.sin(fl.heading), c = Math.cos(fl.heading), f = vx * s + vz * c, r = vx * c - vz * s
-    st.fwd = Math.sign(f) * pushFor(Math.abs(f)); st.right = clamp(r / 14, -1, 1); st.up = clamp(((y0 + 2 + d * 0.27 - fl.pos.y) * 0.9 - 0.6) / 6, -0.8, 0.5); if (this.homing > (this.homePad.site < 0 ? 6.4 : 15) || (this.landed && this.homing > 2.5)) this.homeDone = true
+    st.fwd = Math.sign(f) * pushFor(Math.abs(f)); st.right = clamp(r / 14, -1, 1); st.up = clamp(((y0 + 2 + d * 0.27 - fl.pos.y) * 0.9 - 0.6) / 6, -0.8, 0.5);
+    if (this.homePad.site < 0) this.homeDone = this.homing > 6.4 || (this.landed && this.homing > 2.5)
+    else if (this.landed && this.padAt === this.homePad && this.homing > 2.5) this.homeDone = true
+    else if (this.homing > 15) {
+      // 接手仍受風偏移時重新對準，再讓物理引擎確認接地。
+      this.place(pad.add(V(0, 2.1, 0)), fl.heading); this.homing = 12
+    }
   }
   /** 吊桶該放在外面 */ private pail = false; bucketIn() { this.pail = false }
   /** 有人正在跑上飛機：「輕鬆」時機身先停在原地 */ sit = false
@@ -422,6 +466,7 @@ export class Game {
       if (this.wall && ga && /岩壁/.test(T)) yT = ga.y + 1
       if (T === '起飛' || /拉高/.test(T) || (this.landed && /快飛走|快離開/.test(T)) || (this.landed && ga && d > 30) || (ga && !this.landed && !win.riders.length && d < 60 && fl.pos.y < ga.y + (hoist ? 6 : pour ? 13 : home ? -0.5 : -99)) || (scoop && ga && !win.out && d < 25 && fl.pos.y < 9 && !this.landed)) { k = 'lup'; q = -fl.pos.y }
       else if (this.landed) k = home && ga && !dn ? 'ldown' : ''
+      else if (win.out && man && (this.action?.icon === 'raft' || (!ga && T === '吊起船上的人'))) { k = 'raise'; q = win.L }
       else if (this.action?.icon === 'raft' && this.rafts.length) k = ''
       else if (win.out && man && (this.winchFull || (win.riders.length && this.input.winchCmd <= 0) || T === '收回來')) { k = 'raise'; q = win.L }
       else if (win.out && hoist && ga && !win.riders.length && !win.onDeck && !this.near && ((win.pos.y < ga.y - (/圓圈/.test(T) ? 0.3 : 1.5) && hdist(win.pos, ga) < 40) || (win.inWater && hdist(win.pos, ga) > 11 && win.L > fl.pos.y - ga.y + 1))) { k = 'raise'; q = win.L } // 掉到船邊的水裡，或索太長漂遠了：先收高，回到機身下面
@@ -453,7 +498,7 @@ export class Game {
     const manual = Math.max(Math.abs(raw.up), Math.abs(raw.yaw), Math.abs(raw.fwd), Math.abs(raw.right)) > 0.15 ||
       this.input.winch !== 0 || (this.input.mine && this.input.auto !== 0) || this.input.keys.has('q') || this.input.keys.has('e')
     if (!soft && manual) { this.helpT = this.helpW = 0; if (!this.input.mine) this.input.auto = 0 }
-    if (this.op && this.hud.les.takeHelp(this.op) && (soft || !manual || k === 'ir' || k === 'act')) {
+    if (this.op && (soft || !manual) && this.hud.les.takeHelp(this.op)) {
       this.aid = true
       if (this.op === 'ir') this.toggleIR()
       else if (this.op === 'release') st.up = st.yaw = st.right = st.fwd = 0
@@ -504,6 +549,8 @@ export class Game {
     if (this.ir) this.heli.ghost(true, this.cam.globalPosition); for (const { v, h } of this.warm) { const p = 0.5 + 0.5 * Math.sin(this.time * 7 + v.pos.x); h.i = 1.1 + 1.7 * p; h.size = 1.6 + 1.8 * p; h.px = 0.026 + 0.030 * p; h.on = v.state === 'wait' || v.state === 'hook'; h.p.set(v.pos.x, v.pos.y + (v.ship ? 1.1 : 1.62) + 0.55 * Math.max(h.size * 0.5, h.px * Vector3.Distance(this.cam.globalPosition, v.pos)), v.pos.z) }
   }
   private lookStart = NaN; private dragAngle = 0
+  private frozenDirty = true
+  resetLookLesson() { this.lookStart = NaN; this.dragAngle = 0; this.input.clearLook() }
   private frozenView(dt: number) {
     const i = this.input
     if (this.op === 'look') {
@@ -514,7 +561,13 @@ export class Game {
       if (!Number.isFinite(this.lookStart) || this.hud.les.want !== 'look') { this.lookStart = yaw; this.dragAngle = 0 }
       this.dragAngle += dx * 0.0042
       i.looked = Math.min(Math.abs(this.dragAngle), Math.abs(wrapPi(yaw - this.lookStart)))
-    } else { i.clearLook(); this.lookStart = NaN }
+    } else {
+      this.resetLookLesson()
+      if (!this.frozenDirty) return
+      this.wasHard = this.view === 'chase' || (this.view === 'wall' && !this.wall)
+      this.camera(0, this.time); this.heli.near(Vector3.Distance(this.cam.globalPosition, this.fl.pos), this.view === 'cockpit')
+    }
+    this.frozenDirty = false
     this.halos(this.time); this.spot(); this.glow(0)
     this.fxState.cockpit = this.view === 'cockpit'
     this.fx.update(0, this.cam, this.fxState); this.ocean.update(this.cam.globalPosition, this.env)
@@ -530,7 +583,7 @@ export class Game {
       this.hud.update(dt, this, this.fl.pos.y - 1.96 - this.waves.height(this.fl.pos.x, this.fl.pos.z))
       return
     }
-    this.lookStart = NaN
+    this.frozenDirty = true; this.lookStart = NaN
     if (this.op === 'light' && this.hud.les.skipped('light') && !this.light) this.spotOn(true)
     this.time += dt; const t = this.time, w = this.waves, e = this.env, fl = this.fl, play = this.mode === 'play', st = this.input.read(), win = this.winch; this.input.stick = st; const hd = this.hand; hd.up = st.up; hd.yaw = st.yaw; hd.fwd = st.fwd; hd.right = st.right
     w.time += dt; const fwd = this.look_; this.cam.getDirectionToRef(FORE, fwd); { const ga = play && !this.homing ? this.goalNow : null; e.face = ga ? Math.atan2(ga.x - fl.pos.x, ga.z - fl.pos.z) : null } e.update(dt, fwd); if (this.mode === 'title' || this.mode === 'result') { st.up = st.yaw = st.fwd = st.right = 0 }
@@ -539,7 +592,7 @@ export class Game {
     this.aid = false; if (win.out && win.kind === 'man' && play && save.assist === 0 && this.deadT < 0 && !this.ride && this.can('raise')) { // 「輕鬆」：離開現場、或扣好人卻一直沒收，機工長自己收索
       const ga = this.goalNow, away = !this.near && !win.riders.length && Math.hypot(st.fwd, st.right) > 0.6 && (!ga || hdist(ga, fl.pos) > 45); this.leaveT = away || (win.riders.length && !this.input.winch) ? this.leaveT + dt : 0; if (this.leaveT > (away ? 1.4 : 9) && !this.input.winch) { this.input.auto = -1; this.input.mine = false } } else this.leaveT = 0
     if (this.input.auto && play) { const nv = this.near; if (this.input.auto > 0 ? win.out && win.kind === 'man' && (win.onDeck || win.inWater || this.winchFull || this.hold > 0 || win.L >= win.cap - 0.05 || (nv && win.pos.y < nv.pos.y + 1.15)) : !win.out) this.input.auto = 0 }
-    const requested = play && this.deadT < 0 && !this.homing ? this.grabW ?? ((this.helpT > 0 && this.helpW) || this.input.winchCmd) : 0; const cmd = this.action?.icon === 'raft' || (requested > 0 && this.winchFull) ? 0 : requested; this.reel = cmd; if (cmd > 0 && !win.out) { const was = this.input.auto; this.input.auto = 0; const agl = fl.pos.y - w.height(fl.pos.x, fl.pos.z); if (Math.hypot(fl.vel.x, fl.vel.z) > 9) this.hint('先停'); else if (this.landed || agl < 5) this.hint('再飛高'); else if (Math.hypot(fl.pos.x, fl.pos.z) < 130 && isleH(fl.pos.x, fl.pos.z) > 4) this.hint('去海上'); else if (this.wall?.cap) this.hint('先離開'); else { this.input.auto = was; this.unseat(false); this.hoist(); win.setOut(true, this.hoistW); this.snd.clip(); if (win.kind === 'man' && this.view !== 'hoist' && !this.wantView) this.setView('hoist') } }
+    const requested = play && this.deadT < 0 && !this.homing ? this.grabW ?? ((this.helpT > 0 && this.helpW) || this.input.winchCmd) : 0; const cmd = requested > 0 && (this.action?.icon === 'raft' || this.winchFull) ? 0 : requested; this.reel = cmd; if (cmd > 0 && !win.out) { const was = this.input.auto; this.input.auto = 0; const agl = fl.pos.y - w.height(fl.pos.x, fl.pos.z); if (Math.hypot(fl.vel.x, fl.vel.z) > 9) this.hint('先停'); else if (this.landed || agl < 5) this.hint('再飛高'); else if (Math.hypot(fl.pos.x, fl.pos.z) < 130 && isleH(fl.pos.x, fl.pos.z) > 4) this.hint('去海上'); else if (this.wall?.cap) this.hint('先離開'); else { this.input.auto = was; this.unseat(false); this.hoist(); win.setOut(true, this.hoistW); this.snd.clip(); if (win.kind === 'man' && this.view !== 'hoist' && !this.wantView) this.setView('hoist') } }
     if (win.out && cmd < 0 && win.L <= LMIN + 0.02) { this.topT += dt; if (win.steady > 0.3 || (save.assist === 0 && this.topT > 0.8)) this.stow(); else this.hint('太晃') }
     if (win.L > LMIN + 0.05) this.topT = 0
     this.zoneTick(dt); this.valleyTick(dt); if (this.farm?.root.isEnabled()) this.farmTick(dt); for (const s of this.ships) { if (!s.float) continue; s.update(dt, w); if (!s.slots.length) continue; const c = Math.cos(s.heading), n = Math.sin(s.heading), l = s.spec.L * 0.42, i = s.slots[0]; if (s.spec.L > 10) { this.bowSpray(s, n, c, dt); this.deckWash(s, n, c, dt) } this.ocean.setObj(i, s.pos.x - n * l, s.pos.z - c * l, s.pos.x + n * l, s.pos.z + c * l, s.spec.B * 0.42, clamp(0.55 + e.w.hs * 0.12) * clamp(1.6 - s.sink / 24), s.foamW, clamp(1.4 - s.sink / 14)) }
@@ -600,7 +653,13 @@ export class Game {
   hop(n: Npc, name?: string) { const i = this.npcs.indexOf(n); if (i >= 0) this.npcs.splice(i, 1); n.to = null; this.seat(n.h, this.seats.filter((s) => s.h !== this.winch.man).length, true); if (name) { this.take(name); this.buzz(30) } this.snd.clip() }
   private overPad(q: Pad) {
     const p = this.fl.pos
-    return q.halfWidth ? Math.abs(p.x - q.p.x) < q.r && Math.abs(p.z - q.p.z) < q.halfWidth : hdist(p, q.p) < q.r
+    if (!q.halfWidth) return hdist(p, q.p) < q.r
+    const dz = p.z - q.p.z
+    if (Math.abs(p.x - q.p.x) >= q.r || Math.abs(dz) >= q.halfWidth) return false
+    // 紅橋半寬 4.3。兩側輪胎沿橋寬的最大投影，含胎寬與半徑（heli/model）。
+    const c = Math.cos(this.fl.heading), s = Math.abs(Math.sin(this.fl.heading))
+    return Math.abs(dz + 3.85 * c) + 0.13 * s + 0.17 * Math.abs(c) + 0.065 <= 4.3 &&
+      Math.abs(dz - 1.4 * c) + 1.36 * s + 0.245 * Math.abs(c) + 0.095 <= 4.3
   }
   private aligned(at: Vector3 | null) {
     if (at) for (const q of this.pads) if (q.halfWidth && q.p.x === at.x && q.p.z === at.z) return this.overPad(q)
@@ -615,7 +674,7 @@ export class Game {
   private farmTick(dt: number) { const F = this.farm!; F.turn(dt); if (F.slots.length < 3) return; this.farmT -= dt; if (this.farmT > 0) return; this.farmT = 0.5; const L = [...F.at].sort((a, b) => hdist(a, this.fl.pos) - hdist(b, this.fl.pos)); for (let i = 0; i < 3; i++) this.ocean.setObj(F.slots[i], L[i].x, L[i].z, L[i].x, L[i].z, 3.4, 0.9, 5, 0.8) }
   /** 配角走動、救生筏落水 */
   private crew(dt: number, t: number) {
-    for (const n of this.npcs) { if (!n.h.root.isEnabled()) continue; const g = n.to?.(); if (g) { const dx = g.x - n.p.x, dz = g.z - n.p.z, l = Math.hypot(dx, dz); if (l < 0.5) { n.to = null; n.h.pose = n.idle; const f = n.done; n.done = null; f?.() } else { const s = Math.min(l, n.speed * dt); n.p.x += dx / l * s; n.p.z += dz / l * s; n.p.y = damp(n.p.y, g.y, 6, dt); n.h.pose = n.speed > 2 ? 'run' : 'stand'; n.yaw += clamp(wrapPi(Math.atan2(dx, dz) - n.yaw), -1, 1) * Math.min(1, dt * 8) } } n.h.root.position.copyFrom(n.p); Quaternion.RotationYawPitchRollToRef(n.yaw, n.h.pose === 'lie' ? -Math.PI / 2 : 0, 0, n.h.root.rotationQuaternion!); if (hdist(n.p, this.fl.pos) < 170) n.h.update(dt, t + (n.ph ?? 0)) }
+    for (const n of this.npcs) { if (!n.h.root.isEnabled()) continue; const g = n.to?.(); if (g) { const dx = g.x - n.p.x, dz = g.z - n.p.z, l = Math.hypot(dx, dz); if (l < 0.5) { n.to = null; n.h.pose = n.idle; const f = n.done; n.done = null; f?.() } else { const s = Math.min(l, n.speed * dt); n.p.x += dx / l * s; n.p.z += dz / l * s; n.p.y = damp(n.p.y, g.y, 6, dt); n.h.pose = n.speed > 2 ? 'run' : 'stand'; n.yaw += clamp(wrapPi(Math.atan2(dx, dz) - n.yaw), -1, 1) * Math.min(1, dt * 8) } } if (!g && n.idle === 'wave' && n.h.pose === 'wave' && !this.wall && hdist(n.p, this.fl.pos) >= 170 && n.h.root.position.equals(n.p)) continue; n.h.root.position.copyFrom(n.p); Quaternion.RotationYawPitchRollToRef(n.yaw, n.h.pose === 'lie' ? -Math.PI / 2 : 0, 0, n.h.root.rotationQuaternion!); if (hdist(n.p, this.fl.pos) < 170) n.h.update(dt, t + (n.ph ?? 0)) }
     for (let i = this.rafts.length - 1; i >= 0; i--) { const r = this.rafts[i]; r.t += dt; r.v.y -= 9.81 * dt; r.v.x *= 1 - 0.25 * dt; r.v.z *= 1 - 0.25 * dt; r.p.addInPlaceFromFloats(r.v.x * dt, r.v.y * dt, r.v.z * dt); const h = this.waves.height(r.p.x, r.p.z); r.n.root.position.copyFrom(r.p); r.n.root.rotationQuaternion = Quaternion.RotationYawPitchRoll(r.t * 2, r.t * 3, 0); if (r.p.y < h) { this.rafts.splice(i, 1); this.fx.splash(V(r.p.x, h, r.p.z), 46, 7); this.snd.splash(1); r.n.root.scaling.setAll(1); r.n.pos.set(r.p.x, h, r.p.z); this.addShip(r.n, 0, 2.5); (r.n as any).born = this.time; this.onRaft?.(r.n, r.mine) } }
   }
   /** 吊桶放水：依落下時間推算落點，淋到的火就變小 */
@@ -628,7 +687,7 @@ export class Game {
   private vitals(dt: number) {
     const p = this.patient!, lv = crewLevel('medic'), tough = (hasFac('med') ? 0.8 : 1) * (1 - 0.04 * lv), g = this.acc, tl = this.fl.tilt, rough = this.jolt = Math.min(4, Math.max(0, g - 3) * 0.32 + Math.max(0, Math.hypot(this.fl.om.x, this.fl.om.z) - 0.42) * 3); // 巡航時機身本來就會前傾，只看加減速和晃動的快慢
      p.t += dt; p.hp = clamp(p.hp - dt * tough * (0.12 + rough * (save.assist ? 1 : 0.4) + (p.vf ? 0.9 : 0)), this.soft ? Math.min(30, p.hp) : 0, 100)
-    if (p.vf) { const ok = g < 1.5 && tl < 0.16 && Math.abs(this.fl.vel.y) < 2.2; p.steady = clamp(p.steady + (ok ? dt : !this.soft ? -dt * 1.4 : this.can('release') ? dt * 0.3 : 0), 0, p.need); if (p.steady >= p.need) { p.vf = false; p.steady = 0; p.shocks++; p.hp = Math.min(100, p.hp + 14); this.snd.shock(); this.shake = 0.5; this.score += 150; this.buzz(80); this.hud.tick() } }
+    if (p.vf) { const h = this.hand, neutral = Math.max(Math.abs(h.up), Math.abs(h.yaw), Math.abs(h.right), Math.abs(h.fwd)) < 0.05, ok = neutral && g < 1.5 && tl < 0.16 && Math.abs(this.fl.vel.y) < 2.2; p.steady = clamp(p.steady + (ok ? dt : !this.soft ? -dt * 1.4 : neutral && this.can('release') ? dt * 0.3 : 0), 0, p.need); if (p.steady >= p.need) { p.vf = false; p.steady = 0; p.shocks++; p.hp = Math.min(100, p.hp + 14); this.snd.shock(); this.shake = 0.5; this.score += 150; this.buzz(80); this.hud.tick() } }
     p.beat -= dt; if (p.beat < 0) { p.beat = p.vf ? 0.23 : 60 / (78 + (100 - p.hp) * 0.6); this.snd.ecg(p.vf) } if (rough > 0.9 && !p.vf) this.hint('輕一點', true); if (p.hp <= 0) this.fail('沒能趕上')
   }
   private avoid = V(); private climbY = 0; private climbT = 0; private guideT = 0; private leaveT = 0; private liftT = 0; private topT = 0; private mimT = 0; private lid = 999; private stocked = false; private landT = 0; private landY = 0; vitals_ = 100; /** 病患現在感受到的粗魯程度 */ jolt = 0
@@ -683,7 +742,7 @@ export class Game {
     const fl = this.fl, c = this.cam, look = this.input.look, P = T3(), T = T3(), up = T3(0, 1, 0); let fov = 0.92, k = 6; this.lx += look.dx * 0.0042; this.ly = clamp(this.ly + look.dy * 0.0032, -0.75, 0.9); look.dx = look.dy = 0; if (look.active) this.lookT = 2.6; else this.lookT -= dt; if (this.lookT < 0 && !this.chart) { this.lx = damp(this.lx, 0, 1.6, dt); this.ly = damp(this.ly, 0, 1.6, dt) } this.lx = wrapPi(this.lx)
     const W = this.heli.root.getWorldMatrix(), spd = Math.hypot(fl.vel.x, fl.vel.z), H = this.waves; let hard = false
     if (this.cineAt) { this.cineT += dt; const a = 2.2 + this.cineT * 0.05, p = this.cineAt, v = this.valley?.root.isEnabled() && inValley(p) ? this.valley : null; if (v) { /* 山谷：站在下游的河上往上游看，浪迎面來 */ const z = p.z - v.pos.z + (p.y > 12 ? 142 : 112) - this.cineT * 4, x = v.pos.x + v.land.river(z), q = v.pos.z + z; P.set(x + 7, Math.max(17 + p.y * (p.y > 12 ? 1.6 : 0.55) + this.waves.level, v.land.h(x + 7, q) + 9, this.waves.lift(x, q) + 9), q); T.set(p.x, 5 + p.y * 0.8, p.z) } else P.set(p.x + Math.sin(a) * 125, 34 + p.y * 0.8, p.z + Math.cos(a) * 125); if (!v) T.set(p.x, 9 + p.y * 0.9, p.z); hard = this.cineT < dt * 1.5; k = 3; fov = 0.75; if (this.cineT > this.cineL) { this.cineAt = null; this.recut = true } }
-    else if (this.homing > 0.32) { const pad = this.homePad.p, l = Math.hypot(pad.x, pad.z), ox = this.homePad.site < 0 ? pad.x / l : -1, oz = this.homePad.site < 0 ? pad.z / l : 0; P.set(pad.x - ox * 21 + oz * 7, pad.y + 3, pad.z - oz * 21 - ox * 7); T.set(pad.x + (fl.pos.x - pad.x) * 0.45, pad.y + 1.4 + (fl.pos.y - pad.y) * 0.55, pad.z + (fl.pos.z - pad.z) * 0.45); fov = 0.84; hard = true }
+    else if (this.homing > 0.32) { const pad = this.homePad.p, l = Math.hypot(pad.x, pad.z), ox = this.homePad.site < 0 ? pad.x / l : -1, oz = this.homePad.site < 0 ? pad.z / l : 0; P.set(pad.x - ox * 21 + oz * 7, pad.y + (this.homePad.site < 0 ? 3 : 8), pad.z - oz * 21 - ox * 7); T.set(pad.x + (fl.pos.x - pad.x) * 0.45, pad.y + 1.4 + (fl.pos.y - pad.y) * 0.55, pad.z + (fl.pos.z - pad.z) * 0.45); fov = 0.84; hard = true }
     else if (this.mode === 'title' && this.campView && this.valley) { hard = this.campCut; this.campCut = false; const v = this.valley, a = t * 0.05 + 2.4, r = 52; P.set(v.camp.x + Math.sin(a) * r, v.camp.y + 24, v.camp.z + Math.cos(a) * r); for (let i = 0; i < 6 && v.land.h(P.x, P.z) > P.y - 3; i++) P.y += 6; T.set(v.camp.x + Math.cos(a) * 14, v.camp.y + 3, v.camp.z - Math.sin(a) * 14); fov = 0.74; k = 2.2 }
     else if (this.mode === 'title' && this.baseCam && !this.campView) { const a = t * 0.05 + 2.1, r = 118; P.set(Math.sin(a) * r, 47, Math.cos(a) * r); const q = T3(Math.cos(a), 0, -Math.sin(a)); T.set(q.x * 44, 13, q.z * 44); fov = 0.74; k = 2.2 }
     else if (this.mode === 'title' && this.back && !this.campView) { const y = PAD.y + PADH, w = Math.sin(t * 0.16) * 0.5, asp = innerWidth / innerHeight, k0 = asp > 1 ? 1 : 0; P.set(PAD.x - TF.x * 15 + TR.x * w, y + 2.6 + w * 0.2, PAD.z - TF.z * 15 + TR.z * w); T.set(PAD.x - TR.x * 5.6 * k0, y + 2.1, PAD.z - TR.z * 5.6 * k0); fov = 0.76; hard = true }
@@ -694,7 +753,7 @@ export class Game {
     else if (this.view === 'hoist') { const w = this.winch, L = w.out ? w.L : 12; Vector3.TransformCoordinatesToRef(this.boom, W, P); const hy = w.out ? w.pos : T3(this.hoistW.x, this.hoistW.y - 12, this.hoistW.z); T.set((hy.x * 0.75 + this.hoistW.x * 0.25), hy.y, (hy.z * 0.75 + this.hoistW.z * 0.25)); T.x += Math.sin(fl.heading) * (0.8 + L * 0.05); T.z += Math.cos(fl.heading) * (0.8 + L * 0.05); up.set(Math.sin(fl.heading) * 0.8, 0.6, Math.cos(fl.heading) * 0.8); fov = clamp(1.08 - L * 0.0155, 0.60, 1.08) * (1 - this.ly * 0.35) * (1 - 0.24 * smooth(0, 1, this.punch)); hard = true; if (!w.out && this.viewT > 0) { Vector3.TransformCoordinatesToRef(T3(0.5, -0.35, 0.7), W, T); Vector3.TransformCoordinatesToRef(T3(3.7, 1.0, -0.9), W, P); up.set(0, 1, 0); fov = 0.95 } if (w.kind === 'bucket') { T.y = hy.y - 12; fov = 0.92 } }
     else { const a = fl.heading + this.lx, ga = this.mode === 'play' && !this.landed ? this.goalNow ?? null : null, pail = this.winch.kind === 'bucket' ? 0.3 : 1 /* 滅火時不往下看，火和煙一直在畫面裡 */, lift = (this.liftK = damp(this.liftK, ga && !this.ir ? pail * (0.45 + 0.55 * smooth(190, 70, hdist(ga, fl.pos))) : 0, 1.2, dt)), el = 0.24 + 0.22 * lift + 0.10 * clamp(spd / 22) * (1 - 0.6 * lift) + this.ly * 0.8 + (this.chart ? 0.08 : 0) + (this.ir ? 0.05 : 0) + (this.dip = damp(this.dip, ga && !this.ir /* 熱像要看得到地平線，鏡頭不往下壓 */ ? clamp(Math.atan2(fl.pos.y - ga.y, hdist(ga, fl.pos)) - 0.22, 0, 0.40) * pail : 0, 0.9, dt)), /* 目標在下面就飛高一點往下看 */ D = 18.5 + spd * 0.06 + 3.5 * lift; { const b = ga ? wrapPi(Math.atan2(ga.x - fl.pos.x, ga.z - fl.pos.z) - a) : 0; if (Math.abs(b) > 0.3 && Math.abs(b) < 2.6) this.sideW = Math.sign(b); this.side = damp(this.side, ga ? this.sideW * lerp(5.4, 8.4, smooth(40, 110, hdist(ga, fl.pos))) * (this.ir ? 0.75 : 1) : 0, 1.1, dt) } /* 鏡頭往目標那一側平移，機身讓開，看得到前面的人和船 */ const sx = Math.cos(a) * this.side, sz = -Math.sin(a) * this.side; P.set(fl.pos.x - Math.sin(a) * Math.cos(el) * D, fl.pos.y + 1.4 + Math.sin(el) * D, fl.pos.z - Math.cos(a) * Math.cos(el) * D); T.set(fl.pos.x + Math.sin(a) * 5, fl.pos.y + 2.5 - this.dip * 20, fl.pos.z + Math.cos(a) * 5); P.x += sx; P.z += sz; T.x += sx; T.z += sz; fov = 0.88 + clamp(spd / 55) * 0.14; k = 9; const g = Math.max(H.height(P.x, P.z) + 1.4, this.valley?.root.isEnabled() ? this.valley.land.h(P.x, P.z) + 2.2 : -99); if (P.y < g) P.y = g }
     if (this.wasHard !== hard || (this.recut && !this.cineAt && this.cineT > this.cineL + 1e-6)) { this.wasHard = hard; this.recut = false; this.camP.copyFrom(P); this.camT.copyFrom(T) } if (hard) { this.camP.copyFrom(P); if (this.view === 'hoist' && !this.cineAt && this.mode === 'play') { const m = 1 - Math.exp(-7 * dt); Vector3.LerpToRef(this.camT, T, m, this.camT) } else this.camT.copyFrom(T) } else { const m = 1 - Math.exp(-k * dt); this.camP.addInPlace(T3(fl.vel.x * dt, fl.vel.y * dt, fl.vel.z * dt).scaleInPlace((this.view === 'chase' || this.view === 'wall') && !this.cineAt ? 1 : 0)); Vector3.LerpToRef(this.camP, P, m, this.camP); this.camT.addInPlace(T3(fl.vel.x * dt, fl.vel.y * dt, fl.vel.z * dt).scaleInPlace((this.view === 'chase' || this.view === 'wall') && !this.cineAt ? 1 : 0)); Vector3.LerpToRef(this.camT, T, m, this.camT) }
-    this.punch = Math.max(0, this.punch - dt / 1.5); this.shake = damp(this.shake, 0, 2.4, dt); const s = this.shake * 0.16 + (this.view === 'cockpit' ? 0.004 : 0.012) * this.env.gustLevel; c.position.set(this.camP.x + shakeAt(t, 1) * s, this.camP.y + shakeAt(t, 2) * s, this.camP.z + shakeAt(t, 3) * s); const d = this.camT.subtractToRef(this.camP, T3()).normalize(), rx = Vector3.CrossToRef(up, d, T3()).normalize(), uy = Vector3.CrossToRef(d, rx, T3()); Quaternion.RotationQuaternionFromAxisToRef(rx, uy, d, this.cq); c.rotationQuaternion!.copyFrom(this.cq); c.fov = damp(c.fov, fov, 5, dt); c.computeWorldMatrix()
+    this.punch = Math.max(0, this.punch - dt / 1.5); this.shake = damp(this.shake, 0, 2.4, dt); const s = this.shake * 0.16 + (this.view === 'cockpit' ? 0.004 : 0.012) * this.env.gustLevel; c.position.set(this.camP.x + shakeAt(t, 1) * s, this.camP.y + shakeAt(t, 2) * s, this.camP.z + shakeAt(t, 3) * s); const d = this.camT.subtractToRef(this.camP, T3()).normalize(), rx = Vector3.CrossToRef(up, d, T3()).normalize(), uy = Vector3.CrossToRef(d, rx, T3()); Quaternion.RotationQuaternionFromAxisToRef(rx, uy, d, this.cq); c.rotationQuaternion!.copyFrom(this.cq); c.fov = dt ? damp(c.fov, fov, 5, dt) : fov; c.computeWorldMatrix()
   }
   /** 首頁：停在機坪、有人揮手的那一種 */ private back = false; private liftK = 0; private side = 0; private sideW = 1; private dip = 0; private topUp = false; private restT = 0; private wasHard = false
   /** 除錯統計 */

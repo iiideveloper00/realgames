@@ -46,14 +46,29 @@ export class GameMap {
   private img = new Image(); private box!: HTMLElement; private lastT = -1; private name = ''
   private cx = 0; private cz = 0; private k = .1; private raf = 0
   private at = 0
-  /** 換到另一個世界的底圖 */
-  land() { if (this.at === place) return; this.at = place; this.img.src = FILES[place]; const m = this.mr?.querySelector('img'); if (m) m.src = FILES[place]; this.clearDots() }
+  private version = 0
+  async ready() {
+    const img = this.mr.querySelector('img'), version = ++this.version
+    if (!img) return
+    try {
+      await img.decode()
+      if (version === this.version && this.at === place) img.style.visibility = ''
+    } catch { /* 底圖缺檔仍能飛，保留地標 */ }
+  }
+  /** 切換時先藏起舊圖，晚到的解碼結果不能蓋回去。 */
+  land() {
+    if (this.at === place) return
+    this.at = place; this.lastT = -1; this.clearDots()
+    this.img = new Image(); this.img.decoding = 'async'; this.img.src = FILES[place]
+    const img = this.mr.querySelector('img')!
+    img.style.visibility = 'hidden'; img.src = FILES[place]; void this.ready()
+  }
   constructor() { this.img.decoding = 'async'; this.img.src = FILES[0]; for (const k of ['perch', 'light', 'nest', 'prey', 'flock', 'eagle', 'mate', 'swarm', 'thermal', 'family'] as Icon[]) icon(k, TINT[k] ?? '#ffffff') }
 
   /** 飛行中的小地圖：前進方向朝上。底圖固定一張，只移動和旋轉；標記固定幾顆輪流用，不重畫任何東西 */
-  private mr!: HTMLElement; private pins: { e: HTMLElement; k: string; on: boolean; x: number; y: number }[] = []; private dots: HTMLElement[] = []; private rad!: HTMLElement; private north!: HTMLElement; private di = 0; private rk = ''; private used = 0
+  private mr!: HTMLElement; private pins: { e: HTMLElement; k: string; on: boolean; x: number; y: number }[] = []; private dots: HTMLElement[] = []; private rad!: HTMLElement; private north!: HTMLElement; private di = 0; private rk = NaN; private nx = NaN; private nz = NaN; private bearing = NaN; private used = 0
   mount(box: HTMLElement) {
-    this.box = box; box.querySelector('.mm')!.innerHTML = `<div class="mr"><img src="./tex/map.webp" alt=""><i class="rd"></i>${'<i class="dt"></i>'.repeat(14)}</div><i class="no">北</i>${'<i class="pn"></i>'.repeat(12)}<i class="me">${`<svg viewBox="0 0 24 24"><path d="${FALCON}" fill="#fff" stroke="#0b1620" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"/></svg>`}</i>`
+    this.box = box; box.querySelector('.mm')!.innerHTML = `<div class="mr"><img src="./tex/map.webp" decoding="async" alt=""><i class="rd"></i>${'<i class="dt"></i>'.repeat(14)}</div><i class="no">北</i>${'<i class="pn"></i>'.repeat(12)}<i class="me">${`<svg viewBox="0 0 24 24"><path d="${FALCON}" fill="#fff" stroke="#0b1620" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"/></svg>`}</i>`
     this.mr = box.querySelector('.mr')!; this.rad = box.querySelector('.rd')!; this.north = box.querySelector('.no')!; this.dots = [...box.querySelectorAll<HTMLElement>('.dt')]; this.pins = [...box.querySelectorAll<HTMLElement>('.pn')].map(e => ({ e, k: '', on: false, x: -1, y: -1 }))
   }
   /** 走過的路：每秒留一點，固定 14 顆輪流用 */
@@ -69,12 +84,12 @@ export class GameMap {
     if (!s.you || Math.abs(t - this.lastT) < .048) return; this.lastT = t
     const a = s.you.a, x = this.mx = s.you.x, z = this.mz = s.you.z; this.sn = Math.sin(-a); this.cs = Math.cos(-a); this.used = 0
     this.mr.style.transform = `translate(${MC}px,${MC}px) rotate(${(-a).toFixed(3)}rad) translate(${(-(x + HALF) * MM).toFixed(2)}px,${(-(z + HALF) * MM).toFixed(2)}px)`
-    if (this.rk !== '' + s.radius + s.nest.x) { this.rk = '' + s.radius + s.nest.x; const r = s.radius * MM; this.rad.style.cssText = `width:${2 * r}px;height:${2 * r}px;transform:translate(${(s.nest.x + HALF) * MM - r}px,${(s.nest.z + HALF) * MM - r}px)` }
+    if (this.rk !== s.radius || this.nx !== s.nest.x || this.nz !== s.nest.z) { this.rk = s.radius; this.nx = s.nest.x; this.nz = s.nest.z; const r = s.radius * MM; this.rad.style.cssText = `width:${2 * r}px;height:${2 * r}px;transform:translate(${(s.nest.x + HALF) * MM - r}px,${(s.nest.z + HALF) * MM - r}px)` }
     if (s.target && s.target.kind !== s.nest.k) this.pin(s.target.x, s.target.z, s.target.kind, MC - 10, true, true)
     if (hyp(s.nest.x - x, s.nest.z - z) * MM > 10) this.pin(s.nest.x, s.nest.z, s.nest.k, MC - 10, true)
     for (const p of s.pins) this.pin(p.x, p.z, p.kind, MC - 9, false); for (const q of thermals) this.pin(q.x, q.z, 'thermal', MC - 9, false)
     for (let i = this.used; i < this.pins.length; i++) { const p = this.pins[i]; if (p.on) { p.on = false; p.e.classList.remove('on') } }
-    this.north.style.transform = `translate(${(MC + this.sn * (MC - 9)).toFixed(1)}px,${(MC - this.cs * (MC - 9)).toFixed(1)}px)`
+    const bearing = Math.round(a * 1000); if (bearing !== this.bearing) { this.bearing = bearing; this.north.style.transform = `translate(${(MC + this.sn * (MC - 9)).toFixed(1)}px,${(MC - this.cs * (MC - 9)).toFixed(1)}px)` }
     const n = placeAt(x, z); if (n !== this.name) { this.name = n; const b = this.box.querySelector('b')!; b.textContent = n; b.classList.remove('nw'); requestAnimationFrame(() => b.classList.add('nw')) }   // 換地方時閃一下地名就收起來
   }
   private path(g: CanvasRenderingContext2D, t: number[], f: (x: number, z: number) => number[], r: number) { g.fillStyle = '#ffffff'; for (let i = 0; i < t.length; i += 2) { const [x, y] = f(t[i], t[i + 1]); g.globalAlpha = .25 + .6 * i / t.length; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill() } g.globalAlpha = 1 }
