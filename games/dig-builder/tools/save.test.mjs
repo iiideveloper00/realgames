@@ -183,3 +183,43 @@ test('空白頁與只補了欄位的舊檔切到背景都不搶先寫入',async(
     s.money=35; assert.ok(await a.store(s)); assert.equal(b.load().money,35);
   }
 });
+
+test('14-1 額度不足時獎金與階段一起復原',async t=>{
+  data.clear(); const a=await import('../src/core/save.ts?salvage');
+  const s=a.load(); s.pc={m:21,stage:0,soil:''}; await a.store(s);
+  s.pc={m:21,stage:1,soil:'x'.repeat(2000)}; s.money+=3000;
+  const mock=t.mock.method(localStorage,'setItem',(k,v)=>{
+    if(k===key && v.length>2000) throw Error('quota');
+    data.set(k,v);
+  });
+  assert.equal(await a.store(s),false);
+  const old=JSON.parse(data.get(key)); assert.deepEqual([old.money,old.pc.stage],[0,0]);
+  mock.mock.restore(); await a.recover(); const next=a.load();
+  assert.deepEqual([next.money,next.pc.stage,next.pc.soil],[3000,1,s.pc.soil]);
+});
+test('14-4 內容回到原值仍拒收舊頁與舊待寫紀錄',async()=>{
+  data.clear(); const a=await import('../src/core/save.ts?aba1'), b=await import('../src/core/save.ts?aba2');
+  const base=JSON.stringify(a.fresh()); data.set(key,base);
+  const x=a.load(), y=b.load(); x.money=999;
+  y.pc={m:23}; await b.store(y); y.pc=null; await b.store(y);
+  data.set(key+':pending:old',JSON.stringify({base,raw:JSON.stringify(x)}));
+  await b.recover(); assert.ok(a.outdated()); assert.equal(await a.store(x),false);
+  assert.equal(b.load().money,0);
+});
+test('14-6 量測前的快照下次復原',async t=>{
+  data.clear(); const a=await import('../src/core/save.ts?handoff');
+  let run; const req=t.mock.method(navigator.locks,'request',(_,fn)=>new Promise(resolve=>run=()=>resolve(fn())));
+  const s=a.load(); s.money=123; const saving=a.store(s); a.sandbox(); s.money=9999;
+  await a.store(s); run(); await saving; assert.equal(data.has(key),false);
+  req.mock.restore(); const b=await import('../src/core/save.ts?handoff2'); await b.recover();
+  assert.equal(b.load().money,123);
+});
+test('14-7 直接拿地形先隔離',async()=>{
+  data.clear(); const a=await import('../src/core/save.ts?ter');
+  const {readFileSync}=await import('node:fs');
+  const source=readFileSync(new URL('../src/main.ts',import.meta.url),'utf8');
+  const getter=source.match(/get ter\(\) *\{[^}]*\}/)?.[0] ?? 'ter';
+  const api=Function('sandbox','ter','return {'+getter+'}')(a.sandbox,{soil:{}});
+  const s=a.load(); api.ter.soil.h=55; s.cp={soil:String(api.ter.soil.h)};
+  await a.store(s); assert.equal(data.has(key),false); assert.equal(a.load().cp.soil,'55');
+});

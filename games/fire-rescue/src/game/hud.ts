@@ -77,21 +77,21 @@ export interface Act { id: string; icon: string; label: string; hold?: boolean }
 export interface VicIcon { id: string; icon: string; state: 'unknown' | 'seen' | 'carried' | 'safe' | 'lost'; life: number; bonus: boolean }
 let pressed = -1e9
 /** 按鈕：放開手指就算，不靠瀏覽器的 click——左手還按著搖桿時，第二根手指不會產生 click */
-export function press(b: HTMLElement, f: () => void) {
-  let id = -1, x = 0, y = 0; b.addEventListener('pointerdown', (e) => { id = e.pointerId; x = e.clientX; y = e.clientY; b.classList.add('on') }); const off = () => { id = -1; b.classList.remove('on') }
-  b.addEventListener('pointerup', (e) => { if (e.pointerId !== id) return; off(); if ((b as HTMLButtonElement).disabled || Math.hypot(e.clientX - x, e.clientY - y) > 40) return; e.stopPropagation(); pressed = performance.now(); f() }); b.addEventListener('pointercancel', off)
-  b.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault() }, { passive: false }); b.addEventListener('click', (e) => { e.stopPropagation(); if (performance.now() - pressed > 500 && !(b as HTMLButtonElement).disabled) f() }) }
+export function press(b: HTMLElement, f: () => void, allow = () => true) {
+  let id = -1, x = 0, y = 0; b.addEventListener('pointerdown', (e) => { if (!allow()) return; id = e.pointerId; x = e.clientX; y = e.clientY; b.classList.add('on') }); const off = () => { id = -1; b.classList.remove('on') }
+  b.addEventListener('pointerup', (e) => { if (e.pointerId !== id) return; off(); if (!allow() || (b as HTMLButtonElement).disabled || Math.hypot(e.clientX - x, e.clientY - y) > 40) return; e.stopPropagation(); pressed = performance.now(); f() }); b.addEventListener('pointercancel', off); b.addEventListener('cancelhold', off)
+  b.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault() }, { passive: false }); b.addEventListener('click', (e) => { e.stopPropagation(); if (allow() && e.detail === 0 && performance.now() - pressed > 500 && !(b as HTMLButtonElement).disabled) f() }) }
 /** 按住 0.6 秒才算（重來、離開）：外圈跑滿就生效，提早放開什麼都不會發生，只讓字閃一下 */
 export const HOLD = 600
-export function holdPress(b: HTMLElement, f: () => void, tick?: () => void) {
+export function holdPress(b: HTMLElement, f: () => void, tick?: () => void, allow = () => true) {
   let id = -1, t = 0, x = 0, y = 0; const off = (hint = false) => { if (id < 0) return; id = -1; clearTimeout(t); b.classList.remove('hold'); if (hint) { b.classList.remove('hint'); void b.offsetWidth; b.classList.add('hint') } }
-  b.addEventListener('pointerdown', (e) => { if (id >= 0) return; e.stopPropagation(); id = e.pointerId; x = e.clientX; y = e.clientY; b.classList.remove('hint'); b.classList.add('hold'); tick?.(); t = window.setTimeout(() => { if (!b.isConnected) return; off(); buzz(20); f() }, HOLD) })
+  b.addEventListener('pointerdown', (e) => { if (!allow() || id >= 0) return; e.stopPropagation(); id = e.pointerId; x = e.clientX; y = e.clientY; b.classList.remove('hint'); b.classList.add('hold'); tick?.(); t = window.setTimeout(() => { if (!b.isConnected || !allow() || id !== e.pointerId) { off(); return } off(); buzz(20); f() }, HOLD) })
   b.addEventListener('pointermove', (e) => { if (e.pointerId === id && Math.hypot(e.clientX - x, e.clientY - y) > 44) off() }); b.addEventListener('pointerup', (e) => { if (e.pointerId === id) off(true) }); for (const k of ['pointercancel', 'lostpointercapture'] as const) b.addEventListener(k, (e) => { if (e.pointerId === id) off() })
-  b.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault() }, { passive: false }); /* 按到一半，外面叫停：這一次不算 */ b.addEventListener('cancelhold', () => { kt = 0; off() }); /* 鍵盤操作：一直按著才會連續觸發 */ let kt = 0; b.addEventListener('keydown', (e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); if (!e.repeat) kt = performance.now(); else if (kt && performance.now() - kt > HOLD) { kt = 0; f() } }) }
+  b.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault() }, { passive: false }); /* 按到一半，外面叫停：這一次不算 */ b.addEventListener('cancelhold', () => { kt = 0; off() }); /* 鍵盤操作：一直按著才會連續觸發 */ let kt = 0; b.addEventListener('keydown', (e) => { if (!b.isConnected || !allow() || e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); if (!e.repeat) kt = performance.now(); else if (kt && performance.now() - kt > HOLD) { kt = 0; f() } }) }
 /** 手機輕震一下（沒有震動功能就略過） */
 export const buzz = (ms: number | number[]) => { try { navigator.vibrate?.(ms) } catch { /* 桌面 */ } }
 /** 固定按鈕與 CSS 共用尺寸。動作鍵依當下文字寬度從右往左排。 */
-export function controlBoxes(widths: number[], stick?: [number, number], tower = false) {
+export function controlBoxes(widths: number[], stick?: [number, number], tower = false, clock = false) {
   const l = layout(), x = view.w - l.right, y = view.h - l.bottom
   const result: Box[] = [[x - 56, l.top, x, l.top + 56]]
   for (const [key,[r,b,d]] of Object.entries(buttons)) {
@@ -102,6 +102,7 @@ export function controlBoxes(widths: number[], stick?: [number, number], tower =
   let right = view.w - l.actionRight
   const bottom = view.h - l.actionBottom
   for (const w of widths) { result.push([right-w,bottom-56,right,bottom]); right -= w + 9 }
+  if (clock) result.push(l.short ? [x-56,l.top+60,x,l.top+96] : [x-140,l.top-2,x-64,l.top+52])
   return result
 }
 
@@ -123,7 +124,7 @@ export class Hud {
     for (const [key, [right, bottom, size]] of Object.entries(buttons)) {
       Object.assign(Q[key].style, { right: right + 'px', bottom: bottom + 'px', width: size + 'px', height: size + 'px' })
     }
-    input.button(Q.spray, 'sprayd', { aim: true, hold: 'spray' }); input.button(Q.fog, 'fog'); input.button(Q.cr, 'crouch'); input.button(Q.tic, 'tic'); input.button(Q.a1, 'act', { hold: 'act', aim: true }); input.button(Q.a2, 'act2'); const p = this.el.querySelector('.pausebtn') as HTMLElement; press(p, pause); Q.a1.style.display = Q.a2.style.display = 'none'
+    input.button(Q.spray, 'sprayd', { aim: true, hold: 'spray' }); input.button(Q.fog, 'fog'); input.button(Q.cr, 'crouch'); input.button(Q.tic, 'tic'); input.button(Q.a1, 'act', { hold: 'act', aim: true }); input.button(Q.a2, 'act2'); const p = this.el.querySelector('.pausebtn') as HTMLElement; press(p, pause, () => !input.frozen); Q.a1.style.display = Q.a2.style.display = 'none'
   }
   /** 轉頭與拉繩要從右側空白處開始。拖曳開始後由該手指持續接收位移。 */
   placeDrag(at: [number, number], v: [number, number]) {
@@ -164,7 +165,7 @@ export class Hud {
     if (this.box && this.boxW === view.w && this.boxH === view.h) return this.box
     this.boxW = view.w; this.boxH = view.h
     const widths = [this.q.a1.offsetWidth, this.q.a2.offsetWidth].filter(w => w > 0)
-    return this.box = controlBoxes(widths, this.stickAt?.(), this.el.classList.contains('tw'))
+    return this.box = controlBoxes(widths, this.stickAt?.(), this.el.classList.contains('tw'),!!this.last.count)
   }
   /** 教學要指的鈕還藏著：先叫它出來 */ reveal(k: 'cr' | 'fog' | 'tic') { this.have(k, true) }
   reset() { this.box = null; this.prior = ''; this.pins([]); this.shownB = {}; for (const k of ['cr', 'fog', 'tic']) { this.q[k].style.visibility = ''; this.q[k].classList.remove('pop'); delete this.last['hv' + k] } this.queue = []; this.radioT = this.bigT = 0; this.q.radio.classList.remove('show'); this.q.big.classList.remove('show'); this.count(-1); this.goal(''); for (const k of ['cr', 'fog', 'tic', 'spray', 'a1'] as const) this.glow(k, false); this.acts([]) }
@@ -256,6 +257,6 @@ export class Hud {
     this.modeN = n; this.alt = alt
     this.set('fog', fog + alt, () => { this.q.sic.innerHTML = fog ? I[alt] : I.straight; this.q.fogi.innerHTML = fog ? I.straight : I[alt] }); this.set('cr', String(crouch), () => { this.q.cri.innerHTML = crouch ? I.stand : I.crouch; this.q.cr.classList.toggle('tg', crouch) }); this.set('tic', String(tic), () => this.q.tic.classList.toggle('tg', tic)); this.set('hands', String(hands), () => { this.q.spray.style.opacity = this.q.fog.style.opacity = hands ? '1' : '.25'; this.q.cross.style.display = hands ? '' : 'none' }) }
   cry(a: number, s = 1.3) { this.q.cry.style.transform = `rotate(${a}rad)`; this.q.cry.style.opacity = '1'; this.cryT = s }
-  count(s: number) { this.set('count', s < 0 ? '' : String(Math.ceil(s)), (v) => { this.q.count.style.display = v ? 'block' : 'none'; this.q.count.textContent = v }) }
+  count(s: number) { this.set('count', s < 0 ? '' : String(Math.ceil(s)), (v) => { if (!!v !== (this.q.count.style.display==='block')) this.invalidate(); this.q.count.style.display = v ? 'block' : 'none'; this.q.count.textContent = v }) }
   update(dt: number) { if ((this.radioT > 0 || this.queue.length) && (this.radioT -= dt) <= 0) { const n = this.queue.shift(); if (n) { this.q.txt.textContent = n[0]; this.q.radio.classList.add('show'); this.radioT = n[1]; this.onRadio() } else this.q.radio.classList.remove('show') } if (this.bigT > 0 && (this.bigT -= dt) <= 0) this.q.big.classList.remove('show'); if (this.cryT > 0 && (this.cryT -= dt) <= 0) this.q.cry.style.opacity = '0' }
 }

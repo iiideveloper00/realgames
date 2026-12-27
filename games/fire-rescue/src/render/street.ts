@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { tree } from './tree.ts'
 import { Builder } from './geo.ts'
 import { mat, PL, tex } from './mats.ts'
-import { car, strobe, Truck } from './truck.ts'
+import { car, carParts, strobe, Truck } from './truck.ts'
 import { Person } from './people.ts'
 import { station, SZ } from './station.ts'
 import type { LevelDef } from '../sim/level.ts'
@@ -23,7 +23,7 @@ export class Street {
     // 對街樓房（貼圖＋自發光窗）
     const row = (z: number, face: number, x0: number, x1: number, sd: number) => { let x = x0, k = sd; while (x < x1) { k = (k * 16807 + 7) % 2147483647; const w = Math.min(9 + (k % 7), hq && face > 0 ? x1 - x : 99), h = 9 + ((k >> 4) % 4) * 3.2, dz = ((k >> 7) % 3) * 0.35; const u0 = ((k >> 9) % 8) / 8, y1 = h / 12.8; const zz = z + face * -dz; if (face > 0) b.quad('facadeW', [x, 0, zz], [w, 0, 0], [0, h, 0], 1, [u0, 0, u0 + w / 12.8, y1]); else b.quad('facadeW', [x + w, 0, zz], [-w, 0, 0], [0, h, 0], 1, [u0, 0, u0 + w / 12.8, y1])
         const d = face > 0 ? -1 : 1; b.box('concrete', x + w / 2, h, zz + d * 3, w, 0.5, 6.2, 0.02); b.quad('concrete', face > 0 ? [x + w, 0, zz] : [x, 0, zz], [0, 0, face > 0 ? -6 : 6], [0, h, 0]); b.quad('concrete', face > 0 ? [x, 0, zz - 6] : [x + w, 0, zz + 6], [0, 0, face > 0 ? 6 : -6], [0, h, 0]); if (k % 3) b.box('metalD', x + w * 0.5, 3.05, zz + face * 0.45, w - 0.8, 0.07, 0.95, 0.01); for (let i = 0; i < 2; i++) if ((k >> (i + 3)) % 2) { const ax = x + 1.4 + i * 4.1, ay = 4.2 + ((k >> i) % 2) * 3.2; b.box('white', ax, ay, zz + face * 0.24, 0.82, 0.58, 0.34, 0.03); b.cyl('metalD', ax - 0.12, ay + 0.29, zz + face * 0.41, 0.23, 0.23, face * 0.012, 18, 1.571) } x += w } }
-    row(zR + 9.6, -1, -70, 70, 91 + def.w); if (kind === 'home') { row(o.z, 1, -70, o.x - 1, 517); row(o.z, 1, o.x + o.w, 70, 733) } if (hq) { row(zF, 1, -70, -7.4, 517); row(zF, 1, 17.6, 70, 733); yield* station(b) }
+    row(zR + 9.6, -1, -70, 70, 91 + def.w); yield; if (kind === 'home') { row(o.z, 1, -70, o.x - 1, 517); yield; row(o.z, 1, o.x + o.w, 70, 733) } if (hq) { row(zF, 1, -70, -7.4, 517); row(zF, 1, 17.6, 70, 733); yield* station(b) }
     if (kind === 'yard') { for (const [x0, x1] of [[-60, 0.4], [o.x + o.w + 0.1, 70]]) { b.box('concrete', (x0 + x1) / 2, 0, o.z + 2, x1 - x0, 2.2, 0.2, 0.02); for (let x = x0; x < x1; x += 2.6) b.box('metalD', x, 2.2, o.z + 2, 0.05, 0.6, 0.05, 0.01) } b.box('steel', def.w / 2, 5.9, o.z - 0.12, def.w + 0.4, 1.4, 0.3, 0.02); b.quad('sign', [def.w / 2 - 4.5, 6.2, o.z + 0.05], [7.2, 0, 0], [0, 0.9, 0], 1, [0, 0.5, 1, 0.625]); for (const x of [2.5, 12.5, 21]) { b.box('metalD', x, 4.7, o.z + 0.22, 0.4, 0.14, 0.44, 0.03); b.box('sodium', x, 4.66, o.z + 0.24, 0.3, 0.04, 0.32, 0.01) } }
     yield
     if (kind === 'home') { // 住家立面：二、三樓窗、遮雨棚、鐵窗、水管、門牌
@@ -32,8 +32,8 @@ export class Street {
     yield // 路燈、樹、角錐、消防栓
     const lz = zR + 7.0; for (let x = -52; x < 60; x += 19) { b.cyl('metalD', x, 0, lz, 0.085, 0.055, 7.2, 10); b.tube('metalD', [[x, 7.1, lz], [x, 7.6, lz - 0.6], [x, 7.7, lz - 1.9]], 0.04, 10, 6); b.box('metalD', x, 7.6, lz - 2.2, 0.26, 0.1, 0.7, 0.03); b.box('sodium', x, 7.585, lz - 2.2, 0.2, 0.03, 0.56, 0.01) } this.lamp.set(o.x + 5.2 - ((o.x + 5.2 + 52) % 19), 7.4, lz - 2.2)
     for (const x of [-24, -9, 27, 44]) tree(b, x + 1.4, zR + 8.3, 4.4, 1.75, 46); const cz = R.z + 1.75; if (!hq) for (const x of [R.park - 6.2, R.park - 4.8, R.park + 5.6, R.park + 7]) { b.cyl('orange', x, 0.02, cz, 0.13, 0.03, 0.62, 16); b.cyl('reflect', x, 0.3, cz, 0.088, 0.068, 0.11, 16); b.box('orange', x, 0, cz, 0.36, 0.03, 0.36, 0.01) } b.lathe('red', [[0, 0], [0.13, 0], [0.13, 0.05], [0.1, 0.06], [0.1, 0.52], [0.13, 0.54], [0.12, 0.6], [0.06, 0.7], [0, 0.72]], hq ? 18.6 : o.x + o.w + 1.4, 0.14, zF + 1.2, 18)
-    yield; this.g.add(yield* b.parts()); this.truck = new Truck(); this.g.add(this.truck.g); yield; this.truck.g.position.set(R.park, 0, R.z)
-    const P: [string, number, number, number, number][] = [['paintS', 0, -22, zR + 6.2, 0], ['paintB', 0, 25.5, zR + 6.2, 0], ['paintW', 1, -15.5, zR + 6.2, 0]]; for (const [p, k, x, z] of P) { const c = car(p, k); c.position.set(x, 0, z); c.rotation.y = Math.PI; this.g.add(c); yield }
+    yield; this.g.add(yield* b.parts()); yield; this.truck = new Truck('pump',false,false,true); yield* this.truck.work(); this.g.add(this.truck.g); yield; this.truck.g.position.set(R.park, 0, R.z)
+    const P: [string, number, number, number, number][] = [['paintS', 0, -22, zR + 6.2, 0], ['paintB', 0, 25.5, zR + 6.2, 0], ['paintW', 1, -15.5, zR + 6.2, 0]]; for (const [p, k, x, z] of P) { const body = new Builder(); yield* carParts(body,p,k); const c = yield* body.parts(); c.position.set(x, 0, z); c.rotation.y = Math.PI; this.g.add(c); yield }
     this.sky = nightSky(); this.g.add(this.sky)
     { const S = def.spawn, D = def.doors.filter((d) => d.out).sort((p, q) => Math.hypot(p.x - S.x, p.z - S.z) - Math.hypot(q.x - S.x, q.z - S.z))[0], near = (x: number, z: number) => [...def.props.filter((p) => Math.hypot(p.x - x, p.z - z) < 0.75), ...[...def.ignite, ...(def.late ?? [])].filter((p) => Math.hypot(p.x - x, p.z - z) < 2.8)].length > 0; if (D) for (const [who, dx, dz, r, s] of [['aunt', -2.6, 1.7, 0.18, -1], ['uncle', 4.5, 1.9, -0.3, 1], ['teen', 5.4, 2.5, -0.5, 1]] as const) { let x = D.x + dx, z = o.z + dz; for (let i = 0; i < 6 && near(x, z); i++) { x += s * 0.45; z += 0.12 } if (x < o.x + 0.4 || x > o.x + o.w - 0.4) continue; const p = new Person(who); p.g.position.set(x, 0, z); p.g.rotation.y = r; p.shade = false; this.g.add(p.g); this.folk.push(p) } }
   }

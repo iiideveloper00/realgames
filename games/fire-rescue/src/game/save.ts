@@ -1,18 +1,25 @@
 // 自動存檔（localStorage）。欄位只增不改，舊檔缺的補預設；第 1 版的進度原樣帶上來。
 import { measuring, qs } from '../qa.ts'
 import { draw } from './meta.ts'
+import { readPipes, joinPipes, type PipeSave } from './pipes.ts'
+import { MISSIONS } from '../missions.ts'
 import { oldKind } from '../daily.ts'
 export interface Best { stars: number; time: number; saved: number }
 export interface DayRec { stars: number; time: number; saved: number; bonus?: boolean; /** 那天是哪種現場（換過輪替表，舊的沒記） */ kind?: string }
+const counters = ['runs','lift','drive','clean','early','ladder','rescued'] as const
+type Counter = typeof counters[number]
+type Trip = { n: number; xp: number; pts: number; saved: number; pets: number; calls: number } & Partial<Record<Counter,number>>
 export interface Save {
   v: number; up: { air: number; gear: number; pump: number; /** 絞盤 */ tow: number }; pts: number; best: Record<string, Best>; facts: string[]; runs: number; saved: number; pets: number; seen: Record<string, number>
   set: { music: number; sfx: number; voice: number; sens: number; tier: number; /** 省電：30 格＋低解析度 */ eco: number }
   /** 各關累計發放額，兩頁同時過不同關時只補尚未計入的差額。 */
   awards?: Record<string, { xp: number; pts: number }>
   /** 同一分頁的第 n 趟包含前 n-1 趟，只保留最新總計。 */
-  trips?: Record<string, { n: number; xp: number; pts: number; saved: number; pets: number; calls: number }>
+  trips?: Record<string, Trip>
+  through?: string
+  pipes?: PipeSave
   /** 首通額外經驗、基本點數與星數。每日按日期和現場分開。 */
-  prizes?: Record<string, { xp: number; pts: number; stars: number; bonus: boolean; legacy?: boolean }>
+  prizes?: Record<string, { xp: number; pts: number; stars: number; bonus: boolean; legacy?: boolean; priorStars?: number; priorBonus?: boolean }>
   /** 第 2 版 */
   xp: number; cards: number[]; days: Record<string, DayRec>; chal: Record<string, string[]>; drive: { runs: number; clean: number; early: number }; ladder: { runs: number; best: number; saved: number }; /** 臨時出勤：下一件的編號、完成幾件 */ call: { no: number; done: number }; /** 消防車塗裝 */ truck: number; /** 車庫裡展示的車 */ veh: number; /** 兜風最快幾秒 */ joy: Record<string, number>; /** 上次救到誰、哪一關：首頁的小圖 */ last: { who: string[]; pic: string }; /** 救過的人和動物：會來消防隊門口 */ met: string[]
 }
@@ -23,6 +30,8 @@ const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite
 export function migrate(o: unknown): Save {
   const f = fresh(); if (!o || typeof o !== 'object') return f; const s = o as Partial<Save>, r: Save = { ...f, ...s, v: f.v, up: { ...f.up, ...s.up }, set: { ...f.set, ...s.set }, best: { ...s.best }, seen: { ...s.seen }, facts: [...(s.facts ?? [])], cards: [...(s.cards ?? [])], days: { ...s.days }, chal: { ...s.chal }, drive: { ...f.drive, ...s.drive }, ladder: { ...f.ladder, ...s.ladder }, call: { ...f.call, ...s.call }, joy: { ...s.joy }, last: { who: Array.isArray(s.last?.who) ? s.last.who.filter((w) => typeof w === 'string').slice(0, 3) : [], pic: typeof s.last?.pic === 'string' ? s.last.pic : '' }, met: Array.isArray(s.met) ? [...new Set(s.met.filter((w) => typeof w === 'string'))].slice(0, 24) : [] }; r.veh = Math.max(0, Math.min(2, num(r.veh, 0) | 0)); r.call.no = Math.max(0, num(r.call.no, 0) | 0)
   for (const k of ['air', 'gear', 'pump', 'tow'] as const) r.up[k] = Math.max(0, Math.min(3, num(r.up[k], 0) | 0)); r.pts = Math.max(0, num(r.pts, 0)); r.runs = num(r.runs, 0); r.saved = num(r.saved, 0); r.pets = num(r.pets, 0)
+  if (s.pipes) r.pipes=readPipes(s.pipes)
+  if (typeof s.through !== 'string') delete r.through
   if (s.awards) {
     r.awards = {}
     for (const [key, a] of Object.entries(s.awards)) {
@@ -36,6 +45,10 @@ export function migrate(o: unknown): Save {
     const clean = Object.entries(entries).filter(([k, v]) => !Object.hasOwn(Object.prototype, k) && v && typeof v === 'object' &&
       (field === 'trips' ? ['n','xp','pts','saved','pets','calls'] : ['xp','pts','stars'])
         .every(f => Number.isSafeInteger(Reflect.get(v,f)) && Reflect.get(v,f) >= 0))
+    if (field==='trips') for (const [,t] of clean) for (const k of counters) {
+      const n=Reflect.get(t,k)
+      if (n!==undefined && (!Number.isSafeInteger(n) || n<0)) Reflect.deleteProperty(t,k)
+    }
     Object.assign(r, { [field]: Object.fromEntries(clean) })
   }
   // 第 1 版沒有經驗值與手冊：依既有戰績補發
@@ -43,7 +56,46 @@ export function migrate(o: unknown): Save {
   r.xp = num(r.xp, 0); r.truck = Math.max(0, num(r.truck, 0) | 0)
   // 每日紀錄只留最近 60 天；沒記是哪種現場的，照那一版的輪替表補上
   for (const k in r.days) { const d = r.days[k]; if (!d || typeof d !== 'object') delete r.days[k]; else if (!d.kind) r.days[k] = { ...d, kind: oldKind(k) } } const ks = Object.keys(r.days).sort(); for (const k of ks.slice(0, Math.max(0, ks.length - 60))) delete r.days[k]
+  for (const [date,d] of Object.entries(r.days)) {
+    const id = 'daily/' + date + '/' + d.kind
+    ;(r.prizes ??= {})[id] ??= {xp:0,pts:0,stars:d.stars,bonus:!!d.bonus,legacy:true,priorStars:d.stars,priorBonus:!!d.bonus}
+  }
+  compact(r)
   return r }
+const sessions = new WeakMap<Save,string>()
+// 一頁只記一筆，包含臨時出勤。結清的舊筆數已在總額內，延遲通知不可重播。
+function compact(s: Save) {
+  const ids = Object.keys(s.trips ?? {}).sort()
+  for (const id of ids.slice(0,-64)) {
+    if (!s.through || s.through < id) s.through = id
+    delete s.trips![id]
+  }
+  const dates = Object.keys(s.days).sort()
+  for (const d of dates.slice(0,-60)) delete s.days[d]
+  const first = dates.at(-60)
+  if (first) for (const k in s.prizes) if (k.startsWith('daily/') && k.slice(6,16)<first) delete s.prizes[k]
+}
+export function tripOf(s:Save):Trip {
+  let key=sessions.get(s)
+  if (!key || !s.trips?.[key]) {
+    const stamp = Math.max(Date.now(), (Number(s.through?.split(':')[1]) || 0)+1)
+    key='z:'+stamp+':'+crypto.getRandomValues(new Uint32Array(3)).join('-')
+    sessions.set(s,key)
+  }
+  return (s.trips ??= {})[key] ??= {n:0,xp:0,pts:0,saved:0,pets:0,calls:0}
+}
+function add(s:Save,k:Counter,n:number) {
+  if (k==='runs') s.runs+=n
+  else if (k==='lift') s.seen.lift=(s.seen.lift??0)+n
+  else if (k==='ladder') s.ladder.runs+=n
+  else if (k==='rescued') s.ladder.saved+=n
+  else s.drive[k==='drive'?'runs':k]+=n
+}
+export function count(s:Save,k:Counter,n=1) {
+  const t=tripOf(s)
+  t[k]=(t[k]??0)+n
+  add(s,k,n)
+}
 /** 上次讀到（或寫進去）的樣子：再寫之前比一下，被別的分頁改過就先合起來 */ const base = new WeakMap<Save, string | null>()
 function combined(raw: string | null, backup: string | null) {
   const read = (t: string | null) => { try { const o = JSON.parse(t ?? 'null'); return o && typeof o === 'object' ? migrate(o) : null } catch { return null } }
@@ -69,6 +121,7 @@ export function store(s: Save) {
         absorb(s, m)
       }
     }
+    compact(s)
     const raw = JSON.stringify(s); localStorage.setItem(KEY, raw); base.set(s, raw); bad.save = false
     try { localStorage.setItem(KEEP, raw) } catch { /* 空間只夠一份 */ }
   } catch { bad.save = true }
@@ -81,17 +134,19 @@ function priorScore(s: Save, id: string): DayRec | undefined {
 export function merge(mine: Save, their: Save): Save {
   /* 同一天、兩種現場（兩版的輪替表不同）：不能把這邊的星數掛到那邊的題目上，留星多的那一份 */
   let [hi, lo] = their.xp >= mine.xp ? [their, mine] : [mine, their]
-  // 舊分頁沒有流水號。共同首通時先用舊帳當底，再逐筆補有流水號的出勤。
-  // 只接一次，之後舊分頁再送來同一份時，不可重算或用它覆蓋後續購買。
-  if (hi.trips && !lo.trips && Object.entries(hi.prizes ?? {}).some(([id,p]) =>
-    p.xp && !p.legacy && priorScore(lo,id))) {
+  // 7c1352b 會原樣帶回 trips。以舊帳增加的一側為底，再加另一側缺少的流水，
+  // 共同基準上已有的 trips、awards 都不再加。更早沒有 awards 的版本只看首通差額。
+  const increased = (a:Save,b:Save) => Object.entries(a.awards??{}).some(([id,v])=>v.xp>(b.awards?.[id]?.xp??0))
+  const cut = (s:Save) => s.through ?? ''
+  if (cut(lo)>cut(hi) || (cut(lo)===cut(hi) && increased(lo,hi) && !increased(hi,lo))) [hi,lo]=[lo,hi]
+  else if (cut(lo)===cut(hi) && hi.trips && !lo.trips && !lo.awards && !increased(hi,lo) &&
+    Object.entries(hi.prizes ?? {}).some(([id,p]) => p.xp && !p.legacy && priorScore(lo,id))) {
     const recorded = Object.values(hi.trips).reduce((sum,t) => sum+t.xp,0)
       + Object.values(hi.prizes ?? {}).reduce((sum,p) => sum+p.xp,0)
     if (lo.xp > hi.xp - recorded) [hi,lo] = [lo,hi]
   }
   const r = structuredClone(hi), un = <T>(a: T[], b: T[]) => [...new Set([...a, ...b])], rec = (a: Record<string, DayRec>, b: Record<string, DayRec>) => { for (const k in b) { const p = a[k], q = b[k]; if (!p || (p.kind && q.kind && p.kind !== q.kind)) { if (!p || q.stars > p.stars) a[k] = { ...q }; continue } p.stars = Math.max(p.stars, q.stars); p.time = Math.min(p.time, q.time); p.saved = Math.max(p.saved, q.saved); if (q.bonus) p.bonus = true; if (q.kind && !p.kind) p.kind = q.kind } }
-  // 兩邊都有舊帳才能算出舊版的差額。
-  if (r.awards && lo.awards) for (const [k, q] of Object.entries(lo.awards)) {
+  if (lo.awards) for (const [k, q] of Object.entries(lo.awards)) {
     const p = (r.awards ??= {})[k] ??= { xp: 0, pts: 0 }
     for (const field of ['xp', 'pts'] as const) {
       if (q[field] > p[field]) { r[field] += q[field] - p[field]; p[field] = q[field] }
@@ -100,21 +155,34 @@ export function merge(mine: Save, their: Save): Save {
   let extra = 0
   for (const [id, q] of Object.entries(lo.trips ?? {})) {
     const p = (r.trips ??= {})[id]
-    if (p && p.n >= q.n) continue
+    if (r.through && id<=r.through) continue
+    const entry = {...q}
+    for (const k of counters) {
+      const diff=(q[k]??0)-(p?.[k]??0)
+      if (diff>0) add(r,k,diff)
+      if (diff<0) entry[k]=p![k]
+    }
+    if (p && p.n >= q.n) { for (const k of counters) if (entry[k]) p[k]=entry[k]; continue }
     for (const k of ['xp','pts','saved','pets'] as const) r[k] += q[k] - (p?.[k] ?? 0)
     r.call.done += q.calls - (p?.calls ?? 0)
     extra += q.n - (p?.n ?? 0)
-    r.trips[id] = { ...q }
+    r.trips[id] = entry
   }
+  const oldest=Object.keys(r.days).sort().at(-60)
   for (const [id, q] of Object.entries(lo.prizes ?? {})) {
+    if (oldest && id.startsWith('daily/') && id.slice(6,16)<oldest) continue
     const p = (r.prizes ??= {})[id], old = priorScore(r,id)
     const stars = p?.stars ?? old?.stars ?? 0, bonus = p?.bonus ?? old?.bonus ?? false
     // 同時首通按低星先過、高星再補星。舊版已有成績時，每多一星只多一半的經驗。
-    const premium = p?.xp ?? (old && q.xp ? Math.max(0, q.xp + 2 * (stars - q.stars)) : 0)
+    const need = MISSIONS.find(m=>m.id===id)?.need
+    const people = Math.min(old?.saved??0,need??Infinity)
+    const premium = p?.xp ?? (old && q.xp ? Math.floor((people*10+(old.saved-people)*5+stars*4)/2) : 0)
     const xp = p || old ? Math.min(premium, q.xp || premium) : q.xp
     r.xp += xp - premium
-    r.pts += (p || old ? 0 : q.pts) + Math.max(0, q.stars - stars) + Number(q.bonus && !bonus)
-    r.prizes[id] = { xp, pts:p?.pts ?? q.pts, stars:Math.max(stars,q.stars), bonus:bonus || q.bonus }
+    // 從 days 搬來的星與加分本來就在總額裡，只補搬移後新拿的部分。
+    const priorStars=p?.priorStars ?? q.priorStars, priorBonus=p?.priorBonus ?? q.priorBonus
+    r.pts += (p || old ? 0 : q.pts) + Math.max(0, q.stars - Math.max(stars,priorStars??0)) + Number(q.bonus && !bonus && !priorBonus)
+    r.prizes[id] = { xp, pts:p?.pts ?? q.pts, stars:Math.max(stars,q.stars), bonus:bonus || q.bonus, priorStars, priorBonus }
     if (p?.legacy || q.legacy || (!p && old && q.xp)) r.prizes[id].legacy = true
   }
   for (const [id, list] of Object.entries(lo.chal)) for (const k of list)
@@ -127,6 +195,8 @@ export function merge(mine: Save, their: Save): Save {
     r.cards.push(card.i)
   }
   for (const k of ['runs', 'saved', 'pets'] as const) r[k] = Math.max(r[k], lo[k]); for (const k of ['no', 'done'] as const) r.call[k] = Math.max(r.call[k], lo.call[k]); for (const k of ['runs', 'clean', 'early'] as const) r.drive[k] = Math.max(r.drive[k], lo.drive[k]); for (const k of ['runs', 'saved'] as const) r.ladder[k] = Math.max(r.ladder[k], lo.ladder[k]); if (lo.ladder.best) r.ladder.best = Math.min(r.ladder.best || 1e9, lo.ladder.best)
+  if (lo.pipes) r.pipes=r.pipes ? joinPipes(r.pipes,lo.pipes) : readPipes(lo.pipes)
+  compact(r)
   /* 買過的裝備不會不見：另一份還沒買的，把等級補上，點數照價錢扣掉 */ for (const k of ['air', 'gear', 'pump', 'tow'] as const) while (r.up[k] < lo.up[k]) r.pts = Math.max(0, r.pts - cost(r.up[k]++)); return r }
 /** 從第 l 級再升一級要幾點 */ export const cost = (l: number) => l + 2
 /** 物件不換（到處都拿著同一個），只換內容 */

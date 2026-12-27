@@ -11,6 +11,7 @@ export type GoalId = 'done' | 'noHurt' | 'warm' | 'quiet' | 'fast' | 'clean' | '
 export type Trip = { key: string; type: TripType; region: RegionId; sky: string; mods: Mod[]; goals: GoalId[]; par: number; seed: number; hard: boolean; story?: number }
 /** 首通與自選共用尋蹤規則，舊檢查點仍用 story 辨識。 */
 export const isRelay = (t: Trip) => t.story === 11 || t.key === 'free-relay'
+export const isChorus = (t: Trip) => t.story === 12 || t.key === 'free-chorus'
 export const TYPE: Record<TripType, { name: string; verb: string; where: RegionId[]; par: number; need: number; goals: GoalId[]}> = {
   hare: { name: '雪兔追獵', verb: '抓三隻', where: ['pine', 'north', 'home', 'east'], par: 300, need: 3, goals: ['clean', 'fast', 'quiet', 'warm'] },
   elk: { name: '合力獵鹿', verb: '獵一頭', where: ['meadow', 'east'], par: 330, need: 1, goals: ['noHurt', 'fast', 'pack', 'quiet', 'warm'] },
@@ -26,7 +27,7 @@ export const MODS: Record<Mod, string> = { fog: '凍霧', deep: '新雪', gale: 
 const GOAL: Record<GoalId, string> = { done: '', noHurt: '不受傷', warm: '不受凍', quiet: '不嚎叫', fast: '', clean: '少撲空', pack: '同伴平安' }
 /** 目標的短詞；圖示在巢穴那邊配 */
 export const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`
-export const goalText = (t: Trip, g: GoalId) => (g === 'done' ? isRelay(t) ? '全員到家' : TYPE[t.type].verb : g === 'fast' ? elapsed(t.par) : t.type === 'floe' && g === 'noHurt' ? '不落水' : isRelay(t) && g === 'pack' ? '途中不放下' : GOAL[g])
+export const goalText = (t: Trip, g: GoalId) => (isChorus(t) && g === 'done' ? '合拍六次' : isChorus(t) && g === 'clean' ? '失誤至多兩次' : g === 'done' ? isRelay(t) ? '全員到家' : TYPE[t.type].verb : g === 'fast' ? elapsed(t.par) : t.type === 'floe' && g === 'noHurt' ? '不落水' : isRelay(t) && g === 'pack' ? '途中不放下' : GOAL[g])
 /** mulberry32 */
 export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 export const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }

@@ -9,12 +9,28 @@ export class Sound {
     if (this.ac) { if (this.held) return; if (this.ac.state !== 'running') void this.ac.resume().catch(() => {}); /* 之前被瀏覽器擋下來的配樂，趁這一下再放 */ if (music && this.mus?.el.paused) void this.mus.el.play().catch(() => {}); return }
     const AC = window.AudioContext ?? (window as never as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; if (!got && !AC) return; const ac = (this.ac = got ?? new AC()); this.out = ac.createGain(); const c = ac.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 5; this.out.connect(c).connect(ac.destination)
     const mk = (v: number) => { const g = ac.createGain(); g.gain.value = v; g.connect(this.out); return g }; this.music = mk(this.vol.music); this.sfx = mk(this.vol.sfx); this.voice = mk(this.vol.voice)
-    const n = ac.sampleRate * 3, b = (this.noise = ac.createBuffer(1, n, ac.sampleRate)), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1
+    this.ambientWork = this.ambient(ac)
+    if (this.want) this.play(this.want)
+  }
+  // 只有解鎖需要手勢。三秒環境音的取樣分到後續影格，第一下仍有按鍵音。
+  private ambientWork?: Generator<void>
+  warmAudio() {
+    if (!this.ambientWork) return
+    const start = performance.now()
+    while (performance.now()-start < 1) if (this.ambientWork.next().done) { this.ambientWork=undefined; break }
+  }
+  private *ambient(ac: AudioContext) {
+    const n = ac.sampleRate * 3, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0)
+    for (let i = 0; i < n;) {
+      const end = Math.min(i+8192,n)
+      for (; i < end; i++) d[i] = Math.random() * 2 - 1
+      yield
+    }
+    this.noise = b
     // 火的劈啪：稀疏脈衝
-    const cb = ac.createBuffer(1, n, ac.sampleRate), e = cb.getChannelData(0); for (let k = 0; k < 95; k++) { const p = (Math.random() * (n - 3000)) | 0, a = Math.random() ** 2.5, L = 60 + Math.random() * 700; for (let i = 0; i < L * 4; i++) e[p + i] += (Math.random() * 2 - 1) * a * Math.exp(-i / L) }
+    const cb = ac.createBuffer(1, n, ac.sampleRate), e = cb.getChannelData(0); for (let k = 0; k < 95; k++) { const p = (Math.random() * (n - 3000)) | 0, a = Math.random() ** 2.5, L = 60 + Math.random() * 700; for (let i = 0; i < L * 4; i++) e[p + i] += (Math.random() * 2 - 1) * a * Math.exp(-i / L); if (k%6===5) yield }
     const loop = (name: string, buf: AudioBuffer, type: BiquadFilterType, f: number, q = 0.7, rate = 1) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; const F = ac.createBiquadFilter(); F.type = type; F.frequency.value = f; F.Q.value = q; const g = ac.createGain(); g.gain.value = 0; s.connect(F).connect(g).connect(this.sfx); s.start(0, Math.random() * 2); this.loops[name] = { s, g, f: F } }
     loop('fire', b, 'lowpass', 380); loop('crackle', cb, 'highpass', 700); loop('roar', b, 'lowpass', 110, 1.2, 0.6); loop('water', b, 'bandpass', 1500, 0.5); loop('hiss', b, 'highpass', 3800, 0.5); loop('breath', b, 'bandpass', 900, 1.6); loop('amb', b, 'lowpass', 240, 0.4, 0.5)
-    if (this.want) this.play(this.want)
   }
   setVol(k: 'music' | 'sfx' | 'voice', v: number) { this.vol[k] = v; if (this.ac) this[k].gain.setTargetAtTime(v, this.ac.currentTime, 0.05) }
   private lv(n: string, v: number, f?: number) { const l = this.loops[n]; if (!l || !this.ac) return; const t = this.ac.currentTime; l.g.gain.setTargetAtTime(v, t, 0.08); if (f) l.f.frequency.setTargetAtTime(f, t, 0.1) }
@@ -27,7 +43,7 @@ export class Sound {
   private every(k: string, s: number, f: () => void) { const t = performance.now() / 1000; if (t - (this.last[k] ?? -9) < s) return; this.last[k] = t; f() }
   /** 同時排著幾個短音：太多手機會破音，裝飾的先不放 */ private n = 0; private must = false; private full(k = 90) { return this.n >= k && !this.must } private count(s: AudioScheduledSourceNode) { this.n++; s.onended = () => this.n-- }
   tone(f: number, dur: number, v: number, type: OscillatorType = 'sine', at = 0, to = f, pan = 0) { const ac = this.ac; if (!ac || this.full()) return; const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + Math.min(0.012, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0006, t + dur); o.connect(g); this.pan(g, pan); this.count(o); o.start(t); o.stop(t + dur + 0.02) }
-  burst(f: number, q: number, dur: number, v: number, type: BiquadFilterType = 'bandpass', at = 0, to = f, pan = 0, att = 0.004) { const ac = this.ac; if (!ac || this.full()) return; const t = ac.currentTime + at, s = ac.createBufferSource(), F = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = this.noise; F.type = type; F.Q.value = q; F.frequency.setValueAtTime(f, t); F.frequency.exponentialRampToValueAtTime(Math.max(25, to), t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + att); g.gain.exponentialRampToValueAtTime(0.0006, t + dur); s.connect(F).connect(g); this.pan(g, pan); this.count(s); s.start(t, Math.random() * 2, dur + 0.1) }
+  burst(f: number, q: number, dur: number, v: number, type: BiquadFilterType = 'bandpass', at = 0, to = f, pan = 0, att = 0.004) { const ac = this.ac; if (!ac || !this.noise || this.full()) return; const t = ac.currentTime + at, s = ac.createBufferSource(), F = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = this.noise; F.type = type; F.Q.value = q; F.frequency.setValueAtTime(f, t); F.frequency.exponentialRampToValueAtTime(Math.max(25, to), t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + att); g.gain.exponentialRampToValueAtTime(0.0006, t + dur); s.connect(F).connect(g); this.pan(g, pan); this.count(s); s.start(t, Math.random() * 2, dur + 0.1) }
   private pan(g: GainNode, p: number) { const ac = this.ac!; if (p && ac.createStereoPanner) { const n = ac.createStereoPanner(); n.pan.value = Math.max(-1, Math.min(1, p)); g.connect(n).connect(this.sfx) } else g.connect(this.sfx) }
   click(v = 0.08, f = 2400) { this.burst(f, 3, 0.03, v) }
   ui() { this.tone(620, 0.07, 0.09, 'triangle'); this.click(0.05) } ok() { [523, 659, 784].forEach((f, i) => this.tone(f, 0.3, 0.12, 'triangle', i * 0.08)) } win() { [392, 523, 659, 784, 1046].forEach((f, i) => { this.tone(f, 0.6, 0.12, 'triangle', i * 0.11); this.tone(f / 2, 0.7, 0.06, 'sine', i * 0.11) }) } star(i: number) { this.tone(880 * 2 ** (i / 6), 0.5, 0.12, 'triangle'); this.tone(1760 * 2 ** (i / 6), 0.4, 0.05) } fail() { this.tone(330, 0.5, 0.12, 'triangle', 0, 240); this.tone(220, 0.8, 0.12, 'triangle', 0.25, 150) }

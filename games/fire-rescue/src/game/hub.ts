@@ -3,7 +3,7 @@ import { MISSIONS, type MissionDef } from '../missions.ts'
 import { call, daily, dayKey, oldKind, shiftDay, type Daily } from '../daily.ts'
 import { qs } from '../qa.ts'
 import { CARDS, CHAL, LIVERY, livery, RANKS, bonusOf, draw, has, rankOf, xpFor } from './meta.ts'
-import { cost, resync, store, type Save } from './save.ts'
+import { count, tripOf, cost, resync, store, type Save } from './save.ts'
 import { VEH, type App } from './app.ts'
 import type { Result } from './run.ts'
 import type { Who } from '../render/people.ts'
@@ -21,7 +21,7 @@ const PIC = { house: 'kitchen', floor: 'apartment', depot: 'warehouse', tower: '
 /** 那一天的題目：打過的照當時那一題，星星才不會掛到別的現場 */
 export const dayOf = (s: Save, q: string): Daily => { const r = s.days[q]; return daily(q, r ? (r.kind && r.kind in PIC ? (r.kind as Daily['kind']) : oldKind(q)) : undefined) }
 /** 這一關的縮圖 */
-export const thumbOf = (m: MissionDef) => (isDaily(m) || isCall(m) ? PIC[m.kind] : m.id === 'relay' ? 'apartment' : m.id)
+export const thumbOf = (m: MissionDef) => (isDaily(m) || isCall(m) ? PIC[m.kind] : m.id === 'relay' || m.id === 'pipes' ? 'apartment' : m.id)
 /** 有大頭照的人和動物；躺著的三位改放那一關的縮圖 */
 export const FACES: Record<string, 1> = { ama: 1, agong: 1, kid: 1, guard: 1, cat: 1, dog: 1, girl: 1, shiba: 1, boss: 1, hiker: 1, driver: 1 }
 /** 救過人，首頁就換成消防隊門口 */
@@ -57,7 +57,6 @@ export const farOpen = (s: Save) => MISSIONS.slice(0, 5).every((m) => !!s.best[m
 // ── 完成：結算只做一次，畫面可以重畫 ──
 /** 首頁大按鈕與「下一件」：主任務 → 今天的 → 臨時出勤，一直有得玩 */
 export const nextOf = (s: Save): MissionDef => MISSIONS.find((m) => !s.best[m.id]) ?? (s.days[today()] ? call(s.call.no, true) : daily(today()))
-const sessions = new WeakMap<Save, string>()
 interface Paid { gain: number; xp: number; card: { i: number; fresh: boolean }; up: number; ch: string[]; bonus: boolean; fast: boolean; first: boolean }
 export function settle(a: Pick<App, 'save'>, r: Result): Paid {
   const q = r as Result & { paid?: Paid }; if (q.paid) return q.paid; resync(a.save); const s = a.save, m = r.m, D = isDaily(m), C = isCall(m), key = D ? m.date : m.id
@@ -65,10 +64,8 @@ export function settle(a: Pick<App, 'save'>, r: Result): Paid {
   const prior = D && s.days[key]?.kind === m.kind ? s.days[key] : D && prize ? { ...prize, time:Infinity, saved:0 } : undefined, old = D ? prior : C ? undefined : s.best[key], rk0 = rankOf(s.xp), f = { t: r.time, water: r.water, heat: r.heat, air: r.air, bd: r.bd, left: r.left, all: r.all, snaps: r.snaps, wet: r.wet }
   let gain = old ? Math.max(0, r.stars - old.stars) : m.reward + r.stars - (D ? 1 : 0); const ch: string[] = []; let bonus = false
   if (C) { bonus = bonusOf(m).ok(f); gain = r.stars - 1 + (bonus ? 1 : 0); s.call.done++; /* 城外開通後的題號是 far- */ if (m.date === 'call-' + s.call.no || m.date === 'far-' + s.call.no) s.call.no++ } else if (D) { bonus = bonusOf(m).ok(f); if (bonus && !prior?.bonus) gain++ } else for (const c of CHAL[m.id] ?? []) if (c.ok(f) && !(s.chal[m.id] ??= []).includes(c.k)) { s.chal[m.id].push(c.k); ch.push(c.k); gain++ }
-  if (has(s, 6) && !old) gain++; if (m.tower) { const l = s.ladder; l.runs++; l.saved += r.people; l.best = l.best ? Math.min(l.best, Math.round(r.time)) : Math.round(r.time) } const xp = Math.round(xpFor(r) * (old ? 0.5 : 1)), fast = !!old && Number.isFinite(old.time) && r.time < old.time - 0.5; s.pts += gain; s.xp += xp; s.saved += r.people; s.pets += r.pets; s.last = { who: [...new Set(r.who)].sort((x, y) => +(y in FACES) - +(x in FACES)).slice(0, 3), pic: thumbOf(m) }
-  let session = sessions.get(s)
-  if (!session) { session = crypto.getRandomValues(new Uint32Array(3)).join('-'); sessions.set(s,session) }
-  const trip = (s.trips ??= {})[C ? session + '/' + id : session] ??= { n:0, xp:0, pts:0, saved:0, pets:0, calls:0 }
+  if (has(s, 6) && !old) gain++; if (m.tower) { const l = s.ladder; count(s,'ladder'); count(s,'rescued',r.people); l.best = l.best ? Math.min(l.best, Math.round(r.time)) : Math.round(r.time) } const xp = Math.round(xpFor(r) * (old ? 0.5 : 1)), fast = !!old && Number.isFinite(old.time) && r.time < old.time - 0.5; s.pts += gain; s.xp += xp; s.saved += r.people; s.pets += r.pets; s.last = { who: [...new Set(r.who)].sort((x, y) => +(y in FACES) - +(x in FACES)).slice(0, 3), pic: thumbOf(m) }
+  const trip = tripOf(s)
   trip.n++; trip.saved += r.people; trip.pets += r.pets
   // 臨時出勤每趟都給全額。其餘任務每趟有一半經驗，首通補另一半。
   if (C) { trip.xp += xp; trip.pts += gain; trip.calls++ }
@@ -86,7 +83,7 @@ export function success(a: App, r: Result) {
   const ck = (i: string, t: string, y: boolean) => `<span class="ck ${y ? 'y' : ''}">${ic(i)}${t}</span>`, b = D || C ? bonusOf(m) : null, ch = b ? ck(b.i, b.n, p.bonus) : (CHAL[m.id] ?? []).map((c) => ck(c.i, c.n, (s.chal[m.id] ?? []).includes(c.k))).join('')
   a.after(1.7, () => { if (a.mode === 'result') a.audio.say('card_' + p.card.i) })
   const e = a.screen('shade2 res', `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < r.stars ? 'y' : ''}" style="animation-delay:${0.35 + i * 0.33}s">${I.star}</span>`).join('')}</div>
-  <div class="row got"><span>${ic('person')}${r.people}</span>${r.pets ? `<span>${ic('paw')}${r.pets}</span>` : ''}<span class="${p.fast ? 'y' : ''}">${ic('clock')}${tm(r.time)}</span><span class="y">${ic('star')}+${p.gain}</span></div>
+  <div class="row got"><span>${m.id==='pipes'?ic('hose')+'9':ic('person')+r.people}</span>${r.pets ? `<span>${ic('paw')}${r.pets}</span>` : ''}<span class="${p.fast ? 'y' : ''}">${ic('clock')}${tm(r.time)}</span><span class="y">${ic('star')}+${p.gain}</span></div>
   <div class="row cks">${ch}</div>
   <div class="row rank ${p.up ? 'up' : ''}">${ic('badge')}<div><b>${RANKS[rk].n}</b><div class="bar"><i style="width:${Math.round(pr * 100)}%"></i></div></div>${p.up ? `<em>${RANKS[p.up].perk}</em>` : ''}${L ? `<u style="background:#${L.c.toString(16).padStart(6, '0')}">${ic('truck')}</u>` : ''}</div>
   ${p.card.fresh ? `<button class="fact" data-a="fact">${ic('book')}<span>${CARDS[p.card.i][0]}</span></button>` : ''}

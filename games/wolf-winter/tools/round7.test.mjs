@@ -467,12 +467,34 @@ test('R12 舊尋蹤續玩只替換出勤衝突的位置，重讀仍按同一名�
 test('R12 錯放立即保存失星，原檢查點續玩仍失星',async()=>{
   const g=fieldGame(); await startRelay(g)
   const m=g.mission
-  m.go('return');g.grab(g.pups[0]);g.drop();g.step(.05)
+  for(let i=0;i<3;i++){m.go('return');g.grab(g.pups[0]);g.drop();g.step(.05)}
+  const expected=score(m.T,m.stat).sum
   const resumed=fieldGame(true)
   assert.equal(S.run.cp,0)
   await resumeRelay(resumed)
-  assert.equal(resumed.mission.stat.miss,1)
+  assert.equal(resumed.mission.stat.miss,3)
+  assert.equal(score(S.run.T,resumed.mission.stat).sum,expected)
   assert.equal(score(S.run.T,resumed.mission.stat).bits,3)
+})
+test('R14 到家當格撤禁止提示，超過時限的第一格就標紅，續玩保留寒冷',async()=>{
+  const g=fieldGame();await startRelay(g)
+  const m=g.mission, b=m.home, el=g.hud.root.querySelector('.obj .limits')
+  m.T.mods=['cold'];m.stat.t=m.T.par;g.grab(g.pups[0]);m.go('return')
+  g.player.place(b.x+6,b.z,0);m.tick(.01)
+  assert.ok(el.querySelector('.nodrop'));assert.ok(!el.classList.contains('late'))
+  g.player.place(b.x,b.z,0);m.tick(.01)
+  assert.ok(!el.querySelector('.nodrop'))
+  m.stat.t+=.01;m.tick(.01)
+  assert.ok(el.classList.contains('late'));assert.match(el.innerHTML,/4:31/)
+  g.den.home();assert.ok(g.hud.root.querySelector('.tc .mi svg'))
+  g.den.results(m.T,m.stat)
+  assert.match(g.hud.root.querySelector('.panel').innerHTML,/4:31 \/ 4:30/)
+})
+test('R14 尋蹤誤開潛行後帶路仍會走',async()=>{
+  const g=fieldGame();await startRelay(g);S.hands.move=1;g.howl();g.stalk=true
+  const x=g.player.pos.clone()
+  for(let i=0;i<440;i++)g.step(.05)
+  assert.ok(!g.stalk && g.player.pos.distanceTo(x)>1)
 })
 test('R9-5 尋蹤只算出門的一隻，原隊伍保留',async()=>{
   const g=fieldGame()
@@ -700,6 +722,111 @@ test('R12 模擬輸入每格清空再設定，連續嗅聞仍可過',async()=>{
   for(let i=0;i<8;i++)g.step(.05)
   assert.equal(g.mission.step,'find')
 })
+async function chorusWorld(resume=false){
+  const g=fieldGame(resume);layoutButtons(g.touch);g.mapT=1e9
+  if(!forest){forest=new Forest(new THREE.Scene());await forest.scatter();forest.makeRocks()}
+  g.stage.forest=forest
+  if(!resume){S.m=11;S.den=S.done=true;S.best.relay=987;save();load()}
+  g.den.home()
+  assert.match(g.hud.root.querySelector('.panel').innerHTML,/星夜合唱.*目前位置/)
+  await clickTrip(g,resume?'[data-k=cont]':'[data-go=story]')
+  assert.equal(g.mission.T.story,12)
+  return g
+}
+// 每五次反應有三次點對，兩次點另一鍵。只讀示範，不查任務答案。
+for(let seed=0;seed<10;seed++)test('R14 星夜慢反應 1.2 秒、60% '+(seed+1),async()=>{
+  let g=await chorusWorld(), resumed=false, due=0, attempts=0, correct=0
+  const dt=1/[20,25,30,40,50][seed%5]
+  for(let i=0;i<120/dt && g.state!=='end';i++){
+    frame(g,dt)
+    const h=g.touch.root.querySelector('.hand'), action=/\bon h-(howl|pounce)/.exec(h.className)?.[1]
+    if(!action){due=0;continue}
+    if(!due){due=i*dt+1.2;if(!attempts)assert.ok(due<10)}
+    if(i*dt+1e-7<due)continue
+    due=0
+    const wrong=[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]]
+    const hit=!wrong[(seed+Math.floor(attempts/5)*(seed<6?1:3))%6].includes(attempts++%5)
+    const k=hit?action:action==='howl'?'pounce':'howl'
+    const b=g.touch.root.querySelector('[data-act='+k+']').getBoundingClientRect()
+    assert.ok(b.width>=56 && b.height>=56)
+    const x=hit?parseFloat(h.style.left):b.x+b.width/2,y=hit?parseFloat(h.style.top):b.y+b.height/2
+    touchAt(g.touch,k,x,y,2)();frame(g,dt)
+    correct+=+hit;assert.equal(g.mission.feat,correct)
+    if(correct===3 && !resumed){
+      const stats={...g.mission.stat}
+      g=await chorusWorld(true);resumed=true
+      assert.equal(g.mission.feat,3);assert.deepEqual(g.mission.stat,stats)
+    }
+  }
+  assert.equal(g.state,'end');assert.equal(correct,6);assert.equal(attempts,10)
+  load();assert.equal(S.m,12);assert.equal(S.run,null);assert.ok(S.best.chorus>0)
+  assert.equal(S.hands.echoHowl,3);assert.equal(S.hands.echoJump,3)
+  assert.equal(S.best.relay,987);assert.equal(S.nights,1)
+  await clickTrip(g,'[data-k=re]');assert.equal(g.mission.T.key,'free-chorus')
+})
+test('R14 新章截圖指令從空白進度走完四站（不繪圖）',async()=>{
+  const g=fieldGame(), shots=[]
+  layoutButtons(g.touch);g.mapT=1e9;g.state='title'
+  if(!forest){forest=new Forest(new THREE.Scene());await forest.scatter();forest.makeRocks()}
+  g.stage.forest=forest
+  assert.equal(S.m,0)
+  const G={g,S,key:()=> 'wolf-winter.lab',sim:(sec,dt)=>{for(let t=0;t<sec;t+=dt)g.step(dt)}}
+  const advance=ms=>{for(let t=0;t<ms;t+=50)frame(g)}
+  const later=(fn,ms)=>setImmediate(()=>{advance(ms);fn()})
+  const steps=JSON.parse(readFileSync(new URL('newlevel2_steps.json',import.meta.url),'utf8'))
+  for(const [op,arg] of steps.do){
+    if(op==='js')await new Function('window','setTimeout','return '+arg)({__game:G},later)
+    else if(op==='wait')advance(arg)
+    else if(op==='shot')shots.push([arg,g.state==='end'?'end':g.mission.feat])
+    else assert.fail(op)
+  }
+  assert.deepEqual(shots,[['進關教學',0],['遊玩中段',3],['快完成',5],['結算','end']])
+})
+test('R14 星夜搶拍、暫停、等待代做都不算學會；自選入口可進',async()=>{
+  const g=await chorusWorld(),m=g.mission,pause=portal(g)
+  g.input.pressed.add('howl');frame(g)
+  assert.equal(m.feat,0);assert.ok(!S.hands.echoHowl)
+  pause(true);g.frame(99999);pause(false);assert.equal(m.waiting,.05)
+  for(let i=0;i<1490;i++)g.step(.05)
+  assert.equal(m.feat,0);assert.equal(g.hud.asks,'howl')
+  for(let i=0;i<20;i++)g.step(.05)
+  assert.equal(m.feat,1);assert.ok(!S.hands.echoHowl)
+  const q=fieldGame();S.m=11;q.den.home()
+  q.hud.root.querySelector('[data-go=wild]').dispatchEvent(new Event('click'))
+  await clickTrip(q,'[data-k=chorus]');assert.equal(q.mission.T.story,12)
+})
+test('R14 手指已按住時跨過代聞門檻仍是親自學會',async()=>{
+  const g=fieldGame();await startRelay(g);S.hands.move=1
+  const m=g.mission;g.howl();const at=m.kids[0].at;g.player.place(at.x,at.z,0)
+  for(let i=0;i<1496;i++)g.step(.05)
+  g.touch.send(g.touch.buttons[1],'down')
+  for(let i=0;i<8;i++)g.step(.05)
+  assert.equal(m.step,'find');assert.equal(S.hands.trailSniff,1);assert.ok(!g.input.autoScent)
+})
+test('R14 代聞途中接手，中斷後要再親自按滿四成秒',async()=>{
+  const g=fieldGame();await startRelay(g);S.hands.move=1
+  const m=g.mission;g.howl();const at=m.kids[0].at;g.player.place(at.x,at.z,0)
+  g.act1('scent')
+  const press=op=>g.touch.send(g.touch.buttons[1],op)
+  for(let i=0;i<3;i++)g.step(.05)
+  press('down');for(let i=0;i<4;i++)g.step(.05)
+  press('up');press('down');for(let i=0;i<7;i++)g.step(.05)
+  assert.equal(m.step,'trail');g.step(.05)
+  assert.equal(m.step,'find');assert.equal(S.hands.trailSniff,1)
+})
+test('R14 開始同步只回饋與啟動音訊，跨幀才進入一次場景',()=>{
+  const g=fieldGame(),events=[],frames=[],jobs=[]
+  g.state='title';g.sound.start=()=>events.push('sound')
+  for(const k of ['play','clear','begin','save','learned','enterDen','join'])g[k]=()=>events.push(k)
+  globalThis.requestAnimationFrame=f=>frames.push(f);g.hud.later=f=>jobs.push(f)
+  try{
+    g.titlePanel();const b=g.hud.root.querySelector('[data-k=go]')
+    b.dispatchEvent(new Event('click'));b.dispatchEvent(new Event('click'))
+    assert.ok(b.closest('.starting'));assert.deepEqual(events,['sound']);assert.equal(frames.length,1)
+    frames.shift()();assert.deepEqual(events,['sound'])
+    jobs.shift()();assert.deepEqual(events,['sound','play'])
+  }finally{globalThis.requestAnimationFrame=noop}
+})
 test('R12 久等才代聞，有出口但不學會，教練鬆開不會放掉玩家的手指',async()=>{
   const g=fieldGame();await startRelay(g)
   const {buttons,send}=g.touch,m=g.mission
@@ -710,6 +837,29 @@ test('R12 久等才代聞，有出口但不學會，教練鬆開不會放掉玩�
   assert.equal(m.step,'find');assert.ok(!S.hands.trailSniff && g.input.autoScent)
   send(buttons[1],'down');for(let i=0;i<40;i++)g.step(.05)
   assert.ok(!g.input.autoScent && g.input.scent)
+})
+test('R14 撤銷後整張重繪但只傳路線，過期或覆寫能再嚎叫',async()=>{
+  const {Trail}=await import('../src/render/trail.ts')
+  const g=fieldGame();await startRelay(g)
+  const m=g.mission,t=g.stage.trail=new Trail(32,44),draws=[]
+  const r={getRenderTarget:noop,setRenderTarget:noop,setClearColor:noop,render(){
+    const buf=t.gFull.attributes.a.data
+    draws.push([r.autoClear,t.full.visible,t.gFull.instanceCount,buf.updateRanges.map(u=>[u.start,u.count])])
+    buf.clearUpdateRanges()
+  }}
+  const time=U.uTime.value
+  try{
+    for(let i=0;i<4096;i++)t.stamp(1,1,0,.2,0,.5)
+    m.onHowl();t.update(r,0,0,0)
+    const size=t.route.size;assert.ok(size>0)
+    m.clearTrail();t.update(r,0,0,0)
+    assert.deepEqual(draws[1],[true,true,4096+size,[[4096*8,size*8]]])
+    assert.equal(t.data[5],.5)
+    m.onHowl();U.uTime.value+=1501;assert.ok(t.routeExpired)
+    m.onHowl();assert.equal(t.route.size,size);assert.ok(!t.routeExpired)
+    for(let i=0;i<9000;i++)t.stamp(1,1,0,.2,0,.5)
+    assert.ok(t.routeExpired);m.onHowl();assert.equal(t.route.size,size)
+  }finally{U.uTime.value=time}
 })
 test('R12 家門口錯放後的短氣味帶可畫，叼起只清除任務腳印',async()=>{
   const {Trail}=await import('../src/render/trail.ts')
@@ -756,10 +906,11 @@ for(const release of ['early','rise','never','cancel','pause'])test('母熊進�
   m.from={x:p.pos.x,z:p.pos.z+2};g.step(.05);assert.equal(g.hud.asks,'move')
   if(release==='early')send(canvas,'up')
   for(let i=0;i<12;i++)g.step(.05)
-  assert.equal(g.hud.asks,'stop')
+  assert.equal(g.hud.asks,release==='early'?'':'stop')
   if(release==='rise')send(canvas,'up')
   if(release==='cancel')send(canvas,'cancel')
   if(release==='pause'){const pause=portal(g);pause(true);pause(false)}
+  if(release==='cancel'||release==='pause'){g.step(.05);assert.equal(g.hud.asks,'');assert.ok(m.rest)}
   let home=false;m.home=()=>home=true
   for(let i=0;i<74&&!home;i++)g.step(.05)
   assert.equal(!!S.hands.stop,release==='rise');assert.equal(home,release==='rise')
@@ -785,6 +936,25 @@ test('一般撲擊不會解鎖缺口、搶回幼狼或雪兔，撲空不算', ()
   }
   g.mission.struck({pos:{x:8,z:0},dodge:noop},0,true)
   assert.equal(S.hands.hare,undefined); assert.equal(S.hands.pounce,1)
+})
+test('R14 同伴真的反覆衝進缺口仍不能代破陣',()=>{
+  const {g,m,r,open}=muskRing()
+  open();const wolf=g.join('frost');S.run.party=['frost']
+  const gap=r.gapAt();wolf.place(gap.x+5,gap.z,Math.PI*1.5)
+  g.command('drive');r.gap.t=70
+  let hits=0;g.impact=()=>hits++
+  for(let i=0;i<1300;i++)g.step(.05)
+  assert.ok(hits>=9,'同伴破陣次數 '+hits)
+  assert.equal(r.state,'ring');assert.equal(m.step,'ring');assert.ok(!S.hands.gap)
+})
+test('R14 麝牛回位不算破陣，太遠不亮撲擊',()=>{
+  const {g,m,r,open}=muskRing()
+  open();let icon;g.mark=(_p,_y,k)=>icon=k
+  m.marks();assert.equal(icon,'@pounce')
+  g.player.pos.z+=2;m.marks();assert.equal(icon,'@aim')
+  g.player.pos.z-=2;m.onAct();const gap=r.gapAt();r.gap=null
+  g.player.pos.set(gap.x,0,gap.z);m.onLand()
+  assert.ok(!S.hands.gap);assert.equal(m.stat.nice,0)
 })
 test('麝牛缺口第一次不能全交給同伴，正確撲進去才算',()=>{
   const {r,open,jump}=muskRing()
@@ -816,7 +986,7 @@ test('老鷹飛越時安靜等待，代趴不算學會，親自躲過才算', ()
 test('實際 CSS、HUD 佈局與手勢避開搖桿、按鍵、安全區及其他標記',async()=>{
   const size=[innerWidth,innerHeight]
   try {
-    for(const [w,h,sl,sr,sb,st=0] of [[600,336,0,0,24,14],[600,336,0,0,24],[628,320,0,0,12],[480,320,0,0,0],[522,320,0,0,0],[480,320,28,28,12],[568,320,40,10,16],[667,375,0,0,0],[740,360,30,30,10],[915,412,42,0,16]]){
+    for(const [w,h,sl,sr,sb,st=0] of [[600,320,0,0,36,24],[480,320,0,56,0],[600,336,0,0,24,14],[600,336,0,0,24],[628,320,0,0,12],[480,320,0,0,0],[522,320,0,0,0],[480,320,28,28,12],[568,320,40,10,16],[667,375,0,0,0],[740,360,30,30,10],[915,412,42,0,16]]){
       VIEW.w=globalThis.innerWidth=w;VIEW.h=globalThis.innerHeight=h
       const g=fieldGame(),hud=g.hud,{root,buttons,orders}=g.touch
       Object.assign(hud,{sl,sr,sb,st});hud.layoutControls()
@@ -844,9 +1014,10 @@ test('實際 CSS、HUD 佈局與手勢避開搖桿、按鍵、安全區及其他
         for(const c of boxes.slice(i+1))assert.ok(b.right<=c.left||c.right<=b.left||b.bottom<=c.top||c.bottom<=b.top,w+' #'+i+' '+JSON.stringify([b,c]))
       }
       hud.coax('look')
-      const hand=root.querySelector('.hand').style, x=parseFloat(hand.left), y=parseFloat(hand.top), dx=Math.min(80,w*.1)
+      const hand=root.querySelector('.hand').style, x=parseFloat(hand.left), y=parseFloat(hand.top), s=+hand['--look'],dx=Math.min(80,w*.1)*s
       assert.ok(x-dx>=w*.45)
-      for(const b of boxes.slice(0,5).concat(boxes.slice(9)))assert.ok(x+dx<b.left||x-dx>b.right||y<b.top||y>b.bottom, w+' look '+JSON.stringify([x,y,b]))
+      hud.relay('0:00 / 4:30');hud.marker(w/2,0,true,null);assert.ok(hud.spots[0].y-hud.spots[0].r>=st+78);hud.relay()
+      for(const b of boxes.slice(0,5).concat(boxes.slice(9)))assert.ok(x+dx+55*s<b.left||x-dx-36*s>b.right||y+88*s<b.top||y-36*s>b.bottom, w+' look '+JSON.stringify([x,y,b]))
       hud.coax('drive')
       hud.marker(w-52,h-70,true,1.1)
       hud.label(0,w-80,h-60,'@cold');hud.label(1,w-85,h-58,'@cold')
@@ -872,6 +1043,7 @@ function portal(g){
 }
 test('長按經過入口訊息、HUD.hold 和恢復後放手，舊手指無效',async()=>{
   const g=fieldGame(), {root,win,send}=g.touch, pause=portal(g), b=element()
+  b.isConnected=true;root.querySelector('.panel').classList.add('on');root.querySelector('.panel').append(b)
   root.closest=k=>k==='[data-hold]'?b:null
   let count=0;b.addEventListener('held',()=>count++)
   send(root,'down');assert.ok(b.classList.contains('on'))
@@ -879,6 +1051,55 @@ test('長按經過入口訊息、HUD.hold 和恢復後放手，舊手指無效',
   pause(true);assert.ok(g.hidden);assert.ok(!b.classList.contains('on'))
   await new Promise(r=>setTimeout(r,620));pause(false);send(win,'up');assert.equal(count,0)
   send(root,'down');await new Promise(r=>setTimeout(r,620));send(win,'up');assert.equal(count,1)
+})
+
+test('R14 結尾失溫不失敗，重入結算只發一次獎',async()=>{
+  const g=fieldGame();await startRelay(g)
+  const m=g.mission
+  m.T.mods=['cold'];m.n=2;g.grab(g.pups[2]);m.go('return');m.onAct()
+  assert.equal(S.run.cp,99)
+  g.warmth=.00001;g.step(.05);assert.equal(g.state,'play')
+  g.camera(4);assert.equal(g.state,'end')
+  g.den.results(m.T,m.stat);load()
+  assert.equal(S.nights,1);assert.equal(S.meat,8);assert.equal(S.pack[0].trips,1)
+})
+test('R14 按住放棄時另一指換頁，舊按鈕不得清掉行程',async()=>{
+  const g=fieldGame();await startRelay(g);g.den.home()
+  const {root,send}=g.touch,b=root.querySelector('[data-hold=drop]')
+  b.isConnected=true;root.closest=k=>k==='[data-hold]'?b:null
+  send(root,'down');assert.ok(b.classList.contains('on'))
+  root.querySelector('[data-go=wild]').dispatchEvent(new Event('click'))
+  b.isConnected=false
+  await new Promise(r=>setTimeout(r,620));load()
+  assert.equal(S.run?.T.story,11)
+})
+test('R14 第九輪單人出勤與自選續玩，巢穴換隊也不換幼狼',async()=>{
+  for(const replay of [false,true]){
+    const g=fieldGame();S.pack.push({...S.pack[3],id:'third',name:'雪'})
+    S.pack.slice(3).forEach(m=>m.stage=1);S.party=['chestnut'];await startRelay(g)
+    delete S.run.pups;S.run.cp=1
+    if(replay){delete S.run.T.story;S.run.T.key='free-relay';S.party=['iron']}
+    save();const next=fieldGame(true);await resumeRelay(next)
+    assert.deepEqual(next.pups.map(p=>p.name),['小霧','雪','芽芽'])
+    assert.equal(next.pups[0].saved,true)
+  }
+})
+test('R14 兩頁同時請求寫入，鎖內重讀並攔住舊頁，切測試頁丟棄待寫項目',async()=>{
+  const path='../src/core/save.ts', src=readFileSync(new URL(path,import.meta.url),'utf8')
+  const page=i=>import('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(src,{mode:'transform'}))+'#'+i)
+  const orig=localStorage, store=new Map(), queue=[]
+  const locks=Object.getOwnPropertyDescriptor(navigator,'locks')
+  try {
+    globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}
+    Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async(k,fn)=>{queue.push([k,fn])}}})
+    const [a,b]=await Promise.all([page(1),page(2)])
+    a.load();b.load();a.S.m=12;b.S.m=10;a.save();b.save()
+    assert.equal(queue.length,2);assert.equal(queue[0][0],queue[1][0])
+    for(const [,f] of queue.splice(0))f()
+    assert.equal(JSON.parse(store.get(a.saveKey())).m,12);assert.ok(b.stale())
+    a.S.m=13;a.save();a.sandbox();for(const [,f] of queue)f()
+    assert.equal(JSON.parse(store.get('wolf-winter.v2')).m,12)
+  } finally {globalThis.localStorage=orig;if(locks)Object.defineProperty(navigator,'locks',locks);else delete navigator.locks}
 })
 test('群令點選、拖曳、滑離、錯指、過場與入口暫停取消',()=>{
   const g=fieldGame(), {root,buttons,orders,send}=g.touch, cmd=buttons[4], flank=orders[0], I=g.input, pause=portal(g)
@@ -997,12 +1218,13 @@ test('舊每日成績另存，同一天不同任務不合併星星或高分', as
   const before={p:99999,s:15}
   S.days[key]={...before}; T.goals=['done','fast','noHurt']
   const stat={...stat0(),t:1000,hurt:2}
-  den.results(T,stat); load()
+  const settle=s=>{S.run={T,party:[],cp:99,stat:s,prep:''};den.results(T,s)}
+  settle(stat); load()
   assert.deepEqual(S.days['old-'+key],before)
   assert.equal(S.days[key].k,'hare'); assert.equal(S.days[key].s,1)
-  S.days[key]={...before,k:'elk'}; den.results(T,stat); load()
+  S.days[key]={...before,k:'elk'}; settle(stat); load()
   assert.equal(S.days[key].s,1); assert.ok(S.days[key].p<before.p)
-  den.results(T,stat0()); assert.equal(S.days[key].s,7)
+  settle(stat0()); assert.equal(S.days[key].s,7)
 })
 test('曾包抄過，這次仍提示包抄時不能誤學驅趕',()=>{
   const {g,m}=elk()
@@ -1011,6 +1233,14 @@ test('曾包抄過，這次仍提示包抄時不能誤學驅趕',()=>{
   assert.equal(g.hud.asks,'flank')
   g.command('drive');assert.ok(!S.hands.drive)
   m.tick(.05);m.tick(.05);assert.equal(g.hud.asks,'drive')
+})
+test('R14 舊檔誤按群令不縮短三次正確操作的教學',async()=>{
+  const {g}=elk(), {veteran}=await import('../src/core/save.ts')
+  S.used.drive=8;S.hands=veteran(S);assert.ok(!S.hands.drive)
+  for(let i=1;i<=3;i++){
+    g.coach.did('drive');g.use('drive');g.learned()
+    assert.equal(g.touch.orders[1].classList.contains('kn'),i===3)
+  }
 })
 test('連按錯群令會重播，真的選對後才學會包抄和驅趕',()=>{
   const {g,m}=elk(), {orders,send}=g.touch

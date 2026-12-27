@@ -1,0 +1,18 @@
+{
+  "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 340,
+  "do": [
+    ["js", "(async()=>{const wait=async f=>{for(let n=0;n<600;n++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('載入逾時')};await wait(()=>window.__game?.mode==='title'&&!window.__game.boot);const G=window.__game,M=window.__MS.find(m=>m.id==='pipes');G.start(M,true);await wait(()=>G.mode==='play'&&G.run?.m.id==='pipes'&&G.coach.cur?.id==='pipe');return M.title})()"],
+    ["wait", 900],
+    ["shot", "進關教學"],
+    ["js", "(async()=>{const G=window.__game;for(let k=0;k<6;k++){const b=document.querySelector('#ui .pipes .target');if(!b)throw Error('缺少接頭');const {left,top,width,height}=b.getBoundingClientRect(),x=left+width/2,y=top+height/2;if(width<56||height<56||!b.contains(document.elementFromPoint(x,y)))throw Error('按不到');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:1,pointerType:'touch',clientX:x,clientY:y,bubbles:true}));await new Promise(r=>setTimeout(r,350))}return G.run.pipes.next??'done'})()"],
+    ["wait", 750],
+    ["shot", "遊玩中段"],
+    ["js", "(async()=>{const G=window.__game;for(let k=0;k<6;k++){const b=document.querySelector('#ui .pipes .target');if(!b)throw Error('缺少接頭');const {left,top,width,height}=b.getBoundingClientRect(),x=left+width/2,y=top+height/2;if(width<56||height<56||!b.contains(document.elementFromPoint(x,y)))throw Error('按不到');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:1,pointerType:'touch',clientX:x,clientY:y,bubbles:true}));await new Promise(r=>setTimeout(r,350))}return G.run.pipes.next??'done'})()"],
+    ["wait", 750],
+    ["shot", "快完成"],
+    ["js", "(async()=>{const G=window.__game;for(let k=0;k<1;k++){const b=document.querySelector('#ui .pipes .target');if(!b)throw Error('缺少接頭');const {left,top,width,height}=b.getBoundingClientRect(),x=left+width/2,y=top+height/2;if(width<56||height<56||!b.contains(document.elementFromPoint(x,y)))throw Error('按不到');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:1,pointerType:'touch',clientX:x,clientY:y,bubbles:true}));await new Promise(r=>setTimeout(r,350))}return G.run.pipes.next??'done'})()"],
+    ["wait", 3600],
+    ["js", "(()=>{const G=window.__game;if(G.mode!=='result'||!G.save.best.pipes)throw Error('未完成');return G.save.best.pipes.stars})()"],
+    ["shot", "結算"]
+  ]
+}

@@ -18,7 +18,7 @@ export function taps(root: HTMLElement) {
 export function holds(root: HTMLElement) {
   let cur: { id: number; b: HTMLElement; t: number; x: number; y: number } | null = null
   const end = (done = false) => { if (!cur) return; const { b, t } = cur; clearTimeout(t); cur = null; b.classList.remove('on'); if (!done) { b.classList.add('no'); setTimeout(() => b.classList.remove('no'), 450) } }
-  root.addEventListener('pointerdown', (e) => { const b = (e.target as Element)?.closest?.<HTMLElement>('[data-hold]'); if (!b || cur) return; b.classList.remove('no'); b.classList.add('on'); cur = { id: e.pointerId, b, x: e.clientX, y: e.clientY, t: window.setTimeout(() => { end(true); b.dispatchEvent(new Event('held')) }, 600) } }, true)
+  root.addEventListener('pointerdown', (e) => { const b = (e.target as Element)?.closest?.<HTMLElement>('[data-hold]'); if (!b || cur) return; b.classList.remove('no'); b.classList.add('on'); cur = { id: e.pointerId, b, x: e.clientX, y: e.clientY, t: window.setTimeout(() => { if (cur?.b !== b) return; end(true); if (b.isConnected && b.closest('.panel.on')) b.dispatchEvent(new Event('held')) }, 600) } }, true)
   for (const n of ['pointerup', 'pointercancel'] as const) addEventListener(n, (e) => { if (cur?.id === e.pointerId) end() }, true)
   addEventListener('pointermove', (e) => { if (cur?.id === e.pointerId && hyp(e.clientX - cur.x, e.clientY - cur.y) > 40) end() }, true); root.addEventListener('contextmenu', (e) => e.preventDefault())
   // 入口選單蓋上來、切走、來電：按到一半的不能在背後自己做完

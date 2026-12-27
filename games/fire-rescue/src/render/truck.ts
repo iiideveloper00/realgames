@@ -25,8 +25,12 @@ const SAME = { chrome: 'alu', yellow: 'paintY' }
 export class Truck {
   g = new THREE.Group(); wheels: THREE.Object3D[] = []; body = new THREE.Group(); ladder = new THREE.Group(); vx = 0; /** 雲梯車的轉台 */ turn = new THREE.Group(); private sec: THREE.Object3D[] = []; kind: TruckKind
   /** up＝已經在現場：救助車的照明燈塔升起來 */
-  constructor(kind: TruckKind = 'pump', up = false, /** 停著不走：輪子直接併進車身，少畫六次 */ still = false) {
-    this.kind = kind; const b = new Builder(), Wd = 2.4, red = 'paintR'
+  constructor(kind: TruckKind = 'pump', up = false, /** 停著不走：輪子直接併進車身，少畫六次 */ still = false, lazy = false) {
+    this.kind = kind
+    if (!lazy) for (const _ of this.work(up, still));
+  }
+  *work(up = false, still = false): Generator<void> {
+    const kind = this.kind, b = new Builder(), Wd = 2.4, red = 'paintR'
     // 駕駛艙：雙排座，前擋略傾
     b.geo(red, ex([[0.52, 0.62], [0.52, 2.62], [0.62, 2.72], [3.1, 2.76], [3.42, 2.66], [3.74, 1.55], [3.78, 1.32], [3.78, 0.62]], Wd, 0.07, [[2.72, 0.5, 0.62]]))
     b.push(3.62, 2.1, 0, 0, 0, 0.29).box('glassB', 0, -0.52, 0, 0.05, 1.02, Wd - 0.24, 0.02).pop(); for (const s of [-1, 1]) { b.push(3.69, 1.60, s * 0.5, s * 0.02, 0, 0.29).box('black', 0, 0, 0, 0.02, 0.025, 0.8, 0.006).pop()
@@ -38,12 +42,14 @@ export class Truck {
     b.box('black', 3.79, 0.86, 0, 0.04, 0.42, 1.9, 0.02); for (let i = 0; i < 5; i++) b.box('metalD', 3.815, 0.90 + i * 0.075, 0, 0.02, 0.022, 1.8, 0.006); b.box('paintW', 3.80, 1.36, 0, 0.012, 0.13, 2.1, 0.003)
     b.box('chrome', 3.92, 0.42, 0, 0.26, 0.36, Wd + 0.02, 0.07); b.box('black', 4.03, 0.5, 0, 0.06, 0.16, 1.1, 0.02); for (const s of [-1, 1]) { b.box('black', 3.84, 0.86, s * 0.94, 0.05, 0.26, 0.42, 0.03); b.box('headl', 3.872, 0.92, s * 0.88, 0.012, 0.13, 0.2, 0.02); b.box('headl', 3.872, 0.92, s * 1.06, 0.012, 0.1, 0.1, 0.02); b.box('amberl', 4.045, 0.56, s * 0.98, 0.02, 0.08, 0.16, 0.01) }
     b.box('black', 2.95, 2.75, 0, 0.3, 0.05, 1.7, 0.02); for (const [z, m] of [[-0.66, 'strobeA'], [-0.33, 'strobeB'], [0.33, 'strobeA'], [0.66, 'strobeB']] as const) b.box(m, 2.95, 2.8, z, 0.28, 0.13, 0.32, 0.04); b.box('paintW', 2.95, 2.8, 0, 0.26, 0.12, 0.3, 0.03)
-    const ax = kind === 'ladder' ? [2.72, -2.6, -4.0] : kind === 'rescue' ? [2.72, -2.0] : [2.72, -2.25]; if (kind === 'ladder') this.reachBody(b, Wd); else if (kind === 'rescue') this.rescueBody(b, Wd, up); else this.pumpBody(b, Wd)
+    yield
+    const ax = kind === 'ladder' ? [2.72, -2.6, -4.0] : kind === 'rescue' ? [2.72, -2.0] : [2.72, -2.25]; if (kind === 'ladder') this.reachBody(b, Wd); else if (kind === 'rescue') this.rescueBody(b, Wd, up); else yield* this.pumpBody(b, Wd)
+    yield
     if (still) for (const x of ax) for (const s of [-1, 1]) { b.push(x, 0.5, s * (x > 0 ? 1.02 : 1)); wheel(b, 0.5, 0.3, s); b.pop() }
-    this.body.add(b.fold(SAME).build()); if (kind !== 'ladder') this.body.add(this.ladder); this.g.add(this.body)
-    /* 同一軸的左右輪合成一件，少一半畫面呼叫 */ if (!still) for (const x of ax) { const w = new Builder(); for (const s of [-1, 1]) { w.push(0, 0, s * (x > 0 ? 1.02 : 1)); wheel(w, 0.5, 0.3, s); w.pop() } const o = w.fold(SAME).build(); o.position.set(x, 0.5, 0); this.wheels.push(o); this.g.add(o) }
+    this.body.add(yield* b.fold(SAME).parts()); if (kind !== 'ladder') this.body.add(this.ladder); this.g.add(this.body)
+    /* 同一軸的左右輪合成一件，少一半畫面呼叫 */ if (!still) for (const x of ax) { const w = new Builder(); for (const s of [-1, 1]) { w.push(0, 0, s * (x > 0 ? 1.02 : 1)); wheel(w, 0.5, 0.3, s); w.pop() } const o = w.fold(SAME).build(); o.position.set(x, 0.5, 0); this.wheels.push(o); this.g.add(o); yield }
   }
-  private pumpBody(b: Builder, Wd: number) { const red = 'paintR'
+  private *pumpBody(b: Builder, Wd: number) { const red = 'paintR'
     // 器材艙：鋁捲門、水泵面板、輪拱
     b.geo(red, ex([[-3.86, 0.62], [-3.86, 2.6], [-3.8, 2.66], [0.38, 2.66], [0.44, 2.6], [0.44, 0.62]], Wd, 0.04, [[-2.25, 0.5, 0.64]])); b.box('metalD', -0.1, 0.42, 0, 7.4, 0.24, 1.0, 0.02)
     for (const s of [-1, 1]) { const z = s * (Wd / 2 + 0.012), sh = (x: number, w: number, y0: number, y1: number) => shutter(b, s, z, x, w, y0, y1)
@@ -52,6 +58,7 @@ export class Truck {
       // 水泵面板
       b.box('metalD', 0.12, 0.72, z, 0.6, 1.62, 0.02, 0.01); for (const [x, y, r] of [[-0.02, 2.12, 0.09], [0.24, 2.12, 0.09], [-0.04, 1.9, 0.055], [0.12, 1.9, 0.055], [0.28, 1.9, 0.055]]) { b.cyl('chrome', x, y, z, r, r, s * 0.03, 20, 1.571); b.cyl('white', x, y, z + s * 0.022, r * 0.84, r * 0.84, s * 0.012, 20, 1.571); b.push(x, y, z + s * 0.037, 0, 0, 0.7).box('red', 0, 0, 0, 0.006, r * 0.7, 0.003, 0.001).pop() }
       for (const [x, y] of [[-0.02, 1.5], [0.26, 1.5], [0.12, 1.15]]) { b.cyl('brass', x, y, z, 0.055, 0.05, s * 0.09, 16, 1.571); b.cyl('chrome', x, y, z + s * 0.08, 0.062, 0.062, s * 0.02, 16, 1.571); b.push(x, y + 0.11, z + s * 0.03).box('red', 0, 0, 0, 0.02, 0.09, 0.02, 0.006).pop() } b.box('strobeA', -3.6, 2.46, z + s * 0.01, 0.3, 0.1, 0.05, 0.02) }
+    yield
     // 車尾
     b.box('alu', -3.95, 0.44, 0, 0.34, 0.08, Wd, 0.01); for (let y = 0.8; y < 2.3; y += 0.062) b.box('alu', -3.875, y, 0, 0.022, 0.056, 1.3, 0.012); for (const s of [-1, 1]) { b.box('taill', -3.88, 0.86, s * 1.0, 0.02, 0.3, 0.12, 0.01); b.box('amberl', -3.88, 1.2, s * 1.0, 0.02, 0.12, 0.12, 0.01); b.box('strobeB', -3.86, 2.42, s * 1.0, 0.05, 0.14, 0.24, 0.02) }
     // 車頂：警示燈、水帶捲盤、鋁梯
@@ -89,11 +96,19 @@ export class Truck {
 export function strobe(t: number, on: number) { const p = (t * 1.1) % 1, q = (p + 0.5) % 1, f = (u: number) => on * (u < 0.1 || (u > 0.17 && u < 0.27) ? 1 : 0.02), g = (u: number) => on * Math.max(0, Math.sin((u + 0.05) * 6.283)) ** 1.5; mat('strobeA').emissiveIntensity = 0.4 + f(p) * 16; mat('strobeB').emissiveIntensity = 0.3 + f(q) * 13; return [g(q), g(p)] }
 export function car(paint: string, kind = 0) { const b = new Builder(); carIn(b, paint, kind); return b.build({ shadow: false }) }
 /** 轎車／小貨車。off＝熄火停著（燈不亮）；glass＝玻璃材質（會燒黑的那台用 glassE） */
-export function carIn(b: Builder, paint: string, kind = 0, off = false, glass = 'glassB') { /* 0 轎車 1 廂型車 2 電動車 */
-  const van = kind === 1; if (!van) bodyIn(b, paint, glass, kind === 2, off)
+export function carIn(b: Builder, paint: string, kind = 0, off = false, glass = 'glassB') {
+  for (const _ of carParts(b,paint,kind,off,glass));
+}
+export function* carParts(b: Builder, paint: string, kind = 0, off = false, glass = 'glassB') { /* 0 轎車 1 廂型車 2 電動車 */
+  const van = kind === 1; if (!van) yield* bodyIn(b, paint, glass, kind === 2, off)
   else { b.geo(paint, ex([[0.55, 0.42], [0.55, 1.98], [0.7, 2.04], [1.75, 2.0], [2.2, 1.2], [2.26, 0.42]], 1.8, 0.06, [[1.5, 0.36, 0.4]])); b.push(2.02, 1.66, 0, 0, 0, 0.5).box(glass, 0, -0.36, 0, 0.04, 0.72, 1.6, 0.02).pop(); for (const s of [-1, 1]) b.box(glass, 1.32, 1.24, s * 0.905, 0.75, 0.56, 0.02, 0.01); b.box('paintW', -0.98, 0.72, 0, 2.95, 1.6, 1.9, 0.02); b.box('metalD', -0.6, 0.45, 0, 3.4, 0.22, 0.9, 0.02); for (let x = -2.2; x < 0.4; x += 0.5) for (const s of [-1, 1]) b.box('alu', x, 0.74, s * 0.955, 0.04, 1.54, 0.012, 0.004) }
   if (van) { for (const s of [-1, 1]) { b.box(off ? 'alu' : 'headl', 2.25, 0.68, s * 0.64, 0.05, 0.1, 0.3, 0.03); b.box(off ? 'red' : 'taill', -2.46, 0.7, s * 0.66, 0.04, 0.12, 0.3, 0.02) } b.box('black', 2.27, 0.4, 0, 0.05, 0.18, 1.1, 0.02); b.box('white', 2.3, 0.44, 0, 0.012, 0.12, 0.34, 0.004); b.box('white', -2.48, 0.6, 0, 0.012, 0.12, 0.34, 0.004) }
-  for (const x of van ? [1.5, -1.5] : [1.36, -1.34]) for (const s of [-1, 1]) { b.push(x, 0.32, s * 0.8); wheel(b, 0.32, 0.2, s); b.pop() } }
+  yield
+  for (const x of van ? [1.5, -1.5] : [1.36, -1.34]) {
+    for (const s of [-1, 1]) { b.push(x, 0.32, s * 0.8); wheel(b, 0.32, 0.2, s); b.pop() }
+    yield
+  }
+}
 /** 油罐車：車頭朝 +x，中心在原點；burn＝罐身會被燒黑、泛紅 */
 export function tankerIn(b: Builder) {
   const R = 1.06, y = 1.78; b.geo('paintE', new THREE.CapsuleGeometry(R, 4.5, 6, 22), -1.15, y, 0, 0, 0, Math.PI / 2, [1, 1, 1.12]); for (const x of [-3.3, -1.9, -0.4, 1.0]) b.geo('alu', new THREE.TorusGeometry(R * 1.02, 0.028, 6, 26), x, y, 0, Math.PI / 2, 0, 0, [1.12, 1, 1]); b.box('alu', -1.15, y + R - 0.02, 0, 4.2, 0.05, 0.5, 0.02); for (const x of [-2.7, -1.15, 0.4]) b.cyl('alu', x, y + R, 0, 0.24, 0.22, 0.14, 16); b.box('metalD', -0.9, 0.6, 0, 6.8, 0.22, 0.95, 0.03)

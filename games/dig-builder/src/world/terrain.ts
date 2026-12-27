@@ -78,7 +78,7 @@ export class Terrain {
   }
   async reset(m: number, fill: (s: Soil, row?: number, end?: number) => void) {
     this.mission = m; if (this.refill()) { await this.paint(this.memo!.st); return this.done(m); }
-    if (m < 6) await inFrames('soil', this.soil.S, y => fill(this.soil, y, y + 1));
+    if (m < 6 || m >= 21) await inFrames('soil', this.soil.S, y => fill(this.soil, y, y + 1));
     else fill(this.soil);
     const st = new Uint32Array(65536);
     await inFrames('surface', 256, y => { for (let x = 0; x < 256; x++) {

@@ -1,5 +1,6 @@
 import { I } from './icons'
 import { clamp } from '../core/math'
+import { VIEW } from '../core/view'
 import { after, clock } from '../core/clock'
 import type { Job } from '../core/slice'
 
@@ -26,7 +27,7 @@ export class Hud {
   <div id="pad"></div>
   <div id="stick"><i></i></div>
   <div id="obj" role="status"></div>
-  <div id="gauge"><div><b>0</b></div><span>${I.alt}<s>0</s><em></em></span></div>
+  <div id="gauge"><div><b>0</b></div><span>${I.alt}${I.low}<s>0</s><em></em></span></div>
   <div id="stam"><i></i><u></u></div>
   <button id="pause" class="ib" aria-label="暫停">${I.pause}</button>
   <button id="mini" aria-label="打開地圖"><div class="mm"></div><b></b></button>
@@ -80,15 +81,23 @@ export class Hud {
     this.marker({ x: w * .6, y: h * .4, off: false, ang: 0 }, 'nest', 340); this.nudge(true); this.teach('steer', true); this.objective(step, 2, ''); this.gauge(168, 90, .2, 1, -6, true); this.lead({ x: w * .5, y: h * .6 }, 2.3, true); this.note('eagle', true); this.style('', 140, 3); this.side('food', null); this.side('danger', .8); this.tuck.classList.add('on'); this.brake.classList.add('big'); this.miniBox.classList.add('hintm'); snap(); yield
     this.tuck.classList.remove('on'); this.brake.classList.remove('big'); this.miniBox.classList.remove('hintm'); this.marker({ x: w * .55, y: h * .4, off: false, ang: 0 }, 'prey', 10); this.teach('tuck', true); this.press(true); this.gauge(246, 60, .8, 1, 0, true, true); this.toast('按住收翅', true); snap(); yield
     this.press(false); this.teach('push', true, 6); this.able(false, false); snap(); yield; this.teach('brake'); this.able(true, true); snap(); yield; this.teach('release', false, 0, false); snap(); yield; this.teach('push', true, 0, true, 'translate(22vw,70vh)'); snap(); yield
+    this.marker({ x: w * .7, y: h * .5, off: false, ang: 0 }, 'quill', 0, 7); this.objective(['clock', 'clock', 'clock', 'clock', 'clock', 'clock', 'nest'], 0, ''); this.teach('push', false, 4); snap(); yield
     this.pause({ vol: .8, set: none, go: none, map: none, ask: none, retry: none, home: none }); snap(); yield; this.result({ ok: true, title: '長羽', score: { n: 640, rec: true }, goals: G1, life: { a: 0, b: .2 }, feathers: [], btns: [{ t: '下一章', main: true, icon: 'wSharp', go: none }, { t: '回標題', icon: 'home', go: none }] }); snap(); this.hidePanel()
     this.teach(null); this.marker(null); this.lead(null); this.nudge(false); this.side('danger', null); this.clearCaption(); e.toast.className = e.sty.className = ''; this.toastT(); this.fastT = 0; e.gauge.className = ''; this.last = {}
   }
   /** 首頁圖還蓋著 */ cover = true; private later: [string, number, GoalV[]] | null = null
   /** 3D 接手。載入中就按了起飛：字和鈕先淡掉，圖再淡進飛行，開場大字等圖退了才出來 */
   loaded(flying = false) {
-    const e = this.e.load; e.classList.toggle('go', flying); after(flying ? 60 : 0, () => { e.classList.add('out'); after(flying ? 320 : 620, () => { e.remove(); this.cover = false; const L = this.later; this.later = null; if (L) this.say(...L) }) })
+    const e = this.e.load; e.classList.toggle('go', flying); after(flying ? 60 : 0, () => { e.classList.add('out'); this.fading = e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: flying ? 320 : 600, easing: 'ease', fill: 'forwards' }); after(flying ? 320 : 620, () => { e.remove(); this.cover = false; const L = this.later; this.later = null; if (L) this.say(...L) }) })
   }
-  show(on: boolean) { this.e.hud.classList.toggle('hide', !on) }
+  private flightToast = false
+  clearFlight() {
+    clock.clearPlay(); this.clearCaption(); this.toastT(); this.e.toast.className = ''
+    this.e.sty.className = ''
+    this.miniBox.querySelector('.tap')?.remove(); this.miniBox.classList.remove('hintm')
+    this.fastT = this.numT = 0; this.flash('transparent')
+  }
+  show(on: boolean) { if (!on && this.flightToast) { this.toastT(); this.e.toast.className = '' } this.e.hud.classList.toggle('hide', !on) }
   /** 任務進度：走過的是實心點，現在這一步是大圖示，外圈是進度 */
   objective(icons: string[], cur: number, label: string) {
     const a = this.ch('ob', icons.length), b = this.ch('oc', cur), c = this.ch('oi', icons[cur]); if (!a && !b && !c) return
@@ -99,19 +108,22 @@ export class Hud {
   /** 第一次玩：先只有體力條；進度等要找路了才出來，高度第二章才有 */
   lite(k: 0 | 1 | 2) { if (this.ch('li', k)) { this.e.hud.classList.toggle('l1', k > 0); this.e.hud.classList.toggle('l2', k > 1) } }
   private fastT = 0; private numT = 0
-  gauge(kmh: number, alt: number, st: number, max: number, rising: number, tired: boolean, dive = false, lowGoal = false) {
+  overlay = { gauge: 42, status: false, caption: 0, liftX: 0, liftY: 0 }
+  gauge(kmh: number, alt: number, st: number, max: number, rising: number, tired: boolean, dive = false, lowGoal = false, dt = 0, progress = 0) {
     // 時速只在俯衝時跳出來；衝完再留一下讓人看到最後的數字
-    const now = performance.now(), G = this.e.gauge; if (this.ch('lowGoal', lowGoal)) G.classList.toggle('lowGoal', lowGoal); if (dive) this.fastT = now + 900; const dv = now < this.fastT; if (this.ch('dv', dv)) G.classList.toggle('dv', dv)
-    if (this.warmEl || now - this.numT > 90) {   // 數字一秒換十次就夠看，也只換看得到的那一個
-      this.numT = now; const s = Math.round(kmh); if ((dv || this.warmEl) && this.ch('sp', s)) this.spd.nodeValue = '' + s; if (this.ch('fa', s > 150)) G.classList.toggle('fast', s > 150); if (this.ch('ho', s > 220)) G.classList.toggle('hot', s > 220)
+    const G = this.e.gauge; if (this.ch('lowGoal', lowGoal)) G.classList.toggle('lowGoal', lowGoal); this.fastT = dive ? .9 : Math.max(0, this.fastT - dt); const dv = this.fastT > 0; if (this.ch('dv', dv)) G.classList.toggle('dv', dv)
+    this.overlay.gauge = dv ? lowGoal ? 105 : 84 : 42
+    if (this.ch('lowStage', progress)) G.dataset.low = String(progress)
+    if (this.warmEl || (this.numT -= dt) <= 0) {   // 數字一秒換十次就夠看，也只換看得到的那一個
+      this.numT = .09; const s = Math.round(kmh); if ((dv || this.warmEl) && this.ch('sp', s)) this.spd.nodeValue = '' + s; if (this.ch('fa', s > 150)) G.classList.toggle('fast', s > 150); if (this.ch('ho', s > 220)) G.classList.toggle('hot', s > 220)
       const a = alt < 40 ? Math.round(alt) : Math.round(alt / 5) * 5, r = rising > 1.2 ? 1 : rising < -4 ? -1 : 0; if ((!dv || lowGoal) && this.ch('al', a)) this.altN.nodeValue = '' + a; if (this.ch('ar', r)) this.arr.className = r > 0 ? 'up' : r < 0 ? 'dn' : ''
     }
     const q = Math.round(clamp(st / max) * 150) / 150; if (this.ch('st', q)) this.stamI.style.transform = `scaleX(${q})`; if (this.ch('sm', max)) this.e.stam.style.setProperty('--w', 150 * max + 'px'); const low = st < .25 || tired; if (this.ch('sl', low)) this.e.stam.classList.toggle('low', low)
   }
   /** 世界標記；off = 在畫面外，用箭頭指方向 */
-  marker(m: null | { x: number; y: number; off: boolean; ang: number }, kind: Ic = 'flock', dist = 0) {
+  marker(m: null | { x: number; y: number; off: boolean; ang: number }, kind: Ic = 'flock', dist = 0, seconds = 0) {
     const e = this.e.mark; if (this.ch('mv', !!m)) e.classList.toggle('on', !!m); if (!m) return
-    if (this.ch('mk', kind)) { e.querySelector('.ic')!.innerHTML = I[kind]; e.dataset.k = kind } const d = dist > 25 ? Math.round(dist / 10) * 10 : 0; if (this.ch('md', d)) this.mkN.nodeValue = d ? '' + d : ''
+    if (this.ch('mk', kind)) { e.querySelector('.ic')!.innerHTML = I[kind]; e.dataset.k = kind } const d = seconds || (dist > 25 ? Math.round(dist / 10) * 10 : 0); if (this.ch('md', d)) this.mkN.nodeValue = d ? '' + d : ''
     if (this.ch('mo', m.off)) e.classList.toggle('off', m.off); const dn = m.off && Math.cos(m.ang) < -.2; if (this.ch('mn', dn)) e.classList.toggle('dn', dn)
     const x = Math.round(m.x * 2) / 2, y = Math.round(m.y * 2) / 2, a = this.ch('mx', x), b = this.ch('my', y); if (a || b) e.style.transform = `translate(${x}px,${y}px)`; if (m.off) { const r = Math.round(m.ang * 50) / 50; if (this.ch('mr', r)) this.mkA.style.transform = `rotate(${r}rad) translateY(-31px)` }
   }
@@ -123,13 +135,13 @@ export class Hud {
   /** 示範的手指。steer 左右都推、push 往 way 那一邊推（0 右、2 下、4 左、6 上）、tuck 和 brake 按在鈕上、release 把按著收翅的手放開。
    *  more：示範了幾秒還沒照做，畫得更醒目。ok：正在做對，手指變淡、但還沒做滿不會收。held：手指已經握著搖桿，示範就跟著搬到那裡。
    *  收起時位置要留著，不然淡出那一下會跳到左上角 */
-  teach(k: 'steer' | 'push' | 'tuck' | 'brake' | 'release' | 'releaseBrake' | null, more = false, way = 0, ok = false, anchor = '', regrip = false) {
+  teach(k: 'steer' | 'push' | 'tuck' | 'brake' | 'release' | 'releaseBrake' | null, more = false, way = 0, ok = false, anchor = '', regrip = false, repress = false) {
     const c = this.e.teach, held = !!anchor, pad = k === 'steer' || k === 'push'
     if (k === 'push' && this.ch('ta', way)) { const t = way * Math.PI / 4; c.style.setProperty('--turn', way * 45 + 'deg'); c.style.setProperty('--x', Math.round(Math.cos(t) * 60) + 'px'); c.style.setProperty('--y', Math.round(Math.sin(t) * 60) + 'px') }
     if (k) { const at = pad ? anchor : ''; if (this.ch('tt', at)) c.style.transform = at }
-    const flags = k ? +more + 2 * +ok + 4 * +(pad && held) + 8 * +(pad && regrip) : 0, changed = this.ch('te', k)
+    const flags = k ? +more + 2 * +ok + 4 * +(pad && held) + 8 * +(pad && regrip) + 16 * +(pad && repress) : 0, changed = this.ch('te', k)
     if (!this.ch('tf', flags) && !changed) return
-    if (k) c.className = `on ${k}${more ? ' more' : ''}${ok ? ' ok' : ''}${pad && held ? ' held' : ''}${pad && regrip ? ' again' : ''}`; else c.classList.remove('on')
+    if (k) c.className = `on ${k}${more ? ' more' : ''}${ok ? ' ok' : ''}${pad && held ? ' held' : ''}${pad && regrip ? ' lift' : pad && repress ? ' again' : ''}`; else c.classList.remove('on')
     this.miniBox.classList.toggle('mute', !!k); this.stick.classList.toggle('show', pad); this.stick.classList.toggle('good', pad && ok); this.tuck.classList.toggle('let', k === 'release'); this.brake.classList.toggle('let', k === 'releaseBrake')
     this.tuck.classList.toggle('glow', k === 'tuck'); this.tuck.classList.toggle('more', k === 'tuck' && more)
     this.brake.classList.toggle('glow', k === 'brake'); this.brake.classList.toggle('more', k === 'brake' && more)
@@ -144,13 +156,23 @@ export class Hud {
   /** 完成一步 */
   pop() { this.e.obj.classList.add('pop'); this.flash('radial-gradient(transparent 55%, #ffd9a066)', 620) }
   caption(t: string, ms = 3200, goals: GoalV[] = []) { if (this.cover) this.later = [t, ms, goals]; else this.say(t, ms, goals) }
-  private say(t: string, ms: number, goals: GoalV[]) { const c = this.e.cap; c.querySelector('h2')!.textContent = t; c.querySelector('p')!.innerHTML = goals.length ? `<ul class="gl">${goals.map(goal).join('')}</ul>` : ''; if (c.classList.contains('on')) { c.classList.remove('on'); void c.offsetWidth } c.classList.add('on'); this.cap(); this.root.classList.add('cp'); this.cap = after(ms, () => { c.classList.remove('on'); this.cap = after(450, () => this.root.classList.remove('cp'), true) }, true) }
-  clearCaption() { this.cap(); this.later = null; this.e.cap.classList.remove('on'); this.root.classList.remove('cp') }
-  toast(t: string, warn = false, ms = 1900) { const e = this.e.toast; e.textContent = t; e.className = warn ? 'warn on' : 'on'; this.toastT(); this.toastT = after(ms, () => e.classList.remove('on'), clock.playing()) }
+  private say(t: string, ms: number, goals: GoalV[]) { const c = this.e.cap; c.querySelector('h2')!.textContent = t; c.querySelector('p')!.innerHTML = goals.length ? `<ul class="gl">${goals.map(goal).join('')}</ul>` : ''; if (c.classList.contains('on')) { c.classList.remove('on'); void c.offsetWidth } c.classList.add('on'); this.cap(); this.overlay.caption = VIEW.h * .07 + clamp(VIEW.h * .08, 24, 42) * 1.3 + (goals.length ? 50 : 0); this.root.classList.add('cp'); this.cap = after(ms, () => { c.classList.remove('on'); this.cap = after(450, () => { this.overlay.caption = 0; this.root.classList.remove('cp') }, true) }, true) }
+  clearCaption() { this.overlay.caption = 0; this.cap(); this.later = null; this.e.cap.classList.remove('on'); this.root.classList.remove('cp') }
+  toast(t: string, warn = false, ms = 1900) { const e = this.e.toast; e.textContent = t; e.className = warn ? 'warn on' : 'on'; this.toastT(); this.flightToast = !this.e.hud.classList.contains('hide'); this.toastT = after(ms, () => e.classList.remove('on'), this.flightToast) }
   /** 閃一下圖示（和一個數字），不用讀字 */
   note(icon: Ic | null, warn = false, v = '') { this.toast('', warn, icon || !v ? 1300 : 1500); this.e.toast.innerHTML = (icon ? I[icon] : '') + (v ? `<b>${v}</b>` : ''); this.e.toast.classList.add('ic') }
   hintMap() { const m = this.miniBox, t = H(`<div class="tap">${I.finger}</div>`); m.append(t); m.classList.add('hintm'); after(6000, () => { m.classList.remove('hintm'); t.remove() }, true) }
   private flashing?: Animation
+  private fading?: Animation
+  private transitions: Animation[] = []
+  freeze(on: boolean) {
+    if (on) this.transitions = (document.getAnimations?.() ?? []).filter(a => 'transitionProperty' in a && a.playState === 'running')
+    for (const a of [this.flashing, this.fading, ...this.transitions]) {
+      if (on && a?.playState === 'running') a.pause()
+      if (!on && a?.playState === 'paused') a.play()
+    }
+    if (!on) this.transitions = []
+  }
   flash(c: string, ms = 260) {
     const f = this.e.flash
     this.flashing?.cancel(); f.style.background = c
@@ -172,7 +194,7 @@ export class Hud {
     const ms = p.querySelector('.ms') as HTMLElement, draw = (pg: number) => {
       ms.innerHTML = ''; const L = o.missions.slice(pg * 4, pg * 4 + 4)
       const turn = (to: number) => { if (to < 0 || to * 4 >= o.missions.length) return; const t = H(`<button class="pg" aria-label="看第${'一二三四'[to]}季"><svg viewBox="0 0 24 24"><path d="${to < pg ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`); t.addEventListener('click', () => { this.click(); draw(to) }); ms.append(t) }; turn(pg - 1)
-      L.forEach(m => { const b = H(`<button class="mi${m.cur ? ' cur' : ''}" aria-label="${m.n}" ${m.open ? '' : 'disabled'}><i>${I[m.icon as Ic]}</i><u>${m.open ? m.at ? Array.from({ length: m.at[1] }, (_, k) => `<q class="s${k < m.at![0] ? ' on' : ''}"></q>`).join('') : m.bits ? marks(m.bits) : '' : I.lock}</u></button>`); if (m.open) b.addEventListener('click', () => { this.click(); m.go() }); ms.append(b) }); turn(pg + 1)
+      L.forEach(m => { const b = H(`<button class="mi${m.cur ? ' cur' : ''}" aria-label="${m.n}" ${m.cur ? 'aria-current="step"' : ''} ${m.open ? '' : 'disabled'}><i>${I[m.icon as Ic]}</i><u>${m.open ? m.at ? Array.from({ length: m.at[1] }, (_, k) => `<q class="s${k < m.at![0] ? ' on' : ''}"></q>`).join('') : m.bits ? marks(m.bits) : '' : I.lock}</u></button>`); if (m.open) b.addEventListener('click', () => { this.click(); m.go() }); ms.append(b) }); turn(pg + 1)
     }; if (!o.fresh) draw(o.page)
   }
   result(o: { ok: boolean; title: string; tip?: string; btns: Btn[]; score?: { n: number; rec: boolean }; goals?: GoalV[]; life?: { a: number; b: number }; feathers?: { c: HTMLCanvasElement; n: string }[]; next?: string[] }) {

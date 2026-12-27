@@ -31,14 +31,20 @@ export function timed(name: string, at: number) {
   return end;
 }
 /** 載入時分批做，預留 3ms 給最後一列或單個引擎呼叫。跨批次共用同一幀的額度。 */
-let deadline = 0;
+let deadline = 0, nextFrame: Promise<void> | undefined;
+function budget() {
+  return nextFrame ??= new Promise<void>(resolve => requestAnimationFrame(() => {
+    deadline = performance.now() + 5;
+    resolve();
+  })).then(() => { nextFrame = undefined; });
+}
 export async function inFrames(name: string, n: number, work: (i: number) => void) {
   let start = performance.now();
   for (let i = 0; i < n; i++) {
-    if (performance.now() >= deadline) {
+    while (performance.now() >= deadline) {
       if (i) timed(name, start);
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      start = performance.now(); deadline = start + 5;
+      await budget();
+      start = performance.now();
     }
     work(i);
   }

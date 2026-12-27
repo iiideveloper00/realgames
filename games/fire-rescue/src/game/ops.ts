@@ -21,6 +21,7 @@ const PARK_PROGRESS = { idle: 0, carry: 400, loose: 400, on: 900, home: 2200 }
 const TUNNEL_PROGRESS = { ...PARK_PROGRESS, home: 3000 }
 /** 拋水管、拉繩要滑幾像素 */ const SWIPE = 56
 export abstract class Op {
+  cancelGesture() {}
   R: Run; /** 這個動作完成了：可以收隊 */ done = false; /** 兩手都拿著東西：不能噴水、不能抱人 */ busy = false
   /** 有沒有水可以噴 */ get canSpray() { return true } /** 還有隊友閒著 */ get spare() { return true }
   private g0 = 0; private gt = 0
@@ -133,6 +134,7 @@ class InnOp extends Op {
   /** 這次發動有沒有用到按鈕：按鈕按的不算學會滑 */ private byKey = false
   private toss() { this.fly = 0; this.R.h.audio.burst(700, 0.8, 0.5, 0.3, 'bandpass', 0, 1700); buzz(16) }
   private yank(k: number) { const { p, R } = this, a = R.h.audio; if (this.cord > 0) return; const e = p.cord(k); if (e === 'weak') return; this.cord = 0.4; this.jerk = 1; R.p.shake = Math.max(R.p.shake, 0.3); buzz([18, 20, 30]); a.burst(1300, 2, 0.18, 0.4, 'bandpass', 0, 2600); for (let i = 0; i < (e === 'run' ? 8 : 3); i++) a.tone(58 + i * 3, 0.1, 0.32, 'sawtooth', 0.12 + i * (e === 'run' ? 0.075 : 0.11), 46); const [x, z] = InnOp.BK; for (let i = 0; i < 7; i++) R.w.pool.add({ x: x - 0.1, y: 0.55, z: z - 0.2, vx: -0.6 + rnd(0.4), vy: 0.8 + Math.random(), vz: rnd(0.4), life: 1.1, s0: 0.1, s1: 0.8, r: 0.12, g: 0.12, b: 0.13, a: 0.4 }); if (e === 'run') { R.h.hud.big('水來了！', false, 1.8); a.ok(); this.feed.surge = 0; R.h.coach?.did(this.byKey ? 'a_cord' : 'sd'); this.wetT = R.t } }
+  cancelGesture() { this.acc = this.accT = 0 }
   swipe(ly: number, dt: number) { const { p } = this; if (p.at !== 'bank' || p.on || this.d(InnOp.BK[0], InnOp.BK[1]) > 2.3) { this.acc = 0; return false } /* 有一格沒收到位移不算停；反方向或拖太久才重來 */ /* 示範是 0.67 秒滑 120 像素：照著做一定夠，慢一點、短一點也行 */ if (this.acc && ((this.accT -= dt) < 0 || ly * this.acc < 0)) this.acc = 0; if (!this.acc) this.accT = 0.85; this.acc += ly; if (p.dipped && this.acc > SWIPE) { this.acc = 0; this.byKey = false; this.yank(1) } else if (!p.dipped && this.fly < 0 && this.acc < -SWIPE) { this.acc = 0; this.R.h.coach?.did('su'); this.toss() } return true }
   goal() { return this.p.at === 'truck' ? 'pumpT' : this.p.at === 'hand' ? 'wave' : this.p.dipped ? 'cord' : 'siphon' }
   pins(L: Pin[], cam: THREE.PerspectiveCamera) { const { p } = this, [bx, bz] = InnOp.BK; if (p.at === 'truck') { if (this.tight || this.d(InnOp.AT[0], InnOp.AT[1]) < 3.4) this.pin(L, cam, InnOp.AT[0], 1.15, InnOp.AT[1], 'pumpT', p.tank < 0.62 ? Math.max(0.02, p.tank) : -1) } else if (p.at === 'hand') this.pin(L, cam, bx, 0.9, bz, 'wave'); else if (!p.on && this.d(bx, bz) > 2.3) this.pin(L, cam, bx, 1.1, bz, p.dipped ? 'cord' : 'siphon') }

@@ -19,12 +19,13 @@ export function play(M, how = 'follow', o = {}) {
   }
     let hud; try { hud = new Hud(document.createElement('div'), I, noop) } catch (e) { throw new Error('介面建不起來：' + e.message) } hud.el = { classList: { add: noop, remove: noop, toggle: noop }, prepend: noop };
   // 無 DOM 字寬時按全形字估算。按鈕尺寸、排列、標記和手勢避讓走正式程式。
-  let widths = [], actions = []
-  const boxes = () => controlBoxes(widths, I.homeAt(), !!(M.crash || M.tower))
+  let widths = [], actions = [], clock=false
+  const boxes = () => controlBoxes(widths, I.homeAt(), !!(M.crash || M.tower), clock)
   hud.boxes = boxes
   const acts = hud.acts.bind(hud)
   hud.acts = l => { actions = l.flatMap((a,j) => a ? [j ? "act2" : "act"] : []); widths = l.filter(Boolean).map(a => Math.ceil(61 + 15.5 * a.label.length)); acts(l) }
   /* 蹲低、水霧、熱像：遊戲沒讓它出現，就按不到 */ const btn = { cr: 0, fog: 0, tic: 0 }; hud.have = (k, v) => { if (v) btn[k] = 1 }; for (const k of ['set', 'vics', 'gauges', 'mode', 'goal', 'glow', 'nudge', 'count', 'cry', 'big', 'radio', 'progress', 'update', 'reset']) hud[k] = noop; Object.defineProperty(hud, 'due', { value: false })
+  hud.count = t => { clock=t>=0 }
   let D = null, res = null; const learned = [], coach = new Coach(save.seen, { show: (d, doing) => { D = d && !doing ? d : null } }); coach.placeDrag = (at, v) => hud.placeDrag(at, v); coach.onLearn = (id) => learned.push(id); coach.reveal = (k) => hud.reveal(k); const blind = []
   const h = { hud, audio: stub(), input: I, save, vm, coach, end: (r) => (res = r) }, G = M.tower ? new Tower(M, pl, TIERS[0], { fl: { extra: [], update: noop }, pt: { begin: noop, put: noop, end: noop } }, h) : M.crash ? new Crash(M, pl, TIERS[0], { fl: { extra: [], update: noop }, pt: { begin: noop, put: noop, end: noop } }, h, 1) : new Run(M, new World(M, pl, TIERS[0], undefined), h); if (G.intro) G.intro = 0.01
   const log = [], at = () => (G.p ? [G.p.x, G.p.z] : [G.x, G.y ?? G.z]).map((v) => v.toFixed(1)).join(','), p0 = at(), max = o.max ?? 420; let helps = 0
@@ -33,13 +34,21 @@ export function play(M, how = 'follow', o = {}) {
   G.help = () => { helps++; help() }
   I.onButton = key => coach.pressed(key)
   if (o.again) coach.again()
+  const trips=[], doors=[]
+  if (G.auto) {
+    const go=G.auto.go.bind(G.auto)
+    G.auto.go=(goal,lead=false,force=false)=>{trips.push({lead,force}); go(goal,lead,force)}
+  }
   let forced = false, time = 0, finger, x, y
   const step = (n = 1) => {
     for (let i = 0; i < n && !res; i++) {
       time += dt
       I.poll(dt)
+      const check=M.id==='relay' && !I.ev.has('act') && !I.ev.has('act2')
+      const before=check && G.w.sim.L.doors.map(d=>d.target)
       if (o.help) app.idle(dt)
       G.update(dt)
+      if (before) G.w.sim.L.doors.forEach((d,j)=>{if (before[j]<0.7 && d.target>=0.7 && d.state==='open') doors.push(d.id)})
       forced ||= !!G.auto?.force
       o.each?.(G)
     }
@@ -68,6 +77,7 @@ export function play(M, how = 'follow', o = {}) {
   let n = 0, wait = 0, held = 0; while (!res && G.t < max) {
     if (how === 'idle' || how === 'push') { sec(0.5); continue }
     if (!D) { /* 會了的人看標記就知道下一步，不必等手出來。倒數撤離的時候不准作弊：手要自己出來 */ if (how !== 'slow' && !o.honest && !G.evac && (wait += 0.1) > 0.8) coach.idle = 9; sec(0.1); continue } wait = 0; const d = D; sec(how === 'slow' ? (o.reaction ?? 2.2) : 0.9); if (!D || D.id !== d.id || res) continue; const e = D, v = e.v ?? [0, 0], bad = o.mistakes ? (++n >= o.mistakes && (n-o.mistakes)%7 === 0) : how === 'clumsy' && ++n % 3 === 0; log.push([+G.t.toFixed(1), e.id + (bad ? "✗" : ""), at(), (G.p?.yaw ?? G.yaw).toFixed(2), v.map(Math.round).join("/"), hud.suggest()?.icon ?? "-", (hud.suggest()?.wx ?? 0).toFixed(1) + "," + (hud.suggest()?.wz ?? 0).toFixed(1), "熱" + (G.p?.heat ?? G.heat ?? 0).toFixed(2) + "火" + (G.w?.sim.totalBurn?.() ?? 0).toFixed(0)])
+    if (G.pipes) { G.turnPipe(Number(e.at.match(/p(\d+)\]/)[1])); continue }
     const stick = /^(mv|mvt|back)$/.test(e.id), wrong = bad && o.mistakes
     if (e.kind !== 'lift') down(wrong && !stick && e.id !== 'lk' ? '.spray' : e.at,e.id)
     if (wrong) {
@@ -93,5 +103,5 @@ export function play(M, how = 'follow', o = {}) {
       held = 0
     } else if (e.kind === 'tap') { step(2); rel(); step(2); if (e.id === 'pt') sec(2.5) }
     rel(); sec(0.25) }
-  const r = { ok: res?.ok ?? false, why: res?.why ?? 'time', t: Math.round(G.t), stars: res?.stars ?? 0, at0: p0, at1: at(), helps, forced, learned, log, blind, G, result: res }; return r }
+  const r = { ok: res?.ok ?? false, why: res?.why ?? 'time', t: Math.round(G.t), stars: res?.stars ?? 0, at0: p0, at1: at(), helps, forced, trips, doors, learned, log, blind, G, result: res }; return r }
 if (process.argv[1]?.endsWith('hand.mjs')) { const [i = '0', how = 'follow', max = '420'] = process.argv.slice(2), L = i === 'all' ? MISSIONS.map((_, k) => k) : i.split(',').map(Number); for (const k of L) { const T = performance.now(), r = play(MISSIONS[k], how, { max: +max, reaction: Number(process.argv[7]) || undefined, fresh: process.argv[6] === 'fresh', help: process.argv[5] !== 'nohelp', honest: process.argv[5] === 'honest', seen: k && process.argv[6] !== 'fresh' ? Object.fromEntries(['mv', 'lk', 'sp', 'sa', 'pt', 'a_hand', 'a_door'].map((q) => ['c_' + q, 1])) : {} }); if (L.length === 1) console.log(r.log.map((q) => q.join(' ')).join('\n')); console.log(`[${k}] ${MISSIONS[k].title} ${how}`, JSON.stringify({ ok: r.ok, why: r.why, t: r.t, stars: r.stars, from: r.at0, to: r.at1, helps: r.helps, n: r.log.length, blind: r.blind }), r.learned.join(' '), ((performance.now() - T) / 1000).toFixed(1) + 's') } process.exit(0) }

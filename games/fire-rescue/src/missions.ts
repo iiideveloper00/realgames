@@ -124,4 +124,9 @@ export const M9: MissionDef = {
     ignite: M2.level.ignite.slice(0, 2),
   },
 }
-export const MISSIONS: MissionDef[] = [M1, M2, M3, M4, M5, M6, M7, M8, M9]
+export const M10: MissionDef = {
+  id:'pipes', no:'十', title:'接通水線', place:'安和社區・機房', street:'stair',
+  radio:'', need:0, par:45, reward:4, hose:29,
+  level:{...M2.level, victims:[], spawn:{x:5.1,z:8.9,yaw:-Math.PI/2,pitch:-0.06}},
+}
+export const MISSIONS: MissionDef[] = [M1, M2, M3, M4, M5, M6, M7, M8, M9, M10]

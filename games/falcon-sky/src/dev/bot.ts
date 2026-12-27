@@ -19,6 +19,7 @@ export class Bot {
   drive(s: Sim) {
     const f = s.falcon, i = s.input; i.tuck = i.brake = false; i.x = i.y = 0
     if (s.phase !== 'fly') return
+    if (s.cur.bank) { if (s.stepT > .65) i.x = s.cur.bank * .8; return }
     { const h = s.must; if (h === 'brake' && s.teach === 'brake') { i.brake = true; return } if (s.wind > 0 && !s.homing) { i.x = s.way === 4 ? -.8 : .8; return } if (h === 'steer') { i.x = .8; i.y = .15; return } }   // 第一次玩：照著手指做
     if (f.wallT > 0 && !s.chasing) { i.y = .8; return }   // 剛撞牆：先直飛離開再轉
     if (s.falcon.perched) { if (s.falcon.stamina > .8) i.y = 1; return }

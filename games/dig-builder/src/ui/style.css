@@ -162,3 +162,17 @@ svg{display:block}
 .plan .bal{margin-top:6px;gap:3px}
 .plan .bal i{height:7px}
 .plan .go{width:114px;height:58px}
+
+.fade.cover{z-index:7;pointer-events:auto}
+.menu [data-a="start"].down,.menu [data-a="resume"].down{filter:brightness(1.35)}
+.toast.bad{z-index:6;pointer-events:none}
+
+#ui .crate{position:absolute;transform:translateX(-50%);min-width:56px;min-height:56px;border:2px dashed #fffa;border-radius:12px;background:#0001;touch-action:none}
+#ui .crate.available{border:3px solid var(--y);box-shadow:0 2px 6px #0006}
+#ui .crate.picked{border:3px solid #fff;background:#fff2;transform:translate(-50%,-6px)}
+#ui .crate b{position:absolute;bottom:-12px;left:50%;transform:translateX(-50%);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--pane)}
+#ui .crate.available b{background:var(--y);color:var(--ink)}
+.crate svg{width:22px;height:22px}
+#ui .cargo{min-width:56px;min-height:56px;gap:5px;padding:0 9px}
+#ui .cargo[aria-current]{outline:2px solid var(--y);color:var(--y)}
+#ui .cargo svg+u+svg{width:18px;color:#5fd37a}

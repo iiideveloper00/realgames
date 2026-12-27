@@ -1,15 +1,16 @@
 // 用正式成品核對量測入口。只讀 JS/CSS，不啟動瀏覽器或 WebGL。
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { runInNewContext } from 'node:vm'
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
 const assets = readdirSync(new URL('../dist/assets/', import.meta.url))
 const js = read('dist/assets/' + assets.find(f => /^main-.*\.js$/.test(f)))
 const at = js.lastIndexOf('Object.defineProperty(window,"__game"')
-assert.ok(at > 0 && js.includes('uncap=1') && js.includes('more(){'))
+assert.ok(at > 0 && js.includes('uncap=1') && js.includes('more(){') && js.includes('warmFlight(){'))
 const game = js.slice(js.lastIndexOf('get sim()', at), at)
-for (const k of ['sim', 'stage', 'start', 'set', 'toTitle', 'bot', 'step', 'manual', 'stats']) {
+for (const k of ['sim', 'stage', 'start', 'set', 'toTitle', 'bot', 'step', 'manual', 'stats', 'ready', 'hud', 'save', 'turbo']) {
   assert.match(game, new RegExp('\\b' + k + '[:(,]'))
 }
 console.log('通過 正式版量測入口、stage.more、uncap')
@@ -41,19 +42,54 @@ ctx.put()
 assert.ok(ctx.stale && mem.get('player') === '另一頁的進度')
 console.log('通過 測試跳關隔離、lab 分槽、跨頁不覆蓋')
 
-// 用實際的 wake / hush 路徑，確認兩者都重設時鐘且不替玩家解除暫停。
-const lifecycle = source.slice(source.indexOf('function wake()'), source.indexOf("if (framed) addEventListener('message'")).replace('on: boolean', 'on')
-let resets = 0
-const state = { window: {}, paused: true, stale: false, still: 0, document: { hidden: false, documentElement: { classList: { toggle() {} } } },
+// 執行真正的訊息監聽器，錯誤來源不能暫停，背景喚醒也不能越過外層選單。
+const lifecycle = source.slice(source.indexOf('function wake()'), source.indexOf('const veiled =')).replace('on: boolean', 'on')
+let resets = 0, listener, holds = 0, frozen = false
+const state = { window: {top:{}}, parent:{}, location:{origin:'https://local.test'}, paused: true, stale: false, still: 0, traceFrame: 90,
+  addEventListener(name,fn) { if (name === 'message') listener = fn },
+  document: { hidden: false, documentElement: { classList: { toggle() {} } } },
   clock: { reset: () => resets++ }, tall: { matches: false }, pace: { reset() {} }, audio: { resume() {}, suspend() {} },
-  map: { isOpen: false }, ctl: { release() {} }, hud: { dropHold() {} }, mapT() {}, store() {} }
-runInNewContext(lifecycle + '\nwake(); hush(true)', state)
-assert.equal(resets, 1)
-assert.equal(state.clock.run(), false)
-state.hush(false)
-assert.equal(resets, 2)
-assert.ok(state.clock.run() && !state.clock.playing() && state.paused)
-console.log('通過 鎖屏及入口網站恢復重設時鐘、保留手動暫停')
+  map: { isOpen: false }, ctl: { release() {} }, hud: { dropHold() { holds++ }, freeze(v) { frozen = v } }, mapT() {}, store() {} }
+runInNewContext(lifecycle + '\nwake()', state)
+const send = (paused, origin = state.location.origin, source = state.parent) => listener({source,origin,data:{type:'portal-pause',paused}})
+send(true, 'https://bad.test'); send(true, undefined, {})
+assert.ok(state.clock.run() && !holds)
+send(true); state.wake()
+assert.ok(frozen && holds === 1 && !state.clock.run() && resets === 1 && state.traceFrame === 0)
+send(false)
+assert.ok(!frozen && resets === 2 && state.clock.run() && !state.clock.playing() && state.paused)
+console.log('通過 實際入口網站訊息、來源、長按取消與保留手動暫停')
+
+// 只用主迴圈的時間戳重播長暫停，恢復後保留未用完的追蹤秒數。
+const loop = source.slice(source.indexOf('function loop('), source.indexOf('/** 離開畫面'))
+const marks = [], ctxLoop = {
+  requestAnimationFrame() {}, ready:true, document:{hidden:false}, manual:false, halt:false, map:{isOpen:false}, tall:{matches:false},
+  pace:{tick:()=>16}, turbo:0, paused:false, stage:{frame(){}}, ui(){}, reveal:false, sound(){}, traceEnd:10000, traceFrame:0,
+  sim:{phase:'fly',falcon:{}}, busy:false, traceGPU(){}, ctl:{}, audio:{}, performance:{mark:k=>marks.push(k)}, shotT:0
+}
+runInNewContext(stripTypeScriptTypes(loop),ctxLoop)
+ctxLoop.loop(100); ctxLoop.loop(116); ctxLoop.map.isOpen = true; ctxLoop.loop(12000)
+ctxLoop.map.isOpen = false; ctxLoop.loop(12116); ctxLoop.loop(12190)
+assert.equal(ctxLoop.traceEnd,9910)
+assert.deepEqual(marks,['falcon:gap:74'])
+console.log('通過 地圖停十二秒不計長格，回來仍記錄真正的 74ms')
+
+// 把正式的 start、fade 放進沒有 Sim／磁碟／GPU 的環境，追到第一個等待點。
+const start = source.slice(source.indexOf('function start('), source.indexOf('function options('))
+const fade = source.slice(source.indexOf('let fq:'), source.indexOf('/** 回首頁'))
+const daily = source.split('\n').find(s => s.startsWith('function goDaily()'))
+for (const cover of [true, false]) for (const i of [0, 13, 101]) {
+  const calls = [], runStart = { trace: null, DAILY:101, sim:{}, stage: {}, hud: { cover, bye() { calls.push('bye') } },
+    wait(ms) { calls.push(ms); return new Promise(() => {}) } }
+  runInNewContext(stripTypeScriptTypes(fade + '\n' + start + '\n' + daily), runStart)
+  if (i === runStart.DAILY) runStart.goDaily(); else runStart.start(i,true)
+  assert.equal(calls.length, 0)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['bye',cover ? 0 : 330])
+  if (!cover) assert.equal(runStart.stage.dimTo,1)
+}
+assert.match(read('src/core/audio.ts'), /this.assembling = frame\(\).then/)
+console.log('通過 起飛同步重工作 0 次，首輪只淡出和排程，音效分格建立')
 
 const css = read('src/ui/style.css')
 assert.match(css, /\.ib \{ width: 56px; height: 56px/)
@@ -62,5 +98,6 @@ for (const sel of ['.mi', '.pg', '.sg button', '.st4 span', '.fam .fe', '.nx', '
 }
 for (const side of ['top', 'right', 'bottom', 'left']) assert.ok(css.includes('safe-area-inset-' + side))
 assert.match(css, /#teach, #teach \*, #mark, #lead,[^{]+\{ pointer-events: none/)
+assert.doesNotMatch(css, /\.cp [^{]*(?:#mark|#lead)[^{]*\{[^}]*opacity:\s*0/)
 assert.doesNotMatch(css, /#hud\.l[12] #(?:brake|mini)\b/)
 console.log('通過 觸控尺寸、安全區、教學穿透的 CSS 宣告（未測排版）')

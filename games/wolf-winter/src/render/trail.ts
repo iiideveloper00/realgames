@@ -46,19 +46,36 @@ export class Trail {
     this.clear()
   }
   private route = new Set<number>()
+  private firstStamp = 0
+  private overwritten = false
+  get routeExpired() { return this.overwritten || !this.route.size || U.uTime.value - this.firstStamp >= this.life.value }
   clearRoute() {
+    this.overwritten = false
     if (!this.route.size) return
-    for (const i of this.route) this.data[i * F + 5] = 0
+    // Set 按蓋印順序走，跨過環形緩衝尾端時另開一段。
+    const b = (this.gFull.attributes.a as THREE.InterleavedBufferAttribute).data
+    let start = -1, last = -1
+    for (const i of this.route) {
+      if (start < 0 || i !== last + 1) {
+        if (start >= 0) b.addUpdateRange(start * F, (last - start + 1) * F)
+        start = i
+      }
+      this.data[i * F + 5] = 0
+      last = i
+    }
+    b.addUpdateRange(start * F, (last - start + 1) * F)
+    b.needsUpdate = true
     this.route.clear()
-    this.late = this.n
     this.center.set(1e9, 1e9) // 已蓋到貼圖的也要撤回，下一格重畫其餘動物的腳印。
   }
   stamp(x: number, z: number, yaw: number, r: number, type: Print, depth: number, aspect = 1, route = false) {
-    if (route) this.route.add(this.head)
-    else if (this.route.size) this.route.delete(this.head)
+    if (route) {
+      if (!this.route.size) this.firstStamp = U.uTime.value
+      this.route.add(this.head)
+    } else if (this.route.delete(this.head)) this.overwritten = true
     const o = this.head * F; const D = this.data; D[o] = x; D[o + 1] = z; D[o + 2] = yaw; D[o + 3] = r; D[o + 4] = type; D[o + 5] = depth; D[o + 6] = U.uTime.value; D[o + 7] = aspect; this.late = Math.min(MAX, this.late + 1); if (this.np < 128) this.pending[this.np++] = this.head; this.head = (this.head + 1) % MAX; this.n = Math.min(MAX, this.n + 1)
   }
-  clear() { this.route.clear(); this.n = this.head = this.late = this.np = 0; this.center.set(1e9, 1e9) }
+  clear() { this.route.clear(); this.overwritten = false; this.n = this.head = this.late = this.np = 0; this.center.set(1e9, 1e9) }
   update(r: THREE.WebGLRenderer, fx: number, fz: number, storm: number) {
     const now = U.uTime.value; this.life.value = 1500 - storm * 1390; const snap = 8, cx = Math.round(fx / snap) * snap, cz = Math.round(fz / snap) * snap
     const moved = cx !== this.center.x || cz !== this.center.y; const old = r.getRenderTarget(), ac = r.autoClear

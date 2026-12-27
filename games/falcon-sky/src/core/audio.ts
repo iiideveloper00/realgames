@@ -20,7 +20,7 @@ export class GameAudio {
     if (this.cx) { if (!document.hidden && (this.cx.state !== 'running' || this.muted())) this.resume(); return }
     const C = this.cx = new (window.AudioContext || (window as any).webkitAudioContext)(); void C.resume().catch(() => { }); const t0 = performance.now()
     // 只在這裡喚醒，其餘一小段一小段組起來，不擠在按下去那一刻
-    this.assembling = slice(this.assemble(C), () => 4).then(() => { this.volume(this.music, this.sfx); if (document.hidden || this.sleeping) void C.suspend(); if (this.want) this.play(this.want); if (this.late && performance.now() - t0 < 300) this.tick() })
+    this.assembling = frame().then(() => slice(this.assemble(C), () => 2)).then(() => { this.volume(this.music, this.sfx); if (document.hidden || this.sleeping) void C.suspend(); if (this.want) this.play(this.want); if (this.late && performance.now() - t0 < 300) this.tick() })
   }
   private cx: AudioContext | null = null; private want: Track | null = null; private late = false
   /** 在換場黑幕裡接好播放器。第一章只會用到首頁和飛行兩首。 */

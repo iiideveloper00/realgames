@@ -49,7 +49,7 @@ export class Harbor {
     { const m = this.floats = floatGeo().mesh('floats', s, this.paint); m.thinInstanceSetBuffer('matrix', new Float32Array(16 * 64), 16, false); m.thinInstanceCount = 0; m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.setEnabled(false); } this.boats = this.set.boats(); this.boats.forEach(m => { c(m); m.setEnabled(false); m.isPickable = false; });
   }
   /** 首頁背後先一台一台做好，進關卡就不用等 */
-  *brew() { this.build(); yield; void this.dr; yield; void this.mx; yield; void this.ro; }
+  *brew() { this.build(); yield; this.set.prepareYard(); yield; void this.dr; yield; void this.mx; yield; void this.ro; }
   enter() { this.build(); Object.assign(bounds, { x0: -24, x1: 16, z0: -31, z1: -12.6, low: -9 }); const g = this.g; g.str.hide(); g.water.site(3); this.sea.mesh.setEnabled(true); const T = g.ter; g.crowd.floor = (x, z) => (Math.abs(z - BR.z) < 3.3 && Math.abs(x) < 35.6 ? BR.y : z > -14.1 && z < -12 && x > QUAY.x0 && x < QUAY.x1 ? QUAY.y + .08 : T.groundAt(x, z)); }
   leave() { this.convoy = this.lighting = false; this.charge = 0; this.g.route.cut(); if (!this.set) return; this.set.show(false); this.sea.mesh.setEnabled(false); this.ship.off(); this.sea.plugin.wake[1] = 0; this.beam.off(); this.pave.hide(); this.wreck.setEnabled(false); for (const m of [...this.bu, ...this.boats, this.floats]) m.setEnabled(false); this.D_?.setVisible(false); for (const m of [this.R_, this.M_]) m?.root.setEnabled(false); this.hoist.clear(); this.clearBridge(); this.g.crowd.floor = null; this.mx_ = null; }
   /** 地形要用哪一道海峽，得在鋪地之前先決定 */
@@ -74,7 +74,7 @@ export class Harbor {
   private ring() { const b = (this.floats as any)._thinInstanceDataStorage.matrixData as Float32Array, P: V2[] = []; const x0 = D.cx - D.hx - .5, x1 = D.cx + D.hx + .5, z0 = D.cz - D.hz, z1 = D.cz + D.hz + .5; for (let x = x0; x <= x1; x += .92) P.push([x, z1]); for (let z = z0; z < z1; z += .92) P.push([x0, z], [x1, z]); P.length = Math.min(64, P.length); P.forEach(([x, z], i) => { const o = i * 16, corner = Math.abs(Math.abs(x - D.cx) - D.hx - .5) < .1 && Math.abs(z - z1) < .1, s = corner ? 1.7 : 1; b.fill(0, o, o + 16); b[o] = b[o + 5] = b[o + 10] = s; b[o + 12] = x; b[o + 13] = swell(x, z, this.t); b[o + 14] = z; b[o + 15] = 1; }); this.floats.thinInstanceCount = P.length; this.floats.thinInstanceBufferUpdated('matrix'); }
 
   setup(mi: number, stage: number, cp: boolean): Cone[] {
-    const g = this.g, done = g.save.done, P = this.P, cones: Cone[] = [], n = cp ? g.ck(mi)?.extra ?? [] : []; g.level = -9; g.flood = -9; g.water.pitY = -9; this.t = g.clock; this.sea.chart(mi); this.sea.plugin.chop = mi === 24 ? .6 : .8; this.sea.plugin.murk[3] = 0; this.lift = 0; this.tens = 0; this.slip = 0; this.scoops = 0; this.p0 = -1; this.dyk = 0; this.gone = false; this.wet = 0; this.runT = -1; this.draw = null; this.night = 0; this.fw = 0; this.shipN = 0; this.arrive = -1; this.endT = 0; this.held = 0; this.mine = this.assisted = false; this.stroke = null; this.aim0();
+    const g = this.g, done = g.save.done, P = this.P, cones: Cone[] = [], n = cp ? g.ck(mi)?.extra ?? [] : []; g.level = -9; g.flood = -9; g.water.pitY = -9; this.t = g.clock; this.sea.chart(mi); this.sea.plugin.chop = mi === 24 ? .6 : .8; this.sea.plugin.murk[3] = 0; this.lift = 0; this.tens = 0; this.slip = 0; this.scoops = 0; this.p0 = -1; this.dyk = 0; this.gone = false; this.wet = 0; this.runT = -1; this.lastPier = undefined; this.draw = null; this.night = 0; this.fw = 0; this.shipN = 0; this.arrive = -1; this.endT = 0; this.held = 0; this.mine = this.assisted = false; this.stroke = null; this.aim0();
     this.hoist.clear(); this.clearBridge(); this.wreck.setEnabled(false); this.floats.setEnabled(false); this.pave.hide(); this.beam.off(); this.sea.plugin.wake[1] = 0; this.sea.plugin.ship[1] = -400; this.D_?.setVisible(false); for (const m of [this.R_, this.M_]) m?.root.setEnabled(false);
     this.set.set(mi > 22, mi > 24 || mi === STRAIT && done >= 24, mi === 23 || mi === 26 ? -16.5 : 0); this.set.bridge(mi === 24 || mi === 25 ? this.built : null, x => bedAt(strait(), x)); this.set.stack(mi > 22 ? 4 + P.ships * 3 : 0); this.set.grow(mi === SHIPS || mi === 24 ? this.rank(P.ships)[0] : 1, P.bridges, mi === SHIPS ? P.piers ? this.built : [0] : null); for (const m of this.bu) m.setEnabled(true); this.buoys(); this.ship.off(); g.active = 'port';
     this.boats[0].setEnabled(done >= 21 && mi !== 21); this.boats[1].setEnabled(done >= 23); this.boats[2].setEnabled(false); this.boats[0].position.set(-20, 0, -9.6); this.boats[0].rotation.y = 1.5; this.boats[1].position.set(35.2, 0, 5); this.boats[1].rotation.y = .4;
@@ -82,7 +82,7 @@ export class Harbor {
     if (mi === 22) { if (stage) { this.toRoll(true); this.pave.load(n); } else { this.toPour(); g.concrete!.load(n); } for (const x of [-15, 7]) for (let i = 0; i < 3; i++) cones.push({ k: 'cone', x, z: -14 - i * 2.4 }); this.sk = 'truck'; }
     if (mi === 23 || mi === 26) { this.piers = this.legal(mi === STRAIT ? P.daily?.d === this.day ? P.daily.p : [] : n); /* 試車到一半離開的，回來從藍圖再開一次：橋跨沒有存，不能空橋過關。今天的海峽排到一半也留著，隔天換題就不算 */ g.stage = 0; this.ghosts(); this.sk = 'truck'; }
     if (mi === 24) { const C = g.m.crane; g.show('crane', true); C.place(50.5, 12.2, 0); C.resetArm(-1.2); g.active = 'crane'; this.hoist.begin(TOWER, Math.min(n[0] ?? 0, 5), (i, m, gh) => this.part(i, m, gh), this.paint, this.high); if (stage) this.toShip(true); this.sk = 'crane'; }
-    if (mi === SHIPS) { this.away = -1; this.ship.moor(); this.sea.plugin.ship = [BERTH.x, BERTH.z, -1, 0]; this.beam.on(g.state === 'title' ? .5 : .35); }
+    if (mi === SHIPS) { this.set.prepareYard(); this.away = -1; this.ship.moor(); this.sea.plugin.ship = [BERTH.x, BERTH.z, -1, 0]; this.beam.on(g.state === 'title' ? .5 : .35); }
     this.workers(mi); return cones;
   }
   private part(i: number, m: PBRMaterial, gh: boolean) { const G = new (PartGeo as any)(); TOWER[i].make(G); const q = G.mesh('ring' + i, this.g.scene, m); if (gh) q.receiveShadows = false; return q as Mesh; }
@@ -178,7 +178,8 @@ export class Harbor {
     G.length = P.length + 1;
     return G;
   }
-  get allOk() { const lim = strait().lim + .01; for (const gap of this.gaps()) if (!(gap[1] - gap[0] <= lim)) return false; return true; }
+  private badPier() { return this.piers.find((x, i, p) => !this.can(x) || i > 0 && x - p[i - 1] < 2.2); }
+  get allOk() { if (this.badPier() !== undefined) return false; const lim = strait().lim + .01; for (const gap of this.gaps()) if (!(gap[1] - gap[0] <= lim)) return false; return true; }
   private line_: Mesh[] = [];
   /** 每一跨的藍圖：綠＝撐得住、紅＝太長 */
   private ghosts() {
@@ -189,9 +190,22 @@ export class Harbor {
   private bar() { if (!this.mats.length) for (const [r, q, b, a] of [[.05, .75, .22, .55], [1, .12, .04, .6], [.95, .62, .05, .55], [.1, .45, 1, .6]]) { const m = this.ghostMat.clone('gh' + this.mats.length) as PBRMaterial; m.emissiveColor.set(r, q, b); m.alpha = a; this.mats.push(m); } const m = boxMesh(this.g.scene, 1, .5, 5.6); m.material = this.mats[0]; return m; }
   private post() { if (!this.mats.length) this.bar().dispose(); const m = boxMesh(this.g.scene, 1.3, 1, 5.2); m.material = this.mats[3]; return m; }
   private clearBridge(keep = false) { for (const s of this.spans) s.m.dispose(); for (const m of this.pm) m.dispose(); this.spans = []; this.pm = []; if (!keep) { for (const m of [...this.line_, ...this.pl]) m.setEnabled(false); } }
+  private lastPier?: number;
+  undoPier() {
+    const g = this.g;
+    if ((g.mission !== 23 && g.mission !== STRAIT) || g.stage || this.draw || !this.piers.length) return;
+    const i = this.lastPier === undefined ? -1 : this.piers.indexOf(this.lastPier);
+    this.piers.splice(i, 1); this.lastPier = undefined;
+    this.ghosts(); this.savePiers();
+  }
+  private savePiers() {
+    if (this.g.mission === STRAIT) this.P.daily = { d: this.day, p: this.piers.slice() };
+    this.g.checkpoint();
+  }
   private planning(dt: number) {
-    const g = this.g, p = g.inp.point; void dt; if (p) { const q = this.onBridge(p.x, p.y); if (q !== null) { if (!this.draw || this.draw.t !== p.t) { let i = -1, b = 2.6; this.piers.forEach((x, k) => { const d = Math.abs(x - q); if (d < b) { b = d; i = k; } }); if (i < 0 && this.piers.length >= 7) { if (this.noT !== p.t) { this.noT = p.t; g.teach.wrong('movePier'); g.hud.ripple(p.x, p.y, true); } return; } this.draw = { target: this.next1()?.to ?? q, i, t: p.t, x: q, ok: false, d: i < 0 ? 0 : this.piers[i] }; g.snd.play('clank', .5, 1.4); } const w = this.draw, x = this.ease(this.snapX(q), w.i), was = w.x; w.x = x; if (w.i >= 0) this.piers[w.i] = x; if (was !== x || !w.ok) { w.ok = true; this.ghosts(); if (was !== x) g.snd.play('ui', .25, 1 + (x + 32) / 80); } } }
-    else if (this.draw) { const w = this.draw; this.draw = null; if (w.i >= 0) this.piers.splice(w.i, 1); const near = this.piers.some(x => Math.abs(x - w.x) < 2.2); if (this.can(w.x) && !near) { if (w.i < 0) g.teach.did('pier'); else if (Math.abs(w.x - w.d) > 1.5) g.teach.did('movePier'); this.piers.push(w.x); this.piers.sort((a, b) => a - b); g.snd.play('thud', .8); g.buzz(18); for (let i = 0; i < 9; i++) g.fx.puffs.splash(w.x + (Math.random() - .5) * 2, .1, BR.z - 2 + Math.random() * 4, (Math.random() - .5) * 2, 3, (Math.random() - .5) * 2, .6, .7); } else if (w.ok) { if (w.i >= 0) this.piers.splice(w.i, 0, w.d); g.teach.wrong(w.i < 0 ? 'pier' : 'movePier'); g.snd.play('splash', 1); for (let i = 0; i < 14; i++) g.fx.puffs.splash(w.x + (Math.random() - .5) * 2, .1, BR.z + (Math.random() - .5) * 5, 0, 1 + Math.random() * 2, 0, .8, 1); } this.ghosts(); if (g.mission === STRAIT) this.P.daily = { d: this.day, p: this.piers.slice() }; g.checkpoint(); }
+    const g = this.g, p = g.inp.point; if (p && this.draw && p.t !== this.draw.t) this.hush();
+    if (p) { const q = this.onBridge(p.x, p.y); if (q !== null) { if (!this.draw || this.draw.t !== p.t) { let i = -1, b = 2.6; this.piers.forEach((x, k) => { const d = Math.abs(x - q); if (d < b) { b = d; i = k; } }); if (i < 0 && this.piers.length >= 7) { if (this.noT !== p.t) { this.noT = p.t; g.teach.wrong('movePier'); g.hud.ripple(p.x, p.y, true); } return; } this.draw = { target: this.next1()?.to ?? q, i, t: p.t, x: q, ok: false, d: i < 0 ? 0 : this.piers[i] }; g.snd.play('clank', .5, 1.4); } const w = this.draw, x = this.ease(this.snapX(q), w.i), was = w.x; w.x = x; if (w.i >= 0) this.piers[w.i] = x; if (was !== x || !w.ok) { w.ok = true; this.ghosts(); if (was !== x) g.snd.play('ui', .25, 1 + (x + 32) / 80); } } }
+    else if (this.draw) { const w = this.draw; this.draw = null; if (w.i >= 0) this.piers.splice(w.i, 1); const near = this.piers.some(x => Math.abs(x - w.x) < 2.2); if (this.can(w.x) && !near) { this.lastPier = w.x; if (w.i < 0) g.teach.did('pier'); else if (Math.abs(w.x - w.d) > 1.5) g.teach.did('movePier'); this.piers.push(w.x); this.piers.sort((a, b) => a - b); g.snd.play('thud', .8); g.buzz(18); for (let i = 0; i < 9; i++) g.fx.puffs.splash(w.x + (Math.random() - .5) * 2, .1, BR.z - 2 + Math.random() * 4, (Math.random() - .5) * 2, 3, (Math.random() - .5) * 2, .6, .7); } else if (w.ok) { if (w.i >= 0) this.piers.splice(w.i, 0, w.d); g.teach.wrong(w.i < 0 ? 'pier' : 'movePier'); g.snd.play('splash', 1); for (let i = 0; i < 14; i++) g.fx.puffs.splash(w.x + (Math.random() - .5) * 2, .1, BR.z + (Math.random() - .5) * 5, 0, 1 + Math.random() * 2, 0, .8, 1); } this.ghosts(); this.savePiers(); }
     if (g.bot?.hold && !p) { this.botT -= dt; if (this.botT <= 0) { this.botT = 1; if (this.allOk) { if (g.auto || !g.teach.gate('open')) this.goBuild(); } else { const q = this.next1(); if (q) { if (q.from !== null) this.piers.splice(this.piers.indexOf(q.from), 1); this.piers.push(q.to); this.piers.sort((a, b) => a - b); this.ghosts(); g.snd.play('thud', .8); } } } }
     const limit = strait().lim + .01;
     let covered = 0;
@@ -201,6 +215,11 @@ export class Harbor {
   private botT = 0; private noT = -1;
   /** 下一步怎麼擺：加一根，或把用不到的那根搬過去（最多七根） */
   private next1(): { from: number | null; to: number } | null {
+    const bad = this.badPier();
+    if (bad !== undefined) {
+      const free = (x: number) => this.can(x) && this.piers.every(p => p === bad || Math.abs(x - p) >= 2.2);
+      for (let d = .5; d < 64; d += .5) for (const x of [bad - d, bad + d]) if (free(x)) return { from: bad, to: x };
+    }
     const L = strait().lim, P = this.piers, G = this.gaps().find(([a, b]) => b - a > L + .01); if (!G) return null; let x = G[0] + L; while (x > G[0] + 2.4 && (!this.can(x) || G[1] - x < 2.4)) x -= .5; const ok = x > G[0] + 2.4; if (ok && P.length < 7) return { from: null, to: x };
     const A = this.answer(); if (ok) { /* 先找多出來的：拿掉它旁邊也不會變紅，直接搬到紅色那一段 */ const S = [BR.x0, ...P, BR.x1], q = P.filter((p, i) => S[i + 2] - S[i] < L && !A.some(a => Math.abs(p - a) < .6)).sort((p, r) => Math.abs(p - x) - Math.abs(r - x))[0]; if (q !== undefined) return { from: q, to: x }; }
     const to = A.find(a => !P.some(p => Math.abs(p - a) < .6)); if (to === undefined) return null; const from = P.filter(p => !A.some(a => Math.abs(p - a) < .6)).sort((p, q) => Math.abs(p - to) - Math.abs(q - to))[0]; return { from: from ?? null, to };
@@ -221,11 +240,12 @@ export class Harbor {
   }
   private poseTruck(dt: number) { const T = this.g.m.truck; T.x = this.tx; T.z = BR.z - .9; T.yaw = Math.PI / 2; T.v = this.tv; const f = this.fall > 0; T.root.position.set(this.tx, (Math.abs(this.tx) < 32.2 ? this.truckY : Math.abs(this.tx) < 35.6 ? BR.y : portHeight(this.tx, BR.z, 25) + .1), T.z); if (f) T.root.position.y = this.truckY; T.root.rotationQuaternion!.set(0, Math.SQRT1_2, 0, Math.SQRT1_2); if (f) T.root.rotate(Vector3.RightReadOnly, .55 * smooth(0, 1, this.fall)); T.turnBy(this.tv * dt); }
   /** 造橋 → 卡車開過去；哪一跨太長，開到那裡就斷 */
+  private get canDrive() { return this.runT > this.t1 && this.fall <= 0; }
   private testing(dt: number) {
-    const g = this.g; this.runT += dt; const t = this.runT, n = this.spans.length, T0 = .4 + this.pm.length * .45, T1 = this.t1 = T0 + .5 + n * .42 + .8, lim = strait().lim;
+    const g = this.g; this.runT += dt; const t = this.runT, n = this.spans.length, T0 = .4 + this.pm.length * .45, lim = strait().lim; this.t1 = T0 + .5 + n * .42 + .8;
     this.pm.forEach((m, i) => { const u = clamp((t - .2 - i * .45) / 1.1), y = (1 - (1 - u) ** 3 - 1) * (BR.y + 6); if (m.position.y !== y) { m.position.y = y; if (u > 0 && u < 1 && Math.random() < dt * 40) g.fx.puffs.splash(this.piers[i] + (Math.random() - .5) * 3, .1, BR.z + (Math.random() - .5) * 6, 0, 2.5, 0, .7, .7); if (u >= 1) { g.snd.play('thud', 1); g.shake = .2; } } });
     this.spans.forEach((s, i) => { const u = clamp((t - T0 - i * .42) / .8); if (u > 0 && !s.m.isEnabled()) s.m.setEnabled(true); if (u < 1) { s.m.position.y = BR.y + (1 - u) ** 2 * 12; s.a = u; } else if (s.a < 1) { s.a = 1; s.m.position.y = BR.y; g.snd.play('clank', 1); g.snd.play('bolt', .8); g.shake = .18; g.buzz(16); } });
-    if (t > T1 && this.fall <= 0) { const go = this.holding || g.inp.keys.has('KeyW'); if (this.holding && !g.bot && this.tv > 2) g.teach.did('go'); /* 不會自己開走：第一下要玩家踩 */ const boost = this.holding ? 8.5 : 5.2; this.tv = damp(this.tv, go || this.tv > 1 ? boost : 0, 1.6, dt); this.tx += this.tv * dt; }
+    if (this.canDrive) { const go = this.holding || g.inp.keys.has('KeyW'); if (this.holding && !g.bot && this.tv > 2) g.teach.did('go'); /* 不會自己開走：第一下要玩家踩 */ const boost = this.holding ? 8.5 : 5.2; this.tv = damp(this.tv, go || this.tv > 1 ? boost : 0, 1.6, dt); this.tx += this.tv * dt; }
     let sag = 0; for (const s of this.spans) { if (s.a < 1) continue; const u = (this.tx - s.x) / (s.L / 2), on = Math.abs(u) < 1 ? 1 - u * u : 0, k = Math.max(0, s.L - 8) / Math.max(1, lim - 8), want = -.24 * k * k * on * (s.L > lim ? 3 : 1); if (s.broke) { s.v -= 14 * dt; s.y += s.v * dt; s.w += dt * .7; s.m.position.y = BR.y + s.y; s.m.rotation.z = Math.min(.5, s.w) * -1; if (s.y < -BR.y - 3) s.m.setEnabled(false); continue; } s.v += ((want - s.y) * 60 - s.v * 7) * dt; s.y += s.v * dt; s.m.position.y = BR.y + s.y * .5; s.m.scaling.y = 1; if (on > 0) { sag = s.y; if (k > .85 && Math.random() < dt * 2.5) g.snd.play('creak', .5 * k); if (s.L > lim + .01 && u > -.15) { s.broke = true; s.v = 0; this.fall = .001; this.fallV = 0; g.snd.play('crash', 1); g.shake = .8; g.buzz([60, 40, 90]); g.acc++; } } }
     if (this.fall > 0) { this.fall += dt; this.fallV -= 13 * dt; const y0 = this.truckY; this.truckY += this.fallV * dt; if (y0 > 0 && this.truckY <= 0) { g.snd.play('splash', 1, .7); for (let i = 0; i < 60; i++) { const a = i * .7; g.fx.puffs.splash(this.tx + Math.cos(a) * 2.6, .2, BR.z + Math.sin(a) * 2, Math.cos(a) * 3, 5 + Math.random() * 6, Math.sin(a) * 3, 1.3, 1.3); } } if (this.truckY < -1.1) { this.truckY = -1.1 + .1 * Math.sin(g.clock * 2); this.fallV *= .5; } if (this.fall > 2.4) this.turn(() => this.again()); } else this.truckY = BR.y + sag * .5;
     this.poseTruck(dt); g.prog = .8 + .2 * clamp((this.tx - BR.x0) / 64); g.hud.objective(CROSSING, clamp((this.tx - BR.x0) / 64), '', 1); if (this.tx > BR.x1 + 6 && !g.won) { const b = strait().best; g.quality = this.piers.length <= b ? 1 : .6; g.snd.play('horn', 1); if (g.mission === 23) { this.P.piers = this.piers.slice(); } g.complete(); }
@@ -239,12 +259,14 @@ export class Harbor {
   private night = 0; private fw = 0; shipN = 0; private arrive = -1; private stroke: { t: number; on: boolean } | null = null; private lineT = 0;
   private toShip(now = false) { const g = this.g; if (g.stage && !now || this.gone) return; const f = async () => { g.stage = 1; for (const q of g.girders) { unbody(q); q.mesh.dispose(); } g.girders = []; this.hoist.clear(); g.show('crane', false); g.active = 'port'; this.aim0(); g.camD = 20; this.set.set(true, true); this.ship.skin(0); this.ship.spawn(3, 74, Math.PI); this.gone = false; this.sk = 'crane'; await g.sky.set('gold', g.fx.puffs); this.beam.on(1); this.night = 1; if (!now) g.checkpoint(); }; if (now) { void f(); return; } this.gone = true; g.snd.play('win', .8); g.cheer(5); g.stepOn(1.7, f); }
   /** 船能不能過：水夠深、不撞橋墩和防波堤 */
-  private wet_(x: number, z: number) { if (portHeight(x, z, 25) > -2.6) return false; if (Math.abs(z - BR.z) < 4) for (const p of this.crossing) if (Math.abs(x - p) < 3.9) return false; return !((x < -9 || x > 10.4) && z > 57 && z < 70 && x > -36 && x < 47); }
+  private wet_(x: number, z: number) { if (Math.abs(x) > 240 || Math.abs(z) > 240 || portHeight(x, z, 25) > -2.6) return false; if (Math.abs(z - BR.z) < 4) for (const p of this.crossing) if (Math.abs(x - p) < 3.9) return false; return !((x < -9 || x > 10.4) && z > 57 && z < 70 && x > -36 && x < 47); }
   /** 這條航線是玩家自己畫的 */ private mine = false; private assisted = false;
+  addedPoint = false;
   private sail(dt: number) {
+    this.addedPoint = false;
     const g = this.g, s = this.ship, p = g.bot ? null : g.inp.point; if (s.state === 'sail' && p) { const q = this.onSea(p.x, p.y); if (q) { if (!this.stroke || this.stroke.t !== p.t) { this.stroke = { t: p.t, on: true }; const L = s.path[s.path.length - 1], a = Math.hypot(q.x - s.x, q.z - s.z), b = L ? Math.hypot(q.x - L[0], q.z - L[1]) : 1e9; if ((this.convoy || this.aimed || g.teach.need('sail')) && a > 14 && b > 7 && Math.hypot(q.x - s.x - Math.sin(s.yaw) * s.half, q.z - s.z - Math.cos(s.yaw) * s.half) > 6) { this.stroke.on = false; if (!this.aimed) g.teach.wrong('sail'); } /* 線已經畫到碼頭了：隨手亂點不會把它擦掉，要改就從船頭或線尾重畫 */ else if (b > 7 || a < b) {
       s.path = []; this.mine = false;
-    } } if (this.stroke.on) { const L = s.path[s.path.length - 1] ?? this.anchor(), d = Math.hypot(q.x - L[0], q.z - L[1]); if (d > 1.4 || d > 0 && Math.hypot(q.x - BERTH.x, q.z - BERTH.z) < NEAR) { const n = Math.min(60, Math.ceil(d / 1.4)); for (let i = 1; i <= n; i++) { const x = lerp(L[0], q.x, i / n), z = lerp(L[1], q.z, i / n); if (!this.wet_(x, z)) { if (s.path.length > 2) { this.stroke.on = false; g.teach.wrong('sail'); g.snd.play('ui', .5, .6); g.buzz(30); } break; } s.path.push([x, z]); this.mine = true; if (Math.hypot(x - BERTH.x, z - BERTH.z) < NEAR) { this.stroke.on = false; g.snd.play('step'); g.buzz(20); break; } } } } } } else if (!p) this.stroke = null;
+    } } if (this.stroke.on) { const L = s.path[s.path.length - 1] ?? this.anchor(), d = Math.hypot(q.x - L[0], q.z - L[1]); if (d > 1.4 || d > 0 && Math.hypot(q.x - BERTH.x, q.z - BERTH.z) < NEAR) { const n = Math.min(60, Math.ceil(d / 1.4)); for (let i = 1; i <= n; i++) { const x = lerp(L[0], q.x, i / n), z = lerp(L[1], q.z, i / n); if (!this.wet_(x, z)) { if (s.path.length > 2) { this.stroke.on = false; g.teach.wrong('sail'); g.snd.play('ui', .5, .6); g.buzz(30); } break; } s.path.push([x, z]); this.addedPoint = true; this.mine = true; if (Math.hypot(x - BERTH.x, z - BERTH.z) < NEAR) { this.stroke.on = false; g.snd.play('step'); g.buzz(20); break; } } } } } } else if (!p) this.stroke = null;
     if (g.bot?.hold && s.state === 'sail' && !this.aimed) {
       let extra = this.thread(s.path[s.path.length - 1]);
       if (!extra.length && s.path.length) {
@@ -266,11 +288,13 @@ export class Harbor {
   /** 線有沒有畫到碼頭 */
   private get aimed() { const p = this.ship.path, q = p[p.length - 1]; return !!q && Math.hypot(q[0] - BERTH.x, q[1] - BERTH.z) < NEAR; }
   /** 從線尾直接接過去會不會撞到 */
-  private clear(a: V2, b: V2) { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.4); for (let i = 1; i <= n; i++) if (!this.wet_(lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n))) return false; return true; }
+  private clear(a: V2, b: V2) { if (!this.wet_(...a) || !this.wet_(...b)) return false; const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.4); for (let i = 1; i <= n; i++) if (!this.wet_(lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n))) return false; return true; }
   /** 短線停在堤邊，船頭可能已伸上防波堤。從船身仍在水中的位置重新起筆。 */
   private anchor() {
     const s = this.ship, bow = s.bow(6);
-    return this.wet_(...bow) ? bow : s.bow(0);
+    if (this.wet_(...bow)) return bow;
+    for (const d of [3, 0, -3, -6, -10]) { const q = s.bow(d); if (this.wet_(...q)) return q; }
+    return [clamp(s.x, -240, 240), clamp(s.z, -240, 240)] as V2;
   }
   /** 教練與手指共用的航道轉折 */
   private turns(a: V2) {
@@ -336,14 +360,14 @@ export class Harbor {
   /** 這一關要不要用手指指東西 */
   get points() { const m = this.g.mission; return !(m === 24 && !this.g.stage); }
   get sticks() { const m = this.g.mission; return m === 22 || m === 24 && !this.g.stage; }
-  acts(): Act[] { if (this.lighting) return [{id:'pour', icon:'light', label:'點燈', hot:true}]; const g = this.g, m = g.mission; if (m === 21 && !g.stage && !this.gone) return [{ id: 'pour', icon: 'hook', label: '按住往上拉', hot: true }]; if (m === 22 && !g.stage) return [{ id: 'pour', icon: 'pump', label: '按住倒混凝土', hot: false }]; if ((m === 23 || m === 26) && !g.stage) return [{ id: 'gobuild', disabled: !this.piers.length || !!this.draw, icon: 'hammer', label: '開始造橋', hot: this.allOk && !this.draw }]; if ((m === 23 || m === 26) && this.runT > 2) return [{ id: 'pour', icon: 'go', label: '按住開快一點', hot: true }]; return []; }
+  acts(): Act[] { if (this.lighting) return [{id:'pour', icon:'light', label:'點燈', hot:true}]; const g = this.g, m = g.mission; if (m === 21 && !g.stage && !this.gone) return [{ id: 'pour', icon: 'hook', label: '按住往上拉', hot: true }]; if (m === 22 && !g.stage) return [{ id: 'pour', icon: 'pump', label: '按住倒混凝土', hot: false }]; if ((m === 23 || m === 26) && !g.stage) return [{ id: 'gobuild', disabled: !this.piers.length || !!this.draw || this.badPier() !== undefined, icon: 'hammer', label: '開始造橋', hot: this.allOk && !this.draw }, { id: 'undoPier', icon: 'retry', label: '移除最後一根橋墩', disabled: !this.piers.length || !!this.draw }]; if ((m === 23 || m === 26) && this.canDrive) return [{ id: 'pour', icon: 'go', label: '按住開快一點', hot: true }]; return []; }
   slot() { return this.g.mission === 24 && !this.g.stage ? this.hoist.slot() : null; }
   private lastQ: V2 | null = null;
   private guidePoints?: Vector3[];
   hint(): Hint {
     const g = this.g, m = g.mission, o: Hint = { tag: null, A: null, B: null, pad: '' }; if (this.lighting) return { ...o, pad:'hold', k:'beacon', tag:{p:V(LIGHT.x, LAMP_Y, LIGHT.z), t:'light'} }; if (m === 21 && !g.stage) { if (!this.gone) { o.pad = 'hold'; o.k = 'lift'; o.tag = { p: V(this.wreck.position.x, Math.max(1.2, this.wreck.position.y + 3.4), this.wreck.position.z), t: '' }; } } else if (m === 21) { const w = this.dr.busy || !!this.dr.aim, q = w ? null : this.spot(); if (q) { const p = V(q[0], .3, q[1]); o.A = o.B = p; o.k = 'scoop'; this.lastQ = q; o.tag = { p, t: '' }; } else if (w && this.lastQ) o.tag = { p: V(this.lastQ[0], .3, this.lastQ[1]), t: 'clock' }; }
     else if (m === 22 && !g.stage) { const c = CAPB, L = this.low(); /* 從最空的地方往旁邊拖一小段，手指不會跑出畫面 */ o.A = V(L, c.top, c.cz); o.B = V(L + (L + 5 < c.cx + c.hx - .6 ? 5 : -5), c.top, c.cz); o.k = 'pour'; o.tag = { p: V(L, c_top, c.cz), t: '' }; } else if (m === 22) { const r = this.ro, q = this.rough(); if (q) { o.tag = { p: V(q[0], PAVE.y + .6, q[1]), t: '' }; const d = q[0] >= r.x ? 1 : -1; o.A = V(r.x + d * 2.2, PAVE.y + .2, r.z); o.B = V(d > 0 ? Math.min(PAVE.cx + PAVE.hx - 1, r.x + 9) : Math.max(PAVE.cx - PAVE.hx + 1, r.x - 9), PAVE.y + .2, q[1]); o.k = 'roll'; } }
-    else if ((m === 23 || m === 26) && !g.stage) { if (this.draw) { o.tag = { p: V(this.draw.target, BR.y + 1, BR.z), t: '' }; o.k = this.draw.i < 0 ? 'pier' : 'movePier'; return o; } if (this.allOk) { o.pad = 'b:gobuild'; o.k = 'open'; o.tag = { p: V((BR.x0 + BR.x1) / 2, BR.y + 1, BR.z), t: '' }; } else { const q = this.next1(); if (q) { const x = q.to, far = (a: number) => a > BR.x0 + 2.5 && a < BR.x1 - 2.5 && this.piers.every(p => Math.abs(p - a) > 3); /* 起手的地方不能剛好在別根墩上，不然會變成抓那一根 */ o.A = V(q.from ?? [x - 7, x + 7, x - 4.5, x + 4.5].find(far) ?? x, 1.5, BR.z); o.B = V(x, 1.5, BR.z); o.k = q.from === null ? 'pier' : 'movePier'; o.tag = { p: V(x, BR.y + 1, BR.z), t: '' }; } } } else if ((m === 23 || m === 26) && this.runT > 2) { o.tag = { p: V(clamp(this.tx, BR.x0, BR.x1), 9.5, BR.z), t: 'truck' }; if (this.fall <= 0) { o.pad = 'hold'; o.k = 'go'; } }
+    else if ((m === 23 || m === 26) && !g.stage) { if (this.draw) { o.tag = { p: V(this.draw.target, BR.y + 1, BR.z), t: '' }; o.k = this.draw.i < 0 ? 'pier' : 'movePier'; return o; } if (this.allOk) { o.pad = 'b:gobuild'; o.k = 'open'; o.tag = { p: V((BR.x0 + BR.x1) / 2, BR.y + 1, BR.z), t: '' }; } else { const q = this.next1(); if (q) { const x = q.to, far = (a: number) => a > BR.x0 + 2.5 && a < BR.x1 - 2.5 && this.piers.every(p => Math.abs(p - a) > 3); /* 起手的地方不能剛好在別根墩上，不然會變成抓那一根 */ o.A = V(q.from ?? [x - 7, x + 7, x - 4.5, x + 4.5].find(far) ?? x, 1.5, BR.z); o.B = V(x, 1.5, BR.z); o.k = q.from === null ? 'pier' : 'movePier'; o.tag = { p: V(x, BR.y + 1, BR.z), t: '' }; } } } else if ((m === 23 || m === 26) && this.canDrive) { o.tag = { p: V(clamp(this.tx, BR.x0, BR.x1), 9.5, BR.z), t: 'truck' }; if (this.fall <= 0) { o.pad = 'hold'; o.k = 'go'; } }
     else if (m === 24 && !g.stage) return this.hoist.hint(); else if ((m === 24 || m === SHIPS) && this.ship.state === 'sail') { const e = this.lane, z = e[e.length - 1]; if (this.aimed) { o.tag = { p: V(z[0], 1.5, Math.max(-2.4, z[1])), t: '' }; return o; } o.k = 'sail'; /* 畫到一半：從線尾接著畫；那裡過不去就從船頭重來 */
       const s = this.ship, tail = s.path[s.path.length - 1], points = this.guidePoints ??= [];
       // 從線尾續畫，否則從可操作的船頭起筆。手指和教練走相同的入口，投影回海面不偏移。
@@ -363,7 +387,7 @@ export class Harbor {
   /** 正在指海面上的位置：鏡頭放手一會兒就轉回來，船和碼頭才不會留在畫面外 */
   get aiming() { const m = this.g.mission; return (m === 23 || m === 26) && !this.g.stage || (m === 24 && !!this.g.stage || m === SHIPS) && this.ship.state === 'sail' && !this.aimed; }
   /** 卡住多久就自己做一步給玩家看時，要按著什麼 */
-  get busy() { const m = this.g.mission; return m === 21 && (this.gone || !!this.g.stage && (this.dr.busy || !!this.dr.aim)) || (m === 23 || m === 26) && this.g.stage > 0 && (this.runT < this.t1 || this.tv > 1 || this.fall > 0) || (m === 24 || m === SHIPS) && this.g.stage > 0 && (this.aimed || this.ship.state !== 'sail'); }
+  get busy() { const m = this.g.mission; return m === 21 && (this.gone || !!this.g.stage && (this.dr.busy || !!this.dr.aim)) || (m === 23 || m === 26) && this.g.stage > 0 && (!this.canDrive || this.tv > 1) || (m === 24 || m === SHIPS) && this.g.stage > 0 && (this.aimed || this.ship.state !== 'sail'); }
 
   // ───────── 鏡頭 ─────────
   /** 每一關固定的角度：看哪裡、方位、俯角、距離。寬螢幕自動站近一點 */

@@ -15,7 +15,7 @@ export class Coach {
   tap(k: string) { if (this.lent > 0) return; const a = this.g.hud.asks || this.last, no = a !== k; this.miss = no ? Math.min(4, this.miss + 1) : 0; if (no && a) { this.wait(3); if (this.miss > 2.5) { this.g.hud.rehand(); this.miss = 0; this.idle = 6 } } }
   /** 還沒自己做對過 */ fresh(k: string) { return !S.hands[k] }
   /** 還在等玩家自己做對：沒學會，也還沒由系統帶過 */ owes(k: string) { return !S.hands[k] && !this.passed.has(k) }
-  did(k: string) { if (this.lent > 0) return; S.hands[k] = (S.hands[k] || 0) + 1; this.due[k] = 0; if (k !== 'stop') this.idle = 0 }   // 停住不動本來就是站著，不要因此晚五秒才教下一步
+  did(k: string, manual = false) { if (!manual && this.lent > 0) return; S.hands[k] = (S.hands[k] || 0) + 1; this.due[k] = 0; if (k !== 'stop') this.idle = 0 }   // 停住不動本來就是站著，不要因此晚五秒才教下一步
   /** 同一關重來：等過多久、哪些已經帶過，都接著算，不然會一直在同一個地方倒下 */ keep(o: Coach) { this.due = o.due; this.passed = o.passed }
   /** 接下來這一下是系統做的 */ lend(sec = 1.2) { this.lent = sec } get lending() { return this.lent > 0 }
   /** 又等了幾秒（連續做錯算得快）：20、45 秒各重新示範一次，75 秒還是不會才放行 */

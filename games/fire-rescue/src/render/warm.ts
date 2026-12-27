@@ -17,7 +17,7 @@ export function settle(r: THREE.WebGLRenderer, ms: number): number { const t = p
 /** 玩到一半自動降畫質：影子會關、煙會少取樣，都是另一份著色器。黑幕裡先送編（不等它編完），降的那一格才不會更卡 */
 export function* spare(pl: Pipeline, S: THREE.Scene, cam: THREE.Camera): Generator<void> {
   pl.spare(); const r = pl.r, sh: THREE.Light[] = []; S.traverse((l) => { const L = l as THREE.Light; if (L.isLight && L.castShadow) sh.push(L) }); if (!sh.length) return; let t = performance.now()
-  for (const o of parts(S)) { const old = r.getRenderTarget(); r.setRenderTarget(pl.rt); for (const l of sh) l.castShadow = false; try { r.compile(o, cam, S) } catch { /* 編不了就等畫的時候再編 */ } for (const l of sh) l.castShadow = true; r.setRenderTarget(old); if (performance.now() - t > 8) { yield; t = performance.now() } } }
+  for (const o of parts(S)) { const old = r.getRenderTarget(); r.setRenderTarget(pl.rt); for (const l of sh) l.castShadow = false; try { r.compile(o, cam, S) } catch { /* 編不了就等畫的時候再編 */ } for (const l of sh) l.castShadow = true; r.setRenderTarget(old); if (performance.now() - t > 4) { yield; t = performance.now() } } }
 /** 黑幕下偷畫：每種材質挑一個代表硬是畫出來（藏著的、鏡頭外的、數量是零的也算），一格只畫幾種，畫完馬上還原。
     用圖層挑：其他東西那一格都不畫，燈照常，著色器才會是真正要用的那一份。藏起來的燈不能碰，會讓整場重編 */
 export function* reveal(S: THREE.Scene, draw: () => void, ok: (m: THREE.Mesh) => boolean, n = 4): Generator<void> {
@@ -27,7 +27,7 @@ export function* reveal(S: THREE.Scene, draw: () => void, ok: (m: THREE.Mesh) =>
   let i = 0; const b = S.onBeforeRender, a = S.onAfterRender; S.onAfterRender = back
   S.onBeforeRender = (_r, _s, cam) => { back(); const k = cam.layers.mask; cam.layers.set(B); undo.push(() => (cam.layers.mask = k)); for (const l of lights) { l.layers.enable(B); undo.push(() => l.layers.disable(B)) }
     for (const m of L.slice(i, i + n)) { const up = shut(m); if (!up) continue; for (const p of up) { p.visible = true; undo.push(() => (p.visible = false)) } m.layers.enable(B); undo.push(() => m.layers.disable(B)); if (m.frustumCulled) { m.frustumCulled = false; undo.push(() => (m.frustumCulled = true)) } if (m.isInstancedMesh && !m.count) { m.count = 1; undo.push(() => (m.count = 0)) } } }
-  /* 畫得快就一次多畫幾種，慢就少一點 */ try { while (i < L.length) { const t = performance.now(); draw(); i += n; const ms = performance.now() - t; n = ms < 8 ? Math.min(24, n * 2) : ms > 22 ? Math.max(2, n >> 1) : n; yield } } finally { back(); S.onBeforeRender = b; S.onAfterRender = a } }
+  /* 畫得快就一次多畫幾種，慢就少一點 */ try { while (i < L.length) { const t = performance.now(); draw(); i += n; const ms = performance.now() - t; n = ms < 4 ? Math.min(24, n * 2) : ms > 8 ? Math.max(2, n >> 1) : n; yield } } finally { back(); S.onBeforeRender = b; S.onAfterRender = a } }
 /** 火焰、水花、蒸氣：這一格沒有也先畫一個 */
 export function wake(S: THREE.Scene): () => void { const undo: (() => void)[] = [], b = S.onBeforeRender, a = S.onAfterRender, back = () => { while (undo.length) undo.pop()!() }; S.onBeforeRender = () => { back(); for (const c of S.children) { const m = c as THREE.Mesh, g = m.geometry as THREE.InstancedBufferGeometry; if (!m.isMesh) continue; if (!m.visible) { m.visible = true; undo.push(() => (m.visible = false)) } if (g.isInstancedBufferGeometry && !g.instanceCount) { g.instanceCount = 1; undo.push(() => (g.instanceCount = 0)) } } }; S.onAfterRender = back; return () => { back(); S.onBeforeRender = b; S.onAfterRender = a } }
 const key = (m: THREE.InstancedMesh) => [...(Array.isArray(m.material) ? m.material : [m.material]).map((x) => x.uuid), !!m.isInstancedMesh, !!m.instanceColor, ...Object.keys(m.geometry.attributes)].join()

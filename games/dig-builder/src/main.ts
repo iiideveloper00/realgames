@@ -49,13 +49,13 @@ async function main() {
   const hud = new Hud(), inp = new Input(canvas), snd = new Sound(); const ctx = { scene, ter, fx, paint: () => makePaint(scene, noise, 1), glass, dirt, cast, sfx: (n: string, v?: number, p?: number) => snd.play(n, v, p) }; const game = new Game(scene, ter, fx, sky, water, scn, str, crowd, plugin, ctx, hud, inp, snd, ghost); step(80); await nap(); void game.m.excavator; await nap(); void game.m.truck; step(84); await nap();
   const rain = new Rain(scene), samples = snd.prep();
   // 畫質
-  let warmVersion = 0, dpr = 1; const pace = new Pace({ scale: k => engine.setHardwareScalingLevel(1 / (dpr * k)), lower: () => { if (!auto || tier === 'low') return false; apply(tier === 'high' ? 'mid' : 'low'); game.save.tier = { t: tier, d: today() }; store(game.save); return true; } }); const apply = (t: Tier) => { warmVersion++; tier = t; const R = { low: 1.0, mid: 1.35, high: 1.75 }[t]; dpr = Math.min(devicePixelRatio || 1, R); engine.setHardwareScalingLevel(1 / (dpr * pace.scale)); game.shadowR = { low: 18, mid: 22, high: 23 }[t]; const wide = (k: number) => { const r = game.shadowR * k; sky.sun.orthoLeft = -r; sky.sun.orthoRight = r; sky.sun.orthoTop = r; sky.sun.orthoBottom = -r; }; wide(shK); game.onShadowR = k => { shK = k; wide(k); }; sky.sun.shadowMinZ = 1; sky.sun.shadowMaxZ = 150; game.shadowEvery = { low: 3, mid: 2, high: 1 }[t]; sg.getShadowMap()!.refreshRate = 0; game.onShadow = () => sg.getShadowMap()!.resetRefreshCounter(); scn.tuftDensity({ low: .35, mid: .7, high: .75 }[t]); rain.amount({ low: .4, mid: .7, high: 1 }[t]); fx.limit = { low: 180, mid: 300, high: 420 }[t]; fx.puffs.scale = { low: .45, mid: .75, high: 1 }[t]; lod = { low: 20, mid: 30, high: 30 }[t]; engine.resize(); if (!game.loading) void game.warm?.(); }; let lod = 40, shK = 1; apply(tier); game.onQuality = q => { apply(q === 'auto' ? (touch ? 'mid' : 'high') : q); auto = q === 'auto'; }; let auto = q0 === 'auto';
+  let warmVersion = 0, dpr = 1; const pace = new Pace({ scale: k => engine.setHardwareScalingLevel(1 / (dpr * k)), lower: () => { if (!auto || tier === 'low') return false; apply(tier === 'high' ? 'mid' : 'low'); game.save.tier = { t: tier, d: today() }; store(game.save); return true; } }); const apply = (t: Tier) => { if (t !== tier) warmVersion++; tier = t; const R = { low: 1.0, mid: 1.35, high: 1.75 }[t]; dpr = Math.min(devicePixelRatio || 1, R); engine.setHardwareScalingLevel(1 / (dpr * pace.scale)); game.shadowR = { low: 18, mid: 22, high: 23 }[t]; const wide = (k: number) => { const r = game.shadowR * k; sky.sun.orthoLeft = -r; sky.sun.orthoRight = r; sky.sun.orthoTop = r; sky.sun.orthoBottom = -r; }; wide(shK); game.onShadowR = k => { shK = k; wide(k); }; sky.sun.shadowMinZ = 1; sky.sun.shadowMaxZ = 150; game.shadowEvery = { low: 3, mid: 2, high: 1 }[t]; sg.getShadowMap()!.refreshRate = 0; game.onShadow = () => sg.getShadowMap()!.resetRefreshCounter(); scn.tuftDensity({ low: .35, mid: .7, high: .75 }[t]); rain.amount({ low: .4, mid: .7, high: 1 }[t]); fx.limit = { low: 180, mid: 300, high: 420 }[t]; fx.puffs.scale = { low: .45, mid: .75, high: 1 }[t]; lod = { low: 20, mid: 30, high: 30 }[t]; engine.resize(); if (!game.loading) void game.warm?.(); }; let lod = 40, shK = 1; apply(tier); game.onQuality = q => { apply(q === 'auto' ? (touch ? 'mid' : 'high') : q); auto = q === 'auto'; }; let auto = q0 === 'auto';
   await game.setup(1); step(94); game.state = 'title'; const inst = new SceneInstrumentation(scene); inst.captureFrameTime = true; inst.captureRenderTime = true; let manual = false, simMs = 0; if (sv0.eco) pace.setEco(true); game.onEco = v => pace.setEco(v);
   scene.physicsEnabled = false; const phys = (dt: number) => (scene.getPhysicsEngine() as any)._step(dt);   // 物理自己推進，和吊索力同步
   /** 材質凍結：不會變的參數不要每格重傳，處理器少一成多。換天氣、換場景時先解凍幾格 */
-  let hot = 0; const thaw = () => { warmVersion++; for (const m of scene.materials) if (m.isFrozen) m.unfreeze(); hot = 14; };
+  let hot = 0; const thaw = () => { for (const m of scene.materials) if (m.isFrozen) m.unfreeze(); hot = 14; };
   const chill = () => { const no = new Set(scene.meshes.filter(m => m.isVerticesDataPresent('instanceColor')).map(m => m.material)); no.add(ghost); for (const m of scene.materials) if (m instanceof PBRMaterial && !no.has(m)) m.freeze(); };
-  sky.onSet = () => { thaw(); if (!game.loading) void game.warm?.(); }; game.onSetup = () => { thaw(); pace.wait(); };
+  sky.onSet = () => { thaw(); if (!game.loading) void game.warm?.(); }; game.onSetup = () => { warmRun++; thaw(); pace.wait(); };
   /** 吊東西要每格算；只剩三角錐會動時，兩格算一次就夠 */
   let open = false, pAcc = 0, pOdd = false; const move = (dt: number) => { if (game.active === 'port' && !scn.props.length) { pAcc = 0; return; } pAcc += dt; pOdd = !pOdd; if (game.active !== 'crane' && pOdd && dt < .025) return; phys(Math.min(.07, pAcc)); pAcc = 0; };
   const frame = (dt: number) => { if (hot > 0 && --hot === 0) chill(); const t = performance.now();
@@ -68,7 +68,7 @@ async function main() {
   };
   engine.runRenderLoop(() => { if (manual || !open) return; runFrame(game, pace, frame); });
   window.addEventListener('resize', () => engine.resize()); canvas.addEventListener('webglcontextlost', e => e.preventDefault());
-  /* 顯示晶片重來一次之後，不會每格更新的東西（草叢、停著的履帶、路燈）位置要補送，不然會消失 */ engine.onContextRestoredObservable.add(() => { for (const m of scene.meshes as Mesh[]) { if ((m as any)._thinInstanceDataStorage?.matrixData) m.thinInstanceBufferUpdated('matrix'); for (const k in (m as any)._userThinInstanceBuffersStorage?.data ?? {}) m.thinInstanceBufferUpdated(k); } thaw(); void sky.restore(); });
+  /* 顯示晶片重來一次之後，不會每格更新的東西（草叢、停著的履帶、路燈）位置要補送，不然會消失 */ engine.onContextRestoredObservable.add(() => { for (const m of scene.meshes as Mesh[]) { if ((m as any)._thinInstanceDataStorage?.matrixData) m.thinInstanceBufferUpdated('matrix'); for (const k in (m as any)._userThinInstanceBuffersStorage?.data ?? {}) m.thinInstanceBufferUpdated(k); } warmVersion++; thaw(); void sky.restore(); });
   /** 還沒出現過的東西（土塊、灰塵、雨、水花、車……）先畫一次，著色器在載入畫面後面編好，玩的時候才不會頓一下 */
   const draw = async () => {
     const undo: (() => void)[] = [], rt = sg.getShadowMap() as any;
@@ -111,19 +111,25 @@ async function main() {
   const solid = () => (scene.meshes as Mesh[]).filter(m => m.material && m.getTotalVertices?.() > 0), check = (m: Mesh) => { const none = !!(m as any)._thinInstanceDataStorage?.matrixData && m.thinInstanceCount === 0; /* 沒實例的時候算過的條件不能沿用，不然第一個人走進畫面才補編 */ if (none) { m.thinInstanceCount = 1; (m as any)._markSubMeshesAsAttributesDirty(); } const r = m.isReady(true); if (none) m.thinInstanceCount = 0; return r; };
   const warmed = new WeakMap<Mesh, string>();
   const signature = (m: Mesh) => [warmVersion, scene.environmentTexture?.uniqueId, m.material?.uniqueId, m.nonUniformScaling, m.hasThinInstances, ...m.getVerticesDataKinds()].join('|');
+  let warmRun = 0;
   const ready = async (f: (m: Mesh) => boolean, ms = 7500) => {
-    const until = performance.now() + ms, pending = solid().filter(f);
+    const run = ++warmRun;
+    const until = performance.now() + ms, pending: Mesh[] = [], meshes = scene.meshes.slice() as Mesh[];
+    await inFrames('filterWarm', meshes.length, i => {
+      const m = meshes[i];
+      if (run === warmRun && !m.isDisposed() && m.material && m.getTotalVertices?.() > 0 && f(m)) pending.push(m);
+    });
     do {
       const count = pending.length;
       await inFrames('ready', count, j => {
         const i = count - j - 1, mesh = pending[i];
-        if (!mesh.isDisposed()) {
+        if (run === warmRun && !mesh.isDisposed()) {
           if (!check(mesh)) return;
           warmed.set(mesh, signature(mesh));
         }
         pending[i] = pending[pending.length - 1]; pending.pop();
       });
-      if (!pending.length) return;
+      if (run !== warmRun || !pending.length) return;
       await nap(15);
     } while (performance.now() < until);
   };
@@ -133,16 +139,24 @@ async function main() {
   }
   if (game.save.done >= 8) for (const _ of game.harbor.brew()) await nap();
   step(96); await game.title(-1, true); await samples;
+  // 在首頁建好音效節點，第一次觸控只喚醒已準備的音訊。
+  try { snd.start(true); } catch { /* 只允許手勢建立音訊的裝置稍後重試 */ }
+  await nap();
   const visible = (m: Mesh) => m.name !== 'pdome';
   await ready(visible); step(98); await draw(); step(99);
   game.warm = () => ready(m => visible(m) && warmed.get(m) !== signature(m), 1200);
   frame(.016); slim(); open = true; live = game; if (outer) game.freeze(true); step(100); if ((window as any).__tap) { await game.thawed(); const id = (document.querySelector('.menu .go') as HTMLElement | null)?.dataset.a; if (id) { hud.on(id, true); for (let i = 0; i < 300 && (game.state === 'title' || game.loading); i++) await nap(20); } } boot.classList.add('off'); setTimeout(() => boot.remove(), 900);
-  const away = () => { if (game.state === 'play' || game.state === 'free') game.pause(); else game.flush(); snd.suspend(); }; window.addEventListener('pagehide', away); /* 別的分頁剛存過新進度：回到這一頁就重新載入，不拿舊的蓋掉新的 */ const again = () => { if (!document.hidden && outdated()) location.reload(); }; document.addEventListener('visibilitychange', again); window.addEventListener('focus', again); window.addEventListener('pageshow', () => { if (!document.hidden && !game.frozen) snd.resume(); });
+  window.addEventListener('blur', () => { hud.drop(); inp.onCancelPoint?.(); });
+  const away = () => { hud.drop(); if (game.state === 'play' || game.state === 'free') game.pause(); else game.flush(); snd.suspend(); }; window.addEventListener('pagehide', away); /* 別的分頁剛存過新進度：回到這一頁就重新載入，不拿舊的蓋掉新的 */ const again = () => { if (!document.hidden && outdated()) location.reload(); }; document.addEventListener('visibilitychange', again); window.addEventListener('focus', again); window.addEventListener('pageshow', () => { if (!document.hidden && !game.frozen) snd.resume(); });
   /* 有些瀏覽器要真的放開手指才肯出聲 */ window.addEventListener('pointerup', () => { if (snd.ctx && snd.ctx.state !== 'running' && !document.hidden && !game.frozen) snd.resume(); }, true);
   /* 手機直拿：遮住整個畫面並暫停，不會在看不到的地方計時 */ const up = matchMedia('(orientation:portrait) and (pointer:coarse)'); up.addEventListener('change', () => { if (up.matches && window.top === window) game.pause(); /* 在入口網站裡由外層管 */ });
   /* 只有 APK 裡才接：這個套件在網頁上也會聽「切到背景」，入口網站的假事件會被它當真，多跳一頁暫停 */ if ((window as any).Capacitor?.isNativePlatform?.()) import('@capacitor/app').then(({ App }) => { App.addListener('backButton', async () => { if (!game.back()) { if (await game.flush()) App.exitApp(); else hud.toast('warn', '未能存檔', true); } }); App.addListener('appStateChange', s => { s.isActive ? snd.resume() : away(); }); App.addListener('pause', away); /* 來電、半遮住的視窗 */ App.addListener('resume', () => { if (!document.hidden) snd.resume(); }); }).catch(() => { });
   window.addEventListener('keydown', e => { if (e.code === 'Escape') game.back(); if (e.code === 'KeyC') hud.on('cam', true); });
   const texMB = () => { let b = 0; for (const t of engine.getLoadedTexturesCache()) { if ((t as any)._bytes) { b += (t as any)._bytes; continue; } const bpp = (t.type === 2 ? 2 : t.type === 1 ? 4 : 1) * (t.format === 6 ? 1 : 4); b += (t.width || 0) * (t.height || 0) * (t.depth || 1) * (t.isCube ? 6 : 1) * bpp * (t.generateMipMaps ? 1.33 : 1); } return b / 1048576; };
-  /* 量測和測試用。外面的程式一碰到遊戲（跳關、機器人、改小鎮、直接拿 game），這個分頁就換到測試存檔，碰不到玩家的進度 */ (window as any).__game = { get key() { return slotKey(); }, get game() { sandbox(); return game; }, slow, scene, engine, world, ter, apply, sky, snd, get tier() { return tier; }, pace, manual(v: boolean) { sandbox(); manual = v; pace.wait(); }, step(n = 1, dt = 1 / 30, render = false) { sandbox(); for (let i = 0; i < n; i++) { game.update(dt); if (game.state !== 'pause') { ter.update(dt, game.cam.position, lod); phys(dt); rain.update(game.cam.position); } if (render) scene.render(); } if (!render) scene.render(); }, town(k: string, seed = 1, wx = 'clear', find = -1, p?: string) { sandbox(); game.save.job = { day: 0, daily: false, k, seed, wx: wx as any, goal: 'safe', pay: 90000, par: 300, find, p }; }, build(ks: string[]) { sandbox(); game.save.town = ks.map((k, i) => ({ k, s: i + 1 })); }, goto: async (m: number, s = 0) => { sandbox(); hud.screen(null); await game.begin(m); if (s) await game.setup(m, s); }, stats() { const e = engine as any; return { tier, fps: +(1000 / pace.ft).toFixed(1), cap: pace.cap, scale: pace.scale, draws: inst.drawCallsCounter.lastSecAverage || inst.drawCallsCounter.current, tris: Math.round(scene.getActiveIndices() / 3), frameMs: +inst.frameTimeCounter.lastSecAverage.toFixed(2), simMs: +simMs.toFixed(2), soilMs: +ter.soil.lastMs.toFixed(2), tiles: ter.soil.activeTiles, meshMs: +ter.meshMs.toFixed(2), texMB: +texMB().toFixed(1), verts: scene.getTotalVertices(), w: e.getRenderWidth(), h: e.getRenderHeight(), clods: fx.count }; } };
+  /* 量測和測試用。外面的程式一碰到遊戲（跳關、機器人、改小鎮、直接拿 game），這個分頁就換到測試存檔，碰不到玩家的進度 */ (window as any).__game = { get key() { return slotKey(); }, get game() { sandbox(); return game; }, slow,
+    get scene() { sandbox(); return scene; }, get engine() { sandbox(); return engine; },
+    get world() { sandbox(); return world; }, get ter() { sandbox(); return ter; },
+    get apply() { sandbox(); return apply; }, get sky() { sandbox(); return sky; },
+    get snd() { sandbox(); return snd; }, get tier() { return tier; }, get pace() { sandbox(); return pace; }, manual(v: boolean) { sandbox(); manual = v; pace.wait(); }, step(n = 1, dt = 1 / 30, render = false) { sandbox(); for (let i = 0; i < n; i++) { game.update(dt); if (game.state !== 'pause') { ter.update(dt, game.cam.position, lod); phys(dt); rain.update(game.cam.position); } if (render) scene.render(); } if (!render) scene.render(); }, town(k: string, seed = 1, wx = 'clear', find = -1, p?: string) { sandbox(); game.save.job = { day: 0, daily: false, k, seed, wx: wx as any, goal: 'safe', pay: 90000, par: 300, find, p }; }, build(ks: string[]) { sandbox(); game.save.town = ks.map((k, i) => ({ k, s: i + 1 })); }, goto: async (m: number, s = 0) => { sandbox(); hud.screen(null); await game.begin(m); if (s) await game.setup(m, s); }, stats() { const e = engine as any; return { tier, fps: +(1000 / pace.ft).toFixed(1), cap: pace.cap, scale: pace.scale, draws: inst.drawCallsCounter.lastSecAverage || inst.drawCallsCounter.current, tris: Math.round(scene.getActiveIndices() / 3), frameMs: +inst.frameTimeCounter.lastSecAverage.toFixed(2), simMs: +simMs.toFixed(2), soilMs: +ter.soil.lastMs.toFixed(2), tiles: ter.soil.activeTiles, meshMs: +ter.meshMs.toFixed(2), texMB: +texMB().toFixed(1), verts: scene.getTotalVertices(), w: e.getRenderWidth(), h: e.getRenderHeight(), clods: fx.count }; } };
 }
 main().catch(e => { console.error(String(e?.stack ?? e)); (window as any).__bootErr = 1; (window as any).__fail?.(); });

@@ -56,6 +56,28 @@ export class PortSet extends Stages {
   /** 造好的橋：照墩位組成一整座，換了墩位才重做 */
   bridge(P: number[] | null, bed: (x: number) => number) { const k = P ? P.join() : ''; if (k !== this.bkey) { this.bmesh?.dispose(); this.bmesh = null; this.bkey = k; if (P) { const g = new Geo(), A = [BR.x0, ...P, BR.x1], take = (q: Geo, x: number, y: number, z: number) => { const o = g.pos.length / 3; for (let i = 0; i < q.pos.length; i += 3) g.pos.push(q.pos[i] + x, q.pos[i + 1] + y, q.pos[i + 2] + z); for (const [a, b] of [[g.nor, q.nor], [g.col, q.col], [g.mr, q.mr]]) for (const v of b) a.push(v); for (const v of q.ind) g.ind.push(v + o); }; for (const x of P) take(pierGeo(x, -bed(x)), 0, 0, 0); for (let i = 0; i < A.length - 1; i++) take(spanGeo(A[i + 1] - A[i]), (A[i] + A[i + 1]) / 2, BR.y, BR.z); const m = this.bmesh = g.mesh('bridge', this.scene, this.paint); this.cast(m); m.receiveShadows = true; m.isPickable = false; m.freezeWorldMatrix(); } } this.bmesh?.setEnabled(!!P); return this.bmesh; }
   /** 貨櫃場：來過幾艘船就堆多高 */
+  private boxes: Mesh[] = [];
+  prepareYard() {
+    if (this.boxes.length) return;
+    for (const c of [0, 1, 3]) for (let i = 0; i < 3; i++) {
+      const geo = new Geo(); box20(geo, 0, 0, 0, BOXC[c], 1, Math.PI / 2);
+      // 色弱玩家也可看貨櫃正面的白條數量。
+      const stripes = c === 3 ? 3 : c + 1;
+      for (let j = 0; j < stripes; j++) geo.box(.13, .54, .04, W, 0, {p:[(j - (stripes - 1) / 2) * .3, 0, -1.1]});
+      const m = geo.mesh('yardBox', this.scene, this.paint);
+      m.receiveShadows = true; m.isPickable = false; this.cast(m); m.setEnabled(false); this.boxes.push(m);
+    }
+  }
+  arrange(board: string[]) {
+    this.stackM?.setEnabled(false);
+    const used = [0, 3, 6];
+    board.forEach((s, i) => {
+      for (let j = 0; j < s.length; j++) {
+        const m = this.boxes[used[s.charCodeAt(j) - 65]++];
+        m.position.set(-4 + (i - 2) * 3.4, 2.22 + 1.2 * j, -21); m.setEnabled(true);
+      }
+    });
+  }
   stack(n: number) { n = Math.min(54, n); if (n !== this.stackN) { this.stackN = n; this.stackM?.dispose(); this.stackM = null; if (n) { const g = new Geo(); for (let i = 0; i < n; i++) { const l = Math.floor(i / 18), k = i % 18, x = -21 + (k % 9) * 2.45 + (k % 9 > 4 ? 12.5 : 0), z = -26.2 - Math.floor(k / 9) * 2.3; box20(g, x, 1.62 + .6 + l * 1.2, z, BOXC[(i * 7 + l) % 6], 1, 0); } const m = this.stackM = g.mesh('stack', this.scene, this.paint); this.cast(m); m.receiveShadows = true; m.isPickable = false; m.freezeWorldMatrix(); } } this.stackM?.setEnabled(n > 0); }
   /** 後來添的吊機：同一台重複畫，一次畫完 */ private more: Mesh | null = null; private stsG: Geo | null = null; private lamps: Mesh | null = null;
   /** 長大：等級越高岸邊吊機越多；每蓋一座每日的橋，自己的大橋就多一對路燈 */
@@ -66,7 +88,7 @@ export class PortSet extends Stages {
   }
   /** 停在旁邊的小船 */
   boats(): Mesh[] { return [fisher(HULL.teal), fisher(HULL.red), cargoShip(HULL.green, 1, 2)].map((g, i) => g.mesh('boat' + i, this.scene, this.paint)); }
-  show(on: boolean) { for (const m of this.fixed) m.setEnabled(on); if (!on) { this.more?.setEnabled(false); this.lamps?.setEnabled(false); this.finish([2, 4, 5], -1); this.bmesh?.setEnabled(false); this.stackM?.setEnabled(false); } }
+  show(on: boolean) { for (const m of this.boxes) m.setEnabled(false); for (const m of this.fixed) m.setEnabled(on); if (!on) { this.more?.setEnabled(false); this.lamps?.setEnabled(false); this.finish([2, 4, 5], -1); this.bmesh?.setEnabled(false); this.stackM?.setEnabled(false); } }
   /** done：2＝碼頭好了、4＝燈塔好了 */
   set(quay: boolean, tower: boolean, cx = 0) { this.show(true); this.finish([2], quay ? 9 : -1); this.finish([5], quay ? 9 : -1); this.finish([4], tower ? 9 : -1); this.trolley.setEnabled(quay); this.trolley.position.set(cx, 0, -15.7); const m = this.whole[5]; if (m && m.position.x !== cx) { m.unfreezeWorldMatrix(); m.position.x = cx; m.computeWorldMatrix(true); m.freezeWorldMatrix(); } }
 }

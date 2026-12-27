@@ -199,7 +199,7 @@ test('抵達後按？重看，仍會完成駕駛收尾', async () => {
   ticks(300); assert.ok(d.x >= d.len - 2 && !d.done)
   input.fire('act'); ticks(20); assert.ok(c.knows('hn') && !d.done)
   const before = d.t
-  input.my = 1; ticks(7); assert.equal(d.t,before); assert.equal(a.dv,0)
+  input.my = 1; ticks(7); assert.equal(d.t,before); assert.equal(a.dv,0); assert.equal(d.v,0); assert.equal(d.vz,0); assert.ok(d.braked)
   ticks(3); input.my = 0
   for (let j = 0; !d.done && j < 100; j++) ticks(1)
   assert.ok(d.done && !d.end)
@@ -218,7 +218,7 @@ test('駕駛動作鍵算喇叭，連按錯兩次會重播轉向', async () => {
 test('起步前下拉沒有煞車，實際行車時才學會', async () => {
   const { a,d,c,input,ticks } = await driving()
   input.my = 1; ticks(20); assert.ok(!c.knows('brake'))
-  assert.equal(a.dv,0); assert.equal(d.truck.g.position.z,d.z)
+  assert.equal(a.dv,0); assert.equal(d.v,0); assert.equal(d.vz,0); assert.ok(d.braked); assert.equal(d.truck.g.position.z,d.z)
   input.my = 0; input.mx = 1; ticks(16); input.mx = 0
   ticks(50); const speed = d.v
   input.my = 1; ticks(10); assert.ok(c.knows('brake') && d.v < speed)

@@ -9,9 +9,9 @@ import type { Move } from './save'
 import type { Sim } from './sim'
 
 const V3 = THREE.Vector3
-export interface Marker { p: THREE.Vector3; kind: 'thermal' | 'nest' | 'prey' | 'flock' | 'eagle' | 'mate' | 'swarm' | 'family' | 'perch' | 'light' | 'up' }
+export interface Marker { p: THREE.Vector3; kind: 'thermal' | 'nest' | 'prey' | 'flock' | 'eagle' | 'mate' | 'swarm' | 'family' | 'perch' | 'light' | 'up' | 'quill' }
 /** hunt：這一步可以鎖定獵物；chase：貼樹冠追獵的操作；act：煞車鍵改成放手 */
-export interface Step { id: string; text: string; /** 這一步要用到的動作；第一次一定等玩家自己做過，才會往下 */ learn?: Move; /** 可以從這一步接著玩 */ cp?: boolean; /** 這一步開始時爪上有獵物 */ carry?: boolean; hint?: string; hunt?: boolean; chase?: boolean; act?: 'drop'; /** 從盤旋裡往上衝出去 */ leap?: boolean; /** 還不能鎖定 */ wait?(s: Sim): boolean; enter?(s: Sim): void; run(s: Sim, dt: number): boolean | void; marker?(s: Sim): Marker | null; bar?(s: Sim): number }
+export interface Step { id: string; bank?: number; text: string; /** 這一步要用到的動作；第一次一定等玩家自己做過，才會往下 */ learn?: Move; /** 可以從這一步接著玩 */ cp?: boolean; /** 這一步開始時爪上有獵物 */ carry?: boolean; hint?: string; hunt?: boolean; chase?: boolean; act?: 'drop'; /** 從盤旋裡往上衝出去 */ leap?: boolean; /** 還不能鎖定 */ wait?(s: Sim): boolean; enter?(s: Sim): void; run(s: Sim, dt: number): boolean | void; marker?(s: Sim): Marker | null; bar?(s: Sim): number }
 /** icon＋v 是畫面上看到的；text 給輔助朗讀與點開查看 */
 export interface Goal { id: string; icon: string; v: string; text: string; ok(s: Sim): boolean }
 export interface Mission { name: string; sub: string; mood: string; season: SeasonK; steps: Step[]; goals: Goal[]; easy: number; par: number; reward?: string; rewardSub?: string; food?: boolean; raid?: boolean; look?: number; reach?: number; wind?: number; /** 1 = 南方 */ place?: number; /** 這一章落腳的地方 */ home?: Spot; /** 光柱飄得多遠 */ wander?: number; /** 用樓邊的上升氣流盤旋 */ gust?: boolean; /** 帶著孩子飛海：牠們會累 */ wings?: boolean; start?(s: Sim): void; always?(s: Sim, dt: number): void }
@@ -30,7 +30,7 @@ export const G = {
   clean: (n = 0): Goal => ({ id: 'clean', icon: 'tree', v: n ? `≤ ${n}` : '0', text: n ? `碰撞≤${n}次` : '不碰樹枝和地面', ok: s => s.st.bumps <= n }),
   quick: (m: number): Goal => ({ id: 'quick', icon: 'clock', v: `${m}:00`, text: `${m} 分鐘內`, ok: s => s.t0 <= m * 60 }),
   save: (n: number): Goal => ({ id: 'save', icon: 'wing', v: `≤ ${n}`, text: `拍翅≤${n}秒`, ok: s => s.st.flap <= n }),
-  low: (): Goal => ({ id: 'low', icon: 'low', v: '<15m · >144km/h', text: '低於15米拉起', ok: s => s.st.low > 0 }),
+  low: (): Goal => ({ id: 'low', icon: 'low', v: '<15m · >144km/h', text: '俯衝後拉起', ok: s => s.st.low > 0 }),
   safe: (): Goal => ({ id: 'safe', icon: 'crow', v: '0', text: '不被烏鴉和鵰碰到', ok: s => s.st.hurt === 0 }),
   style: (n: number): Goal => ({ id: 'style', icon: 'quill', v: `${n}`, text: `花式 ${n} 分`, ok: s => s.st.style >= n }),
   skim: (): Goal => ({ id: 'skim', icon: 'wave', v: '', text: '貼水面掠過', ok: s => s.st.skim > 0 }),
@@ -135,6 +135,12 @@ const beam = (): Step[] => [
 const headTo = (s: Sim, x: number, y: number, z: number, dx: number, dz: number, v = 18) => s.falcon.reset(new V3(x, y, z), new V3(dx, .02, dz), v)
 
 // ---------- 故事 ----------
+// 追風計時：每道風有七秒，錯過只重來這一道。章節進度和失手數沿用檢查點。
+const crosswind = (bank: number): Step => ({
+  id: 'crosswind', bank, cp: true, text: bank > 0 ? '向右壓翼' : '向左壓翼',
+  marker: s => s.windMark(bank), bar: s => s.gateTime / 7,
+  run: (s, dt) => s.bankTurn(bank, dt),
+})
 const climbTo = 290
 export const MISSIONS: Mission[] = [
   {
@@ -169,6 +175,9 @@ export const MISSIONS: Mission[] = [
   { name: '高樓', look: 4, sub: '玻璃的懸崖，也有風和鴿子', mood: 'gold', season: 'autumn', reward: '城裡的窗台', rewardSub: '', easy: .7, par: 240, place: 1, home: HOMES.ledge, reach: 2600, wander: 7, gust: true, goals: [G.clean(3), G.quick(4)], start: s => { headTo(s, 96, 62, 1560, 0, 1); s.kids.spawn(3, s.falcon.pos) }, steps: [...gust(), ...alley(3), land('帶回窗台', true)] },
   { name: '燈海', look: 4, sub: '城市的光，困住了夜裡趕路的鳥', mood: 'night', season: 'autumn', reward: '天亮了', rewardSub: '', easy: .75, par: 220, place: 1, home: HOMES.crown, reach: 3400, wander: 26, goals: [G.save(20), G.quick(4)], start: s => { s.gather = 0; headTo(s, -60, 285, 2060, .1, 1); s.murmur.trap(s.falcon); s.kids.spawn(3, s.falcon.pos) }, steps: beam() },
   { name: '山谷接力', look: 4, sub: '帶孩子重返山谷', mood: 'warm', season: 'autumn', reward: '全家到齊', rewardSub: '', easy: .75, par: 270, goals: [G.clean(4), G.quick(5)], start: s => { meetRunner(s, -62, 846, 20); s.kids.spawn(2, s.falcon.pos) }, steps: [...chase(20), ...teach(true), ...hunt('duck', 3), toNest('帶獵物回巢')] },
+  { name: '追風計時', look: 4, sub: '迎著風轉彎', mood: 'day', season: 'spring', reward: '風中穿梭', easy: .8, par: 90,
+    goals: [G.first(), G.quick(1)], start: s => headTo(s, s.nest.x - 330, 400, s.nest.z + 420, .12, -1),
+    steps: [1, -1, 1, -1, 1, -1].map(crosswind).concat(toNest('飛回巢', false)) },
 ]
 export const FREEM: Mission = {
   name: '自由翱翔', sub: '這片天空是你的', mood: 'warm', season: 'summer', easy: .7, par: 0, goals: [],

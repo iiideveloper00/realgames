@@ -156,10 +156,23 @@ test('按著搖桿時縮放，避讓跟著實際中心，放開才歸位', async
 
 function unlocked() {
   const s = S.fresh()
-  for (const m of MISSIONS.slice(0,8)) s.best[m.id] = { stars:2, time:123, saved:m.need }
+  for (const m of MISSIONS.slice(0,8)) {
+    S.count(s,'runs')
+    settle({save:s},{m,stars:2,time:123,people:m.need,pets:0,saved:Array(m.need).fill('人'),who:[],
+      water:100,heat:0.65,air:1,bd:0,left:0,all:false} as never)
+  }
+  assert.ok(s.xp>=230 && s.ladder.runs===1)
   s.seen = { tut:1, door:1, lift:6, c_mv:1, c_lk:1, c_sp:1, c_pt:1, c_a_door:1, c_a_hand:1, c_a_axe:1, c_a_support:1, c_a_child:1 }
   return s
 }
+
+test('雙戶急援只跟手，不啟動帶路，另記錄靠近門後的自動開門',()=>{
+  const r=play(MISSIONS[8],'slow',{max:600,honest:true,save:unlocked(),help:false,reaction:1.2})
+  console.log('不帶路',r.trips,'自動開門',r.doors)
+  assert.ok(r.ok,r.why)
+  assert.ok(r.trips.every((q:any)=>!q.lead && !q.force))
+  assert.equal(r.helps,0); assert.deepEqual(r.doors,[])
+})
 
 test('雙戶急援首玩十次：只跟手、反應多一秒、偶爾推反或按錯鍵', () => {
   for (let mistakes=1; mistakes<=10; mistakes++) {

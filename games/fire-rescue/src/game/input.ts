@@ -1,6 +1,6 @@
 // 觸控（左搖桿、右拖視角、水柱鍵可邊按邊瞄）＋鍵盤滑鼠
 import type { Pin } from './hud.ts'
-import { view } from './screen.ts'
+import { buttons, layout, view } from './screen.ts'
 const BUTTON: Record<string, string> = { act: '.a1', act2: '.a2', sprayd: '.spray', fog: '.fogb', crouch: '.crb', tic: '.ticb' }
 export class Input {
   mx = 0; my = 0; lx = 0; ly = 0; spray = false; hold = false; private keys = new Set<string>(); private ev = new Set<string>(); private stick = -1; private look = new Map<number, [number, number]>(); private sx = 0; private sy = 0; private on = false; private burst = 0; private sprayT = 0
@@ -16,8 +16,12 @@ export class Input {
   }
   pickPin?: (x:number, y:number) => Pin | null
   tapPin?: Pin
+  private taps: {id:number; at:[number,number]; pin?:Pin}[] = []
+  private ox = 0; private oy = 0
+  released = false
+  private releasePending = false
   private pending = new Map<number,Pin>()
-  private frozen = false
+  frozen = false
   private cancels: (() => void)[] = []
   freeze(on: boolean) {
     this.frozen = on
@@ -37,7 +41,7 @@ export class Input {
     this.el = el; this.ring = document.createElement('div'); this.ring.className = 'stick'; this.ring.innerHTML = '<svg viewBox="0 0 120 120"><path class="u" d="M60 7l8 9H52z"/><path d="M60 113l8-9H52z"/><path d="M7 60l9-8v16zM113 60l-9-8v16z"/></svg>'; this.knob = document.createElement('i'); this.ring.append(this.knob); el.append(this.ring)
     el.addEventListener('pointerdown', (e) => this.down(e)); el.addEventListener('pointermove', (e) => this.move(e)); for (const t of ['pointerup', 'pointercancel'] as const) el.addEventListener(t, (e) => this.up(e))
     addEventListener('keydown', (e) => { if (this.frozen || e.repeat) return; const k = e.code; this.keys.add(k); const m: Record<string, string> = { KeyE: 'act', KeyF: 'act2', KeyC: 'crouch', ControlLeft: 'crouch', KeyT: 'tic', KeyQ: 'fog', Escape: 'pause', KeyG: 'drop', Space: 'act' }; if (m[k]) this.fire(m[k]); if (k === 'KeyE' || k === 'Space') this.bHold = true; if (k === 'Tab') e.preventDefault() })
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'KeyE' || e.code === 'Space') this.bHold = false }); addEventListener('blur', () => this.reset()); this.adopt(); addEventListener('contextmenu', (e) => e.preventDefault())
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if ((e.code === 'KeyE' || e.code === 'Space') && this.bHold) { this.bHold = false; this.releasePending = true } }); addEventListener('blur', () => this.reset()); this.adopt(); addEventListener('contextmenu', (e) => e.preventDefault())
     document.addEventListener('mousemove', (e) => { if (!this.frozen && document.pointerLockElement) { this.lx += e.movementX * 0.7; this.ly += e.movementY * 0.7; this.swiped(e.movementX, e.movementY) } })
     document.addEventListener('mousedown', (e) => { if (!this.frozen && document.pointerLockElement) { if (e.button === 0) this.kSpray = true; if (e.button === 2) this.fire('fog') } }); document.addEventListener('mouseup', () => (this.kSpray = false))
   }
@@ -49,7 +53,11 @@ export class Input {
     for (const t of ['pointerup', 'pointercancel'] as const) addEventListener(t, (e) => { this.born.delete(e.pointerId); this.mine.delete(e.pointerId); if (e.pointerId === this.stick || this.look.has(e.pointerId)) this.up(e) }, T) }
   /** 面板關掉（或過場結束）的那一刻：還按著的手指馬上接回搖桿、視角、水柱，不必放開重按，也不必先動一下 */
   private rejoin() { for (const [id, b] of this.born) { if (id === this.stick || this.look.has(id) || this.mine.has(id)) continue; if (this.stick < 0 && b[0] < view.w * 0.42) { this.hold1(id, b[0], b[1]); this.drag(b[2], b[3]) } else this.look.set(id, [b[2], b[3]]) } for (const f of this.again) f() }
-  private hold1(id: number, x: number, y: number) { this.stick = id; this.sx = Math.max(74, view.left + 68, Math.min(view.w * 0.36, x)); this.sy = Math.min(view.h - Math.max(74, view.bottom + 68), Math.max(90, view.top + 68, y)); this.ring.style.transform = `translate(${this.sx}px,${this.sy}px)`; this.ring.classList.add('on'); this.onStick?.() }
+  private hold1(id: number, x: number, y: number) { this.stick = id; this.ox=x; this.oy=y
+    const [r,b,d]=buttons.cr, l=layout(), edge=view.w-l.right-r-d
+    this.sx = Math.max(74, view.left + 68, Math.min(view.w * 0.36, x)); this.sy = Math.min(view.h - Math.max(74, view.bottom + 68), Math.max(90, view.top + 68, y))
+    if (this.sy+66 > view.h-l.bottom-b-d) this.sx=Math.max(view.left+62,Math.min(this.sx,edge-66))
+    this.ring.style.transform = `translate(${this.sx}px,${this.sy}px)`; this.ring.classList.add('on'); this.onStick?.() }
   /** 把 DOM 按鈕接成動作；aim=true 時按住拖曳也能轉視角 */
   button(b: HTMLElement, name: string, o: { aim?: boolean; hold?: 'spray' | 'act' } = {}) {
     const ids = new Map<number, [number, number]>(), grip = (at: number) => { if (o.hold === 'spray') { this.bSpray = true; this.sprayT = at } if (o.hold === 'act') this.bHold = true }; /* 暫停時手指還按著就接回來；已經在別處放開的，這顆鈕也要放開 */ this.again.push(() => { if (!ids.size) return; for (const k of [...ids.keys()]) if (!this.mine.has(k)) ids.delete(k); if (!ids.size) { b.classList.remove('on'); return } if (o.hold === 'spray') this.bSpray = true; if (o.hold === 'act') this.bHold = true })
@@ -59,12 +67,19 @@ export class Input {
     })
     b.addEventListener('pointerdown', (e) => { if (this.frozen) return; e.stopPropagation(); e.preventDefault(); const id = e.pointerId; /* 同一顆鈕壓上第二根手指不算再按一次；全部放開才算放開 */ for (const k of [...ids.keys()]) if (k === id || !this.born.has(k)) ids.delete(k); const first = !ids.size; ids.set(id, [e.clientX, e.clientY]); this.mine.add(id); try { b.setPointerCapture(id) } catch { /* 合成事件 */ } b.classList.add('on'); if (first) { this.fire(name); grip(e.timeStamp) } })
     b.addEventListener('pointermove', (e) => { const p = ids.get(e.pointerId); if (this.frozen || !p || !o.aim) return; if (o.hold === 'spray') this.aimed += Math.hypot(e.clientX - p[0], e.clientY - p[1]); this.addLook(e.clientX - p[0], e.clientY - p[1]); p[0] = e.clientX; p[1] = e.clientY })
-    const up = (e: PointerEvent) => { if (!ids.delete(e.pointerId) || ids.size) return; b.classList.remove('on'); if (o.hold === 'spray') { this.bSpray = false; /* 被系統打斷的不算「點一下」 */ if (e.type === 'pointerup' && e.timeStamp - this.sprayT < 500) this.burst = 0.7 } if (o.hold === 'act') this.bHold = false }
+    const up = (e: PointerEvent) => { if (!ids.delete(e.pointerId) || ids.size) return; b.classList.remove('on'); if (o.hold === 'spray') { this.bSpray = false; /* 被系統打斷的不算「點一下」 */ if (e.type === 'pointerup' && e.timeStamp - this.sprayT < 500) this.burst = 0.7 } if (o.hold === 'act') { this.bHold = false; this.releasePending = e.type === 'pointerup' } }
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up)
   }
   onButton?: (selector: string) => void
-  fire(n: string) { this.ev.add(n); if (BUTTON[n]) this.onButton?.(BUTTON[n]) }
-  take(n: string) { return this.ev.delete(n) }
+  fire(n: string) { if (this.frozen) return; this.ev.add(n); if (BUTTON[n]) this.onButton?.(BUTTON[n]) }
+  take(n: string) {
+    if (n==='tap' && this.taps?.length) {
+      const q=this.taps.shift()!
+      this.tap=q.at; this.tapPin=q.pin
+      return true
+    }
+    return this.ev.delete(n)
+  }
   private addLook(dx: number, dy: number) { const k = 844 / Math.max(600, view.w) * 1.5; this.lx += dx * k; this.ly += dy * k; this.swiped(dx, dy) }
   private swiped(dx: number, dy: number) { this.looked += Math.abs(dx) + Math.abs(dy); this.turned += dx; this.dropped += dy; if (this.kSpray) this.aimed += Math.hypot(dx, dy) }
   private down(e: PointerEvent) {
@@ -88,14 +103,15 @@ export class Input {
     if (e.pointerId === this.stick) { this.drag(e.clientX, e.clientY); return }
     const p = this.look.get(e.pointerId); if (p) { this.addLook(e.clientX - p[0], e.clientY - p[1]); p[0] = e.clientX; p[1] = e.clientY }
   }
-  private drag(x: number, y: number) { let dx = x - this.sx, dy = y - this.sy; const l = Math.hypot(dx, dy), R = 52; if (l > R) { dx *= R / l; dy *= R / l } this.knob.style.transform = `translate(${dx}px,${dy}px)`; const d = Math.min(1, l / R), k = d < 0.14 ? 0 : (d - 0.14) / 0.86 / Math.max(d, 0.01); this.tx = (dx / R) * k; this.ty = (dy / R) * k }
+  private drag(x: number, y: number) { let dx = x - this.ox, dy = y - this.oy; const l = Math.hypot(dx, dy), R = 52; if (l > R) { dx *= R / l; dy *= R / l } this.knob.style.transform = `translate(${dx}px,${dy}px)`; const d = Math.min(1, l / R), k = d < 0.14 ? 0 : (d - 0.14) / 0.86 / Math.max(d, 0.01); this.tx = (dx / R) * k; this.ty = (dy / R) * k }
   private tx = 0; private ty = 0
-  private up(e: PointerEvent) { const q = this.downs.get(e.pointerId); if (q) { this.downs.delete(e.pointerId); if (e.type === 'pointerup' && e.timeStamp - q[2] < 280 && Math.hypot(e.clientX - q[0], e.clientY - q[1]) < 12) { this.tap = [e.clientX, e.clientY]; this.tapPin = this.pending.get(e.pointerId); this.fire('tap') } this.pending.delete(e.pointerId) } if (e.pointerId === this.stick) { this.stick = -1; this.tx = this.ty = 0; this.knob.style.transform = ''; this.ring.classList.remove('on'); this.home() } this.look.delete(e.pointerId) }
+  private up(e: PointerEvent) { const q = this.downs.get(e.pointerId); if (q) { this.downs.delete(e.pointerId); if (e.type === 'pointerup' && e.timeStamp - q[2] < 280 && Math.hypot(e.clientX - q[0], e.clientY - q[1]) < 12) { this.taps.push({id:e.pointerId,at:[e.clientX,e.clientY],pin:this.pending.get(e.pointerId)}) } this.pending.delete(e.pointerId) } if (e.pointerId === this.stick) { this.stick = -1; this.tx = this.ty = 0; this.knob.style.transform = ''; this.ring.classList.remove('on'); this.home() } this.look.delete(e.pointerId) }
   poll(dt: number) {
+    this.released=this.releasePending; this.releasePending=false
     const k = this.keys, h = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0), v = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0), l = Math.hypot(h, v) || 1
     this.mx = this.tx || h / l; this.my = this.ty || v / l; this.burst = Math.max(0, this.burst - dt); this.spray = this.bSpray || this.kSpray || this.burst > 0 || k.has('KeyR'); this.hold = this.bHold; this.moved += Math.hypot(this.mx, this.my) * dt
   }
   private delta = [0, 0]
   look2() { const r = this.delta; r[0] = this.lx * this.sens; r[1] = this.ly * this.sens; this.lx = this.ly = 0; return r }
-  reset() { this.keys.clear(); this.look.clear(); this.downs.clear(); this.pending.clear(); this.tapPin = undefined; this.stick = -1; this.home(); this.tx = this.ty = this.mx = this.my = 0; this.spray = this.hold = this.bSpray = this.kSpray = this.bHold = false; this.lx = this.ly = this.burst = 0; this.sprayT = -Infinity; this.ev.clear(); this.ring.classList.remove('on'); this.knob.style.transform = ''; if (document.pointerLockElement) document.exitPointerLock() }
+  reset() { this.taps.length=0; this.released=this.releasePending=false; this.keys.clear(); this.look.clear(); this.downs.clear(); this.pending.clear(); this.tapPin = undefined; this.stick = -1; this.home(); this.tx = this.ty = this.mx = this.my = 0; this.spray = this.hold = this.bSpray = this.kSpray = this.bHold = false; this.lx = this.ly = this.burst = 0; this.sprayT = -Infinity; this.ev.clear(); this.ring.classList.remove('on'); this.knob.style.transform = ''; if (document.pointerLockElement) document.exitPointerLock() }
 }

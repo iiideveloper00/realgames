@@ -49,12 +49,12 @@ export class Hud {
   private down(ev: PointerEvent) { const b = (ev.target as HTMLElement).closest?.('[data-a]') as HTMLButtonElement | null; if (!b || b.disabled) return; ev.preventDefault(); const id = b.dataset.a!, wait = +(b.dataset.h ?? 0); if (wait) {
       // 重來與離開互斥，只有先按下的手指能觸發或取消。
       for (const f of this.fingers.values()) if (f.wait) return;
-      b.classList.add('down'); b.setPointerCapture(ev.pointerId); const timer = window.setTimeout(() => { if (b.isConnected) this.on(id, true); }, wait);
+      b.classList.add('down'); b.setPointerCapture(ev.pointerId); const timer = window.setTimeout(() => { if (b.isConnected && !document.hidden && !this.root?.inert && this.fingers.get(ev.pointerId)?.timer === timer) this.on(id, true); }, wait);
       this.fingers.set(ev.pointerId, { id, b, wait: true, t: performance.now(), timer }); return; } b.classList.add('down'); b.setPointerCapture(ev.pointerId); this.fingers.set(ev.pointerId, { id, b, wait: false, t: performance.now() }); this.held.add(id); this.on(id, true); }
   private up(k: number, cancel = false) { const f = this.fingers.get(k); if (!f) return; this.fingers.delete(k); f.b.classList.remove('down'); if (f.wait) { clearTimeout(f.timer); if (!cancel && f.b.isConnected && performance.now() - f.t < 600) this.demoHold(f.b); return; } for (const q of this.fingers.values()) if (q.id === f.id) return; this.held.delete(f.id); this.root.querySelector(`[data-a="${f.id}"]`)?.classList.remove('down'); this.on(f.id, false, cancel); }
   /** 暫停、切到背景：全部當作放開，而且要告訴機具，不然倒到一半的車斗會一直翹著 */
   drop() { this.finishStroke?.(); for (const f of this.fingers.values()) { clearTimeout(f.timer); f.b.classList.remove('down'); } const H = [...this.held]; this.fingers.clear(); this.held.clear(); for (const id of H) this.on(id, false, true); }
-  private al: Act[] = []; private alift = false; actions(a: Act[], lift = false) { const L = this.al; let same = L.length === a.length && this.alift === lift; if (same) for (let i = 0; i < a.length; i++) if (a[i].id !== L[i].id || a[i].icon !== L[i].icon || a[i].disabled !== L[i].disabled || a[i].label !== L[i].label || !a[i].hot !== !L[i].hot) { same = false; break; } if (same) return; this.al = a.map(x => ({ ...x })); this.alift = lift; this.e.acts.classList.toggle('lift', lift); this.e.acts.innerHTML = a.map(x => `<button class="bb${x.hot ? ' hot' : ''}${this.held.has(x.id) ? ' down' : ''}" data-a="${x.id}" ${x.disabled ? 'disabled' : ''} aria-label="${x.label}">${IC[x.icon]}</button>`).join(''); this.wh.clear(); }
+  private al: Act[] = []; private alift = false; actions(a: Act[], lift = false) { const L = this.al; let same = L.length === a.length && this.alift === lift; if (same) for (let i = 0; i < a.length; i++) if (a[i].id !== L[i].id || a[i].icon !== L[i].icon || a[i].disabled !== L[i].disabled || a[i].label !== L[i].label || !a[i].hot !== !L[i].hot) { same = false; break; } if (same) return; this.actionBox = undefined; this.al = a.map(x => ({ ...x })); this.alift = lift; this.e.acts.classList.toggle('lift', lift); this.e.acts.innerHTML = a.map(x => `<button class="bb${x.hot ? ' hot' : ''}${this.held.has(x.id) ? ' down' : ''}" data-a="${x.id}" ${x.disabled ? 'disabled' : ''} aria-label="${x.label}">${IC[x.icon]}</button>`).join(''); this.wh.clear(); }
   /** 某顆鈕在畫面哪裡（示範用）。量一次就記住，鈕換了、畫面大小變了才重量 */
   private wh = new Map<string, { x: number; y: number } | null>(); private wk = 0;
   where(s: string) { const k = view.revision; if (k !== this.wk) { this.wk = k; this.wh.clear(); } let q = this.wh.get(s); if (q === undefined) { const r = (this.e.acts.querySelector(s) ?? this.e.mach.querySelector(s) ?? this.e.top.querySelector(s))?.getBoundingClientRect(); this.wh.set(s, q = r?.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null); } return q; }
@@ -76,27 +76,40 @@ export class Hud {
     const R = this.r, on = x !== null, n = on && path ? path.length >> 1 : 0; if (this.sh.hh !== on) { this.sh.hh = on; R.ring.classList.toggle('hid', !on); R.hand.classList.toggle('hid', !on); }
     if (this.dn !== n) { this.dn = n; R.dots.forEach((d, i) => { d.style.opacity = i < n - 1 ? '1' : '0'; }); R.tip.style.opacity = n > 1 ? '1' : '0'; }
     if (n > 1 && this.changedPath(path!)) { const P = this.points; for (let i = 0; i < n - 1 && i < 8; i++) R.dots[i].style.transform = `translate(${P[i * 2]}px,${P[i * 2 + 1]}px)`; const X = P[n * 2 - 2], Y = P[n * 2 - 1]; R.tip.style.transform = `translate(${X}px,${Y}px) rotate(${Math.atan2(Y - P[n * 2 - 3], X - P[n * 2 - 4])}rad)`; }
-    if (x === null) return; x = Math.round(x); y = Math.round(y); const H = this.hp, d = +down; if (H[0] !== x || H[1] !== y || H[2] !== d || H[3] !== a) { H[0] = x!; H[1] = y; H[2] = d; H[3] = a; const right = view.w - x - view.sr, bottom = view.h - y - view.sb;
-      const edge = Math.min(right, bottom), big = this.flags?.big;
-      const inward = bottom < (big ? 88 : 64) && right < 100;
-      R.hand.style.transform = `translate(${x}px,${y}px) rotate(${inward ? 180 : 0}deg) scale(${down ? .92 : 1.08})`; R.hand.style.opacity = a + ''; R.ring.style.transform = `translate(${x}px,${y}px) scale(${Math.min(down ? 1 : 1.22, Math.max(0, edge - 1) / (big ? 46 : 28))})`; R.ring.style.opacity = a * (down ? 1 : .55) + ''; }
+    if (x === null) return; x = Math.round(x); y = Math.round(y); const H = this.hp, d = +down; if (H[0] !== x || H[1] !== y || H[2] !== d || H[3] !== a || H[5] !== view.revision || H[6] !== +!!this.flags?.big) { H[5] = view.revision; H[6] = +!!this.flags?.big; H[0] = x!; H[1] = y; H[2] = d; H[3] = a; const right = view.w - x - view.sr, bottom = view.h - y - view.sb;
+      const left = x - view.sl, edge = Math.min(left, right, bottom, y), big = this.flags?.big;
+      const flipX = right < (big ? 66 : 48), flipY = bottom < (big ? 88 : 64);
+      const scale = Math.min(down ? .92 : 1.08, Math.max(0, Math.min(left, right)) / (big ? 28 : 20));
+      R.hand.style.transform = `translate(${x}px,${y}px) scale(${flipX ? -scale : scale},${flipY ? -scale : scale})`; R.hand.style.opacity = a + ''; R.ring.style.transform = `translate(${x}px,${y}px) scale(${Math.min(down ? 1 : 1.22, Math.max(0, edge - 1) / (big ? 46 : 28))})`; R.ring.style.opacity = a * (down ? 1 : .55) + ''; }
     if (H[4] !== fill) { H[4] = fill; R.fill.style.transform = `scale(${Math.max(0, fill)})`; }
   }
   private gp = [0, 0, -1];
   gauge(p: { x: number; y: number; v: number } | null) { this.vis('gauge', !!p); if (p) { const G = this.gp, v = Math.round(p.v * 126); if (G[0] !== p.x || G[1] !== p.y) { G[0] = p.x; G[1] = p.y; this.e.gauge.style.transform = `translate(${p.x}px,${p.y}px)`; } if (G[2] !== v) { G[2] = v; this.r.arc.setAttribute('stroke-dasharray', v + ' 126'); this.r.arc.setAttribute('stroke', p.v > .95 ? '#5fd37a' : '#ffb71b'); } } }
   private tr = 0; private tx = NaN; private ty = NaN; private ti = '';
   /** 世界裡的標記：一個圖示加箭頭；目標在畫面外時停在邊緣、箭頭轉過去指 */
-  private machineBox?: DOMRect;
+  private machineBox?: DOMRect; private actionBox?: DOMRect;
   private boxSize = 0;
   tag(p: { x: number; y: number; t: string; rot?: number } | null) { this.vis('tag', !!p); if (p) { let x = Math.round(p.x), y = Math.round(p.y);
       if (this.ml.length > 1) {
         const size = view.revision;
-        if (size !== this.boxSize) { this.boxSize = size; this.machineBox = undefined; }
+        if (size !== this.boxSize) { this.boxSize = size; this.machineBox = this.actionBox = undefined; }
         const b = this.machineBox ??= this.e.mach.getBoundingClientRect();
         const h = (this.flags.big ? 46 : 28) + (p.t ? 49 : 0);
         if (x + 24 > b.left && x - 24 < b.right && y + 7 > b.top && y - h < b.bottom) {
-          if (b.bottom + h + 12 < view.h - view.sb) y = b.bottom + h + 4;
-          else x = b.left - 28;
+          const actions = this.actionBox ??= this.e.acts.getBoundingClientRect();
+          const fits = (u: number, v: number) => {
+            if (v + 7 > view.h - view.sb || u - 24 < view.sl || u + 24 > view.w - view.sr) return false;
+            if (actions.width && u + 24 > actions.left && u - 24 < actions.right && v + 7 > actions.top && v - h < actions.bottom) return false;
+            for (const k of ['sl', 'sr'] as const) {
+              const stick = this.sp[k];
+              if (this.sh[k] && Math.abs(u - stick[0]) < 92 && v + 7 > stick[1] - 68 && v - h < stick[1] + 68) return false;
+            }
+            return true;
+          };
+          const below = b.bottom + h + 4;
+          if (fits(x, below)) y = below;
+          else if (fits(b.left - 28, y)) x = b.left - 28;
+          else { x = b.left - 28; y = Math.min(y, actions.top - 10, view.h - view.sb - 10); }
         }
       }
       if (x !== this.tx || y !== this.ty) { this.tx = x; this.ty = y; this.e.tag.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`; }
@@ -112,7 +125,7 @@ export class Hud {
   flag(name: string, on: boolean) {
     if (this.flags[name] === on) return;
     this.flags[name] = on; this.root.classList.toggle(name, on);
-    if (name === 'sea' || name === 'dual') { this.wh.clear(); this.machineBox = undefined; }
+    if (name === 'sea' || name === 'dual') { this.wh.clear(); this.machineBox = this.actionBox = undefined; }
     if (name === 'big') this.hp[0] = -1;
   }
   /** 語音字幕 */
@@ -123,7 +136,7 @@ export class Hud {
   cine(t: string | null) { this.vis('cine', t !== null); if (t !== null) this.e.cine.querySelector('b')!.textContent = t; }
   private fT = 0;
   /** 黑幕；慢手機要等久一點時才轉圈 */
-  fade(v: boolean) { const f = this.e.fade; clearTimeout(this.fT); f.classList.remove('wait'); if (v) this.fT = window.setTimeout(() => f.classList.add('wait'), 900); f.style.opacity = v ? '1' : '0'; return new Promise(r => setTimeout(r, 380)); }
+  fade(v: boolean) { const f = this.e.fade; f.classList.toggle('cover', v); clearTimeout(this.fT); f.classList.remove('wait'); if (v) this.fT = window.setTimeout(() => f.classList.add('wait'), 900); f.style.opacity = v ? '1' : '0'; return new Promise(r => setTimeout(r, 380)); }
   planTick?: (dt: number) => void;
   finishStroke?: () => void;
   screen(h: string | null) {

@@ -2,6 +2,7 @@
 // 所以在開場海報或黑幕底下，用幾乎透明的一層把每種樣子各畫一次：一次只加一樣、隔兩格，不會一口氣塞住。
 import { lifeRing } from './hud.ts'
 import { I } from './icons.ts'
+import { Pipes } from './pipes.ts'
 import { HAND } from './coach.ts'
 import { pic, thumbOf } from './hub.ts'
 import { MISSIONS } from '../missions.ts'
@@ -16,7 +17,7 @@ export class HudWarm {
     this.q = [
       () => on('.cross'), () => on('.pausebtn'), () => on('.spray'), () => { on('.fogb'); on('.crb'); on('.ticb'); g('.ticb').classList.add('tg'); g('.fogb').classList.add('pop') }, () => on('.gauges', 'flex'), () => { for (const b of H.querySelectorAll<HTMLElement>('.gz .bar i')) b.style.transform = 'scaleX(.437)' },
       () => { on('.obj', 'flex'); g('.goal').innerHTML = I.heat + ring(40) }, () => { g('.vics').innerHTML = `<div class="vic seen">${I.person}${ring(60)}</div><div class="vic safe">${I.check}</div><div class="vic bonus">${I.paw}</div>` },
-      () => { on('.radio'); g('.radio').classList.add('show'); g('.radio span').textContent = WORDS }, () => add(pin('', 'person', 200)), () => add(pin('off', 'person', 260)), () => add(pin('hot', 'heat', 320)), () => add(pin('go off', 'out', 380)), () => add(pin('sel', 'door', 440)), () => add(pin('dot', 'dot', 500)),
+      () => { on('.radio'); g('.radio').classList.add('show'); g('.radio span').textContent = WORDS }, () => add(pin('', 'person', 200)), () => add(pin('off', 'person', 260) + pin('off main', 'paw', 92)), () => add(pin('hot', 'heat', 320)), () => add(pin('go off', 'out', 380)), () => add(pin('sel', 'door', 440)), () => add(pin('dot', 'dot', 500)),
       () => { on('.a1'); g('.a1 .t').textContent = '開門救人'; (g('.a1 u') as HTMLElement).style.transform = 'scaleX(.6)' }, () => { on('.a2'); g('.a2 .t').textContent = '開縫' }, () => { g('.a1').classList.add('glow'); g('.spray').classList.add('glow', 'on') }, () => H.classList.add('nudge'),
       ...['tap', 'hold', 'drag', 'sway', 'lift'].map((k) => () => { this.box.querySelector('.coach')?.remove(); this.box.insertAdjacentHTML('beforeend', `<div class="coach show ${k}" style="transform:translate(300px,200px);--dx:62px;--dy:-30px;--n:76px;--a:-.4rad"><div class="tk"></div><div class="ds"></div><div class="rg"></div><div class="hd">${HAND}</div></div>`) }), () => { this.box.querySelector('.coach')?.remove(); add(pin('go main', 'door', 560)) }, () => add(pin('off main', 'person', 620)), () => big('', WORDS), () => big('warn', '退後！'),
       () => add('<div class="stick on" style="transform:translate(150px,260px)"><i style="transform:translate(20px,-30px)"></i></div>'), () => g('.cross').classList.add('hit'), () => { on('.cry'); g('.cry').style.cssText = 'opacity:1;transform:rotate(.7rad)' }, () => { on('.count', 'block'); g('.count').textContent = '12' }, () => { g('.gz.heat').classList.add('low') },
@@ -24,6 +25,13 @@ export class HudWarm {
       () => { for (const e of H.querySelectorAll('.pin')) e.className = 'pin off go'; big('', '漂亮！'); add('<div style="position:absolute;left:20px;top:200px;width:30px;height:9px;background:#fff;will-change:transform"></div>') }, () => { for (const e of H.querySelectorAll('.pin')) e.className = 'pin'; g('.radio span').textContent = '好！'; g('.stick i').style.transform = 'translate(-11.3px,7.7px)' },
       () => this.box.insertAdjacentHTML('beforeend', `<div class="scr res show shade2"><div class="stars"><span class="y">${I.star}</span><span>${I.star}</span></div><div class="row cks"><span class="ck y">${ic('check')}12</span></div><div class="row"><button class="cta xl">${ic('truck')}</button><button class="ib dot">${ic('home')}</button></div></div>`),
       () => { this.box.querySelector('.res')?.remove(); this.box.insertAdjacentHTML('beforeend', `<div class="scr show shade2 halt"><button class="cont"><i>${I.play}</i></button><div class="row tl"><button class="ib hd2 hold">${ring(46)}${ic('again')}<em>按住</em></button><button class="ib">${ic('vol')}</button><button class="ib ask">${ic('ask')}</button></div></div>`) },
+      () => {
+        const p=new Pipes()
+        this.box.insertAdjacentHTML('beforeend',`<div class="scr show pipeRoom">${p.html()}</div>`)
+        p.el=this.box.querySelector<HTMLElement>('.pipeRoom')!
+        p.turn(0)
+      },
+      () => this.box.querySelector('.pipeRoom')?.remove(),
       /* 日曆、任務的圖卡 */ () => { this.box.querySelector('.halt')?.remove(); this.box.insertAdjacentHTML('beforeend', `<div class="scr show shade2"><div class="row head"><button class="ib">${ic('back')}</button></div><div class="board"></div></div>`) },
       ...[['', 0], [' now', 0], ['', 1]].map(([c, d]) => () => this.box.querySelector('.board')!.insertAdjacentHTML('beforeend', `<button class="pc${c}" ${d ? 'disabled' : ''} ${pic(thumbOf(MISSIONS[0]))}><b>12</b><span class="mk">${ic('wind')}</span><span class="st">${d ? ic('lock') : `<span class="y">${I.star}</span><span>${I.star}</span>`}</span></button>`)),
     ] }

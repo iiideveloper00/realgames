@@ -1,3 +1,4 @@
+import { MISSIONS } from './missions'
 import type { SeasonK } from '../world/atmos'
 
 /** 還開著的舊版分頁會一直把舊進度寫回 LEGACY，所以新版換一個位置；LAB 是測試入口用的，永遠不碰玩家的進度 */
@@ -5,22 +6,23 @@ export const KEY = 'falcon-sky-2', LEGACY = 'falcon-sky-1', LAB = 'falcon-sky-la
 export interface Save {
   v: number; mission: number; stage: number; best: number; prey: number; dist: number; done: boolean; invert: boolean; quality: number; /** 省電：30 格、低解析度 */ eco: boolean; music: number; sfx: number; /** 暫停頁那條總音量 */ vol: number; tips: number
   pts: number; days: number; today: { k: string; bits: number; best: number; n: number; p?: number; /** 今天第一次打開時，主線走到哪裡 */ m?: number }; /** 前幾天的完整紀錄：日期調回去時，題目和星星要對得上 */ dates?: Record<string, Save['today']>; hist: Record<string, number>; stars: number[]; fam: { n: number; y: number }[]; fe: number; cnt: Record<string, number>; trait: number; top: number
-  /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; fed?: boolean; st?: Record<string, number> }
+  /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; delivery?: number; fed?: boolean; st?: Record<string, number> }
 }
 export const freshSave = (): Save => ({ v: 2, mission: 0, stage: 0, best: 0, prey: 0, dist: 0, done: false, invert: false, quality: -1, eco: false, music: .7, sfx: 1, vol: 1, tips: 0, pts: 0, days: 0, today: { k: '', bits: 0, best: 0, n: 0 }, hist: {}, stars: [], fam: [], fe: 0, cnt: {}, trait: 0, top: 0 })
 // ---------- 學會的動作：第一次出現時，一定等玩家自己做過 ----------
-export type Move = 'steer' | 'tuck' | 'pull' | 'circle' | 'brake' | 'sprint' | 'drop' | 'ring' | 'fling' | 'herd' | 'aim' | 'repel' | 'split' | 'pass'
+export type Move = 'steer' | 'tuck' | 'pull' | 'circle' | 'brake' | 'sprint' | 'drop' | 'ring' | 'fling' | 'herd' | 'aim' | 'repel' | 'split' | 'pass' | 'bank'
 /** 每個動作第一次出現在哪一章（從 0 算）；走過那一章的人都算會了，舊存檔不用重學。煞車在第一章最後就教，但以前沒教過，舊存檔到燈塔那一章還會再教一次 */
-const FIRST: Record<Move, number> = { steer: 0, tuck: 0, pull: 0, circle: 0, brake: 8, sprint: 4, drop: 7, ring: 8, fling: 8, herd: 9, aim: 1, repel: 3, split: 7, pass: 6 }
+const FIRST: Record<Move, number> = { steer: 0, tuck: 0, pull: 0, circle: 0, brake: 8, sprint: 4, drop: 7, ring: 8, fling: 8, herd: 9, aim: 1, repel: 3, split: 7, pass: 6, bank: 13 }
 export const knows = (s: Save, k: Move) => (s.cnt['m_' + k] ?? Number(s.mission > FIRST[k])) > 0
 /** 讀檔；第一階段的舊檔沒有 v，補上新欄位並把已完成的章節換成星等與家族 */
-export function parseSave(raw: string | null): Save {
+export function parseSave(raw: string | null, legacy = false): Save {
   const f = freshSave(); let o: any; try { o = JSON.parse(raw ?? '{}') } catch { return f }
   if (!o || typeof o !== 'object') return f
   const s: Save = { ...f, ...o, today: { ...f.today, ...o.today }, hist: { ...o.hist }, cnt: { ...o.cnt }, stars: Array.isArray(o.stars) ? o.stars : [], fam: Array.isArray(o.fam) ? o.fam : [], v: 2 }
   for (const k of ['mission', 'stage', 'best', 'prey', 'dist', 'pts', 'days', 'fe', 'trait', 'top', 'tips', 'vol'] as const) if (!Number.isFinite(s[k])) s[k] = f[k]
   s.dates = Object.fromEntries(Object.entries(o.dates ?? {}).filter((e: any) => e[1] && Number.isFinite(e[1].bits) && Number.isFinite(e[1].n)).map((e: any) => [e[0], { ...f.today, ...e[1], k: e[0] }]))
-  const a = o.at; s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && a.s > 0 && a.s < a.n ? { i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, fed: typeof a.fed === 'boolean' ? a.fed : undefined, st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number> } : undefined
+  // -1 槽捕獲時已計數。-2 槽的 3641033 和 cae51a1 無法辨別，缺欄位依後者在交巢時補發。
+  const a = o.at; s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && a.s > 0 && a.s < a.n ? { i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, delivery: a.delivery || MISSIONS[a.i]?.steps[a.s]?.carry ? 1 : undefined, fed: typeof a.fed === 'boolean' ? a.fed : MISSIONS[a.i]?.steps[a.s]?.carry ? legacy && !a.delivery : undefined, st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number> } : undefined
   if (raw && !o.v && s.mission > 0) {
     for (let i = 0; i < Math.min(s.mission, 4); i++) s.stars[i] = 1
     if (s.prey) s.cnt.pigeon = s.prey; if (s.done) { s.mission = Math.max(s.mission, 4); s.stage = Math.max(s.stage, 4); s.fam = [0, 1, 2].map(n => ({ n, y: 0 })); s.cnt.eagle = 3 }
@@ -31,25 +33,54 @@ export function parseSave(raw: string | null): Save {
 
 /** 新槽有效後以它為準。舊分頁的點數或章節不能覆蓋新版檢查點、教學及每日紀錄。 */
 export function pickSave(now: string | null, old: string | null) {
-  if (!now || !old) return now ?? old
-  try { if (!Number.isFinite(JSON.parse(now)?.mission)) return old } catch { return old }
-  const a = parseSave(now), b = parseSave(old)
-  if (a.at || !Number.isInteger(b.mission) || b.mission <= a.mission) return now
-  // 無進行中的章節才接回舊分頁多破的關卡，只合併累積進度。保留新設定、學習與同日題目。
-  for (const k of ['mission', 'stage', 'pts', 'prey', 'best', 'dist', 'top', 'days'] as const) a[k] = Math.max(a[k], b[k])
+  if (!old) return now
+  const b = parseSave(old, true)
+  try { if (!now || !Number.isFinite(JSON.parse(now)?.mission)) return JSON.stringify(b) } catch { return JSON.stringify(b) }
+  const a = parseSave(now)
+  if (a.at || !Number.isInteger(b.mission) || b.mission <= a.mission || b.mission > MISSIONS.length) return now
+  // 各自扣掉另一邊已有的獎勵，再比較兩份完整進度，不重加共同的底分。
+  const extra = (x: number, y: number) => {
+    const bits = x & ~y
+    return Number(!!x && !y) + (bits & 1) + (bits >> 1 & 1) + (bits >> 2 & 1)
+  }
+  let fromA = 0, fromB = 0
+  for (let i = 0; i < MISSIONS.length; i++) {
+    fromA += extra(a.stars[i], b.stars[i]); fromB += extra(b.stars[i], a.stars[i])
+  }
+  const days = (s: Save) => ({ ...s.dates, ...(s.today.k ? { [s.today.k]: s.today } : {}) })
+  const ad = days(a), bd = days(b)
+  let daysA = 0, daysB = 0, dailyA = 0, dailyB = 0
+  for (const k of new Set([...Object.keys(a.hist), ...Object.keys(b.hist), ...Object.keys(ad), ...Object.keys(bd)])) {
+    const x = ad[k], y = bd[k], ax = a.hist[k] | x?.bits, by = b.hist[k] | y?.bits
+    if (x && y && x.p === y.p && x.m === y.m) {
+      x.bits |= y.bits; x.best = Math.max(x.best, y.best); x.n = Math.max(x.n, y.n)
+    } else if (!x && y) (a.dates ??= {})[k] = y
+    // 題目不同時只合併領獎遮罩，不把別題的星星畫在本題上。
+    if (ax || by) a.hist[k] = ax | by
+    dailyA += extra(ax, by); dailyB += extra(by, ax)
+    if (ax && !by) daysA++
+    if (by && !ax) daysB++
+  }
+  // 日期只存六十天，不能從缺少的日期推斷另一份一定沒有領過。
+  if (Object.keys(a.hist).length <= 60 && a.days + daysB === b.days + daysA) {
+    a.days += daysB; fromA += dailyA; fromB += dailyB
+  }
+  for (const records of [a.dates!, a.hist]) {
+    const keys = Object.keys(records).sort()
+    while (keys.length > 60) delete records[keys.shift()!]
+  }
+  for (const k of ['mission', 'stage', 'prey', 'best', 'dist', 'top', 'days'] as const) a[k] = Math.max(a[k], b[k])
+  const steps = MISSIONS[b.mission]?.steps
+  if (b.at && steps?.length === b.at.n && steps[b.at.s]?.cp) a.at = b.at
   a.done ||= b.done; a.fe |= b.fe
   if (b.fam.length > a.fam.length) a.fam.push(...b.fam.slice(a.fam.length))
+  const total = Math.max(a.pts + fromB, b.pts + fromA)
+  a.pts = Math.max(a.pts, b.pts); grow(a, total - a.pts)
   b.stars.forEach((bits, i) => { a.stars[i] |= bits })
   for (const [k, v] of Object.entries(b.cnt)) {
     if (k === 'south' || !Number.isFinite(v)) continue
     if (k.startsWith('m_')) a.cnt[k] ??= v
     else a.cnt[k] = Math.max(a.cnt[k] ?? 0, v)
-  }
-  let slots = 60 - Object.keys(a.dates ?? {}).length
-  for (const [k, bits] of Object.entries(b.hist)) if (!(k in a.hist) && k !== a.today.k && !a.dates?.[k]) {
-    a.hist[k] = bits
-    const day = b.today.k === k ? b.today : b.dates?.[k]
-    if (day && slots > 0) { (a.dates ??= {})[k] = day; slots-- }
   }
   return JSON.stringify(a)
 }

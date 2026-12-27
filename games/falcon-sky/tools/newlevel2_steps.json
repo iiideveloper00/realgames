@@ -1,0 +1,27 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    ["js", "(async()=>{const G=window.__game;G.waitFor=async test=>{for(let i=0;i<600;i++){if(test())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待遊戲狀態逾時')};G.stepUntil=(sec,test)=>{G.step(sec,1/60,test);if(!test(G.sim))throw Error('逾時 '+G.sim.step+' '+G.sim.cur.id);G.manual(false)};G.expect=(test,selector)=>{const el=document.querySelector(selector);if(!test(G.sim)||!el||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden'||+getComputedStyle(el).opacity<.1)throw Error('截圖狀態錯誤 '+G.sim.step+' '+selector);return G.sim.phase+' '+G.sim.step};await G.waitFor(()=>G.ready&&!G.hud.cover);G.set({mission:13,stage:13,at:undefined,done:true,pts:30,stars:Array(13).fill(7),fe:15,cnt:{south:0},tips:256});await G.stage.warmFlight();G.start(13);await G.waitFor(()=>G.sim.mi===13&&G.sim.phase==='fly'&&!document.querySelector('#hud.hide'));G.turbo(0);G.stepUntil(3,s=>s.step===0&&s.stepT>.85);return G.sim.mission.name})()"],
+    ["wait", 2700],
+    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===13&&s.phase==='fly'&&(s.step===0&&s.marker?.kind==='quill'&&s.teach==='steer'&&!s.knows('bank')),'#hud #teach.on.push')})()"],
+    ["shot", "進關教學"],
+    ["js", "(async()=>{const G=window.__game;await G.bot();G.stepUntil(30,s=>s.step===3&&s.stepT>.85&&s.marker?.kind==='quill'&&s.knows('bank'));return G.sim.step})()"],
+    ["wait", 1400],
+    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===13&&s.phase==='fly'&&(s.step===3&&s.stepT>.85&&s.marker?.kind==='quill'&&s.knows('bank')),'#hud #mark.on')})()"],
+    ["shot", "遊玩中段"],
+    ["js", "(async()=>{const G=window.__game;G.stepUntil(60,s=>s.step===6&&s.marker?.kind==='nest'&&s.falcon.pos.distanceTo(s.nest)<200);return G.sim.step})()"],
+    ["wait", 1400],
+    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===13&&s.phase==='fly'&&(s.step===6&&s.marker?.kind==='nest'&&s.falcon.pos.distanceTo(s.nest)<200),'#hud #mark.on,#hud #lead.on')})()"],
+    ["shot", "快完成"],
+    ["js", "(async()=>{const G=window.__game;G.stepUntil(90,s=>s.phase==='nest');await G.bot(false);G.turbo(1);await G.waitFor(()=>G.sim.phase==='result');return G.sim.step})()"],
+    ["wait", 1400],
+    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===13&&s.phase==='result'&&s.res&&G.save.stars[13],'#panel.res.ok')})()"],
+    ["shot", "結算"]
+  ]
+}

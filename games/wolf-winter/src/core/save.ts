@@ -32,7 +32,7 @@ export function migrate(o: any): SaveData {
 /** 舊存檔沒有記「學過什麼」：走完的章節裡一定要用到的就算會，不必從走路重教；沒有證據的（跳倒木、跳浮冰、閃避…）留著教 */
 export function veteran(s: SaveData) {
   const h: Record<string, number> = {}, on = (ok: boolean, ...k: string[]) => { if (ok) for (const q of k) h[q] = 1 }, m = s.done ? Math.max(4, s.m) : s.m
-  on(m > 0 || s.cp > 0, 'move'); on(m > 0, 'look', 'dash', 'scent', 'howl'); on(m > 1, 'pounce', 'stalk', 'flank', 'drive'); on(m > 2, 'soft', 'carry', 'shield'); on(m > 3, 'dodge'); on(m > 5, 'dig'); on(!!s.best?.patrol, 'duel'); for (const k of ['flank', 'drive', 'ambush', 'follow']) on((s.used?.[k] || 0) > 0, k); return h
+  on(m > 0 || s.cp > 0, 'move'); on(m > 0, 'look', 'dash', 'scent', 'howl'); on(m > 1, 'pounce', 'stalk', 'flank', 'drive'); on(m > 2, 'soft', 'carry', 'shield'); on(m > 3, 'dodge'); on(m > 5, 'dig'); on(!!s.best?.patrol, 'duel'); return h
 }
 export function load() {
   mark = rev(); snapshot = stored(); try { const j = JSON.parse(snapshot || 'null'); if (j && j.v === 2) { Object.assign(S, fresh(), j); if (!j.hands) S.hands = veteran(S); wrote = JSON.stringify(S); return S } } catch { /* 壞檔往下找舊檔 */ }
@@ -50,7 +50,17 @@ try { addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) 
 export const stale = () => other
 /** 發現自己變舊的那一刻叫誰（只叫一次） */
 export const onStale = (f: () => void) => { tell = f; if (other) f() }
+/** 同一來源的分頁排隊，取得鎖後才比版本。等待中切到量測模式的請求作廢。 */
 export function save() {
+  if (other) return
+  const key = KEY, locks = globalThis.navigator?.locks
+  if (key !== REAL || !locks) return write()
+  void locks.request(key, () => { if (KEY === key) write() }).catch(() => {
+    // WebView 若拒絕鎖定，保留原有版本與內容比對。
+    if (KEY === key) write()
+  })
+}
+function write() {
   if (other) return; if (rev() !== mark || stored() !== snapshot) return old(); const j = JSON.stringify(S); if (j === wrote) return   // 什麼都沒變就不寫：只是把分頁切走，不該讓另一頁以為有新進度
   const put = (t: string) => { localStorage.setItem(KEY, t); snapshot = wrote = t; const m = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); localStorage.setItem(KEY + '.rev', m); mark = m }
   try { put(j) } catch { // 空間滿了：先丟掉見聞錄的照片，進度一定要留住

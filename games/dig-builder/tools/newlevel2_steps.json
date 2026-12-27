@@ -1,0 +1,17 @@
+{
+  "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 300,
+  "do": [
+    ["js", "(async()=>{for(let i=0;!window.__game && i<600;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game; G.game.save.done=24; await G.goto(27); if(G.game.mission!==27) throw Error('未進入理貨'); return G.game.state})()"],
+    ["wait", 1700],
+    ["shot", "進關教學"],
+    ["js", "(async()=>{const g=window.__game.game; for(const i of [0,3,0,4,1,0,1,3,1,4,2,4]) await g.ui('crate:'+i,true); return g.save.port.sort})()"],
+    ["wait", 1200],
+    ["shot", "遊玩中段"],
+    ["js", "(async()=>{const g=window.__game.game; for(const i of [2,0,2]) await g.ui('crate:'+i,true); return g.save.port.sort})()"],
+    ["wait", 1200],
+    ["shot", "快完成"],
+    ["js", "(async()=>{const g=window.__game.game; await g.ui('crate:3',true); if(g.state!=='result'||!g.save.port.sorted) throw Error('未結算'); return g.state})()"],
+    ["wait", 1500],
+    ["shot", "結算"]
+  ]
+}

@@ -20,13 +20,24 @@ const SHADE: { map: THREE.SpotLight['shadow']['map'] } = { map: null }
 export class World {
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(68, 2, 0.05, 220); sim!: FireSim; view!: LevelView; st!: SimTextures; street: Street | Place | null = null; fl!: Flames; pt!: Particles; pool = new FxPool(); lamp!: THREE.SpotLight; fireL!: THREE.SpotLight; fireP!: THREE.PointLight; pl: Pipeline; flick = 1; private fk = 0; private fp = new THREE.Vector3(); private sh = 0; tier: Tier; private dir = new THREE.Vector3(); mission: MissionDef; near = 0; roar = 0; lampK = 1; /** 關燈只把亮度歸零：燈的數量一變，全部材質都要重編 */ lampOn = true; rain = 0; storm = false; thunder: () => void = () => {}; private bolt = 0; private nextBolt = 9; private amb = new THREE.Color()
   /** 火勢倍率：早到、輸過再來都比較小 */ k: number
-  constructor(m: MissionDef, pl: Pipeline, tier: Tier, prerun = m.level.prerun ?? 30, k = 1, lazy = false) { let q = 0; for (const c of m.id === 'kitchen' ? '' : m.title + ((m as { seed?: number }).seed ?? '')) q = (q * 31 + c.charCodeAt(0)) >>> 0; const D = DADO[q % DADO.length]; W.uDado.value.set(D[0], D[1], D[2], 1.08); this.mission = m; this.k = k; this.pl = pl; this.tier = tier; this.steps = this.work(prerun, k); if (!lazy) for (const _ of this.steps); }
+  constructor(m: MissionDef, pl: Pipeline, tier: Tier, prerun = m.level.prerun ?? 30, k = 1, lazy = false) { this.mission = m; this.k = k; this.pl = pl; this.tier = tier; this.steps = this.work(prerun, k); if (!lazy) for (const _ of this.steps); }
   /** 分批建場景：載入畫面每幀做幾毫秒，不會整個卡住 */
+  prepared = false
   steps: Generator<void>
   private *work(prerun: number, k: number): Generator<void> {
-    const { mission: m, pl, tier } = this; this.sim = new FireSim(new Level(m.level)); yield; for (let i = 0; i < prerun * k * 5 && !(m.level.maxBurn && this.sim.totalBurn() > m.level.maxBurn * k); i++) { this.sim.step(0.2); if (i % 6 === 5) yield } if (m.level.late) { this.sim.kindle(m.level.late, 0.75); this.sim.step(0.1) } this.sim.drain(); this.sim.peak = Math.max(4, this.sim.totalBurn())
-    this.st = new SimTextures(this.sim); yield; this.view = new LevelView(this.sim.L, true); yield* this.view.work(); this.scene.add(this.view.root); this.fl = fxOf(pl).fl; this.pt = fxOf(pl).pt; pl.smoke.uniforms.uBox.value.set(m.level.w, 9, m.level.d)
-    if (m.street === 'park' || m.street === 'inn' || m.street === 'tunnel') { const P = PLACES[m.street](); yield* P.work(m.level); this.street = P; this.scene.add(P.g) } else if (m.street !== 'stair') { const S = new Street(m.level, m.street, true); this.street = S; yield* S.work(m.level, m.street); this.scene.add(S.g) } yield
+    const { mission: m, pl, tier } = this; this.sim = new FireSim(new Level(m.level)); yield; for (let i = 0; i < prerun * k * 5 && !(m.level.maxBurn && this.sim.totalBurn() > m.level.maxBurn * k); i++) { this.sim.step(0.2); yield } if (m.level.late) { this.sim.kindle(m.level.late, 0.75); this.sim.step(0.1) } this.sim.drain(); this.sim.peak = Math.max(4, this.sim.totalBurn())
+    yield; this.view = new LevelView(this.sim.L, true); yield* this.view.work()
+    // 首頁可先建好街景和消防車，不碰當前畫面的煙霧與火光貼圖。
+    if (m.street === 'home') {
+      const street = new Street(m.level, m.street, true)
+      yield* street.work(m.level, m.street)
+      this.street = street
+    }
+    this.prepared = true; yield
+    let q = 0; for (const c of m.id === 'kitchen' ? '' : m.title + ((m as { seed?: number }).seed ?? '')) q = (q * 31 + c.charCodeAt(0)) >>> 0; const D = DADO[q % DADO.length]; W.uDado.value.set(D[0], D[1], D[2], 1.08);
+    this.st = new SimTextures(this.sim); yield; this.scene.add(this.view.root); this.fl = fxOf(pl).fl; this.pt = fxOf(pl).pt; pl.smoke.uniforms.uBox.value.set(m.level.w, 9, m.level.d)
+    if (this.street) this.scene.add(this.street.g)
+    else if (m.street === 'park' || m.street === 'inn' || m.street === 'tunnel') { const P = PLACES[m.street](); yield* P.work(m.level); this.street = P; this.scene.add(P.g) } else if (m.street !== 'stair') { const S = new Street(m.level, m.street, true); this.street = S; yield* S.work(m.level, m.street); this.scene.add(S.g) } yield
     this.lamp = new THREE.SpotLight(0xfff0dc, 12, 24, 0.56, 1, 1.35); this.lamp.position.set(0.1, 0.15, 0); this.lamp.target.position.set(0, -0.1, -5); this.cam.add(this.lamp, this.lamp.target); this.scene.add(this.cam)
     this.fireL = new THREE.SpotLight(0xff7a2a, 0, 13, 1.15, 0.7, 1.5); this.fireL.castShadow = tier.shadow > 0; this.fireL.shadow.camera.layers.set(1); if (tier.shadow) { this.fireL.shadow.mapSize.set(tier.shadow, tier.shadow); this.fireL.shadow.bias = -0.002; this.fireL.shadow.normalBias = 0.03; this.fireL.shadow.radius = 4; this.fireL.shadow.camera.near = 0.15; if (SHADE.map?.width === tier.shadow) { this.fireL.shadow.map = SHADE.map; SHADE.map = null } } this.fireL.shadow.autoUpdate = false; const we = (m as { weather?: string }).weather; this.rain = we === 'rain' ? 0.75 : we === 'storm' ? 1 : 0; this.storm = we === 'storm'; W.uRain.value = this.rain; W.uAmbO.value.copy(AMB).multiplyScalar(m.street === 'stair' ? 1 : 1.35); this.amb.copy(W.uAmbO.value); this.scene.add(this.fireL, this.fireL.target); this.fireP = new THREE.PointLight(0xff6a20, 0, 9, 1.6); this.scene.add(this.fireP); { const S = new Set<number>(); this.sim.L.rooms.forEach((q, i) => { if (!q.out && q.wall === 'steel') S.add(i) }); if (S.size > 1) this.hall = S } this.st.update(1); this.view.update(1)
   }

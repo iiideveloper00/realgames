@@ -1,8 +1,8 @@
 import type { Soil } from '../world/soil';
 import type { Built } from '../world/shops';
 import type { Job } from '../game/jobs';
-export interface Save { v: 1; done: number; stars: number[]; money: number; up: Record<'excavator' | 'truck' | 'dozer' | 'crane', number>; q: 'auto' | 'low' | 'mid' | 'high'; real: boolean; seen: string[]; cp: Check | null; tc: Check | null; /** 港口的續玩點，和舊主線分開放 */ pc: Check | null; /** 小鎮（第二階段加的，舊存檔讀進來會補預設值） */ town: Built[]; job: Job | null; day: { last: number; n: number; stars: Record<number, number> }; ex: number; finds: number[]; rec: Record<string, number>; draft: string; /** 自動降級學到的畫質，兩週後再重新試 */ tier?: { t: 'low' | 'mid' | 'high'; d: number }; hap: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; /** 自由工地送來的樹、路燈、長椅：關卡 → [x, z, 種類]；送了幾件 */ yard: Record<number, [number, number, number][]>; gigs: number; /** 逛小鎮送貨：總趟數、最長連續準時 */ trips: number; run: number; /** 港口：來過幾艘船、造過幾道海峽、玩家自己排的墩位 */ port: { cargo: number; ships: number; bridges: number; last: number; stars: number; piers: number[] | null; seen: number; /** 今天的海峽排到一半的橋墩，記著是哪一天的題目 */ daily?: { d: number; p: number[] } | null }; vol: { mus: number; fx: number; voice: number }; /** 暫停頁靜音之前的音量 */ vol0?: { mus: number; fx: number; voice: number } }
-export interface Check { m: number; stage: number; t: number; fuel: number; cost: number; acc: number; soil: string; extra: number[]; /** 灌到一半的混凝土 */ concrete?: number[]; /** 品質、進度的起點、倒了幾車、打好的是哪幾根樁（舊存檔沒有） */ q?: number; p0?: number; loads?: number; piles?: number[] }
+export interface Save { v: 1; done: number; stars: number[]; money: number; up: Record<'excavator' | 'truck' | 'dozer' | 'crane', number>; q: 'auto' | 'low' | 'mid' | 'high'; real: boolean; seen: string[]; cp: Check | null; tc: Check | null; /** 港口的續玩點，和舊主線分開放 */ pc: Check | null; /** 小鎮（第二階段加的，舊存檔讀進來會補預設值） */ town: Built[]; job: Job | null; day: { last: number; n: number; stars: Record<number, number> }; ex: number; finds: number[]; rec: Record<string, number>; draft: string; /** 自動降級學到的畫質，兩週後再重新試 */ tier?: { t: 'low' | 'mid' | 'high'; d: number }; hap: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; /** 自由工地送來的樹、路燈、長椅：關卡 → [x, z, 種類]；送了幾件 */ yard: Record<number, [number, number, number][]>; gigs: number; /** 逛小鎮送貨：總趟數、最長連續準時 */ trips: number; run: number; /** 港口：來過幾艘船、造過幾道海峽、玩家自己排的墩位 */ port: { sort?: string[]; sorted?: boolean; cargo: number; ships: number; bridges: number; last: number; stars: number; piers: number[] | null; seen: number; /** 今天的海峽排到一半的橋墩，記著是哪一天的題目 */ daily?: { d: number; p: number[] } | null }; vol: { mus: number; fx: number; voice: number }; /** 暫停頁靜音之前的音量 */ vol0?: { mus: number; fx: number; voice: number } }
+export interface Check { jobId?: string; m: number; stage: number; t: number; fuel: number; cost: number; acc: number; soil: string; extra: number[]; /** 灌到一半的混凝土 */ concrete?: number[]; /** 品質、進度的起點、倒了幾車、打好的是哪幾根樁（舊存檔沒有） */ q?: number; p0?: number; loads?: number; piles?: number[] }
 // 舊版分頁不參加互斥，保留兩代原檔，只在新版尚無進度時單向搬移。
 const KEY = 'dig-builder-3', TEST = 'dig-builder-test', PREFIX = KEY + ':pending:';
 const journal = PREFIX + Date.now() + '-' + Math.random().toString(36).slice(2);
@@ -14,7 +14,7 @@ export function sandbox() {
   if (K === TEST) return;
   K = TEST;
   try {
-    localStorage.removeItem(journal);
+    // 已排隊的正式快照留待下一次正常開啟復原。
     localStorage.removeItem(TEST); localStorage.removeItem(TEST + ':n');
   } catch { /* 無痕模式 */ }
 }
@@ -28,13 +28,14 @@ export function load(): Save {
   return s;
 }
 function readSave(): Save { try { const raw = baseline = read(), s = JSON.parse(raw || ''); if (s?.v === 1) {
+  delete s._rev; // 修訂序號只屬於磁碟快照，不參與遊戲內容的變更判斷。
   // 載入途中還會再讀一次，先保留有效舊檔，避免舊分頁在這段時間寫回。
   if (K === KEY && raw && localStorage.getItem(KEY) === null) {
     original = raw;
     void exclusive(() => { if (K === KEY && localStorage.getItem(KEY) === null) localStorage.setItem(KEY, raw); });
   }
   if (s.cp?.m > 20) { s.pc = s.cp; s.cp = null; } return { ...fresh(), ...s, stars: fresh().stars.map((_, i) => s.stars?.[i] ?? 0), up: { ...fresh().up, ...s.up }, day: { ...fresh().day, ...s.day }, port: { ...fresh().port, ...s.port }, vol: { ...fresh().vol, ...(s.vol ?? (s.mute ? { mus: 0, fx: 0 } : s.music === false ? { mus: 0 } : {})) } }; } } catch { /* 第一次玩 */ } return fresh(); }
-// 以當下的完整內容為準，避免遲到的 storage 事件或單獨變更的流水號誤判。
+// 完整快照包含修訂序號，避免遲到的 storage 事件或單獨變更的流水號誤判。
 export function outdated() {
   try { return K === KEY && read() !== baseline; } catch { return false; }
 }
@@ -67,9 +68,12 @@ async function exclusive(write: () => void): Promise<boolean> {
   } catch { db = undefined; return false; }
 }
 function commit(raw: string) {
-  const n = Number(localStorage.getItem(K + ':n')) || 0;
-  put(raw);
-  try { localStorage.setItem(K + ':n', String(n + 1)); } catch { /* 仍能用內容辨識舊頁 */ }
+  let prev = 0;
+  try { prev = Number(JSON.parse(read() || '{}')?._rev) || 0; } catch { /* 讀檔已退回初始進度 */ }
+  const n = Math.max(Number(localStorage.getItem(KEY + ':n')) || 0, prev) + 1;
+  // 一次替換整份快照。寫不下就保留舊檔與待寫紀錄，不能把新獎金配上舊階段。
+  localStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(raw), _rev: n }));
+  try { localStorage.setItem(KEY + ':n', String(n)); } catch { /* 主檔內已有序號 */ }
 }
 // 載入前取回被系統結束的頁面留下的最後一筆。只重播基準完全相符的存檔。
 export async function recover() {
@@ -98,7 +102,7 @@ let pending: string | null = null;
 export async function store(s: Save): Promise<boolean> {
   const raw = JSON.stringify(s);
   if (K === TEST) {
-    try { put(raw); return true; } catch { return false; }
+    try { localStorage.setItem(TEST, raw); return true; } catch { return false; }
   }
   // 同頁尚在排隊的多次記帳合併成最新快照，關頁不必等鎖。鎖內仍要重讀正式檔。
   pending = raw === loaded ? null : raw;
@@ -111,22 +115,14 @@ export async function store(s: Save): Promise<boolean> {
     if (K !== KEY) return;
     const next = pending, current = read();
     if (next === null) { ok = current === baseline; return; }
-    if (current === baseline || current === next) {
+    if (current === baseline) {
       if (current !== next) commit(next);
-      baseline = read(); loaded = baseline ?? undefined; ok = true;
+      baseline = read(); loaded = next; ok = true;
     }
     pending = null;
     localStorage.removeItem(journal);
   });
   return ran && ok;
-}
-/** 空間不足時先留住上一次存好的續玩點，真的放不下才不存地形 */
-function put(raw: string) {
-  try { localStorage.setItem(K, raw); } catch {
-    const s = JSON.parse(raw);
-    try { const o = JSON.parse(read() || '{}'); localStorage.setItem(K, JSON.stringify({ ...s, cp: s.cp && s.cp.m === o.cp?.m ? o.cp : null, tc: s.tc && JSON.stringify(o.job) === JSON.stringify(s.job) ? o.tc ?? null : null, pc: s.pc && s.pc.m === o.pc?.m ? o.pc : null })); }
-    catch { localStorage.setItem(K, JSON.stringify({ ...s, cp: null, tc: null, pc: null })); }
-  }
 }
 /** 只存與初始地形的差（公分），遊程壓縮 */
 export function packSoil(s: Soil, base: Float32Array): string { const b: number[] = []; let run = 0; const put = (v: number) => { v = Math.max(-16383, Math.min(16383, v)); const u = v + 16384; b.push(u & 255, u >> 8); }; for (let i = 0; i < s.h.length; i++) { const d = Math.round((s.h[i] - base[i]) * 100), l = Math.min(255, Math.round(s.l[i] * 100)); if (!d && !l) { run++; continue; } if (run) { b.push(run & 255, ((run >> 8) & 127) | 128); if (run > 32767) { b[b.length - 2] = 255; b[b.length - 1] = 255; run -= 32767; while (run > 0) { const r = Math.min(run, 32767); b.push(r & 255, ((r >> 8) & 127) | 128); run -= r; } } run = 0; } put(d); b.push(l); } let o = ''; for (let i = 0; i < b.length; i += 8190) o += String.fromCharCode(...b.slice(i, i + 8190)); return btoa(o); }

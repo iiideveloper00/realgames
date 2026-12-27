@@ -5,7 +5,7 @@ import { Herd, type Deer } from './herd'
 import { Bear } from './bear'
 import { Pup, Rival } from './young'
 import { S } from '../core/save'
-import { SEASON, THAW, isRelay, rng, stat0, type Stat, type Trip } from './daily'
+import { SEASON, THAW, isChorus, isRelay, rng, stat0, type Stat, type Trip } from './daily'
 import { PLACES, height, riverDist, riverX, CROSS_Z, safePath } from '../render/field'
 import type { Order } from '../core/input'
 import { U, VIEW } from '../render/shared'
@@ -71,7 +71,7 @@ export abstract class Mission {
   canDig(): Icon | null { const C = this.cache; return C && C.n < 3 && dist(C.p, this.g.player.pos) < 2.8 ? 'dig' : null }
   dig() { const g = this.g, C = this.cache!, p = g.player; C.n++; p.face(C.p); p.rig.want.feed = 1; p.rig.want.shake = .5; g.after(.35, () => { p.rig.want.shake = 0; p.rig.want.feed = 0 }); g.stage.puffs.burst(C.c.pos, 12, 2.4, .7, .75); g.sound.at('deep' + (C.n % 2 + 1), C.p, .8); g.buzz(14); if (C.n >= 3) { g.coach.did('dig'); this.stat.extra = 2; g.food = Math.min(1, g.food + .2); g.sound.play('chime', .5); g.hud.toast('@meat|+2'); g.note('cache') } }
   /** 套用今天的天候 */
-  protected dress(T: Trip) { const g = this.g; g.stage.sky.set(T.sky); g.snowAmt = T.sky === 'fog' ? .14 : T.mods.includes('deep') ? .55 : .24; g.sound.mood('calm'); const a = (T.seed % 628) / 100, w = T.mods.includes('gale') ? 3.4 : 2.4; g.wind.set(Math.sin(a) * w, 0, Math.cos(a) * w); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd']); const W = isRelay(T) ? SEASON[11] : (T.story && SEASON[T.story]) || THAW[T.type]; if (W) { g.snowAmt = 0; g.stage.spring.season(...W); g.stage.spring.flow(.9); g.sound.mood('spring') } }
+  protected dress(T: Trip) { const g = this.g; g.stage.sky.set(T.sky); g.snowAmt = T.sky === 'fog' ? .14 : T.mods.includes('deep') ? .55 : .24; g.sound.mood('calm'); const a = (T.seed % 628) / 100, w = T.mods.includes('gale') ? 3.4 : 2.4; g.wind.set(Math.sin(a) * w, 0, Math.cos(a) * w); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd']); const W = isRelay(T) || isChorus(T) ? SEASON[11] : (T.story && SEASON[T.story]) || THAW[T.type]; if (W) { g.snowAmt = 0; g.stage.spring.season(...W); g.stage.spring.flow(.9); g.sound.mood('spring') } }
 }
 
 /** 一：走散的同伴。第一個家人就躲在前面那棵樹後面，幾秒內自己跑出來；大按鈕永遠是「現在該做的那件事」 */

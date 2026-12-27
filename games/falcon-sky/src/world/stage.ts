@@ -32,15 +32,20 @@ import type { Kind, Pigeon } from '../game/ai'
 
 const V3 = THREE.Vector3
 // 與 style.css 的兩顆圓鈕、小地圖、暫停和搖桿共用 CSS 像素，投影時不讀 DOM。
-function blocked(x: number, y: number, pad: number, stickX: number, stickY: number) {
+function blocked(x: number, y: number, pad: number, stickX: number, stickY: number, radius: number, ui?: Overlay) {
   const h = VIEW.h, right = VIEW.w - VIEW.right, bottom = h - VIEW.bottom
   const tuck = clamp(.27 * h, 88, 112), brake = clamp(.19 * h, 64, 80)
-  return (x - stickX) ** 2 + (y - stickY) ** 2 < (Math.min(64, .17 * h) + pad) ** 2 ||
+  return (x - stickX) ** 2 + (y - stickY) ** 2 < (radius + pad) ** 2 ||
+    Math.abs(x - VIEW.w / 2) < 95 + pad && y > bottom - (ui?.gauge ?? 42) - pad ||
+    !!ui?.status && y < VIEW.top + 55 + pad && x > right - 330 - pad && x < right - 182 + pad ||
+    !!ui?.liftX && Math.abs(x - ui.liftX) < 48 + pad && Math.abs(y - ui.liftY!) < 60 + pad ||
+    !!ui?.caption && y < ui.caption + pad && Math.abs(x - VIEW.w / 2) < 145 + pad ||
     (right - 26 - tuck / 2 - x) ** 2 + (bottom - 24 - tuck / 2 - y) ** 2 < (tuck / 2 + pad) ** 2 ||
     (right - 40 - tuck - brake / 2 - x) ** 2 + (bottom - 18 - brake / 2 - y) ** 2 < (brake / 2 + pad) ** 2 ||
     (right - 120 - x) ** 2 + (VIEW.top + 56 - y) ** 2 < (46 + pad) ** 2 ||
     y < VIEW.top + 66 + pad && (x < VIEW.left + 215 + pad || x > right - 70 - pad)
 }
+interface Overlay { gauge: number; status: boolean; caption: number; liftX?: number; liftY?: number }
 export interface Tier { pr: number; msaa: number; lod: number; near: number; far: number; shadow: number; taps: number; rain: number }
 export const TIERS: Tier[] = [
   { pr: 1, msaa: 0, lod: .62, near: 48, far: 800, shadow: 512, taps: 5, rain: 600 },
@@ -97,7 +102,7 @@ export class Stage {
   /** 換到另一個世界（畫面是暗的時候做）：同一組貼圖換內容，兩邊的石頭和樹各留一份 */
   async goto(k: number) {
     if (k === place) return; await this.prep(k); setPlace(k); placeThermals(); rebakeMaps(this.r); this.terrain.ranges(); await frame()
-    for (const q of this.rocks) q.visible = false; if (!this.rockSets[k]) { this.rockSets[k] = await slice(scatterRocks(this.rockM), () => 40); this.scene.add(...this.rockSets[k]) } this.rocks = this.rockSets[k]; for (const q of this.rocks) q.visible = true
+    for (const q of this.rocks) q.visible = false; if (!this.rockSets[k]) { this.rockSets[k] = await slice(scatterRocks(this.rockM), this.lim); this.scene.add(...this.rockSets[k]) } this.rocks = this.rockSets[k]; for (const q of this.rocks) q.visible = true
     if (!k) { if (!this.river) { this.river = makeRiver(); this.scene.add(this.river) } this.nest.position.set(world.nest[0], world.nest[1] + .13, world.nest[2]) }
     this.clouds.move(thermals); this.lit = false; this.dress(); this.forest.update(this.cam, true); this.snap = true
   }
@@ -116,7 +121,7 @@ export class Stage {
   kin() { return this.once('kinJob', () => this.nestling()) }
   /** 帶回來的羽毛 */
   async feathers(L: { kind: BirdKind; cell: number }[]) { if (L.length) await feathersReady(); this.plumes.set(L) }
-  private lim = () => this.hurry ? 10 : this.view === 'title' ? 7 : 3
+  private lim = () => this.hurry ? 4 : 3
   private kit1: Promise<void> | null = null; /** 首頁和第一章用不到的模型 */ private models() { return this.kit1 ??= loadBaked('./data/mesh1.bin').catch(e => { this.kit1 = null; throw e }) }
   private async bird(k: BirdKind) { await Promise.all([painted(k), this.models()]); const b = await slice(Bird.make(spec(k)), this.lim); b.mesh.castShadow = false; b.mesh.visible = false; this.scene.add(b.mesh); await this.warm(b.mesh); return b }
   private async crowd(k: BirdKind, n: number, o: { dihedral: number; amp: number }) { await painted(k); if (k !== 'pigeon') await this.models(); const c = await slice(Crowd.make(spec(k), n, o), this.lim); c.mesh.visible = false; this.scene.add(c.mesh); c.begin(); c.add(Crowd.eye, qT.identity(), 0); c.add(tmp.copy(Crowd.eye).setX(Crowd.eye.x + 400), qT, 0); c.end(); await this.warm(c.mesh); c.begin(); c.end(); c.mesh.visible = true; return c }
@@ -129,8 +134,8 @@ export class Stage {
   private async calm() { while (this.view === 'chase' && !this.hurry && !this.idle) await new Promise(r => setTimeout(r, 250)) }
   /** 暫停或開著面板，畫面沒有在動 */ idle = false
   private async others() {
-    // 切成小段：首頁每格最多 7 毫秒、已經在飛只用 3 毫秒；有章節在等時每格 10 毫秒
-    await this.first(); await this.kin()
+    // 切成小段：每次只排一種鳥，預留時間給音效及首頁繪製
+    await this.warmFlight(); await this.kin()
     const P = this.prey, C = async (k: BirdKind, n: number, dihedral: number, amp: number) => { await this.calm(); return this.crowd(k, n, { dihedral, amp }) }
     P.duck ??= await C('duck', 16, .06, .75); P.snipe ??= await C('snipe', 10, .02, .85); P.starling ??= await C('starling', 52, .08, .8)
     this.juvs ??= await C('juvenile', 3, .08, .6); this.mates ??= await C('falcon', 40, .06, .6); await this.calm(); this.eagle ??= await this.bird('eagle'); this.crows ??= await C('crow', 8, .08, .6)
@@ -141,19 +146,26 @@ export class Stage {
   /** 編譯好之後往看不見的那張畫布畫一次，貼圖和模型先送上顯示晶片，進場不卡 */
   private async warm(...L: THREE.Object3D[]) {
     for (const o of L) { await frame(); await this.compile(o) } await frame()
+    this.drawWarm(L)
+  }
+  private draws = 0
+  private drawWarm(L: THREE.Object3D[]) {
+    this.draws++; this.warmState = 'cold'
     const S = this.scene, r = this.r, old: [THREE.Object3D, boolean, boolean][] = []; for (const o of S.children) if (!(o as THREE.Light).isLight && !L.includes(o)) { old.push([o, o.visible, o.frustumCulled]); o.visible = false }
     let cast = false
     for (const o of L) o.traverse(q => { old.push([q, q.visible, q.frustumCulled]); q.visible = true; q.frustumCulled = false; cast ||= q.castShadow })
     // 首頁開始畫之後 shadowMap 已關閉自動更新，暖機也要實際畫過投影替身。
     if (cast) r.shadowMap.needsUpdate = this.snapS = true
-    r.setRenderTarget(this.post.rt); r.render(S, this.cam); r.setRenderTarget(null); for (const [q, v, f] of old) { q.visible = v; q.frustumCulled = f }
+    const rt = r.getRenderTarget()
+    try { r.setRenderTarget(this.post.rt); r.render(S, this.cam) }
+    finally { r.setRenderTarget(rt); for (const [q, v, f] of old) { q.visible = v; q.frustumCulled = f } }
   }
   /** 載入時就把所有會用到的東西畫過一次：著色器編譯與貼圖上傳都在載入畫面完成，進場不卡 */
   private warmup() {
     const S = this.scene, cam = this.cam, L: [THREE.Object3D, boolean, boolean][] = [], C = [this.gulls], p = new V3()
     cam.position.set(world.nest[0] - 9, world.nest[1] + 6, world.nest[2] - 9); cam.lookAt(this.nest.position); cam.updateMatrixWorld(); this.terrain.update(cam); this.forest.update(cam, true); for (const k of this.rocks) k.pick(cam, 800); this.sun.position.copy(cam.position); this.sun.target.position.copy(this.nest.position); this.sun.target.updateMatrixWorld()
     p.copy(this.nest.position); p.y += 1; Crowd.eye.copy(cam.position); tmp.copy(p).addScaledVector(cam.getWorldDirection(tmp2), 150); for (const c of C) { c.begin(); c.add(p, qT.identity(), 0); c.add(tmp, qT, 0); c.end() } this.beasts.prime(p); this.swarm.update(1, new Float32Array([tmp.x, tmp.y, tmp.z]), new Float32Array([0, 0, 1]), cam.position, 0, () => false)
-    for (let k = 0; k < 4; k++) this.parts.emit(k, p, ZERO, 1, .1, .1, .1); this.parts.update(.001, 0, cam.position, cam.getWorldDirection(tmp2), 0); this.rain.update(0, ZERO, 1); this.snow.update(0, ZERO, 1, 400); this.updraft.column(p, 1, 1, 6); this.updraft.circle(p, p.y, 40, 0, 1, 1, 1)
+    for (const k of [0, 1, 2, 3, 4.9, 5]) this.parts.emit(k, p, ZERO, 1, .1, .1, .1); this.parts.update(.001, 0, cam.position, cam.getWorldDirection(tmp2), 0); this.rain.update(0, ZERO, 1); this.snow.update(0, ZERO, 1, 400); this.updraft.column(p, 1, 1, 6); this.updraft.circle(p, p.y, 40, 0, 1, 1, 1)
     // Turf 沒有每實例屬性，第一次 update 前 instanceCount 是 Infinity，強制可見也畫不出草。
     this.turf.update(cam, 0, true, this.nest.position, this.terrain)
     this.wake.update(.016, p, tmp, cam.position, 1); this.breeze.mesh.visible = true
@@ -164,22 +176,51 @@ export class Stage {
     u.uBlur.value = u.uRush.value = 0
     for (const c of C) { c.begin(); c.end() } this.updraft.off(); this.beasts.off(); this.swarm.off(); this.parts.update(9, 0, cam.position, tmp2, 0); this.wake.off(); this.rain.update(0, ZERO, 0); this.snow.update(0, ZERO, 0, 400); this.breeze.off(); this.snap = true
   }
-  /** 指令已送出不代表貼圖已上傳。只在首次開飛的黑幕等，逐幀查詢，不阻塞主執行緒。 */
-  private warmed = false
-  async finishWarmup() {
-    if (this.warmed) return
-    const gl = this.r.getContext() as WebGL2RenderingContext
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    if (!sync) return
-    gl.flush()
+  // 首頁與轉場共用同一趟。近、遠鴿都放在鏡頭前，尾流要有兩個以上的取樣才有面積。
+  private opening?: Promise<void>
+  warmFlight() {
+    return this.opening ??= this.drawFlight().catch(e => { this.opening = undefined; throw e })
+  }
+  private async drawFlight() {
+    await this.first(); await frame()
+    const c = this.prey.pigeon, eye = Crowd.eye.copy(this.cam.position), dir = this.cam.getWorldDirection(tmp2)
+    c.begin()
+    for (const d of [7, 400]) c.add(tmp.copy(eye).addScaledVector(dir, d), qT.identity(), .4, 0, 0, 1.75)
+    c.end()
+    try { this.drawWarm([c.mesh, this.falcon.mesh]) } finally { c.begin(); c.end() }
+    await frame()
+    const v = this.cam.getWorldDirection(tmp2), p = tmp.copy(this.cam.position).addScaledVector(v, 6)
     try {
-      const until = performance.now() + 2000
+      this.breeze.update(.2, p, v, tmp3.copy(p).addScaledVector(v, 90), 1)
+      for (let j = 0; j < 4; j++) {
+        p.y += .18
+        this.wake.update(.016, p, tmp3.copy(p).setX(p.x + .5), this.cam.position, 1)
+      }
+      this.drawWarm([this.breeze.mesh, this.wake.mesh])
+    } finally { this.wake.off(); this.breeze.off() }
+  }
+  warmState: 'cold' | 'waiting' | 'ready' | 'failed' | 'timeout' = 'cold'
+  private fence?: Promise<void>
+  finishWarmup(limit = 180) {
+    if (this.warmState === 'ready') return Promise.resolve()
+    return this.fence ??= this.pollWarmup(limit).finally(() => { this.fence = undefined })
+  }
+  private async pollWarmup(limit: number) {
+    const gl = this.r.getContext() as WebGL2RenderingContext
+    const submitted = this.draws, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (!sync) { this.warmState = 'failed'; return }
+    this.warmState = 'waiting'
+    try {
+      gl.flush()
+      const until = performance.now() + limit
       do {
         await frame()
-        if (gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED) break
+        const status = gl.clientWaitSync(sync, 0, 0)
+        if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) { this.warmState = submitted === this.draws ? 'ready' : 'cold'; return }
+        if (status !== gl.TIMEOUT_EXPIRED) { this.warmState = 'failed'; return }
       } while (performance.now() < until)
+      this.warmState = 'timeout'
     } finally { gl.deleteSync(sync) }
-    this.warmed = true
   }
   /** 巢裡的一家：蛋、絨毛雛鳥、換羽中的幼鳥、快離巢的幼鳥，全部是立體模型 */
   private *buildNestBirds(): Job<void> {
@@ -435,11 +476,11 @@ export class Stage {
   /** 用到的貼圖（算顯示記憶體用） */
   textures() { const S = new Set<THREE.Texture>(), add = (v: any) => { if (v?.isTexture) S.add(v) }; for (const u of Object.values(G)) add((u as any).value); this.scene.traverse(o => { for (const m of [(o as THREE.Mesh).material].flat() as any[]) if (m) { for (const k in m) add(m[k]); for (const k in m.uniforms ?? {}) add(m.uniforms[k].value) } }); add(this.scene.environment); return S }
   /** 投影到螢幕；off 代表在畫面外，已夾到邊緣 */
-  project(p: THREE.Vector3, margin = 46, out: { x: number; y: number; off: boolean; ang: number } = { x: 0, y: 0, off: false, ang: 0 }, stickX = Math.max(VIEW.w * .22, VIEW.left + 112), stickY = Math.min(VIEW.h * .7, VIEW.h - VIEW.bottom - 112)) {
+  project(p: THREE.Vector3, margin = 46, out: { x: number; y: number; off: boolean; ang: number } = { x: 0, y: 0, off: false, ang: 0 }, stickX = Math.max(VIEW.w * .22, VIEW.left + 112), stickY = Math.min(VIEW.h * .7, VIEW.h - VIEW.bottom - 112), radius = Math.min(64, .17 * VIEW.h), ui?: Overlay) {
     const w = VIEW.w, h = VIEW.h; tmp.copy(p).project(this.cam); tmp2.copy(p).applyMatrix4(this.cam.matrixWorldInverse); const behind = tmp2.z > 0; let x = tmp.x, y = tmp.y; if (behind) { x = -x; y = -y }
     const l = VIEW.left + margin, r = w - VIEW.right - margin, t = VIEW.top + margin, b = h - VIEW.bottom - margin
     const sx = (x * .5 + .5) * w, sy = (.5 - y * .5) * h
-    const off = behind || sx < l || sx > r || sy < t || sy > b || blocked(sx, sy, margin, stickX, stickY)
+    const off = behind || sx < l || sx > r || sy < t || sy > b || blocked(sx, sy, margin, stickX, stickY, radius, ui)
     let px = sx, py = sy
     if (off) {
       if (behind && hyp(x, y) < .2) y = -1
@@ -447,16 +488,16 @@ export class Stage {
       px = clamp((x / k + 1) * w / 2, l, r); py = clamp((1 - y / k) * h / 2, t, b)
       // 沿同一個方向向內找空位，箭頭仍指向原來的目標。
       const dx = (w / 2 - px) / 16, dy = (h / 2 - py) / 16
-      for (let j = 0; j < 16 && blocked(px, py, margin, stickX, stickY); j++) { px += dx; py += dy }
+      for (let j = 0; j < 16 && blocked(px, py, margin, stickX, stickY, radius, ui); j++) { px += dx; py += dy }
       // 搖桿可能被拖到畫面中央，整條射線都被擋時，再從兩側找位置。
-      if (blocked(px, py, margin, stickX, stickY)) {
+      if (blocked(px, py, margin, stickX, stickY, radius, ui)) {
         search: for (const row of [.5, .75, .25, 1, 0]) for (let i = 0; i <= 8; i++) {
           const ax = lerp(l, r, x > 0 ? 1 - i / 8 : i / 8), ay = lerp(t, b, row)
-          if (!blocked(ax, ay, margin, stickX, stickY)) { px = ax; py = ay; break search }
+          if (!blocked(ax, ay, margin, stickX, stickY, radius, ui)) { px = ax; py = ay; break search }
         }
       }
     }
-    out.x = px; out.y = py; out.off = off; out.ang = Math.atan2(x * w, y * h); return out
+    out.x = px; out.y = py; out.off = off; out.ang = off && !behind ? Math.atan2(sx - px, py - sy) : Math.atan2(x * w, y * h); return out
   }
 }
 const REST = restPose()

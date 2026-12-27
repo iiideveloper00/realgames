@@ -73,7 +73,7 @@ export function baseHeight(x: number, z: number, m: number) {
 }
 
 export function fillSoil(s: Soil, m: number, row = 0, end = s.S) {
-  if (m >= 21) return fillPort(s, m);
+  if (m >= 21) return fillPort(s, m, row, end);
   if (m >= 11) return fillTown(s);
   if (m >= 6) return fillHill(s, m);
   if (!row) { s.l.fill(0); s.hard.fill(0); s.pipe.fill(NaN); }

@@ -195,6 +195,12 @@ export class Excavator extends Machine {
   /** 這一斗挖完、可以去倒了；還在往回刮時不算，不然半斗就被叫走 */
   get loaded() { return this.fill > this.cap * .5 && this.phase !== 'bite' && this.phase !== 'drag'; }
   bucketAt() { const { t } = this.plane(); return this.w(t); }
+  /** 首頁只擺動機臂，保留已鋪好、可直接開工的地形。 */
+  preview(t: number) {
+    this.q[0] = -.38 + .45 * Math.cos(t * .74);
+    this.q[1] = (40 + 8 * Math.sin(t * 1.48)) * D2R;
+    this.pose();
+  }
   resetArm() { this.q = [0, 42 * D2R, -72 * D2R, -150 * D2R]; this.qv = [0, 0, 0, 0]; this.fill = 0; this.phase = 'idle'; this.lastTip = null; this.pose(); }
   cabView() { return { eye: this.toWorld([-.9, 2.62, .35], this.swing), look: this.toWorld([-.2, .9, 6], this.swing) }; }
   _q = Quaternion;

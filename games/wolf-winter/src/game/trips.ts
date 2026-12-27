@@ -6,13 +6,13 @@ import { Hare } from './hare'
 import { Ring, type Musk } from './musk'
 import { Rival } from './young'
 import type { Wolf } from './pack'
-import { isRelay, rng, type Trip } from './daily'
+import { isChorus, isRelay, rng, type Trip } from './daily'
 import { adopt, member, persona, wantsLone } from './clan'
 import { S } from '../core/save'
 import { GORGE_LEN, REGIONS, TUNDRA, gorgeAt, gorgePt, height, riverDist } from '../render/field'
 import { Avalanche } from '../render/avalanche'
 import type { Icon } from '../ui/icons'
-import { Drift, Outing, Relay, Sows, Stand } from './spring'
+import { Chorus, Drift, Outing, Relay, Sows, Stand } from './spring'
 import { hyp } from '../core/num'
 
 const HUB: Partial<Record<string, P2>> = { pine: P('start'), home: P('newDen'), east: P('kill'), north: P('north'), meadow: { x: -92, z: 176 }, ford: { x: -58, z: 332 } }
@@ -90,12 +90,12 @@ class MuskHunt extends Mission {
     return !!gap && R.gap?.act !== 'warn' && dist(p.pos, gap) < 5 && g.facing(gap, 1.15) && !p.airborne && p.stun <= 0 && g.sta >= .08
   }
   // 缺口是空位，不能靠一般撲擊搜尋到牛才算命中。
-  private landing: P2 | null = null
+  private landing: (P2 & { bull: Musk }) | null = null
   act() { return this.pounceHint() ? 'pounce' as const : null }
   onAct() {
     const g = this.g, p = g.player, gap = this.ring.gapAt()
     if (!gap || !this.pounceHint()) return
-    this.landing = gap
+    this.landing = { ...gap, bull: this.ring.gap! }
     g.pounced++; g.stalk = false; g.sta = Math.max(0, g.sta - .13)
     g.sound.play('whoosh', .45, rand(.95, 1.1))
     p.leap(Math.atan2(gap.x - p.pos.x, gap.z - p.pos.z), dist(p.pos, gap))
@@ -104,7 +104,7 @@ class MuskHunt extends Mission {
     const g = this.g, R = this.ring, p = g.player, gap = this.landing
     this.landing = null
     if (!gap || R.state !== 'ring') return
-    if (dist(p.pos, gap) > 1.8) { this.stat.miss++; g.coach.wait(6, 'gap'); return }
+    if (R.gap !== gap.bull || !R.gapAt() || dist(p.pos, gap) > 1.8) { this.stat.miss++; g.coach.wait(6, 'gap'); return }
     g.coach.did('gap'); g.coach.did('pounce')
     R.integrity = clamp(R.integrity - .23, 0, 1); this.stat.nice++; g.impact(gap, 1.2, true)
     p.shoveX = Math.sin(p.yaw + 2.7) * 7; p.shoveZ = Math.cos(p.yaw + 2.7) * 7
@@ -131,7 +131,7 @@ class MuskHunt extends Mission {
     else if (R.state === 'ring') for (const m of R.all) if (m.alive) list.push(m)
     return list
   }
-  marks() { const g = this.g, R = this.ring; const gp = R.gapAt(); if (R.state === 'ring' && R.focus === g.player && R.gap?.act === 'warn') g.mark(R.gap.pos, 2.1, '@warn', 'hot'); if (gp && R.gap!.act !== 'warn') g.mark(gp, 1.7, '@pounce', 'go'); if (R.state === 'flee' && this.old.alive) { const by = dist(this.old.pos, g.player.pos) < 6; g.mark(this.old.pos, 2, by ? '@pounce' : this.old.atBay ? '@round' : '@aim', by ? 'go' : 'weak') } }
+  marks() { const g = this.g, R = this.ring; const gp = R.gapAt(); if (R.state === 'ring' && R.focus === g.player && R.gap?.act === 'warn') g.mark(R.gap.pos, 2.1, '@warn', 'hot'); if (gp) { const hit = this.pounceHint(); g.mark(gp, 1.7, hit ? '@pounce' : '@aim', hit ? 'go' : 'weak') } if (R.state === 'flee' && this.old.alive) { const by = dist(this.old.pos, g.player.pos) < 6; g.mark(this.old.pos, 2, by ? '@pounce' : this.old.atBay ? '@round' : '@aim', by ? 'go' : 'weak') } }
   protected tick(dt: number) {
     const g = this.g, h = g.hud, p = g.player, R = this.ring, D = dist(R.c, p.pos), wolves = this.wolves; wolves.length = 0; wolves.push(p); for (const m of g.mates) if (m.here) wolves.push(m); if (this.step === 'down' || this.step === 'over') { for (const m of R.all) if (m.alive) m.think(dt, wolves); return } // 首次破陣要撲進缺口，不能光靠同伴或嚎叫。
     if (this.step === 'ring' && g.coach.owes('gap')) {
@@ -144,7 +144,7 @@ class MuskHunt extends Mission {
     if (this.step === 'ring' && seg > this.told) { this.told = seg; g.track(seg) }
     switch (this.step) {
       case 'near': g.goal = R.c; h.objective('musk', '靠近麝牛'); if (R.state === 'ring') this.go('ring'); break
-      case 'ring': { const warn = R.gap?.act === 'warn' && R.focus === p; if (warn && !this.warned) this.side = g.evade(R.gap!.pos); this.warned = warn; g.goal = warn ? null : open ? gp : D > 13 ? R.c : null; h.bear('musk', R.integrity, -1); if (open) h.objective('pounce'); else if (R.gap?.act === 'warn' && R.focus === p) h.objective('dodge'); else h.objective('musk'); h.hand(warn ? this.side : open ? this.pounceHint() ? 'pounce' : 'move' : D > 13 ? 'move' : R.press > 2 && g.howlCd < 0 ? 'howl' : '', open); if (R.state === 'flee') { h.bear(null); this.go('chase'); g.sound.mood('hunt'); g.note('ring'); g.impact(p.pos, 1, false); g.shake = .6 } break }
+      case 'ring': { const warn = R.gap?.act === 'warn' && R.focus === p; if (warn && !this.warned) this.side = g.evade(R.gap!.pos); this.warned = warn; g.goal = warn ? null : open ? gp : D > 13 ? R.c : null; h.bear('musk', R.integrity, -1); if (open) h.objective(this.pounceHint() ? 'pounce' : 'aim'); else if (R.gap?.act === 'warn' && R.focus === p) h.objective('dodge'); else h.objective('musk'); h.hand(warn ? this.side : open ? this.pounceHint() ? 'pounce' : 'move' : D > 13 ? 'move' : R.press > 2 && g.howlCd < 0 ? 'howl' : '', open); if (R.state === 'flee') { h.bear(null); this.go('chase'); g.sound.mood('hunt'); g.note('ring'); g.impact(p.pos, 1, false); g.shake = .6 } break }
       case 'chase': { const o = this.old, d = dist(o.pos, p.pos); g.goal = d > 9 ? o.pos : null; h.objective(o.atBay ? 'round' : 'aim'); g.target = null; h.hand(d < 5.4 && g.sweet(o) ? 'pounce' : d > 9 ? 'dash' : ''); if (g.lastOrder !== 'drive') g.mates.forEach((m) => m.command('drive')); for (const [i, m] of g.mates.entries()) this.press(m, i, o); this.far = d > 70 ? this.far + dt : 0; if (this.far > 5) { this.far = 0; o.sta = Math.min(o.sta, .15) } break }
     }
   }
@@ -290,4 +290,4 @@ class Patrol extends Mission {
   onHowl(near: number) { if (this.step === 'fight') { this.will = clamp(this.will - .08 - near * .08, 0, 1); this.g.rivals.forEach((r) => (r.stun = .5)) } }
   struck(c: Creature) { const r = c as Rival, g = this.g, p = g.player; g.coach.did('pounce'); r.stun = .7; r.shoveX = Math.sin(p.yaw) * 6; r.shoveZ = Math.cos(p.yaw) * 6; g.sound.at('yelp', r.pos, .6); g.impact(r.pos, .9, false); this.will = clamp(this.will - .2, 0, 1) }
 }
-export const trip = (g: Game, T: Trip): Mission => (isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))
+export const trip = (g: Game, T: Trip): Mission => (isChorus(T) ? new Chorus(g, T) : isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))

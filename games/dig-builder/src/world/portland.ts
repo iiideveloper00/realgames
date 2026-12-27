@@ -58,10 +58,10 @@ export function portHeight(x: number, z: number, m: number) {
   if (m > PORT) { const D = DESIGN_DREDGE, o = Math.max(Math.abs(x - D.cx) - D.hx, Math.abs(z - D.cz) - D.hz); d = lerp(d, Math.max(d, 4.5), 1 - smooth(-.4, 1.4, o)); }
   d += n * .5 + (noise2(x * .7, z * .7) - .5) * .16; return -Math.min(d, inQ && s > -8 ? 1.5 + d : .1 + c * .42);
 }
-export function fillPort(s: Soil, m: number) {
-  s.l.fill(0); s.hard.fill(0); s.pipe.fill(NaN);
-  for (let j = 0; j < s.S; j++) for (let i = 0; i < s.S; i++) { const k = j * s.S + i, x = s.ox + i * s.cell, z = s.oz + j * s.cell; let h = portHeight(x, z, m); const c = CAPB, inC = Math.abs(x - c.cx) < c.hx && Math.abs(z - c.cz) < c.hz; if (m === PORT + 1 && inC) h = c.bed; s.h[k] = s.o[k] = h; if (z < QUAY.z + .3 || Math.abs(x) > 29 || h > .4) s.hard[k] = 1; }
-  s.active.fill(0); s.touchAll();
+export function fillPort(s: Soil, m: number, row = 0, end = s.S) {
+  if (!row) { s.l.fill(0); s.hard.fill(0); s.pipe.fill(NaN); }
+  for (let j = row; j < end; j++) for (let i = 0; i < s.S; i++) { const k = j * s.S + i, x = s.ox + i * s.cell, z = s.oz + j * s.cell; let h = portHeight(x, z, m); const c = CAPB, inC = Math.abs(x - c.cx) < c.hx && Math.abs(z - c.cz) < c.hz; if (m === PORT + 1 && inC) h = c.bed; s.h[k] = s.o[k] = h; if (z < QUAY.z + .3 || Math.abs(x) > 29 || h > .4) s.hard[k] = 1; }
+  if (end === s.S) { s.active.fill(0); s.touchAll(); }
 }
 export function portSurface(x: number, z: number, m: number): [number, number] {
   const h = portHeight(x, z, m), n = fbm(x * .22 + 5, z * .22, 4), n2 = noise2(x * .9, z * .9), s = south(x, z); let g = smooth(.3, .46, n + .08 + (n2 - .5) * .12) * smooth(.9, 1.7, h + (n2 - .5) * .6), r = 0; if (h < .9) return [0, clamp((noise2(x * .3, z * .3) - .55) * 3) * .6];

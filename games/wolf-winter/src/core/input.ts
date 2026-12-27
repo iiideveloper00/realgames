@@ -9,7 +9,8 @@ export class Input {
   autoScent = false
   scentRelease = 0
   stickCancel = 0
-  get scent() { return this.scentKey || this.scentIds.size > 0 || this.autoScent }
+  get manualScent() { return this.scentKey || this.scentIds.size > 0 }
+  get scent() { return this.manualScent || this.autoScent }
   set scent(v: boolean) { this.scentKey = v }
   private clearScent() { this.scentIds.clear(); this.autoScent = this.scentKey = false; this.scentRelease++; this.el.querySelector('[data-act=scent]')?.classList.remove('hit') }
   /** 清空輸入時手指還按著搖桿：先記住，面板關掉後接回去 */ private kept: { id: number; x: number; y: number; cx: number; cy: number } | null = null; private cur = { x: 0, y: 0 }
@@ -34,7 +35,7 @@ export class Input {
       const end = (e: PointerEvent) => {
         if (act === 'scent') {
           if (!this.scentIds.delete(e.pointerId) || this.scentIds.size) return
-          if (!this.scent) this.scentRelease++
+          if (!this.manualScent) this.scentRelease++
         }
         b.classList.remove('hit'); if (act === 'cmd' && this.cmd?.id === e.pointerId) { const o = this.pick(e.clientX - this.cmd.x, e.clientY - this.cmd.y); if (o && e.type !== 'pointercancel') this.order = o; this.cmd = null; root.classList.toggle('cmdopen', !o && e.type === 'pointerup' && !root.classList.contains('picked')); root.classList.remove('picked'); this.hover(0, 0) } }
       b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); if (act === 'scent') b.addEventListener('lostpointercapture', end)
@@ -63,7 +64,7 @@ export class Input {
       })
     }
     addEventListener('keydown', (e) => { if (e.repeat) return; this.onAny?.(); const k = e.key.toLowerCase(); this.keys.add(k); if (!this.enabled) return; if (k === ' ') { this.pressed.add('pounce'); e.preventDefault() } if (k === 'c') this.pressed.add('stalk'); if (k === 'h') this.pressed.add('howl'); if (k === 'escape' || k === 'p') this.pressed.add('pause'); if (k === 'm') this.pressed.add('map'); if (k === 'q') this.scent = true; const o = ({ '1': 'drive', '2': 'flank', '3': 'ambush', '4': 'follow' } as Record<string, Order>)[k]; if (o) this.order = o })
-    addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); this.keys.delete(k); if (k === 'q') { this.scent = false; if (!this.scent) this.scentRelease++ } }); addEventListener('blur', () => { this.reset(); this.forget() })
+    addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); this.keys.delete(k); if (k === 'q') { this.scent = false; if (!this.manualScent) this.scentRelease++ } }); addEventListener('blur', () => { this.reset(); this.forget() })
   }
   /** 面板關掉、換場之後：手指沒放開過就接回原本的搖桿，方向也照舊 */
   back() { const k = this.kept; this.kept = null; if (!k || this.stick || !this.enabled) return; this.grabs++; this.stick = { id: k.id, x: k.x, y: k.y }; this.ring.style.left = k.x + 'px'; this.ring.style.top = k.y + 'px'; this.ring.classList.add('on'); this.push(k.cx, k.cy) }
