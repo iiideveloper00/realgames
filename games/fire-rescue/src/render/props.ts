@@ -1,6 +1,7 @@
 // 家具與場景物件：全部程序化、實際尺寸（公尺）。每個函式以物件中心底部為原點，正面朝 +z。
 import * as THREE from 'three'
 import type { Builder } from './geo.ts'
+import { carIn } from './truck.ts'
 let s = 5; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647 }
 export const reseed = (n: number) => { s = n * 7919 + 11 }
 const R = (a: number, b: number) => a + rnd() * (b - a)
@@ -56,5 +57,10 @@ export const PROPS: Record<string, F> = {
   ducts: (b) => { for (const z of [-7, 0, 7]) { b.box('metalD', 0, 5.55, z, 22, 0.25, 0.12, 0.01); for (let x = -10; x <= 10; x += 2) b.push(x, 5.2, z, 0, 0, x % 4 ? 0.8 : -0.8).box('metalD', 0, 0, 0, 0.05, 0.55, 0.05, 0.004).pop(); b.box('metalD', 0, 5.12, z, 22, 0.08, 0.1, 0.006) } b.cyl('metal', -11, 4.7, 3.4, 0.28, 0.28, 22, 20, 0, -1.571); for (let x = -10; x < 11; x += 2.2) b.cyl('metalD', x, 4.7, 3.4, 0.3, 0.3, 0.05, 20, 0, -1.571); b.cyl('red', -11, 5, -3.4, 0.05, 0.05, 22, 10, 0, -1.571); for (let x = -9; x < 10; x += 3) b.cyl('metal', x, 4.88, -3.4, 0.02, 0.03, 0.1, 8) },
   toys: (b) => { b.box('red', -0.2, 0.02, 0, 0.26, 0.1, 0.11, 0.02); b.box('red', -0.03, 0.02, 0, 0.09, 0.13, 0.11, 0.02); for (const x of [-0.27, -0.05]) for (const z of [-0.055, 0.055]) b.cyl('black', x, 0.028, z - 0.01, 0.028, 0.028, 0.02, 10, 1.571); for (let i = 0; i < 9; i++) b.push(R(-0.35, 0.4), 0, R(-0.28, 0.28), rnd() * 6).box(['blue', 'yellow', 'green', 'red'][i % 4], 0, 0, 0, 0.05, 0.05, 0.05, 0.005).pop(); b.sphere('orange', 0.3, 0.1, 0.12, 0.1) },
   lantern: () => {},
+  car: (b, v) => carIn(b, ['paintS', 'paintB', 'paintW', 'paintY', 'paintR'][v % 5], v > 4 ? 1 : 0, true), carx: (b, v) => carIn(b, ['paintS', 'paintB', 'paintW', 'paintY', 'paintR'][v % 5], v > 4 ? 1 : 0, true), ev: () => {}, tanker: () => {}, block: () => {},
+  /** 泡車的鐵水槽：三面牆，右邊（+x）是活動閘門，由 ops 收起 */
+  bath: (b) => { const m = 'blue'; b.box('metalD', 0, 0, 0, 5.7, 0.06, 2.7, 0.01); for (const s of [-1, 1]) { b.box(m, 0, 0.04, s * 1.32, 5.7, 1.06, 0.07, 0.02); b.box('metalD', 0, 1.06, s * 1.32, 5.76, 0.08, 0.14, 0.02); for (let x = -2.6; x < 2.7; x += 0.86) b.box(m, x, 0.06, s * 1.38, 0.1, 1, 0.07, 0.02); b.box('yellow', 2.84, 0, s * 1.3, 0.12, 1.16, 0.16, 0.02) } b.box(m, -2.82, 0.04, 0, 0.07, 0.6, 2.6, 0.02); b.box('metalD', -2.82, 0.62, 0, 0.14, 0.08, 2.7, 0.02); b.cyl('alu', -2.82, 0.76, -0.28, 0.09, 0.09, 0.56, 14, 1.571) },
+  logs: (b, v, w, d, h) => { const n = 7; for (let j = 0; j * 0.17 < h - 0.1; j++) for (let i = 0; i < n + 3; i++) { const x = -w / 2 + 0.09 + (i + (j % 2) * 0.5) * 0.178; if (x > w / 2 - 0.05) continue; const r = R(0.07, 0.09); b.cyl('bark', x, 0.085 + j * 0.158, -d / 2 + R(-0.03, 0.03), r, r, d, 7, 1.571); b.cyl('veneerL', x, 0.085 + j * 0.158, d / 2 + 0.002, r * 0.86, r * 0.86, 0.008, 7, 1.571) } for (const s of [-1, 1]) b.box('veneer', s * (w / 2 + 0.03), 0, 0, 0.06, h + 0.15, 0.08, 0.01) },
+  bench: (b, v, w, d, h) => { b.box('veneerL', 0, h - 0.06, 0, w, 0.06, d, 0.012); for (const s of [-1, 1]) b.box('veneer', s * (w / 2 - 0.2), 0, 0, 0.08, h - 0.06, d - 0.08, 0.01) },
 }
 PROPS.sofa1 = PROPS.sofa; PROPS.bed1 = PROPS.bed

@@ -2,7 +2,7 @@
 import { S, type Gift, type Member } from '../core/save'
 import type { RegionId } from '../render/field'
 import type { Persona } from './pack'
-import type { TripType } from './daily'
+import { SPRING, type TripType } from './daily'
 import type { Icon } from '../ui/icons'
 export const GIFT: Record<Gift, { name: string; text: string; icon: Icon }> = { swift: { name: '疾風', text: '跑得快', icon: 'dash' }, brave: { name: '無畏', text: '敢衝', icon: 'pounce' }, calm: { name: '沉著', text: '耐力好', icon: 'bolt' }, keen: { name: '敏鼻', text: '聞得遠', icon: 'scent' }, warm: { name: '暖毛', text: '很暖和', icon: 'flame' } }
 const NEED = [24, 60]
@@ -21,29 +21,44 @@ export function promote(m: Member, gift?: Gift) { if (m.stage === 0) { m.stage =
 export const pending = () => S.pack.find((m) => (m.stage === 0 && m.grow >= HALF_AT) || (m.stage === 1 && m.grow >= FULL_AT))
 /** 都長大了、領地也穩了：新的一窩 */
 export function litter() { if (young().length || S.pack.length >= 11 || levels() < 4 + S.litters * 3) return null; S.litters++; const out: Member[] = []; for (let i = 0; i < 2; i++) { const m: Member = { id: `b${S.litters}${i}`, name: freeName(), coat: COATS[(S.litters * 2 + i) % COATS.length], stage: 0, grow: 0, gift: null, from: 'born', trips: 0 }; S.pack.push(m); out.push(m) } return out }
+/** 春天：帶得出門的小狼至少 n 隻，不夠就再添一窩。回傳這次出生的 */
+export function hatch(n = 3) { const out: Member[] = []; while (S.pack.filter((m) => m.stage === 0).length < n && S.pack.length < 14 - Math.max(0, Math.min(3 - lones(), 11 - born0()))) { const k = S.pack.filter((m) => m.id[0] === 'v').length, m: Member = { id: 'v' + k, name: freeName(), coat: COATS[(k * 2 + 1) % COATS.length], stage: 0, grow: 0, gift: null, from: 'born', trips: 0 }; S.pack.push(m); out.push(m) } return out }
+/** 春天只生一窩；長大一點的也照樣跟著出門，全長大了才再生 */
+export const wantsHatch = () => young().length < 3 || !S.pack.some((m) => m.id[0] === 'v')
+/** 這一趟帶哪幾隻：先帶最小的；真的不夠（全長大了、家裡也滿了），就借鄰居的小狼 */
+export function brood(n = 3): Member[] { if (young().length < n) hatch(n); const o = S.pack.filter((m) => m.stage < 2).sort((a, b) => a.stage - b.stage || a.grow - b.grow).slice(0, n); while (o.length < n) { const k = o.length; o.push({ id: 'g' + k, name: ['小葉', '小溪', '芽芽'][k], coat: COATS[k], stage: 0, grow: 6, gift: null, from: 'born', trips: 0 }) } return o }
 /** 孤狼加入 */
 export function adopt() { const k = S.pack.filter((m) => m.from === 'lone').length; const m: Member = { id: 'l' + k, name: freeName(), coat: COATS[(k * 3) % COATS.length], stage: 2, grow: FULL_AT, gift: (['keen', 'warm', 'swift', 'brave'] as Gift[])[k % 4], from: 'lone', trips: 0 }; S.pack.push(m); if (S.party.length < 3) S.party.push(m.id); return m }
-export const wantsLone = () => S.pack.filter((m) => m.from === 'lone').length < 3 && S.pack.length < 11 && levels() >= 3 + S.pack.filter((m) => m.from === 'lone').length * 4
+const born0 = () => S.pack.filter((m) => m.id[0] !== 'v').length, lones = () => S.pack.filter((m) => m.from === 'lone').length
+/** 春天生的不佔孤狼的位子：以前的算法是「十一隻以下才會來」，照舊只數春天以前的 */
+export const wantsLone = () => lones() < 3 && born0() < 11 && S.pack.length < 14 && levels() >= 3 + S.pack.filter((m) => m.from === 'lone').length * 4
 export const gift = (g: Gift, ids: string[] = S.party) => ids.some((i) => member(i)?.gift === g)
 // —— 領地
 const STEP = [1, 3, 6]
 export const level = (r: RegionId) => { const n = S.land[r] || 0; return n >= 6 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0 }
 export const nextAt = (r: RegionId) => STEP[level(r)] || 0
-export const levels = () => (['pine', 'meadow', 'ford', 'home', 'east', 'north', 'tundra', 'gorge'] as RegionId[]).reduce((a, r) => a + level(r), 0)
+export const levels = () => (['pine', 'meadow', 'ford', 'home', 'east', 'north', 'tundra', 'gorge', 'slope', 'bend'] as RegionId[]).reduce((a, r) => a + level(r), 0)
 /** 0–1：地盤帶來的好處，在哪裡都有效 */
 export const perk = (r: RegionId) => level(r) / 3
-export const open = (): TripType[] => ['hare', 'elk', 'patrol', ...(S.m > 4 ? ['musk'] : []), ...(S.m > 5 ? ['gorge'] : [])] as TripType[]
+export const open = (): TripType[] => ['hare', 'elk', 'patrol', ...(S.m > 4 ? ['musk'] : []), ...(S.m > 5 ? ['gorge'] : []), ...(SPRING && S.m > 6 ? ['cub'] : []), ...(SPRING && S.m > 7 ? ['floe'] : [])] as TripType[]
+/** 這個地方去得了嗎；late＝還要多走完一章才算 */
+export const reach = (r: RegionId, late = 0) => !(r === 'tundra' && S.m <= 3 + late) && !(r === 'gorge' && S.m <= 4 + late) && !((r === 'slope' || r === 'bend') && (!SPRING || S.m <= 5 + late))
 // —— 見聞錄
+type Page = { id: string; name: string; text: string; kind: '動物' | '天象' | '足跡' }
+const VERNAL: Page[] = [
+  { id: 'outing', kind: '足跡', name: '第一次出門', text: '牠們在學你。' }, { id: 'eagle', kind: '動物', name: '金鵰', text: '影子來了，趴低。' }, { id: 'mouth', kind: '足跡', name: '叼回家', text: '嘴很大，咬得很輕。' }, { id: 'moose', kind: '動物', name: '麋鹿', text: '個子最高，很會游泳。' }, { id: 'sow', kind: '動物', name: '棕熊母子', text: '牠低頭時才靠近。' }, { id: 'spring', kind: '天象', name: '冬天過完了', text: '河醒了，家人都在。' },
+  { id: 'r-slope', kind: '足跡', name: '花坡', text: '雪化得最早，田鼠最多。' }, { id: 'r-bend', kind: '足跡', name: '柳灣', text: '浮冰從這裡漂下去。' },
+]
 export const BOOK: { id: string; name: string; text: string; kind: '動物' | '天象' | '足跡' }[] = [
-  { id: 'elk', kind: '動物', name: '鹿群', text: '一隻抬頭，整群都會抬頭。牠們的鼻子不比狼差。' }, { id: 'old', kind: '動物', name: '落後的那一隻', text: '狼不挑最壯的。跟得上的，就讓牠跟著鹿群走。' }, { id: 'hare', kind: '動物', name: '雪兔', text: '冬天換成一身白，只有耳朵尖還是黑的。後腳像雪鞋，跑在雪上幾乎不會陷。' }, { id: 'musk', kind: '動物', name: '麝牛', text: '長毛幾乎拖到地上。遇到狼不跑，把小牛圍在中間。' }, { id: 'bear', kind: '動物', name: '灰熊', text: '本來該冬眠，餓醒了。力氣比整群狼加起來還大。' }, { id: 'rival', kind: '動物', name: '外來狼', text: '紫色的氣味。牠們也在找一塊能過冬的地方。' }, { id: 'lone', kind: '動物', name: '孤狼', text: '離開家，自己找一群新的家人。急不得，得讓牠先聞聞你。' },
-  { id: 'aurora', kind: '天象', name: '極光', text: '北方的光。狼群常在這樣的夜裡一起嚎叫。' }, { id: 'storm', kind: '天象', name: '白毛風', text: '風把地上的雪再捲起來，天和地分不清楚。' }, { id: 'fog', kind: '天象', name: '凍霧', text: '霧滴一碰到樹枝就結成冰。看不見的時候，就靠鼻子。' }, { id: 'moon', kind: '天象', name: '滿月', text: '雪地把月光反回天上，夜裡也看得見自己的影子。' }, { id: 'dawn', kind: '天象', name: '雪停後的清晨', text: '最冷的時候，常常是天剛亮。' }, { id: 'gale', kind: '天象', name: '陣風', text: '樹叢背風的那一側，雪會堆得特別高。' },
-  { id: 'r-pine', kind: '足跡', name: '雪松坡', text: '狼群重新集結的地方。' }, { id: 'r-meadow', kind: '足跡', name: '白樺草原', text: '鹿在這裡把雪刨開，吃底下的乾草。' }, { id: 'r-ford', kind: '足跡', name: '冰河口', text: '白的可以走，黑的不要踩。' }, { id: 'r-home', kind: '足跡', name: '新巢谷', text: '背風的大石頭圍出一個家。' }, { id: 'r-east', kind: '足跡', name: '東岸松林', text: '白色之夜就在這裡度過。' }, { id: 'r-north', kind: '足跡', name: '北岸老林', text: '最老的樹，樹幹要三隻狼才圍得住。' }, { id: 'r-tundra', kind: '足跡', name: '凍原高地', text: '沒有樹，只有風。雪薄得看得見石頭。' }, { id: 'r-gorge', kind: '足跡', name: '雪崩谷', text: '兩邊的雪簷很重，別大聲說話。' },
-  { id: 'cache', kind: '足跡', name: '雪下的存糧', text: '前一場風雪凍死的鹿。雪是最好的冰庫，鼻子靈的先找到。' }, { id: 'side', kind: '足跡', name: '並肩奔跑', text: '跟同伴貼得夠近，跑起來會省力。' }, { id: 'nice', kind: '足跡', name: '漂亮的一撲', text: '從側後方、在對的距離起跳。' }, { id: 'ring', kind: '足跡', name: '方陣散了', text: '不是靠力氣，是靠耐心。' }, { id: 'ava', kind: '足跡', name: '跑贏雪崩', text: '別回頭，一直跑到開闊的地方。' }, { id: 'duel', kind: '足跡', name: '嚎叫對決', text: '聲音越整齊，聽起來狼就越多。' }, { id: 'grown', kind: '足跡', name: '長大了', text: '第一次跟著大人出門狩獵。' }, { id: 'litter', kind: '足跡', name: '新的一窩', text: '冬天還沒過完，家裡又熱鬧起來。' },
+  { id: 'elk', kind: '動物', name: '鹿群', text: '一隻抬頭，整群抬頭。' }, { id: 'old', kind: '動物', name: '落後的那一隻', text: '跟不上的那一隻。' }, { id: 'hare', kind: '動物', name: '雪兔', text: '白毛，黑耳尖。' }, { id: 'musk', kind: '動物', name: '麝牛', text: '圍成圈，護住小牛。' }, { id: 'bear', kind: '動物', name: '灰熊', text: '冬眠時餓醒了。' }, { id: 'rival', kind: '動物', name: '外來狼', text: '紫色的氣味就是牠們。' }, { id: 'lone', kind: '動物', name: '孤狼', text: '別急，等牠靠近。' },
+  { id: 'aurora', kind: '天象', name: '極光', text: '北方的光，適合嚎叫。' }, { id: 'storm', kind: '天象', name: '白毛風', text: '天和地都分不清。' }, { id: 'fog', kind: '天象', name: '凍霧', text: '看不見，就用鼻子。' }, { id: 'moon', kind: '天象', name: '滿月', text: '夜裡也看得見影子。' }, { id: 'dawn', kind: '天象', name: '雪停後的清晨', text: '天剛亮時最冷。' }, { id: 'gale', kind: '天象', name: '陣風', text: '背風那側，雪比較深。' },
+  { id: 'r-pine', kind: '足跡', name: '雪松坡', text: '狼群重新集結的地方。' }, { id: 'r-meadow', kind: '足跡', name: '白樺草原', text: '鹿在這裡刨雪吃草。' }, { id: 'r-ford', kind: '足跡', name: '冰河口', text: '白的可以走，黑的不要踩。' }, { id: 'r-home', kind: '足跡', name: '新巢谷', text: '大石頭擋風的家。' }, { id: 'r-east', kind: '足跡', name: '東岸松林', text: '白色之夜就在這裡度過。' }, { id: 'r-north', kind: '足跡', name: '北岸老林', text: '最老的樹，要三隻狼圍。' }, { id: 'r-tundra', kind: '足跡', name: '凍原高地', text: '沒有樹，只有風。' }, { id: 'r-gorge', kind: '足跡', name: '雪崩谷', text: '雪簷很重，小聲走。' },
+  { id: 'cache', kind: '足跡', name: '雪下的存糧', text: '鼻子靈的先找到。' }, { id: 'side', kind: '足跡', name: '並肩奔跑', text: '貼近同伴跑，比較省力。' }, { id: 'nice', kind: '足跡', name: '漂亮的一撲', text: '從側後方起跳。' }, { id: 'ring', kind: '足跡', name: '方陣散了', text: '不是靠力氣，是靠耐心。' }, { id: 'ava', kind: '足跡', name: '跑贏雪崩', text: '別回頭，一直跑。' }, { id: 'duel', kind: '足跡', name: '嚎叫對決', text: '越整齊，聽起來越多狼。' }, { id: 'grown', kind: '足跡', name: '長大了', text: '第一次跟著大人出門狩獵。' }, ...(SPRING ? VERNAL : []), { id: 'litter', kind: '足跡', name: '新的一窩', text: '家裡又熱鬧起來。' },
 ]
 export const found = () => BOOK.filter((b) => S.book[b.id]).length
 /** 下一個快達成的事：圖示、名字、完成幾成。永遠答得出來 */
 export type Next = { icon: Icon; t: string; v: number; go: string }
 export function goals(REG: Record<RegionId, { name: string }>): Next[] {
   const o: Next[] = [], y = young().slice().sort((a, b) => (b.stage ? FULL_AT : HALF_AT) - b.grow - ((a.stage ? FULL_AT : HALF_AT) - a.grow)).pop(); if (y) o.push({ icon: 'head', t: y.name, v: y.grow / (y.stage ? FULL_AT : HALF_AT), go: 'pack:' + y.id })
-  const L = (Object.keys(REG) as RegionId[]).filter((r) => level(r) < 3 && !(r === 'tundra' && S.m <= 4) && !(r === 'gorge' && S.m <= 5)).sort((a, b) => nextAt(a) - (S.land[a] || 0) - (nextAt(b) - (S.land[b] || 0)))[0]; if (L) o.push({ icon: 'map', t: REG[L].name, v: (S.land[L] || 0) / nextAt(L), go: 'land:' + L }); o.push({ icon: 'book', t: `${found()}／${BOOK.length}`, v: found() / BOOK.length, go: 'book' }); return o
+  const L = (Object.keys(REG) as RegionId[]).filter((r) => level(r) < 3 && reach(r, 1)).sort((a, b) => nextAt(a) - (S.land[a] || 0) - (nextAt(b) - (S.land[b] || 0)))[0]; if (L) o.push({ icon: 'map', t: REG[L].name, v: (S.land[L] || 0) / nextAt(L), go: 'land:' + L }); o.push({ icon: 'book', t: `${found()}／${BOOK.length}`, v: found() / BOOK.length, go: 'book' }); return o
 }

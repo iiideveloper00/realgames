@@ -4,11 +4,12 @@ import { CROSS_Z, GORGE_LEN, gorgeAt, gorgePt, riverDist, riverX, safePath } fro
 import { make, harder, type TripType } from '../game/daily'
 import type { Hare } from '../game/hare'
 import type { Musk } from '../game/musk'
+import { hyp } from '../core/num'
 /** 自動試玩：照玩家看得到的目標操作，用來驗證整條流程走得完 */
 export function bot(g: Game) {
   let cd = 0; const I = g.input; const tap = (a: string, wait = 1) => { if (cd <= 0) { I.pressed.add(a); cd = wait } }
   let jx = 0, jz = 0, jt = 0, jam = 0, side = 1   // 頂到樹一直沒前進就繞一下，跟人一樣
-  const to = (p: P2, mag: number) => { const q = g.player.pos; if (g.env.t - jt > 1) { if (jam <= 0 && Math.hypot(q.x - jx, q.z - jz) < .5 && jt > 0 && mag > .5) { jam = 1.3; side = -side } jx = q.x; jz = q.z; jt = g.env.t } if (jam > 0) jam -= 1 / 30; const a = Math.atan2(p.x - g.player.pos.x, p.z - g.player.pos.z), av = g.stage.forest.avoid(g.player.pos.x, g.player.pos.z, Math.sin(a), Math.cos(a), 4), d = wrap(g.camYaw - a - av * .8 - (jam > 0 ? side * 1.35 : 0)); I.mx = Math.sin(d); I.my = Math.cos(d); I.mag = mag }
+  const to = (p: P2, mag: number) => { const q = g.player.pos; if (g.env.t - jt > 1) { if (jam <= 0 && hyp(q.x - jx, q.z - jz) < .5 && jt > 0 && mag > .5) { jam = 1.3; side = -side } jx = q.x; jz = q.z; jt = g.env.t } if (jam > 0) jam -= 1 / 30; const a = Math.atan2(p.x - g.player.pos.x, p.z - g.player.pos.z), av = g.stage.forest.avoid(g.player.pos.x, g.player.pos.z, Math.sin(a), Math.cos(a), 4), d = wrap(g.camYaw - a - av * .8 - (jam > 0 ? side * 1.35 : 0)); I.mx = Math.sin(d); I.my = Math.cos(d); I.mag = mag }
   /** 新玩法：雪兔、麝牛、峽谷、巡守 */
   const trips = (_dt: number) => {
     const m = g.mission as any, s = m.step as string, P = g.player, ty = m.T!.type as TripType, d0 = (p: P2) => dist(p, P.pos)
@@ -19,10 +20,21 @@ export function bot(g: Game) {
     if (ty === 'gorge') { const A = gorgeAt(P.pos.x, P.pos.z); if (s === 'climb') { const q = gorgePt(A.s - 14); to(A.s > 58 ? q : m.lost.pos, m.noise > .55 ? .4 : .72); return } if (s === 'dig') { if (d0(m.lost.pos) > 2.1) to(m.lost.pos, .7); else tap('pounce', .4); return } if (s === 'run') { let d = A.s > GORGE_LEN - 62 ? -12 : 0; const l = m.ava.logs.find((k: any) => k.s > A.s && k.s - A.s < 3.4); if (l) tap('pounce', 1); for (const sl of m.slabs) if (sl.done && sl.s > A.s - 2 && sl.s - A.s < 26) d = -sl.side * 3; to(gorgePt(Math.min(GORGE_LEN - 12, A.s + 12), d), g.sta > .06 ? 1.3 : .95) } return }
     const q = m.posts[m.n] as P2; if (s === 'walk') { if (d0(q) > 2.4) to(q, .95); else if (m.read < 1) I.scent = true; else tap('pounce', 1.8) } else if (s === 'lone') { const d = d0(m.lone.pos); if (d > 7) to(m.lone.pos, d > 14 ? .62 : .42); else if (!g.stalk && P.speed < .3) tap('stalk', 1) } else if (s === 'duel') { if (m.rt > m.T1 - .02) tap('howl', .5) } else if (s === 'fight') { const r = g.rivals.filter((k) => !k.leave).sort((a, b) => d0(a.pos) - d0(b.pos))[0]; if (g.howlCd <= 0) tap('howl', 1); else if (r) { to(r.pos, .95); if (d0(r.pos) < 4) tap('pounce', 2) } }
   }
+  /** 春天：帶小狼、浮冰、母熊、守領地 */
+  const spring = (): boolean => {
+    const m = g.mission as any, s = m.step as string, P = g.player, ty = m.T!.type as TripType, d0 = (p: P2) => dist(p, P.pos), yaw = (p: P2) => Math.atan2(p.x - P.pos.x, p.z - P.pos.z)
+    if (ty === 'cub') { if (g.stalk && s !== 'hide') { tap('stalk', .4); return true } if (s === 'walk') { to(m.L.p, .72); return true } const L = m.L, ready = m.count() > 0 && m.ne === m.nl
+      if (s === 'leap') { const q = m.rel(P.pos), e = q.f > 0 ? 1 : -1, at = (f: number) => ({ x: L.p.x + Math.sin(L.yaw) * f, z: L.p.z + Math.cos(L.yaw) * f }); if (ready) { to(at(-e * 3), .95); if (Math.abs(q.f) < 3 && Math.abs(q.s) < 2 && Math.abs(wrap(yaw(at(-e * 3)) - P.yaw)) < .5) tap('pounce', 1.4) } else { if (d0(at(e * 3.2)) > .8) to(at(e * 3.2), .5); if (m.kids.some((k: any) => k.fly > 0) && g.howlCd <= 0) tap('howl', 4) } }
+      else if (s === 'vole') { const v = m.near(); if (v && ready) tap('pounce', 1.2); else if (!v) { const w = m.voles.filter((q: any) => !q.got).sort((a: any, b: any) => d0(a) - d0(b))[0]; if (w && d0(w) > 4) to(w, .5) } else if (m.kids.some((k: any) => k.fly > 0) && g.howlCd <= 0) tap('howl', 4) }
+      else if (s === 'hide') { if (!g.stalk) tap('stalk', .6) } else if (s === 'stray') { if (g.carrying) to(m.base, .95); else if (m.lone?.st === 'stray') { to(m.lone.p.pos, 1.3); if (d0(m.lone.p.pos) < 2.2) tap('pounce', .5) } } return true }
+    if (ty === 'floe') { if (s === 'shore') { if (g.goal) to(g.goal, .95); return true } if (s !== 'chase' && s !== 'back') return true; const T: P2 = s === 'chase' ? m.lost.p.pos : m.shore; if (s === 'chase' && m.can) { tap('pounce', .4); return true } const wet = riverDist(P.pos.x, P.pos.z); if (wet > 1.2 && s === 'chase') { to(Math.abs(T.z - P.pos.z) > 7 ? m.bank(T.z, m.from, 1) : T, 1.3); return true } const a = m.reach(yaw(T), g.carrying ? 5 : 5.4, .95); if (a) { const q = { x: P.pos.x + Math.sin(a.yaw) * 4, z: P.pos.z + Math.cos(a.yaw) * 4 }; to(q, .9); tap('pounce', .75) } else to(T, .5); return true }
+    if (ty === 'sow') { if (s === 'sneak' || s === 'back') { const T = s === 'sneak' ? m.q.p.pos : m.from; if (m.mood === 'rise' || m.mood === 'look') return true; if (!g.stalk && s === 'sneak') { tap('stalk', .5); return true } to(T, .8); if (s === 'sneak' && d0(T) < 2.2) tap('pounce', .5); return true } if (g.stalk) tap('stalk', .4); if (s === 'fight' && g.bear && !g.bear.away && g.lastOrder !== 'drive' && cd <= 0) { I.order = 'drive'; g.lastOrder = 'drive'; cd = 1 } return s !== 'fight' }
+    if (s === 'waves') { const r = m.near(); if (r) { to(r.pos, .95); if (d0(r.pos) < 4.2) tap('pounce', 1.5) } } else if (s === 'thief') { if (m.thief) { to(m.thief.pos, g.sta > .1 ? 1.3 : .95); if (d0(m.thief.pos) < 4.6) tap('pounce', 1.3) } else if (g.carrying) to(m.home, .95); else { to(m.q.p.pos, .9); if (d0(m.q.p.pos) < 2.2) tap('pounce', .5) } } else if (s === 'duel') { if (m.rt > m.T1 - .02) tap('howl', .5) } return true
+  }
   return (dt: number) => {
     cd -= dt; I.mag = 0; I.scent = false; const btn = document.querySelector<HTMLElement>('.panel.on .card, .panel.on.dim .btn.main'); if (g.state === 'choose') { btn?.click(); return } if (g.state !== 'play' || g.inCine) return
-    const m = g.mission!, s = m.step, P = g.player, H = g.herd, B = g.bear
-    if (m.T && m.T.type !== 'elk') { trips(dt); return }
+    const m = g.mission!, s = m.step, P = g.player, H = g.herd, B = g.bear; if (g.hud.asks === 'scent' && g.coach.fresh('scent')) I.scent = true; if (g.hud.asks === 'look' && g.coach.fresh('look')) { (I as any).turn = true; g.looked += 6 } else (I as any).turn = false
+    if (m.T && /^(cub|floe|sow|stand)$/.test(m.T.type)) { if (spring()) return } else if (m.T && m.T.type !== 'elk') { trips(dt); return }
     if (s === 'move') { I.mx = 0; I.my = 1; I.mag = .95 } else if (s === 'look') I.lookX += 6; else if (s === 'scent') I.scent = true; else if (s === 'howl') tap('howl', 6)
     else if (s === 'fir' && dist(g.goal!, P.pos) < 26) tap('howl', 6)
     else if (s === 'rivals') { const r = g.rivals.slice().sort((a, b) => dist(a.pos, P.pos) - dist(b.pos, P.pos))[0]; if (g.howlCd <= 0) tap('howl', 1); else if (r) { to(r.pos, .95); if (dist(r.pos, P.pos) < 4) tap('pounce', 2) } }
@@ -36,7 +48,7 @@ export function bot(g: Game) {
     } else if (g.pups.length && s !== 'home') {
       const w = g.pups.find((q) => q.inWater > 0); if (w) { to(w.pos, .7); if (dist(w.pos, P.pos) < 3.2) tap('pounce', .6); return } const lag = g.pups.reduce((n, q) => Math.max(n, dist(q.pos, P.pos)), 0)
       if (g.gust > .25) { const f = g.pups.slice().sort((a, b) => b.cold - a.cold)[0]; if (dist(f.pos, P.pos) > 1.6) to(f.pos, .8); return } if (lag > 12) { if (g.howlCd <= 0) tap('howl', 4); return }
-      const x = P.pos.x + 4, on = riverDist(x, CROSS_Z) < 4 && Math.abs(x - riverX(CROSS_Z)) < 30; to(on ? { x, z: safePath(x) } : g.goal || P.pos, on ? .55 : .62); if (g.carrying && !on) tap('pounce', 1)
+      const x = P.pos.x + 4, on = riverDist(x, CROSS_Z) < 4 && Math.abs(x - riverX(CROSS_Z)) < 30; to(on ? { x, z: safePath(x) } : g.goal || P.pos, on ? .5 : .62); if (g.carrying && !on) tap('pounce', 1)
     } else if (B) {
       if (B.away) { if (s === 'wait') { if (g.warmth < .85 && (m as any).away > 9) { if (!g.stalk) tap('stalk', 1) } else { if (g.stalk) tap('stalk', 1); I.scent = true } } return }
       const rel = wrap(Math.atan2(P.pos.x - B.pos.x, P.pos.z - B.pos.z) - B.yaw), d = dist(B.pos, P.pos); if (g.lastOrder !== 'drive' && cd <= 0) { I.order = 'drive'; g.lastOrder = 'drive'; cd = 1 }
@@ -51,14 +63,14 @@ export async function auto(g: Game, m: number, cp = 0, limit = 400, go?: () => P
     for (let i = 0; i < 15; i++) g.step(1 / 30); T += .5
     if (q.cineFn) { q.cineT += .5; if (q.cineT >= q.cineDur) { const e = q.cineEnd; q.cineFn = null; q.cineEnd = null; g.hud.cine(false); e?.() } }
     const s = `${g.state}/${g.mission?.step}`; if (s !== last) { log.push(`${T.toFixed(0)}s ${s} @${g.player.pos.x.toFixed(0)},${g.player.pos.z.toFixed(0)} 溫${g.warmth.toFixed(2)} 傷${g.hp.toFixed(2)} 飽${g.food.toFixed(2)}${g.bear ? ` 熊${g.bear.resolve.toFixed(2)} 肉${q.mission.left?.toFixed(2)}` : ''}${g.herd ? ` 警${g.herd.alert.toFixed(2)}${g.herd.state}` : ''}`); last = s }
-    if (/feast|down|home|won|meet|safe|over|end/.test(g.mission?.step || '')) await nap(60); if (g.mission !== m0) { log.push(`→ ${g.mission?.title}`); break } if (g.state === 'fail' || g.state === 'end') { log.push('結束 ' + document.querySelector('.panel h2')?.textContent); break } if (T % 10 === 0) await nap(1)
+    if (/feast|down|home|won|meet|safe|over|end|rest|call|bloom/.test(g.mission?.step || '')) await nap(60); if (g.mission !== m0) { log.push(`→ ${g.mission?.title}`); break } if (g.state === 'fail' || g.state === 'end') { log.push('結束 ' + document.querySelector('.panel h2')?.textContent); break } if (T % 10 === 0) await nap(1)
   }
   g.noRender = false; g.onDebug = null; g.input.fake = false; return { T, log }
 }
 /** 快轉到某章某步驟再過 extra 秒，然後恢復正常畫面（截圖用） */
 export async function until(g: Game, m: number, cp: number, step: string, extra = 0, limit = 240, go?: () => Promise<void>) {
   const q = g as any; g.noRender = true; g.input.fake = true; g.onDebug = bot(g); await (go ? go() : g.begin(m, cp)); let T = 0, hit = -1
-  while (T < limit) { g.step(1 / 30); for (const c of g.all()) c.render(1 / 30); T += 1 / 30; if (q.cineFn && (g.mission?.step !== step || hit >= 0 && extra > 0)) { q.cineT += 1 / 30; if (q.cineT >= q.cineDur) { const e = q.cineEnd; q.cineFn = null; q.cineEnd = null; g.hud.cine(false); e?.() } } if (hit < 0 && g.mission?.step === step) hit = T; if (hit >= 0 && T >= hit + extra) break; if (g.state !== 'play') break; if (/feast|down|safe/.test(g.mission?.step || '') && Math.floor(T * 30) % 15 === 0) await new Promise((r) => setTimeout(r, 30)); if (Math.floor(T * 30) % 900 === 0) await new Promise((r) => setTimeout(r, 1)) }
+  while (T < limit) { g.step(1 / 30); for (const c of g.all()) c.render(1 / 30); T += 1 / 30; if (q.cineFn && (g.mission?.step !== step || hit >= 0 && extra > 0)) { q.cineT += 1 / 30; if (q.cineT >= q.cineDur) { const e = q.cineEnd; q.cineFn = null; q.cineEnd = null; g.hud.cine(false); e?.() } } if (hit < 0 && g.mission?.step === step) hit = T; if (hit >= 0 && T >= hit + extra) break; if (g.state !== 'play') break; if (/feast|down|safe|rest|call|bloom/.test(g.mission?.step || '') && Math.floor(T * 30) % 15 === 0) await new Promise((r) => setTimeout(r, 30)); if (Math.floor(T * 30) % 900 === 0) await new Promise((r) => setTimeout(r, 1)) }
   g.noRender = false; return { T: +T.toFixed(1), step: g.mission?.step, state: g.state }
 }
 /** 指定玩法開一趟（測試用） */

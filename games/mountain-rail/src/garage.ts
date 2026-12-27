@@ -23,6 +23,8 @@ export const GARAGE: Item[] = [
   { id: 'log', kind: 'car', name: '運木車', ok: got('log'), show: 'log1', need: ['day'] },
   { id: 'clear', kind: 'car', name: '除障車', ok: got('clear'), show: 'work', need: ['day'] },
   { id: 'view', kind: 'car', name: '雲海觀景車', ok: s => s.up.view > 0, show: 'view', need: ['tools'] },
+  { id: 'market', kind: 'car', name: '市集車', ok: got('market'), show: 'market', need: ['day'] },
+  { id: 'plow', kind: 'car', name: '雪犁號', ok: got('plow'), show: 'plow', need: ['flake'] },
   { id: 'diesel', kind: 'car', name: '山嵐號', ok: s => s.up.diesel > 0, show: 'diesel', need: ['tools'] },
 ]
 export const unlocked = (s: Save) => GARAGE.filter(q => q.ok(s)).map(q => q.id)

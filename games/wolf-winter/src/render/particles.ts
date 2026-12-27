@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { GLSL_COMMON, U } from './shared'
+import { snowLeft } from './field'
+import { GLSL_COMMON, U, send } from './shared'
 
 /** 飄雪：盒子跟著鏡頭走並循環，暴風雪時拉成橫飛的雪線 */
 export class Snowfall {
@@ -29,9 +30,9 @@ export class Snowfall {
 
 /** 柔邊煙霧粒子：呼氣、踢起的雪、撲擊雪塵、水花 */
 export class Puffs {
-  mesh: THREE.Mesh; private n = 0; private p: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; r0: number; r1: number; a: number; g: number; c: number }[] = []; private A: Float32Array; private B: Float32Array; private g: THREE.InstancedBufferGeometry
+  mesh: THREE.Mesh; private n = 0; /** 前 n 個是活的；物件一直重複用，不每格配置 */ private p: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; r0: number; r1: number; a: number; g: number; c: number }[] = []; private A: Float32Array; private B: Float32Array; private g: THREE.InstancedBufferGeometry
   constructor(scene: THREE.Scene, private max = 260) {
-    const g = (this.g = new THREE.InstancedBufferGeometry()); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
+    for (let i = 0; i < max; i++) this.p.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 1, r0: 0, r1: 0, a: 0, g: 0, c: 0 }); const g = (this.g = new THREE.InstancedBufferGeometry()); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
     this.A = new Float32Array(max * 4); this.B = new Float32Array(max * 4); const at = (q: Float32Array) => { const b = new THREE.InstancedBufferAttribute(q, 4); b.setUsage(THREE.DynamicDrawUsage); return b }; g.setAttribute('pa', at(this.A)); g.setAttribute('pb', at(this.B))
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U } as any,
       vertexShader: `${GLSL_COMMON} attribute vec4 pa, pb; varying vec2 q; varying vec4 k; varying vec3 wp; void main(){ q = position.xy; k = pb; vec4 c = viewMatrix * vec4(pa.xyz, 1.); float s = sin(pb.z), co = cos(pb.z); c.xy += mat2(co, s, -s, co) * position.xy * pa.w; wp = pa.xyz; gl_Position = projectionMatrix * c; }`,
@@ -46,14 +47,14 @@ export class Puffs {
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 70; scene.add(this.mesh)
   }
   /** c：0 雪塵、1 呼氣霧、2 水珠 */
-  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, r0: number, r1: number, a: number, g = 0, c = 0) { if (this.p.length >= this.max) this.p.shift(); this.p.push({ x, y, z, vx, vy, vz, t: 0, life, r0, r1, a, g, c }) }
-  burst(p: THREE.Vector3, n: number, sp: number, r: number, a = .5) { for (let i = 0; i < n; i++) { const t = Math.random() * 6.28, s = sp * (.4 + Math.random()); this.emit(p.x + Math.cos(t) * r * .3, p.y + .05, p.z + Math.sin(t) * r * .3, Math.cos(t) * s, .6 + Math.random() * sp * .7, Math.sin(t) * s, .7 + Math.random() * .8, r * .25, r, a, 3.2) } }
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, r0: number, r1: number, a: number, g = 0, c = 0) { const P = this.p; if (this.n >= this.max) { const q = P[0]; P.copyWithin(0, 1); P[this.max - 1] = q; this.n-- } const q = P[this.n++]; q.x = x; q.y = y; q.z = z; q.vx = vx; q.vy = vy; q.vz = vz; q.t = 0; q.life = life; q.r0 = r0; q.r1 = r1; q.a = a; q.g = g; q.c = c }
+  burst(p: THREE.Vector3, n: number, sp: number, r: number, a = .5) { if (U.uThaw.value.x > 0) { const k = snowLeft(p.x, p.z); n = Math.ceil(n * (.2 + .8 * k)); a *= .3 + .7 * k } for (let i = 0; i < n; i++) { const t = Math.random() * 6.28, s = sp * (.4 + Math.random()); this.emit(p.x + Math.cos(t) * r * .3, p.y + .05, p.z + Math.sin(t) * r * .3, Math.cos(t) * s, .6 + Math.random() * sp * .7, Math.sin(t) * s, .7 + Math.random() * .8, r * .25, r, a, 3.2) } }
   /** 水花：一圈往外噴的水珠，加幾團往上的水 */
   splash(p: THREE.Vector3, n: number, sp: number, r: number) { for (let i = 0; i < n; i++) { const t = Math.random() * 6.28, big = i % 6 === 0, s = sp * (big ? .25 : .3 + Math.random() * .7), d = r * Math.sqrt(Math.random()); this.emit(p.x + Math.cos(t) * d, p.y + .04, p.z + Math.sin(t) * d, Math.cos(t) * s, sp * (.55 + Math.random() * .75), Math.sin(t) * s, .55 + Math.random() * .45, big ? .16 : .02 + Math.random() ** 2 * .065, big ? .62 : .03, big ? .9 : 1, 9.8, big ? 0 : 2) } }
   update(dt: number) {
-    const w = U.uWind.value; let n = 0; this.p = this.p.filter((q) => (q.t += dt) < q.life)
-    for (const q of this.p) { const k = q.t / q.life, dr = 1 - Math.exp(-(q.c === 2 ? .25 : q.c ? 1.6 : 1.1) * dt); q.vx += (w.x * .55 - q.vx) * dr; q.vz += (w.z * .55 - q.vz) * dr; q.vy -= q.g * dt; if (q.c === 1) q.vy += (.18 - q.vy) * dr; else q.vy *= 1 - dr * .6; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt
-      this.A.set([q.x, q.y, q.z, q.r0 + (q.r1 - q.r0) * Math.sqrt(k)], n * 4); this.B.set([q.a * Math.min(1, k * 8) * (1 - k) * (q.c === 2 ? 1.4 : 1 - k), q.c, q.life * 47 + k * .5, 0], n * 4); n++ }
-    this.g.instanceCount = n; this.mesh.visible = n > 0; this.g.attributes.pa.needsUpdate = this.g.attributes.pb.needsUpdate = true
+    const w = U.uWind.value, P = this.p, A = this.A, B = this.B; let n = 0
+    for (let i = 0; i < this.n; i++) { const q = P[i]; if ((q.t += dt) >= q.life) continue; if (i !== n) { P[i] = P[n]; P[n] = q } const k = q.t / q.life, dr = 1 - Math.exp(-(q.c === 2 ? .25 : q.c ? 1.6 : 1.1) * dt); q.vx += (w.x * .55 - q.vx) * dr; q.vz += (w.z * .55 - q.vz) * dr; q.vy -= q.g * dt; if (q.c === 1) q.vy += (.18 - q.vy) * dr; else q.vy *= 1 - dr * .6; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt
+      const o = n++ * 4; A[o] = q.x; A[o + 1] = q.y; A[o + 2] = q.z; A[o + 3] = q.r0 + (q.r1 - q.r0) * Math.sqrt(k); B[o] = q.a * Math.min(1, k * 8) * (1 - k) * (q.c === 2 ? 1.4 : 1 - k); B[o + 1] = q.c; B[o + 2] = q.life * 47 + k * .5 }
+    this.n = this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) { send(this.g.attributes.pa as THREE.BufferAttribute, n * 4); send(this.g.attributes.pb as THREE.BufferAttribute, n * 4) }
   }
 }

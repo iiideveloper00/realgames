@@ -14,7 +14,7 @@ def load(p):
 def body(x):  # 有聲音的那一段，去掉開頭結尾的靜音與淡出
     w = int(.1 * SR); r = np.sqrt((x[:len(x) // w * w].mean(1).reshape(-1, w) ** 2).mean(1)); on = np.where(r > np.median(r) * .28)[0]; return x[on[0] * w:(on[-1] + 1) * w], r
 T = json.loads((R / "src/core/tunes.json").read_text("utf8")); rep = []
-for n in ["calm", "hunt", "storm", "den", "tundra", "gorge"]:
+for n in list(force) or ["calm", "hunt", "storm", "den", "tundra", "gorge", "spring"]:
     best = None
     for f in sorted(M.glob(f"{n}_[0-9]*.wav")):
         x, r = body(load(f)); sec = len(x) / SR; db = 20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-9); k = max(1, len(r) // 8); lv = np.array([r[i:i + k].mean() for i in range(0, len(r) - k + 1, k)]); hole = lv.min() / (lv.mean() + 1e-9); s = score.get(f.stem, 0); ok = sec > 45 and db > -32 and hole > .12

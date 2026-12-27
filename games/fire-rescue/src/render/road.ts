@@ -1,11 +1,13 @@
 // 趕赴路段：40 m 一塊的街廓，循環使用；路口、施工、公園三種變化。車流用 instancing，一種車只多幾次 draw。
 import * as THREE from 'three'
 import { tree } from './tree.ts'
+import { front, roof } from './skyline.ts'
 import { Builder } from './geo.ts'
 import { mat, patch } from './mats.ts'
 import { car } from './truck.ts'
 export const CH = 40, HALF = 7.4
 export type ChunkKind = 'shop' | 'home' | 'park' | 'cross' | 'tower'
+/** 從高處看得到屋頂的場景才擺屋頂和陽台 */ let rich = false
 function facades(b: Builder, side: number, x0: number, x1: number, seed: number) { // side +1＝右側（z 正）
   let x = x0, k = seed * 7919 + 13; while (x < x1 - 3) { k = (k * 16807 + 11) % 2147483647; const w = Math.min(x1 - x, 9 + (k % 6)), h = 9 + ((k >> 4) % 5) * 3.2, z = side * (HALF + 3.2 + ((k >> 7) % 3) * 0.4), u = ((k >> 9) % 8) / 8
     const G = 3.05, D = 2.4, zb = z + side * D, up = (mt: string, X: number, Y: number, Z: number, W: number, H: number, uv: number[]) => { if (side > 0) b.quad(mt, [X + W, Y, Z], [-W, 0, 0], [0, H, 0], 1, uv); else b.quad(mt, [X, Y, Z], [W, 0, 0], [0, H, 0], 1, uv) }
@@ -13,7 +15,7 @@ function facades(b: Builder, side: number, x0: number, x1: number, seed: number)
     // 騎樓：一樓往內縮，店面在裡面，柱子撐著樓上
     const n = Math.max(2, Math.round(w / 3.5)), sw = (w - 0.3) / n; for (let i = 0; i < n; i++) { const q = (k >> (3 + i * 2)) & 7, r = q >> 2; up('shop', x + 0.15 + i * sw, 0.15, zb, sw, G - 0.15, [(q % 4) / 4 + 0.004, 0.754 - r * 0.25, (q % 4) / 4 + 0.246, 0.998 - r * 0.25]) }
     b.quad('concrete', [x, 0.152, side > 0 ? zb : z + 0.9], [w, 0, 0], [0, 0, -(D + 0.9)]); b.quad('concrete', [x, G, side > 0 ? z : zb], [w, 0, 0], [0, 0, D]); for (const c of w > 11.5 ? [x + 0.3, x + w / 2] : [x + 0.3]) b.box('concrete', c, 0.15, z + side * 0.28, 0.52, G - 0.15, 0.5, 0.02); b.box('sodium', x + w / 2, G - 0.09, z + side * 1.3, 1.2, 0.05, 0.12, 0.01)
-    for (const e of [x, x + w]) { const f = e === x ? -1 : 1, W = (z0: number, d: number, y: number, H: number) => b.quad('concrete', [e, y, z0 + (f * side > 0 ? 0 : side * d)], [0, 0, (f * side > 0 ? 1 : -1) * side * d], [0, H, 0]); W(z, 7, G, h - G); W(zb, 7 - D, 0, G) } b.box('concrete', x + w / 2, h, z + side * 3, w, 0.5, 6.4, 0.02); if (k & 32) { b.box('concrete', x + w * 0.4, h + 0.5, z + side * 3.4, 3, 2.1, 2.6, 0.03); b.cyl('metalD', x + w * 0.4, h + 2.6, z + side * 3.4, 0.62, 0.62, 1.5, 14) } b.box('metalD', x + w / 2, G, z - side * 0.5, w - 0.7, 0.07, 1.05, 0.01)
+    for (const e of [x, x + w]) { const f = e === x ? -1 : 1, W = (z0: number, d: number, y: number, H: number) => b.quad('concrete', [e, y, z0 + (f * side > 0 ? 0 : side * d)], [0, 0, (f * side > 0 ? 1 : -1) * side * d], [0, H, 0]); W(z, 7, G, h - G); W(zb, 7 - D, 0, G) } b.box('concrete', x + w / 2, h, z + side * 3, w, 0.5, 6.4, 0.02); if (rich) { roof(b, x, z, w, h, side, k); front(b, x, z, w, h, side, k) } else if (k & 32) { b.box('concrete', x + w * 0.4, h + 0.5, z + side * 3.4, 3, 2.1, 2.6, 0.03); b.cyl('metalD', x + w * 0.4, h + 2.6, z + side * 3.4, 0.62, 0.62, 1.5, 14) } b.box('metalD', x + w / 2, G, z - side * 0.5, w - 0.7, 0.07, 1.05, 0.01)
     // 直式招牌：伸出人行道，兩面都有字
     if (k % 5 !== 2) { const q = (k >> 6) % 8, X = x + w - 0.75, z0 = z - side * 0.15, z1 = z - side * 0.95, lo = Math.min(z0, z1), Y = 4.35 + ((k >> 8) % 3) * 0.35, uv = [q / 8, 0, q / 8 + 0.125, 0.5]; b.box('metalD', X, Y - 0.04, lo + 0.4, 0.15, 3.28, 0.86, 0.02); b.quad('shop', [X - 0.082, Y, lo], [0, 0, 0.8], [0, 3.2, 0], 1, uv); b.quad('shop', [X + 0.082, Y, lo + 0.8], [0, 0, -0.8], [0, 3.2, 0], 1, uv); for (const y of [Y + 0.4, Y + 2.7]) b.box('metalD', X, y, z - side * 0.08, 0.05, 0.05, 0.3, 0.005) }
     // 路邊機車
@@ -22,7 +24,7 @@ function facades(b: Builder, side: number, x0: number, x1: number, seed: number)
 /** 機車：車頭朝 -z */
 function scooter(b: Builder, x: number, z: number, ry: number, c: number) { const P = c ? 'white' : 'metalD'; b.push(x, 0.15, z, ry); for (const w of [-0.62, 0.6]) b.cyl('metalD', 0.05, 0.24, w, 0.24, 0.24, 0.1, 16, 0, Math.PI / 2); b.box(P, 0, 0.3, 0.42, 0.3, 0.4, 0.86, 0.09); b.box(P, 0, 0.26, -0.12, 0.3, 0.08, 0.5, 0.03); b.push(0, 0.34, -0.42, 0, -0.32); b.box(P, 0, 0, 0, 0.4, 0.62, 0.09, 0.04); b.pop(); b.box('metalD', 0, 0.7, 0.36, 0.27, 0.12, 0.74, 0.05); b.box(P, 0, 0.93, -0.3, 0.24, 0.2, 0.2, 0.07); b.tube('metalD', [[-0.34, 1.03, -0.16], [0, 1.07, -0.26], [0.34, 1.03, -0.16]], 0.018, 6, 5); for (const s of [-1, 1]) { b.tube('metalD', [[s * 0.24, 1.05, -0.22], [s * 0.3, 1.24, -0.24]], 0.008, 3, 4); b.sphere('metalD', s * 0.31, 1.28, -0.24, 0.06, [1, 0.75, 0.3], 8, 6) } b.box('taill', 0, 0.52, 0.86, 0.14, 0.06, 0.03, 0.01); b.pop() }
 /** 幾段街景合成一組：同一種材質只畫一次 */
-export const chunks = (list: [number, ChunkKind, number][]) => { const b = new Builder(); for (const [x, k, s] of list) { b.push(x); chunk(k, s, b); b.pop() } return b.build() }
+export const chunks = (list: [number, ChunkKind, number][], high = false) => { const b = new Builder(); rich = high; for (const [x, k, s] of list) { b.push(x); chunk(k, s, b); b.pop() } rich = false; return b.build() }
 export function chunk(kind: ChunkKind, seed: number, into?: Builder) {
   const b = into ?? new Builder(), L = CH; b.quad('asphalt', [0, 0, HALF], [L, 0, 0], [0, 0, -HALF * 2]); const M = (x: number, z: number, w: number, d: number) => b.quad('markW', [x, 0.012, z + d / 2], [w, 0, 0], [0, 0, -d])
   if (kind === 'cross') { // 路口：斑馬線、停止線、橫向道路、紅燈
@@ -36,7 +38,7 @@ export function works() { const b = new Builder(); for (let x = -9; x <= 9; x +=
 let paintI: THREE.MeshStandardMaterial | null = null
 export class Fleet { // 同款車共用 instanced mesh，烤漆顏色走 instanceColor
   meshes: THREE.InstancedMesh[][] = []; g = new THREE.Group(); private n = [0, 0]; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private one = new THREE.Vector3(1, 1, 1); private p = new THREE.Vector3(); private c = new THREE.Color()
-  constructor(max = 12) { paintI ??= patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.35, envMap: mat('paintS').envMap, envMapIntensity: 0.9 }) as THREE.MeshStandardMaterial, { burnable: 0, key: 'pi' }); for (const kind of [0, 1]) { const src = car('paintS', kind); this.meshes.push(src.children.map((o) => { const s = o as THREE.Mesh, paint = s.material === mat('paintS'), im = new THREE.InstancedMesh(s.geometry, paint ? paintI! : s.material as THREE.Material, max); im.frustumCulled = false; im.count = 0; if (paint) { im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); im.userData.paint = true } this.g.add(im); return im })) } }
+  constructor(max = 12) { paintI ??= patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.35, envMap: mat('paintS').envMap, envMapIntensity: 0.9 }) as THREE.MeshStandardMaterial, { burnable: 0, key: 'pi' }); paintI.envMap = mat('paintS').envMap; for (const kind of [0, 1]) { const src = car('paintS', kind); this.meshes.push(src.children.map((o) => { const s = o as THREE.Mesh, paint = s.material === mat('paintS'), im = new THREE.InstancedMesh(s.geometry, paint ? paintI! : s.material as THREE.Material, max); im.frustumCulled = false; im.count = 0; if (paint) { im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); im.userData.paint = true } this.g.add(im); return im })) } }
   begin() { this.n = [0, 0] }
   put(kind: number, x: number, y: number, z: number, ry: number, color: number) { const i = this.n[kind], L = this.meshes[kind]; if (i >= L[0].instanceMatrix.count) return; this.n[kind]++; this.m.compose(this.p.set(x, y, z), this.q.setFromAxisAngle(this.up, ry), this.one); for (const im of L) { im.setMatrixAt(i, this.m); if (im.userData.paint) im.setColorAt(i, this.c.set(color)) } }
   end() { this.meshes.forEach((L, k) => { for (const im of L) { im.count = this.n[k]; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true } }) }

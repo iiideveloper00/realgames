@@ -1,0 +1,10 @@
+// 每格配置了多少記憶體、誰配置的：node tools/alloc.mjs <網址> [秒數] [關卡]（用開發伺服器才看得到函式名）
+import puppeteer from 'puppeteer-core'
+const url = process.argv[2] ?? 'http://localhost:5306/', sec = +(process.argv[3] ?? 20), lv = +(process.argv[4] ?? 0)
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--js-flags=--expose-gc'] }), p = await b.newPage()
+await p.setViewport({ width: 915, height: 412, deviceScaleFactor: 1, isMobile: true, hasTouch: true, isLandscape: true }); await p.goto(url + '?q=0'); await p.waitForFunction('window.__game?.hotMs', { timeout: 90000 })
+await p.evaluate(lv => { const g = __game.g; g.auto = true; g.save.stars = { m1: 3, m2: 3, m3: 3, m4: 3 }; g.save.seen = ['cord', 'reg', 'brk', 'coal', 'water', 'sand', 'rev', 'hand']; __game.go(lv) }, lv); await new Promise(f => setTimeout(f, 6000))
+const c = await p.createCDPSession(); await c.send('HeapProfiler.enable'); const f0 = await p.evaluate(() => { globalThis.__n = 0; const f = () => { __n++; requestAnimationFrame(f) }; f(); const m = performance.memory.usedJSHeapSize; return m })
+await c.send('HeapProfiler.startSampling', { samplingInterval: 1024, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }); await new Promise(f => setTimeout(f, sec * 1000)); const { profile } = await c.send('HeapProfiler.stopSampling'), n = await p.evaluate('__n')
+const S = new Map(); const walk = q => { const k = `${q.callFrame.functionName || '(匿名)'} ${q.callFrame.url.split('/').pop().split('?')[0]}:${q.callFrame.lineNumber + 1}`; S.set(k, (S.get(k) ?? 0) + q.selfSize); for (const x of q.children) walk(x) }; walk(profile.head)
+const L = [...S].sort((a, b) => b[1] - a[1]), T = L.reduce((a, q) => a + q[1], 0); console.log(`關 ${lv}：${sec} 秒 ${n} 格，共配置 ${(T / 1048576).toFixed(1)} MB＝每格 ${(T / n / 1024).toFixed(2)} KB`); for (const [k, v] of L.slice(0, 34)) console.log((v / n).toFixed(0).padStart(7), 'B/格', k); await b.close()

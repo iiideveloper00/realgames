@@ -1,5 +1,5 @@
 /** 地形：遠景山體函數 ＋ 沿線殘差修正 ＋ 路基整地。純計算，可在 node 測試。 */
-import { A, B, C, SPUR, SPUR_AT, STATIONS, Path } from './route.ts'
+import { A, B, C, DS, D_PRE, SPUR, SPUR_AT, STATIONS, PATHS, Path } from './route.ts'
 import { clamp, lerp, ss, noise, fbm, ridged, drain } from './util.ts'
 export const FS = 3, CS = 24
 export type HF = ReturnType<typeof hfOf>
@@ -13,6 +13,10 @@ function farH(x: number, z: number) {
   h += (r * 1.15 - .12) * 420 * ss(650, 2600, side) * ss(700, 2600, n) * (1 - top * (.18 + .74 * east))         // 兩側高山
   h += (r * 1.2 - .1) * 620 * ss(5300, 7600, n)                                // 北方主脊
   h -= (95 + 120 * east) * ss(40, lerp(620, 430, east), side) * top  // 草原稜線兩側下切，看得到雲海
+  { // 雪山：西北角的大山塊，主峰在雪山線的迴彎中間
+    const dx = x - 590, dn = n - 4330, m = Math.exp(-(dx * dx / 270400 + dn * dn / 384400) * 1.15) * ss(3300, 3800, n) * (1 - ss(930, 1330, x)), p = Math.exp(-(dx * dx + dn * dn) / 72200)
+    h += m * (95 + 190 * r) + p * 150 * (.6 + .8 * r)
+  }
   h += fbm(x / 120, z / 120, 3) * (2 + 12 * ss(1300, 2400, n)) + ss(-300, -1500, n) * 30 * (r - .3)
   return Math.max(h, 1.5 + 2.2 * noise(x / 140, z / 140))
 }
@@ -22,7 +26,7 @@ export function* hfGen(detail = true) {
   const cx0 = bx0 - 192 * 24, cz0 = bz0 - 192 * 22, cnx = Math.round((192 * 58) / CS) + 1, cnz = Math.round((192 * 66) / CS) + 1
   // 殘差樣點
   const sx: number[] = [], sz: number[] = [], sr: number[] = []
-  const tracks: [Path, number, number][] = [[A, 0, A.len], [B, 0, B.len], [C, 0, C.len], [SPUR, SPUR_AT, SPUR.len]]
+  const tracks: [Path, number, number][] = [[A, 0, A.len], [B, 0, B.len], [C, 0, C.len], [SPUR, SPUR_AT, SPUR.len], [DS, D_PRE - 9, DS.len]]
   for (const [p, a, b] of tracks) for (let s = a; s <= b; s += 9) {
     const q = p.inStruct(s); let h = p.y[s] - .55
     if (q?.kind === 'trestle' && !q.depth) continue
@@ -56,7 +60,7 @@ export function* hfGen(detail = true) {
   half.fill(0)
   for (const [p, a, b] of tracks) for (let s = a; s <= b; s++) {
     const q = p.inStruct(s), on = !q || (q.kind === 'girder' && (s < q.a + 4 || s > q.b - 4)); let hw = 4.3
-    for (const t of STATIONS) if ([A, B, C][t.path] === p && s > t.a - 40 && s < t.b + 40) hw = lerp(13, 4.3, ss(0, 40, Math.max(t.a - s, s - t.b)))
+    for (const t of STATIONS) if (PATHS[t.path] === p && s > t.a - 40 && s < t.b + 40) hw = lerp(p === DS ? 21 : 13, 4.3, ss(0, 40, Math.max(t.a - s, s - t.b)))
     stamp(p.x[s], p.z[s], p.y[s] - .62, on ? hw : 0, 58); if (!(s & 31)) yield
   }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {

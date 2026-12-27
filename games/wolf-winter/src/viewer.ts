@@ -3,11 +3,12 @@ import * as THREE from 'three'
 import { loadSpecies } from './animal/species'
 import { Animal, balanceFur } from './animal/animal'
 import { Sky } from './render/sky'
-import { U, patch } from './render/shared'
+import { U, patch, hookCasters } from './render/shared'
+import { hyp } from './core/num'
 export async function viewer(q: URLSearchParams) {
   const canvas = document.getElementById('c') as HTMLCanvasElement; const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: !!q.get('strip') }); r.setPixelRatio(1); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .05, 2000); const sky = new Sky(r, scene); sky.setShadow(2048, 6); sky.set(q.get('tod') || 'morning')
-  const g = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), patch(new THREE.MeshStandardMaterial({ color: 0xdfe6f0, roughness: .9 }), { key: 'flat' })); g.receiveShadow = true; scene.add(g)
+  const scene = new THREE.Scene(); hookCasters(r, scene); const cam = new THREE.PerspectiveCamera(30, 1, .05, 2000); const sky = new Sky(r, scene); sky.setShadow(2048, 6); sky.set(q.get('tod') || 'morning')
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), patch(new THREE.MeshLambertMaterial({ color: 0xdfe6f0 }), { key: 'flat' })); g.receiveShadow = true; scene.add(g)
   const names = (q.get('view') || 'wolf').split(','); await Promise.all(names.map(loadSpecies))
   const coat = (q.get('coat') || '').split(','); const list = names.map((n, i) => new Animal(scene, n, coat[i] || (n === 'wolf' ? 'alpha' : n === 'stag' ? 'deer' : n), +(q.get('s')?.split(',')[i] || 1)))
   const v = +(q.get('v') || 0), pose = q.get('pose'); const ground = () => 0
@@ -27,7 +28,7 @@ export async function viewer(q: URLSearchParams) {
     for (let i = 0; i < 240; i++) step(1 / 60)
     const f = list[0].rig.strideFreq(Math.max(v, .3)), T = +(q.get('T') || 0) || 1 / f, sub = 6; let slide = 0; const L = list[0].rig.legs, pv = L.map((l) => l.world.clone())
     for (let i = 0; i < n; i++) { c.drawImage(r.domElement, (i % cols) * w, Math.floor(i / cols) * h, w, h); c.fillStyle = '#000'; c.font = '13px sans-serif'; c.fillText(`${i}/${n} ${list[0].rig.gait}`, (i % cols) * w + 6, Math.floor(i / cols) * h + 16)
-      for (let k = 0; k < sub; k++) { const pl = L.map((l) => l.planted); L.forEach((l, j) => pv[j].copy(l.world)); step(T / n / sub); L.forEach((l, j) => { if (pl[j] && l.planted) slide = Math.max(slide, Math.hypot(l.world.x - pv[j].x, l.world.z - pv[j].z)) }) } }
+      for (let k = 0; k < sub; k++) { const pl = L.map((l) => l.planted); L.forEach((l, j) => pv[j].copy(l.world)); step(T / n / sub); L.forEach((l, j) => { if (pl[j] && l.planted) slide = Math.max(slide, hyp(l.world.x - pv[j].x, l.world.z - pv[j].z)) }) } }
     ;(window as any).__slide = slide
   } else { for (let i = 0; i < 90; i++) step(1 / 30); r.setAnimationLoop(() => step(1 / 60)) }
 }

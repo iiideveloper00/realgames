@@ -150,16 +150,36 @@ def flap():  # 一群鳥同時振翅：很多下短促的風聲，越來越遠
         while q < sec - .12:
             m = int(.075 * R); i = int(q * R); x[i:i + m] += bp(r.standard_normal(m), 260, 2300) * env(m, [(0, 0), (.3, 1), (1, 0)]) ** 1.4 * g * np.exp(-q * 1.9); q += w * r.uniform(.94, 1.08)
     return x
+def splash():  # 落水：一聲悶的、水花往外灑、幾串氣泡
+    r = np.random.default_rng(71); t = T(1.5); n = len(t); x = bp(r.standard_normal(n), 380, 5200) * env(n, [(0, 0), (.012, 1), (.10, .55), (.32, .20), (.7, .05), (1, 0)]) + lp(r.standard_normal(n), 420) * np.exp(-t * 13) * 2.4 + np.sin(2 * np.pi * 88 * t * (1 + .5 * np.exp(-t * 16))) * np.exp(-t * 12) * .55
+    for _ in range(46):
+        q = int(np.clip(r.gamma(2.2, .15), .03, 1.35) * R); f = r.uniform(420, 1900); m = int(r.uniform(.012, .05) * R); m = min(m, n - q); tt = np.arange(m) / R; x[q:q + m] += np.sin(2 * np.pi * (f * tt + f * 5 * tt ** 2)) * np.exp(-tt * r.uniform(60, 130)) * r.uniform(.08, .34)
+    return verb(x, .7, .16, r, .01, 3800)
+def birds():  # 春天的林子：三種鳥各唱各的，隔幾秒一句，遠近不同
+    r = np.random.default_rng(72); sec = 23.; n = int(sec * R); out = np.zeros((2, n))
+    def tone(f0, f1, d, wob=0., k=1.6):
+        m = int(d * R); u = np.linspace(0, 1, m); f = f0 + (f1 - f0) * u ** k + wob * np.sin(2 * np.pi * 34 * u * d); return np.sin(2 * np.pi * np.cumsum(f) / R) * np.sin(np.pi * u) ** .7
+    def phrase(kind):
+        if kind == 0: b = r.uniform(4300, 4700); s = [tone(b, b * .985, .24), None, tone(b * .86, b * .855, .30), None, tone(b * .86, b * .85, .26)]; g = .06                                   # 山雀：兩三個長音
+        elif kind == 1: b = r.uniform(3100, 3600); s = [x for i in range(int(r.integers(5, 9))) for x in (tone(b * (1.35 - i * .05), b * (.95 - i * .03), .06, 120), None)]; g = .024   # 雀：一串往下滾
+        else: b = r.uniform(2300, 2700); s = [tone(b, b * 1.18, .11), None, tone(b * 1.32, b * 1.05, .15, 60), None, tone(b * .92, b * 1.24, .10), None, tone(b * 1.15, b * .9, .19, 90)]; g = .05   # 鶇：會轉彎的句子
+        return np.concatenate([np.zeros(int(g * R)) if a is None else a for a in s])
+    q = .4
+    while q < sec - 2.4:
+        kind = int(r.integers(0, 3)); p = phrase(kind); far = r.uniform(0, 1); pan = r.uniform(.15, .85); a = (.95 - far * .72) * (1 if kind else .8); i = int(q * R); e = min(len(p), n - i); p = lp(p, 7000 - far * 3200)[:e]
+        for c in range(2): out[c, i:i + e] += p * a * np.sqrt(pan if c else 1 - pan)
+        q += r.uniform(.7, 2.3)
+    w = verb(out, 2.2, .42, r, .05, 4200)[:, :n]; bed = np.stack([bp(pink(n, r), 500, 2600) for _ in range(2)]) * .035; return loop(w / (np.abs(w).max() + 1e-9) + bed, 2.)
 J = {
-  'caw': caw, 'flap': flap,
+  'caw': caw, 'flap': flap, 'splash': splash, 'birds': birds,
   **{f'step{i}': (lambda i=i: step(i)) for i in (1, 2, 3)}, 'deep1': lambda: step(11, 1.), 'deep2': lambda: step(12, 1.), 'ice1': lambda: icestep(1), 'ice2': lambda: icestep(2),
   'howl1': lambda: howl(1, 415, 4.1, S1), 'howl2': lambda: howl(2, 372, 4.6, S2), 'howl3': lambda: howl(3, 440, 4.3, S3), 'howl4': lambda: howl(4, 392, 3.5, S4),
   'growl': lambda: growl(1, 84, 1.2, 1.1) * env(len(T(1.2)), [(0, 0), (.12, 1), (.7, .8), (1, 0)]), 'roar': roar, 'yelp': yelp, 'pupcry': pupcry, 'snort': snort, 'bark': bark, 'icecrack': lambda: crack(1), 'icebreak': lambda: crack(2, 1), 'thump': thump, 'whoosh': whoosh, 'sniff': sniff, 'chime': chime2, 'pant': pant,
   'wind': lambda: wind(1, 22, 0), 'blizzard': lambda: wind(2, 22, 1), 'forest': forest, 'river': river, 'm_calm': m_calm, 'm_tense': m_tense, 'm_storm': m_storm }
-PK = {'step1': .7, 'step2': .7, 'step3': .7, 'wind': .6, 'forest': .5, 'river': .5, 'm_calm': .8, 'm_tense': .8, 'm_storm': .85}
-LOOPS = ('wind', 'blizzard', 'forest', 'river', 'm_calm', 'm_tense', 'm_storm')
+PK = {'step1': .7, 'step2': .7, 'step3': .7, 'wind': .6, 'forest': .5, 'river': .5, 'birds': .5, 'm_calm': .8, 'm_tense': .8, 'm_storm': .85}
+LOOPS = ('wind', 'blizzard', 'forest', 'river', 'birds', 'm_calm', 'm_tense', 'm_storm')
 def tail(x): return np.concatenate([x, x[..., :int(.2 * R)]], -1)      # 多留 0.2 秒，讓循環點避開 MP3 首尾間隙
-def job(n): long = n.startswith('m_') or n in ('wind', 'blizzard', 'forest', 'river'); return save(n, tail(np.atleast_2d(J[n]())) if n in LOOPS else J[n](), PK.get(n, .85), '112k' if n.startswith('m_') else '80k' if long else '64k')
+def job(n): long = n.startswith('m_') or n in ('wind', 'blizzard', 'forest', 'river', 'birds'); return save(n, tail(np.atleast_2d(J[n]())) if n in LOOPS else J[n](), PK.get(n, .85), '112k' if n.startswith('m_') else '80k' if long else '64k')
 if __name__ == '__main__':
     names = sys.argv[1:] or list(J)
     with ProcessPoolExecutor(6) as ex:

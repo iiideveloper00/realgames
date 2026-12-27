@@ -1,6 +1,6 @@
 node_modules
 dist
-android
+/android
 art/raw
 shots
 *.log
@@ -9,3 +9,5 @@ release/*.apk
 art/music
 art/voice*
 __pycache__
+.phone
+tutorial/out

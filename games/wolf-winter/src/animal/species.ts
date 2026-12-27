@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { limit } from '../core/limit'
 
 export type V3 = [number, number, number]
 export type Species = { name: string; height: number; bones: string[]; joints: Record<string, V3>; fur: number; lods: Geo[]; bi: Record<string, number> }
@@ -8,7 +9,7 @@ const cache = new Map<string, Promise<Species>>()
 export const SPECIES: Record<string, Species> = {}
 export function loadSpecies(name: string): Promise<Species> {
   if (!cache.has(name)) cache.set(name, (async () => {
-    const ab = await (await fetch(`models/${name}.bin`)).arrayBuffer()
+    const ab = await limit(fetch(`models/${name}.bin`).then((re) => { if (!re.ok) throw new Error(`${name}.bin ${re.status}`); return re.arrayBuffer() }), 20000)
     const n = new DataView(ab).getUint32(0, true); const m = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 4, n))); const base = 4 + n
     const lods = m.lods.map((l: any): Geo => {
       const q = new Uint16Array(ab, base + l.pos, l.n * 4), pos = new Float32Array(l.n * 3)
@@ -18,7 +19,7 @@ export function loadSpecies(name: string): Promise<Species> {
     })
     const s: Species = { ...m, lods, bi: Object.fromEntries(m.bones.map((b: string, i: number) => [b, i])) }
     SPECIES[name] = s; return s
-  })())
+  })().catch((e) => { cache.delete(name); throw e }))   // 沒抓到就忘掉，下次要用時重新抓
   return cache.get(name)!
 }
 
@@ -30,7 +31,7 @@ export function furGeometry(sp: Species, lod: number, shells: number): THREE.Buf
   const key = `${sp.name}|${lod}|${shells}`; const c = geoCache.get(key); if (c) return c
   const A = shared(sp, lod); let bg: THREE.BufferGeometry
   if (shells) {
-    const ig = new THREE.InstancedBufferGeometry(); const a = new Float32Array(shells).map((_, i) => (shells - 1 - i) / shells)   // 由外往內畫：被外層毛尖蓋住的內層不必再著色
+    const ig = new THREE.InstancedBufferGeometry(); const a = shells > 3 ? new Float32Array(shells).map((_, i) => (shells - 1 - i) / shells) : new Float32Array(shells === 3 ? [.86, .5, -.18] : shells === 2 ? [.78, -.34] : [-.55])   // 由外往內畫：被外層毛尖蓋住的內層不必再著色。負的＝實心，層數少時底層撐厚一點，身形才不會變瘦
     ig.setAttribute('shell', new THREE.InstancedBufferAttribute(a, 1)); ig.instanceCount = shells; bg = ig
   } else bg = new THREE.BufferGeometry()
   for (const n of ['position', 'normal', 'skinIndex', 'skinWeight', ...(shells ? ['aPat', 'aFlow'] : [])]) bg.setAttribute(n, A[n])

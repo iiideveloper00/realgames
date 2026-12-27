@@ -20,22 +20,25 @@ export const MOODS: Record<string, Mood> = {
   maple: { zen: 0x3a72b4, hor: 0xf4d2a0, sun: 0xffd59a, sunI: 4, el: 27, az: 246, fog: 0xccb091, fogSun: 0xffd193, fogD: .0007, fogH: 70, haze: .00000006, envI: 1, clouds: .24, cloudCol: 0xfff0dc, exp: .84, overcast: 0 },
   snow: { zen: 0x86a3bd, hor: 0xdde6ee, sun: 0xfff0dc, sunI: 2.3, el: 32, az: 240, fog: 0xc2cdd8, fogSun: 0xefeae2, fogD: .0019, fogH: 120, haze: .0000001, envI: 1.05, clouds: .7, cloudCol: 0xeff3f7, exp: .7, overcast: .35 },
   stars: { zen: 0x0a1534, hor: 0x2b4d7c, sun: 0xa9c4f4, sunI: .95, el: 40, az: 262, fog: 0x17294a, fogSun: 0x2a426a, fogD: .0005, fogH: 80, haze: .00000004, envI: 1.75, clouds: .02, cloudCol: 0x2a3c58, exp: 1.35, stars: 3, overcast: 0 },
+  /* 雪山線：剛下過雪的早晨 */ snowsun: { zen: 0x3a78c8, hor: 0xf0dcc8, sun: 0xffe2b8, sunI: 4.3, el: 24, az: 232, fog: 0xc4d2e2, fogSun: 0xffe6c4, fogD: .0007, fogH: 130, haze: .00000006, envI: 1, clouds: .3, cloudCol: 0xfff2e4, exp: .7, overcast: 0 },
+  /* 雪山線：雲上的大晴天、夕照雪山、雪崩過後的慶典夜 */ alpine: { zen: 0x1b56b4, hor: 0xc3dcf0, sun: 0xfff3e0, sunI: 4.4, el: 38, az: 236, fog: 0xaecbe4, fogSun: 0xf4ecdc, fogD: .00028, fogH: 160, haze: .00000004, envI: .95, clouds: .16, cloudCol: 0xffffff, exp: .64, overcast: 0 },
+  alpenglow: { zen: 0x3c5a92, hor: 0xf3b79a, sun: 0xffc48e, sunI: 3.7, el: 21, az: 238, fog: 0xc9a9ac, fogSun: 0xffc79c, fogD: .0007, fogH: 160, haze: .00000006, envI: 1.15, clouds: .36, cloudCol: 0xffc9b4, exp: .74, overcast: 0 },
   snownight: { zen: 0x12244a, hor: 0x40608e, sun: 0xc8d8f8, sunI: 1.5, el: 40, az: 262, fog: 0x334a6a, fogSun: 0x4a668c, fogD: .0014, fogH: 100, haze: .00000006, envI: 1.7, clouds: .3, cloudCol: 0x5a7298, exp: 1.2, stars: 1.6, overcast: 0 },
   /** 雨勢轉小、雲縫透光（第三關後半） */
   rift: { zen: 0x5f86a6, hor: 0xe8cda0, sun: 0xffe2b0, sunI: 4.4, el: 46, az: 70, fog: 0x93a3a4, fogSun: 0xf0cf98, fogD: .0019, fogH: 160, haze: .0000002, envI: 2.1, clouds: .7, cloudCol: 0xd8d2c4, exp: 1.3, overcast: .3 },
 }
-const col = new THREE.Color(), col2 = new THREE.Color()
+const col = new THREE.Color(), col2 = new THREE.Color(), CK = ['zen', 'hor', 'sun', 'fog', 'fogSun', 'cloudCol'] as const, NK = ['sunI', 'el', 'az', 'fogD', 'fogH', 'haze', 'envI', 'clouds', 'exp', 'overcast', 'stars'] as const, hues = () => ({ zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), fog: new THREE.Color(), fogSun: new THREE.Color(), cloudCol: new THREE.Color() })
 export class Env {
   sun = new THREE.DirectionalLight(0xffffff, 3); sky: THREE.Mesh; sea: THREE.Mesh; rain: THREE.LineSegments; fog = new THREE.FogExp2(0xffffff, .001)
   cur: Mood = { ...MOODS.morning }; from = this.cur; rainAmt = 0; rainT = 0; seaOn = false; inCloud = 0; flash = 0; extraFog = 0; extraFogT = 0; tunnel = 0; /** 雲海的高度 */ cy = { value: CLOUD_Y }; private fall!: THREE.Points; private fu!: Record<string, THREE.IUniform>; private fallK = 0
   private u: Record<string, THREE.IUniform>; private pm: THREE.PMREMGenerator; private rt?: THREE.WebGLRenderTarget; private envScene = new THREE.Scene(); private lastEnv: Mood | null = null; private ru: Record<string, THREE.IUniform>
   constructor(public scene: THREE.Scene, private gl: THREE.WebGLRenderer, hTex: THREE.DataTexture, hp: THREE.Vector4, cTex: THREE.DataTexture, cp: THREE.Vector4, shadow: number) {
-    scene.fog = this.fog; scene.add(this.sun, this.sun.target)
+    scene.fog = this.fog; scene.add(this.sun, this.sun.target); for (const k of CK) { this.C[k].set(this.cur[k]); this.C2[k].set(this.target[k]) }
     this.sun.castShadow = shadow > 0
     if (shadow) { this.sun.shadow.mapSize.setScalar(shadow); const c = this.sun.shadow.camera; c.left = c.bottom = -46; c.right = c.top = 46; c.near = 1; c.far = 260; this.sun.shadow.bias = -.0006; this.sun.shadow.normalBias = .05; this.sun.shadow.intensity = .96 }
     this.u = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSC: { value: new THREE.Color() }, uCC: { value: new THREE.Color() }, uCl: { value: .4 }, uOv: { value: 0 }, uSt: { value: 0 }, tNoise: { value: tex('noise', false) }, uFC: { value: new THREE.Color() }, uFl: { value: 0 }, uEnv: { value: 0 }, ...G }
     const skyMat = new THREE.ShaderMaterial({
-      uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: false, toneMapped: true,
+      uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: true, /* 天空最後補：前面有東西的地方不用算 */ toneMapped: true,
       vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position*100.,1.); gl_Position=p.xyww; }',
       fragmentShader: `varying vec3 vD; uniform vec3 uZen,uHor,uSC,uCC,uFC,uSunDir; uniform float uCl,uOv,uSt,uTime,uFl,uEnv; uniform sampler2D tNoise;
       float fb(vec2 p){ return texture2D(tNoise,p).r*.62+texture2D(tNoise,p*2.7+.3).g*.3+texture2D(tNoise,p*6.1).g*.08; }
@@ -52,12 +55,12 @@ export class Env {
         #include <colorspace_fragment>
       }`,
     })
-    const sg = new THREE.SphereGeometry(1, 40, 24); this.sky = new THREE.Mesh(sg, skyMat); this.sky.frustumCulled = false; this.sky.renderOrder = -10; scene.add(this.sky)
+    const sg = new THREE.SphereGeometry(1, 40, 24); this.sky = new THREE.Mesh(sg, skyMat); this.sky.frustumCulled = false; this.sky.renderOrder = 2; scene.add(this.sky)
     const es = new THREE.Mesh(sg, skyMat.clone()); (es.material as THREE.ShaderMaterial).uniforms = { ...this.u, uEnv: { value: 1 } }; es.frustumCulled = false; this.envScene.add(es)
     this.pm = new THREE.PMREMGenerator(gl)
     // 雲海
-    const R = 64, S = 128, pos: number[] = [], idx: number[] = []
-    for (let r = 0; r <= R; r++) for (let s = 0; s <= S; s++) { const d = 9 + 6200 * Math.pow(r / R, 2.6), a = s / S * Math.PI * 2; pos.push(Math.cos(a) * d, 0, Math.sin(a) * d) }
+    const R = 38, S = 76, pos: number[] = [], idx: number[] = []
+    for (let r = 0; r <= R; r++) for (let s = 0; s <= S; s++) { const d = 9 + 6200 * Math.pow(r / R, 2.5), a = s / S * Math.PI * 2; pos.push(Math.cos(a) * d, 0, Math.sin(a) * d) }
     for (let r = 0; r < R; r++) for (let s = 0; s < S; s++) { const a = r * (S + 1) + s, b = a + S + 1; idx.push(a, a + 1, b, b, a + 1, b + 1) }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cg.setIndex(idx)
     this.sea = new THREE.Mesh(cg, new THREE.ShaderMaterial({
@@ -102,8 +105,8 @@ export class Env {
   private lit!: THREE.LineSegments; private lr!: Record<string, THREE.IUniform>
   lampRain(p: THREE.Vector3, d: THREE.Vector3, on: number) { this.lr.uP.value.copy(p); this.lr.uD.value.copy(d); this.lr.uI.value = on * .62; this.lit.visible = on > .2 && this.rainAmt > .05 }
   /** 天色變化的快慢；收尾鏡頭會調快 */ rate = .35
-  set(m: string | Mood, now = false, rate = .35) { this.rate = rate; this.target = { stars: 0, ...(typeof m === 'string' ? MOODS[m] : m) }; { /* 太陽走近的那一邊 */ const d = this.target.az - this.cur.az; this.target.az -= Math.round(d / 360) * 360 } if (now) { this.cur = { ...this.target }; this.rainAmt = this.rainT; this.extraFog = this.extraFogT; this.refreshEnv() } }
-  target: Mood = MOODS.morning;
+  set(m: string | Mood, now = false, rate = .35) { this.rate = rate; this.target = { stars: 0, ...(typeof m === 'string' ? MOODS[m] : m) }; { /* 太陽走近的那一邊 */ const d = this.target.az - this.cur.az; this.target.az -= Math.round(d / 360) * 360 } for (const k of CK) this.C2[k].set(this.target[k]); if (now) { for (const k of CK) this.C[k].copy(this.C2[k]); this.cur = { ...this.target }; this.rainAmt = this.rainT; this.extraFog = this.extraFogT; this.refreshEnv() } }
+  target: Mood = MOODS.morning; /** 現在的顏色與要變成的顏色：用小數慢慢走，不繞回整數色碼 */ C = hues(); private C2 = hues();
   /** 天空反射用的著色器先交給驅動編譯，第一次算反射才不會停住 */
   *ready(): Generator<THREE.Material[]> {
     const gl = this.gl, old = gl.getRenderTarget(), rt = new THREE.WebGLRenderTarget(4, 4), cam = new THREE.PerspectiveCamera(90, 1, .1, 100), M: THREE.Material[] = [], go = (o: THREE.Object3D) => { gl.setRenderTarget(rt); try { M.push(...gl.compile(o, cam)) } finally { gl.setRenderTarget(old) } }
@@ -114,27 +117,27 @@ export class Env {
   refreshEnv() { this.apply(); const o = this.rt; this.rt = this.pm.fromScene(this.envScene, 0, .1, 100); this.scene.environment = this.rt.texture; o?.dispose(); this.lastEnv = { ...this.cur } }
   private apply() {
     const m = this.cur, el = m.el * Math.PI / 180, az = m.az * Math.PI / 180; G.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el))
-    this.u.uZen.value.set(m.zen); this.u.uHor.value.set(m.hor); this.u.uSC.value.set(m.sun); this.u.uCC.value.set(m.cloudCol); this.u.uCl.value = m.clouds; this.u.uOv.value = m.overcast; this.u.uSt.value = m.stars ?? 0; this.u.uFC.value.set(m.fog)
-    this.fog.color.set(m.fog); G.uFogSun.value.set(m.fogSun); G.uSunCol.value.set(m.sun)
+    const C = this.C; this.u.uZen.value.copy(C.zen); this.u.uHor.value.copy(C.hor); this.u.uSC.value.copy(C.sun); this.u.uCC.value.copy(C.cloudCol); this.u.uCl.value = m.clouds; this.u.uOv.value = m.overcast; this.u.uSt.value = m.stars ?? 0; this.u.uFC.value.copy(C.fog)
+    this.fog.color.copy(C.fog); G.uFogSun.value.copy(C.fogSun); G.uSunCol.value.copy(C.sun)
   }
   private t = 0; private envT = 0
   update(dt: number, cam: THREE.Vector3, focus: THREE.Vector3) {
     this.t += dt; G.uTime.value = this.t; G.uCam.value.copy(cam); G.uFocus.value.copy(focus)
     const c = this.cur, T = this.target, k = 1 - Math.exp(-dt * this.rate)
-    for (const key of ['zen', 'hor', 'sun', 'fog', 'fogSun', 'cloudCol'] as const) c[key] = col.set(c[key]).lerp(col2.set(T[key]), k).getHex()
-    for (const key of ['sunI', 'el', 'az', 'fogD', 'fogH', 'haze', 'envI', 'clouds', 'exp', 'overcast', 'stars'] as const) c[key] = lerp(c[key] ?? 0, T[key] ?? 0, k)
+    for (const key of CK) this.C[key].lerp(this.C2[key], k)
+    for (const key of NK) c[key] = lerp(c[key] ?? 0, T[key] ?? 0, k)
     this.apply(); this.rainAmt = damp(this.rainAmt, this.rainT, .5, dt); this.extraFog = damp(this.extraFog, this.extraFogT, .5, dt); this.flash = Math.max(0, this.flash - dt * 3)
     const y = cam.y, CY = this.cy.value, band = this.seaOn ? ss(CY - 46, CY - 14, y) * (1 - ss(CY - 2, CY + 12, y)) : 0; this.inCloud = band
     this.fog.density = c.fogD; G.uFogH.value.set(band * .021 + this.extraFog, 0, c.fogH, c.haze)
-    if (this.extraFog > .001 || band > .05) { const q = clamp(Math.max(this.extraFog * 40, band)); this.fog.color.lerp(col.set(c.hor).lerp(col2.set(c.overcast > .5 ? c.fog : 0xaab4b8), .5), q * .6) ; this.u.uFC.value.copy(this.fog.color); this.u.uOv.value = Math.max(this.u.uOv.value, q); (this.u.uHor.value as THREE.Color).lerp(this.fog.color, q); (this.u.uZen.value as THREE.Color).lerp(this.fog.color, q * .85); this.u.uCl.value = lerp(this.u.uCl.value, 0, q) }
+    if (this.extraFog > .001 || band > .05) { const q = clamp(Math.max(this.extraFog * 40, band)); this.fog.color.lerp(col.copy(this.C.hor).lerp(c.overcast > .5 ? this.C.fog : col2.set(0xaab4b8), .5), q * .6) ; this.u.uFC.value.copy(this.fog.color); this.u.uOv.value = Math.max(this.u.uOv.value, q); (this.u.uHor.value as THREE.Color).lerp(this.fog.color, q); (this.u.uZen.value as THREE.Color).lerp(this.fog.color, q * .85); this.u.uCl.value = lerp(this.u.uCl.value, 0, q) }
     const dark = 1 - .7 * this.tunnel, sunI = c.sunI * (1 - .8 * band) * dark; this.u.uFl.value = this.flash
-    this.sun.color.set(c.sun); this.sun.intensity = sunI + this.flash * 4; G.uSunMul.value = dark
+    this.sun.color.copy(this.C.sun); this.sun.intensity = sunI + this.flash * 4; G.uSunMul.value = dark
     this.scene.environmentIntensity = c.envI * dark + this.flash * .6; this.gl.toneMappingExposure = lerp(this.gl.toneMappingExposure, c.exp * (1 + .75 * this.tunnel), 1 - Math.exp(-dt * 2))
     if (this.tunnel > .01) this.fog.color.multiplyScalar(1 - .96 * this.tunnel), G.uFogSun.value.multiplyScalar(1 - .96 * this.tunnel)
     // 陰影跟隨並對齊像素
     const sh = this.sun.shadow, cs = 92 / Math.max(1, sh.mapSize.x), d = G.uSunDir.value; const f = this.sun.target.position.copy(focus); f.x = Math.round(f.x / cs / 8) * cs * 8; f.y = Math.round(f.y / cs / 8) * cs * 8; f.z = Math.round(f.z / cs / 8) * cs * 8
     this.sun.position.copy(f).addScaledVector(d, 120); this.sun.target.updateMatrixWorld()
-    this.sea.visible = this.seaOn && y > CY - 16; this.fu.uA.value = damp(this.fu.uA.value, this.fallK && this.tunnel < .5 ? 1 : 0, 2.5, dt); this.fall.visible = this.fu.uA.value > .02; this.fu.uH.value = this.gl.domElement.height; this.rain.visible = this.rainAmt > .02 && this.tunnel < .5; this.ru.uA.value = this.rainAmt; this.ru.uC.value.set(c.hor).lerp(col.set(0xdfe8ee), .5)
+    this.sea.visible = this.seaOn && y > CY - 16; this.fu.uA.value = damp(this.fu.uA.value, this.fallK && this.tunnel < .5 ? 1 : 0, 2.5, dt); this.fall.visible = this.fu.uA.value > .02; this.fu.uH.value = this.gl.domElement.height; this.rain.visible = this.rainAmt > .02 && this.tunnel < .5; this.ru.uA.value = this.rainAmt; this.ru.uC.value.copy(this.C.hor).lerp(col.set(0xdfe8ee), .5)
     G.uWet.value = damp(G.uWet.value, clamp(this.rainAmt * 1.3), .3, dt); G.uWind.value = 1 + this.rainAmt * 1.6
     this.envT += dt; if (this.envT > 1.2 && this.lastEnv) { this.envT = 0; const L = this.lastEnv; if (Math.abs(L.sunI - c.sunI) + Math.abs(L.overcast - c.overcast) * 3 + Math.abs(L.exp - c.exp) * 3 > .5) this.refreshEnv() }
   }

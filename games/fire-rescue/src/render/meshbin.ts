@@ -1,8 +1,11 @@
 // 離線雕塑／浮雕網格的載入（量化 int16 位置、int8 法線、uint8 顏色）
 import * as THREE from 'three'
 const cache = new Map<string, Promise<THREE.BufferGeometry>>()
+/** 一次最多等 15 秒；失敗自動再試兩次 */
+async function grab(name: string, n = 0): Promise<THREE.BufferGeometry> {
+  try { const r = await fetch(`./mesh/${name}.bin`, { signal: AbortSignal.timeout?.(15000) }); if (!r.ok) throw new Error('mesh ' + name + ' ' + r.status); return parse(await r.arrayBuffer()) } catch (e) { if (n > 1) throw e; await new Promise((ok) => setTimeout(ok, n ? 1500 : 500)); return grab(name, n + 1) } }
 export function loadMesh(name: string) {
-  let p = cache.get(name); if (!p) cache.set(name, (p = fetch(`./mesh/${name}.bin`).then((r) => { if (!r.ok) throw new Error('mesh ' + name); return r.arrayBuffer() }).then(parse))); return p
+  let p = cache.get(name); if (!p) cache.set(name, (p = grab(name).catch((e) => { cache.delete(name); /* 失敗不記著，下次再抓 */ throw e }))); return p
 }
 function parse(b: ArrayBuffer) {
   const hl = new DataView(b).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, hl))) as { n: number; i: number; s: number; c: number[]; uv: boolean }; let o = 4 + hl; const n = h.n

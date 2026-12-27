@@ -1,0 +1,16 @@
+// 兩個打包版在同樣條件下輪流量主執行緒每格用掉多少處理器時間：node tools/ab.mjs <舊 dist> <新 dist> [場景…]   場景：0@200（第幾關@里程）、market@400（每日班次@里程）。約一分半
+import puppeteer from 'puppeteer-core'
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
+const [a, b, ...L0] = process.argv.slice(2), L = L0.length ? L0 : ['0@200', '2@0'], wait = ms => new Promise(r => setTimeout(r, ms)), T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+const serve = (d, port) => new Promise(r => { const s = createServer(async (q, o) => { try { const u = decodeURIComponent(q.url.split('?')[0]), f = join(d, u === '/' ? 'index.html' : u); o.writeHead(200, { 'content-type': T[extname(f)] ?? 'application/octet-stream' }); o.end(await readFile(f)) } catch { o.writeHead(404); o.end() } }).listen(port, () => r(s)) }), S = [await serve(a, 5326), await serve(b, 5327)]
+const B = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 120000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] })
+const V = await Promise.all([5326, 5327].map(async port => { const p = await (await B.createBrowserContext()).newPage(); await p.setViewport({ width: 915, height: 412, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, isLandscape: true }); await p.goto(`http://localhost:${port}/`); const c = await p.createCDPSession(); await c.send('Performance.enable', { timeDomain: 'threadTicks' }); /* 只算這條執行緒真的用掉的時間，不受電腦忙不忙影響 */ return { p, c } }))
+for (const { p } of V) { await p.bringToFront(); await p.waitForFunction(() => window.__game?.g, { timeout: 90000 }); await wait(6000) /* 舊版沒有備妥旗標，一律等 6 秒 */ }
+const met = async c => Object.fromEntries((await c.send('Performance.getMetrics')).metrics.map(q => [q.name, q.value]))
+for (const l of L) { const R = [[], []], [id, s] = l.split('@')
+  for (let k = 0; k < 10; k++) { const i = k % 2, { p, c } = V[i]; await p.bringToFront(); const ok = await p.evaluate((id, s) => { const G = __game, g = G.g; g.save.stars = { m1: 3, m2: 3, m3: 3, m4: 3 }; g.auto = true; if (/^\d+$/.test(id)) G.go(+id); else if (/沒有/.test(G.job(id))) return 0; if (+s) G.run(240, 'g.sim.s>' + s); return 1 }, id, s).catch(() => 0); if (!ok) { R[i].push(NaN); continue }
+    await wait(500); const m0 = await met(c), f0 = await p.evaluate('__game.w.gl.info.render.frame'), t0 = Date.now(); await wait(2500); const m1 = await met(c), f1 = await p.evaluate('__game.w.gl.info.render.frame'), t = (Date.now() - t0) / 1e3; R[i].push(+((m1.TaskDuration - m0.TaskDuration) / (f1 - f0) * 1e3).toFixed(2)); (R[i].f ??= []).push(+((f1 - f0) / t).toFixed(0)) ; await p.evaluate('__game.g.title()') }
+  const md = q => [...q].sort((x, y) => x - y)[q.length >> 1]; console.log(`${l}　每格用掉的處理器時間（毫秒，中位數）　舊 ${md(R[0])}　新 ${md(R[1])}　差 ${((md(R[1]) / md(R[0]) - 1) * 100).toFixed(0)}%｜舊 ${R[0].join('/')}　新 ${R[1].join('/')}｜格數 ${R[0].f}　${R[1].f}`) }
+await B.close(); S.forEach(s => s.close())

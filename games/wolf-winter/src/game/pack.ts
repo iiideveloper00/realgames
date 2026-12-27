@@ -12,12 +12,13 @@ export const PERSONAS: Record<string, Persona> = {
   iron: { id: 'iron', name: '鐵尾', coat: 'iron', color: '#a5a6a8', scale: 1.03, bold: .35, wind: 1.35, pace: .94, obey: .15 },
 }
 export class Wolf extends Creature {
-  p: Persona; order: Order = 'follow'; private delay = 0; private next: Order | null = null; state = '跟隨'; slot = 0; private slotYaw = 0; tired = false; here = true; hidden = 0; private bite = 0; private wob = Math.random() * 10; private idleT = rand(3, 9); private idle: '' | 'sit' | 'shake' | 'sniff' = ''; ready = false; courage = 1; home: P2 | null = null; tempo = 0; private head = 0
+  p: Persona; order: Order = 'follow'; private delay = 0; private next: Order | null = null; state = '跟隨'; slot = 0; private slotYaw = 0; tired = false; here = true; hidden = 0; private bite = 0; private wob = Math.random() * 10; private idleT = rand(3, 9); private idle: '' | 'sit' | 'shake' | 'sniff' = ''; ready = false; courage = 1; home: P2 | null = null; /** 這一場由任務接手怎麼動 */ mind: ((dt: number) => void) | null = null; tempo = 0; private head = 0
   constructor(env: Env, p: Persona) { super(env, 'wolf', p.coat, p.scale); this.p = p; this.voice = p.id === 'frost' ? 1.12 : p.id === 'fir' ? .9 : .96; this.scent('mate'); this.a.lit = .45 }
   /** 看到家人，叫一聲 */ hail(p: P2) { this.face(p); this.env.sound.at('bark', this.pos, .9, 1.15) }
   command(o: Order) { this.next = o; this.delay = this.p.obey * rand(.6, 1.4) }
   /** 狼會自己判斷：累了就小跑、膽小的離熊遠一點、大膽的先衝 */
   think(dt: number, c: { leader: Creature; mates: Wolf[]; herd: Herd | null; target: Deer | null; bear: Bear | null; crumbs: P2[]; stalk: boolean; huddle: boolean; hold: boolean }) {
+    if (this.mind) { this.mind(dt); return }
     if (this.next && (this.delay -= dt) < 0) { this.order = this.next; this.next = null; this.ready = false }
     const L = c.leader, r = this.rig, spd = this.speed; if (!this.alive) return
     this.sta = clamp(this.sta + dt * (spd > 7 ? -.030 / this.p.wind * (1 + (1 - this.slow)) : spd > 4 ? -.004 / this.p.wind : .035), 0, 1); if (this.sta < .06) this.tired = true; if (this.sta > .4) this.tired = false

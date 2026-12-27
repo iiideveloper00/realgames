@@ -5,12 +5,12 @@ import { U } from './shared'
 const MAX = 9000, F = 8
 export const enum Print { Paw, Hoof, Bear, Plow, Pit }
 export class Trail {
-  rt: THREE.WebGLRenderTarget; size: number; private data = new Float32Array(MAX * F); private n = 0; private head = 0; private pending: number[] = []
-  private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2); private full: THREE.Mesh; private inc: THREE.Mesh; private gFull: THREE.InstancedBufferGeometry; private gInc: THREE.InstancedBufferGeometry; private incData = new Float32Array(128 * F); private center = new THREE.Vector2(1e9, 1e9); private lastFull = 0
+  rt: THREE.WebGLRenderTarget; size: number; private data = new Float32Array(MAX * F); private n = 0; private head = 0; private pending = new Int32Array(128); private np = 0; /** 還沒送進顯卡的有幾筆 */ private late = 0
+  private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2); private full: THREE.Mesh; private inc: THREE.Mesh; private gFull: THREE.InstancedBufferGeometry; private gInc: THREE.InstancedBufferGeometry; private incData = new Float32Array(128 * F); private center = new THREE.Vector2(1e9, 1e9); private lastFull = 0; private lastInc = 0
   uni = { uTrail: { value: null as THREE.Texture | null }, uTrailC: { value: new THREE.Vector4(0, 0, 1, 1) } }     // 中心 xz、1/邊長、紋素
   private life = { value: 900 }
   constructor(res: number, size: number) {
-    this.size = size; this.rt = new THREE.WebGLRenderTarget(res, res, { depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true }); this.uni.uTrail.value = this.rt.texture; this.uni.uTrailC.value.set(0, 0, 1 / size, 1 / res)
+    this.size = size; this.rt = new THREE.WebGLRenderTarget(res, res, { format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true }); this.uni.uTrail.value = this.rt.texture; this.uni.uTrailC.value.set(0, 0, 1 / size, 1 / res)
     const mk = (arr: Float32Array) => {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
       const ib = new THREE.InstancedInterleavedBuffer(arr, F); ib.setUsage(THREE.DynamicDrawUsage); g.setAttribute('a', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute('b', new THREE.InterleavedBufferAttribute(ib, 4, 4)); g.instanceCount = 0; return g
@@ -37,19 +37,20 @@ export class Trail {
   }
   /** r 半寬（公尺）、depth 0–1（1＝0.5 m） */
   stamp(x: number, z: number, yaw: number, r: number, type: Print, depth: number, aspect = 1) {
-    const o = this.head * F; this.data.set([x, z, yaw, r, type, depth, U.uTime.value, aspect], o); if (this.pending.length < 128) this.pending.push(this.head); this.head = (this.head + 1) % MAX; this.n = Math.min(MAX, this.n + 1)
+    const o = this.head * F; const D = this.data; D[o] = x; D[o + 1] = z; D[o + 2] = yaw; D[o + 3] = r; D[o + 4] = type; D[o + 5] = depth; D[o + 6] = U.uTime.value; D[o + 7] = aspect; this.late = Math.min(MAX, this.late + 1); if (this.np < 128) this.pending[this.np++] = this.head; this.head = (this.head + 1) % MAX; this.n = Math.min(MAX, this.n + 1)
   }
-  clear() { this.n = this.head = 0; this.pending.length = 0; this.center.set(1e9, 1e9) }
+  clear() { this.n = this.head = this.late = this.np = 0; this.center.set(1e9, 1e9) }
   update(r: THREE.WebGLRenderer, fx: number, fz: number, storm: number) {
     const now = U.uTime.value; this.life.value = 1500 - storm * 1390; const snap = 8, cx = Math.round(fx / snap) * snap, cz = Math.round(fz / snap) * snap
     const moved = cx !== this.center.x || cz !== this.center.y; const old = r.getRenderTarget(), ac = r.autoClear
     if (moved || now - this.lastFull > (storm > .3 ? 6 : 40)) {
       this.center.set(cx, cz); this.uni.uTrailC.value.x = cx; this.uni.uTrailC.value.y = cz; this.lastFull = now
-      ;(this.gFull.attributes.a as THREE.InterleavedBufferAttribute).data.needsUpdate = true; this.gFull.instanceCount = this.n; this.full.visible = true; this.inc.visible = false
-      r.setRenderTarget(this.rt); r.setClearColor(0, 1); r.autoClear = true; r.render(this.scene, this.cam); this.pending.length = 0
-    } else if (this.pending.length) {
-      this.pending.forEach((p, i) => this.incData.set(this.data.subarray(p * F, p * F + F), i * F)); (this.gInc.attributes.a as THREE.InterleavedBufferAttribute).data.needsUpdate = true; this.gInc.instanceCount = this.pending.length; this.full.visible = false; this.inc.visible = true
-      r.setRenderTarget(this.rt); r.autoClear = false; r.render(this.scene, this.cam); this.pending.length = 0
+      if (this.late) { const b = (this.gFull.attributes.a as THREE.InterleavedBufferAttribute).data, s = (this.head - this.late + MAX) % MAX, k = Math.min(this.late, MAX - s); b.addUpdateRange(s * F, k * F); if (k < this.late) b.addUpdateRange(0, (this.late - k) * F); b.needsUpdate = true; this.late = 0 } this.gFull.instanceCount = this.n; this.full.visible = true; this.inc.visible = false
+      r.setRenderTarget(this.rt); r.setClearColor(0, 1); r.autoClear = true; r.render(this.scene, this.cam); this.np = 0
+    } else if (this.np && (Math.abs(now - this.lastInc) > .03 || this.np > 96)) {   // 一秒最多蓋 30 批：每批都要把整張圖的縮小版重算一次
+      this.lastInc = now
+      for (let i = 0; i < this.np; i++) { const p = this.pending[i] * F; for (let k = 0; k < F; k++) this.incData[i * F + k] = this.data[p + k] } const b = (this.gInc.attributes.a as THREE.InterleavedBufferAttribute).data; b.addUpdateRange(0, this.np * F); b.needsUpdate = true; this.gInc.instanceCount = this.np; this.full.visible = false; this.inc.visible = true
+      r.setRenderTarget(this.rt); r.autoClear = false; r.render(this.scene, this.cam); this.np = 0
     }
     r.autoClear = ac; r.setRenderTarget(old)
   }

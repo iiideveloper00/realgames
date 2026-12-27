@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { Animal, has, Person, still } from './creatures.ts'
 import { Kit } from './kit.ts'
 import { A } from './route.ts'
-import { clamp, damp, lerp, rng } from './util.ts'
+import { clamp, damp, lerp, rng, hy } from './util.ts'
 import type { World } from './world.ts'
 /** 平地段：里程、離軌道多遠（＋右 −左） */
 const KIDS: [number, number, number][] = [[212, -4.8, 3], [330, 4.8, 2], [585, -4.7, 3], [930, 4.8, 3], [1330, -4.8, 2]], COWS: [number, number, number][] = [[262, -13, 2], [486, 14, 3], [1010, -14, 3], [1240, 13, 2]], BR = [646, 688], BX = 7.2
@@ -13,8 +13,8 @@ export class Side {
   spots: Spot[] = []; on = false; private bike: { g: THREE.Group, w: THREE.Object3D[], p: Person, s: number, v: number, on: boolean } | null = null; private way?: THREE.Object3D; private n = 0
   constructor(private w: World) {
     const at = (s: number, x: number) => { const q = w.at(A, s, x); q.y = w.hf.height(q.x, q.z); return q }, spot = (s: number, x: number, make: (q: Spot) => void) => this.spots.push({ c: at(s, x), g: [], kids: [], cows: [], on: false, joy: 0, done: false, make })
-    KIDS.forEach(([s, x, n], k) => spot(s, x, q => { const R = rng(s); for (let i = 0; i < n; i++) { const p = new Person((k + i) % 3), P = at(s + i * 1.15 + R() * .5, x + (R() - .5) * 1.1), f = .6 + R() * .16; p.g.scale.setScalar(f); p.rig.b.head.scale.setScalar(1.32); /* 小孩的頭比較大 */ p.g.position.copy(P); q.kids.push({ p, y: P.y, ph: R() * 6 }); q.g.push(p.g) } }))
-    COWS.forEach(([s, x, n]) => spot(s, x, q => { const R = rng(s), h = (a: number, b: number) => w.hf.height(a, b); for (let i = 0; i < n; i++) { const a = new Animal('buffalo', h), P = at(s + i * 4.2 + R() * 2, x + Math.sign(x) * R() * 5); a.x = P.x; a.z = P.z; a.dir = R() * 6.28; a.t = R() * 9; if (i === n - 1) a.g.scale.setScalar(.62); /* 小牛 */ q.cows.push(a); q.g.push(a.g); if (i === 0) { const e = still('egret'); e.position.set(0, 1.42, .12); e.rotation.y = .6; a.g.add(e) } } }))
+    KIDS.forEach(([s, x, n], k) => spot(s, x, q => { const R = rng(s); for (let i = 0; i < n; i++) { const p = new Person((k + i) % 3), P = at(s + i * 1.15 + R() * .5, x + (R() - .5) * 1.1), f = .6 + R() * .16; p.g.scale.setScalar(f); p.rig.b.head.scale.setScalar(1.32); /* 小孩的頭比較大 */ p.g.position.copy(P); p.rig.slow = true; q.kids.push({ p, y: P.y, ph: R() * 6 }); q.g.push(p.g) } }))
+    COWS.forEach(([s, x, n]) => spot(s, x, q => { const R = rng(s), h = (a: number, b: number) => w.hf.height(a, b); for (let i = 0; i < n; i++) { const a = new Animal('buffalo', h), P = at(s + i * 4.2 + R() * 2, x + Math.sign(x) * R() * 5); a.rig.slow = true; a.x = P.x; a.z = P.z; a.dir = R() * 6.28; a.t = R() * 9; if (i === n - 1) a.g.scale.setScalar(.62); /* 小牛 */ q.cows.push(a); q.g.push(a.g); if (i === 0) { const e = still('egret'); e.position.set(0, 1.42, .12); e.rotation.y = .6; a.g.add(e) } } }))
   }
   /** 腳踏車道與過溪的小木橋 */
   path() {
@@ -36,10 +36,10 @@ export class Side {
   /** 暖車用：每種先給一份 */
   sample() { return [new Animal('buffalo', () => 0).g, still('egret')] }
   update(dt: number, whistle: number, s: number, onA: boolean, cheer: () => void) {
-    if (!this.on) return; const L = this.w.train.loco.m.elements, x = L[12], z = L[14]; let one = true; this.n++; const sh = (o: THREE.Object3D, on: boolean) => { if (o.userData.sh !== on) { o.userData.sh = on; o.traverse(m => { m.castShadow = on }) } }
+    if (!this.on) return; const L = this.w.train.loco.m.elements, x = L[12], z = L[14]; let one = true; this.n++
     for (const q of this.spots) {
-      const d = Math.hypot(q.c.x - x, q.c.z - z); if (!q.on) { if (d < 135 && one && has('buffalo')) { one = false; q.on = true; q.make(q); for (const o of q.g) { this.w.sc.add(o); o.traverse(n => { const m = n as THREE.SkinnedMesh; if (!m.isSkinnedMesh) return; m.computeBoundingSphere(); m.boundingSphere!.radius *= 1.5; m.frustumCulled = true }) } } continue } if (d > 170) { this.drop(q); continue }
-      if (whistle > .3 && d < 110 && !q.done && q.kids.length) { q.done = true; q.joy = 5; cheer() } q.joy = Math.max(0, q.joy - dt); for (const o of q.g) sh(o, d < 42); /* 遠的隔幾格才動一次，省力氣 */ const nth = d > 90 ? 3 : 1; if ((this.n + this.spots.indexOf(q)) % nth) continue; const dq = dt * nth
+      const d = hy(q.c.x - x, q.c.z - z); if (!q.on) { if (d < 135 && one && has('buffalo')) { one = false; q.on = true; q.make(q); for (const o of q.g) { this.w.sc.add(o) } } continue } if (d > 170) { this.drop(q); continue }
+      if (whistle > .3 && d < 110 && !q.done && q.kids.length) { q.done = true; q.joy = 5; cheer() } q.joy = Math.max(0, q.joy - dt); /* 遠的隔幾格才動一次，省力氣 */ const nth = d > 75 ? 4 : d > 36 ? 2 : 1; if ((this.n + this.spots.indexOf(q)) % nth) continue; const dq = dt * nth
       for (const k of q.kids) { const g = k.p.g, e = Math.atan2(x - g.position.x, -(z - g.position.z)) - k.p.dir; k.p.dir += clamp(Math.atan2(Math.sin(e), Math.cos(e)), -3 * dq, 3 * dq); k.p.wantWave = d < 95 ? 1 : 0; const j = q.joy > 0 ? 1 : d < 45 ? .45 : 0; k.ph += dq * 7.5; g.position.y = damp(g.position.y, k.y + Math.max(0, Math.sin(k.ph)) * .2 * j, 18, dq); k.p.update(dq) } for (const a of q.cows) a.update(dq)
     }
     const b = this.bike; if (!b) return; if (onA && !b.on && b.s === 0 && s > 500 && s < 590) { b.on = true; b.s = s + 98; /* 剛好跟火車差不多時間過橋 */ b.v = 4 } if (!b.on) return

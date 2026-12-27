@@ -16,7 +16,7 @@ def scores():
 def rms(x, n=int(SR * .4)):
     k = len(x) // n; return np.sqrt((x[:k * n].reshape(k, n, 2) ** 2).mean((1, 2)))
 def main():
-    S = scores(); force = dict(a.split("=") for a in sys.argv[1:]); names = sorted({p.stem.rsplit("_", 1)[0] for p in W.glob("*_?.wav")}); total = 0
+    S = scores(); force = dict(a.split("=") for a in sys.argv[1:]); only = force.pop("only", ""); names = [only] if only else sorted({p.stem.rsplit("_", 1)[0] for p in W.glob("*_?.wav")}); total = 0  # only=snow 只做一首
     for n in names:
         cand = {}
         for p in sorted(W.glob(f"{n}_?.wav")):

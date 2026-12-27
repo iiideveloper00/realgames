@@ -1,0 +1,9 @@
+// 開車時瀏覽器把介面拆成幾層：node tools/layers.mjs <網址或打包資料夾的網址> [關卡或班次]
+import puppeteer from 'puppeteer-core'
+const url = process.argv[2] ?? 'http://localhost:5306/', l = process.argv[3] ?? '0', wait = ms => new Promise(r => setTimeout(r, ms))
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio'] }), p = await b.newPage()
+await p.setViewport({ width: 915, height: 412, deviceScaleFactor: 1.35, isMobile: true, hasTouch: true, isLandscape: true }); await p.goto(url); await p.waitForFunction('window.__game?.hotMs', { timeout: 60000 })
+await p.evaluate(l => { const G = __game, g = G.g; g.auto = true; isNaN(l) ? G.job(l, 'morning', 0) : G.go(+l); G.run(240, 'g.sim.s>300') }, l); await wait(3000)
+const c = await p.createCDPSession(); await c.send('DOM.enable'); let L = []; c.on('LayerTree.layerTreeDidChange', e => { if (e.layers) L = e.layers }); await c.send('LayerTree.enable'); await wait(1500); const out = []
+for (const q of L) { let n = '?'; if (q.backendNodeId) try { const { node } = await c.send('DOM.describeNode', { backendNodeId: q.backendNodeId }); const A = node.attributes ?? [], at = k => { const i = A.indexOf(k); return i < 0 ? '' : A[i + 1] }; n = node.localName + (at('id') ? '#' + at('id') : '') + (at('class') ? '.' + at('class') : '') } catch { } out.push(`${n} ${q.width}x${q.height}${q.drawsContent ? '' : ' 不畫'} 畫過 ${q.paintCount} 次`) }
+console.log(`${l}：${L.length} 層，節點 ${await p.evaluate('document.querySelectorAll("*").length')}，跑著的動畫 ${await p.evaluate(`document.getAnimations().filter(a=>a.playState==='running').map(a=>(a.effect.target?.id||a.effect.target?.className?.baseVal||a.effect.target?.className)+':'+(a.animationName||a.transitionProperty)).join('、')`)}\n  ` + out.join('\n  ')); await b.close()

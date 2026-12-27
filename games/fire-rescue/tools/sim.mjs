@@ -10,7 +10,7 @@ const uni = () => new Proxy({}, { get: (t, k) => (t[k] ??= { value: new THREE.Ve
 const pl = { smoke: { uniforms: uni() }, comp: { uniforms: uni() }, u: uni(), uniforms: uni(), render: noop, fxScene: new THREE.Scene(), stats: {} }
 export function mk(over = {}) {
   const save = Object.assign(fresh(), over.save ?? {}); save.seen.tut = 1; const vm = { root: new THREE.Group(), hose: new THREE.Group(), axe: new THREE.Group(), hand: new THREE.Group(), carry: new THREE.Group(), tip: new THREE.Object3D(), tail: new THREE.Object3D(), bundle: null, swing: 0, touch01: 0, update: noop }; vm.tip.position.set(0.15, -0.2, -0.6); vm.root.add(vm.tip, vm.tail)
-  const q = new Map(), input = { mx: 0, my: 0, spray: false, hold: false, touch: true, moved: 999, looked: 999, enabled: true, fire: (k) => q.set(k, 1), take: (k) => q.delete(k), look2: () => [0, 0], poll: noop, reset: () => q.clear() }
+  const q = new Map(), input = { mx: 0, my: 0, spray: false, hold: false, touch: true, moved: 999, looked: 999, enabled: true, fire: (k) => q.set(k, 1), take: (k) => q.delete(k), ly: 0, look2: () => [0, 0], poll: noop, reset: () => q.clear() }
   return { save, vm, input, stub, pl, TIERS } }
 export async function play(M, over = {}, sp = 10) {
   const { save, vm, input } = mk(over)

@@ -3,7 +3,8 @@ import { Path, curveLimit } from './route.ts'
 import { clamp, damp } from './util.ts'
 export type CarSpec = { len: number, mass: number, name: string }
 export type Tune = { boiler: number, brake: number, sand: number, diesel: boolean }
-const GR = 9.81
+const GR = 9.81; /** 齒軌上最快多快 */ export const RACK = 4.9
+/** 算力用的暫存，每一步重複使用 */ const AA = new Float64Array(24), RR = new Float64Array(24)
 export class Sim {
   path!: Path; facing: 1 | -1 = 1; q: number[] = []; u: number[] = []; n = 0; cars: CarSpec[] = []; cf: number[] = []; bc: number[] = []; roll: number[] = []; rv: number[] = []
   // 操作
@@ -11,13 +12,13 @@ export class Sim {
   // 狀態
   P = 8; bed = .62; W = .72; fresh = 0; sandLeft = 1; slip = 0; drv = 0; drvU = 0; handHeat = 0; brakeHeat = 0; airFail = false; popping = false; blast = 0
   wet = 0; drag = 0; acc = 0; jerk = 0; impact = 0; over = 0; tune: Tune = { boiler: 0, brake: 0, sand: 0, diesel: false }; derail = false; lowWater = false; te = 0; dist = 0; burn = 1; /** 連續失敗時悄悄加一點手煞車力 */ mercy = 0; /** 起步多給的力，跑起來就慢慢收掉 */ kick = 0; /** 限速彎：太快會歪得很明顯，但不會翻 */ bend: { p: Path, a: number, b: number, v: number } | null = null
-  /** 這裡最多能開多快（公尺／秒） */ lim(p: Path, s: number) { const l = curveLimit(p.at(p.k, s)), b = this.bend; return b && b.p === p && s > b.a && s < b.b ? Math.min(l, b.v) : l }
+  /** 前轉向架的齒輪咬著齒軌：爬得動、滑不了、倒不回去，但是不能快 */ cog = 0; /** 開雪犁的阻力 */ snow = 0; /** 這裡最多能開多快（公尺／秒）；body＝只算車身會不會歪 */ lim(p: Path, s: number, body = false) { const l = curveLimit(p.at(p.k, s)), b = this.bend; if (!body) for (const r of p.rack) if (s > r.a - 2 && s < r.b) return Math.min(l, RACK); return b && b.p === p && s > b.a && s < b.b ? Math.min(l, b.v) : l }
   onClank: ((v: number, i: number) => void) | null = null
   private pa = 0; private slackSign: number[] = []
   setup(cars: CarSpec[], path: Path, s: number, facing: 1 | -1 = 1) {
     this.cars = cars; this.n = cars.length; this.path = path; this.facing = facing; this.q = []; let o = 0
     cars.forEach((c, i) => { if (i) o += (cars[i - 1].len + c.len) / 2 + .1; this.q.push(facing * s - o) }); const z = () => cars.map(() => 0); this.u = z(); this.cf = z(); this.bc = z(); this.roll = z(); this.rv = z(); this.slackSign = z()
-    this.reg = this.brake = this.hand = this.whistle = 0; this.sand = this.injector = false; this.slip = this.drvU = this.handHeat = this.brakeHeat = 0; this.airFail = this.derail = this.lowWater = false; this.acc = this.jerk = this.over = this.drag = this.pa = 0; this.rev = 1; this.brake = 1; this.bc.fill(1); this.P = 8.4; this.bed = .66; this.W = .74; this.fresh = 0; this.sandLeft = 1
+    this.reg = this.brake = this.hand = this.whistle = 0; this.sand = this.injector = false; this.slip = this.drvU = this.handHeat = this.brakeHeat = 0; this.airFail = this.derail = this.lowWater = false; this.acc = this.jerk = this.over = this.drag = this.snow = this.cog = this.pa = 0; this.rev = 1; this.brake = 1; this.bc.fill(1); this.P = 8.4; this.bed = .66; this.W = .74; this.fresh = 0; this.sandLeft = 1
   }
   get s() { return this.facing * this.q[0] } get v() { return this.u[0] }
   S() { return this.q.map(q => q * this.facing) }
@@ -30,10 +31,10 @@ export class Sim {
   coal(a = .2) { this.bed = Math.min(1.12, this.bed + a); this.fresh = Math.min(1, this.fresh + .5) }
   step(dt: number) { const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n; for (let i = 0; i < n; i++) this.sub(h); this.slow(dt) }
   private sub(h: number) {
-    const { u, q, n, cars, path, facing } = this, D = this.tune.diesel, a = new Array(n), Rs = new Array(n)
+    const { u, q, n, cars, path, facing } = this, D = this.tune.diesel, a = AA, Rs = RR
     // 牽引
-    const pr = D ? 1 : clamp(this.P / 9.5, 0, 1.06), V = Math.abs(this.drvU), kk = 1 + this.kick * clamp(1 - V / 11) * clamp(1 - this.bc[0] * 2) /* 煞車踩著就不加力，煞車永遠壓得住 */, Fmax = (D ? 56000 : 43000) * kk, pw = D ? 7.6 : 7.4 + this.tune.boiler * .8
-    const Fc = this.reg * pr * Fmax * Math.min(1, pw / Math.max(V, .1)) * (D ? 1 : clamp(1.08 - V * .018, .3, 1)), N = cars[0].mass * 1000 * GR * (D ? 1 : .88), lim = this.mu() * N * kk
+    const pr = D ? 1 : clamp(this.P / 9.5, 0, 1.06), V = Math.abs(this.drvU), kk = 1 + this.kick * clamp(1 - V / 11) * clamp(1 - this.bc[0] * 2) /* 煞車踩著就不加力，煞車永遠壓得住 */, cg = this.cog ? 1.75 : 1, Fmax = (D ? 56000 : 43000) * kk * cg, pw = (D ? 7.6 : 7.4 + this.tune.boiler * .8) / cg
+    const Fc = this.reg * pr * Fmax * Math.min(1, pw / Math.max(V, .1)) * (D ? 1 : clamp(1.08 - V * .018, .3, 1)), N = cars[0].mass * 1000 * GR * (D ? 1 : .88), lim = this.mu() * N * kk * (this.cog ? 5 : 1)
     let T = Fc
     if (this.slip > .02 || Fc > lim) { const grip = this.sand && this.sandLeft > 0 && Fc < lim * 1.04; /* 撒砂後車輪會重新咬住，不必先收汽門 */ T = Math.min(Fc, lim * (grip ? .85 : .7)); this.slip = Math.max(0, this.slip + (Fc - lim * .62 - (grip ? lim * .62 : Fc < lim * .76 ? lim * .4 : 0)) / 5200 * h); if (this.slip > 9) this.slip = 9; if (this.slip <= 0) this.slip = 0 }
     this.te = T
@@ -42,7 +43,7 @@ export class Sim {
       let F = -m * GR * g; if (i === 0) F += T * this.rev
       // 阻力與煞車：低速時不可把車往回推
       const wetB = 1 - .3 * this.wet + (this.sand && this.sandLeft > 0 ? .22 : 0), air = this.airFail ? 0 : this.bc[i] * 1.12 * (1 + this.tune.brake * .16) * (1 - this.brakeHeat * .45), hd = i < 2 ? this.hand * (1.3 + .16 * this.mercy) * (1 - this.handHeat * .82) : 0
-      const R = m * (GR * (.0042 + .26 * k) + .0011 * u[i] * u[i] + air * wetB + hd * wetB + (i < 3 ? this.drag : this.drag * .6))
+      const R = m * (GR * (.0042 + .26 * k) + .0011 * u[i] * u[i] + air * wetB + hd * wetB + (i < 3 ? this.drag : this.drag * .6) + this.snow + (this.cog && Math.abs(u[i]) > RACK + .15 ? 2.6 * (Math.abs(u[i]) - RACK) : 0))
       if (Math.abs(u[i]) >= .04) F -= sg * R
       a[i] = F; Rs[i] = R
     }
@@ -55,10 +56,11 @@ export class Sim {
     // 幾乎停住時：靜摩擦要跟「含掛鉤的合力」比，否則掛鉤擠緊後會推不動
     for (let i = 0; i < n; i++) if (Math.abs(u[i]) < .04) { const R = Rs[i]; if (Math.abs(a[i]) <= R) { a[i] = 0; u[i] *= .9 } else a[i] -= Math.sign(a[i]) * R }
     for (let i = 0; i < n; i++) { const o = u[i]; u[i] += a[i] / (cars[i].mass * 1000) * h; if (o * u[i] < 0 && Math.abs(a[i]) < cars[i].mass * 400) u[i] = 0; q[i] += u[i] * h }
+    if (this.cog && u[0] * facing < 0 && this.rev === facing) u.fill(0)
     const du = this.rev * this.slip + u[0]; this.drvU = du; this.drv += du / .42 * h; this.dist += u[0] * h
   }
   private slow(dt: number) {
-    const { u } = this, v = Math.abs(u[0])
+    const { u } = this, v = Math.abs(u[0]); { const s = this.s + this.facing * this.cars[0].len * .3; this.cog = this.path.rack.some(r => s > r.a && s < r.b) ? 1 : 0 }
     for (let i = 0; i < this.n; i++) this.bc[i] = damp(this.bc[i], this.brake, (this.brake > this.bc[i] ? 2.2 : 1.7) / (1 + i * .16), dt)
     // 鍋爐
     const V = Math.abs(this.drvU); this.blast = this.reg * clamp(V / 6 + .12); const bed = Math.min(1, this.bed), heat = bed * (.32 + .75 * this.blast) * (1 - .45 * this.fresh) * (1 + this.tune.boiler * .16) * (this.bed > 1.02 ? .72 : 1)
@@ -73,6 +75,6 @@ export class Sim {
     const A = (u[0] - this.pa) / Math.max(dt, 1e-3); this.pa = u[0]; const pj = this.acc; this.acc = damp(this.acc, A, 6, dt); this.jerk = Math.abs(this.acc - pj) / Math.max(dt, 1e-3); this.impact = Math.max(0, this.impact - dt * 2)
     // 傾斜
     this.over = 0
-    for (let i = 0; i < this.n; i++) { const S = this.facing * this.q[i], k = this.path.at(this.path.k, S) * this.facing, l = this.lim(this.path, S), bd = l < curveLimit(k) - .01, r = bd ? Math.sign(k) * (u[i] / l) ** 2 : k * u[i] * u[i] / 1.75, m = Math.abs(r); this.over = Math.max(this.over, Math.abs(u[i]) / l); const t = Math.sign(r) * (.022 * Math.min(m, 1) + (m > 1.12 ? Math.min(bd ? .2 : 9, (m - 1.12) * .34) : 0)); this.rv[i] += ((t - this.roll[i]) * 14 - this.rv[i] * 4.2) * dt; this.roll[i] += this.rv[i] * dt; if (Math.abs(this.roll[i]) > .36) this.derail = true }
+    for (let i = 0; i < this.n; i++) { const S = this.facing * this.q[i], k = this.path.at(this.path.k, S) * this.facing, l = this.lim(this.path, S, true), bd = l < curveLimit(k) - .01, r = bd ? Math.sign(k) * (u[i] / l) ** 2 : k * u[i] * u[i] / 1.75, m = Math.abs(r); this.over = Math.max(this.over, Math.abs(u[i]) / l); const t = Math.sign(r) * (.022 * Math.min(m, 1) + (m > 1.12 ? Math.min(bd ? .2 : 9, (m - 1.12) * .34) : 0)); this.rv[i] += ((t - this.roll[i]) * 14 - this.rv[i] * 4.2) * dt; this.roll[i] += this.rv[i] * dt; if (Math.abs(this.roll[i]) > .36) this.derail = true }
   }
 }

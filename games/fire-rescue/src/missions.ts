@@ -1,6 +1,7 @@
 // 三個任務的平面圖、受困者與劇本參數。座標單位公尺；x 向東、z 向南。
 import type { LevelDef, PropDef } from './sim/level.ts'
-export interface MissionDef { /** 從車庫開出去兜風：哪一台 */ joy?: 'pump' | 'ladder' | 'rescue'; /** 雲梯救援：高樓外牆 */ tower?: { seed: number }; /** 車禍救援 */ crash?: { seed: number; hard?: boolean }; weather?: 'clear' | 'rain' | 'storm' | 'wind'; /** 趕赴路段 */ drive?: { seed: number; len: number; rain: number; dense: number }; id: string; no: string; title: string; place: string; radio: string; level: LevelDef; need: number; par: number; reward: number; street: 'home' | 'stair' | 'yard' | 'station'; hose: number; /** 還要把火滅掉 */ fire?: boolean; /** 救出 after 人後全員撤離倒數 */ evac?: { after: number; sec: number; who: string } }
+import { M6, M7, M8 } from './outskirts.ts'
+export interface MissionDef { /** 從車庫開出去兜風：哪一台 */ joy?: 'pump' | 'ladder' | 'rescue'; /** 雲梯救援：高樓外牆 */ tower?: { seed: number }; /** 車禍救援 */ crash?: { seed: number; hard?: boolean }; weather?: 'clear' | 'rain' | 'storm' | 'wind'; /** 趕赴路段 */ drive?: { seed: number; len: number; rain: number; dense: number }; id: string; no: string; title: string; place: string; radio: string; level: LevelDef; need: number; par: number; reward: number; street: 'home' | 'stair' | 'yard' | 'station' | 'park' | 'inn' | 'tunnel'; hose: number; /** 還要把火滅掉 */ fire?: boolean; /** 救出 after 人後全員撤離倒數 */ evac?: { after: number; sec: number; who: string } }
 const P = (t: string, x: number, z: number, r = 0, o: Partial<PropDef> = {}): PropDef => ({ t, x, z, r, ...o })
 export const M1: MissionDef = {
   id: 'kitchen', no: '一', title: '廚房火警', place: '老街 27 號・一樓住家', street: 'home',
@@ -111,4 +112,5 @@ export const M3: MissionDef = {
 export const M4: MissionDef & { tower: { seed: number }; drive: NonNullable<MissionDef['drive']> } = { id: 'tower', no: '四', title: '雲梯救援', place: '河堤大樓・九層', radio: '窗口有人！', level: M1.level, need: 6, par: 135, reward: 3, street: 'home', hose: 0, tower: { seed: 7 }, drive: { seed: 41, len: 700, rain: 0, dense: 1 } }
 /** 任務五：車禍。場景由 seed 產生 */
 export const M5: MissionDef & { crash: { seed: number }; drive: NonNullable<MissionDef['drive']> } = { id: 'crash', no: '五', title: '車禍救援', place: '中山路', radio: '有人卡在車裡！', level: M1.level, need: 3, par: 100, reward: 3, street: 'home', hose: 0, crash: { seed: 7 }, drive: { seed: 77, len: 700, rain: 0, dense: 1.1 } }
-export const MISSIONS = [M1, M2, M3, M4, M5]
+export { M6, M7, M8 }
+export const MISSIONS: MissionDef[] = [M1, M2, M3, M4, M5, M6, M7, M8]

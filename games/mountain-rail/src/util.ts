@@ -18,6 +18,7 @@ export function noise(x: number, y: number) {
 }
 export function fbm(x: number, y: number, o = 4) { let s = 0, a = .5; for (let i = 0; i < o; i++) { s += a * noise(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.7; a *= .5 } return s }
 export function ridged(x: number, y: number, o = 5) { let s = 0, a = .5, w = 1; for (let i = 0; i < o; i++) { let n = 1 - Math.abs(noise(x, y)); n *= n * w; w = clamp(n * 1.6); s += a * n; x = x * 2.07 + 5.3; y = y * 2.07 + 1.9; a *= .5 } return s }
+/** 等幾毫秒 */ export const nap = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 /** 讓出一下主執行緒，手指按下去才有反應；不用 setTimeout，免得每次被拖 4 毫秒 */
 let shownAt = 0, asked = false
 /** 讓一下路。超過 45 毫秒沒畫面了，就等到真的畫出一格再繼續；載入時才不會連著好幾格不動 */
@@ -26,3 +27,9 @@ const tick0 = () => new Promise<void>(r => { const c = new MessageChannel(); c.p
 /** 把一長段計算切成小段跑（產生器每 yield 一次就檢查時間） */
 export async function coop<T>(g: Generator<unknown, T, unknown>, ms = 12): Promise<T> { let t = performance.now(); for (; ;) { const r = g.next(); if (r.done) return r.value; if (performance.now() - t > ms) { await breathe(); t = performance.now() } } }
 export function drain<T>(g: Generator<unknown, T, unknown>): T { for (; ;) { const r = g.next(); if (r.done) return r.value } }
+/** 兩邊求斜邊：Math.hypot 又慢又會配置記憶體，每格要跑很多次的地方用這個 */
+export const hy = (x: number, y: number) => Math.sqrt(x * x + y * y)
+
+/** 畫面寬高，只在大小改變時更新。每格直接讀 innerWidth 會逼瀏覽器把版面重算一次 */
+export let VW = globalThis.innerWidth || 0, VH = globalThis.innerHeight || 0
+if (typeof window !== 'undefined') addEventListener('resize', () => { VW = innerWidth; VH = innerHeight })

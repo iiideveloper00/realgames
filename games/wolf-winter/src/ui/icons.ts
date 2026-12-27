@@ -25,12 +25,17 @@ export const ICON = {
   bear: I('<path d="M12 18a5 5 0 1 1 6-7M36 18a5 5 0 1 0-6-7"/><path d="M24 11c-10 0-15 7-15 15s6 15 15 15 15-7 15-15-5-15-15-15z"/><ellipse cx="24" cy="32" rx="5.5" ry="4.5"/><path d="M18 23v1M30 23v1M24 31v1"/>'),
   gorge: I('<path d="M4 40l11-28 6 11 4-6 6 12 5-7 8 18"/><path d="M14 40c2-6 7-8 8-13M27 40c0-4 3-5 3-9" opacity=".7"/>'),
   patrol: I('<path d="M24 4l9 14h-5l8 12H12l8-12h-5zM24 30v13"/><path d="M8 40c3-3 5-3 8 0M33 40c3-3 5-3 8 0" opacity=".7"/>'),
+  cub: I('<path d="M11 20L9 6l10 7c3-1 7-1 10 0l10-7-2 14c2 9-4 19-13 19s-15-10-13-19z"/><path d="M19 24v1M29 24v1" stroke-width="3.4"/><path d="M22 32h4"/>'),
+  floe: I('<path d="M8 19l10-7h14l8 6-6 8H15z"/><path d="M8 19l1 6 6 6h18l6-7 1-6"/><path d="M4 40c4-4 7 4 11 0s7 4 11 0 7 4 11 0 5 2 7 0"/>'),
+  sow: I('<path d="M9 17a4 4 0 1 1 5-6M31 17a4 4 0 1 0-5-6"/><path d="M20 11C12 11 7 17 7 24s6 13 13 13c2 0 3 0 5-1"/><path d="M15 22v1M25 22v1"/><circle cx="35" cy="35" r="8"/><path d="M29 29a2.4 2.4 0 1 1 3-2M41 29a2.4 2.4 0 1 0-3-2M33 34v.5M37 34v.5"/>'),
+  stand: I('<path d="M4 42C4 21 12 10 24 10s20 11 20 32z"/><path d="M24 18l3.6 7.4 8 1.1-5.8 5.6 1.4 8-7.2-3.8-7.2 3.8 1.4-8-5.8-5.6 8-1.1z"/>'),
   // 該怎麼做
   warn: I('<path d="M24 6l19 34H5z"/><path d="M24 18v11M24 34.6v.4" stroke-width="3.6"/>'),
   dodge: I('<path d="M17 11L5 24l12 13M31 11l12 13-12 13" stroke-width="5"/>'),
   left: I('<path d="M23 7L6 24l17 17M41 7L24 24l17 17" stroke-width="5.4"/>'),
   right: I('<path d="M25 7l17 17-17 17M7 7l17 17L7 41" stroke-width="5.4"/>'),
   round: I('<ellipse cx="20" cy="19" rx="7" ry="11"/><circle cx="20" cy="35" r="4.4"/><path d="M15 39l-4 4M25 39l4 4M32 42c12-8 11-27-1-35m0 0l8-1m-8 1l3 7" />'),
+  still: I('<circle cx="24" cy="24" r="17"/><path d="M18.5 17.5v13M29.5 17.5v13" stroke-width="4"/>'),
   hush: I('<path d="M7 19v10h7l10 8V11l-10 8z"/><path d="M32 19l10 10M42 19L32 29"/>'),
   ice: I(ICE + '<path d="M2 35h12l6 4 6-5 6 3h14" stroke-width="3"/><path d="M20 39l-4 7M32 37l5 8"/>'),
   crack: I(ICE + '<path d="M2 34l9 3 6-4 5 7 5-8 5 6 6-4 8 2" stroke="#ff7a48" stroke-width="3.6"/><path d="M22 40l-6 6M32 38l7 8M11 37l-6 7" stroke="#ff7a48" stroke-width="3"/>'),
@@ -54,6 +59,7 @@ export const ICON = {
   duo: I('<path d="M6 12l4 5c3-1 5-1 8 0l4-5v10c0 5-4 11-8 11s-8-6-8-11z"/><path d="M27 17l4 5c3-1 5-1 8 0l4-5v10c0 5-4 11-8 11s-8-6-8-11z"/>'),
   // 選單
   play: I('<path d="M15 8l26 16-26 16z" fill="currentColor"/>'),
+  help: I('<path d="M17 18a7.5 7.5 0 1 1 11 6.6c-2.6 1.5-4 3-4 6.4"/><circle cx="24" cy="38.4" r="1.5" fill="currentColor"/>'),
   retry: I('<path d="M40 24a16 16 0 1 1-5-12"/><path d="M36 4v9h-9"/>'),
   home: I('<path d="M5 41c0-20 8-30 19-30s19 10 19 30z"/><path d="M17 41c0-10 3-14 7-14s7 4 7 14"/>'),
   pause: I('<path d="M18 14v20M30 14v20" stroke-width="4"/>'),
@@ -68,6 +74,7 @@ export const ICON = {
   talk: I('<path d="M6 9h36v24H24l-10 9v-9H6z"/><path d="M15 21h.5M24 21h.5M33 21h.5" stroke-width="4"/>'),
   look: I('<path d="M4 24h40M4 24l8-8M4 24l8 8M44 24l-8-8M44 24l-8 8"/>'),
   gem: I('<path d="M13 8h22l9 12-20 22L4 20z"/><path d="M4 20h40M17 20l7 22 7-22"/>'),
+  eco: I('<rect x="6" y="15" width="32" height="19" rx="4"/><path d="M42 21v7"/><path d="M22 18l-6 7h9l-5 6"/>'),
   buzz: I('<rect x="16" y="7" width="16" height="34" rx="3"/><path d="M9 16v16M39 16v16M3 21v6M45 21v6"/>'),
   wind: I('<path d="M24 5l9 34-9-7-9 7z" fill="currentColor" fill-opacity=".28"/>'),
 }

@@ -4,24 +4,26 @@ export class Input {
   mx = 0; my = 0; lx = 0; ly = 0; spray = false; hold = false; private keys = new Set<string>(); private ev = new Set<string>(); private stick = -1; private look = new Map<number, [number, number]>(); private sx = 0; private sy = 0; private on = false; private burst = 0; private sprayT = 0
   /** 能操作時，搖桿淡淡地待在左下角，不必靠說明 */
   get enabled() { return this.on } set enabled(v: boolean) { this.on = v; this.ring.classList.toggle('rest', v && this.touch); if (v) { this.home(); this.rejoin() } }
-  private home() { this.ring.style.transform = `translate(${Math.max(74, view.w * 0.17)}px,${view.h - 96}px)` }
+  /** 搖桿還沒碰的時候待在哪裡（圓心）：教學的手也指在這裡 */ homeAt(): [number, number] { return [Math.max(98, view.w * 0.17), view.h - 88] }
+  private home() { const [x, y] = this.homeAt(); this.ring.style.transform = `translate(${x}px,${y}px)` }
   el: HTMLElement; knob: HTMLElement; ring: HTMLElement; sens = 1; touch = matchMedia('(pointer:coarse)').matches; private mouse = false; private kSpray = false; private bSpray = false; private bHold = false
-  /** 教學判定用：累計移動與轉頭量 */
-  moved = 0; looked = 0
+  /** 教學判定用：累計移動、滑了多少（上下左右都算） */
+  moved = 0; looked = 0; /** 往右滑為正 */ turned = 0; /** 往下滑為正（手指真的滑了幾像素，不管靈敏度、螢幕多寬） */ dropped = 0; /** 按著水柱鈕拖了多少 */ aimed = 0
+  /** 手指真的按著水柱（點一下噴一小段的不算） */ get spraying() { return this.bSpray || this.kSpray || this.keys.has('KeyR') }
   /** 輕點畫面的位置（fire('tap') 時有效） */
   tap: [number, number] = [0, 0]; private downs = new Map<number, [number, number, number]>()
   constructor(el: HTMLElement) {
-    this.el = el; this.ring = document.createElement('div'); this.ring.className = 'stick'; this.knob = document.createElement('i'); this.ring.append(this.knob); el.append(this.ring)
+    this.el = el; this.ring = document.createElement('div'); this.ring.className = 'stick'; this.ring.innerHTML = '<svg viewBox="0 0 120 120"><path class="u" d="M60 7l8 9H52z"/><path d="M60 113l8-9H52z"/><path d="M7 60l9-8v16zM113 60l-9-8v16z"/></svg>'; this.knob = document.createElement('i'); this.ring.append(this.knob); el.append(this.ring)
     el.addEventListener('pointerdown', (e) => this.down(e)); el.addEventListener('pointermove', (e) => this.move(e)); for (const t of ['pointerup', 'pointercancel'] as const) el.addEventListener(t, (e) => this.up(e))
     addEventListener('keydown', (e) => { if (e.repeat) return; const k = e.code; this.keys.add(k); const m: Record<string, string> = { KeyE: 'act', KeyF: 'act2', KeyC: 'crouch', ControlLeft: 'crouch', KeyT: 'tic', KeyQ: 'fog', Escape: 'pause', KeyG: 'drop', Space: 'act' }; if (m[k]) this.fire(m[k]); if (k === 'KeyE' || k === 'Space') this.bHold = true; if (k === 'Tab') e.preventDefault() })
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'KeyE' || e.code === 'Space') this.bHold = false }); addEventListener('blur', () => this.reset()); this.adopt(); addEventListener('contextmenu', (e) => e.preventDefault())
-    document.addEventListener('mousemove', (e) => { if (document.pointerLockElement) { this.lx += e.movementX * 0.7; this.ly += e.movementY * 0.7; this.looked += Math.abs(e.movementX) } })
+    document.addEventListener('mousemove', (e) => { if (document.pointerLockElement) { this.lx += e.movementX * 0.7; this.ly += e.movementY * 0.7; this.swiped(e.movementX, e.movementY) } })
     document.addEventListener('mousedown', (e) => { if (document.pointerLockElement) { if (e.button === 0) this.kSpray = true; if (e.button === 2) this.fire('fog') } }); document.addEventListener('mouseup', () => (this.kSpray = false))
   }
   /** 還按著的手指：按下去的位置、現在的位置 */ private born = new Map<number, [number, number, number, number]>(); private mine = new Set<number>(); private again: (() => void)[] = []
   /** 還在過場或選單時手指就已經按著：輪到玩家操作時直接接手，不必放開再按一次 */
   private adopt() {
-    const T = { capture: true, passive: true } as const; addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') this.born.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]) }, T); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.born.clear(); this.mine.clear() } })
+    const T = { capture: true, passive: true } as const; addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; this.born.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]); /* 按在暫停、喇叭、滑桿上的手指不接去轉視角；到場那段整片都是「略過」，照樣接手 */ if ((e.target as Element | null)?.closest?.('button:not(.tapall),input')) this.mine.add(e.pointerId) }, T); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.born.clear(); this.mine.clear() } })
     addEventListener('pointermove', (e) => { const b = this.born.get(e.pointerId), id = e.pointerId; if (b) { b[2] = e.clientX; b[3] = e.clientY } if (!b || !this.on || id === this.stick || this.look.has(id) || this.mine.has(id)) return; if (this.stick < 0 && b[0] < view.w * 0.42) { this.hold1(id, b[0], b[1]); this.move(e) } else this.look.set(id, [e.clientX, e.clientY]); try { this.el.setPointerCapture(id) } catch { /* 合成事件 */ } }, T)
     for (const t of ['pointerup', 'pointercancel'] as const) addEventListener(t, (e) => { this.born.delete(e.pointerId); this.mine.delete(e.pointerId); if (e.pointerId === this.stick || this.look.has(e.pointerId)) this.up(e) }, T) }
   /** 面板關掉（或過場結束）的那一刻：還按著的手指馬上接回搖桿、視角、水柱，不必放開重按，也不必先動一下 */
@@ -29,15 +31,16 @@ export class Input {
   private hold1(id: number, x: number, y: number) { this.stick = id; this.sx = Math.max(74, Math.min(view.w * 0.36, x)); this.sy = Math.min(view.h - 74, Math.max(90, y)); this.ring.style.transform = `translate(${this.sx}px,${this.sy}px)`; this.ring.classList.add('on') }
   /** 把 DOM 按鈕接成動作；aim=true 時按住拖曳也能轉視角 */
   button(b: HTMLElement, name: string, o: { aim?: boolean; hold?: 'spray' | 'act' } = {}) {
-    let id = -1, x = 0, y = 0; const grip = () => { if (o.hold === 'spray') { this.bSpray = true; this.sprayT = performance.now() } if (o.hold === 'act') this.bHold = true }; /* 暫停時手指還按著就接回來；已經在別處放開的，這顆鈕也要放開 */ this.again.push(() => { if (id < 0) return; if (!this.mine.has(id)) { id = -1; b.classList.remove('on'); return } if (o.hold === 'spray') this.bSpray = true; if (o.hold === 'act') this.bHold = true })
-    b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); id = e.pointerId; this.mine.add(id); x = e.clientX; y = e.clientY; b.setPointerCapture(id); b.classList.add('on'); this.fire(name); grip() })
-    b.addEventListener('pointermove', (e) => { if (e.pointerId !== id || !o.aim) return; this.addLook(e.clientX - x, e.clientY - y); x = e.clientX; y = e.clientY })
-    const up = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; b.classList.remove('on'); if (o.hold === 'spray') { this.bSpray = false; if (performance.now() - this.sprayT < 500) this.burst = 0.7 } if (o.hold === 'act') this.bHold = false }
+    const ids = new Map<number, [number, number]>(), grip = () => { if (o.hold === 'spray') { this.bSpray = true; this.sprayT = performance.now() } if (o.hold === 'act') this.bHold = true }; /* 暫停時手指還按著就接回來；已經在別處放開的，這顆鈕也要放開 */ this.again.push(() => { if (!ids.size) return; for (const k of [...ids.keys()]) if (!this.mine.has(k)) ids.delete(k); if (!ids.size) { b.classList.remove('on'); return } if (o.hold === 'spray') this.bSpray = true; if (o.hold === 'act') this.bHold = true })
+    b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); const id = e.pointerId; /* 同一顆鈕壓上第二根手指不算再按一次；全部放開才算放開 */ for (const k of [...ids.keys()]) if (k === id || !this.born.has(k)) ids.delete(k); const first = !ids.size; ids.set(id, [e.clientX, e.clientY]); this.mine.add(id); try { b.setPointerCapture(id) } catch { /* 合成事件 */ } b.classList.add('on'); if (first) { this.fire(name); grip() } })
+    b.addEventListener('pointermove', (e) => { const p = ids.get(e.pointerId); if (!p || !o.aim) return; if (o.hold === 'spray') this.aimed += Math.hypot(e.clientX - p[0], e.clientY - p[1]); this.addLook(e.clientX - p[0], e.clientY - p[1]); p[0] = e.clientX; p[1] = e.clientY })
+    const up = (e: PointerEvent) => { if (!ids.delete(e.pointerId) || ids.size) return; b.classList.remove('on'); if (o.hold === 'spray') { this.bSpray = false; /* 被系統打斷的不算「點一下」 */ if (e.type === 'pointerup' && performance.now() - this.sprayT < 500) this.burst = 0.7 } if (o.hold === 'act') this.bHold = false }
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up)
   }
   fire(n: string) { this.ev.add(n) }
   take(n: string) { return this.ev.delete(n) }
-  private addLook(dx: number, dy: number) { const k = 844 / Math.max(600, view.w) * 1.5; this.lx += dx * k; this.ly += dy * k; this.looked += Math.abs(dx) }
+  private addLook(dx: number, dy: number) { const k = 844 / Math.max(600, view.w) * 1.5; this.lx += dx * k; this.ly += dy * k; this.swiped(dx, dy) }
+  private swiped(dx: number, dy: number) { this.looked += Math.abs(dx) + Math.abs(dy); this.turned += dx; this.dropped += dy; if (this.kSpray) this.aimed += Math.hypot(dx, dy) }
   private down(e: PointerEvent) {
     if (!this.enabled) return; if (e.pointerType === 'mouse') { this.mouse = true; if (!document.pointerLockElement && e.button === 0) { try { const r = this.el.requestPointerLock?.() as Promise<void> | undefined; r?.catch?.(() => {}) } catch { /* 無頭環境沒有指標鎖定 */ } } }
     if (!this.mouse || e.pointerType !== 'mouse') this.downs.set(e.pointerId, [e.clientX, e.clientY, performance.now()])

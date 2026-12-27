@@ -9,11 +9,11 @@ let seed = 7
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
 export class FireSim {
   L: Level; z: Zone[]; burn: Float32Array; heat: Float32Array; wet: Float32Array; char: Float32Array; hole: Float32Array; integ: Float32Array; steamC: Float32Array
-  light: Float32Array; sC: Float32Array; cf: Float32Array; private tmp: Float32Array
+  light: Float32Array; sC: Float32Array; cf: Float32Array; private tmp: Float32Array; private o4: Int32Array; private o8: Int32Array
   t = 0; acc = 0; ev: FireEvent[] = []; growth: number; waterUsed = 0; list: number[] = []
   ambient = 22; wind = 0; gasOn = true; peak = 1
   constructor(L: Level) {
-    this.L = L; const n = L.n; this.growth = L.def.growth ?? 1; seed = 7
+    this.L = L; const n = L.n, X = L.nx; this.o4 = new Int32Array([1, -1, X, -X]); this.o8 = new Int32Array([1, -1, X, -X, X + 1, X - 1, 1 - X, -X - 1]); this.growth = L.def.growth ?? 1; seed = 7
     this.burn = new Float32Array(n); this.heat = new Float32Array(n); this.wet = new Float32Array(n); this.char = new Float32Array(n); this.hole = new Float32Array(n)
     this.integ = new Float32Array(n).fill(1); this.light = new Float32Array(n); this.sC = new Float32Array(n); this.cf = new Float32Array(n); this.tmp = new Float32Array(n); this.steamC = new Float32Array(n)
     this.z = L.rooms.map((r) => ({ A: r.w * r.d, H: r.h ?? L.def.h, s: 0, T: this.ambient, dens: 0, o2: 1, gas: 0, steam: 0, Q: 0, burning: 0, flash: 0, flashed: false, roll: 0, vent: 0, Tw: this.ambient, rolled: false, hold: false }))
@@ -29,7 +29,7 @@ export class FireSim {
     const { L, burn, heat, wet, char } = this, { nx, nz, n, solid, room, mat, fuel, door } = L
     this.t += dt; this.list.length = 0
     for (const z of this.z) { z.Q = 0; z.burning = 0 }
-    const G = this.growth, off = [1, -1, nx, -nx, nx + 1, nx - 1, -nx + 1, -nx - 1]
+    const G = this.growth, off = this.o8
     for (let i = 0; i < n; i++) {
       if (wet[i] > 0) wet[i] = Math.max(0, wet[i] - dt * 0.004 - (heat[i] > 3 ? dt * 0.009 : 0))
       const r = room[i]; if (r < 0) { continue }
@@ -130,13 +130,13 @@ export class FireSim {
   }
   breakWin(i: number) { const w = this.L.wins[i]; if (w.broken) return; w.broken = true; this.ev.push({ t: 'window', win: i, x: w.x, z: w.z }) }
   private fields(dt: number) {
-    const { L, burn, light, tmp, sC, cf } = this, { nx, n, room, solid, door } = L
+    const O = this.o4 /* 四個鄰居的位移：不要在每一格裡新建陣列 */, { L, burn, light, tmp, sC, cf } = this, { nx, n, room, solid, door } = L
     // 火光場：在可通行的格子間擴散，牆吃掉光
     for (let it = 0; it < 2; it++) {
       for (let i = nx + 1; i < n - nx - 1; i++) {
         if (solid[i]) { tmp[i] = 0; continue }
         let s = 0, c = 0
-        for (const o of [1, -1, nx, -nx]) { const j = i + o; if (solid[j]) continue; if (door[j] >= 0 && L.doors[door[j]].open01 < 0.3) continue; s += light[j]; c++ }
+        for (let q = 0; q < 4; q++) { const o = O[q], j = i + o; if (solid[j]) continue; if (door[j] >= 0 && L.doors[door[j]].open01 < 0.3) continue; s += light[j]; c++ }
         tmp[i] = burn[i] * 0.24 * (0.4 + FUELS[L.mat[i]].hrr / 26) + (c ? s / Math.max(c, 3.4) * 0.965 : 0)
       }
       light.set(tmp)
@@ -145,7 +145,7 @@ export class FireSim {
       let r = room[i]
       if (r < 0) {
         if (solid[i]) { // 牆格取鄰居最大值，讓牆面貼圖取樣不會變暗
-          let s = 0, c = 0, f = 0, l = 0; for (const o of [1, -1, nx, -nx]) if (!solid[i + o]) { s += sC[i + o]; f += cf[i + o]; l += light[i + o]; c++ }
+          let s = 0, c = 0, f = 0, l = 0; for (let q = 0; q < 4; q++) { const o = O[q]; if (!solid[i + o]) { s += sC[i + o]; f += cf[i + o]; l += light[i + o]; c++ } }
           if (c) { sC[i] = s / c; cf[i] = f / c } light[i] = c ? l / c : 0
           continue
         }
@@ -155,7 +155,7 @@ export class FireSim {
       }
       const z = this.z[r]
       let s = 0, c = 0, f = 0
-      for (const o of [1, -1, nx, -nx]) { const j = i + o; if (solid[j]) continue; s += sC[j] - sC[i]; f += cf[j]; c++ }
+      for (let q = 0; q < 4; q++) { const o = O[q], j = i + o; if (solid[j]) continue; s += sC[j] - sC[i]; f += cf[j]; c++ }
       sC[i] += s * 0.2 + (z.s - sC[i]) * dt * 0.9
       const src = burn[i] > 0.3 ? burn[i] * sm(120, 380, z.T) * 1.5 * FUELS[L.mat[i]].hrr / 30 : 0
       cf[i] = cl(Math.max(src, (c ? f / c : 0) * (1 - dt * (0.9 - 0.75 * z.roll))) , 0, 1)

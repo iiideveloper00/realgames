@@ -3,6 +3,7 @@ import type { HF } from './heightfield.ts'
 import { PW, PH, NU, NV, U0, V0, PC, PS, paddyXZ } from './land.ts'
 import { STATIONS, PATHS } from './route.ts'
 import { lerp, noise, rng, ss } from './util.ts'
+import { CLEARING } from './snowline.ts'
 export type Bag = { d: Float32Array, key: Int32Array, at: Int32Array }
 export type Planted = { t: Bag, u: Bag }
 /** 樹種的順序要和 veg.ts 的 SPECS 一樣 */
@@ -20,8 +21,9 @@ export function plant(hf: HF, avoid: { x: number, z: number }[], pad: Uint8Array
   const cells = bag(), ucells = bag(), paddyAt = field(pad), q = rng(99), id = (n: string) => NAMES.indexOf(n)
   const nearSt = (x: number, z: number) => STATIONS.some(s => { const p = PATHS[s.path], m = (s.a + s.b) / 2; return Math.hypot(p.x[m | 0] - x, p.z[m | 0] - z) < 62 && hf.trackDist(x, z) < 25 })
   const home = (x: number, z: number, r2: number) => avoid.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < r2)
+  const open = (x: number, z: number) => CLEARING.some(([a, b, r]) => (a - x) ** 2 + (b - z) ** 2 < r * r)
   const tryTree = (x: number, z: number, far: boolean) => {
-    const d = hf.trackDist(x, z); if (d < 7.5) return; const y = hf.height(x, z), sl = hf.slope(x, z), n = -z; if (sl > 1.25) return
+    const d = hf.trackDist(x, z); if (d < 7.5 || (z < -2300 && d < 26 && open(x, z))) return; const y = hf.height(x, z), sl = hf.slope(x, z), n = -z; if (sl > 1.25) return
     const hz = y + 14 * noise(x / 90, z / 90), R = q(); let k = '', s = .8 + q() * .45, dens = 1
     if (nearSt(x, z) || home(x, z, 64)) return
     if (y < 26 && n < 1750) { const f = paddyAt(x, z); if (f.t && (f.e > .5 || q() > .12)) return }
@@ -48,7 +50,7 @@ export function plant(hf: HF, avoid: { x: number, z: number }[], pad: Uint8Array
     if (nearSt(jx, jz) && d < 15) { if (q() > .04) continue; k = 0; s *= .5 }
     else if (tea) { continue }
     else if (hz < 26 && n < 1750) { if (cl < -.05 || q() > .7) continue; k = q() < .82 ? 1 : 0; s *= .5 } else if (hz < 205) { if (cl < -.2 || q() > .72) continue; k = q() < .84 ? 0 : 1; s *= .72 } else { if (cl < -.25) continue; k = q() < .86 ? 1 : 3; s *= k === 3 ? 1 : .55 + .3 * ss(-.2, .6, cl) }
-    if (d < 5.2) s *= .6
+    if (d < 5.2) s *= .6; if (y > 262 && jz < -3650 && noise(jx * .31, jz * .31) > -.18) continue /* 高山上多半埋在雪裡 */
     add(ucells, { x: jx, y: y - .02, z: jz, s, r: q() * 6.283, k, c: q() })
   }
   for (const [x, z] of palms(pad)) { if (hf.trackDist(x, z) > 9.5) add(cells, { x, y: hf.height(x, z) - .1, z, s: .78 + q() * .3, r: q() * 6.283, k: id('palm'), c: q() }) }

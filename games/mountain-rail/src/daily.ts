@@ -1,9 +1,11 @@
 /** 每日時刻表：只看本機日期與司機等級，同一天重開都一樣。純資料，可在 node 測試。 */
-import { A, B, C, DN, DA, DB, STUB, STATIONS, stopAt } from './route.ts'
+import { A, B, C, DN, DA, DB, DS, STUB, STATIONS, stopAt } from './route.ts'
+import { FIGS, type FigKind } from './snowline.ts'
 import { st, type Mission, type Evt, type Step, type Job } from './missions.ts'
 import type { CarKind } from './train.ts'
 import { rng } from './util.ts'
 import { lookFor } from './season.ts'
+import type { Save } from './save.ts'
 const pad = (n: number) => String(n).padStart(2, '0')
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 export const dayNum = (k: string) => { const [y, m, d] = k.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5) }
@@ -27,19 +29,34 @@ const T: Record<string, Tpl> = {
   peak: { lv: 3, name: '雲海觀景列車', job: 'pax', from: 'jk', to: 'yd', tip: '載客上山看雲海', moods: ['dawn', 'dusk'], make: q => ({ kinds: PAX, p: C, s: 1155, steps: [{ k: 'pass', p: C, s: 2080, v: 7 }, st('yd', 295, 'off')], ev: [{ k: 'animal', kind: 'goat', n: 3, s: span(q, 2560, 2800), p: C }, ...(q() < .5 ? [{ k: 'rock', s: span(q, 2160, 2280), p: C } as Evt] : [])], pay: 430, music: 'dawn' }) },
   clear: { lv: 3, name: '除障列車', job: 'clear', from: 'sk', to: 'ws', tip: '鋸倒木、推落石，搶通山線', moods: ['mist', 'storm'], make: q => { const a = pick(q, [[1800, 2330, 2960], [1860, 2400, 3150], [2050, 2560, 3180]]), rock = span(q, 0, 2); return { kinds: ['steam', 'tender', 'work', 'coach'], p: A, s: 1563, steps: [st('ws', 520, 'cargo')], ev: a.map((s, i) => ({ k: i === rock ? 'rock' : 'tree', s: s + span(q, -15, 15), p: A }) as Evt), pay: 520, music: 'storm' } } },
 }
-const POOL = [['mail', 'climb', 'flat'], ['back', 'log', 'down', 'peak'], ['clear', 'night', 'lamp']], TIME: [number, number][] = [[6, 40], [12, 20], [18, 30]]
+/** 今天要堆哪幾個雪人、各是什麼造型 */
+const snowmen = (q: R, id: string, n: number): Evt[] => { const L = FIGS.filter(f => f.id[0] === id && f.k !== 'train'), K: FigKind[] = ['man', 'hare', 'bear', 'dino']; while (L.length > n) L.splice(Math.floor(q() * L.length), 1); return L.map(f => ({ k: 'fig', id: f.id, p: DS, as: pick(q, K) })) }
+Object.assign(T, {
+  market: { lv: 2, name: '市集列車', job: 'market', from: 'qz', to: 'sk', tip: '', moods: ['morning', 'dusk'], make: () => ({ kinds: ['steam', 'tender', 'market', 'coach'], p: A, s: 128, steps: [st('xq', 125, 'stall'), st('sk', 135, 'stall')], ev: [{ k: 'cow', n: 2, s: 292, p: A, sd: -1 }, { k: 'cross' }, { k: 'bend', a: 456, b: 638, v: 8.4, p: A }], pay: 220, music: 'ride' }) },
+  plow: { lv: 4, name: '除雪班', job: 'plow', from: 'yd', to: 'bl', tip: '', moods: ['snowsun', 'snow'], make: q => ({ kinds: ['plow', 'coach'], p: DS, s: 329, steps: [{ k: 'pass', p: DS, s: 700, v: 6 }, st('bl', 180, 'off', DS)], ev: [{ k: 'snow', a: 432, b: 636, d: .9 + q() * .4, p: DS }, { k: 'snow', a: 736, b: 1066, d: 1.1 + q() * .5, p: DS }, ...snowmen(q, 'a', 5)], pay: 480, music: 'dawn' }) },
+  supply: { lv: 5, name: '山頂補給', job: 'plow', from: 'bl', to: 'cy', tip: '', moods: ['snowsun', 'alpine'], make: q => ({ kinds: ['plow', 'med', 'wood', 'coach'], p: DS, s: 1168, steps: [st('cy', 215, 'off', DS)], ev: [{ k: 'snow', a: 1212, b: 1318, d: 1 + q() * .3, p: DS }, { k: 'snow', a: 1348, b: 1612, d: 1.4 + q() * .3, p: DS }, { k: 'cornice', s: span(q, 1425, 1500), sd: 1, p: DS }, ...snowmen(q, 'b', 3)], pay: 560, music: 'mist' }) },
+  fair: { lv: 5, name: '雪山市集', job: 'market', from: 'yd', to: 'bl', tip: '', moods: ['snowsun', 'alpenglow'], make: q => ({ kinds: ['plow', 'market', 'coach'], p: DS, s: 329, steps: [{ k: 'pass', p: DS, s: 700, v: 6 }, st('bl', 185, 'stall', DS)], ev: [{ k: 'snow', a: 432, b: 636, d: .9, p: DS }, { k: 'snow', a: 736, b: 1066, d: 1 + q() * .3, p: DS }, ...snowmen(q, 'a', 3)], pay: 430, music: 'dawn' }) },
+} satisfies Record<string, Tpl>)
+const POOL = [['mail', 'climb', 'flat', 'fair'], ['back', 'log', 'market', 'down', 'peak'], ['clear', 'night', 'lamp']], /** 雪山線開通以後，每天至少有一班在雪山上 */ SNOW = ['plow', 'fair', 'supply'], TIME: [number, number][] = [[6, 40], [12, 20], [18, 30]]
 export const SLOT = ['早班', '午班', '末班']
-export const levelOf = (stars: Record<string, number>) => stars.m3 ? 3 : stars.m2 ? 2 : 1
+export const levelOf = (stars: Record<string, number>) => stars.s3 ? 5 : stars.m4 ? 4 : stars.m3 ? 3 : stars.m2 ? 2 : 1
 /** 看得到雲海的路線，雲頂在多高 */
 export const CLOUD: Record<string, number> = { climb: 62, log: 84, down: 70 }
 export const RAIN: Record<string, [number, number]> = { storm: [1, 1], mist: [.25, .5] }
-/** 某一天的三班車 */
-export function timetable(key: string, lv: number): Mission[] {
-  const n = dayNum(key), L = POOL.map((pool, i): Mission => {
-    const q = rng(hash(key + '#' + i)); for (let k = 0; k < 3; k++) q(); const p = pool.filter(id => T[id].lv <= lv), id = p[(n + i) % p.length], t = T[id], mood = pick(q, t.moods), m = t.make(q, mood), [rain, wet] = RAIN[mood] ?? [0, 0], name = (x: string) => STATIONS.find(s => s.id === x)!.name
-    return { id: `d-${key}-${i}-${lv}`, name: t.name, sub: `${name(t.from)} → ${name(t.to)}`, mood, rain, wet, sea: id === 'peak', look: id === 'peak' ? 'sea' : lookFor(n, i, !!CLOUD[id]), intro: `d_${id}`, job: t.job, to: t.to, time: `${pad(TIME[i][0])}:${pad(TIME[i][1] + span(q, 0, 28))}`, ...m, ev: m.ev.filter(e => e.k !== 'fog') /* 每天的景色要看得清楚，不放濃霧 */ }
-  }); /* 同一天的早班和午班不要一樣 */ if (L[0].look === L[1].look) L[0].look = lookFor(n, 0, false); return L
+/** 改版前（沒有雪山線和市集）的班表：舊存檔開到一半的那一趟要照這張找 */
+const POOL0 = [['mail', 'climb', 'flat'], ['back', 'log', 'down', 'peak'], ['clear', 'night', 'lamp']]
+const which = (n: number, i: number, lv: number, old = false) => { const p = (old ? POOL0 : POOL)[i].filter(id => T[id].lv <= lv), sn = old ? [] : SNOW.filter(id => T[id].lv <= lv); return sn.length && i === n % 3 ? sn[Math.floor(n / 3) % sn.length] : p[(n + i) % p.length] }
+function trip(key: string, i: number, lv: number, id: string): Mission {
+  const n = dayNum(key), q = rng(hash(key + '#' + i)); for (let k = 0; k < 3; k++) q(); const t = T[id], mood = pick(q, t.moods), m = t.make(q, mood), [rain, wet] = RAIN[mood] ?? [0, 0], name = (x: string) => STATIONS.find(s => s.id === x)!.name
+  return { id: `d-${key}-${i}-${lv}`, name: t.name, sub: `${name(t.from)} → ${name(t.to)}`, mood, rain, wet, sea: id === 'peak', look: m.p === DS ? 'snow' : id === 'peak' ? 'sea' : lookFor(n, i, !!CLOUD[id]), intro: `d_${id}`, job: t.job, to: t.to, time: `${pad(TIME[i][0])}:${pad(TIME[i][1] + span(q, 0, 28))}`, ...m, ev: m.ev.filter(e => e.k !== 'fog') /* 每天的景色要看得清楚，不放濃霧 */ }
 }
+/** 某一天的三班車 */
+export function timetable(key: string, lv: number, old = false): Mission[] {
+  const n = dayNum(key), I = POOL.map((_, i) => which(n, i, lv, old)); /* 雪山班剛好和別的時段一樣時，那個時段換下一種 */ I.forEach((id, i) => { if (i !== n % 3 && I.indexOf(id) !== I.lastIndexOf(id)) { const p = POOL[i].filter(q => T[q].lv <= lv); I[i] = p[(p.indexOf(id) + 1) % p.length] } }); const L = I.map((id, i) => trip(key, i, lv, id)); /* 同一天的早班和午班不要一樣 */ if (L[0].look === L[1].look && L[0].p !== DS) L[0].look = lookFor(n, 0, false); return L
+}
+/** 今天（或指定那天）這位司機的三班車；首頁和班次頁都問這裡 */
+export const tableOf = (S: Pick<Save, 'today' | 'stars'>, k = dayKey()) => S.today.k === k ? timetable(k, S.today.lv, S.today.old) : timetable(k, levelOf(S.stars))
 export const tipOf = (m: Mission) => T[m.intro.slice(2)]?.tip ?? ''
-export function dailyById(id: string) { const r = /^d-(\d{4}-\d\d-\d\d)-(\d)-(\d)$/.exec(id); return r ? timetable(r[1], +r[3])[+r[2]] : null }
+/** 開到一半的班次：存檔記了是哪一種（tp）就照它找；沒記的是改版前的存檔，照舊班表找，不會接到另一趟車 */
+export function dailyById(id: string, tp?: string) { const r = /^d-(\d{4}-\d\d-\d\d)-(\d)-(\d)$/.exec(id); if (!r) return null; const i = +r[2], lv = +r[3], w = tp ?? which(dayNum(r[1]), i, lv, true), m = timetable(r[1], lv)[i]; return m?.intro === 'd_' + w ? m : m && T[w] ? trip(r[1], i, lv, w) : null }
 void B

@@ -1,0 +1,9 @@
+// 新玩家的頭 60 秒：清存檔、按開始後完全不碰，3／10／20／40／60 秒各一張，拼成一張圖。用法：DIST=dist node tools/first60.mjs <輸出夾>
+// 每張都要看得出「手指現在放哪、往哪動」。同時記下每半秒有沒有手、有沒有標記
+import { lab } from './lib.mjs'; import fs from 'node:fs'; import { execFileSync } from 'node:child_process'
+const out = process.argv[2] || '.tmp/first60'; fs.mkdirSync(out, { recursive: true }); const L = await lab(); const at = [3, 10, 20, 40, 60]
+const P = await L.open({ dpr: 1 }); await P.touchscreen.tap(...await P.evaluate(() => { const r = [...document.querySelectorAll('#ui .panel button')].map((b) => b.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0]; return [r.x + r.width / 2, r.y + r.height / 2] })); await P.waitForFunction('__game.g.state === "play"', null, { timeout: 9000 }); const t0 = Date.now(); let miss = 0, n = 0
+const see = () => P.evaluate(() => { const h = document.querySelector('.hand'), g = __game.g; return { step: g.mission?.step, cine: g.inCine, hand: h.className, x: Math.round(parseFloat(h.style.left)), y: Math.round(parseFloat(h.style.top)), mark: document.querySelector('.mk').style.opacity } })
+for (const s of at) { while (Date.now() - t0 < s * 1000) { await P.waitForTimeout(500); const q = await see(); if (Date.now() - t0 > 2500 && !q.cine) { n++; if (!/ on /.test(q.hand + ' ')) miss++ } } await P.screenshot({ path: `${out}/${String(s).padStart(2, '0')}.jpg`, type: 'jpeg', quality: 82 }); console.log(s + ' 秒', JSON.stringify(await see())) }
+console.log(`過場以外 ${n} 次取樣，沒有手的 ${miss} 次`); await L.done()
+execFileSync('python', ['-c', `from PIL import Image;import sys;o=sys.argv[1];I=[Image.open(f'{o}/{s:02d}.jpg') for s in (3,10,20,40,60)];w,h=I[0].size;S=Image.new('RGB',(w*3,h*2));[S.paste(m,(i%3*w,i//3*h)) for i,m in enumerate(I)];S.save(o+'/sheet.jpg',quality=84)`, out])

@@ -11,6 +11,7 @@ T = {
  "storm": ("Instrumental only. Epic blizzard standoff score: pounding taiko, growling low brass, fierce staccato strings, heroic French horn theme rising above, wind-like string harmonics, dangerous and noble, cinematic orchestral." + END, 108, 88, "A minor"),
  "den": ("Instrumental only. Warm wolf den lullaby: gentle nyckelharpa and cello duet, soft harp arpeggios, muted strings, low wooden flute, family resting under northern lights, tender, cosy, peaceful, slow waltz feeling." + END, 72, 92, "F major"),
  "tundra": ("Instrumental only. High arctic tundra tension cue: deep frame drum heartbeat, low bowed bass drones, breathy bass flute, sparse plucked kantele motif, ancient and massive animals standing their ground, patient suspense slowly pulsing, cinematic nature documentary." + END, 84, 88, "E minor"),
+ "spring": ("Instrumental only. Joyful early spring theme of a nature documentary: a solo violin singing a bright memorable melody over flowing harp and light pizzicato strings, warm cellos, playful wooden flute answering, soft acoustic guitar arpeggios, gentle hand percussion like dripping meltwater, ice breaking, green meadows, young wolf cubs playing, tender, hopeful and full of life." + END, 96, 92, "G major"),
  "gorge": ("Instrumental only. Avalanche escape action score: relentless fast taiko and low tom ostinato, racing sixteenth-note strings, surging brass swells, urgent rising melody, thrilling run for your life through a canyon, cinematic orchestral adventure." + END, 148, 80, "C minor"),
 }
 def gen(names):

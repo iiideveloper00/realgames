@@ -1,0 +1,36 @@
+{
+"tag": "cover",
+"w": 1280,
+"h": 720,
+"dpr": 1,
+"max": 90,
+"do": [
+[
+"big"
+],
+[
+"wait",
+4000
+],
+[
+"js",
+"(async()=>{const G=__game,g=G.g;G.S.tier='high';g.setTier('high');Object.assign(G.S,{den:true,done:true,run:null});await G.until(0,3,'howl',0).catch(()=>0);g.onDebug=null;g.input.fake=true;g.input.reset();g.mission.tick=()=>{};g.stage.sky.set('dusk');g.snowAmt=.5;\nconst P=g.player,X=-207,Z=-151,f=2.4,B=[[-1.75,-.9,.15],[.95,-1.35,-.25],[2.6,-3.0,-.35]];P.place(X,Z,f);P.pose({});[...g.mates,...g.pups].forEach((m,i)=>{const[a,b,t]=B[i%3];m.here=true;m.mind=()=>{};m.place(X+Math.cos(f)*a+Math.sin(f)*b,Z-Math.sin(f)*a+Math.cos(f)*b,f+t);m.pose({});m.look(null);if(i===1)m.howl(60)});\ng.cine(999,(t,k,C)=>{const y=g.env.ground(X,Z),a=f+.5,r=a+Math.PI/2,s=Math.sin,c=Math.cos;C.pos.set(X+s(a)*2.9,y+.5,Z+c(a)*2.9);C.look.set(X+s(r)*.12,y+1.02,Z+c(r)*.12);C.fov=48;P.look({x:C.pos.x+s(r)*1.2,y:C.pos.y+.2,z:C.pos.z+c(r)*1.2})});g.hud.cine(false);document.getElementById('ui').style.visibility='hidden';return g.state+' '+g.mates.length})()"
+],
+[
+"wait",
+3500
+],
+[
+"shot",
+"cover"
+],
+[
+"wait",
+700
+],
+[
+"shot",
+"cover2"
+]
+]
+}

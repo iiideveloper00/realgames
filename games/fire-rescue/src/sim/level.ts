@@ -17,9 +17,9 @@ export const FUELS = [
   { ign: 4, hrr: 14, dur: 72, smoke: 0.8, fh: 1.9 },
   { ign: 9, hrr: 60, dur: 624, smoke: 2.2, fh: 2.2 },
 ]
-export type FloorKind = 'tile' | 'wood' | 'concrete' | 'terrazzo' | 'asphalt'
-export type WallKind = 'plaster' | 'tile' | 'concrete' | 'steel' | 'facade'
-export interface Room { out?: boolean; id: string; x: number; z: number; w: number; d: number; h?: number; floor: FloorKind; wall: WallKind; name?: string; lamp?: 'tube' | 'round' | 'high' | 'none' }
+export type FloorKind = 'tile' | 'wood' | 'concrete' | 'terrazzo' | 'asphalt' | 'soil'
+export type WallKind = 'plaster' | 'tile' | 'concrete' | 'steel' | 'facade' | 'plank'
+export interface Room { out?: boolean; /** 室外區正面那道牆只畫 x0–x1、多高；高 0＝不畫 */ skin?: [number, number, number]; id: string; x: number; z: number; w: number; d: number; h?: number; floor: FloorKind; wall: WallKind; name?: string; lamp?: 'tube' | 'round' | 'high' | 'none' }
 export interface DoorDef { id: string; x: number; z: number; ax: 'x' | 'z'; w?: number; kind: 'wood' | 'steel' | 'glass' | 'gap' | 'roller'; h?: number; locked?: boolean; open?: boolean; swing?: 1 | -1; out?: boolean }
 export interface WinDef { x: number; z: number; ax: 'x' | 'z'; w: number; sill?: number; top?: number }
 export interface PropDef { t: string; x: number; z: number; r?: number; w?: number; d?: number; h?: number; v?: number }
@@ -40,6 +40,7 @@ export const PROP_FOOT: Record<string, [number, number, number, FuelName, number
   desk: [1.2, 0.6, 0.75, 'wood', 0.9], toilet: [0.4, 0.65, 0.75, 'none', 0], basin: [0.6, 0.45, 0.85, 'none', 0], rug: [2, 1.4, 0, 'curtain', 0.6],
   bike: [1.7, 0.4, 1, 'plastic', 0.4], boxes: [1.1, 0.9, 1.3, 'paper', 1], boxes2: [0.6, 0.5, 0.75, 'paper', 0.8], pallet: [1.2, 1, 1.15, 'paper', 1.4], rack: [2.75, 1, 4.2, 'paper', 1.8],
   drum: [0.6, 0.6, 0.9, 'chem', 1.4], forklift: [1.2, 2.4, 2.1, 'plastic', 0.6], locker: [0.9, 0.5, 1.85, 'none', 0], hydrant: [0.7, 0.25, 1.4, 'none', 0], pic: [0, 0, 0, 'none', 0], photos: [0, 0, 0, 'none', 0], clock: [0, 0, 0, 'none', 0], slips: [0, 0, 0, 'none', 0],
+  /* 城外篇：停著的車（會被引燃／不會）、電動車、油罐車（兩台會動的，由 ops 接手）、水槽、柴堆；block＝看不見的佔位 */ car: [4.4, 1.75, 1.4, 'plastic', 1.1], carx: [4.4, 1.75, 1.4, 'none', 0], ev: [4.5, 1.75, 1.45, 'plastic', 3], tanker: [8.5, 2.5, 2.6, 'plastic', 1.2], bath: [5.75, 2.75, 1.1, 'none', 0], logs: [1.8, 0.6, 1.15, 'wood', 1.5], block: [1, 1, 1, 'none', 0], bench: [2, 0.6, 0.45, 'wood', 0.7],
   scooter: [1.75, 0.6, 1.1, 'plastic', 0.8], pillar: [0.5, 0.5, 9, 'none', 0], lantern: [0, 0, 0, 'none', 0], altar: [1.2, 0.5, 1.1, 'wood', 1], exitsign: [0, 0, 0, 'none', 0], ext: [0.25, 0.25, 0.6, 'none', 0], ducts: [0, 0, 0, 'none', 0], toys: [0.8, 0.6, 0.1, 'plastic', 0.4],
 }
 export interface Door extends DoorDef { idx: number; w: number; h: number; open01: number; target: number; state: 'closed' | 'crack' | 'open' | 'broken'; a: number; b: number; cells: number[]; temp: number; hp: number; armed: number }

@@ -7,3 +7,5 @@ release/*.apk
 .shots/
 .tmp/
 .cache/
+tutorial/out/
+.phone/

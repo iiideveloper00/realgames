@@ -1,37 +1,12 @@
-"""橫向、全螢幕沉浸、不熄屏、原創圖示"""
+"""橫向鎖定、SDK 版本、原創圖示。版本號在 android/app/build.gradle，這裡不碰"""
 import re, glob, os
 from PIL import Image
 A='android/app/src/main/'; p=A+'AndroidManifest.xml'; s=open(p,encoding='utf8').read()
 if 'screenOrientation' not in s: s=s.replace('<activity','<activity\n            android:screenOrientation="sensorLandscape"',1)
 open(p,'w',encoding='utf8').write(s)
 m=glob.glob(A+'java/**/MainActivity.java',recursive=True)[0]
-open(m,'w',encoding='utf8').write('''package tw.ayan.mountainrail;
-
-import android.os.Bundle;
-import android.view.WindowManager;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
-import com.getcapacitor.BridgeActivity;
-
-public class MainActivity extends BridgeActivity {
-    @Override
-    public void onCreate(Bundle b) {
-        super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (android.os.Build.VERSION.SDK_INT >= 28) getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        hide();
-    }
-    @Override
-    public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hide(); }
-    private void hide() {
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        c.hide(WindowInsetsCompat.Type.systemBars());
-        c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-    }
-}
-''')
+# 原生程式以版本控制裡的為準，這裡只確認它還在，不重寫
+if 'setSustainedPerformanceMode' not in open(m,encoding='utf8').read(): raise SystemExit('MainActivity.java 不是專案裡的那一份')
 # 借用的 SDK 是唯讀的：用已裝好的 36，並禁止 gradle 自動下載
 v='android/variables.gradle'; t=open(v,encoding='utf8').read(); t=re.sub(r'(compileSdkVersion|targetSdkVersion) = \d+',r'\1 = 36',t); open(v,'w',encoding='utf8').write(t)
 g='android/gradle.properties'; t=open(g,encoding='utf8').read()

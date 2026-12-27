@@ -12,3 +12,5 @@ release/*.idsig
 android/.idea
 release/voice_sample
 .cache/
+.phone/
+tutorial/out

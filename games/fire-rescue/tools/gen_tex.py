@@ -1,12 +1,12 @@
 """程序化 PBR 貼圖（全部可無縫拼接）。 python tools/gen_tex.py [名稱...]
-輸出 public/tex/<名>.webp（反照率）與 <名>_n.webp（RG=法線、B=粗糙度）。"""
+輸出 art/tex/<名>.webp（反照率）與 <名>_n.webp（RG=法線、B=粗糙度），再用 tools/make_ktx2.mjs 壓成遊戲用的檔。"""
 import sys
 import numpy as np
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 from scipy.ndimage import gaussian_filter, distance_transform_edt, map_coordinates
 from scipy.spatial import cKDTree
-OUT = Path(__file__).resolve().parent.parent / "public" / "tex"; OUT.mkdir(parents=True, exist_ok=True)
+OUT = Path(__file__).resolve().parent.parent / "art" / "tex"; OUT.mkdir(parents=True, exist_ok=True)
 R = np.random.default_rng(42)
 def spec(n, beta, lo=0, hi=1e9, ax=1.0, ay=1.0):
     """週期性頻譜雜訊，回傳平均 0、標準差 1"""
@@ -162,7 +162,7 @@ def facade():
 def noise():
     """著色器用雜訊：R 柔和 fbm、G 細 fbm、B worley、A 脊狀"""
     n = 256; f = lambda x: np.clip(x * .2 + .5, 0, 1); e, _ = worley(n, 70); w = np.clip(1 - e[..., 0] / 26, 0, 1); a = np.stack([f(spec(n, 2.4, 2)), f(spec(n, 1.7, 5)), w, 1 - np.clip(np.abs(spec(n, 2.0, 3)) * .8, 0, 1)], -1)
-    Image.fromarray((a * 255).astype(np.uint8), "RGBA").save(OUT / "noise.png", optimize=True); print("noise")
+    Image.fromarray((a * 255).astype(np.uint8), "RGBA").save(OUT.parent.parent / "public/tex/noise.png", optimize=True); print("noise")
 def signs():
     """招牌、門牌（原創店名）與車身字樣；1024x512，八列。"""
     from PIL import ImageFont
@@ -170,7 +170,22 @@ def signs():
     def row(k, bg, fg, txt, s, w=1024): d.rectangle([0, k * 64, w, k * 64 + 64], fill=bg); d.text((w / 2, k * 64 + 31), txt, font=F(s), fill=fg, anchor="mm")
     row(0, (18, 70, 48), (240, 240, 235), "老街 27", 40, 256); row(1, (150, 34, 26), (252, 226, 170), "阿 春 麵 店", 46); row(2, (30, 60, 96), (236, 240, 244), "永 和 五 金 行", 44); row(3, (210, 214, 216), (24, 60, 104), "港 東 倉 儲  三 號 倉", 46); row(4, (142, 11, 10), (240, 240, 236), "消 防  1 1 9", 50); row(5, (24, 90, 50), (240, 240, 235), "安 和 社 區", 46); row(6, (240, 170, 20), (20, 20, 20), "禁止進入  火災現場", 46); row(7, (30, 30, 34), (240, 240, 240), "三 樓", 46)
     im.save(OUT / "signs.webp", quality=88, method=6)
-ALL = [signs, plaster, walltile, facade_tile, floor_tile, terrazzo, wood_floor, veneer, fabric, turnout, concrete, asphalt, steel, cardboard, char, quilt, paint, books, decor, facade, noise]
+def ground():
+    """山上的泥土地：碎石、踩實的土、一塊塊青苔與短草"""
+    n = 1024; e, i = worley(n, 5200); r = R.random(5200)[i[..., 0]]; st = s01(e[..., 1] - e[..., 0], 1, 3.5) * (r > .55); a = spec(n, 2.3); f = spec(n, .9, 30); m = s01(spec(n, 2.5), .1, 1.2); g = spec(n, .5, 80, 420, .5, 1)
+    c = mix(col("5b4a37"), col("463a2d"), s01(a, -1, 1.4)[..., None]) * (1 + .1 * f[..., None]); c = mix(c, np.stack([col("7c776c"), col("625c50"), col("8a8172")])[(r * 97).astype(int) % 3], (st * .85)[..., None]); c = mix(c, col("3c4a22") * (1 + .28 * g[..., None]), (m * (1 - st * .7) * .9)[..., None])
+    save("ground", c, st * 2.4 + .35 * f + m * g * .5, .86 - .22 * s01(spec(n, 2.6), .5, 1.6) * (1 - m), .7, 1024)
+def plank():
+    """深色木板牆：橫向搭接，每片一道陰影"""
+    n = 1024; P = 8; ring, g, pore, w = grain(n); ring, g, pore = ring.T, g.T, pore.T; y, x = np.mgrid[0:n, 0:n]; p = y * P // n; fy = (y * P / n) % 1; k = R.random(P)[p]; idx = (y + p * 331) % n, (x + p * 517) % n; ring, g, pore = ring[idx], g[idx], pore[idx]
+    c = mix(col("6b4a31"), col("41291b"), (.5 * ring + .45 * k)[..., None]) * (1 + .09 * g[..., None]) * (1 - .3 * pore[..., None]) * (1 - .62 * np.exp(-((fy - 0) / .05) ** 2) - .3 * np.exp(-((1 - fy) / .03) ** 2))[..., None]; wet = s01(spec(n, 2.4, ay=.3), .5, 2); save("plank", c * (1 - .2 * wet[..., None]), fy * 5 - pore * .5 + g * .12, .72 + .1 * pore - .2 * wet, .6, 1024)
+def signs3():
+    """城外篇的招牌（原創地名）：停車場、民宿、隧道、出口"""
+    from PIL import ImageFont
+    im = Image.new("RGB", (1024, 256), (20, 20, 22)); d = ImageDraw.Draw(im); F = lambda s: ImageFont.truetype(r"C:/Windows/Fonts/msjhbd.ttc", s)
+    def row(k, bg, fg, txt, s, w=1024): d.rectangle([0, k * 64, w, k * 64 + 64], fill=bg); d.text((w / 2, k * 64 + 31), txt, font=F(s), fill=fg, anchor="mm")
+    row(0, (22, 74, 128), (244, 246, 248), "P  B1  停 車 場", 48); row(1, (62, 40, 24), (246, 214, 150), "山 霧 民 宿", 48); row(2, (18, 84, 58), (240, 244, 240), "青 嵐 隧 道  1.2 km", 46); row(3, (12, 96, 52), (236, 255, 240), "出 口", 46, 512); d.rectangle([512, 192, 1024, 256], fill=(236, 176, 24)); d.text((768, 223), "充 電", font=F(46), fill=(18, 18, 20), anchor="mm"); im.save(OUT / "signs3.webp", quality=90, method=6); print("signs3")
+ALL = [ground, plank, signs3, signs, plaster, walltile, facade_tile, floor_tile, terrazzo, wood_floor, veneer, fabric, turnout, concrete, asphalt, steel, cardboard, char, quilt, paint, books, decor, facade, noise]
 for f in ALL:
     if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: f()
 if len(sys.argv) < 2 or "sheet" in sys.argv:

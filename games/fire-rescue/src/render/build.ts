@@ -4,8 +4,8 @@ import { C, PROP_FOOT, type Level, type Door, type Win } from '../sim/level.ts'
 import { Builder } from './geo.ts'
 import { PROPS, reseed } from './props.ts'
 import { mat, patch, tex } from './mats.ts'
-const FLOOR: Record<string, string> = { tile: 'floor_tile', wood: 'wood_floor', concrete: 'concrete', terrazzo: 'terrazzo', asphalt: 'asphalt' }
-const WALL: Record<string, string> = { plaster: 'plaster', tile: 'walltile', concrete: 'concrete', steel: 'steel', facade: 'facade_tile' }
+const FLOOR: Record<string, string> = { tile: 'floor_tile', wood: 'wood_floor', concrete: 'concrete', terrazzo: 'terrazzo', asphalt: 'asphalt', soil: 'ground' }
+const WALL: Record<string, string> = { plaster: 'plaster', tile: 'walltile', concrete: 'concrete', steel: 'steel', facade: 'facade_tile', plank: 'plank' }
 export class DoorView { g = new THREE.Group(); leaf: THREE.Object3D; d: Door; handle = new THREE.Vector3(); fallen = 0
   constructor(d: Door, leaf: THREE.Object3D) { this.d = d; this.leaf = leaf } }
 export class LevelView {
@@ -40,7 +40,7 @@ export class LevelView {
     const emit = (key: string, i0: number, i1: number, line: number, ax: 'x' | 'z', s: number) => {
       const [rs, a, c] = key.split('|'), R = L.rooms[+rs], m = WALL[R.wall], segs: [number, number][] = []; if (R.out && (ax === 'z' || s > 0)) return // 室外只留正面那道牆
       if (a[0] === 'w') { const w = L.wins[+a.slice(1)]; segs.push([0, w.sill], [w.top, L.hOf(+rs)]) } else segs.push([+a, +c])
-      const p0 = i0 * C, p1 = i1 * C, l = line * C
+      let p0 = i0 * C, p1 = i1 * C; const l = line * C; if (R.skin) { p0 = Math.max(p0, R.skin[0]); p1 = Math.min(p1, R.skin[1]); for (const q of segs) q[1] = Math.min(q[1], R.skin[2]); if (p1 - p0 < 0.01) return }
       for (const [y0, y1] of segs) { if (y1 - y0 < 0.01) continue
         const mm = R.out && y0 === 0 && R.wall === 'steel' ? 'steel' : m
         if (ax === 'x') s < 0 ? b.quad(mm, [p0, y0, l], [p1 - p0, 0, 0], [0, y1 - y0, 0]) : b.quad(mm, [p1, y0, l], [p0 - p1, 0, 0], [0, y1 - y0, 0])

@@ -1,13 +1,15 @@
 import { Creature, dist, wrap, clamp, rand, type Env, type P2 } from './creature'
+import { hyp } from '../core/num'
 
 /** 灰熊：想搶走獵物。會挑一隻狼盯住、起身警告、衝撞；背後被咬會轉身。氣勢歸零就放棄。 */
 export class Bear extends Creature {
   private far = 0; private stuck = 0; resolve = 1; focus: Creature | null = null; state: 'come' | 'eat' | 'press' | 'warn' | 'charge' | 'recover' | 'leave' | 'away' = 'come'; private t = 0; /** 主角：牠會主動走過來對付牠 */ hero: Creature | null = null; /** 第一次衝撞只是嚇人（真的灰熊也常這樣）：衝到面前煞住、轉過身，剛好露出背後 */ bluff = false; stagger = 0; private cd = 3; food: P2; away = true; eating = false; charging = false; onHit: ((w: Creature) => void) | null = null; onNip: (() => void) | null = null; onRoar: (() => void) | null = null; private left = [.66, .33]; onLeave: ((final: boolean) => void) | null = null
+  /** 氣勢不會低過這裡 */ floor = 0
   constructor(env: Env, food: P2) { super(env, 'bear', 'bear', 1.24); this.food = food; this.scent('bear'); this.gone = false; this.a.fur.u.uFoe.value = 1 }
   /** 登場：站起來吼一聲才走過來 */ private riseT = 0; rise(t: number) { this.riseT = t }
   enter(x: number, z: number) { this.place(x, z, Math.atan2(this.food.x - x, this.food.z - z)); this.away = false; this.ghost = false; this.state = this.hero ? 'press' : 'come'; this.t = 9; this.cd = 0 }
-  nip(by: Creature, amt: number) { if (this.away || this.state === 'leave') return; this.resolve = Math.max(0, this.resolve - amt); this.onNip?.(); if (this.state === 'eat' || Math.random() < .5) { this.focus = by; if (this.state !== 'charge') { this.state = 'warn'; this.t = .55 } } this.env.sound.at('growl', this.pos, .9) }
-  daunt(amt: number) { if (!this.away) this.resolve = Math.max(0, this.resolve - amt) }
+  nip(by: Creature, amt: number) { if (this.away || this.state === 'leave') return; this.resolve = Math.max(Math.min(this.floor, this.resolve), this.resolve - amt); this.onNip?.(); if (this.state === 'eat' || Math.random() < .5) { this.focus = by; if (this.state !== 'charge') { this.state = 'warn'; this.t = .55 } } this.env.sound.at('growl', this.pos, .9) }
+  daunt(amt: number) { if (!this.away) this.resolve = Math.max(Math.min(this.floor, this.resolve), this.resolve - amt) }
   private speedDown() { this.wantSpeed = 0; this.rig.speed *= .25 }
   think(dt: number, wolves: Creature[]) {
     const r = this.rig; this.t -= dt; this.cd -= dt; this.stagger -= dt; this.eating = false; this.charging = false; if (this.away) { this.wantSpeed = 0; return }
@@ -15,7 +17,7 @@ export class Bear extends Creature {
     const live = wolves.filter((w) => w.alive); const fd = dist(this.pos, this.food); r.want.feed = 0; r.headLow = 0
     if (this.state !== 'leave' && (this.resolve <= 0 || (this.left.length && this.resolve < this.left[0]))) { const final = this.resolve <= 0; if (!final) this.left.shift(); this.state = 'leave'; this.far = fd; this.stuck = 0; r.want.rear = 0; this.t = 14; this.onLeave?.(final) }
     if (!this.focus || !this.focus.alive || dist(this.focus.pos, this.pos) > 16) this.focus = live.slice().sort((a, b) => dist(a.pos, this.pos) - dist(b.pos, this.pos))[0] || null
-    for (const w of live) { const x = w.pos.x - this.pos.x, z = w.pos.z - this.pos.z, q = Math.hypot(x, z); if (q < 1.3 && q > .01 && !w.airborne) { const k = Math.min(1.3 - q, dt * 6) / q; w.pos.x += x * k; w.pos.z += z * k } }   // 牠很重，走不穿
+    for (const w of live) { const x = w.pos.x - this.pos.x, z = w.pos.z - this.pos.z, q = hyp(x, z); if (q < 1.3 && q > .01 && !w.airborne) { const k = Math.min(1.3 - q, dt * 6) / q; w.pos.x += x * k; w.pos.z += z * k } }   // 牠很重，走不穿
     const f = this.focus, d = f ? dist(f.pos, this.pos) : 99
     const H = this.hero, hd = H && H.alive ? dist(H.pos, this.pos) : 99; if ((this.state === 'come' || this.state === 'eat') && this.cd < -1 && hd < 30 && H!.stun <= 0) { this.state = 'press'; this.t = 6 }   // 主角站在一邊看？那就去找牠
     switch (this.state) {

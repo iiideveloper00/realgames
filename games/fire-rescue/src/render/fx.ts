@@ -6,7 +6,7 @@ import { FUELS, C } from '../sim/level.ts'
 import type { FireSim } from '../sim/fire.ts'
 const VATT = `${SMOKE_FN}
 uniform vec3 uCam2; uniform float uFog;
-float transTo(vec3 p){ if(uIn<.5) return 1.; float a=0.; vec3 d=p-uCam2; float L=length(d); for(int i=0;i<5;i++){ vec3 q=uCam2+d*(float(i)+.5)/5.; vec4 sk; float H; smokeAt(q,sk,H); vec4 n=texture2D(uNoise,q.xz*.21+vec2(uTime*.045,uTime*.03)); a+=smokeDens(q,sk,H,n); } return exp(-a*uFog*L/5.); }`
+float transTo(vec3 p){ if(uIn<.5) return 1.; float a=0.; vec3 d=p-uCam2; float L=length(d); for(int i=0;i<5;i++){ vec3 q=uCam2+d*(float(i)+.5)/5.; vec4 sk; float H; smokeAt(q,sk,H); vec4 n=textureLod(uNoise,q.xz*.21+vec2(uTime*.045,uTime*.03),0.); a+=smokeDens(q,sk,H,n); } return exp(-a*uFog*L/5.); }`
 const SOFT = `uniform sampler2D uDepth; uniform vec2 uFxRes,uNF; float lin(float d){ return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x)); } float soft(float z,float k){ float d=lin(texture2D(uDepth,gl_FragCoord.xy/uFxRes).r); return clamp((d-z)/k,0.,1.); }`
 const quadGeo = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2)); g.setIndex([0, 1, 2, 0, 2, 3]); return g }
 const PREMUL = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } as const
@@ -27,26 +27,30 @@ export class Flames {
         /* 貼到鏡頭前一公尺半以內的火焰片淡出，不蓋住畫面 */ float s=soft(vZ,.28)*smoothstep(.55,1.6,vZ)*vT; float al=clamp(t*1.05+a.g*(.2+.45*up)*e,0.,.84)*s; gl_FragColor=vec4(col*s*min(1.,t*3.),al); }` })
     this.mesh = new THREE.Mesh(this.geo, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 1; p.fxScene.add(this.mesh)
   }
-  private bins = new Map<number, number[]>()
+  /* 每一格都要排一次火焰片：全部用固定大小的陣列，不產生垃圾 */
+  private bk = new Int32Array(4096).fill(-1); private bi = new Int32Array(512); private bv = new Float32Array(512 * 6); private bn = 0; private lv = new Float32Array(640 * 8); private ld = new Float32Array(640); private lo = new Int16Array(640)
   update(sim: FireSim | null, cam: THREE.Vector3, dir: THREE.Vector3, cap: number) {
-    const list: { d: number; v: number[] }[] = []
+    const { bk, bi, bv, lv, ld, lo } = this; let m = 0
     if (sim) {
-      const { L } = sim, { nx } = L; this.bins.clear()
-      for (const i of sim.list) { const b = sim.burn[i]; if (b < 0.03) continue; const x = i % nx, z = (i / nx) | 0, g = cap < 60 ? 4 : 3, k = ((z / g) | 0) * 4096 + ((x / g) | 0); let q = this.bins.get(k); if (!q) this.bins.set(k, (q = [0, 0, 0, 0, 0, 0])); q[0] += x * b; q[1] += z * b; q[2] += b; q[3] = Math.max(q[3], L.top[i]); q[4] += FUELS[L.mat[i]].fh * b; q[5]++ }
-      for (const [k, q] of this.bins) {
-        const x = (q[0] / q[2] + 0.5) * C, z = (q[1] / q[2] + 0.5) * C, av = q[2] / q[5], fill = Math.min(1, q[2] / 6), H = L.ceil[L.idx(x, z)] || 2.7, r = L.roomAt(x, z), hot = r >= 0 ? sim.z[r].T : 20
-        let y = Math.max(0, q[3] - 0.12); const lowp = y > 0.4 ? y * 0.25 : 0; let h = (q[4] / q[2]) * (0.5 + 0.9 * av) * (0.65 + 0.6 * fill) * (1 + Math.min(0.5, hot / 1200)) * 0.78; const s = ((k * 0.61803) % 1 + 1) % 1
-        y = y * (0.55 + 0.45 * s) ; h = Math.min(h + (q[3] - y) * 0.6, (H - y) * 1.12); const w = (0.55 + 0.6 * fill) * (0.75 + 0.5 * s) * Math.max(0.8, h * 0.66)
-        const dx = x - cam.x, dz = z - cam.z, d = Math.hypot(dx, dz); if ((dx * dir.x + dz * dir.z < -1.2 && d > 1.5) || d < 0.5) continue
-        list.push({ d: d - h, v: [x, y - lowp * 0, z, 0, w, h, 0.45 + 0.55 * av, s] })
+      const { L } = sim, { nx } = L, g = cap < 60 ? 4 : 3, W2 = Math.ceil(nx / g) + 1; for (let i = 0; i < this.bn; i++) bk[bi[i]] = -1; let n = 0
+      for (let c = 0; c < sim.list.length; c++) { const i = sim.list[c], b = sim.burn[i]; if (b < 0.03) continue; const x = i % nx, z = (i / nx) | 0, k = ((z / g) | 0) * W2 + ((x / g) | 0); if (k >= 4096) continue; let q = bk[k]; if (q < 0) { if (n >= 512) continue; q = bk[k] = n; bi[n++] = k; bv.fill(0, q * 6, q * 6 + 6) } const o = q * 6; bv[o] += x * b; bv[o + 1] += z * b; bv[o + 2] += b; bv[o + 3] = Math.max(bv[o + 3], L.top[i]); bv[o + 4] += FUELS[L.mat[i]].fh * b; bv[o + 5]++ }
+      this.bn = n
+      for (let c = 0; c < n; c++) {
+        const o = c * 6, q0 = bv[o], q1 = bv[o + 1], q2 = bv[o + 2], q3 = bv[o + 3], q4 = bv[o + 4], q5 = bv[o + 5], key = ((bi[c] / W2) | 0) * 4096 + (bi[c] % W2), x = (q0 / q2 + 0.5) * C, z = (q1 / q2 + 0.5) * C, dx = x - cam.x, dz = z - cam.z, d = Math.hypot(dx, dz); if ((dx * dir.x + dz * dir.z < -1.2 && d > 1.5) || d < 0.5) continue
+        const av = q2 / q5, fill = Math.min(1, q2 / 6), H = L.ceil[L.idx(x, z)] || 2.7, r = L.roomAt(x, z), hot = r >= 0 ? sim.z[r].T : 20
+        let y = Math.max(0, q3 - 0.12), h = (q4 / q2) * (0.5 + 0.9 * av) * (0.65 + 0.6 * fill) * (1 + Math.min(0.5, hot / 1200)) * 0.78; const s = ((key * 0.61803) % 1 + 1) % 1
+        y = y * (0.55 + 0.45 * s); h = Math.min(h + (q3 - y) * 0.6, (H - y) * 1.12); const w = (0.55 + 0.6 * fill) * (0.75 + 0.5 * s) * Math.max(0.8, h * 0.66), v = m * 8
+        lv[v] = x; lv[v + 1] = y; lv[v + 2] = z; lv[v + 3] = 0; lv[v + 4] = w; lv[v + 5] = h; lv[v + 6] = 0.45 + 0.55 * av; lv[v + 7] = s; ld[m] = d - h; lo[m] = m; m++
       }
     }
-    for (const e of this.extra) list.push({ d: 0, v: [e.x, e.y, e.z, 0, e.w, e.h, e.k, e.seed] })
-    list.sort((a, b) => a.d - b.d); if (list.length > cap) list.length = cap
-    list.reverse(); let n = 0; for (const { v } of list) { this.A.array.set(v.slice(0, 4), n * 4); this.B.array.set(v.slice(4), n * 4); n++ }
-    this.geo.instanceCount = this.count = n; this.A.needsUpdate = this.B.needsUpdate = true; this.mesh.visible = n > 0
+    for (const e of this.extra) { if (m >= 640) break; const v = m * 8; lv[v] = e.x; lv[v + 1] = e.y; lv[v + 2] = e.z; lv[v + 3] = 0; lv[v + 4] = e.w; lv[v + 5] = e.h; lv[v + 6] = e.k; lv[v + 7] = e.seed; ld[m] = 0; lo[m] = m; m++ }
+    /* 遠的先畫；張數少，插入排序就夠 */ for (let i = 1; i < m; i++) { const v = lo[i], d = ld[v]; let j = i - 1; while (j >= 0 && ld[lo[j]] > d) { lo[j + 1] = lo[j]; j-- } lo[j + 1] = v }
+    const n = Math.min(m, cap), A = this.A.array as Float32Array, B = this.B.array as Float32Array; for (let i = 0; i < n; i++) { const v = lo[n - 1 - i] * 8, o = i * 4; A[o] = lv[v]; A[o + 1] = lv[v + 1]; A[o + 2] = lv[v + 2]; A[o + 3] = 0; B[o] = lv[v + 4]; B[o + 1] = lv[v + 5]; B[o + 2] = lv[v + 6]; B[o + 3] = lv[v + 7] }
+    this.geo.instanceCount = this.count = n; part(this.A, n); part(this.B, n); this.mesh.visible = n > 0
   }
 }
+/** 只把用到的那幾筆送進顯示卡 */
+const part = (a: THREE.InstancedBufferAttribute, n: number) => { if (!n) return; a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true }
 export const K = { puff: 0, streak: 1, dot: 2 }
 export class Particles {
   max = 420; n = 0; geo = quadGeo(); mesh: THREE.Mesh; p = new Float32Array(420 * 4); q = new Float32Array(420 * 4); c = new Float32Array(420 * 4); private at: THREE.InstancedBufferAttribute[]
@@ -72,7 +76,7 @@ export class Particles {
   put(k: number, x: number, y: number, z: number, size: number, a: number, b: number, d: number, r: number, g: number, bl: number, al: number) {
     if (this.n >= this.max) return; const o = this.n++ * 4; const { p, q, c } = this; p[o] = x; p[o + 1] = y; p[o + 2] = z; p[o + 3] = size; q[o] = a; q[o + 1] = b; q[o + 2] = d; q[o + 3] = k; c[o] = r; c[o + 1] = g; c[o + 2] = bl; c[o + 3] = al
   }
-  end() { this.geo.instanceCount = this.n; for (const a of this.at) a.needsUpdate = true; this.mesh.visible = this.n > 0 }
+  end() { this.geo.instanceCount = this.n; for (const a of this.at) part(a, this.n); this.mesh.visible = this.n > 0 }
 }
 /** 門把冒出來的氣：hot=0 藍白色涼氣往下沉；hot>0 門把發紅、熱氣往上竄 */
 export interface Breath { x: number; y: number; z: number; nx: number; nz: number; hot: number; t: number; k: number }

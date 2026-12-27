@@ -3,9 +3,10 @@ import { riverDist } from '../render/field'
 
 /** 幼狼：會分心、怕風，靠著大狼才不會冷 */
 export class Pup extends Creature {
-  cold = 0; inWater = 0; carried = false; saved = false; play = 0; private t = rand(9, 16); private spot: P2 = { x: 0, z: 0 }; stress = 0; safe = true; frozen = false
+  cold = 0; inWater = 0; saved = false; /** 這一場由任務接手怎麼動 */ mind: ((dt: number) => void) | null = null; play = 0; private t = rand(9, 16); private spot: P2 = { x: 0, z: 0 }; stress = 0; safe = true; frozen = false
   constructor(env: Env, public name: string, coat: string, scale: number) { super(env, 'pup', coat, scale); this.voice = 1.5; this.scent('pup'); this.a.lit = .45 }
   think(dt: number, c: { leader: Creature; adults: Creature[]; crumbs: P2[]; slot: number; gust: number; calm: boolean }) {
+    if (this.mind) { this.cold = 0; this.mind(dt); return }
     const r = this.rig; r.want.crouch = 0; r.want.feed = 0; r.want.lie = 0; r.want.sit = 0; this.look(null); const L = c.leader
     if (this.carried || this.inWater > 0) { this.wantSpeed = 0; return }
     const near = c.adults.reduce((m, a) => Math.min(m, dist(a.pos, this.pos)), 99); this.safe = near < 2.6 || this.env.stage.forest.shelter(this.pos.x, this.pos.z) > .55

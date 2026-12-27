@@ -1,0 +1,34 @@
+// 分層量測：在 Intel 內顯上不限格數跑同一個畫面，一項一項關掉，看每一層各花多少毫秒。
+//   python tools/igpu.py <dist 夾> <場景,場景…> [變體,變體…|all]     場景：home kitchen apartment warehouse tower crash drive …（看 SCN）
+import { execSync } from 'node:child_process'
+import { existsSync, readFileSync, mkdirSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import puppeteer from 'puppeteer-core'
+const [dir = 'dist', scn = 'kitchen', vs = 'all'] = process.argv.slice(2), M = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.wasm': 'application/wasm', '.json': 'application/json', '.m4a': 'audio/mp4' }
+const LUID = execSync(`powershell -NoProfile -Command "(Get-ChildItem HKLM:/SOFTWARE/Microsoft/DirectX | Get-ItemProperty | ? { $_.Description -like 'Intel*' } | Sort LastSeen -Desc | Select -First 1).AdapterLuid"`).toString().trim(), sl = (t) => new Promise((r) => setTimeout(r, t))
+const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 90000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio', '--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-adapter-luid=0,' + LUID, '--autoplay-policy=no-user-gesture-required'] }); setTimeout(() => { console.log('逾時'); b.process()?.kill(); process.exit(3) }, 280000)
+const p = await b.newPage(); await p.setViewport({ width: 915, height: 412, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, isLandscape: true }); p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => { if (m.type() === 'error') console.log('ERR', m.text().slice(0, 600)) })
+await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()); if (u.protocol !== 'http:') return r.continue(); let f = join(dir, decodeURIComponent(u.pathname)); if (u.pathname === '/') f = join(dir, 'index.html'); if (!existsSync(f)) return r.respond({ status: 404, body: '' }); r.respond({ status: 200, contentType: M[extname(f)] ?? 'application/octet-stream', body: readFileSync(f) }) })
+/* 畫面固定、不受玩家亂跑影響：進關後等幾秒，鎖住畫質，慢慢左右看 */
+const SCN = { home: null, kitchen: ['kitchen'], apartment: ['apartment'], warehouse: ['warehouse'], tower: ['tower'], crash: ['crash'], drive: ['drive'] }
+const V = {
+  全部: '', 只算不畫: 'G.noRender=true', 關煙: 'G.pl.smoke.uniforms.uN.value=0', 關火花水: 'G.pl.fxScene.visible=false', 關煙火層全部: 'G.pl.smoke.uniforms.uN.value=0;G.pl.fxScene.visible=false', 關場景: 'X.S.visible=false', 場景只塗色: 'X.S.overrideMaterial=X.basic', 關影子: 'X.S.traverse(o=>{if(o.isLight&&o.castShadow){X.u.push([o,o.intensity]);o.shadow.autoUpdate=false;o.shadow.needsUpdate=false;Object.defineProperty(o.shadow,"needsUpdate",{get:()=>false,set(){},configurable:true})}})', 合成最簡: 'X.comp()', 不做反鋸齒: 'X.aa(0)', 解析度減半: 'X.dpr(.5)', 關人: 'X.S.traverse(o=>{if(o.isMesh&&o.userData.keep){X.h.push(o);o.visible=false}})', 關環境反射: 'X.env()',
+}
+const BACK = 'X.back()'
+await p.goto('http://localhost:5999/?uncap=1', { waitUntil: 'domcontentloaded' }); await p.waitForFunction("window.__game?.mode==='title'", { timeout: 40000 }); await sl(1500)
+await p.evaluate(() => { const G = (window.G = window.__game); G.q.auto = false; const X = (window.X = { u: [], h: [], get S() { return (G.tw ?? G.d ?? G.w).scene }, n: 0 }); const f = G.frame.bind(G); G.frame = (t) => { f(t); X.n++ }; const src = G.pl.comp.fragmentShader, pl = G.pl, tier = { ...pl.tier }
+  X.comp = () => { pl.comp.fragmentShader = 'varying vec2 vUv; uniform sampler2D uScene,uFx; void main(){ vec4 f=texture2D(uFx,vUv); gl_FragColor=vec4(pow(clamp(texture2D(uScene,vUv).rgb*f.a+f.rgb,0.,1.),vec3(.4545)),1.); }'; pl.comp.needsUpdate = true; X.c = 1 }
+  X.aa = (n) => { pl.tier = { ...pl.tier, samples: n }; pl.resize(); X.r = 1 }; X.dpr = (k) => { pl.tier = { ...pl.tier, dpr: pl.tier.dpr * k }; pl.resize(); X.r = 1 }
+  X.env = () => { const seen = new Set(); X.S.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.envMap && !seen.has(m)) { seen.add(m); X.e = X.e ?? []; X.e.push([m, m.envMap]); m.envMap = null; m.needsUpdate = true } }) }
+  X.back = () => { G.noRender = false; pl.smoke.uniforms.uN.value = pl.tier.steps; pl.fxScene.visible = true; X.S.visible = true; X.S.overrideMaterial = null; for (const [o] of X.u) { delete o.shadow.needsUpdate; o.shadow.needsUpdate = true } X.u = []; for (const o of X.h) o.visible = true; X.h = []; if (X.c) { pl.comp.fragmentShader = src; pl.comp.needsUpdate = true; X.c = 0 } if (X.r) { pl.tier = tier; pl.resize(); X.r = 0 } if (X.e) { for (const [m, e] of X.e) { m.envMap = e; m.needsUpdate = true } X.e = null } }
+})
+const run = async (ms) => { await sl(350); return p.evaluate(async (ms) => { const n = X.n, t = performance.now(); await new Promise((r) => setTimeout(r, ms)); return (performance.now() - t) / (X.n - n) }, ms) }
+mkdirSync('.shots/gpu', { recursive: true })
+for (const s of scn.split(',')) {
+  if (s !== 'home') { await p.evaluate((s) => { const G = window.G, L = window.__missions ?? null; for (const k of ['kitchen', 'apartment', 'warehouse', 'tower', 'crash', 'park', 'inn', 'tunnel']) G.save.best[k] = { stars: 1, time: 99, saved: 1 }; const all = window.__MS ?? []; void L; const m = all.find((q) => q.id === s) ?? null; if (m) { G.start(m, true); return } G.list(); const i = ['kitchen', 'apartment', 'warehouse', 'tower', 'crash', 'park', 'inn', 'tunnel'].indexOf(s === 'drive' ? 'apartment' : s); const st = G.start.bind(G); G.start = (q, k) => { G.start = st; st(q, s !== 'drive') }; const e = document.querySelector(`[data-a=m${i}]`); e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); e.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9 })); e.click() }, s); await p.waitForFunction("G.mode==='play'||G.mode==='drive'", { timeout: 30000 }); await sl(3500) }
+  await p.evaluate(() => { const o = []; X.S.traverse((q) => { if (q.isMesh && !X.basic) o.push(q) }); if (!X.basic && o[0]) { const C = Object.getPrototypeOf(Object.getPrototypeOf(o[0].material)).constructor; X.basic = null } })
+  await p.screenshot({ path: `.shots/gpu/${s}.png` }); const base = await run(1500); console.log(`== ${s}  ${base.toFixed(2)} ms（${(1000 / base).toFixed(0)} 格） ${await p.evaluate(() => { const c = document.querySelector('#gl'), q = G.pl.stats; return `${c.width}x${c.height} 場景 ${G.pl.rt.width}x${G.pl.rt.height}x${G.pl.rt.samples} 煙火 ${G.pl.fx.width}x${G.pl.fx.height} ${q.calls} calls ${(q.tris / 1e3) | 0}k` })}`)
+  for (const [n, js] of Object.entries(V)) { if (!js || (vs !== 'all' && !vs.split(',').includes(n)) || (n === '場景只塗色')) continue; await p.evaluate(js); const t = await run(1100); await p.evaluate(BACK); console.log(`  ${n.padEnd(8, '　')} ${t.toFixed(2)} ms   省 ${(base - t).toFixed(2)}`) }
+  const e = await run(900); console.log(`  再量一次 ${e.toFixed(2)} ms`)
+}
+await b.close(); process.exit(0)

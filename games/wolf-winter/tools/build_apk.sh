@@ -12,4 +12,5 @@ npx cap sync android
 cp tools/android/MainActivity.java android/app/src/main/java/tw/ayan/wolfwinter/MainActivity.java
 python tools/android/patch.py
 cd android && ./gradlew assembleDebug --no-daemon -q
-cp app/build/outputs/apk/debug/app-debug.apk "$ROOT/release/wolf-winter-debug.apk"; ls -la "$ROOT/release"
+cd "$ROOT"; python tools/android/check.py android/app/build/outputs/apk/debug/app-debug.apk   # 內容、版號、簽章都對才放進 release
+cp android/app/build/outputs/apk/debug/app-debug.apk release/wolf-winter-debug.apk; ls -la release

@@ -25,7 +25,11 @@ function skinMesh(caps: Cap[], bones: BoneDef[], cell: number, tint: (x: number,
     const a = F[id(i, j, k)] < 0; if (a !== F[id(i + 1, j, k)] < 0) quad(vid[id(i, j - 1, k - 1)], vid[id(i, j, k - 1)], vid[id(i, j, k)], vid[id(i, j - 1, k)], a)
     if (a !== F[id(i, j + 1, k)] < 0) quad(vid[id(i - 1, j, k - 1)], vid[id(i - 1, j, k)], vid[id(i, j, k)], vid[id(i, j, k - 1)], a); if (a !== F[id(i, j, k + 1)] < 0) quad(vid[id(i - 1, j - 1, k)], vid[id(i, j - 1, k)], vid[id(i, j, k)], vid[id(i - 1, j, k)], a)
   }
-  void bones; return { p: new Float32Array(P), n: new Float32Array(N), u: new Float32Array(U), c: new Float32Array(C), si: new Uint16Array(SI), sw: new Float32Array(SW), i: P.length / 3 > 65535 ? new Uint32Array(I) : new Uint16Array(I) }
+  /* 遠看用的面：頂點併進格子（同一根骨頭才併），用原本的頂點，只多一份索引 */
+  const cl = new Map<number, [number, number, number, number]>(), ck: number[] = [], G = cell * 2.4, big = P.length / 3 > 65535; for (let i = 0; i < P.length / 3; i++) { const k = (((Math.floor(P[i * 3] / G) + 128) * 256 + Math.floor(P[i * 3 + 1] / G) + 128) * 256 + Math.floor(P[i * 3 + 2] / G) + 128) * 32 + SI[i * 4]; ck.push(k); const q = cl.get(k); if (q) { q[0] += P[i * 3]; q[1] += P[i * 3 + 1]; q[2] += P[i * 3 + 2]; q[3]++ } else cl.set(k, [P[i * 3], P[i * 3 + 1], P[i * 3 + 2], 1]) }
+  const rep = new Map<number, [number, number]>(); for (let i = 0; i < ck.length; i++) { const q = cl.get(ck[i])!, d = (P[i * 3] - q[0] / q[3]) ** 2 + (P[i * 3 + 1] - q[1] / q[3]) ** 2 + (P[i * 3 + 2] - q[2] / q[3]) ** 2, r = rep.get(ck[i]); if (!r || d < r[1]) rep.set(ck[i], [i, d]) }
+  const LO: number[] = [], seen = new Set<string>(); for (let i = 0; i < I.length; i += 3) { const a = rep.get(ck[I[i]])![0], b = rep.get(ck[I[i + 1]])![0], c = rep.get(ck[I[i + 2]])![0]; if (a === b || b === c || a === c) continue; const m = Math.min(a, b, c), k = a === m ? `${a},${b},${c}` : b === m ? `${b},${c},${a}` : `${c},${a},${b}`; if (seen.has(k)) continue; seen.add(k); LO.push(a, b, c) }
+  void bones; return { lo: big ? new Uint32Array(LO) : new Uint16Array(LO), p: new Float32Array(P), n: new Float32Array(N), u: new Float32Array(U), c: new Float32Array(C), si: new Uint16Array(SI), sw: new Float32Array(SW), i: P.length / 3 > 65535 ? new Uint32Array(I) : new Uint16Array(I) }
 }
 export type Shape = ReturnType<typeof skinMesh> & { d: BoneDef[] }
 const noiseTint = (amt: number) => (x: number, y: number, z: number, c: V3): V3 => { const n = 1 + amt * noise(x * 18 + z * 9, y * 18 + z * 14); return [c[0] * n, c[1] * n, c[2] * n] }

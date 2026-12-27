@@ -1,0 +1,8 @@
+// 春天的場景截圖：node tools/spring.mjs [篩選字] → .phone/spring/*.png
+import fs from 'node:fs'; import { lab } from './lib.mjs'
+const pick = process.argv[2] || '', T = process.env.TIER || 'mid'; fs.mkdirSync('.phone/spring', { recursive: true })
+const S = {
+  河岸: 'x=-21&z=-120&yaw=262&tod=spring&d=6&h=2.4&thaw=.5,1,.3&flow=2.4&floe=-120', 順流: 'x=-36&z=-100&yaw=200&tod=spring&d=6&h=3.2&thaw=.5,1,.3&flow=5.5&floe=-120', 初融林: 'x=-208&z=-150&yaw=0&tod=spring&thaw=.35,1,.1', 半融: 'x=-150&z=-66&yaw=30&tod=spring&thaw=.6,1,.45&d=5', 草原花: 'x=-108&z=236&yaw=20&tod=spring&thaw=.95,1,1&d=4.5', 草原暮: 'x=-108&z=236&yaw=240&tod=eve&thaw=.95,1,1&d=4.5&h=1.3',
+  鷹: 'x=-108&z=236&yaw=0&tod=spring&thaw=.8,1,.8&d=5&h=1.2&ty=2&eagle=-107,9.4,243,2.6,.4&v=0', 蟲鼠: 'x=-108&z=236&yaw=0&tod=spring&thaw=.95,1,1&d=2.2&h=.9&ty=.3&bugs=-108.6,237.2', 倒木: 'x=-150&z=-66&yaw=0&tod=spring&thaw=.6,1,.5&d=4&h=1.5&log=-150,-62.5,.3', 白樺: 'x=-92&z=22&yaw=60&tod=spring&thaw=.8,1,.8&d=5', 岩台: 'x=180&z=176&yaw=40&tod=spring&thaw=.7,1,.6&d=6', 冬對照: 'x=-208&z=-150&yaw=0',
+}
+const L = await lab(), u = L.url; await L.pool(2, Object.entries(S).filter(([n]) => !pick || pick.split(',').some((p) => n.includes(p))).map(([n, q]) => async () => { const pg = await L.raw(`?world&tier=${T}&${q}`, 'window.__w'); await pg.evaluate(() => { document.querySelector('.boot')?.remove(); const u = document.getElementById('ui'); if (u) u.style.display = 'none' }); await pg.waitForTimeout(1200); await pg.screenshot({ path: `.phone/spring/${n}.png` }); console.log(n, JSON.stringify(await pg.evaluate('__w.info()'))); await pg.context().close() })); await L.done()

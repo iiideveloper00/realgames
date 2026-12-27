@@ -1,7 +1,10 @@
 // 合併幾何：依材質累積，全關只剩二十幾個 draw call。倒角盒 24 頂點、44 三角形，邊緣有真實高光。
 import * as THREE from 'three'
-import { mat } from './mats.ts'
-export const TILE: Record<string, number> = { plaster: 2.4, walltile: 1.6, facade_tile: 1.05, facadeW: 12.8, sign: 1, sign2: 1, shop: 1, markW: 0.5, bark: 0.5, foliage: 0.3, floor_tile: 1.2, terrazzo: 1, wood_floor: 0.95, veneer: 0.9, veneerL: 0.9, fabric: 0.45, fabricR: 0.45, fabricW: 0.45, quilt: 0.6, concrete: 3, ceiling: 2.4, asphalt: 2.2, steel: 1.5, curtain: 0.4, leaf: 0.3, turnout: 0.4, pit: 1.2 }
+import { blend, mat, mix } from './mats.ts'
+export const TILE: Record<string, number> = { plaster: 2.4, walltile: 1.6, facade_tile: 1.05, facadeW: 12.8, sign: 1, sign2: 1, shop: 1, markW: 0.5, bark: 0.5, foliage: 0.3, floor_tile: 1.2, terrazzo: 1, wood_floor: 0.95, veneer: 0.9, veneerL: 0.9, fabric: 0.45, fabricR: 0.45, fabricW: 0.45, quilt: 0.6, concrete: 3, ceiling: 2.4, asphalt: 2.2, steel: 1.5, curtain: 0.4, leaf: 0.3, turnout: 0.4, pit: 1.2, ground: 2.6, plank: 1.7, sign3: 1 }
+/** 先畫牆、再畫地和天花板、最後才畫家具：隔壁房間的東西被牆擋住就不必算光照（手與裝備更早，見 viewmodel） */
+const ORDER: Record<string, number> = { plaster: -2, walltile: -2, steel: -2, facade_tile: -2, concrete: -2, ceiling: -1, floor_tile: -1, wood_floor: -1, terrazzo: -1, asphalt: -1, ground: -1, plank: -2 }
+const NOCAST = new Set(['ceiling', 'exitg', 'lampOn', 'glass', 'facadeW', 'shop', 'headl', 'taill', 'sodium', 'strobeA', 'strobeB', 'asphalt', 'markW'])
 class Bucket { p: number[] = []; n: number[] = []; u: number[] = []; i: number[] = [] }
 const v = new THREE.Vector3(), nm = new THREE.Matrix3(), q = new THREE.Vector3()
 export class Builder {
@@ -45,16 +48,32 @@ export class Builder {
   lathe(mt: string, pts: [number, number][], x = 0, y = 0, z = 0, seg = 18, rx = 0, rz = 0) { return this.geo(mt, new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), seg), x, y, z, 0, rx, rz) }
   tube(mt: string, pts: number[][], r: number, seg = 16, rad = 7) { return this.geo(mt, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]))), seg, r, rad)) }
   sphere(mt: string, x: number, y: number, z: number, r: number, s: [number, number, number] = [1, 1, 1], w = 14, h = 10) { let g = CG.get(`s${w}`); if (!g) CG.set(`s${w}`, (g = new THREE.SphereGeometry(1, w, h))); return this.geo(mt, g, x, y, z, 0, 0, 0, [r * s[0], r * s[1], r * s[2]]) }
+  /** 看起來差不多的材質併成一份，少畫幾次 */
+  fold(to: Record<string, string>) { for (const [a, t] of Object.entries(to)) { const s = this.b.get(a), d = this.b.get(t); if (!s?.i.length) continue; this.b.delete(a); if (!d) { this.b.set(t, s); continue } const o = d.p.length / 3; for (const v of s.p) d.p.push(v); for (const v of s.n) d.n.push(v); for (const v of s.u) d.u.push(v); for (const v of s.i) d.i.push(v + o) } return this }
   /** 產生網格；chunk>0 時依 x/z 分塊，讓視錐剔除有用 */
-  build(opts: { shadow?: boolean; map?: (k: string) => THREE.Material } = {}) { const s = this.parts(opts); for (;;) { const r = s.next(); if (r.done) return r.value } }
+  build(opts: { shadow?: boolean; vm?: boolean; map?: (k: string) => THREE.Material } = {}) { const s = this.parts(opts); for (;;) { const r = s.next(); if (r.done) return r.value } }
   /** 同 build，但每種材質停一下，讓載入時可以分批做 */
-  *parts(opts: { shadow?: boolean; map?: (k: string) => THREE.Material } = {}): Generator<void, THREE.Group> {
-    const g = new THREE.Group()
+  *parts(opts: { shadow?: boolean; vm?: boolean; map?: (k: string) => THREE.Material } = {}): Generator<void, THREE.Group> {
+    const g = new THREE.Group(), cast: { M: THREE.Mesh; p: number[]; i: number[] }[] = []
+    const fam = new Map<string, [string, Bucket, { c: number[]; p: number[] }][]>()
     for (const [k, b] of this.b) {
       if (!b.i.length) continue
+      const x = mix(k, opts.vm); if (x && (opts.vm || !opts.map || opts.map(k) === mat(k))) { const L = fam.get(x.key); if (L) L.push([k, b, x]); else fam.set(x.key, [[k, b, x]]); continue }
       const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); G.setIndex(b.i); tangents(G)
-      const M = new THREE.Mesh(G, opts.map ? opts.map(k) : mat(k)); M.castShadow = !!opts.shadow && !['ceiling', 'exitg', 'lampOn', 'glass', 'facadeW', 'shop', 'headl', 'taill', 'sodium', 'strobeA', 'strobeB', 'asphalt', 'markW'].includes(k); M.receiveShadow = true; M.name = k; g.add(M); yield
+      const M = new THREE.Mesh(G, opts.map ? opts.map(k) : mat(k)); M.castShadow = !!opts.shadow && !NOCAST.has(k); M.receiveShadow = true; M.name = k; M.renderOrder = ORDER[k] ?? 0; g.add(M); if (M.castShadow) cast.push({ M, p: b.p, i: b.i }); yield
     }
+    /* 同一家的併成一個網格，顏色和粗糙度寫在頂點上 */
+    for (const [key, L] of fam) {
+      let nv = 0, ni = 0; for (const [, b] of L) { nv += b.p.length / 3; ni += b.i.length }
+      const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), C = new Uint8Array(nv * 4), Q = new Uint8Array(nv * 4), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let v = 0, i = 0
+      const M = new THREE.Mesh(new THREE.BufferGeometry(), blend(key, opts.vm))
+      for (const [k, b, x] of L) { P.set(b.p, v * 3); N.set(b.n, v * 3); U.set(b.u, v * 2); const n = b.p.length / 3; for (let q = 0; q < n; q++) { C.set(x.c, (v + q) * 4); Q.set(x.p, (v + q) * 4) } for (let q = 0; q < b.i.length; q++) I[i++] = b.i[q] + v; v += n; if (opts.shadow && !NOCAST.has(k)) cast.push({ M, p: b.p, i: b.i }) }
+      const G = M.geometry; G.setAttribute('position', new THREE.BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.BufferAttribute(N, 3)); G.setAttribute('uv', new THREE.BufferAttribute(U, 2)); G.setAttribute('aC', new THREE.BufferAttribute(C, 4, true)); G.setAttribute('aP', new THREE.BufferAttribute(Q, 4, true)); G.setIndex(new THREE.BufferAttribute(I, 1)); tangents(G)
+      M.receiveShadow = true; M.name = key; g.add(M); yield
+    }
+    /* 影子只看形狀不看材質：全部併成一個殼，只給影子那一趟畫（圖層 1），整棟家具一次畫完 */
+    if (cast.length === 1 && cast[0].M.castShadow) cast[0].M.layers.enable(1)
+    else if (cast.length) { let nv = 0, ni = 0; for (const c of cast) { nv += c.p.length; ni += c.i.length; c.M.castShadow = false } const P = new Float32Array(nv), I = new Uint32Array(ni); let v = 0, i = 0; for (const c of cast) { P.set(c.p, v); const o = v / 3; for (let q = 0; q < c.i.length; q++) I[i++] = c.i[q] + o; v += c.p.length } const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(P, 3)); G.setIndex(new THREE.BufferAttribute(I, 1)); const S = new THREE.Mesh(G, mat('metal')); S.castShadow = true; S.layers.set(1); S.name = 'shadow'; g.add(S); yield }
     return g
   }
 }

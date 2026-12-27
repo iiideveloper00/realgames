@@ -1,19 +1,23 @@
 // 標題畫面的空檔，先把之後會用到的著色器編好、貼圖一張張送進顯示卡、人物網格抓下來，第一次進火場才不會卡。
 // 每幀最多做一件小事；編譯交給瀏覽器平行處理。這裡建的材質一直留著，程式才不會因為換場被丟掉重編。
 import * as THREE from 'three'
-import { mat, NAMES, tex, texes, texReady } from './mats.ts'
+import { blend, FAMS, mat, NAMES, tex, texes, texReady } from './mats.ts'
 import { Person, WHO } from './people.ts'
 import { nightSky } from './street.ts'
 import { Fleet } from './road.ts'
 import { hoseMat } from '../game/hose.ts'
 import { groundMat } from '../game/crash.ts'
 import { wmat } from './wreck.ts'
+import { bootMat } from './trail.ts'
 import { glassMat, skyMat } from './build.ts'
 import type { Pipeline } from './pipeline.ts'
-import { TIERS } from '../quality.ts'
 /** 送編好的著色器要再「收尾」一次才真的能用；趁空檔做掉，不然會卡在第一次畫到的那一格。回傳還沒收尾的數量 */
 const settled = new WeakSet<object>()
 export function settle(r: THREE.WebGLRenderer, ms: number): number { const t = performance.now(); let left = 0; for (const p of (r.info.programs ?? []) as unknown as { isReady(): boolean; getUniforms(): unknown }[]) { if (settled.has(p)) continue; if (performance.now() - t > ms || !p.isReady()) { left++; continue } p.getUniforms(); settled.add(p) } return left }
+/** 玩到一半自動降畫質：影子會關、煙會少取樣，都是另一份著色器。黑幕裡先送編（不等它編完），降的那一格才不會更卡 */
+export function* spare(pl: Pipeline, S: THREE.Scene, cam: THREE.Camera): Generator<void> {
+  pl.spare(); const r = pl.r, sh: THREE.Light[] = []; S.traverse((l) => { const L = l as THREE.Light; if (L.isLight && L.castShadow) sh.push(L) }); if (!sh.length) return; let t = performance.now()
+  for (const o of parts(S)) { const old = r.getRenderTarget(); r.setRenderTarget(pl.rt); for (const l of sh) l.castShadow = false; try { r.compile(o, cam, S) } catch { /* 編不了就等畫的時候再編 */ } for (const l of sh) l.castShadow = true; r.setRenderTarget(old); if (performance.now() - t > 8) { yield; t = performance.now() } } }
 /** 黑幕下偷畫：每種材質挑一個代表硬是畫出來（藏著的、鏡頭外的、數量是零的也算），一格只畫幾種，畫完馬上還原。
     用圖層挑：其他東西那一格都不畫，燈照常，著色器才會是真正要用的那一份。藏起來的燈不能碰，會讓整場重編 */
 export function* reveal(S: THREE.Scene, draw: () => void, ok: (m: THREE.Mesh) => boolean, n = 4): Generator<void> {
@@ -35,17 +39,17 @@ export class Warm {
     this.pl = pl; const q = this.q, geo = new THREE.PlaneGeometry(0.01, 0.01), add = (m: THREE.Material) => { const o = new THREE.Mesh(geo, m); this.g.add(o); return o }
     // 開車與雲梯的燈光組合：一盞聚光燈加霧
     const O = (this.out = new THREE.Scene()); O.fog = new THREE.Fog(0x120f10, 60, 205); O.add(new THREE.SpotLight(0xffffff, 1))
-    for (const n of NAMES) q.push(() => this.go(add(mat(n)))); q.push(() => this.go(add(glassMat())), () => this.go(add(skyMat())), () => { const s = nightSky(); this.g.add(s); this.go(s) }, () => { const f = new Fleet(1); this.g.add(f.g); this.go(f.g) })
-    for (const w of WHO) q.push(() => { const p = new Person(w); this.g.add(p.g); return p.ready.then(() => this.go(p.g)) }); q.push(() => void more.then((L) => { for (const o of L) this.go(o) })); q.push(() => this.go(add(hoseMat())))
+    for (const f of FAMS) q.push(() => this.go(add(blend(f)))); for (const n of NAMES) q.push(() => this.go(add(mat(n)))); q.push(() => this.go(add(glassMat())), () => this.go(add(skyMat())), () => { const s = nightSky(); this.g.add(s); this.go(s) }, () => { const f = new Fleet(1); this.g.add(f.g); this.go(f.g) })
+    for (const w of WHO) q.push(() => { const p = new Person(w); this.g.add(p.g); return p.ready.then(() => this.go(p.g), () => {}) }); q.push(() => void more.then((L) => { for (const o of L) this.go(o) })); q.push(() => this.go(add(hoseMat())))
     // 雲梯的窗戶（實例化的發光面）與開車的天空
-    const im = (m: THREE.Material, col: boolean) => { const o = new THREE.InstancedMesh(geo, m, 1); if (col) o.setColorAt(0, new THREE.Color(1, 1, 1)); this.g.add(o); return o }, map = tex('quilt.webp'); q.push(() => { for (const o of [im(mat('glassB'), false), im(new THREE.MeshBasicMaterial({ map, fog: false }), true), im(new THREE.MeshBasicMaterial({ map }), true), im(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false }), false), add(new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false })), add(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))]) this.sub.push(() => this.compile(o, this.out)) })
+    const im = (m: THREE.Material, col: boolean) => { const o = new THREE.InstancedMesh(geo, m, 1); if (col) o.setColorAt(0, new THREE.Color(1, 1, 1)); this.g.add(o); return o }, map = tex('quilt.webp'); q.push(() => this.go(im(bootMat(), true))); q.push(() => { for (const o of [im(mat('glassB'), false), im(new THREE.MeshBasicMaterial({ map, fog: false }), true), im(new THREE.MeshBasicMaterial({ map }), true), im(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false }), false), add(new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false })), add(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))]) this.sub.push(() => this.compile(o, this.out)) })
     // 車禍：地上的油與泡沫、裂掉的玻璃、煞車痕
     q.push(() => { for (const m of [groundMat(map), wmat('crack'), wmat('skid')]) { const o = add(m); this.sub.push(() => this.compile(o, this.out)) } })
     // 水花與蒸氣：第一次噴水才會畫到，先編好
     q.push(() => this.compile(pl.fxScene, pl.fxScene))
     // 自動降級會換煙的取樣步數：三檔都先編好
-    for (const t of TIERS) q.push(() => { const m = pl.smoke.clone(); m.defines = { ...pl.smoke.defines, STEPS: t.steps }; const o = new THREE.Mesh(geo, m), s = new THREE.Scene(); s.add(o); this.keep.push(s); this.compile(s, s) }) }
-  private world: THREE.Scene | null = null; private keep: THREE.Scene[] = []
+    q.push(() => pl.spare()) }
+  private world: THREE.Scene | null = null
   private compile(o: THREE.Object3D, target: THREE.Scene) { const r = this.pl.r, old = r.getRenderTarget(); r.setRenderTarget(this.pl.rt); try { r.compile(o, this.cam, target) } catch (e) { console.warn('warm', e) } r.setRenderTarget(old) }
   /** 室內燈光組（含降級後沒有影子的那組）＋戶外燈光組 */
   private go(o: THREE.Object3D) { for (const p of parts(o)) this.sub.push(() => { if (this.world) this.compile(p, this.world) }, () => this.bare(p), () => this.compile(p, this.out)) }

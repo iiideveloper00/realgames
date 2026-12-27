@@ -1,0 +1,26 @@
+// 主執行緒的時間花在哪（CPU 降速 4 倍）：DIST=資料夾 node tools/busy.mjs [降速] [場景,場景]。春天幾場一邊用手指亂走亂按。每個場景 8 秒，列出各種工作佔幾 %、介面每秒改幾次
+import { lab } from './lib.mjs'
+const rate = +(process.argv[2] || 4), L = await lab(), pg = await L.open({ tier: 'mid', dpr: 2.625, save: { den: true, m: 4, done: true } }), c = await pg.context().newCDPSession(pg)
+const hand = 'g.onDebug=null;g.input.fake=false;g.input.reset()'
+const trip = (k, n, s) => `(async()=>{const g=__game.g;await __game.untilTrip('${k}',${n},{story:${n}},'${s}',1);${hand}})()`
+const SC = { 開場: `(async()=>{const g=__game.g;await __game.until(0,0,'move',1);${hand}})()`, 守夜: `(async()=>{const g=__game.g;await __game.until(3,0,'fight',4);${hand}})()`, 巢穴: `(async()=>{Object.assign(__game.S,{den:true,m:4,done:true});await __game.g.enterDen()})()`, 圍獵: `(async()=>{const g=__game.g;await __game.until(1,0,'drive',2);${hand}})()`, 出門: trip('cub', 7, 'leap'), 浮冰: trip('floe', 8, 'chase'), 兩家人: trip('sow', 9, 'sneak'), 守領地: trip('stand', 10, 'waves') }
+const pick = process.argv[3]?.split(','), T = (type, l) => c.send('Input.dispatchTouchEvent', { type, touchPoints: l.map(([id, x, y]) => ({ id, x, y })) }), nap = (ms) => new Promise((r) => setTimeout(r, ms))
+/** 左手一直推、右手偶爾按最大的那顆 */
+async function wander(sec) { const e = Date.now() + sec * 1000; let i = 0; await T('touchStart', [[1, 146, 297]]); while (Date.now() < e) { const a = i * .35, q = [1, 146 + Math.sin(a) * 34, 267 - Math.cos(a * .6) * 18]; if (i % 9 === 4) { await T('touchStart', [q, [2, 838, 338]]); await nap(i % 27 === 4 ? 900 : 110); await T('touchEnd', [q]) } else await T('touchMove', [q]); await nap(140); i++ } await T('touchEnd', []) }
+/** PROF=1：再跑 8 秒，列出程式時間花在哪些函式（用 --minify false 的版本才看得懂名字） */
+async function prof(n, move) {
+  await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 500 }); await c.send('Profiler.start'); if (move) await wander(8); else await pg.waitForTimeout(8000); const { profile: P } = await c.send('Profiler.stop'), N = new Map(P.nodes.map((q) => [q.id, q])), up = new Map(), self = new Map(), tot = new Map(); for (const q of P.nodes) for (const k of q.children || []) up.set(k, q.id)
+  const nm = (q) => q.callFrame.functionName || `(${q.callFrame.lineNumber + 1}:${q.callFrame.columnNumber})`; P.samples.forEach((s, i) => { const d = P.timeDeltas[i] / 8e4, seen = new Set(); let id = s; self.set(nm(N.get(s)), (self.get(nm(N.get(s))) || 0) + d); while (id) { const q = nm(N.get(id)); if (!seen.has(q)) { seen.add(q); tot.set(q, (tot.get(q) || 0) + d) } id = up.get(id) } })
+  const top = (m, k) => [...m].filter(([q]) => !/^\((root|program|idle)\)$/.test(q)).sort((a, b) => b[1] - a[1]).slice(0, k).map(([q, v]) => `${q} ${v.toFixed(1)}`).join('、'); console.log(`  ${n} 含底下：${top(tot, 44)}\n  ${n} 自己：${top(self, 26)}`)
+}
+if (process.env.CSSX) await pg.addStyleTag({ content: process.env.CSSX })
+for (const [n, js] of Object.entries(SC)) { if (pick && !pick.includes(n)) continue
+  await c.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await pg.evaluate(js); await c.send('Emulation.setCPUThrottlingRate', { rate }); await pg.waitForTimeout(3000); const ev = [], on = ({ value }) => ev.push(...value); c.on('Tracing.dataCollected', on)
+  await pg.evaluate(() => { window.__mut = new Map(); window.__mo = new MutationObserver((l) => { for (const m of l) { const e = m.target.nodeType === 1 ? m.target : m.target.parentElement, k = (e?.id ? '#' + e.id : '') + '.' + String(e?.className?.baseVal ?? e?.className ?? '').slice(0, 24) + ' ' + (m.attributeName || m.type); __mut.set(k, (__mut.get(k) || 0) + 1) } }); __mo.observe(document.documentElement, { subtree: true, attributes: true, childList: true, characterData: true }) })
+  await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'toplevel', 'v8', 'disabled-by-default-v8.gc'] } }); if (js.includes('untilTrip') || n === '圍獵') await wander(8); else await pg.waitForTimeout(8000); const end = new Promise((r) => c.once('Tracing.tracingComplete', r)); await c.send('Tracing.end'); await end; c.off('Tracing.dataCollected', on)
+  const mut = await pg.evaluate(() => { __mo.disconnect(); return [...__mut].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k} ${(v / 8).toFixed(0)}/s`) })
+  const cnt = {}; for (const e of ev) if (e.name === 'FunctionCall' || e.name === 'FireAnimationFrame') cnt[e.pid + '/' + e.tid] = (cnt[e.pid + '/' + e.tid] || 0) + 1; const main = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0], X = ev.filter((e) => e.ph === 'X' && e.pid + '/' + e.tid === main && e.dur).sort((a, b) => a.ts - b.ts || b.dur - a.dur), self = new Map(), st = []; let top = 0
+  for (const e of X) { while (st.length && st.at(-1).ts + st.at(-1).dur <= e.ts) st.pop(); const p = st.at(-1); if (p) self.set(p.name, self.get(p.name) - e.dur); else top += e.dur; self.set(e.name, (self.get(e.name) || 0) + e.dur); st.push(e) }
+  console.log(`== ${n}：忙 ${(top / 8e4).toFixed(0)}%`); console.log([...self].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${(v / 8e4).toFixed(1)}`).join('、')); console.log('  改介面：' + (mut.join('、') || '沒有')); if (process.env.PROF) await prof(n, js.includes('untilTrip') || n === '圍獵')
+}
+await L.done()
