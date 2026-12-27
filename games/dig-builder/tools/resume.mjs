@@ -1,0 +1,8 @@
+// 做到一半離開再回來，進度要還在（灌漿、壓路、倒第二車）。node tools/resume.mjs（DIST=）
+import { open, wait } from './lib.mjs'; let bad = 0; const seed = JSON.stringify({ v: 1, done: 21, stars: Array(24).fill(3), money: 500000, seen: [], q: 'auto' });
+const g = await open({ w: 915, h: 412, dpr: 1, pre: p => p.evaluateOnNewDocument(s => localStorage.setItem('dig-builder-1', s), seed) }), S = (f, ...a) => g.p.evaluate(f, ...a); await wait(800);
+for (const [m, st, want, name] of [[1, 1, .4, '灌地基'], [22, 0, .45, '灌碼頭'], [22, 1, .4, '壓路']]) {
+  const r = await S(async (m, st, want) => { const A = __game, G = A.game; A.manual(true); await A.goto(m, m === 1 ? 0 : st); /* 第 1 關要真的把坑挖好才灌 */ G.auto = (_, dt) => { if (G.harbor && m > 20) G.bot.hold = G.harbor.steady; G.coach.drive(G.bot); }; let i = 0; for (; i < 700 && !(G.stage === st && G.prog >= want && G.state === 'play'); i++) { A.step(15, 1 / 30); await new Promise(r => setTimeout(r, G.stage === st ? 0 : 4)); } G.auto = null; G.checkpoint(); const a = G.prog, n = JSON.stringify(G.ck(m)).length, t = G.time; await G.setup(m, G.ck(m).stage, true); G.state = 'play'; A.step(12, 1 / 30); const b = G.prog; A.manual(false); return { a, b, n, t }; }, m, st, want);
+  const ok = r.a >= want * .9 && r.a < .9 && r.b - r.a < .08 /* 存的是每公尺平均厚度，堆高的漿會攤平，只會多一點 */ && r.a - r.b < .03; if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', name, '離開前', r.a.toFixed(3), '回來', r.b.toFixed(3), '存檔', r.n, '字'); await g.shot('rs_' + m + st);
+}
+console.log([...new Set(g.errs)].filter(x => !/404/.test(x)).slice(0, 3).join('\n') || '沒有錯誤'); await g.close(); process.exitCode = bad ? 1 : 0;

@@ -28,11 +28,29 @@ export class Block {
   s: FireSim; x = 0; z = 0; w: number; d: number; h: number; fuel: number; mat: number; cells: number[] = []; private bg: [number, number, number, number][] = []; private cx = -1; private cz = -1; gone = false
   /** adopt＝關卡裡已經擺好的那台：接手它的格子（燃料、燒到哪都照舊），離開後那裡是空地 */
   constructor(s: FireSim, x: number, z: number, w: number, d: number, h: number, fuel: FuelName = 'plastic', amt = 3, adopt = false) { this.s = s; this.w = w; this.d = d; this.h = h; this.mat = FUEL[fuel]; this.fuel = amt; this.put(x, z, true, adopt) }
+  private keep = new Float64Array(0)
   private put(x: number, z: number, first = false, adopt = false) {
     const { L } = this.s; this.x = x; this.z = z; const cx = Math.round((x - this.w / 2) / C), cz = Math.round((z - this.d / 2) / C); if (cx === this.cx && cz === this.cz) return; this.cx = cx; this.cz = cz
-    const s = this.s, A = [s.burn, s.heat, s.wet, s.char], keep = this.cells.map((k) => [...A.map((a) => a[k]), L.fuel[k]]); this.cells.forEach((k, i) => { [L.obst[k], L.top[k], L.mat[k], L.fuel[k]] = this.bg[i]; s.burn[k] = 0; s.heat[k] = 0 })
-    const o = this.cells.length; this.cells = []; this.bg = []; const nw = Math.round(this.w / C), nd = Math.round(this.d / C); for (let j = 0; j < nd; j++) for (let i = 0; i < nw; i++) { const k = Math.max(0, Math.min(L.nz - 1, cz + j)) * L.nx + Math.max(0, Math.min(L.nx - 1, cx + i)); this.cells.push(k); this.bg.push(adopt ? [0, 0, 0, 0] : [L.obst[k], L.top[k], L.mat[k], L.fuel[k]]) }
-    this.cells.forEach((k, i) => { L.obst[k] = this.h; L.top[k] = Math.min(this.h, 2.6); L.mat[k] = this.mat; if (adopt) return; if (first || !o) L.fuel[k] = this.fuel; else { const q = keep[i]; A.forEach((a, n) => (a[k] = q[n])); L.fuel[k] = q[4] } }) }
+    // 拖動前整塊暫存，重疊的格子也能原樣搬回。陣列按車身大小只配一次。
+    const s = this.s, nw = Math.round(this.w / C), nd = Math.round(this.d / C)
+    if (!this.keep.length) this.keep = new Float64Array(nw * nd * 5)
+    const a = this.keep
+    for (let i = 0; i < this.cells.length; i++) {
+      const k = this.cells[i], j = i * 5, b = this.bg[i]
+      a[j] = s.burn[k]; a[j+1] = s.heat[k]; a[j+2] = s.wet[k]; a[j+3] = s.char[k]; a[j+4] = L.fuel[k]
+      L.obst[k] = b[0]; L.top[k] = b[1]; L.mat[k] = b[2]; L.fuel[k] = b[3]; s.burn[k] = s.heat[k] = 0
+    }
+    for (let z0 = 0; z0 < nd; z0++) for (let x0 = 0; x0 < nw; x0++) {
+      const i = z0 * nw + x0, j = i * 5, k = Math.max(0, Math.min(L.nz - 1, cz + z0)) * L.nx + Math.max(0, Math.min(L.nx - 1, cx + x0))
+      this.cells[i] = k
+      const b = this.bg[i] ??= [0, 0, 0, 0]
+      if (!adopt) { b[0] = L.obst[k]; b[1] = L.top[k]; b[2] = L.mat[k]; b[3] = L.fuel[k] }
+      L.obst[k] = this.h; L.top[k] = Math.min(this.h, 2.6); L.mat[k] = this.mat
+      if (adopt) continue
+      if (first) L.fuel[k] = this.fuel
+      else { s.burn[k] = a[j]; s.heat[k] = a[j+1]; s.wet[k] = a[j+2]; s.char[k] = a[j+3]; L.fuel[k] = a[j+4] }
+    }
+  }
   move(x: number, z: number) { this.put(x, z) }
   /** 讀檢查點：火場陣列已經還原好了，只把佔位搬回那裡 */
   jump(x: number, z: number) { const { L } = this.s; this.cells.forEach((k, i) => { [L.obst[k], L.top[k], L.mat[k]] = this.bg[i] }); this.cx = this.cz = -1; const f = L.fuel.slice(), A = [this.s.burn, this.s.heat, this.s.wet, this.s.char].map((a) => a.slice()); this.cells = []; this.bg = []; this.put(x, z, true); for (const b of this.bg) b[3] = 0; L.fuel.set(f); [this.s.burn, this.s.heat, this.s.wet, this.s.char].forEach((a, i) => a.set(A[i])); this.gone = false }

@@ -8,21 +8,22 @@ export const BODY_H = 1.62
 const HOME: [number, number][] = [[1.85, 2.35], [2.75, 0.05], [2.25, -2.5]]
 const LEN: [number, number, number][] = [[1.75, 1.6, 1.25], [1.85, 1.75, 1.35], [2.25, 2.15, 1.6]]
 export interface Leg { foot: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3; n: THREE.Vector3; swing: number }
-const _p = V(), _n = V(), _v = V(), _h = V(), _k = V(), _a = V(), _pole = V(), _d = V()
+const _p = V(), _m = V(), _n = V(), _v = V(), _h = V(), _k = V(), _a = V(), _pole = V(), _d = V()
 export class AntBody {
   c = V(); n = V(0, 1, 0); f = V(0, 0, 1); q = new THREE.Quaternion(); vel = V(); s = 1; turn = 0
   legs: Leg[] = Array.from({ length: 6 }, () => ({ foot: V(), from: V(), to: V(), n: V(0, 1, 0), swing: -1 }))
   phase = Math.random(); t = Math.random() * 99
   /** 主角才有的亮邊：0～1 */ hero = 0; tint = new THREE.Color(1, 1, 1); headS = 1; gasterS = 1
-  jaw = 0.2; headP = 0; headY = 0; gasterP = 0; curl = 0; lift = 0; reach = 0; feel = 0.4; fly = false; sdfMode = SOLID; lite = false; visible = true; flat = false
-  private m = new THREE.Matrix4(); private x = V(); private z = V()
+  jaw = 0.2; headP = 0; headY = 0; gasterP = 0; curl = 0; lift = 0; reach = 0; feel = 0.4; fly = false; /** 浮在水面上划 */ paddle = false; sdfMode = SOLID; lite = false; visible = true; flat = false
+  private m = new THREE.Matrix4(); private pc = V(); private x = V(); private z = V()
   basis() { this.x.crossVectors(this.n, this.f).normalize(); this.z.crossVectors(this.x, this.n); this.m.makeBasis(this.x, this.n, this.z); this.q.setFromRotationMatrix(this.m) }
   home(i: number, out: THREE.Vector3) { const k = i % 3, sd = i < 3 ? 1 : -1; return out.set(HOME[k][0] * sd * this.s, -BODY_H * this.s, HOME[k][1] * this.s).applyQuaternion(this.q).add(this.c) }
   private plant(p: THREE.Vector3, n: THREE.Vector3) { if (this.flat) { const d = _k.copy(p).sub(this.c).dot(this.n) + BODY_H * this.s; p.addScaledVector(this.n, -d); n.copy(this.n) } else if (this.lite) { p.y = groundH(p.x, p.z); n.set(0, 1, 0) } else { const s = this.s; p.addScaledVector(this.n, 0.5 * s); settle(p, 0.03, this.sdfMode, n, 3, 2 * s) } }
-  snap() { this.basis(); this.legs.forEach((l, i) => { this.home(i, l.foot); this.plant(l.foot, l.n); l.swing = -1 }) }
+  snap() { this.basis(); for (let i = 0; i < 6; i++) { const l = this.legs[i]; this.home(i, l.foot); this.plant(l.foot, l.n); l.swing = -1 } }
   gait(dt: number) {
     this.t += dt; const s = this.s, v = this.vel.length(), eff = v + Math.abs(this.turn) * 2.2 * s, stride = (4.3 + v * 0.045) * s
-    if (this.fly) { this.legs.forEach((l, i) => { this.home(i, _p); _p.addScaledVector(this.n, (0.9 + 0.7 * Math.sin(this.t * 24 + i * 2)) * s); l.foot.lerp(_p, 0.35); l.swing = -1 }); return }
+    const mv = _m.copy(this.c).sub(this.pc); this.pc.copy(this.c)
+    if (this.fly || this.paddle) { const w = this.fly ? 24 : 9, near = mv.lengthSq() < (14 * s) ** 2; for (let i = 0; i < 6; i++) { const l = this.legs[i]; if (near) l.foot.add(mv) /* 腳跟著身體一起飛，不然會被拉得很長 */; this.home(i, _p); _p.addScaledVector(this.n, (0.9 + 0.7 * Math.sin(this.t * w + i * 2)) * s); l.foot.lerp(_p, 0.35); l.swing = -1 } return }
     let need = 0; for (let i = 0; i < 6; i++) { const l = this.legs[i]; if (l.swing < 0) need = Math.max(need, l.foot.distanceToSquared(this.home(i, _p))) }
     if (need > (6 * s) ** 2) return this.snap()
     const rate = eff > 0.6 * s ? eff / stride : need > (1.1 * s) ** 2 ? 2.2 : 0

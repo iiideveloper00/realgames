@@ -21,7 +21,7 @@ export class Sim {
     this.reg = this.brake = this.hand = this.whistle = 0; this.sand = this.injector = false; this.slip = this.drvU = this.handHeat = this.brakeHeat = 0; this.airFail = this.derail = this.lowWater = false; this.acc = this.jerk = this.over = this.drag = this.snow = this.cog = this.pa = 0; this.rev = 1; this.brake = 1; this.bc.fill(1); this.P = 8.4; this.bed = .66; this.W = .74; this.fresh = 0; this.sandLeft = 1
   }
   get s() { return this.facing * this.q[0] } get v() { return this.u[0] }
-  S() { return this.q.map(q => q * this.facing) }
+  S(out: number[] = []) { out.length = this.q.length; for (let i = 0; i < out.length; i++) out[i] = this.q[i] * this.facing; return out }
   get tail() { return this.facing * (this.q[this.n - 1] - this.cars[this.n - 1].len / 2) }
   /** 換到以相反方向定義的路徑（之字形折返） */
   flipPath(to: Path) { const L = this.path.len, f = this.facing; this.q = this.q.map(q => -f * (L - q * f)); this.facing = (-f) as 1 | -1; this.path = to }
@@ -60,7 +60,7 @@ export class Sim {
     const du = this.rev * this.slip + u[0]; this.drvU = du; this.drv += du / .42 * h; this.dist += u[0] * h
   }
   private slow(dt: number) {
-    const { u } = this, v = Math.abs(u[0]); { const s = this.s + this.facing * this.cars[0].len * .3; this.cog = this.path.rack.some(r => s > r.a && s < r.b) ? 1 : 0 }
+    const { u } = this, v = Math.abs(u[0]); { const s = this.s + this.facing * this.cars[0].len * .3; this.cog = 0; for (const r of this.path.rack) if (s > r.a && s < r.b) { this.cog = 1; break } }
     for (let i = 0; i < this.n; i++) this.bc[i] = damp(this.bc[i], this.brake, (this.brake > this.bc[i] ? 2.2 : 1.7) / (1 + i * .16), dt)
     // 鍋爐
     const V = Math.abs(this.drvU); this.blast = this.reg * clamp(V / 6 + .12); const bed = Math.min(1, this.bed), heat = bed * (.32 + .75 * this.blast) * (1 - .45 * this.fresh) * (1 + this.tune.boiler * .16) * (this.bed > 1.02 ? .72 : 1)
@@ -75,6 +75,6 @@ export class Sim {
     const A = (u[0] - this.pa) / Math.max(dt, 1e-3); this.pa = u[0]; const pj = this.acc; this.acc = damp(this.acc, A, 6, dt); this.jerk = Math.abs(this.acc - pj) / Math.max(dt, 1e-3); this.impact = Math.max(0, this.impact - dt * 2)
     // 傾斜
     this.over = 0
-    for (let i = 0; i < this.n; i++) { const S = this.facing * this.q[i], k = this.path.at(this.path.k, S) * this.facing, l = this.lim(this.path, S, true), bd = l < curveLimit(k) - .01, r = bd ? Math.sign(k) * (u[i] / l) ** 2 : k * u[i] * u[i] / 1.75, m = Math.abs(r); this.over = Math.max(this.over, Math.abs(u[i]) / l); const t = Math.sign(r) * (.022 * Math.min(m, 1) + (m > 1.12 ? Math.min(bd ? .2 : 9, (m - 1.12) * .34) : 0)); this.rv[i] += ((t - this.roll[i]) * 14 - this.rv[i] * 4.2) * dt; this.roll[i] += this.rv[i] * dt; if (Math.abs(this.roll[i]) > .36) this.derail = true }
+    for (let i = 0; i < this.n; i++) { const S = this.facing * this.q[i], k = this.path.at(this.path.k, S) * this.facing, curve = curveLimit(k), b = this.bend, l = b && b.p === this.path && S > b.a && S < b.b ? Math.min(curve, b.v) : curve, bd = l < curve - .01, r = bd ? Math.sign(k) * (u[i] / l) ** 2 : k * u[i] * u[i] / 1.75, m = Math.abs(r); this.over = Math.max(this.over, Math.abs(u[i]) / l); const t = Math.sign(r) * (.022 * Math.min(m, 1) + (m > 1.12 ? Math.min(bd ? .2 : 9, (m - 1.12) * .34) : 0)); this.rv[i] += ((t - this.roll[i]) * 14 - this.rv[i] * 4.2) * dt; this.roll[i] += this.rv[i] * dt; if (Math.abs(this.roll[i]) > .36) this.derail = true }
   }
 }

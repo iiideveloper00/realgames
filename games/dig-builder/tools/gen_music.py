@@ -10,6 +10,7 @@ T = {
  "storm": dict(caption="Instrumental only. Tense cinematic race-against-the-flood music: driving low strings ostinato, big taiko and tom drums, low brass swells, ticking percussion, urgent but heroic, building, loop-friendly, no vocals.", bpm=126, duration=100, keyscale="D minor"),
  "hill": dict(caption="Instrumental only. Bright, determined mountain construction theme: strummed acoustic guitar and banjo over a steady stomp-and-clap beat, round electric bass, fiddle answering the melody, a catchy whistled hook, sunny hillside and big machines, satisfying and playful, clean mix, loop-friendly, no vocals.", bpm=112, duration=110, keyscale="D major"),
  "town": dict(caption="Instrumental only. Cozy small riverside town in the evening: warm nylon guitar melody, mellow Rhodes piano, soft clarinet, gentle brushed drums and upright bass, a memorable singable tune, content and homely, like coming home after good work, clean mix, loop-friendly, no vocals.", bpm=88, duration=110, keyscale="F major"),
+ "port": dict(caption="Instrumental only. Breezy sunlit harbour theme for building a seaport: rolling acoustic guitar and mandolin strum, warm accordion lead with a memorable singable melody, marimba accents, deep round bass, steady tom-and-shaker groove like waves, brass swell in the chorus, adventurous, proud and friendly, open sea ahead, clean mix, loop-friendly, no vocals.", bpm=104, duration=110, keyscale="A major"),
 }
 TAKES = int(os.environ.get('TAKES', '4'))
 def main():

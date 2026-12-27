@@ -16,7 +16,7 @@ export const LINES: Record<string, [string, string]> = {
 }
 /** 畫面上的字：只有要玩家動手的時候才出現，而且只給幾個字。其餘靠畫面、聲音和手勢 */
 export const CAP: Record<string, string> = {
-  cross: '鳴笛', cow: '鳴笛', goat: '鳴笛', deer: '鳴笛', fast: '太快了', back: '倒退了', slip: '撒砂', leaf: '撒砂', stall: '汽壓不夠', sig: '停車，鳴笛', sig_ok: '放行', m3: '把藥送到雲頂',
-  sw1: '開過去再停', sw1_ok: '倒車', sw2_ok: '往前', swd_ok: '倒車', rock: '落石！', rock_push: '慢慢推開', heat: '放開，太燙了', spur: '鳴笛！', spur_ok: '抓緊！', tree: '有倒木', tree_near: '再靠近', log_no: '慢一點', over: '退一點', short: '再往前', buffer: '停！',
+  cross: '鳴笛', cow: '鳴笛', goat: '鳴笛', deer: '鳴笛', fast: '減速', back: '倒滑，煞車', slip: '撒砂', leaf: '撒砂', stall: '汽壓不夠', sig: '停車 → 鳴笛', sig_ok: '放行', m3: '送藥 → 雲頂',
+  sw1: '車尾過線再停', sw1_ok: '倒車', sw2_ok: '往前', swd_ok: '倒車', rock: '落石！', rock_push: '慢慢推開', heat: '過熱，鬆手', spur: '鳴笛！', tree: '有倒木', tree_near: '再靠近', log_no: '慢一點', over: '退一點', short: '再往前', buffer: '停！',
 }
 export const VOICED = new Set<string>([])

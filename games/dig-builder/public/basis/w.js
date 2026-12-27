@@ -1,0 +1,6 @@
+// KTX2 → 這支手機的顯示晶片直接吃的格式。平常在背景執行緒跑；不能開執行緒時主頁面也可以直接載入這支
+(function (g) {
+  let P = null; const get = () => P || (P = new Promise((r, no) => { const m = { onRuntimeInitialized: () => { m.initializeBasis(); r(m); }, onAbort: e => no(new Error('解碼器 ' + e)), locateFile: f => (g.__basisDir || '') + f }; const q = g.BASIS(m); if (q && q.catch) q.catch(no); }).catch(e => { P = null; throw e; }));
+  g.__ktx = async (buf, fmt, skip) => { const m = await get(), f = new m.KTX2File(new Uint8Array(buf)); try { if (!f.isValid() || !f.startTranscoding()) throw new Error('KTX2 壞檔'); const n = f.getLevels(), out = []; for (let l = Math.min(skip, n - 1); l < n; l++) { const i = f.getImageLevelInfo(l, 0, 0), d = new Uint8Array(f.getImageTranscodedSizeInBytes(l, 0, 0, fmt)); if (!f.transcodeImage(d, l, 0, 0, fmt, 0, -1, -1)) throw new Error('轉檔失敗'); out.push({ w: i.origWidth, h: i.origHeight, d }); } return out; } finally { f.close(); f.delete(); } };
+  if (typeof importScripts === 'function') { importScripts('basis_transcoder.js'); g.onmessage = async e => { const { id, u, fmt, skip } = e.data; try { const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); const out = await g.__ktx(await r.arrayBuffer(), fmt, skip); g.postMessage({ id, out }, out.map(o => o.d.buffer)); } catch (x) { g.postMessage({ id, err: String(x) }); } }; }
+})(self);

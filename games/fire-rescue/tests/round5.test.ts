@@ -1,6 +1,6 @@
 // Codex 第五輪：會卡關、會吃掉存檔的那幾條
 import test from 'node:test'; import assert from 'node:assert/strict'
-import * as S from '../src/game/save.ts'; import { oldKind } from '../src/daily.ts'; import { Coach, GIVE, hold, RETRY, tap, type Demo } from '../src/game/coach.ts'; import { spread, type Pin } from '../src/game/hud.ts'; import type { Input } from '../src/game/input.ts'
+import * as S from '../src/game/save.ts'; import { oldKind } from '../src/daily.ts'; import { Coach, GIVE, hold, RETRY, tap, type Demo } from '../src/game/coach.ts'; import { Hud, spread, type Pin } from '../src/game/hud.ts'; import type { Input } from '../src/game/input.ts'
 // @ts-expect-error 沒有型別的工具檔
 import { play } from '../tools/hand.mjs'
 const { mk } = await import('../tools/sim.mjs' as string) as { mk: (o?: object) => { save: S.Save; vm: object; input: object; stub: () => never; pl: never; TIERS: import('../src/quality.ts').Tier[] } }
@@ -13,6 +13,30 @@ const run = (c: Coach, i: Pad, L: () => (Demo | false)[], s: number, f?: (t: num
 const box = (f: (b: Map<string, string>) => void) => { const b = new Map<string, string>(), g = globalThis as never as { localStorage?: object }; g.localStorage = { getItem: (k: string) => b.get(k) ?? null, setItem: (k: string, v: string) => void b.set(k, v), removeItem: (k: string) => void b.delete(k) }; try { f(b) } finally { delete g.localStorage } }
 
 // ── 第 1、13 條：存檔 ──
+test('舊頁把主檔還原成原值後，尚未收到通知的另一頁存檔也保住備份', () => box((b) => {
+  const s = S.fresh(); s.pts = 6; S.store(s)
+  const stale = S.load(), raw = b.get(S.KEY)!
+  s.up.tow = 1; s.pts -= 2; s.seen.c_mv = 1; S.store(s)
+  b.set(S.KEY, raw); stale.set.sfx = 0.3; S.store(stale)
+  const z = S.load(); assert.equal(z.up.tow, 1); assert.equal(z.pts, 4); assert.equal(z.seen.c_mv, 1); assert.equal(z.set.sfx, 0.3)
+}))
+test('切換場景清除標記時，不快取上一關按鈕位置', () => {
+  const hud = Object.create(Hud.prototype)
+  hud.pinE = []; hud.boxes = () => assert.fail('還沒切換按鈕')
+  hud.pins([])
+})
+test('隧道零星先給足氧氣，拿星後恢復原本容量', () => {
+  const air = (stars: number) => play(MISSIONS[7], 'idle', { max: 1, over: { save: { best: { tunnel: { stars, time: 100, saved: 3 } } } } }).G.gear.air
+  assert.equal(air(0), 600); assert.equal(air(1), 300)
+})
+test('緊急提示也先顯示按鈕，下一段才讓手指上去', () => {
+  const events: string[] = [], c = new Coach({}, { show(d) { if (d) events.push('hand') } })
+  c.reveal = () => events.push('button')
+  const step = () => c.teach(0.05, [tap('fg', '.fogb')], true)
+  step(); assert.deepEqual(events, ['button'])
+  for (let i = 0; i < 6; i++) step()
+  assert.ok(events.includes('hand'))
+})
 test('更新前就開著的舊分頁整份寫回來：買過的絞盤、星星、學過的都還在', () => box((b) => {
   const s = S.fresh(); s.xp = 300; s.pts = 6; s.best.park = { stars: 3, time: 100, saved: 2 }; s.seen.c_mv = 1; S.store(s); s.up.tow = 2; s.pts -= 5; S.store(s)
   /* 舊版不認得 tow，也沒有新的那份備份 */ const old = JSON.parse(b.get(S.KEY)!); delete old.up.tow; delete old.best.park; old.pts = 6; old.xp = 320; b.set(S.KEY, JSON.stringify(old))

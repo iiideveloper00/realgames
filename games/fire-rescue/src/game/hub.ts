@@ -3,7 +3,7 @@ import { MISSIONS, type MissionDef } from '../missions.ts'
 import { call, daily, dayKey, oldKind, shiftDay, type Daily } from '../daily.ts'
 import { qs } from '../qa.ts'
 import { CARDS, CHAL, LIVERY, livery, RANKS, bonusOf, draw, has, rankOf, xpFor } from './meta.ts'
-import { cost, store, type Save } from './save.ts'
+import { cost, resync, store, type Save } from './save.ts'
 import { VEH, type App } from './app.ts'
 import type { Result } from './run.ts'
 import type { Who } from '../render/people.ts'
@@ -21,13 +21,13 @@ const PIC = { house: 'kitchen', floor: 'apartment', depot: 'warehouse', tower: '
 /** 那一天的題目：打過的照當時那一題，星星才不會掛到別的現場 */
 export const dayOf = (s: Save, q: string): Daily => { const r = s.days[q]; return daily(q, r ? (r.kind && r.kind in PIC ? (r.kind as Daily['kind']) : oldKind(q)) : undefined) }
 /** 這一關的縮圖 */
-export const thumbOf = (m: MissionDef) => (isDaily(m) || isCall(m) ? PIC[m.kind] : m.id)
+export const thumbOf = (m: MissionDef) => (isDaily(m) || isCall(m) ? PIC[m.kind] : m.id === 'relay' ? 'apartment' : m.id)
 /** 有大頭照的人和動物；躺著的三位改放那一關的縮圖 */
 export const FACES: Record<string, 1> = { ama: 1, agong: 1, kid: 1, guard: 1, cat: 1, dog: 1, girl: 1, shiba: 1, boss: 1, hiker: 1, driver: 1 }
 /** 救過人，首頁就換成消防隊門口 */
 export const atHQ = (s: Save) => s.met.length > 0 || Object.keys(s.best).length > 0 || Object.keys(s.days).length > 0
 /** 每一關救得到誰：舊存檔沒記名字，照完成的任務補 */
-const CAST: Record<string, Who[]> = { kitchen: ['ama', 'cat'], apartment: ['agong', 'kid', 'dog'], warehouse: ['guard', 'worker', 'clerk'], tower: ['ama', 'kid'], crash: ['agong', 'dog'], park: ['clerk', 'agong', 'cat'], inn: ['boss', 'hiker', 'girl', 'shiba'], tunnel: ['driver', 'ama', 'kid'] }
+const CAST: Record<string, Who[]> = { kitchen: ['ama', 'cat'], apartment: ['agong', 'kid', 'dog'], warehouse: ['guard', 'worker', 'clerk'], tower: ['ama', 'kid'], crash: ['agong', 'dog'], park: ['clerk', 'agong', 'cat'], inn: ['boss', 'hiker', 'girl', 'shiba'], tunnel: ['driver', 'ama', 'kid'], relay: ['agong', 'kid'] }
 /** 躺著被抬出來的、摀著眼睛的，康復後是另一個站著揮手的模樣 */
 const WELL: Partial<Record<Who, Who>> = { man: 'uncle', worker: 'uncle', clerk: 'aunt', guard: 'uncle', teen: 'aunt' }
 /** 今天站在門口的人：上次救到的排最前面，最多七位 */
@@ -59,10 +59,12 @@ export const farOpen = (s: Save) => MISSIONS.slice(0, 5).every((m) => !!s.best[m
 export const nextOf = (s: Save): MissionDef => MISSIONS.find((m) => !s.best[m.id]) ?? (s.days[today()] ? call(s.call.no, true) : daily(today()))
 interface Paid { gain: number; xp: number; card: { i: number; fresh: boolean }; up: number; ch: string[]; bonus: boolean; fast: boolean; first: boolean }
 export function settle(a: App, r: Result): Paid {
-  const q = r as Result & { paid?: Paid }; if (q.paid) return q.paid; const s = a.save, m = r.m, D = isDaily(m), C = isCall(m), key = D ? m.date : m.id, prior = D && s.days[key]?.kind === m.kind ? s.days[key] : undefined, old = D ? prior : C ? undefined : s.best[key], rk0 = rankOf(s.xp), f = { t: r.time, water: r.water, heat: r.heat, air: r.air, bd: r.bd, left: r.left, all: r.all, snaps: r.snaps, wet: r.wet }
+  const q = r as Result & { paid?: Paid }; if (q.paid) return q.paid; resync(a.save); const s = a.save, m = r.m, D = isDaily(m), C = isCall(m), key = D ? m.date : m.id, prior = D && s.days[key]?.kind === m.kind ? s.days[key] : undefined, old = D ? prior : C ? undefined : s.best[key], rk0 = rankOf(s.xp), f = { t: r.time, water: r.water, heat: r.heat, air: r.air, bd: r.bd, left: r.left, all: r.all, snaps: r.snaps, wet: r.wet }
   let gain = old ? Math.max(0, r.stars - old.stars) : m.reward + r.stars - (D ? 1 : 0); const ch: string[] = []; let bonus = false
   if (C) { bonus = bonusOf(m).ok(f); gain = r.stars - 1 + (bonus ? 1 : 0); s.call.done++; /* 城外開通後的題號是 far- */ if (m.date === 'call-' + s.call.no || m.date === 'far-' + s.call.no) s.call.no++ } else if (D) { bonus = bonusOf(m).ok(f); if (bonus && !prior?.bonus) gain++ } else for (const c of CHAL[m.id] ?? []) if (c.ok(f) && !(s.chal[m.id] ??= []).includes(c.k)) { s.chal[m.id].push(c.k); ch.push(c.k); gain++ }
   if (has(s, 6) && !old) gain++; if (m.tower) { const l = s.ladder; l.runs++; l.saved += r.people; l.best = l.best ? Math.min(l.best, Math.round(r.time)) : Math.round(r.time) } const xp = Math.round(xpFor(r) * (old ? 0.5 : 1)), fast = !!old && r.time < old.time - 0.5; s.pts += gain; s.xp += xp; s.saved += r.people; s.pets += r.pets; s.last = { who: [...new Set(r.who)].sort((x, y) => +(y in FACES) - +(x in FACES)).slice(0, 3), pic: thumbOf(m) }
+  const award = (s.awards ??= {})[m.id] ??= { xp: 0, pts: 0 }
+  award.xp += xp; award.pts += gain
   for (const w of r.who) if (!s.met.includes(w)) s.met.push(w)
   const best = { stars: Math.max(r.stars, old?.stars ?? 0), time: Math.min(Math.round(r.time * 10) / 10, old?.time ?? 1e9), saved: Math.max(r.saved.length, old?.saved ?? 0) }; if (D) s.days[key] = { ...best, bonus: bonus || !!prior?.bonus, kind: m.kind }; else if (!C) s.best[key] = best
   if (!D && !C && !s.facts.includes(m.id)) s.facts.push(m.id); const card = draw(s, m.id); if (card.fresh) s.cards.push(card.i); store(s); const rk = rankOf(s.xp); return (q.paid = { gain, xp, card, up: rk > rk0 ? rk : 0, ch, bonus, fast, first: !old }) }

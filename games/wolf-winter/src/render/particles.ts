@@ -52,6 +52,7 @@ export class Puffs {
   /** 水花：一圈往外噴的水珠，加幾團往上的水 */
   splash(p: THREE.Vector3, n: number, sp: number, r: number) { for (let i = 0; i < n; i++) { const t = Math.random() * 6.28, big = i % 6 === 0, s = sp * (big ? .25 : .3 + Math.random() * .7), d = r * Math.sqrt(Math.random()); this.emit(p.x + Math.cos(t) * d, p.y + .04, p.z + Math.sin(t) * d, Math.cos(t) * s, sp * (.55 + Math.random() * .75), Math.sin(t) * s, .55 + Math.random() * .45, big ? .16 : .02 + Math.random() ** 2 * .065, big ? .62 : .03, big ? .9 : 1, 9.8, big ? 0 : 2) } }
   update(dt: number) {
+    if (!this.n && !this.mesh.visible) return
     const w = U.uWind.value, P = this.p, A = this.A, B = this.B; let n = 0
     for (let i = 0; i < this.n; i++) { const q = P[i]; if ((q.t += dt) >= q.life) continue; if (i !== n) { P[i] = P[n]; P[n] = q } const k = q.t / q.life, dr = 1 - Math.exp(-(q.c === 2 ? .25 : q.c ? 1.6 : 1.1) * dt); q.vx += (w.x * .55 - q.vx) * dr; q.vz += (w.z * .55 - q.vz) * dr; q.vy -= q.g * dt; if (q.c === 1) q.vy += (.18 - q.vy) * dr; else q.vy *= 1 - dr * .6; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt
       const o = n++ * 4; A[o] = q.x; A[o + 1] = q.y; A[o + 2] = q.z; A[o + 3] = q.r0 + (q.r1 - q.r0) * Math.sqrt(k); B[o] = q.a * Math.min(1, k * 8) * (1 - k) * (q.c === 2 ? 1.4 : 1 - k); B[o + 1] = q.c; B[o + 2] = q.life * 47 + k * .5 }

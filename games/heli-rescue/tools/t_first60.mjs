@@ -1,0 +1,15 @@
+// 清掉存檔、按開始之後的第 3、10、20、40、60 秒各截一張（真實時間，915×412）。截圖 <NAME>_<秒>
+// 不加參數＝按了開始就完全不碰；FOLLOW=1＝只照畫面上的手指做：看到示範 2.5 秒後才動手，手指教哪裡就按哪裡，示範收起來就把同一件事做完，再等下一個
+import { readFileSync } from 'node:fs'
+export default async ({ p, ev, wait }) => {
+  const OUT = 'D:/ClaudeTemp/claude/s/664804081997/scratchpad/', FO = !!process.env.FOLLOW, N = process.env.NAME ?? (FO ? 'fo' : 'op'), TS = (process.env.TS ?? '3,10,20,40,60').split(',').map(Number)
+  await ev(() => { window.L = []; let l = ''; setInterval(() => { const g = __game, k = [g.op || '—', '示範 ' + (g.hud.les.k || '—'), g.goalText, '救到 ' + g.aboard, Object.keys(__save.tips).filter((x) => x.startsWith('op_')).map((x) => x.slice(3)).join('+'), g.aid ? '幫忙中' : ''].join(' '); if (k !== l) { l = k; L.push([+(performance.now() / 1000 - (window.t0 ?? 0)).toFixed(1), k]) } }, 50) })
+  if (FO) { await ev(readFileSync('tools/tut_drive.js', 'utf8').replace(/^\/\/.*\n/, '')); await ev(() => {
+    let k0 = null, t0 = 0, held = null, last = null; const free = () => { if (held) { TD.free('B'); held = null } }
+    setInterval(() => { const g = __game, ok = g.mode === 'play' && !g.blind, k = ok ? g.hud.les.k || (last && g.op === last ? last : null) /* 會了、手指收起來了：同一件事還沒做完就繼續做 */ : null, now = performance.now(), w = TD.want; if (k !== k0) { k0 = k; t0 = now; free() } Object.assign(w, { lx: 0, ly: 0, rx: 0, ry: 0 }); if (!k || now - t0 < 2500) return; last = k
+      const c = document.getElementById('tm').className; if (k === 'lower' || k === 'raise') { if (!held) held = TD.hold('#b-' + k) } else if (k === 'map') { if (!held) held = TD.hold('#b-map') } else if (k === 'rfwd') w.ry = 0.85; else if (k === 'rdir') { const m = /rotate\((-?[\d.]+)/.exec(document.getElementById('tm').innerHTML + document.getElementById('tm').style.cssText), b = g.fl.bearingTo(g.goalNow); void m; w.rx = Math.sin(b) * 0.8; w.ry = Math.cos(b) * 0.8 } else if (k === 'lyaw') w.lx = c.includes('left') ? -0.8 : c.includes('right') ? 0.8 : Math.sign(g.fl.bearingTo(g.goalNow)) * 0.8; else if (k === 'lup') w.ly = 0.8; else if (k === 'ldown') w.ly = -0.8 }, 30)
+  }) }
+  const b = await ev(() => { const r = document.querySelector('.menu [data-a=go]').getBoundingClientRect(); window.t0 = performance.now() / 1000; return [r.x + r.width / 2, r.y + r.height / 2] }); await p.touchscreen.tap(...b); const t0 = Date.now()
+  for (const s of TS) { await wait(Math.max(0, s * 1000 - (Date.now() - t0))); await p.screenshot({ path: `${OUT}${N}_${String(s).padStart(2, '0')}.jpg`, type: 'jpeg', quality: 86 }) }
+  console.log((await ev(() => L)).map((x) => x.join('  ')).join('\n')); if (!FO) { const a = await ev(() => ({ aboard: __game.aboard, tips: Object.keys(__save.tips).filter((x) => x.startsWith('op_')), k: __game.hud.les.k })); console.log((!a.aboard && !a.tips.length && a.k === 'rfwd' ? 'OK   ' : 'FAIL ') + '完全不碰 60 秒：沒有替他做，手指還在 ' + JSON.stringify(a)) } else { for (let i = 0; i < 100 && (await ev(() => __game.mode)) === 'play'; i++) await wait(1000); console.log('照手指做完第一關：', JSON.stringify(await ev(() => ({ mode: __game.mode, t: Math.round(performance.now() / 1000 - t0), aboard: __game.aboard })))) }
+}

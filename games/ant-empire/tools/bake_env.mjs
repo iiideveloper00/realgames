@@ -1,0 +1,8 @@
+// 把每個天色的環境光（PMREM）事先烤成圖：DIR=<測試版資料夾> node tools/bake_env.mjs [天色…] → public/env/*.webp＋src/world/envs.ts
+// 現場烤一次在手機上要停半秒以上；改成讀圖之後只剩一次全螢幕繪製
+import fs from 'node:fs'; import { execFileSync } from 'node:child_process'; import { lab } from './lab.mjs'
+const L = await lab({ dpr: 1, dir: process.env.DIR ?? 'dist-test' }), { pg } = L; await L.boot(); fs.mkdirSync('public/env', { recursive: true }); fs.mkdirSync('artifacts/tmp/env', { recursive: true })
+const old = fs.readFileSync('src/world/envs.ts', 'utf8'), K = Object.fromEntries([...old.matchAll(/(\w+): ([\d.]+)/g)].map((m) => [m[1], +m[2]])), list = process.argv.slice(2).length ? process.argv.slice(2) : await pg.evaluate(() => window.__skies); let sum = 0
+for (const id of list) { const r = await pg.evaluate((id) => window.__env(id), id), p = `artifacts/tmp/env/${id}.png`; fs.writeFileSync(p, Buffer.from(r.png.split(',')[1], 'base64')); if (r.w !== 768 || r.h !== 1024) throw new Error(`大小不對 ${r.w}x${r.h}`); execFileSync('python', ['-c', "import sys;from PIL import Image;Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2],quality=90,method=6)", p, `public/env/${id}.webp`]); const s = fs.statSync(`public/env/${id}.webp`).size; sum += s; K[id] = +r.k.toFixed(4); console.log(id, r.k.toFixed(3), (s / 1024).toFixed(0) + ' KB') }
+fs.writeFileSync('src/world/envs.ts', `import type { SkyId } from './skies'\n/** 每張環境光圖的最亮值（圖裡存的是開根號之後的比例）；由 tools/bake_env.mjs 產生 */\nexport const ENV: Partial<Record<SkyId, number>> = { ${Object.entries(K).map(([k, v]) => `${k}: ${v}`).join(', ')} }\n`)
+console.log('共', (sum / 1024).toFixed(0), 'KB', [...new Set(L.errs)].slice(0, 6)); await L.close(); process.exit(0)

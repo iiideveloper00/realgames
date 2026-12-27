@@ -41,7 +41,7 @@ python ../_shared/heavy.py --exclusive -- bash tools/build_apk.sh
 
 ### 第一趟
 
-第一次玩只亮汽門和煞車兩支桿，其他的用到才出現；一關只多教一樣：第一關汽笛，第二關加煤，第三關撒砂，第四關加水，還沒教到的由司爐自己做。每一樣都有一隻會動的手，在真正的按鈕上示範；**自己做成了才算學會**（過關、司爐代做都不算），前面沒學到的，後面的關會補教。停住 5 秒，現在該做的那一樣會再出現。鐵路前方一直有牌子指著下一件事；暫停頁的「？」可以把這一趟用得到的操作重看一次。自己鬆過一次煞車以後，推了汽門煞車會跟著鬆開；火車起步也會多給一把力。**還沒學會的操作不會替玩家做**：手比了幾秒還沒做，時間會慢慢停下來等他（程式裡的 `slowK`），做對了才接著走；水牛、進站、郵袋、雪球都停在來得及的地方。**停著等也有出口**（`wait`、`rescue`）：二十秒沒做成就響一聲、從頭再比一次；四十秒還是不行，這一次由司爐做（跳出司爐圖示），不算學會，下次遇到再教。不是這一關該教的（舊存檔補教）只比手勢，不停下時間。學會以後久了沒動作，司爐才幫忙做那一步，並在那支桿子旁跳出司爐圖示；快衝過站時會接手停車。做反了，正確的那支會馬上放大、重新示範。同一關失敗兩次，幫手會再回來。
+汽門、煞車、汽笛、地圖、換鏡頭和暫停鍵從起步就看得到。煤、水和砂依關卡開放。手指示範按住或拖動的方向，前方的標記指向目標。停住約五秒會再提示，推反或連續按錯會重播。第一次操作卡住時，等候二十秒重新示範，四十秒由司爐幫這一次。星星與代做都不當作學會，下次遇到仍會教。暫停頁的「？」可以重看。
 
 `playtest teach` 逐樣檢查每種操作的手；`playtest r5` 檢查等待的出口、中途續玩、換場出錯、兩個分頁一起存；`playtest portal` 檢查放在入口網站裡的暫停（`portal-pause`：整個停住、不跳自己的暫停頁）；`play follow 62`（`tools/firstplay.mjs`）是一個只會照著手指做的新玩家。
 
@@ -84,6 +84,7 @@ python ../_shared/heavy.py --exclusive -- bash tools/build_apk.sh
 6. **齒軌**：陡坡掛上齒條慢慢爬，山坡上的雪簷要先噴掉，免得塌在鐵軌上。
 7. **穿雲**：長隧道裡鳴笛震落冰柱，出洞口是雲上的大晴天；接著是比車還高的雪牆。
 8. **雪崩**：鏡頭轉到車前往後看，一邊逃一邊把滾下來的雪球噴碎；進了隧道再撞開塞住洞口的雪，山頂小站放煙火。
+9. **星夜郵車**　雪崩過關後解鎖。從白嶺開雪犁郵車，減速上齒軌，在隧道鳴笛震落冰柱，出洞後看圈伸臂接三袋郵件，最後在銀頂停車。郵袋數量影響評分。沿用原本的八個任務編號和存檔。
 
 ### 今日班次
 
@@ -116,15 +117,33 @@ python ../_shared/heavy.py --exclusive -- bash tools/build_apk.sh
 
 ## 測試
 
+使用 Node 24.21。以下指令在專案目錄執行，不啟動瀏覽器、伺服器或 WebGL。
+
 ```powershell
+npm.cmd run build
 node tools/dailytest.ts
+node tools/pacetest.ts
+node tools/phystest.ts
+node tools/paddytest.ts
+node tools/simtest.ts
+node tools/logsim.ts
+node tools/pausetest.mjs
+# 舊版班表比對。已解壓過 1f77973 就沿用
+if (-not (Test-Path -LiteralPath .tmp/r7-old/src/daily.ts)) {
+  New-Item -ItemType Directory -Force .tmp | Out-Null
+  git archive --format=zip --output=.tmp/r7-old.zip 1f77973 src
+  Expand-Archive -LiteralPath .tmp/r7-old.zip -DestinationPath .tmp/r7-old
+}
+node tools/oldroster.mjs .tmp/r7-old/src
 ```
 
-檢查 400 天的時刻表都排得出來、不和前一天相同、事件不落在橋或隧道裡，舊存檔能升級。`node tools/oldroster.mjs <改版前的 src>` 拿舊版程式排出來的班表逐日比對。
+班表測試涵蓋日期、地點、事件衝突與舊檔。oldroster 比對舊版 400 天 × 3 等級的班次。simtest 和 logsim 也輸出故意開太快的診斷案例。
 
-網頁上的 `__game`（跳關、快轉、自動駕駛）只給測試用：一用就改存到 `mountain-rail-v1-test`，不碰玩家的存檔；沒有清存檔的入口。
+pausetest 使用實際遊戲方法，替換畫面、音效和背景載入。涵蓋暖機順序、暫停、多指取消、計時救援、存檔隔離、字幕長度、實際按鈕回呼及市集更新。星夜郵車有十趟非自駕測試，以每秒 24 到 60 格步進，慢一秒照手勢與縮圈操作，包含按錯、鳴笛、接袋、停站、評分及重新讀檔。這些測試無法量到實機長格或按鈕實際邊界。
 
-其他測試要先 `npm run build` 並用 `npx vite preview --port 5316` 開著，再排隊執行：
+網頁上的 `__game`（跳關、快轉、自動駕駛、修改位置或存檔內容）只給測試用：一用就改存到 `mountain-rail-v1-test`，不碰玩家的存檔；沒有清存檔的入口。
+
+正式建置的 `playtest.mjs measure` 會在瀏覽器執行量測入口，比對正式檔、備份及測試鍵，再量 522×320 的限速牌間距及汽笛命中位置。這項與下列其他測試要先 `npm run build` 並用 `npx vite preview --port 5316` 開著，再排隊執行：
 
 ```powershell
 python ../_shared/heavy.py -- bash tools/batch.sh auto fail save touch daily dfail dtouch upgrade
@@ -134,7 +153,7 @@ python ../_shared/heavy.py -- bash tools/batch.sh auto fail save touch daily dfa
 
 ## 速度
 
-電腦內建顯示晶片、915×412@2.625，「慢4倍」是處理器降速 4 倍。`python -X utf8 ../_shared/review/tools/phone.py mountain-rail` 量的，**不是真手機**。
+下表為先前版本的紀錄，這一輪須重新量測。電腦內建顯示晶片、915×412@2.625，「慢4倍」是處理器降速 4 倍。`python -X utf8 ../_shared/review/tools/phone.py mountain-rail` 量的，**不是真手機**。
 
 | 場景 | 每秒格數 | 最長一格 ms | 主執行緒 | 每格繪製 | 三角形 | 不限格數 |
 |---|---|---|---|---|---|---|
@@ -158,7 +177,7 @@ python ../_shared/heavy.py -- bash tools/batch.sh auto fail save touch daily dfa
 
 少一兩張貼圖時拿最近的那層頂替；整組貼圖、程式或背景運算載不到，或等超過 45 秒，就出現「重新載入」，不會停在過場。
 
-首頁先放一張定格圖，按鈕馬上能按。地形、種樹、地圖、動物與人物外形、貼圖解碼都在兩個背景執行緒算（`src/jobs.ts`），主畫面只負責組裝，每次做一小段就讓出來。首頁看不到的鐵軌、橋和小鎮等首頁出來才蓋。按下出發只等這一關的規則要用到的東西；其他的邊開邊補，每三格做一小批，還沒編好著色器的東西先不畫（`World.veil`），車種零件等不在開車時才蓋。瀏覽器不支援背景執行緒時會自動改在主畫面算，慢一點但能玩。
+首頁先顯示可按的定格圖。載入階段會等首頁雪景、遠方橋站、車輛、第一群水牛、路牌、貼圖、介面和字型準備好。先讀開場配樂，最多等三秒，音效接線仍須由首次觸控啟動。出發時分批放置關卡物件，換場揭幕前先上傳及暖機。正式版可用 ?uncap=1 和 window.__game 複測。Performance 標記依序可見 rail-scene、rail-ready、rail-depart、rail-drive。載入中搶按另有 rail-request，單次擺設超過 8 ms 會記 rail-lay-序號。這個記錄只涵蓋關卡擺設，需另外檢查瀏覽器繪圖、音訊和實際幀時間。
 
 `bash tools/stall.sh` 會列出每次卡頓的時間和是哪個函式造成的（要先在 `shots/stall.txt` 一行寫一個條件）。網址加 `?slow=4` 會讓背景執行緒也假裝慢四倍，因為瀏覽器的放慢功能管不到它，不加的話數字會太好看。
 

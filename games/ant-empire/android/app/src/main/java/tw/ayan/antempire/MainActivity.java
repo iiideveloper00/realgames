@@ -2,6 +2,7 @@ package tw.ayan.antempire;
 
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.WindowManager;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -19,7 +20,17 @@ public class MainActivity extends BridgeActivity {
             p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(p);
         }
+        steady();
         immersive();
+    }
+
+    /** 遊戲最多畫 60 格：螢幕也固定在 60 赫茲，間隔才會平均、也比較省電；有「持續效能」的手機就打開，玩久了不會忽快忽慢 */
+    private void steady() {
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        p.preferredRefreshRate = 60f;
+        getWindow().setAttributes(p);
+        PowerManager m = (PowerManager) getSystemService(POWER_SERVICE);
+        if (Build.VERSION.SDK_INT >= 24 && m != null && m.isSustainedPerformanceModeSupported()) getWindow().setSustainedPerformanceMode(true);
     }
 
     @Override

@@ -7,11 +7,12 @@ interface Deck { el: HTMLAudioElement, g: GainNode, n: string, /** 淡完的時�
 export class Sound {
   ctx: AudioContext | null = null; private an!: AnalyserNode; master!: GainNode; sfx!: GainNode; amb!: GainNode; mus!: GainNode; voi!: GainNode; verb!: GainNode; private nb!: AudioBuffer; private loops: Record<string, Loop> = {}; private wh!: { g: GainNode, o: OscillatorNode[], n: Loop }; private music = new Map<string, Promise<string>>(); private cur?: Deck; wantMusic = ''; vol = { music: .7, sfx: .9, voice: 1 }; private sq!: { g: GainNode, o: OscillatorNode[] }; private die!: { g: GainNode, o: OscillatorNode[] }; private t = { bird: 3, drip: 2, bug: 1 }; duck = 0; onVoice?: (id: string) => void
   /** 第一次觸控後呼叫；噪音在背景算好了才接線 */
+  private readonly dieselHz = [38, 57, 76.5]
   private raw: AudioContext | null = null; private hs: Hiss | null = null
   constructor() { void early.hiss.then(h => { this.hs = h }, () => 0) }
   start() {
     if (this.raw) { this.resume(); return } const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; if (!AC) return
-    const c = this.raw = new AC({ latencyHint: 'interactive' }); const go = (h: Hiss) => { const it = this.wire(c, h), step = () => { if (!it.next().done) setTimeout(step, 8) }; setTimeout(step, 40) }; /* 分好幾格接線，按下去那一格不卡 */ if (this.hs?.rate === c.sampleRate) go(this.hs); else void (c.sampleRate === 48000 ? early.hiss : job(1, 'hiss', c.sampleRate)).then(go, () => 0)
+    const c = this.raw = new AC({ latencyHint: 'interactive' }); const go = (h: Hiss) => { const it = this.wire(c, h), step = () => { if (!it.next().done) requestAnimationFrame(step) }; requestAnimationFrame(step) }; /* 分好幾格接線，按下去那一格不卡 */ if (this.hs?.rate === c.sampleRate) go(this.hs); else void (c.sampleRate === 48000 ? early.hiss : job(1, 'hiss', c.sampleRate)).then(go, () => 0)
   }
   private *wire(c: AudioContext, h: Hiss) {
     this.nb = c.createBuffer(1, h.n.length, h.rate); this.nb.copyToChannel(h.n, 0)
@@ -19,10 +20,10 @@ export class Sound {
     this.master = G(this.all, comp); this.sfx = G(this.vol.sfx, this.master); this.amb = G(.8, this.sfx); this.mus = G(this.vol.music * .6, this.master); this.voi = G(this.vol.voice, this.master); yield
     const ir = c.createBuffer(2, h.ir[0].length, h.rate); h.ir.forEach((x, i) => ir.copyToChannel(x, i)); yield; const cv = c.createConvolver(); cv.buffer = ir; cv.connect(this.sfx) /* 回音也歸音效管，音效關掉就沒有 */; this.verb = G(.12, cv); yield
     const loop = (n: string, type: BiquadFilterType, f: number, q: number, to: AudioNode, rate = 1) => { const s = c.createBufferSource(); s.buffer = this.nb; s.loop = true; s.playbackRate.value = rate; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(to); s.start(0, Math.random() * 2); return this.loops[n] = { g, f: fl, v: 0 } }
-    loop('roll', 'lowpass', 160, .4, this.sfx, .5); loop('rail', 'bandpass', 900, .8, this.sfx); loop('hiss', 'highpass', 3200, .3, this.sfx); loop('valve', 'bandpass', 2600, .5, this.sfx); loop('fire', 'lowpass', 420, .5, this.sfx, .7); loop('inj', 'bandpass', 1500, 3, this.sfx); yield; loop('grind', 'bandpass', 2900, 5, this.sfx); loop('rotor', 'bandpass', 300, 1.1, this.sfx, .8); loop('jet', 'bandpass', 1500, .5, this.sfx); loop('ava', 'lowpass', 130, .6, this.sfx, .5); loop('rain', 'highpass', 1400, .2, this.amb); loop('rain2', 'bandpass', 500, .4, this.amb, .8); loop('wind', 'bandpass', 260, .7, this.amb, .4); loop('bug', 'bandpass', 5200, 14, this.amb); loop('river', 'bandpass', 750, .5, this.amb); yield
+    loop('roll', 'lowpass', 160, .4, this.sfx, .5); loop('rail', 'bandpass', 900, .8, this.sfx); loop('hiss', 'highpass', 3200, .3, this.sfx); yield; loop('valve', 'bandpass', 2600, .5, this.sfx); loop('fire', 'lowpass', 420, .5, this.sfx, .7); loop('inj', 'bandpass', 1500, 3, this.sfx); yield; loop('grind', 'bandpass', 2900, 5, this.sfx); loop('rotor', 'bandpass', 300, 1.1, this.sfx, .8); loop('jet', 'bandpass', 1500, .5, this.sfx); yield; loop('ava', 'lowpass', 130, .6, this.sfx, .5); loop('rain', 'highpass', 1400, .2, this.amb); loop('rain2', 'bandpass', 500, .4, this.amb, .8); yield; loop('wind', 'bandpass', 260, .7, this.amb, .4); loop('bug', 'bandpass', 5200, 14, this.amb); loop('river', 'bandpass', 750, .5, this.amb); yield
     const wg = c.createGain(); wg.gain.value = 0; wg.connect(this.sfx); wg.connect(this.verb); const wn = loop('whn', 'bandpass', 1900, .9, wg); const wf = c.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 2600; wf.connect(wg); this.wh = { g: wg, n: wn, o: [392, 493.9, 587.3, 784].flatMap((f, i) => [0, 1].map(k => { const o = c.createOscillator(); o.type = k ? 'triangle' : 'sawtooth'; o.frequency.value = f; o.detune.value = (k ? 5 : -4) + i; const g = c.createGain(); g.gain.value = k ? .13 : .035; o.connect(g).connect(wf); o.start(); return o })) }; yield
     const sg = c.createGain(); sg.gain.value = 0; const sf = c.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 2300; sf.Q.value = 2; sg.connect(this.sfx); sg.connect(this.verb); sf.connect(sg); this.sq = { g: sg, o: [2140, 2213, 3370].map((f, i) => { const o = c.createOscillator(); o.type = i ? 'sine' : 'sawtooth'; o.frequency.value = f; const g = c.createGain(); g.gain.value = [.05, .1, .04][i]; o.connect(g).connect(sf); o.start(); return o }) }
-    const dg = c.createGain(); dg.gain.value = 0; const df = c.createBiquadFilter(); df.type = 'lowpass'; df.frequency.value = 480; df.connect(dg); dg.connect(this.sfx); this.die = { g: dg, o: [38, 57, 76.5].map((f, i) => { const o = c.createOscillator(); o.type = i === 1 ? 'square' : 'sawtooth'; o.frequency.value = f; const g = c.createGain(); g.gain.value = [.3, .14, .12][i]; o.connect(g).connect(df); o.start(); return o }) }
+    yield; const dg = c.createGain(); dg.gain.value = 0; const df = c.createBiquadFilter(); df.type = 'lowpass'; df.frequency.value = 480; df.connect(dg); dg.connect(this.sfx); this.die = { g: dg, o: [38, 57, 76.5].map((f, i) => { const o = c.createOscillator(); o.type = i === 1 ? 'square' : 'sawtooth'; o.frequency.value = f; const g = c.createGain(); g.gain.value = [.3, .14, .12][i]; o.connect(g).connect(df); o.start(); return o }) }
     yield; /* 全部接好才算開聲 */ this.ctx = c; for (const k of ['music', 'sfx', 'voice'] as const) this.setVol(k, this.vol[k]); if (this.hf) this.horn(this.hf); if (this.wantMusic) this.play(this.wantMusic)
   }
   /** 汽笛音色 */
@@ -73,8 +74,8 @@ export class Sound {
     const c = this.ctx; if (!c || c.state !== 'running' || this.skip) return; const wh = s.whistle > .05; this.ud += dt; if (this.ud < .046 && wh === this.uw) return; dt = this.ud; this.ud = 0; this.uw = wh; this.seam(); const v = Math.abs(s.v), q = clamp(v / 14), t = c.currentTime, T = s.train
     this.set('roll', (q * .55 + s.tunnel * q * .4) * T, 110 + q * 190); this.set('rail', q * q * .085 * s.near * T, 700 + q * 900); this.set('hiss', s.diesel ? 0 : (.012 + s.reg * .02 + s.P * .0012) * s.near * T); this.set('valve', s.popping ? .24 * T : 0); this.set('fire', s.diesel ? 0 : (.05 + s.bed * .1 * (.4 + s.reg)) * s.near * T); this.set('inj', s.inj ? .1 * T : 0, 1500 + Math.sin(t * 9) * 160); this.set('grind', (s.slip > .3 ? .16 : 0) + clamp((s.over - 1.05) * .5, 0, .2)); this.set('rain', s.rain * .13 * (1 - s.tunnel * .95)); this.set('rain2', s.rain * .16 * (1 - s.tunnel * .9)); this.set('wind', (s.wind * .3 + q * .1) * (1 - s.tunnel * .6), 220 + Math.sin(t * .7) * 70 + s.wind * 120); this.set('bug', s.bugs * (.05 + .035 * Math.sin(t * .9)) * (1 - s.tunnel)); this.set('river', s.river * .2); this.set('rotor', (s.rotor ?? 0) * (.1 + .05 * Math.sin(t * 37)) + (s.jet ?? 0) * .1, 190 + (s.rotor ?? 0) * 190); this.set('jet', (s.jet ?? 0) * .13 * (1 - s.tunnel * .5), 1300 + Math.sin(t * 5) * 240); this.set('ava', (s.ava ?? 0) * .9, 90 + (s.ava ?? 0) * 90)
     const bk = Math.max(s.brake * .8, s.hand); this.to(this.sq.g.gain, bk * clamp(v / 2.5) * (1 - clamp((v - 5) / 12) * .75) * .22 * T, .08); if (bk > .01) this.sq.o.forEach((o, i) => this.to(o.detune, -120 + v * 12 + Math.sin(t * (3 + i)) * 25, .1))
-    this.to(this.wh.g.gain, s.whistle > .05 ? .3 + s.whistle * .4 : 0, s.whistle > .05 ? .05 : .09); this.set('whn', s.whistle * .25); const bend = s.whistle > .05 ? -140 * (1 - s.whistle) - 20 : -260; this.wh.o.forEach((o, i) => this.to(o.detune, bend + (i % 2 ? 5 : -4) + (wh ? Math.sin(t * 5.2) * 4 : 0), .07)); if (s.diesel) this.wh.o.forEach(() => 0)
-    this.to(this.die.g.gain, s.diesel ? (.12 + s.reg * .2) * T : 0, .15); const rp = 1 + s.reg * .75 + q * .35; if (s.diesel) this.die.o.forEach((o, i) => this.to(o.frequency, [38, 57, 76.5][i] * rp, .35))
+    this.to(this.wh.g.gain, s.whistle > .05 ? .3 + s.whistle * .4 : 0, s.whistle > .05 ? .05 : .09); this.set('whn', s.whistle * .25); const bend = s.whistle > .05 ? -140 * (1 - s.whistle) - 20 : -260; this.wh.o.forEach((o, i) => this.to(o.detune, bend + (i % 2 ? 5 : -4) + (wh ? Math.sin(t * 5.2) * 4 : 0), .07))
+    this.to(this.die.g.gain, s.diesel ? (.12 + s.reg * .2) * T : 0, .15); const rp = 1 + s.reg * .75 + q * .35; if (s.diesel) for (let i = 0; i < this.die.o.length; i++) this.to(this.die.o[i].frequency, this.dieselHz[i] * rp, .35)
     this.to(this.verb.gain, .12 + s.tunnel * .5, .3)
     if (s.birds > .05 && (this.t.bird -= dt) < 0) { this.t.bird = .7 + Math.random() * 4 / s.birds; const f = 2400 + Math.random() * 2400, n = 1 + (Math.random() * 5 | 0), L = .022 * s.birds * (1 - q * .4); for (let i = 0; i < n; i++) this.tone(f * (1 + Math.random() * .2), .07 + Math.random() * .08, L, 'sine', f * (.75 + Math.random() * .6), .8, i * .12, .015) }
     this.duck = damp(this.duck, 0, 1.2, dt)
@@ -82,12 +83,28 @@ export class Sound {
   /* ── 配樂與語音 ── */
   private async load(url: string) { try { const r = await fetch(url); if (!r.ok || !(r.headers.get('content-type') ?? 'audio').match(/audio|octet|mp4/)) return null; return await this.ctx!.decodeAudioData(await r.arrayBuffer()) } catch { return null } }
   /** 配樂邊播邊解：整首先解開要 35 MB，搬進記憶體那一下會卡住畫面。歌檔只抓一次 */
+  private primed?: HTMLAudioElement
+  async preload(n: string) {
+    if (!n) return
+    // 讓瀏覽器先讀開頭，首播沿用同一個元素。省流量模式下不等媒體也能進場。
+    const el = new Audio()
+    el.preload = 'auto'
+    const ready = this.song(n).then(url => {
+      if (!url || this.cur?.n === n) return
+      this.primed = el
+      return new Promise<void>(resolve => {
+        el.oncanplay = el.onerror = () => { el.oncanplay = el.onerror = null; resolve() }
+        el.src = url
+      })
+    })
+    await Promise.race([ready, new Promise<void>(resolve => setTimeout(resolve, 3000))])
+  }
   private song(n: string) { let u = this.music.get(n); if (!u) this.music.set(n, u = fetch(`audio/${n}.m4a`).then(async r => r.ok && /audio|octet|mp4/.test(r.headers.get('content-type') ?? 'audio') ? URL.createObjectURL(await r.blob()) : '').catch(() => '').then(q => { /* 沒抓到就忘掉，下次再抓 */ if (!q) this.music.delete(n); return q })); return u }
   /** 三台唱盤輪流用：換歌、接回開頭都是兩台疊著淡過去 */ private decks: Deck[] = []
   async play(n: string, fade = 1.8, again?: Deck) {
     this.wantMusic = n; if (!this.ctx || (this.cur?.n === n && !again)) return; const u = n ? await this.song(n) : ''; if (this.wantMusic !== n || (again ? this.cur !== again : this.cur?.n === n)) return
     const c = this.ctx, t = c.currentTime, o = this.cur; if (o) { o.g.gain.setTargetAtTime(0, t, fade / 3); o.off = t + fade + .5; this.cur = undefined; setTimeout(() => { if (o !== this.cur && o.off <= c.currentTime + .1) o.el.pause() }, fade * 1000 + 600) } if (!u) return
-    let d = this.decks.filter(d => d !== o).sort((a, b) => a.off - b.off)[0]; if (!d || (d.off > t && this.decks.length < 3)) { const el = new Audio(), g = c.createGain(); el.loop = true; el.preload = 'auto'; el.addEventListener('error', () => { /* 放不出來：丟掉重抓 */ if (!d) return; this.music.delete(d.n); if (this.cur === d) this.cur = undefined }); c.createMediaElementSource(el).connect(g).connect(this.mus); this.decks.push(d = { el, g, n, off: 0, end: false }) }
+    let d = this.decks.filter(d => d !== o).sort((a, b) => a.off - b.off)[0]; if (!d || (d.off > t && this.decks.length < 3)) { const el = this.primed?.src === u ? this.primed : new Audio(), g = c.createGain(); if (el === this.primed) this.primed = undefined; el.loop = true; el.preload = 'auto'; el.addEventListener('error', () => { /* 放不出來：丟掉重抓 */ if (!d) return; this.music.delete(d.n); if (this.cur === d) this.cur = undefined }); c.createMediaElementSource(el).connect(g).connect(this.mus); this.decks.push(d = { el, g, n, off: 0, end: false }) }
     d.n = n; d.off = Infinity; d.end = false; if (d.el.src !== u) d.el.src = u; else d.el.currentTime = 0; d.g.gain.cancelScheduledValues(t); d.g.gain.setValueAtTime(0, t); d.g.gain.setTargetAtTime(1, t, fade / 3); this.cur = d; if (!this.still) void d.el.play().catch(() => 0)
   }
   /** 快到結尾：另一台準時從頭接上（沒趕上就靠 loop 自己接） */

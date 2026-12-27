@@ -15,6 +15,10 @@ export class Beat {
   /** 離剛好差多少秒 */ get off() { return Math.abs(this.rt - this.T1) }
   /** 按下去的結果：2 完美、1 有對到、0 沒對到、-1 還在學，不算這一回合、馬上再來一次 */
   hit(e: number, rest: number): 2 | 1 | 0 | -1 {
-    const n = e < this.good ? 2 : e < this.ok ? 1 : this.learn ? -1 : 0; this.hang = 0; this.g.hud.duel(null, n === 2 ? 'good' : n === 1 ? 'ok' : 'miss'); if (n > 0) { this.g.coach.did('duel'); this.misses = 0 } else this.misses++; this.rt = n < 0 ? -1 : -rest; return n
+    const n = e < this.good ? 2 : e < this.ok ? 1 : this.learn ? -1 : 0; if (n >= 0) this.hang = 0; this.g.hud.duel(null, n === 2 ? 'good' : n === 1 ? 'ok' : 'miss'); if (n > 0) { this.g.coach.did('duel'); this.misses = 0 } else this.misses++
+    // 一直搶拍也能等到完整示範，不讓連點永遠把圓圈重設到起點。
+    if (n >= 0) this.rt = -rest
+    else if (this.misses <= 3) this.rt = -1
+    return n
   }
 }

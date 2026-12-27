@@ -14,3 +14,4 @@ dist-bake
 assets_src/raw
 .cache
 __pycache__
+tutorial/out

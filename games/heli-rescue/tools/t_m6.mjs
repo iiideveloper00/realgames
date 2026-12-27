@@ -1,0 +1,4 @@
+// 第六關自動駕駛停在火上不放水時，把當下的狀態印出來
+import { install } from './pilot.mjs'
+export default async ({ ev }) => { await ev(install); await ev(async () => { __save.quality = 0; for (const m of ['m1', 'm2', 'm3', 'm4']) __save.done[m] = { stars: 1, best: 300 }; await __game.play(__game.missions()[5]) })
+  for (let i = 0; i < 9; i++) console.log(JSON.stringify(await ev(() => { P.run('', 20); const g = __game, q = g.goalAt?.(), w = g.winch, f = (v) => +(+v).toFixed(2), s = g.input.read(); return { t: f(g.time), goal: g.goalText, op: g.op, dy: q && f(g.fl.pos.y - q.y), d: q && f(Math.hypot(q.x - g.fl.pos.x, q.z - g.fl.pos.z)), water: f(w.water), dump: w.dumping, L: f(w.L), rdy: g.action?.ready(), hit: q && f(Math.hypot(g.hitAt.x - q.x, g.hitAt.z - q.z)), s: Object.values(s).map(f), sw: f(w.swing), dock: f(g.dockK), pushT: f(g.pushT), help: f(g.helpT) } }))) }

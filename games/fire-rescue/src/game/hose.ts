@@ -68,6 +68,7 @@ export class Drag {
 }
 export class Hose extends Drag {
   pool: FxPool; leak = 1; press = 1; /** 一直按著噴，水壓最低掉到多少 */ low = 0.3; flow = 0; fog = false; drops: Drop[] = []; pump: number; used = 0; hitFire = 0; hitWall = 0; oil = 0; private emit = 0; steamN = 0; private capDrops = 120
+  private spareDrops: Drop[] = Array.from({ length: 128 }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, fog: false, lit: 0, s: 0 }))
   onSteam: (k: number) => void = () => {}
   constructor(sim: FireSim, pool: FxPool, start: [number, number, number], max: number, pump: number) { super(sim, start, max, hoseMat()); this.pool = pool; this.pump = pump }
   drop(x: number, z: number) { super.drop(x, z); this.flow = 0 }
@@ -82,20 +83,24 @@ export class Hose extends Drag {
     if (this.flow > 0.05 && on) {
       const rate = (this.fog ? 95 : 70) * Math.min(1, quality / 110); this.emit += dt * rate; const flowL = (this.fog ? 5.2 : 6.4) * this.flow * (0.8 + 0.2 * this.pump); const lit = flowL / rate; this.used += flowL * dt; s.waterUsed += flowL * dt
       dir = this.aim(nozzle, dir); const r = this.vr.crossVectors(dir, UP).normalize(), u = this.vu.crossVectors(r, dir)
-      while (this.emit > 1) { this.emit--; if (this.drops.length > this.capDrops) this.drops.shift(); const sp = this.fog ? 0.34 : 0.018, a = Math.random() * 6.283, q = Math.sqrt(Math.random()) * sp, v = (this.fog ? 9.5 : 19) * (0.55 + 0.45 * this.flow) * (0.92 + Math.random() * 0.16); const dx = dir.x + r.x * Math.cos(a) * q + u.x * Math.sin(a) * q, dy = dir.y + u.y * Math.sin(a) * q, dz = dir.z + r.z * Math.cos(a) * q + u.z * Math.sin(a) * q, j = Math.random() * dt
-        this.drops.push({ x: nozzle.x + dx * v * j, y: nozzle.y + dy * v * j, z: nozzle.z + dz * v * j, vx: dx * v, vy: dy * v, vz: dz * v, t: 0, fog: this.fog, lit, s: Math.random() }) }
+      while (this.emit > 1) { this.emit--; if (this.drops.length > this.capDrops) this.spareDrops.push(this.drops.shift()!); const sp = this.fog ? 0.34 : 0.018, a = Math.random() * 6.283, q = Math.sqrt(Math.random()) * sp, v = (this.fog ? 9.5 : 19) * (0.55 + 0.45 * this.flow) * (0.92 + Math.random() * 0.16); const ca = Math.cos(a), sa = Math.sin(a), dx = dir.x + r.x * ca * q + u.x * sa * q, dy = dir.y + u.y * sa * q, dz = dir.z + r.z * ca * q + u.z * sa * q, j = Math.random() * dt
+        const drop = this.spareDrops.pop() ?? {} as Drop
+        drop.x = nozzle.x + dx * v * j; drop.y = nozzle.y + dy * v * j; drop.z = nozzle.z + dz * v * j
+        drop.vx = dx * v; drop.vy = dy * v; drop.vz = dz * v; drop.t = 0; drop.fog = this.fog; drop.lit = lit; drop.s = Math.random()
+        this.drops.push(drop) }
       const rec = (this.fog ? 0.16 : 0.5) * this.flow * (pl.crouch ? 0.35 : 1); pl.push(-dir.x * rec * dt, -dir.z * rec * dt); pl.kick += dt * (this.fog ? 1.2 : 3.2) * this.flow * (Math.random() * 0.8 + 0.4); pl.shake = Math.max(pl.shake, (this.fog ? 0.1 : 0.2) * this.flow)
     }
     const L = s.L, D = this.drops; let kept = 0
+    const mistDrag = Math.exp(-(dt / 2) * 1.9), jetDrag = Math.exp(-(dt / 3) * 0.25)
     for (let di = 0; di < D.length; di++) { const d = D[di]
       let dead = false; const n = d.fog ? 2 : 3, h = dt / n
-      for (let i = 0; i < n && !dead; i++) { d.t += h; d.vy -= 9.8 * h * (d.fog ? 0.55 : 1); const dr = Math.exp(-h * (d.fog ? 1.9 : 0.25)); d.vx *= dr; d.vz *= dr; d.vy *= dr; const ox = d.x, oz = d.z; d.x += d.vx * h; d.y += d.vy * h; d.z += d.vz * h; const k = L.idx(d.x, d.z)
+      for (let i = 0; i < n && !dead; i++) { d.t += h; d.vy -= 9.8 * h * (d.fog ? 0.55 : 1); const dr = d.fog ? mistDrag : jetDrag; d.vx *= dr; d.vz *= dr; d.vy *= dr; const ox = d.x, oz = d.z; d.x += d.vx * h; d.y += d.vy * h; d.z += d.vz * h; const k = L.idx(d.x, d.z)
         if (k < 0) { dead = d.t > 1.4 || d.y < 0; continue }
         const dr0 = L.door[k], shut = dr0 >= 0 && L.doors[dr0].open01 < 0.14 && L.doors[dr0].state !== 'broken', H = L.ceil[k]
         if (L.solid[k] || shut || d.y <= Math.max(0.01, L.top[k]) || d.y >= H) { dead = true; const wall = L.solid[k] || shut; const hv = Math.hypot(d.vx, d.vz) || 1, in2 = !wall && L.obst[k] > 0.3 && d.y < L.top[k] - 0.05 ? 0.1 + Math.random() * 0.45 : 0; const st = s.splash(wall ? ox : d.x + (d.vx / hv) * in2, d.y, wall ? oz : d.z + (d.vz / hv) * in2, d.lit * (d.y >= H ? 0.5 : 1), d.fog); if (wall && L.solid[k]) s.wet[k] = Math.min(1, s.wet[k] + d.lit * 0.6)
           const bx = wall ? ox : d.x, bz = wall ? oz : d.z; if (st > 0.004) { this.hitFire = 1; this.steamN += st; if (Math.random() < 0.55) this.pool.steam(bx, Math.max(0.1, d.y), bz, Math.min(1, st * 9)) } else if (Math.random() < 0.34) this.pool.add({ x: bx, y: Math.max(0.03, d.y), z: bz, vx: -d.vx * 0.09 + (Math.random() - 0.5) * 1.6, vy: 0.5 + Math.random() * 1.8, vz: -d.vz * 0.09 + (Math.random() - 0.5) * 1.6, life: 0.4, s0: 0.03, s1: 0.012, r: 0.5, g: 0.58, b: 0.66, a: 0.5, k: K.dot }) }
         else { const e = s.cool(d.x, d.y, d.z, d.lit * h * (d.fog ? 2.4 : 0.5)); if (e > 0 && Math.random() < 0.02) this.pool.steam(d.x, d.y, d.z, 0.4) } }
-      if (!dead && d.t < (d.fog ? 1.1 : 2)) D[kept++] = d }
+      if (!dead && d.t < (d.fog ? 1.1 : 2)) D[kept++] = d; else this.spareDrops.push(d) }
     D.length = kept; if (this.steamN > 0.05) { this.onSteam(Math.min(1, this.steamN)); this.steamN = 0 }
   }
   draw(pt: Particles) { for (const d of this.drops) { const v = Math.hypot(d.vx, d.vy, d.vz), len = d.fog ? 0.32 : Math.min(1.5, 0.35 + d.t * 6); const w = d.fog ? 0.05 + d.t * 0.16 : 0.03 + d.t * 0.055, a = d.fog ? 0.32 * (1 - d.t / 1.1) : 0.62 * Math.max(0.25, 1 - d.t * 0.5); pt.put(K.streak, d.x, d.y, d.z, w, (d.vx / v) * len, (d.vy / v) * len, (d.vz / v) * len, 0.86, 0.93, 1, a) }

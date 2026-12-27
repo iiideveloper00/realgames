@@ -1,0 +1,805 @@
+// Node 24，使用遊戲本身的狀態機，無畫布、音訊、瀏覽器或實際儲存空間。
+import { registerHooks, stripTypeScriptTypes } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as THREE from 'three'
+import postcss from 'postcss'
+registerHooks({
+  resolve(s, c, next) { return next(c.parentURL?.endsWith('.ts') && s.startsWith('.') && !/\.\w+$/.test(s) ? s + '.ts' : s, c) },
+  load(url, c, next) {
+    if (url.endsWith('.ts') || url.endsWith('.json')) {
+      const s = readFileSync(new URL(url), 'utf8')
+      return { format: 'module', shortCircuit: true, source: url.endsWith('.json') ? 'export default ' + s : stripTypeScriptTypes(s, { mode: 'transform' }) }
+    }
+    return next(url, c)
+  }
+})
+const noop = () => {}, mem = new Map()
+globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k,v) => mem.set(k,v), removeItem: k => mem.delete(k) }
+globalThis.sessionStorage = { getItem: noop, setItem: noop }
+globalThis.matchMedia = () => ({ matches: false })
+globalThis.location = { search: '' }
+globalThis.innerWidth = 844; globalThis.innerHeight = 390
+// 模擬排程讓出執行權，測完不留下常駐的 Node 訊息埠。
+globalThis.MessageChannel = class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } }
+globalThis.window = globalThis
+globalThis.document = { hidden: false }
+globalThis.ResizeObserver = class { observe(){} disconnect(){} }
+const { Game } = await import('../src/game/game.ts')
+const { MISSIONS } = await import('../src/game/missions.ts')
+const { trip } = await import('../src/game/trips.ts')
+const { Forest } = await import('../src/render/forest.ts')
+const { S, save, load, reset } = await import('../src/core/save.ts')
+const { riverX } = await import('../src/render/field.ts')
+function game(resume=false) {
+  if(resume) load(); else reset()
+  const g = new Game()
+  g.state = 'play'
+  g.raw = false
+  g.noRender = true
+  g.env = { t: 0 }
+  g.input = { reset: noop, forget: noop, calm: noop, mag: 0, mx: 0, my: 0, grabs: 0, pressed: new Set() }
+  g.player = { pos: new THREE.Vector3(), rig: { want: {} }, face: noop, stun: 0, speed: 0, howlT: 0 }
+  g.stage = { cam: new THREE.PerspectiveCamera(), scent: { add: noop, lay: noop } }
+  g.hud = { hand(k) { this.asks = k }, asks: '', closePanel: noop, hold: noop, objective: noop, cine: noop, auto: noop, coax: noop, aim: noop, rehand: noop }
+  g.sound.play = g.sound.at = g.sound.suspend = noop
+  g.buzz = noop
+  return g
+}
+test('路線格網與全林掃描一致，含跨格與樹種半徑', () => {
+  const f = Object.create(Forest.prototype), trees = [{x: 0,z: 0,kind: 0},{x: 9,z: -8,kind: 2}]
+  f.grid = new Map(trees.map(t => [f.key(t.x,t.z), [t]]))
+  for (let x = -4; x < 14; x += .25) for (let z = -12; z < 4; z += .25)
+    assert.equal(f.treeAt(x,z,2), trees.some(t => (t.x-x)**2 + (t.z-z)**2 < (t.kind < 2 ? 2.9 : 2.5)**2))
+})
+for (const m of [0,1,2]) test('第' + (m+1) + '章結尾重讀，選能力後才前進', async () => {
+  const g = game(), M = new MISSIONS[m](g)
+  S.m = m
+  if (m === 0) {
+    M.step = 'won'; M.st = 2; g.mates = [{ p: { id: 'iron' }, pos: g.player.pos }]
+    M.meet = noop; M.tick(.05)
+  } else if (m === 1) {
+    g.herd = { members: [] }; g.stage.puffs = { burst: noop }
+    g.food = .2; M.down({ a: { fur: { u: { uMark: {} } } }, rig: { want: {} } })
+  } else {
+    g.hud.fade = () => new Promise(noop)
+    M.home()
+  }
+  S.cp = 0; S.food = 0; load()
+  assert.equal(S.cp,99)
+  let click
+  g.hud.panel = () => ({ querySelectorAll: () => [{dataset:{t:'legs'}, addEventListener(_,f){click=f}}] })
+  await g.begin(m, S.cp)
+  assert.equal(g.state, 'choose'); assert.equal(S.m, m)
+  let next
+  g.enterDen = () => next = 'den'; g.begin = n => next = n
+  click(); load()
+  assert.deepEqual(S.traits,['legs']); assert.equal(S.m,m+1); assert.equal(S.cp,0)
+  assert.equal(next,m===2?'den':m+1); assert.equal(S.den,m===2)
+  if (m===1) { assert.equal(S.hunts,1); assert.equal(S.food,.8) }
+})
+test('第四章黎明過場已存第五章入口', async () => {
+  const g = game(), M = new MISSIONS[3](g)
+  S.m = 3; g.hud.fade = async () => {}; g.stage.sky = {set:noop}; g.hud.toast = noop
+  // 只跑到關閉 HUD，接下來會建立 3D 模型。
+  const stop = new Error('HUD off')
+  let finish
+  g.hud.fade = () => ({ then(f) { finish = f } })
+  g.hud.show = () => { throw stop }
+  M.dawn(); assert.throws(finish, e => e === stop)
+  S.m = 0; load()
+  assert.ok(S.done && S.den && S.m === 4 && S.book.dawn)
+})
+test('巡守代做 1.5 秒不記成學會，下一棵親手完成才記', () => {
+  const g = game(), m = g.mission = trip(g,{type:'patrol',mods:[]})
+  m.posts = [0,1,2,3].map(x => ({x,z:0})); m.go('walk')
+  for (const i of [0,1]) {
+    m.read = 1
+    if (!i) g.coach.lend()
+    assert.equal(m.act(),'claw'); m.onAct()
+    for(let n=0;n<31;n++) { g.coach.tick(.05); m.tick(.05) }
+    assert.equal(m.n,i+1); assert.equal(S.hands.claw || 0,i)
+  }
+})
+test('浮冰斷路 25 秒不亂跳，有落點恢復示範', () => {
+  const g = game(), m = g.mission = trip(g,{type:'floe'})
+  g.player.pos.x = riverX(0); m.step = 'back'
+  g.helpT = 3; g.coach.shown = 'pounce'
+  for (let i=0;i<500;i++) { m.ask(true); g.stuck(.05) }
+  assert.equal(g.helpT,0); assert.equal(g.coach.shown,''); assert.equal(g.input.pressed.size,0)
+  m.over = true; m.ask(true); g.stuck(.05); assert.equal(g.coach.shown,'pounce')
+})
+test('10 FPS 過場與模擬時間一致，入口暫停不吃時間，保留手動暫停', () => {
+  const g = game(); g.noRender = false
+  let sim = 0, cine = 0, end = 0
+  g.step = dt => sim += dt; g.draw = dt => g.camera(dt)
+  g.pace.tick = () => .1; g.pace.watch = noop
+  g.cine(.3, t => cine = t, () => end++)
+  g.frame(0); assert.equal(sim,.1); assert.ok(Math.abs(sim-cine)<1e-9)
+  g.byPortal = true; g.seen(); g.frame(5000); assert.equal(sim,.1)
+  g.byPortal = false; g.seen(); g.frame(5100); g.frame(5200)
+  assert.equal(end,1); assert.ok(Math.abs(sim-cine)<1e-9)
+  g.state = 'pause'; g.byPortal = true; g.seen(); g.byPortal = false; g.seen()
+  assert.equal(g.state,'pause')
+})
+test('未學移動時，逆向不算，兩輪重播後才代走，代走不記學會', () => {
+  load()
+  const g = game(), M = g.mission = new MISSIONS[0](g)
+  M.step = 'come'; g.mates = [{p:{id:'frost'},pos:{x:0,z:10}}]
+  g.hud.asks = 'move'; let repeats = 0; g.hud.rehand = () => repeats++
+  g.input.mag = 1; g.input.my = -1
+  for (let i=0;i<110;i++) g.stuck(.05)
+  assert.ok(repeats); assert.equal(S.hands.move,undefined)
+  g.input.mag = 0
+  for (let i=0;i<1300;i++) g.stuck(.05)
+  assert.ok(repeats >= 3 && !g.guiding && g.coach.owes('move'))
+  for (let i=0;i<100;i++) g.stuck(.05)
+  assert.ok(g.guiding && !S.hands.move)
+  g.input.mag = 1; g.input.my = 1
+  for (let i=0;i<12;i++) g.stuck(.05)
+  assert.equal(S.hands.move,1)
+})
+test('對嚎連續搶拍不重設到永遠，等待代嚎不記學會', async () => {
+  const g = game(), { Beat } = await import('../src/game/beat.ts')
+  let auto = 0
+  g.hud.duel = g.hud.press = noop
+  const b = new Beat(g,.14,.32,e => { b.hit(e,2); auto++ })
+  for (let i=0;i<180;i++) { b.tick(.05); if (b.rt >= 0 && b.off > .4) b.hit(b.off,2) }
+  assert.ok(b.off < .14 && g.hud.asks==='howl'); assert.equal(auto,0)
+  for (let i=0;i<1600 && !auto;i++) b.tick(.05)
+  assert.equal(auto,1); assert.ok(!S.hands.duel)
+  g.coach.lent = 0; assert.equal(b.hit(.1,2),2); assert.equal(S.hands.duel,1)
+})
+test('第七章跳木頭與按鍵一致，背向木頭時先轉身', () => {
+  const g = game(), m = g.mission = trip(g,{type:'cub',story:7})
+  m.plan = [{ k:'leap',p:{x:0,z:0},yaw:0 }]; m.i = 0; m.step='leap'
+  m.hawk.update = m.bugs = noop; m.kids = [{n:0,st:'watch',eye:1}]
+  for(const [x,yaw,ask] of [[3.1,0,'move'],[2,Math.PI,'move'],[2,0,'pounce']]) {
+    g.player.pos.set(x,0,-2); g.input.mag = 1; g.player.wantYaw = yaw; m.tick(.05)
+    assert.equal(g.hud.asks,ask); assert.equal(m.act() === 'pounce',ask === 'pounce')
+  }
+})
+test('母熊警戒時持續推搖桿不算停步', () => {
+  const g = game(), m = g.mission = trip(g,{type:'sow'})
+  m.sow = {pos:{x:5,z:0},rig:{want:{}},look:noop}
+  for (const mag of [1,0]) {
+    m.mood='look'; m.mt=0; m.went=true; g.input.mag=mag
+    m.watchMe(.02); assert.equal(S.hands.stop || 0,1-mag)
+  }
+})
+test('巡守離樹三公尺仍指向樹，讀完才提示抓痕', () => {
+  const g=game(), m=g.mission=trip(g,{type:'patrol',mods:[]})
+  m.posts=[{x:3,z:0}]; m.go('walk'); m.tick(.05); assert.equal(g.hud.asks,'move')
+  g.player.pos.x=1; m.tick(.05); assert.equal(g.hud.asks,'scent')
+  g.scentT=1; for(let i=0;i<24;i++) m.tick(.05)
+  assert.equal(g.hud.asks,'pounce'); assert.equal(m.skill(),'claw')
+})
+test('延遲傷害在入口暫停時凍結，新排程留到下一步', () => {
+  const g=game(); let hits=0
+  g.after(.45,()=>{ hits++; g.after(0,()=>hits++) })
+  g.step = dt => g.tickTimers(dt); g.pace.tick=()=>.1; g.pace.watch=noop
+  for(let i=0;i<4;i++) g.frame(i*100)
+  g.background(true,true); g.frame(5000); assert.equal(hits,0)
+  g.background(false,true); g.tickTimers(.06); assert.equal(hits,1)
+  g.tickTimers(.01); assert.equal(hits,2)
+})
+test('地圖釘與投影重用且不殘留上一格的目標或顏色', () => {
+  const g=game(); g.goal={x:12,z:0}; g.mates=[{here:true,pos:{x:1,z:0},p:{color:'white'}}]
+  const a=g.pins(), first=a[0]; assert.deepEqual(a.map(p=>p.k),['mate','goal','me'])
+  g.mates=[]; g.goal=null; const b=g.pins()
+  assert.equal(a,b); assert.equal(first,b[0]); assert.equal(b.length,1); assert.equal(first.c,undefined)
+  const q=g.proj(0,0,-2,g.screen); assert.equal(q,g.screen); assert.equal(q.x,422)
+})
+test('玩法旁白、失敗與見聞錄短句最多八字', async () => {
+  const { BOOK }=await import('../src/game/clan.ts')
+  for (const b of BOOK) assert.ok(b.text.length<=8,b.text)
+  for (const file of ['missions','trips','spring','game']) {
+    const s=readFileSync(new URL('../src/game/'+file+'.ts',import.meta.url),'utf8')
+    for(const m of s.matchAll(/\.(?:say|fail|pop)\((['`])(.*?)\1/g)) {
+      const t=m[2].replace(/\$\{.*?\}/g,'小栗')
+      assert.ok(t.length<=8,t)
+    }
+  }
+})
+const { Den } = await import('../src/game/den.ts')
+const { Creature } = await import('../src/game/creature.ts')
+const { height, riverDist } = await import('../src/render/field.ts')
+const { U } = await import('../src/render/shared.ts')
+const { Input } = await import('../src/core/input.ts')
+const { HUD } = await import('../src/ui/hud.ts')
+const { ScentFX } = await import('../src/render/scentfx.ts')
+const { loadSpecies } = await import('../src/animal/species.ts')
+const { make, stat0, score } = await import('../src/game/daily.ts')
+const originalFetch = globalThis.fetch
+globalThis.fetch = async path => new Response(readFileSync(new URL('../public/'+path,import.meta.url)))
+try { await Promise.all(['wolf','pup'].map(loadSpecies)) } finally { globalThis.fetch = originalFetch }
+
+// 只用本機模型、記憶體 DOM 與 CPU，保留任務、輸入、教練、鏡頭、動物行為和物理。
+function element(dataset={}) {
+  const classes=new Set(), children=new Map()
+  return Object.assign(new EventTarget(), { dataset, children:[], style:{setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}},
+    classList:{add:(...a)=>a.forEach(k=>classes.add(k)),remove:(...a)=>a.forEach(k=>classes.delete(k)),
+      toggle:(k,v)=>v?classes.add(k):classes.delete(k),contains:k=>classes.has(k)},
+    querySelector(k){ if(!children.has(k)) children.set(k,element()); return children.get(k) },
+    querySelectorAll:()=>[],getAnimations:()=>[],setPointerCapture:noop,append:noop,setAttribute:noop,
+    getBoundingClientRect(){if(this.dataset.ord) return {x:76,y:262,width:56,height:56};return {x:(parseFloat(this.style.left)||104)-58,y:(parseFloat(this.style.top)||290)-58,width:116,height:116}}
+  })
+}
+function controls(g) {
+  const win=new EventTarget(), root=element(), canvas=element()
+  globalThis.addEventListener=win.addEventListener.bind(win)
+  document.addEventListener=globalThis.addEventListener
+  document.documentElement=element(); document.createElement=()=>element()
+  globalThis.getComputedStyle=()=>({getPropertyValue:()=>''})
+  const buttons=['pounce','scent','stalk','howl','cmd'].map((act,i)=>Object.assign(root.querySelector('.b'+(i+1)),{dataset:{act}}))
+  const orders=['flank','drive','follow','ambush'].map(ord=>Object.assign(root.querySelector('[data-ord='+ord+']'),{dataset:{ord}}))
+  root.querySelectorAll=k=>k==='[data-act]'||k==='.btns button'?buttons:k==='[data-ord]'?orders:[]
+  g.hud=new HUD(root); g.input=new Input(root,canvas)
+  const send=(target,type,x=104,y=290,id=1)=>target.dispatchEvent(Object.assign(new Event('pointer'+type),{pointerId:id,pointerType:'touch',clientX:x,clientY:y,buttons:type==='up'?0:1}))
+  return {win,root,canvas,buttons,orders,send}
+}
+function fieldGame(resume=false) {
+  const g=game(resume), scene=new THREE.Scene()
+  g.touch=controls(g)
+  g.den=new Den(g); g.need=g.dark=g.light=noop
+  g.sound.howl=g.sound.mood=g.sound.loop=g.sound.step=noop
+  g.hud.later=noop
+  g.wild={clear:noop,update:noop,marks:noop,prey:()=>[]}
+  Object.assign(g.stage,{scene,sky:{set:noop,cur:{storm:0,moon:0,fog:0}},snow:{amount:{}},
+    terrain:{uIce:{uHoles:{},uCrack:{value:new THREE.Vector4()}}},spring:{season:(...v)=>U.uThaw.value.set(...v),flow:noop,hawk:{flush:noop},bugs:{flush:noop}},
+    forest:{avoid:()=>0,collide:()=>false,shelter:()=>0,trees:[],rocks:[]},trail:{update:noop,clear:noop,stamp:noop},
+    puffs:{burst:noop,emit:noop,splash:noop},scent:new ScentFX(scene)})
+  Object.assign(g.env,{stage:g.stage,ground:height,iceAt:()=>false,sound:g.sound,raft:()=>false,after:g.after.bind(g)})
+  g.player=new Creature(g.env,'wolf','alpha',1.06)
+  globalThis.requestAnimationFrame=noop
+  return g
+}
+function elk() {
+  const g=fieldGame(), m=g.mission=trip(g,make('free','elk',7)), q={x:0,z:16}
+  const deer={weak:true,known:1,pos:q,sta:1,yaw:0,hits:0,alive:true,a:{fur:{u:{uMark:{}}}}}
+  g.herd={members:[deer],center:q,state:'flee'}; g.team(['frost'],0,0,0)
+  m.step='plan'; m.tick(.05); g.stuck(.05)
+  return {g,m,deer}
+}
+test('R9-7 浮冰親跳落水或代跳不記，確實落在冰上才算一次',()=>{
+  for(const mode of ['water','edge','auto','ice']){
+    const g=fieldGame(), m=g.mission=trip(g,make('free','floe',8)), p=g.player
+    U.uThaw.value.set(.64,1,.45); g.float(m.F); p.place(riverX(0),0,0)
+    const f={x:p.pos.x,z:4,y:.2,r:2,k:1,vx:0,vz:0,tx:0,tz:0,load:0,dip:0}
+    m.F.list=[f]; m.F.update=m.F.draw=m.bugs=noop
+    m.step='chase'; m.lost={p:{pos:{x:p.pos.x,z:30}}}; m.raft={...f,u:0}
+    if(mode==='auto') g.act1('pounce'); else g.input.pressed.add('pounce')
+    const dt=mode==='edge' ? .025 : .05
+    g.step(dt); assert.ok(p.airborne)
+    if(mode==='edge') {
+      for(let i=1;i<18;i++) g.step(dt)
+      assert.ok(p.flight>0 && !S.hands.floe,'還有一格才真正著地')
+    }
+    if(mode==='water'||mode==='edge') m.F.list=[]
+    for(let i=0;i<14;i++) g.step(dt)
+    assert.equal(p.swim,mode==='water'||mode==='edge'); assert.equal(S.hands.floe||0,mode==='ice'?1:0,mode)
+    m.F.list.push({...f,z:p.pos.z+3}); p.leap(0,3)
+    for(let i=0;i<14;i++) g.step(.05)
+    assert.equal(S.hands.floe||0,mode==='ice'?1:0,'不沿用前次起跳')
+  }
+})
+test('R9-1 代包抄後馬上親自驅趕，該次命令有效',()=>{
+  const {g,m}=elk()
+  g.coach.wait(76,'flank'); g.act1('flank'); g.control(.05); m.tick(.05)
+  assert.equal(m.step,'drive'); assert.ok(!S.hands.flank)
+  m.tick(.05); g.stuck(.05); assert.equal(g.hud.asks,'drive')
+  g.input.order='drive'; g.control(.05); m.tick(.05)
+  assert.equal(g.lastOrder,'drive'); assert.equal(S.hands.drive,1)
+})
+test('R9-2 追兔仍潛行時照手勢操作能加速',()=>{
+  const g=fieldGame(), m=g.mission=trip(g,make('free','hare',7))
+  m.hares=[{pos:{x:0,z:14},state:'run',think:noop}]; m.step='chase'; g.stalk=true
+  m.tick(.05); g.stuck(.05)
+  const hand=g.hud.cache.hand
+  assert.ok(['dash','stalk'].includes(hand),hand)
+  if(hand==='stalk') g.input.pressed.add(hand)
+  g.input.mag=hand==='dash'?1.25:.88; g.input.my=1; g.control(.05)
+  assert.ok(!g.stalk && g.player.wantSpeed>5)
+})
+test('R9-3 木頭前 4.2 公尺，20 FPS 起跳跨過落地那一步也算',()=>{
+  const g=fieldGame(), m=g.mission=trip(g,{type:'cub',story:7})
+  g.env.ground=()=>0; g.player.place(-60,-4.2,0)
+  m.plan=[{k:'leap',p:{x:-60,z:0},yaw:0}]; m.step='leap'; m.bugs=noop
+  m.kids=[{n:0,eye:1,st:'watch'}]; m.tick(.05)
+  assert.equal(g.hud.asks,'pounce'); m.onAct()
+  for(let i=0;i<11;i++){m.tick(.05);g.player.update(.05)}
+  assert.ok(g.player.pos.z>.1); assert.equal(m.kids[0].n,1); assert.equal(S.hands.leap,1)
+})
+test('R9-4 嚎叫與撲擊打掉方陣，兩個檢查點都能讀回',()=>{
+  const g=fieldGame(), m=g.mission=trip(g,make('free','musk',7)), q={x:0,z:2}, gap={act:'charge',pos:q}
+  g.impact=noop; m.step='ring'; m.ring={state:'ring',c:q,gap,gapAt:()=>q,walls:[],integrity:.68,think:noop}
+  S.run={T:m.T,cp:0,stat:stat0(),party:[],prep:''}; save()
+  m.onHowl(1); m.tick(.05); load(); assert.equal(S.run.cp,1)
+  for(let i=0;i<2;i++){m.struck(gap,0,true);m.tick(.05)}
+  load(); assert.equal(S.run.cp,2); assert.equal(S.run.stat.nice,2)
+})
+async function startRelay(g) {
+  S.den=S.done=true; S.m=10; S.best.cub=314; save(); load()
+  let started
+  const run=g.trip.bind(g)
+  g.trip=(...args)=>started=run(...args)
+  g.den.home()
+  assert.match(g.hud.root.querySelector('.panel').innerHTML,/data-go="story".*春日尋蹤.*4:30/)
+  g.den.story(); await started
+  assert.equal(g.mission.T.story,11)
+}
+test('R9-5 尋蹤只算出門的一隻，原隊伍保留',async()=>{
+  const g=fieldGame()
+  Object.assign(S.pack[3],{stage:1,gift:'keen'}); S.party=['frost','chestnut','iron']
+  await startRelay(g); load()
+  assert.deepEqual(S.run.party,['frost']); assert.ok(!g.keen)
+  g.den.results(S.run.T,stat0());load()
+  assert.deepEqual(S.party,['frost','chestnut','iron']); assert.deepEqual(S.pack.slice(0,4).map(m=>m.trips),[1,0,0,0])
+  assert.equal(S.pack[3].grow,S.meat)
+})
+test('舊版尋蹤結尾檢查點只算第一隻同伴，結算後重讀不重發',async()=>{
+  const g=fieldGame()
+  S.party=['frost','fir','iron']; await startRelay(g)
+  S.run.party=S.party.slice();g.clinch()
+  const end=fieldGame(true);end.den.enter=noop
+  await end.trip(S.run.T,S.run.cp,S.run.stat)
+  load();assert.equal(S.run,null);assert.equal(S.meat,8)
+  assert.deepEqual(S.pack.slice(0,3).map(m=>m.trips),[1,0,0])
+  fieldGame(true);assert.equal(S.run,null);assert.equal(S.meat,8)
+})
+test('R9-6 尋蹤再一次走自選獎勵，首通仍有八份',async()=>{
+  const g=fieldGame(); await startRelay(g)
+  const panel=element(); g.hud.panel=()=>panel
+  g.den.results(S.run.T,stat0()); load(); assert.equal(S.meat,8)
+  let again; g.trip=T=>again=T
+  panel.querySelector('[data-k=re]').dispatchEvent(new Event('click'))
+  assert.equal(trip(g,again).constructor.name,'Relay')
+  const season=U.uThaw.value.toArray()
+  await Game.prototype.trip.call(g,again)
+  assert.deepEqual(U.uThaw.value.toArray(),season)
+  g.den.results(again,stat0()); load(); assert.equal(S.meat,12)
+})
+
+let forest
+async function relayWorld(resume=false) {
+  const g=fieldGame(resume)
+  if(!forest) { forest=new Forest(new THREE.Scene()); await forest.scatter(); forest.makeRocks() }
+  g.stage.forest=forest
+  g.mapT=1e9 // 無畫布，不畫小地圖
+  if (!resume) await startRelay(g)
+  return g
+}
+function frame(g,dt=.05){
+  g.step(dt); g.camera(dt); g.stage.cam.updateMatrixWorld()
+  g.ui()
+}
+// 只看顯示中的手勢與箭頭。手勢出現一秒後才動手，沒有新指示就繼續推。
+function slowPlayer({root,buttons,canvas,send},seed) {
+  const h=root.querySelector('.hand')
+  let stick=false, sniff=false, next='', due=0, x=0, y=0, mistakes=0, walks=0
+  const tap=b=>{send(b,'down',700,300,2);send(b,'up',700,300,2)}
+  return {
+    get mistakes(){return mistakes},
+    tick(t){
+      const show=/\bon h-(\w+)/.exec(h.className)?.[1]||''
+      if(!next && show) {
+        next=show; due=t+1
+        x=Number(h.style['--ux']); y=Number(h.style['--uy'])
+      }
+      if(!next || t+1e-7<due) return
+      const k=next; next=''
+      if(sniff) { send(buttons[1],'up',700,300,2); sniff=false }
+      if(k==='move'||k==='soft'||k==='dash'){
+        if(!stick) { send(canvas,'down'); stick=true }
+        const wrong=++walks===2+seed%4
+        if(wrong) mistakes++
+        const d=(wrong?-1:1)*(k==='soft'?24:k==='dash'?78:46)
+        send(canvas,'move',104+d*x,290+d*y)
+      } else {
+        if(stick) { send(canvas,'up'); stick=false }
+        if(k==='scent'){send(buttons[1],'down',700,300,2);sniff=true}
+        else if(k==='howl') tap(buttons[3])
+        else if(k==='pounce') tap(buttons[0])
+      }
+    }
+  }
+}
+function playUntil(g,seed,done,limit=600) {
+  const player=slowPlayer(g.touch,seed), dt=1/[20,25,30,40,50][seed%5]
+  for(let i=0;i<limit/dt;i++){
+    player.tick(i*dt); frame(g,dt)
+    assert.ok(!g.coach.lending && !g.guiding,'不能靠代做過關')
+    if(done()) return player
+  }
+  assert.fail([g.mission.step,g.mission.feat,g.hud.cache.hand,g.player.pos.toArray(),g.goal?.x,g.goal?.z].join(' / '))
+}
+for(let seed=0;seed<10;seed++) test('慢一秒尋蹤 '+(seed+1),async t=>{
+  const g=await relayWorld(), m=g.mission
+  const player=playUntil(g,seed,()=>g.state==='end')
+  assert.ok(player.mistakes>0)
+  assert.equal(m.feat,3);assert.equal(S.hands.deliver,3);assert.equal(S.hands.carry,3)
+  assert.equal(m.stat.howl,3); assert.ok(g.pups.every(p=>p.saved))
+  load(); assert.equal(S.m,11); assert.equal(S.run,null); assert.equal(S.best.cub,314)
+  assert.ok(S.best.relay>0)
+  t.diagnostic('三趟 '+m.stat.t.toFixed(1)+' 秒，故意走錯 '+player.mistakes+' 次')
+})
+
+test('尋蹤手動叼取與錯放、檢查點實讀、第二隻續玩及代放不記學會',async()=>{
+  const g=await relayWorld(),m=g.mission
+  playUntil(g,1,()=>!!g.carrying)
+  const {buttons,send}=g.touch,b=buttons[0]
+  assert.ok(!g.stage.scent.trails.some(t=>t.kind==='pup'),'叼起後收掉原路線')
+  assert.equal(g.hud.cache.act,'drop');assert.ok(!b.classList.contains('alt'))
+  send(b,'down');send(b,'up');frame(g)
+  assert.equal(m.step,'find');assert.equal(m.stat.miss,1);assert.equal(m.feat,0)
+  assert.equal(g.hud.cache.hand,'pounce');assert.equal(g.hud.cache.act,'carry')
+  g.howl()
+  const last=g.stage.scent.trails.find(t=>t.kind==='pup').pts.at(-1), dropped=g.pups[0].pos
+  assert.ok(Math.hypot(last.x-dropped.x,last.z-dropped.z)<5)
+  playUntil(g,2,()=>m.act()==='drop')
+  assert.ok(b.classList.contains('alt'));assert.equal(g.hud.cache.act,'drop')
+  send(g.touch.canvas,'up')
+  let flashes=0;const rehand=g.hud.rehand.bind(g.hud);g.hud.rehand=()=>{flashes++;rehand()}
+  for(let i=0;i<1450;i++) frame(g)
+  assert.equal(m.feat,0);assert.ok(flashes>=2)
+  for(let i=0;i<100 && !m.feat;i++) frame(g)
+  assert.equal(m.feat,1);assert.equal(S.hands.deliver,undefined)
+  assert.ok(!g.stage.scent.trails.some(t=>t.kind==='pup'))
+  S.run=null
+  const resumed=await relayWorld(true); assert.equal(S.run.cp,1)
+  let started;const run=resumed.trip.bind(resumed);resumed.trip=(...args)=>started=run(...args)
+  resumed.den.home();resumed.hud.root.querySelector('.panel').querySelector('[data-k=cont]').dispatchEvent(new Event('click'))
+  await started
+  assert.ok(resumed.pups[0].saved);assert.equal(resumed.mission.feat,1)
+  assert.equal(resumed.mission.stat.miss,1);assert.equal(resumed.mission.step,'call')
+  playUntil(resumed,2,()=>resumed.inCine)
+  load();assert.equal(S.run.cp,99);assert.equal(S.hands.deliver,2)
+  const finish=await relayWorld(true);finish.den.enter=noop
+  await finish.trip(S.run.T,S.run.cp,S.run.stat)
+  load();assert.equal(S.m,11);assert.equal(S.run,null);assert.ok(S.best.relay>0);assert.equal(S.best.cub,314)
+})
+test('尋蹤任務足跡、舊氣味、半大隊員、現場嗅聞與獨立重玩',async()=>{
+  const g=fieldGame(),prints=[]
+  S.pack.push({...S.pack[3],id:'third',name:'雪'});S.pack.slice(3).forEach(m=>m.stage=1)
+  S.party=['chestnut','fir','iron']
+  g.stage.trail.stamp=(...a)=>prints.push(a);await startRelay(g)
+  const m=g.mission,fx=g.stage.scent
+  assert.ok(g.pups.every(p=>p.name!==g.mates[0].p.name));assert.equal(g.pups.length,3)
+  g.howl(); assert.ok(prints.length>60)
+  const trail=fx.trails.find(t=>t.kind==='pup'), k=m.kids[0]
+  U.uScent.value=1;fx.update(500,new THREE.Vector3(k.at.x,0,k.at.z))
+  assert.ok(fx.slots.some(s=>s.own===trail && s.n>10))
+  m.onHowl();assert.equal(fx.trails.filter(t=>t.kind==='pup').length,1)
+  g.input.scent=true
+  for(let i=0;i<20;i++){g.control(.05);m.tick(.05)}
+  g.input.scent=false;g.player.place(k.at.x,k.at.z,0)
+  for(let i=0;i<12;i++){g.control(.05);m.tick(.05)}
+  assert.equal(m.step,'trail')
+  g.input.scent=true
+  for(let i=0;i<7;i++){g.control(.05);m.tick(.05)}
+  assert.equal(m.step,'trail');g.player.pos.x+=10;m.tick(.05);g.player.pos.x-=10
+  for(let i=0;i<7;i++)m.tick(.05)
+  assert.equal(m.step,'trail');m.tick(.05);assert.equal(m.step,'find')
+  assert.equal(score(m.T,{...stat0(),miss:1}).bits,3);assert.equal(score(m.T,{...stat0(),t:271}).bits,5)
+  g.den.results(m.T,stat0());g.den.wild()
+  const panel=g.hud.root.querySelector('.panel')
+  assert.match(panel.innerHTML,new RegExp('春日尋蹤</b><em>'+S.best.relay+'</em>'))
+  let replay;g.trip=T=>replay=T;panel.querySelector('[data-k=relay]').dispatchEvent(new Event('click'))
+  assert.equal(replay.story,undefined);assert.equal(trip(g,replay).constructor.name,'Relay')
+})
+test('麝牛正面關閉時不催撲，開口、對準、夠近才亮',()=>{
+  const g=fieldGame(),m=g.mission=trip(g,make('free','musk',5)), pos={x:0,z:3}
+  const bull={pos,alive:true,act:'charge'}
+  m.step='ring';m.ring={state:'ring',c:pos,integrity:1,all:[bull],gap:null,gapAt(){return this.gap?.pos},think:noop}
+  g.howlCd=4;g.coax=2;g.coach.last='pounce'
+  m.tick(.05);assert.notEqual(g.coach.tick(.05),'pounce');assert.equal(g.ripe(),false)
+  m.ring.gap=bull;m.tick(.05);assert.equal(g.hud.asks,'pounce');assert.equal(g.ripe(),true)
+  g.player.rig.yaw=Math.PI;m.tick(.05);assert.equal(g.ripe(),false)
+})
+test('巡守抓痕連按不前撲，離樹時不完成',()=>{
+  const g=fieldGame(),m=g.mission=trip(g,make('free','patrol',3))
+  m.posts=[{x:0,z:1}];m.go('walk');m.read=1
+  for(let i=0;i<2;i++){g.input.pressed.add('pounce');g.control(.05);m.tick(.05)}
+  assert.equal(g.pounced,0);assert.equal(g.sta,1)
+  g.player.pos.z=6;for(let i=0;i<31;i++)m.tick(.05)
+  assert.equal(m.n,0);assert.ok(!S.hands.claw)
+})
+test('母熊進食移動不倒數停步，回家後可再走一步、警戒時放手',()=>{
+  const g=fieldGame(),m=g.mission=trip(g,make('free','sow',9))
+  m.sow={pos:{x:20,z:0},rig:{want:{}},look:noop};m.play=m.bugs=noop
+  m.q={p:{}};g.carrying=m.q.p;m.step='back';m.from={x:20,z:0};m.mt=50
+  for(let i=0;i<450;i++){m.tick(.05);g.stuck(.05)}
+  assert.ok(!g.coach.due.stop);m.from.x=2;m.tick(.05);assert.equal(g.hud.asks,'move')
+  g.input.mag=1
+  for(let i=0;i<12;i++)m.tick(.05)
+  assert.equal(g.hud.asks,'stop');g.input.mag=0
+  let home=false;m.home=()=>home=true
+  for(let i=0;i<80&&!home;i++)m.tick(.05)
+  assert.ok(home && S.hands.stop)
+})
+
+test('第一章會合先存檔，選路另排，計時只記第一次', () => {
+  const g=game(), m=g.mission=new MISSIONS[0](g), events=[]
+  g.mates=[{p:{id:'frost'},pos:g.player.pos,go:()=>2}]
+  S.hands.move=1; m.go('come')
+  g.checkpoint=n=>events.push(n); m.road=id=>events.push(id); m.meet=()=>events.push('meet')
+  m.tick(.05); g.tickTimers(.1)
+  assert.deepEqual(events,[1,'meet'])
+  g.tickTimers(.06); assert.deepEqual(events,[1,'meet','fir'])
+  g.timed('road',noop); assert.equal(performance.getEntriesByName('wolf:road').length,1)
+})
+test('一般撲擊不會解鎖缺口、搶回幼狼或雪兔，撲空不算', () => {
+  const g=game()
+  S.hands.pounce=1
+  for(const [type,step,k] of [['musk','ring','gap'],['stand','thief','snatch'],['hare','chase','hare']]){
+    const m=g.mission=trip(g,{type})
+    m.step=step; m.thief={}
+    assert.equal(m.skill(),k); assert.ok(g.coach.owes(k))
+  }
+  g.mission.struck({pos:{x:8,z:0},dodge:noop},0,true)
+  assert.equal(S.hands.hare,undefined); assert.equal(S.hands.pounce,1)
+})
+test('麝牛缺口第一次不能全交給同伴，正確撲進去才算', () => {
+  const g=game(), m=g.mission=trip(g,{type:'musk'})
+  g.hud.bear=noop; g.impact=noop; g.player.yaw=0
+  m.step='ring'
+  const q={x:0,z:2}, gap={act:'charge',pos:q}
+  m.ring={state:'ring',c:q,gap,gapAt:()=>q,walls:[gap],integrity:0,think(){assert.ok(this.integrity>0)}}
+  m.tick(.05); assert.equal(g.hud.asks,'pounce')
+  m.struck(gap,0,true); assert.equal(S.hands.gap,1); assert.equal(m.ring.integrity,0)
+})
+test('老鹿已知仍需潛行、包抄、驅趕，掙脫後能再追',()=>{
+  const {g,m,deer}=elk();let won=false;m.down=()=>won=true
+  m.go('observe');deer.hits=3;m.tick(.05);assert.equal(m.step,'observe')
+  g.input.pressed.add('stalk')
+  for(let i=0;i<14;i++){g.control(.05);m.tick(.05);g.stuck(.05)}
+  assert.equal(m.step,'plan');assert.ok(S.hands.stalk)
+  for(const o of ['drive','flank','drive']){
+    g.input.order=o;g.control(.05);m.tick(.05);g.stuck(.05)
+    assert.equal(won,!!S.hands.flank && o==='drive')
+  }
+  assert.ok(won);deer.hits=0;m.step='bay';m.tick(.05);assert.equal(m.step,'drive')
+})
+test('老鷹飛越時安靜等待，代趴不算學會，親自躲過才算', () => {
+  const g=game(), m=g.mission=trip(g,{type:'cub',story:7})
+  m.plan=[{k:'hide',p:{x:0,z:0},yaw:0}]; m.step='hide'; g.stalk=true; g.player.rig.want.crouch=1
+  m.hawk.st='pass'; m.hawk.over=true; m.danger=6; g.hud.cue=noop
+  g.coach.lend(); m.watchSky(.05); assert.equal(S.hands.hide,undefined)
+  for(let i=0;i<500;i++) g.stuck(.05)
+  assert.equal(g.helpT,0); assert.equal(g.coach.shown,''); assert.equal(g.input.pressed.size,0)
+  g.stalk=false; m.watchSky(.05); g.stalk=true; m.danger=6; m.watchSky(.05)
+  assert.equal(S.hands.hide,1)
+})
+test('實際 CSS、HUD 佈局與手勢避開搖桿、按鍵、安全區及其他標記',async()=>{
+  const {VIEW}=await import('../src/render/shared.ts')
+  const css=postcss.parse(readFileSync(new URL('../src/ui/style.css',import.meta.url),'utf8'))
+  const size=[innerWidth,innerHeight]
+  try {
+    for(const [w,h,sl,sr,sb] of [[480,320,0,0,0],[522,320,0,0,0],[480,320,28,28,12],[568,320,40,10,16],[667,375,0,0,0],[740,360,30,30,10],[915,412,42,0,16]]){
+      VIEW.w=globalThis.innerWidth=w;VIEW.h=globalThis.innerHeight=h
+      const g=fieldGame(),hud=g.hud,{root,buttons,orders}=g.touch
+      Object.assign(hud,{sl,sr,sb});hud.layoutControls()
+      const vars={'--sl':sl,'--sr':sr,'--sb':sb,'--st':0}
+      // 只解析本遊戲按區用到的 px、百分比和安全區，按鍵及輪盤位置取自 CSS 與實際 inline style。
+      function style(selector,el=root.querySelector(selector)){
+        const props={}
+        css.walkRules(rule=>{
+          if(!rule.selectors.includes(selector))return
+          if(rule.parent.type==='atrule'){
+            const [,axis,max]=rule.parent.params.match(/max-(width|height):(\d+)px/)||[]
+            if((axis==='height'?h:w)>Number(max))return
+          }
+          rule.walkDecls(d=>props[d.prop]=d.value)
+        })
+        return k=>{
+          const v=el.style[k]||props[k]
+          if(!v)return 0
+          const expr=v.replace(/var\((--\w+)\)/g,(_,n)=>vars[n]).replace('100%',h)
+          return [...expr.matchAll(/([+-]?)\s*(\d+)/g)].reduce((a,[,s,n])=>a+(s==='-'?-1:1)*Number(n),0)
+        }
+      }
+      if(h<=360){
+        g.settings(noop)
+        const options=root.querySelector('.panel').innerHTML.match(/<button data-t="[^"]+"/g)
+        assert.equal(options.length,4);assert.ok(options.at(-1).includes('"high"'))
+        let spans=false
+        css.walkRules('.sets .set:has([data-t])',rule=>{
+          if(rule.parent.params==='(max-height:360px)')rule.walkDecls('grid-column',d=>spans=d.value==='1/-1')
+        })
+        assert.ok(spans);assert.ok(w-sl-sr-48>=options.length*style('#ui button')('min-width')+2)
+      }
+      const base=style('.btns'),wheel=style('.wheel'),stick=style('.stick')
+      const rect=(left,top,width,height)=>({x:left,y:top,left,top,width,height,right:left+width,bottom:top+height})
+      const boxes=buttons.map((el,i)=>{
+        const c=style('.b'+(i+1),el),r=rect(w-base('right')-c('right')-c('width'),h-base('bottom')-c('bottom')-c('height'),c('width'),c('height'))
+        el.getBoundingClientRect=()=>r
+        return r
+      })
+      for(const el of orders){
+        const c=style('.wheel div',el),x=w-base('right')-wheel('right')+c('left'),y=h-base('bottom')-wheel('bottom')+c('top')
+        const r=rect(x+c('margin'),y+c('margin'),c('width'),c('height'));boxes.push(r)
+        el.getBoundingClientRect=()=>r
+        hud.coax(el.dataset.ord)
+        const hand=root.querySelector('.hand').style
+        assert.equal(parseFloat(hand.left)+parseFloat(hand['--gx']),x)
+        assert.equal(parseFloat(hand.top)+parseFloat(hand['--gy']),y)
+      }
+      const tr=style('.tr'),map=style('.mm'),pause=style('.pz')
+      boxes.push(rect(w-tr('right')-pause('width'),tr('top'),pause('width'),pause('height')))
+      boxes.push(rect(w-tr('right')-pause('width')-tr('gap')-map('width'),tr('top'),map('width'),map('height')))
+      for(const [i,b] of boxes.entries()){
+        assert.ok(b.width>=56 && b.height>=56 && b.left>=w*.45 && b.right<=w-sr && b.top>=0 && b.bottom<=h-sb,w+' #'+i+' '+JSON.stringify(b))
+        assert.ok(b.left>=stick('left')+stick('width')/2)
+        for(const c of boxes.slice(i+1))assert.ok(b.right<=c.left||c.right<=b.left||b.bottom<=c.top||c.bottom<=b.top,w+' #'+i+' '+JSON.stringify([b,c]))
+      }
+      const topButtons=['.pz','.mm'].map((k,i)=>Object.assign(root.querySelector(k),{getBoundingClientRect:()=>boxes[i+9]}))
+      const all=root.querySelectorAll
+      root.querySelectorAll=k=>k==='.tr button,.btns button,[data-ord]'?[...topButtons,...buttons,...orders]:all(k)
+      hud.marker(w-52,h-70,true,1.1)
+      hud.label(0,w-80,h-60,'@cold');hud.label(1,w-85,h-58,'@cold')
+      const [a,b,c]=hud.spots
+      assert.ok(Math.hypot(b.x-c.x,b.y-c.y)>=48)
+      assert.ok(Math.hypot(a.x-c.x,a.y-c.y)>=52)
+      for(const p of [a,b,c])for(const box of boxes)assert.ok(p.x+p.r<=box.left||p.x-p.r>=box.right||p.y+p.r<=box.top||p.y-p.r>=box.bottom)
+      assert.equal(hud.mk.style['--a'],'1.1rad')
+    }
+  } finally { [VIEW.w,VIEW.h]=size;[globalThis.innerWidth,globalThis.innerHeight]=size }
+})
+
+function portal(g){
+  globalThis.parent={}; location.origin='https://portal.test'
+  g.listenPortal()
+  return (paused,origin=location.origin)=>g.touch.win.dispatchEvent(Object.assign(new Event('message'),{source:parent,origin,data:{type:'portal-pause',paused}}))
+}
+test('長按經過入口訊息、HUD.hold 和恢復後放手，舊手指無效',async()=>{
+  const g=fieldGame(), {root,win,send}=g.touch, pause=portal(g), b=element()
+  root.closest=k=>k==='[data-hold]'?b:null
+  let count=0;b.addEventListener('held',()=>count++)
+  send(root,'down');assert.ok(b.classList.contains('on'))
+  pause(true,'https://wrong.test');assert.ok(!g.hidden)
+  pause(true);assert.ok(g.hidden);assert.ok(!b.classList.contains('on'))
+  await new Promise(r=>setTimeout(r,620));pause(false);send(win,'up');assert.equal(count,0)
+  send(root,'down');await new Promise(r=>setTimeout(r,620));send(win,'up');assert.equal(count,1)
+})
+test('群令點選、拖曳、滑離、錯指、過場與入口暫停取消',()=>{
+  const g=fieldGame(), {root,buttons,orders,send}=g.touch, cmd=buttons[4], flank=orders[0], I=g.input, pause=portal(g)
+  send(cmd,'down');send(cmd,'up');assert.ok(root.classList.contains('cmdopen'))
+  send(flank,'up');assert.equal(I.takeOrder(),null)
+  send(flank,'down');send(flank,'up',104,290,2);assert.equal(I.takeOrder(),null)
+  send(flank,'up');assert.equal(I.takeOrder(),'flank');assert.ok(!root.classList.contains('cmdopen'))
+  send(cmd,'down');send(cmd,'up',104,226);assert.equal(I.takeOrder(),'drive')
+  send(cmd,'down');send(cmd,'cancel',104,226);assert.equal(I.takeOrder(),null)
+  g.hud.coax('flank')
+  for(const cancel of [()=>I.calm(),()=>I.reset(),()=>send(flank,'cancel'),()=>send(flank,'up',180,290),()=>{pause(true);pause(false)}]){
+    send(flank,'down');cancel();send(flank,'up');assert.equal(I.takeOrder(),null)
+  }
+  send(flank,'down');send(flank,'up');assert.equal(I.takeOrder(),'flank')
+})
+test('搖桿放開、取消、重設與接回時，未學會的手指跟著移動',()=>{
+  const g=fieldGame(), {root,canvas,send}=g.touch
+  g.mission=trip(g,make('free','cub',7));g.hud.hand('move',true)
+  const left=()=>{g.hud.coax(g.coach.tick(.05,null));return root.querySelector('.hand').style.left}
+  assert.equal(left(),'104px')
+  for(const end of ['up','cancel']){
+    send(canvas,'down',165,215);assert.equal(left(),'165px')
+    g.input.reset();assert.equal(left(),'104px');g.input.back();assert.equal(left(),'165px')
+    send(canvas,end);assert.equal(left(),'104px')
+  }
+})
+test('正式 dist 從實際入口跳關後，寫入、清除只動測試檔，uncap 不限格數',async()=>{
+  const {readdirSync}=await import('node:fs'), dir=new URL('../dist/assets/',import.meta.url)
+  const files=readdirSync(dir), real='wolf-winter.v2', oldStorage=globalThis.localStorage
+  const store=new Map()
+  globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}
+  location.search='?uncap=1';location.reload=noop
+  Object.assign(document,{createElement:()=>Object.assign(element(),{relList:{supports:()=>true}}),
+    getElementById:()=>element(),querySelector:()=>null,getElementsByTagName:()=>[],head:{appendChild:noop}})
+  try {
+    const {Game:Built}=await import(new URL(files.find(f=>/^game-.*\.js$/.test(f)),dir))
+    const saves=await Promise.all(files.filter(f=>/^save-.*\.js$/.test(f)).map(f=>import(new URL(f,dir))))
+    const data=saves.find(s=>s.saveKey)
+    data.S.m=4; data.save()
+    const before=store.get(real), rev=store.get(real+'.rev')
+    assert.equal(JSON.parse(before).m,4)
+    // 只代替需要畫布／WebGL 的開機，正式 main、getter、jump、checkpoint、wipe 照走。
+    const denParts=await Promise.all(files.filter(f=>/^den-.*\.js$/.test(f)).map(f=>import(new URL(f,dir))))
+    const BuiltDen=denParts.flatMap(p=>Object.values(p)).find(c=>c?.prototype?.story)
+    Built.prototype.boot=async function(){this.raw=false;this.noRender=true;controls(this);this.den=new BuiltDen(this)}
+    const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')
+    const entry=html.match(/<script type="module"[^>]*src="([^"]+)"/)[1]
+    await import(new URL(entry,new URL('../dist/',import.meta.url)))
+    for(let i=0;i<100 && !Object.hasOwn(window,'__game');i++) await new Promise(r=>setTimeout(r,5))
+    assert.equal(data.saveKey(),real)
+    const G=window.__game
+    assert.equal(G.key(),'wolf-winter.lab')
+    assert.equal(G.g.pace.free,true); G.g.pace.tick(100); assert.ok(G.g.pace.tick(101)>0)
+    for(const f of [G.until,G.untilTrip,G.g.enterDen,G.g.den.story,G.g.input.reset]) assert.equal(typeof f,'function')
+    await G.jump(0,99); assert.equal(G.g.state,'choose')
+    G.g.checkpoint(2,9); G.S.den=true; G.save()
+    assert.equal(JSON.parse(store.get(G.key())).m,9)
+    G.wipe(); assert.equal(store.has(G.key()),false)
+    assert.equal(store.get(real),before); assert.equal(store.get(real+'.rev'),rev)
+  } finally { globalThis.localStorage=oldStorage;location.search='';delete window.__game }
+})
+
+test('遇險頭像沒變時不改 DOM，換場不留舊頭像', async () => {
+  const {HUD}=await import('../src/ui/hud.ts')
+  let updates=0, html
+  const h=Object.assign(Object.create(HUD.prototype),{shownMates:[],sos:{},q:()=>({set innerHTML(v){updates++;html=v}})})
+  const p={name:'細雪',color:'#fff',sta:1,hurt:true,here:true}
+  for(let i=0;i<120;i++) h.pack([p])
+  assert.equal(updates,1); assert.ok(html.includes('hurtm'))
+  p.sta=.4; h.pack([p]); assert.equal(updates,2)
+  h.calm(); assert.equal(updates,3); assert.equal(html,'')
+})
+test('R9-8 擋風要頭狼親自靠近，幼狼自己走近、同伴或樹林遮蔽不算',async()=>{
+  const {Pup}=await import('../src/game/young.ts')
+  for(const mode of ['away','mate','trees','pup','approach']){
+    const g=fieldGame(), m=g.mission=new MISSIONS[2](g)
+    g.gust=1; g.player.place(-60,0,0); m.go('walk')
+    const pup=new Pup(g.env,'栗','pup',.6); g.pups=[pup]; pup.place(-60,3,0)
+    const adults=[g.player], mind={leader:g.player,adults,gust:1,crumbs:[],slot:0,calm:false}
+    pup.think(.05,mind); assert.ok(!pup.safe)
+    g.input.mag=.65; g.input.my=mode==='away'?-1:1
+    m.tick(.05); g.stuck(.05); assert.equal(g.coach.key,'shield')
+    if(mode==='away') g.player.pos.z=-.2
+    if(mode==='mate') adults.push({pos:pup.pos})
+    if(mode==='trees') g.stage.forest.shelter=()=>1
+    if(mode==='pup'||mode==='away') pup.pos.z=2.2
+    if(mode==='approach') {
+      const {canvas,send}=g.touch
+      send(canvas,'down');send(canvas,'move',104,250)
+      for(let i=0;i<9;i++){g.control(.05);g.player.update(.05)}
+      assert.ok(g.player.pos.z>.4)
+    }
+    pup.think(.05,mind); assert.ok(pup.safe); m.tick(.05)
+    assert.equal(S.hands.shield||0,mode==='approach'?1:0,mode)
+  }
+})
+test('巡守打鬥指向最近敵狼，背對時先轉向，非戰鬥時清空目標', () => {
+  const g=game(), m=g.mission=trip(g,{type:'patrol',mods:[]})
+  const r={pos:{x:3,z:0},think:noop}
+  g.rivals=[{pos:{x:8,z:0},think:noop},r]; g.hud.bear=noop
+  m.go('fight'); g.player.yaw=-Math.PI/2; m.tick(.05)
+  assert.equal(m.lead(),r.pos); assert.equal(g.hud.asks,'move')
+  g.player.yaw=Math.PI/2; m.tick(.05)
+  assert.equal(g.hud.asks,'pounce')
+  const old=m.prey(); assert.equal(old.length,2)
+  m.go('won'); assert.equal(m.prey(),old); assert.equal(old.length,0)
+})
+
+
+test('舊每日成績另存，同一天不同任務不合併星星或高分', async () => {
+  const {make,stat0}=await import('../src/game/daily.ts')
+  const g=game(), den=new Den(g), key='2026-12-27', T=make(key,'hare',7)
+  globalThis.requestAnimationFrame=noop
+  g.hud.tags=g.hud.later=noop
+  g.hud.panel=()=>({querySelector:()=>({addEventListener:noop})})
+  const before={p:99999,s:15}
+  S.days[key]={...before}; T.goals=['done','fast','noHurt']
+  const stat={...stat0(),t:1000,hurt:2}
+  den.results(T,stat); load()
+  assert.deepEqual(S.days['old-'+key],before)
+  assert.equal(S.days[key].k,'hare'); assert.equal(S.days[key].s,1)
+  S.days[key]={...before,k:'elk'}; den.results(T,stat); load()
+  assert.equal(S.days[key].s,1); assert.ok(S.days[key].p<before.p)
+  den.results(T,stat0()); assert.equal(S.days[key].s,7)
+})
+test('曾包抄過，這次仍提示包抄時不能誤學驅趕',()=>{
+  const {g,m}=elk()
+  g.command('flank'); assert.equal(S.hands.flank,1)
+  g.lastOrder=null;g.herd.state='calm';m.tick(.05)
+  assert.equal(g.hud.asks,'flank')
+  g.command('drive');assert.ok(!S.hands.drive)
+  m.tick(.05);m.tick(.05);assert.equal(g.hud.asks,'drive')
+})
+test('連按錯群令會重播，真的選對後才學會包抄和驅趕',()=>{
+  const {g,m}=elk(), {orders,send}=g.touch
+  let repeats=0;g.hud.rehand=()=>repeats++
+  const order=i=>{send(orders[i],'down');send(orders[i],'up');g.control(.05);m.tick(.05);g.stuck(.05)}
+  for(let i=0;i<3;i++) order(1)
+  assert.equal(g.orders,3);assert.equal(repeats,1);assert.ok(!S.hands.drive && !S.hands.flank)
+  order(0); assert.equal(S.hands.flank,1); assert.equal(m.step,'drive')
+  m.tick(.05);g.stuck(.05);order(1);assert.equal(S.hands.drive,1)
+})

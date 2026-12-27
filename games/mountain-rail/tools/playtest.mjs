@@ -7,7 +7,45 @@ const p = await b.newPage(); await p.setViewport({ width: 844, height: 390, devi
 const errs = new Set(); p.on('pageerror', e => errs.add('ERR ' + e.message + ' ' + String(e.stack).split('\n').slice(1, 4).join('<').replace(/https?:\S*\//g, '').slice(0, 260))); p.on('requestfailed', r => errs.add('REQ ' + r.url())); p.on('response', r => { if (r.status() >= 400 && !r.url().includes('favicon')) errs.add(r.status() + ' ' + r.url()) })
 /* 跳關、快轉以後遊戲改存到測試那一格；重開之前搬回正式那一格，才測得到「重開接著玩」 */ const open = async (q = '') => { await p.evaluate(() => { const k = 'mountain-rail-v1', t = localStorage.getItem(k + '-test'); if (t) { localStorage.setItem(k, t); localStorage.removeItem(k + '-test') } }).catch(() => 0); await p.goto(url + q); await p.waitForFunction(() => window.__game?.hotMs, { timeout: 90000 }) }, ev = f => p.evaluate(f), hold = async (q, ms = 1100) => { const [x, y] = await ev(`(()=>{const r=document.querySelector('${q}').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`), t = await p.touchscreen.touchStart(x, y); await wait(ms); await t.end() }, driving = () => p.waitForFunction(() => __game.g.st === 'drive' && !__game.g.going, { timeout: 12000 }).catch(() => { }), ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'BAD ', n, x); if (!c) bad++ }
 if (mode === 'plain') await p.evaluateOnNewDocument(() => { delete window.Worker })
-if (mode !== 'kid' && mode !== 'portal') await open()
+if (mode !== 'kid' && mode !== 'portal' && mode !== 'measure') await open()
+if (mode === 'measure') {
+  // 每次獨立載入正式建置，不沿用隔離狀態，也不將測試存檔搬回正式鍵。
+  await p.setViewport({ width: 522, height: 320, deviceScaleFactor: 1, isMobile: true, hasTouch: true, isLandscape: true })
+  for (const op of ['auto','seen','position','go','job','run']) {
+    await p.goto(url + '?uncap=1')
+    await p.waitForFunction(() => window.__game?.ready, { timeout: 90000 })
+    const check = await p.evaluate(op => {
+      const G = window.__game, { g, ui, w } = G, k = 'mountain-rail-v1', read = name => localStorage.getItem(name)
+      const old = g.save.set.cam
+      ui.onCam()
+      const before = [read(k),read(k+'-b')]
+      const normal = JSON.parse(before[0]).set.cam !== old && before[0] === before[1]
+      if (op === 'auto') { g.auto = true; g.auto = false }
+      if (op === 'seen') g.save.seen = [...g.save.seen, 'x:bag']
+      if (op === 'position') g.sim.q[0] += 3
+      if (op === 'go') G.go(8)
+      if (op === 'job') G.job('market','morning',0)
+      if (op === 'run') G.run(.1, 'g.T > 0')
+      ui.onCam()
+      const isolated = read(k) === before[0] && read(k+'-b') === before[1] && JSON.parse(read(k+'-test')).set.cam === g.save.set.cam
+      const info = G.info()
+      return normal && isolated && !w.auto && !w.eco && typeof g.ui.sync === 'function' && Number.isFinite(g.sim.s) &&
+        (op !== 'go' || info.m === 's5') && (op !== 'job' || g.m.intro === 'd_market')
+    }, op)
+    ok('正式版入口隔離 ' + op, check)
+  }
+  await ev('window.__game.go(8)')
+  await driving()
+  await wait(800)
+  const layout = await p.evaluate(() => {
+    const { ui } = window.__game, { cord, lim } = ui.el
+    ui.limit(20, true)
+    const c = cord.getBoundingClientRect(), l = lim.getBoundingClientRect(), h = cord.querySelector('.h').getBoundingClientRect()
+    const hit = document.elementFromPoint(h.left+h.width/2,h.top+h.height/2)
+    return [c.left-l.right, !!hit && cord.contains(hit), c.width, c.height, l.width]
+  })
+  ok('522×320 拉環能按，與限速牌保持間距', layout[0] >= 8 && layout[1] && layout[2] >= 56 && layout[3] >= 56 && layout[4] > 0, JSON.stringify(layout))
+}
 /** 已經自己做過的操作：司爐只幫這些 */ const KNOW = JSON.stringify(['reg', 'x:regUp', 'x:regDown', 'x:brkUp', 'x:brkDown', 'x:cord', 'x:look', 'x:cam', 'x:mini', 'x:coal', 'x:water', 'x:sand'])
 if (mode === 'auto') for (const i of [0, 1, 2, 3]) { const r = await ev(`(()=>{const G=__game,g=G.g;g.auto=true;g.log=[];G.go(${i});const t=G.run(1300,"g.st==='result'||g.st==='fail'");return {t:Math.round(t),st:g.st,stars:g.save.stars,sc:g.info().sc,cash:g.save.cash,log:g.log.join(' ')}})()`); ok('任務 ' + (i + 1), r.st === 'result', JSON.stringify(r)) }
 if (mode === 'portal') { // 放在入口網站的框裡：外層叫停就整個停住、不跳自己的暫停頁；外層說繼續就直接接著開

@@ -8,3 +8,4 @@ release/*.apk
 .tmp
 tools/_*
 .cache/
+tutorial/out/

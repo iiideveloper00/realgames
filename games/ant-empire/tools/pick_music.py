@@ -5,12 +5,12 @@ r"""配樂挑選與接成循環。先評分（要排 GPU）：
 import json, re, subprocess, sys
 from pathlib import Path
 import numpy as np
-R = Path(__file__).resolve().parent.parent; RAW = R / "assets_src/raw/music"; OUT = R / "public/audio"; NAMES = ["explore", "danger", "nest", "storm", "kitchen", "machine", "daily"]; SCORE = R / "artifacts/music_score.json"
+R = Path(__file__).resolve().parent.parent; RAW = R / "assets_src/raw/music"; OUT = R / "public/audio"; NAMES = ["explore", "danger", "nest", "storm", "kitchen", "machine", "daily", "pot", "flight"]; SCORE = R / "artifacts/music_score.json"
 wavs = lambda n: sorted([*RAW.glob(f"{n}_[0-9].wav"), *RAW.glob(f"{n}.wav")])
 if sys.argv[1] == "score":
-    fs = [str(f) for n in NAMES for f in wavs(n)]
+    fs = [str(f) for n in ([a for a in sys.argv[2:] if a in NAMES] or NAMES) for f in wavs(n)]
     o = subprocess.run([sys.executable, "E:/1000_claude/xmas_mv/pipeline/aesthetic.py", "--cuda", *fs], capture_output=True, text=True, encoding="utf-8", errors="replace"); print(o.stdout[-3000:], o.stderr[-800:] if o.returncode else "")
-    d = {m[2]: [float(m[1]), json.loads(m[3])] for m in re.finditer(r"^([\d.]+) (\S+\.wav) (\{.*\})$", o.stdout, re.M)}; SCORE.write_text(json.dumps(d, indent=1), "utf-8"); sys.exit(0 if len(d) == len(fs) else 1)
+    old = json.loads(SCORE.read_text('utf-8')) if SCORE.exists() else {}; d = {m[2]: [float(m[1]), json.loads(m[3])] for m in re.finditer(r"^([\d.]+) (\S+\.wav) (\{.*\})$", o.stdout, re.M)}; SCORE.write_text(json.dumps({**old, **d}, indent=1), "utf-8"); sys.exit(0 if len(d) == len(fs) else 1)
 SR = 44100
 def load(p): return np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(p), "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True, check=True).stdout, np.float32).reshape(-1, 2).astype(np.float64)
 def env(x, h=512): m = x.mean(1); n = len(m) // h; return np.sqrt((m[: n * h].reshape(n, h) ** 2).mean(1) + 1e-12)

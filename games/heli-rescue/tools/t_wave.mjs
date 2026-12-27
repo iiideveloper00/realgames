@@ -1,0 +1,10 @@
+// 潰堤浪頭的畫面：開場（水牆灌下來）、追到橋、橋斷、重試（從橋上開始）
+import { install } from './pilot.mjs'
+export default async ({ ev, wait, snap }) => {
+  await ev(install); await ev(async () => { for (let i = 1; i < 12; i++) __save.done['m' + i] = { stars: 1, best: 400 }; __save.assist = 1; __save.tips = { flown: 1, map: 1, op_rfwd: 1, op_lyaw: 1, op_lup: 1, op_ldown: 1 }; const g = __game; await g.play(g.missions()[10], 1); P.on = false; const S = { up: 0, yaw: 0, fwd: 0, right: 0 }; g.input.read = () => S; g.input.stick = S; window.sec = (n) => { for (let i = 0; i < n * 30; i++) { S.up = Math.max(-0.4, Math.min(0.4, -g.fl.vel.y * 0.3)); g.sim(1 / 30) } }; window.where = () => ({ z: Math.round(g.waves.sz - g.valley.pos.z), me: Math.round(g.fl.pos.z - g.valley.pos.z), y: Math.round(g.fl.pos.y), goal: g.goalText, hit: g.waves.sk }) })
+  const pic = async (n) => { await ev(() => { const g = __game; g.thaw?.(); g.hud.update(0.05, g, g.fl.pos.y); g.scene.render(); g.scene.render() }); await wait(450); await snap('wv_' + n) }, W = async (n) => console.log(n, JSON.stringify(await ev(() => where())))
+  await ev(() => sec(3)); await W('開場'); await pic('a'); await ev(() => { const g = __game, v = g.valley; sec(1); const z = g.waves.sz - v.pos.z + 75; g.place(v.river(z, 26), Math.PI); sec(0.3) }); await W('迎面看浪'); await pic('b')
+  await ev(() => { const g = __game, v = g.valley, z = g.waves.sz - v.pos.z; g.place(v.river(z + 20, 48), 0); sec(0.3) }); await W('從浪上面往前看'); await pic('c')
+  await ev(() => { const g = __game, v = g.valley; for (let i = 0; i < 8 && g.waves.sz - v.pos.z < -290; i++) sec(1); const z = g.waves.sz - v.pos.z; g.place(v.river(z + 90, 30), Math.PI); sec(0.4) }); await W('浪長高'); await pic('g')
+  await ev(async () => { const g = __game; g.stage = 2; g.cpN = 2; await g.play(g.missions()[10], 2); sec(1.2) }); await W('重試'); await pic('d'); await ev(() => { const g = __game, v = g.valley; g.place(v.river(40, 34).add(g.fl.pos.clone().set(26, 0, 60)), Math.PI + 0.35); sec(2.2) }); await W('浪到橋'); await pic('e'); await ev(() => sec(2.5)); await W('橋斷'); await pic('f')
+}

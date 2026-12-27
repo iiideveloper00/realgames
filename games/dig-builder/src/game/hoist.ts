@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import type { Game, Pad, Tag } from './game';
 import type { Ic } from '../ui/hud';
-import type { Girder } from '../machines/crane';
+import { unbody, type Girder } from '../machines/crane';
 import type { PanelDef } from '../world/house';
 import { clamp, wrapPi } from '../core/util';
 
@@ -14,7 +14,7 @@ export class Hoist {
   clear() { for (const m of this.ghosts) m.dispose(); this.ghosts = []; this.parts = []; }
   /** n＝已經裝好的塊數 */
   begin(parts: PanelDef[], n: number, make: (i: number, mat: PBRMaterial, ghost: boolean) => Mesh, paint: PBRMaterial, high = 13) {
-    const g = this.g; this.clear(); this.parts = parts; this.high = high; this.place = 0; for (const q of g.girders) { q.body?.dispose(); q.mesh.dispose(); } g.girders = []; parts.forEach((p, i) => {
+    const g = this.g; this.clear(); this.parts = parts; this.high = high; this.place = 0; for (const q of g.girders) { unbody(q); q.mesh.dispose(); } g.girders = []; parts.forEach((p, i) => {
       const mesh = make(i, paint, false); g.ctx.cast(mesh); mesh.receiveShadows = true; mesh.rotationQuaternion = Quaternion.Identity(); const q: Girder = { mesh, body: null, placed: i < n, mass: p.mass, tx: p.c[0], ty: p.c[1], tz: p.c[2], sl: p.sl, at: p.at, d: p.d }; if (i < n) mesh.position.set(...p.c); else mesh.position.set(p.store[0], g.ter.groundAt(p.store[0], p.store[1]) + p.sy, p.store[1]); g.girders.push(q);
       const h = make(i, this.ghostMat, true); h.position.set(...p.c); h.scaling.setAll(1.006); h.setEnabled(false); this.ghosts.push(h); }); g.placed = n;
   }
@@ -28,11 +28,11 @@ export class Hoist {
     if (p.y < -2 || p.y - 1.4 < g.ter.groundAt(p.x, p.z) && sp > 3) g.fail('摔壞了', 'crack'); if (C.ratio > .95) g.snd.play('alarm');
   }
   private set(q: Girder, i: number, err: number) {
-    const g = this.g; g.quality -= clamp(err - .25, 0, .6) * .25; q.body!.dispose(); q.body = null; q.placed = true; q.mesh.position.set(q.tx, q.ty, q.tz); q.mesh.rotationQuaternion = Quaternion.Identity(); g.placed++; this.place = 0; g.snd.play('bolt'); g.snd.play('thud', 1); g.shake = .22; const b = Math.max(.3, q.ty - q.d![1] / 2); for (let k = 0; k < 6; k++) g.fx.puffs.dust(q.tx + (Math.random() - .5) * q.d![0], b, q.tz + (Math.random() - .5) * q.d![2], .9, .3); g.hud.toast(err < .2 ? 'star' : 'check'); g.m.crane.q[2] -= .8; g.craneT = null; g.cheer(2.6); this.onSet?.(i, err); g.checkpoint();
+    const g = this.g; g.quality -= clamp(err - .25, 0, .6) * .25; unbody(q); q.placed = true; q.mesh.position.set(q.tx, q.ty, q.tz); q.mesh.rotationQuaternion = Quaternion.Identity(); g.placed++; this.place = 0; g.snd.play('bolt'); g.snd.play('thud', 1); g.shake = .22; const b = Math.max(.3, q.ty - q.d![1] / 2); for (let k = 0; k < 6; k++) g.fx.puffs.dust(q.tx + (Math.random() - .5) * q.d![0], b, q.tz + (Math.random() - .5) * q.d![2], .9, .3); g.hud.toast(err < .2 ? 'star' : 'check'); g.m.crane.q[2] -= .8; g.craneT = null; g.cheer(2.6); this.onSet?.(i, err); g.checkpoint();
   }
   /** 完工縮時：全部擺回定位、先藏起來 */
   film(show = false) { for (const q of this.g.girders) { q.mesh.position.set(q.tx, q.ty, q.tz); q.mesh.rotationQuaternion = Quaternion.Identity(); q.mesh.setEnabled(show); } for (const m of this.ghosts) m.setEnabled(false); }
   hint() {
-    const g = this.g, C = g.m.crane, L = C.load_, s = this.slot(); let tag: Tag = null, A: Vector3 | null = null, B: Vector3 | null = null; const pad: Pad = ''; if (s && !L) { const p = s.q.mesh.position.clone(); if (g.placed === 0 && !g.real) A = B = p.clone(); tag = { p: p.add(new Vector3(0, s.q.d![1] / 2 + .6, 0)), t: '' }; } else if (s && L) { const p = new Vector3(s.x, s.y + 1.2, s.z); if (g.placed === 0 && !g.real) A = B = p; tag = { p, t: '' }; } return { tag, A, B, pad };
+    const g = this.g, C = g.m.crane, L = C.load_, s = this.slot(); let tag: Tag = null, A: Vector3 | null = null, B: Vector3 | null = null, k = ''; const pad: Pad = ''; if (s && !L) { const p = s.q.mesh.position.clone(); A = B = p.clone(); k = 'hook'; tag = { p: p.add(new Vector3(0, s.q.d![1] / 2 + .6, 0)), t: '' }; } else if (s && L) { const p = new Vector3(s.x, s.y + 1.2, s.z); A = B = p; k = 'place'; tag = { p, t: '' }; } return { tag, A, B, pad, k };
   }
 }

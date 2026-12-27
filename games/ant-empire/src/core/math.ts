@@ -3,6 +3,8 @@ export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v)
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
+/** 兩三個數的長度。Math.hypot 每次呼叫都會配置一塊暫存，遊玩迴圈裡一律用這個 */
+export const hyp = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c)
 export const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt)
 export function rng(seed: number) {
   let s = seed >>> 0

@@ -29,11 +29,28 @@ export class Wild {
     this.puddles = this.puddles.filter((p) => dist(p, g.player.pos) < 14).slice(-1); for (const s of R.ice || []) for (const [o, r, e] of [[rand(-.5, .5), rand(1.7, 2.1), 0], [rand(3.6, 4.1), rand(1.2, 1.7), rand(-1.5, 2)], [rand(-4.1, -3.6), rand(1.1, 1.6), rand(-1.5, 2)]]) { if (this.puddles.length >= ICE) break; const q = find(s + e, o, r, .24); if (q && !this.puddles.some((p) => dist(p, q) < p.r + r + .3)) this.puddles.push({ ...q, r, k: 0, t: 0, tick: 0 }) }
     BARE.length = 0; for (const p of this.puddles) BARE.push({ x: p.x, z: p.z, r: p.r * .92 }); this.ground()
     this.over = R.over || null; this.gone = 0; const P = (R.birds || []).map((s) => find(s, rand(-1.4, 1.4), 1.6)).filter((q): q is P2 => !!q); if (P.length || this.birds.length) { this.perch = P; this.at = 0; if (!this.birds.length) for (let i = 0; i < BIRDS; i++) { const t = i / BIRDS * 6.28 + rand(.5), d = rand(.5, 2.3), o = { x: Math.sin(t) * d, z: Math.cos(t) * d }, x = P[0].x + o.x, z = P[0].z + o.z; this.birds.push({ p: new THREE.Vector3(x, height(x, z), z), v: new THREE.Vector3(), yaw: rand(6.28), bank: 0, open: 0, ph: rand(6), o, s: rand(1.15, 1.4), up: false, wait: 0, hop: rand(.3, 2.5), peck: 0, a: t }) } else if (P.length) for (const b of this.birds) if (!b.up) { b.up = true; b.wait = rand(.3) } }
-    if (R.hares?.length) void loadSpecies('hare').then(() => { if (this.leg !== id || g.state !== 'play') return; for (const h of this.hares) if (h !== this.held && dist(h.pos, g.player.pos) > 26) { h.remove(); g.extra = g.extra.filter((q) => q !== h) } this.hares = this.hares.filter((h) => !h.gone); for (const s of R.hares!) { const q = find(s, rand(1.6, 3.4) * (Math.random() < .5 ? 1 : -1), .8); if (!q || this.hares.length > 3) continue; const h = new Hare(g.env, q.x, q.z); h.slack = .45; h.onFlush = () => { this.count++; g.note('hare') }; this.hares.push(h); g.extra.push(h) } }).catch(() => 0)
+    // 模型若已快取，Promise 仍在選空地的同一格執行。讓主迴圈先畫完，再逐隻加入。
+    if (R.hares?.length) void loadSpecies('hare').then(() => {
+      if (this.leg !== id) return
+      for (const h of this.hares) if (h !== this.held && dist(h.pos, g.player.pos) > 26) {
+        h.remove(); g.extra = g.extra.filter((q) => q !== h)
+      }
+      this.hares = this.hares.filter((h) => !h.gone)
+      R.hares!.forEach((s, i) => g.after(.12 * (i + 1), () => {
+        if (this.leg !== id || this.hares.length > 3) return
+        g.timed('hare', () => {
+          const q = find(s, rand(1.6, 3.4) * (Math.random() < .5 ? 1 : -1), .8)
+          if (!q) return
+          const h = new Hare(g.env, q.x, q.z)
+          h.slack = .45; h.onFlush = () => { this.count++; g.note('hare') }
+          this.hares.push(h); g.extra.push(h)
+        })
+      }))
+    }).catch(() => 0)
   }
-  private free(q: P2, r: number, flat: number) { const F = this.g.stage.forest, h = height(q.x, q.z); if (riverDist(q.x, q.z) < r + 4 || hyp(q.x, q.z) > 372) return false; const T = F.trees, K = F.rocks; for (let i = 0; i < T.length; i++) { const t = T[i], a = t.x - q.x, b = t.z - q.z, m = r + (t.kind < 2 ? .9 : .5); if (a * a + b * b < m * m) return false } for (let i = 0; i < K.length; i++) { const t = K[i], a = t.x - q.x, b = t.z - q.z, m = r + t.r + .3; if (a * a + b * b < m * m) return false } for (let i = 0; i < 6; i++) { const a = i * 1.047; if (Math.abs(height(q.x + Math.sin(a) * r, q.z + Math.cos(a) * r) - h) > r * flat) return false } return true }
+  private free(q: P2, r: number, flat: number) { const F = this.g.stage.forest, h = height(q.x, q.z); if (riverDist(q.x, q.z) < r + 4 || hyp(q.x, q.z) > 372) return false; if (F.treeAt(q.x, q.z, r)) return false; const K = F.rocks; for (let i = 0; i < K.length; i++) { const t = K[i], a = t.x - q.x, b = t.z - q.z, m = r + t.r + .3; if (a * a + b * b < m * m) return false } for (let i = 0; i < 6; i++) { const a = i * 1.047; if (Math.abs(height(q.x + Math.sin(a) * r, q.z + Math.cos(a) * r) - h) > r * flat) return false } return true }
   /** 水窪貼著地面的坡度放平 */
-  private ground() { const m = this.pm.mesh; this.puddles.forEach((p, i) => { normalAt(p.x, p.z, this.N); let y = -1e9; for (let k = 0; k < 9; k++) { const a = k * .785, d = k < 8 ? p.r * .8 : 0, ox = Math.sin(a) * d, oz = Math.cos(a) * d; y = Math.max(y, height(p.x + ox, p.z + oz) + (this.N.x * ox + this.N.z * oz) / this.N.y) } this.Q.setFromUnitVectors(UP, this.N); this.M.compose(this.S.set(p.x, y + .012, p.z), this.Q, new THREE.Vector3(p.r, p.r, p.r)); m.setMatrixAt(i, this.M) }); this.paint() }
+  private ground() { const m = this.pm.mesh; this.puddles.forEach((p, i) => { normalAt(p.x, p.z, this.N); let y = -1e9; for (let k = 0; k < 9; k++) { const a = k * .785, d = k < 8 ? p.r * .8 : 0, ox = Math.sin(a) * d, oz = Math.cos(a) * d; y = Math.max(y, height(p.x + ox, p.z + oz) + (this.N.x * ox + this.N.z * oz) / this.N.y) } this.Q.setFromUnitVectors(UP, this.N); this.M.compose(this.S.set(p.x, y + .012, p.z), this.Q, this.V.setScalar(p.r)); m.setMatrixAt(i, this.M) }); this.paint() }
   private paint() { this.puddles.forEach((p, i) => this.pm.st.setXY(i, p.k, p.t)); this.pm.flush(this.puddles.length) }
 
   update(dt: number) { if (this.birds.length) this.fly(dt); if (this.puddles.length) this.tread(dt); if (this.hares.length || this.held) this.run(dt) }
@@ -53,7 +70,13 @@ export class Wild {
     if (this.held) { this.heldT -= dt; const m = P.rig.mouth; this.held.hold(m, P.yaw, height(m.x, m.z)); if (this.heldT < 0) { const h = this.held; this.held = null; h.remove(); for (const l of [this.hares, g.extra]) { const i = l.indexOf(h); if (i >= 0) l.splice(i, 1) } } }
   }
   /** 撲得到的：正在跑、或貼近了的雪兔 */
-  prey(): Creature[] { const p = this.g.player.pos; return this.hares.filter((h) => h.state !== 'caught' && !h.gone && dist(h.pos, p) < (h.state === 'run' ? 14 : 6)) }
+  private targets: Creature[] = []
+  prey(): Creature[] {
+    const p = this.g.player.pos, list = this.targets
+    list.length = 0
+    for (const h of this.hares) if (!h.gone && h.state !== 'caught' && dist(h.pos, p) < (h.state === 'run' ? 14 : 6)) list.push(h)
+    return list
+  }
   marks() { const g = this.g; for (const h of this.hares) if (h.state === 'run' && dist(h.pos, g.player.pos) < 8) g.mark(h.pos, .8, '@pounce', h.open ? 'go' : 'weak') }
   struck(c: Creature, good: boolean) {
     if (!this.hares.includes(c as Hare)) return false; const g = this.g, h = c as Hare; if (!(dist(h.pos, g.player.pos) < 2.2 && (good || h.state !== 'run' || h.sta < .4 || Math.random() < .5))) { h.dodge(g.player); return true }

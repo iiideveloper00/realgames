@@ -5,7 +5,8 @@ export type Order = 'follow' | 'flank' | 'drive' | 'ambush'
 export class Input {
   mx = 0; my = 0; mag = 0; lookX = 0; lookY = 0; scent = false; pressed = new Set<string>(); order: Order | null = null; enabled = true; touched = false; dragLook = 0
   private keys = new Set<string>(); private stick: { id: number; x: number; y: number } | null = null; private look: { id: number; x: number; y: number } | null = null; private cmd: { id: number; x: number; y: number } | null = null; private scentId = -1; /** 清空輸入時手指還按著搖桿：先記住，面板關掉後接回去 */ private kept: { id: number; x: number; y: number; cx: number; cy: number } | null = null; private cur = { x: 0, y: 0 }
-  /** 正按著群令鈕 */ get cmding() { return !!this.cmd } /** 搖桿被按下過幾次 */ grabs = 0
+  /** 正按著群令鈕 */ get cmding() { return !!this.cmd } /** 搖桿中心位置版本 */ grabs = 0
+  private option: { id: number; item: HTMLElement; x: number; y: number } | null = null
   private el: HTMLElement; private knob: HTMLElement; private ring: HTMLElement; sens = 1; onAny: (() => void) | null = null
   constructor(root: HTMLElement, private canvas: HTMLElement) {
     this.el = root; this.ring = root.querySelector('.stick')!; this.knob = root.querySelector('.knob')!
@@ -20,25 +21,49 @@ export class Input {
     root.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => {
       const act = b.dataset.act!
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.onAny?.(); if (!this.enabled) return; b.classList.add('hit'); b.setPointerCapture(e.pointerId)
-        if (act === 'scent') { this.scent = true; this.scentId = e.pointerId } else if (act === 'cmd') { this.cmd = { id: e.pointerId, x: e.clientX, y: e.clientY }; root.classList.add('cmdopen') } else this.pressed.add(act) })
+        if (act === 'scent') { this.scent = true; this.scentId = e.pointerId } else if (act === 'cmd') { this.option = null; this.cmd = { id: e.pointerId, x: e.clientX, y: e.clientY }; root.classList.toggle('picked', root.classList.contains('cmdopen')); root.classList.add('cmdopen') } else this.pressed.add(act) })
       b.addEventListener('pointermove', (e) => { if (act === 'cmd' && this.cmd?.id === e.pointerId) this.hover(e.clientX - this.cmd.x, e.clientY - this.cmd.y) })
-      const end = (e: PointerEvent) => { b.classList.remove('hit'); if (act === 'scent' && e.pointerId === this.scentId) this.scent = false; if (act === 'cmd' && this.cmd?.id === e.pointerId) { const o = this.pick(e.clientX - this.cmd.x, e.clientY - this.cmd.y); if (o && e.type !== 'pointercancel') this.order = o; this.cmd = null; root.classList.remove('cmdopen'); this.hover(0, 0) } }
+      const end = (e: PointerEvent) => { b.classList.remove('hit'); if (act === 'scent' && e.pointerId === this.scentId) this.scent = false; if (act === 'cmd' && this.cmd?.id === e.pointerId) { const o = this.pick(e.clientX - this.cmd.x, e.clientY - this.cmd.y); if (o && e.type !== 'pointercancel') this.order = o; this.cmd = null; root.classList.toggle('cmdopen', !o && e.type === 'pointerup' && !root.classList.contains('picked')); root.classList.remove('picked'); this.hover(0, 0) } }
       b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end)
     })
+    // 也可先點群令，再點方向。拖曳放開仍走原本的判定。
+    for (const item of root.querySelectorAll<HTMLElement>('[data-ord]')) {
+      const active = () => this.enabled && !this.cmd && (root.classList.contains('cmdopen') || root.classList.contains('demo'))
+      item.addEventListener('pointerdown', e => {
+        if (!active() || this.option) return
+        e.preventDefault(); this.onAny?.(); item.setPointerCapture(e.pointerId)
+        this.option = { id: e.pointerId, item, x: e.clientX, y: e.clientY }
+      })
+      const cancel = (e: PointerEvent) => { if (this.option?.id === e.pointerId) this.option = null }
+      item.addEventListener('pointercancel', cancel)
+      item.addEventListener('lostpointercapture', cancel)
+      item.addEventListener('pointerup', e => {
+        const start = this.option
+        if (!start || start.id !== e.pointerId || start.item !== item) return
+        this.option = null
+        if (!active() || hyp(e.clientX - start.x, e.clientY - start.y) > 28) return
+        const r = item.getBoundingClientRect()
+        if (e.clientX < r.x || e.clientX > r.x + r.width || e.clientY < r.y || e.clientY > r.y + r.height) return
+        e.preventDefault()
+        this.order = item.dataset.ord as Order
+        root.classList.remove('cmdopen')
+      })
+    }
     addEventListener('keydown', (e) => { if (e.repeat) return; this.onAny?.(); const k = e.key.toLowerCase(); this.keys.add(k); if (!this.enabled) return; if (k === ' ') { this.pressed.add('pounce'); e.preventDefault() } if (k === 'c') this.pressed.add('stalk'); if (k === 'h') this.pressed.add('howl'); if (k === 'escape' || k === 'p') this.pressed.add('pause'); if (k === 'm') this.pressed.add('map'); if (k === 'q') this.scent = true; const o = ({ '1': 'drive', '2': 'flank', '3': 'ambush', '4': 'follow' } as Record<string, Order>)[k]; if (o) this.order = o })
     addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); this.keys.delete(k); if (k === 'q') this.scent = false }); addEventListener('blur', () => { this.reset(); this.forget() })
   }
   /** 面板關掉、換場之後：手指沒放開過就接回原本的搖桿，方向也照舊 */
-  back() { const k = this.kept; this.kept = null; if (!k || this.stick || !this.enabled) return; this.stick = { id: k.id, x: k.x, y: k.y }; this.ring.style.left = k.x + 'px'; this.ring.style.top = k.y + 'px'; this.ring.classList.add('on'); this.push(k.cx, k.cy) }
+  back() { const k = this.kept; this.kept = null; if (!k || this.stick || !this.enabled) return; this.grabs++; this.stick = { id: k.id, x: k.x, y: k.y }; this.ring.style.left = k.x + 'px'; this.ring.style.top = k.y + 'px'; this.ring.classList.add('on'); this.push(k.cx, k.cy) }
   forget() { this.kept = null }
   /** 放開手指：底圈回到原來的位置，不留在螢幕邊上 */
-  private home() { this.ring.classList.remove('on', 'dash'); this.knob.style.transform = ''; this.ring.style.left = this.ring.style.top = '' }
-  reset() { if (this.stick) this.kept = { ...this.stick, cx: this.cur.x, cy: this.cur.y }; this.keys.clear(); this.stick = this.look = this.cmd = null; this.scent = false; this.lookX = this.lookY = this.mx = this.my = this.mag = 0; this.home(); this.el.classList.remove('cmdopen'); this.pressed.clear(); this.order = null }
+  private home() { this.grabs++; this.ring.classList.remove('on', 'dash'); this.knob.style.transform = ''; this.ring.style.left = this.ring.style.top = '' }
+  reset() { this.option = null; if (this.stick) this.kept = { ...this.stick, cx: this.cur.x, cy: this.cur.y }; this.keys.clear(); this.stick = this.look = this.cmd = null; this.scent = false; this.lookX = this.lookY = this.mx = this.my = this.mag = 0; this.home(); this.el.classList.remove('cmdopen', 'picked'); this.hover(0, 0); for (const b of this.el.querySelectorAll('.btns .hit')) b.classList.remove('hit'); this.pressed.clear(); this.order = null }
   /** 過場開始：清掉按下的動作，但手指還按著的搖桿要留著，演完接著跑 */
-  calm() { this.scent = false; this.pressed.clear(); this.order = null; this.cmd = null; this.el.classList.remove('cmdopen'); this.lookX = this.lookY = 0 }
+  calm() { this.option = null; this.scent = false; this.pressed.clear(); this.order = null; this.cmd = null; this.el.classList.remove('cmdopen', 'picked'); this.hover(0, 0); this.lookX = this.lookY = 0 }
   private grab(e: PointerEvent) { this.kept = null; this.grabs++; this.cur = { x: e.clientX, y: e.clientY }; this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.ring.style.left = e.clientX + 'px'; this.ring.style.top = e.clientY + 'px'; this.ring.classList.add('on') }
   private pick(x: number, y: number): Order | null { if (hyp(x, y) < 26) return null; return Math.abs(x) > Math.abs(y) ? (x < 0 ? 'flank' : 'ambush') : y < 0 ? 'drive' : 'follow' }
-  private hover(x: number, y: number) { const o = this.pick(x, y); this.el.querySelectorAll<HTMLElement>('[data-ord]').forEach((q) => q.classList.toggle('sel', q.dataset.ord === o)) }
+  private hovered: Order | null = null
+  private hover(x: number, y: number) { const o = this.pick(x, y); if (o === this.hovered) return; this.hovered = o; this.el.querySelectorAll<HTMLElement>('[data-ord]').forEach((q) => q.classList.toggle('sel', q.dataset.ord === o)) }
   private push(x: number, y: number) { const s0 = this.stick!; this.cur = { x, y }; const R = 52, room = (q: number) => R / Math.max(14, Math.min(R, (q - 6) / 1.25)), rx = x - s0.x, ry = y - s0.y, dx = rx < 0 ? rx * room(s0.x) : rx, dy = ry > 0 ? ry * room(VIEW.h - s0.y) : ry, d = hyp(dx, dy), k = Math.min(1.32, d / R); this.mag = d < 6 ? 0 : k; this.mx = d ? dx / d : 0; this.my = d ? -dy / d : 0; const s = Math.min(d, R * 1.25); this.knob.style.transform = `translate(${d ? dx / d * s : 0}px,${d ? dy / d * s : 0}px)`; this.ring.classList.toggle('dash', k > 1.18) }
   private move(e: PointerEvent) {
     if (this.kept?.id === e.pointerId) { this.kept.cx = e.clientX; this.kept.cy = e.clientY; return }

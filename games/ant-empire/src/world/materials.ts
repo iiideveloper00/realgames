@@ -6,23 +6,33 @@ import { SKY_GLSL } from './skies'
 
 export const U = {
   uTime: { value: 0 }, uWind: { value: 1 }, uPlayer: { value: new THREE.Vector3() }, uWet: { value: 0 }, uStorm: { value: 0 },
-  /** 主角腳邊的地面亮多少 */ uHero: { value: 0 }, uRoom: { value: 0 }, uSkyT: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: new THREE.Color(1, 0.8, 0.5) }, uLamp: { value: new THREE.Color(0, 0, 0) },
+  /** 主角腳邊的地面亮多少 */ uHero: { value: 0 }, /** 牧場葉：圓心 xz、半徑、枯了幾成 */ uPad: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 1, 0)) }, /** 被搖的葉子：圓心 xz、幅度、相位 */ uJolt: { value: new THREE.Vector4(0, 0, 0, 0) }, uRoom: { value: 0 }, uSkyT: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: new THREE.Color(1, 0.8, 0.5) }, uLamp: { value: new THREE.Color(0, 0, 0) },
 }
 export const SUN_DIR = new THREE.Vector3(-0.52, 0.5, -0.69).normalize()
+/** 貼圖分兩段：先用 256 的縮圖開場（全部加起來一百多 KB），開始玩之後才在背景換成 1024 的 KTX2。
+ *  材質從頭到尾拿著同一個插座，換圖不必重編著色器 */
 export const TEX: Record<string, THREE.Texture> = {}
-const NAMES: [string, boolean][] = [['soil', true], ['sand', true], ['moss', true], ['rock', true], ['bark', true], ['blade', false], ['leaf', false], ['cookie', true], ['pano', false]]
-/** 大張貼圖用 KTX2（手機上是 ASTC），顯示記憶體約四分之一；小張的漸層圖留 webp */
-const PLAIN = ['blade', 'pano']; let k2: KTX2Loader | null = null
-const load1 = (r: THREE.WebGLRenderer, key: string): Promise<THREE.Texture> => { if (PLAIN.includes(key)) return new THREE.TextureLoader().loadAsync(`./tex/${key}.webp`); k2 ??= new KTX2Loader().setTranscoderPath('./basis/').setWorkerLimit(2).detectSupport(r); return k2.loadAsync(`./tex/${key}.ktx2`) }
-export async function loadTextures(r: THREE.WebGLRenderer, aniso: number, onStep: (k: number) => void) {
-  let done = 0; const jobs: Promise<void>[] = []
-  const one = async (key: string, srgb: boolean) => {
-    const t = await load1(r, key); t.wrapS = t.wrapT = key === 'pano' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping
-    if (key === 'pano') t.wrapT = THREE.ClampToEdgeWrapping
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; TEX[key] = t; onStep(++done / jobs.length)
-  }
-  for (const [n, nm] of NAMES) { jobs.push(one(n, true)); if (nm) jobs.push(one(n + '_n', false)) }
-  await Promise.all(jobs)
+const hold: Record<string, { value: THREE.Texture }> = {}, uses: { m: THREE.Material; p: string; k: string }[] = []
+export const slot = (k: string) => { TEX[k] ??= new THREE.Texture(); return (hold[k] ??= { value: TEX[k] }) }
+/** 材質自帶的貼圖欄位（map、normalMap）也跟著換 */
+const plug = <T extends THREE.Material>(m: T, f: Record<string, string>) => { for (const [p, k] of Object.entries(f)) { slot(k); (m as unknown as Record<string, unknown>)[p] = TEX[k]; uses.push({ m, p, k }) } return m }
+const put = (k: string, t: THREE.Texture) => { const o = TEX[k]; TEX[k] = t; hold[k].value = t; for (const u of uses) if (u.k === k) (u.m as unknown as Record<string, unknown>)[u.p] = t; o?.dispose() }
+/** 只有漸層的兩張小圖不需要 KTX2 */
+const PLAIN = ['blade', 'pano'], LINEAR = (k: string) => k.endsWith('_n')
+export const NEED: Record<string, string[]> = { yard: ['soil', 'moss', 'sand', 'rock', 'bark', 'blade', 'leaf', 'cookie', 'soil_n', 'moss_n', 'sand_n', 'rock_n', 'bark_n', 'cookie_n', 'pano'], kitchen: ['tile', 'sand', 'cookie', 'sand_n', 'cookie_n', 'pano'], nest: ['soil', 'rock', 'soil_n'], pot: ['soil', 'moss', 'sand', 'rock', 'blade', 'soil_n', 'moss_n', 'sand_n', 'rock_n', 'pano'] }
+let aniso = 8; const asked = new Map<string, Promise<void>>(), sharp = new Map<string, Promise<void>>()
+const setup = (t: THREE.Texture, k: string) => { t.wrapS = t.wrapT = k === 'pano' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping; if (k === 'pano') t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = LINEAR(k) ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = aniso; return t }
+/** 在別的執行緒解碼好才交回來；圖檔本身已經上下翻過 */
+const bitmap = async (url: string) => createImageBitmap(await (await fetch(url)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+/** 檔案讀不到時頂著用的素色：遊戲照樣能玩，下次載入再試一次 */
+const blank = (k: string) => { const t = setup(new THREE.DataTexture(new Uint8Array(LINEAR(k) ? [128, 128, 255, 255] : [120, 104, 84, 255]), 1, 1), k); t.needsUpdate = true; return t }
+const quick = (k: string) => { let p = asked.get(k); if (!p) { slot(k); asked.set(k, (p = bitmap(`./tex/s/${k}.webp`).then((b) => { const t = setup(new THREE.Texture(b), k); t.flipY = false; t.needsUpdate = true; if (!sharp.has(k) || PLAIN.includes(k)) put(k, t) }).catch(() => { asked.delete(k); if (!TEX[k].image) put(k, blank(k)) }))) } return p }
+/** 這張地圖要用的貼圖先有縮圖 */
+export const previews = (list: string[], a = aniso) => { aniso = a; return Promise.all(list.map(quick)).then(() => {}) }
+let k2: KTX2Loader | null = null, busy = 0
+/** 背景換成清楚的：一張換好、隔一格再換下一張，玩的時候不會頓 */
+export async function sharpen(r: THREE.WebGLRenderer, list: string[], frame: () => Promise<void>) {
+  busy++; try { for (const k of list) { if (PLAIN.includes(k)) continue; let p = sharp.get(k); if (!p) sharp.set(k, (p = (async () => { await quick(k); k2 ??= new KTX2Loader().setTranscoderPath('./basis/').setWorkerLimit(1).detectSupport(r); const t = setup(await k2.loadAsync(`./tex/${k}.ktx2`), k); await frame(); r.initTexture(t); await frame(); put(k, t) })().catch(() => { sharp.delete(k) /* 清楚的那張讀不到：先用縮圖，換地圖時再試 */ }))); await p } } finally { if (!--busy) { k2?.dispose(); k2 = null } }
 }
 
 const COMMON_V = /* glsl */`
@@ -82,19 +92,17 @@ export function patch<T extends THREE.Material>(m: T, o: Opt): T {
       #define RE_Direct RE_DirectT`).replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + o.trans)
     s.fragmentShader = f
   }
-  m.customProgramCacheKey = () => JSON.stringify([o.vPars, o.vMain, o.fPars, o.fMap, o.fRough, o.fMetal, o.fNormal, o.fEmis, o.trans, o.sway, o.fade, o.thin, o.part])
+  const key = JSON.stringify([o.vPars, o.vMain, o.fPars, o.fMap, o.fRough, o.fMetal, o.fNormal, o.fEmis, o.trans, o.sway, o.fade, o.thin, o.part]); m.customProgramCacheKey = () => key
   return m
 }
 /** 世界空間的平面投影法線（xz 平面） */
 const WN = 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);'
 
-/** 廚房地磚貼圖：第一次進廚房才載入 */
-export const tileU = { value: null as THREE.Texture | null }
-export async function loadTile(r: THREE.WebGLRenderer, aniso: number) { if (tileU.value) return; const t = await load1(r, 'tile'); k2?.dispose(); k2 = null; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; tileU.value = TEX.tile = t }
+export const pano = slot('pano')
 export const M: Record<string, THREE.Material> = {}
 export function makeMaterials() {
   const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p)
-  const t = (k: string) => ({ value: TEX[k] })
+  const t = slot
   M.ground = patch(std({ vertexColors: false, roughness: 0.95 }), {
     vPars: 'attribute vec3 aMask; varying vec3 vMask; varying vec3 vNW;', vMain: 'vMask=aMask; vNW=normal;',
     uniforms: { tSoil: t('soil'), tSoilN: t('soil_n'), tSand: t('sand'), tSandN: t('sand_n'), tMoss: t('moss'), tMossN: t('moss_n') },
@@ -115,7 +123,7 @@ export function makeMaterials() {
   })
   M.tile = patch(std({ vertexColors: false, roughness: 0.2 }), {
     vPars: 'attribute vec3 aMask; varying vec3 vMask; varying vec3 vNW;', vMain: 'vMask=aMask; vNW=normal;',
-    uniforms: { tTile: tileU, tSand: t('sand'), tSandN: t('sand_n') }, fPars: 'varying vec3 vMask, vNW; uniform sampler2D tTile,tSand,tSandN; vec3 gN; float gR;',
+    uniforms: { tTile: t('tile'), tSand: t('sand'), tSandN: t('sand_n') }, fPars: 'varying vec3 vMask, vNW; uniform sampler2D tTile,tSand,tSandN; vec3 gN; float gR;',
     fMap: /* glsl */`{
       vec2 p=vW.xz, dx=dFdx(p), dy=dFdy(p), id=floor(p/118.), f=(fract(p/118.)-.5)*118.; float e=59.-max(abs(f.x),abs(f.y));
       float h=fract(sin(dot(id,vec2(41.3,289.1)))*4375.5); vec2 q=(h<.5?p:p.yx)+floor(h*7.)*37.; vec2 u=q/92.; vec3 c=textureGrad(tTile,u,(h<.5?dx:dx.yx)/92.,(h<.5?dy:dy.yx)/92.).rgb*mix(.9,1.06,h);
@@ -143,20 +151,23 @@ export function makeMaterials() {
       c*=mix(1.,.62,uWet); gR=mix(gR,.3,uWet*.8); diffuseColor.rgb=c; gN=normalize(N+nn*.85); }`,
     fRough: 'roughnessFactor=gR;', fNormal: WN,
   })
-  M.bark = patch(std({ map: TEX.bark, normalMap: TEX.bark_n, roughness: 0.92 }), { fMap: 'diffuseColor.rgb*=mix(.7,1.15,vn(vW*.12))*mix(1.,.6,uWet);' })
-  M.barkThin = patch(std({ map: TEX.bark, normalMap: TEX.bark_n, roughness: 0.92, color: 0xd8c3a0 }), { sway: true, thin: true })
+  M.bark = patch(plug(std({ roughness: 0.92 }), { map: 'bark', normalMap: 'bark_n' }), { fMap: 'diffuseColor.rgb*=mix(.7,1.15,vn(vW*.12))*mix(1.,.6,uWet);' })
+  M.barkThin = patch(plug(std({ roughness: 0.92, color: 0xd8c3a0 }), { map: 'bark', normalMap: 'bark_n' }), { sway: true, thin: true })
   M.stem = patch(std({ color: 0xffffff, vertexColors: true, roughness: 0.52 }), { sway: true, thin: true, trans: 'gTrans=.25; gTransCol=vec3(1.1,1.3,.5);', fMap: 'diffuseColor.rgb*=.82+.3*vn(vec3(vW.xz*3.,vW.y*.35));' })
-  M.blade = patch(std({ map: TEX.blade, vertexColors: true, roughness: 0.46, side: THREE.DoubleSide }), {
+  const blade = () => patch(plug(std({ vertexColors: true, roughness: 0.46, side: THREE.DoubleSide }), { map: 'blade' }), {
     sway: true, thin: true, trans: 'gTrans=.62; gTransCol=vec3(1.25,1.4,.45);',
     fMap: 'diffuseColor.rgb*=mix(.8,1.15,vn(vW*.16));', fRough: 'roughnessFactor=mix(.42,.7,vn(vW*1.3));',
-  })
-  M.leafDry = patch(std({ map: TEX.leaf, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.5, vertexColors: true }), {
+  }); M.blade = blade(); M.farBlade = blade() // 重複擺放的要另一份：同一份材質在兩種畫法之間換來換去，每格都要重新比對著色器
+  M.leafDry = patch(plug(std({ roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.5, vertexColors: true }), { map: 'leaf' }), {
     fade: true, trans: 'gTrans=.4; gTransCol=vec3(1.5,.95,.45);', fRough: 'roughnessFactor=.55+.35*vn(vW*.8);',
     fNormal: '{ float h=dot(diffuseColor.rgb,vec3(.6)); vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition); vec3 r1=cross(sy,normal), r2=cross(normal,sx); float dt=dot(sx,r1); vec3 g=sign(dt)*(dFdx(h)*r1+dFdy(h)*r2); normal=normalize(abs(dt)*normal-g*.9); }',
   })
   M.leafGreen = patch(std({ vertexColors: true, roughness: 0.42, side: THREE.DoubleSide }), {
-    sway: true, fade: true, vPars: 'attribute vec2 aUv; varying vec2 vU;', vMain: 'vU=aUv;', trans: 'gTrans=.7; gTransCol=vec3(1.2,1.4,.4)*gV;', fPars: 'varying vec2 vU; float gV;',
-    fMap: 'float u=abs(vU.x); float mid=smoothstep(.0,.05,u); float sv=abs(fract(vU.y*8.-u*2.6)-.5)*2.; float v=min(mid,smoothstep(.0,.16,sv+u*.1)); float cell=vn(vec3(vU*vec2(26.,60.),2.)); gV=mix(.62,1.,v)*mix(.86,1.08,cell); diffuseColor.rgb*=mix(1.3,1.,v)*mix(.88,1.08,cell);',
+    sway: true, fade: true, vPars: 'attribute vec2 aUv; varying vec2 vU; varying float vWilt; uniform vec4 uPad[3]; uniform vec4 uJolt;',
+    // 蚜蟲吸久了會變黃、垂下來；被踩著拍子搖的時候整片葉子會彈
+    vMain: 'vU=aUv; vWilt=0.; if(position.y<30.){ for(int i=0;i<3;i++) vWilt=max(vWilt,uPad[i].w*step(distance(position.xz,uPad[i].xy),uPad[i].z)); transformed.y-=vWilt*abs(aUv.x)*2.6; float jd=distance(position.xz,uJolt.xy); transformed.y+=uJolt.z*smoothstep(60.,0.,jd)*sin(uJolt.w-jd*.05); }',
+    trans: 'gTrans=.7; gTransCol=mix(vec3(1.2,1.4,.4),vec3(1.5,1.1,.25),vWilt)*gV;', fPars: 'varying vec2 vU; varying float vWilt; float gV;',
+    fMap: 'float u=abs(vU.x); float mid=smoothstep(.0,.05,u); float sv=abs(fract(vU.y*8.-u*2.6)-.5)*2.; float v=min(mid,smoothstep(.0,.16,sv+u*.1)); float cell=vn(vec3(vU*vec2(26.,60.),2.)); gV=mix(.62,1.,v)*mix(.86,1.08,cell); diffuseColor.rgb*=mix(1.3,1.,v)*mix(.88,1.08,cell); if(vWilt>.01){ float wn=vn(vec3(vU*vec2(5.,9.),7.)); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.5,.36,.045),vec3(.2,.09,.025),smoothstep(.55,.85,wn+u*.25))*mix(1.2,.9,v),smoothstep(0.,.55,vWilt*1.3-wn*.3+u*.1)); }',
   })
   M.cap = patch(std({ vertexColors: true, roughness: 0.5 }), {
     vPars: 'attribute vec2 aUv; varying vec2 vU;', vMain: 'vU=aUv;', fPars: 'varying vec2 vU;', trans: 'gTrans=.18; gTransCol=vec3(1.4,.8,.4);',
@@ -164,23 +175,26 @@ export function makeMaterials() {
   })
   M.grain = patch(std({ vertexColors: false, roughness: 0.42 }), { fMap: 'diffuseColor.rgb*=mix(.62,1.25,vn(vW*2.6))*mix(.85,1.12,vn(vW*9.));', fNormal: 'vec3 gq=vW*3.4; float g0=vn(gq); vec3 gg=vec3(vn(gq+vec3(.3,0.,0.)),vn(gq+vec3(0.,.3,0.)),vn(gq+vec3(0.,0.,.3)))-g0; normal=normalize(normal-(viewMatrix*vec4(gg,0.)).xyz*1.5);', trans: 'gTrans=.3;' })
   M.shoot = patch(std({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }), { trans: 'gTrans=.6; gTransCol=vec3(1.2,1.4,.4);' })
-  M.cookie = patch(std({ map: TEX.cookie, normalMap: TEX.cookie_n, roughness: 0.88, vertexColors: true }), { trans: 'gTrans=.12; gTransCol=vec3(1.5,1.,.5);' })
+  const cookie = () => patch(plug(std({ roughness: 0.88, vertexColors: true }), { map: 'cookie', normalMap: 'cookie_n' }), { trans: 'gTrans=.12; gTransCol=vec3(1.5,1.,.5);' }); M.cookie = cookie(); M.cookieI = cookie() /* 碎屑是重複擺放的：和大餅乾共用一份，three.js 會每格來回重算設定 */
   // 露珠：天空的倒像＋亮邊＋太陽高光
-  M.dew = new THREE.ShaderMaterial({
-    uniforms: { ...U, tP: t('pano'), uSun: { value: SUN_DIR }, uTint: { value: new THREE.Color(1, 1, 1) } },
+  const dew = () => new THREE.ShaderMaterial({
+    uniforms: { ...U, tP: pano, uSun: { value: SUN_DIR }, uTint: { value: new THREE.Color(1, 1, 1) } },
     vertexShader: COMMON_V + 'varying vec3 vN; varying vec3 vT; void main(){ vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); w.x+=swayX(w.xyz); vW=w.xyz; vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal); vT=vec3(1.);\n#ifdef USE_INSTANCING_COLOR\nvT=instanceColor;\n#endif\n gl_Position=projectionMatrix*viewMatrix*w; }',
     fragmentShader: SKY_GLSL + 'uniform vec3 uTint; varying vec3 vN,vW,vT; void main(){ vec3 V=normalize(vW-cameraPosition), N=normalize(vN); float ndv=saturate(-dot(V,N)); vec3 r=refract(V,N,.75); r=normalize(refract(r,-reflect(-N,r),1.33)+r*.4); vec3 c=skyCol(r)*vT*mix(.35,1.05,ndv); float F=.02+.98*pow(1.-ndv,5.); vec3 R=reflect(V,N); c=mix(c,skyCol(R),F); c+=(uGlow*.55+vec3(.45,.45,.42)*uSkyT)*(pow(saturate(dot(R,uSun)),420.)*22.+pow(saturate(dot(-N,uSun)),7.)*.9*ndv*vT)*(1.-uStorm*.85); gl_FragColor=vec4(c,1.); }',
-  })
+  }); M.dew = dew(); M.dewTint = dew() // 染色的（蜜露、彈珠）另一份
+  M.depth = new THREE.MeshDepthMaterial(); M.depthSway = depthMat(true); M.depthLeaf = depthMat(false, 'leaf')
 }
 export { SKY_GLSL }
+/** 重複擺放的小東西專用的影子材質：和單件的共用一份，three 每格都會重新比對一次著色器設定 */
+export const instDepth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }), /** 各自染色的那一批用這份，不要混用 */ instDepthC = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide })
 export function skyMesh() {
-  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ...U, tP: { value: TEX.pano }, uSun: { value: SUN_DIR } },
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ...U, tP: pano, uSun: { value: SUN_DIR } },
     vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
     fragmentShader: SKY_GLSL + 'varying vec3 vD; void main(){ gl_FragColor=vec4(skyCol(normalize(vD)),1.); }' })
   const s = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 32), m); s.frustumCulled = false; s.renderOrder = 10; return s
 }
-export function depthMat(sway: boolean, map?: THREE.Texture) {
-  const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); if (map) { m.map = map; m.alphaTest = 0.5 }
+function depthMat(sway: boolean, map?: string) {
+  const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); if (map) { plug(m, { map }); m.alphaTest = 0.5 }
   if (sway) { m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + COMMON_V).replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=transformed; transformed.x+=swayX(transformed);') }; m.customProgramCacheKey = () => 'sway' + !!map }
   return m
 }

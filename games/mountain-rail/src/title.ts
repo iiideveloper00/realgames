@@ -12,9 +12,9 @@ export const partOf = (S: Save, h?: number) => h !== undefined ? dayPart(h) : S.
 /** 今天首頁的景色；第一天是平常的樣子 */
 export const homeOf = (S: Save, k = dayKey()) => homeLook(dayNum(k), S.d0)
 /** 首頁停在雪山線的哪一站：做到哪一關，車就停在哪；全部做完以後兩邊輪流 */
-export const snowAt = (S: Save, k = dayKey()) => S.stars.m4 ? MISSIONS.find(q => q.job === 'plow' && !S.stars[q.id]) ?? (dayNum(k) % 2 ? MISSIONS[MISSIONS.length - 1] : undefined) : undefined
+export const snowAt = (S: Save, k = dayKey()) => S.stars.m4 ? MISSIONS.find(q => q.kinds[0] === 'plow' && !S.stars[q.id]) ?? (dayNum(k) % 2 ? MISSIONS[MISSIONS.length - 1] : undefined) : undefined
 /** 開機先看到的定格圖 */
-export const poster = (S: Save) => { const l = homeOf(S), t = partOf(S), q = snowAt(S); if (q) return `${q.id}-${t === 'night' ? 'night' : 'day'}`; return l ? `${l}-${t === 'night' ? 'night' : 'day'}` : t }
+export const poster = (S: Save) => { const l = homeOf(S), t = partOf(S), q = snowAt(S); if (q) return `${q.id === 's5' ? 's2' : q.id}-${t === 'night' ? 'night' : 'day'}`; return l ? `${l}-${t === 'night' ? 'night' : 'day'}` : t }
 /** 首頁的按鈕 */
 export function titleHtml(S: Save) {
   const ck = S.ck, cm = ck && (MISSIONS.find(q => q.id === ck.m) ?? dailyById(ck.m, ck.tp)), free = !!S.stars.m1, all = MISSIONS.every(q => S.stars[q.id]), k = dayKey(), got = S.days[k] ?? [], left = free ? 3 - tableOf(S, k).filter((_, i) => got[i]).length : 0

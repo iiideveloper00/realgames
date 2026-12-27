@@ -1,3 +1,4 @@
+import type { Hint } from './harbor';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture';
@@ -20,7 +21,7 @@ const PEAK = 190;
 
 /** 第二個工程「山坡上的家」：任務 6 開挖、7 打樁灌漿、8 吊裝、9 豪雨、10 交屋後自由玩 */
 export class Hillside {
-  house!: HouseSite; run!: Runoff; hoist: Hoist; private crumb: { x: number; t: number } | null = null; slides = 0; private p0 = -1; private nextSlide = 0; flood = 0; private top = -9; private openT = 0; private calm = 0; private combo = 0; private ditchP = 0; private spill = 0;
+  house!: HouseSite; run!: Runoff; hoist: Hoist; private crumb: { x: number; t: number } | null = null; slides = 0; private p0 = -1; private nextSlide = 0; flood = 0; private top = -9; private openT = 0; private calm = 0; private combo = 0; private allT = 0; private sw = false; private ditchP = 0; private spill = 0;
   constructor(readonly g: Game, readonly paint: PBRMaterial, readonly ghostMat: PBRMaterial, readonly wn: BaseTexture) { const h = this.hoist = new Hoist(g, ghostMat); h.wind = i => (i >= 4 ? .8 : .3); h.onSet = i => this.panelSet(i); h.onAll = () => { if (!g.won) g.complete(); }; }
   private build() { if (this.house) return; const g = this.g; this.house = new HouseSite(g.scene, this.paint, g.ctx.cast); this.run = new Runoff(g.scene, g.ter, this.wn); }
   /** 進出山坡工地 */
@@ -29,9 +30,9 @@ export class Hillside {
   extra() { const m = this.g.mission; return m === 7 ? [(this.g.m.piler.piles as Pile[]).filter(p => p.done).length] : [this.g.placed]; }
 
   setup(mi: number, stage: number, cp: boolean): Cone[] {
-    const g = this.g, { excavator: E, truck: T, dozer: D, crane: C, piler: P } = g.m, soil = g.ter.soil, cones: Cone[] = []; this.crumb = null; this.slides = 0; this.p0 = -1; this.flood = 0; this.top = -9; this.nextSlide = 0; this.calm = 0; this.combo = 0; this.ditchP = 0; this.spill = 0; this.hoist.clear(); g.level = VY - .9; g.flood = -9; this.house.set(mi - 1); this.house.props(mi, (x, z) => g.ter.groundAt(x, z)); this.run.reset(mi >= 9); P.clear(); const n = cp ? g.save.cp?.extra[0] ?? 0 : 0;
+    const g = this.g, { excavator: E, truck: T, dozer: D, crane: C, piler: P } = g.m, soil = g.ter.soil, cones: Cone[] = []; this.crumb = null; this.slides = 0; this.p0 = -1; this.flood = 0; this.top = -9; this.nextSlide = 0; this.calm = 0; this.combo = 0; this.allT = 0; this.sw = false; this.ditchP = 0; this.spill = 0; this.hoist.clear(); g.level = VY - .9; g.flood = -9; this.house.set(mi - 1); this.house.props(mi, (x, z) => g.ter.groundAt(x, z)); this.run.reset(mi >= 9); P.clear(); const n = cp ? g.ck(mi)?.extra[0] ?? 0 : 0;
     if (mi === 6) { g.show('excavator', true); g.show('truck', true); E.place(0, .9, 0); E.resetArm(); T.place(7.2, .1, 0); g.active = 'excavator'; g.setDesign(DESIGN_CUT); for (const [x, z] of [[4.6, 4.2], [-4.6, 4.2], [-4.8, .6], [10, .8]]) cones.push({ k: 'cone', x, z }); cones.push({ k: 'drum', x: -8.6, z: 2.4 }, { k: 'drum', x: -8, z: 2.7 }); }
-    if (mi === 7) { g.show('piler', true); P.bottom = .05; P.setPiles(PILES, stage ? 6 : n); if (stage || n || g.real) P.place(0, -6, 0); else { P.place(0, -2.95, 0); P.stand(P.piles[4]); } g.active = 'piler'; if (stage) this.toPour(); for (const x of [-5.6, 5.6]) for (const z of [-2, 1.5, 5]) cones.push({ k: 'cone', x, z }); }
+    if (mi === 7) { g.show('piler', true); P.bottom = .05; P.setPiles(PILES, stage ? 6 : cp ? g.ck(mi)?.piles ?? /* 舊存檔只有根數：第一根一定是正中間那根 */ [4, 0, 1, 2, 3, 5].slice(0, n) : 0); if (stage || n || g.real) P.place(0, -6, 0); else { P.place(0, -2.95, 0); P.stand(P.piles[4]); } g.active = 'piler'; if (stage) this.toPour(); for (const x of [-5.6, 5.6]) for (const z of [-2, 1.5, 5]) cones.push({ k: 'cone', x, z }); }
     if (mi === 8) {
       g.show('crane', true); C.place(12.5, -6.5, 0); C.resetArm(2.0); g.active = 'crane'; this.hoist.begin(PANELS, n, (i, m, gh) => this.house.panel(i, m, gh), this.paint); for (let i = 0; i < n; i++) this.house.braces[i]?.setEnabled(true); if (n >= 4) for (const b of this.house.braces) b.setEnabled(false);
       for (let i = 0; i < 4; i++) cones.push({ k: 'cone', x: 8.4, z: -10.5 + i * 2.4 });
@@ -70,15 +71,15 @@ export class Hillside {
   }
 
   private found(dt: number, tick: boolean) {
-    const g = this.g, P = g.m.piler; void dt;
-    if (this.g.stage === 0) { const n = (P.piles as Pile[]).filter(p => p.done).length; g.prog = (n + P.prog * (P.stage === 'drive' ? 1 : 0)) / P.piles.length; g.hud.objective(['piler', 'pump'], g.prog, `${n}/${P.piles.length}`); if (P.stage === 'drive') g.hud.meter({ v: clamp(P.lift / 1.5), line: clamp(P.sweet / 1.5), dry: true, bad: P.lift > P.sweet * 1.3, good: P.lift > P.sweet * .82 && P.lift <= P.sweet * 1.3 }); else g.hud.meter(null); }
+    const g = this.g, P = g.m.piler;
+    if (this.g.stage === 0) { const n = (P.piles as Pile[]).filter(p => p.done).length; g.prog = (n + P.prog * (P.stage === 'drive' ? 1 : 0)) / P.piles.length; g.hud.objective(['piler', 'pump'], g.prog, `${n}/${P.piles.length}`); /* 六根都好了就換灌漿：看完成數、用遊戲時間算，中途鎖屏或重開都接得下去 */ if (n && n === P.piles.length && (this.allT += dt) > 1.1 && !this.sw) { this.sw = true; void Promise.resolve(g.swap(async () => { this.toPour(); g.checkpoint(); })).finally(() => { this.sw = false; }); } if (P.stage === 'drive') g.hud.meter({ v: clamp(P.lift / 1.5), line: clamp(P.sweet / 1.5), dry: true, bad: P.lift > P.sweet * 1.3, good: P.lift > P.sweet * .82 && P.lift <= P.sweet * 1.3 }); else g.hud.meter(null); }
     else if (tick && g.concrete) { const p = g.concrete.progress(SLAB.cx, SLAB.cz, SLAB.hx, SLAB.hz); g.prog = clamp(p / .965); g.hud.objective(['piler', 'pump'], g.prog, '', 1); if (g.prog >= 1) g.complete(); }
   }
   hit(r: number, crack: boolean) {
-    const g = this.g; g.shake = Math.max(g.shake, .2 + .26 * Math.min(1.4, r)); g.hud.bump(); for (const w of g.crowd.people) if (Math.random() < .1) w.wave = .8; if (g.state !== 'play') return;
-    if (crack) { this.combo = 0; g.quality -= .08; g.cost += 3000; g.acc += g.quality < .8 ? 1 : 0; g.hud.toast('crack', '', true, 1100); g.snd.play('creak', .7, 1.6); } else if (r >= .8) { this.combo++; g.hud.toast('star', this.combo > 1 ? `×${this.combo}` : '', false, 700); } else { this.combo = 0; if (r < .5) g.hud.toast('up', '', false, 700); }
+    const g = this.g, learn = g.teach.gate('hammer') || g.coach.on; /* 帶過一次之後照一般規則算 */ g.teach.hit(r, crack); g.shake = Math.max(g.shake, .2 + .26 * Math.min(1.4, r)); g.hud.bump(); for (const w of g.crowd.people) if (Math.random() < .1) w.wave = .8; if (g.state !== 'play') return;
+    if (crack) { this.combo = 0; if (!learn) { g.quality -= .08; g.cost += 3000; g.acc += g.quality < .8 ? 1 : 0; } /* 還在學的時候打裂不扣錢 */ g.hud.toast('crack', '', true, 1100); g.snd.play('creak', .7, 1.6); } else if (r >= .8) { this.combo++; g.hud.toast('star', this.combo > 1 ? `×${this.combo}` : '', false, 700); } else { this.combo = 0; if (r < (learn ? .8 : .5)) g.hud.toast('up', '', false, 700); }
   }
-  pileDone() { const g = this.g, P = g.m.piler; g.snd.play('step'); g.snd.play('bolt', .7); if (g.state !== 'play') return; g.cheer(2.2); g.checkpoint(); if ((P.piles as Pile[]).every(p => p.done)) { g.hud.toast('pump'); setTimeout(async () => { if (g.state !== 'play' || g.mission !== 7) return; await g.hud.fade(true); this.toPour(); g.camSnap(); g.checkpoint(); g.hud.fade(false); }, 1100); } else { g.hud.toast('check'); g.toPile(); } }
+  pileDone() { const g = this.g, P = g.m.piler; g.snd.play('step'); g.snd.play('bolt', .7); if (g.state !== 'play') return; g.cheer(2.2); g.checkpoint(); if ((P.piles as Pile[]).every(p => p.done)) { g.hud.toast('pump'); } else { g.hud.toast('check'); g.toPile(); } }
   private toPour() {
     const g = this.g, s = g.ter.soil, P = g.m.pump, d = g.m.piler; g.stage = 1; g.prog = 0; const i0 = Math.round((SLAB.cx - SLAB.hx - s.ox) / s.cell), i1 = Math.round((SLAB.cx + SLAB.hx - s.ox) / s.cell), j0 = Math.round((SLAB.cz - SLAB.hz - s.oz) / s.cell), j1 = Math.round((SLAB.cz + SLAB.hz - s.oz) / s.cell); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * s.S + i; s.h[k] = SLAB.bed; s.l[k] = 0; s.hard[k] = 1; } s.touch(i0, j0, i1, j1, false); for (const p of d.piles) p.top = .03; d.setPiles(PILES, 6);
     d.place(-9.4, -5.4, .5); this.house.form.setEnabled(true); this.house.mat7.setEnabled(true); g.show('pump', true); P.place(1.6, -9.6, 0); P.nozzle.set(0, 3, SLAB.cz); g.pour = SLAB; g.concrete = new Concrete(g.ter, SLAB.cx - SLAB.hx, SLAB.cz - SLAB.hz, SLAB.hx * 2, SLAB.hz * 2, SLAB.top, SLAB.top - SLAB.bed); P.concrete = g.concrete; P.rate = 2.1; g.active = 'pump'; g.camD = 17; g.userOrbit = 0; g.hud.meter(null); g.tut = ''; g.scn.clearProps();
@@ -86,7 +87,7 @@ export class Hillside {
 
   /** 吊裝：與吊鋼梁同一套手感，只是每片的落點不同 */
   slot() { return this.hoist.slot(); } get high() { return this.hoist.high; }
-  private panelSet(i: number) { this.house.braces[i]?.setEnabled(true); if (this.g.placed === 4) { setTimeout(() => { for (const b of this.house.braces) b.setEnabled(false); }, 2500); this.g.hud.toast('star'); } }
+  private panelSet(i: number) { this.house.braces[i]?.setEnabled(true); if (this.g.placed === 4) { this.g.later(2.5, () => { for (const b of this.house.braces) b.setEnabled(false); }); this.g.hud.toast('star'); } }
 
   /** 豪雨：溪水漫進院子，挖溝接到排水道才會退 */
   private rain(dt: number, tick: boolean) {
@@ -98,7 +99,7 @@ export class Hillside {
     const z0 = 5, sp = R.speed(GX, z0); if (sp > .5 && Math.random() < dt * 9 * Math.min(1, sp)) { const x = GX + (Math.random() - .5) * 2; g.fx.puffs.splash(x, s.height(x, z0) + R.at(x, z0) + .05, z0, (Math.random() - .5) * .6, .9, -sp * .6, .4, .3); }
     g.hud.objective(['excavator'], g.prog); g.hud.meter({ v: clamp((this.top + .25) / .75), line: (SLAB.top + .25) / .75, bad: over > 0 });
     if (g.prog >= 1) { this.calm += dt; if (this.calm > 6 && over < 0) g.complete(); } else { this.calm = 0; if (t > PEAK + 60 && over < 0) g.complete(); }
-    g.thunderT -= dt; if (g.thunderT < 0) { g.thunderT = 8 + Math.random() * 13; g.sky.flash = 1; setTimeout(() => g.snd.play('thunder', .5 + Math.random() * .5), 500 + Math.random() * 1600); }
+    g.thunderT -= dt; if (g.thunderT < 0) { g.thunderT = 8 + Math.random() * 13; g.sky.flash = 1; g.later(.5 + Math.random() * 1.6, () => g.snd.play('thunder', .5 + Math.random() * .5)); }
   }
 
   // ───────── 完工縮時、交屋 ─────────
@@ -117,15 +118,16 @@ export class Hillside {
   }
 
   // ───────── 提示 ─────────
-  hint(i: { touched: boolean }) {
-    const g = this.g, m = g.mission, E = g.m.excavator, T = g.m.truck; let tag: Tag = null, A: Vector3 | null = null, B: Vector3 | null = null, pad: Pad = ''; const S = g.ter; void i;
-    if (m === 6) { const full = E.loaded, c = T.bedCenter(); c.y += 1.2; const park = !T.path && !T.auto; if (this.crumb) tag = { p: new Vector3(this.crumb.x, S.groundAt(this.crumb.x, 8.4) + .4, 8.4), t: 'warn' }; else if (full && park) { if (g.idleT > 1.5 || g.time < 40) tag = { p: c, t: 'dump' }; } else if (full) tag = { p: new Vector3(7.4, 2.4, .1), t: 'clock' }; else if (g.prog < .12) { A = new Vector3(0, S.groundAt(0, 8.6), 8.6); B = A; } }
-    if (m === 7 && g.stage === 0) { const P = g.m.piler; if (P.stage === 'walk') { const q = P.tgt ?? P.next(); if (q) { tag = { p: new Vector3(q.x, S.groundAt(q.x, q.z) + .5, q.z), t: '' }; if (!P.tgt && (P.piles as Pile[]).every(p => !p.done)) { A = new Vector3(q.x, S.groundAt(q.x, q.z) + .1, q.z); B = A; } } } else if (P.stage === 'drive' && P.hits < 3 && !P.auto) { if (g.save.done < 7 && !g.real && P.cur && !(P.piles as Pile[]).some(p => p.done)) A = B = new Vector3(P.cur.x, P.y + 1.6, P.cur.z); else pad = 'hold'; } }
-    if (m === 7 && g.stage === 1 && g.prog < .3) { A = new Vector3(-3, .2, 2.4); B = new Vector3(3, .2, 2.4); }
+  hint(_i?: unknown): Hint {
+    const g = this.g, m = g.mission, E = g.m.excavator, T = g.m.truck; let tag: Tag = null, A: Vector3 | null = null, B: Vector3 | null = null, pad: Pad = '', k = ''; const S = g.ter;
+    if (m === 6) { const full = E.loaded, c = T.bedCenter(); c.y += 1.2; const park = !T.path && !T.auto; if (this.crumb) tag = { p: new Vector3(this.crumb.x, S.groundAt(this.crumb.x, 8.4) + .4, 8.4), t: 'warn' }; else if (full && park) { tag = { p: c, t: 'dump' }; A = B = c; k = 'dump'; } else if (full) tag = { p: new Vector3(7.4, 2.4, .1), t: 'clock' }; else { const q = g.digAt() ?? [0, 8.6]; A = B = new Vector3(q[0], S.groundAt(q[0], q[1]) + .1, q[1]); tag = { p: A, t: '' }; k = 'dig'; } }
+    if (m === 7 && g.stage === 0) { const P = g.m.piler; if (P.stage === 'walk') { const q = P.tgt ?? P.next(); if (q) { tag = { p: new Vector3(q.x, S.groundAt(q.x, q.z) + .5, q.z), t: '' }; if (!P.tgt && (g.real || g.teach.gate('pileAim'))) { A = B = new Vector3(q.x, S.groundAt(q.x, q.z) + .1, q.z); k = 'pileAim'; } } } else if (P.cur) { tag = { p: new Vector3(P.cur.x, P.y + 2.6, P.cur.z), t: P.stage === 'drive' ? '' : 'clock' }; if (P.stage === 'drive') { pad = 'hold'; k = 'hammer'; } } }
+    if (m === 7 && g.stage === 1) { const q = g.lowPour(); tag = { p: new Vector3(q[0], .3, q[1]), t: '' }; A = new Vector3(-3, .2, 2.4); B = new Vector3(3, .2, 2.4); k = 'pour'; }
     if (m === 8) return this.hoist.hint();
-    if (m === 9) { const full = E.loaded, d = DESIGN_DITCH; if (full) tag = { p: new Vector3(-10.9, S.groundAt(-10.9, E.tip.z) + .7, clamp(E.tip.z, -5, 3)), t: 'dump' }; else if (g.idleT > 1.4 && g.prog < 1 && g.time > 9) { const p = this.high1(); if (p) tag = { p, t: '' }; } if (g.time < 9 && !full) { A = new Vector3(d.cx, .3, d.cz + d.hz - 1); B = new Vector3(d.cx, .1, d.cz - d.hz + 1); } }
-    return { tag, A, B, pad };
+    if (m === 9) { const full = E.loaded, d = DESIGN_DITCH; if (full) { const z = clamp(E.tip.z, -5, 3); A = B = new Vector3(-10.9, S.groundAt(-10.9, z) + .5, z); tag = { p: A, t: 'dump' }; k = 'dump'; } else if (g.prog < 1) { const q = g.digAt(this.dig9); if (q) { A = B = new Vector3(q[0], S.groundAt(q[0], q[1]) + .3, q[1]); tag = { p: A, t: '' }; k = 'dig'; } } void d; }
+    return { tag, A, B, pad, k };
   }
+  private dig9 = (): V2 | null => { const p = this.high1(); return p ? [p.x, p.z] : null; };
   /** 水溝裡還最高的地方 */
   private high1() { const s = this.g.ter.soil, d = DESIGN_DITCH; let b = .25, p: Vector3 | null = null; for (let z = d.cz - d.hz + .4; z <= d.cz + d.hz - .3; z += .5) { const h = s.height(d.cx, z), e = h - designY(d, z); if (e > b) { b = e; p = new Vector3(d.cx, h + .4, z); } } return p; }
 }

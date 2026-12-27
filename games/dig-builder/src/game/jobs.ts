@@ -13,7 +13,7 @@ export const STEP: Record<Step['t'], Ic> = { dig: 'excavator', level: 'dozer', p
 export const today = (d = new Date()) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
 const T: Record<Step['t'], number> = { dig: 230, level: 120, pile: 38, pour: 70, lift: 66 };
 export const stepsOf = (j: { k: string }): Step[] => bldOf(j.k)?.steps ?? [{ t: 'dig', plan: 'own' }];
-export const nameOf = (j: { k: string }) => bldOf(j.k)?.name ?? '自己設計的公園';
+export const nameOf = (j: { k: string }) => bldOf(j.k)?.name ?? '自建公園';
 const par = (k: string) => Math.round(stepsOf({ k }).reduce((a, s) => a + (s.t === 'pile' ? T.pile * s.ps.length : s.t === 'lift' ? T.lift * (bldOf(k)!.parts!.length) : T[s.t]), 0) / 10) * 10;
 /** 還沒學過的機具先不出現 */
 const NEED: Record<Step['t'], number> = { dig: 1, pour: 1, level: 2, lift: 3, pile: 4 };
@@ -29,7 +29,7 @@ export const dailyJob = (s: Save, day = today()) => make(dailyKind(day, s.done),
 /** 再接一個：避開今天和明天的每日工程，也盡量挑鎮上還沒有的 */
 export function extraJob(s: Save): Job { const d = today(), av = open(s.done).map(b => b.id), no = [dailyKind(d, s.done), dailyKind(d + 1, s.done), s.town[s.town.length - 1]?.k], n = s.ex + 1, c = av.filter(k => !no.includes(k)), fresh = c.filter(k => !s.town.some(t => t.k === k)), L = fresh.length ? fresh : c.length ? c : av; return make(shuffle(L, n * 17 + 3)[0], 90000 + n * 13, s, false, d); }
 export const ownJob = (s: Save, p: string): Job => ({ ...make('own', 50000 + s.town.length * 7 + s.ex, s, false, today()), k: 'own', p, wx: 'clear' });
-export const goalOf = (j: Job): [Ic, string] => (j.goal === 'time' ? ['clock', mmss(Math.round(j.par * .82))] : j.goal === 'fuel' ? ['fuel', '75%'] : j.goal === 'neat' ? ['gem', '95'] : ['shield', '']);
+export const goalOf = (j: Job): [Ic, string] => (j.goal === 'time' ? ['clock', mmss(Math.round(j.par * .82))] : j.goal === 'fuel' ? ['fuel', '75%'] : j.goal === 'neat' ? ['gem', '95%'] : ['shield', '']);
 export const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t) % 60).padStart(2, '0')}`;
 export const RANK: [number, string][] = [[0, '小聚落'], [40, '小村子'], [90, '熱鬧村莊'], [160, '小鎮'], [260, '大鎮'], [400, '小城市'], [650, '大城市']];
 export const rankOf = (pop: number) => { let i = 0; while (i < RANK.length - 1 && pop >= RANK[i + 1][0]) i++; return { i, name: RANK[i][1], next: RANK[i + 1] ?? null }; };

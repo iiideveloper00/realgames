@@ -129,6 +129,19 @@ export class Forest {
     dropOld(); await breathe(0); for (const t of this.trees) { const k = this.key(t.x, t.z); (this.grid.get(k) || this.grid.set(k, []).get(k)!).push(t) }
   }
   private key(x: number, z: number) { return Math.floor((x + HALF) / 8) * 1000 + Math.floor((z + HALF) / 8) }
+  /** 路上事件的空地檢查，沿用碰撞格網與原本的樹冠間距。 */
+  treeAt(x: number, z: number, radius: number) {
+    const cells = Math.ceil((radius + .9) / 8)
+    for (let a = -cells; a <= cells; a++) for (let b = -cells; b <= cells; b++) {
+      const trees = this.grid.get(this.key(x + a * 8, z + b * 8))
+      if (!trees) continue
+      for (const t of trees) {
+        const dx = t.x - x, dz = t.z - z, gap = radius + (t.kind < 2 ? .9 : .5)
+        if (dx * dx + dz * dz < gap * gap) return true
+      }
+    }
+    return false
+  }
   /** 圓形碰撞：把點推離樹幹與岩石 */
   collide(p: THREE.Vector3, r: number) {
     let hit = false; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = this.grid.get(this.key(p.x + a * 8, p.z + b * 8)) || NONE; for (let i = 0; i < L.length; i++) { const t = L[i], dx = p.x - t.x, dz = p.z - t.z, m = r + t.r, d = hyp(dx, dz); if (d < m && d > 1e-4) { p.x = t.x + dx / d * m; p.z = t.z + dz / d * m; hit = true } } }

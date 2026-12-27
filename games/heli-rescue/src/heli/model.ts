@@ -1,3 +1,4 @@
+import { Panel } from './panel'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
@@ -5,7 +6,6 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { ShaderStore } from '@babylonjs/core/Engines/shaderStore'
 import type { Material } from '@babylonjs/core/Materials/material'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import type { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
@@ -29,7 +29,7 @@ export class HeliModel {
   rotor!: TransformNode
   tail!: TransformNode
   casters: Mesh[] = []
-  panel!: DynamicTexture
+  panel!: Panel
   wipers: TransformNode[] = []
   strobe!: Mesh
   nav!: Mesh
@@ -45,7 +45,7 @@ export class HeliModel {
   ;*build(scene: Scene): Generator<undefined, void> {
     const root = (this.root = new TransformNode('heli', scene)), M = mats
     const paint = new PBRMaterial('heliPaint', scene)
-    paint.albedoTexture = M.t('heli_c' + M.half); paint.bumpTexture = M.t('heli_n' + M.half); paint.bumpTexture.level = 0.7; paint.metallicTexture = M.t('heli_r')
+    paint.albedoTexture = M.t('heli_c', 1, M.half); paint.bumpTexture = M.t('heli_n', 1, M.half); paint.bumpTexture.level = 0.7; paint.metallicTexture = M.t('heli_r')
     paint.useRoughnessFromMetallicTextureGreen = true; paint.useRoughnessFromMetallicTextureAlpha = false; paint.useMetallnessFromMetallicTextureBlue = true; paint.useAmbientOcclusionFromMetallicTextureRed = true; paint.metallic = 1; paint.roughness = 1
     paint.clearCoat.isEnabled = true; paint.clearCoat.intensity = 0.55; paint.clearCoat.roughness = 0.12
     M.fin(paint)
@@ -127,12 +127,10 @@ export class HeliModel {
 
     yield
     // 發光儀表
-    this.panel = M.canvas('panel', 1024, 384, (x) => { x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 384) })
-    const pm = new StandardMaterial('panel', scene); pm.disableLighting = true; pm.emissiveTexture = this.panel; pm.diffuseColor = Color3.Black(); pm.specularColor = Color3.Black()
-    const pg = new Geo(); pg.at([0, -0.24, 4.62], [-18, 0, 0], (q) => { const a = q.v(-0.82, -0.28, -0.176, 0, 0, -1, 0, 0), b = q.v(0.82, -0.28, -0.176, 0, 0, -1, 1, 0), c = q.v(0.82, 0.29, -0.176, 0, 0, -1, 1, 1), d = q.v(-0.82, 0.29, -0.176, 0, 0, -1, 0, 1); q.quad(a, b, c, d) }); pg.build('hp', scene, pm, root)
+    this.panel = new Panel(scene, root)
 
     // 雨刷
-    for (const s of [-1, 1]) { const n = new TransformNode('wiper' + s, scene); n.parent = root; n.position.set(s * 0.50, 0.03, 5.03); n.rotation.x = -0.70; const w = new Geo().col(0.02, 0.02, 0.021); w.at([0, 0.36, 0.03], null, (q) => q.box(0.018, 0.74, 0.018, 0.004)); w.at([0, 0.46, 0.012], null, (q) => q.box(0.035, 0.58, 0.012, 0.003)); w.build('wm', scene, metal, n); this.wipers.push(n) }
+    for (const s of [-1, 1]) { const n = new TransformNode('wiper' + s, scene); n.parent = root; n.position.set(s * 0.50, 0.03, 5.03); n.rotation.x = -0.70; const w = new Geo().col(0.02, 0.02, 0.021); w.at([0, 0.36, 0.03], null, (q) => q.box(0.018, 0.74, 0.018, 0.004)); w.at([0, 0.46, 0.012], null, (q) => q.box(0.035, 0.58, 0.012, 0.003)); this.bits.push(w.build('wm', scene, metal, n)); this.wipers.push(n) }
 
     yield
     // 旋翼：五片槳葉（帶扭轉）與高速模糊盤
@@ -158,8 +156,8 @@ export class HeliModel {
     const td = new Geo().at([0.06, 0, 0], [0, 0, 90], (q) => q.surf((u, v) => { const a = u * 6.283185, r = v * 1.36; return [Math.cos(a) * r, 0, Math.sin(a) * r, 0, 1, 0, 0.5 + Math.cos(a) * v * 0.498, 0.5 + Math.sin(a) * v * 0.498] }, 32, 2)).build('td', scene, this.discMat, this.tail); td.alphaIndex = 11
 
     // 航行燈
-    const lamp = (n: string, c: [number, number, number], at: P3, r = 0.045) => { const m = new Geo().at(at, null, (q) => q.sphere(r, r, r, 10)).build(n, scene, M.glow('gl' + n, c, 6), root); return m }
-    this.nav = lamp('navR', [0, 1, 0.25], [1.92, 1.27, -7.72]); lamp('navL', [1, 0.05, 0.03], [-1.92, 1.27, -7.72]); this.strobe = lamp('strobe', [1, 1, 1], [0, 3.56, -9.5], 0.06); lamp('beacon', [1, 0.06, 0.03], [0, -1.30, -2.4], 0.06)
+    const lamp = (n: string, c: [number, number, number], at: P3, r = 0.045) => { const m = new Geo().at(at, null, (q) => q.sphere(r, r, r, 10)).build(n, scene, M.glow('gl' + n, c, 6), root); this.bits.push(m); return m }
+    this.nav = lamp('navR', [0, 1, 0.25], [1.92, 1.27, -7.72]); lamp('navL', [1, 0.05, 0.03], [-1.92, 1.27, -7.72]); this.strobe = lamp('strobe', [1, 1, 1], [0, 3.56, -9.5], 0.06); this.bits.pop(); lamp('beacon', [1, 0.06, 0.03], [0, -1.30, -2.4], 0.06)
   }
   pilotR!: Mesh; private outer: Mesh[] = []; private frame!: Mesh
   /** 座艙視角專用的內裝：窗框、門框、頂板、艙壁，沿著同一個機身曲面長出來 */
@@ -182,13 +180,17 @@ export class HeliModel {
     for (const e of [-1, 1]) { r3(q.col(...suit), [[e * 0.21, 0.13, -0.06], [e * 0.28, -0.12, 0.05], [e * 0.13, -0.24, 0.42]], 0.062); q.at([e * 0.10, -0.25, 0.49], null, (t) => t.col(...dark).sphere(0.05, 0.05, 0.065, 10)); r3(q.col(...suit), [[e * 0.10, -0.40, -0.05], [e * 0.14, -0.34, 0.42], [e * 0.13, -0.72, 0.72]], 0.085); q.at([e * 0.13, -0.80, 0.80], null, (t) => t.col(...dark).box(0.10, 0.10, 0.26, 0.03)) }
   }
   /** 熱像：機身只剩半透明的輪廓，看得到後面的海和人 */
-  private xray: ShaderMaterial | null = null; private worn = new Map<Mesh, Material | null>(); private hid: Mesh[] = []
+  private xray: ShaderMaterial | null = null; private ghosts: Mesh[] = []; private hid: Mesh[] = []; private seeThru = false
+  /** 透視機身是另外一份，不換原本的材質：換掉的話引擎會把著色器丟掉，切回來又要重編 */
   ghost(on: boolean, cam?: Vector3) {
-    const L = this.root.getChildMeshes() as Mesh[]; if (!this.xray) { const x = (this.xray = new ShaderMaterial('xray', this.root.getScene(), 'xray', { attributes: ['position', 'normal'], uniforms: ['world', 'viewProjection', 'uCam'], needAlphaBlending: true })); x.disableDepthWrite = true; const b = L.find((m) => m.name === 'hb'); x.setVector3('uCam', Vector3.Zero()); if (b) x.forceCompilation(b) }
-    if (cam) { this.xray.setVector3('uCam', cam); return } if (on === this.worn.size > 0) return
-    if (on) for (const m of L) { if (/^(hb|hs|hd|hub|tr)$/.test(m.name)) { this.worn.set(m, m.material); m.material = this.xray } else if (m.isVisible && m !== this.frame) { m.isVisible = false; this.hid.push(m) } } else { for (const [m, q] of this.worn) m.material = q; for (const m of this.hid) m.isVisible = true; this.worn.clear(); this.hid = [] }
+    if (!this.xray) { const x = (this.xray = new ShaderMaterial('xray', this.root.getScene(), 'xray', { attributes: ['position', 'normal'], uniforms: ['world', 'viewProjection', 'uCam'], needAlphaBlending: true })); x.disableDepthWrite = true; x.setVector3('uCam', Vector3.Zero()); for (const m of this.root.getChildMeshes() as Mesh[]) if (/^(hb|hs|hd|hub|tr)$/.test(m.name)) { const c = m.clone('x_' + m.name, m.parent, true)!; c.material = x; c.receiveShadows = false; c.setEnabled(false); this.ghosts.push(c) } }
+    if (cam) { this.xray.setVector3('uCam', cam); return } if (on === this.seeThru) return; this.seeThru = on
+    if (on) { for (const m of this.root.getChildMeshes() as Mesh[]) if (m.isVisible && m !== this.frame && !this.ghosts.includes(m)) { m.isVisible = false; this.hid.push(m) } } else { for (const m of this.hid) m.isVisible = true; this.hid = [] } for (const m of this.ghosts) m.setEnabled(on)
   }
+  /** 遠看不到的小零件（航行燈的燈泡、雨刷；儀表只有座艙看得到）：鏡頭離遠就不畫，光暈另外畫所以燈還在 */ private bits: Mesh[] = []; private bitsOn = true; private pit = true
+  near(d: number, inside: boolean) { const on = d < 13; if (on !== this.bitsOn) { this.bitsOn = on; for (const m of this.bits) m.setEnabled(on) } if (inside !== this.pit) { this.pit = inside; this.panel.on = inside } }
   setInside(inside: boolean) { this.pilotR.setEnabled(!inside); this.frame.setEnabled(inside); for (const m of this.outer) m.setEnabled(!inside) }
+  /** 槳葉的透明度跟著轉速變，不能凍住 */ get live() { return this.bladeMat }
   update(dt: number, t: number, wiping: boolean) {
     // 真實轉速會和更新率混疊；高速時用模糊盤加低速可辨的葉影
     const r = this.rpm; this.spin += dt * (r > 0.5 ? 19.7 : r * 30); this.rotor.rotation.y = -this.spin; this.tail.rotation.x = this.spin * 2.7

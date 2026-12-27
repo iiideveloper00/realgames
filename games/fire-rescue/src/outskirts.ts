@@ -4,7 +4,7 @@ import type { MissionDef } from './missions.ts'
 const P = (t: string, x: number, z: number, r = 0, o: Partial<PropDef> = {}): PropDef => ({ t, x, z, r, ...o }), B = (x: number, z: number, w: number, d: number, h: number) => P('block', x, z, 0, { w, d, h })
 /** 任務六：地下停車場。電動車一直復燃，用絞盤拖出來泡水 */
 export const M6: MissionDef = {
-  drive: { seed: 103, len: 760, rain: 0, dense: 1 }, id: 'park', no: '六', title: '電動車火警', place: '青山社區・地下一樓', street: 'park', radio: '電動車燒起來了！', need: 2, par: 200, reward: 6, hose: 48,
+  drive: { seed: 103, len: 760, rain: 0, dense: 1 }, id: 'park', no: '六', title: '電動車火警', place: '青山社區・地下一樓', street: 'park', radio: '電動車起火', need: 2, par: 200, reward: 6, hose: 48,
   level: {
     id: 'park', w: 44, d: 22, h: 2.9, growth: 0.5, prerun: 26, maxBurn: 60,
     rooms: [
@@ -27,7 +27,7 @@ export const M6: MissionDef = {
 }
 /** 任務七：山區民宿。沒有消防栓，自己把溪水拉過來 */
 export const M7: MissionDef = {
-  weather: 'wind', drive: { seed: 131, len: 700, rain: 0, dense: 0.55 }, id: 'inn', no: '七', title: '山霧民宿', place: '青嵐溪・山霧民宿', street: 'inn', radio: '這裡沒有消防栓！', need: 3, par: 270, reward: 7, hose: 42, fire: true,
+  weather: 'wind', drive: { seed: 131, len: 700, rain: 0, dense: 0.55 }, id: 'inn', no: '七', title: '山霧民宿', place: '青嵐溪・山霧民宿', street: 'inn', radio: '無消防栓', need: 3, par: 270, reward: 7, hose: 42, fire: true,
   level: {
     id: 'inn', w: 27, d: 28, h: 2.85, growth: 0.55, prerun: 34, maxBurn: 42,
     rooms: [
@@ -60,7 +60,7 @@ export const M7: MissionDef = {
 }
 /** 任務八：隧道。開風機、派隊友、把油罐車拖出來 */
 export const M8: MissionDef = {
-  drive: { seed: 167, len: 860, rain: 0, dense: 0.8 }, id: 'tunnel', no: '八', title: '青嵐隧道', place: '台 119 線・青嵐隧道', street: 'tunnel', radio: '全部隊伍，進隧道！', need: 3, par: 240, reward: 9, hose: 60,
+  drive: { seed: 167, len: 860, rain: 0, dense: 0.8 }, id: 'tunnel', no: '八', title: '青嵐隧道', place: '台 119 線・青嵐隧道', street: 'tunnel', radio: '進隧道！', need: 3, par: 240, reward: 9, hose: 60,
   level: {
     id: 'tunnel', w: 62.5, d: 11, h: 5.2, growth: 0.45, prerun: 24, maxBurn: 60,
     rooms: [

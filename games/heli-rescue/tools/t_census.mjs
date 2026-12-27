@@ -1,0 +1,5 @@
+// 開場畫面：每格要巡過哪些網格、哪些材質（找可以凍結或合併的）
+export default async ({ ev, wait }) => {
+  await ev(() => __game.play(__game.missions()[0])); await wait(4000)
+  const r = await ev(() => { const g = __game, s = g.scene, on = s.meshes.filter((m) => m.isEnabled()), act = new Set(s.getActiveMeshes().data.slice(0, s.getActiveMeshes().length)); g.frame(); return { all: s.meshes.length, on: on.length, act: act.size, nodes: s.transformNodes.filter((n) => n.isEnabled()).length, off: s.meshes.length - on.length, list: on.map((m) => `${act.has(m) ? '畫' : '－'} ${m.name} v${m.getTotalVertices()} ${m.material?.name ?? '-'}/${m.material?.getClassName?.() ?? ''}${m.isWorldMatrixFrozen ? ' 凍' : ''}${m.alwaysSelectAsActiveMesh ? ' 必選' : ''}${m.skeleton ? ' 骨' : ''}${m.receiveShadows ? ' 受影' : ''}${m.infiniteDistance ? ' 無限遠' : ''}`), ps: s.particleSystems.map((p) => p.name + ' ' + p.getCapacity() + ' ' + p.particles?.length + (p.isStarted() ? '' : ' 停')), rt: s.customRenderTargets.length, lights: s.lights.map((l) => l.name + ':' + l.isEnabled()), an: s.animatables?.length, mats: s.materials.length } }); console.log(JSON.stringify(r, null, 1))
+}

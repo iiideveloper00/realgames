@@ -4,7 +4,7 @@ const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', webp:
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export async function lab({ dir = 'dist-test', phone = true, dpr = 2.6, gl = [] } = {}) {
   const root = path.resolve(dir), net = { bytes: 0 }
-  const srv = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404).end(); return } const b = fs.readFileSync(f); net.bytes += b.length; r.writeHead(200, { 'content-type': TYPES[f.split('.').pop()] ?? 'application/octet-stream' }).end(b) }).listen(0, '127.0.0.1')
+  const srv = http.createServer((q, r) => { if (q.url === '/favicon.ico') { r.writeHead(204).end(); return } const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404).end(); return } const b = fs.readFileSync(f); net.bytes += b.length; r.writeHead(200, { 'content-type': TYPES[f.split('.').pop()] ?? 'application/octet-stream' }).end(b) }).listen(0, '127.0.0.1')
   await new Promise((r) => srv.once('listening', r)); const url = `http://127.0.0.1:${srv.address().port}/`
   const br = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 600000, args: ['--use-angle=d3d11', '--mute-audio', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info', ...gl] })
   const pg = await br.newPage(), errs = []

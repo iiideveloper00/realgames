@@ -1,37 +1,12 @@
 {
- "explore": [
-  "explore_0.wav",
-  3.52,
-  0.23
+ "pot": [
+  "pot_0.wav",
+  3.1,
+  0.21
  ],
- "danger": [
-  "danger_0.wav",
-  2.75,
-  0.16
- ],
- "nest": [
-  "nest.wav",
-  3.13,
-  0.15
- ],
- "storm": [
-  "storm.wav",
-  3.37,
-  0.26
- ],
- "kitchen": [
-  "kitchen_0.wav",
-  3.11,
-  0.29
- ],
- "machine": [
-  "machine_0.wav",
-  3.06,
-  0.3
- ],
- "daily": [
-  "daily_0.wav",
-  3.42,
-  0.38
+ "flight": [
+  "flight_1.wav",
+  2.96,
+  0.5
  ]
 }

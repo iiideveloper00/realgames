@@ -13,6 +13,10 @@ export const SKIES = {
   kmorning: { name: '清晨', dir: [0.14, 0.42, 0.9], sun: [1, 0.8, 0.54], si: 6, ei: 0.62, fog: [0.42, 0.36, 0.29], fd: 0.0007, tint: [1, 0.96, 0.88], glow: [1, 0.86, 0.62] },
   knight: { name: '深夜', dir: [0.12, 0.52, 0.85], sun: [0.62, 0.78, 1], si: 7.4, ei: 1.35, fog: [0.05, 0.078, 0.13], fd: 0.0009, tint: [0.18, 0.29, 0.52], glow: [0.55, 0.8, 1.3], lamp: [1.5, 0.75, 0.28] },
   kevening: { name: '開燈的晚上', dir: [0.18, 0.95, 0.24], sun: [1, 0.86, 0.66], si: 3.6, ei: 0.72, fog: [0.36, 0.3, 0.23], fd: 0.0008, tint: [0.8, 0.72, 0.6], glow: [0.1, 0.12, 0.2], lamp: [0.7, 0.5, 0.3] },
+  bmorning: { name: '陽台的早晨', dir: [-0.44, 0.5, -0.72], sun: [1, 0.88, 0.7], si: 4.9, ei: 0.8, fog: [0.56, 0.57, 0.5], fd: 0.0011, tint: [1, 1, 1], glow: [1, 0.82, 0.55] },
+  brain: { name: '陽台的雨', dir: [-0.35, 0.72, -0.6], sun: [0.8, 0.9, 1], si: 1.7, ei: 1.15, fog: [0.31, 0.36, 0.39], fd: 0.0021, tint: [0.62, 0.7, 0.8], glow: [0.14, 0.16, 0.2], storm: 0.5, rain: 0.5, wind: 1.5 },
+  bnoon: { name: '陽台的午後', dir: [0.3, 0.78, -0.54], sun: [1, 0.94, 0.82], si: 5, ei: 0.85, fog: [0.6, 0.64, 0.6], fd: 0.0009, tint: [1.04, 1.06, 1.08], glow: [0.8, 0.75, 0.6], wind: 1.3 },
+  bsunset: { name: '陽台的黃昏', dir: [-0.5, 0.27, -0.82], sun: [1, 0.58, 0.3], si: 5.4, ei: 0.66, fog: [0.62, 0.38, 0.27], fd: 0.0013, tint: [1.12, 0.72, 0.55], glow: [1.6, 0.68, 0.26], lamp: [0.9, 0.5, 0.2] },
 } satisfies Record<string, Sky>
 export type SkyId = keyof typeof SKIES
 export const col = (c: C) => new THREE.Color(c[0], c[1], c[2])
@@ -43,4 +47,21 @@ vec3 yardCol(vec3 d){
   float s=saturate(dot(d,uSun)); c+=uGlow*(pow(s,6.)*.55+pow(s,60.)*1.2)*(1.-uStorm);
   vec3 g=vec3(dot(c,vec3(.3,.5,.2))); return mix(c,g*vec3(.42,.5,.58),uStorm*.82);
 }
-vec3 skyCol(vec3 d){ vec3 c=vec3(0.); if(uRoom>.5) c=roomCol(d); else c=yardCol(d); return c; }`
+// 失焦的陽台：前面是欄杆、對面的樓與天空，背後是牆與落地窗，頭上是樓上的陽台
+float hs(float n){ return fract(sin(n*127.1)*43758.5453); }
+vec3 openCol(vec3 d){
+  float s=saturate(dot(d,uSun)), el=d.y, az=atan(d.x,-d.z); vec3 hor=mix(vec3(.86,.9,.93),vec3(1.05,.9,.7),saturate(uGlow.r-.4)*saturate(dot(normalize(d.xz+1e-4),normalize(uSun.xz))*.5+.5)), c=mix(hor,vec3(.36,.58,.9),smoothstep(-.02,.75,el))*1.35;
+  float cl=sin(az*3.1+el*5.)*.5+sin(az*7.3-el*11.+1.7)*.3+sin(az*13.+el*23.)*.2; c=mix(c,vec3(1.15,1.12,1.06),smoothstep(.1,.9,cl)*.55*smoothstep(.02,.3,el)*(1.-smoothstep(.7,1.,el)));
+  c=c*uSkyT+uGlow*(pow(s,5.)*.5+pow(s,70.)*1.5)*(1.-uStorm);
+  for(int i=0;i<2;i++){ float f=float(i), w=f<.5?7.:4.3, x=az*w+f*3.3, id=floor(x), u=fract(x), h=f<.5?.09+.17*hs(id+3.):.03+.13*hs(id+41.); float b=smoothstep(h+.018,h-.018,el)*smoothstep(0.,.07,u)*smoothstep(1.,.93,u);
+    vec3 q=mix(vec3(.62,.6,.58),vec3(.5,.56,.62),hs(id+9.+f*7.))*(f<.5?.62:.5)*uSkyT; float win=smoothstep(.3,.45,abs(fract(u*5.)-.5))*smoothstep(.3,.45,abs(fract(el*46.)-.5)); q=mix(q*1.06,q*.72,win); q+=uLamp*win*step(.62,hs(id*7.+floor(u*5.)+floor(el*46.)*3.))*1.6; c=mix(c,mix(q,hor*uSkyT*.8,f<.5?.34:.16),b); }
+  c=mix(c,vec3(.2,.25,.14)*uSkyT*1.1,smoothstep(.02,-.05,el+.025*sin(az*17.)+.02*sin(az*41.))); return c;
+}
+vec3 balCol(vec3 d){
+  d+=vec3(1e-4); vec3 o=vec3(0.,14.,0.), lo=vec3(-1500.,-300.,-640.), hi=vec3(1700.,2300.,1050.), t=max((lo-o)/d,(hi-o)/d); float k=min(t.x,min(t.y,t.z)); vec3 p=o+d*k, c; vec3 wall=vec3(.72,.69,.63)*uSkyT*.62;
+  if(k==t.y){ if(d.y<0.){ vec2 g=abs(fract(p.xz/260.)-.5); c=mix(vec3(.42,.36,.3),vec3(.5,.44,.37),step(.5,fract(dot(floor(p.xz/260.),vec2(.5)))))*uSkyT*.55; c*=mix(.6,1.,smoothstep(.5,.47,max(g.x,g.y))); } else { c=wall*.8+vec3(.2,.2,.19)*uSkyT*smoothstep(300.,-640.,p.z); c+=(vec3(3.,2.3,1.5)*uLamp*1.4)*bx(p.xz,vec2(300.,420.),vec2(150.,150.),50.); } }
+  else if(k==t.z&&d.z>0.){ c=wall; float dr=bx(p.xy,vec2(-150.,900.),vec2(700.,1130.),16.), fr=1.-smoothstep(10.,24.,abs(abs(p.x+150.)-350.)); vec3 gl=mix(vec3(.26,.32,.36)*uSkyT,openCol(reflect(d,vec3(0.,0.,1.)))*.5,.6)+uLamp*.85*smoothstep(1700.,300.,p.y); c=mix(c,mix(gl,vec3(.5,.5,.5)*uSkyT,fr*.8),dr); }
+  else { vec2 q=k==t.z?p.xy:p.zy; c=openCol(d); float bar=smoothstep(13.,5.,abs(fract(q.x/122.)-.5)*122.)*smoothstep(760.,740.,q.y), rail=bx(q,vec2(0.,775.),vec2(4000.,26.),7.)+bx(q,vec2(0.,-170.),vec2(4000.,130.),10.); vec3 m=vec3(.13,.14,.15)*uSkyT+uGlow*.05; if(k==t.x&&d.x>0.){ c=mix(wall*.9,c,step(p.z,-60.)); bar*=step(p.z,-60.); rail*=step(p.z,-60.); } c=mix(c,m,saturate(bar+rail)); }
+  vec3 g=vec3(dot(c,vec3(.3,.5,.2))); return mix(c,g*vec3(.62,.72,.82),uStorm*.5);
+}
+vec3 skyCol(vec3 d){ vec3 c=vec3(0.); if(uRoom>1.5) c=balCol(d); else if(uRoom>.5) c=roomCol(d); else c=yardCol(d); return c; }`

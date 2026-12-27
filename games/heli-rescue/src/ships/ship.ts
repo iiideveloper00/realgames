@@ -43,14 +43,16 @@ export class Ship {
   rails(g: Geo, z0: number, z1: number, h = 1.05, step = 1.6) { const pts: P3[] = []; for (let z = z0; z <= z1 + 1e-3; z += step) { const { L, bow } = this.spec, f = smooth(1 - bow, 1, z / L + 0.5); pts.push([Math.max(0.04, this.half(z) - 0.12), this.deckY(z), z + f * f * L * 0.0358]) } /* 船頭的甲板邊緣會往前傾，欄杆要跟著移 */ for (const s of [-1, 1]) railStrip(g, pts.map(([x, y, z]) => [x * s, y, z] as P3), h) }
   add(g: Geo, m: PBRMaterial, cast = false) { const o = g.build('sp', this.scene, m, this.root); o.receiveShadows = true; this.meshes.push(o); if (cast) this.casters.push(o); return o }
   /** 碰撞箱：[x,y,z, 寬,高,長] */
+  private boxes: PhysicsShapeBox[] = []
   collide(boxes: number[][]) {
-    const c = new PhysicsShapeContainer(this.scene); for (const b of boxes) { const s = new PhysicsShapeBox(new Vector3(b[0], b[1], b[2]), b[6] ? Quaternion.RotationYawPitchRoll(b[6], 0, 0) : Quaternion.Identity(), new Vector3(b[3], b[4], b[5]), this.scene); s.material = { friction: 0.75, restitution: 0.05 }; c.addChild(s) }
+    const c = new PhysicsShapeContainer(this.scene); for (const b of boxes) { const s = new PhysicsShapeBox(new Vector3(b[0], b[1], b[2]), b[6] ? Quaternion.RotationYawPitchRoll(b[6], 0, 0) : Quaternion.Identity(), new Vector3(b[3], b[4], b[5]), this.scene); s.material = { friction: 0.75, restitution: 0.05 }; c.addChild(s); this.boxes.push(s) }
     this.place(); this.body = new PhysicsBody(this.root, PhysicsMotionType.ANIMATED, false, this.scene); this.body.shape = c; this.body.disablePreStep = true
   }
   place() { this.root.position.copyFrom(this.pos); this.root.rotationQuaternion!.copyFrom(this.q); this.root.computeWorldMatrix(true) }
   toWorld(p: Vector3, o = V()) { return Vector3.TransformCoordinatesToRef(p, this.root.getWorldMatrix(), o) }
   update(dt: number, w: Waves) {
-    const { L, B } = this.spec, s = Math.sin(this.heading), c = Math.cos(this.heading), l = L * 0.36, b = B * 0.42, H = (x: number, z: number) => w.height(this.pos.x + x * c + z * s, this.pos.z - x * s + z * c), f = H(0, l), a = H(0, -l), r = H(b, 0), le = H(-b, 0), m = H(0, 0), k = 1.5 * this.response
+    const { L, B } = this.spec, s = Math.sin(this.heading), c = Math.cos(this.heading), l = L * 0.36, b = B * 0.42, { x, z } = this.pos, k = 1.5 * this.response
+    const f = w.height(x + l * s, z + l * c), a = w.height(x - l * s, z - l * c), r = w.height(x + b * c, z - b * s), le = w.height(x - b * c, z + b * s), m = w.height(x, z)
     this.p0.copyFrom(this.pos); this.q0.copyFrom(this.q)
     this.h = damp(this.h, (f + a + r + le + m) / 5 * this.response, 2.2, dt); this.rx = damp(this.rx, -Math.atan2(f - a, 2 * l) * this.response, k, dt); this.rz = damp(this.rz, Math.atan2(r - le, 2 * b) * 0.62 * this.response, k, dt)
     this.pos.y = this.h - this.sink; Quaternion.RotationYawPitchRollToRef(this.heading, this.rx - this.trim, this.rz - this.list, this.q)
@@ -61,7 +63,7 @@ export class Ship {
   snap() { this.place(); if (this.body) { this.body.setPrestepType(PhysicsPrestepType.TELEPORT); (this.scene.getPhysicsEngine() as any).getPhysicsPlugin().setPhysicsBodyTransformation(this.body, this.root); this.body.setPrestepType(PhysicsPrestepType.DISABLED) } this.p0.copyFrom(this.pos); this.q0.copyFrom(this.q) }
   /** 物理子步：把甲板推到這一幀的第 k 段，人站在上面才會跟著動 */
   sub(k: number) { if (!this.body) return; Vector3.LerpToRef(this.p0, this.pos, k, this.pi); Quaternion.SlerpToRef(this.q0, this.q, k, this.qi); this.body.setTargetTransform(this.pi, this.qi) }
-  dispose() { const s = this.body?.shape; this.body?.dispose(); s?.dispose(); this.root.dispose(false, false) }
+  dispose() { const s = this.body?.shape; this.body?.dispose(); s?.dispose(); for (const b of this.boxes) b.dispose(); /* 容器放掉時不會連盒子一起放 */ this.boxes = []; this.root.dispose(false, false) }
 }
 let rm: PBRMaterial | null = null
 export function railMat(scene: Scene) {
@@ -79,7 +81,7 @@ export const win = (lit: number) => mats.plain('win' + lit, 0.08, 0.1, { albedoC
 /** 船樓：方塊＋一圈窗帶＋露台 */
 export function house(g: Geo, wg: Geo, x: number, y: number, z: number, w: number, h: number, d: number, col: P3, winH = 0.55, at = 0.62, n = 0) {
   g.color = col; g.uvs = 0.18; g.at([x, y + h / 2, z], null, (q) => q.box(w, h, d, 0.08)); if (!winH) return; const cy = y + h * at
-  const row = (len: number, put: (t: number) => [P3, P3]) => { const c = n || Math.max(1, Math.round(len / 1.5)); for (let i = 0; i < c; i++) { const [p, s] = put((i + 0.5) / c - 0.5); wg.at(p, null, (q) => q.box(s[0], s[1], s[2], 0.03)) } }
+  const row = (len: number, put: (t: number) => [P3, P3]) => { const c = n || Math.max(1, Math.round(len / 1.5)); for (let i = 0; i < c; i++) { const [p, s] = put((i + 0.5) / c - 0.5); wg.at(p, null, (q) => q.box(s[0], s[1], s[2], 0)) } }
   row(w, (t) => [[x + t * (w - 0.4), cy, z + d / 2], [Math.min(0.95, w / (n || w / 1.5) * 0.72), winH, 0.05]]); row(w, (t) => [[x + t * (w - 0.4), cy, z - d / 2], [0.6, winH, 0.05]]); for (const s of [-1, 1]) row(d, (t) => [[x + s * w / 2, cy, z + t * (d - 0.4)], [0.05, winH, 0.75]])
 }
 /** 訓練用巡護船（45 公尺，後甲板有吊掛圈） */

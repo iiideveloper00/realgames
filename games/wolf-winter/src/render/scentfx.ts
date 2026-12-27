@@ -8,7 +8,7 @@ export type ScentKind = 'deer' | 'weak' | 'mate' | 'rival' | 'bear' | 'pup' | 'k
 const COL: Record<ScentKind, number> = { deer: 0xf0a94a, weak: 0xffd76a, mate: 0x7fd6ff, rival: 0xc06cff, bear: 0xff5136, pup: 0x9dffb0, kill: 0xff8c5a, hare: 0xfff0c8, musk: 0xd98a4e, lone: 0x6fe0c0 }
 const LIFE: Record<ScentKind, number> = { deer: 260, weak: 300, mate: 420, rival: 260, bear: 90, pup: 200, kill: 400, hare: 150, musk: 320, lone: 300 }
 const MAXP = 72, ST = 8, KINDS = Object.keys(COL) as ScentKind[]; /** 一格最多重算幾條帶子（每條最多 4.6 KB） */ const TURN = 8
-export class ScentTrail { pts: { x: number; y: number; z: number; t: number }[] = []; live = true; /** 這一格還在名單上 */ seen = 0; constructor(public kind: ScentKind, public phase = Math.random() * 10) {} }
+export class ScentTrail { fixed = false; pts: { x: number; y: number; z: number; t: number }[] = []; live = true; /** 這一格還在名單上 */ seen = 0; constructor(public kind: ScentKind, public phase = Math.random() * 10) {} }
 export class ScentFX {
   trails: ScentTrail[] = []; private mesh: THREE.Mesh; private g = new THREE.BufferGeometry(); private F: Float32Array; private ib: THREE.InterleavedBuffer; private maxR: number
   /** 每條帶子有固定的位置：是誰的、上次有幾點、這一輪重算過沒 */ private slots: { own: ScentTrail | null; n: number; hot: boolean }[] = []; private at = 0; private tick = 0; private done = 0
@@ -64,7 +64,7 @@ export class ScentFX {
   private trace(t: ScentTrail, cam: THREE.Vector3) {
     const w = U.uWind.value, st = 1 + U.uFog.value.z * 2.2, v = this.vis, S = this.slots, life = LIFE[t.kind] / st; this.n = 0; for (let i = 0; i < S.length; i++) if (S[i].own === t) S[i].hot = false
     for (let i = t.pts.length - 1; i >= 0; i--) {
-      const p = t.pts[i], a = (this.time - p.t) / life; if (a >= 1) continue
+      const p = t.pts[i], a = t.fixed ? 0 : (this.time - p.t) / life; if (a >= 1) continue
       const dr = a * life * .028, x = p.x + w.x * dr * .35 + Math.sin(p.z * .3 + p.t) * a * 1.1, z = p.z + w.z * dr * .35 + Math.cos(p.x * .3 + p.t) * a * 1.1; if (hyp(x - cam.x, z - cam.z) > this.range) { this.flush(t); continue }
       const l = (this.n - 1) * 4, gd = l >= 0 ? hyp(v[l] - x, v[l + 2] - z) : 0
       if (gd > 14) this.flush(t); else if (l >= 0 && gd > 3) { const m = Math.floor(gd / 1.8), lx = v[l], ly = v[l + 1], lz = v[l + 2], la = v[l + 3], y1 = Math.max(p.y, height(x, z)) + .62 + a * .5; for (let q = 1; q <= m && this.n < MAXP - 1; q++) { const u = q / (m + 1), xx = lx + (x - lx) * u, zz = lz + (z - lz) * u; this.put(xx, Math.max(ly + (y1 - ly) * u, height(xx, zz) + .5), zz, la + (a - la) * u) } }

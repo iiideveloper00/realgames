@@ -1,0 +1,486 @@
+// Node 24. 不建立引擎、畫布或物理世界，只執行遊戲邏輯。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+// 一般案例同步執行鎖內工作，跨分頁案例另排交錯順序。
+Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(_,fn)=>Promise.resolve(fn())}});
+import { registerHooks } from 'node:module';
+import { readFileSync } from 'node:fs';
+
+registerHooks({
+  resolve(id, context, next) {
+    if (id.endsWith('?url') || id.endsWith('.css')) return next('data:text/javascript,export default ""');
+    if (id.startsWith('@babylonjs/core/') && !id.endsWith('.js')) id += '.js';
+    if (id.startsWith('.') && context.parentURL?.endsWith('.ts') && !id.endsWith('.js')) id += '.ts';
+    return next(id, context);
+  },
+  load(url, context, next) {
+    if (url.endsWith('/core/ktx.ts')) return { format:'module-typescript', shortCircuit:true,
+      source:readFileSync(new URL(url),'utf8') + '\nexport { levels, pull };' };
+    return next(url, context);
+  }
+});
+const noop = () => {}, data = new Map();
+Object.assign(globalThis, { innerWidth:640, innerHeight:360, addEventListener:noop,
+  removeEventListener:noop, document:{removeEventListener:noop,createElement:()=>({style:{}}),baseURI:'https://test.invalid/'}, window:globalThis });
+Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}});
+const { Game } = await import('../src/game/game.ts');
+const { Harbor } = await import('../src/game/harbor.ts');
+const { Teach } = await import('../src/game/teach.ts');
+const { Hud } = await import('../src/ui/hud.ts');
+const { fresh, store, load } = await import('../src/core/save.ts');
+const { levels, pull } = await import('../src/core/ktx.ts');
+const {runFrame,Pace}=await import('../src/core/pace.ts');
+const { Terrain } = await import('../src/world/terrain.ts');
+function game(mission) {
+  const g = Object.assign(Object.create(Game.prototype), { mission, state:'play', stage:0, save:fresh(),
+    active:'truck', m:{truck:{vol:6},excavator:{}}, made:{}, waits:[], acc:0, fuel:1, cost:0, time:30, quality:1,
+    inp:{clear:noop,orbit:{x:2,y:3},zoom:1,keys:new Set(),axis:()=>0,downs:0},
+    hud:{play:noop,drop:noop,held:new Set(),toast:noop}, snd:{play:noop,suspend:noop,resume:noop,ctx:{state:'running'}},
+    coach:{nag:noop}, snap:noop,cheer:noop,flush:noop,pausePage:noop });
+  g.harbor = Object.assign(Object.create(Harbor.prototype), {g, runT:-1, piers:[]});
+  g.teach = new Teach(g);
+  return g;
+}
+
+
+test('2 倒土中途開內外暫停，車斗都放掉，外層不解開內層', async () => {
+  for (const near of [true,false]) for (const outer of [true,false]) {
+    const g=game(2); g.nearHole=near;
+    await g.ui('dump',true); assert.equal(g.m.truck.dumpWanted,true);
+    g.hud.drop=()=>g.ui('dump',false);
+    if (!outer) g.pause();
+    g.freeze(true); g.freeze(false);
+    assert.equal(g.m.truck.dumpWanted,false);
+    assert.equal(g.state, outer?'play':'pause');
+  }
+});
+test('入口停格取消長按和待結算，恢復後只結算一次', t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const g=game(24); let held=0, result=0;
+  Object.assign(g.hud,{drop:Hud.prototype.drop,fingers:new Map(),hT:setTimeout(()=>held++,600)});
+  g.result=()=>result++; g.complete();
+  const step=()=>runFrame(g,{wait:noop,tick:()=>50,note:noop},dt=>g.tickWaits(dt));
+  step(); const remaining=g.waits[0].t;
+  g.freeze(true); t.mock.timers.tick(10000);
+  for(let i=0;i<200;i++) step();
+  assert.equal(g.waits[0].t,remaining); assert.equal(held+result,0);
+  g.freeze(false); for(let i=0;i<16;i++) step();
+  assert.equal(result,0); step(); assert.equal(result,1); step(); assert.equal(result,1);
+});
+test('換場已淡出才收到外層暫停，十秒內不換階段',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const g=game(24); let count=0;
+  Object.assign(g,{fx:{clear:noop},camSnap:noop,settle:noop});
+  g.hud.fade=async dark=>{if(dark) g.freeze(true);};
+  const swapping=g.swap(async()=>{count++;});
+  await Promise.resolve(); t.mock.timers.tick(10000); await Promise.resolve();
+  assert.equal(count,0); g.freeze(false); t.mock.timers.tick(81);
+  await swapping; assert.equal(count,1);
+});
+test('24 吊完塔轉引水，重設鏡頭與殘留手勢',async()=>{
+  const g=game(24), h=g.harbor;
+  Object.assign(g,{girders:[],camMode:2,camY:3,userOrbit:7,show:noop,fx:{},sky:{set:noop},stepOn:(_,fn)=>{g.run=fn;}});
+  Object.assign(h,{hoist:{clear:noop},set:{set:noop},ship:{skin:noop,spawn:noop},beam:{on:noop}});
+  h.toShip(); await g.run();
+  assert.deepEqual([g.stage,g.active,g.camD,g.camMode,g.camY,g.camP,g.userOrbit,g.inp.orbit.x,g.inp.orbit.y,g.inp.zoom],[1,'port',20,0,0,.42,0,0,0,0]);
+});
+test('23 拖入航道不能開工，暫停及存檔保留合法墩位',()=>{
+  const g=game(23),h=g.harbor; h.pre(23); const ok=h.answer();
+  assert.ok(ok.length); h.piers=ok.slice();
+  assert.ok(h.allOk); const span=h.gaps()[0]; assert.equal(span[1],ok[0]);
+  h.piers[0]=0; assert.equal(h.gaps()[0],span); assert.equal(span[1],0); assert.ok(!h.allOk);
+  h.piers=ok.slice(); h.draw={i:0,d:ok[0],x:0};
+  assert.ok(h.acts()[0].disabled && !h.acts()[0].hot); assert.notEqual(h.hint().k,'open');
+  h.piers[0]=0;
+  assert.equal(h.goBuild(),false); g.checkpoint(); assert.deepEqual(load().pc.extra,ok);
+  h.ghosts=noop; h.hush(); assert.deepEqual(h.piers,ok); assert.equal(h.draw,null);
+  h.piers=[NaN]; assert.equal(h.goBuild(),false);
+});
+test('7 和 11 雙搖桿指定樁，打錯重教、帶過不算學會',()=>{
+  for(const mi of [7,11]) {
+    const g=game(mi),p=g.m.piler=g.made.piler={stage:'walk'}, a=g.teach;
+    g.real=true; g.active='piler'; a.enter(); g.toPile(); assert.ok(!p.tgt);
+    g.toPile({x:3,z:1}); assert.ok(p.tgt); assert.ok(a.need('pileAim'));
+    p.stage='align'; a.update(.05,'pileAim',''); assert.ok(!a.need('pileAim'));
+    p.stage='drive'; g.inp.busy=true;
+    for(let i=0;i<260;i++){a.update(.05,'hammer','hold'); if(i%40===0)a.hit(.4,false);}
+    assert.ok(a.tired('hammer')); a.lead('hammer'); g.coach.on=true; a.hit(1,false); assert.ok(a.need('hammer'));
+    g.coach.on=false; a.hit(1,false); assert.ok(!a.need('hammer'));
+  }
+});
+test('教練開始移車，結束協助後才對準樁位也不記成學會',()=>{
+  const g=game(11), p=g.m.piler=g.made.piler={stage:'walk',next:()=>({x:1,z:2})};
+  g.active='piler'; g.teach.enter(); g.teach.lead('pileAim'); g.toPile();
+  assert.ok(p.tgt); p.stage='align'; g.teach.update(.05,'pileAim','');
+  assert.ok(g.teach.need('pileAim')); assert.deepEqual(g.save.seen,[]);
+});
+test('21 打撈獎金與續玩階段同存',async()=>{
+  const g=game(21), h=g.harbor, mesh={setEnabled:noop};
+  Object.assign(h,{D_:{rig:noop,sling:mesh,go:noop},wreck:mesh,floats:mesh,sea:{plugin:{murk:[]}},scoops:0});
+  Object.assign(g,{swap:fn=>fn(),setDesign:noop,soilP:{},ter:{soil:{h:[]}}});
+  await h.toDredge(); g.checkpoint(); const s=load();
+  assert.equal(s.money,3000); assert.equal(s.pc.stage,1);
+});
+test('24 靠港完工後再切背景，船和獎金只算一次',()=>{
+  const g=game(24),h=g.harbor; g.stage=1;
+  Object.assign(h,{endT:.01,sail:noop,unload:noop});
+  h.mission(.02,false); const paid=load().money; assert.ok(paid>0);
+  h.mission(.02,false); g.complete(); g.checkpoint(); const s=load();
+  assert.deepEqual([s.port.ships,s.port.cargo,s.pc,s.money],[1,3,null,paid]);
+});
+test('26 跨午夜結算用開工日，同日不重算橋數',()=>{
+  const g=game(26); g.harbor.day=20000; g.complete(); assert.equal(load().port.last,20000);
+  g.won=false; g.complete(); assert.equal(load().port.bridges,1);
+});
+test('貼圖部分下載後無回應，12 秒中止',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let count=0;
+  t.mock.method(globalThis,'fetch',async (_, {signal})=>({ok:true,body:{getReader:()=>({read:()=>++count===1?{value:new Uint8Array(2)}:new Promise((_,reject)=>signal.onabort=()=>reject(signal.reason))})}}));
+  const p=assert.rejects(pull('a'),{name:'AbortError'});
+  await new Promise(setImmediate); assert.equal(count,2); t.mock.timers.tick(12001); await p;
+});
+test('貼圖備援 script 及解碼器無回應都有期限',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array(2)));
+  for (const stuck of ['script','wasm']) {
+    document.head={append:s=>{if(stuck==='wasm')s.onload();}}; window.__ktx=()=>new Promise(noop);
+    const p=assert.rejects(levels('a',1,0),/逾時/);
+    await new Promise(setImmediate); t.mock.timers.tick(26000); await p;
+  }
+});
+test('進場重建 16 塊地形，第一格不再整片重建',async()=>{
+  const chunks=Array.from({length:16},()=>({})),built=[],dirty=new Uint8Array(16).fill(1);
+  const t=Object.assign(Object.create(Terrain.prototype),{chunks,soil:{chunkDirty:dirty,chunk:64},pend:new Int16Array(64),buildChunk:noop,onRebuild:k=>built.push(k),sendHeight:noop});
+  await t.prepare(); await t.prepare(); assert.equal(new Set(built).size,16); assert.equal(built.length,16); assert.ok(!dirty.some(Boolean));
+});
+
+
+test('首關整分鐘不碰只重播，動手卡住再帶過且不寫學習紀錄',()=>{
+  const g=game(1),a=g.teach; g.active='excavator'; let demos=0; g.coach.nag=()=>demos++;
+  a.enter(); for(let n=0;n<1201;n++) a.update(.05,'dig','');
+  assert.ok(demos>0); assert.equal(a.tired('dig'),false);
+  g.inp.downs++; a.update(.05,'dig',''); assert.equal(a.tired('dig'),false);
+  for(let n=0;n<601;n++) a.update(.05,'dig','');
+  assert.ok(!a.tired('dig'));
+  g.inp.point={}; for(let n=0;n<510;n++) a.update(.05,'dig','');
+  assert.ok(a.tired('dig')); a.lead('dig'); g.coach.on=true; a.did('dig'); a.did('dig');
+  assert.deepEqual(g.save.seen,[]); g.coach.on=false; a.did('dig'); assert.ok(a.need('dig'));
+  a.did('dig'); assert.ok(!a.need('dig')); assert.ok(a.need('dump'));
+});
+test('雙搖桿需推對方向，逾時和重進都保留未學會的方向',()=>{
+  const g=game(5),a=g.teach; g.active='excavator'; g.real=true; a.enter();
+  g.inp.left={dx:-1,dy:0}; for(let n=0;n<15;n++) a.update(.05,'xturn','axis');
+  assert.equal(a.axis('excavator',false)[0],'xturn');
+  g.inp.left.dx=1; for(let n=0;n<7;n++) a.update(.05,'xturn','axis');
+  for(let n=0;n<650;n++) a.update(.05,'xdown','axis');
+  assert.equal(a.axis('excavator',false)[0],'xdown');
+  a.enter(); assert.equal(a.axis('excavator',false)[0],'xdown');
+});
+test('進度增加不能跨機具誤記灌漿或壓路',()=>{
+  for (const [mi,k,stage,expected] of [[2,'truck',0,''],[21,'port',0,''],[1,'pump',1,'pour'],[22,'port',1,'roll']]) {
+    const g=game(mi),a=g.teach; g.active=k; g.stage=stage; g.harbor.ship={}; g.prog=0;
+    a.enter(); g.prog=.1; g.inp.point={}; a.update(.05,'','');
+    assert.deepEqual(g.save.seen,expected?['k:'+expected+':'+mi]:[]);
+  }
+});
+test('藍圖實際翻頁、格子邊緣、多指與停格，四種尺寸都能畫完 84 格',async()=>{
+  const {planEditor}=await import('../src/ui/planner.ts');
+  globalThis.getComputedStyle=()=>({paddingLeft:'0',paddingRight:'0',paddingTop:'0',paddingBottom:'0'});
+  for(const [w,h] of [[230,250],[360,320],[628,390],[900,460]]) {
+    const eventTarget=()=>({...element(),addEventListener(k,fn){this[k]=fn;}});
+    const root=eventTarget(), gr=eventTarget(), frame=gr.parentElement=element();
+    gr.children=Array.from({length:84},(_,i)=>({...element(),getBoundingClientRect:()=>({x:i%12*56,y:Math.floor(i/12)*56,width:56,height:56})}));
+    gr.getBoundingClientRect=()=>{const [left,top]=gr.style.transform.match(/-?\d+/g).map(Number);return {left,top};};
+    const arrows=Array.from({length:4},(_,i)=>({...element(),dataset:{b:'n'+i}}));
+    const panel={parentElement:{clientWidth:w+256,clientHeight:h},offsetWidth:242,querySelectorAll:()=>arrows};
+    const bal=[0,1].map(()=>({...element(),firstElementChild:element()})), go=element();
+    root.querySelector=q=>({'.gr':gr,'.sd':panel,'[data-b="g"]':go}[q]??element());
+    root.querySelectorAll=q=>q==='.bal i'?bal:[];
+    let draft='',hands=0;
+    const hud={scr:root,screen:html=>{for(const a of arrows) assert.ok(html.includes('data-b="'+a.dataset.b+'"'));},hand:()=>hands++};
+    planEditor(hud,'',s=>draft=s,noop,noop,noop);
+    const g=game(1); Object.assign(g.hud,hud);
+    const tick=()=>runFrame(g,{tick:()=>40,note:noop,wait:noop},hud.planTick);
+    tick(); g.freeze(true); for(let i=0;i<250;i++) tick(); assert.equal(hands,1); g.freeze(false); tick(); assert.equal(hands,2);
+    const arrow=i=>root.pointerdown({target:{closest:()=>arrows[i]}});
+    const pen=(x,y,id=1)=>({pointerId:id,clientX:x,clientY:y,preventDefault:noop});
+    const before=gr.style.transform; gr.pointerdown(pen(2,2)); arrow(3); assert.equal(gr.style.transform,before);
+    gr.pointerdown(pen(130,5,2)); gr.pointerup(pen(130,5,2)); assert.equal(draft,'');
+    gr.pointermove(pen(58,2)); gr.lostpointercapture(pen(58,2)); assert.equal(draft,'.'.repeat(72)+'dd'+'.'.repeat(10));
+    gr.pointermove(pen(130,5)); assert.equal(gr.children[2].className,'c2');
+    const cols=Math.floor((parseInt(frame.style.width)-4)/56),rows=Math.floor((parseInt(frame.style.height)-4)/56);
+    assert.ok(cols*56+4<=w && rows*56+4<=h);
+    const seen=new Set();
+    for(let r=0;r<7;r++) {
+      for(let c=0;c<12;c++) {
+        const {left,top}=gr.getBoundingClientRect(); assert.ok(!seen.has(left+','+top)); seen.add(left+','+top);
+        for(let y=0;y<rows;y++) for(let x=0;x<cols;x++) {
+          const ev=pen(2+x*56+55,2+y*56+55); gr.pointerdown(ev); gr.pointerup(ev);
+          assert.equal(draft[(6-y+top/56)*12+x-left/56],'d');
+        }
+        if(arrows[3].disabled) break;
+        arrow(3); assert.ok(gr.getBoundingClientRect().left<left);
+      }
+      for(let j=0;j<12 && !arrows[0].disabled;j++) arrow(0);
+      assert.equal(gr.getBoundingClientRect().left,0);
+      if(arrows[2].disabled) break;
+      const prev=gr.getBoundingClientRect().top; arrow(2); assert.ok(gr.getBoundingClientRect().top<prev);
+    }
+    for(let j=0;j<7 && !arrows[1].disabled;j++) arrow(1);
+    assert.equal(gr.style.transform,before); assert.equal(draft,'d'.repeat(84));
+  }
+});
+test('HUD 狀態與相同像素路徑不重寫',()=>{
+  const h=Object.create(Hud.prototype); let writes=0;
+  Object.assign(h,{points:[],flags:{},root:{classList:{toggle:()=>writes++}}});
+  h.flag('big',true); h.flag('big',true); assert.equal(writes,1);
+  assert.ok(h.changedPath([10,20,30,40])); assert.ok(!h.changedPath([10.2,20,30,40]));
+  assert.ok(h.changedPath([10,20,31,40]));
+});
+test('兩塊施工告示牌每行至多八字，寶物只顯示名稱',()=>{
+  const scenery=readFileSync(new URL('../src/world/scenery.ts',import.meta.url),'utf8');
+  const signs=scenery.split('\n').filter(s=>s.includes('大匠營造'));
+  assert.equal(signs.length,2);
+  for(const sign of signs) for(const [,line] of sign.matchAll(/'([^']*[\u4e00-\u9fff][^']*)'/g)) assert.ok([...line].length<=8,line);
+  const main=readFileSync(new URL('../src/game/game.ts',import.meta.url),'utf8');
+  assert.match(main,/textContent = FINDS\[\+v\]\.n;/);
+});
+test('限定正式版的量測操作先隔離，uncap 不丟格',async()=>{
+  const main=readFileSync(new URL('../src/main.ts',import.meta.url),'utf8');
+  assert.match(main,/__game = \{ get key/);
+  for(const re of [/get game\(\) \{ sandbox\(\)/,/goto: async .*?=> \{ sandbox\(\)/,/step\(n = 1,.*?\{ sandbox\(\)/]) assert.match(main,re);
+  assert.doesNotMatch(main,/import\.meta\.env\.DEV/);
+  let now=1000;
+  document.timeline={get currentTime(){return now;}};
+  const ticks=search=>{
+    globalThis.location={search}; now=1000;
+    const p=new Pace({scale:noop,lower:()=>false}); let count=0;
+    for(let i=0;i<240;i++){if(p.tick()) count++; now+=1000/120;}
+    return count;
+  };
+  const capped=ticks(''); assert.ok(capped>=118 && capped<=124,capped);
+  assert.equal(ticks('?uncap=1'),240); assert.equal(ticks('?uncap=10'),capped);
+  delete document.timeline;
+});
+
+
+test('港口選單從舊檔開啟，續玩點不會藏起值班',()=>{
+  for(const [done,pc] of [[23,null],[24,null],[24,{m:23,stage:0,extra:[-8]}]]) {
+    data.set('dig-builder-2',JSON.stringify({v:1,done,pc}));
+    const g=game(25); g.save=load(); let html;
+    g.hud.screen=s=>html=s; g.pick(3); g.menu();
+    assert.equal(html.includes('data-a="convoy"'),done===24);
+    if(done===24) assert.match(html,/data-a="free:25"/);
+    if(pc) assert.match(html,/data-a="resume"/);
+  }
+});
+
+const {Vector3}=await import('@babylonjs/core/Maths/math.vector');
+const {NullEngine}=await import('@babylonjs/core/Engines/nullEngine');
+const {Scene}=await import('@babylonjs/core/scene');
+const {FreeCamera}=await import('@babylonjs/core/Cameras/freeCamera');
+const {Input}=await import('../src/core/input.ts');
+const {view}=await import('../src/core/util.ts');
+const {Ship}=await import('../src/world/ship.ts');
+await import('@babylonjs/core/Culling/ray');
+function seaGame(w,h) {
+  innerWidth=view.w=w; innerHeight=view.h=h;
+  const engine=new NullEngine({renderWidth:w,renderHeight:h,textureSize:64,deterministicLockstep:false,lockstepMaxSteps:1});
+  const scene=new Scene(engine), cam=new FreeCamera('cam',new Vector3(0,8,-20),scene);
+  cam.minZ=.25; cam.maxZ=1100;
+  const g=game(25), port=g.harbor;
+  Object.assign(g,{scene,cam,state:'free',active:'port',camMode:0,camY:0,camP:.42,camD:20,userOrbit:0,
+    shake:0,intro:0,clock:0,ter:{groundAt:()=>0},inp:new Input({addEventListener:noop}),
+    viewport:cam.viewport.clone(),dots:[],tutT:0,ovN:0,idleT:0,prog:0,trim:0,nearHole:false});
+  for(const k of ['cEye','cLook','eyeT','lookT','tmp','a4']) g[k]=new Vector3();
+  g.m.port={load:0,x:0,z:0}; g.inp.hit=(x,y)=>g.canPoint(x,y); g.inp.stickOn=false;
+  port.pre(25);
+  port.ship=Object.assign(Object.create(Ship.prototype),{n:{setEnabled:noop,position:new Vector3(),rotation:new Vector3()},
+    skin:noop,half:12.5,vmax:5.4,onDock:()=>port.docked()});
+  Object.assign(port,{o4:{},follow:0,convoy:true,shipN:0,away:-1,arrive:-1,lineT:0});
+  port.ship.spawn(-29,82,2.2);
+  const camera=(dt,snap=false)=>{ g.camera(dt,snap); scene.updateTransformMatrix(true); };
+  camera(.03,true);
+  return {g,port,camera,dispose:()=>engine.dispose()};
+}
+test('值班雙指轉走後自動回正，整條示範都能觸及',()=>{
+  for(const [w,h] of [[720,320],[960,400],[568,320]]) {
+    const {g,port,camera,dispose}=seaGame(w,h);
+    const event=(id,x,y)=>({pointerId:id,clientX:x,clientY:y,pointerType:'touch',preventDefault:noop});
+    const i=g.inp; i.down(event(1,150,100)); i.down(event(2,350,150));
+    i.move(event(1,120,80)); i.move(event(2,650,300)); camera(.03);
+    i.up(event(1)); i.up(event(2)); assert.ok(Math.abs(g.camY)>.5);
+    for(let n=0;n<300;n++) camera(1/30);
+    assert.ok(Math.abs(g.camY)<.01 && Math.abs(g.camD-20)<.1);
+    for(const p of port.hint().via) {
+      const q=g.screen(p); assert.ok(q.z>0 && q.z<1 && q.y>=88 && q.y<=h-58 && q.x>32 && q.x<w-44,JSON.stringify(q));
+    }
+    // 畫錯往外海多拉一截，放開後還要看得到可續畫的線尾。
+    port.ship.path=[[20,100]];
+    for(let n=0;n<100;n++) camera(1/30);
+    const tip=port.hint().via[0], projected=g.screen(tip);
+    assert.ok(projected.y>=88 && port.onSea(projected.x,projected.y));
+    dispose();
+  }
+});
+const {Coach}=await import('../src/game/coach.ts');
+const {PortSet}=await import('../src/world/portset.ts');
+const element=()=>({style:{},classList:{toggle:noop,remove:noop,add:noop},setPointerCapture:noop});
+function shift(w,h) {
+  const sim=seaGame(w,h), {g,port}=sim;
+  const display={menu:'',hand:null,meter:null,boxes:[]};
+  const acts=element(), button=Object.assign(element(),{dataset:{a:'pour'},closest:()=>button,
+    getBoundingClientRect:()=>({x:w-88,y:h-86,width:74,height:74})});
+  acts.querySelector=s=>s==='.hot' && acts.innerHTML?.includes('bb hot') ? button : null;
+  const empty={querySelector:()=>null};
+  const hud=Object.assign(Object.create(Hud.prototype),g.hud,{
+    root:empty,fingers:new Map(),wh:new Map(),al:[],e:{acts,mach:empty,top:empty},sh:{},hp:[],points:[],
+    r:{dots:Array.from({length:8},element),tip:element(),hand:element(),ring:element(),fill:element()},
+    on:(...args)=>g.ui(...args),screen:v=>display.menu=v,real:noop,fade:noop,flag:noop,tag:noop,aid:noop,
+    money:noop,machines:noop,stick:noop,gauge:noop,lmi:noop,ripple:noop,objective:noop,
+    meter:v=>display.meter=v,hand(...args) {
+      Hud.prototype.hand.apply(this,args);
+      display.hand=args[0]==null?null:{x:this.hp[0],y:this.hp[1],down:!!this.hp[2],drag:this.dn>1};
+    }});
+  delete hud.drop;
+  const stack=Object.assign(Object.create(PortSet.prototype),{scene:g.scene,paint:null,cast:noop,trolley:{position:{}}});
+  Object.assign(port,{set:stack,beam:{on:noop},sea:{plugin:{wake:[0,0],ship:[]}}});
+  Object.assign(g,{hud,state:'title',coach:new Coach(g),route:{off:noop,line:noop},buzz:noop,pop:noop,
+    flush:Game.prototype.flush,settle:noop,gigs:{},haul:{lost:0},ctl:{},controls:{},hk:'',pd:'',mh:{},mhT:0,
+    setup:async mi=>{
+      assert.equal(mi,25); port.pre(mi); port.ship.moor(); port.shipN=0; port.arrive=port.away=-1;
+      g.teach.enter(); g.coach.reset(); g.hk=g.pd=''; g.idleT=0;
+    }});
+  g.snd.music=noop; g.m.crane={}; g.m.truck.cap=11;
+  const open=async()=>{
+    const id=display.menu.match(/data-a="(convoy)"/)?.[1]; assert.ok(id,'畫面缺少值班鍵');
+    await g.ui(id,true); await new Promise(setImmediate);
+    assert.equal(g.state,'free'); assert.ok(port.convoy);
+  };
+  const tick=dt=>{
+    g.clock+=dt; g.control(dt);
+    const ships=port.shipN; port.free(dt);
+    if(port.lighting) {
+      const w=port.sea.plugin;
+      assert.equal(w.wake[1],0); assert.equal(w.ship[0],port.ship.x); assert.equal(w.ship[1],port.ship.z);
+    }
+    if(port.shipN!==ships) {
+      const saved=load();
+      assert.deepEqual([saved.port.ships,saved.port.cargo,saved.money],[g.save.port.ships,g.save.port.cargo,g.save.money]);
+    }
+    if(g.state==='free') {sim.camera(dt); g.overlay(dt);}
+    if(stack.stackN!==undefined && stack.stackN!==display.boxes.at(-1)) display.boxes.push(stack.stackN);
+  };
+  const press=(id=5)=>{
+    assert.match(acts.innerHTML,/data-a="pour"/);
+    const box=button.getBoundingClientRect(), hand=display.hand;
+    assert.ok(hand && hand.x>=box.x && hand.x<box.x+box.width && hand.y>=box.y && hand.y<box.y+box.height);
+    hud.down({pointerId:id,target:button,preventDefault:noop});
+  };
+  const release=(cancel=false,id=5)=>hud.up(id,cancel);
+  return {...sim,display,open,tick,press,release};
+}
+function seaTouch(g,p,type) {
+  g.inp[type]({pointerId:4,pointerType:'touch',clientX:p.x,clientY:p.y,type:'pointer'+type,preventDefault:noop});
+}
+// 決策只讀手指逐格像素、錶和畫面按鈕。看過一次完整拖曳才模仿，開始和放開各慢一秒。
+function player(sim,hz,seed) {
+  const {g,tick,display,press,release}=sim, dt=1/hz;
+  const wait=n=>{for(let i=0;i<n && g.state==='free';i++) tick(dt);};
+  const until=fn=>{for(let n=0;n<hz*65;n++){if(fn()) return; wait(1);}
+    assert.fail('等待手勢逾時 '+JSON.stringify([g.clock,display.hand,display.meter,g.hk,g.coach.helped]));};
+  function play(n) {
+    until(()=>display.hand && !display.hand.drag && display.meter);
+    wait(hz);
+    if(n===seed%5) {press(); wait(3); release(); wait(hz); assert.ok(display.meter);}
+    press(); until(()=>display.meter?.good); wait(hz); release(); wait(1);
+    assert.equal(display.meter,null,'慢一秒放開仍應點亮');
+    until(()=>display.hand?.drag);
+    if(n===(seed+2)%5) {wait(hz); seaTouch(g,{x:80,y:150},'down'); wait(3); seaTouch(g,{},'up'); wait(hz);}
+    until(()=>display.hand?.drag && !display.hand.down);
+    until(()=>display.hand?.drag && display.hand.down);
+    const trace=[];
+    while(display.hand?.drag && display.hand.down && trace.length<5*hz) {trace.push(display.hand); wait(1);}
+    assert.ok(trace.length>hz*2);
+    wait(hz);
+    for(const [j,p] of trace.entries()) {
+      assert.ok(p.x>30 && p.x<innerWidth-44 && p.y>=88 && p.y<=innerHeight-58);
+      seaTouch(g,p,j?'move':'down'); wait(1);
+    }
+    wait(hz); seaTouch(g,{},'up');
+    assert.ok(g.harbor.aimed);
+    until(()=>display.boxes.length>=n*3+1);
+    const s=load();
+    assert.deepEqual([s.port.ships,s.port.cargo,s.money],[n+1,3*(n+1),[2000,4500,7500,11000,15000][n]]);
+    assert.equal(g.coach.helped,0);
+  }
+  return {wait,until,play};
+}
+function oldPort(g) {
+  data.set('dig-builder-2',JSON.stringify({v:1,done:24,pc:{m:23,stage:0,extra:[-8]}}));
+  g.save=load(); g.pick(3); g.menu();
+}
+for(const [seed,[w,h]] of [[568,320],[640,360],[720,320],[915,412],[960,400],[522,320],[812,375],[844,390],[896,414],[740,360]].entries())
+test('慢一秒、點錯再試，值班五艘 '+w+'×'+h,async t=>{
+  const sim=shift(w,h), {g,open,display}=sim; t.after(sim.dispose);
+  oldPort(g); await open();
+  const {play,until}=player(sim,[20,30,60][seed%3],seed);
+  for(let n=0;n<5;n++) play(n);
+  until(()=>display.menu?.includes('5/5'));
+  assert.deepEqual(display.boxes,Array.from({length:15},(_,i)=>5+i));
+  assert.ok(g.harbor.set.stackM.getTotalVertices()>0);
+  assert.ok(!g.teach.need('sail') && !g.teach.need('beacon'));
+  assert.equal(g.state,'result'); assert.equal(load().pc.m,23);
+  t.diagnostic('五艘 '+g.clock.toFixed(1)+' 秒，教練介入 '+g.coach.helped+' 次');
+  g.save=load(); await open(); assert.equal(g.harbor.shipN,0); assert.equal(load().money,15000);
+});
+
+test('第三艘中途離開再開值班，保留前兩艘與主線進度',async t=>{
+  const sim=shift(640,360),{g,open,display}=sim; t.after(sim.dispose); oldPort(g); await open();
+  const p=player(sim,30,2); p.play(0); p.play(1); p.until(()=>display.meter);
+  sim.press(); p.wait(10); g.pause();
+  const next=shift(640,360); t.after(next.dispose);
+  next.g.save=load(); next.g.pick(3); next.g.menu(); await next.open(); next.tick(.05);
+  const s=next.g.save;
+  assert.deepEqual([s.money,s.port.ships,s.port.cargo,s.pc.m,next.port.shipN,next.display.meter.line],[4500,2,6,23,0,.5]);
+});
+test('只碰海面不代點燈，最後一指取消不算放開，連錯出口不記學會',async t=>{
+  const sim=shift(720,320),{g,open,port,press,release,display}=sim; t.after(sim.dispose); oldPort(g); await open();
+  const {wait,until}=player(sim,30,0); wait(120);
+  seaTouch(g,{x:240,y:120},'down'); wait(2); seaTouch(g,{},'up'); wait(1050);
+  assert.ok(port.lighting && !g.coach.helped);
+  press(); press(6); until(()=>display.meter.good); release(true,6); wait(1); assert.ok(port.charge>0);
+  release(true); wait(1); assert.ok(port.lighting && !port.charge && g.teach.need('beacon'));
+  for(let i=0;i<6;i++){press();wait(4);release();wait(12);}
+  until(()=>!display.meter);
+  assert.equal(g.coach.helped,1); assert.ok(g.teach.need('beacon'));
+});
+test('教練繞過防波堤，玩家補線尾也不能領到引水學習紀錄',t=>{
+  const sim=shift(720,320),{g,port}=sim; t.after(sim.dispose);
+  const from=[20,71], route=port.thread(from); assert.ok(route.length>30);
+  assert.ok(route.some(([x,z])=>z>72 && x<8)); assert.ok(route.every(([x,z])=>port.wet_(x,z)));
+  g.state='free'; g.bot={hold:true}; port.sail(.03); assert.ok(port.aimed);
+  const p=g.screen(new Vector3(-1,0,-2.4)); g.bot=null;
+  seaTouch(g,p,'down'); port.sail(.03); seaTouch(g,p,'up'); assert.ok(port.mine);
+  for(let n=0;n<1500 && !port.shipN;n++) port.sail(.03);
+  assert.equal(port.shipN,1); assert.ok(g.teach.need('sail'));
+});
+test('右手起點獨立於左手，推錯時仍教同一軸並提供簡易模式',t=>{
+  const sim=shift(640,360),{g,display}=sim; t.after(sim.dispose);
+  Object.assign(g,{mission:5,state:'free',active:'excavator',real:true,aimV:new Vector3()});
+  g.teach.enter(); g.inp.left={x:80,y:150,dx:1,dy:0};
+  g.hud.where=()=>({x:500,y:42});
+  for(let i=0;i<7;i++) g.overlay(.05);
+  assert.equal(g.hk,'xdown'); assert.equal(display.hand.y,256);
+  g.inp.right={x:540,y:256,dx:0,dy:1}; let offered=false;
+  for(let i=0;i<700;i++){g.overlay(.05); offered ||= g.pd==='b:real'; assert.equal(g.hk,'xdown');}
+  assert.ok(offered && g.teach.need('xdown'));
+});
+test('逛小鎮送貨手勢依車頭朝向前進、轉彎或倒車',t=>{
+  const sim=shift(640,360),{g}=sim; t.after(sim.dispose);
+  Object.assign(g,{mission:12,state:'free',active:'truck',town:{busyTrip:true,courierTag:()=>({p:new Vector3(0,0,30),t:''})}});
+  Object.assign(g.m.truck,{x:0,z:0});
+  for(const [yaw,key] of [[0,'drive'],[Math.PI/2,'turn'],[Math.PI,'back']]) {
+    g.m.truck.yaw=yaw; g.overlay(.03); assert.equal(g.hk,key);
+  }
+});

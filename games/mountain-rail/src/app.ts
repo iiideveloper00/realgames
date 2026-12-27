@@ -7,16 +7,48 @@ import { Game } from './game.ts'
 import { MISSIONS } from './missions.ts'
 import { sandbox, type Save } from './save.ts'
 import { timetable, addDay } from './daily.ts'
-import { breathe, VH, VW } from './util.ts'
+import { VH, VW } from './util.ts'
 import { snowAt } from './title.ts'
 import { early } from './jobs.ts'
 import { fit } from './creatures.ts'
-export async function boot(ui: UI, au: Sound, s0: Save, q0: number, ctx: WebGL2RenderingContext | null, shown: (w: World) => string, oops: () => void) {
+/** 只包裝量測端。讀里程不影響存檔，直接改車位或從 g.start 跳關也會隔離。 */
+export function measuredGame(g: Game) {
+  const views = new WeakMap<object, object>()
+  // 手機腳本需要先寫 seen。讀取不影響一般存檔，第一次變更才隔離整頁。
+  const guarded = (value: unknown): unknown => {
+    if (!value || typeof value !== 'object') return value
+    if (!views.has(value)) views.set(value, new Proxy(value, {
+      get: (o, k) => guarded(Reflect.get(o, k)),
+      set(o, k, v) { sandbox(); return Reflect.set(o, k, v) },
+      deleteProperty(o, k) { sandbox(); return Reflect.deleteProperty(o, k) },
+      defineProperty(o, k, d) { sandbox(); return Reflect.defineProperty(o, k, d) },
+    }))
+    return views.get(value)
+  }
+  // 里程陣列需要隔離，路徑和車輛則要保留物件身分供量測比對。
+  const sim = new Proxy(g.sim, {
+    get: (o, k) => k === 'q' || k === 'u' ? guarded(o[k]) : Reflect.get(o, k),
+    set(o, k, v) { sandbox(); return Reflect.set(o, k, v) },
+    defineProperty(o, k, d) { sandbox(); return Reflect.defineProperty(o, k, d) },
+    deleteProperty(o, k) { sandbox(); return Reflect.deleteProperty(o, k) },
+  })
+  const start = (...args: Parameters<Game['start']>) => { sandbox(); g.start(...args) }
+  return new Proxy(g, {
+    get(target, k) { return k === 'sim' ? sim : k === 'save' || k === 'seen' ? guarded(Reflect.get(target, k)) : k === 'start' ? start : Reflect.get(target, k) },
+    set(target, k, value) {
+      if (k === 'm' || k === 'i' || k === 'sim' || k === 'save' || k === 'automatic') sandbox()
+      return Reflect.set(target, k, value)
+    },
+    defineProperty(target, k, d) { sandbox(); return Reflect.defineProperty(target, k, d) },
+    deleteProperty(target, k) { sandbox(); return Reflect.deleteProperty(target, k) },
+  })
+}
+export async function boot(ui: UI, au: Sound, s0: Save, q0: number, ctx: WebGL2RenderingContext | null, panels: Promise<void>, shown: (w: World) => string, oops: () => void) {
 const qs = new URLSearchParams(location.search), /** 量餘裕用：不限格數、不動解析度 */ UNCAP = qs.get('uncap') === '1'
 const w = new World(document.getElementById('c') as HTMLCanvasElement, q0, ctx); w.auto = s0.set.q < 0 && !qs.has('q') && !UNCAP; w.eco = !!s0.set.eco && !UNCAP; w.half = !!s0.set.qa?.h && w.auto; if (w.eco) w.step = Math.max(w.step, 3)
-const sn = snowAt(s0), at = sn ? { p: sn.p, s: sn.s, k: sn.kinds } : { p: MISSIONS[0].p, s: 128, k: s0.stars.m1 ? undefined : MISSIONS[0].kinds }; await w.build(p => ui.prog(p * .6), at.p.pos(at.s, { x: 0, y: 0, z: 0 }), at.k); (await early.folk).forEach((s, i) => fit('h' + i, s)); await w.light(); const g = new Game(w, ui, au); let last = performance.now(), hold = false; ui.prog(.62); await breathe(); await w.compile(); ui.prog(.7); g.tick(0); await w.first(p => ui.prog(.7 + p * .1)); w.ter.both = false
+const sn = snowAt(s0), at = sn ? { p: sn.p, s: sn.s, k: sn.kinds } : { p: MISSIONS[0].p, s: 128, k: s0.stars.m1 ? undefined : MISSIONS[0].kinds }; await w.build(p => ui.prog(p * .6), at.p.pos(at.s, { x: 0, y: 0, z: 0 }), at.k); (await early.folk).forEach((s, i) => fit('h' + i, s)); await w.light(); const g = new Game(w, ui, au); let last = performance.now(), hold = false; ui.prog(.62); const music = au.preload(g.opening().music); await g.prepareScene(); performance.mark('rail-scene'); await w.compile(); ui.prog(.7); g.tick(0); await w.first(p => ui.prog(.7 + p * .1)); w.ter.both = false; await g.prepareRoad(); await panels; await music; await document.fonts?.ready; performance.mark('rail-ready'); last = performance.now()
 { const c = (window as unknown as { Capacitor?: { Plugins?: { App?: { addListener: (n: string, f: () => void) => void, exitApp: () => void } } } }).Capacitor?.Plugins?.App; c?.addListener('backButton', () => g.back()); /* 來電、拉下通知：不等網頁自己發現 */ c?.addListener('pause', () => { ui.letGo(); g.pause(); au.suspend() }); c?.addListener('resume', () => { last = performance.now(); if (g.st !== 'pause') au.resume() }); g.onExit = () => c?.exitApp() }
-addEventListener('resize', () => { w.resize(); if (hold) { g.dials(); w.render(0) } }); document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = performance.now(); if (g.st !== 'pause' && !ui.frozen) au.resume() } }); ui.thaw = () => { last = performance.now() }
+addEventListener('resize', () => { w.resize(); if (hold) { g.dials(); w.render(0) } }); document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = performance.now(); if (g.st !== 'pause' && !ui.frozen) au.resume() } }); ui.thaw = () => { lev.reg = lev.brake = 0; last = performance.now() }
 const K: Record<string, boolean> = {}; const lev = { reg: 0, brake: 0 }
 addEventListener('keydown', e => {
   if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); if (e.repeat) return; K[e.code] = true; if (ui.frozen) return; if (g.st !== 'pause') au.start(); const I = ui.inp
@@ -29,16 +61,16 @@ w.gl.domElement.addEventListener('webglcontextlost', () => { lost = true; g.paus
 /* 手機轉直時整個畫面換成「轉橫」圖示：車要跟著停，轉回來再自己按播放 */ const up = matchMedia('(orientation:portrait) and (max-width:700px)'), /** 在入口網站的框架裡：直拿由外層叫停，自己不另外跳暫停頁 */ framed = window.top !== window
 /* 高刷新率螢幕也只畫 60 格：照時鐘挑哪一格要畫，節拍平均；算的永遠是真的過了多久，遊戲速度不變 */ const pace = new Pace()
 w.gl.setAnimationLoop((n: number) => { if (lost || document.hidden) return; /* 入口網站叫停：畫面留在最後一格 */ if (ui.frozen) { hold = true; if (w.dirty) w.render(0); return } /* 有的瀏覽器不限速時，動畫時鐘走得比真的時間慢；差太多就改看真的時間 */ n = Math.max(n, performance.now() - 20)
-  if (!UNCAP && !pace.hit(n, w.beat)) return; const raw = (n - last) / 1000; last = n; if (g.fast || raw <= 0) return; const t0 = performance.now(), dt = Math.min(.05, raw); key('reg', dt); key('brake', dt)
+  if (!UNCAP && !pace.hit(n, w.beat)) return; const raw = (n - last) / 1000; last = n; if (g.fast || raw <= 0) return; const t0 = performance.now(), dt = Math.min(.05, raw); ui.advance(dt); key('reg', dt); key('brake', dt)
   if (!framed && up.matches && g.st === 'drive') g.pause(); hold = g.st === 'pause'; if (hold) { if (w.dirty) w.render(0); return } if (g.mid) return; g.tick(dt); w.render(dt); if (!document.hidden && !g.busy) w.perf(raw, performance.now() - t0)
 })
 const loadMs = performance.now()
 Object.assign(window, { __game: {
-  g, w, ui, au, MISSIONS, STEPS, loadMs, ready: true, info: () => g.info(), /* 跳關、換班、快轉：從這時起存到測試用的那一格，不碰玩家的存檔 */ go: (i: number, step = 0) => { sandbox(); g.fast = true; g.start(MISSIONS[i], step); g.fast = false },
+  g: measuredGame(g), w, ui, au, MISSIONS, STEPS, loadMs, hotMs: loadMs, ready: true, info: () => g.info(), /* 跳關、換班、快轉：從這時起存到測試用的那一格，不碰玩家的存檔 */ go: (i: number, step = 0) => { sandbox(); g.fast = true; g.start(MISSIONS[i], step); g.fast = false },
   /** 測試：直接開某種每日班次 */
   job: (id: string, mood = '', step = 0, look = '') => { sandbox(); let k = '2026-01-01'; for (let i = 0; i < 400; i++, k = addDay(k, 1)) { const m = timetable(k, /^(plow|supply|fair)$/.test(id) ? 5 : 3).find(q => q.intro === 'd_' + id && (!mood || q.mood === mood)); if (m) { if (look) m.look = look as typeof m.look; g.fast = true; g.start(m, step); g.fast = false; return m.name + ' ' + m.mood } } return '沒有' },
   /** 快轉：只跑規則不畫圖 */
   run: (sec: number, until?: string) => { sandbox(); g.fast = au.skip = true; let t = 0; const f = until ? new Function('g', 'return ' + until) as (x: Game) => boolean : null; while (t < sec) { g.tick(1 / 60); t += 1 / 60; if (f?.(g)) break } g.fast = au.skip = false; w.cut(); for (let i = 0; i < 60; i++) w.env.update(Math.min(.25, t / 60), w.cam.position, w.look); return t },
 } })
-{ const a = shown(w); g.onBroken = oops; g.quick = a === 'go'; g.menu(a) } void g.warm().then(() => { (window as unknown as { __game: { hotMs: number } }).__game.hotMs = performance.now() }, () => 0); return g
+{ const a = shown(w); g.onBroken = oops; g.quick = a === 'go'; g.menu(a) } return g
 }

@@ -1,5 +1,5 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import { F32, I16, I8, indices, pack, U8 } from '../core/vb';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Material } from '@babylonjs/core/Materials/material';
 
@@ -21,7 +21,7 @@ const norm = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l,
 export interface At { p?: V3; r?: V3; s?: V3 }
 
 export class Geo {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; mr: number[] = []; ind: number[] = [];
+  /** 省倒角：1＝細的零件不倒角、2＝全部不倒角（遠景用） */ plain = 0; pos: number[] = []; nor: number[] = []; col: number[] = []; mr: number[] = []; ind: number[] = [];
   private m = [1, 0, 0, 0, 1, 0, 0, 0, 1]; private t: V3 = [0, 0, 0]; private sc: V3 = [1, 1, 1];
   at(a: At = {}) {
     const [x, y, z] = a.r ?? [0, 0, 0], cx = Math.cos(x), sx = Math.sin(x), cy = Math.cos(y), sy = Math.sin(y), cz = Math.cos(z), sz = Math.sin(z);
@@ -37,12 +37,14 @@ export class Geo {
     const g = (i: number, A: number[]): V3 => [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]], n = cross(sub(g(b, this.pos), g(a, this.pos)), sub(g(c, this.pos), g(a, this.pos))), m = g(a, this.nor), k = g(b, this.nor), l = g(c, this.nor);
     if (dot(n, [m[0] + k[0] + l[0], m[1] + k[1] + l[1], m[2] + k[2] + l[2]]) < 0) this.ind.push(a, b, c); else this.ind.push(a, c, b);
   }
+  /** 把另一個零件原樣接進來，只搬位置 */
+  join(g: Geo, p: V3) { const o = this.pos.length / 3; for (let i = 0; i < g.pos.length; i++) this.pos.push(g.pos[i] + p[i % 3]); for (const v of g.nor) this.nor.push(v); for (const v of g.col) this.col.push(v); for (const v of g.mr) this.mr.push(v); for (const v of g.ind) this.ind.push(v + o); return this; }
   quad(a: number, b: number, c: number, d: number) { this.tri(a, b, c); this.tri(a, c, d); }
   face(ps: V3[], n: V3, s: Surf, wear = 0, ao = 1) { const i = ps.map(p => this.vert(p, n, s, wear, ao)); for (let k = 1; k < i.length - 1; k++) this.tri(i[0], i[k], i[k + 1]); }
 
   /** 倒角方塊，中心在原點 */
   box(w: number, h: number, d: number, s: Surf, b = .02, at?: At) {
-    this.at(at); const X = w / 2, Y = h / 2, Z = d / 2; b = Math.min(b, X * .9, Y * .9, Z * .9); const x = X - b, y = Y - b, z = Z - b, id: Record<string, number> = {};
+    this.at(at); const X = w / 2, Y = h / 2, Z = d / 2; b = this.plain && (this.plain > 1 || Math.min(w, h, d) < .16) ? 0 : Math.min(b, X * .9, Y * .9, Z * .9); const x = X - b, y = Y - b, z = Z - b, id: Record<string, number> = {};
     const F: [V3, (u: number, v: number) => V3][] = [[[1, 0, 0], (u, v) => [X, u * y, v * z]], [[-1, 0, 0], (u, v) => [-X, u * y, v * z]], [[0, 1, 0], (u, v) => [u * x, Y, v * z]], [[0, -1, 0], (u, v) => [u * x, -Y, v * z]], [[0, 0, 1], (u, v) => [u * x, v * y, Z]], [[0, 0, -1], (u, v) => [u * x, v * y, -Z]]];
     F.forEach(([n, f], k) => { const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const p = f(u, v), i = this.vert(p, n, s, 0); const sg = [k === 0 ? 1 : k === 1 ? -1 : Math.sign(p[0]), k === 2 ? 1 : k === 3 ? -1 : Math.sign(p[1]), k === 4 ? 1 : k === 5 ? -1 : Math.sign(p[2])]; id[(k >> 1) + ':' + sg.join()] = i; return i; }); this.quad(q[0], q[1], q[2], q[3]); });
     if (b < .002) return this;
@@ -91,9 +93,17 @@ export class Geo {
   bolts(ps: V3[], r: number, axis: 'x' | 'z' | 'y', s: Surf = SURF.steel) { for (const p of ps) { const rr: V3 = axis === 'x' ? [0, 0, Math.PI / 2] : axis === 'z' ? [Math.PI / 2, 0, 0] : [0, 0, 0]; this.lathe([[r, -r * .5], [r * .92, r * .5]], 6, s, { p, r: rr }); } return this; }
   get tris() { return this.ind.length / 3; }
   mesh(name: string, scene: Scene, mat: Material | null) {
-    const v = new VertexData(); v.positions = this.pos; v.normals = this.nor; v.colors = this.col; v.indices = this.ind; const m = new Mesh(name, scene); v.applyToMesh(m); m.setVerticesData('mrw', this.mr, false, 4); m.material = mat; m.hasVertexAlpha = false; m.isPickable = false; return m;
+    // 每個頂點 28 位元組：位置 12、法線 4、顏色 8（線性色要 16 位元，暗色才不會斷階）、材質 4
+    const n = this.pos.length / 3, B = new ArrayBuffer(n * 28), f = new Float32Array(B), b = new Int8Array(B), h = new Int16Array(B), u = new Uint8Array(B), P = this.pos, N = this.nor, C = this.col, M = this.mr;
+    for (let i = 0; i < n; i++) { const a = i * 3, q = i * 4, o = i * 28; for (let k = 0; k < 3; k++) { f[i * 7 + k] = P[a + k]; b[o + 12 + k] = Math.round(N[a + k] * 127); h[i * 14 + 8 + k] = Math.min(1, C[q + k]) * 32767; } h[i * 14 + 11] = 32767; for (let k = 0; k < 4; k++) u[o + 24 + k] = Math.min(1, M[q + k]) * 255 + .5; }
+    return packed(name, B, this.ind, scene, mat);
   }
 }
+/** 把幾個零件的頂點直接接成一個網格（同一種排法），不必另外留一份原始資料 */
+export function joined(name: string, L: Mesh[], scene: Scene, mat: Material | null) {
+  const D = L.map(m => new Uint8Array(m.getVertexBuffer('position')!.getData() as ArrayBuffer)), n = D.reduce((s, d) => s + d.length, 0), B = new Uint8Array(n), I: number[] = []; let o = 0; L.forEach((m, i) => { B.set(D[i], o); const q = o / 28, a = m.getIndices()!; for (let k = 0; k < a.length; k++) I.push(a[k] + q); o += D[i].length; }); return packed(name, B.buffer, I, scene, mat);
+}
+const packed = (name: string, B: ArrayBuffer, ind: ArrayLike<number>, scene: Scene, mat: Material | null) => { const n = B.byteLength / 28, m = new Mesh(name, scene); for (const v of pack(m, B, 28, [['position', 0, 3, F32, false], ['normal', 12, 3, I8, true], ['color', 16, 4, I16, true], ['mrw', 24, 4, U8, true]]).vbs) m.setVerticesBuffer(v); m.setIndices(indices(ind, n), n); m.material = mat; m.hasVertexAlpha = false; m.isPickable = false; return m; };
 function earclip(p: V2[]) {
   const idx = p.map((_, i) => i), out: number[][] = []; const cr = (a: V2, b: V2, c: V2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); let guard = 0;
   while (idx.length > 3 && guard++ < 500) { let cut = false; for (let i = 0; i < idx.length; i++) { const a = idx[(i + idx.length - 1) % idx.length], b = idx[i], c = idx[(i + 1) % idx.length]; if (cr(p[a], p[b], p[c]) <= 1e-9) continue; if (idx.some(k => k !== a && k !== b && k !== c && cr(p[a], p[b], p[k]) >= 0 && cr(p[b], p[c], p[k]) >= 0 && cr(p[c], p[a], p[k]) >= 0)) continue; out.push([a, b, c]); idx.splice(i, 1); cut = true; break; } if (!cut) { idx.splice(0, 1); } }

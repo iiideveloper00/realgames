@@ -42,7 +42,7 @@ export class Geo {
     const X = w / 2, Y = h / 2, Z = d / 2, b = Math.min(bev, X * 0.9, Y * 0.9, Z * 0.9), s = this.uvs, ax: P3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
     const pts: Record<string, number> = {}, key = (i: number, sx: number, sy: number, sz: number) => `${i},${sx},${sy},${sz}`
     ax.forEach(([nx, ny, nz], i) => { const q: number[] = []; for (const [s1, s2] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { let sx = 0, sy = 0, sz = 0; if (nx) { sx = nx; sy = s1; sz = s2 } else if (ny) { sy = ny; sx = s1; sz = s2 } else { sz = nz; sx = s1; sy = s2 } const x = sx * (nx ? X : X - b), y = sy * (ny ? Y : Y - b), z = sz * (nz ? Z : Z - b); const e = 0.0, id = this.v(x, y, z, nx + e * sx, ny + e * sy, nz + e * sz, (nx ? z : x) * s + 0.13 * i, (ny ? z : y) * s); pts[key(i, sx, sy, sz)] = id; q.push(id) } this.quad(q[0], q[1], q[2], q[3]) })
-    if (b < 0.002) return this
+    if (b < 0.006) return this // 幾公釐的倒角看不出來，窗戶、薄板省四分之三的三角形
     const f = { x: (s: number) => (s > 0 ? 0 : 1), y: (s: number) => (s > 0 ? 2 : 3), z: (s: number) => (s > 0 ? 4 : 5) }
     for (const s1 of [-1, 1]) for (const s2 of [-1, 1]) {
       this.quad(pts[key(f.x(s1), s1, s2, -1)], pts[key(f.x(s1), s1, s2, 1)], pts[key(f.y(s2), s1, s2, 1)], pts[key(f.y(s2), s1, s2, -1)])

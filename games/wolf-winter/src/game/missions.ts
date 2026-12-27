@@ -5,7 +5,7 @@ import { Herd, type Deer } from './herd'
 import { Bear } from './bear'
 import { Pup, Rival } from './young'
 import { S } from '../core/save'
-import { SEASON, THAW, rng, stat0, type Stat, type Trip } from './daily'
+import { SEASON, THAW, isRelay, rng, stat0, type Stat, type Trip } from './daily'
 import { PLACES, height, riverDist, riverX, CROSS_Z, safePath } from '../render/field'
 import type { Order } from '../core/input'
 import { U, VIEW } from '../render/shared'
@@ -14,10 +14,11 @@ import type { Tree } from '../render/forest'
 import { ICON, type Icon } from '../ui/icons'
 import { hyp } from '../core/num'
 
+const EMPTY_PREY: Creature[] = [], EMPTY_KEYS: string[] = []
 export const P = (k: keyof typeof PLACES): P2 => ({ x: PLACES[k][0], z: PLACES[k][1] })
 /** 繞著一點慢慢轉的紀錄片鏡頭 */
 export const orbit = (c: () => THREE.Vector3, a0: number, a1: number, d0: number, d1: number, h: number, fov = 40, up = .7) => (_t: number, k: number, C: { pos: THREE.Vector3; look: THREE.Vector3; fov: number }) => { const e = k * k * (3 - 2 * k), a = a0 + (a1 - a0) * e, d = d0 + (d1 - d0) * e, q = c(); C.pos.set(q.x + Math.sin(a) * d, q.y + h, q.z + Math.cos(a) * d); C.look.set(q.x, q.y + up, q.z); C.fov = fov }
-export const mid = (a: Creature, b: Creature) => () => new THREE.Vector3((a.pos.x + b.pos.x) / 2, (a.pos.y + b.pos.y) / 2, (a.pos.z + b.pos.z) / 2)
+export const mid = (a: Creature, b: Creature) => { const center = new THREE.Vector3(); return () => center.set((a.pos.x + b.pos.x) / 2, (a.pos.y + b.pos.y) / 2, (a.pos.z + b.pos.z) / 2) }
 
 export abstract class Mission {
   t = 0; step = ''; st = 0; title = ''; T: Trip | null = null; stat: Stat = stat0(); private gT = rand(8, 14); private gN = 0
@@ -30,22 +31,27 @@ export abstract class Mission {
   /** 嚎叫鍵被任務接手（對決時） */ takeHowl() { return false }
   /** 「撲」暫時變成別的動作：回傳按鈕圖示 */ act(): Icon | null { return null }
   onAct() {}
+  onLand() {}
+  /** 有特殊撲擊條件時，同時限制手勢與按鈕亮光。 */ pounceHint(): boolean | null { return null }
+  wantsOrder(o: Order) { return this.g.hud.asks === o }
   /** 大按鈕現在按下去真的有用嗎（教練問的） */ ready() { return !!(this.act() || this.canDig()) }
   /** 大按鈕現在要學的是哪一種操作 */ skill(): string { const g = this.g; return this.act() || (this.canDig() ? 'dig' : g.actKind === 'carry' || g.pups.some((q) => q.inWater > 0 && dist(q.pos, g.player.pos) < 3.6) ? 'carry' : 'pounce') }
   /** 帶路帶到一半要先停一下 */ get halt() { return false }
   /** 系統帶路時走多快 */ get pace() { return 4.6 }
   /** 頭狼趴下來休息 */ lying = false
-  /** 可以撲的目標 */ prey(): Creature[] { return [] }
+  /** 可以撲的目標 */ prey(): Creature[] { return EMPTY_PREY }
   /** 撲中 prey 時：rel＝離正面的角度，good＝起跳時機好 */ struck(_c: Creature, _rel: number, _good: boolean) {}
   /** 這時候適合趴下取暖嗎（正在逼近獵物就不行） */ cozy() { return true }
   /** 卡住時該往哪裡走；沒有就回 null */ lead(): P2 | null { return this.g.goal }
   /** 做成了幾件事（數字變了就算有進展） */ get feat() { return 0 }
   /** 可以讓頭狼自己帶路嗎（會驚動獵物時不行） */ get escort() { return true }
   /** 剛開始學：連群令、潛行都先不給 */ get lean() { return false }
+  get shieldingPup() { return false }
+  get approach() { return false }
   /** 現在用得到鼻子嗎：找蹤跡的時候才亮「嗅」 */ get nosy() { return !!this.T }
   /** 這一關有東西會衝過來 */ get shove() { return false }
   /** 現在就該等著、別動：不要催 */ get rest() { return false }
-  /** 這一刻一定要亮著的按鈕 */ keys(): string[] { return [] }
+  /** 這一刻一定要亮著的按鈕 */ keys(): string[] { return EMPTY_KEYS }
   /** 走反了，鏡頭就慢慢帶回目標那邊（不必等到卡住） */ get guide() { return false }
   /** 卡住時鏡頭可以轉過去看嗎（只是看，不驚動獵物） */ get gaze() { return this.escort }
   /** 畫面上的標記：一個一個交給 g.mark() */ marks() {}
@@ -65,7 +71,7 @@ export abstract class Mission {
   canDig(): Icon | null { const C = this.cache; return C && C.n < 3 && dist(C.p, this.g.player.pos) < 2.8 ? 'dig' : null }
   dig() { const g = this.g, C = this.cache!, p = g.player; C.n++; p.face(C.p); p.rig.want.feed = 1; p.rig.want.shake = .5; g.after(.35, () => { p.rig.want.shake = 0; p.rig.want.feed = 0 }); g.stage.puffs.burst(C.c.pos, 12, 2.4, .7, .75); g.sound.at('deep' + (C.n % 2 + 1), C.p, .8); g.buzz(14); if (C.n >= 3) { g.coach.did('dig'); this.stat.extra = 2; g.food = Math.min(1, g.food + .2); g.sound.play('chime', .5); g.hud.toast('@meat|+2'); g.note('cache') } }
   /** 套用今天的天候 */
-  protected dress(T: Trip) { const g = this.g; g.stage.sky.set(T.sky); g.snowAmt = T.sky === 'fog' ? .14 : T.mods.includes('deep') ? .55 : .24; g.sound.mood('calm'); const a = (T.seed % 628) / 100, w = T.mods.includes('gale') ? 3.4 : 2.4; g.wind.set(Math.sin(a) * w, 0, Math.cos(a) * w); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd']); const W = (T.story && SEASON[T.story]) || THAW[T.type]; if (W) { g.snowAmt = 0; g.stage.spring.season(...W); g.stage.spring.flow(.9); g.sound.mood('spring') } }
+  protected dress(T: Trip) { const g = this.g; g.stage.sky.set(T.sky); g.snowAmt = T.sky === 'fog' ? .14 : T.mods.includes('deep') ? .55 : .24; g.sound.mood('calm'); const a = (T.seed % 628) / 100, w = T.mods.includes('gale') ? 3.4 : 2.4; g.wind.set(Math.sin(a) * w, 0, Math.cos(a) * w); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd']); const W = isRelay(T) ? SEASON[11] : (T.story && SEASON[T.story]) || THAW[T.type]; if (W) { g.snowAmt = 0; g.stage.spring.season(...W); g.stage.spring.flow(.9); g.sound.mood('spring') } }
 }
 
 /** 一：走散的同伴。第一個家人就躲在前面那棵樹後面，幾秒內自己跑出來；大按鈕永遠是「現在該做的那件事」 */
@@ -88,7 +94,7 @@ class Lost extends Mission {
   private mate(id: string) { return this.g.mates.find((m) => m.p.id === id)! }
   /** 兩個家人之間：薄冰、烏鴉、雪兔，每兩三秒遇到一件；烏鴉最後飛到下一個家人頭上打轉 */
   private road(id: 'fir' | 'iron') { const g = this.g, to = id === 'fir' ? FIR : IRON; g.wild.road(g.player.pos, to, id === 'fir' ? { ice: [13, 41], birds: [25], hares: [33], over: to } : { ice: [14, 50, 82], birds: [27, 66], hares: [38, 60], over: to }) }
-  private intro() { const g = this.g, p = g.player; g.camYaw = p.yaw; g.cine(6.4, (_t, k, C) => { const e = k * k * (3 - 2 * k), a = p.yaw + .55 + e * 2.6, d = 2.6 + e * 1.8; C.pos.set(p.pos.x + Math.sin(a) * d, p.pos.y + .5 + e * .7, p.pos.z + Math.cos(a) * d); C.look.set(p.pos.x + Math.sin(p.yaw) * e * 1.2, p.pos.y + .85, p.pos.z + Math.cos(p.yaw) * e * 1.2); C.fov = 44 + e * 8 }, () => this.go('move')); g.say('風雪走了，狼群散了。', 3.6); if (g.coach.fresh('move')) g.tease() }
+  private intro() { const g = this.g, p = g.player; g.camYaw = p.yaw; g.cine(6.4, (_t, k, C) => { const e = k * k * (3 - 2 * k), a = p.yaw + .55 + e * 2.6, d = 2.6 + e * 1.8; C.pos.set(p.pos.x + Math.sin(a) * d, p.pos.y + .5 + e * .7, p.pos.z + Math.cos(a) * d); C.look.set(p.pos.x + Math.sin(p.yaw) * e * 1.2, p.pos.y + .85, p.pos.z + Math.cos(p.yaw) * e * 1.2); C.fov = 44 + e * 8 }, () => this.go('move')); g.say('狼群走散了', 3.6); if (g.coach.fresh('move')) g.tease() }
   private meet(id: string, next: () => void) {
     const g = this.g, m = this.mate(id), p0 = g.player.pos, a0 = Math.atan2(m.pos.x - p0.x, m.pos.z - p0.z); g.player.rig.speed = 0; m.place(p0.x + Math.sin(a0) * 2.75, p0.z + Math.cos(a0) * 2.75, a0 + Math.PI); m.rig.want.lie = 0; m.face(g.player.pos);   // 切鏡頭那一下把兩隻擺好：面對面，不疊在一起
     g.player.face(m.pos); g.player.rig.tailUp = .6; m.rig.want.shake = 1; g.sound.at('bark', m.pos, .4, 1.1); m.look(g.player.rig.headPos); g.sound.play('chime', .5); g.buzz(24)
@@ -97,21 +103,21 @@ class Lost extends Mission {
     g.cine(t0 + 4.5, (t, k, C) => {
       orb(t, k, C); p.look(m.rig.headPos); if (s < 3) m.look(p.rig.headPos)
       if (s === 0 && t > t0) { s = 1; m.rig.want.shake = 0; m.a.fur.u.uSnow.value = 0; m.rig.wag = p.rig.wag = .8 }
-      if (s === 1) { const q = gap(), d = dist(m.pos, p.pos); m.face(p.pos); m.wantSpeed = q < .10 || d < 1.15 ? 0 : clamp(q * 3, .5, 2.2); if (q < .13 || d < 1.15 || t > t0 + 1.9) { s = 2; tn = t; m.wantSpeed = 0; m.rig.wag = p.rig.wag = 1; g.sound.at('pant', m.pos, .5, 1.15); g.hud.pop(m.p.name); g.buzz([18, 60, 18]) } }
+      if (s === 1) { const q = gap(), d = dist(m.pos, p.pos); m.face(p.pos); m.wantSpeed = q < .10 || d < 1.15 ? 0 : clamp(q * 3, .5, 2.2); if (q < .13 || d < 1.15 || t > t0 + 1.9) { s = 2; tn = t; m.wantSpeed = 0; m.rig.wag = p.rig.wag = 1; g.sound.at('pant', m.pos, .5, 1.15); g.timed('name', () => g.hud.pop(m.p.name)); g.buzz([18, 60, 18]) } }
       if (s === 2 && t > tn + .8) { s = 3; m.rig.wag = p.rig.wag = .35; p.howl(1.9); g.sound.howl(p, .7); m.howl(1.95); g.sound.howl(m, .55) }
-    }, () => { m.here = true; m.rig.wag = p.rig.wag = 0; m.wantSpeed = 0; m.howlT = p.howlT = 0; m.a.fur.u.uSnow.value = 0; m.rig.want.shake = 0; p.look(null); p.rig.tailUp = 0; const h = g.proj(m.pos.x, m.pos.y + 1, m.pos.z), ids = ['frost', 'fir', 'iron'], n = ids.indexOf(id); g.hud.join(ids.map((q, i) => (i <= n ? this.mate(q).p.color : null)), n, h.on ? h.x : VIEW.w / 2, h.on ? h.y : VIEW.h * .45); if (id === 'iron') g.after(1.5, next); else next() })
+    }, () => { m.here = true; m.rig.wag = p.rig.wag = 0; m.wantSpeed = 0; m.howlT = p.howlT = 0; m.a.fur.u.uSnow.value = 0; m.rig.want.shake = 0; p.look(null); p.rig.tailUp = 0; const h = g.proj(m.pos.x, m.pos.y + 1, m.pos.z), ids = ['frost', 'fir', 'iron'], n = ids.indexOf(id); g.timed('join', () => g.hud.join(ids.map((q, i) => (i <= n ? this.mate(q).p.color : null)), n, h.on ? h.x : VIEW.w / 2, h.on ? h.y : VIEW.h * .45)); if (id === 'iron') g.after(1.5, next); else next() })
   }
   protected tick(dt: number) {
     const g = this.g, h = g.hud, p = g.player; for (const m of g.mates) if (!m.here && !g.inCine) { m.wantSpeed = 0 }
     switch (this.step) {
       case 'move': { const m = this.mate('frost'); h.objective(''); h.hand('move'); g.goal = m.pos; if (this.st > 1 || dist(m.pos, p.pos) < 14) { this.go('come'); m.rig.want.lie = 0; m.a.fur.u.uSnow.value = 0; m.hail(p.pos) } break }
-      case 'come': { const m = this.mate('frost'); const wait = g.coach.owes('move'); h.objective('follow'); h.hand('move'); g.goal = m.pos; const d = m.go(p.pos, 10, wait ? 8.5 : 1.5); if (wait && d < 9.5) { m.face(p.pos); m.rig.wag = .7 } /* 還不會走：細雪停在前面等，讓玩家自己走過去 */ if (!wait && (d < 4.6 || (this.st > 6 && d < 14))) { this.go('meet'); g.goal = null; g.checkpoint(1); this.road('fir'); this.meet('frost', () => { g.hud.unlock(['pause', 'scent', 'howl', 'pounce']); this.go('howl') }) } break }
-      case 'howl': h.objective('howl', '呼喚家人'); h.hand('pounce'); break
+      case 'come': { const m = this.mate('frost'); const wait = g.coach.owes('move'); h.objective('follow'); h.hand('move'); g.goal = m.pos; const d = m.go(p.pos, 10, wait ? 8.5 : 1.5); if (wait && d < 9.5) { m.face(p.pos); m.rig.wag = .7 } /* 還不會走：細雪停在前面等，讓玩家自己走過去 */ if (!wait && (d < 4.6 || (this.st > 6 && d < 14))) { this.go('meet'); g.goal = null; g.timed('checkpoint', () => g.checkpoint(1)); g.after(.15, () => g.timed('road', () => this.road('fir'))); this.meet('frost', () => { g.hud.unlock(['pause', 'scent', 'howl', 'pounce']); this.go('howl') }) } break }
+      case 'howl': h.objective('howl'); h.hand('pounce'); break
       case 'answer': break
       case 'fir': { const m = this.mate('fir'); g.goal = m.pos; const d = dist(m.pos, p.pos); if (g.scentT > 0) this.nosed += dt; h.objective(d < 34 ? 'howl' : 'follow', '找黑杉'); h.hand(this.act() ? 'pounce' : this.st > 1 && (g.coach.owes('scent') || (d > 40 && this.nosed < .8 && this.st < 9)) ? 'scent' : ''); if (d < 8 && !g.inCine && p.howlT <= 0 && !g.coach.owes('scent')) this.found(0); break }
-      case 'join': { const m = this.mate('fir'); h.objective('follow', '黑杉！'); h.hand(''); if (this.st > 2.6) { const d = m.go(p.pos, 11, 1.5); if (d < 4.6 || this.st > 8) { this.go('meet'); g.goal = null; this.road('iron'); this.meet('fir', () => this.go('iron')) } } break }
+      case 'join': { const m = this.mate('fir'); h.objective('follow', '黑杉！'); h.hand(''); if (this.st > 2.6) { const d = m.go(p.pos, 11, 1.5); if (d < 4.6 || this.st > 8) { this.go('meet'); g.goal = null; g.after(.15, () => this.road('iron')); this.meet('fir', () => this.go('iron')) } } break }
       case 'iron': { const m = this.mate('iron'); g.goal = m.pos; const d = dist(m.pos, p.pos); if (this.st < .1) this.look0 = g.looked; h.objective('follow', '找鐵尾'); const eye = g.coach.owes('look'), run = g.coach.owes('dash'); h.hand(d < 40 && !eye && !run ? '' : this.st > 1 && (eye || (this.st < 6 && g.looked - this.look0 < 90)) ? 'look' : g.sta > .5 && (this.st > 6 && this.st < 11 && g.sta > .9 || run) ? 'dash' : ''); if (!g.rivals.length && d < 74) this.spawnRivals(); if (d < 34 && !eye && !run) { this.go('rivals'); g.sound.mood('tense') } break }
-      case 'rivals': { const m = this.mate('iron'); if (this.st < .1) this.how0 = g.howled; g.goal = dist(m.pos, p.pos) > 16 ? m.pos : null; const near = [p, ...g.mates.filter((q) => q.here)].filter((q) => dist(q.pos, m.pos) < 24).length; this.will = clamp(this.will - dt * (near >= 3 ? .028 : near >= 2 ? .015 : 0), g.howled > this.how0 || (this.st > 30 && !g.coach.owes('howl')) ? 0 : Math.min(this.will, .3), 1); /* 同伴會幫忙壓，但最後要你自己嚎一聲 */ h.bear('head', this.will, -1); h.objective('howl', '趕走牠們'); h.hand(this.act() ? 'pounce' : ''); if (this.will <= 0) { h.bear(null); g.rivals.forEach((r) => (r.leave = true)); g.sound.mood('calm'); g.sound.howl(p, .6); g.sound.play('chime', .4, .9); this.go('won'); g.after(9, () => { g.rivals.forEach((r) => r.remove()); g.rivals = [] }) } break }
+      case 'rivals': { const m = this.mate('iron'); if (this.st < .1) this.how0 = g.howled; g.goal = dist(m.pos, p.pos) > 16 ? m.pos : null; let near = dist(p.pos, m.pos) < 24 ? 1 : 0; for (const q of g.mates) if (q.here && dist(q.pos, m.pos) < 24) near++; this.will = clamp(this.will - dt * (near >= 3 ? .028 : near >= 2 ? .015 : 0), g.howled > this.how0 || (this.st > 30 && !g.coach.owes('howl')) ? 0 : Math.min(this.will, .3), 1); /* 同伴會幫忙壓，但最後要你自己嚎一聲 */ h.bear('head', this.will, -1); h.objective('howl'); h.hand(this.act() ? 'pounce' : ''); if (this.will <= 0) { h.bear(null); g.rivals.forEach((r) => (r.leave = true)); g.sound.mood('calm'); g.sound.howl(p, .6); g.sound.play('chime', .4, .9); this.go('won'); g.after(9, () => { g.rivals.forEach((r) => r.remove()); g.rivals = [] }) } break }
       case 'won': h.objective('follow', '找鐵尾'); g.goal = this.mate('iron').pos; if (dist(this.mate('iron').pos, p.pos) < 6 && this.st > 1.5) { this.go('meet'); g.goal = null; g.wonChapter(); this.meet('iron', () => g.reward(0)) } break
     }
     for (const r of g.rivals) if (!r.gone) r.think(dt, { center: this.mate('iron').pos, player: p, will: this.will, onBite: () => { p.stun = .5; g.hit(.13, 'dodge') } })
@@ -141,6 +147,13 @@ export class Hunt extends Mission {
   get feat() { return this.baySolid + this.obs * .5 | 0 }
   /** 鹿群走遠了、看不清楚 */ private gone = false
   get escort() { return this.step !== 'bay' && (this.step !== 'observe' || this.gone) } get pace() { return this.step === 'observe' ? 1.7 : 4.6 }
+  wantsOrder(o: Order) {
+    if (this.step === 'plan') {
+      if (this.g.hud.asks) return super.wantsOrder(o)
+      return o === 'flank' || (o === 'drive' && !this.g.coach.owes('flank'))
+    }
+    return (this.step === 'flank' || this.step === 'drive') && this.step === o
+  }
   private weak(): Deer { return this.g.herd!.members.find((d) => d.weak)! }
   protected tick(dt: number) {
     const g = this.g, h = g.hud, p = g.player, H = g.herd!; if (!H) return; const T = this.weak(), D = dist(H.center, p.pos), flee = H.state === 'flee'; const w = U.uWind.value, wl = hyp(w.x, w.z), dw = ((H.center.x - p.pos.x) * w.x + (H.center.z - p.pos.z) * w.z) / (D * wl); const down = dw > .45
@@ -150,15 +163,15 @@ export class Hunt extends Mission {
     switch (this.step) {
       case 'near': g.goal = H.center; h.objective('elk'); if (D < Math.min(74, range - 3)) { this.go('observe'); g.note('elk') } break
       case 'observe': g.goal = this.st > 14 ? T.pos : H.center; h.objective('eye', '', Math.min(5, Math.floor(this.obs / .52)), 5); h.hand(!g.stalk && g.coach.owes('stalk') && D < range ? 'stalk' : flee ? '' : D >= range ? 'soft' : !g.stalk ? 'stalk' : !look ? 'look' : ''); if (T.known && !g.coach.owes('stalk')) this.go(this.free ? 'plan' : 'flank'); if (D > 95 && !flee) this.go('near'); break
-      case 'flank': { const rd = g.mates.filter((m) => m.ready).length; h.objective('flank', '', rd, g.mates.length); if (g.lastOrder !== 'flank') h.hand('flank'); else h.hand(''); if ((g.lastOrder === 'flank' && (rd >= 2 || this.st > 26)) || (flee && !g.coach.owes('flank'))) this.go('drive'); break }
-      case 'plan': h.objective('flank', '', g.mates.filter((m) => m.ready).length, g.mates.length); h.hand(!g.lastOrder || g.lastOrder === 'follow' ? 'flank' : this.st > 7 ? 'drive' : ''); if (flee || g.lastOrder === 'drive') this.go('drive'); break
-      case 'drive': h.objective('drive'); h.hand((!flee || g.coach.owes('drive')) && g.lastOrder !== 'drive' ? 'drive' : ''); g.goal = T.pos; if (T.atBay && !g.coach.owes('drive')) { this.go('bay'); break }
+      case 'flank': { const rd = g.mates.filter((m) => m.ready).length; h.objective('flank', '', rd, g.mates.length); h.hand(g.coach.owes('flank') || g.lastOrder !== 'flank' ? 'flank' : ''); if (!g.coach.owes('flank') && ((g.lastOrder === 'flank' && (rd >= 2 || this.st > 26)) || flee)) this.go('drive'); break }
+      case 'plan': h.objective('flank', '', g.mates.filter((m) => m.ready).length, g.mates.length); h.hand(g.coach.owes('flank') || (!g.lastOrder && !flee) ? 'flank' : this.st > 7 ? 'drive' : ''); if (!g.coach.owes('flank') && (flee || g.lastOrder === 'drive')) this.go('drive'); break
+      case 'drive': h.objective('drive'); h.hand(g.coach.owes('drive') || (!flee && g.lastOrder !== 'drive') ? 'drive' : ''); g.goal = T.pos; if (T.atBay && !g.coach.owes('drive')) { this.go('bay'); break }
         this.lost = dist(T.pos, p.pos) > 95 ? this.lost + dt : 0; if (this.lost > 5 || (!flee && this.st > 12 && g.lastOrder !== 'drive' && D > 80)) { this.lost = 0; g.hud.cue('scent'); T.sta = Math.min(1, T.sta + .4); this.go('near'); g.mates.forEach((m) => m.command('follow')); g.lastOrder = null; g.sound.mood('calm') } break
       case 'bay': this.bayT += dt; g.goal = Math.abs(wrap(Math.atan2(p.pos.x - T.pos.x, p.pos.z - T.pos.z) - T.yaw)) < 1.2 ? { x: T.pos.x - Math.sin(T.yaw) * 3, z: T.pos.z - Math.cos(T.yaw) * 3 } : T.pos; h.objective('round'); h.hand(this.taught < 2 && g.sweet(T) ? 'pounce' : '')   // 站在正面會被踢：先指到牠後面，真的撲得中才教撲
         if (!T.atBay && T.alive && T.sta > .3) this.go('drive')   // 牠掙脫了：回去追
         break
     }
-    if (T.alive && (T.hits >= 3 || (T.atBay && this.baySolid >= 2))) this.down(T)
+    if (T.alive && !g.coach.owes('stalk') && !g.coach.owes('flank') && !g.coach.owes('drive') && (T.hits >= 3 || (T.atBay && this.baySolid >= 2))) this.down(T)
   }
   private baySolid = 0; private still = false; get rest() { return this.step === 'observe' && this.still && this.g.stalk }
   onHit(c: Creature, good: boolean) { const T = this.weak(); if (c !== T || !good) return; this.taught = 2; if (T.atBay) { this.baySolid++; if (this.baySolid < 2) { T.rig.want.brace = 1; this.g.after(.5, () => (T.rig.want.brace = 0)); this.g.mates.forEach((m) => (m.tempo = 0)) } } else T.fallen = .7 }
@@ -168,7 +181,7 @@ export class Hunt extends Mission {
   }
   private feast(T: Deer) {
     const g = this.g; g.stage.sky.set('dusk'); if (this.T) g.food = Math.min(1, g.food + .6); g.warmth = 1; g.hp = 1; const ring = [g.player, ...g.mates]; g.mates.forEach((m) => { m.order = 'follow'; m.here = false }); ring.forEach((w, i) => { const a = T.yaw + 1.4 + i * .95; w.place(T.pos.x + Math.sin(a) * 1.75, T.pos.z + Math.cos(a) * 1.75, a + Math.PI); w.pose({ feed: i === 2 ? 0 : .9, sit: i === 2 ? 1 : 0 }) }); for (const d of g.herd!.members) if (d.alive) { d.gone = true; d.a.visible = false; d.render(0) }
-    void g.hud.fade(0, 1.4); if (!this.T) g.say('冬天給的，一點不浪費。', 4); const a = T.yaw - .9; g.cine(7.5, orbit(() => T.pos, a, a + .7, 4.6, 6.2, 1.15, 38, .5), () => { ring.forEach((w) => w.pose({})); g.mates.forEach((m) => (m.here = true)); if (this.T) { this.go('over'); void g.finish() } else g.reward(1) })
+    void g.hud.fade(0, 1.4); if (!this.T) g.say('一點也不浪費', 4); const a = T.yaw - .9; g.cine(7.5, orbit(() => T.pos, a, a + .7, 4.6, 6.2, 1.15, 38, .5), () => { ring.forEach((w) => w.pose({})); g.mates.forEach((m) => (m.here = true)); if (this.T) { this.go('over'); void g.finish() } else g.reward(1) })
   }
 }
 /** 每日／自選的獵鹿 */
@@ -177,6 +190,11 @@ export class Elk extends Hunt { title = '合力獵鹿'; protected free = true; c
 /** 三：冰河 */
 class River extends Mission {
   private chill = false
+  private bank = { x: riverX(CROSS_Z) - 24, z: CROSS_Z - 2 }
+  private path = { x: 0, z: 0 }
+  private denPoint = P('newDen')
+  private shieldFrom: P2 | null = null
+  get shieldingPup() { return this.chill && (this.step === 'walk' || this.step === 'climb') }
   title = '第三章　冰河'; private lag = 0; private saver: Pup | null = null; private gustT = 9; private fell = false; private first = true; private crossed = false; private aur = false
   start(cp: number) {
     const g = this.g, d = P('den'), n = P('newDen'); g.stage.sky.set('dusk'); g.wind.set(2.6, 0, -1.2); g.snowAmt = .32; g.sound.mood('calm'); const back = cp >= 1, over = cp >= 2; const x = over ? riverX(CROSS_Z) + 28 : back ? riverX(CROSS_Z) - 27 : d.x + 3, z = back ? CROSS_Z - 2 : d.z - 3; g.team(['frost', 'fir', 'iron'], x, z, Math.PI / 2 + .1); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd'])
@@ -184,16 +202,28 @@ class River extends Mission {
     g.stage.scent.lay(g.stage.scent.add('mate'), [[d.x + 10, d.z], [0, 332], [riverX(CROSS_Z), CROSS_Z], [110, 322], [n.x, n.z]], 260, 40); if (back) { this.go(over ? 'climb' : 'ice'); this.crossed = this.fell = over; g.stage.sky.set('night'); this.aur = true } else { this.go('intro'); const a = g.pups[0]; g.mates.forEach((m, i) => m.place(x - [2.6, 2.9, 4.6][i], z + [2.3, -2.5, .2][i], Math.PI / 2)); g.mates.forEach((m) => (m.here = false)); /* 家人站在主角後面，別擋鏡頭 */ g.cine(6, orbit(() => a.pos, 2.2, 1.2, 2.7, 3.6, .55, 40, .3), () => { g.mates.forEach((m) => (m.here = true)); this.go('walk') }); g.wild.road({ x, z }, { x: riverX(CROSS_Z) - 24, z: CROSS_Z - 2 }, { ice: [15, 40], birds: [27] }); g.say('舊巢塌了。', 2.6); g.after(3, () => g.say('新家在冰河對岸。', 3)) }
   }
   protected tick(dt: number) {
-    const g = this.g, h = g.hud, p = g.player, rx = riverX(CROSS_Z), n = P('newDen'); const lag = (this.lag = g.pups.reduce((m, q) => Math.max(m, dist(q.pos, p.pos)), 0))
+    const g = this.g, h = g.hud, p = g.player, rx = riverX(CROSS_Z), n = this.denPoint
+    let lag = 0
+    for (const q of g.pups) lag = Math.max(lag, dist(q.pos, p.pos))
+    this.lag = lag
     // 陣風
     if (this.step !== 'intro' && this.step !== 'home' && !g.inCine) { this.gustT -= dt; const on = this.gustT < 0; const over = p.pos.x > rx - 19 && p.pos.x < rx + 19; g.gust = clamp(g.gust + dt * (on && !over ? .6 : -.45), 0, 1); if (on && g.gust > .3 && this.first) { this.first = false; g.hud.cue('gust') } if (this.gustT < -7) this.gustT = rand(17, 24) }
     const windy = g.gust > .3; let cold: Pup | null = null; if (windy && !g.carrying) for (const q of g.pups) if (!q.safe && !q.carried && !q.saved && q.inWater <= 0 && (!cold || dist(q.pos, p.pos) < dist(cold.pos, p.pos))) cold = q
-    if (windy && !cold && this.chill && this.saver && (this.saver.carried || dist(this.saver.pos, p.pos) < 3.4)) g.coach.did('shield'); this.chill = !!cold; if (cold) this.saver = cold   // 陣風時先去擋住最近的那一隻；真的是你擋到的才算會
+    // 對照頭狼起步的位置，幼狼自己跑近或別人擋風都不算。
+    const pup = this.saver, from = this.shieldFrom
+    if (windy && this.chill && pup && !g.guiding && (g.carrying === pup ||
+      (from && pup.safe && dist(p.pos, pup.pos) < 2.6 && dist(from, pup.pos) >= 2.6))) g.coach.did('shield')
+    if (!cold || cold !== pup || g.guiding) this.shieldFrom = null
+    if (cold && !this.shieldFrom && !g.guiding && g.input.mag > .1 && p.stun <= 0 && !p.airborne) {
+      const a = Math.atan2(cold.pos.x - p.pos.x, cold.pos.z - p.pos.z) - g.camYaw
+      if (g.input.my * Math.cos(a) - g.input.mx * Math.sin(a) > .5) this.shieldFrom = { x: p.pos.x, z: p.pos.z }
+    }
+    this.chill = !!cold; this.saver = cold
     switch (this.step) {
-      case 'walk': g.goal = cold ? cold.pos : { x: rx - 24, z: CROSS_Z - 2 }; h.objective(cold ? 'gust' : 'home', cold ? '' : '搬家'); h.hand(this.act() ? 'pounce' : cold ? 'move' : '', g.coach.fresh('shield')); if (p.pos.x > rx - 27 && lag < 14) { this.go('ice'); g.checkpoint(1); g.stage.sky.set('night', 14) } break
-      case 'ice': { g.goal = { x: Math.min(p.pos.x + 12, rx + 26), z: riverDist(p.pos.x + 9, CROSS_Z) < 0 ? safePath(p.pos.x + 9) : CROSS_Z - 2 }; { const fast = g.stress > .3 || g.brittle > .18; h.objective(fast ? 'crack' : 'ice'); h.hand(fast || this.st < 5 || g.coach.owes('soft') ? 'soft' : '') }
-        if (!this.fell && p.pos.x > rx + 3) { const q = g.pups.slice().sort((a, b) => a.pos.x - b.pos.x)[0]; if (riverDist(q.pos.x, q.pos.z) < -3) { this.fell = true; q.pos.z += 0; g.pupFall(q) } } if (p.pos.x > rx + 24 && !g.coach.owes('soft') && g.pups.every((q) => riverDist(q.pos.x, q.pos.z) > .5 || q.carried) && !g.pups.some((q) => q.inWater > 0)) { this.go('climb'); g.checkpoint(2); g.gust = 0; this.gustT = 14; this.crossed = true; g.say('一隻都沒少。', 3) } break }
-      case 'climb': g.goal = cold ? cold.pos : n; h.objective(cold ? 'gust' : 'home', cold ? '' : '回新家'); h.hand(this.act() ? 'pounce' : cold ? 'move' : '', g.coach.fresh('shield')); if (!this.aur) { this.aur = true; g.stage.sky.set('night', 8) } if (dist(p.pos, n) < 11 && lag < 13) this.home(); break
+      case 'walk': g.goal = cold ? cold.pos : this.bank; h.objective(cold ? 'gust' : 'home', cold ? '' : '搬家'); h.hand(this.act() ? 'pounce' : cold ? 'move' : '', g.coach.fresh('shield')); if (!cold && p.pos.x > rx - 27 && lag < 14) { this.go('ice'); g.checkpoint(1); g.stage.sky.set('night', 14) } break
+      case 'ice': { g.goal = this.path; this.path.x = Math.min(p.pos.x + 12, rx + 26); this.path.z = riverDist(p.pos.x + 9, CROSS_Z) < 0 ? safePath(p.pos.x + 9) : CROSS_Z - 2; { const fast = g.stress > .3 || g.brittle > .18; h.objective(fast ? 'crack' : 'ice'); h.hand(fast || this.st < 5 || g.coach.owes('soft') ? 'soft' : '') }
+        if (!this.fell && p.pos.x > rx + 3) { let q = g.pups[0]; for (const u of g.pups) if (u.pos.x < q.pos.x) q = u; if (riverDist(q.pos.x, q.pos.z) < -3) { this.fell = true; g.pupFall(q) } } if (p.pos.x > rx + 24 && !g.coach.owes('soft') && g.pups.every((q) => riverDist(q.pos.x, q.pos.z) > .5 || q.carried) && !g.pups.some((q) => q.inWater > 0)) { this.go('climb'); g.checkpoint(2); g.gust = 0; this.gustT = 14; this.crossed = true; g.say('一隻都沒少。', 3) } break }
+      case 'climb': g.goal = cold ? cold.pos : n; h.objective(cold ? 'gust' : 'home', cold ? '' : '回新家'); h.hand(this.act() ? 'pounce' : cold ? 'move' : '', g.coach.fresh('shield')); if (!this.aur) { this.aur = true; g.stage.sky.set('night', 8) } if (!cold && dist(p.pos, n) < 11 && lag < 13) this.home(); break
     }
     if (this.step === 'ice' && g.stage.sky.name === 'night') this.aur = true
   }
@@ -213,12 +243,13 @@ class River extends Mission {
 /** 高潮：白色之夜，守住獵物 */
 class WhiteNight extends Mission {
   title = '第四章　白色之夜'; private left = 1; private away = 0; private round = 0; private from = 0; private beat = 0; private omen: Tree[] = []; private side: 'left' | 'right' = 'right'; private rush = false; private mark: P2 | null = null; private helped = false; private kill!: Creature
+  private dodging = false
   start(cp: number) {
     const g = this.g, k = P('kill'); g.stage.sky.set('storm'); g.wind.set(11, 0, 5); g.snowAmt = 1; g.sound.mood('storm'); this.from = this.open(); const fs = Math.sin(this.from), fc = Math.cos(this.from); g.team(['frost', 'fir', 'iron'], k.x - fs * 5 + fc * 1.3, k.z - fc * 5 - fs * 1.3, this.from); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd']); g.food = Math.min(g.food, .5)
     this.kill = new Creature(g.env, 'deer', 'deer'); this.kill.place(k.x, k.z, 1.2); this.kill.alive = false; this.kill.rig.want.side = 1; this.kill.ghost = true; g.extra.push(this.kill); this.round = cp; const b = (g.bear = new Bear(g.env, k)); b.hero = g.player; b.bluff = cp === 0; b.place(k.x + 60, k.z + 40, 0); b.resolve = [1, .66, .33][cp] ?? 1; (b as any).left = [.66, .33].slice(cp); b.a.visible = false
     b.onHit = (w) => { const a = b.yaw; w.shoveX = Math.sin(a) * 11; w.shoveZ = Math.cos(a) * 11; w.stun = w === g.player ? 1.1 : 2.4; g.sound.at('thump', w.pos, 1, .8); g.stage.puffs.burst(w.pos, 14, 2.6, .8, .7); if (w === g.player) g.hit(this.round ? .3 : .2, 'dodge'); else { g.sound.at('yelp', w.pos, .7); w.sta = Math.max(0, w.sta - .3) } }
     b.onRoar = () => { g.sound.at('roar', b.pos, 1, rand(.92, 1.05), 50); g.shake = Math.max(g.shake, .4) }; b.onNip = () => { g.stage.puffs.burst(b.pos, 5, 1.6, .7, .4) }; b.onLeave = (final) => this.leave(final)
-    if (cp > 2) { this.go('won'); g.after(1.5, () => this.dawn()) } else if (cp === 0) { this.go('intro'); g.cine(4.6, orbit(() => this.kill.pos, this.from + Math.PI + 1, this.from + Math.PI + .42, 7.5, 5.4, 1.5, 42), () => this.wait(4.4, true)); g.say('守住牠，撐過今晚。', 4) } else this.wait(4.4, true)
+    if (cp > 2) { this.go('won'); g.after(1.5, () => this.dawn()) } else if (cp === 0) { this.go('intro'); g.cine(4.6, orbit(() => this.kill.pos, this.from + Math.PI + 1, this.from + Math.PI + .42, 7.5, 5.4, 1.5, 42), () => this.wait(4.4, true)); g.say('守到天亮', 4) } else this.wait(4.4, true)
   }
   end() { U.uShake.value.z = 0; for (const b of U.uBare.value) b.z = 0; this.g.still = false }
   /** fresh：一開場就等在那裡，牠剛剛才來過，雪地上有一排大腳印往林子裡去，鏡頭也正對著那邊 */
@@ -246,7 +277,7 @@ class WhiteNight extends Mission {
     switch (this.step) {
       case 'wait': this.away -= dt; if (this.away > 9) { h.objective('flame'); if (g.warmth < .8 && !g.huddle && !g.stalk) h.hand('stalk'); else h.hand('') } else { h.hand(''); h.objective('bear'); const n = this.away < 1 ? 3 : this.away < 2.3 ? 2 : this.away < 3.6 ? 1 : 0, t = this.omen[Math.max(0, this.beat - 1)]; if (n > this.beat) { this.beat = n; this.stir(this.omen[n - 1]) } if (this.beat && t) p.look(new THREE.Vector3(t.x, t.y + 2.2, t.z)) } g.still = this.away < 6; h.bear(null); g.goal = D > 22 ? k : null   // 血條等牠露臉才亮；先聽到腳步、看到樹搖
         if (this.away <= 0) { p.look(null); g.still = false; const { a, R } = this.gate(); b.enter(k.x + Math.sin(a) * R, k.z + Math.cos(a) * R); b.a.visible = true; this.go('fight'); b.rise(2.2); b.onRoar?.(); g.stage.puffs.burst(b.pos, 26, 3, 1.2, .8); g.cine(this.round ? 2.4 : 3.6, (_t, q, C) => { C.pos.set(b.pos.x - Math.sin(a) * (7 - q * 1.5) + Math.cos(a) * 1.6, b.pos.y + .7, b.pos.z - Math.cos(a) * (7 - q * 1.5) - Math.sin(a) * 1.6); C.look.copy(b.pos); C.look.y += 1.25; C.fov = 42 }) } break
-      case 'fight': { const rush = b.focus === p && p.stun <= 0 && (b.charging || (b.state === 'warn' && (b as any).t < .5)); if (rush && !this.rush) this.side = g.evade(b.pos); this.rush = rush; if (b.charging && b.focus === p) this.mark ||= { x: p.pos.x, z: p.pos.z }; else if (this.mark) { if (p.stun <= 0 && dist(p.pos, this.mark) > 1.6) { g.coach.did('dodge'); g.hud.cue('dodge', true); g.hud.sting(); b.daunt(.02) } this.mark = null } /* 閃過了：給個勾，牠的氣勢也少一點 */   // 牠站起來快要衝了（或衝到一半改衝你）：往反方向閃，箭頭和手勢指同一邊
+      case 'fight': { const rush = b.focus === p && p.stun <= 0 && (b.charging || (b.state === 'warn' && (b as any).t < .5)); if (rush && !this.rush) this.side = g.evade(b.pos); this.rush = rush; if (b.charging && b.focus === p) { if (g.input.mag > .3) this.dodging = true; this.mark ||= { x: p.pos.x, z: p.pos.z } } else if (this.mark) { if (this.dodging && p.stun <= 0 && dist(p.pos, this.mark) > 1.6) { g.coach.did('dodge'); g.hud.cue('dodge', true); g.hud.sting(); b.daunt(.02) } this.dodging = false; this.mark = null } /* 閃過了：給個勾，牠的氣勢也少一點 */   // 牠站起來快要衝了（或衝到一半改衝你）：往反方向閃，箭頭和手勢指同一邊
         b.floor = this.round === 0 && g.coach.owes('dodge') ? .68 : 0   // 還沒自己閃過一次：誰咬牠都不會先走
         if (!this.helped && g.hp > 0 && g.hp < .34) this.rescue(); h.bear('bear', b.resolve, this.left); g.goal = rush ? null : D > 26 ? k : b.pos; h.objective(D > 26 ? 'meat' : 'bear', D > 26 ? '守住獵物' : '趕走牠'); h.hand(rush ? this.side : this.st > 9 && (this.st < 16 || g.coach.fresh('drive')) && this.round === 0 && (!g.lastOrder || g.lastOrder === 'follow') ? 'drive' : ''); break }
       case 'retreat': g.goal = D > 10 ? k : null; h.bear('bear', b.resolve, this.left); h.objective('meat', '守住獵物'); if (b.away) { b.a.visible = false; g.mates.forEach((m) => { m.command('follow') }); this.wait(21) } break
@@ -268,7 +299,7 @@ class WhiteNight extends Mission {
   private dawn() {
     const g = this.g, k = P('kill'); g.goal = null; void g.hud.fade(1, 1.2, '#e9eff6').then(() => {
       g.stage.sky.set('dawn'); g.wind.set(1.4, 0, .6); g.snowAmt = .1; U.uFog.value.z = 0; g.sound.mood('calm'); g.warmth = 1; g.hp = 1; g.food = 1; S.done = S.den = true; g.note('dawn'); g.checkpoint(0, 4); g.bear?.remove(); g.bear = null; g.hud.show(false); const y = 1.35, q = new THREE.Vector3(k.x - 6, 0, k.z - 6); g.player.place(q.x, q.z, y); g.player.a.fur.u.uSnow.value = .5; g.mates.forEach((m, i) => { m.here = false; m.place(q.x - 1.8 - i * .6, q.z - 2.4 + i * 2.3, y + .1 * i); m.pose({ sit: i === 1 ? 1 : 0, lie: i === 2 ? 1 : 0 }) }); for (const [i, nm] of ['小栗', '小霧'].entries()) { const u = new Pup(g.env, nm, 'pup', .60 - i * .05); u.saved = true; if (i) u.a.fur.u.uBase.value.lerp(new THREE.Color('#8b8d92'), .55); u.place(q.x + 1.1 + i * .7, q.z + .9 - i * 1.7, y - .3); u.rig.want.sit = i ? 1 : 0; g.pups.push(u) }
-      void g.hud.fade(0, 2.2, '#e9eff6'); g.say('天亮了。', 3); g.after(3.4, () => g.say('這一群，還在一起。', 4)); g.after(5, () => { g.player.howl(5); g.sound.howl(g.player, .9); g.mates.forEach((m, i) => g.after(1.2 + i * .5, () => { m.pose({ sit: m.rig.want.sit }); m.howl(3.4); g.sound.howl(m, .6) })) })
+      void g.hud.fade(0, 2.2, '#e9eff6'); g.say('天亮了。', 3); g.after(3.4, () => g.say('我們還在一起', 4)); g.after(5, () => { g.player.howl(5); g.sound.howl(g.player, .9); g.mates.forEach((m, i) => g.after(1.2 + i * .5, () => { m.pose({ sit: m.rig.want.sit }); m.howl(3.4); g.sound.howl(m, .6) })) })
       g.cine(12.5, (_t, e, C) => { const s = e * e * (3 - 2 * e), a = y + .75 - s * .9, d = 4.2 + s * 6; q.y = height(q.x, q.z); C.pos.set(q.x + Math.sin(a) * d, q.y + .6 + s * 1.1, q.z + Math.cos(a) * d); C.look.set(q.x, q.y + .85 + s * .5, q.z); C.fov = 40 + s * 8 }, () => this.credits())
     })
   }

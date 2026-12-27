@@ -1,0 +1,18 @@
+// 掉格是遊戲造成的，還是測試工具截圖造成的：小螢幕＋降速 4 倍照 probe.mjs 的手法亂玩，一輪會截圖、一輪不截圖，列出超過 60 毫秒的空檔、離最近一次截圖多遠、空檔前叫了哪些吃重的繪圖指令
+// node tools/gap.mjs [秒數] [輪數]
+import { lab, sleep } from './lab.mjs'
+const sec = +(process.argv[2] ?? 14), N = +(process.argv[3] ?? 2), W = 640, H = 360
+for (let r = 0; r < N * 2; r++) {
+  const shots = r % 2 === 0, L = await lab({ dpr: 1.5, dir: process.env.DIR ?? 'dist' }), { pg, cdp } = L; await pg.setViewport({ width: W, height: H, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true, isLandscape: true })
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  await pg.evaluateOnNewDocument(() => { const S = (window.__S = { gap: [], long: [], gl: [] }); let l = 0; const f = (t) => { const n = performance.now(); if (l && t - l > 60) S.gap.push([l, t - l]); l = t; void n; requestAnimationFrame(f) }; requestAnimationFrame(f); new PerformanceObserver((x) => x.getEntries().forEach((e) => S.long.push([e.startTime, e.duration]))).observe({ entryTypes: ['longtask'] })
+    const G = WebGL2RenderingContext.prototype; for (const n of ['linkProgram', 'compressedTexImage2D', 'compressedTexSubImage2D', 'texImage2D', 'texStorage2D', 'bufferData', 'generateMipmap', 'renderbufferStorageMultisample', 'readPixels', 'finish']) { const o = G[n]; G[n] = function (...a) { const b = a.find((x) => x?.byteLength); if (n !== 'bufferData' || (b?.byteLength ?? 0) > 2e5) S.gl.push([performance.now(), n + (b ? ' ' + Math.round(b.byteLength / 1024) + 'K' : '')]); return o.apply(this, a) } } })
+  const F = new Map(), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts ?? [...F].map(([id, q]) => ({ x: q[0], y: q[1], id, radiusX: 8, radiusY: 8 })) }), down = (id, x, y) => (F.set(id, [x, y]), T('touchStart')), move = (id, x, y) => (F.set(id, [x, y]), T('touchMove')), up = (id) => { const q = F.get(id); F.delete(id); return T('touchEnd', [{ id, x: q[0], y: q[1] }]) }
+  await pg.goto(L.url, { waitUntil: 'domcontentloaded' }); await pg.waitForSelector('.title.on [data-a=go]', { timeout: 30000 }); await sleep(900); const b = await (await pg.$('.title.on [data-a=go]')).boundingBox(); await down(9, b.x + b.width / 2, b.y + b.height / 2); await sleep(70); await up(9); await sleep(1500)
+  const t0 = await pg.evaluate(() => { for (const k in window.__S) window.__S[k].length = 0; return performance.now() }), at = [], cx = W * 0.16, cy = H * 0.72, e = Date.now() + sec * 1000; let i = 0, n = Date.now() + 1200; await down(1, cx, cy)
+  while (Date.now() < e) { const a = i * 0.35; await move(1, cx + Math.sin(a) * 34, cy - 30 - Math.cos(a * 0.6) * 18); if (i % 9 === 4) { await down(2, W * 0.88, H * 0.78); await sleep(i % 27 === 4 ? 900 : 110); await up(2) } if (Date.now() > n) { const q = await pg.evaluate(() => performance.now()); if (shots) await pg.screenshot({ type: 'jpeg', quality: 78 }); at.push([q, await pg.evaluate(() => performance.now())]); n += 4000 } await sleep(140); i++ } await up(1)
+  const S = await pg.evaluate(() => window.__S); console.log(`== ${shots ? '有截圖' : '不截圖'}｜超過 60 毫秒 ${S.gap.length} 格、超過 100 毫秒 ${S.gap.filter((g) => g[1] > 100).length} 格｜最長的工作 ${Math.round(Math.max(0, ...S.long.map((x) => x[1])))}`)
+  for (const [a, d] of S.gap) { const hit = shots && at.find(([x, y]) => a + d > x - 20 && a < y + 20), gl = new Map(); for (const [t, k] of S.gl) if (t > a - 250 && t < a + d) gl.set(k.split(' ')[0], (gl.get(k.split(' ')[0]) ?? 0) + 1); console.log(`   ${((a - t0) / 1000).toFixed(1)} 秒 ${Math.round(d)} 毫秒 ${hit ? '← 正在截圖' : ''} ${[...gl].map((x) => x.join('×')).join(' ')}`) }
+  if (L.errs.length) console.log([...new Set(L.errs)].slice(0, 3)); await L.close()
+}
+process.exit(0)

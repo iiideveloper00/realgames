@@ -13,6 +13,8 @@ T = {
  "kitchen": ("Instrumental only. Playful nocturnal heist music for tiny creatures sneaking across a kitchen floor at night: pizzicato double bass, muted vibraphone, brushed snare, bass clarinet, celesta sparkles, light and mischievous, cinematic, loop-friendly, no vocals.", 104, 90, "G minor"),
  "machine": ("Instrumental only. A giant cleaning machine approaches: relentless mechanical pulse, low synth bass, prepared piano, metallic percussion, urgent staccato strings, tension building chase cue, cinematic, loop-friendly, no vocals.", 128, 80, "E minor"),
  "daily": ("Instrumental only. Bright adventurous morning expedition theme: acoustic guitar ostinato, marimba, hand percussion, warm strings, whistle-like flute melody, optimistic marching feel, organic, cinematic, loop-friendly, no vocals.", 110, 90, "A major"),
+ "pot": ("Instrumental only. Sunny balcony garden morning seen from an insect's height: bright marimba and kalimba ostinato, plucked ukulele, pizzicato strings, gentle clarinet melody, soft shaker, water-drop percussion, gentle pastoral wonder, organic, cinematic, loop-friendly, no vocals, no drum kit.", 100, 90, "G major"),
+ "flight": ("Instrumental only. Soaring first flight at sunset for a nature documentary: shimmering harp arpeggios, warm swelling strings, solo french horn and flute melody rising, soft timpani, airy celesta, joyful, tender, uplifting, wide open sky, cinematic, loop-friendly, no vocals.", 96, 80, "D major"),
 }
 from acestep.handler import AceStepHandler
 from acestep.llm_inference import LLMHandler

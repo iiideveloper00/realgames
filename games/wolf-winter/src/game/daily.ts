@@ -5,10 +5,12 @@ export type TripType = 'hare' | 'elk' | 'musk' | 'gorge' | 'patrol' | 'cub' | 'f
 /** 春天的場次：雪退了多少、河開了多少、花開了多少（0–1） */
 export const THAW: Partial<Record<TripType, [number, number, number]>> = { cub: [.72, 1, .8], floe: [.62, 1, .3], sow: [.8, 1, .7], stand: [.82, 1, .5] }
 /** 故事裡的春天只會往前走：每一章都比上一章再化一點、再綠一點（巢穴的 denThaw 夾在中間） */
-export const SEASON: Record<number, [number, number, number]> = { 7: [.60, 1, .42], 8: [.64, 1, .45], 9: [.76, 1, .6], 10: [.82, 1, .66] }
+export const SEASON: Record<number, [number, number, number]> = { 7: [.60, 1, .42], 8: [.64, 1, .45], 9: [.76, 1, .6], 10: [.82, 1, .66], 11: [.96, 1, .95] }
 export type Mod = 'fog' | 'deep' | 'gale' | 'cold' | 'moon' | 'duo'
 export type GoalId = 'done' | 'noHurt' | 'warm' | 'quiet' | 'fast' | 'clean' | 'pack'
 export type Trip = { key: string; type: TripType; region: RegionId; sky: string; mods: Mod[]; goals: GoalId[]; par: number; seed: number; hard: boolean; story?: number }
+/** 首通與自選共用尋蹤規則，舊檢查點仍用 story 辨識。 */
+export const isRelay = (t: Trip) => t.story === 11 || t.key === 'free-relay'
 export const TYPE: Record<TripType, { name: string; verb: string; where: RegionId[]; par: number; need: number; goals: GoalId[]}> = {
   hare: { name: '雪兔追獵', verb: '抓三隻', where: ['pine', 'north', 'home', 'east'], par: 300, need: 3, goals: ['clean', 'fast', 'quiet', 'warm'] },
   elk: { name: '合力獵鹿', verb: '獵一頭', where: ['meadow', 'east'], par: 330, need: 1, goals: ['noHurt', 'fast', 'pack', 'quiet', 'warm'] },
@@ -23,7 +25,7 @@ export const TYPE: Record<TripType, { name: string; verb: string; where: RegionI
 export const MODS: Record<Mod, string> = { fog: '凍霧', deep: '新雪', gale: '陣風', cold: '酷寒', moon: '滿月', duo: '兩隻狼' }
 const GOAL: Record<GoalId, string> = { done: '', noHurt: '不受傷', warm: '不受凍', quiet: '不嚎叫', fast: '', clean: '少撲空', pack: '同伴平安' }
 /** 目標的短詞；圖示在巢穴那邊配 */
-export const goalText = (t: Trip, g: GoalId) => (g === 'done' ? TYPE[t.type].verb : g === 'fast' ? `${Math.floor(t.par / 60)}:${String(t.par % 60).padStart(2, '0')}` : t.type === 'floe' && g === 'noHurt' ? '不落水' : GOAL[g])
+export const goalText = (t: Trip, g: GoalId) => (g === 'done' ? isRelay(t) ? '全員到家' : TYPE[t.type].verb : g === 'fast' ? `${Math.floor(t.par / 60)}:${String(t.par % 60).padStart(2, '0')}` : t.type === 'floe' && g === 'noHurt' ? '不落水' : isRelay(t) && g === 'pack' ? '途中不放下' : GOAL[g])
 /** mulberry32 */
 export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 export const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
@@ -51,5 +53,5 @@ export function make(key: string, type: TripType, seed: number): Trip {
 export function harder(t: Trip): Trip { if (THAW[t.type]) return { ...t, hard: true, par: Math.round(t.par * .8 / 10) * 10, mods: t.mods.length ? t.mods : ['cold'] }; const pool = (['cold', 'gale', 'deep', 'duo'] as Mod[]).filter((m) => !t.mods.includes(m) && !(t.type === 'gorge' && m === 'duo') && !(t.type === 'musk' && m === 'deep')); return { ...t, hard: true, par: Math.round(t.par * .8 / 10) * 10, mods: [...t.mods, pool[t.seed % pool.length]] } }
 export type Stat = { t: number; hurt: number; mate: number; howl: number; miss: number; cold: number; nice: number; extra?: number }
 export const stat0 = (): Stat => ({ t: 0, hurt: 0, mate: 0, howl: 0, miss: 0, cold: 1, nice: 0 })
-export const met = (t: Trip, s: Stat, g: GoalId) => (g === 'done' ? true : g === 'noHurt' ? s.hurt === 0 : g === 'warm' ? s.cold >= .5 : g === 'quiet' ? s.howl === 0 : g === 'fast' ? s.t <= t.par : g === 'clean' ? s.miss <= 2 : s.mate === 0)
+export const met = (t: Trip, s: Stat, g: GoalId) => (g === 'done' ? true : g === 'noHurt' ? s.hurt === 0 : g === 'warm' ? s.cold >= .5 : g === 'quiet' ? s.howl === 0 : g === 'fast' ? s.t <= t.par : g === 'clean' ? s.miss <= 2 : isRelay(t) ? s.miss === 0 : s.mate === 0)
 export function score(t: Trip, s: Stat) { const stars = t.goals.map((g) => met(t, s, g)); const base = 500, paws = stars.filter(Boolean).length * 150, time = Math.max(0, Math.round((t.par * 1.5 - s.t) * 1.2)), style = s.nice * 60, safe = Math.max(0, 120 - s.hurt * 60 - s.miss * 15); const sum = Math.round((base + paws + time + style + safe) * (t.hard ? 1.5 : 1) / 5) * 5; return { stars, bits: stars.reduce((b, v, i) => b | (v ? 1 << i : 0), 0), sum } }

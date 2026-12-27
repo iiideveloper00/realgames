@@ -11,7 +11,7 @@
 <canvas id="c"></canvas>
 <div id="ui"></div>
 <div id="boot"><img src="/img/cover.webp" alt=""><div><h1>工地大師</h1><button aria-label="開工"><s></s><svg viewBox="0 0 24 24" width="34"><path d="M7 4.500v15l12-7.500z" fill="currentColor"/></svg></button></div></div>
-<script>document.getElementById('boot').onpointerdown=function(){window.__tap=1;var b=this.querySelector('button');if(b)b.className='hit'}</script>
+<script>window.__fail=function(){var b=document.getElementById('boot')||document.body.appendChild(document.createElement('div'));b.id='boot';b.className='';b.onpointerdown=null;b.innerHTML='<div><h1>載入失敗</h1><button aria-label="重試" onclick="location.reload()"><s style="width:100%"></s><svg viewBox="0 0 32 32" width="38" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M26 16a10 10 0 1 1-3-7.100M26 4v6h-6"/></svg></button></div>'};addEventListener('error',function(e){if(e.target&&e.target.type==='module')__fail()},true);document.getElementById('boot').onpointerdown=function(){window.__tap=1;var b=this.querySelector('button');if(b)b.className='hit'}</script>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

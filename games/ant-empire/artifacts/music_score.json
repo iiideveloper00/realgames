@@ -208,5 +208,65 @@
    "clarity": 2.36,
    "naturalness": 2.58
   }
+ ],
+ "pot_0.wav": [
+  3.1,
+  {
+   "coherence": 3.37,
+   "musicality": 3.22,
+   "memorability": 3.06,
+   "clarity": 2.86,
+   "naturalness": 2.98
+  }
+ ],
+ "flight_1.wav": [
+  2.96,
+  {
+   "coherence": 3.05,
+   "musicality": 3.0,
+   "memorability": 2.96,
+   "clarity": 2.82,
+   "naturalness": 2.96
+  }
+ ],
+ "pot_1.wav": [
+  2.89,
+  {
+   "coherence": 3.21,
+   "musicality": 2.93,
+   "memorability": 2.78,
+   "clarity": 2.72,
+   "naturalness": 2.79
+  }
+ ],
+ "pot_2.wav": [
+  2.83,
+  {
+   "coherence": 3.17,
+   "musicality": 2.85,
+   "memorability": 2.78,
+   "clarity": 2.67,
+   "naturalness": 2.69
+  }
+ ],
+ "flight_0.wav": [
+  2.73,
+  {
+   "coherence": 2.77,
+   "musicality": 2.72,
+   "memorability": 2.83,
+   "clarity": 2.65,
+   "naturalness": 2.69
+  }
+ ],
+ "flight_2.wav": [
+  2.69,
+  {
+   "coherence": 2.87,
+   "musicality": 2.62,
+   "memorability": 2.73,
+   "clarity": 2.61,
+   "naturalness": 2.61
+  }
  ]
 }

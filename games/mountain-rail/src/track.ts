@@ -205,8 +205,11 @@ export class Track {
   }
   /** span＝鏡頭看得到的方位；背後的枕木不送 */
   update(cam: THREE.Vector3, span: { a: number, w: number }) {
-    for (const c of this.chunks) { const d = hy(c.x - cam.x, c.z - cam.z); c.o.visible = d < this.range + c.r - (c.r < 12 ? 330 : 0) && (!c.lit || d < 60 || c.lit.emissiveIntensity > 0); if (c.pane) c.pane.visible = d < c.r + PANE; if (c.near) { const n = d < c.r + 62; c.near.visible = n; c.far!.visible = !n } }
-    for (const s of this.signals) s.g.visible = s.g.position.distanceTo(cam) < 420
+    for (const c of this.chunks) { const dx = c.x - cam.x, dz = c.z - cam.z, d2 = dx * dx + dz * dz, reach = this.range + c.r - (c.r < 12 ? 330 : 0)
+      c.o.visible = reach > 0 && d2 < reach * reach && (!c.lit || d2 < 3600 || c.lit.emissiveIntensity > 0)
+      if (c.pane) c.pane.visible = d2 < (c.r + PANE) ** 2
+      if (c.near) { const n = d2 < (c.r + 62) ** 2; c.near.visible = n; c.far!.visible = !n } }
+    for (const s of this.signals) s.g.visible = s.g.position.distanceToSquared(cam) < 420 * 420
     let da = Math.abs(span.a - this.la) % 360; if (da > 180) da = 360 - da; if (hy(cam.x - this.lx, cam.z - this.lz) < 8 && da < 12) return; this.lx = cam.x; this.lz = cam.z; this.la = span.a; const co = span.w > 110 ? -2 : Math.cos((span.w + 16) / 57.29578), vx = Math.sin(span.a / 57.29578), vz = -Math.cos(span.a / 57.29578)
     const ci = Math.floor(cam.x / 48), cj = Math.floor(cam.z / 48), e = this.sl.instanceMatrix.array as Float32Array; let n = 0
     for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const a = this.sc.get((ci + i + 500) * 2000 + cj + j + 1000); if (a) for (let q = 0; q < a.length && n < 700; q += 5) { const dx = a[q] - cam.x, dz = a[q + 2] - cam.z, r = Math.sqrt(dx * dx + dz * dz); if (r > 125 || (r > 22 && dx * vx + dz * vz < co * r)) continue; const o = n * 16, t = -a[q + 3] + (a[q + 4] - .5) * .05, c = Math.cos(t), s = Math.sin(t); e[o] = c; e[o + 2] = -s; e[o + 5] = 1; e[o + 8] = s; e[o + 10] = c; e[o + 12] = a[q]; e[o + 13] = a[q + 1] - .175 + (a[q + 4] - .5) * .012; e[o + 14] = a[q + 2]; e[o + 15] = 1; n++ } }

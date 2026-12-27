@@ -1,6 +1,6 @@
 // 世界的距離場：地面高度圖 + 解析形狀。所有爬行、落腳、鏡頭避讓都查這裡，模型也由同一份參數產生。
 import * as THREE from 'three'
-import { clamp } from '../core/math'
+import { clamp, hyp, smooth } from '../core/math'
 
 export const HALF = 460            // 高度圖半徑（毫米）
 export const CELLH = 2
@@ -11,8 +11,12 @@ export function groundH(x: number, z: number) {
   const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * NH + i
   return (heights[k] * (1 - a) + heights[k + 1] * a) * (1 - b) + (heights[k + NH] * (1 - a) + heights[k + NH + 1] * a) * b
 }
-export function bakeHeights(f: (x: number, z: number) => number) {
+/** 背景執行緒用：原始高度一算好就先交出去（花盆的牧場葉還沒墊土；兩邊各自墊一次才會一樣高） */
+export const relief: { onBase: ((h: Float32Array) => void) | null } = { onBase: null }
+export function bakeHeights(f: Float32Array | ((x: number, z: number) => number)) {
+  if (typeof f !== 'function') { heights.set(f); return }
   for (let j = 0; j < NH; j++) for (let i = 0; i < NH; i++) heights[j * NH + i] = f(i * CELLH - HALF, j * CELLH - HALF)
+  relief.onBase?.(heights.slice())
 }
 /** 改寫一小塊高度圖（蟻橋墊高、收橋還原） */
 export function patchHeights(x0: number, z0: number, x1: number, z1: number, f: (x: number, z: number, h: number) => number) {
@@ -67,19 +71,19 @@ export function addCyl(c: THREE.Vector3, q: THREE.Quaternion, R: number, h: numb
 export const water = { on: false, cx: (_z: number) => 0, hw: (_z: number) => 0, bridges: [] as { ax: number; az: number; bx: number; bz: number }[] }
 export function wet(x: number, z: number) {
   if (!water.on) return 99; const s = (water.cx(z + 2) - water.cx(z - 2)) / 4, d = Math.abs(x - water.cx(z)) / Math.sqrt(1 + s * s) - water.hw(z); if (d > 12) return d
-  for (const b of water.bridges) { const vx = b.bx - b.ax, vz = b.bz - b.az, t = clamp(((x - b.ax) * vx + (z - b.az) * vz) / (vx * vx + vz * vz), 0, 1); if (Math.hypot(x - b.ax - vx * t, z - b.az - vz * t) < 9) return 99 }
+  for (const b of water.bridges) { const vx = b.bx - b.ax, vz = b.bz - b.az, t = clamp(((x - b.ax) * vx + (z - b.az) * vz) / (vx * vx + vz * vz), 0, 1); if (hyp(x - b.ax - vx * t, z - b.az - vz * t) < 9) return 99 }
   return d
 }
 /** 蟻橋：把高度圖墊高成一條走道，回傳還原函式 */
 export function raiseBridge(ax: number, az: number, bx: number, bz: number, H = 2.3) {
   const old: [number, number][] = [], c = (v: number) => clamp(Math.round((v + HALF) / CELLH), 0, NH - 1), vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz, M = 10
-  for (let j = c(Math.min(az, bz) - M); j <= c(Math.max(az, bz) + M); j++) for (let i = c(Math.min(ax, bx) - M); i <= c(Math.max(ax, bx) + M); i++) { const x = i * CELLH - HALF, z = j * CELLH - HALF, t = ((x - ax) * vx + (z - az) * vz) / L2, u = clamp(t, 0, 1), d = Math.hypot(x - ax - vx * u, z - az - vz * u), k = (1 - clamp((d - 4.5) / 4, 0, 1)) * clamp(Math.min(t, 1 - t) * 9 + 0.4, 0, 1), n = j * NH + i; if (k > 0) { old.push([n, heights[n]]); heights[n] = Math.max(heights[n], H * k) } }
+  for (let j = c(Math.min(az, bz) - M); j <= c(Math.max(az, bz) + M); j++) for (let i = c(Math.min(ax, bx) - M); i <= c(Math.max(ax, bx) + M); i++) { const x = i * CELLH - HALF, z = j * CELLH - HALF, t = ((x - ax) * vx + (z - az) * vz) / L2, u = clamp(t, 0, 1), d = hyp(x - ax - vx * u, z - az - vz * u), k = (1 - clamp((d - 4.5) / 4, 0, 1)) * clamp(Math.min(t, 1 - t) * 9 + 0.4, 0, 1), n = j * NH + i; if (k > 0) { old.push([n, heights[n]]); heights[n] = Math.max(heights[n], H * k) } }
   const seg = { ax, az, bx, bz }; water.bridges.push(seg); return () => { for (const [n, h] of old) heights[n] = h; water.bridges.splice(water.bridges.indexOf(seg), 1) }
 }
 /** 要去對岸時先走到橋頭、再過橋；沒有橋就停在岸邊 */
 export function ford(x: number, z: number, tx: number, tz: number, out: { x: number; z: number }) {
-  out.x = tx; out.z = tz; if (!water.on) return true; const me = bank(x, z), to = bank(tx, tz); let best = null as (typeof water.bridges)[0] | null, bd = 1e9; for (const b of water.bridges) { const d = Math.hypot((b.ax + b.bx) / 2 - x, (b.az + b.bz) / 2 - z); if (d < bd) { bd = d; best = b } }
-  if (best) { const vx = best.bx - best.ax, vz = best.bz - best.az, L = Math.hypot(vx, vz), t = ((x - best.ax) * vx + (z - best.az) * vz) / L, s = Math.abs((x - best.ax) * vz - (z - best.az) * vx) / L, east = vx > 0 ? 1 : -1, end = (k: number, m: number) => { const u = k > 0 === east > 0 ? L + m : -m; out.x = best!.ax + (vx / L) * u; out.z = best!.az + (vz / L) * u }
+  out.x = tx; out.z = tz; if (!water.on) return true; const me = bank(x, z), to = bank(tx, tz); let best = null as (typeof water.bridges)[0] | null, bd = 1e9; for (const b of water.bridges) { const d = hyp((b.ax + b.bx) / 2 - x, (b.az + b.bz) / 2 - z); if (d < bd) { bd = d; best = b } }
+  if (best) { const vx = best.bx - best.ax, vz = best.bz - best.az, L = hyp(vx, vz), t = ((x - best.ax) * vx + (z - best.az) * vz) / L, s = Math.abs((x - best.ax) * vz - (z - best.az) * vx) / L, east = vx > 0 ? 1 : -1, end = (k: number, m: number) => { const u = k > 0 === east > 0 ? L + m : -m; out.x = best!.ax + (vx / L) * u; out.z = best!.az + (vz / L) * u }
     if (s < 9 && t > -1 && t < L + 1) { end(to, 7); return true } if (me === to) return true; const near = me > 0 === east > 0 ? L + 5 : -5; if (s < 6 && Math.abs(t - near) < 7) end(to, 7); else end(me, 5); return true }
   if (me === to) return true; const m = water.hw(z) + 6; out.x = water.cx(z) + me * m; out.z = z + clamp(tz - z, -8, 8); return false
 }
@@ -97,7 +101,7 @@ function primD(p: Prim, x: number, y: number, z: number) {
     return Math.sqrt(du * du + dl * dl + h * h) - r
   }
   _v.set(x - p.c!.x, y - p.c!.y, z - p.c!.z)
-  if (p.kind === 3) { _v.applyQuaternion(p.q!); const X = Math.hypot(_v.x, _v.z) - p.sc!.x, Y = Math.abs(_v.y) - p.sc!.y; return Math.hypot(Math.max(X, 0), Math.max(Y, 0)) + Math.min(Math.max(X, Y), 0) - p.r0! }
+  if (p.kind === 3) { _v.applyQuaternion(p.q!); const X = hyp(_v.x, _v.z) - p.sc!.x, Y = Math.abs(_v.y) - p.sc!.y; return hyp(Math.max(X, 0), Math.max(Y, 0)) + Math.min(Math.max(X, Y), 0) - p.r0! }
   if (p.kind === 2) { _v.applyQuaternion(p.q!); const X = Math.abs(_v.x) - p.sc!.x, Y = Math.abs(_v.y) - p.sc!.y, Z = Math.abs(_v.z) - p.sc!.z, a = Math.max(X, 0), b = Math.max(Y, 0), c = Math.max(Z, 0); return Math.sqrt(a * a + b * b + c * c) + Math.min(Math.max(X, Y, Z), 0) - p.r0! }
   const real = _v.length(); _v.applyQuaternion(p.q!); _v.divide(p.sc!)
   const l = _v.length() || 1e-6
@@ -142,6 +146,9 @@ export function settle(p: THREE.Vector3, H: number, mode: number, n: THREE.Vecto
   }
   return f
 }
+/** 水比螞蟻深的地方：身體浮在水面上划，不沉到水底；回傳浮起來多少（0～1） */
+const FLOAT = 1.9
+export function afloat(p: THREE.Vector3, x: number, z: number) { if (!water.on || p.y >= FLOAT) return 0; const k = smooth(0.5, -2.5, wet(x, z)); if (k > 0) { p.y += (FLOAT - p.y) * k; p.x += (x - p.x) * k; p.z += (z - p.z) * k /* 貼地計算會沿著池底的斜坡把牠推回岸邊，浮著就不理它 */ } return k }
 /** 最近的細物（草葉、花莖）：給碰撞與「要不要爬上去」判斷 */
 export function nearestThin(p: THREE.Vector3, maxD: number, skip: number) {
   let best = maxD, hit: Prim | null = null

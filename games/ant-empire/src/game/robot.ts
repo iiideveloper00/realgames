@@ -1,6 +1,6 @@
 // 掃地機器人：三十公分的巨獸。先有震動與燈光照出它要走的那一條，過幾秒才壓過來；貼著椅腳或離開光帶就安全。
 import * as THREE from 'three'
-import { V, clamp, damp, lerp, smooth } from '../core/math'
+import { V, clamp, damp, lerp, smooth, hyp } from '../core/math'
 import { K } from '../world/kitchen'
 import { M, U } from '../world/materials'
 import { groundH } from '../world/sdf'
@@ -12,7 +12,7 @@ type Lane = { ax: 'x' | 'z'; at: number; from: number; to: number }
 /** 兩條剛好穿過椅腳中間的路，加上靠牆與靠冰箱的兩條 */
 const LANES: Lane[] = [{ ax: 'z', at: K.lane[0], from: 760, to: -205 }, { ax: 'x', at: K.lane[1], from: -820, to: 6 }, { ax: 'z', at: -400, from: 760, to: -205 }, { ax: 'x', at: 368, from: -820, to: 40 }]
 export class Robot {
-  on = false; st: 'idle' | 'warn' | 'go' | 'turn' | 'back' = 'idle'; t = 20; c = V(0, 0, 900); lane = LANES[0]; order: number[] = [0, 1]; private k = 0; group = new THREE.Group(); private brush: THREE.Object3D[] = []; private roll!: THREE.Mesh; private beam!: THREE.Mesh; private yaw = 0; every = 34; sweeps = 0; caught = 0; private made = false; private hit = new Set<unknown>(); private puff = 0; saved = 0
+  on = false; st: 'idle' | 'warn' | 'go' | 'turn' | 'back' = 'idle'; t = 20; c = V(0, 0, 900); lane = LANES[0]; order: number[] = [0, 1]; private k = 0; group = new THREE.Group(); private brush: THREE.Object3D[] = []; private roll!: THREE.Mesh; private beam!: THREE.Mesh; private yaw = 0; every = 34; sweeps = 0; caught = 0; made = false; private hit = new Set<unknown>(); private puff = 0; saved = 0
   constructor(private g: Game) {}
   private build() {
     this.made = true; const G = this.group, std = (c: number, r: number, m = 0, e = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, emissive: e, emissiveIntensity: e ? 2.6 : 0 }), add = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; G.add(o); return o }, pts = (l: [number, number][]) => l.map(([a, b]) => new THREE.Vector2(a, b))
@@ -36,7 +36,7 @@ export class Robot {
   /** 這個位置在不在它要走的那一條裡 */
   danger(x: number, z: number, m = 0) { if (!this.on || this.st === 'idle') return false; const l = this.lane; return Math.abs((l.ax === 'z' ? x : z) - l.at) < RR + m && (l.ax === 'z' ? z > l.to - RR - m : x < l.to + RR + m) }
   /** 離主角最近的安全點：椅腳外側 */
-  haven(p: THREE.Vector3, out: THREE.Vector3) { const l = this.lane; let bd = 1e9; for (const q of K.legs) { const s = Math.sign((l.ax === 'z' ? q.x : q.z) - l.at) || 1, x = q.x + (l.ax === 'z' ? s * 24 : 0), z = q.z + (l.ax === 'x' ? s * 24 : 0), d = Math.hypot(x - p.x, z - p.z); if (d < bd && Math.hypot(x, z) < 385) { bd = d; out.set(x, 3, z) } } return out }
+  haven(p: THREE.Vector3, out: THREE.Vector3) { const l = this.lane; let bd = 1e9; for (const q of K.legs) { const s = Math.sign((l.ax === 'z' ? q.x : q.z) - l.at) || 1, x = q.x + (l.ax === 'z' ? s * 24 : 0), z = q.z + (l.ax === 'x' ? s * 24 : 0), d = hyp(x - p.x, z - p.z); if (d < bd && hyp(x, z) < 385) { bd = d; out.set(x, 3, z) } } return out }
   /** 最近的光帶外側；回傳要走多遠 */
   exit(x: number, z: number, out: THREE.Vector3) { const l = this.lane, v = (l.ax === 'z' ? x : z) - l.at, d = RR + 14 - Math.abs(v), s = Math.sign(v) || 1; out.set(l.ax === 'z' ? l.at + s * (RR + 18) : x, 0, l.ax === 'x' ? l.at + s * (RR + 18) : z); return d }
   update(dt: number) {
@@ -52,9 +52,9 @@ export class Robot {
     if (this.st === 'idle' || this.st === 'warn') return
     // 掃到的：小東西吹開，螞蟻被吸走（過一陣子自己從牆角繞回來），主角被撞飛
     this.puff -= dt; if (this.puff < 0) { this.puff = 0.05; const a = (Math.random() - 0.5) * 2.4 + this.yaw; g.fx.dust(V(this.c.x + Math.sin(a) * RR, 1, this.c.z + Math.cos(a) * RR), 2) }
-    const inside = (x: number, z: number, m = 0) => Math.hypot(x - this.c.x, z - this.c.z) < RR - 3 + m, side = (x: number, z: number) => (l.ax === 'z' ? V(Math.sign(x - l.at) || 1, 0, 0) : V(0, 0, Math.sign(z - l.at) || 1))
+    const inside = (x: number, z: number, m = 0) => hyp(x - this.c.x, z - this.c.z) < RR - 3 + m, side = (x: number, z: number) => (l.ax === 'z' ? V(Math.sign(x - l.at) || 1, 0, 0) : V(0, 0, Math.sign(z - l.at) || 1))
     for (const a of g.colony.ants) if (a.alive && a.st !== 'nest' && a.st !== 'fly' && a.st !== 'bridge' && a.b.c.y < 62 && inside(a.b.c.x, a.b.c.z)) { if (a.side === 0) { this.caught++; g.onSwept(a) } else g.colony.kill(a) }
-    const pl = g.player; if (!pl.dead && P.y < 62 && inside(P.x, P.z) && !this.hit.has(pl) && Math.hypot(P.x, P.z) > 9) { this.hit.add(pl); pl.inv = 0; pl.hurt(58); if (!pl.dead) { const s = side(P.x, P.z); const out = RR + 22 - Math.abs((l.ax === 'z' ? P.x : P.z) - l.at); pl.fling(s.multiplyScalar(out * 1.7).setY(58)) } }
+    const pl = g.player; if (!pl.dead && P.y < 62 && inside(P.x, P.z) && !this.hit.has(pl) && hyp(P.x, P.z) > 9) { this.hit.add(pl); pl.inv = 0; pl.hurt(58); if (!pl.dead) { const s = side(P.x, P.z); const out = RR + 22 - Math.abs((l.ax === 'z' ? P.x : P.z) - l.at); pl.fling(s.multiplyScalar(out * 1.7).setY(58)) } }
     for (const it of g.food.items) if (!it.holder && !it.perched && it.eat <= 0 && inside(it.c.x, it.c.z, it.def.r)) this.shove(it, side(it.c.x, it.c.z), dt)
     const b = g.beetle; if (b.active && inside(b.c.x, b.c.z)) b.swept(side(b.c.x, b.c.z))
   }

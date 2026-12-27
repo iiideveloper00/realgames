@@ -3,7 +3,7 @@ import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import type { Scene } from '@babylonjs/core/scene';
 import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate';
 import { PhysicsShapeType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin';
-import { Geo, SURF, type V2, type V3 } from '../geo/build';
+import { Geo, joined, SURF, type V2, type V3 } from '../geo/build';
 import { baseHeight, CREST, PIPE, roadY } from './layout';
 import { clamp, smooth } from '../core/util';
 
@@ -13,10 +13,10 @@ export const deckY = (x: number, z: number) => (z > 2.4 && z < 21.8 ? CREST + .0
 
 /** 分階段長出來的構造物：每組零件可以播放縮時，完工後合併成一個網格 */
 export class Stages {
-  protected groups: Record<number, Part[]> = {}; protected big: Record<number, Geo> = {}; whole: Record<number, Mesh> = {};
+  protected groups: Record<number, Part[]> = {}; whole: Record<number, Mesh> = {}; /** 全部完工之後不會再變，接成一塊，少畫幾次 */ private sum: Mesh | null = null;
   constructor(readonly scene: Scene, readonly paint: PBRMaterial, readonly cast: (m: Mesh) => void) { }
-  protected add(k: number, g: Geo, name: string, t0: number, t1: number, mode: Part['mode'], y = 0) { if (name !== 'rebar') { const G = (this.big[k] ??= new Geo()), o = G.pos.length / 3; for (const [a, b] of [[G.pos, g.pos], [G.nor, g.nor], [G.col, g.col], [G.mr, g.mr]]) for (const v of b) a.push(v); for (const v of g.ind) G.ind.push(v + o); } const m = g.mesh(name, this.scene, this.paint); this.cast(m); m.receiveShadows = true; const p = { m, t0, t1, mode, y }; (this.groups[k] ??= []).push(p); m.setEnabled(false); return m; }
-  protected finish(ks: number[], done: number) { for (const k of ks) { for (const p of this.groups[k] ?? []) p.m.setEnabled(false); if (!this.whole[k] && this.big[k]) { const m = this.whole[k] = this.big[k].mesh('done' + k, this.scene, this.paint); this.cast(m); m.receiveShadows = true; m.freezeWorldMatrix(); } this.whole[k]?.setEnabled(done >= k); } }
+  protected add(k: number, g: Geo, name: string, t0: number, t1: number, mode: Part['mode'], y = 0) { const m = g.mesh(name, this.scene, this.paint); this.cast(m); m.receiveShadows = true; const p = { m, t0, t1, mode, y }; (this.groups[k] ??= []).push(p); m.setEnabled(false); return m; }
+  protected finish(ks: number[], done: number) { for (const k of ks) { for (const p of this.groups[k] ?? []) p.m.setEnabled(false); const L = (this.groups[k] ?? []).filter(p => p.m.name !== 'rebar').map(p => p.m); if (!this.whole[k] && L.length) { const m = this.whole[k] = joined('done' + k, L, this.scene, this.paint); this.cast(m); m.receiveShadows = true; m.freezeWorldMatrix(); } this.whole[k]?.setEnabled(done >= k); } if (ks.length < 2) return; const full = done >= Math.max(...ks) && ks.every(k => this.whole[k]); if (full && !this.sum) { const m = this.sum = joined('doneall', ks.map(k => this.whole[k]), this.scene, this.paint); this.cast(m); m.receiveShadows = true; m.freezeWorldMatrix(); } this.sum?.setEnabled(full); if (full) for (const k of ks) this.whole[k].setEnabled(false); }
   private pose(p: Part, t: number) { p.m.setEnabled(t > .001); if (p.mode === 'grow') { const s = Math.max(.001, t); p.m.scaling.y = s; p.m.position.y = p.y * (1 - s); } else if (p.mode === 'drop') p.m.position.y = (1 - t) ** 2 * 5; }
   play(k: number, t: number) { for (const p of this.groups[k] ?? []) { this.pose(p, smooth(p.t0, p.t1, clamp(t))); if (p.m.name === 'rebar' && t > p.t1 + .4) p.m.setEnabled(false); } }
 }

@@ -1,0 +1,5 @@
+// 第十一關壩頂那段：自動駕駛每 4 秒記一次機身、救生員、目標的相對位置
+import { install } from './pilot.mjs'
+import { valleyPilot } from './pilot_v.mjs'
+export default async ({ ev }) => { await ev(install); await ev(async () => { Object.assign(__save, { quality: 0, assist: +('EASE' in window ? EASE : 1) }); for (let i = 1; i < 12; i++) __save.done['m' + i] = { stars: 1, best: 400 }; __save.tips.flown = 1; await __game.play(__game.missions()[10]) }); await ev(valleyPilot)
+  for (let i = 0; i < +(process.env.N ?? 40); i++) { const r = await ev(() => { P.run('g.aboard>1', 4); const g = __game, w = g.winch, a = g.goalAt?.(), f = (q) => q == null ? '-' : q.toFixed(1), p = g.fl.pos, m = P.mlp; return [g.aboard, `t${f(g.time)} ${g.goalText} out ${w.out} ${w.kind} 乘${w.riders.length} fine ${g.fl.fine} 機離目標 ${f(a && a.x - p.x)},${f(a && a.y - p.y)},${f(a && a.z - p.z)} 人離目標 ${f(w.pos.x - a?.x)},${f(w.pos.y - a?.y)},${f(w.pos.z - a?.z)} 索${f(w.L)} 甲板${w.onDeck} 擺${f(w.swing)} 收放${f(g.input.winch)} 風${f(g.env.w.wind)} 速${f(g.fl.vel.length())} 滯${f(m?.x)},${f(m?.z)}`] }); console.log(r[1]); if (r[0] > 1) break } }

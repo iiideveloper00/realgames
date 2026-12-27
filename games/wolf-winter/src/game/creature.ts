@@ -76,7 +76,8 @@ export class Creature {
     this.pos.x += (nx - x) * cl + this.shoveX * dt; this.pos.z += (nz - z) * cl + this.shoveZ * dt; this.shoveX = damp(this.shoveX, 0, 5, dt); this.shoveZ = damp(this.shoveZ, 0, 5, dt)
     const hit = !this.ghost && S.forest.collide(this.pos, sp.r * r.scale), R = hyp(this.pos.x, this.pos.z); if (R > 392) { this.pos.x *= 392 / R; this.pos.z *= 392 / R }
     if ((hit || R > 392) && !this.ghost && r.speed > .7 && hyp(this.pos.x - x, this.pos.z - z) < r.speed * dt * .3) { if ((this.jam += dt) > .3) { this.jam = 0; this.jamT = .8; this.jamS = -this.jamS } } else this.jam = Math.max(0, this.jam - dt)
-    if (this.air > 0 || this.airV > 0) { this.airV -= 9.8 * dt; this.air += this.airV * dt; r.airPitch = clamp(this.airV * .10, -.42, .42); if (this.airV < -1.2) r.want.air = .25; if (this.air <= 0) { this.air = this.airV = 0; r.want.air = 0; r.airPitch = 0; r.speed = Math.max(r.speed, this.lungeV * .35); { const q = this.pos; if (thaw && riverDist(q.x, q.z) < -.35 && !this.env.raft(q.x, q.z)) { S.puffs.splash(q, 20, 4, .6); this.env.sound.at('splash', q, .8, this.kind === 'pup' ? 1.4 : 1) } else S.puffs.burst(q, 9, 2.2, .7, .6) } if (riverDist(this.pos.x, this.pos.z) > 0) S.trail.stamp(this.pos.x, this.pos.z, r.yaw, (this.kind === 'pup' ? .2 : this.kind === 'hare' ? .12 : .45) * r.scale, Print.Pit, .42 + e * .6, 1.4) } }
+    const jumping = this.air > 0 || this.airV > 0
+    if (jumping) { this.airV -= 9.8 * dt; this.air += this.airV * dt; r.airPitch = clamp(this.airV * .10, -.42, .42); if (this.airV < -1.2) r.want.air = .25; if (this.air <= 0) { this.air = this.airV = 0; r.want.air = 0; r.airPitch = 0; r.speed = Math.max(r.speed, this.lungeV * .35); { const q = this.pos; if (thaw && riverDist(q.x, q.z) < -.35 && !this.env.raft(q.x, q.z)) { S.puffs.splash(q, 20, 4, .6); this.env.sound.at('splash', q, .8, this.kind === 'pup' ? 1.4 : 1) } else S.puffs.burst(q, 9, 2.2, .7, .6) } if (riverDist(this.pos.x, this.pos.z) > 0) S.trail.stamp(this.pos.x, this.pos.z, r.yaw, (this.kind === 'pup' ? .2 : this.kind === 'hare' ? .12 : .45) * r.scale, Print.Pit, .42 + e * .6, 1.4) } }
     this.dive = damp(this.dive, this.swim ? -.30 - G(this.pos.x, this.pos.z) - .84 * this.a.sp.height * r.scale : 0, 7, dt); if (this.swim) { r.want.air = 1; r.airPitch = .10 + Math.sin(this.env.t * 3.1) * .03 } else if (this.wet && !this.airborne) { r.want.air = 0; r.airPitch = 0 } this.wet = this.swim
     r.airY = this.alive ? this.air + this.dive : -.05 - snowDepth(this.pos.x, this.pos.z) * packedAt(this.pos.x, this.pos.z) * .42; if (!this.alive) r.lookW = 0; r.sink = damp(r.sink, clamp(e * (this.kind === 'pup' ? .35 : .55) * (rd < 0 ? 0 : 1), 0, .34 * this.a.sp.height * r.scale), 8, dt)
     // 嚎叫、呼吸白氣
@@ -85,6 +86,7 @@ export class Creature {
     r.jaw = damp(r.jaw, eff > .55 && this.howlT <= 0 ? .32 + Math.sin(this.env.t * 14) * .08 : 0, 5, dt); r.earBack = damp(r.earBack, this.stun > 0 ? 1 : 0, 4, dt)
     this.snowOn = clamp(this.snowOn + dt * (U.uFog.value.z * .018 - r.speed * .0022 - .0008), 0, .85); this.a.fur.u.uSnow.value = this.snowOn
     if (this.trail && this.alive) S.scent.drop(this.trail, this.pos.x, this.pos.z)
+    return jumping && this.air === 0 // 真正著地的這一步。airborne 在距地兩公分時就可能解除。
   }
   render(dt: number) { if (this.gone) { this.a.visible = false } this.a.update(dt, this.env.ground, this.env.stage.cam, this.env.stage.frustum, 42) }
   remove() { this.env.stage.scent.remove(this.trail); this.a.dispose(this.env.stage.scene); this.gone = true }

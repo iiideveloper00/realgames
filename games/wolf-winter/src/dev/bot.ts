@@ -23,6 +23,13 @@ export function bot(g: Game) {
   /** 春天：帶小狼、浮冰、母熊、守領地 */
   const spring = (): boolean => {
     const m = g.mission as any, s = m.step as string, P = g.player, ty = m.T!.type as TripType, d0 = (p: P2) => dist(p, P.pos), yaw = (p: P2) => Math.atan2(p.x - P.pos.x, p.z - P.pos.z)
+    if (m.T.story === 11) {
+      if (s === 'call') tap('howl', .5)
+      else if (g.hud.asks === 'scent') I.scent = true
+      else if (g.hud.asks === 'pounce') tap('pounce', .5)
+      else if (g.goal) to(g.goal, .95)
+      return true
+    }
     if (ty === 'cub') { if (g.stalk && s !== 'hide') { tap('stalk', .4); return true } if (s === 'walk') { to(m.L.p, .72); return true } const L = m.L, ready = m.count() > 0 && m.ne === m.nl
       if (s === 'leap') { const q = m.rel(P.pos), e = q.f > 0 ? 1 : -1, at = (f: number) => ({ x: L.p.x + Math.sin(L.yaw) * f, z: L.p.z + Math.cos(L.yaw) * f }); if (ready) { to(at(-e * 3), .95); if (Math.abs(q.f) < 3 && Math.abs(q.s) < 2 && Math.abs(wrap(yaw(at(-e * 3)) - P.yaw)) < .5) tap('pounce', 1.4) } else { if (d0(at(e * 3.2)) > .8) to(at(e * 3.2), .5); if (m.kids.some((k: any) => k.fly > 0) && g.howlCd <= 0) tap('howl', 4) } }
       else if (s === 'vole') { const v = m.near(); if (v && ready) tap('pounce', 1.2); else if (!v) { const w = m.voles.filter((q: any) => !q.got).sort((a: any, b: any) => d0(a) - d0(b))[0]; if (w && d0(w) > 4) to(w, .5) } else if (m.kids.some((k: any) => k.fly > 0) && g.howlCd <= 0) tap('howl', 4) }
@@ -43,7 +50,7 @@ export function bot(g: Game) {
       if (s === 'near' || s === 'observe') { // 繞到側面再靠近
         const side = { x: H.center.x + 62, z: H.center.z + 8 }; if (s === 'near' && P.pos.z < H.center.z - 20) to({ x: H.center.x + 78, z: H.center.z }, .95); else if (D > 66) to(side, .8); else { if (!g.stalk) tap('stalk', 1); g.camYaw = Math.atan2(T.pos.x - P.pos.x, T.pos.z - P.pos.z) } }
       else if (s === 'flank') { if (g.lastOrder !== 'flank') { I.order = 'flank'; g.lastOrder = 'flank' } g.camYaw = Math.atan2(T.pos.x - P.pos.x, T.pos.z - P.pos.z) }
-      else if (s === 'plan' || s === 'drive') { if (g.lastOrder !== 'drive' && cd <= 0) { I.order = 'drive'; cd = 2 } const d = dist(T.pos, P.pos); to(T.pos, d > 6 && g.sta > .1 ? 1.3 : .95); if (d < 4) tap('pounce', 1.4) }
+      else if (s === 'plan' || s === 'drive') { if (s === 'plan' && g.coach.owes('flank')) { I.order = 'flank'; return } if (g.lastOrder !== 'drive' && cd <= 0) { I.order = 'drive'; cd = 2 } const d = dist(T.pos, P.pos); to(T.pos, d > 6 && g.sta > .1 ? 1.3 : .95); if (d < 4) tap('pounce', 1.4) }
       else if (s === 'bay') { const a = T.yaw + Math.PI * .8, q = { x: T.pos.x + Math.sin(a) * 3, z: T.pos.z + Math.cos(a) * 3 }; const rel = Math.abs(wrap(Math.atan2(P.pos.x - T.pos.x, P.pos.z - T.pos.z) - T.yaw)); if (rel > 1.4 && dist(T.pos, P.pos) < 4.6) { to(T.pos, .3); tap('pounce', 1.6) } else to(q, .9) }
     } else if (g.pups.length && s !== 'home') {
       const w = g.pups.find((q) => q.inWater > 0); if (w) { to(w.pos, .7); if (dist(w.pos, P.pos) < 3.2) tap('pounce', .6); return } const lag = g.pups.reduce((n, q) => Math.max(n, dist(q.pos, P.pos)), 0)

@@ -19,6 +19,7 @@ const PATH: [number, number][] = [[52, -10], [62, -4], [66, 14], [57, 30], [42, 
 const WH: P3 = [0.82, 0.82, 0.79], GY: P3 = [0.45, 0.47, 0.47], OR: P3 = [0.74, 0.24, 0.04], NV: P3 = [0.08, 0.16, 0.30]
 /** 基地長大的部分：設施與燈籠步道。設施合成一個網格，燈籠只有兩次繪製 */
 export class BaseView {
+  /** 遠到看不見就整座不畫 */ show(on: boolean) { if (this.root.isEnabled() !== on) this.root.setEnabled(on) }
   masts: { p: Vector3; r: number }[] = []; private root: TransformNode; private meshes: Mesh[] = []; private posts: Mesh; private glow: Mesh; private lampN = 0; private spots: Vector3[] = []; private dark = 1; casters: Mesh[] = []
   constructor(private scene: Scene, private onMesh: (m: Mesh, on: boolean) => void) {
     this.root = new TransformNode('base', scene); const P: P3[] = PATH.map(([x, z]) => [x, 0, z]); let acc = 0; for (let ring = 0; ring < 2; ring++) for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], l = Math.hypot(b[0] - a[0], b[2] - a[2]); while (acc < l) { const k = acc / l, q = 1 - ring * 0.075, x = (a[0] + (b[0] - a[0]) * k) * q, z = (a[2] + (b[2] - a[2]) * k) * q; this.spots.push(V(x, isleH(x, z), z)); acc += 2.35 } acc -= l }

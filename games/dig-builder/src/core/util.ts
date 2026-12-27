@@ -17,5 +17,8 @@ export function noise2(x: number, y: number) {
 }
 export function fbm(x: number, y: number, o = 4) { let a = 0, w = .5, n = 0; for (let i = 0; i < o; i++) { a += noise2(x, y) * w; n += w; x = x * 2.03 + 17.1; y = y * 2.03 + 9.7; w *= .5; } return a / n; }
 /** 視窗大小。每格直接讀 innerWidth 會逼瀏覽器重算版面，所以只在改變時讀 */
-export const view = { w: innerWidth, h: innerHeight };
-addEventListener('resize', () => { view.w = innerWidth; view.h = innerHeight; });
+export const view = { w: innerWidth, h: innerHeight, /** 瀏海、圓角、手勢列要讓開多少 */ sl: 14, sr: 14, sb: 12 };
+/** 安全邊距只有樣式算得出來：放一個看不見的方塊量一次 */
+const edge = document.createElement('div'); edge.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:0 var(--sr) var(--sb) var(--sl)';
+export function measure() { view.w = innerWidth; view.h = innerHeight; if (!edge.isConnected) document.body.appendChild(edge); const c = getComputedStyle(edge); view.sl = parseFloat(c.paddingLeft) || 14; view.sr = parseFloat(c.paddingRight) || 14; view.sb = parseFloat(c.paddingBottom) || 12; }
+addEventListener('resize', measure);

@@ -1,6 +1,9 @@
 const s = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const f = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="currentColor">${p}</svg>`;
 export const IC = {
+  help: s('<path d="M11 11.500a5 5 0 1 1 7.400 4.400c-1.700 1-2.400 1.900-2.400 3.900"/><circle cx="16" cy="25" r="1.300" fill="currentColor"/>'),
+  ship: s('<path d="M2 20h28l-4 7H7zM8 20v-6h6v6M14 20v-6h6v6M11 14V9h6v5M24 20V8h4v12"/>'), light: f('<path d="M12 11h8l2 18H10zM11 5h10v5H11zM14 1h4l2 3h-8zM1 4l8 2v2l-8 2zM31 4l-8 2v2l8 2z"/>'), pier: f('<path d="M1 6h30v4H1zM12 11h8v15h-8zM8 27h16v3H8z"/>'),
+  hook: s('<path d="M16 2v9M16 11v6a6 6 0 1 1-6 6"/>'), dredger: f('<path d="M2 21h28l-3 7H5zM5 13h8v7H5zM14 19 25 4l2 1.300L18 20zM25.300 5h1.300v5h-1.300zM22 10l4-1 4 1-1.500 6h-5z"/>'), roller: f('<path d="M7 9h9l2 5h7l1 4H7zM6 3h12v2H6zM7 5h1.500v4H7zM15 5h1.500v4H15z"/><circle cx="8" cy="23" r="6"/><circle cx="24" cy="23" r="6"/>'),
   box: f('<path d="M16 3 28 8.5v14L16 29 4 22.5v-14zM16 6.200 9 9.400l7 3.200 7-3.200zM6.500 11.500v9.600l8.200 4.100v-9.900zM25.500 11.500l-8.200 3.800v9.900l8.200-4.100z"/>'),
   tree: f('<path d="M16 2a7 7 0 0 1 6.600 4.700A6.500 6.500 0 0 1 24.500 19H18v8h3.500a1.500 1.500 0 0 1 0 3h-11a1.500 1.500 0 0 1 0-3H14v-8H7.500A6.500 6.500 0 0 1 9.400 6.700 7 7 0 0 1 16 2z"/>'),
   lamp: f('<path d="M8 4h11a5 5 0 0 1 5 5v1h3l1.500 5h-12l1.500-5h3V9a2 2 0 0 0-2-2h-8v20h3a1.500 1.500 0 0 1 0 3H5a1.500 1.500 0 0 1 0-3h3zM19.500 17h6l1.500 7h-9z"/>'),
@@ -15,7 +18,8 @@ export const IC = {
   pump: f('<path d="M2 18h16v4H2zM20 14h6l4 4v5h-3a3.4 3.4 0 0 0-6.8 0H20zM9 17 5 5l14-2 6 4v9h-2V8.4L18.6 5 8 6.6 11.4 17z"/><circle cx="7" cy="25" r="3"/><circle cx="23.5" cy="25" r="3"/>'),
   piler: f('<path d="M3 24h15a3 3 0 0 1 0 5H4a2.6 2.6 0 0 1-1-5zM4 14h10v8H4zM19 2h3v21h-3zM23 7h6v9h-6zM25 16h2v12h-2zM13 15l6-9v3.500l-5 8z"/>'),
   hammer: s('<path d="M10 4h12v10H10zM16 14v5M9 28h14M12 23l4 4 4-4"/>'),
-  dump: s('<path d="M5 9h20l-3 11H11z"/><path d="M9 24v4M15 24v4M20 24v4"/>'),
+  dump: f('<path d="M3.500 13.500 7 6.500 12 4c9-2.500 17 4 15.500 13.500L24 20z"/><path fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M4 14l-1.500 3.500M10.500 16 9.500 19"/><circle cx="9" cy="23.500" r="2.200"/><circle cx="15.500" cy="22" r="1.800"/><circle cx="13" cy="28" r="2.200"/><circle cx="19.500" cy="26" r="2"/><circle cx="6" cy="28" r="1.500"/>'),
+  tip: f('<path d="M6 19 18 4l5 4.500L14 20h16v4H6zM21 13.500h4.500l4 4.500H20z"/><circle cx="12" cy="26" r="3.200"/><circle cx="25" cy="26" r="3.200"/><circle cx="3.500" cy="22" r="1.800"/><circle cx="4.500" cy="27" r="2"/>'),
   go: s('<path d="M4 16h22M18 7l9 9-9 9"/>'), up: s('<path d="M16 26V6M7 15l9-9 9 9"/>'), down: s('<path d="M16 6v20M7 17l9 9 9-9"/>'),
   valve: s('<circle cx="16" cy="12" r="8"/><path d="M8 12h16M16 4v24M10 28h12"/>'), horn: s('<path d="M4 13v6h5l10 6V7L9 13zM23 12c2 2 2 6 0 8M26.5 9c3.6 4 3.6 10 0 14"/>'), track: s('<rect x="3" y="11" width="26" height="11" rx="5.5"/><circle cx="9" cy="16.5" r="2"/><circle cx="16" cy="16.5" r="2"/><circle cx="23" cy="16.5" r="2"/>'),
   coin: f('<path d="M16 3a13 13 0 1 0 0 26 13 13 0 0 0 0-26zm1.3 21v2h-2.6v-2c-2.3-.3-4-1.7-4.3-4h2.9c.2 1 1.1 1.6 2.6 1.6 1.7 0 2.6-.6 2.6-1.6s-.7-1.4-3.1-1.9c-3-.6-4.7-1.7-4.7-4.2 0-2 1.6-3.5 4-3.9V6h2.6v2c2.2.4 3.7 1.8 3.9 3.9h-2.9c-.2-1-.9-1.5-2.2-1.5-1.500 0-2.300.6-2.300 1.500 0 1 .8 1.300 3.100 1.800 3.100.7 4.700 1.700 4.700 4.300 0 2.200-1.600 3.700-4.300 4z"/>'),
@@ -34,5 +38,6 @@ export const IC = {
   note: f('<path d="M12 6 27 3v18.500a4 4 0 1 1-2.500-3.700V9l-10 2v13.500A4 4 0 1 1 12 20.800z"/>'), spk: s('<path d="M4 12v8h5l8 6V6l-8 6zM22 11.500c2.500 2.500 2.500 6.500 0 9M25.500 8c4.500 4.500 4.500 11.500 0 16"/>'), vib: s('<rect x="10.500" y="5" width="11" height="22" rx="2.500"/><path d="M6 11v10M2.500 13.500v5M26 11v10M29.500 13.500v5"/>'), talk: s('<path d="M4 6h24v16H15l-7 6v-6H4zM10 14h.2M16 14h.2M22 14h.2"/>'), eye: s('<path d="M2 16c4-7 9-9.500 14-9.500S26 9 30 16c-4 7-9 9.500-14 9.500S6 23 2 16z"/><circle cx="16" cy="16" r="4.500"/>'), touch: s('<path d="M12 18V7.500a2.500 2.500 0 0 1 5 0V15l7 1.500c2 .5 3 2 2.700 4L25.500 28H14.500l-6-7c-1.500-2 .5-4 2.500-3z"/>'),
   dig1: s('<path d="M4 9h24M16 13v12M10 19.500l6 6 6-6"/>'), dig2: s('<path d="M4 5h24M16 9v11M10 14.500l6 6 6-6M10 21.500l6 6 6-6"/>'), fill1: s('<path d="M4 25h24M16 21V8M10 13.500l6-6 6 6"/>'), fill2: s('<path d="M4 28h24M16 24V13M10 18l6-6 6 6M10 11l6-6 6 6"/>'), erase: s('<path d="m4 20 12-13 11 9-10 11H10zM10 13.500l11 9M10 27h18"/>'), swap: s('<path d="M5 11h20l-5-5M27 21H7l5 5"/>'),
   a_f: s('<path d="M8 26 20 10M12 9l9-.5 1 9"/>'), a_n: s('<path d="M24 6 12 22M20 23l-9 .5-1-9"/>'), a_l: s('<path d="M26 22A11 11 0 0 0 7 14M6 6l.5 9 9-1"/>'), a_r: s('<path d="M6 22a11 11 0 0 1 19-8M26 6l-.5 9-9-1"/>'), a_in: s('<path d="M6 10c0 14 17 18 21 6M27 25V15H17"/>'), a_out: s('<path d="M6 22C6 8 23 4 27 16M27 7v10H17"/>'),
+  batt: s('<rect x="3" y="9" width="23" height="14" rx="3"/><path d="M29 13.500v5"/>') .replace('</svg>', '<path d="M16.500 11 10 17h4l-1.500 5 6.500-6h-4z" fill="currentColor" stroke="none"/></svg>'),
   arrow: f('<path d="M16 27 5 14h7V5h8v9h7z"/>'),
 };

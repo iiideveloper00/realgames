@@ -10,6 +10,10 @@ export class Waves {
   windX = 0
   windZ = 1
   private base = new Array<number>(NW).fill(0)
+  /** 河：水位、順流位移、流動強度；潰堤浪頭：最前緣的 z、高、寬、開 */ level = 0; fx = 0; fz = 0; flow = 0; sz = 0; sh = 0; sw = 1; sk = 0
+  /** 水位＋浪頭在這裡把水面抬高多少（和著色器同一條式子） */
+  lift(x: number, z: number) { if (this.sk <= 0) return this.level; const s = (this.sz + Math.sin(x * 0.11) * 3 + Math.sin(x * 0.047 + 1) * 5 - z) / this.sw; return this.level + this.sh * this.sk * (s < 0 ? Math.exp(-s * s * 9) : 0.52 + 0.48 * Math.exp(-s * 0.55)) }
+  /** 海：沒有河 */ still() { this.level = this.fx = this.fz = this.flow = this.sk = 0 }
   set(hs: number, lp: number, dir: number, seed = 5) {
     const r = rng(seed), ratio = [1.55, 1.22, 1, 0.81, 0.63, 0.47, 0.35, 0.25, 0.175, 0.12], w = [0.35, 0.75, 1, 0.82, 0.6, 0.42, 0.3, 0.21, 0.15, 0.1]
     this.windX = Math.sin(dir); this.windZ = Math.cos(dir)
@@ -38,9 +42,13 @@ export class Waves {
     }
     // n = Tz × Tx（代數外積）
     const nx = xz * yz - yx * zz, ny = zz * xx - xz * xz, nz = yx * xz - xx * yz, l = Math.hypot(nx, ny, nz) || 1
-    o.h = h; o.nx = nx / l; o.ny = ny / l; o.nz = nz / l; o.vx = vx; o.vy = vy; o.vz = vz; o.jac = xx * zz - xz * xz
+    o.h = h + this.lift(x, z); o.nx = nx / l; o.ny = ny / l; o.nz = nz / l; o.vx = vx; o.vy = vy; o.vz = vz; o.jac = xx * zz - xz * xz
     return o
   }
-  private tmp: WaveSample = { h: 0, nx: 0, ny: 1, nz: 0, vx: 0, vy: 0, vz: 0, jac: 1 }
-  height(x: number, z: number) { return this.sample(x, z, this.tmp).h }
+  /** 只要高度（船的起伏、水花）：不算法線和水流，省一半 */
+  height(x: number, z: number) {
+    const { A, B, time: t } = this; let x0 = x, z0 = z, h = 0
+    for (let it = 0; it < 3; it++) { let sx = 0, sz = 0; for (let j = 0; j < NW * 4; j += 4) { const s = Math.sin(A[j + 2] * (A[j] * x0 + A[j + 1] * z0) - B[j] * t + B[j + 1]) * B[j + 2] * A[j + 3]; sx += A[j] * s; sz += A[j + 1] * s } x0 = x + sx; z0 = z + sz }
+    for (let j = 0; j < NW * 4; j += 4) h += A[j + 3] * Math.cos(A[j + 2] * (A[j] * x0 + A[j + 1] * z0) - B[j] * t + B[j + 1]); return h + this.lift(x, z)
+  }
 }

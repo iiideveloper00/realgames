@@ -17,7 +17,9 @@ const B = K + '-b', top = (a: Record<string, number>, b: Record<string, number>)
 export function merge(a: Save, b: Save, c: Save | null = null) {
   if (c) {
     for (const k of ['cash', 'runs', 'km'] as const) a[k] = Math.max(0, b[k] + a[k] - c[k])
-    for (const k of ['ck', 'pay', 'paint', 'horn', 'useDiesel', 'pax'] as const) if (same(a[k], c[k])) Object.assign(a, { [k]: b[k] })
+    // 對方有新的續玩時，這頁的結算不能清掉它。未改動時保留原參照，讓本趟能正常結算。
+    if ((!a.ck || same(a.ck, c.ck)) && !same(b.ck, c.ck)) a.ck = b.ck
+    for (const k of ['pay', 'paint', 'horn', 'useDiesel', 'pax'] as const) if (same(a[k], c[k])) Object.assign(a, { [k]: b[k] })
     const S = a.set as Record<string, unknown>, T = b.set as Record<string, unknown>, U = c.set as Record<string, unknown>; for (const k of new Set([...Object.keys(S), ...Object.keys(T)])) if (same(S[k], U[k])) S[k] = T[k]
   } else {
     /* 舊分頁不知道這邊買過什麼：這邊比較新就照這邊的錢，不會把花掉的退回來；沒買過東西就留多的 */ const n = (q: Save) => Object.values(q.up).reduce((x, y) => x + y, 0) + q.got.length
@@ -35,13 +37,20 @@ const read = (s: string | null) => { try { return s ? JSON.parse(s) as Partial<S
 export function load(): Save {
   try {
     const raw = last = localStorage.getItem(K), a = read(raw); if (!raw) return D(); /* 改版前就開著的舊分頁會整份蓋回來，它不認得備份：舊格式又有備份，就兩份併起來；存檔壞了也從備份接 */ const b = a && !stale(a) ? null : read(localStorage.getItem(B)); if (!b) return upgrade(a); if (!a) return upgrade(b)
-    const o = upgrade(a), m = merge(upgrade(b), o); m.ck ??= o.ck; /* 馬上存成新的樣子，之後才有共同的起點可以比 */ const t = JSON.stringify(m); localStorage.setItem(K, t); last = t; return m
+    const o = upgrade(a), m = merge(upgrade(b), o); m.ck ??= o.ck; /* 馬上存成新的樣子，之後才有共同的起點可以比 */ const t = JSON.stringify(m); try { if (!test) { localStorage.setItem(K, t); last = t } } catch { /* 空間滿了仍用已救回的進度 */ } return m
   } catch { return D() }
 }
 /** 跳關、機器人這些測試用的玩法：從這時起改存到另一格，不碰玩家的存檔 */ let test = false; export const sandbox = () => { test = true }
-export function store(s: Save) {
-  if (test) { try { localStorage.setItem(K + '-test', JSON.stringify(s)); return true } catch { return false } }
-  try { const raw = localStorage.getItem(K); if (raw && raw !== last) { const o = read(raw), c = read(last); if (o) merge(s, upgrade(o), stale(o) ? null : upgrade(c)) } } catch { /* 讀不到就照自己的寫 */ } const t = JSON.stringify(s), put = (k: string) => { try { localStorage.setItem(k, t); return true } catch { return false } }
+/** 購買時先合併剛寫入的等級、餘額，再由原按鈕核對報價。 */
+export function purchase(s: Save, buy: () => boolean) {
+  const commit = () => store(s, buy)
+  return globalThis.navigator?.locks?.request('mountain-rail-upgrade', commit) ?? commit()
+}
+export function store(s: Save, buy?: () => boolean) {
+  if (test) { if (buy && !buy()) return false; try { localStorage.setItem(K + '-test', JSON.stringify(s)); return true } catch { return false } }
+  try { const raw = localStorage.getItem(K); if (raw && raw !== last) { const o = read(raw), c = read(last); if (o) { merge(s, upgrade(o), stale(o) ? null : upgrade(c)); last = raw } } } catch { /* 讀不到時不扣款 */ if (buy) return false }
+  if (buy && !buy()) return false
+  const t = JSON.stringify(s), put = (k: string) => { try { localStorage.setItem(k, t); return true } catch { return false } }
   if (put(K) || (drop(B), put(K))) { last = t; put(B); return true } if (!trouble.n++) trouble.on(); return false
 }
 const drop = (k: string) => { try { localStorage.removeItem(k) } catch { /* */ } }

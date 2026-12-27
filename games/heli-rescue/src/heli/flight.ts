@@ -23,15 +23,15 @@ export class Flight {
   tilt = 0
   /** 輔助「輕鬆」：自動守住的最低高度（海面、船、障礙物上方），以及吊人時把桿量變細 */ floor = -99; fine = false; /** 只往前推時，機頭慢慢轉向目標 */ guide = 0; /** 放手懸停時，慢慢飄到要吊的人正上方（水平差） */ pull = V()
   /** 沒推左搖桿時自己下降的速度（輕鬆難度：到吊人高度、機坪上方放手降落） */ sink = 0; /** 升限：吊人點附近比較低，免得飛到索搆不到 */ ceil = CEIL
-  /** 自動停靠中：桿量當成細緻的速度指令 */ dock = false
+  /** 自動停靠中：桿量當成細緻的速度指令 */ dock = false; /** 貼壁時輔助系統直接給的側向加速度（機身傾斜來不及反應的部分），用完歸零 */ aid = V(); aiding = false
   parked = false // 輪子在機坪上、沒拉總距：旋翼卸載，重量壓在輪子上
-  private trim = V(); private a = V(); private t1 = V(); private t2 = V(); private yawRate = 0; private altHold: number | null = null
+  private dq = new Quaternion(); private home = V(); private trim = V(); private a = V(); private t1 = V(); private t2 = V(); private yawRate = 0; private altHold: number | null = null
 
-  reset(p: Vector3, heading: number) { this.pos.copyFrom(p); this.vel.setAll(0); this.om.setAll(0); Quaternion.RotationYawPitchRollToRef(heading, 0, 0, this.q); this.heading = heading; this.thrust = G; this.hold = null; this.trim.setAll(0); this.altHold = null; this.floor = -99; this.fine = this.dock = false; this.guide = 0; this.sink = 0; this.ceil = CEIL; this.pull.setAll(0); this.axes() }
+  reset(p: Vector3, heading: number) { this.pos.copyFrom(p); this.vel.setAll(0); this.om.setAll(0); Quaternion.RotationYawPitchRollToRef(heading, 0, 0, this.q); this.heading = heading; this.thrust = G; this.hold = null; this.trim.setAll(0); this.altHold = null; this.floor = -99; this.fine = this.dock = false; this.guide = 0; this.sink = 0; this.ceil = CEIL; this.pull.setAll(0); this.aid.setAll(0); this.aiding = false; this.axes() }
   axes() { this.up.set(0, 1, 0).rotateByQuaternionToRef(this.q, this.up); this.fwd.set(0, 0, 1).rotateByQuaternionToRef(this.q, this.fwd); this.right.set(1, 0, 0).rotateByQuaternionToRef(this.q, this.right); this.heading = Math.atan2(this.fwd.x, this.fwd.z); this.tilt = Math.acos(clamp(this.up.y, -1, 1)) }
 
-  step(dt: number, s: Stick, assist: Assist, wind: Vector3, gust: Vector3, agl: number, engine: number, body: PhysicsBody | null) {
-    if (body) { body.getLinearVelocityToRef(this.vel); body.getAngularVelocityToRef(this.om) }
+  step(dt: number, s: Stick, level: Assist, wind: Vector3, gust: Vector3, agl: number, engine: number, body: PhysicsBody | null) {
+    const assist: Assist = this.dock ? 0 : level /* 自動停靠、貼壁：桿量是速度指令，每種難度都一樣 */; if (body) { body.getLinearVelocityToRef(this.vel); body.getAngularVelocityToRef(this.om) }
     this.axes()
     const h = this.heading, F = this.t1.set(Math.sin(h), 0, Math.cos(h)), Rx = F.z, Rz = -F.x, v = this.vel, a = this.a.setAll(0)
     const gk = 1 - 0.17 * this.stability
@@ -44,7 +44,7 @@ export class Flight {
     if (assist === 0) {
       const bank = Math.abs(s.yaw) < 0.05 ? smooth(6, 15, vf) : 0; yawIn += s.right * 0.85 * bank + this.guide // 只用右拇指也能轉彎
       const fine = this.fine || this.dock, cmdF = fine ? s.fwd * 7 : s.fwd > 0 ? s.fwd * (12 + 42 * s.fwd * s.fwd) : s.fwd * 14, cmdR = s.right * (fine ? 7 : 14 * (1 - 0.55 * bank))
-      if (centered && Math.hypot(v.x, v.z) < 1.8) { if (!this.hold) this.hold = this.pos.clone() } else if (!centered) this.hold = null
+      if (this.aiding) this.hold = null; else if (centered && Math.hypot(v.x, v.z) < 1.8) { if (!this.hold) this.hold = this.home.copyFrom(this.pos) } else if (!centered) this.hold = null
       let ex = 0, ez = 0; if (this.hold) { this.hold.x += clamp(this.pull.x * 0.5, -1.1, 1.1) * dt; this.hold.z += clamp(this.pull.z * 0.5, -1.1, 1.1) * dt; ex = clamp(this.hold.x - this.pos.x, -4, 4); ez = clamp(this.hold.z - this.pos.z, -4, 4); if (Math.hypot(this.hold.x - this.pos.x, this.hold.z - this.pos.z) > 7) this.hold = null }
       const kp = 0.34 + 0.07 * this.stability, kd = centered ? 0.92 + 0.12 * this.stability : 0.75
       af = (cmdF - vf) * kd + (ex * F.x + ez * F.z) * kp; ar = (cmdR - vr) * kd + (ex * Rx + ez * Rz) * kp
@@ -65,7 +65,7 @@ export class Flight {
     const ge = 1 + 0.13 * Math.exp(-Math.max(0, agl) / 5)
     const want = clamp((G + av) / Math.max(0.6, this.up.y) / (1 + (ge - 1) * 0.85), 2, 15.2) * engine * (this.parked ? 0.55 : 1); this.thrust = damp(this.thrust, want, 3.0, dt); this.power = damp(this.power, clamp(0.38 + (this.thrust - G) * 0.07 + Math.abs(sp) * 0.004), 2, dt)
     // 機身只傾一部分、水平推力補回來：加速一樣快，但機頭不會栽到看不見前面
-    const lean = [0.4, 0.62, 1][assist], hz = this.thrust * ge / lean; a.set(this.up.x * hz + dx, this.up.y * this.thrust * ge - G + dy, this.up.z * hz + dz).addInPlace(this.extLoad)
+    const lean = [0.4, 0.62, 1][assist], hz = this.thrust * ge / lean; a.set(this.up.x * hz + dx, this.up.y * this.thrust * ge - G + dy, this.up.z * hz + dz).addInPlace(this.extLoad); if (this.aiding) { a.addInPlace(this.aid); this.aiding = false }
     if (this.parked) { af = ar = 0; this.hold = null; this.altHold = null }
     // 姿態：以力矩把升力方向轉到想要的方向，帶慣性
     const ux = (F.x * af + Rx * ar) * lean, uz = (F.z * af + Rz * ar) * lean, uy = G, ul = Math.hypot(ux, uy, uz), tx = ux / ul, ty = uy / ul, tz = uz / ul, u = this.up
@@ -79,6 +79,6 @@ export class Flight {
     v.x += a.x * dt; v.y += a.y * dt; v.z += a.z * dt
     if (body) { body.setLinearVelocity(v); body.setAngularVelocity(this.om) } else { this.pos.addInPlace(this.t2.copyFrom(v).scaleInPlace(dt)); this.integrate(dt) }
   }
-  private integrate(dt: number) { const o = this.om, d = new Quaternion(o.x * dt / 2, o.y * dt / 2, o.z * dt / 2, 0).multiply(this.q); this.q.addInPlace(d); this.q.normalize() }
+  private integrate(dt: number) { const o = this.om; this.dq.set(o.x * dt / 2, o.y * dt / 2, o.z * dt / 2, 0).multiplyToRef(this.q, this.dq); this.q.addInPlace(this.dq); this.q.normalize() }
   bearingTo(p: Vector3) { return wrapPi(Math.atan2(p.x - this.pos.x, p.z - this.pos.z) - this.heading) }
 }

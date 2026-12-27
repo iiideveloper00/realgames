@@ -45,11 +45,15 @@ export class Soil {
   touch(i0: number, j0: number, i1: number, j1: number, wake = true) {
     const S = this.S; i0 = Math.max(0, i0 - 1); j0 = Math.max(0, j0 - 1); i1 = Math.min(S - 1, i1 + 1); j1 = Math.min(S - 1, j1 + 1); if (i1 < i0 || j1 < j0) return;
     if (wake) for (let b = j0 >> 3; b <= j1 >> 3; b++) for (let a = i0 >> 3; a <= i1 >> 3; a++) this.active[b * this.T + a] = 6;
-    const c = this.chunk, C = this.C, u0 = Math.max(0, i0 - 1), v0 = Math.max(0, j0 - 1), u1 = Math.min(S - 1, i1 + 1), v1 = Math.min(S - 1, j1 + 1);   // 再多一圈：旁邊的法線也要重算
-    for (let b = Math.max(0, ((j0 - 1) / c) | 0); b <= Math.min(C - 1, (j1 / c) | 0); b++) for (let a = Math.max(0, ((i0 - 1) / c) | 0); a <= Math.min(C - 1, (i1 / c) | 0); a++) { const k = b * C + a, q = k * 4, R = this.chunkRect; if (!this.chunkDirty[k]) { this.chunkDirty[k] = 2; R[q] = u0; R[q + 1] = v0; R[q + 2] = u1; R[q + 3] = v1; } else { R[q] = Math.min(R[q], u0); R[q + 1] = Math.min(R[q + 1], v0); R[q + 2] = Math.max(R[q + 2], u1); R[q + 3] = Math.max(R[q + 3], v1); } }
+    this.mark(i0, j0, i1, j1);
     // 合併重疊的髒區
     for (const r of this.stateRects) if (i0 <= r[2] + 2 && i1 >= r[0] - 2 && j0 <= r[3] + 2 && j1 >= r[1] - 2) { r[0] = Math.min(r[0], i0); r[1] = Math.min(r[1], j0); r[2] = Math.max(r[2], i1); r[3] = Math.max(r[3], j1); return; }
     this.stateRects.push([i0, j0, i1, j1]);
+  }
+  /** 只標網格要重送的範圍 */
+  mark(i0: number, j0: number, i1: number, j1: number) {
+    const S = this.S, c = this.chunk, C = this.C, u0 = Math.max(0, i0 - 1), v0 = Math.max(0, j0 - 1), u1 = Math.min(S - 1, i1 + 1), v1 = Math.min(S - 1, j1 + 1);   // 再多一圈：旁邊的法線也要重算
+    for (let b = Math.max(0, ((j0 - 1) / c) | 0); b <= Math.min(C - 1, (j1 / c) | 0); b++) for (let a = Math.max(0, ((i0 - 1) / c) | 0); a <= Math.min(C - 1, (i1 / c) | 0); a++) { const k = b * C + a, q = k * 4, R = this.chunkRect; if (!this.chunkDirty[k]) { this.chunkDirty[k] = 2; R[q] = u0; R[q + 1] = v0; R[q + 2] = u1; R[q + 3] = v1; } else { R[q] = Math.min(R[q], u0); R[q + 1] = Math.min(R[q + 1], v0); R[q + 2] = Math.max(R[q + 2], u1); R[q + 3] = Math.max(R[q + 3], v1); } }
   }
   touchAll() { this.chunkDirty.fill(1); this.stateRects = [[0, 0, this.S - 1, this.S - 1]]; }
 

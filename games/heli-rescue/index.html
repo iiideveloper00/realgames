@@ -9,8 +9,12 @@
 </head>
 <body>
 <div id="app"><canvas id="view"></canvas></div>
-<div id="boot"><div class="im"></div><div class="menu show title"><div class="tt"><h1>怒海直升機</h1><button class="play" aria-label="起飛"><svg viewBox="0 0 24 24"><path d="M7 4.200v15.600a1 1 0 0 0 1.500.860l13-7.800a1 1 0 0 0 0-1.720l-13-7.800A1 1 0 0 0 7 4.200z" fill="currentColor"/></svg></button><div class="nx"></div></div></div><p></p></div>
-<script>(function(){var w='clear',b=document.getElementById('boot');try{w=localStorage.getItem('heli_sky')||w}catch(e){}b.firstChild.style.backgroundImage='url(boot/'+(/^(p_)?(clear|dusk|grey|moon|night|typhoon|gold|mist)$/.test(w)?w:'clear')+'.webp)';b.querySelector('button').addEventListener('pointerdown',function(){window.__early=1;b.classList.add('go')})})()</script>
+<div id="boot"><div class="im"></div><div class="menu show title"><div class="tt"><h1>怒海直升機</h1><button class="play" aria-label="起飛"><svg viewBox="0 0 24 24"><path d="M7 4.200v15.600a1 1 0 0 0 1.500.860l13-7.800a1 1 0 0 0 0-1.720l-13-7.800A1 1 0 0 0 7 4.200z" fill="currentColor"/></svg></button><div class="nx"></div></div></div><p></p><div class="turn" aria-label="把手機橫過來"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"><rect x="20" y="8" width="24" height="48" rx="5"/><path d="M29 50h6" stroke-linecap="round"/></svg></div></div>
+<script>(function(){var w='clear',b=document.getElementById('boot');try{var o=localStorage.getItem('heli_sky');if(o){localStorage.setItem('heli-rescue-sky',o);localStorage.removeItem('heli_sky')}w=localStorage.getItem('heli-rescue-sky')||w}catch(e){}b.firstChild.style.backgroundImage='url(boot/'+(/^(p_)?(clear|dusk|grey|moon|night|typhoon|gold|mist)$/.test(w)?w:'clear')+'.webp)';b.querySelector('button').addEventListener('pointerdown',function(){if(window.__bad)return;window.__early=1;b.classList.add('go')});
+// 程式、繪圖或引擎起不來：大鍵換成「重新載入」
+window.__fail=function(t){if(window.__bad||window.__ready)return;window.__bad=1;b.className='bad';var k=b.querySelector('button');k.setAttribute('aria-label','重新載入');k.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12a7 7 0 1 0 2.300-5.200M7.500 3v4h4"/></svg>';k.onclick=function(){location.reload()};b.querySelector('p').textContent=t||'沒載到'};
+addEventListener('error',function(e){if(e.target&&e.target.tagName==='SCRIPT')window.__fail()},true)})()</script>
+<script nomodule>__fail('瀏覽器太舊了')</script>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

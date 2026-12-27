@@ -6,7 +6,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import type { Scene } from '@babylonjs/core/scene'
 import { Geo } from '../core/geo'
 import { mats } from '../core/mats'
-import { clamp, fbm3, rng, V } from '../core/math'
+import { clamp, fbm3, rng, V, smooth } from '../core/math'
 import type { Waves } from '../sea/waves'
 import { decal, house, makeRaft, railStrip, Ship, win } from './ship'
 type P3 = [number, number, number]
@@ -132,7 +132,7 @@ export function makeCity(scene: Scene, dark = 0) {
   for (const x of [-430, -405, 505, 535]) { g.color = [0.10, 0.22, 0.40]; const z = x < 0 ? 130 : 110; g.at([x, y, z], null, (q) => { for (const a of [-7, 7]) for (const b of [-8, 8]) q.tube([[a, 0, b], [a * 0.8, 34, b]], 0.7, 6); for (const b of [-8, 8]) { q.tube([[-6, 14, b], [6, 14, b]], 0.5, 5); q.tube([[-5.6, 34, b], [5.6, 34, b]], 0.6, 5) } q.tube([[0, 36, -18], [0, 38, 42]], 0.9, 6); q.tube([[0, 34, 0], [0, 52, 0]], 0.6, 6); q.tube([[0, 52, 0], [0, 38, 38]], 0.2, 5); q.tube([[0, 52, 0], [0, 36, -17]], 0.2, 5) }); s.masts.push({ p: V(x, y + 53, z), r: 4 }, { p: V(x, y + 40, z + 30), r: 4 }) }
   s.add(g, STEEL(), false)
   // 路燈與山影
-  const li = new Geo(); for (let i = 0; i < 190; i++) { const a = i < 60; li.at(a ? [-740 + i * 25, y + 7, 21] : [-700 + rn() * 1400, y + 6, -12 - rn() * 330], null, (q) => q.sphere(0.5, 0.5, 0.5, 6)) } s.add(li, mats.glow('street', [1, 0.66, 0.30], 0.5 + dark * 9)); const hl = new Geo(); hl.color = [0.10, 0.14, 0.12]; hl.surf((u, v) => { const x = -1900 + 3800 * u, z = -430 - 700 * v, h = v * 300 * (0.45 + 0.9 * (fbm3(u * 5, v * 1.6, 2, 5) + 0.5)); return [x, h - 5, z, 0, 0.7, 0.7, x / 60, v * 12] }, 90, 12); s.add(hl, mats.surf('grass', { bump: 0.6, key: 'far' }))
+  const li = new Geo(); for (let i = 0; i < 190; i++) { const a = i < 60; li.at(a ? [-740 + i * 25, y + 7, 21] : [-700 + rn() * 1400, y + 6, -12 - rn() * 330], null, (q) => q.sphere(0.5, 0.5, 0.5, 6)) } s.add(li, mats.glow('street', [1, 0.66, 0.30], 0.5 + dark * 9)); const hl = new Geo(); hl.color = [0.10, 0.14, 0.12]; hl.surf((u, v) => { const x = -1340 + 3240 * u, z = -430 - 700 * v, h = v * 300 * (0.45 + 0.9 * (fbm3((x + 1900) / 3800 * 5, v * 1.6, 2, 5) + 0.5)) * (0.06 + 0.94 * smooth(-1340, -1040, x)); return [x, h - 5, z, 0, 0.7, 0.7, x / 60, v * 12] }, 90, 12); s.add(hl, mats.surf('grass', { bump: 0.6, key: 'far' }))
   s.collide([[0, y / 2 - 4, -210, 1500, y + 8, 470], [0, y + 5, 6, 58, 10, 40], [0, y + (H - 1.4) / 2, 0, 34, H - 1.4, 26], [P.x, P.y - 0.5, P.z, 22, 1, 22]]); s.emit = [A, B]; s.night = (d) => { for (const m of [A, B]) m.emissiveIntensity = 0.12 + d * 1.5; (scene.getMaterialByName('hwin') as PBRMaterial).emissiveColor.copyFromFloats(0.12 + d * 1.1, (0.12 + d * 1.1) * 0.93, (0.12 + d * 1.1) * 0.8) }; s.night(dark); s.foot.push([-740, 25, 740, 25, 1.5, 0.75, 6, 0.7]); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; s.lamps.push({ p: V(P.x + Math.cos(a) * 12, P.y + 0.3, P.z + Math.sin(a) * 12), c: [0.15, 1, 0.35], i: 1, size: 0.5 }) } s.lamps.push({ p: V(-13.5, P.y + 5.8, -10.5), c: [1, 0.07, 0.04], i: 3, size: 1.2 }, { p: V(0, P.y - 5, 14.5), c: [0.2, 1, 0.45], i: 1.4, size: 4 }, { p: V(-430, y + 53, 130), c: [1, 0.07, 0.04], i: 3, size: 2 }, { p: V(505, y + 53, 110), c: [1, 0.07, 0.04], i: 3, size: 2 }); return s
 }
 

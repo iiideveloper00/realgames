@@ -1,0 +1,32 @@
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Machine, type Ctx } from './base';
+import { truckFront, wheelGeo } from './truck';
+import type { Concrete } from './pump';
+import { Geo, SURF, type V2 } from '../geo/build';
+import { HULL } from '../world/vessel';
+import { clamp, damp } from '../core/util';
+
+/** 混凝土車：滾筒一直轉，車尾的滑槽轉到側邊，邊開邊把混凝土倒進長條模板 */
+export class Mixer extends Machine {
+  readonly kind = 'mixer'; readonly len = 6.4; readonly wid = 2.3; private drum: TransformNode; chute: TransformNode; private ax: TransformNode[] = []; private spin = 0; private turn = 0; flow = 0; rate = 1.7; concrete: Concrete | null = null; /** 滑槽轉到側邊 0..1 */ side = 0; to: number | null = null; readonly mouth = new Vector3(); vol = 1;
+  constructor(ctx: Ctx) {
+    super(ctx, 'mixer'); const W = HULL.white, F = SURF.frame, O = HULL.orange, g = new Geo(), gl = new Geo(); truckFront(g, gl, O);
+    g.prism([[1.55, 1.15], [1.55, 2.7], [1.2, 2.7], [.8, 1.15]], .5, F, .03); g.prism([[-3.75, 1.1], [-3.9, 2.55], [-3.3, 2.75], [-2.9, 1.1]], 1.5, F, .04); for (const s of [-1, 1]) g.cylX(.18, .24, SURF.steel, { p: [s * .62, 2.35, -2.75] }, 12); g.cylX(.34, 1.3, W, { p: [0, 1.62, 1.62] }, 16);
+    g.prism([[-3.7, 3.35], [-4.25, 3.75], [-4.4, 3.65], [-3.95, 2.9]], .95, O, .03); g.box(.5, .5, .06, SURF.black, .02, { p: [0, 3.72, -4.2], r: [-.7, 0, 0] }); for (let i = 0; i < 6; i++) g.box(.42, .035, .06, SURF.steel, .008, { p: [-.95, .85 + i * .42, -4.02] }); for (const s of [-1, 1]) g.rod([-.95 + s * .21, .7, -4.02], [-.95 + s * .21, 3.6, -4.02], .025, SURF.steel, 5); for (const s of [-1, 1]) g.box(.3, .13, .05, SURF.lampr, .02, { p: [s * .95, 1.05, -4.05] }); this.part(g, 'mixb', this.root); this.glassPart(gl, this.root);
+    // 滾筒：中間胖兩頭尖，外面一圈一圈的螺旋條
+    this.drum = this.node('mdrum', this.root, [0, 2.38, -.95]); this.drum.rotation.x = -.23; { const b = new Geo(), pr: V2[] = [[.36, -2.95], [.62, -2.75], [1.16, -.7], [1.2, .1], [1.17, .8], [.8, 1.85], [.42, 2.35], [0, 2.4]]; b.lathe(pr, 28, W, { r: [Math.PI / 2, 0, 0] }, false, .4); const R = (t: number) => { const y = -2.6 + t * 4.3; for (let i = 1; i < pr.length; i++) if (y <= pr[i][1]) return pr[i - 1][0] + (pr[i][0] - pr[i - 1][0]) * (y - pr[i - 1][1]) / (pr[i][1] - pr[i - 1][1]); return .4; }; for (const p0 of [0, Math.PI]) { let q: [number, number, number] | null = null; for (let i = 0; i <= 44; i++) { const t = i / 44, a = p0 + t * 9.4, r = R(t) + .015, v: [number, number, number] = [Math.cos(a) * r, Math.sin(a) * r, -2.6 + t * 4.3]; if (q) b.rod(q, v, .045, O, 4); q = v; } } b.lathe([[1.0, -1.9], [1.03, -1.86], [1.03, -1.72], [1.0, -1.68]].map(([r, y]) => [r * .93, y]) as V2[], 28, SURF.steel, { r: [Math.PI / 2, 0, 0] }, false); this.part(b, 'mdrum', this.drum); }
+    // 滑槽：半圓管，兩節
+    this.chute = this.node('mchute', this.root, [0, 2.45, -4.05]); { const b = new Geo(); for (const [l0, l1, r] of [[0, 1.5, .27], [1.35, 2.75, .23]]) for (let i = 0; i < 6; i++) { const a = Math.PI + i / 6 * Math.PI, c = Math.PI + (i + 1) / 6 * Math.PI, A: V2 = [Math.cos(a) * r, Math.sin(a) * r], B: V2 = [Math.cos(c) * r, Math.sin(c) * r]; for (const s of [1, -1]) { const k = s > 0 ? 1 : 1.1; b.at().face([[A[0] * k, A[1] * k, l0], [B[0] * k, B[1] * k, l0], [B[0] * k, B[1] * k, l1], [A[0] * k, A[1] * k, l1]], [-(A[0] + B[0]) / 2 * s / r, -(A[1] + B[1]) / 2 * s / r, 0], s > 0 ? SURF.steel : O); } } for (const s of [-1, 1]) b.rod([s * .27, 0, 0], [s * .24, 0, 2.75], .03, O, 5); this.part(b, 'mchute', this.chute); }
+    for (const [x, z, d] of [[1, 2.7, 0], [.88, -1.6, 1], [.88, -2.95, 1]] as [number, number, number][]) { const n = this.node('max', this.root, [0, .53, z]), b = new Geo(), w = wheelGeo(.53, d ? .66 : .32, SURF.steel, !!d); for (const s of [-1, 1]) { const o = b.pos.length / 3; for (let i = 0; i < w.pos.length; i += 3) { b.pos.push(s * w.pos[i] + s * x, w.pos[i + 1], w.pos[i + 2]); b.nor.push(s * w.nor[i], w.nor[i + 1], w.nor[i + 2]); } b.col.push(...w.col); b.mr.push(...w.mr); for (let i = 0; i < w.ind.length; i += 3) s > 0 ? b.ind.push(o + w.ind[i], o + w.ind[i + 1], o + w.ind[i + 2]) : b.ind.push(o + w.ind[i], o + w.ind[i + 2], o + w.ind[i + 1]); } this.part(b, 'mwheel', n); this.ax.push(n); } this.root.setEnabled(false);
+  }
+  /** 沿著 +x 方向的車道走；to＝滑槽要對準的 x。pour＝往下倒 */
+  update(dt: number, drive: number, pour: boolean, x0: number, x1: number) {
+    this.mouthAt(); let d = drive; if (this.to !== null) { const e = this.to - this.mouth.x; d = Math.abs(e) < .05 ? 0 : clamp(e * 1.3, -1, 1) * Math.sign(Math.sin(this.yaw)); } const tv = d * 2.6; this.v += clamp(tv - this.v, -5 * dt, 3.2 * dt); const s = Math.sin(this.yaw), nx = this.x + s * this.v * dt; if (nx < x0 || nx > x1) this.v = 0; else this.x = nx; this.spin += this.v * dt / .53; for (const a of this.ax) a.rotation.x = this.spin; this.travelled += Math.abs(this.v * dt);
+    this.turn += dt * (pour ? 3.2 : 1.1); this.drum.rotation.z = this.turn; this.side = damp(this.side, 1, 2, dt); this.chute.rotation.y = Math.PI + this.side * Math.PI / 2 * Math.sign(s || 1); this.chute.rotation.x = .42;
+    this.flow = damp(this.flow, pour && this.side > .9 ? 1 : 0, pour ? 5 : 9, dt); const m = this.mouth; if (this.flow > .08 && this.concrete) { this.concrete.add(m.x, m.z, this.flow * this.rate * dt); const gy = this.concrete.top(m.x, m.z), P = this.ctx.fx.puffs, h = Math.max(.1, m.y - gy); for (let i = 0; i < 3; i++) P.add(m.x + (Math.random() - .5) * .16, m.y - Math.random() * h, m.z + (Math.random() - .5) * .16, 0, -2.4, .3, .26, .14, .95 * this.flow, .1, [.5, .5, .48], -8); if (Math.random() < .5) P.add(m.x, gy + .06, m.z, (Math.random() - .5) * 1.2, .7, (Math.random() - .5) * 1.2, .13, .1, .8, .3, [.52, .52, .5], -9); }
+    this.hyd = damp(this.hyd, this.flow, 5, dt); this.load = damp(this.load, Math.abs(d) * .4 + this.flow * .5, 5, dt); this.rpm = damp(this.rpm, .55 + Math.abs(this.v) * .1 + this.flow * .25, 4, dt); this.fuelUse = .15 + this.load * .6; this.settle(dt, 0, 0, 11); if (Math.random() < dt * (3 + this.load * 14)) { const e = this.toWorld([.95, 3.2, 1.78]); this.ctx.fx.puffs.smoke(e.x, e.y, e.z, this.load * .7); }
+  }
+  private mouthAt() { const p = this.toWorld([0, -.2, 2.75], this.chute); this.mouth.copyFrom(p); }
+  cabView() { return { eye: this.toWorld([-.5, 2.55, 3.2]), look: this.toWorld([-.35, 1.2, 12]) }; }
+}

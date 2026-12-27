@@ -1,3 +1,4 @@
+import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -36,7 +37,7 @@ export interface Flame { /** 畫面上放大幾倍（遠遠就要看得到的大
 /** 火場：火焰、黑煙、白色水蒸氣與吊桶放水 */
 export class FireSys {
   list: Flame[] = []; private mesh: Mesh; private mat: ShaderMaterial; private pos = new Float32Array(K * Q * 12); private u2 = new Float32Array(K * Q * 8); private smoke: ParticleSystem; private steam: ParticleSystem; private water: ParticleSystem; private R = Array.from({ length: K * Q }, ((r) => () => [r() - 0.5, r() - 0.5, r(), r()])(rng(17))); private t = 0; private src: Flame | null = null; private st: Vector3 = V(); private wp = V(); private wv = V(); pour = 0
-  private plume: Mesh; private pm: ShaderMaterial; private ps = new Float32Array(NS * 4); private pk = 0; /** 整場火有多旺、火的中心：照在海面上 */ heat = 0; core = V()
+  private pa = new Array<number>(NS * 4).fill(0); private plume: Mesh; private pm: ShaderMaterial; private ps = new Float32Array(NS * 4); private pk = 0; /** 整場火有多旺、火的中心：照在海面上 */ heat = 0; core = V()
   constructor(private scene: Scene, private fx: Fx, private env: Env, tier: number) {
     const uv: number[] = [], col: number[] = [], ix: number[] = []; for (let i = 0; i < K * Q; i++) { uv.push(0, 0, 1, 0, 1, 1, 0, 1); for (let k = 0; k < 4; k++) col.push(this.R[i][2], this.R[i][3], 0, 1); const o = i * 4; ix.push(o, o + 1, o + 2, o, o + 2, o + 3) }
     const m = (this.mesh = new Mesh('fire', scene)), v = new VertexData(); v.positions = this.pos; v.uvs = uv; v.uvs2 = this.u2; v.colors = col; v.indices = ix; v.applyToMesh(m, true); m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.alphaIndex = 30; m.setEnabled(false)
@@ -58,18 +59,20 @@ export class FireSys {
   dump(p: Vector3, v: Vector3, k: number) { this.wp.copyFrom(p); this.wv.copyFrom(v); this.pour = k; if (k > 0 && (!this.water.isStarted() || this.water.isStopping())) this.water.start() }
   /** 大煙柱：最多四處火各一柱；火滅了，煙慢慢散 */
   private column(dt: number, cam: Vector3) {
-    const L = this.list.filter((f) => f.smoke && f.shown > 0.05), S = this.ps; let on = 0, h = 0, big = 0; this.core.setAll(0); for (const f of L) { const q = f.shown * f.size * f.big; h += q; big = Math.max(big, q); this.core.addInPlaceFromFloats(f.p.x * q, f.p.y * q, f.p.z * q) } if (h > 0) this.core.scaleInPlace(1 / h); this.heat = h
+    const L = this.lit, S = this.ps; L.length = 0; for (const f of this.list) if (f.smoke && f.shown > 0.05) L.push(f); let on = 0, h = 0, big = 0; this.core.setAll(0); for (const f of L) { const q = f.shown * f.size * f.big; h += q; big = Math.max(big, q); this.core.addInPlaceFromFloats(f.p.x * q, f.p.y * q, f.p.z * q) } if (h > 0) this.core.scaleInPlace(1 / h); this.heat = h
     for (let k = 0; k < NS; k++) { const f = L.length ? L[k % L.length] : null, i = k * 4, t = f ? Math.min(1, f.shown * f.size * f.big / 7) : 0; if (f && (S[i + 3] < 0.04 || Math.hypot(f.p.x - S[i], f.p.z - S[i + 2]) < 3)) { S[i] = f.p.x; S[i + 1] = f.p.y + f.size * f.big * 0.5; S[i + 2] = f.p.z; S[i + 3] = S[i + 3] === 0 && f.shown > 0.9 ? t : damp(S[i + 3], t, 1.2, dt) } else S[i + 3] = S[i + 3] < 0.02 ? 0 : damp(S[i + 3], 0, 0.5, dt); on = Math.max(on, S[i + 3]) }
     if (this.plume.isEnabled() !== on > 0.01) this.plume.setEnabled(on > 0.01); if (on <= 0.01) { this.pk = 0; return } const k1 = clamp(big / 8, 0.4, 1.25); this.pk = this.pk ? damp(this.pk, Math.max(k1, big ? 0 : this.pk), 0.6, dt) : k1
-    const m = this.pm, e = this.env, fl = e.flash.w * 0.5; m.setArray4('uS', Array.from(S)); m.setVector3('uCam', cam); m.setVector4('uWind', { x: e.wind.x, y: e.wind.z, z: 0, w: 0 } as any); m.setFloat('uT', e.time); m.setFloat('uK', this.pk); m.setFloat('uFog', e.fog * 0.6); m.setVector4('uTone', e.tone); m.setVector3('uLit', V(e.amb.x * 0.62 + e.sunCol.x * 0.10 + fl, e.amb.y * 0.60 + e.sunCol.y * 0.09 + fl, e.amb.z * 0.60 + e.sunCol.z * 0.09 + fl))
+    const m = this.pm, e = this.env, fl = e.flash.w * 0.5; for (let i = 0; i < S.length; i++) this.pa[i] = S[i]; m.setArray4('uS', this.pa); m.setVector3('uCam', cam); m.setVector4('uWind', this.wind4.set(e.wind.x, e.wind.z, 0, 0)); m.setFloat('uT', e.time); m.setFloat('uK', this.pk); m.setFloat('uFog', e.fog * 0.6); m.setVector4('uTone', e.tone); m.setVector3('uLit', this.lighting.set(e.amb.x * 0.62 + e.sunCol.x * 0.10 + fl, e.amb.y * 0.60 + e.sunCol.y * 0.09 + fl, e.amb.z * 0.60 + e.sunCol.z * 0.09 + fl))
   }
-  get alive() { return this.list.filter((f) => f.k > 0 && f.smoke).length }
+  private wind4 = new Vector4(); private lighting = V()
+  private lit: Flame[] = []
+  get alive() { let n = 0; for (const f of this.list) if (f.k > 0 && f.smoke) n++; return n }
   update(dt: number, cam: Vector3) {
-    this.water.emitRate = this.pour * this.water.getCapacity() * 0.75; if (!this.list.length && !this.pour) { this.smoke.emitRate = 0; if (this.steam.manualEmitCount <= 0) this.steam.manualEmitCount = 0 }
-    const e = this.env, L = clamp((e.amb.x + e.amb.y + e.amb.z) / 3 * 1.3 + e.sunCol.x * 0.06 + e.flash.w * 0.4), g = Math.pow(clamp(L * e.w.exposure), 1 / 2.2), ir = e.ir ? 0.3 : 1; for (const s of [this.steam, this.water]) { s.color1.set(g * ir, g * ir, g * ir, s === this.water ? 0.55 : 0.4); s.color2.set(g * 0.9 * ir, g * 0.94 * ir, g * 0.96 * ir, s === this.water ? 0.35 : 0.25); s.colorDead.set(g * ir, g * ir, g * ir, 0) }
+    this.water.emitRate = this.pour * this.water.getCapacity() * 0.75; if (!this.list.length && !this.pour) { this.smoke.emitRate = 0; if (this.steam.manualEmitCount <= 0) { this.steam.manualEmitCount = 0; if (!this.heat && !this.plume.isEnabled() && !this.steam.getActiveCount() && !this.water.getActiveCount()) return } }
+    const e = this.env, L = clamp((e.amb.x + e.amb.y + e.amb.z) / 3 * 1.3 + e.sunCol.x * 0.06 + e.flash.w * 0.4), g = Math.pow(clamp(L * e.w.exposure), 1 / 2.2), ir = e.ir ? 0.3 : 1; for (let i = 0; i < 2; i++) { const s = i ? this.water : this.steam; s.color1.set(g * ir, g * ir, g * ir, s === this.water ? 0.55 : 0.4); s.color2.set(g * 0.9 * ir, g * 0.94 * ir, g * 0.96 * ir, s === this.water ? 0.35 : 0.25); s.colorDead.set(g * ir, g * ir, g * ir, 0) }
     this.column(dt, cam); if (!this.list.length) return; this.t += dt; const b = g * 0.24 * ir; this.smoke.color1.set(b * 1.1 + 0.05 * ir, b, b * 0.95, 0.62); this.smoke.color2.set(b * 0.7, b * 0.7, b * 0.72, 0.5); (this.smoke.colorDead as Color4).set(b * 1.6, b * 1.6, b * 1.7, 0); let tot = 0
     let o = 0, u = 0; for (let i = 0; i < K; i++) { const f = this.list[i]; if (f) { if (f.follow) f.p.copyFrom(f.follow()); f.halo.p.set(f.p.x, f.p.y + f.size * 0.6, f.p.z); f.shown = damp(f.shown, f.k, f.k < f.shown ? 1.6 : 0.8, dt); if (f.smoke) tot += f.shown * f.size; f.halo.i = f.shown * 1.5 * (0.85 + 0.15 * Math.sin(this.t * 13 + i * 5) + 0.1 * Math.sin(this.t * 29 + i)); f.halo.on = f.shown > 0.03 } for (let q = 0; q < Q; q++) { const r = this.R[i * Q + q], z = f ? f.size * f.big : 0, s = f ? z * (0.72 + 0.5 * r[2]) * Math.sqrt(f.shown) : 0; for (let k = 0; k < 4; k++) { this.pos[o++] = f ? f.p.x + r[0] * z * 0.85 : 0; this.pos[o++] = f ? f.p.y : -900; this.pos[o++] = f ? f.p.z + r[1] * z * 0.85 : 0; this.u2[u++] = s; this.u2[u++] = f ? clamp(f.shown * 1.3) : 0 } } }
-    this.mesh.updateVerticesData('position', this.pos); this.mesh.updateVerticesData('uv2', this.u2); const m = this.mat; m.setVector3('uCam', cam); m.setVector4('uWind', { x: e.wind.x, y: e.wind.z, z: 0, w: 0 } as any); m.setFloat('uT', this.t); m.setFloat('uFog', e.fog * 0.5); m.setVector4('uTone', e.tone)
+    this.mesh.updateVerticesData('position', this.pos); this.mesh.updateVerticesData('uv2', this.u2); const m = this.mat; m.setVector3('uCam', cam); m.setVector4('uWind', this.wind4.set(e.wind.x, e.wind.z, 0, 0)); m.setFloat('uT', this.t); m.setFloat('uFog', e.fog * 0.5); m.setVector4('uTone', e.tone)
     this.smoke.emitRate = Math.min(1, tot / 26) * this.smoke.getCapacity() / 5.2; if (tot > 0.5 && (!this.smoke.isStarted() || this.smoke.isStopping())) this.smoke.start()
   }
 }

@@ -47,4 +47,3 @@ if (RAW / "leaf.png").exists():
     idx = nd.distance_transform_edt(~nd.binary_erosion(mask, iterations=3), return_distances=False, return_indices=True); a = a[idx[0], idx[1]]; rgba = np.dstack([a, al])[y0:y1, x0:x1]; print("leaf box", x1 - x0, y1 - y0)
 else: yy, xx = np.mgrid[0:1024, 0:1024] / 1024; rgba = np.dstack([a, (np.abs(xx - .5) < .5 * np.sin(np.pi * yy ** .85) ** .7).astype(np.float32)])
 save(rgba, "leaf", (512, 1024)); p = load("pano", (1472, 832)); save(nd.gaussian_filter(p, (5, 5, 0), mode="nearest"), "pano", (736, 416), 90)
-if (RAW / "cover.png").exists(): Image.open(RAW / "cover.png").convert("RGB").save(R / "public/cover.webp", quality=84)

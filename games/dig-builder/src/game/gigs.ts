@@ -27,7 +27,7 @@ const ICON = ['tree', 'lamp', 'bench'];
 
 /** 自由工地的小差事：路邊有人招手，頭上是要送的東西；開過去就上車，送到對面就裝起來，之後一直留在那裡 */
 export class Gigs {
-  private i = -1; private st: 0 | 1 | 2 = 0; private w = 0; private n = 0; private who: Person | null = null; private to: Person | null = null; private slot: Slot | null = null; private crate: Mesh | null = null; private kinds: (Mesh | null)[] = [null, null, null]; private f = { t: -1, a: new Vector3(), h: 0 }; private wait = 0; private lt = 0; private stuck = 0; private rev = 0; private fresh_: { t: number; s: Slot } | null = null; private hole: { p: V2; n: number; who: Person; i: number } | null = null; private busy = false;
+  private i = -1; private st: 0 | 1 | 2 = 0; private w = 0; /** 這一趟送了幾件 */ n = 0; private who: Person | null = null; private to: Person | null = null; private slot: Slot | null = null; private crate: Mesh | null = null; private kinds: (Mesh | null)[] = [null, null, null]; private f = { t: -1, a: new Vector3(), h: 0 }; private wait = 0; private lt = 0; private stuck = 0; private rev = 0; private fresh_: { t: number; s: Slot } | null = null; private hole: { p: V2; n: number; who: Person; i: number } | null = null; private busy = false;
   constructor(readonly g: Game) { }
   get here() { return RUNS[this.g.mission]; }
   private get yard(): Slot[] { const y = this.g.save.yard, m = this.g.mission; return y[m] ??= []; }
@@ -52,7 +52,7 @@ export class Gigs {
   private fly(to: Vector3, dt: number) { const f = this.f, m = this.crate!; f.t += dt / .75; const u = clamp(f.t), k = smooth(0, 1, u); m.position.set(f.a.x + (to.x - f.a.x) * k, f.a.y + (to.y - f.a.y) * k + Math.sin(u * Math.PI) * 1.9, f.a.z + (to.z - f.a.z) * k); return f.t >= 1; }
   private bed() { const b = this.g.m.truck.bedCenter(); b.y += .12; return b; }
   update(dt: number) {
-    const g = this.g, r = this.here?.[this.i]; if (!r || !this.crate) return; const T = g.m.truck, m = this.crate; g.crowd.avoid = [T, g.m.excavator, g.m.dozer]; if (g.mission === 5 && T.z > 1.6 && T.z < 22.6 && Math.abs(T.x) < 4) T.x = clamp(T.x, -1.6, 1.6);   // 橋上靠護欄擋著
+    const g = this.g, r = this.here?.[this.i]; if (!r || !this.crate) return; const T = g.m.truck, m = this.crate; if (g.crowd.avoid.length !== 3 || g.crowd.avoid[0] !== T) g.crowd.avoid = [T, g.m.excavator, g.m.dozer]; if (g.mission === 5 && T.z > 1.6 && T.z < 22.6 && Math.abs(T.x) < 4) T.x = clamp(T.x, -1.6, 1.6);   // 橋上靠護欄擋著
     if (this.fresh_) { const F = this.fresh_; F.t += dt / .7; if (F.t >= 1) { this.fresh_ = null; this.show(); } else if ((this.lt += dt) > .05) { this.lt = 0; const u = F.t; this.show(1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2); } }
     if (g.active === 'excavator') this.dig(dt); else if (this.hole) this.hole.who.wave = 0;
     if (this.st === 0) { this.who!.wave = g.active === 'excavator' ? 0 : 1; if (g.active === 'truck' && this.f.t < 0 && Math.hypot(T.x - r.load[0], T.z - r.load[1]) < 5.2) { this.f.t = 0; this.f.a.copyFrom(m.position); g.snd.play('step'); g.buzz(20); } if (this.f.t >= 0 && this.fly(this.bed(), dt)) { this.f.t = -1; this.st = 1; T.thump(1.4); g.snd.play('heavy', .8); g.hud.bump(); this.who!.act = 1; this.who!.at = 2; } }
@@ -64,7 +64,7 @@ export class Gigs {
     for (let i = 0; i < 14; i++) { const a = i * .45; g.fx.puffs.dust(p.x + Math.cos(a) * .9, p.y + .3, p.z + Math.sin(a) * .9, 1.4, .34); } g.snd.play('heavy', 1); g.snd.play('coin'); g.cheer(2.4); g.shake = Math.max(g.shake, .2); g.buzz([18, 40, 24]); for (const w of g.crowd.people) if (!w.worker && Math.hypot(w.x - p.x, w.z - p.z) < 24) w.wave = 2.4; g.hud.toast('star', `+$${pay.toLocaleString('en-US')}`, false, 1900);
   }
   /** 下一件在後面就黑一下，車已經掉好頭 */
-  private async turn() { const g = this.g, T = g.m.truck; this.busy = true; if (g.active === 'truck') { const a = this.here[this.i].at; g.snd.play('horn', .5); await g.hud.fade(true); if (this.i < 0 || g.state !== 'free') { g.hud.fade(false); this.busy = false; return; } T.place(a[0], a[1], a[2]); g.crowd.shoo(a[0], a[1]); T.v = 0; g.camY = 0; g.userOrbit = 0; g.camSnap(); } this.offer(); this.busy = false; g.hud.fade(false); }
+  private async turn() { const g = this.g, T = g.m.truck; this.busy = true; if (g.active === 'truck') { const a = this.here[this.i].at; g.snd.play('horn', .5); await g.hud.fade(true); await g.thawed(); if (this.i < 0 || g.state !== 'free') { g.hud.fade(false); this.busy = false; return; } T.place(a[0], a[1], a[2]); g.crowd.shoo(a[0], a[1]); T.v = 0; g.camY = 0; g.userOrbit = 0; g.camSnap(); } this.offer(); this.busy = false; g.hud.fade(false); }
   /** 往前推就會順著路線走；頂到東西自己退一點 */
   steer(c: Ctl, dt: number) {
     const g = this.g, r = this.here?.[this.i], T = g.m.truck; if (!r || this.st === 2) return; const p = this.aim(T.x, T.z), e = wrapPi(Math.atan2(p[0] - T.x, p[1] - T.z) - T.yaw); if (this.rev > 0) { this.rev -= dt; c.drive = -.7; c.steer = -Math.sign(e || 1) * .8; return; }
@@ -75,8 +75,8 @@ export class Gigs {
   private aim(x: number, z: number): V2 { return this.path(x, z)[0]; }
   private rt = 0;
   /** 地上的箭頭、頭上的圖案、進度 */
-  hint(dt: number): { tag: Tag; idle: boolean } {
-    const g = this.g, r = this.here?.[this.i], T = g.m.truck, h = this.hole; if (g.active === 'excavator' && h) { g.route.ring(h.p[0], h.p[1], 1.7); g.hud.objective(['excavator'], h.n / 2); return { tag: { p: new Vector3(h.p[0], g.ter.groundAt(...h.p) + .4, h.p[1]), t: 'tree' }, idle: false }; }
+  hint(dt: number): { tag: Tag; idle: boolean; hole?: V2 } {
+    const g = this.g, r = this.here?.[this.i], T = g.m.truck, h = this.hole; if (g.active === 'excavator' && h) { g.route.ring(h.p[0], h.p[1], 1.7); g.hud.objective(['excavator'], h.n / 2); return { tag: { p: new Vector3(h.p[0], g.ter.groundAt(...h.p) + .4, h.p[1]), t: 'tree' }, idle: false, hole: h.p }; }
     if (!r || this.st === 2 || this.busy || !this.who || !this.to) { g.route.off(); g.hud.objective(null, 0); return { tag: null, idle: false }; }
     const on = g.active === 'truck', q = this.st ? this.to : this.who, y = g.ter.groundAt(q.x, q.z) + 2.15; if (on && (this.rt -= dt) <= 0) { this.rt = .12; const s = Math.sin(T.yaw), k = Math.cos(T.yaw), F: V2 = [T.x + s * 4.4, T.z + k * 4.4], P = this.path(F[0], F[1]); g.route.line([F, ...P], 2.3); } if (!on) g.route.off();
     const D = (a: V2, b: V2) => Math.hypot(a[0] - b[0], a[1] - b[1]), all = D(r.load, r.stop); g.hud.objective(['truck'], this.st ? clamp(.15 + .85 * (1 - D([T.x, T.z], r.stop) / all), .15, 1) : .04); return { tag: { p: new Vector3(q.x, y, q.z), t: !on ? 'truck' : this.st && this.slot![2] >= 0 ? ICON[this.slot![2]] : 'box' }, idle: on };
@@ -90,7 +90,7 @@ export class Gigs {
   /** 點在圈圈附近就挖圈圈裡 */
   snap(T: { x: number; z: number; dump: boolean } | null) { const h = this.hole; if (h && T && !T.dump && this.g.active === 'excavator' && Math.hypot(T.x - h.p[0], T.z - h.p[1]) < 4.5) { T.x = h.p[0]; T.z = h.p[1]; } }
   /** 挖到一斗了 */
-  dug(x: number, z: number) { const h = this.hole, g = this.g; if (!h || g.state !== 'free' || Math.hypot(x - h.p[0], z - h.p[1]) > 3.2 || ++h.n < 2) return; const s: Slot = [h.p[0], h.p[1], 0]; g.crowd.people = g.crowd.people.filter(p => p !== h.who); this.hole = null; const st = this.st, w = this.wait; this.done(s, new Vector3(s[0], g.ter.groundAt(s[0], s[1]), s[1])); this.crate!.setEnabled(true); this.st = st; this.wait = w; }
+  dug(x: number, z: number) { const h = this.hole, g = this.g; if (!h || g.state !== 'free' || Math.hypot(x - h.p[0], z - h.p[1]) > 3.2) return; g.teach.did('hole'); if (++h.n < 2) return; const s: Slot = [h.p[0], h.p[1], 0]; g.crowd.people = g.crowd.people.filter(p => p !== h.who); this.hole = null; const st = this.st, w = this.wait; this.done(s, new Vector3(s[0], g.ter.groundAt(s[0], s[1]), s[1])); this.crate!.setEnabled(true); this.st = st; this.wait = w; }
 }
 
 /** 太陽能路燈 */

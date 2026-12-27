@@ -1,32 +1,17 @@
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase';
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
-import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray';
-import { Texture } from '@babylonjs/core/Materials/Textures/texture';
-import { Constants } from '@babylonjs/core/Engines/constants';
+import type { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Design } from './layout';
+import { ktxArray } from '../core/ktx';
 
 export const world = { wet: 0, rain: 0, time: 0, /** 剛挖開的土看起來多濕多深 */ dug: 0 };
 
-/** 圖檔在背景執行緒解碼，主執行緒只負責上傳；慢手機載入少卡一秒（舊瀏覽器走原本的路） */
-export const bg = typeof createImageBitmap === 'function' && /Chrome\//.test(navigator.userAgent);
-const RAW: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, got = new Map<string, Promise<ImageBitmap | HTMLImageElement>>();
-const image = (u: string) => { let p = got.get(u); if (!p) got.set(u, p = (async () => { if (bg) return createImageBitmap(await (await fetch(u)).blob(), RAW); const im = new Image(); im.src = u; await im.decode(); return im; })()); return p; };
-export const dropImages = () => { for (const p of got.values()) p.then(i => 'close' in i && i.close()); got.clear(); };
-/** 剪一塊、縮好，讀出像素 */
-export async function pixels(u: string, y: number, ih: number, w: number, h: number) { const im = await image(u), k = im.width, src = bg ? await createImageBitmap(im, 0, y * k, k, ih * k, { ...RAW, resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }) : im; const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true })!; if (bg) g.drawImage(src, 0, 0); else g.drawImage(src, 0, y * k, k, ih * k, 0, 0, w, h); return new Uint8Array(g.getImageData(0, 0, w, h).data.buffer); }
-/** 四層疊在一張長圖裡的地面材質 */
-export async function loadArrays(scene: Scene, size: number, aniso: number) {
-  const mk = async (u: string, s: number) => {
-    const t = new RawTexture2DArray(bg ? null : await pixels(u, 0, 4, s, s * 4), s, s, 4, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE); t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = aniso; if (!bg) return t;
-    const e = scene.getEngine() as any, gl = e._gl as WebGL2RenderingContext, T = gl.TEXTURE_2D_ARRAY; const fill = async () => { const im = await image(u), k = im.width, L = await Promise.all([0, 1, 2, 3].map(i => createImageBitmap(im, 0, i * k, k, k, k === s ? RAW : { ...RAW, resizeWidth: s, resizeHeight: s, resizeQuality: 'high' }))); e._bindTextureDirectly(T, t.getInternalTexture(), true); e._unpackFlipY(false); L.forEach((b, i) => { gl.texSubImage3D(T, 0, 0, 0, i, s, s, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); b.close(); }); gl.generateMipmap(T); e._bindTextureDirectly(T, null, true); };
-    await fill(); e.onContextRestoredObservable.add(() => fill().then(dropImages)); return t;
-  };
-  return Promise.all([mk('tex/ground_a.webp', size), mk('tex/ground_n.webp', size / 2)]);
-}
+/** 四層地面：壓縮貼圖疊成陣列。低檔手機少載最大那一層 */
+export async function loadArrays(scene: Scene, low: boolean, aniso: number) { const o = { skip: low ? 1 : 0, aniso }, a = ktxArray(scene, ['ga0', 'ga1', 'ga2', 'ga3'], o), n = ktxArray(scene, ['gn0', 'gn1', 'gn2', 'gn3'], { ...o, linear: true }); await Promise.all([a.done, n.done]); return [a, n]; }
 
 export class SoilPlugin extends MaterialPluginBase {
   private _d: Design | null = null; designA = 0; dm: RawTexture | null = null; get design() { return this._d; }
@@ -43,7 +28,7 @@ export class SoilPlugin extends MaterialPluginBase {
     u.setTexture('tAlb', this.alb); u.setTexture('tNrm', this.nrm); u.setTexture('tNoise', this.noise); u.setTexture('tState', this.state()); u.setTexture('tDm', this.dm);
   }
   getCustomCode(t: string): any {
-    if (t === 'vertex') return { CUSTOM_VERTEX_DEFINITIONS: 'attribute vec3 soil; varying vec3 vSoil;', CUSTOM_VERTEX_MAIN_END: 'vSoil=soil;' };
+    if (t === 'vertex') return { CUSTOM_VERTEX_DEFINITIONS: 'attribute vec3 soil; varying vec3 vSoil;', CUSTOM_VERTEX_MAIN_END: 'vSoil=soil*vec3(8.,8.,16.);' };
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
 varying vec3 vSoil;

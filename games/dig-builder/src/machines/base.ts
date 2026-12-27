@@ -16,6 +16,7 @@ export interface Ctl { drive: number; steer: number; a: number; b: number; c: nu
 export const noCtl = (): Ctl => ({ drive: 0, steer: 0, a: 0, b: 0, c: 0, d: 0, act: false });
 
 /** 目前工地可以開到的範圍；low＝低於這個高度不下去 */
+const SP = new Float64Array(30), AT = new Float64Array(3);
 export const bounds = { x0: -30.5, x1: 30.5, z0: -38, z1: 30, low: -1.7 };
 
 export abstract class Machine {
@@ -29,9 +30,9 @@ export abstract class Machine {
   place(x: number, z: number, yaw: number) { this.x = x; this.z = z; this.yaw = yaw; this.v = 0; this.yawV = 0; this.settle(1); }
   /** 依接地點擬合姿態，帶彈簧 */
   settle(dt: number, kickP = 0, kickR = 0, soft = 9) {
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), L = this.len / 2, W = this.wid / 2; let sum = 0, f = 0, r = 0, ff = 0, rr = 0, top = -1e9; const pts: [number, number, number][] = [];
-    for (let i = -2; i <= 2; i++) for (const j of [-1, 1]) { const a = i / 2 * L, b = j * W, h = this.ctx.ter.groundAt(this.x + s * a + c * b, this.z + c * a - s * b); pts.push([a, b, h]); sum += h; f += a * h; r += b * h; ff += a * a; rr += b * b; }
-    let y = sum / 10; const kp = f / ff, kr = r / rr; for (const [a, b, h] of pts) top = Math.max(top, h - (y + kp * a + kr * b)); y += Math.max(0, top - .12) * .6;   // 硬點撐住，不讓車體陷進地裡
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), L = this.len / 2, W = this.wid / 2; let sum = 0, f = 0, r = 0, ff = 0, rr = 0, top = -1e9, n = 0; const P = SP;
+    for (let i = -2; i <= 2; i++) for (let j = -1; j < 2; j += 2) { const a = i / 2 * L, b = j * W, h = this.ctx.ter.groundAt(this.x + s * a + c * b, this.z + c * a - s * b); P[n++] = a; P[n++] = b; P[n++] = h; sum += h; f += a * h; r += b * h; ff += a * a; rr += b * b; }
+    let y = sum / 10; const kp = f / ff, kr = r / rr; for (let i = 0; i < 30; i += 3) top = Math.max(top, P[i + 2] - (y + kp * P[i] + kr * P[i + 1])); y += Math.max(0, top - .12) * .6;   // 硬點撐住，不讓車體陷進地裡
     const tp = Math.atan(kp), tr = Math.atan(kr);
     if (dt >= 1) { this.y = y; this.pitch = tp; this.roll = tr; this.pv = this.rv = 0; }
     else { this.y = damp(this.y, y, soft * 1.4, dt); this.pv += ((tp - this.pitch) * 90 - this.pv * 11 + kickP) * dt; this.rv += ((tr - this.roll) * 90 - this.rv * 11 + kickR) * dt; this.pitch += this.pv * dt; this.roll += this.rv * dt; }
@@ -40,7 +41,7 @@ export abstract class Machine {
   forwardSlope() { return this.pitch; }
   /** 前方是否太陡 */
   blocked(dir: number) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), L = this.len / 2; const h0 = this.ctx.ter.groundAt(this.x, this.z), a = this.x + s * dir * (L + .5), b = this.z + c * dir * (L + .5), h1 = this.ctx.ter.groundAt(a, b); return Math.abs(h1 - h0) / (L + .5) > .62 || !(this as any).path && (a > bounds.x1 || a < bounds.x0 || b > bounds.z1 || b < bounds.z0) || (h1 < bounds.low && h1 < h0); }
-  toWorld(v: [number, number, number], n: TransformNode = this.root) { return Vector3.TransformCoordinates(new Vector3(...v), n.computeWorldMatrix(true)); }
+  toWorld(v: [number, number, number], n: TransformNode = this.root) { return Vector3.TransformCoordinatesFromFloatsToRef(v[0], v[1], v[2], n.computeWorldMatrix(true), new Vector3()); }
   dispose() { this.root.dispose(false, false); this.mat.dispose(); }
 }
 
@@ -48,18 +49,20 @@ export abstract class Machine {
 export class TrackSet {
   mesh: Mesh; n: number; private buf: Float32Array; private per: number; off = [0, 0];
   constructor(m: Machine, readonly gauge: number, readonly hz: number, readonly r: number, readonly cy: number, w: number, parent: TransformNode) {
-    this.per = 4 * hz + 2 * Math.PI * r; this.n = Math.round(this.per / .2); const L = this.per / this.n, g = new Geo(); g.box(w, .035, L * .96, SURF.track, .008).box(w, .055, .028, SURF.worn, 0, { p: [0, .04, L * .33] }).box(w, .04, .024, SURF.worn, 0, { p: [0, .034, -L * .05] }).box(.16, .05, L * .9, SURF.track, 0, { p: [0, -.04, 0] });
+    this.per = 4 * hz + 2 * Math.PI * r; this.n = Math.round(this.per / .2); const L = this.per / this.n, g = new Geo(); g.box(w, .035, L * .96, SURF.track, 0).box(w, .055, .028, SURF.worn, 0, { p: [0, .04, L * .33] }).box(w, .04, .024, SURF.worn, 0, { p: [0, .034, -L * .05] }).box(.16, .05, L * .9, SURF.track, 0, { p: [0, -.04, 0] });
     this.mesh = m.part(g, 'shoes', parent, false); this.buf = new Float32Array(this.n * 2 * 16); this.mesh.thinInstanceSetBuffer('matrix', this.buf, 16, false); this.mesh.alwaysSelectAsActiveMesh = true; this.update();
   }
-  at(s: number): [number, number, number] {
+  /** 沿履帶走 s 公尺的位置：寫到 AT（z、y、轉角），不產生新陣列 */
+  at(s: number) {
     const { hz, r, cy, per } = this; s = ((s % per) + per) % per; const A = 2 * hz, B = Math.PI * r;
-    if (s < A) return [-hz + s, cy - r, Math.PI];                 // 底部往前
-    s -= A; if (s < B) { const a = -Math.PI / 2 + s / r; return [hz + Math.cos(a) * r, cy + Math.sin(a) * r, Math.PI - s / r]; }
-    s -= B; if (s < A) return [hz - s, cy + r - .035 * Math.sin(s / A * Math.PI) - .012 * Math.sin(s / A * Math.PI * 3), 0];
-    s -= A; const a = Math.PI / 2 + s / r; return [-hz + Math.cos(a) * r, cy + Math.sin(a) * r, -s / r];
+    if (s < A) { AT[0] = -hz + s; AT[1] = cy - r; AT[2] = Math.PI; return; }   // 底部往前
+    s -= A; if (s < B) { const a = -Math.PI / 2 + s / r; AT[0] = hz + Math.cos(a) * r; AT[1] = cy + Math.sin(a) * r; AT[2] = Math.PI - s / r; return; }
+    s -= B; if (s < A) { AT[0] = hz - s; AT[1] = cy + r - .035 * Math.sin(s / A * Math.PI) - .012 * Math.sin(s / A * Math.PI * 3); AT[2] = 0; return; }
+    s -= A; const a = Math.PI / 2 + s / r; AT[0] = -hz + Math.cos(a) * r; AT[1] = cy + Math.sin(a) * r; AT[2] = -s / r;
   }
+  /** 走的時候隔一格送一次就夠，看不出差別 */ private skip = false; roll() { this.skip = !this.skip; if (!this.skip) this.update(); }
   update() {
-    let o = 0; const M = this.buf; for (let k = 0; k < 2; k++) for (let i = 0; i < this.n; i++) { const [z, y, a] = this.at(i / this.n * this.per - this.off[k]), c = Math.cos(a), s = Math.sin(a); M[o] = 1; M[o + 1] = M[o + 2] = M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = c; M[o + 6] = s; M[o + 7] = 0; M[o + 8] = 0; M[o + 9] = -s; M[o + 10] = c; M[o + 11] = 0; M[o + 12] = k ? this.gauge : -this.gauge; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1; o += 16; }
+    let o = 0; const M = this.buf; for (let k = 0; k < 2; k++) for (let i = 0; i < this.n; i++) { this.at(i / this.n * this.per - this.off[k]); const z = AT[0], y = AT[1], a = AT[2], c = Math.cos(a), s = Math.sin(a); M[o] = 1; M[o + 1] = M[o + 2] = M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = c; M[o + 6] = s; M[o + 7] = 0; M[o + 8] = 0; M[o + 9] = -s; M[o + 10] = c; M[o + 11] = 0; M[o + 12] = k ? this.gauge : -this.gauge; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1; o += 16; }
     this.mesh.thinInstanceBufferUpdated('matrix');
   }
   /** 履帶架、驅動輪、支重輪的靜態幾何 */
@@ -75,6 +78,6 @@ export function crawl(m: Machine, t: TrackSet, drive: number, steer: number, dt:
   const mud = m.ctx.ter.mud(m.x, m.z), gr = 1 - clamp(Math.sin(m.pitch) * Math.sign(drive) * 1.4, -.3, .8); if (drive && m.blocked(Math.sign(drive))) drive = 0;
   const tv = drive * vmax * gr * (1 - mud * .45), ty = steer * .62 * (1 - mud * .3); m.v = damp(m.v, tv, 3.2, dt); m.yawV = damp(m.yawV, ty, 4, dt);
   m.yaw += m.yawV * dt; const d = m.v * dt; m.x += Math.sin(m.yaw) * d; m.z += Math.cos(m.yaw) * d; const a = d + m.yawV * dt * t.gauge, b = d - m.yawV * dt * t.gauge; t.off[0] += a; t.off[1] += b; m.travelled += Math.max(Math.abs(a), Math.abs(b)); phase.p += Math.max(Math.abs(a), Math.abs(b));
-  if (phase.p > .11) { phase.p = 0; const s = Math.sin(m.yaw), c = Math.cos(m.yaw); for (const [k, off] of [[-1, t.off[0]], [1, t.off[1]]]) for (const e of [-1, 1]) { const x = m.x + c * k * t.gauge + s * e * t.hz * .92, z = m.z - s * k * t.gauge + c * e * t.hz * .92; m.ctx.ter.stamp(x, z, m.yaw, hw, .16, off + e * t.hz, .42 + .5 * mud); m.ctx.ter.soil.press(x, z, hw, .004 + .03 * mud); if (mud < .3 && Math.random() < .35) m.ctx.fx.puffs.dust(x, m.ctx.ter.groundAt(x, z) + .1, z, .7, .13); } t.update(); }
-  if (Math.abs(a) + Math.abs(b) > 1e-5) t.update();
+  if (phase.p > .11) { phase.p = 0; const s = Math.sin(m.yaw), c = Math.cos(m.yaw); for (const [k, off] of [[-1, t.off[0]], [1, t.off[1]]]) for (const e of [-1, 1]) { const x = m.x + c * k * t.gauge + s * e * t.hz * .92, z = m.z - s * k * t.gauge + c * e * t.hz * .92; m.ctx.ter.stamp(x, z, m.yaw, hw, .16, off + e * t.hz, .42 + .5 * mud); m.ctx.ter.soil.press(x, z, hw, .004 + .03 * mud); if (mud < .3 && Math.random() < .35) m.ctx.fx.puffs.dust(x, m.ctx.ter.groundAt(x, z) + .1, z, .7, .13); } }
+  if (Math.abs(a) + Math.abs(b) > 1e-5) t.roll();
 }

@@ -1,0 +1,6 @@
+// 從 tools/cpu.mjs 錄的剖析裡找最長的連續忙碌段，列出每段在忙什麼
+import { readFileSync } from 'node:fs'
+const P = JSON.parse(readFileSync('.tmp/cpu/cpu.json', 'utf8')), N = new Map(P.nodes.map((n) => [n.id, n])), par = new Map(); for (const n of P.nodes) for (const c of n.children ?? []) par.set(c, n.id)
+const nm = (n) => n.callFrame.functionName || '(匿名):' + (n.callFrame.lineNumber + 1), root = (id) => { let q = id, l = id; while (par.get(q) !== undefined) { l = q; q = par.get(q) } return l }
+const S = []; let t = 0, cur = null; P.samples.forEach((id, i) => { const d = P.timeDeltas[i] ?? 0; t += d; const r = nm(N.get(root(id))); if (r === '(idle)') { cur = null; return } if (!cur) S.push(cur = { t0: t, ms: 0, inc: {} }); cur.ms += d; const seen = new Set(); for (let q = id; q; q = par.get(q)) { const k = nm(N.get(q)); if (!seen.has(k)) { seen.add(k); cur.inc[k] = (cur.inc[k] ?? 0) + d } } })
+for (const s of S.sort((a, b) => b.ms - a.ms).slice(0, +(process.argv[2] ?? 6))) console.log(`${(s.t0 / 1e6).toFixed(2)}s 忙 ${(s.ms / 1000).toFixed(0)}ms：` + Object.entries(s.inc).sort((a, b) => b[1] - a[1]).filter(([k]) => k !== '(root)').slice(0, 26).map(([k, v]) => k + ' ' + (v / 1000).toFixed(0)).join('、'))

@@ -1,0 +1,22 @@
+// 山谷用的自動駕駛：沿著溪谷飛、貼壁時往右輕推、橋上降落後等人上來再拉高。只碰搖桿
+export const valleyPilot = () => {
+  const g = __game, base = P.think, s0 = g.input.read, s = { up: 0, yaw: 0, fwd: 0, right: 0 }, cl = (v, a = -1, b = 1) => Math.min(b, Math.max(a, v)); let mine = false; g.input.read = () => (mine && g.input.enabled ? s : s0())
+  P.wall = { cap: 0, on: 0, slips: 0, minGap: 99 }
+  P.think = () => {
+    mine = false; const v = g.valley, f = g.fl, W = g.wall; base(); if (!v || g.mode !== 'play') return; const lz = f.pos.z - v.pos.z, inV = Math.abs(f.pos.x - v.pos.x) < 760 && Math.abs(lz) < 790
+    if (W?.cap) { mine = true; s.up = s.yaw = s.fwd = 0; s.right = W.done ? -0.8 : P.pushK ?? 0.5; P.wall.cap++; if (W.on) P.wall.on++; P.wall.minGap = Math.min(P.wall.minGap, W.gap); return }
+    if (/快離開|離開$/.test(g.goalText)) { mine = true; s.up = 1; s.yaw = s.fwd = s.right = 0; return }
+    if (/停穩別動/.test(g.goalText) || (g.landed && /遊覽車/.test(g.goalText))) { mine = true; s.up = -0.3; s.yaw = s.fwd = s.right = 0; return }
+    const at = g.goalAt?.(); if (!at) return
+    if (g.winch.out) { // 吊人：像人一樣先停在正上方，偏太多就先收索，不拖著人甩過去；目標會漂就跟著走
+      const w = g.winch; if (f.fine || w.kind !== 'man' || w.riders.length || !/救人/.test(g.goalText)) return; const o = (P.at0 ??= { x: at.x, z: at.z, vx: 0, vz: 0 }), jump = Math.hypot(at.x - o.x, at.z - o.z) > 2; if (jump) { o.vx = o.vz = 0 } else { o.vx += ((at.x - o.x) * 30 - o.vx) * 0.05; o.vz += ((at.z - o.z) * 30 - o.vz) * 0.05 } o.x = at.x; o.z = at.z
+      const m = (P.mlp ??= { x: 0, z: 0 }); const dx = w.pos.x - f.pos.x, dz = w.pos.z - f.pos.z; m.x += (dx - m.x) * 0.003; m.z += (dz - m.z) * 0.003; /* m＝被風吹偏的平均量；擺動的部分要順著人盪的方向跟一點，才會越盪越小 */ const ex = at.x - f.pos.x - m.x, ez = at.z - f.pos.z - m.z, e = Math.hypot(ex, ez), sp = Math.min(4, e * 0.3) / (e || 1), H = f.heading, tx = o.vx + ex * sp + (dx - m.x) * 0.3, tz = o.vz + ez * sp + (dz - m.z) * 0.3, cx = tx + 0.9 * (tx - f.vel.x), cz = tz + 0.9 * (tz - f.vel.z), vf = cx * Math.sin(H) + cz * Math.cos(H), vr = cx * Math.cos(H) - cz * Math.sin(H)
+      const q = (v) => { const u = Math.abs(v); let a = 0, c = 1; for (let i = 0; i < 16; i++) { const m = (a + c) / 2; if (m * (12 + 42 * m * m) < u) a = m; else c = m } return a }; mine = true; s.yaw = 0; s.fwd = vf > 0 ? cl(q(vf)) : cl(vf / 14); s.right = cl(vr / 14); s.up = Math.abs(at.y + 17 - f.pos.y) < 0.8 ? 0 : cl((at.y + 17 - f.pos.y) * 0.22, -0.7, 1)
+      const me = Math.hypot(at.x - w.pos.x, at.z - w.pos.z); if (!w.onDeck || me > 1.6) g.input.winch = w.pos.y < at.y - 0.6 ? -1 : e > 7 || (w.swing > 0.45 && w.pos.y < at.y + 5) ? (w.pos.y < at.y + 5 ? -1 : 0) : w.pos.y > at.y + (me < 1.8 ? 0.1 : 2.6) ? 1 : 0; return }
+    P.at0 = P.mlp = null; const tz = at.z - v.pos.z, d = Math.hypot(at.x - f.pos.x, at.z - f.pos.z), away = !(Math.abs(at.x - v.pos.x) < 760 && Math.abs(tz) < 790); if (!inV && away) return
+    // 離目標還遠：沿著河道的點飛
+    const near = d < 95 || (W && d < 130); let T, alt; if (!near) { const z = away ? 830 : Math.abs(tz - lz) < 60 ? tz : lz + Math.sign(tz - lz) * 90; T = Math.abs(tz - lz) < 60 && !away ? at : { x: v.pos.x + v.land.river(z), z: v.pos.z + z }; let top = 0; for (let k = 0; k < 9; k++) top = Math.max(top, v.land.h(f.pos.x + (T.x - f.pos.x) * k / 8, f.pos.z + (T.z - f.pos.z) * k / 8)); alt = Math.max(70, top + 34, W ? W.tgt.y + 8 : 0) } else if (W) { const k = d > 40 ? 26 : 9; T = { x: W.tgt.x + W.nx * k, z: W.tgt.z + W.nz * k }; alt = W.tgt.y + 3 } else if (/遊覽車/.test(g.goalText)) { T = at; alt = d > 5 ? at.y + 10 : at.y - 1 } else return
+    mine = true; const dx = T.x - f.pos.x, dz = T.z - f.pos.z, r = Math.hypot(dx, dz), H = f.heading, b = Math.atan2(dx, dz) - H, bb = Math.atan2(Math.sin(b), Math.cos(b)), sp = Math.min(near ? 7 : 30, r * 0.4), ok = near || Math.abs(bb) < 0.7 ? 1 : 0.15, vx = dx / (r || 1) * sp * ok, vz = dz / (r || 1) * sp * ok
+    const k = near ? 0.9 : 0, cx = vx + k * (vx - f.vel.x), cz = vz + k * (vz - f.vel.z); s.yaw = near ? 0 : cl(bb * 1.6); const vf = cx * Math.sin(H) + cz * Math.cos(H), vr = cx * Math.cos(H) - cz * Math.sin(H), q = (w) => (f.fine ? cl(w / 7) : w <= 0 ? cl(w / 14) : (() => { let a = 0, c = 1; for (let i = 0; i < 16; i++) { const m = (a + c) / 2; if (m * (12 + 42 * m * m) < w) a = m; else c = m } return a })()); s.fwd = q(vf); s.right = cl(vr / (f.fine ? 7 : 14)); const ey = alt - f.pos.y; s.up = Math.abs(ey) < 0.8 ? 0 : cl(ey * 0.2, -0.7, 1)
+  }
+}

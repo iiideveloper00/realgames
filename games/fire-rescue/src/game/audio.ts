@@ -50,8 +50,15 @@ export class Sound {
   toot() { for (const t of [0.12, 0.36]) for (const f of [349, 440]) this.tone(f, t > 0.2 ? 0.26 : 0.13, 0.1, 'sawtooth', t, f * 0.99) }
   horn() { for (const f of [233, 294, 370]) this.tone(f, 0.75, 0.2, 'sawtooth', 0, f * 0.985) } brake() { this.burst(2600, 0.5, 0.7, 0.24, 'highpass', 0, 1400) } /** 警報一定要聽得到 */ alarm() { this.must = true; this.tone(1100, 0.16, 0.12, 'square'); this.tone(830, 0.2, 0.12, 'square', 0.18); this.must = false }
   /** 曲目清單剛到：放現在該放的那首，不是開場那首 */ refresh() { if (this.want) this.play(this.want) }
+  private ready = new Map<string, HTMLAudioElement>()
+  prepare(name: string) {
+    if (!this.ac || !this.tracks.has(name) || this.ready.has(name) || this.mus?.name === name) return
+    const el = new Audio(`./music/${name}.m4a`)
+    el.preload = 'auto'; this.ready.set(name, el)
+    el.onerror = () => { if (this.ready.get(name) === el) this.ready.delete(name) }
+  }
   /** 配樂：淡入淡出切換；沒有檔案就安靜 */
-  play(name: string) { this.want = name; if (!this.ac || this.mus?.name === name) return; const ac = this.ac, old = this.mus; this.mus = null; if (old) { old.g.gain.setTargetAtTime(0, ac.currentTime, 0.5); setTimeout(() => { old.el.pause(); old.el.src = '' }, 2200) } if (!name || !this.tracks.has(name)) return; const el = new Audio(`./music/${name}.m4a`); el.loop = true; /* 抓不到就別記著，下次選到同一首再試 */ el.onerror = () => { if (this.mus?.el === el) this.mus = null }; const g = ac.createGain(); g.gain.value = 0; try { ac.createMediaElementSource(el).connect(g).connect(this.music) } catch { return } g.gain.setTargetAtTime(1, ac.currentTime + 0.2, 0.7); /* 停在背景：先記著，回來才放 */ if (!this.held) void el.play().catch(() => {}); this.mus = { name, el, g } }
+  play(name: string) { this.want = name; if (!this.ac || this.mus?.name === name) return; const ac = this.ac, old = this.mus; this.mus = null; if (old) { old.g.gain.setTargetAtTime(0, ac.currentTime, 0.5); setTimeout(() => { old.el.pause(); old.el.src = '' }, 2200) } if (!name || !this.tracks.has(name)) return; const el = this.ready.get(name) ?? new Audio(`./music/${name}.m4a`); this.ready.delete(name); el.loop = true; /* 抓不到就別記著，下次選到同一首再試 */ el.onerror = () => { if (this.mus?.el === el) this.mus = null }; const g = ac.createGain(); g.gain.value = 0; try { ac.createMediaElementSource(el).connect(g).connect(this.music) } catch { return } g.gain.setTargetAtTime(1, ac.currentTime + 0.2, 0.7); /* 停在背景：先記著，回來才放 */ if (!this.held) void el.play().catch(() => {}); this.mus = { name, el, g } }
   say(key: string) { if (!this.ac || !this.voices.has(key)) return 0; this.vEl?.pause(); const el = (this.vEl = new Audio(`./voice/${key}.m4a`)); try { this.ac.createMediaElementSource(el).connect(this.voice) } catch { return 0 } if (!this.held) void el.play().catch(() => {}); return 1 }
   pause(p: boolean) { this.held = p; if (!this.ac) return; if (p) { this.mus?.el.pause(); this.vEl?.pause(); void this.ac.suspend() } else { void this.ac.resume().catch(() => {}); void this.mus?.el.play().catch(() => {}); /* 講到一半被叫停的那句，接著講完 */ const v = this.vEl; if (v && v.paused && !v.ended) void v.play().catch(() => {}) } }
 }

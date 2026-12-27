@@ -7,7 +7,7 @@ import { pic, thumbOf } from './hub.ts'
 import { MISSIONS } from '../missions.ts'
 const ic = (k: string) => `<span class="ic">${I[k]}</span>`, ring = (v: number) => `<svg class="rg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#7fd6a0" stroke-width="8" pathLength="100" stroke-dasharray="${v} 100"/></svg>`
 const pin = (c: string, i: string, x: number) => `<div class="pin ${c}" style="--k:1.15;transform:translate(${x}px,150px)"><b>${I[i]}${/go|dot/.test(c) ? '' : lifeRing(c === 'hot' ? 0.2 : 0.6)}</b><i style="transform:rotate(1rad)"></i></div>`
-const WORDS = '救出阿嬤橘貓平安滅了蓋住沒氣拉車鬆手先開縫快出去退後別沖水屋頂地板要塌！0123456789／：'
+const WORDS = '救出阿嬤橘貓平安滅了蓋住沒氣拉車鬆手兩戶受困走廊起火先開縫快出去退後別沖水屋頂地板將塌復燃水量拿鉤子搬幫浦按住閘門熱像放下開風機扣上破門破窗救人收隊✓½！0123456789／：'
 export class HudWarm {
   private box: HTMLElement; private hud: HTMLElement; private q: (() => void)[]; private n = 0; private end = 3; done = false
   constructor(real: HTMLElement) {

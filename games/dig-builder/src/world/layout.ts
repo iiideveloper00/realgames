@@ -1,3 +1,4 @@
+import { fillPort, portHeight, portSurface } from './portland';
 import { clamp, fbm, lerp, noise2, smooth } from '../core/util';
 import type { Soil } from './soil';
 import { fillHill, hillHeight, hillSurface } from './hill';
@@ -36,6 +37,7 @@ const gapProfile = (z: number) => (z < 5 ? lerp(.02, .12, clamp((z + 4) / 6)) : 
 
 /** 各任務的初始地形。1 挖地基 2 整路 3 吊梁 4 颱風 5 通車；6 開挖山坡 7 打樁 8 吊房子 9 豪雨 10 交屋 */
 export function baseHeight(x: number, z: number, m: number) {
+  if (m >= 21) return portHeight(x, z, m);
   if (m >= 11) return townHeight(x, z);
   if (m >= 6) return hillHeight(x, z, m);
   const zz = z - riverShift(x), ax = Math.abs(x);
@@ -71,6 +73,7 @@ export function baseHeight(x: number, z: number, m: number) {
 }
 
 export function fillSoil(s: Soil, m: number) {
+  if (m >= 21) return fillPort(s, m);
   if (m >= 11) return fillTown(s);
   if (m >= 6) return fillHill(s, m);
   s.l.fill(0); s.hard.fill(0); s.pipe.fill(NaN);
@@ -86,6 +89,7 @@ export function fillSoil(s: Soil, m: number) {
 }
 /** 表面種類：草 0..1、碎石 0..1 */
 export function surface(x: number, z: number, m: number): [number, number] {
+  if (m >= 21) return portSurface(x, z, m);
   if (m >= 11) return townSurface(x, z);
   if (m >= 6) return hillSurface(x, z, m);
   const zz = z - riverShift(x), n = fbm(x * .22 + 5, z * .22, 4), n2 = noise2(x * .9, z * .9); let grass = smooth(.36, .52, n + .06 + (n2 - .5) * .12), grav = 0;

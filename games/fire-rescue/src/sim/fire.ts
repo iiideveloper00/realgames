@@ -7,10 +7,11 @@ const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max
 const cl = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x)
 let seed = 7
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
+const NO_EVENTS: readonly FireEvent[] = Object.freeze([])
 export class FireSim {
   L: Level; z: Zone[]; burn: Float32Array; heat: Float32Array; wet: Float32Array; char: Float32Array; hole: Float32Array; integ: Float32Array; steamC: Float32Array
   light: Float32Array; sC: Float32Array; cf: Float32Array; private tmp: Float32Array; private o4: Int32Array; private o8: Int32Array
-  t = 0; acc = 0; ev: FireEvent[] = []; growth: number; waterUsed = 0; list: number[] = []
+  t = 0; acc = 0; ev: FireEvent[] = []; wideStream = false; growth: number; waterUsed = 0; list: number[] = []
   ambient = 22; wind = 0; gasOn = true; peak = 1
   constructor(L: Level) {
     this.L = L; const n = L.n, X = L.nx; this.o4 = new Int32Array([1, -1, X, -X]); this.o8 = new Int32Array([1, -1, X, -X, X + 1, X - 1, 1 - X, -X - 1]); this.growth = L.def.growth ?? 1; seed = 7
@@ -135,6 +136,12 @@ export class FireSim {
     for (let it = 0; it < 2; it++) {
       for (let i = nx + 1; i < n - nx - 1; i++) {
         if (solid[i]) { tmp[i] = 0; continue }
+        // 四周全空時，直接照原順序加總，不用逐一查牆和門的開度。
+        if (!(solid[i+1] || solid[i-1] || solid[i+nx] || solid[i-nx]) &&
+            door[i+1] < 0 && door[i-1] < 0 && door[i+nx] < 0 && door[i-nx] < 0) {
+          tmp[i] = burn[i] * 0.24 * (0.4 + FUELS[L.mat[i]].hrr / 26) + (light[i+1] + light[i-1] + light[i+nx] + light[i-nx]) / 4 * 0.965
+          continue
+        }
         let s = 0, c = 0
         for (let q = 0; q < 4; q++) { const o = O[q], j = i + o; if (solid[j]) continue; if (door[j] >= 0 && L.doors[door[j]].open01 < 0.3) continue; s += light[j]; c++ }
         tmp[i] = burn[i] * 0.24 * (0.4 + FUELS[L.mat[i]].hrr / 26) + (c ? s / Math.max(c, 3.4) * 0.965 : 0)
@@ -173,9 +180,10 @@ export class FireSim {
       const hot = Math.max(Ta && Ta.s > 0.6 ? Ta.T : 20, Tb && Tb.s > 0.6 ? Tb.T : 20)
       d.temp += (hot * (d.open01 > 0.5 ? 0.35 : 0.55) - d.temp) * dt * 0.03
       // 爆燃：缺氧、高溫、充滿未燃氣的房間突然得到空氣
-      for (const [me, ot] of [[d.a, d.b], [d.b, d.a]] as const) {
-        if (me < 0) continue; const z = this.z[me], oz = ot >= 0 ? this.z[ot].o2 : 1
-        if (d.open01 > 0.45 && prev <= 0.45 && d.armed <= 0 && this.backdraftRisk(me) > 0.5 && oz > 0.6) { d.armed = 1.7; this.ev.push({ t: 'charge', door: d.idx, room: me }) }
+      if (d.open01 > 0.45 && prev <= 0.45 && d.armed <= 0) for (let side = 0; side < 2; side++) {
+        const me = side ? d.b : d.a, ot = side ? d.a : d.b
+        if (me < 0) continue; const oz = ot >= 0 ? this.z[ot].o2 : 1
+        if (oz > 0.6 && this.backdraftRisk(me) > 0.5) { d.armed = 1.7; this.ev.push({ t: 'charge', door: d.idx, room: me }); break }
       }
       if (d.armed > 0) { d.armed -= dt; if (d.armed <= 0) this.backdraft(d.idx) }
       if (d.kind === 'wood' && d.state !== 'broken' && d.open01 < 0.3) {
@@ -210,7 +218,7 @@ export class FireSim {
   }
   /** 水打到表面 */
   splash(x: number, y: number, zz: number, lit: number, fog: boolean) {
-    const { L } = this, rad = fog ? 2 : 1, c = L.idx(x, zz); if (c < 0) return 0
+    const { L } = this, rad = fog ? 2 : this.wideStream ? 3 : 1, c = L.idx(x, zz); if (c < 0) return 0
     let steam = 0; const cx = c % L.nx, cz = (c / L.nx) | 0, w0 = lit / (fog ? 9 : 4)
     for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) {
       if (cx + i < 0 || cx + i >= L.nx || cz + j < 0 || cz + j >= L.nz) continue
@@ -244,5 +252,5 @@ export class FireSim {
   smokeAt(x: number, y: number, zz: number) { const r = this.L.roomAt(x, zz); if (r < 0) return 0; const z = this.z[r]; return sm(z.H - z.s - 0.3, z.H - z.s + 0.3, y) * cl(z.dens) }
   totalBurn() { let s = 0; for (const i of this.list) if (this.burn[i] > 0.06) s += this.burn[i]; return s }
   roomBurn(r: number) { return this.z[r].burning }
-  drain() { const e = this.ev; this.ev = []; return e }
+  drain() { const e = this.ev; if (!e.length) return NO_EVENTS; this.ev = []; return e }
 }

@@ -29,12 +29,12 @@ export class Animal {
   }
   update(dt: number, ground: Ground, cam: THREE.Camera, frustum: THREE.Frustum, shadowR = 45) {
     this.rig.update(dt, ground); const u = this.fur.u; u.uNear.value = this.fade; u.uAmt.value.w = this.hero ? 1 : this.lit; if (this.hero || this.lit) u.uSnow.value = Math.min(u.uSnow.value, this.rig.want.lie > .5 ? .85 : .42)   // 身上的雪別多到和雪地分不開（趴在雪裡的除外）
-    const d = cam.position.distanceTo(this.rig.pos) / Math.max(.5, this.sp.height * this.rig.scale / .8); const near = d < (this.hero ? FUR_Q.dist[0] : 1.7) ? 0 : d < FUR_Q.dist[1] ? 1 : 2
+    const distance = cam.position.distanceTo(this.rig.pos), d = distance / Math.max(.5, this.sp.height * this.rig.scale / .8); const near = d < (this.hero ? FUR_Q.dist[0] : 1.7) ? 0 : d < FUR_Q.dist[1] ? 1 : 2
     const vis = this.visible && this.fade > .02 && frustum.intersectsSphere(SPH.set(C.copy(this.rig.pos).setY(this.rig.pos.y + this.sp.height * .5), this.radius))
     if (near !== this.lod) this.lod = near
     for (let i = 0; i < 3; i++) this.lods[i].visible = vis && i === near; this.caster.visible = this.visible && d < shadowR; this.shown = vis
-    const soft = vis && (this.fade < .985 || cam.position.distanceTo(this.rig.pos) < 1.4 + this.radius); if (soft !== this.soft) { this.soft = soft; for (const m of this.lods) { m.material = soft ? this.fur.soft() : this.fur.mat; m.renderOrder = soft ? 60 : -10 } }   // 半透明的要等地形、樹、天空都畫完才畫
-    if (!vis) return; const D = Math.max(.7, cam.position.distanceTo(this.rig.pos)), h = this.sp.height * this.rig.scale, px = this.sp.fur * this.rig.scale * FUR_Q.pxm / D; const max = FUR_Q.shells[near] * (this.thin ? .5 : 1)
+    const soft = vis && (this.fade < .985 || distance < 1.4 + this.radius); if (soft !== this.soft) { this.soft = soft; for (const m of this.lods) { m.material = soft ? this.fur.soft() : this.fur.mat; m.renderOrder = soft ? 60 : -10 } }   // 半透明的要等地形、樹、天空都畫完才畫
+    if (!vis) return; const D = Math.max(.7, distance), h = this.sp.height * this.rig.scale, px = this.sp.fur * this.rig.scale * FUR_Q.pxm / D; const max = FUR_Q.shells[near] * (this.thin ? .5 : 1)
     this.want = Math.max(this.hero || px > 5 ? 3 : 1, Math.min(max, px / 1.5)); this.tris = this.sp.lods[near].tris; const v = D * FUR_Q.tanH * 2; this.cover = Math.min(1, h * 1.1 / v) * Math.min(1, h * 1.5 / (v * FUR_Q.asp)) * .62
   }
   /** 換殼層數；差不到 0.7 層就不動，避免來回跳。遠到毛不到兩個像素長就只剩一層實心的 */

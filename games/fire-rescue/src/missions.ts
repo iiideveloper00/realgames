@@ -1,11 +1,11 @@
 // 三個任務的平面圖、受困者與劇本參數。座標單位公尺；x 向東、z 向南。
 import type { LevelDef, PropDef } from './sim/level.ts'
 import { M6, M7, M8 } from './outskirts.ts'
-export interface MissionDef { /** 從車庫開出去兜風：哪一台 */ joy?: 'pump' | 'ladder' | 'rescue'; /** 雲梯救援：高樓外牆 */ tower?: { seed: number }; /** 車禍救援 */ crash?: { seed: number; hard?: boolean }; weather?: 'clear' | 'rain' | 'storm' | 'wind'; /** 趕赴路段 */ drive?: { seed: number; len: number; rain: number; dense: number }; id: string; no: string; title: string; place: string; radio: string; level: LevelDef; need: number; par: number; reward: number; street: 'home' | 'stair' | 'yard' | 'station' | 'park' | 'inn' | 'tunnel'; hose: number; /** 還要把火滅掉 */ fire?: boolean; /** 救出 after 人後全員撤離倒數 */ evac?: { after: number; sec: number; who: string } }
+export interface MissionDef { /** 從車庫開出去兜風：哪一台 */ joy?: 'pump' | 'ladder' | 'rescue'; /** 雲梯救援：高樓外牆 */ tower?: { seed: number }; /** 車禍救援 */ crash?: { seed: number; hard?: boolean }; weather?: 'clear' | 'rain' | 'storm' | 'wind'; /** 趕赴路段 */ drive?: { seed: number; len: number; rain: number; dense: number }; id: string; no: string; title: string; place: string; radio: string; level: LevelDef; need: number; par: number; reward: number; street: 'home' | 'stair' | 'yard' | 'station' | 'park' | 'inn' | 'tunnel'; hose: number; /** 還要把火滅掉 */ fire?: boolean; /** 救出 after 人後全員撤離倒數 */ evac?: { after: number; sec: number; who: string; flare?: LevelDef['ignite'] } }
 const P = (t: string, x: number, z: number, r = 0, o: Partial<PropDef> = {}): PropDef => ({ t, x, z, r, ...o })
 export const M1: MissionDef = {
   id: 'kitchen', no: '一', title: '廚房火警', place: '老街 27 號・一樓住家', street: 'home',
-  radio: '阿嬤還在裡面！', need: 1, par: 160, reward: 3, hose: 31, fire: true,
+  radio: '阿嬤受困', need: 1, par: 160, reward: 3, hose: 31, fire: true,
  
   level: {
     id: 'kitchen', w: 16, d: 28, h: 2.8, growth: 0.85, prerun: 34,
@@ -35,7 +35,7 @@ export const M1: MissionDef = {
 }
 export const M2: MissionDef = {
   drive: { seed: 11, len: 640, rain: 0, dense: 0.8 }, id: 'apartment', no: '二', title: '公寓濃煙', place: '安和社區・三樓', street: 'stair',
-  radio: '三樓，還有三個人！', need: 3, par: 270, reward: 4, hose: 29,
+  radio: '3樓・3人', need: 3, par: 270, reward: 4, hose: 29,
  
   level: {
     id: 'apartment', w: 26, d: 16, h: 2.7, growth: 0.5, prerun: 60,
@@ -74,7 +74,7 @@ export const M2: MissionDef = {
 }
 export const M3: MissionDef = {
   weather: 'rain', drive: { seed: 29, len: 780, rain: 0.75, dense: 1.05 }, id: 'warehouse', no: '三', title: '倉庫爆燃', place: '港東倉儲・三號倉', street: 'yard',
-  radio: '悶燒很久了，小心門！', need: 3, par: 330, reward: 6, hose: 52, evac: { after: 2, sec: 80, who: 'w3' },
+  radio: '小心爆燃！', need: 3, par: 330, reward: 6, hose: 52, evac: { after: 2, sec: 80, who: 'w3' },
  
   level: {
     id: 'warehouse', w: 35, d: 31, h: 6, growth: 0.62, prerun: 45,
@@ -111,6 +111,17 @@ export const M3: MissionDef = {
 /** 任務四：雲梯。場景由 seed 產生，level 只是佔位 */
 export const M4: MissionDef & { tower: { seed: number }; drive: NonNullable<MissionDef['drive']> } = { id: 'tower', no: '四', title: '雲梯救援', place: '河堤大樓・九層', radio: '窗口有人！', level: M1.level, need: 6, par: 135, reward: 3, street: 'home', hose: 0, tower: { seed: 7 }, drive: { seed: 41, len: 700, rain: 0, dense: 1 } }
 /** 任務五：車禍。場景由 seed 產生 */
-export const M5: MissionDef & { crash: { seed: number }; drive: NonNullable<MissionDef['drive']> } = { id: 'crash', no: '五', title: '車禍救援', place: '中山路', radio: '有人卡在車裡！', level: M1.level, need: 3, par: 100, reward: 3, street: 'home', hose: 0, crash: { seed: 7 }, drive: { seed: 77, len: 700, rain: 0, dense: 1.1 } }
+export const M5: MissionDef & { crash: { seed: number }; drive: NonNullable<MissionDef['drive']> } = { id: 'crash', no: '五', title: '車禍救援', place: '中山路', radio: '車內受困', level: M1.level, need: 3, par: 100, reward: 3, street: 'home', hose: 0, crash: { seed: 7 }, drive: { seed: 77, len: 700, rain: 0, dense: 1.1 } }
 export { M6, M7, M8 }
-export const MISSIONS: MissionDef[] = [M1, M2, M3, M4, M5, M6, M7, M8]
+// 回到公寓。第一人抵達樓梯間才引燃走廊另一端，第二趟要在倒數內穿過危樓。
+export const M9: MissionDef = {
+  id: 'relay', no: '九', title: '雙戶急援', place: '安和社區・五樓', street: 'stair',
+  radio: '兩戶受困', need: 2, par: 240, reward: 6, hose: 29,
+  evac: { after: 1, sec: 120, who: 'kid', flare: [{ x: 12, z: 8.25, r: 0.35, burn: 0.88 }] },
+  level: {
+    ...M2.level, victims: [M2.level.victims[0], M2.level.victims[2]],
+    props: [...M2.level.props.filter(p => p.t !== 'bike'), P('boxes2', 12, 8.25)],
+    ignite: M2.level.ignite.slice(0, 2),
+  },
+}
+export const MISSIONS: MissionDef[] = [M1, M2, M3, M4, M5, M6, M7, M8, M9]

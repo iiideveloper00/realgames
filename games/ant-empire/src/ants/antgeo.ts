@@ -4,6 +4,8 @@ import { loft, blob, ball, pipe, hairs, join, mirror, rgb, type Col } from './pa
 
 export type PartName = 'thorax' | 'head' | 'gaster' | 'mand' | 'scape' | 'funi' | 'femur' | 'tibia' | 'tarsus'
 export const PARTS: PartName[] = ['thorax', 'head', 'gaster', 'mand', 'scape', 'funi', 'femur', 'tibia', 'tarsus']
+/** 每種零件有幾個 */
+export const COUNT: Record<PartName, number> = { thorax: 1, head: 1, gaster: 1, mand: 2, scape: 2, funi: 2, femur: 6, tibia: 6, tarsus: 6 }
 export const HIPS: [number, number][] = [[0.46, 0.7], [0.46, 0.08], [0.44, -0.52]]
 export const NECK = V(0, 0.12, 1.0), WAIST = V(0, -0.02, -1.5), SOCKET = V(0.21, 0.28, 1.12), JAW = V(0.27, -0.14, 1.32)
 

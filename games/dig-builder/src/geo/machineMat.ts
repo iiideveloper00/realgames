@@ -14,7 +14,7 @@ export class PaintPlugin extends MaterialPluginBase {
   getSamplers(s: string[]) { s.push('tGr'); }
   getAttributes(a: string[]) { a.push('mrw'); }
   getUniforms() { return { ubo: [{ name: 'pp0', size: 4, type: 'vec4' }] }; }
-  bindForSubMesh(u: any) { u.updateFloat4('pp0', this.dirt, world.wet, this.mudY, 0); u.setTexture('tGr', this.noise); }
+  bindForSubMesh(u: any) { /* 取整：看不出差別，但不會每格都重送整份材質參數 */ u.updateFloat4('pp0', this.dirt, Math.round(world.wet * 64) / 64, Math.round(this.mudY * 40) / 40, 0); u.setTexture('tGr', this.noise); }
   getCustomCode(t: string): any {
     if (t === 'vertex') return { CUSTOM_VERTEX_DEFINITIONS: 'attribute vec4 mrw; varying vec4 vMr; varying vec3 vLp; varying vec3 vLn;', CUSTOM_VERTEX_MAIN_END: 'vMr=mrw; vLp=position; vLn=normal;' };
     return {

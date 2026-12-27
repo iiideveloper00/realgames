@@ -7,10 +7,10 @@ if [ -z "$BASE" ] && [ -s .tmp/swap ]; then printf '%s\n' "$@" >> .tmp/displaced
 # .tmp/extra 一行一件：搭下一個輪到的名額一起跑，不必另外排隊
 if [ -z "$BASE" ] && [ -s .tmp/extra ]; then mv .tmp/extra .tmp/extra_ran; mapfile -t J < .tmp/extra_ran; set -- "$@" "${J[@]}"; fi
 if [ -n "$BASE" ]; then export DIST="$BASE"; echo "用既有版本 $DIST"
-else R=.; [ -d .tmp/wip/src ] && R=.tmp/wip; export DIST=".tmp/dist_$(date +%H%M%S)_$$"; for n in 1 2 3 4 5 6; do npx vite build $R --outDir "$PWD/$DIST" --emptyOutDir 2>&1 | grep -iE "error|built"; [ -f "$DIST/index.html" ] && break; sleep 4; done # 兩批同時開工時 Vite 只准一個建置，等一下再試
+else R=.; [ -d .tmp/wip/src ] && R=${TREE:-.tmp/wip}; export DIST=".tmp/dist_$(date +%H%M%S)_$$"; for n in 1 2 3 4 5 6; do npx vite build $R --outDir "$PWD/$DIST" --emptyOutDir 2>&1 | grep -iE "error|built"; [ -f "$DIST/index.html" ] && break; sleep 4; done # 兩批同時開工時 Vite 只准一個建置，等一下再試
   [ -f "$DIST/index.html" ] || { echo "ERR 建置失敗，後面都不跑"; exit 1; }; fi
 for j in "$@"; do
   if [ "$j" = build ]; then npx tsc --noEmit -p ${R:-.} | head -5; continue; fi
   if [ "$j" = prof ]; then export DIST="${DIST}_full"; npx vite build ${R:-.} --minify false --outDir "$PWD/$DIST" --emptyOutDir 2>&1 | grep -iE "error|built"; continue; fi
-  f=".tmp/b_$(echo "$j" | tr -c 'A-Za-z0-9\n' '_').txt"; env ${j% *} timeout 150 node tools/shot.mjs "tools/${j##* }.mjs" > "$f" 2>&1; echo "== $j"; grep -v "404 /favicon\|^ready" "$f" | cut -c1-${CUT:-1500}
+  f=".tmp/b_$(echo "$j" | tr -c 'A-Za-z0-9\n' '_').txt"; env ${j% *} timeout ${TMO:-150} node tools/shot.mjs "tools/${j##* }.mjs" > "$f" 2>&1; echo "== $j"; grep -v "404 /favicon\|^ready" "$f" | cut -c1-${CUT:-1500}
 done
