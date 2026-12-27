@@ -50,7 +50,8 @@ export class Fx {
   /** 水刀：細長的一束氣泡 */
   jet(p: THREE.Vector3, d: THREE.Vector3, l: number) { for (let i = 0; i < 5; i++) { const k = Math.random() * l * .5, v = 11 + Math.random() * 5; this.bub.emit(p.x + d.x * k + R() * .04, p.y + d.y * k + R() * .04, p.z + d.z * k + R() * .04, d.x * v + R() * .7, d.y * v + R() * .7, d.z * v + R() * .7, .05 + Math.random() * .05, .16 + l * .035, .9) } }
   clear() { this.bub.life.fill(0); this.puff.life.fill(0); this.bub.live = this.puff.live = true; this.update(0, 1) }
-  update(dt: number, px: number) { for (const k of [this.bub, this.puff]) { (k.pts.material as THREE.ShaderMaterial).uniforms.uPx.value = px; k.update(dt) } }
+  update(dt: number, px: number) { this.advance(this.bub, dt, px); this.advance(this.puff, dt, px) }
+  private advance(k: Pool, dt: number, px: number) { (k.pts.material as THREE.ShaderMaterial).uniforms.uPx.value = px; k.update(dt) }
 }
 
 /** 鏡頭切過水面的那一瞬間：起伏的水線、浪花，和鏡頭上往下滑的水珠。直接畫在畫面上，不靠後製，最低畫質也有；平常不畫 */

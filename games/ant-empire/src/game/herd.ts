@@ -12,7 +12,7 @@ import { FOOD, foodKit } from './foodgeo'
 import type { Ant } from './colony'
 import type { Game } from './game'
 
-export interface Aphid { p: THREE.Vector3; n: THREE.Vector3; f: THREE.Vector3; pad: number; slot: number; ant: Ant | null; hero: boolean; milk: number; pop: number; hop: number; from: THREE.Vector3; to: THREE.Vector3; t: number; size: number; gone: number; fear: number }
+export interface Aphid { p: THREE.Vector3; n: THREE.Vector3; f: THREE.Vector3; pad: number; source?: number; slot: number; ant: Ant | null; hero: boolean; milk: number; pop: number; hop: number; from: THREE.Vector3; to: THREE.Vector3; t: number; size: number; gone: number; fear: number }
 export const CAP = 14
 const SLOTS: [number, number][] = [[0.34, 0.42], [0.5, -0.4], [0.66, 0.36], [0.42, -0.05], [0.58, 0.62], [0.28, -0.4], [0.72, -0.3], [0.5, 0.2], [0.62, -0.68], [0.36, 0.8], [0.44, -0.75], [0.78, 0.12], [0.24, 0.1], [0.55, -0.12]]
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _x = V(), _s = V(), _a = V(), _b = V(), _c = new THREE.Color(), _bas = new THREE.Matrix4()
@@ -38,15 +38,18 @@ export class Herd {
   /** 在第 k 片葉子上放 n 隻 */
   put(k: number, n: number, slot?: number) { for (let i = 0; i < n && this.list.length < CAP; i++) { const a: Aphid = { p: V(), n: V(0, 1, 0), f: V(), pad: k, slot: slot ?? this.slot(k), ant: null, hero: false, milk: 0.55 + this.r() * 0.6, pop: 0, hop: 1, from: V(), to: V(), t: this.r() * 9, size: 0.92 + this.r() * 0.3, gone: 0, fear: 0 }; this.spot(k, a.slot, a.p, a.n); const q = this.r() * 6.28; a.f.set(Math.cos(q), 0, Math.sin(q)); tangent(a.f, a.n); this.list.push(a) } }
   // 同一片葉上每隻各佔一格。先還原固定位置，再替搬運中的蚜蟲找空位。
-  positions() { return this.list.filter(a => !a.gone).map(({pad, slot, milk}) => ({pad, slot, milk})) }
+  positions() { return this.list.filter(a => !a.gone).map(({pad, source, slot, milk}) => ({pad: pad < 0 ? source ?? 0 : pad, slot, milk})) }
   restore(positions: ReturnType<Herd['positions']>) {
     for (const a of positions) if (a.pad >= 0) {
       this.put(a.pad, 1, a.slot)
       this.list[this.list.length - 1].milk = a.milk
     }
-    for (const a of positions) if (a.pad < 0) this.put(0, 1)
+    for (const a of positions) if (a.pad < 0) {
+      this.put(0, 1)
+      this.list[this.list.length - 1].milk = a.milk
+    }
   }
-  private slot(k: number) { for (let i = 0; i < SLOTS.length; i++) if (!this.list.some((a) => a.pad === k && a.slot === i && !a.gone)) return i; return Math.floor(this.r() * SLOTS.length) }
+  private slot(k: number) { for (let i = 0; i < SLOTS.length; i++) if (!this.list.some((a) => (a.pad < 0 ? a.source : a.pad) === k && a.slot === i && !a.gone)) return i; return Math.floor(this.r() * SLOTS.length) }
   /** 葉面上的位置與朝上的方向 */
   spot(k: number, i: number, out: THREE.Vector3, n: THREE.Vector3) { const l = pads[k].leaf, [t, u] = SLOTS[i % SLOTS.length], j = t * (l.pts.length - 1), a = Math.floor(j), w = j - a; out.copy(l.pts[a]).lerp(l.pts[Math.min(a + 1, l.pts.length - 1)], w); const o = u * leafW(t) * l.hw * 0.74; out.addScaledVector(l.side[a], o); out.y += Math.abs(o) * Math.sin(l.tilt) + 2; settle(out, 0.05, SOLID, n, 6); return out }
   get alive() { let n = 0; for (const a of this.list) if (!a.gone) n++; return n }
@@ -60,17 +63,21 @@ export class Herd {
   move(r = 11) { const p = this.g.player; return p.carry || p.grip || this.carrying ? null : this.near(p.b.c, r, (a) => this.stale(a)) }
   /** 該搬走的 */ private stale(a: Aphid) { return a.pad < 0 || (this.goal >= 0 ? a.pad !== this.goal : this.wilt[a.pad] > 0.62) }
   /** 可以放在這一片嗎 */ fits(k: number) { return this.goal >= 0 ? k === this.goal : this.wilt[k] < 0.6 }
+  dropPad() {
+    const k = this.under(this.g.player.b.c, 4)
+    return k >= 0 && this.fits(k) ? k : -1
+  }
   at(k: number) { return pads[k].c }
   /** 按下大按鈕：叼起來搬家（撫摸走 stroke，看按住多久） */
   press() {
-    const g = this.g, p = g.player; if (this.carrying) { const k = this.under(p.b.c, 4); if (k >= 0 && this.fits(k)) { this.release(k); g.coach.learn('move'); return true } if (!g.coach.knows('stick')) { g.coach.miss(); return true } g.dashTo(pads[this.fresh()].c, 6); return true }
+    const g = this.g, p = g.player; if (this.carrying) { const k = this.dropPad(); if (k >= 0) { this.release(k); g.coach.learn('move'); return true } if (!g.coach.knows('stick')) { g.coach.miss(); return true } g.dashTo(pads[this.fresh()].c, 6); return true }
     if (this.ripe()) { if (!g.input.hold && !g.input.helpHold) g.coach.miss(); return true } const a = this.move(); if (!a) return false
-    a.hero = true; a.pad = -1; a.hop = 1; a.pop = 1; this.carrying = p.load = true; g.audio.play('grab'); g.buzz(14); g.seen('aphid'); this.call(); return true
+    a.hero = true; if (a.pad >= 0) a.source = a.pad; a.pad = -1; a.hop = 1; a.pop = 1; this.carrying = p.load = true; g.audio.play('grab'); g.buzz(14); g.seen('aphid'); this.call(); return true
   }
   /** 跟著的同伴一隻叼一隻 */
   private call() { const g = this.g, L = g.colony.ants.filter((a) => a.side === 0 && a.st === 'follow' && !a.item && !this.list.some((x) => x.ant === a)); for (const x of this.list) { if (!L.length) break; if (x.gone || x.ant || x.hero || x.hop < 1 || !this.stale(x)) continue; let k = 0; L.forEach((a, i) => { if (a.b.c.distanceToSquared(x.p) < L[k].b.c.distanceToSquared(x.p)) k = i }); const a = L.splice(k, 1)[0]; if (a.b.c.distanceTo(x.p) > 90) continue; x.ant = a; a.st = 'tend'; a.t = 0 } }
   /** 走去叼蚜蟲（狀態 tend 的同伴由這裡帶） */
-  tend(a: Ant, dt: number) { let x: Aphid | undefined; for (const q of this.list) if (q.ant === a) { x = q; break } if (!x || x.gone || a.t > 9) { if (x) x.ant = null; a.st = 'follow'; a.t = 0; return } if (this.g.colony.steer(a, x.p.x, x.p.z, a.speed * 1.4, dt) < 4.2) { x.pad = -1; x.pop = 1; a.st = 'follow'; a.t = 0; this.g.audio.play('grab', 0.25) } }
+  tend(a: Ant, dt: number) { let x: Aphid | undefined; for (const q of this.list) if (q.ant === a) { x = q; break } if (!x || x.gone || a.t > 9) { if (x) x.ant = null; a.st = 'follow'; a.t = 0; return } if (this.g.colony.steer(a, x.p.x, x.p.z, a.speed * 1.4, dt) < 4.2) { if (x.pad >= 0) x.source = x.pad; x.pad = -1; x.pop = 1; a.st = 'follow'; a.t = 0; this.g.audio.play('grab', 0.25) } }
   /** 放到第 k 片葉子上；其他叼著的走近了自己放 */
   private release(k: number) { const a = this.list.find((x) => x.hero); if (a) { a.hero = false; this.hopTo(a, k) } this.carrying = this.g.player.load = false; this.g.audio.play('deliver', 0.7); this.g.buzz(14) }
   private hopTo(a: Aphid, k: number) { a.slot = this.slot(k); a.pad = k; a.from.copy(a.p); this.spot(k, a.slot, a.to, _a); a.hop = 0; a.ant = null; a.milk = Math.max(a.milk, 0.5) }
@@ -98,10 +105,15 @@ export class Herd {
   eat(a: Aphid) { a.gone = 0.01; if (a.ant) a.ant = null; if (this.cur === a) this.cur = null }
   scare(p: THREE.Vector3, r: number) { for (const a of this.list) if (!a.gone && a.p.distanceTo(p) < r) a.fear = 1 }
   /** 哪一片最適合搬過去 */
-  fresh() { if (this.goal >= 0) return this.goal; let b = 0; const c = this.g.player.b.c; let bd = 1e9; for (let k = 0; k < pads.length; k++) { const d = this.wilt[k] * 900 + hyp(pads[k].c.x - c.x, pads[k].c.z - c.z) * 0.4 + (this.on(k) ? 60 : 0); if (d < bd) { bd = d; b = k } } return b }
+  fresh() { const here = this.carrying ? this.dropPad() : -1; if (here >= 0) return here; if (this.goal >= 0) return this.goal; let b = 0; const c = this.g.player.b.c; let bd = 1e9; for (let k = 0; k < pads.length; k++) { const d = (this.fits(k) ? 0 : 1e4) + this.wilt[k] * 900 + hyp(pads[k].c.x - c.x, pads[k].c.z - c.z) * 0.4 + (this.on(k) ? 60 : 0); if (d < bd) { bd = d; b = k } } return b }
   update(dt: number, hold: boolean) {
     if (!this.ready || !pads.length) return; const g = this.g, p = g.player.b; this.stroke(dt, hold)
     if (this.chain.length && (this.chainT -= dt) <= 0) { this.chainT = 0.16; const a = this.chain.shift()!; a.milk = 0; a.pop = 1; this.give(a, 1); g.audio.play('drop', 0.5, 1.2) }
+    // 每日與自由牧場可能三葉都還有蚜蟲，沒有空葉能自行恢復。
+    // 全部枯黃時讓最不乾的一片恢復，仍要玩家自己搬過去放下。
+    if (this.carrying && this.goal < 0 && this.wilt.every(w => w >= .6)) {
+      this.wilt[this.wilt.indexOf(Math.min(...this.wilt))] = .45
+    }
     if (this.carrying && g.player.dead) this.drop_(); if (this.carrying && (this.pickT -= dt) < 0) { this.pickT = 0.8; if (this.under(p.c, -6) < 0 || !this.fits(Math.max(0, this.under(p.c, -6)))) this.call() } // 路上掉隊的再叼起來
     for (let k = 0; k < pads.length; k++) { const n = this.on(k); this.wilt[k] = clamp(this.wilt[k] + (n ? (n * dt * this.thirst) / 1700 : -dt / 170), 0, 1); const u = U.uPad.value[k] as THREE.Vector4; u.set(pads[k].c.x, pads[k].c.z, pads[k].r + 8, lerp(u.w, this.wilt[k], damp(1.5, dt))) }
     let n = 0, d = 0; const T = g.engine.time

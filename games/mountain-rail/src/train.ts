@@ -16,11 +16,25 @@ export function* sliced(kind: 'steam') { if (cache.has(kind)) return; const c = 
 export class Train {
   g = new THREE.Group(); cars: Vehicle[] = []; off: number[] = []; wh = new Wheels(); dist = 0; drv = 0
   constructor() { this.g.add(this.wh.big, this.wh.small) }
-  setup(kinds: CarKind[]) { for (const c of this.cars) this.g.remove(c.g); this.cars = kinds.map(car); this.off = []; let o = 0; this.cars.forEach((c, i) => { if (i) o += (this.cars[i - 1].len + c.len) / 2 + .1; this.off.push(o); this.g.add(c.g) }) }
+  setup(kinds: CarKind[]) { this.restPath = null; for (const c of this.cars) this.g.remove(c.g); this.cars = kinds.map(car); this.off = []; let o = 0; this.cars.forEach((c, i) => { if (i) o += (this.cars[i - 1].len + c.len) / 2 + .1; this.off.push(o); this.g.add(c.g) }) }
   get steam() { return this.cars[0] instanceof Steam ? this.cars[0] as Steam : null }
   get loco() { return this.cars[0] }
+  private restPath: Path | null = null
+  private restS: number[] = []
+  private restRoll: number[] = []
+  private restFacing = 0; private restDist = 0; private restDrv = 0
   /** s＝各車中心里程；facing＝車頭朝向；drv＝動輪轉角 */
   place(p: Path, s: number[], facing: 1 | -1, roll: number[], shake = 0, t = 0, off?: (s: number) => number) {
+    // 月台等玩家推汽門。只有整列車姿態完全沒變時才重用輪軸矩陣。
+    if (!shake && !off) {
+      let same = this.restPath === p && facing === this.restFacing && this.dist === this.restDist && this.drv === this.restDrv
+      for (let i = 0; i < this.cars.length; i++) {
+        if (s[i] !== this.restS[i] || roll[i] !== this.restRoll[i]) same = false
+        this.restS[i] = s[i]; this.restRoll[i] = roll[i]
+      }
+      if (same) return
+      this.restPath = p; this.restFacing = facing; this.restDist = this.dist; this.restDrv = this.drv
+    } else this.restPath = null
     let nb = 0, ns = 0
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i], sa = s[i] + facing * c.bf, sb = s[i] - facing * c.bb; p.pos(sa, P); a.set(P.x, P.y, P.z); p.pos(sb, P); b.set(P.x, P.y, P.z); if (off) { const ta = p.at(p.th, sa), tb = p.at(p.th, sb), oa = off(sa), ob = off(sb); a.x += Math.cos(ta) * oa; a.z += Math.sin(ta) * oa; b.x += Math.cos(tb) * ob; b.z += Math.sin(tb) * ob } Z.copy(b).sub(a).normalize(); X.crossVectors(UP, Z).normalize(); Y.crossVectors(Z, X); a.lerp(b, c.bf / (c.bf + c.bb))

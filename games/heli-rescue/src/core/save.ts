@@ -9,6 +9,8 @@ export interface DayRec { s: number; g: number; n: number; t: number; /** 那天
 /** 每日出勤飛到一半：哪一天、做完幾件、當時的狀態。關掉 App 也能接著飛 */
 export interface Resume { key: string; n: number; s: any; /** 飛的是山谷還是海上那一份（舊存檔沒有這一欄，一定是海上） */ valley?: boolean }
 export interface Save {
+  /** 燈號定位：已確認人數與累計航時，與每日續飛分開。 */
+  signals?: { n: number; t: number }
   v: number; money: number; up: Record<UpKey, number>; done: Record<string, { stars: number; best: number }>; assist: Assist; quality: 'auto' | 0 | 1 | 2; sfx: number; music: number; voice: number; vib: boolean; sens: number; tut: boolean; /** 自動畫質上次少畫了幾段（0–2） */ auto: number; /** 上次的解析度係數（0.7–1） */ res: number; /** 省電：30 格、低解析度 */ eco: boolean
   /** 救過的人（最新在後，最多留 400 筆）與總人數 */ log: LogRow[]; saved: number
   fac: Partial<Record<FacKey, 1>>; daily: Record<string, DayRec>; dbest: number; patrol: { best: number; n: number }; stat: { flights: number; hoists: number; smooth: number; ops: number; fires: number; patients: number }; tips: Record<string, number>; mile: number; skin: number; resume: Resume | null
@@ -19,12 +21,25 @@ const recovery = 'heli-rescue-recovery', pending = 'heli-rescue-pending'
 let last: string | null = null, journal: string | null = null, revision = 0
 let writing: Promise<boolean> | undefined
 const parse = (s: string | null) => { try { return JSON.parse(s || 'null') } catch { return null } }
-function discardPending() {
-  if (journal && localStorage.getItem(pending) === journal) localStorage.removeItem(pending)
-  journal = null
+// 同一修訂的候選快照各自落盤。首次遷移不依賴仍會被舊版覆寫的主檔。
+const own = pending + '-' + Math.random().toString(36).slice(2)
+let requested = 0, staged = 0, restoredPending = false
+function candidates() {
+  const keys = [pending]
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)
+    if (k?.startsWith(pending + '-')) keys.push(k)
+  }
+  return keys.map(k => ({ k, p: parse(localStorage.getItem(k)) })).filter(x => x.p?.save)
+}
+function latest() {
+  const id = parse(last)?.id
+  return candidates().filter(({ k, p }) => p.rev === revision + 1 &&
+    p.base === (id ?? (k === pending ? raw : 'initial')))
+    .sort((a, b) => (b.p.at ?? 0) - (a.p.at ?? 0) || a.k.localeCompare(b.k))[0]
 }
 /** 測試用的入口（跳關、自動駕駛、改存檔）一被用到，這一頁就改寫到另一個存檔鍵，碰不到玩家的進度 */
-export function sandbox() { if (K === 'heli-rescue-test') return; try { if (writing) discardPending() } catch { /* 無痕模式 */ } K = 'heli-rescue-test'; raw = null; try { raw = localStorage.getItem(K) } catch { /* 無痕模式 */ } }
+export function sandbox() { if (K === 'heli-rescue-test') return; K = 'heli-rescue-test'; raw = null; try { raw = localStorage.getItem(K) } catch { /* 無痕模式 */ } }
 export function storeSky(sky: string) {
   if (K !== 'heli-rescue-test') try { localStorage.setItem('heli-rescue-sky', sky) } catch { /* 無痕模式 */ }
 }
@@ -41,14 +56,17 @@ export function load() {
     const s = parse(raw)
     if (K === 'heli-rescue-test') { if (s) save = upgrade(s); return }
     last = localStorage.getItem(recovery)
-    journal = localStorage.getItem(pending)
-    const r = parse(last), p = parse(journal)
+    const r = parse(last)
     revision = r?.rev ?? 0
-    // 等鎖期間程序結束，只接回以目前版本為起點的寫入。
-    const restored = p?.rev === revision + 1 && p.base === (r?.id ?? raw) ? p.save : r?.save
-    const b = restored ?? parse(localStorage.getItem(B))
-    if (s && (s.v ?? 0) < 3 && b?.v === 3) save = merge(upgrade(s), upgrade(b))
-    else if (restored || s || b) save = upgrade(restored || s || b)
+    const candidate = latest()
+    restoredPending = !!candidate
+    const restored = candidate?.p.save ?? r?.save
+    if (restored) save = upgrade(restored)
+    else {
+      const b = parse(localStorage.getItem(B))
+      if (s && (s.v ?? 0) < 3 && b?.v === 3) save = merge(upgrade(s), upgrade(b))
+      else if (s || b) save = upgrade(s || b)
+    }
   } catch { onSave.loadFailed = true; onSave.lost(true) }
   try { window.addEventListener('storage', (e) => {
     if (K !== 'heli-rescue-test' && (e.key === K || e.key === recovery) && localStorage.getItem(e.key) !== (e.key === K ? raw : last)) stale()
@@ -71,20 +89,23 @@ function merge(a: Save, b: Save): Save {
 function current(key: string) {
   if (clash || key !== K) return false
   if (localStorage.getItem(key) !== raw || (key !== 'heli-rescue-test' &&
-      (localStorage.getItem(recovery) !== last || localStorage.getItem(pending) !== journal))) { stale(); return false }
+      localStorage.getItem(recovery) !== last)) { stale(); return false }
   return true
 }
 function commit(key: string) {
   try {
-    if (!current(key) || !journal) return false
+    if (!current(key) || !journal || localStorage.getItem(own) !== journal) return false
     const entry = JSON.parse(journal), s = JSON.stringify(entry.save)
     delete entry.base
     const next = JSON.stringify(entry)
     localStorage.setItem(recovery, next); last = next; revision = entry.rev
     localStorage.setItem(key, s); raw = s
-    discardPending()
+    journal = null; restoredPending = false
+    // 只清理已決定勝負的修訂，鎖外遲到的舊候選不會擋住下一次寫入。
+    for (const { k, p } of candidates()) if (p.rev <= revision && parse(localStorage.getItem(k))?.id === p.id) localStorage.removeItem(k)
     try { localStorage.setItem(B, s) } catch { /* 另有獨立復原紀錄 */ }
-    onSave.lost(false); return true
+    if (staged === requested) onSave.lost(false)
+    return true
   } catch { onSave.lost(true); return false }
 }
 // 沒有 Web Locks 的 WebView 用同一個 IndexedDB 讀寫交易排隊，資料仍存在原來的鍵。
@@ -104,23 +125,31 @@ async function queued(key: string, flush: () => boolean) {
   })
 }
 export async function store(): Promise<boolean> {
-  const key = K
+  const key = K, requestId = ++requested
   try {
     if (!current(key)) return false
     if (key === 'heli-rescue-test') {
-      const s = JSON.stringify(save); localStorage.setItem(key, s); raw = s; return true
+      const s = JSON.stringify(save); localStorage.setItem(key, s); raw = s; onSave.lost(false); return true
+    }
+    if (last && !journal && !restoredPending && JSON.stringify(save) === JSON.stringify(parse(last)?.save)) {
+      onSave.lost(false); return true
     }
     // 在顯示獎勵、離開或切到背景前同步落盤。同頁連續寫入以最新快照為準。
-    const next = JSON.stringify({ rev: revision + 1, id: Date.now() + '-' + Math.random(), base: parse(last)?.id ?? raw, save })
-    localStorage.setItem(pending, next); journal = next
+    const next = JSON.stringify({ rev: revision + 1, id: Date.now() + '-' + Math.random(), at: Date.now(), base: parse(last)?.id ?? 'initial', save })
+    localStorage.setItem(own, next); journal = next; staged = requestId
     if (writing) return writing
     const flush = () => { writing = undefined; return commit(key) }
-    const fallback = () => { queue = undefined; return flush() }
-    try {
-      writing = navigator.locks ? navigator.locks.request(key, flush).catch(fallback) : queued(key, flush).catch(fallback)
-      const request = writing
-      try { return await request } finally { if (writing === request) writing = undefined }
-    } catch { return fallback() }
+    // 兩種鎖都不能用時僅保留可復原的私有快照，不在鎖外覆寫共用主檔。
+    const fallback = () => {
+      queue = undefined
+      if (!current(key) || latest()?.k !== own) return false
+      if (staged === requested) onSave.lost(false)
+      return true
+    }
+    const idb = () => queued(key, flush).catch(fallback)
+    writing = navigator.locks ? navigator.locks.request(key, flush).catch(idb) : idb()
+    const request = writing
+    try { return await request } finally { if (writing === request) writing = undefined }
   } catch { onSave.lost(true); return false }
 }
 export function wipe() { const { assist, quality, sfx, music, voice, vib, sens, auto, res, eco } = save; save = { ...def(), assist, quality, sfx, music, voice, vib, sens, auto, res, eco }; store() }

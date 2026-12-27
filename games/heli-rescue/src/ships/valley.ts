@@ -66,7 +66,7 @@ export class Valley extends Fixed {
     boxes.push([M.camp[0], M.camp[1] - 0.6, M.camp[2], 60, 1, 60]); padDisc(this, M.camp[0], M.camp[1] + 0.06, M.camp[2], 10.4, padMark('救', '#3d4a3c', '#f1ede0'), 40)
     for (const [q, n, m, c] of [[g, 'vil', mats.surf('hull', { bump: 0.5, key: 'village' }), true], [t, 'tin', mats.surf('cont', { bump: 1 }), true], [w, 'vilw', win(0.02), false], [rl, 'vilr', this.rail, false]] as const) { const o = this.add(q, m, false); o.name = n; void c; yield } (this.meshes.at(-1)!).receiveShadows = false; yield
     // 漂流木：一次畫完，位置每格算
-    { const d = new Geo(); d.color = [0.24, 0.17, 0.10]; d.at([0, 0.05, 0], [90, 0, 0], (q) => q.cyl(0.32, 0.2, 7, 7)); d.at([0.5, 0.15, 1.2], [60, 40, 0], (q) => q.cyl(0.1, 0.05, 2, 5)); this.logs = d.build('logs', s, mats.plain('logs', 0.9, 0), this.root); this.lm = new Float32Array(26 * 16); for (let i = 0; i < 26; i++) this.lz.push(-400 + i * 44); this.logs.thinInstanceSetBuffer('matrix', this.lm, 16, false); this.logs.alwaysSelectAsActiveMesh = true; this.meshes.push(this.logs) }
+    { const d = new Geo(); d.color = [0.24, 0.17, 0.10]; d.at([0, 0.05, 0], [90, 0, 0], (q) => q.cyl(0.32, 0.2, 7, 7)); d.at([0.5, 0.15, 1.2], [60, 40, 0], (q) => q.cyl(0.1, 0.05, 2, 5)); this.logs = d.build('logs', s, mats.plain('logs', 0.9, 0), this.root); this.lm = new Float32Array(26 * 16); for (let i = 0; i < 26; i++) { this.lz.push(-400 + i * 44); this.lm[i * 16 + 5] = 0.6 + (i * 5 % 7) * 0.12; this.lm[i * 16 + 15] = 1 } this.logs.thinInstanceSetBuffer('matrix', this.lm, 16, false); this.logs.alwaysSelectAsActiveMesh = true; this.meshes.push(this.logs) }
     this.collide(boxes); this.growCamp(); this.ready_ = true; this.span(true)
   }
   /** 山區中繼站：蓋了什麼就長什麼 */
@@ -89,10 +89,27 @@ export class Valley extends Fixed {
   reset() { if (!this.ready_) return; this.broke = 0; this.burst.front(-9999); this.span(true); for (const m of this.whole) m.setEnabled(true); for (const q of this.spans) { q.gone = 0; q.v.setAll(0); q.w = 0; q.n.position.copyFrom(q.at); q.n.rotationQuaternion!.copyFromFloats(0, 0, 0, 1); q.n.setEnabled(false) } }
   /** 橋斷：第 i 段開始往下掉 */
   drop(i: number) { this.span(false); if (this.whole[0].isEnabled(false)) { for (const m of this.whole) m.setEnabled(false); for (const s of this.spans) s.n.setEnabled(true) } const q = this.spans[i]; if (!q.gone) { q.gone = 0.001; q.v.set((i - 1) * -1.2, 0, 2.5); q.w = (i ? 1 : -1) * 0.35 } }
+  private lastBroke = NaN
   flow(dt: number, w: Waves, cam: Vector3, env: Env, sea: Ocean, t: number) {
-    if (!this.ready_) return; this.land.update(cam, env, sea, t, w.level); for (const s of this.spill) s.setFloat('uK', 0.7 + 0.3 * this.broke); this.lake.position.y = -this.broke * 13
-    for (const q of this.spans) if (q.gone) { q.gone += dt; q.v.y -= 9.8 * dt * (q.n.position.y < 0 ? 0.1 : 1); if (q.n.position.y < 0) q.v.scaleInPlace(1 - 1.6 * dt); q.n.position.addInPlaceFromFloats(q.v.x * dt, q.v.y * dt, q.v.z * dt); Quaternion.RotationYawPitchRollToRef(0, q.gone * 0.22, q.w * Math.min(q.gone, 2.4), q.n.rotationQuaternion!); if (q.gone > 9) q.n.setEnabled(false) }
-    const L = this.lm; for (let i = 0; i < 26; i++) { this.lz[i] += dt * w.flow * (3.2 + (i * 7 % 5) * 0.35); if (this.lz[i] > 700) this.lz[i] = -410 + (i * 13 % 40); const z = this.lz[i], x = this.land.river(z) + Math.sin(i * 2.4 + z * 0.013) * (z > 80 && z < 430 ? 30 : 11), a = i * 1.9 + Math.sin(t * 0.3 + i) * 0.6, y = w.lift(x + VALLEY.x, z + VALLEY.z) + 0.16 * Math.sin(t * 1.9 + i * 2.1) - 0.12, /* 漂流木只要跟著水位上下晃，不必解整組浪 */ c = Math.cos(a), s = Math.sin(a), k = 0.6 + (i * 5 % 7) * 0.12, o = i * 16; L[o] = c * k; L[o + 1] = 0; L[o + 2] = -s * k; L[o + 3] = 0; L[o + 4] = 0; L[o + 5] = k; L[o + 6] = 0; L[o + 7] = 0; L[o + 8] = s * k; L[o + 9] = 0; L[o + 10] = c * k; L[o + 11] = 0; L[o + 12] = x; L[o + 13] = y; L[o + 14] = z; L[o + 15] = 1 } this.logs.thinInstanceBufferUpdated('matrix')
+    if (!this.ready_) return; this.land.update(cam, env, sea, t, w.level)
+    if (this.lastBroke !== this.broke) {
+      this.lastBroke = this.broke
+      for (const s of this.spill) s.setFloat('uK', 0.7 + 0.3 * this.broke)
+      this.lake.position.y = -this.broke * 13
+    }
+    for (const q of this.spans) if (q.gone && q.gone <= 9) { q.gone += dt; q.v.y -= 9.8 * dt * (q.n.position.y < 0 ? 0.1 : 1); if (q.n.position.y < 0) q.v.scaleInPlace(1 - 1.6 * dt); q.n.position.addInPlaceFromFloats(q.v.x * dt, q.v.y * dt, q.v.z * dt); Quaternion.RotationYawPitchRollToRef(0, q.gone * 0.22, q.w * Math.min(q.gone, 2.4), q.n.rotationQuaternion!); if (q.gone > 9) q.n.setEnabled(false) }
+    // 保持每格漂移。縮放、零項與齊次座標只建一次，水頭尚未到的木頭直接取水位。
+    const L = this.lm, drift = dt * w.flow
+    for (let i = 0, o = 0; i < 26; i++, o += 16) {
+      this.lz[i] += drift * (3.2 + (i * 7 % 5) * 0.35)
+      if (this.lz[i] > 700) this.lz[i] = -410 + (i * 13 % 40)
+      const z = this.lz[i], x = this.land.river(z) + Math.sin(i * 2.4 + z * 0.013) * (z > 80 && z < 430 ? 30 : 11)
+      const a = i * 1.9 + Math.sin(t * 0.3 + i) * 0.6, k = L[o + 5], c = Math.cos(a) * k, s = Math.sin(a) * k
+      const wz = z + VALLEY.z, y = w.sk <= 0 || wz > w.sz + 8 + 2 * w.sw ? w.level : w.lift(x + VALLEY.x, wz)
+      L[o] = L[o + 10] = c; L[o + 2] = -s; L[o + 8] = s
+      L[o + 12] = x; L[o + 13] = y + 0.16 * Math.sin(t * 1.9 + i * 2.1) - 0.12; L[o + 14] = z
+    }
+    this.logs.thinInstanceBufferUpdated('matrix')
   }
 }
 /** 漂走的鐵皮屋：人在屋頂上，順著洪水往下游走 */

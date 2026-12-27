@@ -8,7 +8,7 @@ import { boarding, boardPatient, brake, douse, FIRES, hospital } from './events'
 import { RIGAT, type Zone } from './places'
 import { VALLEY_MISSIONS } from './valley'
 import { bits, breath, clamp, hdist, lerp, smooth, V } from '../core/math'
-import { save } from '../core/save'
+import { save, store } from '../core/save'
 export type Kit = 'std' | 'tank' | 'double' | 'calm'
 export type Step = Generator<() => boolean, void, unknown>
 export interface Mission { id: string; no: string; name: string; weather: string; place: string; need: number; total: number; reward: number; par: number; fuel: number; /** 起飛時油箱幾成滿 */ fill?: number; /** 每日出勤的日期 */ key?: string; /** 今天帶的裝備 */ kit?: Kit; run: (g: Game, scene: boolean) => Step; /** 沒寫就是主線 */ kind?: 'story' | 'daily' | 'patrol'; mod?: WeatherMod; zones?: Zone[]; /** 從檢查點重來時保留已救的人 */ staged?: boolean; finish?: (g: Game, t: number) => void }
@@ -90,3 +90,42 @@ export const MISSIONS: Mission[] = [
 ]
 void Quaternion; void Vector3
 MISSIONS.push(...VALLEY_MISSIONS)
+
+// 巡護艇循信號彈接人。燈亮才可回應，錯過會再閃，航時照算。
+MISSIONS.push({
+  id: 'm13', no: '13', name: '燈號定位', weather: 'clear', place: '北方三島海域',
+  need: 4, total: 4, reward: 900, par: 28, fuel: 460,
+  *run(g) {
+    const points = [[-18, 48], [24, 59], [-32, 71], [13, 40]]
+    const names = ['船員甲', '船員乙', '船員丙', '船員丁']
+    g.place(V(350, 24, -320), 0)
+    const start = save.signals?.n ?? 0
+    for (let i = 0; i < start; i++) g.take(names[i])
+    const people = []
+    for (const [x, z] of points.slice(start)) {
+      people.push(g.victim('swimmer', names[start + people.length], null, V(350 + x, 0, -320 + z)))
+      yield breath
+    }
+    for (const v of people) {
+      let hit = false, until = 0, next = g.time + (g.aboard ? 1.4 + g.aboard * 0.45 : 0.4)
+      const ready = () => !hit && g.time < until
+      g.goal('燈號', () => v.center())
+      g.groups = [{ name: '燈號', n: () => 4 - g.aboard, at: () => v.center(), left: () => Math.max(0, (ready() ? until : next) - g.time) }]
+      g.setAction({ icon: 'lamp', label: '回應燈號', ready, fn: () => { hit = true } })
+      yield () => {
+        if (!hit && g.time >= next) {
+          until = g.time + 4.5 - g.aboard * 0.45
+          next = until + 2
+          v.light(true); g.snd.clip()
+        }
+        if (!ready()) v.light(false)
+        if (!hit && ready() && g.hud.les.takeHelp('act')) { g.hud.les.assisted = 2; g.act() }
+        return hit
+      }
+      v.light(false); v.state = 'aboard'; v.human.root.setEnabled(false)
+      g.flare(v.pos); g.take(v.name); g.snd.good()
+      if (g.aboard < 4) { save.signals = { n: g.aboard, t: g.elapsed }; store() }
+    }
+    g.setAction(null); g.groups = []; g.goal('', null)
+  },
+})

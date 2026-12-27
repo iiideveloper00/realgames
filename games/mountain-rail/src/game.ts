@@ -14,7 +14,7 @@ import { timetable, tableOf, dailyById, dayKey, dayNum, addDay, levelOf, CLOUD }
 import { LOOK, type Look } from './season.ts'
 import { A, DN, DS, DD, SPUR, SPUR_AT, SAND_FROM, STUB, STATIONS, STOPS, PATHS, Path, CLOUD_Y, altitude, type Station } from './route.ts'
 import { LINES, CAP, VOICED } from './lines.ts'
-import { load, store, sandbox, purchase, trouble, townLv, LV, type Save } from './save.ts'
+import { load, store, closed, tripOf, behind, sandbox, purchase, trouble, townLv, LV, type Save } from './save.ts'
 import { Animal, Person, fit, has } from './creatures.ts'
 import { early, rest } from './jobs.ts'
 import { Coach, Steam, Plow } from './loco.ts'
@@ -27,9 +27,11 @@ import { fx, std, G as GU } from './mats.ts'
 import { car, type CarKind } from './train.ts'
 import { MOODS } from './env.ts'
 import { breathe, clamp, damp, lerp, nap, noise, rng, ss, hy, VH, VW } from './util.ts'
+// 每段按由左至右的號誌放行，下一段換一組。
+const CODES = [[1,0], [2,0,1], [0,2,1,2]] as const
 const lessonKeys: Record<string, string> = Object.create(null)
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), KM = 3.6
-type Ev = { e: Evt, s: number, p: Path, haz: boolean, done: boolean, bagDistance?: number, upd: (dt: number) => void, off?: () => void }
+type Ev = { e: Evt, s: number, p: Path, haz: boolean, done: boolean, bagDistance?: number, waitingFlag?: boolean, upd: (dt: number) => void, off?: () => void }
 type Walker = { p: Person, t: number, go: () => void, end?: () => void, on: boolean }
 type St = 'title' | 'drive' | 'result' | 'fail' | 'shop' | 'map' | 'pause' | 'day' | 'garage' | 'load' /* 黑幕後面：車已就位、時間不走，等顯示卡消化完 */
 /** 失敗畫面：一句話，加上下次該用的東西 */
@@ -57,13 +59,15 @@ export class Game {
     this.snow = new Snow(w, { bonus: n => this.bonus(n), buzz: n => this.ui.buzz(n), au: this.au, hurt: (a, b) => { this.sc[0] -= a; this.sc[1] -= b; if (this.cruise) this.numb = 1.7 }, made: id => { if (!this.save.figs.includes(id)) { this.save.figs.push(id); store(this.save) } }, kept: id => this.save.figs.includes(id) }); u0(this)
     this.side = new Side(w); this.sig = w.tr.addSignal(A, 3010, -1); { const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, uv = g.attributes.uv, q = V(); for (let i = 0; i < p.count; i++) { q.fromBufferAttribute(p, i); const k = 1 + .3 * noise(q.x * 1.3 + 5, q.y * 1.3 + q.z * 1.7) + .1 * noise(q.x * 3.7, q.z * 3.7 + q.y * 3); p.setXYZ(i, q.x * k * 1.12, q.y * k * .84, q.z * k); uv.setXY(i, q.x * .5 + q.y * .3, q.z * .5 - q.y * .3) } g.computeVertexNormals(); this.rockM = new THREE.InstancedMesh(g, std({ map: 'rock', rough: 1, n: 1.4, color: 0xb0a698 }), 10); this.rockM.castShadow = this.rockM.receiveShadow = true; this.rockM.customDepthMaterial = D_INST; this.rockM.frustumCulled = false; this.rockM.visible = false; w.sc.add(this.rockM) }
     const cm = [std({ map: 'wood', rough: .8, color: 0xc9a878 }), textMat('急件', { bg: '#e9dfc6', fg: '#a01d10', w: 256, h: 192, font: '800 96px "Noto Sans TC","Microsoft JhengHei",sans-serif' })]; for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(.44, .32, .32), [cm[0], cm[0], cm[0], cm[0], cm[1], cm[1]]); c.castShadow = true; this.crates.push(c) }
-    this.flag = new THREE.Mesh(new THREE.PlaneGeometry(.55, .4, 6, 3).translate(.3, .1, 0), fx(new THREE.MeshStandardMaterial({ color: 0x0e8a45, side: THREE.DoubleSide, roughness: .9 }), 'flag')); const u = this.ui; u.onAny = () => { this.skip(); if (this.au.ctx?.state !== 'running' || this.au.deaf) this.au.start() }; trouble.on = () => u.say('進度存不進去', 4); this.bindActions(); u.onPause = () => this.pause(); u.onMap = () => this.route(); u.free = () => this.st === 'drive' && !u.frozen && !this.saw?.on && !this.failWhy; u.stopped = () => Math.abs(this.sim.v) < .3; u.onCam = () => this.camera(); u.onRev = () => this.reverser(); u.onCoal = () => this.coal(); u.onNotch = () => this.au.ratchet(); u.onDrag = (x, y) => { if (this.saw?.on) this.sawMove(x); else if (this.st === 'drive') w.drag(x, y); else if (this.st === 'title' || this.st === 'shop' || this.st === 'garage') this.orbit -= x / VW * 3 };
+    this.flag = new THREE.Mesh(new THREE.PlaneGeometry(.55, .4, 6, 3).translate(.3, .1, 0), fx(new THREE.MeshStandardMaterial({ color: 0x0e8a45, side: THREE.DoubleSide, roughness: .9 }), 'flag')); const u = this.ui; u.onAny = () => { this.skip(); if (this.au.ctx?.state !== 'running' || this.au.deaf) this.au.start() }; trouble.on = () => u.say('進度存不進去', 4); this.bindActions(); u.onPause = () => this.pause(); u.free = () => this.st === 'drive' && !u.frozen && !this.saw?.on && !this.failWhy && !this.routing; u.stopped = () => Math.abs(this.sim.v) < .3; u.onCam = () => this.camera(); u.onRev = () => this.reverser(); u.onCoal = () => this.coal(); u.onNotch = () => this.au.ratchet(); u.onDrag = (x, y) => { if (this.saw?.on) this.sawMove(x); else if (this.st === 'drive') w.drag(x, y); else if (this.st === 'title' || this.st === 'shop' || this.st === 'garage') this.orbit -= x / VW * 3 };
     this.sim.onClank = (v, i) => { if (this.st !== 'drive') return; this.au.clank(v * (i ? .6 : 1)); if (v > .3) { this.w.shake = Math.max(this.w.shake, v * 1.4); this.sc[0] -= (this.launch > 0 || this.roll < 15 ? .2 : 1) * Math.min(3, Math.max(0, v - .45) * 5); if (this.m.job === 'log') this.spill(Math.max(0, v - .5) * 7) } }; w.onChuff = (p, k) => { if (p > .02) this.au.chuff(p, k, Math.abs(this.sim.v), w.inTunnel); if (this.w.mode < 2 && p > .3) this.w.shake = Math.max(this.w.shake, p * .25); if (this.launch > 0 && p > .02) { this.w.shake = Math.max(this.w.shake, .34); this.ui.buzz(14); if (!this.fast) this.au.chuff(Math.max(.55, p), k + 1, 0, w.inTunnel) } }
     const s = this.save.set; this.au.vol = { music: s.music, sfx: s.sfx, voice: s.voice }; w.mode = s.cam as CamMode; addEventListener('pointerdown', this.tapToot, true); w.onAuto = n => { s.qa = { s: n, k: dayKey(), h: w.half ? 1 : 0 }; store(this.save) }; this.style(); this.town(); this.stage()
   }
   private bindActions() {
+    this.ui.onSignal = n => this.signalTap(n)
     this.ui.onDid = k => this.learn(k)
     this.ui.onAct = () => this.act()
+    this.ui.onMap = () => this.route()
   }
   private act() { if (this.dw) { if (this.dw.t > 1 && !this.dw.quiet) this.dw.t = 99 } else if (this.m.job === 'mail' && this.armT <= 0) { this.armT = 1.15; this.au.ratchet(); this.au.clank(.25); this.ui.buzz(20) } }
   orbit = 0
@@ -90,17 +94,20 @@ export class Game {
     const soon = () => this.w.pace()
     const go = async (F: (() => THREE.Object3D)[], p0: number, p1: number, g: () => Promise<unknown>) => { const L: THREE.Object3D[] = []; for (const f of F) { await g(); L.push(f()) } this.busy = true; await this.w.compile([...L, ...this.w.cold()], g); await this.w.warm(L, p => T.prog(p0 + p * (p1 - p0)), g, false, true); this.busy = false; for (const o of L) if (o.userData.tmp) o.traverse(q => (q as THREE.SkinnedMesh).isSkinnedMesh && (q as THREE.SkinnedMesh).skeleton.dispose()) }
     const tmp = <T extends THREE.Object3D>(o: T) => { o.userData.tmp = 1; return o }
-    fit('goat', await early.goat); this.rm.set(await early.map as Uint8ClampedArray<ArrayBuffer>); await breathe()
+    fit('goat', await early.goat); this.rm.set(await early.map as Uint8ClampedArray<ArrayBuffer>); await breathe(); this.rm.prepareRails(); await breathe()
     const fm = early.farm.then(([b, e]) => { fit('buffalo', b); fit('egret', e) }).catch(() => 0) /* 沒有牛也能開 */; await fm; this.side.path(); await soon(); this.side.rider(); await soon(); this.w.lit()
     const deer = early.deer.then(q => fit('deer', q)); await deer; rest(); const F = has('buffalo') ? this.side.sample() : []
     /* 首群水牛的骨架和骨骼貼圖直接留給第一關使用。 */
+    const opening = this.opening()
     const herd = MISSIONS[0].ev.find(e => e.k === 'cow')!
-    const cattle = Array.from({ length: herd.n }, () => () => {
+    const cattle = Array.from({ length: opening === MISSIONS[0] ? herd.n : 0 }, () => () => {
       const a = new Animal(has('buffalo') ? 'buffalo' : 'goat', this.w.ground(herd.p, herd.s))
       this.firstHerd.push(a)
       return a.g
     })
     /* 第一關限速牌也會產生畫布貼圖。 */ await go([...cattle, ...F.map(o => () => tmp(o)), () => tmp(new Animal('goat', h).g), ...[0, 1, 2, 3, 4, 5].map(i => () => tmp(new Person(i).g)), () => this.firstSign = this.signFor(MISSIONS[0].ev.find(e => e.k === 'bend')!), ...GOODS.map(k => () => this.ware(k)), () => this.flag, () => this.crates[0], () => tmp(new Animal('deer', h).g), () => bagMesh(), () => logMesh(.3, 2), () => this.w.veg.fallen(.7), ...this.snow.sample().map(o => () => o), () => this.snow.g], .8, .9, soon)
+    if (has('buffalo') && opening.p === A && opening.s === 128 && !this.save.ck?.i &&
+        !(LOOK[this.lookOf(opening)!]?.dark ?? opening.mood === 'night') && !opening.rain) { await soon(); const start = this.side.prepareStart(); await this.w.warm(start, undefined, soon, false, true) }
     this.okF[0]()
     await go([...a, ...all.filter(k => !a.includes(k))].map(k => () => car(k).g), .9, 1, soon); this.okF[1]()
   }
@@ -144,12 +151,30 @@ export class Game {
   private place(dt: number) { const s = this.sim, t = this.w.train; t.drv = s.drv; t.dist = s.dist * 1; t.place(s.path, s.S(this.carS), s.facing, s.roll, clamp(Math.abs(s.v) / 12), this.T); void dt }
   talk(id: string, gap = 25, force = false) { const l = this.said.get(id) ?? -1e9; if (this.T - l < gap) return; this.said.set(id, this.T); if (force) this.talkQ = []; if (this.talkT > 0 && !force) { if (this.talkQ.length < 2) this.talkQ.push(id); return } this.log.push(id); const q = LINES[id]; if (!q) return; /* 新的班次沒有開場台詞 */ const t = q[1], c = (id === 'leaf' || id === 'slip') && this.later('sand') ? '' /* 還沒教撒砂：司爐代勞，不叫他找沒有的按鈕 */ : CAP[id], v = VOICED.has(id); if (!c && !v) return; this.talkT = v ? 1.4 + t.length * .17 : 2.2; if (c && !this.fast) this.ui.say(c, this.talkT); if (v) this.au.say(id) }
   /** 路上賺到的馬上進口袋，中途回家也不會不見 */ private paid = 0
-  private gain(n: number) { this.earn += n; this.paid += n; this.save.cash += n; store(this.save) }
+  private pending?: (() => void)[]
+  private gain(n: number) {
+    this.earn += n
+    const trip = this.layN, total = this.earn
+    // 同一續玩點共用累計入帳金額。重跑同一段只補差額，鎖失敗也能在下一次或結算補齊。
+    const pay = () => store(this.save, s => {
+      if (this.ui.frozen) { (this.pending ??= []).push(pay); return false }
+      const id = this.checkpoint && tripOf(this.checkpoint)
+      if (this.layN !== trip || (id && closed(s, id))) return false
+      const paid = Math.max(this.paid, id ? s.advances?.[id] ?? 0 : 0)
+      s.cash += Math.max(0, total - paid)
+      if (id) {
+        (s.advances ??= {})[id] = Math.max(paid,total)
+        if (s.ck && tripOf(s.ck) === id) s.ck.paid = Math.max(s.ck.paid ?? 0,total)
+      }
+      return true
+    }, () => { this.paid = Math.max(this.paid, total) })
+    return pay()
+  }
   private bonus(n: number) { this.gain(n); this.ui.pop(`${ICON.coin}+${n}`); this.au.coin(2) }
   camera(m?: CamMode) { const w = this.w; w.mode = (m ?? (w.mode + 1) % 3) as CamMode; w.oy = w.op = 0; w.cut(); this.save.set.cam = w.mode; store(this.save); this.au.click() }
   coal() { if (this.st !== 'drive' || this.sim.tune.diesel || this.coalT > 0) return; this.coalT = .55; this.sim.coal(); this.au.shovel(); this.ui.buzz(20) }
   reverser() { const s = this.sim; if (Math.abs(s.v) > .5) { this.ui.buzz([20, 40, 20]); return } this.au.ratchet(); this.au.clank(.3); this.ui.buzz(30); const st = this.step; if (st.k === 'switch' && this.sw === 1) { s.flipPath(st.to); s.rev = s.facing; this.sw = 0; this.advance(); return } s.rev = (-s.rev) as 1 | -1 }
-  back() { if (this.leave) return; if (document.getElementById('set')) this.shut(); else if (this.st === 'drive') this.pause(); else if (this.st === 'pause') this.resume(); else if (this.st === 'title') this.onExit(); else this.title() }
+  back() { if (this.leave || this.ui.frozen) return; if (document.getElementById('set')) this.shut(); else if (this.st === 'drive') this.pause(); else if (this.st === 'pause') this.resume(); else if (this.st === 'title') this.onExit(); else this.title() }
   /* ───── 畫面 ───── */
   title() { if (this.st === 'pause') this.au.resume(); /* 換場換到一半回首頁：那一趟不要了，之後出什麼事都不管 */ if (this.going || this.leave) { this.trip++; this.waitN++; this.mid = this.going = this.rush = false; this.leave = null; this.ui.fade(false) } this.stage(); this.menu() }
   /** 首頁的佈景 */
@@ -158,15 +183,16 @@ export class Game {
   }
   /** 首頁的按鈕；want＝載入時就先按好的 */
   menu(want = '') {
-    if (this.save.stars.m1) this.today(); const F: Record<string, () => void> = { go: () => this.open(this.opening()), map: () => this.map(), day: () => this.day(), shop: () => this.shop(), set: () => this.settings(() => this.title()) }; if (F[want]) { this.pressed = this.ui.el.scr.querySelector(`[data-a=${want}]`); F[want](); return } const h = titleHtml(this.save); /* 開機時先畫的那一頁還在、內容也一樣：留著不重畫，正按著的那一下才不會不見 */ if (this.ui.page === h && this.ui.el.scr.querySelector('#title')) return; this.bind(this.ui.screen(h, 'title'), F)
+    if (this.save.stars.m1 && !want) this.today(); const F: Record<string, () => void> = { go: () => this.open(this.opening()), map: () => this.map(), day: () => this.day(), shop: () => this.shop(), set: () => this.settings(() => this.title()) }; if (F[want]) { this.pressed = this.ui.el.scr.querySelector(`[data-a=${want}]`); F[want](); return } const h = titleHtml(this.save); /* 開機時先畫的那一頁還在、內容也一樣：留著不重畫，正按著的那一下才不會不見 */ if (this.ui.page === h && this.ui.el.scr.querySelector('#title')) return; this.bind(this.ui.screen(h, 'title'), F)
   }
   next() { return MISSIONS.find(q => !this.save.stars[q.id]) ?? MISSIONS[MISSIONS.length - 1] }
   private bind(r: HTMLElement, f: Record<string, (e: HTMLElement) => void>) { for (const b of r.querySelectorAll<HTMLElement>('[data-a]')) (b.dataset.h ? onHold : onTap)(b, () => { this.pressed = b; if (this.st !== 'pause') this.au.start(); /* 停著看地圖時按放大鏡，聲音不要自己回來 */ this.au.click(); f[b.dataset.a!]?.(b) }) } private pressed: HTMLElement | null = null
   /** 開到一半的那張卡：點下去接著開（亮著播放圖示）；要從頭來就按住角落的重來 */
   private again(m: Mission, i: number, h: string, c = '') { return this.half(m) ? `<div class="mw ${c}">${h}<i class="on">${ICON.play}</i><button class="ib hd" data-h="1" data-a="re" data-i="${i}" aria-label="從頭來">${ICON.retry}</button></div>` : h }
   map() {
-    this.st = 'map'; const r = this.ui.screen(`<div class="top"><button class="ib " data-a="back" aria-label="返回">${ICON.back}</button></div><div class="cards">${MISSIONS.map((m, i) => { const n = this.save.stars[m.id] ?? 0, lock = i > 0 && !this.save.stars[MISSIONS[i - 1].id]; return this.again(m, i, `<button class="mc ${lock ? 'lock' : ''}" data-a="${lock ? 'no' : 'm'}" data-i="${i}"><i class="ph" style="background-image:url(cards/${m.id === 's5' ? 'l-snownight' : m.id}.webp)"></i>${!n && !lock ? TAP(.8) : ''}<b>${m.name}</b><div class="sr">${lock ? ICON.lock : [1, 2, 3].map(q => n >= q ? ICON.star : ICON.star0).join('')}</div></button>`) }).join('')}</div>`, 'map')
-    this.bind(r, { back: () => this.title(), m: e => this.open(MISSIONS[+e.dataset.i!]), re: e => this.start(MISSIONS[+e.dataset.i!]), no: () => this.ui.buzz(30) }); /* 直接捲到下一個要跑的 */ const C = r.querySelector<HTMLElement>('.cards'), k = MISSIONS.findIndex(m => !this.save.stars[m.id]), c = C?.children[k < 0 ? MISSIONS.length - 1 : k] as HTMLElement | undefined; if (C && c) C.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - C.clientWidth / 2
+    const current = this.opening()
+    this.st = 'map'; const r = this.ui.screen(`<div class="top"><button class="ib " data-a="back" aria-label="返回">${ICON.back}</button></div><div class="cards">${MISSIONS.map((m, i) => { const n = this.save.stars[m.id] ?? 0, lock = i > 0 && !this.save.stars[MISSIONS[i - 1].id]; return this.again(m, i, `<button class="mc ${lock ? 'lock' : ''}" data-a="${lock ? 'no' : 'm'}" data-i="${i}"><i class="ph" style="background-image:url(cards/${m.id === 's5' ? 'l-snownight' : m.id === 's6' ? 's1' : m.id}.webp)"></i>${!n && !lock ? TAP(.8) : ''}${m === current ? '<span class="here">目前位置</span>' : ''}<b>${m.name}</b><div class="sr">${lock ? ICON.lock : [1, 2, 3].map(q => n >= q ? ICON.star : ICON.star0).join('')}</div></button>`) }).join('')}</div>`, 'map')
+    this.bind(r, { back: () => this.title(), m: e => this.open(MISSIONS[+e.dataset.i!]), re: e => this.start(MISSIONS[+e.dataset.i!]), no: () => this.ui.buzz(30) }); /* 直接捲到下一個要跑的 */ const C = r.querySelector<HTMLElement>('.cards'), k = MISSIONS.indexOf(current), c = C?.children[k < 0 ? MISSIONS.length - 1 : k] as HTMLElement | undefined; if (C && c) C.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - C.clientWidth / 2
   }
   /** 第一次整修免費，讓人馬上看到差別 */
   private locked(k = this.sel) { return (k === 'diesel' || k === 'rotor') && !this.save.stars.m4 }
@@ -178,13 +204,15 @@ export class Game {
     const u = this.save.up, price = (k: keyof Save['up']) => PRICE[k][u[k]]; const lock = (k: keyof Save['up']) => this.locked(k)
     const part = this.sel, level = u[part], cost = this.gift(part) ? 0 : price(part)
     const r = this.ui.screen(`<div class="top"><button class="ib " data-a="back" aria-label="返回">${ICON.back}</button><button class="ib " data-a="gar" aria-label="車庫">${ICON.car}</button></div><div id="cash">${ICON.coin}${this.save.cash}</div><div id="mark"></div>${this.shopBtn()}<div class="list">${ITEMS.map(([k, n]) => { const p = price(k), own = p === undefined; return `<button class="it ${k === this.sel ? 'sel' : ''} ${own ? 'own' : this.gift(k) ? 'free' : p > this.save.cash ? 'no' : 'can'}" data-a="sel" data-k="${k}"><i class="ph" style="background-image:url(cards/${k}.webp)"></i><b>${n}</b><p class="pip">${PRICE[k].map((_, x) => `<s class="${u[k] > x ? 'on' : ''}"></s>`).join('')}</p><span>${lock(k) ? ICON.lock : own ? ICON.ok : ICON.coin + (this.gift(k) ? 0 : p)}</span>${own || lock(k) || this.gift(k) || p <= this.save.cash ? '' : `<em><u style="width:${Math.max(4, 100 * this.save.cash / p)}%"></u></em>`}</button>` }).join('')}</div>`, 'shop')
-    this.mark = r.querySelector<HTMLElement>('#mark'); const sel = r.querySelector<HTMLElement>('.sel'); sel?.scrollIntoView({ inline: 'center', block: 'nearest' }); this.bind(r, { back: () => this.title(), gar: () => { this.look(); this.garage() }, sel: e => { this.sel = e.dataset.k as keyof Save['up']; this.glowT = 0; if (PRICE[this.sel][u[this.sel]] !== undefined) { this.au.clank(.35); this.pump2 = .4; this.ui.buzz(15) } this.shop() }, earn: () => { const c = this.half(); if (c) { this.open(c); return } const n = MISSIONS.find(q => !this.save.stars[q.id]); const { T, got } = this.today(), d = T.find((_, i) => !got[i]); if (n ?? d) this.start((n ?? d)!); else { this.title(); this.day() } }, use: () => { this.save.useDiesel = !this.save.useDiesel; store(this.save); this.shop() }, buy: button => purchase(this.save, () => {
+    this.mark = r.querySelector<HTMLElement>('#mark'); const sel = r.querySelector<HTMLElement>('.sel'); sel?.scrollIntoView({ inline: 'center', block: 'nearest' }); this.bind(r, { back: () => this.title(), gar: () => { this.look(); this.garage() }, sel: e => { this.sel = e.dataset.k as keyof Save['up']; this.glowT = 0; if (PRICE[this.sel][u[this.sel]] !== undefined) { this.au.clank(.35); this.pump2 = .4; this.ui.buzz(15) } this.shop() }, earn: () => { const c = this.half(); if (c) { this.open(c); return } const n = MISSIONS.find(q => !this.save.stars[q.id]); const { T, got } = this.today(), d = T.find((_, i) => !got[i]); if (n ?? d) this.start((n ?? d)!); else { this.title(); this.day() } }, use: () => { this.save.useDiesel = !this.save.useDiesel; store(this.save); this.shop() }, buy: button => purchase(this.save, candidate => {
       if (this.st !== 'shop' || this.sel !== part || !button.isConnected || this.ui.frozen) return false
       if (u[part] !== level || cost === undefined || cost !== (this.gift(part) ? 0 : price(part)) || cost > this.save.cash || lock(part)) {
         this.ui.buzz(40); this.shop(); return false
       }
-      this.save.cash -= cost; u[part]++; if (part === 'diesel') this.save.useDiesel = true
-      this.au.clank(.4); this.au.coin(4); this.flash = 1; this.shop(); return true
+      candidate.cash -= cost; candidate.up[part]++; if (part === 'diesel') candidate.useDiesel = true
+      return true
+    }, () => {
+      this.au.clank(.4); this.au.coin(4); this.flash = 1; this.shop()
     }) })
   }
   /** 今日班次：車站時刻牌 */
@@ -219,19 +247,25 @@ export class Game {
     const s = this.save.set, q = s.q; const r = this.ui.screen(`<div class="card">${([['music', '配樂'], ['sfx', '音效'], ['voice', '語音']] as const).map(([k, n]) => `<label class="sl" aria-label="${n}"><span>${ICON[k]}</span><input type="range" min="0" max="100" value="${s[k] * 100}" data-v="${k}"></label>`).join('')}<div class="sl"><span>${ICON.pic}</span><div class="seg">${[[-1, '自動'], [0, '高'], [2, '中'], [4, '低']].map(([v, n]) => `<button data-a="q" data-q="${v}" class="${q === v ? 'on' : ''}">${n}</button>`).join('')}</div></div><div class="btns" style="margin-top:2.4vh"><button class="ib eco${s.eco ? ' on' : ''}" data-a="eco" aria-label="省電">${ICON.eco}</button><button class="ib" data-a="ok" aria-label="完成">${ICON.ok}</button></div></div>`, 'set')
     r.querySelectorAll<HTMLInputElement>('input').forEach(e => e.addEventListener('input', () => { const k = e.dataset.v as 'music'; s[k] = +e.value / 100; this.au.setVol(k, s[k]) })); this.bind(r, { q: e => { s.q = +e.dataset.q!; this.w.auto = s.q < 0; if (s.q >= 0) { this.w.half = false; this.w.res = 1; this.w.apply(s.q) } r.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b === e)) }, eco: e => { s.eco = !s.eco; this.w.setEco(s.eco); e.classList.toggle('on', s.eco) }, ok: () => shut() }); for (const e of r.querySelectorAll('input')) e.addEventListener('change', () => store(this.save)); let open = true; const shut = this.shut = () => { if (!open) return; open = false; store(this.save); done() }; onOut(r.firstElementChild as HTMLElement, () => { this.au.click(); shut() })
   }
-  pause() { if (this.st !== 'drive') return; this.ui.letGo(); this.st = 'pause'; this.ui.hush(); const r = this.ui.screen(`<div class="card">${([['re', '重來', 'retry'], ['home', '回車站', 'home']] as const).map(([a, l, i]) => `<button class="ib hd" data-h="1" data-a="${a}" aria-label="${l}">${ICON[i]}</button>`).join('')}<button class="ib" data-a="how" aria-label="怎麼開">${ICON.q}</button></div><label class="vo" aria-label="音量"><span>${ICON.sfx}</span><input type="range" min="0" max="100" value="${this.save.set.vol * 100}"></label><button class="ib hot" data-a="go" aria-label="繼續開">${ICON.play}${TAP(5)}</button>`, 'pz'); /* 小孩常誤按：右邊只有「繼續」，會離開的都在左上角、要按住；音量直接放左下 */ { const e = r.querySelector('input')!; e.addEventListener('input', () => { this.save.set.vol = +e.value / 100; this.au.setAll(this.save.set.vol) }); e.addEventListener('change', () => store(this.save)) } this.bind(r, { go: () => this.resume(), re: () => this.start(this.m, this.i, this.i > 0), home: () => this.title(), how: () => this.how() }); onOut(r.firstElementChild as HTMLElement, () => { this.au.click(); this.resume() }); this.au.suspend(); this.stay(r) }
+  pause() { if (this.st !== 'drive') return; if (this.m.id === 's6' && !this.dw && !this.failWhy) this.point(false, this.sim.s); this.ui.letGo(); this.ui.holdLevers(true); this.st = 'pause'; this.ui.hush(); const r = this.ui.screen(`<div class="card">${([['re', '重來', 'retry'], ['home', '回車站', 'home']] as const).map(([a, l, i]) => `<button class="ib hd" data-h="1" data-a="${a}" aria-label="${l}">${ICON[i]}</button>`).join('')}<button class="ib" data-a="how" aria-label="怎麼開">${ICON.q}</button></div><label class="vo" aria-label="音量"><span>${ICON.sfx}</span><input type="range" min="0" max="100" value="${this.save.set.vol * 100}"></label><button class="ib hot" data-a="go" aria-label="繼續開">${ICON.play}${TAP(5)}</button>`, 'pz'); /* 小孩常誤按：右邊只有「繼續」，會離開的都在左上角、要按住；音量直接放左下 */ { const e = r.querySelector('input')!; e.addEventListener('input', () => { this.save.set.vol = +e.value / 100; this.au.setAll(this.save.set.vol) }); e.addEventListener('change', () => store(this.save)) } this.bind(r, { go: () => this.resume(), re: () => this.start(this.m, this.i, this.i > 0), home: () => this.title(), how: () => this.how() }); onOut(r.firstElementChild as HTMLElement, () => { this.au.click(); this.resume() }); this.au.suspend(); this.stay(r) }
   /** 重看一次怎麼開：這一趟用得到的，一樣一樣比給你看。點一下換下一樣 */
   private how() {
+    if (this.routing) {
+      this.ui.signals(CODES[this.i], this.code, true)
+      const r = this.ui.screen('<button class="ib hot" data-a="go" aria-label="繼續開">' + ICON.play + '</button>', 'how')
+      this.bind(r, { go: () => this.resume() })
+      return
+    }
     const u = this.ui, E = u.el, S = this.snow, mail = this.m.job === 'mail', up = (k: string) => !!E[k] && !E[k].matches('.hide,.wait') && E[k].getClientRects().length > 0 && getComputedStyle(E[k]).opacity !== '0', K: Ghost[] = /* 正在鋸木頭、擺攤、逃雪崩：只教現在這一樣 */ this.saw?.on ? ['saw'] : this.stall ? ['sell'] : this.cruise ? ['aim'] : [...(mail && !this.dw ? ['act'] as const : []), ...(up('reg') ? ['regUp', 'regDown'] as const : []), ...(up('hand') ? ['hand'] as const : up('brk') ? ['brkUp', 'brkDown'] as const : []), ...(['cord', 'coal', 'water', 'sand', 'rev'] as const).filter(up), ...(this.plow && this.m.ev.some(e => e.k === 'snow') ? ['aim'] as const : []), 'look', ...(['mini', 'cam'] as const).filter(up)]
-    const r = u.screen(`<button class="ib hot" data-a="go" aria-label="繼續開">${ICON.play}</button><div class="dots">${K.map(() => '<s></s>').join('')}</div>`, 'how'), D = r.querySelectorAll('.dots s'); let i = -1, t = 9, last = performance.now(); u.demo = true; u.due = 0; u.ax = VW * .5; u.ay = VH * .42
+    const r = u.screen(`<button class="ib hot" data-a="go" aria-label="繼續開">${ICON.play}</button><div class="dots">${K.map(() => '<s></s>').join('')}</div>`, 'how'), D = r.querySelectorAll('.dots s'); let i = -1, t = 9, last = performance.now(); u.demo = true; u.ring(null); u.due = 0; u.ax = VW * .5; u.ay = VH * .42
     if (K[0] === 'sell') { const q = this.stall!.hint(); u.ax = q.left + q.width * .74; u.ay = q.top + q.height * .44 } else { const q = this.cruise ? S.ball() : this.plow ? S.drift()?.pos ?? S.next()?.pos : null; if (q) { const o = S.px(V().copy(q), V()); if (o.z < 1 && inAim(o.x) && o.y > VH * .2 && o.y < VH * .8) { u.ax = o.x; u.ay = o.y } } } if (K[0] === 'act') u.act(ICON.bag)
-    const end = (f: () => void) => { if (!u.demo) return; u.demo = false; if (K[0] === 'act') u.act(null); u.ghost('', 0); u.redo(); f() }, next = () => { if (++i >= K.length) { end(() => { this.st = 'drive'; this.pause() }); return } t = 0; u.redo(); D.forEach((e, j) => e.classList.toggle('on', j <= i)) }
-    const loop = (n: number) => { if (!u.demo) return; if (!r.querySelector('#how') || this.st !== 'pause') { end(() => { }); return } if (u.frozen) { last = n; requestAnimationFrame(loop); return } const dt = Math.min(.05, Math.max(0, (n - last) / 1000)); last = n; if ((t += dt) > 3.4) next(); if (u.demo) { /* 郵袋：圈縮進按鈕的那一刻按 */ if (K[i] === 'act') u.due = clamp(1 - (t % 1.7) / 1.1); u.ghost(K[i], dt); requestAnimationFrame(loop) } }; requestAnimationFrame(loop)
+    const end = (f: () => void) => { if (!u.demo) return; u.demo = false; if (K[0] === 'act') u.act(null); u.ghost('', 0); u.redo(); f() }, next = () => { if (K[i] === 'act') u.act(null); if (++i >= K.length) { end(() => { this.st = 'drive'; this.pause() }); return } t = 0; u.redo(); D.forEach((e, j) => e.classList.toggle('on', j <= i)) }
+    const loop = (n: number) => { if (!u.demo) return; if (!r.querySelector('#how') || this.st !== 'pause') { end(() => { }); return } if (u.frozen) { last = n; requestAnimationFrame(loop); return } const dt = Math.min(.05, Math.max(0, (n - last) / 1000)); last = n; if ((t += dt) > 3.4) next(); if (u.demo) { /* 郵袋：圈縮進按鈕的那一刻按 */ if (K[i] === 'act') { u.due = clamp(1 - (t % 1.7) / 1.1); u.ring(u.due) } u.ghost(K[i], dt); requestAnimationFrame(loop) } }; requestAnimationFrame(loop)
     this.bind(r, { go: () => end(() => this.resume()) }); r.firstElementChild!.addEventListener('pointerup', e => { if (!u.frozen && !(e.target as HTMLElement).closest('button')) { this.au.click(); next() } })
   }
   /** 有一根手指從暫停前就一直在推桿子：那是還在開車，五秒後自己繼續 */
   private stay(r: HTMLElement) { let n = 0; const t = setInterval(() => { if (this.ui.frozen) return; if (this.st !== 'pause' || !r.isConnected) { clearInterval(t); return } n = this.ui.active(600) ? n + 1 : 0; if (n >= 10) { clearInterval(t); this.resume() } }, 500) }
-  resume() { this.ui.cancelMap = undefined; if (this.st !== 'pause') return; this.st = 'drive'; this.ui.screen(''); this.au.resume() }
+  resume() { this.ui.cancelMap = undefined; if (this.st !== 'pause') return; this.st = 'drive'; this.ui.holdLevers(false); this.ui.screen(''); this.au.resume() }
   /* ───── 地圖 ───── */
   rm = new RouteMap(() => this.w.hf)
   private mapHere: Here = { p: A, s: 0, legs: [], leg: 0, next: '', haz: [] }
@@ -252,14 +286,14 @@ export class Game {
   private left() { const n = this.m.steps.slice(this.i).find(q => q.k === 'stop'); if (!n) return Math.max(0, SPUR_AT - this.sim.s); let D = 0; for (let k = this.leg; k < this.legs.length; k++) { const q = this.legs[k], a = k === this.leg ? this.sim.s : q.a; if (q.p === n.p && n.s <= q.b + 1 && n.s >= q.a) return Math.max(0, D + n.s - a); D += q.b - a } return D }
   /** 整條路線的大地圖；看的時候車子停在原地等 */
   route() {
-    if (this.st !== 'drive' && this.st !== 'pause') return; this.ui.letGo(); this.st = 'pause'; this.ui.hush(); this.au.suspend(); const H = this.here(), D = this.left(), p = this.sim.path; let zoom = 0, to = 0, k = 1; const pan: [number, number] = [0, 0]
+    if (this.st !== 'drive' && this.st !== 'pause') return; this.ui.letGo(); this.ui.holdLevers(true); this.st = 'pause'; this.ui.hush(); this.au.suspend(); const H = this.here(), D = this.left(), p = this.sim.path; let zoom = 0, to = 0, k = 1; const pan: [number, number] = [0, 0]
     const r = this.ui.screen(`<canvas></canvas><div class="ping"><i></i></div><div class="now">${whereAt(p, this.sim.s)}${H.next ? `<small>${H.next}　${D > 1000 ? (D / 1000).toFixed(1) + ' km' : Math.round(D) + ' m'}</small>` : ''}</div><div class="bt"><button class="ib " data-a="zoom" aria-label="放大">${ICON.zin}</button><button class="ib hot" data-a="go" aria-label="繼續開">${ICON.play}${TAP(this.save.stars[this.m.id] ? 5 : 1.5)}</button></div>`, 'route'), c = r.querySelector('canvas')!
     this.bind(r, { go: () => this.resume(), zoom: () => zoomTo(1 - to) }); const q = Math.min(2, devicePixelRatio || 1); let id = -1, x = 0, y = 0, mv = 0, t0 = 0, due = 0, on = false; /** 碰著地圖的手指 */ const P = new Map<number, [number, number, number, number]>(); this.ui.cancelMap = () => { P.clear(); id = -1 }; let gap = 0; const wide = () => { const [a, b] = [...P.values()]; return hy(a[0] - b[0], a[1] - b[1]) }, zoomTo = (z: number) => { to = z; pan[0] = pan[1] = 0; kick(); r.querySelector('[data-a=zoom]')!.innerHTML = to ? ICON.zout : ICON.zin }
     c.addEventListener('pointerdown', e => { P.set(e.pointerId, [e.clientX, e.clientY, performance.now(), 0]); if (P.size > 1) { /* 兩指：張開放大、捏起縮小，放開也不算點一下 */ id = -1; if (P.size === 2) gap = wide(); return } id = e.pointerId; x = e.clientX; y = e.clientY; mv = 0; t0 = performance.now(); try { c.setPointerCapture(id) } catch { /* 合成事件 */ } }); c.addEventListener('pointermove', e => { const f = P.get(e.pointerId); if (f) { f[3] += Math.abs(e.clientX - f[0]) + Math.abs(e.clientY - f[1]); f[0] = e.clientX; f[1] = e.clientY } if (P.size === 2) { const g = wide(); if (Math.abs(g - gap) > VH * .12) { const z = g > gap ? 1 : 0; gap = g; if (z !== to) zoomTo(z) } return } if (e.pointerId !== id) return; pan[0] = clamp(pan[0] + (e.clientX - x) * q * k, -4200, 4200); pan[1] = clamp(pan[1] + (e.clientY - y) * q * k, -2000, 2000); mv += Math.abs(e.clientX - x) + Math.abs(e.clientY - y); x = e.clientX; y = e.clientY; kick() }); const up = (e: PointerEvent) => { P.delete(e.pointerId); id = -1 }; c.addEventListener('pointerup', e => { const n = performance.now(), f = P.get(e.pointerId), tap = e.pointerId === id ? mv < 12 && n - t0 < 500 : /* 左手拇指一直放著，右手點一下也算；兩指一起放的不算 */ P.size === 2 && !!f && f[3] < 12 && n - f[2] < 400 && [...P.values()].some(o => o !== f && f[2] - o[2] > 600); up(e); if (tap) { this.au.click(); this.resume() } }); c.addEventListener('pointercancel', up)
-    const box = ['.now', '.bt'].map(s => { const b = r.querySelector(s)!.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2, b.width + 6, b.height + 6] }), ping = r.querySelector<HTMLElement>('.ping')!, /** 有拖、有縮放、畫面大小變了才重畫；放著看不做事 */ kick = () => { if (!on) { on = true; requestAnimationFrame(draw) } }, draw = () => { on = false; if (!c.isConnected) return; if (this.ui.frozen) { kick(); return } /* 高刷新率螢幕也只畫 60 格 */ const nw = performance.now(); if (nw < due) { kick(); return } due = Math.max(due + 16.6, nw + 4); const W = Math.round(c.clientWidth * q), G = Math.round(c.clientHeight * q); if (c.width !== W || c.height !== G) { c.width = W; c.height = G } zoom += (to - zoom) * .2; if (Math.abs(to - zoom) < .004) zoom = to; k = this.rm.big(c, H, zoom, pan, box); const N = this.rm.ring; ping.style.display = N ? '' : 'none'; if (N) ping.style.transform = `translate(${N[0] / q}px,${N[1] / q}px)`; if (zoom !== to) kick() }; draw(); void document.fonts?.ready.then(kick); const ro = new ResizeObserver(() => { if (c.isConnected) kick(); else ro.disconnect() }); ro.observe(c)
+    const box = ['.now', '.bt'].map(s => { const b = r.querySelector(s)!.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2, b.width + 6, b.height + 6] }), ping = r.querySelector<HTMLElement>('.ping')!, /** 有拖、有縮放、畫面大小變了才重畫；放著看不做事 */ kick = () => { if (!on) { on = true; requestAnimationFrame(draw) } }, draw = () => { on = false; if (!c.isConnected) return; if (this.ui.frozen) { kick(); return } /* 高刷新率螢幕也只畫 60 格 */ const nw = performance.now(); if (nw < due) { kick(); return } due = Math.max(due + 16.6, nw + 4); const W = Math.round(c.clientWidth * q), G = Math.round(c.clientHeight * q); if (c.width !== W || c.height !== G) { c.width = W; c.height = G } zoom += (to - zoom) * .2; if (Math.abs(to - zoom) < .004) zoom = to; k = this.rm.big(c, H, zoom, pan, box); const N = this.rm.ring; ping.style.display = N ? '' : 'none'; if (N) ping.style.transform = `translate(${N[0] / q}px,${N[1] / q}px)`; if (zoom !== to) kick() }; kick(); if (document.fonts?.status === 'loading') void document.fonts.ready.then(kick); const ro = new ResizeObserver(() => { if (!c.isConnected) ro.disconnect(); else if (c.width !== Math.round(c.clientWidth * q) || c.height !== Math.round(c.clientHeight * q)) kick() }); ro.observe(c)
   }
   /* ───── 任務 ───── */
-  private clear() { this.layN++; this.mid = false; this.side.clear(); if (this.vista) { this.vista = null; this.w.far(null, 0) } this.snow.clear(); this.snowRun = null; this.snowM = null; this.cruise = this.numb = this.snowDrag = this.aimT = 0; this.ui.root.classList.remove('chase', 'vend', 'sawing'); this.stall?.off(); this.stall = null; this.guests = [0, 0]; this.vends = 0; this.gave.clear(); this.rested.clear(); this.leavers = []; this.ui.aim(0, 0, 0, 0); if (this.show) { this.show = null; this.town() } for (const e of this.ev) e.off?.(); this.ev = []; for (const f of this.folk) { this.w.sc.remove(f.p.g); f.p.hold(null); f.p.rig.mesh.skeleton.dispose() } this.folk = []; for (const q of this.windows) { q.g.removeFromParent(); q.p.rig.mesh.skeleton.dispose() } this.windows = []; this.walkers = []; this.saw = null; this.leave = null; this.come = -1; this.halt = 0; this.sim.bend = null; this.w.fly = 0; this.w.aim = -27; this.w.lampK = 1; this.armT = 0; this.bags = [0, 0]; this.clr = []; for (const f of this.falls) this.w.sc.remove(f.m); this.falls = []; this.spawned.clear(); this.w.puffs.list.length = 0; this.w.opp.g.visible = this.oppOn = false; this.rockM.visible = false; this.dw = null; this.talkQ = []; this.talkT = 0; this.said.clear(); this.w.override = null; this.ui.ghost('', 0); this.ghostK = ''; this.ui.act(null); this.ui.vig(0); this.ui.limit(0, false); this.ui.stopMeter(null, null); this.sw = 0; this.pushing = this.slick = false; this.failT = 0; this.resultT = -1; this.w.train.g.visible = true; this.sig.set('green'); this.ui.el.brk.classList.remove('dead'); this.ui.el.hand.classList.add('hide'); this.ui.el.brk.classList.remove('hide'); this.ui.el.rev.classList.add('hide'); this.sim.drag = 0; this.still = this.crawl = 0 }
+  private clear() { this.routing = false; this.ui.root.classList.remove('routing'); this.ui.holdLevers(false); this.layN++; this.mid = false; this.side.clear(); if (this.vista) { this.vista = null; this.w.far(null, 0) } this.snow.clear(); this.snowRun = null; this.snowM = null; this.cruise = this.numb = this.snowDrag = this.aimT = 0; this.ui.root.classList.remove('chase', 'vend', 'sawing'); this.stall?.off(); this.stall = null; this.guests = [0, 0]; this.vends = 0; this.gave.clear(); this.rested.clear(); this.leavers = []; this.ui.aim(0, 0, 0, 0); if (this.show) { this.show = null; this.town() } for (const e of this.ev) e.off?.(); this.ev = []; for (const f of this.folk) { this.w.sc.remove(f.p.g); f.p.hold(null); f.p.rig.mesh.skeleton.dispose() } this.folk = []; for (const q of this.windows) { q.g.removeFromParent(); q.p.rig.mesh.skeleton.dispose() } this.windows = []; this.walkers = []; this.saw = null; this.leave = null; this.come = -1; this.halt = 0; this.sim.bend = null; this.w.fly = 0; this.w.aim = -27; this.w.lampK = 1; this.armT = 0; this.bags = [0, 0]; this.clr = []; for (const f of this.falls) this.w.sc.remove(f.m); this.falls = []; this.spawned.clear(); this.w.puffs.list.length = 0; this.w.opp.g.visible = this.oppOn = false; this.rockM.visible = false; this.dw = null; this.talkQ = []; this.talkT = 0; this.said.clear(); this.w.override = null; this.ui.ghost('', 0); this.ghostK = ''; this.ui.act(null); this.ui.vig(0); this.ui.limit(0, false); this.ui.stopMeter(null, null); this.sw = 0; this.pushing = this.slick = false; this.failT = 0; this.resultT = -1; this.w.train.g.visible = true; this.sig.set('green'); this.ui.el.brk.classList.remove('dead'); this.ui.el.hand.classList.add('hide'); this.ui.el.brk.classList.remove('hide'); this.ui.el.rev.classList.add('hide'); this.sim.drag = 0; this.still = this.crawl = 0 }
   private profile(m: Mission) { const L = legsOf(m); let len = 0; const base: number[] = []; for (const l of L) { base.push(len); len += l.b - l.a } const n = 160, y = new Float32Array(n + 1); for (let i = 0; i <= n; i++) { const q = i / n * len; let k = L.length - 1; while (k > 0 && base[k] > q) k--; y[i] = L[k].p.at(L[k].p.y, L[k].a + q - base[k]) } return { L, base, len, y } }
   start(m: Mission, i = 0, keep = false) {
     if (!this.fast && /title|map|day|shop|garage/.test(this.st)) { if (!this.leave) this.guard(() => this.depart(m, i, keep)); return }
@@ -278,24 +312,43 @@ export class Game {
   private leave: { t: number, P?: THREE.Vector3 } | null = null
   /** 從首頁那一側出發：車馬上鳴笛開動，不等也不蓋黑幕。第一關就在同一列車、同一條軌道上，天色在行進中亮起來，鏡頭飛到車後面 */
   private async depart(m: Mission, i: number, keep: boolean) {
-    if (this.leave) return; performance.mark('rail-depart'); const w = this.w, s = this.sim, n = ++this.waitN, L: { t: number, P?: THREE.Vector3 } = this.leave = { t: 0 }; if (this.st === 'shop' || this.st === 'garage') { this.style(); this.trim() } this.ui.screen(''); this.ui.root.classList.remove('off'); this.ui.busy(null); this.st = 'title'; this.titleT = Math.max(this.titleT, 4); this.toot = 1.2; s.bc.fill(.1); s.kick = 3.4; this.au.clank(.4); this.ui.buzz([30, 40, 60]); if (!this.save.d0) { this.save.d0 = dayNum(dayKey()); store(this.save) }
-    if (!this.save.pax.length && m.id === 'm1') { this.save.pax = [0, 3, 2]; store(this.save) } for (const f of this.folk) f.p.wantWave = 1; const raf = () => new Promise(r => requestAnimationFrame(r)), same = i === 0 && !keep && m.p === this.at0.p && m.s === this.at0.s && !this.shopRig && this.kinds(m.kinds).every((k, j, a) => car(k) === w.train.cars[j] && a.length === w.train.cars.length) && this.look1 === this.lookOf(m)
+    if (this.leave) return; performance.mark('rail-depart'); const w = this.w, s = this.sim, n = ++this.waitN, L: { t: number, P?: THREE.Vector3 } = this.leave = { t: 0 }
+    this.ui.root.classList.add('departing')
+    // 先送出按下的畫面，下一格才動存檔、車輛及場景。
+    const raf = () => new Promise(r => requestAnimationFrame(r))
+    await raf(); do { await raf() } while (this.ui.frozen && this.leave === L)
+    this.ui.root.classList.remove('departing')
+    if (this.leave !== L || n !== this.waitN) return
+    if (this.st === 'shop' || this.st === 'garage') { this.style(); this.trim() } this.ui.screen(''); this.ui.root.classList.remove('off'); this.ui.busy(null); this.st = 'title'; this.titleT = Math.max(this.titleT, 4); this.toot = 1.2; s.bc.fill(.1); s.kick = 3.4; this.au.clank(.4); this.ui.buzz([30, 40, 60]); if (!this.save.d0) { this.save.d0 = dayNum(dayKey()); if (!this.save.pax.length && m.id === 'm1') this.save.pax = [0, 3, 2]; store(this.save) }
+    else if (!this.save.pax.length && m.id === 'm1') { this.save.pax = [0, 3, 2]; store(this.save) } for (const f of this.folk) f.p.wantWave = 1; const same = i === 0 && !keep && m.p === this.at0.p && m.s === this.at0.s && !this.shopRig && this.kinds(m.kinds).every((k, j, a) => car(k) === w.train.cars[j] && a.length === w.train.cars.length) && this.look1 === this.lookOf(m)
     const q = this.quick; this.quick = false; this.rush = true; try { await this.ready(m) } catch { this.rush = false; if (this.leave === L) { this.leave = null; this.onBroken() } return } this.rush = false; while (this.leave === L && n === this.waitN && (this.ui.frozen || L.t < (q ? .15 : .35))) await raf(); if (this.leave !== L || n !== this.waitN) return; if (!same) { this.curtain(m, i, keep); return }
-    this.going = true; const it = this.lay(m, 0, false, false, true); let k = -1, part = 0; for (let d = false; !d;) { /* 一格裡能做幾段就做幾段 */ const t = performance.now(); do { d = this.layStep(it, part++); if (k < 0) k = this.layN } while (!d && k === this.layN && performance.now() - t < 5); do { await raf() } while (this.ui.frozen && k === this.layN); if (k !== this.layN) { return } }
+    this.going = true; const it = this.lay(m, 0, false, false, true); let k = -1, part = 0; for (let d = false; !d;) { /* 一格裡能做幾段就做幾段 */ const t = performance.now(); do { d = this.layStep(it, part++); if (k < 0) k = this.layN } while (!d && k === this.layN && performance.now() - t < 2); do { await raf() } while (this.ui.frozen && k === this.layN); if (k !== this.layN) { return } }
     await w.upload()
+    await raf()
     if (k !== this.layN) return
     const cold = w.veil()
     await w.unveil(cold)
     if (k !== this.layN) return
+    await raf()
     await w.warm([])
     await w.pace()
      /* 外層叫停著：等放行再出發 */ while (this.ui.frozen && k === this.layN) await raf(); if (k !== this.layN) return
-    performance.mark('rail-drive'); this.leave = null; this.going = false; this.st = 'drive'; w.override = null; w.fly = FLY; this.ui.show(true); this.ui.big(m.name); if (m.intro) this.talk(m.intro)
+    performance.mark('rail-drive'); this.leave = null; this.going = false; this.st = 'drive'; w.override = null; w.fly = FLY; this.ui.show(true); this.ui.big(m.name); if (m.intro) this.talk(m.intro); this.beginCode()
   }
   /** 其他換場：整片蒸汽湧上來，後面換好再散開 */
   private curtain(m: Mission, i: number, keep: boolean) {
     this.going = true; const covering = this.ui.fade(true, this.night > .5), fast = this.fast, it = this.lay(m, i, keep, fast)
-    /* 蒸汽後面分幾格慢慢擺：每擺一段就等顯示卡跟上，不會一口氣停住 */ const go = async (live = () => true) => { const open = () => { this.going = false; this.ui.fade(false, this.night > .5); if (this.m !== m || (this.st !== 'load' && !fast)) return; performance.mark('rail-drive'); this.st = 'drive'; if (i === 0) { this.ui.big(m.name); if (m.intro) this.talk(m.intro) } }; if (fast) { this.w.now(); while (!it.next().done); open(); return } /* 自己這列車先一節一節蓋好 */ for (const k of this.kinds(m.kinds)) { car(k); await this.w.pace(200); while (live() && this.ui.frozen) await nap(100); if (!live()) return } let part = 0; this.layStep(it, part++); const n = this.layN; this.mid = true; try { for (let d = false; !d;) { await this.w.pace(200); while (live() && this.ui.frozen) await nap(100); if (!live() || n !== this.layN) { /* 擺到一半換了別的畫面：這一趟作廢 */ if (live() && this.st !== 'load') { this.going = false; this.ui.fade(false) } return } d = this.layStep(it, part++) } { /* 這一關才放進場景的幾何與貼圖也要上傳 */ await this.w.upload(); const c = this.w.cold(); if (c.length) await this.w.compile(c); if (n === this.layN) await this.w.warm(this.plow ? [this.snow.g] : []) } } catch (e) { if (n === this.layN) this.mid = false; throw e } if (!live() || n !== this.layN) return; this.mid = false; await this.w.settle(); while (live() && this.ui.frozen) await nap(100); if (live() && n === this.layN) open() }
+    /* 蒸汽後面分幾格慢慢擺：每擺一段就等顯示卡跟上，不會一口氣停住 */ const go = async (live = () => true) => { const open = () => { this.going = false; this.ui.fade(false, this.night > .5); if (this.m !== m || (this.st !== 'load' && !fast)) return; performance.mark('rail-drive'); this.st = 'drive'; if (i === 0) { this.ui.big(m.name); if (m.intro) this.talk(m.intro) } this.beginCode() }; if (fast) { this.w.now(); while (!it.next().done); open(); return }
+      // GPU 已經追上也不能把餘下所有工作擠在同一格。
+      let since = performance.now()
+      const budget = async () => {
+        if (performance.now() - since >= 4) {
+          await new Promise(r => requestAnimationFrame(r))
+          since = performance.now()
+        }
+      }
+      const pace = async () => { await this.w.pace(200); await budget() }
+      /* 自己這列車先一節一節蓋好 */ for (const k of this.kinds(m.kinds)) { car(k); await pace(); while (live() && this.ui.frozen) await nap(100); if (!live()) return } let part = 0; this.layStep(it, part++); const n = this.layN; this.mid = true; try { for (let d = false; !d;) { await pace(); while (live() && this.ui.frozen) await nap(100); if (!live() || n !== this.layN) { /* 擺到一半換了別的畫面：這一趟作廢 */ if (live() && this.st !== 'load') { this.going = false; this.ui.fade(false) } return } d = this.layStep(it, part++) } { /* 這一關才放進場景的幾何與貼圖也要上傳 */ await this.w.upload(); const c = this.w.cold(); if (c.length) await this.w.compile(c, budget); if (n === this.layN) await this.w.warm(this.plow ? [this.snow.g] : [], undefined, budget) } } catch (e) { if (n === this.layN) this.mid = false; throw e } if (!live() || n !== this.layN) return; this.mid = false; await this.w.settle(); while (live() && this.ui.frozen) await nap(100); if (live() && n === this.layN) open() }
     if (fast) void go(); else this.guard(async live => { await nap(430); await covering; while (live() && this.ui.frozen) await nap(100); if (live()) await go(live) })
   }
   /** 換場的保險：途中出了錯，或四十五秒還沒好（停住的時候不算），就收掉蒸汽給一顆重來，不會永遠蓋著。已經改去別的地方，舊的那一趟出什麼事都不管 */
@@ -307,16 +360,27 @@ export class Game {
   /** 只認這一趟建立或續玩的存檔，合併進來的另一趟不可清除。 */
   private checkpoint: Save['ck'] = null
   private *lay(m: Mission, i: number, keep: boolean, fast: boolean, /** 首頁那列車直接接過去：車、人、鏡頭都不重擺 */ soft = false) {
+      const original = this.checkpoint, resume = keep
+      if (keep && (!this.save.ck || this.save.ck.m !== m.id || this.save.ck.i !== i ||
+          (this.save.ck.tp && m.intro !== 'd_' + this.save.ck.tp) || closed(this.save, tripOf(this.save.ck)) ||
+          (original && (this.st === 'pause' || this.st === 'fail') && tripOf(original) !== tripOf(this.save.ck)))) {
+        keep = false; i = 0
+      }
       if (soft) this.layN++; else { this.clear(); this.st = fast ? 'drive' : 'load'; this.T = 0 } this.m = m; this.i = i; this.failWhy = ''; const u = this.ui, w = this.w, ck = this.save.ck; let at = 0, clr: number[] = [], pos: number | undefined; this.checkpoint = null
-      if (keep && ck && ck.m === m.id && ck.i === i && (!ck.tp || m.intro === 'd_' + ck.tp)) { this.checkpoint = ck; this.sc = [...ck.sc]; this.earn = ck.cash; this.paid = ck.paid ?? 0; this.clk = ck.t; this.guests = [...(ck.guests ?? [0, 0])]; this.vends = ck.vends ?? 0; pos = ck.pos; at = ck.at ?? (/* 改版前沒記鋸到哪：會存檔就表示至少鋸完第一棵 */ i === 0 && m.job === 'clear' && !ck.clr ? (m.ev.find(e => e.k === 'tree') as { s: number } | undefined)?.s ?? 0 : 0); clr = [...(ck.clr ?? [])] } else { this.sc = [100, 100, 0, 0, 0, 0]; this.earn = this.paid = 0; this.clk = 0; if (i === 0 && ck?.m === m.id && (!ck.tp || m.intro === 'd_' + ck.tp)) this.save.ck = null }
+      if (keep && ck && ck.m === m.id && ck.i === i && (!ck.tp || m.intro === 'd_' + ck.tp)) { this.checkpoint = ck; this.sc = [...ck.sc]; this.earn = ck.cash; this.paid = ck.paid ?? 0; this.clk = ck.t; this.guests = [...(ck.guests ?? [0, 0])]; this.vends = ck.vends ?? 0; pos = ck.pos; at = ck.at ?? (/* 改版前沒記鋸到哪：會存檔就表示至少鋸完第一棵 */ i === 0 && m.job === 'clear' && !ck.clr ? (m.ev.find(e => e.k === 'tree') as { s: number } | undefined)?.s ?? 0 : 0); clr = [...(ck.clr ?? [])] } else { this.sc = [100, 100, 0, 0, 0, 0]; this.earn = this.paid = 0; this.clk = 0; if (!resume && i === 0 && ck?.m === m.id && (!ck.tp || m.intro === 'd_' + ck.tp)) this.save.ck = null }
+      this.code = this.checkpoint?.code ?? 0
+      this.aided = !!this.checkpoint?.aided
       let p = m.p, s = m.s, f: 1 | -1 = 1, v = 0; for (let j = 0; j < i; j++) { const q = m.steps[j]; v = 0; if (q.k === 'switch') { p = q.to; s = q.p.len - q.park; f = (-f) as 1 | -1 } else { p = q.p; s = q.s; if (q.k === 'pass') v = q.v } } if (at) { /* 倒木已經清掉的那一段不用再走一次 */ s = Math.max(s, at + 6); v = 0 } if (pos !== undefined) { s = pos; v = ck?.vel ?? 0 } this.cleared = at; this.clr = clr; if (!soft) this.rig(m.kinds, p, s, f); if (v) { this.sim.u.fill(v * f); this.sim.brake = 0; this.sim.bc.fill(0) }
       yield; const pr = this.profile(m); this.legs = pr.L; this.base = pr.base; this.prof = { len: pr.len }; this.leg = this.legs.findIndex(l => l.p === p && s >= l.a - 60 && s < l.b - 1); if (this.leg < 0) this.leg = 0
       yield; const lo = this.lookOf(m), lk = lo ? LOOK[lo] : null, day = (m.id.startsWith('d-') && m.job !== 'plow') || m.id === 'm1', mood = lk && day ? lk.mood : m.mood, wet = lk && day ? m.wet * .4 : m.wet; this.season(lo); w.env.rainT = lk && day ? 0 : m.rain; w.env.extraFogT = 0; w.env.seaOn = !!m.sea || (day && lo === 'sea'); w.env.cy.value = m.sea ? CLOUD_Y : CLOUD[m.intro.slice(2)] ?? CLOUD_Y; yield; if (soft) w.env.set(mood, false, 1.5); else w.env.set(mood, true); yield; this.wetT = wet; this.sim.wet = wet; this.sim.burn = m.id === 'm1' ? .75 : .85; this.roll = soft ? 2 : 0; this.rest = !soft; this.sim.kick = m.job === 'log' ? 1.8 : 3.4; this.launch = w.heavy = soft ? 4 : 0; this.sim.mercy = this.falls2; this.nightT = lk && day ? +lk.dark : mood === 'night' || mood === 'snownight' ? 1 : mood === 'storm' ? .35 : mood === 'dusk' ? .4 : mood === 'mist' ? .12 : mood === 'alpenglow' ? .15 : 0; if (!soft) this.night = this.nightT; const snow = !!lk?.se[0]; this.birds = snow || this.nightT > .9 ? 0 : lk && day ? .8 : mood === 'morning' ? 1 : mood === 'mist' ? .5 : mood === 'dusk' ? .3 : 0; this.bugs = snow ? 0 : mood === 'dusk' || this.nightT > .9 ? 1 : mood === 'morning' || mood === 'sakura' ? .35 : 0; this.bolts = mood === 'storm' ? 1 : 0; this.bolt = 5; this.halt = 0; this.sim.bend = null; this.handed = soft && !this.knows('reg')
       yield; if (i === 0 && p === A && s === 128) { this.come = 158; const K = this.others(this.sim.tune.diesel ? ['steam', 'tender'] : ['diesel', 'wood']); for (const k of K) { car(k); yield } w.opp.setup(K); for (const c of w.opp.cars) c.dirt = .3; w.opp.g.visible = true; this.greet(0) } else this.come = -1
-      this.side.set(!w.env.rainT && this.nightT < .7); for (const e of m.ev) { const o = this.event(e); if (o && !(o.p === p && o.s < s - 5) && !(this.legIx(o.p) < this.leg)) this.ev.push(o); else o?.off?.(); yield } if (soft && this.snowM === m) { if (this.snowRun) yield* this.snowRun as Generator<undefined>; this.snowRun = null } else if (m.kinds[0] === 'plow') { if (soft) { this.snow.clear(); this.snowRun = null } yield* this.snow.lay(m.ev, m.p, s, this.save.up.rotor, this.checkpoint?.figs) } yield; u.inp.reg = !this.did('regUp') ? 0 : v ? .5 : soft ? .3 : 0; u.inp.brake = v || soft ? 0 : 1; u.inp.hand = u.inp.sand = u.inp.inj = false; u.inp.whistle = 0; u.sync(); u.screen(''); if (!soft) u.show(true); this.veil(); this.held = null; this.grab = this.gone = false; for (const k of ['reg', 'brk']) u.el[k].classList.remove('auto'); this.helpN = this.helpT = this.idle = 0; this.helpK = ''; this.mine = {}; this.bad0 = this.sawT = this.own = -9; this.miss = false; this.lastHorn = ''; this.cordT = 0; this.braked = false; this.slowK = 1; this.lag = this.stuck = this.hornTime = this.wrong = 0; this.crewT = -99; this.speedRule = this.lagK = this.must = ''; u.root.classList.remove('held'); u.call(''); if (!soft) w.cut(); w.oy = w.op = 0; this.au.play(this.past(m, p, s)); u.el.coal.classList.toggle('hide', this.sim.tune.diesel); u.el.water.classList.toggle('hide', this.sim.tune.diesel); u.el.sand.classList.toggle('hide', this.plow)
+      this.side.set(!w.env.rainT && this.nightT < .7); yield; for (const e of m.ev) { const o = this.event(e); if (o && !(o.p === p && o.s < s - 5) && !(this.legIx(o.p) < this.leg)) this.ev.push(o); else o?.off?.(); yield } if (soft && this.snowM === m) { if (this.snowRun) yield* this.snowRun as Generator<undefined>; this.snowRun = null } else if (m.kinds[0] === 'plow') { if (soft) { this.snow.clear(); this.snowRun = null } yield* this.snow.lay(m.ev, m.p, s, this.save.up.rotor, this.checkpoint?.figs) } yield; u.inp.reg = !this.did('regUp') ? 0 : v ? .5 : soft ? .3 : 0; u.inp.brake = v || soft ? 0 : 1; u.inp.hand = u.inp.sand = u.inp.inj = false; u.inp.whistle = 0; u.sync(); u.screen('')
+      // 首頁無遮幕，先在看不見的位置量好儀表與操作區，交車時只切換可見性。
+      if (soft) u.el.hud.classList.add('staging')
+      u.show(true); yield; this.veil(); this.held = null; this.grab = this.gone = false; for (const k of ['reg', 'brk']) u.el[k].classList.remove('auto'); this.helpN = this.helpT = this.idle = 0; this.helpK = ''; this.mine = {}; this.bad0 = this.sawT = this.own = -9; this.miss = false; this.lastHorn = ''; this.cordT = 0; this.braked = false; this.slowK = 1; this.lag = this.stuck = this.hornTime = this.wrong = 0; this.crewT = -99; this.speedRule = this.lagK = this.must = ''; u.root.classList.remove('held'); u.call(''); if (!soft) w.cut(); w.oy = w.op = 0; this.au.play(this.past(m, p, s)); u.el.coal.classList.toggle('hide', this.sim.tune.diesel); u.el.water.classList.toggle('hide', this.sim.tune.diesel); u.el.sand.classList.toggle('hide', this.plow)
       yield; /* 路邊的人和牛在黑幕後面先放好，揭開才不會停格 */ for (let i = 0; i < 2; i++) { this.side.update(0, 0, s, p === A, () => { }); yield } const here = STOPS.find(q => PATHS[q.path] === p && Math.abs(q.stop - s) < 6); /* 沿線動物在第一格原本一次建立整群。先擺在發車位置，時間不走。 */
       for (const e of this.ev) if (e.p === p && (e.e.k === 'cow' || e.e.k === 'animal') && e.s - this.front > 122 && e.s - this.front < 340) { e.upd(0); yield }
-      if (here) { if (!soft) this.crowd(here, 'start'); this.spawned.add(here.id) } if (i === 0) { u.el.act.classList.toggle('low', m.job === 'mail'); if (m.begin === 'med') this.loadMed(here!) } yield; this.hud(true); yield
+      if (here) { if (!soft) this.crowd(here, 'start'); this.spawned.add(here.id) } u.el.act.classList.toggle('low', m.job === 'mail'); if (i === 0 && m.begin === 'med') this.loadMed(here!); yield; this.hud(true); yield
   }
   /** 接著開：已經開過的路段讓天色變過的（出洞口放晴、落石清掉雨變小、逃過雪崩天暗下來），要接上，不會又退回剛出發的樣子。回傳該放的音樂 */
   private past(m: Mission, p: Path, s: number) {
@@ -329,8 +393,55 @@ export class Game {
   private roll = 0; private waitN = 0;  private going = false
   private legIx(p: Path) { return this.legs.findIndex(l => l.p === p) }
   /** 這一步裡已經清到哪一棵倒木 */ private cleared = 0
-  private point(reset = false, /** 不在車站上：記下現在（或這裡）的位置和車速 */ pos?: number) { if (reset) this.clk = 0; this.checkpoint = this.save.ck = { m: this.m.id, i: this.i, t: this.clk, cash: this.earn, sc: [...this.sc], paid: this.paid, tp: this.m.id.startsWith('d-') ? this.m.intro.slice(2) : undefined, figs: [...this.snow.did], at: this.cleared || undefined, clr: this.clr.length ? [...this.clr] : undefined, pos, vel: pos === undefined ? undefined : Math.abs(this.sim.v), guests: this.guests[1] ? [...this.guests] : undefined, vends: this.vends || undefined }; store(this.save) }
-  private advance() { this.i++; this.cleared = 0; if (this.i >= this.m.steps.length) { this.finish(); return } const l = this.legIx(this.sim.path); if (l >= 0) for (let k = this.legs.length - 1; k >= 0; k--) if (this.legs[k].p === this.sim.path && this.sim.s >= this.legs[k].a - 30) { this.leg = k; break } this.still = 0; this.point() }
+  private code = 0; private aided = false; private signalTime = 0; private routing = false
+  private beginCode() {
+    if (this.m.id !== 's6' || !CODES[this.i] || this.code >= CODES[this.i].length) return
+    this.routing = true; this.signalTime = 0
+    const u = this.ui
+    u.letGo(); u.hush(); u.ghost('',0); u.way(''); u.call('')
+    u.signals(CODES[this.i],this.code,!this.did('dispatch'))
+    this.point(false,this.sim.s)
+  }
+  private signalTap(n: number, aid = false) {
+    if (!this.routing || this.st !== 'drive' || this.ui.frozen) return
+    const seq = CODES[this.i]
+    if (n !== seq[this.code]) {
+      this.ui.buzz(40); this.au.clank(.35); this.ui.signals(seq,this.code,true)
+      return
+    }
+    this.aided ||= aid
+    this.code++; this.signalTime = 0
+    this.au.bell(660 + n * 165,.12)
+    this.routing = this.code < seq.length
+    this.ui.signals(seq,this.code,!this.did('dispatch'))
+    if (!this.routing && !this.aided) this.got('dispatch')
+    this.point(false,this.sim.s)
+  }
+  private signalWait(dt: number) {
+    const seq = CODES[this.i], before = this.signalTime
+    this.signalTime += dt
+    if (before < 5 && this.signalTime >= 5) this.ui.signals(seq,this.code,true)
+    if (before < 20 && this.signalTime >= 20) { this.recall(); this.ui.signals(seq,this.code,true) }
+    if (this.auto || this.signalTime >= 40) {
+      if (!this.auto) this.ui.aid('lamp'+seq[this.code])
+      this.signalTap(seq[this.code],true)
+    }
+  }
+  private point(reset = false, /** 不在車站上：記下現在（或這裡）的位置和車速 */ pos?: number) {
+    if (reset) this.clk = 0
+    this.checkpoint = { ...(this.m.id === 's6' ? { code: this.code, aided: this.aided } : {}), tripId: this.checkpoint ? tripOf(this.checkpoint) : Math.max(Date.now(), (this.save.expired ?? 0) + 1).toString(36) + '-' + Math.random().toString(36).slice(2), m: this.m.id, i: this.i, t: this.clk, cash: this.earn, sc: [...this.sc], paid: this.paid, tp: this.m.id.startsWith('d-') ? this.m.intro.slice(2) : undefined, figs: [...this.snow.did], at: this.cleared || undefined, clr: this.clr.length ? [...this.clr] : undefined, pos, vel: pos === undefined ? undefined : Math.abs(this.sim.v), guests: this.guests[1] ? [...this.guests] : undefined, vends: this.vends || undefined }
+    // 本頁可能先因為改設定而讀到另一頁的過洞點或結算紀錄。
+    if (closed(this.save, tripOf(this.checkpoint)) || (this.save.ck && behind(this.checkpoint, this.save.ck))) return
+    // 未領過獎的長途班次也須保留它的有效身分。
+    const advances = this.save.advances ??= {}
+    advances[tripOf(this.checkpoint)] ??= this.paid
+    this.save.ck = this.checkpoint
+    store(this.save)
+  }
+  private advance() { this.i++; this.cleared = 0; if (this.i >= this.m.steps.length) { this.finish(); return } const l = this.legIx(this.sim.path); if (l >= 0) for (let k = this.legs.length - 1; k >= 0; k--) if (this.legs[k].p === this.sim.path && this.sim.s >= this.legs[k].a - 30) { this.leg = k; break } this.still = 0
+    if (this.m.id === 's6') { this.code = 0; this.aided = false; this.beginCode() }
+    else this.point()
+  }
   private person(i: number, p: Path, s: number, x: number, y: number, dir: number) { const q = new Person(i), P = this.w.at(p, s, x, y); q.g.position.copy(P); q.dir = dir; q.g.rotation.y = -dir; q.update(0); this.w.sc.add(q.g); this.folk.push({ p: q, path: p, s, n: i }); return q }
   private waving(dt: number) { for (const q of this.windows) { q.p.update(dt); q.p.rig.b.head.rotation.x = .42 } }
   /** 載過的乘客探出首頁那列車的窗戶揮手 */
@@ -424,7 +535,7 @@ export class Game {
           else if (d < 70 && G.kmh < 9) G.hint(G.ui.inp.reg >= .06 ? 'regDown' : 'brkUp')
           if (st === 1 && G.hornCleared('signal', true)) wh += G.hornRule ? .46 : dt
           else wh = 0
-          if (wh > .35) { st = 2; t = 0; who?.go([spot]) }
+          if (wh > .35) { st = 2; o.waitingFlag = true; G.ghostK = G.must = ''; t = 0; who?.go([spot]) }
         }
         if (st === 2) { t += dt; if (who?.done && t > 1.2) { st = 3; t = 0; const f = G.flag; who.rig.b.a2R.add(f); f.position.set(0, -.3, -.05); f.rotation.set(0, 0, -1.6); who.wantWave = 1; who.dir = e.p.at(e.p.th, e.s) + Math.PI; G.talk('sig_ok', 5, true); G.bonus(40); o.haz = false } } if (st === 3) { t += dt; if (who) who.dir = damp(who.dir, e.p.at(e.p.th, e.s) + Math.PI, 3, dt); if (d < -40) { o.done = true; sg.set('green') } } if (st < 3 && d < -4) G.fail('signal')
       }, off: () => { sg.set('green') } }; return o }
@@ -448,12 +559,12 @@ export class Game {
   }
   /** 牛站在軌道上：不鳴笛牠不走。車會自己停在牠前面，撞不到，也不算失敗 */
   private cows(e: Extract<Evt, { k: 'cow' }>, base: { e: Evt, haz: boolean, done: boolean }): Ev {
-    const w = this.w, G = this, h = w.ground(e.p, e.s), kind = has('buffalo') ? 'buffalo' : 'goat', th = e.p.at(e.p.th, e.s); let L: Animal[] = [], st = 0, whi = 0, wait = 0, gone = 0, self = false; const C = w.at(e.p, e.s, 0), y0 = e.p.at(e.p.y, e.s), hd = (x: number) => { const q = w.at(e.p, e.s, x); return Math.abs(w.hf.height(q.x, q.z) - y0) }, sd = e.sd ?? (hd(-7) < hd(7) ? -1 : 1), off = (a: Animal) => Math.abs((a.x - C.x) * Math.cos(th) + (a.z - C.z) * Math.sin(th))
+    const w = this.w, G = this, h = w.ground(e.p, e.s), kind = has('buffalo') ? 'buffalo' : 'goat', th = e.p.at(e.p.th, e.s); let L: Animal[] = [], st = 0, whi = 0, wait = 0, gone = 0, self = false; const C = w.at(e.p, e.s, 0), focus = w.at(e.p, e.s + 1, 0), y0 = e.p.at(e.p.y, e.s), hd = (x: number) => { const q = w.at(e.p, e.s, x); return Math.abs(w.hf.height(q.x, q.z) - y0) }, sd = e.sd ?? (hd(-7) < hd(7) ? -1 : 1), off = (a: Animal) => Math.abs((a.x - C.x) * Math.cos(th) + (a.z - C.z) * Math.sin(th))
     const o: Ev = { ...base, s: e.s, p: e.p, upd: dt => {
       const d = e.s - G.front, v = Math.abs(G.sim.v); if (!L.length && d < 340) { const R = rng(e.s); for (let i = 0; i < e.n; i++) { const a = (G.m === MISSIONS[0] && G.firstHerd.pop()) || new Animal(kind, h), q = w.at(e.p, e.s + 1.2 + i * 1.5, (i - (e.n - 1) / 2) * 1.5 - sd * .3); a.x = q.x; a.z = q.z; a.dir = th + sd * (1.35 + R() * .5) + (i === 1 ? Math.PI : 0); a.t = R() * 9; a.pace = kind === 'goat' ? 4 : 2.5; if (i === e.n - 1 && e.n > 2) a.g.scale.setScalar(.64); w.sc.add(a.g); L.push(a) } } for (const a of L) a.update(dt)
       if (d < -4 && st < 3) { st = 3; o.haz = false; gone = 0; G.back0 = 0 } /* 已經過去了就不再管 */
       if (st === 0 && d < 122) { st = 1; G.au.moo(.5); G.talk('cow', 25, true); for (const a of L) { a.state = 'alert'; a.delay = 1e9 } /* 抬頭看火車 */ }
-      if (st > 0 && st < 3 && d < 112 && d > 3) { const q = w.poi; q.n = 1; q.side = -sd; q.p.copy(w.at(e.p, e.s + 1, 0)); q.p.y += .9 } if (st === 1) { G.herd = G.T + 1; const know = G.did('cord') && G.did('cow'), able = know && G.did('brkUp'); if (know && (v < 6 || d < 95)) G.asked = G.T; G.hint('cord'); if (G.hornCleared('cow', d < v * 3.5 + 16)) whi += G.hornRule ? .46 : dt; /* 都學會了才幫忙停、幫忙拉；沒學會就讓時間停在這裡，等他自己拉 */ if (able) G.stopAt(d - 7); else if (d < v * 3.5 + 16) G.must = 'cord'; if (d < 26 && v < 2) wait += dt; if (!G.hornRule && wait > (able ? 3 : 40) /* 還不會的多等一會兒，但不會永遠擋在這裡 */ && !G.held) { self = true; G.held = { k: 'whistle', t: 1.1 }; G.ui.aid('cord') } if (whi > .3) { st = 2; L.forEach((a, i) => { a.state = 'alert'; a.delay = .1 + i * .35; a.wantDir = th + sd * (1.5 + (i - 1) * .16) }); G.au.moo(); setTimeout(() => G.au.moo(.7, 1.5), 500); if (!self && G.T - G.crewT > 3) G.bonus(30); G.talk('anim_ok') } }
+      if (st > 0 && st < 3 && d < 112 && d > 3) { const q = w.poi; q.n = 1; q.side = -sd; q.p.copy(focus); q.p.y += .9 } if (st === 1) { G.herd = G.T + 1; const know = G.did('cord') && G.did('cow'), able = know && G.did('brkUp'); if (know && (v < 6 || d < 95)) G.asked = G.T; G.hint('cord'); if (G.hornCleared('cow', d < v * 3.5 + 16)) whi += G.hornRule ? .46 : dt; /* 都學會了才幫忙停、幫忙拉；沒學會就讓時間停在這裡，等他自己拉 */ if (able) G.stopAt(d - 7); else if (d < v * 3.5 + 16) G.must = 'cord'; if (d < 26 && v < 2) wait += dt; if (!G.hornRule && wait > (able ? 3 : 40) /* 還不會的多等一會兒，但不會永遠擋在這裡 */ && !G.held) { self = true; G.held = { k: 'whistle', t: 1.1 }; G.ui.aid('cord') } if (whi > .3) { st = 2; L.forEach((a, i) => { a.state = 'alert'; a.delay = .1 + i * .35; a.wantDir = th + sd * (1.5 + (i - 1) * .16) }); G.au.moo(); setTimeout(() => G.au.moo(.7, 1.5), 500); if (!self && G.T - G.crewT > 3) G.bonus(30); G.talk('anim_ok') } }
       if (st === 2) { G.herd = G.T + 1; gone += dt; if (L.every(a => off(a) > 3.1)) { st = 3; o.haz = false; if (G.back0 > 0) { G.back0 = 0; u0.nudge('brake', 0); u0.nudge('reg', Math.max(.6, u0.inp.reg)); u0.regrip(); G.au.ratchet(); G.au.clank(.3) } } else if (G.did('brkUp')) G.stopAt(d - 6) } if (st === 3 && ((gone += dt) > 16 || d < -90)) { o.done = true; o.off!() }
     }, off: () => { for (const a of L) { w.sc.remove(a.g); a.rig.mesh.skeleton.dispose() } L = []; G.back0 = 0 } }; const u0 = this.ui; return o
   }
@@ -495,7 +606,7 @@ export class Game {
   /** 開的是雪犁車（除雪班、補給班，還有雪山市集）：要鏟雪、噴雪 */ get plow() { return this.m.kinds[0] === 'plow' }
   private plough(dt: number, v: number) {
     const w = this.w, S = this.snow, s = this.sim, u = this.ui, I = u.inp; this.numb = Math.max(0, this.numb - dt); s.snow = this.snowDrag = S.update(dt, s.path, this.front, this.rear, v * Math.sign(s.v * s.facing || 1), this.hornRule === 'ice' && !this.did('ice') && this.held?.k !== 'whistle' ? 0 : s.whistle, this.auto, /* 噴過雪人（雪球）以後，才由司爐幫忙瞄 */ this.fresh && this.seen.includes(this.cruise ? 'ava' : 'aim'), this.fresh && this.did('ledge'))
-    { /* 真的做成了才算學會：雪人堆滿、雪簷噴掉、雪球打碎 */ const q = S.lock as { fill?: number, hp?: number } | null, got = (k: string) => { if (this.seen.includes(k) || this.auto) return; this.seen.push(k); store(this.save); u.good(); this.au.bell(1318, .1) }; if (S.finger && q && !S.crew) { if (q.fill !== undefined || this.cruise) this.aimT = this.T; if (q.fill === undefined &&  (q.hp ?? 1) <= 0) got(this.cruise ? 'ava' : 'x:ledge') } if (S.made !== this.madeN) { this.madeN = S.made; /* 這一個全程由玩家噴滿才算 */ if (!this.auto && S.made && S.own) got('aim') } S.known = this.seen.includes('aim') } const V0 = this.tv; if (S.finger) { const q = S.lock as { fill?: number, hp?: number, pos: THREE.Vector3 } | null; if (q) S.px(V0.copy(S.want), V0); u.aim(q ? V0.x : S.finger[0], q ? V0.y : S.finger[1], q ? q.fill ?? 1 - (q.hp ?? 1) : 0, q ? 2 : 1) } else u.aim(0, 0, 0, 0)
+    { /* 真的做成了才算學會：雪人堆滿、雪簷噴掉、雪球打碎 */ const q = S.lock as { fill?: number, hp?: number, assisted?: boolean } | null, got = (k: string) => { if (this.seen.includes(k) || this.auto) return; this.seen.push(k); store(this.save); u.good(); this.au.bell(1318, .1) }; if (S.finger && q && !q.assisted) { if (q.fill !== undefined || this.cruise) this.aimT = this.T; if (q.fill === undefined &&  (q.hp ?? 1) <= 0) got(this.cruise ? 'ava' : 'x:ledge') } if (S.made !== this.madeN) { this.madeN = S.made; /* 這一個全程由玩家噴滿才算 */ if (!this.auto && S.made && S.own) got('aim') } S.known = this.seen.includes('aim') } const V0 = this.tv; if (S.finger) { const q = S.lock as { fill?: number, hp?: number, pos: THREE.Vector3 } | null; if (q) S.px(V0.copy(S.want), V0); u.aim(q ? V0.x : S.finger[0], q ? V0.y : S.finger[1], q ? q.fill ?? 1 - (q.hp ?? 1) : 0, q ? 2 : 1) } else u.aim(0, 0, 0, 0)
     /* 快到站、開太快、雪太重的時候，先教煞車 */ const st = this.step, busy = s.over > 1 || S.strain > 1.02 || (st.k === 'stop' && st.p === s.path && st.s - s.s < v * v / .84 + 40), old = this.calm > 5 || this.T - this.aimT > 8 /* 一直沒噴到 */
     const drift = this.cruise ? null : S.drift()
     if (!this.auto && S.flow > .3 && !this.ghostK && !this.cruise && !busy) {
@@ -511,7 +622,6 @@ export class Game {
         }
       }
     }
-    if (this.ghostK === 'aim' && S.crew && S.crewRule !== this.aimRule()) S.crew = 0
     if (this.ghostK === 'aim' && !this.cruise && !S.crew && !(this.led ? this.did('ledge') : this.seen.includes('aim'))) this.must = 'aim'
     if (this.ghostK === 'aim' && this.cruise) {
       const b = this.aimTarget = S.ball()
@@ -519,6 +629,7 @@ export class Game {
       if (!b || V0.z >= 1 || !inAim(u.ax) || u.ay <= 0 || u.ay >= VH || document.elementFromPoint(u.ax, u.ay)?.id !== 'c') this.ghostK = ''
       else if (!this.seen.includes('ava') && S.reach(b)) this.must = 'aim'
     }
+    if (this.ghostK === 'aim' && S.crew && S.crewTarget !== this.aimTarget) S.crew = 0
     if (!this.cruise) { const f = drift && (this.led || (S.finger && S.lock?.pos === drift.pos)) ? drift : S.next() ?? drift; if (f) { const q = w.shoot; q.p.copy(f.pos).y += 1.6; q.side = f.side; q.n = 1; q.hold = !!S.finger } }
     if (S.strain > 1.02 && !this.cruise && !this.ghostK) this.hint(I.reg > .06 ? 'regDown' : 'brkUp')
     /* 齒軌：進去前先慢下來；咬上去以後一齒一齒地響 */ for (const r of s.path.rack) { const d = r.a - this.front; if (d < 130 && this.front < r.b && (this.speedRule === 'rack' || v * v - RACK * RACK > 2 * .4 * (d - 14))) this.speedLesson('rack', v, RACK + .4) } if (s.cog) { const n = Math.floor(s.s / .42); if (n !== this.cogN) { this.cogN = n; this.au.cog(v); if (v > RACK + .6) { w.shake = Math.max(w.shake, .7); for (let i = 0; i < 4; i++) { const q = V0.set((Math.random() - .5) * .3, .12, -1.5).applyMatrix4(w.train.loco.m); w.puffs.add(q.x, q.y, q.z, (Math.random() - .5) * 3, 1 + Math.random() * 2, (Math.random() - .5) * 3, { life: .4, s0: .07, s1: .02, a: 1.4, col: [1, .6, .2], add: 1, buoy: -9 }) } } } }
@@ -549,9 +660,9 @@ export class Game {
       b.rotation.z = Math.sin(G.T * 1.7 + e.s) * .06
       if (d < 200) G.talk('bag', 999, true)
       if (d < 70 && d > 0) {
-        G.ui.act(ICON.bag)
+        G.ui.act(G.armT > 0 ? null : ICON.bag)
         // 低速爬坡會快速失速，縮短預告時間。停車時先教起步。
-        if (v > .3 && G.armT <= 0) {
+        if (v >= .04 && d <= v * 12 && G.armT <= 0) {
           const lead = lerp(.45, .75, ss(1, 3, v))
           G.ui.due = clamp((d / v - lead) / 3)
           G.ui.ring(G.ui.due)
@@ -582,20 +693,34 @@ export class Game {
   private stoke(k: string) { if (this.held || this.T < this.stokeT) return; this.stokeT = this.T + 1.6; if (k === 'coal') this.coal(); else if (k === 'water') this.held = { k: 'inj', t: 5 }; else if (k === 'sand') this.held = { k: 'sand', t: 2 } }
   /** 已開放的按鈕常駐，未教的耗材到該關再出現。 */ private fresh = false; private solo = false
   private veil() { const E = this.ui.el, S = this.save, m = this.m; this.fresh = m.id.startsWith('d-') ? !S.best[m.intro] : !S.stars[m.id]; this.solo = this.fresh; for (const k in AFTER) E[k].classList.toggle('wait', k === 'gau' ? !this.knows(k) : this.later(k)); E.hud.classList.toggle('known', this.knows('reg')) }
-  private unveil(...ks: string[]) { for (const k of ks) { const e = this.ui.el[k]; if (!e?.classList.contains('wait')) continue; if (!this.seen.includes(k)) { this.seen.push(k); store(this.save) } e.classList.remove('wait'); e.classList.add('new'); setTimeout(() => e.classList.remove('new'), 750) } }
+  private flashControl(e: HTMLElement) {
+    if (e.classList.contains('new')) return
+    const done = (a: AnimationEvent) => {
+      if (a.target !== e || a.animationName !== 'nw') return
+      e.classList.remove('new')
+      e.removeEventListener('animationend', done)
+      e.removeEventListener('animationcancel', done)
+    }
+    e.addEventListener('animationend', done)
+    e.addEventListener('animationcancel', done)
+    e.classList.add('new')
+  }
+  private unveil(...ks: string[]) { for (const k of ks) { const e = this.ui.el[k]; if (!e?.classList.contains('wait')) continue; if (!this.seen.includes(k)) { this.seen.push(k); store(this.save) } e.classList.remove('wait'); this.flashControl(e) } }
   private launch = 0; private rest = true
   private help(dt: number, v: number, d: number | null) {
     if (v < .06) this.rest = true; else if (this.rest && v > .12 && this.sim.reg > .1) { this.rest = false; this.launch = 7 } if (this.launch > 0) this.launch -= dt; this.w.heavy = this.launch /* 起步：煙、震動、排汽聲都放大 */
-    const I = this.ui.inp, s = this.sim; if (this.handed && (this.did('regUp') || I.reg >= .5 || I.brake > .1)) this.handed = false; if (v > 1.5 && !this.gone && !this.handed) { this.gone = true; this.unveil('gau'); if (this.rookie) this.bonus(10); /* 開得動就先給個好消息 */ if (this.did('regUp') && !this.knows('reg')) { this.seen.push('reg'); store(this.save); this.ui.el.hud.classList.add('known') } } /* 汽壓不對、煤水不夠、或自己動手加煤加水，汽壓錶才出來 */ if (this.solo && (this.coalT > 0 || I.inj || s.P < 6.6 || s.P > 10.7 || (!s.tune.diesel && (s.bed < .45 || s.W < .34)) || s.airFail)) { this.solo = false; const e = this.ui.el.gau; e.classList.add('new'); setTimeout(() => e.classList.remove('new'), 750) } if (this.i > 0) this.unveil('cam'); if (!s.tune.diesel) { if (s.bed < .45) { if (this.later('coal')) this.stoke('coal'); else this.unveil('coal') } if (s.W < .34) { if (this.later('water')) this.stoke('water'); else this.unveil('water') } }
+    const I = this.ui.inp, s = this.sim; if (this.handed && (this.did('regUp') || I.reg >= .5 || I.brake > .1)) this.handed = false; if (v > 1.5 && !this.gone && !this.handed) { this.gone = true; this.unveil('gau'); if (this.rookie) this.bonus(10); /* 開得動就先給個好消息 */ if (this.did('regUp') && !this.knows('reg')) { this.seen.push('reg'); store(this.save); this.ui.el.hud.classList.add('known') } } /* 汽壓不對、煤水不夠、或自己動手加煤加水，汽壓錶才出來 */ if (this.solo && (this.coalT > 0 || I.inj || s.P < 6.6 || s.P > 10.7 || (!s.tune.diesel && (s.bed < .45 || s.W < .34)) || s.airFail)) { this.solo = false; const e = this.ui.el.gau; this.flashControl(e) } if (this.i > 0) this.unveil('cam'); if (!s.tune.diesel) { if (s.bed < .45) { if (this.later('coal')) this.stoke('coal'); else this.unveil('coal') } if (s.W < .34) { if (this.later('water')) this.stoke('water'); else this.unveil('water') } }
+    if (this.held) { const h = this.held; if ((h.t -= dt) <= 0) { this.held = null; if (h.k === 'whistle') I.whistle = this.ui.cordDown ? .45 : 0; else I[h.k] = false } else if (h.k === 'whistle') I.whistle = .9; else I[h.k] = true }
+    if (this.ghostK === 'release') { this.large(''); return }
+    if (this.must === 'act' || this.bagWindow) { this.idle = 0; this.large('act'); return }
     // 汽門推了、煞車卻還踩著：煞車自己鬆開。自己鬆過一次煞車以後才幫
     const sig = this.signalAhead(), up = !!s.path && s.path.at(s.path.g, s.s) * s.facing > .015
     if (!this.auto && this.did('brkDown') && !sig && !s.airFail && this.sw !== 1 && (v < .08 || this.roll < 2.5) && I.reg >= (up ? .5 : .28) && I.brake > .08 && !this.ui.el.brk.classList.contains('drag')) { if ((this.easeT += dt) > .25) { this.easeT = -.6; this.ui.nudge('brake', 0); this.au.ratchet(); this.au.clank(.2) } } else this.easeT = Math.min(0, this.easeT + dt)
     // 第一趟衝過頭之前，司爐接手把車停進月台；不讓新手第一站就失敗
     if (this.rookie && this.did('brkUp') && !this.auto && d !== null && d > (this.grab ? -45 : -11) && (v > .25 || (this.grab && d < 11)) && s.rev === s.facing) { /* 停早了（離停車位置還超過 11 公尺）就放手，讓車再往前 */ const need = v * v / (2 * (Math.max(0, d) + 4)); if (need > .62 || this.grab) { if (!this.grab) { this.grab = true; this.au.clank(.4); this.ui.aid('brk'); this.au.ratchet(); for (const k of ['reg', 'brk']) this.ui.el[k].classList.add('auto') } I.reg = 0; I.brake = this.grabB = v < .4 && d < 11 ? .7 : need < .1 ? 0 : clamp(need * 1.05 + .06); this.ui.sync(); this.large(''); return } } else if (this.grab) { this.grab = false; for (const k of ['reg', 'brk']) this.ui.el[k].classList.remove('auto') }
-    if (this.held) { const h = this.held; if ((h.t -= dt) <= 0) { this.held = null; if (h.k === 'whistle') I.whistle = this.ui.cordDown ? .45 : 0; else I[h.k] = false } else if (h.k === 'whistle') I.whistle = .9; else I[h.k] = true }
     // 五秒還沒開動：不管手在亂按什麼，司爐直接鬆煞車、汽門推到一半，車子先走起來（已經拿過星的關卡等十秒）
     if (this.cruise) { this.large(''); return }
-    { let go = v < .5 && !this.dw && this.clearAhead(d); if (go) for (const q of this.ev) if (q.haz && !q.done && q.p === s.path && q.s - this.front < 90 && q.s > this.front - 5) { go = false; break } const can = this.did('regUp') && (I.brake < .1 || this.did('brkDown')); this.idle = go && can ? this.idle + dt : v > .8 || this.dw ? 0 : this.idle; if (!this.auto && go && can && this.idle > (this.save.stars[this.m.id] && !this.rookie ? 10 : 6)) { this.idle = -3; this.ui.aid('reg'); this.ui.nudge('brake', 0); this.ui.nudge('reg', Math.max(I.reg, up ? .75 : .55)); this.ui.regrip(); this.au.ratchet(); this.au.clank(.3); this.large(''); this.helpT = 0; this.letgo = true; return } }
+    { let go = v < .5 && !this.must && !this.dw && this.clearAhead(d); if (go) for (const q of this.ev) if (q.haz && !q.done && q.p === s.path && q.s - this.front < 90 && q.s > this.front - 5) { go = false; break } const can = this.did('regUp') && (I.brake < .1 || this.did('brkDown')); this.idle = go && can ? this.idle + dt : v > .8 || this.dw ? 0 : this.idle; if (!this.auto && go && can && this.idle > (this.save.stars[this.m.id] && !this.rookie ? 10 : 6)) { this.idle = -3; this.ui.aid('reg'); this.ui.nudge('brake', 0); this.ui.nudge('reg', Math.max(I.reg, up ? .75 : .55)); this.ui.regrip(); this.au.ratchet(); this.au.clank(.3); this.large(''); this.helpT = 0; this.letgo = true; return } }
     const easy = this.rookie || this.falls2 > 1 || (this.still > 4 && /^(brkDown|regUp)$/.test(this.ghostK)) /* 哪一關都一樣：停著發呆就幫忙開走 */, slow = easy ? 1 : 2.5, /** 還沒自己做過 */ pend = !!this.ghostK && !/^(keep|aim|look|mini|cam|sell|saw)/.test(this.ghostK) && !this.did(this.ghostK); if (this.hornRule || (this.speedRule && this.must) || (pend && this.slowK < .6)) { /* 停著等他：出口在 wait() */ this.large(this.ghostK); return } if (this.auto || !(easy || pend || (/^[ms]\d$/.test(this.m.id) && !this.save.stars[this.m.id])) || /^(keep|look|mini|cam)/.test(this.ghostK)) { this.large(''); return } const k = this.ghostK, now = /^reg/.test(k) ? I.reg : /^brk/.test(k) ? I.brake : /* 只看手勢要的那一個，左手晃汽門、右手亂按別的都不算有動 */ this.held ? 0 : k === 'cord' ? (I.whistle ? 7 : 0) : k === 'water' ? (I.inj ? 7 : 0) : k === 'sand' ? (I.sand ? 7 : 0) : k === 'hand' ? (I.hand ? 7 : 0) : 0
     if (k !== this.helpK || !k || Math.abs(now - this.helpV) > .02) { if (Math.abs(now - this.helpV) > .02 && !this.letgo) this.helpN = 0; this.letgo = false; this.helpK = k; this.helpV = now; this.helpT = 0; this.large(''); return }
     const hurry = k === 'regDown' || k === 'brkUp' || k === 'cord', on = this.helpN > 0, big = hurry ? 1.2 : on ? 1.5 : 4, /* 還沒自己做過的：先放大，二十秒再從頭比一次，四十秒還是不動才由司爐做這一次（不算學會） */ act = pend ? 40 : hurry ? (on ? 2 : 5) : on ? 4 : 9; this.helpT += dt / (pend ? 1 : slow); if (pend && this.helpT >= 20 && this.helpT - dt < 20) this.recall(); this.large(this.helpT > big ? k : ''); if (k === 'cord' && this.T < this.herd) return; /* 牛擋路：只把拉環放大，讓他自己拉 */ if (this.helpT < act) return
@@ -606,7 +731,15 @@ export class Game {
   private failCard() { const [t, icons] = FAIL[this.failWhy], d = this.failWhy === 'back' && !this.sim.tune.diesel && this.sim.P < 5 ? ['brake', 'coal'] : icons; this.st = 'fail'; this.ui.show(false); const r = this.ui.screen(`<div class="card"><h2>${t}<em>${d.map(q => ICON[q]).join('')}</em></h2><div class="btns"><button class="ib hot big" data-a="re" aria-label="再試一次">${ICON.retry}${TAP(3)}</button><button class="ib " data-a="home" aria-label="回車站">${ICON.home}</button></div></div>`, 'fl'); this.bind(r, { re: () => this.start(this.m, this.i, true), home: () => this.title() }) }
   /* ───── 結算 ───── */
   /** 運量變成小鎮的成長 */
-  private grow(m: Mission, n: number) { const id = m.to ?? 'sk', a = this.save.town[id] ?? 0; this.save.town[id] = a + n; this.grew = [id, a, a + n]; if (townLv(a + n) > townLv(a) && !this.fast) this.show = { t: 0, st: STATIONS.findIndex(q => q.id === id), lv: townLv(a + n) }; else this.town() }
+  private grow(m: Mission, n: number, S: Save) {
+    const id = m.to ?? 'sk', a = S.town[id] ?? 0
+    S.town[id] = a + n
+    return () => {
+      this.grew = [id, a, a + n]
+      if (townLv(a + n) > townLv(a) && !this.fast) this.show = { t: 0, st: STATIONS.findIndex(q => q.id === id), lv: townLv(a + n) }
+      else this.town()
+    }
+  }
   /** 小鎮升級：鏡頭先去看，新房子落成，再出票券 */
   /** 測試用：指定首頁是幾點 */
   hour: number | null = null
@@ -623,16 +756,54 @@ export class Game {
   private skip() { if (this.st !== 'result') return; if (this.show) this.show.t = 9; else if (this.vista && this.vista.t < 3.5) { this.vista.t = 3.5 } }
   private finish() {
     if (this.st === 'result') return
-    const s = this.sc, m = this.m, n = s[3], R: [string, number][] = [['平穩', clamp(s[0], 0, 100)], ['舒適', clamp(s[1], 0, 100)]]; if (m.job === 'mail') R[1] = [`郵袋 ${this.bags.join('/')}`, this.bags[1] ? 100 * clamp(this.bags[0] / this.bags[1]) : 100]; if (m.job === 'log') R[1] = ['木頭', clamp(s[1], 0, 100)]; if (m.job === 'clear' && this.clr.length) R[1] = ['除障', this.clr.reduce((a, b) => a + b, 0) / this.clr.length]; if (m.job === 'plow' && this.snow.total) R[1] = ['雪人', 100 * this.snow.made / this.snow.total]; if (m.job === 'market' && this.guests[1]) { R[1] = ['客人', 100 * this.guests[0] / this.guests[1]]; if (this.snow.total) R.push(['雪人', 100 * this.snow.made / this.snow.total]) } if (n) R.push(['準點', s[4] / s[5]], ['停站', s[2] / n]); const avg = R.reduce((a, b) => a + b[1], 0) / R.length; this.rows = R; this.starN = avg >= 85 ? 3 : avg >= 64 ? 2 : 1; const pay = Math.round((m.pay * (.55 + avg / 100 * .6) + this.earn) * (this.save.up.view ? 1.15 : 1)); const S = this.save; S.cash += Math.max(0, pay - this.paid); S.pay = Math.round(S.pay ? (S.pay + pay) / 2 : pay); const old = S.stars[m.id] ?? 0; S.stars[m.id] = Math.max(old, this.starN); S.best[m.id] = Math.max(S.best[m.id] ?? 0, Math.round(avg)); if (S.ck === this.checkpoint) S.ck = null; S.tut = true; S.runs++; S.km += this.prof.len / 1000; const had = unlocked(S), ds = /^d-(\S+)-(\d)-\d$/.exec(m.id); if (ds) { delete S.stars[m.id]; delete S.best[m.id]; const o = S.best[m.intro] ?? 0, nb = Math.round(avg); if (nb > o) { S.best[m.intro] = nb; if (o) this.rec = `${o} → ${nb}` } /* 星星照第幾班記：今天那一班真的是這一趟才蓋章（接著開改版前或別的分頁留下的那趟，可能不是） */ const g = S.today.k === ds[1] && tableOf(S, ds[1])[+ds[2]]?.intro !== m.intro ? [0, 0, 0] : S.days[ds[1]] ??= [0, 0, 0], first = !g[+ds[2]]; g[+ds[2]] = Math.max(g[+ds[2]], this.starN); if (!first) this.grew = null; else this.grow(m, 1 + this.starN); const ks = Object.keys(S.days).sort(); while (ks.length > 500) delete S.days[ks.shift()!] } else this.grow(m, this.starN); if (m.job && m.job !== 'pax' && !S.got.includes(m.job)) S.got.push(m.job); const fresh = unlocked(S).filter(q => !had.includes(q)); { /* 新拿到的塗裝馬上換上 */ const c = fresh.find(q => PAINT[q]); if (c) { S.paint = c; this.style() } } const news = fresh.map(q => GARAGE.find(g => g.id === q)!.name); store(S); this.st = 'result'; this.resultT = 0; this.ui.show(false); this.ui.ghost('', 0); this.ui.act(null); this.au.play('home'); this.log.push('DONE ' + m.id + ' ' + avg.toFixed(0) + ' pay ' + pay)
+    this.st = 'result'
+    const id = this.checkpoint && tripOf(this.checkpoint)
+    this.resultT = -1
+    const trip = this.layN
+    const live = () => this.st === 'result' && this.layN === trip && this.resultT < 0
+    const settle = (): void | Promise<void> => {
+      if (!live()) return
+      let show: (() => void) | undefined
+      const result = store(this.save, S => {
+        if (!live() || this.ui.frozen) return false
+        const duplicate = !!id && closed(S, id)
+        const paid = Math.max(this.paid, id ? S.advances?.[id] ?? 0 : 0)
+        if (id && !duplicate) (S.settled ??= []).push(id)
+        show = this.score(duplicate, S, paid)
+        return true
+      }, () => show?.())
+      const failed = (ok: boolean) => {
+        if (ok || !live()) return
+        if (this.ui.frozen) { (this.pending ??= []).push(settle); return }
+        this.ui.show(false)
+        const r = this.ui.screen(`<div class="card"><h2>進度未存</h2><div class="btns"><button class="ib hot big" data-a="re" aria-label="重試">${ICON.retry}</button><button class="ib" data-a="home" aria-label="車站">${ICON.home}</button></div></div>`, 'fl')
+        this.bind(r, { re: () => { this.ui.screen(''); return settle() }, home: () => this.title() })
+      }
+      if (typeof result === 'boolean') failed(result)
+      else return result.then(failed)
+    }
+    return settle()
+  }
+  private score(duplicate: boolean, S: Save, paid: number) {
+    const s = this.sc, m = this.m, n = s[3], R: [string, number][] = [['平穩', clamp(s[0], 0, 100)], ['舒適', clamp(s[1], 0, 100)]]; if (m.job === 'mail') R[1] = [`郵袋 ${this.bags.join('/')}`, this.bags[1] ? 100 * clamp(this.bags[0] / this.bags[1]) : 100]; if (m.job === 'log') R[1] = ['木頭', clamp(s[1], 0, 100)]; if (m.job === 'clear' && this.clr.length) R[1] = ['除障', this.clr.reduce((a, b) => a + b, 0) / this.clr.length]; if (m.job === 'plow' && this.snow.total) R[1] = ['雪人', 100 * this.snow.made / this.snow.total]; if (m.job === 'market' && this.guests[1]) { R[1] = ['客人', 100 * this.guests[0] / this.guests[1]]; if (this.snow.total) R.push(['雪人', 100 * this.snow.made / this.snow.total]) } if (n) R.push(['準點', s[4] / s[5]], ['停站', s[2] / n]); const avg = R.reduce((a, b) => a + b[1], 0) / R.length; const starN = avg >= 85 ? 3 : avg >= 64 ? 2 : 1; const pay = duplicate ? 0 : Math.round((m.pay * (.55 + avg / 100 * .6) + this.earn) * (this.save.up.view ? 1.15 : 1)); const old = S.stars[m.id] ?? 0, ds = /^d-(\S+)-(\d)-\d$/.exec(m.id)
+    let news: string[] = [], grow: (() => void) | undefined, rec = ''
+    if (!duplicate) {
+      S.cash += Math.max(0, pay - paid); S.pay = Math.round(S.pay ? (S.pay + pay) / 2 : pay); S.stars[m.id] = Math.max(old, starN); S.best[m.id] = Math.max(S.best[m.id] ?? 0, Math.round(avg)); if (S.ck && this.checkpoint && tripOf(S.ck) === tripOf(this.checkpoint)) S.ck = null; S.tut = true; S.runs++; S.km += this.prof.len / 1000; const had = unlocked(S); if (ds) { delete S.stars[m.id]; delete S.best[m.id]; const o = S.best[m.intro] ?? 0, nb = Math.round(avg); if (nb > o) { S.best[m.intro] = nb; if (o) rec = `${o} → ${nb}` } /* 星星照第幾班記：今天那一班真的是這一趟才蓋章（接著開改版前或別的分頁留下的那趟，可能不是） */ const g = S.today.k === ds[1] && tableOf(S, ds[1])[+ds[2]]?.intro !== m.intro ? [0, 0, 0] : S.days[ds[1]] ??= [0, 0, 0], first = !g[+ds[2]]; g[+ds[2]] = Math.max(g[+ds[2]], starN); if (first) grow = this.grow(m, 1 + starN, S); const ks = Object.keys(S.days).sort(); while (ks.length > 500) delete S.days[ks.shift()!] } else grow = this.grow(m, starN, S); if (m.job && m.job !== 'pax' && !S.got.includes(m.job)) S.got.push(m.job); const fresh = unlocked(S).filter(q => !had.includes(q)); { /* 新拿到的塗裝馬上換上 */ const c = fresh.find(q => PAINT[q]); if (c) { S.paint = c } } news = fresh.map(q => GARAGE.find(g => g.id === q)!.name)
+    }
+    return () => {
+    this.rows = R; this.starN = starN; this.rec = rec; grow?.(); if (news.length) this.style()
+    this.resultT = 0; this.ui.show(false); this.ui.ghost('', 0); this.ui.act(null); this.au.play('home'); this.log.push('DONE ' + m.id + ' ' + avg.toFixed(0) + ' pay ' + pay)
     const ix = MISSIONS.indexOf(m), nx = MISSIONS[ix + 1], from = STOPS.find(q => Math.abs(q.stop - m.s) < 5 && PATHS[q.path] === m.p)?.name ?? '雲頂', to = m.steps.at(-1)!, tn = to.k === 'stop' ? to.st.name : '避難側線'
     const r = this.ui.screen(`<div class="tk"><h2>${from} ⟶ ${tn}</h2><div class="mid"><div class="rows">${R.map(([k, v]) => `<div class="row"><span>${k}</span><em><u data-w="${v}"></u></em></div>`).join('')}</div><div class="st"><div>${[1, 2, 3].map(q => this.starN >= q ? ICON.star : ICON.star0).join('')}</div></div></div>${this.growRow(news)}<div class="foot"><div class="pay">${ICON.coin}<span id="pay">0</span></div><div class="btns">${ds ? `<button class="ib hot big" data-a="day" aria-label="今日班次">${ICON.day}${TAP(6)}</button>` : nx ? `<button class="ib hot big" data-a="nx" aria-label="下一趟">${ICON.play}${TAP(old ? 6 : 4)}</button>` : `<button class="ib hot big" data-a="map" aria-label="任務">${ICON.map}</button>`}<button class="ib " data-a="shop" aria-label="修車廠">${ICON.tools}</button><button class="ib " data-a="home" aria-label="車站">${ICON.home}</button></div></div></div>`, 'res'); (r as HTMLElement & { pay?: number }).pay = pay; const g1 = nx && !old && [...nx.steps].reverse().find(q => q.k === 'stop'); if (g1 && g1.k === 'stop' && !this.fast) { const N = V(), L = V().setFromMatrixPosition(this.w.train.loco.m); g1.p.pos(g1.s, N); const D = N.clone().sub(L).setY(0).normalize(); let H = L.y + 22; for (let i = 0; i < 300; i += 12) H = Math.max(H, this.w.hf.height(L.x + D.x * i, L.z + D.z * i) + 20 - i * .02); this.vista = { t: 0, H, L, D, N }; this.w.env.rainT = this.w.env.extraFogT = 0; this.w.env.set({ ...MOODS.dusk, zen: 0x24375f, hor: 0xd9926c, fog: 0x8d7f90, fogSun: 0xe9a274, fogD: .0011, fogH: 150, sunI: 1.5, envI: .85, el: 7, exp: .92, stars: .6 }, false, 1.5); this.nightT = .8 }
     if (this.show || this.vista) r.firstElementChild?.classList.add('hide')
     this.bind(r, { nx: () => this.start(nx), day: () => { this.title(); this.day() }, map: () => { this.title(); this.map() }, shop: () => { this.title(); this.shop() }, home: () => this.title() })
+    }
   }
   private growRow(news: string[]) { const g = this.grew; let h = ''; if (g) { const l = townLv(g[2]), up = l > townLv(g[1]), a = l ? LV[l - 1] : 0, b = LV[l] ?? g[2]; h = `<div class="gr ${up ? 'up' : ''}"><span>${STATIONS.find(q => q.id === g[0])!.name}</span><em><u style="width:${b > a ? Math.min(100, 100 * (g[2] - a) / (b - a)) : 100}%"></u></em><b>${ICON.town}${l}</b></div>` } if (this.rec) { h += `<div class="gr up"><b>${ICON.stamp}${this.rec}</b></div>`; this.rec = '' } if (news.length) h += `<div class="gr up"><b>${ICON.car}${news.join('、')}</b></div>`; this.grew = null; return h }
   /* ───── 每幀 ───── */
   tick(dt: number) {
     if (this.mid || this.ui.frozen) return
+    if (this.pending?.length) for (const f of this.pending.splice(0)) f()
     if (this.st === 'load') dt = 0; this.T += dt; const w = this.w, s = this.sim, u = this.ui; if (this.st === 'pause') return; GU.uGlA.value = 0
     if ((this.talkT -= dt) <= 0 && this.talkQ.length) { const id = this.talkQ.shift()!; this.said.delete(id); this.talk(id) }
     for (const q of this.walkers) { if (q.t > 900) continue; if (!q.on) { if ((q.t -= dt) <= 0) { q.on = true; q.go() } } else if (q.p.done || !q.p.path.length) { q.on = false; q.t = 999; q.end?.() } } for (const f of this.folk) if (f.p.g.visible) f.p.update(dt)
@@ -641,7 +812,7 @@ export class Game {
     if (this.bolts && (this.bolt -= dt) < 0) { this.bolt = 7 + Math.random() * 9; w.env.flash = .7 + Math.random() * .6; this.au.burst(0.01, 1, .01, 0); setTimeout(() => this.au.thunder(.5 + Math.random() * .6), 500 + Math.random() * 1300) }
     this.night = damp(this.night, this.nightT, .4, dt); w.lights(this.night); s.wet = damp(s.wet, this.slick ? .95 : this.wetT, 1.5, dt); if (this.flash > 0) { this.flash -= dt }
     const D = s.tune.diesel, near = w.mode === 0 ? 1 : w.mode === 1 ? .85 : .55, q = s.path; const sound = this.soundState ??= {} as Parameters<Sound['update']>[1]
-    sound.v = this.st === 'drive' ? s.v * this.slowK : s.v; sound.reg = s.reg; sound.P = s.P; sound.brake = s.airFail ? 0 : s.bc[0]; sound.whistle = s.P > 1 ? s.whistle : 0; sound.popping = s.popping && !D; sound.inj = s.injector; sound.bed = s.bed; sound.slip = s.slip; sound.over = s.over; sound.rain = w.env.rainAmt; sound.wind = w.env.rainAmt * .7 + ss(120, 240, w.cam.position.y) * .35; sound.bugs = this.bugs * (1 - w.env.rainAmt); sound.river = q === A ? clamp(1 - Math.abs(s.s - 666) / 70) : 0; sound.near = near; sound.tunnel = w.inTunnel; sound.hand = s.hand * (1 - s.handHeat * .5); sound.diesel = D; sound.birds = this.birds * (1 - w.inTunnel); sound.train = 1; sound.rotor = this.snow.near || this.snow.ava >= 0 ? clamp(this.snow.spinV / 15) : 0; sound.jet = this.snow.flow; sound.ava = this.snow.ava >= 0 ? clamp(1.25 - this.snow.gap / 60) : 0
+    sound.v = this.routing ? 0 : this.st === 'drive' ? s.v * this.slowK : s.v; sound.reg = s.reg; sound.P = s.P; sound.brake = s.airFail ? 0 : s.bc[0]; sound.whistle = !this.routing && s.P > 1 ? s.whistle : 0; sound.popping = s.popping && !D; sound.inj = s.injector; sound.bed = s.bed; sound.slip = s.slip; sound.over = s.over; sound.rain = w.env.rainAmt; sound.wind = w.env.rainAmt * .7 + ss(120, 240, w.cam.position.y) * .35; sound.bugs = this.bugs * (1 - w.env.rainAmt); sound.river = q === A ? clamp(1 - Math.abs(s.s - 666) / 70) : 0; sound.near = near; sound.tunnel = w.inTunnel; sound.hand = s.hand * (1 - s.handHeat * .5); sound.diesel = D; sound.birds = this.birds * (1 - w.inTunnel); sound.train = 1; sound.rotor = this.snow.near || this.snow.ava >= 0 ? clamp(this.snow.spinV / 15) : 0; sound.jet = this.snow.flow; sound.ava = this.snow.ava >= 0 ? clamp(1.25 - this.snow.gap / 60) : 0
     this.au.update(dt, sound)
   }
   /** 雪山線第一次出現：鏡頭從遠處的雪山推到雪犁車前 */ private debut = false
@@ -651,10 +822,11 @@ export class Game {
     w.view(dt, this.sim.path, this.sim.s, 1, 1, 0, false); if (this.st === 'shop') { const g = GLOW[this.sel], t = this.glowT += dt; GU.uGl0.value.set(g[0], g[1], g[2], 1).applyMatrix4(L.m).setW(g[6]); GU.uGl1.value.set(g[3], g[4], g[5]).applyMatrix4(L.m); GU.uGlA.value = /* 輪廓亮兩下就退掉，不蓋住車的質感 */ t < 2.1 ? (.5 - .5 * Math.cos(t * 6)) * (1.5 - t * .5) / w.env.cur.exp : 0 }
     if (m) { m.classList.toggle('on', !!pt); if (pt) { const q = V(pt[0], pt[1], pt[2]).applyMatrix4(L.m).project(w.cam); m.style.transform = `translate(${(q.x * .5 + .5) * VW}px,${(.5 - q.y * .5) * VH}px)` } }
   }
-  private tally(dt: number) { if (this.vista) this.far(dt); this.resultT += dt; const t = this.resultT, r = this.ui.el.scr as HTMLElement & { pay?: number }; r.querySelectorAll<HTMLElement>('[data-w]').forEach((e, i) => { if (t > .25 + i * .28 && !e.style.width) { e.style.width = e.dataset.w + '%'; this.au.click() } }); const p = r.querySelector('#pay'); if (p) p.textContent = String(Math.round((r.pay ?? 0) * ss(.6, 1.9, t))); if (t > 2 && t < 90) { const e = r.querySelector('.st'); if (e && !e.classList.contains('go')) { e.classList.add('go'); this.au.stamp(); this.au.coin(5) } } }
+  private tally(dt: number) { if (this.vista) this.far(dt); this.resultT += dt; const t = this.resultT, r = this.ui.el.scr as HTMLElement & { pay?: number }; r.querySelectorAll<HTMLElement>('[data-w]').forEach((e, i) => { if (t > .25 + i * .28 && !e.style.width) { e.style.width = e.dataset.w + '%'; this.au.click() } }); const p = r.querySelector('#pay'); if (p && t < 2.1) { const value = String(Math.round((r.pay ?? 0) * ss(.6, 1.9, t))); if (p.textContent !== value) p.textContent = value }; if (t > 2 && t < 90) { const e = r.querySelector('.st'); if (e && !e.classList.contains('go')) { e.classList.add('go'); this.au.stamp(); this.au.coin(5) } } }
   private soundState?: Parameters<Sound['update']>[1]
   private drive(dt: number, dt0 = dt) {
     const w = this.w, s = this.sim, u = this.ui, I = u.inp, st = this.step; this.ghostK = this.must = this.hornRule = ''; this.needB = .25; this.led = this.bagWindow = false; this.aimTarget = null; if (this.failWhy) { this.failT += dt; s.u = s.u.map(q => q * Math.exp(-dt * 2.4)); if (this.failWhy === 'derail') s.roll = s.roll.map((r, i) => damp(r, (Math.sign(r) || 1) * (.1 + .24 * clamp(Math.abs(r) * 8) + i * .02), 3, dt)); s.reg = 0; for (let i = 0; i < s.n; i++) s.q[i] += s.u[i] * dt; this.place(dt); w.view(dt, s.path, s.s, s.facing, 1, s.v, false); if (this.failT > 1.5) this.failCard(); return }
+    if (this.routing) { w.view(dt0, s.path, s.s, s.facing, 1, 0, false); this.signalWait(dt0); return }
     if (this.auto) { sandbox(); this.pilot(dt) } const H = this.halt; this.halt = 0; this.waving(dt); if (this.stall) { this.stall.update(dt, this.auto); for (const p of this.leavers) if (!p.path.length) p.g.visible = false } this.coalT -= dt; this.clk += this.dw ? 0 : dt
     if (this.cruise && !this.dw) { /* 逃命時由司爐控制車速，玩家專心瞄準 */ const g = s.path.at(s.path.g, s.s) * s.facing, e = Math.min(this.cruise, this.lim * .92) * (this.numb > 0 ? .52 : 1) - Math.abs(s.v); s.reg = clamp(e * .6 + Math.max(0, g) * 8); s.brake = clamp(-e * .45 + Math.max(0, -g) * 8.6 - (e > 0 ? e : 0)); s.whistle = I.whistle; s.sand = s.injector = false; I.reg = s.reg; I.brake = s.brake; u.sync() }
     else if (this.dw) { s.reg = 0; s.brake = 1; s.sand = false; s.whistle = s.P > 1 ? I.whistle : 0; s.injector = false; s.u.fill(0); const main = this.rear > 0; if (main) { s.bed = damp(s.bed, .8, .5, dt); s.W = damp(s.W, .82, .6, dt); s.sandLeft = damp(s.sandLeft, 1, .8, dt); s.P = damp(s.P, Math.max(s.P, 9), .4, dt) } this.dw.t += dt; if (this.dw.t > 3 && this.dw.t < 90 && !this.dw.quiet) u.due = 0, u.act(this.dw.t > 5 ? ICON.play : null); if ((this.dw.t > 2.2 && this.dw.end()) || (this.dw.t > 60 && !this.dw.quiet)) { const f = this.dw.fin; this.dw = null; u.act(null); w.override = null; for (const q of this.walkers) if (q.t <= 900 && !(q.t > 5 && !q.on)) { q.t = 999; if (q.p.path.length) { q.p.path = [] } q.end?.() } f(); if (this.st !== 'drive') return } }
@@ -673,9 +845,10 @@ export class Game {
     if (!this.dw) {
       if (st.k === 'stop' && st.p === s.path) { d = st.s - s.s; if (this.still > .45 && Math.abs(d) < 12) { this.arrive(st, d); d = null; this.grab = false } else { if (this.still > 1.5 && d >= 12 && d < 70 && I.reg < .1) this.talk('short', 9); if (d < -12) { revShow = true; if (v < 3) this.talk('over', 12); if (s.rev === s.facing && v < .3) this.hint('rev') } if (d < -170) this.fail('missed'); if (d < 200 && d > 40 && this.m.id === 'm1') this.talk('t_stop', 60) } }
       else if (st.k === 'switch' && st.p === s.path) { d = null; const S = st.p.len - STUB; if (s.s > S - 170) this.talk('sw1', 999); if (this.sw === 0) { const need = S + 3 - this.rear, room = s.path.len - 1.4 - this.front; if (v > .3) this.slow(need + (room - need) * .35, room) } if (this.rear > S + 3) { if (this.still > .3 && this.sw === 0) { this.sw = 1; this.au.ratchet(); this.au.clank(.7); this.talk(st.line, 5, true) } if (this.sw === 0) this.hint(I.reg > .05 ? 'regDown' : 'brkUp') } if (needRev) { this.hint(I.reg > .05 ? 'regDown' : 'rev'); u.el.rev.classList.add('need') } }
-      else if (st.k === 'pass' && s.path === st.p && s.s > st.s) this.advance(); else if (st.k === 'spur' && s.path === SPUR && s.s > SAND_FROM && this.still > .7) { this.i++; this.talk('saved', 5, true); this.au.play('dawn', 2); s.drag = 0; this.hold(() => this.dw!.t > 4.5, () => this.finish()) }
+      else if (st.k === 'pass' && s.path === st.p && s.s > st.s) { this.advance(); if (this.routing) return } else if (st.k === 'spur' && s.path === SPUR && s.s > SAND_FROM && this.still > .7) { this.i++; this.talk('saved', 5, true); this.au.play('dawn', 2); s.drag = 0; this.hold(() => this.dw!.t > 4.5, () => this.finish()) }
     }
     if (!needRev && u.el.rev.classList.contains('need')) u.el.rev.classList.remove('need'); if (u.el.rev.classList.contains('hide') === revShow) u.el.rev.classList.toggle('hide', !revShow)
+    if (this.m.id === 's6' && !this.dw && s.s - (this.checkpoint?.pos ?? this.m.s) >= 75) this.point(false,s.s)
     // 失敗與警告
     if (s.derail) { this.fail('derail'); return } const end = s.path.len - 1.4; if (this.front > end && s.path !== SPUR) { if (v > 2.4) { this.fail('buffer'); return } if (dir > 0) { s.u.fill(0); s.q = s.q.map(q => q - (this.front - end) * s.facing) } } else if (st.k === 'switch' && this.front > end - 26 && v > 1.5) this.talk('buffer', 6)
     if (dir < -.25 && s.rev === s.facing) { this.backS += v * dt; if (this.backS > 1.5) this.talk('back', 9); if (this.backS > 70) this.fail('back') } else if (dir >= 0) this.backS = 0; if (s.rev !== s.facing && v > .3 && this.sw !== 1 && ((d !== null && d > 190) || (s.facing > 0 && s.tail < 4))) { this.fail('back'); return } if (s.slip > .35) this.talk('slip', 14); if (s.over > 1.02) this.talk('fast', 9); const gr = s.path.at(s.path.g, s.s); if (!s.tune.diesel && v < .3 && I.reg > .6 && s.P < 5 && gr > .02) { this.talk('stall', 15); if (!this.ghostK && s.bed < .9) this.hint('coal') }
@@ -683,7 +856,14 @@ export class Game {
     if (v > .3) { if (Math.abs(s.acc) > 1.3 && !((this.launch > 0 || (this.roll < 15 && s.acc * s.rev > 0)) && s.brake < .1)) this.sc[0] -= 8 * dt; /* 起步有力是遊戲給的，不扣平穩 */ if (s.slip > .3) this.sc[0] -= 3 * dt; if (s.over > .97 && this.m.job !== 'log') this.sc[1] -= (s.over - .9) * (s.bend && s.s > s.bend.a - 20 && s.s < s.bend.b + 40 ? 4 : 38) * dt } if (this.save.km >= 0) { /* 里程於結算時累加 */ }
     // 鋼軌接縫
     const jn = Math.floor((s.s + 2) / 9.6); if (jn !== this.joint) { this.joint = jn; this.au.clack(v, w.mode === 2 ? .5 : 1); if (w.mode === 0) w.shake = Math.max(w.shake, clamp(v / 14) * .5) } if (s.over > 1) w.shake = Math.max(w.shake, (s.over - .95) * 2)
-    w.steam(dt, s, s.whistle); w.view(dt0, s.path, s.s, s.facing, 1, s.v, u.drag); this.teach(d, v, dt0); /* 正在等他做哪一樣，手就比哪一樣 */ if (this.must) this.ghostK = this.must; this.prove(v, dt0); this.wait(dt0, v); this.help(dt0, v, d); this.lead(); u.vig((s.over - .98) * 2.2); u.brakeTarget = this.needB; if (!this.fast) u.ghost(this.saw?.on ? this.saw.p < .3 || this.calm > 5 || this.T - this.sawT > (this.did('saw') ? 3 : .8) ? 'saw' : '' : this.failWhy || this.st !== 'drive' || (this.dw && this.ghostK !== 'act') ? '' : this.ghostK as Ghost, dt0); if (++this.hudN % 2 === 0 && !this.fast && !this.stall && !this.saw?.on) this.hud(this.hudN % 10 === 0, d)
+    w.steam(dt, s, s.whistle); w.view(dt0, s.path, s.s, s.facing, 1, s.v, u.drag); this.teach(d, v, dt0); /* 正在等他做哪一樣，手就比哪一樣 */ if (this.must) this.ghostK = this.must
+    if (this.ghostK === 'cord' && !s.tune.diesel && s.P <= 1) {
+      // 鍋爐要有時間回壓，不可停住物理等待無法發出的汽笛。
+      this.must = this.hornRule = ''
+      this.ghostK = ''
+      this.hint(s.lowWater ? 'water' : I.inj ? 'release' : s.bed < .45 ? 'coal' : I.reg >= .06 ? 'regDown' : s.airFail || u.el.brk.classList.contains('hide') ? 'hand' : 'keepB')
+    }
+    this.prove(v, dt0); this.wait(dt0, v); this.help(dt0, v, d); this.lead(); u.vig((s.over - .98) * 2.2); u.brakeTarget = this.needB; if (!this.fast) u.ghost(this.saw?.on ? this.saw.p < .3 || this.calm > 5 || this.T - this.sawT > (this.did('saw') ? 3 : .8) ? 'saw' : '' : this.failWhy || this.st !== 'drive' || (this.dw && this.ghostK !== 'act') ? '' : this.ghostK as Ghost, dt0); if (++this.hudN % 2 === 0 && !this.fast && !this.stall && !this.saw?.on) this.hud(this.hudN % 10 === 0, d)
   }
   /** 從青竹發車時，對向列車剛好從旁邊的股道進站 */
   private come = -1
@@ -708,15 +888,15 @@ export class Game {
   /** 推桿和汽笛看結果：推到車會動、收到底、煞到停、拉夠久，才算學會 */
   private recent(k: string, t = 3) { return this.T - (this.mine[k] ?? -99) < t }
   private prove(v: number, dt: number) {
-    if (this.auto) return; const I = this.ui.inp; /* 汽門：自己推的、而且車真的因此開動了，或推到近一半 */ if ((I.reg >= .45 && this.recent('regUp')) || (I.reg >= .28 && v > .5 && this.sim.acc * this.sim.rev > .05 && this.recent('regUp', 6))) this.got('regUp'); if (I.reg < .06 && this.recent('regDown')) this.got('regDown'); if (I.brake < .08 && this.recent('brkDown')) this.got('brkDown'); if (!this.did('cord') || this.hornRule) { this.cordT = this.held?.k !== 'whistle' && this.ui.cordDown /* 手指真的還拉著：點一下多響的那半秒不算 */ && I.whistle > .3 ? this.cordT + dt : 0; if (this.cordT > .45) this.got('cord') } else this.cordT = 0; this.lastHorn = this.hornRule; if (this.braked && v < .2) { if ((I.brake > .12 || this.dw) && this.recent('brkUp', 60)) this.got('brkUp'); this.braked = false }
+    if (this.auto) return; const I = this.ui.inp; /* 汽門：自己推的、而且車真的因此開動了，或推到近一半 */ if ((I.reg >= .45 && this.recent('regUp')) || (I.reg >= .28 && v > .5 && this.sim.acc * this.sim.rev > .05 && this.recent('regUp', 6))) this.got('regUp'); if (I.reg < .06 && this.recent('regDown')) this.got('regDown'); if (I.brake < .08 && this.recent('brkDown')) this.got('brkDown'); if (!this.did('cord') || this.hornRule) { this.cordT = this.held?.k !== 'whistle' && this.ui.cordDown /* 手指真的還拉著：點一下多響的那半秒不算 */ && I.whistle > .3 && this.sim.whistle > .3 ? this.cordT + dt : 0; if (this.cordT > .45) this.got('cord') } else this.cordT = 0; this.lastHorn = this.hornRule; if (this.braked && v < .2) { if ((I.brake > .12 || this.dw) && this.recent('brkUp', 60)) this.got('brkUp'); this.braked = false }
   }
   /** 正在等玩家自己做的是哪一樣、時間現在走多快（1＝平常，0＝停住） */ private must = ''; private needB = .25; private lag = 0; private lagK = ''; private slowK = 1; private stuck = 0; private crewT = -9
   /** 第一次遇到、還沒自己做過的操作：遊戲不代做，時間慢慢停下來，手和按鈕放大等他；一做，時間就接著走 */
   private wait(dt: number, v: number) {
-    const k = this.ghostK, I = this.ui.inp, S = this.snow, L = /^(cord|look|cam|mini|coal|water|sand)$/, known = !k || /^(keep|keepB|regUp|brkDown|rev)$/.test(k) || (/* 郵袋：等到圈縮到底才停下來等，太早停會教錯時機 */ k === 'act' ? true : k === 'aim' ? (/* 還噴不到就先不等 */ this.cruise > 0 && !S.reach(S.ball())) || this.seen.includes(this.cruise ? 'ava' : this.led ? 'x:ledge' : 'aim') : this.did(k)), M = this.must
-    const q = M || k, rule = q === 'aim' ? this.aimRule() : q, doing = q === 'cord' ? I.whistle > .3 && (this.held?.k === 'whistle' || (!this.hornRule && this.ui.cordDown)) : q === 'water' ? I.inj : q === 'sand' ? I.sand : q === 'hand' ? I.hand : q === 'look' ? this.ui.drag : q === 'aim' ? (!!S.finger && !!this.aimTarget && S.lock?.pos === this.aimTarget) || S.crew > 0 : q === 'regDown' ? I.reg < .06 : q === 'brkUp' ? I.reg < .06 && I.brake >= this.needB - .02 : q === 'act' ? this.armT > 0 : false
-    if (rule !== this.lagK) { this.lagK = rule; this.lag = this.stuck = 0 } if (k && !known && !doing) this.lag += dt; const on = !this.auto && !this.failWhy && !this.dw && !this.saw?.on && v > .3 && !doing && (!!M || (!known && this.lag > (L.test(k) ? 4.5 : 2.5)))
-    this.slowK = on ? this.slowK < .03 ? 0 : damp(this.slowK, 0, M ? 7 : 4, dt) : this.bagWindow ? damp(this.slowK, .4, 9, dt) : this.slowK > .97 ? 1 : damp(this.slowK, 1, 9, dt); const c = this.ui.root.classList; if (c.contains('held') !== this.slowK < .6) c.toggle('held')
+    const k = this.ghostK, I = this.ui.inp, S = this.snow, L = /^(cord|look|cam|mini|coal|water|sand)$/, known = !k || k === 'release' || /^(keep|keepB|regUp|brkDown|rev)$/.test(k) || (/* 郵袋：等到圈縮到底才停下來等，太早停會教錯時機 */ k === 'act' ? true : k === 'aim' ? (/* 還噴不到就先不等 */ this.cruise > 0 && !S.reach(S.ball())) || this.seen.includes(this.cruise ? 'ava' : this.led ? 'x:ledge' : 'aim') : this.did(k)), M = this.must
+    const q = M || k, rule = q === 'aim' ? this.aimRule() : q, doing = q === 'cord' ? I.whistle > .3 && (this.held?.k === 'whistle' || (!this.hornRule && this.ui.cordDown)) : q === 'water' ? I.inj : q === 'sand' ? I.sand : q === 'hand' ? I.hand : q === 'look' ? this.ui.drag : q === 'aim' ? ((!!S.finger || S.crew > 0) && !!this.aimTarget && S.lock?.pos === this.aimTarget) : q === 'regDown' ? I.reg < .06 : q === 'brkUp' ? I.reg < .06 && I.brake >= this.needB - .02 : q === 'act' ? this.armT > 0 : false
+    if (rule !== this.lagK) { this.lagK = rule; this.lag = this.stuck = 0 } if (k && !known && !doing) this.lag += dt; const on = !this.auto && !this.failWhy && !this.dw && !this.saw?.on && (q === 'act' ? !!M : v > .3) && !doing && (!!M || (!known && this.lag > (L.test(k) ? 4.5 : 2.5)))
+    this.slowK = on ? this.slowK < .03 || (M === 'act' && v < .7) ? 0 : damp(this.slowK, 0, M ? 7 : 4, dt) : this.bagWindow ? damp(this.slowK, .4, 9, dt) : this.slowK > .97 ? 1 : damp(this.slowK, 1, 9, dt); const c = this.ui.root.classList; if (c.contains('held') !== this.slowK < .6) c.toggle('held')
     /* 停在這裡等也要有出口，不可以卡住：二十秒沒做成就從頭再比一次；四十秒還是不行，這一次由司爐做（冒出司爐帽），不算學會，下次遇到再教。早就會的、或這一趟幫過的，等八秒 */
     if (!this.auto && this.hornRule && q === 'cord' && !this.held && !this.did(this.hornRule)) {
       const t = this.hornTime
@@ -738,7 +918,7 @@ export class Game {
     if (this.speedRule && k === 'brkUp') { this.rested.add(this.speedRule); this.speedRule = '' }
     if (k === 'brkUp') { delete this.mine.regDown; this.braked = false }
     const rule = k === 'aim' ? this.aimRule() : k; this.gave.add(rule); this.rested.add(rule); this.crewT = this.T; this.ui.aid(k)
-    if (k === 'cord') this.held = { k: 'whistle', t: 1.3 }; else if (k === 'regDown') { this.ui.nudge('reg', 0); this.au.clank(.2) } else if (k === 'brkUp') { this.ui.nudge('reg', 0); this.ui.nudge('brake', Math.max(I.brake, this.needB + .04)); this.au.ratchet() } else if (k === 'act') { this.own = -9; this.ui.onAct() } else if (k === 'aim') { this.snow.aim(0, 0, false); this.snow.crew = 4; this.snow.crewRule = rule } else if (k === 'coal') this.coal(); else if (k === 'water') this.held = { k: 'inj', t: 4 }; else if (k === 'sand') this.held = { k: 'sand', t: 2 }; else if (k === 'hand') this.held = { k: 'hand', t: 3 }
+    if (k === 'cord') this.held = { k: 'whistle', t: 1.3 }; else if (k === 'regDown') { this.ui.nudge('reg', 0); this.au.clank(.2) } else if (k === 'brkUp') { this.ui.nudge('reg', 0); this.ui.nudge('brake', Math.max(I.brake, this.needB + .04)); this.au.ratchet() } else if (k === 'act') { this.own = -9; this.ui.onAct() } else if (k === 'aim') { this.snow.aim(0, 0, false); this.snow.crew = 4; this.snow.crewRule = rule; this.snow.crewTarget = this.aimTarget } else if (k === 'coal') this.coal(); else if (k === 'water') this.held = { k: 'inj', t: 4 }; else if (k === 'sand') this.held = { k: 'sand', t: 2 }; else if (k === 'hand') this.held = { k: 'hand', t: 3 }
     if (/^(reg|brk)/.test(k)) this.ui.regrip()
   }
   /** 放大手和按鈕：正在等他、或剛剛做反了，就一直放大 */
@@ -780,7 +960,7 @@ export class Game {
   /** 前方的標記：先指擋路的東西，沒有就指下一站。遠的時候沿著鐵軌指，近了就停在要停的地方 */
   private wp = V(); private wy = .29; private lead() {
     const u = this.ui, s = this.sim, w = this.w; if (this.fast) return; if (this.dw || this.failWhy || w.override || w.fly > 0 || this.cruise || !s.path) { u.way(''); return }
-    const f = this.front; let k = '', S = 1e9; for (const q of this.ev) { const ahead = q.bagDistance ?? q.s - f; if (q.done || q.p !== s.path || ahead <= 0 || ahead > 170 || q.s > S || !(q.haz || q.e.k === 'cross' || q.e.k === 'bag')) continue; const c = q.e.k; k = c === 'cow' || c === 'animal' ? 'cow' : c === 'cross' || c === 'ice' ? 'horn' : c === 'bag' ? 'bag' : c === 'signal' ? /* 先停，停好了換成鳴笛 */ this.signalStopped(q.s - f) ? 'horn' : 'halt' : 'warn'; S = q.s }
+    const f = this.front; let k = '', S = 1e9; for (const q of this.ev) { const ahead = q.bagDistance ?? q.s - f; if (q.done || q.p !== s.path || (q.e.k === 'signal' ? ahead < -4 : ahead <= 0) || ahead > 170 || q.s > S || !(q.haz || q.e.k === 'cross' || q.e.k === 'bag')) continue; const c = q.e.k; k = c === 'cow' || c === 'animal' ? 'cow' : c === 'cross' || c === 'ice' ? 'horn' : c === 'bag' ? 'bag' : c === 'signal' ? /* 先停，停好了換成鳴笛 */ !q.waitingFlag && (s.tune.diesel || s.P > 1) && this.signalStopped(q.s - f) ? 'horn' : 'halt' : 'warn'; S = q.s }
     if (!k) { let i = this.i; while (this.m.steps[i]?.k === 'pass') i++; const t = this.m.steps[i]; if (!t) { u.way(''); return } k = t.k === 'stop' ? 'stn' : 'sw'; S = t.k === 'spur' ? s.path === SPUR ? 1e9 : SPUR_AT : t.p !== s.path ? 1e9 : t.k === 'switch' ? /* 車頭要開到這裡，車尾才過得了轉轍器 */ Math.min(s.path.len - 3, t.p.len - STUB + 5 + f - this.rear) : t.s; if (this.sw === 1) k = 'rev' } else S += 1
     const D = S - f, a = clamp(D, -30, 95), q = w.beside(s.path, clamp(f + a, 0, s.path.len), 0, this.wp); q.y += D < 60 ? 3.6 : 5.2; q.project(w.cam); const back = q.z > 1, rx = (back ? -q.x : q.x) * .5 + .5, ry = back ? .8 : .5 - q.y * .5, x = clamp(rx, .2, .72), y = clamp(ry, this.wy += ((this.talkT > 0 ? .41 : .29) - this.wy) * .15 /* 有字的時候讓到字下面 */, .66); /* 目標在畫面外：尖角朝著它 */ u.way(k, x * VW, y * VH, lerp(1.12, .86, clamp(D / 220)), back ? (rx < .5 ? 1.57 : -1.57) : Math.abs(rx - x) > .05 || Math.abs(ry - y) > .14 ? Math.atan2((ry - y) * VH, (rx - x) * VW) - Math.PI / 2 : 0)
   }

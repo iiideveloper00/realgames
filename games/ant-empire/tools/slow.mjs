@@ -51,10 +51,20 @@ export async function slow(g, api, runs) {
       if (on(right)) {
         const act = right.className.match(/r-(\w+)/)?.[1], hold = right.classList.contains('g-hold')
         wait(30)
+        if (!g.input.enabled || !on(right)) continue // 反應這一秒內可能已結算或換步驟
         if (!tapped) { tap('bite'); tapped = true; log.push('wrong') }
         else if (hold) {
           down(act); held = true; since = time; log.push('hold')
-          if (!early) { wait(6); up(act); held = false; early = true; wait(9) }
+          if (!early) {
+            wait(6)
+            const {wrong, replayed, retry} = g.coach, honey = g.herd.honey
+            up(act)
+            assert.equal(g.coach.wrong, wrong+1)
+            assert.equal(g.herd.honey, honey)
+            assert.equal(g.coach.replayed, replayed)
+            misses++; held = false; early = true; wait(9)
+            if (retry+1>=2) assert.ok(g.coach.replayed)
+          }
         } else { tap(act); log.push(act) }
         continue
       }
@@ -82,8 +92,51 @@ export async function slow(g, api, runs) {
     const status = [n, g.mode, Math.round(g.clock)+'s', '判錯'+misses, '重播'+replay, '反向重播'+reversed, '協助鍵'+offered, '合拍按鍵'+taps, g.save.tips.join(',')]
     console.log(...status)
     assert.equal(g.mode, 'result', JSON.stringify([g.step,g.coach.op,g.herd.honey,g.player.b.c,log.slice(-18)]))
-    assert.ok(g.result.stars[0] && g.mission.id === 'b5' && misses >= 3 && replay && reversed)
+    assert.ok(g.result.stars[0] && g.mission.id === 'b5' && early && misses >= 3 && replay && reversed)
     g.toTitle()
   }
   console.log(runs + '/' + runs + ' 守護蜜田慢反應通過')
+}
+
+// 每局 25 次觸控，15 次正確。只讀手指位置，錯時按另一顆鍵。
+export async function weave(g,api,runs) {
+  const dt = 1/30, wait = frames => { for(let j=0;j<frames;j++) g.frame(dt,dt) }
+  const hand = document.querySelector('.gr'), press = touchPad(g,api)
+  for (let n=0;n<runs;n++) {
+    g.newGame()
+    const old = {...g.save, mission:4,ch2:3,chap:2,ch3:5}
+    old.stars=old.stars.slice(0,13); old.stars[12]=3
+    old.best=old.best.slice(0,13); old.best[12]=231
+    g.save=api.migrate(old)
+    assert.equal(g.save.stars[13],0)
+    await g.start(g.entry)
+    const wrong = new Set()
+    while (wrong.size<10) wrong.add(Math.floor(Math.random()*24))
+    for (let i=0;i<25;i++) {
+      let delay=0
+      while (!hand.classList.contains('on') && delay++<120) wait(1)
+      assert.ok(hand.classList.contains('on') && hand.classList.contains('g-bite'))
+      const key = hand.className.match(/r-(bite|rally)/)[1]
+      wait(36)
+      const before=g.step, k=wrong.has(i) ? (key==='rally'?'bite':'rally') : key
+      press('pointerdown',k); wait(2); press('pointerup',k)
+      if (wrong.has(i)) assert.equal(g.step,before)
+      else assert.equal(g.wave,before+1)
+      if (i===11) {
+        g.pause()
+        const s=api.load(), stage=g.step, raft=g.pot.raft
+        assert.equal(s.snap.step,stage)
+        g.toTitle(); g.save=s; await g.start(g.entry,s.snap)
+        assert.equal(g.step,stage); assert.equal(g.pot.raft,raft)
+      }
+    }
+    wait(180)
+    const s=api.load()
+    assert.equal(g.mode,'result')
+    assert.ok(s.ch3===6 && s.stars[13]>=1 && s.best[13]>0 && !s.snap && s.stars[12]===3 && s.best[12]===231)
+    assert.ok(s.tips.includes('k:weave') && g.hurts===10)
+    console.log('PASS',n+1,g.result.name,g.result.time.toFixed(1)+'s', '15/25')
+    g.toTitle()
+  }
+  console.log(runs+'/'+runs+' 花瓣拼橋慢反應通過')
 }

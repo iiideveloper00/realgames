@@ -1,0 +1,1656 @@
+// Node 24. Load the actual TS classes without constructing Game or a renderer.
+import { registerHooks } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { transformSync } from 'rolldown/experimental'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+registerHooks({
+  resolve(id, ctx, next) { return next(ctx.parentURL?.endsWith('.ts') && /^\.\/\w+$/.test(id) ? id + '.ts' : id, ctx) },
+  load(url, ctx, next) {
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true }
+    if (!url.endsWith('.ts')) return next(url, ctx)
+    const source = transformSync(url, readFileSync(new URL(url), 'utf8')).code
+    return { format: 'module', source, shortCircuit: true }
+  }
+})
+// Node 24 exposes native process locks. Use deterministic lock queues in the race tests.
+const localLocks={request(_key,run){return Promise.resolve(run())}}
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:Object.create({locks:localLocks})})
+const noop = () => {}
+function element() {
+  const child = { style: {} }
+  return { append: noop, insertBefore: noop, setAttribute: noop, setPointerCapture: noop,
+    addEventListener(k, fn) { this[k] = fn }, dataset: {}, style: { setProperty: noop },
+    firstChild: child, firstElementChild: child, lastElementChild: {}, classList: { add: noop, remove: noop, toggle: noop } }
+}
+Object.assign(globalThis, { window: globalThis, innerWidth: 915, innerHeight: 412, addEventListener: noop,
+  document: { createElement: element, getElementById: element, documentElement: element() } })
+const {merge:legacyMerge}=await import('./legacy-merge.ts')
+const { Game } = await import('../src/game.ts')
+const { Hud } = await import('../src/hud.ts')
+const { Dives } = await import('../src/dives.ts')
+const { DAILY } = await import('../src/config.ts')
+const { fresh, migrate } = await import('../src/save.ts')
+const { CLOCK, VP } = await import('../src/util.ts')
+function game(props = {}) {
+  return Object.assign(Object.create(Game.prototype), { s: fresh(), mode: 'title', view: 0, pend: -1,
+    hud: { busy: noop, chartHint: noop, redo: noop, hint: noop, toast: noop }, snd: { play: noop, unlock: noop, warm: noop, frame: noop, music: noop } }, props)
+}
+function storage(s) {
+  const data = new Map([['deep-sea-1',JSON.stringify(s)]])
+  globalThis.localStorage = { getItem: k => data.get(k) ?? null, setItem(k,v) { data.set(k,v) },
+    removeItem(k) { assert.notEqual(k,'deep-sea-1'); data.delete(k) },
+    key: i => [...data.keys()][i], get length() { return data.size } }
+  return () => JSON.parse(data.get('deep-sea-1'))
+}
+
+test('latest launch wins as a pair, opening book cancels queued launch and preserves resume', async () => {
+  const s = migrate({ v: 1, ck: 'climax', done: 2 })
+  const read = storage(s), g = game({ s, raw: JSON.stringify(s) })
+  g.depart()
+  assert.deepEqual([g.pend, g.pendCk], [2, 'climax'])
+  g.okGo = () => true
+  g.ring()
+  g.okGo = () => false
+  g.nova().go()
+  g.okGo = () => true
+  const calls = []
+  g.dive = (...a) => calls.push(a)
+  g.ring()
+  await Promise.resolve()
+  assert.deepEqual(calls, [[6, '']])
+  g.ring()
+  Object.assign(g, { dv: { hush: noop, dress: noop }, inp: { setLever: noop }, sel: 0,
+    resetClimax: noop, toShip: noop, dockState: noop, music: noop })
+  Object.assign(g.hud, { show: noop, finder: noop, dock: noop })
+  g.book()
+  assert.equal(g.tab, 'book')
+  assert.equal(g.pend, -1)
+  await Promise.resolve()
+  assert.equal(calls.length, 1)
+  assert.deepEqual(read().rs, { m: 2, ck: 'climax' })
+  g.mode = 'fail'
+  g.save()
+  assert.deepEqual(read().rs, s.rs)
+})
+
+test('first marker can show an edge arrow immediately, then a diamond and hide', () => {
+  const h = new Hud(), m = h.mks[0]
+  assert.equal(m.hidden, true)
+  const d = { x: 100, y: 100, k: 'o', edge: 1, a: 1, txt: '30' }
+  h.markers([d], 1)
+  assert.equal(m.hidden, false)
+  assert.match(m.firstElementChild.style.transform, /rotate/)
+  d.edge = null
+  h.markers([d], 1)
+  assert.equal(m.firstElementChild.style.transform, '')
+  h.markers([], 0)
+  assert.equal(m.hidden, true)
+})
+
+for (const bits of [3, 6]) test('daily dish commits once, including old missing dish at ' + bits + ' pieces', () => {
+  const s = { ...fresh(), bits }
+  const read = storage(s), g = game({ s, raw: JSON.stringify(s), mode: 'dive', mission: DAILY,
+    inp: { clear: noop }, finish() { this.save() } })
+  g.hud.show = noop
+  let finish
+  const d = Object.assign(Object.create(Dives.prototype), { g, film: {}, day: { zone: 'stern' }, shards: 3,
+    hush: noop, prep: () => ({ complete: true, naturalWidth: 1 }), pz: { open(...a) { finish = a.at(-1) } } })
+  d.done()
+  g.save()
+  assert.equal(read().bits, bits)
+  assert.deepEqual(read().dish, [])
+  d.done()
+  finish()
+  assert.equal(read().bits, bits + 3)
+  assert.equal(read().dish.length, 1)
+})
+
+test('portal freezes animation and game timer, cancels 300 ms hold', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = new Hud(), a = { playState: 'running', pause() { this.playState = 'paused' }, play() { this.playState = 'running' } }
+  h.root.getAnimations = () => [a]
+  let held = 0, timed = 0
+  const b = h.hold('', '重來', () => held++)
+  b.isConnected = true
+  b.pointerdown({ preventDefault: noop })
+  CLOCK.set(() => timed++, 1000)
+  const g = game({ hud: h, inp: { clear: noop }, snd: { pause: noop }, trial: true })
+  t.mock.timers.tick(300)
+  g.portal(true)
+  t.mock.timers.tick(3000)
+  assert.deepEqual([held, timed, a.playState], [0, 0, 'paused'])
+  g.portal(false)
+  t.mock.timers.tick(1100)
+  assert.deepEqual([held, timed, a.playState], [0, 1, 'running'])
+  b.pointerdown({ preventDefault: noop })
+  t.mock.timers.tick(601)
+  assert.equal(held, 1)
+})
+
+const { Vector3: V, Object3D } = await import('three')
+const { Drift, Ch2 } = await import('../src/ch2.ts')
+const { Echo } = await import('../src/ch2.ts')
+const { Sub } = await import('../src/sub.ts')
+const { Sensors } = await import('../src/zones.ts')
+const { MISSIONS, toMeters, clamp } = await import('../src/config.ts')
+const { U } = await import('../src/ocean.ts')
+
+const { Input } = await import('../src/input.ts')
+test('two docks see a stale purchase before charging and keep the new balance', () => {
+  const s = { ...fresh(), pts: 500, rev: 1 }
+  const read = storage(s)
+  function dock() {
+    const g = game({ s: structuredClone(s), raw: JSON.stringify(s), dv: { hush: noop, dress: noop },
+      inp: { setLever: noop }, hud: { show: noop, finder: noop, hint: noop, dock(_, actions) { g.actions = actions } },
+      resetClimax: noop, toShip: noop, dockState: noop, nextGoal: () => ({}), music: noop })
+    g.dock(1, 'gear')
+    return g
+  }
+  const a = dock(), b = dock()
+  a.actions.buy('hull')
+  b.actions.buy('hull')
+  assert.equal(read().ups.hull, 1)
+  assert.equal(read().pts, 260)
+  b.s.pts += 50
+  b.save()
+  a.save()
+  assert.equal(read().pts, 310)
+})
+
+test('production go (even queued) and tp isolate all later saves', async () => {
+  // Run the public binding against a Game prototype without starting WebGL or Capacitor.
+  const { measurement } = await import('../src/measure.ts')
+  for (const op of ['go', 'tp', 'dive', 'reset', 'pos', 'model', 'chapter', 'auto']) {
+    const o = new Object3D()
+    const g = game({ camera: noop, sub: { reset: noop, o, pos:o.position }, dive: noop })
+    const read = storage(g.s)
+    g.dv = { g, c2: { g } }
+    const __game = measurement(g)
+    if (op === 'auto') { __game.auto = true; __game.auto = false }
+    else if (op === 'chapter') __game.dv.c2.g.dive(9)
+    else if (op === 'model') __game.sub.o.position.y = -80
+    else if (op === 'pos') __game.sub.pos.set(1,2,3)
+    else if (op === 'reset') __game.sub.reset(1,2,3,4)
+    else __game[op](9, 'tow')
+    assert.equal(g.trial,true,op)
+    g.save()
+    __game.trial = false
+    g.s.pts = 90
+    g.save()
+    g.ready = true
+    g.later?.()
+    g.save()
+    assert.deepEqual(read(), fresh())
+  }
+})
+
+test('lever replay requires player motion, not automatic return or opposite drift', () => {
+  const inp = Object.assign(Object.create(Input.prototype), { onMove: noop, hud: { setLever: noop }, used: { lever: .1 } })
+  const g = game({ inp, rep: ['lever'], repK: 'lever', tries: {}, sub: { vel: { y: 1 }, pos: { y: -6 } } })
+  g.hud.btn = {}
+  for (const [value, mine] of [[0, false], [1, false], [-1, true]]) {
+    inp.setLever(value, mine)
+    g.repTick(.1)
+    assert.equal(g.rep.length, 1)
+  }
+  inp.setLever(1, true)
+  g.repTick(.1)
+  assert.equal(g.rep.length, 0)
+})
+
+test('unfolded wings alone do not open the buoy gate', () => {
+  const g = game({ step: 0, mission: 6, mode: 'dive', sub: { vel: new V(), pos: new V(0,-10,0) } })
+  const c = Object.assign(Object.create(Ch2.prototype), { g, d: { film: {}, bag: {} }, hold: 0,
+    wings: { on: true, k: 1, update: noop }, lv: [], tk: 0, was: 0 })
+  const drift = Object.assign(Object.create(Drift.prototype), { c, free: false })
+  c.tick(.016, {})
+  assert.ok(drift.shut)
+  c.tk = .5
+  c.tick(.016, {})
+  assert.equal(g.s.wing, 1)
+  assert.equal(drift.shut, false)
+})
+
+test('interrupted and assisted scans never teach scan', () => {
+  const t = { on: true, pos: new V(0,0,-5), r: 1, id: 'turtle' }
+  const g = game({ life: { targets: [t] }, mission: 0, dv: { film: {} }, got: new Set(),
+    aim: new V(), sub: { pos: new V(), fwd: new V(0,0,-1) }, tries: {}, record() { this.scanning = false }, trial: true })
+  g.scanTick(.1)
+  g.scanning = true
+  t.on = false
+  g.scanTick(.1)
+  assert.equal(g.scanning, false)
+  t.on = true
+  g.scanTick(.1)
+  g.autoS = g.scanning = true
+  g.scanTick(5)
+  assert.equal(g.s.lab.scan, undefined)
+  g.scanning = true
+  g.scanTick(5)
+  assert.equal(g.s.lab.scan, 1)
+})
+
+test('wrong input and idle both replay before assisted centering, without tutorial credit', () => {
+  for (const moving of [false, true]) {
+    const { g } = survey()
+    Object.assign(g, { mission: 0, tut: 1, tk: 1, tutT: 1, seeT: 1, met: true, hiT: 0 })
+    Object.assign(g.inp, { mine: true, lever: 1, setLever: Input.prototype.setLever, hud: { setLever: noop } })
+    let count = 0
+    g.hud.redo = () => count++
+    for (let i = 0; i < 1220 && g.tut === 1; i++) {
+      g.inp.tap = moving
+      g.tutorial(.05)
+      if (i === 410) assert.ok(count && g.tut === 1 && g.inp.lever === 1)
+    }
+    assert.equal(g.tut, 3)
+    assert.equal(g.inp.lever, 0)
+    g.inp.used.look = 100
+    for (let i = 0; i < 20; i++) g.tutorial(.05)
+    assert.equal(g.tut, 0)
+    assert.equal(g.s.tut, false)
+    assert.deepEqual(g.s.lab, {})
+  }
+})
+
+const { loadGrid } = await import('../src/height.ts')
+const grid = readFileSync(new URL('../public/bake/h.bin', import.meta.url))
+loadGrid(grid.buffer.slice(grid.byteOffset, grid.byteOffset + grid.byteLength))
+
+test('scanning whale shark and filming another fish leaves silhouette until real footage', () => {
+  const {g,d} = survey()
+  const target = { id: 'turtle', pos: new V(0,0,-6), r: 2, on: true }
+  Object.assign(g, { step: 1, mission: 3, cam: { position: new V(), fov: 62 }, ocean: { env: { k: 1, vis: 1 } } })
+  g.sub.reset(0,0,0)
+  g.life.targets = [target]
+  Object.assign(d, { shots: {}, say: noop, more: { beasts: { whaleshark: { o: new Object3D() } } } })
+  let slots
+  Object.assign(g.hud, { slots(s) { slots = s }, species: noop })
+  g.record('whaleshark')
+  d.goals(.016)
+  assert.equal(slots.at(-1).on, false)
+  assert.equal(g.step, 1)
+  d.film.q = 0
+  g.press('film')
+  for (const id of ['turtle','whaleshark']) {
+    target.id = id
+    d.film.T = null
+    for (let i = 0; i < 90 && !d.shots[id]; ++i) d.filmTick(.05)
+    assert.ok(d.shots[id] && g.s.lab.film)
+    d.goals(.016)
+    assert.equal(g.step, id === 'turtle' ? 1 : 2)
+    assert.equal(slots.at(-1).on, id === 'whaleshark')
+  }
+})
+
+test('lift bag requires sustained venting, assistance adds no skill', () => {
+  for (const manual of [false, true]) {
+    const g = game({ trial: true, t: 1, tries: {}, inp: { held: new Set(['use']) }, fx: { bubbles: noop },
+      sub: { pos: new V(82,-45,-105), vel: new V(), yaw: 0, hull: new Object3D() } })
+    const d = Object.assign(Object.create(Dives.prototype), { g, pull: new V(), ventHold: 0, ventLesson: true,
+      bag: { gas: 1.12, on: true, vy: 0, hot: 0, p: g.sub.pos.clone() }, lift: { group: new Object3D(), set: noop }, line: { update: noop } })
+    for (let i = 0; i < 3; i++) d.bagTick(.05)
+    g.inp.held.clear()
+    d.bagTick(.05)
+    assert.equal(d.ventLesson, true)
+    if (manual) g.inp.held.add('use')
+    else g.tries.vent = 39.99
+    for (let i = 0; i < 10; i++) d.bagTick(.05)
+    assert.equal(d.ventLesson, false)
+    assert.equal(g.s.lab.vent, manual ? 1 : undefined)
+  }
+})
+
+test('a last manual burst after an assisted jet does not teach it', () => {
+  const { id } = relics[0]
+  const m = { dig: .98, p: new V(0,0,-6), item: id, taken: false }
+  const g = game({ mission: 4, trial: true, pw: 80, t: 1, tries: { jet: 41 }, inp: { held: new Set() },
+    sub: { pos: new V(), vel: new V(), hull: new Object3D() }, fx: { silt: noop, jet: noop } })
+  const d = Object.assign(Object.create(Dives.prototype), { g, jet: { t: 1 }, assistedDig: new WeakSet(),
+    bag: {}, relic: { mounds: [m], dig: noop } })
+  d.digTick(.04)
+  assert.ok(m.dig > .98 && m.dig < 1)
+  g.inp.held.add('use')
+  d.digTick(.05)
+  assert.equal(m.dig, 1)
+  assert.equal(g.s.lab.jet, undefined)
+})
+const { RELICS: relics } = await import('../src/config.ts')
+
+test('stone needle needs one consistent direction followed by a clean pass', async () => {
+  const { Giant } = await import('../src/giant.ts')
+  const g = game({ trial: true, tries: {}, sub: { pos: new V(), vel: new V() }, life: { squid: { ph: { value: 0 } } },
+    fx: { sparks: noop } })
+  const c = { g, need: 3, right: true, hits: 0 }, p = { on: true, s: 20 }, v = () => new V()
+  const ride = Object.assign(Object.create(Giant.prototype), { c, T: { s: 1, L: 100, at: (_, o) => o, i: 0, T: [v()] },
+    lit: { p: [v(),v(),v()], c: [v(),v(),v()], k: {} }, bi: [v()], nd: [p], dg: 0, spd: 0, ct: 0,
+    squidAt: noop, fv: v(), gem: { geometry: { attributes: {} } }, gemS: [] })
+  for (let i = 0; i < 40; i++) { c.right = i % 2 === 0; ride.ride(.05,{}) }
+  assert.ok(!ride.mark)
+  c.right = true
+  for (let i = 0; i < 6; i++) ride.ride(.05,{})
+  assert.equal(ride.mark, p)
+  assert.equal(g.s.lab.dodge, undefined)
+  ride.T.s = 30
+  ride.ride(.05,{})
+  assert.equal(g.s.lab.dodge, 1)
+})
+
+test('all on-screen radio captions fit eight characters', async () => {
+  const { CAP, LINES } = await import('../src/lines.ts')
+  const {voice} = JSON.parse(readFileSync(new URL('../public/audio/index.json', import.meta.url)))
+  for (const id of Object.keys(LINES)) assert.ok(voice[id] || CAP[id]?.trim(), id)
+  for (const [id,caption] of Object.entries(CAP)) assert.ok(LINES[id] && caption.length && [...caption].length <= 8, id)
+  const seen = []
+  const d = Object.assign(Object.create(Dives.prototype), { rt: 0, rq: ['m0a','m9c'],
+    g: { snd: { voice: () => 0 }, hud: { radio: (_,txt) => seen.push(txt) } } })
+  d.radio(.05)
+  assert.deepEqual(seen, [CAP.m9c])
+})
+
+test('finder avoids writes for unchanged frames, hidden dock still wakes loaders', () => {
+  const h = new Hud()
+  let writes = 0
+  const count = () => new Proxy({}, { set(a,k,v) { writes++; a[k] = v; return true } })
+  h.vf.children = [{}, { lastElementChild: count() }, count(), { firstChild: { style: count() } }, { firstChild: { style: count() } }]
+  h.finder(true, 1, .5, .2, '置中')
+  assert.equal(writes, 4)
+  h.finder(true, 1.1, .5, .2, '置中')
+  assert.equal(writes, 4)
+  let wakes = 0
+  const g = game({ mode: 'dock', tab: 'go', stats: { ms: 16 }, pace: { due: () => true, raw: 16 }, wake: () => wakes++ })
+  g.loop(16)
+  assert.equal(wakes, 1)
+})
+
+test('warm and playback share one decode, rejected requests can retry', async t => {
+  const { Sound } = await import('../src/audio.ts')
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => ({ arrayBuffer: async () => ++calls }))
+  const s = Object.assign(Object.create(Sound.prototype), { buf: {}, pending: new Map(), c: { decodeAudioData: async n => {
+    if (n === 1) throw Error('offline')
+    return n
+  } } })
+  await assert.rejects(s.decode('a'))
+  s.warm('a')
+  assert.equal(await s.decode('a'), 2)
+  assert.equal(await s.decode('a'), 2)
+  assert.equal(calls, 2)
+})
+
+test('actual CSS button rectangles, HUD slots, markers and steering paths clear each other', async t => {
+  const { parse } = await import('postcss')
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  assert.match(css, /button,input\[type=range\]\{min-width:56px;min-height:56px/)
+  assert.match(css, /\.hint \*,\.mk \*,\.ret \*[^{}]*\{pointer-events:none!important/)
+  assert.match(css, /\.sea\.grid \.pin\{[^}]*width:56px;height:56px/)
+  const root = parse(css)
+  const rect = (left,top,width,height) => ({left,top,width,height,right:left+width,bottom:top+height})
+  const overlaps = (a,b) => a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top
+  const original = [innerWidth,innerHeight]
+  t.after(() => { [globalThis.innerWidth,globalThis.innerHeight] = original; VP.now() })
+  for (const [w,h,l,r,top,bottom] of [[450,250,14,14,10,12],[434,260,14,44,10,12],[434,260,44,14,10,12],[480,260,14,44,10,12],[434,260,14,14,10,12],[480,260,14,14,10,12],[522,320,14,14,10,12],[568,290,40,16,8,20],
+      [667,375,14,14,10,12],[844,390,44,44,10,21],[915,412,14,14,10,12]]) {
+    globalThis.innerWidth=w; globalThis.innerHeight=h; VP.now()
+    // Resolve the actual cascade for the absolute controls, including media rules and min-size.
+    const rules = {}
+    root.walkRules(rule => {
+      if (rule.parent.type === 'atrule') {
+        const m = rule.parent.params.match(/max-(width|height):\s*(\d+)px/)
+        if (!m || (m[1] === 'width' ? w : h) > +m[2]) return
+      }
+      for (const sel of rule.selectors) rule.walkDecls(d => (rules[sel] ??= {})[d.prop]=d.value)
+    })
+    const px = value => Number.parseFloat(value)
+    const inset = (v,s) => s + (v.startsWith('calc') ? px(v.split('+')[1]) : 0)
+    const boxes = {}, hud = new Hud()
+    for (const [key,cls] of Object.entries({scan:'.scan',film:'.filmb',use:'.armb',lamp:'.lampb',sonar:'.sonar',map:'.mini'})) {
+      const style=rules[cls], scale=style.transform ? px(style.transform.slice(6)) : 1
+      const bw=Math.max(px(rules.button['min-width']),px(style.width))*scale
+      const bh=Math.max(px(rules.button['min-height']),px(style.height))*scale
+      boxes[key]=rect(w-inset(style.right,r)-bw,style.bottom ? h-inset(style.bottom,bottom)-bh : top,bw,bh)
+    }
+    const btn=Math.max(px(rules.button['min-width']),px(rules['.ib'].width))
+    boxes.pause=rect(w-inset(rules['.tr'].right,r)-btn,top,btn,btn)
+    boxes.cam=rect(boxes.pause.left-px(rules['.tr'].gap)-btn,top,btn,btn)
+    const controls=Object.entries(boxes)
+    for (const [k,b] of controls) {
+      hud.btn[k].hidden=false
+      hud.btn[k].getBoundingClientRect=()=>b
+      assert.ok(b.width>=56 && b.height>=56 && b.left>=l && b.right<=w-r,k)
+      for (const [j,a] of controls) if (k!==j) assert.ok(!overlaps(a,b),[w,k,j].join('/'))
+    }
+    const lever=rules['.lever'], stick=rules['.stick'], drop=rules['.drop']
+    const mid=Math.max(top+96,Math.min(.56*h,h-bottom-96))
+    const rail=rect(inset(lever.left,l),mid+px(lever['margin-top']),px(lever.width),px(lever.height))
+    hud.lever.getBoundingClientRect=()=>rail
+    const radius=px(stick.width)/2, sx=inset(stick.left,l), sy=h-bottom-78
+    const base=rect(sx-radius,sy-radius,2*radius,2*radius)
+    hud.stick.getBoundingClientRect=()=>base
+    const dw=px(drop.width), cx=w/2+(drop.left==='50%' ? 0 : (l-r)/2+Number(drop.left.match(/([+-])\s*(\d+)px\)$/).slice(1).join('')))
+    const special=rect(cx+px(drop['margin-left']),h-inset(drop.bottom,bottom)-dw,dw,dw)
+    const ext=rules['.lever::before']
+    const activeRail=rect(rail.left+px(ext.left),rail.top,rail.width-px(ext.left)-px(ext.right),rail.height)
+    assert.ok(!overlaps(activeRail,base),w+' lever hit area')
+    assert.ok(!overlaps(base,special) && Math.hypot(cx-sx,special.top+dw/2-sy)>radius+dw/2)
+    for (const [k,b] of controls) {
+      assert.ok(!overlaps(base,b),w+' stick '+k)
+      if (!['film','use'].includes(k)) assert.ok(!overlaps(special,b),w+' drop '+k)
+    }
+
+    const gauge=rect(l,top,px(rules['.lim'].width)+px(rules['.gauge'].gap)+3*px(rules['.ring'].width)+2*px(rules['.bars'].gap),62)
+    hud.gaugeBox.getBoundingClientRect=()=>gauge
+    hud.placeSlots(4)
+    const slotsW=4*px(rules['.slots i'].width)+3*px(rules['.slots'].gap)
+    const scale=px(hud.obj.style.transform.split('scale(')[1])||1
+    const slots=rect(px(hud.obj.style.left)-slotsW*scale/2,px(hud.obj.style.top)||top,slotsW*scale,46)
+    assert.ok(slots.left>=l && slots.right<=w-r && scale >= (w-l-r <= 422 ? .35 : .65))
+    assert.ok(!overlaps(slots,gauge) && !overlaps(slots,hud.lever.getBoundingClientRect()),w+' slots')
+    for (const [k,b] of controls) assert.ok(!overlaps(slots,b),[w,'slots',k].join('/'))
+    let rebuilds=0
+    Object.defineProperty(hud.hintE,'innerHTML',{set(){rebuilds++}})
+    for (const dir of [1.571,-1.571,0,Math.PI,Math.PI/4]) {
+      const style = {}
+      hud.hintE.style.setProperty=(k,v)=>style[k]=v
+      hud.hint('steer','',dir)
+      const x=px(hud.hintE.style.left), y=px(hud.hintE.style.top)
+      assert.ok(x>w*.46)
+      const dx=px(style['--dx']),dy=px(style['--dy']),n=px(style['--len'])
+      assert.ok(Math.abs(Math.hypot(dx,dy)-n)<1,[w,dir,n].join('/'))
+      const side=hud.hintE.dataset.side==='1'
+      const a=px(style['--r'])*Math.PI/180
+      for (let i=0; i<=10; i++) {
+        const X=x+dx*i/10,Y=y+dy*i/10
+        const hand=side ? rect(X-68,Y-26,74,62) : rect(X-26,Y-6,62,74)
+        const ax=22*Math.abs(Math.cos(a)),ay=22*Math.abs(Math.sin(a))
+        for (const p of [hand,rect(X-ax,Y-ay,2*ax,2*ay),rect(X-15,Y-15,30,30)]) {
+          assert.ok(p.left>=0 && p.top>=0 && p.right<=w && p.bottom<=h)
+          for (const [k,b] of [...controls.filter(([k])=>!hud.guiding||['cam','pause','map'].includes(k)),['lever',activeRail],['stick',base]]) assert.ok(!overlaps(p,b),[w,dir,k,x,y,dx,dy].join('/'))
+        }
+      }
+    }
+    assert.equal(rebuilds,1)
+    const oldY=px(hud.hintE.style.top)
+    hud.so=[sx,sy]
+    hud.setStick(w*.46-1,oldY,0,0)
+    hud.hint('steer','',Math.PI/4)
+    assert.equal(hud.steerStick.right,w*.46-1+radius)
+    assert.ok(Math.hypot(px(hud.hintE.style.left)-(w*.46-1),px(hud.hintE.style.top)-oldY)>radius)
+    hud.restStick();hud.hint('steer','',Math.PI/4)
+    assert.equal(hud.steerStick.left,base.left)
+    hud.hint('')
+    const center={x:w/2,y:h/2,edge:null}
+    hud.placeMarker(center)
+    if(w>=667) assert.deepEqual(center,{x:w/2,y:h/2,edge:null})
+    const q={x:boxes.lamp.left+28,y:boxes.lamp.top+28,edge:null}
+    hud.placeMarker(q)
+    assert.equal(q.tx,boxes.lamp.left+28)
+    for (const [k,b] of controls) assert.ok(!overlaps(rect(q.x-46,q.y-46,92,92),b),w+' ring '+k)
+    for (const y of [h/2,h-196,h-80]) {
+      const q = {x:w-74,y}
+      hud.placeMarker(q)
+      for (const [k,b] of controls) assert.ok(!overlaps(rect(q.x-36,q.y-42,72,84),b),w+' marker '+k)
+    }
+  }
+})
+
+
+function survey() {
+  const m = MISSIONS[10], o = new Object3D()
+  const sub = Object.assign(Object.create(Sub.prototype), { o, pos: o.position, vel: new V(), fwd: new V(),
+    thrust: 0, lamp: true, anim: noop, boxes: [], posts: [], balls: [], solids: [] })
+  sub.reset(...m.in)
+  const inp = { keys: new Set(), held: new Set(), lever: 0, lt: false, surge: 0, sway: 0, mv: 0, used: {} }
+  const hints = new Set()
+  const g = game({ mode: 'dive', mission: 10, trial: true, failN: {}, sub, inp, step: 0, t: 0, o2: 100, pw: 100, hp: 100,
+    objs: [], got: new Set(), tries: {}, rep: [], tutT: 0, offT: 0, force: 0, farP: new V(), life: { targets: [] },
+    aim: new V(), sonarT: 10, sonarAt: new V(), contacts: new Map(), creakT: 5, earned: 0, sinceProg: 0,
+    fx: { bubbles: noop }, ship: { position: new V(m.ship.x,0,m.ship.z) }, flora: { chimneys: [{ p: new V(0,-560,-520) }] },
+    tease: noop, dockState: () => ({ big: {} }) })
+  Object.assign(g.hud, { objective: noop, doing: noop, danger: noop, armMode: noop, btn: { drop: { hidden: true } },
+    hint(k) { hints.add(k) }, result: noop, finder: noop, show: noop, ready: noop })
+  g.s.ups.hull = 2
+  const d = g.dv = Object.assign(Object.create(Dives.prototype), { g, time: 0, sens: new Sensors(), film: {}, bag: {},
+    tow: {}, jet: {}, pz: {}, found: [], hush: noop, flow: noop })
+  const c = d.c2 = { g, d, wings: { k: 0 } }
+  const echo = c.cur = new Echo(c)
+  echo.start()
+  return { g, d, echo, hints }
+}
+
+test('the reef asks for sonar before sending the player home', () => {
+  const {g,d} = survey()
+  const need = ['a','b','c','d']
+  Object.assign(g, {mission:0, need, got:new Set(need), home:new V(), gN:3, tzOn:true, armCd:0})
+  g.s.seen.sixgill=1
+  g.life.schools=[{}]
+  d.say=noop
+  let objective
+  g.hud.objective = k => { objective=k }
+  g.goals(.05)
+  assert.equal(objective,'發出聲納')
+  assert.equal(g.objs.length,0)
+  g.ping()
+  g.gN=3
+  g.goals(.05)
+  assert.equal(objective,'回船上')
+  assert.equal(g.objs[0].k,'s')
+})
+test('dock music wins over previous towing and fight states', () => {
+  const g=game({mode:'dock',cl:'fight',dv:{c2:{tow:true}}})
+  g.music(0,true)
+  assert.equal(g.track,'m_home')
+})
+
+test('old saves unlock the survey only after Giant, including cold launch', () => {
+  const s = migrate({ v: 1, done: 3, fin: { 6: 3, 7: 2, 8: 2 }, rs: null, ups: { hull: 2 }, pts: 179 })
+  const g = game({ s, dv: {today:()=>({key:'today',zone:'reef'})} })
+  assert.equal(g.open(10), false)
+  s.fin[9] = 1
+  g.s = migrate(JSON.parse(JSON.stringify(s)))
+  assert.equal(g.open(10), true)
+  assert.equal(g.nova().name, MISSIONS[10].name)
+  assert.equal(g.dest().m, 10)
+  assert.equal(g.s.pts, 179)
+  assert.ok(g.needs([1], 10) && g.needs([10], 10))
+  assert.deepEqual(migrate({ ...g.s, rs: { m: 10, ck: '' } }).rs, { m: 10, ck: '' })
+})
+
+test('survey rejects flybys, early sonar and interrupted listening, assist cannot earn manual star', () => {
+  const { g, echo } = survey()
+  g.sub.pos.copy(echo.at)
+  g.sub.lamp = false
+  g.sub.vel.set(12,0,0)
+  for (let i = 0; i < 40; i++) {
+    g.sub.pos.addScaledVector(g.sub.vel,.05); echo.tick(.05)
+    if (i === 12) assert.deepEqual([echo.quiet,echo.settle,echo.signal()],[0,0,false])
+  }
+  assert.equal(echo.settle,-1)
+  g.sub.vel.setScalar(0)
+  g.sub.pos.copy(echo.at)
+  echo.tick(2.95)
+  g.sub.pos.x += 15.01
+  echo.tick(.1)
+  assert.equal(echo.settle,-1)
+  g.sub.pos.copy(echo.at)
+  echo.tick(.1)
+  assert.ok(echo.settle < .05)
+  g.sub.lamp = true
+  echo.tick(1)
+  g.ping()
+  assert.equal(g.step, 0)
+  g.press('lamp')
+  echo.tick(2)
+  g.inp.lt = true
+  echo.tick(1)
+  assert.equal(echo.settle, 0)
+  g.inp.lt = false
+  g.sonarT = 3
+  echo.tick(1)
+  g.ping()
+  assert.equal(g.step, 0)
+  g.s.lab = {}
+  for (let i = 0; i < 5; i++) {
+    g.sub.pos.copy(echo.at)
+    for (let frame = 0; frame < 900 && g.step === i; frame++) { g.sonarT += .05; echo.tick(.05) }
+    assert.equal(g.step, i + 1)
+  }
+  assert.deepEqual(g.s.lab, {})
+  assert.equal(echo.stars()[0], false)
+})
+
+test('a pending map tap and camera motion cannot leak across pause', () => {
+  const map = element(), input = new Input({ btn: { map }, zone: element(), lever: element(), restStick: noop })
+  input.enabled = true
+  const e = { pointerId: 1, clientX: 123, clientY: 88, preventDefault: noop }
+  let opened = 0
+  input.onPress = () => opened++
+  map.pointerdown(e)
+  input.tap = input.skip = true
+  input.dx = 40
+  input.clear()
+  map.pointerup(e)
+  assert.deepEqual([opened, input.tap, input.skip, input.read(.05).dx], [0, false, false, 0])
+  map.pointerdown(e)
+  map.pointerup(e)
+  assert.equal(opened, 1)
+})
+
+test('puzzle requires a real first drop, respects pointer ownership and replays before skip', async t => {
+  const { Puzzle } = await import('../src/puzzle.ts')
+  const skip = element(), hand = element()
+  const shapes = new Map()
+  const inside = (path,x,y) => {
+    const c=shapes.get(path)
+    return !!c && Math.hypot(x-c[0],y-c[1])<12
+  }
+  const ctx = new Proxy({}, { get: (_,k) => k === 'isPointInPath' ? inside : noop })
+  let board, frame
+  const globals = { Path2D: class { moveTo() {} lineTo() {} closePath() {} }, devicePixelRatio: 1,
+    innerWidth: 568, innerHeight: 290, requestAnimationFrame(fn) { frame = fn; return 1 },
+    getComputedStyle: () => ({ paddingLeft: '40px', paddingRight: '16px', paddingTop: '8px', paddingBottom: '20px' }) }
+  for (const k in globals) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, k)
+    t.after(() => { if (before) Object.defineProperty(globalThis, k, before); else delete globalThis[k] })
+  }
+  Object.assign(globalThis, globals)
+  const canvas = () => ({ ...element(), getContext: () => ctx })
+  t.mock.method(document, 'createElement', k => k === 'canvas' ? canvas() : (board = { ...element(), remove: noop,
+    querySelector: s => s === '.sk' ? skip : hand, querySelectorAll: () => [canvas(), canvas()] }))
+  const pz = new Puzzle()
+  const open = () => pz.open(element(), {}, 7, noop, '', noop)
+  open()
+  const p = pz.ps[0]
+  const point = (id, x, y) => ({ pointerId: id, target: { closest: noop }, clientX: x + p.ox + p.c[0], clientY: y + p.oy + p.c[1] })
+  skip.onclick()
+  assert.ok(skip.disabled && !p.done)
+  board.onpointerdown(point(1, p.x + 27, p.y + 27))
+  board.onpointerup(point(2, p.tx + 27, p.ty + 27))
+  assert.equal(p.done, false)
+  board.onpointerup(point(1, p.tx + 27, p.ty + 27))
+  assert.ok(p.done && !skip.disabled)
+  open()
+  const q = pz.ps[0]
+  let now = performance.now()
+  const advance = seconds => { for (let i = 0; i < seconds * 20; i++) frame(now += 50) }
+  const top = pz.ps.at(-1)
+  shapes.set(top.path,top.c); shapes.set(q.path,q.c)
+  const center = { pointerId: 4, target: { closest: noop }, clientX: q.x + q.ox + q.c[0], clientY: q.y + q.oy + q.c[1] }
+  top.x = center.clientX - top.ox - top.c[0]
+  top.y = center.clientY - top.oy - top.c[1]
+  board.onpointerdown(center)
+  top.tx = top.x - 100
+  const original = top.x
+  for (let i = 1; i <= 420; i++) {
+    board.onpointermove({ ...center, clientX: center.clientX + i * .1 })
+    advance(.05)
+  }
+  assert.ok(Math.abs(top.x - original - 42) < .01)
+  board.onpointercancel(center)
+  top.x=original
+  q.cv.style.zIndex='99'
+  const x0=q.x
+  board.onpointerdown(center)
+  board.onpointermove({...center,clientX:center.clientX+17})
+  assert.ok(Math.abs(q.x-x0-17)<.01)
+  assert.equal(top.x,original)
+  board.onpointercancel(center)
+  shapes.clear()
+  open()
+  const idlePiece = pz.ps[0]
+  pz.freeze(true)
+  advance(45)
+  pz.freeze(false)
+  assert.ok(skip.disabled)
+  board.onpointerdown({ pointerId: 7, target: { closest: noop }, clientX: idlePiece.x + idlePiece.ox + idlePiece.c[0], clientY: idlePiece.y + idlePiece.oy + idlePiece.c[1] })
+  advance(21)
+  assert.ok(hand.style.transform && skip.disabled)
+  advance(20)
+  assert.ok(!skip.disabled && pz.ps.every(s => !s.done))
+})
+
+test('unchanged HUD buttons do not toggle classes, recording and arm release restore scan', () => {
+  const h = new Hud()
+  let writes = 0
+  for (const b of Object.values(h.btn)) b.classList.toggle = () => writes++
+  const tick = () => {
+    h.controls(false, true, true, false, true, true, true, false, false)
+    h.actions(false, true, false)
+  }
+  tick()
+  const initial = writes
+  assert.ok(initial > 0)
+  tick()
+  assert.equal(writes, initial)
+  h.actions(false, true, true)
+  assert.ok(h.btn.scan.hidden)
+  h.actions(true, false, false)
+  h.controls(false, false, false, true, false, true, false, false, false)
+  assert.deepEqual([h.btn.scan.hidden, h.btn.scan.dataset.k, h.btn.arm.hidden, h.btn.film.hidden], [false, '收回', false, true])
+  tick()
+  assert.equal(h.btn.scan.dataset.k, '掃描')
+})
+
+test('all daily zones retain distinct action goals, scoring snapshots and bonus thresholds', async () => {
+  const { daily, dayKey, ZONES } = await import('../src/daily.ts')
+  const g = game({ mission: DAILY, got: new Set(), o2: 100 })
+  const d = g.dv = Object.assign(Object.create(Dives.prototype), { g, bag: { on: false } })
+  const zones = new Set(), kinds = new Set(), live = []
+  for (let i = 0; i < 366; i++) {
+    const day = d.day = daily(dayKey(new Date(2026, 0, 1 + i)), 2, () => true)
+    zones.add(day.zone)
+    const [a, b, bonus] = day.goals
+    day.goals.forEach(q => kinds.add(q.id))
+    assert.equal(g.btnFilm, b.id === 'film')
+    g.got = new Set(['worm', 'sulf'])
+    g.o2 = 44
+    Object.assign(d, { minHp: 84, time: 301, shots: {}, picked: 0, shards: 0, found: [] })
+    const before = d.goalState()
+    assert.ok(before.every(q => !q.ok))
+    g.got = new Set(ZONES[day.zone].species)
+    Object.assign(d, { shots: { [b.sp]: 2 }, picked: a.n, shards: 3, found: ['one'], time: 300, minHp: 85 })
+    g.o2 = 45
+    assert.equal(d.goalState(live), live)
+    assert.ok(live.every(q => q.ok), day.zone + '/' + bonus.id)
+    assert.ok(before.every(q => !q.ok))
+  }
+  assert.deepEqual(zones, new Set(Object.keys(ZONES)))
+  assert.equal(kinds.size, 8)
+  d.day = { goals: [{id:'film'}, {id:'sensor'}, {id:'air'}] }
+  assert.equal(g.btnFilm,true)
+})
+
+test('first reef sonar replays before a free assist, only a manual ping teaches', () => {
+  for (const manual of [false, true]) {
+    const { g, hints } = survey()
+    Object.assign(g, { mission: 0, askS: true, tut: 0, tries: {}, offT: 0, force: 0, pw: 80 })
+    g.dv.c2 = null
+    let replays = 0
+    g.hud.redo = () => replays++
+    for (let i = 0; i < 421; i++) g.tutorial(.05)
+    assert.ok(hints.has('sonar') && replays > 0)
+    assert.equal(g.s.lab.sonar, undefined)
+    assert.equal(g.sonarT, 10)
+    if (manual) g.press('sonar')
+    else for (let i = 0; i < 810; i++) g.tutorial(.05)
+    assert.equal(g.sonarT, 0)
+    assert.equal(g.s.lab.sonar, manual ? 1 : undefined)
+    assert.equal(g.pw < 80, manual)
+  }
+})
+
+test('survey at station teaches closing camera and replays before uncredited help', () => {
+  const { g, d, echo, hints } = survey()
+  g.s.fin[0] = 1
+  g.sub.pos.copy(echo.at)
+  g.press('film')
+  let replays = 0
+  g.hud.redo = () => replays++
+  for (let i = 0; i < 421; i++) { echo.tick(.05); g.tutorial(.05) }
+  assert.ok(hints.has('film') && replays > 0 && d.film.on)
+  for (let i = 0; i < 810; i++) { echo.tick(.05); g.tutorial(.05) }
+  assert.ok(!d.film.on)
+  assert.deepEqual(g.s.lab, {})
+  assert.equal(g.step, 0)
+  g.press('lamp')
+  echo.tick(3)
+  g.press('sonar')
+  assert.equal(g.step, 1)
+  assert.equal(echo.manual, 0)
+})
+
+test('survey replay with unlocked visible wings skips impossible stream ride', t => {
+  const {g,d} = survey()
+  g.s.fin[6] = 3
+  d.use = 'wing'
+  g.hud.lever = element()
+  g.hud.btn = new Hud().btn
+  g.hud.btn.use.hidden = false
+  globalThis.getComputedStyle = () => ({})
+  t.after(() => delete globalThis.getComputedStyle)
+  g.replay()
+  assert.ok(g.rep.includes('stick') && !g.rep.includes('use'))
+})
+
+function activeTabs() {
+  const s = { ...fresh(), rev: 2, rs: { m: 10, ck: '' } }
+  const read = storage(s)
+  const tab = () => {
+    const {g,d,echo} = survey()
+    Object.assign(g,{ trial: false, raw: JSON.stringify(s), s: structuredClone(s) })
+    echo.manual = 5
+    d.time = 240
+    return g
+  }
+  return {a: tab(), b: tab(), read}
+}
+test('two active survey tabs pay first clear and upgrade only once', async () => {
+  const {a,b,read} = activeTabs()
+  await a.finish()
+  assert.equal(read().pts, 700)
+  await b.finish()
+  assert.equal(read().pts, 903)
+})
+test('leaving while queued for a settlement lock pays only once', async t => {
+  const queued = []
+  Object.defineProperty(navigator, 'locks', { configurable:true, value:{
+    request(key, run) { assert.equal(key,'deep-sea-1'); queued.push(run); return Promise.resolve() }
+  } })
+  t.after(() => delete navigator.locks)
+  const {a,b,read} = activeTabs()
+  const both = [a.finish(), b.finish()]
+  assert.equal(queued.length,2)
+  // A has calculated first-clear points. B disappears before A's write.
+  const save = a.writeSave.bind(a)
+  a.writeSave = () => {
+    assert.equal(a.s.pts,700)
+    b.leave()
+    assert.equal(read().pts,0)
+    return save()
+  }
+  queued.forEach(run => run())
+  await Promise.all(both)
+  assert.equal(read().pts,903)
+  assert.equal(b.s.pts,903)
+  const next = activeTabs()
+  await next.a.finish()
+  next.a.held = true
+  queued.at(-1)()
+  assert.equal(next.read().pts,0)
+  next.a.held = false
+  next.a.then()
+  queued.at(-1)()
+  assert.equal(next.read().pts,700)
+})
+test('stale active tab cannot resurrect completed resume or overwrite next launch', async () => {
+  const {a,b,read} = activeTabs()
+  await a.finish()
+  b.save()
+  assert.equal(read().rs, null)
+  b.bank(10)
+  b.save()
+  assert.equal(read().rs, null)
+  Object.assign(a, { mode: 'dive', mission: 9 })
+  a.s.ck = 'tow'
+  a.save()
+  b.save()
+  assert.deepEqual(b.s.rs, { m:10, ck:'' }) // Keep this tab’s local retry separate.
+  await b.finish()
+  assert.deepEqual(read().rs, { m: 9, ck: 'tow' })
+})
+
+// CPU only. Use the game's mission setup, collisions, controls, camera, tick order, HUD
+// and saves. Substitute artwork, sound and the WebGL display, not navigation or scoring.
+async function voyage(t) {
+  const { Mesh, MeshStandardMaterial, PerspectiveCamera, Quaternion, Texture } = await import('three')
+  const { SeaMap } = await import('../src/map.ts')
+  const { Flora, Wreck } = await import('../src/world.ts')
+  const { Arch, RelicSite } = await import('../src/zones.ts')
+  const canvas = new Proxy({}, { get: () => noop })
+  t.mock.method(document, 'createElement', () => ({ ...element(), getContext: () => canvas }))
+  const tex = new Proxy({}, { get: () => new Texture() }), rock = new MeshStandardMaterial()
+  const group = () => ({ group: new Object3D() })
+  const {g,d} = survey(), sub = g.sub
+  const screen = {}
+  const map = Object.assign(Object.create(SeaMap.prototype), { was: new Map(), dt: [], cr: [element()], cn: 0,
+    ro: element(), gl: [element(),element()], le: [], img: element(), ring: element(), lbl: element(),
+    R: [{ x0: -165, x1: 165, z0: 50, z1: -650 }] })
+  const flora = Object.assign(Object.create(Flora.prototype), { ...group(), smoke:{}, chimneys: [], crabP: [], wormP: [], ventU: {uPow:{value:1}}, update:noop })
+  flora.vents(tex, () => .5)
+  const ui = g.hud = new Hud()
+  const rect=(left,top,width,height=width)=>({left,top,width,height,right:left+width,bottom:top+height})
+  // 915 x 412, standard insets. The CSS cascade is checked separately above.
+  const boxes={scan:rect(815,298,80),lamp:rect(751,246,56),sonar:rect(739,324,58),
+    film:rect(669,324,56),use:rect(825,210,62),arm:rect(825,210,62),cam:rect(673,10,56),
+    pause:rect(737,10,56),map:rect(805,10,96,114),drop:rect(405.5,270,104)}
+  for (const [k,b] of Object.entries(ui.btn)) {
+    b.getBoundingClientRect=()=>boxes[k]; b.offsetWidth=boxes[k].width
+  }
+  ui.stick.getBoundingClientRect=()=>rect(126,260,124)
+  ui.lever.getBoundingClientRect=()=>rect(44,135.72,58,190)
+  const knob=element()
+  knob.getBoundingClientRect=()=>rect(44,208.72-g.inp.lever*74,58,44)
+  ui.lever.querySelector=()=>knob
+  ui.hud.querySelectorAll=()=>[]
+  ui.hintE.replaceChildren=noop
+  const style=b=>({visibility:b.hidden?'hidden':b.style.visibility||'visible',pointerEvents:b.disabled?'none':b.style.pointerEvents||'auto'})
+  if (!globalThis.getComputedStyle) { globalThis.getComputedStyle=style; t.after(()=>delete globalThis.getComputedStyle) }
+  Object.assign(ui, { screen: noop, clearToast: noop, pulse: noop, gauges: noop, pauseDive: noop,
+    putStick: noop, cine: noop, tow: noop, finder:noop, ready:noop,
+    reticle(x,y,size,name,p,show) {
+      screen.caption = show ? name : null
+      screen.ring = show && size === 92
+      if (screen.ring) assert.ok(Math.hypot(x-ui.mx[0].x,y-ui.mx[0].y)<3)
+    },
+    radio: noop, hint(k, txt, dir) {
+      Hud.prototype.hint.call(this,k,txt,dir)
+      screen.hand=this.hintK; screen.txt=this.hintT; screen.dir=this.hintD
+      if (this.btn[k]) {
+        const x=parseFloat(this.hintE.style.left),y=parseFloat(this.hintE.style.top)
+        assert.equal(this.hintE.dataset.k,k)
+        assert.equal(hit(x,y),k,'hand must land on '+k)
+      }
+    },
+    aim(a,v) {
+      const station = d.c2.cur
+      if (station && (station.dark || station.settle >= 0 || station.readyPing)) {
+        assert.equal(a,null)
+        assert.equal(v,0)
+      }
+      screen.arrow = a; screen.vertical = v
+    }, objective(k) { screen.objective = k },
+    result(r) { screen.result = r }, toast(k) { if (k === '協助中') screen.help = true } })
+  function hit(x,y) {
+    return ['map','pause','cam','drop','use','arm','film','lamp','sonar','scan'].find(k=>{
+      const b=ui.btn[k],r=b.getBoundingClientRect()
+      if(!['cam','pause','map'].includes(k) && Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2)>r.width/2) return false
+      return !b.hidden && !b.disabled && getComputedStyle(b).pointerEvents!=='none' &&
+        getComputedStyle(b).visibility!=='hidden' && b.style.display!=='none' &&
+        x>=r.left && x<r.right && y>=r.top && y<r.bottom
+    })
+  }
+  Object.assign(sub,{ armGoal:new V(), hull:sub.o, posts:flora.chimneys, setView:noop, crack:{value:0}, now:0 })
+  Object.assign(g, { trial:false, mode:'title', earlyOk:true, full:true, wall:0, shake:0, hbT:0, noise:0, expo:1,
+    inp:new Input(ui), map, ship:new Object3D(), scene:new Object3D(), cam:new PerspectiveCamera(62,915/412,.08,320),
+    camQ:new Quaternion(), sideS:1, sideT:0, altW:0, alt:0, armK:1, nrI:0, t:0, tz:-1, wet:0, fill:0,
+    stN:0, sfN:0, one:[], mkp:[], rq:{}, ct:{}, sk:{}, pace:{ fresh:noop, skip:noop }, upright:noop,
+    wreck:new Wreck(tex), flora, ocean:{update:()=>1}, halo:{pts:{},put:noop,px:{},glow:{}}, line:{update:noop},
+    terrain:{...group(),update:noop}, fx:{update:noop,bubbles:noop,silt:noop}, hitF:(v,p)=>g.hit(v,p),
+    addDot:noop, blip:noop, fade:(v,T)=>g.contacts.set(T,v-g.fdt), life:{whaleDist:{},sharkAt:new V(),shark0:new V(),schools:[{shift:new V()}], targets:[{on:true,id:'lanternfish',pos:new V(-92,-104,-246),r:1}], update:noop,
+      squid:{o:new Object3D(),dist:{},show:noop,size:noop,lit:{u:{},k:{},c:[new V()]}}, whale:{o:new Mesh(),dist:{}} } })
+  for (const key of 'k1 k2 k3 k4 k5 k6 k7 cd fl nq fq sv sq gq home pv camP cineH altO lit'.split(' ')) g[key] = new V()
+  Object.assign(g.snd,{stopVoice:noop,voice:()=>0})
+  Object.assign(d,{ T:tex, R:rock, c2:null, flow:Dives.prototype.flow, run:0, said:new Set(), way:[],
+    film:{on:false,q:0}, ice:{...group(),close:noop}, arch:new Arch(rock), relic:new RelicSite(tex,rock),
+    more:{peng:{mesh:{}},update:noop,show:noop}, lift:group(), snow:{o:{}}, rope:{mesh:{}}, line:{mesh:{}},
+    cage:group(), base:group(), rt:0, rq:[], hush:Dives.prototype.hush })
+  for (const _ of d.build2(noop)) { /* build all collision data without compiling shaders */ }
+  assert.ok(g.wreck.boxes.length && sub.posts.length && sub.balls.length && sub.solids.length >= 4)
+  function visible() {
+    const pin = map.gl.find(e => e.style.opacity === '1' && e.dataset.k === 'o') ?? map.gl[0]
+    const [x,y] = pin.style.transform.match(/-?[0-9.]+/g).map(Number)
+    return { ...screen, x, y, height:pin.dataset.a, home:pin.dataset.k === 's', range:parseInt(ui.mks[0].lastElementChild.textContent) }
+  }
+  g.inp.onMove = () => d.c2.cur?.interrupt?.('move')
+  g.inp.onPress = key => g.press(key)
+  const contact = (pointerId,clientX,clientY) => ({pointerId,clientX,clientY,pointerType:'touch',preventDefault:noop})
+  function act({dx,surge,lever,press,error},memory) {
+    const z = ui.zone, l = ui.lever
+    z.pointerup(contact(1))
+    if (surge) {
+      assert.equal(hit(210,300),undefined)
+      z.pointerdown(contact(1,210,300))
+      z.pointermove(contact(1,210,300-surge*52))
+    }
+    assert.equal(hit(540,170),undefined)
+    z.pointerdown(contact(2,540,170))
+    z.pointermove(contact(2,540+dx,170))
+    z.pointerup(contact(2))
+    assert.equal(hit(70,230.72-lever*74),undefined)
+    l.pointerdown(contact(3,70,230.72-lever*74))
+    l.pointerup(contact(3))
+    if (press) {
+      const b=ui.btn[press],r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+      assert.equal(hit(x,y),press)
+      b.pointerdown(contact(4,x,y)); b.pointerup(contact(4,x,y))
+      if (error) {
+        assert.ok(press==='film' ? d.film.on : g.sonarT===0 && !d.c2.cur.readyPing)
+        memory.received=true
+      }
+    }
+  }
+  return {g,d,screen,visible,act,hit,contact}
+}
+
+// Commands are sampled from the last displayed map pin, distance label and gesture.
+// Every command (including a release) waits one full second before taking effect.
+function pilot(view, run, memory) {
+  const {x,y,height,home,range,hand,txt,ring} = view
+  const turn = Math.atan2(x,-y), near = Math.hypot(x,y)
+  let dx = clamp(turn * 190,-200,200)
+  let surge = Math.abs(turn) > .65 ? 0 : near > 23 ? .85 + .03 * (run%4) : near > 9 ? .28 : 0
+  let lever = home ? .85 : height === 'd' ? -.6 : height === 'u' ? .65 : 0
+  let press = ''
+  if (hand === 'lamp' || hand === 'film' || hand === 'sonar') press = hand
+  if (ring || hand === 'lamp' || hand === 'sonar' || (hand && (txt === 'mid' || txt === 'rel'))) {
+    dx = surge = lever = 0
+  }
+  const error = !home && range < 25 && !memory.error
+  if (error) {
+    memory.error = true
+    press = run%2 ? 'film' : 'sonar'
+  }
+  if (memory.seconds === 10 + run) { dx = run%2 ? -160 : 160; lever = -lever }
+  // A tap has already been sent against the previous frame of the same gesture.
+  if (memory.last === press) press = ''
+  memory.last = press
+  return {dx, surge, lever, press, error}
+}
+
+test('survey slow first-time pilots use only HUD, save, reload and replay', async t => {
+  const initial = migrate({ v:1, rs:null, done:3, fin:{6:2,7:2,8:2,9:2}, ups:{hull:2}, tut:true })
+  let read
+  for (let run=0; run<=10; run++) {
+    const {g,d,screen,visible,act} = await voyage(t)
+    if (run < 10) read = storage(initial)
+    g.s = migrate(read()); g.raw = JSON.stringify(read())
+    g.dive(10)
+    assert.equal(read().rs.m,10)
+    let next, waiting
+    const memory = {seconds:0}
+    for (; memory.seconds < 520 && g.mode === 'dive'; memory.seconds++) {
+      if (next) act(next,memory)
+      for (let i = 0; i < 30 && g.mode === 'dive'; i++) { U.uTime.value = g.t; g.tick(1/30) }
+      const view = visible()
+      next = waiting; waiting = pilot(view,run,memory)
+    }
+    t.diagnostic('survey ' + (run === 10 ? 'reload' : run+1) + ' seconds=' + d.time.toFixed(1) + ' stations=' + g.step + ' pts=' + read().pts + ' assisted=' + !!screen.help)
+    assert.equal(g.mode,'done')
+    const saved = migrate(read())
+    assert.ok(memory.received && !screen.help)
+    assert.equal(saved.fin[10],3)
+    assert.equal(saved.rs,null)
+    assert.equal(saved.pts,run === 10 ? 903 : 700)
+    assert.equal(screen.result.pts,run === 10 ? 203 : 700)
+    assert.ok(saved.ch[20] && saved.ch[21] && saved.best[10] <= d.time)
+  }
+})
+
+test('survey gives each action time, validates the live ping and allows only a station reply on empty power', () => {
+  const {g,d,echo,hints} = survey()
+  g.s.fin[0] = 1
+  g.sub.pos.copy(echo.at)
+  g.sub.pos.x += 10
+  for (let i=0; i<790; i++) echo.tick(.05)
+  g.press('lamp')
+  g.inp.lt = true
+  echo.tick(1)
+  assert.equal(g.step,0)
+  g.inp.lt = false
+  echo.tick(1)
+  assert.equal(g.tries['echo:stop'],1)
+  g.sonarT = 2.19
+  echo.tick(2)
+  g.sonarT += .02
+  g.press('film')
+  g.press('sonar')
+  assert.equal(g.step,0)
+  g.press('film')
+  g.sonarT = 2.19
+  echo.tick(.01)
+  g.sonarT += .02
+  g.press('sonar')
+  assert.equal(g.step,0)
+  echo.tick(3); g.sonarT = 3; g.press('sonar')
+  assert.equal(g.step,1)
+  g.pw = 0; g.sonarT = 3
+  g.press('sonar')
+  assert.equal(g.sonarT,3)
+  g.sub.pos.copy(echo.at)
+  echo.tick(3)
+  g.tutorial(.05)
+  assert.ok(hints.has('sonar'))
+  g.press('sonar')
+  assert.equal(g.step,2)
+  assert.equal(g.pw,0)
+  assert.equal(g.soft,true) // station feedback, no general sonar sweep
+  assert.equal(d.c2.cur.manual,2)
+  g.step = 5
+  g.sub.pos.copy(g.ship.position); g.sub.pos.y = -6
+  g.tutorial(.05)
+  assert.ok(hints.has('lever'))
+})
+
+test('menu long press has one owner and manual pause survives portal pause', t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const h = new Hud()
+  const a = { playState:'running', pause(){this.playState='paused'}, play(){this.playState='running'} }
+  h.hud.getAnimations = h.root.getAnimations = () => [a]
+  const g = game({ mode:'dive', hud:h, dv:{pz:{on:false,freeze:noop}}, rep:[], trial:true,
+    inp:{clear:noop}, snd:{pause:noop}, dockState:()=>({big:{}}) })
+  Object.assign(h,{ready:noop, paused:noop, sliders:noop, eco:noop})
+  g.pause(true)
+  assert.ok(!h.root.inert && a.playState==='paused')
+  g.portal(true); g.portal(false)
+  assert.equal(a.playState,'paused')
+  let done = 0
+  const b = h.hold('', '回船', () => done++)
+  b.isConnected = true
+  b.pointerdown({pointerId:1,preventDefault:noop})
+  t.mock.timers.tick(450)
+  b.pointerdown({pointerId:2,preventDefault:noop})
+  b.pointerup({pointerId:2})
+  t.mock.timers.tick(151)
+  assert.equal(done,1)
+  g.pause(false)
+  assert.equal(a.playState,'running')
+})
+
+test('last finger release, lost capture and input clear interrupt vent immediately', () => {
+  const h = new Hud(), i = new Input(h), b = h.btn.use
+  const d = Object.create(Dives.prototype)
+  i.enabled = true
+  i.onUseEnd = () => d.releaseVent()
+  for (const end of ['pointerup','pointercancel','lostpointercapture','clear']) {
+    for (const pointerId of [1,2]) b.pointerdown({pointerId,preventDefault:noop})
+    d.ventHold = .25
+    b.pointerup({pointerId:1})
+    assert.equal(d.ventHold,.25)
+    if (end === 'clear') i.clear()
+    else b[end]({pointerId:2})
+    assert.equal(d.ventHold,0)
+  }
+})
+
+test('silent voices are not fetched and preloads keep only eight voices', async t => {
+  const { Sound } = await import('../src/audio.ts')
+  let requests = 0
+  t.mock.method(globalThis,'fetch',async () => { requests++; return {arrayBuffer:async()=>1} })
+  const s = Object.assign(Object.create(Sound.prototype), { buf:{ping:1}, pending:new Map(), vol:{voice:0},
+    lines:{m1a:2}, c:{decodeAudioData:async a=>a} })
+  s.warm('v/m1a')
+  assert.equal(requests,0)
+  s.vol.voice=1
+  for (let i=0; i<12; i++) await s.decode('v/'+i)
+  assert.equal(Object.keys(s.buf).length,9)
+  assert.ok(s.buf.ping && !s.buf['v/0'] && s.buf['v/11'])
+})
+
+test('ebaf144 active merge cannot replace a newer checkpoint or its tombstone on reload', async () => {
+  const {a,read}=activeTabs()
+  const old = read()
+  await a.finish()
+  for (const next of [null,{m:9,ck:'tow'}]) {
+    if (next) {
+      Object.assign(a,{mode:'dive',mission:9})
+      Object.assign(a.s,{runId:'next',ck:next.ck})
+      a.save()
+    }
+    // ebaf144 merges unknown fields from the latest save, forces its own active
+    // rs/ck/got/giantEye, then increments the merged revision.
+    const latest=read()
+    const stale=legacyMerge(old,structuredClone(old),latest,true)
+    assert.equal(stale.rs.m,10)
+    localStorage.setItem('deep-sea-1', JSON.stringify({...stale,rev:latest.rev+1}))
+    assert.deepEqual(migrate(read()).rs,next)
+    a.refreshSave()
+    assert.deepEqual(a.s.rs,next)
+  }
+})
+for (const path of ['points','win','chapter','model']) test('production measurement isolation via '+path, async () => {
+  const {a,read} = activeTabs(), before = read()
+  const { measurement } = await import('../src/measure.ts')
+  a.dv.c2.lv=[a.dv.c2.cur]
+  a.sub.hull=new Object3D()
+  a.sub.o.add(a.sub.hull)
+  a.dive = m => { a.mission=m; a.save() }
+  const g=measurement(a)
+  assert.equal(g.s.pts,0)
+  assert.ok(!a.trial)
+  if (path==='points') g.s.pts=5000
+  if (path==='win') g.win()
+  if (path==='chapter') g.dv.c2.lv[0].g.dive(9)
+  if (path==='model') g.sub.hull.parent.position.x+=3
+  assert.equal(a.trial,true,path)
+  a.bank(10); a.save()
+  g.trial=false
+  assert.equal(a.trial,true)
+  assert.deepEqual(read(),before)
+})
+
+test('high refresh callbacks stay at 60 Hz and first stick cannot accidentally open the chart', async t => {
+  const { Pace } = await import('../src/pace.ts')
+  globalThis.location={ search:'' }
+  t.after(()=>delete globalThis.location)
+  for (const hz of [60,90,120,144,4735]) {
+    const pace=new Pace(.62)
+    let frames=0
+    for(let i=0;i<hz*8;i++) if (pace.due(1000+i*1000/hz)) { frames++; pace.tune() }
+    assert.ok(Math.abs(frames-480)<=1)
+    assert.equal(pace.scale,1)
+  }
+  location.search='?uncap=1'
+  const uncap=new Pace(.62)
+  assert.ok(uncap.due(1) && uncap.due(1.1))
+  const hud=new Hud(),g=game({hud,mode:'dive',tut:2,inp:{used:{}},dv:{pz:{}}})
+  g.stage()
+  assert.equal(hud.btn.map.hidden,true)
+  g.press('map')
+  assert.ok(!g.mapOn)
+  g.tutNext(4)
+  assert.equal(hud.btn.map.hidden,false)
+})
+test('survey repeated interruptions replay and assist only the current action', () => {
+  const {g,echo}=survey()
+  const i=g.inp=new Input(new Hud())
+  i.hud.lever.querySelector=element
+  i.enabled=true; i.onMove=()=>echo.interrupt('move')
+  g.sub.pos.copy(echo.at)
+  let replays=0
+  g.hud.redo=()=>replays++
+  for(let n=0;n<41;n++) echo.tick(1)
+  assert.equal(g.sub.lamp,false)
+  assert.equal(g.step,0)
+  replays=0
+  const tap={pointerId:1,clientX:150,clientY:220,pointerType:'touch'}
+  for(let n=0;n<40;n++){
+    echo.tick(1)
+    i.hud.zone.pointerdown(tap)
+    echo.tick(.1)
+    i.hud.zone.pointerup(tap)
+  }
+  assert.ok(replays && echo.helped)
+  assert.equal(g.step,0)
+  echo.tick(3)
+  assert.ok(echo.readyPing)
+  g.press('lamp'); g.press('lamp'); g.press('sonar')
+  assert.equal(g.step,0)
+  echo.tick(3); g.sonarT=3
+  i.hud.zone.pointerdown(tap); i.hud.zone.pointerup(tap)
+  assert.ok(!echo.signal())
+  echo.tick(3); g.press('sonar')
+  assert.deepEqual([g.step,echo.manual],[1,0])
+})
+test('recovery and delayed settlement cannot both award the same run', async t => {
+  const {a,read}=activeTabs()
+  a.s.runId='run-a'; a.save()
+  a.s.bits+=3; a.bank(11)
+  const queue=[]
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request(k,f){queue.push(f);return Promise.resolve()}}})
+  t.after(()=>delete navigator.locks)
+  document.hidden=true
+  t.after(()=>delete document.hidden)
+  let displayed
+  a.hud.result=r=>displayed=r
+  await a.finish(); a.leave()
+  assert.equal(read().pts,0)
+  const b=game({s:read(),raw:JSON.stringify(read()),mode:'load'})
+  await b.recover()
+  queue[1]()
+  assert.deepEqual([read().pts,read().bits],[711,3])
+  assert.equal(read().rs,null)
+  queue[0]()
+  assert.deepEqual([read().pts,read().bits],[711,3])
+  assert.equal(displayed.pts,711)
+  assert.equal(localStorage.length,1)
+})
+test('daily score and repeat reward follow day and zone, day count remains unique',async () => {
+  const {dayBest}=await import('../src/save.ts')
+  const {a:g,read}=activeTabs()
+  const key='20261227',d=g.dv
+  g.mission=DAILY
+  d.base={set:noop}
+  delete g.dockState
+  d.today=()=>({...d.day,goals:[],mul:1}); d.condTxt=()=>[]
+  for(const [zone,tot,expected] of [['reef',500,500],['fall',300,800],['fall',250,850],['reef',400,930]]) {
+    d.day={key,zone}; d.score=()=>({tot,g:'A',st:[]})
+    g.mode='dive'; g.s.runId=zone+tot
+    await g.finish()
+    assert.equal(read().pts,expected)
+    assert.equal(read().days,1)
+    assert.equal(dayBest(migrate(read()),key,zone).s,zone==='fall'?300:500)
+    assert.equal(g.dockState(0).day.best.s,zone==='fall'?300:500)
+  }
+})
+
+test('survey emergency propulsion responds to the indicated forward gesture', async t => {
+  const {g}=await voyage(t)
+  storage(g.s)
+  g.s.tut=true; g.s.fin[0]=1
+  g.dive(10)
+  g.fall=null; g.pw=0; g.inp.surge=1
+  g.tick(1/30)
+  assert.equal(g.ct.surge,1)
+  assert.ok(g.sub.thrust>0)
+  assert.equal(g.sub.motorK,.34)
+  assert.equal(g.sub.powerK,0)
+})
+test('production phone scene commands keep all launches and isolate saves',async()=>{
+  const {measurement}=await import('../src/measure.ts')
+  const launches=[], g=game({ready:true,dive:(m,ck)=>launches.push([m,ck])})
+  const read=storage(g.s), api=measurement(g)
+  for(const m of [3,6,7,8,9]) api.go(m)
+  api.s.lab.dodge=1; api.go(9,'tow')
+  assert.deepEqual(launches,[[3,''],[6,''],[7,''],[8,''],[9,''],[9,'tow']])
+  g.save()
+  assert.deepEqual(read(),fresh())
+})
+
+test('sub-frame stick taps can trigger stop assistance but never submit a station', () => {
+  const {g,echo}=survey()
+  const i=g.inp=new Input(new Hud())
+  i.hud.lever.querySelector=element
+  i.enabled=true; i.onMove=()=>echo.interrupt('move')
+  g.sub.pos.copy(echo.at); g.sub.lamp=false
+  const tap={pointerId:2,clientX:120,clientY:210,pointerType:'touch'}
+  for(let n=0;n<41;n++){
+    echo.tick(1)
+    i.hud.zone.pointerdown(tap); i.hud.zone.pointerup(tap)
+  }
+  for(let n=0;n<3;n++){
+    i.hud.zone.pointerdown(tap); i.hud.zone.pointerup(tap)
+    echo.tick(1)
+  }
+  assert.ok(echo.helped && echo.readyPing)
+  assert.equal(g.step,0)
+  assert.ok(echo.signal())
+  assert.equal(echo.manual,0)
+})
+test('daily whale fall never inherits a previous lamp prompt',()=>{
+  const {g,d}=survey()
+  g.mission=DAILY; d.day={zone:'fall'}
+  const l={dark:true,night:true,readyPing:true,exitFilm:true,settle:1}
+  const c=Object.assign(Object.create(Ch2.prototype),{g,d,lv:[{idle:noop},l],wings:{size:noop,update:noop}})
+  c.start('')
+  assert.deepEqual([l.on,l.dark,l.night,l.readyPing,l.exitFilm,l.settle],[true,false,false,false,false,-1])
+})
+test('clear cancels both long holds, restart removes old photo animations',async()=>{
+  const {School}=await import('../src/creatures.ts')
+  const hud=new Hud(), inp=new Input(hud)
+  const g=game({hud,inp,dropP:.8,armStk:1,arm:{prog:.9},sub:{grab:.6}})
+  hud.drop=noop; inp.onClear=()=>g.cancelHold()
+  inp.clear()
+  assert.deepEqual([g.dropP,g.armStk,g.arm.prog,g.sub.grab],[0,0,0,0])
+  let cancelled=0,removed=0
+  const anim={onfinish:noop,oncancel:noop,cancel(){cancelled++}}
+  hud.hud.querySelectorAll=sel=>sel==='.pho,.fl,.bk'?[{getAnimations:()=>[anim],remove(){removed++}}]:[]
+  hud.pauseDive=noop; hud.fly='turtle'; g.shot=School.photo={}
+  g.resetClimax()
+  assert.deepEqual([cancelled,removed,anim.onfinish,anim.oncancel,hud.fly,g.shot,School.photo],[1,1,null,null,'',null,null])
+})
+
+test('first whale shark scan still needs a photo and points to the camera',()=>{
+  const {g,d,hints}=survey()
+  g.mission=3; g.step=1; g.scanT={id:'whaleshark'}
+  g.got.add('whaleshark'); g.s.lab.film=2
+  d.shots={}
+  assert.equal(g.has('whaleshark'),false)
+  g.tutorial(.05)
+  assert.ok(hints.has('film'))
+  d.shots.whaleshark=1
+  assert.equal(g.has('whaleshark'),true)
+})
+
+test('01 sixgill cannot block the reef and a stalled response is abandoned',async t=>{
+  const {Bank,EARLY}=await import('../src/tex.ts')
+  assert.ok(!EARLY.includes('sixgill'))
+  t.mock.timers.enable({apis:['setTimeout']})
+  const bank=Object.assign(Object.create(Bank.prototype),{jobs:{},onBad:noop})
+  let calls=0,done=false
+  t.mock.method(console,'error',noop)
+  t.mock.method(globalThis,'fetch',(_,opts)=>new Promise((_,reject)=>{
+    calls++
+    if(calls===1) opts.signal.addEventListener('abort',()=>reject(new Error('timeout')))
+    else reject(new TypeError('offline'))
+  }))
+  bank.load('sixgill').then(()=>done=true)
+  for(let i=0;i<40&&!done;i++){t.mock.timers.tick(30000);await Promise.resolve()}
+  assert.ok(done && calls>1 && calls<=4)
+})
+function queuedLocks(t){
+  const q=[]
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request(k,f){q.push(f);return Promise.resolve()}}})
+  t.after(()=>delete navigator.locks)
+  return q
+}
+test('02 ordinary writes wait for the settlement lock and merge inside it',async t=>{
+  const {a,b,read}=activeTabs(),q=queuedLocks(t)
+  a.bank(21);a.save()
+  assert.equal(read().pts,0)
+  await b.finish()
+  q[1](); q[0]()
+  assert.deepEqual([read().pts,read().fin[10],read().rev],[721,3,4])
+})
+test('03 missing Web Locks serializes recovery and payout in a readwrite transaction', async t=>{
+  const {a,read}=activeTabs(), jobs=[]
+  Object.defineProperty(navigator,'locks',{configurable:true,value:undefined})
+  t.after(()=>delete navigator.locks)
+  const db={transaction(name,mode){
+    assert.equal(mode,'readwrite')
+    const req={},tx={objectStore:()=>({get:()=>req})}
+    jobs.push(()=>{req.onsuccess();tx.oncomplete?.()})
+    return tx
+  },close:noop}
+  globalThis.indexedDB={open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req}}
+  t.after(()=>delete globalThis.indexedDB)
+  const paid=a.finish()
+  const other=game({s:read(),raw:JSON.stringify(read()),mode:'load'}).recover()
+  await new Promise(r=>setImmediate(r))
+  assert.equal(read().pts,0)
+  assert.equal(jobs.length,2)
+  for(const run of jobs.reverse()) run()
+  await Promise.all([paid,other])
+  assert.equal(read().pts,700)
+})
+test('04 consumed pending receipt stays spent after 65 later payouts',async t=>{
+  const {a,read}=activeTabs(),q=queuedLocks(t)
+  let shown
+  a.hud.result=r=>shown=r
+  a.s.runId='old'
+  await a.finish()
+  const b=game({s:read(),raw:JSON.stringify(read()),mode:'load'})
+  await b.recover();q[1]()
+  const {award}=await import('../src/save.ts')
+  for(let i=0;i<65;i++) award(b.s,{id:'later'+i,m:10,time:800,found:[],stars:[{ok:true}]})
+  b.save();q[2]?.()
+  const total=read().pts
+  q[0]()
+  assert.equal(read().pts,total)
+  assert.equal(shown.pts,700)
+})
+test('07 measuring position, set membership and today leaves real saving enabled',async()=>{
+  const {a,read}=activeTabs(),{measurement}=await import('../src/measure.ts')
+  a.dv.today=()=>({zone:'reef'})
+  const g=measurement(a)
+  assert.deepEqual(g.sub.pos.toArray(),a.sub.pos.toArray())
+  assert.equal(g.got.has('turtle'),false)
+  assert.equal(g.dv.today().zone,'reef')
+  assert.equal(a.trial,false)
+  a.bank(20);await a.save()
+  assert.equal(read().pts,20)
+})
+test('14 portal suspends pending recovery even after the lock arrives',async t=>{
+  const {a,read}=activeTabs(),q=queuedLocks(t)
+  await a.finish()
+  const b=game({s:read(),raw:JSON.stringify(read()),mode:'load',inp:{clear:noop},snd:{pause:noop},hud:{freeze:noop}})
+  await b.recover();b.portal(true);q[1]()
+  assert.equal(read().pts,0)
+  b.portal(false);await Promise.resolve();q[2]()
+  assert.equal(read().pts,700)
+})
+
+test('start acknowledges immediately with no storage, scene or tutorial work before paint',t=>{
+  const frames=[]
+  globalThis.requestAnimationFrame=f=>frames.push(f)
+  t.after(()=>delete globalThis.requestAnimationFrame)
+  for(const rs of [null,{m:9,ck:'tow'}]){
+    const calls=[],g=game({s:{...fresh(),rs},dive:(...args)=>calls.push(args)})
+    g.hud.busy=v=>calls.push(v)
+    g.snd.unlock=()=>calls.push('unlock')
+    for (const k of ['save','stage','toShip','dock','refreshSave','render','prime']) g[k]=()=>assert.fail(k)
+    g.begin();g.begin()
+    assert.deepEqual(calls,[true,'unlock'])
+    assert.equal(frames.length,1)
+    frames.shift()()
+    assert.equal(calls.length,2)
+    frames.shift()()
+    assert.deepEqual(calls[2],rs?[9,'tow']:[0])
+  }
+})
+
+test('cipher 10/10 with 1.2 s reactions, six correct of ten touches per player, reload at midpoint',async t=>{
+  const old={v:1,done:3,fin:{6:2,7:2,8:2,9:2,10:1},ups:{hull:2},tut:true,pts:123,rs:null}
+  for(let run=0;run<10;run++){
+    const read=storage(old)
+    let sim=await voyage(t)
+    const start=()=>{
+      const {g}=sim
+      g.s=migrate(read()); g.raw=JSON.stringify(read())
+      assert.ok(g.open(11));assert.equal(g.nova().name,'潮汐密碼')
+      if(g.s.rs) g.depart()
+      else g.nova().go()
+      assert.equal(g.mission,11)
+    }
+    start()
+    let attempts=0,elapsed=0,resumed=false
+    for(;attempts<10;attempts++){
+      const {g,screen,hit,contact}=sim
+      const tick=n=>{for(let j=0;j<n;j++) {U.uTime.value=g.t;g.tick(1/30);elapsed++}}
+      for(let i=0;i<180 && !screen.hand;i++)tick(1)
+      const hand=screen.hand
+      assert.ok(['lamp','sonar'].includes(hand) && screen.ring)
+      if(!attempts) assert.ok(elapsed<300)
+      tick(36)
+      const correct=attempts===9 || (attempts*5+run)%9<5
+      const k=correct ? hand : hand==='lamp'?'sonar':'lamp'
+      const box=g.hud.btn[k].getBoundingClientRect(), x=box.left+box.width/2,y=box.top+box.height/2
+      assert.ok(box.width>=56 && box.height>=56 && hit(x,y)===k)
+      const before=g.step
+      g.hud.btn[k].pointerdown(contact(1,x,y));g.hud.btn[k].pointerup(contact(1,x,y))
+      assert.equal(g.step,before+Number(correct))
+      if(g.mode==='done')break
+      tick(2)
+      if(g.step===3 && !resumed){
+        g.leave(); const stored=migrate(read())
+        assert.equal(stored.rs.m,11);assert.match(stored.rs.ck,/^pulse:3:/)
+        sim=await voyage(t);start();resumed=true
+        assert.equal(sim.g.step,3);assert.ok(sim.d.time>0);assert.equal(sim.g.sub.lamp,true)
+      }
+    }
+    const saved=migrate(read())
+    assert.equal(attempts,9)
+    assert.ok(resumed && !sim.screen.help)
+    assert.equal(sim.g.mode,'done');assert.equal(saved.rs,null)
+    assert.equal(saved.fin[11],2);assert.equal(saved.pts,803)
+    assert.equal(saved.lab.pulse,1)
+    t.diagnostic('cipher '+(run+1)+' 6/10 touches, '+(elapsed/30).toFixed(1)+'s, no assist')
+  }
+})
+test('cipher rejects early input, replays, then assists without teaching or a manual star',async t=>{
+  const {g,d}=await voyage(t)
+  const read=storage(g.s)
+  g.dive(11);g.press('lamp')
+  assert.equal(g.step,0)
+  let replays=0;g.hud.redo=()=>replays++
+  for(let i=0;i<20;i++)d.c2.cur.tick(1)
+  assert.ok(replays>0);assert.equal(g.step,0)
+  for(let i=0;i<21;i++)d.c2.cur.tick(1)
+  assert.equal(g.step,1);assert.equal(read().lab.pulse,undefined)
+  assert.deepEqual(d.c2.cur.stars(),[false,false])
+})
+test('15 last cancelled pointer resets only its own hold',()=>{
+  const {g}=survey(), h=new Hud(), i=new Input(h)
+  g.inp=i;i.enabled=true;i.onClear=k=>g.cancelHold(k);g.hud.drop=noop
+  g.arm={prog:.9};g.dropP=.9
+  const press=(k,id)=>h.btn[k].pointerdown({pointerId:id,preventDefault:noop})
+  press('arm',1);press('arm',2);press('drop',3)
+  h.btn.arm.pointercancel({pointerId:1})
+  assert.equal(g.arm.prog,.9)
+  h.btn.arm.lostpointercapture({pointerId:2})
+  assert.deepEqual([g.arm.prog,g.dropP],[0,.9])
+  h.btn.drop.pointercancel({pointerId:3})
+  assert.equal(g.dropP,0)
+})
+for(const key of ['lamp','film']) test('12 repeated sub-frame '+key+' interruptions teach the right button',()=>{
+  const {g,echo,d}=survey()
+  g.s.fin[0]=1;g.sub.pos.copy(echo.at);g.sub.lamp=false
+  d.toggleFilm=()=>d.film.on=!d.film.on
+  for(let i=0;i<42 && !echo.readyPing;i++){
+    echo.tick(1)
+    g.press(key);g.press(key)
+  }
+  echo.tick(3)
+  assert.ok(g.tries['echo:'+key]>=40 && echo.helped && echo.readyPing)
+  assert.equal(g.tries['echo:stop'],0)
+  assert.ok(echo.signal());assert.equal(echo.manual,0)
+})
+test('21 failure really writes its checkpoint before a new game resumes the tow',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {g}=await voyage(t)
+  const read=storage(g.s)
+  g.dive(9,'tow')
+  const rev=read().rev
+  g.o2=.001;g.systems(.05,200,{surge:0,sway:0})
+  assert.equal(g.mode,'fail')
+  g.s.music=.4;g.leave()
+  assert.ok(read().rev>rev && read().music===.4)
+  const {g:b,d}=await voyage(t)
+  b.s=migrate(read());b.raw=JSON.stringify(read());b.depart()
+  assert.deepEqual([b.mission,d.c2.tow,d.c2.cur.ph,b.step],[9,true,'tow',1])
+  const origin=new V();d.c2.cur.T.at(2,origin)
+  assert.ok(b.sub.pos.distanceTo(origin)<.01)
+})
+test('21 UI reticle stays unchecked after a whale shark scan',async t=>{
+  const {g,d,screen}=await voyage(t)
+  g.dive(10);g.fall=null;g.mission=3;g.step=1
+  g.sub.reset(0,-22,0,0);g.cam.position.copy(g.sub.pos);g.cam.updateMatrixWorld()
+  g.scanT={id:'whaleshark',pos:new V(0,-22,-7),r:2,on:true}
+  g.hud.species=noop
+  g.record('whaleshark');g.ui(.03,22)
+  assert.match(screen.caption,/鯨鯊/);assert.doesNotMatch(screen.caption,/✓/)
+  g.tutorial(.03);assert.equal(screen.hand,'film')
+})
+
+test('21 legacy merge feeds a higher same-zone score back to the new game',()=>{
+  const base={...fresh(),rev:1,log:{day:{z:'reef',s:100,g:'C'}},byZone:{day:{reef:{z:'reef',s:100,g:'C'}}}}
+  const mine={...base,log:{day:{z:'reef',s:300,g:'A'}}}
+  const stale=legacyMerge(base,mine,{...base,rev:2},true)
+  assert.equal(stale.byZone.day.reef.s,100)
+  assert.equal(migrate(stale).byZone.day.reef.s,300)
+})
+test('21 real daily settlement after abandoning and reopening a dish',async()=>{
+  const {a:g,read}=activeTabs()
+  g.mission=DAILY;g.s.bits=3;g.save()
+  const init=q=>{
+    let finish
+    q.mission=DAILY;q.inp.clear=noop
+    Object.assign(q.dv,{day:{key:'20261227',zone:'stern'},base:{set:noop},shards:3,score:()=>({tot:50,g:'C',st:[]}),
+      prep:()=>({complete:true,naturalWidth:1}),pz:{open(...args){finish=args.at(-1)}}})
+    q.dv.done()
+    return finish
+  }
+  init(g);g.s.sfx=.35;g.leave()
+  assert.deepEqual([read().bits,read().dish.length,read().sfx],[3,0,.35])
+  const {g:b}=survey();Object.assign(b,{s:migrate(read()),raw:JSON.stringify(read()),trial:false})
+  const complete=init(b);complete()
+  const saved=migrate(read())
+  assert.deepEqual([saved.bits,saved.dish.length,saved.pts,saved.rs],[6,1,50,null])
+})
+
+test('denied locking cannot hang results or pay outside a lock',async t=>{
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:()=>Promise.reject(Error('denied'))}})
+  t.after(()=>delete navigator.locks)
+  const {a,read}=activeTabs()
+  let shown
+  a.s.runId='denied'
+  a.hud.result=r=>shown=r
+  await a.finish()
+  assert.equal(shown.pts,700)
+  assert.equal(a.finishing,null)
+  assert.equal(read().pts,0)
+  assert.equal(localStorage.length,2)
+})
+test('short demonstrated steering is enough for the first dive and replay',()=>{
+  const {g}=survey()
+  g.hud.steerLength=36
+  g.mission=0;g.tut=3;g.tutT=1;g.met=true;g.inp.used.look=35
+  g.tutorial(.05);assert.equal(g.tut,3)
+  g.inp.used.look=36;g.tutorial(.05);assert.equal(g.tut,5)
+  g.rep=['steer'];g.repK='steer';g.inp.used.look=36
+  g.repTick(.05);assert.deepEqual(g.rep,[])
+})
+
+test('newlevel2 screenshot steps reach all four states from a fresh isolated save',async t=>{
+  const {measurement}=await import('../src/measure.ts')
+  const {g}=await voyage(t)
+  const script=JSON.parse(readFileSync(new URL('./newlevel2_steps.json',import.meta.url),'utf8'))
+  g.s=fresh(); g.ready=true; g.snd.unlock=noop
+  const read=storage(g.s),before=read(),api=measurement(g),shots=[]
+  const wait=(resolve,ms)=>{
+    for(let f=0;f<Math.ceil(ms*.03)&&g.mode==='dive';f++)g.tick(1/30)
+    resolve()
+  }
+  for (const [op,arg] of script.do) {
+    if(op==='js') await Function('window','setTimeout','return '+arg)({__game:api},wait)
+    else if(op==='wait') wait(noop,arg)
+    else if(op==='shot') shots.push([arg,g.step,g.mode])
+    else assert.fail(op)
+  }
+  assert.deepEqual(shots,[['進關教學',0,'dive'],['遊玩中段',3,'dive'],['快完成',5,'dive'],['結算',6,'done']])
+  assert.equal(g.trial,true); assert.deepEqual(read(),before)
+})
+
+test('storage denied without Web Locks still shows results and preserves the pending receipt',async t=>{
+  const {a,read}=activeTabs()
+  Object.defineProperty(navigator,'locks',{configurable:true,value:undefined})
+  globalThis.indexedDB={open(){throw new Error('denied')}}
+  t.after(()=>{delete navigator.locks;delete globalThis.indexedDB})
+  let shown
+  a.s.runId='denied'
+  a.hud.result=r=>shown=r
+  await a.finish()
+  assert.equal(shown.pts,700)
+  assert.equal(read().pts,0)
+  assert.ok(localStorage.getItem('deep-sea-1:pending:'+a.s.runId))
+})

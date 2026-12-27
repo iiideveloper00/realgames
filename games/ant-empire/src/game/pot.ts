@@ -43,6 +43,14 @@ export class Pot {
   /** 直接擺好浮橋（第二關以後） */
   build(n = 3) { for (let i = this.raft; i < n; i++) this.seat.push({ t: 1, x: SEAT[i], z: B.dock.z, a: 0 }); this.raft = n; if (n >= 3) this.join() }
   private join() { if (this.undo) return; this.undo = raiseBridge(B.dock.x, B.dock.z, B.far.x, B.far.z, 1.5); clearFlow(); askFlow(6) }
+  /** 拼橋完成一組指令，沿用搭橋時的花瓣滑行、碰水與接合。 */
+  launchPetal() {
+    if (this.raft >= SEAT.length) return
+    this.seat.push({ t: 0, x: B.dock.x, z: B.dock.z, a: 0 })
+    this.raft++
+    this.g.audio.play('deliver')
+  }
+  get joined() { return !!this.undo }
   /** 花瓣扛到渡口：滑進水裡，漂到自己的位置 */
   dock(it: Item) {
     const g = this.g, i = this.raft; if (i >= 3) { g.food.remove(it); return } this.seat.push({ t: 0, x: it.c.x, z: it.c.z, a: it.yaw }); this.raft++; g.food.remove(it); splash(B.dock.x + 14, B.dock.z, 1.5); g.fx.burst(_p.set(B.dock.x + 12, 1, B.dock.z), 14, 0.8, true); g.audio.play('splash', 0.9); g.audio.play('deliver', 0.8); g.buzz(30); g.fx.joy(_p, 14)
@@ -95,7 +103,7 @@ export class Pot {
     return false
   }
   press() { if (!this.on) return false; if (this.flight.st !== 'off') { this.flight.press(); return true } if (this.dance) { this.beatHeld = this.g.input.hold || this.g.input.helpHold; this.g.rhythm.press(); return true } if (this.g.player.grip || this.g.player.carry) return false; return this.herd.press() }
-  icon(): string { if (!this.on) return ''; const f = this.flight.st; if (f === 'walk') return this.flight.top ? 'wing' : 'jaw'; if (f === 'fly' || f === 'shed') return 'wing'; if (f !== 'off') return 'dig'; if (this.dance) return 'heave'; if (this.herd.carrying) { const k = this.herd.under(this.g.player.b.c, 4); return k >= 0 && this.herd.fits(k) ? 'put' : 'jaw' } return this.herd.cur || this.herd.ripe() ? 'stroke' : '' }
+  icon(): string { if (!this.on) return ''; const f = this.flight.st; if (f === 'walk') return this.flight.top ? 'wing' : 'jaw'; if (f === 'fly' || f === 'shed') return 'wing'; if (f !== 'off') return 'dig'; if (this.dance) return 'heave'; if (this.herd.carrying) { return this.herd.dropPad() >= 0 ? 'put' : 'jaw' } return this.herd.cur || this.herd.ripe() ? 'stroke' : '' }
   // ---- 每格 ----
   update(dt: number, idle: boolean) {
     if (!this.on || !this.im) return; const g = this.g, hold = !idle && (g.input.hold || g.input.helpHold) && g.input.enabled, T = g.engine.time; this.ladies.update(dt)
@@ -120,6 +128,6 @@ export class Pot {
   }
   // ---- 存檔 ----
   snap(): PotSnap {
-    const h = this.herd; return { raft: this.raft, honey: h.honey, positions: h.positions(), slowRelease: h.slowRelease, best: h.best, hits: this.rain.hits, herd: [0, 1, 2].map((k) => h.list.filter((a) => !a.gone && (a.pad === k || (a.pad < 0 && k === 0))).length), wilt: h.wilt.map((w) => Math.round(w * 100) / 100), out: this.ladies.out, eaten: this.ladies.eaten, wave: this.wave, retryWave: this.retryWave, active: this.ladies.snap(), pending: [...this.waves], wait: Math.max(0, this.waveT), pad: this.pad, mark: this.mark, nest2: this.founded, motes: this.flight.got } }
-  restore(s: PotSnap) { const h = this.herd; for (let i = this.raft; i < s.raft; i++) this.seat.push({ t: 1, x: SEAT[i], z: B.dock.z, a: 0 }); this.raft = s.raft; if (s.raft >= 3) this.join(); h.list = []; h.slowRelease = s.slowRelease ?? false; if (s.positions) h.restore(s.positions); else s.herd.forEach((n, k) => h.put(k, n)); h.wilt = [...s.wilt]; h.honey = s.honey; this.mark = s.mark ?? 0; h.best = s.best; this.rain.hits = s.hits; this.ladies.out = s.out; this.ladies.eaten = s.eaten; this.ladies.restore(s.active ?? []); this.waves = s.pending?.slice() ?? this.waves.slice(s.wave); this.waveT = s.wait ?? this.waveT; this.pad = s.pad ?? this.pad; this.wave = s.wave; this.retryWave = !!s.retryWave; if (s.nest2) { this.g.onFounded(); this.flight.got = s.motes ?? 0 } }
+    const h = this.herd, positions = h.positions(); return { raft: this.raft, honey: h.honey, positions, slowRelease: h.slowRelease, best: h.best, hits: this.rain.hits, herd: [0, 1, 2].map((k) => positions.filter(a => a.pad === k).length), wilt: h.wilt.map((w) => Math.round(w * 100) / 100), out: this.ladies.out, eaten: this.ladies.eaten, wave: this.wave, retryWave: this.retryWave, active: this.ladies.snap(), pending: [...this.waves], wait: Math.max(0, this.waveT), pad: this.pad, mark: this.mark, nest2: this.founded, motes: this.flight.got } }
+  restore(s: PotSnap) { const h = this.herd; for (let i = this.raft; i < s.raft; i++) this.seat.push({ t: 1, x: SEAT[i], z: B.dock.z, a: 0 }); this.raft = s.raft; if (s.raft >= 3) this.join(); h.list = []; h.slowRelease = s.slowRelease ?? false; if (s.positions) h.restore(s.positions); else s.herd.forEach((n, k) => h.put(k, n)); h.wilt = [0,1,2].map(k => s.wilt?.[k] ?? 0); h.honey = s.honey; this.mark = s.mark ?? 0; h.best = s.best; this.rain.hits = s.hits; this.ladies.out = s.out; this.ladies.eaten = s.eaten; this.ladies.restore(s.active ?? []); const total = this.waves.length; this.waves = s.pending?.slice() ?? this.waves.slice(s.wave); this.waveT = s.wait ?? this.waveT; this.pad = s.pad ?? this.pad; this.wave = s.wave; this.retryWave = s.retryWave ?? (total > 0 && !s.out && s.wave >= total && (s.wave > total || !!s.pending?.length)); if (s.nest2) { this.g.onFounded(); this.flight.got = s.motes ?? 0 } }
 }

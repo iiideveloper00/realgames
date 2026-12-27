@@ -22,7 +22,7 @@ export class Lesson {
   /** 按鈕身上先放好手指，要教的時候才亮出來 */
   arm(b: HTMLElement) { b.insertAdjacentHTML('beforeend', HAND) }
   private keys: Partial<Record<Op, string>> = {}
-  private key(k: Op) { return k === 'act' ? (this.kind === 'raft' ? 'op_raft' : 'op_water') : (this.keys[k] ??= 'op_' + (k === 'rdir' ? 'rfwd' : k)) }
+  private key(k: Op) { return k === 'act' ? ('op_' + this.kind) : (this.keys[k] ??= 'op_' + (k === 'rdir' ? 'rfwd' : k)) }
   /** 玩家自己做對過了 */
   knows(k: Op) { return !!save.tips[this.key(k)] }
   /** 遊戲可以幫忙做這個操作嗎 */
@@ -72,7 +72,7 @@ export class Lesson {
     return k === 'rfwd' ? (m > 0.35 && s.fwd < 0.12) || Math.abs(s.up) > 0.5 : k === 'rdir' ? m > 0.35 && s.fwd * Math.cos(b) + s.right * Math.sin(b) < 0 : k === 'lyaw' ? s.yaw * Math.sign(b) < -0.3 : k === 'lup' ? s.up < -0.3 || (g.landed && m > 0.35) : k === 'ldown' ? s.up > 0.3 : k === 'release' ? Math.max(m, Math.abs(s.up), Math.abs(s.yaw)) > 0.25 : k === 'lower' ? w < 0 : k === 'raise' ? w > 0 : k === 'rwall' ? s.right < -0.2 : k === 'rout' ? s.right > 0.2 : false
   }
   update(dt: number, g: Game) {
-    const i = this.input, s = g.hand, op = g.mode !== 'play' || g.cine_ ? '' : g.op, at = g.goalNow, b = at ? g.fl.bearingTo(at) : 0, mag = Math.max(Math.abs(s.up), Math.abs(s.yaw), Math.abs(s.fwd), Math.abs(s.right))
+    const i = this.input, s = g.hand, op = g.mode !== 'play' || g.cine_ ? '' : g.op, at = g.goalNow, b = op === 'lyaw' && g.bridgeTurn ? g.bridgeTurn : at ? g.fl.bearingTo(at) : 0, mag = Math.max(Math.abs(s.up), Math.abs(s.yaw), Math.abs(s.fwd), Math.abs(s.right))
     if (mag > 0.1) this.releaseSide = Math.max(Math.abs(s.up), Math.abs(s.yaw)) > Math.max(Math.abs(s.right), Math.abs(s.fwd))
     this.idle = mag > 0.1 || i.winch ? 0 : this.idle + dt; this.off = mag > 0.1 ? 0 : this.off + dt
     if (op === this.want) this.sw = 0; else if ((this.sw += dt) > (op && this.want ? 0.3 : 0.08)) { this.want = op; this.sw = this.okT = this.bad = 0; this.latch = false; this.rest = 0; i.looked = 0 } // 一閃而過的不理
@@ -95,7 +95,7 @@ export class Lesson {
       const guiding = this.latch && k === 'rdir' && g.soft && g.mission?.id === 'm12' && g.goalText === '回家' && at && Math.hypot(at.x - g.fl.pos.x, at.z - g.fl.pos.z) > 35
       this.latch = good = k !== 'release' && (!done || !!guiding) && (need || this.latch); this.rest = good ? 0 : 0.8
     } else { if (this.wrong(k, g, b)) { this.bad += dt; this.okT = 0 } else { this.bad = Math.max(0, this.bad - dt * 0.5); this.okT = 0 /* 推一下、停很久、再推一下，不能湊成一次 */ }
-      if (this.retry > 0 || this.need(k) || this.idle > 5 || this.bad > 1.5 || g.coachLv > 0) { if (!this.latch && !this.need(k)) this.okT = 0 /* 再示範：重新推夠久才收 */; this.latch = true }
+      if ((k === 'act' && this.kind === 'lamp') || g.bridgeTurn || this.retry > 0 || this.need(k) || this.idle > 5 || this.bad > 1.5 || g.coachLv > 0) { if (!this.latch && !this.need(k)) this.okT = 0 /* 再示範：重新推夠久才收 */; this.latch = true }
       const W = g.wall; good = k === 'rwall' && !!W?.cap && g.hand.right >= W.lo * 0.95 && g.hand.right <= W.hi /* 力道對了，機身還在靠過去：先變綠；真的貼住才算學會 */ }
     this.show(this.yes > 0 ? this.yk : this.tapT > 0 && !this.shut() ? 'map' : k && this.latch && this.rest <= 0 ? k : null, b, this.yes > 0, this.retry > 0 || this.bad > 0.6, good)
   }

@@ -60,6 +60,7 @@ export function patrolMission(weather: string): Mission {
 }
 /** 大鍵按下去飛什麼：飛到一半的 → 教學與第二關 → 今天的出勤 → 還沒飛過的任務 → 自由巡邏。玩家不必自己選 */
 export function nextFlight(M: Mission[]): Mission {
+  if (save.done.m12 && (save.signals || (!save.done.m13 && !save.resume))) return M.find(m => m.id === 'm13')!
   if (save.resume) return dailyMission(planFor(save.resume.key)); const n = M.find((m) => !save.done[m.id]); if (n?.id === 'm1' || n?.id === 'm2' || n?.id === 'm8') return n /* 新地方開放了：先帶去看 */
   const t = planFor(); return !save.daily[t.key] ? dailyMission(t) : n ?? patrolMission(['gold', 'clear', 'moon', 'mist', 'grey'][Math.floor(Math.random() * 5)])
 }

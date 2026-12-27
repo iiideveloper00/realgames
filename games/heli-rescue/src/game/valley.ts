@@ -15,7 +15,20 @@ const mouth = (g: Game) => g.valley!.river(740, 0)
 /** 飛回山上的營地降落；「輕鬆」太久沒降落就直接播回家的畫面 */
 export function* camp(g: Game, line: string): Step {
   const v = g.valley!, P = g.pad(v.camp.add(V(0, 0.08, 0)), CAMP, 9.6); g.radio(CAMP, line); g.goal('回家', () => V(P.p.x, P.p.y + 1, P.p.z), 12); for (let i = 0; i < 3; i++) g.npc((['crew', 'captain', 'oilskin'] as const)[i], V(P.p.x - 12.5, P.p.y, P.p.z - 3 + i * 2), 1.57, 'wave')
-  const t0 = g.time, lim = 40 + hdist(g.fl.pos, P.p) / 12, on = () => g.landed && g.can('ldown') && g.padAt === P; yield () => on() || (g.soft && g.can('ldown') && g.time - t0 > lim); if (!on()) { g.hud.les.assisted = 2; g.radio(CAMP, '帶你回營地。', '協助返航'); yield wait(g, 1.5); if (!on()) { g.goal('', null); g.goHome(P); yield () => g.homeDone && g.landed && g.padAt === P; return } } g.goal('', null); yield wait(g, 1.6)
+  const t0 = g.time, lim = 40 + hdist(g.fl.pos, P.p) / 12
+  const on = () => g.landed && g.can('ldown') && g.padAt === P
+  const late = () => g.soft && g.can('ldown') && g.time - t0 > lim
+  for (;;) {
+    yield () => on() || late()
+    if (!on()) {
+      g.hud.les.assisted = 2; g.radio(CAMP, '帶你回營地。', '協助返航'); yield wait(g, 1.5)
+      if (!on()) { g.goal('', null); g.goHome(P); yield () => g.homeDone && g.landed && g.padAt === P; return }
+    }
+    const since = g.time
+    yield () => !on() || g.time - since >= 1.6
+    if (on()) break
+  }
+  g.goal('', null)
 }
 /** 岩棚上的人：站在靠山的那一側 */
 function stand(g: Game, i: number, who: [Outfit, string][]) {
@@ -62,11 +75,11 @@ export const VALLEY_MISSIONS: Mission[] = [
       if (last) g.place(V(B.x, B.y + (g.can('lup') ? 13 : 2), B.z), 0); else if (scene) g.place(v.river(-250, 70), 0); else {
         g.enterValley(-170, -432, D.y + 34); g.radio(HQ, '水壩快滿了，壩頂有兩個人！', '兩個人！'); g.goal('救人', () => lift(g, vs) ?? D, 12); g.tick = () => { v.broke = damp(v.broke, 0.25, 0.1, 0.016) }; yield () => (left(vs) === 0 && !g.winch.out) || g.enough(1, 80); g.checkpoint() }
       // 壩破了：浪頭沿著溪谷往下追，下游的橋上還有一車人
-      const w = g.waves, P = g.pad(V(B.x, B.y + 0.02, B.z), '紅橋', 8.5, 2.3); let z = last ? v.meta.bridge[2] - 85 : -420, up = last, hit = 0, fr = last ? 0 : -446; w.sh = 6.8; w.sw = 34; w.sz = z + v.pos.z /* 水面用世界座標 */; w.sk = last ? 1 : 0; if (last) v.broke = 1; else { g.radio(SW, '壩要垮了！快走！', '快走！'); g.snd.crash(); g.shakeBy(1.4); g.cine(v.at(v.land.river(-400), 20, -400), 4.4) }
+      const w = g.waves, P = g.pad(V(B.x, B.y + 0.02, B.z), '紅橋', 8.5, 2.3); let leftDown = false, rightDown = false, z = last ? v.meta.bridge[2] - 85 : -420, up = last, hit = 0, fr = last ? 0 : -446; w.sh = 6.8; w.sw = 34; w.sz = z + v.pos.z /* 水面用世界座標 */; w.sk = last ? 1 : 0; if (last) v.broke = 1; else { g.radio(SW, '壩要垮了！快走！', '快走！'); g.snd.crash(); g.shakeBy(1.4); g.cine(v.at(v.land.river(-400), 20, -400), 4.4) }
       const by = v.meta.bridge[2], roar = (dt: number) => {
         v.broke = damp(v.broke, 1, 0.5, dt); w.sk = last ? 1 : damp(w.sk, smooth(-350, -280, z), 3, dt); /* 浪從壩腳往外才慢慢長高，不和瀑布疊在一起 */ if (fr < -320) { /* 壩頂先破，水牆順著壩面灌下去，水頭帶著一大團水霧 */ const k = g.cine_ ? g.cineT_ : 9; fr += dt * 40 * smooth(0.4, 1.4, k); v.burst.front(fr); z = Math.min(z, fr + 20); if (k > 0.5 && Math.random() < dt * 26) { const x = v.land.river(fr) + (Math.random() - 0.5) * 38, p = v.at(x, 0, fr - Math.random() * 14); p.y = Math.max(v.land.h(p.x, p.z), 1) + 3; g.fx.splash(p, 34, 14, 1.3, 0, 8) } } const me = g.fl.pos.z - v.pos.z, hold = (!up || (g.soft && !g.can('lup'))) && z > by - 105; /* 浪在橋的上游等：玩家還沒停好就慢慢逼近，「輕鬆」會一直等；還沒自己拉高過，也等他拉起來 */ z += dt * (hold ? (g.soft ? 0 : 1.2) : Math.min(up ? 26 : 21, Math.max(14, up ? 20 : (me - 70 - z) * 0.35))); w.sz = z + v.pos.z; g.flood = lerp(0.6, 3.2, smooth(-300, 700, z))
-        if (Math.random() < dt * 9) { const x = v.land.river(z) + (Math.random() - 0.5) * 34, p = v.at(x, 0, z + 3); p.y = w.height(p.x, p.z); if (hdist(p, g.cam.globalPosition) < 420) g.fx.splash(p, 26, 11, 1.6, 0, 6) } const d = Math.abs(me - z); if (d < 130) g.shakeBy(0.35 * (1 - d / 130))
-        if (z > by - 6 && !hit) { hit = g.time; v.drop(1); g.snd.crash(); g.shakeBy(1.6); P.r = 0; bus.sink = 0; if (g.soft === false) for (const q of Q) q.n.h.root.setEnabled(false) } if (hit) { const k = g.time - hit; if (k > 0.5) v.drop(0); if (k > 0.8) v.drop(2); if (k > 0.35) { bus.pos.y -= dt * Math.min(16, 9 * (k - 0.35)); bus.pos.z += dt * 5; bus.trim = Math.min(0.9, (k - 0.35) * 0.5); (bus as any).update(0, w) } } }
+        if (Math.random() < dt * 9) { const x = v.land.river(z) + (Math.random() - 0.5) * 34, p = v.at(x, 0, z + 3); if (hdist(p, g.cam.globalPosition) < 420) { p.y = w.height(p.x, p.z); g.fx.splash(p, 26, 11, 1.6, 0, 6) } } const d = Math.abs(me - z); if (d < 130) g.shakeBy(0.35 * (1 - d / 130))
+        if (z > by - 6 && !hit) { hit = g.time; v.drop(1); g.snd.crash(); g.shakeBy(1.6); P.r = 0; bus.sink = 0; if (g.soft === false) for (const q of Q) q.n.h.root.setEnabled(false) } if (hit) { const k = g.time - hit; if (k > 0.5 && !leftDown) { v.drop(0); leftDown = true } if (k > 0.8 && !rightDown) { v.drop(2); rightDown = true } if (k > 0.35) { bus.pos.y -= dt * Math.min(16, 9 * (k - 0.35)); bus.pos.z += dt * 5; bus.trim = Math.min(0.9, (k - 0.35) * 0.5); (bus as any).update(0, w) } } }
       const bridgeGoal = V(B.x, B.y + 1, B.z)
       g.tick = roar; if (!last) { yield () => !g.cine_; g.goal('降落紅橋', () => bridgeGoal, 12); g.radio(HQ, '橋上還有一車人，趕在浪前面！', '追浪！'); yield () => (g.landed && g.padAt === P && g.can('ldown')) || !!hit
       if (!hit) { g.radio(SW, '快上來！快！', '快！'); let n = 0; for (const q of Q) q.n.speed = 4.2; yield* boarding(g, P, '降落紅橋', Q.map((q, i) => ({ n: q.n, at: i * 0.55, out: 1.9 + (i % 2) * 0.3, hop: () => { n++; g.hop(q.n, q.name) } })), () => !!hit); if (n >= Q.length) g.checkpoint(2) /* 只上來一半橋就斷了：重來要從接人開始 */ } }

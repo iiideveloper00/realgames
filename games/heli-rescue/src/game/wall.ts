@@ -24,7 +24,8 @@ export class WallHover {
     const busy = near && this.people.length > 0; this.gT -= busy ? dt : 0; if (this.gT < 0) { this.gT = 6.5 + Math.random() * 4; this.gL = 1.9; if (this.gusty > 0.05) { g.snd.gust(this.gusty); g.shakeBy(0.25 + 0.3 * this.gusty) } } this.gL = Math.max(0, this.gL - dt); this.gust = this.gL > 0 ? Math.sin(this.gL / 1.9 * Math.PI) * this.gusty * (hasFac('camp3') ? 0.7 : 1) : 0
     this.lo = (easy ? 0.12 : 0.24) + this.gust * (easy ? 0.18 : 0.42); this.hi = easy ? 9 : 0.80 + this.gust * 0.3
     // 「輕鬆」：一直沒推，機長自己靠上去；人正在跑的時候也不會突然飄走
-    this.idle = busy && raw < 0.1 ? this.idle + dt : 0; if ((easy && g.can('rwall') && this.idle > 12) || (busy && (easy || Math.abs(raw) <= 0.1) && g.hud.les.takeHelp('rwall'))) this.help = 6; /* 自己貼住過了才幫忙 */ this.help = !easy && Math.abs(raw) > 0.1 ? 0 : Math.max(0, this.help - dt); const u = this.help > 0 ? clamp(this.push, this.lo + 0.2, this.hi) : this.push
+    const hand = g.hand, manual = Math.max(Math.abs(hand.fwd), Math.abs(hand.right), Math.abs(hand.up), Math.abs(hand.yaw)) > 0.1
+    this.idle = busy && raw < 0.1 ? this.idle + dt : 0; if ((easy && g.can('rwall') && this.idle > 12) || (busy && (easy || !manual) && g.hud.les.takeHelp('rwall'))) this.help = 6; /* 自己貼住過了才幫忙 */ this.help = !easy && manual ? 0 : Math.max(0, this.help - dt); const u = this.help > 0 ? clamp(this.push, this.lo + 0.2, this.hi) : this.push
     // 往外推住一秒，或拉高：離開
     if (raw < -0.55 || st.up > 0.6) this.offT += dt; else this.offT = 0; if (this.offT > (this.done ? 0.35 : 1.1)) { if (this.done && (g.hand.right < -0.55 || g.hand.up > 0.6)) g.hud.les.win('rout'); this.release(); return true }
     const want = !near ? 3.2 : this.done ? 3.2 : u > this.lo ? -0.06 : 2.9, grip = this.on ? 0.55 : 1; let v = clamp((want - gap) * (want < 0 ? 1.1 : 0.8), -1.25, 1.0 * grip) + this.gust * (u > this.lo ? 0 : 1.3); if (want < 0 && gap > 0.05) v = Math.min(v, -0.22)

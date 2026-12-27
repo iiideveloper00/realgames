@@ -71,10 +71,11 @@ if (on('save')) {
   }
   await bootPlayer()
   await tap('.title [data-a=go]'); await until(() => window.__game.stats().mode === 'play'); await sleep(1000)
+  const beforePause = await pg.evaluate(() => window.__game.stats())
   await tap('.pause'); await hold('.menu [data-h=title]')
   await pg.waitForFunction(() => JSON.parse(localStorage.getItem('ant-empire-save-v3'))?.snap?.clock > 0)
   const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('ant-empire-save-v3')))
-  ck('正常遊玩寫進新版存檔', saved.v===2 && saved.mission===3 && saved.snap.run.i===3 && saved.food===41)
+  ck('正常遊玩寫進新版存檔', saved.v===2 && saved.mission===3 && saved.snap.run.i===3 && saved.food===beforePause.food && saved.eggs===beforePause.eggs && saved.eggs===2)
   await bootPlayer()
   const lab = await pg.$eval('.title [data-a=go]', e=>e.textContent)
   await tap('.title [data-a=go]'); await until(() => window.__game.stats().mode === 'play')

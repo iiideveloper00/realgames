@@ -11,7 +11,7 @@ export class Reticle {
   /** 包含目標箭頭的半徑。只在顯示或轉向時量位置。 */
   avoid(x: number, y: number, min: number, max: number, top: number, bottom: number, compact: boolean) {
     const b = this.box, r = compact ? 30 : 56
-    if (b && compact) {
+    if (b && compact && x < b.right + r && y < b.bottom + r) {
       // 小框上排只有儀表和縮小的海圖之間可容納完整箭頭。
       x = (b.right + max) / 2; y = top + r
     } else if (b && x > b.left - r && x < b.right + r && y > b.top - r && y < b.bottom + r) {

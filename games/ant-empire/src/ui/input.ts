@@ -44,7 +44,7 @@ export class Input {
   private show(x: number, y: number, kx: number, ky: number) { x = this.stickX(x); y = this.stickY(y) /* 圈圈整個留在畫面裡 */; const b = this.el.base; b.classList.add('on'); b.style.transform = `translate(${x}px,${y}px)`; this.el.knob.style.transform = `translate(${kx}px,${ky}px)` }
   /** 沒按的時候：搖桿的底圈淡淡地留在左下角 */
   idle(v: boolean) { this.faint = v; this.home() }
-  left = 18; right = 18; top = 12; bottom = 16
+  assistX = 0; left = 18; right = 18; top = 12; bottom = 16
   private resize() {
     if (typeof getComputedStyle !== 'undefined') {
       const s = getComputedStyle(document.getElementById('ui')!)
@@ -52,20 +52,24 @@ export class Input {
       this.top = parseFloat(s.paddingTop); this.bottom = parseFloat(s.paddingBottom)
     }
     // 手指整段都落在鏡頭區，右側留給動作鍵。
-    const start = innerWidth * .45 + 6, end = innerWidth - this.right - 180
-    const reach = Math.max(12, Math.min(74, (end - start) / 2))
+    const start = innerWidth * .45 + 6, edge = innerWidth - this.right
+    const tight = edge - 180 - start < 24, end = edge - (tight ? 68 : 180)
+    const reach = Math.max(0, Math.min(74, (end - start) / 2))
     const hand = document.querySelector<HTMLElement>('.gk')!
+    // 極窄時走進巢鍵和召集鍵中間的空隙。
+    hand.style.top = tight ? (innerHeight - this.bottom - 169) + 'px' : ''
     hand.style.left = Math.max(start + reach, Math.min(innerWidth * .64, end - reach)) + 'px'
     hand.style.setProperty('--reach', reach + 'px')
-    const help = document.querySelector<HTMLElement>('.assist')!
-    help.style.bottom = innerWidth * .55 < this.right + 242 ? 'auto' : ''
-    help.style.top = help.style.bottom ? 'var(--t)' : ''
+    // 固定在下緣，右邊留給氣味鍵。按鈕本身攔截按下，不啟動搖桿。
+    this.assistX = Math.min(innerWidth * .5, edge - 208)
+    document.querySelector<HTMLElement>('.assist')!.style.left = (this.assistX - 30) + 'px'
     this.home()
   }
   stickX(x: number) { return Math.max(this.left + 66, Math.min(innerWidth - this.right - 66, x)) }
   stickY(y: number) { return Math.max(this.top + 66, Math.min(innerHeight - this.bottom - 66, y)) }
   private home() { this.hx = Math.max(innerWidth * 0.17, this.left + 86); this.hy = this.stickY(innerHeight - this.bottom - 110); const b = this.el.base; if (this.stick.id >= 0) { b.classList.toggle('rest', this.faint); return } b.classList.remove('on'); b.classList.toggle('rest', this.faint); b.style.transform = `translate(${this.hx}px,${this.hy}px)`; this.el.knob.style.transform = 'none' }
   private endButton(act: string, cancelled: boolean) {
+    if (act !== 'pause' && this.q.has('pause')) cancelled = true
     if (act === 'phero') this.phero = false
     if (act === 'bite') this.hold = false
     const handled = this.onButtonEnd?.(act, cancelled, this.q.has(act))

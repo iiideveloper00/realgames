@@ -9,7 +9,7 @@ export class Sound {
   /** 播一句台詞，回傳秒數；沒有錄音檔時回傳 0，只靠字幕 */
   get hasVoice() { return Object.keys(this.lines).length > 0 }
   private vq = 0
-  voice(id: string) { const d = this.lines[id]; if (!d) return 0; const c = this.c, q = ++this.vq; if (c && this.vol.voice > 0) void fetch(`audio/v/${id}.m4a`).then((r) => r.arrayBuffer()).then((x) => c.decodeAudioData(x)).then((b) => { if (q !== this.vq) return /* 已經離開或換句了 */; this.stopVoice(); const s = c.createBufferSource(); s.buffer = b; s.connect(this.vg); s.start(); this.vs = s; const t = c.currentTime; this.duck.gain.setTargetAtTime(.42, t, .12); this.duck.gain.setTargetAtTime(1, t + b.duration, .5) }).catch(() => {}); return d }
+  voice(id: string) { const d = this.lines[id]; if (!d || this.vol.voice <= 0) return 0; const c = this.c, q = ++this.vq; if (c && this.vol.voice > 0) void this.decode('v/' + id).then((b) => { if (q !== this.vq) return /* 已經離開或換句了 */; this.stopVoice(); const s = c.createBufferSource(); s.buffer = b; s.connect(this.vg); s.start(); this.vs = s; const t = c.currentTime; this.duck.gain.setTargetAtTime(.42, t, .12); this.duck.gain.setTargetAtTime(1, t + b.duration, .5) }).catch(() => {}); return d }
   stopVoice() { this.vq++; try { this.vs?.stop() } catch { /* 已停 */ } this.vs = null; if (this.c) { this.duck.gain.cancelScheduledValues(this.c.currentTime); this.duck.gain.setTargetAtTime(1, this.c.currentTime, .2) } }
   private duck!: GainNode
   /** 必須在第一次觸控裡呼叫（iOS / Android 規定） */
@@ -30,15 +30,33 @@ export class Sound {
   pause(p: boolean) { this.want = !p; if (this.c) (p ? this.c.suspend() : this.c.resume()).catch(() => {}) /* 失敗了下次觸控會再試 */ }
   private on = 0
   play(n: string, v = 1, rate = 1, pan = 0) { const c = this.c, b = this.buf[n]; if (!c || !b || (this.on > 11 && !BIG.has(n))) return /* 同時太多聲音會糊成一團 */; const s = c.createBufferSource(); this.on++; s.onended = () => { this.on-- }; s.buffer = b; s.playbackRate.value = rate; const g = c.createGain(); g.gain.value = v; const p = c.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); s.connect(g); g.connect(p); p.connect(this.fx); s.start(); return s }
-  at(n: string, p: THREE.Vector3 | undefined, cam: THREE.Camera, v = 1, rate = 1) { if (!p) return this.play(n, v, rate); const d = p.clone().sub(cam.position), l = d.length(), r = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion); this.play(n, v / (1 + l * .045), rate, d.dot(r) / Math.max(l, 1) * .8) }
-  /** 先把第一潛的配樂解碼好 */
-  warm(n: string) { const c = this.c; if (c && !this.buf[n]) void fetch(`audio/${n}.m4a`).then((r) => r.arrayBuffer()).then((a) => c.decodeAudioData(a)).then((b) => { this.buf[n] ??= b }).catch(() => {}) }
+  private delta = new THREE.Vector3(); private right = new THREE.Vector3()
+  at(n: string, p: THREE.Vector3 | undefined, cam: THREE.Camera, v = 1, rate = 1) { if (!p) return this.play(n, v, rate); const d = this.delta.subVectors(p, cam.position), l = d.length(), r = this.right.set(1, 0, 0).applyQuaternion(cam.quaternion); this.play(n, v / (1 + l * .045), rate, d.dot(r) / Math.max(l, 1) * .8) }
+  // 載入畫面與實際播放共用解碼，失敗時允許下次再抓。
+  private pending = new Map<string, Promise<AudioBuffer>>()
+  private decode(n: string) {
+    if (this.buf[n]) return Promise.resolve(this.buf[n])
+    const existing = this.pending.get(n)
+    if (existing) return existing
+    const p = fetch(`audio/${n}.m4a`).then(r => r.arrayBuffer()).then(a => this.c!.decodeAudioData(a))
+      .then(b => {
+        if (n.startsWith('v/')) {
+          if (this.vol.voice <= 0) return b
+          const voices = Object.keys(this.buf).filter(k => k.startsWith('v/'))
+          if (voices.length >= 8) delete this.buf[voices[0]]
+        }
+        return this.buf[n] = b
+      }).finally(() => this.pending.delete(n))
+    this.pending.set(n, p)
+    return p
+  }
+  warm(n: string) { if (this.c && !this.buf[n] && (!n.startsWith('v/') || (this.vol.voice > 0 && this.lines[n.slice(2)]))) void this.decode(n).catch(() => {}) }
   /** 音樂：兩份交疊循環，避開 AAC 開頭的空隙 */
   music(n: Track) {
     if (n && this.have.length && !this.have.includes(n)) n = n === 'm_home' ? 'm_reef' : 'm_twilight'
     if (n === this.track) return; this.track = n; const c = this.c; if (!c) return; if (this.cur) { const o = this.cur; o.g.gain.cancelScheduledValues(c.currentTime); o.g.gain.setTargetAtTime(0, c.currentTime, 1.1); setTimeout(() => o.stop(), 6000); this.cur = null } if (!n) return
     const g = c.createGain(); g.gain.value = 0; g.connect(this.mus); let alive = true; const nodes: AudioBufferSourceNode[] = []; const me = { g, stop: () => { alive = false; nodes.forEach((s) => { try { s.stop() } catch { /* 已停 */ } }); g.disconnect() } }; this.cur = me
-    void (this.buf[n] ? Promise.resolve(this.buf[n]) : fetch(`audio/${n}.m4a`).then((r) => r.arrayBuffer()).then((a) => c.decodeAudioData(a))).then((b) => { this.buf[n] = b; if (!alive || this.cur !== me) return; g.gain.setTargetAtTime(1, c.currentTime, 1.6); const X = .6; const go = (t: number) => { if (!alive) return; const s = c.createBufferSource(), e = c.createGain(); s.buffer = b; e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + X); e.gain.setValueAtTime(1, t + b.duration - X); e.gain.linearRampToValueAtTime(0, t + b.duration); s.connect(e); e.connect(g); s.start(t); nodes.push(s); if (nodes.length > 3) nodes.shift(); const next = t + b.duration - X; const w = () => { if (!alive) return; if (c.currentTime > next - 2) go(next); else setTimeout(w, 500) }; w() }; go(c.currentTime + .05) }).catch(() => { if (this.cur === me) setTimeout(() => { if (this.cur === me && this.track === n) { this.cur = null; me.stop(); this.track = ''; this.music(n) } }, 8000) /* 沒載到：等一下再試 */ })
+    void this.decode(n).then((b) => { if (!alive || this.cur !== me) return; g.gain.setTargetAtTime(1, c.currentTime, 1.6); const X = .6; const go = (t: number) => { if (!alive) return; const s = c.createBufferSource(), e = c.createGain(); s.buffer = b; e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + X); e.gain.setValueAtTime(1, t + b.duration - X); e.gain.linearRampToValueAtTime(0, t + b.duration); s.connect(e); e.connect(g); s.start(t); nodes.push(s); if (nodes.length > 3) nodes.shift(); const next = t + b.duration - X; const w = () => { if (!alive) return; if (c.currentTime > next - 2) go(next); else setTimeout(w, 500) }; w() }; go(c.currentTime + .05) }).catch(() => { if (this.cur === me) setTimeout(() => { if (this.cur === me && this.track === n) { this.cur = null; me.stop(); this.track = ''; this.music(n) } }, 8000) /* 沒載到：等一下再試 */ })
   }
   frame(thrust: number, bal: number, depth: number, above: boolean, pw: number) { const c = this.c, e = this.eng; if (!c || !e) return; const t = c.currentTime, k = .12, a = Math.abs(thrust) * pw; e.g.gain.setTargetAtTime((.012 + a * .055 + Math.abs(bal) * .02) * (pw > 0 ? 1 : 0), t, k); e.o.frequency.setTargetAtTime(38 + a * 46, t, .25); e.o2.frequency.setTargetAtTime(57 + a * 71 + Math.abs(bal) * 22, t, .25); e.f.frequency.setTargetAtTime(170 + a * 420, t, .2); e.ng.gain.setTargetAtTime(a * .16, t, k); this.amb.gain.setTargetAtTime(above ? .05 : .20 + Math.min(.16, depth / 3000), t, .3); this.ambF.frequency.setTargetAtTime(above ? 700 : 380 - Math.min(230, depth * .25), t, .3); this.surf.gain.setTargetAtTime(above ? .28 : Math.max(0, .10 - depth * .005), t, .3); this.lp.frequency.setTargetAtTime(above ? 15000 : 7500, t, .2) }
 }

@@ -25,6 +25,10 @@ function element(name = '') {
 }
 function querySelector(s) { if (!nodes.has(s)) nodes.set(s, element(s)); return nodes.get(s) }
 const body = element()
+function touchAt(type,id,x,y,buttons) {
+  const hit = buttons.find(b=>Math.hypot(x-b.x,y-b.y)<=b.r)
+  pointer(type,id,hit?.node ?? body,x,y)
+}
 function pointer(type, id, target = body, x = 30, y = 30, receiver = target) {
   const e = { type, pointerType:'touch', pointerId:id, clientX:x, clientY:y, target, preventDefault() {}, stopPropagation() {} }
   if (type === 'pointerdown') emit(type,e)
@@ -37,7 +41,7 @@ const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k
 const W0 = console.warn; console.warn = (...a) => { if (!/THREE.Material/.test(String(a[0]))) W0(...a) }
 let seed = +arg('seed', 1); Math.random = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } // 固定亂數，結果可重現
 const main = readFileSync('src/main.ts','utf8')
-const pause = main.slice(main.indexOf('const hold ='), main.indexOf("addEventListener('pointerdown', () => { if (behind"))
+const pause = main.slice(main.indexOf('const hold ='), main.indexOf("// 不以玩家下一次觸控"))
 const tick = main.slice(main.indexOf('const tick ='), main.indexOf('requestAnimationFrame(tick); { let n'))
 const harness = `
   import { freeze } from '${R}/src/core/timers.ts'
@@ -51,8 +55,8 @@ const harness = `
     ${tick}
     return tick
   }`
-const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { MAP } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
-await b.write({ file: out }); const api = {pointer, emit, element, ...await import('file:///' + path.resolve(out).replace(/\\/g, '/'))}; (await import('node:fs')).unlinkSync(out)
+const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { Float32BufferAttribute, BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { MAP } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
+await b.write({ file: out }); const api = {pointer, touchAt, emit, element, ...await import('file:///' + path.resolve(out).replace(/\\/g, '/'))}; (await import('node:fs')).unlinkSync(out)
 const { Game, pilot, makeDay, flow, flowReady } = api
 const g = new Game(el); await g.init(() => {}); const P = pilot(g), wrap = (r) => g.start(r); globalThis.setTimeout0 = setTimeout
 const G = { g, ui: { hide() {} }, makeDay, play: (ch, i) => wrap({ kind: 'story', ch, i }), day: (k, team = 'worker') => wrap({ kind: 'day', day: makeDay(k), team }), free: (map) => wrap({ kind: 'free', map }), go: (i) => g.startMission(i), tp: (x, z, fx = 0, fz = 1) => g.player.spawn(x, z, fx, fz), manual() {} }
@@ -61,7 +65,8 @@ G.pick = (goal, map, cond, skip = 0) => { for (let i = 0; i < 900; i++) { const 
 /** 從某處沿搬運路線回巢的路（每 k 公分一點）；教學錄影照著走才不會爬上樹枝 */
 G.route = (c, R = 7, k = 7) => { flowReady(R); let { x, z } = c, o = { x: 0, z: 0 }, a = [[x, z]]; for (let i = 0; i < 90 && Math.hypot(x, z) > 14 && flow(x, z, R, o) >= 0; i++) a.push([(x += o.x * k), (z += o.z * k)]); return a.map((p) => p.map((v) => Math.round(v))) }
 Object.assign(globalThis, { g, G, P }); g.newGame(); g.setQuality('low'); let fail = 0
-if (arg('slow', 0)) await (await import('./slow.mjs')).slow(g, api, +arg('slow'))
+if (arg('weave',0)) await (await import('./slow.mjs')).weave(g,api,+arg('weave'))
+else if (arg('slow', 0)) await (await import('./slow.mjs')).slow(g, api, +arg('slow'))
 else if (!list.length) await (await import('./regression.mjs')).run(g, G, P, api)
 for (const x of list) { const i = x.indexOf('='), n = x.slice(0, i), t = Date.now(); g.save.workers = +arg('w', 16); g.save.soldiers = +arg('s', 2); g.colony.reset(g.save.workers, g.save.soldiers); P.log.length = 0; try { const r = await eval(`(async()=>{ ${x.slice(i + 1)} })()`); console.log(`■ ${n} ${((Date.now() - t) / 1000).toFixed(1)}s ${JSON.stringify(r)}\n  ${P.log.slice(-14).join(' | ')} → ${g.mode}`) } catch (e) { fail = 1; console.log(`■ ${n} 失敗`, e.stack.split('\n').slice(0, 6).join('\n')) } if (g.mode === 'result') g.toTitle() }
 process.exit(fail)

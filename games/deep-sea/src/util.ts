@@ -56,3 +56,11 @@ export const VP = { w: innerWidth, h: innerHeight, now() { VP.w = innerWidth; VP
 addEventListener('resize', VP.now, true)
 /** 頁面自己要重排的，登記在這裡；頁面丟掉就跟著消失，不用另外拆監聽 */
 export const RELAY = new WeakMap<Element, () => void>()
+/** 遊戲裡的計時器（字幕、提示、失敗畫面）：入口網站的選單開著、或玩家按了暫停時一起停住，回來接著數 */
+export const CLOCK = new (class {
+  private l = new Map<number, { f: () => void; left: number; at: number; h: number }>(); private n = 0; private off = false
+  set(f: () => void, ms: number) { const k = ++this.n, q = { f, left: ms, at: 0, h: 0 }; this.l.set(k, q); if (!this.off) this.arm(k, q); return k }
+  clear(k: number) { const q = this.l.get(k); if (q) { clearTimeout(q.h); this.l.delete(k) } }
+  private arm(k: number, q: { f: () => void; left: number; at: number; h: number }) { q.at = performance.now(); q.h = window.setTimeout(() => { this.l.delete(k); q.f() }, q.left) }
+  freeze(on: boolean) { if (on === this.off) return; this.off = on; this.l.forEach((q, k) => { if (on) { clearTimeout(q.h); q.left = Math.max(0, q.left - (performance.now() - q.at)) } else this.arm(k, q) }) }
+})()

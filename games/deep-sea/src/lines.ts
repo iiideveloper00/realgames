@@ -1,7 +1,12 @@
 // 無線電台詞：先有字幕；public/audio/v/ 裡有對應音檔時才會出聲（清單在 public/audio/v/index.json）
 export type Who = 'mei' | 'prof' | 'snow'
 /** 畫面已經示範的就不再出字：只播聲音（空字串），或縮成一眼看得完的幾個字 */
-export const CAP: Record<string, string> = { m0a: '', m0b: '', m1b: '', m1c: '', m2d: '', m3c: '', m4b: '', m4c: '', m5d: '', low: '', m6a: '', m6b: '躲到岩石後', m6c: '', m7b: '', m8b: '慢慢靠近', m8c: '兩百年前的巨魷' }
+export const CAP: Record<string, string> = {
+  m1a: '永海號失聯', m2b: '關燈看得清', m2e: '等鯨魚經過', m3b: '停下等牠靠近',
+  m5b: '看到你的燈了', m5c: '入口封住了', m5e: '看到光了', m6a: '展翼乘流', m6c: '搭上升流回船', m6b: '躲到岩石後', m7a: '鯨落', m8b: '慢慢靠近', m8c: '兩百年前的巨魷',
+  m7b: '關燈看縮時', m7c: '鯨落滋養群生', m8a: '後艙有瓷片',
+  m9b: '牠在看你', m9c: '纜線被抓住了', m9e: '歡迎回家', m9d: '別吵醒鯨魚', dB: '順流省電', dC: '用聲納', dD: '關燈看微光', dE: '稀客', bat: '低電量'
+}
 export const LINES: Record<string, [Who, string]> = {
   m0a: ['mei', '慢慢往下潛，先去看看那片珊瑚礁。'],
   m0b: ['prof', '發一次聲納，牠會自己游過來。'],

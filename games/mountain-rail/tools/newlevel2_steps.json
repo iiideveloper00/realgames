@@ -1,0 +1,27 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "query": "?uncap=1",
+  "do": [
+    ["js", "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game,g=G.g; g.save.seen=[]; g.save.stars={}; g.save.ck=null; g.save.runs=0; g.save.cash=0; g.save.set.cam=2; for(const k of Object.keys(g.save.up))g.save.up[k]=0; G.go(9); if(!(g.m.id==='s6' && g.st==='drive' && g.routing && g.code===0 && g.i===0))throw Error('進關教學 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["wait", 1800],
+    ["shot", "進關教學"],
+
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(120,'g.routing && g.i===1'); g.auto=false; if(!(g.st==='drive' && g.routing && g.i===1 && g.sim.s>=630))throw Error('遊玩中段 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["wait", 1600],
+    ["shot", "遊玩中段"],
+
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(130,'g.sim.s>=1125'); g.auto=false; if(!(g.st==='drive' && g.i===2 && g.code===4 && !g.routing && g.sim.s>=1125))throw Error('快完成 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["wait", 750],
+    ["shot", "快完成"],
+
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(100,\"g.st==='result'\"); g.auto=false; if(!(g.st==='result' && g.save.stars.s6 && !g.save.ck))throw Error('結算 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["wait", 2900],
+    ["shot", "結算"]
+  ]
+}

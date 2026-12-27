@@ -96,12 +96,12 @@ export class SeaMap {
       const pt = (p: V3, q: string) => { this.glyph(c, q, X(p.z), Y(p.x), 7); keep(X(p.z), Y(p.x), 8); this.glyph(c, q, X(p.z), Z(Math.min(-4, p.y)), 5) }, ob = v.objs.filter((o) => o.k !== 's' && o.p !== way && o.p !== v.way), marks = MARKS.filter((m) => this.reg(m.x) === r && (m.zh !== '北側裂口' || v.exit) && (m.zh !== '進出口' || v.lead))
       for (const m of marks) if (m.dy) { c.fillStyle = 'rgba(255,255,255,.92)'; c.strokeStyle = '#04222c'; c.lineWidth = 1.6; c.beginPath(); c.arc(X(m.z), Y(m.x), 3.4, 0, 7); c.stroke(); c.fill() }
       keep(sx, sy, 12); pt(v.ship, 's'); for (const o of ob) pt(o.p, 'o'); if (way) pt(way, 'w'); this.arrow(c, sx, Z(v.pos.y), 0, 6); this.arrow(c, sx, sy, -v.yaw, 10)
-      const at = spot(80, 21, sx, sy, 15) ?? [sx, sy + 27]; me.style.transform = `translate(${sx}px,${sy}px)`; mh.hidden = !way || !cb.hand(); if (way) mh.style.transform = `translate(${X(way.z)}px,${Y(way.x)}px)`; (me.lastElementChild as HTMLElement).style.cssText = `left:${at[0] - sx}px;top:${at[1] - sy}px`
+      const at = spot(80, 21, sx, sy, 15) ?? [sx, sy + 27]; me.style.transform = `translate(${sx}px,${sy}px)`; mh.hidden = !cb.hand(); if (!mh.hidden) mh.style.transform = `translate(${way ? X(way.z) : w * .6}px,${way ? Y(way.x) : h * .48}px)`; (me.lastElementChild as HTMLElement).style.cssText = `left:${at[0] - sx}px;top:${at[1] - sy}px`
       label('磐石號', X(v.ship.z), Y(v.ship.x), 9); const seen = new Set<string>(); for (const o of ob) { const n = bare(o.txt); if (!seen.has(n)) { seen.add(n); label(n, X(o.p.z), Y(o.p.x), 9) } } 
       for (const m of marks) label(m.zh, X(m.z), Y(m.x), m.dy ? 6 : 0, m.dy && m.y < -9 ? `${Math.round(toMeters(-m.y)).toLocaleString()} m` : '')
       for (const d of main ? [200, 600, 1200] : [20, 50]) { const y = Z(-toUnits(d)); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(0, y, 7, 1); text(`${d.toLocaleString()} m`, 10, y + 4, 'rgba(226,244,242,.85)', '11px', 'left') }
     }
     const f = height(v.pos.x, v.pos.z), $ = (q: string) => e.querySelector(q)!; $('h1').textContent = place(v.pos, v.ship, f); $('p').textContent = `${Math.round(toMeters(Math.max(0, -v.pos.y))).toLocaleString()} m`
-    cv.addEventListener('pointerdown', (q) => { const b = cv.getBoundingClientRect(), z = r.z0 - (q.clientX - b.left) / k, x = r.x0 + (q.clientY - b.top) / k; if (x > r.x1) return; way = way && Math.hypot(way.x - x, way.z - z) * k < 26 ? null : V(x, Math.min(-3, height(x, z) + 7), z); cb.way(way); draw() }); requestAnimationFrame(draw); RELAY.set(e, draw); return e
+    cv.addEventListener('pointerdown', (q) => { const b = cv.getBoundingClientRect(), z = r.z0 - (q.clientX - b.left) / k, x = r.x0 + (q.clientY - b.top) / k; if (x > r.x1) return; way = way && Math.hypot(way.x - x, way.z - z) * k < 40 ? null : V(x, Math.min(-3, height(x, z) + 7), z); cb.way(way); draw() }); requestAnimationFrame(draw); RELAY.set(e, draw); return e
   }
 }

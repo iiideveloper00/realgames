@@ -24,9 +24,9 @@ export async function open(dir, path, { w = 844, h = 390, dpr = 2, touch = true,
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export async function measureQuality(p, q) {
-  await p.evaluate(q => {
+  await p.evaluate(async q => {
     Object.assign(__save, { quality: q, res: 1, auto: 0, eco: false })
-    if (!__store()) throw Error('測試畫質寫入失敗')
+    if (!await __store()) throw Error('測試畫質寫入失敗')
   }, q)
   await p.reload()
   await p.waitForFunction(() => window.__ready && __game.mode === 'title', { timeout: 60000 })

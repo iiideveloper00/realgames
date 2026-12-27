@@ -14,14 +14,26 @@ ck('送過一份不推定學會操作', pending.tips.length === 0)
 ck('新版空白教學紀錄不重新推定', G.migrate({ ...G.fresh(), mission: 4 }).tips.length === 0)
 ck('第二關目標消失仍能繼續', G.CH[0][1].steps[0].done({ food: { byTag: () => null } }))
 const m = days.map((d) => G.dayMission(d)); ck('每天都有三個星等條件', m.every((x) => x.stars.length === 3))
-const v1 = { v: 1, mission: 4, food: 41, workers: 20, soldiers: 5, rooms: ['queen', 'granary', 'nursery', 'barracks', 'scent'], delivered: 20, lost: 4, quality: 'mid', music: 0.3, sfx: 0.6, time: 1800 }, s = G.migrate(v1); ck('v1 → v2 保留進度', s.v === 2 && s.food === 41 && s.workers === 20 && s.soldiers === 5 && s.rooms.length === 5 && new Set(s.rooms.map((r) => r.slot)).size === 5 && s.quality === 'mid' && s.time === 1800, JSON.stringify({ rooms: s.rooms, total: s.total, rank: G.RANKS[G.rankOf(s.total)].name, stars: s.stars })); const v0 = { ...s, stars: [3, 3, 3, 3, 2, 2, 1], best: [50, 60, 70, 80, 90, 100, 110], mission: 4, ch2: 3 }; delete v0.ch3; const s0 = G.migrate(v0); ck('第二階段存檔 → 花盆', s0.ch3 === 0 && s0.mission === 4 && s0.ch2 === 3 && s0.stars.length === 13 && s0.best.length === 13 && s0.stars[6] === 1 && s0.best[6] === 110 && s0.stars[8] === 0 && s0.total === s.total && s0.rooms.length === s.rooms.length); ck('12/28 以前的每日不變', JSON.stringify(['2026-12-25', '2026-12-26', '2026-12-27'].map((k) => G.makeDay(k).goal + G.makeDay(k).sky + G.makeDay(k).cond + G.makeDay(k).seed)) === OLDDAYS, JSON.stringify(['2026-12-25', '2026-12-26', '2026-12-27'].map((k) => G.makeDay(k).goal + G.makeDay(k).sky + G.makeDay(k).cond + G.makeDay(k).seed))); ck('升兩次不變', JSON.stringify(G.migrate(s)) === JSON.stringify(s))
-{ const n = (o) => { const r = G.nextRun({ ...G.fresh(), ...o }); return r.kind === 'free' ? 'free ' + r.map : r.ch + '-' + r.i }, T = [['全新玩家', {}, '0-0'], ['草地玩到第三關', { mission: 2 }, '0-2'], ['草地破完', { mission: 4 }, '1-0'], ['廚房玩到一半', { mission: 4, ch2: 1, chap: 1 }, '1-1'], ['回草地自由覓食', { mission: 4, ch2: 1 }, '1-1'], ['兩章破完', { mission: 4, ch2: 3, chap: 1 }, '2-0'], ['還沒破完就先去花盆', { mission: 4, ch2: 1, ch3: 1, chap: 2 }, '2-1'], ['舊版全破接守護蜜田', { mission: 4, ch2: 3, ch3: 4, chap: 2 }, '2-4'], ['全破', { mission: 4, ch2: 3, ch3: 5, chap: 2 }, 'free pot']]; for (const [t, o, w] of T) ck('下一關：' + t, n(o) === w, n(o)) }
+const v1 = { v: 1, mission: 4, food: 41, workers: 20, soldiers: 5, rooms: ['queen', 'granary', 'nursery', 'barracks', 'scent'], delivered: 20, lost: 4, quality: 'mid', music: 0.3, sfx: 0.6, time: 1800 }, s = G.migrate(v1); ck('v1 → v2 保留進度', s.v === 2 && s.food === 41 && s.workers === 20 && s.soldiers === 5 && s.rooms.length === 5 && new Set(s.rooms.map((r) => r.slot)).size === 5 && s.quality === 'mid' && s.time === 1800, JSON.stringify({ rooms: s.rooms, total: s.total, rank: G.RANKS[G.rankOf(s.total)].name, stars: s.stars })); const v0 = { ...s, stars: [3, 3, 3, 3, 2, 2, 1], best: [50, 60, 70, 80, 90, 100, 110], mission: 4, ch2: 3 }; delete v0.ch3; const s0 = G.migrate(v0); ck('第二階段存檔 → 花盆', s0.ch3 === 0 && s0.mission === 4 && s0.ch2 === 3 && s0.stars.length === 14 && s0.best.length === 14 && s0.stars[6] === 1 && s0.best[6] === 110 && s0.stars[8] === 0 && s0.total === s.total && s0.rooms.length === s.rooms.length); ck('12/28 以前的每日不變', JSON.stringify(['2026-12-25', '2026-12-26', '2026-12-27'].map((k) => G.makeDay(k).goal + G.makeDay(k).sky + G.makeDay(k).cond + G.makeDay(k).seed)) === OLDDAYS, JSON.stringify(['2026-12-25', '2026-12-26', '2026-12-27'].map((k) => G.makeDay(k).goal + G.makeDay(k).sky + G.makeDay(k).cond + G.makeDay(k).seed))); ck('升兩次不變', JSON.stringify(G.migrate(s)) === JSON.stringify(s))
+{ const n = (o) => { const r = G.nextRun({ ...G.fresh(), ...o }); return r.kind === 'free' ? 'free ' + r.map : r.ch + '-' + r.i }, T = [['全新玩家', {}, '0-0'], ['草地玩到第三關', { mission: 2 }, '0-2'], ['草地破完', { mission: 4 }, '1-0'], ['廚房玩到一半', { mission: 4, ch2: 1, chap: 1 }, '1-1'], ['回草地自由覓食', { mission: 4, ch2: 1 }, '1-1'], ['兩章破完', { mission: 4, ch2: 3, chap: 1 }, '2-0'], ['還沒破完就先去花盆', { mission: 4, ch2: 1, ch3: 1, chap: 2 }, '2-1'], ['舊版全破接守護蜜田', { mission: 4, ch2: 3, ch3: 4, chap: 2 }, '2-4'], ['守護蜜田後接花瓣拼橋', { mission: 4, ch2: 3, ch3: 5, chap: 2 }, '2-5'], ['全破', { mission: 4, ch2: 3, ch3: 6, chap: 2 }, 'free pot']]; for (const [t, o, w] of T) ck('下一關：' + t, n(o) === w, n(o)) }
 for (const x of [null, 3, 'x', {}, { v: 2, rooms: 5 }, { v: 1, rooms: ['???'] }]) try { const r = G.migrate(x); if (r.v !== 2 || !r.rooms.length) throw new Error('空') } catch (e) { ck('壞存檔 ' + JSON.stringify(x), false, String(e)) }
 {
   const old = 'ant-empire-save', legacy = { ...G.fresh(), mission: 4, ch3: 4, food: 53 }
   const disk = new Map([[old, JSON.stringify(legacy)]])
-  globalThis.localStorage = { getItem: k => disk.get(k) ?? null, setItem: (k,v) => disk.set(k,v) }
+  globalThis.localStorage = { getItem: k => disk.get(k) ?? null, setItem: (k,v) => disk.set(k,v), removeItem:k=>disk.delete(k), get length(){return disk.size}, key:i=>[...disk.keys()][i] }
   const upgrade = G.load()
+  const farm = (herd, positions, step=2) => G.migrate({...upgrade, snap:{items:[],run:{kind:'story',ch:2,i:4},step,pot:{herd,positions,honey:12}}})
+  const pos = {pad:1,slot:2,milk:.57}
+  const full = Array.from({length:10},(_,slot)=>({...pos,slot}))
+  ck('十隻蚜蟲位置正確照原位續玩',farm([0,10,0],full).snap?.pot.positions?.length===10)
+  for (const positions of [[],[null],[{...pos,pad:3}],[{...pos,slot:14}],[{...pos,milk:-1}],[pos,pos]]) {
+    const saved = farm([0,10,0],positions.length ? [...positions,...full.slice(positions.length)] : [])
+    ck('異常位置退回合法數量', saved.snap && !saved.snap.pot.positions && saved.snap.pot.herd[1]===10)
+  }
+  const thin = {items:[],run:{kind:'story',ch:2,i:1},step:3,pot:{herd:[0,5,0]}}
+  ck('牧場末段續玩會退回搬家，至少須有六隻',!G.migrate({...upgrade,snap:thin}).snap)
+  ck('無法復耕只捨棄採蜜快照', !farm([0,0,0],[]).snap && farm([0,0,0],[]).food===53 && farm([0,0,0],[],4).snap)
+
   ck('只讀舊檔尚未寫入正式鍵', disk.size === 1 && disk.has(old))
   for (const run of [{kind:'story',ch:2,i:4},{kind:'day',day:original}]) {
     for (const step of [-1, .5, undefined, 999]) {
@@ -63,7 +75,35 @@ for (const x of [null, 3, 'x', {}, { v: 2, rooms: 5 }, { v: 1, rooms: ['???'] }]
   const c = C.load(); C.store({...c,food:88}); C.isolateMeasurement()
   queue.at(-1)?.[1]()
   ck('排隊後跳關也不寫檔', JSON.parse(disk.get(current)).food === 77)
+  const D = await import('../'+f+'?d')
+  const d = D.load()
+  navigator.locks.request = (_,fn) => new Promise(resolve => queue.push([_,()=>resolve(fn())]))
+  const pending = D.store({...d,food:93})
+  ck('排隊不是成功', typeof pending?.then==='function' && JSON.parse(disk.get(current)).food===77)
+  const E = await import('../'+f+'?e')
+  const recovered = E.load()
+  ck('等鎖時關頁仍能接回', recovered.food===93)
+  for (const [,fn] of queue.splice(3)) fn()
+  ck('鎖內完成才回報', await pending && JSON.parse(disk.get(current)).food===93)
+  ck('兩頁接回同一進度不誤報衝突', !E.behind())
+  const lost = await import('../'+f+'?lost')
+  lost.store({...lost.load(),food:94})
+  queue.pop() // 模擬 WebView 被回收，原頁永遠拿不到鎖
+  const restart = await import('../'+f+'?restart')
+  const rescued = restart.load()
+  const [,recover] = queue.pop()
+  recover(); await Promise.resolve()
+  ck('原頁未執行回呼，重開後接回並提交', rescued.food===94 && JSON.parse(disk.get(current)).food===94 && !restart.behind())
   delete globalThis.navigator
+  const F = await import('../'+f+'?f'), H = await import('../'+f+'?h')
+  const progress = F.load(), volume = H.load()
+  volume.music=.19
+  await H.store(volume,'music')
+  progress.ch3=5; progress.best[12]=101
+  ck('另一頁改音量仍可結算', await F.store(progress) && G.load().music===.19 && G.load().best[12]===101)
+  volume.sfx=.11
+  await H.store(volume,'sfx')
+  ck('設定不回寫舊進度', G.load().sfx===.11 && G.load().best[12]===101)
   const first = G.load()
   ck('同一分頁可連續存檔', G.store(first) && G.store(first))
   const newer = JSON.stringify({ ...first, mission: 3 }); disk.set(current, newer)

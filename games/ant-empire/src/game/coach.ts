@@ -9,11 +9,12 @@ import { GOOD } from './herd'
 import type { Game } from './game'
 import type { Hint } from './missions'
 
-export type Op = 'stick' | 'look' | 'bite' | 'home' | 'leap' | 'grip' | 'call' | 'beat' | 'side' | 'rally' | 'phero' | 'fight' | 'dodge' | 'tap' | 'milk' | 'move' | 'bridge' | 'fly' | 'turn' | 'shed' | 'dig' | 'drop' | 'room'
+export type Op = 'weave' | 'stick' | 'look' | 'bite' | 'home' | 'leap' | 'grip' | 'call' | 'beat' | 'side' | 'rally' | 'phero' | 'fight' | 'dodge' | 'tap' | 'milk' | 'move' | 'bridge' | 'fly' | 'turn' | 'shed' | 'dig' | 'drop' | 'room'
 /** 手指怎麼動：推搖桿、左右閃、滑畫面、按一下、跟拍按、連按、按住、放開、按住費洛蒙同時推搖桿、叫同伴、鬆手 */
 export type Gest = '' | 'stick' | 'dodge' | 'look' | 'bite' | 'beat' | 'tap' | 'hold' | 'release' | 'phero' | 'rally' | 'drop'
 /** 重看一次時，每個動作配的圖與大按鈕上的圖 */
 const CARD: Partial<Record<Op, [Gest, string, () => string]>> = {
+  weave: ['bite', 'bridge', () => I.rally + I.to + I.bridge],
   turn: ['stick', 'wing', () => I.wing + I.sides], shed: ['tap', 'wing', () => I.wing], leap: ['bite', 'leap', () => I.up], call: ['bite', 'rally', () => I.rally + I.ant], side: ['dodge', '', () => I.sides], room: ['bite', 'dig', () => I.dig + I.nest],
   stick: ['stick', '', () => I.ant + I.to], look: ['look', '', () => I.eye + I.sides], bite: ['bite', 'jaw', () => I.jaw + pic('seed')], home: ['bite', 'nest', () => pic('seed') + I.to + I.nest], grip: ['bite', 'jaw', () => I.jaw + pic('leg')], beat: ['beat', 'heave', () => I.heave + I.ant], rally: ['rally', '', () => I.rally + I.ant], phero: ['phero', '', () => I.phero + I.to + I.nest],
   fight: ['bite', 'jaw', () => I.jaw + pic('rival')], dodge: ['dodge', '', () => pic('spider') + I.sides], tap: ['tap', 'jaw', () => pic('spider') + I.jaw], bridge: ['bite', 'bridge', () => I.bridge], milk: ['hold', 'stroke', () => pic('aphid') + I.to + pic('dew')], move: ['bite', 'jaw', () => pic('aphid') + I.to + I.leaf], fly: ['hold', 'wing', () => pic('princess') + I.up], dig: ['hold', 'dig', () => I.dig + I.nest], drop: ['drop', '', () => I.drop],
@@ -22,7 +23,7 @@ const KEYS = Object.fromEntries(Object.keys(CARD).map(k => [k, 'k:' + k]))
 const _d = V(), _r = V(), _t = V(), _h = V()
 /** 已經走到旁邊、就差按下去的動作：一直推著搖桿也算卡住 */
 /** 這些時候左手不用推 */
-const NOPUSH: Op[] = ['call', 'tap', 'milk', 'shed', 'dig', 'drop', 'dodge', 'fly', 'turn', 'side']
+const NOPUSH: Op[] = ['weave', 'call', 'tap', 'milk', 'shed', 'dig', 'drop', 'dodge', 'fly', 'turn', 'side']
 const NEAR: Op[] = ['call', 'bite', 'grip', 'milk', 'move', 'fight', 'bridge']
 export class Coach {
   /** 幾秒沒碰操作了 */ idle = 0; /** 連著做錯幾次 */ wrong = 0; /** 現在輪到的動作 */ op: Op | '' = ''; gest: Gest = ''; /** 搖桿圈邊的小箭頭要不要亮 */ way = false; /** 該亮的按鈕 */ lit = ''; /** 搖桿往哪推／畫面往哪滑（畫面上的右、下） */ dx = 0; dy = -1; /** 系統正在幫忙走一段 */ auto = false; /** 只要等，不用做事 */ rest = false
@@ -30,6 +31,7 @@ export class Coach {
   constructor(private g: Game) {}
   // 停住或連錯兩次先重播。再等一輪才亮協助鍵，不按就不接手。
   private wait = 0; private replayed = false; private retry = 0; private assistT = 0
+  private weaveStep = -1
   private assistedOp: Op | '' = ''; private assistStep = -1; private pressT = 0
   close = false; private assistN = 0
   private helped = new Set<Op>()
@@ -70,7 +72,7 @@ export class Coach {
     else if (op === 'milk') i.helpHold = !g.herd.cur || g.herd.fill < GOOD[0] + 0.03
     else if (op === 'dig' || op === 'fly') i.helpHold = true
     else if (this.pressT <= 0 && (op !== 'beat' || g.rhythm.off < 0.18)) {
-      i.helpPress = op === 'rally' || op === 'drop' ? op : 'bite'
+      i.helpPress = op === 'weave' ? this.lit : op === 'rally' || op === 'drop' ? op : 'bite'
       this.pressT = op === 'tap' ? 0.16 : op === 'beat' ? 0.6 : 0.45
     }
   }
@@ -80,7 +82,7 @@ export class Coach {
   private drum = false
   /** 按錯、推錯方向、放手的時機不對：也算卡住 */
   miss(n = 1) { this.wrong += n; this.retry += n }
-  reset() { this.stopHelp(); this.close = false; this.helped.clear(); this.g.hud.flag('assist', 'on', false); this.restartWait(); this.drum = false; this.shown = ''; this.turnT = 9; this.spun = this.turned = this.okT = 0; this.idle = this.wrong = this.since = this.gain = this.away = this.homed = 0; this.op = this.gest = ''; this.lit = ''; this.d0 = -1; this.has = this.auto = this.wet = this.way = false; this.dodgeAt = null; this.was = '' }
+  reset() { this.stopHelp(); this.weaveStep = -1; this.close = false; this.helped.clear(); this.g.hud.flag('assist', 'on', false); this.restartWait(); this.drum = false; this.shown = ''; this.turnT = 9; this.spun = this.turned = this.okT = 0; this.idle = this.wrong = this.since = this.gain = this.away = this.homed = 0; this.op = this.gest = ''; this.lit = ''; this.d0 = -1; this.has = this.auto = this.wet = this.way = false; this.dodgeAt = null; this.was = '' }
   /** 往目標走而目標在鏡頭後面：鏡頭該轉過去的地方（會轉鏡頭之後才幫忙） */
   get behind() { const [x, y] = this.g.input.move(); return this.has && this.knows('look') && Math.abs(this.err) > 0.9 && hyp(x, y) > 0.35 ? this.to : null }
   /** 目標在搖桿的哪個方向：右、上，與偏了幾度 */
@@ -97,7 +99,12 @@ export class Coach {
       if (p.carry && (p.seek?.home || (m > 0.35 && !p.seek && this.to.distanceToSquared(NEST) < 4))) { this.homed += Math.max(0, go); if (this.homed > 8) this.learn('home') } else if (!p.carry) this.homed = 0
     } else this.d0 = -1
     // 滑畫面：往目標那一側滑，滑到看得見
-    if (i.dx && this.has && Math.sign(i.dx) === Math.sign(this.err)) { this.turned += Math.min(Math.abs(i.dx), Math.abs(this.err)); this.turnT = 0; if (this.turned > 1 || (this.turned > 0.35 && Math.abs(this.err - i.dx) < 0.7)) this.learn('look') }
+    if (i.dx && this.has && !this.helping) {
+      const delta = i.dx * Math.sign(this.err)
+      this.turned = Math.max(0, this.turned + Math.min(delta, Math.abs(this.err)))
+      if (delta > 0) this.turnT = 0
+      else if (this.op === 'look' && (this.away -= delta) > .32) { this.away = 0; this.miss() }
+    }
     // 閃開撲擊與衝撞：看準備動作開始之後有沒有自己走開、有沒有被碰到
     const st = g.boss.active ? (g.boss.st as string) : ''; if (st !== this.was) {
       if (st === 'aim' || st === 'wind') { this.dodged = false; this.dodgeAt = c.clone(); this.hurts = g.hurts } else if (this.dodgeAt && st !== 'leap' && st !== 'charge') { if (p.held > 0 || g.hurts > this.hurts || p.dead) this.miss(); else if (this.dodged && this.dodgeAt.distanceTo(c) > 10 && this.dodgeAt.distanceTo(g.boss.c) < 95) this.learn('dodge'); this.dodgeAt = null } this.was = st }
@@ -110,6 +117,9 @@ export class Coach {
     const it = a ? g.food.atPoint(a) : null, d = a ? a.distanceTo(c) : 0, stand = !p.dead && !p.b.fly
     const rain = pot.on && !fl.busy ? pot.rain.over(c.x, c.z, 0.1) : null
     if (p.held > 0) { op = ge = 'tap'; now = true } else if (p.dead) { /* 倒下了：等一下 */ }
+    else if (g.mission?.id === 'b6') {
+      if (g.wave === g.step) { op = 'weave'; ge = h === 'rally' ? 'rally' : 'bite'; now = true }
+    }
     else if (g.robot.on && g.robot.danger(c.x, c.z, 6)) { op = ge = 'stick'; now = true; to = g.robot.haven(c, _h) }
     else if (rain) {
       if (!this.wet) { this.rainHits = pot.rain.hits; this.rainStart.copy(c); this.rainMoved = false }
@@ -121,8 +131,8 @@ export class Coach {
     else if (fl.st === 'walk' && fl.top) { op = 'fly'; ge = 'hold' } else if (fl.st === 'shed') { op = 'shed'; ge = 'tap' } else if (fl.st === 'dig') { op = 'dig'; ge = i.hold ? '' : 'hold'; now = true }
     else if (pot.dance) op = ge = 'beat'
     else if (herd.needsRelease && i.hold) { op = 'milk'; ge = 'release'; now = true }
-    else if (herd.cur) { op = 'milk'; ge = herd.fill < GOOD[0] ? (i.hold ? '' : 'hold') : i.hold ? 'release' : ''; now = !this.knows('milk') || herd.fill > 1 || this.shown === 'hold' || (this.shown === 'release' && this.gest === 'release') /* 示範了按住，就要準時示範放開 */ }
-    else if (herd.carrying) { const k = herd.under(c, 2); if (k >= 0 && herd.fits(k)) { op = 'move'; ge = 'bite' } else op = ge = 'stick' }
+    else if (herd.cur) { op = 'milk'; ge = herd.fill < GOOD[0] ? (i.hold ? '' : 'hold') : i.hold ? 'release' : ''; now = !this.knows('milk') || (i.hold && herd.fill >= GOOD[0]) || this.shown === 'hold' || (this.shown === 'release' && this.gest === 'release') /* 示範了按住，就要準時示範放開 */ }
+    else if (herd.carrying) { if (herd.dropPad() >= 0) { op = 'move'; ge = 'bite' } else op = ge = 'stick' }
     else if (p.grip) { const q = p.grip; if (q.dry || (g.mission?.id === 'm2' && g.step < 2)) { op = ge = 'drop'; now = true } else if (q.stuck > 1.2) { op = 'side'; ge = 'dodge'; now = true } else if (g.rhythm.on) op = ge = 'beat'; else if (g.food.count(q) < g.food.need(q) && this.since > 1.2) { op = 'call'; ge = 'bite' } else if (g.food.count(q) < g.food.need(q)) op = this.op === 'call' ? 'call' : 'side' }
     else if (h === 'phero' || ((i.phero || i.helpTrail) && !fl.busy && g.trails.cur)) op = ge = 'phero'
     else if (p.carry) { op = p.climbing && p.alt > 8 ? 'leap' : 'home'; ge = 'bite' }
@@ -139,11 +149,13 @@ export class Coach {
     else if (pot.on && herd.ripe()) { op = 'milk'; ge = i.hold ? 'release' : 'hold' } else if (pot.on && herd.move()) { op = 'move'; ge = 'bite' }
     else if (a && d > (pot.on && herd.list.some((x) => x.p === a) ? 9 : 12)) op = ge = 'stick'
     // 目標在背後、還不會轉鏡頭：先教轉鏡頭
-    const way = to ? (fl.busy ? to : g.route(to)) : null; this.has = !!way; if (way) this.to.copy(way); const A = way ? this.aim(way, !!it?.perched) : null; this.err = A ? Math.atan2(A.x, A.y) : 0
+    const way = op === 'weave' ? null : to ? (fl.busy ? to : g.route(to)) : null; this.has = !!way; if (way) this.to.copy(way); const A = way ? this.aim(way, !!it?.perched) : null; this.err = A ? Math.atan2(A.x, A.y) : 0
+    if (A && this.op === 'look' && this.turned > .35 && this.turnT < .7 && Math.abs(this.err) < .7 && !this.helping) this.learn('look')
     if (A && !dir) dir = [A.x, -A.y]; if ((op === 'stick' || op === 'home') && !now && this.knows('stick') && !this.knows('look') && (Math.abs(this.err) > 1.2 || (this.op === 'look' && this.turned > 0 && Math.abs(this.err) > .05)) && !p.climbing && !p.seek) { op = ge = 'look'; dir = [Math.sign(this.err), 0] }
     // 系統幫忙走一段：看得出是系統在推
     this.auto = g.autoT > 0 && !!p.seek; if (this.auto) { op = 'stick'; ge = 'stick'; now = true }
     if (fl.assisted || this.helping) this.auto = true
+    if (op === 'weave' && this.weaveStep !== g.step) { this.restartWait(); this.wrong = 0; this.weaveStep = g.step }
     if (op !== this.op) { if (!(fl.st === 'fly' && (this.op === 'fly' || this.op === 'turn'))) this.restartWait(); this.op = op; this.since = 0; this.wrong = 0; this.away = 0; if (op !== 'look') this.turned = 0 }
     this.way = !this.rest && op !== 'beat' && !!dir && this.has && !this.auto && this.to.distanceToSquared(c) > 100 && !NOPUSH.includes(op as Op)
     if (dir) { const an = Math.round(Math.atan2(dir[1], dir[0]) / 0.262) * 0.262; this.dx = Math.round(Math.cos(an) * 100) / 100; this.dy = Math.round(Math.sin(an) * 100) / 100 }
@@ -170,7 +182,7 @@ export class Coach {
   /** 重看一次：這一局用得到的、學過的，現在輪到的排第一個 */
   list(): { op: Op; gest: Gest; icon: string; card: string }[] {
     const s: Op[] = ['stick', 'look', 'bite', 'home'], K = Object.keys(CARD) as Op[], here = (k: Op) => (MAP.id === 'pot' ? k !== 'bridge' : !['milk', 'move', 'fly', 'dig', 'turn', 'shed'].includes(k)), l = [...(this.op && CARD[this.op] ? [this.op] : []), ...s, ...K.filter((k) => here(k) && (this.knows(k) || (this.g.pot.flight.st !== 'off' && ['turn', 'fly', 'shed', 'dig'].includes(k))))], out: { op: Op; gest: Gest; icon: string; card: string }[] = []
-    for (const k of l) { const [gest, icon, card] = CARD[k]!; if (!out.some((o) => o.op === k)) out.push({ op: k, gest, icon, card: card() }) } return out
+    for (const k of l) { const [gest, icon, card] = CARD[k]!; if (k === 'weave' && this.op !== k) continue; if (!out.some((o) => o.op === k)) out.push({ op: k, gest: k === 'weave' ? this.gest : gest, icon, card: card() }) } return out
   }
   /** 自由活動、加碼時間、搶收：最近的一件事 */
   forage(): THREE.Vector3 | null {

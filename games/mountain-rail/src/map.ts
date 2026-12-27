@@ -26,12 +26,45 @@ export class RouteMap {
   relief() { return this.img ?? this.set(drain(relief(this.hf()))) }
   /** 背景算好的底圖裝進來 */
   set(d: Uint8ClampedArray<ArrayBuffer>) { const c = document.createElement('canvas'); c.width = BW; c.height = BH; c.getContext('2d')!.putImageData(new ImageData(d, BW, BH), 0, 0); return this.img = c }
-  /** 沿路線描線 */
-  private line(x: CanvasRenderingContext2D, p: Path, a: number, b: number, k: number, ox: number, oy: number, step = 5) { x.beginPath(); for (let s = a; ; s = Math.min(b, s + step)) { const q = this.uv(p, s); x.lineTo(q[0] * k + ox, q[1] * k + oy); if (s >= b) break } }
-  private cached(p: Path, a: number, b: number) { const id = PATHS.indexOf(p) + '_' + a + '_' + b; let q = this.pre.get(id); if (!q) { q = new Path2D(); for (let s = a; ; s = Math.min(b, s + 6)) { const o = this.uv(p, s); q.lineTo(o[0], o[1]); if (s >= b) break } this.pre.set(id, q) } return q }
-  private rails(x: CanvasRenderingContext2D, k: number, ox: number, oy: number, w: number, r: number) { x.lineJoin = x.lineCap = 'round'; const P: Leg[] = [{ p: A, a: 0, b: A.len }, { p: B, a: 0, b: B.len }, { p: C, a: 0, b: C.len }, { p: DS, a: D_PRE, b: DS.len }, { p: SPUR, a: SPUR_AT, b: SPUR.len }]; for (const [c, z, dash] of [['#2b2118', w, []], ['#efe3c4', w * .5, [5 * r, 5 * r]]] as [string, number, number[]][]) { x.strokeStyle = c; x.lineWidth = z; x.setLineDash(dash); x.lineCap = dash.length ? 'butt' : 'round'; for (const q of P) { this.line(x, q.p, q.a, q.b, k, ox, oy); x.stroke() } } x.setLineDash([]); x.lineCap = 'round' }
+  private cached(p: Path, a: number, b: number, step = 6, cache = this.pre) { const id = PATHS.indexOf(p) + '_' + a + '_' + b + '_' + step; let q = cache.get(id); if (!q) { q = new Path2D(); for (let s = a; ; s = Math.min(b, s + step)) { const o = this.uv(p, s); q.lineTo(o[0], o[1]); if (s >= b) break } cache.set(id, q) } return q }
+  // 總圖縮放、拖動時只變換座標，兩層軌道沿用同一條五公尺取樣的路徑。
+  private tracks: Path2D[] = []
+  prepareRails() {
+    if (this.tracks.length) return
+    for (const [p, a] of [[A, 0], [B, 0], [C, 0], [DS, D_PRE], [SPUR, SPUR_AT]] as const) {
+      this.tracks.push(this.cached(p, a, p.len, 5))
+      this.cached(p, a, p.len)
+    }
+  }
+  private rails(x: CanvasRenderingContext2D, k: number, ox: number, oy: number, w: number, r: number) {
+    x.lineJoin = x.lineCap = 'round'
+    x.save()
+    x.setTransform(k, 0, 0, k, ox, oy)
+    for (const [c, z, dash] of [['#2b2118', w, []], ['#efe3c4', w * .5, [5 * r / k, 5 * r / k]]] as [string, number, number[]][]) {
+      x.strokeStyle = c; x.lineWidth = z / k; x.setLineDash(dash); x.lineCap = dash.length ? 'butt' : 'round'
+      for (const path of this.tracks) x.stroke(path)
+    }
+    x.restore()
+  }
   /** 這趟車：走過的亮橘色，還沒走的金色 */
-  private trip(x: CanvasRenderingContext2D, H: Here, k: number, ox: number, oy: number, w: number) { H.legs.forEach((l, i) => { const m = i < H.leg ? l.b : i > H.leg ? l.a : clamp(H.p === l.p ? H.s : l.a, l.a, l.b); if (m < l.b) { this.line(x, l.p, m, l.b, k, ox, oy); x.strokeStyle = '#5a3208'; x.lineWidth = w * 1.55; x.stroke(); x.strokeStyle = '#ffd467'; x.lineWidth = w; x.stroke() } if (m > l.a) { this.line(x, l.p, l.a, m, k, ox, oy); x.strokeStyle = '#4c1206'; x.lineWidth = w * 1.55; x.stroke(); x.strokeStyle = '#ee6327'; x.lineWidth = w; x.stroke() } }) }
+  private tripPaths = new Map<string, Path2D>()
+  private tripAt = NaN
+  private trip(x: CanvasRenderingContext2D, H: Here, k: number, ox: number, oy: number, w: number) {
+    // 只保留目前停車位置的分段，不把每次開地圖的里程一直留著。
+    if (H.s !== this.tripAt) { this.tripAt = H.s; this.tripPaths.clear() }
+    x.save()
+    x.setTransform(k, 0, 0, k, ox, oy)
+    const paint = (path: Path2D, edge: string, color: string) => {
+      x.strokeStyle = edge; x.lineWidth = w * 1.55 / k; x.stroke(path)
+      x.strokeStyle = color; x.lineWidth = w / k; x.stroke(path)
+    }
+    H.legs.forEach((l, i) => {
+      const m = i < H.leg ? l.b : i > H.leg ? l.a : clamp(H.p === l.p ? H.s : l.a, l.a, l.b)
+      if (m < l.b) paint(this.cached(l.p, m, l.b, 5, this.tripPaths), '#5a3208', '#ffd467')
+      if (m > l.a) paint(this.cached(l.p, l.a, m, 5, this.tripPaths), '#4c1206', '#ee6327')
+    })
+    x.restore()
+  }
   /** 火車圖示：車頭朝行進方向 */
   private train(x: CanvasRenderingContext2D, u: number, v: number, a: number, r: number) {
     x.save(); x.translate(u, v); x.fillStyle = 'rgba(200,40,20,.24)'; x.beginPath(); x.arc(0, 0, r * 1.9, 0, 7); x.fill(); x.rotate(a); x.lineWidth = r * .24; x.strokeStyle = '#fff6df'; x.lineJoin = 'round'

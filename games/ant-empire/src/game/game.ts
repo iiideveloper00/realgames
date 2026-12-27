@@ -20,7 +20,7 @@ import { FX } from './fx'
 import { Pot } from './pot'
 import { NestView } from '../nest/nestview'
 import { AntRenderer } from '../ants/render'
-import { unsafeTrail, CH, CMAP, DONE, nextRun, SPOTS_FREE, SPOTS_KIT, mmss, spiderStep, beetleStep, bridgeSteps, type Mission, type Hint, type Show } from './missions'
+import { weavePress, unsafeTrail, CH, CMAP, DONE, nextRun, SPOTS_FREE, SPOTS_KIT, mmss, spiderStep, beetleStep, bridgeSteps, type Mission, type Hint, type Show } from './missions'
 import { Coach, type Gest } from './coach'
 import { dayMission, encoreField, type Day } from './daily'
 import { ROOMS, RANKS, SLOTS, free as rooms, rankOf, lv, pairOn, ALBUM } from './growth'
@@ -52,6 +52,8 @@ const stem = (it?: Item | null) => !!it?.perched && MAP.id === 'yard'
 const tune = () => (MAP.id === 'yard' ? 'explore' : MAP.id === 'pot' ? 'pot' : 'kitchen')
 /** 大甲蟲登場鏡頭的長度（秒） */
 const SHOT = 2.9
+// 每段各佔一格，入口網站暫停時不跨到下一段。
+const setupFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => delay(resolve)))
 export class Game {
   save: Save = load(); mode: Mode = 'title'; engine: Engine; hud: Hud; audio = new Audio(); player!: Player; trails!: Trails; food!: Food; colony!: Colony; spider!: Spider; beetle!: Beetle; robot!: Robot; bridge!: Bridge; rhythm!: Rhythm; antlion!: Antlion; pot!: Pot; fx!: FX; nest!: NestView; ants!: AntRenderer
   /** 操作教學：哪些動作自己做對過、現在該示範哪一個 */ coach = new Coach(this); /** 系統正在幫忙走的那一段還剩幾秒 */ autoT = 0; /** 剛叫過同伴幾秒 */ calledT = 9; /** 加碼時間想收工了：帶路回巢 */ private bound = false
@@ -123,7 +125,7 @@ export class Game {
   start(run: Run, snap: Snap | null = null): Promise<void> {
     if (this.mode === 'load') return Promise.resolve(); this.snap = snap; this.chap0 = this.save.chap; this.restore(); this.run = run; const m = (this.mission = run.kind === 'story' ? CH[run.ch][run.i] : run.kind === 'day' ? dayMission(run.day) : null), map = m?.map ?? (run as { map: MapId }).map, sky = m?.sky ?? this.localSky(map)
     if (run.kind !== 'day') this.save.chap = CMAP.indexOf(map) as 0 | 1 | 2
-    if (map === MAP.id && sky === this.engine.moodId && !this.stale(map) && this.foes(run).every((b) => b.bt.ready)) { this.setup(); return Promise.resolve() } return this.travel(map, sky)
+    if (map === MAP.id && sky === this.engine.moodId && !this.stale(map) && this.foes(run).every((b) => b.bt.ready)) return this.setup(); return this.travel(map, sky)
   }
   private chap0: 0 | 1 | 2 = 0
   /** 同一張地圖，但第二個巢的樣子變了，要重建 */
@@ -132,19 +134,25 @@ export class Game {
   private async travel(map: MapId, sky: SkyId) {
     const replaceWorld = map !== MAP.id || this.stale(map)
     this.mode = 'load'; this.input.reset(); this.input.enabled = false; this.hud.show(false); this.clearField(); this.onLoad?.(true, this.mission?.pic ?? 'worker', sky); if (replaceWorld) { gen.ahead(map, this.rank, this.second(this.run)); void previews(NEED[map]) } /* 黑幕淡入的時候背景已經在算新地圖 */ await new Promise<void>((r) => delay(r, 380))
-    later.hurry(true); try { const e = this.engine, foe = this.foes(this.run).map((b) => b.bt.want(true)); if (replaceWorld) { MAP.mound = this.rank; MAP.mound2 = this.second(this.run); this.pot.dirty = false; const kit = readyFood(this.larder(map), true); clearFlow(true, await e.setMap(map, undefined, true)); await kit; if (map === 'kitchen' && !this.robot.made) { this.robot.make(); await e.adopt(this.robot.group, true) } } if (replaceWorld) await this.prepareMap(map); await Promise.all(foe); /* 同一張地圖換關也要等對手備好，不然牠會先隱形 */ await e.setSky(sky); await active(); this.setup(); await readyFood([...new Set(this.food.items.map((i) => i.kind))], true); await active(); this.frame(0.016, 0.016); later.hurry(false); this.onLoad?.(false, '', sky) } catch (x) { /* 換關失敗：不要卡在黑幕，回首頁再按一次就會重試 */ console.error(x); await active(); later.hurry(false); this.onLoad?.(false, '', sky); this.save.chap = this.chap0; this.toTitle() /* 沒玩完的那一局還留著 */ }
+    later.hurry(true); try { const e = this.engine, foe = this.foes(this.run).map((b) => b.bt.want(true)); if (replaceWorld) { MAP.mound = this.rank; MAP.mound2 = this.second(this.run); this.pot.dirty = false; const kit = readyFood(this.larder(map), true); clearFlow(true, await e.setMap(map, undefined, true)); await kit; if (map === 'kitchen' && !this.robot.made) { this.robot.make(); await e.adopt(this.robot.group, true) } } if (replaceWorld) await this.prepareMap(map); await Promise.all(foe); /* 同一張地圖換關也要等對手備好，不然牠會先隱形 */ await e.setSky(sky); await active(); await this.setup(); await readyFood([...new Set(this.food.items.map((i) => i.kind))], true); await active(); this.frame(0.016, 0.016); later.hurry(false); this.onLoad?.(false, '', sky) } catch (x) { /* 換關失敗：不要卡在黑幕，回首頁再按一次就會重試 */ console.error(x); await active(); later.hurry(false); this.onLoad?.(false, '', sky); this.save.chap = this.chap0; this.toTitle() /* 沒玩完的那一局還留著 */ }
   }
   /** 自由覓食的天色跟著使用者當地時間 */
   private localSky(map: MapId): SkyId { const h = new Date().getHours(); if (map === 'pot') return h >= 5 && h < 11 ? 'bmorning' : h >= 11 && h < 16 ? 'bnoon' : 'bsunset'; return map === 'yard' ? (h < 5 || h >= 19 ? 'moon' : h < 9 ? 'mist' : h < 16 ? 'clear' : 'dusk') : h >= 6 && h < 15 ? 'kmorning' : h >= 15 && h < 22 ? 'kevening' : 'knight' }
   /** 每日遠征用臨時編隊；離開時把原來的族群還回來 */
   private restore() { if (!this.stash) return; const s = this.stash; this.stash = null; this.run = { kind: 'free', map: MAP.id }; this.applyRooms(); this.colony.reset(s.w, s.s) }
   private clearField() { this.party = -1; this.player.low = 0; this.shot = 0; this.bridge.release(); this.pot.clear(); this.food.clear(); this.trails.clear(); this.colony.removeRivals(); this.spider.gone(); this.beetle.gone(); this.robot.stop(); this.stormTo = 0; this.rainT = 0; this.raids = false; this.fx.raining = this.engine.mood.rain ?? 0; this.hud.struggle(-1); this.downT = -1; this.fadeTo = 0; this.hitT = 0 }
-  private setup() {
+  private async setup() {
+    const staged = typeof requestAnimationFrame === 'function' && (this.mode === 'title' || this.mode === 'load' || this.mission?.id === 'b6')
+    if (staged) { this.mode = 'load'; this.input.enabled = false }
     if (pace.fresh() && this.save.quality === 'auto' && this.engine.q.name === 'low') this.engine.setQuality(QUALITY.mid); const r = this.run, m = this.mission, d = this.daily; this.clearField(); this.fetch = this.met = this.snack = null; this.hud.clearNotes(); this.fx.giant.rest(); this.lackT = 0; this.hud.say('', ''); this.step = 0; this.doneT = -1; this.encore = -1; this.clock = this.got = this.stolen = this.hurts = this.losses = this.bridges = 0; this.walked = this.looked = 0; this.helpT = 0; this.rhythm.best = 0; this.said.clear(); this.coach.reset(); this.nudgeT = this.along = this.biteT = this.guideT = 0; this.nStep = -1; this.goalAt = null; this.autoT = 0; this.bound = false; this.applyRooms(); this.food.stray = r.kind !== 'day' || r.day.goal === 'harvest'
+    if (staged) await setupFrame()
     if (d) { this.stash = { w: this.colony.workers, s: this.colony.soldiers }; const lean = d.day.cond === 'lean', w = lean ? 7 : clamp(this.save.workers, 14, 22) + (d.team === 'worker' ? 4 : 0), s = lean ? (d.team === 'soldier' ? 5 : 3) : clamp(this.save.soldiers, 2, 5) + (d.team === 'soldier' ? 3 : 0); this.colony.out = w + s; this.colony.reset(w, s); this.raids = d.day.goal === 'defend' }
     else { for (const a of this.colony.ants) if (a.side === 0 && a.alive) { a.leg = -1; a.foe = null; a.item = null; a.b.fly = false; a.bk = -1; a.hp = a.max; if (a.st !== 'nest') this.colony.emerge(a, 14 + Math.random() * 26) } const min = r.kind === 'story' ? (r.ch ? 14 : [9, 9, 12, 14][r.i]) : 9; while (this.colony.workers < min) this.colony.birth(false) }
-    this.player.spawn(7, -13, 0.55, -0.83); this.last.copy(this.player.b.c); this.engine.post.fade = 1; this.mode = 'play'; this.input.reset(); this.input.enabled = true; this.audio.hidden(false); this.hud.show(true); this.audio.level('amb', MAP.id === 'kitchen' ? 0 : 0.55); this.audio.level('night', MAP.id === 'kitchen' ? 0.7 : 0)
-    this.wave = 0; if (m) { m.setup(this); const s = this.snap; this.snap = null; if (s) apply(this, s); this.hud.banner('', m.name, 1.7); if (!s) { this.spider.prowl(); this.later(r.kind === 'day' ? 'day' : m.id); const a = m.steps.map((s) => s.at?.(this)).find((p) => p && hyp(p.x, p.z) > 40), l = a ? hyp(a.x, a.z) : 0, k = MAP.id === 'yard'; if (a) { this.player.spawn(k ? (a.x / l) * 15 : 7, k ? (a.z / l) * 15 : -13, a.x / l, a.z / l); this.last.copy(this.player.b.c) } /* 開場就看得到目標在哪 */ if (this.coach.knows('rally') && (r.kind === 'day' ? r.day.goal !== 'harvest' : ['m3', 'm4', 'k3', 'b1', 'b2', 'b4'].includes(m.id))) this.colony.rally(true) /* 要打要扛的：一開場同伴就跟著。還沒學會召集的不代叫，第一步就教 */; if (a && r.kind === 'story' && m.id !== 'm1' && r.ch < 2) this.scatter(a); if (this.beetle.active && k === false) { this.snack = null; this.beetle.enter(true); this.shot = SHOT; this.hud.show(false); this.hud.banner('', '', 0) } /* 先看到要打的東西，再輪到你 */ } } else { this.free() }
+    this.player.spawn(7, -13, 0.55, -0.83); this.last.copy(this.player.b.c); this.engine.post.fade = 1; this.input.reset(); this.audio.hidden(false); this.audio.level('amb', MAP.id === 'kitchen' ? 0 : 0.55); this.audio.level('night', MAP.id === 'kitchen' ? 0.7 : 0)
+    if (staged) await setupFrame()
+    this.wave = 0; if (m?.id === 'b6') this.calledT = 9; if (m) { m.setup(this); const s = this.snap; this.snap = null; if (s) { if (staged) await setupFrame(); apply(this, s) } this.hud.banner('', m.name, 1.7); if (!s) { this.spider.prowl(); this.later(r.kind === 'day' ? 'day' : m.id); const a = m.steps.map((s) => s.at?.(this)).find((p) => p && hyp(p.x, p.z) > 40), l = a ? hyp(a.x, a.z) : 0, k = MAP.id === 'yard'; if (a && m.id !== 'b6') { this.player.spawn(k ? (a.x / l) * 15 : 7, k ? (a.z / l) * 15 : -13, a.x / l, a.z / l); this.last.copy(this.player.b.c) } /* 開場就看得到目標在哪 */ if (this.coach.knows('rally') && (r.kind === 'day' ? r.day.goal !== 'harvest' : ['m3', 'm4', 'k3', 'b1', 'b2', 'b4'].includes(m.id))) this.colony.rally(true) /* 要打要扛的：一開場同伴就跟著。還沒學會召集的不代叫，第一步就教 */; if (a && r.kind === 'story' && m.id !== 'm1' && r.ch < 2) this.scatter(a); if (this.beetle.active && k === false) { this.snack = null; this.beetle.enter(true); this.shot = SHOT; this.hud.show(false); this.hud.banner('', '', 0) } /* 先看到要打的東西，再輪到你 */ } } else { this.free() }
+    if (staged) await setupFrame()
+    this.mode = 'play'; this.input.enabled = true; this.hud.show(!this.shot)
     askFlow(6); /* 主角自己走的路也先算好 */ for (const it of this.food.items) if (it.def.big) askFlow(it.def.r); this.engine.litter.force(); this.persist()
   }
   /** 腳邊放第一口小食物：按一下就叼到、再按就送回巢。往目標的路上再撒幾粒，同伴會自己撿 */
@@ -181,7 +189,15 @@ export class Game {
   leaveNest() { if (this.mode !== 'nest') return; this.hud.point(null); this.nest.leave(); this.audio.play('ui'); this.persist(); if (this.from === 'title') { this.mode = 'title'; this.toTitle(); return } if (this.from === 'result') { this.mode = 'result'; if (this.result?.next) void this.start(this.result.next); else this.toTitle(); return } this.mode = 'play'; this.input.enabled = true; this.hud.show(true); this.audio.level('amb', MAP.id === 'kitchen' ? 0 : 0.55); this.audio.level('night', MAP.id === 'kitchen' ? 0.7 : 0); this.player.spawn(5, -12, 0.4, -0.9) }
   /** 記下進行中的一局 */
   private keep() { if (!this.mission || (this.mode !== 'play' && this.mode !== 'pause')) return; const s = take(this); if (s !== undefined && (s || this.run.kind !== 'free')) this.save.snap = s }
-  persist() { this.keep(); const s = this.save; const st = this.stash; s.workers = Math.max(6, st ? st.w : this.colony.workers); s.soldiers = st ? st.s : this.colony.soldiers; if (!st) { s.lost = this.colony.lost; s.eggs = this.eggs } store(s) }
+  saving?: Promise<boolean>
+  persist() { this.keep(); const s = this.save; const st = this.stash; s.workers = Math.max(6, st ? st.w : this.colony.workers); s.soldiers = st ? st.s : this.colony.soldiers; if (!st) { s.lost = this.colony.lost; s.eggs = this.eggs }
+    const commit = store(s)
+    if (typeof commit !== 'boolean') {
+      this.saving = commit
+      void commit.then(() => { if (this.saving === commit) this.saving = undefined })
+    }
+    return commit
+  }
   private free() { this.freeT = 30; this.spT = 150; if (MAP.id === 'yard') for (const p of SPOTS_FREE.slice(0, 3)) this.addFree(p); else if (MAP.id === 'kitchen') { for (const p of SPOTS_KIT.slice(0, 4)) this.addFree(p); this.robot.start(70, 80, [0, 1, 2, 3]) } else this.pot.open(this.save.ch3, true) }
   private addFree(p: { x: number; z: number }) { const k = MAP.id === 'yard' ? (['leg', 'cookie', 'berry'] as const)[Math.floor(Math.random() * 3)] : bank(p.x, p.z) > 0 ? 'sugar' : (['cheese', 'nut', 'cookie'] as const)[Math.floor(Math.random() * 3)]; this.food.add(k, p.x, p.z, 'free') }
   startRain() { this.stormTo = 1; this.rainT = 150; this.fx.raining = 0.25; this.audio.play('thunder'); this.audio.level('rain', 0.25); this.hud.banner(I.rain, mmss(this.rainT), 1.8) }
@@ -205,7 +221,7 @@ export class Game {
     const c = p.b.c, q = this.engine.cam.position, a = Math.atan2(q.x - c.x, q.z - c.z); this.eggAt = [0.95, -0.95, 1.35].map((k) => { const x = c.x + Math.sin(a + k) * 9.5, z = c.z + Math.cos(a + k) * 9.5; return V(x, groundH(x, z) + 1.6, z) }); this.fx.joy(c, 46)
   }
   private celebrate(dt: number) { this.hud.quiet = true // 名牌也先不要跳出來
-    this.party += dt; if (this.doneT > 0) { this.doneT -= dt; if (this.doneT <= 0) { this.doneT = -2; this.mode = 'result'; this.fx.joy(this.player.b.c, 40); this.onResult?.(this.result!) } }
+    this.party += dt; if (this.doneT > 0) { this.doneT -= dt; if (this.doneT <= 0 && this.saving) this.doneT = .001; if (this.doneT <= 0) { this.doneT = -2; this.mode = 'result'; this.fx.joy(this.player.b.c, 40); this.onResult?.(this.result!) } }
     this.engine.post.aperture = lerp(this.engine.post.aperture, 0.45, damp(3, dt)); this.world(dt, true); this.player.pose(dt)
   }
   /** 廚房第三關開場：大甲蟲從櫃子下的黑縫爬出來，張開大顎，才輪到你 */
@@ -368,9 +384,20 @@ export class Game {
     if (this.downT >= 0) { this.downT += dt; if (this.downT > 0.9) this.fadeTo = 1; if (this.downT > 1.7) { this.downT = -1; this.fadeTo = 0; if (this.colony.workers > 6) { const w = this.colony.ants.find((a) => a.side === 0 && !a.soldier && (a.st === 'nest' || a.st === 'wander')); if (w) { this.colony.ants = this.colony.ants.filter((a) => a !== w); this.colony.workers-- } } p.spawn(7, -13, 0.55, -0.83); this.hud.toast(I.ant, '−1', 'warn', 1.6) } }
     inp.clearHelp(); this.coach.assist(dt)
     const expected = this.coach.lit, bite = inp.take('bite'), rally = inp.take('rally'), drop = inp.take('drop')
+    if (this.mission?.id === 'b6') {
+      this.coach.tick(dt)
+      weavePress(this,bite,rally)
+      this.guideT += dt
+      if (this.guideT > .055 || bite || rally) {
+        this.guide(this.guideT)
+        this.guideT = 0
+      }
+      this.hud.track(this.engine.cam)
+      return
+    }
     const wrongBefore = this.coach.wrong
     const wrongKey = expected && ((bite && expected !== 'bite') || (rally && expected !== 'rally' && !this.rhythm.on) || (drop && expected !== 'drop'))
-    this.calledT += dt; this.autoT = p.seek ? this.autoT - dt : 0; this.coach.tick(dt); let call = rally, auto = false; this.biteT -= dt; if (bite && (this.biteT <= 0 || p.held > 0)) { p.bite = 1; this.biteT = 0.3; if (p.held > 0) { this.spider.struggle(); this.audio.play('bite', 0.6); this.buzz(12) } else if (!p.dead && !p.b.fly) { if (this.pot.press()) { /* 花盆的動作：撫摸、叼蚜蟲、踩拍子、抖翅膀 */ } else if (p.grip) call = auto = true; /* 一起扛：大按鈕就是嘿咻或叫人 */ else if (p.carry && p.climbing && p.alt > 8) { p.letGo(); this.coach.learn('leap') } /* 叼著東西在高處：直接跳下來 */ else if (p.carry && !this.colony.foeNear(16)) { const it = p.carry; if (it !== this.snack && !it.tag && hyp(p.b.c.x, p.b.c.z) > 60 && this.colony.followers) { this.food.drop(p); this.colony.relay(it); this.audio.play('ui', 0.5) } /* 路上撿的：交給同伴送回家 */ else this.dash() } else if (this.bridge.ready && this.bridge.start()) { this.audio.play('rally'); this.coach.learn('bridge') } else { if (p.carry) this.food.drop(p); const n = this.colony.charge(), foe = this.colony.playerBite(), hit = foe || this.boss.bitten(p.b.c); if (hit || n) this.coach.learn('fight'); if (hit) { this.audio.play('bite', 1.1); this.impact(foe ? 1 : 1.2) } else if (this.fetch || !this.food.tryGrab(p)) { this.audio.play('bite', 0.35); const s = this.bridge.site(); if (!s) this.lunge(); else this.hud.toast(I.bridge, `${this.colony.followers}／${s.need}`, 'warn', 1.8) } if (n) this.hud.toast(I.ant + I.jaw, `×${n}`, 'good', 1.2) } } }
+    this.calledT += dt; this.autoT = p.seek ? this.autoT - dt : 0; this.coach.tick(dt); let call = rally, auto = false; this.biteT -= dt; if (bite && (this.biteT <= 0 || p.held > 0 || this.pot.dance)) { p.bite = 1; this.biteT = 0.3; if (p.held > 0) { this.spider.struggle(); this.audio.play('bite', 0.6); this.buzz(12) } else if (!p.dead && !p.b.fly) { if (this.pot.press()) { /* 花盆的動作：撫摸、叼蚜蟲、踩拍子、抖翅膀 */ } else if (p.grip) call = auto = true; /* 一起扛：大按鈕就是嘿咻或叫人 */ else if (p.carry && p.climbing && p.alt > 8) { p.letGo(); this.coach.learn('leap') } /* 叼著東西在高處：直接跳下來 */ else if (p.carry && !this.colony.foeNear(16)) { const it = p.carry; if (it !== this.snack && !it.tag && hyp(p.b.c.x, p.b.c.z) > 60 && this.colony.followers) { this.food.drop(p); this.colony.relay(it); this.audio.play('ui', 0.5) } /* 路上撿的：交給同伴送回家 */ else this.dash() } else if (this.bridge.ready && this.bridge.start()) { this.audio.play('rally'); this.coach.learn('bridge') } else { if (p.carry) this.food.drop(p); const n = this.colony.charge(), foe = this.colony.playerBite(), hit = foe || this.boss.bitten(p.b.c); if (hit || n) this.coach.learn('fight'); if (hit) { this.audio.play('bite', 1.1); this.impact(foe ? 1 : 1.2) } else if (this.fetch || !this.food.tryGrab(p)) { this.audio.play('bite', 0.35); const s = this.bridge.site(); if (!s) this.lunge(); else this.hud.toast(I.bridge, `${this.colony.followers}／${s.need}`, 'warn', 1.8) } if (n) this.hud.toast(I.ant + I.jaw, `×${n}`, 'good', 1.2) } } }
     if (call && !this.rhythm.press()) { const a = this.bridge.a, it = p.grip; if (!it && this.bridge.spare && hyp(p.b.c.x - a.x, p.b.c.z - a.z) < 45) this.bridge.release(); const n = this.callAll(); if (auto && n > 0) this.coach.learn('call'); else if (n) this.coach.learn('rally'); else if (!this.colony.followers) this.coach.miss(); if (it && auto && !n && !it.dry && this.food.count(it) + this.colony.followers < this.food.need(it) && !this.trails.list.some((t) => t.linked && !t.rec && this.trails.nearest(t, it.c).d < 60)) { this.food.drop(p); this.fetch = it } /* 附近沒人可叫：放開，回巢口找人 */ }
     if (drop) { if (p.grip) { this.food.drop(p); this.coach.learn('drop') } else if (p.climbing && !p.carry) { p.letGo(); if (p.b.fly) this.coach.learn('drop') } else if (p.carry) { this.food.drop(p); this.coach.learn('drop') } }
     if (wrongKey && this.coach.wrong === wrongBefore) this.coach.miss()
@@ -393,15 +420,21 @@ export class Game {
     if (m && this.encore >= 0) { if (this.doneT === -1) { this.hud.goal(I.food, `+${Math.floor(this.got - this.got0)}　${mmss(this.encore)}`, this.encore < 15); if (this.coach.idle > 7) this.bound = true; if (p.carry || p.grip) this.bound = false; if (this.bound) this.teach(null, NEST, I.nest, dt, 0); else { const r = this.roam(dt); this.teach(r.h, r.a, r.show, dt, this.nudge(r.a, dt)) } if (this.encore <= 0) this.finish() } }
     else if (m && this.doneT === -1) {
       let s = m.steps[this.step]; const sk = this.first(); if (!sk && s?.done(this)) { s.leave?.(this); this.step++; this.audio.play('ui', 0.6); s = m.steps[this.step]; if (!s) this.finish() } else if (!sk && s?.back?.(this)) { s = m.steps[--this.step] }
-      if (s) { let sh = typeof s.show === 'function' ? s.show(this) : s.show, h = s.hint?.(this) ?? null, a = s.at?.(this) ?? null; this.coach.rest = !!s.rest?.(this); const lk = sk ?? this.short(a, dt); if (sk) { sh = sk.show; h = sk.hint; a = sk.at } else if (lk && (this.fetch || !h || h === 'bite')) { sh = lk.show; h = lk.hint; a = lk.at } this.hud.goal(...sh); const nd = this.nudge(a, dt); if (this.spider.prowling === 2) { a = null; h = null } /* 牠在瞪你：先不擋著 */ this.teach(h, a, sh[0], dt, nd) }
+      if (s) { let sh = typeof s.show === 'function' ? s.show(this) : s.show, h = s.hint?.(this) ?? null, a = s.at?.(this) ?? null; this.coach.rest = !!s.rest?.(this); const lk = sk ?? this.short(a, dt); if (sk) { sh = sk.show; h = sk.hint; a = sk.at } else if (lk && (this.fetch || !h || h === 'bite')) { sh = lk.show; h = lk.hint; a = lk.at } this.hud.goal(...sh); const nd = m.id === 'b6' ? 0 : this.nudge(a, dt); if (this.spider.prowling === 2) { a = null; h = null } /* 牠在瞪你：先不擋著 */ this.teach(h, a, sh[0], dt, nd) }
     }
-    if (!m) this.freePlay(dt); this.act(); this.usable()
+    if (!m) this.freePlay(dt)
+    if (m?.id === 'b6') {
+      const H = this.hud
+      H.flag('enter','on',false); H.flag('drop','on',false); H.flag('phero','gone',true); H.flag('rally','gone',false)
+      H.icon('bite','bridge'); H.icon('rally','rally'); H.count(0)
+      H.dim('bite', this.coach.lit !== 'bite'); H.dim('rally', this.coach.lit !== 'rally')
+    } else { this.act(); this.usable() }
     // 雨與倒數
     if (this.rainT > 0) { this.rainT -= dt; const k = 1 - this.rainT / 150; this.fx.raining = 0.25 + k * 0.9; if (this.rainT <= 0) { const b = this.food.byTag('berry'); if (b) { this.food.remove(b); this.save.food += 12; this.save.total += 12; this.hud.toast(pic('berry') + I.rain, '½', 'warn', 2.4) } } } else { const R = this.engine.mood.rain ?? 0; this.fx.raining += clamp(R - this.fx.raining, -dt * 0.1, dt * 0.1) } this.audio.level('rain', Math.min(0.85, this.fx.raining * 0.75))
     // 大型食物的人數
     let big = p.grip; if (!big) { let bd = 1e9; for (const i of this.food.items) if (i.def.big && !i.locked && i.eat <= 0) { const d = i.c.distanceTo(p.b.c); if (d < bd && (d < 40 || this.food.count(i) > 0)) { bd = d; big = i } } } if (big && big.c.distanceTo(p.b.c) < 150) { if (this.mark === big.c) this.hud.marker(this.markAt.set(big.c.x, big.c.y + big.def.h - 1, big.c.z), big.c.distanceTo(p.b.c) + 9, pic(big.kind)) /* 標記疊在人數上面 */; this.hud.load(this.bigAt.set(big.c.x, big.c.y + big.def.h + 6, big.c.z), this.food.count(big), this.food.need(big), big.dry ? I.bridge : big.stuck > 1.2 ? I.sides : '') } else this.hud.load(null)
     if (p.grip && p.grip.lift > 0.8 && this.run.kind === 'story' && (this.helpT += dt) > 1.5) this.say('hey')
-    const sp = this.boss, ds = sp.active ? sp.c.distanceTo(p.b.c) : 999, on = sp.active && sp.st !== 'hide' && sp.st !== 'roam', rob = this.robot.on && this.robot.st !== 'idle'; p.wantDist = p.grip ? 27 : ds < 90 && on ? 31 : rob && this.robot.danger(p.b.c.x, p.b.c.z, 40) ? 26 : this.bridge.st === 'build' ? 24 : this.colony.followers > 6 ? 19 : 13; const pt = this.pot, up = pt.flight.st; if (pt.on) { if (pt.dance) p.wantDist = 29; else if (up === 'walk') p.wantDist = 23; else if (pt.flight.busy) p.wantDist = up === 'fly' ? 27 : 24; else if (this.herd.cur) p.wantDist = 11 }
+    const sp = this.boss, ds = sp.active ? sp.c.distanceTo(p.b.c) : 999, on = sp.active && sp.st !== 'hide' && sp.st !== 'roam', rob = this.robot.on && this.robot.st !== 'idle'; p.wantDist = p.grip ? 27 : ds < 90 && on ? 31 : rob && this.robot.danger(p.b.c.x, p.b.c.z, 40) ? 26 : this.bridge.st === 'build' ? 24 : this.colony.followers > 6 ? 19 : 13; const pt = this.pot, up = pt.flight.st; if (pt.on) { if (m?.id === 'b6') p.wantDist = 32; else if (pt.dance) p.wantDist = 29; else if (up === 'walk') p.wantDist = 23; else if (pt.flight.busy) p.wantDist = up === 'fly' ? 27 : 24; else if (this.herd.cur) p.wantDist = 11 }
     this.lensTo = sp === this.spider && this.spider.prowling > 1 ? 0.3 : ds < 100 && on ? 0.4 : this.fx.giant.step >= 0 || rob ? 0.3 : p.grip ? 0.6 : pt.dance ? 0.45 : up === 'fly' ? 0.35 : up !== 'off' ? 0.6 : 1 // 打鬥時收光圈，天敵要看得清楚
     const fight = this.colony.foes(p.b.c, 80), base = this.daily ? 'daily' : tune(); if ((on && ds < 200) || this.rainT > 0) { this.audio.playMusic('storm'); this.calmT = 5 } else if (up !== 'off') { this.audio.playMusic('flight'); this.calmT = 6 } else if (rob) { this.audio.playMusic('machine'); this.calmT = 3 } else if (fight || this.antlion.near >= 0 || (pt.on && pt.ladies.active)) { this.audio.playMusic('danger'); this.calmT = 5 } else { this.calmT -= dt; if (this.calmT <= 0) this.audio.playMusic(base) } this.hud.quiet = rob || fight || up !== 'off' || pt.dance || (on && ds < 200)
     if (fight && !this.save.seen.includes('rival')) this.seen('rival'); if (this.raids && fight) this.say('raid')
@@ -413,6 +446,13 @@ export class Game {
   /** 標記、鏡頭與手指：關卡、加碼、自由活動都走這裡。h 是指定的動作，沒有就看情況 */
   private teach(h: Hint | null, a: THREE.Vector3 | null, show: string, dt: number, nd: number) {
     const p = this.player, K = this.coach, g = p.grip
+    if (this.mission?.id === 'b6') {
+      this.hud.flag('mark','big',false)
+      K.guide(h,a,dt,nd)
+      this.hud.gesture(K.gest,0,0,K.auto); this.hud.glow(K.lit); this.hud.way(false,0,0)
+      this.hud.marker(a,50,pic('petal')); this.camAt = null
+      return
+    }
     // 正叼著蜜露時不能搬蚜蟲，先把路標與回巢鍵對齊。
     if (p.carry && this.pot.on) { a = NEST; h = null }
     if (g && (a === g.c || !a)) a = g.goal ?? NEST /* 咬住了：改指要扛去的地方 */; if (h === 'rally') { if (!a || !this.boss.active || this.boss.st === 'hide') a = NEST /* 要叫人就指巢口，不要指著食物又叫人召集 */; if (!this.callable) { a = NEST; h = null } /* 身邊沒人可叫：先帶回巢口 */ } if (h === 'bite' && !g && a && !p.carry && !this.boss.active && hyp(a.x - p.b.c.x, a.z - p.b.c.z) > REACH + 4) h = null /* 咬不到就別叫人咬 */
@@ -466,8 +506,8 @@ export class Game {
   /** 降解析度也撐不住：再降一檔（自己選了畫質的不動） */
   lower() { if (this.save.quality !== 'auto' || this.engine.q.name === 'low') return false; this.engine.setQuality(QUALITY[this.engine.q.name === 'high' ? 'mid' : 'low']); return true }
   /** 省電：30 格、低解析度 */
-  setEco(v: boolean) { this.save.eco = pace.eco = v; store(this.save) }
-  setQuality(q: Save['quality']) { this.save.quality = q; if (this.player) this.engine.setQuality(this.quality()); store(this.save) }
+  setEco(v: boolean) { this.save.eco = pace.eco = v; store(this.save, 'eco') }
+  setQuality(q: Save['quality']) { this.save.quality = q; if (this.player) this.engine.setQuality(this.quality()); store(this.save, 'quality') }
   spots = SPOT; clamp = clamp
 }
 export { THREE, ROOMS }

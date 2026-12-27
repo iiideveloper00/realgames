@@ -1,4 +1,3 @@
-import { delay, cancel } from '../core/timers'
 import * as THREE from 'three'
 import { I } from './icons'
 import { Input } from './input'
@@ -69,13 +68,13 @@ export class Hud {
   say(who: string, text: string) { const e = this.b.sub; e.classList.toggle('on', !!text); if (text) { e.querySelector('b')!.textContent = who; e.querySelector('span')!.textContent = text; this.subT = 2.2 + text.length * 0.16 } else this.subT = 0 }
   beatOn(v: boolean) { this.b.bite.classList.toggle('beating', v); this.comboEl.classList.remove('on') }
   /** 1＝正在拍點上 */
-  beatAt(v: number) { if (this.onBeat) { const d = v > 0.68 /* 手指碰到按鈕的那一刻剛好在拍點上 */; if (d !== this.gd) { this.gd = d; this.gr.classList.toggle('dn', d) } } this.beatEl.style.transform = `scale(${(1 + (this.flags.drop ? .16 : .9) * (1 - v)).toFixed(3)})`; this.beatEl.style.opacity = (0.2 + 0.8 * v).toFixed(2); const h = v > 0.62; if (h !== this.bh) { this.bh = h; this.beatEl.classList.toggle('hot', h) } } private bh = false; private gd = false; private onBeat = false
+  beatAt(v: number) { if (this.onBeat) { const d = v > 0.68 /* 手指碰到按鈕的那一刻剛好在拍點上 */; if (d !== this.gd) { this.gd = d; this.gr.classList.toggle('dn', d) } } this.beatEl.style.transform = `scale(${(1 + (!this.flags.phero || !this.flags.rally || this.flags.drop ? .16 : .9) * (1 - v)).toFixed(3)})`; this.beatEl.style.opacity = (0.2 + 0.8 * v).toFixed(2); const h = v > 0.62; if (h !== this.bh) { this.bh = h; this.beatEl.classList.toggle('hot', h) } } private bh = false; private gd = false; private onBeat = false
   beat(n: number, ok: boolean) { const e = this.comboEl; e.textContent = ok ? `×${n}` : '×0'; e.className = 'combo'; void e.offsetWidth; e.className = 'combo on' + (ok ? '' : ' miss'); this.comboT = 0.9 }
   /** 載入時先把所有會跳出來的介面淡到看不見地畫一次。不然第一次出現的那一格，瀏覽器要停下來準備 0.1～0.5 秒 */
   warm(v: boolean) {
     if (!v) { this.root.classList.add('cold'); requestAnimationFrame(() => requestAnimationFrame(() => this.root.classList.remove('cold'))) } /* 收掉時不要滑出去給人看到 */ this.root.classList.toggle('warm', v); const p = (s: string) => `<img class="pic" src="pic/${s}.webp" alt="">`
     if (v) { this.goal(p('seed') + I.to + I.nest, '12'); this.toast(p('crumb') + '<img class="pic" style="filter:brightness(0)" src="pic/dew.webp" alt="">' + I.ant, '+2', 'good', 9); this.banner(I.star.repeat(3), '螞蟻', 9); this.b.note.querySelector('b')!.innerHTML = p('crumb'); this.b.note.querySelector('span')!.textContent = '螞蟻'; this.count(12); this.icon('bite', 'nest'); this.gesture('phero'); this.gk.classList.add('on'); this.uih.classList.add('on'); this.markEl.querySelector('span')!.innerHTML = p('seed'); this.loadEl.querySelector('.pips')!.innerHTML = '<i class="f"></i><i></i><b>+1</b>'; this.comboEl.textContent = '×2' }
-    else { this.goal('', ''); this.clearNotes(); cancel(this.bt); this.b.banner.classList.remove('on'); this.count(0); this.icon('bite', 'jaw'); this.gesture(''); this.gk.classList.remove('on'); this.uih.classList.remove('on'); this.markI = '?'; this.put(this.markEl, '0'); this.put(this.loadEl, '0'); this.ln = -1; this.comboEl.textContent = '' }
+    else { this.goal('', ''); this.clearNotes(); this.bt = 0; this.b.banner.classList.remove('on'); this.count(0); this.icon('bite', 'jaw'); this.gesture(''); this.gk.classList.remove('on'); this.uih.classList.remove('on'); this.markI = '?'; this.put(this.markEl, '0'); this.put(this.loadEl, '0'); this.ln = -1; this.comboEl.textContent = '' }
   }
   show(v: boolean) { this.b.hud.classList.toggle('on', v); this.end(false); this.input.idle(v) }
   /** 過關那一刻：收起所有按鈕，只留星星 */
@@ -87,7 +86,7 @@ export class Hud {
     if (icon === this.last) return
     this.last = icon; e.querySelector('b')!.innerHTML = icon; e.classList.toggle('none', !icon); e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop') }
   toast(icon: string, val = '', kind = '', sec = 1.8) { const e = this.b.toast; e.querySelector('b')!.innerHTML = icon; e.querySelector('em')!.textContent = val; e.className = 'toast ' + kind; void e.offsetWidth; e.className = 'toast on ' + kind; this.toastT = sec }
-  banner(icon: string, big = '', sec = 2) { const e = this.b.banner; e.querySelector('b')!.innerHTML = icon; e.querySelector('h2')!.textContent = big; e.classList.add('on'); cancel(this.bt); this.bt = delay(() => e.classList.remove('on'), sec * 1000) }
+  banner(icon: string, big = '', sec = 2) { const e = this.b.banner; e.querySelector('b')!.innerHTML = icon; e.querySelector('h2')!.textContent = big; e.classList.toggle('on', sec > 0); this.bt = sec }
   private bt = 0
   hurt() { this.b.hud.classList.remove('hit'); void this.b.hud.offsetWidth; this.b.hud.classList.add('hit') }
   replay() {
@@ -136,7 +135,7 @@ export class Hud {
     const h = Math.round(hp); if (h !== this.had.hp) { this.had.hp = h; this.hp.style.strokeDashoffset = String(100 - h); this.hp.style.stroke = h < 35 ? '#ff6a45' : '#ffcf7a' } this.calm = false }
   /** 沒變就不要寫：寫一次，瀏覽器就要重算一次樣式 */
   private card(v: boolean) { if (v !== this.cardOn) { this.cardOn = v; this.b.note.classList.toggle('on', v) } } private cardOn = false
-  update(dt: number) { if (this.yayT > 0 && (this.yayT -= dt) <= 0) for (const o of [this.gl, this.gr, this.gk]) o.classList.remove('yay'); if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.b.toast.className = 'toast' } if (this.subT > 0 && (this.subT -= dt) <= 0) this.b.sub.classList.remove('on'); if (this.comboT > 0 && (this.comboT -= dt) <= 0) this.comboEl.classList.remove('on')
+  update(dt: number) { if (this.bt > 0 && (this.bt -= dt) <= 0) this.b.banner.classList.remove('on'); if (this.yayT > 0 && (this.yayT -= dt) <= 0) for (const o of [this.gl, this.gr, this.gk]) o.classList.remove('yay'); if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.b.toast.className = 'toast' } if (this.subT > 0 && (this.subT -= dt) <= 0) this.b.sub.classList.remove('on'); if (this.comboT > 0 && (this.comboT -= dt) <= 0) this.comboEl.classList.remove('on')
     const hush = this.quiet || this.hot; if (hush) { if (this.shown && this.noteT > 1.4) this.notes.unshift(this.shown); this.shown = null; this.card(false); this.noteT = 0.4 } // 安全之後約一秒才出現
     this.noteT -= dt; if (this.noteT < 0 && this.noteT > -1e8) { this.card(false); if (this.noteT < -0.5 && this.notes.length && !hush) { const [t, d] = (this.shown = this.notes.shift()!); this.b.note.querySelector('b')!.innerHTML = t; this.b.note.querySelector('span')!.textContent = d; this.card(true); this.noteT = 3.6 } } }
   private at = { x: 0, y: 0, back: false }
@@ -160,22 +159,23 @@ export class Hud {
       if (y - radius <= this.input.top + 56) x = Math.min(x, edge - 56 - radius)
       if (this.entering && y + radius >= base - 240 && y - 44 - radius <= base - 172) x = Math.min(x, edge - 152 - radius)
       if (y + radius >= base - (this.flags.drop ? 180 : 166)) x = Math.min(x, edge - 174 - radius)
-      // 右側按鍵可能把標記推回左手。最後再檢查實際搖桿，移到仍在安全區的空位。
-      const thumb = this.input.thumb
-      if (thumb) {
-        const sx = this.input.stickX(thumb.x), sy = this.input.stickY(thumb.y), gap = 62 + radius
-        if (Math.hypot(x - sx, y - sy) < gap) {
-          const left = this.input.left + radius, right = edge - 174 - radius
-          if (sx - gap >= left) x = sx - gap
-          else if (sx + gap <= right) x = sx + gap
-          else {
-            x = sx - left > right - sx ? left : right
-            const high = this.input.top + radius, low = base - radius
-            y = sy - high > low - sy ? Math.max(high, sy - gap) : Math.min(low, sy + gap)
-          }
+      // 上緣保留整列目標與資源。避讓時比較四角，選離拇指和協助鍵都夠遠的位置。
+      const t = this.input, thumb = t.thumb, sx = thumb ? t.stickX(thumb.x) : t.hx, sy = thumb ? t.stickY(thumb.y) : t.hy
+      const r = this.flags.mark ? 38 : 27, high = t.top + 46 + r, lowY = base - r
+      const blocked = (u: number, v: number) => (thumb && Math.hypot(u-sx,v-sy) < 62+r) ||
+        (this.flags.assist && v+r > base-60 && Math.abs(u-t.assistX) < 30+r)
+      y = Math.min(lowY, Math.max(high, y))
+      if (blocked(x,y) || x < t.left+r || (y+r >= base-180 && x+r > edge-174)) {
+        const l = t.left+r, right = edge-174-r
+        let best = Infinity
+        for (let k = 0; k < 6; k++) {
+          const u = k%2 ? right : l, v = k<2 ? high : k<4 ? lowY : base-60-r
+          if (v < high || blocked(u,v)) continue
+          const d = Math.hypot(u-x0,v-y0)
+          if (d < best) { best = d; x = u; y = v }
         }
       }
-      const lm = this.mo ? 0.55 : 1, off = s.back || Math.abs(x - s.x) > 34 * lm || s.y - y > 34 * lm || y - s.y > 90 * lm /* 只是為了讓開別的東西挪一點，箭頭照樣往下指；進出門檻不同，不會來回跳 */; this.put(this.markEl, '1', x, y, Math.round(!off ? 90 : s.back ? (x0 < W / 2 ? 180 : 0) : (Math.atan2(s.y - y, s.x - x) * 180) / Math.PI)); if (off !== this.mo) { this.mo = off; this.markEl.classList.toggle('off', off) } }
+      const lm = this.mo ? 0.55 : 1, off = s.back || y < high + 44 || Math.abs(x - s.x) > 34 * lm || s.y - y > 34 * lm || y - s.y > 90 * lm /* 只是為了讓開別的東西挪一點，箭頭照樣往下指；進出門檻不同，不會來回跳 */; this.put(this.markEl, '1', x, y, Math.round(!off ? 90 : s.back ? (x0 < W / 2 ? 180 : 0) : (Math.atan2(s.y - y, s.x - x) * 180) / Math.PI)); if (off !== this.mo) { this.mo = off; this.markEl.classList.toggle('off', off) } }
     if (!this.lp) { this.put(this.loadEl, '0'); return } const s = this.project(this.lp, 0, cam); if (s.back) { this.put(this.loadEl, '0'); return } const H = VH, x = Math.min(VW - this.input.right - 242, Math.max(this.input.left + 70, s.x)), y = Math.min(H - 110, Math.max(H * 0.3 + 14, s.y)), M = this.lv; this.clear(x, y + 46, 60, H * 0.3 + 60, M); this.put(this.loadEl, '1', x + M[0], y + M[1])
   }
 }

@@ -28,6 +28,16 @@ export class Post {
   /** 換反鋸齒檔（只有換畫質檔時才會用到） */
   aa(n: number) { if (n === this.samples) return; this.samples = n; this.drop(); this.make() }
   private pass(m: THREE.ShaderMaterial, src: THREE.Texture, dst: THREE.WebGLRenderTarget | null, sx: number, sy: number) { m.uniforms.t.value = src; m.uniforms.px.value.set(sx, sy); this.q.material = m; this.r.setRenderTarget(dst); this.r.render(this.s, this.cam) }
+  /** 先逐個編好後製材質，避免第一次繪圖同步等待三個程式。 */
+  async prepare() {
+    for (const mat of [this.down, this.up, this.out]) {
+      this.q.material = mat
+      this.r.setRenderTarget(mat === this.out ? null : this.a)
+      const ready = this.r.compileAsync(this.s, this.cam)
+      this.r.setRenderTarget(null)
+      await ready
+    }
+  }
   render(scene: THREE.Scene, cam: THREE.Camera) {
     const r = this.r, W = this.w, H = this.h, vw = Math.round(W * this.scale), vh = Math.round(H * this.scale), sx = vw / W, sy = vh / H; this.rt.viewport.set(0, 0, vw, vh); this.rt.scissor.set(0, 0, vw, vh); this.rt.scissorTest = this.scale < 1
     r.setRenderTarget(this.rt); r.render(scene, cam); this.info.calls = r.info.render.calls; this.info.tris = r.info.render.triangles; const ac = r.autoClear; r.autoClear = false; const D = this.down.uniforms, U = this.up.uniforms, O = this.out.uniforms

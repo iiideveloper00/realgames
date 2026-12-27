@@ -26,13 +26,16 @@ if OUT.exists(): shutil.rmtree(OUT)
 (OUT / "assets").mkdir(parents=True); shutil.copy(P / "src/site.css", OUT / "assets/site.css")
 games = []
 HOLD = {"deep-sea": {"順流滑行"}, "fire-rescue": {"把車拖出來"}, "mountain-rail": {"噴雪堆雪人"}}
+# --hold2 a,b＝這幾款線上版還沒有第二個新關卡：教那一關的步驟先拿掉
+HOLD2 = {"ant-empire": "花瓣拼橋", "deep-sea": "潮汐密碼", "falcon-sky": "追風計時", "wolf-winter": "星夜合唱", "rex-rising": "回聲", "mountain-rail": "雪線調度", "fire-rescue": "接通水線", "heli-rescue": "燈號定位", "dig-builder": "貨櫃歸位", "mars-base": "星盤校準"}
 for i, (s, name) in enumerate(G):
     T = Path(opt("--tut")) / s if opt("--tut") and (Path(opt("--tut")) / s).exists() else R / s / "tutorial"; d = OUT / "g" / s; d.mkdir(parents=True)
     try:
         t = json.loads((T / "tutorial.json").read_text(encoding="utf-8"))
         need = ["cover.jpg", "tutorial.mp4"] + [x["img"] for x in t["steps"]]
         lost = [n for n in need if not (T / n).exists()]
-        if lost or not 4 <= len(t["steps"]) <= 6: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
+        if s in opt("--hold2", "").split(","): t["steps"] = [x for x in t["steps"] if x["t"] != HOLD2[s]]
+        if lost or not 4 <= len(t["steps"]) <= 8: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
         for n in need: shutil.copy(T / n, d / n)
         if "--hold-new" in sys.argv and s not in opt("--new", "").split(","):   # --new a,b＝這幾款線上已換成新版，不用擋。 線上版還沒換成新篇章時：不打「新篇章」，教新篇章操作的那一步也先拿掉（玩家照著找不到按鈕）
             t.pop("whatsnew", None); t["steps"] = [x for x in t["steps"] if x["t"] not in HOLD.get(s, ())]

@@ -24,7 +24,7 @@ html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:non
 /* 現在該用的那一個亮起來；沒用的時候暗下去 */.lever.now .slot{box-shadow:0 0 0 2.5px #ffd75e,0 0 0 4px #1a140a,0 0 18px 4px rgba(255,205,90,.75)}.lever.now .knob{filter:drop-shadow(0 0 9px #ffe08a) brightness(1.15)}.rb.now::after{animation:need .55s infinite alternate}#cord.now .h{filter:drop-shadow(0 0 9px #ffdf7a) brightness(1.2)}#cord.off{opacity:.4}#mini.now{box-shadow:0 0 0 3px #ffd75e,0 0 0 5px #1b140a,0 0 20px 6px rgba(255,205,90,.8)}
 .lever.auto .kw,.lever.auto .fill{transition:transform .38s}
 /* 手勢看了很久沒動：整個放大發亮 */
-.lever.call .knob{animation:cl .5s infinite alternate}@keyframes cl{to{transform:translate(-50%,50%) scale(1.32);filter:drop-shadow(0 0 16px #ffd27a) brightness(1.35)}}.lever.call .slot{box-shadow:0 0 0 3px #ffd27a,0 0 24px 6px rgba(255,190,80,.7)}.rb.call{animation:cl3 .5s infinite alternate}.rb.call::after{animation:need .5s infinite alternate}#cord.call .h{animation:cl2 .5s infinite alternate}@keyframes cl2{to{transform:scale(1.22);box-shadow:0 0 0 4px #ffd27a,0 0 28px 9px rgba(255,190,80,.85)}}#cord.call .h{animation-name:cn}
+.lever.call .knob{animation:cl .5s infinite alternate;filter:drop-shadow(0 0 16px #ffd27a) brightness(1.35)}@keyframes cl{from{transform:translate(-50%,50%)}to{transform:translate(-50%,50%) scale(1.32)}}.lever.call .slot{box-shadow:0 0 0 3px #ffd27a,0 0 24px 6px rgba(255,190,80,.7)}.rb.call{animation:cl3 .5s infinite alternate}.rb.call::after{animation:need .5s infinite alternate}#cord.call .h{animation:cl2 .5s infinite alternate}@keyframes cl2{to{transform:scale(1.22);box-shadow:0 0 0 4px #ffd27a,0 0 28px 9px rgba(255,190,80,.85)}}#cord.call .h{animation-name:cn}
 /* 第一趟：還用不到的先收起來 */
 #hud .wait{opacity:0;visibility:hidden;pointer-events:none}#hud .new{animation:nw .7s}@keyframes nw{0%{opacity:0;filter:brightness(2.4)}60%{opacity:1;filter:brightness(1.7)}100%{filter:none}}
 .lever.drag .knob{filter:drop-shadow(0 3px 3px rgba(0,0,0,.6)) brightness(1.18)}
@@ -58,7 +58,7 @@ html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:non
 #cord{position:absolute;right:var(--cord-right);top:var(--st);width:var(--cord-width);/* 下緣讓開換向鈕：有手勢列的手機會把它往上推 */--ch:min(62vh,calc(var(--safe-h) - 5vh - 2*var(--b) - 10px));height:var(--ch);cursor:pointer}
 #cord .r{position:absolute;left:50%;top:calc(var(--ch) - 92vh);height:62vh;width:6px;margin-left:-3px;background:repeating-linear-gradient(115deg,#e0c99a 0 4px,#8d7446 4px 7px);box-shadow:0 2px 5px rgba(0,0,0,.5)}
 #cord .h{position:absolute;left:50%;top:max(0px,calc(var(--ch) - 30vh));width:min(100%,var(--ch) * .8);transform:translateX(-50%);filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
-#cord.need .h{animation:cn .7s infinite alternate}@keyframes cn{to{filter:drop-shadow(0 0 12px #ffcf6d) brightness(1.3)}}
+#cord.need .h{animation:cn .7s infinite alternate}#cord.need .h,#cord.call .h{filter:drop-shadow(0 0 12px #ffcf6d) brightness(1.3)}@keyframes cn{from{opacity:.75}to{opacity:1}}
 /* 儀表與路線 */
 #gau{position:absolute;left:50%;bottom:calc(var(--sb) + .6vh);transform:translateX(-50%);height:clamp(92px,27vh,150px);aspect-ratio:300/130;contain:layout}#gauc,#stc{position:absolute;inset:0;width:100%;height:100%;display:block}.nd{position:absolute;transform:rotate(-220deg)}#bw,#bb{position:absolute;border-radius:3px;transform:scaleY(0);transform-origin:50% 100%}#bw{background:linear-gradient(90deg,#a9dcec,#6fb7cf 40%)}#bb{background:linear-gradient(90deg,#ffc980,#ff9a32 40%)}#bb.low{background:#b5461c}#bw.warn,#bb.warn{background:#ff4d2a;animation:blk .3s infinite alternate}
 #goal{position:absolute;left:50%;top:calc(var(--st) + 2vh);transform:translateX(-50%);display:flex;gap:1em;align-items:center;font:700 clamp(16px,5vh,25px) var(--serif);text-shadow:0 1px 5px #000,0 0 2px #000;white-space:nowrap}
@@ -71,7 +71,8 @@ html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:non
 #lim{position:absolute;right:max(calc(31vw - clamp(46px,13vh,64px)),calc(var(--cord-right) + var(--cord-width) + 13px));top:30vh;width:clamp(46px,13vh,64px);height:clamp(46px,13vh,64px);border-radius:50%;background:#f3d34a;color:#17130f;border:4px solid #17130f;font:800 clamp(20px,6vh,30px) Arial;display:grid;place-items:center;opacity:0;transition:opacity .2s}
 #lim.on{opacity:1}#lim.hot{background:#ff7a45;animation:hot .35s infinite alternate}/* 起點要寫明，瀏覽器才會交給合成執行緒，不然每格都在主執行緒算 */@keyframes hot{from{transform:scale(1)}to{transform:scale(1.14)}}
 #act{position:absolute;left:50%;top:54%;transform:translate(-50%,-50%)}
-#act.low{top:62%}
+/* 外圈含框與陰影半徑最多 35px × min(3.6, 高度 / 200)。留在儀錶上方。 */
+#act.low{top:min(62%,calc(99.4vh - var(--sb) - clamp(92px,27vh,150px) - clamp(44px,17.5vh,126px) - 4px))}
 #act.timing::before{content:'';position:absolute;left:50%;top:50%;width:58px;height:58px;border-radius:50%;border:4px solid #ffe07a;box-shadow:0 0 0 2px rgba(58,36,8,.75);transform:translate(-50%,-50%) scale(var(--ring));pointer-events:none}
 #ui:has(#act.timing) #trail.due{opacity:0}
 #ghost{transform-origin:47% 6%;position:absolute;width:clamp(58px,17vh,84px);left:0;top:0;z-index:9;filter:drop-shadow(0 4px 6px rgba(0,0,0,.6));will-change:transform;opacity:0;transition:opacity .3s}
@@ -224,3 +225,25 @@ button,input[type=range],#cord,.lever,#mini{min-width:56px;min-height:56px}
   .tk{padding:1.5vh 4vh}
 }
 .portal-hold *,.portal-hold *::before,.portal-hold *::after{animation-play-state:paused!important}
+
+#hud.staging{visibility:hidden}
+#hud.staging *,#ui #hud.staging .hit{pointer-events:none}
+#trail:not(.on) *,#way:not(.on) i{animation-play-state:paused}
+#ui.departing .pl,#ui.departing .mc,#ui.departing .tr{filter:brightness(1.35)}
+#ui.departing #scr *{pointer-events:none}
+#ui:has(#act.timing) #how .dots{left:23%;top:50%;width:55px;flex-wrap:wrap;transform:translate(-50%,-50%)}
+#ui:has(#act.timing) #how>.ib{left:76%}
+
+.mc .here{position:absolute;left:10px;top:10px;background:#a52d1d;color:#fff6df;padding:4px 9px;border-radius:12px;font-weight:700}
+#dispatch{display:none;position:absolute;left:calc(var(--sl) + var(--safe-w)/2);top:calc(var(--st) + var(--safe-h)*.48);transform:translate(-50%,-50%);padding:14px 20px 20px;background:rgba(24,30,24,.9);box-shadow:0 0 0 2px var(--brass),0 5px 12px #0007;border-radius:14px}
+.routing #dispatch,#pre #dispatch.on{display:block}
+.routing #hud>:not(#dispatch,#pause,#mini),.routing #big,.routing #cap,.routing #way,.routing:has(#pz) #dispatch{display:none!important}
+#pattern,.lamps{display:flex;justify-content:center;gap:14px;align-items:center}
+#pattern{margin-bottom:16px;color:#e9dabb}
+#pattern span{display:grid;place-items:center;border-radius:8px;width:42px;height:42px;opacity:.58}
+#pattern svg{width:32px;height:32px}
+#pattern .target{opacity:1;box-shadow:0 0 0 3px #ffe07a;background:#795628}
+#pattern .lit{opacity:1;background:#347549}
+#dispatch .ib{width:clamp(62px,16vh,76px);height:clamp(62px,16vh,76px)}
+#dispatch .ib:not(.guide) .hand{display:none}
+.routing #how>.ib{top:calc(var(--st) + 6px);left:76%}

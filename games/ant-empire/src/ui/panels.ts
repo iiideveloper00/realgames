@@ -24,7 +24,7 @@ export class Panels {
     // 選單裡停住五秒：手指指著該按的那一顆
     for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { this.still = now(); if (this.shown) { this.shown = 0; g.hud.point(null) } }, true); const nag = () => { this.nag(); delay(nag, 400) }; delay(nag, 400); this.p.chap.addEventListener('pointerdown', () => { this.from = this.p.chap.scrollLeft })
     this.p.chap.addEventListener('scroll', () => { if (Math.abs(this.p.chap.scrollLeft - this.from) > 44 && this.p.chap.classList.contains('on')) { this.still = now(); if (!g.save.tips.includes('u:swipe')) g.save.tips.push('u:swipe') } }, { passive: true })
-    this.p.chap.addEventListener('wheel', (e) => { this.p.chap.scrollLeft += e.deltaY }, { passive: true }); this.p.menu.addEventListener('input', (e) => { const i = e.target as HTMLInputElement, s = g.save; if (!i.dataset.v) return; s[i.dataset.v as 'music' | 'sfx' | 'voice'] = +i.value; g.audio.volume(s.music, s.sfx, s.voice); store(s) })
+    this.p.chap.addEventListener('wheel', (e) => { this.p.chap.scrollLeft += e.deltaY }, { passive: true }); this.p.menu.addEventListener('input', (e) => { const i = e.target as HTMLInputElement, s = g.save; if (!i.dataset.v) return; s[i.dataset.v as 'music' | 'sfx' | 'voice'] = +i.value; g.audio.volume(s.music, s.sfx, s.voice); store(s, i.dataset.v as 'music' | 'sfx' | 'voice') })
     g.onPause = (v) => { this.paused = v; if (v) { this.menu(); this.show('menu') } else this.hide() }; g.onResult = (r) => this.result(r); g.onTitle = () => this.home(); g.onOpen = (a) => this.act(a, this.p.title)
     g.onLoad = (v, k, sky) => { if (v) { this.p.trip.innerHTML = `<div class="bg" style="background-image:url(pic/bl_${sky}.webp)"></div>${pic(k)}<i><u></u></i>`; this.show('trip') } else this.hide() }
   }
@@ -57,11 +57,26 @@ export class Panels {
   private sail(key: string) { const g = this.g; store(g.save); this.go({ kind: 'day', day: this.dateFor(key), team: g.save.team }) }
   full() { if (window.top !== window) return /* 放在入口網站的框裡：全螢幕與方向由外層管 */; if (navigator.userActivation?.isActive !== false && matchMedia('(pointer: coarse)').matches) void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}) }
   private act(a: string, b: HTMLElement) {
-    const g = this.g; void g.audio.start().catch(() => {}); g.audio.play('ui'); if (!g.ready && ['go', 'today', 'sail', 'play', 'nest', 'new'].includes(a)) { if (a !== 'nest' && a !== 'new') this.full(); this.wait = () => this.act(a, b); document.body.classList.add('queued'); return }
-    if (a === 'go') { if (g.save.snap) { this.hide(); this.full(); this.soon(() => g.resumeRun()) } else this.go(g.next) } else if (a === 'chap') { this.chap(); this.show('chap'); const n = g.next, c = n.kind === 'story' ? n.ch : g.save.chap; this.from = NaN; this.p.chap.scrollLeft = this.p.chap.querySelectorAll<HTMLElement>('.land')[c]?.offsetLeft ?? 0 } else if (a === 'today') this.sail(dayKey()); else if (a === 'daily') { this.day = dayKey(); this.daily(); this.show('daily') } else if (a === 'album') { this.album(); this.show('album') } else if (a === 'set') { this.paused = false; this.menu(); this.show('menu') } else if (a === 'nest') { this.hide(); g.enterNest() }
+    const g = this.g
+    if ((a === 'restart' || a === 'title') && g.saving) {
+      void g.saving.then(() => delay(() => {
+        if (b.isConnected && (g.mode === 'pause' || g.mode === 'result')) this.act(a,b)
+      }))
+      return
+    }
+    if (a === 'go') {
+      b.classList.add('starting')
+      g.audio.sync()
+    } else void g.audio.start().catch(() => {})
+    g.audio.play('ui')
+    if (!g.ready && ['go', 'today', 'sail', 'play', 'nest', 'new'].includes(a)) { if (a !== 'nest' && a !== 'new') this.full(); this.wait = () => this.act(a, b); document.body.classList.add('queued'); return }
+    if (a === 'go') {
+      this.full(); this.hide()
+      this.soon(() => { void g.audio.start().catch(() => {}); if (g.save.snap) g.resumeRun(); else g.begin() })
+    } else if (a === 'chap') { this.chap(); this.show('chap'); const n = g.entry, c = n.kind === 'story' ? n.ch : g.save.chap; this.from = NaN; this.p.chap.scrollLeft = this.p.chap.querySelectorAll<HTMLElement>('.land')[c]?.offsetLeft ?? 0 } else if (a === 'today') this.sail(dayKey()); else if (a === 'daily') { this.day = dayKey(); this.daily(); this.show('daily') } else if (a === 'album') { this.album(); this.show('album') } else if (a === 'set') { this.paused = false; this.menu(); this.show('menu') } else if (a === 'nest') { this.hide(); g.enterNest() }
     else if (a === 'back') this.back(); else if (a === 'play') this.go(b.dataset.m === 'free' ? { kind: 'free', map: CMAP[+b.dataset.c!] } : { kind: 'story', ch: +b.dataset.c! as 0 | 1 | 2, i: +b.dataset.m! }); else if (a === 'sail') this.sail(this.day); else if (a === 'team') { g.save.team = b.dataset.t!; this.daily() } else if (a === 'pickday') { this.day = b.dataset.d!; this.daily() } else if (a === 'spec') { this.pick = +b.dataset.i!; this.album() }
     else if (a === 'next') this.go(g.result!.next!); else if (a === 'again') this.go(g.result!.run); else if (a === 'more') this.p.result.classList.toggle('open'); else if (a === 'title') { this.hide(); g.toTitle() }
-    else if (a === 'resume') g.resume(); else if (a === 'help') this.help(); else if (a === 'restart') { this.hide(); g.restart() } else if (a === 'q') { g.setQuality(b.dataset.k as 'auto'); this.menu() } else if (a === 'eco') { g.setEco(!g.save.eco); this.menu() } else if (a === 'buzz') { g.save.buzz = !g.save.buzz; g.buzz(20); store(g.save); this.menu() }
+    else if (a === 'resume') g.resume(); else if (a === 'help') this.help(); else if (a === 'restart') { this.hide(); g.restart() } else if (a === 'q') { g.setQuality(b.dataset.k as 'auto'); this.menu() } else if (a === 'eco') { g.setEco(!g.save.eco); this.menu() } else if (a === 'buzz') { g.save.buzz = !g.save.buzz; g.buzz(20); store(g.save, 'buzz'); this.menu() }
     else if (a === 'new') { const t = now() - this.sure; if (!b.classList.contains('sure')) { this.sure = now(); b.classList.add('sure'); b.innerHTML = `${I.trash}清除？`; delay(() => { if (b.isConnected && b.classList.contains('sure')) { b.classList.remove('sure'); b.innerHTML = I.trash } }, 3500); return } if (t < 600) return /* 連點兩下不算 */; this.sure = 0; if (g.mode === 'nest') { g.nest.leave(); g.toTitle() } g.newGame(); this.home() }
   }
   /** 聚落等級：巢的圖示、名稱、進度條 */
@@ -79,10 +94,10 @@ export class Panels {
   }
   /** 選關：從空中看下去的草地、廚房與花盆，左右滑。走過的地方是亮的，還沒去的暗著 */
   private chap() {
-    const g = this.g, s = g.save, nx = g.next, land = (c: 0 | 1 | 2) => {
+    const g = this.g, s = g.save, nx = g.entry, land = (c: 0 | 1 | 2) => {
       const M = CHARTS[c], done = s[DONE[c]], now = nx.kind === 'story' && nx.ch === c ? nx.i : -1, P = [M.nest, ...M.at], n = Math.min(done, M.at.length - 1) + 1, way = (l: [number, number][]) => l.map(([x, y]) => `${x},${y}`).join(' '), mask = P.slice(0, n + 1).map(([x, y], i) => `radial-gradient(ellipse ${i ? 19 : 15}% ${i ? 31 : 25}% at ${x}% ${y}%,#000 38%,transparent)`).join()
       return `<section class="land"><div class="in" style="background-image:url(pic/${M.img}.webp)"><div class="lit" style="background-image:url(pic/${M.img}.webp);-webkit-mask-image:${mask};mask-image:${mask}"></div><svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline class="un" points="${way(P.slice(n))}"/><polyline points="${way(P.slice(0, n + 1))}"/></svg>
-        <button class="lv free" style="left:${(M.free ?? M.nest)[0]}%;top:${(M.free ?? M.nest)[1]}%" data-a="play" data-c="${c}" data-m="free" aria-label="自由覓食">${I.nest}</button>${CH[c].map((m, i) => { const open = i <= done, [x, y] = M.at[i]; return `<button class="lv${open ? '' : ' lock'}${i === now ? ' now' : ''}" style="left:${x}%;top:${y}%" data-a="play" data-c="${c}" data-m="${i}" aria-label="${open ? m.name : '還沒開放'}">${pic(m.pic)}${open ? stars(s.stars[c * 4 + i] ?? 0) : ''}</button>` }).join('')}</div></section>`
+        <button class="lv free" style="left:${(M.free ?? M.nest)[0]}%;top:${(M.free ?? M.nest)[1]}%" data-a="play" data-c="${c}" data-m="free" aria-label="自由覓食">${I.nest}</button>${CH[c].map((m, i) => { const open = i <= done, [x, y] = M.at[i]; return `<button class="lv${open ? '' : ' lock'}${i === now ? ' now' : ''}" style="left:${x}%;top:${y}%" data-a="play" data-c="${c}" data-m="${i}" ${i === now ? 'aria-current="step"' : ''} aria-label="${open ? m.name : '還沒開放'}">${pic(m.pic)}${open ? stars(s.stars[c * 4 + i] ?? 0) : ''}</button>` }).join('')}</div></section>`
     }
     this.p.chap.innerHTML = `${CLOSE}${land(0)}${land(1)}${land(2)}`
   }

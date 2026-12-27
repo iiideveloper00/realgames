@@ -36,7 +36,7 @@ export class Sub {
   bal = 0; lamp = true; lampK = 0; props: THREE.Object3D[] = []; dome!: THREE.Mesh; inside = new THREE.Group(); pilot = new THREE.Group(); spot: THREE.SpotLight; beams: THREE.Mesh[] = []; crack = { value: 0 }; ledM!: THREE.MeshStandardMaterial; thrust = 0; screens!: THREE.CanvasTexture; private sg!: CanvasRenderingContext2D; beacon!: THREE.Mesh
   // 機械臂
   armBase = V(.62, -.78, -1.28); up!: THREE.Group; fore!: THREE.Group; wrist!: THREE.Group; fingers: THREE.Object3D[] = []; armT = STOW.clone(); armGoal = STOW.clone(); /** 收好的手臂：八個零件併成兩個，要用時才換回會動的 */ private rest: THREE.Mesh[] = []; grab = 0; tip = V(); basket = V(-.25, -1.12, -1.5)
-  fwd = V(0, 0, -1); boxes: Box[] = []; posts: { p: V3; h: number; r: number }[] = []; balls: { p: V3; r: V3 }[] = []; /** 岩石表面的距離函式（海拱、冰山） */ solids: ((p: V3) => number)[] = []; /** 冰層底面高度；null 表示頭上是海面 */ roof: ((x: number, z: number) => number) | null = null; near = 99; /** 攝影時相機曝光收一格 */ expo = 1; track: V3 | null = null; emerg = false; private nk = 1; private td = V(0, -.6, -14); held = 0; powerK = 1; lampRange = 38; bobbing = true
+  fwd = V(0, 0, -1); boxes: Box[] = []; posts: { p: V3; h: number; r: number }[] = []; balls: { p: V3; r: V3 }[] = []; /** 岩石表面的距離函式（海拱、冰山） */ solids: ((p: V3) => number)[] = []; /** 冰層底面高度；null 表示頭上是海面 */ roof: ((x: number, z: number) => number) | null = null; near = 99; /** 攝影時相機曝光收一格 */ expo = 1; track: V3 | null = null; emerg = false; private nk = 1; private td = V(0, -.6, -14); held = 0; motorK = 1; powerK = 1; lampRange = 38; bobbing = true
   constructor(tier: number) {
     const paintM = this.paintMat(.36, 0, 'subp'), metal = this.paintMat(.34, .85, 'subm'); const P: THREE.BufferGeometry[] = [], M: THREE.BufferGeometry[] = []
     const p = (g: THREE.BufferGeometry, c: number) => { P.push(paint(g, c)) }, m = (g: THREE.BufferGeometry, c: number) => { M.push(paint(g, c)) }
@@ -186,7 +186,7 @@ export class Sub {
   }
   private bounce(n: V3, hit: (v: number, p: V3) => void) { const v = this.vel.dot(n); if (v < 0) { this.vel.addScaledVector(n, -v * 1.25); if (v < -2.2) hit(-v, V().copy(this.pos).addScaledVector(n, -1.4)) } }
   anim(dt: number) {
-    const t = U.uTime.value; for (let i = 0; i < this.props.length; i++) this.props[i].rotation.z += dt * (i % 2 ? (this.bal * 10 + 1.5) * this.powerK : (this.thrust * 34 + 2.5) * this.powerK)
+    const t = U.uTime.value; for (let i = 0; i < this.props.length; i++) this.props[i].rotation.z += dt * (i % 2 ? (this.bal * 10 + 1.5) * this.powerK : (this.thrust * 34 + 2.5) * this.motorK)
     this.armT.lerp(this.armGoal, 1 - Math.exp(-dt * 5)); const st = this.grab < .02 && this.armGoal.distanceToSquared(STOW) < 1e-6 && this.armT.distanceToSquared(STOW) < 1e-5; if (st && !this.stowed) this.armT.copy(STOW); if (!st || !this.stowed) this.ik(); if (st !== this.stowed) { this.stowed = st; this.up.visible = this.fore.visible = this.wrist.visible = !st; for (const m of this.rest) m.visible = st }
     const flick = this.powerK < .2 && this.lamp ? (Math.sin(t * 31) * Math.sin(t * 13.7) > -.1 ? 1 : .1) : 1; this.lampK = damp(this.lampK, this.lamp && this.powerK > 0 ? 1 : 0, 9, dt) * 1; const flash = this.emerg && this.powerK <= 0 ? Math.exp(-(t % 1.25) * 3.2) : 0, L = Math.max(this.lampK * flick, flash * 1.7); this.now = L
     // 離目標太近時燈會自動調暗，避免整片過曝；高潮時燈會追著目標轉

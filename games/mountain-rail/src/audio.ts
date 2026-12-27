@@ -10,6 +10,11 @@ export class Sound {
   private readonly dieselHz = [38, 57, 76.5]
   private raw: AudioContext | null = null; private hs: Hiss | null = null
   constructor() { void early.hiss.then(h => { this.hs = h }, () => 0) }
+  /** 首頁先準備暫停的音訊圖。部分 WebView 必須等觸控才允許建立。 */
+  prime() {
+    if (this.raw) return
+    try { this.start(); if (this.raw) this.suspend() } catch { this.raw = null }
+  }
   start() {
     if (this.raw) { this.resume(); return } const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; if (!AC) return
     const c = this.raw = new AC({ latencyHint: 'interactive' }); const go = (h: Hiss) => { const it = this.wire(c, h), step = () => { if (!it.next().done) requestAnimationFrame(step) }; requestAnimationFrame(step) }; /* 分好幾格接線，按下去那一格不卡 */ if (this.hs?.rate === c.sampleRate) go(this.hs); else void (c.sampleRate === 48000 ? early.hiss : job(1, 'hiss', c.sampleRate)).then(go, () => 0)

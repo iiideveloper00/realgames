@@ -213,7 +213,7 @@ export class Flora {
   update(dt: number, c: THREE.Vector3, dir: THREE.Vector3, sub: THREE.Vector3, lampOn: boolean, all = false) {
     const S = this.sets; for (let i = 0, m = 0; i < S.length && (all || m < 2); i++) { const s = S[this.si = (this.si + 1) % S.length]; if (s.stale(c, dir)) { s.update(c, dir); m++ } }
     const near = c.y < -440 && Math.hypot(c.x - VENT.x, c.z - VENT.z) < 110; for (const m of this.ventMeshes) m.visible = near; if (!near) return; if (all || this.crabs.stale(c, dir)) this.crabs.update(c, dir)
-    this.wormP.forEach((p, i) => { const d = p.distanceTo(sub), w = d < 3 || (lampOn && d < 4.6) ? 1 : 0; this.cr[i] = (this.cr[i] ?? 0) + (w - (this.cr[i] ?? 0)) * Math.min(1, dt * (w ? 9 : .5)) })
+    let dirty = false; for (let i = 0; i < this.wormP.length; i++) { const p = this.wormP[i], d = p.distanceTo(sub), w = d < 3 || (lampOn && d < 4.6) ? 1 : 0; const prev = this.cr[i]; this.cr[i] = (this.cr[i] ?? 0) + (w - (this.cr[i] ?? 0)) * Math.min(1, dt * (w ? 9 : .5)); if (prev !== this.cr[i]) dirty = true } if (!dirty) return
     const a = this.ret.array as Float32Array; for (let i = 0; i < a.length; i++) a[i] = this.cr[this.wormCluster[i]]; this.ret.needsUpdate = true
   }
 }

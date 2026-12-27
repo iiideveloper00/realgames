@@ -38,7 +38,8 @@ export class Input {
   private down(e: PointerEvent) {
     if (!this.enabled || this.ptr.get(e.pointerId)?.btn) return; if (e.pointerType === 'touch') this.usedTouch = true; const W = innerWidth, H = innerHeight, x = e.clientX, y = e.clientY
     const mk = () => this.mk(e.pointerId, { x0: x, y0: y, x, y })
-    if (y > H * 0.34 && x < W * 0.42 && !this.L) this.L = mk(); else if (y > H * 0.34 && x > W * 0.58 && !this.R) this.R = this.mkR(e.pointerId, { x0: x, y0: y, x, y }); else if (this.lookId < 0) { this.lookId = e.pointerId; this.lx = x; this.ly = y; this.look.active = true } this.show()
+    const lookRow = W <= 355 && y <= 84 && !!this.host.querySelector('.tm.look.show')
+    if (!lookRow && y > H * 0.34 && x < W * 0.42 && !this.L) this.L = mk(); else if (!lookRow && y > H * 0.34 && x > W * 0.58 && !this.R) this.R = this.mkR(e.pointerId, { x0: x, y0: y, x, y }); else if (this.lookId < 0) { this.lookId = e.pointerId; this.lx = x; this.ly = y; this.look.active = true } this.show()
   }
   private move(e: PointerEvent) { for (const p of [this.L, this.R]) if (p?.id === e.pointerId) { const M = 58; let dx = e.clientX - p.x0, dy = e.clientY - p.y0; const l = Math.hypot(dx, dy); if (l > M * 1.35) { const k = (l - M * 1.35) / l; p.x0 += dx * k; p.y0 += dy * k; dx = e.clientX - p.x0; dy = e.clientY - p.y0; p.el.style.transform = `translate(${p.x0}px,${p.y0}px)` } p.x = p.x0 + dx; p.y = p.y0 + dy; this.nub(p) } if (e.pointerId === this.lookId) { this.look.dx += e.clientX - this.lx; this.look.dy += e.clientY - this.ly; this.lx = e.clientX; this.ly = e.clientY } }
   private up(e: PointerEvent) { this.drop(e.pointerId); this.show() }

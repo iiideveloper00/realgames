@@ -10,7 +10,9 @@ class Rig {
   mesh: THREE.SkinnedMesh; b: Record<string, THREE.Bone> = {}; rest: Record<string, THREE.Vector3> = {}; private shade: THREE.SkinnedMesh; private near = true; /** 遠處慢慢動的：這一格沒動姿勢，骨架就不重算、不重送 */ slow = false; private moved = true
   constructor(private hi: THREE.BufferGeometry, private lo: THREE.BufferGeometry, mat: THREE.Material, defs: BoneDef[], private size: number) {
     const bones = defs.map(d => { const b = new THREE.Bone(); b.name = d.n; return b }); defs.forEach((d, i) => { const p = d.p >= 0 ? defs[d.p].at : [0, 0, 0]; bones[i].position.set(d.at[0] - p[0], d.at[1] - p[1], d.at[2] - p[2]); if (d.p >= 0) bones[d.p].add(bones[i]); this.b[d.n] = bones[i]; this.rest[d.n] = new THREE.Vector3(...d.at) })
-    this.mesh = new THREE.SkinnedMesh(hi, mat); this.mesh.add(bones[0]); const k = new THREE.Skeleton(bones); this.mesh.bind(k); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; const up = k.update, root = bones[0], um = root.updateMatrixWorld; k.update = () => { if (this.slow && !this.moved) return; this.moved = false; up.call(k) }; root.updateMatrixWorld = f => { if (!this.slow || this.moved) um.call(root, f) }
+    this.mesh = new THREE.SkinnedMesh(hi, mat); this.mesh.add(bones[0]); const k = new THREE.Skeleton(bones); this.mesh.bind(k); this.mesh.receiveShadow = true; /* 月台人群與路旁動物原本在鏡頭背後也送繪圖。包住整段動作，影子仍由獨立替身投射。 */
+    this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 3 * size)
+    const up = k.update, root = bones[0], um = root.updateMatrixWorld; k.update = () => { if (this.slow && !this.moved) return; this.moved = false; up.call(k) }; root.updateMatrixWorld = f => { if (this.mesh.visible && (!this.slow || this.moved)) um.call(root, f) }
     this.shade = ghost(new THREE.SkinnedMesh(lo, SHADE)); this.mesh.add(this.shade); this.shade.bind(k, this.mesh.bindMatrix); this.shade.frustumCulled = false
   }
   /** 回傳看不看得到 */
@@ -32,12 +34,20 @@ const geo = (key: string) => { if (!geoC.has(key)) fit(key, body(key)); return g
 const OFF = { fL: 0, fR: 0, hL: .5, hR: 0 }, LEGS = [['f', 'f1L', 'f2L', 'fL'], ['h', 'h1L', 'h2L', 'hL'], ['f', 'f1R', 'f2R', 'fR'], ['h', 'h1R', 'h2R', 'hR']] as const, SIDES = [['L', 0, 'l1L', 'l2L', 'a1L', 'a2L', 1], ['R', .5, 'l1R', 'l2R', 'a1R', 'a2R', -1]] as const
 export class Animal {
   rig: Rig; g = new THREE.Group(); s: QSpec; state: 'graze' | 'alert' | 'run' | 'gone' = 'graze'; t = Math.random() * 9; ph = Math.random(); v = 0; dir = 0; wantDir = 0; delay = 0; x = 0; z = 0; private hd = 1; seed = Math.random() * 9; /** 走多快；0＝照種類 */ pace = 0
+  private groundX = NaN; private groundZ = NaN; private heading = NaN
+  private groundY = 0; private aheadY = 0
   constructor(public kind: 'deer' | 'goat' | 'buffalo', public height: (x: number, z: number) => number) { this.s = kind === 'deer' ? DEER : kind === 'buffalo' ? BUFFALO : GOAT; const q = geo(kind); this.rig = new Rig(q.g, q.lo, q.m, q.d, kind === 'buffalo' ? 1.5 : 1.1); this.g.add(this.rig.mesh); this.g.scale.setScalar(.9 + Math.random() * .2) }
   scare(dir: number, delay: number) { if (this.state === 'graze') { this.state = 'alert'; this.delay = delay; this.wantDir = dir } }
   update(dt: number) {
     const { s, rig } = this, b = rig.b, H = s.H; this.t += dt; if (this.state === 'alert') { this.delay -= dt; if (this.delay < 0) this.state = 'run' }
     const run = this.state === 'run', tv = run ? this.pace || (this.kind === 'deer' ? 7.5 : 5.5) : 0; this.v = damp(this.v, tv, 2.6, dt); if (run) { let e = this.wantDir - this.dir; e = Math.atan2(Math.sin(e), Math.cos(e)); this.dir += clamp(e, -3.2 * dt, 3.2 * dt) }
-    this.x += Math.sin(this.dir) * this.v * dt; this.z -= Math.cos(this.dir) * this.v * dt; const f = this.g.scale.x, y = this.height(this.x, this.z), y2 = this.height(this.x + Math.sin(this.dir) * .5, this.z - Math.cos(this.dir) * .5); const gal = ss(2.5, 5.5, this.v), T = lerp(.72, .44, ss(1, 7, this.v)), du = lerp(.62, .36, gal); this.ph = (this.ph + dt / T) % 1; const st = this.v * T * du / f, mv = ss(.05, .6, this.v)
+    this.x += Math.sin(this.dir) * this.v * dt; this.z -= Math.cos(this.dir) * this.v * dt; // 牛群停住時腳下的地形不變，免去每頭每格兩次地形與軌道路距查詢。
+    if (this.x !== this.groundX || this.z !== this.groundZ || this.dir !== this.heading) {
+      this.groundX = this.x; this.groundZ = this.z; this.heading = this.dir
+      this.groundY = this.height(this.x, this.z)
+      this.aheadY = this.height(this.x + Math.sin(this.dir) * .5, this.z - Math.cos(this.dir) * .5)
+    }
+    const f = this.g.scale.x, y = this.groundY, y2 = this.aheadY; const gal = ss(2.5, 5.5, this.v), T = lerp(.72, .44, ss(1, 7, this.v)), du = lerp(.62, .36, gal); this.ph = (this.ph + dt / T) % 1; const st = this.v * T * du / f, mv = ss(.05, .6, this.v)
     const hop = gal * (.09 * H * (1 - Math.cos((this.ph + .1) * 6.283 * 1)) - .02), pit = gal * .1 * Math.sin(this.ph * 6.283) - Math.atan2(y2 - y, .5) * .8; this.g.position.set(this.x, y, this.z); this.g.rotation.y = -this.dir; if (!rig.lod(this.g)) return
     const ry = H * .86 + hop + Math.sin(this.t * 1.7) * .004; b.root.position.y = ry; b.root.rotation.x = pit
     this.hd = damp(this.hd, this.state === 'graze' ? 1 : 0, this.state === 'graze' ? 1.2 : 7, dt); const look = this.state === 'graze' ? 0 : Math.sin(this.t * .9) * .25 * (1 - mv), gz = this.hd * (.88 + .12 * Math.sin(this.t * .7 + this.seed))

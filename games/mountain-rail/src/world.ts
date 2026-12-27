@@ -79,7 +79,7 @@ export class World {
   /** 暖機用的小圖：格式、取樣數和色彩設定跟畫布一樣，編出來的著色器才共用得到 */
   private scrap() { return this.rt32 ??= (() => { const r = new THREE.WebGLRenderTarget(32, 32, { samples: this.gl.getContext().getContextAttributes()?.antialias ? 4 : 0, internalFormat: 'RGBA8', colorSpace: this.gl.outputColorSpace as THREE.ColorSpace, generateMipmaps: false }); (r as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true; return r })() } private rt32?: THREE.WebGLRenderTarget
   /** 開場之後才放進場景、還沒編過著色器的東西 */
-  cold() { const P = (this.gl as unknown as { properties: { get: (m: THREE.Material) => { currentProgram?: unknown } } }).properties, L: THREE.Object3D[] = []; this.sc.traverse(o => { const m = (o as THREE.Mesh).material; if (m && o.layers.mask !== 2 && [m].flat().some(q => !P.get(q).currentProgram)) L.push(o) }); return L }
+  cold() { const P = (this.gl as unknown as { properties: { get: (m: THREE.Material) => { currentProgram?: unknown } } }).properties, L: THREE.Object3D[] = []; this.sc.traverse(o => { const m = (o as THREE.Mesh).material; if (m && o.layers.mask !== 2 && (Array.isArray(m) ? m.some(q => !P.get(q).currentProgram) : !P.get(m).currentProgram)) L.push(o) }); return L }
   /** 剛放進場景、著色器還沒編的東西先不畫，編好再放出來；不然第一次畫到它整頁要停下來等 */
   veil() { const L = this.cold().filter(o => o.layers.mask === 1); for (const o of L) o.layers.mask = 0; return L }
   async unveil(L: THREE.Object3D[]) { try { if (L.length) await this.compile(L) } finally { for (const o of L) o.layers.mask = 1 } }
@@ -105,9 +105,9 @@ export class World {
         batch.forEach((o, i) => { o.layers.mask = masks[i] })
         for (const o of hid) o.visible = false
         for (const o of cul) o.frustumCulled = true
-        off(); gl.setRenderTarget(was)
+        off(); gl.setRenderTarget(was); gl.shadowMap.needsUpdate = this.tier > 0
       }
-      gl.shadowMap.needsUpdate = this.tier > 0; k += n; const d = performance.now() - t, gp = await this.pace(); n = clamp(Math.round(n * (d > 7 || gp > 30 ? .5 : d < 6 && gp < 12 ? 1.6 : 1)), 1, 60); for (const o of part) this.drawn.add(o); prog(Math.min(1, k / all.length)); await gate?.()
+      k += n; const d = performance.now() - t, gp = await this.pace(); n = clamp(Math.round(n * (d > 7 || gp > 30 ? .5 : d < 6 && gp < 12 ? 1.6 : 1)), 1, 60); for (const o of part) this.drawn.add(o); prog(Math.min(1, k / all.length)); await gate?.()
     }
   }
   /** 等顯示卡把排著的工作真的做完、而且連續三格都順；最多等 ms 毫秒。黑幕後面用，揭開就不會停格 */
@@ -218,7 +218,7 @@ export class World {
     if (draw) { const t = fresh.shift(); if (t) this.gl.initTexture(t) }
     const c = this.cam, e = this.env, tn = bore(this.camP, this.camS, 14); this.inTunnel = damp(this.inTunnel, tn && this.camS > tn.a - 1 && this.camS < tn.b + 1 ? 1 : 0, 4, dt); e.tunnel = this.inTunnel; c.updateMatrixWorld(); e.update(dt, c.position, Q().setFromMatrixPosition(this.train.loco.m)); { const M = c.matrixWorld.elements, l = hy(M[8], M[10]) || 1; EYE.x = c.position.x; EYE.z = c.position.z; EYE.fx = -M[8] / l; EYE.fz = -M[10] / l; EYE.k = this.zoom * clamp(56 / c.fov, 1, 2.4) } const deep = !!tn && this.camS > tn.a + 26 && this.camS < tn.b - 26; this.veg.group.visible = !deep; this.ter.group.visible = !deep; if (deep) terrainView(c, SPAN); else { this.ter.update(c); this.veg.update(c.position, SPAN) } this.tr.update(c.position, SPAN); this.town.update(c.position, this.tr.range * .75)
     let best: World['tr']['tunnels'][number] | null = null, bd = 420 * 420; for (const q of this.tr.tunnels) { const d = q.c.distanceToSquared(c.position); if (d < bd) { bd = d; best = q } } if (best) { this.ter.u.uP0.value = best.a; this.ter.u.uP1.value = best.b } else { this.ter.u.uP0.value = NO; this.ter.u.uP1.value = NO }
-    this.amb.copy(e.C.hor).multiplyScalar(.62 * e.cur.envI * (1 - .8 * this.inTunnel)).lerp(e.C.zen, .25); this.puffs.wind.set(1.1 + e.rainAmt * 2.4, 0, .5 + e.rainAmt); this.puffs.update(dt, c, this.amb, e.cur.sunI * (1 - .9 * this.inTunnel)); if (!draw) return; this.dirty = false; if (this.tier) { /* 停著不動時影子隔一格更新就好 */ const v = this.camS - this.sS; this.sS = this.camS; this.gl.shadowMap.needsUpdate = Math.abs(v) > .002 || !(this.sN = (this.sN + 1) % 2) } this.gl.info.reset(); this.gl.render(this.sc, c); this.stats.calls = this.gl.info.render.calls; this.stats.tris = this.gl.info.render.triangles
+    this.amb.copy(e.C.hor).multiplyScalar(.62 * e.cur.envI * (1 - .8 * this.inTunnel)).lerp(e.C.zen, .25); this.puffs.wind.set(1.1 + e.rainAmt * 2.4, 0, .5 + e.rainAmt); this.puffs.update(dt, c, this.amb, e.cur.sunI * (1 - .9 * this.inTunnel)); if (!draw) return; this.dirty = false; if (this.tier) { /* 停著不動時影子隔一格更新就好 */ const v = this.camS - this.sS; this.sS = this.camS; this.gl.shadowMap.needsUpdate ||= Math.abs(v) > .002 || !(this.sN = (this.sN + 1) % 2) } this.gl.info.reset(); this.gl.render(this.sc, c); this.stats.calls = this.gl.info.render.calls; this.stats.tris = this.gl.info.render.triangles
   }
   /** 地形高度，軌道附近改用道碴面 */
   ground(p: Path, s0: number) { const a = p.pos(s0, { x: 0, y: 0, z: 0 }), t = p.at(p.th, s0), hf = this.hf; return (x: number, z: number) => { const ds = (x - a.x) * Math.sin(t) - (z - a.z) * Math.cos(t), d = hf.trackDist(x, z); return lerp(p.at(p.y, s0 + ds) - .17, hf.height(x, z), ss(1.1, 3, d)) } }

@@ -6,22 +6,41 @@ const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chro
 const p = await b.newPage(); await p.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, hasTouch: true, isMobile: true, isLandscape: true }); let bad = 0
 const errs = new Set(); p.on('pageerror', e => errs.add('ERR ' + e.message + ' ' + String(e.stack).split('\n').slice(1, 4).join('<').replace(/https?:\S*\//g, '').slice(0, 260))); p.on('requestfailed', r => errs.add('REQ ' + r.url())); p.on('response', r => { if (r.status() >= 400 && !r.url().includes('favicon')) errs.add(r.status() + ' ' + r.url()) })
 /* 跳關、快轉以後遊戲改存到測試那一格；重開之前搬回正式那一格，才測得到「重開接著玩」 */ const open = async (q = '') => { await p.evaluate(() => { const k = 'mountain-rail-v1', t = localStorage.getItem(k + '-test'); if (t) { localStorage.setItem(k, t); localStorage.removeItem(k + '-test') } }).catch(() => 0); await p.goto(url + q); await p.waitForFunction(() => window.__game?.hotMs, { timeout: 90000 }) }, ev = f => p.evaluate(f), hold = async (q, ms = 1100) => { const [x, y] = await ev(`(()=>{const r=document.querySelector('${q}').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`), t = await p.touchscreen.touchStart(x, y); await wait(ms); await t.end() }, driving = () => p.waitForFunction(() => __game.g.st === 'drive' && !__game.g.going, { timeout: 12000 }).catch(() => { }), ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'BAD ', n, x); if (!c) bad++ }
+// 在乾淨頁面觸發正式存檔。讀取測試入口只用於等待載入，不經它修改玩家資料。
+async function setting(q, name, value, full = false) {
+  await q.tap('#title [data-a=set]')
+  await q.waitForSelector('#set input')
+  await q.evaluate((n, v) => {
+    const e = document.querySelector('#set input[data-v=' + n + ']')
+    e.value = String(v); e.dispatchEvent(new Event('input'))
+  }, name, value)
+  await q.keyboard.press('Escape')
+  await q.waitForFunction((n, v, full) => full ? document.getElementById('cap').textContent === '進度存不進去' :
+    (() => { try { return JSON.parse(localStorage.getItem('mountain-rail-v1'))?.set[n] === v / 100 } catch { return false } })(), {}, name, value, full)
+}
 if (mode === 'plain') await p.evaluateOnNewDocument(() => { delete window.Worker })
 if (mode !== 'kid' && mode !== 'portal' && mode !== 'measure') await open()
 if (mode === 'measure') {
   // 每次獨立載入正式建置，不沿用隔離狀態，也不將測試存檔搬回正式鍵。
   await p.setViewport({ width: 522, height: 320, deviceScaleFactor: 1, isMobile: true, hasTouch: true, isLandscape: true })
-  for (const op of ['auto','seen','position','go','job','run']) {
+  for (const op of ['auto','seen','position','earn','bags','go','job','run']) {
     await p.goto(url + '?uncap=1')
     await p.waitForFunction(() => window.__game?.ready, { timeout: 90000 })
-    const check = await p.evaluate(op => {
+    const check = await p.evaluate(async op => {
       const G = window.__game, { g, ui, w } = G, k = 'mountain-rail-v1', read = name => localStorage.getItem(name)
       const old = g.save.set.cam
       ui.onCam()
+      for (let i = 0; i < 120; i++) {
+        const saved = JSON.parse(read(k))
+        if (saved?.set.cam === g.save.set.cam && read(k) === read(k+'-b')) break
+        await new Promise(requestAnimationFrame)
+      }
       const before = [read(k),read(k+'-b')]
       const normal = JSON.parse(before[0]).set.cam !== old && before[0] === before[1]
       if (op === 'auto') { g.auto = true; g.auto = false }
       if (op === 'seen') g.save.seen = [...g.save.seen, 'x:bag']
+      if (op === 'earn') g.earn += 100
+      if (op === 'bags') g.bags[0]++
       if (op === 'position') g.sim.q[0] += 3
       if (op === 'go') G.go(8)
       if (op === 'job') G.job('market','morning',0)
@@ -318,9 +337,23 @@ if (mode === 'r5') { // Codex 第五輪：等待都有出口、教的和等的�
   await t('出錯的那一趟已經不要了：不影響後來選的', `${F};g.ui.screen('');const W=g.w,P=W.pace;let no;W.pace=a=>a===200?new Promise((_,r)=>{no=r}):P.call(W,a);g.st='result';g.start(__game.MISSIONS[1],0);await __W(700);W.pace=P;g.title();o.蒸汽收掉=!fog();no(new Error('舊的'));await __W(300);o.首頁好好的=!card()&&g.st==='title';g.st='result';g.start(__game.MISSIONS[0],0);o.後來選的開得起來=await __on()&&!card()`)
   await t('換場一直好不了：四十五秒後也有重來', `${F};const W=g.w,P=W.pace,SI=window.setInterval;window.setInterval=(f,m)=>SI(f,m/40);W.pace=a=>a===200?new Promise(()=>{}):P.call(W,a);g.st='result';g.start(__game.MISSIONS[1],0);await __W(900);o.先等=!card();await __W(1800);window.setInterval=SI;W.pace=P;o.有重來=card();o.不蓋著=!fog()`)
   /* 兩個分頁 */ const K = 'mountain-rail-v1', x = await b.createBrowserContext(), A = await x.newPage(), B = await x.newPage(), up = async q => { await q.setViewport({ width: 844, height: 390, deviceScaleFactor: 1, hasTouch: true, isMobile: true, isLandscape: true }); await q.bringToFront(); await q.goto(url); await q.waitForFunction(() => window.__game?.hotMs, { timeout: 60000 }) }, D = await import('../src/daily.ts'), k = D.dayKey()
-  await up(A); await A.evaluate(`(()=>{const g=__game.g;g.save.stars={m1:3,m2:2};g.save.cash=1000;g.gain(0)})()`); await up(B); await B.evaluate(`(()=>{const S=__game.g.save;S.cash-=300;S.up.loco=1;S.ck={m:'m3',i:4,t:0,cash:90,paid:90,sc:[96,94,90,1,100,1]};S.set.music=.2;S.today={k:'${k}',lv:3};S.days['${k}']=[0,2,0];__game.g.gain(0)})()`)
-  await A.bringToFront(); const j = q => q.evaluate(`JSON.parse(localStorage.getItem('${K}'))`), c0 = (await j(A)).cash; await A.evaluate(`(()=>{const S=__game.g.save;S.cash+=50;S.paint='red';S.today={k:'${k}',lv:2};S.days['${k}']=[3,0,0];__game.g.gain(0)})()`); let r = await j(A); ok('兩個分頁：花掉的不退、賺的都算、對方剛存的那一趟和設定還在', r.cash === c0 + 50 && r.up.loco === 1 && r.ck?.m === 'm3' && r.set.music === .2 && r.paint === 'red', JSON.stringify([c0, r.cash, r.ck?.m, r.set.music, r.paint])); ok('兩個分頁那天的班表不一樣：星星不會混到別班車', r.today.lv === 3 && r.days[k].join() === '0,2,0', JSON.stringify([r.today, r.days]))
-  await A.evaluate(`(()=>{const g=__game.g;g.auto=true;__game.go(0);__game.run(300,"g.st==='result'");__game.g.save.cash=0;g.gain(0)})()`); const r2 = await j(A); ok('跳關、機器人不寫進正式存檔，也沒有清存檔的入口', JSON.stringify(r2) === JSON.stringify(r) && await A.evaluate('__game.wipe===undefined')); await x.close()
+  const { upgrade } = await import('../src/save.ts')
+  const seed = upgrade({v:2, cash:1000, stars:{m1:3,m2:2}, up:{brake:1}, today:{k,lv:2}, days:{[k]:[3,0,0]}})
+  const init = (q, s) => q.evaluateOnNewDocument((key, value) => localStorage.setItem(key, JSON.stringify(value)), K, s)
+  const j = q => q.evaluate(key => JSON.parse(localStorage.getItem(key)), K)
+  await init(A, seed); await up(A)
+  await init(B, {...seed, ck:{m:'m3',i:4,t:0,cash:90,paid:90,sc:[96,94,90,1,100,1]}, set:{...seed.set,music:.2}, today:{k,lv:3}, days:{[k]:[0,2,0]}})
+  await up(B); await B.tap('#title [data-a=shop]'); await B.waitForSelector('#shop [data-a=buy]'); await B.tap('#shop [data-a=buy]')
+  await B.waitForFunction(key => JSON.parse(localStorage.getItem(key)).up.loco === 1, {}, K)
+  await A.bringToFront(); await setting(A,'sfx',30)
+  const r = await j(A)
+  ok('兩個分頁：整修花掉的不退、對方的續玩和設定都在', r.cash === 820 && r.up.loco === 1 && r.ck?.m === 'm3' && r.set.music === .2 && r.set.sfx === .3, JSON.stringify([r.cash,r.ck?.m,r.set]))
+  ok('兩個分頁那天的班表不一樣：星星不會混到別班車', r.today.lv === 3 && r.days[k].join() === '0,2,0', JSON.stringify([r.today, r.days]))
+  const C = await x.newPage(); await up(C)
+  const pair = () => C.evaluate(key => [localStorage.getItem(key),localStorage.getItem(key+'-b')], K)
+  const before = await pair()
+  await C.evaluate(() => { __game.go(0); __game.g.auto = true; __game.run(300,"g.st==='result'"); __game.g.gain(1) })
+  ok('跳關、機器人不寫進正式存檔，也沒有清存檔的入口', JSON.stringify(await pair()) === JSON.stringify(before) && await C.evaluate('__game.wipe===undefined')); await x.close()
   await open('?q=99'); ok('網址亂填畫質也開得起來', (await ev('__game.w.step')) === 5); await open('?q=abc'); ok('網址填文字也開得起來', (await ev('__game.w.step')) === 0)
 }
 if (mode === 'ten') { // 第 10 輪：出新版會不會出事。檔案壞掉、舊分頁、存不進去、返回鍵、聲音
@@ -334,12 +367,16 @@ if (mode === 'ten') { // 第 10 輪：出新版會不會出事。檔案壞掉、
   ])
   ok('兩張貼圖 404：照樣能玩，各重抓過一次', r1[0] && Object.values(r1[1]).every(n => n === 2) && Object.keys(r1[1]).length === 2, JSON.stringify(r1[1])); ok('貼圖全部 404：出現重新載入，按了就好', r2[0] && r2[1], r2.join()); ok('主程式檔不在（換版時的舊分頁）：出現重新載入', r3[0]); ok('背景運算檔不在：按了出發也會出現重新載入', r4[0])
   /* 山上的羊、鹿準備失敗：首頁已經好了才壞 */ { const q = await page(null, `(()=>{const W=window.Worker;window.Worker=class extends W{constructor(...a){super(...a);const h=this;this.addEventListener('message',e=>{if(e.data&&e.data.id%2===1&&e.data.r&&e.data.r.length===undefined&&window.__cut)e.stopImmediatePropagation()})}}})()`); await q.goto(url); await q.waitForFunction(() => window.__game, { timeout: 30000 }); const a = await q.evaluate(async () => { const g = __game.g; g.ok = [false, false]; g.broke(new Error('試')); g.save.stars = { m1: 3 }; g.title(); document.querySelector('[data-a=go]').click(); await new Promise(r => setTimeout(r, 900)); return [!!document.querySelector('#fl [aria-label=重新載入]'), !!g.leave] }); ok('關卡資料壞掉：不會卡在過場', a[0] && !a[1], a.join()); await q.end() }
-  /* 存檔 */ const q = await page(), E = f => q.evaluate(f); await q.goto(url); await q.ready(); const put = async s => { await E(`localStorage.removeItem('${K}-test'),localStorage.setItem('${K}',${JSON.stringify(JSON.stringify(s))})`) }
-  await E(`(()=>{const g=__game.g;Object.assign(g.save.stars,{m1:3,m2:2,m3:3,m4:2,s1:3});g.save.figs=['a1'];g.save.cash=900;g.gain(1)})()`); await put({ ...S, cash: 700, stars: { m1: 2, m2: 3 }, days: { '2026-12-26': [2, 0, 0] } }); await E('__game.g.gain(1)'); let r = await E(`JSON.parse(localStorage.getItem('${K}'))`); ok('舊分頁蓋回來：新分頁再存時兩邊併起來', r.stars.s1 === 3 && r.stars.m2 === 3 && r.cash >= 902 && r.days['2026-12-26']?.[0] === 2 && r.figs.length === 1, JSON.stringify([r.stars, r.cash]))
+  /* 存檔 */ const seed = {...S, up:{...S.up,rotor:0}, cash:901, stars:{m1:3,m2:2,m3:3,m4:2,s1:3},figs:['a1']}
+  const q = await page(null, "if (!localStorage.getItem('mountain-rail-v1')) localStorage.setItem('mountain-rail-v1',"+JSON.stringify(JSON.stringify(seed))+")"), E = f => q.evaluate(f); await q.goto(url); await q.ready(); const put = async s => { await E(`localStorage.removeItem('${K}-test'),localStorage.setItem('${K}',${JSON.stringify(JSON.stringify(s))})`) }
+  await put({ ...S, cash: 700, stars: { m1: 2, m2: 3 }, days: { '2026-12-26': [2, 0, 0] } }); await setting(q,'sfx',40); let r = await E(`JSON.parse(localStorage.getItem('${K}'))`); ok('舊分頁蓋回來：新分頁再存時兩邊併起來', r.stars.s1 === 3 && r.stars.m2 === 3 && r.cash === 901 && r.set.sfx === .4 && r.days['2026-12-26']?.[0] === 2 && r.figs.length === 1, JSON.stringify([r.stars, r.cash]))
   await put({ ...S, cash: 650, stars: { m1: 3, m2: 3 } }); await q.goto(url); await q.ready(); r = await E('JSON.parse(JSON.stringify(__game.g.save))'); ok('新分頁關掉後才被舊分頁蓋掉：重開從備份接回', r.stars.s1 === 3 && r.stars.m4 === 2 && r.cash >= 900, JSON.stringify([r.stars, r.cash]))
   await E(`localStorage.removeItem('${K}-test'),localStorage.setItem('${K}','{壞掉')`); await q.goto(url); await q.ready(); ok('存檔壞掉：從備份接回', (await E('__game.g.save.stars.s1')) === 3)
-  r = await E(`(async()=>{const P=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw new Error('滿了')};const g=__game.g;g.gain(1);g.gain(1);await new Promise(r=>setTimeout(r,200));const t=document.getElementById('cap').textContent;Storage.prototype.setItem=P;return t})()`); ok('存不進去：說一聲', r === '進度存不進去', r)
-  /* 返回鍵、音量 */ await q.tap('[data-a=set]'); await wait(400); r = await E(`(()=>{const g=__game.g;let out=0;const o=g.onExit;g.onExit=()=>{out++};const e=document.querySelector('#set input[data-v=music]');e.value=0;e.dispatchEvent(new Event('input'));g.back();g.onExit=o;return [out,!!document.getElementById('set'),JSON.parse(localStorage.getItem('${K}')).set.music,!!document.querySelector('#title [data-a=go]')]})()`); ok('設定頁按返回：回首頁、音量存好、不離開遊戲', r.join() === '0,false,0,true', r.join())
+  await E(() => { window.restoreWrite = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('滿了') } })
+  try { await setting(q,'sfx',20,true); ok('存不進去：說一聲', await E("document.getElementById('cap').textContent === '進度存不進去'")) }
+  finally { await E(() => { Storage.prototype.setItem = window.restoreWrite; delete window.restoreWrite }) }
+  await setting(q,'music',0)
+  ok('設定頁按返回：回首頁、音量存好、不離開遊戲', await E(() => !document.getElementById('set') && !!document.querySelector('#title [data-a=go]') && JSON.parse(localStorage.getItem('mountain-rail-v1')).set.music === 0))
   /* 聲音 */ await E('__game.g.save.set.music=0;__game.au.setVol("music",0);__game.au.setVol("sfx",0);__game.go(0)'); await q.touchscreen.tap(420, 200); await wait(2500); const lv = async n => { let m = -99; for (let i = 0; i < n; i++) { await wait(60); m = Math.max(m, await E('__game.au.level()')) } return m }; const drive = v => E(`__game.au.setVol('sfx',${v});__game.ui.inp.whistle=1;__game.ui.inp.reg=.5`); await drive(0); await wait(900); const z = await lv(12); await drive(.9); await wait(900); const y = await lv(12); await E('__game.ui.inp.whistle=0'); ok('音效關掉就沒有回音', z < -75 && y > -45, `關 ${z}、開 ${y}`)
   await E('__game.g.route()'); await wait(500); await q.tap('#route [data-a=zoom]'); await wait(700); ok('停著看地圖按放大鏡：聲音不會回來', (await E('__game.au.raw.state')) === 'suspended'); await q.tap('#route [data-a=go]'); await wait(700); ok('回去開車聲音才回來', (await E('__game.au.raw.state')) === 'running' && (await E('__game.g.st')) === 'drive'); await q.tap('#pause'); await wait(400); await E('__game.g.title()'); await wait(700); ok('從暫停回首頁，聲音也回來', (await E('__game.au.raw.state')) === 'running')
   const live = await E(`(async()=>{const a=__game.au;for(let i=0;i<30;i++)a.crash();const n=a.live;await new Promise(r=>setTimeout(r,4500));return [n,a.live]})()`); ok('短音效有上限，放完歸還', live[0] <= 56 && live[1] < 20, live.join()); await q.end()

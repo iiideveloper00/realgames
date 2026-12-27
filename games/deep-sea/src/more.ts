@@ -27,11 +27,12 @@ export class More {
     for (const b of Object.values(this.beasts)) { this.group.add(b.o); this.targets.push(b.t) } this.show([])
   }
   private add(id: SpeciesId, o: THREE.Object3D, ph: { value: number } | null, base: number, turn: number, beat: number, climb: number, r: number, far: number, floor: number, way: Beast['way']) { this.beasts[id] = { id, o, s: new Swimmer(o, ph, base, turn, beat, climb), t: { id, pos: o.position, r, on: false }, way, far, floor }; return this.beasts[id]! }
+  private active: Beast[] = []
   /** 這趟會出現哪些（其他完全不算） */
-  show(ids: SpeciesId[]) { for (const b of Object.values(this.beasts)) { b.t.on = ids.includes(b.id); b.o.visible = false } const ic = ids.includes('penguin'); this.peng.target.on = this.ice.target.on = ic; this.peng.mesh.visible = this.ice.mesh.visible = false; this.guide = null; this.guided = false }
+  show(ids: SpeciesId[]) { this.active.length = 0; for (const b of Object.values(this.beasts)) { b.t.on = ids.includes(b.id); if (b.t.on) this.active.push(b); b.o.visible = false } const ic = ids.includes('penguin'); this.peng.target.on = this.ice.target.on = ic; this.peng.mesh.visible = this.ice.mesh.visible = false; this.guide = null; this.guided = false }
   put(id: SpeciesId, p: V3) { const b = this.beasts[id]!; b.o.position.copy(p); b.s.spd = b.s.base }
   update(dt: number, x: Ctx) {
-    const w = this.w; for (const b of Object.values(this.beasts)) { if (!b.t.on) continue; const sp = b.way(x.t, w, x); b.s.go(dt, w, sp, b.floor); b.o.visible = b.o.position.distanceTo(x.cam) < b.far }
+    const w = this.w; for (const b of this.active) { if (!b.t.on) continue; const sp = b.way(x.t, w, x); b.s.go(dt, w, sp, b.floor); b.o.visible = b.o.position.distanceTo(x.cam) < b.far }
     if (this.peng.target.on) { // 企鵝很好奇：潛艇慢下來，整群會靠過來繞著看；衝太快就散開
       const P = this.peng, slow = x.subV.length() < 3.2, d = P.c.distanceTo(x.sub); this.curious = P.come ? 0 : clamp(this.curious + dt * (slow && d < 58 ? .22 : -.35)); P.path(P.t, w); w.negate().add(x.sub); w.x += Math.cos(x.t * .5) * 9; w.y += 1.5; w.z += Math.sin(x.t * .5) * 9; if (!P.come) P.shift.lerp(w.multiplyScalar(this.curious * this.curious * (3 - 2 * this.curious)), 1 - Math.exp(-dt * 1.2)); P.update(dt, x); this.ice.update(dt, x) } for (const u of this.ups) u(dt, x)
   }

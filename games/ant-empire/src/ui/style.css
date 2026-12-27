@@ -43,6 +43,7 @@ em{font-style:normal}
 .panel{position:absolute;inset:0;pointer-events:auto;display:grid;opacity:0;visibility:hidden;transition:opacity .16s,visibility .16s;z-index:5}.panel.on{opacity:1;visibility:visible;transition:opacity .35s,visibility .35s}.panel:not(.on),.panel:not(.on) *{pointer-events:none!important}
 .go{pointer-events:auto;min-height:56px;padding:0 34px;border-radius:27px;background:linear-gradient(#ffd98f,#e59c3c);color:#2b1705;font-size:19px;font-weight:700;letter-spacing:.12em;box-shadow:0 6px 24px rgba(0,0,0,.45),inset 0 1px 0 #fff3d4}.go:active{filter:brightness(1.15)}.lnk{min-height:56px;padding:0 20px;font-size:15px;opacity:.85;text-shadow:0 1px 4px #000}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 
+.title .go:active,.title .go.starting{filter:brightness(1.35)}
 body.queued::after{content:"";position:fixed;left:0;bottom:0;height:5px;width:100%;background:var(--amber);box-shadow:0 0 14px rgba(255,200,110,.8);transform-origin:0 50%;will-change:transform;animation:qb 5s cubic-bezier(.08,.62,.3,1) both;z-index:9}@keyframes qb{from{transform:scaleX(.02)}to{transform:scaleX(.96)}}body.queued .title .go{animation:pu 1.1s infinite}
 .sheet{grid-template-rows:auto 1fr;background:rgba(18,11,5,.93);padding:var(--t) var(--r) var(--b) var(--l);transition-duration:.25s}.sheet header{display:flex;align-items:center;gap:14px;min-height:56px}.sheet h3{font:600 22px "Noto Serif TC","PMingLiU",serif;letter-spacing:.12em}.sheet h3 small{font:500 13.5px "Noto Sans TC","Microsoft JhengHei",sans-serif;letter-spacing:0;opacity:.8;margin-left:12px}.bk{min-height:56px;padding:0 16px 0 4px;font-size:16px;color:var(--amber)}
 .body{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;min-height:0}.body::-webkit-scrollbar{display:none}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 26px;align-content:start;max-width:980px;width:100%;margin:0 auto}
@@ -116,7 +117,7 @@ body.queued::after{content:"";position:fixed;left:0;bottom:0;height:5px;width:10
 /* 看不見的東西不要一直動：瀏覽器每格都會為它重算樣式 */
 .gest:not(.on):not(.yay) *,.gest:not(.on) .ga::before,.trip:not(.on) u,.panel:not(.on) .go,.panel:not(.on) .lv::before,.panel:not(.on) .new::after,.panel:not(.on) .scene,.panel:not(.on) .slot svg{animation-play-state:paused!important}
 
-.assist{position:absolute;bottom:var(--b);left:max(45%,min(calc(50% - 30px),calc(100% - var(--r) - 242px)));width:60px;height:60px;visibility:hidden;background:#426890}
+.assist{position:absolute;bottom:var(--b);left:calc(50% - 30px);width:60px;height:60px;visibility:hidden;background:#426890}
 .assist.on{visibility:visible;animation:pu 1.4s infinite}
 .demo .assist{visibility:hidden}
 
@@ -138,3 +139,10 @@ button,.menu input{min-width:56px;min-height:56px}
 }
 
 .demo .acts .btn.glow{opacity:1!important;visibility:visible}
+
+.conflict{display:none}.conflicted .conflict{display:block;position:absolute;z-index:100;left:50%;transform:translateX(-50%);top:var(--t);padding:0 16px;background:#843d24;border-radius:28px;pointer-events:auto}
+@media(max-width:560px){
+ .colony{top:var(--t);gap:5px;font-size:14px}.colony span{gap:2px}.colony svg{width:18px;height:18px}
+ .goal{font-size:15px;gap:4px;padding:4px 7px}.goal b{gap:3px}.goal .pic{width:34px;height:26px}.goal svg{width:19px;height:19px}
+}
+@media(max-height:300px){.enter{width:56px;height:56px;bottom:calc(var(--b) + 172px)}}

@@ -33,12 +33,22 @@ export class Side {
   set(day: boolean) { this.clear(); this.on = day; for (const q of this.spots) { q.done = false; q.joy = 0 } if (day) { this.path(); this.rider() } if (this.way) this.way.visible = true; if (this.bike) { this.bike.on = false; this.bike.g.visible = false; this.bike.s = 0 } }
   clear() { for (const q of this.spots) this.drop(q); this.on = false; if (this.bike) this.bike.g.visible = false }
   private drop(q: Spot) { if (!q.on) return; q.on = false; for (const o of q.g) { this.w.sc.remove(o); o.traverse(m => { if ((m as THREE.SkinnedMesh).isSkinnedMesh) (m as THREE.SkinnedMesh).skeleton.dispose() }) } q.g = []; q.kids = []; q.cows = [] }
+  /** 首站附近會立即出現的骨架先建好、畫過，發車直接沿用。 */
+  prepareStart() {
+    const start = this.w.at(A, 128, 0), groups: THREE.Object3D[] = []
+    for (const q of this.spots) if (hy(q.c.x - start.x, q.c.z - start.z) < 155) {
+      if (!q.g.length) q.make(q)
+      for (const a of q.cows) a.update(0)
+      groups.push(...q.g)
+    }
+    return groups
+  }
   /** 暖車用：每種先給一份 */
   sample() { return [new Animal('buffalo', () => 0).g, still('egret')] }
   update(dt: number, whistle: number, s: number, onA: boolean, cheer: () => void) {
     if (!this.on) return; const L = this.w.train.loco.m.elements, x = L[12], z = L[14]; let one = true; this.n++
     for (const q of this.spots) {
-      const d = hy(q.c.x - x, q.c.z - z); if (!q.on) { if (d < 135 && one && has('buffalo')) { one = false; q.on = true; q.make(q); for (const o of q.g) { this.w.sc.add(o) } } continue } if (d > 170) { this.drop(q); continue }
+      const d = hy(q.c.x - x, q.c.z - z); if (!q.on) { if (d < 135 && one && has('buffalo')) { one = false; q.on = true; if (!q.g.length) q.make(q); for (const o of q.g) { this.w.sc.add(o) } } continue } if (d > 170) { this.drop(q); continue }
       if (whistle > .3 && d < 110 && !q.done && q.kids.length) { q.done = true; q.joy = 5; cheer() } q.joy = Math.max(0, q.joy - dt); /* 遠的隔幾格才動一次，省力氣 */ const nth = d > 75 ? 4 : d > 36 ? 2 : 1; if ((this.n + this.spots.indexOf(q)) % nth) continue; const dq = dt * nth
       for (const k of q.kids) { const g = k.p.g, e = Math.atan2(x - g.position.x, -(z - g.position.z)) - k.p.dir; k.p.dir += clamp(Math.atan2(Math.sin(e), Math.cos(e)), -3 * dq, 3 * dq); k.p.wantWave = d < 95 ? 1 : 0; const j = q.joy > 0 ? 1 : d < 45 ? .45 : 0; k.ph += dq * 7.5; g.position.y = damp(g.position.y, k.y + Math.max(0, Math.sin(k.ph)) * .2 * j, 18, dq); k.p.update(dq) } for (const a of q.cows) a.update(dq)
     }

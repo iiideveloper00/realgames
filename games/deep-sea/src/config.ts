@@ -72,6 +72,8 @@ export const MISSIONS: Mission[] = [
   { name: '鯨落', pic: 'fall', at: [-92, -246, -176], in: [-70, -140, -208, .62, -.2], sub: '220 m', ship: { x: -62, z: -196 }, hull: 1, reward: 460, after: 6, ch: ['拍 3 種', '電力 50%'] },
   { name: '福順號後艙', pic: 'stern', at: [108, -90, -52], in: [97, -34, -62, -.36, -.34], sub: '54 m', ship: { x: 92, z: -54 }, hull: 0, reward: 420, after: 7, ch: ['章魚送的那片', '5 分鐘內'] },
   { name: '巨影', pic: 'giant', at: [10, -414, -300], in: [14, -246, -394, .3, -.2], sub: '570 m', ship: { x: 0, z: -400 }, hull: 2, reward: 1200, after: 8, also: 2, ch: ['看過牠的眼睛', '沒吵醒鯨魚'] },
+  { name: '靜海回聲', pic: 'trench', at: [86, -305, -139], in: [0, -55, -180, .96, -.2], sub: '60–285 m', ship: { x: 0, z: -174 }, hull: 2, reward: 580, after: 9, ch: ['親自回應五站', '電力 40%'] },
+  { name: '潮汐密碼', pic: 'reef', at: [0, -208, -48], in: [0, -48, -192, 0], sub: '48 m', ship: { x: 0, z: -176 }, hull: 2, reward: 620, after: 10, ch: ['親自解六碼', '零失誤'] },
 ]
 export const DAILY = 99
 /** 有編號的任務（每日下潛不算） */

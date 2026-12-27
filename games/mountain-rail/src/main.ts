@@ -24,7 +24,7 @@ const hush = () => { ui.letGo(); /* 自己的暫停頁只在真的離開時跳�
 /* 放在入口網站裡：外層開選單、重看怎麼玩、手機直拿時會送暫停。整個停住但不跳出自己的暫停頁；外層說繼續就直接接著開。玩家自己按的暫停不受影響 */
 const transitions = new Set<Animation>()
 function freezeTransitions(animations: Animation[]) {
-  for (const a of animations) if ('transitionProperty' in a && a.playState === 'running') { transitions.add(a); a.pause() }
+  for (const a of animations) if (('transitionProperty' in a || a.id === 'rail-hand') && a.playState === 'running') { transitions.add(a); a.pause() }
 }
 // 背景載入可能在暫停後才開始淡出首頁。
 if (framed) document.addEventListener('transitionrun', e => {
@@ -38,4 +38,4 @@ if (framed) addEventListener('message', e => {
     clearTimeout(dog); au.suspend() }
   else if (ui.frozen) { ui.frozen = false; document.documentElement.classList.remove('portal-hold'); for (const a of transitions) if (a.playState === 'paused') a.play(); transitions.clear(); watch(); ui.thaw(); if (!document.hidden && g?.st !== 'pause') au.resume() }
 })
-/* 先讓首頁畫出來再載三維；分頁在背景時不會有下一格畫面，所以加保底計時 */ await new Promise<void>(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 150) }); const panels = ui.prime().catch(e => console.warn('介面預載', e)); const more = import('./app.ts'); more.catch(() => 0); /* 繪圖環境還沒備好就先不碰它，碰了整頁會停住 */ for (const t = performance.now(); ctx && fence && performance.now() - t < 1500 && ctx.clientWaitSync(fence, 0, 0) === ctx.TIMEOUT_EXPIRED;) await new Promise(r => setTimeout(r, 12)); try { const { boot } = await more; g = await boot(ui, au, s0, step, ctx, panels, w => { clearTimeout(dog); w.zoom = want === 'go' ? new DOMMatrix(getComputedStyle(pic).transform).a : 1; pic.style.animationPlayState = 'paused'; pic.style.opacity = '0'; pic.addEventListener('transitionend', e => { if (e.propertyName === 'opacity') pic.remove() }); return want }, oops) } catch (e) { console.warn('開機失敗', e); oops() }
+/* 先讓首頁畫出來再載三維；分頁在背景時不會有下一格畫面，所以加保底計時 */ await new Promise<void>(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 150) }); requestAnimationFrame(() => au.prime()); const panels = ui.prime().catch(e => console.warn('介面預載', e)); const more = import('./app.ts'); more.catch(() => 0); /* 繪圖環境還沒備好就先不碰它，碰了整頁會停住 */ for (const t = performance.now(); ctx && fence && performance.now() - t < 1500 && ctx.clientWaitSync(fence, 0, 0) === ctx.TIMEOUT_EXPIRED;) await new Promise(r => setTimeout(r, 12)); try { const { boot } = await more; g = await boot(ui, au, s0, step, ctx, panels, w => { clearTimeout(dog); w.zoom = want === 'go' ? new DOMMatrix(getComputedStyle(pic).transform).a : 1; pic.style.animationPlayState = 'paused'; pic.style.opacity = '0'; pic.addEventListener('transitionend', e => { if (e.propertyName === 'opacity') pic.remove() }); return want }, oops) } catch (e) { console.warn('開機失敗', e); oops() }

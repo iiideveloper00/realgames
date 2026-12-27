@@ -65,7 +65,7 @@ globalThis.location = { search: '?uncap=1', origin: 'https://game.example' }
 const { Env, Input, Winch, Matrix, hospital, camp, install, background, Game, Hud, Lesson, Reticle, WallHover, MISSIONS, OPS, Land, VALLEY, Quaternion, V, rng, Pace, daily, db, Tape } = await import('../.tmp/u/rescue.mjs')
 const noop = () => {}, data = new Map()
 Object.defineProperty(globalThis, 'localStorage', {value: {
-  getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k)
+  get length(){return data.size},key:i=>[...data.keys()][i],getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k)
 }})
 db.sandbox() // 一般案例共用記憶體測試鍵，分頁與入口測試各自載入新模組。
 test('五個正式入口分別第一次讀取；排隊中的正式存檔、跳關、搬位置、清除均隔離',async()=>{
@@ -82,6 +82,9 @@ test('五個正式入口分別第一次讀取；排隊中的正式存檔、跳�
     let pending
     await navigator.locks.request('heli-rescue-v1',()=>{pending=d.store();assert.ok(W[name])})
     assert.equal(await pending,false)
+    const restored=(await import('../.tmp/u/rescue.mjs?restore='+name)).db
+    restored.load();assert.equal(restored.save.money,272)
+    const after=[...data]
     d.storeSky('night');assert.ok(await d.store())
     assert.equal(JSON.parse(data.get('heli-rescue-test')).money,272,name)
     if(name==='__game'){
@@ -96,7 +99,7 @@ test('五個正式入口分別第一次讀取；排隊中的正式存檔、跳�
       W.__game.place(api.V(10,30,70),.2);assert.equal(g.fl.pos.z,70)
     }
     d.wipe();W.__store();assert.equal(W.__save.money,0)
-    for(const [k,v] of original)assert.equal(data.get(k),v)
+    for(const [k,v] of [...original,...after])assert.equal(data.get(k),v)
     assert.equal(JSON.parse(data.get('heli-rescue-test')).money,0)
   }
   data.clear()
@@ -183,6 +186,7 @@ test('瞄準儀隱藏時不接受零寬，重新顯示與旋轉依實際寬度�
   for(const width of [92,120,132]){root.offsetWidth=width;assert.ok(ret.size());assert.equal(ret.U,width/300)}
   assert.equal(ret.avoid(411,120,62,500,56,300,false),294);assert.equal(ret.avoid(411,230,62,500,56,300,false),411)
   ret.box={left:14,right:86,top:10,bottom:82}
+  assert.equal(ret.avoid(178,120,44,222,10,150,true),178);assert.equal(ret.markY,120)
   for(const width of [288,320,358]){
     const x=ret.avoid(62,65,70,width-134,10,120,true)
     assert.ok(x-30>=86 && x+30<=width-134 && ret.markY+30<=70)
@@ -269,10 +273,10 @@ test('自由巡邏翻船事件，投筏落空與自動命中均不寫學會',()=
     g.onRaft({pos:g.goalNow.clone()},mine);assert.ok(success());assert.equal(les.knows('act'),mine)
   }
 })
-test('模擬安全區內的十四顆圖釘及返回鍵，縮放後不互壓',()=>{
-  for(const [width,height] of [[870,350],[580,300],[480,260],[330,230]]) {
+test('模擬安全區內的十五顆圖釘及返回鍵，縮放後不互壓',()=>{
+  for(const [width,height,count=15] of [[870,350],[580,300],[480,260],[360,230],[330,230,14]]) {
     let compact=false
-    const pins=Array.from({length:14},(_,i)=>({dataset:{u:(i%4+1)/6,v:(i%5+1)/7},style:{},offsetWidth:i===1?72:56}))
+    const pins=Array.from({length:count},(_,i)=>({dataset:{u:(i%4+1)/6,v:(i%5+1)/7},style:{},offsetWidth:i===1?72:56}))
     const menu={querySelectorAll:()=>pins,querySelector:()=>({getBoundingClientRect:()=>({width,height})}),classList:{add:()=>compact=true,remove:noop}}
     Hud.prototype.spread.call({menu})
     const boxes=[{x:28,y:28,r:28}]
@@ -329,6 +333,10 @@ test('M12 舊檔完成 M11 後解鎖，保留原來的每日優先順序',()=>{
   db.save.done.m11={stars:2,best:233}
   assert.equal(daily.nextFlight(MISSIONS).id,'m12')
   assert.equal(db.save.money,776);assert.equal(db.save.done.m8.stars,2)
+  db.save.done.m12={stars:2,best:244};delete db.save.daily[today]
+  assert.equal(daily.nextFlight(MISSIONS).id,'m13')
+  db.save.done.m13={stars:2,best:18}
+  assert.equal(daily.nextFlight(MISSIONS).kind,'daily')
 })
 test('M12 兩次實際 retry / load_ 保留檢查點，完整結算重載後只領一次',async()=>{
   const api=await import('../.tmp/u/rescue.mjs?reward')
@@ -449,7 +457,7 @@ test('停格切座艙立即對位，靜止不重傳海面與光暈',()=>{
   setup();const {g}=flightScene();g.mode='play';g.op='map'
   let ocean=0,fx=0;g.ocean.update=()=>ocean++;g.fx.update=()=>fx++
   g.sim(.02);g.sim(.02);g.setView('cockpit');g.sim(.02);g.sim(.02)
-  assert.equal(g.cam.fov,1.12);assert.equal(g.time,0);assert.deepEqual([ocean,fx],[2,2])
+  assert.equal(g.heli.panel.last.alt,g.fl.pos.y);assert.equal(g.heli.panel.last.fuel,g.fuel/g.fuelMax);assert.equal(g.cam.fov,1.12);assert.equal(g.time,0);assert.deepEqual([ocean,fx],[2,2])
 })
 function checkWords(lines){for(const s of lines)assert.ok([...s].length<=8,s)}
 test('顯示的無線電短句、提示和結算來信每句最多八個字',()=>{
@@ -497,21 +505,23 @@ test('兩分頁同時結算，第二頁必須在鎖內再讀並拒寫', async()=
       writes=tabs.map(d=>d.store())
       await new Promise(resolve=>setImmediate(resolve))
       assert.equal(data.get(key),initial,'持鎖期間兩頁都不能寫入')
+      assert.equal([...data.keys()].filter(k=>k.startsWith('heli-rescue-pending')).length,2)
+      assert.ok(tabs.every(t=>!t.clash))
     })
     assert.deepEqual(await Promise.all(writes),[true,false]);assert.ok(tabs[1].clash)
-    assert.equal(JSON.parse(data.get(key)).money,401);assert.equal(data.get(key+'b'),data.get(key))
+    tabs[0].save.money=403;assert.ok(await tabs[0].store());assert.equal(JSON.parse(data.get(key)).money,403);assert.equal(data.get(key+'b'),data.get(key))
   }finally{data.clear();for(const [k,v] of saved)data.set(k,v)}
 })
 
 // CPU scene. Replace rendering and Havok contacts only. Let Game.sim drive the same
 // controls, Flight.step, Winch.step/post, collision checks and mission code as the app.
 // 直接把模型的輪胎端點投到 92 × 8.6 的橋面，不讀 Game.padAt 或 overPad。
-function bridgeContact(p,b,a){
-  for(const [x,z,r,w] of [[1.36,-1.4,.245,.095],[.13,3.85,.17,.065]])
-    for(const side of [-1,1])for(const edge of [-1,1]){
-      const u=side*x, v=z+edge*r
-      if(Math.abs(p.z-b.z+v*Math.cos(a)-u*Math.sin(a))+w>4.3 ||
-         Math.abs(p.x-b.x+v*Math.sin(a)+u*Math.cos(a))+w>46)return false
+function bridgeContact(p,b,q){
+  for(const [x,y,z,r,w] of [[1.36,-1.62,-1.4,.245,.095],[.13,-1.70,3.85,.17,.065]])
+    for(const side of [-1,1])for(let j=0;j<64;j++){
+      const a=j*Math.PI/32, edge=V(side*x,y+r*Math.sin(a),z+r*Math.cos(a))
+      edge.rotateByQuaternionToRef(q,edge)
+      if(Math.abs(p.z-b.z+edge.z)+w>4.3 || Math.abs(p.x-b.x+edge.x)+w>46)return false
     }
   return true
 }
@@ -538,7 +548,7 @@ function flightScene(api={Input,Winch,Game,Lesson,Matrix,Quaternion,V,db,Land,VA
       Object.keys(elements).find(k=>k.startsWith('b-')&&elements[k].classList.contains('tch'))?.slice(2)??null
     screen.b=Math.atan2(parseFloat(tm.style['--tx']),-parseFloat(tm.style['--ty']))
   }
-  const hud={les,goal:noop,play:()=>les.reset(),primeMap:noop,sky:noop,tick:noop,wall:noop,action:noop,fade:noop,leave:noop,
+  const hud={les,goal:noop,play:()=>les.reset(),primeMap:noop,sky:noop,tick:noop,wall:noop,action:a=>{if(a)les.kind=a.icon},fade:noop,leave:noop,
     toggles:noop,pause:noop,openMap:noop,cancelHolds:Hud.prototype.cancelHolds,offs:new Map(),
     update:(dt,g)=>les.update(dt,g),radio:(_,s)=>screen.words.push(s),hint:s=>screen.words.push(s),
     pop:(...s)=>screen.words.push(...s),result:(_,r)=>{screen.result=r;if(r.why)screen.words.push(r.why)}}
@@ -552,7 +562,7 @@ function flightScene(api={Input,Winch,Game,Lesson,Matrix,Quaternion,V,db,Land,VA
       fl.integrate(dt);root.rotationQuaternion.copyFrom(fl.q)
       root.position.addInPlace(fl.vel.scale(dt))
       const pad=g.pads.find(q=>q.name==='紅橋'
-        ? q.r>0 && bridgeContact(root.position,g.valley.bridgeAt,fl.heading)
+        ? q.r>0 && Math.abs(root.position.x-q.p.x)<46 && Math.abs(root.position.z-q.p.z)<4.3
         : Math.hypot(root.position.x-q.p.x,root.position.z-q.p.z)<q.r && root.position.y>q.p.y-1)
       if(pad&&root.position.y<pad.p.y+1.96){
         root.position.y=pad.p.y+1.96;fl.vel.y=Math.max(0,fl.vel.y)
@@ -567,10 +577,10 @@ function flightScene(api={Input,Winch,Game,Lesson,Matrix,Quaternion,V,db,Land,VA
       }
     }
   }
-  g.scene={human,materials:[],getPhysicsEngine:()=>pe}
+  g.scene={human,render:noop,materials:[],getPhysicsEngine:()=>pe}
   g.body={setLinearVelocity:v=>fl.vel.copyFrom(v),setAngularVelocity:v=>fl.om.copyFrom(v),
     getLinearVelocityToRef:v=>v.copyFrom(fl.vel),getAngularVelocityToRef:v=>v.copyFrom(fl.om)}
-  g.heli={root,setInside:noop,ghost:noop,near:noop,update:noop,rpm:1}
+  g.heli={root,panel:{show(x){this.last=x}},setInside:noop,ghost:noop,near:noop,update:noop,rpm:1}
   g.cam=Object.assign(node(),{fov:.95,getDirectionToRef(v,r){return v.rotateByQuaternionToRef(this.rotationQuaternion,r)}})
   g.cam.globalPosition=g.cam.position
   const w=g.winch=new Winch(g.scene)
@@ -602,7 +612,7 @@ function flightScene(api={Input,Winch,Game,Lesson,Matrix,Quaternion,V,db,Land,VA
 
 function element(id){
   const classes=new Set(),handlers={}
-  return {id,style:{setProperty(k,v){this[k]=v}},dataset:{},insertAdjacentHTML:noop,insertBefore:noop,
+  return {id,setAttribute:noop,style:{setProperty(k,v){this[k]=v}},dataset:{},insertAdjacentHTML:noop,insertBefore:noop,
     addEventListener:(n,f)=>handlers[n]=f,emit:(type,extra={})=>handlers[type]({pointerId:1,stopPropagation:noop,type,...extra}),
     setPointerCapture:noop,cloneNode:()=>element(),querySelector:()=>element(),getContext:()=>({canvas:{setAttribute:noop}}),
     classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle:(k,on)=>on?classes.add(k):classes.delete(k)}}
@@ -668,14 +678,17 @@ test('M12 校舍救兩人後，放索和移動均重計，閒置預警後才交�
   for(const k of ['rfwd','lyaw','lower','raise'])les.learn(k)
   for(const v of g.victims.slice(0,2)){v.state='aboard';g.take(v.name)}
   const third=g.victims[2]
-  delete db.save.tips.op_lyaw;g.time=91;g.advance();assert.ok(!screen.words.includes('巡護艇倒數5秒'));les.learn('lyaw')
+  delete db.save.tips.op_lyaw;g.time=91;g.advance();assert.equal(g.handoffSeconds,0);les.learn('lyaw')
   g.time+=91;g.winch.out=true;g.advance();assert.equal(third.state,'wait')
   g.time+=91;g.winch.out=false;g.hand.fwd=.7;g.advance();assert.equal(third.state,'wait')
   g.hand.fwd=0;g.time+=85;g.advance();assert.equal(third.state,'wait');assert.equal(g.handoffSeconds,5)
   assert.equal(g.groups[0].n(),1);g.input.look.dx=10;g.time+=5;g.advance()
   assert.equal(g.handoffSeconds,0);assert.equal(third.state,'wait');g.input.look.dx=0
+  const hud=Object.assign(Object.create(Hud.prototype),{q:{handoff:element()},c:{}})
+  const show=seconds=>{hud.handoff(seconds);assert.equal(hud.q.handoff.innerHTML,seconds?'巡護艇倒數'+seconds+'秒':'')}
+  show(5);show(g.handoffSeconds)
   g.time+=84
-  for(let i=5;i>0;i--){g.time++;g.advance();assert.equal(g.handoffSeconds,i)}
+  for(let i=5;i>0;i--){g.time++;g.advance();assert.equal(g.handoffSeconds,i);show(g.handoffSeconds)}
   g.time++;g.advance();assert.equal(third.state,'lost');assert.equal(g.snapS.aboard,2)
   assert.ok(screen.words.includes('巡護艇接手'));g.time+=3;g.advance()
   assert.ok(screen.words.includes('岩壁兩人'));checkWords(screen.words)
@@ -687,8 +700,16 @@ test('M12 橋外不下降、停妥才接人、提前離地恢復目標、再落�
   const pad=g.pads.find(p=>p.name==='紅橋')
   for(const a of [0,Math.PI/4,Math.PI/2,Math.PI])for(const z of [-2,-1,0,1,2]){
     g.place(B.add(V(0,2,z)),a)
-    assert.equal(g.overPad(pad),bridgeContact(g.fl.pos,B,a),[a,z].join())
+    assert.equal(g.overPad(pad),bridgeContact(g.fl.pos,B,g.fl.q),[a,z].join())
   }
+  for(const [pitch,roll,z] of [[-.05,0,.18],[.04,.12,.3],[.12,-.18,-.8]]){
+    g.place(B.add(V(0,2,z)),0)
+    g.fl.q.copyFrom(Quaternion.RotationYawPitchRoll(0,pitch,roll));g.fl.axes()
+    assert.equal(g.overPad(pad),bridgeContact(g.fl.pos,B,g.fl.q))
+    if(pitch===-.05)assert.ok(!g.overPad(pad))
+  }
+  g.place(B.add(V(0,2,.3)),0);g.sim(1/30)
+  assert.equal(g.op,'lyaw');assert.ok(!g.landed)
   les.learn('lup');les.learn('ldown');g.place(B.add(V(0,9,6)),Math.PI/2)
   for(let i=0;i<60;i++)g.sim(1/30)
   assert.equal(g.padAt,null);assert.equal(g.fl.sink,0);assert.equal(g.op,'rdir')
@@ -707,7 +728,9 @@ test('營地正常降落會直接結束，不觸發接手',()=>{
   setup();const {g,les}=flightScene();g.mode='play';les.learn('ldown')
   const mission=camp(g,'回來');const on=mission.next().value
   g.place(g.valley.camp.add(V(0,2.04,0)),0);g.sim(1/30)
-  assert.ok(on());const wait=mission.next().value;g.time+=2;assert.ok(wait())
+  assert.ok(on());const wait=mission.next().value;g.time+=1.5;g.landed=false;assert.ok(wait());assert.equal(g.goalText,'回家')
+  const retry=mission.next().value;g.time+=2;assert.ok(!retry());g.landed=true;assert.ok(retry())
+  const stay=mission.next().value;g.time+=1;assert.ok(!stay());g.time+=.7;assert.ok(stay())
   assert.ok(mission.next().done);assert.equal(g.homing,0)
 })
 test('營地返航逾時先提示再接手，確實落在營地，不把協助記成學會',()=>{
@@ -799,12 +822,17 @@ test('雙人吊一人可放、滿載不能放，暫停或開圖中放手不變�
         assert.equal(input.winch,0);assert.equal(input.auto,0)
       }
     }
+    down.emit('pointerdown');assert.equal(input.winch,1)
+    g.raftDrop(true);assert.equal(input.winch,0)
+    const up=hud.q['b-raise'];up.emit('pointerdown',{pointerId:3})
+    down.emit('pointerup');assert.equal(input.winch,-1);assert.equal(input.auto,0)
+    up.emit('pointercancel',{pointerId:3});g.raftDrop(false)
     g.winch.riders.push({});down.emit('pointerdown');assert.equal(input.winch,0)
     db.save.up.winch=0
   }finally{globalThis.window=previous}
 })
 test('288×200 海圖安排捲動欄位，另由瀏覽器檢查命中',()=>{
-  const pins=Array.from({length:14},()=>({offsetWidth:56,dataset:{u:.5,v:.5},style:{}}))
+  const pins=Array.from({length:15},()=>({offsetWidth:56,dataset:{u:.5,v:.5},style:{}}))
   const menu=element();menu.querySelectorAll=()=>pins
   menu.querySelector=()=>({getBoundingClientRect:()=>({width:288,height:200})})
   Hud.prototype.spread.call({menu})
@@ -812,17 +840,30 @@ test('288×200 海圖安排捲動欄位，另由瀏覽器檢查命中',()=>{
   for(const pin of pins)assert.ok(parseFloat(pin.style.left)+28<=288-64)
 })
 
+function realButtons(g){
+  const root=element(),previous=globalThis.window,style=globalThis.getComputedStyle,clash=db.onSave.clash,lost=db.onSave.lost
+  let nodes=[]
+  root.insertAdjacentHTML=(_,s)=>nodes=[...s.matchAll(/ id="([^"]+)"/g)].map(m=>element(m[1]))
+  root.querySelectorAll=()=>nodes
+  globalThis.getComputedStyle=()=>({});globalThis.window={addEventListener:noop}
+  try{
+    const hud=new Hud(root,g.input,g.snd);hud.g=g;return hud.q
+  }finally{globalThis.window=previous;globalThis.getComputedStyle=style;Object.assign(db.onSave,{clash,lost})}
+}
 test('翻船進場前已放索，全員失溫後不必投空筏',()=>{
   setup();db.save.assist=2
   const {g}=flightScene();g.mode='play'
   g.boat=()=>({pos:V(),root:{rotationQuaternion:Quaternion.Identity()},toWorld:(p,o)=>o.copyFrom(p)})
   const step=OPS.capsize.run(g,rng(123)), approach=step.next().value
-  g.winch.out=true;g.fl.pos.copyFrom(g.goalNow);assert.ok(approach())
+  g.place(g.goalNow.add(V(0,26,0)),0);g.winch.setOut(true,g.fl.pos);g.winch.L=5;assert.ok(approach())
   const drop=step.next().value
   g.time+=600;g.tick(.02);assert.ok(drop())
   const finished=step.next().value
   assert.equal(g.action,null);assert.ok(g.winchNeed);assert.ok(!finished())
-  g.winch.out=false;assert.ok(finished());assert.ok(step.next().done)
+  const up=realButtons(g)['b-raise']
+  up.emit('pointerdown');assert.equal(g.input.winch,-1);g.sim(1/30);assert.equal(g.reel,-1)
+  for(let i=0;i<300&&g.winch.out;i++)g.sim(1/30)
+  up.emit('pointerup');assert.ok(!g.winch.out);assert.ok(finished());assert.ok(step.next().done)
 })
 
 const key='heli-rescue-v1'
@@ -866,3 +907,127 @@ test('空間不足時警告，先前進度仍在，恢復可寫後解除警告',
   finally{localStorage.setItem=orig}
   assert.ok(await d.store());assert.deepEqual(notice,[true,false]);assert.equal((await fresh()).save.money,420)
 }))
+
+test('復原新版已消費快照，不合併 v2 舊餘額與續飛',()=>isolatedSave(async(_,fresh)=>{
+  data.set(key,JSON.stringify({v:2,money:1000,resume:{key:'old'}}))
+  const d=await fresh();let write
+  await navigator.locks.request(key,async()=>{
+    d.save.money=700;d.save.up.fuel=1;d.save.resume=null;write=d.store()
+    const r=await fresh();assert.equal(r.save.money,700);assert.equal(r.save.resume,null)
+  })
+  await write
+}))
+test('第一次遷移等鎖時 v3 蓋掉兩鍵，重開仍取回最新進度',()=>isolatedSave(async(_,fresh)=>{
+  data.set(key,'{"v":3,"money":1}')
+  const d=await fresh();let write
+  await navigator.locks.request(key,async()=>{
+    d.save.money=812;write=d.store()
+    for(const k of [key,key+'b'])data.set(k,'{"v":3,"money":2}')
+    assert.equal((await fresh()).save.money,812)
+  })
+  assert.equal(await write,false);assert.equal(JSON.parse(data.get(key)).money,2)
+}))
+test('首頁切到背景無變更，不產生新版本或阻擋另一頁',()=>isolatedSave(async(d,fresh)=>{
+  assert.ok(await d.store());const t=await fresh(), before=[...data]
+  assert.ok(await d.store());assert.deepEqual([...data],before)
+  t.save.money=32;assert.ok(await t.store())
+}))
+test('較舊的成功寫入不能關掉新失敗提示',()=>isolatedSave(async(d,fresh)=>{
+  const set=localStorage.setItem,notice=[];d.onSave.lost=x=>notice.push(x)
+  let write
+  await navigator.locks.request(key,async()=>{
+    d.save.money=5;write=d.store()
+    localStorage.setItem=()=>{throw Error('quota')}
+    try{d.save.money=6;assert.equal(await d.store(),false)}finally{localStorage.setItem=set}
+  })
+  await write;assert.equal((await fresh()).save.money,5);assert.equal(notice.at(-1),true)
+  assert.ok(await d.store());assert.equal(notice.at(-1),false)
+}))
+
+test('等鎖的兩頁遇到另一版復原紀錄，即使候選都還在也不能覆寫',()=>isolatedSave(async(d,fresh)=>{
+  const b=await fresh(),winner=JSON.stringify({rev:1,id:'winner',save:{v:3,money:803}})
+  let writes
+  await navigator.locks.request(key,async()=>{
+    d.save.money=101;b.save.money=202;writes=Promise.all([d.store(),b.store()])
+    assert.equal([...data.keys()].filter(k=>k.startsWith('heli-rescue-pending-')).length,2)
+    data.set('heli-rescue-recovery',winner)
+  })
+  assert.deepEqual(await writes,[false,false]);assert.ok(d.clash&&b.clash)
+  assert.equal(data.get('heli-rescue-recovery'),winner);assert.equal((await fresh()).save.money,803)
+}))
+test('音量選單外層暫停 20 秒後，還有原來的 3 秒才繼續',t=>{
+  const old=globalThis.window,timers=new Set()
+  let now=100
+  t.mock.method(performance,'now',()=>now)
+  t.mock.method(globalThis,'clearTimeout',id=>timers.delete(id))
+  globalThis.window={setTimeout:(fn,ms)=>{timers.add(ms);return ms}}
+  try{
+    const hud=Object.assign(Object.create(Hud.prototype),{idleLeft:5000,idleEnd:noop})
+    hud.volumeHold(false);assert.deepEqual([...timers],[5000])
+    now+=2000;hud.volumeHold(true);assert.equal(timers.size,0)
+    now+=20000;hud.volumeHold(false);assert.deepEqual([...timers],[3000])
+  }finally{globalThis.window=old}
+})
+test('首頁開始同步只回饋並排一格，保留試飛物件，不重建場景',async t=>{
+  setup();const {g}=flightScene(),calls=[],m=MISSIONS[0]
+  const b={classList:{contains:()=>false},dataset:{a:'go'}},root={dataset:{}}
+  const hud=Object.assign(Object.create(Hud.prototype),{
+    root,menu:{querySelectorAll:()=>[b],classList:{add:n=>calls.push(n)}},
+    snd:{start:()=>calls.push('audio'),click:()=>calls.push('click')},launch:()=>calls.push('launch'),
+    full:()=>calls.push('full'),leave:noop,fade:noop,sky:noop,today:()=>null,open(_,html,on){this.acts=on;this.bind()}
+  })
+  let paint,start
+  Object.assign(g,{hud,mode:'title',mission:m,prepared:m,ride:true,next:()=>m,flown:()=>calls.push('store'),
+    play:()=>assert.fail('重建場景'),fly:m=>{start=Game.prototype.fly.call(g,m)}})
+  hud.title(g)
+  t.mock.method(globalThis,'requestAnimationFrame',f=>{calls.push('frame');paint=f})
+  const touch={pointerType:'touch',pointerId:1,clientX:100,clientY:90}
+  b.onpointerdown(touch);b.onpointerup(touch)
+  const sync=['audio','click','depart','frame','full']
+  assert.equal(root.inert,true);assert.deepEqual(calls,sync)
+  assert.equal(g.mode,'title');paint();await start
+  assert.deepEqual(calls,[...sync,'launch','store']);assert.equal(g.mode,'play')
+  t.diagnostic('同步回饋 1 次，排程 1 次，讀寫存檔、建場、初始化教學 0 次')
+})
+test('M13 燈號定位，慢 1.2 秒、命中率 60% 十趟，存檔重開及結算',async t=>{
+  // 五次裡有兩次點偏，十種排列各跑一次。
+  const times=[],patterns=Array.from({length:32},(_,i)=>i.toString(2).padStart(5,'0')).filter(s=>s.split('1').length===4)
+  assert.equal(patterns.length,10)
+  for(const pattern of patterns){
+    setup();delete db.save.signals
+    db.save.done.m12={stars:2,best:200}
+    const dailyPoint={key:'2026-12-26',n:1,s:{},valley:true}
+    db.save.resume=dailyPoint
+    let {g,screen}=flightScene(),wait=0,attempts=0,reloaded=false
+    await g.play(MISSIONS[12]);let button=realButtons(g)['b-act']
+    button.emit('pointerdown');assert.ok(!db.save.tips.op_lamp)
+    for(let i=0;i<30*100&&!screen.result;i++){
+      g.sim(1/30)
+      if(i===30)assert.equal(screen.hand,'act')
+      if(screen.hand==='act' && ++wait>=36){
+        wait=0
+        if(pattern[attempts++%5]==='1')button.emit('pointerdown')
+      }else if(screen.hand!=='act')wait=0
+      if(g.aboard===2&&!reloaded){
+        reloaded=true;const saved=db.upgrade(JSON.parse(data.get('heli-rescue-test')))
+        assert.equal(saved.signals.n,2);assert.deepEqual(saved.resume,dailyPoint)
+        Object.assign(db.save,saved);({g,screen}=flightScene())
+        assert.equal(g.next().id,'m13');await g.play(g.next());button=realButtons(g)['b-act']
+        assert.equal(g.aboard,2);assert.ok(g.elapsed>=saved.signals.t)
+      }
+    }
+    assert.ok(screen.result?.ok);assert.equal(g.aboard,4);assert.ok(reloaded)
+    const saved=JSON.parse(data.get('heli-rescue-test'))
+    assert.ok(saved.done.m13.stars);assert.ok(saved.tips.op_lamp);assert.equal(saved.signals,undefined)
+    assert.deepEqual(saved.resume,dailyPoint);times.push(Math.round(screen.result.t))
+  }
+  t.diagnostic('燈號定位 10/10，遊戲秒數 '+times.join(', '))
+})
+test('M13 逾時可放行，無人按燈不記成學會',async()=>{
+  setup();delete db.save.signals
+  const {g}=flightScene();await g.play(MISSIONS[12])
+  for(let i=0;i<600;i++)g.sim(.05)
+  assert.equal(g.aboard,0)
+  for(let i=0;i<1700&&!g.aboard;i++)g.sim(.05)
+  assert.equal(g.aboard,1);assert.ok(!db.save.tips.op_lamp);assert.ok(g.hud.les.assisted>0)
+})

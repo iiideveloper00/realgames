@@ -1,4 +1,4 @@
-// 三章任務（草地四個、廚房三個、陽台花盆五個）。每一步：目標（一張圖＋一個數字）、標記、手勢示範、完成條件。每日遠征也用同一種格式。
+// 三章任務（草地四個、廚房三個、陽台花盆六個）。每一步：目標（一張圖＋一個數字）、標記、手勢示範、完成條件。每日遠征也用同一種格式。
 import { V, hyp } from '../core/math'
 import { I, pic, dots } from '../ui/icons'
 import { wet, bank, water } from '../world/sdf'
@@ -129,13 +129,13 @@ export const raftStep = (): Step => ({
 export const ladyStep = (waves: number): Step => ({
   show: (g) => {
     const p = g.pot, l = p.ladies
-    if (p.retryWave) return [I.heave + I.to + pic('lady') + '×1', p.soon ? I.clock + p.soon : '', true]
+    if (p.retryWave) return [I.heave + (g.coach.passed('beat') ? '' : '×2') + I.to + pic('lady') + '×1', p.soon ? I.clock + p.soon : '', true]
     const progress = Math.min(waves, p.wave) + '／' + waves + ' 波'
     return [pic('lady') + (l.out ? I.ok : '×1'), (p.soon ? I.clock + p.soon + '　' : '') + progress, l.list.some(x => x.st === 'eat')]
   },
   at: (g) => g.pot.dance ? g.pot.ladies.first()!.b.c : pads[g.pot.raidPad].c,
   rest: (g) => !g.pot.dance && g.herd.under(P(g), -8) === g.pot.raidPad,
-  /* 至少要自己踩翻一隻：牠們吃飽自己走掉的不算，再來一隻 */ done: (g) => { if (g.pot.left) return false; if (g.pot.ladies.out) return true; if (!g.herd.alive) g.herd.put(1, 5); g.pot.raid(1, [1], 2); g.pot.wave = waves; g.pot.retryWave = true; return false } })
+  /* 至少要自己踩翻一隻：牠們吃飽自己走掉的不算，再來一隻 */ done: (g) => { if (g.pot.left) return false; if (g.pot.ladies.out && g.coach.passed('beat')) return true; if (!g.herd.alive) g.herd.put(1, 5); g.pot.raid(1, [1], 2); g.pot.wave = waves; g.pot.retryWave = true; return false } })
 const readyHoney = (g: Game) => g.herd.near(P(g), Infinity, x => x.milk >= 1 && x.pad >= 0 && x.fear <= 0)
 export const milk = (n: number, tag = 'dew'): Step => ({
   show: (g) => [g.herd.carrying ? pic('aphid') + I.to + I.leaf : pic(tag) + (g.herd.cur || readyHoney(g) ? '' : I.clock), `${Math.min(n, g.herd.honey - g.pot.mark)}／${n}`],
@@ -148,7 +148,36 @@ export const milk = (n: number, tag = 'dew'): Step => ({
   hint: (g) => g.herd.carrying ? (g.pot.icon() === 'put' ? 'bite' : null) : (g.herd.cur || g.herd.ripe() ? 'hold' : null),
   done: (g) => g.herd.honey - g.pot.mark >= n && g.coach.passed('milk')
 })
-const relocate = (): Step => ({ show: (g) => [pic('aphid') + I.to + I.leaf, dots(g.herd.on(1), 6), g.herd.on(0) > 0 && !g.herd.carrying && g.herd.under(P(g)) === 0], at: (g) => { g.herd.goal = 1; return g.herd.carrying ? pads[1].c : (g.herd.near(P(g), 500, (a) => a.pad !== 1)?.p ?? pads[1].c) }, hint: (g) => (g.herd.carrying ? (g.herd.under(P(g), 2) === 1 ? 'bite' : null) : g.herd.move() ? 'bite' : null), done: (g) => g.herd.on(1) >= 6 && !g.herd.carrying && (g.coach.passed('move') || g.herd.on(1) === g.herd.alive), leave: (g) => { g.pot.mark = g.herd.honey } })
+const relocate = (): Step => ({ show: (g) => [pic('aphid') + I.to + I.leaf, dots(g.herd.on(1), 6), g.herd.on(0) > 0 && !g.herd.carrying && g.herd.under(P(g)) === 0], at: (g) => { g.herd.goal = 1; return g.herd.carrying ? pads[1].c : (g.herd.near(P(g), 500, (a) => a.pad !== 1)?.p ?? pads[1].c) }, hint: (g) => (g.herd.carrying ? (g.herd.dropPad() === 1 ? 'bite' : null) : g.herd.move() ? 'bite' : null), done: (g) => g.herd.on(1) >= 6 && !g.herd.carrying && (g.coach.passed('move') || g.herd.on(1) === g.herd.alive), leave: (g) => { g.pot.mark = g.herd.honey } })
+// 每一組最後一下固定花瓣。先召集，再按圖示交替拉、扣。
+const weave = ['rally','bite','bite', 'bite','rally','bite','rally','bite', 'rally','rally','bite','rally','bite','bite','bite'] as const
+const sockets = [120,146,172].map(x => V(x, 1, B.dock.z))
+const weaveSteps: Step[] = weave.map((key,i) => {
+  const stage = i < 3 ? 0 : i < 8 ? 1 : 2, end = [3,8,15][stage]
+  const icon = (k: string) => k === 'rally' ? I.rally : I.bridge
+  const strip = weave.slice(i, Math.min(i+2,end)).map(icon).join(I.to)
+  return {
+    show: [strip, dots(stage,3)], at: () => sockets[stage],
+    hint: () => key,
+    done: g => g.wave > i && (i < weave.length-1 || g.pot.joined)
+  }
+})
+export function weavePress(g: Game, bite: boolean, rally: boolean) {
+  const i = g.step
+  if (g.wave !== i || !weave[i] || !(bite || rally)) return
+  if (bite === rally || weave[i] !== (bite ? 'bite' : 'rally')) {
+    g.hurts++; g.coach.miss(); g.hud.toast(I.bridge,'×','warn',.5); g.audio.play('splash',.4)
+    return
+  }
+  g.wave++
+  if (g.coach.helping) g.pot.mark = 1
+  g.audio.play(rally ? 'rally' : 'hook'); g.buzz(12)
+  if ([3,8,15].includes(g.wave)) {
+    if (!g.pot.mark) g.coach.learn('weave')
+    g.pot.mark = 0
+    g.pot.launchPetal()
+  }
+}
 export const POT: Mission[] = [
   { id: 'b1', name: '花瓣浮橋', pic: 'petal', map: 'pot', sky: 'brain', par: 240, stars: [fin, fast(240), [I.rain + '≤6', (g) => g.pot.rain.hits <= 6]],
     setup: (g) => { B.petals.forEach((p, i) => { g.food.add('petal', p.x, p.z, 'petal' + i) }); g.pot.rain.on = 1; g.food.add('dew', B.far.x + 13, B.far.z + 3, 'dew'); g.herd.put(0, 5) },
@@ -194,6 +223,9 @@ export const POT: Mission[] = [
       } },
       milk(28),
     ] },
+  { id: 'b6', name: '花瓣拼橋', pic: 'raft', map: 'pot', sky: 'bsunset', par: 60,
+    stars: [fin, fast(60), [I.no + ' 0', g => !g.hurts]],
+    setup: g => g.player.spawn(B.dock.x - 8, B.dock.z, 1, 0), steps: weaveSteps },
 ]
 /** 木牌只能從牌腳正面走上去：從旁邊靠近就先繞到前面 */
 function ramp(g: Game) { const p = P(g), a = board.a, d = board.dir, h = hyp(d.x, d.z), x = p.x - a.x, y = p.y - a.y, z = p.z - a.z, t = x * d.x + y * d.y + z * d.z, s = (x * d.z - z * d.x) / h, w = Math.abs(s), f = (x * d.x + z * d.z) / h, k = Math.sign(s) || 1, to = (F: number, S: number) => _h.set(a.x + (d.x * F + d.z * S) / h, a.y, a.z + (d.z * F - d.x * S) / h)
