@@ -238,8 +238,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #app.single #guidance,#airway{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #guidance{color:#fff;z-index:1}
 #airway{overflow:hidden}
-#leader{stroke:#fff;stroke-width:2;fill:none;filter:drop-shadow(0 1px 1px #123)}
-.hoisting :is(#trail,#leader,#zone,#beacon){opacity:.13!important}
+#guidance.cut :is(#airway,#zone,#beacon),#app.single[inert] #guidance,
+#app.single.cine #guidance,#app.single[data-mode=result] :is(#guidance,.pad){display:none!important}
 #trail{filter:drop-shadow(0 1px 1px #123);fill:none;stroke:#97fff6;stroke-width:4;stroke-dasharray:3 11;stroke-linecap:round;animation:airflow .7s linear infinite}
 @keyframes airflow{to{stroke-dashoffset:-28}}
 .warnRoute #trail{stroke:#ffe79b;stroke-width:6;animation:airflow .5s linear infinite,shine .65s infinite alternate}
@@ -251,10 +251,9 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #badge svg{width:33px;height:33px}
 .press #badge{color:#102326;background:#8af0bc}
 #meters{position:absolute;top:29px;left:-40px;width:80px;text-align:center;font:bold 15px/20px system-ui;text-shadow:1px 1px 3px black,-1px -1px 2px black}
-#arrow{display:none;width:24px;height:34px;margin:-17px -12px;background:#ffa242;clip-path:polygon(0 0,100% 50%,0 100%,25% 50%)}
-.outside #arrow{display:block}
-.warnRoute #badge{animation:beacon .85s ease-in-out infinite}
-@keyframes beacon{50%{translate:0 -7px;scale:1.08}}
+#arrow{width:24px;height:34px;margin:-17px -12px;background:#ffa242;clip-path:polygon(0 0,100% 50%,0 100%,25% 50%)}
+#beacon.compact :is(#badge,#meters){display:none}
+#beacon.compact{filter:drop-shadow(0 1px 2px #123)}
 #steps,#shine{position:absolute;top:var(--st);left:50%;transform:translateX(-50%);display:flex;gap:14px;align-items:center;height:48px}
 #steps i{font:700 21px system-ui;width:36px;height:36px;color:#bdc9cd;transition:scale .2s}
 #steps svg{width:25px;height:25px}

@@ -65,7 +65,6 @@ export class Guide {
   private screen={x:0,y:0,on:false,behind:false}
   private body={...this.screen}
   private top={...this.screen}
-  private hero={...this.screen}
   private heroTop={...this.screen}
   private height=1.25
   marker={x:0,y:0,edge:false}
@@ -74,7 +73,14 @@ export class Guide {
   private key:string
   private badge:HTMLElement
   private text:HTMLElement
-  private trail:SVGPathElement
+  private pointer:HTMLElement
+  private dots:HTMLElement[]
+  private dotCount=0
+  private lastDraw=-1
+  private lift=0
+  private raised=false
+  private liftTime=0
+  private anchor={yaw:0,px:0,pz:0,x:0,z:0,w:0,h:0,spot:null as {x:number,y:number}|null}
   private circle:HTMLElement
   private steps:HTMLElement
   private button:HTMLElement
@@ -91,7 +97,9 @@ export class Guide {
     this.text=h.querySelector('.meters')!
     this.steps=h.querySelector('.steps')!
     this.button=h.querySelector('.b1')!
-    this.trail=h.querySelector('.snowline path')!
+    this.pointer=this.badge.querySelector('i')!
+    this.dots=Array.from(h.querySelectorAll<HTMLElement>('.snowline i'))
+    for(const dot of this.dots)dot.style.opacity='0'
     this.circle=h.querySelector('.arrival')!
     h.classList.add('simple','preview')
     this.layout()
@@ -132,7 +140,7 @@ export class Guide {
     this.success=Math.max(0,this.success-dt)
     return stop
   }
-  skipIntro(){this.intro=0;this.hud.classList.remove('preview')}
+  skipIntro(){this.intro=0;this.hud.classList.remove('preview');this.g.stage.forest.maskOpening?.()}
   get opening(){return this.intro>0}
   private miss(){
     if(++this.mistakes>=2){
@@ -183,7 +191,7 @@ export class Guide {
     if(this.opening){
       if(I.mag>.3&&I.my*Math.cos(this.angle-g.camYaw)-I.mx*Math.sin(this.angle-g.camYaw)<-.5)this.away+=dt
       this.intro=Math.max(0,this.intro-dt)
-      if(!this.intro)this.hud.classList.remove('preview')
+      if(!this.intro)this.skipIntro()
       return
     }
     if(g.inCine||m instanceof Roundup||m instanceof Descent||m.step==='chorus')return
@@ -209,7 +217,7 @@ export class Guide {
     const g=this.g,p=g.player,I=g.input,m=g.mission!,k=m.step
     if(g.inCine||p.airborne||p.stun>0||p.howlT>0||g.sunk>0)return speed
     const a=this.angle, direct=Math.atan2(this.goal.x-p.pos.x,this.goal.z-p.pos.z)
-    // 標記為了讓出頭頂而側移時，朝標記推也應走向牠。
+    // 標記為了讓出頭頂而抬高時，朝標記推也應走向牠。
     const dx=this.marker.x-VIEW.w/2,dy=VIEW.h*.74-this.marker.y
     const toward=I.mag>.05&&(Math.cos(p.wantYaw-direct)>.42 ||
       I.mx*dx+I.my*dy>.92*Math.hypot(dx,dy))
@@ -237,7 +245,9 @@ export class Guide {
   }
   private get finished(){
     const k=this.g.mission!.step
-    return k==='over'||this.key==='night'&&k==='won'
+    return k==='over'||k==='down'||k==='bloom'||k==='end'||
+      this.key==='family'&&k==='meet'||(this.key==='night'||this.key==='patrol')&&k==='won'||
+      this.key==='cub'&&k==='rest'||this.key==='ice'&&k==='home'
   }
   private decide(){
     const g=this.g,m=g.mission!,p=g.player,k=m.step, ask=g.hud.asks
@@ -290,14 +300,15 @@ export class Guide {
     const q=g.pups.find(c=>c.inWater>0)?.pos || m.lead() || g.goal ||
       (g.bear&&!g.bear.away?g.bear.pos:null) || g.rivals.find(c=>!c.leave)?.pos ||
       g.mates.find(c=>!c.here&&!c.gone)?.pos || g.pups[0]?.pos || g.mates[0]?.pos || this.goal
-    if(this.previousGoal!==q){
+    const newGoal=this.previousGoal!==q
+    if(newGoal){
       this.previousGoal=q
       if(this.glow)this.glow.value=0
       const c=g.all().find(c=>c.pos===q && c!==p)
       this.height=c ? (c.kind==='musk'||c.kind==='deer'||c.kind==='stag'||c.kind==='bear'?2.1:1.18)*c.rig.scale : 1.15
       this.glow=c?.a.fur.u.uMark
     }
-    if(this.glow)this.glow.value=.9
+    if(this.glow)this.glow.value=this.opening||g.inCine||this.finished?0:.9
     this.goal=q
     const change=this.lastStep!==k || this.lastFeat!==m.feat || this.shielding!==m.shieldingPup
     this.shielding=m.shieldingPup
@@ -312,7 +323,9 @@ export class Guide {
       this.hud.classList.toggle('meeting',k==='meet')
       this.hud.classList.toggle('finale',this.finished)
       if(this.lastStep && (k!==this.lastStep||k==='chorus'||special) && !this.opening && !g.inCine && this.lastStep!=='intro'){
-        this.peek=1;g.sound.play('chime',.28,1.25)
+        // 同一目標換步驟時，不再來回搖鏡。
+        if(newGoal)this.peek=1
+        g.sound.play('chime',.28,1.25)
         g.impact(p.pos,.3,true)
         this.hud.classList.toggle('spark',false)
         requestAnimationFrame(()=>this.hud.classList.add('spark'))
@@ -395,20 +408,9 @@ export class Guide {
     }
     this.pos.set(q.x-Math.sin(a)*4,y+1.85,q.z-Math.cos(a)*4)
     this.look.set(q.x,y+.66,q.z)
+    if(!g.stage.valley)g.stage.forest.maskOpening?.(cam.position,this.pos)
     cam.position.lerp(this.pos,k)
     this.look.lerp(look,1-k)
-    // 回拉沿途也要避樹。山隘、滑雪有自己的佈景，不查主地圖的樹。
-    const forest=g.stage.forest
-    if(!g.stage.valley && forest.treeAt && forest.treeAt(cam.position.x,cam.position.z,.95)){
-      const rightX=Math.cos(a),rightZ=-Math.sin(a)
-      for(let i=1;i<=16;i++){
-        const offset=Math.ceil(i/2)*(i%2?1:-1)*.55
-        const x=cam.position.x+rightX*offset,z=cam.position.z+rightZ*offset
-        if(!forest.treeAt(x,z,.95)){
-          cam.position.x=x;cam.position.z=z;break
-        }
-      }
-    }
     // 回拉路徑經過主角時從肩膀上方越過，避免近景只剩一團毛。
     const p=g.player.pos, rise=clamp(1-dist(cam.position,p)/3.5,0,1)
     cam.position.y=Math.max(cam.position.y,g.env.ground(cam.position.x,cam.position.z)+.45,p.y+rise*3.9)
@@ -417,75 +419,78 @@ export class Guide {
   }
   draw(){
     const g=this.g,m=g.mission!,h=g.hud,q=this.goal,w=VIEW.w,H=VIEW.h
-    // 結尾演出已無可操作的目的地，清掉上一幕的指引。
-    if(this.finished)return
+    if(this.opening||g.inCine||this.finished){
+      this.lastDraw=-1
+      return
+    }
     const y=g.env.ground(q.x,q.z), body=g.proj(q.x,y+.65,q.z,this.body)
     const P=g.player.pos, py=P.y+g.player.rig.airY
     const top=g.proj(q.x,y+this.height,q.z,this.top)
-    const hero=g.proj(P.x,py+.65,P.z,this.hero), head=g.proj(P.x,py+1.3,P.z,this.heroTop)
+    const head=g.proj(P.x,py+1.3,P.z,this.heroTop), feet=g.proj(P.x,py,P.z,this.screen)
     const near=clamp(1-this.distance/35,0,1)
-    const spot=m instanceof Roundup&&!this.opening?m.station:null
-    const edge=!body.on&&!spot
-    const a=wrap(g.camYaw-Math.atan2(q.x-g.player.pos.x,q.z-g.player.pos.z))
-    let x=body.x, ty=top.y-75
+    const spot=m instanceof Roundup?m.station??null:null
+    const edge=!body.on&&!spot, small=H<=330
+    const b=this.badge, last=this.marker, anchor=this.anchor
+    const dt=this.time-this.lastDraw
+    const same=this.lastDraw>=0 && anchor.w===w && anchor.h===H && last.edge===edge && anchor.spot===spot
+    this.lastDraw=this.time
+    let x=spot?.x??body.x, ty=spot?.y??top.y, angle=0
     if(edge){
+      const a=wrap(g.camYaw-Math.atan2(q.x-P.x,q.z-P.z))
       const ax=body.behind?Math.sin(a):body.x-w/2,ay=body.behind?-Math.cos(a):body.y-H/2
-      const t=Math.min((w/2-54)/Math.max(.001,Math.abs(ax)),(H/2-63)/Math.max(.001,Math.abs(ay)))
+      const t=Math.min((w/2-54)/Math.max(.001,Math.abs(ax)),(H/2-55)/Math.max(.001,Math.abs(ay)))
       x=w/2+t*ax;ty=H/2+t*ay
+      angle=Math.atan2(ax,-ay)
     }
-    if(spot){x=spot.x;ty=spot.y}
-    else {
-      // 優先放在頭頂。上方被步驟列佔用時，連同公尺數一起讓到側邊。
-      const left=h.sl+54,right=w-h.sr-54,bottom=H-h.sb-65
-      const foot=g.proj(q.x,y,q.z,this.screen)
-      const tw=clamp(Math.abs(foot.y-top.y)*.46,16,w*.28)
-      // 拉近時胸口可能已出畫，仍須替畫面裡的頭和肩留位置。
-      const feet=g.proj(P.x,py,P.z,this.screen)
-      const pw=clamp(Math.abs(feet.y-head.y)*.48,26,w*.55), px=(feet.x+head.x)*.5
-      const bottomY=feet.y,visible=!head.behind&&!feet.behind&&head.y<H&&bottomY>0
-      let score=Infinity
-      for(let i=0;i<17;i++){
-        const offset=i<=2?tw+34:Math.ceil((i-2)/2)*32
-        const cx=clamp(x+(i?(i%2?-1:1)*offset:0),left,right)
-        const low=h.st+(cx<h.sl+191||cx>w-h.sr-112?105:Math.abs(cx-w/2)<110?89:51)
-        const high=cx<h.sl+178||cx>w-h.sr-178?Math.min(bottom,H-h.sb-165):bottom
-        const lateral=!edge&&Math.abs(cx-x)>=tw+33
-        let cy=clamp(lateral?Math.max(ty,body.y-(Math.abs(cx-x)>138?35:170)):ty,low,high)
-        let penalty=0
-        if(!edge&&Math.abs(cx-body.x)<tw+33&&cy>top.y-53)penalty+=1000
-        if(visible&&Math.abs(cx-px)<pw+31&&cy>head.y-54&&cy<bottomY+38){
-          if(!edge&&head.y-54>=low&&body.y-head.y<135)cy=head.y-54
-          else penalty+=1000
-        }
-        if(!edge&&Math.hypot(cx-body.x,cy-body.y)>Math.max(203,tw+45))penalty+=600
-        const cost=penalty+Math.abs(cx-x)*1.35+Math.abs(cy-ty)*.55
-        if(cost<score){score=cost;this.screen.x=cx;this.screen.y=cy}
-        if(!cost)break
-      }
-      x=this.screen.x;ty=this.screen.y
+    // 只沿目標的垂線避讓。步驟列頂距 14、高 44，另留 12 px。
+    const margin=edge?48:14
+    x=clamp(x,h.sl+margin,w-h.sr-margin)
+    const radius=small?17:23, tail=small?46:56
+    const ceiling=h.st+(x<h.sl+191||x>w-h.sr-112?88:70)
+    const controls=x<h.sl+178||x>w-h.sr-178
+    const low=ceiling+(edge?14:radius)
+    const high=H-h.sb-(controls?Math.min(174,H*.55):edge?55:tail+8)
+    const limit=spot?spot.y-25:edge?Infinity:top.y
+    const base=clamp(edge?ty:limit-tail-10,low,high)
+    const pw=clamp(Math.abs(feet.y-head.y)*.48,26,w*.55)
+    const avoid=!head.behind&&!feet.behind&&Math.abs(x-(feet.x+head.x)*.5)<pw+28&&feet.y>base-radius
+    const clearance=avoid?Math.min(limit,head.y):limit
+    const tailRoom=edge?34:tail
+    const lift=Math.max(0,base-Math.max(low,clearance-tailRoom-5))
+    // 新的遮擋在 0.24 秒內平滑抬高，鏡頭移動時仍跟著目標。
+    if(!same||edge)this.lift=lift
+    if((lift>0)!==this.raised){
+      this.raised=lift>0
+      this.liftTime=.24
     }
-    const b=this.badge
-    const mx=Math.round(x),my=Math.round(ty)
-    if(mx!==this.marker.x||my!==this.marker.y)b.style.transform='translate('+mx+'px,'+my+'px)'
-    this.marker.x=mx;this.marker.y=my;this.marker.edge=edge
-    const cls='mk'+(edge?' edge':'')+(g.coax?' bounce':'')+(spot?' station':'')
+    this.lift+=(lift-this.lift)*(this.liftTime>dt?dt/this.liftTime:1)
+    this.liftTime=Math.max(0,this.liftTime-dt)
+    ty=Math.max(low,base-this.lift)
+    if(ty+tailRoom+2>clearance)ty=Math.max(ceiling+(edge?14:7),Math.min(ty,clearance-(edge?16:10)))
+    // 同一地點的投影只受鏡頭餘震、呼吸影響時，限制每秒總位移。
+    if(same && P.x===anchor.px && P.z===anchor.pz && q.x===anchor.x && q.z===anchor.z && !g.looking && Math.abs(wrap(g.camYaw-anchor.yaw))<=dt*.01){
+      const dx=x-last.x,dy=ty-last.y,len=Math.hypot(dx,dy)
+      const ratio=len<1?0:Math.min(1,3.95*dt/len)
+      x=last.x+ratio*dx;ty=last.y+ratio*dy
+    }
+    const tiny=x<h.sl+28 || x>w-h.sr-28 || ty+tailRoom+(same&&b.classList.contains('tiny')?5:2)>clearance || ty<low
+    anchor.yaw=g.camYaw;anchor.px=P.x;anchor.pz=P.z;anchor.x=q.x;anchor.z=q.z;anchor.w=w;anchor.h=H;anchor.spot=spot
+    if(x!==last.x||ty!==last.y)b.style.transform='translate('+x+'px,'+ty+'px)'
+    last.x=x;last.y=ty;last.edge=edge
+    const cls='mk'+(edge?' edge':'')+(tiny?' tiny':'')
     if(b.className!==cls)b.className=cls
-    const close=!edge&&!spot && (Math.hypot(x-body.x,ty-body.y)<80 ||
-      !hero.behind && (Math.hypot(x-hero.x,ty-hero.y)<80||Math.hypot(body.x-hero.x,body.y-hero.y)<80))
-    const opacity=close?'0.64':'1'
-    if(b.style.opacity!==opacity)b.style.opacity=opacity
-    b.style.setProperty('--zoom',close?'.72':'1')
-    b.style.setProperty('--label',close?'23px':'31px')
-    b.style.setProperty('--k',near.toFixed(2))
-    const angle=edge?(body.behind?a:Math.atan2(body.x-w/2,H/2-body.y)):Math.atan2(top.x-x,ty-top.y+5)
-    b.style.setProperty('--a',angle+'rad')
-    b.style.setProperty('--tail',Math.cos(angle)<-.62?(close?'-57px':'-42px'):'-13px')
+    if(b.style.opacity!=='1')b.style.opacity='1'
+    if(edge)this.pointer.style.transform='rotate('+angle+'rad)'
+    else if(this.pointer.style.transform)this.pointer.style.transform=''
     if(b.dataset.icon!==this.mark){
       b.dataset.icon=this.mark;b.querySelector('b')!.innerHTML=ICON[this.mark]
     }
     const meters=Math.round(this.distance)+' m'
-    if(this.text.textContent!==meters)this.text.textContent=meters
-    if(this.time<this.drawing&&!this.opening&&!g.inCine)return
+    if(this.text.textContent!==meters){
+      this.text.textContent=meters
+      b.style.setProperty('--k',near.toFixed(2))
+    }
+    if(same && this.time<this.drawing)return
     this.drawing=this.time+.045
     const v=this.screen, p=g.player.pos
     // 自選與每日追獵只給最近的一隻大標記，其他可追的獵物留一點微光。
@@ -499,29 +504,43 @@ export class Guide {
           dot.className='otherPrey';this.hud.querySelector('.hud')!.append(dot);this.alternatives.push(dot)
         }
         const dot=this.alternatives[count++]
+        dot.style.opacity='1'
         dot.style.transform='translate('+Math.round(v.x)+'px,'+Math.round(v.y)+'px)'
         if(count===3)break
       }
     }
-    while(this.alternatives.length>count)this.alternatives.pop()!.remove()
-    let path='',prev:P2=p
+    for(let i=count;i<this.alternatives.length;i++)this.alternatives[i].style.opacity='0'
+    // 固定的光點池沿投影後的雪地路線移動，不改 SVG 幾何或版面。
+    let used=0, offset=this.time*(g.coax?66:38)%16, ax=0, ay=0, started=false
+    let prev:P2=p
     for(const point of this.route.points){
-      const n=Math.min(30,Math.max(1,Math.ceil(dist(prev,point)/2)))
-      for(let j=path?1:0;j<=n;j++){
+      const n=spot?1:Math.min(30,Math.max(1,Math.ceil(dist(prev,point)/2)))
+      for(let j=started?1:0;j<=n;j++){
         const r=j/n,X=prev.x+(point.x-prev.x)*r,Z=prev.z+(point.z-prev.z)*r
-        g.proj(X,g.env.ground(X,Z)+.08,Z,v)
-        if(!v.behind&&Number.isFinite(v.x+v.y)){
-          path+=(path?'L':'M')+Math.round(clamp(v.x,-w,w*2))+' '+Math.round(clamp(v.y,-H,H*2))
+        g.proj(X,(j===0&&prev===p?p.y:g.env.ground(X,Z))+.08,Z,v)
+        if(!spot&&(v.behind||!Number.isFinite(v.x+v.y)))continue
+        const bx=spot?(j?spot.x:w/2):clamp(v.x,-w,w*2)
+        const by=spot?(j?spot.y:H*.8):clamp(v.y,-H,H*2)
+        if(started){
+          const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy)
+          if(!used && len>0 && len<offset)offset=len/2
+          for(;offset<len && used<this.dots.length;offset+=16){
+            const u=offset/len, cx=Math.round(ax+dx*u),cy=Math.round(ay+dy*u)
+            if(cx<0||cx>w||cy<0||cy>H)continue
+            const dot=this.dots[used++]
+            dot.style.transform='translate('+cx+'px,'+cy+'px)'
+            if(dot.style.opacity!=='1')dot.style.opacity='1'
+          }
+          offset-=len
         }
+        ax=bx;ay=by;started=true
       }
       prev=point
     }
-    if(!path)path='M'+Math.round(w/2)+' '+Math.round(H*.8)
-    if(spot)path='M'+Math.round(w/2)+' '+Math.round(H*.80)+'L'+mx+' '+my
-    else if(edge||!path.includes('L'))path+='L'+mx+' '+my
-    this.trail.setAttribute('d',path)
+    for(let i=used;i<this.dotCount;i++)this.dots[i].style.opacity='0'
+    this.dotCount=used
     this.hud.classList.toggle('lost',g.coax>0)
     this.circle.style.opacity=body.on&&!spot?'1':'0'
-    this.circle.style.transform='translate('+Math.round(v.x)+'px,'+Math.round(v.y)+'px) scale('+(.5+near*1.2)+')'
+    if(body.on&&!spot)this.circle.style.transform='translate('+Math.round(ax)+'px,'+Math.round(ay)+'px) scale('+(.5+near*1.2)+')'
   }
 }

@@ -1580,8 +1580,48 @@ test('25 推土機倒車，左緣到搖桿間沒有標記跳躍，近距離縮�
     const p={x,y}, m=waypoint(p,'dozer',6,0,-1,0,{x:x+59,y});
     assert.ok(!m.rot && m.small && Math.hypot(x-m.x,y-m.y)<120);
     assert.ok(hitsMarker(m,m.badge.x,m.badge.y));
-    assert.ok(Math.hypot(m.badge.x-x,m.badge.y-y)>58);
+    // 只剩向下的小箭頭，不能再靠橫移拉開 58px。
+    assert.equal(m.badge.x,view.sl+12);
+    assert.ok(m.badge.y+12<y && m.badge.y-12>=view.st+62);
   }
+});
+
+test('26 標記只向上避開車身，四分之一秒到位，空間不足只留箭頭',async t=>{
+  const {waypoint}=await import('../src/ui/waypoint.ts');
+  const old={...view}; t.after(()=>Object.assign(view,old));
+  Object.assign(view,{w:640,h:300,st:20});
+  const p={x:320,y:258};
+  let m=waypoint(p,'truck',5);
+  // 避讓途中只剩箭頭時，以同一個可見的箭頭中心量位移。
+  const arrowY=q=>q.badge.y+(q.small?0:44);
+  for(let i=0;i<5;i++) {
+    const y=arrowY(m);
+    m=waypoint(p,'truck',5,0,0,0,{x:320,y:194},m,.05);
+    assert.equal(m.badge.x,p.x); assert.ok(arrowY(m)<=y && y-arrowY(m)<=13);
+  }
+  assert.ok(!m.small);
+  assert.equal(m.badge.y+32,194-42);
+  const top=waypoint({x:320,y:140},'truck',5);
+  assert.ok(top.small && top.badge.y-12>=view.st+62 && top.badge.y<140);
+});
+
+test('26 光路重用節點，只動 transform 和 opacity，換場同時收掉圖示與光圈',async ()=>{
+  const {waypoint}=await import('../src/ui/waypoint.ts');
+  const dots=Array.from({length:12},element), tag={...element(),dataset:{},lastElementChild:element()};
+  const h=Object.assign(Object.create(Hud.prototype),{
+    e:{tag,trail:{...element(),children:dots}},r:{tagI:element()},sh:{},flag:noop,
+    trailCount:0,demoTime:()=>0
+  });
+  const p={x:300,y:240}, m=waypoint(p,'truck',6);
+  h.guide(m,[{x:200,y:240},p]);
+  assert.equal(tag.dataset.m,'6m'); assert.equal(dots[5].style.opacity,'.85');
+  h.guide(m,[{x:300,y:220},p]);
+  assert.equal(dots[5].style.opacity,'0');
+  assert.equal(dots.at(-1).style.transform,'translate(300px,240px)');
+  for(const el of [...dots,tag,tag.lastElementChild])
+    assert.ok(Object.keys(el.style).every(k=>k==='transform'||k==='opacity'));
+  h.tag(null); assert.ok(!h.sh.tag && !h.sh.trail);
+  h.covered=true; h.guide(m,[p,p]); assert.ok(!h.sh.tag && !h.sh.trail);
 });
 
 test('25 隧道按住不代做、放開只幫一步，重拍慢推時有落土',async t=>{

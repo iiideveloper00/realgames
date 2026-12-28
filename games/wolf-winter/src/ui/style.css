@@ -257,23 +257,28 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0}
 .steps svg{width:74%;height:74%}
 .simple.spark .steps::after{content:'✦  ✧  ✦';font-size:23px;position:absolute;left:50%;white-space:pre;top:12px;pointer-events:none;color:#fff7cb;text-shadow:0 0 7px #fc3;animation:stars .85s both}
 @keyframes stars{0%{opacity:1;transform:translateX(-50%) scale(.45)}100%{opacity:0;transform:translate(-50%,34px) scale(1.7)}}
-.simple.finale :is(.mk,.steps,.arrival,.snowline){display:none}
+.simple.finale :is(.mk,.steps,.arrival,.snowline,.otherPrey),
+.simple:is(.cinema,.preview,.covered,:not(.play)) :is(.mk,.arrival,.snowline,.otherPrey){display:none}
+.simple.preview .bars{display:none}
 .simple .mk{display:block;z-index:1;transition:none}
-.simple .mk>div{transition:none;transform:scale(var(--zoom,1));box-shadow:0 2px 6px #162238,0 0 14px #ffefad}
-.simple .mk.edge i::after{border-width:12px;border-top:0;border-bottom-width:14px;margin-left:-12px;top:0}
-.simple .mk i{inset:var(--tail,-13px)}
+.simple .mk>div{transition:none;transform:none;box-shadow:0 2px 6px #162238,0 0 14px #ffefad}
+.simple .mk i{inset:0;transform:translateY(33px) rotate(180deg);filter:drop-shadow(0 1px 2px #162238)}
 .simple .mk u{display:none}
-.simple .mk.bounce:not(.station){animation:signal .8s infinite alternate}
-@keyframes signal{to{translate:0 -7px}}
-.meters{position:absolute;left:0;transform:translateX(-50%);top:var(--label,33px);padding:1px 6px;white-space:nowrap;background:#0e1926d9;border-radius:10px;color:white;font:600 13px/17px sans-serif}
-#ui.simple .snowline{overflow:hidden}
-.simple .mk.station>div{visibility:hidden}
-.simple .mk.station .meters{top:26px}
+.meters{position:absolute;left:0;transform:translateX(-50%);top:24px;padding:1px 6px;white-space:nowrap;background:#0e1926d9;border-radius:10px;color:white;font:600 13px/17px sans-serif}
+@media(max-height:330px){
+  .simple .mk>div{transform:scale(.73)}
+  .simple .mk i{transform:translateY(40px) rotate(180deg)}
+  .meters{top:18px;line-height:15px}
+}
+.simple .mk:is(.edge,.tiny)>div{background:none;box-shadow:none;transform:none}
+.simple .mk:is(.edge,.tiny) b,.simple .mk.tiny .meters{opacity:0}
+.simple .mk:is(.edge,.tiny) i::after{border-width:12px;border-top:0;border-bottom-width:14px;margin-left:-12px;top:16px}
+.simple .mk.tiny i{transform:rotate(180deg)}
+.simple .mk.edge .meters{transform:translate(-50%,-9px)}
 .snowline,.arrival,.steps,.meters{pointer-events:none}
-.snowline{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
-.snowline path{filter:drop-shadow(0 1px 1px #162238);stroke:#fff4b5;stroke-opacity:.86;stroke-dasharray:3 13;stroke-width:4;animation:tracks .85s linear infinite}
-@keyframes tracks{to{stroke-dashoffset:-32}}
-.lost .snowline path{stroke:#ffca55;stroke-width:6;animation-duration:.48s}
+.snowline{position:absolute;inset:0;overflow:hidden;contain:strict}
+.snowline i{position:absolute;left:0;top:0;margin:-3px;width:6px;height:6px;opacity:0;border-radius:50%;background:#fff4b5;box-shadow:0 1px 2px #162238}
+.lost .snowline i{background:#ffca55}
 .arrival{position:absolute;top:0;left:0;margin:-9px -26px;width:52px;height:18px;border-radius:50%;border:2px solid #fff5ca;box-shadow:0 0 8px #ffd476,inset 0 0 9px #ffd476;opacity:0}
 .simple.roundup .btns{display:block}
 .simple .stations{z-index:0}

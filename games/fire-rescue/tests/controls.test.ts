@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { phone } from '../tools/novice.mjs'
 import { actionAt, locate } from '../src/game/guidance.ts'
 import { view } from '../src/game/screen.ts'
+import { roundRoute } from '../src/render/trail.ts'
 import { unpackIndices } from '../src/render/meshbin.ts'
 
 const dt=1/30
@@ -48,12 +49,38 @@ test('暫停確認可以取消，換手後按鈕與標記仍在安全區',()=>{
     const g=a.run.h.guide,b=actionAt(true),home=a.input.homeAt()
     assert.ok(g.pin && b[0]>=80 && b[1]+52<=h-20 && home[0]>w/2)
     for(let x=0;x<=w;x+=20)for(let y=0;y<=h;y+=20){
-      const [px,py]=locate(x,y,home,b)
-      assert.ok(px>=48 && py>=48 && px<=w-48 && py<=h-54)
-      for(const [u,v] of [b,home])assert.ok(Math.abs(px-u)>=100 || Math.abs(py-v)>=106)
-      if(Math.abs(px-w/2)<108 || px>w-110)assert.ok(py>=110)
+      const {x:px,y:py,k}=locate(x,y,[w*.32,h*.61,w*.69,h],home,b)
+      assert.equal(px,x)
+      assert.ok(py-(k?31*k:11)>=75 && py+(k?66*k:11)<=h-12)
+      for(const [u,v] of [b,home])assert.ok(Math.abs(px-u)>=96 || py+(k?66*k:11)<=v-75)
+      if(y<97)assert.equal(k,0)
     }
   }
+  a.free()
+})
+test('地面光路轉彎留在可走格內，保留首尾，不斜切牆角',()=>{
+  const path=[[.5,.5],[1.5,.5],[1.5,1.5],[2.5,1.5]]
+  const q=roundRoute(path)
+  assert.deepEqual(q[0],path[0]);assert.deepEqual(q.at(-1),path.at(-1))
+  assert.ok(q.some(([x,z])=>x>1 && x<1.5 && z>.5 && z<1))
+  for(let j=1;j<q.length;j++)for(let t=0;t<=1;t+=.125){
+    const x=q[j-1][0]*(1-t)+q[j][0]*t,z=q[j-1][1]*(1-t)+q[j][1]*t
+    assert.ok(path.some(([a,b])=>Math.abs(a-x)<=.5 && Math.abs(b-z)<=.5))
+  }
+})
+test('成功演出與結算立即收起標記和腳印，接續遊玩會恢復',()=>{
+  const a=begin(),r=a.run,g=r.h.guide
+  const advance=()=>{for(let i=0;i<100;i++)r.update(dt)}
+  advance()
+  assert.ok(!g.hidden && r.trail.m.visible)
+  g.success()
+  assert.ok(g.hidden && !r.trail.m.visible)
+  advance()
+  assert.ok(!g.hidden && r.trail.m.visible)
+  r.finish(false)
+  assert.ok(g.hidden && !r.trail.m.visible)
+  a.again();advance()
+  assert.ok(!r.h.guide.hidden && r.trail.m.visible)
   a.free()
 })
 test('網格解碼保留跳號和負差，截斷的資料不能當成成功',()=>{

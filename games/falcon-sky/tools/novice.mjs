@@ -21,7 +21,7 @@ await loadTerrain(()=>{}); await fetchPlace(1)
 Sim.swap = n => { if (n !== game.place) { setPlace(n); placeThermals() } }
 placeThermals()
 const point = new Vector3()
-let samples = 0, runs = 0
+let samples = 0, runs = 0, stillSeconds = 0
 function checkBoxes(boxes,w,h,at) {
   const used = []
   for (const [name,[x,y,a,b]] of Object.entries(boxes)) {
@@ -68,18 +68,37 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
   applyMood(MOODS[s.mission.mood])
   let first=0, last=0, gap=0, prev='', failures=0, delay=0, finished=false, count=0
   const intro = !i && s.step===1 ? 1.3 : 0, dt=1/60
+  let previous, drift=0, still=0
   for(let frame=0;frame<36000;frame++){
     const t=frame*dt, at=[w,i,player,s.cur.id,s.step,t.toFixed(2)].join('/')
     if(s.phase==='fly'){
       c.camera(cam); cam.updateMatrixWorld()
       const nest = c.showingNest || t<intro
-      const m=project(c,cam,screen,nest)
-      if(!m.off) {
-        const r=m.close?20:29, mark=[m.x-r,m.y-r-7,2*r,r+7+(m.close?39:46)]
+      const visible=game.guideVisible(c,t<intro)
+      if(t<intro || c.firing || s.freeze>0 || nest&&!c.nearNest || s.sea?.out || s.airCatch?.out)
+        assert(!visible,at+' transition')
+      if(c.ready && !c.firing && s.freeze<=0) assert(visible,at+' missing action marker')
+      const m=game.settle(project(c,cam,screen,nest),previous,dt)
+      const mark=m.off?[m.x-28,m.y-28,56,66]:m.small?[m.x-9,m.y-12,18,12]:[m.x-21,m.y-52,42,52]
+      if(visible && previous && previous.step===s.step && previous.kind===m.kind &&
+        previous.px===m.px && previous.py===m.py && previous.pz===m.pz) {
+        drift+=Math.hypot(m.x-previous.x,m.y-previous.y)
+        assert(drift<=4,at+' stationary marker moved '+drift)
+        if(++still===60) { stillSeconds++; still=drift=0 }
+      } else still=drift=0
+      previous=visible?m:undefined
+      if(visible && !m.off) {
+        assert(Math.abs(m.x-m.tx)<.5 && m.y<m.ty,at+' not above target')
+        assert(mark[1]>=steps[1]+steps[3]+12,at+' step clearance')
         const prey=c.bird || s.airCatch?.food
         const halfWing=prey ? Math.min(.27*h, .85*h/cam.position.distanceTo(c.target.p)) : 0
         const size=nest?h*.17:Math.max(m.radius,halfWing)
-        assert(overlap(mark,[m.tx-size,m.ty-size,2*size,2*size])<=.3,at+' covers target')
+        const cover=overlap(mark,[m.tx-size,m.ty-size,2*size,2*size])
+        if(cover>.3) {
+          // 近距接食的翼展可能延伸到步驟列。此時只准小箭頭，仍須避開光圈，且最多遮住目標的 3%。
+          assert(s.airCatch && m.small && m.ty-size-4<steps[1]+steps[3]+12+52 && cover*mark[2]*mark[3]/(4*size*size)<.03,at+' covers target')
+          assert(m.y<=m.ty-m.radius,at+' arrow covers halo')
+        }
         if(!nest) {
           point.copy(s.falcon.pos).project(cam)
           if(Math.abs(point.z)<=1) {
@@ -100,8 +119,8 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
         assert(row.length>0 && row.length<=3 && active>=0 && active<row.length,at+' icons')
         assert(m.tx>=w/3 && m.tx<=w*2/3 && m.ty>=h/3 && m.ty<=h*2/3,at+' target '+[m.tx,m.ty])
         const path = game.flightPath(c,cam,screen,m,nest)
-        assert(nest ? !path : /^M/.test(path) && /[LQ]/.test(path) && !/NaN|Infinity/.test(path),at+' stream')
-        const [lastX,lastY]=path.split(/[LQ ]/).slice(-2).map(Number)
+        assert(nest ? !path.length : path.length>=4 && path.every(Number.isFinite),at+' stream')
+        const [lastX,lastY]=path.slice(-2)
         assert(Math.hypot(lastX-m.tx,lastY-m.ty-m.radius)<1 || nest,at+' stream end')
         if(!c.preview && !nest) {
           point.copy(s.falcon.pos).project(cam)
@@ -115,7 +134,7 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
           checkBoxes({menu,steps,arrow:[edge.x-28,edge.y-28,56,66]},w,h,at)
           c.camera(cam); cam.updateMatrixWorld()
         }
-        const boxes={menu,steps,mark:[m.x-28,m.y-28,56,66]}
+        const boxes={menu,steps,mark}
         if(c.ready) boxes.button=button
         if(c.stick) boxes.stick=stick
         checkBoxes(boxes,w,h,at)
@@ -138,7 +157,7 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
         if(delay>=1) { c.tap(); delay=0 }
       }
       if(player==='b') {s.input.x=right; s.input.y=up; if(c.ready)c.tap()}
-      if(player==='c' && frame%24===0 && !c.firing) {
+      if(player==='c' && frame%24===0 && visible) {
         const hit=frame%48 ? game.hitTarget(m,m.tx,m.ty) : game.hitTarget(m,m.x,m.y)
         assert(hit,at+' tap')
         if(hit)c.tap(true)
@@ -162,6 +181,7 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
     const progress=[s.phase,s.step,Math.floor(c.travel*10),c.successes].join(',')
     if(progress!==prev){gap=Math.max(gap,t-last);last=t;prev=progress}
     if(!first&&c.successes)first=t
+    if(s.phase!=='fly') assert(!game.guideVisible(c,false),at+' marker outside flight')
     if(s.phase==='nest' && s.phaseT>(s.missionComplete?4.6:1.35)){
       if(s.free&&++count===2){finished=true;break}
       s.leaveNest()
@@ -257,5 +277,29 @@ for(const [i,step] of [[0,1],[0,2],[0,3],[7,4],[11,2],[16,1],[17,9],[17,13]]) {
   hud.portal(p);links[0].onclick()
   assert.deepEqual(sent,[[{type:'portal-home'},location.origin]])
 }
+// 左右微震跨過舊版換邊門檻。保持靜止一秒，再移動並確認 0.3 秒內平滑抬到定位。
+{
+  const s=new Sim(freshSave(),true), cam=new PerspectiveCamera(50,2,.09,17000)
+  s.begin(0,false)
+  const c=s.cruise, screen={w:1200,h:600,top:0,bottom:0,left:0,right:0}
+  c.camera(cam); cam.updateMatrixWorld()
+  const start=project(c,cam,screen)
+  let last=start, distance=0
+  for(let i=0;i<60;i++){
+    c.camera(cam); cam.rotateY(i%2?.005:0); cam.updateMatrixWorld()
+    const m=game.settle(project(c,cam,screen),last,1/60)
+    distance+=Math.hypot(m.x-last.x,m.y-last.y)
+    last=m
+  }
+  assert(distance<=4)
+  for(let i=1;i<=18;i++){
+    const m=game.settle({...start,px:start.px+i,y:start.y-24},last,1/60)
+    assert(m.x===start.x && m.y<=last.y && (i!==1 || m.y>start.y-24))
+    last=m
+  }
+  assert(Math.abs(last.y-start.y+24)<.5)
+}
+assert(stillSeconds>0)
+console.log('Stationary marker ≤4px/s:',stillSeconds,'seconds')
 console.log('PASS',runs,'flights,',samples,'route / projection checks')
 

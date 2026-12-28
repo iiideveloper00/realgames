@@ -87,6 +87,7 @@ export class App {
   /** 遊戲時間過幾秒之後做（停住的時候不算）；換場就取消 */ after(t: number, f: () => void) { this.soon.push({ t, f }) } private soon: { t: number; f: () => void }[] = []
   /** 換場：先蓋黑幕，場景分批建（每格預留三毫秒給最後一小批），好了才掀開 */
   private cover(make: (() => Generator<void>) | null, then: () => void, html = `<div class="arr go"><span class="ic">${I.truck}</span></div>`, min = 0) {
+    this.roadGuide?.hide(false);(this.tw??this.run)?.h.guide?.hide(false)
     this.job?.gen?.return(undefined)
     this.job=null
     this.input.ring.classList.remove('lr'); this.soon = []; this.lone = 0; this.coach.scene()

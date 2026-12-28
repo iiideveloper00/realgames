@@ -172,7 +172,8 @@ export class Burrow {
     const f=s.flood?0:this.focus>1?Math.min(1,(this.focus-1)/1.5):.45*Math.sin(this.focus*Math.PI)
     const w=this.width-left-right,h=this.height-top-bottom-56
     this.sx=w*(1-.16*f)/(W-1);this.sy=h*(1-.16*f)/(H-1)
-    this.left=left+w*.16*f*(1-aim[0]/(W-1));this.top=top+56+h*.16*f*(1-aim[1]/(H-1))
+    // 縮放繞著目標，格心、距離和箭頭不隨鏡頭漂移。
+    this.left=left+w*.16*f*aim[0]/(W-1);this.top=top+56+h*.16*f*aim[1]/(H-1)
     this.scene.render(t,this.shake,this.particles,this.left,this.top,this.sx,this.sy,this.width,this.height)
     c.resetTransform(); c.clearRect(0,0,this.canvas.width,this.canvas.height)
     this.board(c)
@@ -181,7 +182,7 @@ export class Burrow {
     this.root.classList.toggle('helping',s.idle>=6&&!!s.guide.length&&this.g.save.assist)
     if(s.flood) {
       if(this.shown) {this.hand.hidden=true; this.shown=false}
-      if(s.flood>3.2) {this.hint();return}
+      if(s.flood>3.2)return
     }
     // 只有雨線和互動標記留在透明 HUD。水體、蟻群與土屑都在景深內。
     c.beginPath()
@@ -190,7 +191,7 @@ export class Burrow {
       c.moveTo(x,y); c.lineTo(x-.34,y+1.3)
     }
     c.strokeStyle='#c3e6ff77'; c.lineWidth=.095; c.stroke()
-    if(s.flood){this.hint();return}
+    if(s.flood)return
     for(const a of s.springs) {
       const [x,y]=a.from,[u,v]=a.to
       for(let j=0;j<3;j++) {
@@ -204,7 +205,9 @@ export class Burrow {
       line(c,x-.9,y-1,x+.4,y-.5,.3,'#ff8147'); line(c,x+.4,y-.5,x,y+.35,.21,'#ffc167')
       oval(c,x,y+(2-life)*2%2,.26,.45,'#86edff')
     }
-    this.hint(); this.status()
+    if(s.guide.length)this.hint()
+    else {this.hand.hidden=true;this.shown=false}
+    this.status()
   }
   private hint() {
     const c=this.c,s=this.sim,t=this.time,path=s.guide
@@ -212,16 +215,20 @@ export class Burrow {
     const pulse=1+Math.sin(t*5)*.12
     c.strokeStyle=color; c.lineWidth=.26; c.beginPath(); c.arc(...aim,2.9*pulse,0,tau); c.stroke()
     const [x,y]=aim
-    line(c,x-1,y-4.8*pulse,x,y-3.8*pulse,.44,color); line(c,x+1,y-4.8*pulse,x,y-3.8*pulse,.44,color)
-    const show=!!path.length && (!this.g.save.tips.includes(s.action)||s.idle>=3||s.demo>0)
+    const offset=3.8*(this.height-this.g.input.top-this.g.input.bottom-56)/(H-1)
+    const tip=Math.max((this.g.input.top+58-this.top)/this.sy+1,y-offset/this.sy)
+    line(c,x-1,tip-1,x,tip,.44,color); line(c,x+1,tip-1,x,tip,.44,color)
+    const show=(!this.g.save.tips.includes(s.action)||s.idle>=3||s.demo>0)
     {
       c.beginPath()
-      if(path.length)for(const p of path)c.lineTo(...p)
-      else for(let j=Math.max(0,Math.floor(Math.min(1,s.march)*(s.route.length-1)));j<s.route.length;j++)c.lineTo(...xy(s.route[j]))
+      for(const p of path)c.lineTo(...p)
       c.setLineDash([.35,1.55]); c.lineDashOffset=-t*4; c.strokeStyle=color; c.lineWidth=.46; c.stroke(); c.setLineDash([])
     }
-    c.font='bold 2.2px sans-serif'; c.fillStyle=color
-    c.fillText(Math.ceil(path.length?path.reduce((n,p,i)=>i?n+Math.hypot(p[0]-path[i-1][0],p[1]-path[i-1][1]):0,0):Math.max(0,1-s.march)*s.route.length)+'',x>69?x-7:x+3,y)
+    if(this.top+(tip-4)*this.sy>=this.g.input.top+58){
+      c.save();c.font='bold 2.2px sans-serif';c.fillStyle=color;c.textAlign='center'
+      c.fillText(String(Math.ceil(path.reduce((n,p,i)=>i?n+Math.hypot(p[0]-path[i-1][0],p[1]-path[i-1][1]):0,0))),x,tip-1.5)
+      c.restore()
+    }
     if(show){
       if (!this.shown || s.idle===0) this.demoTime=t
       const [x,y]=this.screen(along(path,((t-this.demoTime)*(s.wrong>=2?.58:1)%2.45-.28)/1.75))

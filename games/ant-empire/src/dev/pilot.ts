@@ -68,7 +68,7 @@ export function pilot(g: Game) {
     for(let i=0;i<20*max&&g.mode==='play'&&!until();i++){
       if(i%(g.mission?.id==='b5'?20:8)===0){
         if(g.coach.ready)press('bite')
-        else g.coach.tap(g.hud.x,g.hud.y)
+        else if(g.hud.hit(g.hud.x,g.hud.y))g.coach.tap(g.hud.x,g.hud.y)
       }
       frame(.05)
     }

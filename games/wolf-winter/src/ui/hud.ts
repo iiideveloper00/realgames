@@ -21,7 +21,7 @@ export class HUD {
       <div class="tl"><svg class="claws" viewBox="-14 -2 166 62">${claw('warm', 0, ICON.flame)}${claw('food', 19, ICON.meat)}${claw('sta', 38, ICON.bolt)}</svg><div class="pack"></div></div>
       <div class="top"><div class="obj"><i></i><b></b><u></u><span class="limits"></span></div><div class="alert"><svg viewBox="0 0 120 34"><path d="M10 26C34 4 86 4 110 26" stroke="#fff" stroke-opacity=".25" stroke-width="3" fill="none"/><path class="al" d="M10 26C34 4 86 4 110 26" stroke-width="3.4" fill="none" pathLength="100" stroke-dasharray="0 100"/><path d="M52 27c2-6 14-6 16 0-2 5-14 5-16 0z" fill="none" stroke="#fff" stroke-width="1.6"/><circle cx="60" cy="27" r="2.2" fill="#fff"/></svg></div><div class="bear"><b></b><i><u></u></i><em>${ICON.meat}</em><i class="k"><u></u></i></div></div>
       <div class="tr"><button data-act="pause" class="pz" aria-label="暫停">${ICON.pause}</button><button data-act="map" class="mm" aria-label="地圖"><canvas width="184" height="184"></canvas><i class="wind">${ICON.wind}</i><b data-n=""></b></button></div>
-      <svg class="snowline"><path fill="none" stroke-linecap="round"/></svg><i class="arrival"></i>
+      <div class="snowline">${'<i></i>'.repeat(64)}</div><i class="arrival"></i>
       <div class="steps"></div>
       <div class="mk"><div><i></i><b></b><u></u></div><small class="meters"></small></div>
       <div class="stick"><div class="knob"></div></div>

@@ -181,8 +181,8 @@ export class World {
   gain = 1; /** 沙塵暴裡的閃光 */ bolt = 0
   /** 每影格的環境更新 */
   stage?: AbstractMesh[]
-  env(dt: number, focus: Vector3, light?: () => void) {
-    const due = this.shadowDue(focus, dt); this.atmo.update(dt, due); light?.(); (this.scene.imageProcessingConfiguration as any)._exposure = this.atmo.exposure * this.gain * (1 + this.bolt);   // 走公開的設定會讓所有材質每格重新檢查，白白多花四成時間
+  env(dt: number, focus: Vector3, light?: () => void, fixedShadows=false) {
+    const due = (!fixedShadows || !this.sn) && this.shadowDue(focus, dt); this.atmo.update(dt, due); light?.(); (this.scene.imageProcessingConfiguration as any)._exposure = this.atmo.exposure * this.gain * (1 + this.bolt);   // 走公開的設定會讓所有材質每格重新檢查，白白多花四成時間
     setTone(this.engine, !this.pipe, this.scene.imageProcessingConfiguration.exposure)
     if (!this.gaze) this.stars.set(this.atmo.hour); this.atmo.mat.setMatrix('uStar', this.stars.inv); this.stars.update(dt, this.cam.position, this.engine.getRenderHeight() / this.engine.getRenderWidth(), this.atmo.cave ? 0 : Math.max(this.atmo.k[3], this.atmo.alt * .9), this.atmo.k[0])
     this.front.update(dt, this.atmo, this.cam.position)

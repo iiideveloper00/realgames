@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {DirectionalLight,Texture,Vector3} from 'three'
 import {src} from './offline-game.mjs'
-import {install,layout,checkShell,get,hit,button,cardTap,Rect} from './offline-ui.mjs'
+import {install,layout,checkShell,get,hit,button,cardTap,markerBounds} from './offline-ui.mjs'
 import {asset} from './clash-test.mjs'
 
 const noop=()=>{}, data=new Map()
@@ -15,7 +15,7 @@ try {
   for(const {asset:name} of Object.values(K))assets[name]=asset(name)
   const effects=new Proxy({bombs:[],rifts:[],light:new DirectionalLight()},{get:(o,k)=>o[k]??noop})
   const key='rex-rising-v1', ray=new Vector3()
-  let samples=0, runs=0, edges=0, returns=0
+  let samples=0, runs=0, edges=0, returns=0, stillSeconds=0, hidden=0, full=0
   const required=[0,1,2,10,18,19]
   const chapters=process.argv.includes('--all')?Array.from({length:20},(_,i)=>i):required
   for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const cp of chapters)for(const mode of required.includes(cp)?'abcd':'c'){
@@ -45,6 +45,7 @@ try {
     g.terrain.update=noop
     let home=false,failures=0,first=Infinity,frame=0,last=0,gap=0,drag=false,next=0,expect='',previous='',best=Infinity
     const hz=30, canvas=get('c'),hud=g.hud,act=get('act'),mark=get('mark')
+    let lastMark,stillFrames=0,walkBadge=false
     const note=()=>{first=Math.min(first,frame/hz);last=frame}
     const desc=()=>JSON.stringify([w,cp,mode,frame/hz,g.coach.op,g.ctx,g.target?.icon,g.player.x,g.player.z,g.target?.x,g.target?.z,g.stalled,g.bay?.phase])
     m.onEnd=()=>{home=true;m.title(true,true)}
@@ -55,8 +56,17 @@ try {
     m.title()
     assert.equal(nextTrek()??save.cp,cp)
     const task=m.run(nextTrek()??save.cp,true)
+    let scene
     const tick=async()=>{
       g.update(1/hz)
+      // 同一幀讀鏡頭與指引。任務的 await 續段會改變下一幀的場景。
+      scene=hud.inCine||hud.carded||g.nook?.in||g.crown&&!g.crown.active||
+        g.bay&&['strike','hit','won'].includes(g.bay.phase)||g.echo&&!g.echo.cue||
+        !g.crown&&!g.bay&&!g.coach.ask&&(g.lock||g.cine)
+      if(scene){
+        assert.ok(mark.style.opacity!=='1'&&!g.trail.m.visible,'guide during scene '+desc())
+        hidden++
+      }
       for(let j=0;j<6;j++)await Promise.resolve()
     }
     function up(){if(drag)canvas.emit('pointerup');drag=false}
@@ -73,27 +83,40 @@ try {
     for(;frame<240*hz && m.cp===cp && !home;frame++){
       await tick()
       if(m.cp!==cp)break
-      if(hud.carded&&get('roam')){up();cardTap('roam');continue}
+      if(hud.carded&&get('roam')){up();cardTap('roam');note();continue}
       if(hud.carded&&get('fin')){
         up();cardTap('fin')
         for(let j=0;j<70&&!home;j++)await tick()
         break
       }
       const a=g.player,o=g.target,hand=g.coach.hand,stick=get('stick').querySelector('u')
+      if(g.stage==='baby'&&!g.cine&&!g.lock&&!hud.carded){
+        ray.set(a.x,a.rig.y+3*a.S,a.z).project(g.cam)
+        assert.ok(ray.z<1&&Math.abs(ray.x)<1&&Math.abs(ray.y)<1,'baby off camera '+desc())
+        if(g.coach.op==='move' && !mark.classList.contains('compact') && mark.style.opacity==='1')walkBadge=true
+      }
       const angle=stick.style.opacity==='1'?parseFloat(stick.style.transform.slice(7)):null
       const hot=!act.hidden&&act.classList.contains('hot')
-      if(frame%15===0&&!hud.carded&&hud.root.classList.contains('play')){
+      const visible=mark.style.opacity==='1'
+      if(visible && lastMark && lastMark.key===g.guideKey && a.x===lastMark.x && a.z===lastMark.z){
+        assert.ok(Math.hypot(hud.mx-lastMark.mx,hud.my-lastMark.my)<=4/hz+1e-6,'idle marker >4px/s '+desc())
+        if(++stillFrames===hz){stillSeconds++;stillFrames=0}
+      }else stillFrames=0
+      lastMark=visible?{key:g.guideKey,x:a.x,z:a.z,mx:hud.mx,my:hud.my}:null
+      if(!scene&&frame%15===0&&!hud.carded&&hud.root.classList.contains('play')){
         assert.ok(o && mark.style.opacity==='1' && mark.dataset.mk,'missing objective '+desc())
         const action=act.getBoundingClientRect()
         assert.ok(action.left>=0 && action.right<=w && action.top>=0 && action.bottom<=h,'button bounds '+desc())
-        const scaleMark=mark.classList.contains('near') ? .72 : 1
-        const box=new Rect(hud.mx-32*scaleMark,hud.my-40*scaleMark,64*scaleMark,87*scaleMark)
+        const box=markerBounds(hud),compact=mark.classList.contains('compact')
+        if(!compact)full++
+        if(compact)assert.ok(box.width<=32&&box.height<=30,'arrow footprint '+desc())
         const check=(name,v,r)=>{
           v.project(g.cam)
           if(v.z>1||Math.abs(v.x)>1||Math.abs(v.y)>1)return
           const x=(1+v.x)*w/2,y=(1-v.y)*h/2
-          const area=Math.max(0,Math.min(box.right,x+r)-Math.max(box.left,x-r))*Math.max(0,Math.min(box.bottom,y+r)-Math.max(box.top,y-r))
-          assert.ok(area<=.3*Math.min(box.width*box.height,4*r*r),name+' overlap '+desc()+' '+JSON.stringify([x,y,box]))
+          // 圓標本體不可蓋住角色，窄尾尖可以指進目標範圍。
+          const area=Math.max(0,Math.min(box.right,x+r)-Math.max(box.left,x-r))*Math.max(0,Math.min(hud.my+30,y+r)-Math.max(box.top,y-r))
+          if(!compact)assert.ok(area<=.3*Math.min(box.width*box.height,4*r*r),name+' overlap '+desc()+' '+JSON.stringify([x,y,box]))
         }
         if(!a.data.hideMe){
           check('body',ray.set(a.x,a.rig.y+a.S*3,a.z),32)
@@ -110,14 +133,15 @@ try {
         if(hot)assert.ok(!box.overlaps(act.getBoundingClientRect()))
         ray.copy(g.aimAt).project(g.cam)
         assert.ok(Number.isFinite(ray.x+ray.y+ray.z))
-        assert.equal(hud.edge,ray.z>1||Math.abs(ray.x)>.9||Math.abs(ray.y)>.86)
+        assert.equal(hud.edge,ray.z>1||Math.abs(ray.x)>1||Math.abs(ray.y)>1)
         const rx=ray.z>1?-ray.x:ray.x, ry=ray.z>1?-1:ray.y
         const scale=hud.edge?Math.max(Math.abs(rx),Math.abs(ry)):1
         const dx=(1+rx/scale)*w/2-hud.mx, dy=hud.my-(1-ry/scale)*h/2
         const arrow=parseFloat(mark.firstElementChild.style.transform.slice(7))
-        assert.ok(Math.hypot(dx,dy)<2 || Math.cos(arrow-Math.atan2(dx,dy))>.999,'wrong arrow '+desc())
+        if(hud.edge)assert.ok(Math.hypot(dx,dy)<2 || Math.cos(arrow-Math.atan2(dx,dy))>.999,'wrong edge arrow '+desc())
+        else assert.equal(arrow,Math.PI,'down arrow '+desc())
         assert.equal(mark.querySelector('span').textContent,Math.ceil(a.dist(o))+'m')
-        assert.ok(!box.overlaps(new Rect(w/2-84,0,168,62)),'steps '+desc())
+        assert.ok(box.top>=56+12,'steps '+desc())
         if(hud.edge)edges++
         if(g.returning)returns++
         const path=g.route.points
@@ -154,7 +178,7 @@ try {
           next=frame+hz
         }else if(drag && frame>=next-hz/3)up()
       }else if(mode==='c'){
-        if(frame>=next){tap(hud.mx,hud.my);next=frame+15}
+        if(visible&&frame>=next){tap(hud.mx,hud.my);next=frame+15}
       }else if(hot&&frame>=next){
         up();assert.ok(hit(act.offsetLeft+50,act.offsetTop+50)===act,desc()+hud.root.className);button('act');next=frame+10
       }else if(angle!==null&&!hot)push(54*Math.sin(angle),-54*Math.cos(angle))
@@ -162,6 +186,7 @@ try {
       if(gap>15 || failures)assert.fail('stalled '+desc()+' gap '+gap)
     }
     assert.ok(cp>=13?home:m.cp===cp+1,'unfinished '+desc())
+    if(cp===0)assert.ok(walkBadge,'no full marker after hatching '+desc())
     gap=Math.max(gap,(frame-last)/hz)
     assert.ok(first<=10 && gap<=15 && failures===0,desc()+' '+[first,gap,failures])
     if(cp>=13)assert.ok(!g.playing && !g.bay && !g.crown && !hud.carded,'return home')
@@ -170,8 +195,8 @@ try {
     console.log(w,cp,CP_NAMES[cp],mode,first.toFixed(2),gap.toFixed(2),failures,(frame/hz).toFixed(1))
     runs++
   }
-  assert.ok(edges && returns)
-  console.log({runs,samples,edges,returns})
+  assert.ok(edges && returns && stillSeconds && hidden && full)
+  console.log({runs,samples,edges,returns,stillSeconds,hidden,full})
 }catch(e){
   const row=e.stack?.match(/data:.*?:(\d+):\d+\)?\n/)?.[1]
   if(row)console.error(src.split('\n')[row-1]?.slice(0,180))

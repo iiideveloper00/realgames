@@ -478,7 +478,7 @@ export class Hud {
         q('.destination i').innerHTML=IC.arm
         q('.destination').style.transform='translate(320px,145px)'
         q('.itinerary').innerHTML='<i>✓</i><i class="next">'+IC.sonar+'</i><i>'+IC.ship+'</i>'
-        q('.current path').setAttribute('d','M220 300 L320 145')
+        q('.current').innerHTML='<i style="opacity:1;transform:translate(220px,300px) rotate(-1rad)"><b style="transform:translateX(calc(-100% + 180px))"></b></i>'
       }
       h.style.visibility = 'visible'; h.querySelectorAll<HTMLElement>('[hidden]').forEach((e) => (e.hidden = false))
       h.querySelectorAll<HTMLElement>('.mk').forEach((m, i) => { const e = i > 6; m.className = 'mk ' + 'ocswd'[i % 5] + (e ? ' e' : ''); m.style.transform = `translate(${60 + i * 50}px,${120 + (i % 3) * 60}px)`; m.firstElementChild!.innerHTML = e ? '<path d="M5 4l15 8-15 8 4-8z"/>' : ['<path d="M12 4l8 8-8 8-8-8z"/>', '<circle cx="12" cy="12" r="5"/>', '<path d="M4 13h16l-3 5H7zM12 13V5l5 5"/>'][i % 3]; if (e) (m.firstElementChild as SVGElement).style.transform = `rotate(${i}rad)`; m.lastElementChild!.textContent = `${i}62 m？` })

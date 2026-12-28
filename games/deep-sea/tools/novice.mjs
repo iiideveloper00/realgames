@@ -13,7 +13,7 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
   const {Helm}=await import('../src/helm.ts')
   const {SPECIES}=await import('../src/config.ts')
   const {Life}=await import('../src/creatures.ts')
-  const {Vector3:V,Texture,Object3D}=await import('three')
+  const {Vector3:V,Texture,Object3D,Matrix4}=await import('three')
   let seed=2401
   t.mock.method(Math,'random',()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296))
   const before={...VP}
@@ -43,8 +43,6 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
     dock(state,cb){screen.dock=cb},paused(cb){screen.pause=cb},sliders:noop})
   g.helm=new Helm(g)
   const nav=g.helm,z=g.hud.zone
-  let path=''
-  nav.trail.firstElementChild.firstElementChild={setAttribute(k,d){if(k==='d')path=d}}
   const old=globalThis.requestAnimationFrame
   globalThis.requestAnimationFrame=fn=>{fn();return 0}
   t.after(()=>{globalThis.requestAnimationFrame=old})
@@ -117,33 +115,42 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
             }
           }
           if(f?.cutting&&!f.opening){
+            assert.ok(nav.mark.hidden && nav.trail.hidden && nav.halo.hidden,label+' tracing')
             assert.ok(!g.floe.pad.hidden && g.floe.r>20 && g.floe.spot.style.transform,label+' ice ring')
             assert.ok(VP.h/2-g.floe.r-16>=(nav.opening?20:54),label+' ice versus steps')
             assert.ok(f.index>=0 && f.index<f.points.length,label+' breathing hole')
+          }else if(nav.opening||g.descending||g.shooting||g.hud.fly||d.c2?.cine||f?.opening||g.salvage?.h.finale||
+            g.cl==='charge'||g.cl==='escape'||(['grab','fight'].includes(g.cl)&&!nav.action)){
+            assert.ok(nav.mark.hidden && nav.trail.hidden && nav.halo.hidden,label+' cinematic '+sec)
           }else{
-            assert.ok(!nav.mark.hidden && !nav.trail.hidden && /^M[-\d]+ [-\d]+ L/.test(path) && !/NaN|Infinity/.test(path),label+' route '+sec+' '+path)
-            assert.ok(path.endsWith('L'+mark.x+' '+mark.y),label+' route ends at icon')
-            assert.ok(mark.x>=48 && mark.x<=w-48 && mark.y>=43 && mark.y<=VP.h-45,label+' bounds')
+            assert.ok(!nav.mark.hidden && !nav.trail.hidden,label+' route '+sec)
+            const segments=nav.segments.filter(s=>s.outer.style.opacity==='1')
+            assert.ok(segments.length && segments.every(({outer,inner})=>
+              /^translate.*rotate/.test(outer.style.transform) && /^translateX/.test(inner.style.transform) &&
+              !/NaN|Infinity/.test(outer.style.transform+inner.style.transform)),label+' segments')
+            assert.ok(mark.x>=48 && mark.x<=w-48 && mark.y>=43 && mark.y<=VP.h-45,label+' bounds '+JSON.stringify({mark,q:nav.raw,sec}))
             assert.ok(nav.mark.style.transform.includes(mark.x+'px,'+mark.y+'px'),label+' display')
             assert.equal(nav.arrow.hidden,mark.edge===null)
             const q=nav.raw
             const overlap=(x,y,halfW,halfH,what)=>{
-              const r=mark.small?18:27
+              const r=mark.small?11:28,bottom=mark.small?8:35
               const dx=Math.max(0,Math.min(mark.x+r,x+halfW)-Math.max(mark.x-r,x-halfW))
-              const dy=Math.max(0,Math.min(mark.y+46,y+halfH)-Math.max(mark.y-r,y-halfH))
-              assert.ok(dx*dy<=.30*Math.min(4*halfW*halfH,2*r*(46+r)),label+' '+what+' '+JSON.stringify({mark,x,y,sec}))
+              const dy=Math.max(0,Math.min(mark.y+bottom,y+halfH)-Math.max(mark.y-r,y-halfH))
+              // 縮成三角箭頭後，驗證遮住的面積不超過物件的 10%。
+              const area=mark.small?Math.min(11*14,dx*dy):dx*dy
+              assert.ok(area<=(mark.small ? .10*4*halfW*halfH:.30*Math.min(4*halfW*halfH,2*r*(bottom+r))),label+' '+what+' '+JSON.stringify({mark,x,y,sec}))
             }
             const hull=g.sub.pos.clone().project(g.cam)
             if(Math.abs(hull.z)<=1)overlap((1+hull.x)*w/2,(1-hull.y)*height/2,.19*height,.15*height,'sub')
             if(mark.edge===null){
               overlap(q.x,q.y,nav.fish?50:39,nav.fish?38:31,'target')
-              if(g.hud.fly)assert.ok(Math.abs(mark.x-w/2)>=211,label+' photo')
-              else assert.ok(Math.hypot(mark.x-q.x,mark.y-q.y)<Math.max(155,.34*height),label+' projection '+JSON.stringify({mark,q}))
+              assert.ok(nav.mark.classList.contains('tail'),label+' tail')
+              assert.ok(Math.abs(mark.x-q.x)<2 && mark.y<q.y,label+' straight '+JSON.stringify({mark,q,sec}))
             }
             else assert.ok(Math.cos(mark.edge)*(q.x-w/2)+Math.sin(mark.edge)*(q.y-VP.h/2)>=0,label+' arrow')
-            assert.ok(Math.hypot(w-48-mark.x,48-mark.y)>60,label+' pause')
-            assert.ok(Math.abs(mark.x-w/2)>102 || mark.y>=100,label+' steps')
-            assert.ok(Math.hypot(108-mark.x,VP.h-86-mark.y)>86,label+' stick')
+            assert.ok(Math.hypot(w-48-mark.x,48-mark.y)>60,label+' pause '+JSON.stringify({mark,sec}))
+            assert.ok(mark.y-(mark.small?(mark.edge===null?6:12):28)>=64+12,label+' steps')
+            assert.ok(Math.hypot(108-mark.x,VP.h-86-mark.y)>86,label+' stick '+JSON.stringify({mark,sec}))
             if(!nav.button.hidden)assert.ok(Math.hypot(nav.actionX-mark.x,nav.actionY-mark.y)>86,label+' button')
             assert.ok(nav.actionX-52>=20 && nav.actionX+52<=w-20 && nav.actionY+52<=VP.h-20)
           }
@@ -201,6 +208,7 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
         }
       }
       assert.equal(g.mode,'done',label)
+      assert.ok(nav.mark.hidden && nav.trail.hidden,label+' settlement route')
       await new Promise(r=>setImmediate(r))
       assert.ok(screen.result && (day?read().log[day.key]:read().fin[m]),label+' settlement')
       assert.ok(first<=10 && gap<=15 && !fail && checks && progress,label+' '+JSON.stringify({first,gap,fail}))
@@ -214,9 +222,43 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
 
   if(process.env.OTHER||process.env.DAYS)return
   // No input: assistance is visible but can't teach a photo, a gesture, or the controls.
-  g.s=fresh();storage(g.s);g.raw=JSON.stringify(g.s);g.toTitle();screen.play()
-  for(let j=0;j<1800;j++)g.tick(1/30)
-  assert.ok(nav.assisted && !g.s.lab.scan && !g.s.tut && g.got.size===1 && g.mode==='dive','one idle step')
+  const matrix=new Matrix4(),pos=new V()
+  for(const [w,h] of [[640,300],[1200,540],[915,412]]){
+    VP.w=w;VP.h=h;g.cam.aspect=w/h;g.cam.updateProjectionMatrix()
+    g.s=fresh();storage(g.s);g.raw=JSON.stringify(g.s);g.toTitle();screen.play()
+    let width=Infinity,peak=0
+    const movement=[]
+    for(let j=0;j<1800;j++){
+      const prev=nav.marker, fish=nav.fish
+      pos.copy(g.sub.pos)
+      g.tick(1/30)
+      if(j===1200){
+        assert.ok(!nav.mark.hidden && nav.marker.edge===null && nav.fish?.id==='fusilier','40s guide')
+        assert.ok(Math.abs(nav.marker.x-nav.raw.x)<2 && nav.marker.y<nav.raw.y,'40s projection')
+      }
+      if(nav.mark.hidden || !nav.fish || nav.fish!==fish || pos.distanceTo(g.sub.pos)>.001)movement.length=0
+      else{
+        movement.push(Math.hypot(nav.marker.x-prev.x,nav.marker.y-prev.y))
+        if(movement.length>30)movement.shift()
+        if(movement.length===30)peak=Math.max(peak,movement.reduce((a,b)=>a+b,0))
+      }
+      if(nav.mark.hidden || !nav.fish)continue
+      const school=life.schools.find(s=>s.target===nav.fish)
+      assert.ok(school.mesh.visible && school.mesh.count>0)
+      school.mesh.getMatrixAt(0,matrix)
+      assert.ok(new V().setFromMatrixPosition(matrix).distanceTo(nav.at)<.001,'fish at pin '+j)
+      if(nav.fish.id==='angelfish'){
+        const geo=school.mesh.geometry
+        if(!geo.boundingBox)geo.computeBoundingBox()
+        const x=z=>new V(0,0,z).applyMatrix4(matrix).project(g.cam).x
+        width=Math.min(width,Math.abs(x(geo.boundingBox.max.z)-x(geo.boundingBox.min.z))*w/2)
+      }
+    }
+    assert.ok(movement.length===30 && peak<=4.001,'stationary marker '+w+' '+peak)
+    assert.ok(width>=60 && Number.isFinite(width),'first fish width '+width)
+    t.diagnostic(w+' first fish minimum width '+width.toFixed(1)+' px, stationary peak '+peak.toFixed(2)+' px/s')
+    assert.ok(nav.assisted && !g.s.lab.scan && !g.s.tut && g.got.size===1 && g.mode==='dive','one idle step')
+  }
   g.dive(0,'restart')
   g.s.lab.scan=1
   for(let j=0;j<540;j++)g.tick(1/30)

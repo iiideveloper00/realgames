@@ -4,7 +4,7 @@ import {it,expect,vi} from 'vitest'
 import {Vector3 as V} from '@babylonjs/core/Maths/math.vector'
 import {Game,scenario,HOME} from '../../src/game/game'
 import {STEPS} from '../../src/game/story'
-import {Guidance,pin,targetPin} from '../../src/game/navigation'
+import {Guidance,pin,PinMotion,targetPin} from '../../src/game/navigation'
 import {coords,pitches,rig,traverse} from '../../src/game/rappel'
 import {Pilot} from '../../src/ui/pilot'
 import {VP} from '../../src/ui/view'
@@ -12,9 +12,9 @@ import * as panels from '../../src/ui/panels'
 import {LandMini} from '../../src/game/landing'
 import {DrillMini} from '../../src/game/mini'
 
-const stage=vi.hoisted(()=>({icons:'',dir:'',edge:false}))
+const stage=vi.hoisted(()=>({icons:'',dir:'',edge:false,small:false}))
 vi.mock('../../src/ui/view',()=>({VP:{w:640,h:300,l:0,r:0,t:0,b:0},at:(s:string)=>({style:{},selector:s,getAttribute:()=>null,setAttribute:(k:string,v:string)=>{if(k==='data-stage')stage.icons=v}}),
-  cls:(e:any,k:string,v:boolean)=>{if(e.selector==='#mk'&&k==='edge')stage.edge=v},sty:(e:any,k:string,v:string)=>{e.style[k]=v;if(e.selector==='#mk'&&k==='--dir')stage.dir=v},txt:(e:any,v:string)=>e.textContent=v}))
+  cls:(e:any,k:string,v:boolean)=>{if(e.selector==='#mk'&&(k==='edge'||k==='small'))stage[k]=v},sty:(e:any,k:string,v:string)=>{e.style[k]=v;if(e.selector==='#mk'&&k==='--dir')stage.dir=v},txt:(e:any,v:string)=>e.textContent=v}))
 const nop=()=>{}, dt=.05
 const silent=()=>new Proxy({} as any,{get:(v,k)=>v[k]??nop})
 function element():any{
@@ -31,7 +31,7 @@ vi.spyOn(panels,'pick').mockImplementation((h,_t,_o,select)=>{
 })
 // 包含指尖與距離字樣的外框。以兩者較小的面積為分母，避免小物件整個被吞掉。
 function checkOverlap(p:any,x:number,y:number,w:number,h:number){
-  const r=32*p.size,b=58*p.size
+  const r=p.small?10:28*p.size,b=p.small?10:38*p.size
   const dx=Math.max(0,Math.min(p.x+r,x+w)-Math.max(p.x-r,x-w))
   const dy=Math.max(0,Math.min(p.y+b,y+h)-Math.max(p.y-r,y-h))
   if(dx*dy>.30*Math.min(4*w*h,2*r*(r+b)))throw Error('遮住目標或主角 '+JSON.stringify({p,x,y,w,h}))
@@ -44,7 +44,8 @@ class Log{
   }
   check(p:any,path:number[][],target:number[],origin:number[]){
     this.samples++
-    if(!p||!Number.isFinite(p.x+p.y)||p.x<48||p.x>VP.w-48||p.y<80||p.y>VP.h-54||
+    const r=p?.small?10:28*p?.size
+    if(!p||!Number.isFinite(p.x+p.y)||p.x<r||p.x>VP.w-r||p.y-r<71||p.y>VP.h-54||
       (p.y>VP.h-165&&(p.x<205||p.x>VP.w-205))) throw Error('標記越界或蓋住控制區 '+JSON.stringify(p))
     if(path.length<2||Math.hypot(path[0][0]-origin[0],path[0][1]-origin[1])>.01||path.some(v=>!Number.isFinite(v[0]+v[1]))||
       Math.hypot(path.at(-1)![0]-target[0],path.at(-1)![1]-target[1])>.01)throw Error('光路斷開 '+JSON.stringify({origin,target,path}))
@@ -73,7 +74,7 @@ function story(m:number,user:string){
     cave:{on:false},trip:{on:false},laser:silent(),mate:{displayed:new V(-44,0,-22)},pad:{show:nop,posts:[-2,2,6,10].map(x=>({p:new V(-44+x,0,-22)}))},
     crate:{x:HOME.box[0],z:HOME.box[1],on:true,root:{position:new V(HOME.box[0],0,HOME.box[1])}},crate2:{on:false},
     snd:silent(),hud:{input:I,root:element(),action:(a:any)=>button=a?.icon??'',hint:(t:any)=>tip=t,gesture:(s:string)=>gesture=s,
-      marker:(x:number,y:number,on:boolean,_d:string,key:string,_hot:boolean,size:number)=>marker=on?{x,y,key,size}:null,show:nop,mode:nop,gauge:nop,speed:nop,tank:nop,base:nop,vitals:nop,helmet:nop,
+      marker:(x:number,y:number,on:boolean,_d:string,key:string,_hot:boolean,size:number)=>marker=on?{x,y,key,size,small:stage.small}:null,show:nop,mode:nop,gauge:nop,speed:nop,tank:nop,base:nop,vitals:nop,helmet:nop,
       warn:nop,trimSay:nop,toast:nop,award:nop,banner:nop,say:nop,praise:nop,pulse:nop,assisting:nop,objective:nop},
     play:(_:unknown,cb:Function)=>cb(),sleep:(_:number,cb:Function)=>cb(),arrive:()=>false,
     checkpoint:nop,addCable:nop,adopt:nop,dressUp:nop,die(){log.fail++},
@@ -105,7 +106,7 @@ function story(m:number,user:string){
     while(g.advanceStart()){}
     expect(g.step.id).toBe('look')
   }else g.begin(true)
-  let waiting=0
+  let waiting=0,stillTravel=0
   const queue:any[]=[]
   for(let i=0;i<12000&&!completed;i++){
     g.clock(dt)
@@ -117,7 +118,13 @@ function story(m:number,user:string){
     const goal=g.goal(),old=pos.clone(),id=g.step.id,drive=g.mode==='drive'
     if(!goal)throw Error('無目標 '+id)
     const dx=goal.x-pos.x,dz=goal.z-pos.z,d=Math.hypot(dx,dz),a=Math.atan2(dx,dz)-g.yaw
+    const lastMarker=marker
     g.ui(dt,goal)
+    if(user==='idle' && i>0 && i<=20){
+      expect(marker.key).toBe(lastMarker.key)
+      stillTravel+=Math.hypot(marker.x-lastMarker.x,marker.y-lastMarker.y)
+      if(i===20)expect(stillTravel).toBeLessThanOrEqual(4)
+    }
     if(i%10===0){
       const path=g.way(goal),v=g.screen(goal),tipY=g.screen(goal,g.mode==='mini'?(id==='valve'?.18:id==='drill'?1.25:0):marker.key==='wheel'?2.25:marker.key==='box'||g.build?1.1:1.65).y
       log.check(marker,path,[goal.x,goal.z],drive?[car.x,car.z]:[pos.x,pos.z])
@@ -203,10 +210,10 @@ function rope(leg:1|2,user:string){
     const p=path[f.i],q=coords(f,p),dx=p.x-q.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1
     const x=VP.w/2+dx*22,y=VP.h/2-dy*22
     c.paint(x,y,VP.w/2,VP.h/2,dx,dy,f.i,path.length,['rope','sci','flag'],f.docked)
-    const mark=targetPin(VP,x,y,VP.w/2,VP.h/2)
+    const mark=(c as any).point
     if(i%10===0){
       log.check((c as any).point,[[q.x,q.y],[p.x,p.y]],[p.x,p.y],[q.x,q.y])
-      expect((c as any).point).toEqual(mark)
+      if(!mark.edge)expect(Math.abs(mark.x-x)).toBeLessThanOrEqual(3)
       const length=parseFloat(root.querySelector('.beam').style.width)
       expect(length).toBeCloseTo(Math.hypot((mark.edge?mark.x:x)-VP.w/2,(mark.edge?mark.y:y)-VP.h/2))
       checkOverlap(mark,VP.w/2,VP.h/2,26,42)
@@ -318,12 +325,47 @@ it.each([[640,300],[915,412],[1200,540]])('%i×%i 大鈕四邊含換手、瀏海
   }
 })
 
+it.each([[640,300],[915,412],[1200,540]])('%i×%i 同一目標靜止時每秒累計位移不超過 4 px',(w,h)=>{
+  Object.assign(VP,{w,h})
+  const c=new Pilot({hud:{},snd:silent()} as any,element())
+  // 主角不動，模擬鏡頭微晃，涵蓋避讓邊界、接近 80px、步驟列及畫面外。
+  for(const [id,x,y] of [[0,w/2+82,h*.65],[1,w/2+80,h*.6],[2,w/2,105],[3,-50,h*.6]]){
+    let last:any,travel=0
+    for(let i=0;i<=60;i++){
+      c.input(1,2,false,dt,{assisted:false})
+      c.paint(x+1.3*Math.sin(i),y+1.3*Math.cos(i*.8),w/2,h*.6,1,2,id,5,['rope','sci','flag'])
+      const p=(c as any).point
+      if(last)travel+=Math.hypot(p.x-last.x,p.y-last.y)
+      if(i%20===0){expect(travel).toBeLessThanOrEqual(4);travel=0}
+      last=p
+    }
+  }
+})
+it('沿正上方平滑避開主角，0.3 秒內到位，步驟列下方不足時只留箭頭',()=>{
+  const v={w:640,h:300,l:0,r:0,t:0,b:0},motion=new PinMotion()
+  const at=(hx:number)=>targetPin(v,320,253,hx,224)
+  const first=motion.update(at(210),1,0),goal=at(320)
+  const next=motion.update(at(320),1,.05)
+  expect(next.y).toBeLessThan(first.y)
+  expect(next.y).toBeGreaterThan(goal.y)
+  for(let i=0;i<5;i++){
+    const p=motion.update(at(320),1,.05)
+    expect(p.x).toBe(320);expect(p.angle).toBe(Math.PI/2)
+    expect(p.y-28*p.size).toBeGreaterThanOrEqual(59+12)
+    if(i===4)expect(p.y).toBeCloseTo(goal.y)
+  }
+  const arrow=targetPin(v,320,128,320,150)
+  expect(arrow.small).toBe(true);expect(arrow.x).toBe(320)
+  expect(arrow.y-10).toBeGreaterThanOrEqual(59+12)
+  expect(arrow.y+10).toBeLessThan(128)
+})
+
 it('靠近 80 像素才縮小，距離數字留在目標上方',()=>{
   const v={w:915,h:412,l:0,r:0,t:0,b:0}
   const close=targetPin(v,430,265,430,344),far=targetPin(v,430,265,430,345)
   expect(close.near).toBe(true);expect(far.near).toBe(false)
   expect(close.size).toBeLessThan(far.size)
-  expect(close.y+58*close.size).toBeLessThan(265)
+  expect(close.y+38*close.size).toBeLessThan(265)
 })
 it('繩降放手只帶到第一站，採樣等下一次觸碰，也不算學會',()=>{
   const f=rig(1),path=pitches(f),S={flags:{}},root=element()

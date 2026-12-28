@@ -13,6 +13,31 @@ const phases:Record<string,number[]>={
   b1:[0,1,1,2], b2:[0,0,1,2], b3:[0,1], b4:[0,1,2,2], b5:[0,0,0,1,2,2],
   'day-lady':[0,1], 'day-petal':[0,1], 'day-spider':[0,1,2,2], 'day-beetle':[0,1,2,1,2]
 }
+// y 是圖示中心。保留步驟列 46px、間隔 12px 及圓框半徑 32px。
+export class MarkerPosition {
+  x=0; y=0; arrow=false
+  private lift=0;private width=0;private height=0
+  private key:unknown
+  reset(){this.key=undefined}
+  place(key:unknown,dt:number,still:boolean,x:number,base:number,limit:number,top:number,arrowY:number,edge=false){
+    const same=this.key===key&&this.width===VW&&this.height===VH
+    this.width=VW;this.height=VH
+    const lift=Math.max(0,base-limit)
+    // 只平滑避讓量，跟拍時橫座標始終跟著投影。
+    const step=VH*dt/.25
+    this.lift=same?Math.max(this.lift-step,Math.min(this.lift+step,lift)):lift
+    const arrow=edge||Math.min(base,limit)<top+90
+    let y=arrow?Math.max(top+68,arrowY):Math.max(top+90,base-this.lift)
+    if(same)y=Math.max(this.y-step,Math.min(this.y+step,y))
+    // 固定目標時濾掉待機鏡頭晃動，留四分之一像素的顯示取整餘裕。
+    const d=Math.hypot(x-this.x,y-this.y)
+    const k=same&&still?(d<.5?0:Math.min(1,2.4*dt/d)):1
+    this.x+=(x-this.x)*k;this.y+=(y-this.y)*k
+    this.arrow=arrow||this.y<top+90||this.y>base+8||Math.abs(this.x-x)>4
+    this.key=key
+  }
+}
+
 export class Hud {
   root = document.getElementById('ui')!; input: Input; b: Record<string, HTMLElement> = {}; private toastT = 0; private noteT = 0; private subT = 0; private notes: [string, string][] = []; private beatEl: HTMLElement; private comboEl: HTMLElement; private comboT = 0; private v = new THREE.Vector3(); private hintKey = ''; private loadEl: HTMLElement; private markEl: HTMLElement; private hp: SVGCircleElement; private last = ''; private value = ''; private hot = false
   constructor() {
@@ -141,10 +166,12 @@ export class Hud {
   private seen = new WeakMap<HTMLElement, { o: string; x: number; y: number; a: number }>()
   /** 只在真的有動的時候寫：透明度、位置（四分之一像素）、轉角 */
   private put(e: HTMLElement, o: string, x = 1e9, y = 0, a = 1e9) { let s = this.seen.get(e); if (!s) this.seen.set(e, (s = { o: '', x: 1e9, y: 0, a: 1e9 })); if (s.o !== o) e.style.opacity = s.o = o; if (x < 1e9) { x = Math.round(x * 4) / 4; y = Math.round(y * 4) / 4; if (s.x !== x || s.y !== y) { s.x = x; s.y = y; e.style.transform = `translate(${x}px,${y}px)` } } if (a < 1e9 && s.a !== a) { s.a = a; (e.firstElementChild as HTMLElement).style.transform = `rotate(${a}deg)` } }
-  private smallMark = false
+  private pos=new MarkerPosition()
+  private lastHero=new THREE.Vector3()
+  private elapsed=0
   private markI = '?'; private mp: THREE.Vector3 | null = null; private md = 0; private mo = false; private lp: THREE.Vector3 | null = null; private ln = -1
   /** 目標標記指著誰；位置由 track 每格跟 */
-  marker(p: THREE.Vector3 | null, d = 0, icon = '') { if (p !== this.mp) this.trackT = 0; this.mp = p; this.md = d; if (p && icon !== this.markI) { this.markI = icon; this.markEl.querySelector('span')!.innerHTML = icon || I.mark } }
+  marker(p: THREE.Vector3 | null, d = 0, icon = '') { if (p !== this.mp) this.trackT = 0; this.mp = p; if(!p)this.hideMarker(); this.md = d; if (p && icon !== this.markI) { this.markI = icon; this.markEl.querySelector('span')!.innerHTML = icon || I.mark } }
   load(p: THREE.Vector3 | null, n = 0, need = 0, icon = '') { if (p !== this.lp) this.trackT = 0; this.lp = p; if (!p) return; const k = n * 100 + need; if (k !== this.ln) { this.ln = k; let h = ''; for (let i = 0; i < need; i++) h += `<i class="${i < n ? 'f' : ''}"></i>`; this.loadEl.querySelector('.pips')!.innerHTML = h + (n > need ? `<b>+${n - need}</b>` : '') } if (this.loadI !== icon) { this.loadI = icon; this.loadEl.querySelector('span')!.innerHTML = icon } }
   private loadI = ''
   /** 搖桿該往哪一側推：目標在背後時，標記放同一側 */ side = 0
@@ -197,47 +224,45 @@ export class Hud {
     this.b.steps.innerHTML=stepIcons(row,phase)
   }
   x=0;y=0;off=false
-  hit(x:number,y:number){return !!this.mp&&Math.hypot(x-this.x,y-this.y)<46}
+  hit(x:number,y:number){return !!this.mp&&this.markEl.style.opacity!=='0'&&Math.hypot(x-this.x,y-this.y)<46}
   private trackT=0
   private meters=-1
-  track(cam:THREE.Camera,dt=1,hero?:THREE.Vector3,height=2){
+  hideMarker(){
+    this.pos.reset();this.trackT=this.elapsed=0
+    this.put(this.markEl,'0')
+  }
+  track(cam:THREE.Camera,dt:number,hero:THREE.Vector3,height=2){
+    this.elapsed+=dt
     if((this.trackT-=dt)>.0001)return
     this.trackT=1/30
-    if(!this.mp){this.put(this.markEl,'0');return}
+    if(!this.mp){this.hideMarker();return}
     const i=this.input,w=VW,h=VH,edge=w-i.right,base=h-i.bottom
     const {x:tx,y:ty,back}=this.project(this.mp,0,cam)
     const off=back||tx<0||tx>w||ty<0||ty>h
     const top=off?ty:Math.max(ty-55,Math.min(ty-20,this.project(this.mp,height,cam).y-6))
-    const p=this.project(hero??this.mp,0,cam)
+    const p=this.project(hero,0,cam)
     const near=!off&&!p.back&&Math.hypot(p.x-tx,p.y-ty)<80
     const dx=tx-w/2,dy=back?h/2:ty-h/2
     const k=Math.min((w/2-62)/Math.max(.001,Math.abs(dx)),(h/2-68)/Math.max(.001,Math.abs(dy)))
-    const limit=(x:number,l:number,r:number)=>Math.min(r,Math.max(l,x))
-    const ax=limit(off?w/2+dx*k:tx,i.left+42,edge-42)
-    const ay=limit(off?h/2+dy*k:top-76,i.top+42,base-64)
-    const bx=i.swap?i.left+52:edge-52
-    const t=i.thumb, sx=t?i.stickX(t.x):i.hx,sy=t?i.stickY(t.y):i.hy
-    // 先試正上方。頂到步驟列或撞上工蟻時從兩側挑最近的空位。
-    let x=ax,y=ay,best=Infinity
-    for(const level of [ay,i.top+42,base-64]){
-      for(const offset of offsets){
-        const u=limit(ax+offset,i.left+42,edge-42)
-        const v=Math.max(level,Math.abs(u-w/2)<112||u>edge-100?i.top+90:0)
-        if(!p.back&&Math.abs(u-p.x)<86&&v>p.y-106&&v<p.y+74)continue
-        if(!off&&Math.abs(u-tx)<64&&v>top-69)continue
-        if(Math.hypot(u-edge+28,v-i.top-28)<74 || Math.hypot(u-i.hx,v-i.hy)<106)continue
-        if(Math.abs(u-bx)<104&&v>base-168||Math.hypot(u-sx,v-sy)<116)continue
-        const cost=Math.abs(u-ax)+Math.abs(v-ay)*.45
-        if(cost<best){x=u;y=v;best=cost}
-        if(!cost)break
-      }
-      if(best<=190)break
-    }
-    this.x=x;this.y=y
-    const angle=Math.atan2(off?dy:top-y,off?dx:tx-x)*180/Math.PI
-    this.put(this.markEl,near?'.76':'1',x,y,Math.round(angle))
-    if(near!==this.smallMark){this.smallMark=near;this.markEl.classList.toggle('near',near)}
-    this.markEl.classList.toggle('below',angle>44&&angle<136)
+    const x=off?w/2+dx*k:tx
+    const y=off?h/2+dy*k:top-70
+    let ceiling=y
+    if(!p.back&&Math.abs(x-p.x)<80&&y<p.y+75)ceiling=Math.min(ceiling,p.y-108)
+    const t=i.thumb,sx=t?i.stickX(t.x):i.hx,sy=t?i.stickY(t.y):i.hy
+    if(Math.abs(x-sx)<105)ceiling=Math.min(ceiling,sy-132)
+    if(!this.b.bite.hidden&&Math.abs(x-(i.swap?i.left+52:edge-52))<94)ceiling=Math.min(ceiling,base-173)
+    const margin=x>edge-96?i.top+12:i.top
+    const still=this.lastHero.distanceToSquared(hero)<.0001
+    this.lastHero.copy(hero)
+    const pos=this.pos
+    const outside=off||x<i.left+38||x>edge-38
+    pos.place(this.mp,this.elapsed,still,Math.max(i.left,Math.min(edge,x)),y,ceiling,margin,
+      Math.min(off?y:top-14,ceiling+54,base-14),outside)
+    this.elapsed=0
+    this.x=pos.x;this.y=pos.y
+    this.put(this.markEl,near?'.76':'1',pos.x,pos.y,off?Math.round(Math.atan2(dy,dx)*180/Math.PI):90)
+    this.markEl.classList.toggle('arrow',pos.arrow)
+    this.markEl.classList.toggle('near',near)
     if(off!==this.off){this.off=off;this.markEl.classList.toggle('off',off)}
     const n=Math.ceil(this.md)
     if(n!==this.meters){
@@ -245,6 +270,5 @@ export class Hud {
     }
   }
 }
-const offsets=[0,68,-68,88,-88,114,-114,138,-138,162,-162,190,-190,216,-216,244,-244,276,-276,344,-344]
 export const stepIcons=(icons:string[],phase:number)=>icons.map((v,j)=>'<b class="'+(j===phase?'current':j<phase?'passed':'')+'">'+v+'</b>').join('')
 export { el }

@@ -23,6 +23,7 @@ export class LandMini implements Mini {
     const p = this.pos, h = Math.max(0, p.y - this.gy - 4), k = clamp(h / 105) ** .75, e = .20 + .92 * k, B = this.o.big ?? 1, D = (13 + 11 * k) * B, T = this.g.w.terrain, c = V(p.x + 2.2 * (1 - k), p.y + 1.6 * B * B + Math.sin(e) * D, p.z - Math.cos(e) * D); c.y = Math.max(T.surface(c.x, c.z) + 1.5, c.y); const q = e + .13 + .05 * k; this.g.camFix = { p: c, l: V(c.x - 2.2 * (1 - k) * .8, c.y - Math.sin(q) * 40, c.z + Math.cos(q) * 40), fov: .86, k: snap ? 99 : 8 }
   }
   private auto=false
+  get presenting(){return this.auto || !!this.res}
   private helped=false
   target(){return V(this.o.pad[0],this.gy+.4,this.o.pad[1])}
   update(g: Game, dt: number, held: boolean) {
@@ -30,6 +31,7 @@ export class LandMini implements Mini {
     if (this.res) { this.down += dt; s.thr *= Math.exp(-dt * 6); s.update(dt, g.w.cam.position); g.snd.loop('jet', false); if (this.down > 1.7) { const r = this.res; this.kept = true; g.endMini(); r.ok ? o.done(r, s) : (g.startMini(new LandMini({ ...o, first: true /* 摔了就再教一次 */, miss: (o.miss ?? 0) + 1 }, s))) } return }
     if(I.act)this.auto=true
     if(!this.auto && g.takeHelp('land',this.t)){this.auto=this.helped=true}
+    if(this.auto)this.ring.setEnabled(false)
     if(!this.auto&&this.pos.y-this.gy>4){
       this.vel.y=0
       this.pos.x+=I.mx*dt*5;this.pos.z+=I.my*dt*5

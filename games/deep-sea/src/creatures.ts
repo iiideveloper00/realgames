@@ -71,6 +71,7 @@ function swimOffsets(n: number) {
   }
   return phases
 }
+const guideMatrix=new THREE.Matrix4()
 export class School {
   private phases: Float64Array
   mesh: THREE.InstancedMesh; p: Float32Array; v: Float32Array; off: Float32Array; ph: THREE.InstancedBufferAttribute; c = V(); t = Math.random() * 100; target: Target; scare = 0; shift = V(); /** 有設定就整群往這裡游（第一次潛航、熱泉途中） */ come: V3 | null = null
@@ -82,9 +83,27 @@ export class School {
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, b = Math.acos(Math.random() * 2 - 1), r = Math.cbrt(Math.random()); this.off.set([Math.sin(b) * Math.cos(a) * r * ext.x, Math.cos(b) * r * ext.y, Math.sin(b) * Math.sin(a) * r * ext.z, sz * (.75 + Math.random() * .5)], i * 4); this.p.set([this.c.x + this.off[i * 4], this.c.y + this.off[i * 4 + 1], this.c.z + this.off[i * 4 + 2]], i * 3); this.v.set([0, 0, speed], i * 3); this.fph[i] = Math.random() * 6 }
     this.target = { id, pos: this.c, r: ext.x * .7, on: true }
   }
+  private guideSize=0
+  // 只替換第一個實例，仍用同一套擺尾動畫。側身朝向鏡頭，魚群中心就是這條魚的位置。
+  showGuide(cam:THREE.PerspectiveCamera,screenHeight:number){
+    const solo=this.target.id==='angelfish'
+    const depth=-this.q.copy(this.c).applyMatrix4(cam.matrixWorldInverse).z
+    if(depth<=0)return
+    // 模型從鼻尖到尾鰭長約 1.2，保留擺尾和透視的餘量。
+    const size=this.guideSize=Math.max(solo?2.1:1, (solo?62:32)*2*depth/(screenHeight*cam.projectionMatrix.elements[5]))
+    const right=this.q.setFromMatrixColumn(cam.matrixWorld,0)
+    this.qn.setScalar(size)
+    guideMatrix.makeRotationY(Math.atan2(right.x,right.z)).scale(this.qn).setPosition(this.c)
+    this.mesh.setMatrixAt(0,guideMatrix)
+    this.ph.setX(0,this.fph[0]);this.ph.needsUpdate=true
+    this.mesh.visible=true
+    send(this.mesh,solo?1:Math.max(1,this.mesh.count))
+    if(!School.photo)focus.value.set(this.c.x,this.c.y,this.c.z,Math.max(this.target.r*1.75,size)**2)
+  }
   /** 拍照要對準的那一條：離鏡頭近、旁邊又有同伴的魚；r 是照片要涵蓋的範圍 */
-  pick(from: V3) { let bi = 0, bs = 1e9; const P = this.p, n = Math.min(this.n, 60); for (let i = 0; i < n; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; let m = 0; for (let j = 0; j < n; j++) if (j !== i && Math.hypot(P[j * 3] - x, P[j * 3 + 1] - y, P[j * 3 + 2] - z) < 1.8) m++; const s = Math.hypot(x - from.x, y - from.y, z - from.z) - Math.min(m, 6) * 2; if (s < bs) { bs = s; bi = i } } return { pos: V(P[bi * 3], P[bi * 3 + 1], P[bi * 3 + 2]), r: clamp(this.off[bi * 4 + 3] * 1.5, .35, 1.4) } }
+  pick(from: V3) { if(this.guideSize)return {pos:this.c,r:this.guideSize*.68}; let bi = 0, bs = 1e9; const P = this.p, n = Math.min(this.n, 60); for (let i = 0; i < n; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; let m = 0; for (let j = 0; j < n; j++) if (j !== i && Math.hypot(P[j * 3] - x, P[j * 3 + 1] - y, P[j * 3 + 2] - z) < 1.8) m++; const s = Math.hypot(x - from.x, y - from.y, z - from.z) - Math.min(m, 6) * 2; if (s < bs) { bs = s; bi = i } } return { pos: V(P[bi * 3], P[bi * 3 + 1], P[bi * 3 + 2]), r: clamp(this.off[bi * 4 + 3] * 1.5, .35, 1.4) } }
   update(dt: number, x: Ctx) {
+    this.guideSize=0
     const wasVisible = this.mesh.visible, near = this.c.distanceTo(x.cam); this.mesh.visible = near < 95; if (near > 48 && !this.come) { /* 遠的魚群隔格算 */ this.wait += dt; if (this.wait < .028 && (!this.mesh.visible || wasVisible)) return; dt = this.wait } this.wait = 0; this.t += dt * (1 + this.scare * .6); if (this.come) { /* 帶路時不跟著原本的繞圈路線走 */ a2.copy(this.c); this.path(this.t, this.c); this.shift.subVectors(a2, this.c); this.c.copy(a2) } else { this.path(this.t, this.c); this.c.add(this.shift) } if (this.come) { a1.subVectors(this.come, this.c); const d = a1.length(); if (d > .05) { a1.multiplyScalar(Math.min(1, (d > 26 ? 15 : d > 9 ? 10 : 7) * dt / d)); this.shift.add(a1); this.c.add(a1) } const g = height(this.c.x, this.c.z) + 1.6; if (this.c.y < g) this.c.y = g } if (near > 130) return
     const mA = this.mesh.instanceMatrix.array as Float32Array, mL = this.low?.instanceMatrix.array as Float32Array, hp = this.ph.array as Float32Array, lp = this.lph?.array as Float32Array, cX = x.cam.x, cY = x.cam.y, cZ = x.cam.z, fx = x.dir.x, fy = x.dir.y, fz = x.dir.z, pic = School.photo === this.target; let nh = 0, nl = 0; const P = this.p, W = this.v, ph = this.fph, s = x.sub, R = this.tight < 1 ? 3.2 : 5 + x.subV.length() * .7 + (x.lamp ? this.light : 0), T = this.tight; let sc = 0; this.lk = damp(this.lk, this.look ? .9 : 0, 3, dt)
     const phase = this.phases, t = x.t*.4, cx = Math.cos(t)*.9, sx = Math.sin(t)*.9
@@ -162,7 +181,12 @@ export class Life {
     // ── 蓋刺魚：在礁頭附近單獨巡游 ──
     const ang = merge([loft(1, [[0, .012, .012, .01], [.06, .085, .07, .035], [.22, .25, .20, .075], [.48, .33, .29, .085], [.72, .25, .235, .06], [.88, .085, .085, .028], [1, .07, .07, .01]], 13, 5), fin([0, .26, .26], [0, .16, -.34], [0, .30, -.46], [0, .40, .02], .02, 4, 3), fin([0, -.24, .06], [0, -.15, -.34], [0, -.27, -.46], [0, -.36, -.1], .02, 3, 3), fin([0, .07, -.48], [0, -.07, -.48], [0, -.13, -.72], [0, .13, -.72], 0, 5, 3), ...mirror((s) => fin([s * .07, .0, .2], [s * .07, -.09, .19], [s * .17, -.09, .02], [s * .18, .02, .04], 0, 3, 3))])
     const spots: V3[] = []; for (let i = 0; i < 400 && spots.length < 6; i++) { const x = REEF.x + (r() - .5) * 60, z = REEF.z + (r() - .5) * 60, h = height(x, z); if (h > height(x + 5, z) + 2 && spots.every((s) => s.distanceTo(V(x, h, z)) > 13)) spots.push(V(x, h + 1.4, z)) } while (spots.length < 6) { const x = (r() - .5) * 50, z = REEF.z + (r() - .5) * 50; spots.push(V(x, height(x, z) + 2, z)) }
-    const am = skin(t.angelfish, { swim: SWIM(1, .06, 'x', 4), key: 'fish', inst: true, rough: .4 }).m; spots.forEach((s) => { const sch = new School('angelfish', ang.clone(), am, 2, (tt, o) => o.set(s.x + Math.cos(tt * .25) * 3.4, Math.max(height(s.x + Math.cos(tt * .25) * 3.4, s.z + Math.sin(tt * .31) * 3.4) + 1.4, s.y + Math.sin(tt * .4) * .6), s.z + Math.sin(tt * .31) * 3.4), V(.8, .3, .8), .7, .52, 0); sch.target.r = 1; this.schools.push(sch) })
+    const am = skin(t.angelfish, { swim: SWIM(1, .06, 'x', 4), key: 'fish', inst: true, rough: .4,
+      emis:`if(uFocus.w>0. && distance(vSeaP,uFocus.xyz)<sqrt(uFocus.w)){
+        float outline=1.-abs(dot(normalize(vSeaN),normalize(vSeaP-cameraPosition)));
+        totalEmissiveRadiance+=diffuseColor.rgb*1.65+vec3(2.3,1.8,.54)*smoothstep(.14,.64,outline);
+      }` }).m;
+    spots.forEach((s) => { const sch = new School('angelfish', ang.clone(), am, 2, (tt, o) => o.set(s.x + Math.cos(tt * .25) * 3.4, Math.max(height(s.x + Math.cos(tt * .25) * 3.4, s.z + Math.sin(tt * .31) * 3.4) + 1.4, s.y + Math.sin(tt * .4) * .6), s.z + Math.sin(tt * .31) * 3.4), V(.8, .3, .8), .7, .52, 0); sch.target.r = 1; this.schools.push(sch) })
     // ── 眶燈魚群（暮光帶），怕光 ──
     const lan = merge([loft(1, [[0, .02, .025, .02], [.06, .07, .07, .05], [.2, .115, .12, .07], [.4, .11, .115, .062], [.75, .055, .055, .03], [.92, .026, .026, .013], [1, .026, .026, .006]], 8, 4), fin([0, .10, .08], [0, .08, -.1], [0, .18, -.14], [0, .22, .0], 0, 2, 2), fin([0, .02, -.46], [0, 0, -.48], [0, .15, -.66], [0, .12, -.58], 0, 2, 2), fin([0, -.02, -.46], [0, 0, -.48], [0, -.15, -.66], [0, -.12, -.58], 0, 2, 2)])
     const lm = skin(t.lanternfish, { swim: SWIM(1, .10, 'x', 6), key: 'lan', inst: true, rough: .25, metal: .5, emis: 'float ph2=smoothstep(.55,.8,sampledDiffuseColor.b)*step(sampledDiffuseColor.r,.55)*step(.62,sampledDiffuseColor.g); totalEmissiveRadiance+=ph2*vec3(.12,.75,1.4)*(1.6+smoothstep(7.,18.,length(vSeaP-cameraPosition))*9.);' }).m

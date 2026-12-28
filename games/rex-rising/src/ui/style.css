@@ -191,13 +191,15 @@ body.bracing #hand.drag b,body.bracing #hand.drag i{animation:braceHand 3.1s inf
 #hud #boss{top:calc(18px + var(--st));left:calc(102px + var(--sl));width:min(16vw,150px);margin:0;transform:none}
 #hud:not(.bay) #eye{left:calc(52px + var(--sl));top:calc(92px + var(--st))}
 #hud.play #mark{transition:none}
-#mark .mi{top:-23px;left:-22px;animation:none!important;transition:scale .25s}
-#mark.near>*{opacity:.72}
-#mark span{top:29px;line-height:18px;left:-24px;width:48px;border-radius:10px;background:#17190fe6;font-size:13px;font-weight:800;color:white;text-shadow:1px 1px 3px #000,-1px -1px 3px #000}
-#mark .ar{width:20px;height:20px;left:-10px;top:-10px}
-#mark .ar:before,#mark .ar:after{translate:0 var(--tail,-37px)}
-#mark.edge .ar{width:32px;height:32px;left:-16px;top:-16px}
-#mark.hey .mi{animation:mi .45s alternate 6!important}
+#hud.cine #mark,#mark.compact .mi,#mark.compact span{display:none}
+#mark .mi{top:-27px;left:-27px;width:54px;height:54px;padding:1px 0 0;box-sizing:border-box;background:#17190f;color:#f1ffba;box-shadow:0 0 0 3px #e2f891,0 2px 8px #000;animation:none!important}
+#mark .mi svg{width:34px;height:34px;margin:auto}
+#mark span{top:7px;line-height:18px;left:-26px;width:52px;border-radius:10px;background:#17190f;font-size:15px;font-weight:800;color:white}
+#mark .ar{width:22px;height:18px;left:-11px;top:13px}
+#mark:not(.compact) .ar:before,#mark:not(.compact) .ar:after{translate:0 -9px}
+#mark.compact .ar{width:22px;height:22px;left:-11px;top:-11px}
+#mark.hey .ar{animation:markerGlow .45s alternate 6}
+@keyframes markerGlow{to{filter:brightness(1.7)}}
 #mark.hey .ar:before{animation:none}
 #hud.swap~#hand.drag em{left:-88px}
 #hud:not(.play) #act{visibility:hidden}

@@ -63,7 +63,7 @@ export class Hud {
     this.mk = $('#mark'); this.stick = $('#stick'); this.rest()
     const press = (id: string, f: () => void) => { const b = $(id); b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); b.classList.add('dn'); f() }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, () => b.classList.remove('dn')) }
     $('#act').addEventListener('animationend', e => { if (e.animationName === 'pop') $('#act').classList.remove('pop') })
-    this.mk.addEventListener('animationend', e => { if (e.animationName === 'mi' || e.animationName === 'hey') this.mk.classList.remove('hey') })
+    this.mk.addEventListener('animationend', e => { if (e.animationName === 'markerGlow') this.mk.classList.remove('hey') })
 
     press('#act', () => this.onAct?.()); $('#pause').addEventListener('click', () => this.onPause?.())
   }
@@ -133,7 +133,7 @@ export class Hud {
   /** 正在示範必要的操作 */ teaching = false; private sk_ = ''; /** 過場可以點一下快轉 */ skippable(on: boolean, go = false) { const v = on ? go ? 'on go' : 'on' : ''; if (v !== this.sk_) { this.sk_ = v; $('#ffw').className = v } }
   /** 搖桿圈上的橘色指向：現在該往哪推。a 是相對鏡頭的角度，null 收起 */ point(a: number | null) { if (a === this.pa) return; const e = this.stick.querySelector<HTMLElement>('u')!; if (a === null) e.style.opacity = '0'; else { if (this.pa === null) e.style.opacity = '1'; e.style.transform = `rotate(${-a}rad)` } this.pa = a } private pa: number | null = null
   /** 搖桿沒碰之前待著的位置 */ base: [number, number] = [0, 0]; private rest() { this.base = [this.leftHand ? this.width - this.safe[1] - 112 : this.safe[0] + 112, this.height - this.safe[3] - (this.height < 381 ? 92 : 102)]; if (!this.jo) { this.jp.fill(0); this.stick.style.transform = `translate(${this.base[0]}px,${this.base[1]}px)`; (this.stick.firstElementChild as HTMLElement).style.transform = '' } }
-  /** 卡住時：標記跳動、目標名再出現一次 */
+  /** 卡住時：箭頭亮起、目標名再出現一次 */
   nudge() { this.peek(); this.mk.classList.add('hey') }
   joy(s: { x: number; y: number; dx: number; dy: number } | null) {
     const changed = !!s !== this.jo || !!s && (s.x !== this.jp[0] || s.y !== this.jp[1])
@@ -152,11 +152,14 @@ export class Hud {
   hand?: Hand
   private controls?: DOMRect[]
   private stickBox = new DOMRect()
-  private goalBox = new DOMRect()
   private bossBox = new DOMRect()
   private helpBox = new DOMRect()
-  private targetBox = new DOMRect()
+  private lastGoal: unknown
+  private heroX = 0
+  private heroZ = 0
+  private lift = 0
   private compact = false
+  private arrowScale = 1
   private meter = -1
   edge = false
   hitMark(x:number,y:number) { return this.mo === '1' && Math.hypot(x-this.mx,y-this.my) <= 52 }
@@ -202,34 +205,30 @@ export class Hud {
       return '<i class="'+cls+'">'+(ICON[k] ?? ICON.foot)+'</i>'
     }).join('')
   }
-  /** Resolve the projected point against the actual touch areas, including swapped hands. */
-  mark(p: THREE.Vector3 | null, cam: THREE.PerspectiveCamera, dist: number, near: number, self?: DOMRect, icon = 'foot', head?: DOMRect) {
+  /** 固定在投影正上方。圓標含尾巴佔 y−30 到 y+44，步驟列最下緣為 56。 */
+  mark(p: THREE.Vector3 | null, cam: THREE.PerspectiveCamera, dist: number, dt: number, self?: DOMRect, icon = 'foot', head?: DOMRect, key?: unknown, hero?: {x:number;z:number}) {
     if (!p || this.carded) { this.op('0'); return false }
     const v = this.v.copy(p).project(cam), W=this.width,H=this.height,Z=this.safe
     const behind = v.z>1, x=behind ? -v.x : v.x, y=behind ? -1 : v.y
-    const off = behind || Math.abs(x)>.9 || Math.abs(y)>.86
-    const scale = off ? Math.max(Math.abs(x),Math.abs(y),.001) : 1
+    const off = behind || Math.abs(x)>1 || Math.abs(y)>1
+    const scale = off ? Math.max(Math.abs(x),Math.abs(y)) : 1
     const tx = (1+x/scale)*W/2, ty = (1-y/scale)*H/2
-    const left=Z[0]+63,right=W-Z[1]-54,top=Z[2]+58,bottom=H-Z[3]-69
-    const close = !off && !!self?.width && Math.hypot(tx-clamp(tx,self.left,self.right),ty-clamp(ty,self.top,self.bottom)) < 80
-    let px=clamp(tx,left,right),py=clamp(ty-(off?0:close?61:82),top,bottom)
+    const same = this.mo==='1' && key===this.lastGoal && dt>0
+    const idle = same && hero && hero.x===this.heroX && hero.z===this.heroZ
+    this.lastGoal=key
+    if (hero) { this.heroX=hero.x;this.heroZ=hero.z }
+    let px=clamp(tx,Z[0]+51,W-Z[1]-51)
+    let top=Z[2]+(this.pv>=0 ? 88 : 68), bottom=H-Z[3]-20
     const rects = this.controls ??= ['pause','act','life'].map(id=>{
       const e=document.getElementById(id)!
       return new DOMRect(e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight)
     })
     const j=this.stickBox, k=this.jo?this.jp:this.base
     j.x=k[0]-64;j.y=k[1]-64;j.width=j.height=128
-    const t=this.goalBox, half=this.pv>=0 ? 134 : 108;t.x=W/2-half;t.y=0;t.width=half*2;t.height=Z[2]+78
-    rects[3]=j;rects[4]=t;rects.length=5
+    rects[3]=j;rects.length=4
     if (this.bossOn) {
       const b=this.bossBox
       b.x=Z[0]+99;b.y=Z[2]+15;b.width=Math.min(W*.16,150)+6;b.height=56;rects.push(b)
-    }
-    if (self?.width) rects.push(self)
-    if (head?.width) rects.push(head)
-    if (!behind && Math.abs(x)<=1 && Math.abs(y)<=1) {
-      const b=this.targetBox
-      b.x=(1+x)*W/2-32;b.y=(1-y)*H/2-22;b.width=64;b.height=78;rects.push(b)
     }
     const h=this.hand
     if (h?.helping) {
@@ -238,22 +237,26 @@ export class Hud {
       b.y=h.y+(drag ? -18 : h.y<90 ? 50 : -74)
       b.width=72;b.height=38;rects.push(b)
     }
-    const clear=(u:number,w:number)=>{
-      for (const b of rects) if (b.width && u+35>b.left && u-35<b.right && w+49>b.top && w-45<b.bottom) return false
-      return true
+    for (const b of rects) if (b.width && px+31>b.left && px-31<b.right) {
+      if (b.top<top) top=Math.max(top,b.bottom+3)
+      else bottom=Math.min(bottom,b.top-3)
     }
-    if (!clear(px,py)) {
-      let best=Infinity
-      const tryAt=(u:number,w:number)=>{
-        const d=(px-u)**2+(py-w)**2
-        if (d<best && u>=left && u<=right && w>=top && w<=bottom && clear(u,w)) { best=d; bx=u; by=w }
-      }
-      let bx=px,by=py
-      for (const b of rects) {
-        tryAt(b.left-36,py);tryAt(b.right+36,py);tryAt(px,b.top-50);tryAt(px,b.bottom+46)
-      }
-      if (!Number.isFinite(best)) for(let u=left;u<=right;u+=24) for(let w=top;w<=bottom;w+=24) tryAt(u,w)
-      px=bx;py=by
+    const base=Math.min(bottom,off ? ty : ty-6)
+    let limit=base
+    for (const b of [self,head]) if (b?.width && px+31>b.left && px-31<b.right && base>b.top && base-74<b.bottom)
+      limit=Math.min(limit,b.top-3)
+    let compact=off || limit-top < (same && this.compact ? 78 : 74)
+    // 抬升量在 0.25 秒內收斂，不讓跟拍時的目標本身落後。
+    const want=base-limit
+    this.lift=same ? this.lift+(want-this.lift)*(1-Math.exp(-28*dt)) : want
+    if (Math.abs(this.lift-want)<.5) this.lift=want
+    const radius=clamp((bottom-top)/2,7,15)
+    let py=compact ? clamp(limit-radius,top+radius,bottom-radius) : Math.max(top+30,base-this.lift-44)
+    if (idle) {
+      const dx=px-this.mx,dy=py-this.my, k=Math.min(1,4*dt/(Math.hypot(dx,dy)||1))
+      px=this.mx+dx*k;py=this.my+dy*k
+      // 只看圓標本體，避免尾尖碰到呼吸中的頭部時反覆切換大小。
+      if (py<top+30 || py+30>limit || py+42>ty) compact=true
     }
     if (this.edge!==off) { this.edge=off; this.mk.classList.toggle('edge',off) }
     if (this.markIcon!==icon) {
@@ -264,21 +267,22 @@ export class Hud {
     if (m!==this.meter) {
       this.meter=m; this.mk.querySelector('span')!.textContent=m+'m'
     }
-    this.op('1');px=Math.round(px);py=Math.round(py)
-    const compact=close || !off && Math.hypot(tx-px,ty-py)<80
-    if (this.mx!==px || this.my!==py || this.compact!==compact) {
-      if (this.compact!==compact) { this.compact=compact;this.mk.classList.toggle('near',compact) }
-      this.mx=px;this.my=py;this.mk.style.transform='translate('+px+'px,'+py+'px)'+(compact?' scale(.72)':'')
+    this.op('1')
+    if (this.arrowScale!==radius/15) {
+      this.arrowScale=radius/15
+      ;(this.mk.firstElementChild as HTMLElement).style.scale=String(this.arrowScale)
     }
-    const a=Math.round(Math.atan2(tx-px,py-ty)*40)/40
+    if (this.compact!==compact) { this.compact=compact;this.mk.classList.toggle('compact',compact) }
+    if (this.mx!==px || this.my!==py) {
+      this.mx=px;this.my=py;this.mk.style.transform='translate('+px+'px,'+py+'px)'
+    }
+    const a=off ? Math.atan2(tx-px,py-ty) : Math.PI
     if (a!==this.ar) {
-      const down = Math.cos(a)<-.52
-      if (down !== (Math.cos(this.ar)<-.52)) this.mk.style.setProperty('--tail',down?'-62px':'-37px')
       this.ar=a; (this.mk.firstElementChild as HTMLElement).style.transform='rotate('+a+'rad)'
     }
     return true
   }
-  /** 瀏海、圓角佔掉的寬度：左右上下 */ private safe = [0, 0, 0, 0]; private inset() { this.width = innerWidth; this.height = innerHeight; this.controls = undefined; const c = getComputedStyle(document.documentElement); this.safe = ['--sl', '--sr', '--st', '--sb'].map((k) => parseFloat(c.getPropertyValue(k)) || 0) }
+  /** 瀏海、圓角佔掉的寬度：左右上下 */ private safe = [0, 0, 0, 0]; private inset() { this.width = innerWidth; this.height = innerHeight; this.controls = undefined; this.lastGoal = undefined; const c = getComputedStyle(document.documentElement); this.safe = ['--sl', '--sr', '--st', '--sb'].map((k) => parseFloat(c.getPropertyValue(k)) || 0) }
   private markIcon = ''; private drawnIcon = ''; private mx = -1; private my = -1; private op(v: string) { if (v !== this.mo) { this.mo = v; this.mk.style.opacity = v } }
   update(dt: number) { this.flashFor -= dt; this.onTick?.(dt); if (this.objT > 0 && (this.objT -= dt) <= 0) $('#obj').classList.remove('on'); if (this.popT > 0 && (this.popT -= dt) <= 0) $('#pop').className = ''; if (this.toastT > 0 && (this.toastT -= dt) <= 0) $('#toast').className = ''; if (this.capT > 0 && (this.capT -= dt) <= 0) $('#cap').classList.remove('on') }
 }

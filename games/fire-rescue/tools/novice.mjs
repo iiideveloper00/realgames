@@ -42,6 +42,34 @@ function checkOverlap(p,box,what){
   const height=Math.max(0,Math.min(b,box[3])-Math.max(t,box[1]))
   assert.ok(width*height <= .3*(r-l)*(b-t),what+' '+[l,t,r,b]+' vs '+box)
 }
+// 逐格累計實際顯示的像素路程，不能只比較一秒前後（跳回原位也算）。
+function stationary(w){
+  const h=w===640?300:w===915?412:w*9/20
+  Object.assign(view,{w,h});globalThis.innerWidth=w;globalThis.innerHeight=h
+  const app=phone(0)
+  app.menu();app.actions.go()
+  const r=app.run,g=r.h.guide,{x,z}=r.p
+  let last,id,total=0
+  const history=[]
+  for(let n=0;n<180;n++){
+    app.input.poll(dt);r.update(dt)
+    assert.equal(r.p.x,x);assert.equal(r.p.z,z)
+    if(n<89){assert.ok(g.hidden && !r.trail.m.visible);continue}
+    if(n<93)continue
+    assert.ok(!g.hidden && r.trail.m.visible && g.pin.icon==='straight')
+    id??=g.goal.id;assert.equal(g.goal.id,id)
+    const p=g.pin,at=[Math.round(p.x),Math.round(p.y)]
+    assert.ok(Math.abs(at[0]-g.raw[0])<=1 && at[1]<g.raw[1])
+    if(last){
+      const d=Math.hypot(at[0]-last[0],at[1]-last[1])
+      history.push(d);total+=d
+      if(history.length>30)total-=history.shift()
+      assert.ok(total<=4,'idle marker '+[w,n,total,at])
+    }
+    last=at
+  }
+  app.free()
+}
 function play(index,kind,w){
   const m=MISSIONS[index],h=w===640?300:w===915?412:w*9/20
   Object.assign(view,{w,h});globalThis.innerWidth=w;globalThis.innerHeight=h
@@ -63,7 +91,7 @@ function play(index,kind,w){
     const key=d?.id??''
     if(key!==prev){prev=key;due=t+1}
     const follow=kind==='a',back=kind==='d' && t<8
-    if(!back && (!follow || d && t>=due)){
+    if(!back && (!q || !g.hidden || g.action && (follow || kind==='b')) && (!follow || d && t>=due)){
       const at=follow?d.at:q&&[q.x,q.y]
       if(m.boom && g.pin){
         if(g.action && (follow || kind==='b'))tap(app.controls.primary,actionAt(g.left))
@@ -114,16 +142,36 @@ function play(index,kind,w){
       assert.deepEqual([p.wx,p.wy,p.wz,p.icon],[target.x,target.y,target.z,target.icon])
       const cam=drive?app.d.cam:r.w?.cam??r.cam
       const uv=new Vector3(p.wx,p.wy,p.wz).project(cam)
+      assert.equal(g.memo.hidden,String(g.hidden))
+      assert.ok(markerBox(p.x,p.y,p.k)[1]>=Math.max(20,view.top)+55,'steps '+[w,m.id,t])
       if(!p.off){
         assert.ok(Math.hypot((1+uv.x)*w/2-g.raw[0],(1-uv.y)*h/2-g.raw[1])<2,'projection '+[m.id,t])
-        checkOverlap(p,g.targetBox,'target '+[w,m.id,t])
+        assert.ok(Math.abs(p.x-g.raw[0])<1 && p.a===Math.PI,'vertical '+[w,m.id,t])
+        if(p.k)checkOverlap(p,g.targetBox,'target '+[w,m.id,t])
+        else assert.ok(p.y<=Math.max(86,g.raw[1]-34),'arrow '+[w,m.id,t,p.x,p.y,g.raw])
       }else assert.ok(p.x<=w*.32||p.x>=w*.68||p.y<=120||p.y>=h-76,'edge '+t)
-      checkOverlap(p,g.playerBox,'player '+[w,m.id,t])
+      // 連 22px 箭頭都放不下時，必須停在步驟列下緣，只能顯示小箭頭。
+      if(g.playerBox[1]<97 && Math.abs(p.x-(g.playerBox[0]+g.playerBox[2])/2)<64){
+        assert.equal(p.k,0);assert.equal(p.y,86)
+      }else checkOverlap(p,g.playerBox,'player '+[w,m.id,t])
       const icons=g.memo.steps.slice(0,-1).split(',')
       assert.equal(new Set(icons).size,3)
       assert.equal(icons[g.step],p.icon)
-      const end=p.off?[p.x,p.y]:g.raw
-      assert.ok(g.memo.path?.startsWith('M') && !/NaN|Infinity/.test(g.memo.path) && g.memo.path.endsWith(' L'+end.join(' ')),'beam '+t)
+      if(g.trail){
+        const dots=g.trail.dots
+        assert.equal(g.trail.m.visible,!g.hidden)
+        assert.ok(!g.memo.path && dots.material.depthTest)
+        if(!g.hidden && g.trail.len>1){
+          assert.ok(dots.count>0,'floor lights '+t)
+          const matrix=dots.instanceMatrix.array
+          const map=r.map()
+          for(let j=0;j<dots.count;j++){
+            const x=matrix[16*j+12],y=matrix[16*j+13],z=matrix[16*j+14]
+            const k=Math.floor((z-map.z0)/map.cs)*map.nx+Math.floor((x-map.x0)/map.cs)
+            assert.ok(y>0 && y<.03 && !map.wall(k),'floor '+[m.id,t,x,y,z])
+          }
+        }
+      }else assert.ok(g.memo.path?.startsWith('translate(') && !/NaN|Infinity/.test(g.memo.path),'beam '+t)
       if(r?.p && !r.pipes){
         const map=r.map()
         assert.ok(g.path.length && Math.hypot(g.path[0][0]-r.p.x,g.path[0][1]-r.p.z)<1.1,'route start '+t)
@@ -139,7 +187,7 @@ function play(index,kind,w){
         const b=g.ui.primary
         assert.equal(b.style.transform,'translate('+x+'px,'+y+'px)')
         assert.ok(x-52>=0 && y-52>=0 && x+52<=w && y+52<=h,'clipped button '+[w,h,x,y])
-        assert.ok(Math.abs(x-p.x)>=86 || Math.abs(y-p.y)>=89,'button overlap '+t)
+        assert.ok(Math.abs(x-p.x)>=86 || Math.abs(y-p.y)>=89,'button overlap '+[m.id,t,x,y,p.x,p.y,p.k])
       }
     }
     if(g.idle>16)throw Error('stuck '+[m.id,kind,t,g.goal?.id,g.distance,r?.p?.x,r?.p?.z])
@@ -153,7 +201,8 @@ function play(index,kind,w){
   app.actions.out();assert.equal(app.mode,'title');assert.ok(app.actions.go);app.free()
 }
 if(process.argv[1]===fileURLToPath(import.meta.url))
-for(const w of (process.argv[4]??'640,915,1200').split(',').map(Number))
+for(const w of (process.argv[4]??'640,915,1200').split(',').map(Number)){
+stationary(w)
 for(const n of (process.argv[2]??'1,2,3,7,13,14').split(',').map(Number))
 for(const k of process.argv[3]??'abcd')play(n-1,k,w)
-
+}

@@ -118,9 +118,6 @@ function check(g) {
   assert.ok(!u.el.hud.matches('.hide,.staging,.paused') && u.el.sign.innerHTML && u.el.destination.style.transform.includes(Math.round(m.x)+'px'))
   assert.equal(u.el.metres.textContent,m.intro>0?'':Math.ceil(m.distance)+' m')
   assert.equal(u.el.context.matches('.hide'),!m.action || m.intro>0)
-  assert.ok(m.path.startsWith('M') && m.path.includes('L') && !/NaN|Infinity/.test(m.path) && u.el.railLight.d===m.path)
-  assert.ok(Math.abs(m.from-g.sim.s)<2 && Math.abs(m.to-m.target)<2)
-  assert.equal(m.arrow,u.el.edge.matches('.outside'))
   assert.equal(new Set(m.steps).size,3)
   const pictures=u.el.itinerary.innerHTML.match(/<svg .*?<\/svg>/g)
   assert.equal(new Set(pictures).size,3)
@@ -128,8 +125,29 @@ function check(g) {
     assert.equal(m.steps[m.phase],m.icon)
     assert.equal(pictures[m.phase],u.el.sign.innerHTML)
   }
-  const mark=[m.x,m.y,64,74]
-  const testBox=b=>assert.ok(overlap(mark,b)<=.3,JSON.stringify([g.m.id,m.icon,mark,b,m.rawX,m.rawY]))
+  if(!u.el.context.matches('.hide')){
+    const x=parseFloat(u.el.context.style.left),y=parseFloat(u.el.context.style.top)
+    assert.ok(x-bw*.53>=0 && x+bw*.53<=W && y-bh*.53>=0 && y+bh*.53<=H)
+  }
+  const hidden=m.intro>0 || !!m.freeze || !!g.finale || !!(g.dw && !['sell','saw'].includes(m.action)) ||
+    !!(g.timber?.loading && u.el.hoist.hidden)
+  assert.equal(u.el.destination.matches('.hide'),hidden)
+  assert.equal(u.el.lamps.matches('.hide'),hidden)
+  if(hidden) return
+  assert.ok(m.path.startsWith('M') && m.path.includes('L') && !/NaN|Infinity/.test(m.path) && u.el.railLight.d===m.path)
+  assert.ok(Math.abs(m.from-g.sim.s)<2 && Math.abs(m.to-m.target)<2)
+  assert.equal(m.arrow,u.el.edge.matches('.outside'))
+  assert.equal(m.small,u.el.destination.matches('.small'))
+  if(!m.arrow) {
+    assert.equal(m.angle,Math.PI/2)
+    const x=Math.max(48,Math.min(W-48,m.rawX))
+    assert.ok(Math.abs(m.x-x)<=4,JSON.stringify([g.m.id,m.icon,m.x,x,g.sim.s,g.T]))
+  }
+  const mark=[m.x,m.y,...(m.small?[20,20]:[64,74])]
+  assert.ok(Math.round(m.y)-mark[3]/2>=74+12)
+  // 物件頂端比「進度條 + 間距 + 箭頭」還高時，只允許貼齊上限的小箭頭。
+  const testBox=b=>assert.ok(overlap(mark,b)<=.3 || (b[1]-b[3]/2<106 && m.small && m.y===96),
+    JSON.stringify([g.m.id,m.icon,mark,b,m.rawX,m.rawY]))
   const {matrix,point,icon,action}=g.sample
   const p=g.sample.p
   function projectedBox(at,len,width,h,origin) {
@@ -147,10 +165,6 @@ function check(g) {
   }
   projectedBox(m.from,4.6,1.4,3.6)
   if(m.glow)assert.equal(overlap(mark,[m.ringX,m.ringY,96,30]),0)
-  if(!u.el.context.matches('.hide')){
-    const x=parseFloat(u.el.context.style.left),y=parseFloat(u.el.context.style.top)
-    assert.ok(x-bw*.53>=0 && x+bw*.53<=W && y-bh*.53>=0 && y+bh*.53<=H)
-  }
   const fixed=g.timber?.loading?u.hoist:null
   if(fixed) {
     testBox([fixed.tx,fixed.ty,68,68])
@@ -183,7 +197,7 @@ function check(g) {
       assert.ok(Number.isFinite(q.x+q.y+q.z))
     }
   }
-  const boxes=[[r.pauseX,r.pauseY,56,56],[W/2,46,148,52],[m.x,m.y,64,74]]
+  const boxes=[[r.pauseX,r.pauseY,56,56],[W/2,46,148,52],mark]
   if(!u.el.master.matches('.hide')) boxes.push([r.x,r.y,96,r.rail])
   if(!u.el.context.matches('.hide')) boxes.push([r.ax,r.ay,106,106])
   if(fixed && g.timber.ready)boxes.push([fixed.x,fixed.y,60,60])
@@ -203,6 +217,8 @@ async function run(ix,kind) {
   const up=()=>u.swipe('pointerup',W*.25,r.y)
   // 完全沒碰只幫一步。之後每次卡住才在空白處碰一下，仍不能記成學會。
   let wake=0
+  const still=[]
+  let seconds=0
   for(let i=1;i<=30*1100 && g.st==='drive';i++){
     const m=g.guide
     if(kind==='d' && i>1800 && m.awaitInput && stall>3 && (!wake || i>wake+1)) {
@@ -220,7 +236,10 @@ async function run(ix,kind) {
       if(next && (age+=dt)>=(kind==='a'?1:.4)) {
         age=0
         if(next==='tap')press('context')
-        else if(next==='point')press('destination')
+        else if(next==='point') {
+          if(!u.el.destination.matches('.hide')) press('destination')
+          else if(!u.el.context.matches('.hide')) press('context')
+        }
         else if(u.free()){
           if(kind==='a') {
             const y=r.y-m.notch*r.travel
@@ -230,9 +249,27 @@ async function run(ix,kind) {
       }
     }
     g.tick(dt)
+    if(!ix && i===12) {
+      const cam=g.w.cam
+      cam.updateMatrixWorld()
+      const pos=y=>xy(s.path,m.target+2.7,.3,y).project(cam)
+      const feet=pos(0),head=pos(1.5)
+      assert.ok(feet.z<1 && feet.y>-1 && head.y<1 && Math.abs(head.x)<.2 && head.y-feet.y>.55)
+    }
     if(!ix && i===90)assert.ok(g.w.cam.position.distanceTo(xy(s.path,s.s+4))<9)
     if(g.failWhy) throw Error(g.failWhy+' '+JSON.stringify(g.info()))
     if(g.st!=='drive')break
+    // 逐格量實際送到畫面的整數座標，檢查每一段連續停車的一秒。
+    const prev=still.at(-1)
+    if(!prev || prev.p!==s.path || prev.s!==s.s || prev.icon!==m.icon || prev.at!==m.target ||
+      prev.point!==m.point || u.el.destination.matches('.hide')) still.length=0
+    if(!u.el.destination.matches('.hide')) {
+      const [x,y]=u.el.destination.style.transform.match(/-?\d+/g).map(Number)
+      if(still.length===30) seconds++
+      for(const a of still) assert.ok(Math.hypot(x-a.x,y-a.y)<=4,'停車標記漂移 '+[ix,i,m.icon,a.x,a.y,x,y])
+      still.push({x,y,p:s.path,s:s.s,icon:m.icon,at:m.target,point:m.point})
+      if(still.length>30) still.shift()
+    }
     const step=[g.i,g.code,g.timber?.load.offsets.length,g.bags[0],g.snow.made,g.dw?.quiet,m.honked].join()
     const progress=Math.abs(s.s-last)>=.5 || (lastStep && step!==lastStep)
     if(progress){ if(!first)first=i*dt;last=s.s;stall=0 }
@@ -244,6 +281,8 @@ async function run(ix,kind) {
   }
   assert.ok(first>0&&first<=(kind==='d'?14:10),'首次 '+first)
   assert.equal(g.st,'result')
+  assert.ok(u.el.destination.matches('.hide') && u.el.lamps.matches('.hide'))
+  if(!ix && kind==='d') assert.ok(seconds>0)
   if(kind==='d') assert.ok(!g.save.seen.some(k=>k.startsWith('x:')),JSON.stringify(g.save.seen))
   assert.ok(g.save.stars[g.m.id]>0 && g.testTab.load().stars[g.m.id]>0 && !g.auto)
   assert.ok(u.page.includes('data-a="home"') && u.page.includes('class="tk"'))

@@ -26,7 +26,8 @@ export class Pass {
   private shade: THREE.InstancedMesh<THREE.PlaneGeometry,THREE.ShaderMaterial>
   private obj = new THREE.Object3D()
   private batches: { mesh: THREE.InstancedMesh; s: number }[] = []
-  constructor(private st: Stage, end: number, storm: boolean, seed: number, ground: (x:number,z:number)=>number) {
+  private rowSize = 0
+  constructor(private st: Stage, end: number, private storm: boolean, seed: number, ground: (x:number,z:number)=>number) {
     const r = rng(seed), keep = [st.sky.mesh, st.snow.mesh, st.puffs.mesh] as THREE.Object3D[]
     for (const m of [...st.scene.children, ...(st.scene.userData.cast?.children || [])]) {
       if (m.visible && m.isMesh && !m.isSkinnedMesh && !keep.includes(m)) { m.visible=false; this.hidden.push(m) }
@@ -77,10 +78,11 @@ export class Pass {
     geo.setAttribute('position',new THREE.Float32BufferAttribute(v,3))
     geo.setAttribute('shade',new THREE.Float32BufferAttribute(shade,1))
     geo.setIndex(ix);geo.computeVertexNormals()
+    this.rowSize=(cols.length-1)*6
     this.bank=new THREE.Mesh(geo,mat);this.bank.receiveShadow=true;this.root.add(this.bank)
     const o=this.obj
     for(let s=-48;s<end+145;s+=48){
-      const trees=st.forest.spruces(28), rock=st.forest.outcrops(32,1+s/48)
+      const trees=st.forest.spruces(28), rock=st.forest.outcrops(32,1+s/48,storm)
       trees.count=rock.count=0
       for(let i=0;i<28;i++){
         const side=i%2?1:-1, z=-s-r()*48, open=-z>end-8
@@ -115,6 +117,10 @@ export class Pass {
   }
   draw(list:Creature[], at:number, ground:(x:number,z:number)=>number){
     const o=this.obj
+    // 風雪下只送身後 64 m 到前方 184 m 的雪坡。轉晴的結尾恢復遠景。
+    if(this.storm && U.uFog.value.z>.8)
+      this.bank.geometry.setDrawRange(Math.floor((at+138-64)/2)*this.rowSize,124*this.rowSize)
+    else this.bank.geometry.setDrawRange(0,Infinity)
     for(const b of this.batches)b.mesh.visible=Math.abs(at-b.s)<(b.mesh.castShadow?96:142)
     for(let i=0;i<list.length;i++){
       const c=list[i], {x,y,z}=c.pos, size=(c.kind==='musk'?1.72:1)*c.rig.scale

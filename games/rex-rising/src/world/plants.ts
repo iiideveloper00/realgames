@@ -41,6 +41,9 @@ const YIELD: Record<string, [number, number, number, number]> = { fern: [0.95, 0
 /** 每株只傳 4 個數：位置，加上「大小（整數部分）＋轉向（小數部分）」。矩陣在著色器裡組，上傳量是原本的四分之一 */
 const foreground = `#if defined(YIELD) && YIELD == 2 && !defined(DEPTH)
 varying float vCut;
+#ifdef FERN
+varying vec3 vFernRay;
+#endif
 #endif
 `
 const VERT = /* glsl */foreground + `attribute vec4 aI, aP, aN; uniform vec3 uFocus, uWind, uSunDir; uniform vec2 uFade; uniform vec4 uCut, uYd, uPush[4]; uniform float uHide, uBend, uTime, uXZ;
@@ -61,6 +64,10 @@ void main() {
   { vec3 a = uCut.xyz - cameraPosition; vec2 q = b_.xz - cameraPosition.xz; float L = max(length(a.xz), 0.01), t = dot(q, a.xz) / (L * L), tc = clamp(t, 0.0, 1.0), sy = cameraPosition.y + a.y * tc; vec2 pv = q - a.xz * tc; float pr = length(pv), hb = (sy - b_.y) / s_;
     float rr = s_ * mix(uYd.x, uYd.y, smoothstep(uYd.z * 0.6, uYd.z * 1.25 + 0.001, hb)); float yd = smoothstep(rr + uCut.w * 1.15, rr * 0.62 + uCut.w * 0.5, pr);
     #if YIELD == 1
+      // 躲藏時，連貼著視線兩側的樹幹也要避開低鏡頭。
+      if (uHide > 0.0 && pr < rr + uCut.w + uHide && t < 1.0 && hb <= uYd.w) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return;
+      }
       yd *= smoothstep(1.0 + rr * 0.6 / L, 1.0 + rr * 0.2 / L, t) * step(hb, uYd.w); /* 整棵等比例縮：半途看起來是小樹苗，不會收成一根細柱；再小就整棵不畫 */ yd = smoothstep(0.32, 0.72, yd); if (yd > 0.8) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } wp *= 1.0 - yd;
     #else
       // 以葉尖到視線的距離淡出前景，躲藏時仍保留兩側的掩體。
@@ -79,6 +86,9 @@ void main() {
 #endif
   W = b_ + (wp + off) * (1.0 - smoothstep(uFade.x, uFade.y, distance(b_.xz, uFocus.xz))); gl_Position = projectionMatrix * viewMatrix * vec4(W, 1.0);
 #ifndef DEPTH
+#ifdef FERN
+  vFernRay = W - cameraPosition;
+#endif
   /* 光照、逆光透亮、霧都在頂點算好；像素只剩一次取色、一次陰影 */
   vec3 N = vec3(cy * aN.x + sy * aN.z, aN.y, cy * aN.z - sy * aN.x); float tn = fract(sin(dot(b_.xz, vec2(12.9, 78.2))) * 437.5);
   vec3 T = uTint * (aN.w * 1.1); T *= LEAF ? mix(vec3(0.74, 0.82, 0.72), vec3(1.08, 1.0, 0.80), tn) : vec3(1.0);
@@ -112,6 +122,10 @@ uniform sampler2D nrm; uniform vec3 uSunDir, uAmb[6]; varying vec3 vN, vW; varyi
 #endif
 void main() { vec4 t = texture2D(map, vUv2); if (LEAF && t.a < 0.42) discard; float sh = 1.0;
 #if defined(YIELD) && YIELD == 2
+#ifdef FERN
+  // 用風吹、推開後的葉片位置判定，根在圈外的長葉也不會穿進鏡頭。
+  if (dot(vFernRay, vFernRay) < 2.5 * 2.5) discard;
+#endif
   if (vCut > 0.0 && fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))) < vCut) discard;
 #endif
 #ifdef RECV
@@ -142,6 +156,7 @@ export const uShadow = { uNB: { value: 0.05 }, uSB: { value: -0.0004 } }
 function plantMat(o: PM) {
   const tall = o.kind === 'conifer' || o.kind === 'sapling' || o.kind === 'snag', imp = o.mat === 'imp', yv = imp ? null : YIELD[o.kind] ?? YIELD.fern, leaf = o.mat !== 'bark', bump = o.mat === 'bark' && !!o.nrm && o.lod === 0 && o.kind !== 'cycad'
   const defines: Record<string, unknown> = { LEAF: String(leaf), BACK: imp ? '0.10' : '0.42' }; if (yv) defines.YIELD = tall ? 1 : 2; if (!imp && !(o.kind === 'fern' && o.lod > 1)) defines.PUSH = 1
+  if (o.kind === 'fern') defines.FERN = 1
   const own = { map: { value: o.map }, uFade: o.fade, uYd: { value: new THREE.Vector4(...(yv ?? [0, 0, 0, 0])) }, uBend: { value: o.bend }, uXZ: { value: o.kind === 'fern' && o.lod > 1 ? 1.25 : 1 } }
   const all = { uFocus, uCut, uHide, uTint, uWind: G.uWind, uSunDir: G.uSunDir, uTime: G.uTime, uPush: G.uPush, uFogSun: G.uFogSun, uFogCol: G.uFogCol, uFogP: G.uFogP, uGlow: G.uGlow, uSunC: G.uSunC, uAmb: G.uAmb, ...uShadow }
   const m = new THREE.ShaderMaterial({ defines: { ...defines, ...(o.recv ? { RECV: 1 } : {}), ...(bump ? { BUMP: 1 } : {}) }, uniforms: o.recv ? THREE.UniformsUtils.clone(THREE.UniformsLib.lights) : {}, vertexShader: VERT, fragmentShader: FRAG, side: leaf ? THREE.DoubleSide : THREE.FrontSide, lights: o.recv }); Object.assign(m.uniforms, own, all, bump ? { nrm: { value: o.nrm } } : {})

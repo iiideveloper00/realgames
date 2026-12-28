@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three'
-import { clamp } from '../core/math'
+import { clamp, damp, smooth } from '../core/math'
 import { VIEW } from '../core/view'
 import type { Cruise } from '../game/cruise'
 import { MISSIONS } from '../game/missions'
@@ -38,41 +38,72 @@ export function project(c: Cruise, cam: PerspectiveCamera, v: Screen, nest = fal
   const gap = nest ? 0 : player.z < -1 || player.z > 1 ? Infinity
     : Math.hypot(x - w * (1 + player.x) / 2, y - h * (1 - player.y) / 2)
   const close = !off && gap < 80
-  const radius = nest ? h * .14 : Math.min(29 + (1 - c.travel) * 16, Math.max(25, y - top - 78))
-  // 尾巴指向光圈上緣。矮螢幕或巢邊把整組移到側上方，數字仍在圖示下方。
-  const side = nest ? -1 : c.side || (x > w / 2 + 2 ? -1 : 1)
-  const beside = nest || close || c.bird || c.s.airCatch || y - radius - 65 < top + 128
-  let mx = beside ? x + side * Math.max(108, h * .28 + 24) : x
-  let my = beside ? y - 61 : y - radius - 65
+  const limit = top + 20 + 44 + 12
+  // 海蝕門會先停在操作點，鏡頭才完成推近。預留推近後的高度，箭頭才不會壓進光圈。
+  const anchor = c.s.sea ? Math.min(y, h * .395) : y
+  const radius = nest ? h * .14 : Math.min(29 + (1 - c.travel) * 16, Math.max(25, anchor - limit - 58))
+  // y 是朝下的尖端。整枚標記高 52px，空間不足時只留底下的 12px 箭頭。
+  const wing = c.bird || c.s.airCatch ? Math.min(.27 * h, .85 * h / cam.position.distanceTo(c.target.p)) : 0
+  const clearance = nest ? .17 * h : Math.max(radius, wing)
+  let mx = x, my = anchor - clearance - 4
   if (off) {
     const t = Math.min((w / 2 - 63) / Math.max(.001, Math.abs(Math.sin(ang))), (h / 2 - 64) / Math.max(.001, Math.abs(Math.cos(ang))))
-    mx = w / 2 + t * Math.sin(ang); my = h / 2 - t * Math.cos(ang)
+    mx = clamp(w / 2 + t * Math.sin(ang), left + 65, w - right - 65)
+    my = clamp(h / 2 - t * Math.cos(ang), top + 58, h - bottom - 65)
+    if (Math.abs(mx - w / 2) < 106 || mx > w - right - 116) my = Math.max(my, limit + 44)
+    if (mx < left + 155 || mx > w - right - 155) my = Math.min(my, h - bottom - 181)
+  } else {
+    if (!nest && player.z >= -1 && player.z <= 1 && Math.abs(x - w * (1 + player.x) / 2) < .28 * h + 22)
+      my = Math.min(my, h * (1 - player.y) / 2 - .09 * h - 4)
+    my = Math.max(limit + 12, my)
   }
-  mx = clamp(mx, left + 65, w - right - 65)
-  my = clamp(my, top + (off ? 58 : 72), h - bottom - 65)
-  if (my < top + 96 && Math.abs(mx - w / 2) < 106)
-    mx = w / 2 + (mx < w / 2 ? -110 : 110)
-  if (my < top + 112 && mx > w - right - 116) my = top + 118
-  if (mx < left + 155 || mx > w - right - 155) my = Math.min(my, h - bottom - 181)
-  return { x: mx, y: my, off, ang, tx: x, ty: y, close, radius }
+  const p = c.s.falcon.pos
+  return { x: mx, y: my, off, ang, tx: x, ty: y, close, radius, limit, small: !off && my < limit + 52,
+    step: c.s.step, kind: nest ? 'nearNest' : c.target.kind, px: p.x, py: p.y, pz: p.z }
+}
+type Mark = ReturnType<typeof project>
+export function settle(m: Mark, prev: Mark | undefined, dt: number) {
+  if (!prev || m.off || prev.off || m.step !== prev.step || m.kind !== prev.kind || !dt) return m
+  // 停在操作點時忽略拍翅和鏡頭微震，不能讓提示自己飄走。
+  if (m.px === prev.px && m.py === prev.py && m.pz === prev.pz) {
+    m.x = prev.x; m.y = prev.y; m.small = prev.small
+  } else {
+    const y = damp(prev.y, m.y, 24, dt)
+    if (Math.abs(y - m.y) > .25) m.y = Math.max(m.limit + 12, Math.min(y, m.ty - m.radius))
+    m.small = m.small || m.y < m.limit + 52 + (prev.small ? 2 : 0)
+  }
+  return m
 }
 
-export function flightPath(c: Cruise, cam: PerspectiveCamera, v: Screen, m: ReturnType<typeof project>, nest: boolean) {
-  // 螢幕上的光帶取自實際航線，與投影共用相機，離開視野則引到箭頭。
-  let line = ''
-  if (nest) return ''
+export function flightPath(c: Cruise, cam: PerspectiveCamera, v: Screen, m: Mark, nest: boolean, line: number[] = []) {
+  // 航線投影為折線，畫面只搬動預先建立的光點，不重建 SVG 路徑。
+  line.length = 0
+  if (nest) return line
   if (!m.off && c.preview <= .5) for (let i = 1; i <= 15; i++) {
     const p = c.point((i / 15) ** 2, point).project(cam)
     if (p.z < -1 || p.z > 1 || Math.abs(p.x) > 1.2 || Math.abs(p.y) > 1.3) continue
-    if (Math.hypot((1 + p.x) * v.w / 2 - m.tx, (1 - p.y) * v.h / 2 - m.ty) < m.radius) break
-    line += (line ? 'L' : 'M') + Math.round((1 + p.x) * v.w / 2) + ' ' + Math.round((1 - p.y) * v.h / 2)
+    const x = (1 + p.x) * v.w / 2, y = (1 - p.y) * v.h / 2
+    if (Math.hypot(x - m.tx, y - m.ty) < m.radius) break
+    line.push(x, y)
   }
-  if (line.length < 14) line = `M${v.w * .5} ${v.h * .8}Q${v.w * .46} ${v.h * .62} ${m.off ? m.x : m.tx} ${m.off ? m.y : m.ty + m.radius}`
-  else line += 'L' + Math.round(m.tx) + ' ' + Math.round(m.ty + m.radius)
+  const x = m.off ? m.x : m.tx, y = m.off ? m.y : m.ty + m.radius
+  if (line.length < 4) {
+    line.length = 0
+    for (let i = 0; i < 8; i++) {
+      const t = i / 8, u = 1 - t
+      line.push(v.w * u * (.5 * u + .92 * t) + x * t * t, v.h * u * (.8 * u + 1.24 * t) + y * t * t)
+    }
+  }
+  line.push(x, y)
   return line
 }
+export function guideVisible(c: Cruise, transition: boolean) {
+  const s = c.s
+  return !transition && s.phase === 'fly' && !c.firing && s.freeze <= 0 && (!c.showingNest || c.nearNest)
+    && !s.sea?.out && !(s.airCatch && c.target.kind === 'mate')
+}
 export function hitTarget(m: ReturnType<typeof project> | undefined, x: number, y: number) {
-  return !!m && (Math.hypot(x - m.x, y - m.y) < 46 || !m.off && Math.hypot(x - m.tx, y - m.ty) < 54)
+  return !!m && (Math.hypot(x - m.x, y - m.y + (m.off || m.small ? 0 : 26)) < 46 || !m.off && Math.hypot(x - m.tx, y - m.ty) < 54)
 }
 const steps: Record<string, string> = { home: 'nest', land: 'perch', dive: 'prey', seek: 'prey', stoop: 'prey', talon: 'flip', slit: 'roll', openSea: 'sun', soarHome: 'mate', reach: 'thermal', lead: 'sun', join: 'mate', drop: 'drop', watch: 'family', lift: 'up', herd: 'swarm', chase: 'sprint', eagle: 'eagle', split: 'swarm', pass: 'mate', crosswind: 'quill' }
 const labels: Record<string, string> = { tuck: '俯衝', family: '餵食', brake: '降落', up: '離開氣流', quill: '撿羽毛', roll: '側翻', flip: '翻身接食', sprint: '衝刺', drop: '放手', prey: '接住', eagle: '趕走金鵰', swarm: '趕鳥' }
@@ -106,8 +137,14 @@ export function track(c: Cruise) {
   return { row:row.slice(start, start + 3), active:active - start }
 }
 export class Guidance {
-  private route: SVGPathElement
-  private tail: SVGPathElement
+  private dots: HTMLElement[]
+  private line: number[] = []
+  private flow = 0
+  private used = 0
+  private viewport = ''
+  private distance = 0
+  private refresh = 0
+  private glow: HTMLElement
   private group: HTMLElement
   private plot: HTMLElement
   private key = ''
@@ -116,10 +153,10 @@ export class Guidance {
   private last?: ReturnType<typeof project>
   constructor(private hud: Hud) {
     const root = document.getElementById('hud')!
-    root.classList.add('guided')
-    root.insertAdjacentHTML('afterbegin', `<svg class="stream"><defs><path id="route"/></defs><use href="#route"/><use class="dots" href="#route"/><path class="tail"/></svg><div id="track"></div><div id="halo"></div>`)
-    this.route = root.querySelector('.stream path')!
-    this.tail = root.querySelector('.tail')!
+    root.classList.add('guided', 'noTarget')
+    root.insertAdjacentHTML('afterbegin', `<div class="stream">${'<i></i>'.repeat(64)}</div><div id="track"></div><div id="halo"></div><div class="preyGlow"></div>`)
+    this.dots = Array.from(root.querySelectorAll<HTMLElement>('.stream i'))
+    this.glow = root.querySelector('.preyGlow')!
     this.group = root.querySelector('#track')!
     this.plot = root.querySelector('#halo')!
   }
@@ -138,20 +175,45 @@ export class Guidance {
     if (current) { current.className = 'done'; current.insertAdjacentHTML('beforeend', I.check) }
     this.key = ''
   }
-  draw(c: Cruise, cam: PerspectiveCamera, intro: boolean) {
+  hide() {
+    if (!this.last) return
+    this.last = undefined
+    this.group.parentElement!.classList.add('noTarget')
+  }
+  private stream(line: number[], dt: number, fast: boolean) {
+    this.flow = (this.flow + dt * (fast ? 2 : 1) * 34 / .7) % 17
+    let offset = this.flow, n = 0
+    for (let i = 2; i < line.length; i += 2) {
+      const x = line[i - 2], y = line[i - 1], dx = line[i] - x, dy = line[i + 1] - y
+      const len = Math.hypot(dx, dy)
+      for (; offset < len && n < this.dots.length; offset += 17) {
+        const style = this.dots[n++].style
+        style.transform = `translate(${x + dx * offset / len}px,${y + dy * offset / len}px)`
+        if (n > this.used) style.opacity = '1'
+      }
+      offset -= len
+    }
+    for (let i = n; i < this.used; i++) this.dots[i].style.opacity = '0'
+    this.used = n
+  }
+  draw(c: Cruise, cam: PerspectiveCamera, intro: boolean, dt: number) {
     const s = c.s, hud = this.hud, b = hud.tuck, root = b.parentElement!
-    const nest = intro || c.showingNest, m = this.last = project(c, cam, VIEW, nest)
+    const nest = c.showingNest
     const ready = !intro && c.ready, mode = ready ? c.action : ''
     const swap = !!s.save.cnt.swap
-    const k = [s.mi, s.step, c.nearNest, s.ring.on, ready || c.firing, c.target.kind, s.mission.name, VIEW.w, VIEW.h, swap, intro].join('/')
+    const k = [s.mi, s.step, c.nearNest, s.ring.on, ready || c.firing, c.target.kind, s.mission.name, intro].join('/')
     if (this.key !== k) {
       this.key = k
       const { row, active } = track(c)
       this.objective = row[active]
       this.group.innerHTML = row.map((t,n) => `<i class="${n === active ? 'now' : n < active ? 'done' : ''}">${icon(t)}${n < active ? I.check : ''}</i>`).join('')
+    }
+    const viewport = [VIEW.w, VIEW.h, VIEW.top, VIEW.bottom, VIEW.left, VIEW.right, swap].join('/')
+    if (this.viewport !== viewport) {
+      this.viewport = viewport
+      this.hide()
       const [x,y,d] = layout(VIEW, swap).button
       Object.assign(b.style, { left: x+'px', top: y+'px', width: d+'px', height: d+'px' })
-      root.classList.toggle('hungry', intro)
     }
     root.classList.toggle('solo', !c.stick || intro)
     if (this.mode !== mode) {
@@ -165,21 +227,26 @@ export class Guidance {
     }
     b.classList.toggle('showHand', c.demo)
     root.classList.toggle('correcting', c.returning)
-    root.classList.toggle('waiting', c.demo)
-    const kind = this.objective
-    hud.marker(m, kind === 'family' ? 'chicks' : kind as keyof typeof I, 0, intro || nest ? 0 : Math.max(1, Math.round(c.distance)))
-    const mark = document.getElementById('mark')!
-    mark.classList.toggle('close', m.close)
-    this.plot.style.display = m.off || nest ? 'none' : ''
-    this.plot.style.transform = `translate(${m.tx}px,${m.ty}px) scale(${m.radius / 30})`
-    const dx = Math.sign(m.tx - m.x), x = Math.round(m.tx), y = Math.round(m.ty - m.radius - 7)
-    const a = Math.round(m.x + dx * (m.close ? 19 : 26)), b0 = Math.round(m.y + (dx ? 0 : 46))
-    this.tail.setAttribute('d', m.off ? '' : `M${a} ${b0}Q${x} ${b0} ${x} ${y}m-5 -6l5 6 5 -6`)
-    this.tail.style.opacity = m.close ? '.55' : '1'
-    this.plot.classList.toggle('lit', ready)
-    this.plot.classList.toggle('faint', m.close)
-    this.route.setAttribute('d', flightPath(c, cam, VIEW, m, nest))
     hud.stick.classList.toggle('guideSide', !!c.side && !c.firing && !ready)
     if (c.side) hud.stick.style.setProperty('--side', String(c.side))
+    if (!guideVisible(c, intro)) { this.hide(); return }
+    if (!this.last) root.classList.remove('noTarget')
+    const m = settle(project(c, cam, VIEW, nest), this.last, dt)
+    if (!this.last || this.last.step !== m.step || this.last.kind !== m.kind || (this.refresh -= dt) <= 0) {
+      this.distance = nest ? 0 : Math.max(1, Math.round(c.distance))
+      this.refresh = .1
+    }
+    this.last = m
+    const kind = this.objective
+    hud.marker(m, kind === 'family' ? 'chicks' : kind as keyof typeof I, 0, m.small ? 0 : this.distance)
+    document.getElementById('mark')!.classList.toggle('small', m.small)
+    const show = !m.off && !nest
+    this.plot.style.opacity = show ? m.close ? '.37' : '1' : '0'
+    this.plot.style.transform = `translate(${m.tx}px,${m.ty}px) scale(${m.radius / 30})`
+    this.plot.classList.toggle('lit', ready)
+    const glow = show && c.bird?.k === 'pigeon' ? smooth(5, 10, cam.position.distanceTo(c.target.p)) : 0
+    this.glow.style.opacity = String(glow)
+    if (glow) this.glow.style.transform = `translate(${m.tx}px,${m.ty}px)`
+    this.stream(flightPath(c, cam, VIEW, m, nest, this.line), dt, c.returning)
   }
 }

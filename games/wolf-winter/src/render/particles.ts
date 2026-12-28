@@ -13,6 +13,7 @@ export class Snowfall {
         void main(){ vec3 B = vec3(26., 15., 26.); float w = length(uWind.xz); vec3 vel = vec3(uWind.x, -(.75 + s.w * .7) - uFog.z * 1.4, uWind.z); vec3 p = s.xyz * B + uOff * (.8 + .4 * s.w);
           p += vec3(sin(uTime * (1. + s.w) + s.x * 40.), 0., cos(uTime * (.8 + s.y) + s.z * 40.)) * .30; p = mod(p - cameraPosition, B) - B * .5; float d = length(p); vec3 wp = p + cameraPosition;
           vec3 vv = normalize(vel); vec4 c = viewMatrix * vec4(wp, 1.); vec2 dir = (viewMatrix * vec4(vv, 0.)).xy; float sl = min(length(vel) * .0105, .16); dir = normalize(dir + 1e-4); float sz = (.0075 + .011 * s.w) * mix(1. + d * .035, 1.1 + 1.15 * (1. - smoothstep(1.5, 9., d)), uFog.z);
+          sz *= 1. + uFog.z * (1. - smoothstep(2., 7., d)) * (.65 + .85 * s.w);
           c.xy += dir * position.y * (sz + sl * .5) + vec2(-dir.y, dir.x) * position.x * sz; q = position.xy; a = smoothstep(.45, 1.4, d) * (1. - smoothstep(8., 13., d)) * step(s.w * .999, 1.) * mix(.95, .62, clamp(sl * 9., 0., 1.)); lc = uHor * .9 + uSunCol * .5 * (1. - uFog.z * .8) + vec3(.10) + uSnowCol * (.35 + uFog.z * .9); gl_Position = projectionMatrix * c; }`,
       fragmentShader: `${GLSL_COMMON} varying vec2 q; varying float a; varying vec3 lc;
         #include <common>

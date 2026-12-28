@@ -66,12 +66,21 @@ export class Guidance {
   private projectedKey = ''
   private projectedPath?: Path
   private fixed = false
+  private screenW = 0
+  private screenH = 0
+  private lift = 0
+  private liftTime = 0
   glow = 0
   ringX = 0
   ringY = 0
   // 取樣軌道，近處密、遠處疏。路徑轉到鏡頭後方時斷筆，避免跨山連線。
   project(p: Path, start: number, cam: Camera, now: number, fixed?: {x:number,y:number,tx:number,ty:number}) {
-    if (this.projectedKey===this.key && this.projectedPath===p && !this.fixed && now < this.due && this.due - now < .06 && !fixed && Math.abs(this.to-this.target)<1 && Math.abs(this.from-start)<1) return
+    const same = !!this.path && this.projectedKey===this.key && this.projectedPath===p &&
+      this.fixed===!!fixed && this.screenW===VW && this.screenH===VH && this.to===this.target
+    if (same && !fixed && now < this.due && this.due - now < .06 && Math.abs(this.from-start)<1) return
+    const parked=same && Math.abs(this.from-start)<.0001
+    const elapsed=now-(this.due-.048)
+    this.screenW=VW; this.screenH=VH
     this.projectedKey=this.key; this.projectedPath=p; this.fixed=!!fixed
     this.due = now + .048
     cam.updateMatrixWorld()
@@ -92,13 +101,14 @@ export class Guidance {
     const cow=this.icon==='cow'
     if (this.point) q.copy(this.point)
     else p.pos(this.target+(cow?2.7:0),q)
-    q.y += this.point ? (this.icon==='man'?3:this.action==='sell'?2:.9) : cow?2:3.6
+    const height=this.point ? (this.icon==='man'?3:this.action==='sell'?2:.9) : cow?2:3.6
+    q.y += height
     q.project(cam)
     if (!Number.isFinite(q.x+q.y+q.z)) q.set(0,0,2)
     const behind = q.z > 1 || q.z < -1
     const rx = this.rawX = fixed ? fixed.tx : (1 + (behind ? -q.x : q.x))*VW/2
     const ry = this.rawY = fixed ? fixed.ty : behind ? VH + 60 : (1-q.y)*VH/2
-    // 光圈貼在實物或月台軌面，標記為避開按鈕挪動時，圈仍留在原地。
+    // 光圈與光路都落在實物或軌面，不連到浮動的標記。
     this.glow=fixed?0:clamp(1-this.distance/150)
     if(this.glow) {
       if(this.point)q.copy(this.point)
@@ -120,40 +130,45 @@ export class Guidance {
       const x=(1+q.x)*VW/2,y=(1-q.y)*VH/2
       left=Math.min(left,x); right=Math.max(right,x); top=Math.min(top,y); bottom=Math.max(bottom,y)
     }
-    const tip=ry-(fixed?42:10), side=this.arrow && (rx<0 || rx>VW)
-    let x=clamp(rx,182,VW-182),y=clamp(tip-72,120,VH-70)
-    const blocked=(a:number,b:number)=>
-      a>left-36 && a<right+36 && b>top-41 && b<bottom+47 ||
-      this.glow && Math.abs(a-this.ringX)<83 && Math.abs(b-this.ringY)<58 ||
-      fixed && Math.abs(a-fixed.x)<66 && Math.abs(b-fixed.y)<72 ||
-      !this.arrow && Math.abs(a-rx)<(fixed?72:62) && b>tip-42
-    if(!side && blocked(x,y)) {
-      const gap=cow && this.intro>0 ? VH*.48 : 88
-      const l=Math.min(x-gap,left-38),r=Math.max(x+gap,right+38)
-      if(r<=VW-182 && !blocked(r,y)) x=r
-      else if(l>=182 && !blocked(l,y)) x=l
-      else y=62
-    }
-    if(side || y===62) {
-      y=62
-      x=rx<VW/2?76:VW-143
-      if(blocked(x,y)) x=x===76?VW-143:76
-      if(blocked(x,y)) {
-        // 小螢幕切鏡時，兩角可能各有車頭與目標。先找控制桿之間的空位。
-        search: for(let b=120;b<=VH-60;b+=38) for(let a=182;a<=VW-182;a+=32) {
-          if(!blocked(a,b)) { x=a; y=b; break search }
-        }
-        if(blocked(x,y)) { x=52; y=57 }
+    // 進度條底端 73.5，向下留 12px。沿目標垂線避開車頂、光圈和吊鉤。
+    const ceiling=86, x=clamp(rx,48,VW-48)
+    let tip=Math.min(ry-(fixed?42:10),VH-20)
+    // 近距離斜看雪人時，外緣比中心投影高。
+    if(this.point && !behind) {
+      const a=p.at(p.th,this.target), c=Math.cos(a), s=Math.sin(a)
+      for(let i=0;i<4;i++) {
+        const dx=i&1?1.3:-1.3, dz=i&2?1:-1
+        q.copy(this.point)
+        q.x+=dx*c+dz*s; q.z+=dx*s-dz*c; q.y+=height
+        q.project(cam)
+        if(Math.abs(q.z)<1) tip=Math.min(tip,(1-q.y)*VH/2-4)
       }
     }
-    this.x=x; this.y=y
-    this.small=!this.arrow && (Math.hypot(x-rx,y-ry)<80 ||
-      Math.hypot(rx-(left+right)/2,ry-(top+bottom)/2)<80)
-    this.angle = Math.atan2((this.arrow?ry:tip)-y,rx-x)
+    let limit=tip
+    if(x>left-34 && x<right+34 && tip>top && tip-74<bottom) limit=Math.min(limit,top-5)
+    if(this.glow && Math.abs(x-this.ringX)<82) limit=Math.min(limit,this.ringY-18)
+    if(fixed && Math.abs(x-fixed.x)<64) limit=Math.min(limit,fixed.y-34)
+    const controlTop=x<168 || x>VW-168 ? VH-20-layout().rail-2 : VH-20
+    limit=Math.min(limit,controlTop)
+    if(!parked) {
+      const lift=tip-limit
+      if(!same) { this.lift=lift; this.liftTime=0 }
+      else if(lift!==this.lift) {
+        if(this.liftTime<=0) this.liftTime=.22
+        this.lift+=(lift-this.lift)*clamp(elapsed/this.liftTime)
+        this.liftTime=Math.max(0,this.liftTime-elapsed)
+      }
+      this.small=this.arrow || Math.min(limit,tip-this.lift)<ceiling+74 || x<52 || x>VW-52
+      const half=this.small?10:37
+      this.x=x
+      this.y=Math.max(ceiling+half,Math.min(tip-this.lift,controlTop)-half)
+    }
+    if(this.small && Math.abs(this.x-this.ringX)<58 && Math.abs(this.y-this.ringY)<25) this.glow=0
+    this.angle=this.arrow?Math.atan2(ry-this.y,rx-this.x):Math.PI/2
     if (fixed) line = 'M'+fixed.x+' '+fixed.y+'L'+fixed.tx+' '+fixed.ty
     else {
       if (!line) line = 'M'+VW/2+' '+(VH-26)
-      if (this.point || !line.includes('L')) line += 'L'+this.x+' '+this.y
+      if (this.point || !line.includes('L')) line += 'L'+Math.round(rx)+' '+Math.round(ry)
     }
     this.path = line
   }

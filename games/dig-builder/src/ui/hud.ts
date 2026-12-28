@@ -12,7 +12,7 @@ export class Hud {
   constructor() {
     const add = (k: string, h: string) => (this.root.appendChild(this.e[k] = $(h)), this.e[k]);
     add('hands', `<div class="hands">${'<s class="pt"></s>'.repeat(8)}<svg class="tip" viewBox="0 0 24 24"><path d="M4 3 21 12 4 21 8.500 12z"/></svg><div class="ring hid"><i></i></div><div class="hand hid">${IC.hand}</div></div>`); add('aid', `<div class="aid hid">${IC.man}<b>幫忙中</b></div>`); add('gauge', '<svg class="gauge hid" viewBox="0 0 52 52"><circle cx="26" cy="26" r="20" fill="#0008" stroke="#fff3" stroke-width="6"/><circle class="g" cx="26" cy="26" r="20" fill="none" stroke="#ffb71b" stroke-width="6" stroke-dasharray="0 126" transform="rotate(-90 26 26)"/></svg>'); add('tag', `<div class="tag hid"><span></span>${IC.arrow}</div>`);
-    add('trail', '<svg class="trail hid"><polyline/><circle r="23"/></svg>');
+    add('trail', '<div class="trail hid">'+'<i></i>'.repeat(96)+'<b></b></div>');
     add('spark', '<div class="spark hid">'+IC.star+IC.check+IC.star+'</div>');
     add('top', `<div class="top hid"><button class="ib" data-a="pause" aria-label="暫停">${IC.pause}</button><div class="obj"><div><span></span><div class="bar"><i></i></div><em></em></div></div></div>`);
     add('sl', '<div class="stick hid"><i></i></div>'); add('acts', '<div class="acts hid"></div>'); add('meter', '<div class="meter hid"><div class="v"><i></i><b></b></div><span></span></div>');
@@ -43,7 +43,8 @@ export class Hud {
     const w = Math.round(Math.min(1, Math.max(0, p)) * 1000), d = p >= 1; if (this.lw !== w && (!this.hold || d || ics[cur] !== 'excavator')) { this.lw = w; R.bar.style.transform = `scaleX(${w / 1000})`; } if (d !== this.od) { this.od = d; R.obj.classList.toggle('done', d); }
   }
   real(_on:boolean) { this.wh.clear(); }
-  private lastPath = '';
+  private trailCount = 0;
+  private covered = false;
   private flash?: () => void;
   celebrate() {
     if (!this.e.spark) return;
@@ -51,28 +52,38 @@ export class Hud {
     this.flash=this.after(480,()=>this.vis('spark',false));
   }
   guide(mark:Marker, path:Point[], pulse=false) {
-    const b=mark.badge, endPoint=mark.aim;
-    const angle=Math.atan2(b.x-endPoint.x,endPoint.y-b.y);
+    if(this.covered) return;
     this.tag(mark);
     if (!this.e.trail) return;
     this.vis('trail',true);
     this.flag('prompt',pulse);
-    const el=this.e.trail, end=path[path.length-1];
-    const pts=path.map(p=>Math.round(p.x)+','+Math.round(p.y)).join(' ');
-    if (pts!==this.lastPath) {
-      this.lastPath=pts; el.firstElementChild!.setAttribute('points',pts);
-      const ring=el.lastElementChild!;
-      ring.setAttribute('cx',String(Math.round(end.x))); ring.setAttribute('cy',String(Math.round(end.y)));
+    const dots=this.e.trail.children, end=path[path.length-1];
+    // 沿折線等距排固定大小的光點，重用節點，不改 SVG 幾何或讀取版面。
+    let length=0, count=0;
+    for(let i=1;i<path.length;i++) length+=Math.hypot(path[i].x-path[i-1].x,path[i].y-path[i-1].y);
+    const spacing=Math.max(17,length/(dots.length-1));
+    let next=this.demoTime()%620/620*spacing;
+    for(let i=1;i<path.length;i++) {
+      const a=path[i-1], dx=path[i].x-a.x, dy=path[i].y-a.y, len=Math.hypot(dx,dy);
+      while(next<len && count<dots.length-1) {
+        const dot=dots[count++] as HTMLElement;
+        if(count>this.trailCount) dot.style.opacity='.85';
+        dot.style.transform=`translate(${Math.round(a.x+dx*next/len)}px,${Math.round(a.y+dy*next/len)}px)`;
+        next+=spacing;
+      }
+      next-=len;
     }
-    const tag=this.e.tag;
+    for(let i=count;i<this.trailCount;i++) (dots[i] as HTMLElement).style.opacity='0';
+    this.trailCount=count;
+    (dots[dots.length-1] as HTMLElement).style.transform=`translate(${Math.round(end.x)}px,${Math.round(end.y)}px)`;
+    const tag=this.e.tag, b=mark.badge;
     const distance=mark.meters+'m';
-    if (tag.dataset.m!==distance) tag.dataset.m=distance;
+    if (!mark.small && tag.dataset.m!==distance) tag.dataset.m=distance;
     tag.classList.toggle('small',mark.small);
     const arrow=tag.lastElementChild as HTMLElement;
-    const offset=Math.max(42,Math.hypot(b.x-endPoint.x,b.y-endPoint.y)-43);
     arrow.style.transform=mark.rot
-      ? `translate(${mark.x-b.x}px,${mark.y-b.y}px) rotate(${mark.rot}deg)`
-      : `rotate(${angle}rad) translateY(${offset}px)`;
+      ? `translate(${mark.x-b.x}px,${mark.y-b.y}px) rotate(${mark.rot}deg) scale(1.5)`
+      : mark.small?'none':'translateY(44px)';
   }
   /** 哪根手指按著哪個鈕。放開時看手指，不看手指底下現在是什麼鈕：按住的時候按鈕可能已經換掉了 */
   get touching() { return !!this.fingers?.size; }
@@ -140,7 +151,7 @@ export class Hud {
     const b = this.actionBox ??= this.e.acts.getBoundingClientRect();
     return b.width > 0 && x + 24 > b.left && x - 24 < b.right && y + 12 > b.top && y - 12 < b.bottom;
   }
-  tag(p: { x: number; y: number; t: string; rot?: number; badge?:Point } | null) { this.vis('tag', !!p); if (p) { const at=p.badge??p; let x = Math.round(at.x), y = Math.round(at.y);
+  tag(p: { x: number; y: number; t: string; rot?: number; badge?:Point } | null) { this.vis('tag', !!p); if (!p) this.vis('trail',false); if (p) { const at=p.badge??p; let x = Math.round(at.x), y = Math.round(at.y);
       if (x !== this.tx || y !== this.ty) { this.tx = x; this.ty = y; this.e.tag.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; }
       const s = this.r.tagI; if (this.ti !== p.t) { this.ti = p.t; s.innerHTML = ic(p.t); this.e.tag.classList.toggle('bad', p.t === 'warn'); } const r = p.rot ?? 0; if (r !== this.tr) { this.tr = r; this.e.tag.classList.toggle('edge', !!r); } } }
   private mp = [-1, -1, -1]; private meterIcon?: Ic;
@@ -237,6 +248,8 @@ export class Hud {
   private fT?: () => void;
   /** 黑幕；慢手機要等久一點時才轉圈 */
   fade(v: boolean) { const f = this.e.fade; f.classList.toggle('cover', v); this.fT?.(); f.classList.remove('wait');
+    this.covered=v;
+    if(v && this.e.tag) this.tag(null);
     if (v) this.fT = this.after(900, () => f.classList.add('wait'));
     f.style.opacity = v ? '1' : '0';
     return new Promise<void>(r => this.after(380, r)); }

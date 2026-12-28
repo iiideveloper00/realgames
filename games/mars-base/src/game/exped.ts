@@ -107,6 +107,7 @@ export function far(s: Save, id: string, at: (id: string) => boolean) {
 }
 /** 點火：按住把推力推到底，火箭離地；升空、分離，都可以點一下跳過 */
 export class Launch implements Mini {
+  get presenting(){return this.ph>0}
   btn = true; private t = 0; private k = 0; private continuous = 0; private release = 0; private ph = 0; private y = 0; private v = 0; private sy = 0; private last = 0; private o = V(0, 0, 0); private off = () => {}
   constructor(private cb: () => void) {}
   start(g: Game) { { const c = g.hero.pos, a = Math.atan2(PORT[0] - c.x, PORT[1] - c.z), s = Math.sin(a), q = Math.cos(a); g.trip.gather((r, f, h) => on(g, c.x + q * r + s * f, c.z - s * r + q * f, h)) } /* 大家先站過來，火箭旁邊不可以有人 */ g.tuneK = 'launch'; g.tuneT = 1e9; const T = g.w.terrain; this.o.set(PORT[0], T.surface(PORT[0], PORT[1]) + .1, PORT[1]); g.trip.rocket!.free(); g.trip.rocket!.stack(true); this.cam(g, true); const f = () => { if (this.ph > 0 && this.t > .8) this.next(g) }; g.w.canvas.addEventListener('pointerdown', f); this.off = () => { g.w.canvas.removeEventListener('pointerdown', f); g.w.atmo.alt = 0; const r = g.trip.rocket!; r.thr = r.thr2 = 0; g.snd.loop('jet', false) } }

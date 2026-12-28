@@ -170,6 +170,16 @@ it('繩降場景反覆進出，保留基地物件，釋放新增燈光、材質�
       v.draw(.05,f.i===path.length?5:0)
       expect([...cam.position.asArray(),...cam.rotation.asArray(),...v.heroAt.asArray()].every(Number.isFinite)).toBe(true)
     }
+    if(leg===2){
+      const wall=scene.getMeshByName('strata')!,sub=wall.subMeshes[0]
+      expect(sub.indexCount).toBeLessThan(wall.getTotalIndices()/2)
+      expect(sub.indexStart+sub.indexCount).toBe(wall.getTotalIndices())
+      const x=cam.position.x
+      v.draw(.05,5.1)
+      expect(cam.position.x).toBe(x)
+      expect(sub.indexStart+sub.indexCount).toBe(wall.getTotalIndices())
+      expect(line.isWorldMatrixFrozen).toBe(true)
+    }
     v.dispose()
     expect(counts()).toEqual(before)
     expect(w.casters).toBe(casters)

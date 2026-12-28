@@ -55,6 +55,7 @@ export class Guide {
   /** 目標腳下的橘圈：貼著地形，慢慢一縮一放 */
   circle(dt: number, on: boolean, x: number, z: number, r: number, T: Terrain) {
     if (this.hold) return
+    if (!on) this.rk = 0
     if (on && Math.hypot(x - this.rx, z - this.rz) > 3) { this.rk = 0; this.rx = x; this.rz = z } if (on) { this.rx = x; this.rz = z }
     this.rk += ((on ? 1 : 0) - this.rk) * Math.min(1, dt * 5); if (this.rk < .03) { if (this.rl) { this.rl = 0; this.ring.setEnabled(false) } return } this.rt += dt; const P = this.rp, w = Math.max(.032, r * .019), R = r * .81 * this.rk * (1 + .035 * Math.sin(this.rt * 3.2))
     for (let i = 0; i <= RN; i++) { const s = SC[i * 2], c = SC[i * 2 + 1]; for (let k = 0; k < 2; k++) { const q = R + (k ? w : -w), X = this.rx + s * q, Z = this.rz + c * q, o = (i * 2 + k) * 3; P[o] = X; P[o + 1] = T.height(X, Z) + .07; P[o + 2] = Z } }

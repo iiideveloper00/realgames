@@ -66,7 +66,16 @@ async function play(ctx,w,h,m,type) {
   await tap(go);await new Promise(setImmediate);
   assert.equal(g.mission,m);assert.equal(g.state,'play');
   if(type==='idle') {
-    tick(195); assert.equal(g.coach.helped,0);
+    tick(95); // 等開場鏡頭落定，接著每格檢查最近一秒，連續五秒。
+    const target=g.target.clone(), actor=g.m[g.active], start=[actor.x,actor.z], samples=[];
+    for(let i=0;i<=100;i++){
+      if(i) tick();
+      assert.ok(target.equals(g.target)); assert.deepEqual([actor.x,actor.z],start);
+      const b=g.marker.badge;
+      for(const q of samples) assert.ok(Math.hypot(b.x-q.x,b.y-q.y)<=4,'靜止時標記一秒移動超過 4px '+JSON.stringify([q,b]));
+      samples.push({...b}); if(samples.length>20)samples.shift();
+    }
+    assert.equal(g.coach.helped,0);
     tick(1005); assert.equal(g.coach.helped,1); assert.equal(g.stage,0);
     assert.equal(g.state,'play'); assert.ok(g.teach.need('dig') && display.hand);
     await g.ui('work',true); tick(105);
@@ -78,14 +87,21 @@ async function play(ctx,w,h,m,type) {
   let first=0,prev=0,max=0,fail=0,checks=0,seen='',next=0,arm=false,guide;
   const touch=(p,k)=>seaTouch(g,p,k);
   const point=p=>{touch(p,'down');touch(p,'up');};
+  g.hud.tag=mark=>{if(!mark)guide=null;};
   g.hud.guide=(mark,path)=>{guide={mark,path,at:g.clock};};
   const label=()=>[m,type,g.hk,g.stage,g.prog,g.time,g.m.truck.x,g.m.truck.z,g.m.truck.vol,g.m.excavator.phase,g.tunnel?.step,g.coach.helped].join('/');
   let lastMove,leg,release=0;
   for(let f=1;f<=7200 && g.state==='play';f++){
-    tick(); if(g.going||g.mission===2 || f%10===0) await new Promise(setImmediate);
+    tick();
+    const finishing=g.won || g.tunnel?.end || g.trim;
+    if(g.going||g.mission===2 || f%10===0) await new Promise(setImmediate);
     const now=f/20,d=g.tunnel, k=d?.step??g.hk;
     if(g.state==='fail')fail++;
     if(g.state!=='play')break;
+    if(finishing) {
+      assert.ok(!g.marker && !guide,'演出仍有標記或光路 '+label());
+      continue;
+    }
     const eq=d ? [d.step,d.run.section,d.run.pieces,Math.floor(d.run.cut*20),d.run.sealed,d.end>0] :
       [g.stage,g.loads,g.placed,!!g.m.crane.load_,g.m.piler.hits,Math.floor(g.prog*30),Math.floor(g.m.truck.vol),g.m.excavator.loaded,g.won];
     const key=eq.join();
@@ -109,7 +125,7 @@ async function play(ctx,w,h,m,type) {
       const {mark,path}=guide;
       assert.ok(mark.t && mark.x>=28 && mark.x<=w-20 && mark.y>=78 && mark.y<=h-18 && Number.isFinite(mark.meters),label()+JSON.stringify(mark));
       assert.ok(path.length>=2 && path.every(p=>Number.isFinite(p.x+p.y)),label());
-      const expected=d?.end ? {x:w/2,y:h*.55} : d?{x:d.points[0],y:d.points[1]}:g.screen(g.target);
+      const expected=d?{x:d.points[0],y:d.points[1]}:g.screen(g.target);
       if(!d){
         const back=g.cameraCoord(g.target)<.5;
         assert.equal(!!mark.rot,back || expected.x<0 || expected.x>w || expected.y<0 || expected.y>h,label());
@@ -124,12 +140,16 @@ async function play(ctx,w,h,m,type) {
       assert.ok(mark.rot || Math.hypot(mark.x-expected.x,mark.y-expected.y)<155,label()+JSON.stringify([mark,expected]));
       if(!d && !mark.rot)assert.ok(Math.hypot(path.at(-1).x-expected.x,path.at(-1).y-expected.y)<2,label());
       if(d)assert.ok(path.some(p=>Math.hypot(p.x-expected.x,p.y-expected.y)<1));
-      const b=mark.badge, half=mark.small?24:32;
-      assert.ok(b.x>=24 && b.x<=w-24 && b.y>=half && b.y<=h-half,label()+JSON.stringify(mark));
+      const b=mark.badge, half=mark.small?(mark.rot?18:12):32, hw=mark.small?half:24;
+      assert.ok(b.x>=hw && b.x<=w-hw && b.y-half>=view.st+50+12 && b.y<=h-half,label()+JSON.stringify(mark));
+      if(!mark.rot) {
+        assert.ok(Math.abs(b.x-Math.max(view.sl+12,Math.min(w-view.sr-12,expected.x)))<1,'標記換邊 '+label());
+        assert.ok(b.y<=Math.max(view.st+74,expected.y-38)+1,'標記不在上方 '+label());
+      }
       // CSS 圖示＋距離的外框，和光圈、機身投影中心的保留區逐一求交。
       const vehicle=g.m[g.active];
       const hero=d?path[0]:g.screen(new ctx.Vector3(vehicle.x,vehicle.y+1.3,vehicle.z));
-      for(const [p,rx,ry] of [[expected,32,32],[hero,50,42]]) {
+      if(!mark.small) for(const [p,rx,ry] of [[expected,32,32],[hero,50,42]]) {
         const x=Math.max(0,Math.min(b.x+24,p.x+rx)-Math.max(b.x-24,p.x-rx));
         const y=Math.max(0,Math.min(b.y+half,p.y+ry)-Math.max(b.y-half,p.y-ry));
         assert.ok(x*y<=.3*48*half*2,'標記遮擋 '+label()+JSON.stringify([mark,p]));
@@ -139,7 +159,7 @@ async function play(ctx,w,h,m,type) {
         const {x,y}=actionCenter(g.inp.mirror);
         assert.ok(x-48>=0 && x+48<=w && y-48>=0 && y+48<=h,'大鈕越界 '+label());
         if(d && !g.hud.al.length) assert.deepEqual(d.handle,[x,y]);
-        assert.ok(Math.abs(x-b.x)>=72 || Math.abs(y-b.y)>=48+half,'圖示碰到大鈕 '+label());
+        assert.ok(Math.abs(x-b.x)>=48+hw || Math.abs(y-b.y)>=48+half,'圖示碰到大鈕 '+label()+JSON.stringify([mark,x,y]));
       }
       if(g.hud.al.length || d && !d.end && ['drive','rock','grout'].includes(k))
         assert.ok(Math.abs(mark.x-(w-view.sr-48))>70 || mark.y<h-view.sb-96,'碰到大鈕 '+label());
@@ -149,7 +169,6 @@ async function play(ctx,w,h,m,type) {
       }
       checks++;
     }
-    if(g.won || d?.end)continue;
     if(type==='a' && !display.hand)next=0;
     if(process.env.TRACE && f%40===0)console.log(now,label(),g.m.piler?.stage,g.m.piler?.lift,g.travel,g.assisting,g.craneT,g.m.dozer?.z,g.m.truck.v,g.haul.rev,g.stalled,g.m.truck.yaw,g.ctl.drive);
     if(type==='d' && now<=8){

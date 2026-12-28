@@ -4,7 +4,7 @@ import type { Game } from './game'
 import { ic } from '../ui/hud'
 import { at, cls, VP } from '../ui/view'
 import { Drill } from '../base/props'
-export interface Mini { target?():Vector3; joy?: boolean; /** 右下角的大按鈕有用處；沒有的話就收起來，不留一顆按了沒反應的 */ btn?: boolean; start(g: Game): void; /** 重看示範 */ replay?(): void; cancelPress?(): void; update(g: Game, dt: number, held: boolean): void; end?(): void }
+export interface Mini { readonly presenting?:boolean; target?():Vector3; joy?: boolean; /** 右下角的大按鈕有用處；沒有的話就收起來，不留一顆按了沒反應的 */ btn?: boolean; start(g: Game): void; /** 重看示範 */ replay?(): void; cancelPress?(): void; update(g: Game, dt: number, held: boolean): void; end?(): void }
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x)), V = (x: number, y: number, z: number) => new Vector3(x, y, z)
 
 /** 玩家按一下啟動，設備自行調節壓力或轉速。救援完成不登記技能。 */
@@ -13,6 +13,7 @@ abstract class ToolMini implements Mini {
   protected g!:Game
   private elapsed=0
   private running=false
+  get presenting(){return this.running}
   private progress=0
   constructor(private kind:'valve'|'drill',private done:()=>void){}
   abstract start(g:Game):void
@@ -57,6 +58,7 @@ export class DrillMini extends ToolMini {
 }
 /** 拖曳轉天線，嗶聲越密訊號越強 */
 export class DishMini implements Mini {
+  get presenting(){return this.locked}
   btn=true
   private locked=false
   private az = 0; private el = 0; private tx: number; private ty: number; private p = 0; private bt = 0; private t = 0; private low = 0; private stall = 0; private eff = 0

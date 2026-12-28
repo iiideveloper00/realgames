@@ -307,7 +307,10 @@ export class LivingScene {
       if(s.raft) g.audio.level('rain',Math.round((1-end)*16)/24)
       g.fx.raining=s.raft?(1-end)*.94:0; g.fx.update(dt); g.audio.update(dt)
     }
-    e.update(dt,this.focus); g.ants.end(e.r.shadowMap.needsUpdate); e.render()
+    e.update(dt,this.focus)
+    // 上岸後補天空反光，讓甲殼在背光的泥地上也有輪廓。
+    if(s.raft && s.finish) e.scene.environmentIntensity+=.72*smooth(2,7,s.finish)
+    g.ants.end(e.r.shadowMap.needsUpdate); e.render()
   }
   // 手指、目標圈、拖曳判斷和量測腳本都取同一個世界座標投影。
   distance(){return this.source.distanceTo(this.destination)}

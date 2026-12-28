@@ -167,6 +167,10 @@ export class UI {
     this.el.coach.style.display='none'
     this.lastButton=this.lastHand=''
   }
+  navigation(visible:boolean) {
+    this.el.destination.classList.toggle('hide',!visible)
+    this.el.lamps.classList.toggle('hide',!visible)
+  }
   guide(g:Guidance, lock:boolean, custom='') {
     const E=this.el, r=this.box, icon=custom || ICON[g.icon]
     this.mark=g
@@ -247,6 +251,7 @@ export class UI {
   until(p: number) { this.top = p; this.prog(this.pr) }
   /** 換場景時整片蒸汽湧上來，再散開；晚上的蒸汽暗一點 */
   fade(b: boolean, night = false) { const e = this.el.fade; e.classList.toggle('nt', night); e.classList.toggle('on', b)
+    if(b) this.navigation(false)
     // 暫停時牆鐘仍在走，換場須等蒸汽真正蓋滿。
     if (b) return e.getAnimations?.().find(a => 'transitionProperty' in a && a.transitionProperty === 'opacity')?.finished.catch(() => {})
   }

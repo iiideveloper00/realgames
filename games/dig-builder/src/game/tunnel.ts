@@ -237,8 +237,6 @@ export class Tunnel {
     if (this.end) {
       if (this.end<.01) { g.hud.hand(null); g.hud.actions([]); g.hud.stick('sl',null); g.hud.bore(); g.hud.objective(null,0); g.hud.gauge(null); }
       this.end+=dt; this.site.finale(this.end,dt);
-      const finish=g.marker=waypoint({x:view.w*.5,y:view.h*.55},this.sea?'train':'tunnel',0);
-      g.hud.guide(finish,[{x:finish.x,y:view.h*.78},finish]);
       if (this.end>(this.sea?11:5.6)) g.tunnelDone();
       return;
     }

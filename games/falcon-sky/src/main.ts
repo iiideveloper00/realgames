@@ -373,8 +373,8 @@ function events() {
 let forestK = 0, prevTuck = false
 const tv = new THREE.Vector3(), ZERO = new THREE.Vector3()
 function ui(dt: number) {
-  if (sim.phase !== 'fly' || paused) return
-  guidance.draw(sim.cruise!, stage.cam, !!intro)
+  if (sim.phase !== 'fly' || paused || busy) { guidance.hide(); return }
+  guidance.draw(sim.cruise!, stage.cam, !!intro, dt)
   if ((trailT -= dt) < 0) {
     trailT = 1
     const p = sim.falcon.pos

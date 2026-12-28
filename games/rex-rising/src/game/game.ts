@@ -337,7 +337,28 @@ export class Game {
       lookAt.lerp(v, u + near*Math.min(1,c.d/Math.max(1,p.dist(v))))
       this.preview = Math.max(0,this.preview-rdt)
     }
+    if (this.nook && !this.cine) {
+      // 迅猛龍從背後走過時，把鏡頭收進牠和幼龍之間，保留原本的高度。
+      const eye = this.cam.position, dx = eye.x-p.x, dz = eye.z-p.z, d = Math.hypot(dx,dz)
+      let reach = d
+      for (const a of this.actors) {
+        if (a === p || !a.d.visible || a.dead || d < .01) continue
+        const x = a.x-p.x, z = a.z-p.z, r = a.r*2 + .25, along = (x*dx+z*dz)/d
+        if (along > 0 && along < d+r && Math.abs(x*dz-z*dx) < r*d)
+          reach = Math.min(reach, Math.max(p.S*6,along-r))
+      }
+      if (reach < d) {
+        eye.x = p.x+dx*reach/d; eye.z = p.z+dz*reach/d
+        // 收近時一併把視線拉回幼龍，否則原來的遠望角度會把牠擠出下緣。
+        lookAt.lerp(this.fcs.set(p.x,p.rig.y+3*p.S,p.z),1-smooth(.55,1,reach/d))
+      }
+    }
     this.cam.lookAt(lookAt); this.punch = damp(this.punch, 0, 7, rdt); if (this.punch > 0.02) { fov -= this.punch * 7; this.cam.fov = Math.min(this.cam.fov, fov + 1) } this.cam.rotateZ(noise2(tt, 17) * s * 0.035)
+    // 矮螢幕把幼龍放在畫面下半部，頭頂留給步驟列和路標，腳下仍留邊。
+    if (this.stage === 'baby' && !this.cine) {
+      const h = this.hud.height
+      this.cam.rotateX(Math.atan(clamp(152/h-.31,0,.17)*2*Math.tan(fov*Math.PI/360)))
+    }
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 4, rdt); this.cam.updateProjectionMatrix() } this.cam.updateMatrixWorld()
     const e = this.cam.matrixWorld.elements; audio.lx = this.cine ? this.camPos.x : lerp(this.camPos.x, p.x, 0.5); audio.lz = this.cine ? this.camPos.z : lerp(this.camPos.z, p.z, 0.5); audio.rx = e[0]; audio.rz = e[2]
   }
@@ -347,9 +368,9 @@ export class Game {
   canRally() { return (this.objective?.a?.dist(this.player) ?? Infinity) <= 14 }
   update(rdt: number) {
     rdt = Math.min(rdt, 0.05); if (this.paused) return false
-    if (this.freeze > 0) { this.freeze -= rdt; this.projectMarker(this.target); return false }
+    if (this.freeze > 0) { this.freeze -= rdt; this.projectMarker(this.target,rdt); return false }
     if (this.coach.waiting(rdt)) {
-      if (this.hud.joy(this.input.stick) || this.redraw) this.projectMarker(this.target ?? this.objective)
+      if (this.hud.joy(this.input.stick) || this.redraw) this.projectMarker(this.target ?? this.objective,rdt)
       return false
     }
     if (this.scaleT > 0) { this.scaleT -= rdt } else this.scaleTo = 1; this.scale = this.scaleT > 0 ? this.scale : damp(this.scale, this.scaleTo, 9, rdt); const dt = rdt * this.scale; this.time += dt; this.calm += rdt; { const L = this.timers; for (let i = 0, n = L.length; i < n && L === this.timers; i++) { const t = L[i]; if ((t.t -= rdt) <= 0) { L.splice(i--, 1); n--; t.f() } } }
@@ -386,8 +407,8 @@ export class Game {
 
     this.hud.update(rdt); if (this.playing) { this.hud.life(this.hp, this.grow); this.hud.danger(this.hp < 0.36 ? 0.35 + 0.2 * Math.sin(this.time * 6) : 0) } else this.hud.danger(0)
     this.hop3.update(rdt, this.cine || this.lock ? null : this.hopTo, p.S); this.hopTo = null
-    this.coach.update(rdt); this.projectMarker(this.target)
-    const dest = this.target
+    this.coach.update(rdt)
+    const dest = this.projectMarker(this.target,rdt) ? this.target : null
     this.trail.update(rdt,!!dest,p.x,p.z,dest ? p.to(dest) : 0,dest ? p.dist(dest) : 0,p.S,p.front,
       this.route.points, dest ? Math.max(.32,Math.min(p.S*5, dest.near || p.S*2)) : 0,this.stalled >= 3 || this.returning)
     return true
@@ -520,7 +541,8 @@ export class Game {
     if (change) {
       this.guideKey = key; this.best = d; this.stalled = 0
       this.travel = this.returning = false
-      if (!this.cine || this.crown || this.bay) {
+      // 幼龍只轉向目標，避免鏡頭飛離主角、鑽進遠處的蕨叢。
+      if (this.stage !== 'baby' && (!this.cine || this.crown || this.bay)) {
         this.preview = this.intro ? 3 : 1
         this.introTarget.copy(this.aimAt); this.intro = false
       }
@@ -545,9 +567,15 @@ export class Game {
   }
   private heroBox = new DOMRect()
   private headBox = new DOMRect()
-  private projectMarker(o: Game['objective']) {
+  private projectMarker(o: Game['objective'], dt = 0) {
     const p = this.player
-    if (!o) return this.hud.mark(null,this.cam,0,0)
+    // 敲蛋、角力和潛水也用固定鏡頭，只有可玩的階段保留指引。
+    const interactive = this.crown ? this.crown.active : this.bay ? ['surface','sink','swim'].includes(this.bay.phase) :
+      this.echo ? !!this.echo.cue : !!this.coach.ask || !this.lock && !this.cine && !this.nook?.in
+    if (!o || !this.playing || !interactive || this.hud.inCine || this.hud.carded) {
+      this.trail.m.visible = false
+      return this.hud.mark(null,this.cam,0,0)
+    }
     const icon = this.bay ? this.bay.phase === 'surface' ? 'dive' : this.bay.phase === 'hit' ? 'bite' : this.chapter === 18 ? 'fish' : 'croc' :
       this.guideKey === this.bug ? 'bug' : this.nook ? 'hid' : o.icon === 'eat' && this.stage === 'baby' ? 'egg' :
       this.coach.action ? symbol(this.coach.action) : this.held ? 'nest' : o.icon ?? (o.a?.onBite ? 'bite' : this.eatLab ? 'fish' : 'foot')
@@ -559,15 +587,15 @@ export class Game {
       p.rig.mouth(v).project(this.cam)
       const hx=(1+v.x)*W,hy=(1-v.y)*H
       const pad=clamp(H*this.cam.projectionMatrix.elements[5]*p.S*1.65/Math.max(.1,Math.hypot(this.cam.position.x-p.x,this.cam.position.y-p.rig.y,this.cam.position.z-p.z)),20,H*.36)
-      b.x=Math.min(x,hx)-pad;b.y=Math.min(y,hy)-pad
-      b.width=Math.abs(x-hx)+2*pad;b.height=Math.abs(y-hy)+2*pad
+      b.x=Math.min(x,hx)-pad;b.y=Math.min(y-pad,hy-Math.min(24,pad))
+      b.width=Math.abs(x-hx)+2*pad;b.height=Math.max(y,hy)+pad-b.y
     } else b.width=0
     const head=this.headBox, target=this.bay?.rival ?? this.activeTarget
     head.width=0
     if (target && target!==p && !target.dead && target.rig.mouth(v).project(this.cam).z<1) {
       head.x=(1+v.x)*W-25;head.y=(1-v.y)*H-25;head.width=head.height=50
     }
-    this.hud.mark(o === this.target ? this.aimAt : this.fcs.set(o.x,ground(o.x,o.z)+(o.h??1),o.z),this.cam,p.dist(o),0,b,icon,head)
+    this.hud.mark(o === this.target ? this.aimAt : this.fcs.set(o.x,ground(o.x,o.z)+(o.h??1),o.z),this.cam,p.dist(o),dt,b,icon,head,this.guideKey,p)
     this.hud.steps(this.chapter,icon,this.bay?.run.step ?? this.crown?.run.step)
     return true
   }

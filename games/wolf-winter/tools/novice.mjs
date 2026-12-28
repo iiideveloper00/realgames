@@ -16,6 +16,7 @@ function px(selector,prop){
   return value
 }
 const bw=px('.simple .hud .b1','width'), bh=px('.simple .hud .b1','height')
+const stepBottom=px('.simple .steps','top')+px('.simple .steps','height')
 function buttonBox(w,h,swap){
   const left=swap?px('.simple.swap .btns','left'):w-px('.simple .btns','right')-bw
   const top=h-px('.simple .btns','bottom')-bh
@@ -63,9 +64,10 @@ async function start(ch,w,h,titleOnly=false){
 }
 function verify(g){
   const n=g.guide,{x,y,edge}=n.marker,{w,h}=VIEW,q=n.goal
-  if(g.hud.root.classList.contains('finale')){
-    assert.ok((g.mission.step==='over'||n.key==='night'&&g.mission.step==='won')&&!n.action)
-    assert.ok(css.nodes.some(r=>r.selector?.startsWith('.simple.finale')&&r.selector.includes('.mk')&&r.nodes.some(d=>d.prop==='display'&&d.value==='none')))
+  if(n.opening||g.inCine||n.finished){
+    const cls=n.opening?'preview':g.inCine?'cinema':'finale'
+    assert.ok(g.hud.root.classList.contains(cls)&&!n.action,cls)
+    assert.ok(css.nodes.some(r=>r.selector?.includes('.'+cls)&&['.mk','.arrival','.snowline','.otherPrey'].every(s=>r.selector.includes(s))&&r.nodes.some(d=>d.prop==='display'&&d.value==='none')))
     return
   }
   const badge=g.hud.root.querySelector('.mk')
@@ -74,36 +76,51 @@ function verify(g){
   assert.equal(new Set(icons).size,3)
   if(n.action&&icons.includes(n.action))assert.equal(icons[n.lastCell],n.action,'亮起的是目前的動作')
   assert.ok(Number(badge.style.opacity)>=.6&&badge.dataset.icon===n.mark)
-  assert.ok(x>=48&&x<=w-48&&y>=48&&y<=h-48,JSON.stringify({x,y,w,h}))
+  const margin=badge.classList.contains('tiny')?14:28
+  assert.ok(x>=margin&&x<=w-margin&&y>=48&&y<=h-48,JSON.stringify({x,y,w,h}))
   assert.equal(badge.style.transform,'translate('+x+'px,'+y+'px)')
   const v=g.proj(q.x,g.env.ground(q.x,q.z)+.65,q.z)
   const station=!n.opening&&g.mission.station
   // 用頭頂、腳底的透視投影估算動物外框，與標記和距離牌分別求交集。
-  const radius=station?25:23*Number(badge.style['--zoom'])
-  const label=station?26:Number(badge.style['--label'].replace('px',''))
-  assert.ok(label>=radius+1)
+  const tiny=badge.classList.contains('tiny')
+  const radius=tiny||edge?12:h<=330?17:23
+  const label=(h<=330?18:24)-(edge?9:0)
+  const ceiling=g.hud.st+stepBottom+12
+  assert.ok(y-(tiny&&!edge?7:radius)>=ceiling)
+  assert.equal(badge.querySelector('small').textContent,Math.round(n.distance)+' m')
+  const half=tiny&&!edge?7:radius
+  const boxes=[[radius,y-half,y+half]]
+  if(!tiny)boxes.push([27,y+label,y+label+(h<=330?17:19)])
   function overlap(o,base,height,name){
     const top=g.proj(o.x,base+height,o.z),foot=g.proj(o.x,base,o.z)
     if(top.behind||foot.behind||foot.y<=top.y)return
     const r=Math.max(7,(foot.y-top.y)*.46), cx=(top.x+foot.x)*.5
-    for(const [width,y0,y1] of [[radius,y-radius,y+radius],[27,y+label,y+label+19]]){
+    for(const [width,y0,y1] of boxes){
       const dx=Math.max(0,Math.min(x+width,cx+r)-Math.max(x-width,cx-r))
       const dy=Math.max(0,Math.min(y1,foot.y)-Math.max(y0,top.y))
       const area=Math.min(2*width*(y1-y0),2*r*(foot.y-top.y))
-      assert.ok(dx*dy<=area*.30,JSON.stringify({name,x,y,top,foot,hero:n.hero,head:n.heroTop,body:n.body,r,ratio:dx*dy/area,step:g.mission.step,w,h}))
+      // 頭頂已經進入步驟列保留區，只容許留在上限的小箭頭。
+      const minY=(x<191||x>w-112?88:ceiling)+half
+      assert.ok(dx*dy<=area*.30 || tiny && y<=minY+.01,JSON.stringify({name,x,y,top,foot,head:n.heroTop,body:n.body,r,ratio:dx*dy/area,step:g.mission.step,w,h}))
     }
   }
   const p=g.player
   overlap(p.pos,p.pos.y+p.rig.airY,1.3,'主角')
-  if(v.on)overlap(q,g.env.ground(q.x,q.z),n.height,'目標')
-  if(station)assert.ok(Math.hypot(x-station.x,y-station.y)<1)
+  if(v.on&&!station)overlap(q,g.env.ground(q.x,q.z),n.height,'目標')
+  if(station)assert.ok(x===station.x && y<station.y-25)
   else {
     assert.equal(edge,!v.on)
-    if(edge)assert.ok(x<=60||x>=w-60||y<=105||y>=h-65||Math.abs(x-w/2)>w/2-190,JSON.stringify({x,y,w,h,v}))
-    else assert.ok(Math.hypot(x-v.x,y-v.y)<205,'投影偏移 '+JSON.stringify({x,y,v,top:n.top,hero:n.hero,step:g.mission.step,w,h}))
+    if(edge)assert.ok(x<=60||x>=w-60||y<=105||y>=h-65||Math.abs(x-w/2)>w/2-190||y<n.heroTop.y&&Math.abs(x-n.heroTop.x)<w*.3,JSON.stringify({x,y,w,h,v}))
+    else {
+      assert.ok(Math.abs(x-v.x)<=12,'目標垂線 '+JSON.stringify({x,y,v,step:g.mission.step,w,h}))
+      assert.ok(!badge.querySelector('i').style.transform,'箭頭朝下')
+    }
   }
   assert.ok(n.route.points.length&&n.route.points.at(-1)===q)
-  assert.ok(n.trail.pathData?.match(/^M[-\d]+ [-\d]+L/) && !/NaN|Infinity/.test(n.trail.pathData),n.trail.pathData)
+  const dots=n.dots.filter(d=>d.style.opacity==='1')
+  assert.equal(dots.length,n.dotCount)
+  for(const dot of dots)assert.match(dot.style.transform,/^translate\(\d+px,\d+px\)$/)
+  if(!edge && n.distance>2 && n.heroTop.on && n.body.on && Math.abs(n.body.y-n.heroTop.y)>35)assert.ok(dots.length,'雪地光路 '+JSON.stringify({x,y,station,step:g.mission.step,w,h,body:n.body,hero:n.heroTop}))
   if(g.mission.gates){
     const m=g.mission
     assert.ok(m.step==='over'||m.gates[m.index]!==undefined)
@@ -131,7 +148,6 @@ async function run(ch,mode,w,h){
   let seed=20261229+ch
   Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   const g=await start(ch,w,h),n=g.guide,{root,canvas,send}=g.touch
-  n.trail.setAttribute=(k,v)=>{if(k==='d')n.trail.pathData=v}
   const hand=root.querySelector('.hand'),button=root.querySelector('.b1')
   let down=false,first=Infinity,last=0,gap=0,checks=0,fail=0,t=0,next=0,key='',due=0,progress='',best=Infinity,manual=0,furthest=0
   const stop=()=>{if(down)send(canvas,'up',108,h-85,1);down=false}
@@ -158,7 +174,7 @@ async function run(ch,mode,w,h){
       else if(prompt.includes('h-way'))steer(Number(hand.style['--ux']),Number(hand.style['--uy']))
     }else if(mode==='c'){
       if(t>=next){
-        const el=m.station?root.querySelector('.stations .want'):canvas
+        const el=m.station?root.querySelector('.stations'):canvas
         tap(el,mark.x,mark.y)
       }
     }else if(n.action){
@@ -209,12 +225,33 @@ function layout(w,h){
 }
 async function checks(w,h){
   layout(w,h)
+  assert.ok(css.nodes.some(r=>r.selector==='.simple.preview .bars'&&r.nodes.some(d=>d.prop==='display'&&d.value==='none')))
+  // 同一秒每格累加實際標記的位移，來回跳回原位也會超標。
+  const still=await start(1,w,h)
+  for(let i=0;i<160&&(still.guide.opening||still.inCine);i++)frame(still)
+  assert.ok(!still.guide.opening&&!still.inCine)
+  let travel=0
+  const p0=still.player.pos.clone(),q0=still.guide.goal.clone()
+  still.shake=.65
+  for(let i=0;i<60;i++){
+    const {x,y}=still.guide.marker
+    frame(still,1/60)
+    assert.ok(still.player.pos.equals(p0)&&still.guide.goal.equals(q0))
+    travel+=Math.hypot(still.guide.marker.x-x,still.guide.marker.y-y)
+  }
+  assert.ok(travel<=4,'靜止一秒移動 '+travel+' px')
+  assert.ok(!css.nodes.some(r=>r.selector?.includes('.mk.bounce')&&r.nodes.some(d=>d.prop==='animation')))
+  console.log(w+'×'+h,'靜止一秒',travel.toFixed(2),'px')
   const g=await start(1,w,h),n=g.guide
   assert.equal(g.hud.root.querySelectorAll('.btns button').length,1)
   for(let i=0;i<240&&!n.auto;i++){
     frame(g)
     const p=g.stage.cam.position
-    if(n.opening)assert.ok(!forest.treeAt(p.x,p.z,.95),'開場鏡頭避開樹幹')
+    if(n.opening){
+      const near=forest.trees.filter(t=>Math.hypot(t.x-p.x,t.z-p.z)<=4)
+      if(i===8)assert.ok(near.some(t=>t.kind===1&&t.h>16),'重現第一幕擋住鏡頭的雲杉')
+      for(const t of near)assert.ok(forest.masked.has(t),'開場鏡頭四公尺內不畫樹')
+    }else assert.equal(forest.masked.size,0)
   }
   assert.ok(n.auto)
   assert.ok(!S.hands.move)
@@ -256,7 +293,6 @@ async function outings(){
     S.done=S.den=true;S.m=16;S.best[type]=3
     await g.trip(make(key,type,7))
     const n=g.guide
-    n.trail.setAttribute=(k,v)=>{if(k==='d')n.trail.pathData=v}
     for(let i=0;i<150;i++){
       frame(g)
       if(i%10===0)verify(g)

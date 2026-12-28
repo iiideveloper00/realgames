@@ -2136,6 +2136,20 @@ test('R23 雪盆材質、場景掛載與釋放不破壞原森林',async()=>{
     world.bank.material.onBeforeCompile(shader)
     assert.match(shader.fragmentShader,/fissure/);assert.match(shader.fragmentShader,/uvTrack/)
     assert.ok(world.bank.geometry.attributes.normal.array.every(Number.isFinite))
+    if(storm){
+      const fog=U.uFog.value.z
+      try{
+        U.uFog.value.z=1
+        world.draw([],0,land)
+        const bank=world.bank.geometry
+        const rocks=world.batches.filter(b=>b.mesh.visible&&b.mesh.castShadow)
+        const saved=(bank.index.count-bank.drawRange.count)/3+rocks.reduce((n,b)=>n+b.mesh.count*(320-b.mesh.geometry.attributes.position.count/3),0)
+        assert.ok(saved>24000,'山隘起點光是雪坡和岩石就要省下 2.4 萬面')
+        U.uFog.value.z=0
+        world.draw([],end,land)
+        assert.equal(bank.drawRange.count,Infinity)
+      }finally{U.uFog.value.z=fog}
+    }
     let released=0;world.bank.geometry.addEventListener('dispose',()=>released++)
     world.dispose();assert.equal(st.scene.children.length,n);assert.ok(st.old.visible&&!st.valley);assert.equal(released,1)
   }

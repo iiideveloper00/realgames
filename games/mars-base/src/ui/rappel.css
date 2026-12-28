@@ -19,7 +19,7 @@
 .pad b{width:48px;height:48px;border-radius:50%;background:#fee0bd66;border:1px solid #fff9}
 .pad.move i{position:absolute;top:calc(50% - 8px);left:calc(50% - 28px);animation:iceDrag 1.5s infinite}
 .pad i path:first-child{fill:#ffe8c9}
-#ui .destination{left:0;top:0;margin:-28px;width:56px;height:56px;display:grid;place-items:center;border:2px solid var(--acc);border-radius:50%;background:#24140ccc;box-shadow:0 0 17px #ffab52a6;pointer-events:none}
+#ui .destination{left:0;top:0;margin:-28px;width:56px;height:56px;display:grid;place-items:center;pointer-events:none}
 .destination b{position:absolute;top:64px;line-height:17px;white-space:nowrap;text-shadow:1px 1px 4px #000;font-size:14px}
 .destination.bounce{box-shadow:0 0 18px #ffc377}
 .destination.led{color:var(--ice)}

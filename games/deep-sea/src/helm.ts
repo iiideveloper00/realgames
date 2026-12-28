@@ -1,6 +1,6 @@
 import { Stern } from './stern'
 import type { Game } from './game'
-import type { Target } from './creatures'
+import { School, type Target } from './creatures'
 import { clamp, DAILY, smooth, SPECIES } from './config'
 import { HAND, IC } from './hud'
 import { V, VP } from './util'
@@ -21,39 +21,24 @@ const steps:Icon[][]=[
   ['arm','vent','drop'],['arm','vent','drop'],['ice','cut','drop'],['beluga','cut','drop']
 ]
 
-// 座標是圖示中心。預留圖示下方的距離、尾尖與光圈，頂端放不下就往兩側找。
+// 步驟列底在 64px，圖示（含靠近時的放大）頂端至少留 12px。
 type Point={x:number;y:number}
-export function pin(x:number,y:number,behind:boolean,left:boolean,sub?:Point,photo=false,r=39) {
+export function pin(x:number,y:number,behind:boolean,left:boolean,sub?:Point,r=31) {
   const {w,h}=VP, dx=x-w/2,dy=y-h/2
-  const off=behind || x<38 || y<38 || x>w-38 || y>h-38
-  const k=Math.min((w/2-60)/Math.max(1,Math.abs(dx)),(h/2-62)/Math.max(1,Math.abs(dy)))
-  const ax=off?w/2+dx*k:x, ay=off?h/2+dy*k:y-r-64
-  let bx=0,by=0,cost=Infinity
-  function tryAt(u:number,v:number){
-    u=Math.round(clamp(u,60,w-60));v=Math.round(clamp(v,54,h-60))
-    if(Math.abs(u-w/2)<112)v=Math.max(v,104)
-    if(u<238 || u>w-112)v=Math.max(v,112)
-    if(Math.hypot(u-(left?w-108:108),v-h+86)<98 ||
-       Math.hypot(u-(left?76:w-76),v-h+74)<96)return
-    if(photo && Math.abs(u-w/2)<211)return
-    const target=!off && Math.abs(u-x)<r+43 && v>y-r-56 && v<y+r+34
-    const hull=sub && Math.abs(u-sub.x)<h*.205+42 && v>sub.y-h*.16-56 && v<sub.y+h*.16+32
-    const far=!off && (u-x)**2+(v-y)**2>154**2
-    const score=(u-ax)**2+(v-ay)**2+(off?0:1.5*(v-y)**2)+(far?1e5:0)+(target?1e7:0)+(hull?1e7:0)
-    if(score<cost){cost=score;bx=u;by=v}
-  }
-  tryAt(ax,ay)
-  if(bx!==Math.round(ax) || by!==Math.round(ay) || cost>=1e7){
-    for(const side of [-1,1]){
-      for(const u of [ax,ax+side*(r+46),w/2+side*114,(sub?.x??ax)+side*(h*.205+43),w/2+side*214,side<0?61:w-61]){
-        tryAt(u,ay);tryAt(u,y-18);tryAt(u,106);tryAt(u,h-64)
-        if(y<106)tryAt(u,y+r+36)
-      }
-    }
-  }
-  const small=Math.hypot(bx-x,by-y)<80 || !!sub && Math.hypot(bx-sub.x,by-sub.y)<80 ||
-    !off && !!sub && Math.hypot(x-sub.x,y-sub.y)<80
-  return {x:bx,y:by,edge:off?Math.atan2(dy,dx):null,small}
+  const off=behind || x<48 || y<0 || x>w-48 || y>h
+  // 目標已進入頂端保留區，箭頭留在原本的垂線上指回畫外。
+  if(!off && y<(x>w-108?110:83))return {x,y:x>w-108?110:89,edge:-Math.PI/2,small:true}
+  const k=Math.min((w/2-52)/Math.max(1,Math.abs(dx)),(h/2-52)/Math.max(1,Math.abs(dy)))
+  const u=off?w/2+dx*k:x
+  const base=off?h/2+dy*k:y-r-37
+  let top=Infinity
+  if(sub && Math.abs(u-sub.x)<h*.2+29 && base<sub.y+h*.16+28)top=sub.y-h*.16
+  if(Math.abs(u-(left?w-108:108))<92)top=Math.min(top,h-140)
+  if(Math.abs(u-(left?76:w-76))<86)top=Math.min(top,h-128)
+  const small=off || Math.min(base,top-37)<104
+  const min=u>w-108?110:off?89:83
+  const v=small ? Math.max(min,Math.min(off?base:Math.min(104,base+23),top-36)) : Math.min(base,top-37)
+  return {x:u,y:v,edge:off?Math.atan2(dy,dx):null,small}
 }
 
 export class Helm {
@@ -66,11 +51,22 @@ export class Helm {
   private strip=node('div','itinerary')
   private halo=node('div','arrival')
   private options=[node('i','seaDot'),node('i','seaDot')]
-  private trail=node('div','current','<svg><path/></svg>')
+  private trail=node('div','current')
+  private segments:{outer:HTMLElement;inner:HTMLElement}[]=[]
+  private lastPos=V()
+  private pinTime=0
+  private lastYaw=0
+  private lastPitch=0
+  private lastCamera=V()
+  private lastDirection=V()
+  private pinKey=''
+  private lift=0
+  private liftFrom=0
+  private liftStart=0
+  private liftTo=0
   private stars=node('div','reward','✦ ✓ ✦')
-  private lastUI=''
-  private photo=false
-  private frame=0
+  private covered=false
+  private frame=0 // 下一次更新介面前還有幾秒
   private oldIcon=''
   private oldAction=''
   private oldStep=''
@@ -111,6 +107,7 @@ export class Helm {
   private touchId=-1
   private waiting=false
   private survey:Target[]=[]
+  private guides:School[]=[]
   get canHelp(){return this.easy && !this.waiting && !this.g.inp.touching && this.touchId<0 && !this.g.floe?.drawing}
   private get helpedBefore(){
     const g=this.g,lab=g.s.lab
@@ -159,7 +156,7 @@ export class Helm {
   layout(){
     this.g.inp.leftHand=!!this.g.s.leftHand
     this.g.hud.hud.classList.toggle('reverse',this.g.inp.leftHand)
-    this.g.hud.so=null;this.frame=0
+    this.g.hud.so=null;this.frame=0;this.pinKey=''
   }
   reset(){
     this.nextTone=this.lastDist=this.recal=0
@@ -168,22 +165,23 @@ export class Helm {
     this.waiting=false
     // 從礁頭、淺層魚群到礁坡。每一站用真正的生物位置，原有快門距離不變。
     const {life,mission}=this.g
-    this.survey=[]
+    this.survey=[];this.guides=[]
     life.reefStop=null
     if(mission===0){
       const reef=life.schools.find(s=>s.target.id==='angelfish')!, shoal=life.schools[0]
-      reef.move(reef.come=V(-3,-9,-29))
+      reef.move(reef.come=V(-3,-8,-29))
       shoal.move(shoal.come=V(25,-4,-53))
       life.reefStop=V(-16,-21,-69)
       life.turtle0.o.position.copy(life.reefStop)
+      this.guides=[reef,shoal]
       this.survey=[reef.target,shoal.target,life.targets.find(t=>t.pos===life.turtle0.o.position)!]
     }
     this.best=this.last=Infinity
     this.key=this.action=this.using=''
     this.fish=this.extraFish=this.framed=null;this.ready=this.auto=this.assisted=this.learnedMove=this.launch=false
     this.route=[];this.at.copy(this.g.sub.pos);this.layout();this.cancel()
-    this.button.hidden=this.hand.hidden=this.halo.hidden=this.stars.hidden=true
-    for(const dot of this.options)dot.hidden=true
+    this.hideRoute()
+    this.button.hidden=this.stars.hidden=true
     this.g.hud.hint('');this.g.hud.reticle(0,0,0,'',0,false)
   }
   cancel(){
@@ -271,7 +269,7 @@ export class Helm {
     }
     this.directed=false;this.best=Infinity;this.demo=null;this.hand.hidden=true
     if(manual && !h && !this.using)this.celebrate()
-    if(g.hud.fly)this.paint(0)
+    if(g.hud.fly||g.cl)this.paint(0)
   }
   get lifting(){return this.launch}
   // 使用關卡本來的可互動對象。同一個位置同時供瞄準、航線與點按判定使用。
@@ -568,29 +566,90 @@ export class Helm {
     this.select()
     if(last!==this.goal || this.waypoint.distanceToSquared(this.at)>4)this.frame=0
   }
+  hideRoute(){
+    this.mark.hidden=this.trail.hidden=this.halo.hidden=this.hand.hidden=true
+    for(const dot of this.options)dot.hidden=true
+    this.demo=null
+  }
+  // 固定長度的兩層裁切，移動內層決定可見長度，不改 SVG 路徑或元素尺寸。
+  private segment(i:number,a:Point,b:Point){
+    let line=this.segments[i]
+    if(!line){
+      const outer=node('i',''),inner=node('b','')
+      outer.append(inner);this.trail.append(outer)
+      line=this.segments[i]={outer,inner}
+    }
+    const dx=b.x-a.x,dy=b.y-a.y
+    line.outer.style.opacity='1'
+    line.outer.style.transform='translate('+a.x+'px,'+a.y+'px) rotate('+Math.atan2(dy,dx)+'rad)'
+    line.inner.style.transform='translateX(calc(-100% + '+Math.hypot(dx,dy)+'px))'
+  }
+  private place(q:Point & {behind:boolean}, sub:Point & {behind:boolean}, radius:number){
+    const g=this.g,p=g.sub.pos
+    const m=pin(q.x,q.y,q.behind,!!g.s.leftHand,sub.behind?undefined:sub,radius)
+    const id=this.key+this.goal+(this.fish?.id??'')
+    const dt=this.time-this.pinTime
+    const same=id===this.pinKey && dt<.31 && (m.edge===null)===(this.marker.edge===null)
+    if(m.edge===null){
+      // 只平滑避讓量，正常投影不延遲。切成箭頭時仍以同一條垂線為準。
+      const base=q.y-radius-37, lift=Math.max(0,base-m.y)
+      if(!same)this.lift=this.liftFrom=this.liftTo=lift
+      if(Math.abs(this.liftTo-lift)>1){
+        if(this.time-this.liftStart>=.22 || !same || lift===0 || !this.liftTo){
+          this.liftFrom=this.lift;this.liftStart=this.time
+        }
+        this.liftTo=lift
+      }
+      this.lift=this.liftFrom+(this.liftTo-this.liftFrom)*smooth(0,.22,this.time-this.liftStart)
+      if(!m.small)m.y=Math.max(104,base-this.lift)
+      else if(lift>0)m.y=Math.max(m.y,base-this.lift)
+    }
+    // 換站時鏡頭會先轉向新目標，等鏡頭和航向都停穩才抑制浮動。
+    const dir=g.cam.getWorldDirection(this.temp)
+    const still=g.cam.position.distanceToSquared(this.lastCamera)<(.1*dt)**2 &&
+      dir.distanceToSquared(this.lastDirection)<(.01*dt)**2 && p.distanceToSquared(this.lastPos)<(.08*dt)**2 &&
+      Math.abs(g.sub.yaw-this.lastYaw)+Math.abs(g.sub.pitch-this.lastPitch)<.01*dt
+    if(same && !this.covered && still){
+      const dx=m.x-this.marker.x,dy=m.y-this.marker.y
+      const k=Math.min(1,3.95*dt/(Math.hypot(dx,dy)||1))
+      m.x=this.marker.x+dx*k;m.y=this.marker.y+dy*k
+      if(m.y<104)m.small=true
+    }
+    if(!sub.behind && Math.abs(m.x-sub.x)<VP.h*.2+32 && Math.abs(m.y-sub.y)<VP.h*.16+37)m.small=true
+    this.lastDirection.copy(dir);this.lastCamera.copy(g.cam.position)
+    this.lastYaw=g.sub.yaw;this.lastPitch=g.sub.pitch
+    this.lastPos.copy(p);this.pinTime=this.time;this.pinKey=id
+    return this.marker=m
+  }
   paint(dt:number){
     const g=this.g,h=g.salvage?.h,f=g.floe?.h, {w,h:H}=VP
+    for(const school of this.guides){
+      if(school.target===(School.photo??this.fish))school.showGuide(g.cam,H)
+    }
     this.nextTone-=dt
-    if(this.frame++%3 && !f?.opening && !g.dv.c2?.cine && this.oldAction===(this.opening?'':this.action) && this.photo===!!g.hud.fly)return
-    this.photo=!!g.hud.fly
+    const scene=g.cl==='charge'||g.cl==='escape'||((g.cl==='grab'||g.cl==='fight')&&!this.action)
+    const covered=this.opening||g.descending||g.shooting||!!g.hud.fly||!!g.dv.c2?.cine||!!f?.cutting||!!h?.finale||scene
+    if((this.frame-=dt)>1e-6 && covered===this.covered && this.oldAction===(this.opening?'':this.action))return
+    this.frame=.05
+    if(covered!==this.covered)this.pinKey=''
+    this.covered=covered
     g.hud.putStick()
     const project=(v:Vector3)=>{
       const q=this.ndc.copy(v).project(g.cam),behind=q.z>1||q.z< -1
       const x=w*.5+clamp(q.x,-30,30)*w*(behind?-.5:.5), y=H*.5+clamp(q.y,-30,30)*H*(behind ? .5:-.5)
       return {x,y,behind}
     }
-    const q=project(this.at),sub=project(g.sub.pos),photo=this.photo
-    const radius=this.fish&&this.ready?50:39
-    const m=this.marker=pin(q.x,q.y,q.behind,!!g.s.leftHand,sub.behind?undefined:sub,photo,radius)
+    const q=project(this.at),sub=project(g.sub.pos)
+    const near=this.ready||this.distance<7
+    const radius=this.fish?38:31
+    const m=this.place(q,sub,radius)
     this.raw=q
     const active=!this.opening
     g.hud.hud.classList.toggle('intro',!active)
-    const trace=!!f?.cutting&&!f.opening
-    const near=this.ready||this.distance<7
     const daily=g.mission===DAILY?g.dv.day:null
     // 每日可能同時有幾個採集點，只有目前要去的那一個接上光路。
     let shown=0
-    if(daily && !photo && active && !this.busy && this.goal!=='ship'){
+    if(daily && !covered && active && !this.busy && this.goal!=='ship'){
       for(const o of g.objs){
         if(o.p.equals(this.at) || o.k==='s')continue
         const t=project(o.p)
@@ -622,38 +681,34 @@ export class Helm {
     }
     if(this.oldIcon!==this.goal){this.oldIcon=this.goal;this.icon.innerHTML=IC[this.goal]}
     const range=Math.round(this.distance)+' m'
-    if(range!==this.oldRange){this.range.textContent=range;this.oldRange=range}
+    if(!covered && !m.small && range!==this.oldRange){this.range.textContent=range;this.oldRange=range}
     this.mark.style.transform='translate('+m.x+'px,'+m.y+'px)'
     this.mark.classList.toggle('compact',m.small)
-    const above=Math.abs(m.x-q.x)<12 && m.y<q.y
-    this.mark.classList.toggle('tail',!photo && m.edge===null && above)
-    this.trail.style.visibility=photo?'hidden':''
-    this.arrow.hidden=m.edge===null
+    this.mark.classList.toggle('tail',m.edge===null)
+    if(this.arrow.hidden!==(m.edge===null))this.arrow.hidden=m.edge===null
     if(m.edge!==null)this.arrow.style.transform='rotate('+(m.edge+Math.PI)+'rad)'
     this.mark.classList.toggle('close',near)
     this.mark.classList.toggle('prompt',this.idle>=3 || this.wrong>=2)
     this.halo.classList.toggle('framing',!!this.fish&&near)
-    this.halo.classList.toggle('tip',!above)
-    this.halo.hidden=trace||photo||m.edge!==null
-    this.halo.style.transform='translate('+Math.round(q.x)+'px,'+Math.round(q.y)+'px) scale('+(near?1:.65)+')'
-    let line='M'+Math.round(clamp(sub.x,25,w-25))+' '+Math.round(clamp(sub.y,50,H-18))
-    for(const b of this.route){
-      const t=project(b)
-      if(b!==this.at&&!t.behind && t.x>0&&t.x<w&&t.y>0&&t.y<H)line+=' L'+Math.round(t.x)+' '+Math.round(t.y)
+    const hideHalo=covered||m.edge!==null
+    if(this.halo.hidden!==hideHalo)this.halo.hidden=hideHalo
+    if(this.mark.hidden!==covered)this.trail.hidden=this.mark.hidden=covered
+    if(!covered){
+      this.halo.style.transform='translate('+q.x+'px,'+q.y+'px) scale('+(near||this.fish?1:.65)+')'
+      let start:Point={x:clamp(sub.x,25,w-25),y:clamp(sub.y,50,H-18)},n=0
+      for(const b of this.route){
+        if(b===this.at)break
+        const t=project(b)
+        if(!t.behind && t.x>0&&t.x<w&&t.y>0&&t.y<H){this.segment(n++,start,t);start=t}
+      }
+      // 光路從艇身到目標外緣，標記只用朝下的尾尖，不另拉指示線。
+      const end=m.edge===null?q:m,dx=end.x-start.x,dy=end.y-start.y
+      const stop=m.edge===null?radius*1.32:15
+      const k=Math.max(0,1-stop/(Math.hypot(dx,dy)||1))
+      this.segment(n++,start,{x:start.x+dx*k,y:start.y+dy*k})
+      for(;n<this.segments.length;n++)this.segments[n].outer.style.opacity='0'
+      this.trail.classList.toggle('bright',this.auto||this.away>=3||this.idle>=3)
     }
-    if(m.edge===null && !photo){
-      // 光路在目標上緣收尾，留空給魚和距離數字。
-      const top=Math.max(6,Math.round(q.y-radius-5))
-      const side=Math.round(q.x+(sub.x<q.x?-1:1)*(radius+10))
-      line+=' L'+side+' '+top+' L'+Math.round(q.x)+' '+top
-      // 正上方的尾尖與圖示之間是距離，側面的圖示則沿光圈外圍接回。
-      line+=above?' M'+m.x+' '+(m.y+23):' L'+m.x+' '+top
-    }
-    line+=' L'+m.x+' '+m.y
-    if(this.lastUI!==line){this.lastUI=line;this.trail.firstElementChild!.firstElementChild!.setAttribute('d',line)}
-    this.trail.classList.toggle('bright',this.auto||this.away>=3||this.idle>=3)
-    // 切冰時以冰縫末端的亮點和環形軌跡取代直線，避免兩個落點互相遮住。
-    this.trail.hidden=this.mark.hidden=trace
     this.stars.hidden=this.flash<=0
     const a=active?this.action:''
     if(a!==this.oldAction){
@@ -663,10 +718,13 @@ export class Helm {
         this.button.animate?.([{scale:'.7'},{scale:'1.1'},{scale:'1'}],{duration:280})
       }
     }
-    this.demo=active&&!trace&&!g.dv.c2?.cine&&!f?.opening&&!h?.finale&&(this.idle>=3||this.wrong>=2||this.auto)&&(!this.busy||a)
+    this.demo=!covered&&(this.idle>=3||this.wrong>=2||this.auto)&&(!this.busy||a)
       ?a?{x:this.actionX,y:this.actionY}:m:null
     this.hand.hidden=!this.demo
-    if(this.demo)this.hand.style.transform='translate('+this.demo.x+'px,'+this.demo.y+'px)'
+    if(this.demo){
+      const side=m.x>w-80?54:-54
+      this.hand.style.transform='translate('+this.demo.x+'px,'+this.demo.y+'px)'+(this.demo===m?' rotate('+side+'deg)':'')
+    }
     this.hand.classList.toggle('slow',this.slow)
     if(this.nextTone<=0 && active&&!this.busy&&this.distance<45){
       this.nextTone=.35+this.distance*.045;g.snd.play('tick',.18,1.5-this.distance*.012)

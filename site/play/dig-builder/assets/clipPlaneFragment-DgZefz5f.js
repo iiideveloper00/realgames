@@ -1,0 +1,1 @@
+import{D as e}from"./index-B2feR473.js";var t=`clipPlaneFragmentDeclaration`;e.IncludesShadersStoreWGSL[t]||(e.IncludesShadersStoreWGSL[t]=` `);var n={name:t,shader:` `},r=`clipPlaneFragment`;e.IncludesShadersStoreWGSL[r]||(e.IncludesShadersStoreWGSL[r]=` `);var i={name:r,shader:` `};export{n,i as t};

@@ -307,23 +307,19 @@ svg { display: block; width: 100%; height: 100% }
 #track .done svg+svg { position:absolute; right:-4px; bottom:-2px; width:19px; height:19px; background:#287864; border-radius:50% }
 #halo { position:absolute; left:-30px; top:-30px; width:60px; height:60px; border:2px dashed #ffe3a9d9; border-radius:50% }
 #halo.lit { border:3px solid #fff5c8; box-shadow:0 0 0 5px #ffd57b63 }
-.stream { position:absolute; inset:0; overflow:hidden }
-.stream .tail, .stream use { fill:none; stroke:#ffe5a2; stroke-linecap:round; stroke-width:4; stroke-dasharray:3 14; animation:flow .7s linear infinite }
-@keyframes flow { to { stroke-dashoffset:-34 } }
-.correcting .stream use { animation-duration:.35s; stroke-width:9 }
-.correcting .stream .dots { stroke:white; stroke-width:6 }
+.stream { position:absolute; inset:0; overflow:clip; contain:strict }
+.stream i { position:absolute; left:-3px; top:-3px; width:6px; height:6px; border-radius:50%; opacity:0; background:#ffe5a2; box-shadow:0 0 0 1.5px #152838b0 }
+.correcting .stream i { background:white; box-shadow:0 0 0 2px #ffe5a2 }
+.preyGlow { position:absolute; left:-30px; top:-18px; width:60px; height:36px; opacity:0; background:radial-gradient(ellipse,transparent 12%,#ffffff60 43%,transparent 72%) }
+#hud.noTarget :is(#mark,#halo,.stream,.preyGlow) { visibility:hidden }
 #hud #mark .ic { top:-27px; left:-27px; width:54px; height:54px; padding:10px; background:#122839cb; color:var(--gold); box-shadow:0 0 0 2px currentColor }
 #hud #mark.dn span { top:-46px }
 #hud #mark span { top:29px; font-size:14px; line-height:17px; color:white; text-shadow:var(--hs) }
 #hud #mark.off .ar { width:32px; height:32px; left:-16px; top:-16px; color:var(--gold) }
-.waiting #mark .ic { animation:bob .65s infinite alternate }
-@keyframes bob { to { translate:0 -7px } }
-#hud.hungry #mark .ic { background:#fff6df; color:#263e55; animation:bob .65s infinite alternate }
-#hud #mark.close .ic { transform:scale(.68); opacity:.62 }
-#hud #mark.close span { top:22px }
-.stream .tail { stroke-width:2.5; stroke-dasharray:none; animation:none }
-.stream use:not(.dots) { stroke:#152838b0; stroke-width:7 }
-#halo.faint { opacity:.37 }
+#hud #mark:not(.off) .ic { left:-19px; top:-50px; width:38px; height:38px; padding:2px 7px 13px }
+#hud #mark:not(.off) span { top:-28px; font-size:13px }
+#hud #mark:not(.off)::after { content:""; position:absolute; left:-9px; top:-12px; border:solid transparent; border-width:12px 9px 0; border-top-color:var(--gold); filter:drop-shadow(0 1px 1px #102838) }
+#hud #mark.small :is(.ic,span) { opacity:0 }
 @keyframes sparkle { from { transform:scale(.4) } 35% { transform:scale(1) } to { transform:scale(1.25); opacity:0 } }
 .burst { animation:sparkle .67s both; position:absolute; left:50%; top:48%; width:0; height:0; color:transparent; font-size:32px; pointer-events:none; text-shadow:-84px -30px #ffe099, 60px 10px white, -50px 40px white, 45px -70px #ffdf87, -5px -92px white, 14px 54px #ffdc81 }
 #panel .portal { left:calc(20px + var(--sl)); top:calc(20px + var(--st)) }

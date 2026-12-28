@@ -72,32 +72,59 @@ export function pin(v:Frame,x:number,y:number,behind=false) {
   return {x,y,angle,edge}
 }
 
-/** 座標以 CSS 像素計。先留出圖示下方的距離和尾尖，頂部放不下時改指向側下方。 */
+/** 步驟列底部 14 + 45，再空 12px。畫面內的目標只沿垂直方向避讓。 */
 export function targetPin(v:Frame,x:number,y:number,hx:number,hy:number,behind=false,
-                          heroW=34,heroH=58,targetW=30,stickX=-500,stickY=-500) {
-  const p=pin(v,x,y,behind)
+                          heroW=34,heroH=58,stickX=-500,stickY=-500) {
+  const edge=behind || x<v.l || x>v.w-v.r || y<0 || y>v.h
+  const p=edge?pin(v,x,y,behind):{x,y,angle:Math.PI/2,edge:false}
   const near=!behind && Math.hypot(x-hx,y-hy)<80
-  const size=near?.68:1, r=32*size, below=58*size
-  const clear=(u:number,t:number)=>(
-    (Math.abs(u-hx)>heroW+r || t+below<hy-heroH || t-r>hy+heroH) &&
-    (behind || Math.abs(u-x)>targetW+r || t+below<y-4) &&
-    (u-stickX)**2+(t-stickY)**2>(68+r)**2)
-  const top=v.t+102
-  if(!behind)p.y=Math.max(top,Math.min(p.y,y-below-9))
-  if(!clear(p.x,p.y)){
-    let best=Infinity,px=p.x,py=p.y
-    for(const u of [p.x,hx-heroW-r-4,hx+heroW+r+4,x-targetW-r-5,x+targetW+r+5,stickX-110,stickX+110,v.l+76,v.w-v.r-116]){
-      if(u<v.l+74||u>v.w-v.r-74)continue
-      const low=v.h-v.b-(u<v.l+220||u>v.w-v.r-220?(v.h<350?198:218):106)
-      const t=Math.max(top,Math.min(p.y,low))
-      if(u>v.w-v.r-114&&t<v.t+116)continue
-      const d=(u-p.x)**2+(t-p.y)**2
-      if(d<best&&clear(u,t)){best=d;px=u;py=t}
+  const size=near?.86:1, r=28*size, below=38*size
+  const side=p.x<v.l+220 || p.x>v.w-v.r-220
+  const top=v.t+(p.x>v.w-v.r-110?88:71)
+  const bottom=v.h-v.b-(side?(v.h<350?150:170):20)
+  const base=Math.min(bottom,edge?Math.max(top+38,p.y)+below:y-6)-below
+  let limit=base+below
+  if(Math.abs(p.x-stickX)<68+r && limit>stickY-68 && limit-below-r<stickY+68)
+    limit=stickY-72
+  if(Math.abs(p.x-hx)<heroW+r+20 && limit>hy-heroH-4 && limit-below-r<hy+heroH+42)
+    limit=hy-heroH-4
+  const small=limit-below-r<top || p.x<v.l+r || p.x>v.w-v.r-r
+  p.y=small?Math.max(top+10,Math.min(limit-10,top+r)):limit-below
+  if(small)p.x=Math.max(v.l+10,Math.min(v.w-v.r-10,p.x))
+  return {...p,edge,near,size:small?1:size,small,base:Math.max(p.y,base),minY:top+(small?10:r),
+    anchorX:x,anchorY:y,hx,hy,stickX,stickY}
+}
+
+/** 固定微晃的投影。只平滑避讓的高度，橫向仍跟著目標，觸控使用同一個座標。 */
+export class PinMotion {
+  private last?:ReturnType<typeof targetPin>
+  private key?:string|number
+  private from=0
+  private to=0
+  private elapsed=0
+  update(p:ReturnType<typeof targetPin>,key:string|number,dt:number) {
+    const prev=this.last
+    const lift=p.base-p.y
+    // 在縮放、碰到主角或畫面邊界的臨界點，微小的鏡頭晃動不能反覆切換版面。
+    if(prev && key===this.key && this.elapsed>=.20 && p.stickX===prev.stickX && p.stickY===prev.stickY &&
+      Math.hypot(p.anchorX-prev.anchorX,p.anchorY-prev.anchorY)<=3 &&
+      Math.hypot(p.hx-prev.hx,p.hy-prev.hy)<=3)return prev
+    if(!prev || key!==this.key || p.edge || prev.edge ||
+       Math.abs(p.x-prev.x)>48 || Math.abs(p.base-prev.base)>48){
+      this.from=this.to=lift
+      this.elapsed=.20
+    }else{
+      if(Math.abs(lift-this.to)>2){
+        this.from=prev.base-prev.y;this.to=lift;this.elapsed=0
+      }
+      this.elapsed=Math.min(.20,this.elapsed+dt)
+      const t=this.elapsed/.20
+      const y=p.base-(this.from+(this.to-this.from)*t*(2-t))
+      p.y=Math.max(p.minY,Math.min(p.base,y))
     }
-    p.x=px;p.y=py
+    this.key=key
+    return this.last=p
   }
-  if(!p.edge)p.angle=Math.atan2(y-p.y,x-p.x)
-  return {...p,near,size}
 }
 
 export function nextActivity(rope:boolean, flight:boolean, signal:boolean) {

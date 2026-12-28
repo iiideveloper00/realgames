@@ -47,7 +47,7 @@ export class Hud {
     this.root = root
     root.insertAdjacentHTML('beforeend', `<div class="hud" id="hud">
       <div id="guidance">
-        <svg id="airway"><path id="trail"/><path id="leader"/></svg><i id="zone"></i>
+        <svg id="airway"><path id="trail"/></svg><i id="zone"></i>
         <div id="beacon"><b id="arrow"></b><div id="badge"></div><span id="meters"></span></div>
         <div id="steps"></div><div id="gesture">${HAND}</div><div id="shine">✦ ✓ ✦</div>
       </div>
@@ -69,7 +69,7 @@ export class Hud {
       input.onGrip=()=>this.g?.pilot?.grip()
       input.onTap=(x,y)=>{
         const pilot=this.g?.pilot
-        if(!pilot || this.stopped || this.mapOn || this.g.mode!=='play')return
+        if(!pilot || pilot.hideRoute || this.stopped || this.mapOn || this.g.mode!=='play')return
         if(this.beacon.hit(x,y))this.tapPilot()
         else pilot.wrong()
       }
@@ -525,9 +525,14 @@ export class Hud {
     }
   }
   readonly beacon=new Beacon()
-  private drawIn=0
+  private drawIn=-1
   private guide(dt:number,g:Game){
     const a=g.pilot!,q=this.q,btn=q['b-act']
+    this.cls('guidance','cut',a.hideRoute)
+    if(this.k_.cine!==+g.cine_){
+      this.k_.cine=+g.cine_
+      this.root.classList.toggle('cine',g.cine_)
+    }
     const task=a.task, icon=IC[task], ready=a.ready
     if(this.k_.task!==task || this.k_.ready!==+ready){
       this.k_.task=task;this.k_.ready=+ready
@@ -536,7 +541,7 @@ export class Hud {
       btn.setAttribute('aria-label',g.action?.label??(task==='snow'?'掃雪':task==='wind'?'推筏':task==='man'?'接人':'吊救'))
       btn.dataset.task=task
       this.set('badge',icon)
-      this.drawIn=0
+      this.drawIn=-1
     }
     const w=g.wash, deck=a.onDeck
     const step=w ? w.snow ? w.phase : w.finale || w.cleared>.8 ? 2 : w.blowing ? 1 : 0 :
@@ -558,16 +563,14 @@ export class Hud {
     this.cls('guidance','press',ready)
     this.cls('guidance','star',a.flash>0)
     this.cls('guidance','warnRoute',a.away>=3 || a.demo)
-    if((this.drawIn-=dt)>0)return
-    this.drawIn=.033
-    const b=this.beacon.layout(g,this.W,this.H,this.sl,this.sr,Math.max(0,this.topInset-20),Math.max(0,this.bottomInset-20))
+    if(a.hideRoute){this.drawIn=-1;return}
+    if(this.drawIn>=0 && (this.drawIn+=dt)<.033)return
+    const b=this.beacon.layout(g,this.W,this.H,this.sl,this.sr,Math.max(0,this.topInset-20),Math.max(0,this.bottomInset-20),this.drawIn)
+    this.drawIn=0
     this.markerX=b.x;this.markerY=b.y
     q.beacon.style.transform='translate('+b.x+'px,'+b.y+'px) scale('+b.scale.toFixed(2)+')'
-    q.beacon.style.opacity=b.opacity.toFixed(2)
-    q.leader.setAttribute('d',b.tail)
-    this.cls('guidance','hoisting',!!a.work && task==='lower')
-    q.arrow.style.transform='rotate('+b.angle+'rad) translateX(33px)'
-    this.cls('beacon','outside',b.edge)
+    this.cls('beacon','compact',b.compact)
+    q.arrow.style.transform='rotate('+(b.edge?b.angle:Math.PI/2)+'rad) '+(b.compact?'scale(.65)':b.edge?'translateX(33px)':'translateX(57px) scale(.53)')
     q.zone.style.transform='translate('+Math.round(b.tx)+'px,'+Math.round(b.ty)+'px)'
     q.zone.style.display=b.edge?'none':''
     this.set('meters',Math.round(a.distance)+' m')

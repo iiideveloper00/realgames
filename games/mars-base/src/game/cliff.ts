@@ -103,7 +103,8 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
   const old={hour:A.hour,storm:A.storm,stormTarget:A.stormTarget,cave:A.cave,density:A.density}
   const casters=w.casters
   const m=w.terrain.flightMaps
-  const stone=mat(s,'basalt',{tex:m.tRock,nrm:w.terrain.strataNormal,rough:cave?.67:.88,dust:.035})
+  // 岩壁不需要基地的半透明裁切。先畫岩棚、近壁，讓深度測試擋掉後方的多燈材質。
+  const stone=mat(s,'basalt',{tex:m.tRock,nrm:w.terrain.strataNormal,rough:cave?.67:.88,dust:.035,cut:false})
   const glow=mat(s,'cliffLamp',{emissive:[4,2.8,1.2],dust:0})
   const sunken=mat(s,'socket',{color:[.07,.08,.08],metal:.6,dust:.12})
   const add=(o:Mesh)=>{
@@ -111,8 +112,13 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
     return o
   }
   const rock=(geo:Geo)=>add(geo.mesh('strata',s,stone))
-  rock(scarp(depth,cave))
+  const wall=scarp(depth,cave)
+  const face=rock(wall)
   const far=rock(basin(depth,cave))
+  Object.assign(face,{ord:6})
+  Object.assign(far,{ord:7})
+  // 終場鏡頭只看洞底。崖壁索引由上往下，保留上方 45 米供廣角與投影使用。
+  const bottomStart=cave?Math.floor(wall.i.findIndex(i=>wall.p[i*3+1]<45-depth)/3)*3:0
   // 三束散射光合併成一個面，靠頂點透明度柔化邊界。入場先準備材質，拉遠時只調亮度。
   const shafts=cave?mat(s,'skylight',{color:[0,0,0],emissive:[.52,.65,.83],alpha:.001,dust:0,cut:false}):null
   if(shafts){
@@ -213,16 +219,11 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
     }
     A.vf.set(...A.fog as [number,number,number,number])
   }
-  function draw(dt:number,reveal=0,preview=0) {
-    const end=f.i===path.length,p=path[Math.min(path.length-1,f.i)]
-    const q=end?{x:p.x,y:p.y,z:0}:coords(f,p)
-    const stand=end||f.docked, a=stand?0:f.angle, work=Math.min(1,f.work*4)
-    elapsed+=dt; shake*=Math.exp(-7*dt); flash*=Math.exp(-3*dt)
-    pull=ease(reveal/4.8)
+  function pose(p:Pitch,q:ReturnType<typeof coords>,stand:boolean,a:number) {
     // 越過出發平台外緣再靠牆，避免穿過腳下的岩棚。
     const edge=stand?0:1-ease((f.length-4)/2.2)
     heroAt.set(X+q.x,Y-q.y,-q.z-.12-1.52*edge)
-    hero.hang(heroAt.x,heroAt.y,heroAt.z,a,stand?0:f.kick,stand,work)
+    hero.hang(heroAt.x,heroAt.y,heroAt.z,a,stand?0:f.kick,stand,Math.min(1,f.work*4))
     focus.copyFrom(heroAt); focus.y+=stand?1:.9
     buckle.position.copyFrom(focus); buckle.rotation.z=a*.24
     anchor.set(X+p.ax,Y-p.ay+2.64,-1.54)
@@ -237,6 +238,24 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
       o.scaling.y=len
     }
     target.set(X+p.x+(p.x>0?-.96:.96),Y-p.y+1.18,.08)
+  }
+  let fixed=false
+  const landing=V(path[path.length-1].x,depth,0)
+  function draw(dt:number,reveal=0,preview=0) {
+    const end=f.i===path.length,p=path[Math.min(path.length-1,f.i)]
+    const q=end?landing:coords(f,p)
+    const stand=end||f.docked, a=stand?0:f.angle
+    elapsed+=dt; shake*=Math.exp(-7*dt); flash*=Math.exp(-3*dt)
+    pull=ease(reveal/4.8)
+    if(!fixed)pose(p,q,stand,a)
+    if(cave && end && !fixed){
+      fixed=true
+      if(bottomStart>0){
+        const sub=face.subMeshes[0]
+        sub.indexStart=bottomStart;sub.indexCount-=bottomStart
+      }
+      for(const o of [rope,trim,buckle])o.freezeWorldMatrix()
+    }
     const zoom=cave?pull:0
     look.copyFrom(focus)
     look.x+=Math.max(-1.3,Math.min(1.3,(target.x-focus.x)*.35))
@@ -284,7 +303,7 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
       l.power=(cave?9:1.5)+wave*56
     })
     if(!cave) A.hour=hour+Math.min(1.42,f.time*.016)
-    w.env(dt,focus,light)
+    w.env(dt,focus,light,fixed && reveal>.15)
     if(!cave && rng()<dt*12){
       const x=focus.x+Math.sin(Math.floor(elapsed*.7)*4.1)*2.6
       dust.puff(x,focus.y+2.8,.22,.21,-.8,-.16,{a:.19,s:.055+.08*rng(),gs:.13,life:1.8,g:2.6,drag:.2})

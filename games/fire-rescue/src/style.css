@@ -248,11 +248,11 @@ h1{margin:0;font-size:min(15vh,60px);font-weight:900;letter-spacing:.09em;line-h
 .confirm [data-a=yes]{background:#167956}
 .hud.simple :is(.btns,.ctx,.obj,.big,.radio,.count,.cry,.pin,.cross),.drv:has(.rescue) :is(.pin,.dtop,.dn,.hornb){display:none!important}
 .rescue{position:absolute;inset:0;pointer-events:none;z-index:3}
-.rescue .beam{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.beam path{stroke:#9bffdd;stroke-width:4;stroke-linecap:round;stroke-dasharray:3 16;fill:none;opacity:.75;animation:beamFlow .75s linear infinite}
+.rescue .beam{position:absolute;top:0;left:0;width:200px;height:5px;background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 18px);color:#9bffdd;transform-origin:0 50%;transform:scaleX(0);opacity:.75}
+.rescue[data-hidden="1"] :is(.halo,.beacon24,.beam),.ridge:has(.rescue[data-hidden="1"]) :is(.peg,.route){opacity:0}
 @keyframes beamFlow{to{stroke-dashoffset:-38}}
-.rescue.hint .beam path{stroke:#fff4a2;stroke-width:6}
-.rescue.helping .beam path{stroke:#72dcff;stroke-dasharray:10 9}
+.rescue.hint .beam{color:#fff4a2}
+.rescue.helping .beam{color:#72dcff}
 .rescue .primary{display:block;position:absolute;left:0;top:0;pointer-events:auto;margin:-52px;width:104px;height:104px;border-radius:50%;border:5px solid #ffdda5;color:#191413;background:var(--o);box-shadow:0 3px 14px #0008;padding:23px;transition:background .18s}
 .rescue .primary[hidden]{display:none}
 .rescue .primary:is([data-icon=straight],[data-icon=foam],[data-icon=hose]){background:#167eba;color:white;border-color:#ade4ff}
@@ -264,20 +264,19 @@ h1{margin:0;font-size:min(15vh,60px);font-weight:900;letter-spacing:.09em;line-h
 .steps .checked{background:#22855e;color:white}
 .beacon24,.halo{position:absolute;left:0;top:0;will-change:transform}
 .beacon24 b{position:absolute;width:56px;height:56px;margin:-28px;padding:12px;border-radius:50%;background:#ff9128;color:#201507;box-shadow:0 0 0 3px white,0 1px 10px #000b}
-.beacon24 small{position:absolute;top:38px;left:-32px;width:64px;text-align:center;font-size:14px;color:white;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 5px #000;font-weight:900}
-.rescue.hint .beacon24 b{animation:bob .55s alternate infinite}
-.beam line{stroke:white;stroke-width:2;stroke-linecap:round}
+.beacon24 small{position:absolute;top:33px;left:-32px;width:64px;text-align:center;font-size:14px;color:white;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 5px #000;font-weight:900}
+.beacon24 i{position:absolute;top:0;left:0;width:30px;height:22px;margin:-11px -15px;translate:0 55px;filter:drop-shadow(0 1px 2px #000)}
+.beacon24 i:after{content:'';display:block;border:15px solid transparent;border-top:0;border-bottom:18px solid white}
+.beacon24[data-arrow="1"] :is(b,small){opacity:0}
+.beacon24[data-arrow="1"] i{translate:none;background:white;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.beacon24[data-arrow="1"] i:after{border-bottom-color:var(--o);transform:translateY(4px) scale(.72)}
 .coach.low.tap .hd{animation-name:dispatchTap}
-.beam circle{fill:white;stroke:#512f16;stroke-width:1}
-.edge .beam :is(line,circle){display:none}
 .beacon24 small{background:#101820bb;border-radius:10px;line-height:19px}
 .steps .checked{position:relative}
 .steps .checked:after{content:'✓';position:absolute;right:-4px;bottom:-4px;font: bold 14px/17px system-ui;background:#126249;border-radius:50%;width:17px;text-align:center}
 .rescue .halo{width:68px;height:68px;margin:-34px;border:2px solid #ffdc83;border-radius:50%;box-shadow:0 0 10px #ffbe67,inset 0 0 10px #ffbe67}
 .rescue.ready .halo{border-color:#b4ffdf;box-shadow:0 0 14px #70ffbe,inset 0 0 12px #70ffbe}
-.edge .halo{display:none}
-.edge .beacon24 i{position:absolute;width:84px;height:84px;margin:-42px}
-.edge .beacon24 i:after{content:'';position:absolute;top:-5px;left:27px;border:15px solid transparent;border-top:0;border-bottom:18px solid white;filter:drop-shadow(0 2px 2px #0008)}
+.edge .halo{opacity:0}
 .rescue .spark{display:flex;position:absolute;left:50%;top:40%;margin-left:-60px;width:120px;color:#ffdb62;opacity:0;animation-duration:.56s}
 .spark svg{width:40px;height:40px;fill:#ffba33}
 .spark svg:nth-child(2){color:white;fill:none}
@@ -294,8 +293,9 @@ h1{margin:0;font-size:min(15vh,60px);font-weight:900;letter-spacing:.09em;line-h
 .hud.simple .gz .bar{width:48px}
 .hud.simple:not(.show) .primary{pointer-events:none}
 .rescue.ready .beacon24 b{box-shadow:0 0 0 3px white,0 0 18px #ffbd52}
-.ridge .route{border:0;height:5px;background:repeating-linear-gradient(90deg,#ffda79 0 13px,transparent 13px 21px);animation:emberFlow .6s linear infinite}
-@keyframes emberFlow{to{background-position:21px 0}}
+.ridge .route{width:180px;border:0;height:5px;overflow:hidden}
+.ridge .route:after{content:"";position:absolute;inset:0 -21px;background:repeating-linear-gradient(90deg,#ffda79 0 13px,transparent 13px 21px);animation:emberFlow .6s linear infinite}
+@keyframes emberFlow{to{transform:translateX(21px)}}
 .highrise .basketDrag{position:absolute;inset:0}
 .highrise:has(.rescue) .primary{border:5px solid #b8e6ff}
 @media(max-height:340px){

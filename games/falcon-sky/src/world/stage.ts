@@ -406,7 +406,17 @@ export class Stage {
     if (q === s.held) { if (this.view === 'chase') { tmp.copy(this.falcon.footPos).applyQuaternion(this.falcon.mesh.quaternion).add(f.pos); tmp.y -= .10; orient(f.vel, f.bank * .5, qT, -.15); pg[q.k].add(tmp, qT, 0, 0, 1) } return }
     if (!this.seen(q.p)) return
     if (q.st === 'fall') { e1.set(q.spin * 1.3, q.spin * .8, q.spin); qT.setFromEuler(e1) } else if (q.st === 'down') { e1.set(-.2 + q.spin * .3, q.id, 2.6); qT.setFromEuler(e1) } else orient(q.v, q.bank, qT, q.st === 'held' ? -.15 : .1)
-    pg[q.k]?.add(q.p, qT, q.phase % 1, q.st === 'run' && s.runner.tired ? .25 : 0, q.limp, /* 見面禮那隻畫大一點，小孩才看得到 */ q === s.cruise?.bird ? (s.mi ? 1 : -1) * (1 + 1.15 * smooth(1, 4, q.p.distanceTo(f.pos))) : q === s.gift ? 1.75 - .75 * smooth(.9, 1, s.giftK) : 1)
+    const target = q === s.cruise?.bird
+    let size = target ? 1 + 1.15 * smooth(1, 4, q.p.distanceTo(f.pos)) : q === s.gift ? 1.75 - .75 * smooth(.9, 1, s.giftK) : 1
+    let glide = q.st === 'run' && s.runner.tired ? .25 : 0
+    if (target && q.k === 'pigeon') {
+      const d = q.p.distanceTo(this.cam.position)
+      // 遠處稍展翅，收翅最窄的一拍也留 0.5 m 投影翼展。扣掉 Crowd 已有的遠景倍率。
+      glide = .72 * smooth(5, 10, d)
+      const pixels = VIEW.h * .5 * this.cam.projectionMatrix.elements[5] / d
+      size = Math.max(size, 28 / (.5 * pixels * (1 + 3.4 * clamp((d - 7) / 88))))
+    }
+    pg[q.k]?.add(q.p, qT, q.phase % 1, glide, q.limp, target && !s.mi ? -size : size)
   }
   /** 獵物、椋鳥大群、烏鴉、金鵰、家人 */
   private birds(s: Sim, g: number, seen: (p: THREE.Vector3) => boolean) {
@@ -449,7 +459,12 @@ export class Stage {
   /** 上升的光柱和圈子 */
   private draft(s: Sim, d3: boolean) {
     const U = this.updraft, R = s.ring, f = s.falcon.pos; if (!d3 || !s.canRing) { U.off(); return }
-    if (R.on && R.q) { U.column(R.core, 1, R.str, R.q.w * 1.5); U.circle(R.c, f.y, R.r, R.a, R.side, smooth(0, .8, R.t) * .9, R.str); return }
+    if (R.on && R.q) {
+      U.column(R.core, 1, R.str, R.q.w * 1.5)
+      // 巡航鏡頭和環帶幾乎同高，側看整圈會在地平線上疊成一條亮線。
+      U.circle(R.c, f.y, R.r, R.a, R.side, s.cruise ? 0 : smooth(0, .8, R.t) * .9, R.str)
+      return
+    }
     const m = s.marker, q = s.mission.gust ? s.gust : m && (m.kind === 'thermal' || m.kind === 'light') ? thermals.reduce((a, b) => hyp(b.x - m.p.x, b.z - m.p.z) < hyp(a.x - m.p.x, a.z - m.p.z) ? b : a) : null; if (!q || s.cur.id === 'sail') { U.off(); return }
     if (s.cruise) { U.column(s.cruise.target.p, 1, .4, q.w * 1.5); U.circle(ZERO, 0, 1, 0, 1, 0, 0); return }
     tmp.copy(R.place(q, clamp(f.y, 40, q.top - 40), s.t, s.mission.wander ?? 12)); U.column(tmp, smooth(520, 260, tmp.distanceTo(f)), .3, q.w * 1.5); U.circle(ZERO, 0, 1, 0, 1, 0, 0)

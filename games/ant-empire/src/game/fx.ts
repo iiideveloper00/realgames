@@ -23,7 +23,9 @@ export class FX {
     const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(78), 3)); fg.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(26), 1)); this.fly = new THREE.Points(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: {}, vertexShader: 'attribute float aB; varying float vB; void main(){ vB=aB; vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=clamp(5200./-m.z,3.,90.)*(.6+.4*aB); }', fragmentShader: 'varying float vB; void main(){ float d=length(gl_PointCoord-.5)*2.; if(d>1.) discard; float c=exp(-d*d*22.), h=pow(1.-d,3.)*.3; gl_FragColor=vec4((vec3(1.5,2.2,.55)*c*3.+vec3(.55,.95,.16)*h)*vB,1.); }' })); this.fly.frustumCulled = false; this.fly.visible = false; this.fly.renderOrder = 15; this.fly.name = 'fireflies'; s.add(this.fly)
   }
   /** 從主角腳邊沿著地面往目標流動的光點；會繞開流沙坑 */
+  hideWay(){this.way.visible=false;this.wayK=0}
   private drift(dt: number) {
+    if(this.g.hideGuide){this.hideWay();return}
     const m = this.way, o = this.g.player.b.c; if (this.scent) this.wayTo.copy(this.scent); this.wayK = this.scent ? 1 : this.wayK*Math.exp(-dt*3); m.visible = this.wayK > 0.02; if (!m.visible) return; this.wayT += dt
     const P=m.geometry.attributes.position as THREE.BufferAttribute,B=m.geometry.attributes.aB as THREE.BufferAttribute
     const coach=this.g.coach, path=coach.path, p=this.wayTo, air=this.g.pot.flight.busy

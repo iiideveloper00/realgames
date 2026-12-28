@@ -175,8 +175,7 @@ export class Ridge extends RidgeView{
       if(task==='line'){
         const a=this.project(g.stake(g.segments)),b=this.project(g.stake(g.segments+1))
         this.guide=[a,b];put(u.peg,a);put(u.target,b)
-        u.route.style.width=dist(a,b)+'px'
-        u.route.style.transform='translate('+a[0]+'px,'+a[1]+'px) rotate('+Math.atan2(b[1]-a[1],b[0]-a[0])+'rad)'
+        u.route.style.transform='translate('+a[0]+'px,'+a[1]+'px) rotate('+Math.atan2(b[1]-a[1],b[0]-a[0])+'rad) scaleX('+dist(a,b)/180+')'
       }else if(task==='water'){
         const a=this.project(g.hotspot)
         this.guide=[a,a];put(u.watermark,a)
@@ -188,6 +187,7 @@ export class Ridge extends RidgeView{
     if(u.assist)u.assist.hidden=!g.canHelp
     const [x,z]=g.blade
     put(u.rmap.querySelector('i')!,[42+3*x,28+2.6*z])
+    if(this.h.guide)return
     let edge=''
     for(let i=0;i<=48;i+=4)edge+=(i?'L':'M')+(42+g.dir*(i-24)*1.5)+' '+(28+2.6*s.front[i]).toFixed(1)
     u.rmap.querySelector('path')!.setAttribute?.('d',edge)
@@ -248,6 +248,7 @@ export class Ridge extends RidgeView{
     if((this.uiClock+=dt)>.065){this.uiClock=0;this.paint()}
     if(!nav)this.teach(dt)
     if(g.done){
+      nav?.hide()
       this.res={ok:true,why:'',m:this.m,time:s.t+s.dawn,people:0,pets:0,saved:[],who:[],water:s.water,
         stars:g.stars(this.m.par),all:!s.assisted,heat:Math.min(1,s.breaches),left:0,bd:0,air:1}
       this.restart(false);a.cheer();this.h.settle?.(this.res);this.h.end(this.res)

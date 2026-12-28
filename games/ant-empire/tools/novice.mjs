@@ -30,43 +30,62 @@ function overlap(x,y,r,p,w,h,what,rx=38,ry=59){
   const a=(1+p.x)*w/2,b=(1-p.y)*h/2
   const dx=Math.max(0,Math.min(a+r,x+rx)-Math.max(a-r,x-rx))
   const dy=Math.max(0,Math.min(b+r,y+ry)-Math.max(b-r,y-Math.min(ry,30)))
+  // 空間不足時只剩三角形，按它遮住物件的面積檢查。
+  if(rx===12){assert.ok(dx*dy*.5<=.12*4*r*r,what+' arrow');return}
   assert.ok(dx*dy<=.3*Math.min(2*rx*(ry+Math.min(ry,30)),4*r*r),what+' overlap '+[x,y,a,b,r])
 }
-function inspect(g,api){
+function inspect(g,api,movingTarget){
   const v=g.living,w=innerWidth,h=innerHeight
   const project=p=>p.clone().project(g.engine.cam)
   const strip=(v?.strip??g.hud.b.steps).innerHTML
   const icons=[...strip.matchAll(/<b class="[^"]*">(.*?)<\/b>/g)].map(m=>m[1])
   assert.ok(icons.length===3&&new Set(icons).size===3&&strip.split('class="current"').length===2,'三格只亮一格且圖示不同')
   if(v){
-    if(!v.sim.ready){assert.ok(v.help.hidden&&v.from.hidden&&v.route.hidden);return}
+    if(!v.sim.ready||v.chain||v.time<3){
+      assert.equal(v.help.hidden,!v.sim.ready||v.chain)
+      assert.ok(v.from.hidden&&v.to.hidden&&v.route.hidden&&v.arrow.hidden&&v.hand.hidden,'演出不留標記和光路')
+      return
+    }
     const a=v.screen(),b=v.screen(true)
     if(!v.help.hidden)for(const [x,y] of [a,b])assert.ok(Math.hypot(w-72-x,h-72-y)>82,'ring/action')
-    overlap(...a,38,project(g.player.b.c),w,h,'raft hero')
-    overlap(...a,24,project(v.scene.source),w,h,'ring')
-    overlap(...b,24,project(v.scene.destination),w,h,'end',20,20)
-    overlap(...b,38,project(g.player.b.c),w,h,'end hero',20,20)
+    for(const [end,point,el] of [[false,a,v.from],[true,b,v.to]]){
+      const small=el.classList.contains('arrow'),[x,y]=point
+      const [tx]=v.scene.project(end)
+      assert.ok(Math.abs(x-tx)<12,'手勢對準目標 '+[x,tx])
+      assert.ok(y-(small?10:32)>=g.input.top+58,'手勢與步驟間距')
+      const rx=small?12:end?20:38,ry=small?10:end?20:59
+      overlap(x,y,38,project(g.player.b.c),w,h,'raft hero',rx,ry)
+      overlap(x,y,24,project(end?v.scene.destination:v.scene.source),w,h,'ring',rx,ry)
+    }
     assert.ok(!v.from.hidden && v.from.dataset.distance && !v.route.hidden)
     for(const [x,y] of [a,b])assert.ok(x>=48&&x<=w-48&&y>=94&&y<=h-42,'ring '+[x,y])
+    assert.equal(a[1],b[1])
     assert.ok(Math.abs(parseFloat(v.route.style.width)-Math.hypot(b[0]-a[0],b[1]-a[1]))<5)
     return
   }
   const {target,path}=g.coach,{mp,x,y,b}=g.hud
+  if(g.shot>0||g.peek>0||g.turning||g.player.dead||g.pot.flight.st==='sink'||g.mission?.id==='b6'&&g.wave===g.mission.steps.length){
+    assert.ok(+b.mark.style.opacity===0&&!g.fx.way.visible,'過場隱藏')
+    return
+  }
   assert.ok(target && mp===target && +b.mark.style.opacity>=.7 && b.distance.textContent,'marker')
-  assert.ok(x>=60&&x<=w-60&&y>=60&&y<=h-60,'bounds '+[x,y])
-  assert.ok(Math.abs(x-w/2)>107||y>=110,'steps')
-  assert.ok(Math.hypot(x-g.input.hx,y-g.input.hy)>101,'stick')
-  if(!b.bite.hidden)assert.ok(Math.hypot(x-(w-72),y-(h-72))>93,'action')
-  assert.ok(Math.hypot(x-w+48,y-48)>=69,'pause overlap')
+  const small=b.mark.classList.contains('arrow')
+  const rx=small?12:38,ry=small?10:59
+  assert.ok(x>=rx&&x<=w-rx&&y<=h-ry,'bounds '+[x,y])
+  assert.ok(y-(small?10:32)>=g.input.top+46+12,'steps '+[x,y])
+  assert.ok(Math.hypot(x-g.input.hx,y-g.input.hy)>(small?72:101),'stick '+[x,y])
+  if(!b.bite.hidden)assert.ok(Math.hypot(x-(w-72),y-(h-72))>(small?62:93),'action')
+  assert.ok(Math.hypot(x-w+48,y-48)>=(small?40:69),'pause overlap')
   assert.ok(strip.includes('<b class="current">'+g.hud.markI+'</b>'),'亮格對準目標')
   const p=project(target)
-  overlap(x,y,40,project(g.player.b.c),w,h,'hero')
-  overlap(x,y,24,p,w,h,'target')
+  overlap(x,y,40,project(g.player.b.c),w,h,'hero',rx,ry)
+  overlap(x,y,24,p,w,h,'target',rx,ry)
   if(p.z>1||Math.abs(p.x)>1.2||Math.abs(p.y)>1.2)assert.ok(g.hud.off&&b.mark.classList.contains('off'),'edge')
-  if(Math.abs(p.x)<.5&&Math.abs(p.y)<.5&&p.z<1){
-    const dx=Math.abs((p.x+1)*w/2-x),dy=Math.abs((1-p.y)*h/2-y)
-    // 正上方要容納光圈、距離與尾巴，僅在另一側有空間時才容許橫移。
-    assert.ok(dx<=216.1&&dy<=140,'projection '+[x,y,p.x,p.y])
+  if(!g.hud.off){
+    const tx=(p.x+1)*w/2,ty=(1-p.y)*h/2
+    // 敵蟻跑過靜止的主角身邊時仍適用每秒 4px 限速。
+    if(!movingTarget)assert.ok(Math.abs(Math.max(g.input.left,Math.min(w-g.input.right,tx))-x)<12,'正上方 '+[x,y,tx,ty])
+    assert.ok(small||y+69<=ty,'向下指 '+[x,y,ty])
   }
   assert.ok(g.fx.way.visible && g.fx.scent===target && path.points.at(-1)?.distanceTo(target)<1,'route '+[g.fx.way.visible,g.fx.scent===target,path.points.at(-1)?.distanceTo(target),g.step,g.clock])
   // 花瓣從岸邊飛向橋位，路徑走空中，不要求工蟻下水。
@@ -106,6 +125,24 @@ export async function trial(g,api,ui,ch,i,kind,w,h){
     held=true;p('pointermove',24,document.body,hx+dx*53,hy+dy*53)
   }
   let first=Infinity,last=0,gap=0,key=(s?[s.links,s.stage,s.solved]:[g.step,g.wave,g.pot.wave,g.got,g.pot.ladies.out,g.player.carry?.id,g.player.grip?.id,g.herd.honey]).join('/'),best=Infinity,next=0,demo='',checks=0,falls=0,dead=false
+  // 每幀累計同一秒內的軌跡，左右跳回原位也算移動。
+  let previous,travel=[],movingTarget=false
+  function stability(){
+    const hero=g.player.b.c
+    const shown=v?!v.from.hidden:+H.b.mark.style.opacity>0
+    const id=v?(s.building?-1:s.stage):H.mp
+    movingTarget=!v&&previous?.id===id&&previous.target.distanceTo(id)>.01
+    const points=v?[v.screen(),v.screen(true)]:[shown?H.b.mark.style.transform.match(/-?[\d.]+(?=px)/g).map(Number):[0,0]]
+    if(shown&&previous?.id===id&&hero.distanceToSquared(previous.hero)<.0001){
+      travel.push(points.map(([x,y],j)=>Math.hypot(x-previous.points[j][0],y-previous.points[j][1])))
+      if(travel.length>20)travel.shift()
+      for(const j of points.keys()){
+        const pixels=travel.reduce((sum,row)=>sum+row[j],0)
+        assert.ok(pixels<=4.0001,'靜止一秒位移 '+[pixels,g.clock,j])
+      }
+    }else travel=[]
+    previous=shown?{id,points,hero:hero.clone(),target:H.mp?.clone()}:null
+  }
   for(let frame=1;frame<=13000&&g.mode==='play';frame++){
     const t=frame/20
     if(kind==='d'&&t<=8){
@@ -119,10 +156,10 @@ export async function trial(g,api,ui,ch,i,kind,w,h){
       if(t>=next&&(kind!=='a'||cue)){
         if(v){
           if(kind==='b'&&!v.help.hidden)v.help.onclick()
-          else tap(v.pad,...v.screen())
+          else if(!v.from.hidden)tap(v.pad,...v.screen())
           next=t+(kind==='a'?1:.45)
         }else if(kind==='c'){
-          tap(document.body,H.x,H.y);next=t+.45
+          if(+H.b.mark.style.opacity>0){tap(document.body,H.x,H.y);next=t+.45}
         }else if(kind==='a'?cue==='bite':!H.b.bite.hidden){
           release();tap(H.b.bite,w-72,h-72);next=t+(kind==='a'?1:.35)
         }else{
@@ -143,8 +180,13 @@ export async function trial(g,api,ui,ch,i,kind,w,h){
     g.frame(.05,.05)
     if(g.player.dead&&!dead)falls++
     dead=!!g.player.dead
-    if(g.mode!=='play'||g.party>=0)continue
-    if(frame%10===0){inspect(g,api);checks++}
+    if(g.mode!=='play'||g.party>=0){
+      assert.ok(!g.fx.way.visible&&+H.b.mark.style.opacity===0,'慶祝與結算隱藏')
+      if(v)assert.ok(v.from.hidden&&v.to.hidden&&v.route.hidden&&v.arrow.hidden)
+      continue
+    }
+    stability()
+    if(frame%10===0){inspect(g,api,movingTarget);checks++}
     if(s?.finish)continue
     const k=s?[s.links,s.stage,s.solved]:[g.step,g.wave,g.pot.wave,g.got,g.pot.ladies.out,g.player.carry?.id,g.player.grip?.id,g.herd.honey]
     if(k.join('/')!==key){
@@ -169,6 +211,18 @@ export async function trial(g,api,ui,ch,i,kind,w,h){
 }
 export async function novice(g,api){
   const ui=new api.Panels(g,g.hud.root);ui.soon=f=>f()
+  // 單獨模擬同一目標逐漸被主角擋住，確認只往上抬且 0.3 秒內到位。
+  const pin=new g.hud.pos.constructor()
+  pin.place(1,.05,false,320,240,240,20,100)
+  for(let j=0;j<6;j++){
+    const y=pin.y
+    pin.place(1,.05,false,320,240,114,20,100)
+    assert.ok(pin.x===320&&pin.y<=y&&!pin.arrow)
+    if(!j)assert.ok(pin.y>114&&pin.y<240)
+  }
+  assert.equal(pin.y,114)
+  pin.place(1,.05,false,320,240,95,20,100)
+  assert.ok(pin.arrow&&pin.y>=88)
   const errors=[]
   for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const [ch,i] of [[0,0],[0,1],[0,2],[2,2],[2,8],[2,9]])for(const kind of 'abcd'){
     try{await trial(g,api,ui,ch,i,kind,w,h)}

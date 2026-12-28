@@ -1,4 +1,4 @@
-import { Guidance, targetPin, steer } from '../game/navigation'
+import { Guidance, PinMotion, targetPin, steer } from '../game/navigation'
 import type { Game } from '../game/game'
 import { icon } from './icons'
 import { VP, sty, txt } from './view'
@@ -25,6 +25,8 @@ export class Pilot {
   private node:Record<string,HTMLElement>={}
   private q=(s:string)=>this.node[s]??=this.root.querySelector<HTMLElement>(s)!
   private point={x:0,y:0}
+  private motion=new PinMotion()
+  private paintTime=0
   private dock=false
   private ping=0
   private hold=0
@@ -94,6 +96,7 @@ export class Pilot {
     this.q('.sparkle').animate?.([{opacity:1,transform:'scale(.6)'},{opacity:0,transform:'scale(1.6)'}],650)
   }
   input(dx:number,dy:number,docked:boolean,dt:number,f:{assisted:boolean}){
+    this.paintTime+=dt
     const n=this.nav, d=Math.hypot(dx,dy), u=this.stick, help=this.g.helpOn
     this.dock=docked
     if(this.hold>0){this.hold-=dt;return null}
@@ -121,7 +124,8 @@ export class Pilot {
   paint(x:number,y:number,hx:number,hy:number,dx:number,dy:number,index:number,total:number,icons:string[],dock=false,behind=false){
     const d=Math.hypot(dx,dy), n=this.nav, el=this.q('.destination')
     this.rawX=x;this.rawY=y;this.dock=dock
-    const p=this.point=targetPin(VP,x,y,hx,hy,behind)
+    const p=this.point=this.motion.update(targetPin(VP,x,y,hx,hy,behind),index,this.paintTime)
+    this.paintTime=0
     this.q('.pilotAid').hidden=!(this.helped&&(n.returning||this.working))
     const phase=icons[0]==='rope'?(dock?1:0):index===total-1?2:1
     const face=this.q('.destination i')
@@ -133,7 +137,7 @@ export class Pilot {
     sty(beam,'transform','translate('+(hx-VP.l)+'px,'+(hy-VP.t)+'px) rotate('+Math.atan2(b,a)+'rad)')
     sty(el,'transform','translate('+(p.x-VP.l)+'px,'+(p.y-VP.t)+'px) scale('+p.size+')')
     sty(el,'--dir',p.angle+'rad')
-    el.classList.toggle('near',p.near);el.classList.toggle('edge',p.edge);el.classList.toggle('bounce',n.show)
+    el.classList.toggle('small',p.small);el.classList.toggle('edge',p.edge);el.classList.toggle('bounce',n.show)
     txt(this.q('.destination b'),Math.ceil(d)+' m')
     steps(this.q('.stages'),icons,phase)
     const hand=this.q('.move i'),scale=36/(d||1)

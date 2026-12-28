@@ -19,7 +19,7 @@ function buttonBounds(W,H){
   }
 }
 function overlap(b,x,y,w,h){
-  const s=b.scale, l=b.x-40*s,t=b.y-34*s,r=b.x+40*s,d=b.y+49*s
+  const s=b.scale, l=b.x-40*s,t=b.y-25*s,r=b.x+40*s,d=b.y+64*s
   const area=Math.max(0,Math.min(r,x+w)-Math.max(l,x-w))*Math.max(0,Math.min(d,y+h)-Math.max(t,y-h))
   assert.ok(area<=.3*Math.min((r-l)*(d-t),4*w*h),JSON.stringify({x,y,w,h,l,t,r,d,area}))
 }
@@ -44,30 +44,84 @@ function session(n,W,H){
 }
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const dt=.05
+async function steadyMarker(W,H){
+  const {g,h,q}=session(1,W,H)
+  await g.play(MISSIONS[0])
+  const a=g.pilot,b=h.beacon,cam=g.cam
+  a.intro=a.glance=0
+  cam.rotationQuaternion.copyFrom(Quaternion.Identity())
+  const lens=H*.5/Math.tan(cam.fov*.5)
+  g.fl.pos.set(-12,0,20)
+  for(const y of [H*.74,128]){
+    a.target.set(0,(H/2-y)*50/lens,50)
+    cam.position.setAll(0)
+    h.drawIn=-1
+    h.guide(dt,g)
+    assert.equal(b.compact,y===128)
+    assert.equal(q.guidance.classList.contains('cut'),false)
+    // 機身和目標不動，鏡頭輕晃。逐格累計路程，來回跳也算。
+    let travel=0
+    for(let i=1;i<=20;i++){
+      const x0=b.x,y0=b.y
+      cam.position.x=Math.sin(i*.8)*2*50/lens
+      cam.position.y=Math.sin(i*.5)*50/lens
+      h.guide(dt,g)
+      travel+=Math.hypot(b.x-x0,b.y-y0)
+    }
+    assert.ok(travel<=4+1e-8,'懸停時標記移動 '+travel+' px/s')
+  }
+  // 機身移入目標正下方，標記應分幀上抬，0.3 秒時已在最終位置。
+  cam.position.setAll(0)
+  a.target.y=-.24*H*50/lens
+  h.drawIn=-1
+  h.guide(dt,g)
+  const start=b.y
+  for(let i=0;i<6;i++){
+    g.fl.pos.x=i*.1
+    h.guide(dt,g)
+    assert.equal(b.x,W/2)
+    if(i===0)assert.ok(b.y<start && b.y>90,'標記應平滑上抬')
+  }
+  const end=b.y
+  h.drawIn=-1
+  h.guide(dt,g)
+  assert.ok(Math.abs(end-b.y)<.01 && end<start,'抬升逾時')
+}
 function sample(g,h,q,W,H){
-  const a=g.pilot,b=h.beacon,t=a.target
+  const a=g.pilot,b=h.beacon
+  const cut=!!(a.intro || a.glance || a.work || g.sit || g.cine_)
+  assert.equal(q.guidance.classList.contains('cut'),cut,'過場光路')
+  assert.equal(h.root.classList.contains('cine'),g.cine_,'大場面搖桿')
+  if(cut)return
+  const t=a.marker
+  if(a.task==='snow'){
+    const {n,sites}=g.wash,d=t.subtract(sites[n])
+    assert.ok(Math.abs(d.x)<=6+n*.5 && Math.abs(d.z)<=6 && Math.abs(d.y-(7.7-3*Math.abs(d.x)/(6+n*.5)))<.2,'光圈不在屋頂')
+  }
   assert.ok(Number.isFinite(t.x+t.y+t.z) && a.task && q.badge.innerHTML,'無目標')
-  assert.ok(b.x>=48 && b.x<=W-48 && b.y>=42 && b.y<=H-48,'超出畫面')
-  assert.ok(b.x<W-110 || b.y>110,'暫停鍵重疊')
-  assert.ok(b.y<H-177 || (b.x>195 && b.x<W-195),'拇指區重疊')
-  assert.ok(Math.abs(b.x-W/2)>125 || b.y>=110,'步驟列重疊')
+  const half=b.compact?12:40*b.scale,top=b.y-(b.compact?10:25*b.scale),bottom=b.y+(b.compact?10:64*b.scale)
+  assert.ok(b.x>=half && b.x<=W-half && bottom<=H,'超出畫面')
+  assert.ok(b.x<W-110 || top>=88,'暫停鍵重疊')
+  assert.ok(bottom<=H-148 || (b.x>=195 && b.x<=W-195),'拇指區重疊')
+  assert.ok(top>=20+48+12,'步驟列間隔不足')
   const rel=t.subtract(g.cam.position)
   rel.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),rel)
   const k=H*.5/Math.tan(g.cam.fov*.5)/Math.max(.1,rel.z)
   const x=W/2+k*rel.x,y=H/2-k*rel.y
   assert.ok(Math.hypot(x-b.tx,y-b.ty)<1,'標記投影與鏡頭不符')
   assert.equal(b.edge,rel.z<=0 || x<0 || x>W || y<0 || y>H)
-  assert.ok(/^M-?\d+ -?\d+(L-?\d+ -?\d+)+$/.test(b.path) && b.path.endsWith('L'+(b.edge?b.x+' '+b.y:Math.round(x)+' '+Math.round(y))),'光路中斷 '+b.path)
+  assert.ok(/^M-?\d+ -?\d+(L-?\d+ -?\d+)+$/.test(b.path) && b.path.endsWith('L'+Math.round(b.edge?b.x:x)+' '+Math.round(b.edge?b.y:y)),'光路中斷 '+b.path)
   if(!b.edge){
-    overlap(b,x,y,Math.max(16,k),Math.max(15,1.35*k))
-    assert.ok(b.tail.endsWith(' '+Math.round(y-Math.max(18,1.35*k))),'尾端未指向目標上方')
+    if(!b.compact)overlap(b,x,y,Math.max(16,k),Math.max(15,1.35*k))
+    assert.ok(Math.abs(b.x-Math.max(12,Math.min(W-12,x)))<=4,'標記偏離目標 '+[b.x,x])
+    assert.ok(q.arrow.style.transform.startsWith('rotate('+Math.PI/2+'rad)'),'箭頭未朝下')
   }
   const steps=[...q.steps.innerHTML.matchAll(/<i class="([^"]*)">(.*?)<\/i>/g)]
   assert.equal(new Set(steps.map(m=>m[2])).size,3)
   assert.equal(steps.filter(m=>m[1]==='current').length,1)
   const body=g.fl.pos.subtract(g.cam.position)
   body.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),body)
-  if(body.z>.1){
+  if(body.z>.1 && !b.compact){
     const s=H*.5/Math.tan(g.cam.fov*.5)/body.z
     overlap(b,W/2+s*body.x,H/2-s*body.y,4*s,2.7*s)
   }
@@ -118,9 +172,9 @@ async function fly(n,who,W,H){
       }
     }else if(who==='b'){
       if(q['b-act'].style.display==='grid')q['b-act'].emit('pointerdown')
-      else dir=Math.atan2(b.x-W/2,H*.66-b.y)
+      else if(!a.hideRoute)dir=Math.atan2(b.x-W/2,H*.66-b.y)
     }else if(who==='c'){
-      if(time-lastTap>.7){input.onTap(b.x,b.y);lastTap=time}
+      if(!a.hideRoute && time-lastTap>.7){input.onTap(b.x,b.y);lastTap=time}
     }else {
       dir=time<8?a.bearing+Math.PI:null
       if(time<8)assert.ok(!a.returning,'握桿中被接管')
@@ -147,6 +201,7 @@ async function fly(n,who,W,H){
     if(time-last>15)throw Error([n,who,'停滯',time,key,d,a.bearing,g.fl.pos,g.aboard,a.idle,b.x,b.y,a.work].join(' '))
   }
   assert.equal(g.mode,'result',JSON.stringify([n,who,g.aboard,g.wash?.phase,g.elapsed,g.pilot.idle,g.pilot.readyTime]))
+  assert.equal(h.root.dataset.mode,'result')
   assert.equal(fail,0)
   assert.ok(first<=10,[who,n,first])
   if(who==='d'){
@@ -208,6 +263,7 @@ if(process.argv.includes('--open')){
 await assistance(false);await assistance(true)
 for(const [W,H] of [[640,300],[915,412],[1200,540]]){
   buttonBounds(W,H)
+  await steadyMarker(W,H)
   for(const n of [1,2,3,9,16,17])
     for(const who of 'abcd')await fly(n,who,W,H)
 }

@@ -419,6 +419,11 @@ export class Harbor {
   }
   /** 正在指海面上的位置：鏡頭放手一會兒就轉回來，船和碼頭才不會留在畫面外 */
   get aiming() { const m = this.g.mission; return (m === 23 || m === 26) && !this.g.stage || (m === 24 && !!this.g.stage || m === SHIPS) && this.ship.state === 'sail' && !this.aimed; }
+  get inCutscene() {
+    const {mission:m,stage}=this.g;
+    return this.gone || (m===23 || m===STRAIT) && stage>0 && !this.canDrive ||
+      (m===24 && stage>0 || m===SHIPS) && !this.lighting && this.ship.state!=='sail';
+  }
   /** 卡住多久就自己做一步給玩家看時，要按著什麼 */
   get busy() { const m = this.g.mission; return m === 21 && (this.gone || !!this.g.stage && (this.dr.busy || !!this.dr.aim)) || (m === 23 || m === 26) && this.g.stage > 0 && (!this.canDrive || this.tv > 1) || (m === 24 || m === SHIPS) && this.g.stage > 0 && (this.aimed || this.ship.state !== 'sail'); }
 

@@ -218,6 +218,7 @@ export class Boom extends BoomView {
     if(moving!==this.motor){this.motor=moving;a.tone(moving?145:215,.16,.09,'triangle')}
     a.mix({fire:g.night?.35+s.heat*.45:.2,roar:moving?.43:.08,flow:+g.flow,fog:false,steam:g.flow?.4:0,breath:0,rate:0,mask:false,low:false,amb:1})
     if(g.done){
+      nav?.hide()
       if(this.h.save.boom)delete this.h.save.boom[this.key]
       this.h.coach?.none();a.cheer()
       this.res={ok:true,why:'',m:this.m,time:s.t,people:this.m.need,pets:g.night?0:1,

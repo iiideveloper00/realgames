@@ -43,6 +43,15 @@ export class Pilot {
   private waitInput=false
   private readyTime=0
   private side=0
+  private roof=V()
+  // 掃雪時指靠作業區的前屋簷，飛行和到位判定仍用屋前的懸停點。
+  get marker(){
+    const w=this.g.wash
+    if(this.task!=='snow' || !w?.sites[w.n])return this.target
+    const side=w.phase?0:w.n===1?1:-1
+    return this.roof.copyFrom(w.sites[w.n]).addInPlaceFromFloats(side*(5+w.n*.5),side?5.2:7.7,-5.5)
+  }
+  get hideRoute(){return !!(this.intro || this.glance || this.work || this.g.sit || this.g.cine_)}
   get onDeck(){return !!this.lift?.ship}
   private delay(id:string){return save.tips['op_'+id]?20:10}
   private going=false

@@ -1,5 +1,5 @@
 // 遊戲主體：操作、鏡頭、互動、建造、拉電纜、時間與生存、存檔、過場。任務內容在 story.ts，小遊戲在 mini.ts。
-import { Guidance, targetPin, nextActivity, steer } from './navigation'
+import { Guidance, PinMotion, targetPin, nextActivity, steer } from './navigation'
 import { steps } from '../ui/pilot'
 import { pref, setPref } from '../pref'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -110,7 +110,7 @@ export class Game {
   private pinX=0
   private pinY=0
   private tapGoal(x:number,y:number){
-    if(this.paused||this.dead||this.frozen||this.shell||this.mode==='title')return
+    if(this.paused||this.dead||this.frozen||this.shell||this.mode==='title'||this.mode==='cine'||this.mini?.presenting)return
     const g=this.goal(),I=this.hud.input
     if(!g)return
     const p=this.screen(g,.7)
@@ -784,12 +784,16 @@ export class Game {
     if (this.later.length && this.quiet && ++this.laterT % 4 === 0) void this.later.shift()!()
     const outsideBase = this.trip.on || this.cave.on
     if (!outsideBase && (!this.booted || phase === 0)) for (const v of this.sites) { const c = w.cam.position, on = (v.pos.x - c.x) ** 2 + (v.pos.z - c.z) ** 2 < 12100; if (v.root.isEnabled() !== on) v.root.setEnabled(on) }   // 遠到看不清的科學點先不畫
-    const target = this.paused ? this.goal() : this.frameGoal
+    const target = this.mode==='cine' || this.mode==='title' || this.frozen || this.dead ||
+      this.mini?.presenting || this.run?.over || this.committing || h.popping || h.veil
+      ? null : this.paused ? this.goal() : this.frameGoal
     if (!this.paused) { this.guideTime += dt; this.extrasTime += dt }
-    if (!(phase & 1) || !this.booted || this.paused) {
+    const updateGuide = !(phase & 1) || !this.booted || this.paused
+    if (updateGuide || (!target && this.hadMarker)) {
       this.trail(this.guideTime, target); this.guideTime = 0
       if (w.timing) w.count('trail')
-    } else {
+    }
+    if (!updateGuide) {
       if (!outsideBase) this.extras.update(this.extrasTime, Math.max(A.k[3], A.k[0]))
       this.extrasTime = 0
       if (w.timing) w.count('extras')
@@ -1057,7 +1061,7 @@ export class Game {
   screen(p: Vector3, lift = 0, out = { x: 0, y: 0, z: 0 }, m = this.w.cam.getTransformationMatrix().m) { const { x, z } = p, y = p.y + lift, w = x * m[3] + y * m[7] + z * m[11] + m[15], k = Math.abs(w) < 1e-6 ? 1e-6 : w; out.x = ((x * m[0] + y * m[4] + z * m[8] + m[12]) / k * .5 + .5) * VP.w; out.y = (.5 - (x * m[1] + y * m[5] + z * m[9] + m[13]) / k * .5) * VP.h; out.z = w; return out }
   private hadMarker = false; private markerDt = 0
   private uiFlags = -1
-  private uiT = 0; private recallN = 0; private mkUp = 0
+  private uiT = 0; private recallN = 0; private motion?: PinMotion
   private goal():Vector3|null {
     if(this.mode==='title')return null
     if(this.cineQ)return this.cineQ.shots[this.cineQ.i].l1
@@ -1101,7 +1105,7 @@ export class Game {
   /** 不在基地那片地上 */
   get gone() { return this.cave.on || this.trip.on }
   /** 地上的箭頭隨玩家位置縮短，停住時加亮 */
-  private trail(dt: number, g: Vector3 | null) { const on=!!g&&(!this.frozen||!!this.cineQ)&&this.mode!=='mini'
+  private trail(dt: number, g: Vector3 | null) { const on=!!g&&this.mode!=='mini'
     const p = this.mode === 'drive' ? this.rover.root.absolutePosition : this.hero.pos; if (this.wpt && Math.hypot(this.wpt.p.x - p.x, this.wpt.p.z - p.z) < (this.mode === 'drive' ? 9 : 3.6)) { this.wpt = null; this.snd.pick() }
     const o = g && !this.gone && this.S.sim.mods.find(m => (m.x - g.x) ** 2 + (m.z - g.z) ** 2 < 1.44), car = !!g && Vector3.DistanceSquared(g, this.rover.root.absolutePosition) < 1, r = o ? INFO[o.kind].r + .55 : car ? 3.3 : this.mode === 'drive' ? 4.5 : 1.7
     this.guide.update(dt, on, on ? this.way(g!) : null, this.w.terrain, this.mode === 'drive', r * 1.12, this.lead > 0); this.guide.circle(dt, on && !(car && this.mode === 'drive') && Math.hypot(g.x - p.x, g.z - p.z) < 160, g?.x ?? 0, g?.z ?? 0, r, this.w.terrain) }
@@ -1274,7 +1278,7 @@ export class Game {
     // 只限螢幕圖釘的投影與避讓頻率。鏡頭、按鍵、教學判定仍然逐格處理。
     if (!g) {
       if (this.hadMarker) h.marker(0, 0, false)
-      this.hadMarker = false; this.markerDt = 0
+      this.hadMarker = false; this.markerDt = 0; this.motion=undefined
     } else if (!this.booted || !this.hadMarker || (this.markerDt += dt) >= 1/30 - .0001) {
       this.markerDt = dt >= .04 ? 0 : Math.min(1/30, Math.max(0, this.markerDt - 1/30)); this.hadMarker = true
       const mat=this.w.cam.getTransformationMatrix().m,drive=this.mode==='drive'
@@ -1285,15 +1289,12 @@ export class Game {
       const p=this.screen(g,lift,this.pixels[0],mat),hero=this.screen(pos,1,this.pixels[1],mat)
       const head=this.screen(pos,2,this.pixels[2],mat),hh=Math.min(140,Math.max(34,Math.abs(head.y-hero.y)))
       const d=Math.hypot(g.x-pos.x,g.z-pos.z), m=at('#mk'),I=h.input
-      const q=targetPin(VP,p.x,p.y,hero.z>0?hero.x:-500,hero.y,p.z<=0,
-        drive?hh*1.8:hh*.6,hh,this.mode==='mini'?90:key==='wheel'?68:36,
+      const pin=targetPin(VP,p.x,p.y,hero.z>0?hero.x:-500,hero.y,p.z<=0,
+        drive?hh*1.8:hh*.6,hh,
         I.touch?I.centerX:-500,I.touch?I.centerY:-500)
-      if(VP.h-VP.t-VP.b<290||VP.w-VP.l-VP.r<520){
-        h.placeMarker(q,q.x,q.y)
-        if(!q.edge)q.angle=Math.atan2(p.y-q.y,p.x-q.x)
-      }
+      const q=(this.motion??=new PinMotion()).update(pin,key,Math.max(dt,1/30))
       cls(m,'edge',q.edge);sty(m,'--dir',q.angle.toFixed(2)+'rad')
-      cls(m,'near',q.near)
+      cls(m,'small',q.small)
       this.pinX=q.x;this.pinY=q.y
       h.marker(q.x,q.y,true,Math.ceil(d)+' m',key,this.lead>0,q.size)
     }

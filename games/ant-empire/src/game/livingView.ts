@@ -1,5 +1,5 @@
-import { stepIcons } from '../ui/hud'
-import { clamp, lerp, smooth } from '../core/math'
+import { MarkerPosition, stepIcons } from '../ui/hud'
+import { clamp, lerp, smooth, V } from '../core/math'
 import { active } from '../core/timers'
 import { I, pic } from '../ui/icons'
 import { Living, LINKS, type LivingSave } from './living'
@@ -9,7 +9,6 @@ import type { Game } from './game'
 type XY=[number,number]
 const dist=(e:PointerEvent,p:XY)=>Math.hypot(e.clientX-p[0],e.clientY-p[1])
 const hide=(el:HTMLElement,v:boolean)=>{ if(el.hidden!==v)el.hidden=v }
-const move=(el:HTMLElement,[x,y]:XY)=>{el.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px)'}
 
 export class LivingView {
   readonly sim:Living
@@ -94,27 +93,30 @@ export class LivingView {
     window.removeEventListener('resize',this.resize); window.removeEventListener('blur',this.cancel)
     this.g.audio.level('rain',0); this.scene.dispose(); this.root.remove()
   }
-  private resize=()=>{ this.cancel(); this.draw() }
+  private pins=[new MarkerPosition(),new MarkerPosition()]
+  private placedAt=0
+  private lastHero=V()
+  private resize=()=>{ this.cancel(); for(const pin of this.pins)pin.reset(); this.draw() }
   screen(end=false):XY{
-    const [x,y]=this.scene.project(end)
+    const pin=this.pins[+end]
+    // 兩個落指點共用較高的那一列，手勢光路只走水平。
+    return [pin.x,Math.min(this.pins[0].y,this.pins[1].y)]
+  }
+  private position(end:boolean,dt:number,still:boolean){
+    const [x,y]=this.scene.project(end),[hx,hy]=this.scene.hero()
     const {left,right,top,bottom,swap}=this.g.input
-    const offset=end?60:98
-    // 上方空間不夠時往外側讓開，原本蟻背的位置仍可直接點。
-    let u=x,v=clamp(y-offset,top+90,innerHeight-bottom-64)
-    const hero=this.scene.hero()
     const bx=swap?left+52:innerWidth-right-52
-    const sign=x<innerWidth/2?-1:1
-    for(const shift of [0,80,-80,120,-120,164,-164,210,-210,256,-256]){
-      u=clamp(x+shift*sign,left+42,innerWidth-right-42)
-      if(y-v<offset-8&&Math.abs(u-x)<68)continue
-      if(Math.abs(u-hero[0])<(end?60:78)&&v>hero[1]-(end?60:97))continue
-      if(Math.abs(u-bx)<98&&v>innerHeight-bottom-(end?130:167))continue
-      break
-    }
-    return [u,v]
+    const base=y-(end?60:98)
+    let limit=base
+    if(Math.abs(x-hx)<(end?60:78))limit=Math.min(limit,hy-(end?60:106))
+    if(Math.abs(x-bx)<98)limit=Math.min(limit,innerHeight-bottom-(end?130:167))
+    const pin=this.pins[+end],s=this.sim
+    pin.place(s.building?-1:s.stage,dt,still,x,base,limit,top,
+      Math.max(100,Math.min(y-34,limit+(end?12:58))))
   }
   cancel=()=>{ if(this.g.mode!=='play')this.chain=false;this.sim.cancel(); this.finger=-1 }
-  replay(){ this.sim.replay=6; this.demo=this.time; this.hud=0 }
+  private reviewing=false
+  replay(){ this.reviewing=true; this.sim.replay=6; this.demo=this.time; this.hud=0 }
   private moveFinger(e:PointerEvent){
     if(this.finger!==e.pointerId || this.g.mode!=='play') return
     const s=this.sim
@@ -166,8 +168,16 @@ export class LivingView {
   }
   draw(){this.scene.draw(0);this.overlay()}
   private overlay(){
+    if(this.from.hidden)for(const pin of this.pins)pin.reset()
+    const dt=this.time-this.placedAt
+    this.placedAt=this.time
+    const hero=this.g.player.b.c,still=hero.distanceToSquared(this.lastHero)<.0001
+    this.position(false,dt,still);this.position(true,dt,still)
+    this.lastHero.copy(hero)
     const s=this.sim, a=this.screen(), b=this.screen(true)
-    const done=!!s.finish, active=s.ready
+    this.from.classList.toggle('arrow',this.pins[0].arrow||a[1]<this.g.input.top+90)
+    this.to.classList.toggle('arrow',this.pins[1].arrow||b[1]<this.g.input.top+80)
+    const done=!!s.finish, active=s.ready&&!this.chain&&(this.time>=3||this.reviewing)
     const t=(this.time-this.demo)*(s.wrong>=2?.55:1)%1.68
     const show=active && (this.finger<0 || s.raft) && (!this.g.save.tips.includes(s.skill) || s.idle>=3 || s.replay>0 || s.wrong>=2)
     hide(this.hand,!show)
@@ -176,18 +186,17 @@ export class LivingView {
       const press=smooth(.02,.26,t)*smooth(1.53,1.32,t)
       this.hand.style.transform='translate('+(lerp(a[0],b[0],u)-28)+'px,'+(lerp(a[1],b[1],u)-20+press*10)+'px) rotate('+(a[0]<b[0]?65:-65)+'deg)'
     }
-    const phase=done?2:s.raft?(active?1:0):s.building?0:1
+    const phase=done?2:s.raft?(s.ready?1:0):s.building?0:1
     const key=phase+(s.strider?3:0)
     if(this.phase!==key){
       this.phase=key
       this.strip.innerHTML=stepIcons(s.raft?[s.strider?I.jaw:pic('bigdrop'),pic('raft'),I.nest]:[pic('bridge'),pic('seed'),I.nest],phase)
     }
-    hide(this.help,!active||this.chain);hide(this.pause,s.complete)
+    hide(this.help,!s.ready||this.chain);hide(this.pause,s.complete)
     hide(this.from,!active);hide(this.to,!active);hide(this.arrow,!active);hide(this.route,!active)
     this.root.classList.toggle('helping',s.idle>=6&&this.g.save.assist)
-    const dx=b[0]-a[0],dy=b[1]-a[1],distance=Math.hypot(dx,dy)
-    this.route.style.width=distance+'px'
-    this.route.style.transform='translate('+a[0]+'px,'+a[1]+'px) rotate('+Math.atan2(dy,dx)+'rad)'
+    this.route.style.width=Math.abs(b[0]-a[0])+'px'
+    this.route.style.transform='translate('+Math.min(a[0],b[0])+'px,'+a[1]+'px)'
     const meters=Math.round(this.scene.distance())+' mm'
     if(this.from.dataset.distance!==meters)this.from.dataset.distance=meters
     {
@@ -195,15 +204,11 @@ export class LivingView {
       const close=Math.hypot(x-hx,y-hy)<80
       this.from.style.transform='translate('+a[0]+'px,'+a[1]+'px) scale('+(close?.8:1)+')'
       this.from.style.opacity=close?'.76':'1'
-      this.from.style.setProperty('--aim',Math.atan2(a[0]-x,y-a[1]-65)+'rad')
+      this.to.style.transform='translate('+b[0]+'px,'+b[1]+'px)'
       this.from.style.setProperty('--fill',Math.round((s.raft?s.drag:s.hold/s.interval)*360)+'deg')
       this.from.classList.toggle('danger',s.stress>.64)
     }
-    {
-      move(this.to,b)
-      const dx=b[0]-a[0],dy=b[1]-a[1]
-      this.arrow.style.transform='translate('+((a[0]+b[0])/2)+'px,'+Math.max(this.g.input.top+72,(a[1]+b[1])/2-36)+'px) rotate('+Math.atan2(dy,dx)+'rad)'
-    }
+    this.arrow.style.transform='translate('+((a[0]+b[0])/2)+'px,'+Math.max(this.g.input.top+78,a[1]-36)+'px) rotate('+(a[0]<b[0]?0:180)+'deg)'
     const value=s.building?s.links+' / '+LINKS:(s.stage+(s.ready?0:1))+' / '+s.count+(s.double?' · '+s.solved+'/2':'')
     if(value!==this.value){
       this.count.innerHTML=(s.building?I.bridge:s.raft?s.strider?I.jaw:I.rain:pic('seed'))+value

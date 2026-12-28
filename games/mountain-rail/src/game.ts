@@ -459,7 +459,7 @@ export class Game {
       yield; if (i === 0 && p === A && s === 128) { this.come = 158; const K = this.others(this.sim.tune.diesel ? ['steam', 'tender'] : ['diesel', 'wood']); for (const k of K) { car(k); yield } w.opp.setup(K); for (const c of w.opp.cars) c.dirt = .3; w.opp.g.visible = true; this.greet(0) } else this.come = -1
       this.side.set(!m.chase && !w.env.rainT && this.nightT < .7); yield; for (const e of m.ev) { const o = this.event(e); if (o && !(o.p === p && o.s < s - 5) && !(this.legIx(o.p) < this.leg)) this.ev.push(o); else o?.off?.(); yield } if (soft && this.snowM === m) { if (this.snowRun) yield* this.snowRun as Generator<undefined>; this.snowRun = null } else if (m.kinds[0] === 'plow') { if (soft) { this.snow.clear(); this.snowRun = null } yield* this.snow.lay(m.ev, m.p, s, this.save.up.rotor, this.checkpoint?.figs) } yield; u.inp.reg = dispatch || !this.did('regUp') ? 0 : v ? .5 : soft ? .3 : 0; u.inp.brake = dispatch ? this.sim.brake : v || soft ? 0 : 1; u.inp.hand = u.inp.sand = u.inp.inj = false; u.inp.whistle = 0; u.sync(); u.screen('')
       if (soft) u.el.hud.classList.add('staging')
-      u.show(true); yield
+      u.navigation(false); u.show(true); yield
       this.guide=new Guidance()
       if (fast) this.guide.intro=0
       this.guide.steps=m.timber?['log',m.timber==='storm'?'sw':'car','stn']:m.chase?['car','couple','halt']:
@@ -772,6 +772,7 @@ export class Game {
     const g=this.guide
     if (this.auto || g.freeze>0) return
     g.freeze=.09; g.glance=1; g.wrong=0
+    this.ui.navigation(false)
     this.ui.pop(ICON.star+ICON.ok+ICON.star)
     this.au.bell(1046,.14); this.ui.buzz(18)
   }
@@ -951,6 +952,7 @@ export class Game {
     if (this.auto) g.intro=0
     g.greenDelay=Math.max(0,g.greenDelay-dt)
     if (g.freeze>0) { g.freeze-=dt; return }
+    g.freeze=0
     g.helped=Math.max(0,g.helped-dt)
     g.slow=Math.max(0,g.slow-dt); g.replay=Math.max(0,g.replay-dt)
     g.whistle=Math.max(0,g.whistle-dt)
@@ -967,12 +969,15 @@ export class Game {
         if (herd) {
           // 牛群站在事件點前方 1–4 公尺。更新遠近模型，車仍停在原地。
           if(k===1) this.ev.find(q=>q.e.k==='cow' && q.s===g.target)?.upd(0)
-          w.override={p:w.at(s.path,a+5-11*k,-7+3*k,4.3-k),t:w.at(s.path,a+1.6+k,0,1.25),fov:47}
+          // 沿鐵軌看向正跨在軌道上的第二頭牛，近景補亮，拉回時恢復原曝光。
+          w.override={p:w.at(s.path,a+5-7.6*k,-7+5.6*k,4.3-2.3*k),t:w.at(s.path,a+1.6+k,0,1.25-.42*k),fov:56-15*k}
+          if(w.gl) w.gl.toneMappingExposure=w.env.cur.exp*(1+.55*k)
         } else w.override={p:w.at(s.path,Math.max(0,a-12),4,5),t:w.at(s.path,a,0,1.5),fov:48}
         w.cut()
       }
       w.view(dt,s.path,s.s,s.facing,1,0,false)
       w.override=saved
+      if(!g.intro) w.cut()
       if (this.timber?.loading) this.timber.loadingTick(0,false)
     } else {
       const waiting=/^(aim|ledge|ava|bag)$/.test(g.action)
@@ -980,7 +985,7 @@ export class Game {
       if (!u.touching && (g.glance>0 || g.away>3)) {
         g.glance=Math.max(0,g.glance-dt)
         w.oy=w.op=0
-        if (w.shoot && !this.lockedLever()) {
+        if (w.shoot && !this.lockedLever() && Math.abs(s.v)>.01) {
           const q=w.shoot
           if(g.point) q.p.copy(g.point)
           else { s.path.pos(clamp(g.target,s.s,s.s+32),q.p); q.p.y+=1.7 }
@@ -992,7 +997,11 @@ export class Game {
       this.plan(dt)
     }
     if (!this.fast || !this.auto) {
-      g.project(s.path,s.s,w.cam,this.T,this.timber?.loading?u.hoist:undefined)
+      const visible=!intro && this.st==='drive' && !this.going && g.freeze<=0 && !(this.chase && this.finale) &&
+        (!this.dw || g.action==='sell' || g.action==='saw') && !(this.timber?.loading && u.el.hoist.hidden)
+      u.navigation(visible)
+      if(visible) g.project(s.path,s.s,w.cam,this.T,this.timber?.loading?u.hoist:undefined)
+      else g.path=''
       const guest=this.stall?.g.find(q=>q.st===1)
       u.guide(g,this.lockedLever(),guest?GICON[guest.want]:'')
     }
@@ -1032,7 +1041,7 @@ export class Game {
     g.lastSpeed=s.v*s.facing
     s.derail=false
   }
-  fail(why: string) { if (this.st !== 'drive' || this.failWhy) return; if (['missed', 'back', 'buffer', 'signal'].includes(why)) this.redo = true; if (!this.chase) this.falls2 = Math.min(3, this.falls2 + 1); this.failWhy = why; this.failT = 0; this.log.push('FAIL ' + why + ' @' + this.sim.s.toFixed(0)); this.au.crash(); this.w.shake = 2.4; this.ui.buzz([120, 60, 200]); this.ui.hush(); this.au.play('', .6) }
+  fail(why: string) { if (this.st !== 'drive' || this.failWhy) return; if (['missed', 'back', 'buffer', 'signal'].includes(why)) this.redo = true; if (!this.chase) this.falls2 = Math.min(3, this.falls2 + 1); this.ui.navigation(false); this.failWhy = why; this.failT = 0; this.log.push('FAIL ' + why + ' @' + this.sim.s.toFixed(0)); this.au.crash(); this.w.shake = 2.4; this.ui.buzz([120, 60, 200]); this.ui.hush(); this.au.play('', .6) }
   private failCard() { const [t, icons] = FAIL[this.failWhy], d = this.failWhy === 'back' && !this.sim.tune.diesel && this.sim.P < 5 ? ['brake', 'coal'] : icons; this.st = 'fail'; this.ui.show(false); const r = this.ui.screen(`<div class="card"><h2>${t}<em>${d.map(q => ICON[q]).join('')}</em></h2><div class="btns"><button class="ib hot big" data-a="re" aria-label="再試一次">${ICON.retry}${TAP(3)}</button><button class="ib " data-a="home" aria-label="回車站">${ICON.home}</button></div></div>`, 'fl'); this.bind(r, { re: () => this.start(this.m, this.i, true), home: () => this.title() }) }
   /* ───── 結算 ───── */
   /** 運量變成小鎮的成長 */
@@ -1062,6 +1071,7 @@ export class Game {
   private finish() {
     if (this.st === 'result') return
     this.st = 'result'
+    this.ui.navigation(false)
     const id = this.checkpoint && tripOf(this.checkpoint)
     this.resultT = -1
     const trip = this.layN
@@ -1284,7 +1294,7 @@ export class Game {
     if (this.routing) { w.view(dt0, s.path, s.s, s.facing, 1, 0, false); if(this.auto) this.signalTap(CODES[this.i][this.code],true); return }
     if (this.auto) { sandbox(); this.pilot(dt) } this.waving(dt); if (this.stall) { this.stall.update(dt, this.auto, false); for (const p of this.leavers) if (!p.path.length) p.g.visible = false } this.coalT -= dt; this.clk += this.dw ? 0 : dt
     if (this.cruise && !this.dw) { /* 逃命時由司爐控制車速，玩家專心瞄準 */ const g = s.path.at(s.path.g, s.s) * s.facing, e = Math.min(this.cruise, this.lim * .92) * (this.numb > 0 ? .52 : 1) - Math.abs(s.v); s.reg = clamp(e * .6 + Math.max(0, g) * 8); s.brake = clamp(-e * .45 + Math.max(0, -g) * 8.6 - (e > 0 ? e : 0)); s.whistle = I.whistle; s.sand = s.injector = false; I.reg = s.reg; I.brake = s.brake; u.sync() }
-    else if (this.dw) { s.reg = 0; s.brake = 1; s.sand = false; s.whistle = s.P > 1 ? I.whistle : 0; s.injector = false; s.u.fill(0); const main = this.rear > 0; if (main) { s.bed = damp(s.bed, .8, .5, dt); s.W = damp(s.W, .82, .6, dt); s.sandLeft = damp(s.sandLeft, 1, .8, dt); s.P = damp(s.P, Math.max(s.P, 9), .4, dt) } this.dw.t += dt; if ((this.dw.t > 2.2 && this.dw.end()) || (this.dw.t > 10 && !this.dw.quiet)) { const f = this.dw.fin; this.dw = null; w.override = null; for (const q of this.walkers) if (q.t <= 900 && !(q.t > 5 && !q.on)) { q.t = 999; if (q.p.path.length) { q.p.path = [] } q.end?.() } f(); if (this.st !== 'drive') return } }
+    else if (this.dw) { s.reg = 0; s.brake = 1; s.sand = false; s.whistle = s.P > 1 ? I.whistle : 0; s.injector = false; s.u.fill(0); const main = this.rear > 0; if (main) { s.bed = damp(s.bed, .8, .5, dt); s.W = damp(s.W, .82, .6, dt); s.sandLeft = damp(s.sandLeft, 1, .8, dt); s.P = damp(s.P, Math.max(s.P, 9), .4, dt) } this.dw.t += dt; if ((this.dw.t > 2.2 && this.dw.end()) || (this.dw.t > 10 && !this.dw.quiet)) { const f = this.dw.fin; this.dw = null; w.override = null; w.cut(); for (const q of this.walkers) if (q.t <= 900 && !(q.t > 5 && !q.on)) { q.t = 999; if (q.p.path.length) { q.p.path = [] } q.end?.() } f(); if (this.st !== 'drive') return } }
     else { s.reg=I.reg; s.brake=I.brake; s.sand=I.sand; s.whistle=I.whistle; s.hand=I.hand?1:0; s.injector=I.inj }
     const assisted=!this.auto && !this.dw && !this.cruise
     const limit=assisted?this.regulate():Infinity

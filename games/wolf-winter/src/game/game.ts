@@ -177,10 +177,12 @@ export class Game {
   // —— 場次
   clear() {
     for(const e of this.hud.root.querySelectorAll('.otherPrey'))e.remove()
+    if(this.guide?.opening)this.guide.skipIntro()
     this.guide=undefined
     this.input.onGrab=this.input.onTarget=this.input.onAction=undefined
     this.player.screenMove=false
-    this.hud.root.classList.remove('preview','lost','spark','meeting','finale')
+    this.hud.root.classList.remove('lost','spark','meeting','finale')
+    this.hud.root.classList.toggle('preview',this.switching && this.hud.root.classList.contains('simple'))
     this.looked = this.howlCd = this.peekT = 0; this.lastOrder = null; this.helped = false; { const c = this.coach; this.coach = new Coach(this); if (this.redo) this.coach.keep(c); this.redo = false } this.mission?.end(); this.mission = null; this.wild?.clear(); this.hud.calm(); for (const c of [...this.mates, ...this.pups, ...this.rivals, ...this.extra]) c.remove(); this.mates = []; this.pups = []; this.rivals = []; this.extra = []; this.herd?.remove(); this.herd = null; this.bear?.remove(); this.bear = null; this.target = null; this.stage.scent.trails = []; this.holes = []; this.syncHoles(); this.carrying = null; this.goal = null; this.timers = []; this.gust = 0; this.crumbs = []; this.cineFn = null; this.hud.cine(false); this.hud.say('', 0); this.hud.lock = null; this.hud.labelsOff(0); this.labels = 0; this.hud.bear(null); this.hud.alert(null); this.hud.hand(''); this.hud.objective(''); this.hint = ''; this.still = false; this.grip = 0; this.warned.clear(); this.stress = 0; this.sunk = 0; this.huddle = this.stalk = false; snowMod.deep = 0; this.adrenaline = this.stopT = this.punch = this.side = 0; this.hud.duel(null); this.hud.upwind(false); this.den.close(); this.player.pose({}); this.player.stun = 0; this.player.howlT = 0; this.ts = 1; this.white = 0; this.stage.terrain.uIce.uCrack.value.set(0, 0, 0, 0); U.uScent.value = this.player.rig.headLow = this.sniffT = this.scentT = this.brittle = 0; this.hud.sniff(false); this.coax = this.stall = this.helpT = this.voleN = this.voleT = 0; this.near = 1e9; this.stallStep = ''; this.stallFeat = -1; this.hud.coax(''); this.float(null); const V = this.stage.spring; V.season(0, 0, 0); V.flow(0) }
   /** 河面上有浮冰：所有動物改踩在冰上 */
   float(F: Floes | null) { this.floes = F; this.env.ground = F ? (x, z) => F.ground(x, z) : height; this.env.raft = F ? (x, z) => !!F.at(x, z) : () => false }

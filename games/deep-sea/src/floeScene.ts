@@ -153,7 +153,7 @@ export class FloeScene {
       {fragPars:'varying vec3 localIce; uniform vec3 seam; uniform vec4 slot; uniform vec3 heat; uniform sampler2D drift;',
        x:{uniforms:{seam:this.trail,slot:this.light,heat:this.heat,drift:{value:t.glacier}},
         caustic:false,vertPars:'varying vec3 localIce;',vert:'localIce=vec3(uv.x,position.y,uv.y);',
-        frag:'gl_FragColor.rgb/=1.+gl_FragColor.rgb*.82;',
+        frag:'if(localIce.y<.1)gl_FragColor.rgb/=1.+gl_FragColor.rgb*.82;',
         emis:`vec2 iceUV=localIce.xz*10.99;
           vec3 grain=texture2D(drift,iceUV*.023).rgb;
           float radial=length(vSeaP.xz-slot.xy);
@@ -178,8 +178,15 @@ export class FloeScene {
             vec2 wind=mat2(.053,-.17,.018,.56)*iceUV;
             float snow=texture2D(drift,wind+grain.rg*.25).g;
             float driftLine=smoothstep(.18,.84,snow+.24*(grain.r-.5));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.92,.97),.34+.36*driftLine)*(.68+.43*driftLine);
-            totalEmissiveRadiance+=vec3(.052,.074,.09)*driftLine;
+            // 風積雪覆在藍冰上。薄雪露出折線狀裂隙，沿洞口顯出較深的冰層。
+            vec2 plate=mat2(.14,-.08,.065,.21)*(iceUV+.64*grain.rg);
+            vec2 split=abs(fract(plate+.23*abs(fract(plate.yx*1.4)-.5))-.5);
+            float crack=min(split.x,split.y);
+            float frost=smoothstep(.004,.024,crack)*smoothstep(.05,.62,driftLine)*smoothstep(.05,.65,e);
+            vec3 blue=mix(vec3(.025,.18,.34),vec3(.24,.65,.86),smoothstep(.002,.012,crack));
+            vec3 powder=mix(vec3(.65,.82,.98),vec3(.98,1.,1.),driftLine);
+            diffuseColor.rgb=mix(blue,powder,frost);
+            totalEmissiveRadiance+=mix(blue*.68,powder*(.74+.48*driftLine),frost);
           }
           diffuseColor.rgb*=.54+.46*smoothstep(.025,.23,e);
           vec2 delta=vSeaP.xz-slot.xy;

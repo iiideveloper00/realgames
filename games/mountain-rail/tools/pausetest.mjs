@@ -1077,7 +1077,7 @@ test('R16-18 重領、部分補款和拒寫只顯示實際加錢數字',async()=
 })
 test('R16-21 入口教學維持九張原圖，短教學不超過八字',()=>{
   const {steps}=JSON.parse(readFileSync(new URL('../tutorial/tutorial.json',import.meta.url),'utf8'))
-  assert.deepEqual(steps.map(s=>s.img),[1,2,3,4,5,9,6,7,8].map(i=>'0'+i+'.jpg'))
+  assert.deepEqual(steps.map(s=>s.img),[1,2,3,4,5,6,7,8,9].map(i=>'0'+i+'.jpg'))
   for(const step of steps)assert.ok([...step.t].length<=5 && [...step.d].length<=11)
   for(const step of steps.slice(-2))assert.ok([...step.d].length<=8)
 })

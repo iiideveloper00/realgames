@@ -315,7 +315,8 @@ export class Timber {
       this.settle=Math.max(0,this.settle-dt)
       const n=this.load.offsets.length-1
       this.logs[n].position.y=height[n]+Math.abs(Math.sin(this.settle*16))*.14*this.settle
-      if(!this.settle) { if(this.load.loaded) this.depart(); else this.paint() }
+      // 新落點亮起的這一格就更新座標，避免停車標記鎖在上一根的位置。
+      if(!this.settle) { if(this.load.loaded) this.depart(); else { this.paint(); this.locate() } }
       return
     }
     this.locate()

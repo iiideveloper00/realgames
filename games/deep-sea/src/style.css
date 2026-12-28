@@ -317,7 +317,7 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .melt .demonstrate{z-index:3}
 .melt .hd{position:absolute;left:-17px;top:-6px;width:40px;height:48px;fill:white;stroke:#08222c;stroke-width:2;filter:drop-shadow(0 2px 3px #00151f)}
 .polarHud .breath{position:absolute;top:var(--tt);left:50%;transform:translateX(-50%);text-align:center;min-width:114px;background:#032335ba;border-radius:14px;line-height:25px;font-size:16px;color:white;font-variant-numeric:tabular-nums}
-.breath:after{content:"";display:block;height:4px;width:var(--air);background:var(--c);border-radius:4px}
+.breath:after{content:"";display:block;height:4px;transform-origin:left;transform:scaleX(var(--air));background:var(--c);border-radius:4px}
 .breath.urgent:after{background:var(--r)}
 .breath.urgent{background:#912a14}
 .breath:empty{display:none}
@@ -363,29 +363,27 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .context:active svg{transform:translateY(5px) scale(.92)}
 .destination,.coach,.arrival,.current,.itinerary,.reward{position:absolute;pointer-events:none;left:0;top:0}
 .seaDot{position:absolute;top:-7px;left:-7px;width:14px;height:14px;border:2px solid #a9fff4a6;border-radius:50%;box-shadow:0 0 8px #a9fff44d;pointer-events:none}
-.current{inset:0}
-.current svg{width:100%;height:100%;overflow:hidden}
-.current path{stroke:#95fff0cf;stroke-width:4;stroke-dasharray:1 13;animation:bubbles24 .85s linear infinite}
-.current.bright path{stroke:#fff7bf;stroke-width:5;animation-duration:.45s}
-@keyframes bubbles24{to{stroke-dashoffset:-28}}
+.current{inset:0;contain:strict;overflow:clip}
+.current i,.current b,.current b:before{position:absolute;left:0;top:0;width:150vmax;height:6px;overflow:hidden;transform-origin:left center}
+.current i{top:-3px}
+.current b:before{content:"";left:-28px;width:calc(100% + 28px);background:radial-gradient(circle,#95fff0cf 2px,transparent 2.5px) 0 0/14px 6px;animation:bubbles24 .85s linear infinite}
+.current.bright b:before{background-image:radial-gradient(circle,#fff7bf 2.5px,transparent 3px);animation-duration:.45s}
+@keyframes bubbles24{to{transform:translateX(28px)}}
 .destination{width:0;height:0;z-index:2;color:var(--c)}
 .destination i,.itinerary i{display:grid;place-items:center;background:#062a39d9;border:2px solid currentColor;border-radius:50%;box-shadow:0 0 9px #87fbe877;font-style:normal}
-.destination i{position:absolute;width:48px;height:48px;left:-24px;top:-24px}
-.destination svg{width:30px;height:30px}
-.destination b{position:absolute;inset:-15px;color:var(--a)}
-.destination b svg{margin-left:-24px;stroke-width:4;filter:drop-shadow(0 1px 2px #092b35)}
-.destination span{position:absolute;top:28px;width:80px;left:-40px;text-align:center;white-space:nowrap;font-size:15px;color:white;font-weight:700;text-shadow:0 1px 4px #00232d,0 0 4px #00232d}
+.destination i{position:absolute;width:52px;height:52px;left:-26px;top:-26px;padding-bottom:17px}
+.destination svg{width:26px;height:26px}
+.destination b{position:absolute;inset:-12px;color:var(--a)}
+.destination b svg{width:24px;height:24px;stroke-width:4;filter:drop-shadow(0 1px 2px #092b35)}
+.destination span{position:absolute;top:2px;width:74px;left:-37px;text-align:center;white-space:nowrap;font:700 14px/18px system-ui;color:white;text-shadow:0 1px 4px #00232d,0 0 4px #00232d}
 .destination.close{color:#ffda83}
-.destination.tail:after{content:"";position:absolute;top:51px;left:-6px;border:6px solid transparent;border-top:7px solid currentColor;filter:drop-shadow(0 1px 2px #07303f)}
-.destination.compact{transform-origin:0 0;opacity:.66}
-.destination.compact i{scale:.72}
-.destination.compact span{top:21px}
-.destination.compact.tail:after{top:43px}
-.arrival.tip:before{content:"";position:absolute;top:-14px;left:calc(50% - 7px);border:7px solid transparent;border-top:9px solid #ffda83;filter:drop-shadow(0 1px 2px #07303f)}
+.destination.tail:after{content:"";position:absolute;top:27px;left:-6px;border:6px solid transparent;border-top:8px solid currentColor;filter:drop-shadow(0 1px 2px #07303f)}
+.destination.compact i,.destination.compact span{opacity:0}
+.destination.compact.tail:after{top:-6px;left:-11px;border-width:11px;border-top:14px solid #ffda83;filter:drop-shadow(0 1px 2px #00131e)}
 .guided .pho{z-index:3}
 .guided:has(.pho) .reward{top:84%}
-.destination.close:not(.compact) i{scale:1.12;box-shadow:0 0 18px #ffbd58aa}
-.destination.prompt i{animation:jump24 1s ease-in-out infinite}
+.destination.close:not(.compact) i{scale:1.06;box-shadow:0 0 18px #ffbd58aa}
+.destination.prompt:not(.compact) i{animation:glow24 1s ease-in-out infinite}
 .arrival{width:78px;height:62px;margin:-31px -39px;border-radius:50%;border:2px solid #97ffefcf;box-shadow:0 0 10px #77ffebad,inset 0 0 9px #77ffeb88}
 .itinerary{left:50%;top:20px;transform:translateX(-50%);display:flex;gap:14px;align-items:center;height:44px}
 .itinerary i{width:34px;height:34px;opacity:.55;border-width:1px}
@@ -396,7 +394,7 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .coach .hd{position:absolute;top:-6px;left:-19px;width:46px;height:55px;fill:white;stroke:#06232d;stroke-width:2.4;animation:tap24 1.1s infinite;transform-origin:42% 12%}
 .coach.slow .hd{animation-duration:1.9s}
 .reward{left:50%;top:48%;transform:translate(-50%,-50%);font-size:32px;font-weight:700;color:#ffe496;text-shadow:0 0 10px #ffae28;white-space:nowrap;z-index:5}
-@keyframes jump24{50%{translate:0 -7px}}
+@keyframes glow24{50%{opacity:.74}}
 @keyframes tap24{0%,100%{translate:0 9px}45%,60%{scale:.88;translate:0 0}}
 .title .go{height:96px;min-width:192px;font-size:38px;border-radius:52px}
 /* HAND 的指尖是 viewBox 的 (17,3)，動作一律以指尖為原點。 */
@@ -429,7 +427,8 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .guided .toast{top:70%;max-width:36vw}
 
 .guided.intro :is(.rad,.toast,.destination span,.gauge,.card){visibility:hidden}
-.hud.guided.cine>:is(.destination,.current,.itinerary,.arrival,.tr):not([hidden]){opacity:1!important}
+.hud.guided:is(.cine,.off)>:is(.destination,.current,.arrival,.seaDot,.coach){visibility:hidden}
+.hud.guided.cine>:is(.itinerary,.tr):not([hidden]){opacity:1!important}
 .hud.guided.cine>.tr .ib:last-child{pointer-events:auto!important}
 .guided .context[data-action=lamp]{color:#ffdf83}
 .guided .context[data-action=drop]{color:#ff997c}
@@ -441,7 +440,6 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .scr.res .ib,.scr.big .bm{width:56px;height:56px}
 .scr.res .ghost,.scr.ps .sl input{height:56px}
 .scr.ps .cn{width:max-content}
-.guided .current path{fill:none;stroke-linecap:round}
 .guided .destination b{pointer-events:none}
 .guided.tracing .melt .lampTip{width:32px;height:32px;margin:-16px}
 .guided.intro .breath,.guided.intro.tracing .itinerary{visibility:hidden}

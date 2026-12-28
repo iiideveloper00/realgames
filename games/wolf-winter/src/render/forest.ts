@@ -45,8 +45,8 @@ function birchGeo(lod: number, sd: number) {
   }
   return g.geo()
 }
-function rockGeo(sd: number) {
-  const g = new THREE.IcosahedronGeometry(1, 3); const p = g.attributes.position; const o = sd * 7.3
+function rockGeo(sd: number, detail = 3) {
+  const g = new THREE.IcosahedronGeometry(1, detail); const p = g.attributes.position; const o = sd * 7.3
   for (let i = 0; i < p.count; i++) { const v = V(p.getX(i), p.getY(i), p.getZ(i)); const f = .62 + .62 * fbm(v.x * 1.1 + o + v.y, v.z * 1.1 + o - v.y * .7, 3) + .10 * vnoise(v.x * 5 + o, v.z * 5 + v.y * 4); const fl = Math.min(1, Math.abs(v.x * .6 + v.z * .8) > .72 ? .86 : 1); v.multiplyScalar(f * fl); v.y *= .72; p.setXYZ(i, v.x, v.y, v.z) }
   const m = new Map<string, THREE.Vector3>(); g.computeVertexNormals(); const n = g.attributes.normal; const key = (i: number) => `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`
   for (let i = 0; i < p.count; i++) { const k = key(i); const v = m.get(k) || V(); v.x += n.getX(i); v.y += n.getY(i); v.z += n.getZ(i); m.set(k, v) } for (let i = 0; i < p.count; i++) { const v = m.get(key(i))!.clone().normalize(); n.setXYZ(i, v.x, v.y, v.z) }
@@ -96,9 +96,11 @@ export class Forest {
     await breathe(0); this.makeRocks(); this.indexRocks(); await breathe(0); this.makeGrass(tex.grass); return this
   }
   /** 雪崩谷借用森林岩石與雲杉，離開只釋放實例。 */
-  outcrops(count: number, variant: number) {
-    const source = this.rockM[variant % this.rockM.length]
-    return new THREE.InstancedMesh(source.geometry, source.material, count)
+  private distantRocks: THREE.BufferGeometry[] = []
+  outcrops(count: number, variant: number, distant = false) {
+    const k = variant % this.rockM.length, source = this.rockM[k]
+    const geometry = distant ? (this.distantRocks[k] ??= rockGeo(k + 1, 1)) : source.geometry
+    return new THREE.InstancedMesh(geometry, source.material, count)
   }
   spruces(count: number) {
     const source = this.mid[0]
@@ -141,6 +143,29 @@ export class Forest {
     dropOld(); await breathe(0); for (const t of this.trees) { const k = this.key(t.x, t.z); (this.grid.get(k) || this.grid.set(k, []).get(k)!).push(t) }
   }
   private key(x: number, z: number) { return Math.floor((x + HALF) / 8) * 1000 + Math.floor((z + HALF) / 8) }
+  // 回拉期間累積鏡頭沿途四公尺內的樹。只排除繪製和投影，不動碰撞格網。
+  private masked = new Set<Tree>()
+  maskOpening(cam?: THREE.Vector3, start = cam) {
+    const before = this.masked.size
+    if (!cam || !start) this.masked.clear()
+    else {
+      // 先掃完整段，樹不會等到鏡頭逼近才突然消失。每 7 m 取周圍九格，再算樹幹到線段的距離。
+      const dx = cam.x-start.x, dz = cam.z-start.z, len2 = dx*dx+dz*dz
+      const steps = Math.max(1, Math.ceil(Math.sqrt(len2)/7))
+      for (let k = 0; k <= steps; k++) {
+        const x = start.x+dx*k/steps, z = start.z+dz*k/steps
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+          const trees = this.grid.get(this.key(x+8*i, z+8*j))
+          if (trees) for (const t of trees) {
+            const a = t.x-start.x, b = t.z-start.z
+            const u = THREE.MathUtils.clamp((a*dx+b*dz)/(len2 || 1), 0, 1)
+            if ((a-dx*u)**2 + (b-dz*u)**2 <= 16) this.masked.add(t)
+          }
+        }
+      }
+    }
+    if (before !== this.masked.size) this.timer = 0
+  }
   /** 路上事件的空地檢查，沿用碰撞格網與原本的樹冠間距。 */
   treeAt(x: number, z: number, radius: number) {
     const cells = Math.ceil((radius + .9) / 8)
@@ -248,7 +273,7 @@ export class Forest {
     this.timer -= dt; const c = cam.position; if (this.timer > 0 && c.distanceToSquared(this.last) < 4) return; this.timer = .22; if (hyp(c.x - this.last.x, c.z - this.last.z) > 1.5 || this.last.x > 1e8) this.fillGrass(c.x, c.z); this.last.copy(c)
     const { near, mid, far, shadow } = this.dist, seen = this.seen, R = Math.max(mid, shadow), wide = 1.12; seen.length = 0; this.uLod.value.set(c.x, c.z, mid, far)
     const n = CNT.fill(0); for (const t of this.trees) {
-      const x = t.x - c.x, z = t.z - c.z, d2 = x * x + z * z; if (d2 > R * R) continue; const d = Math.sqrt(d2)
+      const x = t.x - c.x, z = t.z - c.z, d2 = x * x + z * z; if (d2 > R * R || this.masked.has(t)) continue; const d = Math.sqrt(d2)
       if (d < shadow) this.put(this.cast[t.kind], n, t.kind, t); if (d >= mid) continue; SP.center.set(t.x, t.y + t.h * .5, t.z); SP.radius = t.h * .62 * wide + d * .06; if (!fr.intersectsSphere(SP)) continue; const e = (this.pool[seen.length] ||= { t, d }); e.t = t; e.d = d; seen.push(e)   // 半徑多留一點：下一次更新前鏡頭還會轉
     }
     seen.sort((a, b) => a.d - b.d)   // 由近到遠畫：被前面擋住的樹不必著色

@@ -13,6 +13,7 @@ const V = (x: number, y: number, z: number) => new Vector3(x, y, z), clamp = (x:
 export interface GazeOpt { cg: string; /** 要去的方位（北 0、東 +90 度，弧度）；天極不用給 */ az?: number; first?: boolean; /** 不先亮起來，要自己找 */ dim?: boolean; /** 雲 0–1 */ cloud?: number; eye?: Vector3; done: (r: { t: number; az: number; stars: number; manual: boolean }) => void }
 type Ph = 'in' | 'link' | 'show' | 'ext' | 'spin' | 'drop' | 'out'
 export class StarGaze implements Mini {
+  get presenting(){return this.ph==='in' || this.ph==='show' || this.ph==='spin' || this.ph==='out'}
   ph: Ph = 'in'; c: Cg; t = 0; private T = 0; private g!: Game; private sky!: StarSky; private eye = V(0, 0, 0); private look = V(0, 0, 1); private want = V(0, 0, 1); private fov = .7; private done = new Set<string>(); private cur: string | null = null; private ids: string[]; private L!: Lines; private F!: Lines; private A!: Lines; private X: Lines | null = null
   private finger: { id: number; x: number; y: number } | null = null; private hand!: HTMLElement; private idle = 0; private stall = 0; /** 手有在試、卻一直沒進展的秒數 */ private lost = 0; private led = false; private assisted = false; private slip = 0; private k = 0; private az = 0; private off: (() => void)[] = []; private hand0 = 0; private grab = false; private sx = 0; private sy = 0; private tipPos = { x: -1000, y: -1000 }; private hour = 0; private glyph: HTMLElement | null = null
   constructor(private o: GazeOpt) { this.c = cg(o.cg); this.ids = [...new Set(this.c.e.flat())] }

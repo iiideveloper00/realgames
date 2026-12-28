@@ -150,7 +150,7 @@ export class Game {
   private localSky(map: MapId): SkyId { const h = new Date().getHours(); if (map === 'pot') return h >= 5 && h < 11 ? 'bmorning' : h >= 11 && h < 16 ? 'bnoon' : 'bsunset'; return map === 'yard' ? (h < 5 || h >= 19 ? 'moon' : h < 9 ? 'mist' : h < 16 ? 'clear' : 'dusk') : h >= 6 && h < 15 ? 'kmorning' : h >= 15 && h < 22 ? 'kevening' : 'knight' }
   /** 每日遠征用臨時編隊；離開時把原來的族群還回來 */
   private restore() { if (!this.stash) return; const s = this.stash; this.stash = null; this.run = { kind: 'free', map: MAP.id }; this.applyRooms(); this.colony.reset(s.w, s.s) }
-  private clearField() { this.living?.dispose(); this.living=undefined; this.burrow?.dispose(); this.burrow = undefined; this.fx.scent = null; this.hud.side = 0; this.party = -1; this.player.low = 0; this.shot = 0; this.bridge.release(); this.pot.clear(); this.food.clear(); this.trails.clear(); this.colony.removeRivals(); this.spider.gone(); this.beetle.gone(); this.robot.stop(); this.stormTo = 0; this.rainT = 0; this.raids = false; this.fx.raining = this.engine.mood.rain ?? 0; this.hud.struggle(-1); this.downT = -1; this.fadeTo = 0; this.hitT = 0 }
+  private clearField() { this.living?.dispose(); this.living=undefined; this.burrow?.dispose(); this.burrow = undefined; this.fx.hideWay(); this.fx.scent = null; this.hud.marker(null); this.hud.side = 0; this.party = -1; this.player.low = 0; this.shot = 0; this.bridge.release(); this.pot.clear(); this.food.clear(); this.trails.clear(); this.colony.removeRivals(); this.spider.gone(); this.beetle.gone(); this.robot.stop(); this.stormTo = 0; this.rainT = 0; this.raids = false; this.fx.raining = this.engine.mood.rain ?? 0; this.hud.struggle(-1); this.downT = -1; this.fadeTo = 0; this.hitT = 0 }
   private async setup() {
     const staged = typeof requestAnimationFrame === 'function' && (this.mode === 'title' || this.mode === 'load' || this.mission?.id === 'b6')
     if (staged) { this.mode = 'load'; this.input.enabled = false }
@@ -274,7 +274,14 @@ export class Game {
     this.party += dt; if (this.doneT > 0) { this.doneT -= dt; if (this.doneT <= 0 && this.saving) this.doneT = .001; if (this.doneT <= 0) { this.doneT = -2; this.mode = 'result'; this.fx.joy(this.player.b.c, 40); this.onResult?.(this.result!) } }
     this.engine.post.aperture = lerp(this.engine.post.aperture, 0.45, damp(3, dt)); this.world(dt, true); this.player.pose(dt)
   }
-  // 沿目標與主角之間的弧線拉回。走路時每幀先算正常跟拍，再短暫轉向新目標。
+  private view=new THREE.Quaternion()
+  private heroAt=V()
+  private turning=false
+  get hideGuide(){
+    return this.mode!=='play'||this.party>=0||this.doneT>=0||this.shot>0||this.peek>0||this.turning||
+      this.downT>=0||this.mission?.id==='b6'&&this.wave===this.mission.steps.length||
+      this.pot.flight.st==='sink'||!!this.living||!!this.burrow
+  }
   private camera(dt:number){
     const e=this.engine,c=e.cam,p=this.player,a=this.coach.target
     this.shot=Math.max(0,this.shot-dt);this.peek=Math.max(0,this.peek-dt)
@@ -287,7 +294,11 @@ export class Game {
       e.post.focus=c.position.distanceTo(_w)
     }
     c.updateMatrixWorld()
-    this.hud.track(c,dt,p.b.c,this.coach.item?.def.h)
+    // 工蟻停步後，鏡頭有時仍在自動轉向下一個目標。
+    this.turning=this.heroAt.distanceToSquared(p.b.c)<.0001&&this.view.angleTo(c.quaternion)>dt*.04
+    this.view.copy(c.quaternion);this.heroAt.copy(p.b.c)
+    if(this.hideGuide)this.hud.hideMarker()
+    else this.hud.track(c,dt,p.b.c,this.coach.item?.def.h)
   }
   /** 星星要落在哪裡（畫面座標）；落地就站起一隻新同伴 */
   egg(i: number) { const v = this.eggAt[i % 3].clone().project(this.engine.cam); return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (0.5 - v.y * 0.5) * innerHeight } }

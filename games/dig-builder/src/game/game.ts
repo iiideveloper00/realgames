@@ -254,6 +254,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
   }
   // 最後一片扣好就入帳。即使通車鏡頭中切回首頁，也不會遺失或重領。
   tunnelScore() {
+    this.hideGuide();
     const d=this.tunnel!, r=d.run, p=this.save.tunnel;
     const stars=1 + +d.safe + +d.accurate;
     if (r.day) {
@@ -563,6 +564,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
   breakScore(stars: number) {
     const d = this.demolition!, p = this.save.demolition, day = d.run.day;
     if (this.state !== 'play') return;
+    this.hideGuide();
     if (day) {
       delete p.daily;
       p.album=(p.album ?? 0) | (1 << (day%7));
@@ -606,6 +608,10 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
   /** 雙搖桿模式。泵車沒有搖桿，照樣用拖的；打樁機照樣可以點樁位 */
   get stickMode() { return this.real && this.active !== 'pump' && this.active !== 'piler'; }
   marker?: Marker;
+  private hideGuide() {
+    this.marker=undefined;
+    this.hud.tag(null);
+  }
   target?: Vector3;
   private action='';
   private travel=false;
@@ -877,7 +883,10 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     const uiAt = frameAt ? timed('skyCamera', frameAt) : 0;
     if(this.state==='play'||this.state==='free') this.scene.updateTransformMatrix();
     this.overlay(dt); const soundAt = uiAt ? timed('overlay', uiAt) : 0;
-    if (this.state !== 'play' && !(this.state === 'free' && (this.gigs.here || this.mission === SHIPS))) this.route.off(); this.route.update(dt);
+    if(this.won || this.state==='cine' || this.state==='result' || this.state==='fail' || this.going ||
+       this.active==='port' && this.harbor.inCutscene) this.route.cut?.();
+    else if (this.state !== 'play' && !(this.state === 'free' && (this.gigs.here || this.mission === SHIPS))) this.route.off();
+    this.route.update(dt);
     this.soilP.designA = damp(this.soilP.designA, this.soilP.design && this.state === 'play' ? 1 : 0, 3, dt); this.updateSound(dt); if (soundAt) timed('routeAudio', soundAt);
   }
   private updateSound(dt: number) {
@@ -1012,6 +1021,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     this.deferHint=false;
     if (this.state === 'free' && this.mission === CARGO) { this.cargo.update(dt); return; }
     if(this.state!=='play' && this.state!=='free') return;
+    if(this.won) { this.hideGuide(); return; }
     const h=this.hud,m=this.m,k=this.active,E=m.excavator,T=m.truck,i=this.inp,W=view.w,H=view.h;
     h.flag('sea',k==='port');
     h.stick('sl', this.driving ? {x:i.left?.x??i.base.x,y:i.left?.y??i.base.y,dx:i.left?.dx??0,dy:i.left?.dy??0}:null);
@@ -1079,7 +1089,8 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     const aim0=A??tag?.p??null;
     if(aim0 && k==='excavator') { this.aimV.copyFrom(aim0); this.aimF=this.full; } else this.aimF=null;
     this.aimP=k==='excavator'||k==='crane'||k==='piler'||k==='pump'?tag?.p??null:null;
-    if(tag && Number.isFinite(origin.x)) {
+    if(this.trim || this.mission===TOWN && this.town.busy || isPort(this.mission) && this.harbor.inCutscene) this.hideGuide();
+    else if(tag && Number.isFinite(origin.x)) {
       const to=this.target??=new Vector3(); to.copyFrom(tag.p);
       const d=Math.hypot(to.x-origin.x,to.z-origin.z);
       const leg=this.mission+'/'+this.stage+'/'+this.loads+'/'+(this.driving && k==='truck'?+(T.vol>T.cap*.5):0)+'/'+hk;
@@ -1098,7 +1109,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
       const back=this.cameraCoord(to)<.5 ? this.cameraCoord(to,0)<0?-1:1:0;
       const start=this.screen(this.a4.set(origin.x,origin.y||0,origin.z));
       const actor=k==='port' ? start : this.screen(this.a4.set(vehicle.x,vehicle.y+1.3,vehicle.z));
-      const mark=this.marker=waypoint(screen,kind,d,back,this.driving?-side:0,this.action?side:0,actor);
+      const mark=this.marker=waypoint(screen,kind,d,back,this.driving?-side:0,this.action?side:0,actor,this.marker,dt);
       const path:Point[]=[start.z>0 && start.z<1?start:{x:W*.5,y:H*.78}];
       if(via) for(const p of via) path.push(this.screen(p));
       else if(ship?.path.length && hk!=='beacon') {

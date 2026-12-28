@@ -182,6 +182,11 @@ export function install(){
       querySelector:k=>k.includes(' ')?get('body').querySelector(k):get(k.slice(1))}})
   layout(915,412)
 }
+export function markerBounds(hud){
+  const {mx,my}=hud
+  const s=hud.arrowScale
+  return get('mark').classList.contains('compact') ? new Rect(mx-16*s,my-15*s,32*s,30*s) : new Rect(mx-30,my-30,60,74)
+}
 export function checkLayout({Hud,Coach},camera,vector){
   assert.equal(get('missing'),null)
   assert.throws(()=>checkText('<span>一二三四</span><span>五六七八九</span>'))
@@ -212,11 +217,24 @@ export function checkLayout({Hud,Coach},camera,vector){
     for(const icon of ['duo','', 'duo']){
       hud.mark(vector.set(0,1-2*66/innerHeight,0).unproject(camera),camera,10,0,undefined,icon)
       assert.equal(get('mark').dataset.mk,icon)
-      const marker=new Rect(hud.mx-34,hud.my-41,68,82)
-      assert.ok(!marker.overlaps(new Rect(center-30,(size[4]??0)+16,60,62)))
+      assert.ok(get('mark').classList.contains('compact'))
+      assert.equal(hud.mx,center)
+      assert.ok(markerBounds(hud).top>=(size[4]??0)+56+12)
       hud.update(3)
     }
     assert.equal(writes-beforeIcon,1,'showing the same marker must reuse the SVG')
+    if(innerWidth===640){
+      const aim=vector.set(0,1-2*240/innerHeight,0).unproject(camera)
+      const body=new Rect(center-30,184,60,65)
+      hud.mark(aim,camera,8,0)
+      const start=hud.my
+      for(let i=1;i<=18;i++){
+        hud.mark(aim,camera,8,1/60,body)
+        assert.equal(hud.mx,center)
+        if(i===1)assert.ok(hud.my<start && markerBounds(hud).bottom>body.top,'smooth lift')
+      }
+      assert.ok(!hud.compact && markerBounds(hud).bottom<=body.top,'lift within 0.3s')
+    }
     hud.card('<h2>無法存檔</h2><div><button id="retrySave">重試</button><button id="leaveSave" class="b2">回巢</button></div>')
     assert.equal(hud.controls,undefined)
     hud.cine(true)
@@ -230,10 +248,10 @@ export function checkLayout({Hud,Coach},camera,vector){
     const joy=new Rect(hud.base[0]-64,hud.base[1]-64,128,128)
     for(const [x,y] of [[430,109],hud.base,[400,90],...rects.map(r=>[r.left+r.width/2,r.top+r.height/2])]){
       hud.mark(vector.set(2*x/innerWidth-1,1-2*y/innerHeight,0).unproject(camera),camera,10,0,undefined,'duo')
-      const {mx,my,ar}=hud, icon=get('mark').dataset.mk
-      const marker=new Rect(mx-34,my-41,68,82)
+      const marker=markerBounds(hud)
       assert.ok(![...rects,joy].some(r=>r.overlaps(marker)),'marker '+size)
-      if(!hud.edge&&Math.hypot(x-mx,y-my)>2)assert.ok(Math.cos(ar-Math.atan2(x-mx,my-y))>.96,'arrow '+size)
+      assert.equal(hud.ar,Math.PI,'down arrow '+size)
+      if(x>=51+(size[2]??0)&&x<=innerWidth-51-(size[3]??0))assert.ok(Math.abs(hud.mx-x)<.01)
     }
   }
   layout(915,412)

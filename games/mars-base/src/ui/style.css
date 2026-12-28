@@ -109,9 +109,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .ib{background:rgba(30,14,8,.58);border:1.5px solid var(--line)}.ib:active{background:rgba(255,190,130,.4)}
 #obj{background:rgba(30,14,8,.5);border-radius:26px;padding-right:2px}#obj.new,#obj:has(span:not(:empty)){padding-right:16px}#obj:not(:has(button svg)){background:none}
 #vit{background:rgba(30,14,8,.42);border-radius:18px;padding:5px 12px 5px 8px;margin:-5px 0 0 -8px}
-/* 目標標記放大；卡住時再放大並跳動 */
-#mk i{left:-27px;top:-27px;width:54px;height:54px;border-width:2.5px;background:rgba(34,16,9,.74)}#mk span{top:36px;font-size:15px;font-weight:700;text-shadow:0 1px 3px #000}
-#mk.hot i{background:var(--acc);color:#2a1006;animation:mh .9s ease-in-out infinite}@keyframes mh{0%,100%{transform:rotate(-45deg) scale(1.08)}50%{transform:rotate(-45deg) scale(1.34)}}#mk.hot span{top:44px}
 #skip{position:absolute;right:calc(18px + var(--sr));bottom:calc(9.5vh + 14px + var(--sb));width:88px;height:66px;border-radius:33px;display:grid;place-items:center;background:rgba(30,14,8,.6);border:1.5px solid var(--line);opacity:0;visibility:hidden;transition:opacity .3s}#skip.on{opacity:1;visibility:visible}
 #base{background:rgba(30,14,8,.42);border-radius:14px;padding:5px 10px;margin:4px -4px 0 0}
 @media (max-width:720px){#vit .v i{width:60px}#vit{padding-right:9px}#obj b{font-size:14px}#obj.new,#obj:has(span:not(:empty)){padding-right:11px}}
@@ -166,8 +163,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .g[data-pose=down],.g[data-pose=up]{animation:none!important;transition:transform .16s}.g[data-pose=down]{transform:scale(.9)}.g[data-pose=up]{transform:translate(10px,-40px)}.g[data-pose=down]::before{animation:none!important;opacity:1!important;transform:scale(1.5)!important;border:0!important;background:rgba(255,255,255,.42)}.g[data-pose=up]::before{display:none}
 .yes{position:absolute;width:40px;height:40px;color:var(--ok);pointer-events:none;animation:yes .9s ease-out forwards;filter:drop-shadow(0 1px 3px #000)}@keyframes yes{0%{transform:scale(.4);opacity:0}25%{transform:scale(1.25);opacity:1}60%{transform:none;opacity:1}100%{transform:translateY(-22px);opacity:0}}
 #gauge.ghost .tr i{opacity:.75}#gauge.good .tr{box-shadow:0 0 0 2px var(--ok),0 0 16px rgba(147,230,176,.7)}#gauge.good .tr u{background:rgba(147,230,176,.85)}.hud.mini:has(#gauge.good) #ba{border-color:var(--ok)}#ba.good{border-color:var(--ok);box-shadow:0 0 0 4px rgba(147,230,176,.45)}
-/* 目標不在畫面裡：圖釘旁邊長出箭頭，指著要轉過去的方向 */
-#mk.edge::after{animation:way .9s ease-in-out infinite}
 /* 暫停頁：按住才算的鈕，點太短就示範一次按住 */
 .hb .how{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-4px 0 0 -18px;color:#fff;pointer-events:none;z-index:2}.hb .how svg{width:46px;height:46px;fill:#fff;stroke:#3a1a0a;stroke-width:1.15}.hb.demo .rg circle{stroke-dasharray:183 200;transition:stroke-dasharray 1.1s linear}
 #ui .hb.tip{font:700 30px/1 inherit;color:#fff;border-color:var(--acc)}
@@ -202,7 +197,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .hud.drive~#gauge b:empty{display:none}
 #ui.short .hud.drive #spd{top:calc(132px + var(--st));bottom:auto;font-size:11px}
 #ui.short:not(.narrow) .hud.drive #spd{right:calc(214px + var(--sr));top:calc(80px + var(--st))}
-#ui.narrow #mk span{font-size:19px}
 #ui.narrow .hud.drive #ba span{bottom:58px}
 #ui.narrow #base{font-size:15px;padding-inline:5px}
 #ui.narrow #tr{right:calc(4px + var(--sr));gap:2px}
@@ -264,11 +258,15 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #ui #ba[data-icon=build],#ui #ba[data-icon=plug]{border-color:var(--ok);color:var(--ok)}
 #ui #btns #bj:active svg,#ui #btns button.dn i,#ui #rappel .work:active svg{transform:translateY(4px) scale(.9)}
 #ui #mk:not(.hide){opacity:1!important}
-#ui #mk.near:not(.hide),#ui .destination.near{opacity:.64!important}
-#ui #mk i{border-radius:50%}
-#ui #mk.hot i{animation:none;box-shadow:0 0 12px #ffb35199}
-#ui #mk span,#ui #mk.hot span{top:38px;font-size:14px;line-height:17px}
-#ui #mk::after,.destination s{content:'';position:absolute;left:50%;top:50%;margin:-6px 0 0 -5px;border-left:10px solid var(--acc);border-block:6px solid transparent;transform:rotate(var(--dir)) translateX(32px)}
+#ui #mk i,#ui .destination{border:2px solid #ffed9e;border-radius:50%;color:white;background:#15161b;box-shadow:0 0 0 1px #191119,0 2px 5px #180d0980}
+#ui #mk i{width:56px;height:56px;left:-28px;top:-28px;transform:none;animation:none}
+#ui #mk.hot i,#ui .destination.bounce{box-shadow:0 0 0 1px #191119,0 0 12px #ffcf69}
+#ui #mk i svg,#ui .destination i svg{width:24px;height:24px;transform:translateY(-8px)}
+#ui #mk span,#ui #mk.hot span,#ui .destination b{position:absolute;left:50%;top:50%;margin:4px 0 0 -32px;width:64px;color:white;font:bold 14px/17px system-ui;text-align:center;white-space:nowrap}
+#ui #mk::after,#ui .destination s{content:'';position:absolute;left:50%;top:50%;margin:-7px 0 0 -6px;border-left:12px solid #ffed9e;border-block:7px solid transparent;transform:rotate(var(--dir)) translateX(32px);filter:drop-shadow(0 0 2px #120906)}
+#ui #mk.small :is(i,span),#ui .destination.small :is(i,b){display:none}
+#ui .destination.small{background:none;border:0;box-shadow:none}
+#ui #mk.small::after,#ui .destination.small s{margin:-10px 0 0 -8px;border-block-width:10px;border-left-width:16px;transform:rotate(var(--dir))}
 #ui #aid:not([hidden]),#ui .pilotAid:not([hidden]){position:absolute;top:calc(var(--st) + 25px);right:calc(var(--sr) + 92px);padding:6px;border-radius:50%;background:#24140cd9;color:var(--ice);display:grid}
 #ui .pilotAid:not([hidden]){top:24px;right:90px}
 #ui .yes{left:calc(50% - 205px);top:calc(var(--st) + 18px);width:112px;text-align:center;font-size:28px;color:#ffdf89}

@@ -16,7 +16,7 @@ em{font-style:normal}
 .glow::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:3px solid var(--amber);animation:gl 1.1s infinite ease-out}@keyframes gl{from{transform:scale(.86);opacity:1}to{transform:scale(1.3);opacity:0}}
 .pop em{animation:po .45s}@keyframes po{40%{transform:scale(1.5);color:var(--amber)}}
 .stick{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .2s;z-index:3}.stick.on,.stick.rest{opacity:1}.stick::before,.stick i{transition:opacity .2s}.stick.rest:not(.on)::before,.stick.rest:not(.on) i{opacity:.5}.stick b{position:absolute;left:-13px;top:-85px;width:26px;height:18px;transform-origin:13px 85px;background:var(--amber);clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%);opacity:0;transition:opacity .2s}.stick b.on{opacity:.95}.stick::before{content:"";position:absolute;left:-62px;top:-62px;width:124px;height:124px;border-radius:50%;background:rgba(25,15,6,.22);box-shadow:inset 0 0 0 2px rgba(255,225,170,.35)}.stick i{position:absolute;left:-26px;top:-26px;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,226,170,.85),rgba(190,130,60,.7));box-shadow:0 3px 10px rgba(0,0,0,.4)}
-.mark{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:none}.mark span{position:absolute;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:rgba(28,17,8,.72)}.mark .pic{width:46px;height:34px;object-fit:contain}.mark svg{width:30px;height:30px}.mark i{position:absolute}.mark i::after{content:"";position:absolute;right:0;top:31px;border:9px solid transparent;border-left:11px solid var(--amber);border-right:0}@keyframes bob{50%{translate:0 -6px}}
+.mark{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:none}.mark span{position:absolute;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:rgba(28,17,8,.72)}.mark .pic{width:46px;height:34px;object-fit:contain}.mark svg{width:30px;height:30px}.mark i{position:absolute}.mark i::after{content:"";position:absolute;right:0;top:31px;border:9px solid transparent;border-left:11px solid var(--amber);border-right:0}
 .gest{position:absolute;width:0;height:0;opacity:0;transition:opacity .3s;pointer-events:none;z-index:4}.gest.on{opacity:1}.gh{position:absolute;left:-28px;top:-10px;width:70px;height:70px;transform-origin:28px 10px}.gh svg{opacity:1;width:70px;height:70px;filter:drop-shadow(0 3px 7px rgba(0,0,0,.6))}
 /* 左邊：推搖桿。--x --y 是該推的方向 */
 .gl{left:0;top:0;--x:0;--y:-1;--a:0deg}.gs{position:absolute;left:-62px;top:-62px;width:124px;height:124px;border-radius:50%;background:rgba(25,15,6,.34);box-shadow:inset 0 0 0 3px rgba(255,225,170,.75)}.gs u{position:absolute;left:36px;top:36px;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9bd,#c08a45)}
@@ -146,10 +146,13 @@ button,.menu input{min-width:56px;min-height:56px}
 .joinRing,.crossArrow{left:0;top:0;color:var(--amber);filter:drop-shadow(0 2px 3px #2f1509)}
 .joinRing{width:60px;height:60px;margin:-30px;border:2px solid;border-radius:50%;box-shadow:0 0 12px #ffc14e99,inset 0 0 12px #ffc14e88}
 .joinRing:after{content:"";position:absolute;inset:1px;border-radius:50%;background:conic-gradient(#fff6d7 var(--fill,0deg),transparent 0);mask:radial-gradient(transparent 53%,black 55%)}
-.joinRing:before{content:"";position:absolute;top:90px;left:19px;border:9px solid transparent;border-top-color:currentColor;transform:rotate(var(--aim));transform-origin:9px 4px}
+.joinRing:before{content:"";position:absolute;top:90px;left:19px;border:9px solid transparent;border-top-color:currentColor}
 .joinRing.danger{color:#ff7850;box-shadow:0 0 13px #ff4b2e}
 .goalRing{width:40px;height:40px;margin:-20px;color:#fff4c6;border-style:dashed}
-.goalRing:before{display:none}
+.goalRing:before{left:9px;top:40px}
+.living .joinRing.arrow{border:0;box-shadow:none}
+.joinRing.arrow:after,.joinRing.arrow>svg{display:none}
+.joinRing.arrow:before{top:50%;left:50%;translate:-50% -25%;border-width:16px 12px 0}
 .crossArrow{width:37px;height:37px;margin:-18px}
 .crossArrow svg{width:100%;height:100%}
 .living [hidden]{display:none}
@@ -192,13 +195,15 @@ button,.menu input{min-width:56px;min-height:56px}
 .mark.off i:after{right:-6px;top:26px;border-width:14px 0 14px 17px}
 .mark small,.joinRing[data-distance]:after{position:absolute;text-align:center;white-space:nowrap;font:bold 17px/22px sans-serif;color:#fff3d7;text-shadow:0 1px 2px #000;background:#211207d9;border-radius:11px}
 .mark small{top:36px;left:-38px;width:76px}
-.mark.below i{translate:0 42px}
+.mark:not(.arrow) i{translate:0 30px}
+.mark.arrow span,.mark.arrow small{display:none}
+.mark.arrow i:after{right:30px;top:28px;border-width:12px 0 12px 19px;filter:drop-shadow(0 1px 3px #241307)}
 .mark span{box-shadow:0 0 0 3px #ffdc84,0 0 17px #ffbe4dbb}
 .mark.near span{scale:.75}
 .gok:after,.burrow>em,#ui>em{content:"✦　★　✦";position:absolute;color:#ffe292;font:bold 28px/36px sans-serif;white-space:nowrap;text-shadow:0 0 8px #f89016;pointer-events:none}
 .gok:after{top:-30px}
 .burrow>em,#ui>em{z-index:7;left:50%;top:26%;translate:-50% -50%}
-.mark.pulse span{animation:bob .86s infinite}
+.mark.pulse span{filter:brightness(1.2)}
 .helping .mark span,.helping .joinRing,.helping .steps b.current{box-shadow:0 0 0 3px #93ffee,0 0 25px #5ac3d6}
 .result .go{min-height:96px;border-radius:48px}
 .title .go{min-height:96px;border-radius:48px;font-size:28px}

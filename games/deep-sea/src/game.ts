@@ -161,7 +161,10 @@ export class Game {
     this.scene.matrixAutoUpdate = false; /* 根節點不動，才不會每格強迫所有物件重算 */ stillMatrix(this.terrain.group); for (const o of [this.wreck.group, this.ship, ...this.life.group.children, ...this.dv.more.group.children]) lazyMatrix(o); if (this.tier > 0) this.post = new Post(this.r, this.tier === 2 ? 4 : 2); this.resize(); this.hud.loading(.85); mk('objs')
     U.uCaus.value = await causP; await sky; mk('sky'); t0 = performance.now(); B.up(); U.uSky.value = T.sky; this.ocean.bakeEnv(); mk('env'); await tick(); this.toShip(clamp(this.s.done, 0, 2)); this.toTitle(true); this.scene.traverse((o) => { if ((o as THREE.Light).isLight) o.layers.enable(5); const g = (o as THREE.Mesh).geometry; if (g) safeNormals(g) }); this.camera(0, true); this.tick(0); this.snd.warm('m_reef'); this.snd.warm('v/m0a'); this.snd.warm('v/m0b'); mk('scene'); await tick()
     let at0: THREE.Object3D[] /* 第一潛和每一關都看得到的：跟開場一起編 */; this.wait = [this.wreck.group, ...this.flora.group.children.filter((o) => !this.flora.sets.some((s) => s.mesh === o)), ...this.life.group.children.filter((o) => !this.life.first.includes(o)), ...this.dv.more.group.children, this.dv.arch.group, this.dv.relic.group, this.dv.ice.group, this.dv.cage.group, this.dv.sens.group, this.dv.rope.mesh, this.dv.line.mesh, this.dv.lift.group, this.dv.snow.o, ...Object.values(this.samples), this.halo.pts]; { /* 每樣東西哪幾關看得到（6–9 是新篇章，D 是每日下潛） */ const D = DAILY, M = this.dv.more, L = this.life, F = this.flora, B = M.beasts, X = [1, 2, 7, 9] /* 深水 */, W = new Map<THREE.Object3D, number[]>(), at = (l: number[], ...os: THREE.Object3D[]) => os.forEach((o) => W.set(o, l)); at([1], this.wreck.group); at([2, 9], ...F.group.children, ...Object.values(this.samples), L.squid.o, L.squid.arms); at([0, ...X] /* 第一潛的結尾牠的影子會游過去 */, L.shark.o); at(X, L.whale.o, ...L.anglers.map((q) => q.s.o), ...L.schools.filter((q) => q.target.id === 'lanternfish').map((q) => q.mesh), ...L.deep); at([5], this.dv.ice.group, M.peng.mesh, M.ice.mesh, this.dv.snow.o, this.dv.rope.mesh, B.seal!.o); at([4, 8], this.dv.relic.group); at([4, D], this.dv.lift.group, this.dv.line.mesh); at([3, D], B.whaleshark!.o, B.mola!.o); at([D], B.oarfish!.o, B.dumbo!.o, this.dv.cage.group); at([6, 10, 11, D], this.dv.sens.group); at([3, 6, D], this.dv.arch.group); at0 = this.wait.filter((o) => W.get(o)?.includes(0) ?? true); this.wait = this.wait.filter((o) => !at0.includes(o)); this.jobs = this.wait.map((o) => ({ o, at: W.get(o), p: o === this.wreck.group ? WRECKP : o === this.dv.relic.group ? V(RELIC.x, RELIC.floor, RELIC.z) : o === this.dv.arch.group ? V(ARCH.x, -30, ARCH.z) : undefined })) } for (const o of this.wait) this.lock(o) /* 還沒準備好的先不畫：不然第一格就得當場編著色器，一個卡一百多毫秒 */
-    /* 地形是開到哪裡生到哪裡，現在一塊都還沒有：放一片小樣本，材質才會跟著先編好 */ const chip = this.terrain.chip(); this.scene.add(chip); const A = [chip, ...this.ocean.group.children, this.ship, this.sub.o, this.line.mesh, this.fx.group, ...this.flora.sets.map((s) => s.mesh), ...this.life.first, ...at0]; await this.compile(A); mk('comp'); this.hud.loading(.95); for (let i = 0; i < A.length; i += 5) { this.prime(A.slice(i, i + 5), !i); await tick() } this.scene.remove(chip); this.r.setRenderTarget(null); if (this.post) {
+    /* 地形是開到哪裡生到哪裡，現在一塊都還沒有：放一片小樣本，材質才會跟著先編好 */ const chip = this.terrain.chip(); this.scene.add(chip); const A = [chip, ...this.ocean.group.children, this.ship, this.sub.o, this.line.mesh, this.fx.group, ...this.flora.sets.map((s) => s.mesh), ...this.life.first, ...at0];
+    // 海拱、鯨鯊和翻車魚原本等選關才編。已建立的場景一次預編，貼圖與網格仍按關卡分批上傳。
+    await this.compile([...A, ...this.wait])
+    mk('comp'); this.hud.loading(.95); for (let i = 0; i < A.length; i += 5) { this.prime(A.slice(i, i + 5), !i); await tick() } this.scene.remove(chip); this.r.setRenderTarget(null); if (this.post) {
       // 首張照片會用半尺寸視口與裁切，載入期間也走過這條繪製路徑。
       await this.post.prepare()
       await frame()
@@ -220,7 +223,7 @@ export class Game {
     await Promise.all([ui, this.early])
     this.earlyOk = true; this.ring()
     await go()
-    const each = async (o: THREE.Object3D) => { await this.compile1(o, go); if (this.late.length) await Promise.all(this.late.splice(0)); const c = o.children.filter((q) => !(q as THREE.Light).isLight), L = (o as THREE.Mesh).isMesh || c.length < 2 ? [o] : c; for (const q of L) { this.prime([q]); this.lock(q, false); await go() } this.lock(o, false) }
+    const each = async (o: THREE.Object3D) => { if (!this.wait.includes(o)) await this.compile1(o, go); if (this.late.length) await Promise.all(this.late.splice(0)); const c = o.children.filter((q) => !(q as THREE.Light).isLight), L = (o as THREE.Mesh).isMesh || c.length < 2 ? [o] : c; for (const q of L) { this.prime([q]); this.lock(q, false); await go() } this.lock(o, false) }
     /* 先做哪一關的：有人按了在等的、正在玩的、下一站 */ const next = () => (this.rush && this.pend > 0 ? this.pend : this.mode === 'dive' ? this.mission : this.dest().m), lv = (m: number) => (m === DAILY ? this.dayLv() : (m === 11 || isSalvage(m) || polar(m)) && D.c2 ? 5 : m)
     let lane = Promise.resolve(); const TX = [...LATE], put = (k: string) => (lane = lane.then(async () => { while (this.mode === 'dive' && !this.rush) await nod(); await tick(); B.put(k) })), pull = async () => { while (TX.length) { const w = next(); if (this.rush ? !TX.some((q) => this.needs(LATE_AT[q], w)) : this.mode === 'dive') { await nod(); continue } /* 有人在等時只載那一關的 */ const k = TX.splice(Math.max(0, TX.findIndex((q) => this.needs(LATE_AT[q], w))), 1)[0]; if (!k) break; const loaded = await B.load(k); await put(k); if (loaded) this.texOk.add(k); this.ring() } }, txP = Promise.all([pull(), pull(), pull()]) /* 上了顯示晶片才算好；一次一張，不擠在同一格 */; const J = this.jobs, G = D.build2((o) => this.lock(o))
     while (J.length || !this.built) {
@@ -443,7 +446,7 @@ export class Game {
       this.helm.assisted=true;return
     }
     this.mode = 'fail'; this.failN[this.mission] = (this.failN[this.mission] ?? 0) + 1; this.failWhy = why; this.inp.enabled = false; this.hud.hint(''); this.hud.show(false); this.snd.play('crack', 1); this.snd.play('powerdown', .8); this.sub.lamp = false; const M: Record<string, [string, string]> = { hull: ['船殼壓潰', `極限 ${this.rating.toLocaleString()} m`], o2: ['氧氣耗盡', ''], crash: ['船殼破裂', ''], tow: ['雪燕號進水了', ''] }; const [a, b] = M[why]; CLOCK.set(() => { if (this.mode === 'fail') this.hud.middle(a, b, [['重來', () => this.dive(this.mission, this.s.ck), true], ['回船上', () => this.dock(this.mission)]]) }, 1300) }
-  private win() { if (this.mission === 2) { this.inp.enabled = false; this.hud.hint(''); this.hud.show(false); this.dv.hush(); this.snd.play('upgrade'); this.mode = 'end'; this.endT = 0; this.s.ended = true; this.save(); return } this.finish() }
+  private win() { if (this.mission === 2) { this.inp.enabled = false; this.hud.hint(''); this.hud.show(false); this.helm?.hideRoute(); this.dv.hush(); this.snd.play('upgrade'); this.mode = 'end'; this.endT = 0; this.s.ended = true; this.save(); return } this.finish() }
   /** 途中拿到的點數 */
   bank(p: number) { this.s.pts += p; this.earned += p }
   progress() { this.sinceProg = 0 }
@@ -593,7 +596,7 @@ export class Game {
     }
     if (this.draftPoints) r.draft = { key: this.draftKey, points: this.draftPoints }
     this.unposted?.forEach(a => { r.points -= a.points; r.bits -= a.bits })
-    this.mode = 'done'; this.inp.enabled = false
+    this.mode = 'done'; this.inp.enabled = false; this.helm?.hideRoute()
     let posted = false
     if (!this.trial && !this.auto) {
       try { localStorage.setItem(PENDING + r.id, JSON.stringify(r)); posted = true } catch { /* 仍嘗試直接結算 */ }

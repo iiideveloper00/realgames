@@ -195,7 +195,7 @@ export class FloeView {
     const label=h.pod ? (h.index+1)+' / '+h.points.length+'　'+Math.ceil(h.opening?38:h.air)+' s' : sailing?Math.ceil(h.distance)+' m':''
     if(this.meter.textContent!==label)this.meter.textContent=label
     this.meter.classList.toggle('urgent',!h.opening&&h.air<9)
-    this.meter.style.setProperty('--air',(h.opening?100:h.air/38*100).toFixed(1)+'%')
+    this.meter.style.setProperty('--air',h.opening?'1':clamp(h.air/38).toFixed(3))
     if(!cut)return
     const r=this.r, sign=h.arc<0?-1:1
     this.pad.style.setProperty('--radius',r+'px')
