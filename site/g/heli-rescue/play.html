@@ -1,14 +1,13 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#000"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>怒海直升機｜線上玩</title>
 <meta name="description" content="開直升機，把人從大海救回家"><meta property="og:type" content="website"><meta property="og:locale" content="zh_TW"><meta property="og:title" content="怒海直升機｜擬真十部曲"><meta property="og:description" content="開直升機，把人從大海救回家"><meta property="og:image" content="https://realgames-bay.vercel.app/g/heli-rescue/cover.jpg"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="720"><meta property="og:url" content="https://realgames-bay.vercel.app/g/heli-rescue/play.html"><link rel="manifest" href="../../site.webmanifest"><link rel="icon" href="../../icon.png"><link rel="apple-touch-icon" href="../../icon.png">
-<style>:root{--il:env(safe-area-inset-left,0px);--ir:env(safe-area-inset-right,0px);--it:env(safe-area-inset-top,0px);--ib:env(safe-area-inset-bottom,0px);--rail:calc(var(--il) + 46px)}
+<style>:root{--il:env(safe-area-inset-left,0px);--ir:env(safe-area-inset-right,0px);--it:env(safe-area-inset-top,0px);--ib:env(safe-area-inset-bottom,0px);--tab:28px}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font:15px system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 svg{width:22px;height:22px;flex:none}button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:3px solid #fff;outline-offset:2px}
-/* 遊戲框從左邊那條側欄的右邊開始：十款的左側都有搖桿或拉桿，把手如果疊在遊戲上會互相誤觸 */
-#g{position:fixed;left:var(--rail);top:var(--it);width:calc(100% - var(--rail) - var(--ir));height:calc(100% - var(--it) - var(--ib));border:0;background:#000}
-/* 側欄：常駐的主頁鍵；不在全螢幕時多一顆全螢幕鍵 */
-#r{position:fixed;left:var(--il);top:0;bottom:0;width:46px;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0a0e11}
-#r button{display:flex;align-items:center;justify-content:center;width:42px;height:60px;padding:0;border:1px solid #ffffff38;border-radius:14px;background:#1a2229}
-#r #h{background:#ffb547;color:#1b1305;border-color:transparent}
+/* 遊戲佔滿整個畫面，只避開瀏海 */
+#g{position:fixed;left:var(--il);top:0;width:calc(100% - var(--il) - var(--ir));height:100%;border:0;background:#000}
+/* 左緣正中的小把手：主頁與選單。有瀏海時落在瀏海那一條裡，不佔遊戲畫面 */
+#r{position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:9}
+#r button{display:flex;align-items:center;justify-content:center;width:max(var(--tab),var(--il));height:58px;padding:0;border:0;border-radius:0 14px 14px 0;background:#ffb547d9;color:#1b1305;box-shadow:0 0 0 1px #0006}#r svg{width:19px;height:19px}
 /* 選單：畫面正中間的大按鈕 */
 #m{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;box-sizing:border-box;padding:var(--it) var(--ir) var(--ib) var(--il);background:#000c}#m.on{display:flex}
 #m nav{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:18px;max-width:92vw;max-height:100%;box-sizing:border-box;overflow:auto}
@@ -33,29 +32,33 @@ svg{width:22px;height:22px;flex:none}button,a{touch-action:manipulation;-webkit-
 @media (orientation:portrait){#st{flex-direction:column}#st figure{width:100%}#st img{flex:none;aspect-ratio:1280/592}}
 [hidden]{display:none!important}@media (prefers-reduced-motion:no-preference){#go{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{transform:scale(1.035)}}}</style></head><body>
 <iframe id="g" src="../../play/heli-rescue/index.html" allow="autoplay; gamepad; screen-wake-lock; accelerometer; gyroscope; fullscreen 'none'" title="怒海直升機"></iframe>
-<div id="r"><button id="h" aria-label="主頁與選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg></button><button id="f2" aria-label="全螢幕" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+<div id="r"><button id="h" aria-label="主頁與選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg></button></div>
 <div id="m"><nav><a class="go" href="../../index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>主頁</a><button id="how"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18"/></svg>怎麼玩</button><button id="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>全螢幕</span></button><button id="x"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>繼續</button></nav></div>
 <section id="s"><header><a href="../../index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>主頁</a><h1>怒海直升機</h1></header><div id="st"></div><footer><button id="go"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg><span>開始</span></button></footer></section>
-<script>const $=i=>document.getElementById(i),g=$('g'),m=$('m'),s=$('s'),D=document,E=D.documentElement,steps=[{"img": "01.jpg", "t": "按一下就出發", "d": "黃色大鍵就是下一趟任務"}, {"img": "02.jpg", "t": "右手推，往前飛", "d": "放開手，直升機會自己停穩"}, {"img": "03.jpg", "t": "吊上來", "d": "救生員抱住人，就按大鍵收索"}, {"img": "04.jpg", "t": "左手轉方向", "d": "跟著橘色標記找下一個人"}, {"img": "05.jpg", "t": "貼住岩壁救人", "d": "往岩壁輕輕推住，人就會跑上來"}, {"img": "06.jpg", "t": "每天都有新任務", "d": "主畫面的大鍵，每天換一趟"}, {"img": "07.jpg", "t": "逆流接應", "d": "紅橋接人飛回營地"}, {"img": "08.jpg", "t": "燈號定位", "d": "綠燈亮就按燈號"}];
+<script>// 從主頁按「玩」進來時（?in=1）外層那一頁已經在全螢幕，這裡直接開始；自己打開這頁時，點畫面任何地方就開始並進全螢幕
+const $=i=>document.getElementById(i),g=$('g'),m=$('m'),s=$('s'),steps=[{"img": "01.jpg", "t": "按一下就出發", "d": "黃色大鍵就是下一趟任務"}, {"img": "02.jpg", "t": "右手推，往前飛", "d": "放開手，直升機會自己停穩"}, {"img": "03.jpg", "t": "吊上來", "d": "救生員抱住人，就按大鍵收索"}, {"img": "04.jpg", "t": "左手轉方向", "d": "跟著橘色標記找下一個人"}, {"img": "05.jpg", "t": "貼住岩壁救人", "d": "往岩壁輕輕推住，人就會跑上來"}, {"img": "06.jpg", "t": "每天都有新任務", "d": "主畫面的大鍵，每天換一趟"}, {"img": "07.jpg", "t": "逆流接應", "d": "紅橋接人飛回營地"}, {"img": "08.jpg", "t": "燈號定位", "d": "綠燈亮就按燈號"}],IN=(()=>{try{return location.search.includes('in=1')&&parent!==self&&!!parent.portalClose}catch(e){return false}})(),D=IN?parent.document:document,E=D.documentElement;
 $('st').innerHTML=steps.map((x,i)=>`<figure><img alt="" ${i>1?'loading="lazy"':''}><figcaption><b>${i+1}</b><span><strong>${x.t}</strong><small>${x.d}</small></span></figcaption></figure>`).join('');$('st').querySelectorAll('img').forEach((im,i)=>{im.src=steps[i].img});if(!steps.length)$('st').hidden=$('how').hidden=true;
-const canFs=!!(E.requestFullscreen&&D.fullscreenEnabled!==false),isFs=()=>D.fullscreenElement===E;let started=false,wasFs=false,held=false;if(!canFs)$('f').hidden=true;
+const canFs=!!(E.requestFullscreen&&D.fullscreenEnabled!==false),isFs=()=>D.fullscreenElement===E;let started=false,wasFs=false,held=false,left=false;if(!canFs)$('f').hidden=true;
 // 進／出全螢幕；回傳做完之後是不是在全螢幕。失敗不擋遊戲（iPhone 的 Safari 沒有全螢幕）
 async function fs(on){if(!canFs)return false;try{if(on&&!isFs())await E.requestFullscreen({navigationUI:'hide'});else if(!on&&D.fullscreenElement)await D.exitFullscreen()}catch(e){}if(on&&isFs())try{await screen.orientation.lock('landscape')}catch(e){}return isFs()}
-const sync=()=>{$('f').querySelector('span').textContent=isFs()?'離開全螢幕':'全螢幕';$('f2').hidden=!canFs||isFs()||!started};
-D.addEventListener('fullscreenchange',()=>{if(D.fullscreenElement&&D.fullscreenElement!==E){D.exitFullscreen().catch(()=>{});return}
+const sync=()=>{$('f').querySelector('span').textContent=isFs()?'離開全螢幕':'全螢幕'};
+const fsc=()=>{if(D.fullscreenElement&&D.fullscreenElement!==E){D.exitFullscreen().catch(()=>{});return}
   // 用系統返回鍵退出全螢幕時，直接把選單叫出來，玩家看得到主頁、全螢幕、繼續
-  if(wasFs&&!isFs()){try{screen.orientation.unlock()}catch(e){}if(started&&s.hidden)menu(true)}wasFs=isFs();sync()});
+  if(wasFs&&!isFs()){try{screen.orientation.unlock()}catch(e){}if(started&&s.hidden)menu(true)}wasFs=isFs();sync()};D.addEventListener('fullscreenchange',fsc);wasFs=isFs();
+// 預設就是全螢幕：掉出去之後，點遊戲任何一下就回到全螢幕（除非自己按了「離開全螢幕」）
+const again=()=>{if(started&&!left&&!isFs())fs(true).then(sync)};
 // 選單、怎麼玩、直拿手機時讓遊戲停下來：對遊戲假裝分頁被切到背景（十款本來就會在背景暫停），另外送一則訊息給想自己處理的款
 const tall=matchMedia('(orientation:portrait) and (pointer:coarse)');
 function hold(){const over=m.classList.contains('on')||(started&&!s.hidden),on=started&&(over||tall.matches);if(on===held)return;held=on;try{const d=g.contentDocument,w=g.contentWindow;
   if(on){Object.defineProperty(d,'hidden',{configurable:true,get:()=>true});Object.defineProperty(d,'visibilityState',{configurable:true,get:()=>'hidden'})}else{delete d.hidden;delete d.visibilityState}
   d.dispatchEvent(new Event('visibilitychange'));w.dispatchEvent(new Event(on?'blur':'focus'));w.postMessage({type:'portal-pause',paused:on},location.origin)}catch(e){}}
 tall.addEventListener('change',hold);
-const menu=v=>{m.classList.toggle('on',v);hold()},back=()=>{s.hidden=true;menu(false);try{g.contentWindow.focus()}catch(e){}};
-$('go').onclick=()=>{if(!started){started=true;fs(true).then(sync)}$('go').querySelector('span').textContent='繼續';back();sync()};
+const menu=v=>{m.classList.toggle('on',v);hold()},back=()=>{s.hidden=true;menu(false);again();try{g.contentWindow.focus()}catch(e){}};
+const start=()=>{started=true;$('go').querySelector('span').textContent='繼續';back();sync()};s.onclick=e=>{if(!e.target.closest('a'))start()};
 $('h').onclick=()=>menu(true);$('x').onclick=back;m.onclick=e=>{if(e.target===m)back()};
-$('how').onclick=()=>{s.hidden=false;menu(false)};$('f').onclick=async()=>{const want=!isFs(),ok=await fs(want);sync();if(ok===want)back()};$('f2').onclick=()=>fs(true).then(sync);
-g.addEventListener('load',()=>{held=false;hold();if(started&&s.hidden&&!m.classList.contains('on'))try{g.contentWindow.focus()}catch(e){}});
+$('how').onclick=()=>{s.hidden=false;menu(false)};$('f').onclick=async()=>{const want=!isFs();left=!want;const ok=await fs(want);sync();if(ok===want)back()};
+const home=()=>{if(IN)parent.portalClose();else location.replace('../../index.html')};addEventListener('message',e=>{if(e.source===g.contentWindow&&e.data&&e.data.type==='portal-home')home()});
+g.addEventListener('load',()=>{held=false;hold();try{g.contentDocument.addEventListener('pointerup',again,true);g.contentDocument.addEventListener('keydown',again,true)}catch(e){}if(started&&s.hidden&&!m.classList.contains('on'))try{g.contentWindow.focus()}catch(e){}});
 // 回主頁不留在瀏覽紀錄裡（按返回不會又掉回遊戲）；瀏覽器把這頁從快取叫回來時先停在選單
-D.querySelectorAll('a[href="../../index.html"]').forEach(a=>a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();if(started)menu(true);location.replace(a.href)}));
-addEventListener('pageshow',e=>{if(e.persisted&&started&&s.hidden)menu(true)});addEventListener('pagehide',()=>{try{screen.orientation.unlock()}catch(e){}});</script></body></html>
+document.querySelectorAll('a[href="../../index.html"]').forEach(a=>a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();if(started)menu(true);home()}));if(IN)start();
+addEventListener('pageshow',e=>{if(e.persisted&&started&&s.hidden)menu(true)});addEventListener('pagehide',()=>{D.removeEventListener('fullscreenchange',fsc);try{screen.orientation.unlock()}catch(e){}});</script></body></html>

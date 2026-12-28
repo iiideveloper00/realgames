@@ -21,9 +21,9 @@ def head(title, css, desc="", img="g/ant-empire/cover.jpg", url=""):
     root = css.replace("assets/site.css", "")
     return (f'<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d1114"><title>{e(title)}</title><meta name="description" content="{e(desc)}">'
             f'<meta property="og:type" content="website"><meta property="og:locale" content="zh_TW"><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:image" content="{SITE}/{img}"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="720"><meta property="og:url" content="{SITE}/{url}">'
-            f'<link rel="manifest" href="{root}site.webmanifest"><link rel="icon" href="{root}icon.png"><link rel="apple-touch-icon" href="{root}icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="{css}"></head><body>')
+            f'<link rel="manifest" href="{root}site.webmanifest"><link rel="icon" href="{root}icon.png"><link rel="apple-touch-icon" href="{root}icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="{css}"><script src="{root}assets/go.js" defer></script></head><body>')
 if OUT.exists(): shutil.rmtree(OUT)
-(OUT / "assets").mkdir(parents=True); shutil.copy(P / "src/site.css", OUT / "assets/site.css")
+(OUT / "assets").mkdir(parents=True); shutil.copy(P / "src/site.css", OUT / "assets/site.css"); shutil.copy(P / "src/go.js", OUT / "assets/go.js")
 games = []
 HOLD = {"deep-sea": {"順流滑行"}, "fire-rescue": {"把車拖出來"}, "mountain-rail": {"噴雪堆雪人"}}
 # --hold2 a,b＝這幾款線上版還沒有第二個新關卡：教那一關的步驟先拿掉
@@ -72,7 +72,7 @@ cards = "".join(f'''<article class="card"><img src="g/{g["slug"]}/cover.jpg" alt
 <div class="top"><div class="glow"></div><div class="wrap"><h1>擬真十部曲</h1><p>十個真實世界，手機上就能走進去。點一款看介紹，或直接開始玩。</p></div></div>
 <main class="wrap grid">{cards}</main><footer><div class="wrap">全部原創 · 沒有廣告、付費與抽卡 · 進度存在自己的裝置</div></footer></body></html>''', encoding="utf-8")
 shutil.copy(OUT / "play/deep-sea/icon.png", OUT / "icon.png") if (OUT / "play/deep-sea/icon.png").exists() else None
-(OUT / "site.webmanifest").write_text(json.dumps(dict(name="擬真十部曲", short_name="擬真十部曲", lang="zh-Hant", start_url="./index.html", scope="./", display="standalone", orientation="any", background_color="#0d1114", theme_color="#0d1114", icons=[dict(src="icon.png", sizes="192x192", type="image/png")]), ensure_ascii=False), encoding="utf-8")
+(OUT / "site.webmanifest").write_text(json.dumps(dict(name="擬真十部曲", short_name="擬真十部曲", lang="zh-Hant", start_url="./index.html", scope="./", display="fullscreen", orientation="any", background_color="#0d1114", theme_color="#0d1114", icons=[dict(src="icon.png", sizes="192x192", type="image/png")]), ensure_ascii=False), encoding="utf-8")
 (OUT / "vercel.json").write_text(json.dumps(dict(headers=[dict(source="/play/:slug/assets/:file(.*-[A-Za-z0-9_-]{8}\\.(?:js|css|wasm))", headers=[dict(key="Cache-Control", value="public, max-age=31536000, immutable")])]), indent=1), encoding="utf-8")
 print(f"輸出 {OUT}：{len(games)} 款，{sum(f.stat().st_size for f in OUT.rglob('*') if f.is_file()) / 1048576:.0f} MB")
 if miss: print("還沒有教學素材（頁面先不放教學）：", *[m.split(":")[0] for m in miss]); sys.exit(2 if any("沒有 dist" in m for m in miss) else 0)

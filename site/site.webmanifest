@@ -1,1 +1,1 @@
-{"name": "擬真十部曲", "short_name": "擬真十部曲", "lang": "zh-Hant", "start_url": "./index.html", "scope": "./", "display": "standalone", "orientation": "any", "background_color": "#0d1114", "theme_color": "#0d1114", "icons": [{"src": "icon.png", "sizes": "192x192", "type": "image/png"}]}
+{"name": "擬真十部曲", "short_name": "擬真十部曲", "lang": "zh-Hant", "start_url": "./index.html", "scope": "./", "display": "fullscreen", "orientation": "any", "background_color": "#0d1114", "theme_color": "#0d1114", "icons": [{"src": "icon.png", "sizes": "192x192", "type": "image/png"}]}
