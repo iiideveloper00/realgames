@@ -98,10 +98,14 @@ export class Terrain {
     if (p.y < -900) return; const c = this.u.uCen.value as THREE.Vector2[], fx = Math.sin(p.w), fz = -Math.cos(p.w), H = this.H
     for (let t = -1.5; t < 17.6; t += 2.5) for (let b = -2.5; b < 3; b += 5) { const x = p.x + fx * t - fz * b, z = p.z + fz * t + fx * b; for (let l = 0; l < LV; l++) { const i = (x - c[l].x) / SP[l], j = (z - c[l].y) / SP[l], m = Math.max(Math.abs(i), Math.abs(j)); if (m > N / 2 + 2) continue; if (l && m < N / 4 - 4) break; if (!l && m < NEAR + 1) this.coreCut = true; if (!l && m < NEAR - 2) break; for (let q = 0; q < 4; q++) H[Math.floor((Math.atan2(i + (q & 1 ? 1.1 : -1.1), -(j + (q & 2 ? 1.1 : -1.1))) / (Math.PI * 2) + 1) * SEC) % SEC] = 1 } }
   }
+  private sector = -1
   update(cam: THREE.PerspectiveCamera) {
     const c = this.u.uCen.value as THREE.Vector2[], p = cam.position; for (let l = 0; l < LV; l++) { const s = SP[l] * 2; c[l].set(Math.round(p.x / s) * s, Math.round(p.z / s) * s) }
-    { const a = this.u.uP0.value as THREE.Vector4, b = this.u.uP1.value as THREE.Vector4, S = this.seen; if (S[0] !== c[0].x || S[1] !== c[0].y || S[2] !== a.x || S[3] !== a.z || S[4] !== b.x || S[5] !== b.z) { S[0] = c[0].x; S[1] = c[0].y; S[2] = a.x; S[3] = a.z; S[4] = b.x; S[5] = b.z; this.H.fill(0); this.coreCut = false; this.hole(a); this.hole(b); this.core.material = this.coreCut ? this.cutM : this.plain } }
+    { const a = this.u.uP0.value as THREE.Vector4, b = this.u.uP1.value as THREE.Vector4, S = this.seen; if (S[0] !== c[0].x || S[1] !== c[0].y || S[2] !== a.x || S[3] !== a.z || S[4] !== b.x || S[5] !== b.z) { S[0] = c[0].x; S[1] = c[0].y; S[2] = a.x; S[3] = a.z; S[4] = b.x; S[5] = b.z; this.sector = -1; this.H.fill(0); this.coreCut = false; this.hole(a); this.hole(b); this.core.material = this.coreCut ? this.cutM : this.plain } }
     view(cam, SPAN); const g = this.mesh.geometry; let k = 0, n = SEC; if (SPAN.w <= 170) { /* 每圈的中心最多偏鏡頭 2.5 度 */ const d = SEC / 360, a = Math.floor((SPAN.a - SPAN.w - 4 + 720) * d), b = Math.floor((SPAN.a + SPAN.w + 4 + 720) * d); n = Math.min(SEC, b - a + 1); k = a % SEC }
+    const key = (k * (SEC + 1) + n) * 2 + +this.both
+    if (key === this.sector) return
+    this.sector = key
     /* 相鄰、同材質的扇區併成一次畫 */ const R = g.groups; let q = 0; for (let i = 0; i < n; i++) { const w = this.H[(k + i) % SEC] || this.both && !i ? 1 : 0; if (i && R[q - 1].materialIndex === w) { R[q - 1].count = this.at[k + i + 1] - R[q - 1].start; continue } const o = this.runs[q]; o.start = this.at[k + i]; o.count = this.at[k + i + 1] - o.start; o.materialIndex = w; R[q++] = o } R.length = q
   }
 }

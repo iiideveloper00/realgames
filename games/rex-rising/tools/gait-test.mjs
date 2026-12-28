@@ -201,6 +201,27 @@ for (const [kind,k] of Object.entries(K)) {
     assert.ok(turnCount>50 && turnSlip/turnCount<.008 && turnPeak/hz<.014,'turn contact drift')
     if(kind!=='juv')assert.ok(turnPeak<.0001,'adult/baby planted sole peak speed')
   }
+  if((kind==='rex'||kind==='juv')&&mode==='slow'){
+    r.ground=()=>0
+    let peak=0,frames=0
+    for(const dir of [-1,1]){
+      r.place(0,0,dir===1?Math.PI:0)
+      for(const l of r.legs)l.contact=null
+      for(let i=0;i<5*hz;i++){
+        const t=i/hz,u=Math.min(1,Math.max(0,(t-2)/1.6))
+        r.braceRoll=dir*.18*Math.sin(Math.PI*Math.min(1,t/2))
+        r.pose.crouch=.22;r.pose.lower=.33;r.z=-1.35*u*u*(3-2*u)
+        r.update(1/hz);skin()
+        for(const l of r.legs){
+          const pad=padOf(l)
+          if(l.down&&l.contact){peak=Math.max(peak,pad.distanceTo(l.contact)*hz/H);frames++}
+          l.contact=l.down?pad:null
+        }
+      }
+    }
+    console.log('brace peak',kind,S,hz,peak.toFixed(6))
+    assert.ok(frames>hz && peak<.001,'planted foot in clash')
+  }
   cases++
   }
 }

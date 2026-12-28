@@ -1,6 +1,7 @@
 const s = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const f = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="currentColor">${p}</svg>`;
 export const IC = {
+  ball: s('<path d="M23 2 13 15M19 2h10M3 10l4 3M2 19h3M4 28l4-2"/><circle cx="14" cy="21" r="7.5" fill="currentColor"/><path d="M23 14h7v15h-7m1-8h6"/>'),
   help: s('<path d="M11 11.500a5 5 0 1 1 7.400 4.400c-1.700 1-2.400 1.900-2.400 3.900"/><circle cx="16" cy="25" r="1.300" fill="currentColor"/>'),
   ship: s('<path d="M2 20h28l-4 7H7zM8 20v-6h6v6M14 20v-6h6v6M11 14V9h6v5M24 20V8h4v12"/>'), light: f('<path d="M12 11h8l2 18H10zM11 5h10v5H11zM14 1h4l2 3h-8zM1 4l8 2v2l-8 2zM31 4l-8 2v2l8 2z"/>'), pier: f('<path d="M1 6h30v4H1zM12 11h8v15h-8zM8 27h16v3H8z"/>'),
   hook: s('<path d="M16 2v9M16 11v6a6 6 0 1 1-6 6"/>'), dredger: f('<path d="M2 21h28l-3 7H5zM5 13h8v7H5zM14 19 25 4l2 1.300L18 20zM25.300 5h1.300v5h-1.300zM22 10l4-1 4 1-1.500 6h-5z"/>'), roller: f('<path d="M7 9h9l2 5h7l1 4H7zM6 3h12v2H6zM7 5h1.500v4H7zM15 5h1.500v4H15z"/><circle cx="8" cy="23" r="6"/><circle cx="24" cy="23" r="6"/>'),

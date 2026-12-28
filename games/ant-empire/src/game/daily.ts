@@ -6,14 +6,15 @@ import { K } from '../world/kitchen'
 import { SKIES, type SkyId } from '../world/skies'
 import { I, pic, dots } from '../ui/icons'
 import { B, pads } from '../world/pot'
-import { beetleStep, spiderStep, bridgeSteps, raftStep, ladyStep, milk, haul, at, nest, mmss, safe, fast, type Mission, type Step, type Show } from './missions'
+import { floodMission, beetleStep, spiderStep, bridgeSteps, raftStep, ladyStep, milk, haul, at, nest, mmss, safe, fast, type Mission, type Step, type Show } from './missions'
 import { FOOD, type FoodKind } from './foodgeo'
 import type { Game } from './game'
 
-export type GoalId = 'harvest' | 'heavy' | 'defend' | 'spider' | 'beetle' | 'rescue' | 'honey' | 'lady' | 'petal'
+export type GoalId = 'harvest' | 'heavy' | 'defend' | 'spider' | 'beetle' | 'rescue' | 'honey' | 'lady' | 'petal' | 'flood'
 export interface Day { old?: boolean; key: string; map: MapId; sky: SkyId; goal: GoalId; cond: CondId; seed: number }
 export const GOALS: Record<GoalId, { name: string; pic: string; lower: boolean }> = {
   harvest: { name: '限時搶收', pic: 'cookie', lower: false }, heavy: { name: '大搬運', pic: 'cheese', lower: true }, defend: { name: '守住蟻巢', pic: 'rival', lower: true }, spider: { name: '獵跳蛛', pic: 'spider', lower: true }, beetle: { name: '獵步行蟲', pic: 'beetle', lower: true }, rescue: { name: '搶救蟻繭', pic: 'cocoon', lower: true },
+  flood: { name:'雨夜排洪', pic:'cocoon', lower:true },
   honey: { name: '採蜜日', pic: 'aphid', lower: true }, lady: { name: '保衛牧場', pic: 'lady', lower: true }, petal: { name: '花瓣渡河', pic: 'petal', lower: true },
 }
 /** 當天的特別狀況：一個圖示加一個數字 */
@@ -29,11 +30,14 @@ const YS: SkyId[] = ['clear', 'dusk', 'mist', 'cloudy', 'rain', 'windy', 'moon']
 /** 從這一天起多了陽台花盆的三種目標（之前的日子維持原樣，紀錄不會變） */
 const CUT = Math.round(Date.UTC(2026, 11, 28) / 864e5)
 /** 目標六天一輪、有花盆之後九天一輪（三天一組，組內洗牌，所以任何一週至少五種），天色連著兩天一定不同 */
-export function makeDay(key: string, old = false): Day {
+export function makeDay(key: string, old = false, priorGoal?: GoalId): Day {
   const n = Math.round(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10)) / 864e5), CUTS = old ? 1e9 : CUT /* 舊版玩過的那一天照舊版的輪替 */, six = Math.floor(n / 6), r = rng((Math.imul(n, 2654435761) ^ 0x51ab3) >>> 0), bag = (k: number) => { const q = rng((Math.imul(k, 40503) ^ 77123) >>> 0), mix = (l: GoalId[]) => { for (let i = 2; i > 0; i--) { const j = Math.floor(q() * (i + 1)); [l[i], l[j]] = [l[j], l[i]] } return l }; return [...(n >= CUTS ? mix(['honey', 'lady', 'petal']) : []), ...mix(['harvest', 'spider', 'defend']), ...mix(['heavy', 'beetle', 'rescue'])] }
   const goal = n >= CUTS ? bag(1e4 + Math.floor((n - CUT) / 9))[(n - CUT) % 9] : bag(six)[((n % 6) + 6) % 6], pot = goal === 'honey' || goal === 'lady' || goal === 'petal'
   const map: MapId = pot ? 'pot' : goal === 'spider' || goal === 'rescue' ? 'yard' : goal === 'beetle' ? (n % 2 ? 'kitchen' : 'yard') : r() < 0.5 ? 'kitchen' : 'yard', sky = goal === 'petal' ? 'brain' : pot ? BS[(n + six) % BS.length] : map === 'yard' ? YS[(n * 3 + six) % YS.length] : KS[(n + six) % KS.length]
   const pool: CondId[] = ['plain', 'lean', 'fade', 'brisk', 'rich']; if (goal === 'harvest' || goal === 'heavy') pool.push('bulky'); if (map === 'kitchen' && goal !== 'beetle') pool.push('sweep', 'sweep'); if (map === 'yard' && (goal === 'harvest' || goal === 'heavy')) pool.push('rivals', 'rivals'); if (goal === 'honey' || goal === 'lady') pool.push('drizzle', 'drizzle'); if (goal === 'heavy') pool.splice(pool.indexOf('lean'), 1)
+  // 隔一輪把花瓣日換成排洪。已領過獎的日期、舊版題目與進行中快照不重抽。
+  if (goal === 'petal' && (priorGoal === 'flood' || (!priorGoal && n >= CUT+9 && Math.floor((n-CUT)/9)%2)))
+    return { key, map, sky, goal:'flood', cond:'plain', seed:Math.floor(r()*1e9) }
   return { key, map, sky, ...(old ? { old: true } : {}), goal, cond: pool[Math.floor(r() * pool.length)], seed: Math.floor(r() * 1e9) }
 }
 export const dayTitle = (d: Day) => `${SKIES[d.sky].name}${d.map === 'pot' ? '' : d.map === 'yard' ? '的草地' : '的廚房'}・${GOALS[d.goal].name}`
@@ -48,6 +52,7 @@ export function encoreField(g: Game, d: Day) {
   for (const k of kinds) { const p = spot(r, 110, 220, 16, used, kit); g.food.add(k, p.x, p.z, 'big-' + k) } for (let i = 0; i < 12; i++) { const p = spot(r, 45, 200, 5, [], kit); g.food.add(r() < 0.45 ? 'seed' : 'crumb', p.x, p.z, 'bit') }
 }
 export function dayMission(d: Day): Mission {
+  if (d.goal === 'flood') return floodMission(false,true)
   const r = rng(d.seed), used: { x: number; z: number }[] = [], kit = d.map === 'kitchen', G = GOALS[d.goal], robot = (g: Game) => { if (d.cond === 'sweep') g.robot.start(38, 44, [0, 1, 2, 3]) }, base = { id: 'day-' + d.goal, name: G.name, pic: G.pic, map: d.map, sky: d.sky }
   const bigs: FoodKind[] = kit ? ['cheese', 'nut', 'sugar'] : ['leg', 'cookie', 'berry']; const left = (g: Game) => g.food.items.filter((i) => i.tag.startsWith('big') && !i.done), close = (g: Game) => left(g).sort((a, b) => a.c.distanceTo(g.player.b.c) - b.c.distanceTo(g.player.b.c))[0]
   if (d.goal === 'harvest') {

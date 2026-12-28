@@ -73,8 +73,8 @@ if (on('save')) {
   await tap('.title [data-a=go]'); await until(() => window.__game.stats().mode === 'play'); await sleep(1000)
   const beforePause = await pg.evaluate(() => window.__game.stats())
   await tap('.pause'); await hold('.menu [data-h=title]')
-  await pg.waitForFunction(() => JSON.parse(localStorage.getItem('ant-empire-save-v3'))?.snap?.clock > 0)
-  const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('ant-empire-save-v3')))
+  await pg.waitForFunction(() => JSON.parse(localStorage.getItem('ant-empire-save-v4'))?.snap?.clock > 0)
+  const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('ant-empire-save-v4')))
   ck('正常遊玩寫進新版存檔', saved.v===2 && saved.mission===3 && saved.snap.run.i===3 && saved.food===beforePause.food && saved.eggs===beforePause.eggs && saved.eggs===2)
   await bootPlayer()
   const lab = await pg.$eval('.title [data-a=go]', e=>e.textContent)
@@ -85,13 +85,13 @@ if (on('save')) {
   await pg.evaluate(() => {
     const g = window.__game.g, s = g.save
     Object.assign(s.snap,{run:{kind:'story',ch:0,i:0},step:3,clock:42,boss:null,foes:[],items:[{k:'dew',x:100,y:12,z:20,t:'dew',l:false,p:true}]})
-    localStorage.setItem('ant-empire-save-v3',JSON.stringify(s))
+    localStorage.setItem('ant-empire-save-v4',JSON.stringify(s))
   })
   await L.boot(); await tap('.title [data-a=go]'); await until(() => window.__game.g.mode==='play')
   b = await st()
   const it = await pg.evaluate(() => window.__game.g.food.items.map(i=>i.tag))
   ck('第四步快照保留蜜露與已送回的種子進度', b.step===3 && !it.includes('seed') && it.includes('dew'))
-  for (const bad of ['{壞掉', 'null', '{"v":2,"rooms":"x"}', '{"v":9}']) { await pg.evaluate((s) => { localStorage.setItem('ant-empire-save-v3', s) }, bad); await L.boot(); ck(`壞存檔 ${bad} 也能開`, (await st()).mode === 'title') }
+  for (const bad of ['{壞掉', 'null', '{"v":2,"rooms":"x"}', '{"v":9}']) { await pg.evaluate((s) => { localStorage.setItem('ant-empire-save-v4', s) }, bad); await L.boot(); ck(`壞存檔 ${bad} 也能開`, (await st()).mode === 'title') }
 }
 const fps = await pg.evaluate(() => new Promise((r) => { let n = 0; const t = performance.now(), f = () => { n++; performance.now() - t > 2500 ? r(n / 2.5) : requestAnimationFrame(f) }; f() })); b = await st(); console.log(`參考  ${fps.toFixed(0)} fps，${b.calls} 次繪製，${b.tris} 三角形，貼圖約 ${b.texMB} MB，畫質 ${b.quality}（桌機顯卡）；總下載 ${(net.bytes / 1048576).toFixed(1)} MB`)
 if (on('touch')) { await pg.emulate({ viewport: { width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, userAgent: 'x' }); await sleep(500); ck('直拿時提示轉橫', await pg.$eval('.rot', (e) => getComputedStyle(e).display !== 'none')) }

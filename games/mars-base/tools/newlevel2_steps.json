@@ -1,0 +1,27 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 420,
+  "do": [
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.jump('free');if(G.key()!=='mars-base.test')throw Error('未隔離存檔');const g=G.g;g.S.flags.surveyDone=1;const sp=g.S.sp;g.openSignal();window.turnSignal=(stage,...ids)=>{for(const id of ids){const b=document.querySelector('.veil .signal [data-dial=\"'+id+'\"]');if(!b?.classList.contains('guide'))throw Error('指針不符 '+id);b.click()}if(stage?g.S.flags.signal!==stage:!g.S.flags.signalDone||g.S.sp!==sp+3)throw Error('進度不符');return document.querySelector('.veil .signal strong').textContent};return window.turnSignal(1)})()"],
+    ["wait",650],
+    ["shot","進關教學"],
+    ["js","window.turnSignal(2,0,1,1,2,2,2)"],
+    ["wait",750],
+    ["js","window.turnSignal(2,0,0)"],
+    ["wait",550],
+    ["shot","遊玩中段"],
+    ["js","window.turnSignal(3,1,1,1)"],
+    ["wait",750],
+    ["js","window.turnSignal(3,2,1,0)"],
+    ["wait",550],
+    ["shot","快完成"],
+    ["js","window.turnSignal(0,0)"],
+    ["wait",650],
+    ["shot","結算"]
+  ]
+}

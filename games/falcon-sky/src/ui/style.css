@@ -275,3 +275,23 @@ svg { display: block; width: 100%; height: 100% }
   .fam .nx { min-height: 128px }
   .pz .bt.main.bare { width: 104px; height: 104px; margin-top: -52px; right: calc(var(--sr) + 12px) }
 }
+/* 海蝕門沿航道滑翔，右手區在地圖下方。金色雙箭頭亮起時撥動。 */
+#rollPad, #bypass, #hud.sea :is(#pad,#stick,#gauge,#stam,.act,#teach,#food,#danger) { display:none }
+#hud.sea #rollPad:not(.out) { display:block; position:absolute; pointer-events:auto; touch-action:none; left:52%; right:calc(var(--sr) + 8px); top:calc(var(--st) + 128px); bottom:calc(var(--sb) + 8px) }
+#rollPad .rail { position:absolute; right:5%; bottom:13%; width:min(90%, 190px); height:66px; border:2px solid #fff8; border-radius:38px; background:#0b233966; pointer-events:none }
+#rollPad .rail::before, #rollPad .rail::after { content:""; position:absolute; top:23px; width:16px; height:16px; border:solid currentColor; border-width:3px 3px 0 0 }
+#rollPad .rail::before { left:18px; transform:rotate(-135deg) }
+#rollPad .rail::after { right:18px; transform:rotate(45deg) }
+#rollPad .rail i { position:absolute; left:50%; top:50%; width:54px; height:9px; background:currentColor; border-radius:70% 70% 20% 20%; transform:translate(-50%,-50%); transition:transform .13s }
+#rollPad.lit .rail { color:var(--gold); background:#225353db; border-color:var(--gold); animation:edgeBeat .55s alternate infinite }
+#rollPad.precise .rail { background:var(--gold); color:#122e40; border-color:white }
+#rollPad.rolling .rail i { transform:translate(-50%,-50%) rotate(90deg) }
+#rollPad .finger { display:none; position:absolute; width:38px; height:46px; top:40px; left:calc(50% - 16px) }
+#rollPad.demo .finger { display:block; animation:edgeHand 1.5s infinite ease-in-out }
+@keyframes edgeBeat { to { transform:scale(1.045) } }
+@keyframes edgeHand { 0%,12% {transform:translateX(-44px);opacity:0} 20% {transform:translateX(-44px);opacity:1} 53%,75% {transform:translateX(44px);opacity:1} 90%,100% {transform:translateX(44px);opacity:0} }
+#hud.sea #bypass.on { display:block; position:absolute; left:calc(var(--sl) + 18px); bottom:calc(var(--sb) + 22px); min-width:76px; height:54px; border:1px solid #ffffff9c; border-radius:28px; background:#0b2339b8 }
+#hud.sea #obj { gap:4px }
+#hud.sea #obj q { width:5px; height:5px }
+#hud.sea #mark { transform-origin:center }
+#hud.sea #obj::after { content:"✦ " attr(data-hits); margin-left:6px; color:var(--gold); font-weight:700; white-space:nowrap }

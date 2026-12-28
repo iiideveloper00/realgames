@@ -28,6 +28,19 @@ export class Sound {
   setVol(m: number, s: number, v = this.vol.voice) { this.vol = { music: m, sfx: s, voice: v }; if (this.c) { this.mus.gain.value = m * .75; this.fx.gain.value = s; this.vg.gain.value = v } }
   get wants() { return this.want }
   pause(p: boolean) { this.want = !p; if (this.c) (p ? this.c.suspend() : this.c.resume()).catch(() => {}) /* 失敗了下次觸控會再試 */ }
+  /** 銅鐘一次敲擊，幾個非整數倍泛音各自衰減，沿用音效音量與暫停。 */
+  bell() {
+    const c = this.c
+    if (!c) return
+    for (const [hz,level,decay] of [[293,.33,3],[593,.18,2.4],[799,.11,1.6],[1244,.09,1.1],[1871,.05,.5]]) {
+      const o = c.createOscillator(), amp = c.createGain(), now = c.currentTime
+      o.frequency.value = hz
+      amp.gain.setValueAtTime(.001,now)
+      amp.gain.exponentialRampToValueAtTime(level,now+.009)
+      amp.gain.exponentialRampToValueAtTime(.0001,now+decay)
+      o.connect(amp); amp.connect(this.fx); o.start(now); o.stop(now+decay)
+    }
+  }
   private on = 0
   play(n: string, v = 1, rate = 1, pan = 0) { const c = this.c, b = this.buf[n]; if (!c || !b || (this.on > 11 && !BIG.has(n))) return /* 同時太多聲音會糊成一團 */; const s = c.createBufferSource(); this.on++; s.onended = () => { this.on-- }; s.buffer = b; s.playbackRate.value = rate; const g = c.createGain(); g.gain.value = v; const p = c.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); s.connect(g); g.connect(p); p.connect(this.fx); s.start(); return s }
   private delta = new THREE.Vector3(); private right = new THREE.Vector3()

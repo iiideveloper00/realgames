@@ -1,6 +1,6 @@
 import { Game, lap, type Quality } from './game/game'
 import { Missions, CP_NAMES, CP_SHORT, loadSave, putSave, save } from './game/missions'
-import { unsaved, sync, SAVE, restartStory, simulate, storageChanged, nextTrek } from './game/save'
+import { unsaved, sync, SAVE, restartStory, simulate, storageChanged, nextTrek, storyLimit } from './game/save'
 import { beat } from './core/net'
 import { Den } from './ui/den'
 import type { Op } from './game/coach'
@@ -83,14 +83,15 @@ async function full(f: () => void) {
 }
 const fail = m.onFail = () => { home(); oops('載入失敗') }
 hunts.onDone = reason => { home(); if (reason) oops(reason) }
-m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = hunt; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, Math.max(save.reunion ? 15 : save.far ? 14 : 10, save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = CP_SHORT[i] ?? n; const here = i === (nextTrek() ?? save.cp); if (here) { b.setAttribute('aria-current', 'step'); b.textContent = '▶ ' + b.textContent } b.setAttribute('aria-label', here ? n + '，目前位置' : n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
+m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = hunt; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, Math.max(storyLimit(), save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = (CP_SHORT[i] ?? n) + (i >= 16 ? '★'.repeat(save.tut?.['crown:' + i] ?? 0) : ''); const here = i === (nextTrek() ?? save.cp); if (here) { b.setAttribute('aria-current', 'step'); b.textContent = '▶ ' + b.textContent } b.setAttribute('aria-label', here ? n + '，目前位置' : n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
 function pause(on: boolean) { if (!started || g.paused === on || portalPaused && !on) return; unhold(); g.paused = on; menu.classList.toggle('on', on); g.coach.flash(null); audio.setPaused(on); g.input.reset(); if (on) { (document.querySelector('#vm') as HTMLInputElement).value = String(audio.vol.music); (document.querySelector('#vs') as HTMLInputElement).value = String(audio.vol.sfx); (document.querySelector('#vv') as HTMLInputElement).value = String(audio.vol.voice) } else { last = performance.now(); g.hud.peek() } }
 function openMap(on: boolean) { if (on) { if (!started || g.paused || !g.playing) return; g.paused = true; g.coach.learn('map'); g.coach.hand.hide(); audio.setPaused(true); g.input.reset(); audio.play('tap', { vol: 0.5 }); map.show() } else if (map.open) { map.hide(); g.paused = false; audio.setPaused(false); g.input.reset(); last = performance.now(); g.hud.peek() } }
 /** 首頁最該按的那一顆：第一次玩會有手指點著它 */
 g.coach.home = () => started || g.paused || story.classList.contains('on') || document.body.classList.contains('busy') ? null : den.open ? (den.view === 'home' && den.first && document.querySelector<HTMLElement>(`#den [data-d="${den.first}"]`)) || document.querySelector<HTMLElement>('#den .big') : startButton
 /** 暫停頁的「？」：停在原地，把這個年紀會用的操作一個一個在真正的位置上示範；點一下換下一個、叉叉或返回鍵收掉，放完回到暫停頁。學過的紀錄留著，回去玩時把現在該做的那一招再示範一次 */
 const demo = document.createElement('div'); demo.id = 'demo'; demo.innerHTML = `<p></p><button aria-label="關閉">${ICON.close}</button>`; document.body.append(demo); let di = -1, dt_ = 0, wasCine = false, L: Op[] = []
-const lesson = () => { clearTimeout(dt_); if (++di >= L.length || !started) return undemo(); demo.firstElementChild!.innerHTML = L.map((_, i) => `<i class="${i === di ? 'on' : ''}"></i>`).join(''); g.hud.joy(null); if (L[di] === 'look') { const [x, y] = g.hud.base; g.hud.joy({ x, y, dx: 0, dy: -0.85 }) } g.coach.demo(L[di]); dt_ = window.setTimeout(lesson, 6000) }
+const drawLesson = () => { g.hud.joy(null); if (L[di] === 'look') { const [x, y] = g.hud.base; g.hud.joy({ x, y, dx: 0, dy: -0.85 }) } g.coach.demo(L[di]); }
+const lesson = () => { clearTimeout(dt_); if (++di >= L.length || !started) return undemo(); demo.firstElementChild!.innerHTML = L.map((_, i) => `<i class="${i === di ? 'on' : ''}"></i>`).join(''); drawLesson(); dt_ = window.setTimeout(lesson, 6000) }
 const undemo = () => { if (di < 0) return; clearTimeout(dt_); di = -1; document.body.classList.remove('demo'); g.hud.joy(null); g.hud.cine(wasCine); g.coach.reset(false); if (started && g.paused) menu.classList.add('on') }
 /** 切出去或外層暫停時，示範停在這一頁 */ const doze = (on: boolean) => { if (di < 0) return; clearTimeout(dt_); if (!on) dt_ = window.setTimeout(lesson, 6000) }
 const replay = () => { unhold(); L = g.coach.lessons(); g.coach.urge(5, true); wasCine = g.hud.inCine; g.hud.cine(false); menu.classList.remove('on'); document.body.classList.add('demo'); di = -1; lesson() }; demo.addEventListener('click', (e) => { audio.play('tap', { vol: 0.5 }); if ((e.target as HTMLElement).closest('button')) undemo(); else lesson() })
@@ -117,11 +118,22 @@ menu.addEventListener('pointerdown', (e) => { const b = (e.target as HTMLElement
 /* 首頁的從頭開始會清掉故事進度，一樣要按住 */ $('#again').addEventListener('pointerdown', (e) => press($('#again'), e, () => { if (started || document.hidden || portalPaused) return; void restartStory(() => !started && !portalPaused && !document.hidden && !den.open && !$('#again').hidden).then(ok => { if (ok) begin(0); else if (!started && !portalPaused) home() }) })); for (const k of ['pointermove', 'pointerup', 'pointercancel'] as const) addEventListener(k, drop, { passive: true }); menu.addEventListener('contextmenu', (e) => e.preventDefault())
 menu.addEventListener('click', (e) => { if (e.target === menu) return pause(false); const b = (e.target as HTMLElement).closest('button'); if (!b) return; const a = b.dataset.a; if (a === 'resume') pause(false); if (a === 'help') { audio.play('tap', { vol: 0.5 }); replay() } /* 長按只由 press 完成，放開後的 click 不再重做。 */ })
 for (const [id, k] of [['#vm', 'music'], ['#vs', 'sfx'], ['#vv', 'voice']] as const) $(id).addEventListener('input', (e) => { const v = Number((e.target as HTMLInputElement).value); audio.vol[k] = v; audio.levels(); if (k === 'music') save.vm = v; else if (k === 'sfx') save.vs = v; else save.vv = v; putSave() })
-addEventListener('pointerdown', () => audio.unlock(), { passive: true }); let last = performance.now(), lost = false, turned = false; const turn = () => { const up = innerWidth <= 700 && innerHeight > innerWidth; /* 開著地圖轉直：先收掉地圖和它的倒數 */ if (up && map.open) { map.hide(); g.paused = false } if (started && up && !g.paused) { turned = true; g.paused = true; audio.setPaused(true); g.input.reset() } else if (!up && turned) { turned = false; g.paused = false; audio.setPaused(false); last = performance.now() } }; addEventListener('resize', () => { if (ready) g.resize(); turn() }); 
-/** 離開畫面（切出去、來電、分割視窗失去焦點）：開著地圖就先收掉它和它的倒數，停在暫停頁 */ const away = () => { unhold(); doze(true); if (map.open) { map.hide(); g.paused = false } if (started) pause(true); audio.setPaused(true); g.input.reset() }, back = () => { if (portalPaused) return; doze(false); last = performance.now(); if (!document.hidden && !g.paused && !lost) audio.setPaused(false) }
+addEventListener('pointerdown', () => audio.unlock(), { passive: true }); let last = performance.now(), lost = false, turned = false; const turn = () => {
+  const up = innerWidth <= 700 && innerHeight > innerWidth
+  if (up && map.open) { map.hide(); g.paused = false }
+  if (started && up && (!g.paused || held)) {
+    unhold(); turned = true; g.paused = true; audio.setPaused(true); g.input.reset()
+  } else if (!up && turned) {
+    turned = false
+    if (portalPaused || document.hidden) { held = true; return }
+    held = g.paused = false; audio.setPaused(lost); last = performance.now()
+  }
+}
+addEventListener('resize', () => { if (ready) g.resize(); turn(); if (di >= 0) drawLesson() })
+/** 離開畫面（切出去、來電、分割視窗失去焦點）：開著地圖就先收掉它和它的倒數，停在暫停頁 */ const away = () => { unhold(); doze(true); if (map.open) { map.hide(); g.paused = false } if (started) pause(true); audio.setPaused(true); g.input.reset() }, back = () => { if (portalPaused) return; if (held) portal(false); doze(false); last = performance.now(); if (!document.hidden && !g.paused && !lost) audio.setPaused(false) }
 /** 入口網站的選單、重看怎麼玩、直拿手機：外層假裝切到背景並送訊息。停住但不跳自己的暫停選單，回來直接接著玩；玩家自己按的暫停不幫忙恢復 */
 let held = false, portalPaused = false; const faked = () => FRAME && Object.prototype.hasOwnProperty.call(document, 'hidden')
-const portal = (on: boolean) => { portalPaused = on; unhold(); doze(on); if (on) { if (map.open) { map.hide(); g.paused = false } if (g.paused) return; held = g.paused = true; g.coach.flash(null); audio.setPaused(true); g.input.reset() } else if (held) { held = g.paused = false; if (!lost) audio.setPaused(false); g.input.reset(); last = performance.now() } }
+const portal = (on: boolean) => { portalPaused = on; unhold(); doze(on); if (on) { if (map.open) { map.hide(); g.paused = false } if (g.paused) return; held = g.paused = true; g.coach.flash(null); audio.setPaused(true); g.input.reset() } else if (held && !turned && !document.hidden) { held = g.paused = false; if (!lost) audio.setPaused(false); g.input.reset(); last = performance.now() } }
 /* 另一個分頁也開著這一款：停在首頁的這一頁跟上那邊的進度 */ addEventListener('storage', (e) => { storageChanged(e); if ((e.key === SAVE || e.key === null || e.key === SAVE + '-b' || e.key === SAVE + '-daily') && ready && !started) { unhold(); if (sync()) { den.home(); label() } } })
 addEventListener('message', (e) => { if (FRAME && e.origin === location.origin && e.source === parent && e.data?.type === 'portal-pause') portal(!!e.data.paused) })
 document.addEventListener('visibilitychange', () => document.hidden ? faked() ? portal(true) : away() : back()); CapApp.addListener('pause', away).catch(() => {}); CapApp.addListener('resume', back).catch(() => {})
@@ -157,6 +169,12 @@ requestAnimationFrame(frame)
 ;(window as any).__game = { cps: CP_NAMES.length, get g() { simulate(); return g }, get m() { simulate(); return m }, get audio() { simulate(); return audio }, get save() { simulate(); return save }, get den() { simulate(); return den }, get hunts() { simulate(); return hunts }, get map() { simulate(); return map },
   get pace() { const { lv, half, eco, off, target, res } = pace; return Object.freeze({ lv, half, eco, off, target, res }) },
   openMap(on: boolean) { simulate(); openMap(on) }, daily, today() { simulate(); return today() }, free, get AREAS() { simulate(); return AREAS },
+  crown(scene: 'prey' | 'herd' | 'leader' | 'ridge' = 'prey') {
+    simulate()
+    const cp = scene === 'prey' ? 16 : 17
+    ;(save.crown ??= {})[cp] = { step: scene === 'ridge' ? 13 : scene === 'leader' ? 5 : 0, clean: 0, skips: 0 }
+    this.jump(cp)
+  },
   hunt(s: Spec, seg = 0) { simulate(); trip++; document.body.classList.remove('want'); started = true; den.leave(true); title.classList.add('off'); g.input.reset(); void full(() => void hunts.start(s, seg)) }, get ready() { return ready }, jump(cp: number) { simulate(); trip++; document.body.classList.remove('want'); started = true; hunts.stop(); den.leave(); title.classList.add('off'); g.input.reset(); void full(() => void m.run(cp)) }, step(s: number, dt = 1 / 30) { simulate(); for (let t = 0; t < s; t += dt) g.update(dt); g.render() }, async run(s: number, dt = 1 / 30, f?: () => void) { simulate(); for (let t = 0; t < s; t += dt) { f?.(); g.update(dt); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() } g.render() }, set(k: Record<string, any>) { simulate(); Object.assign(g, k) }, pause(on: boolean) { simulate(); pause(on) }, home() { simulate(); home() }, begin(cp: number) { simulate(); begin(cp) }, onBack() { simulate(); onBack() },
   /** 三角形明細（除錯） */
   tris() { const o: [string, number][] = []; g.scene.traverseVisible((x: any) => { if (!x.isMesh) return; const t = (x.geometry.index ? x.geometry.index.count : x.geometry.attributes.position.count) / 3 * (x.isInstancedMesh ? x.count : x.geometry.instanceCount ?? 1); if (t > 1500) o.push([`${x.name || x.parent?.name || x.type}${x.castShadow ? '*' : ''} n${x.isInstancedMesh ? x.count : x.geometry.instanceCount ?? 1}`, Math.round(t)]) }); return o.sort((a, b) => b[1] - a[1]).slice(0, 22).map((v) => v.join(':')).join(' | ') },

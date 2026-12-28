@@ -69,25 +69,33 @@ export class Astronaut {
   init(p: Vector3, yaw: number) {
     this.pos.copyFrom(p); this.yaw = yaw; this.ctl = new PhysicsCharacterController(p.add(new Vector3(0, .95, 0)), { capsuleHeight: 1.86, capsuleRadius: .34 }, this.s); this.ctl.maxSlopeCosine = Math.cos(50 * Math.PI / 180); this.ctl.characterMass = 170; this.ctl.maxAcceleration = 200; this.resetFeet()
   }
-  teleport(p: Vector3, yaw = this.yaw) { this.pos.copyFrom(p); this.yaw = yaw; this.vel.setAll(0); this.ctl.setPosition(p.add(new Vector3(0, .95, 0))); this.ctl.setVelocity(Vector3.Zero()); this.resetFeet() }
+  teleport(p: Vector3, yaw = this.yaw) { this.supportDue = 0; this.pos.copyFrom(p); this.yaw = yaw; this.vel.setAll(0); this.ctl.setPosition(p.add(new Vector3(0, .95, 0))); this.ctl.setVelocity(Vector3.Zero()); this.resetFeet() }
   private resetFeet() { this.feet.forEach((f, i) => { this.rest(i, f.plant); f.cur.copyFrom(f.plant); f.from.copyFrom(f.plant) }) }
   private rest(i: number, o: Vector3) { const s = i ? .14 : -.14, c = Math.cos(this.yaw), n = Math.sin(this.yaw), f = i ? .03 : -.03; o.set(this.pos.x + c * s + n * f, 0, this.pos.z - n * s + c * f); o.y = this.ground(o.x, o.z); return o }
   private ground(x: number, z: number) { const h = this.T.height(x, z); return this.grounded && this.pos.y > h + .08 ? this.pos.y : h }   // 站在斜坡道或屋頂時用腳下高度
   /** wish：想走的方向×速度(0..1)，相對世界；g = 3.71 */
   /** 物理一格切幾段：主角要準，隊友和居民一段就好 */ protected fine = true
+  private nextVelocity = new Vector3()
+  private supportDue = 0
   move(dt: number, wish: Vector3, run: boolean, jump: boolean, jumpK: number) {
     if (this.pose !== 'move') { this.vel.setAll(0); return }
     this.since += dt; const c = this.ctl, k = Math.min(1, Math.hypot(wish.x, wish.z)), max = (run ? 4.4 : 1.75) * (.35 + .65 * this.swing); this.jumpBuf = jump ? .18 : this.jumpBuf - dt
+    // 靜止且踩穩地面才少查支撐。薄冰、移動、跳躍及傳送後第一格都立即查。
+    if (this.fine && this.grounded && !this.T.cave && !k && this.jumpBuf<=0 && c.getVelocity().lengthSquared()<1e-8) {
+      this.supportDue -= dt
+      if (this.supportDue > .0001) { this.exert *= 1-dt*.25; return }
+      this.supportDue = 1/12
+    } else this.supportDue = 0
     const n = Math.max(1, Math.ceil(dt * (this.fine ? 45 : 18))), h = dt / n
     for (let i = 0; i < n; i++) {
       const sup = c.checkSupport(h, DOWN), on = sup.supportedState === CharacterSupportedState.SUPPORTED, v = c.getVelocity(); this.coyote = on ? .12 : this.coyote - h
       const tx = k > .05 ? wish.x / k * max * k : 0, tz = k > .05 ? wish.z / k * max * k : 0
       if (on && !(v.y > .8 && this.air > 0)) {
         // 低重力 → 抓地力小，起步與煞車都比地球慢
-        const a = (k > .05 ? 5.2 : 6.4) * h, dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz), q = d > a ? a / d : 1; const nv = new Vector3(v.x + dx * q, 0, v.z + dz * q), N = sup.averageSurfaceNormal; nv.y = N.y > .5 ? -(nv.x * N.x + nv.z * N.z) / N.y : 0; nv.addInPlace(sup.averageSurfaceVelocity)
+        const a = (k > .05 ? 5.2 : 6.4) * h, dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz), q = d > a ? a / d : 1; const nv = this.nextVelocity.set(v.x + dx * q, 0, v.z + dz * q), N = sup.averageSurfaceNormal; nv.y = N.y > .5 ? -(nv.x * N.x + nv.z * N.z) / N.y : 0; nv.addInPlace(sup.averageSurfaceVelocity)
         if (this.jumpBuf > 0) { const sp = Math.hypot(nv.x, nv.z); nv.y = Math.max(0, nv.y) + 3.05 * jumpK; if (sp > .5) { if (this.since < .24 && sp > 2.2) this.chain = Math.min(6, this.chain + 1); else this.chain = 0; const b = Math.min((1 + .22 * Math.min(1, sp / 4)) * (this.chain ? 1.07 : 1), Math.max(1, 7.4 / sp)); nv.x *= b; nv.z *= b; if (this.chain) this.chainCb?.(this.chain) } else this.chain = 0; this.jumpBuf = 0; this.leap.copyFrom(this.pos); this.top = this.pos.y; this.hopped = true; this.air = .001; this.cv = 1.2; this.stepCb?.(1.2) }
         c.setVelocity(nv)
-      } else { const nv = v.clone(); nv.y -= 3.71 * h; nv.x += clamp(tx - v.x, -1, 1) * 1.1 * h * k; nv.z += clamp(tz - v.z, -1, 1) * 1.1 * h * k; if (this.jets > 0 && jump && nv.y < 1.5) { nv.y += 6.2 * h; this.jets -= h } c.setVelocity(nv) }
+      } else { const nv = this.nextVelocity.copyFrom(v); nv.y -= 3.71 * h; nv.x += clamp(tx - v.x, -1, 1) * 1.1 * h * k; nv.z += clamp(tz - v.z, -1, 1) * 1.1 * h * k; if (this.jets > 0 && jump && nv.y < 1.5) { nv.y += 6.2 * h; this.jets -= h } c.setVelocity(nv) }
       c.integrate(h, sup, ZERO); const was = this.grounded; this.grounded = on && c.getVelocity().y < 1.2; if (this.grounded) { if (!was && this.air > .25) { this.since = 0; const iv = Math.min(5, -this.prevV.y); this.cv -= iv * 1.05; this.landCb?.(iv); this.dust.step(this.pos, Math.min(1.4, iv / 3)); this.feet.forEach((f, i) => { this.rest(i, f.plant); f.stance = true }) } this.air = 0 } else this.air += h; this.prevV.copyFrom(c.getVelocity())
     }
     this.vel.copyFrom(c.getVelocity()); const p = c.getPosition(); this.pos.set(p.x, p.y - .95, p.z); if (!this.grounded) this.top = Math.max(this.top, this.pos.y)
@@ -127,7 +135,7 @@ export class Astronaut {
     const S = .9 + .55 * sp, duty = .62 - .30 * lope; if (this.grounded) this.phase = (this.phase + sp / S * dt) % 1
     const moving = sp > .22 && this.grounded, H = V[0]
     let bob = moving ? (.028 * Math.cos(this.phase * 2 * TAU) * (1 - lope) + lope * (.085 * Math.sin((this.phase * 2 % 1) * Math.PI + (duty) * 2) )) * Math.min(1, sp / 1.5) : Math.sin(this.t * 1.5) * .004
-    const acc = V[1]; acc.copyFrom(this.vel).subtractInPlace(this.leanV); this.leanV.addInPlace(acc.scale(Math.min(1, dt * 5))); const al = clamp(Vector3.Dot(acc, fw) * .13, -.22, .28); this.lean += ((.05 + .19 * lope + al + .10 * (1 - lope) * Math.min(1, sp)) - this.lean) * Math.min(1, dt * 6)
+    const acc = V[1]; acc.copyFrom(this.vel).subtractInPlace(this.leanV); acc.scaleAndAddToRef(Math.min(1, dt * 5), this.leanV); const al = clamp(Vector3.Dot(acc, fw) * .13, -.22, .28); this.lean += ((.05 + .19 * lope + al + .10 * (1 - lope) * Math.min(1, sp)) - this.lean) * Math.min(1, dt * 6)
     const bx = this.bind, hipY = bx.thighL[1] - bx.footL[1], maxL = (this.L1 + this.L2) * .985
     // 腳
     this.feet.forEach((f, i) => {
@@ -179,7 +187,7 @@ export class Astronaut {
     if (this.seated) return
     for (const k of ['L', 'R'] as const) { const i = k === 'R' ? 1 : -1; q(`thigh${k}`, 0, -1.42, i * .06); q(`shin${k}`, 0, 1.12, 0); q(`foot${k}`, 0, .32, 0) } q('armR', -.55, -.72, .05); q('armL', .1, -.5, -.16); q('foreL', 0, -.95, 0); q('handL', 0, 0, 0)
   }
-  setVisible(v: boolean) { for (const m of this.meshes) m.isVisible = v }
+  setVisible(v: boolean) { for (const m of this.meshes) if (m.isVisible !== v) m.isVisible = v }
 }
 const inv = new Quaternion(), turn = new Quaternion(), DOWN = new Vector3(0, -1, 0), ZERO = Vector3.Zero(), V = Array.from({ length: 11 }, () => new Vector3()), Q = [new Quaternion(), new Quaternion(), new Quaternion()], tA = new Vector3(), tB = new Vector3(), tC = new Vector3(), F = new Vector3(), Rr = new Vector3()
 

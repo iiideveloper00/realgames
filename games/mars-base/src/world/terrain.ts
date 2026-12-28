@@ -32,6 +32,7 @@ async function undelta(buf: ArrayBuffer, n: number, lo: number, hi: number) {
 }
 export class Terrain {
   h!: Float32Array; far!: Float32Array; meta!: TMeta; mat!: MarsMat
+  flightMaps!: Record<'tReg'|'tRegN'|'tRock'|'tRockN'|'tIceT', Texture>
   private root: Node = { x: -4096, z: -4096, s: 8192 }; private idx!: Uint16Array; private budget = 0; nodes = 0
   constructor(private scene: Scene) {}
   async load() {
@@ -48,7 +49,8 @@ export class Terrain {
     this.idx = new Uint16Array(I)
     const s = this.scene, T = (f: string, l = false) => tex(s, f, 1, l), nr = T('terrain_n.webp', true), sp = T('terrain_s.webp', true)
     for (const t of [nr, sp]) { t.wrapU = t.wrapV = 0 }
-    this.mat = mat(s, 'terrain', { rough: .95, dust: 0, cut: false }); this.plug = new TerrainPlugin(this.mat, { tNrm: nr, tSpl: sp, tReg: T('regolith.webp'), tRegN: T('regolith_n.webp', true), tBed: T('bedrock.webp'), tBedN: T('bedrock_n.webp', true), tSand: T('sand.webp'), tSandN: T('sand_n.webp', true), tRock: T('rock.webp'), tRockN: T('rock_n.webp', true), tIceT: T('ice.webp') })
+    this.flightMaps = { tReg: T('regolith.webp'), tRegN: T('regolith_n.webp', true), tRock: T('rock.webp'), tRockN: T('rock_n.webp', true), tIceT: T('ice.webp') }
+    this.mat = mat(s, 'terrain', { rough: .95, dust: 0, cut: false }); this.plug = new TerrainPlugin(this.mat, { tNrm: nr, tSpl: sp, ...this.flightMaps, tBed: T('bedrock.webp'), tBedN: T('bedrock_n.webp', true), tSand: T('sand.webp'), tSandN: T('sand_n.webp', true) })
     this.mat.specularIntensity = .55; this.pool(); this.lands[0] = { h: this.h, far: this.far, meta: m, nrm: nr, spl: sp, pitY: this.pitY }
   }
   pitY = 0; cave: Cave | null = null; private plug!: TerrainPlugin; private lands: (Land | null)[] = [null, null]; /** 0 基地、1 大峽谷 */ land = 0; canyon!: CMeta

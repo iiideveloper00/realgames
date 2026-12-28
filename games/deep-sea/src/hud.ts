@@ -31,13 +31,13 @@ export class Hud {
   root = document.getElementById('ui')!; hud = el('div', 'hud off'); zone = el('div', 'zone'); stick = el('div', 'stick', '<i></i><svg viewBox="0 0 124 124"><path d="M54 17l8-8 8 8M54 107l8 8 8-8M17 54l-8 8 8 8M107 54l8 8-8 8"/></svg><u><svg viewBox="0 0 40 30"><path d="M3 27L20 4l17 23-17-8z"/></svg></u>'); lever = el('div', 'lever', `<div class="rail"></div><div class="mid"></div><div class="kn">${IC.bal}</div><u class="a"><svg viewBox="0 0 40 30"><path d="M3 27L20 4l17 23-17-8z"/></svg></u><u class="b"><svg viewBox="0 0 40 30"><path d="M3 27L20 4l17 23-17-8z"/></svg></u>`); btn = {} as Record<Act, HTMLButtonElement>; scr: HTMLElement | null = null
   private dep = el('div', 'depth', '<b>0</b><i>m</i><div class="lim"><span></span><em></em></div>'); private rings: Record<string, HTMLElement> = {}; private obj = el('div', 'obj'); private mks: HTMLElement[] = []; private ret = el('div', 'ret'); card = el('div', 'card'); private toastE = el('div', 'toast'); private hintE = el('div', 'hint'); private red = el('div', 'crack'); private vf = el('div', 'vf'); private rad = el('div', 'rad'); private rdt = 0; private ct = 0; private tt = 0; private objK = ''; private hk = ''
   private gaugeBox = el('div', 'gauge')
-  private obstacles: DOMRect[] | null = null
+  private obstacles: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>[] | null = null
   steerLength = 96
   private guiding = false
   private steerStick?: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>
   private stickRadius = 0
   private stickMoved = true
-  private steerBounds: DOMRect[] | null = null
+  private steerBounds: Hud['obstacles'] = null
   private slotCount = 0
   resize() { this.stickMoved = true; this.stickRadius = 0; this.obstacles = null; this.redo(); if (this.isSlots) this.placeSlots(this.slotCount) }
   private placeSlots(count: number) {
@@ -65,7 +65,12 @@ export class Hud {
   private bounds() {
     const b = this.btn
     return this.obstacles ??= [...(this.guiding ? [b.cam, b.pause, b.map] : Object.values(b)), this.lever].filter(e => !e.hidden)
-      .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+      .map(e => {
+        const b = e.getBoundingClientRect()
+        // 壓載桿 ::before 的可按範圍比本體寬。
+        if (e !== this.lever || !b.width) return b
+        return {left:b.left-9, right:b.right+(VP.w<=520?1:10), top:b.top, bottom:b.bottom, width:b.width+(VP.w<=520?10:19), height:b.height}
+      }).filter(r => r.width && r.height)
   }
   private fits(x: number, y: number, dx: number, dy: number, pad: number, right = pad, top = pad, bottom = pad, stick?: Hud['steerStick']) {
     const l = Math.min(x, x + dx) - pad, r = Math.max(x, x + dx) + right
@@ -78,9 +83,9 @@ export class Hud {
   placeMarker(q: { x: number; y: number; edge?: number | null; tx?: number; ty?: number }) {
     if (q.tx !== undefined) q.tx = q.ty = undefined
     const stick = this.stickBounds()
-    if (this.fits(q.x, q.y, 0, 0, 47, 47, 47, 47, stick)) return
+    if (this.fits(q.x, q.y, 0, 0, 46, 46, 46, 46, stick)) return
     const move = (x: number, y: number) => {
-      if (!this.fits(x, y, 0, 0, 47, 47, 47, 47, stick)) return false
+      if (!this.fits(x, y, 0, 0, 46, 46, 46, 46, stick)) return false
       if (q.edge === null) { q.tx = q.x; q.ty = q.y }
       q.x = x; q.y = y; return true
     }
@@ -89,7 +94,7 @@ export class Hud {
     for (let d = 0; d <= VP.w / 2 - 47; d += 8)
       for (let y = 48; y <= VP.h - 47; y += 8)
         if (move(VP.w / 2 - d, y) || move(VP.w / 2 + d, y)) return
-    for (const b of this.bounds()) if (move(b.right + 47, 48)) return
+    for (const b of this.bounds()) if (move(b.right + 46, 48)) return
   }
   private stickBounds() {
     if (this.stickMoved || !this.steerStick) {
@@ -99,7 +104,9 @@ export class Hud {
         this.steerStick = r; this.stickRadius = r.width / 2
       } else {
         const r = this.stickRadius ||= this.stick.offsetWidth / 2
-        this.steerStick = { left: k.x-r, right: k.x+r, top: k.y-r, bottom: k.y+r }
+        const x = k.x + k.w, y = k.y + k.h
+        this.steerStick = { left: Math.min(k.x-r,x-27), right: Math.max(k.x+r,x+27),
+          top: Math.min(k.y-r,y-27), bottom: Math.max(k.y+r,y+27) }
       }
       this.stickMoved = false
       this.steerBounds = null
@@ -145,9 +152,13 @@ export class Hud {
   private sk = { on: false, p: false, x: 0, y: 0, dx: 0, dy: 0, w: 0, h: 0 }
   /** 圓點跟著拇指：剛按下、或一次移動超過五點馬上畫，慢慢推時等統一寫介面的那一格 */
   setStick(x: number, y: number, dx: number, dy: number) { const k = this.sk; k.x = x; k.y = y; k.dx = dx; k.dy = dy; k.p = true; if (!k.on || Math.abs(dx - k.w) + Math.abs(dy - k.h) > 5) this.putStick() }
-  putStick() { const k = this.sk; if (!k.p) return; k.p = false; k.on = true; const { x, y, dx, dy } = k; k.w = dx; k.h = dy; this.so ??= [this.stick.offsetLeft + this.stick.offsetWidth / 2, this.stick.offsetTop + this.stick.offsetHeight / 2]; const t = `translate(${Math.round(x - this.so[0])}px,${Math.round(y - this.so[1])}px)`; if (this.ch('sk', t)) { this.stickMoved = true; this.stick.style.transform = t } if (this.stick.style.opacity !== '1') this.stick.style.opacity = '1'; (this.stick.firstChild as HTMLElement).style.transform = `translate(${dx}px,${dy}px)` }
+  putStick() { const k = this.sk; if (!k.p) return; k.p = false; k.on = true; const { x, y, dx, dy } = k; if (k.w !== dx || k.h !== dy) this.stickMoved = true; k.w = dx; k.h = dy; this.so ??= [this.stick.offsetLeft + this.stick.offsetWidth / 2, this.stick.offsetTop + this.stick.offsetHeight / 2]; const t = `translate(${Math.round(x - this.so[0])}px,${Math.round(y - this.so[1])}px)`; if (this.ch('sk', t)) { this.stickMoved = true; this.stick.style.transform = t } if (this.stick.style.opacity !== '1') this.stick.style.opacity = '1'; (this.stick.firstChild as HTMLElement).style.transform = `translate(${dx}px,${dy}px)` }
   /** 值有變才寫進 DOM；每格重寫一樣的字也會拖慢手機 */
   private was = new Map<string, unknown>(); private ch(k: string, v: unknown) { if (this.was.get(k) === v) return false; this.was.set(k, v); return true }
+  wrongCode(a: 'lamp' | 'sonar') {
+    for (const el of [this.btn[a], this.obj]) el.animate?.(
+      [{ backgroundColor: '#ef493a', color: '#fff' }, { backgroundColor: 'transparent' }], 450)
+  }
   cipher(on: boolean) {
     this.hud.classList.toggle('cipher', on)
     this.stickMoved = true
@@ -192,8 +203,11 @@ export class Hud {
   objective(t: string, s = '', dots?: [number, number]) { const k = t + s + dots; if (k === this.objK) return; if (this.isSlots) this.obj.style.transform = this.obj.style.left = this.obj.style.top = ''; this.objK = k; if (t !== this.objT) { this.objT = t; this.obj.classList.remove('q'); CLOCK.clear(this.ot); this.ot = CLOCK.set(() => this.obj.classList.add('q'), 4500) } this.obj.innerHTML = `${dots ? `<div class="dots">${Array.from({ length: dots[1] }, (_, i) => `<i class="${i < dots[0] ? 'on' : ''}"></i>`).join('')}</div>` : ''}${s ? `<span>${s}</span>` : ''}<b>${t}</b>` }
   private mx = Array.from({ length: 14 }, () => ({ on: false /* 跟剛做好的標記一樣是收著的 */, x: NaN, y: NaN, a: -1, e: NaN, t: ' ', c: '', p: '', link: false, dx: NaN, dy: NaN }))
   /** 這一格不是統一寫介面的那一格：位置差不到兩點就先不動 */ near = false
+  private markerCount = 0
   markers(l: Mk[], n: number) {
-    for (let i = 0; i < this.mks.length; i++) {
+    const end = Math.min(this.mks.length, Math.max(n, this.markerCount))
+    this.markerCount = n
+    for (let i = 0; i < end; i++) {
       const m = this.mks[i], w = this.mx[i], on = i < n; if (w.on !== on) { w.on = on; m.hidden = !on } if (!on) continue; const d = l[i], ed = d.edge !== null, cn = MKC[d.k][(ed ? 1 : 0) + (d.y > VP.h - 96 ? 2 : 0)], changed = w.c !== cn; if (changed) { w.c = cn; m.className = cn }
       const x = Math.round(d.x * 2) / 2, y = Math.round(d.y * 2) / 2; if ((x !== w.x || y !== w.y) && (!this.near || Math.abs(x - w.x) + Math.abs(y - w.y) >= 2)) { w.x = x; w.y = y; m.style.transform = `translate(${x}px,${y}px)` } const a = Math.round(d.a * 20) / 20; if (a !== w.a) { w.a = a; m.style.opacity = a as unknown as string }
       const linked = d.tx !== undefined && d.ty !== undefined && !ed && (d.k === 'o' || d.k === 's' || d.k === 'w')
@@ -354,7 +368,15 @@ export class Hud {
     }
     if (s.tab === 'base' || s.tab === 'gear') { const r = el('div', 'col side'); const row = (n: string, d: string, v: number, max: number, c: number | undefined, buy: () => void, need = false) => { const x = el('div', 'up', `<div><b>${n}</b><span>${d}</span><div class="pip">${Array.from({ length: max }, (_, q) => `<i class="${v > q ? 'on' : ''}"></i>`).join('')}</div></div>`), b = el('button', 'buy' + (need && c && s.pts >= c ? ' need' : ''), c ? P(c) : '✓'); b.disabled = !c || s.pts < c; b.onclick = buy; x.append(b); r.append(x) }
       const to = (a: string, b?: string) => (b ? `${a} <u>→</u> <em>${b}</em>` : a); if (s.tab === 'base') for (const k of Object.keys(MODS) as ModId[]) { if (!s.can(k)) continue; const m = MODS[k], v = s.base[k] ?? 0; row(m.zh, m.eff[0] + ' ' + (v ? to(m.eff[v], m.eff[v + 1]) : `<em>${m.eff[1]}</em>`), v, 3, m.cost[v], () => cb.build(k)) } else for (const k of Object.keys(UPGRADES) as UpId[]) { if (!s.can(k)) continue; const u = UPGRADES[k], v = s.ups[k]; row(u.zh, to(u.desc[v], u.desc[v + 1]), v, 2, u.cost[v], () => cb.buy(k), k === 'hull' && s.needHull) } body.append(el('div', 'sp'), r) }
-    if (s.tab === 'book') { const ph = (k: string) => `<img src="img/${k}.webp" alt="" loading="lazy">`, g = el('div', 'book'), add = (n: string, h: string) => { const b = el('button', '', n + `<div hidden>${h}</div>`); b.onclick = () => { const d = b.lastElementChild as HTMLElement, v = !!d.hidden; g.querySelectorAll<HTMLElement>('button>div').forEach((q) => { q.hidden = true; q.parentElement!.classList.remove('op') }); d.hidden = !v; b.classList.toggle('op', v) }; g.append(b) }; for (const [k, q] of Object.entries(SPECIES)) if (s.seen[k]) add(ph(k) + `<b>${q.zh}</b>${star(s.photo[k] ?? 0)}`, `<i>${q.sci}　${q.depth}</i>${q.fact}`); else g.append(el('div', 'no', ph('s_' + k))); g.append(el('div', 'bh', `福順號　${s.relics.length}/${RELICS.length}`)); for (const q of RELICS) if (s.relics.includes(q.id)) add(ph(q.id) + `<b>${q.zh}</b>`, q.note); else g.append(el('div', 'no', ph('s_' + q.id))); body.append(g) }
+    if (s.tab === 'book') { const ph = (k: string) => `<img src="img/${k}.webp" alt="" loading="lazy">`, g = el('div', 'book'), add = (n: string, h: string) => { const b = el('button', '', n + `<div hidden>${h}</div>`); b.onclick = () => { const d = b.lastElementChild as HTMLElement, v = !!d.hidden; g.querySelectorAll<HTMLElement>('button>div').forEach((q) => { q.hidden = true; q.parentElement!.classList.remove('op') }); d.hidden = !v; b.classList.toggle('op', v) }; g.append(b) }; for (const [k, q] of Object.entries(SPECIES)) if (s.seen[k]) add(ph(k) + `<b>${q.zh}</b>${star(s.photo[k] ?? 0)}`, `<i>${q.sci}　${q.depth}</i>${q.fact}`); else g.append(el('div', 'no', ph('s_' + k))); g.append(el('div', 'bh', `福順號　${s.relics.length}/${RELICS.length}`)); for (const q of RELICS) if (s.relics.includes(q.id)) add(ph(q.id) + `<b>${q.zh}</b>`, q.note); else g.append(el('div', 'no', ph('s_' + q.id))); if (s.fin[12]) {
+        g.append(el('div','bh','沉艦打撈　'+(s.fin[13]?2:1)+'/2'))
+        for (const i of [12,13]) {
+          const m = MISSIONS[i], pic = ph('z_'+m.pic)
+          if (s.fin[i]) add(pic+'<b>'+m.name.split('・')[1]+'</b>'+star(s.fin[i]),i===12?'浮出海面的第一聲鐘響。':'三條吊索，帶回整截耐壓艙。')
+          else g.append(el('div','no',pic))
+        }
+      }
+      body.append(g) }
     this.screen(e)
   }
   /** 結算：後面有一隻還沒見過的大傢伙游過去 */

@@ -1,6 +1,8 @@
 // 沒有畫面的試玩：機器人用同一套操作打完四個任務。 node tools/simtest.mjs [任務] [次數]
 import * as THREE from 'three'
-import { TerrainMesh, fetchPlace, forest, loadTerrain, place, setPlace, surfaceAt } from '../world/terrain'
+import { SeaGate } from '../world/seaGate'
+import { makeSea } from '../world/skysea'
+import { TerrainMesh, normalAt, fetchPlace, forest, loadTerrain, place, setPlace, surfaceAt } from '../world/terrain'
 import { MOODS, applyMood, current } from '../world/atmos'
 import { placeThermals, thermals, windAt } from '../world/wind'
 import { Sim } from '../game/sim'
@@ -9,7 +11,7 @@ import { FEATHERS, KEY, type Move, TRAITS, YEAR, dayOf, freshSave, grow, knows, 
 import { SKY_NAME, planFor } from '../game/daily'
 import { Falcon } from '../game/flight'
 import { rng } from '../core/math'
-import { Controls } from '../core/input'
+import { Controls, Flick } from '../core/input'
 import { VIEW } from '../core/view'
 import { Pace } from '../core/pace'
 import { after, clock } from '../core/clock'
@@ -48,6 +50,9 @@ function rehearse(tries: number) {
 }
 export async function run(only = -1, tries = 1, quiet = false) {
   await loadTerrain(() => { }); await fetchPlace(1); Sim.swap = k => { if (k !== place) { setPlace(k); placeThermals() } }; placeThermals(); applyMood(MOODS.day); if (only === -2) return logic(); if (only === -3) return dives()
+  if (only === -31) return seaRetry()
+  if (only === -30) return journey()
+  if (only === -29) return seaStory()
   if (only === -28) return slowWind()
   if (only === -27) return opening()
   if (only === -26) return slowRelay()
@@ -160,12 +165,13 @@ function lessons() {
   const bad: string[] = [], A = ['steer', 'circle', 'ring', 'tuck', 'pull', 'brake', 'sink', 'release']
   for (const mi of MISSIONS.keys()) { const stop = mi ? '' : 'steer'   // 放著不動：不會過關
     const sv = freshSave(); sv.mission = sv.stage = mi === 12 ? 12 : Math.min(mi, 8); if (mi === 12) { sv.done = true; sv.cnt.m_drop = 0 } const s = new Sim(sv); applyMood(MOODS[s.missionOf(mi).mood]); s.begin(mi); let none = 0, worst = 0, falls = 0, t = 0, y0 = 1e9, got = '', skip = '', last = s.step; const need = s.mission.steps.map(q => q.learn && !s.knows(q.learn) ? q.learn : '')
-    for (; t < 150 && s.phase === 'fly'; t += 1 / 60) { s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'crash') falls++; if (e === 'learned') got += d + ' ' } s.events.length = 0; if (s.step > last) { for (let k = last; k < s.step; k++) if (need[k]) skip += need[k] + ' '; last = s.step } y0 = Math.min(y0, s.falcon.agl); none = A.includes(s.teach as string) || s.pressing || s.wind > 0 || s.downT > 0 ? 0 : none + 1 / 60; if (s.phase === 'fly' && none > worst) worst = none }
+    for (; t < 150 && s.phase === 'fly'; t += 1 / 60) { s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'crash') falls++; if (e === 'learned') got += d + ' ' } s.events.length = 0; if (s.step > last) { for (let k = last; k < s.step; k++) if (need[k]) skip += need[k] + ' '; last = s.step } y0 = Math.min(y0, s.falcon.agl); none = s.sea?.demo || A.includes(s.teach as string) || s.pressing || s.wind > 0 || s.downT > 0 ? 0 : none + 1 / 60; if (s.phase === 'fly' && none > worst) worst = none }
     const ok = (!stop || s.cur.id === stop) && s.phase === 'fly' && worst < 5.5 && falls < 2 && !got && !skip; if (!ok) bad.push(`放著 第${mi + 1}章`); console.log(`放著不動 第${mi + 1}章：停在 ${s.cur.id}（${t.toFixed(0)}s）、最久沒有示範 ${worst.toFixed(1)}s、摔 ${falls}、最低 ${y0.toFixed(0)}m${got ? '、代學了 ' + got : ''}${skip ? '、沒學就過 ' + skip : ''} ${ok ? '✓' : '✗'}`)
   }
   for (const mi of MISSIONS.keys()) {   // 只照示範做：手指推哪就推哪
     const sv = freshSave(); sv.mission = sv.stage = mi === 12 ? 12 : Math.min(mi, 8); if (mi === 12) { sv.done = true; sv.cnt.m_drop = 0 } const s = new Sim(sv), log: string[] = []; applyMood(MOODS[s.missionOf(mi).mood]); s.begin(mi); let t = 0, on = '', hold = 0, fin = '時間到', w = 0
     for (; t < 480; t += 1 / 60) { const i = s.input; i.x = i.y = 0; i.tuck = i.brake = false; const h = s.teach; if (h && hold <= 0) { on = h; hold = h === 'tuck' ? 2.2 : h === 'brake' ? .3 : 1; w = s.way < 0 ? 0 : s.way } hold -= 1 / 60; if (hold > 0) { if (on === 'tuck') i.tuck = true; else if (on === 'brake') i.brake = true; else { i.x = Math.cos(w * Math.PI / 4); i.y = -Math.sin(w * Math.PI / 4) } } if (h === 'release') hold = 0
+      if (s.sea?.ready) i.swipe = 1
       s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'learned') log.push(`${d}${t.toFixed(0)}s`) } s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '完成'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
     if (fin !== '完成' || mi === 12 && (!sv.cnt.m_drop || t < 180 || t > 300)) bad.push(`照做 第${mi + 1}章`); console.log(`照示範做 第${mi + 1}章：${fin} ${t.toFixed(0)}s，在 ${s.cur.id}，學會 ${log.join(' ')}`)
   }
@@ -240,7 +246,7 @@ function round5() {
   // 10 趕鳥
   { const s = at(9, freshSave()); s.save.cnt.m_ring = s.save.cnt.m_fling = 1; const d0 = s.herdD; run(s, 40, t => { s.input.x = t % 10 < .5 ? .3 : 0 }); ok('10 只在遠處晃：牠們不會自己靠過去', s.cur.id === 'herd' && s.step === 0 && !s.knows('herd') && s.herdD > d0 - 60, `${d0.toFixed(0)} → ${s.herdD.toFixed(0)}`); const B = new Bot(); const t = run(s, 200, () => B.drive(s), () => s.step > 0); ok('10 真的從後面趕就過', s.step > 0 && s.knows('herd'), t.toFixed(0) + 's') }
   // 11 燈海接著玩
-  { const s = at(11, undefined, 3), a = s.cur.id, t0 = s.t0; const B = new Bot(); const t = run(s, 90, () => B.drive(s), () => s.phase !== 'fly'); ok('11 燈海最後一段接著玩', a === 'break' && t < 80 && s.phase === 'nest', `從 ${a} 開始（${t0.toFixed(0)}s），${t.toFixed(0)}s 後 ${s.phase}`) }
+  for (const from of [2, 3]) { const s = at(11, undefined, from), a = s.cur.id, t0 = s.t0; const B = new Bot(); const t = run(s, 90, () => B.drive(s), () => s.phase !== 'fly'); ok('11 燈海最後一段接著玩 ' + from, a === (from === 2 ? 'break' : 'lead') && t0 === 60 && t < 80 && s.phase === 'nest', `從 ${a} 開始（${t0.toFixed(0)}s），${t.toFixed(0)}s 後 ${s.phase}`) }
   // 12 日期調回去
   { const s = freshSave(); s.pts = 20; s.mission = 8; const a = dayOf(s, '2026-12-28'); a.bits = 3; a.best = 700; a.n = 1; s.hist['2026-12-28'] = 3; s.mission = 10; s.pts = 26; dayOf(s, '2026-12-29').bits = 1; const b = dayOf(parseSave(JSON.stringify(s)), '2026-12-28'); ok('12 日期調回去：題目和星星都是那天的', b.bits === 3 && b.best === 700 && b.n === 1 && b.p === 20 && b.m === 8, JSON.stringify(b)); const o = freshSave(); o.hist['2026-12-20'] = 7; ok('12 只有星星、不知道題目的那天只算飛過', dayOf(o, '2026-12-20').bits === 1); for (let i = 0; i < 90; i++) dayOf(o, planFor(new Date(2027, 0, 1 + i), 0).key); ok('12 只留六十天', Object.keys(o.dates!).length === 60) }
   // 13 幀率
@@ -253,7 +259,7 @@ function resume() {
   const bot = process.env.WHO === 'bot'
   for (let mi = 0; mi < MISSIONS.length; mi++) { const row: string[] = [], L = MISSIONS[mi].steps
     for (let k = 1; k < L.length; k++) { const sv = pro(freshSave()); sv.stage = sv.mission = mi; const s = new Sim(sv), B = new Bot(), M = s.missionOf(mi); applyMood(MOODS[M.mood]); if (M.wind) current.wind = M.wind; s.begin(mi, false, { s: k, t: 30 }); const from = s.step; let t = 0, fin = '✗'
-      for (; t < 400; t += 1 / 60) { if (bot) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
+      for (; t < 400; t += 1 / 60) { if (bot || s.sea) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
       if (fin !== '✓') bad.push('第' + (mi + 1) + '章步驟' + k + ' 預期完成，實際' + fin + ' ' + s.cur.id)
       row.push(`${k}${L[k].id}→${from}${L[from].id} ${fin}${t.toFixed(0)}s`) }
     console.log(`第${mi + 1}章 ` + row.join('｜')) }
@@ -1139,4 +1145,253 @@ function slowWind() {
     ok('一分鐘邊界及同星重玩 ' + [t,miss,bits,pts], replay.res?.bits === bits && replay.res.pts === pts && !replay.save.at)
   }
   finish(); console.log('追風計時 1.2 秒／60% 10/10')
+}
+
+async function seaRetry() {
+  const { ok, finish } = assertions(), { ctrl } = touchRig()
+  const pad: any = { addEventListener(k: string, f: Function) { this[k] = f } }
+  ctrl.bindFlick(pad)
+  const touch = { pointerId: 1, clientX: 400, clientY: 210, timeStamp: 0 }
+  pad.pointerdown(touch); pad.lostpointercapture?.(touch)
+  pad.pointerdown({ ...touch, pointerId: 2, timeStamp: 100 })
+  pad.pointerup({ ...touch, pointerId: 2, clientX: 450, timeStamp: 250 })
+  ok('撥到一半失去觸控捕捉，下一指仍可橫撥', ctrl.flick.take() === 1)
+  pad.pointerdown(touch); ctrl.release()
+  pad.pointerup({ ...touch, clientX: 450, timeStamp: 150 })
+  ok('暫停取消未完成的橫撥', !ctrl.flick.take())
+
+  const a = new Sim(Object.assign(freshSave(), { mission: 14 })), bot = new Bot()
+  const fly = (s: Sim, seconds: number) => {
+    for (let j = 0; j < seconds * 60; j++) {
+      bot.drive(s); s.update(1/60)
+      for (const [e,d] of s.events) if (e === 'step') s.checkpoint(d)
+      s.events.length = 0
+    }
+  }
+  a.begin(14); fly(a, 7)
+  const b = new Sim(parseSave(JSON.stringify(a.save)))
+  b.begin(14, false, b.save.at)
+  ok('第一道門後中途離開，續玩保留飛行位置與時間', b.step === 1 && b.t0 === a.t0 && b.sea!.distance === a.sea!.distance)
+  fly(a, 9); fly(b, 9)
+  ok('同樣準時穿過第二道門，續玩沒有少給連擊分', b.st.hits === 2 && b.chain === 2 && b.st.style === a.st.style, [a.st.style, b.st.style])
+  b.begin(14)
+  ok('重來清掉本趟分數與位置，保留已學的手勢', !b.chain && !b.st.hits && !b.sea!.distance && b.save.cnt.m_edge === 1)
+  b.begin(0)
+  ok('重玩舊關不殘留橫撥輸入或門', !b.sea && !b.input.swipe && b.cur.id === 'steer')
+
+  // 只替換 WebGL 暖機，沿用 Stage 的開關場與貼圖列舉。
+  const scene = new THREE.Scene(), sea = makeSea(0), albedo = new THREE.DataArrayTexture(), detail = new THREE.DataArrayTexture()
+  const terrain = new TerrainMesh({ albedo, detail })
+  scene.add(sea, new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: terrain.uni })))
+  const stage = Object.assign(Object.create(Stage.prototype), { scene, sea, terrain, warm() {} })
+  const before = stage.textures(), children = scene.children.length
+  for (let i = 0; i < 5; i++) {
+    const cave = i % 2 === 0, n = cave ? 18 : 10
+    await stage.openSea(cave, n)
+    let freed = 0
+    const group = stage.gate.group as THREE.Group
+    for (const m of group.children as THREE.InstancedMesh[]) {
+      m.geometry.addEventListener('dispose', () => freed++)
+      m.addEventListener('dispose', () => freed++)
+    }
+    ;((group.children[0] as THREE.Mesh).material as THREE.Material).addEventListener('dispose', () => freed++)
+    const shared = stage.textures().size === before.size
+    stage.closeSea()
+    const after = stage.textures()
+    ok('進出海蝕門後物件、貼圖與釋放數 ' + (i+1), shared && !stage.gate && scene.children.length === children &&
+      freed === n*2+1 && before.size === after.size && [...before].every(t => after.has(t)), [children, before.size, freed])
+  }
+  finish()
+}
+
+// 從舊版全破存檔按主鈕開始。按遊戲的 step 事件寫入，穿到一半完全重建玩家與模擬器。
+function seaStory() {
+  const { ok, finish } = assertions()
+  const finger = new Flick()
+  const event = (x: number, y: number, t: number) => ({ clientX: x, clientY: y, timeStamp: t, pointerId: 7 }) as PointerEvent
+  const flick = (x: number, y = 0, ms = 170) => {
+    finger.down(event(0, 0, 0)); finger.move(event(x, y, ms)); finger.up(7)
+    return finger.take()
+  }
+  ok('點按、直推、慢拖、取消都不算橫撥', !flick(12) && !flick(40, 60) && !flick(84, 0, 650) && !finger.take())
+  ok('左右都只觸發一次', flick(52) === 1 && !finger.take() && flick(-65) === -1 && !finger.take())
+  let save = parseSave(JSON.stringify({ ...freshSave(), mission: 14, done: true, stage: 14, pts: 61, stars: Array(14).fill(7), cnt: { m_bank: 1 } }))
+  ok('舊版全破首頁下一章霧崖，舊星等和成長保留', MISSIONS[save.mission]?.sea === 1 && save.pts === 61 && save.stars[13] === 7 && !save.cnt.m_edge)
+  const s0 = new Sim(parseSave(JSON.stringify(save)))
+  s0.begin(14); s0.input.swipe = flick(-62)
+  for (let j = 0; j < 1300; j++) s0.update(1/60)
+  ok('太早撥或放著都不過，示範持續，有出口', !s0.step && !s0.save.cnt.m_edge && !!s0.sea?.demo && s0.sea.canSkip)
+  s0.sea!.skip = true
+  for (let j = 0; j < 60; j++) s0.update(1/60)
+  ok('略過不記學會也不送準時分', s0.step === 1 && !s0.save.cnt.m_edge && !s0.st.hits && !!s0.sea?.demo)
+  for (const mi of [14, 15]) {
+    let game = new Sim(save), t = 0, reload = false, seen = false, lit = false
+    game.begin(save.mission)
+    // 只建幾何與相機，不建立 renderer 或圖形環境。
+    const albedo = new THREE.DataArrayTexture(), detail = new THREE.DataArrayTexture()
+    const ground = new TerrainMesh({ albedo, detail }), water = makeSea(0)
+    const reef = water.material.uniforms.uReef.value
+    const gate = new SeaGate(game.sea!, ground.uni, reef), cam = new THREE.PerspectiveCamera(52, 915/412, .35, 17000), scene = new THREE.Scene()
+    scene.add(gate.group)
+    applyMood(MOODS[game.mission.mood])
+    let freed = 0, lights = 0, sprays = 0, impacts = 0, surf = false, exitFrames = 0, width = Infinity, peakTris = 0, peakCalls = 0
+    const foam = { emit(k: number, _p: unknown, _v: unknown, n: number) { if (k === 1) sprays++; if (k === 1 && n >= 30) impacts++ } } as unknown as Parameters<SeaGate['frame']>[2]
+    const ray = new THREE.Raycaster(), center = new THREE.Vector3(), edge = center.clone()
+    const mat = (gate.group.children[0] as THREE.Mesh).material as THREE.ShaderMaterial
+    ok('岩壁沿用地形顏色、法線與雙尺度投影', mat.uniforms.tAlb.value === albedo && mat.uniforms.tDet.value === detail &&
+      mat.fragmentShader.includes('DET(S,.085,0.)') && mat.fragmentShader.includes('ALB(S,.32,5.)'))
+    for (const mesh of gate.group.children as THREE.InstancedMesh[]) {
+      mesh.geometry.addEventListener('dispose', () => freed++)
+      if (!mesh.count || mesh.count > mesh.instanceMatrix.count) throw Error('岩柱數目超過批次')
+      // 封口和側壁分開編號，按位置合併後每條邊必須有反向鄰面。
+      const g = mesh.geometry, edges = new Set<string>(), matrix = new THREE.Matrix4()
+      for (let k = 0; k < mesh.count; k++) {
+        mesh.getMatrixAt(k, matrix)
+        if (!(matrix.determinant() > 0)) throw Error('岩石縮放翻面')
+      }
+      for (let j = 0; j < g.index!.count; j += 3) {
+        const pts = [0,1,2].map(k => new THREE.Vector3().fromBufferAttribute(g.attributes.position, g.index!.getX(j+k)))
+        const [a,b,c] = pts
+        const normal = THREE.Triangle.getNormal(a,b,c,new THREE.Vector3())
+        if (normal.dot(a) <= 0) throw Error('岩面朝內或退化 ' + [mi,j])
+        const ids = pts.map(v => v.toArray().map(x => Math.round(x * 1e5)).join(','))
+        ids.forEach((x,k) => {
+          const y = ids[(k+1)%3]
+          if (!edges.delete(y+'>'+x)) edges.add(x+'>'+y)
+        })
+      }
+      if (edges.size) throw Error('崖面有開口')
+    }
+    const hz = mi === 14 ? 30 : 60
+    let narrowest = 1
+    for (; t < 300 && game.phase === 'fly'; t += 1/hz) {
+      const r = game.sea!
+      if (!game.marker || !Number.isFinite(game.falcon.pos.x) || surfaceAt(game.falcon.pos.x, game.falcon.pos.z) >= game.falcon.pos.y) throw Error('航線不在海面或缺指引')
+      gate.camera(r, game.falcon, cam)
+      if (gate.frame(r, 1/hz, foam)) lights++
+      let calls = 0, tris = 0
+      for (const mesh of gate.group.children as THREE.InstancedMesh[]) if (mesh.visible) {
+        calls++; tris += mesh.count * mesh.geometry.index!.count / 3
+      }
+      peakCalls = Math.max(peakCalls,calls); peakTris = Math.max(peakTris,tris)
+      surf ||= reef.z > .9
+      cam.updateMatrixWorld()
+      if (r.eta <= 1.04) {
+        // 在主角飛行高度投影兩側最窄面，含石柱前後厚度、彎道與鏡頭滾轉。
+        const mesh = gate.group.children[r.index] as THREE.InstancedMesh
+        const geo = mesh.geometry, a = geo.attributes.geology, m = new THREE.Matrix4()
+        for (const aspect of [640/360, 915/412, 21/9]) {
+          cam.aspect = aspect; gate.camera(r, game.falcon, cam); cam.updateMatrixWorld()
+          let left = -1, right = 1
+          for (let j = 0; j < mesh.count; j++) {
+            if (Math.abs(a.getX(j)) !== 3) continue
+            mesh.getMatrixAt(j, m)
+            const side = Math.sign(a.getX(j))
+            for (const z of [-.35,.35]) {
+              edge.set(-side * Math.cos(Math.PI/10), 0, z).applyMatrix4(m)
+              edge.x += side * mat.uniforms.spread.value * (a.getZ(j) - mat.uniforms.course.value)
+              edge.y = r.target.y; edge.project(cam)
+              if (side < 0) left = Math.max(left, edge.x)
+              else right = Math.min(right, edge.x)
+            }
+          }
+          narrowest = Math.min(narrowest, (right - left) / 2)
+        }
+        cam.aspect = 915/412; gate.camera(r, game.falcon, cam); cam.updateMatrixWorld()
+      }
+      center.copy(game.falcon.pos).project(cam)
+      if (center.z < -1 || center.z > 1 || Math.abs(center.y) > .65 || Math.abs(center.x) > .45) throw Error('獵隼離開畫面')
+      if (r.exitTime >= 3) {
+        exitFrames++
+        // 以一公尺翼展估算 915×412 畫面寬度，並翼時另檢查兩鳥間距。
+        width = Math.min(width, Math.abs(edge.copy(game.falcon.pos).setX(game.falcon.pos.x + .5).project(cam).x - center.x) * 915)
+        if (!r.cave && (edge.copy(r.gull).project(cam).x - center.x < .28 || edge.x > .78 || Math.abs(edge.y) > .65 || edge.z > 1)) throw Error('海鷗離開畫面或重疊')
+      }
+      ray.set(cam.position, edge.copy(game.falcon.pos).sub(cam.position).normalize())
+      ray.far = cam.position.distanceTo(game.falcon.pos)
+      for (let j = Math.max(0, r.index - 1); j <= Math.min(r.index, r.gates.length - 1); j++) {
+        const mesh = gate.group.children[j] as THREE.InstancedMesh
+        if (ray.intersectObject(mesh, false).length) throw Error('岩石擋住主角 ' + [mi, r.index, r.distance])
+      }
+      if (!cam.projectionMatrix.elements.every(Number.isFinite) || !Number.isFinite(cam.quaternion.w)) throw Error('鏡頭方向異常')
+      if (r.precise && r.eta <= .55) game.input.swipe = flick(game.step % 2 ? 58 : -58)
+      game.update(1/hz)
+      for (const [e,d] of game.events) if (e === 'step') game.checkpoint(d)
+      game.events.length = 0
+      seen ||= game.slow > 0 && Math.abs(r.roll) > .9
+      lit ||= r.exitTime > 4
+      if (!reload && game.step === 4) {
+        reload = true; save = parseSave(JSON.stringify(save))
+        game = new Sim(save); game.begin(save.mission, false, save.at)
+        ok('續玩保留門數、學會狀態與準時分', game.step === 4 && game.st.hits === 4 && !!save.cnt.m_edge)
+        game.review(); ok('問號重播', !!game.sea?.demo)
+      }
+    }
+    ok('橫撥時段最窄處超過畫寬 8%', narrowest >= .08 && narrowest < 1, (100*narrowest).toFixed(2) + '%')
+    ok('岩面封閉、朝外，記錄可見批次與三角形峰值', peakCalls > 0 && peakTris > 0, [peakCalls,peakTris])
+    ok('海面有浪花，暴風轉晴只重算分段環境光', sprays > 0 && (mi === 14 ? !lights : lights > 0 && lights <= 41 && current.storm === 0))
+    ok('出海取景與並翼間距，浪沫和落石入水', exitFrames >= hz * 2 && width > 110 && surf && impacts === (mi === 15 ? 18 : 0), [exitFrames, width.toFixed(1), impacts])
+    gate.dispose()
+    if (reef.z) throw Error('離場後殘留浪沫')
+    ok('每道門的岩柱和相機有效，離場釋放全部幾何', !scene.children.length && freed === game.sea!.gates.length)
+    ok('立翼、慢動作、衝出海面和時長', seen && lit && game.phase === 'nest' && t >= (mi === 14 ? 60 : 120) && t < (mi === 14 ? 180 : 300), t.toFixed(1))
+    game.leaveNest()
+    ok('結算三星、回首頁解鎖下一站', game.res?.bits === 7 && save.stars[mi] === 7 && save.mission === mi + 1 && !save.at)
+    save = parseSave(JSON.stringify(save))
+  }
+  const retry = new Sim(parseSave(JSON.stringify({ ...save, mission: 15 })))
+  retry.begin(15)
+  for (const [e, d] of retry.events) if (e === 'step') retry.checkpoint(d)
+  for (let j = 0; j < 220; j++) retry.update(1/60)
+  const back = new Sim(parseSave(JSON.stringify(retry.save)))
+  back.begin(15, false, back.save.at)
+  ok('第一道門撞退後讀檔，仍保留擦撞與耗時', back.st.miss === 1 && back.t0 > 3.5 && back.step === 0)
+  ok('累計準時穿門獲銀羽', save.cnt.edge === 28 && !!(save.fe & 1 << 16))
+  const daily = Array.from({ length: 12 }, (_,i) => planFor(new Date(2027, 0, 1+i), save.pts, 0, save.mission)).find(p => p.mission.sea === 1)!
+  const d = new Sim(save); d.plan = daily; dayOf(save, daily.key); d.begin(DAILY)
+  for (let j = 0; j < 12000 && d.phase === 'fly'; j++) {
+    if (d.sea!.ready && d.sea!.eta <= .91) d.input.swipe = flick(63)
+    d.update(1/60); d.events.length = 0
+  }
+  d.leaveNest()
+  ok('每日普通穿縫只得兩星，主線不變', d.res?.bits === 3 && save.today.bits === 3 && save.days === 1 && save.mission === 16 && save.cnt.edge === 28)
+  finish()
+}
+
+function journey() {
+  const { ok, finish } = assertions()
+  const s = new Sim(freshSave())
+  s.begin(0, false, { s: 5, t: 40 })
+  // 在巢邊找一塊確實能停棲的緩坡，模擬低速擦地。
+  const f = s.falcon
+  search: for (let dx = -16; dx <= 16; dx++) for (let dz = -16; dz <= 16; dz++) {
+    const x = s.nest.x + dx, z = s.nest.z + dz, y = surfaceAt(x,z)
+    if (y <= 0 || normalAt(x,z).y < .72) continue
+    const p = new THREE.Vector3(x, y + .35, z)
+    if (p.distanceTo(s.nest) > 19) continue
+    f.reset(p, new THREE.Vector3(0,-.3,1), 8); f.invuln = 0
+    f.step(1/60, s.input, 0)
+    if (f.perched) break search
+  }
+  s.stepT = 2
+  ok('巢邊低速可停棲', f.perched && f.pos.distanceTo(s.nest) < 20)
+  ok('還沒學煞車時停棲，先提示重新起飛', s.canGo && s.teach === 'pull')
+  s.input.y = .9
+  for (let n = 0; n < 20; n++) s.update(1/60)
+  ok('推桿能離地且不誤記煞車', !f.perched && !s.knows('brake'))
+  const save = freshSave(); save.mission = save.stage = 11
+  const a = new Sim(save), bot = new Bot()
+  a.begin(11, false, { s: 2, t: 60 })
+  for (let n = 0; n < 12000 && !save.cnt.beam; n++) {
+    bot.drive(a); a.update(1/60)
+    for (const [e,d] of a.events) if (e === 'step') a.checkpoint(d)
+    a.events.length = 0
+  }
+  ok('燈海放走候鳥', save.cnt.beam === 1 && a.cur.id === 'lead')
+  const b = new Sim(parseSave(JSON.stringify(save)))
+  b.begin(11, false, b.save.at)
+  ok('放走候鳥後離開，重開不用再甩出光柱', b.cur.id === 'lead' && !b.ring.on && b.murmur.mode === 'away')
+  for (let n = 0; n < 240; n++) b.update(1/60)
+  ok('候鳥只計一次，仍回到結算', b.phase === 'nest' && b.save.cnt.beam === 1)
+  finish()
 }

@@ -163,7 +163,21 @@ export class Terrain {
       const ball = q.reduce((b, c) => b.union(new THREE.Sphere(c.c, c.r)), new THREE.Sphere(q[0].c.clone(), q[0].r)); B.boundingSphere = ball; const m = new THREE.Mesh(B, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false; this.group.add(m); this.blocks.push({ m, q })
     }
   }
-  update(cam: THREE.Vector3, q: number) { for (const c of this.chunks) { const d = Math.max(0, Math.hypot(cam.x - c.c.x, cam.z - c.c.z) - 57); c.m.geometry = c.g[d < 30 * q ? 0 : d < 150 * q ? 1 : 2] } for (const b of this.blocks) { let far = true; for (const c of b.q) if (c.m.geometry !== c.g[2]) far = false; if (b.m.visible !== far) { b.m.visible = far; for (const c of b.q) c.m.visible = !far } } }
+  private lodX = 0; private lodZ = 0; private lodQ = -1; private margin = 0
+  update(cam: THREE.Vector3, q: number) {
+    // 鏡頭走的距離小於最近的切換邊界，沒有任何區塊可能換級。
+    if (q === this.lodQ && Math.hypot(cam.x - this.lodX, cam.z - this.lodZ) < this.margin) return
+    this.lodX = cam.x; this.lodZ = cam.z; this.lodQ = q
+    const near = 57 + 30 * q, far = 57 + 150 * q
+    let gap = Infinity
+    for (const c of this.chunks) {
+      const x = cam.x - c.c.x, z = cam.z - c.c.z, d = Math.sqrt(x * x + z * z)
+      gap = Math.min(gap, Math.abs(d - near), Math.abs(d - far))
+      const geometry = c.g[d < near ? 0 : d < far ? 1 : 2]
+      if (c.m.geometry !== geometry) c.m.geometry = geometry
+    }
+    this.margin = gap
+    for (const b of this.blocks) { let far = true; for (const c of b.q) if (c.m.geometry !== c.g[2]) far = false; if (b.m.visible !== far) { b.m.visible = far; for (const c of b.q) c.m.visible = !far } } }
 }
 /** 水面：深度漸層、菲涅耳、雙層波紋 */
 export function makeWater(height: THREE.Texture, env: { value: THREE.Texture | null }, nrm: THREE.Texture) {

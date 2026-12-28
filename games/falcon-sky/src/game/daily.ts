@@ -1,6 +1,6 @@
 import { rng } from '../core/math'
 import type { SeasonK } from '../world/atmos'
-import { G, Goal, HOMES, Mission, TASKS, TaskId, raidFail, toNest } from './missions'
+import { G, Goal, HOMES, Mission, MISSIONS, TASKS, TaskId, raidFail, toNest } from './missions'
 import { life } from './save'
 
 const p2 = (n: number) => String(n).padStart(2, '0')
@@ -19,13 +19,18 @@ const SOUTH: { a: TaskId | null; at: number; sky: string[] }[] = [{ a: 'strait',
 const WIND: [string, number][] = [['微風', 3.2], ['和風', 5], ['強風', 7.6]]
 const ALL: TaskId[] = ['pigeon', 'chase', 'duck', 'pair', 'eagle', 'snipe', 'murmur', 'teach'], EASY: TaskId[] = ['pigeon', 'duck', 'chase', 'snipe']
 
-export interface Plan { key: string; date: Date; a: TaskId; b: TaskId; mood: string; wind: [string, number]; season: SeasonK; title: string; goals: Goal[]; mission: Mission }
+export interface Plan { key: string; date: Date; a: TaskId | 'edge'; b: TaskId | 'edge'; mood: string; wind: [string, number]; season: SeasonK; title: string; goals: Goal[]; mission: Mission }
 /** 當天的一局：獵物、天候、風、兩個挑戰條件都由日期決定；季節看家族走到哪裡。again 是當天已經飛過幾次：再飛一次就換另一種獵物 */
 export function planFor(date: Date, pts: number, again = 0, story = 0): Plan {
   const day = dayNum(date), r = rng(day * 31 + 5), L = life(pts), n = Math.floor(r() * 100)
   let a = deal(ALL, day, 11); if (a === 'teach' && L.i !== 4 && L.i !== 3) a = 'duck'; if (a === 'murmur' && L.s === 'summer') a = 'snipe'; if (a === 'pair' && L.i < 1) a = 'pigeon'
   const eb = EASY.filter(x => x !== a); let b = eb[Math.floor(r() * eb.length)]; const wind = deal(WIND, day, 23); let mood = deal(SKY[L.s], day, 37); if (a === 'murmur') mood = 'dusk'
   const S = deal(SOUTH, day, 53); if (S.a && story > S.at) { a = S.a; mood = S.sky[Math.floor(rng(day * 17 + 3)() * S.sky.length)] }
+  // 舊檔今天的 m 至多 14，原題與星等保持不變。通過霧崖後每六天飛一趟海蝕門。
+  if (story >= 15 && day % 6 === 0) {
+    const mission = MISSIONS[story >= 16 && day % 12 === 0 ? 15 : 14]
+    return { key: dayKey(date), date, a: 'edge', b: 'edge', mood: mission.mood, wind, season: mission.season, title: mission.name, goals: mission.goals, mission }
+  }
   const no = new Set([...TASKS[a].no, ...TASKS[b].no, ...(b === 'chase' ? ['clean'] : [])]), long = Math.max(TASKS[a].par, TASKS[b].par); if (a === 'chase' || b === 'chase') no.add('speed')
   const pool: Goal[] = [G.speed([240, 260, 280][n % 3]), G.first(1), G.clean(2), G.quick(Math.round(long / 60 + .5)), G.save(80), G.low(), G.style([180, 240, 300][n % 3]), G.skim(), G.safe()].filter(g => !no.has(g.id))
   const g1 = deal(pool, day, 41), rest = pool.filter(g => g !== g1), g2 = rest[Math.floor(r() * rest.length)], goals = [g1, g2], crow = r() < .5; if (again % 2) { [a, b] = [b, a]; if (S.a && story > S.at) mood = deal(SKY[L.s], day, 37) } const A = TASKS[a], title = A.place, season: SeasonK = A.south && L.s === 'winter' ? 'autumn' : L.s

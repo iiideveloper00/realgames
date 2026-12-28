@@ -6,7 +6,7 @@ import { windAt } from '../world/wind'
 
 const g = 9.81, RHO = 1.2
 /** hug：貼著樹冠飛時由輔助給的航跡角；sprint：衝刺（體力換速度） */
-export interface Input { x: number; y: number; tuck: boolean; brake: boolean; hug?: number; sprint?: boolean }
+export interface Input { swipe?: number; x: number; y: number; tuck: boolean; brake: boolean; hug?: number; sprint?: boolean }
 export interface FlightEvents { crash?(why: string): void; bump?(k: number): void; splash?(): void; perch?(): void; flap?(): void; leaves?(k: number): void }
 
 /** 遊隼的飛行：重量、升力、誘導阻力、寄生阻力都用真實量級（0.9 kg、翼面積 0.13 m²、收翅截面約 13 cm²） */

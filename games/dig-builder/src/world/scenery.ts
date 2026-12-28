@@ -38,6 +38,13 @@ export class Scenery {
     this.wn = new Texture('tex/water_n.webp', scene, false, true); const t = ktx(scene, 'cards'); t.hasAlpha = true; const c = this.cards = new PBRMaterial('cards', scene); c.albedoTexture = t; c.metallic = 0; c.roughness = .85; c.transparencyMode = 1; c.alphaCutOff = .42; c.backFaceCulling = false; c.twoSidedLighting = false; c.maxSimultaneousLights = 1; c.specularIntensity = .3; c.useAlphaFromAlbedoTexture = true; new NearFade(c);
   }
   private cardMesh(name: string, q: { p: V3; u: V3; v: V3; n: V3; uv: [number, number, number, number]; c?: number; t?: number[] }[]) { const pos: number[] = [], nor: number[] = [], uv: number[] = [], ind: number[] = [], col: number[] = []; for (const k of q) { const o = pos.length / 3; for (const [a, b] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(k.p[0] + k.u[0] * a + k.v[0] * b, k.p[1] + k.u[1] * a + k.v[1] * b, k.p[2] + k.u[2] * a + k.v[2] * b); nor.push(...k.n); uv.push(a < 0 ? k.uv[0] : k.uv[2], b ? k.uv[3] : k.uv[1]); const s = (k.c ?? 1) * (b ? 1 : .62); const T = k.t ?? [1, 1, 1]; col.push(s * T[0], s * T[1], s * T[2], 1); } ind.push(o, o + 1, o + 2, o, o + 2, o + 3); } const m = new Mesh(name, this.scene); packUV(m, pos, nor, uv, col, ind); m.material = this.cards; m.isPickable = false; m.hasVertexAlpha = false; m.receiveShadows = false; return m; }
+  /** 與行道樹共用葉片圖集，藤蔓隨所附的牆面一起剝落。 */
+  ivy() {
+    return this.cardMesh('ivy', [
+      { p:[0,-.29,0], u:[.36,.04,0], v:[.07,.64,0], n:[0,.6,-.8], uv:[.004,.01,.496,.99] },
+      { p:[.08,-.48,-.025], u:[.18,-.04,0], v:[-.06,.51,0], n:[0,.28,-.96], uv:[.004,.01,.496,.99], c:.75 },
+    ]);
+  }
   private inst(m: Mesh, list: { x: number; y: number; z: number; r: number; s: number; sy?: number }[]) { const b = new Float32Array(Math.max(1, list.length) * 16); list.forEach((o, i) => Matrix.Compose(new Vector3(o.s, o.s * (o.sy ?? 1), o.s), Quaternion.RotationYawPitchRoll(o.r, 0, 0), new Vector3(o.x, o.y, o.z)).copyToArray(b, i * 16)); m.thinInstanceSetBuffer('matrix', b, 16, false); m.thinInstanceCount = list.length; m.alwaysSelectAsActiveMesh = true; m.freezeWorldMatrix(); return b; }
   /** f：1＝近看（細枝、小葉叢）、0＝遠看（幾片大葉叢） */
   private tree(seed: number, H: number, R: number, n: number, name: string, f = 1): [Mesh, Mesh] {

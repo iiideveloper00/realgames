@@ -26,13 +26,16 @@ const HELP_AFTER = 40
 const approach = (speed: number) => Math.max(13, 10 + speed * speed / 12)
 export const nearParking = (g: Game) => range(g) <= approach(g.rover.horizontalSpeed)
 const helped = (g: Game) => g.S.flags.waitPark > HELP_AFTER
-const grounded = (g: Game) => g.rover.air <= 2 && g.rover.up.y > .6
+const grounded = (g: Game) => !g.rover.landing && g.rover.air <= 2 && g.rover.up.y > .6
 export const safeExit = (g: Game) => g.rover.horizontalSpeed < 2.2 && grounded(g)
 const stable = (g: Game) => safeExit(g) && (helped(g) || g.rover.horizontalSpeed < 1.4)
 export const parkingWait = (g: Game) => range(g) <= 13 && (!g.S.flags.parked || !stable(g))
-export const needsRight = (g: Game) => helped(g) && !grounded(g) && range(g) <= 13 && g.rover.horizontalSpeed < 2.2
+export const needsRight = (g: Game) => !grounded(g) && g.rover.horizontalSpeed < 2.2 &&
+  (range(g) <= 13 ? helped(g) : g.S.flags.stuckSlope >= 4)
 // 玩家按救援才移車。避開站點中心，沿平緩地面重新落地，仍須實際停穩。
 export function recoverParking(g: Game) {
+  delete g.S.flags.stuckSlope
+  if (range(g) > 13) { g.rover.right(); g.hud.assisting(); return }
   const target = dest(g), T = g.w.terrain, p = new Vector3()
   let slope = Infinity, yaw = 0
   for (let i = 0; i < 16; i++) {
@@ -49,8 +52,8 @@ export function recoverParking(g: Game) {
 }
 
 export function clearSurvey(f: Record<string, number>) {
-  delete f.survey
-  delete f.parked; delete f.sample; delete f.parking; delete f.waitPark
+  delete f.survey; delete f.settling
+  delete f.parked; delete f.sample; delete f.parking; delete f.waitPark; delete f.stuckSlope
 }
 
 export function setSurvey(g: Game, active: boolean) {
@@ -71,7 +74,7 @@ function work(g: Game): Spot[] {
     run: () => {
       if (last) return g.deliverSurvey()
       if (loading) {
-        f.survey++; delete f.sample; delete f.parked; delete f.parking; delete f.waitPark
+        f.survey++; delete f.sample; delete f.parked; delete f.parking; delete f.waitPark; delete f.stuckSlope
         g.rover.gain(.15)
       } else f.sample = 1
       g.snd.ok()
@@ -89,6 +92,13 @@ export const SURVEY: Step = {
     const f = g.S.flags
     if (g.mode !== 'drive' && !f.parked && f.parking === undefined) return
     const d = range(g)
+    if (g.mode === 'drive' && d > 13 && !grounded(g) && g.rover.horizontalSpeed < 2.2) f.stuckSlope = (f.stuckSlope ?? 0) + dt
+    else if (f.stuckSlope) delete f.stuckSlope
+    if (f.parked && g.rover.landing) {
+      f.settling = (f.settling ?? 0) + dt
+      if (f.settling < 3) return
+    }
+    delete f.settling
     if (f.parked && (d > 14 || !stable(g))) { delete f.parked; delete f.parking }
     if (g.mode !== 'drive' || g.rover.flipped > .5 || f.parked) {
       if (f.parking !== undefined) { delete f.parking; g.hud.gauge(null); g.hud.gesture('') }

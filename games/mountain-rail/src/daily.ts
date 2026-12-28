@@ -1,7 +1,7 @@
 /** 每日時刻表：只看本機日期與司機等級，同一天重開都一樣。純資料，可在 node 測試。 */
 import { A, B, C, DN, DA, DB, DS, STUB, STATIONS, stopAt } from './route.ts'
 import { FIGS, type FigKind } from './snowline.ts'
-import { st, type Mission, type Evt, type Step, type Job } from './missions.ts'
+import { recovery, st, type Mission, type Evt, type Step, type Job } from './missions.ts'
 import type { CarKind } from './train.ts'
 import { rng } from './util.ts'
 import { lookFor } from './season.ts'
@@ -39,7 +39,7 @@ Object.assign(T, {
 } satisfies Record<string, Tpl>)
 const POOL = [['mail', 'climb', 'flat', 'fair'], ['back', 'log', 'market', 'down', 'peak'], ['clear', 'night', 'lamp']], /** 雪山線開通以後，每天至少有一班在雪山上 */ SNOW = ['plow', 'fair', 'supply'], TIME: [number, number][] = [[6, 40], [12, 20], [18, 30]]
 export const SLOT = ['早班', '午班', '末班']
-export const levelOf = (stars: Record<string, number>) => stars.s3 ? 5 : stars.m4 ? 4 : stars.m3 ? 3 : stars.m2 ? 2 : 1
+export const levelOf = (stars: Record<string, number>) => stars.r1 ? 6 : stars.s3 ? 5 : stars.m4 ? 4 : stars.m3 ? 3 : stars.m2 ? 2 : 1
 /** 看得到雲海的路線，雲頂在多高 */
 export const CLOUD: Record<string, number> = { climb: 62, log: 84, down: 70 }
 export const RAIN: Record<string, [number, number]> = { storm: [1, 1], mist: [.25, .5] }
@@ -47,16 +47,17 @@ export const RAIN: Record<string, [number, number]> = { storm: [1, 1], mist: [.2
 const POOL0 = [['mail', 'climb', 'flat'], ['back', 'log', 'down', 'peak'], ['clear', 'night', 'lamp']]
 const which = (n: number, i: number, lv: number, old = false) => { const p = (old ? POOL0 : POOL)[i].filter(id => T[id].lv <= lv), sn = old ? [] : SNOW.filter(id => T[id].lv <= lv); return sn.length && i === n % 3 ? sn[Math.floor(n / 3) % sn.length] : p[(n + i) % p.length] }
 function trip(key: string, i: number, lv: number, id: string): Mission {
+  if (id === 'rescue') return { ...recovery(false), id: `d-${key}-${i}-${lv}`, intro: 'd_rescue', name: '救援班', time: '12:40' }
   const n = dayNum(key), q = rng(hash(key + '#' + i)); for (let k = 0; k < 3; k++) q(); const t = T[id], mood = pick(q, t.moods), m = t.make(q, mood), [rain, wet] = RAIN[mood] ?? [0, 0], name = (x: string) => STATIONS.find(s => s.id === x)!.name
   return { id: `d-${key}-${i}-${lv}`, name: t.name, sub: `${name(t.from)} → ${name(t.to)}`, mood, rain, wet, sea: id === 'peak', look: m.p === DS ? 'snow' : id === 'peak' ? 'sea' : lookFor(n, i, !!CLOUD[id]), intro: `d_${id}`, job: t.job, to: t.to, time: `${pad(TIME[i][0])}:${pad(TIME[i][1] + span(q, 0, 28))}`, ...m, ev: m.ev.filter(e => e.k !== 'fog') /* 每天的景色要看得清楚，不放濃霧 */ }
 }
 /** 某一天的三班車 */
 export function timetable(key: string, lv: number, old = false): Mission[] {
-  const n = dayNum(key), I = POOL.map((_, i) => which(n, i, lv, old)); /* 雪山班剛好和別的時段一樣時，那個時段換下一種 */ I.forEach((id, i) => { if (i !== n % 3 && I.indexOf(id) !== I.lastIndexOf(id)) { const p = POOL[i].filter(q => T[q].lv <= lv); I[i] = p[(p.indexOf(id) + 1) % p.length] } }); const L = I.map((id, i) => trip(key, i, lv, id)); /* 同一天的早班和午班不要一樣 */ if (L[0].look === L[1].look && L[0].p !== DS) L[0].look = lookFor(n, 0, false); return L
+  const n = dayNum(key), I = POOL.map((_, i) => which(n, i, lv, old)); /* 雪山班剛好和別的時段一樣時，那個時段換下一種 */ I.forEach((id, i) => { if (i !== n % 3 && I.indexOf(id) !== I.lastIndexOf(id)) { const p = POOL[i].filter(q => T[q].lv <= lv); I[i] = p[(p.indexOf(id) + 1) % p.length] } }); if (!old && lv >= 6 && n % 3 !== 1) I[1] = 'rescue'; const L = I.map((id, i) => trip(key, i, lv, id)); /* 同一天的早班和午班不要一樣 */ if (L[0].look === L[1].look && L[0].p !== DS) L[0].look = lookFor(n, 0, false); return L
 }
 /** 今天（或指定那天）這位司機的三班車；首頁和班次頁都問這裡 */
 export const tableOf = (S: Pick<Save, 'today' | 'stars'>, k = dayKey()) => S.today.k === k ? timetable(k, S.today.lv, S.today.old) : timetable(k, levelOf(S.stars))
 export const tipOf = (m: Mission) => T[m.intro.slice(2)]?.tip ?? ''
 /** 開到一半的班次：存檔記了是哪一種（tp）就照它找；沒記的是改版前的存檔，照舊班表找，不會接到另一趟車 */
-export function dailyById(id: string, tp?: string) { const r = /^d-(\d{4}-\d\d-\d\d)-(\d)-(\d)$/.exec(id); if (!r) return null; const i = +r[2], lv = +r[3], w = tp ?? which(dayNum(r[1]), i, lv, true), m = timetable(r[1], lv)[i]; return m?.intro === 'd_' + w ? m : m && T[w] ? trip(r[1], i, lv, w) : null }
+export function dailyById(id: string, tp?: string) { const r = /^d-(\d{4}-\d\d-\d\d)-(\d)-(\d)$/.exec(id); if (!r) return null; const i = +r[2], lv = +r[3], w = tp ?? which(dayNum(r[1]), i, lv, true), m = timetable(r[1], lv)[i]; return m?.intro === 'd_' + w ? m : m && (T[w] || w === 'rescue') ? trip(r[1], i, lv, w) : null }
 void B

@@ -63,7 +63,16 @@ export function pilot(g: Game) {
   /** 打最近的敵蟻直到清空半徑內 */
   const clearFoes = (max = 60, r = 90) => { const t0 = T; let bt = 0; while (T - t0 < max) { const f = g.colony.ants.filter((a) => a.side === 1 && a.alive && a.b.c.distanceTo(g.player.b.c) < r).sort((a, b) => a.b.c.distanceTo(g.player.b.c) - b.b.c.distanceTo(g.player.b.c))[0]; if (!f) break; bt -= 1 / 60; steer(f.b.c.x, f.b.c.z, f.b.c.distanceTo(g.player.b.c) > 7 ? 1 : 0.2); if (bt <= 0) { press(g.colony.followers < 2 ? 'rally' : 'bite'); bt = 0.4 } frame() } stop(); return Math.round(T - t0) }
   /** 每日遠征：依目標玩完一趟 */
-  const day = () => { const R: unknown[] = []; const goal = g.daily!.day.goal; press('rally'); wait(1.5); press('rally'); wait(1)
+  const day = () => { const R: unknown[] = []; const goal = g.daily!.day.goal
+    if (goal === 'flood') {
+      for (let i=0; i<200 && g.mode==='play'; i++) {
+        const s = g.burrow!.sim
+        if (s.guide.length) s.stroke(s.guide)
+        wait(1)
+      }
+      return [g.result?.stars]
+    }
+    press('rally'); wait(1.5); press('rally'); wait(1)
     const big = () => g.food.items.filter((i) => i.tag.startsWith('big') && i.eat <= 0).sort((a, b) => Math.hypot(a.c.x, a.c.z) - Math.hypot(b.c.x, b.c.z))
     if (goal === 'honey') { const t0 = T; while (g.step < 1 && g.mode === 'play' && T - t0 < 300) { const h = g.herd
       if (g.player.carry) { go(() => g.player.carry ? NEST : null, 7, 30); if (g.player.carry) press('drop'); frame(); continue }

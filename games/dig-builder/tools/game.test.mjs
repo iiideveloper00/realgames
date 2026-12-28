@@ -14,6 +14,19 @@ registerHooks({
     return next(id, context);
   },
   load(url, context, next) {
+    if (url.endsWith('/src/main.ts')) {
+      // 只載入正式的網格預熱迴圈，略過 DOM、WebGL 與首頁啟動。
+      const src=readFileSync(new URL(url),'utf8');
+      const start=src.indexOf('// 預熱全部');
+      return {format:'module-typescript',shortCircuit:true,source:`
+        import { inFrames } from './core/util';
+        export function installWarm(game) {
+          const {scene,fx}=game, warmVersion=0, nap=()=>new Promise(setImmediate);
+          ${src.slice(start,src.indexOf('await nap();',start))}
+          ${src.match(/const visible = .*;/)[0]}
+          ${src.match(/game\.warm = .*;/)[0]}
+        }`};
+    }
     if (url.endsWith('/core/ktx.ts')) return { format:'module-typescript', shortCircuit:true,
       source:readFileSync(new URL(url),'utf8') + '\nexport { levels, pull };' };
     return next(url, context);
@@ -127,14 +140,14 @@ test('21 打撈獎金與續玩階段同存',async()=>{
   assert.equal(s.money,3000); assert.equal(s.pc.stage,1);
 });
 test('24 靠港完工後再切背景，船和獎金只算一次',()=>{
-  const g=game(24),h=g.harbor; g.stage=1;
+  const g=game(24),h=g.harbor; g.flush=Game.prototype.flush; g.stage=1;
   Object.assign(h,{endT:.01,sail:noop,unload:noop});
   h.mission(.02,false); const paid=load().money; assert.ok(paid>0);
   h.mission(.02,false); g.complete(); g.checkpoint(); const s=load();
   assert.deepEqual([s.port.ships,s.port.cargo,s.pc,s.money],[1,3,null,paid]);
 });
 test('26 跨午夜結算用開工日，同日不重算橋數',()=>{
-  const g=game(26); g.harbor.day=20000; g.complete(); assert.equal(load().port.last,20000);
+  const g=game(26); g.flush=Game.prototype.flush; g.harbor.day=20000; g.complete(); assert.equal(load().port.last,20000);
   g.won=false; g.complete(); assert.equal(load().port.bridges,1);
 });
 test('貼圖部分下載後無回應，12 秒中止',async t=>{
@@ -341,7 +354,7 @@ function shift(w,h) {
   const acts=element(), button=Object.assign(element(),{dataset:{a:'pour'},closest:()=>button,
     getBoundingClientRect:()=>({x:w-88,y:h-86,width:74,height:74})});
   acts.querySelector=s=>s==='.hot' && acts.innerHTML?.includes('bb hot') ? button : null;
-  const empty={querySelector:()=>null};
+  const empty={querySelector:()=>null,classList:element().classList};
   const hud=Object.assign(Object.create(Hud.prototype),g.hud,{
     root:empty,fingers:new Map(),wh:new Map(),al:[],e:{acts,mach:empty,top:empty},sh:{},hp:[],points:[],
     r:{dots:Array.from({length:8},element),tip:element(),hand:element(),ring:element(),fill:element()},
@@ -510,9 +523,9 @@ test('第三艘短線停在堤外，手指每一段都能畫',t=>{
   const via=port.hint().via.map(p=>[p.x,p.z]); assert.ok(via.length>1);
   for(let i=1;i<via.length;i++) assert.ok(port.clear(via[i-1],via[i]),JSON.stringify(via));
 });
-test('藍圖開工黑幕前就清除舊吊裝續玩點，舊壞檔不能越界',()=>{
+test('藍圖開工不能蓋掉舊吊裝續玩點，舊壞檔不能越界',()=>{
   const g=game(12); g.begin=noop; g.save.job={k:'cafe',seed:8}; g.save.tc={m:11,stage:1,jobId:JSON.stringify(['cafe',8,null,null,null])};
-  g.startJob({k:'own'}); assert.equal(g.save.tc,null);
+  g.townMenu=noop; const prev=g.save.tc; g.startJob({k:'own'}); assert.equal(g.save.tc,prev);
   g.save.tc={m:11,stage:1}; assert.equal(g.ck(11),null);
 });
 
@@ -645,10 +658,10 @@ test('14-5 存檔失敗可以重試離開',async()=>{
   g.flush=async()=>true; await g.ui('home',true); assert.equal(home,1);
 });
 test('14-8 不同藍圖不可共用續玩點',()=>{
-  const g=game(11); g.save.job={k:'own',seed:10,p:'A'}; g.save.tc={m:11,stage:0};
+  const g=game(11); g.base=new Float32Array(257*257); g.save.job={k:'own',day:20,daily:false,seed:10,p:'ddd'+'.'.repeat(81)}; g.save.tc={m:11,stage:0};
   assert.equal(g.ck(11),null);
-  g.town={extra:()=>[],step:{t:'pile'}}; g.checkpoint(); assert.ok(g.ck(11));
-  g.save.job.p='B'; assert.equal(g.ck(11),null);
+  g.town={extra:()=>[0,0],step:{t:'dig'}}; g.ter={soil:{h:[],l:[]}}; g.checkpoint(); assert.ok(g.ck(11));
+  g.save.job.p='dddd'+'.'.repeat(80); assert.equal(g.ck(11),null);
 });
 
 test('14-9/10 舉錘轉雙指和取消按鈕只在最後一個來源消失時放棄',async()=>{
@@ -766,7 +779,7 @@ function yard(t,w,h,reset=true) {
     const list=buttons(), p=list[i];
     x??=p.x; y??=p.y+p.h/2;
     const hit=list.filter(q=>{
-      const top=q.y-(g.cargo.pick===q.i?6:0);
+      const top=q.y;
       return Math.abs(q.x-x)<=q.w/2 && y>=top && y<top+q.h;
     });
     assert.deepEqual(hit.map(q=>q.i),[i]);
@@ -788,7 +801,7 @@ test('貨櫃歸位 1.2 秒、60% 準確 '+w+'×'+h,async t=>{
       if(j) assert.ok(b.x-b.w/2>=list[j-1].x+list[j-1].w/2);
     }
     for (const [j,s] of g.cargo.board.entries()) {
-      const b=list[j], dy=g.cargo.pick===j?-6:0;
+      const b=list[j], dy=0;
       for(const dx of [-1.05,1.05]) for(const y of [1.63,1.63+1.2*s.length-.02]) for(const z of [-22.08,-19.92]) {
         if(!s) continue;
         const p=g.screen(new Vector3(-4+(j-2)*3.4+dx,y,z));
@@ -864,7 +877,7 @@ test('16-2 舊小鎮工程沒有 jobId，驗證階段後續玩，不能套到別
   delete g.save.tc.jobId; g.save.tc.soil='!'; assert.equal(g.ck(11),null);
   g.townMenu=noop; g.startJob({k:'cafe'}); assert.equal(g.save.job.k,'pond'); assert.ok(g.save.tc);
   g.save.tc.soil='AA=='; assert.equal(g.ck(11),null);
-  g.save.job.k='pool'; g.save.tc.stage=1; g.save.tc.concrete=[1]; assert.equal(g.ck(11),null);
+  g.save.tc.soil=''; g.save.job.k='pool'; g.save.tc.stage=1; g.save.tc.concrete=[1]; assert.equal(g.ck(11),null);
   g.save.tc.concrete=Array(9*6+1).fill(1); assert.ok(g.ck(11));
 });
 test('16-3 持續存不下仍可長按離開，衝突有重載',async()=>{
@@ -956,4 +969,434 @@ test('16-18 回首頁清除土堆和液壓負載',async()=>{
   const e={pose:noop,soilMesh:{setEnabled:v=>visible=v},load:1,hyd:1,resist:1,fill:1,forceDump:true};
   Excavator.prototype.resetArm.call(e);
   assert.deepEqual([visible,e.load,e.hyd,e.resist,e.fill,e.forceDump],[false,0,0,0,0,false]);
+});
+
+const {baseHeight}=await import('../src/world/layout.ts');
+const {Crane}=await import('../src/machines/crane.ts');
+const {Scenery}=await import('../src/world/scenery.ts');
+const {Puffs}=await import('../src/world/soilfx.ts');
+const {PBRMaterial}=await import('@babylonjs/core/Materials/PBR/pbrMaterial');
+const {RawTexture}=await import('@babylonjs/core/Materials/Textures/rawTexture');
+function demolitionSite(t,w,h) {
+  const old={...view}, sim=shift(w,h), {g,display,port}=sim;
+  t.after(()=>{sim.dispose(); Object.assign(view,old);});
+  Object.assign(view,{sl:24,sr:24,sb:24,revision:view.revision+1});
+  data.clear(); data.set(slotKey(),JSON.stringify({v:1,done:24,money:876,port:{ships:4,sorted:true}}));
+  const off={setEnabled:noop};
+  Object.assign(g,{save:load(),sel:0,setup:Game.prototype.setup,gen:0,rest:noop,fx:{clear:noop,update:noop,puffs:{dust:noop}},
+    autoP:{},ctx:{cast:noop},str:{paint:null,hide:noop},sky:{set:noop,update:noop},updateSound:noop,
+    gigs:{leave:noop},crowd:{clear:noop,update:noop},haul:{reset:noop},town:{leave:noop},hill:{leave:noop},
+    water:{plugin:{},update:noop},ground:{prepare:noop},base:new Float32Array(),signal:{mesh:off,set:noop},ghost:off,
+    scn:{goto:noop,makeProps:noop,resetTufts:noop},soilP:{},girders:[],ter:{groundAt:()=>0,soil:{h:[],surcharge:[]},reset:noop,prepare:noop}});
+  const dirt=new PBRMaterial('dirt',g.scene);
+  const tex=p=>RawTexture.CreateRGBATexture(new Uint8Array(p),1,1,g.scene,false,false);
+  dirt.albedoTexture=tex([116,98,79,255]); dirt.bumpTexture=tex([127,127,255,255]); dirt.bumpTexture.gammaSpace=false;
+  Object.assign(g.ctx,{scene:g.scene,ter:g.ter,dirt,paint:()=>({mat:null,plugin:{}})});
+  g.m.crane=new Crane(g.ctx); g.m.crane.setVisible(false);
+  Object.assign(g.scn,{scene:g.scene,ivy:Scenery.prototype.ivy,cardMesh:Scenery.prototype.cardMesh,own:list=>display.trees=list});
+  g.ter.sod=g.ter.stamp=noop;
+  g.ter.groundAt=(x,z)=>baseHeight(x,z,1);
+  const puffs=new Puffs(g.scene);
+  Object.assign(g.fx,{puffs,spawn:noop,update:(dt,cam)=>puffs.update(dt,cam)});
+  display.shared=[...g.scene.meshes];
+  Object.assign(port,{enter:noop,leave:noop,setup:()=>[]}); port.ship.prepare=noop;
+  Object.assign(g.m.excavator,{resetArm:noop}); g.m.truck.setFill=noop;
+  Object.assign(g.hud,{bump:noop,pop:noop,cine:noop,notch:noop,tag:p=>display.tag=p});
+  g.inp.el.setPointerCapture=noop;
+  g.pick(-1); g.menu();
+  const tap=async id=>{assert.ok(display.menu.includes('data-a="'+id+'"'),id+' 未顯示'); await g.ui(id,true);};
+  const tick=(n=1)=>{for(let j=0;j<n;j++) {g.update(.05); g.scene.updateTransformMatrix(true);}};
+  function swing(cancel=false) {
+    const path=g.hud.points; assert.ok(display.hand?.drag && path.length>=4);
+    assert.ok(path.at(-2)>view.sl && path.at(-1)>74 && path.at(-1)<h-view.sb);
+    seaTouch(g,{x:path[0],y:path[1]},'down');
+    const p={x:path.at(-2),y:path.at(-1)};
+    seaTouch(g,p,'move'); tick();
+    if(cancel) g.inp.up({pointerId:4,type:'pointercancel'}); else seaTouch(g,p,'up'); tick(40);
+  }
+  return {g,tap,tick,swing,display};
+}
+test('22 首次撞牆前，停用中的煙塵已換成拆除用的混色著色器',async t=>{
+  const {installWarm}=await import('../src/main.ts');
+  const {g,tap,tick}=demolitionSite(t,915,412);
+  const mesh=g.fx.puffs.mesh, sub=mesh.subMeshes[0];
+  g.scene.fogMode=Scene.FOGMODE_EXP2;
+  for(const tex of [g.ctx.dirt.albedoTexture,g.ctx.dirt.bumpTexture]) tex.getInternalTexture().isReady=true;
+  mesh.setEnabled(false);
+  installWarm(g);
+  await g.warm();
+  const original=sub.effect.defines.split('\n');
+  assert.ok(!original.includes('#define ALPHATEST_AFTERALLALPHACOMPUTATIONS'));
+  await tap('break:28');
+  assert.ok(!mesh.isEnabled() && !g.fx.puffs.n);
+  const warm=sub.effect;
+  assert.deepEqual(warm.defines.split('\n').filter(s=>!original.includes(s)),['#define ALPHATEST_AFTERALLALPHACOMPUTATIONS']);
+  assert.ok(original.every(s=>warm.defines.split('\n').includes(s)));
+  for(const key of ['ALPHABLEND','ALPHAFROMDIFFUSE','VERTEXALPHA','FOG']) assert.ok(warm.defines.includes('#define '+key),key);
+  assert.match(g.scene.getMeshByName('mural').subMeshes[0].effect.defines,/#define MASONRY/);
+  tick(); const d=g.demolition,p=g.hud.points;
+  assert.ok(d.down(p[0],p[1])); d.up(p.at(-2),p.at(-1)); tick(15);
+  assert.ok(mesh.isEnabled() && g.fx.puffs.n);
+  g.scene.incrementRenderId();
+  assert.ok(mesh.isReady(true)); assert.equal(sub.effect,warm);
+});
+test('22 煙囪倒塌前已預熱飛磚、落地碎磚和公園，不留下假實例',async t=>{
+  const {installWarm}=await import('../src/main.ts');
+  const {g,tap,tick}=demolitionSite(t,915,412);
+  for(const tex of [g.ctx.dirt.albedoTexture,g.ctx.dirt.bumpTexture]) tex.getInternalTexture().isReady=true;
+  g.scene.getEngine().getCaps().instancedArrays=true;
+  installWarm(g);
+  g.save.demolition.mural=1; g.pick(4); g.menu(); await tap('break:29');
+  const d=g.demolition, y=d.yard;
+  for(const m of [y.fly.m,y.heap.m]) {
+    assert.ok(!m.isEnabled() && !m.thinInstanceCount);
+    assert.match(m.subMeshes[0].effect.defines,/#define THIN_INSTANCES/);
+    assert.equal(m.subMeshes[0].effect.defines,y.wall.m.subMeshes[0].effect.defines);
+  }
+  const park=y.lawn.subMeshes[0].effect;
+  assert.ok(!y.lawn.isEnabled());
+  assert.equal(park.defines,y.stack.subMeshes[0].effect.defines);
+  assert.doesNotMatch(park.defines,/#define THIN_INSTANCES/);
+  d.preview(0); tick(60);
+  assert.ok(y.lawn.isEnabled() && g.fx.puffs.n);
+  g.scene.incrementRenderId();
+  assert.ok(y.lawn.isReady(true)); assert.equal(y.lawn.subMeshes[0].effect,park);
+});
+for(const [w,h] of [[522,320],[915,412]]) test('18 拆除大隊 '+w+' 舊首頁、手勢、續玩、兩關結算、返回首頁',async t=>{
+  const {g,tap,tick,swing,display}=demolitionSite(t,w,h);
+  assert.match(display.menu,/拆除大隊/); assert.doesNotMatch(display.menu,/data-a="break:29"/);
+  await tap('break:28'); tick(420); assert.equal(g.prog,0);
+  assert.ok(g.teach.need('wreckingBall')); swing(true); assert.equal(g.prog,0);
+  swing(); assert.ok(!g.teach.need('wreckingBall')); const n=g.demolition.run.gone.length; assert.ok(n>0);
+  g.pause(); await g.ui('home',true); assert.equal(g.state,'title'); assert.deepEqual(g.scene.meshes,display.shared);
+  g.save=load(); await tap('break:28'); tick(); assert.equal(g.demolition.run.gone.length,n);
+  for(const m of [28,29]){
+    if(m===29) await tap('break:29');
+    assert.equal(g.mission,m);
+    let shots=0;
+    while(g.state==='play' && shots++<100) {
+      if(g.demolition.end){tick(160);break;}
+      tick(102); assert.ok(display.tag && display.hand);
+      const before=g.demolition.run.gone.length;
+      swing(); assert.ok(g.demolition.run.gone.length>before);
+      assert.ok(g.demolition.yard.fly.n<=24 && g.demolition.yard.heap.n<=40);
+    }
+    assert.equal(g.state,'result'); assert.ok(shots<65);
+    assert.equal(load().demolition[m===28?'mural':'park'],3);
+    if(m===29) assert.ok(g.demolition.yard.lawn.isEnabled() && !g.demolition.yard.stack.isEnabled());
+  }
+  await tap('home'); assert.equal(g.state,'title'); assert.match(display.menu,/拆除大隊/);
+  assert.deepEqual(g.scene.meshes,display.shared); assert.equal(load().money,876); assert.equal(load().port.ships,4);
+  assert.equal(load().demolition.groves,1);
+});
+test('18 停住可求助、不記學會，當日拆牆和主線分開',async t=>{
+  const {g,tap,tick}=demolitionSite(t,522,320);
+  await tap('breakDaily'); tick(410); assert.ok(g.demolition.help);
+  await g.ui('breakHelp',true); tick(41);
+  assert.ok(g.teach.need('wreckingBall')); assert.equal(g.demolition.run.aids,1);
+  assert.ok(load().demolition.daily.day>0); assert.equal(load().demolition.wall,undefined);
+});
+
+function townCheckpoint(k, stage, extra, more={}) {
+  const g=game(11); g.base=new Float32Array(257*257);
+  g.save.job={k,day:21,seed:21,daily:true};
+  g.save.tc={m:11,stage,soil:'',extra,t:30,fuel:.81,cost:0,acc:0,...more};
+  return g;
+}
+test('18 舊檔不能讓空白藍圖卡關或在打樁時解碼非法地形',()=>{
+  const g=townCheckpoint('own',0,[0,0]); g.save.job.p='.'.repeat(84);
+  assert.equal(g.ck(11),null); assert.equal(g.save.tc.jobId,undefined);
+  g.save.job.p='dddd'+'.'.repeat(80); assert.ok(g.ck(11));
+  const mill=townCheckpoint('mill',0,[1],{soil:'!'}); assert.equal(mill.ck(11),null);
+  for(const piles of [[],{},[0,0],[0,4],[-1,1]]) assert.equal(townCheckpoint('mill',0,[2],{piles}).ck(11),null);
+  assert.ok(townCheckpoint('mill',0,[2],{piles:[0,3]}).ck(11));
+  assert.equal(townCheckpoint('pond',0,[2],{piles:[0,1]}).ck(11),null);
+});
+test('18 舊游泳池保留挖完的階段，補齊酬勞，藍圖不能抹掉它',()=>{
+  const g=townCheckpoint('pool',1,[0,1]); g.townMenu=noop; g.begin=()=>assert.fail('不可覆蓋');
+  const c=g.ck(11); assert.ok(c); assert.deepEqual([c.stage,c.t,c.fuel],[1,0,1]);
+  assert.ok(Number.isFinite(g.save.job.pay) && g.save.job.par>0);
+  g.startJob({k:'own'}); assert.equal(g.save.tc,c); assert.equal(g.save.job.k,'pool');
+});
+test('18 最後一箱才失敗，警告可重試並寫入完成盤面',async t=>{
+  const {g,open,tap}=yard(t,522,320); await open();
+  for(const [i,j] of [[0,3],[0,4],[1,0],[1,3],[1,4],[2,4],[2,0]]) {tap(i);tap(j);}
+  await new Promise(setImmediate); let html='',writes=0; g.hud.saveWarning=v=>html=v;
+  const fail=t.mock.method(navigator.locks,'request',async()=>{writes++;throw Error('offline');});
+  tap(2);tap(3);await new Promise(setImmediate);
+  assert.equal(writes,1); assert.match(html,/saveAgain/);
+  const entry=[...data.entries()].find(([k])=>k.includes(':pending:'));
+  const p=JSON.parse(JSON.parse(entry[1]).raw).port; assert.ok(p.sorted && !p.sort);
+  await g.ui('home',true); await g.ui('saveAgain',true); assert.match(html,/leaveUnsaved/);
+  fail.mock.restore(); await g.ui('saveAgain',true); assert.equal(html,''); assert.ok(load().port.sorted);
+});
+
+test('18 兩指和取消不能搬箱或記成學會，320 寬的按區不重疊',async t=>{
+  const old={...view}; t.after(()=>Object.assign(view,old));
+  const {g,open,buttons}=yard(t,320,280);
+  Object.assign(view,{sl:14,sr:14,sb:14,revision:view.revision+1}); await open();
+  const list=buttons(); assert.equal(list.length,5);
+  let end=14;
+  for(const b of list) {
+    assert.ok(b.x-b.w/2>=end-.001 && b.w>=48 && b.h>=48); end=b.x+b.w/2;
+  }
+  assert.ok(end<=306.001);
+  const down=(i,id)=>{
+    const b={...element(),dataset:{a:'crate:'+i},closest:()=>b,isConnected:true};
+    g.hud.down({target:b,pointerId:id,preventDefault:noop,clientX:list[i].x,clientY:120});
+  };
+  down(0,1); down(3,2); g.hud.up(2); g.hud.up(1,true);
+  assert.equal(g.cargo.pick,-1); assert.ok(g.teach.need('sort')); assert.equal(g.save.port.sort,undefined);
+  down(0,1); g.hud.up(1); down(3,2); g.hud.up(2,false,{clientX:0,clientY:200});
+  assert.equal(g.cargo.pick,0); assert.ok(g.teach.need('sort'));
+});
+test('18 矮螢幕造橋停住九秒後整段示範仍在撤銷鍵上方',t=>{
+  const old={...view}, sim=shift(568,240), {g,port,camera,display}=sim;
+  t.after(()=>{sim.dispose(); Object.assign(view,old);});
+  Object.assign(view,{sl:14,sr:14,sb:24,revision:view.revision+1});
+  Object.assign(g,{state:'play',mission:23,camY:0,camP:.42,userOrbit:0,camD:20});
+  port.pre(23); port.piers=[-22,-6,10]; port.convoy=false;
+  g.hud.e.acts.getBoundingClientRect=()=>({width:160,left:394,right:554,top:142,bottom:216});
+  g.hud.tag=p=>display.tag=p; g.teach.enter(); camera(.03,true);
+  for(let n=0;n<360;n++){
+    g.clock+=1/30; camera(1/30); g.overlay(1/30);
+    if(n<270) continue;
+    assert.ok(display.hand && display.tag);
+    assert.ok(display.hand.y+35<142,display.hand.y+' 手勢太低');
+    assert.match(g.hud.r.hand.style.transform,/scale\([^,]+,-/);
+  }
+  const b=port.hint().B, p=g.screen(b);
+  assert.ok(Math.abs(port.onBridge(p.x,p.y)-b.x)<.05);
+});
+test('18 拆煙囪擦撞護欄會扣星，取消或暫停不發球',async t=>{
+  const {g,tap,tick}=demolitionSite(t,522,320);
+  g.save.demolition.mural=1; g.pick(4); g.menu(); await tap('break:29'); tick();
+  const d=g.demolition, x=d.sx, y=d.sy;
+  assert.ok(d.down(x,y)); d.move(x-78,y); g.pause(); d.up(x-78,y); tick(60);
+  assert.equal(d.run.swings,0); g.pauseAt=0; await g.ui('back',true); tick();
+  assert.ok(d.down(x,y)); d.up(x-d.unit*.21,y); tick(41);
+  assert.equal(d.run.faults,1); assert.ok(g.teach.need('wreckingBall'));
+  assert.equal(load().demolition.stack.faults,1); assert.equal(d.run.gone.length,0);
+});
+test('18 每日公園種樹同一天只計一次，重玩保留最佳星數',async t=>{
+  const {g,tap,tick}=demolitionSite(t,915,412);
+  for(let i=0;i<2;i++) {
+    await tap('breakDaily'); tick();
+    const d=g.demolition; d.preview(1); tick();
+    if(i){ tick(410); await g.ui('breakHelp',true); }
+    else { const path=g.hud.points; d.down(path[0],path[1]); d.up(path.at(-2),path.at(-1)); }
+    tick(124); assert.equal(g.state,'result');
+    const p=load().demolition; assert.equal(p.groves,1); assert.equal(p.stars,3);
+    assert.equal(p.mural,0); assert.ok(p.last>0); assert.equal(p.daily,undefined);
+    await tap('home');
+  }
+});
+test('18 主頁儲存失敗，返回鍵可長按退出，取消及第二指不算',async t=>{
+  const {g}=yard(t,522,320); let exits=0,html='';
+  g.hud.scr={classList:{contains:k=>k==='menu'}}; g.hud.saveWarning=v=>html=v;
+  g.flush=async()=>false; await g.nativeBack(()=>exits++);
+  assert.match(html,/data-a="exitUnsaved"/); assert.match(html,/data-h="600"/);
+  t.mock.timers.enable({apis:['setTimeout']});
+  const b={...element(),isConnected:true,dataset:{a:'exitUnsaved',h:'600'},closest:()=>b};
+  const down=id=>g.hud.down({pointerId:id,target:b,preventDefault:noop});
+  down(1); down(2); t.mock.timers.tick(599); assert.equal(exits,0);
+  g.hud.drop(); t.mock.timers.tick(800); assert.equal(exits,0);
+  down(3); t.mock.timers.tick(600); assert.equal(exits,1); g.hud.up(3,true);
+});
+test('18 舊墩不動不可刪，撤銷移動回原位',()=>{
+  const g=game(23), h=g.harbor; h.pre(23); h.ghosts=noop; g.checkpoint=noop;
+  g.buzz=g.hud.objective=g.hud.meter=noop; g.fx={puffs:{splash:noop}}; g.inp.point=null; g.teach.did=noop;
+  h.piers=[-22,-6,10,22]; h.draw={i:3,d:22,x:22,ok:true}; h.planning(.02);
+  h.undoPier(); assert.deepEqual(h.piers,[-22,-6,10,22]);
+  h.piers[3]=24; h.draw={i:3,d:22,x:24,ok:true}; h.planning(.02);
+  assert.equal(h.lastPier,24); h.undoPier(); assert.deepEqual(h.piers,[-22,-6,10,22]);
+});
+test('18 土方睡眠遇到施工會醒，車斗重裝刷新土量',async()=>{
+  const {Soil}=await import('../src/world/soil.ts'), {Truck}=await import('../src/machines/truck.ts');
+  const soil=new Soil(64,.25,-8,-8);
+  soil.relax(.016); assert.ok(soil.asleep);
+  soil.touch(15,15,18,18); soil.relax(.016); assert.ok(soil.activeTiles>0);
+  for(let i=0;i<7;i++) soil.relax(.016);
+  assert.ok(soil.asleep); soil.wakeAll(); soil.relax(.016); assert.equal(soil.activeTiles,81);
+  const truck=Object.assign(Object.create(Truck.prototype),{tilt:0,cells:new Float32Array(9*21)});
+  truck.setFill(0); truck.relaxBed(.016); assert.equal(truck.vol,0);
+  truck.setFill(6); truck.relaxBed(.016); assert.ok(Math.abs(truck.vol-6)<.0001);
+  truck.setFill(0); assert.equal(truck.vol,0);
+});
+
+test('19 拆除場材質、砌體法線和 UV、吊臂滑輪、鏡頭與回收',async t=>{
+  for(const [w,h] of [[522,320],[915,412],[960,400]]) {
+    const {g,tap,tick,display}=demolitionSite(t,w,h);
+    const inside=(p,what)=>{
+      const q=g.screen(p);
+      assert.ok(q.x>0 && q.x<w && q.y>0 && q.y<h && q.z>0 && q.z<1,what+' '+w+' '+JSON.stringify(q));
+    };
+    for(const m of [28,29]) {
+      if(m===29) { g.save.demolition.mural=1; g.pick(4); g.menu(); }
+      await tap('break:'+m); tick();
+      const d=g.demolition,y=d.yard,c=g.m.crane,stone=y.stone;
+      assert.equal(stone.albedoTexture,g.ctx.dirt.albedoTexture);
+      assert.ok(y.vines.n>0);
+      assert.equal(y.wall.n+(y.coping?.n??0),m===28?120:72);
+      assert.equal(stone.bumpTexture,g.ctx.dirt.bumpTexture);
+      assert.equal(stone.bumpTexture.gammaSpace,false);
+      assert.equal(g.fx.puffs.mesh.material.transparencyMode,2);
+      assert.ok(stone.pluginManager.getPlugin('Masonry'));
+      if(w===915) {
+        // NullEngine 只跑 Babylon 的著色器前處理，不建立圖形裝置。
+        g.scene.getEngine().getCaps().standardDerivatives=true;
+        for(const tex of [stone.albedoTexture,stone.bumpTexture]) tex.getInternalTexture().isReady=true;
+        for(const mesh of [y.wall.m, y.stack||g.scene.getMeshByName('mural')]) {
+          for(let k=0;k<100 && !mesh.isReady(true);k++) await new Promise(setImmediate);
+          const effect=mesh.subMeshes[0].effect;
+          for(const key of ['MASONRY','UV1','ALBEDO','VERTEXCOLOR','BUMP']) assert.ok(effect.defines.includes('#define '+key));
+          assert.equal(effect.defines.includes('#define THIN_INSTANCES'),mesh===y.wall.m);
+          assert.ok(effect.vertexSourceCode.includes('vBond=') && effect.fragmentSourceCode.includes('float grain='));
+          // NullEngine 保留 GLSL 條件，實際選用哪一支由上面的 THIN_INSTANCES 決定。
+          assert.match(effect.fragmentSourceCode,/#ifdef THIN_INSTANCES\s+const vec2 brickSize=vec2\(\.77,\.275\);\s+#else\s+const vec2 brickSize=vec2\(\.385,\.1375\);/);
+          assert.ok(effect.fragmentSourceCode.includes('metallicRoughness=vYardMR'));
+        }
+      }
+      const meshes=y.meshes.filter(o=>o.material===stone);
+      assert.ok(meshes.length>=6 && meshes.includes(y.stack||g.scene.getMeshByName('mural')));
+      for(const mesh of meshes) {
+        const pos=mesh.getVerticesData('position'),uv=mesh.getVerticesData('uv'),normal=mesh.getVerticesData('normal'),idx=mesh.getIndices();
+        assert.equal(uv.length*3,pos.length*2);
+        assert.ok(uv.every(Number.isFinite));
+        for(let i=0;i<idx.length;i+=3) {
+          const a=idx[i],b=idx[i+1],c=idx[i+2],v=j=>Vector3.FromArray(pos,3*j),n=j=>Vector3.FromArray(normal,3*j);
+          const face=Vector3.Cross(v(b).subtract(v(a)),v(c).subtract(v(a)));
+          assert.ok(Vector3.Dot(face,n(a).add(n(b)).add(n(c)))<=1e-6,mesh.name+' winding '+i);
+          if(mesh.name==='brick' || mesh.name==='stack' && i<32*9*6) {
+            const area=Math.abs((uv[2*b]-uv[2*a])*(uv[2*c+1]-uv[2*a+1])-(uv[2*c]-uv[2*a])*(uv[2*b+1]-uv[2*a+1]));
+            const density=Math.sqrt(area/face.length());
+            assert.ok(density>.35 && density<.53,mesh.name+' UV '+density);
+            if(mesh.name==='stack') assert.ok(Vector3.Dot(n(a),new Vector3(pos[3*a],0,pos[3*a+2]-.55))>.9);
+          }
+        }
+      }
+      const cable=()=>{
+        const tip=Vector3.TransformCoordinates(new Vector3(0,1,0),y.rope.computeWorldMatrix(true));
+        assert.ok(Vector3.Distance(tip,c.tip)<.0001); inside(tip,'滑輪');
+      };
+      const foot=y.base.getBoundingInfo().boundingBox;
+      y.base.computeWorldMatrix(true);
+      for(let x=foot.minimumWorld.x+.18;x<foot.maximumWorld.x-.18;x+=.15) {
+        const ground=baseHeight(x,-11,1);
+        assert.ok(ground>-.225 && ground<.28,'基腳必須穿入原地形');
+      }
+      cable(); inside(c.root.position,'履帶'); inside(y.iron.position,'球');
+      for(const b of d.bricks) inside(new Vector3(b.x,b.y,b.z),'磚');
+      if(y.stack) inside(new Vector3(1.44,10.56,-10.45),'煙囪');
+      const was=c.tip.clone(),p=g.hud.points;
+      assert.ok(d.down(p[0],p[1])); d.move(p.at(-2),p.at(-1)); tick(); cable();
+      assert.ok(Vector3.Distance(was,c.tip)>.2); d.cancel();
+      for(let j=0;j<=74;j++) {
+        d.end=j*.1; g.camera(.01,true); g.scene.updateTransformMatrix(true);
+        // 每 0.1 秒取景底七條射線。穿過高低起伏的上下界時都還在 64 m 內場。
+        for(let k=0;k<=6;k++) {
+          const {origin:o,direction:v}=g.ray(k*w/6,h);
+          assert.ok(v.y<0);
+          for(const level of [-.22,.22]) {
+            const p=o.add(v.scale((level-o.y)/v.y));
+            assert.ok(Math.abs(p.x)<32 && Math.abs(p.z)<32 && Math.abs(baseHeight(p.x,p.z,1))<.22);
+          }
+        }
+        if(m===29) {
+          y.finish(d.end,.1);
+          if(y.stack.isEnabled()) {
+            const wm=y.stack.computeWorldMatrix(true);
+            for(const x of [-1.1,1.1]) inside(Vector3.TransformCoordinates(new Vector3(x,10.56,.55),wm),'煙囪口');
+          } else for(const x of [-5.1,13.2]) inside(new Vector3(x,0,-11),'公園');
+        } else for(const x of [-1.9,7.9]) for(const y of [0,6]) inside(new Vector3(x,y,-10.5),'壁畫');
+      }
+      g.pause(); await g.ui('home',true);
+      assert.deepEqual(g.scene.meshes,display.shared); assert.equal(c.boom.scaling.z,1);
+      assert.ok(!c.root.isEnabled() && !g.scene.materials.includes(stone));
+    }
+  }
+});
+
+test('19 煙囪倒下前後都有可見煙塵、向兩側擴散、結算前散盡',async t=>{
+  const {g,tap,tick,display}=demolitionSite(t,915,412);
+  g.save.demolition.mural=1; g.pick(4); g.menu(); await tap('break:29');
+  const d=g.demolition,fx=g.fx.puffs; fx.scale=.45;
+  d.preview(1); tick(14);
+  const p=g.hud.points;
+  assert.ok(d.down(p[0],p[1])); d.move(p.at(-2),p.at(-1)); d.up(p.at(-2),p.at(-1));
+  const seen=()=>{
+    assert.ok(fx.mesh.isEnabled() && fx.mesh.subMeshes[0].indexCount===fx.n*6);
+    const xs=[];
+    for(let i=0;i<fx.n;i++) if(fx.cv[i*64+15]>42) xs.push(fx.d[i*14]);
+    return xs;
+  };
+  tick(15); assert.ok(seen().length>0 && g.shake>0);
+  tick(57); assert.ok(d.yard.stack.isEnabled() && seen().length>=6);
+  tick(20); const xs=seen();
+  assert.ok(xs.length>34 && Math.min(...xs)<0 && Math.max(...xs)>12 && g.shake>0);
+  const clouds=(height,alpha)=>Array.from({length:fx.n},(_,i)=>i).filter(i=>fx.d[i*14+1]>height && fx.cv[i*64+15]>alpha).length;
+  assert.ok(clouds(3.4,100)>=4,'上層濃煙要升過煙囪基座');
+  assert.equal(display.trees.length,4); assert.ok(d.yard.lawn.isEnabled());
+  tick(35); assert.ok(clouds(0,90)>=12,'撞地兩秒後仍有成片煙塵');
+  tick(37); assert.equal(fx.n,0); assert.ok(!fx.mesh.isEnabled());
+});
+
+test('20 抓住球不知往哪拖，停五秒重播，放錯後可求助，暫停不代打',async t=>{
+  const {g,tap,tick,display}=demolitionSite(t,522,320);
+  await tap('break:28'); tick();
+  const d=g.demolition;
+  seaTouch(g,{x:d.sx,y:d.sy},'down'); tick(105);
+  assert.ok(display.hand?.drag,'一直按著球也要看得到怎麼拖');
+  assert.equal(d.run.swings,0);
+  seaTouch(g,{x:d.sx+40,y:d.sy},'up');
+  for(let i=0;i<4;i++) { seaTouch(g,{x:400,y:200},'down'); tick(); }
+  assert.match(g.hud.e.acts.innerHTML,/breakHelp/);
+  await g.ui('breakHelp',true); tick(3); g.pause(); g.freeze(true); g.freeze(false); tick(50);
+  assert.equal(g.state,'pause'); assert.equal(d.run.swings,0);
+  g.pauseAt=0; await g.ui('back',true); tick(40);
+  assert.ok(d.run.aids===1 && g.teach.need('wreckingBall'));
+  await g.ui('retry',true); tick(); assert.equal(g.prog,0); assert.equal(load().demolition.wall.aids,0);
+});
+
+test('20 每日最後一擊後鎖屏離開，隔天開新題保留昨天的星和樹',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,11,28,23,59,55).getTime()});
+  const {g,tap,tick}=demolitionSite(t,915,412);
+  await tap('breakDaily'); const d=g.demolition, day=d.run.day;
+  d.preview(1); tick(); const p=g.hud.points;
+  seaTouch(g,{x:p[0],y:p[1]},'down'); seaTouch(g,{x:p.at(-2),y:p.at(-1)},'up'); tick(18);
+  assert.equal(g.prog,1); assert.equal(g.state,'play');
+  g.pause(); await g.ui('home',true); t.mock.timers.tick(10000); g.save=load();
+  await tap('breakDaily'); tick(); assert.equal(g.prog,0); await g.flush();
+  const s=load().demolition;
+  assert.deepEqual([s.last,s.stars,s.groves,s.daily.day],[day,3,1,day+1]);
+});
+
+test('20 舊關教練的最後一格不影響拆牆學習，兩關各進出五次都回收',async t=>{
+  const {g,tap,tick,swing}=demolitionSite(t,915,412);
+  const counts=()=>['meshes','transformNodes','geometries','materials','textures'].map(k=>g.scene[k].length);
+  const initial=counts(), c=g.m.crane, dust=g.fx.puffs.mesh.material.transparencyMode;
+  g.save.demolition.mural=1; g.pick(4); g.menu();
+  g.bot={hold:true}; g.coach.on=true;
+  for(let i=0;i<5;i++) for(const m of [28,29]) {
+    await tap('break:'+m); tick(); swing();
+    assert.ok(!g.teach.need('wreckingBall'),'親手命中應記成學會');
+    if(m===29) {g.demolition.preview(0); tick(60);}
+    g.pause(); await g.ui('home',true);
+    assert.deepEqual(counts(),initial); assert.equal(g.inp.swing,undefined);
+    assert.equal(c.root.scaling.x,1); assert.equal(c.boom.scaling.z,1);
+    assert.equal(g.fx.puffs.mesh.material.transparencyMode,dust);
+  }
+});
+
+test('20 新手仍從第一關開始，老玩家拆牆重來不會清掉造橋的續玩點',async t=>{
+  const {g,tap,tick,display}=demolitionSite(t,915,412);
+  const veteran=g.save;
+  data.clear(); g.save=load(); g.sel=0; g.hud.point=noop; g.pick(); g.menu();
+  assert.equal(g.sel,1); assert.doesNotMatch(display.menu,/data-a="proj:4"/);
+  await g.ui('break:28',true); await g.ui('breakDaily',true); assert.ok(!g.demolition);
+  const bridge={m:23,stage:0,t:23,fuel:1,cost:0,acc:0,soil:'',extra:[-22,-6]};
+  g.save=veteran; g.save.pc=structuredClone(bridge); g.pick(4); g.menu();
+  await tap('break:28'); tick(); g.pause(); await g.ui('retry',true); tick();
+  g.pause(); await g.ui('home',true); g.save=load(); g.pick(3); g.menu();
+  assert.deepEqual(g.save.pc,bridge); assert.equal(g.sel,23); assert.match(display.menu,/data-a="resume"/);
 });

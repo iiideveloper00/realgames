@@ -3,14 +3,14 @@ import { group } from '../world/group'
 import { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody'
 import { PhysicsShapeBox, PhysicsShapeContainer } from '@babylonjs/core/Physics/v2/physicsShape'
 import { PhysicsMotionType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin'
 import { PhysicsRaycastResult } from '@babylonjs/core/Physics/physicsRaycastResult'
 import type { PhysicsEngine } from '@babylonjs/core/Physics/v2/physicsEngine'
-import '@babylonjs/core/Meshes/instancedMesh'
+import '@babylonjs/core/Meshes/thinInstanceMesh'
 import { Kit, Geo } from '../geo'
 import { M, stick } from '../mats'
 import { G, Lamp } from '../world/materials'
@@ -38,6 +38,22 @@ export class Rover {
     this.lampL = { pos: new Vector3(), dir: new Vector3(0, 0, 1), cone: .80, color: new Color3(1, .93, .8), power: 0, range: 62, on: true }
     this.lampF = { pos: new Vector3(), color: new Color3(1, .45, .2), power: 0, range: 7, on: true }; G.lamps.push(this.lampL, this.lampF)
     scene.onBeforePhysicsObservable.add(() => this.step(pe.getSubTimeStep() ? pe.getSubTimeStep() / 1000 : pe.getTimeStep()))
+  }
+  private rolling: { mesh: Mesh; key: 'mesh' | 'arm' | 'spring'; data: Float32Array }[] = []
+  private local = Matrix.Identity()
+  private turn = new Quaternion()
+  private filter = { collideWith: 1 }
+  // 一組六輪只讓 Babylon 管一份網格。懸吊矩陣在車身座標算，車身交給物理引擎。
+  private syncWheels() {
+    for (const { mesh, key, data } of this.rolling) {
+      for (let i = 0; i < this.wheels.length; i++) {
+        const p = this.wheels[i][key]
+        if (!p.rotationQuaternion) Quaternion.RotationYawPitchRollToRef(0, 0, p.rotation.z, this.turn)
+        Matrix.ComposeToRef(p.scaling, p.rotationQuaternion ?? this.turn, p.position, this.local)
+        this.local.copyToArray(data, i * 16)
+      }
+      mesh.thinInstanceBufferUpdated('matrix')
+    }
   }
   private model() {
     const s = this.scene, r = this.root, K = new Kit({ hull: M.white, alu: M.alu, dark: M.dark, foil: M.foil, cell: M.cell, orange: M.orange, lampW: M.lampW, lampR: M.lampR, fabric: M.fabric, screen: M.screen, decal: M.decal }, { foil: 1.6, fabric: 2.2 }), g = K.g
@@ -111,13 +127,22 @@ export class Rover {
     const c = new Kit({ dark: M.dark }); const coil: [number, number, number][] = []; for (let i = 0; i <= 60; i++) { const t = i / 60; coil.push([Math.cos(t * 6 * 6.283) * .05, -t, Math.sin(t * 6 * 6.283) * .05]) } c.g.dark.tube(coil, .011, 5); c.g.dark.tube([[0, 0, 0], [0, -1, 0]], .018, 6); const spr = c.build('spring', s, null, false)[0]
     HARD.forEach((h, i) => {
       const side = i % 2, sg = side ? 1 : -1, m = new TransformNode('w' + i, s), ar = new TransformNode('a' + i, s), sp = new TransformNode('s' + i, s); m.parent = ar.parent = sp.parent = r
-      const add = (src: Mesh, p: TransformNode) => { const o = i ? src.createInstance(src.name + i) : src; o.parent = p; o.layerMask = src.layerMask; (o as any).castS = (src as any).castS; if (!i || (src as any).castS) this.meshes.push(o as Mesh); return o }
-      proto.forEach(p => add(p, m)); add(arm, ar); add(spr, sp); m.rotationQuaternion = new Quaternion()
+      m.rotationQuaternion = new Quaternion(); m.position.set(h[0], h[1] - REST, h[2])
       this.wheels.push({ hp: new Vector3(...h), mesh: m, arm: ar, spring: sp, steer: i < 2 ? 1 : i > 3 ? -1 : 0, spin: 0, comp: 0, ground: false, slip: 0, side, load: 0, hit: new Vector3(), fs: 0, fl: 0 }); ar.position.set(sg * .62, .14, h[2]); sp.position.set(sg * .66, .62, h[2])
-    }); group(this.root, 3.6)
+    })
+    for (const mesh of [...proto, arm, spr]) {
+      mesh.parent = r; mesh.alwaysSelectAsActiveMesh = true
+      const data = new Float32Array(HARD.length * 16)
+      mesh.thinInstanceSetBuffer('matrix', data, 16, false)
+      this.rolling.push({ mesh, key: mesh === arm ? 'arm' : mesh === spr ? 'spring' : 'mesh', data })
+      this.meshes.push(mesh)
+    }
+    this.syncWheels()
+    for (const { mesh } of this.rolling) mesh.thinInstanceRefreshBoundingInfo()
+    group(this.root, 3.6)
   }
   /** 工坊配備：0 標準、1 寬胎、2 彈跳懸吊、3 強力馬達 */
-  tune(k: number, up: number) { this.motor = (1 + .35 * up) * (k === 1 ? .95 : k === 3 ? 1.4 : 1); this.mu = k === 1 ? 1.4 : k === 3 ? .92 : 1; this.topK = k === 1 ? .84 : k === 3 ? 1.3 : 1; for (const w of this.wheels) w.mesh.scaling.x = k === 1 ? 1.45 : 1 }
+  tune(k: number, up: number) { this.motor = (1 + .35 * up) * (k === 1 ? .95 : k === 3 ? 1.4 : 1); this.mu = k === 1 ? 1.4 : k === 3 ? .92 : 1; this.topK = k === 1 ? .84 : k === 3 ? 1.3 : 1; for (const w of this.wheels) w.mesh.scaling.x = k === 1 ? 1.45 : 1; this.syncWheels() }
   mu = 1; topK = 1; ice = 1; private hopT = 0
   /** 側向抓地加成：火星重力小，照實算的話 10 m/s 要 27 公尺才轉得過來，開起來像在冰上；煞車時後輪放掉一些，就能甩尾。roll 是側向力往上移的高度，越大越不容易側翻（等於防傾桿） */
   side = 1.7; loose = .55; roll = .55; tight = 8
@@ -145,7 +170,7 @@ export class Rover {
     const go = this.jet && this.driven && this.tank > 0; this.jetK += ((go ? 1 : 0) - this.jetK) * Math.min(1, dt * 9); if (go) { this.tank = Math.max(0, this.tank - dt / 2.6); const f = V[10]; f.copyFrom(fw).scaleInPlace(MASS * 5.6 * Math.max(0, 1 - this.speed / (11.5 * this.topK * 1.65))).addInPlace(up.scaleToRef(MASS * .35, V[9])); this.body.applyForce(f, com) }
     for (const w of this.wheels) {
       const o = V[4], e = V[5]; w.hp.rotateByQuaternionToRef(q, o); o.addInPlace(pos).addInPlaceFromFloats(up.x * .25, up.y * .25, up.z * .25); const L = REST + .25 + R; e.copyFrom(up).scaleInPlace(-L).addInPlace(o)
-      this.pe.raycastToRef(o, e, this.ray, { collideWith: 1 }); const was = w.comp
+      this.pe.raycastToRef(o, e, this.ray, this.filter); const was = w.comp
       if (!this.ray.hasHit) { w.comp = Math.max(0, w.comp - dt * 1.6); w.ground = false; w.load = 0; w.slip *= .9; air++; if (thr) w.spin += dt * thr * 16; else w.spin += w.slip * dt; continue }
       const d = this.ray.hitDistance, n = this.ray.hitNormalWorld; w.hit.copyFrom(this.ray.hitPointWorld); const al = Math.max(0, Math.min(1, (Vector3.Dot(n, up) - .3) / .35)); w.comp = Math.min(TRAVEL + .06, Math.max(0, L - d), was + 7 * dt); w.ground = al > 0   // 壓縮速度有上限、側躺時輪子不出力，翻車才不會越彈越高
       const v = V[6], rr = w.hit.subtractToRef(com, V[7]); Vector3.CrossToRef(av, rr, v); v.addInPlace(lv)
@@ -159,7 +184,7 @@ export class Rover {
       w.fs = Fs; w.fl = Fl; const F = V[10]; F.copyFrom(n).scaleInPlace(N); f.scaleAndAddToRef(Fl, F); this.body.applyForce(F, w.hit); sd.scaleInPlace(Fs); w.hit.addToRef(up.scaleToRef(up.y > .72 ? this.roll : .3, V[7]), V[7]); this.body.applyForce(sd, V[7]); w.spin += vl / R * dt + (w.slip > .3 ? thr * dt * 4 : 0)
     }
     if (this.driven && !go) this.gain(regen * dt / 52000 + (slip > 2 && Math.abs(this.speed) > 4 ? dt * .16 : 0)); this.drift = slip > 2 && Math.abs(this.speed) > 4 && air < 4 ? this.drift + dt : Math.max(0, this.drift - dt * 3)
-    this.power = (this.driven ? .05 : 0) + p / 1000 * .024; this.air = air
+    this.power = (this.driven ? .05 : 0) + p / 1000 * .024; this.air = air; if (air <= 2) this.landing = false
     if (!this.driven && air < 3 && lv.lengthSquared() < .004 && av.lengthSquared() < .004) { if ((this.still += dt) > 1.2) { this.parked = true; this.speed = 0; for (const w of this.wheels) w.slip = 0; this.body.setLinearVelocity(ZV); this.body.setAngularVelocity(ZV); this.body.setMotionType(PhysicsMotionType.STATIC); this.hush(true) } } else this.still = 0
     const vy = lv.y; if (this.lastVy < -1.2 && vy - this.lastVy > .9) this.impact = Math.max(this.impact, (vy - this.lastVy) * .3); this.lastVy = vy
   }
@@ -180,6 +205,7 @@ export class Rover {
         }
       }
     }
+    if (!this.parked) this.syncWheels()
     if (this.jetK > .15) { const f = FD, u = U, p0 = this.root.absolutePosition; for (const s of [-1, 1]) if (Math.random() < dt * 62) this.dust.puff(p0.x - f.x * 2.05 + rt.x * s * .42 + u.x * .34, p0.y - f.y * 2.05 + u.y * .34 + rt.y * s * .42, p0.z - f.z * 2.05 + rt.z * s * .42 + u.z * .34, lv.x - f.x * 13 + (Math.random() - .5) * 1.6, lv.y - f.y * 13 + Math.random() * .8, lv.z - f.z * 13 + (Math.random() - .5) * 1.6, { s: .16, gs: 2.6, a: .42, c: 3.1, life: .5 + Math.random() * .35, g: -.2, drag: 3.2 }) }
     if (!this.parked) for (const s of [0, 1]) { const w = this.wheels.find(w => w.side === s && w.ground && (w.steer < 0)); this.tracks.roll(s, w ? w.hit : this.root.absolutePosition, rt, !!w) }
     this.solar = Math.max(0, Vector3.Dot(U, sun)) * direct * .75
@@ -189,9 +215,10 @@ export class Rover {
     const e = on ? 5 : 0; M.lampW.emissiveColor.set(Math.max(e, night * 1.2), Math.max(e * .93, night * 1.1), Math.max(e * .8, night * .95))
     this.impact *= Math.exp(-dt * 5)
   }
+  landing = false
   teleport(p: Vector3, yaw: number) {
     this.wake();     this.body.disablePreStep = false; this.root.position.copyFrom(p); this.root.rotationQuaternion = Quaternion.RotationYawPitchRoll(yaw, 0, 0); this.body.setLinearVelocity(Vector3.Zero()); this.body.setAngularVelocity(Vector3.Zero())
-    this.scene.onAfterPhysicsObservable.addOnce(() => { this.body.disablePreStep = true }); this.air = this.flipped = this.horizontalSpeed = this.speed = 0
+    this.scene.onAfterPhysicsObservable.addOnce(() => { this.body.disablePreStep = true }); this.air = 6; this.flipped = this.horizontalSpeed = this.speed = 0; this.landing = true
   }
   /** 低重力下兩個人就扶得起來：把車放回輪子上 */
   /** 往車頭方向給一個初速 */

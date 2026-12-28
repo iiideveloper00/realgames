@@ -37,7 +37,7 @@ export class Crowd {
   }
   /** 停下手邊的事一起鼓掌 */
   cheer(t: number) { for (const p of this.people) if (p.worker) { p.act = 1; p.at = t * (.85 + Math.random() * .3); if (p.path.length > 1) p.wait = Math.max(p.wait, t); } else p.wave = Math.min(3, t); }
-  clear() { this.people = []; this.cars = []; this.avoid = []; }
+  clear() { this.pending = -1; this.people = []; this.cars = []; this.avoid = []; }
   person(path: V2[], worker = true, o: Partial<Person> = {}) { const p: Person = { x: path[0][0], z: path[0][1], yaw: 0, ph: Math.random(), v: 0, path, i: 0, wait: 0, worker, wave: 0, s: worker ? 1 : .9 + Math.random() * .12, on: true, bridge: false, act: 0, at: 0, nx: 1 + Math.random() * 4, arm: [0, -.25, -.1, 0, -.25, .1], lod: true, hue: this.seq++ % 8, ...o }; if (path.length === 1 && o.yaw === undefined) p.yaw = Math.random() * 6; this.people.push(p); return p; }
   /** 卡車要出現在這裡，路上的車先離開 */
   shoo(x: number, z: number, r = 14) { for (const c of this.cars) if (!c.fix && c.t > 0 && Math.hypot(c.x - x, c.z - z) < r) c.t = -3 - Math.random() * 5; }
@@ -51,7 +51,14 @@ export class Crowd {
   private put(b: Float32Array, i: number, lx: number, ly: number, lz: number, rx: number, ry = 0, rz = 0) { const S = this.pS, a = this.pA + ry, ca = Math.cos(a), sa = Math.sin(a), cx = Math.cos(rx), sx = Math.sin(rx), cz = Math.cos(rz), sz = Math.sin(rz), o = i * 16; b[o] = (ca * cz + sa * sx * sz) * S; b[o + 1] = cx * sz * S; b[o + 2] = (-sa * cz + ca * sx * sz) * S; b[o + 3] = 0; b[o + 4] = (-ca * sz + sa * sx * cz) * S; b[o + 5] = cx * cz * S; b[o + 6] = (sa * sz + ca * sx * cz) * S; b[o + 7] = 0; b[o + 8] = sa * cx * S; b[o + 9] = -sx * S; b[o + 10] = ca * cx * S; b[o + 11] = 0; b[o + 12] = this.pX + this.pCy * lx + this.pSy * lz; b[o + 13] = this.pY + ly; b[o + 14] = this.pZ - this.pSy * lx + this.pCy * lz; b[o + 15] = 1; }
   /** 一台車：cy、sy＝朝向，sp、cp＝爬坡 */
   private row(k: number, i: number, cy: number, sp: number, sy: number, cp: number, x: number, y: number, z: number) { const b = this.cb[k], o = i * 16; b[o] = cy; b[o + 1] = 0; b[o + 2] = -sy; b[o + 3] = 0; b[o + 4] = -sp * sy; b[o + 5] = cp; b[o + 6] = -sp * cy; b[o + 7] = 0; b[o + 8] = cp * sy; b[o + 9] = sp; b[o + 10] = cp * cy; b[o + 11] = 0; b[o + 12] = x; b[o + 13] = y; b[o + 14] = z; b[o + 15] = 1; }
+  private pending = -1;
   update(dt: number) {
+    // 人車骨架與實例一起更新，保留經過的時間。換場立即刷新。
+    if (dt > 0 && this.pending >= 0) {
+      dt += this.pending;
+      if (dt < .030) { this.pending = dt; return; }
+    }
+    this.pending = 0;
     this.t += dt; const n = this.n2, np = this.p2, F = this.focus, DG = this.danger; n[0] = n[1] = n[2] = n[3] = np[0] = np[1] = 0; const E = this.eye, K = this.look, cut = !!E && !!K && !this.all, cam = this.scene.activeCamera; let fx = 0, fy = 0, fz0 = 0, tn = 0, mg = 0; if (cut) { fx = K!.x - E!.x; fy = K!.y - E!.y; fz0 = K!.z - E!.z; const l = Math.sqrt(fx * fx + fy * fy + fz0 * fz0) || 1; fx /= l; fy /= l; fz0 /= l; const t = Math.tan((cam?.fov ?? .8) / 2), a = this.scene.getEngine().getAspectRatio(cam!); tn = t * Math.sqrt(1 + a * a); mg = 5 * Math.sqrt(1 + tn * tn); } for (let pi = 0; pi < this.people.length; pi++) { const p = this.people[pi];
       let tv = 0, ax = 0, az = 0; if (p.worker || this.shy && !p.bridge) for (let q = 0; q < DG.length; q++) { const r = DG[q][2], dx = p.x - DG[q][0], dz = p.z - DG[q][1], d = Math.sqrt(dx * dx + dz * dz) || 1; if (d < r) { ax += dx / d; az += dz / d; } }
       if (ax || az) { tv = 1.6; p.wait = 3; p.yaw += clamp(wrapPi(Math.atan2(ax, az) - p.yaw), -6 * dt, 6 * dt); } else if (p.path.length > 1) { const T = p.path[p.i], dx = T[0] - p.x, dz = T[1] - p.z, d = Math.sqrt(dx * dx + dz * dz); if (p.wait > 0) p.wait -= dt; else if (d < .35) { p.i = (p.i + 1) % p.path.length; p.wait = p.bridge ? 0 : 2 + Math.random() * 6; } else { tv = 1.25 * p.s; p.yaw += clamp(wrapPi(Math.atan2(dx, dz) - p.yaw), -3 * dt, 3 * dt); } } if (p.at > 0) { if ((p.at -= dt) <= 0) { p.act = 0; p.nx = p.guide ? .8 + Math.random() * 2 : 2 + Math.random() * 6; } else if (p.act !== 1 && tv > 0) p.at = Math.min(p.at, .1); } else if (p.worker && tv === 0 && p.v < .1 && (p.nx -= dt) <= 0) { p.act = p.guide ? 2 : Math.random() < .55 ? 3 : 4; p.at = p.guide ? 3 + Math.random() * 3 : 2.6; }

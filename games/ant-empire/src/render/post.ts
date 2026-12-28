@@ -62,7 +62,7 @@ export class Post {
   private pass(m: THREE.ShaderMaterial, t: THREE.WebGLRenderTarget | null) { this.quad.material = m; this.r.setRenderTarget(t); this.r.render(this.sc, this.cam) }
   /** 告訴著色器來源圖用了多大一塊 */
   private from(u: U, t: THREE.WebGLRenderTarget, kx = 1, ky = 1) { u.tC.value = t.texture; (u.uPx.value as THREE.Vector2).set(kx / t.width, ky / t.height); (u.uS.value as THREE.Vector2).set(t.viewport.z / t.width, t.viewport.w / t.height); (u.uM.value as THREE.Vector2).set((t.viewport.z - 0.5) / t.width, (t.viewport.w - 0.5) / t.height) }
-  render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, dof = true) {
+  render(scene: THREE.Scene, cam: THREE.PerspectiveCamera | (THREE.OrthographicCamera & {aspect:number}), dof = true) {
     this.fit(); const r = this.r, q = this.q; r.info.autoReset = false; r.info.reset(); r.setRenderTarget(this.rt); r.render(scene, cam); this.stats.calls = r.info.render.calls; this.stats.tris = r.info.render.triangles
     const useD = dof && q.dof > 0, u = this.pre.uniforms
     if (useD || q.bloom) { this.from(u, this.rt); u.tD.value = this.rt.depthTexture; u.uF.value = this.focus; u.uA.value = this.aperture; u.uNear.value = cam.near; u.uFar.value = cam.far; this.pass(this.pre, this.a) }

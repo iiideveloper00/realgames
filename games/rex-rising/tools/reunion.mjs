@@ -52,7 +52,7 @@ function player(run) {
   }
 }
 
-export async function exercise({ICON,Game,Actor,K,Missions,Plants,Props,save,nextTrek,ground,loadSave,bigZ}) {
+export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,nextTrek,ground,loadSave,bigZ,daily}) {
   const data=new Map(), key='rex-rising-v1'
   localStorage.getItem=k=>data.get(k)??null
   localStorage.setItem=(k,v)=>data.set(k,v)
@@ -68,12 +68,12 @@ export async function exercise({ICON,Game,Actor,K,Missions,Plants,Props,save,nex
   plants.update=props.update=noop // visibility/mesh uploads only
   const effects=new Proxy({bombs:[],rifts:[],light:new DirectionalLight()},{get:(o,k)=>o[k]??noop})
   const hip={}
-  for(const kind of ['rex','juv','baby','croc']){
+  for(const kind of ['rex','juv','baby','croc','trike']){
     const b=readFileSync('public/dino/'+K[kind].asset+'.bin')
     hip[kind]=JSON.parse(b.subarray(4,4+b.readUInt32LE())).meta.hip
   }
   const originalRandom=Math.random
-  for(let run=-1;run<=22;run++){
+  for(let run=-1;run<=24;run++){
     const replay=run===10
     if(!replay){data.clear();data.set(key,start)}
     loadSave()
@@ -86,6 +86,7 @@ export async function exercise({ICON,Game,Actor,K,Missions,Plants,Props,save,nex
     if(run%3===1)layout(620,268,0,20,0,8)
     if(run%3===2)layout(568,320)
     for(const k of Object.values(plants.kinds))k.alive.fill(1)
+    if(run>=23)layout(...(run===23?[522,320]:[915,412,12,12]))
     const g=new Game(get('c'),'mid')
     g.cam.aspect=innerWidth/innerHeight
     Object.assign(g,{plants,props,sky:effects,fx:effects,weather:effects,volcano:effects,flock:effects,audio:effects,
@@ -97,7 +98,7 @@ export async function exercise({ICON,Game,Actor,K,Missions,Plants,Props,save,nex
         mesh:{},fur:[],setLod:noop,retire:noop}
       const obj=Object.assign(Object.create(Actor.prototype),{g,kind,k:K[kind],S,x,z,yaw,wantYaw:yaw,
         solid:kind!=='croc',state:'idle',t:0,data:{},target:{},stun:0,kx:0,kz:0,yv:0,strikeT:-1,roarT:-1,hurtT:0,sw:0,d,
-        rig:{update(){this.y=obj.floor(obj.x,obj.z)},place:noop,roll:{v:0},pose:new Proxy({},{get:(o,k)=>o[k]??0}),
+        rig:{braceRoll:0,update(){this.y=obj.floor(obj.x,obj.z)},place:noop,roll:{v:0},pose:new Proxy({},{get:(o,k)=>o[k]??0}),
           mouth:v=>v.set(obj.x+Math.sin(obj.yaw)*obj.front,obj.rig.y+3,obj.z+Math.cos(obj.yaw)*obj.front)},
         swim:kind==='croc'?{y:0,roll:0,update:noop}:null})
       obj.place(x,z,yaw);g.actors.push(obj);return obj
@@ -108,6 +109,148 @@ export async function exercise({ICON,Game,Actor,K,Missions,Plants,Props,save,nex
         g.update(1/30)
         await Promise.resolve();await Promise.resolve();await Promise.resolve()
       }
+    }
+    if(run>=23){
+      const check = (await import('./clash-test.mjs')).clashTest(g,K,Fx,ground)
+      data.clear()
+      data.set(key,JSON.stringify({...JSON.parse(start),cp:15,reunion:true,tut:{'echo:step':9}}))
+      loadSave()
+      assert.equal(nextTrek(),16)
+      assert.ok(Array.from({length:120},(_,i)=>daily(new Date(2026,11,29+i))).some(s=>s.area==='caldera'))
+      const {ribs=0,horn=0}=save.h.relic
+      let home=false,task=m.run(nextTrek())
+      m.onEnd=()=>{home=true;m.title(true,true)}
+      m.onFail=()=>assert.fail('crown setup')
+      await advance(3)
+      const canvas=get('c'),[x,y]=g.hud.base
+      const down=()=>canvas.emit('pointerdown',{clientX:x,clientY:y})
+      const push=(dx,dy)=>canvas.emit('pointermove',{clientX:x+dx,clientY:y+dy})
+      assert.ok(g.coach.hand.on&&g.coach.hand.x===x&&g.coach.hand.y===y)
+      const wrong=-g.crown.side*50
+      down();push(wrong,0)
+      for(let j=0;j<26;j++){g.input.act=true;await advance(30)}
+      assert.equal(g.crown.run.step,0);assert.ok(!save.tut.brace&&g.coach.hand.on)
+      assert.equal(g.crown.exit.hidden,false)
+      if(run===24){
+        g.crown.exit.onclick();await advance(65)
+        assert.equal(g.crown.run.skips,1);assert.ok(!save.tut.brace)
+      }
+      canvas.emit('pointerup')
+      let resume=0
+      for(const cp of [16,17]){
+        let last='',reactions=0,frames=0
+        const seen=new Set()
+        down()
+        while(!g.hud.carded && frames++<12000){
+          const c=g.crown
+          if(c){
+            check(c,frames)
+            if(!seen.has(c.scene)){canvas.emit('pointerup');down()}
+            if(!seen.has(c.scene))console.log('stage',c.scene,g.player.x,g.player.z,ground(g.player.x,g.player.z).toFixed(2),ground(c.rival.x,c.rival.z).toFixed(2))
+            seen.add(c.scene)
+            const state=c.scene+c.phase+c.side
+            if(last!==state){reactions=run===23?12:25;last=state}
+            if(--reactions===0){
+              const a=get('stick').querySelector('u')
+              if(c.active){
+                const angle=-parseFloat(a.style.transform.slice(7))
+                assert.ok(Math.abs(angle-(c.phase==='break'?0:-c.side*Math.PI/2))<.01)
+                push(-52*Math.sin(angle),-52*Math.cos(angle))
+              }else push(0,0)
+            }
+            if(c.phase==='brace'&&c.held>.4&&resume===cp-16&&c.run.step===(cp===16?4:16)){
+              g.paused=true;const hold=c.held;await advance(90);assert.equal(c.held,hold);g.paused=false
+              canvas.emit('pointerup');m.halt();await task;loadSave()
+              assert.equal(save.crown[cp].step,c.run.step);assert.equal(nextTrek(),cp)
+              assert.equal(save.h.amber,17);assert.equal(save.best,810)
+              resume++;task=m.run(cp);await advance(3);last='';down()
+            }
+          }
+          await advance(1)
+        }
+        canvas.emit('pointerup')
+        assert.ok(g.hud.carded&&get('fin'),'crown timeout '+[cp,g.crown?.phase,g.crown?.run.step])
+        if(cp===17){
+          const loser=g.crown.rival, winner=g.player
+          assert.ok(winner.z-loser.z>15)
+          await advance(30)
+          const height=a=>a.d.bones.head.getWorldPosition(a.d.position.clone()).y
+          console.log('ridge head/ground',height(winner),winner.rig.y,height(loser),loser.rig.y)
+          assert.ok(height(winner)>height(loser)+1.5,'winner holds head higher after roar')
+        }
+        assert.deepEqual([...seen],cp===16?['prey']:['herd','leader','ridge'])
+        assert.ok(save.tut.brace && (cp===16||save.tut.sidestep))
+        assert.equal(save.tut['crown:'+cp],run===23?3:1)
+        assert.equal(nextTrek(),cp===16?17:null)
+        console.log('crown',innerWidth,cp,Math.round(frames/30),'s',save.tut['crown:'+cp],'stars')
+        cardTap(cp===16?'nextCrown':'fin');await advance(6)
+      }
+      check(null)
+      assert.ok(home&&!g.crown&&!g.playing&&!get('hud').querySelector('#passClash'))
+      loadSave();assert.equal(nextTrek(),null);assert.equal(resume,2)
+      assert.equal(save.h.relic.ribs,ribs+1);assert.equal(save.h.relic.horn,horn+1)
+      save.crown={17:{step:24,clean:0,skips:1}}
+      task=m.run(17);await advance(4);down()
+      const write=localStorage.setItem
+      if(run===24)localStorage.setItem=()=>{throw Error('quota')}
+      for(let i=0;i<260&&!g.hud.carded;i++){
+        const c=g.crown
+        push(c.phase==='break'?0:c.side*52,c.phase==='break'?-52:0)
+        await advance(1)
+      }
+      if(run===24){
+        localStorage.setItem=write
+        assert.equal(save.crown[17].step,24)
+        g.paused=true;g.coach.demo('push')
+        assert.ok(g.coach.hand.on&&g.coach.hand.dy<0)
+        g.paused=false;cardTap('retrySave');await advance(180)
+      }
+      assert.ok(g.hud.carded);canvas.emit('pointerup');cardTap('fin');await advance(3)
+      loadSave()
+      assert.equal(save.h.relic.horn,horn+1);assert.equal(save.tut['crown:17'],run===23?3:1)
+      if(run===23){
+        // Follow the first 1.7s drag demonstration, releasing at 82%.
+        delete save.tut.sidestep
+        task=m.run(17);await advance(28)
+        down();push(g.coach.hand.dx,0);await advance(14);canvas.emit('pointerup')
+        await advance(16)
+        assert.equal(g.crown.phase,'impact','first dodge must accept the demonstrated drag and release')
+        m.halt();await task
+        // Leave during the success animation, before the next drag is available.
+        task=m.run(16);await advance(3);down();push(g.crown.side*48,0);await advance(52)
+        push(0,-48);await advance(18);canvas.emit('pointerup')
+        assert.equal(g.crown.phase,'impact')
+        m.title(true,true);await task;loadSave()
+        assert.equal(save.crown?.[16]?.step,1,'return during impact must preserve the successful push')
+        // A partial checkpoint must not kick the player home on the first correct push.
+        save.crown[16]={step:1}
+        task=m.run(16);await advance(3);assert.equal(g.crown.run.step,1)
+        down();push(g.crown.side*48,0);await advance(61);push(0,-48);await advance(18)
+        canvas.emit('pointerup');m.title(true,true);await task;loadSave()
+        assert.equal(save.crown[16].step,2)
+        console.log('first dodge follows hand, mid-impact return resumes at next push OK')
+        const resources=()=>{
+          let objects=0
+          const textures=new Set()
+          for(const root of [g.scene,g.fx.group])root.traverse(o=>{
+            objects++
+            for(const v of Object.values(o.material??{}))if(v?.isTexture)textures.add(v)
+          })
+          return {objects,textures:textures.size,actors:g.actors.length}
+        }
+        await advance(3)
+        const homeCount=resources()
+        for(let i=0;i<5;i++)for(const [cp,step] of [[16,2],[17,0],[17,5],[17,13]]){
+          save.crown[cp]={step,clean:0,skips:0}
+          task=m.run(cp);await advance(8)
+          assert.ok(g.crown)
+          m.title(true,true);await task;await advance(3)
+          assert.deepEqual(resources(),homeCount)
+          assert.ok(!g.crown&&!g.fx.bombs.length&&!g.fx.rifts.length&&!get('hud').querySelector('#passClash'))
+        }
+        console.log('5 returns from each crown scene OK',homeCount)
+      }
+      continue
     }
     if(run===-1){ // Real hatch mission with CPU-only actor doubles.
       data.clear();loadSave()
@@ -226,7 +369,7 @@ export async function exercise({ICON,Game,Actor,K,Missions,Plants,Props,save,nex
       cardTap('fin');await advance(55)
       assert.equal(finished,1)
       m.halt();await task;loadSave()
-      assert.equal(nextTrek(),null);assert.equal(save.tut['echo:step'],9);assert.equal(right/attempted,.6)
+      assert.equal(nextTrek(),16);assert.equal(save.tut['echo:step'],9);assert.equal(right/attempted,.6)
       assert.ok(save.reunion&&save.tut.echoBite&&save.tut.echoRoar&&save.best===810)
       console.log('echo',run-12,'OK',right+'/'+attempted,'resume 4 → 9')
       continue

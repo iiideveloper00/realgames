@@ -18,11 +18,12 @@ function raptorCount(g: Game) {
 }
 /** 每日狩獵：日期當種子，決定地區、天候、主目標、轉折與兩個挑戰。完全離線，同一天每個人都一樣 */
 export type Goal = 'ambush' | 'stalk' | 'duel' | 'trike' | 'anky' | 'fish' | 'guard' | 'ferry' | 'pincer'
-export type Area = 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
+export type Area = 'caldera' | 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
 export type Twist = 'thieves' | 'storm' | 'stampede' | 'king'
 export type Chal = 'nohurt' | 'fast' | 'amber' | 'fewroar' | 'unseen' | 'push' | 'dodge' | 'mosa' | 'eggs'
 export type Spec = { day: string; area: Area; sky: string; goal: Goal; goal2?: Goal; twist: Twist; chal: [Chal, Chal]; seed: number; free?: boolean }
 export const AREAS: Record<Area, { name: string; c: [number, number]; c2: [number, number]; e: [number, number]; e2?: [number, number]; goals: Goal[]; sky: string[]; hide: [number, number]; amb: string; view: [number, number, number] }> = {
+  caldera: { name: '灰燼山脊', c: [-145, -112], c2: [-190, -88], e: [-103, -78], goals: ['duel', 'trike', 'anky'], sky: ['erupt', 'dusk', 'night'], hide: [-170, -124], amb: 'amb_ash', view: [0.86, 28, 6] },
   meadow: { name: '草原', c: [78, 126], c2: [112, 104], e: [6, 126], goals: ['ambush', 'stalk', 'trike', 'duel'], sky: ['dawn', 'day', 'dusk', 'rain', 'mist', 'storm'], hide: [46, 146], amb: 'amb_forest', view: [0.9, 26, 7] },
   valley: { name: '河谷', c: [16, -48], c2: [180, -12], e: [-34, 26], goals: ['trike', 'duel', 'stalk'], sky: ['day', 'mist', 'rain', 'night', 'dawn'], hide: [8, -70], amb: 'amb_forest', view: [1.7, 26, 6] },
   coast: { name: '海岸', c: [190, 40], c2: [186, -30], e: [195, 118], goals: ['fish', 'fish', 'ambush', 'duel'], sky: ['day', 'dusk', 'dawn', 'night', 'storm'], hide: [170, 26], amb: 'amb_sea', view: [0.7, 30, 8] },
@@ -52,8 +53,8 @@ const OWN: Record<Goal, Chal> = { ambush: 'fewroar', stalk: 'unseen', duel: 'pus
 const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 /** 大河和南原：走過「渡河」以後才會抽到 */
-export const SOUTH: Area[] = ['river', 'south']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => !SOUTH.includes(a))
-function make(seed: number, day: string, area?: Area, avoid?: Spec, used?: Record<string, number>, ext = false): Spec { const all = ext ? [...OLD, ...SOUTH, ...SOUTH] : OLD; const r = rng(seed); for (let i = 0; i < 4; i++) r(); let a = area ?? seedPick(r, ['meadow', 'coast', 'ridge', 'ash', 'valley', 'nest', 'coast', 'valley', 'ash', ...(ext ? ['river', 'south', 'river', 'south'] : [])] as Area[]), g = seedPick(r, AREAS[a].goals); if (avoid && !area) for (let i = 0; i < 12 && (a === avoid.area || g === avoid.goal); i++) { a = seedPick(r, all); g = seedPick(r, AREAS[a].goals) } if (a === 'river' && !area) g = 'ferry'; /* 每日的大河：先過河，再決鬥 */ const sky = seedPick(r, AREAS[a].sky.filter((k) => k !== avoid?.sky || a === 'nest')), g2 = a === 'nest' ? 'duel' as Goal : seedPick(r, AREAS[a].goals.filter((x) => x !== g && !(a === 'river' && x === 'ferry'))) ?? 'duel', tws = (['thieves', 'storm', 'stampede', 'king'] as Twist[]), fit = (t: Twist) => !(t === 'storm' && sky === 'storm') && !(t === 'king' && (g === 'duel' || g2 === 'duel')) && !(t === 'thieves' && g === 'guard'), tw0 = seedPick(r, tws.filter(fit)), tw = used ? tws.filter(fit).sort((p, q) => (used[p] ?? 0) - (used[q] ?? 0))[0] : tw0, c2 = seedPick(r, (['nohurt', 'fast', 'amber'] as Chal[]).filter((c) => !(c === 'amber' && a === 'nest'))); return { day, area: a, sky, goal: g, goal2: g2, twist: tw, chal: [OWN[g], c2], seed } }
+export const SOUTH: Area[] = ['river', 'south']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'caldera' && !SOUTH.includes(a))
+function make(seed: number, day: string, area?: Area, avoid?: Spec, used?: Record<string, number>, ext = false): Spec { const ridge: Area[] = ext && day >= '2026-12-29' ? ['caldera'] : [], all = ext ? [...OLD, ...SOUTH, ...SOUTH, ...ridge] : OLD; const r = rng(seed); for (let i = 0; i < 4; i++) r(); let a = area ?? seedPick(r, ['meadow', 'coast', 'ridge', 'ash', 'valley', 'nest', 'coast', 'valley', 'ash', ...(ext ? ['river', 'south', 'river', 'south'] : []), ...ridge] as Area[]), g = seedPick(r, AREAS[a].goals); if (avoid && !area) for (let i = 0; i < 12 && (a === avoid.area || g === avoid.goal); i++) { a = seedPick(r, all); g = seedPick(r, AREAS[a].goals) } if (a === 'river' && !area) g = 'ferry'; /* 每日的大河：先過河，再決鬥 */ const sky = seedPick(r, AREAS[a].sky.filter((k) => k !== avoid?.sky || a === 'nest')), g2 = a === 'nest' ? 'duel' as Goal : seedPick(r, AREAS[a].goals.filter((x) => x !== g && !(a === 'river' && x === 'ferry'))) ?? 'duel', tws = (['thieves', 'storm', 'stampede', 'king'] as Twist[]), fit = (t: Twist) => !(t === 'storm' && sky === 'storm') && !(t === 'king' && (g === 'duel' || g2 === 'duel')) && !(t === 'thieves' && g === 'guard'), tw0 = seedPick(r, tws.filter(fit)), tw = used ? tws.filter(fit).sort((p, q) => (used[p] ?? 0) - (used[q] ?? 0))[0] : tw0, c2 = seedPick(r, (['nohurt', 'fast', 'amber'] as Chal[]).filter((c) => !(c === 'amber' && a === 'nest'))); return { day, area: a, sky, goal: g, goal2: g2, twist: tw, chal: [OWN[g], c2], seed } }
 /** 今天的狩獵；一定跟昨天不同地區、不同目標 */
 const CH_: Spec[] = [], USED: Record<string, number> = {}, D0 = new Date(2026, 11, 20)
 /** 從固定的一天往後一天天推：保證和前一天不同地區、目標、天色，回家的事件挑最久沒出現的 */
@@ -156,7 +157,7 @@ export class Hunts {
   private clearObjs() { for (const o of this.objs) o.removeFromParent(); this.objs = [] }
   private put(o: THREE.Object3D, x: number, z: number, y = 0) { o.position.set(x, ground(x, z) + y, z); this.g.scene.add(o); this.objs.push(o); return o }
   private setup(x: number, z: number, yaw: number, music: string) {
-    const g = this.g, s = this.spec, sk = this.sky, p = this.m.setup(false, 'adult', x, z, yaw, 1, sk); g.weather.set(sk === 'rain' || sk === 'storm' ? sk : sk === 'gale' ? 'storm' : 'clear', true); g.audio.loop('music', music, music === 'm_boss' ? 0.55 : 0.5, 1.5); g.audio.loop('amb', sk === 'night' ? 'amb_night' : AREAS[s.area].amb, 0.6); G.uWind.value.z = sk === 'storm' ? 0.95 : sk === 'erupt' ? 0.8 : sk === 'mist' ? 0.2 : 0.42; this.kids = []; this.ally = null; this.spawnKids(p); p.swims = SOUTH.includes(s.area); for (const k of this.kids) k.swims = p.swims; g.tick = null; g.hud.wind(null); p.data.skillGlow = false; g.vista = s.area === 'ash' ? 1 : s.area === 'coast' ? 0.8 : 0.4; if (s.area === 'ash') { if (sk !== 'storm') g.fx.mood('ash'); this.quake() } return p
+    const g = this.g, s = this.spec, sk = this.sky, p = this.m.setup(false, 'adult', x, z, yaw, 1, sk); g.weather.set(sk === 'rain' || sk === 'storm' ? sk : sk === 'gale' ? 'storm' : 'clear', true); g.audio.loop('music', music, music === 'm_boss' ? 0.55 : 0.5, 1.5); g.audio.loop('amb', sk === 'night' ? 'amb_night' : AREAS[s.area].amb, 0.6); G.uWind.value.z = sk === 'storm' ? 0.95 : sk === 'erupt' ? 0.8 : sk === 'mist' ? 0.2 : 0.42; this.kids = []; this.ally = null; this.spawnKids(p); p.swims = SOUTH.includes(s.area); for (const k of this.kids) k.swims = p.swims; g.tick = null; g.hud.wind(null); p.data.skillGlow = false; g.vista = s.area === 'ash' ? 1 : s.area === 'coast' ? 0.8 : 0.4; if (s.area === 'caldera') g.fx.mood('ash'); if (s.area === 'ash') { if (sk !== 'storm') g.fx.mood('ash'); this.quake() } return p
   }
   private tune(m: string) { this.g.audio.loop('music', m, m === 'm_boss' ? 0.55 : 0.5, 1.2) }
   /** 這一窩孩子跟著出門 */
@@ -202,14 +203,34 @@ export class Hunts {
     void go().catch((e) => { if (!(e instanceof Cancel)) throw e })
   }
   /** 可選的岔路：琥珀 */
-  private amber(x: number, z: number) { if (this.flag.amber) return; const g = this.g, tk = this.tk; let bx = x, bz = z; for (let i = 0; i < 30 && (ground(bx, bz) < 0.4 || this.crowd(bx, bz) > 1); i++) { const q = i * 2.4, k = Math.sqrt(i) * 3; bx = x + Math.cos(q) * k; bz = z + Math.sin(q) * k } const m = relic('amber', 1.5); this.put(m, bx, bz, 0.35); let tt = 0; const f = () => { if (this.flag.amber) return; tt++; if (tt % 14 === 0) g.fx.p(bx + (Math.random() - 0.5) * 1.4, ground(bx, bz) + 0.4, bz + (Math.random() - 0.5) * 1.4, { vy: 0.9, s: 0.22, gs: -0.05, life: 1.6, a: 0.9, c: [2.4, 1.3, 0.35] }) }; const loop = async () => { while (!this.flag.amber) { f(); if (this.m.near(bx, bz, 3.4)) { const collected = await this.collectAmber(); if (tk !== this.tk || !this.objs.includes(m)) return; if (collected === false && !this.flag.amber) {
-          // 空間不足時等離開再撿，避免站在原地每格都重寫。
-          await g.until(() => !this.m.near(bx, bz, 3.4))
-          continue
+  private amber(x: number, z: number) { if (this.flag.amber) return; const g = this.g, tk = this.tk; let bx = x, bz = z; for (let i = 0; i < 30 && (ground(bx, bz) < 0.4 || this.crowd(bx, bz) > 1); i++) { const q = i * 2.4, k = Math.sqrt(i) * 3; bx = x + Math.cos(q) * k; bz = z + Math.sin(q) * k } const m = relic('amber', 1.5); this.put(m, bx, bz, 0.35); let tt = 0; const f = () => { if (this.flag.amber) return; tt++; if (tt % 14 === 0) g.fx.p(bx + (Math.random() - 0.5) * 1.4, ground(bx, bz) + 0.4, bz + (Math.random() - 0.5) * 1.4, { vy: 0.9, s: 0.22, gs: -0.05, life: 1.6, a: 0.9, c: [2.4, 1.3, 0.35] }) }
+    const loop = async () => {
+      let retryAt = 0
+      while (!this.flag.amber && tk === this.tk) {
+        f()
+        if ((!retryAt || g.time >= retryAt) && this.m.near(bx, bz, 3.4)) {
+          const collected = await this.collectAmber()
+          if (tk !== this.tk || !this.objs.includes(m)) return
+          if (collected === false && !this.flag.amber) {
+            if (!retryAt) g.hud.toast('無法存檔', 1.5, 'bad')
+            retryAt = g.time + 2
+          } else {
+            if (collected) {
+              g.audio.play('win', { vol: 0.6, rate: 1.2 }); g.hud.pop('amber', 'good')
+              g.fx.spark(bx, ground(bx, bz) + 0.8, bz, 1, [2.2, 1.2, 0.3], 14)
+            }
+            return
+          }
         }
-        m.removeFromParent()
-        if (!collected) return
-        g.audio.play('win', { vol: 0.6, rate: 1.2 }); g.hud.pop('amber', 'good'); g.fx.spark(bx, ground(bx, bz) + 0.8, bz, 1, [2.2, 1.2, 0.3], 14) } await this.m.frame() } }; void loop().catch((e) => { if (!(e instanceof Cancel)) throw e }) }
+        await this.m.frame()
+      }
+    }
+    void loop().catch(e => { if (!(e instanceof Cancel)) throw e }).finally(() => {
+      m.removeFromParent()
+      const i = this.objs.indexOf(m)
+      if (i >= 0) this.objs.splice(i, 1)
+    })
+  }
   private crowd(x: number, z: number) { let n = 0; this.g.plants.near(x, z, 5, (t) => { if (t.big && Math.hypot(t.x - x, t.z - z) < 5) n++ }); return n }
   // ---- 第二段：主目標
   private async main(goal: Goal, c: [number, number], from: [number, number]) {

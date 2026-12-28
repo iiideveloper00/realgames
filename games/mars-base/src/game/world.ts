@@ -42,7 +42,7 @@ import { setTone } from '../world/tone'
 import { useKtx, texBytes } from '../world/ktx'
 
 /** 先畫近的東西，再畫石頭、地面，天空最後：後面被擋住的部分顯示晶片就不用算 */
-const ord = (m: any) => m.ord ??= m.name === 'sky' ? 9 : m.name.startsWith('ground') ? 7 : /^(rock|pit)/.test(m.name) ? 5 : /^astro/.test(m.name) ? 0 : 1
+const ord = (m: any) => m.ord ??= m.name === 'sky' ? 9 : m.name === 'groundL' ? 6 : m.name.startsWith('ground') ? 7 : /^(rock|pit)/.test(m.name) ? 5 : /^astro/.test(m.name) ? 0 : 1
 const byOrd = (a: SubMesh, b: SubMesh) => { const p = a.getMesh(), q = b.getMesh(); return ord(p) - ord(q) || (p.material?.uniqueId ?? 0) - (q.material?.uniqueId ?? 0) || p.uniqueId - q.uniqueId }
 const SR = new Vector3(), SU = new Vector3(), gap = (x: number, z: number, p: Vector3) => { const a = Math.max(x - p.x, 0, p.x - x - 128), b = Math.max(z - p.z, 0, p.z - z - 128); return Math.sqrt(a * a + b * b) }
 /** 又小又貼地的東西不投影，省下繪製次數 */
@@ -55,7 +55,7 @@ export class World {
     const ft = (this.engine as unknown as { _features: { forceBitmapOverHTMLImageElement: boolean } })._features; ft.forceBitmapOverHTMLImageElement = typeof createImageBitmap === 'function'   // 圖片在背景執行緒解碼，載入時主執行緒不會卡住
     useKtx(this.engine)
     Scene.MaxDeltaTime = 50   // 跟遊戲自己的上限一致：卡一大格之後不要連補好幾步物理
-    const s = this.scene = new Scene(this.engine, { useGeometryUniqueIdsMap: true, useMaterialMeshMap: true, useClonedMeshMap: true }); s.clearColor = new Color4(.3, .18, .1, 1); s.skipPointerMovePicking = s.skipPointerDownPicking = s.skipPointerUpPicking = true; s.autoClear = true; s.detachControl(); s.getActiveMeshCandidates = () => this.pick() as any; s.setRenderingOrder(0, byOrd)
+    const s = this.scene = new Scene(this.engine, { useGeometryUniqueIdsMap: true, useMaterialMeshMap: true, useClonedMeshMap: true }); s.clearColor = new Color4(.3, .18, .1, 1); s.skipPointerMovePicking = s.skipPointerDownPicking = s.skipPointerUpPicking = true; s.autoClear = true; s.dispatchAllSubMeshesOfActiveMeshes = true; s.animationsEnabled = false; s.particlesEnabled = false; s.detachControl(); s.getActiveMeshCandidates = () => this.pick() as any; s.setRenderingOrder(0, byOrd)
     this.cam = new FreeCamera('cam', new Vector3(0, 6, -20), s); this.cam.minZ = .12; this.cam.maxZ = 9000; this.cam.fov = .82; this.cam.inputs.clear(); this.cam.rotationQuaternion = null as any
     this.inst = new SceneInstrumentation(s); addEventListener('resize', () => this.engine.resize())
   }
@@ -114,8 +114,15 @@ export class World {
   dropCaster(ms: AbstractMesh[]) { for (const m of ms) this.casters.delete(m) }
   /** 陰影視野跟著焦點走，並對齊像素避免閃爍 */
   private sn = 0; private sgPost = false; private sf0 = new Vector3(1e9, 0, 0)
-  /** 這一格要不要重畫陰影：省電和標準檔每三格畫一次，畫面跳很遠時馬上畫 */
-  shadowDue(f: Vector3) { const far = Vector3.DistanceSquared(f, this.sf0) > 2.2; return far || this.sn++ % this.q.every === 0 }
+  private shadowTime = 0
+  /** 用秒數限制刷新，避免不限格數時重複畫同一片陰影。傳送與快速移動立即更新。 */
+  shadowDue(f: Vector3, dt: number) {
+    const period = this.q.every === 1 ? 1/60 : 1/15
+    this.shadowTime += dt
+    if (this.sn++ && this.shadowTime < period - .0001 && Vector3.DistanceSquared(f, this.sf0) <= 2.2) return false
+    this.shadowTime = Math.max(0, Math.min(period, this.shadowTime - period))
+    return true
+  }
   shadows(f: Vector3) {
     this.sf0.copyFrom(f); this.sg.getShadowMap()!.resetRefreshCounter(); const L = this.atmo.light, D = this.q.shadowDist; L.orthoLeft = -D; L.orthoRight = D; L.orthoTop = D; L.orthoBottom = -D; L.shadowMinZ = 10; L.shadowMaxZ = 250
     const list = this.sg.getShadowMap()!.renderList!
@@ -145,18 +152,22 @@ export class World {
   gain = 1; /** 沙塵暴裡的閃光 */ bolt = 0
   /** 每影格的環境更新 */
   env(dt: number, focus: Vector3) {
-    const due = this.shadowDue(focus); this.atmo.update(dt, due); (this.scene.imageProcessingConfiguration as any)._exposure = this.atmo.exposure * this.gain * (1 + this.bolt);   // 走公開的設定會讓所有材質每格重新檢查，白白多花四成時間
+    const due = this.shadowDue(focus, dt); this.atmo.update(dt, due); (this.scene.imageProcessingConfiguration as any)._exposure = this.atmo.exposure * this.gain * (1 + this.bolt);   // 走公開的設定會讓所有材質每格重新檢查，白白多花四成時間
     setTone(this.engine, !this.pipe, this.scene.imageProcessingConfiguration.exposure)
     if (!this.gaze) this.stars.set(this.atmo.hour); this.atmo.mat.setMatrix('uStar', this.stars.inv); this.stars.update(dt, this.cam.position, this.engine.getRenderHeight() / this.engine.getRenderWidth(), this.atmo.cave ? 0 : Math.max(this.atmo.k[3], this.atmo.alt * .9), this.atmo.k[0])
-    this.front.update(dt, this.atmo, this.cam.position); if (due) this.shadows(focus); updateLamps(focus); settle(this.atmo.shT, this.scene.environmentIntensity); this.terrain.update(this.cam, this.qi); this.rocks.update(this.cam.position, this.qi)
+    this.front.update(dt, this.atmo, this.cam.position)
+    if (this.timing) this.count('sky')
+    if (due) { this.shadows(focus); if (this.timing) this.count('shadowList') }
+    updateLamps(focus); settle(this.atmo.shT, this.scene.environmentIntensity); this.terrain.update(this.cam, this.qi); this.rocks.update(this.cam.position, this.qi)
   }
   /** 每格要檢查的網格清單：關掉的、影子替身、畫面外的靜物都不必送進引擎那一長串流程 */
   private pickN = 0
   private cand: { data: AbstractMesh[]; length: number } = { data: [], length: 0 }
   private pick() {
-    const s = this.scene, F = s.frustumPlanes, o = this.cand, ms = s.meshes; let n = 0; const id = ++this.pickN; this.terrain?.cull(F)
+    const s = this.scene, F = s.frustumPlanes, o = this.cand, ms = s.meshes; let n = 0; const id = ++this.pickN, grouped = this.rocks?.grouped; this.terrain?.cull(F)
     for (let i = 0; i < ms.length; i++) {
       const m = ms[i] as any, D = m._nodeDataStorage; if (!D._isEnabled || !D._isParentEnabled || !m.isVisible || !m.layerMask) continue   // 上層關掉的也算關掉（遠征時的整座基地、遠處的科學點）
+      if (grouped && m.rockBatch) continue
       if (m.who && outside(m.who, F, id)) continue   // 鏡頭外的車、拖車、隊友和居民
       if (m._isWorldMatrixFrozen && !m.alwaysSelectAsActiveMesh) { const b = m.getBoundingInfo().boundingSphere, c = b.centerWorld, r = -b.radiusWorld; let k = 0; for (; k < 6; k++) { const p = F[k], q = p.normal; if (q.x * c.x + q.y * c.y + q.z * c.z + p.d < r) break } if (k < 6) continue }
       o.data[n++] = m
@@ -165,10 +176,22 @@ export class World {
   }
   /** 分開讀取 Babylon 內部階段，平常不掛額外觀察器。 */
   timing: { update: number; render: number; peak: number; at: number; peakUpdate: number; peakRender: number } | null = null
+  private stamp = 0
+  private frames = 0
+  private systems: Record<string, { calls: number; ms: number; peak: number }> = {}
+  beginUpdate() { this.frames++; this.stamp = performance.now() }
+  count(name: string) {
+    const t = performance.now(), ms = t - this.stamp
+    const s = this.systems[name] ??= { calls: 0, ms: 0, peak: 0 }
+    s.calls++; s.ms += ms; s.peak = Math.max(s.peak, ms)
+    this.stamp = t
+  }
   profile(on: boolean) {
+    this.frames = 0; this.systems = {}
     this.timing = on ? { update: 0, render: 0, peak: 0, at: 0, peakUpdate: 0, peakRender: 0 } : null
     const i = this.inst
     i.captureActiveMeshesEvaluationTime = i.captureRenderTargetsRenderTime = i.capturePhysicsTime = i.captureRenderTime = on
   }
-  stats() { const e = this.engine; let tris = this.terrain.tris; for (const m of this.scene.getActiveMeshes().data.slice(0, this.scene.getActiveMeshes().length)) { const k = (m as any).thinInstanceCount || (m as any).forcedInstanceCount || 1; if (m.material !== this.terrain.mat) tris += (m.getTotalIndices() / 3) * (m.isEnabled() ? k : 0) } let tex = 0; for (const t of e.getLoadedTexturesCache()) tex += texBytes.get(t) ?? t.width * t.height * (t.isCube ? 6 : 1) * (t.type === 2 ? 8 : 4) * (t.generateMipMaps ? 1.33 : 1); const i = this.inst; return { stagesMs: i.captureRenderTime ? { ...this.timing, active: i.activeMeshesEvaluationTimeCounter.current, targets: i.renderTargetsRenderTimeCounter.current, physics: i.physicsTimeCounter.current, draw: i.renderTimeCounter.current, lights: G.ln, candidates: this.cand.length } : undefined, draws: this.inst.drawCallsCounter.current, tris: Math.round(tris), texMB: Math.round(tex / 1048576), fps: Math.round(e.getFps()), res: `${e.getRenderWidth()}x${e.getRenderHeight()}`, q: this.q.name, meshes: this.scene.meshes.length } }
+  stats() { const e = this.engine; let tris = this.terrain.tris; for (const m of this.scene.getActiveMeshes().data.slice(0, this.scene.getActiveMeshes().length)) { const k = (m as any).thinInstanceCount || (m as any).forcedInstanceCount || 1; if (m.material === this.rocks.mat && this.rocks.grouped) tris += this.rocks.tris; else if (m.material !== this.terrain.mat) tris += (m.getTotalIndices() / 3) * (m.isEnabled() ? k : 0) } let tex = 0; for (const t of e.getLoadedTexturesCache()) tex += texBytes.get(t) ?? t.width * t.height * (t.isCube ? 6 : 1) * (t.type === 2 ? 8 : 4) * (t.generateMipMaps ? 1.33 : 1); const i = this.inst; return { stagesMs: i.captureRenderTime ? { ...this.timing, frames: this.frames, systems: Object.fromEntries(Object.entries(this.systems).map(([name, s]) =>
+      [name, { ...s, perFrame: s.ms / Math.max(1, this.frames) }])), post: !!this.pipe, shadowSize: this.shadowTex, particles: this.dust.count, active: i.activeMeshesEvaluationTimeCounter.current, targets: i.renderTargetsRenderTimeCounter.current, physics: i.physicsTimeCounter.current, draw: i.renderTimeCounter.current, lights: G.ln, candidates: this.cand.length } : undefined, draws: this.inst.drawCallsCounter.current, tris: Math.round(tris), texMB: Math.round(tex / 1048576), fps: Math.round(e.getFps()), res: `${e.getRenderWidth()}x${e.getRenderHeight()}`, q: this.q.name, meshes: this.scene.meshes.length } }
 }

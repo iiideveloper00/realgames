@@ -35,7 +35,7 @@ for i, (s, name) in enumerate(G):
         need = ["cover.jpg", "tutorial.mp4"] + [x["img"] for x in t["steps"]]
         lost = [n for n in need if not (T / n).exists()]
         if s in opt("--hold2", "").split(","): t["steps"] = [x for x in t["steps"] if x["t"] != HOLD2[s]]
-        if lost or not 4 <= len(t["steps"]) <= 8: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
+        if lost or not 4 <= len(t["steps"]) <= 9: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
         for n in need: shutil.copy(T / n, d / n)
         if "--hold-new" in sys.argv and s not in opt("--new", "").split(","):   # --new a,b＝這幾款線上已換成新版，不用擋。 線上版還沒換成新篇章時：不打「新篇章」，教新篇章操作的那一步也先拿掉（玩家照著找不到按鈕）
             t.pop("whatsnew", None); t["steps"] = [x for x in t["steps"] if x["t"] not in HOLD.get(s, ())]

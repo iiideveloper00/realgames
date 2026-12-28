@@ -16,7 +16,7 @@ export class Hud {
     add('lmi', '<div class="lmi hid"><svg viewBox="0 0 104 58"><path d="M10 52a42 42 0 0 1 84 0" fill="none" stroke="#0009" stroke-width="12"/><path d="M10 52a42 42 0 0 1 58.100-38.800" fill="none" stroke="#5fd37a" stroke-width="7"/><path d="M68.100 13.200A42 42 0 0 1 85 26" fill="none" stroke="#ffb71b" stroke-width="7"/><path d="M85 26a42 42 0 0 1 9 26" fill="none" stroke="#ff6a3d" stroke-width="7"/><path class="n" d="M52 52 52 18" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="52" cy="52" r="5" fill="#fff"/></svg></div>');
     add('save', '<div class="saveNotice" role="alert"></div>');
     add('toast', '<div class="toast hid"></div>'); add('cine', `<div class="cine hid"><b></b><button class="ib" data-a="skip" aria-label="略過">${IC.skip}</button></div>`); add('fade', '<div class="fade"></div>'); add('scr', '<div></div>'); add('port', '<div class="port"><svg viewBox="0 0 64 64" width="64" fill="none" stroke="#ffb71b" stroke-width="4"><rect x="8" y="20" width="48" height="26" rx="4"/><path d="M20 12a22 22 0 0 1 24 0l-1-7m1 7-7 1"/></svg></div>');
-    this.root.addEventListener('pointerdown', e => this.down(e)); for (const k of ['pointerup', 'pointercancel'] as const) window.addEventListener(k, e => this.up(e.pointerId, k === 'pointercancel')); this.root.addEventListener('contextmenu', e => e.preventDefault()); this.refs(); measure();
+    this.root.addEventListener('pointerdown', e => this.down(e)); for (const k of ['pointerup', 'pointercancel'] as const) window.addEventListener(k, e => this.up(e.pointerId, k === 'pointercancel', e)); this.root.addEventListener('contextmenu', e => e.preventDefault()); this.refs(); measure();
   }
   /** 顯示狀態記起來，沒變就不碰畫面 */
   private sh: Record<string, boolean> = {}; private vis(k: string, v: boolean) { if (this.sh[k] === v) return; this.sh[k] = v; this.e[k].classList.toggle('hid', !v); }
@@ -25,12 +25,12 @@ export class Hud {
   private refs() { const q = (k: string, s: string) => this.e[k].querySelector(s) as HTMLElement, st = (k: string) => [q(k, 'i'), ...this.e[k].querySelectorAll('u')]; this.r = { obj: q('top', '.obj'), step: q('top', '.obj span'), num: q('top', '.obj em'), bar: q('top', '.obj .bar i'), fuel: q('cash', '.fuel b'), cash: q('cash', 'b'), mi: q('meter', '.v i'), mb: q('meter', '.v b'), ms: q('meter', 'span'), needle: q('lmi', '.n'), arc: q('gauge', '.g'), tagI: q('tag', 'span'), ring: q('hands', '.ring'), fill: q('hands', '.ring i'), dots: [...this.e.hands.querySelectorAll<HTMLElement>('.pt')], tip: q('hands', '.tip'), hand: q('hands', '.hand'), sl: st('sl'), sr: st('sr') }; }
   /** 系統正在幫玩家做一步：亮牌子、手勢換顏色，看得出來不是自己做的 */
   aid(v: boolean) { if (this.sh.aid === v) return; this.vis('aid', v); this.root.classList.toggle('aiding', v); }
-  play(v: boolean) { for (const k of ['top', 'cash', 'mach', 'acts']) this.vis(k, v); if (!v) { this.aid(false); for (const k of ['sl', 'sr', 'meter', 'lmi', 'gauge', 'tag']) this.vis(k, false); this.hand(null); } }
+  play(v: boolean) { this.flag('playing',v); for (const k of ['top', 'cash', 'mach', 'acts']) this.vis(k, v); if (!v) { this.aid(false); for (const k of ['sl', 'sr', 'meter', 'lmi', 'gauge', 'tag']) this.vis(k, false); this.hand(null); } }
   private lw = -1; private ok: Ic[] = []; private oc = -1; private od = false; private ov = true; private on_ = '';
   /** 目標：做到哪一步（圖示）＋進度條＋數字，不寫句子 */
   /** 挖的時候先不動，收斗那一下整格跳上去 */
-  hold = false; private bt = 0;
-  bump() { const o = this.e.top.querySelector('.obj')!; o.classList.add('up'); clearTimeout(this.bt); this.bt = window.setTimeout(() => o.classList.remove('up'), 420); }
+  hold = false; private bt?: () => void;
+  bump() { const o = this.e.top.querySelector('.obj')!; o.classList.add('up'); this.bt?.(); this.bt = this.after(420, () => o.classList.remove('up')); }
   /** 進度條分幾格：大工程分細一點，讓一斗差不多推進一格 */
   notch(n: number) { (this.e.top.querySelector('.bar') as HTMLElement).style.setProperty('--n', 100 / n + '%'); }
   objective(ics: Ic[] | null, p: number, right = '', cur = 0) {
@@ -42,17 +42,29 @@ export class Hud {
   money(m: number, fuel: number) { m = Math.round(m); const f = Math.round(fuel * 200); if (f !== this.lf) { this.lf = f; this.r.fuel.style.transform = `scaleX(${f / 200})`; } if (m === this.lm) return; this.lm = m; this.r.cash.textContent = (m < 0 ? '−$' : '$') + Math.abs(m).toLocaleString('en-US'); }
   real(on: boolean) { this.wh.clear(); /* 開著雙搖桿時，切回去的鈕第一關也看得到 */ this.e.top.querySelector('[data-a=real]')!.classList.toggle('on', on); }
   /** 哪根手指按著哪個鈕。放開時看手指，不看手指底下現在是什麼鈕：按住的時候按鈕可能已經換掉了 */
-  private fingers = new Map<number, { id: string; b: HTMLElement; wait: boolean; t: number; timer?: number }>();
+  private fingers = new Map<number, { id: string; b: HTMLElement; wait: boolean; t: number; timer?: number; crate?: {x:number; y:number} }>();
   /** 選單上該按哪一顆：手指一直點給他看，換頁就收 */
-  point(sel: string) { const s = this.scr, t0 = performance.now(); let n = 0, x = 0, y = 0; const f = () => { const b = s?.querySelector(sel); if (!b || this.scr !== s || !b.isConnected) { this.hand(null); return; } requestAnimationFrame(f); if (n++ % 30 === 0) { const r = b.getBoundingClientRect(); x = r.x + r.width / 2; y = r.y + r.height / 2; } const t = (performance.now() - t0) / 1500 % 1; this.hand(x, y, t > .3 && t < .8, 1); }; f(); }
+  point(sel: string) { const s = this.scr, t0 = this.demoTime(); let n = 0, x = 0, y = 0; const f = () => { const b = s?.querySelector(sel); if (!b || this.scr !== s || !b.isConnected) { this.hand(null); return; } requestAnimationFrame(f); if (n++ % 30 === 0) { const r = b.getBoundingClientRect(); x = r.x + r.width / 2; y = r.y + r.height / 2; } const t = (this.demoTime() - t0) / 1500 % 1; this.hand(x, y, t > .3 && t < .8, 1); }; f(); }
   /** 要按住的鈕只點了一下：手指按住給他看一次，圈慢慢轉滿 */
-  private demoHold(b: HTMLElement) { const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, t0 = performance.now(), s = this.scr; const f = () => { const t = (performance.now() - t0) / 1000; if (t > 1.7 || this.scr !== s || !b.isConnected || b.classList.contains('down')) { this.hand(null); b.classList.remove('try'); return; } b.classList.toggle('try', t > .3 && t < 1.3); this.hand(x, y, t > .25 && t < 1.3, 1, Math.min(1, Math.max(0, (t - .3) / .9))); requestAnimationFrame(f); }; f(); }
-  private down(ev: PointerEvent) { const b = (ev.target as HTMLElement).closest?.('[data-a]') as HTMLButtonElement | null; if (!b || b.disabled) return; ev.preventDefault(); const id = b.dataset.a!, wait = +(b.dataset.h ?? 0); if (wait) {
+  private demoHold(b: HTMLElement) { const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, t0 = this.demoTime(), s = this.scr; const f = () => { const t = (this.demoTime() - t0) / 1000; if (t > 1.7 || this.scr !== s || !b.isConnected || b.classList.contains('down')) { this.hand(null); b.classList.remove('try'); return; } b.classList.toggle('try', t > .3 && t < 1.3); this.hand(x, y, t > .25 && t < 1.3, 1, Math.min(1, Math.max(0, (t - .3) / .9))); requestAnimationFrame(f); }; f(); }
+  private down(ev: PointerEvent) { const b = (ev.target as HTMLElement).closest?.('[data-a]') as HTMLButtonElement | null; if (!b || b.disabled) return; ev.preventDefault(); const id = b.dataset.a!, wait = +(b.dataset.h ?? 0); if (id.startsWith('crate:')) {
+      // 選箱和放箱必須是兩次獨立的點放。另一指、系統取消及滑離都不能搬箱。
+      for (const f of this.fingers.values()) if (f.crate) return;
+      b.classList.add('down'); b.setPointerCapture(ev.pointerId);
+      this.fingers.set(ev.pointerId, {id,b,wait:false,t:performance.now(),crate:{x:ev.clientX,y:ev.clientY}});
+      return;
+    }
+    if (wait) {
       // 重來與離開互斥，只有先按下的手指能觸發或取消。
       for (const f of this.fingers.values()) if (f.wait) return;
       b.classList.add('down'); b.setPointerCapture(ev.pointerId); const timer = window.setTimeout(() => { if (b.isConnected && !document.hidden && !this.root?.inert && this.fingers.get(ev.pointerId)?.timer === timer) this.on(id, true); }, wait);
       this.fingers.set(ev.pointerId, { id, b, wait: true, t: performance.now(), timer }); return; } b.classList.add('down'); b.setPointerCapture(ev.pointerId); this.fingers.set(ev.pointerId, { id, b, wait: false, t: performance.now() }); this.held.add(id); this.on(id, true); }
-  private up(k: number, cancel = false) { const f = this.fingers.get(k); if (!f) return; this.fingers.delete(k); f.b.classList.remove('down'); if (f.wait) { clearTimeout(f.timer); if (!cancel && f.b.isConnected && performance.now() - f.t < 600) this.demoHold(f.b); return; } for (const q of this.fingers.values()) if (q.id === f.id) return; this.held.delete(f.id); this.root.querySelector(`[data-a="${f.id}"]`)?.classList.remove('down'); this.on(f.id, false, cancel); }
+  private up(k: number, cancel = false, e?: PointerEvent) { const f = this.fingers.get(k); if (!f) return; this.fingers.delete(k); f.b.classList.remove('down');
+    if (f.crate) {
+      if (!cancel && f.b.isConnected !== false && (!e || Math.hypot(e.clientX-f.crate.x,e.clientY-f.crate.y)<24)) this.on(f.id,true);
+      return;
+    }
+    if (f.wait) { clearTimeout(f.timer); if (!cancel && f.b.isConnected && performance.now() - f.t < 600) this.demoHold(f.b); return; } for (const q of this.fingers.values()) if (q.id === f.id) return; this.held.delete(f.id); this.root.querySelector(`[data-a="${f.id}"]`)?.classList.remove('down'); this.on(f.id, false, cancel); }
   /** 暫停、切到背景：全部當作放開，而且要告訴機具，不然倒到一半的車斗會一直翹著 */
   drop() { this.finishStroke?.(); for (const f of this.fingers.values()) { clearTimeout(f.timer); f.b.classList.remove('down'); } const H = [...this.held]; this.fingers.clear(); this.held.clear(); for (const id of H) this.on(id, false, true); }
   private al: Act[] = []; private alift = false; actions(a: Act[], lift = false) { const L = this.al; let same = L.length === a.length && this.alift === lift; if (same) for (let i = 0; i < a.length; i++) if (a[i].id !== L[i].id || a[i].icon !== L[i].icon || a[i].disabled !== L[i].disabled || a[i].label !== L[i].label || !a[i].hot !== !L[i].hot) { same = false; break; } if (same) return; this.actionBox = undefined; this.al = a.map(x => ({ ...x })); this.alift = lift; this.e.acts.classList.toggle('lift', lift); this.e.acts.innerHTML = a.map(x => `<button class="bb${x.hot ? ' hot' : ''}${this.held.has(x.id) ? ' down' : ''}" data-a="${x.id}" ${x.disabled ? 'disabled' : ''} aria-label="${x.label}">${IC[x.icon]}</button>`).join(''); this.wh.clear(); }
@@ -79,9 +91,11 @@ export class Hud {
     if (n > 1 && this.changedPath(path!)) { const P = this.points; for (let i = 0; i < n - 1 && i < 8; i++) R.dots[i].style.transform = `translate(${P[i * 2]}px,${P[i * 2 + 1]}px)`; const X = P[n * 2 - 2], Y = P[n * 2 - 1]; R.tip.style.transform = `translate(${X}px,${Y}px) rotate(${Math.atan2(Y - P[n * 2 - 3], X - P[n * 2 - 4])}rad)`; }
     if (x === null) return; x = Math.round(x); y = Math.round(y); const H = this.hp, d = +down; if (H[0] !== x || H[1] !== y || H[2] !== d || H[3] !== a || H[5] !== view.revision || H[6] !== +!!this.flags?.big || H[7] !== +above) { H[7] = +above; H[5] = view.revision; H[6] = +!!this.flags?.big; H[0] = x!; H[1] = y; H[2] = d; H[3] = a; const right = view.w - x - view.sr, bottom = view.h - y - view.sb;
       const left = x - view.sl, edge = Math.min(left, right, bottom, y), big = this.flags?.big;
-      const flipX = right < (big ? 66 : 48), flipY = above || bottom < (big ? 88 : 64);
+      const flipX = right < (big ? 80 : 58), flipY = above || bottom < (big ? 102 : 74);
       const scale = Math.min(down ? .92 : 1.08, Math.max(0, Math.min(left, right)) / (big ? 28 : 20));
-      R.hand.style.transform = `translate(${x}px,${y}px) scale(${flipX ? -scale : scale},${flipY ? -scale : scale})`; R.hand.style.opacity = a + ''; R.ring.style.transform = `translate(${x}px,${y}px) scale(${Math.min(down ? 1 : 1.22, Math.max(0, edge - 1) / (big ? 46 : 28))})`; R.ring.style.opacity = a * (down ? 1 : .55) + ''; }
+      // 圈和路徑仍在真實觸點，指尖往掌心側退一點，保留按鈕中央圖示。
+      const gap = big ? 14 : 10;
+      R.hand.style.transform = `translate(${x+(flipX?-gap:gap)}px,${y+(flipY?-gap:gap)}px) scale(${flipX ? -scale : scale},${flipY ? -scale : scale})`; R.hand.style.opacity = a + ''; R.ring.style.transform = `translate(${x}px,${y}px) scale(${Math.min(down ? 1 : 1.22, Math.max(0, edge - 1) / (big ? 46 : 28))})`; R.ring.style.opacity = a * (down ? 1 : .55) + ''; }
     if (H[4] !== fill) { H[4] = fill; R.fill.style.transform = `scale(${Math.max(0, fill)})`; }
   }
   private gp = [0, 0, -1];
@@ -124,9 +138,9 @@ export class Hud {
   meter(p: { v: number; line: number; bad?: boolean; good?: boolean; dry?: boolean; i?: Ic } | null) { this.vis('meter', !!p); if (p) { const M = this.mp, R = this.r, v = Math.round(p.v * 128), l = Math.round(p.line * 128), f = +!!p.dry | +!!p.bad << 1 | +!!p.good << 2 | +!!p.i << 3; if (M[0] !== v) { M[0] = v; R.mi.style.transform = `scaleY(${v / 128})`; } if (M[1] !== l) { M[1] = l; R.mb.style.transform = `translateY(${-l}px)`; } if (M[2] !== f || this.meterIcon !== p.i) { this.meterIcon = p.i; M[2] = f; const e = this.e.meter; R.ms.innerHTML = IC[p.i ?? (p.dry ? 'hammer' : 'drop')]; e.classList.toggle('dry', !!p.dry); e.classList.toggle('bad', !!p.bad); e.classList.toggle('good', !!p.good); } } }
   private lr = -1; lmi(r: number | null) { this.vis('lmi', r !== null); if (r !== null) { const a = Math.round(Math.min(1.25, r) / 1.25 * 360); if (a === this.lr) return; this.lr = a; this.r.needle.setAttribute('transform', `rotate(${a / 2 - 90} 52 52)`); this.e.lmi.classList.toggle('bad', r > .92); } }
   /** 從畫面某一點往上飄的小字 */
-  pop(x: number, y: number, t: string) { this.root.querySelector('.pop')?.remove(); const d = $(`<div class="pop" style="left:${x}px;top:${y}px">${t}</div>`); this.root.appendChild(d); setTimeout(() => d.remove(), 1100); }
+  pop(x: number, y: number, t: string) { this.root.querySelector('.pop')?.remove(); const d = $(`<div class="pop" style="left:${x}px;top:${y}px">${t}</div>`); this.root.appendChild(d); this.after(1100, () => d.remove()); }
   /** 點到哪裡都有一圈回應 */
-  ripple(x: number, y: number, no = false) { const d = $(`<div class="rip${no ? ' no' : ''}" style="left:${x}px;top:${y}px">${no ? IC.cross : ''}</div>`); this.root.appendChild(d); setTimeout(() => d.remove(), no ? 700 : 480); }
+  ripple(x: number, y: number, no = false) { const d = $(`<div class="rip${no ? ' no' : ''}" style="left:${x}px;top:${y}px">${no ? IC.cross : ''}</div>`); this.root.appendChild(d); this.after(no ? 700 : 480, () => d.remove()); }
   private flags: Record<string, boolean> = {};
   flag(name: string, on: boolean) {
     if (this.flags[name] === on) return;
@@ -149,15 +163,22 @@ export class Hud {
     if (!this.root.inert) clock.resume();
     return () => { clearTimeout(timer); this.clocks.delete(clock); };
   }
+  private frozenAt?: number;
+  private skipped = 0;
+  private demoTime() { return (this.frozenAt ?? performance.now()) - this.skipped; }
   freeze(on: boolean) {
+    if (on) this.frozenAt = performance.now();
+    else if (this.frozenAt !== undefined) { this.skipped += performance.now()-this.frozenAt; this.frozenAt = undefined; }
     this.clocks?.forEach(c => on ? c.pause() : c.resume());
-    for (const el of [this.e.fade, this.e.toast]) {
-      el?.getAnimations?.({ subtree: true }).forEach(a => on ? a.pause() : a.play());
-    }
+    this.root.getAnimations?.({subtree:true}).forEach(a => on ? a.pause() : a.play());
   }
   sub(who: string, t: string) { document.querySelector('.subt')?.remove(); const d = $(`<div class="subt"><b>${who}</b>${t}</div>`); this.root.appendChild(d); this.after(1400 + t.length * 190, () => d.remove()); }
   get unsaved() { return !!this.e.save?.firstChild; }
+  private warning = '';
   saveWarning(html: string) {
+    if (this.warning === html) return;
+    this.warning = html;
+    this.root.classList.toggle('unsaved', !!html);
     if (this.e.save && (html || this.e.save.firstChild)) this.e.save.innerHTML = html;
   }
   get toasting() { return !!this.sh.toast; }

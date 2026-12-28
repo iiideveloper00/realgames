@@ -7,21 +7,45 @@ const MAXP = 260, MAXD = 90, DUST = [0.42, 0.36, 0.29]
 /** 只把用到的前 n 筆送進顯示卡 */
 const part = (a: THREE.BufferAttribute, n: number) => { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true }
 /** 火石：凹凸的黑殼，凹進去的地方透出紅熱（頂點色越暗越燙） */
-function lump() { const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = Math.sin(x * 3.1 + 1) * Math.sin(y * 3.7 + 2) * Math.sin(z * 3.3) * 0.5 + Math.sin(x * 7.3 + z * 5.1) * Math.sin(y * 6.9) * 0.22; const s = 1 + k * 0.42; p.setXYZ(i, x * s, y * s * 0.86, z * s); c.fill(clamp(0.62 + k * 1.5), i * 3, i * 3 + 3) } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); return g }
+function lump() { const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = Math.sin(x * 3.1 + 1) * Math.sin(y * 3.7 + 2) * Math.sin(z * 3.3) * 0.5 + Math.sin(x * 7.3 + z * 5.1) * Math.sin(y * 6.9) * 0.22; const s = 1 + k * 0.42; p.setXYZ(i, x * s, y * s * 0.86, z * s); c.fill(clamp(0.62 + k * 1.5), i * 3, i * 3 + 3) } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); const uv = g.attributes.uv, normals = g.attributes.normal
+  // Keep the smooth normals of the original sphere at the facet edges.
+  const radial = normals.array.slice()
+  g.computeVertexNormals()
+  const v = new THREE.Vector3()
+  for (let i = 0; i < p.count; i++) {
+    uv.setX(i, uv.getX(i) * 2)
+    v.fromBufferAttribute(normals, i).multiplyScalar(0.45)
+    v.set(v.x + radial[3*i], v.y + radial[3*i+1], v.z + radial[3*i+2]).normalize()
+    normals.setXYZ(i, v.x, v.y, v.z)
+  }
+  return g
+}
 export class Fx {
   group = new THREE.Group(); private ps: P[] = []; private pool: P[] = []; private im: THREE.InstancedMesh; private cA: THREE.InstancedBufferAttribute
-  private motes: THREE.Points; private mu; private prints: THREE.InstancedMesh; private pi = 0; private pt = 0; private pa: THREE.InstancedBufferAttribute; bombs: { m: THREE.Mesh; t: number; dur: number; x: number; z: number; r: number; hit: () => void; d: Danger }[] = []; private bg = lump(); private bm = fx(new THREE.MeshStandardMaterial({ color: 0x1c1512, vertexColors: true, roughness: 1 }), { key: 'bomb', frag: [['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(5.0, 1.05, 0.10) * pow(max(0.0, 1.0 - vColor.r), 2.2);']] })
-  constructor(puff: THREE.Texture, print: THREE.Texture) {
+  private motes: THREE.Points; private mu; private prints: THREE.InstancedMesh; private pi = 0; private pt = 0; private pa: THREE.InstancedBufferAttribute; bombs: { m: THREE.Mesh; t: number; dur: number; x: number; z: number; r: number; hit: () => void; d?: Danger }[] = []; private bg = lump(); private bm: THREE.MeshStandardMaterial
+  private ridge = { value: 0 }
+  constructor(puff: THREE.Texture, print: THREE.Texture, rock: THREE.Texture, rockN: THREE.Texture) {
+    this.bm = fx(new THREE.MeshStandardMaterial({ map: rock, normalMap: rockN, vertexColors: true, roughness: 1 }), {
+      key: 'bomb', uniforms: { uRidge: this.ridge }, fragPars: 'uniform float uRidge;',
+      frag: [['#include <map_fragment>', `vec3 basalt = texture2D(map, vMapUv).rgb;
+        diffuseColor.rgb = mix(vec3(0.0116, 0.0075, 0.006), basalt * 0.83, uRidge);`],
+        ['#include <normal_fragment_maps>', `vec2 slope = (texture2D(normalMap, vNormalMapUv).ra * 2. - 1.) * uRidge;
+        normal = normalize(tbn * vec3(slope, sqrt(max(0.02, 1. - dot(slope, slope)))));`],
+        ['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(5.0, 1.05, 0.10) * pow(max(0.0, 1.0 - vColor.r), 2.2);']] })
+
     const g = new THREE.PlaneGeometry(1, 1); this.cA = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('col', this.cA)
     this.im = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { map: { value: puff }, uFogCol: G.uFogCol }, vertexShader: 'attribute vec4 col; varying vec4 vC; varying vec2 vU; void main(){ vC = col; vU = uv; vec4 c = viewMatrix * vec4(instanceMatrix[3].xyz, 1.0); float s = instanceMatrix[0][0], r = instanceMatrix[1][1]; vec2 p = position.xy * s; c.xy += vec2(p.x * cos(r) - p.y * sin(r), p.x * sin(r) + p.y * cos(r)); gl_Position = projectionMatrix * c; }',
       fragmentShader: 'varying vec4 vC; varying vec2 vU; uniform sampler2D map; void main(){ vec4 t = texture2D(map, vU); gl_FragColor = vec4(vC.rgb * t.rgb, t.a * vC.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }), MAXP); this.im.frustumCulled = false; this.im.count = 0; this.im.renderOrder = 5; this.group.add(this.im)
-    const n = 340, pos = new Float32Array(n * 3), r = rng(5); for (let i = 0; i < n * 3; i++) pos[i] = r(); const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.mu = { uTime: G.uTime, uBox: { value: new THREE.Vector4(0, 0, 0, 10) }, uC: { value: new THREE.Vector4(1, 0.9, 0.7, 0.5) }, uV: { value: new THREE.Vector4(0.05, 0.02, 0.04, 0.012) }, uPx: { value: 800 } }
+    const n = 920, pos = new Float32Array(n * 3), r = rng(5); for (let i = 0; i < n * 3; i++) pos[i] = r(); const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.mu = { uTime: G.uTime, uBox: { value: new THREE.Vector4(0, 0, 0, 10) }, uC: { value: new THREE.Vector4(1, 0.9, 0.7, 0.5) }, uV: { value: new THREE.Vector4(0.05, 0.02, 0.04, 0.012) }, uPx: { value: 800 } }
     this.motes = new THREE.Points(mg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: this.mu, vertexShader: 'uniform float uTime, uPx; uniform vec4 uBox, uV; varying float vA; void main(){ float L = uBox.w; vec3 p = position * L + uV.xyz * uTime * (0.6 + position.x) + vec3(sin(uTime * 0.7 + position.y * 40.0), cos(uTime * 0.5 + position.z * 40.0), sin(uTime * 0.6 + position.x * 40.0)) * L * 0.012; p = mod(p - uBox.xyz + L * 0.5, L) - L * 0.5 + uBox.xyz; vec4 m = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * m; float d = -m.z; vA = smoothstep(L * 0.5, L * 0.25, length(p - uBox.xyz)) * smoothstep(0.0, L * 0.06, d); gl_PointSize = clamp(uV.w * (0.5 + position.z) * uPx / max(d, 0.05), 1.0, 14.0); }',
-      fragmentShader: 'uniform vec4 uC; varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.15, length(q)); gl_FragColor = vec4(uC.rgb, a * uC.a * vA);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); this.motes.frustumCulled = false; this.motes.renderOrder = 6; this.group.add(this.motes)
+      fragmentShader: 'uniform vec4 uC; varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.15, length(q)); gl_FragColor = vec4(uC.rgb, a * uC.a * vA);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); mg.setDrawRange(0, 340); this.motes.frustumCulled = false; this.motes.renderOrder = 6; this.group.add(this.motes)
     const pg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); this.pa = new THREE.InstancedBufferAttribute(new Float32Array(MAXD), 1).setUsage(THREE.DynamicDrawUsage); pg.setAttribute('al', this.pa); print.anisotropy = 4
     this.prints = new THREE.InstancedMesh(pg, fx(new THREE.MeshStandardMaterial({ map: print, color: 0x0b0806, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), { key: 'print', vertPars: 'attribute float al; varying float vAl;', vert: 'vAl = al;', fragPars: 'varying float vAl;', frag: [['#include <map_fragment>', '#include <map_fragment>\n diffuseColor.a = min(1.0, diffuseColor.a * min(vAl, 1.0) * (vAl > 1.0 ? 1.5 : 0.7));']] }), MAXD); this.prints.frustumCulled = false; this.prints.count = MAXD; this.prints.receiveShadow = true; const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < MAXD; i++) this.prints.setMatrixAt(i, z); this.group.add(this.prints)
   }
-  mood(k: string) { const m = ({ night: [[0.75, 1.5, 0.35, 0.9], [0.10, 0.04, 0.08, 0.016]], rain: [[0.7, 0.75, 0.78, 0.18], [0.5, -0.6, 0.2, 0.01]], storm: [[0.6, 0.65, 0.7, 0.16], [0.9, -0.8, 0.3, 0.01]], gale: [[0.36, 0.44, 0.56, 0.16], [1.1, -0.8, 0.4, 0.01]], mist: [[1, 0.95, 0.85, 0.4], [0.15, 0.03, 0.06, 0.012]], dawn: [[1.0, 0.86, 0.55, 0.65], [0.03, 0.015, 0.02, 0.006]], day: [[1, 0.95, 0.8, 0.35], [0.25, 0.05, 0.1, 0.02]], dusk: [[0.75, 0.68, 0.62, 0.55], [0.4, -0.45, 0.2, 0.045]], erupt: [[0.42, 0.36, 0.34, 0.85], [0.9, -1.5, 0.5, 0.075]], ash: [[0.62, 0.58, 0.56, 0.9], [0.8, -1.25, 0.45, 0.115]] } as Record<string, number[][]>)[k]; this.mu.uC.value.fromArray(m[0]); this.mu.uV.value.fromArray(m[1]) }
+  mood(k: string) {
+    this.ridge.value = +(k === 'ridge')
+    this.motes.geometry.setDrawRange(0, this.ridge.value ? 920 : 340)
+    const m = ({ night: [[0.75, 1.5, 0.35, 0.9], [0.10, 0.04, 0.08, 0.016]], rain: [[0.7, 0.75, 0.78, 0.18], [0.5, -0.6, 0.2, 0.01]], storm: [[0.6, 0.65, 0.7, 0.16], [0.9, -0.8, 0.3, 0.01]], gale: [[0.36, 0.44, 0.56, 0.16], [1.1, -0.8, 0.4, 0.01]], mist: [[1, 0.95, 0.85, 0.4], [0.15, 0.03, 0.06, 0.012]], dawn: [[1.0, 0.86, 0.55, 0.65], [0.03, 0.015, 0.02, 0.006]], day: [[1, 0.95, 0.8, 0.35], [0.25, 0.05, 0.1, 0.02]], dusk: [[0.75, 0.68, 0.62, 0.55], [0.4, -0.45, 0.2, 0.045]], erupt: [[0.42, 0.36, 0.34, 0.85], [0.9, -1.5, 0.5, 0.075]], ridge: [[0.7, 0.62, 0.54, 0.92], [1.1, -1.65, 0.5, 0.105]], ash: [[0.62, 0.58, 0.56, 0.9], [0.8, -1.25, 0.45, 0.115]] } as Record<string, number[][]>)[k]; this.mu.uC.value.fromArray(m[0]); this.mu.uV.value.fromArray(m[1]) }
   p(x: number, y: number, z: number, o: Partial<P> = {}) { const L = this.ps; let q: P; if (L.length >= MAXP) { q = L[0]; L[0] = L[L.length - 1]; L.length-- } else q = this.pool.pop() ?? {} as P; q.x = x; q.y = y; q.z = z; q.vx = o.vx ?? 0; q.vy = o.vy ?? 0; q.vz = o.vz ?? 0; q.s = o.s ?? 1; q.gs = o.gs ?? 1; q.t = 0; q.life = o.life ?? 1; q.a = o.a ?? 0.5; q.c = o.c ?? DUST; q.g = o.g ?? 0; q.rot = Math.random() * TAU; L.push(q) }
   dust(x: number, z: number, s: number, n = 5, a = 0.42) { const y = ground(x, z); if (y < 0.05) { if (y < -0.1) n = Math.ceil(n * 1.6); for (let i = 0; i < n * 2; i++) { const q = Math.random() * TAU; this.p(x, 0.05, z, { vx: Math.cos(q) * s * 1.6, vz: Math.sin(q) * s * 1.6, vy: s * (1.5 + Math.random() * 2), s: s * 0.35, gs: 0.6, life: 0.55 + s * 0.12, a: 0.6, c: [0.72, 0.76, 0.74], g: 9 }) } return }
     const w = clamp((y - 0.2) / 1.2, 0.25, 1); for (let i = 0; i < n; i++) { const q = (i / n) * TAU + Math.random(); this.p(x + Math.cos(q) * s * 0.3, y + s * 0.1, z + Math.sin(q) * s * 0.3, { vx: Math.cos(q) * s * 0.9, vz: Math.sin(q) * s * 0.9, vy: s * 0.35 * Math.random(), s: s * (0.7 + Math.random() * 0.6), gs: s * 1.1, life: 0.8 + Math.random() * 0.5 + s * 0.1, a: a * w }) } }
@@ -29,16 +53,34 @@ export class Fx {
   splash(x: number, z: number, s: number) { const c = [0.80, 0.85, 0.86]; for (let i = 0; i < 26; i++) { const q = i / 26 * TAU, e = 0.8 + Math.random() * 0.5; this.p(x + Math.cos(q) * s * 0.5, 0.1, z + Math.sin(q) * s * 0.5, { vx: Math.cos(q) * s * 1.5 * e, vz: Math.sin(q) * s * 1.5 * e, vy: s * (1.3 + Math.random() * 0.9), s: s * 0.34, gs: s * 0.32, life: 0.95, a: 0.8, c, g: 9 }) } for (let i = 0; i < 16; i++) this.p(x + (Math.random() - 0.5) * s, 0.2, z + (Math.random() - 0.5) * s, { vx: (Math.random() - 0.5) * s * 0.8, vz: (Math.random() - 0.5) * s * 0.8, vy: s * (2 + Math.random() * 1.5), s: s * 0.42, gs: s * 0.36, life: 1.25, a: 0.75, c, g: 9 }); for (let i = 0; i < 7; i++) this.p(x + (Math.random() - 0.5) * s * 2, s * 0.35, z + (Math.random() - 0.5) * s * 2, { vy: 0.5, s: s * 1.2, gs: s * 0.7, life: 2, a: 0.22, c }) }
   leaves(x: number, y: number, z: number, s: number, n = 10) { for (let i = 0; i < n; i++) this.p(x + (Math.random() - 0.5) * s, y + Math.random() * s * 0.6, z + (Math.random() - 0.5) * s, { vx: (Math.random() - 0.5) * s * 1.2, vy: Math.random() * s * 0.7, vz: (Math.random() - 0.5) * s * 1.2, s: 0.05 * s, gs: 0, life: 1.2, a: 0.9, c: [0.12, 0.17, 0.05], g: 3 }) }
   spark(x: number, y: number, z: number, s: number, c = [1.4, 1.05, 0.6], n = 9) { for (let i = 0; i < n; i++) { const q = Math.random() * TAU, e = (Math.random() - 0.3) * 2; this.p(x, y, z, { vx: Math.cos(q) * s * 3, vz: Math.sin(q) * s * 3, vy: e * s * 2.4, s: s * 0.24, gs: -s * 0.3, life: 0.36, a: 0.95, c, g: 5 }) } }
-  print(x: number, z: number, yaw: number, s: number, keep = 1) { if (ground(x, z) < 0.12) return; const e = s * 0.3, nx = ground(x - e, z) - ground(x + e, z), nz = ground(x, z - e) - ground(x, z + e), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 2 * e, nz).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + Math.PI)); this.prints.setMatrixAt(this.pi, new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) + 0.03 * Math.max(0.3, s), z), q, new THREE.Vector3(s, 1, s))); this.pa.setX(this.pi, keep); this.pa.needsUpdate = true; const im = this.prints.instanceMatrix; im.addUpdateRange(this.pi * 16, 16); im.needsUpdate = true; this.pi = (this.pi + 1) % MAXD }
-  /** 預編譯用：火山彈的材質也畫一次 */
-  warm(g: THREE.Group) { const m = new THREE.Mesh(this.bg, this.bm); m.scale.setScalar(0.1); g.add(m); for (let i = 0; i < 6; i++) this.p(g.position.x, 1, g.position.z) }
+  dig(x: number, z: number, dir: number, retreat: boolean) {
+    const y = ground(x, z)
+    if (retreat) this.print(x, z + dir * 0.48, dir > 0 ? Math.PI : 0, 0.78, 0.96, 1.85)
+    for (let i = 0; i < 8; i++) {
+      const grit = i < 5
+      this.p(x, y + 0.09, z, { vx: Math.random() * 1.7 - 0.85, vy: 1 + Math.random() * 2,
+        vz: dir * (2 + Math.random() * 3), s: grit ? 0.13 : 0.48, gs: grit ? 0 : 1.4,
+        life: grit ? 0.52 : 0.83, g: grit ? 9.8 : 1.5, a: grit ? 0.95 : 0.48, c: grit ? [0.16, 0.10, 0.06] : DUST })
+    }
+  }
+  print(x: number, z: number, yaw: number, s: number, keep = 1, length = s) { if (ground(x, z) < 0.12) return; const e = s * 0.3, nx = ground(x - e, z) - ground(x + e, z), nz = ground(x, z - e) - ground(x, z + e), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 2 * e, nz).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + Math.PI)); this.prints.setMatrixAt(this.pi, new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) + 0.03 * Math.max(0.3, s), z), q, new THREE.Vector3(s, 1, length))); this.pa.setX(this.pi, keep); this.pa.needsUpdate = true; const im = this.prints.instanceMatrix; im.addUpdateRange(this.pi * 16, 16); im.needsUpdate = true; this.pi = (this.pi + 1) % MAXD }
+  // 裂縫的幾何每次不同。保留一份已編譯材質，才能在上一關最後一條裂縫釋放後重用程式。
+  private riftProgram?: THREE.Material
+  /** 預編譯用：火山彈和地裂也畫一次，隨預熱群組退場。 */
+  warm(g: THREE.Group) {
+    const sample = new Rift(this, 0, 0, 1, 0)
+    g.add(sample.m)
+    this.riftProgram = sample.m.material as THREE.Material
+    const m = new THREE.Mesh(this.bg, this.bm); m.scale.setScalar(0.1); g.add(m); for (let i = 0; i < 6; i++) this.p(g.position.x, 1, g.position.z)
+    return sample.m.geometry
+  }
   rifts: Rift[] = []
   /** 地面從 (x0,z0) 一路裂到 (x1,z1) */
   rift(x0: number, z0: number, x1: number, z1: number, W = 1.5, dur = 1.5) { const r = new Rift(this, x0, z0, x1, z1, W, dur); this.rifts.push(r); return r }
   /** 踩到岩漿：白煙、火星、焦黑的腳印 */
   scorch(x: number, z: number, s: number, yaw: number, print = true) { const y = ground(x, z); for (let i = 0; i < 9; i++) this.p(x + (Math.random() - 0.5) * s * 1.3, y + 0.1, z + (Math.random() - 0.5) * s, { vy: 1.6 + Math.random() * 1.8, vx: (Math.random() - 0.5) * 1.2, vz: (Math.random() - 0.5) * 1.2, s: s * (0.5 + Math.random() * 0.4), gs: s * 1.25, life: 1.4 + Math.random() * 0.9, a: 0.62, c: i % 2 ? [0.62, 0.60, 0.58] : [0.30, 0.27, 0.26] }); this.spark(x, y + 0.25, z, s * 0.8, [4.6, 1.5, 0.25], 10); if (print) this.print(x, z, yaw, s, 2) }
-  clear() { this.pool.push(...this.ps); this.ps.length = 0; for (const r of this.rifts) r.end(); this.rifts = []; for (const b of this.bombs) { b.m.removeFromParent(); b.d.end() } this.bombs = [] }
-  bomb(x: number, z: number, r: number, dur: number, hit: () => void) { const m = new THREE.Mesh(this.bg, this.bm); m.scale.setScalar(0.9); this.group.add(m); const d = new Danger(this.group, 'circle', x, z, 0, r, Math.PI, dur); this.bombs.push({ m, t: 0, dur, x, z, r, hit, d }) }
+  clear() { this.pool.push(...this.ps); this.ps.length = 0; for (const r of this.rifts) r.end(); this.rifts = []; for (const b of this.bombs) { b.m.removeFromParent(); b.d?.end() } this.bombs = [] }
+  bomb(x: number, z: number, r: number, dur: number, hit: () => void, size?: number) { const m = new THREE.Mesh(this.bg, this.bm); m.scale.setScalar(size ?? 0.9); this.group.add(m); const d = size ? undefined : new Danger(this.group, 'circle', x, z, 0, r, Math.PI, dur); this.bombs.push({ m, t: 0, dur, x, z, r, hit, d }) }
   update(dt: number, cam: THREE.Vector3, box: number) {
     G.uTime.value += dt; this.mu.uBox.value.set(cam.x, cam.y, cam.z, box)
     const drag = Math.exp(-dt * 0.5), air = Math.exp(-dt * 2.2)
@@ -46,7 +88,10 @@ export class Fx {
     const A = this.im.instanceMatrix.array as Float32Array, C = this.cA.array as Float32Array, f = G.uFogCol.value as THREE.Color; const lit = 0.55 + 0.45 * Math.min(1, f.g * 1.8); const n = this.ps.length; for (let i = 0; i < n; i++) { const p = this.ps[i], o = i * 16; A.fill(0, o, o + 16); A[o] = Math.max(0.001, p.s); A[o + 5] = p.rot + p.t * 0.4; A[o + 10] = 1; A[o + 12] = p.x; A[o + 13] = p.y; A[o + 14] = p.z; A[o + 15] = 1; const u = p.t / p.life; C[i * 4] = p.c[0] * lit; C[i * 4 + 1] = p.c[1] * lit; C[i * 4 + 2] = p.c[2] * lit; C[i * 4 + 3] = p.a * Math.min(1, u * 8) * (1 - u) } this.im.count = n; this.im.visible = n > 0; if (n) { part(this.im.instanceMatrix, n); part(this.cA, n) }
     /* 腳印淡得很慢：一秒更新四次就夠 */ if ((this.pt += dt) > 0.25) { const a = this.pa.array as Float32Array; let dirty = false; for (let i = 0; i < MAXD; i++) if (a[i] > 0) { a[i] = Math.max(0, a[i] - this.pt / 28); dirty = true } this.pt = 0; if (dirty) this.pa.needsUpdate = true }
     for (const r of this.rifts) r.update(dt)
-    for (let bi = this.bombs.length - 1; bi >= 0; bi--) { const b = this.bombs[bi]; b.t += dt; const u = b.t / b.dur, y = ground(b.x, b.z), h = (1 - u) * 62; b.m.position.set(b.x - (1 - u) * 30, y + h, b.z - (1 - u) * 24); b.m.rotation.x += dt * 5; b.d.update(dt); for (let k = 0; k < 2; k++) { const v = k * dt * 0.5 / b.dur, hot = Math.random() < 0.45; this.p(b.m.position.x - v * 30, b.m.position.y + v * 62, b.m.position.z - v * 24, hot ? { s: 1.1, gs: -0.9, life: 0.42, a: 0.95, c: [4.6, 1.25, 0.18] } : { s: 1.0, gs: 2.2, life: 1.3, a: 0.5, c: [0.12, 0.10, 0.095] }) } if (u >= 1) { this.bombs.splice(bi, 1); b.m.removeFromParent(); b.d.end(); this.dust(b.x, b.z, 2.6, 10, 0.7); this.spark(b.x, y + 0.6, b.z, 2.2, [3, 1.1, 0.25], 16); b.hit() } }
+    for (let bi = this.bombs.length - 1; bi >= 0; bi--) { const b = this.bombs[bi]; b.t += dt; const u = Math.min(1, b.t / b.dur), y = ground(b.x, b.z)
+      const h = b.d ? 62 : 20 * (1 + u * 0.42), dx = b.d ? 30 : 17, dz = b.d ? 24 : 6
+      b.m.position.set(b.x - (1 - u) * dx, y + (1 - u) * h, b.z - (1 - u) * dz)
+      b.m.rotation.x += dt * 5; b.d?.update(dt); for (let k = 0; k < 2; k++) { const v = k * dt * 0.5 / b.dur, hot = Math.random() < 0.45; this.p(b.m.position.x - v * dx, b.m.position.y + v * h, b.m.position.z - v * dz, hot ? { s: 1.1, gs: -0.9, life: 0.42, a: 0.95, c: [4.6, 1.25, 0.18] } : { s: 1.0, gs: 2.2, life: 1.3, a: 0.5, c: [0.12, 0.10, 0.095] }) } if (u >= 1) { this.bombs.splice(bi, 1); b.m.removeFromParent(); b.d?.end(); this.dust(b.x, b.z, 2.6, 10, 0.7); this.spark(b.x, y + 0.6, b.z, 2.2, [3, 1.1, 0.25], 16); b.hit() } }
   }
 }
 /** 攻擊預告：貼地的範圍，隨時間填滿 */

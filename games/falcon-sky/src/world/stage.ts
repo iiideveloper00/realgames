@@ -1,3 +1,5 @@
+import { SeaRun } from '../game/sea'
+import type { SeaGate } from './seaGate'
 import * as THREE from 'three'
 import { VIEW } from '../core/view'
 import { clamp, damp, lerp, noise2, smooth, wrapPi, hyp } from '../core/math'
@@ -144,6 +146,18 @@ export class Stage {
   /** 著色器在背景編譯，不卡畫面 */
   private async compile(o: THREE.Object3D) { const r = this.r, a = r.getRenderTarget(); r.setRenderTarget(this.post.rt); const p = r.compileAsync(o, this.cam, this.scene); r.setRenderTarget(a); await p }
   /** 編譯好之後往看不見的那張畫布畫一次，貼圖和模型先送上顯示晶片，進場不卡 */
+  private gate?: SeaGate
+  async openSea(cave: boolean, count: number) {
+    const { SeaGate } = await import('./seaGate')
+    const gate = new SeaGate(new SeaRun(cave, count, 0), this.terrain.uni, (this.sea.material as THREE.ShaderMaterial).uniforms.uReef.value)
+    gate.group.visible = false
+    this.scene.add(gate.group)
+    try { await this.warm(gate.group); this.gate = gate } catch (e) { gate.dispose(); throw e }
+  }
+  closeSea() {
+    if (!this.gate) return
+    this.gate.dispose(); this.gate = undefined
+  }
   private async warm(...L: THREE.Object3D[]) {
     for (const o of L) { await frame(); await this.compile(o) } await frame()
     this.drawWarm(L)
@@ -273,28 +287,54 @@ export class Stage {
     const nv = this.atNest; if (!nv && this.wasNest) { for (const b of this.brood ? [this.falcon, this.mate] : [this.falcon]) b.mesh.scale.setScalar(b.sp.scale); for (const b of this.kidsN) b.mesh.visible = false } if (nv !== this.wasNest) this.terrain.rangeK = TIERS[this.tier].lod * (nv ? .55 : 1); this.wasNest = nv
     if (!nv && (this.view === 'title' || this.view === 'outro')) { if (place) this.southShow(dt, s); else this.showcase(dt) } else {
       this.falcon.mesh.visible = true; if (this.brood) this.juv.mesh.visible = false; if (this.full && this.view === 'title') { this.juvs.begin(); this.juvs.end(); this.mates.begin(); this.mates.end() }
-      if (d3) { const tg = s.lock?.p ?? s.prize?.p ?? (s.eagleLock ? s.eagle.p : null) ?? (s.chasing ? s.runner.q.p : null) ?? s.fallen?.p ?? (s.kids.target?.p ?? null); this.body(this.falcon, f, g, s.ring.on ? 0 : input.x, tg); this.chase(dt, s, tg); this.ringCam(dt, s) } else if (place) this.ledgeCam(dt); else this.nestCam(dt, s)
+      if (d3 && s.sea && this.gate) {
+        this.rk2 = this.pz = this.hugK = 0
+        this.falcon.mesh.scale.setScalar(this.falcon.sp.scale)
+        this.body(this.falcon, f, g, s.sea.roll, null)
+        this.gate.camera(s.sea, f, cam)
+      } else if (d3) { const tg = s.lock?.p ?? s.prize?.p ?? (s.eagleLock ? s.eagle.p : null) ?? (s.chasing ? s.runner.q.p : null) ?? s.fallen?.p ?? (s.kids.target?.p ?? null); this.body(this.falcon, f, g, s.ring.on ? 0 : input.x, tg); this.chase(dt, s, tg); this.ringCam(dt, s) } else if (place) this.ledgeCam(dt); else this.nestCam(dt, s)
     }
     if (!draw) { this.snap = false; return }
+    if (this.gate && s.sea && d3 && !this.idle) {
+      this.gate.group.visible = true
+      if (this.gate.frame(s.sea, g, this.parts)) { skyLight(); this.lit = false }
+    }
     // 群鳥：鏡頭後面和小到看不見的不畫
     cam.getWorldDirection(e2); const seen = this.seen
-    Crowd.eye.copy(this.cam.position); this.gullsAt(cam.position); if (d3 && !place) this.beasts.update(s.meadow, f, seen); else this.beasts.off(); if (this.prey) this.birds(s, g, seen)
+    Crowd.eye.copy(this.cam.position); this.gullsAt(cam.position, d3 ? s.sea : null); if (d3 && !place) this.beasts.update(s.meadow, f, seen); else this.beasts.off(); if (this.prey) this.birds(s, g, seen)
     if (this.turn >= 0) this.brighten(dt)
     // 天氣與閃電
     G.uFlash.value = this.flash = Math.max(0, this.flash - dt * 3.2) * (Math.random() < .25 ? .6 : 1); this.rain.update(g, d3 ? f.vel : ZERO, current.snow ? 0 : current.storm * (nv ? .8 : 1)); this.snow.update(g, d3 ? f.vel : nv ? ZERO : this.show.v, current.snow, this.post.rt.height); this.leafFall(dt)
-    if (d3) { this.breeze.update(g, f.pos, f.vel, s.trail.to, s.trail.show * (1 - T01(f.tuck)) * (1 - .4 * current.storm)); this.parts.motes = s.trail.motes } else { this.breeze.off(); this.parts.motes = NONE }
+    if (d3 && !s.sea) { this.breeze.update(g, f.pos, f.vel, s.trail.to, s.trail.show * (1 - T01(f.tuck)) * (1 - .4 * current.storm)); this.parts.motes = s.trail.motes } else { this.breeze.off(); this.parts.motes = NONE }
     if (d3) {   // 獵隼背後是什麼：海面和風雨裡的岩壁是暗的，翅膀要亮；向陽的岩壁和天空是亮的，維持深色
-      const v = tmp2.copy(f.pos).sub(cam.position).normalize(), low = v.y < -.03, L = low ? Math.min(f.pos.y / -v.y, 2600) : 700; let want = low ? (current as any).k === 'glow' ? .15 : 1 : 0, dim = 0   /* 濕地的淺水反著天光，是亮的 */
-      for (let k = 1; k <= 9; k++) { const q = L * (k / 9) ** 1.6, x = f.pos.x + v.x * q, z = f.pos.z + v.z * q; if (heightAt(x, z) > Math.max(f.pos.y + v.y * q, .5)) { want = smooth(.5, .9, current.storm); dim = 1 - want; break } }
+      if (s.sea) { this.rimWant = 1; this.rimDim = 0 }
+      else if (this.snap || this.snapB || (this.rimFrame++ & 1) === 0) {
+        const v = tmp2.copy(f.pos).sub(cam.position).normalize(), low = v.y < -.03, L = low ? Math.min(f.pos.y / -v.y, 2600) : 700; let want = low ? (current as any).k === 'glow' ? .15 : 1 : 0, dim = 0   /* 濕地的淺水反著天光，是亮的 */
+        for (let k = 1; k <= 9; k++) { const q = L * (k / 9) ** 1.6, x = f.pos.x + v.x * q, z = f.pos.z + v.z * q; if (heightAt(x, z) > Math.max(f.pos.y + v.y * q, .5)) { want = smooth(.5, .9, current.storm); dim = 1 - want; break } }
+        this.rimWant = want; this.rimDim = dim
+      }
+      const want = this.rimWant, dim = this.rimDim
       this.behind = this.snapB ? want : damp(this.behind, want, 3, g); this.dimK = this.snapB ? dim : damp(this.dimK, dim, dim > this.dimK ? 7 : 1.6, g); this.snapB = false; const dk = smooth(.3, .6, this.dimK) * (1 - this.pz); this.behind = Math.min(this.behind, 1 - dk); this.falcon.uni.uDim.value = RIM.dim * dk   /* 岩壁和海面交界時偏向深色，不停在中間灰 */
       const b = this.falcon, m = b.mesh; tmp.copy(b.tip).multiplyScalar(b.sp.scale).applyQuaternion(m.quaternion).add(m.position); tmp3.copy(b.tip).setX(-b.tip.x).multiplyScalar(b.sp.scale).applyQuaternion(m.quaternion).add(m.position)
       this.wake.update(g, tmp, tmp3, cam.position, f.perched ? 0 : RIM.wake * Math.max(this.behind * smooth(.5, .9, current.storm), smooth(1.6, 3.6, f.load) * .8, f.tuck * .3) * smooth(10, 17, f.speed))
     } else { this.snapB = true; this.wake.off(); this.falcon.uni.uDim.value = 0 }
     { const st = smooth(.5, .9, current.storm), K = RIM.edge * (.12 + .88 * this.behind); this.falcon.uni.uLit.value = d3 ? Math.max(current.storm * (1 + .7 * this.behind), current.snow ? 0 : (current as any).k === 'glow' ? .10 : (current as any).k === 'mist' ? .4 * this.behind : 0, f.tuck * .42, .03 + RIM.lit * this.behind) : 0; this.falcon.uni.uEdge.value = d3 ? lerp((1 - current.storm) * (current.snow ? .3 : 1) * K, RIM.storm * this.behind, st) : 0 }
+    // 岩縫內只給掠射角天光。出海後沿用原本並翼和落日的低補光。
+    if (d3 && s.sea) {
+      const u = this.falcon.uni, out = s.sea.out
+      u.uLit.value = out ? .045 + .11 * current.storm : 0
+      u.uEdge.value = out ? .08 + .18 * current.storm : 0
+      u.uDim.value = 0
+      u.uFl.value.w = out ? 0 : 1
+    }
     this.parts.update(g, s.t, cam.position, e2, d3 ? clamp(f.thermal * .4 + f.ridge * .2) * (1 - current.storm) : 0)
     // 鏡頭晃動
     this.shake = Math.max(0, this.shake - dt * 1.8); const sh = this.shake * this.shake * .05 + (d3 ? smooth(42, 95, f.speed) * .006 + f.sprint * this.hugK * .0022 + clamp((f.load - 4) / 5) * .008 : 0); if (sh > 0) { const w = performance.now() * .001; cam.rotateX(noise2(w * 21, 3) * sh); cam.rotateY(noise2(w * 19, 9) * sh); cam.rotateZ(noise2(w * 17, 5) * sh * .8) }
-    cam.updateMatrixWorld(); this.lights(); { const q = this.fit[nv ? 1 : 0] * 2; const x = Math.max(0, q - 2) * .1; this.terrain.trim = 1 - (nv ? .34 : .22) * Math.min(1, q) - x; this.forest.k = 1 - (nv ? .46 : .3) * clamp(q - 1) - x } this.terrain.update(cam); this.forest.update(cam); this.turf.update(cam, cam.position.y - surfaceAt(cam.position.x, cam.position.z), nv && !place, this.nest.position, this.terrain); this.reeds.update(cam, !!place); if (place) this.city?.frame(cam); this.draft(s, d3); { const nd = cam.position.distanceTo(this.nest.position); this.nest.visible = nd < 900 && !place; const seen = nv || nd < 5 || cam.getWorldDirection(tmp).dot(tmp2.copy(this.nest.position).sub(cam.position)) > nd * .35; for (const c of this.nest.children) if (c.userData.twig) { c.visible = nd < 70 && seen; c.castShadow = c.userData.twig > 1 && this.atNest }   /* 飛行時影子只算獵隼身邊一公尺多，上千根巢枝不必畫進影子；巢在背後時整個不畫 */ if (!this.wasNest && this.brood) { this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false } } for (const k of this.rocks) k.pick(cam, TIERS[this.tier].far * (this.wasNest ? .32 : 1)); (this.sea.material as any).uniforms.uC.value.set(cam.position.x, cam.position.z); (this.sea.material as any).uniforms.uAmp.value = 1 + current.storm * 1.3; this.clouds.update(cam.position)
+    cam.updateMatrixWorld(); this.lights(); { const q = this.fit[nv ? 1 : 0] * 2; const x = Math.max(0, q - 2) * .1; this.terrain.trim = 1 - (nv ? .34 : .22) * Math.min(1, q) - x; this.forest.k = 1 - (nv ? .46 : .3) * clamp(q - 1) - x } this.terrain.update(cam); this.forest.update(cam); this.turf.update(cam, cam.position.y - surfaceAt(cam.position.x, cam.position.z), nv && !place, this.nest.position, this.terrain); this.reeds.update(cam, !!place); if (place) this.city?.frame(cam); this.draft(s, d3); { const nd = cam.position.distanceTo(this.nest.position); this.nest.visible = nd < 900 && !place; const seen = nv || nd < 5 || e2.dot(tmp2.copy(this.nest.position).sub(cam.position)) > nd * .35; const twigs = nd < 70 && seen, state = +twigs + 2 * +nv
+      if (this.twigState !== state) {
+        this.twigState = state
+        for (const c of this.nest.children) if (c.userData.twig) { c.visible = twigs; c.castShadow = c.userData.twig > 1 && nv }
+      }   /* 飛行時影子只算獵隼身邊一公尺多，上千根巢枝不必畫進影子；巢在背後時整個不畫 */ if (!this.wasNest && this.brood) { this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false } } for (const k of this.rocks) k.pick(cam, TIERS[this.tier].far * (this.wasNest ? .32 : 1)); (this.sea.material as any).uniforms.uC.value.set(cam.position.x, cam.position.z); (this.sea.material as any).uniforms.uAmp.value = 1 + current.storm * 1.3; this.clouds.update(cam.position)
     // 後處理
     const u = this.post.mat.uniforms; this.dim = damp(this.dim, this.dimTo, 9, dt); u.uDim.value = this.dim; u.uExp.value = current.exposure; u.uSlow.value = damp(u.uSlow.value, s.slow > 0 ? 1 : 0, 8, dt); u.uSat.value = damp(u.uSat.value, 0.97 - .26 * u.uSlow.value - current.storm * .08, 6, dt)
     u.uBlur.value = damp(u.uBlur.value, d3 ? smooth(38, 96, f.speed) * .20 * (1 - s.slow * .3) + this.punch * .1 + f.sprint * this.hugK * .10 : 0, 9, dt); this.punch = Math.max(0, this.punch - dt * 2.5); u.uRed.value = damp(u.uRed.value, d3 && f.stamina < .12 ? .5 + .3 * Math.sin(performance.now() * .008) : 0, 5, dt); u.uVig.value = .24 + (d3 ? smooth(40, 95, f.speed) * .22 * (1 - f.tuck * .7) + clamp((f.load - 4) / 5) * .3 : .08)
@@ -469,13 +509,20 @@ export class Stage {
     })
     void s
   }
-  private gullsAt(c: THREE.Vector3) {
-    const g = this.gulls; g.begin(); if (current.storm < .5) {
+  private twigState = -1
+  private rimFrame = 0; private rimWant = 0; private rimDim = 0
+  private gullsAt(c: THREE.Vector3, sea: SeaRun | null) {
+    const g = this.gulls; g.begin()
+    if (sea && !sea.cave) {
+      orient(sea.point(sea.distance + 21, tmp2).sub(sea.gull).setY(0), .34 * Math.sin(this.t * 1.4), qT)
+      g.add(sea.gull, qT, this.t * 2.8 % 1, .4, 0, 1.12)
+    }
+    if (current.storm < .5) {
       let a0 = -1, a1 = -1, d0 = 1500, d1 = 1500; for (let i = 0; i < thermals.length; i++) { const t = thermals[i], d = hyp(t.x - c.x, t.z - c.z); if (d < d0) { a1 = a0; d1 = d0; a0 = i; d0 = d } else if (d < d1) { a1 = i; d1 = d } }   // 最近的兩道熱氣流
-      for (let n = 0; n < 2; n++) { const far = n ? d1 : d0, q = thermals[n ? a1 : a0]; if (!q) continue; const gy = Math.max(surfaceAt(q.x, q.z), 0), by = smooth(650, 300, far) /* 靠近時海鷗就在身邊一起盤旋 */, base = lerp(gy + 75, clamp(c.y - 6, gy + 34, gy + 260), by), gap = lerp(26, 9, by); for (let i = 0; i < 8; i++) { const w = this.t * (.26 + i * .012) + i * 2.4, R = q.r * (.42 + (i % 4) * .13), y = base + i * gap + Math.sin(this.t * .1 + i) * gap * .54, lean = (y - 120) * .1; tmp.set(q.x + lean + Math.cos(w) * R, y, q.z + lean * .16 + Math.sin(w) * R); tmp2.set(-Math.sin(w), .05, Math.cos(w)); orient(tmp2, .42, qT); const fl = Math.sin(this.t * .7 + i * 3) > .82; g.add(tmp, qT, (this.t * 2.6 + i * .37) % 1, fl ? 0 : 1) } }
+      for (let n = 0; n < 2; n++) { const far = n ? d1 : d0, q = thermals[n ? a1 : a0]; if (!q) continue; const gy = Math.max(surfaceAt(q.x, q.z), 0), by = smooth(650, 300, far) /* 靠近時海鷗就在身邊一起盤旋 */, base = lerp(gy + 75, clamp(c.y - 6, gy + 34, gy + 260), by), gap = lerp(26, 9, by); for (let i = 0; i < 8; i++) { const w = this.t * (.26 + i * .012) + i * 2.4, R = q.r * (.42 + (i % 4) * .13), y = base + i * gap + Math.sin(this.t * .1 + i) * gap * .54, lean = (y - 120) * .1; tmp.set(q.x + lean + Math.cos(w) * R, y, q.z + lean * .16 + Math.sin(w) * R); if (tmp2.copy(tmp).sub(c).dot(e2) < -5) continue; tmp2.set(-Math.sin(w), .05, Math.cos(w)); orient(tmp2, .42, qT); const fl = Math.sin(this.t * .7 + i * 3) > .82; g.add(tmp, qT, (this.t * 2.6 + i * .37) % 1, fl ? 0 : 1) } }
       // 沿崖滑翔的幾隻
       if (!place)
-      for (let i = 0; i < 8; i++) { const z = world.nest[2] + ((i * 311 + this.t * 11 * (i & 1 ? 1 : -1)) % 1600 + 1600) % 1600 - 800, x = this.coastC(z) - 26 - (i % 3) * 16, y = surfaceAt(x + 60, z) * .55 + 34 + (i % 4) * 11 + Math.sin(this.t * .5 + i) * 4; tmp.set(x, y, z); tmp2.set(Math.sin(this.t * .4 + i) * .2, 0, i & 1 ? 1 : -1); orient(tmp2, Math.sin(this.t * .5 + i) * .3, qT); g.add(tmp, qT, (this.t * 2.4 + i * .3) % 1, Math.sin(this.t * .5 + i * 2) > .5 ? 0 : 1) }
+      for (let i = 0; i < 8; i++) { const z = world.nest[2] + ((i * 311 + this.t * 11 * (i & 1 ? 1 : -1)) % 1600 + 1600) % 1600 - 800, x = this.coastC(z) - 26 - (i % 3) * 16, y = surfaceAt(x + 60, z) * .55 + 34 + (i % 4) * 11 + Math.sin(this.t * .5 + i) * 4; tmp.set(x, y, z); if (tmp2.copy(tmp).sub(c).dot(e2) < -5) continue; tmp2.set(Math.sin(this.t * .4 + i) * .2, 0, i & 1 ? 1 : -1); orient(tmp2, Math.sin(this.t * .5 + i) * .3, qT); g.add(tmp, qT, (this.t * 2.4 + i * .3) % 1, Math.sin(this.t * .5 + i * 2) > .5 ? 0 : 1) }
     } g.end()
   }
   private cc = new Map<number, number>()

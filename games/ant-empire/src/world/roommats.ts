@@ -6,6 +6,11 @@ import { strewn } from './pot'
 import { petalGeo } from './props'
 
 let madeMats = false
+// 花盆水面與地底洪峰共用天空倒影、菲涅耳與日光高光。
+export const waterReflection = `
+  vec3 R=reflect(V,N); R.y=abs(R.y);
+  float F=.03+.97*pow(1.-saturate(-dot(V,N)),5.); vec3 c=skyCol(R);
+  float s=pow(saturate(dot(R,uSun)),900.)*30.+pow(saturate(dot(R,uSun)),60.)*.5;`
 export function roomMaterials() {
   if (madeMats) return; madeMats = true; const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, ...p }), O = { vPars: 'attribute vec3 aO; varying vec3 vO;', vMain: 'vO=aO;', fPars: 'varying vec3 vO;' }
   const bump = (f: string, e: number, k: number) => `{ float n0=${f.replace(/P/g, 'vO')}; vec3 g=vec3(${f.replace(/P/g, `(vO+vec3(${e},0.,0.))`)},${f.replace(/P/g, `(vO+vec3(0.,${e},0.))`)},${f.replace(/P/g, `(vO+vec3(0.,0.,${e}))`)})-n0; vec3 sx=dFdx(vO), sy=dFdy(vO); vec3 vx=dFdx(-vViewPosition), vy=dFdy(-vViewPosition); float hx=dot(g,sx)/${e}, hy=dot(g,sy)/${e}; vec3 r1=cross(vy,normal), r2=cross(normal,vx); float dt=dot(vx,r1); normal=normalize(abs(dt)*normal-sign(dt)*(hx*r1+hy*r2)*${k}); }`
@@ -32,8 +37,8 @@ export function roomMaterials() {
     fragmentShader: SKY_GLSL + `uniform float uTime; uniform vec4 uRip[4]; varying float vD; varying vec3 vP;
       void main(){ vec2 g=vec2(sin(vP.x*.21+uTime*.7)+sin(vP.z*.33-uTime*.9+vP.x*.1),cos(vP.z*.24+uTime*.8)+cos(vP.x*.31+vP.z*.12-uTime*.6))*.006;
         for(int i=0;i<4;i++){ vec4 q=uRip[i]; vec2 d=vP.xz-q.xy; float l=length(d)+.01, w=(l-q.z*34.); g+=d/l*sin(w*.9)*exp(-w*w*.02)*q.w*exp(-q.z*1.6)*.16; }
-        float e=smoothstep(3.4,0.,vD); vec3 N=normalize(vec3(-g.x,1.,-g.y)); N=normalize(N); vec3 V=normalize(vP-cameraPosition), R=reflect(V,N); R.y=abs(R.y);
-        float F=.03+.97*pow(1.-saturate(-dot(V,N)),5.); vec3 c=skyCol(R); float s=pow(saturate(dot(R,uSun)),900.)*30.+pow(saturate(dot(R,uSun)),60.)*.5;
+        float e=smoothstep(3.4,0.,vD); vec3 N=normalize(vec3(-g.x,1.,-g.y)); N=normalize(N); vec3 V=normalize(vP-cameraPosition);
+        ${waterReflection}
         float rim=smoothstep(0.,.45,vD)*(1.-smoothstep(.45,1.9,vD)), in1=smoothstep(1.4,3.4,vD); vec3 up=skyCol(vec3(0.,1.,0.)), win=skyCol(normalize(vec3(.3,.5,.8))); vec2 cq=vP.xz*.16+N.xz*9.; float ca=pow(.5+.25*(sin(cq.x+uTime*.5+sin(cq.y*1.3))+sin(cq.y*1.2-uTime*.4+sin(cq.x*.9))),7.);
         vec3 body=(up*vec3(.1,.2,.24)+win*vec3(.02,.05,.07))*in1; gl_FragColor=vec4(c*F*1.15+uGlow*s+(uGlow*.16+win*.1+up*.12)*rim+body+(uGlow*.1+win*.05)*ca*in1, clamp(F+.34*in1+rim*.32+s+.1,0.,1.)*smoothstep(0.,.3,vD)); }`,
   })

@@ -100,7 +100,7 @@ export class Dives {
     const g = this.g, d = this.day!, Z = ZONES[d.zone], s = g.sub, [x, y, z, a] = Z.start, r = mulberry(d.seed + 5); if (Z.cage) { s.reset(x, y, z, a); this.cage.group.visible = true; this.cage.group.position.set(x, y + .6, z + 1); this.cage.group.rotation.y = a } else if (d.zone === 'ice') { s.reset(x, y, z, a) }
     this.more.show([...(d.zone === 'ice' ? (['seal', 'penguin', 'icefish'] as SpeciesId[]) : []), ...(d.rare ? [d.rare] : [])]); if (d.zone === 'ice') this.icy(s.pos, -6.5); s.lamp = d.time === 2 || Z.m > 100
     if (d.rare) { const b = this.more.beasts[d.rare]!, [x0, x1, z0, z1] = Z.area, px = lerp(x0, x1, .3 + r() * .4), pz = lerp(z0, z1, .3 + r() * .4), py = Z.cage ? (d.zone === 'vent' ? height(px, pz) + 6 : y - 22) : Math.max(height(px, pz) + 9, -34); if (b.home) b.home.set(px, py, pz); this.more.put(d.rare, V(px, py, pz)) }
-    const goal = d.goals.find((q) => q.id === 'sensor'), L2 = this.c2?.cur; if (L2) { L2.on = true; L2.day(r) } if (goal) this.say('dA'); if (goal && d.zone !== 'stream') { const ps: V3[] = [], [x0, x1, z0, z1] = Z.area; for (let i = 0; i < 400 && ps.length < goal.n; i++) { const px = lerp(x0, x1, r()), pz = lerp(z0, z1, r()), h = height(px, pz); let py = h + 1.7 + r() * 4.5; if (d.zone === 'trench') py = Math.max(h + 4, y - 8 - r() * 42); if (d.zone === 'ice') py = Math.min(py, this.ice.roof(px, pz) - 3); if (py > -5) py = -5; const p = V(px, py, pz); if (ps.some((q) => q.distanceTo(p) < 17) || s.boxes.some((b) => { const l = p.clone().applyMatrix4(b.inv); return Math.abs(l.x) < b.h.x + 2 && Math.abs(l.y) < b.h.y + 2 && Math.abs(l.z) < b.h.z + 2 }) || s.balls.some((b) => V((p.x - b.p.x) / (b.r.x + 2), (p.y - b.p.y) / (b.r.y + 2), (p.z - b.p.z) / (b.r.z + 2)).length() < 1)) continue; ps.push(p) } this.sens.place(ps) }
+    const goal = d.goals.find((q) => q.id === 'sensor'), L2 = this.c2?.cur; if (L2) { L2.on = true; L2.day(r) } if (goal) this.say('dA'); if (goal && d.zone !== 'stream') { const ps: V3[] = [], [x0, x1, z0, z1] = Z.area; for (let i = 0; i < 400 && ps.length < goal.n; i++) { const px = lerp(x0, x1, r()), pz = lerp(z0, z1, r()), h = height(px, pz); let py = h + 1.7 + r() * 4.5; if (d.zone === 'trench') py = Math.max(h + 4, y - 8 - r() * 42); if (d.zone === 'ice') py = Math.min(py, this.ice.roof(px, pz) - 3); if (py > -5) py = -5; const p = V(px, py, pz), gap = d.zone === 'bell' && i >= 300 ? 10 : 17; if (ps.some((q) => q.distanceToSquared(p) < gap * gap) || s.boxes.some((b) => { const l = p.clone().applyMatrix4(b.inv); return Math.abs(l.x) < b.h.x + 2 && Math.abs(l.y) < b.h.y + 2 && Math.abs(l.z) < b.h.z + 2 }) || s.balls.some((b) => V((p.x - b.p.x) / (b.r.x + 2), (p.y - b.p.y) / (b.r.y + 2), (p.z - b.p.z) / (b.r.z + 2)).length() < 1)) continue; ps.push(p) } this.sens.place(ps) }
     if (d.cur === 2) this.say('dB'); else if (d.vis === 2) this.say('dC'); else if (d.time === 2) this.say('dD')
   }
 
@@ -114,13 +114,18 @@ export class Dives {
     // 企鵝衝刺時身上冒泡
     if (this.more.peng.mesh.visible && Math.random() < dt * 14) { const P = this.more.peng, i = Math.floor(Math.random() * P.n) * 3; g.fx.bubbles(T3(P.p[i], P.p[i + 1], P.p[i + 2]), 2, .15, .03) }
     if (this.m !== 10 && this.m !== 11) for (const o of this.sens.list) if (!o.got && !(this.m === 6 && (this.c2!.cur as Drift).shut) && o.p.distanceTo(s.pos) < 3.3 * (this.sens.sc > 2 ? 1.35 : 1)) { o.got = true; this.picked++; this.combo++; g.snd.play('grab', .8, .9 + this.picked * .1); g.snd.play('scanok', .7, .85 + this.picked * .12); g.fx.bubbles(o.p, 26, .5); g.pulse(o.p); g.bank(20) }
-    this.filmTick(dt)
+    if (this.film.on) this.filmTick(dt)
     // 鯨鯊的一星掃描不能代替初次實拍。協助只放行，不發影片星、不寫學習紀錄。
     if (this.m === 3 && g.step === 1 && !this.shots.whaleshark && !this.filmPass &&
         (g.got.has('whaleshark') || this.more.beasts.whaleshark!.o.position.distanceTo(s.pos) < 30) && g.stuck('film', dt, 60)) {
       this.filmPass = true; this.film.on = false
     }
-     this.digTick(dt); this.bagTick(dt); this.towTick(dt); this.penguins(dt); this.hailTick(dt); if (this.icek > 0 && this.icek < 1) { this.icek = Math.min(1, this.icek + dt * .16); this.ice.close(this.icek); g.shake = Math.max(g.shake, .25 * (1 - this.icek)) }
+    this.digTick(dt)
+    if (this.bag.on) this.bagTick(dt)
+    if (this.snow.o.visible) this.towTick(dt)
+    if (this.pgT > 0 || this.more.peng.come) this.penguins(dt)
+    if (this.hailT > 0 || this.more.hail) this.hailTick(dt)
+    if (this.icek > 0 && this.icek < 1) { this.icek = Math.min(1, this.icek + dt * .16); this.ice.close(this.icek); g.shake = Math.max(g.shake, .25 * (1 - this.icek)) }
   }
 
   // ───────── 跟拍 ─────────
@@ -270,7 +275,7 @@ export class Dives {
   far = false
   // ───────── 收尾 ─────────
   stars(): { t: string; ok: boolean }[] {
-    const g = this.g, m = this.m, kinds = [...g.got].filter((k) => k in SPECIES).length, ch = MISSIONS[m].ch, ok: [boolean, boolean] = m > 5 ? this.c2!.cur!.stars() : [
+    const g = this.g, m = this.m, kinds = [...g.got].filter((k) => k in SPECIES).length, ch = MISSIONS[m].ch, ok: [boolean, boolean] = g.salvage ? g.salvage.h.stars() : m > 5 ? this.c2!.cur!.stars() : [
      
       [kinds >= 6, this.minHp >= 95], [this.time <= 240, !this.sharkHit], [kinds >= 4, this.minHp >= 40], [(this.shots.whaleshark ?? 0) >= 3, Object.keys(this.shots).length >= 5], [this.bag.integ >= 90, !this.bag.burst], [this.tow.hits === 0, g.o2 >= 40],
     ][m] as [boolean, boolean]; return [{ t: '完成', ok: true }, { t: ch[0], ok: ok[0] }, { t: ch[1], ok: ok[1] }]

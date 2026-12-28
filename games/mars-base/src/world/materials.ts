@@ -124,7 +124,7 @@ export function settle(sh: number, env: number) {
   for (const q of LIVE) {
     const { m, v } = q, e = (m as any)._emissiveColor as Color3, a = (m as any)._albedoColor as Color3; let ch = all
     const al = m.alpha, ro = (m as any)._roughness; if (v[0] !== e.r || v[1] !== e.g || v[2] !== e.b || v[3] !== a.r || v[4] !== a.g || v[5] !== a.b || v[6] !== al || v[7] !== ro) { ch = true; v[0] = e.r; v[1] = e.g; v[2] = e.b; v[3] = a.r; v[4] = a.g; v[5] = a.b; v[6] = al; v[7] = ro }
-    if (ch) q.hot = Math.max(q.hot, 1); const on = q.hot-- <= 0; if (q.hot < 0) q.hot = 0; if (m.checkReadyOnlyOnce !== on) m.checkReadyOnlyOnce = on
+    if (ch) q.hot = Math.max(q.hot, 1); const on = q.hot === 0; if (!on) q.hot--; if (m.checkReadyOnlyOnce !== on) m.checkReadyOnlyOnce = on
   }
 }
 /** 換畫質、加新東西：全部解凍幾格，讓著色器有機會重新準備 */
@@ -193,8 +193,9 @@ vec2 wt(vec3 n){vec2 a=n.xz*n.xz+.0001;a*=a;a/=a.x+a.y;a=clamp((a-.04)/.92,0.,1.
  // 這一點用不到的地質就不去查它的貼圖；遠處只看得到大尺度的那一層
  vec3 nr=vec3(.5),reg=vec3(0.),bd=vec3(0.),sd=vec3(0.);if(dist<150.)nr=texture2D(tRegN,p*.42).xyz;vec3 nb=nr,ns=nr;
  if(kb<.62||fk>.01){reg=texture2D(tReg,r1*.071).rgb;if(farK<.99)reg=mix(texture2D(tReg,p*.42).rgb,reg,.35+.65*farK);if(fz>.01)reg=mix(reg,texture2D(tReg,r1.yx*.0173+.3).rgb,fz);reg=lin(reg);}
- if(kb>-.62||st>.01||fk>.01){bd=texture2D(tBed,r1*.047).rgb;if(farK<.99){bd=mix(texture2D(tBed,p*.21).rgb,bd,.25+.75*farK);}if(dist<150.)nb=texture2D(tBedN,p*.21).xyz;bd=lin(bd);}
- if(ks>-.50){sd=texture2D(tSand,r1*.06).rgb;if(farK<.99)sd=mix(texture2D(tSand,p*.36).rgb,sd,.2+.8*farK);if(dist<150.)ns=texture2D(tSandN,p*.36).xyz;sd=lin(sd);}
+ // 法線藍色通道最多為 1。混合權重上限仍是零時，略過整組貼圖。
+ if((kb>-.62 && (fk>0. || kb+(1.-nr.z)*.55>-.16))||st>.01||fk>.01){bd=texture2D(tBed,r1*.047).rgb;if(farK<.99){bd=mix(texture2D(tBed,p*.21).rgb,bd,.25+.75*farK);}if(dist<150.)nb=texture2D(tBedN,p*.21).xyz;bd=lin(bd);}
+ if(ks>-.50 && ks+(1.-nr.z)*.35>-.18){sd=texture2D(tSand,r1*.06).rgb;if(farK<.99)sd=mix(texture2D(tSand,p*.36).rgb,sd,.2+.8*farK);if(dist<150.)ns=texture2D(tSandN,p*.36).xyz;sd=lin(sd);}
  // 陡坡改用側向投影，岩壁不會被拉長
  if(st>.01){vec2 a=wt(baseN);vec2 ux=vec2(p.y,vPositionW.y)*.16,uz=vec2(p.x,vPositionW.y)*.16;vec3 w=lin(bi(tRock,ux,uz,a));
   float lay=.82+.3*(1.-.85*smoothstep(260.,700.,dist))*mix(mn(vec2(vPositionW.y*1.9+macro*3.,p.x*.02)),mn(vec2(vPositionW.y*.22+macro*3.,p.x*.004)),smoothstep(70.,240.,dist));w*=lay*vec3(1.55,1.22,1.02);bd=mix(bd,w,st);if(dist<300.)nb=mix(nb,bi(tRockN,ux,uz,a),st);}
@@ -212,7 +213,7 @@ vec2 wt(vec3 n){vec2 a=n.xz*n.xz+.0001;a*=a;a/=a.x+a.y;a=clamp((a-.04)/.92,0.,1.
  if(tIce>.02){vec3 ic=lin(bi(tIceT,vec2(p.y,vPositionW.y)*.12,vec2(p.x,vPositionW.y)*.12,wt(baseN)));float m=smoothstep(.25,.6,tIce+(mn(vec2(p.x*.6,vPositionW.y*2.2))-.5)*.5);
   col=mix(col,ic*1.25,m);tIce=m*(1.-.55*smoothstep(14.,60.,dist));}else tIce=0.;
  // 沙塵暴：貼著地面往下風處竄的流沙，一條一條的
- if(mFog.z>.36){float q=smoothstep(.36,.8,mFog.z)*(1.-smoothstep(45.,95.,dist))*smoothstep(.45,.85,baseN.y);float wv=mn(vec2((p.x-mFog.w*7.)*.11,p.y*.17))*3.4;float a1=mn(vec2((p.x-mFog.w*12.)*.13,p.y*.95+wv)),a2=mn(vec2((p.x-mFog.w*17.)*.42,p.y*2.7+wv*2.));float a=smoothstep(.50,.84,a1*.68+a2*.34)*q*(.55+.45*mn(vec2((p.x-mFog.w*9.)*.03,p.y*.05)));col=mix(col,vec3(.60,.34,.185),a*.86);dn*=1.-a*.8;}
+ if(mFog.z>.36 && dist<95. && baseN.y>.45){float q=smoothstep(.36,.8,mFog.z)*(1.-smoothstep(45.,95.,dist))*smoothstep(.45,.85,baseN.y);float wv=mn(vec2((p.x-mFog.w*7.)*.11,p.y*.17))*3.4;float a1=mn(vec2((p.x-mFog.w*12.)*.13,p.y*.95+wv)),a2=mn(vec2((p.x-mFog.w*17.)*.42,p.y*2.7+wv*2.));float a=smoothstep(.50,.84,a1*.68+a2*.34)*q*(.55+.45*mn(vec2((p.x-mFog.w*9.)*.03,p.y*.05)));col=mix(col,vec3(.60,.34,.185),a*.86);dn*=1.-a*.8;}
  float dk=(1.-farK*.75)*tDet;baseN=normalize(baseN+vec3(dn.x,0.,dn.y)*(.95+.5*st)*dk);
  normalW=normalize(baseN);surfaceAlbedo=col*mix(1.,.35+.65*gn.z,inn);
  if(uFrost>.01){float fm=mn(p*.11)*.55+.225,q0=1.-smoothstep(25.,70.,dist),q1=1.-smoothstep(220.,480.,dist);if(q1>0.)fm+=(mn(p*.9)-.5)*.25*q1;if(q0>0.)fm+=(mn(p*4.7)-.5)*.2*q0;float fr=smoothstep(.62-uFrost*.42,.80-uFrost*.36,fm+.28*(1.-gn.z)+.16*(normalW.y-.8)-.25*max(0.,dot(normalize(normalW),mSun))*smoothstep(.2,.5,mSun.y));fr*=smoothstep(.55,.9,normalW.y)*(1.-.85*fk);surfaceAlbedo=mix(surfaceAlbedo,vec3(.70,.71,.74),fr*.88);}

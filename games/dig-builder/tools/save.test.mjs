@@ -254,3 +254,17 @@ test('16-4 釋放暫存後重試仍失敗，原檔不變且待寫紀錄可復原
   assert.equal(await a.store(s),false); assert.equal(data.get(key),base);
   fail.mock.restore(); await a.recover(); assert.equal(a.load().money,8100);
 });
+
+test('18 同頁較大的新進度可借回前一筆待寫空間',async t=>{
+  data.clear(); const a=await import('../src/core/save.ts?newerRun'), s=a.load(), queue=[];
+  t.mock.method(navigator.locks,'request',(_,fn)=>new Promise(resolve=>queue.push(()=>resolve(fn()))));
+  t.mock.method(localStorage,'setItem',(k,v)=>{
+    if(k.includes(':pending:') && data.has(k) || k===key && [...data.keys()].some(q=>q.includes(':pending:')))
+      throw new DOMException('full','QuotaExceededError');
+    data.set(k,v);
+  });
+  s.money=500; const first=a.store(s);
+  s.money=900; s.draft='d'.repeat(84); const next=a.store(s);
+  for(const run of queue) run();
+  assert.ok(await first && await next); assert.equal(a.load().money,900); assert.equal(a.load().draft.length,84);
+});

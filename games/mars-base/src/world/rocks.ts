@@ -24,7 +24,23 @@ export class Rocks {
     await rest(); this.mat = mat(this.scene, 'rock', { rough: .86, dust: .72, cut: false }); new RockPlugin(this.mat, { tRock: tex(this.scene, 'rock.webp'), tRockN: tex(this.scene, 'rock_n.webp', 1, true) })
     for (let t = 0; t < TYPES; t++) { await rest(); this.meshes.push(SUB.map((s, l) => { const m = this.shape(t, s, l); m.material = this.mat; m.receiveShadows = true; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.doNotSyncBoundingInfo = true; m.freezeWorldMatrix(); m.setEnabled(false); return m })) }
     this.casters = this.meshes.flatMap(m => [m[2], m[3], m[4]])
-    this.pebble = this.shape(9, 1, 0); this.pebble.material = this.mat; this.pebble.alwaysSelectAsActiveMesh = true; this.pebble.isPickable = false; this.pebble.receiveShadows = true; this.pebble.doNotSyncBoundingInfo = true; this.pebble.freezeWorldMatrix()
+    this.pebble = this.shape(9, 1, 0); this.pebble.material = this.mat; this.pebble.alwaysSelectAsActiveMesh = true; this.pebble.isPickable = false; this.pebble.receiveShadows = true; this.pebble.doNotSyncBoundingInfo = true; this.pebble.freezeWorldMatrix(); this.groupDraws()
+  }
+  // 這些網格的世界矩陣皆為單位矩陣，材質、燈光遮罩及頂點欄位也完全相同。
+  // 借碎石的主畫面 pass 綁定一次 PBR，仍逐批送出原來的 VAO、索引和份數。
+  // 碎石不投影，陰影 pass 仍由原本的各級岩石獨立處理。
+  private batches: Mesh[] = []
+  get grouped() { return !this.hidden && this.pebble.isEnabled() && this.pebble.thinInstanceCount > 0 }
+  private groupDraws() {
+    const lead = this.pebble
+    this.batches = this.meshes.flat()
+    for (const m of this.batches) (m as any).rockBatch = true
+    const draw = lead._renderWithThinInstances.bind(lead)
+    lead._renderWithThinInstances = (sub, fill, effect, engine) => {
+      for (const m of this.batches) if (m.isEnabled() && m.isVisible && m.thinInstanceCount)
+        m._renderWithThinInstances(m.subMeshes[0], fill, effect, engine)
+      draw(sub, fill, effect, engine)
+    }
   }
   private fill(f: Float32Array, n: number, road: boolean) {
     const q = new Quaternion(), nrm = new Vector3()
@@ -63,6 +79,8 @@ export class Rocks {
   }
   /** 這一帶沒有會撞到的大石頭 */
   free(x: number, z: number, rad: number) { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const r of this.grid.get(this.key(x + i * 32, z + j * 32)) ?? []) if (r.s > .4 && !r.gone && Math.hypot(r.x - x, r.z - z) < rad + r.s) return false; return true }
+  /** 取已建好的 80 面岩石，供飛行關合併碎石。 */
+  fragment(type: number) { return this.meshes[type][1] }
   /** 給洞穴落石用的同款石頭 */
   clone(t: number, name: string) { const o = this.shape(t, 4, 2); o.name = name; o.setEnabled(true); return o }
   hide(on: boolean) { this.hidden = on; for (const m of [...this.meshes.flat(), this.pebble]) m.isVisible = !on } private hidden = false

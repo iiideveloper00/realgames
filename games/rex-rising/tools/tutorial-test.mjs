@@ -15,7 +15,7 @@ const result=await build({configFile:false,logLevel:'error',
   },resolveId(id){if(id.endsWith('offline'))return 'offline'},load(id){
     if(id==='offline')return [
       'game/coach','game/game','game/save','game/brains','game/trek','game/hunt',
-      'game/missions','game/input','game/actor','core/audio','ui/hud','ui/map','world/terrain','world/plants','world/props','world/south'
+      'game/missions','game/input','game/actor','game/fx','core/audio','ui/hud','ui/map','world/terrain','world/plants','world/props','world/south'
     ].map(name=>'export * from "/src/'+name+'.ts"').join('\n')
   }}],build:{write:false,minify:false,lib:{entry:'offline',formats:['es']},
     rolldownOptions:{output:{codeSplitting:false}}}})
@@ -175,6 +175,22 @@ try {
   Object.assign(live,{stage:'adult',playing:true,fx:{bombs:[],dust:noop,p:noop},audio:{play:noop},
     props:{logs:[],egg:()=>({m:{position:new Vector3()}})},spawn(...args){const a=actor(...args);this.actors.push(a);return a}})
   const hero=live.player=actor('rex',1,0,0,0)
+  {
+    let scans=0,trees=0
+    const c={get x(){scans++;return 0},z:0}
+    live.terrain.chunks.push({c,m:{},g:[0,1,2]})
+    live.plants={near:()=>trees++}
+    for(let i=0;i<120;i++){live.terrain.update({x:10,z:0},1);hero.collide(1/60)}
+    assert.equal(scans,1);assert.equal(trees,1)
+    hero.yaw=1;hero.collide(1/60)
+    live.terrain.update({x:88,z:0},1);assert.equal(live.terrain.chunks[0].m.geometry,1)
+    live.terrain.update({x:88,z:0},1.2);assert.equal(live.terrain.chunks[0].m.geometry,0)
+    assert.equal(trees,2)
+    const look=save.tut?.look
+    live.lock=true;live.cine=noop;live.input.camX=120;live.control(.03)
+    assert.equal(save.tut?.look,look);live.cine=null;live.lock=false
+    console.log('120 idle updates → 1 terrain scan and 1 tree query, movement and quality invalidate OK')
+  }
   live.objective={x:0,z:80};live.coach.op='move';live.coach.helped.add('move')
   live.input.stick={x:0,y:0,dx:1,dy:0}
   live.control(.03)
@@ -440,18 +456,29 @@ try {
       fish.g.paused=false;await tickWait();queue.shift()();assert.ok(await paused)
     }finally{delete navigator.locks}
   })
-  await check('#17 failed amber waits for re-entry',async()=>{
+  await check('#9 failed amber retries without leaving',async()=>{
     resetHunt();await fish.keep(1)
     const point=JSON.stringify(save.h.cur),rv=save.rv
-    let near=true,attempts=0
+    const near=true;let attempts=0
+    Object.defineProperty(fish.g,'time',{get:()=>clock.time,configurable:true})
     Object.assign(fish.g,{plants:{near:noop},scene:live.scene,fx:{spark:noop,p:noop},until:clock.until.bind(clock)})
     fish.m.near=()=>near;fish.m.frame=()=>clock.until(()=>true)
     localStorage.setItem=()=>{attempts++;throw Error('quota')}
     fish.amber(5,262);await drain()
     for(let i=0;i<12;i++)await tickWait()
     assert.equal(attempts,2);assert.equal(save.rv,rv);assert.equal(JSON.stringify(save.h.cur),point)
-    near=false;await tickWait();near=true;localStorage.setItem=write;await tickWait()
+    localStorage.setItem=write
+    for(let i=0;i<160&&!fish.flag.amber;i++)await tickWait()
     assert.ok(fish.flag.amber);assert.equal(save.h.amber,1);await tickWait()
+  })
+  await check('#12 cancelled amber disappears with its pickup loop',async()=>{
+    resetHunt();await fish.keep(1)
+    fish.m.near=()=>false;fish.m.frame=()=>clock.until(()=>true)
+    fish.amber(5,262)
+    const amber=fish.objs.at(-1)
+    assert.ok(amber.parent)
+    clock.cancel();await drain()
+    assert.ok(!amber.parent)
   })
   await check('#1 quota exit retains third segment',async()=>{
     resetHunt();await fish.keep(3)

@@ -17,19 +17,20 @@ const start = src.lastIndexOf('var ',src.indexOf(':pending:'))
 const body = src.slice(start,src.indexOf('var ',src.indexOf('localStorage.setItem',start)))
 const write = body.match(/function ([$\w]+)\(\w+,\w+\)\{[^{}]*?try\{[^{}]*?JSON.stringify/)?.[1]
 assert.ok(write && body.includes('localStorage.setItem'), '找不到正式版 store')
-const [,legacyKey,storageKey] = src.match(/([$\w]+)=.ant-empire-save.,([$\w]+)=.ant-empire-save-v3./)
+const keys = src.match(/[$\w]+=.ant-empire-save.,[$\w]+=.ant-empire-save-v3.,[$\w]+=.ant-empire-save-v4.,[$\w]+=\(\)=>localStorage\.getItem\([\w$]+\)\?\?localStorage\.getItem\([\w$]+\)/)?.[0]
+assert.ok(keys, '缺少新版存檔或搬移入口')
 const pace = binding(/cap:([$\w]+)\.free/)
 const boot = src.match(/[$\w]+\.free=new URLSearchParams\(location\.search\)[^;]+;/)?.[0]
 assert.ok(boot && boot.includes(guard+'()'),'正式啟動必須執行隔離')
 const urls = ['', '?uncap=0','?uncap=false','?uncap','?uncap=','?uncap=1','?x=1&uncap=1','?x=uncap']
-for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day', 'free', 'tp', 'manual', 'run']) {
+for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day', 'free', 'tp', 'manual', 'run', 'rain']) {
   const free = search.includes('uncap=1'), expected = free ? 0 : 1
   let writes = 0, calls = 0, save, store, raw = null
-  const localStorage = { getItem: () => raw, setItem: (_, value) => { writes++; raw = value; save = JSON.parse(raw) } }
-  const change = () => { calls++; assert.ok(store({ bad: true })); assert.equal(writes, expected, action) }
-  const g = { run: { kind: 'day', day: { key: '2026-12-28' } }, save: {}, colony: { ants: [] }, player: { spawn: change }, start: change, startMission: change, engine: { stats: () => ({}), render() {} }, frame: change }
+  const localStorage = { getItem: () => raw, setItem: (key, value) => { assert.equal(key,'ant-empire-save-v4'); writes++; raw = value; save = JSON.parse(raw) } }
+  const change = () => { calls++; assert.equal(store({ bad: true }),false); assert.equal(writes, expected, action) }
+  const g = { burrow:{sim:{}}, run: { kind: 'day', day: { key: '2026-12-28' } }, save: {}, colony: { ants: [] }, player: { spawn: change }, start: change, startMission: change, engine: { stats: () => ({}), render() {} }, frame: change }
   const ctx = {
-    structuredClone, localStorage, URLSearchParams, location:{search}, [storageKey]: 'save', [legacyKey]: 'old', [game]: g,
+    structuredClone, localStorage, URLSearchParams, location:{search}, [game]: g,
     [binding(/marks:([$\w]+)/)]: [],
     [pace]: { free:false, cap:60, period: 4, log: ['ok'] },
     [binding(/later:([$\w]+)\.left/)]: {},
@@ -37,7 +38,7 @@ for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day',
     [binding(/makeDay:([$\w]+)/)]: key => ({ key }),
     [binding(/migrate:([$\w]+)/)]: x => x
   }
-  const result = runInNewContext(body + ';' + boot + '({ G: (' + expr + '), store: ' + write + ' })', ctx)
+  const result = runInNewContext('var ' + keys + ';' + body + ';' + boot + '({ G: (' + expr + '), store: ' + write + ' })', ctx)
   const { G } = result
   store = result.store
   const stats = G.stats()
@@ -52,9 +53,15 @@ for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day',
   assert.equal(writes,expected,search)
   if (!free) assert.equal(save.run.i, 4)
   if (action === 'g' || action === 'ui') assert.ok(G[action])
+  else if(action==='rain') {
+    await G.rain(1)
+    const sim=g.burrow.sim={stages:5,build(i){this.stage=i},end:1.78,guide:[],springs:[]}
+    await G.rain(2,true)
+    assert.equal(sim.stage,4); assert.ok(sim.flood>0 && sim.march===sim.end)
+  }
   else G[action](0, 1)
-  assert.equal(calls, ['g','ui','manual'].includes(action) ? 0 : 1, action)
-  assert.ok(store({ bad: true }))
+  assert.equal(calls, ['g','ui','manual'].includes(action) ? 0 : action==='rain' ? 3 : 1, action)
+  assert.equal(store({ bad: true }),false)
   assert.equal(writes, expected, action)
 }
 console.log('PASS dist 量測入口、uncap、隔離順序、排除自駕與烘焙程式')

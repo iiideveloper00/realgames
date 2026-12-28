@@ -25,6 +25,7 @@ const SOUTH: typeof PLACES = [
 const FILES = ['./tex/map.webp', './tex/map_south.webp']
 /** 現在這個位置叫什麼 */
 export function placeAt(x: number, z: number) {
+  if (!place && Math.abs(x + 2700) < 80 && z >= -1220 && z <= 1410) return '海蝕門'
   const sea = heightAt(x, z) < 0 && (place ? z < -560 || x < -1700 : x < -1150); let b = sea ? place ? z < -400 ? '海峽' : '外海' : '西海' : '荒野', bd = sea ? 1 : 9
   for (const p of place ? SOUTH : PLACES) { if ((p.k === 'sea') !== sea || p.r > 5e3) continue; const d = hyp(p.x - x, p.z - z) / p.r; if (d < bd) { bd = d; b = p.n } }
   return b

@@ -38,5 +38,12 @@ export class Water {
   }
   /** 第二個工地的河在山谷裡 */
   site(n: number) { this.river.position.z = n === 2 ? RIVZ - 12.8 : 0; this.river.setEnabled(n < 3); }
-  update() { this.river.position.y = this.level; this.flood.position.y = this.floodY; this.flood.setEnabled(this.floodY > -1); this.pit.position.y = this.pitY; this.pit.setEnabled(this.pitY > -3); }
+  update() {
+    if (this.river.isEnabled()) this.river.position.y = this.level;
+    const flood = this.floodY > -1, pit = this.pitY > -3;
+    if (this.flood.isEnabled() !== flood) this.flood.setEnabled(flood);
+    if (this.pit.isEnabled() !== pit) this.pit.setEnabled(pit);
+    if (flood) this.flood.position.y = this.floodY;
+    if (pit) this.pit.position.y = this.pitY;
+  }
 }

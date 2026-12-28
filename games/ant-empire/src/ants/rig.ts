@@ -24,14 +24,15 @@ export class AntBody {
     this.t += dt; const s = this.s, v = this.vel.length(), eff = v + Math.abs(this.turn) * 2.2 * s, stride = (4.3 + v * 0.045) * s
     const mv = _m.copy(this.c).sub(this.pc); this.pc.copy(this.c)
     if (this.fly || this.paddle) { const w = this.fly ? 24 : 9, near = mv.lengthSq() < (14 * s) ** 2; for (let i = 0; i < 6; i++) { const l = this.legs[i]; if (near) l.foot.add(mv) /* 腳跟著身體一起飛，不然會被拉得很長 */; this.home(i, _p); _p.addScaledVector(this.n, (0.9 + 0.7 * Math.sin(this.t * w + i * 2)) * s); l.foot.lerp(_p, 0.35); l.swing = -1 } return }
-    let need = 0; for (let i = 0; i < 6; i++) { const l = this.legs[i]; if (l.swing < 0) need = Math.max(need, l.foot.distanceToSquared(this.home(i, _p))) }
+    // 支撐腿尚未使用擺動終點，先把算過的落腳位置放在那裡。
+    let need = 0; for (let i = 0; i < 6; i++) { const l = this.legs[i]; if (l.swing < 0) need = Math.max(need, l.foot.distanceToSquared(this.home(i, l.to))) }
     if (need > (6 * s) ** 2) return this.snap()
     const rate = eff > 0.6 * s ? eff / stride : need > (1.1 * s) ** 2 ? 2.2 : 0
     this.phase = (this.phase + rate * dt) % 1; const SW = 0.42
     for (let i = 0; i < 6; i++) {
       const l = this.legs[i], tri = i === 0 || i === 2 || i === 4 ? 0 : 0.5, ph = (this.phase + tri) % 1
       if (l.swing < 0 && ph < SW && rate > 0) {
-        l.swing = 0; l.from.copy(l.foot); this.home(i, l.to).addScaledVector(this.vel, Math.min(0.5, (0.29 + SW) / rate)); this.plant(l.to, l.n)
+        l.swing = 0; l.from.copy(l.foot); l.to.addScaledVector(this.vel, Math.min(0.5, (0.29 + SW) / rate)); this.plant(l.to, l.n)
       }
       if (l.swing >= 0) {
         l.swing = Math.max(l.swing + (Math.max(rate, 2) * dt) / SW, rate > 0 && ph < SW ? ph / SW : 0)

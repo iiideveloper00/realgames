@@ -19,11 +19,12 @@ void main(){vec3 r=vec3(view[0][0],view[1][0],view[2][0]),u=vec3(view[0][1],view
 Effect.ShadersStore.dustFragmentShader = `precision highp float;varying vec2 vU;varying vec4 vC;varying vec3 vP;varying float vS;uniform vec3 eye;uniform vec3 uSun;uniform vec4 uSky;uniform vec4 uFog;uniform vec4 uLamp;uniform vec3 uLampC;uniform vec3 uLampD;
 ${SKY_GLSL}${TONE_GLSL}
 float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}
-void main(){float r=length(vU)*2.;float w=n(vU*3.2+vS)*.65+n(vU*7.+vS*2.)*.35;float a=smoothstep(1.,.15,r+(w-.5)*.9)*vC.a_;
- vec3 V=vP-eye;float d=length(V);V/=d;a*=smoothstep(.7,3.2,d);if(a<.004)discard;float mu=max(dot(V,uSun),0.);vec3 amb=skyCol(vec3(0.,1.,0.),uSun,uSky,1.);
+void main(){vec3 V=vP-eye;float d=length(V);float fade=vA*smoothstep(.7,3.2,d);if(fade<.004)discard;
+ float r=length(vU)*2.;float w=n(vU*3.2+vS)*.65+n(vU*7.+vS*2.)*.35;float a=smoothstep(1.,.15,r+(w-.5)*.9)*fade;
+ if(a<.004)discard;V/=d;float mu=max(dot(V,uSun),0.);vec3 amb=skyCol(vec3(0.,1.,0.),uSun,uSky,1.);
  vec3 c=vC.rgb*(amb*1.35+vec3(1.,.86,.7)*uSky.y*(1.-uSky.x)*(.55+1.1*pow(mu,5.))*(.75+.5*(w-.5)+vU.y*.5));
- float ld=length(uLamp.xyz-vP);float lx=uLamp.w/(1.+ld*ld*.12)*(.05+.95*smoothstep(.35,.9,dot((vP-uLamp.xyz)/max(ld,.01),uLampD)));c+=vC.rgb*uLampC*lx/(1.+lx*.32);
- float f=1.-exp(-d*uFog.x);c=mix(c,skyCol(normalize(vec3(V.x,max(V.y,.012),V.z)),uSun,uSky,.6),f);gl_FragColor=vec4(tone(c),a*(1.-f*.7));}`.replace('vC.a_', 'vA')
+ if(uLamp.w>0.){float ld=length(uLamp.xyz-vP);float lx=uLamp.w/(1.+ld*ld*.12)*(.05+.95*smoothstep(.35,.9,dot((vP-uLamp.xyz)/max(ld,.01),uLampD)));c+=vC.rgb*uLampC*lx/(1.+lx*.32);}
+ float f=1.-exp(-d*uFog.x);c=mix(c,skyCol(normalize(vec3(V.x,max(V.y,.012),V.z)),uSun,uSky,.6),f);gl_FragColor=vec4(tone(c),a*(1.-f*.7));}`
   .replace('varying vec4 vC;', 'varying vec4 vC;varying float vA;')
 Effect.ShadersStore.dustVertexShader = Effect.ShadersStore.dustVertexShader.replace('attribute vec4 iCol;', 'attribute vec4 iCol;attribute float iA;varying float vA;').replace('vS=iCol.w*17.;', 'vS=iCol.w*17.;vA=iA;')
 
@@ -59,11 +60,20 @@ export class Dust {
     // 沙塵暴：鏡頭附近一陣一陣低飛的沙幕
     if (storm > .15) { const N = Math.min(Math.round(46 * storm), max - n), ft = G.atmo!.fog[3]; for (let i = 0; i < N; i++, n++) { const sp = 9 + (i % 5) * 2.2, L = 46, t = ft * sp + i * 17.31; const ox = ((t + eye.x * -1) % L + L) % L - L / 2, oz = (((i * 7.77 + t * .22 - eye.z) % L) + L) % L - L / 2, x = eye.x + ox, z = eye.z + oz, d = Math.sqrt(ox * ox + oz * oz), q = n * 4; P[q] = x; P[q + 1] = this.terrain.height(x, z) + .7 + (i % 7) * .55; P[q + 2] = z; P[q + 3] = 4 + (i % 4) * 1.6; C[q] = .46; C[q + 1] = .22; C[q + 2] = .105; C[q + 3] = i * .13; al[n] = .17 * storm * Math.min(1, Math.max(0, (d - 2.5) / 5)) * Math.min(1, (L / 2 - d) / 7 + .001) } }
     for (let i = 0; i < ps.length && n < max; i++, n++) { const p = ps[i], k = p.t / p.life, q = n * 4; P[q] = p.x; P[q + 1] = p.y; P[q + 2] = p.z; P[q + 3] = p.s; C[q] = .47 * p.c; C[q + 1] = .285 * p.c; C[q + 2] = .175 * p.c; C[q + 3] = p.seed; al[n] = p.a * Math.min(1, p.t * 9) * Math.pow(1 - k, 1.4) * this.scale }
-    this.n = n; this.count = n; if (this.m.isEnabled() !== n > 0) this.m.setEnabled(n > 0); if (!n) return; void max
-    // 由遠到近排序，半透明才正確
+    // 分桶時直接跳過整張都會被捨棄的粒子，不先搬移兩份四元向量。
+    let visible = 0
     K.fill(0)
-    // 分成 256 個距離桶來排（近的分得細），不用比較函式也不要記憶體
-    for (let i = 0; i < n; i++) { const q = i * 4, d = Math.sqrt((P[q] - ex) ** 2 + (P[q + 1] - ey) ** 2 + (P[q + 2] - ez) ** 2), k = 255 - Math.min(255, Math.log2(1 + d) * 28 | 0); B[i] = k; K[k + 1]++ } for (let k = 0; k < 256; k++) K[k + 1] += K[k]; for (let i = 0; i < n; i++) o[K[B[i]]++] = i
+    for (let i = 0; i < n; i++) if (al[i] >= .004) {
+      const q = i * 4, d = Math.sqrt((P[q] - ex) ** 2 + (P[q + 1] - ey) ** 2 + (P[q + 2] - ez) ** 2)
+      const k = 255 - Math.min(255, Math.log2(1 + d) * 28 | 0)
+      B[i] = k; K[k + 1]++; visible++
+    }
+    this.n = this.count = visible
+    if (this.m.isEnabled() !== (visible > 0)) this.m.setEnabled(visible > 0)
+    if (!visible) return
+    for (let k = 0; k < 256; k++) K[k + 1] += K[k]
+    for (let i = 0; i < n; i++) if (al[i] >= .004) o[K[B[i]]++] = i
+    n = visible
     for (let j = 0; j < n; j++) { const q = o[j] * 4, r = j * 9; for (let k = 0; k < 4; k++) { a[r + k] = P[q + k]; a[r + 4 + k] = C[q + k] } a[r + 8] = al[o[j]] }
     // 只送真的用到的那一段
     this.buf.updateDirectly(a, 0, n); this.m.forcedInstanceCount = n

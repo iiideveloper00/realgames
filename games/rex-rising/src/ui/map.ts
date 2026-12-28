@@ -27,7 +27,7 @@ export class GameMap {
     }
     x.putImageData(im, 0, 0)
   }
-  where(x: number, z: number) { if (ashy(x, z) > 0.4) return AREAS.ash.name; if (z > 178) return z < 240 ? AREAS.river.name : AREAS.south.name; let b = PLACES[0], m = 1e9; for (const p of PLACES) { const d = Math.hypot(x - p[1], z - p[2]); if (d < m) { m = d; b = p } } return b[0] }
+  where(x: number, z: number) { if (x < -104 && z < -78 && ashy(x, z) > 0.35) return AREAS.caldera.name; if (ashy(x, z) > 0.4) return AREAS.ash.name; if (z > 178) return z < 240 ? AREAS.river.name : AREAS.south.name; let b = PLACES[0], m = 1e9; for (const p of PLACES) { const d = Math.hypot(x - p[1], z - p[2]); if (d < m) { m = d; b = p } } return b[0] }
   private tri(c: CanvasRenderingContext2D, x: number, y: number, a: number, s: number, f: string) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.72, s * 0.8); c.lineTo(0, s * 0.38); c.lineTo(-s * 0.72, s * 0.8); c.closePath(); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.85)'; c.lineWidth = s * 0.22; c.stroke(); c.fill(); c.restore() }
   private dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, f: string) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.8)'; c.lineWidth = r * 0.5; c.stroke(); c.fill() }
   private kids() { return this.g.actors.filter((a) => !a.dead && this.hunts.on && this.hunts.kids.includes(a)) }
@@ -40,9 +40,14 @@ export class GameMap {
     this.uv[2] = f
     return this.uv
   }
+  private last = { x: NaN, z: 0, yaw: 0, angle: 0, scale: 0, size: 0, ox: 0, oz: 0 }
   update(dt: number) {
     const p = this.g.player; if (!p || !this.g.playing) return; const l = this.trail[this.trail.length - 1], q = l ? Math.hypot(l[0] - p.x, l[1] - p.z) : 0; if (!l || q > 40) this.trail = [[p.x, p.z]]; else if (q > 3) { this.trail.push([p.x, p.z]); if (this.trail.length > 240) this.trail.shift() }
-    if (this.g.hud.mapHidden || (this.t -= dt) > 0) return; this.t = 0.1; const D = DPR(), S = Math.round(84 * D), m = this.mini; if (m.width !== S) m.width = m.height = S; const c = m.getContext('2d')!, R = this.g.stage === 'baby' ? 34 : this.g.stage === 'juv' ? 60 : 92, k = S / 2 / R, a = this.g.cy - Math.PI, co = Math.cos(a), si = Math.sin(a)
+    if (this.g.hud.mapHidden || (this.t -= dt) > 0) return; this.t = 0.1; const D = DPR(), S = Math.round(84 * D), m = this.mini; if (m.width !== S) m.width = m.height = S; const c = m.getContext('2d')!, R = this.g.stage === 'baby' ? 34 : this.g.stage === 'juv' ? 60 : 92, k = S / 2 / R, a = this.g.cy - Math.PI
+    const last = this.last, ox = this.g.objective?.x ?? Infinity, oz = this.g.objective?.z ?? Infinity
+    if (!this.hunts.on && p.x === last.x && p.z === last.z && p.yaw === last.yaw && a === last.angle && k === last.scale && S === last.size && ox === last.ox && oz === last.oz) return
+    last.x = this.hunts.on ? NaN : p.x; last.z = p.z; last.yaw = p.yaw; last.angle = a; last.scale = k; last.size = S; last.ox = ox; last.oz = oz
+    const co = Math.cos(a), si = Math.sin(a)
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#2b3526'; c.fillRect(0, 0, S, S); c.translate(S / 2, S / 2); c.rotate(a); c.scale(k, k); c.translate(-p.x, -p.z); c.drawImage(this.base, -HALF, -HALF, SIZE, SIZE); c.setTransform(1, 0, 0, 1, 0, 0)
     const nn = this.project(LM.nest[0], LM.nest[1], k, co, si, S, D); if (nn[2] === 1) this.dot(c, nn[0], nn[1], 3 * D, '#c9a06a'); if (this.hunts.on) for (const b of this.hunts.kids) { if (b.dead || !this.g.actors.includes(b)) continue; const v = this.project(b.x, b.z, k, co, si, S, D); if (v[2] === 1) this.dot(c, v[0], v[1], 2.4 * D, '#f1e8d6') }
     const o = this.g.objective; if (o) { const v = this.project(o.x, o.z, k, co, si, S, D); this.dot(c, v[0], v[1], 4 * D, '#ff7b32') } this.tri(c, S / 2, S / 2, a + Math.PI - p.yaw, 7.5 * D, '#f1e8d6')

@@ -93,14 +93,14 @@ export class Colony {
     return far || d
   }
   /** 主角到鏡頭之間的走道：同伴不站、不走在這裡 */
-  private aisle = { x: 0, z: 0, fx: 0, fz: 1, len: 0, on: false }
+  private aisle = { x: 0, z: 0, fx: 0, fz: 1, len: 0, angle: 0, on: false }
   /** 圍在主角四周的位置：正對鏡頭的那一側讓開，往兩旁擠 */
-  private part(tx: number, tz: number, out: THREE.Vector3) { const A = this.aisle, x = tx - A.x, z = tz - A.z, r = hyp(x, z); if (!A.on || r < 4) return out.set(tx, 0, tz); const th = Math.atan2(A.fx, A.fz); let q = Math.atan2(x, z) - th; q = Math.atan2(Math.sin(q), Math.cos(q)); const w = 0.95; q = Math.sign(q || 1) * (w + (Math.abs(q) * (Math.PI - w)) / Math.PI); return out.set(A.x + Math.sin(th + q) * r, 0, A.z + Math.cos(th + q) * r) }
+  private part(tx: number, tz: number, out: THREE.Vector3) { const A = this.aisle, x = tx - A.x, z = tz - A.z, r = hyp(x, z); if (!A.on || r < 4) return out.set(tx, 0, tz); const th = A.angle; let q = Math.atan2(x, z) - th; if (q > Math.PI) q -= Math.PI * 2; else if (q < -Math.PI) q += Math.PI * 2; const w = 0.95; q = Math.sign(q || 1) * (w + (Math.abs(q) * (Math.PI - w)) / Math.PI); return out.set(A.x + Math.sin(th + q) * r, 0, A.z + Math.cos(th + q) * r) }
   private walk(a: Ant, tx: number, tz: number, sp: number, dt: number, arrive = 0) {
     const b = a.b; sp *= a.side ? 1 : this.mul; _a.set(tx - b.c.x, 0, tz - b.c.z); const d = _a.length(); if (hyp(tx - a.mt.x, tz - a.mt.z) > 6) { a.mt.set(tx, 0, tz); a.md = d; a.stall *= 0.5 } else if (d < a.md - 1.2) { a.md = d; a.stall = 0 } else a.stall += dt; if (d < 0.4) { b.vel.multiplyScalar(1 - damp(10, dt)); this.stand(a, dt); return d } _a.divideScalar(d)
     if (arrive && d < arrive) sp *= clamp(d / arrive, 0.12, 1)
     // 分隔與繞開草莖
-    const nb = this.near(a); for (let i = 0; i < this.nn; i++) { const o = nb[i], x = b.c.x - o.x, z = b.c.z - o.z, q = hyp(x, z) || 1; const m = 4.4 * b.s; if (q < m) { const k = ((m - q) / m) * 1.3; _a.x += (x / q) * k; _a.z += (z / q) * k } }
+    const nb = this.near(a); for (let i = 0; i < this.nn; i++) { const o = nb[i], x = b.c.x - o.x, z = b.c.z - o.z, d2 = x * x + z * z, m = 4.4 * b.s; if (d2 < m * m) { const q = Math.sqrt(d2) || 1; const k = ((m - q) / m) * 1.3; _a.x += (x / q) * k; _a.z += (z / q) * k } }
     const h = a.stall > 1.1 && a.stall % 3 > 1.1 ? null : nearestThin(b.c, 4.5, -9); if (h) { const e = 0.4, dx = primDist(h.prim, b.c.x + e, b.c.y, b.c.z) - h.d, dz = primDist(h.prim, b.c.x, b.c.y, b.c.z + e) - h.d, q = hyp(dx, dz) || 1, k = (4.5 - h.d) / 4.5, nx = dx / q, nz = dz / q, s = Math.sign(nx * _a.z - nz * _a.x + (a.id % 2 ? 0.3 : -0.3)) || 1; _a.x += nx * k * 0.7 - nz * k * s * 0.9; _a.z += nz * k * 0.7 + nx * k * s * 0.9 }
     if (this.g.antlion) this.g.antlion.avoid(a, _a)
     if (!a.side && !a.item && this.aisle.on) { const A = this.aisle, x = b.c.x - A.x, z = b.c.z - A.z, u = x * A.fx + z * A.fz, s = x * A.fz - z * A.fx; if (u > 5 && u < A.len && Math.abs(s) < 8) { const k = ((8 - Math.abs(s)) / 8) * 1.5 * (s < 0 ? -1 : 1); _a.x += A.fz * k; _a.z -= A.fx * k } } // 別走進鏡頭前面
@@ -119,13 +119,13 @@ export class Colony {
   private cell(x: number, z: number) { return (Math.imul(x, 73856093) ^ Math.imul(z, 19349663)) & 1023 }
   private put(p: THREE.Vector3) { const k = this.cell(Math.floor(p.x / 8), Math.floor(p.z / 8)), c = this.cells[k]; if (!c.length) this.used.push(k); c.push(p) }
   private near(a: Ant) { const c = a.b.c, x = Math.floor(c.x / 8), z = Math.floor(c.z / 8), o = this.nb; let n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const L = this.cells[this.cell(x + i, z + j)]; for (let k = 0; k < L.length; k++) if (L[k] !== c) o[n++] = L[k] } this.nn = n; return o } private nn = 0
-  private stand(a: Ant, dt: number) { const b = a.b; if (b.lite) { b.c.y = groundH(b.c.x, b.c.z) + BODY_H * b.s; _n.set(0, 1, 0) } else { const x = b.c.x, z = b.c.z; settle(b.c, BODY_H * b.s, SOLID, _n, 2, 2); b.paddle = !a.side && b.c.y < 1.9 && water.on && afloat(b.c, x, z) > 0.6 } b.n.lerp(_n, damp(13, dt)).normalize(); tangent(b.f, b.n); b.basis(); b.gait(dt) }
+  private stand(a: Ant, dt: number) { const b = a.b; if (b.lite) { b.c.y = groundH(b.c.x, b.c.z) + BODY_H * b.s; _n.set(0, 1, 0) } else { const x = b.c.x, z = b.c.z; settle(b.c, BODY_H * b.s, SOLID, _n, 2, 2); b.paddle = !a.side && b.c.y < 1.9 && water.on && afloat(b.c, x, z) > 0.6 } b.n.lerp(_n, damp(13, dt)).normalize(); tangent(b.f, b.n); b.basis(); if (b.visible) b.gait(dt); else b.t += dt }
 
   update(dt: number) {
     const g = this.g, p = g.player, cam = g.engine.cam.position, rg = g.engine.q.footRange; for (const k of this.used) this.cells[k].length = 0; this.used.length = 0
     for (const a of this.ants) if (a.st !== 'nest' && a.st !== 'dead') this.put(a.b.c)
     this.put(p.b.c)
-    { const A = this.aisle, x = cam.x - p.b.c.x, z = cam.z - p.b.c.z, l = hyp(x, z); A.on = l > 4 && l < 60 && !g.boss.active; A.x = p.b.c.x; A.z = p.b.c.z; A.fx = x / (l || 1); A.fz = z / (l || 1); A.len = l + 5 }
+    { const A = this.aisle, x = cam.x - p.b.c.x, z = cam.z - p.b.c.z, l = hyp(x, z); A.on = l > 4 && l < 60 && !g.boss.active; A.x = p.b.c.x; A.z = p.b.c.z; A.fx = x / (l || 1); A.fz = z / (l || 1); A.len = l + 5; if (A.on) A.angle = Math.atan2(A.fx, A.fz) }
     // 有連到巢口的路線：巢裡的工蟻陸續出動
     this.outT -= dt; if (this.outT <= 0) { this.outT = 0.42; const tr = g.trails.pick(); if (tr) { const idle = this.ants.find((a) => a.side === 0 && a.st === 'wander' && hyp(a.b.c.x, a.b.c.z) < 60) ?? this.ants.find((a) => a.st === 'nest' && a.side === 0 && a.t >= 0); if (idle) { if (idle.st === 'nest') this.emerge(idle); idle.st = 'trail'; idle.trail = tr; idle.dir = 1; idle.ti = g.trails.nearest(tr, idle.b.c).i; idle.t = 0 } } }
     let fi = 0; const nf = this.followers, calm = !g.boss.active && !(g.robot.on && g.robot.st !== 'idle') && !p.dead && p.held <= 0 && !this.foes(p.b.c, 110); this.life(dt, calm, nf)

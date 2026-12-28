@@ -49,7 +49,7 @@ for d, n in dict(mdpi=48, hdpi=72, xhdpi=96, xxhdpi=144, xxxhdpi=192).items():
     im.resize((n * 108 // 48,) * 2, Image.LANCZOS).save(q + 'ic_launcher_foreground.png')
 import json, re
 V = json.load(open('package.json', encoding='utf8'))['version']; C = sum(int(x) * k for x, k in zip(V.split('.'), (10000, 100, 1)))
-if C <= 200: raise SystemExit('versionCode 要大於玩家手上那一版的 200：先改 package.json 的 version')
+if C <= 300: raise SystemExit('versionCode 要大於玩家手上那一版的 300：先改 package.json 的 version')
 g = 'android/app/build.gradle'; s = open(g, encoding='utf8').read(); s = re.sub(r'versionCode \d+', f'versionCode {C}', s); s = re.sub(r'versionName "[^"]*"', f'versionName "{V}"', s); open(g, 'w', encoding='utf8', newline='\n').write(s)
 g = 'android/gradle.properties'; s = open(g, encoding='utf8').read()
 if 'sdkDownload' not in s: open(g, 'a', encoding='utf8', newline='\n').write('\nandroid.builder.sdkDownload=false\n')   # SDK 是唯讀借用的，不讓 gradle 自己下載東西進去

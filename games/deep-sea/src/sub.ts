@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { sea, U, waveH } from './ocean'
 import { clamp, damp, lerp, smooth, toMeters } from './config'
 import { Box, height, normalAt } from './world'
-import { V, merge, mulberry, outward, paint, tube, xf } from './util'
+import { V, T3, merge, mulberry, outward, paint, tube, xf } from './util'
 
 type V3 = THREE.Vector3
 const UP = V(0, 1, 0)
@@ -36,6 +36,11 @@ export class Sub {
   bal = 0; lamp = true; lampK = 0; props: THREE.Object3D[] = []; dome!: THREE.Mesh; inside = new THREE.Group(); pilot = new THREE.Group(); spot: THREE.SpotLight; beams: THREE.Mesh[] = []; crack = { value: 0 }; ledM!: THREE.MeshStandardMaterial; thrust = 0; screens!: THREE.CanvasTexture; private sg!: CanvasRenderingContext2D; beacon!: THREE.Mesh
   // 機械臂
   armBase = V(.62, -.78, -1.28); up!: THREE.Group; fore!: THREE.Group; wrist!: THREE.Group; fingers: THREE.Object3D[] = []; armT = STOW.clone(); armGoal = STOW.clone(); /** 收好的手臂：八個零件併成兩個，要用時才換回會動的 */ private rest: THREE.Mesh[] = []; grab = 0; tip = V(); basket = V(-.25, -1.12, -1.5)
+  // 船身是剛體。先排除遠處包圍球，再轉到局部座標。
+  outside(b: Box, p: V3, gap: number) {
+    const e = b.m.elements, r = b.radius + gap
+    return (p.x-e[12]) ** 2 + (p.y-e[13]) ** 2 + (p.z-e[14]) ** 2 > r*r
+  }
   fwd = V(0, 0, -1); boxes: Box[] = []; posts: { p: V3; h: number; r: number }[] = []; balls: { p: V3; r: V3 }[] = []; /** 岩石表面的距離函式（海拱、冰山） */ solids: ((p: V3) => number)[] = []; /** 冰層底面高度；null 表示頭上是海面 */ roof: ((x: number, z: number) => number) | null = null; near = 99; /** 攝影時相機曝光收一格 */ expo = 1; track: V3 | null = null; emerg = false; private nk = 1; private td = V(0, -.6, -14); held = 0; motorK = 1; powerK = 1; lampRange = 38; bobbing = true
   constructor(tier: number) {
     const paintM = this.paintMat(.36, 0, 'subp'), metal = this.paintMat(.34, .85, 'subm'); const P: THREE.BufferGeometry[] = [], M: THREE.BufferGeometry[] = []
@@ -152,8 +157,8 @@ export class Sub {
   }
   /** 兩節手臂的解析反向運動學（座標在船身座標系） */
   private ik() {
-    const B = this.armBase, L1 = .78, L2 = .78, t = V().copy(this.armT), d = V().subVectors(t, B); let D = d.length(); const mx = L1 + L2 + .18; if (D > mx) { d.multiplyScalar(mx / D); D = mx; t.copy(B).add(d) } const dir = d.clone().normalize(), w = t.clone().addScaledVector(dir, -.24), e = V().subVectors(w, B), l = clamp(e.length(), .25, L1 + L2 - .005); e.normalize(); const a = Math.acos(clamp((L1 * L1 + l * l - L2 * L2) / (2 * L1 * l), -1, 1)), ax = V().crossVectors(e, UP).normalize(); if (ax.lengthSq() < .1) ax.set(1, 0, 0); const u = e.clone().applyAxisAngle(ax, a), el = B.clone().addScaledVector(u, L1), wr = B.clone().addScaledVector(e, l)
-    const look = (o: THREE.Object3D, p: V3, to: V3) => { o.position.copy(p); m4.lookAt(p, to, UP); o.quaternion.setFromRotationMatrix(m4) }; look(this.up, B, el); look(this.fore, el, wr); look(this.wrist, wr, wr.clone().add(dir)); this.fingers.forEach((f) => (f.rotation.x = lerp(.55, -.12, this.grab))); this.tip.copy(wr).addScaledVector(dir, .34)
+    const B = this.armBase, L1 = .78, L2 = .78, t = T3().copy(this.armT), d = T3().subVectors(t, B); let D = d.length(); const mx = L1 + L2 + .18; if (D > mx) { d.multiplyScalar(mx / D); D = mx; t.copy(B).add(d) } const dir = d.normalize(), w = t.addScaledVector(dir, -.24), e = T3().subVectors(w, B), l = clamp(e.length(), .25, L1 + L2 - .005); e.normalize(); const a = Math.acos(clamp((L1 * L1 + l * l - L2 * L2) / (2 * L1 * l), -1, 1)), ax = T3().crossVectors(e, UP).normalize(); if (ax.lengthSq() < .1) ax.set(1, 0, 0); const u = T3().copy(e).applyAxisAngle(ax, a), el = T3().copy(B).addScaledVector(u, L1), wr = T3().copy(B).addScaledVector(e, l)
+    const look = (o: THREE.Object3D, p: V3, to: V3) => { o.position.copy(p); m4.lookAt(p, to, UP); o.quaternion.setFromRotationMatrix(m4) }; look(this.up, B, el); look(this.fore, el, wr); look(this.wrist, wr, w.copy(wr).add(dir)); this.fingers.forEach((f) => (f.rotation.x = lerp(.55, -.12, this.grab))); this.tip.copy(wr).addScaledVector(dir, .34)
   }
   tipWorld(o = V()) { return this.hull.localToWorld(o.copy(this.tip)) }
   reset(x: number, y: number, z: number, yaw = 0) { this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.yaw = this.ty = yaw; this.pitch = this.tp = this.roll = 0; this.yv = this.pv = this.bal = 0; this.sync(0) }
@@ -175,8 +180,8 @@ export class Sub {
     this.gap = this.pos.y - height(this.pos.x, this.pos.z) - 1.55; if (!k.hold && this.gap < 9) { const lim = -(.45 + Math.max(0, this.gap) * .5); if (this.vel.y < lim) this.vel.y += (lim - this.vel.y) * (1 - Math.exp(-dt * 7)) }
     this.pos.addScaledVector(this.vel, dt); void sp
     // 碰撞
-    const n = t5.set(0, 0, 0), R = 1.55; for (let it = 0; it < 2; it++) { const h = height(this.pos.x, this.pos.z); normalAt(this.pos.x, this.pos.z, n); const pd = (this.pos.y - h) * n.y; if (pd < R) { this.pos.addScaledVector(n, R - pd); this.bounce(n, hit) } }
-    for (const b of this.boxes) { const p = t1.copy(this.pos).applyMatrix4(b.inv), q = t2.set(clamp(p.x, -b.h.x, b.h.x), clamp(p.y, -b.h.y, b.h.y), clamp(p.z, -b.h.z, b.h.z)), d = p.distanceTo(q); if (d < R) { if (d < 1e-4) { q.set(p.x, b.h.y, p.z); n.set(0, 1, 0) } else n.subVectors(p, q).normalize(); p.copy(q).addScaledVector(n, R); this.pos.copy(p.applyMatrix4(b.m)); n.transformDirection(b.m); this.bounce(n, hit) } }
+    const n = t5.set(0, 0, 0), R = 1.55; for (let it = 0; it < 2; it++) { const h = height(this.pos.x, this.pos.z); normalAt(this.pos.x, this.pos.z, n); const pd = (this.pos.y - h) * n.y; if (pd >= R) break; this.pos.addScaledVector(n, R - pd); this.bounce(n, hit) }
+    for (const b of this.boxes) { if (this.outside(b, this.pos, R)) continue; const p = t1.copy(this.pos).applyMatrix4(b.inv), q = t2.set(clamp(p.x, -b.h.x, b.h.x), clamp(p.y, -b.h.y, b.h.y), clamp(p.z, -b.h.z, b.h.z)), d = p.distanceTo(q); if (d < R) { if (d < 1e-4) { q.set(p.x, b.h.y, p.z); n.set(0, 1, 0) } else n.subVectors(p, q).normalize(); p.copy(q).addScaledVector(n, R); this.pos.copy(p.applyMatrix4(b.m)); n.transformDirection(b.m); this.bounce(n, hit) } }
     for (const q of this.posts) { const y = this.pos.y - q.p.y; if (y < q.h + R && y > -2) { const f2 = clamp(y / q.h), rr = q.r * lerp(1.35, .45, f2) + R, dx = this.pos.x - q.p.x, dz = this.pos.z - q.p.z, d = Math.hypot(dx, dz); if (d < rr && y < q.h + .8) { n.set(dx / (d || 1), 0, dz / (d || 1)); this.pos.addScaledVector(n, rr - d); this.bounce(n, hit) } } }
     for (const b of this.balls) { n.set((this.pos.x - b.p.x) / (b.r.x + R), (this.pos.y - b.p.y) / (b.r.y + R), (this.pos.z - b.p.z) / (b.r.z + R)); const d = n.length(); if (d < 1 && d > .01) { this.pos.set(b.p.x + n.x / d * (b.r.x + R), b.p.y + n.y / d * (b.r.y + R), b.p.z + n.z / d * (b.r.z + R)); n.set(n.x / (b.r.x + R), n.y / (b.r.y + R), n.z / (b.r.z + R)).normalize(); this.bounce(n, hit) } }
     for (const f of this.solids) { const d = f(this.pos); if (d < R) { outward(f, this.pos, d, n); this.pos.addScaledVector(n, R - d); this.bounce(n, hit) } }
@@ -185,13 +190,17 @@ export class Sub {
     this.anim(dt)
   }
   private bounce(n: V3, hit: (v: number, p: V3) => void) { const v = this.vel.dot(n); if (v < 0) { this.vel.addScaledVector(n, -v * 1.25); if (v < -2.2) hit(-v, V().copy(this.pos).addScaledVector(n, -1.4)) } }
-  anim(dt: number) {
+  anim(dt: number, closeRange?: number) {
     const t = U.uTime.value; for (let i = 0; i < this.props.length; i++) this.props[i].rotation.z += dt * (i % 2 ? (this.bal * 10 + 1.5) * this.powerK : (this.thrust * 34 + 2.5) * this.motorK)
     this.armT.lerp(this.armGoal, 1 - Math.exp(-dt * 5)); const st = this.grab < .02 && this.armGoal.distanceToSquared(STOW) < 1e-6 && this.armT.distanceToSquared(STOW) < 1e-5; if (st && !this.stowed) this.armT.copy(STOW); if (!st || !this.stowed) this.ik(); if (st !== this.stowed) { this.stowed = st; this.up.visible = this.fore.visible = this.wrist.visible = !st; for (const m of this.rest) m.visible = st }
     const flick = this.powerK < .2 && this.lamp ? (Math.sin(t * 31) * Math.sin(t * 13.7) > -.1 ? 1 : .1) : 1; this.lampK = damp(this.lampK, this.lamp && this.powerK > 0 ? 1 : 0, 9, dt) * 1; const flash = this.emerg && this.powerK <= 0 ? Math.exp(-(t % 1.25) * 3.2) : 0, L = Math.max(this.lampK * flick, flash * 1.7); this.now = L
     // 離目標太近時燈會自動調暗，避免整片過曝；高潮時燈會追著目標轉
     this.nk = damp(this.nk, clamp(Math.pow(this.near / 13, 1.8), flash > 0 ? .22 : .014, 1) * this.expo, 5, dt || .016); const g = t1.set(0, -.6, -14); if (this.track) { this.hull.worldToLocal(g.copy(this.track)); g.z = Math.min(g.z, -3); g.setLength(14) } this.td.lerp(g, 1 - Math.exp(-dt * 3)); this.spot.target.position.copy(this.td); const ld = t2.copy(this.td).sub(this.spot.position).normalize(); this.beams[0]?.quaternion.setFromUnitVectors(ZN, ld)
-    this.spot.intensity = L * 760 * this.nk * (this.lampRange / 38); U.uLampK.value = L * lerp(.3, 1, smooth(14, 52, toMeters(-this.pos.y))); U.uLampR.value = this.lampRange; this.spot.getWorldPosition(U.uLampP.value); U.uLampD.value.copy(ld).transformDirection(this.hull.matrixWorld); this.ledM.emissiveIntensity = L * 9; (this.beacon.material as THREE.MeshBasicMaterial).color.setRGB(Math.sin(t * 3.2) > .82 && this.powerK > 0 ? 2.6 : .12, .02, .01); this.cabin.intensity = (.35 + .1 * Math.sin(t * 2)) * (this.powerK > 0 ? 1 : .15)
+    // 打撈物比海床近得多。依燈口到近物的距離補償 1.5 次方衰減，切鏡當格就限光。
+    const close = closeRange !== undefined, power = close ? smooth(1, 22, -this.pos.y) : 1
+    if (close) this.now *= power * .52
+    const limit = close ? 1.25 * Math.pow(closeRange, 1.5) : Infinity
+    this.spot.intensity = L * power * Math.min(limit, 760 * this.nk * (this.lampRange / 38)); U.uLampK.value = L * power * (close ? .55 : 1) * lerp(.3, 1, smooth(14, 52, toMeters(-this.pos.y))); U.uLampR.value = this.lampRange; this.spot.getWorldPosition(U.uLampP.value); U.uLampD.value.copy(ld).transformDirection(this.hull.matrixWorld); this.ledM.emissiveIntensity = L * power * (close ? .68 : 9); (this.beacon.material as THREE.MeshBasicMaterial).color.setRGB(Math.sin(t * 3.2) > .82 && this.powerK > 0 ? 2.6 : .12, .02, .01); this.cabin.intensity = (.35 + .1 * Math.sin(t * 2)) * (this.powerK > 0 ? 1 : .15)
   }
   now = 0; private stowed: boolean | null = null
   setView(cockpit: boolean, dark: number, arm = false) { this.sweep.value.set((U.uTime.value * 1.6) % 6.28318, this.powerK > 0 ? 1 : 0); this.pilot.visible = !cockpit; this.inside.visible = this.dome.visible = !arm; for (const b of this.beams) { b.visible = !cockpit && this.now > .02; const u = (b.material as THREE.ShaderMaterial).uniforms; u.uK.value = this.now * lerp(.02, .09, dark); b.updateWorldMatrix(true, false); u.uInv.value.copy(b.matrixWorld).invert() } }

@@ -115,6 +115,7 @@ export class Coach {
   }
   /** 放慢中的那一招 */ private slowed: Op | null = null; private clk = 0; private slowAt = -9
   update(dt: number) {
+    if (this.g.crown) return this.g.crown.teach()
     if (this.fl > performance.now()) return; const g = this.g, I = g.input, p = g.player, st = this.canTry() && (Math.abs(I.mx) > 0.1 || Math.abs(I.my) > 0.1); this.clk += dt; this.rest += dt; this.push = st ? this.push + dt : 0; if (!st && this.went < 0) this.went = 0; /* 分好幾次短短地推，累積起來也算 */ this.still = st ? 0 : this.still + dt; if (!st && p) { this.wx = p.x; this.wz = p.z } g.hud.skippable(g.skippable, g.ff)
     const o = g.playing && !g.echo && !g.lock && !g.cine && !g.latch && !g.grap && !g.nook?.in ? this.aim() : null, dir = o ? wrap(Math.atan2(o.x - p.x, o.z - p.z) - g.cy) : 0; g.hud.point(o ? Math.round(dir * 24) / 24 : null)
     /* 一直往別的方向推 */ this.astray = st && o && Math.abs(wrap(dir - Math.atan2(-I.mx, I.my))) > 1.25 ? this.astray + dt : 0
@@ -141,10 +142,11 @@ export class Coach {
   }
   /** 暫停頁「？」：現在卡住的那一招排第一，再來是這個年紀用得到、已經遇過的，一個一個在真正的位置上示範 */
   lessons(): Op[] {
+    if (this.g.crown) return this.g.crown.scene === 'herd' ? ['move'] : this.g.crown.phase === 'break' ? ['push', 'move'] : ['move', 'push']
     if (this.g.echo) return this.g.echo.cue === 'echoRoar' ? ['echoRoar', 'echoBite'] : ['echoBite', 'echoRoar']
     const g = this.g, s = g.stage, L: Op[] = [], met = (...o: Op[]) => { for (const q of o) if (this.known(q)) L.push(q) }; const w = this.op ?? this.want(); if (w && LAB[w]) L.push(w); if (this.skillAs) L.push(this.skillAs); if (g.held || g.liftable.length) L.push('lift', 'dash')
     L.push('move'); if (s === 'baby') { met('hide', 'stay'); L.push('bite'); met('eat', 'dodge'); L.push('sniff') } else if (s === 'juv') { L.push('pounce', 'bite', 'dodge'); met('shake', 'eat'); L.push('sniff') } else { L.push('bite', 'dodge'); met('shake', 'push'); L.push('roar'); met('counter', 'taunt') } L.push('solo', 'look'); if (s === 'adult') L.push('map'); return [...new Set(L)]
   }
-  demo(op: Op) { const g = this.g, at = DO[op][1], big = g.stage === 'adult'; if (at === 'act') g.hud.ctx(op === 'echoBite' ? 'bite' : op, LAB[op]!, true, true); else g.hud.ctx('bite', '咬', false, true); g.hud.skill(op === 'pile' ? 'duo' : big ? 'roar' : 'sniff', LAB[op] ?? '', 1, at === 'skill' || op === 'solo'); this.hand.hide(); this.el = null; g.hud.keep(op === 'look' || op === 'pounce'); this.draw(op, LAB[op]) }
+  demo(op: Op) { if (this.g.crown) return this.g.crown.teach(true, op === 'push'); const g = this.g, at = DO[op][1], big = g.stage === 'adult'; if (at === 'act') g.hud.ctx(op === 'echoBite' ? 'bite' : op, LAB[op]!, true, true); else g.hud.ctx('bite', '咬', false, true); g.hud.skill(op === 'pile' ? 'duo' : big ? 'roar' : 'sniff', LAB[op] ?? '', 1, at === 'skill' || op === 'solo'); this.hand.hide(); this.el = null; g.hud.keep(op === 'look' || op === 'pounce'); this.draw(op, LAB[op]) }
 }
 export const above = (a: { x: number; z: number; S: number; rig: { y: number } }, v: THREE.Vector3) => v.set(a.x, Math.max(ground(a.x, a.z), a.rig.y) + a.S * 6, a.z)

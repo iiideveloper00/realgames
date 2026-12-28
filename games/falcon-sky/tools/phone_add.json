@@ -1,0 +1,84 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.waitSea=async test=>{for(let j=0;j<600;j++){if(test())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待海蝕門逾時')};await G.waitSea(()=>G.ready&&!G.hud.cover);await G.seaGate(false);await G.bot(true);return G.sim.mission.name})()"
+    ],
+    [
+      "wait",
+      1300
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "晨霧追鷗_慢4倍"
+    ],
+    [
+      "shot",
+      "晨霧追鷗"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seaGate(true,1);return G.sim.mission.name})()"
+    ],
+    [
+      "wait",
+      1300
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "崩落石拱_慢4倍"
+    ],
+    [
+      "shot",
+      "崩落石拱"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.sunset();return G.sim.mission.name})()"
+    ],
+    [
+      "wait",
+      250
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      3400
+    ],
+    [
+      "fps",
+      "夕陽海面_慢4倍"
+    ],
+    [
+      "shot",
+      "夕陽海面"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);return G.stats()})()"
+    ]
+  ]
+}

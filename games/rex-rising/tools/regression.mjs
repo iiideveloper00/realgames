@@ -73,6 +73,14 @@ const legacy=await import(await bundle('src/game/save.ts',[{name:'previous-save'
   load(id){if(id.replaceAll('\\','/').endsWith('/game/save.ts'))return oldCode}}]))
 assert.equal(legacy.claimReunion,undefined)
 const freshTab=async id=>{const t=await import(url+'#'+id);t.loadSave();return t}
+data.set(key,JSON.stringify({cp:17,crown:{17:{step:13,clean:9,skips:0}}}))
+const current=await freshTab('ridge'), other=await freshTab('stale')
+current.save.crown[17].step=18;await current.putSave();await other.putSave()
+assert.equal(JSON.parse(data.get(key)).crown[17].step,18)
+await current.settle(commit=>{current.save.crown={};return commit()});await other.putSave()
+assert.equal(JSON.parse(data.get(key)).crown[17],undefined)
+data.clear()
+console.log('stale tab preserves crown checkpoint and completion OK')
 data.set(key,JSON.stringify({done:true,far:true,cp:13}))
 legacy.loadSave()
 const winner=await freshTab('winner')
@@ -285,6 +293,10 @@ await beforeImport.putSave()
 assert.equal(JSON.parse(data.get(key)).cp,2,'#7 stale writer must leave import alone')
 data.set(key,'{')
 assert.equal((await freshTab('broken-main')).save.cp,12,'#7 damaged primary rescued')
+for (const bad of ['{}','{"unexpected":true}','{"cp":12,"tut":[]}']){
+  data.set(key,bad)
+  assert.equal((await freshTab('empty-'+bad.length)).save.cp,12,'invalid primary must recover backup')
+}
 console.log('legacy import before event and broken primary rescue OK')
 // 86a352e ignores new checkpoints for an already scored daily.
 data.clear()
@@ -489,7 +501,7 @@ const execute=(code,env)=>new Function(...Object.keys(env),code)(...Object.value
   const noop=()=>{}, b={classList:{add:noop,remove:noop}}, timers=new Map()
   let n=0,triggered=0,muted=false
   const g={paused:false,coach:{flash:noop,lessons:()=>[],urge:noop},input:{reset:noop},hud:{cine:noop}}
-  const {portal,press,replay}=execute(declarations(['replay','di','L','wasCine','held','portalPaused','hb','ht','hid','HOLD','unhold','press','portal'])+';let last=0;return {portal,press,replay}',{
+  const {portal,press,replay,rotate}=execute(declarations(['replay','di','L','wasCine','held','portalPaused','hb','ht','hid','HOLD','unhold','press','portal','turn','turned'])+';let last=0,innerWidth=915,innerHeight=412,started=true;return {portal,press,replay,rotate:w=>{innerWidth=w;turn()}}',{
     save:{},lesson:noop,menu:{classList:{remove:noop,contains:()=>true}},$:()=>null,
     g,map:{open:false},lost:false,doze:noop,document:{hidden:false,body:b},
     audio:{play:noop,setPaused:v=>muted=v},clearTimeout:i=>timers.delete(i),
@@ -502,6 +514,11 @@ const execute=(code,env)=>new Function(...Object.keys(env),code)(...Object.value
   for(const fire of timers.values())fire()
   assert.equal(triggered,0)
   portal(false);assert.ok(!g.paused&&!muted)
+  rotate(320);portal(true);rotate(915)
+  assert.ok(g.paused&&muted,'rotation released portal pause')
+  portal(false);assert.ok(!g.paused&&!muted)
+  portal(true);rotate(320);portal(false);assert.ok(g.paused&&muted)
+  rotate(915);assert.ok(!g.paused&&!muted)
   g.paused=true;portal(true);portal(false)
   assert.ok(g.paused)
   hold()

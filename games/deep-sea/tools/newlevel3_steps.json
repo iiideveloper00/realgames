@@ -1,0 +1,91 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 200,
+  "do": [
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(12,'rig');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===12&&g.salvage)return g.MISSIONS[12].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      500
+    ],
+    [
+      "shot",
+      "銅鐘扣袋"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,h=g.salvage.h;for(let i=0;i<90&&h.rigging;i++){if(!h.locks)h.hook();await new Promise(r=>setTimeout(r,100))}if(h.rigging)throw Error('未扣好');h.press(0);return h.attached})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "充氣示範"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(12,'breach');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===12&&g.salvage)return g.MISSIONS[12].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      1480
+    ],
+    [
+      "shot",
+      "鐘響"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(13,'rig');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===13&&g.salvage)return g.MISSIONS[13].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      500
+    ],
+    [
+      "shot",
+      "斷艙扣袋"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(13,'debris');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===13&&g.salvage)return g.MISSIONS[13].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      2300
+    ],
+    [
+      "shot",
+      "岩屑"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(13,'breach');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===13&&g.salvage)return g.MISSIONS[13].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      1560
+    ],
+    [
+      "shot",
+      "破浪"
+    ],
+    [
+      "wait",
+      4000
+    ],
+    [
+      "shot",
+      "結算"
+    ]
+  ]
+}

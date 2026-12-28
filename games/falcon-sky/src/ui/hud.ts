@@ -25,6 +25,8 @@ export class Hud {
 
 <div id="hud" class="hide">
   <div id="pad"></div>
+  <div id="rollPad"><div class="rail"><i></i><div class="finger">${I.finger}</div></div></div>
+  <button id="bypass" aria-label="略過這道縫">略過</button>
   <div id="stick"><i></i></div>
   <div id="obj" role="status"></div>
   <div id="gauge"><div><b>0</b></div><span>${I.alt}${I.low}<s>0</s><em></em></span></div>
@@ -44,7 +46,7 @@ export class Hud {
 <div id="sty"></div>
 <div id="flash"></div>
 <div id="panel" class="hide"></div>`
-    this.e.load = document.getElementById('load')!; for (const k of ['hud', 'obj', 'gauge', 'stam', 'mark', 'lead', 'food', 'danger', 'teach', 'cap', 'toast', 'sty', 'panel', 'flash', 'pause']) this.e[k] = this.root.querySelector('#' + k)!
+    this.e.load = document.getElementById('load')!; for (const k of ['hud', 'rollPad', 'bypass', 'obj', 'gauge', 'stam', 'mark', 'lead', 'food', 'danger', 'teach', 'cap', 'toast', 'sty', 'panel', 'flash', 'pause']) this.e[k] = this.root.querySelector('#' + k)!
     const q = (s: string) => this.root.querySelector(s) as HTMLElement; this.pad = q('#pad'); this.stick = q('#stick'); this.knob = q('#stick i'); this.tuck = q('#tuck'); this.brake = q('#brake')
     const txt = (s: string) => q(s).firstChild as Text; this.spd = txt('#gauge b'); this.altN = txt('#gauge s'); this.arr = q('#gauge em'); this.stamI = q('#stam i'); this.mkN = txt('#mark span'); this.mkA = q('#mark .ar')
     // 一手按著搖桿時，另一手點選單，瀏覽器不會送 click：自己補一個，並擋掉可能重複的
@@ -93,7 +95,20 @@ export class Hud {
   private flightToast = false
   private reward = false
   pauseReward(on: boolean) { if (this.reward) this.e.toast.style.visibility = on ? 'hidden' : '' }
+  sea(on: boolean, ready = false, demo = false, skip = false, rolling = false, out = false, hits = 0, precise = false) {
+    if (this.ch('sea', on)) this.e.hud.classList.toggle('sea', on)
+    if (!on) return
+    if (this.ch('hits', hits)) this.e.obj.dataset.hits = String(hits)
+    const p = this.e.rollPad
+    if (this.ch('litSlit', ready)) p.classList.toggle('lit', ready)
+    if (this.ch('edgeTime', precise)) p.classList.toggle('precise', precise)
+    if (this.ch('edgeDemo', demo)) p.classList.toggle('demo', demo)
+    if (this.ch('edgeRoll', rolling)) p.classList.toggle('rolling', rolling)
+    if (this.ch('edgeOut', out)) p.classList.toggle('out', out)
+    if (this.ch('edgeSkip', skip)) this.e.bypass.classList.toggle('on', skip)
+  }
   clearFlight() {
+    this.sea(false)
     this.pauseReward(false); this.reward = false
     clock.clearPlay(); this.clearCaption(); this.toastT(); this.e.toast.className = ''
     this.e.sty.className = ''
@@ -118,6 +133,7 @@ export class Hud {
   lite(k: 0 | 1 | 2) { if (this.ch('li', k)) { this.e.hud.classList.toggle('l1', k > 0); this.e.hud.classList.toggle('l2', k > 1) } }
   private fastT = 0; private numT = 0
   overlay = { gauge: 42, status: false, caption: 0, liftX: 0, liftY: 0 }
+  needsAltitude(dt: number) { return this.numT <= dt }
   gauge(kmh: number, alt: number, st: number, max: number, rising: number, tired: boolean, dive = false, lowGoal = false, dt = 0, progress = 0) {
     // 時速只在俯衝時跳出來；衝完再留一下讓人看到最後的數字
     const G = this.e.gauge; if (this.ch('lowGoal', lowGoal)) G.classList.toggle('lowGoal', lowGoal); this.fastT = dive ? .9 : Math.max(0, this.fastT - dt); const dv = this.fastT > 0; if (this.ch('dv', dv)) G.classList.toggle('dv', dv)
@@ -206,7 +222,7 @@ export class Hud {
     const ms = p.querySelector('.ms') as HTMLElement, draw = (pg: number) => {
       ms.innerHTML = ''; const L = o.missions.slice(pg * 4, pg * 4 + 4)
       const turn = (to: number) => { if (to < 0 || to * 4 >= o.missions.length) return; const t = H(`<button class="pg" aria-label="看第${'一二三四'[to]}季"><svg viewBox="0 0 24 24"><path d="${to < pg ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`); t.addEventListener('click', () => { this.click(); draw(to) }); ms.append(t) }; turn(pg - 1)
-      L.forEach(m => { const b = H(`<button class="mi${m.cur ? ' cur' : ''}" aria-label="${m.n}" ${m.cur ? 'aria-current="step"' : ''} ${m.open ? '' : 'disabled'}><i>${I[m.icon as Ic]}</i><u>${m.open ? m.at ? Array.from({ length: m.at[1] }, (_, k) => `<q class="s${k < m.at![0] ? ' on' : ''}"></q>`).join('') : m.bits ? marks(m.bits) : '' : I.lock}</u></button>`); if (m.open) b.addEventListener('click', () => { this.click(); m.go() }); ms.append(b) }); turn(pg + 1)
+      L.forEach(m => { const b = H(`<button class="mi${m.cur ? ' cur' : ''}" aria-label="${m.n}" ${m.cur ? 'aria-current="step"' : ''} ${m.open ? '' : 'disabled'}><i>${I[m.icon as Ic]}</i><u>${m.open ? m.at ? Array.from({ length: Math.min(m.at[1], 7) }, (_, k) => `<q class="s${k < Math.floor(m.at![0] * Math.min(7, m.at![1]) / m.at![1]) ? ' on' : ''}"></q>`).join('') : m.bits ? marks(m.bits) : '' : I.lock}</u></button>`); if (m.open) b.addEventListener('click', () => { this.click(); m.go() }); ms.append(b) }); turn(pg + 1)
     }; if (!o.fresh) draw(o.page)
   }
   result(o: { ok: boolean; title: string; tip?: string; btns: Btn[]; score?: { n: number; rec: boolean }; goals?: GoalV[]; life?: { a: number; b: number }; feathers?: { c: HTMLCanvasElement; n: string }[]; next?: string[] }) {
@@ -220,9 +236,9 @@ export class Hud {
     const p = this.open('res fam', `<div class="cd"><button class="ib x" aria-label="返回">${I.close}</button><div class="top">${ring(o.k, `<b>${o.year}</b>`)}<div class="st4">${o.stats.map(s => `<span data-t="${s[2]}">${I[s[0] as Ic]}<b>${s[1]}</b></span>`).join('')}</div>${o.traits ? `<div class="tr3">${o.traits.map((t, i) => `<button class="${i === o.trait ? 'on' : ''}" aria-label="${t.n}：${t.s}">${I[t.icon as Ic]}<small>${I[t.up as Ic]}<em class="up"></em>${I[t.dn as Ic]}<em class="dn"></em></small></button>`).join('')}</div>` : ''}</div><div class="col"><div class="nx"></div><div class="fg12"></div></div>${o.names.length ? `<p class="kin">${o.names.join('　')}</p>` : ''}</div>`)
     p.querySelector('.x')!.addEventListener('click', () => { this.click(); o.back() }); const T = p.querySelectorAll('.tr3 button'); T.forEach((b, i) => b.addEventListener('click', () => { this.click(); T.forEach(x => x.classList.toggle('on', x === b)); o.pick(i) }))
     // 下一根最接近的：放大、彩色，數字就是還差多少
-    const N = o.feathers[o.next], pic = (i: number) => `background-image:url(./tex/cards.webp);background-position:${i % 4 / 3 * 100}% ${(i / 4 | 0) / 3 * 100}%`, nx = p.querySelector('.nx') as HTMLElement
+    const N = o.feathers[o.next], pic = (i: number) => i > 15 ? `background:linear-gradient(145deg,#25495d,${i === 16 ? '#94d1cf' : '#db8755'})` : `background-image:url(./tex/cards.webp);background-position:${i % 4 / 3 * 100}% ${(i / 4 | 0) / 3 * 100}%`, nx = p.querySelector('.nx') as HTMLElement
     if (N) { nx.innerHTML = `<b style="${pic(o.next)}"></b><i></i><span>${I[N.icon as Ic]}<em><strong>${N.h[0]}</strong> / ${N.h[1]}</em><u><s style="transform:scaleX(${N.h[0] / N.h[1]})"></s></u></span>`; nx.dataset.t = N.how; nx.setAttribute('role', 'button'); nx.setAttribute('aria-label', N.how); nx.querySelector('i')!.append(N.c) } else { nx.remove(); p.querySelector('.fg12')!.classList.add('all') }
-    const g = p.querySelector('.fg12')!; o.feathers.forEach((f, i) => { const e = H(`<button class="fe${f.have ? '' : ' no'}" data-t="${f.have ? f.n : f.how}" aria-label="${f.have ? f.n : f.how}"><b style="background-image:url(./tex/cards.webp);background-position:${i % 4 / 3 * 100}% ${(i / 4 | 0) / 3 * 100}%"></b><i></i>${f.have ? '' : `<span>${I[f.icon as Ic]}${f.h[0] ? `<u><s style="transform:scaleX(${f.h[0] / f.h[1]})"></s></u>` : ''}</span>`}</button>`); if (i !== o.next || f.have) e.querySelector('i')!.append(f.c); else e.classList.add('nxt'); g.append(e) })
+    const g = p.querySelector('.fg12')!; o.feathers.forEach((f, i) => { const e = H(`<button class="fe${f.have ? '' : ' no'}" data-t="${f.have ? f.n : f.how}" aria-label="${f.have ? f.n : f.how}"><b style="${pic(i)}"></b><i></i>${f.have ? '' : `<span>${I[f.icon as Ic]}${f.h[0] ? `<u><s style="transform:scaleX(${f.h[0] / f.h[1]})"></s></u>` : ''}</span>`}</button>`); if (i !== o.next || f.have) e.querySelector('i')!.append(f.c); else e.classList.add('nxt'); g.append(e) })
     this.peek(p)
   }
   /** 按住 0.6 秒才算：外圈繞滿就執行，提早放開就退回去。用鍵盤或輔助工具點的直接算 */

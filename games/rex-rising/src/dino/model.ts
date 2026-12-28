@@ -38,12 +38,21 @@ const MARK = /* glsl */`
     vec3 pale = lm * vec3(2.75, 2.60, 2.35) + vec3(0.035, 0.032, 0.028); vec3 c = mix(pale, pale * 0.13, max(band, smoothstep(0.05, 0.5, q.y - spine - 0.35) * 0.8));
     float face = smoothstep(3.55, 4.25, q.z + (q.y - 4.0) * 0.35 + sin(q.y * 9.0) * 0.06); float mot = 0.5 + 0.5 * sin(q.x * 17.0 + sin(q.z * 11.0) * 1.7) * sin(q.y * 15.0 + q.z * 7.0), top = smoothstep(3.98, 4.30, q.y + mot * 0.10); c = mix(c, c * vec3(0.55, 0.50, 0.48), face * 0.55); c = mix(c, uMark.rgb * (0.20 + lm * 2.9) * (0.62 + 0.55 * mot), face * mix(0.12, 0.88, top));
     float u = q.z * 0.62 - q.y * 0.78 + 1.05, w = q.z * 0.78 + q.y * 0.62; float line = 1.0 - smoothstep(0.022, 0.05, abs(mod(u + 0.13, 0.26) - 0.13 + sin(w * 6.0) * 0.012)); float scar = line * step(abs(u), 0.39) * smoothstep(2.0, 2.35, w) * (1.0 - smoothstep(3.6, 4.0, w)) * step(0.35, abs(q.x));
-    diffuseColor.rgb = mix(c, mix(vec3(0.30, 0.10, 0.08), c * 1.35, 0.35), scar * (0.55 + 0.35 * mot)); }`
+    diffuseColor.rgb = mix(c, mix(vec3(0.30, 0.10, 0.08), c * 1.35, 0.35), scar * (0.55 + 0.35 * mot));
+    if (uMark.w > 1.5) {
+      // Raised, pale edges on three old shoulder scars, in bind space.
+      float along = q.y - 3.12, across = q.z - 1.56 - along * 0.64 + 0.025 * sin(q.y * 12.0 + q.z * 4.0);
+      float d = abs(mod(across + 0.175, 0.35) - 0.175);
+      float taper = 1.0 - smoothstep(0.36, 0.78, abs(along + 0.32 * across));
+      float mask = step(0.36, abs(q.x)) * step(abs(across), 0.52) * taper;
+      vec3 healed = mix(c * 0.18, vec3(0.65, 0.42, 0.26) * (0.66 + lm), smoothstep(0.012, 0.054, d));
+      diffuseColor.rgb = mix(c, healed, mask * (1.0 - smoothstep(0.055, 0.105, d)));
+    } }`
 const NRM = /* glsl */`
  { vec2 nxy = (gNt.ra * 2.0 - 1.0) * normalScale; vec3 mapN = vec3(nxy, sqrt(max(0.02, 1.0 - dot(nxy, nxy))));
    normal = normalize(tbn * mapN); }`
 export function skinMaterial(a: DinoAsset, s: Skin = {}) {
-  const uTint = { value: new THREE.Color(...(s.tint ?? [1, 1, 1])) }, uHit = { value: 0 }, uMark = { value: new THREE.Vector4(...(s.mark ?? [0, 0, 0]), s.mark ? 1 : 0) }, /** 主角：輪廓比別的恐龍亮一點，深色背景裡也找得到 */ uHero = { value: 0 }
+  const uTint = { value: new THREE.Color(...(s.tint ?? [1, 1, 1])) }, uHit = { value: 0 }, uMark = { value: new THREE.Vector4(...(s.mark ?? [0, 0, 0]), s.mark ? s.detail ? 2 : 1 : 0) }, /** 主角：輪廓比別的恐龍亮一點，深色背景裡也找得到 */ uHero = { value: 0 }
   const m = new THREE.MeshStandardMaterial({ map: a.map, normalMap: a.nrm, roughness: 1, metalness: 0 }); m.normalScale.set(1.15, 1.15)
   fx(m, {
     key: 'dino', ibl: 0.62, uniforms: { uTint, uHit, uMark, uHero, uWet: G.uWet, uRim: G.uRim }, vertPars: 'varying vec3 vBd;', vert: 'vBd = (bindMatrix * vec4(position, 1.0)).xyz;', fragPars: 'uniform vec3 uTint; uniform vec4 uRim, uMark; uniform float uHit, uWet, uHero; varying vec3 vBd;',
@@ -100,7 +109,7 @@ export class DinoMesh extends THREE.Group {
   /** 回到剛建好的樣子 */
   private renew(s: Skin) {
     for (const b of this.asset.bones) { const o = this.bones[b.n], w = this.rest[b.n]; o.position.copy(w); if (b.p) o.position.sub(this.rest[b.p]); o.quaternion.identity(); o.scale.setScalar(1) }
-    this.position.set(0, 0, 0); this.quaternion.identity(); this.scale.setScalar(1); this.visible = true; this.lod = -1; this.still = false; this.setLod(0); const m = this.mat, u = m.userData; m.roughness = 1; m.envMapIntensity = 1; (u.uTint.value as THREE.Color).setRGB(...(s.tint ?? [1, 1, 1])); u.uHit.value = 0; (u.uMark.value as THREE.Vector4).set(...(s.mark ?? [0, 0, 0]), s.mark ? 1 : 0)
+    this.position.set(0, 0, 0); this.quaternion.identity(); this.scale.setScalar(1); this.visible = true; this.lod = -1; this.still = false; this.setLod(0); const m = this.mat, u = m.userData; m.roughness = 1; m.envMapIntensity = 1; (u.uTint.value as THREE.Color).setRGB(...(s.tint ?? [1, 1, 1])); u.uHit.value = 0; (u.uMark.value as THREE.Vector4).set(...(s.mark ?? [0, 0, 0]), s.mark ? s.detail ? 2 : 1 : 0)
   }
   retire() { this.removeFromParent(); if (!this.out) return; this.out = false; const L = DinoMesh.pool.get(this.asset) ?? []; DinoMesh.pool.set(this.asset, L); if (L.length < 10) L.push(this); else { this.skeleton.dispose(); this.mat.dispose(); for (const f of this.fur) (f.material as THREE.Material).dispose() } }
 }

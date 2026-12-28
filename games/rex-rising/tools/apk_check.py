@@ -4,7 +4,7 @@ import os, re, subprocess, sys, zipfile
 from pathlib import Path
 R = Path(__file__).parent.parent; os.chdir(R); sys.stdout.reconfigure(encoding='utf8')
 # 已經發給玩家的最後一版（Release v2026.12.26）。發出新版以後改這兩個值
-OUT_CODE = 3; CERT = 'e740b8b8ce3dc336f29b050447bf4ee31e79f33a11149dd11b8ba573d80d8e18'
+OUT_CODE = 4; CERT = 'e740b8b8ce3dc336f29b050447bf4ee31e79f33a11149dd11b8ba573d80d8e18'
 SRC = ['src', 'public', 'index.html', 'vite.config.ts', 'package.json']; bad = []
 def ok(n, c, x=''): print('通過' if c else '沒過', n, x); c or bad.append(n)
 def git(*a): return subprocess.run(['git', '-c', f'safe.directory={R.as_posix()}', *a], capture_output=True, text=True, encoding='utf8').stdout.strip()

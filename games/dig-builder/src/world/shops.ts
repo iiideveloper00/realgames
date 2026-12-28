@@ -33,6 +33,22 @@ function container(g: Geo, x: number, y: number, z: number, s: Surf, open: numbe
 const module = (g: Geo, x: number, y: number, z: number, w: number, h: number, d: number, s: Surf, n: number, first = false) => { bx(g, w - .04, h - .04, d, s, x, y, z); bx(g, w, .16, d + .12, TILE, x, y + h / 2 - .08, z); for (let i = 0; i < n; i++) { const X = x + (i + .5 - n / 2) * (w / n); if (!(first && i === (n >> 1))) win(g, 'x', X, y + .1, z - d / 2, w / n * .62, 1.35, -1); win(g, 'x', X, y + .1, z + d / 2, w / n * .55, 1.2, 1); } };
 const gableRoof = (g: Geo, x: number, w: number, y: number, z0: number, z1: number, h: number, s: Surf) => { const m = (z0 + z1) / 2; g.prism([[z0 - .45, y - .06], [m, y + h], [z1 + .45, y - .06], [z1 + .45, y + .1], [m, y + h + .18], [z0 - .45, y + .1]], w + .7, s, 0, { p: [x, 0, 0] }); g.prism([[z0, y - .02], [m, y + h - .02], [z1, y - .02]], w, CREAM, 0, { p: [x, 0, 0] }); };
 
+export { BRICK, bench, rail };
+
+/** 拆除場旁保留連棟住宅的一樓，沿用小鎮的門窗、雨棚、屋頂和欄杆。 */
+export function yardHouse() {
+  const g = new Geo();
+  module(g, 0, 1.49, 0, 4.96, 2.9, 5, CREAM, 3, true);
+  gableRoof(g, 0, 4.96, 2.94, -2.5, 2.5, 1.35, TERRA);
+  door(g, 0, -2.55, S.blue);
+  bx(g, 1.7, .1, 1.1, ROOFD, 0, 2.45, -3);
+  bx(g, 5.1, .4, 5.2, STONE, 0, -.08, 0);
+  bx(g, 1.8, .34, 1.2, S.concrete, 0, -.02, -3.1);
+  bx(g, .44, 1.65, .44, BRICK, 1.48, 4.15, 1.1);
+  rail(g, [-2.65,-4.1], [2.65,-4.1], S.track);
+  return g;
+}
+
 /** 把格子藍圖變成會留在鎮上的小公園：挖的地方是水、堆的地方是草丘 */
 export function parkGeo(g: Geo, p: Plan, seed: number) {
   const r = rng(seed + 5), n = GN * 2, m = GM * 2, c = GC / 2, x0 = -GN * GC / 2, z0 = GZ - GM * GC / 2, L = [-.3, -.18, 0, .5, 1.05]; const raw = (i: number, j: number) => { const a = i >> 1, b = j >> 1; return i < 0 || j < 0 || a >= GN || b >= GM ? 0 : L[p[b * GN + a] + 2]; };

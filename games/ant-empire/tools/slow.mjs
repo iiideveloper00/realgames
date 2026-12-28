@@ -119,7 +119,7 @@ export async function weave(g,api,runs) {
       const key = hand.className.match(/r-(bite|rally)/)[1]
       wait(36)
       const before=g.step, k=wrong.has(i) ? (key==='rally'?'bite':'rally') : key
-      press('pointerdown',k); wait(2); press('pointerup',k)
+      press('pointerdown',k); wait(1); press('pointerup',k); wait(1)
       if (wrong.has(i)) assert.equal(g.step,before)
       else assert.equal(g.wave,before+1)
       if (i===11) {
@@ -130,12 +130,41 @@ export async function weave(g,api,runs) {
         assert.equal(g.step,stage); assert.equal(g.pot.raft,raft)
       }
     }
+    const locked=g.clock
+    assert.ok(g.hud.value.includes('class="dots"') && (g.hud.value.match(/class="on"/g)??[]).length===3)
+    if(n%2) {
+      g.pause()
+      const mid=api.load().snap
+      assert.equal(mid.wave,15)
+      g.toTitle(); await g.start(mid.run,mid)
+    }
     wait(180)
     const s=api.load()
+    assert.deepEqual(g.result.stars,[true,true,false])
+    assert.equal(g.result.time,locked)
+    assert.equal(s.best[13],locked)
     assert.equal(g.mode,'result')
-    assert.ok(s.ch3===6 && s.stars[13]>=1 && s.best[13]>0 && !s.snap && s.stars[12]===3 && s.best[12]===231)
+    assert.ok(s.ch3===6 && s.stars[13]===2 && s.best[13]>0 && !s.snap && s.stars[12]===3 && s.best[12]===231)
     assert.ok(s.tips.includes('k:weave') && g.hurts===10)
     console.log('PASS',n+1,g.result.name,g.result.time.toFixed(1)+'s', '15/25')
+    if(n===0) {
+      for (const [time,fast,gain] of [[60.001,false,0],[60,true,1],[59,true,0],[30,true,0]]) {
+        await g.start({kind:'story',ch:2,i:5})
+        const before=g.colony.workers+g.save.food/3
+        wait(3)
+        for(let j=0;j<15;j++){
+          const key=g.coach.lit
+          if (j===14) g.clock=time-dt
+          press('pointerdown',key); press('pointerup',key); wait(1)
+        }
+        wait(180)
+        assert.equal(g.mode,'result')
+        assert.equal(g.result.time,time)
+        assert.deepEqual(g.result.stars,[true,fast,true])
+        assert.equal(g.colony.workers+g.save.food/3-before,gain)
+        assert.equal(api.load().best[13],Math.min(locked,time))
+      }
+    }
     g.toTitle()
   }
   console.log(runs+'/'+runs+' 花瓣拼橋慢反應通過')

@@ -56,16 +56,17 @@ float h3(vec3 p){p=fract(p*.3183+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p
 void main(){vec3 d=normalize(vD);vec3 c=skyCol(d,uSun,uSky,0.);
  float vis=1.-uSky.x;
  // 火星上看到的太陽只有地球上的三分之二大
- if(uSun.y>-.037 && d.y>-.03){float disc=smoothstep(.0064,.0048,acos(clamp(dot(d,uSun),-1.,1.)));float low=smoothstep(.0,.35,uSun.y);
+ if(uSun.y>-.037 && d.y>-.03 && dot(d,uSun)>.9999){float disc=smoothstep(.0064,.0048,acos(clamp(dot(d,uSun),-1.,1.)));float low=smoothstep(.0,.35,uSun.y);
  c+=disc*mix(vec3(2.2,2.7,3.4),vec3(26.,24.,21.),low)*vis*vis*smoothstep(-.03,-.005,d.y);}
  float night=uSky.w*vis;
- if(night>.02 && d.y>-.02){vec3 e=(uStar*vec4(d,0.)).xyz;vec3 q=e*170.;vec3 id=floor(q);float r=h3(id);vec3 f=fract(q)-.5;float tw=.8+.2*sin(uT*2.+r*400.);
-  float s=smoothstep(.985,1.,r)*smoothstep(.30,.0,length(f))*(.35+1.5*pow(fract(r*917.),6.))*tw;
+ if(night>.02 && d.y>-.02){vec3 e=(uStar*vec4(d,0.)).xyz;vec3 q=e*170.;vec3 id=floor(q);float r=h3(id);vec3 f=fract(q)-.5;float s=0.;
+  if(r>.985 && dot(f,f)<.09){float tw=.8+.2*sin(uT*2.+r*400.);
+  s=smoothstep(.985,1.,r)*smoothstep(.30,.0,length(f))*(.35+1.5*pow(fract(r*917.),6.))*tw;}
   float b=dot(e,uBand)*4.2;float band=exp(-b*b);vec3 g=e*9.;float n=.5+.5*sin(g.x*1.7+sin(g.y*2.3+g.z))*sin(g.z*2.1+sin(g.x*1.3));
   c+=night*smoothstep(-.02,.18,d.y)*(vec3(1.,.95,.9)*s*.8+vec3(.020,.018,.022)*band*(.45+.8*n));}
  // 火衛一：又小又不圓，自西向東飛快移動；地球：像一顆藍白色的亮星
  vec3 m=d-uMoon.xyz;float md=length(m*vec3(1.,1.35,1.));if(dot(d,uMoon.xyz)>0.)c+=smoothstep(.0034,.0026,md)*vec3(.36,.32,.29)*uMoon.w*vis;
- if(uEarth.w>0. && d.y>0.){float ed=acos(clamp(dot(d,uEarth.xyz),-1.,1.));c+=(smoothstep(.0022,.0004,ed)*2.4+exp(-ed*520.)*.35)*vec3(.72,.86,1.)*uEarth.w*vis*smoothstep(0.,.05,d.y);}
+ if(uEarth.w>0. && d.y>0. && dot(d,uEarth.xyz)>.998){float ed=acos(clamp(dot(d,uEarth.xyz),-1.,1.));c+=(smoothstep(.0022,.0004,ed)*2.4+exp(-ed*520.)*.35)*vec3(.72,.86,1.)*uEarth.w*vis*smoothstep(0.,.05,d.y);}
  c=tone(c);if(uTM.x>0.)c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/200.;gl_FragColor=vec4(c,1.);}`   // 直接輸出 8 位元時加一點抖動，天空的漸層才不會一圈一圈
 
 export class Atmosphere {

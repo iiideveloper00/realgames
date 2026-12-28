@@ -80,12 +80,18 @@ export class Actor {
     else { const dy = wrap(this.wantYaw - this.yaw), m = this.k.turn * dt; this.yaw += clamp(dy * Math.min(1, dt * 4), -m, m); this.sp += clamp(this.wantSp - this.sp, -9 * dt, 6 * dt); this.x += Math.sin(this.yaw) * this.sp * dt + this.kx * dt; this.z += Math.cos(this.yaw) * this.sp * dt + this.kz * dt; const q = Math.exp(-dt * 4); this.kx *= q; this.kz *= q; s.y = damp(s.y, T.y ?? -3, 3, dt); s.pitch = damp(s.pitch, T.pitch ?? 0, 4, dt) }
     s.roll = damp(s.roll, T.roll ?? 0, 4, dt); s.jaw = damp(s.jaw, this.target.jaw ?? 0, 12, dt); s.x = this.x; s.z = this.z; s.yaw = this.yaw; s.speed = Math.max(this.sp, T.thrash ?? 0); s.update(dt); this.rig.y = s.y; if (this.hurtT > 0) this.hurtT -= dt; (this.d.mat.userData.uHit as { value: number }).value = Math.max(0, this.hurtT) * 1.6
   }
+  // 樹只會倒下。上次確定沒有接觸，原地不動時可略過樹格查詢，仍要檢查移動中的其他恐龍。
+  private clearX = NaN; private clearZ = 0; private clearYaw = 0; private clearSize = 0
   private collide(dt: number) {
+    if (this.x !== this.clearX || this.z !== this.clearZ || this.yaw !== this.clearYaw || this.S !== this.clearSize) {
+      this.clearX = this.x; this.clearZ = this.z; this.clearYaw = this.yaw; this.clearSize = this.S
     const r = this.r * 0.8, S = this.S, s = Math.sin(this.yaw), c = Math.cos(this.yaw); this.g.plants.near(this.x, this.z, r + 2 + this.front, (t) => {
       const f = clamp((t.x - this.x) * s + (t.z - this.z) * c, -this.k.back * S * 0.35, this.front * 0.5), px = this.x + s * f, pz = this.z + c * f, dx = px - t.x, dz = pz - t.z, d = Math.hypot(dx, dz), m = r + t.r; if (d >= m || this.S < 0.2 && d >= t.r + this.r * 0.4) return
+      this.clearX = NaN
       if (!t.big && S > 0.75 && this.sp > 1.6) { this.g.onBreak(this, t); this.sp *= 0.82; return }
       if (!t.big && S > 0.35 && S < 0.75 && t.s < 4.6 && this.sp > 6) { this.g.onBreak(this, t); this.sp *= 0.6; return }
       const o = (m - d) / Math.max(d, 1e-3); this.x += dx * o * Math.min(1, dt * 14); this.z += dz * o * Math.min(1, dt * 14); if (t.big && S > 0.75 && this.sp > 4 && f > 0) { this.sp *= 0.5; this.g.onBump(this, t) } })
+    }
     // 深水擋住，沿等高線滑開
     const lim = -0.32 - this.S * 1.1, h = ground(this.x, this.z); if (h < lim && !this.swims) { const e = 1.2, gx = ground(this.x + e, this.z) - ground(this.x - e, this.z), gz = ground(this.x, this.z + e) - ground(this.x, this.z - e), l = Math.hypot(gx, gz) || 1; const k = Math.min(3, (lim - h) * 6 + 1) * (2 + this.sp) * dt; this.x += (gx / l) * k; this.z += (gz / l) * k }
     if (this.solid && this.kind !== 'titan' /* 巨龍不會被推開 */) for (const o of this.g.actors) { if (o === this || !o.solid || o.dead || o.S > this.S * 2.2 && this.S < 0.2) continue; if (this.dist(o) > this.front + o.front + 2) continue; const gp = o.gap(this.x, this.z) - this.r * 0.75; if (gp < 0 && o.S >= this.S * 0.4) { const a = Math.atan2(this.x - o.x, this.z - o.z), k = Math.min(-gp, 3 * dt * (1 + this.sp)); this.x += Math.sin(a) * k; this.z += Math.cos(a) * k } }

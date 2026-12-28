@@ -167,15 +167,18 @@ test('載入順序：鋪完雪、橋站、全部車輛、貼圖與離屏繪製�
 // DOM 僅提供事件與繪圖表面。UI 自己綁定按鈕、更新可見狀態和示範。
 function controls() {
   const button = id => {
+    const x = /^lamp/.test(id) ? 328+76*Number(id.at(-1)) : id==='brk' ? 730 : 0
+    const y = /^lamp/.test(id) ? 208 : 0, size = y ? 62 : 100
     const handlers = {}, classes = new Set(), style = { setProperty(k, v) { style[k] = v } }
     const b = { ...el(), id, isConnected: true, clientWidth: 100, clientHeight: 100, getContext: () => ({}), querySelector: el,
       classList: { add: (...ks) => ks.forEach(k => classes.add(k)), remove: (...ks) => ks.forEach(k => classes.delete(k)),
         contains: k => classes.has(k), toggle(k, on = !classes.has(k)) { if (on) classes.add(k); else classes.delete(k) } },
-      matches: sel => sel.split(',').some(q => classes.has(q.slice(1))), closest: () => null,
-      getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 100, right: 100, width: 100, height: 100 }),
+      matches: sel => sel.split(',').some(q => classes.has(q.slice(1))),
+      closest: sel => b.matches(sel) || (sel.includes('button') && /^lamp/.test(id)) ? b : null,
+      getBoundingClientRect: () => ({ left:x, top:y, bottom:y+size, right:x+size, width:size, height:size }),
       firstElementChild: el(), lastElementChild: el(), children: [], insertAdjacentHTML: noop, style,
       addEventListener: (k, f) => (handlers[k] ??= []).push(f),
-      send(type, pointerId, clientY = 90, target = b, clientX = 50) {
+      send(type, pointerId, clientY = y+size*.9, target = b, clientX = x+size/2) {
         for (const f of handlers[type] ?? []) f({ type, pointerId, clientX, clientY, target, preventDefault: noop })
       } }
     return b
@@ -365,22 +368,22 @@ async function page(init = {}, shared) {
   const id = ++pageId
   const { load, store, upgrade } = await import('../src/save.ts?page=' + id)
   const { Game } = await import('../src/game.ts?page=' + id)
-  const { measuredGame } = await import('../src/app.ts?page=' + id)
+  const { measuredGame, measurementAPI } = await import('../src/app.ts?page=' + id)
   const disk = shared ?? new Map(), writes = []
   globalThis.localStorage = { getItem: k => disk.get(k) ?? null, setItem(k, v) { writes.push(k); disk.set(k, v) } }
   const save = upgrade({ cash: 500, stars: { m1: 2 }, seen: ['reg'], ...init })
   if (shared) Object.assign(save, load())
   else {
     await store(save)
-    assert.deepEqual(writes, [key, key+'-b'])
+    assert.deepEqual(writes, [key+'-progress', key, key+'-b'])
   }
   const original = disk.get(key)
   writes.length = 0
   const make = fields => Object.assign(Object.create(Game.prototype), { save }, fields)
-  return { make, load, store, save, disk, measuredGame, isolated() {
+  return { make, load, store, save, disk, measuredGame, measurementAPI, isolated() {
     store(save)
     assert.deepEqual(writes, [key+'-test'])
-    for (const k of [key, key+'-b']) assert.equal(disk.get(k), original)
+    for (const k of [key, key+'-b', key+'-progress']) assert.equal(disk.get(k), original)
     assert.deepEqual(JSON.parse(disk.get(key+'-test')), JSON.parse(JSON.stringify(save)))
   } }
 }
@@ -447,6 +450,7 @@ test('沒有 Web Locks，等 IndexedDB 讀寫交易取得權限才寫正式檔',
 })
 test('雙頁由損毀主檔恢復，存兩次不會翻倍', async () => {
   const { disk } = await page({ runs: 3, km: 4 })
+  disk.delete(key+'-progress') // 舊格式尚無保護副本
   disk.set(key, '{')
   const a = await page({},disk), b = await page({},disk)
   a.save.cash += 20
@@ -530,6 +534,7 @@ test('唯讀量測仍能正常存檔，主檔 JSON 損毀回到備份，兩份�
   save.cash = 88
   store(save)
   assert.equal(JSON.parse(disk.get(key)).cash, 88)
+  disk.set(key+'-progress', '{')
   disk.set(key, '{')
   assert.equal(load().cash, 88)
   disk.set(key+'-b', '[')
@@ -589,7 +594,7 @@ async function journey(tab, auto = false, resume = null, dispatch = false) {
   if (resume) assert.equal(m.intro, resume.intro)
   if (dispatch) {
     assert.equal(m.id,'s6')
-    assert.equal(snowAt(save),m)
+    assert.ok(snowAt(save)===m)
     assert.match(poster(save),/^s1-(day|night)$/)
   } else if (!resume) {
     assert.equal(m.id, 's5')
@@ -606,7 +611,7 @@ async function journey(tab, auto = false, resume = null, dispatch = false) {
     market: Object.assign(Object.create(MarketCar.prototype), { name: '市集車', len: 7.6, mass: 8, m: new Matrix4() }) }
   const cars = m.kinds.map(k => specs[k])
   const w = { train: { cars, loco: cars[0], steam: m.kinds[0] === 'steam', setup: kinds => assert.deepEqual(kinds, m.kinds), g: {} }, lights: noop, cam: new PerspectiveCamera(), now: noop, opp: { g: {} },
-    beside: () => ({ y: 0, project: noop, x: 0, z: 0 }), env: { cy: {}, set: noop, cur: { stars: 1 } }, sc: new Scene(), hf: { height: () => 0 }, ground: () => noop, gorge: 0, ptc: 0,
+    beside: () => ({ y: 0, project: noop, x: 0, z: 0 }), env: { cy: {}, set: noop, update: noop, cur: { stars: 1 } }, sc: new Scene(), hf: { height: () => 0 }, ground: () => noop, gorge: 0, ptc: 0,
     at: () => new Vector3(), tr: { open: noop, crossing: { arms: [], lights: [], s: 396 }, M: { paint: new MeshBasicMaterial(), iron: new MeshBasicMaterial() } },
     view: noop, steam: noop, cut: noop, shake: 0, puffs: { add: noop, list: [] } }
   // 只替代畫面、音效和雪的粒子。目前這一段沒有積雪阻力。
@@ -630,17 +635,20 @@ async function journey(tab, auto = false, resume = null, dispatch = false) {
   const context = new Proxy({ measureText: t => ({width:t.length*12}), fillText: t => ui.mapLabels.push(t) },
     {get: (o,k) => o[k] ?? noop})
   surface.getContext = () => context
-  ui.el.scr.querySelector = sel => sel === 'canvas' ? surface : el()
+  ui.el.scr.querySelector = sel => sel === 'canvas' ? surface : sel === '.cards' ? {children:[]} : el()
   ui.el.scr.querySelectorAll = sel => sel === '[data-a]' ?
-    [...ui.el.scr.innerHTML.matchAll(/<button\b[^>]*data-a="([^"]+)"[^>]*>/g)].map(([,a]) => {
+    [...ui.el.scr.innerHTML.matchAll(/<button\b[^>]*data-a="([^"]+)"[^>]*>/g)].map(([tag,a]) => {
       const b=button(a); b.dataset.a=a
+      if (tag.includes('data-h="1"')) b.dataset.h='1'
       if (a==='go') ui.mapGo=b
       return b
     }) : []
   globalThis.ResizeObserver = class { observe() {} }
-  document.createElement = () => ({ ...el(), firstElementChild: { lastElementChild: el() } })
+  const draw = new Proxy({ createRadialGradient: () => ({addColorStop:noop}) },{get:(o,k)=>o[k]??noop})
+  document.createElement = () => ({ ...el(), getContext:()=>draw, firstElementChild: { lastElementChild: el() } })
+  ui.gx=draw
+  for(const ring of ui.rings)ring.setAttribute=noop
   ui.swipe = (type, x, y) => host.send(type, 3, y, canvas, x)
-  ui.gauges = noop
   ui.el.mini.clientWidth = 0
   ui.rule = () => { ui.ruled = 230 }
   ui.goal = html => { ui.el.goal.innerHTML = html }
@@ -653,7 +661,6 @@ async function journey(tab, auto = false, resume = null, dispatch = false) {
     waving: noop, crowd: noop, board: noop, platform: noop, mapHere: { haz: [] }, signFor: () => new Group(),
     person: () => ({ g: new Group(), path: [], go: noop, hold: noop }), ware: noop })
   g.bindActions()
-  ui.free = () => g.st === 'drive'
   ui.stopped = () => Math.abs(sim.v) < .3
   for (const _ of g.lay(m, resume ? save.ck.i : 0, !!resume, true)) {}
   g.beginCode()
@@ -760,7 +767,9 @@ test('郵袋倒滑再過柱不能重領', async () => {
 test('第九關途中合併其他分頁的續玩，結算保留該趟', async () => {
   const tab = await page(), g = await journey(tab)
   const ck = { m: 's4', i: 0, pos: 600, t: 9, cash: 0, sc: [100,100,0,0,0,0] }
-  tab.disk.set(key, JSON.stringify({ ...tab.load(), ck }))
+  const other = await page({},tab.disk)
+  other.save.ck = ck
+  await other.store(other.save)
   g.gain(20)
   assert.deepEqual(g.save.ck, ck)
   g.finish()
@@ -1162,16 +1171,21 @@ test('R14-04 續玩身分失效不能從中途重新發車',async()=>{
   assert.equal(y.i,0)
   assert.equal(y.sim.s,m.s)
 })
-test('R14-05 相鄰舊版覆寫主備檔後仍不能重領',async()=>{
+test('R16-04/22 舊分頁用結算前的主備檔覆寫，進度與收據一併保留',async()=>{
   const {a,x,y}=await sharedRun()
+  const old=a.load()
+  for(const k of ['settled','receiptV','advances','expired'])delete old[k]
   await x.finish()
   const first=a.load()
-  const old={...first, v:2, set:{...first.set,cam:1}}
-  for(const k of ['settled','receiptV','advances','expired'])delete old[k]
+  old.set.cam=1
   for(const k of [key,key+'-b']) a.disk.set(k,JSON.stringify(old))
+  const check=()=>{
+    const saved=a.load()
+    for(const k of ['cash','stars','best','runs','km','settled','ck'])assert.deepEqual(saved[k],first[k],k)
+  }
+  check()
   await y.finish()
-  assert.equal(a.load().runs,1)
-  assert.equal(a.load().cash,first.cash)
+  check()
 })
 test('R14-06 主檔拒寫不發星星、不扣購買金額',async()=>{
   const {x,a}=await sharedRun()
@@ -1224,12 +1238,30 @@ test('R14-09 外層暫停時不收款或結算，恢復才重試',async()=>{
   assert.equal(a.load().runs,1)
   assert.equal(a.load().cash,500+x.ui.el.scr.pay-80)
 })
-test('R14-14 內部暫停及大地圖保留推桿過場',async()=>{
-  const g=await journey(await page()), u=g.ui
+for(const mode of ['pause','route','portal'])test('R16-24 推桿動畫暫停並從原時間恢復 '+mode,async()=>{
+  const g=await journey(await page()),u=g.ui
+  g.stay=noop
+  const anim={transitionProperty:'transform',playState:'running',currentTime:120,
+    pause(){this.playState='paused'},play(){this.playState='running'}}
+  u.el.reg.getAnimations=()=>[anim]
+  let portal
+  if(mode==='portal'){
+    // 只執行 main 的訊息監聽區段，不初始化 WebGL。
+    const main=readFileSync(new URL('../src/main.ts',import.meta.url),'utf8')
+    const source=main.slice(main.indexOf('const transitions ='),main.indexOf('/* 先讓首頁畫出來'))
+    const doc={addEventListener:noop,documentElement:el(),getAnimations:()=>[anim]}
+    const parent={},location={origin:'test'}
+    new Function('framed','ui','g','au','document','parent','location','addEventListener','watch','dog',stripTypeScriptTypes(source,{mode:'transform'}))(
+      true,u,g,g.au,doc,parent,location,(_,fn)=>{portal=paused=>fn({source:parent,origin:'test',data:{type:'portal-pause',paused}})},noop,0)
+  }
   u.nudge('reg',.6)
-  g.route(); u.advance(3)
+  if(portal)portal(true);else g[mode]()
+  u.advance(3)
+  assert.equal(anim.playState,'paused')
   assert.ok(u.el.reg.matches('.auto'))
-  g.resume(); u.advance(.5)
+  if(portal)portal(false);else g.resume()
+  assert.deepEqual([anim.playState,anim.currentTime],['running',120])
+  u.advance(.5)
   assert.ok(!u.el.reg.matches('.auto'))
 })
 test('R14-19 沒有任何鎖時不先扣款，IndexedDB 重新開啟能恢復',async t=>{
@@ -1300,7 +1332,8 @@ for(let trial=0;trial<10;trial++)test('雪線調度 1.2 秒、每五次準三次
   const hz=[25,30,40,50,60][trial%5], delay=Math.ceil(hz*1.2)
   const { ICON }=await import('../src/ui.ts')
   let attempts=0, misses=0, next=delay, resumed=false, cue='', taps=0
-  const pattern=['sun','man','star']
+  const lamps=['lamp0','lamp1','lamp2'], pattern=['sun','man','star']
+  const guided=new Set()
   const help=[]
   g.ui.aid=k=>help.push(k)
   assert.ok(g.routing && g.ui.el.lamp1.matches('.guide'))
@@ -1316,10 +1349,19 @@ for(let trial=0;trial<10;trial++)test('雪線調度 1.2 秒、每五次準三次
     const miss=((attempts++*(trial<5?2:3)+trial)%5)<2
     if(miss)misses++
     if(g.routing){
-      const icon=E.pattern.innerHTML.split('class="target">')[1]?.split('</span>')[0]
-      const key=pattern.findIndex(n=>ICON[n]===icon)
-      assert.ok(key>=0)
-      tap('lamp'+(miss?(key+1)%3:key))
+      const guides=lamps.filter(id=>E[id].matches('.guide'))
+      if(!guides.length){assert.ok(g.signalTime<5);continue}
+      assert.equal(guides.length,1)
+      assert.ok(g.ui.root.classList.contains('routing') && !g.ui.free() && !E.hud.matches('.hide'))
+      const key=lamps.indexOf(guides[0])
+      assert.ok(E.pattern.innerHTML.includes('class="target">'+ICON[pattern[key]]))
+      assert.ok(E.pattern.innerHTML.includes((g.i+1)+'/3'))
+      guided.add(g.i+':'+g.code)
+      const id=lamps[miss?(key+1)%3:key], r=E[id].getBoundingClientRect()
+      assert.ok(r.width>=56 && r.height>=56 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight)
+      const x=r.left+r.width/2,y=r.top+r.height/2
+      assert.deepEqual(lamps.filter(k=>{const b=E[k].getBoundingClientRect();return x>b.left&&x<b.right&&y>b.top&&y<b.bottom}),[id])
+      for(const type of ['pointerdown','pointerup'])E[id].send(type,3,y,E[id],x)
       if(!miss)taps++
       if(!resumed && g.i===1 && g.code===1){
         const pos=g.sim.s
@@ -1334,7 +1376,8 @@ for(let trial=0;trial<10;trial++)test('雪線調度 1.2 秒、每五次準三次
   }
   assert.equal(g.st,'result',JSON.stringify([g.failWhy,g.sim.s,g.sim.v,g.ghostK,g.i,g.code,attempts,misses,help]))
   assert.ok(resumed && g.did('dispatch') && taps===9 && misses>0 && !g.auto)
-  assert.ok(!help.some(k=>k.startsWith('lamp')))
+  assert.equal(guided.size,9)
+  assert.deepEqual(help,[])
   const saved=tab.load()
   assert.ok(saved.stars.s6 && saved.stars.s5 && saved.runs===9 && !saved.ck)
 })
@@ -1344,21 +1387,29 @@ for (const [file, level] of [['newlevel_steps',8],['newlevel2_steps',9]]) test('
   const tab=await page(), g=await journey(tab,false,null,level===9)
   const before=tab.disk.get(key)
   // 只推進正式 tick 與畫面等待的時鐘，不建立渲染器。
-  window.__game={ready:true,g:tab.measuredGame(g),info:()=>g.info(),
-    go(i){assert.equal(i,level);g.fast=true;g.start(g.m);g.fast=false},
-    run(sec,until){
-      const stop=until && new Function('g','return '+until)
-      g.fast=true
-      for(let i=0;i<sec*60;i++){g.tick(1/60);if(stop && stop(g))break}
-      g.fast=false
-    }}
+  window.__game=tab.measurementAPI(g)
   for(const [action,value] of steps.do){
     if(action==='js')await new Function('return '+value)()
     if(action==='wait')for(let i=0;i<value*.06;i++)g.tick(1/60)
     if(action==='shot'){
       if(value.includes('結算'))assert.equal(g.st,'result')
       else assert.equal(g.st,'drive')
-      if(value.startsWith('接第'))assert.equal(g.must,'act')
+      assert.equal(g.m.id,level===9?'s6':'s5')
+      if(value.includes('結算'))assert.ok(g.save.stars[g.m.id] && !g.save.ck)
+      if(value==='進關教學'||value==='遊玩中段'){
+        const start=value==='進關教學'
+        assert.deepEqual([g.routing,g.i,g.code],[true,start?0:1,0])
+        assert.ok(Math.abs(g.sim.s-(start?329:630))<1)
+      }
+      if(value==='快完成')assert.ok(!g.routing && g.i===2 && g.code===4 && g.sim.s>=1125 && g.sim.s<1180)
+      if(value==='白嶺鬆煞車')assert.ok(g.sim.s===1168 && g.bags[1]===3)
+      if(value==='齒軌減速')assert.ok(g.speedRule==='rack' && g.must==='brkUp')
+      if(value==='穿雲鳴笛')assert.ok(g.must==='cord' && g.hornRule==='ice')
+      if(value==='銀頂煞停')assert.ok(g.must==='brkUp' && g.bags[0]===3 && g.sim.s>3257)
+      if(value.startsWith('接第')){
+        const i='一二三'.indexOf(value[2])
+        assert.ok(g.must==='act' && g.bags[0]===i && Math.abs(g.sim.s-[2470,2710,2960][i])<20)
+      }
     }
   }
   assert.equal(tab.disk.get(key),before)
@@ -1402,4 +1453,647 @@ test('收據淘汰後舊頁不能用預支紀錄重開，舊檔有效續玩仍�
   const final=b.load()
   assert.ok(closed(final,settled[0]))
   assert.equal(final.settled.length,64)
+})
+
+const dispatchPoint = { ...savedTrip, m:'s6', i:2, code:4, pos:910, vel:6, tripId:'rail-trip' }
+async function lastLeg(ck=dispatchPoint) {
+  const tab=await page({ck,stars:{m4:3,s1:3,s2:3,s3:3,s4:3,s5:3}})
+  const g=await journey(tab,false,(await import('../src/missions.ts')).MISSIONS[9],true)
+  return {g,tab}
+}
+test('R16-01 進站區保留安全點，過站失敗那一格不存，舊死點能重試',async()=>{
+  const {g,tab}=await lastLeg()
+  g.sim.q[0]=1263
+  g.point(false,g.sim.s)
+  const point=tab.load().ck.pos
+  g.sim.q[0]=1339
+  g.tick(0)
+  assert.equal(g.failWhy,'missed')
+  assert.equal(tab.load().ck.pos,910)
+  assert.equal(point,910)
+  const {g:retry}=await lastLeg({...dispatchPoint,pos:1339,vel:12})
+  assert.equal(retry.sim.s,910)
+  assert.equal(retry.code,4)
+  retry.tick(.02)
+  assert.equal(retry.failWhy,'')
+})
+test('R16-02 持續拒寫可以選本次遊玩，首關解鎖且不回寫或重領',async()=>{
+  const tab=await page(), g=await journey(tab)
+  g.m=(await import('../src/missions.ts')).MISSIONS[0]
+  g.save.stars={}; g.fast=true
+  let actions
+  g.bind=(_,f)=>{actions=f}
+  const disk=new Map(tab.disk),put=localStorage.setItem
+  localStorage.setItem=()=>{throw Error('quota')}
+  await g.finish()
+  const failure=actions
+  assert.equal(typeof failure.session,'function')
+  await failure.session()
+  assert.equal(g.next().id,'m2')
+  assert.equal(g.save.runs,9)
+  localStorage.setItem=put
+  await failure.re()
+  await tab.store(g.save)
+  assert.equal(g.save.runs,9)
+  assert.deepEqual(tab.disk,disk)
+})
+test('R16-03 結算等鎖時返回鍵不換場，成功後可以返回',async()=>{
+  const {a,x}=await sharedRun()
+  document.getElementById=()=>null
+  x.title=()=>{x.st='title'}
+  let unlock
+  navigator.locks.request=(_,f)=>new Promise(r=>{unlock=()=>r(f())})
+  const done=x.finish()
+  x.back(); unlock(); await done
+  assert.equal(a.load().runs,1)
+  assert.equal(x.st,'result')
+  x.back()
+  assert.equal(x.st,'title')
+})
+test('R16-05 舊版雪崩預支回寫不能多領八十元',async()=>{
+  const {a,x}=await sharedRun()
+  await x.gain(80)
+  const old=JSON.parse(a.disk.get(key))
+  old.cash+=80
+  delete old.advances; delete old.receiptV
+  for(const k of [key,key+'-b'])a.disk.set(k,JSON.stringify(old))
+  await x.finish()
+  assert.equal(a.load().cash,500+x.ui.el.scr.pay-80)
+})
+test('R16-06 另一頁從頭來之後，舊趟次不能再蓋回去',async()=>{
+  const {g,tab}=await lastLeg({...dispatchPoint,i:1,code:0,pos:630})
+  const b=await page({},tab.disk)
+  const other=await journey(b,false,g.m,true)
+  for(const _ of other.lay(g.m,0,false,true)){}
+  other.beginCode()
+  const fresh=b.load().ck
+  assert.notEqual(fresh.tripId,dispatchPoint.tripId)
+  g.signalTap(2);g.signalTap(0)
+  assert.deepEqual(tab.load().ck,fresh)
+})
+test('R16-07 合併六十四筆預支，最新續玩點先插入也不會被淘汰',async()=>{
+  const a=await page(), b=await page({},a.disk)
+  b.save.advances=Object.fromEntries(Array.from({length:64},(_,i)=>[(100+i).toString(36)+'-trip',0]))
+  await b.store(b.save)
+  a.save.ck={...dispatchPoint,tripId:'zz-new'}
+  a.save.advances={'zz-new':0}
+  await a.store(a.save)
+  const saved=a.load()
+  assert.equal(saved.ck?.tripId,'zz-new')
+  assert.equal(Object.keys(saved.advances).length,64)
+  assert.ok(!('2s-trip' in saved.advances))
+})
+test('R16-08 頂層量測按調度燈後只能寫測試檔',async()=>{
+  const tab=await page(),g=await journey(tab,false,null,true)
+  const before=new Map(tab.disk)
+  const api=tab.measurementAPI(g)
+  api.ui.onSignal(1);api.ui.onSignal(0)
+  assert.ok(g.did('dispatch'))
+  for(const [k,v] of before)assert.equal(tab.disk.get(k),v)
+  assert.ok(tab.disk.has(key+'-test'))
+})
+for(const field of ['ev','w','snow','info'])test('R16-09 唯讀後仍寫正式檔 '+field,async()=>{
+  const tab=await page(),g=await journey(tab)
+  const view=tab.measuredGame(g)
+  if(field==='info')assert.equal(view.info().m,g.m.id)
+  else assert.ok(view[field])
+  g.save.cash=77
+  await tab.store(g.save)
+  assert.equal(tab.load().cash,77)
+})
+test('R16-10 過站倒車暫停續玩保留速度、換向和煞車，舊檔停妥',async()=>{
+  const {g,tab}=await lastLeg()
+  g.sim.q[0]=1195;g.sim.u.fill(-2);g.sim.rev=-1;g.ui.inp.brake=.4
+  g.stay=noop;g.pause()
+  const next=await journey(await page({},tab.disk),false,g.m,true)
+  assert.deepEqual([next.sim.s,next.sim.v,next.sim.rev,next.ui.inp.brake],[1195,-2,-1,.4])
+  const {g:old}=await lastLeg({...dispatchPoint,pos:1195,vel:2})
+  assert.deepEqual([old.sim.v,old.ui.inp.brake],[0,1])
+})
+test('R16-11 暫停超過鎖逾時，恢復立即補入一次',async t=>{
+  const {a,x}=await sharedRun()
+  t.mock.timers.enable({apis:['setTimeout']})
+  let late
+  navigator.locks.request=(_,f)=>new Promise(r=>{late=()=>r(f())})
+  const pending=x.gain(30)
+  x.ui.frozen=true
+  t.mock.timers.tick(3500);await pending
+  assert.equal(a.load().cash,500)
+  navigator.locks.request=(_,f)=>f()
+  x.ui.frozen=false;x.tick(.01)
+  late();await new Promise(setImmediate)
+  assert.equal(a.load().cash,530)
+})
+
+test('R16-12 放開加水原地淡出，向上滑也不推汽門',()=>{
+  const {host}=controls(),u=new UI(),w=u.el.water
+  u.free=()=>true
+  host.send('pointerdown',3,150,w)
+  w.send('pointerdown',3,150)
+  u.ghost('release',.1)
+  assert.equal(u.el.trail.lastElementChild.style.width,'0px')
+  host.send('pointermove',3,96,w)
+  u.ghost('release',.9)
+  assert.equal(u.el.ghost.style.opacity,'0')
+  assert.ok(u.inp.inj && !u.inp.reg)
+  w.send('pointerup',3)
+  assert.equal(u.inp.inj,false)
+})
+test('R16-13 暫停重來從第一組發車',async()=>{
+  const {g}=await lastLeg()
+  let actions,request
+  g.stay=noop;g.bind=(_,f)=>{actions=f};g.start=(...args)=>{request=args}
+  g.pause();actions.re()
+  assert.deepEqual(request.slice(1),[0,false])
+})
+test('R16-14 調度前指向下一組，第三組完成才顯示白嶺',async()=>{
+  const g=await journey(await page(),false,null,true)
+  for(const [i,seq] of [[1,0],[2,0,1],[0,2,1,2]].entries()){
+    for(const n of seq)g.signalTap(n)
+    g.lead();g.hud(true)
+    assert.equal(g.ui.wk,i===2?'stn':'lamp')
+    assert.ok(g.ui.el.goal.innerHTML.includes(['301 m','280 m','白嶺'][i]))
+    if(i<2){g.sim.q[0]=g.step.s;g.advance()}
+  }
+})
+test('R16-15 每日續玩不會將主線地圖移到最後一關',async()=>{
+  const {timetable}=await import('../src/daily.ts')
+  const m=timetable('2026-12-27',1)[0],tab=await page({ck:{m:m.id,tp:m.intro.slice(2)}})
+  let html
+  const g=tab.make({bind:noop,ui:{screen:h=>{html=h;return {querySelector:()=>null}}}})
+  assert.equal(g.opening().id,m.id)
+  g.map()
+  assert.ok(html.split('</button>').find(s=>s.includes('目前位置'))?.includes('data-i="1"'))
+})
+test('R16-16/19 調度不轉鏡頭，離開後按新尺寸量儀表及推桿',async()=>{
+  const g=await journey(await page(),false,null,true),u=g.ui
+  let moves=0
+  u.onDrag=()=>moves++
+  u.swipe('pointerdown',280,150);u.swipe('pointermove',350,150);u.swipe('pointermove',510,150)
+  u.onDid('look')
+  assert.ok(!moves && !('look' in g.mine))
+  const c=u.el.gauc,old=c.width
+  c.clientWidth=c.clientHeight=0;u.fit()
+  assert.equal(c.width,old)
+  c.clientWidth=165;c.clientHeight=90;u.el.reg.clientHeight=135
+  g.signalTap(1);g.signalTap(0)
+  assert.deepEqual([c.width,c.height,u.LH],[165,90,135])
+  g.hud(true)
+  assert.equal(u.face.width,165)
+})
+test('R16-17 調度中寫入失敗，開車才顯示警告，恢復寫入後可再警告',async()=>{
+  const tab=await page(),put=localStorage.setItem
+  localStorage.setItem=()=>{throw Error('quota')}
+  const g=await journey(tab,false,null,true),u=g.ui
+  u.advance(6)
+  assert.ok(!u.el.cap.matches('.on'))
+  g.signalTap(1);g.signalTap(0);u.advance(.05)
+  assert.equal(u.el.cap.textContent,'進度存不進去')
+  assert.ok(u.el.cap.matches('.on'))
+  u.advance(5)
+  localStorage.setItem=put;await tab.store(g.save)
+  localStorage.setItem=()=>{throw Error('quota')};await tab.store(g.save)
+  assert.ok(u.el.cap.matches('.on'))
+})
+test('R16-18 重領、部分補款和拒寫只顯示實際加錢數字',async()=>{
+  const {x,y}=await sharedRun(),pops=[],coins=[]
+  y.au={coin:n=>coins.push(n)}
+  y.ui.pop=html=>pops.push(html.split('+').at(-1))
+  await x.bonus(40)
+  await y.bonus(30);await y.bonus(25)
+  navigator.locks.request=()=>Promise.reject(Error('busy'))
+  await y.bonus(50)
+  assert.deepEqual(pops,['15'])
+  assert.deepEqual(coins,[2])
+})
+test('R16-21 入口教學維持八張原圖，兩句新教學不超過八字',()=>{
+  const {steps}=JSON.parse(readFileSync(new URL('../tutorial/tutorial.json',import.meta.url),'utf8'))
+  assert.deepEqual(steps.map(s=>s.img),Array.from({length:8},(_,i)=>'0'+(i+1)+'.jpg'))
+  for(const step of steps.slice(-2))assert.ok([...step.d].length<=8)
+})
+
+test('R16-08 從屬性描述讀到的車位也只能寫測試檔',async()=>{
+  const tab=await page(),g=await journey(tab)
+  const api=tab.measurementAPI(g)
+  Object.getOwnPropertyDescriptor(api.g,'sim').value.q[0]+=10
+  g.save.cash=77
+  await tab.store(g.save)
+  assert.equal(tab.load().cash,500)
+  assert.equal(JSON.parse(tab.disk.get(key+'-test')).cash,77)
+})
+test('R16 由第十四輪主備檔和獨立收據移轉，再遇舊分頁覆蓋仍保留進度',async()=>{
+  const a=await page({ck:savedTrip})
+  const disk=new Map([[key,a.disk.get(key)],[key+'-b',a.disk.get(key+'-b')]])
+  const {tripOf}=await import('../src/save.ts')
+  disk.set(key+'-receipts',JSON.stringify({receiptV:1,advances:{[tripOf(savedTrip)]:80}}))
+  const b=await page({},disk)
+  assert.deepEqual(b.save.ck,savedTrip)
+  assert.equal(b.save.advances[tripOf(savedTrip)],80)
+  b.save.set.vol=.4
+  await b.store(b.save)
+  for(const k of [key,key+'-b',key+'-receipts'])disk.set(k,'{}')
+  const saved=b.load()
+  assert.equal(saved.set.vol,.4)
+  assert.equal(saved.advances[tripOf(savedTrip)],80)
+  assert.deepEqual(saved.ck,savedTrip)
+})
+
+test('R16 舊版獲得的星星可合併，餘額和續玩以保護副本為準',async()=>{
+  const tab=await page({ck:savedTrip})
+  tab.disk.set(key,JSON.stringify({stars:{m2:3},cash:9999,ck:null,days:{'2026-12-26':[2,0,0]}}))
+  await tab.store(tab.save)
+  const s=tab.load()
+  assert.deepEqual([s.cash,s.stars.m2,s.days['2026-12-26'][0],s.ck],[500,3,2,savedTrip])
+})
+
+// 真正的首頁按鈕、換關、車鉤觸控、存檔與結算。替代的是三維車模與 GPU。
+async function rescueTrip(tab) {
+  const g = await journey(tab), { w, ui } = g
+  const { Group, Matrix4, Vector3 } = await import('three')
+  const { MISSIONS } = await import('../src/missions.ts')
+  const { upgrade } = await import('../src/save.ts')
+  const old = { v: 2, cash: 719, stars: Object.fromEntries(MISSIONS.slice(0,10).map(m => [m.id,3])), seen: ['reg','snow'], up: { diesel: 1 }, useDiesel: true }
+  Object.assign(g.save, upgrade(old))
+  assert.deepEqual(g.save.stars,old.stars)
+  assert.equal(g.save.cash,719)
+  assert.equal(g.next().id,'r1')
+  await tab.store(g.save)
+  for (const train of [w.train,w.opp]) {
+    train.setup = kinds => {
+      train.cars = kinds.map(k => ({ name:k, len:8, mass:12, m:new Matrix4(), g:new Group() }))
+      train.loco = train.cars[0]
+    }
+    train.place = noop
+  }
+  w.tr.M.rock = w.tr.M.rail = w.tr.M.timber = w.tr.M.stone = w.tr.M.lampion = w.tr.M.lamp = w.tr.M.paint
+  w.tr.chunks = []; w.tr.resetSleepers = noop; w.veg = {clearBank:()=>noop}
+  w.beside = (p,s,x,q) => q.set(x,0,-s)
+  w.at = () => new Vector3()
+  ui.big = noop
+  g.riders = noop
+  const buttons = ui.el.scr.querySelectorAll
+  ui.el.scr.querySelectorAll = sel => {
+    const B = buttons(sel)
+    if (sel === '[data-a]') ui.actions = Object.fromEntries(B.map(b => [b.dataset.a,b]))
+    return B
+  }
+  g.press = key => {
+    const b = ui.actions[key]
+    assert.ok(b,key + ' 按鈕')
+    g.fast = true
+    b.send('pointerdown',9); b.send('pointerup',9)
+    g.fast = false
+  }
+  g.title()
+  assert.match(ui.page,/追車接掛/)
+  g.press('go')
+  return g
+}
+for (const rate of [24,60]) test('失控車廂，首頁→空車→夜車→首頁，按手勢完成與續玩 ' + rate, async t => {
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const tab = await page(), g = await rescueTrip(tab), {ui} = g
+  for (const id of ['r1','r2']) {
+    assert.equal(g.m.id,id)
+    assert.equal(g.st,'drive')
+    let prev = '', age = 0, reset = false, reload = false, horn = false, press = false
+    const E = ui.el
+    for (let i=0; i<rate*280 && g.st==='drive'; i++) {
+      g.tick(1/rate)
+      if (g.finale || g.st!=='drive') continue
+      assert.ok(!g.failWhy, g.failWhy + ' ' + id + ' ' + i/rate)
+      const k = ui.ghostK
+      if (k!==prev) { age=0; prev=k }
+      if (k!=='cord' && horn) { E.cord.send('pointerup',2); horn=false }
+      if (k!=='couple' && press) { E.act.send('pointerup',3); press=false }
+      if (!reload && g.chase.linked) {
+        assert.ok(tab.load().seen.includes('x:couple'))
+        g.save=tab.load()
+        assert.ok(g.save.ck.chase.linked)
+        g.title(); g.press('go')
+        assert.equal(g.m.id,id); assert.ok(g.chase.linked)
+        reload=true
+      }
+      if (++age < rate*.85) continue
+      if (/^(reg|brk)(Up|Down)$/.test(k)) {
+        const b=E[k.slice(0,3)]
+        assert.ok(!b.matches('.hide,.wait,.dead'))
+        b.send('pointerdown',1); b.send('pointerup',1); age=0
+      } else if (k==='cord' && !horn) { E.cord.send('pointerdown',2); horn=true }
+      else if (k==='couple' && !press) {
+        assert.ok(g.chase.touching && E.act.matches('.ready'))
+        E.act.send('pointerdown',3); press=true
+      } else if (press && !reset && g.chase.hold>.32) {
+        ui.letGo(); reset=true; press=false
+        assert.equal(g.chase.hold,0)
+        if(id==='r1') assert.ok(!tab.load().seen.includes('x:couple'))
+      }
+    }
+    assert.equal(g.st,'result')
+    assert.ok(reset && reload && !g.chase.aided)
+    assert.ok(g.chase.left>0 && g.chase.left<=10)
+    assert.ok(tab.load().stars[id] && !tab.load().ck)
+    assert.ok(g.clk >= (id==='r1'?60:120))
+    console.log(id,rate,g.clk.toFixed(1),'s',g.chase.left.toFixed(2),'m',g.starN,'stars')
+    if (id==='r1') g.press('nx')
+    else {
+      assert.ok(g.chase.horn && g.bridgeAlarm)
+      assert.equal(tab.load().paint,'amber')
+      g.press('home')
+      assert.equal(g.st,'title')
+      assert.equal(wasCleared(g),true)
+    }
+  }
+  function wasCleared(g) { return !g.chase && !g.w.tr.broken && !g.w.opp.cars.length && !g.windows.length }
+})
+test('追車太急撞開、太慢溜走、中斷長按與司爐救援不記學會', async () => {
+  const {Chase}=await import('../src/chase.ts')
+  const I={reg:1,brake:0}
+  const c = new Chase(false,500,0,8)
+  c.rear=.01
+  assert.equal(c.step(.05,0,6,I,false,false,0),'hit')
+  c.rear=146
+  assert.equal(c.step(.05,0,0,I,false,false,0),'escaped')
+  const tab=await page(), g=await rescueTrip(tab)
+  g.rescueAt('match')
+  for (let n=0;n<60*65 && !g.chase.linked;n++) g.tick(1/60)
+  assert.ok(g.chase.linked && g.chase.aided)
+  assert.ok(!g.save.seen.includes('x:couple'))
+})
+test('R18-01 倒滑後再試不會沿用上一趟的倒滑距離',async()=>{
+  const {g,tab}=await lastLeg()
+  g.backS=71
+  g.sim.u.fill(-4)
+  g.point(false,1000)
+  assert.equal(tab.load().ck.pos,910)
+  for(const _ of g.lay(g.m,2,true,true)) {}
+  assert.equal(g.backS,0)
+  const {g:legacy}=await lastLeg({...dispatchPoint,pos:1000,rev:1,vel:-4})
+  assert.equal(legacy.sim.v,0)
+  assert.equal(legacy.ui.inp.brake,1)
+})
+test('R18-02 倒車過頭保留安全點，舊死點能煞停再開',async()=>{
+  const {g,tab}=await lastLeg()
+  g.sim.rev=-1;g.sim.u.fill(-5);g.sim.q[0]=979
+  g.point(false,979)
+  assert.equal(tab.load().ck.pos,910)
+  const {g:old}=await lastLeg({...dispatchPoint,pos:979,vel:-5,rev:-1})
+  for(let i=0;i<60;i++)old.tick(1/60)
+  assert.equal(old.failWhy,'')
+  assert.equal(old.sim.rev,1)
+})
+test('R18-07 保護副本或主檔壞一欄，仍能讀取、修復並繼續寫入',async()=>{
+  const tab=await page({cash:1234,stars:{m1:3,s6:2},seen:['x:dispatch'],ck:dispatchPoint})
+  const original=JSON.parse(tab.disk.get(key))
+  tab.disk.set(key+'-progress',JSON.stringify({...original,seen:{}}))
+  tab.disk.set(key,JSON.stringify({...original,ck:{...dispatchPoint,sc:null}}))
+  const s=tab.load()
+  assert.equal(s.cash,1234);assert.equal(s.ck.pos,910)
+  s.cash+=10;assert.ok(await tab.store(s))
+  assert.equal(tab.load().cash,1244)
+  assert.deepEqual(tab.load().seen,['x:dispatch'])
+})
+test('R18-03 無存點的終點結算先完成，延遲補款不會再入帳',async()=>{
+  const tab=await page(),g=await journey(tab)
+  g.checkpoint=null;g.ui.frozen=true
+  await g.gain(30)
+  g.ui.frozen=false;g.fast=true
+  await g.finish()
+  const paid=tab.load().cash
+  assert.ok(paid>500)
+  for (const f of g.pending.splice(0)) await f()
+  assert.equal(tab.load().cash,paid)
+})
+
+test('R18 正式入口跑兩份新場景腳本，跳關後不寫主檔、備份、保護檔',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const tab=await page(),g=await rescueTrip(tab)
+  const keys=[key,key+'-b',key+'-progress']
+  const before=keys.map(k=>tab.disk.get(k))
+  const G=tab.measurementAPI(g)
+  for (const file of ['phone_add','newlevel3_steps']) {
+    const cfg=JSON.parse(readFileSync(new URL('./'+file+'.json', import.meta.url),'utf8'))
+    for(const [action,arg] of cfg.do) {
+      if(action==='js') await Function('window','return '+arg)({__game:G})
+      if(action==='wait' || action==='wander') {
+        const seconds=action==='wait'?arg/1000:arg
+        for(let i=0;i<seconds*60;i++) g.tick(1/60)
+      }
+      if(action==='shot') assert.ok(!g.failWhy,arg)
+      if(action==='shot' && arg==='斷橋前') {
+        assert.ok(g.sim.v>0 && !g.finale && g.hud0.v>0)
+      }
+      if(action==='shot' && arg==='全員平安') {
+        assert.ok(g.finale && g.chase.still>=.55)
+        assert.equal(g.sim.v,0)
+        assert.equal(g.hud0.v,0)
+        assert.equal(g.ui.el.nd2.style.transform,'rotate(-220deg)')
+        assert.ok(g.ui.el.goal.innerHTML.includes(g.chase.left.toFixed(1)+' m'))
+        assert.ok(g.ui.el.goal.innerHTML.includes('0 km/h'))
+      }
+    }
+  }
+  assert.equal(g.st,'result')
+  assert.deepEqual(keys.map(k=>tab.disk.get(k)),before)
+  assert.ok(tab.disk.has(key+'-test'))
+})
+test('R19 最後幾公分仍在移動不累計停穩時間，停滿半秒才成功',async()=>{
+  const {Chase}=await import('../src/chase.ts')
+  const c=new Chase(true,600,0,8.8), input={reg:0,brake:.11}
+  c.linked=c.horn=true
+  c.rear=586
+  // 下坡抵消煞車，讓車以每秒三公分緩慢前進。
+  const slope=-(.2+1.92*.11*.65)/5
+  for(let i=0;i<60;i++) assert.equal(c.step(1/60,c.rear,.03,input,false,false,slope),'')
+  assert.equal(c.still,0)
+  for(let i=0;i<32;i++) assert.equal(c.step(1/60,c.rear,0,input,false,false,0),'')
+  assert.equal(c.step(.02,c.rear,0,input,false,false,0),'safe')
+})
+
+test('R19 小地圖兩個救援目標都和溪橋站錯開',async()=>{
+  const {RouteMap}=await import('../src/map.ts'), {DA}=await import('../src/route.ts')
+  const rm=new RouteMap(noop)
+  globalThis.Path2D=class { lineTo(){} }
+  rm.relief=()=>({})
+  const labels=new Map(), ctx=new Proxy({},{get:()=>noop})
+  rm.tag=(_,t,x,y,f)=>labels.set(t,{x,y,f})
+  for(const next of ['斷橋','救援線']) for(const w of [130,189,250]){
+    labels.clear()
+    rm.base({style:{},getContext:()=>ctx},{p:DA,s:DA.len-710,next,legs:[],leg:0,haz:[]},w)
+    const a=labels.get(next), b=labels.get('溪橋')
+    assert.ok(b.y-a.y>1.4*a.f)
+  }
+})
+
+test('R18 已排班的舊日不變，開通救援班後可由班號恢復',async()=>{
+  const {tableOf,timetable,dailyById,levelOf,addDay}=await import('../src/daily.ts')
+  const s={stars:{r1:3,s3:2},today:{k:'2026-12-28',lv:5}}
+  assert.deepEqual(tableOf(s,s.today.k),timetable(s.today.k,5))
+  const trips=Array.from({length:6},(_,i)=>tableOf(s,addDay(s.today.k,i+1))).flat().filter(m=>m.chase)
+  assert.equal(levelOf(s.stars),6);assert.equal(trips.length,4)
+  for (const m of trips) assert.deepEqual(dailyById(m.id,'rescue'),m)
+})
+test('R18 調度距離、地圖和時鐘同步，關閉暫停不殘留標題',async()=>{
+  const g=await journey(await page(),false,null,true)
+  g.ui.el.big.classList.add('go','dispatch-title')
+  g.ui.screen('<div></div>')
+  assert.ok(!g.ui.el.big.matches('.dispatch-title'))
+  g.signalTap(1);g.signalTap(0)
+  assert.match(g.ui.el.goal.innerHTML,/301 m.*3:05/)
+  assert.equal(g.here().next,'調度二');assert.equal(g.left(),301)
+  g.sim.u.fill(-4);g.sim.acc=1
+  let pred
+  g.ui.stopMeter=(_,p)=>{pred=p}
+  g.hud(false,-8);assert.equal(pred,0)
+})
+
+test('R18 追車已超出剩餘路程能追回的距離，暫停保留上一個安全點',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const g = await rescueTrip(await page()), c = g.chase, safe = g.checkpoint
+  c.rear = c.edge - c.length - 120
+  g.sim.q[0] = c.rear - 100 - g.sim.cars[0].len / 2
+  g.sim.u[0] = 0
+  g.pause()
+  assert.ok(safe)
+  assert.equal(g.checkpoint,safe)
+})
+
+test('R20 接掛後提早煞停，重播後才鬆煞車，暫停不計時也不代打勾',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const tab=await page(), g=await rescueTrip(tab), {ui,chase:c}=g, aids=[]
+  c.linked=true; c.rear=g.front
+  ui.inp.reg=.55; ui.inp.brake=1
+  ui.aid=k=>aids.push(k)
+  const run=n=>{for(let i=0;i<n*30;i++) g.tick(1/30)}
+  run(21)
+  assert.equal(ui.ghostK,'brkDown')
+  g.pause(); ui.frozen=true; run(45); ui.frozen=false; run(5)
+  assert.equal(g.st,'pause')
+  g.resume(); run(18)
+  assert.deepEqual(aids,[])
+  run(2)
+  assert.deepEqual(aids,['brkDown'])
+  assert.ok(g.sim.v>0 && !tab.load().seen.includes('x:brkDown'))
+})
+
+test('R20 全員平安後在出票前離開，首頁續玩保留停車位置且只領一次',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const tab=await page(), g=await rescueTrip(tab), {MISSIONS}=await import('../src/missions.ts')
+  g.fast=true; g.start(MISSIONS.find(m=>m.id==='r2')); g.fast=false
+  const c=g.chase, before=g.save.cash
+  c.horn=c.linked=true
+  c.rear=c.edge-c.length-6
+  g.sim.q[0]=c.rear-g.sim.cars[0].len/2
+  g.ui.inp.brake=.72
+  for(let i=0;i<24;i++) g.tick(1/30)
+  assert.ok(g.finale)
+  g.pause(); g.title(); g.save=tab.load(); g.press('go')
+  assert.ok(Math.abs(g.chase.left-6)<1e-8)
+  assert.equal(g.save.cash,before)
+  for(let i=0;i<120 && g.st==='drive';i++) g.tick(1/30)
+  const s=tab.load()
+  assert.equal(g.st,'result')
+  assert.ok(s.stars.r2 && !s.ck && s.cash>before)
+  assert.equal(s.cash,before+g.ui.el.scr.pay)
+  assert.equal(s.runs,1)
+})
+
+test('R20 追車失敗後重試、暫停重來，音效恢復且不把手煞車加成帶回舊關',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const g=await rescueTrip(await page())
+  let silent=false
+  g.au=new Proxy({suspend:()=>silent=true,resume:()=>silent=false},{get:(o,k)=>o[k]??noop})
+  for(let i=0;i<32*30 && g.st==='drive';i++) g.tick(1/30)
+  assert.equal(g.st,'fail')
+  g.press('re')
+  assert.equal(g.st,'drive')
+  g.pause()
+  g.ui.actions.re.send('pointerdown',9)
+  t.mock.timers.tick(300)
+  g.ui.letGo(); g.ui.frozen=true
+  t.mock.timers.tick(1000)
+  assert.ok(silent && g.st==='pause')
+  g.ui.frozen=false; g.fast=true
+  g.ui.actions.re.send('pointerdown',10)
+  t.mock.timers.tick(610)
+  g.fast=false
+  assert.equal(g.st,'drive')
+  assert.equal(silent,false)
+  assert.equal(g.falls2,0)
+})
+
+test('R20 每日救援班從首頁續玩，蓋在原班次，不跳到主線第一關',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const {timetable,addDay}=await import('../src/daily.ts')
+  const tab=await page(), g=await rescueTrip(tab)
+  let k='2026-12-28'
+  while (!timetable(k,6)[1].chase) k=addDay(k,1)
+  const m=timetable(k,6)[1]
+  g.save.stars.r1=3
+  g.fast=true; g.start(m); g.fast=false
+  g.pause(); g.title(); g.save=tab.load(); g.press('go')
+  assert.equal(g.m.id,m.id)
+  assert.equal(g.m.intro,'d_rescue')
+  const c=g.chase
+  c.linked=true; c.rear=c.edge-c.length-5
+  g.sim.q[0]=c.rear-g.sim.cars[0].len/2; g.ui.inp.brake=1
+  for(let i=0;i<120 && g.st==='drive';i++) g.tick(1/30)
+  const s=tab.load()
+  assert.deepEqual(s.days[k],[0,3,0])
+  assert.ok(!s.ck && !s.stars[m.id] && !s.stars.r2 && !g.vista)
+  g.press('day')
+  assert.equal(g.st,'day')
+})
+
+test('R20 新檔從第一關出發、救援仍鎖住，全破後首頁直接進每日班次',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const {upgrade}=await import('../src/save.ts'), {MISSIONS}=await import('../src/missions.ts')
+  const g=await rescueTrip(await page())
+  g.save=upgrade(null); g.title()
+  assert.equal(g.opening().id,'m1')
+  assert.match(g.ui.page,/出發/)
+  g.press('map')
+  for(const m of MISSIONS.filter(m=>m.chase))
+    assert.ok(g.ui.page.includes('data-a="no" data-i="'+MISSIONS.indexOf(m)+'"'))
+  g.press('no')
+  assert.equal(g.st,'map')
+  g.save.stars=Object.fromEntries(MISSIONS.map(m=>[m.id,3]))
+  g.title(); g.press('day')
+  assert.equal(g.st,'day')
+})
+
+test('R20 斷橋進出五次，場景物件、共用橋面和水材質還原，釋放臨時網格及乘客骨骼貼圖',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  const g=await rescueTrip(await page()), {w}=g
+  const {Track}=await import('../src/track.ts'), {A}=await import('../src/route.ts')
+  const {MISSIONS}=await import('../src/missions.ts')
+  g.title()
+  const tr=w.tr=new Track(w.hf)
+  tr.open=noop; tr.girder(A,650,682)
+  for(const _ of tr.run({p:A,a:640,b:800})) {}
+  w.sc.add(tr.group)
+  const state=()=>{
+    const objects=[]
+    w.sc.traverse(o=>objects.push(o.id))
+    const {geometry,material:m}=tr.stream
+    return [objects,geometry.attributes.position.array.slice(),m.color.getHex(),m.opacity,m.roughness,
+      ...tr.chunks.flatMap(q=>q.o.children.map(o=>o.geometry?.index.array.slice()))]
+  }
+  const base=state()
+  for(let i=0;i<5;i++){
+    g.fast=true; g.start(MISSIONS.find(m=>m.id==='r2')); g.fast=false
+    let meshes=0,textures=0
+    g.rescueScene.root.traverse(o=>{
+      if(o.geometry){ meshes++; o.geometry.addEventListener('dispose',()=>meshes--) }
+    })
+    for(const {p} of g.windows){
+      const sk=p.rig.mesh.skeleton
+      sk.computeBoneTexture(); textures++
+      sk.boneTexture.addEventListener('dispose',()=>textures--)
+    }
+    assert.ok(meshes>0 && textures===3 && tr.broken)
+    assert.equal(tr.stream.material.emissive.getHex(),0)
+    g.title()
+    assert.deepEqual(state(),base)
+    assert.ok(!meshes && !textures && !tr.broken && !w.opp.cars.length && !g.windows.length)
+  }
 })

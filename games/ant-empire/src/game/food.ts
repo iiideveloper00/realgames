@@ -96,7 +96,7 @@ export class Food {
       it.trail = null
       let best = 34
       for (const t of g.trails.list) if (t.linked && !t.rec) {
-        const d = g.trails.nearest(t, it.c).d
+        const d = g.trails.nearest(t, it.c, this.nearNode).d
         if (d < best) { best = d; it.trail = t }
       }
     }

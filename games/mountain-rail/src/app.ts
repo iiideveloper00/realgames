@@ -12,57 +12,64 @@ import { snowAt } from './title.ts'
 import { early } from './jobs.ts'
 import { fit } from './creatures.ts'
 /** 只包裝量測端。讀里程不影響存檔，直接改車位或從 g.start 跳關也會隔離。 */
-export function measuredGame(g: Game) {
-  const views = new WeakMap<object, object>()
-  // 手機腳本需要先寫 seen。讀取不影響一般存檔，第一次變更才隔離整頁。
-  const guarded = (value: unknown): unknown => {
-    if (!value || typeof value !== 'object') return value
-    if (!views.has(value)) views.set(value, new Proxy(value, {
-      get: (o, k) => guarded(Reflect.get(o, k)),
-      set(o, k, v) { sandbox(); return Reflect.set(o, k, v) },
-      deleteProperty(o, k) { sandbox(); return Reflect.deleteProperty(o, k) },
-      defineProperty(o, k, d) { sandbox(); return Reflect.defineProperty(o, k, d) },
-    }))
-    return views.get(value)
+export function measuredGame(g: Game) { return measurementAPI(g).g }
+export function measurementAPI(g: Game) {
+  const views = new WeakMap<object, object>(), originals = new WeakMap<object, object>()
+  // 同一物件從頂層或 g 取得時共用保護。陣列方法沿用代理作為 this，讀取不隔離、寫入才隔離。
+  const guarded = <T>(value: T): T => {
+    if (!value || typeof value !== 'object' || (typeof Node !== 'undefined' && value instanceof Node)) return value
+    const prior = views.get(value)
+    if (prior) return prior as T
+    const view = new Proxy<object>(value, {
+      get(o,k) {
+        const v = Reflect.get(o,k)
+        if (typeof v !== 'function') return guarded(v)
+        if (Array.isArray(o) && Reflect.get(Array.prototype,k) === v) return v
+        if (o === g && k === 'info') return () => g.info()
+        return (...args: unknown[]) => {
+          const read = o === g && ['did','knows','next','opening'].includes(String(k)) ||
+            o === g.ui && (k === 'free' || k === 'stopped' || k === 'aims') ||
+            o === g.w?.gl && k === 'getPixelRatio' ||
+            o === g.sim?.path && k === 'at' ||
+            o === g.sim && ((k === 'S' && !args.length) || k === 'lim') ||
+            o === g.snow && (k === 'next' || k === 'ball' || k === 'drift')
+          if (!read) sandbox()
+          const result = v.apply(o,args.map(a => originals.get(a as object) ?? a))
+          return read ? guarded(result) : result
+        }
+      },
+      getOwnPropertyDescriptor(o,k) {
+        const d = Reflect.getOwnPropertyDescriptor(o,k)
+        if (d?.configurable && 'value' in d) d.value = Reflect.get(view,k)
+        return d
+      },
+      setPrototypeOf(o,p) { sandbox(); return Reflect.setPrototypeOf(o,p) },
+      set(o,k,v) { sandbox(); return Reflect.set(o,k,originals.get(v) ?? v) },
+      deleteProperty(o,k) { sandbox(); return Reflect.deleteProperty(o,k) },
+      defineProperty(o,k,d) { sandbox(); return Reflect.defineProperty(o,k,d) },
+    })
+    views.set(value,view); originals.set(view,value)
+    return view as T
   }
-  // 里程陣列需要隔離，路徑和車輛則要保留物件身分供量測比對。
-  const sim = new Proxy(g.sim, {
-    get: (o, k) => k === 'q' || k === 'u' ? guarded(o[k]) : Reflect.get(o, k),
-    set(o, k, v) { sandbox(); return Reflect.set(o, k, v) },
-    defineProperty(o, k, d) { sandbox(); return Reflect.defineProperty(o, k, d) },
-    deleteProperty(o, k) { sandbox(); return Reflect.deleteProperty(o, k) },
-  })
-  const inputs = guarded(g.ui?.inp)
-  const ui = g.ui && new Proxy(g.ui, {
-    get(o, k) {
-      if (k === 'inp') return inputs
-      const v = Reflect.get(o,k)
-      if (typeof v === 'function') return (...args: unknown[]) => { sandbox(); return v.apply(o,args) }
-      // 原生 DOM 方法會核對接收物件，不能傳入 Proxy。
-      if (k === 'root' || k === 'el') return v
-      return guarded(v)
-    },
-    set(o,k,v) { sandbox(); return Reflect.set(o,k,v) },
-  })
-  return new Proxy(g, {
-    get(target, k) {
-      if (k === 'sim') return sim
-      if (k === 'ui') return ui
-      const v = Reflect.get(target,k)
-      if (typeof v === 'function') return (...args: unknown[]) => { sandbox(); return v.apply(target,args) }
-      if (k === 'snow' || k === 'side' || k === 'w' || k === 'stall' || k === 'ev' || k === 'dw') {
-        if (v) sandbox()
-        return v
-      }
-      return guarded(v)
-    },
-    set(target, k, value) {
+  const { w, ui, au } = g, loadMs = performance.now()
+  return {
+    g: guarded(g), w: guarded(w), ui: guarded(ui), au: guarded(au), MISSIONS: guarded(MISSIONS), STEPS: guarded(STEPS),
+    loadMs, hotMs: loadMs, ready: true, info: () => g.info(),
+    chase: (stage: 'freight' | 'night' | 'match' | 'bridge') => {
       sandbox()
-      return Reflect.set(target, k, value)
+      g.fast = true
+      try {
+        g.start(MISSIONS.find(m => m.id === (stage === 'freight' || stage === 'match' ? 'r1' : 'r2'))!)
+        if (stage === 'match' || stage === 'bridge') g.rescueAt(stage)
+      } finally { g.fast = false }
+      return g.info()
     },
-    defineProperty(target, k, d) { sandbox(); return Reflect.defineProperty(target, k, d) },
-    deleteProperty(target, k) { sandbox(); return Reflect.deleteProperty(target, k) },
-  })
+    go: (i: number, step = 0) => { sandbox(); g.fast = true; g.start(MISSIONS[i], step); g.fast = false },
+    /** 測試：直接開某種每日班次 */
+    job: (id: string, mood = '', step = 0, look = '') => { sandbox(); let k = '2026-01-01'; for (let i = 0; i < 400; i++, k = addDay(k, 1)) { const m = timetable(k, /^(plow|supply|fair)$/.test(id) ? 5 : 3).find(q => q.intro === 'd_' + id && (!mood || q.mood === mood)); if (m) { if (look) m.look = look as typeof m.look; g.fast = true; g.start(m, step); g.fast = false; return m.name + ' ' + m.mood } } return '沒有' },
+    /** 快轉：只跑規則不畫圖 */
+    run: (sec: number, until?: string) => { sandbox(); g.fast = au.skip = true; let t = 0; const f = until ? new Function('g', 'return ' + until) as (x: Game) => boolean : null; while (t < sec) { g.tick(1 / 60); t += 1 / 60; if (f?.(g)) break } g.fast = au.skip = false; w.cut(); for (let i = 0; i < 60; i++) w.env.update(Math.min(.25, t / 60), w.cam.position, w.look); return t },
+  }
 }
 export async function boot(ui: UI, au: Sound, s0: Save, q0: number, ctx: WebGL2RenderingContext | null, panels: Promise<void>, shown: (w: World) => string, oops: () => void) {
 const qs = new URLSearchParams(location.search), /** 量餘裕用：不限格數、不動解析度 */ UNCAP = qs.get('uncap') === '1'
@@ -86,13 +93,6 @@ w.gl.setAnimationLoop((n: number) => { if (lost || document.hidden) return; /* �
   if (!UNCAP && !pace.hit(n, w.beat)) return; const raw = (n - last) / 1000; last = n; if (g.fast || raw <= 0) return; const t0 = performance.now(), dt = Math.min(.05, raw)
   if (!framed && up.matches && g.st === 'drive') g.pause(); hold = g.st === 'pause'; if (hold) { if (w.dirty) w.render(0); return } if (g.mid) return; ui.advance(dt); key('reg', dt); key('brake', dt); g.tick(dt); w.render(dt); if (!document.hidden && !g.busy) w.perf(raw, performance.now() - t0)
 })
-const loadMs = performance.now()
-Object.assign(window, { __game: {
-  g: measuredGame(g), w, ui, au, MISSIONS, STEPS, loadMs, hotMs: loadMs, ready: true, info: () => g.info(), /* 跳關、換班、快轉：從這時起存到測試用的那一格，不碰玩家的存檔 */ go: (i: number, step = 0) => { sandbox(); g.fast = true; g.start(MISSIONS[i], step); g.fast = false },
-  /** 測試：直接開某種每日班次 */
-  job: (id: string, mood = '', step = 0, look = '') => { sandbox(); let k = '2026-01-01'; for (let i = 0; i < 400; i++, k = addDay(k, 1)) { const m = timetable(k, /^(plow|supply|fair)$/.test(id) ? 5 : 3).find(q => q.intro === 'd_' + id && (!mood || q.mood === mood)); if (m) { if (look) m.look = look as typeof m.look; g.fast = true; g.start(m, step); g.fast = false; return m.name + ' ' + m.mood } } return '沒有' },
-  /** 快轉：只跑規則不畫圖 */
-  run: (sec: number, until?: string) => { sandbox(); g.fast = au.skip = true; let t = 0; const f = until ? new Function('g', 'return ' + until) as (x: Game) => boolean : null; while (t < sec) { g.tick(1 / 60); t += 1 / 60; if (f?.(g)) break } g.fast = au.skip = false; w.cut(); for (let i = 0; i < 60; i++) w.env.update(Math.min(.25, t / 60), w.cam.position, w.look); return t },
-} })
+Object.assign(window, { __game: measurementAPI(g) })
 { const a = shown(w); g.onBroken = oops; g.quick = a === 'go'; g.menu(a) } return g
 }

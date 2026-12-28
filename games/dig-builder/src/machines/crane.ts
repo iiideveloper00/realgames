@@ -39,6 +39,20 @@ export class Crane extends Machine {
   setLevel(l: number) { this.level = l; this.rated = [158, 205, 260][l]; }
   resetArm(sw = 0) { this.tag = null; this.q = [sw, 66 * Math.PI / 180, 18]; this.qv = [0, 0, 0]; this.load_ = null; this.tipping = this.tipA = this.tipV = 0; this.fallen = false; this.ratio = 0; this.tension = 0; this.settle(1); this.poseArm(); this.hook.copyFrom(this.tip); this.hook.y -= this.q[2]; this.hv.setAll(0); this.lastTip.copyFrom(this.tip); }
   private poseArm() { this.swing.rotation.y = this.q[0]; this.boom.rotation.x = -this.q[1]; this.tip.copyFrom(this.toWorld([0, -.12, LB], this.boom)); this.tip.y -= .1; }
+  /** 拆除用短臂。共用履帶、駕駛室、捲揚機和臂頭，拉索仍接在真實滑輪。 */
+  wreckPose(angle: number, slew: number) {
+    this.swing.rotation.y = slew;
+    this.boom.rotation.x = -angle;
+    Vector3.TransformCoordinatesFromFloatsToRef(0, -.12, LB, this.boom.computeWorldMatrix(true), this.tip);
+    const a = this.swing.computeWorldMatrix(), b = this.boom.getWorldMatrix();
+    for (let i = 0; i < 2; i++) {
+      const s = i * 2 - 1;
+      Vector3.TransformCoordinatesFromFloatsToRef(s * .45, 4.6, -2.2, a, this.hook);
+      Vector3.TransformCoordinatesFromFloatsToRef(s * .18, .4, LB - .6, b, this.lastTip);
+      this.line(this.pend[i], this.hook, this.lastTip);
+    }
+    return this.tip;
+  }
   get radius() { return Math.hypot(this.hook.x - this.x, this.hook.z - this.z); }
   attach(g: Girder) { this.load_ = g; if (!g.body) { g.body = new PhysicsBody(g.mesh, PhysicsMotionType.DYNAMIC, false, this.ctx.scene); const s = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), g.d ? new Vector3(...g.d) : new Vector3(.5, GIR.h, GIR.len), this.ctx.scene); s.material = { friction: .8, restitution: .02 }; g.body.shape = s; const q = g.d, k = g.mass / 7; g.body.setMassProperties({ mass: g.mass, inertia: q ? new Vector3(k * (q[1] ** 2 + q[2] ** 2), k * (q[0] ** 2 + q[2] ** 2), k * (q[0] ** 2 + q[1] ** 2)) : new Vector3(g.mass * 26, g.mass * 26, g.mass * .4) }); g.body.setAngularDamping(.5); g.body.setLinearDamping(.04); } this.latchT = 0; this.ctx.sfx('clank', 1, .7); this.onLatch?.(g); }
   release() { const g = this.load_; this.load_ = null; return g; }

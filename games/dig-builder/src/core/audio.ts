@@ -68,6 +68,12 @@ export class Sound {
       case 'whistle': c.whistle(.05 * v); break;
       case 'cheer': c.whistle(.05 * v); c.clip(c.cb, .62 * v, c.fx, .1); break;
       case 'scrape': c.burst('bandpass', 900 * p, 1.1, .34 * v, .28, .03, 520 * p); c.burst('lowpass', 260 * p, .8, .5 * v, .22, .02, 120, c.brown); if (Math.random() < .3) c.metal(300 * p, .10 * v, .22); break;
+      case 'masonry':
+        c.burst('lowpass', 245*p, .85, 1.65*v, .56, .004, 45, c.brown);
+        c.tone(106*p, .41, .34*v, 'sine', 450, 43);
+        c.burst('bandpass', 1300, .6, .44*v, .17, .002, 350);
+        for (let i=0;i<3;i++) c.burst('bandpass', 580+i*270, .8, .24*v, .23, .008, 190, c.noise, .085+i*.076);
+        break;
       case 'heavy': c.burst('lowpass', 120 * p, .9, 1.7 * v, .42, .006, 40, c.brown); c.tone(74 * p, .38, .34 * v, 'sine', 400, 36 * p); break;
       case 'pour': c.burst('bandpass', 700, .6, .4 * v, .9, .12, 300); c.burst('lowpass', 200, .7, .6 * v, .8, .1, 90, c.brown); break; case 'dump': c.burst('bandpass', 620, .5, .55 * v, 2.3, .4, 240); c.burst('lowpass', 170, .7, .95 * v, 2.2, .3, 70, c.brown); break; case 'pile': c.metal(118 * p, 1.1 * v, .9); c.metal(263 * p, .5 * v, .5); c.metal(590 * p, .22 * v, .25); c.burst('lowpass', 190, .8, 1.5 * v, .32, .002, 42, c.brown); c.burst('bandpass', 2100, .7, .3 * v, .08, .001, 900); break; case 'thud': c.burst('lowpass', 150, .8, .9 * v, .35, .004, 55, c.brown); break;
       case 'clank': c.metal(175 * p, .8 * v, .7); c.burst('lowpass', 300, .8, .5 * v, .15, .002, 90, c.brown); break; case 'bolt': for (let i = 0; i < 5; i++) c.metal(640 + Math.random() * 60, .3 * v, .14, i * .075); c.metal(150, .7 * v, 1.0, .42); break; case 'creak': c.tone(150 * p, .7, .10 * v, 'sawtooth', 900, 96 * p); c.tone(212 * p, .5, .05 * v, 'sawtooth', 1200, 160 * p); break;

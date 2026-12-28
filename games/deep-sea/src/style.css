@@ -254,6 +254,17 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
   .mini{right:calc(var(--rr) + 8px)}
   .armb{right:min(calc(var(--rr) + 164px),calc(100% - var(--l) - 198px));bottom:calc(var(--bb) + 88px)}
   .ps .go{height:56px}.ps .qm{width:56px;height:56px}
+  .hint[data-k=lamp] .hd{transform:rotate(-90deg)}
+}
+@media(max-width:433px){
+  .stick{top:calc(100% - var(--bb) - 44px)}
+  .hint[data-k=lamp] .hd{transform:rotate(90deg)}
+  .scan,.armon .armb{right:var(--rr);bottom:calc(var(--bb) + 18px);width:56px;height:56px}
+  .sonar,.armon .scan{right:calc(var(--rr) + 62px);width:56px;height:56px}
+  .filmb{right:calc(var(--rr) + 124px)}
+  .lampb{right:calc(var(--rr) + 62px);bottom:calc(var(--bb) + 82px)}
+  .armb{right:var(--rr);bottom:calc(var(--bb) + 82px);width:56px;height:56px}
+  .drop{left:calc(50% + (var(--l) - var(--rr)) / 2 + 11px)}
 }
 
 .det .seaDepth{display:none;font-size:13px;color:var(--dim);margin-top:4px}.sea.grid+.det .seaDepth{display:block}
@@ -261,4 +272,38 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .hud.cipher :is(.stick,.lever,.scan,.zone){display:none}
 .hud.cipher .obj{top:calc(var(--tt) + 68px)}
 .pin.here>img{outline:3px solid var(--c);outline-offset:-4px}
+
+/* 繫泊打撈：左右閥門按船身順序排列，手勢跟著按鈕一起移動。 */
+.hud.salvaging :is(.act,.zone,.stick,.lever,.tr .ib:first-child,.obj,.bars,.lim,.hint,.rad){display:none}
+.salvage{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;gap:clamp(14px,5vw,60px);padding:var(--tt) var(--rr) calc(var(--bb) + 6px) var(--l)}
+.salvage button{pointer-events:auto;position:relative;display:grid;place-items:center;width:clamp(60px,17vh,78px);aspect-ratio:1;border:2px solid #90c8cd;border-radius:50%;background:#062634df;box-shadow:0 3px 14px #03131b99}
+.salvage button>*{pointer-events:none}
+.salvage button>svg:first-of-type{width:50%;height:50%;position:relative}
+.salvage .valve i{position:absolute;inset:4px;border-radius:50%;background:linear-gradient(to top,#25899e var(--gas),transparent var(--gas)),linear-gradient(to top,transparent 52%,#68eabe73 52% 82%,transparent 82%)}
+.salvage .valve i:after{content:"";position:absolute;right:0;top:18%;height:30%;width:4px;border-radius:4px;background:#7fffc7}
+.salvage button:is(.clasp,.lit){color:#fff;border-color:var(--a);box-shadow:0 0 12px #ffa63599,0 0 0 4px #ffc24749}
+.salvage button.down{background:#116277;box-shadow:0 0 18px #50eadf}
+.salvage button.red{border-color:var(--r);background:#8a341d}
+.salvage button.shut,.salvage .clasp:disabled{opacity:.48}
+.salvage .hd{display:none;position:absolute;width:36px;height:43px;left:calc(78% - 15px);top:calc(50% - 6px);fill:white;stroke:#08222c;stroke-width:2;transform-origin:42% 10%;filter:drop-shadow(0 2px 4px #00151f)}
+.salvage :is(.teach,.clasp:enabled) .hd{display:block;animation:valveHold 1.8s infinite}
+.salvage .clasp .hd{animation-duration:1s}
+.salvage .vent .hd{animation:valveUp .85s infinite}
+@keyframes valveHold{0%,100%{transform:translate(8px,9px);opacity:.45}18%,82%{transform:scale(.88);opacity:1}}
+@keyframes valveUp{to{transform:translate(10px,-23px);opacity:.18}}
+.salvage>b,.salvage .trim{position:absolute;top:var(--tt);font-size:16px;line-height:26px;color:#eaffff;text-shadow:0 1px 4px #00111c}
+.salvage>b{padding:1px 12px;border-radius:18px;background:#072632c9}
+.salvage>b.warn{background:#962d16}
+.salvage .trim{top:calc(var(--tt) + 37px);width:64px;height:3px;background:var(--c);box-shadow:0 0 4px #031722}
+.salvage .trim:before{content:"";position:absolute;left:28px;top:-2px;width:8px;height:8px;border-radius:50%;background:white}
+.salvage .rescue{position:absolute;left:var(--l);bottom:var(--bb);width:56px;font-size:15px}
+.hoistMark{position:absolute;top:0;left:0;filter:drop-shadow(0 2px 3px #00141d)}
+.hoistMark:before{content:"";position:absolute;width:16px;height:16px;left:-10px;top:-26px;border:solid var(--a);border-width:0 4px 4px 0;transform:rotate(45deg);animation:hoistPoint 1s infinite}
+@keyframes hoistPoint{50%{transform:translateY(-8px) rotate(45deg)}}
+@media(max-width:600px){
+ .salvage{gap:14px}
+ .salvage .valve{width:60px}
+ .salvage>b,.salvage .trim{margin-right:52px}
+}
+
 .pin.here::before{content:"▼";inset:-10px auto auto 50%;transform:translateX(-50%);color:#fff;font-size:18px;text-shadow:0 1px 4px #04141c}

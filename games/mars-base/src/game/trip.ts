@@ -30,7 +30,20 @@ export class Trip {
   /** 背景抓地形、解壓縮；可以重複叫 */
   load() { return this.p ??= (async () => { const w = this.g.w; await w.load2(true); for (let i = 0; i < 660 && !w.terrain.ready2; i++) await wait(30); if (!w.terrain.ready2) { w.terrain.drop2(); throw Error('峽谷貼圖沒到') } this.ok = true })().catch(e => { this.p = null; throw e }) }
   /** 一定要有那片地才能往下走：抓不到就停在一顆「重試」，不會黑著一直等 */
-  async sure(dead = () => false) { for (;;) try { return await this.load() } catch { if (await this.free(dead, true)) return; const again = await this.g.hud.retry(); if (dead()) return; if (!again) return this.g.toTitle(); this.g.hud.flash(1, .2) } }
+  async sure(dead = () => false) {
+    while (!dead()) {
+      try { return await this.load() } catch {
+        while (!await this.free(dead,true)) {
+          const again = await this.g.hud.retry()
+          if (dead()) return
+          if (again) break
+          // 回首頁也可能存不進去。若取消離開，要重新提供載入按鈕。
+          this.g.toTitle()
+        }
+        if (!dead()) this.g.hud.flash(1,.2)
+      }
+    }
+  }
   /** 等玩家回來：暫停中、切到背景都先停著（sheet：連其他面板也等它關掉）。中途重來或回首頁就回傳 true */
   async free(dead: () => boolean, sheet = false) { while (!dead() && (this.g.paused || this.g.shell || document.hidden || (sheet && this.g.hud.veil))) await wait(80); return dead() }
   /** 人多起來以後，主角的影子改用粗略替身 */
@@ -80,7 +93,7 @@ export class Trip {
   async go(place: () => void, then: () => void) {
     if (this.busy) return; const g = this.g, id = ++this.turn, dead = () => id !== this.turn; this.busy = true; g.frozen = true; g.hud.flash(1, .35)
     try {
-      await wait(380); if (!this.ok) await this.sure(dead); if (await this.free(dead)) return; place(); await breathe(); if (dead()) return; g.w.atmo.update(0); g.w.atmo.flushEnv(); const t0 = performance.now(); let n = 0; while (!dead() && performance.now() - t0 < 1500 && n < 6) { await wait(40); n = g.w.terrain.calm ? n + 1 : 0 } if (await this.free(dead)) return
+      await wait(380); if (!this.ok) await this.sure(dead); if (await this.free(dead) || !this.ok) return; place(); await breathe(); if (dead()) return; g.w.atmo.update(0); g.w.atmo.flushEnv(); const t0 = performance.now(); let n = 0; while (!dead() && performance.now() - t0 < 1500 && n < 6) { await wait(40); n = g.w.terrain.calm ? n + 1 : 0 } if (await this.free(dead)) return
     } finally { if (!dead()) { this.busy = false; g.frozen = false; g.gov.rest(); g.hud.flash(0, .7) } }
     then()
   }
@@ -88,7 +101,11 @@ export class Trip {
   haul(cb: () => void) { const o = this.old!; this.lifted = cb; this.lift = 0; this.from.copyFrom(o.pos); o.follow = false; o.held = true; this.van!.work = 7 }
   /** 營帳外、看得到天的位置 */
   porch(r = 3.4, f = .4) { const p = this.van!.porch(r, f); p.y = this.g.w.terrain.height(p.x, p.z); return p }
+  // 拖車停妥後只需讓 Havok 接收最後一次碰撞盒更新。
+  private boxTime = 0
+  get movingBoxes() { return this.boxTime > 0 }
   update(dt: number, live: boolean) {
+    this.boxTime -= dt
     this.book.update(!this.on && !this.g.cave.on); if (this.cold.length && ++this.ct % 5 === 0) this.cold = this.cold.filter(m => !m.isDisposed() && !m.isReady(true))
     if (!this.on && !this.g.cave.on) { for (const m of this.folk) if (m.here) m.think(dt, this.g.hero.pos, () => this.g.job(m)); if (this.pad?.root.isEnabled()) this.pad.update(this.g.t, Math.max(this.g.w.atmo.k[3], this.g.w.atmo.k[0])) }
     const v = this.van, o = this.old; if (!v || !o) return; const g = this.g, A = g.w.atmo, night = Math.max(A.k[3], A.k[0] * .7), h = g.hero.pos
@@ -96,7 +113,7 @@ export class Trip {
     if (v.on) {
       if (v.camp && v.hooked && g.mode === 'drive' && Math.abs(g.rover.speed) > 1.5) { v.camp = g.S.trip.camp = 0; if (this.on) g.mate.show(false) } v.update(dt, g.rover, night)
       // 停著的時候拖車才有碰撞；開車時關掉，不會跟自己的車打架
-      const solid = !g.rover.driven && Math.abs(g.rover.speed) < .4; [v.a, v.b].forEach((t, i) => { const b = this.box[i]; if (solid && (!b.on || !b.n.position.equals(t.root.position) || !b.n.rotationQuaternion!.equals(t.root.rotationQuaternion!))) { b.n.position.copyFrom(t.root.position); b.n.rotationQuaternion!.copyFrom(t.root.rotationQuaternion!) } if (solid !== b.on) { b.on = solid; b.b.shape!.filterMembershipMask = solid ? 1 : 0 } })
+      const solid = !g.rover.driven && Math.abs(g.rover.speed) < .4; for (let i = 0; i < 2; i++) { const t = i ? v.b : v.a, b = this.box[i]; if (solid && (!b.on || !b.n.position.equals(t.root.position) || !b.n.rotationQuaternion!.equals(t.root.rotationQuaternion!))) { this.boxTime = .1; b.n.position.copyFrom(t.root.position); b.n.rotationQuaternion!.copyFrom(t.root.rotationQuaternion!) } if (solid !== b.on) { this.boxTime = .1; b.on = solid; b.b.shape!.filterMembershipMask = solid ? 1 : 0 } }
     } else for (const b of this.box) if (b.on) { b.on = false; b.b.shape!.filterMembershipMask = 0 }
     if (this.lift >= 0) {
       this.lift += dt / 2.6; const k = this.lift, e = v.bed.absolutePosition, bk = v.b, s = Math.sin(bk.yaw), c = Math.cos(bk.yaw), rx = bk.x - s * 3.6, rz = bk.z - c * 3.6, y = g.w.terrain.surface(rx, rz), a = smo(k / .42), b = smo((k - .42) / .58); o.root.parent = null

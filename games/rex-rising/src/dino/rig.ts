@@ -52,7 +52,10 @@ export class Rig {
   x = 0; z = 0; y = 0; yaw = 0; speed = 0; private lastYaw = 0; turn = 0; vx = 0; vz = 0; private px = 0; private pz = 0
   phase = Math.random(); amp = 0; /** 現在一秒走幾個完整步伐 */ freq = 0; private turnS = 0
   pose: Pose = { strike: 0, jaw: 0, roar: 0, crouch: 0, lower: 0, tailSwing: 0, tailLift: 0, pitch: 0, fall: 0, air: 0, shake: 0, eat: 0, spin: 0, sweep: 0 }
-  lookYaw = 0; lookPitch = 0; private ly = 0; private lp = 0
+  braceRoll = 0; lookYaw = 0; lookPitch = 0; private ly = 0; private lp = 0
+  /** 角力共用接觸點。dx、dy、dz 是頭骨俯轉後，前緣相對頭關節的模型座標。 */
+  contact?: { x: number; y: number; z: number; pitch: number; dx: number; dy: number; dz: number; weight: number; foot: number }
+  onDig?: (x: number, z: number) => void
   dip = new Spring(120, 13); private tail: Spring[]; roll = new Spring(60, 9); private gy = 0; private footPitch = 0; private footRoll = 0; private slopeP = 0; private slopeR = 0; private t = Math.random() * 99
   private blink = 2 + Math.random() * 3; private eyeT = 0; private eyeY = 0; fresh = true
   onStep?: (x: number, y: number, z: number, side: number, force: number) => void
@@ -91,7 +94,11 @@ export class Rig {
     // ---- 腳
     let gsum = 0, gF = 0, gB = 0, nF = 0, nB = 0, gL = 0, gR = 0
     for (const l of this.legs) {
-      /* 兩足走起來腳印幾乎在同一條線上：往身體中線收 */ const home = this.toWorld(two ? v2.set(l.rest.x * lerp(1, lerp(0.30, 0.16, run), this.amp), l.rest.y, l.rest.z) : l.rest, v1); home.y = this.ground(home.x, home.z)
+      /* 兩足走起來腳印幾乎在同一條線上：往身體中線收 */ const home = this.toWorld(two ? v2.set(l.rest.x * lerp(1, lerp(0.30, 0.16, run), this.amp), l.rest.y, l.rest.z) : l.rest, v1)
+      if (this.contact && l.dir === 1 && Math.sign(l.H.x) === this.contact.foot) {
+        home.x -= sy * hipW * 0.14; home.z -= cy * hipW * 0.14
+      }
+      home.y = this.ground(home.x, home.z)
       if (this.fresh) { l.plantedYaw = NaN; l.plant.copy(home); l.cur.copy(home); l.down = true; l.swing = 0 }
       const ph = (this.phase + l.off) % 1, want = moving && ph >= duty, sT = freq > 0 ? (1 - duty) / freq : 0.3
       const drift = Math.hypot(l.cur.x - home.x, l.cur.z - home.z)
@@ -105,14 +112,20 @@ export class Rig {
         l.swT = want ? l.swT : 0
       }
       // 畫面外也會抬腳、落地，不能等到解骨架才作廢上一步的方向。
-      if (two && (!l.down || p.air || p.fall)) l.plantedYaw = NaN
+      if ((two || this.contact) && (!l.down || p.air || p.fall)) l.plantedYaw = NaN
       if (!l.down) {
+        if (this.contact?.weight && l.dir === 1 && !l.swing) this.onDig?.(l.cur.x, l.cur.z)
         const dur = moving ? clamp(sT, 0.08, 1.1) : 0.34 * Math.sqrt(hipW / 1.2) + 0.08
         l.swing += dt / dur
         const s = clamp(l.swing), rem = (1 - s) * dur, lead = moving ? rem + duty / Math.max(freq, 0.01) * 0.5 : 0, cap = hipW * 0.95
         let lx = this.vx * lead, lz = this.vz * lead; const ll = Math.hypot(lx, lz); if (ll > cap + this.speed * rem) { const k = (cap + this.speed * rem) / ll; lx *= k; lz *= k }
         const tx = home.x + lx, tz = home.z + lz, e = s * s * (3 - 2 * s), ty = this.ground(tx, tz)
         l.cur.set(lerp(l.from.x, tx, e), lerp(l.from.y, ty, e), lerp(l.from.z, tz, e))
+        // 支撐時不挪腳。爪離地才向後刨，再收回下一個落點。
+        if (this.contact && l.dir === 1) {
+          const dig = hipW * 0.14 * Math.sin(Math.PI * Math.min(1, s * 2)) * this.contact.weight
+          l.cur.x -= sy * dig; l.cur.z -= cy * dig; l.cur.y += dig * 0.32
+        }
         /* 抬腳要看得出來；擺過支撐腳時往外讓一點，兩腿不會穿過去 */ const up = Math.sin(Math.PI * Math.pow(s, two ? 0.72 : 0.85)); l.cur.y += up * hipW * (two ? lerp(lerp(0.17, 0.12, big), lerp(0.33, 0.24, big), run) : lerp(0.07, 0.168, run)) * (moving ? 1 : 0.5); if (two && moving) { const o = Math.sin(Math.PI * s) * Math.sign(l.H.x) * hipW * 0.055; l.cur.x += o * cy; l.cur.z -= o * sy }
         if (s >= 1) { l.down = true; l.plant.copy(l.cur); l.plant.y = ty; l.swT = moving && want ? 1 : 0; const f = lerp(0.35, 1, clamp(this.speed / (hipW * 2.2))); this.dip.v -= f * 0.9 * (c.quad ? 0.5 : 1); this.roll.v += (l.H.x > 0 ? 1 : -1) * f * (two ? 0.6 : 0.35); if (!this.fresh) this.onStep?.(l.cur.x, ty, l.cur.z, l.H.x > 0 ? 1 : -1, f) }
       }
@@ -139,7 +152,7 @@ export class Rig {
     ro.position.set(0, H + bob + dip * H * 0.055 - crouch * H - p.fall * H * 0.62 - Math.abs(Math.sin(p.spin / 2)) * H * 0.36, 0)
     // 側倒：繞身體長軸
     const lean = clamp(-this.turn * this.speed / 9.81 * 0.55, -0.22, 0.22) + (two ? clamp(-this.turn * 0.022, -0.09, 0.09) : 0)
-    e1.set(this.slopeP + p.pitch, 0, this.slopeR + lean + this.roll.step(0, dt) * 0.05 + p.fall * 1.38 + p.spin, 'YXZ'); ro.quaternion.setFromEuler(e1)
+    e1.set(this.slopeP + p.pitch, 0, this.slopeR + lean + this.braceRoll + this.roll.step(0, dt) * 0.05 + p.fall * 1.38 + p.spin, 'YXZ'); ro.quaternion.setFromEuler(e1)
     // 骨盆：往支撐側傾、隨腿扭轉
     const sw = Math.sin(w), cw = Math.cos(w), sway = (c.sway ?? 1) * A
     /* 重心移到撐地的那隻腳上，另一邊的胯往下沉、往前送 */ const mid = Math.cos(w - duty * Math.PI); ro.position.x = two ? mid * 0.026 * H * sway * (1 - run * 0.55) : -Math.sin(w + 0.35) * 0.045 * H * 0.35 * sway * (1 - run * 0.5)
@@ -157,6 +170,10 @@ export class Rig {
     const n0 = st * 0.34 - ro_ * 0.10 + lo * 0.32 + et * 0.42, n1 = st * 0.10 - ro_ * 0.14 + lo * 0.20 + et * 0.30, n2 = st * -0.12 - ro_ * 0.02 + lo * 0.10 + et * 0.16
     for (let i = 0; i < nn; i++) this.mul(c.neck[i], (i === 0 ? n0 : i === 1 ? n1 : n2) + (nod + this.lp * 0.55) / nn - slope * 0.18 + (i === 0 ? peck : i === nn - 1 ? -peck * 0.62 : -peck * 0.12), ly * 0.62 / nn - py * 0.2 + p.sweep * 0.80 / nn, sh - p.sweep * 0.10)
     this.mul(c.head, -st * 0.30 + ro_ * 0.02 + lo * 0.28 + et * 0.12 - nod * 1.2 - peck * 0.26 + this.lp * 0.35 - slope * 0.3 + Math.sin(this.t * 0.7) * 0.012, ly * 0.28 + Math.sin(this.t * 0.43) * 0.03 * (1 - A), sh * 1.6 + tl * 0.12 - p.sweep * 0.34)
+    if (this.contact) {
+      this.braceNeck(this.contact)
+      if (!this.contact.weight) { this.contact = undefined; this.onDig = undefined }
+    }
     // 顎：雕塑時張開 jawR，閉合＝轉回去；呼吸時微張
     if (c.jaw && B[c.jaw]) this.mul(c.jaw, -this.jawR * (1 - clamp(p.jaw + Math.max(0, breath) * 0.035 * (0.4 + run), 0, 1.75)), 0, 0)
     // 尾：逐節彈簧滯後，走路時反向擺動、轉彎時甩出
@@ -180,6 +197,30 @@ export class Rig {
       if (!c.quad && B['hum.L']) { const a = 0.10 * A * Math.sin(w * 2) + breath * 0.03 + ro_ * -0.25; this.mul('hum.L', a, 0, 0.05); this.mul('hum.R', a, 0, -0.05); this.mul('fore.L', -0.15 - run * 0.3 * A + a, 0, 0); this.mul('fore.R', -0.15 - run * 0.3 * A - a, 0, 0) }
     }
     this.fresh = false
+  }
+  private braceNeck(hit: NonNullable<Rig['contact']>) {
+    const { bones: b, rest } = this.d, base = b.neck1, mid = b.neck2, head = b.head, w = hit.weight
+    // 先在胸骨空間解兩段頸骨，坡度、呼吸和重心偏移都已經包含在內。
+    const chest = base.parent!
+    chest.updateWorldMatrix(true, false)
+    const axis = sD.set(hit.x - (Math.cos(this.yaw) * hit.dx + Math.sin(this.yaw) * hit.dz) * this.S, hit.y - hit.dy * this.S,
+      hit.z - (Math.cos(this.yaw) * hit.dz - Math.sin(this.yaw) * hit.dx) * this.S).applyMatrix4(INV.copy(chest.matrixWorld).invert()).sub(base.position)
+    const a = v1.subVectors(rest.neck2, rest.neck1), b2 = v2.subVectors(rest.head, rest.neck2)
+    const l = a.length(), r = b2.length(), d = axis.length()
+    const bend = Math.acos(clamp((d*d - l*l - r*r) / (2*l*r), -1, 1))
+    const angle = Math.atan2(b2.y, b2.z) - Math.atan2(a.y, a.z) - bend
+    q1.setFromAxisAngle(X, angle)
+    const reach = b2.applyQuaternion(q1).add(a)
+    // 超出頸部行程時將差額分散在各節，不能為了對頭而拖動已落地的腳。
+    const k = 1 + w * (d / reach.length() - 1)
+    base.quaternion.slerp(q2.setFromUnitVectors(reach.normalize(), axis.normalize()), w)
+    mid.quaternion.slerp(q1, w)
+    if (b.neck3) b.neck3.quaternion.slerp(q3.identity(), w)
+    for (let o = head; o !== base; o = o.parent as THREE.Bone)
+      o.position.subVectors(rest[o.name], rest[o.parent!.name]).multiplyScalar(k)
+    head.parent!.getWorldQuaternion(q2).invert()
+    q1.setFromEuler(e1.set(hit.pitch, this.yaw, 0, 'YXZ'))
+    head.quaternion.slerp(q2.multiply(q1), w)
   }
   private bend(b: string, a: THREE.Vector3, c: THREE.Vector3, bind: THREE.Quaternion, parent: THREE.Quaternion, side: THREE.Vector3, o: THREE.Quaternion) { basis(sB.copy(c).sub(a), side, o).multiply(bind); this.d.bones[b].quaternion.copy(parent).invert().multiply(o); return o }
   private solve(l: Leg, inv: THREE.Matrix4, duty: number, moving: boolean, run: number) {
@@ -214,7 +255,7 @@ export class Rig {
     const roll = clamp(l.toeP, -l.lift / (l.span * 0.85), l.lift / l.span)
     q1.setFromEuler(e1.set(this.footPitch + roll, 0, this.footRoll, 'ZXY'))
     // 支撐腳保留落地時的世界朝向，身體轉彎不能把爪尖拖著轉。
-    if (!this.c.quad && l.down && !p.air && !p.fall) {
+    if ((!this.c.quad || this.contact) && l.down && !p.air && !p.fall) {
       if (!Number.isFinite(l.plantedYaw)) {
         l.plantedYaw = this.yaw; l.plantedFoot.copy(q1)
       } else q1.setFromAxisAngle(UP, l.plantedYaw - this.yaw).multiply(l.plantedFoot)

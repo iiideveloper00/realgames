@@ -106,9 +106,9 @@ export const STEPS: Step[] = [
   { id: 'rise', m: 6, i: 'rope', t: '回到地面', sleep: false, at: g => g.cave.on ? g.cave.spot(214, 2.4) : null, enter: g => { g.ropeDown(); g.hud.say(R, '我在上面！抓緊！') }, done: g => !g.cave.on && g.mode === 'walk' && !g.frozen,
     exit: g => { g.snd.big(); g.hud.award(['build', 'star'], '') } },
   ...FAR,
-  { id: 'free', m: 10, i: 'build', t: '讓基地長大', s: g => { const n = nextProj(g.S.proj), t = g.S.days[g.today().key], S = g.S.sim; return (S.planted && S.grow >= .98 ? ic('leaf', '', 'y') : '') + (n ? ic(n.icon) + ic('sci', `${g.S.sp}/${n.sp}`, g.S.sp >= n.sp ? 'y' : '') : ic('check', '', 'y')) + (t ? '' : ic(TYPES[g.today().type].i, '', 'n')) }, done: () => false,
+  { id: 'free', m: 10, i: 'build', mi: g => g.canSignal ? 'dish' : 'build', t: '讓基地長大', s: g => { const n = nextProj(g.S.proj), t = g.S.days[g.today().key], S = g.S.sim; return (S.planted && S.grow >= .98 ? ic('leaf', '', 'y') : '') + (n ? ic(n.icon) + ic('sci', `${g.S.sp}/${n.sp}`, g.S.sp >= n.sp ? 'y' : '') : ic('check', '', 'y')) + (t ? '' : ic(TYPES[g.today().type].i, '', 'n')) }, done: () => false,
     // 有事可做才指路：沒接線的、熟了的菜、買得起的下一樣；都沒有就自己逛
-    at: g => { const v = g.loose(), S = g.S.sim, n = nextProj(g.S.proj); return v ? v.port() : S.planted && S.grow >= .98 ? g.view('greenhouse')?.world(0, 0, -.6) ?? null : ((n && g.S.sp >= n.sp) || !g.S.flags.surveyDone) && !g.trip.on && !g.cave.on ? on(g, 0, -6.7) : null } },
+    at: g => { const v = g.loose(), S = g.S.sim, n = nextProj(g.S.proj); return v ? v.port() : g.canSignal ? on(g, 0, -6.7) : S.planted && S.grow >= .98 ? g.view('greenhouse')?.world(0, 0, -.6) ?? null : ((n && g.S.sp >= n.sp) || !g.S.flags.signalDone) && !g.trip.on && !g.cave.on ? on(g, 0, -6.7) : null } },
 ]
 const heard = new Set<string>()
 /** 走近還沒看過的岩石時，在上面放一個掃描標記 */

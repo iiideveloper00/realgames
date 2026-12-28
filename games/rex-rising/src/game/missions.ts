@@ -8,14 +8,15 @@ import * as B from './brains'
 import { save, putSave, loadSave, meet, formOf, win, visitor, LOOT } from './save'
 import { PLAIN } from '../world/south'
 import { buzz } from '../core/haptic'
+import { playCrown } from './crown'
 import { TREK, TREK_NAMES } from './trek'
 export { save, putSave, loadSave }
 const [NX, NZ] = LM.nest, [EX, EZ] = LM.eggs, [MX, MZ] = LM.mother, [DX, DZ] = LM.meadow, [AX, AZ] = LM.arena, [KX, KZ] = LM.ankyFlat
-export const CP_NAMES = ['破殼', '偷蛋', '回到媽媽身邊', '追逐', '第一次狩獵', '回到出生地', '繞過三支角', '尾錘', '爭奪領地', '霸主', ...TREK_NAMES]
+export const CP_NAMES = ['破殼', '偷蛋', '回到媽媽身邊', '追逐', '第一次狩獵', '回到出生地', '繞過三支角', '尾錘', '爭奪領地', '霸主', ...TREK_NAMES, '爭食', '王者之爭']
 /** 選單上放短名字，一眼找得到 */
 export const CP_SHORT: Record<number, string> = { 2: '找媽媽', 4: '初獵', 5: '回家', 6: '三角龍', 7: '甲龍', 8: '爭地盤', 13: '巨龍' }
 /** 只用暴龍的回聲不等其他物種下載 */
-export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : cp === 15 ? ['rex_adult', 'rex_juv'] : DINOS
+export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : cp === 15 || cp === 16 ? ['rex_adult', 'rex_juv'] : cp === 17 ? ['rex_adult', 'rex_baby', 'trike'] : DINOS
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3()
 export class Missions {
   cp = 0; elapsed = 0; /** 這趟是從破殼一路玩下來的，才拿來比最佳時間 */ ranked = false; /** 每日狩獵進行中時，重來交給它 */ redo: (() => void) | null = null; onFail?: () => void; private token = 0
@@ -43,7 +44,7 @@ export class Missions {
   /** 標題畫面：媽媽守著搖晃的蛋 */
   title(home = true, den = false) {
     const g = this.g; g.reset(); if (home) this.token++; g.playing = false; if (!den) { g.sky.set('dawn'); g.fx.mood('dawn') } const p = g.setStage('baby', NX, NZ, 0.9); p.hidden = true; p.d.visible = false; p.ghost = true; p.data.auto = true
-    const mom = g.spawn('rex', 1.0, NX + 4.9, NZ - 2.6, -1.18); mom.name = 'mom'; mom.target.lower = mom.rig.pose.lower = 1; mom.target.eat = mom.rig.pose.eat = 0.5; mom.brain = (a) => { a.stop(); a.rig.lookYaw = Math.sin(a.t * 0.3) * 0.22; a.target.eat = 0.5 + Math.sin(a.t * 0.42) * 0.09; a.target.jaw = 0.12 + 0.1 * Math.sin(a.t * 0.9) }
+    const mom = g.spawn('rex', 1.0, NX + 4.9, NZ - 2.6, -1.18, den && save.tut?.['crown:17'] ? { mark: [1, 0.56, 0.08] } : den && save.tut?.['crown:16'] ? { tint: [1.22, 1.03, 0.79] } : {}); mom.name = 'mom'; mom.target.lower = mom.rig.pose.lower = 1; mom.target.eat = mom.rig.pose.eat = 0.5; mom.brain = (a) => { a.stop(); a.rig.lookYaw = Math.sin(a.t * 0.3) * 0.22; a.target.eat = 0.5 + Math.sin(a.t * 0.42) * 0.09; a.target.jaw = 0.12 + 0.1 * Math.sin(a.t * 0.9) }
     const mine = !den && (save.hatched || save.cp > 0); if (den || mine) { if (mine) this.eggs(true); else this.clearEggs(); const F = save.h.fam, f = mine ? { i: save.cp > 2 ? 1 : 0, S: save.cp > 2 ? 0.27 : 0.165, f: { kind: (save.cp > 2 ? 'juv' : 'baby') as 'juv' | 'baby' } } : formOf(F.age), S = f.S; (mine ? ['me'] : F.names).forEach((n, i) => { const big = f.i > 1, x = NX + (mine ? (save.cp > 2 ? 2.9 : 2.3) : big ? (i ? -1.6 : -5.6 - S * 2) : i ? 0.75 + S * 1.4 : -0.35 - S * 3.2), z = NZ + (mine ? (save.cp > 2 ? 0.9 : 1.7) : big ? (i ? -5.4 - S * 5 : -3.2 - S * 3) : i ? 1.75 + S * 4.2 : 1.35 + S * 4.5), q = g.spawn(f.f.kind, S * (i ? 0.92 : 1), x, z, mine ? -0.75 : i ? 0.2 : 0.75, { tint: mine ? [1, 1, 1] : i ? [1.08, 0.94, 0.80] : [0.92, 0.98, 1.0] }); q.name = n; q.solid = false; q.data.kid = i; let m = 3 + i * 3, w = 0; q.brain = (a, dt) => { a.stop(); m -= dt; if (m <= 0) { w = Math.floor(Math.random() * 4); m = 3 + Math.random() * 4; if (w === 1) { a.target.jaw = 0.8; g.later(0.45, () => { a.target.jaw = 0 }) } } a.target.crouch = f.i === 0 && w === 2 ? 0.7 : 0; a.target.eat = w === 3 ? 0.6 : 0; a.rig.lookYaw = Math.sin(a.t * 0.5 + i * 2) * 0.7; a.rig.lookPitch = w === 0 ? -0.18 : 0; if (w === 2) a.wantYaw += Math.sin(a.t * 0.6) * dt * 0.3 } }) } else this.eggs(); if (den) this.guest(); let k = 0; g.tick = (dt) => { k += dt; const w = Math.max(0, Math.sin(k * 0.9)) ** 8 * Math.sin(k * 23) * 0.10; if (this.egg) this.egg.rotation.z = 0.18 + w }
     // 有家以後鏡頭抬高一點：看得到巢、孩子和巢邊擺的戰利品；平板比較方，就退遠一點
     const up = den || mine; g.cine = (t, pos, look) => { const q = 0.30 + Math.sin(t * 0.09) * 0.10, d = up ? 7.4 * clamp(1.9 / g.cam.aspect, 1, 1.45) : 6.6; pos.set(NX + Math.sin(q) * d, ground(NX, NZ) + (up ? 1.75 : 0.8), NZ + Math.cos(q) * d); look.set(NX + (up ? 0.6 : 0.9), ground(NX, NZ) + (up ? 1.5 : 1.95), NZ - 1.4); return 52 }; g.cineT = 0; p.data.hideMe = true
@@ -228,6 +229,8 @@ export class Missions {
     },
     // 10–13 大遷徙
     ...TREK.map((f) => (cont: boolean) => f(this, cont)),
+    () => playCrown(this, 16),
+    () => playCrown(this, 17),
   ]
   /** 守領地：闖入者一個接一個，第一個就站在鏡頭正前方吼，之後越來越強；箭頭一直指著牠 */
   async intruder(n: number) {

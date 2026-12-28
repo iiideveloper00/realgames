@@ -1,0 +1,83 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 330,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.crown('prey');return G.cps})()"
+    ],
+    [
+      "wait",
+      4500
+    ],
+    [
+      "shot",
+      "反向撐住"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;window.pushClash=async(test)=>{for(let i=0;i<180&&!test();i++)await G.run(.5,.05,()=>{const c=g.crown;if(test()||!c)return;const up=c.phase==='break';g.input.stick={x:g.hud.base[0],y:g.hud.base[1],dx:up?0:c.side*.9,dy:up?-.9:0}});g.input.stick=null;if(!test())throw Error('角力逾時');return g.crown?.phase};return window.pushClash(()=>g.crown?.phase==='break')})()"
+    ],
+    [
+      "wait",
+      250
+    ],
+    [
+      "shot",
+      "向前頂"
+    ],
+    [
+      "js",
+      "window.__game.crown('herd')"
+    ],
+    [
+      "wait",
+      1600
+    ],
+    [
+      "shot",
+      "閃過衝撞"
+    ],
+    [
+      "js",
+      "window.__game.crown('leader')"
+    ],
+    [
+      "wait",
+      1400
+    ],
+    [
+      "shot",
+      "護幼"
+    ],
+    [
+      "js",
+      "window.__game.crown('ridge')"
+    ],
+    [
+      "wait",
+      1450
+    ],
+    [
+      "shot",
+      "山脊決戰"
+    ],
+    [
+      "js",
+      "window.pushClash(()=>!!document.querySelector('#card.on #fin'))"
+    ],
+    [
+      "wait",
+      1000
+    ],
+    [
+      "shot",
+      "結算"
+    ]
+  ]
+}

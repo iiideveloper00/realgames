@@ -1,5 +1,5 @@
 import { IC, type Hud, type Ic } from './hud';
-import { GM, GN, planOf, planStr, planVol, type Plan } from '../world/town';
+import { canBuild, GM, GN, planOf, planStr, planVol, type Plan } from '../world/town';
 
 /** 做幾個好看的起手圖案 */
 function preset(k: number): Plan {
@@ -43,7 +43,7 @@ export function planEditor(hud: Hud, draft: string, save: (p: string) => void, g
     bounds = undefined; centers.clear();
   };
   fit(); const re = () => { if (gr.isConnected) fit(); else removeEventListener('resize', re); }; addEventListener('resize', re); const at = (n: number) => { const j = Math.floor(n / GN), i = n % GN; return (GM - 1 - j) * GN + i; };   // 畫面上方＝北
-  const show = () => { cs.forEach((c, n) => { c.className = 'c' + (P[at(n)] + 2); }); const v = planVol(P), ok = v.cut > 1.5 && v.fill <= v.cut * 1.15 + .2; goB.disabled = pointer !== null || !ok; const M = Math.max(12, v.cut, v.fill); [v.cut, v.fill].forEach((q, i) => { (bal[i].firstElementChild as HTMLElement).style.width = q / M * 100 + '%'; }); bal[0].classList.toggle('no', !ok); bal[1].classList.toggle('no', !ok && v.fill > 1); for (const b of R.querySelectorAll('.br button')) b.classList.toggle('on', (b as HTMLElement).dataset.b === String(brush)); };
+  const show = () => { cs.forEach((c, n) => { c.className = 'c' + (P[at(n)] + 2); }); const v = planVol(P), ok = canBuild(v); goB.disabled = pointer !== null || !ok; const M = Math.max(12, v.cut, v.fill); [v.cut, v.fill].forEach((q, i) => { (bal[i].firstElementChild as HTMLElement).style.width = q / M * 100 + '%'; }); bal[0].classList.toggle('no', !ok); bal[1].classList.toggle('no', !ok && v.fill > 1); for (const b of R.querySelectorAll('.br button')) b.classList.toggle('on', (b as HTMLElement).dataset.b === String(brush)); };
   const paint = (e: PointerEvent) => { const r = bounds ??= gr.getBoundingClientRect(), i = Math.floor((e.clientX - r.left - 2) / 56), j = Math.floor((e.clientY - r.top - 2) / 56);
     if (i < win.x || j < win.y || i >= win.x + win.cols || j >= win.y + win.rows) return; const k = at(j * GN + i); if (P[k] !== brush) { P[k] = brush; snd('ui'); show(); } };
   /* 手指一次示範一件事：拿到會挖的筆 → 在還沒挖的格子上橫著塗 → 按開工 */

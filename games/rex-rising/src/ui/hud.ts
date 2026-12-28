@@ -55,6 +55,12 @@ export class Hud {
     this.mk.addEventListener('animationend', e => { if (e.animationName === 'hey') this.mk.classList.remove('hey') })
     press('#act', () => this.onAct?.()); press('#skill', () => this.onSkill?.()); $('#pause').addEventListener('click', () => this.onPause?.())
   }
+  private clashMode = false
+  clash(on: boolean) {
+    this.clashMode = on; this.controls = undefined
+    this.root.classList.toggle('clash', on)
+    if (!on) { this.root.classList.remove('opening', 'contest'); this.point(null) }
+  }
   show(on: boolean) { this.root.classList.toggle('play', on) }
   private cinematic = false; private stripped = false
   cine(on: boolean) { this.cinematic = on; this.root.classList.toggle('cine', on) }
@@ -148,7 +154,7 @@ export class Hud {
   /** 目標指示：畫面內指在上方，畫面外貼邊 */
   mark(p: THREE.Vector3 | null, cam: THREE.PerspectiveCamera, dist: number, near: number, self?: number[], icon?: string): boolean {
     if (this.carded) return false
-    if (!p || dist < near) { this.op('0'); this.upK = 0; if (this.eyeX) { this.eyeX = 0; $('#eye').style.transform = '' } return false } const v = this.v.copy(p).project(cam), W = this.width, H = this.height; let x = v.x, y = v.y; const beh = v.z > 1; if (beh) { x = -x; y = -1 } const off = beh || Math.abs(x) > 0.86 || Math.abs(y) > 0.74; if (off) { const k = Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.70, 1e-3); if (k > 1 || beh) { x /= k; y /= k } }
+    if (!p || dist < near) { if (this.markIcon) this.mk.dataset.mk = this.markIcon = ''; this.op('0'); this.upK = 0; if (this.eyeX) { this.eyeX = 0; $('#eye').style.transform = '' } return false } const v = this.v.copy(p).project(cam), W = this.width, H = this.height; let x = v.x, y = v.y; const beh = v.z > 1; if (beh) { x = -x; y = -1 } const off = beh || Math.abs(x) > 0.86 || Math.abs(y) > 0.74; if (off) { const k = Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.70, 1e-3); if (k > 1 || beh) { x /= k; y /= k } }
     const Z = this.safe, tx = (x * 0.5 + 0.5) * W, ty = (0.5 - y * 0.5) * H
     let px = clamp(tx, Z[0] + 58, W - Z[1] - 24), py = clamp(ty, Z[2] + (icon && !off ? 66 : 22), H - Z[3] - 24)
     let a = off ? Math.atan2(x * W, y * H) : Math.PI
@@ -175,6 +181,10 @@ export class Hud {
       const t = this.goalBox
       t.width = Math.max(this.goalT.length * 26, this.pn < 0 ? 0 : this.need * (this.pk === 'eat' ? 35 : this.pk === 'egg' ? 24 : 16)) + 10
       t.x = (W - t.width) / 2; t.y = Z[2] + 12; t.height = this.pn >= 0 && this.goalT ? 74 : 40
+      if (this.clashMode) {
+        t.width = Math.min(W * 0.38, 260); t.height = 56
+        t.x = (W + Z[0] - Z[1] - 150 - t.width) / 2
+      }
       rects[h?.on ? 6 : 5] = t
     } else rects.length = h?.on ? 6 : 5
     const up = icon && !off && !hit ? 66 : 22

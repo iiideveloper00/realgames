@@ -145,13 +145,18 @@ export class Hud {
   private mv = [0, 0]; private lv = [0, 0]; private seen = new WeakMap<HTMLElement, { o: string; x: number; y: number; a: number }>()
   /** 只在真的有動的時候寫：透明度、位置（四分之一像素）、轉角 */
   private put(e: HTMLElement, o: string, x = 1e9, y = 0, a = 1e9) { let s = this.seen.get(e); if (!s) this.seen.set(e, (s = { o: '', x: 1e9, y: 0, a: 1e9 })); if (s.o !== o) e.style.opacity = s.o = o; if (x < 1e9) { x = Math.round(x * 4) / 4; y = Math.round(y * 4) / 4; if (s.x !== x || s.y !== y) { s.x = x; s.y = y; e.style.transform = `translate(${x}px,${y}px)` } } if (a < 1e9 && s.a !== a) { s.a = a; (e.firstElementChild as HTMLElement).style.transform = `rotate(${a}deg)` } }
+  private smallMark = false
   private markI = '?'; private mp: THREE.Vector3 | null = null; private md = 0; private mo = false; private lp: THREE.Vector3 | null = null; private ln = -1
   /** 目標標記指著誰；位置由 track 每格跟 */
-  marker(p: THREE.Vector3 | null, d = 0, icon = '') { this.mp = p; this.md = d; if (p && icon !== this.markI) { this.markI = icon; this.markEl.querySelector('span')!.innerHTML = icon || I.mark } }
-  load(p: THREE.Vector3 | null, n = 0, need = 0, icon = '') { this.lp = p; if (!p) return; const k = n * 100 + need; if (k !== this.ln) { this.ln = k; let h = ''; for (let i = 0; i < need; i++) h += `<i class="${i < n ? 'f' : ''}"></i>`; this.loadEl.querySelector('.pips')!.innerHTML = h + (n > need ? `<b>+${n - need}</b>` : '') } if (this.loadI !== icon) { this.loadI = icon; this.loadEl.querySelector('span')!.innerHTML = icon } }
+  marker(p: THREE.Vector3 | null, d = 0, icon = '') { if (p !== this.mp) this.trackT = 0; this.mp = p; this.md = d; if (p && icon !== this.markI) { this.markI = icon; this.markEl.querySelector('span')!.innerHTML = icon || I.mark } }
+  load(p: THREE.Vector3 | null, n = 0, need = 0, icon = '') { if (p !== this.lp) this.trackT = 0; this.lp = p; if (!p) return; const k = n * 100 + need; if (k !== this.ln) { this.ln = k; let h = ''; for (let i = 0; i < need; i++) h += `<i class="${i < n ? 'f' : ''}"></i>`; this.loadEl.querySelector('.pips')!.innerHTML = h + (n > need ? `<b>+${n - need}</b>` : '') } if (this.loadI !== icon) { this.loadI = icon; this.loadEl.querySelector('span')!.innerHTML = icon } }
   private loadI = ''
   /** 搖桿該往哪一側推：目標在背後時，標記放同一側 */ side = 0
-  track(cam: THREE.Camera) {
+  private arrowOnly = false
+  private trackT = 0
+  track(cam: THREE.Camera, dt = 1) {
+    if ((this.trackT -= dt) > .0001) return
+    this.trackT = 1 / 30
     const s0 = this.mp && this.project(this.mp, 7, cam); if (!s0 || (this.md < 9 && !s0.back && s0.x > 0 && s0.x < VW && s0.y > 0 && s0.y < VH)) this.put(this.markEl, '0') /* 就在眼前才收掉 */; else { const s = s0, mx = Math.max(this.input.left, this.input.right) + 90, W = VW, H = VH, x0 = s.back ? ((this.side ? this.side < 0 : s.x < W / 2) ? mx : W - mx) : Math.min(W - mx, Math.max(mx, s.x)), low = x0 > W - 250 ? H * 0.29 : x0 > W - 390 ? H * 0.4 : H - 96, top = x0 < 250 ? Math.min(190, H * 0.5) : 92, y0 = Math.min(low, Math.max(top, s.back ? H * 0.4 : s.y)), M = this.mv; this.clear(x0, y0, 36, top, M); let y = y0 + M[1]
       // 包含放大後箭頭的半徑。依按鈕錨點留空，不在每格讀 DOM。
       const edge = W - this.input.right, base = H - this.input.bottom, radius = this.flags.mark ? 54 : 38
@@ -161,21 +166,41 @@ export class Hud {
       if (y + radius >= base - (this.flags.drop ? 180 : 166)) x = Math.min(x, edge - 174 - radius)
       // 上緣保留整列目標與資源。避讓時比較四角，選離拇指和協助鍵都夠遠的位置。
       const t = this.input, thumb = t.thumb, sx = thumb ? t.stickX(thumb.x) : t.hx, sy = thumb ? t.stickY(thumb.y) : t.hy
-      const r = this.flags.mark ? 38 : 27, high = t.top + 46 + r, lowY = base - r
+      let r = this.flags.mark ? 38 : 27
+      const high = t.top + 46 + r, lowY = base - r
       const blocked = (u: number, v: number) => (thumb && Math.hypot(u-sx,v-sy) < 62+r) ||
-        (this.flags.assist && v+r > base-60 && Math.abs(u-t.assistX) < 30+r)
+        (this.flags.assist && Math.abs(v-t.assistY) < 30+r && Math.abs(u-t.assistX) < 30+r)
       y = Math.min(lowY, Math.max(high, y))
       if (blocked(x,y) || x < t.left+r || (y+r >= base-180 && x+r > edge-174)) {
-        const l = t.left+r, right = edge-174-r
         let best = Infinity
-        for (let k = 0; k < 6; k++) {
-          const u = k%2 ? right : l, v = k<2 ? high : k<4 ? lowY : base-60-r
-          if (v < high || blocked(u,v)) continue
-          const d = Math.hypot(u-x0,v-y0)
-          if (d < best) { best = d; x = u; y = v }
+        // 四角都撞到拇指時，縮小標記再找一次，不退回被擋住的原位。
+        for (let pass = 0; pass < 2 && best === Infinity; pass++) {
+          if (pass) r = 22
+          const l = t.left+r, right = edge-174-r, upper = t.top+46+r
+          for (let k = 0; k < 6; k++) {
+            const u = k%2 ? right : l, v = k<2 ? upper : k<4 ? base-r : t.assistY-30-r
+            if (v < upper || blocked(u,v)) continue
+            const d = Math.hypot(u-x0,v-y0)
+            if (d < best) { best = d; x = u; y = v }
+          }
+        }
+        if (best === Infinity) {
+          // 最窄的橫框可能容不下圖章，沿搖桿外緣留下方向箭頭。
+          r = 12
+          const l = t.left+r, right = edge-174-r, upper = t.top+46+r
+          let far = -1
+          for (const u of [l,right]) for (const v of [upper,base-r]) {
+            const d = (u-sx)**2+(v-sy)**2
+            if (d>far && !(this.flags.assist && Math.abs(v-t.assistY)<30+r && Math.abs(u-t.assistX)<30+r)) {
+              x=u; y=v; far=d
+            }
+          }
         }
       }
-      const lm = this.mo ? 0.55 : 1, off = s.back || y < high + 44 || Math.abs(x - s.x) > 34 * lm || s.y - y > 34 * lm || y - s.y > 90 * lm /* 只是為了讓開別的東西挪一點，箭頭照樣往下指；進出門檻不同，不會來回跳 */; this.put(this.markEl, '1', x, y, Math.round(!off ? 90 : s.back ? (x0 < W / 2 ? 180 : 0) : (Math.atan2(s.y - y, s.x - x) * 180) / Math.PI)); if (off !== this.mo) { this.mo = off; this.markEl.classList.toggle('off', off) } }
+      if ((r===12)!==this.arrowOnly) { this.arrowOnly=r===12; this.markEl.classList.toggle('arrowOnly',this.arrowOnly) }
+      const small = r <= 22
+      if (small !== this.smallMark) { this.smallMark = small; this.markEl.classList.toggle('compact',small) }
+      const lm = this.mo ? 0.55 : 1, off = small || s.back || y < high + 44 || Math.abs(x - s.x) > 34 * lm || s.y - y > 34 * lm || y - s.y > 90 * lm /* 只是為了讓開別的東西挪一點，箭頭照樣往下指；進出門檻不同，不會來回跳 */; this.put(this.markEl, '1', x, y, Math.round(!off || !s.back && Math.hypot(s.x-x,s.y-y) < 1 ? 90 : s.back ? (x0 < W / 2 ? 180 : 0) : (Math.atan2(s.y - y, s.x - x) * 180) / Math.PI)); if (off !== this.mo) { this.mo = off; this.markEl.classList.toggle('off', off) } }
     if (!this.lp) { this.put(this.loadEl, '0'); return } const s = this.project(this.lp, 0, cam); if (s.back) { this.put(this.loadEl, '0'); return } const H = VH, x = Math.min(VW - this.input.right - 242, Math.max(this.input.left + 70, s.x)), y = Math.min(H - 110, Math.max(H * 0.3 + 14, s.y)), M = this.lv; this.clear(x, y + 46, 60, H * 0.3 + 60, M); this.put(this.loadEl, '1', x + M[0], y + M[1])
   }
 }

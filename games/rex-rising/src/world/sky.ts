@@ -89,8 +89,16 @@ const o = r.getRenderTarget(), pm = this.pm as any; r.setRenderTarget(this.A); r
   probe(name: string) { const W = 128, H = 64, rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, type: THREE.FloatType }), d = new Float32Array(W * H * 4); this.paint(MOODS[name], rt, false); this.r.readRenderTargetPixels(rt, 0, 0, W, H, d); rt.dispose(); const o: number[] = []; for (let a = 0; a < 6; a++) { const s = [0, 0, 0]; let w = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const az = ((x + 0.5) / W - 0.5) * 2 * Math.PI, el = ((y + 0.5) / H - 0.5) * Math.PI, v = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)], k = Math.max(0, v[a >> 1] * (a & 1 ? -1 : 1)) * Math.cos(el); w += k; for (let c = 0; c < 3; c++) s[c] += Math.min(d[(y * W + x) * 4 + c], 6) * k } o.push(...s.map((q) => +(q / w).toFixed(4))) } return o }
   private amb = [...Array(18).keys()].map(() => 0.3)
   name = 'dawn'
+  private blendKeys: (keyof Mood)[] = []
   set(name: string, seconds = 0) { this.name = name; const m = MOODS[name]; if (seconds <= 0) { this.amb = this.ambOf(name).slice(); this.cur = { ...m }; this.paint(m, this.A, true); this.setEnv(m); this.apply(m); this.du.m.value = 0; this.t = 1; this.to = null; return }
-    this.ambA = this.amb.slice(); this.ambB = this.ambOf(name); this.from = { ...this.cur }; this.to = m; this.t = 0; this.dur = seconds; this.paint(m, this.B, true) }
-  update(dt: number, cam: THREE.Vector3) { this.dome.position.copy(cam); if (this.bolt > 0) { this.bolt = Math.max(0, this.bolt - dt * 3.2); const f = this.bolt * (0.6 + 0.4 * Math.sin(this.bolt * 40)); if (!this.to) { this.r.toneMappingExposure = this.cur.exp * (1 + f * 1.5); this.light.intensity = this.cur.sunI * (1 + f * 2.4); this.sunny() } } if (this.to) { const p = this.t; this.t = Math.min(1, this.t + dt / this.dur); const a = this.from!, b = this.to, k = this.t, o = this.cur as any; for (const [key, v] of Object.entries(a)) o[key] = Array.isArray(v) ? v.map((x, i) => lerp(x, (b as any)[key][i], k)) : lerp(v as number, (b as any)[key], k); this.du.m.value = k; for (let i = 0; i < 18; i++) this.amb[i] = lerp(this.ambA[i], this.ambB[i], k); this.apply(this.cur); if (p < 0.5 && k >= 0.5) this.setEnv(b)
+    this.ambA = this.amb.slice(); this.ambB = this.ambOf(name); this.from = this.cur
+    // 轉場只配置一次輸出陣列，避免修改共用天色或中途切換時的起點。
+    this.blendKeys = Object.keys(this.cur) as (keyof Mood)[]
+    this.cur = structuredClone(this.cur); this.to = m; this.t = 0; this.dur = seconds; this.paint(m, this.B, true) }
+  update(dt: number, cam: THREE.Vector3) { this.dome.position.copy(cam); if (this.bolt > 0) { this.bolt = Math.max(0, this.bolt - dt * 3.2); const f = this.bolt * (0.6 + 0.4 * Math.sin(this.bolt * 40)); if (!this.to) { this.r.toneMappingExposure = this.cur.exp * (1 + f * 1.5); this.light.intensity = this.cur.sunI * (1 + f * 2.4); this.sunny() } } if (this.to) { const p = this.t; this.t = Math.min(1, this.t + dt / this.dur); const a = this.from!, b = this.to, k = this.t, o = this.cur as any; for (const key of this.blendKeys) {
+      const v = a[key], end = b[key]
+      if (Array.isArray(v)) { for (let j = 0; j < v.length; j++) o[key][j] = lerp(v[j], (end as number[])[j], k) }
+      else o[key] = lerp(v!, end as number, k)
+    } this.du.m.value = k; for (let i = 0; i < 18; i++) this.amb[i] = lerp(this.ambA[i], this.ambB[i], k); this.apply(this.cur); if (p < 0.5 && k >= 0.5) this.setEnv(b)
     if (k >= 1) { this.to = null;[this.A, this.B] = [this.B, this.A]; this.du.a.value = this.A.texture; this.du.b.value = this.B.texture; this.du.m.value = 0 } } }
 }

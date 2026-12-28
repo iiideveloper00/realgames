@@ -1,12 +1,13 @@
 // 不開瀏覽器的整關模擬：同一套遊戲規則與自動駕駛，只把畫面、聲音、DOM 換成空殼。跑得快，不佔測試名額。
 // node tools/sim.mjs [--w=16] [--s=2] [--seed=1] 名稱=程式 …   程式裡可用 g、G、P（和 tools/play.mjs 相同）
-import { readFileSync } from 'node:fs'
+import { readFileSync, unlinkSync } from 'node:fs'
 import { rolldown } from 'rolldown'; import path from 'node:path'
 const any = () => { const f = function () {}; const p = new Proxy(f, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? [][Symbol.iterator] : k === 'then' ? undefined : k === 'textContent' || k === 'className' || k === 'innerHTML' ? '' : k === 'offsetWidth' ? 80 : p), set: () => true, apply: () => p, construct: () => p, has: () => true }); return p }
 const el = any(), store = new Map(); const def = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true })
 // 保留實際事件監聽器、HUD 狀態與各指標，只有繪圖及排版使用替身。
 const listeners = new Map()
 const listen = (type, fn) => { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn) }
+def('removeEventListener',(type,fn)=>listeners.set(type,(listeners.get(type)??[]).filter(f=>f!==fn)))
 const emit = (type, event = {}) => { for (const fn of listeners.get(type) ?? []) fn(event) }
 const nodes = new Map()
 function element(name = '') {
@@ -56,7 +57,10 @@ const harness = `
     return tick
   }`
 const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { Float32BufferAttribute, BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { MAP } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
-await b.write({ file: out }); const api = {pointer, touchAt, emit, element, ...await import('file:///' + path.resolve(out).replace(/\\/g, '/'))}; (await import('node:fs')).unlinkSync(out)
+await b.write({ file: out, codeSplitting:false })
+const url = (await import('node:url')).pathToFileURL(path.resolve(out)).href
+const api = {pointer, touchAt, emit, element, ...await import(url), newPage: () => import(url+'?page')}
+process.on('exit', () => unlinkSync(out))
 const { Game, pilot, makeDay, flow, flowReady } = api
 const g = new Game(el); await g.init(() => {}); const P = pilot(g), wrap = (r) => g.start(r); globalThis.setTimeout0 = setTimeout
 const G = { g, ui: { hide() {} }, makeDay, play: (ch, i) => wrap({ kind: 'story', ch, i }), day: (k, team = 'worker') => wrap({ kind: 'day', day: makeDay(k), team }), free: (map) => wrap({ kind: 'free', map }), go: (i) => g.startMission(i), tp: (x, z, fx = 0, fz = 1) => g.player.spawn(x, z, fx, fz), manual() {} }
@@ -65,7 +69,14 @@ G.pick = (goal, map, cond, skip = 0) => { for (let i = 0; i < 900; i++) { const 
 /** 從某處沿搬運路線回巢的路（每 k 公分一點）；教學錄影照著走才不會爬上樹枝 */
 G.route = (c, R = 7, k = 7) => { flowReady(R); let { x, z } = c, o = { x: 0, z: 0 }, a = [[x, z]]; for (let i = 0; i < 90 && Math.hypot(x, z) > 14 && flow(x, z, R, o) >= 0; i++) a.push([(x += o.x * k), (z += o.z * k)]); return a.map((p) => p.map((v) => Math.round(v))) }
 Object.assign(globalThis, { g, G, P }); g.newGame(); g.setQuality('low'); let fail = 0
-if (arg('weave',0)) await (await import('./slow.mjs')).weave(g,api,+arg('weave'))
+if (arg('rain',0)) {
+  const ui=new api.Panels(g,g.hud.root)
+  api.mainLoop(g,new api.Pace(),ui)
+  const initial=listeners.get('resize')?.length
+  await (await import('./flood.mjs')).checkFlood(g,api,ui,(label,ok)=>{if(!ok)throw Error(label);console.log('PASS',label)})
+  if(listeners.get('resize')?.length!==initial) throw Error('雨夜離場後殘留 resize 監聽')
+}
+else if (arg('weave',0)) await (await import('./slow.mjs')).weave(g,api,+arg('weave'))
 else if (arg('slow', 0)) await (await import('./slow.mjs')).slow(g, api, +arg('slow'))
 else if (!list.length) await (await import('./regression.mjs')).run(g, G, P, api)
 for (const x of list) { const i = x.indexOf('='), n = x.slice(0, i), t = Date.now(); g.save.workers = +arg('w', 16); g.save.soldiers = +arg('s', 2); g.colony.reset(g.save.workers, g.save.soldiers); P.log.length = 0; try { const r = await eval(`(async()=>{ ${x.slice(i + 1)} })()`); console.log(`■ ${n} ${((Date.now() - t) / 1000).toFixed(1)}s ${JSON.stringify(r)}\n  ${P.log.slice(-14).join(' | ')} → ${g.mode}`) } catch (e) { fail = 1; console.log(`■ ${n} 失敗`, e.stack.split('\n').slice(0, 6).join('\n')) } if (g.mode === 'result') g.toTitle() }

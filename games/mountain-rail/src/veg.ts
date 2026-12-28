@@ -129,6 +129,22 @@ export class Veg {
     this.imp = new THREE.Mesh(g, im); this.imp.frustumCulled = false; this.group.add(this.imp); /* 先畫火車和軌道，再畫樹，最後才是地面：被擋住的就不用算 */ for (const o of [...this.near, ...this.under]) o.renderOrder = .4; this.imp.renderOrder = .5; this.redo()
   }
   private ia!: THREE.InstancedBufferAttribute; private ib!: THREE.InstancedBufferAttribute; private ic!: THREE.InstancedBufferAttribute; private fx = 1e9; private fz = 1e9; private la = 0; private lw = 0
+  /** 斷橋近岸的樹冠會擋住斷口。只在進、出關時更新附近九格，近樹、遠景與影子一致。 */
+  clearBank(mid: THREE.Matrix4) {
+    const e = mid.elements, ci = Math.floor(e[12]/64), cj = Math.floor(e[14]/64)
+    const old = new Map<number, Inst[]>()
+    for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) {
+      const key = (ci+i+500)*2000+cj+j+1000, trees = this.cells.get(key)
+      if (!trees) continue
+      const keep = trees.filter(t => {
+        const x = t.x-e[12], z = t.z-e[14], side = x*e[0]+z*e[2], back = x*e[8]+z*e[10]
+        return side < 0 || side > 17 || back < -4 || back > 45
+      })
+      if (keep.length < trees.length) { old.set(key, trees); this.cells.set(key, keep) }
+    }
+    this.redo()
+    return () => { for (const [key,trees] of old) this.cells.set(key,trees); this.redo() }
+  }
   private redo() { this.lx = this.fx = 1e9 }
   /** 背景種好的樹裝進來：[x,y,z,大小,方向,種類,色差]×n，照 64 公尺一格分好 */
   *fill(P: Planted) { for (const [k, m] of [['t', this.cells], ['u', this.ucells]] as const) { const { d, key, at } = P[k]; for (let i = 0; i < key.length; i++) { const a: Inst[] = []; for (let o = at[i] * 7, e = at[i + 1] * 7; o < e; o += 7) a.push({ x: d[o], y: d[o + 1], z: d[o + 2], s: d[o + 3], r: d[o + 4], k: d[o + 5], c: d[o + 6] }); m.set(key[i], a); this.count += a.length; if (!(i & 15)) yield } } }

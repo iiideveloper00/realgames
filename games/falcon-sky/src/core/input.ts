@@ -1,8 +1,38 @@
 import { VIEW } from './view'
 import { clamp, damp } from './math'
 
+/** 只收一次快速橫撥。從按下的位置量，不累加來回摩擦的距離。 */
+export class Flick {
+  private id = -1; private x = 0; private y = 0; private t = 0
+  value = 0
+  down(e: PointerEvent) {
+    if (this.id !== -1 && e.timeStamp - this.t <= 480) return
+    this.id = e.pointerId; this.x = e.clientX; this.y = e.clientY; this.t = e.timeStamp
+  }
+  move(e: PointerEvent) {
+    if (this.id !== e.pointerId) return
+    const x = e.clientX - this.x, y = e.clientY - this.y
+    if (e.timeStamp - this.t > 480) this.id = -1
+    else if (Math.abs(x) >= 34 && Math.abs(x) > Math.abs(y) * 1.45) { this.value = Math.sign(x); this.id = -1 }
+  }
+  up(id: number) { if (this.id === id) this.id = -1 }
+  reset() { this.id = -1; this.value = 0 }
+  take() { const v = this.value; this.value = 0; return v }
+}
+
 /** 左半邊是浮動搖桿，右邊兩顆按鈕；電腦用方向鍵/WASD＋空白鍵收翅、Shift 煞車 */
 export class Controls {
+  flick = new Flick()
+  bindFlick(pad: HTMLElement) {
+    pad.addEventListener('pointerdown', e => {
+      if (!this.on) return
+      this.flick.down(e); try { pad.setPointerCapture(e.pointerId) } catch {}
+    })
+    pad.addEventListener('pointermove', e => this.flick.move(e))
+    pad.addEventListener('pointerup', e => { this.flick.move(e); this.flick.up(e.pointerId) })
+    pad.addEventListener('pointercancel', e => this.flick.up(e.pointerId))
+    pad.addEventListener('lostpointercapture', e => this.flick.up(e.pointerId))
+  }
   x = 0; y = 0; tuck = false; brake = false; invert = false; touched = 0
   private sx = 0; private sy = 0; private id = -1; private ox = 0; private oy = 0; private keys = new Set<string>(); private kx = 0; private ky = 0; private held = { tuck: new Set<number>(), brake: new Set<number>() }
   onKey: (k: string) => boolean = () => false
@@ -77,7 +107,7 @@ export class Controls {
   /** 沒碰的時候底圈停在左下角等手指（位置寫在樣式裡） */
   private rest() { this.scale = 1; this.regrip = false; this.stick.classList.remove('on'); this.anchor = this.stick.style.transform = this.knob.style.transform = '' }
   private drop() { this.repress = this.regrip; this.id = -1; this.sx = this.sy = 0; this.rest() }
-  release() { this.repress = false; const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy, this.regrip]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.rest(); document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
+  release() { this.flick.reset(); this.repress = false; const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy, this.regrip]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.rest(); document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
   private key = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0)
   update(dt: number) {
     const k = this.key

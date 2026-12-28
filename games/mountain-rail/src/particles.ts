@@ -34,7 +34,10 @@ export class Puffs {
     const normal = Math.exp(-1.4 * dt); let n = 0; for (let i = 0; i < L.length; i++) { const p = L[i]; p.t += dt; if (p.t > p.life) { this.pool.push(p); continue } L[n++] = p; const k = p.drag === 1.4 ? normal : Math.exp(-p.drag * dt), wx = p.add ? 0 : w.x, wz = p.add ? 0 : w.z; p.vx = wx + (p.vx - wx) * k; p.vz = wz + (p.vz - wz) * k; p.vy = p.vy * k + p.buoy * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (this.ceil > 0 && p.y > this.ceil) { p.y = this.ceil; p.vy = 0 } p.r += p.vr * dt; p.d = e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14] }
     L.length = n; /* 由遠到近：每格順序幾乎一樣，插入排序最省，也不配置記憶體 */ for (let i = 1; i < n; i++) { const p = L[i], d = p.d; let j = i - 1; while (j >= 0 && L[j].d > d) { L[j + 1] = L[j]; j-- } L[j + 1] = p }
     const A = this.A.array as Float32Array, B = this.B.array as Float32Array, C = this.C.array as Float32Array
-    for (let i = 0; i < n; i++) { const p = L[i], t = p.t / p.life, o = i * 4; A[o] = p.x; A[o + 1] = p.y; A[o + 2] = p.z; A[o + 3] = lerp(p.s0, p.s1, 1 - (1 - t) * (1 - t)); B[o] = p.r; B[o + 1] = p.f; B[o + 2] = p.a * Math.min(1, t * 14) * (1 - t) * (1 - t * .4); B[o + 3] = p.add; C[o] = p.c0; C[o + 1] = p.c1; C[o + 2] = p.c2 }
-    for (const a of this.S) { let q = a.updateRanges[0]; if (!q) a.updateRanges.push(q = { start: 0, count: 0 }); q.count = n * 4; a.needsUpdate = n > 0 } this.mesh.count = L.length; this.mesh.visible = L.length > 0
+    // 煙仍隨風飄，鏡頭背面與著色器完全透明的粒子不用送。
+    let count = 0
+    for (let i = 0; i < n; i++) { const p = L[i]; if (p.d >= -.6) continue
+      const t = p.t / p.life, o = count++ * 4; A[o] = p.x; A[o + 1] = p.y; A[o + 2] = p.z; A[o + 3] = lerp(p.s0, p.s1, 1 - (1 - t) * (1 - t)); B[o] = p.r; B[o + 1] = p.f; B[o + 2] = p.a * Math.min(1, t * 14) * (1 - t) * (1 - t * .4); B[o + 3] = p.add; C[o] = p.c0; C[o + 1] = p.c1; C[o + 2] = p.c2 }
+    for (const a of this.S) { let q = a.updateRanges[0]; if (!q) a.updateRanges.push(q = { start: 0, count: 0 }); q.count = count * 4; a.needsUpdate = count > 0 } this.mesh.count = count; this.mesh.visible = count > 0
   }
 }

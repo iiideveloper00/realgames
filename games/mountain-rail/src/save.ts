@@ -1,6 +1,6 @@
 /** 自動存檔。鍵名沿用第一階段，舊存檔讀進來時補上新欄位。 */
 export type Up = { loco: number, coach: number, boiler: number, brake: number, sand: number, view: number, diesel: number, /** 雪犁號的葉輪 */ rotor: number }
-export type Save = { v: number, cash: number, stars: Record<string, number>, best: Record<string, number>, up: Up, settled?: string[], receiptV?: number, expired?: number, advances?: Record<string, number>, ck: { tripId?: string, code?: number, aided?: boolean, m: string, i: number, t: number, cash: number, sc: number[], /** 已經先放進口袋的 */ paid?: number, /** 每日班次是哪一種 */ tp?: string, /** 這一趟已經堆好的雪人 */ figs?: string[], /** 這一步裡清到第幾公尺的倒木、每棵鋸得多好 */ at?: number, clr?: number[], /** 不在車站上存的：從第幾公尺、多快接著開（雪崩前後） */ pos?: number, vel?: number, /** 市集：招呼到幾位、來了幾位、擺過幾站 */ guests?: number[], vends?: number } | null, set: { music: number, sfx: number, voice: number, /** 暫停頁的總音量 */ vol: number, q: number, cam: number, /** 自動降到第幾級、哪一天量的 */ qa?: { s: number, k: string, /** 鎖 30 格 */ h?: number }, /** 省電 */ eco?: boolean }, tut: boolean, runs: number, km: number, useDiesel: boolean,
+export type Save = { v: number, cash: number, stars: Record<string, number>, best: Record<string, number>, up: Up, settled?: string[], receiptV?: number, expired?: number, advances?: Record<string, number>, ck: { chase?: import('./chase.ts').ChaseSave, tripId?: string, code?: number, aided?: boolean, m: string, i: number, t: number, cash: number, sc: number[], /** 已經先放進口袋的 */ paid?: number, /** 每日班次是哪一種 */ tp?: string, /** 這一趟已經堆好的雪人 */ figs?: string[], /** 這一步裡清到第幾公尺的倒木、每棵鋸得多好 */ at?: number, clr?: number[], /** 不在車站上存的：從第幾公尺、多快接著開（雪崩前後） */ pos?: number, vel?: number, rev?: 1 | -1, brake?: number, /** 市集：招呼到幾位、來了幾位、擺過幾站 */ guests?: number[], vends?: number } | null, set: { music: number, sfx: number, voice: number, /** 暫停頁的總音量 */ vol: number, q: number, cam: number, /** 自動降到第幾級、哪一天量的 */ qa?: { s: number, k: string, /** 鎖 30 格 */ h?: number }, /** 省電 */ eco?: boolean }, tut: boolean, runs: number, km: number, useDiesel: boolean,
   /** 第二階段：小鎮、每日班次（日期 → 三班的星數）、收藏、塗裝、汽笛、今天的等級 */
   town: Record<string, number>, days: Record<string, number[]>, got: string[], /** 最近每趟大概賺多少 */ pay: number, paint: string, horn: string, today: { k: string, lv: number, /** 今天的班表是改版前排的：照舊的走到換日 */ old?: boolean },
   /** 已經教過、會一直亮著的操作 */ seen: string[], /** 第一次開車是哪一天（天數） */ d0: number, /** 上一批乘客：會坐在首頁那列車的窗邊 */ pax: number[], /** 噴雪做好的雪人，永遠站在那裡 */ figs: string[] }
@@ -31,7 +31,12 @@ function compact(s: Save) {
   if (ids.length > 64) for (const id of ids.splice(0, ids.length - 64)) retire(id)
   for (const id of ids) delete advances[id]
   const active = Object.keys(advances)
-  for (const id of active.slice(0, -64)) { retire(id); delete advances[id] }
+  if (active.length > 64) {
+    const keep = s.ck && tripOf(s.ck)
+    for (const id of active.filter(id => id !== keep).sort((a,b) => stamp(a) - stamp(b)).slice(0,active.length-64)) {
+      retire(id); delete advances[id]
+    }
+  }
   if (s.ck && closed(s, tripOf(s.ck))) s.ck = null
 }
 function receipts(s: Save, b: Partial<Save>, authoritative = false) {
@@ -44,7 +49,7 @@ function receipts(s: Save, b: Partial<Save>, authoritative = false) {
   if (b.advances) top(s.advances ??= {}, b.advances)
   compact(s)
 }
-export const behind = (a: Point, b: Point) => a.m === b.m && a.tp === b.tp &&
+export const behind = (a: Point, b: Point) => tripOf(a) === tripOf(b) &&
   (a.i < b.i || a.i === b.i && ((a.code ?? 0) < (b.code ?? 0) || (a.code ?? 0) === (b.code ?? 0) && (a.pos ?? a.at ?? 0) < (b.pos ?? b.at ?? 0)))
 /** 兩份存檔併成一份，寫回 a。a：自己手上的；b：剛讀到、別的分頁寫的；c：兩邊還一樣時的樣子（null＝b 是改版前的分頁整份蓋回來的，沒有共同的起點）。
  *  進度（星星、紀錄、小鎮、升級、收藏、教過的）只會變多。錢把兩邊各自賺的和花的都算進去。
@@ -53,7 +58,11 @@ export function merge(a: Save, b: Save, c: Save | null = null) {
   if (c) {
     for (const k of ['cash', 'runs', 'km'] as const) a[k] = Math.max(0, b[k] + a[k] - c[k])
     // 對方有新的續玩時，這頁的結算不能清掉它。未改動時保留原參照，讓本趟能正常結算。
-    if (!same(b.ck, c.ck) && (!a.ck || same(a.ck, c.ck) || b.ck && behind(a.ck, b.ck))) a.ck = b.ck
+    if (!same(b.ck, c.ck)) {
+      const previous = c.ck && tripOf(c.ck), disk = b.ck && tripOf(b.ck)
+      if (!a.ck || same(a.ck,c.ck) || (disk !== previous && (tripOf(a.ck) === previous ||
+          (!previous && b.ck?.m === a.ck.m))) || (b.ck && behind(a.ck,b.ck))) a.ck = b.ck
+    }
     for (const k of ['pay', 'paint', 'horn', 'useDiesel', 'pax'] as const) if (same(a[k], c[k])) Object.assign(a, { [k]: b[k] })
     const S = a.set as Record<string, unknown>, T = b.set as Record<string, unknown>, U = c.set as Record<string, unknown>; for (const k of new Set([...Object.keys(S), ...Object.keys(T)])) if (same(S[k], U[k])) S[k] = T[k]
   } else {
@@ -64,18 +73,56 @@ export function merge(a: Save, b: Save, c: Save | null = null) {
   const x = a.today, y = b.today, odd = x.k && x.k === y.k && (x.lv !== y.lv || !x.old !== !y.old) ? x.k : ''; if (odd && c) { a.today = { ...y }; a.days[odd] = [...(b.days[odd] ?? [])]; if (!b.days[odd]) delete a.days[odd] } else if (y.k > x.k) a.today = { ...y }
   for (const d in b.days) if (d !== odd) a.days[d] = [0, 1, 2].map(i => Math.max(a.days[d]?.[i] ?? 0, b.days[d][i] ?? 0))
   for (const k of ['stars', 'best', 'town', 'up'] as const) top(a[k], b[k]); a.got = both(a.got, b.got); a.seen = both(a.seen, b.seen); a.figs = both(a.figs, b.figs)
-  receipts(a, b)
+  receipts(a, b, !!c)
   if (!a.ck && b.ck && !closed(a,tripOf(b.ck)) && c && !same(b.ck,c.ck)) a.ck = b.ck
   a.tut ||= b.tut; a.d0 = a.d0 && b.d0 ? Math.min(a.d0, b.d0) : a.d0 || b.d0; return a
 }
 /** 這個分頁上次讀到或寫進去的樣子：對不上，就是別的分頁也開著這個遊戲 */ let last: string | null = null
-/** 存不進去（空間滿了、無痕模式）時叫一次 */ export const trouble = { on: () => { }, n: 0 }
+/** 存不進去（空間滿了、無痕模式）時叫一次 */ export const trouble = { on: () => { }, clear: () => { }, n: 0 }
 const read = (s: string | null) => { try { return s ? JSON.parse(s) as Partial<Save> : null } catch { return null } }, /** 改版前的格式（還沒有葉輪） */ stale = (a: Partial<Save>) => (a.up as Partial<Up> | undefined)?.rotor === undefined
-const ledger = K + '-receipts'
+// 舊版會整份覆寫主備檔，甚至會更新舊收據。首次讀舊格式，取得鎖後才建立完整保護副本。
+const ledger = K + '-receipts', progress = K + '-progress'
+// 單一副本的 JSON 語法正確也可能缺欄位。逐份驗證，避免壞檔遮住另一份可用進度。
+function candidate(raw: string | null) {
+  const s = read(raw)
+  if (!s || typeof s !== 'object' || Array.isArray(s) || (!Number.isFinite(s.cash) && !(s.cash === undefined && s.stars && stale(s)))) return null
+  for (const a of [s.seen,s.got,s.figs,s.pax,s.settled]) if (a != null && !Array.isArray(a)) return null
+  for (const d of Object.values(s.days ?? {})) if (!Array.isArray(d) || !d.every(Number.isFinite)) return null
+  for (const o of [s.stars,s.best,s.up,s.town]) if (o != null &&
+    (typeof o !== 'object' || Array.isArray(o) || !Object.values(o).every(Number.isFinite))) return null
+  const p = s.ck
+  if (p != null) {
+    if (typeof p.m !== 'string' || !Number.isInteger(p.i) || p.i < 0 || p.i > 32 ||
+        !Array.isArray(p.sc) || p.sc.length < 6 || !p.sc.every(Number.isFinite) ||
+        !Number.isFinite(p.t) || !Number.isFinite(p.cash)) return null
+    for (const a of [p.figs,p.guests,p.clr]) if (a != null && !Array.isArray(a)) return null
+    for (const v of [p.pos,p.vel,p.paid,p.brake]) if (v != null && !Number.isFinite(v)) return null
+    if (p.chase && ![p.chase.rear,p.chase.speed,p.chase.impact,p.chase.penalty,p.chase.reg,p.chase.brake].every(Number.isFinite)) return null
+  }
+  return s
+}
+const protectedSave = (raw: string | null) => {
+  const s = candidate(raw)
+  return s?.receiptV === 1 && s.up && s.stars && Number.isFinite(s.cash) ? s : null
+}
+// 沿用最早版本的星星合併。舊分頁不能改新版的餘額、續玩或收據。
+function legacyStars(s: Save, full: string) {
+  const raw = localStorage.getItem(K)
+  if (raw === full) return
+  const old = candidate(raw)
+  if (old?.stars && stale(old)) merge(s, upgrade({ v:2, stars:old.stars, best:old.best, days:old.days, today:old.today }))
+}
 export function load(): Save {
   try {
-    const raw = localStorage.getItem(K), a = read(raw)
-    const b = !a || stale(a) ? read(localStorage.getItem(B)) : null
+    const snapshot = localStorage.getItem(progress), full = protectedSave(snapshot)
+    if (snapshot && full) {
+      const s = upgrade(full)
+      last = snapshot
+      legacyStars(s,snapshot)
+      return s
+    }
+    const raw = localStorage.getItem(K), a = candidate(raw)
+    const b = !a || stale(a) ? candidate(localStorage.getItem(B)) : null
     const s = b && a ? merge(upgrade(b), upgrade(a)) : upgrade(a ?? b)
     if (b && a?.ck && !s.settled?.includes(tripOf(a.ck))) s.ck ??= a.ck
     const guard = read(localStorage.getItem(ledger))
@@ -86,6 +133,9 @@ export function load(): Save {
   } catch { return D() }
 }
 /** 跳關、機器人這些測試用的玩法：從這時起改存到另一格，不碰玩家的存檔 */ let test = false; export const sandbox = () => { test = true }
+let memory = false
+/** 玩家選擇本次遊玩後，包含已排隊的寫入都只更新記憶體。 */
+export const sessionOnly = () => { memory = true; trouble.clear() }
 /** 沒有 Web Locks 的 WebView 以同一個 IndexedDB 物件庫的讀寫交易排序。
  * 只借用互斥性，玩家進度仍存在原來的 localStorage。 */
 const lockName = 'mountain-rail-upgrade'
@@ -117,30 +167,31 @@ export function store(s: Save, change?: Change, done?: () => void) {
     if (!live) return false
     live = false
     // 等鎖期間也可能已經跳關。正式檔與收據都不能再碰。
-    const raw = test ? null : localStorage.getItem(K)
+    const prev = test || memory ? null : localStorage.getItem(progress)
+    const full = prev === last ? prev : protectedSave(prev) ? prev : null
+    const raw = test || memory ? null : full ?? localStorage.getItem(K)
     if (raw && raw !== last) {
-      const o = read(raw)
+      const o = candidate(raw)
       if (o) { merge(s, upgrade(o), stale(o) ? null : upgrade(read(last))); last = raw }
     }
-    const prev = test ? null : localStorage.getItem(ledger), guard = read(prev)
+    if (full) legacyStars(s,full)
+    const guard = test || memory || full ? null : read(localStorage.getItem(ledger))
     if (guard?.receiptV === 1) receipts(s, guard, true)
     const draft: Save = change ? JSON.parse(JSON.stringify(s)) : s
     if (change && !change(draft)) return false
     compact(draft)
     const t = JSON.stringify(draft)
-    if (test) localStorage.setItem(K + '-test', t)
-    else {
-      // 舊程式只認主備兩格。先保護收據，主檔失敗則回復原收據。
-      const { receiptV, settled, advances, expired } = draft
-      const next = JSON.stringify({ receiptV, settled, advances, expired })
-      const update = next !== prev && (settled?.length || Object.keys(advances ?? {}).length || expired !== undefined)
-      if (update) localStorage.setItem(ledger, next)
+    if (test && !memory) localStorage.setItem(K + '-test', t)
+    else if (!memory) {
+      localStorage.setItem(progress, t)
       try { localStorage.setItem(K, t) } catch {
-        if (update) localStorage.setItem(ledger, prev ?? '{}')
+        localStorage.setItem(progress, prev ?? 'null')
         return warn()
       }
       last = t
       try { localStorage.setItem(B, t) } catch { /* 保留舊備份 */ }
+      if (trouble.n) trouble.clear()
+      trouble.n = 0
     }
     if (draft !== s) {
       // 音量與自動畫質回呼持有原物件。
@@ -151,7 +202,7 @@ export function store(s: Save, change?: Change, done?: () => void) {
   }
   const failed = () => { live = false; gate = undefined; return warn() }
   try {
-    const result = test ? commit() : serial(commit)
+    const result = test || memory ? commit() : serial(commit)
     if (typeof result === 'boolean') return result
     return new Promise<boolean>(resolve => {
       const timer = setTimeout(() => resolve(failed()), 3000)

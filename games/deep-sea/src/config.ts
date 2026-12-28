@@ -74,6 +74,9 @@ export const MISSIONS: Mission[] = [
   { name: '巨影', pic: 'giant', at: [10, -414, -300], in: [14, -246, -394, .3, -.2], sub: '570 m', ship: { x: 0, z: -400 }, hull: 2, reward: 1200, after: 8, also: 2, ch: ['看過牠的眼睛', '沒吵醒鯨魚'] },
   { name: '靜海回聲', pic: 'trench', at: [86, -305, -139], in: [0, -55, -180, .96, -.2], sub: '60–285 m', ship: { x: 0, z: -174 }, hull: 2, reward: 580, after: 9, ch: ['親自回應五站', '電力 40%'] },
   { name: '潮汐密碼', pic: 'reef', at: [0, -208, -48], in: [0, -48, -192, 0], sub: '48 m', ship: { x: 0, z: -176 }, hull: 2, reward: 620, after: 10, ch: ['親自解六碼', '零失誤'] },
+  // 沉艦打撈
+  { name: '沉艦打撈・銅鐘', pic: 'relic', at: [-30,-202,-168], in: [-30,-166,-205,Math.PI], sub: '206 m', ship: { x: -12, z: -199 }, hull: 2, reward: 720, after: 11, ch: ['沒有翻轉', '無碰撞・105 秒內'] },
+  { name: '沉艦打撈・斷艙', pic: 'wreck', at: [64,-392,-426], in: [64,-424,-395,Math.PI], sub: '868 m', ship: { x: 88, z: -388 }, hull: 2, reward: 1100, after: 12, ch: ['沒有翻轉', '無碰撞・210 秒內'] },
 ]
 export const DAILY = 99
 /** 有編號的任務（每日下潛不算） */

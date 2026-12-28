@@ -30,18 +30,23 @@ export class Mate extends Astronaut {
     // 居民碰撞每秒 30 次，根節點在前後兩個位置間內插。主角和車輛維持原頻率。
     this.posed = false
     this.elapsed += dt
-    while (this.elapsed >= 1 / 30) {
+    // 遠處且鏡頭、投影都看不到時，每秒十次維持工作和移動。回到鏡頭立即補足餘數。
+    const far = !this.follow && Vector3.DistanceSquared(hero, this.pos) > 18 ** 2
+    const unseen = far && (this.root as any).off && !(this.root as any).casting
+    const step = unseen ? .1 : far ? .05 : 1 / 30
+    while (this.elapsed + 1e-9 >= step) {
       this.previous.copyFrom(this.pos); this.prevYaw = this.yaw
-      this.advance(1 / 30, hero, pick)
-      this.elapsed -= 1 / 30
+      this.advance(step, hero, pick)
+      this.elapsed -= step
     }
-    const k = this.elapsed * 30, dy = this.yaw - this.prevYaw
+    const k = this.elapsed / step, dy = this.yaw - this.prevYaw
     Vector3.LerpToRef(this.previous, this.pos, k, this.root.position)
     Quaternion.RotationYawPitchRollToRef(this.prevYaw + Math.atan2(Math.sin(dy), Math.cos(dy)) * k, 0, 0, this.root.rotationQuaternion!)
     if (!this.sampled) return
-    if ((this.root as any).off) {
-      // 鏡頭外的影子共用這副骨架，只在新取樣時同步。
-      if (this.posed && (this.root as any).casting) {
+    if (far || (this.root as any).off) {
+      // 遠處只在姿勢取樣時送骨架，位置和朝向仍每格內插。
+      if (this.posed && (far || (this.root as any).casting)) {
+        this.capture() // 影子已經用新姿勢，回到畫面不要再從舊姿勢內插
         this.joints[0].position = this.n.pelvis.position
         for (let i = 0; i < this.joints.length; i++) this.joints[i].rotationQuaternion = this.n[JN[i]].rotationQuaternion!
       }
@@ -56,11 +61,12 @@ export class Mate extends Astronaut {
       this.joints[i].rotationQuaternion = this.blend
     }
   }
+  private direction = new Vector3()
   private advance(dt: number, hero: Vector3, pick: () => Job | null) {
     const h = Math.hypot(hero.x - this.pos.x, hero.z - this.pos.z); let w = ZERO, run = false; this.reachT = 0
     const go = (t: Vector3, r: number) => {
       const dx = t.x - this.pos.x, dz = t.z - this.pos.z, d = Math.hypot(dx, dz); if (d < r) return true
-      this.stuck = Math.hypot(this.pos.x - this.last.x, this.pos.z - this.last.z) < dt * .35 ? this.stuck + dt : Math.max(0, this.stuck - dt * .5); if (this.stuck > .7) { this.stuck = 0; this.side = (this.side > 0 ? -1 : 1) * 1.6 } this.side -= Math.sign(this.side) * Math.min(Math.abs(this.side), dt); const a = Math.atan2(dx, dz) + Math.sign(this.side) * 1.25; run = d > 9; const k = run ? 1 : .8; w = new Vector3(Math.sin(a) * k, 0, Math.cos(a) * k); return false
+      this.stuck = Math.hypot(this.pos.x - this.last.x, this.pos.z - this.last.z) < dt * .35 ? this.stuck + dt : Math.max(0, this.stuck - dt * .5); if (this.stuck > .7) { this.stuck = 0; this.side = (this.side > 0 ? -1 : 1) * 1.6 } this.side -= Math.sign(this.side) * Math.min(Math.abs(this.side), dt); const a = Math.atan2(dx, dz) + Math.sign(this.side) * 1.25; run = d > 9; const k = run ? 1 : .8; w = this.direction.set(Math.sin(a) * k, 0, Math.cos(a) * k); return false
     }
     if (this.follow) { if (go(hero, 2.6)) this.turn(hero, dt); if (h > 60) this.job = null }
     else if (h < 2.6 && !this.job?.act) { this.turn(hero, dt) }
@@ -78,10 +84,11 @@ export class Mate extends Astronaut {
     if (this.skip_ + 1e-9 < this.interval && this.sampled) return
     const step = faster ? this.skip_ : Math.min(this.skip_, this.interval)
     this.skip_ = Math.max(0, this.skip_ - step)
-    if (this.sampled) this.capture()
+    // 畫面外只用新姿勢投影，think 會在取樣後保留它。
+    if (this.sampled && !(this.root as any).off) this.capture()
     this.lookYaw = h < 9 ? Math.atan2(hero.x - this.pos.x, hero.z - this.pos.z) : this.yaw
     this.lookPitch = 0; this.poseFrame(step); this.posed = true
-    if (!this.sampled) { this.capture(); this.sampled = true }
+    if (!this.sampled) { if (!(this.root as any).off) this.capture(); this.sampled = true }
   }
   private capture() {
     this.lastHip.copyFrom(this.n.pelvis.position)

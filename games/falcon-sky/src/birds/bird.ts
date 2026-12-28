@@ -86,14 +86,20 @@ attribute vec2 aEx; uniform vec4 uFl; varying float vGl; varying vec3 vWp;`)
         .replace('#include <project_vertex>', `#include <project_vertex>
 vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying float vGl; varying vec3 vWp; uniform float uLit, uEdge, uDim;`)
+varying float vGl; varying vec3 vWp; uniform float uLit, uEdge, uDim; uniform vec4 uFl;`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+if(uFl.w>0.) diffuseColor.rgb*=vec3(.68,.81,1.);
 roughnessFactor = mix(.14, roughnessFactor, vGl); roughnessFactor *= mix(1.0, .72, uWet * vGl);`)
+        // uFl.w 只在岩縫內啟用。圓截面上視角餘弦低於 .39 約佔單側體寬 4%，平坦飛羽另限羽尖。
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 { float sh = auxAt(vWp.xz).r; sh = mix(sh, 1.0, smoothstep(0.0, 120.0, vWp.y - 150.0)); reflectedLight.directDiffuse *= sh; reflectedLight.directSpecular *= sh;
-  // 羽毛邊緣透光的柔光
-  float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0); reflectedLight.indirectDiffuse += diffuseColor.rgb * rim * (uAmbSky * .5 + uSunCol * .06 * sh) * vGl;
-  float e = 1.0 - saturate(dot(normal, normalize(vViewPosition))); reflectedLight.indirectDiffuse += uLit * (diffuseColor.rgb * uAmbSky * 1.1 + uHorizon * (e * e * .5 + .04));
+  float e = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+  #ifdef USE_MAP
+  if(uFl.w>0.) reflectedLight.indirectDiffuse+=vec3(.16,.22,.29)*smoothstep(.61,.94,e)*(vMapUv.x<.75?smoothstep(.88,.98,vMapUv.y):1.);
+  else
+  #endif
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * pow(e, 3.0) * (uAmbSky * .5 + uSunCol * .06 * sh) * vGl;
+  reflectedLight.indirectDiffuse += uLit * (diffuseColor.rgb * uAmbSky * 1.1 + uHorizon * (e * e * .5 + .04));
   if (uNight > 0.0) reflectedLight.indirectDiffuse += uNight * (diffuseColor.rgb * mix(vec3(.62, .46, .32), vec3(.20, .26, .40), .5 + .5 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))) + mix(vec3(.55, .40, .26), vec3(.40, .52, .80), .5 + .5 * normal.y) * pow(e, 2.6) * .40);
   vec3 up = normalize((viewMatrix * vec4(uSunDir * .55 + vec3(0.0, .8, 0.0), 0.0)).xyz); reflectedLight.indirectDiffuse += uEdge * mix(.45, 1.0, sh) * uSunCol * pow(e, 4.0) * smoothstep(-.1, .5, dot(normal, up));
   reflectedLight.directDiffuse *= 1.0 - uDim; reflectedLight.indirectDiffuse *= 1.0 - uDim * .8; reflectedLight.directSpecular *= 1.0 - uDim * .6; }`)

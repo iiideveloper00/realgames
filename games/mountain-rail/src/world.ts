@@ -161,7 +161,7 @@ export class World {
   cut() { this.snap = true }
   drag(dx: number, dy: number) { const k = 3.4 / VW; this.oy = clamp(this.oy - dx * k * 1.2, -2.6, 2.6); this.op = clamp(this.op + dy * k, -.35, .95); this.idle = 0 }
   /** 依視角算鏡頭；td＝行進方向（路徑座標） */
-  view(dt: number, p: Path, s: number, facing: 1 | -1, td: 1 | -1, v: number, dragging: boolean) {
+  view(dt: number, p: Path, s: number, facing: 1 | -1, td: 1 | -1, v: number, dragging: boolean, opening = 0) {
     const m = this.train.loco.m, c = this.cam, tn = bore(p, s, 34), P = Q(), T = Q(); this.idle += dt; if (!dragging && this.idle > 2.6) { this.oy = damp(this.oy, 0, 1.6, dt); this.op = damp(this.op, 0, 1.6, dt) }
     let want = 56 + clamp(v / 16) * 7, k = 30, cs = s; const f = facing * td
     if (this.override) { P.copy(this.override.p); T.copy(this.override.t); want = this.override.fov ?? 44; k = 2.2 }
@@ -170,9 +170,10 @@ export class World {
       const st = stopAt(p, s, 75, 75), w = st ? -st.side * facing : 1; this.side = damp(this.side, w, 1.6, dt); const q = this.side, up = (1 - q * q) * 4; P.set(q * (tn ? 1.72 : 3.1), (tn ? 1.7 : 1.45) + up + this.op * 3, tn ? 3.4 : 1.9 + Math.abs(this.oy) * 1.5).applyMatrix4(m); T.set(q * .35, 1.15 + up * .3, f > 0 ? -5.2 : 9).applyMatrix4(m); if (this.oy) T.sub(P).applyAxisAngle(Q(0, 1, 0), -this.oy).add(P); want = 58; k = 40
     } else {
       // 跟車：站在車旁稍高的地方；連續彎走內側，前方軌道才不會被自己的車擋住；換邊時抬高越過車頂
-      const st2 = stopAt(p, s, 60, 75), hood = f > 0 ? 1 : 0, e0 = tn ? Math.min(ss(tn.a - 34, tn.a - 4, s), 1 - ss(tn.b + 16, tn.b + 34, s)) : 0, e = e0 * (1 - hood), back = lerp(9.5 + clamp(v / 16) * 3.5, 10.5, e), th = p.at(p.th, s - td * back), /* 經過站房：抬高、往外讓，屋簷和站牌才不會擋住半個畫面 */ house = st2?.kind === 'main' ? ss(1.5, 6, v) * (1 - ss(16, 46, Math.abs(s - td * back - (st2.a + st2.b) / 2))) : 0
+      // 追車起點：桿子與廟在左後方，先靠近駕駛室，出彎後再拉回正常跟車距離。
+      const st2 = stopAt(p, s, 60, 75), hood = f > 0 ? 1 : 0, e0 = tn ? Math.min(ss(tn.a - 34, tn.a - 4, s), 1 - ss(tn.b + 16, tn.b + 34, s)) : 0, e = e0 * (1 - hood), back = lerp(lerp(9.5 + clamp(v / 16) * 3.5, 10.5, e), 3.5, opening), th = p.at(p.th, s - td * back), /* 經過站房：抬高、往外讓，屋簷和站牌才不會擋住半個畫面 */ house = st2?.kind === 'main' ? ss(1.5, 6, v) * (1 - ss(16, 46, Math.abs(s - td * back - (st2.a + st2.b) / 2))) : 0
       { let kk = 0; for (let a = -10; a <= 60; a += 10) kk += p.at(p.k, clamp(s + td * a, 0, p.len)) / 8; if (st2) this.latT = -st2.side * (2.4 + 2 * house); else if (Math.abs(kk) > .007) this.latT = Math.sign(kk) * 4; else if (Math.abs(this.latT) < 4) this.latT = Math.sign(this.latT) * 4 }
-      this.lat = damp(this.lat, this.latT, 1.1, dt); const gg = this.gorge, lx = this.lat * (1 - e) * (1 - .8 * gg), over = (1 - ss(1.3, 2.6, Math.abs(lx))) * (1 - e)
+      this.lat = damp(this.lat, this.latT, 1.1, dt); const gg = this.gorge, lx = lerp(this.lat, -2.6, opening) * (1 - e) * (1 - .8 * gg), over = (1 - ss(1.3, 2.6, Math.abs(lx))) * (1 - e)
       p.pos(s - td * back, O); P.set(O.x + Math.cos(th) * lx, O.y + lerp(5, 3.6, e) + over * 1.9 + house * 2.7 + gg * 2.2, O.z + Math.sin(th) * lx); if (e < .5) P.y = Math.max(P.y, this.hf.height(P.x, P.z) + 1.3); p.pos(clamp(s + td * (lerp(7, 14, e) + house * 6), 0, p.len), O); T.set(O.x, O.y + lerp(1, 2.2, e) + house * 1.6, O.z); cs = s - td * back
       const w = ss(.02, .3, Math.abs(this.oy) + Math.abs(this.op)); if (w > 0 && e < .5) { const L = Q().setFromMatrixPosition(m).add(Q(0, 1.5, 0)), D = Q().copy(P).sub(T); const yaw = Math.atan2(D.x, D.z) + this.oy, pit = .3 + this.op, R = 15; const U = Q(Math.sin(yaw) * Math.cos(pit) * R, Math.sin(pit) * R, Math.cos(yaw) * Math.cos(pit) * R).add(L); U.y = Math.max(U.y, this.hf.height(U.x, U.z) + 1.4); P.lerp(U, w); T.lerp(L, w) } k = lerp(7, 40, e0)
       // 隧道裡車頂離洞頂只有一公尺，跟在後面什麼都看不到：移到駕駛室上方往前看
@@ -208,8 +209,20 @@ export class World {
   /** 夜裡車窗透出暖光、月光勾出車身 */
   private glow(night: number) { for (let i = 0; i < (this.opp.g.visible ? 2 : 1); i++) for (const c of (i ? this.opp : this.train).cars) { const g = c.mats.glass, b = c.cab.value, on = c instanceof Coach; if (on) b.set(0, 3.42, 2.45, night * (this.aim > -20 ? 2.1 : 1.5)); else if (c instanceof Steam) b.set(2.35, .74, 1.45, night * .32); else if (c instanceof Diesel) b.set(.4, .82, 2.5, night * .4); g.emissive.set(0xff9a3c); g.emissiveIntensity = on ? night * (this.aim > -20 ? .34 : .22) : 0 } const r = night * (1 - this.inTunnel) * 1.15; G.uRim.value.setRGB(.62 * r, .78 * r, r) }
   /** 車頭燈：照多遠、多亮（首頁夜裡照近一點、亮一點，軌道才看得到） */ aim = -27; lampK = 1
-  lights(night: number) { this.night = night; this.glow(night)
-    const L = this.train.loco as Steam | Diesel, on = Math.max(night, this.inTunnel); const p = Q().copy(L.lampAt).applyMatrix4(L.m), t = Q(0, .1, this.aim).applyMatrix4(L.m), wx = this.env.rainAmt; this.spot.position.copy(p); this.spot.target.position.copy(t); this.spot.target.updateMatrixWorld(); this.spot.angle = this.aim > -20 ? .86 : .36; this.spot.penumbra = this.aim > -20 ? 1 : .7; this.spot.intensity = on > .04 ? (260 + 1500 * wx) * on * this.lampK + 420 * this.inTunnel : 0; const f = Q(0, 0, -1).transformDirection(L.m); this.env.lampRain(p, f, on * (1 - this.inTunnel)); this.cone.visible = on > .3; { const m = this.cone.material as THREE.ShaderMaterial; m.uniforms.uA.value = (on - .3) * (.05 + .2 * wx + .06 * clamp(this.env.cur.fogD / .005)) * (1 - .6 * this.inTunnel); this.cone.position.copy(p); this.cone.quaternion.setFromRotationMatrix(L.m) } L.lampMat.emissiveIntensity = .4 + on * 9; const toC = Q().copy(this.cam.position).sub(p).normalize(), k = clamp(f.dot(toC)); this.beam.position.copy(p).addScaledVector(f, .25); this.beam.material.opacity = on * (.15 + .85 * k); this.beam.scale.setScalar(1.2 + 2.6 * k); (this.lamps.material as THREE.PointsMaterial).opacity = night * .85; this.lamps.visible = night > .02; G.uNi.value = night
+  private dayTrain?: Train['cars']
+  private dayOpp?: Train['cars']
+  lights(night: number, lead?: { p: THREE.Vector3, t: THREE.Vector3 }) {
+    // 白天只在換車、出隧道或天亮時重設燈光。保留燈的數量與著色器。
+    const day = night === 0 && this.inTunnel < .0001
+    const opp = this.opp.g.visible ? this.opp.cars : undefined
+    if (day && this.dayTrain === this.train.cars && this.dayOpp === opp) return
+    this.dayTrain = day ? this.train.cars : undefined
+    this.dayOpp = opp
+    this.beam.visible = !day
+    this.night = night; this.glow(night)
+    const L = this.train.loco as Steam | Diesel, on = Math.max(night, this.inTunnel); // 接掛後由最前端的救援燈投射，同一盞聚光燈，避免穿過整節客車。
+    const p = lead?.p ?? Q().copy(L.lampAt).applyMatrix4(L.m), t = lead?.t ?? Q(0, .1, this.aim).applyMatrix4(L.m), wx = this.env.rainAmt
+    this.spot.position.copy(p); this.spot.target.position.copy(t); this.spot.target.updateMatrixWorld(); this.spot.angle = lead ? .47 : this.aim > -20 ? .86 : .36; this.spot.penumbra = this.aim > -20 ? 1 : .7; this.spot.intensity = on > .04 ? (260 + 1500 * wx) * on * this.lampK + 420 * this.inTunnel : 0; const f = Q(0, 0, -1).transformDirection(L.m); this.env.lampRain(p, f, on * (1 - this.inTunnel)); this.cone.visible = on > .3; { const m = this.cone.material as THREE.ShaderMaterial; m.uniforms.uA.value = (on - .3) * (.05 + .2 * wx + .06 * clamp(this.env.cur.fogD / .005)) * (1 - .6 * this.inTunnel); this.cone.position.copy(p); if (lead) this.cone.quaternion.setFromUnitVectors(Q(0,0,-1), Q().subVectors(t,p).normalize()); else this.cone.quaternion.setFromRotationMatrix(L.m) } L.lampMat.emissiveIntensity = .4 + on * 9; const toC = Q().copy(this.cam.position).sub(p).normalize(), k = clamp(f.dot(toC)); this.beam.position.copy(p).addScaledVector(f, .25); this.beam.material.opacity = on * (.15 + .85 * k); this.beam.scale.setScalar(1.2 + 2.6 * k); (this.lamps.material as THREE.PointsMaterial).opacity = night * .85; this.lamps.visible = night > .02; G.uNi.value = night
   }
   private amb = new THREE.Color(); private sS = 0; private sN = 0
   /** 首頁第一次畫之前：貼圖一張一張送，看得到的東西一小批一小批畫 */
@@ -218,7 +231,12 @@ export class World {
     if (draw) { const t = fresh.shift(); if (t) this.gl.initTexture(t) }
     const c = this.cam, e = this.env, tn = bore(this.camP, this.camS, 14); this.inTunnel = damp(this.inTunnel, tn && this.camS > tn.a - 1 && this.camS < tn.b + 1 ? 1 : 0, 4, dt); e.tunnel = this.inTunnel; c.updateMatrixWorld(); e.update(dt, c.position, Q().setFromMatrixPosition(this.train.loco.m)); { const M = c.matrixWorld.elements, l = hy(M[8], M[10]) || 1; EYE.x = c.position.x; EYE.z = c.position.z; EYE.fx = -M[8] / l; EYE.fz = -M[10] / l; EYE.k = this.zoom * clamp(56 / c.fov, 1, 2.4) } const deep = !!tn && this.camS > tn.a + 26 && this.camS < tn.b - 26; this.veg.group.visible = !deep; this.ter.group.visible = !deep; if (deep) terrainView(c, SPAN); else { this.ter.update(c); this.veg.update(c.position, SPAN) } this.tr.update(c.position, SPAN); this.town.update(c.position, this.tr.range * .75)
     let best: World['tr']['tunnels'][number] | null = null, bd = 420 * 420; for (const q of this.tr.tunnels) { const d = q.c.distanceToSquared(c.position); if (d < bd) { bd = d; best = q } } if (best) { this.ter.u.uP0.value = best.a; this.ter.u.uP1.value = best.b } else { this.ter.u.uP0.value = NO; this.ter.u.uP1.value = NO }
-    this.amb.copy(e.C.hor).multiplyScalar(.62 * e.cur.envI * (1 - .8 * this.inTunnel)).lerp(e.C.zen, .25); this.puffs.wind.set(1.1 + e.rainAmt * 2.4, 0, .5 + e.rainAmt); this.puffs.update(dt, c, this.amb, e.cur.sunI * (1 - .9 * this.inTunnel)); if (!draw) return; this.dirty = false; if (this.tier) { /* 停著不動時影子隔一格更新就好 */ const v = this.camS - this.sS; this.sS = this.camS; this.gl.shadowMap.needsUpdate ||= Math.abs(v) > .002 || !(this.sN = (this.sN + 1) % 2) } this.gl.info.reset(); this.gl.render(this.sc, c); this.stats.calls = this.gl.info.render.calls; this.stats.tris = this.gl.info.render.triangles
+    this.amb.copy(e.C.hor).multiplyScalar(.62 * e.cur.envI * (1 - .8 * this.inTunnel)).lerp(e.C.zen, .25); this.puffs.wind.set(1.1 + e.rainAmt * 2.4, 0, .5 + e.rainAmt); this.puffs.update(dt, c, this.amb, e.cur.sunI * (1 - .9 * this.inTunnel)); if (!draw) return; this.dirty = false; if (this.tier) { // 重用整張陰影圖，最長約 1/30 秒。跳遠或換場立刻重畫。
+      this.sN += dt
+      if (!dt || this.sN >= 1 / 30 - .0001 || Math.abs(this.camS - this.sS) > .5 || this.gl.shadowMap.needsUpdate) {
+        this.sS = this.camS; this.sN = 0; this.gl.shadowMap.needsUpdate = true
+      }
+    } this.gl.info.reset(); this.gl.render(this.sc, c); this.stats.calls = this.gl.info.render.calls; this.stats.tris = this.gl.info.render.triangles
   }
   /** 地形高度，軌道附近改用道碴面 */
   ground(p: Path, s0: number) { const a = p.pos(s0, { x: 0, y: 0, z: 0 }), t = p.at(p.th, s0), hf = this.hf; return (x: number, z: number) => { const ds = (x - a.x) * Math.sin(t) - (z - a.z) * Math.cos(t), d = hf.trackDist(x, z); return lerp(p.at(p.y, s0 + ds) - .17, hf.height(x, z), ss(1.1, 3, d)) } }

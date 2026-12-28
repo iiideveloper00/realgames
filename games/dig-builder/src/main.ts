@@ -74,16 +74,13 @@ async function main() {
     const undo: (() => void)[] = [], rt = sg.getShadowMap() as any;
     rt.all = true;
     try {
-      const meshes = solid().filter(visible);
+      const meshes = (scene.meshes as Mesh[]).filter(visible);
       await inFrames('prepareDraw', meshes.length, i => {
         const m = meshes[i];
         for (let q: any = m; q; q = q.parent) if (!q.isEnabled(false)) {
           const k = q; k.setEnabled(true); undo.push(() => k.setEnabled(false));
         }
-        if ((m as any)._thinInstanceDataStorage?.matrixData && m.thinInstanceCount === 0) {
-          m.thinInstanceCount = 1; (m as any)._markSubMeshesAsAttributesDirty();
-          undo.push(() => { m.thinInstanceCount = 0; });
-        }
+        if (primeInstance(m)) undo.push(() => { m.thinInstanceCount = 0; });
         // 已啟用但在首頁鏡頭外的物件也要畫，包含同一個剛被打開的父節點下的其他零件。
         const a = m.alwaysSelectAsActiveMesh;
         m.alwaysSelectAsActiveMesh = true; undo.push(() => { m.alwaysSelectAsActiveMesh = a; });
@@ -108,23 +105,31 @@ async function main() {
     }
   };
   // 預熱全部留在載入畫面內，避免快速開工時和第一關搶主執行緒。
-  const solid = () => (scene.meshes as Mesh[]).filter(m => m.material && m.getTotalVertices?.() > 0), check = (m: Mesh) => { const none = !!(m as any)._thinInstanceDataStorage?.matrixData && m.thinInstanceCount === 0; /* 沒實例的時候算過的條件不能沿用，不然第一個人走進畫面才補編 */ if (none) { m.thinInstanceCount = 1; (m as any)._markSubMeshesAsAttributesDirty(); } const r = m.isReady(true); if (none) m.thinInstanceCount = 0; return r; };
+  // 空批次也用實際網格的 THIN_INSTANCES 編譯，檢查或試畫後還原數量。
+  const primeInstance = (m: Mesh) => {
+    if (!(m as any)._thinInstanceDataStorage?.matrixData || m.thinInstanceCount !== 0) return;
+    m.thinInstanceCount = 1; (m as any)._markSubMeshesAsAttributesDirty(); return true;
+  };
   const warmed = new WeakMap<Mesh, string>();
-  const signature = (m: Mesh) => [warmVersion, scene.environmentTexture?.uniqueId, m.material?.uniqueId, m.nonUniformScaling, m.hasThinInstances, ...m.getVerticesDataKinds()].join('|');
+  const signature = (m: Mesh) => [warmVersion, scene.environmentTexture?.uniqueId, m.material!.uniqueId, m.material!.transparencyMode, m.nonUniformScaling, m.hasThinInstances, ...m.getVerticesDataKinds()].join('|');
   let warmRun = 0;
   const ready = async (f: (m: Mesh) => boolean, ms = 7500) => {
     const run = ++warmRun;
     const until = performance.now() + ms, pending: Mesh[] = [], meshes = scene.meshes.slice() as Mesh[];
     await inFrames('filterWarm', meshes.length, i => {
       const m = meshes[i];
-      if (run === warmRun && !m.isDisposed() && m.material && m.getTotalVertices?.() > 0 && f(m)) pending.push(m);
+      if (run !== warmRun || m.isDisposed() || !f(m)) return;
+      // 拆除場共用 puff 材質但改了透明模式。避免同幀快取或熱替換拿舊 effect 回報就緒。
+      if (game.loading && m === fx.puffs.mesh) m.subMeshes[0].setEffect(null);
+      pending.push(m);
     });
     do {
       const count = pending.length;
       await inFrames('ready', count, j => {
         const i = count - j - 1, mesh = pending[i];
         if (run === warmRun && !mesh.isDisposed()) {
-          if (!check(mesh)) return;
+          const empty = primeInstance(mesh);
+          try { if (!mesh.isReady(true)) return; } finally { if (empty) mesh.thinInstanceCount = 0; }
           warmed.set(mesh, signature(mesh));
         }
         pending[i] = pending[pending.length - 1]; pending.pop();
@@ -142,7 +147,7 @@ async function main() {
   // 在首頁建好音效節點，第一次觸控只喚醒已準備的音訊。
   try { snd.start(true); } catch { /* 只允許手勢建立音訊的裝置稍後重試 */ }
   await nap();
-  const visible = (m: Mesh) => m.name !== 'pdome';
+  const visible = (m: Mesh) => m.name !== 'pdome' && !!m.material && m.getTotalVertices?.() > 0;
   await ready(visible); step(98); await draw(); step(99);
   game.warm = () => ready(m => visible(m) && warmed.get(m) !== signature(m), 1200);
   frame(.016); slim(); open = true; live = game; if (outer) game.freeze(true); step(100); if ((window as any).__tap) { await game.thawed(); const id = game.bootAction(); if (id) { hud.on(id, true); for (let i = 0; i < 300 && (game.state === 'title' || game.loading); i++) await nap(20); } } boot.classList.add('off'); setTimeout(() => boot.remove(), 900);
@@ -150,13 +155,27 @@ async function main() {
   const away = () => { hud.drop(); if (game.state === 'play' || game.state === 'free') game.pause(); else game.flush(); snd.suspend(); }; window.addEventListener('pagehide', away); /* 別的分頁剛存過新進度：回到這一頁就重新載入，不拿舊的蓋掉新的 */ const again = () => { if (!document.hidden && outdated()) location.reload(); }; document.addEventListener('visibilitychange', again); window.addEventListener('focus', again); window.addEventListener('pageshow', () => { if (!document.hidden && !game.frozen) snd.resume(); });
   /* 有些瀏覽器要真的放開手指才肯出聲 */ window.addEventListener('pointerup', () => { if (snd.ctx && snd.ctx.state !== 'running' && !document.hidden && !game.frozen) snd.resume(); }, true);
   /* 手機直拿：遮住整個畫面並暫停，不會在看不到的地方計時 */ const up = matchMedia('(orientation:portrait) and (pointer:coarse)'); up.addEventListener('change', () => { if (up.matches && window.top === window) game.pause(); /* 在入口網站裡由外層管 */ });
-  /* 只有 APK 裡才接：這個套件在網頁上也會聽「切到背景」，入口網站的假事件會被它當真，多跳一頁暫停 */ if ((window as any).Capacitor?.isNativePlatform?.()) import('@capacitor/app').then(({ App }) => { App.addListener('backButton', async () => { if (!game.back()) { if (await game.flush()) App.exitApp(); else hud.toast('warn', '未能存檔', true); } }); App.addListener('appStateChange', s => { s.isActive ? snd.resume() : away(); }); App.addListener('pause', away); /* 來電、半遮住的視窗 */ App.addListener('resume', () => { if (!document.hidden) snd.resume(); }); }).catch(() => { });
+  /* 只有 APK 裡才接：這個套件在網頁上也會聽「切到背景」，入口網站的假事件會被它當真，多跳一頁暫停 */ if ((window as any).Capacitor?.isNativePlatform?.()) import('@capacitor/app').then(({ App }) => { App.addListener('backButton', () => { void game.nativeBack(() => void App.exitApp()); }); App.addListener('appStateChange', s => { s.isActive ? snd.resume() : away(); }); App.addListener('pause', away); /* 來電、半遮住的視窗 */ App.addListener('resume', () => { if (!document.hidden) snd.resume(); }); }).catch(() => { });
   window.addEventListener('keydown', e => { if (e.code === 'Escape') game.back(); if (e.code === 'KeyC') hud.on('cam', true); });
   const texMB = () => { let b = 0; for (const t of engine.getLoadedTexturesCache()) { if ((t as any)._bytes) { b += (t as any)._bytes; continue; } const bpp = (t.type === 2 ? 2 : t.type === 1 ? 4 : 1) * (t.format === 6 ? 1 : 4); b += (t.width || 0) * (t.height || 0) * (t.depth || 1) * (t.isCube ? 6 : 1) * bpp * (t.generateMipMaps ? 1.33 : 1); } return b / 1048576; };
+  const unlockTestLevel = (m: number) => {
+    if (m === 28 || m === 29) {
+      game.save.done = Math.max(24,game.save.done);
+      if (m === 29) game.save.demolition.mural ||= 1;
+    }
+  };
   /* 量測和測試用。外面的程式一碰到遊戲（跳關、機器人、改小鎮、直接拿 game），這個分頁就換到測試存檔，碰不到玩家的進度 */ (window as any).__game = { get key() { return slotKey(); }, get game() { sandbox(); return game; }, slow, entry,
+    async demolition(m: number, keep?: number) {
+      sandbox(); unlockTestLevel(m);
+      if (m !== 28 && m !== 29) throw Error('28 / 29');
+      hud.screen(null); await game.begin(m);
+      if (game.mission !== m || !game.demolition) throw Error('未進入拆除工地');
+      if (keep !== undefined) game.demolition.preview(Math.max(0, Math.floor(keep)));
+      return game.state;
+    },
     get scene() { sandbox(); return scene; }, get engine() { sandbox(); return engine; },
     get world() { sandbox(); return world; }, get ter() { sandbox(); return ter; },
     get apply() { sandbox(); return apply; }, get sky() { sandbox(); return sky; },
-    get snd() { sandbox(); return snd; }, get tier() { return tier; }, get pace() { sandbox(); return pace; }, manual(v: boolean) { sandbox(); manual = v; pace.wait(); }, step(n = 1, dt = 1 / 30, render = false) { sandbox(); for (let i = 0; i < n; i++) { game.update(dt); if (game.state !== 'pause') { ter.update(dt, game.cam.position, lod); phys(dt); rain.update(game.cam.position); } if (render) scene.render(); } if (!render) scene.render(); }, town(k: string, seed = 1, wx = 'clear', find = -1, p?: string) { sandbox(); game.save.job = { day: 0, daily: false, k, seed, wx: wx as any, goal: 'safe', pay: 90000, par: 300, find, p }; }, build(ks: string[]) { sandbox(); game.save.town = ks.map((k, i) => ({ k, s: i + 1 })); }, goto: async (m: number, s = 0) => { sandbox(); hud.screen(null); await game.begin(m); if (s) await game.setup(m, s); }, stats() { const e = engine as any; return { tier, fps: +(1000 / pace.ft).toFixed(1), cap: pace.cap, scale: pace.scale, draws: inst.drawCallsCounter.lastSecAverage || inst.drawCallsCounter.current, tris: Math.round(scene.getActiveIndices() / 3), frameMs: +inst.frameTimeCounter.lastSecAverage.toFixed(2), simMs: +simMs.toFixed(2), soilMs: +ter.soil.lastMs.toFixed(2), tiles: ter.soil.activeTiles, meshMs: +ter.meshMs.toFixed(2), texMB: +texMB().toFixed(1), verts: scene.getTotalVertices(), w: e.getRenderWidth(), h: e.getRenderHeight(), clods: fx.count }; } };
+    get snd() { sandbox(); return snd; }, get tier() { return tier; }, get pace() { sandbox(); return pace; }, manual(v: boolean) { sandbox(); manual = v; pace.wait(); }, step(n = 1, dt = 1 / 30, render = false) { sandbox(); for (let i = 0; i < n; i++) { game.update(dt); if (game.state !== 'pause') { ter.update(dt, game.cam.position, lod); phys(dt); rain.update(game.cam.position); } if (render) scene.render(); } if (!render) scene.render(); }, town(k: string, seed = 1, wx = 'clear', find = -1, p?: string) { sandbox(); game.save.job = { day: 0, daily: false, k, seed, wx: wx as any, goal: 'safe', pay: 90000, par: 300, find, p }; }, build(ks: string[]) { sandbox(); game.save.town = ks.map((k, i) => ({ k, s: i + 1 })); }, goto: async (m: number, s = 0) => { sandbox(); unlockTestLevel(m); hud.screen(null); await game.begin(m); if (s) await game.setup(m, s); }, stats() { const e = engine as any; return { tier, fps: +(1000 / pace.ft).toFixed(1), cap: pace.cap, scale: pace.scale, draws: inst.drawCallsCounter.lastSecAverage || inst.drawCallsCounter.current, tris: Math.round(scene.getActiveIndices() / 3), frameMs: +inst.frameTimeCounter.lastSecAverage.toFixed(2), simMs: +simMs.toFixed(2), soilMs: +ter.soil.lastMs.toFixed(2), tiles: ter.soil.activeTiles, meshMs: +ter.meshMs.toFixed(2), texMB: +texMB().toFixed(1), verts: scene.getTotalVertices(), w: e.getRenderWidth(), h: e.getRenderHeight(), clods: fx.count }; } };
 }
 main().catch(e => { console.error(String(e?.stack ?? e)); (window as any).__bootErr = 1; (window as any).__fail?.(); });

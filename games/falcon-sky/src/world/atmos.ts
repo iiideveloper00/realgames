@@ -110,7 +110,11 @@ export function skyLight() {
     let dx = x, dy = Math.max(y0, 0), dz = q; if (low) { dy = .012; const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l }
     const s = Math.max(dx * D.x + dy * D.y + dz * D.z, 0), t = Math.exp(-dy * 3.4), e = Math.exp(-dy * 16) * .55, k = (s ** 5 * .32 + s ** 40 * .55) * (1 - .92 * st) * (.35 + .65 * t), sk = low ? 0 : st * Math.min(1, dy / .2) ** 2 * (3 - 2 * Math.min(1, dy / .2))
     for (let j = 0; j < 3; j++) { let v = z[j] + (h[j] - z[j]) * t; v += (h[j] * 1.08 - v) * e; v += a[j] * k; if (low) v *= .93 + .07 * st; c[j] = v + (sc[j] - v) * sk }
-    S[0].x += c[0]; S[0].y += c[1]; S[0].z += c[2]; [x, y0, q].forEach((w, j) => { const o = S[j + 1]; o.x += c[0] * w; o.y += c[1] * w; o.z += c[2] * w })
+    S[0].x += c[0]; S[0].y += c[1]; S[0].z += c[2]
+    for (let j = 0; j < 3; j++) {
+      const w = j === 0 ? x : j === 1 ? y0 : q, o = S[j + 1]
+      o.x += c[0] * w; o.y += c[1] * w; o.z += c[2] * w
+    }
   }
   S[0].multiplyScalar(1 / n); for (let j = 1; j < 4; j++) S[j].multiplyScalar(2 / n)
 }

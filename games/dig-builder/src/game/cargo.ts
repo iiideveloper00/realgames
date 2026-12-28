@@ -33,6 +33,17 @@ function suggest(board: string[]): Move | undefined {
   }
 }
 
+export function normalizeCargo(port: Game['save']['port']) {
+  const p = port.sort;
+  if (p === undefined) return;
+  if (Array.isArray(p) && p.length === 5 && p.every(s => typeof s === 'string' && s.length <= 3)
+      && p.join('').split('').sort().join('') === 'AAABBBCCC') {
+    if (done(p)) port.sorted = true;
+    else { const next = suggest(p); if (next) return next; }
+  }
+  delete port.sort;
+}
+
 export class Cargo {
   private board = initial;
   private pick = -1;
@@ -44,10 +55,8 @@ export class Cargo {
   private target = { x: 0, y: 0, t: '' };
   constructor(private g: Game) {}
   enter() {
-    const p = this.g.save.port.sort;
-    const valid = Array.isArray(p) && p.length === 5 && p.every(s => typeof s === 'string' && s.length <= 3)
-      && p.join('').split('').sort().join('') === 'AAABBBCCC' && suggest(p);
-    this.board = valid ? p! : initial;
+    const valid = normalizeCargo(this.g.save.port);
+    this.board = this.g.save.port.sort ?? initial;
     this.pick = -1; this.misses = this.help = this.wait = 0;
     this.hint = valid || suggest(initial)!;
     this.g.harbor.set.arrange(this.board);
@@ -103,12 +112,14 @@ export class Cargo {
       }
       return { left, right, top, bottom };
     });
+    const narrow = boxes.some((b,i) => i && (b.left+b.right-boxes[i-1].left-boxes[i-1].right)/2 < 58);
+    const col = (view.w - view.sl - view.sr) / 5;
     const html = this.board.map((s, i) => {
       const b = boxes[i];
-      const left = i ? (boxes[i-1].right + b.left) / 2 + .25 : Math.max(view.sl, b.left - 6);
-      const right = i < 4 ? (b.right + boxes[i+1].left) / 2 - .25 : Math.min(view.w - view.sr, b.right + 6);
+      const left = narrow ? view.sl + i*col : i ? (boxes[i-1].right + b.left) / 2 + .25 : Math.max(view.sl, b.left - 6);
+      const right = narrow ? view.sl + (i+1)*col : i < 4 ? (b.right + boxes[i+1].left) / 2 - .25 : Math.min(view.w - view.sr, b.right + 6);
       const center = (left + right) / 2, width = right - left;
-      const bottom = Math.min(view.h - view.sb, b.bottom + 9);
+      const bottom = Math.min(view.h - view.sb - 35, b.bottom + 9);
       const height = Math.max(56, bottom - Math.max(72, b.top - 5));
       if (next === i) { this.target.x = center; this.target.y = bottom - height + 5; }
       const active = this.pick === i, ok = this.pick < 0 ? this.canPick(i) : this.dest(i);

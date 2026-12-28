@@ -8,6 +8,7 @@ export interface Save {
   /** 第二階段：熔岩管、基地計畫、每日任務、六輪車配備、上次離開的時間 */
   cave: { in: boolean; lights: number[][]; finds: string[] }; proj: string[]; harvest: number; days: Record<string, number>; best: Record<string, number>; load: number; seen: number; /** 玩過的每日任務當天是什麼（任務,天候,條件） */ done: Record<string, string>
   /** 第三階段：長途遠征 */
+  flight?: import('./flight').FlightLog
   trip: TripS
   /** 從舊格子搬過來時，舊檔那時候的時間；重新開始的不再搬 */ from?: number
 }
@@ -26,7 +27,8 @@ export function migrate(s: any): Save | null {
 /** 舊版寫的那一格。還開著的舊版分頁只會寫到這裡，蓋不到新進度；我們只讀不寫，剛好也是備份 */
 const OLD = 'mars-base.v1', BOX = 'mars-base.box'
 let K = 'mars-base.v2', /** 這個分頁上次讀到或寫下的是哪一份 */ mine = 0
-let revision: string | null = null, restarting = false
+let generation = 0
+let revision: string | null = null, legacy: string | null = null, restarting = false
 const raw = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
 const parse = (t: string | null): any => { try { return JSON.parse(t ?? 'null') } catch { return null } }
 /** 除錯跳關與量測：這個分頁從此用另一格存檔，碰不到玩家的進度 */
@@ -37,24 +39,91 @@ const ahead = (b: Save, a: Save) => b.step !== a.step ? b.step > a.step : b.time
 export const load = (): Save | null => {
   try {
     if (restarting && !newer()) return null
+    generation++
     restarting = false
     const r = parse(revision = raw(K)), a = migrate(r); mine = r?.seen ?? 0; if (box.on) return a
-    const b = migrate(parse(raw(OLD))); if (b && (!a || (b.seen > (a.from ?? 0) && ahead(b, a)))) { b.from = b.seen; return b } return a   // 第一次換過來，或舊分頁真的玩得比較前面
+    const b = migrate(parse(legacy = raw(OLD))); if (b && (!a || (b.seen > (a.from ?? 0) && ahead(b, a)))) { b.from = b.seen; return b } return a   // 第一次換過來，或舊分頁真的玩得比較前面
   } catch { return null }
 }
 /** 別的分頁已經寫了更新的一份：這個分頁手上的是舊的 */
 export const newer = () => raw(K) !== revision
+export const legacyChanged = () => !box.on && raw(OLD) !== legacy
 /** 這次開啟期間，存檔空間滿了（十款遊戲共用同一份空間） */
 export const full = { on: false }
 /** 存不進去就先丟掉自己的首頁照片再試一次；還是不行回傳 false，讓畫面告訴玩家 */
-export const store = (s: Save) => {
-  if (newer()) return false; s.seen = Math.max(Date.now(), mine + 1); const t = JSON.stringify(s), put = () => { localStorage.setItem(K, t); revision = t; mine = s.seen
+function putSave(s: Save) {
+  if (newer()) return false
+  s.seen = Math.max(Date.now(), mine + 1); const t = JSON.stringify(s), put = () => { if (newer()) return false; localStorage.setItem(K, t); revision = t; mine = s.seen
     if (restarting) { restarting = false; try { localStorage.removeItem(name('shot')) } catch { /* 照片可留 */ } }
     return true }
   try { return put() } catch { try { full.on = true; localStorage.removeItem(name('shot')); return put() } catch { return false } }
 }
+// 同一頁依序排隊。切換存檔或重新讀取後，作廢仍在等鎖的舊快照。
+let pending: Promise<boolean> | null = null
+export const saving = () => pending
+// 沒有 Web Locks 的舊 WebView 用同一個讀寫交易排隊。資料仍只存原本那一格。
+let guard: Promise<IDBDatabase> | undefined
+async function withGuard(work: () => boolean, signal: AbortSignal) {
+  const connection = guard ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('mars-base.writer', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('guard')
+    open.onsuccess = () => {
+      const db = open.result
+      if (guard !== connection) { db.close(); reject(); return }
+      db.onversionchange = db.onclose = () => { if (guard === connection) guard = undefined; db.close() }
+      resolve(db)
+    }
+    open.onerror = open.onblocked = () => reject()
+  })
+  const reset = () => {
+    if (guard !== connection) return
+    guard = undefined
+    void connection.then(db => db.close(), () => {})
+  }
+  signal.addEventListener('abort', reset, { once: true })
+  try {
+    const db = await connection
+    if (signal.aborted) return false
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction('guard', 'readwrite')
+      signal.addEventListener('abort', () => { try { tx.abort() } catch { /* 交易已結束 */ } }, { once: true })
+      tx.onabort = tx.onerror = () => reject()
+      tx.objectStore('guard').get(0).onsuccess = () => resolve(work())
+    })
+  } catch { reset(); return false }
+  finally { signal.removeEventListener('abort', reset) }
+}
+export function store(s: Save): boolean | Promise<boolean> {
+  if (restarting) s.from = 9e15
+  const locks = typeof window !== 'undefined' && window.navigator?.locks
+  if (box.on || (!locks && typeof indexedDB === 'undefined')) return putSave(s)
+  const key = K, id = generation, copy = structuredClone(s), controller = new AbortController()
+  const { signal } = controller
+  const write = () => {
+    if (signal.aborted || key !== K || id !== generation || !putSave(copy)) return false
+    s.seen = copy.seen
+    if (copy.from !== undefined) s.from = copy.from
+    return true
+  }
+  // 即使平台沒回報取消，也要放行重試。延遲抵達的回呼不可再寫入。
+  const job = new Promise<boolean>(resolve => {
+    const timer = setTimeout(() => { controller.abort(); resolve(false) }, 4000)
+    const finish = (ok: boolean) => { clearTimeout(timer); resolve(ok) }
+    const request = locks ? locks.request(key, { signal }, write) : withGuard(write, signal)
+    void request.then(finish, () => finish(false))
+  }).catch(() => false)
+  pending = job
+  void job.then(() => { if (pending === job) pending = null })
+  return job
+}
+export function saved(s: Save, done: (ok: boolean) => void) {
+  const write = store(s)
+  if (typeof write === 'boolean') done(write)
+  else void write.then(done)
+}
 // 等新局真正寫成功才取代舊局，沿用原本的版本下限，保留 v1 備份。
-export const wipe = () => { restarting = true }
+export const wipe = () => { generation++; restarting = true }
+export const cancelRestart = () => { if (restarting) { generation++; restarting = false } }
 
 /** 讀取統計不影響存檔。從量測入口直接移動角色或換關，也必須先隔離。
  * 方法綁回遊戲本體，正常遊戲裡的重生、上下車不經過代理。 */

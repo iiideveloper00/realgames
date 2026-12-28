@@ -3,7 +3,7 @@ import { MISSIONS, type ModId, type UpId } from './config'
 import type { Act } from './hud'
 
 /** 每一種操作做對過幾次；兩次以上就算會了 */
-export type Know = Act | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
+export type Know = Act | 'inflate' | 'clasp' | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
 type Score = { s: number; g: string; z?: string }
 export interface Save {
   // 單一字串讓 ebaf144 的遞迴合併不會將兩趟的欄位拆開混用。
@@ -42,7 +42,8 @@ export function migrate(o: any): Save {
     }
     const valid: Record<number, string[]> = { 1: ['wreck'], 2: ['vent', 'climax'], 3: ['shark'], 5: ['tow'], 6: ['up'], 7: ['bone'], 9: ['tow', 'up'] }
     const code = m === 11 && /^pulse:[0-5]:[01]:[01]:[0-9]{1,9}(:[01])?$/.test(ck)
-    s.ck = code || ck && valid[m]?.includes(ck) ? ck : ''
+    const lift = (m === 12 || m === 13) && /^lift:[23]:[0-3]:[0-3]:\d{1,4}:\d{1,10}:\d{1,7}:\d{1,7}:[01](:\d{1,3}){2,3}$/.test(ck)
+    s.ck = code || lift || ck && valid[m]?.includes(ck) ? ck : ''
     s.rs = { m, ck: s.ck }
     if (m !== 9 || !s.ck) s.giantEye = false
   }

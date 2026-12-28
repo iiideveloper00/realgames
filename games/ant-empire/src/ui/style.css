@@ -110,6 +110,8 @@ body.queued::after{content:"";position:fixed;left:0;bottom:0;height:5px;width:10
 .scene{position:relative;display:grid;place-items:end center;width:132px;height:79px;border-radius:27px;background:#4a5a2c center/cover;box-shadow:inset 0 0 0 2px rgba(255,220,160,.7),inset 0 -26px 26px -10px rgba(0,0,0,.45)}.scene>.pic{width:82px;height:60px;margin-bottom:3px}.scene.lit{pointer-events:auto;box-shadow:inset 0 0 0 3px var(--amber),0 0 26px 5px rgba(255,200,110,.6);animation:pu 1.5s infinite}
 .scene>.chk{position:absolute;right:5px;top:5px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:2.5px solid var(--cream);background:rgba(20,12,5,.45);color:#1d1206}.scene>.chk.ok{background:var(--amber);border-color:var(--amber)}.scene>.chk svg{width:16px;height:16px}.scene .stars{position:absolute;left:0;right:0;bottom:3px;justify-content:center}
 .ticket .scene{width:min(250px,30vw);height:min(150px,34vh);border-radius:24px}.ticket .scene>.pic{width:150px;height:105px}.tmr .scene{width:104px;height:62px;border-radius:20px}.tmr .scene>.pic{width:62px;height:46px}.tmr .scene>.chk{display:none}
+.mark.compact span{scale:.82}.mark.compact i{scale:.6}
+.mark.arrowOnly span{display:none}.mark.arrowOnly i{scale:.33}.mark.arrowOnly i::after{top:16px;border-width:20px 0 20px 36px}
 .mark.hit span{animation:hit .45s cubic-bezier(.2,1.6,.4,1)}@keyframes hit{0%{scale:1}35%{scale:1.35;box-shadow:0 0 0 4px var(--amber),0 0 24px rgba(255,200,100,.9)}100%{scale:1}}
 .ticket .scene .stars{display:none}
 .dock[hidden]{display:none}
@@ -118,6 +120,12 @@ body.queued::after{content:"";position:fixed;left:0;bottom:0;height:5px;width:10
 .gest:not(.on):not(.yay) *,.gest:not(.on) .ga::before,.trip:not(.on) u,.panel:not(.on) .go,.panel:not(.on) .lv::before,.panel:not(.on) .new::after,.panel:not(.on) .scene,.panel:not(.on) .slot svg{animation-play-state:paused!important}
 
 .assist{position:absolute;bottom:var(--b);left:calc(50% - 30px);width:60px;height:60px;visibility:hidden;background:#426890}
+.tight .assist{bottom:calc(var(--b) + 166px)}
+.tight .enter{right:calc(var(--r) + 64px);bottom:calc(var(--b) + 170px);width:56px;height:56px}
+.tight .rally{right:73px;bottom:94px;width:56px;height:56px}.tight .r-rally{right:101px;bottom:122px}
+.tight .r-rally.g-bite .gh{animation-name:rallyLeft}
+@keyframes rallyLeft{0%,100%{transform:translate(-14px,5px)}40%,68%{transform:none}}
+.tight .gk .gh svg{transform-origin:26px 9px;transform:rotate(90deg)}
 .assist.on{visibility:visible;animation:pu 1.4s infinite}
 .demo .assist{visibility:hidden}
 
@@ -146,3 +154,13 @@ button,.menu input{min-width:56px;min-height:56px}
  .goal{font-size:15px;gap:4px;padding:4px 7px}.goal b{gap:3px}.goal .pic{width:34px;height:26px}.goal svg{width:19px;height:19px}
 }
 @media(max-height:300px){.enter{width:56px;height:56px;bottom:calc(var(--b) + 172px)}}
+
+/* 雨夜地下城。上排留給水位、剖面圖與兩顆按鍵，土層本身整面可拖。 */
+.burrow{position:absolute;inset:0;z-index:4;pointer-events:auto;overflow:hidden}
+.soil{display:block;width:100%;height:100%;touch-action:none}
+.burrow>i{position:absolute;top:0;left:0;transform-origin:19px 7px;pointer-events:none;filter:drop-shadow(0 3px 3px #241511);will-change:transform}
+.burrow>i svg{display:block;width:48px;height:48px}
+.burrow button{position:absolute;padding:0;right:var(--r);top:var(--t);width:56px;height:56px;border-radius:50%;background:#151922d9;box-shadow:inset 0 0 0 2px #ffe5b56b}
+.burrow button svg{width:30px;height:30px}
+.burrow button:first-of-type{right:calc(var(--r) + 62px);background:#386873;color:#fff6be}
+.burrow button:first-of-type svg{width:23px}

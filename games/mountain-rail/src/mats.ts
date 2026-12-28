@@ -44,6 +44,7 @@ void softIndirect(const in vec3 irr, const in vec3 p, const in vec3 n, const in 
 #define RE_IndirectDiffuse softIndirect`
 export const G = {
   tVn: { value: vnTex },
+  uWindows: { value: new THREE.Vector4(0,0,0,0) },
   uTime: { value: 0 }, uWet: { value: 0 }, uFogSun: { value: new THREE.Color(1, .9, .7) }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFogH: { value: new THREE.Vector4(0, 0, 60, 0) },
   uWind: { value: 1 }, uFocus: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uSunMul: { value: 1 }, uLiv: { value: new THREE.Color(.022, .085, .058) },
   /** 修車廠選到的零件發亮：一段線段（兩端）加半徑；uGlA＝亮度 */
@@ -56,7 +57,25 @@ export const G = {
 }
 type Hook = (s: THREE.WebGLProgramParametersWithUniforms) => void
 export function fx<T extends THREE.Material>(m: T, key = '', hook?: Hook): T {
-  m.onBeforeCompile = s => { Object.assign(s.uniforms, G); hook?.(s) }
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, G); hook?.(s)
+    // 夜車窗光只落在原有地形、近樹草和道床。共用暖機程式，無額外光源或透明層。
+    if (key.startsWith('terrain') || key.startsWith('vegnear') || key === 'arch') {
+      s.fragmentShader = 'uniform vec4 uWindows;\n' + s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #ifdef USE_FOG
+        if(uWindows.w>0.) {
+          vec3 d=uWindows.xyz-cameraPosition-(vec4(vFogMv,0.)*viewMatrix).xyz;
+          float d2=dot(d,d);
+          if(d2<196.) {
+            float f=1.-d2/196.;
+            float face=max(0.,dot(normal,mat3(viewMatrix)*d)*inversesqrt(max(.1,d2)));
+            reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.,.54,.21)*(.23+.77*face)*f*f*18./(9.+d2);
+          }
+        }
+        #endif
+      `)
+    }
+  }
   m.customProgramCacheKey = () => 'mr' + key
   return m
 }

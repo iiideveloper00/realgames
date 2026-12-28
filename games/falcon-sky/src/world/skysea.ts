@@ -54,7 +54,7 @@ export function makeSea(quality: number) {
   for (let r = 0; r < rings - 1; r++) for (let i = 0; i < seg; i++) { const a = 1 + r * seg + i, b = 1 + r * seg + (i + 1) % seg, c = a + seg, d = b + seg; idx.push(a, b, c, b, d, c) }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx)
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...G, uC: { value: new THREE.Vector2() }, uAmp: { value: 1 }, /** 南方的濕地和河：淺而平靜，沒有浪花 */ uCalm: { value: 0 } },
+    uniforms: { ...G, uC: { value: new THREE.Vector2() }, uReef: { value: new THREE.Vector3() }, uAmp: { value: 1 }, /** 南方的濕地和河：淺而平靜，沒有浪花 */ uCalm: { value: 0 } },
     vertexShader: `uniform vec2 uC; uniform float uTime, uAmp; uniform sampler2D tAux; varying vec3 vW; varying float vCrest;
 vec3 gw(vec2 p, vec2 d, float L, float A, float sp){ float k = 6.28318 / L; float f = k * (dot(d, p) - sp * uTime); return vec3(d.x * A * cos(f), A * sin(f), d.y * A * cos(f)); }
 void main(){ vec2 p = position.xz + uC; float r = length(position.xz);
@@ -63,7 +63,7 @@ void main(){ vec2 p = position.xz + uC; float r = length(position.xz);
   vec2 au = clamp(p / 8192.0 + .5, 0.0, 1.0); float dep = p.x < -4090.0 ? 40.0 : 32.0 - texture2D(tAux, au).b * 64.0;   // 水淺的地方浪就平
   o *= uAmp * fade * smoothstep(3.5, 15.0, dep); vCrest = o.y; vW = vec3(p.x, 0.0, p.y) + o;
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
-    fragmentShader: `varying vec3 vW; varying float vCrest; uniform sampler2D tWaterN; uniform float uAmp, uCalm;
+    fragmentShader: `varying vec3 vW; varying float vCrest; uniform sampler2D tWaterN; uniform float uAmp, uCalm; uniform vec3 uReef;
 ${ATMOS_PARS}
 ${cirrus}
 void main(){
@@ -104,6 +104,11 @@ void main(){
   float foam = smoothstep(.40, .75, fn + band * .28 * exp(-depth * .09) + exp(-depth * .55) * .42 - .06 * depth * .2) * exp(-depth * .13) * out_;
   float caps = smoothstep(mix(.70, .60, uStorm), mix(.80, .76, uStorm), texture2D(tNoise, u * vec2(.012, .03) + vec2(-t * .011, 0.0)).b * .62 + fn * .32 + vCrest * .07) * mix(.55, .82, uStorm) * (1.0 - far * .65) * (1.0 - .8 * smoothstep(260.0, 620.0, cameraPosition.y - 0.0));   // 飛很高時收掉，免得看到重複花紋
   float calm = uCalm * smoothstep(-640.0, -470.0, u.y); foam = clamp(max(foam, caps), 0.0, 1.0) * (1.0 - .97 * calm);
+  if (uReef.z > .0) {
+    vec2 q = abs(u - uReef.xy);
+    float surf = 1. - smoothstep(1., 6., length(vec2(max(0., q.x - 10.), q.y)) + (fn - .5) * 3.);
+    foam = max(foam, uReef.z * surf * smoothstep(.32, .72, fn + .08 * vCrest));
+  }
   col = mix(col, (uSunCol * max(uSunDir.y, .1) * lit * cs * .5 + uAmbSky) * .78, foam * .88);
   gl_FragColor = vec4(applyAtmos(col, ray, cameraPosition), 1.0); }`,
   })

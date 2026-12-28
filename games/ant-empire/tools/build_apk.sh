@@ -9,7 +9,7 @@ mkdir -p artifacts/tmp/jtmp release; T='E:\1000_claude\realgames\ant-empire\arti
 export TMP="$T" TEMP="$T" JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=$T -Djava.io.tmpdir=$T"
 expected=E740B8B8CE3DC336F29B050447BF4EE31E79F33A11149DD11B8BA573D80D8E18
 test -f "$HOME/.android/debug.keystore" || { echo "FAIL missing debug.keystore"; exit 1; }
-keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | tr -d ':' | grep -Fi "$expected" >/dev/null
+keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | tr -d ':' | tr 'a-f' 'A-F' | grep -aF "$expected" >/dev/null   # Git Bash 的 grep -Fi 會當掉，先統一大寫
 npm run build
 if compgen -G 'dist/assets/pilot-*' >/dev/null || compgen -G 'dist/assets/bake-*' >/dev/null; then echo "FAIL test assets"; exit 1; fi
 npx cap sync android
@@ -19,6 +19,6 @@ apk=app/build/outputs/apk/debug/app-debug.apk
 unzip -p "$apk" assets/public/index.html | cmp - ../dist/index.html || { echo "FAIL APK index.html"; exit 1; }
 signer=$(find "$ANDROID_HOME/build-tools" -name apksigner.bat | sort -V | tail -1)
 test -n "$signer"
-"$signer" verify --print-certs "$apk" | tr -d ':\r' | grep -Fix "Signer #1 certificate SHA-256 digest $expected" >/dev/null
+"$signer" verify --print-certs "$apk" | tr -d ':\r' | grep -a '^Signer #1 certificate SHA-256 digest' | tr 'a-f' 'A-F' | grep -aF "$expected" >/dev/null
 cp "$apk" ../release/ant-empire-debug.apk
 ls -la ../release

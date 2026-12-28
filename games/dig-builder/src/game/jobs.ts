@@ -25,6 +25,16 @@ function make(k: string, seed: number, s: Save, daily: boolean, day: number): Jo
   const r = rng(seed * 101 + 7), st = stepsOf({ k }), dig = st.some(q => q.t === 'dig'), w = r(), wx: Wx = w < .4 ? 'clear' : w < .62 ? 'gold' : w < .82 ? 'rain' : 'fog'; const G: Goal[] = ['time', 'fuel', 'neat', 'safe'], left = shuffle(FINDS.map((_, i) => i), 77).filter(i => !s.finds.includes(i)); const P = par(k);
   return { day, daily, k, seed, wx, goal: G[(r() * 4) | 0], par: P, pay: Math.round(P * (daily ? 420 : 260) / 1000) * 1000, find: dig && left.length && (daily || r() < .5) ? left[0] : -1 };
 }
+/** 舊版未記報酬時，依原工程和種子還原。已錯過的寶物不重新發放。 */
+export function restoreJob(j: Job, s: Save) {
+  if (!Number.isSafeInteger(j.seed) || !Number.isSafeInteger(j.day) || typeof j.daily !== 'boolean') return null;
+  const restored = Object.assign(make(j.k, j.seed, s, j.daily, j.day), { find: -1 }, j);
+  if (!Number.isSafeInteger(restored.pay) || restored.pay <= 0 || restored.pay > 1e7 ||
+      !Number.isFinite(restored.par) || restored.par <= 0 || restored.par > 86400 ||
+      !['clear','gold','rain','fog'].includes(restored.wx) || !['time','fuel','neat','safe'].includes(restored.goal) ||
+      !Number.isInteger(restored.find) || restored.find < -1 || restored.find >= FINDS.length) return null;
+  return restored;
+}
 export const dailyJob = (s: Save, day = today()) => make(dailyKind(day, s.done), day, s, true, day);
 /** 再接一個：避開今天和明天的每日工程，也盡量挑鎮上還沒有的 */
 export function extraJob(s: Save): Job { const d = today(), av = open(s.done).map(b => b.id), no = [dailyKind(d, s.done), dailyKind(d + 1, s.done), s.town[s.town.length - 1]?.k], n = s.ex + 1, c = av.filter(k => !no.includes(k)), fresh = c.filter(k => !s.town.some(t => t.k === k)), L = fresh.length ? fresh : c.length ? c : av; return make(shuffle(L, n * 17 + 3)[0], 90000 + n * 13, s, false, d); }

@@ -23,6 +23,8 @@ export class Trails {
     }
     this.aP = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); this.aN = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3); this.disc = mk(true); this.mist = mk(false)
   }
+  private readonly packed: Node[] = []
+  private uploadT = 0
   private sent = 0; /** 這一次按住已經畫到家了，放手之前不再畫新的 */ private home = false
   cancelStroke() {
     if (!this.cur) return
@@ -40,9 +42,37 @@ export class Trails {
       if (t.nodes.length > 8 && hyp(b.c.x - NEST.x, b.c.z - NEST.z) < 24 && hyp(t.nodes[0].p.x - NEST.x, t.nodes[0].p.z - NEST.z) > 60) { this.home = true; this.finish(t); this.cur = null; this.g.audio.loop('phero', false) } /* 一路畫到巢口：不用等放手，這條路就算好了 */
     } else if (this.cur && !(hold && air)) { this.finish(this.cur); this.cur = null; this.g.audio.loop('phero', false) }
     if (!this.list.length && !this.sent) return
-    let k = 0; const P = this.aP.array as Float32Array, N = this.aN.array as Float32Array
-    for (const t of this.list) { let dead = 0; for (const n of t.nodes) { if (t.rec && n.s < 1.1) n.s += dt * 1.5; n.s -= t.rec ? 0 : dt / this.life; if (n.s <= 0.02) dead++; else if (k < MAX) { P[k * 4] = n.p.x; P[k * 4 + 1] = n.p.y; P[k * 4 + 2] = n.p.z; P[k * 4 + 3] = n.s; N[k * 3] = n.n.x; N[k * 3 + 1] = n.n.y; N[k * 3 + 2] = n.n.z; k++ } } if (!t.rec && dead > 1) t.linked = false; t.used = dead }
-    for (let i = this.list.length - 1; i >= 0; i--) { const t = this.list[i]; if (!t.rec && !(t.nodes.length > 1 && t.used < t.nodes.length * 0.5)) this.list.splice(i, 1) } this.mist.count = this.disc.count = k; this.mist.visible = this.disc.visible = k > 0; send(this.aP, k); if (k !== this.sent || this.cur || k < this.sent) send(this.aN, k); this.sent = k
+    // 濃度和斷線判定仍每格算。只有節點增刪、接線、反轉時才搬座標與法線。
+    let k = 0, changed = false
+    const P = this.aP.array, N = this.aN.array, refresh = (this.uploadT -= dt) <= .0001
+    for (const t of this.list) {
+      let dead = 0
+      for (const n of t.nodes) {
+        if (t.rec) { if (n.s < 1.1) n.s += dt * 1.5 }
+        else n.s -= dt / this.life
+        if (n.s <= .02) { dead++; continue }
+        if (k >= MAX) continue
+        if (this.packed[k] !== n) {
+          changed = true; this.packed[k] = n
+          n.p.toArray(P, k * 4); n.n.toArray(N, k * 3)
+          P[k * 4 + 3] = n.s
+        } else if (refresh) P[k * 4 + 3] = n.s
+        k++
+      }
+      if (!t.rec && dead > 1) t.linked = false
+      t.used = dead
+    }
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const t = this.list[i]
+      if (!t.rec && !(t.nodes.length > 1 && t.used < t.nodes.length * .5)) this.list.splice(i, 1)
+    }
+    if (k !== this.sent) {
+      this.packed.length = this.sent = this.mist.count = this.disc.count = k
+      this.mist.visible = this.disc.visible = k > 0
+    }
+    if (changed) send(this.aN, k)
+    if (changed || refresh) send(this.aP, k)
+    if (refresh) this.uploadT = this.cur ? 1 / 30 : .1
   }
   private finish(t: Trail) {
     t.rec = false; if (t.nodes.length < 3) { this.g.coach.miss() /* 點一下就放開：沒畫到 */; this.list = this.list.filter((x) => x !== t); return }

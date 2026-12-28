@@ -27,6 +27,8 @@ export const MARKS = [{ zh: '珊瑚礁坡', x: -6, z: -48, y: -24, dy: 0 }, { zh
 export function place(p: V3, ship: V3, floor: number) {
   const n = (x: number, z: number) => Math.hypot(p.x - x, p.z - z)
   if (p.x > 500) return n(ICE.lead.x, ICE.lead.z) < 26 ? '冰間水道' : n(ICE.exit.x, ICE.exit.z) < 22 ? '北側裂口' : n(ICE.stuck.x, ICE.stuck.z) < 24 ? '冰脊' : '海冰底下'
+  if (n(-30,-202)<14) return '銅鐘陸棚'
+  if (n(64,-392)<14) return '斷艙海溝'
   if (n(ship.x, ship.z) < 20 && p.y > -7) return '磐石號旁'
   if (n(BASE.x, BASE.z) < 24) return '海底基地'; if (n(ARCH.x, ARCH.z) < 28) return '礁緣海拱'; if (n(STERN.x, STERN.z) < 19) return '福順號後艙'; if (n(RELIC.x, RELIC.z) < 28) return '福順號遺址'
   if (n(FALL.x, FALL.z) < 34 && p.y < -110) return '鯨落'; if (n(WRECK.x, WRECK.z) < 46 && p.y < -110) return '永海號沉船'; if (n(VENT.x, VENT.z) < 60 && p.y < -470) return '熱泉盆地'
@@ -53,7 +55,7 @@ export class SeaMap {
   private glyph(c: CanvasRenderingContext2D, k: string, x: number, y: number, s: number) { c.beginPath(); if (k === 's') { c.fillStyle = '#fff'; c.moveTo(x - s, y - s * .15); c.lineTo(x + s, y - s * .15); c.lineTo(x + s * .6, y + s * .7); c.lineTo(x - s * .6, y + s * .7); c.closePath(); c.rect(x - s * .25, y - s * .8, s * .5, s * .6) } else if (k === 'w') { c.fillStyle = '#ff8fb0'; c.moveTo(x, y + s); c.lineTo(x - s * .75, y - s * .2); c.arc(x, y - s * .25, s * .75, Math.PI, 0); c.closePath() } else { c.fillStyle = '#ffb648'; c.moveTo(x, y - s); c.lineTo(x + s, y); c.lineTo(x, y + s); c.lineTo(x - s, y); c.closePath() } c.lineWidth = 1.6; c.strokeStyle = 'rgba(2,16,24,.8)'; c.stroke(); c.fill() }
   private arrow(c: CanvasRenderingContext2D, x: number, y: number, a: number, s: number) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(s, 0); c.lineTo(-s * .75, s * .72); c.lineTo(-s * .35, 0); c.lineTo(-s * .75, -s * .72); c.closePath(); c.fillStyle = '#fff'; c.strokeStyle = '#04222c'; c.lineWidth = 2; c.stroke(); c.fill(); c.restore() }
 
-  private set(e: HTMLElement, t: string) { if (this.was.get(e) === t) return; this.was.set(e, t); if (t) { e.style.transform = t; e.style.opacity = '1' } else e.style.opacity = '0' }
+  private set(e: HTMLElement, t: string) { const old = this.was.get(e); if (old === t) return; this.was.set(e, t); if (t) { e.style.transform = t; if (!old) e.style.opacity = '1' } else e.style.opacity = '0' }
   /** 小地圖：自己在正中間，上方就是船頭方向 */
   drawMini(v: MapView, dt: number) {
     const T = this.trail, n0 = T.length; this.track(v.pos); const ri = v.pos.x > 500 ? 1 : 0, r = this.R[ri]; if (ri !== this.cur) { this.cur = ri; this.img.src = r.src; this.img.style.width = (r.z0 - r.z1) * MK + 'px'; this.img.style.height = (r.x1 - r.x0) * MK + 'px'; for (const c of this.cr) this.set(c, '') }

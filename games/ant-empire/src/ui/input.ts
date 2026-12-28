@@ -5,19 +5,24 @@ export class Input {
   /** 還按在螢幕上的手指；面板關掉後，左手不用放開就能接著走 */
   private live = new Map<number, { x: number; y: number; free: boolean }>(); private was: { id: number; x: number; y: number } | null = null; private open = false
   get enabled() { return this.open }
-  set enabled(v: boolean) { if (v && !this.open && this.stick.id < 0) { const w = this.was; let id = w && this.live.has(w.id) ? w.id : -1; if (id < 0) for (const [k, p] of this.live) if (p.free && p.x < innerWidth * 0.45) { id = k; break } if (id >= 0) { const p = this.live.get(id)!; this.stick = w && w.id === id ? w : { id, x: p.x, y: p.y }; this.push(p.x, p.y) } this.was = null } this.open = v }
+  set enabled(v: boolean) { if (v && !this.open && this.stick.id < 0) { const w = this.was; let id = w && this.live.has(w.id) ? w.id : -1; if (id < 0) for (const [k, p] of this.live) if (p.free && p.x < this.boundary) { id = k; break } if (id >= 0) { const p = this.live.get(id)!; this.stick = w && w.id === id ? w : { id, x: p.x, y: p.y }; this.push(p.x, p.y) } this.was = null } this.open = v }
   private lastX = 0; private lastY = 0
   private owners = new Map<string, number>()
   onButtonEnd?: (act: string, cancelled: boolean, quick: boolean) => boolean
+  // 拼橋每一下都有意義。用仍按住的指標辨認雙按，已放開的連按保留順序。
+  weaving = false
+  private chord: 'bite'|'rally'|'both'|'' = ''
+  get weaveHeld() { return this.owners.has('bite') || this.owners.has('rally') }
+  readonly taps: { key: 'bite'|'rally'|'both'; id: number }[] = []
   private q = new Set<string>(); private keys = new Set<string>(); private stick = { id: -1, x: 0, y: 0 }; private look = { id: -1, x: 0, y: 0 }
   constructor(private root: HTMLElement, private el: { base: HTMLElement; knob: HTMLElement }) {
     root.addEventListener('pointerdown', (e) => {
       if (!this.enabled || (e.target as HTMLElement).closest('.btn,.panel,.rot')) return; this.n++
       if (e.pointerType === 'touch') this.touched = true
-      if (e.clientX < innerWidth * 0.45 && this.stick.id < 0 && (e.pointerType !== 'mouse' || hyp(e.clientX - this.hx, e.clientY - this.hy) < 90)) { /* 滑鼠要按在搖桿圈裡 */ this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.lastX = e.clientX; this.lastY = e.clientY; this.show(e.clientX, e.clientY, 0, 0) }
+      if (e.clientX < this.boundary && this.stick.id < 0 && (e.pointerType !== 'mouse' || hyp(e.clientX - this.hx, e.clientY - this.hy) < 90)) { /* 滑鼠要按在搖桿圈裡 */ this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.lastX = e.clientX; this.lastY = e.clientY; this.show(e.clientX, e.clientY, 0, 0) }
       else if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }
     })
-    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.live.set(e.pointerId, { x: e.clientX, y: e.clientY, free: !(e.target as HTMLElement).closest?.('.btn,.panel') }) }, true)
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.live.set(e.pointerId, { x: e.clientX, y: e.clientY, free: !(e.target as HTMLElement).closest?.('.btn,.panel,.burrow') }) }, true)
     addEventListener('pointermove', (e) => {
       const L = this.live.get(e.pointerId); if (L) { L.x = e.clientX; L.y = e.clientY }
       if (e.pointerId === this.stick.id) {
@@ -44,24 +49,25 @@ export class Input {
   private show(x: number, y: number, kx: number, ky: number) { x = this.stickX(x); y = this.stickY(y) /* 圈圈整個留在畫面裡 */; const b = this.el.base; b.classList.add('on'); b.style.transform = `translate(${x}px,${y}px)`; this.el.knob.style.transform = `translate(${kx}px,${ky}px)` }
   /** 沒按的時候：搖桿的底圈淡淡地留在左下角 */
   idle(v: boolean) { this.faint = v; this.home() }
-  assistX = 0; left = 18; right = 18; top = 12; bottom = 16
+  boundary = 0; assistX = 0; assistY = 0; tight = false; left = 18; right = 18; top = 12; bottom = 16
   private resize() {
     if (typeof getComputedStyle !== 'undefined') {
       const s = getComputedStyle(document.getElementById('ui')!)
       this.left = parseFloat(s.paddingLeft); this.right = parseFloat(s.paddingRight)
       this.top = parseFloat(s.paddingTop); this.bottom = parseFloat(s.paddingBottom)
     }
-    // 手指整段都落在鏡頭區，右側留給動作鍵。
-    const start = innerWidth * .45 + 6, edge = innerWidth - this.right
-    const tight = edge - 180 - start < 24, end = edge - (tight ? 68 : 180)
+    const edge = innerWidth - this.right, base = innerHeight - this.bottom, boundary = this.boundary = Math.min(innerWidth * .45,edge - 183)
+    // 窄框把協助、進巢和暫停排在動作鍵上方，掌心向左，指尖仍在鏡頭區。
+    this.tight = edge - boundary < 246
+    document.querySelector<HTMLElement>('.hud')!.classList.toggle('tight',this.tight)
+    const start = boundary + (this.tight ? 3 : 6), end = edge - (this.tight ? 161 : 216)
     const reach = Math.max(0, Math.min(74, (end - start) / 2))
     const hand = document.querySelector<HTMLElement>('.gk')!
-    // 極窄時走進巢鍵和召集鍵中間的空隙。
-    hand.style.top = tight ? (innerHeight - this.bottom - 169) + 'px' : ''
+    hand.style.top = this.tight ? (base - 130) + 'px' : ''
     hand.style.left = Math.max(start + reach, Math.min(innerWidth * .64, end - reach)) + 'px'
     hand.style.setProperty('--reach', reach + 'px')
-    // 固定在下緣，右邊留給氣味鍵。按鈕本身攔截按下，不啟動搖桿。
-    this.assistX = Math.min(innerWidth * .5, edge - 208)
+    this.assistX = this.tight ? Math.ceil(boundary) + 30 : Math.max(boundary + 30, Math.min(innerWidth * .5, edge - 208))
+    this.assistY = base - (this.tight ? 196 : 30)
     document.querySelector<HTMLElement>('.assist')!.style.left = (this.assistX - 30) + 'px'
     this.home()
   }
@@ -76,10 +82,29 @@ export class Input {
     if (cancelled || handled) this.q.delete(act)
   }
   bind(el: HTMLElement, act: string) {
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.enabled || this.owners.has(act)) return; this.owners.set(act, e.pointerId); this.n++; el.classList.add('down'); try { el.setPointerCapture(e.pointerId) } catch { /* 合成事件沒有可捕捉的指標 */ } if (act === 'phero') this.phero = true; else this.q.add(act); if (act === 'bite') this.hold = true })
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation()
+      if (!this.enabled || this.owners.has(act)) return
+      this.owners.set(act, e.pointerId); this.n++; el.classList.add('down')
+      try { el.setPointerCapture(e.pointerId) } catch { /* 合成事件沒有可捕捉的指標 */ }
+      if (act === 'phero') this.phero = true
+      else if (this.weaving && (act === 'bite' || act === 'rally')) {
+        const other = this.owners.get(act === 'bite' ? 'rally' : 'bite')
+        if (other === undefined) this.chord = act
+        else if (this.chord) this.chord = 'both'
+      } else this.q.add(act)
+      if (act === 'bite') this.hold = true
+    })
     const off = (e: PointerEvent) => {
       if (this.owners.get(act) !== e.pointerId) return
       this.owners.delete(act); el.classList.remove('down')
+      // 等整組放手才提交，任一指取消就整組取消。跨格與同格都只判一次。
+      if (this.weaving && (act === 'bite' || act === 'rally')) {
+        if (e.type !== 'pointerup') this.chord = ''
+        if (!this.weaveHeld && this.chord) {
+          this.taps.push({key:this.chord,id:e.pointerId}); this.chord = ''
+        }
+      }
       this.endButton(act, e.type !== 'pointerup')
     }
     el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off)
@@ -101,5 +126,5 @@ export class Input {
   take(a: string) { return (this.q.delete(a) || this.helpPress === a) && (this.enabled || a === 'pause') }
   lookDelta(): [number, number] { const r = this.delta; r[0] = this.enabled ? this.dx : 0; r[1] = this.enabled ? this.dy : 0; this.dx = this.dy = 0; return r }
   interrupt() { this.reset(); this.live.clear(); this.was = null }
-  reset() { this.clearHelp(); if (this.stick.id >= 0) this.was = { ...this.stick }; if (this.owners.size) { this.owners.clear(); for (const b of this.root.querySelectorAll('.btn.down')) b.classList.remove('down') } this.keys.clear(); this.q.clear(); this.phero = this.hold = false; this.mx = this.my = this.dx = this.dy = 0; this.stick.id = this.look.id = -1; this.home() }
+  reset() { this.clearHelp(); if (this.stick.id >= 0) this.was = { ...this.stick }; if (this.owners.size) { this.owners.clear(); for (const b of this.root.querySelectorAll('.btn.down')) b.classList.remove('down') } this.keys.clear(); this.q.clear(); this.chord = ''; this.taps.length = 0; this.phero = this.hold = false; this.mx = this.my = this.dx = this.dy = 0; this.stick.id = this.look.id = -1; this.home() }
 }

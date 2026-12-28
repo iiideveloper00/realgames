@@ -2,6 +2,7 @@
 import { clamp, hy as hyp, lerp, VH, VW } from './util.ts'
 const S = (d: string, w = 24) => `<svg viewBox="0 0 ${w} 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 export const ICON: Record<string, string> = {
+  couple: S('<path d="M9 7H6a5 5 0 0 0 0 10h3m6 0h3a5 5 0 0 0 0-10h-3M7 12h10M12 3v5m-2-2 2 2 2-2" stroke-width="2.4"/>'),
   man: S('<circle cx="12" cy="16" r="5" fill="currentColor" fill-opacity=".22"/><circle cx="12" cy="7.6" r="3.4"/><path d="M7.200 14.200L3.500 11.500M16.800 14.200l3.700-2.700M11 7.200v.01M13.200 7.200v.01M12 15v.01M12 17.600v.01"/>'), fan: S('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 10c-2-3-1-6 1.500-6.500M14 12c3-2 6-1 6.500 1.500M12 14c2 3 1 6-1.500 6.500M10 12c-3 2-6 1-6.500-1.500"/>'), flake: S('<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.200L12 6.500l2.500-2.300M9.500 19.800L12 17.500l2.500 2.300M4 10.600l3.200-1L6.500 6.200M20 13.400l-3.200 1 .700 3.400M20 10.600l-3.200-1 .700-3.400M4 13.400l3.200 1-.700 3.400"/>'),
   pause: S('<path d="M8 5v14M16 5v14" stroke-width="3.4"/>'), cam: S('<path d="M3 8h3l1.6-2.6h5L14 8h3v10H3z"/><circle cx="10" cy="12.8" r="3"/><path d="M17 11l4-2v7l-4-2"/>'),
   coal: S('<path d="M20.5 3.5l-8 8"/><path d="M18.6 2.6l2.9 2.9"/><path d="M13.6 9.2l1.7 1.7c.7 2.8-1.6 6.6-5 9.2-2.2.9-5.200-1.500-5.900-3.900 2.300-3.600 5.900-7 9.200-7z" fill="currentColor" fill-opacity=".22"/><path d="M7.500 14.800l1.600-1.100 1.600.900M8.600 17.300l1.700-.600"/>'),
@@ -22,6 +23,7 @@ export const ICON: Record<string, string> = {
   halt: '<svg viewBox="0 0 40 40"><path d="M13 2.500h14L37.500 13v14L27 37.500H13L2.500 27V13z" fill="#c3281a" stroke="#f4e6c4" stroke-width="3" stroke-linejoin="round"/><rect x="9" y="16" width="22" height="8" rx="1.500" fill="#fff"/></svg>',
   /* 司爐：戴帽子的人 */ crew: '<svg viewBox="0 0 40 40"><circle cx="20" cy="22" r="9" fill="#f0c9a0"/><path d="M9 18c0-8 5-12 11-12s11 4 11 12z" fill="#23405e" stroke="#d8ae62" stroke-width="1.6"/><path d="M7 18.500h26" stroke="#d8ae62" stroke-width="3" stroke-linecap="round"/><path d="M8 37c1-6 6-8 12-8s11 2 12 8z" fill="#23405e"/><circle cx="16.600" cy="23" r="1.300" fill="#33200f"/><circle cx="23.400" cy="23" r="1.300" fill="#33200f"/><path d="M17 26.800c2 1.600 4 1.600 6 0" stroke="#33200f" stroke-width="1.300" fill="none" stroke-linecap="round"/></svg>',
   /* 前方標記 */ /* 月台雨棚下有人在等 */ stn: S('<path d="M2 7.500L12 3l10 4.500" stroke-width="2.600"/><path d="M4.500 8v12.500M19.500 8v12.500M2 20.800h20"/><circle cx="12" cy="11" r="2.200" fill="currentColor"/><path d="M12 13.500v3.500M10.500 20.500l1.500-3.500 1.500 3.500M9 15l3-1 3 1"/>'), cow: S('<path d="M4 5c0 3 2 4 4 4M20 5c0 3-2 4-4 4M8 9h8l-1 7c-.4 2.400-1.500 4-3 4s-2.600-1.600-3-4z" fill="currentColor" fill-opacity=".25"/><path d="M10.200 12.500v.1M13.800 12.500v.1"/>'), warn: S('<path d="M12 3.500L22 20.500H2z" fill="currentColor" fill-opacity=".25" stroke-width="2.200"/><path d="M12 9.500v5.500M12 17.800v.1" stroke-width="2.600"/>'),
+  lamp: S('<rect x="1" y="7" width="22" height="10" rx="4"/><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>'),
   sw: S('<path d="M5 21V12M5 12L17 4"/><circle cx="18" cy="3.700" r="2" fill="currentColor"/><path d="M2.500 21h10M14 21l6-6M14 17l6 4"/>'),
 }
 /** 雪犁瞄準的範圍：手指按這裡才算，示範的手也只能比在這裡 */
@@ -53,16 +55,16 @@ export type Input = { reg: number, brake: number, sand: boolean, whistle: number
 export type MiniPose = { x: number, y: number, a: number, on: boolean, ax: number, ay: number, aa: number, at: string, tx: number, ty: number }
 const ND = (n: number) => `<svg class="nd" id="nd${n}" viewBox="-100 -100 200 200"><path d="M-20-4L74-1.300V1.300L-20 4Z" fill="#8c1b10" stroke="rgba(0,0,0,.28)" stroke-width="2"/><circle r="9" fill="#3b2b16"/></svg>`
 export type Hud = { P: number, bed: number, W: number, v: number, vmax: number, reg: number, brake: number, slip: number, sand: number, handHeat: number, diesel: boolean, /** 雪犁號：左邊的錶看雪有多重 */ plow: boolean, low: boolean, /** 只畫速度錶 */ solo: boolean, /** 還沒教到的先不畫 */ hw: boolean, hb: boolean }
-const GID = { regUp: 'reg', regDown: 'reg', brkDown: 'brk', brkUp: 'brk', cord: 'cord', coal: 'coal', water: 'water', release: 'water', sand: 'sand', hand: 'hand', act: 'act', rev: 'rev', saw: '', aim: '', sell: '', look: '', keep: 'reg', keepB: 'brk', mini: 'mini', cam: 'cam' }, PRESS = new Set(['coal', 'act', 'rev', 'mini', 'cam', 'sell']), HOLD = new Set(['water', 'sand', 'hand', 'aim']), FLAT = new Set(['cord', 'act', 'saw', 'aim', 'look', 'sell'])
+const GID = { regUp: 'reg', regDown: 'reg', brkDown: 'brk', brkUp: 'brk', cord: 'cord', coal: 'coal', water: 'water', release: 'water', sand: 'sand', hand: 'hand', act: 'act', couple: 'act', rev: 'rev', saw: '', aim: '', sell: '', look: '', keep: 'reg', keepB: 'brk', mini: 'mini', cam: 'cam' }, PRESS = new Set(['coal', 'act', 'rev', 'mini', 'cam', 'sell']), HOLD = new Set(['couple', 'water', 'sand', 'hand', 'aim']), FLAT = new Set(['couple', 'cord', 'act', 'saw', 'aim', 'look', 'sell'])
 export type Ghost = '' | keyof typeof GID
 export class UI {
   root = document.getElementById('ui')!; inp: Input = { reg: 0, brake: 1, sand: false, whistle: 0, inj: false, hand: false }; el: Record<string, HTMLElement> = {}; private gx: CanvasRenderingContext2D; private mx: CanvasRenderingContext2D; private face?: HTMLCanvasElement; private lv: { w: HTMLElement, f: HTMLElement, v: number }[] = []; private LH = 0
   /** 玩家自己做了什麼（遊戲代勞的不算） */ onDid = (_: string) => { }; onCoal = () => { }; onPause = () => { }; onMap = () => { }; onCam = () => { }; onRev = () => { }; onNotch = (_: string) => { }; onAct = () => { }; onAny = () => { }; onDrag = (_x: number, _y: number) => { }; /** 現在能不能滑空白處開車、車是不是停著 */ free = () => false; /** 雪犁：手指碰畫面中間就是瞄準 */ aims = () => false; onAim = (_x: number, _y: number, _on: boolean) => { }; stopped = () => false; drag = false; private capT = 0; private ghostT = 0; private ghostK: Ghost = ''
   onSignal = (_: number) => {}
-  signals(seq: readonly number[], index: number, hint: boolean) {
+  signals(seq: readonly number[], index: number, hint: boolean, group: number) {
     this.root.classList.toggle('routing', index < seq.length)
-    if (index >= seq.length) return
-    this.el.pattern.innerHTML = seq.map((n,i) => `<span class="${i < index ? 'lit' : i === index ? 'target' : ''}">${ICON[signals[n]]}</span>`).join('')
+    if (index >= seq.length) { if (this.fitPending) this.fit(); return }
+    this.el.pattern.innerHTML = `<b>${group}/3</b>` + seq.map((n,i) => `<span class="${i < index ? 'lit' : i === index ? 'target' : ''}">${ICON[signals[n]]}</span>`).join('')
     for (let i=0; i<3; i++) this.el['lamp'+i].classList.toggle('guide', hint && i === seq[index])
   }
   constructor() {
@@ -73,9 +75,22 @@ export class UI {
       <button class="rb sm hit" id="pause" aria-label="暫停">${ICON.pause}</button><button class="rb sm hit" id="cam" aria-label="換視角">${ICON.cam}</button><button class="pl g hide" id="act"></button>
       <div id="dispatch"><div id="pattern"></div><div class="lamps">${signals.map((k,i) => `<button id="lamp${i}" class="ib" aria-label="${['太陽','雪人','星星'][i]}">${ICON[k]}${TAP()}</button>`).join('')}</div></div></div><div id="cap"></div><div id="big"></div><div id="aim"></div><div id="way"><i></i></div><div id="trail"><i></i><i></i><p><b></b><b></b><b></b><b></b></p></div><div id="ghost">${HAND}</div><div id="scr"></div><div id="fade"><i></i><i></i></div>`
     for (const e of this.root.querySelectorAll<HTMLElement>('[id]')) this.el[e.id] = e
+    this.el.big.addEventListener('animationend', () => this.el.big.classList.remove('dispatch-title'))
     signals.forEach((_,i) => onTap(this.el['lamp'+i], () => { if (!this.frozen) { this.onAny(); this.onSignal(i) } }))
     this.gx = (this.el.gauc as HTMLCanvasElement).getContext('2d')!; this.mx = (this.el.stc as HTMLCanvasElement).getContext('2d')!; this.rings = [this.el.sand.querySelector('.ring circle')!, this.el.hand.querySelector('.ring circle')!]; this.lv = (['reg', 'brk'] as const).map(id => ({ w: this.el[id].querySelector('.kw') as HTMLElement, f: this.el[id].querySelector('.fill') as HTMLElement, v: -1 }))
     this.lever('reg', 'reg'); this.lever('brk', 'brake'); const hold = (id: string, f: (b: boolean) => void) => { const e = this.el[id], /** 按著的手指：全部放開才算放開 */ P = new Set<number>(); let lt = 0; const off = () => { clearTimeout(lt); P.clear(); f(false); e.classList.remove('on') }, up = (ev: PointerEvent) => { if (P.delete(ev.pointerId) && !P.size) off() }; this.drops.push(() => { if (P.size) off() }); e.addEventListener('pointerdown', ev => { ev.preventDefault(); try { e.setPointerCapture(ev.pointerId) } catch { /* 合成事件 */ } P.add(ev.pointerId); if (P.size > 1) return; /* 加煤點一下就算（先看爐火還要不要煤，再丟下去）；其他的要真的按住才算學會 */ if (id === 'coal') this.onDid(id); f(true); e.classList.add('on'); this.buzz(8); if (id !== 'coal') { clearTimeout(lt); lt = window.setTimeout(() => { if (P.size) this.onDid(id) }, 600) } this.onAny() }); e.addEventListener('pointerup', up); e.addEventListener('pointercancel', up); e.addEventListener('lostpointercapture', up) }
+    // 共用動作鈕，接掛只收接觸之後新按下的那根手指。中斷立即歸零。
+    let latch = -1
+    const release = () => { if (latch >= 0) this.onCouple(false); latch = -1 }
+    this.drops.push(release)
+    this.el.act.addEventListener('pointerdown', e => {
+      if (latch >= 0 || !this.free() || !this.el.act.classList.contains('ready')) return
+      latch = e.pointerId
+      try { this.el.act.setPointerCapture(latch) } catch { /* 合成事件 */ }
+      this.onCouple(true)
+    })
+    for (const k of ['pointerup','pointercancel','lostpointercapture'] as const)
+      this.el.act.addEventListener(k, e => { if (e.pointerId === latch) release() })
     hold('sand', b => { this.inp.sand = b }); hold('water', b => { this.inp.inj = b }); hold('hand', b => { this.inp.hand = b }); let ct = 0; hold('coal', b => { clearInterval(ct); if (b) { this.onCoal(); ct = window.setInterval(() => this.onCoal(), 700) } })
     { const c = this.el.cord, h = c.querySelector('.h') as HTMLElement, r = c.querySelector('.r') as HTMLElement; let y0 = 0, id = -1, t0 = 0, tm = 0; const pose = (d: number) => { h.style.transform = `translate(-50%,${d}px)`; r.style.transform = `translateY(${d}px)` }; /* 點一下也算拉：至少響七百毫秒 */ const up = (ev?: PointerEvent) => { if (ev && ev.pointerId !== id) return; id = -1; this.cordDown = false; const left = 700 - (performance.now() - t0); if (left > 0) { this.inp.whistle = Math.max(this.inp.whistle, .8); clearTimeout(tm); tm = window.setTimeout(() => { if (id < 0) up() }, left); h.style.transition = r.style.transition = 'transform .12s'; pose(VH * .07); return } this.inp.whistle = 0; h.style.transition = r.style.transition = 'transform .18s'; pose(0) }; c.addEventListener('pointerdown', e => { e.preventDefault(); if (id >= 0) return; try { c.setPointerCapture(e.pointerId) } catch { /* */ } id = e.pointerId; this.cordDown = true; clearTimeout(tm); t0 = performance.now(); y0 = e.clientY; this.inp.whistle = .45; h.style.transition = r.style.transition = 'none'; pose(12); this.buzz(12); this.onDid('cord'); this.onAny() }); c.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const d = clamp((e.clientY - y0) / (VH * .2)); this.inp.whistle = .45 + .55 * d; pose(12 + d * VH * .12) }); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('lostpointercapture', up); /* 被叫停：馬上放掉，不留那七百毫秒 */ this.drops.push(() => { t0 = -1e9; clearTimeout(tm); up() }) }
     const tap = (id: string, f: () => void) => onTap(this.el[id], () => { this.onAny(); /* 開地圖會停住，先記下學會了 */ this.onDid(id); f() }); tap('pause', () => this.onPause()); tap('cam', () => this.onCam()); tap('mini', () => this.onMap()); tap('rev', () => this.onRev()); tap('act', () => this.onAct())
@@ -84,9 +99,9 @@ export class UI {
     const side = (x: number, y: number) => x < VW * .5 ? 'reg' as const : y > VH * .42 ? 'brake' as const : '' as const, lv = (k: string) => this.el[k === 'reg' ? 'reg' : 'brk'], end = (id: number, f: Slide) => { if (f.m === 'lev') lv(f.k).classList.remove('drag'); if (id === look) { look = -1; this.drag = false } if (f.m === 'aim') this.onAim(0, 0, false); f.m = '' }
     addEventListener('click', e => { if (this.frozen) { e.preventDefault(); e.stopImmediatePropagation() } }, true)
     this.drops.push(() => { for (const [id, f] of F) end(id, f); F.clear() })
-    addEventListener('pointerdown', e => { if (this.frozen) { /* 停住的時候什麼都按不動 */ e.stopPropagation(); return } const el = e.target as HTMLElement, h = el.closest?.<HTMLElement>('.hit,button,input') ?? el, ok = this.free(); if (h === cv) this.onAny(); /* 左邊緣正中間是入口網站的主頁把手：從那裡開始滑不算推桿 */ if (h === cv && e.clientX < 34 && Math.abs(e.clientY - VH / 2) < 32) return; F.set(e.pointerId, { x: e.clientX, y: e.clientY, k: ok && soft.has(h) ? side(e.clientX, e.clientY) : '', m: '', v: 0, y0: 0, px: e.clientX, py: e.clientY, el: h, ok: ok && soft.has(h), at: performance.now() }); if (ok && h === cv && this.aims() && /* 正在教轉頭看，手比的就是在這裡滑：不當成瞄準 */ this.ghostK !== 'look' && ![...F.values()].some(f => f.m === 'aim') /* 一次只認一根手指瞄準 */ && inAim(e.clientX)) { F.get(e.pointerId)!.m = 'aim'; this.onAim(e.clientX, e.clientY, true) } }, true)
+    addEventListener('pointerdown', e => { if (this.frozen) { /* 停住的時候什麼都按不動 */ e.stopPropagation(); return } if (this.root.classList.contains('routing')) return; const el = e.target as HTMLElement, h = el.closest?.<HTMLElement>('.hit,button,input') ?? el, ok = this.free(); if (h === cv) this.onAny(); /* 左邊緣正中間是入口網站的主頁把手：從那裡開始滑不算推桿 */ if (h === cv && e.clientX < 34 && Math.abs(e.clientY - VH / 2) < 32) return; F.set(e.pointerId, { x: e.clientX, y: e.clientY, k: ok && soft.has(h) ? side(e.clientX, e.clientY) : '', m: '', v: 0, y0: 0, px: e.clientX, py: e.clientY, el: h, ok: ok && soft.has(h), at: performance.now() }); if (ok && h === cv && this.aims() && /* 正在教轉頭看，手比的就是在這裡滑：不當成瞄準 */ this.ghostK !== 'look' && ![...F.values()].some(f => f.m === 'aim') /* 一次只認一根手指瞄準 */ && inAim(e.clientX)) { F.get(e.pointerId)!.m = 'aim'; this.onAim(e.clientX, e.clientY, true) } }, true)
     addEventListener('pointermove', e => {
-      const f = F.get(e.pointerId); if (!f) return; f.at = performance.now(); const fr = this.free(); if (f.m === 'aim') { if (fr && this.aims()) this.onAim(e.clientX, e.clientY, true); else end(e.pointerId, f); return }
+      const f = F.get(e.pointerId); if (!f) return; if (f.el === this.el.water && this.ghostK === 'release') { end(e.pointerId,f); F.delete(e.pointerId); return } f.at = performance.now(); const fr = this.free(); if (f.m === 'aim') { if (fr && this.aims()) this.onAim(e.clientX, e.clientY, true); else end(e.pointerId, f); return }
       /* 手指一直沒離開、中間開過面板或換過關：回到開車就從現在的位置重新接上，不必放開再按 */ if (!fr) f.ok = false; else if (!f.ok) { if (!soft.has(f.el) && f.el.isConnected && f.el.closest('.hit,button,input')) return; end(e.pointerId, f); f.ok = f.ag = true; f.k = side(e.clientX, e.clientY); f.x = f.px = e.clientX; f.y = f.py = e.clientY; return }
       if (!soft.has(f.el) && f.el.isConnected && !f.k) return; const dx = e.clientX - f.x, dy = e.clientY - f.y, ax = Math.abs(dx), ay = Math.abs(dy)
       if (!f.m) { const btn = (e.target as HTMLElement).closest?.('.rb'); if (Math.max(ax, ay) < (btn ? 26 : 9)) return; if (f.ag && f.k && ay < 9) return; if (f.k && (f.ag || ay >= ax * .8) && !this.el[f.k === 'reg' ? 'reg' : 'brk'].matches('.dead,.hide,.drag')) { f.m = 'lev'; if (btn) try { btn.releasePointerCapture(e.pointerId) } catch { /* 合成事件 */ } /* 從圓鈕滑出去就放開它 */ f.y0 = f.y; f.v = this.inp[f.k]; /* 停著時第一下往上推就給夠力 */ if (f.k === 'reg' && dy < 0 && f.v < .3 && this.stopped()) f.v = .34; this.el[f.k === 'reg' ? 'reg' : 'brk'].classList.add('drag') } else if (btn) return; else { f.m = 'look'; if (look < 0) look = e.pointerId; f.px = e.clientX; f.py = e.clientY } }
@@ -107,6 +122,7 @@ export class UI {
   /** 遊戲自己動過桿子之後：還按著的手指從新的格數接著推，不會一動就跳回原來的位置 */
   /** 入口網站叫停了（畫面、時間、聲音都停住） */ frozen = false; thaw = () => { }; private drops: (() => void)[] = []; /** 手指真的還拉著汽笛（點一下會多響一會兒，那段不算） */ cordDown = false
   /** 放開所有正按著的東西：按到一半的鈕、拉著的汽笛、瞄準的手指、還沒按滿的長按都作廢，不會在停住的時候自己做完 */ cancelMap?: () => void
+  onCouple = (_down: boolean) => { }
   releaseKeys = () => { }
   letGo() { this.releaseKeys(); cut++; this.cancelMap?.(); for (const cancel of heldButtons) cancel(); this.lk = this.acc.reg = this.acc.brake = 0; for (const f of this.drops) f(); if (this.fingers.size && this.aims()) this.onAim(0, 0, false); this.drag = false; const I = this.inp; I.whistle = 0; I.sand = I.inj = I.hand = false; this.regrip() }
   regrip() { for (const f of this.fingers.values()) f.ok = false; for (const f of this.regrips) f() }
@@ -117,7 +133,11 @@ export class UI {
   nudge(key: 'reg' | 'brake', v: number) { v = clamp(v); this.inp[key] = v < .06 ? 0 : v > .94 ? 1 : v; const e = this.el[key === 'reg' ? 'reg' : 'brk']; e.classList.add('auto'); this.autoT.set(e, .42); this.sync() } private autoT = new Map<HTMLElement, number>()
   sync() { this.stick(0, this.inp.reg); this.stick(1, this.inp.brake) }
   private stick(i: number, v: number) { const q = this.lv[i]; if (!q || Math.abs(q.v - v) < .0015) return; q.v = v; q.w.style.transform = `translateY(${-v * .84 * this.LH}px)`; q.f.style.transform = `scaleY(${v})` }
-  private fit() { const c = this.el.gauc as HTMLCanvasElement, r = Math.min(2, devicePixelRatio || 1), w = Math.max(2, Math.round(c.clientWidth * r)), h = Math.max(2, Math.round(c.clientHeight * r)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h } this.face = undefined; this.ruled = 0; this.el.stopm.classList.add('hide'); this.gr = null; this.LH = this.el.reg.clientHeight || this.LH; for (const q of this.lv) q.v = -1; this.sync() }
+  private fitPending = false
+  private fit() {
+    if (this.root.classList.contains('routing')) { this.fitPending = true; return }
+    this.fitPending = false
+    const c = this.el.gauc as HTMLCanvasElement, r = Math.min(2, devicePixelRatio || 1), w = Math.max(2, Math.round(c.clientWidth * r)), h = Math.max(2, Math.round(c.clientHeight * r)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h } this.face = undefined; this.ruled = 0; this.el.stopm.classList.add('hide'); this.gr = null; this.LH = this.el.reg.clientHeight || this.LH; for (const q of this.lv) q.v = -1; this.sync() }
   /** 每種陰影、漸層第一次畫，瀏覽器都要現場編譯，一種約 0.1 秒。趁首頁還是定格圖時，用一份幾乎透明的介面分批畫過，開車時才不會停格 */
   async prime() {
     const P = document.createElement('div'), at = (s: string) => P.querySelectorAll<HTMLElement>(s); P.id = 'pre'; P.inert = true; P.setAttribute('aria-hidden', 'true'); const src = ['vig', 'hud', 'cap', 'big', 'trail', 'ghost', 'way'].map(k => this.el[k].outerHTML).join('')
@@ -151,7 +171,7 @@ export class UI {
   private flag(id: string, cls: string, b: boolean) { if (this.diff(id + cls, b ? 1 : 0, .5)) this.el[id].classList.toggle(cls, b) }
   gauges(h: Hud) {
     const S = h.solo, over = h.v > h.vmax * 1.06, vm = Math.min(80, Math.round(h.vmax / 2) * 2), key = (S ? 1 : 0) + (h.diesel ? 2 : 0) + (h.hw ? 4 : 0) + (h.hb ? 8 : 0) + (over ? 16 : 0) + (h.plow ? 4096 : 0) + vm * 32; if (key !== this.fkey || !this.face) this.frame(h, key, vm, over)
-    if (!S && this.diff('nP', h.P, .04)) this.el.nd1.style.transform = `rotate(${-220 + 260 * clamp(h.P / 12, 0, 1.03)}deg)`; if (this.diff('nV', h.v, .12)) this.el.nd2.style.transform = `rotate(${-220 + 260 * clamp(h.v / 80, 0, 1.03)}deg)`
+    if (!S && this.diff('nP', h.P, .04)) this.el.nd1.style.transform = `rotate(${-220 + 260 * clamp(h.P / 12, 0, 1.03)}deg)`; if (this.diff('nV', h.v, h.v === 0 ? Number.EPSILON : .12)) this.el.nd2.style.transform = `rotate(${-220 + 260 * clamp(h.v / 80, 0, 1.03)}deg)`
     if (!S && !h.diesel) { if (h.hw) { if (this.diff('bW', h.W, .006)) this.el.bw.style.transform = `scaleY(${clamp(h.W)})`; this.flag('bw', 'warn', h.W < .2) } if (h.hb) { if (this.diff('bB', h.bed, .006)) this.el.bb.style.transform = `scaleY(${clamp(h.bed)})`; this.flag('bb', 'low', h.bed < .3); this.flag('bb', 'warn', h.bed < .2) } }
     this.flag('reg', 'shake', h.slip > .3); this.flag('coal', 'need', !h.diesel && h.bed < .3); this.flag('water', 'need', !h.diesel && h.W < .24); this.flag('sand', 'need', h.slip > .3 && h.sand > 0); if (this.diff('sr', h.sand, .012)) this.rings[0].setAttribute('stroke-dasharray', `${h.sand * 100} 100`); if (this.diff('hr', h.handHeat, .012)) this.rings[1].setAttribute('stroke-dasharray', `${h.handHeat * 100} 100`)
   }
@@ -195,8 +215,15 @@ export class UI {
       }
     } else for (const a of this.pausedLevers.splice(0)) if (a.playState === 'paused') a.play()
   }
+  private saveWarning = false
+  saved() { this.saveWarning = false }
+  warnSave() {
+    if (this.root.classList.contains('routing')) this.saveWarning = true
+    else this.say('進度存不進去',4)
+  }
   advance(dt: number) {
     if (this.frozen || this.leverPause) return
+    if (this.saveWarning && !this.root.classList.contains('routing')) { this.saveWarning = false; this.warnSave() }
     if (this.capT > 0 && (this.capT -= dt) <= 0) this.hush()
     if (this.autoT.size) for (const [e, t] of this.autoT) {
       if (t > dt) this.autoT.set(e, t - dt)
@@ -206,7 +233,7 @@ export class UI {
   say(text: string, t = 0) { const e = this.el.cap; e.textContent = text; e.classList.add('on'); this.capT = t || 1.8 + text.length * .17 }
   hush() { this.capT = 0; this.el.cap.classList.remove('on') }
   private transient(e: HTMLElement) { e.addEventListener('animationend', () => e.remove(), { once: true }); this.root.appendChild(e) }
-  big(t: string) { const e = this.el.big; e.textContent = t; e.classList.remove('go'); void e.offsetWidth; e.classList.add('go') }
+  big(t: string, dispatch = false) { const e = this.el.big; e.textContent = t; e.classList.toggle('dispatch-title',dispatch); e.classList.remove('go'); void e.offsetWidth; e.classList.add('go') }
   /** 在客人頭上跳出賺到的錢 */ plus(n: number, x: number, y: number) { const e = document.createElement('div'); e.className = 'plus'; e.innerHTML = `<b>+${n}</b>`; e.style.transform = `translate(${x}px,${y}px)`; this.transient(e) }
   /** 接袋倒數獨立於示範手，學會後也看得到。 */
   private ringSize = ''
@@ -247,11 +274,10 @@ export class UI {
     if (!kind) { if (this.ghostK) { g.classList.remove('on'); T.classList.remove('on'); this.now(''); this.ghostK = '' } return }
     const id = GID[kind]; if (kind !== this.ghostK) { this.ghostK = kind; this.ghostT = 0; this.tk = 0; g.classList.add('on'); T.classList.add('on'); this.now(id) } this.ghostT += dt
     { const now = performance.now(); if (!this.gr || kind !== this.gk || now - this.gt > 3000) { this.gr = (this.el[id] ?? this.root).getBoundingClientRect(); this.gk = kind; this.gt = now; this.gw = g.clientWidth; this.gH = g.clientHeight } }
-    const r = this.gr, t = (this.ghostT % 1.7) / 1.7, e = clamp((t - .15) / .55), q = e * e * (3 - 2 * e), H = r.height * .84, b = r.bottom - r.height * .11, lev = id === 'reg' || id === 'brk', v = id === 'reg' ? this.inp.reg : this.inp.brake, D = this.demo; let ax = r.left + r.width / 2, ay = r.top + r.height / 2, bx = ax, two = false, v0 = v, v1 = v; if (PRESS.has(kind) || HOLD.has(kind)) { /* 指尖點在按鈕右下，圖案才看得到 */ ax += r.width * .17; ay += r.height * .2; bx = ax }
+    const r = this.gr, t = (this.ghostT % 1.7) / 1.7, e = clamp((t - .15) / .55), q = e * e * (3 - 2 * e), H = r.height * .84, b = r.bottom - r.height * .11, lev = id === 'reg' || id === 'brk', v = id === 'reg' ? this.inp.reg : this.inp.brake, D = this.demo; let ax = r.left + r.width / 2, ay = r.top + r.height / 2, bx = ax, two = false, v0 = v, v1 = v; if (kind !== 'couple' && (PRESS.has(kind) || HOLD.has(kind))) { /* 指尖點在按鈕右下，圖案才看得到 */ ax += r.width * .17; ay += r.height * .2; bx = ax }
     if (kind === 'regUp' || kind === 'brkUp') { v0 = D ? 0 : Math.min(v, .7); v1 = D ? .7 : Math.min(1, v0 + (kind === 'regUp' ? .55 : Math.max(.4, this.brakeTarget - v0))) } else if (kind === 'regDown' || kind === 'brkDown') { v0 = D ? .7 : Math.max(v, .4); v1 = 0 } if (lev) ay = b - H * v0; let by = lev ? b - H * v1 : ay
     if (kind === 'cord') { ay = r.top + r.height * .74; by = Math.min(VH - 24, ay + VH * .2) } else if (kind === 'look') { ax = VW * .4; bx = VW * .62; ay = by = VH * .56; two = true } else if (kind === 'saw') { ax = VW * .33; bx = VW * .67; ay = by = VH * .66; two = true } else if (kind === 'aim' || kind === 'sell') { ax = bx = this.ax; ay = by = this.ay }
     /* 手指已經按在桿子上：手先讓開，箭頭留著，看得到要推到哪 */ const own = lev && !D && this.el[id].classList.contains('drag'); if (own !== this.hidK) { this.hidK = own; g.classList.toggle('off', own) }
-    if (kind === 'release') by = ay - Math.min(54, ay - 20)
     const L = hyp(bx - ax, by - ay), key = 1 + Math.round(ax / 5) + Math.round(ay / 5) * 4096 + Math.round(L / 8) * 16777216; if (key !== this.tk && !(own && this.tk && L > 24)) { const p = T.lastElementChild as HTMLElement; T.style.transform = `translate(${ax.toFixed(0)}px,${ay.toFixed(0)}px)`; p.style.width = L.toFixed(0) + 'px'; p.style.transform = `rotate(${Math.atan2(by - ay, bx - ax).toFixed(3)}rad)`; T.className = `on ${L > 24 ? '' : 'dot'} ${two ? 'two' : ''} ${HOLD.has(kind) || kind.startsWith('keep') ? 'hold' : ''} ${kind === 'act' && this.due > 0 ? 'due' : ''} ${kind === 'cord' ? 'side' : ''}`; this.tk = key }
     if (kind === 'act' && T.classList.contains('due') !== (this.due > .02)) T.classList.toggle('due', this.due > .02)
     // 固定的拖曳軌跡交給合成器，只有落點、方向或放大狀態改變才換動畫。
@@ -275,7 +301,8 @@ export class UI {
     }
     if (this.handLoop) { this.handLoop.cancel(); this.handLoop = undefined }
     if (D && lev) this.stick(id === 'reg' ? 0 : 1, lerp(v0, v1, q)); const w = kind === 'saw' ? .5 + .5 * Math.sin(this.ghostT * 4.2) : q, still = kind.startsWith('keep') || (kind === 'act' && this.due > .02), x = lerp(ax, bx, w) + (kind === 'aim' ? Math.cos(this.ghostT * 4) * 9 : 0), y = lerp(ay, by, w) + (kind === 'aim' ? 10 + Math.sin(this.ghostT * 4) * 7 : 0)
-    const press = still ? 1 : kind === 'act' && this.ringSize ? .88 + .14 * Math.sin(this.ghostT * 7) ** 2 : HOLD.has(kind) ? (t > .12 && t < .86 ? .86 : 1.04) : PRESS.has(kind) ? 1.06 - .2 * Math.sin(q * Math.PI) : 1 - .1 * (t > .12 && t < .8 ? 1 : 0); /* 左右兩側的控制項：手從畫面中央伸過去，才不會被邊緣切掉 */ const tilt = kind === 'act' && this.ringSize ? -90 : FLAT.has(kind) ? 0 : x < VW / 2 ? -66 : 66; const hand = `translate(${(x - this.gw * .47).toFixed(1)}px,${(y - this.gH * .06).toFixed(1)}px) rotate(${tilt}deg) scale(${(press * (this.callK ? 1.35 : 1)).toFixed(3)})`; if (hand !== this.lastHand) g.style.transform = this.lastHand = hand; const hide = t > .9 && L > 24 && kind !== 'saw'; if (hide !== this.gz) { this.gz = hide; g.style.opacity = hide ? '0' : '' }
+    const tip = kind === 'couple' ? r.width * .28 : 0 // 接掛圈留在鍵心，指尖落在右下緣
+    const press = kind === 'release' ? .86 + .3 * q : still ? 1 : kind === 'act' && this.ringSize ? .88 + .14 * Math.sin(this.ghostT * 7) ** 2 : HOLD.has(kind) ? (t > .12 && t < .86 ? .86 : 1.04) : PRESS.has(kind) ? 1.06 - .2 * Math.sin(q * Math.PI) : 1 - .1 * (t > .12 && t < .8 ? 1 : 0); /* 左右兩側的控制項：手從畫面中央伸過去，才不會被邊緣切掉 */ const tilt = kind === 'act' && this.ringSize ? -90 : FLAT.has(kind) ? 0 : x < VW / 2 ? -66 : 66; const hand = `translate(${(x + tip - this.gw * .47).toFixed(1)}px,${(y + tip - this.gH * .06).toFixed(1)}px) rotate(${tilt}deg) scale(${(press * (this.callK ? 1.35 : 1)).toFixed(3)})`; if (hand !== this.lastHand) g.style.transform = this.lastHand = hand; const hide = kind === 'release' ? t > .52 : t > .9 && L > 24 && kind !== 'saw'; if (hide !== this.gz) { this.gz = hide; g.style.opacity = hide ? '0' : '' }
   }
   /** 手從頭再比一次 */ again() { this.ghostT = 0; if (this.handLoop) this.handLoop.currentTime = 0 }
   /** 司爐幫忙做了一下：在那個控制項上冒出一頂司爐帽，看得出不是自己做的 */
@@ -290,5 +317,5 @@ export class UI {
   /** a＝尖角轉多少：0 朝下；目標在畫面外時朝著它 */
   way(k: string, x = 0, y = 0, z = 1, a = 0) { const e = this.el.way; if (!k) { if (this.wk) { this.wk = ''; e.classList.remove('on') } return } if (k !== this.wk) { this.wk = k; e.firstElementChild!.innerHTML = ICON[k]; e.classList.toggle('bad', k === 'cow' || k === 'warn' || k === 'horn' || k === 'halt'); e.classList.add('on') } if (Math.abs(a - this.wa) > .07) { this.wa = a; e.style.setProperty('--d', a.toFixed(2) + 'rad') } const ix = Math.round(x), iy = Math.round(y), iz = Math.round(z * 100); if (ix !== this.wx || iy !== this.wy || iz !== this.wz) { this.wx = ix; this.wy = iy; this.wz = iz; e.style.transform = `translate(${ix}px,${iy}px) scale(${iz / 100})` } }
   /** 現在這一頁的原文 */ page = ''
-  screen(html: string, id = '') { for (const cancel of heldButtons) cancel(); this.page = html; if (html) { this.ghost('', 0); this.way(''); this.call(''); this.el.big.classList.remove('go'); this.root.querySelectorAll('.pop').forEach(e => e.remove()) } this.el.scr.innerHTML = html ? `<div class="scr" id="${id}">${html}</div>` : ''; return this.el.scr }
+  screen(html: string, id = '') { for (const cancel of heldButtons) cancel(); this.page = html; if (html) { this.ghost('', 0); this.way(''); this.call(''); this.el.big.classList.remove('go','dispatch-title'); this.root.querySelectorAll('.pop').forEach(e => e.remove()) } this.el.scr.innerHTML = html ? `<div class="scr" id="${id}">${html}</div>` : ''; return this.el.scr }
 }

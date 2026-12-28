@@ -56,7 +56,7 @@ export class StarGaze implements Mini {
     if (this.ph === 'link' || this.ph === 'in') {
       const pulse = .55 + .45 * Math.sin(this.t * 3.4), lit = !this.o.dim || this.t > 26 || this.slip > 6; for (const id of this.ids) { const on = this.c.e.some(([a, b]) => (a === id || b === id) && this.done.has(this.key(a, b))), v = on ? 1 : lit ? pulse * Math.min(1, this.t - .4) : 0; if (v > .02) this.ring(s.dir(id, T0), on ? .020 : .026 + .006 * pulse, on ? [1, .82, .45] : [.62, .85, 1], v * .8) }
       if (f && this.cur) {
-        const n = this.near(this.ids, 40); if (n && n !== this.cur) { if (this.edge(this.cur, n)) { this.link(this.cur, n); this.cur = n } else { const m = this.ids.find(x => this.edge(this.cur!, x) && this.edge(x, n)); if (m && g.knows('link')) { this.assisted = true; this.link(this.cur, m); this.link(m, n); this.cur = n } } }
+        const n = this.near(this.ids, 40); if (n && n !== this.cur) { if (this.edge(this.cur, n)) { this.link(this.cur, n); this.cur = n } else { const m = this.ids.find(x => this.edge(this.cur!, x) && this.edge(x, n)); if (m && g.knows('link')) { this.link(this.cur, m); this.link(m, n); if (this.done.size > n0) { this.assisted = true; g.hud.assisting() } this.cur = n } } }
         this.ray(f.x, f.y, T1); this.rayLine(s.dir(this.cur, T0), T1)
       }
       if (lead && this.ph === 'link') { const q = this.c.e.find(([a, b]) => !this.done.has(this.key(a, b))); if (q) this.link(q[0], q[1]) }

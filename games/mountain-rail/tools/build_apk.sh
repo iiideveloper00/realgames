@@ -2,7 +2,7 @@
 # 打包 Android 版（要主對話說「收尾通過」才跑，走 heavy.py --exclusive）。只在這台電腦打包：簽章用 ~/.android/debug.keystore，換一把玩家就要先移除舊版、存檔全沒。
 # JDK / SDK 唯讀借用 sprout_command/toolchain；暫存檔放本機磁碟。每次對外發佈前，android/app/build.gradle 的 versionCode 要加一，發佈後把 PUBLISHED 改成發出去的號碼。
 set -e
-PUBLISHED=1; CERT=e740b8b8ce3dc336f29b050447bf4ee31e79f33a11149dd11b8ba573d80d8e18
+PUBLISHED=2; CERT=e740b8b8ce3dc336f29b050447bf4ee31e79f33a11149dd11b8ba573d80d8e18
 R=/e/1000_claude/realgames/mountain-rail; cd $R; export PYTHONUTF8=1; G="git -c safe.directory=E:/1000_claude/realgames/mountain-rail"
 export JAVA_HOME=$(ls -d /e/1000_claude/sprout_command/toolchain/jdk21/jdk-21*) ANDROID_HOME=/e/1000_claude/sprout_command/toolchain/android-sdk; export PATH="$JAVA_HOME/bin:$PATH"
 VC=$(sed -n 's/^ *versionCode \([0-9]*\).*/\1/p' android/app/build.gradle); [ "$VC" -gt "$PUBLISHED" ] || { echo "versionCode $VC 沒有比已發佈的 $PUBLISHED 大"; exit 1; }

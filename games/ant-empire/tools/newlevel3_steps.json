@@ -1,0 +1,115 @@
+{
+ "tag": "phone",
+ "phone": 1,
+ "w": 915,
+ "h": 412,
+ "dpr": 2.625,
+ "cpu": 1,
+ "max": 340,
+ "do": [
+  [
+   "js",
+   "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.rain(1,false);if(G.g.mode!=='play'||!G.g.burrow)throw Error('進關失敗');return G.g.mission.name})()"
+  ],
+  [
+   "wait",
+   800
+  ],
+  [
+   "shot",
+   "引水教學"
+  ],
+  [
+   "js",
+   "(()=>{const G=window.__game,b=G.g.burrow,s=b.sim,p=s.guide;if(!p.length)throw Error('沒有引導');const send=(type,q)=>{const [clientX,clientY]=b.screen(q);b.canvas.dispatchEvent(new PointerEvent(type,{pointerId:9,pointerType:'touch',clientX,clientY,bubbles:true}))};send('pointerdown',p[0]);for(const q of p.slice(1))send('pointermove',q);send('pointerup',p.at(-1));return [s.stage,s.target]})()"
+  ],
+  [
+   "wait",
+   650
+  ],
+  [
+   "shot",
+   "挖往高處"
+  ],
+  [
+   "js",
+   "(()=>{const G=window.__game,b=G.g.burrow,s=b.sim,p=s.guide;if(!p.length)throw Error('沒有引導');const send=(type,q)=>{const [clientX,clientY]=b.screen(q);b.canvas.dispatchEvent(new PointerEvent(type,{pointerId:9,pointerType:'touch',clientX,clientY,bubbles:true}))};send('pointerdown',p[0]);for(const q of p.slice(1))send('pointermove',q);send('pointerup',p.at(-1));return [s.stage,s.target]})()"
+  ],
+  [
+   "js",
+   "(async()=>{const s=window.__game.g.burrow.sim;for(let i=0;i<300&&!s.stage&&s.march<1.37;i++)await new Promise(r=>setTimeout(r,100));if(!s.stage&&s.march<1.37)throw Error('搬運停住');return s.march})()"
+  ],
+  [
+   "shot",
+   "救出第一窩"
+  ],
+  [
+   "js",
+   "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.rain(2,false);if(G.g.mode!=='play'||!G.g.burrow)throw Error('進關失敗');return G.g.mission.name})()"
+  ],
+  [
+   "wait",
+   900
+  ],
+  [
+   "js",
+   "(()=>{const G=window.__game,b=G.g.burrow,s=b.sim,p=s.guide;if(!p.length)throw Error('沒有引導');const send=(type,q)=>{const [clientX,clientY]=b.screen(q);b.canvas.dispatchEvent(new PointerEvent(type,{pointerId:9,pointerType:'touch',clientX,clientY,bubbles:true}))};send('pointerdown',p[0]);for(const q of p.slice(1))send('pointermove',q);send('pointerup',p.at(-1));return [s.stage,s.target]})()"
+  ],
+  [
+   "js",
+   "(()=>{const G=window.__game,b=G.g.burrow,s=b.sim,p=s.guide;if(!p.length)throw Error('沒有引導');const send=(type,q)=>{const [clientX,clientY]=b.screen(q);b.canvas.dispatchEvent(new PointerEvent(type,{pointerId:9,pointerType:'touch',clientX,clientY,bubbles:true}))};send('pointerdown',p[0]);for(const q of p.slice(1))send('pointermove',q);send('pointerup',p.at(-1));return [s.stage,s.target]})()"
+  ],
+  [
+   "js",
+   "(async()=>{const s=window.__game.g.burrow.sim;for(let i=0;i<200&&s.target!==1;i++)await new Promise(r=>setTimeout(r,100));if(s.target!==1)throw Error('湧泉未開啟');return s.march})()"
+  ],
+  [
+   "shot",
+   "搬運中湧泉"
+  ],
+  [
+   "js",
+   "(()=>{const G=window.__game,b=G.g.burrow,s=b.sim,p=s.guide;if(!p.length)throw Error('沒有引導');const send=(type,q)=>{const [clientX,clientY]=b.screen(q);b.canvas.dispatchEvent(new PointerEvent(type,{pointerId:9,pointerType:'touch',clientX,clientY,bubbles:true}))};send('pointerdown',p[0]);for(const q of p.slice(1))send('pointermove',q);send('pointerup',p.at(-1));return [s.stage,s.target]})()"
+  ],
+  [
+   "wait",
+   800
+  ],
+  [
+   "shot",
+   "第二條水道"
+  ],
+  [
+   "js",
+   "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.rain(2,true);if(G.g.mode!=='play'||!G.g.burrow)throw Error('進關失敗');return G.g.mission.name})()"
+  ],
+  [
+   "js",
+   "(async()=>{const s=window.__game.g.burrow.sim;for(let i=0;i<120&&s.tide>s.start[1];i++)await new Promise(r=>setTimeout(r,50));if(s.tide>s.start[1])throw Error('洪峰未到空巢');return s.flood})()"
+  ],
+  [
+   "shot",
+   "洪水衝進空巢"
+  ],
+  [
+   "js",
+   "(async()=>{const s=window.__game.g.burrow.sim;for(let i=0;i<220&&s.flood<6.3;i++)await new Promise(r=>setTimeout(r,50));if(s.flood<6.3)throw Error('鏡頭未到育嬰室');return s.flood})()"
+  ],
+  [
+   "shot",
+   "高處雨停"
+  ],
+  [
+   "js",
+   "(async()=>{for(let i=0;i<120&&window.__game.stats().mode!=='result';i++)await new Promise(r=>setTimeout(r,50));return window.__game.stats().mode})()"
+  ],
+  [
+   "js",
+   "(()=>{if(window.__game.stats().mode!=='result')throw Error('未結算');return 'ok'})()"
+  ],
+  [
+   "shot",
+   "結算"
+  ]
+ ]
+}

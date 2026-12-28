@@ -28,7 +28,7 @@ export class DustFront {
     this.m = toned(new ShaderMaterial('front', s, 'marsFront', { attributes: ['position', 'uv'], uniforms: ['worldViewProjection', 'uSun', 'uSky', 'uF', ...TONE_U], needAlphaBlending: true })); this.m.backFaceCulling = false; this.m.disableDepthWrite = true; this.mesh.material = this.m; this.mesh.setEnabled(false)
   }
   update(dt: number, A: Atmosphere, eye: Vector3) {
-    const s = A.storm, coming = A.stormTarget > s + .01, k = coming ? Math.min(1, s / .05) * (1 - Math.max(0, Math.min(1, (s - .30) / .22))) : 0; this.t += dt; this.mesh.setEnabled(k > .01); if (k <= .01) return
+    const s = A.storm, coming = A.stormTarget > s + .01, k = coming ? Math.min(1, s / .05) * (1 - Math.max(0, Math.min(1, (s - .30) / .22))) : 0; this.t += dt; if (this.mesh.isEnabled() !== (k > .01)) this.mesh.setEnabled(k > .01); if (k <= .01) return
     const q = Math.min(1, s / .42), R = 1250 * (1 - q) ** 1.5 + 70, H = 250 + 130 * q; this.mesh.position.set(eye.x, eye.y - 30 - 20 * (1 - q), eye.z); this.mesh.scaling.set(R, H, R)
     this.m.setVector3('uSun', A.sun); this.m.setVector4('uSky', A.v0); this.m.setVector4('uF', this.v.set(this.t, k, (1 - q) * .34, Math.max(3.8, Math.min(26, H * 6.45 / R * 1.6))))
   }

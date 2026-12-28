@@ -129,7 +129,7 @@ export const raftStep = (): Step => ({
 export const ladyStep = (waves: number): Step => ({
   show: (g) => {
     const p = g.pot, l = p.ladies
-    if (p.retryWave) return [I.heave + (g.coach.passed('beat') ? '' : '×2') + I.to + pic('lady') + '×1', p.soon ? I.clock + p.soon : '', true]
+    if (p.retryWave) return [I.heave + (g.coach.passed('beat') ? I.ok : '×2') + I.to + pic('lady') + (l.out ? I.ok : '×1'), p.soon ? I.clock + p.soon : '', true]
     const progress = Math.min(waves, p.wave) + '／' + waves + ' 波'
     return [pic('lady') + (l.out ? I.ok : '×1'), (p.soon ? I.clock + p.soon + '　' : '') + progress, l.list.some(x => x.st === 'eat')]
   },
@@ -155,9 +155,10 @@ const sockets = [120,146,172].map(x => V(x, 1, B.dock.z))
 const weaveSteps: Step[] = weave.map((key,i) => {
   const stage = i < 3 ? 0 : i < 8 ? 1 : 2, end = [3,8,15][stage]
   const icon = (k: string) => k === 'rally' ? I.rally : I.bridge
-  const strip = weave.slice(i, Math.min(i+2,end)).map(icon).join(I.to)
+  const start = [0,3,8][stage]
+  const progress: Show = [weave.slice(i, Math.min(i+2,end)).map(icon).join(I.to), dots(stage,3) + ' ' + (i-start) + '／' + (end-start)]
   return {
-    show: [strip, dots(stage,3)], at: () => sockets[stage],
+    show: g => g.wave === weave.length ? [I.clock, dots(3,3)] : progress, at: () => sockets[stage],
     hint: () => key,
     done: g => g.wave > i && (i < weave.length-1 || g.pot.joined)
   }
@@ -177,6 +178,14 @@ export function weavePress(g: Game, bite: boolean, rally: boolean) {
     g.pot.mark = 0
     g.pot.launchPetal()
   }
+}
+export function floodMission(hard = false, daily = false): Mission {
+  const par = daily ? 60 : hard ? 190 : 95
+  return { id: daily ? 'day-flood' : hard ? 'b8' : 'b7', name: daily ? '雨夜排洪' : hard ? '蟻后大遷徙' : '雨夜地下城',
+    pic: hard ? 'princess' : 'cocoon', map:'pot', sky:'brain', par,
+    stars: [fin,fast(par),[I.rain + ' ×0',g => !g.hurts && !g.burrow?.sim.assisted]],
+    setup: () => {}, steps: Array.from({length: daily ? 2 : hard ? 5 : 3}, () =>
+      ({ show:[I.dig], done:g => !!g.burrow && g.burrow.sim.flood >= 8 })) }
 }
 export const POT: Mission[] = [
   { id: 'b1', name: '花瓣浮橋', pic: 'petal', map: 'pot', sky: 'brain', par: 240, stars: [fin, fast(240), [I.rain + '≤6', (g) => g.pot.rain.hits <= 6]],
@@ -226,6 +235,7 @@ export const POT: Mission[] = [
   { id: 'b6', name: '花瓣拼橋', pic: 'raft', map: 'pot', sky: 'bsunset', par: 60,
     stars: [fin, fast(60), [I.no + ' 0', g => !g.hurts]],
     setup: g => g.player.spawn(B.dock.x - 8, B.dock.z, 1, 0), steps: weaveSteps },
+  floodMission(), floodMission(true),
 ]
 /** 木牌只能從牌腳正面走上去：從旁邊靠近就先繞到前面 */
 function ramp(g: Game) { const p = P(g), a = board.a, d = board.dir, h = hyp(d.x, d.z), x = p.x - a.x, y = p.y - a.y, z = p.z - a.z, t = x * d.x + y * d.y + z * d.z, s = (x * d.z - z * d.x) / h, w = Math.abs(s), f = (x * d.x + z * d.z) / h, k = Math.sign(s) || 1, to = (F: number, S: number) => _h.set(a.x + (d.x * F + d.z * S) / h, a.y, a.z + (d.z * F - d.x * S) / h)

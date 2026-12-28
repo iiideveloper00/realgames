@@ -14,7 +14,7 @@ export type Op = 'weave' | 'stick' | 'look' | 'bite' | 'home' | 'leap' | 'grip' 
 export type Gest = '' | 'stick' | 'dodge' | 'look' | 'bite' | 'beat' | 'tap' | 'hold' | 'release' | 'phero' | 'rally' | 'drop'
 /** 重看一次時，每個動作配的圖與大按鈕上的圖 */
 const CARD: Partial<Record<Op, [Gest, string, () => string]>> = {
-  weave: ['bite', 'bridge', () => I.rally + I.to + I.bridge],
+  weave: ['bite', 'bridge', () => I.bridge],
   turn: ['stick', 'wing', () => I.wing + I.sides], shed: ['tap', 'wing', () => I.wing], leap: ['bite', 'leap', () => I.up], call: ['bite', 'rally', () => I.rally + I.ant], side: ['dodge', '', () => I.sides], room: ['bite', 'dig', () => I.dig + I.nest],
   stick: ['stick', '', () => I.ant + I.to], look: ['look', '', () => I.eye + I.sides], bite: ['bite', 'jaw', () => I.jaw + pic('seed')], home: ['bite', 'nest', () => pic('seed') + I.to + I.nest], grip: ['bite', 'jaw', () => I.jaw + pic('leg')], beat: ['beat', 'heave', () => I.heave + I.ant], rally: ['rally', '', () => I.rally + I.ant], phero: ['phero', '', () => I.phero + I.to + I.nest],
   fight: ['bite', 'jaw', () => I.jaw + pic('rival')], dodge: ['dodge', '', () => pic('spider') + I.sides], tap: ['tap', 'jaw', () => pic('spider') + I.jaw], bridge: ['bite', 'bridge', () => I.bridge], milk: ['hold', 'stroke', () => pic('aphid') + I.to + pic('dew')], move: ['bite', 'jaw', () => pic('aphid') + I.to + I.leaf], fly: ['hold', 'wing', () => pic('princess') + I.up], dig: ['hold', 'dig', () => I.dig + I.nest], drop: ['drop', '', () => I.drop],
@@ -35,6 +35,7 @@ export class Coach {
   private assistedOp: Op | '' = ''; private assistStep = -1; private pressT = 0
   close = false; private assistN = 0
   private helped = new Set<Op>()
+  resumeHelp(op:'beat'|'milk'|'move') { this.helped.add(op) }
   passed(k: Op) { return this.knows(k) || this.helped.has(k) }
   get helping() { return this.assistT > 0 }
   get offered() { return this.replayed && this.wait >= 20 && !!this.op && !this.helping }
@@ -50,6 +51,7 @@ export class Coach {
   // 只接手眼前一個動作，沿用玩家的按鍵、碰撞與成功判定。
   assist(dt: number) {
     const g = this.g, i = g.input
+    if (i.weaving && (i.taps.length || i.weaveHeld)) { i.take('assist'); this.stopHelp(); return }
     if (i.take('assist') && this.offered && !g.player.dead) {
       this.assistedOp = this.op; this.assistStep = g.step; this.assistN = i.n
       this.assistT = this.op === 'phero' ? 32 : this.op === 'fly' || this.op === 'turn' ? 60 : this.op === 'stick' ? 12 : 5; this.pressT = 0
@@ -181,8 +183,16 @@ export class Coach {
   }
   /** 重看一次：這一局用得到的、學過的，現在輪到的排第一個 */
   list(): { op: Op; gest: Gest; icon: string; card: string }[] {
+    const g = this.g
+    if (g.mission?.id === 'b6') {
+      if (g.wave >= g.mission.steps.length) return [{op:'weave',gest:'',icon:'bridge',card:I.clock}]
+      return g.mission.steps.slice(g.step).map(step => {
+        const show = typeof step.show === 'function' ? step.show(g) : step.show
+        return { op:'weave', gest:step.hint?.(g) === 'rally' ? 'rally' : 'bite', icon:'bridge', card:show[0] }
+      })
+    }
     const s: Op[] = ['stick', 'look', 'bite', 'home'], K = Object.keys(CARD) as Op[], here = (k: Op) => (MAP.id === 'pot' ? k !== 'bridge' : !['milk', 'move', 'fly', 'dig', 'turn', 'shed'].includes(k)), l = [...(this.op && CARD[this.op] ? [this.op] : []), ...s, ...K.filter((k) => here(k) && (this.knows(k) || (this.g.pot.flight.st !== 'off' && ['turn', 'fly', 'shed', 'dig'].includes(k))))], out: { op: Op; gest: Gest; icon: string; card: string }[] = []
-    for (const k of l) { const [gest, icon, card] = CARD[k]!; if (k === 'weave' && this.op !== k) continue; if (!out.some((o) => o.op === k)) out.push({ op: k, gest: k === 'weave' ? this.gest : gest, icon, card: card() }) } return out
+    for (const k of l) { const [gest, icon, card] = CARD[k]!; if (k === 'weave') continue; if (!out.some((o) => o.op === k)) out.push({ op: k, gest, icon, card: card() }) } return out
   }
   /** 自由活動、加碼時間、搶收：最近的一件事 */
   forage(): THREE.Vector3 | null {

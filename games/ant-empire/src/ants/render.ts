@@ -17,11 +17,34 @@ export class AntRenderer {
   }
   /** 四級都能畫了才算好 */
   want(now = false, adopt?: (o: THREE.Object3D, now?: boolean) => Promise<void>) { return Promise.all([...this.sets, this.ghosts].map((b) => b.want(now, adopt))) }
-  begin() { for (const s of this.sets) s.n = 0; this.ghosts.n = 0 }
+  begin() { this.frame++; for (const s of this.sets) s.n = 0; this.ghosts.n = 0 }
   fade(a: AntBody, k: number) { const S = this.ghosts; if (S.n < S.cap) this.draw(a, S, S.n++, k) }
-  push(a: AntBody, lv: number) { while (lv < 3 && this.sets[lv].n >= this.sets[lv].cap) lv++; const S = this.sets[lv]; if (S.n < S.cap) this.draw(a, S, S.n++) }
+  // 中遠景同伴交錯解算骨架。插格沿用上一格各節的姿勢，整隻跟著身體平移。
+  private poses = new WeakMap<AntBody, { data: Float32Array; at: THREE.Vector3; frame: number; size: number }>()
+  private frame = 0
+  push(a: AntBody, lv: number, stagger = -1) { while (lv < 3 && this.sets[lv].n >= this.sets[lv].cap) lv++; const S = this.sets[lv]; if (S.n >= S.cap) return
+    const row = S.n++
+    if (stagger < 0) return this.draw(a, S, row)
+    let pose = this.poses.get(a)
+    const width = S.parts * 16, start = row * width
+    if (!pose) {
+      pose = { data: new Float32Array(width), at: V(), frame: -2, size: 0 }
+      this.poses.set(a, pose)
+    }
+    if ((this.frame + stagger) % 2 && pose.frame === this.frame - 1 && a.s === pose.size && pose.at.distanceToSquared(a.c) < 4) {
+      const d = S.data, delta = _o.subVectors(a.c, pose.at)
+      d.set(pose.data, start)
+      for (let i = start; i < start + width; i += 16) {
+        d[i + 3] += delta.x; d[i + 7] += delta.y; d[i + 11] += delta.z
+      }
+      return
+    }
+    this.draw(a, S, row)
+    pose.at.copy(a.c); pose.frame = this.frame; pose.size = a.s
+    for (let i = 0; i < width; i++) pose.data[i] = S.data[start + i]
+  }
   /** 其他級的螞蟻也抄一份到最粗級，只給影子用 */
-  end() { const F = this.sets[3]; let k = F.n; for (let i = 0; i < 3; i++) for (let j = 0; j < this.sets[i].n && k < F.cap; j++) F.copy(k++, this.sets[i], j); for (let j = 0; j < this.ghosts.n && k < F.cap; j++) F.copy(k++, this.ghosts, j); F.shadowN = k; for (const s of this.sets) s.flush(); this.ghosts.flush() }
+  end(shadows = true) { const F = this.sets[3]; let k = F.n; if (shadows) { for (let i = 0; i < 3; i++) for (let j = 0; j < this.sets[i].n && k < F.cap; j++) F.copy(k++, this.sets[i], j); for (let j = 0; j < this.ghosts.n && k < F.cap; j++) F.copy(k++, this.ghosts, j); } F.shadowN = k; for (const s of this.sets) s.flush(); this.ghosts.flush() }
   private draw(a: AntBody, S: Batch, row: number, rim = a.hero) {
     S.row(row, a.tint, rim)
     const s = a.s, w = 0.04 * Math.sin(a.phase * 12.566) * Math.min(1, a.vel.length() / 10)

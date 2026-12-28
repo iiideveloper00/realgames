@@ -62,7 +62,7 @@ varying vec3 vWp, vWn; varying float vFar;`)
     if (this.n >= this.cap) return
     const a = this.a, o = this.n++ * 11; a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z; a[o + 3] = q.x; a[o + 4] = q.y; a[o + 5] = q.z; a[o + 6] = q.w; a[o + 7] = wing; a[o + 8] = glide; a[o + 9] = limp; a[o + 10] = size
   }
-  end() { this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, this.n * 11); this.ib.needsUpdate = true }
+  end() { this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; if (!this.n) return; this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, this.n * 11); this.ib.needsUpdate = true }
 }
 /** 一群同種的鳥：近的用細模型，遠到只剩幾個像素的換成約六分之一面數的遠景模型 */
 export class Crowd {

@@ -28,5 +28,11 @@ export function prune(src) {
 }
 export const pruneShaders = () => ({
   name: 'prune-shaders', apply: 'build', enforce: 'pre',
-  transform(code, id) { if (!/@babylonjs[\\/]core[\\/]Shaders[\\/].*\.js$/.test(id.split('?')[0])) return null; const a = code.indexOf('const shader = `'), b = code.indexOf('`;', a + 16); if (a < 0 || b < 0) return null; const t = code.slice(a + 16, b); if (t.includes('${') || t.includes('\\')) return null; return { code: code.slice(0, a + 16) + prune(t) + code.slice(b), map: null }; },
+  transform(code, id) {
+    // 材質外掛的 GLSL 以字串打包。只去掉縮排和整行註解，保留換行和所有指令。
+    if (/[\\/]src[\\/](world|geo)[\\/]\w+\.ts$/.test(id) && code.includes('CUSTOM_')) {
+      return { code: code.replace(/CUSTOM_\w+:\s*`[^`$\\]*`/g, s => s.replace(/^[ \t]*(?:\/\/.*)?/gm, '')), map: null };
+    }
+    if (!/@babylonjs[\\/]core[\\/]Shaders[\\/].*\.js$/.test(id.split('?')[0])) return null; const a = code.indexOf('const shader = `'), b = code.indexOf('`;', a + 16); if (a < 0 || b < 0) return null; const t = code.slice(a + 16, b); if (t.includes('${') || t.includes('\\')) return null; return { code: code.slice(0, a + 16) + prune(t) + code.slice(b), map: null };
+  },
 });

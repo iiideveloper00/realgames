@@ -1,3 +1,4 @@
+import { seaMission } from './sea'
 import * as THREE from 'three'
 import { smooth } from '../core/math'
 import { surfaceAt } from '../world/terrain'
@@ -14,7 +15,7 @@ export interface Marker { p: THREE.Vector3; kind: 'thermal' | 'nest' | 'prey' | 
 export interface Step { id: string; bank?: number; text: string; /** 這一步要用到的動作；第一次一定等玩家自己做過，才會往下 */ learn?: Move; /** 可以從這一步接著玩 */ cp?: boolean; /** 這一步開始時爪上有獵物 */ carry?: boolean; hint?: string; hunt?: boolean; chase?: boolean; act?: 'drop'; /** 從盤旋裡往上衝出去 */ leap?: boolean; /** 還不能鎖定 */ wait?(s: Sim): boolean; enter?(s: Sim): void; run(s: Sim, dt: number): boolean | void; marker?(s: Sim): Marker | null; bar?(s: Sim): number }
 /** icon＋v 是畫面上看到的；text 給輔助朗讀與點開查看 */
 export interface Goal { id: string; icon: string; v: string; text: string; ok(s: Sim): boolean }
-export interface Mission { name: string; sub: string; mood: string; season: SeasonK; steps: Step[]; goals: Goal[]; easy: number; par: number; reward?: string; rewardSub?: string; food?: boolean; raid?: boolean; look?: number; reach?: number; wind?: number; /** 1 = 南方 */ place?: number; /** 這一章落腳的地方 */ home?: Spot; /** 光柱飄得多遠 */ wander?: number; /** 用樓邊的上升氣流盤旋 */ gust?: boolean; /** 帶著孩子飛海：牠們會累 */ wings?: boolean; start?(s: Sim): void; always?(s: Sim, dt: number): void }
+export interface Mission { sea?: 1 | 2; name: string; sub: string; mood: string; season: SeasonK; steps: Step[]; goals: Goal[]; easy: number; par: number; reward?: string; rewardSub?: string; food?: boolean; raid?: boolean; look?: number; reach?: number; wind?: number; /** 1 = 南方 */ place?: number; /** 這一章落腳的地方 */ home?: Spot; /** 光柱飄得多遠 */ wander?: number; /** 用樓邊的上升氣流盤旋 */ gust?: boolean; /** 帶著孩子飛海：牠們會累 */ wings?: boolean; start?(s: Sim): void; always?(s: Sim, dt: number): void }
 export const FREE = 100, DAILY = 101
 /** 落腳處：腳踩的那一點、站著面向哪裡（0 = 南）、是什麼 */
 export interface Spot { p: [number, number, number]; yaw: number; k: 'light' | 'post' | 'ledge' | 'crown' }
@@ -130,7 +131,7 @@ const beam = (): Step[] => [
   { id: 'reach', cp: true, text: '飛進光柱', hint: 'orbit', enter: s => { s.at = 10 }, marker: s => s.columnMark(10, 'light'), run: s => inBeam(s) },
   { id: 'gather', text: '帶牠們盤旋', hint: 'orbit', learn: 'ring', marker: s => inBeam(s) ? null : s.columnMark(10, 'light'), run: (s, dt) => { if (inBeam(s)) s.gather = Math.min(1, s.gather + dt * (.012 + .042 * s.ring.str)); return s.gather >= 1 && s.past('ring') }, bar: s => s.gather },
   { id: 'break', text: '收翅，衝出燈光', hint: 'tuck', learn: 'fling', leap: true, cp: true, marker: () => null, run: (s, dt) => { if (s.ring.on) { s.acc = 0; s.stepT = Math.min(s.stepT, 9); return } s.falcon.air.y = Math.max(s.falcon.air.y, 9 * (1 - s.stepT * .02)); s.acc += dt; if (s.acc > 1.7) { s.emit('dawn'); return true } } },
-  { id: 'lead', text: '帶牠們飛向晨光', hint: '', marker: s => (s.mark(s.away, 'flock')), run: (s, dt) => { const d = Math.hypot(s.away.x - s.falcon.pos.x, s.away.z - s.falcon.pos.z); if (d < 150 && s.murmur.mode === 'beam') { s.murmur.mode = 'away'; s.save.cnt.beam = (s.save.cnt.beam ?? 0) + 1; s.emit('freed'); s.acc = 0 } if (s.murmur.mode === 'away' && (s.acc += dt) > 3.6) { s.arrive(); return true } }, bar: s => 1 - Math.hypot(s.away.x - s.falcon.pos.x, s.away.z - s.falcon.pos.z) / 990 },
+  { id: 'lead', cp: true, text: '帶牠們飛向晨光', hint: '', marker: s => (s.mark(s.away, 'flock')), run: (s, dt) => { const d = Math.hypot(s.away.x - s.falcon.pos.x, s.away.z - s.falcon.pos.z); if (d < 150 && s.murmur.mode === 'beam') { s.murmur.mode = 'away'; s.save.cnt.beam = (s.save.cnt.beam ?? 0) + 1; s.st.released = 1; s.recordStep(); s.emit('freed'); s.acc = 0 } if (s.murmur.mode === 'away' && (s.acc += dt) > 3.6) { s.arrive(); return true } }, bar: s => 1 - Math.hypot(s.away.x - s.falcon.pos.x, s.away.z - s.falcon.pos.z) / 990 },
 ]
 const headTo = (s: Sim, x: number, y: number, z: number, dx: number, dz: number, v = 18) => s.falcon.reset(new V3(x, y, z), new V3(dx, .02, dz), v)
 
@@ -178,6 +179,7 @@ export const MISSIONS: Mission[] = [
   { name: '追風計時', look: 4, sub: '迎著風轉彎', mood: 'day', season: 'spring', reward: '風中穿梭', easy: .8, par: 90,
     goals: [{ ...G.first(), icon: 'quill', text: '失手 0 次' }, G.quick(1)], start: s => headTo(s, s.nest.x - 330, 400, s.nest.z + 420, .12, -1),
     steps: [1, -1, 1, -1, 1, -1].map(crosswind).concat(toNest('飛回巢', false)) },
+  seaMission(false), seaMission(true),
 ]
 export const FREEM: Mission = {
   name: '自由翱翔', sub: '這片天空是你的', mood: 'warm', season: 'summer', easy: .7, par: 0, goals: [],

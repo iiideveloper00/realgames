@@ -9,9 +9,18 @@ export class Sound {
     const R = c?.sampleRate ?? 48000, n = R * 3, mk = () => c ? c.createBuffer(1, n, R) : new AudioBuffer({ length: n, sampleRate: R, numberOfChannels: 1 }); try { this.noise = mk(); this.brown = mk() } catch { return /* 舊瀏覽器不能先做：按下去再算 */ }
     const a = this.noise.getChannelData(0), b = this.brown.getChannelData(0); let l = 0; for (let i = 0; i < n; i++) { a[i] = Math.random() * 2 - 1; l = (l + a[i] * .02) / 1.02; b[i] = l * 3.4 } for (let i = 0; i < 4000; i++) { const k = i / 4000; a[i] = a[i] * k + a[n - 4000 + i] * (1 - k); b[i] = b[i] * k + b[n - 4000 + i] * (1 - k) }
   }
-  start() {
-    if (this.ctx) { this.pause(false); return }
-    const C = window.AudioContext ?? (window as any).webkitAudioContext; if (!C) return; const c = this.ctx = new C(); this.pause(false)
+  private unlocked = false
+  // 載入中也能碰首頁。觸控回呼只解鎖，建立音效節點留給預熱工作。
+  unlock() {
+    this.unlocked = true
+    if (this.ctx && this.ctx.state !== 'running') this.pause(false)
+  }
+  start(warm = false) {
+    if (!warm) this.unlocked = true
+    if (this.ctx) { if (!warm && this.ctx.state !== 'running') this.pause(false); return }
+    const C = window.AudioContext ?? (window as any).webkitAudioContext; if (!C) return; let c: AudioContext
+    try { c = this.ctx = new C() } catch { return }
+    this.pause(!this.unlocked)
     const lim = this.lim = c.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 5; lim.connect(c.destination); this.out = c.createGain(); this.out.gain.value = this.vol; this.out.connect(lim); this.sfx = c.createGain(); this.sfx.gain.value = .9; this.sfx.connect(this.out); this.voiceG = c.createGain(); this.voiceG.gain.value = this.voc; this.voiceG.connect(lim); this.suit = c.createBiquadFilter(); this.suit.type = 'lowpass'; this.suit.frequency.value = 1500; this.suit.connect(this.sfx)
     if (!this.noise) this.prep(c)
     const loop = (buf: AudioBuffer, f: number, type: BiquadFilterType, q = .6) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.loopEnd = 3 - 4000 / buf.sampleRate; const F = c.createBiquadFilter(); F.type = type; F.frequency.value = f; F.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(F); F.connect(g); s.start(0, Math.random() * 2); return { F, g } }
@@ -19,7 +28,7 @@ export class Sound {
     this.motG = c.createGain(); this.motG.gain.value = 0; this.motF = c.createBiquadFilter(); this.motF.type = 'lowpass'; this.motF.frequency.value = 500; this.motF.connect(this.motG); this.motG.connect(this.sfx); for (const [t, d] of [['sawtooth', 0], ['triangle', 7], ['sawtooth', -9]] as const) { const o = c.createOscillator(); o.type = t; o.detune.value = d; o.frequency.value = 50; o.connect(this.motF); o.start(); this.mot.push(o) }
     this.nextB = c.currentTime + .5; if (this.cur) { const k = this.cur; this.cur = ''; this.play(k) }
   }
-  pause(p: boolean) { if (!this.ctx) return; (p ? this.ctx.suspend() : this.ctx.resume()).catch(() => { /* 系統還不給開：下一次碰螢幕會再試 */ }) }
+  pause(p: boolean) { if (!this.ctx || (!p && !this.unlocked)) return; (p ? this.ctx.suspend() : this.ctx.resume()).catch(() => { /* 系統還不給開：下一次碰螢幕會再試 */ }) }
   /** 停掉所有連續音：暫停、換地方時用；還在做的那件事下一格會自己再開 */
   calm() { for (const k of [...this.loops.keys()]) this.loop(k, false) }
   volume(v: number, m: number, k = this.voc) { this.vol = v; this.mus = m; this.voc = k; if (!this.ctx) return; this.voiceG.gain.setTargetAtTime(k, this.ctx.currentTime, .05); this.out.gain.setTargetAtTime(v, this.ctx.currentTime, .05); const x = this.music.get(this.cur); if (x) x.g.gain.setTargetAtTime(m, this.ctx.currentTime, .2) }

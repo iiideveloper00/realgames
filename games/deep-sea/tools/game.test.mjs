@@ -20,7 +20,7 @@ Object.defineProperty(globalThis,'navigator',{configurable:true,value:Object.cre
 const noop = () => {}
 function element() {
   const child = { style: {} }, classes = new Set()
-  return { append: noop, insertBefore: noop, setAttribute: noop, setPointerCapture: noop,
+  return { append: noop, remove: noop, insertBefore: noop, setAttribute: noop, setPointerCapture: noop,
     addEventListener(k, fn) { this[k] = fn }, dataset: {}, style: { setProperty: noop },
     firstChild: child, firstElementChild: child, lastElementChild: {}, classList: {
       add: k=>classes.add(k), remove: k=>classes.delete(k), contains: k=>classes.has(k),
@@ -393,8 +393,8 @@ test('actual CSS button rectangles, HUD slots, markers and steering paths clear 
   const overlaps = (a,b) => a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top
   const original = [innerWidth,innerHeight]
   t.after(() => { [globalThis.innerWidth,globalThis.innerHeight] = original; VP.now() })
-  for (const [w,h,l,r,top,bottom] of [[434,260,44,44,10,12],[461,260,44,44,10,12],[450,250,14,14,10,12],[434,260,14,44,10,12],[434,260,44,14,10,12],[480,260,14,44,10,12],[434,260,14,14,10,12],[480,260,14,14,10,12],[522,320,14,14,10,12],[568,290,40,16,8,20],
-      [667,375,14,14,10,12],[844,390,44,44,10,21],[915,412,14,14,10,12]]) {
+  for (const [w,h,l,r,top,bottom] of [[414,260,44,44,10,12],[434,260,44,44,10,12],[461,260,44,44,10,12],[450,250,14,14,10,12],[434,260,14,44,10,12],[434,260,44,14,10,12],[480,260,14,44,10,12],[434,260,14,14,10,12],[480,260,14,14,10,12],[522,320,14,14,10,12],[522,320,44,44,10,21],[568,290,40,16,8,20],
+      [667,375,14,14,10,12],[844,390,44,44,10,21],[915,412,14,14,10,12],[915,412,44,44,10,21]]) {
     globalThis.innerWidth=w; globalThis.innerHeight=h; VP.now()
     // Resolve the actual cascade for the absolute controls, including media rules and min-size.
     const rules = {}
@@ -428,7 +428,7 @@ test('actual CSS button rectangles, HUD slots, markers and steering paths clear 
     const mid=Math.max(top+96,Math.min(.56*h,h-bottom-96))
     const rail=rect(inset(lever.left,l),mid+px(lever['margin-top']),px(lever.width),px(lever.height))
     hud.lever.getBoundingClientRect=()=>rail
-    const radius=px(stick.width)/2, sx=inset(stick.left,l), sy=h-bottom-78
+    const radius=px(stick.width)/2, sx=inset(stick.left,l), sy=h-bottom-Number(stick.top.match(/- (\d+)px/)[1])
     const base=rect(sx-radius,sy-radius,2*radius,2*radius)
     hud.stick.getBoundingClientRect=()=>base
     const dw=px(drop.width), cx=w/2+(drop.left==='50%' ? 0 : (l-r)/2+Number(drop.left.match(/([+-])\s*(\d+)px\)$/).slice(1).join('')))
@@ -483,12 +483,15 @@ test('actual CSS button rectangles, HUD slots, markers and steering paths clear 
     const moving={x:w*.46-1,y:oldY,edge:null}
     hud.placeMarker(moving)
     assert.ok(!overlaps(rect(moving.x-46,moving.y-46,92,92),hud.steerStick),w+' floating stick')
+    hud.setStick(sx,sy,0,0);hud.stickBounds()
+    hud.setStick(sx,sy,52,0)
+    assert.equal(hud.stickBounds().right,sx+79)
     hud.restStick();hud.hint('steer','',Math.PI/4)
     assert.equal(hud.steerStick.left,base.left)
     hud.hint('')
     const resting={x:sx,y:sy,edge:null}
     hud.placeMarker(resting)
-    assert.ok(!overlaps(rect(resting.x-46,resting.y-46,92,92),base))
+    assert.ok(!overlaps(rect(resting.x-46,resting.y-46,92,92),base),w+' resting')
     const center={x:w/2,y:h/2,edge:null}
     hud.placeMarker(center)
     if(w>=667) assert.deepEqual(center,{x:w/2,y:h/2,edge:null})
@@ -876,7 +879,7 @@ async function voyage(t) {
   const { SeaMap } = await import('../src/map.ts')
   const { Flora, Wreck } = await import('../src/world.ts')
   const { Arch, RelicSite } = await import('../src/zones.ts')
-  const canvas = new Proxy({}, { get: () => noop })
+  const canvas = new Proxy({}, { get: (_,k) => k==='createRadialGradient' ? ()=>({addColorStop:noop}) : noop })
   t.mock.method(document, 'createElement', () => ({ ...element(), getContext: () => canvas }))
   const tex = new Proxy({}, { get: () => new Texture() }), rock = new MeshStandardMaterial()
   const group = () => ({ group: new Object3D() })
@@ -944,7 +947,7 @@ async function voyage(t) {
     inp:new Input(ui), map, ship:new Object3D(), scene:new Object3D(), cam:new PerspectiveCamera(62,915/412,.08,320),
     camQ:new Quaternion(), sideS:1, sideT:0, altW:0, alt:0, armK:1, nrI:0, t:0, tz:-1, wet:0, fill:0,
     stN:0, sfN:0, one:[], mkp:[], rq:{}, ct:{}, sk:{}, pace:{ fresh:noop, skip:noop }, upright:noop,
-    wreck:new Wreck(tex), flora, ocean:{update:()=>1}, halo:{pts:{},put:noop,px:{},glow:{}}, line:{update:noop},
+    texs:{t:tex}, wreck:new Wreck(tex), flora, ocean:{update:()=>1}, halo:{pts:{},put:noop,px:{},glow:{}}, line:{update:noop},
     terrain:{...group(),update:noop}, fx:{update:noop,bubbles:noop,silt:noop}, hitF:(v,p)=>g.hit(v,p),
     addDot:noop, blip:noop, fade:(v,T)=>g.contacts.set(T,v-g.fdt), life:{whaleDist:{},sharkAt:new V(),shark0:new V(),schools:[{shift:new V()}], targets:[{on:true,id:'lanternfish',pos:new V(-92,-104,-246),r:1}], update:noop,
       squid:{o:new Object3D(),dist:{},show:noop,size:noop,lit:{u:{},k:{},c:[new V()]}}, whale:{o:new Mesh(),dist:{}} } })
@@ -961,6 +964,7 @@ async function voyage(t) {
     const [x,y] = pin.style.transform.match(/-?[0-9.]+/g).map(Number)
     return { ...screen, x, y, height:pin.dataset.a, home:pin.dataset.k === 's', range:parseInt(ui.mks[0].lastElementChild.textContent) }
   }
+  g.inp.onClear = k => g.cancelHold(k)
   g.inp.onMove = () => d.c2.cur?.interrupt?.('move')
   g.inp.onPress = key => g.press(key)
   const contact = (pointerId,clientX,clientY) => ({pointerId,clientX,clientY,pointerType:'touch',preventDefault:noop})
@@ -1774,8 +1778,9 @@ test('R16 08/09 LED, hint and buttons change on the exact cue frames',async t=>{
   storage(g.s);g.dive(11)
   function check(hand,led) {
     assert.equal(screen.hand,hand)
-    assert.equal(g.hud.btn.lamp.classList.contains('no'),hand!=='lamp')
-    assert.equal(g.hud.btn.sonar.classList.contains('no'),hand!=='sonar')
+    assert.equal(g.hud.btn.lamp.classList.contains('no'),!hand)
+    assert.equal(g.hud.btn.sonar.classList.contains('no'),!hand)
+    assert.equal(g.hud.btn.sonar.classList.contains('hot'),hand==='sonar')
     const a=d.sens.led.instanceMatrix.array
     for(let i=0;i<6;i++)assert.equal(Math.hypot(...a.slice(i*16,i*16+3))>.1,i===led)
   }
@@ -1898,4 +1903,412 @@ test('R16 12 selected location follows the ship while recommendation stays daily
   g.nextGoal=()=>({tab:'day'});g.dv.today=()=>({zone:'reef',key:'today',goals:[]});g.dv.condTxt=noop
   const s=g.dockState(3)
   assert.equal(s.current,3);assert.equal(s.next.tab,'day')
+})
+
+
+// R18. 實際 Game / Dives / Sub / SeaMap 與觸控回呼，只有繪圖、音訊和瀏覽器版面用替身。
+async function launchSalvage(t,read) {
+  const sim=await voyage(t), {g,d,screen}=sim
+  Object.assign(g,{s:migrate(read()),raw:JSON.stringify(read()),ready:true,prime:noop})
+  g.snd.bell=()=>screen.rings=(screen.rings??0)+1
+  Object.assign(g.hud,{eco:noop,title:(_go,_book,_meet,_eco,nova)=>screen.nova=nova,
+    result:(r,cb)=>{screen.result=r;screen.ok=cb.ok},dock:(_s,cb)=>screen.dock=cb})
+  d.dress=noop
+  g.toTitle()
+  return sim
+}
+
+for (const reaction of [6,23]) test('salvage old save → title → both dives, touch, reload, results and home, input every '+reaction+' ticks',async t=>{
+  const {height}=await import('../src/height.ts')
+  const old={v:1,done:3,fin:{6:1,7:2,8:1,9:3,10:1,11:2},ups:{hull:2},tut:true,pts:160,rs:null}
+  const read=storage(old)
+  let sim=await launchSalvage(t,read)
+  assert.equal(sim.g.open(13),false)
+  for(const m of [12,13]){
+    assert.equal(sim.screen.nova.name,MISSIONS[m].name)
+    sim.screen.nova.go()
+    let resume=false, rock=false, release=-1, burst=false
+    const dt=1/30
+    for(let j=0;j<9300 && sim.g.mode==='dive';j++){
+      const {g,contact}=sim, v=g.salvage,h=v.h
+      if(j%reaction===0 && !h.finale){
+        if (!v.arm.hidden && !v.arm.disabled) v.arm.onpointerdown(contact(9))
+        else if(release>=0){
+          const b=v.valves[release]
+          if(b.className.includes('vent') || !h.held[release]){b.onpointerup(contact(release));release=-1}
+        }else{
+          const i=v.valves.findIndex(b=>!b.hidden && b.className.includes('lit'))
+          if(i>=0){v.valves[i].onpointerdown(contact(i));release=i}
+        }
+      }
+      U.uTime.value=g.t;g.tick(dt)
+      rock ||= !!h.warning;burst ||= h.y>0
+      const cam=g.cam.position
+      assert.ok(cam.y>height(cam.x,cam.z))
+      if(j%10===0 && !h.finale) {
+        const p=v.mark.p.clone().project(g.cam)
+        assert.ok(Math.abs(p.x)<.85 && Math.abs(p.y)<.99 && p.z<1, [m,j,p.x,p.y].join('/'))
+        assert.ok(h.y-1.45 > height(v.spot.x,v.spot.z))
+      }
+      if(!resume && h.y>-h.depth*.55){
+        g.leave(); const saved=migrate(read())
+        assert.equal(saved.rs.m,m);assert.match(saved.rs.ck,/^lift:/)
+        sim=await launchSalvage(t,read);sim.g.depart()
+        assert.ok(Math.abs(sim.g.salvage.h.y-h.y)<.06)
+        assert.equal(sim.g.salvage.h.held.some(Boolean),false)
+        resume=true;release=-1
+      }
+    }
+    const {g,screen}=sim, {h,root}=g.salvage
+    t.diagnostic('salvage '+m+' '+h.time.toFixed(1)+' s, collisions '+h.hits+', flips '+h.flips)
+    assert.equal(g.mode,'done');assert.ok(resume && burst && !h.assisted)
+    assert.equal(rock,m===13);assert.equal(screen.rings??0,m===12?1:0)
+    assert.ok(h.time>=(m===12?60:120) && h.time<=(m===12?180:300))
+    assert.equal(read().lab.inflate,1);assert.equal(read().lab.clasp,1)
+    assert.equal(read().rs,null);assert.equal(read().fin[11],2);assert.ok(read().fin[m]>=2)
+    if(reaction===6)assert.equal(read().fin[m],3)
+    assert.equal(screen.result.title,MISSIONS[m].name)
+    screen.ok();assert.equal(g.mode,'dock');assert.equal(root.parent,null);assert.equal(g.salvage,null)
+    g.back();assert.equal(g.mode,'title')
+  }
+})
+
+test('salvage help, interrupted hold and wrong valve never teach; overpressure flips',async t=>{
+  const read=storage(fresh()),{g,contact}=await launchSalvage(t,read)
+  g.dive(12)
+  const v=g.salvage,h=v.h
+  for(let i=0;i<1080;i++)g.tick(1/30)
+  assert.ok(h.help);assert.equal(h.attached,0)
+  for(let i=0;i<2;i++){v.arm.onpointerdown(contact(1));for(let j=0;j<30;j++)g.tick(1/30)}
+  v.valves[0].onpointerdown(contact(2))
+  for(let i=0;i<44;i++)g.tick(1/30)
+  g.dv.pz.freeze=noop;g.snd.pause=noop;g.hud.root.getAnimations=()=>[]
+  t.after(()=>CLOCK.freeze(false))
+  g.portal(true);v.valves[0].onpointerup(contact(2));g.portal(false)
+  assert.equal(h.held[0],false)
+  assert.equal(h.tested,0)
+  for(let i=0;i<5;i++)v.valves[1].onpointerdown(contact(2))
+  v.help.onclick()
+  for(let i=0;i<3500&&g.mode==='dive';i++)g.tick(1/30)
+  assert.equal(read().fin[12],1);assert.equal(read().lab.inflate,undefined)
+  const {Hoist}=await import('../src/salvage.ts')
+  const rig=new Hoist(true,'lift:3:3:3:4000:0:0:0:0:60:60:60')
+  rig.press(2)
+  for(let i=0;i<60;i++)rig.advance(1/30)
+  assert.equal(rig.flips,1)
+})
+
+test('salvage production screenshot steps, trial never writes to player storage',async t=>{
+  const {measurement}=await import('../src/measure.ts')
+  const read=storage(fresh()),before=read(),{g}=await launchSalvage(t,read)
+  const api=measurement(g),shots=[]
+  const wait=(resolve,ms)=>{for(let i=0;i<Math.ceil(ms*.03)&&g.mode==='dive';i++)g.tick(1/30);resolve()}
+  for(const [op,arg] of JSON.parse(readFileSync(new URL('./newlevel3_steps.json',import.meta.url),'utf8')).do){
+    if(op==='js')await Function('window','setTimeout','return '+arg)({__game:api},wait)
+    else if(op==='wait')wait(noop,arg)
+    else if(op==='shot'){
+      const v=g.salvage
+      if(g.mode==='dive' && v.h.finale){
+        assert.ok(v.spray.visible && v.spray.material.uniforms.age.value>1)
+        assert.ok(Math.abs(v.load.rotation.x)>.02 && Math.abs(v.wake)>.004)
+        assert.ok(g.expo<=.53 && g.cam.position.y>0)
+      }
+      shots.push([g.mission,g.mode,!!v.h.finale])
+    }
+  }
+  assert.deepEqual(shots.map(x=>x[0]),[12,12,12,13,13,13,13])
+  assert.ok(shots[2][2] && shots[5][2]);assert.equal(g.mode,'done')
+  for(const [op,arg] of JSON.parse(readFileSync(new URL('./phone_add.json',import.meta.url),'utf8')).do){
+    if(op==='js') {
+      assert.equal(await Function('window','setTimeout','return '+arg)({__game:api},wait),MISSIONS[g.mission].name)
+      assert.equal(g.salvage.h.assisted,arg.includes("'haul'"))
+    }
+  }
+  g.leave();assert.deepEqual(read(),before);assert.equal(localStorage.length,1)
+})
+
+test('salvage material bindings, bump projections, sealed ridges and camera clearance',async t=>{
+  const {ShaderLib,Texture,Frustum,Matrix4,Raycaster}=await import('three')
+  const {Bank}=await import('../src/tex.ts')
+  const {measurement}=await import('../src/measure.ts')
+  const {g}=await launchSalvage(t,storage(fresh())), api=measurement(g)
+  g.texs=new Bank({},4)
+  const tex=g.texs.t
+  for(const key of ['sand','basalt','reef','coral','rust']){
+    const bin=readFileSync(new URL('../public/tex/'+key+'.ktx2',import.meta.url))
+    assert.equal(bin.toString('ascii',1,6),'KTX 2')
+    assert.ok(bin.readUInt32LE(20)>=256)
+  }
+  const old=U.uCaus.value
+  U.uCaus.value=new Texture()
+  t.after(()=>{U.uCaus.value=old})
+  for(const m of [12,13]){
+    api.go(m,'rig')
+    const v=g.salvage, {wall,foot,bands,stones}=v.reef, body=v.load.children[0], bag=v.bags[0]
+    const shader={...ShaderLib.standard,uniforms:{}}
+    wall.material.onBeforeCompile(shader)
+    for(const [name,key,k] of [['tBas','basalt','.11'],['tSand','sand','.14'],['tReef','reef','.16']]){
+      assert.equal(shader.uniforms[name].value,tex[key])
+      assert.ok(shader.fragmentShader.includes(name+',vSeaP'+(key==='sand'?'.xz':'')+'*'+k))
+    }
+    assert.match(shader.fragmentShader,/normal=lumBump\(normal,-vViewPosition,gH,0.42\)/)
+    assert.ok([foot,stones,...bands.map(b=>b.children[0])].every(o=>o.material===wall.material))
+    const garden=bands[0].children[1]
+    assert.equal(garden.material.map,tex.coral)
+    assert.equal(v.spray.material.uniforms.uCaus.value,U.uCaus.value)
+    if(m===13) {
+      assert.equal(body.material.map,tex.rust)
+      const {position:p,uv}=body.geometry.attributes
+      assert.ok(Math.abs((uv.getY(0)-uv.getY(148))/(p.getX(0)-p.getX(148))-.12)<1e-6)
+    } else {
+      assert.ok(body.material.map.isDataTexture)
+      const {position:p,normal:n}=body.geometry.attributes
+      for(let i=0;i<49;i++) assert.ok(n.getZ(i*12+7)*p.getZ(i*12+7)+n.getX(i*12+7)*p.getX(i*12+7)>.8)
+    }
+    for(const o of [garden,body,bag]){
+      assert.ok(o.material.map?.isTexture)
+      const s={...ShaderLib.standard,uniforms:{}}
+      o.material.onBeforeCompile(s)
+      assert.ok(s.fragmentShader.includes('normal=lumBump(') && s.fragmentShader.includes('texture2D(map,vMapUv'))
+    }
+    const {index,attributes:{position,normal}}=wall.geometry, edges=new Map()
+    for(let i=0;i<index.count;i++){
+      const a=index.getX(i),b=index.getX(i%3===2?i-2:i+1),key=a*position.count+b
+      assert.ok(!edges.has(key)); edges.set(key,true)
+    }
+    for(const key of edges.keys()) assert.ok(edges.has((key%position.count)*position.count+Math.floor(key/position.count)))
+    for(let i=48;i<position.count-52;i++){
+      const a=i%24*Math.PI/12
+      assert.ok(normal.getX(i)*Math.cos(a)+normal.getZ(i)*Math.sin(a)>0)
+    }
+    const p=new V(), frustum=new Frustum(), matrix=new Matrix4(), ray=new Raycaster()
+    let peak=0
+    for(let y=-v.h.depth;y<=-6;y+=2){
+      v.h.y=y; v.h.time+=.71; v.pose(0); g.camera(0,true); v.root.updateMatrixWorld()
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(g.cam.projectionMatrix,g.cam.matrixWorldInverse))
+      const range=wall.geometry.drawRange
+      for(const start of [range.start,range.start+range.count]){
+        if(!start || start>=index.count) continue
+        const first=index.getX(start)
+        for(let j=0;j<48;j++) assert.ok(!frustum.containsPoint(p.fromBufferAttribute(position,first+j).applyMatrix4(wall.matrixWorld)),m+' cropped edge '+y)
+      }
+      assert.ok(frustum.containsPoint(v.spot))
+      if(y===-v.h.depth || y%20===0){
+        ray.set(g.cam.position,p.subVectors(v.spot,g.cam.position).normalize())
+        ray.far=g.cam.position.distanceTo(v.spot)
+        assert.equal(ray.intersectObjects([wall,foot,...bands.filter(b=>b.visible)]).length,0,'blocked load at '+y)
+      }
+      v.h.attached=v.h.tested=v.h.n
+      let tris=0
+      v.root.traverseVisible(o=>{if(o.isMesh) tris+=Math.min(o.geometry.drawRange.count,o.geometry.index.count)/3})
+      peak=Math.max(peak,tris)
+    }
+    t.diagnostic('salvage '+m+' closed wall, peak visible mesh triangles before frustum culling '+peak)
+  }
+})
+
+test('salvage fabric unfolds with normals, lights dim at surface and only local textures are freed',async t=>{
+  const {measurement}=await import('../src/measure.ts')
+  const {g}=await launchSalvage(t,storage(fresh()))
+  measurement(g).go(13,'haul')
+  const v=g.salvage, bag=v.bags[0], b=bag.geometry, s=new Sub(1)
+  v.h.gas[0]=0; v.pose(0)
+  assert.equal(bag.morphTargetInfluences[0],0)
+  v.h.gas[0]=.78; v.pose(0)
+  assert.equal(bag.morphTargetInfluences[0],1)
+  const width=p=>Math.max(...Array.from({length:p.count},(_,i)=>p.getZ(i)))
+  assert.ok(width(b.morphAttributes.position[0])>1.5*width(b.attributes.position))
+  for(const n of [b.attributes.normal,b.morphAttributes.normal[0]]) for(let i=0;i<n.count;i++)
+    assert.ok(Math.abs(new V().fromBufferAttribute(n,i).length()-1)<.001)
+  s.lampK=1; s.lampRange=64; s.pos.y=-250; s.anim(.016,1.5)
+  assert.ok(s.spot.intensity>0 && s.spot.intensity<3 && s.ledM.emissiveIntensity<1)
+  s.pos.y=-.65; s.anim(.016,1.5)
+  assert.equal(s.spot.intensity+s.ledM.emissiveIntensity+s.now,0)
+  s.anim(.016); assert.equal(s.ledM.emissiveIntensity,9)
+  let freed=0
+  bag.material.map.addEventListener('dispose',()=>freed++)
+  v.load.children[0].material.map.addEventListener('dispose',()=>assert.fail('shared rust disposed'))
+  v.dispose(); assert.equal(freed,1)
+})
+
+test('R18 stalled IndexedDB after taking Web Lock still shows one settlement',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {a,read}=activeTabs(),req={}
+  a.s.runId='solo'
+  let shown=0,closed=0
+  a.hud.result=()=>shown++
+  globalThis.indexedDB={open:()=>req}
+  t.after(()=>delete globalThis.indexedDB)
+  const done=a.finish()
+  t.mock.timers.tick(5000)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(shown,1)
+  await done
+  req.result={close:()=>closed++};req.onsuccess()
+  assert.deepEqual([closed,shown,read().pts],[1,1,700])
+})
+
+test('R18 closing after resumed last answer before first write clears old progress on recovery',async t=>{
+  const {g}=await voyage(t),read=storage(g.s)
+  g.dive(11,'pulse:5:0:0:100:1')
+  const b=await launchSalvage(t,read)
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:()=>new Promise(()=>{})}})
+  t.after(()=>delete navigator.locks)
+  b.g.depart();b.d.c2.cipher.tick(1);b.g.press('sonar')
+  assert.ok(localStorage.getItem('deep-sea-1:pending:'+b.g.s.runId))
+  delete navigator.locks
+  const reopened=game({mode:'load',raw:JSON.stringify(read()),s:migrate(read())})
+  await reopened.recover();await reopened.recover()
+  assert.equal(read().pts,740)
+  assert.equal(migrate(read()).rs,null)
+})
+
+test('R18 choosing the book while recovering cancels a deferred departure',async t=>{
+  const {g}=await launchSalvage(t,storage({...fresh(),rs:{m:11,ck:'pulse:1:0:0:10:1'}}))
+  g.sel=0;g.recovering=true;g.depart();g.book()
+  g.recovering=false;await g.resumePortal()
+  assert.deepEqual([g.mode,g.tab],['dock','book'])
+})
+
+test('R18 daily shelf requires the bell, places all objectives and keeps a separate score',async t=>{
+  const {daily,dayKey}=await import('../src/daily.ts')
+  const {dayBest}=await import('../src/save.ts')
+  let day
+  for(let i=1;i<=365;i++){
+    const key=dayKey(new Date(2027,0,i))
+    if(daily(key,2,()=>true).zone!=='bell')continue
+    assert.notEqual(daily(key,2,m=>m!==12).zone,'bell')
+    day=daily(key,2,()=>true);break
+  }
+  assert.ok(day)
+  const {g,d}=await voyage(t)
+  storage(g.s)
+  d.today=()=>day
+  d.more.beasts={oarfish:{}};d.more.put=noop
+  g.dive(DAILY)
+  assert.equal(d.sens.list.length,day.goals[0].n)
+  assert.equal(g.dayLv(),1)
+  assert.equal(g.sub.pos.x,-30)
+  g.s.log[day.key]={z:'wreck',s:200,g:'B'}
+  assert.equal(dayBest(g.s,day.key,'wreck').s,200)
+  assert.equal(!!dayBest(g.s,day.key,'bell'),false)
+})
+
+test('R20 crowded bell shelf has all five sensors and the last one counts',async t=>{
+  const {daily}=await import('../src/daily.ts')
+  const {g,d}=await launchSalvage(t,storage(fresh()))
+  d.today=()=>daily('20280627',2,()=>true)
+  d.more.beasts={oarfish:{}};d.more.put=noop
+  g.dive(DAILY)
+  assert.equal(d.day.zone,'bell')
+  assert.equal(d.sens.list.length,d.day.goals[0].n)
+  for(const o of d.sens.list){
+    g.sub.pos.copy(o.p)
+    d.tick(1/30,g.cx)
+  }
+  assert.equal(d.picked,5)
+  assert.ok(d.goalState()[0].ok)
+})
+
+test('R20 interrupted valve can pass on the first demonstrated release',async t=>{
+  const {g,contact}=await launchSalvage(t,storage(fresh()))
+  g.dive(12,'lift:2:2:0:1680:20:0:0:0:0:0')
+  const v=g.salvage, b=v.valves[0]
+  b.onpointerdown(contact(1))
+  for(let i=0;i<39;i++)g.tick(1/30)
+  g.inp.clear()
+  assert.equal(v.h.tested,0)
+  b.onpointerdown(contact(2))
+  for(let i=0;i<60;i++){
+    g.tick(1/30)
+    if(b.className.includes('vent'))break
+  }
+  assert.match(b.className,/vent/)
+  b.onpointerup(contact(2))
+  assert.equal(v.h.tested,1)
+  assert.equal(g.s.lab.inflate,undefined)
+})
+
+test('R20 reopening during breach keeps the time star and a single payout',async t=>{
+  const read=storage(fresh()), {g}=await launchSalvage(t,read)
+  g.dive(12,'lift:2:2:2:60:1000:0:0:0:65:65')
+  for(let i=0;i<90;i++)g.tick(1/30)
+  assert.ok(g.salvage.h.finale>2.9)
+  g.leave()
+  const {g:next}=await launchSalvage(t,read)
+  next.depart()
+  for(let i=0;i<150 && next.mode==='dive';i++)next.tick(1/30)
+  assert.equal(next.mode,'done')
+  await next.recover()
+  assert.equal(read().fin[12],3)
+  assert.equal(read().pts,MISSIONS[12].reward+120)
+  assert.equal(read().rs,null)
+})
+
+test('R20 no Web Locks and stalled IDB still allow results and later recovery',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {a,read}=activeTabs(), req={}
+  a.s.runId='last'
+  let shown=0
+  a.hud.result=()=>shown++
+  Object.defineProperty(navigator,'locks',{configurable:true,value:undefined})
+  globalThis.indexedDB={open:()=>req}
+  t.after(()=>{delete navigator.locks;delete globalThis.indexedDB})
+  const done=a.finish()
+  t.mock.timers.tick(5000)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(shown,1)
+  await done
+  assert.equal(read().pts,0)
+  delete navigator.locks; delete globalThis.indexedDB
+  const next=game({mode:'load',raw:JSON.stringify(read()),s:migrate(read())})
+  await next.recover(); await next.recover()
+  assert.equal(read().pts,700)
+})
+
+test('R20 manual restart exits assistance after backgrounding; five trips free local resources',async t=>{
+  const read=storage({...fresh(),done:3,fin:{6:3,7:3,8:3,9:3,10:3,11:3,12:3,13:3},tut:true})
+  const {g,d,contact}=await launchSalvage(t,read)
+  const initial=g.scene.children.length, live=new Set()
+  function track(v){
+    const resources=new Set(v.maps)
+    v.root.traverse(o=>{if(o.isMesh){resources.add(o.geometry);resources.add(o.material)}})
+    for(const r of resources){
+      live.add(r)
+      r.addEventListener('dispose',()=>assert.ok(live.delete(r)))
+    }
+  }
+  let menu
+  Object.assign(g.hud,{paused:cb=>menu=cb,sliders:noop})
+  d.pz.freeze=g.snd.pause=noop;g.hud.root.getAnimations=()=>[]
+  t.after(()=>CLOCK.freeze(false))
+  for(const m of [12,13,12,13,12]){
+    g.dive(m)
+    track(g.salvage)
+    if(m===12){
+      g.salvage.h.advance(36)
+      g.salvage.help.onclick()
+      g.press('pause');g.portal(true);g.portal(false)
+      assert.ok(g.paused)
+      menu.again()
+      assert.equal(g.salvage.h.assisted,false)
+      assert.equal(live.size,0)
+      track(g.salvage)
+    }
+    g.salvage.arm.onpointerdown(contact(1))
+    for(let i=0;i<30;i++)g.tick(1/30)
+    assert.equal(g.salvage.h.attached,1)
+    g.press('pause');menu.home()
+    assert.equal(g.scene.children.length,initial)
+    assert.equal(live.size,0)
+    assert.equal(g.objs.length,0)
+    assert.ok(!g.hud.hud.classList.contains('salvaging'))
+    g.back()
+  }
+  g.depart()
+  assert.equal(g.salvage.h.attached,1)
+  g.dock(); g.dive(11)
+  assert.equal(g.salvage,null)
+  assert.ok(d.c2.cipher)
+  assert.equal(read().fin[13],3)
 })

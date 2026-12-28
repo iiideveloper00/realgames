@@ -151,7 +151,7 @@ export class DailyRun implements Step {
       const k = w.pick(c, drive ? 3.3 : 2.1); if (k.n) { this.extra += k.n; this.chain = this.chainT > 0 ? this.chain + 1 : 1; this.chainT = 4.5; g.snd.chain(Math.min(6, this.chain)); if (drive) g.rover.gain(.08); if (this.chain >= 4 && this.chain % 2 === 0) { this.extra += 2; g.hud.toast(ic('hand', `×${this.chain}`, 'y') + ic('meteor', '+2', 'y')) } else g.hud.toast(ic('meteor', `+${k.n}`, k.hot ? 'h' : '')) }
       if (this.time >= this.par) return this.finish(g, [['meteor', `${GOAL}`, this.extra >= GOAL], ['warn', '≤4', this.extra > 0 && w.hits <= 4]], this.extra)
     }
-    if (d.type === 'land' && g.mode === 'walk') {
+    if (d.type === 'land' && g.mode === 'walk' && !g.hud.popping) {
       this.wait -= dt; if (this.wait < 0) {
         const i = this.scores.length, r = this.r, a = r() * TAU, q = 26 + i * 12 + r() * 10; if (i >= 5) { const n = this.scores.reduce((x, y) => x + y, 0); return this.finish(g, [['star', '9', n >= 9], ['star', '13', n >= 13]], n) }
         this.away(g); g.startMini(new LandMini({ first: !g.main!.flags.how_land, loose: true, pad: PAD, from: [Math.cos(a) * q, Math.sin(a) * q], h: 135 + i * 12, wind: (.3 + i * .22) * (d.cond === 'gust' ? 2.1 : 1), fuel: d.cond === 'lean' ? .75 : 1, vy: d.cond === 'fast' ? -23 : -15, done: (x, l) => { this.ship = l; this.manual ||= x.manual; this.scores.push(x.stars); g.hud.toast(stars(x.stars)); this.wait = 1.6 } }))

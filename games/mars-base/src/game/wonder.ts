@@ -17,6 +17,7 @@ const V = (x: number, y: number, z: number) => new Vector3(x, y, z), TAU = Math.
 const HUE: [number, number, number][] = [[.35, 2.3, 2.9], [3.0, 1.45, .30], [2.7, .55, 1.5], [.45, 2.6, 1.0]]
 export class Wonder {
   gem: { p: Vector3; t: number; c: number } | null = null; last = ''; seen: string[] = []; private n = 0; private wait = 13; private root: TransformNode; private meshes: Mesh[]; private glow: MarsMat; private lamp: Lamp; private streak: Mesh; private fall: { a: Vector3; b: Vector3; t: number; d: number } | null = null
+  get active() { return !!(this.gem || this.fall) }
   constructor(private g: Game) {
     const s = g.w.scene, e = this.glow = mat(s, 'gem', { color: [.10, .14, .15], rough: .12, emissive: [1, 1, 1], dust: 0 }), r = this.root = new TransformNode('gem', s), K = new Kit({ e, rock: mat(s, 'gemrock', { color: [.17, .085, .055], rough: .9, dust: .5 }) }), k = K.g
     const c = (x: number, z: number, h: number, w: number, a: number, b: number) => k.e.at(x, -.04, z, a, 0, b).lathe([[w * .82, 0], [w, h * .12], [w * .92, h * .70], [0, h]], 6).end()
@@ -31,8 +32,10 @@ export class Wonder {
   clear() { this.gem = null; this.fall = null; this.root.setEnabled(false); this.lamp.on = false; this.streak.setEnabled(false) }
   /** busy：人真的在動、沒有別的事在演 */
   update(dt: number, busy: boolean) {
+    if (busy) this.wait -= dt
+    if (this.wait > 0 && !this.active) return
     const g = this.g, A = g.w.atmo, h = g.mode === 'drive' ? g.rover.root.absolutePosition : g.hero.pos
-    if (busy) this.wait -= dt; if (this.wait <= 0) { this.wait = 4; for (let i = 0; i < ORDER.length; i++) { const k = ORDER[this.n++ % ORDER.length]; if (this.try(k)) { this.last = k; this.seen.push(k); this.wait = k === 'gem' ? 20 : 17 + Math.random() * 12; break } } }
+    if (this.wait <= 0) { this.wait = 4; for (let i = 0; i < ORDER.length; i++) { const k = ORDER[this.n++ % ORDER.length]; if (this.try(k)) { this.last = k; this.seen.push(k); this.wait = k === 'gem' ? 20 : 17 + Math.random() * 12; break } } }
     const q = this.gem; if (q) {
       q.t += dt; const d = Math.hypot(q.p.x - h.x, q.p.z - h.z), k = Math.min(1, q.t * 1.6), b = .72 + .28 * Math.sin(q.t * 3.1); this.tint(q.c, k * b); this.root.scaling.setAll(k * 1.6); this.lamp.power = (.7 + 2.2 * Math.max(A.k[3], A.k[0])) * k * b
       if (Math.random() < dt * 3) g.w.dust.puff(q.p.x + (Math.random() - .5) * .3, q.p.y + .3, q.p.z + (Math.random() - .5) * .3, 0, .35 + Math.random() * .3, 0, { s: .022, gs: 0, a: .9, c: 9, life: 1.1, g: -.05 })

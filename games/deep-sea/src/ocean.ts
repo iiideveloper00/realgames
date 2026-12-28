@@ -92,7 +92,7 @@ export function softSprite(n = 64) {
 // ───────── 波浪（CPU 與 GPU 用同一組參數） ─────────
 const W = [[0.10, 0.06, 0.34, 0.9], [-0.05, 0.16, 0.2, 1.25], [0.23, -0.11, 0.1, 1.7], [0.31, 0.27, 0.055, 2.3]]
 export const waveH = (x: number, z: number, t: number) => .34 * Math.sin(.10 * x + .06 * z + .9 * t) + .2 * Math.sin(-.05 * x + .16 * z + 1.25 * t) + .1 * Math.sin(.23 * x - .11 * z + 1.7 * t) + .055 * Math.sin(.31 * x + .27 * z + 2.3 * t)
-const WAVE_GLSL = `vec3 wave(vec2 p){ vec3 r=vec3(0.); float a; ${W.map((w) => `a=${w[0].toFixed(3)}*p.x+${w[1].toFixed(3)}*p.y+${w[3].toFixed(3)}*uTime; r+=vec3(${w[2].toFixed(3)}*sin(a),${(w[2] * w[0]).toFixed(4)}*cos(a),${(w[2] * w[1]).toFixed(4)}*cos(a));`).join(' ')} return r; }`
+export const WAVE_GLSL = `vec3 wave(vec2 p){ vec3 r=vec3(0.); float a; ${W.map((w) => `a=${w[0].toFixed(3)}*p.x+${w[1].toFixed(3)}*p.y+${w[3].toFixed(3)}*uTime; r+=vec3(${w[2].toFixed(3)}*sin(a),${(w[2] * w[0]).toFixed(4)}*cos(a),${(w[2] * w[1]).toFixed(4)}*cos(a));`).join(' ')} return r; }`
 const SKY_GLSL = `uniform sampler2D uSky; uniform vec3 uDay; vec3 skyCol(vec3 d){ d.y=max(d.y,.004); vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5, asin(clamp(d.y,-1.,1.))*.31830989+.5);
   vec3 c=texture2D(uSky,uv).rgb; c=c*c*1.15+c*.28; float s=max(dot(d,uSunDir),0.); c+=vec3(1.,.82,.55)*(pow(s,900.)*60.+pow(s,60.)*.55+pow(s,8.)*.16); return c*uDay; }`
 

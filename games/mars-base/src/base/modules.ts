@@ -236,12 +236,14 @@ export class ModView {
   fixed() { const S = new Set<unknown>(Object.values(M)); S.delete(M.glass); return this.meshes.filter(m => !this.doors.includes(m) && (S.has(m.material) || m.name.endsWith('_shadow') || (m.material && m.material === this.panelMat)) && (m.parent === this.root || (this.settled && this.wings.includes(m.parent as TransformNode)))) }
   get settled() { return !this.wings.length || (this.deploy > .998 && this.m.built >= 1) }
   /** 近看才需要的小零件：離鏡頭遠就不畫 */
-  near(distanceSquared: number) { const small = distanceSquared < 484, mid = distanceSquared < 4900; if (small !== this.nearK) { this.nearK = small; for (const m of this.meshes) if (NEAR.has(m.name)) m.setEnabled(small) } if (mid !== this.midK) { this.midK = mid; if (this.plants) this.plants.far = !mid } }
+  near(distanceSquared: number) { const small = distanceSquared < 484, mid = distanceSquared < 4900; if (small !== this.nearK) { this.nearK = small; if (small && this.needle && this.m.ok) this.needle.rotation.z = this.powered ? -.75 : 2.1; for (const m of this.meshes) if (NEAR.has(m.name)) m.setEnabled(small) } if (mid !== this.midK) { this.midK = mid; if (this.plants) this.plants.far = !mid } }
   private doorPos: Vector3 | null = null
   private lastLight = -1; private lastNight = -1
+  private powered = false
   private nearK = true; private midK = true
   /** lit：這個模組現在有沒有電 */
   update(dt: number, t: number, S: Sim, lit: boolean, night: number, sunYaw: number, hero: Vector3 | null) {
+    this.powered = lit
     const m = this.m, target = lit ? 1 : 0
     if (this.lit !== target) {
       this.lit += (target - this.lit) * Math.min(1, dt * 2.2)
@@ -305,7 +307,7 @@ export class Plants {
     if (this.visible !== on) {
       this.visible = on
       this.meshes.forEach((m, i) => m.setEnabled(on && this.cnt[i] > 0))
-      if (!on) this.last = -1
+      if (g < 0) this.last = -1
     }
     if (!on) return
     if (Math.abs(g - this.last) < .003 && Math.abs(health - this.lh) < .02) return; this.last = g; this.lh = health

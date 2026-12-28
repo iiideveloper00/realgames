@@ -12,7 +12,7 @@ need = {'data/south.bin', 'data/south.json', 'tex/map_south.webp', 'audio/south.
 SDK = 'E:/1000_claude/sprout_command/toolchain/'; bt = sorted(glob.glob(SDK + 'android-sdk/build-tools/*'))[-1]; os.environ['JAVA_HOME'] = glob.glob(SDK + 'jdk21/jdk-21*')[0]
 run = lambda *a: subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
 sign = re.search(r'SHA-256 digest: ([0-9a-f]{64})', run(os.environ['JAVA_HOME'] + '/bin/java', '-jar', bt + '/lib/apksigner.jar', 'verify', '--print-certs', A)); info = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", run(bt + '/aapt2.exe', 'dump', 'badging', A))
-same = bool(sign) and sign[1] == 'e740b8b8ce3dc336f29b050447bf4ee31e79f33a11149dd11b8ba573d80d8e18'; print('簽章和玩家手上那一版', '相同' if same else '不同', '｜', info and info.groups()); ok = ok and same and bool(info) and info[1] == 'tw.ayan.falconsky' and int(info[2]) > 200
+same = bool(sign) and sign[1] == 'e740b8b8ce3dc336f29b050447bf4ee31e79f33a11149dd11b8ba573d80d8e18'; print('簽章和玩家手上那一版', '相同' if same else '不同', '｜', info and info.groups()); ok = ok and same and bool(info) and info[1] == 'tw.ayan.falconsky' and int(info[2]) > 300
 if len(sys.argv) > 1:
     B = json.load(open(sys.argv[1], encoding='utf8')); c = sorted(k for k in set(B) | set(D) if B.get(k) != D.get(k)); print('和測過的 dist 不同的檔', c); ok = ok and not c
 print('大小', os.path.getsize(A), 'SHA-256', h(open(A, 'rb').read())); sys.exit(0 if ok else 1)

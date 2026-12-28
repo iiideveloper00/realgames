@@ -7,6 +7,14 @@ export function measurement(g: Game) {
       if (!g.ready) { g.later = () => api.go(m, ck); return }
       g.snd.unlock()
       if (m < MISSIONS.length) { g.s.ups.hull = Math.max(g.s.ups.hull, MISSIONS[m].hull); g.s.done = Math.max(g.s.done, m) }
+      if (m === 12 || m === 13) {
+        const n = m - 10
+        // 量測時沿用同一套充洩氣、落石和出水物理。長時間取樣使用明示的協助。
+        if (ck === 'breach' || ck === 'haul' || ck === 'debris') {
+          const depth = ck === 'breach' ? 60 : m === 12 ? 1200 : 3110
+          ck = ['lift',n,n,n,depth,500,0,0,+(ck === 'haul'),...Array(n).fill(66)].join(':') + (ck === 'debris' ? ':rock' : '')
+        } else ck = 'rig'
+      }
       g.dive(m, ck)
     },
     tp: (x: number, y: number, z: number, yaw = 0) => { g.sub.reset(x, y, z, yaw); (g as any).camera(0, true) },

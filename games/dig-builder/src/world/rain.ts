@@ -17,5 +17,6 @@ export class Rain {
     const v = new VertexData(); v.positions = p; v.uvs = u; v.indices = ix; this.mesh = new Mesh('rain', scene); v.applyToMesh(this.mesh); const m = this.m = new ShaderMaterial('rain', scene, 'rain', { attributes: ['position', 'uv'], uniforms: ['viewProjection', 'cam', 'k'], needAlphaBlending: true }); m.backFaceCulling = false; m.disableDepthWrite = true; m.alphaMode = 2; this.mesh.material = m; this.mesh.alwaysSelectAsActiveMesh = true; this.mesh.isPickable = false; this.mesh.setEnabled(false);
   }
   amount(k: number) { this.mesh.subMeshes[0].indexCount = Math.floor(this.n * k) * 6; }
-  update(cam: Vector3) { const on = world.rain > .02; if (this.mesh.isEnabled() !== on) this.mesh.setEnabled(on); if (!on) return; this.m.setVector3('cam', cam); this.m.setVector4('k', { x: world.time, y: .30 + Math.sin(world.time * .4) * .05, z: -.16, w: world.rain } as any); }
+  private weather = { x: 0, y: 0, z: -.16, w: 0 };
+  update(cam: Vector3) { const on = world.rain > .02; if (this.mesh.isEnabled() !== on) this.mesh.setEnabled(on); if (!on) return; this.m.setVector3('cam', cam); const k = this.weather; k.x = world.time; k.y = .30 + Math.sin(world.time * .4) * .05; k.w = world.rain; this.m.setVector4('k', k as any); }
 }

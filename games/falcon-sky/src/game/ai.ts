@@ -49,6 +49,7 @@ export class Flock {
   off() { this.active = false; this.stay = null; for (const q of this.birds) { q.hide = true; q.st = 'gone' } }
   spawn(i: number, kind: Kind = 'pigeon') {
     const k = this.k = QUARRY[kind], R = k.route, n0 = this.wp = ((i % R.length) + R.length) % R.length, [x, z] = R[n0], n = R[(n0 + 1) % R.length]; this.c.set(x, this.alt(x, z), z); this.cv.set(n[0] - x, 0, n[1] - z).normalize().multiplyScalar(k.cruise); this.active = true; this.stay = null
+    this.heading()
     for (const q of this.birds) {
       const m = q.id - k.stray, s = m & 1 ? 1 : -1, w = (m + 1) >> 1; q.k = kind
       if (kind === 'duck') q.slot.set(s * w * 2.3, q.r[1] * 1.4, -w * 2.0 + q.r[2]); else q.slot.set(q.r[0] * 22, q.r[1] * 8, q.r[2] * 17)   // 鴨子排成人字，其他鬆散成群
@@ -62,10 +63,12 @@ export class Flock {
   }
   /** 伴侶從下方驅趕：最近的兩隻往上、往空曠處飛 */
   drive(from: THREE.Vector3) { const L = this.birds.filter(q => !q.hide && (q.st === 'flock' || q.st === 'stray')).sort((x, y) => x.p.distanceToSquared(from) - y.p.distanceToSquared(from)).slice(0, 2); for (const q of L) { q.st = 'driven'; q.t = 0; q.alert = 0 } return L }
+  private cos = 1; private sin = 0
+  private heading() { const h = Math.atan2(this.cv.x, this.cv.z); this.cos = Math.cos(h); this.sin = Math.sin(h) }
   private slotOf(q: Pigeon, t: number) {
-    const h = Math.atan2(this.cv.x, this.cv.z), s = q.slot, L = this.k.loose, x = s.x + noise2(t * .35 + q.id * 7, 1) * L, y = s.y + noise2(t * .4 + q.id * 3, 9) * L * .43, z = s.z + noise2(t * .3 + q.id * 5, 5) * L
+    const s = q.slot, L = this.k.loose, x = s.x + noise2(t * .35 + q.id * 7, 1) * L, y = s.y + noise2(t * .4 + q.id * 3, 9) * L * .43, z = s.z + noise2(t * .3 + q.id * 5, 5) * L
     const o = q.id % 3, lag = q.st === 'stray' ? -34 - o * 17 : 0, side = q.st === 'stray' ? (o - 1) * 16 : 0
-    return b.set(Math.cos(h) * (x + side) + Math.sin(h) * (z + lag), y - (lag ? 5 : 0), -Math.sin(h) * (x + side) + Math.cos(h) * (z + lag))
+    return b.set(this.cos * (x + side) + this.sin * (z + lag), y - (lag ? 5 : 0), -this.sin * (x + side) + this.cos * (z + lag))
   }
   step(dt: number, t: number, f: Falcon, lock: Pigeon | null, ttc: number, easy: number, emit: (e: string, d?: any) => void) {
     if (!this.active) return
@@ -81,6 +84,7 @@ export class Flock {
       const fl = surfaceAt(this.c.x, this.c.z) + 24; if (this.c.y < fl) this.c.y = damp(this.c.y, fl, 3, dt)
       if (!this.stay && hyp(this.c.x - wx, this.c.z - wz) < 130) this.wp = (this.wp + 1) % k.route.length
     }
+    if (free) this.heading()
     // 落單的都躲起來了：過幾秒就有一隻自然落後，玩家不會在天上空等
     if (free) { this.alone = this.birds.some(q => !q.hide && (q.st === 'stray' || q.st === 'flee' || q.st === 'driven')) ? 0 : this.alone + dt; if (this.alone > 5) { this.alone = 0; const g = this.birds.filter(q => !q.hide && q.st === 'flock'), q = g[g.length - 1]; if (q) { q.st = 'stray'; q.alert = 0 } } }
     for (const q of this.birds) {

@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Hud, Input } from '../../src/ui/hud'
+import { power } from '../../src/ui/power'
+import { newSim } from '../../src/base/sim'
 import { DailyRun } from '../../src/game/daily'
 import { Launch } from '../../src/game/exped'
 import { StarGaze } from '../../src/game/stargaze'
@@ -184,4 +187,100 @@ it('第一輪輔助觀星並撿取，第二輪親自觀星後仍須撿取才學�
   expect(g.main.flags.how_star).toBeUndefined()
   g.assistedHold = false; g.dayDone = nop; g.hud.gauge = nop; act(); g.mini.o.done({ stars: 3, manual: true }); act()
   expect(g.main.flags.how_star).toBe(1)
+})
+
+it('每日降落等 HUD 標題及三格操作動畫結束才開始，手指不被 ban 隱藏', () => {
+  const { run, g } = setup('land')
+  const active = new Set<string>()
+  vi.stubGlobal('document', { createElement: () => ({ style: { setProperty: nop }, remove: nop }) })
+  try {
+    const h = g.hud = Object.assign(Object.create(Hud.prototype), {
+      pops: [], fading: [], banT: 0, queue: [], root: { append: nop, classList: {
+        toggle: (name: string, on: boolean) => on ? active.add(name) : active.delete(name),
+        remove: (...names: string[]) => names.forEach(n => active.delete(n)),
+      } },
+    })
+    h.banner('', '空投導引'); h.award(['tap','jet','check'])
+    run.wait = 1
+    g.startMini = vi.fn()
+    let covered = false
+    for (let i = 0; i < 200 && !g.startMini.mock.calls.length; i++) {
+      h.tick(.04)
+      covered ||= active.has('ban')
+      run.tick(g, .04)
+      if (h.popping || active.has('ban')) expect(g.startMini).not.toHaveBeenCalled()
+    }
+    expect(covered).toBe(true)
+    expect(g.startMini).toHaveBeenCalledOnce()
+    expect(active.has('ban')).toBe(false)
+    expect(g.startMini.mock.calls[0][0].o.first).toBe(true)
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('洞穴正午的電力預測和確認鍵必須跟著玩家點的房間改變', () => {
+  const sim = newSim(), done = vi.fn()
+  sim.battery = 1; sim.gen = 1.2
+  const g: any = Object.assign(Object.create(Game.prototype), {
+    S: { sim }, cave: { on: true }, w: { atmo: { hour: 14, storm: 0, sun: Vector3.Up() } },
+    rover: { root: { absolutePosition: Vector3.Zero() }, cap: 3, battery: 3 },
+  })
+  const nodes: Record<string, any> = {}
+  const find = (q: string) => nodes[q] ??= {
+    dataset: { k: q.split('"')[1] }, classList: { toggle: nop, remove: nop },
+    setAttribute(k: string, v: string) { this[k] = v },
+  } as any
+  const el = { classList: find('').classList, querySelector: find,
+    querySelectorAll: () => [find('[data-k="heat"]'), find('[data-k="charge"]')] }
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('cancelAnimationFrame', nop)
+  try {
+    power({ sheet: (_: string, bind: any) => bind(el, nop) } as any, sim,
+      { ...g.powerNow(), lesson: true, click: nop, sound: nop, done })
+    const pk = find('#pk'), heat = find('[data-k="heat"]')
+    expect(find('#pwt')['aria-label']).toContain('不夠')
+    find('[data-k="charge"]').onclick()
+    pk.onclick()
+    expect(done).not.toHaveBeenCalled()
+    heat.onclick()
+    expect(heat['aria-checked']).toBe('false')
+    expect(find('#pwt')['aria-label']).toContain('夠用')
+    expect(pk['aria-disabled']).toBe('false')
+    pk.onclick()
+    expect(done).toHaveBeenCalledWith(true)
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('畫布最後一指被取消才清掉按住，正常放手不會觸發取消', () => {
+  const events = new EventTarget(), canvas = Object.assign(new EventTarget(), { setPointerCapture: nop })
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events))
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  try {
+    const input = new Input(canvas as any, { firstElementChild: { style: {} }, classList: { toggle: nop } } as any)
+    const cancel = input.onCanvasCancel = vi.fn()
+    const touch = (type: string, pointerId: number) =>
+      (type === 'pointerdown' ? canvas : events).dispatchEvent(Object.assign(new Event(type),
+        { pointerId, pointerType: 'touch', clientX: 800, clientY: 200 }))
+    touch('pointerdown',1); touch('pointerdown',2); touch('pointercancel',1)
+    expect(input.pdown).toBe(true)
+    expect(cancel).not.toHaveBeenCalled()
+    touch('pointercancel',2)
+    expect(input.pdown).toBe(false)
+    expect(cancel).toHaveBeenCalledOnce()
+    touch('pointerdown',3); touch('pointerup',3)
+    input.actHeld = true
+    touch('pointerdown',4); touch('pointercancel',4)
+    expect(cancel).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('重走兩段已完成的星線，仍然算自己畫', () => {
+  const { g } = setup('star'), m: any = new StarGaze({ cg: 'cyg', done: nop })
+  g.knows = () => true; g.hud.action = nop
+  Object.assign(m, { ph: 'link', g, c: { e: [['a','b'],['b','c'],['c','d']] }, ids: ['a','b','c','d'],
+    cur: 'a', done: new Set(['ab','bc']), finger: {x:0,y:0}, near: () => 'c', ray: nop, rayLine: nop,
+    sky: { dir: Vector3.Up }, F: { clear: nop }, ring: nop, cam: nop, hand: { style:{} } })
+  m.update(g, .04)
+  expect(m.cur).toBe('c')
+  expect(m.assisted).toBe(false)
+  expect(g.hud.assisting).not.toHaveBeenCalled()
 })

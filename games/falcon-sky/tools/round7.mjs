@@ -111,3 +111,74 @@ assert.match(css, /#teach, #teach \*, #mark, #lead,[^{]+\{ pointer-events: none/
 assert.doesNotMatch(css, /\.cp [^{]*(?:#mark|#lead)[^{]*\{[^}]*opacity:\s*0/)
 assert.doesNotMatch(css, /#hud\.l[12] #(?:brake|mini)\b/)
 console.log('通過 觸控尺寸、安全區、教學穿透的 CSS 宣告（未測排版）')
+
+// 不建 DOM。實際首頁及結算產生的按鍵回呼，從舊版全破走到每日，再回到首頁。
+const noop = () => {}
+const flow = {
+  sim: { life: { s: 'summer' }, nest: { copy: noop } },
+  save: { mission: 14, at: { i: 14, s: 4, n: 11 }, today: {}, stars: [] },
+  MISSIONS: Array.from({ length: 16 }, () => ({})), CH_ICON: [], TITLE_SKY: {},
+  place: 0, lab: true, DAILY: 101, flown: () => true, today: () => ({ key: 'today' }),
+  hud: { title: v => flow.menu = v, result: v => flow.result = v, clearFlight: noop, show: noop, clearCaption: noop },
+  stage: { closeSea: noop, setHome: noop, feathers: noop, resetShow: noop, mood: noop },
+  map: { land: noop }, ctl: { release: noop }, audio: { play: noop, win: noop },
+  homeOf: noop, plumesOf: noop, nestPos: noop, openMap: noop, family: noop, card: noop, store: noop,
+  start: (i, resume) => { flow.sim.mi = i; flow.sim.mission = flow.MISSIONS[i]; flow.resume = resume },
+  goHome: () => flow.title()
+}
+runInNewContext(stripTypeScriptTypes(source.slice(source.indexOf('function title()'), source.indexOf('/** 今天這一局')) +
+  daily + '\n' + source.slice(source.indexOf('function onComplete()'), source.indexOf('function outro('))), flow)
+flow.title()
+assert.equal(flow.menu.page, 3)
+assert.ok(flow.menu.missions[14].open && flow.menu.missions[14].cur && !flow.menu.missions[15].open)
+assert.equal(flow.menu.missions[14].at[0], 4)
+flow.menu.main.go()
+assert.ok(flow.sim.mi === 14 && flow.resume)
+flow.save.mission++
+flow.onComplete()
+flow.result.btns[0].go()
+assert.ok(flow.sim.mi === 15 && flow.resume)
+flow.save.mission++
+flow.onComplete()
+flow.result.btns[1].go()
+assert.equal(flow.sim.phase, 'title')
+flow.menu.main.go()
+assert.equal(flow.sim.mi, flow.DAILY)
+flow.result.btns[0].go()
+assert.equal(flow.sim.mi, flow.DAILY)
+assert.ok(js.includes('seaGate(') && js.includes('sunset()'))
+for (const file of ['phone_add.json', 'newlevel3_steps.json']) {
+  for (const [op, expr] of JSON.parse(read('tools/' + file)).do) if (op === 'js') new Function('return ' + expr)
+}
+console.log('通過 首頁續玩、兩關結算、回首頁、每日、正式海蝕門入口與場景腳本語法')
+
+// 海蝕門載入失敗時仍處於 paused。返回鍵不可把錯誤面板當作暫停選單關掉。
+const offline = {
+  ready: true, busy: false, halt: false, paused: true, sim: { phase: 'title' }, map: {}, ctl: {},
+  document: { querySelector: s => s === '#panel.bad' && offline.error },
+  hud: { show: noop, result: () => offline.error = true, hidePanel: () => offline.error = false },
+  goHome: () => offline.home = true, resume: () => offline.resumed = true
+}
+runInNewContext(stripTypeScriptTypes(source.split('\n').filter(s => /^function (lost|back)\(/.test(s)).join('\n')), offline)
+offline.lost(noop)
+offline.back()
+assert.ok(offline.home && !offline.resumed, '載入失敗返回首頁，不能關掉唯一的操作面板')
+console.log('通過 海蝕門載入失敗按返回鍵仍有首頁')
+
+// 用同一隻鳥依序穿縫、出海。兩種天氣出海後都要回到第十九輪的值。
+const stage = read('src/world/stage.ts')
+const lighting = stage.slice(stage.indexOf('if (d3 && s.sea) {'), stage.indexOf('this.parts.update(g, s.t,'))
+const uni = { uLit: {}, uEdge: {}, uDim: {}, uFl: { value: {} } }
+for (const storm of [0, 1]) for (const out of [false, true]) {
+  runInNewContext(lighting, { falcon: { uni }, d3: true, s: { sea: { out } }, current: { storm } })
+  assert.deepEqual([uni.uLit.value, uni.uEdge.value, uni.uDim.value, uni.uFl.value.w],
+    out ? [.045 + .11 * storm, .08 + .18 * storm, 0, 0] : [0, 0, 0, 1])
+}
+console.log('通過 霧崖與落日穿縫時無整面補光，出海恢復原值')
+
+// 讀正式包的掠射角門檻，估算圓截面在單側亮起的寬度。
+const rim = js.match(/smoothstep\(([.\d]+),[.\d]+,e\)\*\(vMapUv\.x/)
+assert.ok(rim)
+const width = (1 - Math.sqrt(1 - (1 - Number(rim[1])) ** 2)) / 2
+assert.ok(width >= .03 && width <= .05)
+console.log('通過 輪廓光圓截面單側估算', (100 * width).toFixed(2) + '%')

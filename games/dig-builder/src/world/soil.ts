@@ -44,6 +44,7 @@ export class Soil {
 
   touch(i0: number, j0: number, i1: number, j1: number, wake = true) {
     const S = this.S; i0 = Math.max(0, i0 - 1); j0 = Math.max(0, j0 - 1); i1 = Math.min(S - 1, i1 + 1); j1 = Math.min(S - 1, j1 + 1); if (i1 < i0 || j1 < j0) return;
+    if (wake) this.asleep = false;
     if (wake) for (let b = j0 >> 3; b <= j1 >> 3; b++) for (let a = i0 >> 3; a <= i1 >> 3; a++) this.active[b * this.T + a] = 6;
     this.mark(i0, j0, i1, j1);
     // 合併重疊的髒區
@@ -106,7 +107,9 @@ export class Soil {
     this.touch(i0, j0, i1, j1); return v;
   }
   /** 崩落與滑動。budget 限制每格最多處理幾個小塊 */
+  private asleep = false;
   relax(dt: number, budget = 90) {
+    if (this.asleep) return;
     const t0 = performance.now(), S = this.S, T = this.T, h = this.h, l = this.l, c = this.cell;
     this.collapsed = 0; this.moved = 0; this.flip = !this.flip;
     const loose = Math.tan((35 - 13 * this.wet) * Math.PI / 180) * c, solidT = (2.9 - 1.75 * this.wet) * c, k0 = clamp(dt * 60, .4, 2) * .24;
@@ -132,8 +135,8 @@ export class Soil {
       else this.active[t]--;
     }
     if (this.collapsed > 0) { const m = this.collapsed / this.area; this.collapseAt = { x: cx / m, y: cy / m, z: cz / m }; }
-    this.activeTiles = done; this.lastMs = performance.now() - t0;
+    this.asleep = !done; this.activeTiles = done; this.lastMs = performance.now() - t0;
   }
   private wakeTile(t: number) { if (this.active[t] < 2) this.active[t] = 2; }
-  wakeAll() { this.active.fill(6); }
+  wakeAll() { this.asleep = false; this.active.fill(6); }
 }

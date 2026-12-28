@@ -20,8 +20,16 @@ export function bindHold(b: HTMLElement, dn: () => void, up: (cancel: boolean) =
   })
   return () => { owner = null; b.classList.remove('dn') }
 }
+const narrow = () => VP.w - VP.l - VP.r < (VP.h - VP.t - VP.b < 290 ? 600 : 520)
+export function bindAction(b: HTMLElement, input: Input) {
+  return bindHold(b, () => { input.act = input.actHeld = true }, cancel => {
+    input.actHeld = false; input.releases++
+    if (cancel) { input.act = false; input.onActCancel() } else if (!input.keyAct) input.validReleases++
+  })
+}
 export class Input {
-  releases = 0
+  releases = 0; validReleases = 0
+  onCanvasCancel = () => {}
   onActCancel = () => {}
   releaseButtons = () => {}
   mx = 0; my = 0; lx = 0; ly = 0; jump = false; jumpHeld = false; act = false; actHeld = false; brake = false; jet = false; run = false; touch = matchMedia('(pointer:coarse)').matches; moved = 0; looked = 0; zoom = 0; dragX = 0; dragY = 0; px = 0; py = 0; pdown = false
@@ -30,17 +38,25 @@ export class Input {
     c.addEventListener('pointerdown', e => {
       if (!this.enabled) return; c.setPointerCapture(e.pointerId); this.px = e.clientX; this.py = e.clientY; this.pdown = true
       if (e.pointerType !== 'mouse') this.touch = true
-      if (e.pointerType !== 'mouse' && e.clientX < VP.w * .42 && this.joy === null) { this.joy = e.pointerId; this.ox = Math.max(74 + VP.l, e.clientX); this.oy = this.fitY(e.clientY); this.hx = this.ox; this.hy = this.oy; this.place(this.ox, this.oy, true) } else this.look.set(e.pointerId, [e.clientX, e.clientY])
+      if (e.pointerType !== 'mouse' && e.clientX < VP.w * .42 && this.joy === null) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY])
     })
     c.addEventListener('pointermove', e => {
       // 開面板時手指沒離開搖桿：關掉後不必重按，接著推就會動
-      if (this.enabled && e.pointerType !== 'mouse' && e.pointerId !== this.joy && !this.look.has(e.pointerId)) { if (this.joy === null && e.clientX < VP.w * .42) { this.joy = e.pointerId; this.ox = this.hx; this.oy = this.hy; this.place(this.ox, this.oy, true) } else this.look.set(e.pointerId, [e.clientX, e.clientY]) }
+      if (this.enabled && e.buttons && e.pointerType !== 'mouse' && e.pointerId !== this.joy && !this.look.has(e.pointerId)) { if (this.joy === null && e.clientX < VP.w * .42) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY]) }
       if (e.pointerId === this.joy) this.stick(e.clientX, e.clientY)
       const p = this.look.get(e.pointerId); if (p) { const dx = e.clientX - p[0], dy = e.clientY - p[1]; this.lx += dx; this.ly += dy; this.dragX += dx; this.dragY += dy; this.looked += Math.abs(dx) + Math.abs(dy); p[0] = e.clientX; p[1] = e.clientY; this.px = e.clientX; this.py = e.clientY }
     })
-    const up = (e: PointerEvent) => { if (e.pointerId === this.joy) { this.joy = null; this.jx = this.jy = 0; this.run = false; this.home() } this.look.delete(e.pointerId); if (this.joy === null && !this.look.size) this.pdown = false }
+    const up = (e: PointerEvent) => {
+      if (e.pointerId === this.origin) this.origin = null
+      if (e.pointerId !== this.joy && !this.look.has(e.pointerId)) return
+      if (e.pointerId === this.joy) { this.joy = null; this.jx = this.jy = 0; this.run = false; this.home() } this.look.delete(e.pointerId); if (this.joy === null && !this.look.size) {
+        this.pdown = false
+        if (e.type !== 'pointerup' && !this.actHeld && !this.keyAct) this.onCanvasCancel()
+      }
+    }
+    c.addEventListener('lostpointercapture', up)
     addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true) /* 掛在視窗上：手指從地圖或面板上放開也要收到，搖桿才不會卡住 */; c.addEventListener('contextmenu', e => e.preventDefault()); c.addEventListener('wheel', e => { this.zoom += Math.sign(e.deltaY) }, { passive: true })
-    addEventListener('keydown', e => { if (e.repeat) return; this.keys.add(e.code); this.onKey(e.code); if (e.code === 'Space') { e.preventDefault(); this.jump = true } if (e.code === 'KeyE') this.act = true }); addEventListener('keyup', e => { if (this.keys.delete(e.code) && e.code === 'KeyE') this.releases++ }); addEventListener('blur', () => this.keys.clear())
+    addEventListener('keydown', e => { if (e.repeat) return; this.keys.add(e.code); this.onKey(e.code); if (e.code === 'Space') { e.preventDefault(); this.jump = true } if (e.code === 'KeyE') this.act = true }); addEventListener('keyup', e => { if (this.keys.delete(e.code) && e.code === 'KeyE') { this.releases++; if (!this.actHeld) this.validReleases++ } }); addEventListener('blur', () => this.keys.clear())
     this.home(); this.watch(); addEventListener('resize', () => this.home())
   }
   private hx = 112; private hy = 0
@@ -51,11 +67,38 @@ export class Input {
     addEventListener('pointermove', e => { const d = this.downs.get(e.pointerId); if (d) { d[0] = e.clientX; d[1] = e.clientY } }, true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, e => { this.downs.delete(e.pointerId) }, true)
   }
   /** 整顆搖桿都要在安全範圍裡 */
-  private fitY(y: number) { return Math.min(VP.h - 74 - VP.b, Math.max(74 + VP.t, y)) }
-  regrab() { if (this.joy !== null) return; for (const [id, [x, y]] of this.downs) if (x < VP.w * .42) { this.joy = id; const far = Math.hypot(x - this.hx, y - this.hy) > 110; this.ox = far ? Math.max(74 + VP.l, x) : this.hx; this.oy = far ? this.fitY(y) : this.hy; this.hx = this.ox; this.hy = this.oy; this.place(this.ox, this.oy, true); this.stick(x, y); return } }
-  private stick(X: number, Y: number) { let x = (X - this.ox) / 52, y = (Y - this.oy) / 52; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l } this.jx = x; this.jy = -y; this.run = l > .6; (this.el.firstElementChild as HTMLElement).style.transform = `translate(${x * 40}px,${y * 40}px)` }
-  private place(x: number, y: number, on: boolean) { sty(this.el, 'transform', `translate(${x}px,${y}px)`); cls(this.el, 'on', on) }
-  private home() { if (this.joy !== null) return; this.place(Math.max(112, 74 + VP.l), VP.h - Math.max(104, 74 + VP.b), false); (this.el.firstElementChild as HTMLElement).style.transform = ''; this.el.classList.toggle('hide', !this.touch) }
+  private origin: number | null = null
+  private grab(id: number, x: number, y: number) {
+    if (this.origin !== id) { this.origin = id; this.ox = x; this.oy = y }
+    this.joy = id
+    this.place(this.fitX(this.ox), this.fitY(this.oy), true)
+  }
+  private fitX(x: number) {
+    const w = VP.w - VP.l - VP.r
+    const bar = Math.min(380, .44 * VP.w, Math.max(108, w - 412))
+    const right = VP.l + (narrow() ? w - 252 : (w - bar) / 2 - 66)
+    return Math.max(VP.l + 66, Math.min(x, right))
+  }
+  private fitY(y: number) { if (narrow()) return Math.min(VP.h - VP.b - 66, Math.max(VP.t + 162, y))
+    return Math.min(VP.h - 74 - VP.b, Math.max(74 + VP.t, y)) }
+  regrab() {
+    if (this.joy !== null) return
+    const old = this.origin
+    this.origin = null // 面板內滑過的距離不能算作推桿
+    for (const [id, [x, y]] of this.downs) if ((id === old || old === null) && x < VP.w * .42) {
+      this.grab(id, x, y); this.stick(x, y); return
+    }
+  }
+  private stick(X: number, Y: number) { let x = (X - this.ox) / 52, y = (Y - this.oy) / 52; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l } this.jx = x; this.jy = -y; this.run = l > .6; sty(this.el.firstElementChild as HTMLElement, 'transform', `translate(${Math.round(x * 40)}px,${Math.round(y * 40)}px)`) }
+  get centerX() { return this.hx }
+  get centerY() { return this.hy }
+  private place(x: number, y: number, on: boolean) {
+    this.hx = x; this.hy = y
+    const reach = Math.max(0, Math.min(92, x-VP.l, VP.w-VP.r-x, y-VP.t, VP.h-VP.b-y) - 16)
+    sty(this.el, '--reach', reach + 'px')
+    sty(this.el, 'transform', `translate(${x}px,${y}px)`); cls(this.el, 'on', on)
+  }
+  private home() { if (this.joy !== null) return; this.place(this.fitX(112 + VP.l), this.fitY(VP.h - VP.b - (narrow() ? 70 : 104)), false); sty(this.el.firstElementChild as HTMLElement, 'transform', ''); this.el.classList.toggle('hide', !this.touch) }
   private sample = { run: false, jumpHeld: false, actHeld: false, brake: false, jet: false }
   read() {
     const k = this.keys, kx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0), ky = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0)
@@ -66,6 +109,7 @@ export class Input {
   get steer() { return this.joy !== null || this.mx !== 0 || this.my !== 0 }
   /** 玩家的手有沒有在動任何東西 */
   get busy() { return this.pdown || this.joy !== null || !!this.jx || !!this.jy || this.actHeld || this.jumpHeld || this.keys.size > 0 }
+  get keyAct() { return this.keys.has('KeyE') }
   get keyJump() { return this.keys.has('Space') }
   flush() { this.lx = this.ly = this.dragX = this.dragY = 0; this.jump = this.act = false; this.zoom = 0 }
   drop() { this.releaseButtons(); this.releases++; this.flush(); this.run = false; this.keys.clear(); this.look.clear(); this.joy = null; this.jx = this.jy = 0; this.actHeld = this.jumpHeld = this.brake = this.jet = this.pdown = false; this.home() }
@@ -121,12 +165,12 @@ export class Hud {
 <div id="joy"><i></i><s></s></div><div id="btns"><button class="b" id="bj" aria-label="跳">${icon('jump', 34)}</button><button class="b hide" id="ba"><svg class="rg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="45"/><circle class="z" cx="48" cy="48" r="45"/></svg><i></i><span></span></button><button class="b" id="bn" aria-label="按住噴射"><svg class="rg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="45"/></svg>${icon('boost', 34)}</button></div></div>
 <div id="tr" class="hud off"><button class="ib" id="bm" aria-label="地圖">${icon('map')}</button><button class="ib" id="bp" aria-label="暫停">${icon('pause')}</button></div>
 <div id="say" role="status" aria-live="polite"></div><div id="gest"></div><div id="toast" role="status"></div><div id="gauge" class="hide"></div><div id="over"></div><div id="flash"></div><div id="rot" aria-label="請把手機轉成橫向"><div>${icon('phone', 84)}</div></div>`
-    const base = $('#base'), buttons = [$('#bj'), $('#bn'), $('#ba')]
+    const base = $('#base'), buttons = [$('#bj'), $('#bn'), $('#ba'), $('#gauge'), $('#spd')]
     const measureBase = () => {
+      this.root.classList.toggle('narrow', narrow())
+      this.root.classList.toggle('short', VP.h - VP.t - VP.b < 290)
       this.baseRect = base.getBoundingClientRect()
       this.buttonRects = buttons.map(b => b.getBoundingClientRect())
-      this.root.classList.toggle('narrow', VP.w - VP.l - VP.r < 520)
-      this.root.classList.toggle('short', VP.h - VP.t - VP.b < 290)
     }
     const observer = new ResizeObserver(measureBase)
     for (const b of [base, ...buttons]) observer.observe(b)
@@ -134,10 +178,7 @@ export class Hud {
     this.input = new Input(canvas, $('#joy')); this.second(); $('#btns').addEventListener('transitionend', () => { this.handT = 0 }); addEventListener('resize', () => { this.handT = 0 })
     const I = this.input, release = [
       bindHold($('#bj'), () => { I.jump = I.jumpHeld = I.brake = true }, cancel => { I.jumpHeld = I.brake = false; if (cancel) I.jump = false }),
-      bindHold($('#ba'), () => { I.act = I.actHeld = true }, cancel => {
-        I.actHeld = false; I.releases++
-        if (cancel) { I.act = false; I.onActCancel() }
-      }),
+      bindAction($('#ba'), I),
       bindHold($('#bn'), () => { I.jet = true }, () => { I.jet = false }),
     ]
     I.releaseButtons = () => { for (const reset of release) reset() }
@@ -171,7 +212,8 @@ export class Hud {
   pulse() { const o = $('#obj'); o.classList.remove('pop'); void o.offsetWidth; o.classList.add('pop') }
   recall() { $('#obj').classList.add('new'); this.objT = 5 }
   private mkI = ''
-  marker(x: number, y: number, on: boolean, t = '', i = 'flag', hot = false) { const m = at('#mk'); cls(m, 'hot', hot); if (i !== this.mkI) { this.mkI = i; at('#mk i').innerHTML = icon(i, 32) } cls(m, 'hide', !on); if (on) { sty(m, 'transform', `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`); txt(at('#mk span'), t) } }
+  private markerRadius = 60
+  marker(x: number, y: number, on: boolean, t = '', i = 'flag', hot = false) { const m = at('#mk'); cls(m, 'hot', hot); if (i !== this.mkI) { this.mkI = i; at('#mk i').innerHTML = icon(i, 32) } cls(m, 'hide', !on); if (on) { sty(m, 'transform', `translate(${Math.round(x)}px,${Math.round(y)}px)${this.markerRadius === 60 ? '' : this.markerRadius === 38 ? ' scale(.64)' : ' scale(.46)'}`); txt(at('#mk span'), t) } }
   /** 只畫圖示，不寫字（×5 這種數量除外）。zone：放手就能提早完成的甜蜜點（0–1）；big：1 換到大拇指的位置、跳縮到旁邊，2 手上拿著東西，跳先收起來 */
   private progress = -1; private zone: number[] | null = null
   action(a: Act | null, prog = 0, zone: number[] | null = null, big = 0) {
@@ -180,8 +222,8 @@ export class Hud {
       this.layout = layout; this.handT = 0
       const B = at('#btns'); cls(B, 'big', layout > 0); cls(B, 'carry', layout > 1)
     }   // 手指還壓著時不換位置
-    const b = at('#ba'), key = a?.icon ?? null, label = a?.label ?? ''
-    if (key !== this.act || label !== this.actText) { this.handT = 0; this.act = key; this.actText = label; b.classList.toggle('hide', !a); if (!a) { b.classList.remove('dn'); this.input.actHeld = false } if (a) { $('i', b).innerHTML = icon(a.icon, 36); $('span', b).textContent = /[\u4e00-\u9fff]/.test(a.label) ? '' : a.label; b.setAttribute('aria-label', a.label || a.icon); b.classList.add('new') } }
+    const key = a?.icon ?? null, label = a?.label ?? ''
+    if (key !== this.act || label !== this.actText) { const b = at('#ba'); this.handT = 0; this.act = key; this.actText = label; b.classList.toggle('hide', !a); if (!a) { b.classList.remove('dn'); this.input.actHeld = false } if (a) { $('i', b).innerHTML = icon(a.icon, 36); $('span', b).textContent = /[\u4e00-\u9fff]/.test(a.label) ? '' : a.label; b.setAttribute('aria-label', a.label || a.icon); b.classList.add('new') } }
     if (a && (this.progress !== prog || this.zone !== zone)) { this.progress = prog; this.zone = zone; sty(at('#ba circle'), 'strokeDasharray', `${(prog * 283).toFixed(0)} 300`); const z = at('#ba .z'); sty(z, 'strokeDasharray', zone ? `0 ${(zone[0] * 283).toFixed(0)} ${((zone[1] - zone[0]) * 283).toFixed(0)} 300` : '0 300'); cls(z, 'in', !!zone && prog >= zone[0] && prog <= zone[1]) }
   }
   say(who: string, t: string, dur = 0) { this.queue.push([who, t, dur || 2.6 + t.length * .11]) }
@@ -189,7 +231,20 @@ export class Hud {
   trimSay() { this.queue = []; this.sayT = Math.min(this.sayT, 1.1) }
   clearSay() { this.queue = []; this.sayT = 0; $('#say').classList.remove('on') }
   private fading: { el: HTMLElement; left: number }[] = []
-  freezeFeedback(on: boolean) { this.root.classList.toggle('feedbackPaused', on) }
+  private frozenAnimations = new Set<Animation>()
+  freezeFeedback(on: boolean) {
+    this.root.classList.toggle('feedbackPaused', on)
+    // CSS transition 和地圖手勢不受 animation-play-state 控制。
+    if (on) {
+      for (const a of this.root.getAnimations?.({ subtree: true }) ?? []) {
+        if (a.playState !== 'running' || (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation)) continue
+        a.pause(); this.frozenAnimations.add(a)
+      }
+    } else {
+      for (const a of this.frozenAnimations) if (a.playState === 'paused') a.play()
+      this.frozenAnimations.clear()
+    }
+  }
   tick(dt: number) {
     if (this.background || this.shell) return
     if (this.objT > 0 && (this.objT -= dt) <= 0) $('#obj').classList.remove('new')
@@ -217,6 +272,49 @@ export class Hud {
   gesture(k: Tip[0], pose: Pose = k === 'move' || k === 'look' ? 'drag' : 'tap', dx = k === 'look' ? -110 : 0, dy = k === 'look' ? 0 : -48) { const w = this.wantK; if (!k && !w[0]) return; if (w[0] === k && w[1] === pose && Math.abs(w[2] - dx) + Math.abs(w[3] - dy) < 5) { this.point(); return } this.wantK = k ? [k, pose, dx, dy] : NONE; this.point() }
   hint(t: Tip | null) { this.hintK = t ?? NONE; this.point() }
   get want() { return this.wantK[0] }
+  /** 使用上次量好的控制區，只有碰到才搜尋旁邊的空位，不在每格讀 DOM。 */
+  placeMarker(p: { x: number; y: number }, x: number, y: number) {
+    const tiny = narrow() || VP.h - VP.t - VP.b < 290
+    let r = this.markerRadius = tiny ? 38 : 60
+    let l = VP.l + r, right = VP.w - VP.r - r, top = VP.t + (tiny ? 102 : 90), bottom = VP.h - VP.b - r - 6
+    const free = (u: number, v: number) => {
+      if (u < l || u > right || v < top || v > bottom) return false
+      if (this.input.touch && (u-this.input.centerX)**2 + (v-this.input.centerY)**2 < (62+r)**2) return false
+      const b = this.baseRect
+      if (b?.width && u > b.left-r && u < b.right+r && v > b.top-r && v < b.bottom+r) return false
+      for (const a of this.buttonRects) if (a.width && u > a.left-r && u < a.right+r && v > a.top-r-4 && v < a.bottom+r) return false
+      return true
+    }
+    x = Math.min(right, Math.max(l,x)); y = Math.min(bottom, Math.max(top,y))
+    p.x = x; p.y = y
+    if (free(x,y)) return
+    let best = Infinity
+    // 先測障礙物邊緣。取得候選後只查更近的區域，避免逐格掃過整張畫面。
+    const test = (u: number, v: number) => {
+      const d = (x-u)**2 + (y-v)**2
+      if (d < best && free(u,v)) { best = d; p.x = u; p.y = v }
+    }
+    for (const a of this.buttonRects) if (a.width) {
+      test(a.left-r, y); test(a.right+r, y); test(x, a.top-r-4); test(x, a.bottom+r)
+    }
+    if (this.input.touch) {
+      const jx = this.input.centerX, jy = this.input.centerY
+      test(jx + 62+r, y); test(x, jy - 62-r)
+    }
+    if (best < Infinity) return
+    for (let v = top; v <= bottom; v += 12) {
+      if ((v-y)**2 >= best) continue
+      const dx = Math.sqrt(best - (v-y)**2)
+      for (let u = Math.max(l, x-dx); u <= Math.min(right, x+dx); u += 12) test(u,v)
+    }
+    if (best === Infinity) {
+      // 高度不足時縮小圖釘，在控制區之間再找一次。
+      r = this.markerRadius = 27
+      l = VP.l + r; right = VP.w - VP.r - r; top = VP.t + 94; bottom = VP.h - VP.b - 34
+      for (let v = top; v <= bottom; v += 6)
+        for (let u = l; u <= right; u += 6) test(u,v)
+    }
+  }
   private lastTip: Tip | null = null
   get currentTip() { return this.wantK[0] ? this.wantK : this.hintK }
   private point() {
@@ -226,7 +324,7 @@ export class Hud {
       return
     }
     this.lastTip = tip
-    const [k, pose, dx, dy] = tip, g = at('#gest'), joy = at('#joy'); cls(joy, 'way', k === 'move'); if (k === 'move') sty(at('#joy s'), 'transform', `rotate(${Math.atan2(dy, dx).toFixed(2)}rad) translateX(76px)`)
+    const [k, pose, dx, dy] = tip, g = at('#gest'), joy = at('#joy'); cls(joy, 'way', k === 'move'); if (k === 'move') sty(at('#joy s'), 'transform', `rotate(${Math.atan2(dy, dx).toFixed(2)}rad) translateX(var(--reach))`)
     if (g.dataset.k !== k) { g.dataset.k = k; const K: Record<string, string[]> = { move: ['W', 'A', 'S', 'D'], jump: ['␣'], hold: ['E'], jet: ['⇧'] }; g.innerHTML = k ? `<div class="g ${CLS[k]}">${icon('tap')}</div>${!this.input.touch && K[k] ? `<div class="kc ${CLS[k]}">${K[k].map(x => `<kbd>${x}</kbd>`).join('')}</div>` : ''}` : ''; this.handT = 0 } if (!k) return
     const e = $('.g', g); if (e.dataset.pose !== pose) e.dataset.pose = pose; if (pose === 'drag') { const x = dx.toFixed(0) + 'px', y = dy.toFixed(0) + 'px'; if (e.dataset.d !== x + y) { e.dataset.d = x + y; e.style.setProperty('--dx', x); e.style.setProperty('--dy', y) } } this.aimHand(k)
   }

@@ -224,6 +224,16 @@ export class Plants {
   /** 給 tools/bake.mjs：把算好的位置排成一個檔 */
   pack() { const ks = Object.values(this.kinds), o: number[] = []; for (const k of ks) o.push(k.n % 65536, Math.floor(k.n / 65536)); for (const k of ks) { for (const v of k.x) o.push(qX(v)); for (const v of k.z) o.push(qX(v)); for (const v of k.s) o.push(qS(v)); for (const v of k.a) o.push(Math.round(v / TAU * 65536)) } for (const h of this.hides) o.push(qX(h.x), qX(h.z)); return new Uint16Array(o) }
   near(x: number, z: number, r: number, f: (t: Tree) => void) { const a = Math.floor((x - r) / 10), b = Math.floor((x + r) / 10), c = Math.floor((z - r) / 10), d = Math.floor((z + r) / 10); for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const l = this.tg.get((j + 64) * 128 + i + 64); if (l) for (const t of l) if (t.kind.alive[t.i]) f(t) } }
+  /** 只暫藏角力路徑和側拍鏡頭之間的樹。離場不復活先前已折斷的樹。 */
+  clearClash(x: number, z: number) {
+    const hidden: Tree[] = []
+    this.near(x + 8, z - 10, 24, t => {
+      if (t.x < x - 3 || t.x > x + 23 || t.z < z - 32 || t.z > z + 10) return
+      hidden.push(t); t.kind.alive[t.i] = 0
+    })
+    this.last.x = 1e9
+    return () => { for (const t of hidden) t.kind.alive[t.i] = 1; this.last.x = 1e9 }
+  }
   /** 幼龍活動範圍裡的高蕨叢中心：隨時都有一叢在附近可以躲 */
   hides: { x: number; z: number }[] = []
   /** 是否在蕨叢裡（0..1），幼龍躲藏用 */

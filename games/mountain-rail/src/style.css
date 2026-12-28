@@ -233,9 +233,11 @@ button,input[type=range],#cord,.lever,#mini{min-width:56px;min-height:56px}
 #ui.departing #scr *{pointer-events:none}
 #ui:has(#act.timing) #how .dots{left:23%;top:50%;width:55px;flex-wrap:wrap;transform:translate(-50%,-50%)}
 #ui:has(#act.timing) #how>.ib{left:76%}
+#ui:has(#how):has(#act.timing) :is(#cord,#reg,.lever .lab){visibility:hidden}
+#big.go.dispatch-title~#way{visibility:hidden}
 
 .mc .here{position:absolute;left:10px;top:10px;background:#a52d1d;color:#fff6df;padding:4px 9px;border-radius:12px;font-weight:700}
-#dispatch{display:none;position:absolute;left:calc(var(--sl) + var(--safe-w)/2);top:calc(var(--st) + var(--safe-h)*.48);transform:translate(-50%,-50%);padding:14px 20px 20px;background:rgba(24,30,24,.9);box-shadow:0 0 0 2px var(--brass),0 5px 12px #0007;border-radius:14px}
+#dispatch{display:none;pointer-events:auto;position:absolute;left:calc(var(--sl) + var(--safe-w)/2);top:calc(var(--st) + max(var(--safe-h)*.52, 36vh + 68px));transform:translate(-50%,-50%);padding:14px 20px 20px;background:rgba(24,30,24,.9);box-shadow:0 0 0 2px var(--brass),0 5px 12px #0007;border-radius:14px}
 .routing #dispatch,#pre #dispatch.on{display:block}
 .routing #hud>:not(#dispatch,#pause,#mini),.routing #big,.routing #cap,.routing #way,.routing:has(#pz) #dispatch{display:none!important}
 #pattern,.lamps{display:flex;justify-content:center;gap:14px;align-items:center}
@@ -247,3 +249,17 @@ button,input[type=range],#cord,.lever,#mini{min-width:56px;min-height:56px}
 #dispatch .ib{width:clamp(62px,16vh,76px);height:clamp(62px,16vh,76px)}
 #dispatch .ib:not(.guide) .hand{display:none}
 .routing #how>.ib{top:calc(var(--st) + 6px);left:76%}
+
+/* 救援車只用兩支桿。接觸時手指落在車鉤上，圓環順時針扣緊。 */
+.rescue #sand,.rescue #rev{display:none}
+.rescue #goal{gap:.55em;font-size:clamp(15px,4.3vh,21px);padding:.14em .65em;border-radius:2em;background:#1d1813bf}
+.rescue #goal .ok{color:#9fffb2}
+.rescue #act{width:56px;height:56px;min-height:56px;padding:10px;top:min(58%,calc(100% - var(--sb) - clamp(94px,28vh,156px) - 34px));border-radius:50%;color:#ffeabd;background:#342d22;opacity:.55;pointer-events:none}
+.rescue #act svg{width:100%;height:100%}
+.rescue #act.ready{opacity:1;pointer-events:auto;background:radial-gradient(circle,#246754 58%,transparent 60%),conic-gradient(#98ffbb var(--coupled,0deg),#996b2b 0)}
+.rescue #big{top:21%}
+#ui.rescue.bridge #cord:not(.now):not(:active){opacity:.2}
+.rescue #way i{top:-55px}
+.rescue #lim{left:calc(var(--sl) + min(46vh,25vw) + 3vh);right:auto;top:24vh}
+.rescue #act.ready:active{filter:brightness(1.4)}
+.rescue #how>.ib{left:73%;top:calc(var(--st) + 8vh)}

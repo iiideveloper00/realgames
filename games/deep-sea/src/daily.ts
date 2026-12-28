@@ -2,7 +2,7 @@
 import { SPECIES, SpeciesId } from './config'
 import { mulberry } from './rand'
 
-export type ZoneId = 'reef' | 'arch' | 'relic' | 'wreck' | 'trench' | 'vent' | 'ice' | 'stream' | 'fall' | 'stern'
+export type ZoneId = 'reef' | 'arch' | 'relic' | 'wreck' | 'trench' | 'vent' | 'ice' | 'stream' | 'fall' | 'stern' | 'bell'
 export interface Zone { zh: string; hull: number; /** 需要完成的任務（−1 表示不用） */ need: number; species: SpeciesId[]; rare: SpeciesId[]; /** 從船邊出發，或從吊籃出發 */ cage: boolean; start: [number, number, number, number]; area: [number, number, number, number]; m: number }
 export const ZONES: Record<ZoneId, Zone> = {
   reef: { zh: '珊瑚礁坡', hull: 0, need: -1, species: ['fusilier', 'angelfish', 'turtle', 'manta', 'moonjelly'], rare: ['mola', 'whaleshark'], cage: false, start: [4, 0, 14, .25], area: [-34, 34, -88, -14], m: 30 },
@@ -15,6 +15,7 @@ export const ZONES: Record<ZoneId, Zone> = {
   stream: { zh: '礁緣洋流', hull: 0, need: 6, species: ['eagleray', 'fusilier', 'manta', 'moonjelly'], rare: ['mola', 'whaleshark'], cage: false, start: [-100, -17, -46, -.28], area: [-90, 60, -140, -80], m: 44 },
   fall: { zh: '鯨落', hull: 1, need: 7, species: ['sixgill', 'hagfish', 'isopod', 'osedax'], rare: ['oarfish'], cage: true, start: [-74, -140, -212, .6], area: [-116, -68, -270, -222], m: 220 },
   stern: { zh: '福順號後艙', hull: 0, need: 8, species: ['octopus', 'angelfish', 'fusilier'], rare: ['mola', 'whaleshark'], cage: false, start: [97, 0, -58, -.3], area: [88, 128, -112, -70], m: 54 },
+  bell: { zh: '銅鐘陸棚', hull: 2, need: 12, species: ['lanternfish','sixgill'], rare: ['oarfish'], cage: true, start: [-30,-132,-201,0], area: [-54,-12,-229,-193], m: 206 },
 }
 export type GoalId = 'sensor' | 'scan' | 'film' | 'relic' | 'shard' | 'hull' | 'air' | 'fast'
 export interface Goal { id: GoalId; n: number; sp?: SpeciesId; txt: string; pts: number }

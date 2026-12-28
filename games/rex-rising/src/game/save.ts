@@ -4,7 +4,8 @@ export const SAVE = 'rex-rising-v1'
 /** 家族：這一窩的名字與長大程度；長大離巢的孩子留在 grown */
 export type Fam = { gen: number; age: number; names: string[]; grown: { n: string; a: string; /** 成家的程度 0–3：在牠那一區打過幾次獵；1 有巢，2、3 是孵出來的孩子 */ k?: number }[] }
 export type HuntSave = { n: number; days: number; last: string; log: Record<string, number>; best: Record<string, { c: number; t: number }>; terr: Record<string, number>; relic: Record<string, number>; amber: number; seen: string[]; fam: Fam; push: number; /** 剛贏回來、還沒在巢邊亮相的戰利品 */ nw: string[]; /** 故事戰利品補發過了 */ st: number; /** 上次看圖鑑時有幾種、上次看家族時的階段：用來決定要不要亮點 */ sd: number; sf: number; cur?: { runId?: string; updated?: number; s: any; seg: number; t: number; f: any; d: number[] } | null; /** 今天的題目：第一次看到就固定，當天走過大河也不換題 */ today?: any; topics?: Record<string, any> }
-export type Save = { restart?: number; cp: number; done: boolean; /** 已經破殼：首頁放自己的小龍，不再重看破殼 */ hatched: boolean; best: number; vm: number; vs: number; vv: number; q?: string; /** 省電：30 格 */ eco?: boolean; /** 走完大遷徙 */ far?: boolean; reunion?: boolean; /** 第幾次寫入（時間戳）：分得出哪一份比較新 */ rv?: number; /** 從頭玩起的故事累計幾秒；中途離開接著算。舊存檔沒有，就不拿來比最佳時間 */ el?: number; /** 已經照著做過的操作：沒做過的才一直示範 */ tut?: Record<string, number>; h: HuntSave }
+export type CrownRun = { step: number; clean: number; skips: number }
+export type Save = { crown?: Partial<Record<16 | 17, CrownRun>>; restart?: number; cp: number; done: boolean; /** 已經破殼：首頁放自己的小龍，不再重看破殼 */ hatched: boolean; best: number; vm: number; vs: number; vv: number; q?: string; /** 省電：30 格 */ eco?: boolean; /** 走完大遷徙 */ far?: boolean; reunion?: boolean; /** 第幾次寫入（時間戳）：分得出哪一份比較新 */ rv?: number; /** 從頭玩起的故事累計幾秒；中途離開接著算。舊存檔沒有，就不拿來比最佳時間 */ el?: number; /** 已經照著做過的操作：沒做過的才一直示範 */ tut?: Record<string, number>; h: HuntSave }
 const NAMES = ['小岩', '阿焰', '栗子', '雷雷', '灰灰', '松果', '夜夜', '阿蕨', '泥巴', '小吼', '雲朵', '石頭', '辣辣', '米米', '阿浪', '星星']
 const names = (gen: number) => [NAMES[(gen * 2 - 2) % NAMES.length], NAMES[(gen * 2 - 1) % NAMES.length]]
 const fresh = (): HuntSave => ({ n: 0, days: 0, last: '', log: {}, best: {}, terr: {}, relic: {}, amber: 0, seen: [], fam: { gen: 1, age: 0, names: names(1), grown: [] }, push: 0, nw: [], st: 1, sd: 0, sf: 10 })
@@ -36,7 +37,7 @@ export const loadSave = () => {
   try { raw = localStorage.getItem(SAVE); d = (replaced ? parse(raw) : read(raw)) ?? {} } catch { /* 無痕模式 */ }
   for (const k of Object.keys(save)) Reflect.deleteProperty(save, k)
   Object.assign(save, initial())
-  const { h, ...o } = d; Object.assign(save, o); if (!save.tut || typeof save.tut !== 'object') save.tut = {}; save.cp = clamp(Math.floor(+save.cp) || 0, 0, save.reunion || save.tut?.['finish:14'] ? 15 : save.far ? 14 : 13); save.hatched = !!save.hatched || save.cp > 0 || (save.done && !save.restart); save.h = { ...fresh(), ...(h && typeof h === 'object' ? h : {}) }; save.h.fam = { ...fresh().fam, ...(save.h.fam ?? {}) }
+  const { h, ...o } = d; Object.assign(save, o); if (!save.tut || typeof save.tut !== 'object') save.tut = {}; save.cp = clamp(Math.floor(+save.cp) || 0, 0, save.reunion || save.tut?.['finish:14'] ? storyLimit() : save.far ? 14 : 13); save.hatched = !!save.hatched || save.cp > 0 || (save.done && !save.restart); save.h = { ...fresh(), ...(h && typeof h === 'object' ? h : {}) }; save.h.fam = { ...fresh().fam, ...(save.h.fam ?? {}) }
   const migrate = save.reunion && !parse(raw)?.tut?.['finish:14']
   achievements(save); alignDaily(save.h)
   const cur = save.h.cur
@@ -111,10 +112,20 @@ const join = (a: any, b: any): any => {
   alignDaily(h)
   return r
 }
+// 每日對照表也使用 parse，只有主檔與備份需要故事進度。
+function progress(s: string | null) {
+  const d = parse(s)
+  if (!d || !Number.isInteger(d.cp) || d.cp < 0) return null
+  for (const value of [d.h, d.tut, d.crown]) {
+    if (value != null && (typeof value !== 'object' || Array.isArray(value))) return null
+  }
+  return d
+}
 /** 別的分頁寫過存檔：把那邊多玩的併進來。回傳有沒有變 */
 function read(s: string | null) {
   if (s === null) return null
-  const d = parse(s), b = parse(localStorage.getItem(BAK))
+  const d = progress(s), b = progress(localStorage.getItem(BAK))
+  if (!d && b && !b.invalidated) { restoreDaily(b); return b }
   const epoch = d?.tut?.['save:epoch']
   const result = b && !b.invalidated && (!d || epoch === b.tut?.['save:epoch']) && ((b.restart ?? 0) > (d?.restart ?? 0) || (b.rv ?? 0) > (d?.rv ?? 0)) ? join(b, d ?? {}) : d
   if (result?.h?.cur && typeof result.h.cur === 'object' && !result.h.cur.runId) result.h.cur.runId = legacyId(result.h)
@@ -155,6 +166,8 @@ export const sync = (writing = false) => {
   if (!d) return false
   const h = save.h
   const merged = join(save, d)
+  // 角力只在 settle 的鎖內推進。普通寫入必須保留另一頁剛寫入或已結算清空的續玩點。
+  merged.crown = d.crown
   merged.rv = Math.max(save.rv ?? 0, d.rv ?? 0)
   Object.assign(save, merged)
   save.h = Object.assign(h, save.h)
@@ -269,7 +282,8 @@ export const FORMS: { at: number; name: string; kind: Kind; s0: number; s1: numb
 export const LEAVE = 12
 export const formOf = (age: number) => { let i = 0; while (i < 3 && age >= FORMS[i + 1].at) i++; const f = FORMS[i], n = FORMS[i + 1]?.at ?? LEAVE; return { i, f, S: lerp(f.s0, f.s1, clamp((age - f.at) / (n - f.at))), next: n - age, nextName: FORMS[i + 1]?.name ?? '離巢自立' } }
 /** 走過河以後，南邊才是自己的地盤 */
-export const nextTrek = () => !save.done ? null : !save.far ? Math.max(10, save.cp) : !save.reunion ? 14 : (save.tut?.['echo:step'] ?? 0) < 9 ? 15 : null
+export const storyLimit = () => save.tut?.['crown:16'] ? 17 : (save.tut?.['echo:step'] ?? 0) >= 9 ? 16 : save.reunion || save.tut?.['finish:14'] ? 15 : save.far ? 14 : 10
+export const nextTrek = () => !save.done ? null : !save.far ? Math.max(10, save.cp) : !save.reunion ? 14 : (save.tut?.['echo:step'] ?? 0) < 9 ? 15 : !save.tut?.['crown:16'] ? 16 : !save.tut?.['crown:17'] ? 17 : null
 export const southOpen = () => !!save.far || save.cp >= 11
 /** 離巢的孩子今天誰回來看你：每天換一個 */
 export const visitor = () => { const l = save.h.fam.grown; return save.far && l.length ? l[Math.floor(Date.now() / 864e5) % l.length] : null }

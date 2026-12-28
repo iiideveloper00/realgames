@@ -13,6 +13,7 @@ export function makeMats() {
 }
 /** 沿線的材料。金屬大於 1 的是會發光的：200 窗、201 燈籠、202 站燈，天黑時一起亮 */
 const LAY: Record<string, Lay> = {
+  rock: [3, 3, 1, .95, 0, 0, 0, .94],
   ballast: [4, 4, 1.2, 1, 0, 0, 0, .72], rail: [-1, 9, .15, .34, .95, .25, 1, 0, 0x8b8782], timber: [5, 5, 1, .95, 0, 0, 0, .94, 0x7d6a5a], wood: [5, 5, 1, .85, 0, 0, 0, .94], stone: [6, 6, 1, .95, 0, 0, 0, .94], roof: [7, 7, 1, .75, 0, 0, 0, .94], bark: [8, 8, 1, 1, 0, 0, 0, .94],
   paint: [-1, 9, .25, .5, 0, .45, 1, .94], iron: [-1, 9, .35, .55, .75, .6, 1, .94, 0x5b5c5e], plaster: [-1, 9, .5, .95, 0, .6, 0, .94], lamp: [-1, 9, 0, .8, 202, 0, 0, 0, 0x332a1c], win: [-1, 9, 0, .15, 200, 0, 0, 0, 0x18211f], lampion: [-1, 9, 0, .7, 201, 0, 0, .3], flag: [-1, 9, 0, .9, 0, 0, 0, 0],
 }
@@ -82,6 +83,7 @@ export class Track {
     k.tint(1); for (const s of [a - .6, b + .6]) k.in(frame(p, s), () => { k.box('stone', 0, -1.9, 0, 4.4, 3.2, 1.4, .05, .33) })
     const c = p.pos((a + b) / 2, { x: 0, y: 0, z: 0 }); this.put(k, c.x, c.z, 70)
   }
+  stream!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>
   private girder(p: Path, a: number, b: number) {
     const k = new Kit(), n = 8, F = new THREE.Matrix4(); k.tint(.34, .42, .36)
     for (let i = 0; i < n; i++) { const s = a + (b - a) * i / n, e = a + (b - a) * (i + 1) / n; for (const x of [-.85, .85]) { const P = v(x, -.75, 0).applyMatrix4(frame(p, s, 0, F)), Q = v(x, -.75, 0).applyMatrix4(frame(p, e, 0, F)); k.beam('paint', P, Q, .035, 1.05, .5); for (const y of [.52, -.52]) k.beam('paint', P.clone().setY(P.y + y), Q.clone().setY(Q.y + y), .32, .04, .5); k.in(frame(p, s, 0, F), () => { k.box('paint', x, -.75, 0, .26, 1.0, .03, 0); for (let r = 0; r < 6; r++) k.rivet('paint', x + Math.sign(x) * .02, -1.15 + r * .16, .06, Math.sign(x), 0, 0, .02) }) } k.in(frame(p, s, 0, F), () => k.beam('paint', v(-.8, -1.1, 0), v(.8, -1.1, -4), .08, .08)) }
@@ -89,6 +91,7 @@ export class Track {
     const c = p.pos((a + b) / 2, { x: 0, y: 0, z: 0 }); this.put(k, c.x, c.z, 25)
     // 溪水
     const w = new THREE.Mesh(new THREE.PlaneGeometry(9, 130, 6, 40).rotateX(-Math.PI / 2), fx(new THREE.MeshStandardMaterial({ color: 0x24443c, roughness: .08, metalness: .1, transparent: true, opacity: .86 }), 'water', s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUv=uv;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nprecision highp sampler2DArray; uniform sampler2DArray tNrm; varying vec2 vUv; uniform float uTime;').replace('#include <normal_fragment_maps>', 'vec2 wq=vUv*vec2(3.,40.); vec3 w1=texture(tNrm,vec3(wq+vec2(0.,uTime*.12),9.)).xyz*2.-1.; vec3 w2=texture(tNrm,vec3(wq*1.7-vec2(.1,uTime*-.2),9.)).xyz*2.-1.; normal=normalize(normal+(viewMatrix*vec4(w1.x+w2.x,0.,w1.y+w2.y,0.)).xyz*.35);') }))
+    this.stream = w
     w.geometry.computeVertexNormals(); const t = p.at(p.th, (a + b) / 2) + Math.PI / 2; w.rotation.y = -t; w.position.set(c.x, this.hf.height(c.x, c.z) + .55, c.z); w.receiveShadow = true; this.group.add(w); this.chunks.push({ o: w, x: c.x, z: c.z, r: 60 })
   }
   /** 雪山線的紅色鋼橋：兩片鋼板梁、斜撐，下面一座座鋼塔站到山溝裡 */
@@ -204,15 +207,36 @@ export class Track {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const l = new THREE.LineSegments(g, fx(new THREE.LineBasicMaterial({ color: 0x15171a, transparent: true, opacity: .55 }), 'line')); l.frustumCulled = false; this.group.add(l); return l
   }
   /** span＝鏡頭看得到的方位；背後的枕木不送 */
+  broken: { x: number, z: number } | null = null
+  resetSleepers() { this.lx = 1e9 }
+  private flashers: Track['chunks'] = []
+  private lastCheck = new THREE.Vector3(Infinity, 0, 0)
+  private checked = -1
+  private checkedRange = 0
   update(cam: THREE.Vector3, span: { a: number, w: number }) {
-    for (const c of this.chunks) { const dx = c.x - cam.x, dz = c.z - cam.z, d2 = dx * dx + dz * dz, reach = this.range + c.r - (c.r < 12 ? 330 : 0)
-      c.o.visible = reach > 0 && d2 < reach * reach && (!c.lit || d2 < 3600 || c.lit.emissiveIntensity > 0)
-      if (c.pane) c.pane.visible = d2 < (c.r + PANE) ** 2
-      if (c.near) { const n = d2 < (c.r + 62) ** 2; c.near.visible = n; c.far!.visible = !n } }
-    for (const s of this.signals) s.g.visible = s.g.position.distanceToSquared(cam) < 420 * 420
+    // 轉頭仍檢查枕木。固定區塊每移動兩公尺檢查，預留同樣的距離。
+    if (this.checked !== this.chunks.length || this.checkedRange !== this.range || this.lastCheck.distanceToSquared(cam) >= 4) {
+      if (this.checked !== this.chunks.length) this.flashers = this.chunks.filter(c => c.lit)
+      this.checked = this.chunks.length
+      this.checkedRange = this.range
+      this.lastCheck.copy(cam)
+      for (const c of this.chunks) {
+        if (c.lit) continue
+        const dx = c.x - cam.x, dz = c.z - cam.z, d2 = dx * dx + dz * dz, reach = this.range + 2 + c.r - (c.r < 12 ? 330 : 0)
+        c.o.visible = reach > 0 && d2 < reach * reach
+        if (c.pane) c.pane.visible = d2 < (c.r + PANE + 2) ** 2
+        if (c.near) { const n = d2 < (c.r + 64) ** 2; c.near.visible = n; c.far!.visible = !n }
+      }
+      for (const s of this.signals) s.g.visible = s.g.position.distanceToSquared(cam) < 422 * 422
+    }
+    for (const c of this.flashers) {
+      const d = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2
+      c.o.visible = d < (this.range + c.r - 330) ** 2 && (d < 3600 || c.lit!.emissiveIntensity > 0)
+    }
     let da = Math.abs(span.a - this.la) % 360; if (da > 180) da = 360 - da; if (hy(cam.x - this.lx, cam.z - this.lz) < 8 && da < 12) return; this.lx = cam.x; this.lz = cam.z; this.la = span.a; const co = span.w > 110 ? -2 : Math.cos((span.w + 16) / 57.29578), vx = Math.sin(span.a / 57.29578), vz = -Math.cos(span.a / 57.29578)
     const ci = Math.floor(cam.x / 48), cj = Math.floor(cam.z / 48), e = this.sl.instanceMatrix.array as Float32Array; let n = 0
-    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const a = this.sc.get((ci + i + 500) * 2000 + cj + j + 1000); if (a) for (let q = 0; q < a.length && n < 700; q += 5) { const dx = a[q] - cam.x, dz = a[q + 2] - cam.z, r = Math.sqrt(dx * dx + dz * dz); if (r > 125 || (r > 22 && dx * vx + dz * vz < co * r)) continue; const o = n * 16, t = -a[q + 3] + (a[q + 4] - .5) * .05, c = Math.cos(t), s = Math.sin(t); e[o] = c; e[o + 2] = -s; e[o + 5] = 1; e[o + 8] = s; e[o + 10] = c; e[o + 12] = a[q]; e[o + 13] = a[q + 1] - .175 + (a[q + 4] - .5) * .012; e[o + 14] = a[q + 2]; e[o + 15] = 1; n++ } }
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const a = this.sc.get((ci + i + 500) * 2000 + cj + j + 1000); if (a) for (let q = 0; q < a.length && n < 700; q += 5) { if (this.broken && (a[q] - this.broken.x) ** 2 + (a[q + 2] - this.broken.z) ** 2 < 196) continue
+      const dx = a[q] - cam.x, dz = a[q + 2] - cam.z, r = Math.sqrt(dx * dx + dz * dz); if (r > 125 || (r > 22 && dx * vx + dz * vz < co * r)) continue; const o = n * 16, t = -a[q + 3] + (a[q + 4] - .5) * .05, c = Math.cos(t), s = Math.sin(t); e[o] = c; e[o + 2] = -s; e[o + 5] = 1; e[o + 8] = s; e[o + 10] = c; e[o + 12] = a[q]; e[o + 13] = a[q + 1] - .175 + (a[q + 4] - .5) * .012; e[o + 14] = a[q + 2]; e[o + 15] = 1; n++ } }
     this.sl.count = n; this.sl.instanceMatrix.clearUpdateRanges(); this.sl.instanceMatrix.addUpdateRange(0, n * 16); this.sl.instanceMatrix.needsUpdate = true
   }
 }
