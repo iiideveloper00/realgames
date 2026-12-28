@@ -1,3 +1,4 @@
+import { stepIcons } from '../ui/hud'
 import { BurrowScene, type Grain } from './burrowScene'
 import { active } from '../core/timers'
 import { I } from '../ui/icons'
@@ -28,12 +29,13 @@ export class Burrow {
   private map=document.createElement('canvas')
   private c = this.canvas.getContext('2d')!
   private hand = document.createElement('i')
-  private help = document.createElement('button')
   private pause = document.createElement('button')
+  private strip=document.createElement('div')
+  private phase=-1
   private version = -1; private time = 0; private shake = 0
   private pointer = -1; private last:Point = [0,0]; private cursor?:Point
   private first = -2; private dug = 0; private shown = false
-  private width = 0; private height = 0; private demoTime = 0
+  private focus=3; private freeze=0; private width = 0; private height = 0; private demoTime = 0
   private left = 0; private top = 0; private sx = 1; private sy = 1; private ratio = 1
   private particles:Grain[] = []
   constructor(private g:Game,hard:boolean,save?:FloodSave) {
@@ -41,26 +43,32 @@ export class Burrow {
     const root=this.root
     root.className='burrow'; this.canvas.className='soil'
     this.hand.innerHTML=I.hand; this.hand.hidden=true
-    this.pause.innerHTML=I.pause; this.pause.setAttribute('aria-label','暫停')
-    this.help.innerHTML=I.dig + I.to; this.help.hidden=true; this.help.setAttribute('aria-label','協助挖這一段')
+    this.pause.className='pause'; this.pause.innerHTML=I.pause; this.pause.setAttribute('aria-label','暫停')
     this.pause.onclick=()=>g.pause()
-    this.help.onclick=()=>{
-      const s=this.sim
-      this.cancel()
-      if (g.mode !== 'play' || s.flood || !s.help || !s.guide.length) return
-      s.stroke(s.guide,true); this.sound('splash'); g.persist()
-    }
-    root.append(this.canvas,this.hand,this.help,this.pause)
+    this.strip.className='steps'
+    root.append(this.strip)
+    root.append(this.canvas,this.hand,this.pause)
     root.addEventListener('pointerdown',e=>e.stopPropagation())
     this.canvas.addEventListener('pointerdown',e=>{
+      if(e.clientX<28 && Math.abs(e.clientY-innerHeight/2)<29)return
       if (g.mode !== 'play' || this.pointer >= 0 || this.sim.flood) return
-      this.pointer=e.pointerId; this.first=this.sim.target; this.dug=0
+      g.coach.engage();this.pointer=e.pointerId; this.first=this.sim.target; this.dug=0
       this.last=this.point(e); try { this.canvas.setPointerCapture?.(e.pointerId) } catch { /* 合成觸控沒有原生指標 */ }
     })
     this.canvas.addEventListener('pointermove',e=>this.drag(e))
     this.canvas.addEventListener('pointerup',e=>{
       if (this.pointer!==e.pointerId) return
       this.drag(e)
+      const path=this.sim.guide
+      if(!this.dug&&path.length&&this.first===this.sim.target){
+        const near=path.some((p,i)=>{
+          const [x,y]=this.screen(p),[u,v]=this.screen(path[i+1]??p)
+          const dx=u-x,dy=v-y
+          const f=Math.max(0,Math.min(1,((e.clientX-x)*dx+(e.clientY-y)*dy)/(dx*dx+dy*dy||1)))
+          return Math.hypot(e.clientX-x-f*dx,e.clientY-y-f*dy)<45
+        })
+        if(near)for(let i=1;i<path.length;i++)this.dug+=this.sim.cut(path[i-1],path[i])
+      }
       this.finishStroke()
       this.cancel()
     })
@@ -101,8 +109,8 @@ export class Burrow {
     const g=this.g, learned=this.sim.stroke([],false,this.first,this.dug,interrupted)
     this.first=-2
     if (!learned) return
-    this.demoTime=this.time
-    if (!g.save.tips.includes(learned)) { g.save.tips.push(learned); g.audio.play('star') }
+    this.freeze=.06; this.focus=1;this.demoTime=this.time
+    if (!g.save.tips.includes(learned)) { g.save.tips.push(learned); this.freeze=.16; g.hud.stars(this.root); g.audio.play('star') }
     g.buzz(18); this.shake=.24; g.persist()
   }
   dispose() {
@@ -128,9 +136,16 @@ export class Burrow {
     if (id==='hatch') this.dust(s.home,false)
   }
   tick(dt:number) {
+    if(this.freeze>0){this.freeze-=dt;dt*=.1}
+    if(this.pointer<0)this.focus=Math.max(0,this.focus-dt)
     this.time+=dt; this.shake*=Math.exp(-dt*6)
-    const s=this.sim, prior=s.stage, end=s.tick(dt,this.sound)
-    if (end) this.pause.hidden=true
+    const s=this.sim, prior=s.stage, target=s.target, end=s.tick(dt,this.sound)
+    if(this.pointer<0&&this.g.coach.due(s.idle,s.action)&&s.guide.length&&!s.flood){
+      this.g.coach.helpedStep()
+      this.cancel();s.stroke(s.guide,true);this.sound('splash');this.g.persist()
+    }
+    if(target!==s.target||prior!==s.stage)this.focus=1
+    if(end)this.pause.hidden=true
     if (prior!==s.stage || s.flood) { this.cancel(); this.cursor=undefined }
     // 連通就換提示。即使下一刻切到背景，已完成的拖曳也不必等放手才記。
     else if (this.dug && this.first!==-2 && this.first!==s.target) this.finishStroke()
@@ -151,13 +166,22 @@ export class Burrow {
   }
   draw() {
     const c=this.c,s=this.sim,t=this.time
+    // 剖面、光路、指尖共用同一組投影。落指後固定，避免拖曳中地面滑動。
+    const {left,right,top,bottom}=this.g.input
+    const aim=s.guide.at(-1)??s.home
+    const f=s.flood?0:this.focus>1?Math.min(1,(this.focus-1)/1.5):.45*Math.sin(this.focus*Math.PI)
+    const w=this.width-left-right,h=this.height-top-bottom-56
+    this.sx=w*(1-.16*f)/(W-1);this.sy=h*(1-.16*f)/(H-1)
+    this.left=left+w*.16*f*(1-aim[0]/(W-1));this.top=top+56+h*.16*f*(1-aim[1]/(H-1))
     this.scene.render(t,this.shake,this.particles,this.left,this.top,this.sx,this.sy,this.width,this.height)
     c.resetTransform(); c.clearRect(0,0,this.canvas.width,this.canvas.height)
     this.board(c)
+    const phase=s.flood?3:s.target>=0?0:s.route.length?2:1
+    if(phase!==this.phase){this.phase=phase;this.strip.innerHTML=stepIcons([I.rain,I.dig,I.nest],phase)}
+    this.root.classList.toggle('helping',s.idle>=6&&!!s.guide.length&&this.g.save.assist)
     if(s.flood) {
       if(this.shown) {this.hand.hidden=true; this.shown=false}
-      this.help.hidden=true
-      if(s.flood>3.2) return
+      if(s.flood>3.2) {this.hint();return}
     }
     // 只有雨線和互動標記留在透明 HUD。水體、蟻群與土屑都在景深內。
     c.beginPath()
@@ -166,7 +190,7 @@ export class Burrow {
       c.moveTo(x,y); c.lineTo(x-.34,y+1.3)
     }
     c.strokeStyle='#c3e6ff77'; c.lineWidth=.095; c.stroke()
-    if(s.flood) return
+    if(s.flood){this.hint();return}
     for(const a of s.springs) {
       const [x,y]=a.from,[u,v]=a.to
       for(let j=0;j<3;j++) {
@@ -189,28 +213,32 @@ export class Burrow {
     c.strokeStyle=color; c.lineWidth=.26; c.beginPath(); c.arc(...aim,2.9*pulse,0,tau); c.stroke()
     const [x,y]=aim
     line(c,x-1,y-4.8*pulse,x,y-3.8*pulse,.44,color); line(c,x+1,y-4.8*pulse,x,y-3.8*pulse,.44,color)
-    const show=!!path.length && (!this.g.save.tips.includes(s.action)||s.idle>=5||s.demo>0)
-    if (show) {
-      c.beginPath(); for (const p of path) c.lineTo(...p)
+    const show=!!path.length && (!this.g.save.tips.includes(s.action)||s.idle>=3||s.demo>0)
+    {
+      c.beginPath()
+      if(path.length)for(const p of path)c.lineTo(...p)
+      else for(let j=Math.max(0,Math.floor(Math.min(1,s.march)*(s.route.length-1)));j<s.route.length;j++)c.lineTo(...xy(s.route[j]))
       c.setLineDash([.35,1.55]); c.lineDashOffset=-t*4; c.strokeStyle=color; c.lineWidth=.46; c.stroke(); c.setLineDash([])
+    }
+    c.font='bold 2.2px sans-serif'; c.fillStyle=color
+    c.fillText(Math.ceil(path.length?path.reduce((n,p,i)=>i?n+Math.hypot(p[0]-path[i-1][0],p[1]-path[i-1][1]):0,0):Math.max(0,1-s.march)*s.route.length)+'',x>69?x-7:x+3,y)
+    if(show){
       if (!this.shown || s.idle===0) this.demoTime=t
-      const [x,y]=this.screen(along(path,((t-this.demoTime)%2.45-.28)/1.75))
+      const [x,y]=this.screen(along(path,((t-this.demoTime)*(s.wrong>=2?.58:1)%2.45-.28)/1.75))
       // 指尖旁的圓圈落在格心，掌心始終在路徑旁，靠近底邊時轉向內側。
       const side=x<this.width*.5?1:-1
       c.setTransform(this.ratio,0,0,this.ratio,0,0)
       c.beginPath(); c.arc(x,y,7,0,tau); c.lineWidth=2; c.strokeStyle=color; c.stroke()
       const angle=side*(y>this.height-52?-112:-55)
-      this.hand.style.transform='translate('+(x-19+side*9)+'px,'+(y-7)+'px) rotate('+angle+'deg)'
+      this.hand.style.transform='translate('+(x-28)+'px,'+(y-10)+'px) rotate('+angle+'deg)'
     }
     if (show!==this.shown) { this.hand.hidden=!show; this.shown=show }
-    const hide=!s.help || !path.length
-    if (hide!==this.help.hidden) this.help.hidden=hide
   }
   private status() {
-    const c=this.c,s=this.sim,d=this.ratio,l=this.left,y=this.top-38
+    const c=this.c,s=this.sim,d=this.ratio,l=this.g.input.left,y=this.g.input.top+18
     const space=this.width-this.g.input.right-l-126
-    const mw=Math.max(82,Math.min(166,space*.49)), mh=54
-    const width=Math.max(26,Math.min(182,space-mw-48)), mx=l+width+48, my=this.top-55
+    const mw=Math.max(82,Math.min(166,space*.49,this.width/2-this.g.input.right-166)), mh=54
+    const width=Math.min(132,this.width/2-l-125), mx=this.width-this.g.input.right-mw-65, my=this.g.input.top+1
     c.setTransform(d,0,0,d,0,0)
     const hot=s.pressure>.72, color=hot?'#ff8056':'#64d9ff'
     line(c,l+12,y,l+width+24,y,24,'#0d1726e6')

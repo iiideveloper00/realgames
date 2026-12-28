@@ -7,41 +7,125 @@
   "cpu": 1,
   "max": 300,
   "do": [
-    ["js", "(async()=>{const G=window.__game;G.waitFor=async test=>{for(let i=0;i<600;i++){if(test())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待遊戲狀態逾時')};G.stepUntil=(sec,test)=>{G.step(sec,1/60,test);if(!test(G.sim))throw Error('逾時 '+G.sim.step+' '+G.sim.cur.id);G.manual(false)};G.expect=(test,selector)=>{const el=document.querySelector(selector);if(!test(G.sim)||!el||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden'||+getComputedStyle(el).opacity<.1)throw Error('截圖狀態錯誤 '+G.sim.step+' '+selector);return G.sim.phase+' '+G.sim.step};await G.waitFor(()=>G.ready&&!G.hud.cover);G.set({mission:12,stage:12,at:undefined,done:true,pts:30,stars:Array(12).fill(7),fe:15,cnt:{south:0},tips:256});await G.stage.more();G.start(12);await G.waitFor(()=>G.sim.mi===12&&G.sim.phase==='fly'&&!document.querySelector('#hud.hide'));G.turbo(0);G.step(.2);G.sim.review();G.manual(false);return G.sim.mission.name})()"],
-    ["wait", 2700],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.step===0&&s.marker&&s.teach),'#hud #teach.on')})()"],
-    ["shot", "河谷轉向"],
-    ["js", "(async()=>{const G=window.__game;await G.bot();G.stepUntil(60,s=>s.chasing&&s.runner.on&&s.stepT>.4);return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.chasing&&s.runner.on&&s.stepT>.4),'#hud #mark.on,#hud #lead.on')})()"],
-    ["shot", "樹冠追逐"],
-    ["js", "(async()=>{const G=window.__game;G.stepUntil(240,s=>s.cur.id==='lift'&&s.stepT>.5&&s.held&&s.marker);return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.cur.id==='lift'&&s.stepT>.5&&s.held&&s.marker),'#hud #mark.on,#hud #lead.on')})()"],
-    ["shot", "帶幼鳥爬高"],
-    ["js", "(async()=>{const G=window.__game;G.stepUntil(120,s=>s.cur.id==='drop'&&s.held);G.sim.review();return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.cur.id==='drop'&&s.held),'#hud #teach.on.brake,#hud #teach.on.releaseBrake')})()"],
-    ["shot", "放手示範"],
-    ["js", "(async()=>{const G=window.__game;G.stepUntil(30,s=>s.cur.id==='watch'&&s.kids.target&&s.stepT>.15);return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.cur.id==='watch'&&s.kids.target&&s.stepT>.15),'#hud #mark.on,#hud #lead.on')})()"],
-    ["shot", "幼鳥接食"],
-    ["js", "(async()=>{const G=window.__game;G.stepUntil(240,s=>s.cur.id==='dive'&&s.lock?.k==='duck'&&!s.lock.hide&&s.stepT>.1);return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.cur.id==='dive'&&s.lock?.k==='duck'&&!s.lock.hide&&s.stepT>.1),'#hud #mark.on,#hud #lead.on')})()"],
-    ["shot", "瞄準鴨群"],
-    ["js", "(async()=>{const G=window.__game;G.stepUntil(240,s=>s.step===8&&s.cur.id==='pick'&&s.fallen&&s.stepT>.2);return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.step===8&&s.cur.id==='pick'&&s.fallen&&s.stepT>.2),'#hud #mark.on,#hud #lead.on')})()"],
-    ["shot", "接住獵物"],
-    ["js", "(async()=>{const G=window.__game;G.stepUntil(180,s=>s.cur.id==='home'&&s.held&&s.falcon.pos.distanceTo(s.nest)<220);return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='fly'&&(s.cur.id==='home'&&s.held&&s.falcon.pos.distanceTo(s.nest)<220),'#hud #mark.on,#hud #lead.on')})()"],
-    ["shot", "攜獵返巢"],
-    ["js", "(async()=>{const G=window.__game;G.stepUntil(120,s=>s.phase==='nest');await G.bot(false);G.turbo(1);await G.waitFor(()=>G.sim.phase==='result');return G.sim.step})()"],
-    ["wait", 1400],
-    ["js", "(async()=>{const G=window.__game;return G.expect(s=>s.mi===12&&s.phase==='result'&&s.res&&G.save.stars[12],'#panel.res.ok')})()"],
-    ["shot", "全家到齊"]
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.waitFor=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待畫面逾時')};await G.waitFor(()=>G.ready&&!G.hud.cover);G.click=q=>{const b=document.querySelector(q);if(!b||b.getBoundingClientRect().width<1)throw Error(q);b.click()};G.set({mission:12,stage:12,done:true,prey:30,pts:44,at:undefined,tips:0,stars:Array(12).fill(7),cnt:{}});await G.toTitle();G.seek=(test,secs=180)=>{G.step(secs,1/60,test);if(!test(G.sim))throw Error('找不到畫面 '+G.sim.step);if(G.sim.phase==='fly'&&!document.querySelector('#mark.on'))throw Error('沒有標記')};G.fly=async i=>{G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.mi===i&&G.sim.phase==='fly'&&!document.querySelector('#hud.hide'));G.turbo(0)};G.home=async()=>{G.manual(false);G.turbo(1);G.click('#panel button[aria-label=\"回標題\"]');await G.waitFor(()=>G.sim.phase==='title')};G.end=async()=>{await G.bot();G.seek(s=>s.phase==='nest');await G.bot(false);G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.phase==='result'&&document.querySelector('#panel.ok .main'))};return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      810
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#panel .chapters');return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      400
+    ],
+    [
+      "shot",
+      "下一站"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#panel .mi.cur');await G.fly(12);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.cruise.ready&&(true));return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "樹冠衝刺"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.cur.id==='lift'&&s.stepT>.45);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "帶幼鳥爬高"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.cur.id==='drop'&&s.cruise.ready);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "放手示範"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.cur.id==='watch'&&s.stepT>.3);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "幼鳥接食"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.cur.id==='dive'&&s.cruise.ready);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "瞄準鴨群"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.cur.id==='home'&&s.held&&s.stepT>3);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "攜獵返巢"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.end();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      920
+    ],
+    [
+      "shot",
+      "結算"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.home();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      810
+    ],
+    [
+      "shot",
+      "回首頁"
+    ]
   ]
 }

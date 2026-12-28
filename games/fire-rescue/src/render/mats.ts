@@ -247,9 +247,29 @@ export class SimTextures {
   /** 大地圖：同一塊記憶體橫切成幾段，一格只送一段 */ private cut = 1; private half: { t: THREE.DataTexture; h: THREE.DataTexture; z: number }[] | null = null
   private send(i: number) { const { nx, nz } = this.sim.L, N = this.cut; this.half ??= [this.state, this.smoke].flatMap((t, k) => { const d = k ? this.c : this.a, mk = (z0: number, z1: number) => ({ t, h: new THREE.DataTexture(d.subarray(z0 * nx * 4, z1 * nx * 4) as Uint8Array<ArrayBuffer>, nx, z1 - z0), z: z0 }); return Array.from({ length: N }, (_, j) => mk(((nz * j) / N) | 0, ((nz * (j + 1)) / N) | 0)) }); const q = this.half[i]; GL!.copyTextureToTexture(q.h, q.t, null, new THREE.Vector2(0, q.z)) }
   private turn = 0
-  /** 火場狀態和煙各更新一半：一格做一張，輪流（每秒各 30 次，內插看不出來），計算和上傳都少一半。k>=1＝兩張都做 */
-  update(k: number) { if (k <= 0) return; /* 暫停：什麼都沒變 */ if (k >= 1) { this.fire(); this.haze(1); return } /* 一張分兩三格送，加上水帶和火花也不超過 64 KB */ if (GL && this.sim.L.n > 6000) { const N = (this.cut = Math.ceil(this.sim.L.n / 6500)); this.turn = (this.turn + 1) % (N * 2); if (this.turn === 0) this.fire(false); else if (this.turn === N) this.haze(1 - (1 - k) ** (N * 2), false); this.send(this.turn); return } this.turn = (this.turn + 1) & 1; if (this.turn) this.fire(); else this.haze(1 - (1 - k) ** 2) }
+  private fireVersion=-1
+  private sending=false
+  update(k: number) {
+    if(k<=0)return
+    if(k>=1){this.fire();this.haze(1);this.sending=false;return}
+    // 火場沒變就跳過整批切片。煙的內插仍按原本的頻率跑。
+    if(GL && this.sim.L.n>6000){
+      const N=this.cut=Math.ceil(this.sim.L.n/6500)
+      this.turn=(this.turn+1)%(N*2)
+      if(this.turn===0){
+        this.sending=this.fireVersion!==this.sim.revision
+        if(this.sending)this.fire(false)
+      }
+      if(this.turn===N)this.haze(1-(1-k)**(N*2),false)
+      if(this.turn>=N||this.sending)this.send(this.turn)
+      return
+    }
+    this.turn=(this.turn+1)&1
+    if(!this.turn)this.haze(1-(1-k)**2)
+    else if(this.fireVersion!==this.sim.revision)this.fire()
+  }
   private fire(all = true) {
+    this.fireVersion=this.sim.revision
     const s = this.sim, { n } = s.L, { a, b } = this; let hole = false
     for (let i = 0; i < n; i++) {
       const o = i * 4; a[o] = s.char[i] * 255; a[o + 1] = s.wet[i] * 255; a[o + 2] = Math.min(255, Math.sqrt(Math.max(0, s.light[i])) * 128)

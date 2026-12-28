@@ -287,7 +287,7 @@ export function iceScene(game:Game, f: Flight, path: Route, rank: number) {
   const tone=new Vector4(),vignette=new Vector4(.45,.255,.05,-2.2)
   const paints=sheet?[mat,sheet]:[mat]
   for(const m of paints)m.setFloat('cave',+cave)
-  function draw(reveal: number, flash: number) {
+  function draw(reveal: number, flash: number, preview=0) {
     const k = cave ? Math.min(1,reveal/4) : 0, t = f.time+reveal, w = wind(f,path[f.i])
     const rise=k*k*(3-2*k),pulse=Math.sin(pi*k)*Math.exp(-k*3)
     drone.position.set(f.x,f.y+1.02+.035*Math.sin(t*4),f.z)
@@ -303,6 +303,13 @@ export function iceScene(game:Game, f: Flight, path: Route, rank: number) {
       flakes.scaling.set(.23+rise*1.25,.16+rise*1.3,.23+rise*1.25)
     }
     cam.position.set(f.x*(1-rise)+rise*4*Math.sin(t*.35),f.y+4.3+24*rise+pulse*Math.sin(t*27)*.38,f.z-7-9*rise)
+    const focus=path[f.i]
+    if(focus && preview>0){
+      const k=Math.min(1,preview/2)**2
+      cam.position.x+=(focus.x-cam.position.x)*k
+      cam.position.y+=(focus.y+3.1-cam.position.y)*k
+      cam.position.z+=(focus.z-8-cam.position.z)*k
+    }
     sky?.position.copyFrom(cam.position)
     cam.rotation.set(.31+.18*rise,0,-f.vx*.009+pulse*.02*Math.sin(t*21))
     cam.getViewMatrix(); cam.getProjectionMatrix()

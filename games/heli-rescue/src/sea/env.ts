@@ -42,12 +42,13 @@ export const WEATHER: Record<string, Weather> = {
   typhoon: { sky: 'night', gain: 0.60, boost: 1.5, sunAz: 140, sunEl: 40, sun: [0.62, 0.75, 1], sunI: 0.5, fog: 0.00115, scatter: [0.021, 0.066, 0.078], exposure: 2.1, contrast: 1.15, hs: 5.4, lp: 116, wind: 20, windDir: 0.7, gust: 7, detail: 1.15, foam: 0.60, streak: 0.45, rain: 1, lightning: 0.16, skyRot: 2.4 },
 }
 ShaderStore.ShadersStore['skydomeVertexShader'] = `precision highp float;attribute vec3 position;uniform mat4 world,viewProjection;varying vec3 vD;void main(){vD=position;gl_Position=viewProjection*world*vec4(position,1.);}`
+// uP.w < .5 時接海平線霧、閃電照亮雲層。
 ShaderStore.ShadersStore['skydomeFragmentShader'] = `precision highp float;varying vec3 vD;uniform sampler2D uSky;uniform samplerCube uEnv;uniform vec4 uP;uniform vec4 uFlash;uniform vec3 uSunDir,uSunCol;uniform float uT;
 ${TONE}
 void main(){vec3 d=normalize(vD);float el=asin(clamp(d.y,0.,1.));float az=atan(d.x,d.z)+uP.x+uT*.0011;vec2 uv=vec2(fract(az*.15915494),clamp(sqrt(el*.63661977),.004,.998));
  vec3 c=textureLod(uSky,uv,0.).rgb;c=pow(c,vec3(2.2))*uP.y*uP.z;float l=dot(c,vec3(.3,.6,.1));
  vec3 fl=vec3(.72,.82,1.)*uFlash.w;
- if(uP.w<.5){ // 不是在拍環境貼圖：接海平線霧、閃電照亮雲層
+ if(uP.w<.5){
   float g=max(dot(d,normalize(uFlash.xyz)),0.);float tex=clamp(l/(uP.y*.30)+.25,.2,1.8);c+=fl*tex*(.10+.9*pow(g,4.)+2.2*pow(g,40.));
   vec3 fc=textureLod(uEnv,normalize(vec3(d.x,.035,d.z)),2.5).rgb+fl*.20;c=mix(fc,c,smoothstep(-.002,.055,d.y));
   float s=max(dot(d,uSunDir),0.);c+=uSunCol*(smoothstep(.99985,.99995,s)*30.+pow(s,900.)*.8)*clamp(1.6-l*1.1,0.,1.)*step(2.,uSunCol.x);
@@ -66,6 +67,7 @@ export class Env {
   constructor(private scene: Scene, public waves: Waves) {
     this.dome = CreateSphere('sky', { diameter: 2, segments: 24 }, scene); this.dome.scaling.setAll(6500); this.dome.infiniteDistance = true; this.dome.isPickable = false; this.dome.alwaysSelectAsActiveMesh = true
     this.mat = new ShaderMaterial('skydome', scene, 'skydome', { attributes: ['position'], uniforms: ['world', 'viewProjection', 'uP', 'uFlash', 'uSunDir', 'uSunCol', 'uTone', 'uT'], samplers: ['uSky', 'uEnv'] })
+    this.mat.setVector4('uP', this.p).setVector4('uFlash', this.flash).setVector3('uSunDir', this.sunDir).setVector3('uSunCol', this.sunCol).setVector4('uTone', this.tone)
     this.mat.backFaceCulling = false; this.mat.disableDepthWrite = true; this.dome.material = this.mat; this.dome.renderingGroupId = 0; this.dome.alphaIndex = -1
     this.light = new DirectionalLight('sun', new Vector3(0, -1, 0), scene); this.fill = new DirectionalLight('flash', new Vector3(0, -1, 0), scene); this.fill.intensity = 0; this.fill.diffuse = new Color3(0.72, 0.82, 1)
     this.blank = new RawCubeTexture(scene, Array.from({ length: 6 }, () => new Uint8Array([90, 100, 110, 255])), 1); this.mat.setTexture('uEnv', this.blank)
@@ -111,7 +113,7 @@ export class Env {
   }
   /** 熱像：畫面轉灰、對比加強 */
   setIR(on: boolean) { this.ir = on; this.curves.globalSaturation = on ? -100 : 0; const k = this.w.contrast + (on ? 0.42 : 0); this.tone.y = k; this.scene.imageProcessingConfiguration.contrast = k; this.envI = on ? 0.35 : 1; this.syncLight() }
-  private push() { const m = this.mat; m.setVector4('uP', this.p); m.setVector4('uFlash', this.flash); m.setVector3('uSunDir', this.sunDir); m.setVector3('uSunCol', this.sunCol); m.setVector4('uTone', this.tone); m.setFloat('uT', this.time) }
+  private push() { this.mat.setFloat('uT', this.time) }
   /** 爆炸的閃光 */
   bang() { this.flashT = 0; this.flashA = 1.6 }
   strike(dist = 900 + Math.random() * 2600, az = this.face === null ? Math.random() * 6.283 : this.face + (Math.random() - 0.5) * 1.5) { this.flashT = 0; this.flashA = clamp(1.7 - dist / 3000, 0.45, 1.5); this.flash.x = Math.sin(az); this.flash.y = 0.22; this.flash.z = Math.cos(az); this.onLightning(dist, new Vector3(Math.sin(az), 0, Math.cos(az))) }
@@ -120,7 +122,7 @@ export class Env {
     const w = this.w; this.time += dt; const t = this.time
     if (w.lightning > 0) { this.nextL -= dt; if (this.nextL < 0) { this.strike(); this.nextL = -Math.log(Math.random() + 0.02) / w.lightning * 0.8 + 2.5 } }
     this.flashT += dt; const f = this.flashT; let a = 0; if (f < 2) { a = Math.exp(-f * 2.3) * 0.62 * smooth(2, 1.5, f) + (f < 0.07 ? 0.9 : 0) + (f > 0.2 && f < 0.27 ? 0.6 : 0) } /* 閃兩下再慢慢暗：看得清海面，也不會連閃傷眼 */ this.flash.w = a * this.flashA * 0.55
-    this.fill.direction.set(-this.flash.x, -0.55, -this.flash.z); this.fill.intensity = this.flash.w * 5
+    if (this.flash.w || this.fill.intensity) { this.fill.direction.set(-this.flash.x, -0.55, -this.flash.z); this.fill.intensity = this.flash.w * 5 }
     // 陣風：連續亂流＋偶發強陣風
     const n = (s: number, k: number) => Math.sin(t * s + k) * 0.5 + Math.sin(t * s * 2.17 + k * 1.7) * 0.3 + Math.sin(t * s * 4.31 + k * 2.9) * 0.2
     this.gT += dt; const ev = this.gA * Math.max(0, Math.sin(clamp(this.gT / 3.6) * Math.PI)); const g = w.gust; this.gustLevel = ev / Math.max(1, g)

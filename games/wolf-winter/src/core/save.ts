@@ -6,9 +6,17 @@ export type Trait = 'coat' | 'legs' | 'nose'
 export type Gift = 'swift' | 'brave' | 'calm' | 'keen' | 'warm'
 export type Member = { id: string; name: string; coat: string; stage: 0 | 1 | 2; grow: number; gift: Gift | null; from: 'first' | 'born' | 'lone'; trips: number }
 /** 出獵中途離開時記住的進度 */
-export type Running = { T: Trip; cp: number; stat: Record<string, number>; prep: string; party: string[]; pups?: string[]; beat?: { waiting: number; misses: number } }
+export type Running = {
+  T: Trip; cp: number; stat: Record<string, number>; prep: string; party: string[]; pups?: string[]
+  lone?: { trust: number; t: number; x: number; z: number; px: number; pz: number }
+  descent?: { at: number; x: number; gap: number; stuck: number; assisted: boolean; steered?: boolean
+    flight?: { takeoff: number; speed: number; good: boolean } }
+  herd?: { at: number; x: number; posts: number[]; angles: number[]; wait: number; helped: boolean; manual: boolean; gust: boolean; errors: number; late: boolean }
+  beat?: { waiting: number; misses: number }
+}
 export type SaveData = {
-  v: 2; m: number; cp: number; traits: Trait[]; food: number; time: number; hunts: number; done: boolean; seen: string[]
+  assist?: boolean; swapped?: boolean
+  horns: number; peaks: number; v: 2; m: number; cp: number; traits: Trait[]; food: number; time: number; hunts: number; done: boolean; seen: string[]
   den: boolean; pack: Member[]; party: string[]; land: Partial<Record<RegionId, number>>; book: Record<string, { d: string; img?: string }>; days: Record<string, { s: number; p: number; /** 那天玩的是哪一種 */ k?: TripType }>; best: Record<string, number>; nights: number; meat: number; litters: number; run: Running | null; prep: string; /** 每個按鈕用過幾次；用熟了就不再寫字 */ used: Record<string, number>; /** 每種操作做過幾次；沒做過的示範會一直留著 */ hands: Record<string, number>; /** 上次玩到哪裡的小圖 */ last?: string
   tier: Tier | 'auto'; autoTier: Tier | null; music: number; fx: number; voice: number; sens: number; buzz: boolean; /** 省電：30 格 */ eco: boolean
 }
@@ -20,7 +28,7 @@ export const FIRST: Member[] = [
   { id: 'frost', name: '細雪', coat: 'white', stage: 2, grow: 60, gift: 'swift', from: 'first', trips: 0 }, { id: 'fir', name: '黑杉', coat: 'black', stage: 2, grow: 60, gift: 'brave', from: 'first', trips: 0 }, { id: 'iron', name: '鐵尾', coat: 'iron', stage: 2, grow: 60, gift: 'calm', from: 'first', trips: 0 },
   { id: 'chestnut', name: '小栗', coat: 'sand', stage: 0, grow: 0, gift: null, from: 'born', trips: 0 }, { id: 'fog', name: '小霧', coat: 'mist', stage: 0, grow: 0, gift: null, from: 'born', trips: 0 },
 ]
-const fresh = (): SaveData => ({ v: 2, m: 0, cp: 0, traits: [], food: .55, time: 0, hunts: 0, done: false, seen: [], den: false, pack: FIRST.map((m) => ({ ...m })), party: ['frost', 'fir', 'iron'], land: {}, book: {}, days: {}, best: {}, nights: 0, meat: 0, litters: 0, run: null, prep: '', used: {}, hands: {}, tier: 'auto', autoTier: null, music: .7, fx: .9, voice: .9, sens: 1, buzz: true, eco: false })
+const fresh = (): SaveData => ({ assist:true, swapped:false, horns: 0, peaks: 0, v: 2, m: 0, cp: 0, traits: [], food: .55, time: 0, hunts: 0, done: false, seen: [], den: false, pack: FIRST.map((m) => ({ ...m })), party: ['frost', 'fir', 'iron'], land: {}, book: {}, days: {}, best: {}, nights: 0, meat: 0, litters: 0, run: null, prep: '', used: {}, hands: {}, tier: 'auto', autoTier: null, music: .7, fx: .9, voice: .9, sens: 1, buzz: true, eco: false })
 export const S: SaveData = fresh()
 /** 第一階段的存檔升級：故事進度、成長、設定全部留著；舊檔不動，當備份 */
 export function migrate(o: any): SaveData {

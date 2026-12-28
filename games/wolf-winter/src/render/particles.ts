@@ -12,8 +12,8 @@ export class Snowfall {
       vertexShader: `${GLSL_COMMON} attribute vec4 s; uniform float uAmt; uniform vec3 uOff; varying vec2 q; varying float a; varying vec3 lc;
         void main(){ vec3 B = vec3(26., 15., 26.); float w = length(uWind.xz); vec3 vel = vec3(uWind.x, -(.75 + s.w * .7) - uFog.z * 1.4, uWind.z); vec3 p = s.xyz * B + uOff * (.8 + .4 * s.w);
           p += vec3(sin(uTime * (1. + s.w) + s.x * 40.), 0., cos(uTime * (.8 + s.y) + s.z * 40.)) * .30; p = mod(p - cameraPosition, B) - B * .5; float d = length(p); vec3 wp = p + cameraPosition;
-          vec3 vv = normalize(vel); vec4 c = viewMatrix * vec4(wp, 1.); vec2 dir = (viewMatrix * vec4(vv, 0.)).xy; float sl = min(length(vel) * .0105, .16); dir = normalize(dir + 1e-4); float sz = (.0075 + .011 * s.w) * (1. + uFog.z * .5) * (1. + d * .035);
-          c.xy += dir * position.y * (sz + sl * .5) + vec2(-dir.y, dir.x) * position.x * sz; q = position.xy; a = smoothstep(.45, 1.4, d) * smoothstep(13., 8., d) * step(s.w * .999, 1.) * mix(.95, .62, clamp(sl * 9., 0., 1.)); lc = uHor * .9 + uSunCol * .5 * (1. - uFog.z * .8) + vec3(.10) + uSnowCol * (.35 + uFog.z * .9); gl_Position = projectionMatrix * c; }`,
+          vec3 vv = normalize(vel); vec4 c = viewMatrix * vec4(wp, 1.); vec2 dir = (viewMatrix * vec4(vv, 0.)).xy; float sl = min(length(vel) * .0105, .16); dir = normalize(dir + 1e-4); float sz = (.0075 + .011 * s.w) * mix(1. + d * .035, 1.1 + 1.15 * (1. - smoothstep(1.5, 9., d)), uFog.z);
+          c.xy += dir * position.y * (sz + sl * .5) + vec2(-dir.y, dir.x) * position.x * sz; q = position.xy; a = smoothstep(.45, 1.4, d) * (1. - smoothstep(8., 13., d)) * step(s.w * .999, 1.) * mix(.95, .62, clamp(sl * 9., 0., 1.)); lc = uHor * .9 + uSunCol * .5 * (1. - uFog.z * .8) + vec3(.10) + uSnowCol * (.35 + uFog.z * .9); gl_Position = projectionMatrix * c; }`,
       fragmentShader: `${GLSL_COMMON} varying vec2 q; varying float a; varying vec3 lc;
         #include <common>
         void main(){ float r = dot(q, q); if (r > 1.) discard; gl_FragColor = vec4(lc, a * (1. - r) * (1. - uScent * .6));
@@ -54,7 +54,8 @@ export class Puffs {
   update(dt: number) {
     if (!this.n && !this.mesh.visible) return
     const w = U.uWind.value, P = this.p, A = this.A, B = this.B; let n = 0
-    for (let i = 0; i < this.n; i++) { const q = P[i]; if ((q.t += dt) >= q.life) continue; if (i !== n) { P[i] = P[n]; P[n] = q } const k = q.t / q.life, dr = 1 - Math.exp(-(q.c === 2 ? .25 : q.c ? 1.6 : 1.1) * dt); q.vx += (w.x * .55 - q.vx) * dr; q.vz += (w.z * .55 - q.vz) * dr; q.vy -= q.g * dt; if (q.c === 1) q.vy += (.18 - q.vy) * dr; else q.vy *= 1 - dr * .6; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt
+    const air = 1 - Math.exp(-1.1 * dt), mist = 1 - Math.exp(-1.6 * dt), water = 1 - Math.exp(-.25 * dt)
+    for (let i = 0; i < this.n; i++) { const q = P[i]; if ((q.t += dt) >= q.life) continue; if (i !== n) { P[i] = P[n]; P[n] = q } const k = q.t / q.life, dr = q.c === 2 ? water : q.c ? mist : air; q.vx += (w.x * .55 - q.vx) * dr; q.vz += (w.z * .55 - q.vz) * dr; q.vy -= q.g * dt; if (q.c === 1) q.vy += (.18 - q.vy) * dr; else q.vy *= 1 - dr * .6; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt
       const o = n++ * 4; A[o] = q.x; A[o + 1] = q.y; A[o + 2] = q.z; A[o + 3] = q.r0 + (q.r1 - q.r0) * Math.sqrt(k); B[o] = q.a * Math.min(1, k * 8) * (1 - k) * (q.c === 2 ? 1.4 : 1 - k); B[o + 1] = q.c; B[o + 2] = q.life * 47 + k * .5 }
     this.n = this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) { send(this.g.attributes.pa as THREE.BufferAttribute, n * 4); send(this.g.attributes.pb as THREE.BufferAttribute, n * 4) }
   }

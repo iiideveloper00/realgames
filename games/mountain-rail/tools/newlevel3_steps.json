@@ -16,7 +16,7 @@
     ["shot", "最後四公尺"],
     ["js", "(()=>{const G=window.__game;G.run(22,'g.chase.touching');if(!G.g.chase.touching)throw Error('未接觸');return G.info()})()"],
     ["wait", 600],
-    ["shot", "按住接掛"],
+    ["shot", "點一下接掛"],
     ["js", "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game; G.chase('night');const g=G.g; if(g.st!=='drive'||!g.chase)throw Error('救援換場');return G.info()})()"],
     ["js", "(()=>{const G=window.__game;G.g.auto=true;G.run(35,'g.chase.crossing');G.g.auto=false;if(!G.g.chase.crossing)throw Error('未到平交道');return G.info()})()"],
     ["wait", 1700],

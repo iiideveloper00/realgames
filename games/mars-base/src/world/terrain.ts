@@ -32,6 +32,7 @@ async function undelta(buf: ArrayBuffer, n: number, lo: number, hi: number) {
 }
 export class Terrain {
   h!: Float32Array; far!: Float32Array; meta!: TMeta; mat!: MarsMat
+  strataNormal!: Texture
   flightMaps!: Record<'tReg'|'tRegN'|'tRock'|'tRockN'|'tIceT', Texture>
   private root: Node = { x: -4096, z: -4096, s: 8192 }; private idx!: Uint16Array; private budget = 0; nodes = 0
   constructor(private scene: Scene) {}
@@ -50,7 +51,7 @@ export class Terrain {
     const s = this.scene, T = (f: string, l = false) => tex(s, f, 1, l), nr = T('terrain_n.webp', true), sp = T('terrain_s.webp', true)
     for (const t of [nr, sp]) { t.wrapU = t.wrapV = 0 }
     this.flightMaps = { tReg: T('regolith.webp'), tRegN: T('regolith_n.webp', true), tRock: T('rock.webp'), tRockN: T('rock_n.webp', true), tIceT: T('ice.webp') }
-    this.mat = mat(s, 'terrain', { rough: .95, dust: 0, cut: false }); this.plug = new TerrainPlugin(this.mat, { tNrm: nr, tSpl: sp, ...this.flightMaps, tBed: T('bedrock.webp'), tBedN: T('bedrock_n.webp', true), tSand: T('sand.webp'), tSandN: T('sand_n.webp', true) })
+    this.mat = mat(s, 'terrain', { rough: .95, dust: 0, cut: false }); this.plug = new TerrainPlugin(this.mat, { tNrm: nr, tSpl: sp, ...this.flightMaps, tBed: T('bedrock.webp'), tBedN: this.strataNormal = T('bedrock_n.webp', true), tSand: T('sand.webp'), tSandN: T('sand_n.webp', true) })
     this.mat.specularIntensity = .55; this.pool(); this.lands[0] = { h: this.h, far: this.far, meta: m, nrm: nr, spl: sp, pitY: this.pitY }
   }
   pitY = 0; cave: Cave | null = null; private plug!: TerrainPlugin; private lands: (Land | null)[] = [null, null]; /** 0 基地、1 大峽谷 */ land = 0; canyon!: CMeta
@@ -105,9 +106,14 @@ export class Terrain {
       ;(m as any)._draw = () => { const L = run[0], n = run[1]; if (md && n > 1) { for (let i = 0; i < n; i++) of[i] = L[i].i * nI * 4; e.applyStates(); (e as any)._reportDrawCall(); md.multiDrawElementsWEBGL(gl.TRIANGLES, cn, 0, gl.UNSIGNED_INT, of, 0, n) } else for (let i = 0; i < n; i++) e.drawElementsType(0, L[i].i * nI, nI, 0); return m }; return m
     })
   }
+  // 同一塊磚共用相鄰採樣。保留外圈一格做中央差分，裙邊也用相同的法線。
+  private samples = new Float64Array((Q+3)**2)
   private build(n: Node) {
     const i = this.freeS.pop(); if (i === undefined) return false; const w = Q + 1, st = n.s / Q, F = this.f32, I = this.i16, v = BV, sz = SB / 4; let k = 0, lo = 1e9, hi = -1e9
-    const put = (i: number, j: number, dy: number) => { const x = n.x + i * st, z = n.z + j * st, y = this.surface(x, z) - dy, o = k * sz, q = k * SB / 2 + 6; F[o] = x; F[o + 1] = y; F[o + 2] = z; if (y < lo) lo = y; if (y > hi) hi = y; this.normal(x, z, v, Math.max(1, st)); I[q] = v.x * 32767; I[q + 1] = v.y * 32767; I[q + 2] = v.z * 32767; k++ }
+    const h = this.samples, row = Q+3
+    for (let z=-1; z<=w; z++) for (let x=-1; x<=w; x++)
+      h[(z+1)*row+x+1] = this.surface(n.x+x*st,n.z+z*st)
+    const put = (i: number, j: number, dy: number) => { const at=(j+1)*row+i+1, x = n.x + i * st, z = n.z + j * st, y = h[at] - dy, o = k * sz, q = k * SB / 2 + 6; F[o] = x; F[o + 1] = y; F[o + 2] = z; if (y < lo) lo = y; if (y > hi) hi = y; v.set(h[at-1]-h[at+1],2*st,h[at-row]-h[at+row]).normalize(); I[q] = v.x * 32767; I[q + 1] = v.y * 32767; I[q + 2] = v.z * 32767; k++ }
     for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) put(i, j, 0)
     const d = st * 2.4 + .3; for (let i = 0; i < w; i++) put(i, 0, d); for (let i = 0; i < w; i++) put(i, Q, d); for (let i = 0; i < w; i++) put(0, i, d); for (let i = 0; i < w; i++) put(Q, i, d)
     ;(this.scene.getEngine() as Engine).updateDynamicVertexBuffer(this.vb, this.u8, i * NV * SB, NV * SB); n.t = { i, x: n.x, z: n.z, s: n.s, lo, hi, d: 0 }; this.nodes++; return true

@@ -1,24 +1,24 @@
 {
   "tag": "phone", "phone": 1, "w": 480, "h": 286, "dpr": 2.625, "cpu": 1, "max": 340,
   "do": [
-    ["js", "(async()=>{const until=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('載入逾時')};await until(()=>window.__game?.mode==='title'&&!window.__game.boot);const G=window.__game,M=window.__MS.find(m=>m.id==='relay');G.start(M,true);await until(()=>G.mode==='play'&&G.run?.m.id===M.id);G.coach.idle=5;return M.title})()"],
+    ["js", "(async()=>{const until=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('載入逾時')};await until(()=>window.__game?.mode==='title'&&!window.__game.boot);const G=window.__game,M=window.__MS.find(m=>m.id==='relay');G.start(M,true);await until(()=>G.mode==='play'&&G.run?.m.id===M.id);G.run.h.guide.idle=3;return M.title})()"],
     ["wait", 2500],
     ["shot", "進場示範"],
-    ["js", "(()=>{const G=window.__game,R=G.run;G.coach.gave.add('mv');G.coach.gave.add('lk');const d=R.w.sim.L.doors.find(d=>d.id==='fire');d.state='open';d.target=1;Object.assign(R.p,{x:6,z:9.05,yaw:0,pitch:-0.12});return R.acts()[0]?.label})()"],
+    ["js", "(()=>{const G=window.__game,R=G.run;R.h.guide.idle=0;const d=R.w.sim.L.doors.find(d=>d.id==='fire');d.state='open';d.target=1;Object.assign(R.p,{x:6,z:9.05,yaw:0,pitch:-0.12});R.h.guide.idle=0;return R.m.id})()"],
     ["wait", 2500],
     ["shot", "甲戶破門"],
-    ["js", "(()=>{const R=window.__game.run,D=R.w.sim.L.doors;Object.assign(D.find(d=>d.id==='A'),{hp:0,locked:false,state:'broken',target:1});Object.assign(D.find(d=>d.id==='Ab'),{state:'open',target:1});Object.assign(R.p,{x:10.3,z:6.55,yaw:0.24,pitch:-0.32});R.vics.find(v=>v.d.id==='agong').seen=true;return R.acts()[0]?.label})()"],
+    ["js", "(()=>{const R=window.__game.run,D=R.w.sim.L.doors;Object.assign(D.find(d=>d.id==='A'),{hp:0,locked:false,state:'broken',target:1});Object.assign(D.find(d=>d.id==='Ab'),{state:'open',target:1});Object.assign(R.p,{x:10.3,z:6.55,yaw:0.24,pitch:-0.32});R.vics.find(v=>v.d.id==='agong').seen=true;R.h.guide.idle=0;return R.m.id})()"],
     ["wait", 2500],
     ["shot", "救援阿公"],
-    ["js", "(()=>{const R=window.__game.run;R.acts().find(a=>a?.id==='vagong').run();Object.assign(R.p,{x:6.3,z:8.9,yaw:Math.PI/2,pitch:-0.08});return R.carry.d.name})()"],
+    ["js", "(async()=>{const R=window.__game.run;for(let i=0;i<100&&!R.carry;i++){if(R.h.guide.goal?.id==='vagong'&&R.h.guide.action)R.h.input.fire('primary');await new Promise(r=>setTimeout(r,40))}if(!R.carry)throw Error('未接到 agong');Object.assign(R.p,{x:6.3,z:8.9,yaw:Math.PI/2,pitch:-0.08});return R.carry.d.name})()"],
     ["wait", 2500],
     ["shot", "攙扶撤離"],
     ["js", "(async()=>{const R=window.__game.run;Object.assign(R.p,R.m.level.spawn);for(let i=0;i<100&&!R.evac;i++)await new Promise(r=>setTimeout(r,50));if(!R.evac||R.people!==1)throw Error('尚未交接阿公');Object.assign(R.p,{x:9.6,z:9.05,yaw:-1.25,pitch:-0.3});return R.evacT})()"],
     ["wait", 2500],
     ["shot", "走廊起火"],
-    ["js", "(()=>{const R=window.__game.run;Object.assign(R.p,{x:15.5,z:8.7,yaw:Math.PI,pitch:-0.1});return R.acts()[0]?.label})()"],
+    ["js", "(()=>{const R=window.__game.run;Object.assign(R.p,{x:15.5,z:8.7,yaw:Math.PI,pitch:-0.1});R.h.guide.idle=0;return R.m.id})()"],
     ["wait", 2500],
-    ["js", "(()=>{const h=document.querySelector('#ui .hud.show'),a=h.querySelector('.a1'),c=h.querySelector('.count'),r=a.getBoundingClientRect(),t=c.getBoundingClientRect(),b=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(!a.contains(b)||getComputedStyle(a).visibility!=='visible'||r.width<56||r.height<56||!t.width||!t.height||Math.min(r.right,t.right)>Math.max(r.left,t.left)&&Math.min(r.bottom,t.bottom)>Math.max(r.top,t.top))throw Error('倒數或按鈕被擋');return [a.innerText,c.innerText,r.toJSON(),t.toJSON()]})()"],
-    ["shot", "倒數與破門"]
+    ["js", "(()=>{const h=document.querySelector('#ui .hud.show'),a=h.querySelector('.primary'),c=h.querySelector('.steps'),r=a.getBoundingClientRect(),t=c.getBoundingClientRect(),b=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(!a.contains(b)||getComputedStyle(a).visibility!=='visible'||r.width<96||r.height<96||!t.width||!t.height||Math.min(r.right,t.right)>Math.max(r.left,t.left)&&Math.min(r.bottom,t.bottom)>Math.max(r.top,t.top))throw Error('進度或按鈕被擋');return [a.innerText,c.innerText,r.toJSON(),t.toJSON()]})()"],
+    ["shot", "進度與破門"]
   ]
 }

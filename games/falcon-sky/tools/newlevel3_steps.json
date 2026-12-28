@@ -9,31 +9,15 @@
   "do": [
     [
       "js",
-      "(async()=>{const G=window.__game;G.waitSea=async test=>{for(let j=0;j<600;j++){if(test())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待海蝕門逾時')};await G.waitSea(()=>G.ready&&!G.hud.cover);G.set({mission:14,stage:14,done:true,pts:45,stars:Array(14).fill(7),at:undefined,cnt:{south:0}});await G.toTitle();G.checkSea=()=>{const p=document.querySelector('#hud.sea #rollPad'),b=p.getBoundingClientRect(),x=b.right-b.width*.45,y=b.bottom-b.height*.34;if(b.width<120||b.height<48||!document.querySelector('#mark.on')||!p.contains(document.elementFromPoint(x,y)))throw Error('手勢區或標記異常');return {x,y}};G.until=(sec,test)=>{G.step(sec,1/60,test);if(!test(G.sim))throw Error('截圖狀態錯誤 '+G.sim.step);G.manual(false)};return G.sim.phase})()"
+      "(async()=>{const G=window.__game;G.waitFor=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待畫面逾時')};await G.waitFor(()=>G.ready&&!G.hud.cover);G.click=q=>{const b=document.querySelector(q);if(!b||b.getBoundingClientRect().width<1)throw Error(q);b.click()};G.set({mission:14,stage:14,done:true,prey:30,pts:44,at:undefined,tips:0,stars:Array(14).fill(7),cnt:{}});await G.toTitle();G.seek=(test,secs=180)=>{G.step(secs,1/60,test);if(!test(G.sim))throw Error('找不到畫面 '+G.sim.step);if(G.sim.phase==='fly'&&!document.querySelector('#mark.on'))throw Error('沒有標記')};G.fly=async i=>{G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.mi===i&&G.sim.phase==='fly'&&!document.querySelector('#hud.hide'));G.turbo(0)};G.home=async()=>{G.manual(false);G.turbo(1);G.click('#panel button[aria-label=\"回標題\"]');await G.waitFor(()=>G.sim.phase==='title')};G.end=async()=>{await G.bot();G.seek(s=>s.phase==='nest');await G.bot(false);G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.phase==='result'&&document.querySelector('#panel.ok .main'))};return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
-      1200
-    ],
-    [
-      "shot",
-      "舊檔新關"
+      810
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;document.querySelector('#panel .mi.cur').click();await G.waitSea(()=>G.sim.mi===14&&G.sim.sea?.ready&&G.sim.sea.eta<=.55&&!document.querySelector('#hud.hide'));G.turbo(0);return G.checkSea()})()"
-    ],
-    [
-      "wait",
-      600
-    ],
-    [
-      "shot",
-      "霧崖橫撥教學"
-    ],
-    [
-      "js",
-      "(async()=>{const G=window.__game;const {x,y}=G.checkSea(),p=document.querySelector('#rollPad');for(const [name,dx] of [['pointerdown',0],['pointermove',52],['pointerup',52]])p.dispatchEvent(new PointerEvent(name,{bubbles:true,pointerId:82,pointerType:'touch',clientX:x+dx,clientY:y}));G.until(2,s=>s.slow>0&&Math.abs(s.sea.roll)>.95);return G.sim.sea.eta})()"
+      "(async()=>{const G=window.__game;G.click('#panel .chapters');return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
@@ -41,15 +25,39 @@
     ],
     [
       "shot",
-      "立翼慢動作"
+      "下一站"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;await G.bot(true);G.until(105,s=>s.sea.exitTime>3.6);return G.sim.step})()"
+      "(async()=>{const G=window.__game;G.click('#panel .mi.cur');await G.fly(14);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.cruise.ready&&(true));return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
-      420
+      220
+    ],
+    [
+      "shot",
+      "側翻穿縫"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#tuck');G.step(.36);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "慢動作"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.sea?.out&&s.stepT>1.2);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
     ],
     [
       "shot",
@@ -57,23 +65,39 @@
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;G.until(5,s=>s.phase==='nest');G.turbo(1);await G.waitSea(()=>G.sim.phase==='result'&&G.save.stars[14]&&document.querySelector('#panel.ok .bt.main'));document.querySelector('#panel .bt.main').click();await G.waitSea(()=>G.sim.mi===15&&G.sim.phase==='fly'&&!document.querySelector('#hud.hide'));G.turbo(0);G.until(24,s=>s.step===2&&s.sea.age>1.03&&s.sea.age<1.18);return G.sim.sea.index})()"
+      "(async()=>{const G=window.__game;await G.end();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
-      350
+      850
     ],
     [
       "shot",
-      "身後石拱崩落"
+      "過關"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;G.until(180,s=>s.step===17&&s.sea.eta<1);return G.checkSea()})()"
+      "(async()=>{const G=window.__game;G.click('#panel .main');await G.fly(15);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===1&&s.cruise.ready);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
-      400
+      220
+    ],
+    [
+      "shot",
+      "第二棒"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===17&&s.cruise.ready);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
     ],
     [
       "shot",
@@ -81,35 +105,35 @@
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;G.until(7,s=>s.sea.exitTime>3.3);return G.sim.step})()"
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.sea?.out&&s.stepT>1.2);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
-      350
+      220
     ],
     [
       "shot",
-      "夕陽海面"
+      "落日海面"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;await G.bot(false);G.turbo(1);await G.waitSea(()=>G.sim.phase==='result'&&G.save.mission===16&&G.save.stars[15]);return G.sim.res.bits})()"
+      "(async()=>{const G=window.__game;await G.end();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
-      1100
+      920
     ],
     [
       "shot",
-      "海蝕門結算"
+      "結算"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;document.querySelector('#panel button[aria-label=\"回標題\"]').click();await G.waitSea(()=>G.sim.phase==='title');return G.save.mission})()"
+      "(async()=>{const G=window.__game;await G.home();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
     ],
     [
       "wait",
-      800
+      810
     ],
     [
       "shot",

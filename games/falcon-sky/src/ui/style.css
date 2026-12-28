@@ -155,6 +155,11 @@ svg { display: block; width: 100%; height: 100% }
 /* 圖示按鈕 */
 .bt.bare { min-width: 56px; width: 56px; min-height: 56px; padding: 0; border-radius: 50%; position: relative } .bt.bare svg { width: 27px; height: 27px } .bt.main { min-height: 56px; border-radius: 28px } .bt.main.bare { width: 104px; border-radius: 28px } .bt.main svg { width: 27px; height: 27px }
 .bt.done::after { content: ""; position: absolute; right: 1px; top: 1px; width: 14px; height: 14px; border-radius: 50%; background: var(--gold); border: 2px solid #1b2733 } .tt .bs { align-items: center; margin-top: 20px }
+.bt svg.crown { position:absolute; width:54px; height:54px; left:50%; top:50%; transform:translate(-50%,-50%); pointer-events:none }
+.bt.main svg.crown { left:calc(50% - 31px) }
+.bt svg.crown + svg { width:22px; height:22px; margin-top:6px }
+.sc svg.crown { width:58px; height:58px; margin:-8px 0; animation:fanIn .6s ease-out }
+@keyframes fanIn { from { opacity:0; transform:scale(.65) } }
 /* 標題 */
 .mi { flex-direction: column; gap: 4px; padding: 0 2px; min-width: 50px; justify-content: flex-end } .mi i { width: 36px; height: 36px; font-size: 16px } .mi u { height: 5px; margin: 0 } .pg { min-width: 48px; justify-content: center; padding: 0 0 9px } .pg svg { width: 24px; height: 24px } .life { min-width: 64px; min-height: 64px; padding: 0 } .life .ring { width: 64px; height: 64px } .life .ring > div svg { width: 32px; height: 32px }
 /* 結算 */
@@ -195,12 +200,12 @@ svg { display: block; width: 100%; height: 100% }
 /* 做到第幾步：和飛行時左上角同一排圓點 */
 .mi u q.s { width: 6px; height: 6px; margin: 0 -1px; background: none; box-shadow: inset 0 0 0 1px #ffffffa0 } .mi u q.s.on { background: var(--gold); box-shadow: none }
 /* 第一次打開地圖：一根手指拖動，拖過了換兩根手指張開 */
-.mapDemo { position: absolute; left: 50%; top: 62%; pointer-events: none; transition: opacity .3s } .mapDemo.off { opacity: 0 } .mapDemo i { position: absolute; left: -20px; top: -8px; width: 52px; height: 66px } .mapDemo svg { filter: drop-shadow(0 1px 2px #000a) }
+.mapDemo { position: absolute; left: 50%; top: 62%; pointer-events: none; transition: opacity .3s } .mapDemo.off { opacity: 0 } .mapDemo i { position: absolute; left: -26px; top: -6px } .mapDemo svg { filter: drop-shadow(0 1px 2px #000a) }
 .mapDemo.pan i:first-child { animation: mpan 1.8s infinite ease-in-out } .mapDemo.pan i + i { display: none } .mapDemo.zoom i:first-child { animation: mzl 1.4s infinite alternate ease-in-out } .mapDemo.zoom i + i { animation: mzr 1.4s infinite alternate ease-in-out }
 @keyframes mpan { 0% { transform: translateX(-70px); opacity: .3 } 18% { opacity: 1 } 82% { opacity: 1 } 100% { transform: translateX(70px); opacity: .3 } } @keyframes mzl { from { transform: translateX(-24px) } to { transform: translateX(-88px) } } @keyframes mzr { from { transform: translateX(24px) } to { transform: translateX(88px) } }
 #mini .tap { position: absolute; left: 44px; top: 44px; width: 46px; height: 58px; pointer-events: none; animation: tp 1.3s infinite } #mini.mute .tap { display: none }   /* 一次只有一根手指 */
 /* 要按住的鈕被點了一下：手指示範按著不放 */
-.hold { position: relative } .holdDemo { position: absolute; left: 30px; top: 30px; width: 46px; height: 58px; pointer-events: none; animation: hd 1.7s infinite } @keyframes hd { 0%, 100% { transform: translate(10px, 16px); opacity: .4 } 20%, 78% { transform: none; opacity: 1 } }
+.hold { position: relative } .holdDemo { position: absolute; left: 4px; top: 24px; pointer-events: none; animation: hd 1.7s infinite } @keyframes hd { 0%, 100% { transform: translate(10px, 16px); opacity: .4 } 20%, 78% { transform: none; opacity: 1 } }
 /* 入口網站的選單蓋著：什麼都停住 */
 .halt *, .halt *::before, .halt *::after { animation-play-state: paused !important }
 /* 換場：面板上的字先淡完，下一層才出來 */
@@ -225,7 +230,7 @@ svg { display: block; width: 100%; height: 100% }
 /* 收藏滿了：一排八張，兩排剛好放完 */
 .fam .fg12.all { grid-template-columns: repeat(8, 1fr) !important }
 /* 第一次玩的首頁：起飛鈕上有一根手指在點 */
-.title .bt.main { position: relative } .bt .tap { position: absolute; left: 62%; top: 52%; width: 46px; height: 58px; pointer-events: none; animation: tp 1.3s infinite } .bt .tap svg { width: 100%; height: 100%; filter: none } @keyframes tp { 0%, 100% { transform: translate(12px, 16px) } 30%, 62% { transform: none } }
+.title .bt.main { position: relative } .bt .tap { position: absolute; left: calc(50% - 26px); top: calc(50% - 6px); pointer-events: none; animation: tp 1.3s infinite } .bt .tap svg { width: 100%; height: 100%; filter: none } @keyframes tp { 0%, 100% { transform: translate(9px, 8px) } 30%, 62% { transform: none } }
 .pz .lo .ak { font-size: 0 }
 
 /* 橫拿時把命中範圍本身留在安全區內。圖示仍用原尺寸。 */
@@ -275,23 +280,81 @@ svg { display: block; width: 100%; height: 100% }
   .fam .nx { min-height: 128px }
   .pz .bt.main.bare { width: 104px; height: 104px; margin-top: -52px; right: calc(var(--sr) + 12px) }
 }
-/* 海蝕門沿航道滑翔，右手區在地圖下方。金色雙箭頭亮起時撥動。 */
-#rollPad, #bypass, #hud.sea :is(#pad,#stick,#gauge,#stam,.act,#teach,#food,#danger) { display:none }
-#hud.sea #rollPad:not(.out) { display:block; position:absolute; pointer-events:auto; touch-action:none; left:52%; right:calc(var(--sr) + 8px); top:calc(var(--st) + 128px); bottom:calc(var(--sb) + 8px) }
-#rollPad .rail { position:absolute; right:5%; bottom:13%; width:min(90%, 190px); height:66px; border:2px solid #fff8; border-radius:38px; background:#0b233966; pointer-events:none }
-#rollPad .rail::before, #rollPad .rail::after { content:""; position:absolute; top:23px; width:16px; height:16px; border:solid currentColor; border-width:3px 3px 0 0 }
-#rollPad .rail::before { left:18px; transform:rotate(-135deg) }
-#rollPad .rail::after { right:18px; transform:rotate(45deg) }
-#rollPad .rail i { position:absolute; left:50%; top:50%; width:54px; height:9px; background:currentColor; border-radius:70% 70% 20% 20%; transform:translate(-50%,-50%); transition:transform .13s }
-#rollPad.lit .rail { color:var(--gold); background:#225353db; border-color:var(--gold); animation:edgeBeat .55s alternate infinite }
-#rollPad.precise .rail { background:var(--gold); color:#122e40; border-color:white }
-#rollPad.rolling .rail i { transform:translate(-50%,-50%) rotate(90deg) }
-#rollPad .finger { display:none; position:absolute; width:38px; height:46px; top:40px; left:calc(50% - 16px) }
-#rollPad.demo .finger { display:block; animation:edgeHand 1.5s infinite ease-in-out }
-@keyframes edgeBeat { to { transform:scale(1.045) } }
-@keyframes edgeHand { 0%,12% {transform:translateX(-44px);opacity:0} 20% {transform:translateX(-44px);opacity:1} 53%,75% {transform:translateX(44px);opacity:1} 90%,100% {transform:translateX(44px);opacity:0} }
-#hud.sea #bypass.on { display:block; position:absolute; left:calc(var(--sl) + 18px); bottom:calc(var(--sb) + 22px); min-width:76px; height:54px; border:1px solid #ffffff9c; border-radius:28px; background:#0b2339b8 }
-#hud.sea #obj { gap:4px }
-#hud.sea #obj q { width:5px; height:5px }
-#hud.sea #mark { transform-origin:center }
-#hud.sea #obj::after { content:"✦ " attr(data-hits); margin-left:6px; color:var(--gold); font-weight:700; white-space:nowrap }
+#rollPad, #bypass { display:none }
+
+/* 巡航只顯示當下能用的控制。 */
+#hud.guided :is(#mini,#brake,#gauge,#obj,#stam,#food,#danger,#teach,#lead,#bypass,#rollPad),
+#hud.solo :is(#pad,#stick), #hud #tuck[data-action=""] { display:none !important }
+#hud #pause, #panel .chapters, #panel .atlas .close, #panel.atlas .close { top:calc(var(--st) + 20px); right:calc(var(--sr) + 20px); width:56px; height:56px }
+#hud #pad { inset:0 auto 0 0; width:50%; clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 calc(50% + 29px),28px calc(50% + 29px),28px calc(50% - 29px),0 calc(50% - 29px)) }
+.swap #hud #pad { left:50%; clip-path:none }
+#hud #stick:not(.on) { transform:translate(21vw,70vh) }
+.swap #hud #stick:not(.on) { transform:translate(79vw,70vh) }
+#hud #tuck { bottom:auto; right:auto; display:grid; place-items:center; background:#123246dc; border:3px solid var(--gold); color:var(--gold); box-shadow:0 0 0 5px #ffdc8c38; opacity:1 }
+#tuck:is([data-action=family],[data-action=up],[data-action=drop]) { background:#1f685b !important; color:white !important }
+#tuck:is([data-action=roll],[data-action=flip],[data-action=sprint]) { background:#924524 !important }
+#hud #tuck:active, #hud #tuck.on { transform:scale(.92); background:white; color:#183948 }
+#tuck span, #stick b { display:none; position:absolute; pointer-events:none }
+#tuck span, #stick b, .bt .tap, .holdDemo, .mapDemo i { width:56px; height:70px }
+#tuck span svg, #stick b svg { width:100%; height:100%; margin:0 }
+#tuck.showHand span { display:block; left:calc(50% - 26px); top:calc(50% - 6px); animation:tp 1.15s infinite }
+#stick.on.guideSide b { scale:var(--hand); transform-origin:26px 6px }
+#stick.guideSide b { display:block; left:-26px; top:-6px; animation:sideHint 1.3s ease-in-out infinite }
+@keyframes sideHint { 0% { opacity:0 } 25% { opacity:1; transform:none } 85%,100% { transform:translateX(calc(var(--side) * 43px)); opacity:.6 } }
+#track { position:absolute; left:50%; transform:translateX(-50%); top:calc(var(--st) + 20px); display:flex; align-items:center; gap:12px; height:44px }
+#track i { position:relative; width:34px; height:34px; padding:6px; color:#fffc; background:#1028389e; border-radius:50% }
+#track .now { color:var(--gold); width:44px; height:44px; border:2px solid; animation:nwo .38s ease-out }
+#track .done svg+svg { position:absolute; right:-4px; bottom:-2px; width:19px; height:19px; background:#287864; border-radius:50% }
+#halo { position:absolute; left:-30px; top:-30px; width:60px; height:60px; border:2px dashed #ffe3a9d9; border-radius:50% }
+#halo.lit { border:3px solid #fff5c8; box-shadow:0 0 0 5px #ffd57b63 }
+.stream { position:absolute; inset:0; overflow:hidden }
+.stream .tail, .stream use { fill:none; stroke:#ffe5a2; stroke-linecap:round; stroke-width:4; stroke-dasharray:3 14; animation:flow .7s linear infinite }
+@keyframes flow { to { stroke-dashoffset:-34 } }
+.correcting .stream use { animation-duration:.35s; stroke-width:9 }
+.correcting .stream .dots { stroke:white; stroke-width:6 }
+#hud #mark .ic { top:-27px; left:-27px; width:54px; height:54px; padding:10px; background:#122839cb; color:var(--gold); box-shadow:0 0 0 2px currentColor }
+#hud #mark.dn span { top:-46px }
+#hud #mark span { top:29px; font-size:14px; line-height:17px; color:white; text-shadow:var(--hs) }
+#hud #mark.off .ar { width:32px; height:32px; left:-16px; top:-16px; color:var(--gold) }
+.waiting #mark .ic { animation:bob .65s infinite alternate }
+@keyframes bob { to { translate:0 -7px } }
+#hud.hungry #mark .ic { background:#fff6df; color:#263e55; animation:bob .65s infinite alternate }
+#hud #mark.close .ic { transform:scale(.68); opacity:.62 }
+#hud #mark.close span { top:22px }
+.stream .tail { stroke-width:2.5; stroke-dasharray:none; animation:none }
+.stream use:not(.dots) { stroke:#152838b0; stroke-width:7 }
+#halo.faint { opacity:.37 }
+@keyframes sparkle { from { transform:scale(.4) } 35% { transform:scale(1) } to { transform:scale(1.25); opacity:0 } }
+.burst { animation:sparkle .67s both; position:absolute; left:50%; top:48%; width:0; height:0; color:transparent; font-size:32px; pointer-events:none; text-shadow:-84px -30px #ffe099, 60px 10px white, -50px 40px white, 45px -70px #ffdf87, -5px -92px white, 14px 54px #ffdc81 }
+#panel .portal { left:calc(20px + var(--sl)); top:calc(20px + var(--st)) }
+.title .tt { left:calc(var(--sl) + max(36px,6vw)); top:50%; transform:translateY(-50%) }
+#panel.title:has(.portal) .tt h1 { padding-left:52px }
+.pz .vol { position:absolute; top:calc(50% - 28px); left:calc(var(--sl) + 36px) }
+.title .tt h1 { font-size:clamp(36px,12vh,66px); margin-bottom:12px }
+.title .tt .bt.main { min-height:96px; min-width:180px; font-size:29px; border-radius:52px }
+.title .tt small { display:block; margin-top:8px; padding-left:22px; font-size:16px; text-shadow:0 1px 3px #000 }
+#panel.atlas { background:#0a1e2ac9 }
+.atlas .ms { left:36px; right:36px; top:47%; bottom:auto; transform:translateY(-50%); justify-content:center; align-items:center; gap:6px }
+.atlas .mi { width:min(16vw,150px); padding:0; gap:6px }
+.atlas .mi strong { font-size:clamp(12px,2vw,16px); font-weight:500 }
+.atlas .mi .scene { width:100%; height:clamp(56px,19vh,90px); border-radius:12px; background:url('/tex/stops.webp') 50% calc(var(--cell) * 100% / 17) / 100% 1800%; border:2px solid #fffa }
+.atlas .mi.cur .scene { border:3px solid var(--gold) }
+.atlas .mi:disabled { filter:grayscale(.9) brightness(.66) }
+.extras,.choice { position:absolute; bottom:calc(20px + var(--sb)); left:50%; transform:translateX(-50%); display:flex; gap:16px }
+#panel.pz .hl { top:calc(var(--st) + 20px); left:calc(var(--sl) + 96px); gap:12px }
+#panel.pz .lo { left:calc(var(--sl) + 36px); bottom:calc(var(--sb) + 20px); gap:10px }
+#panel.pz .lo .bt:not(.bare) { font-size:15px; min-width:84px; padding:0 12px }
+#panel.pz .bt.main.bare { right:calc(var(--sr) + 28px); width:112px; height:112px; margin-top:-56px }
+.choice { bottom:50%; transform:translate(-50%,50%); align-items:center; gap:26px }
+.choice > svg { width:58px; height:58px; color:var(--gold) }
+.choice button:last-child { background:#287864 }
+@media(max-height:350px) {
+  #panel.ok .cd { padding:0; display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; align-items:center }
+  #panel.ok .cd h2 { font-size:22px }
+  #panel.ok .cd .bs { grid-column:1 / -1; justify-content:center }
+  #panel.ok .nf:empty { display:none }
+  #panel.ok .rw3 { margin:2px; gap:6px }
+  #panel.ok .rw3 .gl { flex-wrap:nowrap }
+  #panel.ok .nf { max-height:62px; overflow:auto }
+  #panel.ok .tom { position:static }
+}

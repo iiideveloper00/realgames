@@ -2,7 +2,7 @@
 import { SPECIES, SpeciesId } from './config'
 import { mulberry } from './rand'
 
-export type ZoneId = 'reef' | 'arch' | 'relic' | 'wreck' | 'trench' | 'vent' | 'ice' | 'stream' | 'fall' | 'stern' | 'bell'
+export type ZoneId = 'reef' | 'arch' | 'relic' | 'wreck' | 'trench' | 'vent' | 'ice' | 'stream' | 'fall' | 'stern' | 'bell' | 'floe'
 export interface Zone { zh: string; hull: number; /** 需要完成的任務（−1 表示不用） */ need: number; species: SpeciesId[]; rare: SpeciesId[]; /** 從船邊出發，或從吊籃出發 */ cage: boolean; start: [number, number, number, number]; area: [number, number, number, number]; m: number }
 export const ZONES: Record<ZoneId, Zone> = {
   reef: { zh: '珊瑚礁坡', hull: 0, need: -1, species: ['fusilier', 'angelfish', 'turtle', 'manta', 'moonjelly'], rare: ['mola', 'whaleshark'], cage: false, start: [4, 0, 14, .25], area: [-34, 34, -88, -14], m: 30 },
@@ -16,8 +16,12 @@ export const ZONES: Record<ZoneId, Zone> = {
   fall: { zh: '鯨落', hull: 1, need: 7, species: ['sixgill', 'hagfish', 'isopod', 'osedax'], rare: ['oarfish'], cage: true, start: [-74, -140, -212, .6], area: [-116, -68, -270, -222], m: 220 },
   stern: { zh: '福順號後艙', hull: 0, need: 8, species: ['octopus', 'angelfish', 'fusilier'], rare: ['mola', 'whaleshark'], cage: false, start: [97, 0, -58, -.3], area: [88, 128, -112, -70], m: 54 },
   bell: { zh: '銅鐘陸棚', hull: 2, need: 12, species: ['lanternfish','sixgill'], rare: ['oarfish'], cage: true, start: [-30,-132,-201,0], area: [-54,-12,-229,-193], m: 206 },
+  floe: {zh:'浮冰水道',hull:1,need:14,species:[],rare:[],cage:false,start:[900,-10,18,0],area:[876,934,-142,14],m:10},
 }
-export type GoalId = 'sensor' | 'scan' | 'film' | 'relic' | 'shard' | 'hull' | 'air' | 'fast'
+export function zonePic(zone:ZoneId){
+  return zone==='bell'?'wreck':zone==='floe'?'ice':zone
+}
+export type GoalId = 'melt' | 'trace' | 'breath' | 'sensor' | 'scan' | 'film' | 'relic' | 'shard' | 'hull' | 'air' | 'fast'
 export interface Goal { id: GoalId; n: number; sp?: SpeciesId; txt: string; pts: number }
 export interface Daily { key: string; zone: ZoneId; cur: 0 | 1 | 2; dir: number; vis: 0 | 1 | 2; time: 0 | 1 | 2; goals: Goal[]; rare: SpeciesId | null; mul: number; seed: number }
 export const CUR = ['無流', '弱流', '強流'], VIS = ['清澈', '普通', '混濁'], TIME = ['白天', '黃昏', '夜間']
@@ -31,6 +35,11 @@ export function daily(key: string, hull: number, fin: (m: number) => boolean): D
   // 每個海域先抽一個分數，取「能去的」裡面最高分：升級之後不會整天換題目，只有新海域分數更高時才換
   const r2 = mulberry(seed ^ 0x51ed), rank = (Object.keys(ZONES) as ZoneId[]).map((z, i) => [i < 7 ? r() : r2() /* 新篇章的海域用另一串亂數，原本排好的日子不會變 */, z] as const), ok = rank.filter(([, z]) => ZONES[z].hull <= hull && (ZONES[z].need < 0 || fin(ZONES[z].need))), zone = (ok.length ? ok : [[0, 'reef'] as const]).sort((a, b) => b[0] - a[0])[0][1], Z = ZONES[zone]
   const cur = [0, 1, 1, 2][Math.floor(r() * 4)] as 0 | 1 | 2, vis = [0, 0, 1, 2][Math.floor(r() * 4)] as 0 | 1 | 2, deep = Z.m > 150, tm = Math.floor(r() * 3) as 0 | 1 | 2, time = (deep ? 0 : tm) as 0 | 1 | 2, dir = r() * Math.PI * 2, goals: Goal[] = [], a = r(), b = r(), c = r(), d = r()
+  if(zone==='floe'){
+    const n=3+Number(key)%2
+    goals.push({id:'melt',n,txt:'呼吸孔 ×'+n,pts:60*n},{id:'trace',n:1,txt:'沿線融冰',pts:130},{id:'breath',n:9,txt:'每孔餘 9 秒',pts:90})
+    return {key,zone,cur,dir,vis,time,goals,rare:null,mul:1+[0,.1,.2][cur]+[0,.05,.15][vis]+[0,.1,.2][time],seed}
+  }
   const n = 3 + Math.floor(a * 3); if (zone === 'relic' && b < .7) goals.push({ id: 'relic', n: 1, txt: '撈一件文物', pts: 160 }); else if (zone === 'stern') goals.push({ id: 'shard', n: 3, txt: '瓷片 ×3', pts: 150 }); else goals.push({ id: 'sensor', n, txt: `感測器 ×${n}`, pts: 40 * n })
   const sp = Z.species[Math.floor(c * Z.species.length)], k = Math.min(Z.species.length, 2 + Math.floor(d * 2)); if (d < .55) goals.push({ id: 'film', n: 2, sp, txt: `${SPECIES[sp].zh} ★★`, pts: 130 }); else goals.push({ id: 'scan', n: k, txt: `記錄 ${k} 種`, pts: 50 * k })
   goals.push([{ id: 'hull', n: 85, txt: '船殼 85%', pts: 90 }, { id: 'air', n: 45, txt: '氧氣 45%', pts: 90 }, { id: 'fast', n: 300, txt: '5 分鐘內', pts: 90 }][Math.floor(r() * 3)] as Goal)

@@ -11,6 +11,7 @@ import { areaAt, seaSpot } from './places'
 import type { Victim } from './victim'
 const HQ = '基地', SW = '救生員', DOC = '醫官'
 export const wait = (g: Game, s: number) => { const t = g.time; return () => g.time - t > s }
+import { anchorage } from './wash'
 export type OpId = 'drift' | 'yacht' | 'trawler' | 'capsize' | 'search' | 'turbine' | 'rigfire' | 'shipfire' | 'medevac' | 'sick' | 'flood' | 'ledge' | 'relay'
 /** 一件出勤事件：par 是熟手大概要幾秒，zone 是同一處設施不連續出現 */
 export interface Op { id: OpId; name: string; par: number; tag: 'hoist' | 'fire' | 'med' | 'raft' | 'search'; dark?: boolean; run: (g: Game, r: () => number) => Step }
@@ -63,7 +64,7 @@ export const OPS: Record<Exclude<OpId, 'flood' | 'ledge' | 'relay'>, Op> = {
   rigfire: { id: 'rigfire', name: '平台滅火', par: 150, tag: 'fire', *run(g, r) {
     const R = g.zone('rig'); g.newSite('海神平台'); g.from = V(-520, 0, -120); const S = deal(r, FIRES, 3).map((p) => g.flame(R.toWorld(p), 4.6, true, 2)); g.flame(R.toWorld(RIG.flare), 3.4, false).k = 1; g.radio(HQ, '平台失火，三處！', '失火！'); yield* douse(g, S, () => R.pos, 260 * g.ease); g.radio('海神平台', '火滅了！謝謝你們。') } },
   shipfire: { id: 'shipfire', name: '貨輪失火', par: 200, tag: 'fire', *run(g, r) {
-    const at = sp(g, r, 420, 820), nm = areaAt(at); g.newSite(nm); g.total += 2; const s = makeCargo(g.scene); s.pos.copyFrom(at); s.heading = r() * 6.28; s.list = 0.03; g.addShip(s, 0, 9); const cy = s.deckY(0) + 3.8, L = [V(-2, cy, 10), V(3, cy, -4), V(-3, cy, -20)], S = L.map((p) => { const f = g.flame(s.toWorld(p), 5, true, 1.7); f.follow = () => s.toWorld(p); return f }), fy = s.deckY(41), J = deal(r, JOBS, 2), vs = [aboard(g, s, 'oilskin', J[0], V(1.2, fy + 0.15, 40.5), 'wave'), aboard(g, s, 'crew', J[1], V(-0.6, fy + 0.15, 41.8), 'cling')]
+    const at = sp(g, r, 420, 820); if (g.mission?.anchorage) { at.set(anchorage[0],0,anchorage[1]); g.from.copyFrom(at) } const nm = g.mission?.anchorage ? '東南錨地' : areaAt(at); g.newSite(nm); g.total += 2; const s = makeCargo(g.scene); s.pos.copyFrom(at); s.heading = r() * 6.28; s.list = 0.03; g.addShip(s, 0, 9); const cy = s.deckY(0) + 3.8, L = [V(-2, cy, 10), V(3, cy, -4), V(-3, cy, -20)], S = L.map((p) => { const f = g.flame(s.toWorld(p), 5, true, 1.7); f.follow = () => s.toWorld(p); return f }), fy = s.deckY(41), J = deal(r, JOBS, 2), vs = [aboard(g, s, 'oilskin', J[0], V(1.2, fy + 0.15, 40.5), 'wave'), aboard(g, s, 'crew', J[1], V(-0.6, fy + 0.15, 41.8), 'cling')]
     g.radio(HQ, '貨輪失火，船頭有兩個人。', '失火！'); yield* douse(g, S, () => s.pos, 220 * g.ease, false, 105); yield* pickup(g, vs, () => s.pos, 200 * g.ease, '濃煙嗆昏') } },
   medevac: { id: 'medevac', name: '平台後送', par: 160, tag: 'med', *run(g, r) {
     const R = g.zone('rig'), nm = pick(r, ['鑽井工', '平台廚師', '起重技師', '安全主管']); g.newSite('海神平台'); g.from = V(-520, 0, -120); g.total += 1; const P = g.pad(R.toWorld(RIG.pad), '海神平台', 10.5); g.radio(HQ, '平台有病人，送醫院。', '送醫院'); yield* boardPatient(g, P, nm); yield* hospital(g, nm) } },

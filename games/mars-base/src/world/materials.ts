@@ -62,7 +62,7 @@ if(mCut.w>.01){float q=length(vPositionW-vEyePosition.xyz),c=mCut.w*mix(.97,.62,
 const LAMPS = `
 if(mMask!=0)for(int i=0;i<${NL};i++){if(i>=mLN)break;if((mMask&(1<<i))==0)continue;vec3 L=mLP[i].xyz-vPositionW;float d2=dot(L,L),r=mLP[i].w;if(d2<r*r){L*=inversesqrt(max(d2,1e-9));
  float cn=mLC[i].w,angle=dot(-L,mLD[i].xyz);if(cn>-1.5 && angle<=cn)continue;
- float fall=1.-d2*d2/(r*r*r*r);float at=fall*fall/(1.+d2*.35);if(cn>-1.5)at*=smoothstep(cn,mix(cn,1.,.45),angle)*4.;at/=1.+dot(mLC[i].rgb,vec3(.3333))*at*.45;
+ float fall=1.-d2*d2/(r*r*r*r);float at=fall*fall/(1.+d2*.35);if(cn>-1.5)at*=smoothstep(cn,mix(cn,1.,.78),angle)*4.;at/=1.+dot(mLC[i].rgb,vec3(.3333))*at*.45;
  vec3 H=normalize(L+viewDirectionW);float sp=pow(max(dot(normalW,H),0.),mix(90.,6.,roughness))*(1.-roughness)*.9;
  mLit+=mLC[i].rgb*at*(surfaceAlbedo*max(dot(normalW,L),0.)+sp);}}
 `
@@ -189,20 +189,22 @@ vec2 wt(vec3 n){vec2 a=n.xz*n.xz+.0001;a*=a;a/=a.x+a.y;a=clamp((a-.04)/.92,0.,1.
  float slope0=1.-normalize(normalW).y;vec3 baseN=normalize(mix(normalW,gN,inn));float slope=1.-baseN.y;
  float bed=mix(smoothstep(.12,.34,slope0+.12*(macro-.5)),spl.r,inn),sand=spl.g*inn;tIce=spl.b*inn;
  float farK=smoothstep(9.,46.,dist);vec2 r1=mat2(.8,.6,-.6,.8)*p+vec2(mn(p/39.),mn(p/33.+9.))*15.;float fz=smoothstep(38.,130.,dist)*.8; // 扭一下座標，遠看才不會一格一格重複
+ // 近處的裂地和風紋共用同一片形變場，色圖與法線一起走，不多取樣。
+ vec2 nearUV=p+(r1-mat2(.8,.6,-.6,.8)*p)*.32+vec2(.85,-.54)*macro;
  float st=smoothstep(.16,.42,slope),fk=smoothstep(140.,620.,dist),g0=.5,kb=(bed-.5)*1.5,ks=(sand-.5)*1.4;
  // 這一點用不到的地質就不去查它的貼圖；遠處只看得到大尺度的那一層
  vec3 nr=vec3(.5),reg=vec3(0.),bd=vec3(0.),sd=vec3(0.);if(dist<150.)nr=texture2D(tRegN,p*.42).xyz;vec3 nb=nr,ns=nr;
  if(kb<.62||fk>.01){reg=texture2D(tReg,r1*.071).rgb;if(farK<.99)reg=mix(texture2D(tReg,p*.42).rgb,reg,.35+.65*farK);if(fz>.01)reg=mix(reg,texture2D(tReg,r1.yx*.0173+.3).rgb,fz);reg=lin(reg);}
  // 法線藍色通道最多為 1。混合權重上限仍是零時，略過整組貼圖。
- if((kb>-.62 && (fk>0. || kb+(1.-nr.z)*.55>-.16))||st>.01||fk>.01){bd=texture2D(tBed,r1*.047).rgb;if(farK<.99){bd=mix(texture2D(tBed,p*.21).rgb,bd,.25+.75*farK);}if(dist<150.)nb=texture2D(tBedN,p*.21).xyz;bd=lin(bd);}
- if(ks>-.50 && ks+(1.-nr.z)*.35>-.18){sd=texture2D(tSand,r1*.06).rgb;if(farK<.99)sd=mix(texture2D(tSand,p*.36).rgb,sd,.2+.8*farK);if(dist<150.)ns=texture2D(tSandN,p*.36).xyz;sd=lin(sd);}
+ if((kb>-.62 && (fk>0. || kb+(1.-nr.z)*.55>-.16))||st>.01||fk>.01){bd=texture2D(tBed,r1*.047).rgb;if(farK<.99){bd=mix(texture2D(tBed,nearUV*.21).rgb,bd,.25+.75*farK);}if(dist<150.)nb=texture2D(tBedN,nearUV*.21).xyz;bd=lin(bd);}
+ if(ks>-.50 && ks+(1.-nr.z)*.35>-.18){sd=texture2D(tSand,r1*.06).rgb;if(farK<.99)sd=mix(texture2D(tSand,nearUV*.36).rgb,sd,.2+.8*farK);if(dist<150.)ns=texture2D(tSandN,nearUV*.36).xyz;sd=lin(sd);}
  // 陡坡改用側向投影，岩壁不會被拉長
  if(st>.01){vec2 a=wt(baseN);vec2 ux=vec2(p.y,vPositionW.y)*.16,uz=vec2(p.x,vPositionW.y)*.16;vec3 w=lin(bi(tRock,ux,uz,a));
   float lay=.82+.3*(1.-.85*smoothstep(260.,700.,dist))*mix(mn(vec2(vPositionW.y*1.9+macro*3.,p.x*.02)),mn(vec2(vPositionW.y*.22+macro*3.,p.x*.004)),smoothstep(70.,240.,dist));w*=lay*vec3(1.55,1.22,1.02);bd=mix(bd,w,st);if(dist<300.)nb=mix(nb,bi(tRockN,ux,uz,a),st);}
  float hb=smoothstep(-.16,.16,kb+(nb.z-nr.z)*.55);float hs=smoothstep(-.18,.18,ks+(ns.z-nr.z)*.35)*(1.-hb*.9);
  hb=mix(hb,.42+.22*st,fk*.82);hs*=1.-fk*.35; // 遠處把地質斑塊融在一起，免得像迷彩
  vec3 col=mix(mix(reg,bd,hb),sd,hs);vec2 dn=mix(mix(nr.xy,nb.xy,hb),ns.xy,hs)*2.-1.;
- col*=.80+.42*macro;col=mix(col,col*vec3(1.16,.98,.86),smoothstep(.45,.75,mn(p/140.+7.)));
+ col*=.72+.58*macro;col=mix(col,col*vec3(1.16,.98,.86),smoothstep(.45,.75,mn(p/140.+7.)));
  // 遠山：用岩石貼圖放大當沖蝕溝和崩積，沿著坡面走，不再是一格一格的雜訊
  if(fk>.01){vec2 a=wt(baseN);vec2 w=vec2(macro*.22,mn(p/210.)*.16);vec2 ux=vec2(p.y*.0072,vPositionW.y*.0046)+w,uz=vec2(p.x*.0072,vPositionW.y*.0046)+w;
   vec3 n1=bi(tRockN,ux,uz,a),n2=bi(tRockN,ux*.31+.4,uz*.31+.4,a);vec2 e=(n1.xy*2.-1.)*.55+(n2.xy*2.-1.)*.95;

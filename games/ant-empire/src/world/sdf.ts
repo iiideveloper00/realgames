@@ -13,13 +13,16 @@ export function groundH(x: number, z: number) {
 }
 /** 背景執行緒用：原始高度一算好就先交出去（花盆的牧場葉還沒墊土；兩邊各自墊一次才會一樣高） */
 export const relief: { onBase: ((h: Float32Array) => void) | null } = { onBase: null }
+export let terrainRevision = 0
 export function bakeHeights(f: Float32Array | ((x: number, z: number) => number)) {
+  terrainRevision++
   if (typeof f !== 'function') { heights.set(f); return }
   for (let j = 0; j < NH; j++) for (let i = 0; i < NH; i++) heights[j * NH + i] = f(i * CELLH - HALF, j * CELLH - HALF)
   relief.onBase?.(heights.slice())
 }
 /** 改寫一小塊高度圖（蟻橋墊高、收橋還原） */
 export function patchHeights(x0: number, z0: number, x1: number, z1: number, f: (x: number, z: number, h: number) => number) {
+  terrainRevision++
   const c = (v: number) => clamp(Math.round((v + HALF) / CELLH), 0, NH - 1); for (let j = c(z0); j <= c(z1); j++) for (let i = c(x0); i <= c(x1); i++) heights[j * NH + i] = f(i * CELLH - HALF, j * CELLH - HALF, heights[j * NH + i])
 }
 export function groundN(x: number, z: number, out: THREE.Vector3, e = 2) {
@@ -37,12 +40,19 @@ export interface Prim {
 export const prims: Prim[] = []
 const GC = 16, GN = Math.ceil((HALF * 2) / GC)
 let grid: Prim[][] = Array.from({ length: GN * GN }, () => [])
-export function clearPrims() { prims.length = 0; grid = Array.from({ length: GN * GN }, () => []) }
+// 同一根樹枝可能跨九格。查障礙時每次只量一次，腳底則直接略過細葉。
+const solids: Prim[][] = [], nearby: Prim[][] = []
+export function clearPrims() { solids.length = nearby.length = prims.length = 0; grid = Array.from({ length: GN * GN }, () => []) }
 function insert(p: Prim) {
   prims.push(p); const M = 5
   const i0 = clamp(Math.floor((p.x0 - M + HALF) / GC), 0, GN - 1), i1 = clamp(Math.floor((p.x1 + M + HALF) / GC), 0, GN - 1)
   const j0 = clamp(Math.floor((p.z0 - M + HALF) / GC), 0, GN - 1), j1 = clamp(Math.floor((p.z1 + M + HALF) / GC), 0, GN - 1)
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) grid[j * GN + i].push(p)
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const cell = j * GN + i
+    grid[cell].push(p)
+    if (!p.thin) (solids[cell] ??= []).push(p)
+  }
+  if (!p.thin && nearby.length) nearby.length = 0
 }
 export function addSeg(a: THREE.Vector3, b: THREE.Vector3, side: THREE.Vector3 | null, w0: number, w1: number, r0: number, r1: number, group: number, thin: boolean) {
   const t = b.clone().sub(a), len = t.length(); t.divideScalar(len || 1)
@@ -76,9 +86,10 @@ export function wet(x: number, z: number) {
 }
 /** 蟻橋：把高度圖墊高成一條走道，回傳還原函式 */
 export function raiseBridge(ax: number, az: number, bx: number, bz: number, H = 2.3) {
+  terrainRevision++
   const old: [number, number][] = [], c = (v: number) => clamp(Math.round((v + HALF) / CELLH), 0, NH - 1), vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz, M = 10
   for (let j = c(Math.min(az, bz) - M); j <= c(Math.max(az, bz) + M); j++) for (let i = c(Math.min(ax, bx) - M); i <= c(Math.max(ax, bx) + M); i++) { const x = i * CELLH - HALF, z = j * CELLH - HALF, t = ((x - ax) * vx + (z - az) * vz) / L2, u = clamp(t, 0, 1), d = hyp(x - ax - vx * u, z - az - vz * u), k = (1 - clamp((d - 4.5) / 4, 0, 1)) * clamp(Math.min(t, 1 - t) * 9 + 0.4, 0, 1), n = j * NH + i; if (k > 0) { old.push([n, heights[n]]); heights[n] = Math.max(heights[n], H * k) } }
-  const seg = { ax, az, bx, bz }; water.bridges.push(seg); return () => { for (const [n, h] of old) heights[n] = h; water.bridges.splice(water.bridges.indexOf(seg), 1) }
+  const seg = { ax, az, bx, bz }; water.bridges.push(seg); return () => { terrainRevision++; for (const [n, h] of old) heights[n] = h; water.bridges.splice(water.bridges.indexOf(seg), 1) }
 }
 /** 要去對岸時先走到橋頭、再過橋；沒有橋就停在岸邊 */
 export function ford(x: number, z: number, tx: number, tz: number, out: { x: number; z: number }) {
@@ -120,7 +131,8 @@ export function sdf(x: number, y: number, z: number, mode: number) {
   const h = groundH(x, z); let d = y - h
   if (d < 12) { const gx = groundH(x + 1.5, z) - h, gz = groundH(x, z + 1.5) - h; d /= Math.sqrt(1 + (gx * gx + gz * gz) / 2.25) }
   const i = clamp(Math.floor((x + HALF) / GC), 0, GN - 1), j = clamp(Math.floor((z + HALF) / GC), 0, GN - 1)
-  const L = grid[j * GN + i]
+  const L = mode === SOLID ? solids[j * GN + i] : grid[j * GN + i]
+  if (!L) return d
   for (let n = 0; n < L.length; n++) {
     const p = L[n]
     if (p.thin && mode !== ALL && p.group !== mode) continue
@@ -170,6 +182,16 @@ export function march(o: THREE.Vector3, dir: THREE.Vector3, max: number, rad: nu
 /** 只看石頭、枯枝、落葉這類障礙（不含地面與細物），給大型食物碰撞用 */
 export function obst(x: number, y: number, z: number) {
   let d = 99; const i = clamp(Math.floor((x + HALF) / GC), 0, GN - 1), j = clamp(Math.floor((z + HALF) / GC), 0, GN - 1)
-  for (let b = Math.max(0, j - 1); b <= Math.min(GN - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(GN - 1, i + 1); a++) for (const p of grid[b * GN + a]) if (!p.thin) d = Math.min(d, primD(p, x, y, z))
+  const cell = j * GN + i
+  let list = nearby[cell]
+  if (!list) {
+    list = nearby[cell] = []
+    for (let b = Math.max(0, j - 1); b <= Math.min(GN - 1, j + 1); b++)
+      for (let a = Math.max(0, i - 1); a <= Math.min(GN - 1, i + 1); a++) {
+        const group = solids[b * GN + a]
+        if (group) for (const p of group) if (!list.includes(p)) list.push(p)
+      }
+  }
+  for (const p of list) d = Math.min(d, primD(p, x, y, z))
   return d
 }

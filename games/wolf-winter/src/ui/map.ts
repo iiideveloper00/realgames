@@ -26,7 +26,21 @@ function pin(g: CanvasRenderingContext2D, x: number, y: number, q: Pin, k = 1, t
   else { g.beginPath(); g.arc(0, 0, q.k === 'foe' ? 4 : 3.2, 0, 7); g.strokeStyle = '#0c1826'; g.lineWidth = 2.2; g.stroke(); g.fillStyle = q.k === 'foe' ? '#ff5f4a' : q.c || '#fff'; g.fill() } g.restore()
 }
 /** 右上角小地圖：自己永遠在中間、鏡頭看的方向永遠朝上；目標太遠就貼在邊上 */
+const previous: Pin[] = []
+let canvas: HTMLCanvasElement | undefined, angle = 0, radius = 0, spring = false, width = 0, lastX = 0, lastZ = 0
+export function invalidateMini() { canvas = undefined }
 export function mini(c: HTMLCanvasElement, f: Forest, x: number, z: number, yaw: number, pins: Pin[], R = 78) {
+  const thaw = UNI.uThaw.value.x > .5
+  let dirty = canvas !== c || lastX !== x || lastZ !== z || width !== c.width || angle !== yaw || radius !== R || spring !== thaw || previous.length !== pins.length
+  for (let i = 0; i < pins.length; i++) {
+    const p = pins[i], q = previous[i]
+    if (!q || p.x !== q.x || p.z !== q.z || p.k !== q.k || p.c !== q.c || p.yaw !== q.yaw) {
+      previous[i] = Object.assign(q || {}, p)
+      dirty = true
+    }
+  }
+  if (!dirty) return
+  canvas = c; lastX = x; lastZ = z; width = c.width; angle = yaw; radius = R; spring = thaw; previous.length = pins.length
   paint(f); const W = c.width, g = c.getContext('2d')!, k = W / 2 / R, t = yaw + Math.PI, cs = Math.cos(t), sn = Math.sin(t); g.setTransform(1, 0, 0, 1, 0, 0); g.save(); g.beginPath(); g.arc(W / 2, W / 2, W / 2, 0, 7); g.clip(); g.fillStyle = '#8fa3b5'; g.fillRect(0, 0, W, W)
   g.translate(W / 2, W / 2); g.rotate(t); g.scale(k, k); g.imageSmoothingQuality = 'medium'; g.drawImage(UNI.uThaw.value.x > .5 ? green() : base!, -HALF * .8 - x, -HALF * .8 - z, HALF * 1.6, HALF * 1.6); g.restore()
   for (const q of pins) { let u = (q.x - x) * k, v = (q.z - z) * k; const d = hyp(u, v), lim = W / 2 - 13; if (d > lim) { if (q.k !== 'goal' && q.k !== 'den') continue; u *= lim / d; v *= lim / d } pin(g, W / 2 + u * cs - v * sn, W / 2 + u * sn + v * cs, q, 1.55, t) }

@@ -48,7 +48,7 @@ export function furMaterial(c: Coat, a2c: boolean, furMax: number): FurMat {
   STR ||= strandTex(); const col = (s: string) => new THREE.Color(s)
   const u = {
     uStr: { value: STR }, uBase: { value: col(c.base) }, uDark: { value: col(c.dark) }, uLight: { value: col(c.light) }, uTan: { value: col(c.tan) }, uUnder: { value: col(c.under) }, uEye: { value: col(c.eye) },
-    uAmt: { value: new THREE.Vector4(c.darkAmt ?? 1, c.lightAmt ?? 1, c.strand ?? 1, 0) }, uFurLen: { value: furMax * (c.furScale ?? 1) }, uSnow: { value: 0 }, uMark: { value: 0 }, uFoe: { value: 0 }, uNear: { value: 1 },
+    uAmt: { value: new THREE.Vector4(c.darkAmt ?? 1, c.lightAmt ?? 1, c.strand ?? 1, 0) }, uFurLen: { value: furMax * (c.furScale ?? 1) }, uSnow: { value: 0 }, uPass: { value: 0 }, uMark: { value: 0 }, uFoe: { value: 0 }, uNear: { value: 1 },
   }
   const make = (a2c: boolean) => {
   const mat = new THREE.MeshLambertMaterial({ side: THREE.FrontSide })
@@ -56,16 +56,18 @@ export function furMaterial(c: Coat, a2c: boolean, furMax: number): FurMat {
   mat.blending = THREE.NoBlending; mat.blendSrc = THREE.SrcAlphaFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.OneFactor; mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor
   patch(mat, {
     key: 'fur' + (a2c ? 1 : 0), uniforms: u,
-    vertHead: `attribute float shell; attribute vec4 aPat, aFlow; uniform float uFurLen, uNear; varying vec3 vRP, vRN, vFl; varying vec4 vPat; varying float vSh, vG, vNr, vSolid;`,
+    vertHead: `attribute float shell; attribute vec4 aPat, aFlow; uniform float uFurLen, uNear, uPass; varying vec3 vRP, vRN, vFl; varying vec4 vPat; varying float vSh, vG, vNr, vSolid;`,
     vert: {
       begin_vertex: `vec3 transformed = position; { float eye = step(.93, aFlow.w); float L = aPat.w * uFurLen * (1. - eye); float h = abs(shell); vSolid = shell < .001 ? 1. : 0.;
         vec3 fl = aFlow.xyz; float comb = h * h * .85 + h * .30;
         float gust = sin(uTime * 5.3 + position.z * 7. + position.y * 5.) * .5 + sin(uTime * 8.7 + position.z * 13.) * .3;
         transformed += (normal * h * .62 + fl * comb * (1. + gust * .10 * min(1., length(uWind.xz) * .12))) * L;
         vRP = position; vRN = normal; vFl = fl; vPat = aPat; vSh = h; vG = aFlow.w; }`,
+      fog_vertex: `#C
+        vFog.a *= 1. - uPass * uFog.z * .62 * (1. - smoothstep(16., 36., length(mvPosition.xyz)));`,
       project_vertex: `#C\n vNr = uNear * (uFurLen > .02 ? smoothstep(.55, 1.4, length(mvPosition.xyz)) : 1.);`,
     },
-    fragHead: `uniform sampler2D uStr; uniform vec3 uBase, uDark, uLight, uTan, uUnder, uEye; uniform vec4 uAmt; uniform float uSnow, uMark, uFoe, uFurLen; varying vec3 vRP, vRN, vFl; varying vec4 vPat; varying float vSh, vG, vNr, vSolid; float gGloss, gEye, gFur;`,
+    fragHead: `uniform sampler2D uStr; uniform vec3 uBase, uDark, uLight, uTan, uUnder, uEye; uniform vec4 uAmt; uniform float uSnow, uPass, uMark, uFoe, uFurLen; varying vec3 vRP, vRN, vFl; varying vec4 vPat; varying float vSh, vG, vNr, vSolid; float gGloss, gEye, gFur;`,
     frag: {
       map_fragment: `
         if (vNr < .02) discard;
@@ -109,6 +111,11 @@ export function furMaterial(c: Coat, a2c: boolean, furMax: number): FurMat {
             amb += (dif * mix(1.1, .26, smoothstep(.10, .45, sky)) + .008) * (mix(uHor, vec3(1., .93, .84) * hm, .55) + mix(.20, .05, smoothstep(.08, .40, sky))) * ((.35 + .65 * fc) * uAmt.w * (1. - gEye) * (1. - uFog.z * .75));
             float ri = 1. - fc; lit += mix(uHor, uSunCol, .45) * (sky * ri * ri * ri * (.30 + .70 * clamp(vRN.y * .6 + .5, 0., 1.)) * fk * uAmt.w * smoothstep(.25, .95, vSh + .1) * .62 * (1. - uFog.z * .7));
             amb *= 1. - uFog.z * uAmt.w * .42; lit *= 1. - uFog.z * uAmt.w * .3; }   // 暴風雪裡反過來：背景亮、狼深，剪影才清楚
+          if (uPass > .0) {
+            float snowLight = uPass * uFog.z;
+            amb *= 1. - .22 * snowLight;
+            lit += uSnowCol * (.09 + .2 * max(wn.y, 0.)) * snowLight * rim * fk;
+          }
           if (fk > .01) { vec3 T = normalize((viewMatrix * vec4(vFl, 0.)).xyz); float th = dot(T, Hh); lit += sun * (pow(max(0., 1. - th * th), 21.) * .035 * max(nl + .3, 0.) * fk * vSh * shade); }
           if (gGloss > .4) { // 眼睛、鼻頭、蹄：濕亮的反光
             float e = gEye > .5 ? 900. : 60., f = .04 + .5 * pow(1. - fc, 5.); vec3 r = reflect(-Vd, normal), rw = (vec4(r, 0.) * viewMatrix).xyz; lit += sun * (pow(max(dot(normal, Hh), 0.), e) * (gEye > .5 ? 6. : .35) * shade * step(0., nl)); amb += mix(hazeCol(rw), uZen, clamp(rw.y * 1.6, 0., 1.)) * (f * uEnvI * smoothstep(-.3, .2, rw.y)); }

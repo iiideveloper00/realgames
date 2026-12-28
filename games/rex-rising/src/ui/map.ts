@@ -6,14 +6,14 @@ import { H, N, SIZE, HALF, LM, beach, ashy } from '../world/terrain'
 import { clamp, smooth } from '../core/g'
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T
 /** 大河和南原的名字直接寫在河面和平原上 */
-const LABEL: Partial<Record<Area, [number, number]>> = { river: [-104, 211], south: [92, 266] }
+const LABEL: Partial<Record<Area, [number, number]>> = { bay: [-34, 187], river: [-104, 211], south: [92, 266] }
 const PLACES: [string, number, number, Area?][] = [...(Object.keys(AREAS) as Area[]).map((a) => [a === 'nest' ? '暴龍巢' : AREAS[a].name, ...AREAS[a].c, a] as [string, number, number, Area]), ['鏡湖', LM.lake[0], LM.lake[1]], ['蕨叢', LM.fernDeep[0], LM.fernDeep[1]]]
 const DPR = () => Math.min(2, devicePixelRatio || 1)
 /** 小地圖（自己在中間、上方是前方）與大地圖（上方是北方、打開時暫停）。地形圖用現成的高度格子畫一次 */
 export class GameMap {
-  open = false; onOpen?: () => void; onClose?: () => void; private base = document.createElement('canvas'); private mini = document.createElement('canvas'); private t = 0; private trail: [number, number][] = []; private name = ''; private lab: HTMLElement; private btn: HTMLButtonElement; private big: HTMLElement
+  open = false; onClose?: () => void; private base = document.createElement('canvas'); private trail: [number, number][] = []; private big: HTMLElement
   constructor(private g: Game, private hunts: Hunts) {
-    const b = this.btn = document.createElement('button'); b.id = 'mini'; b.setAttribute('aria-label', '打開地圖'); this.lab = document.createElement('em'); b.append(this.mini, this.lab); $('#fade').before(b); b.addEventListener('pointerdown', (e) => e.stopPropagation()); b.addEventListener('click', () => this.onOpen?.())
+
     const m = this.big = document.createElement('div'); m.id = 'map'; m.innerHTML = `<canvas></canvas><button aria-label="關閉地圖">${ICON.close}</button>`; document.body.append(m); m.addEventListener('click', () => this.onClose?.()); m.addEventListener('pointermove', () => this.keep())
   }
   /** 地形底圖：水深、岸邊、灰原、山坡陰影 */
@@ -27,31 +27,13 @@ export class GameMap {
     }
     x.putImageData(im, 0, 0)
   }
-  where(x: number, z: number) { if (x < -104 && z < -78 && ashy(x, z) > 0.35) return AREAS.caldera.name; if (ashy(x, z) > 0.4) return AREAS.ash.name; if (z > 178) return z < 240 ? AREAS.river.name : AREAS.south.name; let b = PLACES[0], m = 1e9; for (const p of PLACES) { const d = Math.hypot(x - p[1], z - p[2]); if (d < m) { m = d; b = p } } return b[0] }
+  where(x: number, z: number) { if (x < -104 && z < -78 && ashy(x, z) > 0.35) return AREAS.caldera.name; if (ashy(x, z) > 0.4) return AREAS.ash.name; if (this.g.bay || z > 178 && z < 240 && x > -72 && x < -5) return AREAS.bay.name; if (z > 178) return z < 240 ? AREAS.river.name : AREAS.south.name; let b = PLACES[0], m = 1e9; for (const p of PLACES) { const d = Math.hypot(x - p[1], z - p[2]); if (d < m) { m = d; b = p } } return b[0] }
   private tri(c: CanvasRenderingContext2D, x: number, y: number, a: number, s: number, f: string) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.72, s * 0.8); c.lineTo(0, s * 0.38); c.lineTo(-s * 0.72, s * 0.8); c.closePath(); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.85)'; c.lineWidth = s * 0.22; c.stroke(); c.fill(); c.restore() }
   private dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, f: string) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.8)'; c.lineWidth = r * 0.5; c.stroke(); c.fill() }
   private kids() { return this.g.actors.filter((a) => !a.dead && this.hunts.on && this.hunts.kids.includes(a)) }
-  private uv: [number, number, number] = [0, 0, 0]
-  private project(x: number, z: number, k: number, co: number, si: number, S: number, D: number) {
-    const p = this.g.player, u = (x - p.x) * k, v = (z - p.z) * k
-    const f = Math.min(1, (S / 2 - 6 * D) / (Math.hypot(u, v) || 1))
-    this.uv[0] = S / 2 + (u * co - v * si) * f
-    this.uv[1] = S / 2 + (u * si + v * co) * f
-    this.uv[2] = f
-    return this.uv
-  }
-  private last = { x: NaN, z: 0, yaw: 0, angle: 0, scale: 0, size: 0, ox: 0, oz: 0 }
-  update(dt: number) {
+  update() {
     const p = this.g.player; if (!p || !this.g.playing) return; const l = this.trail[this.trail.length - 1], q = l ? Math.hypot(l[0] - p.x, l[1] - p.z) : 0; if (!l || q > 40) this.trail = [[p.x, p.z]]; else if (q > 3) { this.trail.push([p.x, p.z]); if (this.trail.length > 240) this.trail.shift() }
-    if (this.g.hud.mapHidden || (this.t -= dt) > 0) return; this.t = 0.1; const D = DPR(), S = Math.round(84 * D), m = this.mini; if (m.width !== S) m.width = m.height = S; const c = m.getContext('2d')!, R = this.g.stage === 'baby' ? 34 : this.g.stage === 'juv' ? 60 : 92, k = S / 2 / R, a = this.g.cy - Math.PI
-    const last = this.last, ox = this.g.objective?.x ?? Infinity, oz = this.g.objective?.z ?? Infinity
-    if (!this.hunts.on && p.x === last.x && p.z === last.z && p.yaw === last.yaw && a === last.angle && k === last.scale && S === last.size && ox === last.ox && oz === last.oz) return
-    last.x = this.hunts.on ? NaN : p.x; last.z = p.z; last.yaw = p.yaw; last.angle = a; last.scale = k; last.size = S; last.ox = ox; last.oz = oz
-    const co = Math.cos(a), si = Math.sin(a)
-    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#2b3526'; c.fillRect(0, 0, S, S); c.translate(S / 2, S / 2); c.rotate(a); c.scale(k, k); c.translate(-p.x, -p.z); c.drawImage(this.base, -HALF, -HALF, SIZE, SIZE); c.setTransform(1, 0, 0, 1, 0, 0)
-    const nn = this.project(LM.nest[0], LM.nest[1], k, co, si, S, D); if (nn[2] === 1) this.dot(c, nn[0], nn[1], 3 * D, '#c9a06a'); if (this.hunts.on) for (const b of this.hunts.kids) { if (b.dead || !this.g.actors.includes(b)) continue; const v = this.project(b.x, b.z, k, co, si, S, D); if (v[2] === 1) this.dot(c, v[0], v[1], 2.4 * D, '#f1e8d6') }
-    const o = this.g.objective; if (o) { const v = this.project(o.x, o.z, k, co, si, S, D); this.dot(c, v[0], v[1], 4 * D, '#ff7b32') } this.tri(c, S / 2, S / 2, a + Math.PI - p.yaw, 7.5 * D, '#f1e8d6')
-    const w = this.where(p.x, p.z); if (w !== this.name) { this.lab.textContent = this.name = w; this.lab.style.animation = 'none'; void this.lab.offsetWidth; this.lab.style.animation = '' }
+
   }
   private idle = 0
   /** 五秒沒碰就自己關掉，回到遊戲 */

@@ -71,7 +71,7 @@ export class Gigs {
     this.stuck = c.drive > .3 && Math.abs(T.v) < .2 ? this.stuck + dt : 0; if (this.stuck > 1.6) { this.stuck = 0; this.rev = 1.6; } if (c.drive < .12) return; if (Math.abs(e) < 1.9) c.steer = clamp(c.steer * .4 + e * 2, -1, 1); c.drive = Math.max(c.drive, .8) * (1 - Math.abs(c.steer) * .4); if (this.st === 1 && Math.hypot(T.x - r.stop[0], T.z - r.stop[1]) < 9) c.drive = Math.min(c.drive, .5);
   }
   /** 現在該往哪個點開：依序經過還沒過的路點 */
-  private path(x: number, z: number): V2[] { const r = this.here[this.i]; if (this.st === 0) return [r.load]; const L: V2[] = [...r.way, r.stop], dx = r.stop[0] - r.load[0], dz = r.stop[1] - r.load[1], d = Math.hypot(dx, dz), u = (q: V2) => ((q[0] - r.load[0]) * dx + (q[1] - r.load[1]) * dz) / d, me = u([x, z]) + 5; return L.filter((q, i) => i === L.length - 1 || u(q) > me); }
+  path(x: number, z: number): V2[] { const r = this.here[this.i]; if (this.st === 0) return [r.load]; const L: V2[] = [...r.way, r.stop], dx = r.stop[0] - r.load[0], dz = r.stop[1] - r.load[1], d = Math.hypot(dx, dz), u = (q: V2) => ((q[0] - r.load[0]) * dx + (q[1] - r.load[1]) * dz) / d, me = u([x, z]) + 5; return L.filter((q, i) => i === L.length - 1 || u(q) > me); }
   private aim(x: number, z: number): V2 { return this.path(x, z)[0]; }
   private rt = 0;
   /** 地上的箭頭、頭上的圖案、進度 */

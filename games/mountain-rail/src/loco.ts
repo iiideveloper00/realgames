@@ -216,11 +216,13 @@ export class Steam extends Vehicle {
     }
     const g = k.pack(CAR), bi = k.bones.get(U)!, n = bi.length, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { si[i * 4] = bi[i]; sw[i * 4] = 1 } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4))
     for (let i = 0; i < 14; i++) { const b = new THREE.Bone(); b.matrixAutoUpdate = false; this.bones.push(b) } const root = new THREE.Bone(); this.bones.forEach(b => root.add(b))
+    root.visible = false // 純骨架仍更新矩陣，主畫面與陰影不必逐根找可畫物件
     this.rods = new THREE.SkinnedMesh(g, std({ arch: CAR, cab: this.cab, dirt: 1, ud: this.mats.arch.userData.dirt })); /* 會動的骨架自己一份材質：和不動的共用，引擎每格都要重查著色器 */ this.rods.add(root); this.rods.bind(new THREE.Skeleton(this.bones, this.bones.map(() => new THREE.Matrix4())), new THREE.Matrix4()); this.rods.receiveShadow = true; this.rods.frustumCulled = false; this.g.add(this.rods); this.pose(0)
   }
   /** a＝動輪轉角（前進為正） */
+  private rodMatrix = new THREE.Matrix4()
   pose(a: number) {
-    const M = new THREE.Matrix4(), set = (i: number, x: number, y: number, z: number, y2: number, z2: number) => { const L = hy(y2 - y, z2 - z), c = (z2 - z) / L, s = (y2 - y) / L; M.set(1, 0, 0, x, 0, c, s, y, 0, -s, c, z, 0, 0, 0, 1); this.bones[i].matrix.copy(M) }
+    const M = this.rodMatrix, set = (i: number, x: number, y: number, z: number, y2: number, z2: number) => { const L = hy(y2 - y, z2 - z), c = (z2 - z) / L, s = (y2 - y) / L; M.set(1, 0, 0, x, 0, c, s, y, 0, -s, c, z, 0, 0, 0, 1); this.bones[i].matrix.copy(M) }
     for (const s of [0, 1]) {
       const X = s ? 1 : -1, ph = -a + (s ? 0 : Math.PI / 2), py = .42 + Math.cos(ph) * CR, pz = Math.sin(ph) * CR, b = s * 7
       set(b, X * .6, py, AX[1] + pz, py, AX[1] + pz + 1)

@@ -32,9 +32,16 @@ export const uvAt = (g: THREE.BufferGeometry, u: number, v: number) => { const a
 export const SWIM = (L: number, amp: number, axis: 'x' | 'y', wave = 5.2) => `{ float k=clamp(.42-position.z/${L.toFixed(3)},0.,1.); float a=${amp.toFixed(3)}*${L.toFixed(3)}*(k*k*.95+.03); transformed.${axis}+=a*sin(k*${wave.toFixed(2)}-PH); }`
 const GLOWN = `uniform float uDist;` // 受擾動的浮游生物發光（高潮戰用）
 const DISTURB = `totalEmissiveRadiance+=uDist*vec3(.05,.36,.70)*(.02+.75*pow(texture2D(uCaus,vSeaP.xy*.16+vSeaP.z*.11+uTime*.05).r,1.5))*(.30+1.7*pow(1.-abs(dot(normalize(vSeaN),normalize(vSeaP-cameraPosition))),2.));`
+// 同一組材質在進場時預熱，換目標只移動描邊中心。
+export const focus = { value: new THREE.Vector4(0,0,0,0) }
+const rim = `if(uFocus.w>0.){
+  vec3 d=vSeaP-uFocus.xyz;
+  float edge=1.-abs(dot(normalize(vSeaN),normalize(vSeaP-cameraPosition)));
+  totalEmissiveRadiance+=vec3(1.65,1.18,.36)*smoothstep(.32,.88,edge)*(1.-smoothstep(.6,1.,dot(d,d)/uFocus.w));
+}`
 export function skin(map: THREE.Texture, o: { swim: string; key: string; inst?: boolean; rough?: number; emis?: string; extra?: any; dist?: any; metal?: number; vc?: boolean }) {
   const ph = { value: 0 }, dist = o.dist ?? { value: 0 }
-  const m = sea(new THREE.MeshStandardMaterial({ map, roughness: o.rough ?? .55, metalness: o.metal ?? 0, side: THREE.DoubleSide, vertexColors: !!o.vc }), { key: o.key, uniforms: { uPh: ph, uDist: dist, ...(o.extra ?? {}) }, vertPars: (o.inst ? 'attribute float ph;\n#define PH ph\n' : 'uniform float uPh;\n#define PH uPh\n'), vert: o.swim, fragPars: GLOWN, emis: DISTURB + (o.emis ?? '') })
+  const m = sea(new THREE.MeshStandardMaterial({ map, roughness: o.rough ?? .55, metalness: o.metal ?? 0, side: THREE.DoubleSide, vertexColors: !!o.vc }), { key: o.key, uniforms: { uFocus: focus, uPh: ph, uDist: dist, ...(o.extra ?? {}) }, vertPars: (o.inst ? 'attribute float ph;\n#define PH ph\n' : 'uniform float uPh;\n#define PH uPh\n'), vert: o.swim, fragPars: GLOWN + "uniform vec4 uFocus;", emis: DISTURB + rim + (o.emis ?? '') })
   return { m, ph, dist }
 }
 export interface Target { id: SpeciesId; pos: V3; r: number; on: boolean; bonus?: boolean }
@@ -56,29 +63,47 @@ export class Swimmer {
     this.o.quaternion.setFromRotationMatrix(m1.lookAt(this.v, a3.set(0, 0, 0), UP)); this.o.quaternion.multiply(q1.setFromAxisAngle(a3.set(0, 0, 1), this.bank)); this.phase += dt * this.beat * (.35 + this.spd / this.base * .65); if (this.ph) this.ph.value = this.phase; return d
   }
 }
+// 同一群的相位差固定。把 sin(t+i) 展開，保留各魚原來的擺幅和頻率。
+function swimOffsets(n: number) {
+  const phases = new Float64Array(n*6)
+  for (let i=0; i<n; i++) {
+    phases.set([Math.sin(i), Math.cos(i), Math.sin(i*1.3), Math.cos(i*1.3), Math.cos(i*.9), -Math.sin(i*.9)], i*6)
+  }
+  return phases
+}
 export class School {
+  private phases: Float64Array
   mesh: THREE.InstancedMesh; p: Float32Array; v: Float32Array; off: Float32Array; ph: THREE.InstancedBufferAttribute; c = V(); t = Math.random() * 100; target: Target; scare = 0; shift = V(); /** 有設定就整群往這裡游（第一次潛航、熱泉途中） */ come: V3 | null = null
   /** 這片海域的岩石和冰底；魚碰到就讓開 */ static rock: ((p: V3) => number) | null = null; static roof: ((x: number, z: number) => number) | null = null; private q = V(); private qn = V(); /** 整群聚攏的程度 */ tight = 1; /** 個頭放大 */ big = 1; /** 有設定就轉過來看著這裡 */ look: V3 | null = null; private lk = 0
   move(to: V3) { const d = to.clone().sub(this.c); this.shift.add(d); this.c.copy(to); for (let i = 0; i < this.n; i++) { this.p[i * 3] += d.x; this.p[i * 3 + 1] += d.y; this.p[i * 3 + 2] += d.z } }
   /** 正在拍照的那一群：全部用細的模型 */ static photo: Target | null = null; private low: THREE.InstancedMesh | null = null; private lph!: THREE.InstancedBufferAttribute; private fph: Float32Array; private wait = 0
   constructor(id: SpeciesId, g: THREE.BufferGeometry, m: THREE.Material, public n: number, public path: (t: number, o: V3) => V3, public ext: V3, public speed: number, sz: number, public light: number, lo?: THREE.BufferGeometry) {
-    this.mesh = new THREE.InstancedMesh(g, m, n); this.mesh.frustumCulled = false; this.fph = new Float32Array(n); if (lo) { const L = (this.low = new THREE.InstancedMesh(lo, m, n)); L.frustumCulled = false; this.lph = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); lo.setAttribute('ph', this.lph); this.mesh.add(L) } this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.off = new Float32Array(n * 4); this.ph = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); g.setAttribute('ph', this.ph); path(this.t, this.c)
+    this.phases = swimOffsets(n); this.mesh = new THREE.InstancedMesh(g, m, n); this.mesh.frustumCulled = false; this.fph = new Float32Array(n); if (lo) { const L = (this.low = new THREE.InstancedMesh(lo, m, n)); L.frustumCulled = false; this.lph = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); lo.setAttribute('ph', this.lph); this.mesh.add(L) } this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.off = new Float32Array(n * 4); this.ph = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); g.setAttribute('ph', this.ph); path(this.t, this.c)
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, b = Math.acos(Math.random() * 2 - 1), r = Math.cbrt(Math.random()); this.off.set([Math.sin(b) * Math.cos(a) * r * ext.x, Math.cos(b) * r * ext.y, Math.sin(b) * Math.sin(a) * r * ext.z, sz * (.75 + Math.random() * .5)], i * 4); this.p.set([this.c.x + this.off[i * 4], this.c.y + this.off[i * 4 + 1], this.c.z + this.off[i * 4 + 2]], i * 3); this.v.set([0, 0, speed], i * 3); this.fph[i] = Math.random() * 6 }
     this.target = { id, pos: this.c, r: ext.x * .7, on: true }
   }
   /** 拍照要對準的那一條：離鏡頭近、旁邊又有同伴的魚；r 是照片要涵蓋的範圍 */
   pick(from: V3) { let bi = 0, bs = 1e9; const P = this.p, n = Math.min(this.n, 60); for (let i = 0; i < n; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; let m = 0; for (let j = 0; j < n; j++) if (j !== i && Math.hypot(P[j * 3] - x, P[j * 3 + 1] - y, P[j * 3 + 2] - z) < 1.8) m++; const s = Math.hypot(x - from.x, y - from.y, z - from.z) - Math.min(m, 6) * 2; if (s < bs) { bs = s; bi = i } } return { pos: V(P[bi * 3], P[bi * 3 + 1], P[bi * 3 + 2]), r: clamp(this.off[bi * 4 + 3] * 1.5, .35, 1.4) } }
   update(dt: number, x: Ctx) {
-    const near = this.c.distanceTo(x.cam); this.mesh.visible = near < 95; if (near > 48 && !this.come) { /* 遠的魚群隔格算 */ this.wait += dt; if (this.wait < .028) return; dt = this.wait } this.wait = 0; this.t += dt * (1 + this.scare * .6); if (this.come) { /* 帶路時不跟著原本的繞圈路線走 */ a2.copy(this.c); this.path(this.t, this.c); this.shift.subVectors(a2, this.c); this.c.copy(a2) } else { this.path(this.t, this.c); this.c.add(this.shift) } if (this.come) { a1.subVectors(this.come, this.c); const d = a1.length(); if (d > .05) { a1.multiplyScalar(Math.min(1, (d > 26 ? 15 : d > 9 ? 10 : 7) * dt / d)); this.shift.add(a1); this.c.add(a1) } const g = height(this.c.x, this.c.z) + 1.6; if (this.c.y < g) this.c.y = g } if (near > 130) return
+    const wasVisible = this.mesh.visible, near = this.c.distanceTo(x.cam); this.mesh.visible = near < 95; if (near > 48 && !this.come) { /* 遠的魚群隔格算 */ this.wait += dt; if (this.wait < .028 && (!this.mesh.visible || wasVisible)) return; dt = this.wait } this.wait = 0; this.t += dt * (1 + this.scare * .6); if (this.come) { /* 帶路時不跟著原本的繞圈路線走 */ a2.copy(this.c); this.path(this.t, this.c); this.shift.subVectors(a2, this.c); this.c.copy(a2) } else { this.path(this.t, this.c); this.c.add(this.shift) } if (this.come) { a1.subVectors(this.come, this.c); const d = a1.length(); if (d > .05) { a1.multiplyScalar(Math.min(1, (d > 26 ? 15 : d > 9 ? 10 : 7) * dt / d)); this.shift.add(a1); this.c.add(a1) } const g = height(this.c.x, this.c.z) + 1.6; if (this.c.y < g) this.c.y = g } if (near > 130) return
     const mA = this.mesh.instanceMatrix.array as Float32Array, mL = this.low?.instanceMatrix.array as Float32Array, hp = this.ph.array as Float32Array, lp = this.lph?.array as Float32Array, cX = x.cam.x, cY = x.cam.y, cZ = x.cam.z, fx = x.dir.x, fy = x.dir.y, fz = x.dir.z, pic = School.photo === this.target; let nh = 0, nl = 0; const P = this.p, W = this.v, ph = this.fph, s = x.sub, R = this.tight < 1 ? 3.2 : 5 + x.subV.length() * .7 + (x.lamp ? this.light : 0), T = this.tight; let sc = 0; this.lk = damp(this.lk, this.look ? .9 : 0, 3, dt)
-    for (let i = 0; i < this.n; i++) { const j = i * 3, k = i * 4, wob = x.t * .4 + i; let tx = this.c.x + this.off[k] * T + Math.sin(wob) * .9 - P[j], ty = this.c.y + this.off[k + 1] * T + Math.sin(wob * 1.3) * .4 - P[j + 1], tz = this.c.z + this.off[k + 2] * T + Math.cos(wob * .9) * .9 - P[j + 2]
-      let mx = this.come ? Math.max(13, this.speed * 2) : this.speed * 2; const dx = P[j] - s.x, dy = P[j + 1] - s.y, dz = P[j + 2] - s.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < R) { const f = (1 - d / R) * 16 / Math.max(d, .5); tx = tx * .3 + dx * f; ty = ty * .3 + dy * f * .7; tz = tz * .3 + dz * f; mx = this.speed * 5; sc++ }
-      const l = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1, sp = Math.min(mx, l * (this.come ? 2.4 : .9)), a = 1 - Math.exp(-dt * (d < R ? 5 : this.come ? 3.4 : 1.6)); W[j] += (tx / l * sp - W[j]) * a; W[j + 1] += (ty / l * sp * .8 - W[j + 1]) * a; W[j + 2] += (tz / l * sp - W[j + 2]) * a
-      P[j] += W[j] * dt; P[j + 1] += W[j + 1] * dt; P[j + 2] += W[j + 2] * dt; if (this.mesh.visible && (i & 3) === (Math.floor(x.t * 60) & 3)) { const h = height(P[j], P[j + 2]) + .5; if (P[j + 1] < h) P[j + 1] = h; if (School.roof) { const u = School.roof(P[j], P[j + 2]) - .5; if (P[j + 1] > u) P[j + 1] = u } if (School.rock) { const q = this.q.set(P[j], P[j + 1], P[j + 2]), e = School.rock(q); if (e < .5) { outward(School.rock, q, e, this.qn); const u = Math.min(1, .5 - e); P[j] += this.qn.x * u; P[j + 1] += this.qn.y * u; P[j + 2] += this.qn.z * u } } } if (P[j + 1] > -.8) P[j + 1] = -.8
+    const phase = this.phases, t = x.t*.4, cx = Math.cos(t)*.9, sx = Math.sin(t)*.9
+    const cy = Math.cos(t*1.3)*.4, sy = Math.sin(t*1.3)*.4, cz = Math.cos(t*.9)*.9, sz = Math.sin(t*.9)*.9
+    const flee = 1 - Math.exp(-dt*5), swim = 1 - Math.exp(-dt*(this.come ? 3.4 : 1.6))
+    const speed = this.come ? Math.max(13,this.speed*2) : this.speed*2, check = Math.floor(x.t*60)&3
+    for (let i = 0; i < this.n; i++) {
+      const j = i*3, k = i*4, b = i*6
+      let tx = this.c.x + this.off[k]*T + (phase[b]*cx + phase[b+1]*sx) - P[j]
+      let ty = this.c.y + this.off[k+1]*T + (phase[b+2]*cy + phase[b+3]*sy) - P[j+1]
+      let tz = this.c.z + this.off[k+2]*T + (phase[b+4]*cz + phase[b+5]*sz) - P[j+2]
+      let mx = speed; const dx = P[j] - s.x, dy = P[j + 1] - s.y, dz = P[j + 2] - s.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < R*R) { const d = Math.sqrt(d2), f = (1 - d / R) * 16 / Math.max(d, .5); tx = tx * .3 + dx * f; ty = ty * .3 + dy * f * .7; tz = tz * .3 + dz * f; mx = this.speed * 5; sc++ }
+      const l = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1, sp = Math.min(mx, l * (this.come ? 2.4 : .9)), a = d2 < R*R ? flee : swim; W[j] += (tx / l * sp - W[j]) * a; W[j + 1] += (ty / l * sp * .8 - W[j + 1]) * a; W[j + 2] += (tz / l * sp - W[j + 2]) * a
+      P[j] += W[j] * dt; P[j + 1] += W[j + 1] * dt; P[j + 2] += W[j + 2] * dt; if (this.mesh.visible && (i & 3) === check) { const h = height(P[j], P[j + 2]) + .5; if (P[j + 1] < h) P[j + 1] = h; if (School.roof) { const u = School.roof(P[j], P[j + 2]) - .5; if (P[j + 1] > u) P[j + 1] = u } if (School.rock) { const q = this.q.set(P[j], P[j + 1], P[j + 2]), e = School.rock(q); if (e < .5) { outward(School.rock, q, e, this.qn); const u = Math.min(1, .5 - e); P[j] += this.qn.x * u; P[j + 1] += this.qn.y * u; P[j + 2] += this.qn.z * u } } } if (P[j + 1] > -.8) P[j + 1] = -.8
       const v = Math.sqrt(W[j] * W[j] + W[j + 1] * W[j + 1] + W[j + 2] * W[j + 2]) || .001; ph[i] += dt * (3 + v * 5.5)
+      if (!this.mesh.visible) continue
       // 朝速度方向，z 為前；鏡頭後面的不送，十三公尺外用簡單的模型
       const qx = P[j] - cX, qy = P[j + 1] - cY, qz = P[j + 2] - cZ; if (!pic && qx * fx + qy * fy + qz * fz < -1) continue; const far = !pic && mL && qx * qx + qy * qy + qz * qz > 169, A = far ? mL : mA, idx = far ? nl++ : nh++; if (far) lp[idx] = ph[i]; else hp[idx] = ph[i]
-      let zx = W[j] / v, zy = clamp(W[j + 1] / v, -.6, .6), zz = W[j + 2] / v; if (this.lk > .01 && this.look) { const L = this.look, lx = L.x - P[j], ly = L.y - P[j + 1], lz = L.z - P[j + 2], ll = Math.hypot(lx, ly, lz) || 1, e = this.lk; zx += (lx / ll - zx) * e; zy += (ly / ll - zy) * e; zz += (lz / ll - zz) * e; const n = Math.hypot(zx, zy, zz) || 1; zx /= n; zy /= n; zz /= n } let xx = zz, xz = -zx; const xl = Math.hypot(xx, xz) || 1; xx /= xl; xz /= xl; const yx = zy * xz, yy = zz * xx - zx * xz, yz = -zy * xx, S = this.off[k + 3] * this.big, o = idx * 16
+      let zx = W[j] / v, zy = clamp(W[j + 1] / v, -.6, .6), zz = W[j + 2] / v; if (this.lk > .01 && this.look) { const L = this.look, lx = L.x - P[j], ly = L.y - P[j + 1], lz = L.z - P[j + 2], ll = Math.hypot(lx, ly, lz) || 1, e = this.lk; zx += (lx / ll - zx) * e; zy += (ly / ll - zy) * e; zz += (lz / ll - zz) * e; const n = Math.hypot(zx, zy, zz) || 1; zx /= n; zy /= n; zz /= n } let xx = zz, xz = -zx; const xl = Math.sqrt(xx*xx + xz*xz) || 1; xx /= xl; xz /= xl; const yx = zy * xz, yy = zz * xx - zx * xz, yz = -zy * xx, S = this.off[k + 3] * this.big, o = idx * 16
       A[o] = xx * S; A[o + 1] = 0; A[o + 2] = xz * S; A[o + 4] = yx * S; A[o + 5] = yy * S; A[o + 6] = yz * S; A[o + 8] = zx * S; A[o + 9] = zy * S; A[o + 10] = zz * S; A[o + 12] = P[j]; A[o + 13] = P[j + 1]; A[o + 14] = P[j + 2]; A[o + 15] = 1 }
     this.scare = damp(this.scare, sc / this.n > .15 ? 1 : 0, 2, dt); send(this.mesh, nh); some(this.ph, nh); if (this.low) { send(this.low, nl); some(this.lph, nl) }
   }
@@ -123,6 +148,7 @@ export class Squid {
 }
 
 export class Life {
+  reefStop:V3|null=null
   /** 只有深水才看得到的水母 */ deep: THREE.Object3D[] = []; group = new THREE.Group(); targets: Target[] = []; schools: School[] = []; manta!: Swimmer; mantaT!: Target; whale!: Swimmer; whaleT!: Target; whaleDist = { value: 0 }; squid: Squid; shark!: Swimmer; sharkT!: Target; sharkMood = 0; sharkCd = 0; /** 只繞圈，不衝撞 */ calm = false; /** 六鰓鯊繞著哪裡轉；鯨落那一關會搬過去 */ shark0 = V(WRECK.x, WRECK.floor + 9, WRECK.z); sharkAt = V(WRECK.x, WRECK.floor + 9, WRECK.z); private ups: ((dt: number, x: Ctx) => void)[] = []; atolla: { p: V3; g: number; t: Target; off: V3 }[] = []; anglers: { s: Swimmer; o: THREE.Group; t: Target; home: V3; lure: THREE.Mesh }[] = []; whaleAuto = true
   /** 第一次潛航：海龜主動游到這裡讓玩家認識掃描；null 就照平常巡游 */
   guide: V3 | null = null; turtle0!: Swimmer
@@ -178,7 +204,10 @@ export class Life {
     const head = xf(new THREE.SphereGeometry(1, 16, 12), [0, .045, .80], [0, 0, 0], [.115, .10, .16]); const beak = xf(new THREE.SphereGeometry(1, 10, 8), [0, .015, .92], [0, 0, 0], [.07, .06, .07]), neck = tube([V(0, .02, .5), V(0, .03, .66), V(0, .045, .78)], .14, .10, 5, 9); for (const g of [head, neck]) { const u2 = g.attributes.uv; for (let i = 0; i < u2.count; i++) u2.setXY(i, u2.getX(i) * 1.6, u2.getY(i) * .8) }
     const bg = merge([paint(belly, pale), pn(head), paint(uvAt(beak, .02, .02), new THREE.Color(.5, .42, .3)), pn(neck), ...mirror((s) => pn(flip([V(s * .3, -.02, .40), V(s * .62, 0, .46), V(s * .98, .02, .22), V(s * 1.22, .02, -.16)], .15, .035))), ...mirror((s) => pn(flip([V(s * .2, -.03, -.50), V(s * .34, -.03, -.68), V(s * .40, -.03, -.90)], .11, .025))), ...mirror((s) => paint(uvAt(xf(new THREE.SphereGeometry(.024, 8, 6), [s * .098, .075, .85]), .5, .5), 0x030303))])
     for (let i = 0; i < 2; i++) { const o = new THREE.Group(), A = new THREE.Mesh(sg, a.m), kb = i ? skin(t.turtleskin, { key: 'turt', swim: sw, rough: .6, vc: true }) : b; const B = new THREE.Mesh(bg, kb.m); A.castShadow = B.castShadow = true; o.add(A, B); o.scale.setScalar(1.05 - i * .2); o.position.set(-12 + i * 30, -12, -34 - i * 22); this.group.add(o); const s = new Swimmer(o, kb.ph, 1.1, .55, 2, .4), hx = o.position.x, hz = o.position.z, off = r() * 9; if (!i) this.turtle0 = s; this.targets.push({ id: 'turtle', pos: o.position, r: 1.1, on: true }); const w = V(); let breath = 20 + i * 30
-      this.ups.push((dt, x) => { breath -= dt; const e = x.t * .06 + off; w.set(hx + Math.cos(e) * 13, 0, hz + Math.sin(e * 1.3) * 13); w.y = breath < 0 ? -.8 : Math.max(height(w.x, w.z) + 3, -15 + Math.sin(e * 2) * 3); if (o.position.y > -1.8 && breath < -6) breath = 70; const d = o.position.distanceTo(x.sub); if (!i && this.guide) { const l = o.position.distanceTo(this.guide); w.copy(this.guide); if (l < 9) { const p = o.position, a = Math.atan2(p.z - w.z, p.x - w.x) + .9; w.x += Math.cos(a) * 2.6; w.z += Math.sin(a) * 2.6 } const tn = s.turn; s.turn = tn * 2; w.addScaledVector(x.subV, .6); s.go(dt, w, (l > 8 ? 4.4 : l > 3.5 ? 3 : 1) + x.subV.length(), 1.6); s.turn = tn } else s.go(dt, w, d < 4 ? 2.6 : 1.1, 1.6); o.visible = o.position.distanceTo(x.cam) < 90 }) }
+      this.ups.push((dt, x) => { breath -= dt; const e = x.t * .06 + off; w.set(hx + Math.cos(e) * 13, 0, hz + Math.sin(e * 1.3) * 13); w.y = breath < 0 ? -.8 : Math.max(height(w.x, w.z) + 3, -15 + Math.sin(e * 2) * 3); if (o.position.y > -1.8 && breath < -6) breath = 70; const d = o.position.distanceTo(x.sub); if (!i && this.reefStop) {
+        w.copy(this.reefStop);w.x+=3*Math.cos(e*3);w.z+=3*Math.sin(e*3)
+        s.go(dt,w,1.1,1.6)
+      } else if (!i && this.guide) { const l = o.position.distanceTo(this.guide); w.copy(this.guide); if (l < 9) { const p = o.position, a = Math.atan2(p.z - w.z, p.x - w.x) + .9; w.x += Math.cos(a) * 2.6; w.z += Math.sin(a) * 2.6 } const tn = s.turn; s.turn = tn * 2; w.addScaledVector(x.subV, .6); s.go(dt, w, (l > 8 ? 4.4 : l > 3.5 ? 3 : 1) + x.subV.length(), 1.6); s.turn = tn } else s.go(dt, w, d < 4 ? 2.6 : 1.1, 1.6); o.visible = o.position.distanceTo(x.cam) < 90 }) }
   }
   private jellies(r: () => number, q: number) {
     const bell = (h: number, flat: number) => { const pts: THREE.Vector2[] = []; for (let i = 0; i <= 9; i++) { const a = i / 9 * Math.PI * .52; pts.push(new THREE.Vector2(Math.sin(a), Math.pow(Math.cos(a), flat) * h || 0)) } for (let i = 1; i <= 4; i++) { const a = (1 - i / 4) * Math.PI * .5; pts.push(new THREE.Vector2(Math.sin(a) * .95, Math.pow(Math.max(0, Math.cos(a)), flat) * h * .62)) } return new THREE.LatheGeometry(pts.reverse(), 24) }

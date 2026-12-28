@@ -160,6 +160,7 @@ export class World {
   onAuto: (n: number) => void = () => { }
   cut() { this.snap = true }
   drag(dx: number, dy: number) { const k = 3.4 / VW; this.oy = clamp(this.oy - dx * k * 1.2, -2.6, 2.6); this.op = clamp(this.op + dy * k, -.35, .95); this.idle = 0 }
+  timberBack = 0
   /** 依視角算鏡頭；td＝行進方向（路徑座標） */
   view(dt: number, p: Path, s: number, facing: 1 | -1, td: 1 | -1, v: number, dragging: boolean, opening = 0) {
     const m = this.train.loco.m, c = this.cam, tn = bore(p, s, 34), P = Q(), T = Q(); this.idle += dt; if (!dragging && this.idle > 2.6) { this.oy = damp(this.oy, 0, 1.6, dt); this.op = damp(this.op, 0, 1.6, dt) }
@@ -171,10 +172,10 @@ export class World {
     } else {
       // 跟車：站在車旁稍高的地方；連續彎走內側，前方軌道才不會被自己的車擋住；換邊時抬高越過車頂
       // 追車起點：桿子與廟在左後方，先靠近駕駛室，出彎後再拉回正常跟車距離。
-      const st2 = stopAt(p, s, 60, 75), hood = f > 0 ? 1 : 0, e0 = tn ? Math.min(ss(tn.a - 34, tn.a - 4, s), 1 - ss(tn.b + 16, tn.b + 34, s)) : 0, e = e0 * (1 - hood), back = lerp(lerp(9.5 + clamp(v / 16) * 3.5, 10.5, e), 3.5, opening), th = p.at(p.th, s - td * back), /* 經過站房：抬高、往外讓，屋簷和站牌才不會擋住半個畫面 */ house = st2?.kind === 'main' ? ss(1.5, 6, v) * (1 - ss(16, 46, Math.abs(s - td * back - (st2.a + st2.b) / 2))) : 0
+      const st2 = stopAt(p, s, 60, 75), hood = f > 0 ? 1 : 0, e0 = tn ? Math.min(ss(tn.a - 34, tn.a - 4, s), 1 - ss(tn.b + 16, tn.b + 34, s)) : 0, e = e0 * (1 - hood), back = lerp(lerp(9.5 + this.timberBack + clamp(v / 16) * 3.5, 10.5, e), 3.5, opening), th = p.at(p.th, s - td * back), /* 經過站房：抬高、往外讓，屋簷和站牌才不會擋住半個畫面 */ house = st2?.kind === 'main' ? ss(1.5, 6, v) * (1 - ss(16, 46, Math.abs(s - td * back - (st2.a + st2.b) / 2))) : 0
       { let kk = 0; for (let a = -10; a <= 60; a += 10) kk += p.at(p.k, clamp(s + td * a, 0, p.len)) / 8; if (st2) this.latT = -st2.side * (2.4 + 2 * house); else if (Math.abs(kk) > .007) this.latT = Math.sign(kk) * 4; else if (Math.abs(this.latT) < 4) this.latT = Math.sign(this.latT) * 4 }
       this.lat = damp(this.lat, this.latT, 1.1, dt); const gg = this.gorge, lx = lerp(this.lat, -2.6, opening) * (1 - e) * (1 - .8 * gg), over = (1 - ss(1.3, 2.6, Math.abs(lx))) * (1 - e)
-      p.pos(s - td * back, O); P.set(O.x + Math.cos(th) * lx, O.y + lerp(5, 3.6, e) + over * 1.9 + house * 2.7 + gg * 2.2, O.z + Math.sin(th) * lx); if (e < .5) P.y = Math.max(P.y, this.hf.height(P.x, P.z) + 1.3); p.pos(clamp(s + td * (lerp(7, 14, e) + house * 6), 0, p.len), O); T.set(O.x, O.y + lerp(1, 2.2, e) + house * 1.6, O.z); cs = s - td * back
+      p.pos(s - td * back, O); P.set(O.x + Math.cos(th) * lx, O.y + lerp(5 + this.timberBack * .36, 3.6, e) + over * 1.9 + house * 2.7 + gg * 2.2, O.z + Math.sin(th) * lx); if (e < .5) P.y = Math.max(P.y, this.hf.height(P.x, P.z) + 1.3); p.pos(clamp(s + td * (lerp(7 - this.timberBack * .68, 14, e) + house * 6), 0, p.len), O); T.set(O.x, O.y + lerp(1, 2.2, e) + house * 1.6, O.z); cs = s - td * back
       const w = ss(.02, .3, Math.abs(this.oy) + Math.abs(this.op)); if (w > 0 && e < .5) { const L = Q().setFromMatrixPosition(m).add(Q(0, 1.5, 0)), D = Q().copy(P).sub(T); const yaw = Math.atan2(D.x, D.z) + this.oy, pit = .3 + this.op, R = 15; const U = Q(Math.sin(yaw) * Math.cos(pit) * R, Math.sin(pit) * R, Math.cos(yaw) * Math.cos(pit) * R).add(L); U.y = Math.max(U.y, this.hf.height(U.x, U.z) + 1.4); P.lerp(U, w); T.lerp(L, w) } k = lerp(7, 40, e0)
       // 隧道裡車頂離洞頂只有一公尺，跟在後面什麼都看不到：移到駕駛室上方往前看
       if (hood && e0 > 0) { P.lerp(Q(.9, 3.5, 1.4).applyMatrix4(m), e0); p.pos(clamp(s + td * 24, 0, p.len), O); T.lerp(Q(O.x, O.y + 1.2, O.z), e0); cs = s - td * back * (1 - e0) }

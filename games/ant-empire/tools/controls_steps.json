@@ -1,0 +1,131 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 340,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<300&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game,g=G.g;g.newGame();Object.assign(g.save,{assist:true,swap:false});G.ui.home();window.pad24=(type,x,y,e=document.body)=>e.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:y,pointerId:31,pointerType:'touch',bubbles:true}));window.tap24=(e=document.body,x=g.hud.x,y=g.hud.y)=>{pad24('pointerdown',x,y,e);pad24('pointerup',x,y,e)};window.act24=()=>{if(g.hud.b.bite.hidden)throw Error('大鈕沒出現');tap24(g.hud.b.bite,843,340);G.run(.2)};window.until24=f=>{for(let i=0;i<180&&!f();i++)G.run(.1);if(!f())throw Error('未到達 '+g.step)};return 'ok'})()"
+    ],
+    [
+      "wait",
+      700
+    ],
+    [
+      "shot",
+      "全新首頁"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;G.ui.tap('go');for(let i=0;g.mode!=='play'&&i<300;i++)await new Promise(r=>setTimeout(r,100));if(g.mode!=='play')throw Error('未進關');G.manual(true);G.run(.5)})()"
+    ],
+    [
+      "shot",
+      "種子開場"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;G.run(2.7);pad24('pointerdown',162,285);pad24('pointermove',162-49*g.coach.dx,285-49*g.coach.dy);G.run(3.2);if(g.coach.auto)throw Error('仍在按住');pad24('pointerup',162,350);until24(()=>g.coach.auto);G.run(.2)})()"
+    ],
+    [
+      "shot",
+      "走錯帶回"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;const {x,z}=g.player.b.c,a=g.coach.target;G.tp(x,z,x-a.x,z-a.z);G.run(.12);if(!H.off)throw Error('目標仍在畫面內')})()"
+    ],
+    [
+      "shot",
+      "畫面外箭頭"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;await G.play(0,0);G.run(3.1);pad24('pointerdown',152,270);pad24('pointermove',152+48*g.coach.dx,270+48*g.coach.dy);G.run(.5)})()"
+    ],
+    [
+      "shot",
+      "單指推桿"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;until24(()=>g.coach.ready);pad24('pointerup',152,220);G.run(.25)})()"
+    ],
+    [
+      "shot",
+      "種子咬起"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;act24();until24(()=>!!g.player.carry);G.run(1.1);tap24();G.run(.6)})()"
+    ],
+    [
+      "shot",
+      "標記回巢"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;until24(()=>g.coach.action==='home'&&g.coach.ready)})()"
+    ],
+    [
+      "shot",
+      "巢口放下"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;act24();until24(()=>g.step===3);G.run(1.2);tap24();until24(()=>g.player.climbing)})()"
+    ],
+    [
+      "shot",
+      "點蜜露爬莖"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;until24(()=>!!g.player.carry);G.run(1.2);tap24();until24(()=>g.coach.ready&&g.coach.action==='home');act24();G.manual(false)})()"
+    ],
+    [
+      "wait",
+      3800
+    ],
+    [
+      "shot",
+      "第一關結算"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;await G.play(2,2);G.manual(true);G.run(3.2)})()"
+    ],
+    [
+      "shot",
+      "牧場召集"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;act24();G.run(.5);tap24();until24(()=>g.coach.action==='beat'&&g.coach.ready)})()"
+    ],
+    [
+      "shot",
+      "踩翻瓢蟲"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;await G.living(2,false);G.run(3.1)})()"
+    ],
+    [
+      "shot",
+      "蟻筏亮圈"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g,H=g.hud;const v=g.living;tap24(v.pad,...v.screen());G.run(1.1);G.manual(false)})()"
+    ],
+    [
+      "shot",
+      "單點平衡"
+    ]
+  ]
+}

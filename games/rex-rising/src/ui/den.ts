@@ -4,7 +4,7 @@ import { G, clamp, lerp, smooth } from '../core/g'
 import { ground, LM } from '../world/terrain'
 import { relic, type Relic } from '../world/relics'
 import type { Game } from '../game/game'
-import type { Missions } from '../game/missions'
+import { CP_NAMES, type Missions } from '../game/missions'
 import { ICON } from './hud'
 import { Hunts, AREAS, GOALS, SOUTH, CH, chIcon, chText, today, free, dayKey, type Area, type Spec } from '../game/hunt'
 import { save, putSave, sameDaily, formOf, southOpen, nextTrek, FORMS, LEAVE } from '../game/save'
@@ -31,6 +31,7 @@ const TRO: { k: Relic; at: [number, number, number][]; s: number; r?: [number, n
   { k: 'ribs', at: [[-5.6, -2.2, 1.1], [-8.6, -1.5, 1.9], [-3.6, -4.2, 1.5]], s: 1.0, y: -0.03 },
   { k: 'horn', at: [[-4.75, -0.65, 0.2], [-5.45, -0.35, 0.5], [-4.1, -1.15, -0.1], [-6.15, -0.75, 0.8]], s: 0.8, y: -0.05, o: 0.95 },
   { k: 'club', at: [[-7.3, -0.4, 2.2], [-6.7, 0.7, 0.9], [-8.4, 0.5, 1.6]], s: 0.8, y: 0.05 },
+  { k: 'fish', at: [[-4.5, 2.45, 1.45]], s: 1.12, y: 0.2, r: [0, 1.5] },
   { k: 'shell', at: [[-5.1, 0.55, 0.3], [-5.8, 0.75, -0.4], [-4.7, 1.05, 0.7]], s: 0.75, r: [-0.2, 0.2], y: 0.38 },
   { k: 'tooth', at: [[-3.1, -0.1, 0.1], [-2.7, -0.55, 0.4], [-3.45, 0.2, -0.3], [-4.25, 0.15, 0.7]], s: 1.35, y: -0.08, o: 0.43 },
   { k: 'feather', at: [[-2.95, -1.35, 0.2], [-2.3, -2.3, 0.5], [-3.5, -1.95, -0.2]], s: 0.95, r: [-0.12, 0], y: 0 },
@@ -41,9 +42,21 @@ const TRO: { k: Relic; at: [number, number, number][]; s: number; r?: [number, n
 ]
 /** 今天要獵的是誰：剪影檔名（遊戲模型側面拍的） */
 const PREY: Record<string, string> = { ambush: 'edmonto', stalk: 'edmonto', duel: 'rex', trike: 'trike', anky: 'anky', fish: 'fish', guard: 'raptor', ferry: 'croc', pincer: 'trike' }
+/** 最近七個有完成的日子，同日只放最高爪數。舊檔缺題目時以足跡代替。 */
+function tracks() {
+  const h = save.h, days = Object.keys(h.log).filter(d => h.log[d] > 0).sort().slice(-7)
+  return '<div class="tracks">' + Array.from({ length: 7 }, (_, i) => {
+    const day = days[i]
+    if (!day) return '<i></i>'
+    const target = h.topics?.[day], name = target?.day === day && PREY[target.goal]
+    const pose = name ? '<b class="prey" style="--p:url(' + new URL('ui/s_' + name + '.webp', document.baseURI).href + ')"></b>' : ICON.foot
+    return '<i class="earned">' + pose + '<small>' + '•'.repeat(clamp(h.log[day], 1, 3)) + '</small></i>'
+  }).join('') + '</div>'
+}
 /** 家族有沒有新變化：換一代或長到下一個階段 */
 const famKey = () => save.h.fam.gen * 10 + formOf(save.h.fam.age).i
 export class Den {
+  private expanded = false
   view: 'home' | 'hunt' | 'fam' | 'dex' = 'home'; hunts: Hunts; private spec!: Spec; private di = 0; private tro = new THREE.Group(); private tags: HTMLElement[] = []; private el: HTMLElement; private show: { dispose: () => void } | null = null; onStory?: (cp: number) => void; onHunt?: (s: Spec | null) => void; /** 還在載入：記下來，載好再做 */ wait?: (f: () => void) => boolean; private vt = 0
   constructor(public g: Game, public m: Missions) { this.hunts = new Hunts(m); this.el = document.createElement('div'); this.el.id = 'den'; $('#title').append(this.el); this.el.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-d]'); if (b) this.act(b.dataset.d!) }); g.scene.add(this.tro); let sx = 0; const T = $('#title'); T.addEventListener('pointerdown', (e) => { sx = e.clientX }); T.addEventListener('pointerup', (e) => { if (this.view === 'dex' && Math.abs(e.clientX - sx) > 50) this.act(e.clientX < sx ? 'dn' : 'dp') }) }
   get open() { return save.done || save.cp >= 5 }
@@ -60,14 +73,20 @@ export class Den {
   private hour() { const h = new Date().getHours(); return h >= 5 && h < 9 ? 'dawn' : h >= 9 && h < 16 ? 'day' : h >= 16 && h < 19 ? 'dusk' : 'night' }
   private sky(k: string) { const g = this.g; if (g.sky.name !== k) g.sky.set(k); g.fx.mood(k); g.weather.set(k === 'rain' || k === 'storm' ? k : k === 'gale' ? 'storm' : 'clear', true) }
   /** 回到家 */
-  home() { /* 圖鑑還在換頁的黑幕裡就離開：把黑幕收起來 */ if (this.view === 'dex') { this.show?.dispose(); this.show = null; this.g.hud.fade(0, 0.4) } this.hunts.stop(); this.trophies(); this.m.title(true, this.open); if (this.open) { this.sky(this.hour()); this.g.audio.loop('music', this.hour() === 'night' ? 'm_night' : 'm_family', 0.5) } else { this.g.weather.set('clear', true); this.g.audio.loop('music', 'm_dawn', 0.5) } this.g.audio.loop('amb', this.open && this.hour() === 'night' ? 'amb_night' : 'amb_forest', 0.5); this.view = 'home'; this.draw() }
+  home() { this.expanded = false; /* 圖鑑還在換頁的黑幕裡就離開：把黑幕收起來 */ if (this.view === 'dex') { this.show?.dispose(); this.show = null; this.g.hud.fade(0, 0.4) } this.hunts.stop(); this.trophies(); this.m.title(true, this.open); if (this.open) { this.sky(this.hour()); this.g.audio.loop('music', this.hour() === 'night' ? 'm_night' : 'm_family', 0.5) } else { this.g.weather.set('clear', true); this.g.audio.loop('music', 'm_dawn', 0.5) } this.g.audio.loop('amb', this.open && this.hour() === 'night' ? 'amb_night' : 'amb_forest', 0.5); this.view = 'home'; this.draw() }
   private claws(n: number, k = 3) { let s = ''; for (let i = 0; i < k; i++) s += `<i class="${i < n ? 'on' : ''}"></i>`; return `<span class="mc">${s}</span>` }
   draw() {
     const e = this.el, sl = e.querySelector('.rg')?.scrollLeft ?? 0, H = save.h, F = H.fam, f = formOf(F.age); document.body.classList.toggle('open', this.open); document.body.dataset.den = this.view; document.body.classList.remove('nl'); if (!this.open) { e.innerHTML = ''; return } const back = '<button class="bk" data-d="home" aria-label="回巢"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M25 8 13 20l12 12"/></svg></button>'
     const ib = (d: string, k: string, t: string, x = '') => `<button class="ib" data-d="${d}" aria-label="${t}">${ICON[k] ?? `<img src="ui/${k}.webp" alt="">`}${x}</button>`, nu = (on: boolean) => on ? '<i class="new"></i>' : '', play = '<svg class="pl" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>', /* 家族、圖鑑、故事互相切換 */ sw = (v: string) => `<div class="sw">${v === 'fam' ? ib('dex', 'dex', '圖鑑') : ib('fam', 'fam', '家族')}${ib('story', 'tale', '故事', play)}</div>`
-    if (this.view === 'home') { const c = H.log[dayKey()] ?? 0, u = H.cur?.s as Spec | undefined, ok = u && AREAS[u.area] && GOALS[u.goal], f0 = FORMS[f.i].at, ring = clamp((F.age - f0) / (F.age - f0 + f.next)), /* 圓圖只放一個：有新變化的優先，其他的從裡面切過去 */ /* 走完舊故事的人：一回家就看到新的地方在亮 */ go = nextTrek() !== null, /* 故事走到一半：永遠看得到「繼續」 */ mid = !save.done && save.cp > 0, feat = go ? 'trek' : mid ? 'story' : famKey() !== H.sf ? 'fam' : H.seen.length > H.sd ? 'dex' : !save.done ? 'story' : 'fam', /* 新東西一次只亮一處，今天的獵物優先 */ hot = go ? 'trek' : mid ? 'story' : !ok && !(dayKey() in H.log) ? 'hunt' : famKey() !== H.sf ? 'fam' : H.seen.length > H.sd ? 'dex' : !save.done ? 'story' : ''; const fam = () => ib('fam', 'fam', '家族', nu(hot === 'fam') + `<svg class="rn" viewBox="0 0 100 100"><circle cx="50" cy="50" r="47" pathLength="100" style="stroke-dashoffset:${100 - ring * 100}"/></svg>`); e.innerHTML = `<div class="hm">${ok ? '<button class="big" data-d="resume"><b>繼續</b></button>' : ''}<button class="${ok ? 'alt' : 'big'}" data-d="hunt" aria-label="狩獵"><i class="prey" style="--p:url(${new URL(`ui/s_${PREY[today().goal]}.webp`, document.baseURI).href})"></i>${this.claws(c)}${nu(hot === 'hunt')}</button>${feat === 'trek' ? ib('trek', 'trek', nextTrek() === 17 ? '王者之爭' : nextTrek() === 16 ? '爭食' : save.reunion ? '回聲' : save.far ? '歸隊' : '大遷徙', nu(true) + play + ((nextTrek() ?? 0) >= 16 ? '<b class="crownName">' + (nextTrek() === 16 ? '爭食' : '王者之爭') + '</b>' : '')) : feat === 'fam' ? fam() : feat === 'dex' ? ib('dex', 'dex', '圖鑑', nu(hot === 'dex')) : ib('story', 'tale', '故事', nu(hot === 'story') + play)}${go || mid ? fam() : ''}</div>` }
+    if (this.view === 'home') {
+      const action = this.first ?? 'today', daily = today()
+      const next = action === 'resume' ? GOALS[H.cur!.s.goal as keyof typeof GOALS].name :
+        action === 'today' ? GOALS[daily.goal].name : CP_NAMES[nextTrek() ?? save.cp]
+      const options = this.expanded ? '<div class="choices">' + ib('hunt','claw','狩獵') + ib('chapters','story','選關') + ib('fam','fam','家族') + ib('dex','book','圖鑑') + '</div>' : ''
+      e.innerHTML = options + '<div class="hm"><button class="big" data-d="'+action+'">玩'+nu(action==='trek')+'</button><span>'+next+'</span>'+ib('more',this.expanded?'close':'book','更多')+'</div>'
+    }
     else if (this.view === 'hunt') { const s = this.spec, td = H.log[dayKey()] ?? 0; e.innerHTML = `${back}<div class="rg"><button data-d="r:today" class="${s.free ? '' : 'on'}">今日${this.claws(td)}</button>${(Object.keys(AREAS) as Area[]).filter((a) => southOpen() || !SOUTH.includes(a)).map((a) => `<button data-d="r:${a}" class="${s.free && s.area === a ? 'on' : ''}">${AREAS[a].name}${this.claws(H.terr[a] ?? 0)}</button>`).join('')}</div><div class="in"><h3>${GOALS[s.goal].name}</h3><ul>${s.chal.map((c) => `<li>${chIcon(c)}<span aria-label="${CH[c]}">${chText(s, c)}</span></li>`).join('')}</ul></div><div class="gos">${s.free ? ib('roll', 'again', '換一個目標') : ''}<button class="big" data-d="go"><b>${this.half(s) ? '繼續' : '出發'}</b></button></div>`; /* 重畫後地區列停在原來的位置，選到的那顆一定看得到 */ const R = e.querySelector('.rg')!; R.scrollLeft = sl; R.querySelector('button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
-    else if (this.view === 'fam') { e.innerHTML = `${back}${sw('fam')}<div class="fm"><div class="gd">${Array.from({ length: LEAVE }, (_, i) => `<i class="${i < F.age ? 'on' : ''} ${FORMS.some((x) => x.at === i + 1) || i === LEAVE - 1 ? 'st' : ''}"></i>`).join('')}</div></div>${F.names.map((n) => `<span class="tag">${n}</span>`).join('')}`; this.tags = [...e.querySelectorAll<HTMLElement>('.tag')] }
+    else if (this.view === 'fam') { e.innerHTML = `${back}${sw('fam')}<div class="fm">${tracks()}<div class="gd">${Array.from({ length: LEAVE }, (_, i) => `<i class="${i < F.age ? 'on' : ''} ${FORMS.some((x) => x.at === i + 1) || i === LEAVE - 1 ? 'st' : ''}"></i>`).join('')}</div></div>${F.names.map((n) => `<span class="tag">${n}</span>`).join('')}`; this.tags = [...e.querySelectorAll<HTMLElement>('.tag')] }
     else { const d = DEX[this.di], see = H.seen.includes(d.id); e.innerHTML = `${back}${sw('dex')}<button class="ar l" data-d="dp" aria-label="上一種"></button><button class="ar r" data-d="dn" aria-label="下一種"></button><div class="dx"><h2>${see ? d.name : '？'}</h2>${see ? `${scale(d.len)}<p>${d.fact}</p>` : `<p>${d.at}</p>`}</div><div class="pg">${DEX.map((_, i) => `<i class="${i === this.di ? 'on' : ''}"></i>`).join('')}</div>` }
   }
   private half(s: Spec) { const c = save.h.cur?.s; return sameDaily(c, s) }
@@ -76,6 +95,9 @@ export class Den {
   act(d: string): void {
     const expected = save.h.cur?.runId
     if (this.wait?.(() => d === 'resume' && expected !== save.h.cur?.runId ? this.home() : this.act(d))) { this.el.querySelectorAll('.hit').forEach((b) => b.classList.remove('hit')); this.el.querySelector(`[data-d="${d}"]`)?.classList.add('hit'); return } const g = this.g; g.audio.unlock(); g.audio.play('tap', { vol: 0.6 })
+    if (d === 'more') { this.expanded = !this.expanded; return this.draw() }
+    if (d === 'chapters') return this.onStory?.(-1)
+    if (d === 'today') return this.onHunt?.(today())
     if (d === 'home') return this.home(); if (d === 'story') return this.onStory?.(save.done ? -1 : save.cp); if (d === 'trek') return this.onStory?.(nextTrek() ?? -1)
     if (d === 'hunt') { this.view = 'hunt'; return this.pick(today()) } if (d.startsWith('r:')) return this.pick(d === 'r:today' ? today() : free(d.slice(2) as Area)); if (d === 'roll') { const o = this.spec; let s = free(o.area); for (let i = 0; i < 9 && s.goal === o.goal && s.sky === o.sky; i++) s = free(o.area); return this.pick(s) }
     if (d === 'resume') { document.body.dataset.den = 'off'; return this.onHunt?.(null) }

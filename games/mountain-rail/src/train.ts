@@ -4,6 +4,7 @@ import { Path } from './route.ts'
 import { LogCar, MailCar, WorkCar, MarketCar } from './cars.ts'
 import { Vehicle, Wheels, Steam, Tender, Coach, Boxcar, Diesel, Plow } from './loco.ts'
 const P = { x: 0, y: 0, z: 0 }, a = new THREE.Vector3(), b = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), R = new THREE.Matrix4(), AX = [-1.35, -.25, .85]
+const wheelBasis = new THREE.Matrix4(), driverBasis = new THREE.Matrix4()
 export type CarKind = 'steam' | 'tender' | 'coach' | 'coach2' | 'view' | 'med' | 'wood' | 'diesel' | 'mail' | 'work' | 'log1' | 'log2' | 'log3' | 'plow' | 'market'
 const cache = new Map<string, Vehicle>()
 export function car(kind: CarKind): Vehicle {
@@ -35,15 +36,24 @@ export class Train {
       if (same) return
       this.restPath = p; this.restFacing = facing; this.restDist = this.dist; this.restDrv = this.drv
     } else this.restPath = null
-    let nb = 0, ns = 0
+    let nb = 0, ns = 0, radius = -1
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i], sa = s[i] + facing * c.bf, sb = s[i] - facing * c.bb; p.pos(sa, P); a.set(P.x, P.y, P.z); p.pos(sb, P); b.set(P.x, P.y, P.z); if (off) { const ta = p.at(p.th, sa), tb = p.at(p.th, sb), oa = off(sa), ob = off(sb); a.x += Math.cos(ta) * oa; a.z += Math.sin(ta) * oa; b.x += Math.cos(tb) * ob; b.z += Math.sin(tb) * ob } Z.copy(b).sub(a).normalize(); X.crossVectors(UP, Z).normalize(); Y.crossVectors(Z, X); a.lerp(b, c.bf / (c.bf + c.bb))
       M.makeBasis(X, Y, Z); M.setPosition(a); const r = roll[i] ?? 0, w = shake * (Math.sin(t * 9 + i * 2.1) * .5 + Math.sin(t * 5.3 + i) * .5)
       if (Math.abs(r) > .02) { const e = Math.sign(r) * -.4; M.multiply(R.makeTranslation(e, 0, 0)).multiply(R.makeRotationZ(r)).multiply(R.makeTranslation(-e, 0, 0)) } else M.multiply(R.makeRotationZ(r))
       c.m.copy(M); c.g.matrix.copy(M); if (w) { c.g.matrix.multiply(R.makeRotationZ(w * .006)).multiply(R.makeTranslation(0, w * .006, 0)) } c.g.matrixWorldNeedsUpdate = true
-      for (const q of c.wheels) { R.makeRotationX(-this.dist / q.r); R.scale(X.setScalar(q.r / .3).setX(1)); R.setPosition(0, q.r, q.z); this.wh.small.setMatrixAt(ns++, R.premultiply(M)) }
-      if (c instanceof Steam) { for (const z of AX) { R.makeRotationX(-this.drv); R.setPosition(0, .42, z); this.wh.big.setMatrixAt(nb++, R.premultiply(M)) } c.pose(this.drv) }
+      for (const q of c.wheels) {
+        if (radius !== q.r) { radius = q.r; wheelBasis.makeRotationX(-this.dist / radius).scale(X.setScalar(radius / .3).setX(1)) }
+        R.copy(wheelBasis).setPosition(0, radius, q.z); this.wh.small.setMatrixAt(ns++, R.premultiply(M))
+      }
+      if (c instanceof Steam) { driverBasis.makeRotationX(-this.drv); for (const z of AX) { R.copy(driverBasis).setPosition(0, .42, z); this.wh.big.setMatrixAt(nb++, R.premultiply(M)) } c.pose(this.drv) }
     }
-    this.wh.big.count = nb; this.wh.small.count = ns; this.wh.big.instanceMatrix.needsUpdate = this.wh.small.instanceMatrix.needsUpdate = true
+    this.upload(this.wh.big, nb); this.upload(this.wh.small, ns)
+  }
+  private upload(m: THREE.InstancedMesh, count: number) {
+    m.count = count; m.visible = !!count
+    if (!count) return
+    const buf = m.instanceMatrix
+    buf.clearUpdateRanges(); buf.addUpdateRange(0, count * 16); buf.needsUpdate = true
   }
 }

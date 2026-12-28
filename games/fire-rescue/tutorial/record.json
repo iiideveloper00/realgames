@@ -23,7 +23,7 @@
   ],
   [
    "cap",
-   "按一下，出動"
+   "點一下玩"
   ],
   [
    "wait",
@@ -32,8 +32,8 @@
   [
    "down",
    1,
-   0.09,
-   0.865
+   0.18,
+   0.82
   ],
   [
    "wait",
@@ -73,23 +73,54 @@
   ],
   [
    "wait",
-   500
-  ],
-  [
-   "js",
-   "T.look(5.0,16,-.05)"
+   3200
   ],
   [
    "rec"
   ],
   [
    "cap",
-   "左手拖曳，往前走",
+   "點水滴，自動滅火",
    "top"
   ],
   [
    "wait",
-   900
+   700
+  ],
+  [
+   "down",
+   2,
+   0.925,
+   0.8378378378378378
+  ],
+  [
+   "wait",
+   80
+  ],
+  [
+   "wait",
+   80
+  ],
+  [
+   "up",
+   2
+  ],
+  [
+   "wait",
+   280
+  ],
+  [
+   "shot",
+   "03"
+  ],
+  [
+   "wait",
+   1900
+  ],
+  [
+   "cap",
+   "左手拖曳，往前走",
+   "top"
   ],
   [
    "down",
@@ -159,15 +190,15 @@
   ],
   [
    "wait",
-   1100
+   600
   ],
   [
    "shot",
    "02"
   ],
   [
-   "js",
-   "T.until(()=>__game.run.p.z<20.3,5000)"
+   "wait",
+   1600
   ],
   [
    "up",
@@ -176,57 +207,6 @@
   [
    "wait",
    500
-  ],
-  [
-   "cap",
-   ""
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "js",
-   "T.look(6.95,18.1,-.16)"
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "cap",
-   "右手按住，噴水",
-   "top"
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   2,
-   0.93125,
-   0.8333333333333334
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "shot",
-   "03"
-  ],
-  [
-   "wait",
-   5000
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
   ],
   [
    "cap",
@@ -259,30 +239,8 @@
   [
    "down",
    2,
-   0.928125,
-   0.45
-  ],
-  [
-   "wait",
-   100
-  ],
-  [
-   "wait",
-   100
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   1300
-  ],
-  [
-   "down",
-   2,
-   0.928125,
-   0.45
+   0.925,
+   0.8378378378378378
   ],
   [
    "wait",
@@ -388,7 +346,7 @@
   ],
   [
    "js",
-   "(()=>{const R=__game.run,v=R.vics.find(q=>q.d.id==='ama');T.at(v.x-1.35,v.z+.35,-1.3,-.18);T.look(v.x,v.z,-.2);return [v.x,v.z]})()"
+   "(()=>{const R=__game.run,v=R.vics.find(q=>q.d.id==='ama');for(const d of R.w.sim.L.doors){d.state='open';d.target=1;d.open01=1}R.t=30;T.at(v.x-1.35,v.z+.35,-1.3,-.18);T.look(v.x,v.z,-.2);return [v.x,v.z]})()"
   ],
   [
    "wait",
@@ -399,7 +357,7 @@
   ],
   [
    "cap",
-   "找到人，按住救人",
+   "找到人，點一下救人",
    "top"
   ],
   [
@@ -409,24 +367,20 @@
   [
    "down",
    2,
-   0.928125,
-   0.45
+   0.925,
+   0.8378378378378378
   ],
   [
    "wait",
-   60
-  ],
-  [
-   "shot",
-   "04"
-  ],
-  [
-   "wait",
-   900
+   100
   ],
   [
    "up",
    2
+  ],
+  [
+   "shot",
+   "04"
   ],
   [
    "js",
@@ -568,7 +522,7 @@
   ],
   [
    "js",
-   "(async()=>{const G=__game;for(const m of __MS)G.save.best[m.id]={stars:3,time:99,saved:2};G.save.xp=700;G.save.met=['ama','agong','kid','guard'];G.start(__MS.find(m=>m.id==='park'),true);await T.until(()=>T.play(),20000);const R=G.run,O=R.op;for(const v of R.vics)if(!v.bonus){v.state='safe'}R.people=R.m.need;O.tow.acts((x,z)=>0)[0].run();O.tow.clip();O.tow.w.pos=O.tow.w.len*.42;O.tow.w.ten=0;O.flareT=99;O.tow.place();T.at(9.3,13.2,-1.35,-.06);T.look(18.6,11.4,-.06);return 'ok'})()"
+   "(async()=>{const G=__game;for(const m of __MS)G.save.best[m.id]={stars:3,time:99,saved:2};G.save.xp=700;G.save.met=['ama','agong','kid','guard'];G.start(__MS.find(m=>m.id==='park'),true);await T.until(()=>T.play(),20000);const R=G.run,O=R.op;for(const v of R.vics)if(!v.bonus){v.state='safe'}O.tow.acts((x,z)=>0)[0].run();O.tow.clip();O.tow.w.pos=O.tow.w.len*.42;O.tow.w.ten=0;O.flareT=99;O.tow.place();T.at(9.3,13.2,-1.35,-.06);T.look(18.6,11.4,-.06);return 'ok'})()"
   ],
   [
    "wait",
@@ -579,7 +533,7 @@
   ],
   [
    "cap",
-   "新任務：按住，把車拖出來",
+   "新任務：點絞盤拉車",
    "top"
   ],
   [
@@ -589,87 +543,32 @@
   [
    "down",
    2,
-   0.898125,
-   0.45
+   0.925,
+   0.8378378378378378
   ],
   [
-   "js",
-   "T.until(()=>__game.run.op.tow.w.ten>.7,2500)"
+   "wait",
+   70
+  ],
+  [
+   "wait",
+   70
   ],
   [
    "up",
    2
   ],
   [
-   "cap",
-   "線變紅就先放手",
-   "top"
-  ],
-  [
    "wait",
    1100
-  ],
-  [
-   "down",
-   2,
-   0.898125,
-   0.45
-  ],
-  [
-   "wait",
-   500
   ],
   [
    "shot",
    "05"
   ],
   [
-   "js",
-   "T.until(()=>__game.run.op.tow.w.ten>.7,2500)"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
    "wait",
-   1100
-  ],
-  [
-   "down",
-   2,
-   0.898125,
-   0.45
-  ],
-  [
-   "js",
-   "T.until(()=>__game.run.op.tow.w.ten>.7,2500)"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   1100
-  ],
-  [
-   "down",
-   2,
-   0.898125,
-   0.45
-  ],
-  [
-   "js",
-   "T.until(()=>__game.run.op.tow.w.ten>.7,2500)"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   1100
+   3000
   ],
   [
    "js",
@@ -710,16 +609,38 @@
   [
    "down",
    1,
-   0.255,
-   0.47
+   0.95,
+   0.10810810810810811
   ],
   [
    "wait",
-   150
+   75
   ],
   [
    "wait",
-   150
+   75
+  ],
+  [
+   "up",
+   1
+  ],
+  [
+   "wait",
+   500
+  ],
+  [
+   "down",
+   1,
+   0.5,
+   0.5
+  ],
+  [
+   "wait",
+   75
+  ],
+  [
+   "wait",
+   75
   ],
   [
    "up",

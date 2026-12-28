@@ -24,7 +24,33 @@ function facades(b: Builder, side: number, x0: number, x1: number, seed: number)
 /** 機車：車頭朝 -z */
 function scooter(b: Builder, x: number, z: number, ry: number, c: number) { const P = c ? 'white' : 'metalD'; b.push(x, 0.15, z, ry); for (const w of [-0.62, 0.6]) b.cyl('metalD', 0.05, 0.24, w, 0.24, 0.24, 0.1, 16, 0, Math.PI / 2); b.box(P, 0, 0.3, 0.42, 0.3, 0.4, 0.86, 0.09); b.box(P, 0, 0.26, -0.12, 0.3, 0.08, 0.5, 0.03); b.push(0, 0.34, -0.42, 0, -0.32); b.box(P, 0, 0, 0, 0.4, 0.62, 0.09, 0.04); b.pop(); b.box('metalD', 0, 0.7, 0.36, 0.27, 0.12, 0.74, 0.05); b.box(P, 0, 0.93, -0.3, 0.24, 0.2, 0.2, 0.07); b.tube('metalD', [[-0.34, 1.03, -0.16], [0, 1.07, -0.26], [0.34, 1.03, -0.16]], 0.018, 6, 5); for (const s of [-1, 1]) { b.tube('metalD', [[s * 0.24, 1.05, -0.22], [s * 0.3, 1.24, -0.24]], 0.008, 3, 4); b.sphere('metalD', s * 0.31, 1.28, -0.24, 0.06, [1, 0.75, 0.3], 8, 6) } b.box('taill', 0, 0.52, 0.86, 0.14, 0.06, 0.03, 0.01); b.pop() }
 /** 幾段街景合成一組：同一種材質只畫一次 */
-export const chunks = (list: [number, ChunkKind, number][], high = false) => { const b = new Builder(); rich = high; for (const [x, k, s] of list) { b.push(x); chunk(k, s, b); b.pop() } rich = false; return b.build() }
+export const chunks = (list: [number, ChunkKind, number][], high = false, accident = false) => { const b = new Builder(); rich = high; for (const [x, k, s] of list) { b.push(x); chunk(k, s, b); b.pop() } rich = false
+  if(accident){
+    // 道路兩端的街廓與公園後方的住宅，沿用原有窗光貼圖，一起併入街景。
+    for(let j=0;j<7;j++){
+      const x=31+j*8,z=26+(j*7%5)*2,h=9+(j*11%6)*3.2
+      b.quad('facadeW',[x+9,0,z],[-9,0,0],[0,h,0],1,[j*.17,0,j*.17+.7,h/12.8])
+      b.quad('facadeW',[x,0,z],[0,0,7],[0,h,0])
+      b.box('concrete',x+4.5,h,z+3.5,9.2,.34,7.25)
+    }
+    for(const side of [-1,1]){
+      const x=side>0?120:-80
+      b.quad('facadeW',[x,0,-side*23],[0,0,46*side],[0,19,0],1,[0,0,3.59,1.48])
+      for(let i=0;i<4;i++){
+        const xx=40+i*2.2+.17*(i%2),z=side*(5.6-i*.34)
+        b.box('metalD',xx,0,z,.47,.045,.47,.012)
+        b.cyl('orange',xx,.04,z,.185,.035,.67,10)
+        b.cyl('reflect',xx,.33,z,.126,.098,.12,10)
+      }
+    }
+    for(let i=0;i<12;i++){
+      const x=40.7+i*3.45
+      b.box('metalD',x,.72,11.4,.052,.67,.052,.005)
+      b.box('metalD',x+1.72,1.34,11.4,3.48,.055,.06,.009)
+      b.box('markW',x,.93,11.36,.069,.13,.05,.004)
+    }
+  }
+  return b.build() }
 export function chunk(kind: ChunkKind, seed: number, into?: Builder) {
   const b = into ?? new Builder(), L = CH; b.quad('asphalt', [0, 0, HALF], [L, 0, 0], [0, 0, -HALF * 2]); const M = (x: number, z: number, w: number, d: number) => b.quad('markW', [x, 0.012, z + d / 2], [w, 0, 0], [0, 0, -d])
   if (kind === 'cross') { // 路口：斑馬線、停止線、橫向道路、紅燈

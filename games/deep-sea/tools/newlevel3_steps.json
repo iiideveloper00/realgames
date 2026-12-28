@@ -21,7 +21,7 @@
     ],
     [
       "js",
-      "(async()=>{const g=window.__game,h=g.salvage.h;for(let i=0;i<90&&h.rigging;i++){if(!h.locks)h.hook();await new Promise(r=>setTimeout(r,100))}if(h.rigging)throw Error('未扣好');h.press(0);return h.attached})()"
+      "(async()=>{const g=window.__game,h=g.salvage.h;for(let i=0;i<90&&h.rigging;i++){if(!h.locks)g.helm?g.helm.fire(true):h.hook();await new Promise(r=>setTimeout(r,100))}if(h.rigging)throw Error('未扣好');await new Promise(r=>setTimeout(r,120));g.helm?g.helm.fire(true):h.press(0);return h.attached})()"
     ],
     [
       "wait",

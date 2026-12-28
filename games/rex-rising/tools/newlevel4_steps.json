@@ -1,0 +1,107 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 330,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.bay('fish');return G.cps})()"
+    ],
+    [
+      "wait",
+      3000
+    ],
+    [
+      "shot",
+      "大河口"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;window.swimBay=async(mode)=>{const b=g.bay;g.coach.press();await G.run(.85,.05);if(mode==='sink')return b.phase;for(let i=0;i<90&&b.phase!=='hit';i++)await G.run(.1,.05);if(b.phase!=='hit')throw Error('突襲逾時');for(let i=0;i<30&&b.age<.52;i++)await G.run(.04,.04);return b.phase};return window.swimBay('sink')})()"
+    ],
+    [
+      "wait",
+      500
+    ],
+    [
+      "shot",
+      "只露雙眼"
+    ],
+    [
+      "js",
+      "window.__game.bay('fish')"
+    ],
+    [
+      "wait",
+      650
+    ],
+    [
+      "js",
+      "window.swimBay('hit')"
+    ],
+    [
+      "wait",
+      70
+    ],
+    [
+      "shot",
+      "破水叼魚"
+    ],
+    [
+      "js",
+      "window.__game.bay('turn')"
+    ],
+    [
+      "wait",
+      1200
+    ],
+    [
+      "shot",
+      "巨鱷回頭"
+    ],
+    [
+      "js",
+      "window.swimBay('sink')"
+    ],
+    [
+      "wait",
+      1600
+    ],
+    [
+      "shot",
+      "潛過鱷灣"
+    ],
+    [
+      "js",
+      "window.__game.bay('duel')"
+    ],
+    [
+      "wait",
+      1700
+    ],
+    [
+      "js",
+      "window.swimBay('hit')"
+    ],
+    [
+      "wait",
+      70
+    ],
+    [
+      "shot",
+      "巨鱷決戰"
+    ],
+    [
+      "wait",
+      6500
+    ],
+    [
+      "shot",
+      "鱷灣結算"
+    ]
+  ]
+}

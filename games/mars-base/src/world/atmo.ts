@@ -26,7 +26,7 @@ export const SKY_GLSL = `
 vec3 skyCol(vec3 d, vec3 sun, vec4 k, float b){
   float h=max(d.y,0.),hz=pow(1.-h,3.2);
   // 深夜的日光和暮光係數為零，天空和每個 PBR 頂點都可以略過日暈。
-  if(k.y==0. && k.z==0.)return mix(vec3(.0075,.0085,.0125)*k.w*(.6+.6*hz),vec3(.36,.165,.070)*(.75+.45*h)*.006,k.x);
+  if(k.y==0. && k.z==0.)return mix(vec3(.0075,.0085,.0125)*k.w*(.6+1.04*hz),vec3(.36,.165,.070)*(.75+.45*h)*.006,k.x);
   float mu=clamp(dot(d,sun),-1.,1.), ang=acos(mu*.99999);
   vec3 dayC=mix(vec3(.300,.196,.118),vec3(.640,.452,.300),hz);
   vec3 dusk=mix(vec3(.050,.040,.040),vec3(.255,.165,.110),hz)*(.55+.45*mu);
@@ -34,7 +34,7 @@ vec3 skyCol(vec3 d, vec3 sun, vec4 k, float b){
   float w=1.+b*3.;
   c+=vec3(.62,.56,.48)*k.y*(exp(-ang*7./w)*.75/w+exp(-ang*2.2)*.22);
   c+=k.z*(vec3(.16,.33,.62)*exp(-ang*ang*9./w)*.90/w+vec3(.42,.62,.90)*exp(-ang*11./w)*1.0/w)*smoothstep(-.32,.02,sun.y+.12);
-  c+=vec3(.0075,.0085,.0125)*k.w*(.6+.6*hz);
+  c+=vec3(.0075,.0085,.0125)*k.w*(.6+1.04*hz);
   vec3 st=vec3(.36,.165,.070)*(.75+.45*h)*(k.y*.62+k.z*.10+.006);
   return mix(c,st,k.x);
 }`
@@ -42,7 +42,7 @@ function skyJS(d: Vector3, s: Vector3, k: number[], out: Color3) {
   const h = Math.max(d.y, 0), mu = Math.max(-1, Math.min(1, Vector3.Dot(d, s))), ang = Math.acos(mu * .99999), hz = (1 - h) ** 3.2
   const [st, dy, du, ni] = k, sm = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
   const mix = (a: number, b: number, t: number) => a + (b - a) * t, dk = (.55 + .45 * mu) * du, lo = sm(-.32, .02, s.y + .12)
-  const a1 = Math.exp(-ang * 7) * .75 + Math.exp(-ang * 2.2) * .22, g1 = Math.exp(-ang * ang * 9) * .90, g2 = Math.exp(-ang * 11) * 1.0, sv = (.75 + .45 * h) * (dy * .62 + du * .1 + .006), nn = ni * (.6 + .6 * hz)
+  const a1 = Math.exp(-ang * 7) * .75 + Math.exp(-ang * 2.2) * .22, g1 = Math.exp(-ang * ang * 9) * .90, g2 = Math.exp(-ang * 11) * 1.0, sv = (.75 + .45 * h) * (dy * .62 + du * .1 + .006), nn = ni * (.6 + 1.04 * hz)
   const f = (z: number, hr: number, dz: number, dh: number, a: number, b1: number, b2: number, n: number, sc: number) =>
     mix(mix(mix(dz, dh, hz) * dk, mix(z, hr, hz), dy) + a * dy * a1 + du * (b1 * g1 + b2 * g2) * lo + n * nn, sc * sv, st)
   out.set(f(.3, .64, .05, .255, .62, .16, .42, .0075, .36), f(.196, .452, .04, .165, .56, .33, .62, .0085, .165), f(.118, .3, .04, .11, .48, .62, .9, .0125, .07))
@@ -73,7 +73,7 @@ export class Atmosphere {
   sun = new Vector3(0, 1, 0)          // 指向太陽
   k = [0, 1, 0, 0]                    // 給著色器的天空參數
   storm = 0; stormTarget = 0; stormRate = .06
-  hour = 9; density = .00042
+  canyon = false; hour = 9; density = .00042
   light: DirectionalLight; dome: Mesh; mat: ShaderMaterial; env: BaseTexture
   exposure = 1; cave = 0
   /** 飛得多高（0 地面、1 快到太空）：天空變黑、星星露出來，地面照樣亮 */
@@ -140,10 +140,15 @@ void main(){vec3 n=normalize(vD);vec3 t=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.
     li.intensity = (.10 + 3.5 * Math.pow(sm(0, .55, y), .75)) * sh * vis
     li.diffuse.set(1, .88 + .06 * (1 - day), .74 + .24 * (1 - day)); li.specular.copyFrom(li.diffuse)
     // 夜裡：火衛一與星光的微弱冷光，加上放大的環境光，讓人看得見路
-    if (night) { li.intensity = .16 * this.k[3] * vis; li.diffuse.set(.62, .74, 1); li.specular.copyFrom(li.diffuse) } this.scene.environmentIntensity = 1 + .9 * (1 - day) + 3.6 * this.k[3] + st * .5
+    if (night) { li.intensity = (this.canyon ? .34 : .16) * this.k[3] * vis; li.diffuse.set(.62, .76, 1); li.specular.copyFrom(li.diffuse) } this.scene.environmentIntensity = 1 + .9 * (1 - day) + 3.6 * this.k[3] + st * .5
     this.exposure = 1.18 + (1 - day) * .52 + (1 - dusk) * 1.7 + st * .75
     if (this.cave) { li.intensity = 0; this.scene.environmentIntensity = .05; this.exposure = 1.9 }
     const f = this.fog; f[0] = this.density + st * st * .030; f[1] = .012 * (1 - st); f[2] = st; f[3] = this.t; if (this.cave) { f[0] = .006; f[1] = .0001; f[2] = .32 }
+    if (this.canyon && night && !this.cave) {
+      // 斜射冷光保留近處岩脊，谷底懸塵讓遠方的稜線逐層淡掉。
+      f[0] += .0014 * K[3] * vis
+      this.scene.environmentIntensity += 1.35 * K[3] * vis
+    }
     this.vf.set(f[0], f[1], f[2], f[3]); const q = this.kg; this.vk.set(q[0], q[1], q[2], q[3])
     const m = this.mat; m.setVector3('uSun', this.sun); const a = this.alt; m.setVector4('uSky', this.v0.set(K[0] * (1 - a), K[1] * (1 - a), K[2] * (1 - a), Math.max(K[3], a * .8))); m.setFloat('uT', this.t)
     // 火衛一繞火星只要 7.65 小時，比火星自轉快，所以由西升、向東落

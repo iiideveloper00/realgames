@@ -43,6 +43,11 @@ export class WallHover {
   private puff(n: number) { const g = this.g, w = this.wheel; g.fire.puff(g.v3(w.x - this.nx * 1.2, w.y + 0.1, w.z + (Math.random() - 0.5) * 3), n) }
   release() { this.cap = false; this.cool = 3.5; this.on = false; this.left = this.done; if (this.cur) { this.cur.to = null; this.cur.h.pose = 'kneel'; this.cur = null } const g = this.g; g.relax = true; g.setView('chase'); g.push(this.nx * 6, 2.2, this.nz * 6) }
   /** 一個接一個：踩住了才跑，飄開就先蹲下等 */
+  dock(dt: number) {
+    this.cap=this.on=true
+    this.crowd(dt)
+    if (this.done) this.release()
+  }
   private crowd(_dt: number) {
     const g = this.g; if (!this.people.length) { if (!this.done && !this.cur) { this.done = true; g.praise() } return } const q = this.cur ?? this.people[0].n, d = g.door(1.75)
     if (this.on && g.can('rwall')) { if (!q.to) { this.cur = q; q.speed = 3.4; q.h.pose = 'run'; q.to = () => g.door(1.75); const nm = this.people[0].name; q.done = () => { this.people.shift(); this.cur = null; g.hop(q, nm) } } }

@@ -1,0 +1,111 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{const t=performance.now();while(!window.__ready){if(performance.now()-t>45000)throw Error('載入逾時');await new Promise(r=>setTimeout(r,80))}return 'ready'})()"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(14,'start').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      1500
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "山村送電_慢4倍"
+    ],
+    [
+      "shot",
+      "山村送電"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(14,'finale').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      5500
+    ],
+    [
+      "fps",
+      "山村送電_結尾"
+    ],
+    [
+      "shot",
+      "山村送電結尾"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(15,'start').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      1500
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "斷橋_慢4倍"
+    ],
+    [
+      "shot",
+      "斷橋"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(15,'finale').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      4100
+    ],
+    [
+      "shot",
+      "校車過橋"
+    ],
+    [
+      "js",
+      "(async()=>{const t=performance.now();while(window.__game.sling.finale<8.9){if(performance.now()-t>20000)throw Error('洪水未到');await new Promise(r=>setTimeout(r,50))}})()"
+    ],
+    [
+      "fps",
+      "斷橋_結尾"
+    ],
+    [
+      "shot",
+      "洪水過橋"
+    ]
+  ]
+}

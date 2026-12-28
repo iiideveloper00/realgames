@@ -33,9 +33,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #ba span,.bl2{position:absolute;bottom:-21px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;text-shadow:0 1px 4px #2a0d02}#ba .rg{position:absolute;inset:-5px;transform:rotate(-90deg)}#ba .rg circle{fill:none;stroke:var(--acc);stroke-width:4;stroke-dasharray:0 300;stroke-linecap:round}
 #ba .rg .z{stroke:var(--ok);stroke-width:8;opacity:.75;stroke-linecap:butt}#ba .rg .z.in{opacity:1;stroke-width:12}
 #ba::before{content:'';position:absolute;inset:-1px;border-radius:50%;border:4px solid var(--acc);opacity:0;pointer-events:none}#ba.new::before{animation:nb 1.3s ease-out infinite}@keyframes nb{0%{transform:none;opacity:.55}70%,100%{transform:scale(1.26);opacity:0}}
-/* 開車：右下煞車、旁邊噴射，下車鈕往上移 */
-#bn{width:78px;height:78px;right:98px;bottom:3px;display:none}.hud.drive #bn{display:grid}.hud.mini #bn{display:none}#bn .rg{position:absolute;inset:-4px;transform:rotate(-90deg)}#bn .rg circle{fill:none;stroke:var(--ice);stroke-width:5;stroke-dasharray:0 300;transition:stroke-dasharray .12s}#bn.low{opacity:.5}
-.hud.drive #ba{width:62px;height:62px;right:136px;bottom:110px}.hud.drive #ba i svg{width:28px;height:28px}.hud.drive #ba span{bottom:-20px;font-size:12px}
 /* 手勢教學 */
 #gest{position:absolute;inset:0}.g{position:absolute;width:64px;height:64px;color:#fff;will-change:transform}.g svg{width:58px;height:58px;stroke-width:1.3}.g.mv{left:calc(120px + var(--sl));bottom:92px;animation:gm 2.4s ease-in-out infinite}.g.lk{right:33vw;top:46%;animation:gl 2.4s ease-in-out infinite}.g.jp{right:calc(26px + var(--sr));bottom:26px;animation:gj 1.1s ease-in-out infinite}
 .g.hd{right:calc(121px + var(--sr));bottom:8px;animation:gh 2s ease-in-out infinite}.g.jt{right:calc(112px + var(--sr));bottom:14px;animation:gh 2s ease-in-out infinite}.g.pw{right:calc(130px + var(--sr));top:44px;animation:gj 1.1s ease-in-out infinite}@keyframes gh{0%,12%{transform:translate(16px,18px);opacity:.5}28%,82%{transform:none scale(.88);opacity:1}100%{transform:translate(16px,18px);opacity:.5}}
@@ -61,12 +58,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 @media (max-height:430px){#obj b{text-shadow:0 1px 3px #000a,0 0 12px #0008;font-size:15px}.sheet{padding:14px 18px}.b{opacity:.95}#say{font-size:16px}.pick button{min-height:80px;padding:10px}#title p{margin:6px 0 16px}#title,#boot .ti{padding-bottom:calc(7vh + var(--sb))}}
 @media (prefers-reduced-motion:reduce){.g{animation-duration:5s!important}#ba.new::before,.v.bad svg{animation:none}}
 .g.tn{left:50%;top:50%;margin:-32px;animation:gt 2.6s linear infinite}@keyframes gt{0%{transform:rotate(0) translateX(96px) rotate(0)}100%{transform:rotate(360deg) translateX(96px) rotate(-360deg)}}
-.banner{position:absolute;left:50%;top:21%;transform:translate(-50%,-50%);text-align:center;text-shadow:0 2px 16px rgba(30,8,0,.85);animation:bn 3.6s both}.banner small{display:block;color:var(--acc);letter-spacing:.3em;margin-right:-.3em;font-size:15px}.banner b{font-size:clamp(24px,4.2vw,40px);font-weight:600;letter-spacing:.1em}@keyframes bn{0%{opacity:0;transform:translate(-50%,-40%)}14%,78%{opacity:1;transform:translate(-50%,-50%)}100%{opacity:0;transform:translate(-50%,-56%)}}
 #base.nudge{animation:pl 1s infinite;color:var(--acc)}#base{padding:8px 0 14px;margin-top:-8px}
 .core{height:44px;border-radius:22px;margin:10px 0 4px;overflow:hidden;box-shadow:inset 0 9px 12px rgba(255,255,255,.35),inset 0 -12px 14px rgba(20,50,70,.55);background:linear-gradient(90deg,#8a4a2a 0 15%,#a9826c 18%,#cfe6ee 24% 34%,#8f98a0 35.5%,#d9eef5 37% 49%,#a38f84 50.5%,#cfe9f3 52% 66%,#7e8b94 67%,#dff3f9 69% 81%,#9d8b80 82%,#cbe6f1 84%)}
 .hud.mini:not(.joy) #joy,.hud.mini #bj{display:none}
 
-.ban #say,.ban #gest,.ban #mk{opacity:0!important}
+.ban #say{opacity:0!important}
 @media (max-width:930px){#base{display:grid;grid-template-columns:auto auto;gap:6px 14px;right:calc(16px + var(--sr));top:calc(68px + var(--st));margin:0;padding:4px 0 8px}}
 
 .go:disabled{opacity:.45;background:rgba(30,14,8,.5);color:var(--ink);border:1.5px solid var(--line)}
@@ -88,9 +84,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 /* 少字版：平常藏起來的儀表、圖示面板、成果一串圖示 */
 .v.calm em{display:none}#vp.calm,#vt.calm{display:none}#ba span:empty{display:none}
 #rot svg{animation:rt 2.4s ease-in-out infinite}@keyframes rt{0%,20%{transform:rotate(-90deg)}60%,100%{transform:none}}
-.banner small{display:flex;justify-content:center;gap:14px;margin:0 0 6px;letter-spacing:0}
-.banner,.award{animation-duration:var(--d,3s)!important}
-.award{padding:26px 60px;background:radial-gradient(closest-side,rgba(24,9,3,.6),rgba(24,9,3,0));position:absolute;left:50%;top:27%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:16px;animation:aw 3s both}.award div{display:flex;flex-direction:column;align-items:center;gap:4px;animation:ap .5s both}.award b{font-size:22px;font-variant-numeric:tabular-nums;color:var(--ok);height:28px}.award div svg{stroke-width:1.4}.award s{text-decoration:none;color:var(--acc);animation:ap .3s both}
+.award{position:absolute;left:calc(var(--sl) + 16px);top:calc(var(--st) + 58px);display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:18px;background:#24140cdd;color:var(--ok);animation:aw var(--d) both}
 @keyframes aw{0%,86%{opacity:1}100%{opacity:0}}@keyframes ap{0%{transform:scale(0);opacity:0}65%{transform:scale(1.18);opacity:1}100%{transform:none;opacity:1}}
 .rb{width:64px;min-width:64px;height:58px;padding:0!important}.cx{position:absolute;right:4px;top:4px;width:56px;height:56px;display:grid;place-items:center;z-index:2}.sheet{position:relative}
 /* 暫停：右半邊整片都是「繼續」；離開、重來、回基地在左上角，要按住轉滿一圈 */
@@ -106,11 +100,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .dayh h2{font-size:28px}.dayh p{display:flex;gap:16px;font-size:16px;margin-top:4px}.dayS .cx{top:0;right:0}.dayS .dayh{padding-right:60px}.big1{width:100%;min-height:58px}.dl{display:flex;align-items:center;gap:12px;margin-top:16px}.past{flex:1}.past button{min-height:74px}.nxt{display:flex;gap:6px}.nxt div{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:48px;opacity:.75}.past button svg{color:var(--acc)}.nxt small,.past small{font-size:12px;color:var(--dim)}
 .big.ck{display:flex;justify-content:center;gap:34px}.big.ck>div{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:17px;color:var(--dim)}.big.ck .y{color:var(--ink)}.big.ck>div:nth-child(2) .f{animation-delay:.2s}.big.ck>div:nth-child(3) .f{animation-delay:.4s}.sheet:has(.ed){width:min(520px,100%);text-align:center}.sum{display:flex;align-items:center;justify-content:center;gap:16px;font-size:20px}.sum small{opacity:.6;font-size:15px}.rec{color:var(--ok);font-size:16px;animation:ap .6s .5s both}.row.ed{justify-content:center;position:relative}.tmr{position:absolute;right:0;display:flex;align-items:center;gap:7px;color:var(--dim)}.pj i{flex:1;margin:0}.pj>svg{color:var(--acc);flex:none}.tm{display:flex;align-items:baseline;justify-content:center;gap:14px}.tm em{font-size:20px}
 .nowp b i{margin-top:9px}.nowp b{font-size:19px}.pl{display:flex;justify-content:space-between;gap:6px;margin:2px 48px 14px 0}.pl li{flex-direction:column;gap:2px;opacity:.5;min-height:52px}.pl .c,.pl .y{opacity:1}.pl small{margin:0;opacity:1}
-@media (max-height:430px){.sheet:has(.vol){display:block}.pick button{min-height:104px}.award div svg{width:50px;height:50px}#pwt{margin-bottom:6px;min-height:48px}.vol{min-height:44px}#title h1,#boot h1{margin-bottom:18px}}
+@media (max-height:430px){.sheet:has(.vol){display:block}.pick button{min-height:104px}#pwt{margin-bottom:6px;min-height:48px}.vol{min-height:44px}#title h1,#boot h1{margin-bottom:18px}}
 .hud.off~#gest{visibility:hidden}
 .pick:has(>:nth-child(4)):not(:has(>:nth-child(5))){grid-template-columns:repeat(4,1fr)}
 .pick:has(>:nth-child(3)):not(:has(>:nth-child(4))){grid-template-columns:repeat(3,1fr)}
-@media (max-width:720px){.card{width:42vw;min-width:0;max-width:42vw}.award{gap:8px;padding:20px 30px}.award div svg{width:40px;height:40px}}
+@media (max-width:720px){.card{width:42vw;min-width:0;max-width:42vw}}
 /* 亮沙上也看得清楚：右上圖示、目標都有深色底 */
 .ib{background:rgba(30,14,8,.58);border:1.5px solid var(--line)}.ib:active{background:rgba(255,190,130,.4)}
 #obj{background:rgba(30,14,8,.5);border-radius:26px;padding-right:2px}#obj.new,#obj:has(span:not(:empty)){padding-right:16px}#obj:not(:has(button svg)){background:none}
@@ -141,8 +135,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 /* 第 3 輪：能做事的時候，做事的鈕佔大拇指的位置，跳縮到旁邊；手上拿東西時收起跳 */
 .b{transition:transform .08s,background .15s}
 #btns.big #ba,.hud.mini #ba{width:104px;height:104px;right:-4px;bottom:-4px}#btns.big #ba i svg,.hud.mini #ba i svg{width:46px;height:46px}
-#btns.big #bj{width:60px;height:60px;right:116px;bottom:2px}#btns.big #bj svg{width:26px;height:26px}#btns.carry #bj{display:none}
-.hud.drive #btns.big #ba{width:62px;height:62px;right:136px;bottom:110px}
 /* 第一個任務只看得到跳和暫停：氧氣條等到修製氧機才出現、不寫數字；地圖等到開車、頭燈等到天黑 */
 #ui.m1 #base,#ui.m0 #vit,#ui.nomap #bm,#ui.m1 #vit em{display:none}
 /* 氧氣、電、體溫夠的時候整塊收起來，低了才滑進來 */
@@ -162,7 +154,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 /* 首頁設定 */
 #ui .gr{position:absolute;right:calc(18px + var(--sr));bottom:calc(16px + var(--sb));width:56px;height:56px;border-radius:50%}.row.qs{flex-wrap:nowrap;justify-content:center;gap:10px;margin:0 60px 12px!important}.qs button{flex:1;min-width:0;padding:0!important;height:62px;display:grid;place-items:center;color:rgba(255,232,214,.7)}.qs .sel{border-color:var(--acc);color:var(--acc)}.sheet:has(.qs){width:min(460px,100%)}
 /* 首頁：新地方亮起來 */
-#title .land{position:relative;width:min(330px,40vw);height:104px;padding:0 18px;overflow:hidden;display:flex;align-items:center;justify-content:space-between;border-radius:14px;border:1.5px solid var(--acc);color:#fff;background:#2a1208;text-align:left}#title .land i{position:absolute;inset:0;background-position:0 0,50% 46%;background-size:auto,210% auto}#title .land b{position:relative;font-size:26px;letter-spacing:.1em;font-weight:600;text-shadow:0 1px 8px #000a}#title .land svg{position:relative}#title .land::after{content:'';position:absolute;inset:0;border-radius:12px;box-shadow:inset 0 0 26px rgba(255,170,90,.75);animation:lit 2.2s ease-in-out infinite}@keyframes lit{0%,100%{opacity:.15}50%{opacity:1}}
 @media (max-height:430px){#title .land{height:84px}#title .land b{font-size:22px}}
 /* 窄視窗：畫質排成兩排，電量條縮短 */
 @media (max-width:560px){.sheet:has(.qs){padding-top:62px}.row.qs{display:grid!important;grid-template-columns:repeat(2,1fr);margin:0 0 12px!important}.bt{width:30vw}}
@@ -176,7 +167,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .yes{position:absolute;width:40px;height:40px;color:var(--ok);pointer-events:none;animation:yes .9s ease-out forwards;filter:drop-shadow(0 1px 3px #000)}@keyframes yes{0%{transform:scale(.4);opacity:0}25%{transform:scale(1.25);opacity:1}60%{transform:none;opacity:1}100%{transform:translateY(-22px);opacity:0}}
 #gauge.ghost .tr i{opacity:.75}#gauge.good .tr{box-shadow:0 0 0 2px var(--ok),0 0 16px rgba(147,230,176,.7)}#gauge.good .tr u{background:rgba(147,230,176,.85)}.hud.mini:has(#gauge.good) #ba{border-color:var(--ok)}#ba.good{border-color:var(--ok);box-shadow:0 0 0 4px rgba(147,230,176,.45)}
 /* 目標不在畫面裡：圖釘旁邊長出箭頭，指著要轉過去的方向 */
-#mk.edge::after{content:'';position:absolute;left:-9px;top:-13px;border-left:18px solid var(--acc);border-top:13px solid transparent;border-bottom:13px solid transparent;transform-origin:9px 13px;transform:rotate(var(--dir)) translateX(44px);animation:way .9s ease-in-out infinite}
+#mk.edge::after{animation:way .9s ease-in-out infinite}
 /* 暫停頁：按住才算的鈕，點太短就示範一次按住 */
 .hb .how{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-4px 0 0 -18px;color:#fff;pointer-events:none;z-index:2}.hb .how svg{width:46px;height:46px;fill:#fff;stroke:#3a1a0a;stroke-width:1.15}.hb.demo .rg circle{stroke-dasharray:183 200;transition:stroke-dasharray 1.1s linear}
 #ui .hb.tip{font:700 30px/1 inherit;color:#fff;border-color:var(--acc)}
@@ -189,7 +180,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 /* 觸控區與圖示分開。按鈕換位直接切換，避免兩個熱區在動畫途中交疊。 */
 #ui button,#boot .go,#ui #base,#ui .vol input{min-width:56px;min-height:56px}
-.hud.drive #btns.big #bj{right:0;bottom:0;display:grid}
 #ui .pzw{inset:calc(var(--st) + 10px) calc(var(--sr) + 12px) calc(var(--sb) + 10px) calc(var(--sl) + 12px);display:grid;grid-template-columns:minmax(258px,1fr) 1fr;grid-template-rows:60px minmax(0,1fr);gap:6px}
 #ui .pzw .pzl,#ui .pzw .pzv,#ui .pzw .pzr{position:static;width:auto;padding:0}
 #ui .pzw .pzl{gap:6px;grid-area:1/1}
@@ -216,12 +206,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #ui.narrow .hud.drive #ba span{bottom:58px}
 #ui.narrow #base{font-size:15px;padding-inline:5px}
 #ui.narrow #tr{right:calc(4px + var(--sr));gap:2px}
-#ui.narrow .hud.drive #btns{right:calc(6px + var(--sr));bottom:calc(6px + var(--sb))}
-#ui.narrow .hud.drive #btns .b{width:56px;height:56px;bottom:0}
-#ui.narrow .hud.drive #btns #bn{right:62px}
-#ui.narrow .hud.drive #btns #ba{right:124px;bottom:0;width:56px;height:56px}
-#ui.narrow .hud:not(.drive):not(.mini) #btns:not(.big) #ba{right:92px;width:64px;height:64px}
-#ui.narrow .hud:not(.drive) #btns.big #bj{right:104px}
 #ui.narrow .hud.mini.joy~#gauge{width:60px;left:auto;right:calc(126px + var(--sr));transform:none;font-size:12px}
 #ui.narrow .hud.mini.joy~#gauge b{display:flex;flex-wrap:wrap;justify-content:center}
 #ui.narrow .hud.mini:not(.joy)~#gauge{left:calc(50% - 50px + (var(--sl) - var(--sr))/2);width:min(44vw,calc(100vw - var(--sl) - var(--sr) - 156px))}
@@ -236,7 +220,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #ui.short #spd b{font-size:21px}
 #ui.short #spd i{margin-top:3px}
 #ui.feedbackPaused *,#ui.feedbackPaused *::before,#ui.feedbackPaused *::after{animation-play-state:paused!important}
-@media(max-height:320px){.hud.drive #ba,.hud.drive #btns.big #ba{bottom:92px;right:102px}#ui #base{padding-inline:6px}}
 @media(min-width:540px){.pick:has(>:nth-child(5)):not(:has(>:nth-child(6))){grid-template-columns:repeat(5,minmax(0,1fr))}.pick:has(>:nth-child(5)) button{padding-inline:4px}}
 #obj{max-width:calc(100% - 284px - var(--sl) - var(--sr));left:calc((100% + var(--sl) - var(--sr))/2)}
 #obj span{min-width:0;overflow:hidden}
@@ -268,3 +251,57 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .dials .guide{box-shadow:0 0 0 3px var(--acc)}
 #ui:has(.veil .signal) :is(#hud,#say,.award,.banner){visibility:hidden}
 #title .go:active{filter:brightness(1.25)}
+
+/* 橫向單指操作。控制區跟著安全邊界和慣用手移動。 */
+#ui #rad,#ui #obj,#ui #base,#ui #vo.calm,#ui #spd i:not(.lo),#ui #vit:not(:has(.v:not(.calm))){display:none!important}
+#ui #tr{top:calc(var(--st) + 20px);right:calc(var(--sr) + 20px)}
+#ui #btns{width:100px;height:100px;right:calc(var(--sr) + 26px)!important;bottom:calc(var(--sb) + 26px)!important}
+#ui.leftHand #btns{left:calc(var(--sl) + 36px);right:auto!important}
+#ui #btns #ba,#ui #btns #bj{right:0!important;bottom:0!important;width:100px!important;height:100px!important}
+#ui #bj[hidden],#ui #btns:has(#ba:not(.hide)) #bj,#ui .drive #bj,#ui .mini #bj,#ui #ba.hide{display:none!important}
+#ui #btns #ba i svg{width:43px;height:43px}
+#ui #ba[data-icon=boost],#ui #ba[data-icon=drill]{border-color:var(--ice);color:var(--ice)}
+#ui #ba[data-icon=build],#ui #ba[data-icon=plug]{border-color:var(--ok);color:var(--ok)}
+#ui #btns #bj:active svg,#ui #btns button.dn i,#ui #rappel .work:active svg{transform:translateY(4px) scale(.9)}
+#ui #mk:not(.hide){opacity:1!important}
+#ui #mk.near:not(.hide),#ui .destination.near{opacity:.64!important}
+#ui #mk i{border-radius:50%}
+#ui #mk.hot i{animation:none;box-shadow:0 0 12px #ffb35199}
+#ui #mk span,#ui #mk.hot span{top:38px;font-size:14px;line-height:17px}
+#ui #mk::after,.destination s{content:'';position:absolute;left:50%;top:50%;margin:-6px 0 0 -5px;border-left:10px solid var(--acc);border-block:6px solid transparent;transform:rotate(var(--dir)) translateX(32px)}
+#ui #aid:not([hidden]),#ui .pilotAid:not([hidden]){position:absolute;top:calc(var(--st) + 25px);right:calc(var(--sr) + 92px);padding:6px;border-radius:50%;background:#24140cd9;color:var(--ice);display:grid}
+#ui .pilotAid:not([hidden]){top:24px;right:90px}
+#ui .yes{left:calc(50% - 205px);top:calc(var(--st) + 18px);width:112px;text-align:center;font-size:28px;color:#ffdf89}
+#ui :is(.g,.mh,.finger,.choiceHand,.starHand,.pad.move i,.dials em,#skip .sk,.hb .how) svg{width:64px!important;height:64px!important;display:block;fill:white;stroke:#371e13;stroke-width:1.15;filter:drop-shadow(0 2px 2px #180d09aa)}
+#ui :is(.g,.mh,.finger,.choiceHand,.starHand,.pad.move i,.dials em,#skip .sk,.hb .how) svg path:first-child{fill:white}
+#ui :is(.g,.finger,.choiceHand,.dials em,#skip .sk,.hb .how){transform-origin:28px 8px}
+#ui .hb .how,#ui #skip .sk,#ui .choiceHand,#ui .dials em,#ui .mapw .mh{left:50%;top:50%;right:auto;bottom:auto;margin:-8px 0 0 -28px}
+#ui .slow .g,#ui.slow .g,#ui .slow .pad i{animation-duration:3.4s!important}
+#ui .stages{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:5px 14px;border-radius:32px;background:#211009a3;pointer-events:none}
+#stages{margin-top:var(--st)}
+.stages i{color:#ffe1bb80;width:35px;height:35px;display:grid;place-items:center;border-radius:50%}
+.stages i.now{color:var(--acc);background:#351b0d;scale:1.21;border:1px solid currentColor}
+.stages i.done{color:var(--ok)}
+#ui #title .go,#boot .go{min-width:144px;min-height:96px;font-size:36px}
+#title .station{display:flex;align-items:center;gap:6px;padding:9px 14px;border-radius:22px;background:#291409b8;font-size:18px}
+#title #more,#title .portal{position:absolute;top:calc(20px + var(--st));right:calc(20px + var(--sr));bottom:auto}
+#title .portal{right:calc(86px + var(--sr))}
+#title .options:not([hidden]),#ui .confirm{position:fixed;inset:0;z-index:8;background:#150c07eb;display:flex;align-items:center;justify-content:center;gap:9px;flex-wrap:wrap;align-content:center;padding:20px 38px}
+#ui .confirm{z-index:20;font-size:21px}
+#ui .confirm button{position:static;font-size:32px;width:76px;height:76px;border:1px solid var(--acc);background:#43220d}
+#ui #title .options button,#ui .pzl button{position:static;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#371e13;border-radius:16px;min-height:56px;padding:5px 10px}
+#ui #title .options .iceLinks{position:static;display:flex;flex-wrap:wrap;justify-content:center;width:100%}
+#ui #title .samples{display:none}
+#ui .pzw{inset:0;grid-template-columns:1fr 146px;grid-template-rows:auto minmax(0,1fr);padding:calc(20px + var(--st)) calc(20px + var(--sr)) calc(20px + var(--sb)) calc(36px + var(--sl));gap:6px}
+#ui .pzw .pzl{flex-wrap:wrap;gap:5px}
+#ui .pzw .pzl button{height:56px;width:56px;padding:0;font-size:16px}
+#ui .pzw .pzl button[aria-pressed=true]{background:var(--acc);color:#251405}
+#ui .pzw .pzv{display:flex;flex-wrap:wrap;gap:6px;align-content:center}
+#ui .pzw .pzv .vol{width:46%;margin:0;min-height:56px}
+#ui .pzw .pzv input{width:calc(100% - 42px)}
+#ui #spd{pointer-events:none;top:auto!important;bottom:22px;left:50%;right:auto!important;transform:translateX(-50%)}
+#ui .banner{display:none}
+
+#ui.preview :is(#joy,#btns,#skip,#cap,#gest){display:none!important}
+
+#ui.preview #say,#ui.intro #say,#ui:has(#gauge:not(.hide)) :is(#say,#spd){display:none}

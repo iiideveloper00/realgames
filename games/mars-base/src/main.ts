@@ -62,7 +62,7 @@ async function run() {
     w.engine.beginFrame()
     g.frame(dt)
     // 人物控制器自行查詢碰撞。車停穩且無活動拖車時，世界裡只剩靜態剛體。
-    w.scene.physicsEnabled = !g.paused && (!g.rover.stationary || g.trip.movingBoxes)
+    w.scene.physicsEnabled = !g.paused && !w.stage && (!g.rover.stationary || g.trip.movingBoxes)
     const probe = w.timing, split = probe ? performance.now() : 0
     if (g.flight) g.flight.scene.render()
     else w.scene.render()

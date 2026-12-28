@@ -1,5 +1,5 @@
 /** 台詞一律用台灣人平常講話的說法，字幕與配音共用。
- * id → [說話者, 文字]。錄好的語音放在 public/voice/<id>.m4a，並把 id 加進 VOICED。 */
+ * id → [說話者, 文字]。錄好的語音放在 public/voice/<id>.m4a，並把 id 和台詞字數加進 VOICED。 */
 export const WHO: Record<string, string> = { shui: '水伯', lan: '蘭站長', he: '小禾' }
 export const LINES: Record<string, [string, string]> = {
   t_brk: ['shui', '先放煞車喔，右邊的桿子拉到底。'], t_reg: ['shui', '左邊是汽門，慢慢往上推，老樟就會動了啦。'], t_go: ['shui', '動了動了！有聽到齁，它在喘氣呢。'], t_coal: ['shui', '火變小了，鏟幾把煤下去。'], t_water: ['shui', '水位太低了，按住加水。'], t_stop: ['shui', '快到站了喔，汽門收起來，煞車輕輕拉，對準紅牌子。'],
@@ -19,4 +19,5 @@ export const CAP: Record<string, string> = {
   cross: '鳴笛', cow: '鳴笛', goat: '鳴笛', deer: '鳴笛', fast: '減速', back: '倒滑，煞車', slip: '撒砂', leaf: '撒砂', stall: '汽壓不夠', sig: '停車 → 鳴笛', sig_ok: '放行', m3: '送藥 → 雲頂',
   sw1: '車尾過線再停', sw1_ok: '倒車', sw2_ok: '往前', swd_ok: '倒車', rock: '落石！', rock_push: '慢慢推開', heat: '過熱，鬆手', spur: '鳴笛！', tree: '有倒木', tree_near: '再靠近', log_no: '慢一點', over: '退一點', short: '再往前', buffer: '停！',
 }
-export const VOICED = new Set<string>([])
+// 只讓已錄音的台詞進入遊戲，例如 cow: LINES.cow[1].length。
+export const VOICED: Record<string,number> = {}

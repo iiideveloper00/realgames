@@ -1,0 +1,80 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 460,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.roundup(15,'start');G.sim(3.1,.05);const g=G.g;let delay=0;g.onDebug=dt=>{const m=g.mission;if(m?.missing>=0&&(delay+=dt)>.68){g.guide.press(false);delay=0}};return g.mission.title})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      18000
+    ],
+    [
+      "fps",
+      "圍攏野牛_慢4倍"
+    ],
+    [
+      "shot",
+      "圍攏野牛"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.roundup(16,'gust');G.sim(3.1,.05);const g=G.g;let delay=0;g.onDebug=dt=>{const m=g.mission;if(m?.missing>=0&&(delay+=dt)>.68){g.guide.press(false);delay=0}};return g.mission.title})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      18000
+    ],
+    [
+      "fps",
+      "風雪山隘_慢4倍"
+    ],
+    [
+      "shot",
+      "風雪山隘"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.roundup(16,'final');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      9900
+    ],
+    [
+      "fps",
+      "野牛奔雪_慢4倍"
+    ],
+    [
+      "shot",
+      "野牛奔雪"
+    ]
+  ]
+}

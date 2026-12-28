@@ -13,7 +13,7 @@ const nodes = new Map()
 function element(name = '') {
   const events = new Map(), classes = new Set(name.split('.').filter(Boolean))
   const node = {
-    dataset: {}, style: { setProperty(k,v) { this[k] = v }, getPropertyValue(k) { return this[k] } },
+    hidden:false, dataset: {}, style: { setProperty(k,v) { this[k] = v }, getPropertyValue(k) { return this[k] } },
     get className() { return [...classes].join(' ') },
     set className(v) { classes.clear(); for (const c of v.split(' ')) classes.add(c) },
     classList: { contains: k => classes.has(k), add: (...a) => a.forEach(k => classes.add(k)), remove: (...a) => a.forEach(k => classes.delete(k)), toggle: (k,v) => v ? classes.add(k) : classes.delete(k) },
@@ -56,7 +56,7 @@ const harness = `
     ${tick}
     return tick
   }`
-const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { Float32BufferAttribute, BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { MAP } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
+const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { Float32BufferAttribute, BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { bone } from '${R}/src/ants/render.ts'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { wet, obst, groundH } from '${R}/src/world/sdf.ts'; export { MAP, PITS } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board, onPad } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
 await b.write({ file: out, codeSplitting:false })
 const url = (await import('node:url')).pathToFileURL(path.resolve(out)).href
 const api = {pointer, touchAt, emit, element, ...await import(url), newPage: () => import(url+'?page')}
@@ -69,7 +69,16 @@ G.pick = (goal, map, cond, skip = 0) => { for (let i = 0; i < 900; i++) { const 
 /** 從某處沿搬運路線回巢的路（每 k 公分一點）；教學錄影照著走才不會爬上樹枝 */
 G.route = (c, R = 7, k = 7) => { flowReady(R); let { x, z } = c, o = { x: 0, z: 0 }, a = [[x, z]]; for (let i = 0; i < 90 && Math.hypot(x, z) > 14 && flow(x, z, R, o) >= 0; i++) a.push([(x += o.x * k), (z += o.z * k)]); return a.map((p) => p.map((v) => Math.round(v))) }
 Object.assign(globalThis, { g, G, P }); g.newGame(); g.setQuality('low'); let fail = 0
-if (arg('rain',0)) {
+if (arg('novice',0)) await (await import('./novice.mjs')).novice(g,api)
+else if (arg('living',0)) {
+  const ui=new api.Panels(g,g.hud.root)
+  api.mainLoop(g,new api.Pace(),ui)
+  const count=()=>['resize','blur'].map(k=>listeners.get(k)?.length??0).join()
+  const initial=count()
+  await (await import('./living.mjs')).checkLiving(g,api,ui,(label,ok)=>{if(!ok)throw Error(label);console.log('PASS',label)})
+  if(count()!==initial) throw Error('離場後殘留監聽器')
+}
+else if (arg('rain',0)) {
   const ui=new api.Panels(g,g.hud.root)
   api.mainLoop(g,new api.Pace(),ui)
   const initial=listeners.get('resize')?.length

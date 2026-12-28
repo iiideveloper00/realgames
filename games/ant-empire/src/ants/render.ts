@@ -41,7 +41,7 @@ export class AntRenderer {
     }
     this.draw(a, S, row)
     pose.at.copy(a.c); pose.frame = this.frame; pose.size = a.s
-    for (let i = 0; i < width; i++) pose.data[i] = S.data[start + i]
+    pose.data.set(S.view(row))
   }
   /** 其他級的螞蟻也抄一份到最粗級，只給影子用 */
   end(shadows = true) { const F = this.sets[3]; let k = F.n; if (shadows) { for (let i = 0; i < 3; i++) for (let j = 0; j < this.sets[i].n && k < F.cap; j++) F.copy(k++, this.sets[i], j); for (let j = 0; j < this.ghosts.n && k < F.cap; j++) F.copy(k++, this.ghosts, j); } F.shadowN = k; for (const s of this.sets) s.flush(); this.ghosts.flush() }
@@ -63,7 +63,7 @@ export class AntRenderer {
       const by = k * (0.16 - 0.32 * Math.sin(T * 3.7 + k * 2.2) * f), bx = 0.5 + 0.38 * Math.sin(T * 6.1 + k * 2.6) * f; _pts[1].set(Math.sin(by) * Math.cos(bx), -Math.sin(bx), Math.cos(by) * Math.cos(bx)).multiplyScalar(L2).add(tip)
       S.part(AT.funi + j, _m.multiplyMatrices(H, bone(tip, _pts[1], _y.set(0, 1, 0))))
     }
-    for (let i = 0; i < 6; i++) { a.leg(i, _pts); S.part(AT.femur + i, bone(_pts[0], _pts[1], a.n, s)); S.part(AT.tibia + i, bone(_pts[1], _pts[2], a.n, s)); S.part(AT.tarsus + i, bone(_pts[2], _pts[3], a.n, s)) }
+    for (let i = 0; i < 6; i++) { a.leg(i, _pts); S.bone(AT.femur + i, _pts[0], _pts[1], a.n, s); S.bone(AT.tibia + i, _pts[1], _pts[2], a.n, s); S.bone(AT.tarsus + i, _pts[2], _pts[3], a.n, s) }
   }
 }
 const _bm = new THREE.Matrix4(), _bx = V(), _by = V(), _bz = V()

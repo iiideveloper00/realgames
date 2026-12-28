@@ -99,7 +99,7 @@ for (const bits of [3, 6]) test('daily dish commits once, including old missing 
   g.hud.show = noop
   let finish
   const d = Object.assign(Object.create(Dives.prototype), { g, film: {}, day: { zone: 'stern' }, shards: 3,
-    hush: noop, prep: () => ({ complete: true, naturalWidth: 1 }), pz: { open(...a) { finish = a.at(-1) } } })
+    hush: noop, prep: () => ({ complete: true, naturalWidth: 1 }), pz: { open(...a) { finish = a[5] } } })
   d.done()
   g.save()
   assert.equal(read().bits, bits)
@@ -110,14 +110,22 @@ for (const bits of [3, 6]) test('daily dish commits once, including old missing 
   assert.equal(read().dish.length, 1)
 })
 
-test('portal freezes animation and game timer, cancels 300 ms hold', t => {
+function pauseFixture(t,h,cb) {
+  const make=()=>({...element(),children:[],append(...xs){this.children.push(...xs)}})
+  t.mock.method(document,'createElement',make)
+  Hud.prototype.paused.call(h,{...cb,swap:noop,aid:noop,camera:noop},make(),1)
+  return h.scr
+}
+
+test('portal freezes animation and game timer, cancels pending restart', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = new Hud(), a = { playState: 'running', pause() { this.playState = 'paused' }, play() { this.playState = 'running' } }
   h.root.getAnimations = () => [a]
   let held = 0, timed = 0
-  const b = h.hold('', '重來', () => held++)
-  b.isConnected = true
-  b.pointerdown({ preventDefault: noop })
+  const e=pauseFixture(t,h,{again:()=>held++})
+  const b=e.children[0].children[1]
+  b.onclick()
+  const stale=e.children.at(-1).children[0]
   CLOCK.set(() => timed++, 1000)
   const g = game({ hud: h, inp: { clear: noop }, snd: { pause: noop }, trial: true })
   t.mock.timers.tick(300)
@@ -127,8 +135,10 @@ test('portal freezes animation and game timer, cancels 300 ms hold', t => {
   g.portal(false)
   t.mock.timers.tick(1100)
   assert.deepEqual([held, timed, a.playState], [0, 1, 'running'])
-  b.pointerdown({ preventDefault: noop })
-  t.mock.timers.tick(601)
+  stale.onclick()
+  assert.equal(held,0)
+  b.onclick()
+  e.children.at(-1).children[0].onclick()
   assert.equal(held, 1)
 })
 
@@ -648,10 +658,10 @@ test('puzzle requires a real first drop, respects pointer ownership and replays 
   }
   Object.assign(globalThis, globals)
   const canvas = () => ({ ...element(), getContext: () => ctx })
-  t.mock.method(document, 'createElement', k => k === 'canvas' ? canvas() : (board = { ...element(), remove: noop,
+  t.mock.method(document, 'createElement', k => k === 'canvas' ? canvas() : ({ ...element(), remove: noop,
     querySelector: s => s === '.sk' ? skip : hand, querySelectorAll: () => [canvas(), canvas()] }))
   const pz = new Puzzle()
-  const open = () => pz.open(element(), {}, 7, noop, '', noop)
+  const open = () => { pz.open(element(), {}, 7, noop, '', noop); board=pz.el }
   open()
   const p = pz.ps[0]
   const point = (id, x, y) => ({ pointerId: id, target: { closest: noop }, clientX: x + p.ox + p.c[0], clientY: y + p.oy + p.c[1] })
@@ -696,10 +706,14 @@ test('puzzle requires a real first drop, respects pointer ownership and replays 
   pz.freeze(false)
   assert.ok(skip.disabled)
   board.onpointerdown({ pointerId: 7, target: { closest: noop }, clientX: idlePiece.x + idlePiece.ox + idlePiece.c[0], clientY: idlePiece.y + idlePiece.oy + idlePiece.c[1] })
-  advance(21)
-  assert.ok(hand.style.transform && skip.disabled)
-  advance(20)
-  assert.ok(!skip.disabled && pz.ps.every(s => !s.done))
+  advance(5)
+  assert.ok(hand.style.transform && skip.disabled && !idlePiece.done)
+  advance(6)
+  assert.ok(skip.disabled && !idlePiece.done)
+  board.onpointercancel({pointerId:7})
+  advance(30)
+  assert.ok(!skip.disabled && idlePiece.done)
+  assert.equal(pz.ps.filter(s=>s.done).length,1)
 })
 
 test('unchanged HUD buttons do not toggle classes, recording and arm release restore scan', () => {
@@ -738,17 +752,19 @@ test('all daily zones retain distinct action goals, scoring snapshots and bonus 
     g.got = new Set(['worm', 'sulf'])
     g.o2 = 44
     Object.assign(d, { minHp: 84, time: 301, shots: {}, picked: 0, shards: 0, found: [] })
+    g.floe=null
     const before = d.goalState()
     assert.ok(before.every(q => !q.ok))
     g.got = new Set(ZONES[day.zone].species)
     Object.assign(d, { shots: { [b.sp]: 2 }, picked: a.n, shards: 3, found: ['one'], time: 300, minHp: 85 })
     g.o2 = 45
+    if(day.zone==='floe')g.floe={h:{index:a.n-1,opening:1,minimum:10,stars:()=>[true,true]}}
     assert.equal(d.goalState(live), live)
     assert.ok(live.every(q => q.ok), day.zone + '/' + bonus.id)
     assert.ok(before.every(q => !q.ok))
   }
   assert.deepEqual(zones, new Set(Object.keys(ZONES)))
-  assert.equal(kinds.size, 8)
+  assert.equal(kinds.size, 11)
   d.day = { goals: [{id:'film'}, {id:'sensor'}, {id:'air'}] }
   assert.equal(g.btnFilm,true)
 })
@@ -1095,7 +1111,7 @@ test('survey gives each action time, validates the live ping and allows only a s
   assert.ok(hints.has('lever'))
 })
 
-test('menu long press has one owner and manual pause survives portal pause', t => {
+test('home requires confirmation and manual pause survives portal pause', t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const h = new Hud()
   const a = { playState:'running', pause(){this.playState='paused'}, play(){this.playState='running'} }
@@ -1108,13 +1124,15 @@ test('menu long press has one owner and manual pause survives portal pause', t =
   g.portal(true); g.portal(false)
   assert.equal(a.playState,'paused')
   let done = 0
-  const b = h.hold('', '回船', () => done++)
-  b.isConnected = true
-  b.pointerdown({pointerId:1,preventDefault:noop})
-  t.mock.timers.tick(450)
-  b.pointerdown({pointerId:2,preventDefault:noop})
-  b.pointerup({pointerId:2})
-  t.mock.timers.tick(151)
+  const panel=pauseFixture(t,h,{home:()=>done++})
+  const b=panel.children[0].children[0]
+  b.onclick()
+  t.mock.timers.tick(1500)
+  assert.equal(done,0)
+  panel.children.at(-1).children[1].onclick()
+  assert.equal(done,0)
+  b.onclick()
+  panel.children.at(-1).children[0].onclick()
   assert.equal(done,1)
   g.pause(false)
   assert.equal(a.playState,'running')
@@ -1608,7 +1626,7 @@ test('21 real daily settlement after abandoning and reopening a dish',async()=>{
     let finish
     q.mission=DAILY;q.inp.clear=noop
     Object.assign(q.dv,{day:{key:'20261227',zone:'stern'},base:{set:noop},shards:3,score:()=>({tot:50,g:'C',st:[]}),
-      prep:()=>({complete:true,naturalWidth:1}),pz:{open(...args){finish=args.at(-1)}}})
+      prep:()=>({complete:true,naturalWidth:1}),pz:{open(...args){finish = args[5]}}})
     q.dv.done()
     return finish
   }
@@ -2018,7 +2036,7 @@ test('salvage production screenshot steps, trial never writes to player storage'
   }
   assert.deepEqual(shots.map(x=>x[0]),[12,12,12,13,13,13,13])
   assert.ok(shots[2][2] && shots[5][2]);assert.equal(g.mode,'done')
-  for(const [op,arg] of JSON.parse(readFileSync(new URL('./phone_add.json',import.meta.url),'utf8')).do){
+  for(const [op,arg] of JSON.parse(readFileSync(new URL('./phone_add_prev.json',import.meta.url),'utf8')).do){
     if(op==='js') {
       assert.equal(await Function('window','setTimeout','return '+arg)({__game:api},wait),MISSIONS[g.mission].name)
       assert.equal(g.salvage.h.assisted,arg.includes("'haul'"))
@@ -2311,4 +2329,285 @@ test('R20 manual restart exits assistance after backgrounding; five trips free l
   assert.equal(g.salvage,null)
   assert.ok(d.c2.cipher)
   assert.equal(read().fin[13],3)
+})
+
+async function polarTrip(t,read){
+  const sim=await launchSalvage(t,read)
+  const {REGS}=await import('../src/map.ts')
+  Object.assign(sim.g.map,{R:REGS,le:[element(),element()]})
+  return sim
+}
+function polarTouch(sim,a,r=1){
+  const v=sim.g.floe
+  return sim.contact(17,VP.w/2+v.r*r*Math.sin(a),VP.h/2-v.r*r*Math.cos(a))
+}
+for(const width of [522,915])test('polar title → stick → trace → reload → both results and home '+width,async t=>{
+  const prev={...VP}
+  VP.w=width; VP.h=width===522?320:412
+  t.after(()=>Object.assign(VP,prev))
+  const read=storage({v:1,done:3,fin:{6:3,7:2,8:1,9:2,10:2,11:1,12:3,13:2},ups:{hull:2},pts:820,tut:true,rs:null})
+  let sim=await polarTrip(t,read)
+  assert.ok(!sim.g.open(15));assert.equal(sim.g.s.lab.melt,undefined)
+  for(const m of [14,15]){
+    assert.equal(sim.screen.nova.name,MISSIONS[m].name)
+    sim.screen.nova.go()
+    let reload=false,wet=false,loops=0,prev=-1,angle=0
+    const dir=width===522?-1:1
+    for(let j=0;j<9000&&sim.g.mode==='dive';j++){
+      const {g,contact}=sim, v=g.floe,h=v.h, zone=g.hud.zone
+      g.cam.aspect=VP.w/VP.h
+      if(!h.cutting && j%9===0){
+        const a=Math.atan2(h.dx*.7,h.dz)
+        zone.pointerup(contact(1))
+        zone.pointerdown(contact(1,112,239))
+        zone.pointermove(contact(1,112+Math.sin(a)*48,239-Math.cos(a)*48))
+      }
+      if(h.cutting && !h.opening && !v.pad.hidden){
+        if(prev!==h.index){
+          prev=h.index; angle=h.angle
+          v.pad.onpointerdown(polarTouch(sim,angle))
+          assert.equal(v.owner,17)
+        }else{
+          angle+=dir*.043
+          v.pad.onpointermove(polarTouch(sim,angle))
+          if(h.opening)loops++
+        }
+        if(!reload && Math.abs(h.arc)>2.1 && !h.opening){
+          g.leave();const before=migrate(read())
+          assert.equal(before.rs.m,m);assert.match(before.rs.ck,/^ice:/)
+          if(m===14)assert.equal(before.lab.melt,undefined)
+          sim=await polarTrip(t,read);sim.g.depart()
+          assert.ok(Math.abs(sim.g.floe.h.arc-h.arc)<.002)
+          assert.equal(sim.g.floe.owner,-1)
+          prev=-1;reload=true;continue
+        }
+      }
+      g.tick(1/30)
+      if(h.cutting&&!h.opening&&Math.abs(h.arc)>1.8) {
+        const p=v.lamp.clone().project(g.cam)
+        assert.ok(Math.hypot(p.x*VP.w/2-v.r*Math.sin(h.angle),p.y*VP.h/2-v.r*Math.cos(h.angle))<4)
+      }
+      if(h.final&&h.opening>5)wet ||= g.cam.position.y>0 && v.scene.sky.visible
+    }
+    const {g,screen}=sim,{h,scene}=g.floe
+    t.diagnostic('polar '+m+' '+h.time.toFixed(1)+'s / '+loops+' holes / minimum '+h.minimum.toFixed(1))
+    assert.equal(g.mode,'done',h.checkpoint());assert.ok(reload&&wet);assert.equal(loops,m===14?1:6)
+    assert.ok(h.time>=(m===14?60:120)&&h.time<=(m===14?180:300))
+    assert.equal(read().lab.melt,1);assert.equal(read().fin[m],3)
+    assert.equal(read().rs,null);assert.equal(read().fin[13],2)
+    assert.equal(screen.result.title,MISSIONS[m].name)
+    screen.ok();assert.equal(g.floe,null);assert.equal(scene.root.parent,null)
+    g.back();assert.equal(g.mode,'title')
+  }
+})
+test('polar idle, fast swipe, portal cancellation and assistance never teach',async t=>{
+  const read=storage(fresh()),sim=await polarTrip(t,read),{g,d}=sim
+  d.pz.freeze=g.snd.pause=noop;g.hud.root.getAnimations=()=>[]
+  t.after(()=>CLOCK.freeze(false))
+  g.dive(15);g.tick(.033);const v=g.floe,h=v.h
+  v.pad.onpointerdown(polarTouch(sim,0));v.pad.onpointermove(polarTouch(sim,1))
+  assert.equal(h.arc,0);assert.equal(v.owner,-1)
+  v.pad.onpointerdown(polarTouch(sim,0));g.portal(true)
+  v.pad.onpointermove(polarTouch(sim,.12))
+  assert.equal(h.arc,0);assert.equal(v.owner,-1)
+  g.portal(false)
+  for(let i=0;i<790;i++)g.tick(1/30)
+  assert.ok(!v.finger.hidden&&h.help&&!h.opening)
+  v.help.onclick();assert.ok(h.opening&&h.assisted)
+  assert.deepEqual(h.stars(),[false,false]);assert.equal(read().lab.melt,undefined)
+  for(let i=0;i<1350;i++)g.tick(1/30)
+  assert.equal(h.index,1);assert.ok(h.retry);assert.equal(h.minimum,0)
+})
+test('polar production hooks run both JSON scripts, clean up every view and never save',async t=>{
+  const {measurement}=await import('../src/measure.ts')
+  const read=storage(fresh()),before=read(),{g}=await polarTrip(t,read),api=measurement(g)
+  const wait=(r,ms)=>{for(let i=0;i<Math.ceil(ms*.03)&&g.mode==='dive';i++)g.tick(1/30);r()}
+  for(const name of ['phone_add','newlevel4_steps']){
+    for(const [op,arg] of JSON.parse(readFileSync(new URL('./'+name+'.json',import.meta.url),'utf8')).do){
+      if(op==='js'){
+        const last=g.floe?.scene.root
+        assert.equal(await Function('window','setTimeout','return '+arg)({__game:api},wait),MISSIONS[g.mission].name)
+        if(last)assert.equal(last.parent,null)
+        if(arg.includes("'light'"))assert.ok(g.floe.h.opening)
+        if(arg.includes("'cut'"))assert.ok(g.floe.h.cutting&&!g.floe.h.opening)
+      }else if(op==='wait')wait(noop,arg)
+      else if(op==='shot'&&arg==='破冰換氣')assert.ok(g.floe.scene.plumes.visible && g.cam.position.y>0)
+    }
+  }
+  assert.equal(g.mode,'done');g.leave();assert.deepEqual(read(),before)
+})
+
+test('polar daily runs actual route, restores raised ice and awards the permanent photo',async t=>{
+  const {daily,dayKey}=await import('../src/daily.ts')
+  let d0
+  for(let i=1;i<=365;i++){
+    const key=dayKey(new Date(2027,0,i))
+    const q=daily(key,2,()=>true)
+    if(q.zone!=='floe')continue
+    assert.notEqual(daily(key,2,m=>m!==14).zone,'floe')
+    d0=q;break
+  }
+  assert.ok(d0)
+  const read=storage({...fresh(),ups:{...fresh().ups,hull:2},fin:{14:1}})
+  const launch=async()=>{
+    const sim=await polarTrip(t,read)
+    sim.d.today=()=>d0
+    sim.g.fx.sparks=noop
+    sim.d.base.set=noop
+    sim.g.dive(DAILY)
+    return sim
+  }
+  let sim=await launch(),reloaded=false
+  assert.equal(sim.g.floe.h.points.length,d0.goals[0].n)
+  for(let j=0;j<5600&&sim.g.mode==='dive';j++){
+    const {g,contact}=sim,v=g.floe,h=v.h
+    if(!h.cutting&&j%10===0){
+      const a=Math.atan2(h.dx*.7,h.dz),z=g.hud.zone
+      z.pointerup(contact(1));z.pointerdown(contact(1,112,240))
+      z.pointermove(contact(1,112+Math.sin(a)*48,240-Math.cos(a)*48))
+    }
+    if(h.cutting&&!h.opening){
+      if(v.owner<0)v.pad.onpointerdown(polarTouch(sim,h.angle))
+      else v.pad.onpointermove(polarTouch(sim,h.angle+.045))
+    }
+    if(!reloaded&&h.opening>2.5){
+      g.leave();sim=await launch();reloaded=true
+      assert.ok(Math.abs(sim.g.floe.h.opening-h.opening)<.01)
+      continue
+    }
+    g.tick(1/30)
+  }
+  assert.ok(reloaded);assert.equal(sim.g.mode,'done')
+  assert.equal(read().log[d0.key].z,'floe')
+  assert.equal(read().atlas.floe,4);assert.equal(sim.screen.result.grade,'S')
+  assert.equal(read().rs,null)
+  sim.screen.ok();assert.equal(sim.g.floe,null)
+})
+
+test('polar cut and finale have a clear view, ice thickness, material bindings and an open channel',async t=>{
+  const {ShaderLib,Raycaster}=await import('three')
+  const {Bank}=await import('../src/tex.ts')
+  const {measurement}=await import('../src/measure.ts')
+  const {g}=await polarTrip(t,storage(fresh()))
+  g.texs=new Bank({},4)
+  const api=measurement(g)
+  for(const m of [14,15]){
+    api.go(m,'cut');g.tick(1/30)
+    const {h,scene}=g.floe,[x,z]=h.target, shell=scene.plugs.at(-1).children[0]
+    const shader={...ShaderLib.standard,uniforms:{}}
+    shell.material.onBeforeCompile(shader)
+    assert.equal(shell.material.map,g.texs.t.ice)
+    assert.equal(shader.uniforms.drift.value,g.texs.t.glacier)
+    assert.match(shader.fragmentShader,/normal=lumBump\(normal,-vViewPosition,gH,0.65\)/)
+    scene.root.updateMatrixWorld()
+    const ray=new Raycaster(),ice=[]
+    scene.root.traverse(o=>{if(o.material===shell.material)ice.push(o)})
+    const through=(offset)=>{
+      ray.set(new V(x+.15,-18,z+offset),new V(0,1,0))
+      return ray.intersectObjects(ice,false)
+    }
+    let hits=through(.1)
+    assert.ok(hits.length>=2&&hits.at(-1).distance-hits[0].distance>1.45)
+    assert.ok(through(-8).length>=2)
+    for(let i=0;i<32;i++){
+      const a=i*Math.PI/16,p=new V(x+4.9*Math.sin(a),-1.55,z+4.9*Math.cos(a))
+      ray.set(g.cam.position,p.sub(g.cam.position).normalize())
+      assert.equal(ray.intersectObjects(scene.whales,false).length,0)
+    }
+    h.opening=9.8;g.tick(1/30);scene.root.updateMatrixWorld()
+    assert.equal(through(.1).length,0)
+    assert.equal(through(-8).length,0)
+    assert.ok(scene.whales.every(w=>w.position.z<z-7))
+    let disposed=0
+    shell.material.addEventListener('dispose',()=>disposed++)
+    shell.geometry.addEventListener('dispose',()=>disposed++)
+    g.dock();assert.equal(disposed,2)
+  }
+})
+
+test('school batches trigonometry and reappears on the first visible frame',async()=>{
+  const {School}=await import('../src/creatures.ts')
+  const {BufferGeometry,MeshBasicMaterial}=await import('three')
+  const n=136,s=new School('fusilier',new BufferGeometry(),new MeshBasicMaterial(),n,
+    (_t,v)=>v.set(0,-3,0),new V(1,1,1),2,.42,0,new BufferGeometry())
+  const ctx={cam:new V(0,-3,105),sub:new V(0,-3,110),subV:new V(),dir:new V(0,0,-1),t:20}
+  s.update(.033,ctx)
+  assert.equal(s.mesh.count+s.low.count,0)
+  ctx.cam.z=94
+  s.update(.005,ctx)
+  assert.ok(s.mesh.visible);assert.equal(s.low.count,n)
+  for(let i=0;i<n;i++){
+    const b=i*6,p=s.phases,t=ctx.t*.4
+    assert.ok(Math.abs(Math.cos((t+i)*.9)-p[b+4]*Math.cos(t*.9)-p[b+5]*Math.sin(t*.9))<1e-12)
+    assert.ok(Math.abs(Math.sin((t+i)*1.3)-p[b+2]*Math.cos(t*1.3)-p[b+3]*Math.sin(t*1.3))<1e-12)
+  }
+})
+
+test('polar rubbing a short arc, a missing segment or repeated jumps never close the seam',async()=>{
+  const {Passage}=await import('../src/floe.ts')
+  const h=new Passage(15)
+  assert.ok(h.touch(0,1,true))
+  for(let i=0;i<500;i++){h.advance(1/60,0,0);h.touch(i%2?.025:0,1)}
+  assert.ok(h.arc<.03&&!h.opening)
+  for(let i=0;i<5;i++){
+    h.advance(.04,0,0)
+    assert.ok(h.touch(h.angle,1,true));h.touch(h.angle+.012,1)
+    assert.equal(h.touch(h.angle+.93,1),false)
+  }
+  assert.ok(h.showing&&h.help&&!h.opening)
+  h.assist()
+  assert.ok(h.opening&&h.assisted)
+  const q=new Passage(15,h.checkpoint())
+  assert.ok(q.opening&&q.assisted);assert.deepEqual(q.stars(),[false,false])
+})
+
+test('novice mobile navigation, visible targets and level completion',async t=>{
+  const {run}=await import('./novice.mjs')
+  await run(t,{polarTrip,storage,element,noop,VP,fresh,MISSIONS,U})
+})
+
+test('embedded menu buttons, return origin and compact landscape layout',t=>{
+  const make=tag=>({...element(),tag,children:[],append(...a){this.children.push(...a)},
+    insertAdjacentHTML:noop,setAttribute(k,v){this[k]=v}})
+  t.mock.method(document,'createElement',make)
+  const h=new Hud(),prev=window.parent,url=globalThis.location,posts=[]
+  t.after(()=>{
+    if(prev===undefined)delete window.parent;else window.parent=prev
+    if(url===undefined)delete globalThis.location;else globalThis.location=url
+  })
+  globalThis.location={origin:'https://test.invalid'}
+  window.parent=window
+  let entered=0
+  const title=()=>h.title(()=>entered++,noop,null,null,null,'冰層之下・白鯨')
+  title()
+  assert.equal(h.scr.children.length,3)
+  h.scr.children[1].children[0].onclick()
+  assert.equal(entered,1)
+  window.parent={postMessage:(...q)=>posts.push(q)}
+  const css=readFileSync(new URL('../src/style.css',import.meta.url),'utf8')
+  assert.match(css,/\.guided \.context\{[^}]*width:104px;height:104px/)
+  assert.match(css,/\.title \.go\{height:96px;min-width:192px/)
+  for(const [w,H] of [[640,300],[915,412]]){
+    const bounds=(...items)=>{
+      items.forEach(([x,y,l,h],i)=>{
+        assert.ok(x>=20 && y>=20 && x+l<=w-20 && y+h<=H-20 && Math.min(l,h)>=56)
+        assert.ok(x>=28||y+h<=H/2-29||y>=H/2+29)
+        for(const [u,v,a,b] of items.slice(i+1))
+          assert.ok(x+l<=u||u+a<=x||y+h<=v||v+b<=y)
+      })
+    }
+    title()
+    assert.match(h.scr.children[0].innerHTML,/白鯨/)
+    const home=h.scr.children.at(-1)
+    assert.equal(home['aria-label'],'主頁');home.onclick()
+    bounds([40,H-130,192,96],[w-76,20,56,56],[w-144,20,56,56])
+    h.paused({camera:noop,aid:noop,swap:noop},make('div'),0,h.eco(false,noop))
+    const row=h.scr.children[0].children,dx=56+w*.01
+    assert.equal(row.length,9);row.at(-1).onclick()
+    bounds(...row.map((_,i)=>[w/2-28+(i-4)*dx,20,56,56]),[w/2-110,100,220,96],[w/2+130,116,64,64],[w/2-245,H-76,490,56])
+    h.result({title:'冰層之下・白鯨',sub:'2:10',stars:[],pts:120,next:'下一站'}, {ok:noop,again:noop})
+    assert.equal(h.scr.children[0].children.length,2)
+    bounds([w/2-143,H-120,168,96],[w/2+47,H-100,96,56])
+  }
+  assert.deepEqual(posts,Array.from({length:4},()=>[{type:'portal-home'},location.origin]))
 })

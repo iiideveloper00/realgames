@@ -8,15 +8,40 @@ const BIT = new Set(['cr', 'rocker', 'hlink', 'ram0', 'ram1', 'dr0', 'dr1']);
 /** 陰影通道減量：影子範圍外的不畫、影子落不進鏡頭的不畫、就緒檢查只做一次、只留深度（手機少讀寫一張 8 MB 的顏色圖） */
 export function tuneShadow(sg: ShadowGenerator, floor: () => number) {
   const rt = sg.getShadowMap()!, out: AbstractMesh[] = [], g = sg as any, F = Array.from({ length: 6 }, () => new Plane(0, 0, 0, 0));
+  const along = new Float64Array(6);
   rt.getCustomRenderList = (_, list, len) => {
-    out.length = 0; if (!list) return out; const M = sg.getTransformMatrix().m, k = Math.hypot(M[0], M[4], M[8]), L = (sg.getLight() as any).direction, cam = g._scene.activeCamera, off = +((rt as any).all ?? 0) && ((rt as any).all === true ? 7 : (rt as any).all) /* 檢查用：1 朝陽的地、2 小零件、4 鏡頭外，關掉哪幾條 */, E = cam?.globalPosition, low = floor(), Ly = Math.max(.2, -L.y); if (E && !(off & 4)) Frustum.GetPlanesToRef(cam.getTransformationMatrix(), F);
+    out.length = 0; if (!list) return out; const M = sg.getTransformMatrix().m, k = Math.hypot(M[0], M[4], M[8]), L = (sg.getLight() as any).direction, cam = g._scene.activeCamera, off = +((rt as any).all ?? 0) && ((rt as any).all === true ? 7 : (rt as any).all) /* 檢查用：1 朝陽的地、2 小零件、4 鏡頭外，關掉哪幾條 */, E = cam?.globalPosition, low = floor(), Ly = Math.max(.2, -L.y); const clip = E && !(off & 4);
+    if (clip) {
+      Frustum.GetPlanesToRef(cam.getTransformationMatrix(), F);
+      // 投影長度 t 非負，只需檢查兩端較靠近平面內側的一端。
+      for (let q = 0; q < 6; q++) if (q !== 1) {
+        const n = F[q].normal;
+        along[q] = Math.max(0, n.x * L.x + n.y * L.y + n.z * L.z);
+      }
+    }
     for (let i = 0; i < len; i++) {
       const m = list[i] as AbstractMesh; if (!m.isEnabled() || !m.isVisible || (m as any)._flat && !(off & 1) || (m as any)._lit && !(off & 1)) continue; /* _lit＝整塊地都朝著太陽，投不出影子 */
-      if (!m.alwaysSelectAsActiveMesh) { const b = m.getBoundingInfo().boundingSphere, c = b.centerWorld, r = 1 + b.radiusWorld * k; if (Math.abs(c.x * M[0] + c.y * M[4] + c.z * M[8] + M[12]) > r || Math.abs(c.x * M[1] + c.y * M[5] + c.z * M[9] + M[13]) > r) continue;
-        /* 從它自己沿著光往下拉到最低的地面，整段都在鏡頭某一側外面，影子就看不到；影子隔一格才更新，留一點餘裕 */
-        if (E && !(off & 4)) { const R = b.radiusWorld, t = Math.max(0, c.y + R - low) / Ly, dx = L.x * t, dy = L.y * t, dz = L.z * t, w = -(R + 1.5 + .06 * Math.hypot(c.x - E.x, c.y - E.y, c.z - E.z)); let hid = false; for (let q = 0; q < 6 && !hid; q++) { if (q === 1) continue; const P = F[q], n = P.normal, d = n.x * c.x + n.y * c.y + n.z * c.z + P.d; hid = d < w && d + n.x * dx + n.y * dy + n.z * dz < w; } if (hid) continue; } }
-      else if (m.hasThinInstances && !(m as any).thinInstanceCount) continue;
-      if (E && !(off & 2) && !m.hasThinInstances) { const b = m.getBoundingInfo().boundingSphere, c = b.centerWorld, r = b.radiusWorld, q = BIT.has(m.name) ? 14 : r / .012; if (r < 1 && (c.x - E.x) ** 2 + (c.y - E.y) ** 2 + (c.z - E.z) ** 2 > q * q) continue; } /* 遠處的小零件，影子不到幾個點 */
+      if (m.alwaysSelectAsActiveMesh && m.hasThinInstances && !(m as any).thinInstanceCount) continue;
+      const b = m.getBoundingInfo().boundingSphere, c = b.centerWorld, R = b.radiusWorld;
+      const r = 1 + R * k;
+      if (!m.alwaysSelectAsActiveMesh && (Math.abs(c.x*M[0]+c.y*M[4]+c.z*M[8]+M[12]) > r ||
+          Math.abs(c.x*M[1]+c.y*M[5]+c.z*M[9]+M[13]) > r)) continue;
+      if (E) {
+        const x = c.x - E.x, y = c.y - E.y, z = c.z - E.z, d2 = x*x + y*y + z*z;
+        if (R < 1 && !(off & 2) && !m.hasThinInstances) {
+          const limit = BIT.has(m.name) ? 14 : R / .012;
+          if (d2 > limit * limit) continue;
+        }
+        if (clip && !m.alwaysSelectAsActiveMesh) {
+          const t = Math.max(0, c.y + R - low) / Ly, w = -(R + 1.5 + .06 * Math.sqrt(d2));
+          let hid = false;
+          for (let q = 0; q < 6 && !hid; q++) if (q !== 1) {
+            const P = F[q], n = P.normal, d = n.x*c.x + n.y*c.y + n.z*c.z + P.d;
+            hid = d < w && d + along[q]*t < w;
+          }
+          if (hid) continue;
+        }
+      }
       out.push(m);
     }
     return out;

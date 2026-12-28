@@ -19,7 +19,7 @@ export function powerPage(S: Sim, o: Now) {
   return `<div class="cutp" style="background-image:${IMG('none')}">${ROOMS.map(([k, , , l, r]) => gone[k] ? '' : `<div class="col" data-c="${k}" style="left:${pc(l)}%;width:${(r - l) / W * 100}%">${col(l, r, 'dark', 'dk')}${has[k] ? col(l, r, 'lit', 'lt') : ''}</div>`).join('')}<div id="pwl">${ROOMS.map(([k, i, n, l, r], q) => has[k] ? `<button class="rm" data-k="${k}" role="switch" aria-label="${n}" style="grid-column:${q+1}"><span class="chip">${icon(i, 30)}</span></button><span class="fl" data-f="${k}" style="--x:${pc((l + r) / 2)};--n:${q}"></span>` : '').join('')}</div></div><div class="haze${o.storm > .3 ? ' st' : ''}"></div>
 <div id="pwt" role="img"><div class="bt"><u></u><s></s></div><span class="sn">${icon('sun', 46)}</span></div><button class="go rb" id="pk" aria-label="好了">${icon('check', 34)}</button><div class="g hnd">${icon('tap')}</div>`
 }
-export function power(h: Hud, S: Sim, o: Now & { lesson: boolean; done: (manual: boolean) => void; click: () => void; sound: (k: 'on' | 'off' | 'dead' | 'ok') => void }) {
+export function power(h: Hud, S: Sim, o: Now & { help?:boolean;lesson: boolean; done: (manual: boolean) => void; click: () => void; sound: (k: 'on' | 'off' | 'dead' | 'ok') => void }) {
   const { has } = state(S)
   const loads = demand(S, o.temp ?? outTemp(o.hour, o.storm), o.car > 0, has.oxy, has.green, has.tower)
   const kw = (k: SysId) => loads[k], need = o.storm > .3 ? 3 : 6   // 要撐多久：沙塵最濃的三小時，平常看六小時
@@ -51,13 +51,14 @@ export function power(h: Hud, S: Sim, o: Now & { lesson: boolean; done: (manual:
     }
     const tick = () => {
       if (!el.isConnected) return; raf = requestAnimationFrame(tick); const n = performance.now(), dt = Math.min(.1, (n - last) / 1000); last = n; if (document.hidden || h.shell || h.background || portrait.matches) return; lesson.elapsed += dt; refresh(); t += dt; still += dt; if (t > CYC) { t = 0; dead = won = false }
+      if(o.lesson&&o.help!==false&&lesson.elapsed>=10&&!lesson.manual&&!h.input.touching&&!h.input.rescued){h.input.rescued=true;pk.click();return}
       const u = Math.min(1, t / RUN), v = L + (A - L) * u, k = Math.max(0, v); sty(bar, 'transform', `scaleX(${k.toFixed(3)})`); top.classList.toggle('lo', k < .16); top.classList.toggle('mid', k >= .16 && k < .4); if (k <= 0 && !dead) { dead = true; o.sound('dead') } if (out !== dead) { el.classList.toggle('out', out = dead); shown = null } if (ok && u >= 1 && !won) { won = true; if (still < CYC) o.sound('ok') } top.classList.toggle('win', won)
       // 一時沒動作：手指點給你看。電不夠就指最不急的一間，夠了就指打勾
       if (still < (lesson.ready ? 2.4 : .35)) return
       const q = lesson.ready && (ok || o.lesson || !target) ? pk : target, viewport = innerWidth * 10000 + innerHeight
       if (!q || (q === shown && size === viewport)) return
       shown = q; size = viewport
-      const r = q.getBoundingClientRect(); hand.style.left = r.left + r.width / 2 - 26 + 'px'; hand.style.top = Math.min(r.top + r.height / 2 - 4, innerHeight - 58) + 'px'; hand.classList.add('on')
+      const r = q.getBoundingClientRect(); hand.style.left = r.left + r.width / 2 - 28 + 'px'; hand.style.top = Math.min(r.top + r.height / 2 - 8, innerHeight - 58) + 'px'; hand.classList.add('on')
     }
     el.querySelectorAll<HTMLElement>('.rm').forEach(b => { b.onclick = () => { const k = b.dataset.k as SysId; S.on[k] = !S.on[k]; o.sound(S.on[k] ? 'on' : 'off'); sum() } }); pk.onclick = () => { if (!lesson.confirm()) { refresh(); still = 3; shown = null; o.click(); return } cancelAnimationFrame(raf); o.click(); close(); if (o.lesson && !lesson.manual) h.assisting(); o.done(lesson.manual) }; sum(); tick()
   }, 'cutw')
@@ -71,6 +72,6 @@ export class PowerLesson {
   misses = 0
   constructor(private required: boolean) {}
   get manual() { return this.changed && this.ok }
-  get ready() { return !this.required || this.manual || this.elapsed >= 40 || this.misses >= 4 && this.elapsed >= 20 }
+  get ready() { return !this.required || this.manual || this.elapsed >= 10 || this.misses >= 2 && this.elapsed >= 6 }
   confirm() { if (this.ready) return true; this.misses++; return false }
 }

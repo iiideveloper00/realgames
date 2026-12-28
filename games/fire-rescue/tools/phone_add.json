@@ -1,0 +1,17 @@
+{"tag":"phone","phone":1,"w":915,"h":412,"dpr":2.625,"cpu":4,"max":340,"do":[
+  ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('山火載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.wildfire(13,'line');await wait(()=>G.mode==='play'&&G.tw?.m.id==='cabin'&&G.tw.sim.s.blade>0);return G.tw.m.title})()"],
+  ["mark"],
+  ["wait",11000],
+  ["fps","山屋防線_慢4倍"],
+  ["shot","山屋防線"],
+  ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('山火載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.wildfire(14,'water');await wait(()=>G.mode==='play'&&G.tw?.m.id==='village'&&G.coach.cur);return G.tw.m.title})()"],
+  ["mark"],
+  ["wait",11000],
+  ["fps","山火夜襲_慢4倍"],
+  ["shot","山火夜襲"],
+  ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('山火載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.wildfire(14,'dawn');await wait(()=>G.mode==='play'&&G.tw?.m.id==='village'&&G.tw.sim.s.dawn>0);return G.tw.m.title})()"],
+  ["mark"],
+  ["wait",7800],
+  ["fps","晨雨散煙_慢4倍"],
+  ["shot","晨雨散煙"]
+]}

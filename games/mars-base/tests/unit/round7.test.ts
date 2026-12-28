@@ -1,3 +1,4 @@
+import { Game } from '../../src/game/game'
 import { expect, it, vi } from 'vitest'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { SimClock } from '../../src/game/simClock'
@@ -85,7 +86,7 @@ it('地圖排除對角重疊、瀏海、右上關閉鍵與底部手勢列', () =
 it('長時間全按或停住時，閥門、鑽機有出口且不記成學會', () => {
   const nop = () => {}, learn = vi.fn(), done = vi.fn()
   const g: any = {
-    hud: { input: { mx: 0 }, assisting: nop, action: nop, gesture: nop, gauge: nop, toast: nop },
+    helpOn:true, takeHelp:Game.prototype.takeHelp, hud: { input: { mx: 0 }, assisting: nop, action: nop, gesture: nop, gauge: nop, toast: nop },
     hero: { teleport: nop }, S: { step: 4 }, w: { terrain: { height: () => 0 }, dust: { puff: nop } },
     view: () => ({ m: {}, world: () => new Vector3(), needle: { rotation: {} }, valve: { rotation: {} } }),
     snd: { hiss: nop, loop: nop, powerUp: nop, ok: nop }, jolt: nop, endMini: nop, knows: () => false, learn,
@@ -97,10 +98,12 @@ it('長時間全按或停住時，閥門、鑽機有出口且不記成學會', (
     const drill: any = new DrillMini(new Vector3(), done)
     drill.beat = { step: () => false }
     for (const m of [valve, drill]) {
-      done.mockClear()
+      done.mockClear();g.hud.input.rescued=false
       for (let i = 0; i < 60 * 30 && !done.mock.calls.length; i++) {
-        m.update(g, 1 / 30, held)
-        if (i === 20 * 30) expect(done).not.toHaveBeenCalled()
+        g.hud.input.touching=held && i<360
+        m.update(g, 1 / 30, g.hud.input.touching)
+        if (i === 9 * 30) expect(done).not.toHaveBeenCalled()
+        if(i===301)expect(done).toHaveBeenCalledTimes(held?0:1)
       }
       expect(done).toHaveBeenCalledOnce()
       expect(learn).not.toHaveBeenCalled()
@@ -177,21 +180,22 @@ it('直拿時電力課不倒數，回到橫向才計入等待時間', async () =
   const { newSim } = await import('../../src/base/sim')
   const noop = () => {}, portrait = { matches: true }, done = vi.fn(), assist = vi.fn()
   let tick: any, time = 0
-  const button: any = { classList: { add: noop, remove: noop, toggle: noop }, style: {}, setAttribute: noop,
+  const button: any = { click(){this.onclick()},classList: { add: noop, remove: noop, toggle: noop }, style: {}, setAttribute: noop,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 56, height: 56 }) }
   const panel = { ...button, isConnected: true, querySelector: () => button, querySelectorAll: () => [] }
   vi.stubGlobal('document', { hidden: false }); vi.stubGlobal('matchMedia', () => portrait)
   vi.stubGlobal('requestAnimationFrame', (f: any) => { tick = f }); vi.stubGlobal('cancelAnimationFrame', noop)
   vi.stubGlobal('innerWidth', 568); vi.stubGlobal('innerHeight', 320)
   const now = vi.spyOn(performance, 'now').mockImplementation(() => time)
-  power({ sheet: (_: string, f: any) => f(panel, noop), assisting: assist } as any, newSim(),
+  power({ input:{} as any, sheet: (_: string, f: any) => f(panel, () => {panel.isConnected=false}), assisting: assist } as any, newSim(),
     { lesson: true, hour: 9, storm: 1, car: 1, done, click: noop, sound: noop })
   for (let i = 0; i < 410; i++) { time += 100; tick() }
   button.onclick()
   expect(done).not.toHaveBeenCalled()
   portrait.matches = false
-  for (let i = 0; i < 410; i++) { time += 100; tick() }
-  button.onclick()
+  for (let i = 0; i < 99; i++) { time += 100; tick() }
+  expect(done).not.toHaveBeenCalled()
+  for(let i=0;i<3;i++){time+=100;tick()}
   expect(done).toHaveBeenCalledWith(false)
   expect(assist).toHaveBeenCalledOnce()
   now.mockRestore(); vi.unstubAllGlobals()

@@ -10,6 +10,7 @@ vec4 smokeAt(vec3 p,out vec4 sk,out float H){ vec2 uv=p.xz*uInv.xy; sk=textureLo
 float smokeDens(vec3 p,vec4 sk,float H,vec4 n){ float L=H-sk.r*10.; float b=L+(n.r-.5)*.75*min(1.,sk.r*8.); float d=smoothstep(-.22,.42,p.y-b)*step(p.y,H+.02);
   return sk.g*1.4*(d*(.55+n.g*.9)+.035*min(1.,sk.r*10.)); }
 `
+// 煙密度與天花板滾火都低的區段，跳過後面的雜訊取樣。
 const SMOKE_F = `precision highp float; varying vec2 vUv; uniform sampler2D uDepth; uniform mat4 uIP,uIV; uniform vec3 uCam; uniform vec3 uBox; uniform vec3 uLampP,uLampD; uniform float uLamp,uFrame; uniform int uN; uniform vec3 uFireCol; uniform vec3 uStrobe; uniform float uFog; uniform vec2 uS;
 ${SMOKE_FN}
 vec3 fireRamp(float t){ return vec3(1.,.36,.06)*smoothstep(0.,.45,t)*1.6+vec3(1.,.62,.18)*smoothstep(.35,.9,t)*2.4+vec3(.7,.6,.35)*smoothstep(.75,1.2,t)*2.; }
@@ -23,12 +24,11 @@ void main(){
       for(int i=0;i<STEPS;i++){ if(i>=uN) break;
         float u=(float(i)+j)/float(uN); float tt=u*u*.55+u*.45; float s=t0+L*tt; float ds=max((tt-pt)*L,.0); pt=tt;
         vec3 p=uCam+rd*s; vec4 sk; float H; vec4 st=smokeAt(p,sk,H);
-        /* 這一段沒什麼煙也沒有滾火：跳過後面的雜訊 */ if(sk.g<.006&&sk.a<.03) continue;
+        if(sk.g<.006&&sk.a<.03) continue;
         vec2 w=vec2(uTime*.045,uTime*.03); vec4 n=textureLod(uNoise,p.xz*.21+w+p.y*.13,0.); n=mix(n,textureLod(uNoise,p.xz*.63-w*2.3+p.y*.35,1.),.4);
         float de=smokeDens(p,sk,H,n); float sig=de*uFog;
         float fl=st.b*st.b*st.b*5.; vec3 li=vec3(.008,.008,.009)*(1.+sk.r*2.)+uFireCol*(fl/(1.+fl*1.6))*(.05+.07*n.g*n.g)+uStrobe*.012;
         vec3 q=p-uLampP; float ql=length(q); float c=dot(q/ql,uLampD); li+=vec3(1.,.93,.82)*uLamp*smoothstep(.86,.985,c)/(1.+ql*ql*.5)*(.1+.1*n.b);
-        // 天花板翻滾火舌
         float cf=sk.a; vec3 em=vec3(0.);
         if(cf>.03){ float th=.12+cf*.95; float y=smoothstep(H-th,H-.02,p.y)*step(p.y,H); vec2 q2=p.xz*.42+(n.rg-.5)*.5; float r=textureLod(uNoise,q2+vec2(uTime*.10,-uTime*.22),0.).a*.55+textureLod(uNoise,q2*2.7-vec2(uTime*.33,uTime*.2),1.).g*.6;
           float f=smoothstep(1.02-cf*.62,1.28-cf*.42,r+y*.28*cf)*y; em=fireRamp(f*(.55+cf*.6))*f*5.; sig=max(sig*(1.-f*.75),f*2.2); }
@@ -39,9 +39,11 @@ void main(){
   }
   gl_FragColor=vec4(col,T);
 }`
+// 煙火層放大：遠近差不多的地方直接內插；只有物件邊緣才四點依深度挑，邊不會糊也不會冒白邊
+// 面罩另外合成水珠折射、深色橡膠邊、呼吸霧氣與高溫紅光。
 const COMP_F = `precision highp float; varying vec2 vUv; uniform sampler2D uScene,uFx,uBl,uDepth,uNoise; uniform vec2 uRes,uFxRes; uniform float uTime,uExp,uMask,uBreath,uWetV,uHeatV,uTic,uFlash,uDark,uHaze,uHQ,uAir,uSat; uniform vec4 uTicR; uniform vec2 uNF,uS,uSE; uniform float uFade;
 float lin(float d){ return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x)); }
-vec4 fxAt(vec2 uv){ // 煙火層放大：遠近差不多的地方直接內插；只有物件邊緣才四點依深度挑，邊不會糊也不會冒白邊
+vec4 fxAt(vec2 uv){
   vec4 s=texture2D(uFx,uv); if(uHQ<.5) return s; vec2 o=1./uFxRes; float d=lin(texture2D(uDepth,uv).r), d1=lin(texture2D(uDepth,uv+o*vec2(.5,.5)).r), d2=lin(texture2D(uDepth,uv-o*vec2(.5,.5)).r);
   if(abs(d1-d)+abs(d2-d)<d*.05+.02) return s;
   vec4 a=vec4(0.); vec2 p=uv*uFxRes-.5, f=fract(p), b=(floor(p)+.5)*o; float ws=0.;
@@ -53,7 +55,6 @@ float rbox(vec2 p,vec2 b,float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+m
 void main(){
   vec2 uv=vUv; float asp=uRes.x/uRes.y; vec4 nz=texture2D(uNoise,uv*vec2(asp,1.)*.5+vec2(uTime*.03,-uTime*.32));
   uv+=(nz.rg-.5)*.010*uHaze*(1.-uv.y*.3);
-  // 面罩上的水珠折射
   float drop=0.; vec2 dref=vec2(0.); if(uWetV>.02&&uMask>.5){ for(int l=0;l<2;l++){ float n=l==0?7.:13.; vec2 g=vUv*vec2(asp,1.)*n; float col=floor(g.x); float sp=.02+.05*hash12b(vec2(col,3.+float(l))); g.y+=uTime*sp*n*.35+hash12b(vec2(col,9.))*7.; vec2 id=floor(g), f=fract(g)-.5; float h=hash12b(id+float(l)*17.), h2=hash12b(id+41.); if(h<uWetV*.55){ vec2 o=(vec2(h2,fract(h2*7.3))-.5)*.5; vec2 q=(f-o)*vec2(1.,.82-.2*h2); float r=(.10+.17*fract(h2*13.7)); float d2=length(q)/r; if(d2<1.){ float k=1.-d2*d2; dref+=q/r*k*.055; drop=max(drop,smoothstep(1.,.72,d2)*(.35+.65*k)); dref.y+=.01*k; } } } uv-=dref; }
   bool tic=false; vec2 tp=(vUv-uTicR.xy)*vec2(asp,1.); float tb=rbox(tp,uTicR.zw,.012);
   if(uTic>.01&&tb<0.) tic=true;
@@ -68,7 +69,7 @@ void main(){
     c*=uExp; c+=uFlash*vec3(1.,.55,.2);
     float lum=dot(c,vec3(.3,.6,.1)); c=mix(vec3(lum),c,uSat); c=aces(c);
     vec2 m=(vUv-.5)*vec2(asp,1.); 
-    if(uMask>.01){ // 面罩：深色橡膠邊、呼吸霧氣、熱時邊緣發紅
+    if(uMask>.01){
       float e=rbox(m-vec2(0.,.045),vec2(asp*.5+.035,.60),.36); float nose=length((m-vec2(0.,-.70))*vec2(.72,1.)); e=max(e,.29-nose);
       float fog=smoothstep(-.34,.02,e)*(.12+.88*texture2D(uNoise,m*1.3).r)*uBreath; c=mix(c,vec3(.32,.35,.38)*(.25+lum*.6),fog*.55*uMask);
       c*=mix(1.,smoothstep(.12,-.30,e),.62*uMask); float rim=smoothstep(.0,.012,e); vec3 rub=vec3(.012,.013,.015)+vec3(.05,.055,.06)*smoothstep(.028,.012,abs(e-.018))*(.5+.5*m.y)+lum*.02; c=mix(c,rub,rim*uMask);

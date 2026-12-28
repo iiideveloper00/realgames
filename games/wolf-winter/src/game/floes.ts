@@ -20,20 +20,32 @@ export class Floes {
     while (this.list.length > 47) this.list.splice(Math.floor(r() * this.list.length), 1); this.update(0); this.draw()
   }
   make(z: number, u: number, r: number, ph: number): Floe { return { z, u, r, k: 1, x: 0, y: 0, yaw: ph, w: (Math.sin(ph * 7) * .5) * .14, dip: 0, load: 0, vx: 0, vz: 0, tx: 0, tz: 0, ph } }
-  close() { this.list = []; this.g.stage.spring.floe.flush(0) }
+  close() { this.list = []; this.indexed = undefined; this.strips.clear(); this.g.stage.spring.floe.flush(0) }
   /** 這一排的水流：河心快、岸邊慢 */
   speed(u: number) { return this.flow * (1.12 - .42 * u * u) }
+  // 鹿群會推動 z 和 u，x 與半徑只在 update 更新。岸上查詢直接排除整條河。
+  private strips = new Map<number, Floe[]>()
+  private indexed?: Floe[]
+  private count = 0
   update(dt: number) {
+    this.indexed = this.list; this.count = this.list.length
+    for (const list of this.strips.values()) list.length = 0
+    const support = 1 - perk('bend') * .4
     const t = this.g.env.t; for (const f of this.list) {
       const x0 = f.x, W = riverW(f.z), v = f.own ? -f.vz : this.speed(f.u); f.z -= v * dt; if (!f.own) { if (f.z < this.mid - SPAN / 2) f.z += SPAN; else if (f.z > this.mid + SPAN / 2) f.z -= SPAN }
       if (f.pull) { const a = f.pull.x - f.x, b = f.pull.z - f.z, D = hyp(a, b) || 1; if (D > f.r + 3.4) { f.z += b / D * 1.6 * dt; f.u = clamp(f.u + a / D * 1.6 * dt / (W * .88), -.85, .85) } f.pull = null }
       const e = f.own ? 1 : clamp((SPAN / 2 - Math.abs(f.z - this.mid)) / 5, 0, 1); f.k = clamp(W / 16.5, .74, 1.12); f.x = riverX(f.z) + f.u * W * .88; if (!f.own) f.vz = -v; f.vx = dt > 0 && Math.abs(f.x - x0) < 2 ? (f.x - x0) / dt : 0; f.yaw += f.w * dt
-      const R = f.r * f.k, hold = (f.own || R > 2.35 ? .10 : .62 + (2.35 - R) * .5) * (1 - perk('bend') * .4); f.dip = damp(f.dip, f.load > 0 ? Math.min(f.hold ? .74 : 1, f.load * hold) : 0, f.load > 0 ? .8 : 1.6, dt); f.load = Math.max(0, f.load - dt * 3)
+      const R = f.r * f.k, hold = (f.own || R > 2.35 ? .10 : .62 + (2.35 - R) * .5) * support; f.dip = damp(f.dip, f.load > 0 ? Math.min(f.hold ? .74 : 1, f.load * hold) : 0, f.load > 0 ? .8 : 1.6, dt); f.load = Math.max(0, f.load - dt * 3)
+      for (let i = Math.floor((f.x - R - .12)/5); i <= Math.floor((f.x + R + .12)/5); i++) {
+        let list = this.strips.get(i)
+        if (!list) this.strips.set(i, list = [])
+        list.push(f)
+      }
       f.y = ICE_H * (.55 + e * .45) - (1 - e) * .5 - f.dip * .46 + Math.sin(t * 1.3 + f.ph) * .035; f.tx = damp(f.tx, Math.sin(t * .9 + f.ph * 2) * .022, 2.6, dt); f.tz = damp(f.tz, Math.cos(t * .8 + f.ph * 3) * .022, 2.6, dt)
     }
   }
   /** 踩在哪一塊上；m＝多算一點邊 */
-  at(x: number, z: number, m = 0): Floe | null { for (const f of this.list) { const a = f.x - x, b = f.z - z, R = f.r * f.k * .93 + m; if (a * a + b * b < R * R && f.y > -.12) return f } return null }
+  at(x: number, z: number, m = 0): Floe | null { const strip = this.list === this.indexed && this.list.length === this.count && m >= 0 && m <= .12 ? this.strips.get(Math.floor(x/5)) : this.list; if (!strip) return null; for (const f of strip) { const a = f.x - x, b = f.z - z, R = f.r * f.k * .93 + m; if (a * a + b * b < R * R && f.y > -.12) return f } return null }
   ground(x: number, z: number) { const f = this.at(x, z, .12); return f ? f.y + (x - f.x) * f.tx + (z - f.z) * f.tz : height(x, z) }
   /** 站在上面：跟著漂、壓下去、往踩的那一邊斜 */
   ride(c: Creature, dt: number) {

@@ -11,53 +11,31 @@
  "do": [
   [
    "js",
-   "(async()=>{Element.prototype.requestFullscreen=()=>Promise.resolve();/* 進全螢幕會讓錄影畫面被裁掉 */const G=window.__game,g=G.g;window.T={G,g,h:0,until:(f,ms)=>new Promise(r=>{const t=performance.now(),h=setInterval(()=>{let v=0;try{v=f()}catch(e){}if(v||performance.now()-t>ms){clearInterval(h);r(v?'ok '+Math.round(performance.now()-t):'逾時')}},16)}),\nroad:(P,s)=>{const q=g.player.b.c;let n=0,b=1e9;P.forEach((p,i)=>{const d=Math.hypot(p[0]-q.x,p[1]-q.z);if(d<b){b=d;n=i}});const p=P[Math.max(0,Math.min(P.length-1,n+3*s))];return{x:p[0],z:p[1]}},\nnear:(o,r)=>!!o&&Math.hypot(o.x-g.player.b.c.x,o.z-g.player.b.c.z)<r,\naim:(f,k=0.06)=>{clearInterval(T.h);if(f)T.h=setInterval(()=>{const t=f(),p=g.player,F=p.camF;if(!t||g.mode!=='play'||p.b.fly)return;const o=t;const d=Math.atan2(o.x-p.b.c.x,o.z-p.b.c.z)-Math.atan2(F.x,F.z),a=Math.atan2(Math.sin(d),Math.cos(d))*k,c=Math.cos(a),s=Math.sin(a),x=F.x*c+F.z*s,z=F.z*c-F.x*s;F.x=x;F.z=z},16)}};return 'ok'})()"
+   "(async()=>{Element.prototype.requestFullscreen=()=>Promise.resolve()\n    const G=window.__game,g=G.g\n    g.newGame();G.ui.home()\n    window.T={g,G,wait:async f=>{for(let j=0;j<400;j++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待動作逾時 '+g.step)},\n    tap:()=>{for(const type of ['pointerdown','pointerup'])document.body.dispatchEvent(new PointerEvent(type,{pointerId:7,pointerType:'touch',clientX:g.hud.x,clientY:g.hud.y,bubbles:true}))}}})()"
+  ],
+  [
+   "wait",
+   750
   ],
   [
    "rec"
   ],
   [
    "cap",
-   "按一下就開始",
+   "點玩就出發",
    "top"
   ],
   [
    "wait",
-   1500
-  ],
-  [
-   "down",
-   1,
-   149,
-   392
-  ],
-  [
-   "wait",
-   200
+   1000
   ],
   [
    "shot",
    "01"
   ],
   [
-   "wait",
-   120
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "wait",
-   350
-  ],
-  [
-   "cap",
-   ""
-  ],
-  [
-   "wait",
-   500
+   "js",
+   "(async()=>{T.G.ui.tap('go')})()"
   ],
   [
    "rec",
@@ -65,325 +43,43 @@
   ],
   [
    "js",
-   "T.until(()=>T.g.mode==='play'&&T.g.engine.post.fade<0.05,25000)"
-  ],
-  [
-   "wait",
-   300
-  ],
-  [
-   "js",
-   "(async()=>{T.aim(()=>T.road([[52,-74],[49,-68],[48,-61],[48,-54],[44,-48],[39,-43],[34,-38],[29,-33],[24,-28],[19,-23],[14,-18],[9,-14],[5,-9]],-1),0.09);return 'ok'})()"
+   "(async()=>{await T.wait(()=>T.g.mode==='play')})()"
   ],
   [
    "rec"
   ],
   [
    "wait",
-   500
+   3100
   ],
   [
    "cap",
-   "左手推搖桿走路",
+   "左邊推搖桿，跟光走",
    "top"
-  ],
-  [
-   "wait",
-   500
   ],
   [
    "down",
    1,
-   160,
-   318
+   155,
+   310
   ],
   [
    "move",
    1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "wait",
-   1100
-  ],
-  [
-   "shot",
-   "02"
-  ],
-  [
-   "wait",
-   1500
-  ],
-  [
-   "rec",
-   0
-  ],
-  [
-   "js",
-   "T.until(()=>T.near({x:52,z:-74},40),9000)"
-  ],
-  [
-   "rec"
-  ],
-  [
-   "js",
-   "T.until(()=>T.near({x:52,z:-74},15),4000)"
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "wait",
-   500
-  ],
-  [
-   "cap",
-   ""
-  ],
-  [
-   "cap",
-   "按大按鈕，咬起來",
-   "top"
-  ],
-  [
-   "wait",
-   900
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "shot",
-   "03"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.player.carry,4000)"
-  ],
-  [
-   "wait",
-   900
-  ],
-  [
-   "cap",
-   "再按一下，送回巢",
-   "top"
+   155,
+   260
   ],
   [
    "wait",
    700
   ],
   [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   1900
-  ],
-  [
-   "rec",
-   0
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
+   "shot",
+   "02"
   ],
   [
    "js",
-   "(async()=>{T.aim(()=>T.road([[52,-74],[49,-68],[48,-61],[48,-54],[44,-48],[39,-43],[34,-38],[29,-33],[24,-28],[19,-23],[14,-18],[9,-14],[5,-9]],1),0.09);return 'ok'})()"
-  ],
-  [
-   "js",
-   "T.until(()=>T.near({x:0,z:0},30),9000)"
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "rec"
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "js",
-   "T.until(()=>!T.g.player.carry,6000)"
-  ],
-  [
-   "wait",
-   1500
-  ],
-  [
-   "cap",
-   ""
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "rec",
-   0
-  ],
-  [
-   "js",
-   "(async()=>{T.aim(null);await T.G.play(0,1);return 'ok'})()"
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.mode==='play'&&T.g.engine.post.fade<0.05,25000)"
-  ],
-  [
-   "wait",
-   300
-  ],
-  [
-   "js",
-   "(async()=>{T.aim(()=>T.road([[168,112],[161,113],[154,113],[153,119],[147,124],[142,129],[137,134],[132,139],[127,144],[121,143],[114,144],[107,143],[100,143],[93,143],[86,143],[79,143],[72,143],[65,143],[58,143],[51,143],[44,143],[38,138],[31,138],[24,138],[17,138],[10,138],[5,134],[-1,129],[-2,123],[-2,116],[-2,109],[-2,102],[-2,95],[-2,88],[-2,81],[-2,74],[-2,67],[-2,60],[-2,53],[-2,46],[-2,39],[-2,32],[-2,25],[-2,18],[-2,11],[0,0]],-1),0.09);return 'ok'})()"
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "js",
-   "T.until(()=>T.near(T.g.food.byTag('leg')?.c,46),20000)"
-  ],
-  [
-   "rec"
-  ],
-  [
-   "cap",
-   "太大了，一隻搬不動",
-   "top"
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.step>0||T.near(T.g.food.byTag('leg')?.c,22),8000)"
+   "(async()=>{await T.wait(()=>T.g.coach.ready)})()"
   ],
   [
    "up",
@@ -391,74 +87,65 @@
   ],
   [
    "wait",
-   900
-  ],
-  [
-   "cap",
-   "按住這裡，畫路回巢",
-   "top"
-  ],
-  [
-   "wait",
    300
   ],
   [
-   "js",
-   "(async()=>{T.aim(()=>T.road([[168,112],[161,113],[154,113],[153,119],[147,124],[142,129],[137,134],[132,139],[127,144],[121,143],[114,144],[107,143],[100,143],[93,143],[86,143],[79,143],[72,143],[65,143],[58,143],[51,143],[44,143],[38,138],[31,138],[24,138],[17,138],[10,138],[5,134],[-1,129],[-2,123],[-2,116],[-2,109],[-2,102],[-2,95],[-2,88],[-2,81],[-2,74],[-2,67],[-2,60],[-2,53],[-2,46],[-2,39],[-2,32],[-2,25],[-2,18],[-2,11],[0,0]],1),0.09);return 'ok'})()"
-  ],
-  [
-   "down",
-   2,
-   802,
-   380
-  ],
-  [
-   "wait",
-   900
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "wait",
-   1900
+   "cap",
+   "靠近食物，點一下",
+   "top"
   ],
   [
    "shot",
-   "04"
+   "03"
+  ],
+  [
+   "down",
+   2,
+   888,
+   372
+  ],
+  [
+   "wait",
+   110
+  ],
+  [
+   "up",
+   2
+  ],
+  [
+   "js",
+   "(async()=>{await T.wait(()=>!!T.g.player.carry)})()"
+  ],
+  [
+   "wait",
+   1200
+  ],
+  [
+   "cap",
+   "點巢口，到了再放下",
+   "top"
+  ],
+  [
+   "js",
+   "(async()=>{T.tap()})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.wait(()=>T.g.coach.ready&&T.g.coach.action==='home')})()"
+  ],
+  [
+   "down",
+   2,
+   888,
+   372
+  ],
+  [
+   "wait",
+   110
+  ],
+  [
+   "up",
+   2
   ],
   [
    "wait",
@@ -470,114 +157,39 @@
   ],
   [
    "js",
-   "T.until(()=>T.near({x:0,z:0},50),16000)"
+   "(async()=>{await T.G.play(0,1)})()"
+  ],
+  [
+   "wait",
+   3000
   ],
   [
    "rec"
-  ],
-  [
-   "js",
-   "T.until(()=>T.near({x:0,z:0},14),6000)"
-  ],
-  [
-   "wait",
-   500
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "wait",
-   500
   ],
   [
    "cap",
-   "同伴會沿著路來幫忙",
+   "太重就叫同伴",
    "top"
   ],
   [
-   "wait",
-   1700
-  ],
-  [
-   "rec",
-   0
+   "js",
+   "(async()=>{T.tap()})()"
   ],
   [
    "js",
-   "(async()=>{T.aim(()=>T.road([[168,112],[161,113],[154,113],[153,119],[147,124],[142,129],[137,134],[132,139],[127,144],[121,143],[114,144],[107,143],[100,143],[93,143],[86,143],[79,143],[72,143],[65,143],[58,143],[51,143],[44,143],[38,138],[31,138],[24,138],[17,138],[10,138],[5,134],[-1,129],[-2,123],[-2,116],[-2,109],[-2,102],[-2,95],[-2,88],[-2,81],[-2,74],[-2,67],[-2,60],[-2,53],[-2,46],[-2,39],[-2,32],[-2,25],[-2,18],[-2,11],[0,0]],-1),0.09);return 'ok'})()"
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
+   "(async()=>{await T.wait(()=>!!T.g.player.grip)})()"
   ],
   [
    "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "js",
-   "T.until(()=>T.near(T.g.food.byTag('leg')?.c,30),20000)"
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.food.count(T.g.food.byTag('leg'))>=5,20000)"
-  ],
-  [
-   "rec"
-  ],
-  [
-   "wait",
-   5200
+   1300
   ],
   [
    "shot",
-   "04b"
-  ],
-  [
-   "cap",
-   ""
+   "04"
   ],
   [
    "wait",
-   150
+   1600
   ],
   [
    "rec",
@@ -585,586 +197,113 @@
   ],
   [
    "js",
-   "(async()=>{T.aim(null);await T.G.play(0,3);return 'ok'})()"
+   "(async()=>{await T.G.play(2,1)})()"
+  ],
+  [
+   "wait",
+   3100
   ],
   [
    "js",
-   "T.until(()=>T.g.mode==='play'&&T.g.engine.post.fade<0.05,25000)"
-  ],
-  [
-   "wait",
-   300
+   "(async()=>{T.tap()})()"
   ],
   [
    "js",
-   "(async()=>{T.aim(()=>T.g.spider.active&&T.g.spider.st!=='hide'?T.g.spider.c:T.g.food.byTag('berry')?.c,0.08);return 'ok'})()"
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.spider.active&&!['hide','prowl'].includes(T.g.spider.st),26000)"
-  ],
-  [
-   "up",
-   1
+   "(async()=>{await T.wait(()=>T.g.coach.action==='milk'&&T.g.coach.ready)})()"
   ],
   [
    "rec"
   ],
   [
    "cap",
-   "大蟲來了！按大按鈕一起上",
+   "點一下就能採蜜",
    "top"
   ],
   [
-   "wait",
-   900
-  ],
-  [
    "down",
    2,
-   895,
-   367
+   888,
+   372
   ],
   [
    "wait",
-   130
+   110
   ],
   [
    "up",
    2
-  ],
-  [
-   "wait",
-   800
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   130
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   130
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "shot",
-   "04c"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   130
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   130
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   900
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "wait",
-   130
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   1400
-  ],
-  [
-   "cap",
-   ""
-  ],
-  [
-   "wait",
-   150
-  ],
-  [
-   "rec",
-   0
   ],
   [
    "js",
-   "(async()=>{T.aim(null);await T.G.play(2,1);return 'ok'})()"
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.mode==='play'&&T.g.engine.post.fade<0.05,25000)"
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "js",
-   "(async()=>{T.G.tp(236,32,1,0);T.bug=()=>T.g.pot.herd.near(T.g.player.b.c,200,(x)=>x.milk>=1&&x.pad>=0)?.p;T.aim(T.bug,0.12);return 'ok'})()"
-  ],
-  [
-   "wait",
-   500
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "js",
-   "T.until(()=>T.near(T.bug(),6),6000)"
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "wait",
-   300
-  ],
-  [
-   "rec"
-  ],
-  [
-   "cap",
-   "按住撫摸，亮了就放手",
-   "top"
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.pot.herd.fill>0.9,2500)"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "js",
-   "T.until(()=>T.near(T.bug(),6),2500)"
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "wait",
-   150
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.pot.herd.fill>0.7,2500)"
+   "(async()=>{await T.wait(()=>T.g.herd.fill>.38)})()"
   ],
   [
    "shot",
    "05"
   ],
   [
-   "js",
-   "T.until(()=>T.g.pot.herd.fill>0.9,2500)"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   1,
-   160,
-   318
-  ],
-  [
-   "move",
-   1,
-   160,
-   301.9
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   285.8
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "move",
-   1,
-   160,
-   272
-  ],
-  [
-   "wait",
-   30
-  ],
-  [
-   "js",
-   "T.until(()=>T.near(T.bug(),6),2500)"
-  ],
-  [
-   "up",
-   1
-  ],
-  [
-   "wait",
-   150
-  ],
-  [
-   "down",
-   2,
-   895,
-   367
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.pot.herd.fill>0.9,2500)"
-  ],
-  [
-   "up",
-   2
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "cap",
-   ""
-  ],
-  [
-   "wait",
-   150
-  ],
-  [
-   "rec",
-   0
-  ],
-  [
-   "rec"
-  ],
-  [
-   "cap",
-   "想休息就暫停，自動存檔",
-   "top"
-  ],
-  [
-   "wait",
-   700
-  ],
-  [
-   "down",
-   2,
-   915,
-   36
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "up",
-   2
-  ],
-  [
    "wait",
    1700
   ],
   [
-   "cap",
-   ""
-  ],
-  [
-   "wait",
-   100
-  ],
-  [
    "rec",
    0
-  ],
-  [
-   "js",
-   "(async()=>{T.aim(null);const s=T.g.save;s.delivered=30;s.mission=4;s.ch2=3;s.ch3=4;s.chap=0;T.G.ui.hide();T.g.toTitle();s.snap=null;T.g.onTitle?.();return 'ok'})()"
-  ],
-  [
-   "wait",
-   2200
   ],
   [
    "rec"
   ],
   [
    "cap",
-   "每天都有新的遠征",
+   "暫停會自動存檔",
    "top"
+  ],
+  [
+   "js",
+   "(async()=>{document.querySelector('.pause').dispatchEvent(new PointerEvent('pointerdown',{pointerId:8,bubbles:true}));document.querySelector('.pause').dispatchEvent(new PointerEvent('pointerup',{pointerId:8,bubbles:true}))})()"
   ],
   [
    "wait",
    1500
   ],
   [
-   "js",
-   "(async()=>{const r=document.querySelector('.title .card button').getBoundingClientRect();window.__c=[r.x+r.width/2,r.y+r.height/2];return __c})()"
+   "rec",
+   0
   ],
   [
-   "down",
-   2,
-   336,
-   318
+   "js",
+   "(async()=>{T.g.toTitle();T.G.ui.tap('chap')})()"
   ],
   [
    "wait",
-   220
+   500
+  ],
+  [
+   "rec"
+  ],
+  [
+   "cap",
+   "地圖裡有每日遠征",
+   "top"
+  ],
+  [
+   "wait",
+   1000
+  ],
+  [
+   "js",
+   "(async()=>{document.querySelector('.chap [data-a=daily]').click()})()"
+  ],
+  [
+   "wait",
+   900
   ],
   [
    "shot",
    "06"
   ],
   [
-   "up",
-   2
-  ],
-  [
    "wait",
-   700
-  ],
-  [
-   "rec",
-   0
-  ],
-  [
-   "js",
-   "T.until(()=>T.g.mode==='play'&&T.g.engine.post.fade<0.05,25000)"
-  ],
-  [
-   "wait",
-   200
-  ],
-  [
-   "rec"
-  ],
-  [
-   "wait",
-   2600
-  ],
-  [
-   "cap",
-   ""
-  ],
-  [
-   "wait",
-   1400
+   1200
   ],
   [
    "rec",

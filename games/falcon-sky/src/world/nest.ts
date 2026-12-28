@@ -18,16 +18,17 @@ function rough(seed: number, detail: number, flat: number, sc: number[]) {
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = noise2(v.x * 1.4 + seed * 7, v.y * 1.4 + v.z) * .30 + noise2(v.z * 2.7 + seed, v.x * 2.7 - v.y * 2) * .16 + fbm2(v.x * 5 + seed, v.y * 5 + v.z * 4, 3) * .16; const q = Math.round((v.y + n * .3) * 4) / 4; v.y = v.y * .6 + q * .4; v.multiplyScalar(1 + n); v.y *= flat; p.setXYZ(i, v.x * sc[0], v.y * sc[1], v.z * sc[2]) }
   g.computeVertexNormals(); return g
 }
-export function rockMaterial(alb: THREE.Texture | null, det: THREE.Texture | null) {
+export function rockMaterial(alb: THREE.Texture | null, det: THREE.Texture | null, strata = '') {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff })
+  if (strata) m.customProgramCacheKey = () => strata
   m.onBeforeCompile = s => {
     inject(s); s.uniforms.tAlb = { value: alb }; s.uniforms.tDet = { value: det }
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN2;').replace('#include <project_vertex>', `#include <project_vertex>
-vec4 wp4 = vec4(transformed, 1.0); vec3 nw = objectNormal;
+vec4 wp4 = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
-wp4 = instanceMatrix * wp4; nw = mat3(instanceMatrix) * nw;
+wp4 = instanceMatrix * wp4;
 #endif
-vW = (modelMatrix * wp4).xyz; vN2 = normalize(mat3(modelMatrix) * nw);`)
+vW = (modelMatrix * wp4).xyz; vN2 = normalize(transformedNormal * mat3(viewMatrix));`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN2;' + LAYERS)
       .replace('#include <map_fragment>', `gx = dFdx(vW); gy = dFdy(vW); vec3 gN = normalize(vN2), bw = pow(abs(gN), vec3(6.0)); bw /= bw.x + bw.y + bw.z; bw = max(bw - .06, 0.0); bw /= bw.x + bw.y + bw.z;
 float dist = distance(vW, cameraPosition), nr = smoothstep(12.0, 2.0, dist), mid = smoothstep(90.0, 60.0, dist); vec3 A = vec3(0.0), D = A, A2 = A, A3 = A, D3 = A;
@@ -35,6 +36,7 @@ float dist = distance(vW, cameraPosition), nr = smoothstep(12.0, 2.0, dist), mid
 AX(zy, bw.x) AX(xz, bw.y) AX(xy, bw.z)
 vec3 c = sq(A) * mix(vec3(1.0), A2 * 1.9, .6 * mid) * mix(vec3(1.0), A3 * 1.75, nr * .75) * vec3(1.30, 1.24, 1.13); D = mix(D, D3, nr * .6);
 float gr = smoothstep(.62, .9, gN.y + (D.b - .5) * .5); if (gr > 0.0) { vec3 gA = ALB(xz, .22, 1.0); if (nr > 0.0) gA = mix(gA, gA * ALB(zx, 1.1, 1.0) * 2.6, nr * .8); c = mix(c, gA * gA * mix(vec3(.70, .72, .6), vec3(.95, .78, .42), max(uSeason.y * .8, uSeason.z)), gr * .5); }
+${strata}
 c = mix(c, vec3(.74, .79, .86), uSeason.x * smoothstep(.55, .85, gN.y + (D.b - .5) * .9) * smoothstep(3.0, 20.0, vW.y));
 c *= mix(1.0, .6, uWet * .8); diffuseColor.rgb = c;`)
       .replace('#include <normal_fragment_maps>', `{ vec2 d2 = D.rg * 2.0 - 1.0; vec3 T = normalize(cross(vec3(0.0, 1.0, .01), gN)), B = cross(gN, T); normal = normalize((viewMatrix * vec4(normalize(gN + (T * d2.x + B * d2.y) * 1.1), 0.0)).xyz); }`)
@@ -102,18 +104,20 @@ export class Plumes {
   set(L: { kind: BirdKind; cell: number }[]) {
     const key = L.map(f => f.kind + f.cell).join(); if (key === this.key) return; this.key = key; this.mesh.visible = L.length > 0; if (!L.length) return
     const ids = [...new Set(L.map(f => f.kind + ':' + f.cell))], W = 64, H = 512, g = this.cv.getContext('2d', { willReadFrequently: true })!; g.clearRect(0, 0, 1024, H)   /* 放在一般記憶體：放在顯示晶片上的話，送進貼圖前要先讀回來，那一格會停一百毫秒 */
-    ids.slice(0, 16).forEach((id, i) => {
+    const columns = Math.max(16, ids.length)
+    g.save(); g.scale(16 / columns, 1)
+    ids.forEach((id, i) => {
       const [k, n] = id.split(':'), x = i * W, m = x + W / 2; g.save(); g.beginPath()   // 真羽毛的輪廓：下端是細羽軸，往上變寬，尖端收圓；羽軸偏一邊
       g.moveTo(m - 2, H); g.lineTo(m - 2.5, H * .86); g.bezierCurveTo(m - 24, H * .80, x + 3, H * .70, x + 3, H * .52); g.lineTo(x + 4, H * .20); g.bezierCurveTo(x + 6, H * .07, m - 8, 3, m + 3, 2); g.bezierCurveTo(m + 14, 4, x + W - 7, H * .10, x + W - 4, H * .24); g.lineTo(x + W - 3, H * .54); g.bezierCurveTo(x + W - 3, H * .72, m + 20, H * .81, m + 2.5, H * .87); g.lineTo(m + 2, H); g.closePath(); g.clip()
       g.drawImage(featherImage(k as BirdKind, +n), x, 0, W, H); const q = g.createLinearGradient(m - 3, 0, m + 3, 0); q.addColorStop(0, 'rgba(40,34,30,.55)'); q.addColorStop(.5, 'rgba(238,230,214,.95)'); q.addColorStop(1, 'rgba(40,34,30,.55)'); g.fillStyle = q; g.beginPath(); g.moveTo(m - 3, H); g.lineTo(m + 1, 14); g.lineTo(m + 3, H); g.fill(); g.restore()
-    }); this.tex.needsUpdate = true
+    }); g.restore(); this.tex.needsUpdate = true
     const P: number[] = [], N: number[] = [], U: number[] = [], X: number[] = [], r = rng(31), o = new THREE.Object3D(), v = new THREE.Vector3(), q = new THREE.Vector3(), SEG = 4; o.rotation.order = 'YXZ'
     L.forEach((f, i) => {
-      const u0 = ids.indexOf(f.kind + ':' + f.cell) / 16, rim = i < 9, big = ({ eagle: 1.18, gull: 1.05, duck: .95, crow: 1, falcon: 1, juvenile: 1, pigeon: .95 } as Record<string, number>)[f.kind] ?? .7, len = .215 * big * (.92 + r() * .16), wid = len * .165, b0 = P.length / 3
+      const u0 = ids.indexOf(f.kind + ':' + f.cell) / columns, rim = i < 9, big = ({ eagle: 1.18, gull: 1.05, duck: .95, crow: 1, falcon: 1, juvenile: 1, pigeon: .95 } as Record<string, number>)[f.kind] ?? .7, len = .215 * big * (.92 + r() * .16), wid = len * .165, b0 = P.length / 3
       // 鏡頭在西南側：巢緣的從左到右散開，稍微往外倒；巢底的平躺
       if (rim) { const a = -2.32 + [-1.02, .92, -.62, 1.28, -.30, .60, -1.42, .24, -.04][i] + (r() - .5) * .12, R = .535 + r() * .05; o.position.set(Math.sin(a) * R, .115 + r() * .03, Math.cos(a) * R); o.rotation.set(.50 + r() * .45, a + (r() - .5) * .9, (r() - .5) * .7) } else { const a = -2.32 + (r() - .5) * 1.9, R = .26 + r() * .16; o.position.set(Math.sin(a) * R, .098, Math.cos(a) * R); o.rotation.set(Math.PI / 2 - .10 - r() * .1, r() * 6.283, 0) }
       o.updateMatrix(); const curl = (r() - .3) * .16
-      for (let k = 0; k <= SEG; k++) for (const s of [-1, 1]) { const y = k / SEG; v.set(s * wid / 2, y * len, y * y * curl * len * 2 + Math.abs(s) * .0).applyMatrix4(o.matrix); q.set(s * .35, 0, 1).normalize().transformDirection(o.matrix); P.push(v.x, v.y, v.z); N.push(q.x, q.y, q.z); U.push(u0 + (s > 0 ? .985 : .015) / 16, y) }
+      for (let k = 0; k <= SEG; k++) for (const s of [-1, 1]) { const y = k / SEG; v.set(s * wid / 2, y * len, y * y * curl * len * 2 + Math.abs(s) * .0).applyMatrix4(o.matrix); q.set(s * .35, 0, 1).normalize().transformDirection(o.matrix); P.push(v.x, v.y, v.z); N.push(q.x, q.y, q.z); U.push(u0 + (s > 0 ? .985 : .015) / columns, y) }
       for (let k = 0; k < SEG; k++) { const a = b0 + k * 2; X.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
     })
     const G = this.mesh.geometry; G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); G.setIndex(X)

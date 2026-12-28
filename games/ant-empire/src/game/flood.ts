@@ -36,7 +36,7 @@ export class Flood {
   get end() { return 1 + (this.count - 1) * .13 }
   get queen() { return this.hard && this.stage === this.stages - 1 }
   get action() { return this.target >= 0 ? 'k:sluice' : 'k:tunnel' }
-  get help() { return this.idle >= 20 || this.wrong >= 5 }
+  get help() { return this.idle >= 9.9 }
   constructor(readonly hard: boolean, readonly daily: boolean, readonly seed: number, readonly rank: number, save?: FloodSave) {
     this.stages = daily ? 2 : hard ? 5 : 3
     this.build(save?.stage ?? 0)
@@ -138,13 +138,13 @@ export class Flood {
     for (let i=0;i<n;i++) for (const d of near) if (this.queue[i]+d >= head*W) add(this.queue[i]+d)
     return true
   }
-  // 點一下不挖。連續取樣讓快速拖曳也沒有斷點。太薄的頂板先裂、滲水再塌落，重挖會架起支撐。
+  // 連續取樣讓快速拖曳也沒有斷點。太薄的頂板先裂、滲水再塌落，重挖會架起支撐。
   cut(a: Point, b: Point) {
     const n = Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1]))
     let dug = 0
     for (let i = 0; i <= n && n; i++) {
       const x = a[0]+(b[0]-a[0])*i/n, y = a[1]+(b[1]-a[1])*i/n
-      this.disk(x,y,2,2,k => {
+      this.disk(x,y,2.6,2.6,k => {
         if (this.solid[k] || this.open[k]) return
         this.open[k] = 1; dug++
         if (this.braced.has(k)) return

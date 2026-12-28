@@ -136,7 +136,7 @@ export const MOODS: Record<string, Mood> = {
   // 清晨：太陽從內陸山頭上來，霧只留在遠處、河谷和海面，近處是清楚的，光束斜斜穿過
   mist: { sun: [338, 19], sunCol: [1, .80, .56], sunI: 3.5, zenith: [.14, .30, .58], horizon: [.80, .72, .66], haze: [1.25, .78, .40], ambSky: [.42, .51, .66], ambGround: [.25, .22, .17], fog: .0021, fogK: .019, fog0: 260, shaft: 1.7, storm: 0, exposure: 1.08, wind: 3.4 },
   // 渡海的下午：側光，海面一路閃到前方
-  sail: { sun: [168, 24], sunCol: [1, .84, .60], sunI: 3.6, zenith: [.085, .225, .52], horizon: [.60, .67, .74], haze: [1.1, .72, .38], ambSky: [.40, .51, .70], ambGround: [.23, .20, .15], fog: .000085, storm: 0, exposure: 1.12, wind: 5 },
+  sail: { sun: [168, 24], sunCol: [1, .84, .60], sunI: 3.6, zenith: [.135, .29, .59], horizon: [.60, .67, .74], haze: [1.1, .72, .38], ambSky: [.40, .51, .70], ambGround: [.23, .20, .15], fog: .000085, storm: 0, exposure: 1.26, wind: 5 },
   // 濕地的日出：太陽在前方偏左，水面、蘆葦和鳥群都逆著光
   glow: { sun: [66, 19], sunCol: [1, .77, .47], sunI: 4.1, zenith: [.13, .36, .82], horizon: [.96, .84, .74], haze: [1.5, .95, .55], ambSky: [.46, .60, .86], ambGround: [.28, .23, .15], fog: .00045, fogK: .010, fog0: 420, shaft: .9, storm: 0, exposure: 1.15, wind: 3 },
   // 市區的黃昏：西邊來的暖光貼著玻璃，天空還是藍的
@@ -150,6 +150,7 @@ export const MOODS: Record<string, Mood> = {
   // 雲上的破曉：太陽剛從內陸的山後面出來
   dawn: { sun: [354, 10], sunCol: [1, .70, .42], sunI: 3.7, zenith: [.15, .28, .56], horizon: [1.0, .74, .55], haze: [1.35, .74, .40], ambSky: [.44, .48, .64], ambGround: [.28, .21, .16], fog: .00010, fogK: .0022, storm: 0, exposure: 1.16, wind: 4, lit: .3, beam: 0 },
 }
+MOODS.falls = { ...MOODS.gold, sun: [257, 14], wind: 8, fog: .00024 }
 /** 從一種天色慢慢換到另一種（k 0..1）：先讓原本的光暗下去，太陽換到新的方位，再亮起來 */
 export function turnMood(a: Mood, b: Mood, k: number) {
   const L = (x: number, y: number) => x + (y - x) * k, c = current as any, s = k * k * (3 - 2 * k); for (const key of ['sunCol', 'zenith', 'horizon', 'haze', 'ambSky', 'ambGround'] as const) { const o = c[key] as number[], A = a[key] as number[], B = b[key] as number[]; for (let i = 0; i < 3; i++) o[i] = A[i] + (B[i] - A[i]) * s }

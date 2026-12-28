@@ -1,0 +1,22 @@
+{"tag":"phone","phone":1,"w":915,"h":412,"dpr":2.625,"cpu":4,"max":340,"do":[
+  ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('雲梯載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.highrise(11,false);await wait(()=>G.mode==='play'&&G.tw?.m.id==='family'&&G.coach.cur);return G.tw.m.title})()"],
+  ["wait",1800],
+  ["js","(()=>{const g=__game.tw.h.guide,p=g.pin,b=document.querySelector('.basketDrag');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:3,clientX:p.x,clientY:p.y,bubbles:true}));return '梯籃'})()"],
+  ["mark"],
+  ["wait",11000],
+  ["fps","三樓一家_慢4倍"],
+  ["shot","三樓一家"],
+  ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('雲梯載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.highrise(12,false);await wait(()=>G.mode==='play'&&G.tw?.m.id==='roof'&&G.coach.cur);return G.tw.m.title})()"],
+  ["wait",1800],
+  ["js","(()=>{const g=window.__game.tw;Object.assign(g.sim.s,{n:3,x:1.7,y:18.6,reach:1.8,t:112,heat:1});g.h.input.fire('primary');return '水砲'})()"],
+  ["mark"],
+  ["wait",11000],
+  ["fps","末班雲梯_慢4倍"],
+  ["shot","末班雲梯"],
+  ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('雲梯載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.highrise(12,true);await wait(()=>G.mode==='play'&&G.tw?.m.id==='roof'&&G.coach.cur);return G.tw.m.title})()"],
+  ["mark"],
+  ["wait",900],
+  ["shot","屋頂坍塌"],
+  ["wait",3100],
+  ["fps","屋頂坍塌_慢4倍"]
+]}

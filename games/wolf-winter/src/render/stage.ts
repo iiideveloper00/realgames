@@ -41,7 +41,19 @@ export class Stage {
   /** 先更新視錐（給動物裁切用） */
   prep() { FUR_Q.tanH = Math.tan(this.cam.fov * Math.PI / 360); FUR_Q.asp = this.cam.aspect; FUR_Q.pxm = this.r.domElement.height / (2 * FUR_Q.tanH); this.cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)) }
   /** 鏡頭到這個點之間的枝葉也會讓開（被圍的鹿、灰熊） */ look2: THREE.Vector3 | null = null
-  render(dt: number, focus: THREE.Vector3) { this.tick(dt, focus); this.r.render(this.scene, this.cam) }
+  private shadowAt = new THREE.Vector3(Infinity, 0, 0)
+  private shadowSun = new THREE.Vector3()
+  private shadowAge = 0
+  render(dt: number, focus: THREE.Vector3) {
+    this.tick(dt, focus)
+    // 跑動、換景、日照改變時保持逐格更新，停下時仍追蹤呼吸與步態。
+    const sm = this.r.shadowMap
+    this.shadowAge += dt
+    const refresh = !dt || this.shadowAge >= .032 || !focus.equals(this.shadowAt) || !this.shadowSun.equals(U.uSunDir.value)
+    if (refresh) { this.shadowAge = 0; this.shadowAt.copy(focus); this.shadowSun.copy(U.uSunDir.value) }
+    sm.autoUpdate = refresh
+    try { this.r.render(this.scene, this.cam) } finally { sm.autoUpdate = true }
+  }
   /** 載入時的第一張最貴（送頂點和貼圖、問著色器的接口）：一樣一樣畫，畫一下讓一下，慢手機才不會一口氣停 0.1 秒 */
   async thaw(focus: THREE.Vector3) {
     this.tick(0, focus); await breathe(0); const q = this.scene.children.filter((o) => o.visible && !(o as THREE.Light).isLight); for (const o of q) o.visible = false; const sm = this.r.shadowMap
@@ -55,7 +67,9 @@ export class Stage {
       d.side = m.shadowSide ?? back[m.side as 0 | 1 | 2]; d.map = m.map ?? null; d.alphaMap = m.alphaMap ?? null; d.alphaTest = m.alphaToCoverage ? .5 : m.alphaTest; a.material = d; this.r.setRenderTarget(rt); q.push(this.r.compileAsync(a, this.cam, S)); a.material = m
     }); this.r.setRenderTarget(old); rt.dispose(); return Promise.all(q)
   }
+  valley = false
+  valleyTracks = false
   private tick(dt: number, focus: THREE.Vector3) {
-    balanceFur(); U.uTime.value += dt; this.spring.update(dt); U.uFocus.value.copy(focus); U.uFocus2.value.copy(this.look2 || focus); this.r.info.reset(); this.sky.update(dt, focus); this.trail.update(this.r, focus.x, focus.z, U.uFog.value.z); this.forest.update(dt, this.cam, this.frustum); this.snow.update(dt); this.puffs.update(dt); this.scent.update(dt, this.cam.position)
+    balanceFur(); U.uTime.value += dt; if (!this.valley) this.spring.update(dt); U.uFocus.value.copy(focus); U.uFocus2.value.copy(this.look2 || focus); this.r.info.reset(); this.sky.update(dt, focus); if (!this.valley || this.valleyTracks) this.trail.update(this.r, focus.x, focus.z, U.uFog.value.z); if (!this.valley) this.forest.update(dt, this.cam, this.frustum); this.snow.update(dt); this.puffs.update(dt); this.scent.update(dt, this.cam.position)
   }
 }

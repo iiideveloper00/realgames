@@ -85,6 +85,7 @@ export class Chorus extends Family {
   }
   constructor(g: Game, T: Trip) { super(g); this.T = T }
   get feat() { return this.n }
+  lead(){return this.singer.pos}
   private get singer() { return this.kids[this.n % 3].p }
   protected kid(k: Kid) { k.p.wantSpeed = 0; k.p.face(this.g.player.pos) }
   start(cp: number) {
@@ -127,8 +128,9 @@ export class Chorus extends Family {
       this.echo(this.singer, jump)
       g.goal = this.singer.pos
     }
-    const help = ready && this.waiting >= 75 && !howl && !paw
-    if (ready && (help || (jump ? paw && !howl : howl && !paw))) {
+    const correct = jump ? paw && !howl : howl && !paw
+    const help = ready && !correct && (g.guide ? g.guide.canHelp(skill,this.waiting) : this.waiting>=75)
+    if (ready && (help || correct)) {
       if (help) { h.press(k); this.stat.miss++ }
       else { g.coach.did(skill); if (this.phase - delay < .8) this.stat.nice++ }
       this.echo(g.player, jump); this.lick(this.kids[this.n % 3])
@@ -152,7 +154,7 @@ export class Chorus extends Family {
     this.phase += dt
     const due = this.phase >= delay
     if (due && !ready) g.sound.play('chime', .45)
-    if (this.waiting >= 20 && this.waiting - dt < 20 || this.waiting >= 45 && this.waiting - dt < 45) h.rehand()
+    if (this.waiting >= 3 && this.waiting - dt < 3 || this.waiting >= 6 && this.waiting - dt < 6) h.rehand()
     h.duel(due ? 1 : Math.min(.9, this.phase / delay))
     h.objective(due ? k : 'clock', '', this.n, this.beats.length)
     h.hand(due ? k : '', true)
@@ -202,6 +204,7 @@ export class Relay extends Family {
     }
     this.go('call')
   }
+  lead(){const k=this.kids[this.n];return (this.step==='return'||!k)?this.home:this.step==='find'?k.p.pos:k.at}
   private clearTrail() {
     this.g.stage.scent.remove(this.trail)
     this.g.stage.trail.clearRoute()
@@ -413,7 +416,7 @@ export class Drift extends Family {
   /** 岸邊的一點：s＝-1 西岸、1 東岸，out＝離水多遠 */
   private bank(z: number, s: number, out: number): P2 { const e = 1.5, k = (riverX(z + e) - riverX(z - e)) / (2 * e), L = hyp(1, k); return { x: riverX(z) + s * (riverW(z) + out) * L, z } }
   /** 該往哪裡去。人在河上又沒有直接跳得到的冰，就指跳得到的那個方向 */
-  lead() { const g = this.g, p = g.player.pos; if (this.onRiver && !this.over && this.way) return { x: p.x + Math.sin(this.way.yaw) * 6, z: p.z + Math.cos(this.way.yaw) * 6 }; return this.step === 'chase' ? this.lost.p.pos : this.step === 'back' ? this.shore : this.step === 'shore' ? this.bank(this.z0 - 4, this.from, 1.5) : g.goal }
+  lead() { const g = this.g, p = g.player.pos; if(this.onRiver&&this.spot&&g.guide)return {x:p.x+Math.sin(this.spot.yaw)*this.spot.d,z:p.z+Math.cos(this.spot.yaw)*this.spot.d}; if (this.onRiver && !this.over && this.way) return { x: p.x + Math.sin(this.way.yaw) * 6, z: p.z + Math.cos(this.way.yaw) * 6 }; return this.step === 'chase'||this.step==='calve' ? this.lost.p.pos : this.step === 'back' ? this.shore : this.step === 'shore' ? this.bank(this.z0 - 4, this.from, 1.5) : g.goal }
   private get shore() { const p = this.g.player.pos; return this.bank(p.z - 5, this.side, 3) }
   /** 冰裂開，小狼站的那一塊漂走了 */
   private calve() {
@@ -447,12 +450,16 @@ export class Drift extends Family {
   ready() { return this.over || (this.step === 'chase' && this.can) }
   skill() { return this.step === 'chase' && this.can ? 'carry' : 'floe' }
   private get onRiver() { const p = this.g.player.pos; return /^(chase|back)$/.test(this.step) && riverDist(p.x, p.z) < 1.4 }
-  /** 四周真的沒有地方跳：等冰漂過來，這時候什麼都不催 */ get rest() { return this.onRiver && !this.over && !(this.step === 'chase' && this.can) && (this.g.player.airborne || !this.way) }
+  /** 四周真的沒有地方跳：等冰漂過來，這時候什麼都不催 */ get rest() { return this.onRiver && !this.over && !(this.step === 'chase' && this.can) && (this.g.player.airborne || !this.way && (!this.g.guide || !!this.g.player.floe || this.g.player.swim)) }
   /** 每一步看一次：面前跳不跳得到、不行的話該轉向哪邊；剛落地就看是不是真的跳成了 */
   private scan(dt: number) {
     const g = this.g, p = g.player; if (p.airborne) { this.spot = null; this.over = false; return }
     if (!this.onRiver || (this.step === 'chase' && this.can)) { this.spot = null; this.over = false; this.way = null; return } const m = g.carrying ? 5 : 5.4, I = g.input; this.spot = this.reach(I.mag > .15 ? p.wantYaw : p.yaw, m, I.mag > .15 ? .95 : 1.3); this.over = !!this.spot
     if ((this.wayT -= dt) < 0) { this.wayT = .25; const T = this.step === 'chase' ? this.lost.p.pos : this.shore, a = Math.atan2(T.x - p.pos.x, T.z - p.pos.z); this.way = this.F.aim(p.pos, a, m, .95) || this.F.aim(p.pos, a, m, 2.2) }
+    if(g.guide?.easy && this.way){
+      this.spot=this.reach(this.way.yaw,m,1)
+      this.over=!!this.spot
+    }
     if (!this.over && this.way && I.mag < .1 && g.coax >= 3 && !g.coach.owes('move')) p.wantYaw = this.way.yaw   // 會跳了卻停很久：幫忙轉過去
   }
   private ask(now: boolean) { const g = this.g; g.hud.hand((this.step === 'chase' && this.can) || (this.over && (now || g.coach.owes('floe'))) ? 'pounce' : this.onRiver && !this.over && this.way && !g.player.airborne ? 'move' : '') }
@@ -463,10 +470,10 @@ export class Drift extends Family {
     if (this.manualHop && (this.F.at(x, z) || riverDist(x, z) >= -.35)) this.g.coach.did('floe')
     this.manualHop = false
   }
-  private get can() { const p = this.g.player, d = dist(this.lost.p.pos, p.pos); return !p.airborne && (d < 1.7 || (d < 2.5 && p.floe === this.raft)) }
+  private get can() { const p = this.g.player, d = dist(this.lost.p.pos, p.pos); return !p.airborne && (d < (this.g.guide?.easy?3.2:1.7) || (d < 2.5 && p.floe === this.raft)) }
   onAct() {
     const g = this.g, p = g.player; if (p.airborne) return; if (this.step === 'chase' && this.can) { const k = this.lost; k.st = 'follow'; k.p.floe = null; g.grab(k.p); g.note('mouth'); this.raft.own = false; this.raft.u = clamp(this.raft.u, -.8, .8); this.go('back'); return }
-    const push = g.input.mag > .15, yaw = push ? p.wantYaw : g.coach.lending && this.way ? this.way.yaw : p.yaw, half = push ? .95 : 1.3, max = g.carrying ? 5 : 5.4, a = this.reach(yaw, max, half); if (!a) { g.hud.cue('eye'); return } this.manualHop = !g.coach.lending; this.hop++; this.dry = 0; const y = a.yaw, d = a.d; p.rig.yaw = y; p.wantYaw = y; p.leap(y, d); this.tgt = a.f; if (a.f) { const f = a.f, R = f.r * f.k * .34; this.tx = -Math.sin(y) * R; this.tz = -Math.cos(y) * R } g.sound.play('whoosh', .5, rand(.95, 1.1)); g.stage.puffs.splash(p.pos, 6, 1.8, .4); g.sta = Math.max(.1, g.sta - .035)
+    const push = g.input.mag > .15, yaw = g.guide?.easy&&this.spot?this.spot.yaw:push ? p.wantYaw : g.coach.lending && this.way ? this.way.yaw : p.yaw, half = push ? .95 : 1.3, max = g.carrying ? 5 : 5.4, a = this.reach(yaw, max, half); if (!a) { g.hud.cue('eye'); return } this.manualHop = !g.coach.lending; this.hop++; this.dry = 0; const y = a.yaw, d = a.d; p.rig.yaw = y; p.wantYaw = y; p.leap(y, d); this.tgt = a.f; if (a.f) { const f = a.f, R = f.r * f.k * .34; this.tx = -Math.sin(y) * R; this.tz = -Math.cos(y) * R } g.sound.play('whoosh', .5, rand(.95, 1.1)); g.stage.puffs.splash(p.pos, 6, 1.8, .4); g.sta = Math.max(.1, g.sta - .035)
   }
   /** 先看面對的方向，沒有就放寬；掉在水裡哪一塊都行 */
   private reach(yaw: number, max: number, half: number) { const p = this.g.player, F = this.F; return F.aim(p.pos, yaw, max, half) || F.aim(p.pos, yaw, max + .5, 1.7) || (p.swim ? F.aim(p.pos, yaw, max + .5, 3.2) : null) }
@@ -544,7 +551,8 @@ export class Stand extends Family {
   constructor(g: Game, T: Trip) { super(g); this.T = T }
   get feat() { return this.wave * 10 + this.out + this.round + (this.g.carrying ? 4 : 0) } get escort() { return this.step === 'thief' || this.step === 'waves' } get pace() { return 9 } get nosy() { return false } cozy() { return false }
   skill() { return this.step === 'thief' && this.thief ? 'snatch' : super.skill() }
-  lead() { return this.step === 'waves' ? this.near()?.pos || null : this.step === 'thief' ? this.g.carrying ? this.home : this.thief?.pos || this.q.p.pos : null }
+  private entry={x:0,z:0}
+  lead() { return this.step==='wait'?this.entry:this.step==='snatch'?this.thief?.pos||null:this.step === 'waves' ? this.near()?.pos || null : this.step === 'thief' ? this.g.carrying ? this.home : this.thief?.pos || this.q.p.pos : null }
   private preyList: Rival[] = []
   prey() {
     const list = this.preyList
@@ -554,7 +562,7 @@ export class Stand extends Family {
   }
   private near() { const p = this.g.player.pos; let b: Rival | null = null, m = 1e9; for (const r of this.g.rivals) if (!r.leave && !r.gone) { const d = dist(r.pos, p); if (d < m) { m = d; b = r } } return b }
   start(cp: number) {
-    const g = this.g, T = this.T!, H = this.home; this.dress(T); g.stage.sky.set('dawn'); const f = Math.atan2(PLACES.gate[0] - H.x, PLACES.gate[1] - H.z); g.team(g.crew(2), H.x + Math.sin(f) * 5, H.z + Math.cos(f) * 5, f); this.bring(3, H.x + Math.sin(f) * 1.5, H.z + Math.cos(f) * 1.5, f); this.q = this.kids[1] || this.kids[0]; g.sound.mood('tense'); this.wave = cp
+    const g = this.g, T = this.T!, H = this.home; this.dress(T); g.stage.sky.set('dawn'); const f = Math.atan2(PLACES.gate[0] - H.x, PLACES.gate[1] - H.z); this.entry={x:H.x+Math.sin(f-.25)*32,z:H.z+Math.cos(f-.25)*32}; g.team(g.crew(2), H.x + Math.sin(f) * 5, H.z + Math.cos(f) * 5, f); this.bring(3, H.x + Math.sin(f) * 1.5, H.z + Math.cos(f) * 1.5, f); this.q = this.kids[1] || this.kids[0]; g.sound.mood('tense'); this.wave = cp
     if (cp >= 2) { this.call(); return } this.go('wait'); if (cp === 1) { g.after(1, () => this.steal()); return }
     g.cine(6, (t, k, C) => { const e = k * k * (3 - 2 * k), p = g.player.pos; C.pos.set(p.x - Math.sin(f - .5) * (3 + e), p.y + 1 + e * .8, p.z - Math.cos(f - .5) * (3 + e)); C.look.set(p.x + Math.sin(f) * 10, p.y + 1, p.z + Math.cos(f) * 10); C.fov = 44 + e * 6; if (t > 1.6) g.once('far', () => { g.sound.play('howl3', .5, .8, .4, 1200); for (const c of g.pals) c.look(null) }) }, () => this.spawn(2, f)); g.say('外來狼來了', 3)
   }
@@ -581,7 +589,8 @@ export class Stand extends Family {
   /** 小狼叼在別人嘴裡 */
   private bear(r: Rival, p: Pup) { const m = r.rig.mouth, y = r.yaw; if (hyp(m.x - r.pos.x, m.z - r.pos.z) > 3) return; p.rig.yaw = y + 1.35; p.pos.x = m.x; p.pos.z = m.z; p.rig.airY = Math.max(.02, m.y - .72 * p.rig.scale + .16 - height(m.x, m.z)); p.rig.want.air = .55; p.rig.speed = 0 }
   private chase(dt: number) {
-    const g = this.g, h = g.hud, p = g.player, k = this.q, r = this.thief; if (r) { const d = dist(r.pos, p.pos), H = dist(r.pos, this.home), t = clamp(this.st / 16, 0, 1); this.bear(r, k.p); const a = Math.atan2(r.pos.x - p.pos.x, r.pos.z - p.pos.z), h0 = Math.atan2(this.home.x - r.pos.x, this.home.z - r.pos.z); r.wantYaw = a + Math.sin(g.env.t * .8) * .5 + (H > 60 ? wrap(h0 - a) * clamp((H - 60) / 30, 0, 1) : 0); r.wantSpeed = (d < 16 ? 10.2 : d < 28 ? 7.6 : 4.5) * (1 - t * .32); r.look(null); g.goal = r.pos; h.objective('aim'); h.hand(d < 5 && g.facing(r.pos, 1.15) ? 'pounce' : d > 6 ? 'dash' : 'move'); if (Math.random() < dt * .5) g.sound.at('pupcry', r.pos, .8, 1.1); return }
+    const g = this.g, h = g.hud, p = g.player, k = this.q, r = this.thief; if (r) { const d = dist(r.pos, p.pos), H = dist(r.pos, this.home), t = clamp(this.st / 16, 0, 1); this.bear(r, k.p); const a = Math.atan2(r.pos.x - p.pos.x, r.pos.z - p.pos.z), h0 = Math.atan2(this.home.x - r.pos.x, this.home.z - r.pos.z); r.wantYaw = a + Math.sin(g.env.t * .8) * .5 + (H > 60 ? wrap(h0 - a) * clamp((H - 60) / 30, 0, 1) : 0); r.wantSpeed = (d < 16 ? 10.2 : d < 28 ? 7.6 : 4.5) * (1 - t * .32)
+      if(g.guide?.easy)r.wantSpeed=Math.min(r.wantSpeed,Math.max(0,8.4-this.st*.62)); r.look(null); g.goal = r.pos; h.objective('aim'); h.hand(d < 5 && g.facing(r.pos, 1.15) ? 'pounce' : d > 6 ? 'dash' : 'move'); if (Math.random() < dt * .5) g.sound.at('pupcry', r.pos, .8, 1.1); return }
     const d = dist(p.pos, this.home); if (g.carrying) { g.goal = this.home; h.objective('home'); h.hand(''); if (d < 5.5) { g.drop(); k.st = 'watch'; this.lick(k); this.wave = 2; g.track(2); this.call() } } else { g.goal = k.p.pos; h.objective('carry', `叼起${k.p.name}`); h.hand(dist(k.p.pos, p.pos) < 2.4 ? 'pounce' : '') }
   }
   private spill() { const g = this.g, r = this.thief!, k = this.q; this.thief = null; r.leave = true; r.stun = .8; k.p.carried = false; k.p.place(r.pos.x + Math.sin(r.yaw) * 1.2, r.pos.z + Math.cos(r.yaw) * 1.2, r.yaw + 2); k.p.rig.want.air = 0; k.p.rig.airY = 0; k.p.rig.want.shake = 1; g.after(.8, () => (k.p.rig.want.shake = 0)); k.st = 'hide'; g.impact(r.pos, 1, true); this.stat.nice++; g.sound.at('pupcry', k.p.pos, .7, 1.2) }

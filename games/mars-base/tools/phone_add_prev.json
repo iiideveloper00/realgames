@@ -1,0 +1,32 @@
+{
+  "tag":"phone","phone":1,"w":915,"h":412,"dpr":2.625,"cpu":4,"max":420,
+  "do":[
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.ice(1,'mid');if(G.key()!=='mars-base.test'||G.g.flight?.f.leg!==1)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",850],
+    ["shot","冰洞口"],
+    ["mark"],
+    ["wander",14,99,"x"],
+    ["fps","冰洞口_慢4倍"],
+    ["cpu",1],
+    ["mark"],
+    ["wander",7,99,"x"],
+    ["fps","冰洞口_不降速"],
+    ["cpu",4],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.ice(2,'mid');if(G.key()!=='mars-base.test'||G.g.flight?.f.leg!==2)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",850],
+    ["shot","冰洞風口"],
+    ["mark"],
+    ["wander",14,99,"x"],
+    ["fps","冰洞風口_慢4倍"],
+    ["cpu",1],
+    ["mark"],
+    ["wander",7,99,"x"],
+    ["fps","冰洞風口_不降速"],
+    ["cpu",4],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.ice(2,'lake');if(G.key()!=='mars-base.test'||G.g.flight?.f.leg!==2)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["mark"],
+    ["wait",4200],
+    ["fps","冰湖全亮_慢4倍"],
+    ["shot","冰湖全亮"]
+  ]
+}

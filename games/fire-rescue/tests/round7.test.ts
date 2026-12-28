@@ -235,3 +235,23 @@ test('全新存檔仍在第一次教學，每日和臨時出勤拿過星也會�
     assert.deepEqual(r.learned,[])
   }
 })
+
+test('起步斜推煞車要教放手，零速不計時、不記會煞車', async()=>{
+  const {d,c,input,ticks}=await driving()
+  ticks(8);input.mx=.8;input.my=.6;ticks(38)
+  assert.ok(c.knows('st'))
+  assert.equal(c.cur?.id,'brakeUp')
+  assert.equal(d.t,0);assert.ok(!c.knows('brake'))
+  input.my=0;ticks(12);assert.ok(d.x>0)
+})
+
+test('駕駛教學停穩後，120 格不再重算鏡頭或環境聲，靜音恢復後會重送',async()=>{
+  const {a,d,ticks}=await driving()
+  ticks(100)
+  let camera=0,mix=0
+  d.cam.updateProjectionMatrix=()=>{camera++}
+  a.audio.epoch=1;a.audio.mix=()=>{mix++}
+  ticks(1);assert.equal(mix,1);mix=0
+  ticks(120);assert.deepEqual([camera,mix],[0,0])
+  a.audio.epoch++;ticks(2);assert.equal(mix,1)
+})

@@ -34,7 +34,7 @@ export class Trails {
   }
   clear() { if (this.cur) this.g.audio.loop('phero', false); this.list = []; this.cur = null }
   update(dt: number) {
-    const pl = this.g.player, b = pl.b, hold = (this.g.input.phero || this.g.input.helpTrail) && this.g.input.enabled && !pl.dead, air = b.fly || pl.held > 0, on = hold && !air
+    const pl = this.g.player, b = pl.b, hold = (this.g.coach.tracing || this.g.input.phero || this.g.input.helpTrail) && this.g.input.enabled && !pl.dead, air = b.fly || pl.held > 0, on = hold && !air
     if (!hold) this.home = false; if (on && !this.home) {
       if (!this.cur) { this.cur = { id: this.id++, nodes: [], rec: true, linked: false, used: 0 }; this.list.push(this.cur); if (this.list.length > 4) this.list.shift(); this.g.audio.loop('phero', true) }
       const t = this.cur, l = t.nodes[t.nodes.length - 1]

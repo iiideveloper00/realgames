@@ -64,7 +64,7 @@ export class DailyRun implements Step {
       for (let i = 0; i < 5; i++) if (this.ms[i]?.isEnabled()) {
         const q = this.ps[i], d = (q.x - h.x) ** 2 + (q.z - h.z) ** 2
         if (d < best) { p = q; best = d }
-      }; return !p ? null : this.lost > 18 || Math.hypot(p.x - h.x, p.z - h.z) < 9 ? p : V(p.x + (p.z % 2 > 0 ? 17 : -17), p.y, p.z + (p.x % 2 > 0 ? 12 : -12)) } /* 先指大概的方向，到附近聽聲音找；找太久才指準 */
+      }; return p??null }
     case 'cave': return this.ps[this.got] ?? g.cave.toWorld(0, 7)
     case 'devil': { let o: DailyRun['devs'][0] | undefined, best = Infinity
       for (const v of this.devs) if (v.k < 1) {
@@ -132,7 +132,7 @@ export class DailyRun implements Step {
     if (d.type === 'shower' && !this.time && Math.hypot(h.x, h.z) < 42) return   // 走到會下隕石的地方才開始算時間
     if (g.mode === 'walk' || g.mode === 'drive' || g.mode === 'mini') this.time += dt
     // 第一次先等玩家自己翻正，長時間卡住才幫忙
-    if (g.mode === 'drive' && g.rover.flipped > (g.knows('right') ? 1 : 40)) { g.rover.right(); g.snd.thud(.6); g.hud.assisting() }
+    if (g.mode === 'drive' && g.rover.flipped>0 && g.takeHelp('right',g.rover.flipped)) { g.rover.right(); g.snd.thud(.6) }
     if (d.type === 'rally') {
       this.ghost?.tick(this.time); const p = this.ps[this.got]; if (g.mode === 'drive' && p && Math.hypot(h.x - p.x, h.z - p.z) < 6.4) { this.got++; g.snd.gate(this.got); if (g.mode === 'drive') g.rover.gain(.12); const df = this.ghost?.split(this.time) ?? null; g.hud.toast(df !== null ? ic('clock', `${df <= 0 ? '−' : '+'}${Math.abs(df).toFixed(1)}`, df <= 0 ? 'y' : 'n') : this.got < this.total ? `${this.got}/${this.total}` : ic('flag', '', 'y')); if (this.trial && this.got >= this.total) { this.over = true; this.gates(); return g.trialDone(this.trial, this.time, () => this.ghost!.save()) } this.gates(); if (this.got >= this.total) return this.finish(g, [['clock', mmss(this.par), this.time <= this.par], ['box', '5/5', this.extra >= 5]]) }
       const i = this.ex.findIndex(q => Math.hypot(h.x - q.x, h.z - q.z) < 2.9); if (i >= 0) { this.ex.splice(i, 1); this.extra++; this.pods(g); g.snd.pick(); g.hud.toast(ic('box', `${this.extra}/5`, 'y')) }

@@ -29,18 +29,8 @@
    "01"
   ],
   [
-   "down",
-   1,
-   0.102,
-   0.719
-  ],
-  [
-   "wait",
-   240
-  ],
-  [
-   "up",
-   1
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui(document.querySelector('.launch .go').dataset.a,true);return g.state})()"
   ],
   [
    "cap",
@@ -52,25 +42,15 @@
   ],
   [
    "cap",
-   "點藍框，自己會挖"
+   "點亮圈，自己會挖"
   ],
   [
    "wait",
    900
   ],
   [
-   "down",
-   1,
-   0.572,
-   0.437
-  ],
-  [
-   "wait",
-   160
-  ],
-  [
-   "up",
-   1
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui('work',true);return g.state})()"
   ],
   [
    "wait",
@@ -86,25 +66,11 @@
   ],
   [
    "cap",
-   "再點卡車，倒進去"
+   "裝滿自動倒進車"
   ],
   [
    "wait",
    300
-  ],
-  [
-   "down",
-   1,
-   0.293,
-   0.246
-  ],
-  [
-   "wait",
-   160
-  ],
-  [
-   "up",
-   1
   ],
   [
    "wait",
@@ -123,72 +89,16 @@
    ""
   ],
   [
-   "down",
-   1,
-   0.605,
-   0.492
-  ],
-  [
-   "wait",
-   160
-  ],
-  [
-   "up",
-   1
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui('work',true);return g.state})()"
   ],
   [
    "wait",
    3500
   ],
   [
-   "down",
-   1,
-   0.295,
-   0.241
-  ],
-  [
-   "wait",
-   160
-  ],
-  [
-   "up",
-   1
-  ],
-  [
    "wait",
    2900
-  ],
-  [
-   "cap",
-   "滑一滑，換個角度看"
-  ],
-  [
-   "wait",
-   500
-  ],
-  [
-   "drag",
-   0.82,
-   0.62,
-   0.62,
-   0.56,
-   900
-  ],
-  [
-   "wait",
-   500
-  ],
-  [
-   "drag",
-   0.62,
-   0.56,
-   0.82,
-   0.62,
-   900
-  ],
-  [
-   "wait",
-   500
   ],
   [
    "cap",
@@ -204,7 +114,7 @@
   ],
   [
    "wait",
-   2600
+   3300
   ],
   [
    "rec"
@@ -294,17 +204,15 @@
   ],
   [
    "cap",
-   "格子亮滿就完工"
+   "打勾就完工"
   ],
   [
    "wait",
    500
   ],
   [
-   "down",
-   1,
-   0.57,
-   0.44
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui('work',true);return g.state})()"
   ],
   [
    "wait",
@@ -343,10 +251,6 @@
    1200
   ],
   [
-   "up",
-   1
-  ],
-  [
    "wait",
    1200
   ],
@@ -364,7 +268,7 @@
   ],
   [
    "wait",
-   2600
+   3300
   ],
   [
    "rec"
@@ -378,18 +282,8 @@
    900
   ],
   [
-   "down",
-   1,
-   0.041,
-   0.079
-  ],
-  [
-   "wait",
-   140
-  ],
-  [
-   "up",
-   1
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui('pause',true);return g.state})()"
   ],
   [
    "wait",
@@ -404,8 +298,8 @@
    900
   ],
   [
-   "big",
-   true
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui('back',true);return g.state})()"
   ],
   [
    "wait",
@@ -425,7 +319,7 @@
   ],
   [
    "wait",
-   2600
+   3300
   ],
   [
    "rec"
@@ -599,8 +493,8 @@
    500
   ],
   [
-   "text",
-   "開始造橋"
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui('gobuild',true);return g.state})()"
   ],
   [
    "wait",
@@ -616,17 +510,15 @@
   ],
   [
    "cap",
-   "按住，開車過橋"
+   "點一下，開車過橋"
   ],
   [
    "wait",
    500
   ],
   [
-   "down",
-   1,
-   0.945,
-   0.89
+   "js",
+   "(async()=>{const g=window.__game.game;await g.ui('pour',true);return g.state})()"
   ],
   [
    "wait",
@@ -639,10 +531,6 @@
   [
    "wait",
    2400
-  ],
-  [
-   "up",
-   1
   ],
   [
    "wait",

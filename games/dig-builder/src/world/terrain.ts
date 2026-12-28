@@ -65,7 +65,7 @@ export class Terrain {
   }
   /** 太陽的方向 */ sun: { x: number; y: number; z: number } = { x: 0, y: 1, z: 0 }; private sunK = 0; /** 東西最多的自由工地才省地面的影子：省了坡腳那條細暗線會淡一點 */ thrift = false;
   /** 整塊都朝著太陽的地，投不出影子。土靜下來之後一格算一塊；一動土就先當作有影子 */
-  private lit() { const S = this.sun, k = this.thrift ? S.x * 7.1 + S.y * 3.3 + S.z : 9; if (Math.abs(k - this.sunK) > 1e-4) { this.sunK = k; for (const c of this.chunks) { c.still = 0; (c.lo as any)._lit = false; } } let one = true; for (const c of this.chunks) if (c.still < 99) { c.still++; if (one && c.still > 20) { c.still = 99; one = false; (c.lo as any)._lit = this.thrift && this.faces(c); } } }
+  private lit() { if (!this.thrift && this.sunK === 9) return; const S = this.sun, k = this.thrift ? S.x * 7.1 + S.y * 3.3 + S.z : 9; if (Math.abs(k - this.sunK) > 1e-4) { this.sunK = k; for (const c of this.chunks) { c.still = 0; (c.lo as any)._lit = false; } if (!this.thrift) return; } let one = true; for (const c of this.chunks) if (c.still < 99) { c.still++; if (one && c.still > 20) { c.still = 99; one = false; (c.lo as any)._lit = this.thrift && this.faces(c); } } }
   private faces(ch: Chunk) { const s = this.soil, h = s.h, W = s.S, c = s.chunk, k = 1 / s.cell, L = this.sun, a = L.x * k, b = L.z * k, top = L.y - .05; for (let j = ch.cj * c, J = j + c; j <= J; j++) for (let i = ch.ci * c, I = i + c; i <= I; i++) { const g = j * W + i, y = h[g], x0 = i ? (y - h[g - 1]) * a : 0, x1 = i < W - 1 ? (h[g + 1] - y) * a : 0, z0 = j ? (y - h[g - W]) * b : 0, z1 = j < W - 1 ? (h[g + W] - y) * b : 0; if ((x0 > x1 ? x0 : x1) + (z0 > z1 ? z0 : z1) > top) return false; } return true; }
   /** 依任務重設地形與表面 */
   /** 上一次鋪好的工地。首頁→開工、重來都是同一塊地，直接抄回來，不用重算 */

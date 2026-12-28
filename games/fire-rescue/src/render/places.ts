@@ -16,7 +16,9 @@ export class Place {
   protected lamps: L4[] = []; /** 車子的位置與方向 */ protected at: [number, number, number][] = []; protected spin: THREE.Object3D[] = []; /** 風機、閘門轉多快 */ fan = 0
   constructor(kind: PlaceKind) { this.kind = kind }
   *work(_def: LevelDef): Generator<void> {}
-  protected *finish(b: Builder): Generator<void> { this.g.add(yield* b.parts()); yield; for (const [i, t] of this.trucks.entries()) { const [x, z, r] = this.at[i]; t.g.position.set(x, 0, z); t.g.rotation.y = r; this.g.add(t.g) } this.truck = this.trucks[0]; this.g.add(this.sky); yield }
+  protected *finish(b: Builder): Generator<void> { const exterior=yield* b.parts()
+    exterior.traverse(o=>{o.matrixAutoUpdate=false; o.matrixWorldAutoUpdate=false})
+    this.g.add(exterior); yield; for (const [i, t] of this.trucks.entries()) { const [x, z, r] = this.at[i]; t.g.position.set(x, 0, z); t.g.rotation.y = r; this.g.add(t.g) } this.truck = this.trucks[0]; this.g.add(this.sky); yield }
   traffic(_n: number) {}
   private low: boolean[] = []
   /** 二十幾公尺外看不出來的小零件（銅接頭、鋁件、篷布）不畫：從隧道深處往洞口看少十幾次繪製 */
@@ -57,6 +59,21 @@ class Park extends Place {
     for (let x = x0 + 4; x < x1 - 2; x += 8) { b.push(x, 0.007, 12.9).quad('markW', [-1.2, 0, 0.07], [1.6, 0, 0], [0, 0, -0.14]).quad('markW', [0.4, 0, 0.3], [0.7, 0, -0.3], [-0.0, 0, -0.3]).pop() } yield
     const H = 2.9, run = (m: string, z: number, y: number, r: number) => b.tube(m, [[x0 + 0.1, y, z], [(x0 + x1) / 2, y, z], [x1 - 0.1, y, z]], r, 6, 8); run('red', 6.6, H - 0.2, 0.055); run('red', 15.4, H - 0.2, 0.055); run('alu', 7.0, H - 0.17, 0.04); run('alu', 14.9, H - 0.18, 0.07); for (let x = x0 + 1.6; x < x1; x += 3.2) for (const z of [6.6, 15.4]) { b.cyl('red', x, H - 0.34, z, 0.012, 0.012, 0.14, 6); b.cyl('brass', x, H - 0.37, z, 0.03, 0.02, 0.035, 8) }
     b.box('metal', (x0 + x1) / 2, H - 0.5, 9.0, x1 - x0 - 1.2, 0.42, 0.62, 0.02); for (let x = x0 + 1; x < x1; x += 1.6) b.box('metalD', x, H - 0.51, 9.0, 0.04, 0.44, 0.66, 0.004); for (const x of [x0 + 8, x0 + 16]) for (const z of [7.5, 14.5]) { for (let i = 0; i < 4; i++) b.box(i % 2 ? 'black' : 'yellow', x, 0.12 + i * 0.24, z, 0.53, 0.24, 0.53, 0.02) } for (const x of [x0 + 7, x1 - 5]) { b.box('metalD', x, H - 0.52, 11, 0.05, 0.3, 0.05, 0.004); b.box('exitg', x, H - 0.62, 11, 0.08, 0.2, 0.62, 0.01) }
+    // 停電時仍可看見防火門上的反光護板、門側指示燈與牆面導線。
+    for(const d of def.doors)if(d.id==='lift'||d.id==='booth'){
+      const x=x1-.04,z=d.z+d.w!*.5+.21
+      b.box('metalD',x,d.h??2.1,d.z,.22,.16,1.34,.018)
+      b.box('exitg',x-.12,(d.h??2.1)+.038,d.z,.035,.068,.76,.008)
+      b.box('alu',x,1.07,z,.09,.41,.19,.012)
+      b.box('metalD',x-.052,1.15,z,.025,.21,.13,.003)
+      b.box('exitg',x-.07,1.29,z,.016,.024,.052,.002)
+      b.cyl('metalD',x,1.48,z,.018,.018,H-1.48,7)
+      for(const side of [-1,1]){
+        const zz=d.z+side*(d.w!*.5+.06)
+        b.box('yellow',x,.14,zz,.075,1.18,.092,.006)
+        for(let j=0;j<4;j++)b.box('black',x-.042,.23+j*.28,zz,.012,.12,.094,0)
+      }
+    }
     /* 充電柱 */ for (const x of [30.4, 33]) { b.box('white', x, 0, z0 + 0.3, 0.34, 1.35, 0.24, 0.05); b.box('exitg', x, 0.98, z0 + 0.43, 0.18, 0.1, 0.012, 0.004); b.quad('sign3', [x - 0.4, 1.6, z0 + 0.02], [0.8, 0, 0], [0, 0.4, 0], 1, [0.5, 0, 1, 0.25]) } yield }
 }
 /** 山區民宿：木屋、前院、溪 */

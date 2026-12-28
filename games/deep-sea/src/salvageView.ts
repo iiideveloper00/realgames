@@ -203,10 +203,11 @@ export class SalvageView {
     }
     this.help.className = 'rescue'; this.help.textContent = '協助'
     this.help.onclick = () => { if (this.active && h.help) { h.assist(); this.cancel(); g.save() } }
-    this.ui.append(this.arm,this.arrow,this.help,this.note,this.readout)
+    if(!g.helm)this.ui.append(this.arm,this.arrow,this.help,this.note,this.readout)
     this.pins.forEach((x,i) => {
       const m = new THREE.Mesh(bag,cloth)
       m.position.set(x,1.64,0); this.bags.push(m); this.load.add(m)
+      if(g.helm)return
       const b = document.createElement('button')
       b.className = 'valve'; b.setAttribute('aria-label', (i===0?'左':i===h.n-1?'右':'中') + '袋充氣')
       b.innerHTML = '<i></i>' + IC.vent + HAND
@@ -256,13 +257,31 @@ export class SalvageView {
     geometries.forEach(o => o.dispose()); materials.forEach(o => o.dispose())
     this.maps.forEach(o=>o.dispose())
   }
+  autoHook=false
+  private manualFill=false
+  fill(manual:boolean){
+    this.manualFill=manual
+    this.h.press(this.h.cue)
+  }
   tick(dt: number) {
     const {g,h} = this, a = h.attached, f = h.flips, hits = h.hits, t = h.finale
+    if(g.helm && h.running && !h.finale && !h.assisted){
+      if(h.brake)h.cancel()
+      if(h.brake)h.speed=Math.min(1,h.speed)
+      if(g.helm.canHelp && !h.brake && !h.held.includes(true) && h.gas[h.cue]<.43)this.fill(false)
+    }
     h.advance(dt)
+    if(g.helm && h.release>=0){
+      if(h.up(h.release)){
+        if(this.manualFill)g.s.lab.inflate=1
+        g.snd.play('scanok');g.save()
+      }
+    }
     if (a !== h.attached) {
       g.snd.play('grab'); g.shake = .16
       g.fx.bubbles(this.mark.p,22,.38)
-      if (!h.assisted) g.s.lab.clasp = 1
+      if (!h.assisted && !this.autoHook) g.s.lab.clasp = 1
+      this.autoHook=false
       g.save()
     }
     if (f !== h.flips || hits !== h.hits) {
@@ -350,6 +369,7 @@ export class SalvageView {
     return 53+f*6
   }
   private display() {
+    if(this.g.helm)return
     const {h} = this
     if (this.ui.hidden !== !!h.finale) this.ui.hidden = !!h.finale
     if (h.finale) return

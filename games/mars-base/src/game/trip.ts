@@ -56,7 +56,7 @@ export class Trip {
   }
   /** 發射場和火箭：第一次用到才做 */
   port() {
-    const g = this.g, w = g.w, T = w.terrain, k = g.S.flags.rk ?? 0; if (!this.pad) { this.pad = Geo.low(() => new Pad(w.scene, T, PORT[0], PORT[1])); this.pad.show(4, true); w.addCaster(this.pad.meshes); this.rocket = Geo.low(() => new Rocket(w.scene)); w.addCaster([...this.rocket.meshes, ...this.rocket.upper]); this.warm([...this.pad.root.getChildMeshes(), ...this.rocket.root.getChildMeshes()]) } w.rocks.clear(PORT[0], PORT[1], 13); w.rockBody(); this.pad.root.setEnabled(!this.on); const r = this.rocket!; r.root.setEnabled(k > 0 && !this.on); if (k) { r.stack(k === 1); r.fin = 0; r.settle(T, PORT[0], PORT[1]); r.update(0, w.cam.position) }
+    const g = this.g, w = g.w, T = w.terrain, k = g.S.flags.rk ?? 0; if (!this.pad) { this.pad = Geo.low(() => new Pad(w.scene, T, PORT[0], PORT[1], true)); this.pad.show(4, true); w.addCaster(this.pad.meshes); this.rocket = Geo.low(() => new Rocket(w.scene)); w.addCaster([...this.rocket.meshes, ...this.rocket.upper]); this.warm([...this.pad.root.getChildMeshes(), ...this.rocket.root.getChildMeshes()]) } w.rocks.clear(PORT[0], PORT[1], 13); w.rockBody(); this.pad.root.setEnabled(!this.on); const r = this.rocket!; r.root.setEnabled(k > 0 && !this.on); if (k) { r.stack(k === 1); r.fin = 0; r.settle(T, PORT[0], PORT[1]); r.update(0, w.cam.position) }
   }
   /** 新來的居民：剛下火箭在發射場，之後就住在基地 */
   town() {

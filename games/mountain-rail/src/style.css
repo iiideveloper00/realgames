@@ -1,4 +1,4 @@
-:root{--cord-right:calc(var(--sr) + 1vh + clamp(84px,25vh,128px) + 5px);--cord-width:clamp(64px,min(25vh,16vw),124px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--b:clamp(56px,15.5vh,78px);--sm:clamp(56px,12.5vh,60px);--safe-w:calc(100vw - var(--sl) - var(--sr));--safe-h:calc(100vh - var(--st) - var(--sb));--serif:"Noto Serif TC","Noto Serif CJK TC","PMingLiU",serif;--sans:"Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",system-ui,sans-serif;--ink:#f3e8d0;--brass:#d8ae62}
+:root{--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--b:clamp(56px,15.5vh,78px);--sm:clamp(56px,12.5vh,60px);--safe-w:calc(100vw - var(--sl) - var(--sr));--safe-h:calc(100vh - var(--st) - var(--sb));--serif:"Noto Serif TC","Noto Serif CJK TC","PMingLiU",serif;--sans:"Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",system-ui,sans-serif;--ink:#f3e8d0;--brass:#d8ae62}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;font-family:var(--sans);color:var(--ink)}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -9,43 +9,87 @@ html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:non
 #fade.on{opacity:1;visibility:visible;transition:opacity .4s,background-color .5s}#fade.nt{background:#46535f}#fade.nt i{opacity:.34}
 #fade i,.fd i{position:absolute;left:-60%;top:-20%;width:220%;height:140%;background:url(/tex/steam.webp) 0 0/50% 100% repeat-x;opacity:.92}#fade i+i,.fd i+i{top:-45%;height:200%;background-size:40% 50%;background-repeat:repeat;opacity:.7}#fade.on i{animation:stm 9s linear infinite}#fade.on i+i{animation:stm 6s linear infinite reverse}@keyframes stm{to{transform:translate3d(18%,0,0)}}
 /* 首頁背後先畫過一遍的介面（ui.ts prime），看不見 */
-#pre{position:absolute;inset:0;z-index:40;opacity:.008;visibility:hidden;overflow:hidden}#pre,#pre *{pointer-events:none!important}#pre *{transition:none!important}#pre .on,#ui #pre #mini.on{visibility:visible!important}#pre #vig,#pre #ghost,#pre #big,#pre #cap{opacity:1}
+#pre{position:absolute;inset:0;z-index:40;opacity:.008;visibility:hidden;overflow:hidden}#pre,#pre *{pointer-events:none!important}#pre *{transition:none!important}#pre .on{visibility:visible!important}#pre #vig,#pre #big,#pre #cap{opacity:1}
 #vig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,transparent 58%,rgba(120,10,0,.8));opacity:0;visibility:hidden}
-/* 操縱桿 */
-.lever{position:absolute;bottom:calc(var(--sb) + 2vh);width:clamp(84px,25vh,128px);/* 上面留給換視角鈕 */height:min(62vh,calc(91vh - var(--st) - var(--sb) - 2*var(--sm)))}
-/* 左邊緣正中間是入口網站的主頁把手（34 寬），桿子往右讓開 */#reg{left:calc(var(--sl) + 34px)}#brk{right:calc(var(--sr) + 1vh)}
-.lever .slot{position:absolute;left:50%;top:5%;bottom:11%;width:13px;margin-left:-6.5px;border-radius:7px;background:linear-gradient(90deg,#0b0d0d,#23211d 60%,#100f0e);box-shadow:0 0 0 2px #6b5127,0 0 0 3px #1a140a,0 3px 10px rgba(0,0,0,.55)}
-.lever .fill{position:absolute;left:2px;right:2px;top:2px;bottom:2px;border-radius:5px;transform:scaleY(0);transform-origin:50% 100%}.lever .kw{position:absolute;left:0;right:0;bottom:11%;height:0}
-#reg .lab{left:calc(50% + 14px)}#brk .lab{right:calc(50% + 14px)}#reg .fill{background:linear-gradient(#a8ec86,#3f9a3a)}#brk .fill{background:linear-gradient(#ff8267,#b3210f)}
-.lever .tick{position:absolute;left:50%;width:30px;height:2px;margin-left:-15px;background:rgba(235,205,145,.42)}
-.lever .knob{position:absolute;left:50%;bottom:0;width:clamp(66px,19.5vh,100px);height:clamp(40px,11.5vh,60px);transform:translate(-50%,50%);filter:drop-shadow(0 5px 6px rgba(0,0,0,.55))}
-.lever .knob svg{width:100%;height:100%;display:block}
-.lever .lab{position:absolute;top:3%;width:clamp(28px,8.6vh,40px);filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}.lever .lab svg{display:block;width:100%}
-/* 現在該用的那一個亮起來；沒用的時候暗下去 */.lever.now .slot{box-shadow:0 0 0 2.5px #ffd75e,0 0 0 4px #1a140a,0 0 18px 4px rgba(255,205,90,.75)}.lever.now .knob{filter:drop-shadow(0 0 9px #ffe08a) brightness(1.15)}.rb.now::after{animation:need .55s infinite alternate}#cord.now .h{filter:drop-shadow(0 0 9px #ffdf7a) brightness(1.2)}#cord.off{opacity:.4}#mini.now{box-shadow:0 0 0 3px #ffd75e,0 0 0 5px #1b140a,0 0 20px 6px rgba(255,205,90,.8)}
-.lever.auto .kw,.lever.auto .fill{transition:transform .38s}
-/* 手勢看了很久沒動：整個放大發亮 */
-.lever.call .knob{animation:cl .5s infinite alternate;filter:drop-shadow(0 0 16px #ffd27a) brightness(1.35)}@keyframes cl{from{transform:translate(-50%,50%)}to{transform:translate(-50%,50%) scale(1.32)}}.lever.call .slot{box-shadow:0 0 0 3px #ffd27a,0 0 24px 6px rgba(255,190,80,.7)}.rb.call{animation:cl3 .5s infinite alternate}.rb.call::after{animation:need .5s infinite alternate}#cord.call .h{animation:cl2 .5s infinite alternate}@keyframes cl2{to{transform:scale(1.22);box-shadow:0 0 0 4px #ffd27a,0 0 28px 9px rgba(255,190,80,.85)}}#cord.call .h{animation-name:cn}
-/* 第一趟：還用不到的先收起來 */
-#hud .wait{opacity:0;visibility:hidden;pointer-events:none}#hud .new{animation:nw .7s}@keyframes nw{0%{opacity:0;filter:brightness(2.4)}60%{opacity:1;filter:brightness(1.7)}100%{filter:none}}
-.lever.drag .knob{filter:drop-shadow(0 3px 3px rgba(0,0,0,.6)) brightness(1.18)}
-.lever.shake{animation:shk .07s infinite}@keyframes shk{0%{transform:translateX(-2px)}50%{transform:translateX(2px)}}
-.lever.dead{opacity:.32;filter:grayscale(1)}
+/* 黃銅單桿、軌道燈與站牌 */
+#hud.paused{visibility:hidden}
+#ui #pause{top:calc(var(--st) + 20px);right:calc(var(--sr) + 20px);width:56px;height:56px}
+#master,#context,#destination,#coach,#helper,#itinerary,#lineBar{position:absolute;translate:-50% -50%}
+#master{width:96px;border-radius:48px;background:#211a1666;box-shadow:inset 0 0 0 2px #f1da9973}
+#master i{position:absolute;inset:20px 38px;border-radius:16px;background:#251910;border:2px solid #eabe66;box-shadow:0 0 0 2px #302319}
+#master b{position:absolute;right:3px;top:12px;width:32px}
+#master b+b{top:auto;bottom:12px}
+#grip,#green{position:absolute;left:0;width:96px;top:50%;translate:0 -50%}
+#grip svg{width:100%;display:block;filter:drop-shadow(0 3px 2px #2a1f12)}
+#green{transition:transform .5s ease-in-out,opacity .2s;height:38px;border-radius:20px;background:#65f5819c;border:3px solid #cdff9d;box-shadow:0 0 14px #69ff86}
+#ui #context{width:106px;height:106px}
+#context[data-kind=horn]{background:radial-gradient(#dd8033,#8b2616)}
+#context[data-kind=aim],#context[data-kind=ava],#context[data-kind=ledge]{background:radial-gradient(#448fab,#183e58)}
+#context:active svg,#destination:active span{transform:translateY(4px) scale(.92)}
+#itinerary,#lineBar{left:50%;top:42px;display:flex;gap:14px;align-items:center}
+#itinerary span,#destination span{display:grid;place-items:center;background:#251e17dc;color:#fff4cf;border:2px solid #d9b575;box-shadow:0 2px 4px #16100b99;border-radius:50%;width:34px;height:34px}
+#itinerary span.current{width:44px;height:44px;background:#78441b;box-shadow:0 0 10px #ffdb73}
+#itinerary span.checked{background:#276240;color:#b4ffb4}
+#itinerary svg,#destination svg{width:70%;height:70%}
+#lineBar{top:71px;background:#201910be;width:148px;height:5px;border-radius:9px}
+#lineFill{width:100%;height:100%;background:#ffd779;border-radius:9px;transform-origin:left}
+#destination{left:0;top:0;width:64px;height:74px;color:#fff4cf;border:0;background:none;display:grid;justify-items:center;align-content:center;z-index:2}
+#destination span{width:48px;height:48px;background:#82421c;box-shadow:0 0 10px #ffe181}
+#destination.near span{box-shadow:0 0 14px #fff887;background:#276240}
+#destination.small span{width:32px;height:32px;opacity:.68}
+#destination.small #metres{opacity:.82;font-size:13px}
+#metres{margin-top:5px;border-radius:8px;background:#1b1714dc;padding:0 6px;font:700 15px/18px Georgia;white-space:nowrap}
+#metres:empty{display:none}
+#edge{position:absolute;left:50%;top:50%;translate:0 -50%;width:61px;transform-origin:left center}
+#edge:after{content:'';display:block;margin-left:49px;border:7px solid transparent;border-right:none;border-left:12px solid #ffdf77;filter:drop-shadow(1px 1px 2px #301907)}
+#edge.outside:after{border-width:9px 0 9px 16px}
+#lamps{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round}
+#railLight{stroke:#fff2a1;stroke-width:5;stroke-dasharray:4 19;animation:flow .9s linear infinite}
+#arrival{stroke:#ffed97;stroke-width:3;fill:#ffc36133;filter:drop-shadow(0 0 4px #ffbe32)}
+@keyframes flow{to{stroke-dashoffset:-46}}
+.beckon #destination span{animation:hopSign .65s infinite alternate}
+.beckon #railLight,.resuming #railLight{stroke:#b2ff88;stroke-width:6}
+@keyframes hopSign{to{transform:translateY(-6px);filter:brightness(1.35)}}
+#coach,.hand{width:64px;translate:-47% -12%;transform-origin:47% 12%;filter:drop-shadow(0 3px 3px #211b15aa)}
+#coach{animation:guideTap 1.35s infinite;z-index:5;display:none}
+#coach svg,#helper svg{width:100%;display:block}
+@keyframes guideTap{0%,100%{opacity:0}15%,80%{opacity:1}15%{transform:translateY(0)}70%,95%{transform:translateY(var(--dy))}}
+#coach:before{content:'';position:absolute;left:47%;top:12%;width:32px;height:32px;margin:-18px;border-radius:50%;border:2px solid #fff1ae;animation:tpr 1.35s infinite}
+#helper{width:42px;top:42px;left:calc(50% + 108px);display:none}
+.resuming #helper{display:block}
+#ui #balance{top:auto;bottom:20px;visibility:hidden}
+#ui #balance.danger{visibility:visible}
+#ui #title .m{left:calc(var(--sl) + max(42px,5vw));gap:20px;bottom:calc(var(--sb) + 8vh)}
+#title .m .pl{height:96px;min-width:148px;font-size:32px;padding:0 36px;position:relative}
+#ui #title .n{top:10vh}
+#ui #title .n small{letter-spacing:.1em}
+#ui #pz .card{left:calc(var(--sl) + 48px);top:50%;translate:0 -50%;display:grid;grid-template-columns:repeat(3,56px);gap:15px;padding:14px}
+#ui #pz .card .ib{width:56px;height:56px}
+#pz .ib.selected{box-shadow:0 0 0 3px #bdff91,0 0 14px #8f8}
+#ui #pz>.ib{position:absolute;top:50%;width:112px;height:112px;right:10vw;margin-top:-56px}
+#confirm{pointer-events:auto;background:#100d09a6}
+#confirm .card{display:flex;gap:25px;align-items:center;justify-content:center}
+#confirm .ib{width:96px;height:96px}
+#ui #map .top{left:44px;top:20px;gap:15px}
+#ui #map .cards{top:max(86px,20vh);bottom:14px}
+#ui #day .board{top:max(86px,20vh);bottom:20px;overflow-y:auto;pointer-events:auto;touch-action:pan-y}
+#ui #day .side{right:20px;top:20px;bottom:20px}
+#ui #big{top:75%;font-size:clamp(21px,6vh,36px)}
+#ui.loading-log #balance{visibility:hidden}
+#ui .tk{max-height:calc(100vh - 48px);width:min(82vw,140vh);pointer-events:auto}
+#ui .tk .foot{position:sticky;bottom:0;background:#ecdfc0;padding:4px 0}
+#ui .ib.big{width:96px;height:96px}
+#ui #title .m .hand{left:68%;top:48%}
+#ui #shop .top,#ui #day .top{top:20px;left:44px}
+#ui #route .bt{right:24px;bottom:24px}
+.bub{display:none}
+#ui #cap{top:auto;bottom:12px;font-size:clamp(15px,4vh,22px)}
+#ui .pop{left:calc(50% + 15vw);z-index:1}
+#hud.paused *{animation-play-state:paused!important}
 /* 圓鈕 */
 .rb{position:absolute;width:var(--b);height:var(--b);border-radius:50%;border:0;color:#f6e3b9;background:radial-gradient(circle at 35% 28%,#5b5446,#23211d 62%,#141311);box-shadow:0 0 0 2px #a37c3c,0 0 0 4px #1b140a,0 4px 10px rgba(0,0,0,.55);display:grid;place-items:center;transition:transform .08s}
 .rb svg{width:58%;height:58%;display:block}.rb:active,.rb.on{background:radial-gradient(circle at 40% 35%,#b98a3e,#5c3d14 65%,#2a1b08)}
 .rb::after{content:'';position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 3px #ffd27a,0 0 24px 7px rgba(255,190,80,.8);opacity:0;pointer-events:none}.rb.need::after{animation:need .8s infinite alternate}@keyframes need{from{opacity:0}to{opacity:1}}
-.rb .ring{position:absolute;inset:-7px;width:calc(100% + 14px);height:calc(100% + 14px);transform:rotate(-90deg)}
-.rb.off{opacity:.38}
-#coal{left:calc(var(--sl) + 31px + clamp(92px,27vh,142px));bottom:calc(var(--sb) + 3vh)}#water{left:calc(var(--sl) + 31px + clamp(92px,27vh,142px));bottom:calc(var(--sb) + 5vh + var(--b))}
-#sand{right:calc(var(--sr) + clamp(92px,27vh,142px));bottom:calc(var(--sb) + 3vh)}#rev{right:calc(var(--sr) + clamp(92px,27vh,142px));bottom:calc(var(--sb) + 5vh + var(--b))}
-/* 煞車失靈時手煞車很大，撒砂鈕往左讓開 */#brk.hide~#sand{right:calc(var(--sr) + 3vh + clamp(96px,30vh,150px) + 8px)}
-#hand{z-index:1;right:calc(var(--sr) + 3vh);bottom:calc(var(--sb) + 14vh);width:clamp(96px,30vh,150px);height:clamp(96px,30vh,150px)}
-#hand svg.w{transition:transform .5s}#hand.on svg.w{transform:rotate(200deg)}
-.sm{--b:var(--sm)}
-#pause{right:calc(var(--sr) + 2vh);top:calc(var(--st) + 2vh)}#cam{right:calc(var(--sr) + 2vh);top:calc(var(--st) + 5vh + var(--sm))}
-/* 小地圖：黃銅框，點一下放大 */
-#mini{max-height:calc(34.4vh - var(--st) - var(--sb) - 12px);position:absolute;left:calc(var(--sl) + 1.6vh);top:calc(var(--st) + 1.6vh);width:min(46vh,25vw);height:min(31vh,17vw);padding:0;border:0;border-radius:10px;overflow:hidden;background:#b7bd96;box-shadow:0 0 0 2px #c79a52,0 0 0 4px #1b140a,0 5px 14px rgba(0,0,0,.55);pointer-events:auto}
-#mini canvas{position:absolute;left:0;top:0;display:block;will-change:transform}#mini svg{position:absolute;pointer-events:none}#mtr{left:50%;top:42%;width:28px;height:28px;margin:-14px 0 0 -14px}#mar{left:-8px;top:-8px;width:16px;height:16px;opacity:0}#mar.on{animation:blk .6s infinite alternate}@keyframes blk{from{opacity:.5}to{opacity:1}}#mzo{right:4px;bottom:2px;width:15px;height:15px;fill:none;stroke:#ffe9c0;stroke-linecap:round}#mwh{position:absolute;left:0;right:0;bottom:0;height:19px;background:rgba(20,28,22,.82);font:700 12px/19px var(--serif);color:#ffe9c0;text-align:center;overflow:hidden;white-space:nowrap}
 /* 開到一半的那一趟：中間播放＝接著開，角落按住＝從頭來 */
 .mw{position:relative;flex:0 0 auto;display:flex}.mw>.on{position:absolute;left:50%;top:32%;width:clamp(44px,13vh,60px);height:clamp(44px,13vh,60px);margin:clamp(-30px,-6.5vh,-22px) 0 0 clamp(-30px,-6.5vh,-22px);border-radius:50%;display:grid;place-items:center;color:#ffe9c0;background:rgba(168,40,26,.92);box-shadow:0 0 0 2px #ffd993,0 3px 10px rgba(0,0,0,.5);pointer-events:none}.mw>.on svg{width:58%}.mw .hd{position:absolute;right:10px;top:10px;width:56px;height:56px}.mw.r{flex:1 1 0;min-height:62px;max-height:25vh}.mw.r .tr{flex:1;max-height:none;padding-right:72px}.mw.r>.on{left:auto;right:calc(72px + 6vh);top:50%}.mw.r .hd{top:50%;right:14px;margin-top:-28px}
 /* 整條路線的地圖 */
@@ -54,48 +98,14 @@ html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:non
 #route .now{position:absolute;left:calc(var(--sl) + 3vh);bottom:calc(var(--sb) + 3vh);padding:.5em .9em;border-radius:10px;background:rgba(24,30,24,.88);box-shadow:0 0 0 2px #a37c3c;font:700 clamp(15px,4.5vh,22px)/1.45 var(--serif);color:#ffe9c0;pointer-events:none}#route .now small{display:block;font:600 .74em/1.5 var(--sans);color:#f3ead6}
 #route .bt{position:absolute;right:calc(var(--sr) + 3vh);top:calc(var(--st) + 2.6vh);display:flex;gap:2.2vh}
 #route .key{display:flex;gap:1.3em;margin-top:.35em;font:600 .74em/1.5 var(--sans);color:#f3ead6}#route .key i{display:inline-block;width:1.9em;height:.42em;border-radius:.2em;margin-right:.45em;vertical-align:.14em;box-shadow:0 0 0 1.5px #4c2a08}
-/* 汽笛拉繩 */
-#cord{position:absolute;right:var(--cord-right);top:var(--st);width:var(--cord-width);/* 下緣讓開換向鈕：有手勢列的手機會把它往上推 */--ch:min(62vh,calc(var(--safe-h) - 5vh - 2*var(--b) - 10px));height:var(--ch);cursor:pointer}
-#cord .r{position:absolute;left:50%;top:calc(var(--ch) - 92vh);height:62vh;width:6px;margin-left:-3px;background:repeating-linear-gradient(115deg,#e0c99a 0 4px,#8d7446 4px 7px);box-shadow:0 2px 5px rgba(0,0,0,.5)}
-#cord .h{position:absolute;left:50%;top:max(0px,calc(var(--ch) - 30vh));width:min(100%,var(--ch) * .8);transform:translateX(-50%);filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
-#cord.need .h{animation:cn .7s infinite alternate}#cord.need .h,#cord.call .h{filter:drop-shadow(0 0 12px #ffcf6d) brightness(1.3)}@keyframes cn{from{opacity:.75}to{opacity:1}}
-/* 儀表與路線 */
-#gau{position:absolute;left:50%;bottom:calc(var(--sb) + .6vh);transform:translateX(-50%);height:clamp(92px,27vh,150px);aspect-ratio:300/130;contain:layout}#gauc,#stc{position:absolute;inset:0;width:100%;height:100%;display:block}.nd{position:absolute;transform:rotate(-220deg)}#bw,#bb{position:absolute;border-radius:3px;transform:scaleY(0);transform-origin:50% 100%}#bw{background:linear-gradient(90deg,#a9dcec,#6fb7cf 40%)}#bb{background:linear-gradient(90deg,#ffc980,#ff9a32 40%)}#bb.low{background:#b5461c}#bw.warn,#bb.warn{background:#ff4d2a;animation:blk .3s infinite alternate}
-#goal{position:absolute;left:50%;top:calc(var(--st) + 2vh);transform:translateX(-50%);display:flex;gap:1em;align-items:center;font:700 clamp(16px,5vh,25px) var(--serif);text-shadow:0 1px 5px #000,0 0 2px #000;white-space:nowrap}
-#goal b{font:700 1.35em Georgia,var(--serif);color:#ffe3a6}#goal .late{color:#ff8d6b}
-#stopm{position:absolute;left:50%;bottom:calc(var(--sb) + clamp(94px,28vh,156px));transform:translateX(-50%);width:clamp(230px,44vh,340px);height:clamp(34px,10vh,48px);contain:layout}#stopm i{position:absolute;left:0;top:0;pointer-events:none}#smt{width:12px;height:9px;margin:-4px 0 0 -10px;top:62%!important;border-radius:2px;background:#ffe9bf;box-shadow:0 0 0 1px #1a1510}#smp{width:0;height:56%;top:34%!important;border-left:3px dashed #ffd27a;margin-left:-1.5px;opacity:0}#smp.on{opacity:1}#smp.ok{border-color:#8ff09c}
 #cap{position:absolute;left:50%;top:calc(var(--st) + 15vh);transform:translateX(-50%);max-width:56vw;text-align:center;font:900 clamp(20px,6.4vh,32px)/1.3 var(--serif);letter-spacing:.08em;color:#ffe3a0;text-shadow:0 1px 5px #000,0 0 3px #000,0 0 14px rgba(0,0,0,.6);opacity:0;transition:opacity .25s}
 #cap.on{opacity:1}#cap i{font:700 .82em var(--serif);color:#ffd993;margin-right:.6em;letter-spacing:.08em}
 #big{position:absolute;left:50%;top:33%;transform:translate(-50%,-50%);font:700 clamp(26px,9vh,46px) var(--serif);letter-spacing:.14em;text-shadow:0 2px 12px #000,0 0 3px #000;opacity:0;white-space:nowrap}
 #big.go{animation:big 2.4s}@keyframes big{0%{opacity:0;transform:translate(-50%,-50%) scale(1.3,1.06)}14%{opacity:1;transform:translate(-50%,-50%)}78%{opacity:1}100%{opacity:0}}
-#lim{position:absolute;right:max(calc(31vw - clamp(46px,13vh,64px)),calc(var(--cord-right) + var(--cord-width) + 13px));top:30vh;width:clamp(46px,13vh,64px);height:clamp(46px,13vh,64px);border-radius:50%;background:#f3d34a;color:#17130f;border:4px solid #17130f;font:800 clamp(20px,6vh,30px) Arial;display:grid;place-items:center;opacity:0;transition:opacity .2s}
-#lim.on{opacity:1}#lim.hot{background:#ff7a45;animation:hot .35s infinite alternate}/* 起點要寫明，瀏覽器才會交給合成執行緒，不然每格都在主執行緒算 */@keyframes hot{from{transform:scale(1)}to{transform:scale(1.14)}}
-#act{position:absolute;left:50%;top:54%;transform:translate(-50%,-50%)}
-/* 外圈含框與陰影半徑最多 35px × min(3.6, 高度 / 200)。留在儀錶上方。 */
-#act.low{top:min(62%,calc(99.4vh - var(--sb) - clamp(92px,27vh,150px) - clamp(44px,17.5vh,126px) - 4px))}
-#act.timing::before{content:'';position:absolute;left:50%;top:50%;width:58px;height:58px;border-radius:50%;border:4px solid #ffe07a;box-shadow:0 0 0 2px rgba(58,36,8,.75);transform:translate(-50%,-50%) scale(var(--ring));pointer-events:none}
-#ui:has(#act.timing) #trail.due{opacity:0}
-#ghost{transform-origin:47% 6%;position:absolute;width:clamp(58px,17vh,84px);left:0;top:0;z-index:9;filter:drop-shadow(0 4px 6px rgba(0,0,0,.6));will-change:transform;opacity:0;transition:opacity .3s}
-#ghost.on{opacity:.98}#ghost.off svg{opacity:.45}
-/* 手勢的路線：圈＝手指放這裡，箭頭＝往這邊動。只動透明度和縮放，不重畫 */
-#trail{position:absolute;left:0;top:0;width:0;height:0;z-index:8;opacity:0;transition:opacity .2s;pointer-events:none;will-change:transform}#trail.on{opacity:1}
-#trail>i{position:absolute;left:-29px;top:-29px;width:58px;height:58px;border-radius:50%;border:4px solid #ffe07a;box-shadow:0 0 0 2px rgba(58,36,8,.75),inset 0 0 0 2px rgba(58,36,8,.6);animation:rip 1.7s infinite}#trail>i+i{animation:rip2 1.7s infinite}
-@keyframes rip{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}@keyframes rip2{0%,12%{transform:scale(.8);opacity:0}20%{transform:scale(.9);opacity:.95}80%,100%{transform:scale(1.75);opacity:0}}
-#trail.hold>i+i{animation:rip3 1.7s infinite}@keyframes rip3{0%,10%{transform:scale(.3);opacity:0}16%{opacity:.8}86%{transform:scale(.92);opacity:.8}100%{transform:scale(.92);opacity:0}}#trail.due>i{animation:none}#trail.due>i+i{animation:none;opacity:.6;transform:none}
-#trail p{position:absolute;left:0;top:0;height:0;transform-origin:0 0}#trail.dot p{display:none}#trail p::before{content:'';position:absolute;left:30px;right:6px;top:-9px;height:18px;border-radius:9px;background:linear-gradient(90deg,rgba(255,215,94,.12),rgba(255,215,94,.72));box-shadow:0 0 0 1.5px rgba(58,36,8,.45)}
-#trail b{position:absolute;top:-17px;width:26px;height:34px;margin-left:-13px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 34'%3E%3Cpath d='M4 4L15 17L4 30' fill='none' stroke='%233a2408' stroke-width='11' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M4 4L15 17L4 30' fill='none' stroke='%23ffe07a' stroke-width='6.500' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;animation:chv 1.02s infinite}#trail b:nth-child(1){left:44%;animation-delay:-1.02s}#trail b:nth-child(2){left:63%;animation-delay:-.85s}#trail b:nth-child(3){left:82%;animation-delay:-.68s}#trail b:nth-child(4){left:100%;animation-delay:-.51s;width:36px;height:46px;top:-23px;margin-left:-20px}
-@keyframes chv{0%{opacity:.45}30%{opacity:1}100%{opacity:.45}}#trail.two b:nth-child(1){left:0;width:36px;height:46px;top:-23px;margin-left:-20px;transform:rotate(180deg)}#trail.two b:nth-child(2){left:20%;transform:rotate(180deg)}#trail.two b:nth-child(3){left:80%}#trail.two p::before{left:0;right:0;background:rgba(255,215,94,.45)}#trail.two>i{left:0;opacity:0;animation:none}/* 往下拉時手會蓋住箭頭：箭頭挪到旁邊 */#trail.side p{margin-left:-46px}#trail.side p::before{left:0}
 /* 選單上的手：點這顆 */
-/* left、top 就是指尖落在按鈕的哪裡 */.hand{--w:clamp(50px,15vh,72px);position:absolute;left:78%;top:58%;width:var(--w);margin-left:calc(var(--w)*-.47);z-index:3;pointer-events:none;opacity:0;animation:tp 1.5s infinite;transform-origin:47% 6%;filter:drop-shadow(0 4px 5px rgba(0,0,0,.55))}.hand svg{display:block;width:100%!important;height:auto!important}.hand::before{content:'';position:absolute;left:47%;top:12%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:4px solid #ffe07a;box-shadow:0 0 0 2px rgba(58,36,8,.7);animation:tpr 1.5s infinite;animation-delay:inherit;opacity:0}.pl,.ib{position:relative}.busy .hand{display:none}.ib .hand{left:66%;top:64%}
-@keyframes tp{0%,100%{opacity:1;transform:translate(10%,16%)}38%,58%{opacity:1;transform:translate(0,0) scale(.9)}}@keyframes tpr{0%,34%{opacity:0;transform:scale(.5)}42%{opacity:1}100%{opacity:0;transform:scale(1.8)}}
-#stall button{position:relative}#stall button .hand{display:none;left:74%;top:44%}#stall button.call .hand{display:block}
-/* 做對了 */.good{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;display:grid;place-items:center;background:#2f8a45;color:#fff;box-shadow:0 0 0 3px #f4e6c4,0 4px 14px rgba(0,0,0,.5);z-index:10;animation:gd .9s both}.good svg{width:66%}@keyframes gd{0%{transform:scale(.3);opacity:0}25%{transform:scale(1.2);opacity:1}40%,70%{transform:scale(1);opacity:1}100%{transform:scale(1.25);opacity:0}}
-/* 前方標記：往下指的牌子 */
-#way{position:absolute;left:0;top:0;width:0;height:0;z-index:2;opacity:0;transition:opacity .3s;pointer-events:none;will-change:transform}#way.on{opacity:.96}#way i{position:absolute;left:-21px;top:-64px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#2b1c10;background:#ffd75e;box-shadow:0 0 0 3px #3a2408,0 3px 10px rgba(0,0,0,.5);animation:bob 1.1s infinite alternate ease-in-out}#way i svg{width:28px;height:28px}#way i::after{content:'';position:absolute;left:50%;top:100%;margin:3px 0 0 -12px;transform:rotate(var(--d,0rad));transform-origin:50% -24px;border:12px solid transparent;border-top:15px solid #ffd75e;border-bottom:0;filter:drop-shadow(0 2px 0 #3a2408)}#way.bad i{background:#ff6b3d;color:#fff}#way.bad i::after{border-top-color:#ff6b3d}@keyframes bob{from{transform:translateY(-5px)}to{transform:translateY(5px)}}.chase #way{opacity:0}
-/* 鋸木頭的時候只留暫停 */.sawing #hud>:not(#pause){display:none!important}/* 任務卡、班次上的手 */.mc,.tr{position:relative}.mc .hand{left:60%;top:46%}.tr .hand{left:58%;top:52%}
-/* 暫停頁的「？」：一樣一樣示範 */#how{pointer-events:auto;touch-action:none}#how>.ib{position:absolute;left:50%;top:calc(var(--st) + 17vh);transform:translateX(-50%)}/* 擺攤時讓開客人頭上的圖 */.vend #how>.ib{left:calc(var(--sl) + 13vw)}.vend #how .dots{display:none}#how .dots{position:absolute;left:50%;top:calc(var(--st) + 36vh);transform:translateX(-50%);display:flex;gap:9px}#how .dots s{width:11px;height:11px;border-radius:50%;background:rgba(20,20,16,.6);box-shadow:0 0 0 2px #ffe9c0}#how .dots s.on{background:#ffd75e}#ui:has(#how) #goal{opacity:0}
-#aim{position:absolute;left:0;top:0;width:64px;height:64px;margin:-32px 0 0 -32px;border:4px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(20,40,70,.45),inset 0 0 0 2px rgba(20,40,70,.35);opacity:0;transition:opacity .2s;z-index:3;will-change:transform}#aim.on{opacity:.9}
-#ui #reg,#ui #brk,#ui #gau,#ui #cord,#ui #mini,#ui #goal,#ui #cam{transition:opacity .35s}.chase #reg,.chase #brk,.chase #gau,.chase #cord,.chase #mini,.chase #goal,.chase #cam{opacity:0!important;pointer-events:none!important}
+/* left、top 就是指尖落在按鈕的哪裡 */.hand{position:absolute;left:78%;top:58%;z-index:3;pointer-events:none;opacity:0;animation:tp 1.5s infinite}.hand svg{display:block;width:100%!important;height:auto!important}.hand::before{content:'';position:absolute;left:47%;top:12%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:4px solid #ffe07a;box-shadow:0 0 0 2px rgba(58,36,8,.7);animation:tpr 1.5s infinite;animation-delay:inherit;opacity:0}.pl,.ib{position:relative}.busy .hand{display:none}.ib .hand{left:66%;top:64%}
+@keyframes tp{0%,100%{opacity:1;transform:translate(10%,16%)}38%,58%{opacity:1;transform:translate(0,0)}}@keyframes tpr{0%,34%{opacity:0;transform:scale(.5)}42%{opacity:1}100%{opacity:0;transform:scale(1.8)}}
+/* 任務卡、班次上的手 */.mc,.tr{position:relative}.mc .hand{left:60%;top:46%}.tr .hand{left:58%;top:52%}
 /* 牌子按鈕 */
 .pl{pointer-events:auto;border:0;cursor:pointer;color:#fff3d6;font:700 clamp(18px,5.6vh,28px) var(--serif);letter-spacing:.22em;padding:.55em 1.2em .55em 1.42em;min-height:52px;border-radius:9px;background:linear-gradient(#9c2417,#6d130b);box-shadow:0 0 0 2px #e0b56a,0 0 0 5px #2a120b,0 8px 20px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.25)}
 .pl:active{transform:translateY(2px);filter:brightness(1.15)}.pl.g{background:linear-gradient(#275444,#143328)}.pl.s{font-size:clamp(15px,4.3vh,21px);letter-spacing:.14em;min-height:48px;padding:.5em 1em .5em 1.14em}.pl.x{background:rgba(20,20,18,.72);box-shadow:0 0 0 2px rgba(224,181,106,.65),0 6px 14px rgba(0,0,0,.4)}
@@ -160,9 +170,7 @@ html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:non
 .cmp{display:flex;align-items:center;gap:1.4vh;padding:1.2vh 1.8vh;min-height:48px;border-radius:9px;background:rgba(14,18,15,.86);box-shadow:0 0 0 2px #7d6231;color:#ffe3a6}.cmp svg{width:clamp(24px,7.4vh,34px);height:clamp(24px,7.4vh,34px)}.cmp svg.x{color:#8d8a80;background:linear-gradient(45deg,transparent 46%,#e0533a 46%,#e0533a 54%,transparent 54%)}.cmp b{font:700 clamp(15px,4.6vh,21px) Georgia,serif;color:#a8e58f}.cmp em{font-style:normal;color:#ffcf6d}
 .cmp .bars{flex:none;width:clamp(80px,25vh,130px);display:grid;gap:5px;justify-items:start}.bars s{display:block;height:clamp(8px,2.3vh,12px);border-radius:4px;background:#a89a78}.bars s.up{background:linear-gradient(90deg,#5fae4b,#b9f08f);animation:up 1.4s ease-in-out infinite alternate;transform-origin:0 50%}@keyframes up{from{filter:brightness(.85)}to{filter:brightness(1.3)}}
 .cmp .sw{width:clamp(26px,8vh,38px);height:clamp(26px,8vh,38px);border-radius:50%;box-shadow:0 0 0 2px #e0b56a}.cmp .r0{background:radial-gradient(circle at 34% 30%,#8d6a48,#5b3a22 60%,#3a2618)}.cmp .r1{background:radial-gradient(circle at 34% 30%,#93805f,#4f4a35 60%,#2c2a1f)}.cmp .r2{background:radial-gradient(circle at 34% 30%,#c9d3bd,#3c5c48 45%,#1c3026)}.cmp .r3{background:radial-gradient(circle at 32% 26%,#fff 0 9%,#8fc3a4 20%,#1e6a48 55%,#0c2f20)}
-/* 暫停：繼續最大，會離開這趟的要按住 */
-.ib.xl{width:clamp(84px,27vh,128px);height:clamp(84px,27vh,128px)}#pz{background:rgba(6,9,9,.38)}#pz .card{left:calc(var(--sl) + 2.4vh);top:calc(var(--st) + 2.4vh);transform:none;min-width:0;padding:2.6vh 3vh;display:flex;gap:3.6vh}#pz .card .ib{width:clamp(50px,14vh,66px);height:clamp(50px,14vh,66px)}#pz>.ib{position:absolute;right:calc(var(--sr) + 15vw);top:50%;margin-top:clamp(-105px,-23vh,-66px);width:clamp(132px,46vh,210px);height:clamp(132px,46vh,210px);pointer-events:auto}#ui:has(#pz) #mini{visibility:hidden}#pz .vo{position:absolute;left:calc(var(--sl) + 2.4vh);bottom:calc(var(--sb) + 3.4vh);width:min(34vw,290px);display:grid;grid-template-columns:auto 1fr;gap:1.8vh;align-items:center;padding:1vh 2.6vh;border-radius:14px;background:#1f1d18;box-shadow:0 0 0 2px #a37c3c;color:#ffdf9f;pointer-events:auto}#pz .vo svg{width:clamp(26px,8vh,36px);display:block}#pz .vo input{width:100%;height:48px;accent-color:#d99a3c;touch-action:none}
-.ib.hd{background:radial-gradient(circle at 35% 28%,#57534a,#2c2a25 62%,#171613)}.ib.hd::after{content:'';position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(#ffd27a var(--a,0turn),transparent 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));mask:radial-gradient(closest-side,transparent calc(100% - 7px),#000 calc(100% - 6px))}@property --a{syntax:'<angle>';inherits:false;initial-value:0turn}.ib.hd.dn::after{--a:1turn;transition:--a var(--h) linear}/* 短點沒反應時：示範要按住 */.ib.hd.demo .hand{animation:hdm 1.9s infinite}.ib.hd.demo .hand::before{display:none}.ib.hd.demo:not(.dn)::after{animation:hdr 1.9s infinite}.ib.hd.dn .hand{opacity:.35;animation:none}@keyframes hdm{0%,100%{opacity:1;transform:translate(10%,16%)}16%,78%{opacity:1;transform:translate(0,0) scale(.88)}}@keyframes hdr{0%,16%{--a:0turn}70%,79%{--a:1turn}80%,100%{--a:0turn}}.ib.hd.no{animation:nope .3s}@keyframes nope{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.ib.xl{width:clamp(84px,27vh,128px);height:clamp(84px,27vh,128px)}#pz{background:rgba(6,9,9,.38)}#pz .card{transform:none;min-width:0}
 /* 修車廠：還差多少看得到 */
 #shop .it em{position:absolute;left:1.8vh;right:1.8vh;bottom:.9vh;height:4px;border-radius:3px;background:rgba(255,255,255,.16);overflow:hidden}#shop .it{position:relative}#shop .it em u{display:block;height:100%;background:linear-gradient(90deg,#c98a2c,#ffd27a)}#shop .it.no span{color:#ffd993;margin-bottom:.9vh}#shop .it.can,#shop .it.free{background:linear-gradient(160deg,rgba(38,74,60,.95),rgba(16,34,27,.96))}#shop .it.can span,#shop .it.free span{color:#b9f08f}
 .pl.earn{display:flex;align-items:center;gap:.35em;letter-spacing:0;padding:.4em .9em}.pl.earn svg{width:1.35em;height:1.35em}.pl.earn b{font:700 1em Georgia,serif}.pl.gift{animation:gf .8s infinite alternate;letter-spacing:.1em}@keyframes gf{to{box-shadow:0 0 0 3px #ffd27a,0 0 0 5px #2a120b,0 0 26px 8px rgba(255,190,80,.7)}}
@@ -177,33 +185,16 @@ html,body{height:100%;overflow:hidden;background:#0d1210;overscroll-behavior:non
 /* 設定、暫停：點面板外面就關 */
 #set,#pz{pointer-events:auto;touch-action:none}
 
-.vend #stopm,.vend #coal,.vend #water,.vend #sand,.vend #hand,.vend #rev,.vend #lim,.vend #act{opacity:0!important;pointer-events:none!important}
-/* 市集：貨品按鈕、客人頭上的泡泡 */
-#stall{position:absolute;inset:0;pointer-events:none}#stall .sb{position:absolute;left:50%;bottom:calc(3.2vh + env(safe-area-inset-bottom));display:flex;gap:clamp(10px,2.2vw,22px);transform:translate(-50%,130%);transition:transform .35s cubic-bezier(.2,1.3,.4,1)}#stall.on .sb{transform:translate(-50%,0)}
-#stall button{pointer-events:auto;width:clamp(64px,21vh,92px);height:clamp(64px,21vh,92px);border:0;border-radius:22px;background:linear-gradient(#fff6df,#e6cf9c);box-shadow:0 0 0 3px #8a5a2c,0 6px 14px rgba(0,0,0,.5);display:grid;place-items:center;padding:0}#stall button svg{width:74%;height:74%;display:block}#stall button:active{transform:scale(.9)}
-#stall button.hop{animation:hop .25s}@keyframes hop{40%{transform:scale(.84)}}#stall button.no{animation:no .3s}@keyframes no{25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}#stall button.call{animation:cl3 .5s infinite alternate}@keyframes cl3{from{transform:scale(1)}to{transform:scale(1.14)}}
-.bub{position:absolute;left:0;top:0;will-change:transform}.bub>div{position:absolute;left:0;top:0;width:clamp(54px,18vh,78px);transform:translate(-50%,-100%) scale(0);transform-origin:50% 100%;transition:transform .22s cubic-bezier(.2,1.5,.5,1);background:#fffaf0;border-radius:18px;box-shadow:0 0 0 2.5px #5a3a1c,0 5px 12px rgba(0,0,0,.4);padding:6px 8px 11px}.bub>div::after{content:"";position:absolute;left:50%;bottom:-9px;width:14px;height:14px;margin-left:-7px;background:#fffaf0;transform:rotate(45deg);box-shadow:2.5px 2.5px 0 #5a3a1c}.bub.on>div{transform:translate(-50%,-100%) scale(1)}.bub.ok>div{transform:translate(-50%,-120%) scale(1.15);opacity:0;transition:transform .25s,opacity .25s}.bub svg{width:100%;display:block}
-.bub i{position:absolute;left:10px;right:10px;bottom:5px;height:5px;border-radius:3px;background:#4c9a3a;transform-origin:0 50%;z-index:1}
+/* 市集交貨 */
 .fly{position:absolute;left:0;top:0;width:0;height:0;z-index:5}.fly svg{position:absolute;width:64px;height:64px;left:-32px;top:-32px}.plus{position:absolute;left:0;top:0;z-index:5}.plus b{position:absolute;transform:translate(-50%,-50%);font:800 clamp(24px,8vh,36px) var(--serif);color:#ffe08a;text-shadow:0 2px 6px #000,0 0 2px #000;animation:plus .8s both}@keyframes plus{from{transform:translate(-50%,-20%) scale(.6)}25%{transform:translate(-50%,-60%) scale(1.15)}to{transform:translate(-50%,-160%);opacity:0}}
-/* 第一次遇到的操作：時間停下來等，四周暗一點，要按的那個最亮 */#ui::before{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;opacity:0;transition:opacity .35s;background:radial-gradient(ellipse at 50% 45%,rgba(8,12,18,.18),rgba(8,12,18,.62))}#ui.held::before{opacity:1}/* 司爐幫忙 */.aid{position:absolute;z-index:6;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:#fff6df;box-shadow:0 0 0 3px #3a2408,0 4px 14px rgba(0,0,0,.5);pointer-events:none;animation:aid 1.7s both}.aid svg{width:100%;height:100%}@keyframes aid{0%{transform:scale(.2);opacity:0}14%{transform:scale(1.15);opacity:1}22%,80%{transform:none;opacity:1}100%{transform:translateY(-16px);opacity:0}}
 
 /* 可按的外框固定，亮起和按下時只動裡面的圖。 */
-button,input[type=range],#cord,.lever,#mini{min-width:56px;min-height:56px}
+button,input[type=range]{min-width:56px;min-height:56px}
 #ui .ib,#ui .pl,#ui .seg button,#ui .sl input,#ui #pz .vo input{min-height:56px}
 #ui .ib{min-width:56px}
-#hud .hit>*,.hand,.hand *,#way *,#ghost *,#trail *,.aid,.good,.pop,.plus,.fly{pointer-events:none}
-.rb.call,#stall button.call,#stall button:active,#stall button.hop,#stall button.no,.ib:active{animation:none;transform:none}
-.rb.call>svg:not(.ring),#stall button.call>svg{animation:cl3 .5s infinite alternate}
-.rb:active>svg,#stall button:active>svg{transform:scale(.93)}
-#stall button.hop>svg{animation:hop .25s}
-#stall button.no>svg{animation:no .3s}
-#hud:has(#hand:not(.hide)) #cord{--ch:min(49vh,calc(var(--safe-h) - 14vh - clamp(96px,30vh,150px) - 6px))}
-#hand{max-height:calc(var(--safe-h) - 22vh - 2*var(--sm));aspect-ratio:1;width:auto}
-#reg,#brk{max-height:calc(var(--safe-h) - 2*var(--sm) - 9vh)}
-#mini{max-height:min(calc(34vh - var(--st) - var(--sb) - 8px),calc(var(--safe-h) - 2*var(--b) - 6vh))}
-#stall .sb,#act,.card:not(#pz .card),.tk{left:calc(var(--sl) + var(--safe-w) / 2)}
+#hud .hit>*,.hand,.hand *,.pop,.plus,.fly{pointer-events:none}
+.card:not(#pz .card),.tk{left:calc(var(--sl) + var(--safe-w) / 2)}
 #stall button{width:clamp(56px,min(21vh,15vw),92px);height:auto;aspect-ratio:1}
-#stall .sb{max-width:var(--safe-w)}
 /* 續玩和長按重開分成相鄰的兩個區域。 */
 .mw{align-items:center;gap:9px;height:min(100%,clamp(160px,62vh,300px))}
 .mw .mc{height:100%}
@@ -228,38 +219,19 @@ button,input[type=range],#cord,.lever,#mini{min-width:56px;min-height:56px}
 
 #hud.staging{visibility:hidden}
 #hud.staging *,#ui #hud.staging .hit{pointer-events:none}
-#trail:not(.on) *,#way:not(.on) i{animation-play-state:paused}
 #ui.departing .pl,#ui.departing .mc,#ui.departing .tr{filter:brightness(1.35)}
 #ui.departing #scr *{pointer-events:none}
-#ui:has(#act.timing) #how .dots{left:23%;top:50%;width:55px;flex-wrap:wrap;transform:translate(-50%,-50%)}
-#ui:has(#act.timing) #how>.ib{left:76%}
-#ui:has(#how):has(#act.timing) :is(#cord,#reg,.lever .lab){visibility:hidden}
-#big.go.dispatch-title~#way{visibility:hidden}
 
 .mc .here{position:absolute;left:10px;top:10px;background:#a52d1d;color:#fff6df;padding:4px 9px;border-radius:12px;font-weight:700}
-#dispatch{display:none;pointer-events:auto;position:absolute;left:calc(var(--sl) + var(--safe-w)/2);top:calc(var(--st) + max(var(--safe-h)*.52, 36vh + 68px));transform:translate(-50%,-50%);padding:14px 20px 20px;background:rgba(24,30,24,.9);box-shadow:0 0 0 2px var(--brass),0 5px 12px #0007;border-radius:14px}
-.routing #dispatch,#pre #dispatch.on{display:block}
-.routing #hud>:not(#dispatch,#pause,#mini),.routing #big,.routing #cap,.routing #way,.routing:has(#pz) #dispatch{display:none!important}
-#pattern,.lamps{display:flex;justify-content:center;gap:14px;align-items:center}
-#pattern{margin-bottom:16px;color:#e9dabb}
-#pattern span{display:grid;place-items:center;border-radius:8px;width:42px;height:42px;opacity:.58}
-#pattern svg{width:32px;height:32px}
-#pattern .target{opacity:1;box-shadow:0 0 0 3px #ffe07a;background:#795628}
-#pattern .lit{opacity:1;background:#347549}
-#dispatch .ib{width:clamp(62px,16vh,76px);height:clamp(62px,16vh,76px)}
-#dispatch .ib:not(.guide) .hand{display:none}
-.routing #how>.ib{top:calc(var(--st) + 6px);left:76%}
+#hoist,#cradle{position:absolute;left:0;top:0;translate:-50% -50%;border-radius:50%;box-shadow:0 0 0 2px #302013,0 0 12px #ffdc75;z-index:3}
+#hoist{width:60px;height:60px;border:3px solid #ffe691;background:transparent;touch-action:none}
+#hoist:active{opacity:.6}
+#cradle{border:4px dashed #ffda78;background:#fdc45425;pointer-events:none}
+#cradle.ok{border-color:#adff9c;background:#6adc7466}
+#balance{position:absolute;top:calc(var(--st) + 11vh);left:50%;transform:translateX(-50%);width:126px;height:12px;border:2px solid #30231a;box-shadow:0 0 0 1px #edcf88;border-radius:7px;background:linear-gradient(90deg,#b53220,#ecb04b 20%,#528d4a 35% 65%,#ecb04b 80%,#b53220)}
+#balance svg{position:absolute;left:-29px;width:23px;top:-8px;filter:drop-shadow(0 1px 2px #251405)}
+#balance i{position:absolute;left:calc(50% - 4px);top:-6px;height:20px;width:8px;border-radius:4px;background:#ffe9ac;border:2px solid #2c180d}
+#balance.grip{box-shadow:0 0 0 2px #b6ff9e,0 0 12px #61ff53}
+#balance.danger i{background:#ff442a}
 
-/* 救援車只用兩支桿。接觸時手指落在車鉤上，圓環順時針扣緊。 */
-.rescue #sand,.rescue #rev{display:none}
-.rescue #goal{gap:.55em;font-size:clamp(15px,4.3vh,21px);padding:.14em .65em;border-radius:2em;background:#1d1813bf}
-.rescue #goal .ok{color:#9fffb2}
-.rescue #act{width:56px;height:56px;min-height:56px;padding:10px;top:min(58%,calc(100% - var(--sb) - clamp(94px,28vh,156px) - 34px));border-radius:50%;color:#ffeabd;background:#342d22;opacity:.55;pointer-events:none}
-.rescue #act svg{width:100%;height:100%}
-.rescue #act.ready{opacity:1;pointer-events:auto;background:radial-gradient(circle,#246754 58%,transparent 60%),conic-gradient(#98ffbb var(--coupled,0deg),#996b2b 0)}
-.rescue #big{top:21%}
-#ui.rescue.bridge #cord:not(.now):not(:active){opacity:.2}
-.rescue #way i{top:-55px}
-.rescue #lim{left:calc(var(--sl) + min(46vh,25vw) + 3vh);right:auto;top:24vh}
-.rescue #act.ready:active{filter:brightness(1.4)}
-.rescue #how>.ib{left:73%;top:calc(var(--st) + 8vh)}
+#day .ph>svg{width:48%;height:100%;color:#fff4cc;filter:drop-shadow(0 2px 2px #271707)}

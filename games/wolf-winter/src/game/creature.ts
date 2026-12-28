@@ -33,12 +33,13 @@ const SPEC: Record<Kind, { acc: number; turn: number; snow: number; r: number; p
 }
 export class Creature {
   a: Animal; spec: (typeof SPEC)[Kind]; wantYaw = 0; wantSpeed = 0; sta = 1; warmth = 1; hp = 1; alive = true; trail: ScentTrail | null = null; stun = 0; onIce = false; fallen = 0; slow = 1; ghost = false; vx = 0; vz = 0; private air = 0; private airV = 0; private breathT = Math.random() * 2; private snowOn = 0; lunge = 0; private lungeV = 0; private lungeYaw = 0; howlT = 0; voice = 1; gone = false; shoveX = 0; shoveZ = 0; /** 正面頂著樹走不動：繞開的方向與剩餘時間 */ private jam = 0; private jamT = 0; private jamS = 1; /** 站在哪一塊浮冰上 */ floe: unknown = null; /** 河開了以後在水裡游 */ swim = false; carried = false; private dive = 0; private wet = false
-  constructor(public env: Env, public kind: Kind, coat: string | Coat, scale = 1) { this.a = new Animal(env.stage.scene, kind, coat, scale); this.spec = SPEC[kind]; this.a.rig.onFoot = (i, p, y, v) => this.foot(i, p, y, v) }
+  constructor(public env: Env, public kind: Kind, coat: string | Coat, scale = 1, shape?: Animal['sp']) { this.a = new Animal(env.stage.scene, kind, coat, scale, shape); this.spec = SPEC[kind]; this.a.rig.onFoot = (i, p, y, v) => this.foot(i, p, y, v) }
   get pos() { return this.a.rig.pos } get yaw() { return this.a.rig.yaw } get speed() { return this.a.rig.speed } get rig() { return this.a.rig }
   get airborne() { return this.air > 0 || this.airV > 0 }
   place(x: number, z: number, yaw: number) { this.a.rig.place(x, z, yaw, this.env.ground); this.floe = null; this.swim = false; this.dive = 0; this.wantYaw = yaw; this.wantSpeed = 0; this.air = this.airV = this.lunge = this.stun = this.fallen = 0 }
   scent(kind: ScentKind) { this.trail = this.env.stage.scent.add(kind); return this.trail }
   face(p: P2) { this.wantYaw = Math.atan2(p.x - this.pos.x, p.z - this.pos.z) }
+  screenMove = false
   go(p: P2, speed: number, stop = .6) { const d = dist(this.pos, p); if (d > .2) this.face(p); this.wantSpeed = d < stop ? 0 : Math.min(speed, .5 + (d - stop) * 1.9); return d }
   look(p: THREE.Vector3 | null, up = 0) { const r = this.a.rig; if (p) { r.look.copy(p); r.look.y += up; r.lookW = 1 } else r.lookW = 0 }
   pose(p: Partial<Record<keyof Animal['rig']['want'], number>>) { Object.assign(this.a.rig.want, { crouch: 0, sit: 0, lie: 0, howl: 0, feed: 0, side: 0, rear: 0, shake: 0, brace: 0 }, p) }
@@ -51,28 +52,30 @@ export class Creature {
   /** 還要打滑幾秒 */ skid = 0
   private foot(i: number, p: THREE.Vector3, yaw: number, v: number) {
     if (this.swim) return
-    const S = this.env.stage, s = this.a.rig.scale, d = snowDepth(p.x, p.z), near = dist(p, S.cam.position) < 60, rd = riverDist(p.x, p.z)
-    if (rd > -.4 && d > .016) { const e = effDepth(p.x, p.z); S.trail.stamp(p.x, p.z, yaw + rand(-.1, .1), this.spec.pr * s * (1.05 + d * .8), this.spec.print, clamp(.22 + e * 1.6, 0, 1)); if (e > .24) S.trail.stamp(this.pos.x - Math.sin(yaw) * .2, this.pos.z - Math.cos(yaw) * .2, yaw, .17 * s * Math.sqrt(this.spec.mass) + .08, Print.Plow, clamp((e - .16) * 1.35, 0, .66), 2.4)
+    const S = this.env.stage, s = this.a.rig.scale, rd = riverDist(p.x, p.z), d = snowDepth(p.x, p.z, rd), near = dist(p, S.cam.position) < 60
+    if (rd > -.4 && d > .016) { const e = d * (1 - packedAt(p.x, p.z) * .72); S.trail.stamp(p.x, p.z, yaw + rand(-.1, .1), this.spec.pr * s * (1.05 + d * .8), this.spec.print, clamp(.22 + e * 1.6, 0, 1)); if (e > .24) S.trail.stamp(this.pos.x - Math.sin(yaw) * .2, this.pos.z - Math.cos(yaw) * .2, yaw, .17 * s * Math.sqrt(this.spec.mass) + .08, Print.Plow, clamp((e - .16) * 1.35, 0, .66), 2.4)
       const k = pk(p.x, p.z); packed[k] = Math.min(255, packed[k] + 34 * Math.min(2, this.spec.mass) + 12)
       if (near && v > 3.5 && !(i & 1)) S.puffs.emit(p.x, p.y + .05, p.z, -Math.sin(yaw) * v * .18 + rand(-.4, .4), rand(.6, 1.5), -Math.cos(yaw) * v * .18 + rand(-.4, .4), rand(.4, .8), .05, .18 + d * .6 + v * .012, .30 + d * .5, 3); if (near && v > 8.5) for (let q = 0; q < 2; q++) S.puffs.emit(p.x + rand(-.1, .1), p.y + .08, p.z + rand(-.1, .1), -Math.sin(yaw) * v * .34 + rand(-.9, .9), rand(1.3, 2.7), -Math.cos(yaw) * v * .34 + rand(-.9, .9), rand(.45, .95), .04, (.20 + d * .7) * Math.sqrt(s * Math.min(2, .4 + this.spec.mass * .6)), .42 + d * .4, 4.4) }
     if (near) this.env.sound.step(this, p, v, d <= .05 && rd > -.2 && U.uThaw.value.x > 0 ? 'grass' : rd < -.6 || d <= .016 ? 'ice' : d > .35 ? 'deep' : 'snow')
   }
   update(dt: number) {
     const r = this.a.rig, sp = this.spec, S = this.env.stage; if (this.gone) return
-    const x = this.pos.x, z = this.pos.z, e = effDepth(x, z), rd = riverDist(x, z); const thaw = U.uThaw.value.y > .5; this.swim = thaw && rd < -.35 && !this.floe && !this.airborne && !this.carried && this.alive; this.onIce = (!thaw && rd < -.8 && this.env.iceAt(x, z)) || this.skid > 0; if (this.skid > 0) this.skid -= dt
+    const x = this.pos.x, z = this.pos.z, rd = riverDist(x, z), e = snowDepth(x, z, rd) * (1 - packedAt(x, z) * .72); const thaw = U.uThaw.value.y > .5; this.swim = thaw && rd < -.35 && !this.floe && !this.airborne && !this.carried && this.alive; this.onIce = (!thaw && rd < -.8 && this.env.iceAt(x, z)) || this.skid > 0; if (this.skid > 0) this.skid -= dt
     this.slow = clamp(1 - e * sp.snow, .34, 1); if (this.stun > 0) this.stun -= dt; if (this.fallen > 0) this.fallen -= dt
     let ws = this.wantSpeed * this.slow, wy = this.wantYaw; if (this.stun > 0 || this.fallen > 0 || !this.alive) ws = 0
     if (this.swim) ws = Math.min(ws, this.kind === 'wolf' ? 2.6 : this.kind === 'pup' ? 1.6 : 3)
     if (this.jamT > 0) { this.jamT -= dt; if (ws > .5) wy += this.jamS * 1.35 }
-    if (ws > .8) wy += clamp(S.forest.avoid(x, z, Math.sin(r.yaw), Math.cos(r.yaw), 1.4 + r.speed * .55), -1.1, 1.1) * (this.ghost ? 0 : 1)
+    if (ws > .8 && !this.ghost) wy += clamp(S.forest.avoid(x, z, Math.sin(this.screenMove ? wy : r.yaw), Math.cos(this.screenMove ? wy : r.yaw), 1.4 + r.speed * .55), -1.1, 1.1)
     const E = hyp(x, z); if (E > 374 && !this.ghost && ws > .3) { const sx = Math.sin(wy), sz = Math.cos(wy), out = (sx * x + sz * z) / E; if (out > 0) { const k = out * clamp((E - 374) / 11, 0, 1) * 1.3; wy = Math.atan2(sx - x / E * k, sz - z / E * k) } }   // 世界邊緣：自然轉向，不是撞牆
     const grip = this.skid > 0 ? .2 : this.onIce ? (this.kind === 'deer' || this.kind === 'stag' ? .22 : .5) : 1
     const dy = wrap(wy - r.yaw), tm = sp.turn * (1 - clamp(r.speed / 16, 0, .55)) * (.55 + .45 * grip); const wantRate = this.stun > 0 || this.fallen > 0 || !this.alive ? 0 : clamp(dy * 5.5, -tm, tm); r.yawRate = damp(r.yawRate, wantRate, 9, dt); if (this.airborne) r.yawRate *= .8; r.yaw = wrap(r.yaw + r.yawRate * dt)
-    if (Math.abs(dy) > 1.6 && ws > 2) ws *= .45
+    if (!this.screenMove && Math.abs(dy) > 1.6 && ws > 2) ws *= .45
     const ac = (ws > r.speed ? sp.acc * .8 : sp.acc * 1.25) * grip; r.speed += clamp(ws - r.speed, -ac * dt, ac * dt)
-    let mx = Math.sin(r.yaw) * r.speed, mz = Math.cos(r.yaw) * r.speed; if (this.lunge > 0) { this.lunge -= dt; mx = Math.sin(this.lungeYaw) * this.lungeV; mz = Math.cos(this.lungeYaw) * this.lungeV }
+    if (this.screenMove && !ws && !this.airborne) r.speed = this.vx = this.vz = 0
+    const heading = this.screenMove ? wy : r.yaw
+    let mx = Math.sin(heading) * r.speed, mz = Math.cos(heading) * r.speed; if (this.lunge > 0) { this.lunge -= dt; mx = Math.sin(this.lungeYaw) * this.lungeV; mz = Math.cos(this.lungeYaw) * this.lungeV }
     if (this.onIce) { this.vx = damp(this.vx, mx, 9 * grip, dt); this.vz = damp(this.vz, mz, 9 * grip, dt); mx = this.vx; mz = this.vz; r.slip = clamp(1 - grip, 0, .7) } else { this.vx = mx; this.vz = mz; r.slip = 0 }
-    const G = this.env.ground, h0 = G(x, z), nx = x + mx * dt, nz = z + mz * dt, gs = (G(x + mx * .1, z + mz * .1) - h0) / Math.max(.05, hyp(mx, mz) * .1); const cl = gs > .55 ? clamp(1 - (gs - .55) * 2.4, .05, 1) : 1
+    const G = this.env.ground, nx = x + mx * dt, nz = z + mz * dt, gs = !mx && !mz ? 0 : (G(x + mx * .1, z + mz * .1) - G(x, z)) / Math.max(.05, hyp(mx, mz) * .1); const cl = gs > .55 ? clamp(1 - (gs - .55) * 2.4, .05, 1) : 1
     this.pos.x += (nx - x) * cl + this.shoveX * dt; this.pos.z += (nz - z) * cl + this.shoveZ * dt; this.shoveX = damp(this.shoveX, 0, 5, dt); this.shoveZ = damp(this.shoveZ, 0, 5, dt)
     const hit = !this.ghost && S.forest.collide(this.pos, sp.r * r.scale), R = hyp(this.pos.x, this.pos.z); if (R > 392) { this.pos.x *= 392 / R; this.pos.z *= 392 / R }
     if ((hit || R > 392) && !this.ghost && r.speed > .7 && hyp(this.pos.x - x, this.pos.z - z) < r.speed * dt * .3) { if ((this.jam += dt) > .3) { this.jam = 0; this.jamT = .8; this.jamS = -this.jamS } } else this.jam = Math.max(0, this.jam - dt)

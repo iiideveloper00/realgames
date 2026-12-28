@@ -5,30 +5,29 @@ import { build } from 'vite'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
-// Use the production classes with inert DOM/audio boundaries. Never construct a renderer.
-const result=await build({configFile:false,logLevel:'error',
-  plugins:[{name:'offline',enforce:'pre',transform(code,id){
-    if(!id.replaceAll('\\','/').endsWith('/game/game.ts'))return
-    const start=code.indexOf('this.r = new THREE.WebGLRenderer'),end=code.indexOf('this.input = new Input(canvas)',start)
-    assert.ok(start>0&&end>start)
-    return code.slice(0,start)+'this.r = {domElement:canvas,info:{}} as any; '+code.slice(end)
-  },resolveId(id){if(id.endsWith('offline'))return 'offline'},load(id){
-    if(id==='offline')return [
-      'game/coach','game/game','game/save','game/brains','game/trek','game/hunt',
-      'game/missions','game/input','game/actor','game/fx','core/audio','ui/hud','ui/map','world/terrain','world/plants','world/props','world/south'
-    ].map(name=>'export * from "/src/'+name+'.ts"').join('\n')
-  }}],build:{write:false,minify:false,lib:{entry:'offline',formats:['es']},
-    rolldownOptions:{output:{codeSplitting:false}}}})
-const src=(result[0]??result).output.find(x=>x.type==='chunk').code
-const noop=()=>{}
-install()
-const el=document.body
-globalThis.fetch=async url=>new Response(readFileSync('public/'+url))
-Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>null,setItem:noop,removeItem:noop}})
+import {src} from './offline-game.mjs'
+const noop=()=>{},el=document.body
 try {
   const lib=await import('data:text/javascript,'+encodeURIComponent(src))
   const {Coach,Game,save,Input,Hud,Audio_,GOALS}=lib
   assert.deepEqual(lib.needs(15),['rex_adult','rex_juv'])
+  for(const open of [false,true]){
+    save.far=open
+    const schedule=Array.from({length:90},(_,i)=>lib.daily(new Date(2026,11,30+i)))
+    for(let i=0;i+7<=schedule.length;i++){
+      const week=schedule.slice(i,i+7)
+      assert.equal(new Set(week.map(s=>s.area)).size,7)
+      assert.equal(new Set(week.map(s=>s.goal)).size,7)
+      for(const [n,s] of week.entries()){
+        if(n)assert.notEqual(s.sky,week[n-1].sky)
+        assert.ok(lib.AREAS[s.area].goals.includes(s.goal))
+        if(!open)assert.ok(!lib.SOUTH.includes(s.area))
+      }
+    }
+    assert.equal(schedule.some(s=>s.area==='bay'),open)
+  }
+  delete save.far
+  console.log('168 rolling weeks: distinct daily locations and goals OK')
   new Hud()
   const input=new Input(el), p={data:{},x:0,z:0,S:1,run:7,sp:0,strikeT:-1}
   const g={playing:true,stage:'adult',time:1,cy:0,input,player:p,bug:{},skillCd:0,
@@ -49,8 +48,8 @@ try {
   const hide=c.hand.hide.bind(c.hand)
   c.hand.hide=(...args)=>{if(c.hand.on)replay++;hide(...args)}
   tick(440)
-  assert.ok(replay>0 && c.hand.on && !c.done('move'))
-  console.log('wrong direction + 20 second replay OK')
+  assert.ok(replay>0 && c.hand.on && !c.known('move') && c.carry('move'))
+  console.log('wrong direction + replay and uncredited help OK')
   for(const [op,ctx,skill] of [['pounce','pounce'],['dodge','dodge'],['dash','dash'],['fish','bite'],['roar','bite',true],['counter','bite',true],['drive','bite',true]]){
     reset();g.ctx=ctx;g.hot=true
     if(op==='dash')g.held={}
@@ -76,7 +75,7 @@ try {
     p.data.skillGlow=true
     tick(10)
     assert.equal(c.op,op)
-    assert.ok(c.hand.on && get('skill').getBoundingClientRect().contains(c.hand.x,c.hand.y))
+    assert.ok(c.hand.on && get('act').getBoundingClientRect().contains(c.hand.x,c.hand.y))
     c.touch({act:true});c.touch({act:true});tick(1)
     assert.ok(c.hand.on && !c.known(op))
     for(let i=0;i<850;i++){if(i%40===0)c.touch({act:true});tick()}
@@ -126,19 +125,7 @@ try {
   for(let i=0;i<10 && g.grap;i++)Game.prototype.pushing.call(g,0.05,true)
   assert.ok(!g.grap && c.known('push'))
   console.log('grapple waits for winning taps OK')
-  reset()
-  g.nook={in:true}
-  el.emit('pointerdown')
-  input.reset();el.emit('pointerup');tick(20)
-  assert.ok(c.known('stay'))
-  reset()
-  el.emit('pointerdown');el.emit('pointercancel')
-  tick(50)
-  assert.ok(!c.known('stay') && c.hand.how==='tap')
-  el.emit('pointerdown');el.emit('pointerup');tick(20)
-  assert.ok(c.known('stay'))
-  console.log('cancelled stick cannot teach stay OK')
-  g.nook=null
+  // Hiding now crouches and leaves cover automatically.
   reset()
   const hatch=new Game(get('c'),'mid')
   Object.assign(hatch,{playing:true,lock:true,cine:noop,player:p})
@@ -160,9 +147,18 @@ try {
   reset()
   c.skillAs='rally';p.data.skillGlow=true;tick(5)
   input.stick={x:120,y:220,dx:0,dy:-1}
-  for(let i=0;i<1200;i++)assert.ok(c.waiting(.05))
+  for(let i=0;i<190;i++)assert.ok(c.waiting(.05))
   assert.ok(!c.done('rally')&&!input.skill)
-  console.log('60s stick alone cannot trigger rally OK')
+  for(let i=0;i<300;i++)c.waiting(.05)
+  assert.ok(!c.done('rally')&&!input.skill,'never take over a held stick')
+  input.stick=null
+  for(let i=0;i<205;i++)c.waiting(.05)
+  assert.ok(c.carry('rally') && input.skill && !c.known('rally'))
+  input.skill=false;p.data.skillGlow=false;g.hot=true;tick(600)
+  assert.ok(!input.act && !c.done('bite'),'idle help must stop after one step')
+  reset();save.tut.bite=1;g.hot=true;tick(399)
+  assert.ok(!input.act);tick(1);assert.ok(input.act)
+  console.log('held stick, one idle step, 10/20s rescue and no credit OK')
   reset()
   g.ctx='dash';g.held={};g.acting=true;tick(10)
   assert.notEqual(c.op,'dash')
@@ -202,10 +198,10 @@ try {
   live.control(.03);live.coach.update(.03)
   assert.ok(!live.coach.waiting(.03))
   attack.update(.39);live.input.act=true;live.control(.03);attack.update(.03);live.coach.update(.03)
-  assert.ok(hero.leap&&!live.coach.waiting(.03)&&!live.coach.known('dodge'))
+  assert.ok(hero.leap&&!live.coach.waiting(.03)&&live.coach.known('dodge'))
   assert.ok(!live.coach.hand.on)
-  hero.leap=null;live.coach.reset()
-  console.log('early dodge at .51s never freezes in the air OK')
+  hero.leap=null;live.coach.reset();delete save.tut.dodge;live.stats.perfect=0
+  console.log('early dodge at .51s counts OK')
   attack.update(.02);live.control(.03);live.coach.update(.03)
   assert.ok(live.coach.waiting(.03))
   const now=live.time

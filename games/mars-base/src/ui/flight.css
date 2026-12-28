@@ -1,35 +1,14 @@
 #ui.flying :is(#helm,#gauge,#gest,#cap,#skip,#warn,#bars){display:none}
-.iceLinks{position:absolute;left:calc(7vw + var(--sl));top:calc(8vh + var(--st));display:flex;gap:7px}
 #title .iceLinks button{display:flex;align-items:center;justify-content:center;gap:5px;min-height:54px;min-width:52px;padding:5px 12px;border:1px solid #a9f2ff;border-radius:14px;color:#fff;background:linear-gradient(135deg,#20627e,#123045eb);box-shadow:0 0 22px #62dbff47;font-size:16px}
-.iceLinks small{display:block;color:#ffd490;font-size:12px}
 #flight{position:absolute;inset:var(--st) var(--sr) var(--sb) var(--sl);pointer-events:auto;touch-action:none;color:white;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #102034}
 #flight>*{position:absolute}
 #flight [hidden]{display:none!important}
-#flight.end>:not(.score){display:none}
+#flight.end>:not(.score){display:none!important}
 #flight .ib,#flight .aid,#flight .score button{min-width:50px;min-height:50px;touch-action:none}
 #flight .ib{left:12px;top:10px}
 #flight .meter,#flight .track,#flight .score,#flight .alt,#flight .aid{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:15px;background:#0b1d32d9;border:1px solid #b4ecff66;color:white}
-#flight .track{top:10px;left:50%;transform:translateX(-50%);height:48px}
-#flight .track svg{width:clamp(112px,30vw,170px)}
 #flight .meter{right:12px;top:12px;height:42px}
-#flight .stick{bottom:18px;left:24px;width:118px;height:118px;border-radius:60px;background:radial-gradient(#0c213552,#0c2135ad);border:2px solid #e5f6ff99;display:grid;place-items:center}
-#flight .lift{left:auto;right:38px;width:76px;height:136px}
-#flight .stick b{width:48px;height:48px;border-radius:50%;border:2px solid #ebfaffaa;background:#c0f0ff55;box-shadow:0 2px 12px #011c3e55}
-#flight .lift:before,#flight .lift:after{position:absolute;top:7px;content:'▲';color:var(--ice)}
-#flight .lift:after{top:auto;bottom:7px;content:'▼'}
-#flight .stick i{position:absolute;pointer-events:none;color:#201609;filter:drop-shadow(0 2px 2px #031525);animation:iceDrag 1.55s infinite}
-#flight .stick i path:first-child{fill:#ffedb2;stroke-width:1.6}
-@keyframes iceDrag{0%,18%{transform:translate(12px,14px)}73%,100%{transform:translate(calc(12px + var(--dx)),calc(14px + var(--dy)))}0%,88%{opacity:1}100%{opacity:0}}
+@keyframes iceDrag{0%,18%{transform:none}73%,100%{transform:translate(var(--dx),var(--dy))}0%,88%{opacity:1}100%{opacity:0}}
 .feedbackPaused #flight i{animation-play-state:paused}
-#flight .alt{right:19px;bottom:162px;font-size:14px}
-#flight .aim{text-align:center;transform:translate(-50%,-50%);color:#ffdc98;font-weight:bold;pointer-events:none}
-#flight .aim b{background:#142032d9;border-radius:12px;padding:4px 10px;white-space:nowrap}
-#flight .aim i{display:block;font-style:normal;animation:icePoint .75s infinite alternate}
-@keyframes icePoint{to{transform:translateY(6px)}}
-#flight .breeze,#flight .score{left:50%;transform:translateX(-50%);bottom:18px}
-#flight .aid{left:12px;top:70px;min-height:56px}
-@media(max-height:270px){#flight .aid{left:70px;top:10px;padding:4px 6px}}
-#flight .breeze{bottom:18px;color:#ffce80;font-size:20px;font-weight:bold}
-#flight .score{padding:10px;gap:10px}
+#flight .score{left:50%;transform:translateX(-50%);padding:10px;gap:10px}
 #flight .score strong{display:flex;align-items:center;gap:6px;color:#ffd487;white-space:nowrap}
-@media(max-width:610px){#title .iceLinks{left:calc(12px + var(--sl))}#title .iceLinks button{padding:5px 8px;font-size:15px}#flight .aim{font-size:13px}}

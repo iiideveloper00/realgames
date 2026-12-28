@@ -1,0 +1,135 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{window.waitSling=async(test,label)=>{const end=performance.now()+45000;while(!test()){if(performance.now()>end)throw Error(label+'逾時');await new Promise(r=>setTimeout(r,40))}return label};return waitSling(()=>window.__ready,'ready')})()"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(14,'start').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      1150
+    ],
+    [
+      "shot",
+      "山村送電起飛"
+    ],
+    [
+      "js",
+      "window.__game.hud.openMap(true)"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "山村位置"
+    ],
+    [
+      "js",
+      "window.__game.hud.openMap(false)"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(14,'slot').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      800
+    ],
+    [
+      "shot",
+      "山村送電對位"
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game;g.pilot.tap();return window.waitSling(()=>g.pilot.ready,'正中')})()"
+    ],
+    [
+      "shot",
+      "送電放下提示"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(14,'finale').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "js",
+      "window.waitSling(()=>window.__game.sling.finale>=4.2,'演出')"
+    ],
+    [
+      "shot",
+      "山村送電大場面"
+    ],
+    [
+      "js",
+      "window.waitSling(()=>window.__game.mode==='result','演出')"
+    ],
+    [
+      "shot",
+      "山村送電結算"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(15,'start').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      1150
+    ],
+    [
+      "shot",
+      "斷橋起飛"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(15,'slot').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      800
+    ],
+    [
+      "shot",
+      "斷橋對位"
+    ],
+    [
+      "js",
+      "window.__game.jumpSling(15,'finale').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "js",
+      "window.waitSling(()=>window.__game.sling.finale>=4.2,'演出')"
+    ],
+    [
+      "shot",
+      "斷橋大場面"
+    ],
+    [
+      "js",
+      "window.waitSling(()=>window.__game.sling.finale>=8.8,'演出')"
+    ],
+    [
+      "shot",
+      "洪水到達"
+    ],
+    [
+      "js",
+      "window.waitSling(()=>window.__game.mode==='result','演出')"
+    ],
+    [
+      "shot",
+      "斷橋結算"
+    ]
+  ]
+}

@@ -8,22 +8,16 @@ import type { DigTarget } from '../machines/excavator';
 import type { Game, Pad } from './game';
 
 export interface Aid { ctl: Ctl; T: DigTarget | null; ct: { x: number; z: number; hy: number } | null; pour?: boolean; hold?: boolean }
-const MAX: Record<string, number> = { excavator: 17, crane: 16, truck: 9, dozer: 7, pump: 4, piler: 10, port: 12 };
 
-/** 卡住多久才幫忙做一步 */
-const HELP = 14;
-const mash_ = (s: { dx: number; dy: number } | null) => !!s && Math.hypot(s.dx, s.dy) > .3;
-/** 卡住時的教練：5 秒沒進展先比手勢，9 秒把標記放大。
- * 還沒親手做對過的動作只示範、不代做；這一關已經做對過的，卡 14 秒才幫忙做一步（畫面上亮「幫忙中」），玩家一碰就還給他。
- * 出口：玩家真的動手試了很久還是不行（Teach.tired），就帶他做完這一步，做完才還給他，而且不記成學會 */
+/** 停住三秒示範，十秒協助。行車先由路線引導接手。 */
 export class Coach {
-  still = 0; on = false; helped = 0; /** 正在帶一個還沒學會的動作 */ forced = false; private fk = ''; private t = 0; private key = -1; private progress = -1; private near = 1e9; private s0 = -1; private had = false; private at = 0; private d: V2 | null = null; private to: DigTarget | null = null; private n = 0; private pq: { A: Vector3; B: Vector3; pad: Pad } | null = null; private pt = 0; private lane = 0; private back = false; private cd = 1e9; private cdT = 0;
+  still = 0; on = false; helped = 0; /** 正在帶一個還沒學會的動作 */ forced = false; private fk = ''; private t = 0; private key = -1; private progress = -1; private near = 1e9; private s0 = -1; private d: V2 | null = null; private to: DigTarget | null = null; private n = 0; private lane = 0; private back = false; private cd = 1e9; private cdT = 0;
   constructor(readonly g: Game) { }
   reset() { this.still = 0; this.key = -1; this.near = 1e9; this.cdT = 0; this.stop(); }
-  stop(s = 0) { this.on = this.forced = false; this.still = s; this.t = 0; this.had = false; this.d = this.to = this.pq = null; }
-  get lv() { return this.on ? 3 : this.still > 9 ? 2 : this.still > 5 ? 1 : 0; }
+  stop(s = 0) { this.on = this.forced = false; this.still = s; this.t = 0; this.d = this.to = null; }
+  get lv() { return this.on ? 3 : this.still >= 6 ? 2 : this.still >= 3 ? 1 : 0; }
   /** 做錯了：馬上重新示範，一直錯就放大 */
-  nag() { if (!this.on) this.still = Math.min(11, Math.max(5.2, this.still + 2)); }
+  nag() { if (!this.on) this.still = Math.max(3, this.still); }
   /** 做完一步的記號：換階段、吊起、放好、打一錘、倒一車 */
   private serial = 0;
   private last: (number | string | boolean | undefined)[] = [];
@@ -44,24 +38,18 @@ export class Coach {
   update(dt: number, goal: Vector3 | null, can: boolean, hk: string) {
     const g = this.g, m = g.m, E = m.excavator, T = m.truck, k = this.step(), progress = Math.round(g.prog * 40) * 128 + +(E.fill > E.cap * .3) * 64 + Math.floor(T.vol / T.cap * 4) * 2 + +g.nearHole; if (k !== this.key || progress !== this.progress) { this.key = k; this.progress = progress; this.near = 1e9; this.cdT = 0; if (!this.on) this.still = 0; }
     if (goal) { const a = m[g.active], d = Math.hypot(goal.x - a.x, goal.z - a.z); if (d < this.near - 1.5) { if (this.near < 1e8 && !this.on) this.still = 0; this.near = d; } }
-    if (this.wait()) { this.still = Math.min(this.still, 4); if (this.on && !this.had) this.stop(); return; } const mash = g.guided && Math.hypot(g.inp.left?.dx ?? 0, g.inp.left?.dy ?? 0) > .3; if (g.active === 'crane' && !this.on) { const q = this.lift(), e = q ? Math.hypot(q.x - m.crane.hook.x, q.z - m.crane.hook.z) : 0, w = this.cd - e; this.cd = e; if (w > dt * .9 && e > .5 && (this.cdT += dt) < 3) return; } /* 吊鉤正往目標去，不插手 */ this.still += dt * (g.active === 'excavator' && E.loaded || mash ? 1.7 : 1);   // 斗滿了還不倒、挖土關一直亂推搖桿，多半是不知道要做什麼，早點教
-    if (!this.on) { const T5 = g.teach.tired(hk), pd = g.active === 'piler' && m.piler.stage === 'drive'; /* 打樁每打一錘就重算，等不到五秒：錘子一落地就接手，不要舉到一半才接 */ if (can && (this.still > HELP || T5 && (pd ? m.piler.lift < .05 : this.still > 5))) { this.on = true; this.forced = T5; this.fk = hk; if (T5) g.teach.lead(hk); this.t = 0; this.at = performance.now(); this.s0 = k; this.helped++; } return; } if (this.forced ? !!hk && hk !== this.fk : !can) { this.stop(3); return; }
-    this.t += dt; if (E.fill > E.cap * .3) this.had = true; const done = k !== this.s0 || g.active === 'excavator' && this.had && E.fill < .04 && this.t > 1; if (done || this.t > MAX[g.active] * (this.forced ? 2 : 1)) this.stop(3); else if (!this.forced && (g.inp.point?.t ?? 0) > this.at || !this.forced && (g.inp.left?.t ?? 0) > this.at && mash_(g.inp.left)) this.stop();   // 玩家伸手了＝他要自己來
-  }
-  /** 手勢示範的起點和終點 */
-  aim(dt: number) {
-    this.pt -= dt; if (this.pt > 0 && this.pq) return this.pq; this.pt = .6; const g = this.g, m = g.m, G = (x: number, z: number, h = .1) => new Vector3(x, g.ter.groundAt(x, z) + h, z); let A: Vector3 | null = null, B: Vector3 | null = null, pad: Pad = '';
-    switch (g.active) {
-      case 'excavator': { const E = m.excavator; if (E.loaded) { const t = this.dump(); if (t) { A = B = new Vector3(t.x, t.dumpY ?? 0, t.z); } } else { const d = this.dig(); if (d) A = B = G(d[0], d[1]); } break; }
-      case 'crane': { const S = this.lift(); if (S) { A = B = new Vector3(S.x, m.crane.load_ ? S.hy - 7 : S.hy - 4, S.z); } break; }
-      case 'pump': { const q = g.pour, y = -.2; A = new Vector3(q.cx - q.hx * .7, y, q.cz); B = new Vector3(q.cx + q.hx * .7, y, q.cz); break; }
-      case 'piler': { const P = m.piler; if (P.stage === 'walk') { const q = P.tgt ?? P.next(); if (q) A = B = G(q.x, q.z); } else if (P.stage === 'drive') pad = 'hold'; break; }
-      case 'port': pad = g.harbor.sticks && g.stage ? 'drive' : ''; break;
-      default: pad = g.active === 'truck' && g.nearHole && m.truck.vol > 1 ? 'hold' : 'drive';
+    if (this.wait() && hk!=='unload') { this.still = Math.min(this.still, 4); if (this.on) this.stop(); return; } this.still += dt;
+    if (!this.on) {
+      if(g.teach.blocked) { this.still=Math.min(6,this.still); return; }
+      if (can && this.still >= g.teach.delay(hk) && !g.save.precise) {
+        this.on = this.forced = true; this.fk = hk; g.teach.assisted(); g.teach.lead(hk);
+        this.t = 0; this.s0 = k; this.helped++;
+      }
+      return;
     }
-    return this.pq = A && B || pad ? { A: A!, B: B!, pad } : null;
+    this.t += dt;
+    if (k !== this.s0 || hk && hk !== this.fk || this.t > 12 || g.save.precise) this.stop();
   }
-  /** 幫手的輸入：和玩家用一樣的操作 */
   drive(o: Aid) {
     const g = this.g, m = g.m, c = o.ctl;
     if (this.fk === 'valve') { g.closeValve(); this.stop(3); return; }

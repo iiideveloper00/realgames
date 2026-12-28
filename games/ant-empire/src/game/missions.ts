@@ -1,4 +1,4 @@
-// 三章任務（草地四個、廚房三個、陽台花盆六個）。每一步：目標（一張圖＋一個數字）、標記、手勢示範、完成條件。每日遠征也用同一種格式。
+// 三章任務（草地四個、廚房三個、陽台花盆十個）。每一步：目標（一張圖＋一個數字）、標記、手勢示範、完成條件。每日遠征也用同一種格式。
 import { V, hyp } from '../core/math'
 import { I, pic, dots } from '../ui/icons'
 import { wet, bank, water } from '../world/sdf'
@@ -78,7 +78,7 @@ export const MISSIONS: Mission[] = [
     setup: (g) => { const it = g.food.add('leg', SPOT.leg.x, SPOT.leg.z, 'leg'); it.yaw = 0.6 },
     steps: [
       { show: [pic('leg')], at: at('leg'), done: (g) => !item(g, 'leg') || near(g, 'leg', 26) },
-      { show: [I.phero + I.to + I.nest], ...draw('leg'), done: (g) => !item(g, 'leg') || linkedNear(g, item(g, 'leg')!.c) },
+      { show: [I.rally], at: at('leg'), done:g=>!!g.player.grip||!item(g,'leg') },
       { redo: () => true, show: (g) => haul(g, 'leg'), at: at('leg'), done: (g) => !item(g, 'leg') },
     ] },
   { id: 'm3', name: '繞開流沙', pic: 'cookie', map: 'yard', sky: 'clear', par: 210, stars: [fin, fast(210), safe(1)],
@@ -87,7 +87,7 @@ export const MISSIONS: Mission[] = [
       { show: (g) => [I.ant, `${g.colony.followers}／${Math.min(6, g.colony.ownCount)}`], at: nest, hint: () => 'rally', done: (g) => g.colony.followers >= Math.min(6, g.colony.ownCount) },
       { show: [pic('cookie')], at: at('cookie'), done: (g) => near(g, 'cookie', 62) },
       { show: (g) => [pic('rival'), `${g.colony.ants.filter((a) => a.side === 1 && a.alive).length}`], at: (g) => g.colony.ants.find((a) => a.side === 1 && a.alive)?.b.c ?? null, hint: (g) => (g.colony.ants.some((a) => a.side === 0 && a.st === 'attack') ? null : g.colony.followers ? 'bite' : 'rally'), done: (g) => !g.colony.ants.some((a) => a.side === 1 && a.alive), leave: (g) => { const it = item(g, 'cookie'); if (it) it.locked = false } },
-      { show: (g) => (through(g) ? [pic('antlion') + I.no, '', true] : [I.phero + I.to + I.nest]), ...draw('cookie'), done: (g) => !item(g, 'cookie') || safeRoad(g, 'cookie'), leave: (g) => { g.trails.list = g.trails.list.filter((t) => t.rec || !unsafeTrail(t)) } },
+      { show: [I.rally], at: at('cookie'), done:g=>!!g.player.grip||!item(g,'cookie') },
       { redo: () => true, show: (g) => haul(g, 'cookie'), at: at('cookie'), done: (g) => !item(g, 'cookie') },
     ] },
   { id: 'm4', name: '雨前決戰', pic: 'spider', map: 'yard', sky: 'clear', par: 270, stars: [fin, fast(270), safe(4)],
@@ -166,10 +166,11 @@ const weaveSteps: Step[] = weave.map((key,i) => {
 export function weavePress(g: Game, bite: boolean, rally: boolean) {
   const i = g.step
   if (g.wave !== i || !weave[i] || !(bite || rally)) return
-  if (bite === rally || weave[i] !== (bite ? 'bite' : 'rally')) {
+  if (bite === rally) {
     g.hurts++; g.coach.miss(); g.hud.toast(I.bridge,'×','warn',.5); g.audio.play('splash',.4)
     return
   }
+  rally=weave[i]==='rally'
   g.wave++
   if (g.coach.helping) g.pot.mark = 1
   g.audio.play(rally ? 'rally' : 'hook'); g.buzz(12)
@@ -186,6 +187,14 @@ export function floodMission(hard = false, daily = false): Mission {
     stars: [fin,fast(par),[I.rain + ' ×0',g => !g.hurts && !g.burrow?.sim.assisted]],
     setup: () => {}, steps: Array.from({length: daily ? 2 : hard ? 5 : 3}, () =>
       ({ show:[I.dig], done:g => !!g.burrow && g.burrow.sim.flood >= 8 })) }
+}
+export function livingMission(raft=false,daily=false):Mission {
+  const par=daily?53:raft?155:85
+  return { id:daily?'day-chain':raft?'b10':'b9', name:daily?'急流接力':raft?'暴雨蟻筏':'活的橋',
+    pic:raft?'raft':'bridge', map:'pot', sky:raft?'bsunset':'bmorning', par,
+    stars:[fin,[I.clock+mmss(par),g=>g.clock<=par && !g.living?.sim.assisted],
+      [I.heart+' ×0',g=>!g.hurts && !g.living?.sim.assisted]],
+    setup:()=>{}, steps:Array.from({length:daily?8:raft?26:12},()=>({show:[I.bridge],done:g=>!!g.living?.sim.complete})) }
 }
 export const POT: Mission[] = [
   { id: 'b1', name: '花瓣浮橋', pic: 'petal', map: 'pot', sky: 'brain', par: 240, stars: [fin, fast(240), [I.rain + '≤6', (g) => g.pot.rain.hits <= 6]],
@@ -204,7 +213,7 @@ export const POT: Mission[] = [
       { redo: (g) => g.herd.on(1) < 6, ...milk(16) },
     ] },
   { id: 'b3', name: '踩翻瓢蟲', pic: 'lady', map: 'pot', sky: 'bnoon', par: 170, stars: [fin, [pic('aphid') + '≥7', (g) => g.herd.alive >= 7], [I.heave + '×4', (g) => g.rhythm.best >= 4]],
-    setup: (g) => { g.pot.build(3); g.herd.put(1, 10); g.herd.thirst = 0.2; g.pot.raid(1, [1, 1, 2], 13) },
+    setup: (g) => { g.pot.build(3); g.herd.put(1, 10); g.herd.thirst = 0.2; g.pot.raid(1, [1, 1, 2], 6) },
     steps: [
       { show: (g) => [I.ant, `${g.colony.followers}／${Math.min(8, g.colony.ownCount)}`], at: nest, hint: () => 'rally', done: (g) => g.colony.followers >= Math.min(8, g.colony.ownCount) || g.pot.ladies.active },
       ladyStep(3),
@@ -215,7 +224,7 @@ export const POT: Mission[] = [
       { show: [pic('princess') + I.up], at: ramp, hint: (g) => (g.pot.flight.top ? 'hold' : null), done: (g) => g.pot.flight.st !== 'walk' },
       { show: (g) => [I.mote, `${g.pot.flight.got}／${MOTES}`], at: (g) => g.pot.flight.target(_h), done: (g) => g.pot.flight.st !== 'fly' },
       { show: (g) => (g.pot.flight.st === 'shed' ? [I.wing, dots(4 - g.pot.flight.left, 4)] : [I.dig, `${Math.round(g.pot.flight.dug * 100)}%`]), at: () => B.nest2, done: (g) => g.pot.founded },
-      { show: [I.nest + I.phero + I.nest], at: (g) => road(g), hint: (g) => (g.input.phero || road(g) === NEST ? 'phero' : null), done: (g) => g.pot.road },
+      { show: [I.nest + I.phero + I.nest], at: nest, done: (g) => g.pot.road },
     ] },
   { id: 'b5', name: '守護蜜田', pic: 'lady', map: 'pot', sky: 'bsunset', par: 260,
     stars: [fin, fast(260), [pic('lady') + I.jaw + '×0', (g) => !g.pot.ladies.eaten]],
@@ -235,7 +244,7 @@ export const POT: Mission[] = [
   { id: 'b6', name: '花瓣拼橋', pic: 'raft', map: 'pot', sky: 'bsunset', par: 60,
     stars: [fin, fast(60), [I.no + ' 0', g => !g.hurts]],
     setup: g => g.player.spawn(B.dock.x - 8, B.dock.z, 1, 0), steps: weaveSteps },
-  floodMission(), floodMission(true),
+  floodMission(), floodMission(true), livingMission(), livingMission(true),
 ]
 /** 木牌只能從牌腳正面走上去：從旁邊靠近就先繞到前面 */
 function ramp(g: Game) { const p = P(g), a = board.a, d = board.dir, h = hyp(d.x, d.z), x = p.x - a.x, y = p.y - a.y, z = p.z - a.z, t = x * d.x + y * d.y + z * d.z, s = (x * d.z - z * d.x) / h, w = Math.abs(s), f = (x * d.x + z * d.z) / h, k = Math.sign(s) || 1, to = (F: number, S: number) => _h.set(a.x + (d.x * F + d.z * S) / h, a.y, a.z + (d.z * F - d.x * S) / h)

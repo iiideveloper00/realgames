@@ -2,7 +2,6 @@
 import * as THREE from 'three'
 import { Kit } from './kit.ts'
 import { clamp, VH, VW } from './util.ts'
-import { TAP } from './ui.ts'
 import type { Person } from './creatures.ts'
 export type Good = 'veg' | 'bento' | 'tea' | 'wheel' | 'peach'
 export const GOODS: Good[] = ['veg', 'bento', 'tea', 'wheel', 'peach']
@@ -32,15 +31,16 @@ export interface StallHost {
 }
 /** 一站的生意：kinds＝這站賣幾種、total＝幾位客人 */
 export class Stall {
-  g: Guest[] = []; came = 0; ok = 0; gone = 0; t = 0; run = 0; private el: HTMLElement; private bt: HTMLElement[] = []; private gap = .2; done = false; idle = 0; private lone = 0; private bag: Good[] = []
+  g: Guest[] = []; came = 0; ok = 0; gone = 0; t = 0; run = 0; private el: HTMLElement; private gap = .2; done = false; idle = 0; private lone = 0; private bag: Good[] = []
   constructor(private root: HTMLElement, private h: StallHost, public kinds: Good[], public total: number, private rnd: () => number, private help: boolean) {
-    const e = this.el = document.createElement('div'); e.id = 'stall'; e.innerHTML = `<div class="sb">${kinds.map(k => `<button class="hit" data-g="${k}">${GICON[k]}${TAP()}</button>`).join('')}</div>`; root.appendChild(e); this.bt = [...e.querySelectorAll<HTMLElement>('button')]
-    for (const b of this.bt) b.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); this.give(b.dataset.g as Good, b) }); requestAnimationFrame(() => e.classList.add('on'))
+    this.el = document.createElement('div')
+    this.el.id='stall'
+    root.appendChild(this.el)
   }
   private next(): Good { const on = this.g.filter(q => q.st < 2).map(q => q.want); if (!this.bag.length) { this.bag = [...this.kinds, ...this.kinds]; for (let i = this.bag.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]] } } /* 同時在場的客人盡量要不一樣的東西 */ let i = this.bag.length - 1; while (i >= 0 && on.includes(this.bag[i])) i--; return this.bag.splice(i < 0 ? this.bag.length - 1 : i, 1)[0] }
   /** 點了貨品：給等最久、想要這個的客人 */
-  give(k: Good, b = this.bt[this.kinds.indexOf(k)], /** 司爐代賣的 */ crew = false) {
-    if (this.done) return; const w = this.g.filter(q => q.st === 1 && q.want === k).sort((x, y) => y.t / y.max - x.t / x.max)[0]; this.highlight('')
+  give(k: Good, b = this.el, /** 司爐代賣的 */ crew = false) {
+    if (this.done) return; const w = this.g.filter(q => q.st === 1 && q.want === k).sort((x, y) => y.t / y.max - x.t / x.max)[0]
     if (!w) { this.run = 0; b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); this.h.miss(); /* 點錯：馬上把對的那一個亮出來 */ this.idle = Math.max(this.idle, 4.1); return } this.idle = 0
     const r = b.getBoundingClientRect(), to = this.h.head(w.p, [0, 0]) ?? [VW / 2, VH * .3], f = document.createElement('div'); f.className = 'fly'; f.innerHTML = GICON[k]; const x = r.left + r.width / 2, y = r.top + r.height / 2
     const move = (t: number) => {
@@ -51,12 +51,12 @@ export class Stall {
     b.classList.remove('hop'); void b.offsetWidth; b.classList.add('hop'); w.st = 2; w.el.classList.add('ok'); this.run++; this.ok++; this.h.hit(crew); const n = Math.round((4 + 6 * clamp(1 - w.t / w.max)) * (1 + Math.min(4, this.run - 1) * .15)); this.fly.push({ t: .26, el: f, move, f: () => { f.remove(); w.el.remove(); this.h.leave(w.p, k); this.h.sold(n, to[0], to[1]) } }); w.slot = -1 - w.slot
   }
   /** 還在路上的貨：到了才收錢、客人才走。跟著遊戲時間，叫停的時候不會自己收 */ private fly: { t: number, el: HTMLElement, move: (t: number) => void, f: () => void }[] = []
-  update(dt: number, auto: boolean) {
+  update(dt: number, auto: boolean, assist = true) {
     let pending = 0
     for (const q of this.fly) if ((q.t -= dt) > 0) { q.move(q.t); this.fly[pending++] = q } else q.f()
     this.fly.length = pending
     if (this.done) return; /* 第一次擺攤：只來一位，也不催；賣出第一件才開始計時 */ const L = this.help && !this.ok && !auto; if (!L) this.t += dt; this.gap -= dt; this.idle += dt; let busy = 0; for (const q of this.g) if (q.st < 2) busy |= 1 << q.slot
-    if (this.came < this.total && this.gap <= 0 && !(L && this.came)) { const s = !(busy & 2) ? 1 : !(busy & 1) ? 0 : !(busy & 4) ? 2 : undefined; if (s !== undefined) { const p = this.h.guest(s, this.came), el = document.createElement('div'); el.className = 'bub'; const want = this.next(); el.innerHTML = `<div>${GICON[want]}<i></i></div>`; this.el.appendChild(el); this.g.push({ p, want, slot: s, st: 0, t: 0, max: this.help ? 14 : 9, el }); this.came++; this.gap = this.came < 3 ? .5 : .25 } }
+    if (this.came < this.total && this.gap <= 0 && !(L && this.came)) { const s = !(busy & 2) ? 1 : !(busy & 1) ? 0 : !(busy & 4) ? 2 : undefined; if (s !== undefined) { const p = this.h.guest(s, this.came), el = document.createElement('div'); el.className = 'bub'; const want = this.next(); el.innerHTML = `<div>${GICON[want]}<i></i></div>`; this.el.appendChild(el); this.g.push({ p, want, slot: s, st: 0, t: 0, max: this.help ? 14 : 12, el }); this.came++; this.gap = this.came < 3 ? .5 : .25 } }
     for (const q of this.g) {
       if (q.st === 0 && !q.p.path.length) { q.st = 1; q.el.classList.add('on') }
       if (q.st === 1) { if (!L) q.t += dt; if (auto && q.t > .9) this.give(q.want, undefined, true); else if (q.t > q.max) { /* 等太久，自己揮手走掉 */ q.st = 2; q.slot = -1; this.gone++; this.run = 0; q.el.remove(); this.h.leave(q.p, null) } }
@@ -69,24 +69,16 @@ export class Stall {
         if (q.bar !== bar) { q.bar = bar; (q.el.firstElementChild!.lastElementChild as HTMLElement).style.transform = `scaleX(${bar / 1000})` }
       }
     }
-    /* 第一次擺攤，客人站了四十秒還沒賣出去：司爐先賣一件，後面照常 */ let waiting: Guest | undefined
+    /* 第一次擺攤，客人站了十秒還沒賣出去：司爐先賣一件，後面照常 */ let waiting: Guest | undefined
     for (const q of this.g) if (q.st === 1 && (!waiting || q.t > waiting.t)) waiting = q
     if (L && waiting) {
       const before = this.lone
       this.lone += dt
-      if (before < 20 && this.lone >= 20) { this.h.miss(); this.highlight(''); this.idle = 0 }
-      if (this.lone >= 40) { this.lone = 0; this.give(waiting.want, undefined, true); waiting = undefined }
+      if (before < 3 && this.lone >= 3) { this.h.miss(); this.idle = 0 }
+      if (assist && this.lone >= 10) { this.lone = 0; this.give(waiting.want, undefined, true); waiting = undefined }
     }
-    /* 第一次玩或愣住了：把該按的那個亮起來 */ this.highlight(this.idle > (this.help ? 1 : 4) ? waiting?.want ?? '' : '')
-    if ((this.came >= this.total && this.g.every(q => q.st === 2 && !q.el.isConnected)) || this.t > 60) { for (const q of this.fly.splice(0)) q.f(); this.done = true; this.el.classList.remove('on'); this.el.addEventListener('transitionend', () => this.el.remove(), { once: true }) }
+    if ((this.came >= this.total && this.g.every(q => q.st === 2 && !q.el.isConnected)) || this.t > 60) { for (const q of this.fly.splice(0)) q.f(); this.done = true; this.el.remove() }
   }
   private xy: [number, number] = [0, 0]
-  private lit = ''
-  private highlight(k: string) {
-    if (this.lit === k) return
-    this.lit = k
-    for (const b of this.bt) b.classList.toggle('call', b.dataset.g === k)
-  }
-  /** 現在該按的那個按鈕（重看怎麼玩的時候用） */ hint(): DOMRect { const w = this.g.find(q => q.st === 1); return (this.bt[w ? this.kinds.indexOf(w.want) : 0] ?? this.bt[0]).getBoundingClientRect() }
   off() { for (const q of this.fly.splice(0)) q.el.remove(); this.done = true; this.el.remove() }
 }

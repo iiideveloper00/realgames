@@ -28,15 +28,50 @@ export class EagleMesh {
 /** 倒木：小狼要學著跳過去的那幾根。上面長了苔 */
 export class Logs {
   mesh: THREE.InstancedMesh; list: { x: number; z: number; yaw: number }[] = []
-  constructor(scene: THREE.Scene, bark: THREE.Texture, private max = 8) {
-    const P: number[] = [], T: number[] = [], K: number[] = [], I: number[] = [], N = 10, L = 8; let s = 9; const r = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296)
+  constructor(scene: THREE.Object3D, bark: THREE.Texture, private max = 8, fallen = false) {
+    const P: number[] = [], T: number[] = [], K: number[] = [], I: number[] = [], N = fallen ? 16 : 10, L = fallen ? 24 : 8; let s = 9; const r = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296)
     for (let j = 0; j <= L; j++) for (let i = 0; i <= N; i++) { const u = j / L, a = i / N * 6.2832, R = (.31 - u * .07) * (1 + Math.sin(a * 3 + u * 5) * .05), e = j === 0 || j === L ? (Math.sin(a * 5) * .5 + Math.sin(a * 3 + 1)) * .07 : 0; P.push((u - .5) * 5.4 + e, Math.sin(a) * R + Math.sin(u * 3.1) * .04, Math.cos(a) * R); T.push(i / N * 1, u * 2.6); K.push(0) }
     for (let j = 0; j < L; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; I.push(a, c, b, b, c, d) }
     for (const [j, w] of [[0, -1], [L, 1]]) { const o = P.length / 3; P.push((j / L - .5) * 5.4 - w * .02, Math.sin(j / L * 3.1) * .04, 0); T.push(.5, .5); K.push(1); for (let i = 0; i <= N; i++) { const q = j * (N + 1) + i; P.push(P[q * 3], P[q * 3 + 1], P[q * 3 + 2]); T.push(0, 0); K.push(1.01) } for (let i = 0; i < N; i++) if (w < 0) I.push(o, o + 1 + i, o + 2 + i); else I.push(o, o + 2 + i, o + 1 + i) }   // 斷面
-    for (let k = 0; k < 4; k++) { const x = -1.7 + k * 1.1 + r() * .4, a = .5 + r() * 2.1 + (k % 2 ? 2.6 : 0), l = .22 + r() * .30, o = P.length / 3; for (const [q, R] of [[0, .055], [1, .028]]) for (let i = 0; i < 5; i++) { const b = i / 5 * 6.2832; P.push(x + Math.cos(b) * R + q * l * .35, Math.sin(a) * (.26 + q * l) + Math.sin(b) * R * Math.cos(a), Math.cos(a) * (.26 + q * l) - Math.sin(b) * R * Math.sin(a)); T.push(i / 5 * .3, q * .4); K.push(0) } for (let i = 0; i < 5; i++) { const b = (i + 1) % 5; I.push(o + i, o + b, o + 5 + i, o + b, o + 5 + b, o + 5 + i) } }   // 折斷的枝
+    for (let k = 0; k < 4; k++) {
+      const x = fallen ? [-2.16,-.87,.03,1.91][k] : -1.7 + k * 1.1 + r() * .4
+      const a = fallen ? [.37,2.94,.65,.12][k] : .5 + r() * 2.1 + (k % 2 ? 2.6 : 0)
+      const l = fallen ? [.52,.34,.41,.27][k] : .22 + r() * .30
+      const R = fallen ? [.057,.039,.048,.03][k] : .055
+      const rings = fallen ? 2 : 1
+      for (let j = 0; j <= rings; j++) {
+        const q = j/rings, o = P.length/3, radius = j === 0 ? R : !fallen ? .028 : R*(1-.66*q)
+        const reach = (fallen ? .18 : .26) + q*l
+        for (let i = 0; i < 5; i++) {
+          const b = i/5*6.2832, side = Math.sin(b)*radius
+          P.push(x + Math.cos(b)*radius + q*l*(fallen && k%2 ? -.53 : .35),
+            Math.sin(a)*reach + side*Math.cos(a) - (fallen ? l*q*q*.86 : 0),
+            Math.cos(a)*reach - side*Math.sin(a))
+          T.push(i/5*.3,q*.4); K.push(0)
+          const next = (i+1)%5
+          if (j < rings) I.push(o+i,o+next,o+5+i,o+next,o+5+next,o+5+i)
+        }
+        if (fallen && j === rings) I.push(o,o+1,o+2,o,o+2,o+3,o,o+3,o+4)
+      }
+    }
+    if (fallen) {
+      const trunk = (L + 1) * (N + 1)
+      // 保留原木每公尺的紋理密度，斷面的邊緣與積雪一起抬高。
+      for (let i = 0; i < K.length; i++) {
+        const x = P[3*i] *= 3.35, y = P[3*i+1] *= 1.85
+        P[3*i+2] *= 1.85
+        if (i < trunk) { T[2*i] *= 1.85; T[2*i+1] *= 3.35 }
+        if (i < trunk || K[i]) P[3*i+1] += Math.max(0, y - .22) * (.43 + .13*Math.sin(x*2.3) + .07*Math.sin(x*4.1))
+      }
+    }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setAttribute('k', new THREE.Float32BufferAttribute(K, 1)); g.setIndex(I); g.computeVertexNormals()
-    const m = patch(new THREE.MeshLambertMaterial({ map: bark, side: THREE.DoubleSide }), { key: 'log', vertHead: 'attribute float k; varying float vK;', vert: { begin_vertex: '#C\n vK = k;' }, fragHead: 'varying float vK;', frag: { map_fragment: `vec4 b = texture2D(map, vMapUv); vec3 wn0 = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz); float n = texture2D(uNoise, vWP.xz * .9).r, n2 = texture2D(uNoise, vWP.xz * 3.1 + vWP.y).g; diffuseColor.rgb = b.rgb * b.rgb * 1.5; if (vK > .5) diffuseColor.rgb = mix(vec3(.34, .22, .11), vec3(.20, .12, .06), step(.5, fract((vK - 1.) * 520. + n * .6)));
-        float up = smoothstep(.15, .75, wn0.y + (n - .5) * .9) * step(vK, .5); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.055, .080, .018), vec3(.16, .20, .045), n2), up * .85 * uThaw.x); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .88, .94), up * up * smoothstep(.38, .52, n * .9 + n2 * .2 + up * .15 - uThaw.x * .75 + .16));` } })
+    const m = patch(new THREE.MeshLambertMaterial({ map: bark, side: THREE.DoubleSide }), { key: fallen ? 'fallen-spruce' : 'log', vertHead: 'attribute float k; varying float vK;', vert: { begin_vertex: '#C\n vK = k;' }, fragHead: 'varying float vK;', frag: { map_fragment: `vec4 b = texture2D(map, vMapUv); vec3 wn0 = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz); float n = texture2D(uNoise, vWP.xz * .9).r, n2 = texture2D(uNoise, vWP.xz * 3.1 + vWP.y).g; diffuseColor.rgb = b.rgb * b.rgb * 1.5; if (vK > .5) diffuseColor.rgb = mix(vec3(.34, .22, .11), vec3(.20, .12, .06), step(.5, fract((vK - 1.) * 520. + n * .6)));
+        float up = smoothstep(.15, .75, wn0.y + (n - .5) * .9) * step(vK, .5); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.055, .080, .018), vec3(.16, .20, .045), n2), up * .85 * uThaw.x); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .88, .94), up * up * smoothstep(.38, .52, n * .9 + n2 * .2 + up * .15 - uThaw.x * .75 + .16));`,
+        normal_fragment_maps: fallen ? `vec2 grain = texture2D(uND,vMapUv).rg - .5;
+          vec3 slope = vec3(grain.y,grain.x*wn0.z,-grain.x*wn0.y);
+          diffuseColor.rgb += b.rgb*.84*(1.-up)*step(vK,.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.86,.9,.96),smoothstep(.36,.68,wn0.y+.27*(n-.5))*step(vK,.5));
+          normal = normalize(normal - mat3(viewMatrix)*slope*(.44-.3*up)*step(vK,.5));` : '#C' } })
     this.mesh = new THREE.InstancedMesh(g, m, max); this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.visible = false; this.mesh.count = 0; scene.add(this.mesh)
   }
   lay(q: { x: number; z: number; yaw: number }[]) {

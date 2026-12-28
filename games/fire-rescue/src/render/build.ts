@@ -16,7 +16,9 @@ export class LevelView {
     const { L } = this, b = new Builder(); reseed(L.def.id.length + 3); this.shell(b); yield; this.wins(b); yield; let n = 0
     for (const p of L.def.props) { if (++n % 3 === 0) yield; const f = PROP_FOOT[p.t]; b.push(p.x, 0, p.z, ((p.r ?? 0) * Math.PI) / 180); PROPS[p.t](b, p.v ?? 0, p.w ?? f[0], p.d ?? f[1], p.h ?? f[2]); b.pop() }
     for (const w of L.def.weak ?? []) { b.box('pit', w.x + w.w / 2, -2.6, w.z + w.d / 2, w.w + 1.6, 0.1, w.d + 1.6); for (let i = 0; i < 6; i++) b.push(w.x + Math.random() * w.w, -2.5, w.z + Math.random() * w.d, i, 0.3).box('char' in b ? 'pit' : 'pit', 0, 0, 0, 1.2, 0.1, 0.16).pop(); const x0 = w.x - 0.5, z0 = w.z - 0.5, W = w.w + 1, D = w.d + 1; b.quad('pit', [x0, -2.6, z0], [W, 0, 0], [0, 2.55, 0]); b.quad('pit', [x0 + W, -2.6, z0 + D], [-W, 0, 0], [0, 2.55, 0]); b.quad('pit', [x0, -2.6, z0 + D], [0, 0, -D], [0, 2.55, 0]); b.quad('pit', [x0 + W, -2.6, z0], [0, 0, D], [0, 2.55, 0]) }
-    this.root.add(yield* b.parts({ shadow: true })); for (const d of L.doors) { this.door(d); yield }
+    const shell=yield* b.parts({ shadow: true })
+    shell.traverse(o=>{o.matrixAutoUpdate=false; o.matrixWorldAutoUpdate=false})
+    this.root.add(shell); for (const d of L.doors) { this.door(d); yield }
   }
   private shell(b: Builder) {
     const { L } = this, { nx, nz, room, solid, door } = L
@@ -73,6 +75,12 @@ export class LevelView {
     else {
       if (d.kind === 'wood') { b.box('veneerL', w / 2, 0.01, 0, w, h - 0.01, 0.04, 0.005); for (const s of [-1, 1]) for (const [y, H] of [[0.18, 0.72], [1.05, 0.82]]) { b.box('veneerL', w / 2, y, s * 0.021, w - 0.26, H, 0.012, 0.006); b.box('veneer', w / 2, y + 0.05, s * 0.024, w - 0.36, H - 0.1, 0.014, 0.007) } }
       else { b.box('doorp', w / 2, 0.01, 0, w, h - 0.01, 0.05, 0.006); for (const s of [-1, 1]) { b.box('doorp', w / 2, 0.16, s * 0.027, w - 0.16, 0.7, 0.008, 0.004); b.box('doorp', w / 2, 1.12, s * 0.027, w - 0.16, 0.74, 0.008, 0.004) } }
+      if(this.L.def.id==='park' && d.kind==='steel')for(const side of [-1,1]){
+        b.box('metal',w/2,.04,side*.039,w-.065,.22,.014,.004)
+        b.box('metalD',w/2,1.44,side*.043,.37,.21,.025,.009)
+        for(let j=0;j<4;j++)b.box('metal',w/2,1.47+j*.042,side*.062,.33,.018,.021,.004)
+        for(const y of [.28,1.72])b.cyl('metal',.018,y,side*.04,.019,.019,.18,8)
+      }
       for (const s of [-1, 1]) { b.box('metal', w - 0.08, 0.92, s * 0.03, 0.045, 0.19, 0.012, 0.004); b.cyl('metal', w - 0.08, 1.02, s * 0.03, 0.011, 0.011, s * 0.05, 10, 1.571); b.box('metal', w - 0.13, 1.01, s * 0.08, 0.13, 0.02, 0.018, 0.007) }
       leaf.add(b.build({ shadow: true })); leaf.position.x = -w / 2; v.g.add(leaf) }
     v.g.position.set(d.x, 0, d.z); v.g.rotation.y = d.ax === 'x' ? 0 : -Math.PI / 2; this.root.add(v.g); this.doors.push(v)
@@ -81,7 +89,8 @@ export class LevelView {
     for (const v of this.doors) { const d = v.d; if (d.kind === 'gap') continue; if (d.kind === 'roller') { v.leaf.position.y = d.open01 * (d.h - 0.25); continue }
       if (d.state !== 'broken' && v.fallen) { v.fallen = 0; v.leaf.rotation.set(0, 0, 0); v.leaf.position.y = 0 }
       if (d.state === 'broken') { v.fallen = Math.min(1, v.fallen + dt * 2.2); const e = v.fallen * v.fallen; v.leaf.rotation.set(-1.5 * e * (d.swing ?? 1), 0.25 * e, 0); v.leaf.position.y = 0.05 * e; continue }
-      v.leaf.rotation.y = -(d.swing ?? 1) * d.open01 * 1.65 } }
+      const angle=-(d.swing ?? 1)*d.open01*1.65
+      if (v.leaf.rotation.y!==angle) v.leaf.rotation.y=angle } }
 }
 let gm: THREE.MeshStandardMaterial | null = null, sm: THREE.MeshBasicMaterial | null = null
 export const glassMat = () => (gm ??= patch(new THREE.MeshStandardMaterial({ color: 0x223038, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.28, depthWrite: false }), { burnable: 0, key: 'glass' }))

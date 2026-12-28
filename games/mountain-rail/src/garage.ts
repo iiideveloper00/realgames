@@ -1,6 +1,6 @@
 /** need＝還沒拿到時顯示的圖示與數量。車庫收藏：塗裝、汽笛、車輛的解鎖條件。全靠玩出來，沒有抽獎，也不會過期。 */
 import { townLv, type Save } from './save.ts'
-export const PAINT: Record<string, [number, number, number]> = { amber: [.72, .235, .021], green: [.022, .085, .058], navy: [.018, .045, .15], red: [.27, .022, .016], plum: [.1, .022, .062], cream: [.62, .5, .3], night: [.016, .017, .021] }
+export const PAINT: Record<string, [number, number, number]> = { cedar: [.30,.079,.026], amber: [.72, .235, .021], green: [.022, .085, .058], navy: [.018, .045, .15], red: [.27, .022, .016], plum: [.1, .022, .062], cream: [.62, .5, .3], night: [.016, .017, .021] }
 export const HORN: Record<string, number[]> = { three: [392, 493.9, 587.3, 784], low: [261.6, 329.6, 392, 523.3], twin: [523.3, 659.3, 784, 1046.5], old: [349.2, 415.3, 523.3, 698.5] }
 export type Item = { id: string, kind: 'paint' | 'horn' | 'car', name: string, ok: (s: Save) => boolean, show?: string, need?: [string, number?] }
 export const stamps = (s: Save) => Object.values(s.days).reduce((a, d) => a + d.filter(q => q > 0).length, 0)
@@ -13,6 +13,7 @@ export const GARAGE: Item[] = [
   { id: 'cream', kind: 'paint', name: '米麩黃', ok: tw(8), need: ['town', 8] },
   { id: 'plum', kind: 'paint', name: '梅子紫', ok: st(21), need: ['stamp', 21] },
   { id: 'amber', kind: 'paint', name: '救援橙', ok: s => !!s.stars.r2, need: ['map'] },
+  { id: 'cedar', kind: 'paint', name: '紅檜棕', ok: s => !!s.stars.t2, need: ['map'] },
   { id: 'night', kind: 'paint', name: '夜行黑', ok: st(45), need: ['stamp', 45] },
   { id: 'three', kind: 'horn', name: '三音汽笛', ok: () => true },
   { id: 'low', kind: 'horn', name: '低音汽笛', ok: st(6), need: ['stamp', 6] },

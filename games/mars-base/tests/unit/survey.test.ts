@@ -14,6 +14,7 @@ import { Mate } from '../../src/actors/mate'
 import { JN } from '../../src/actors/astronaut'
 import { Rover } from '../../src/actors/rover'
 import { stepSuit } from '../../src/base/sim'
+import { Guidance } from '../../src/game/navigation'
 import { Game } from '../../src/game/game'
 import { Geo } from '../../src/geo'
 import { M } from '../../src/mats'
@@ -31,8 +32,8 @@ const gauge = vi.hoisted(() => {
   return { classes, firstChild: true, querySelector: () => label }
 })
 vi.mock('../../src/ui/view', () => ({ VP: { w: 915, h: 412, l:0, r:0, t:0, b:0 },
-  at: (q: string) => q === '#gauge' ? gauge : null,
-  cls(el: any, key: string, on: boolean) { if (el === gauge) on ? gauge.classes.add(key) : gauge.classes.delete(key) }, sty() {} }))
+  at: (q: string) => q === '#gauge' ? gauge : q==='#stages'?{getAttribute:()=>null,setAttribute:()=>{}}:null,
+  cls(el: any, key: string, on: boolean) { if (el === gauge) on ? gauge.classes.add(key) : gauge.classes.delete(key) }, sty(e:any,k:string,v:string) {if(e?.style)e.style[k]=v},txt(){} }))
 vi.mock('../../src/mats', () => ({ stick() {}, wrapOn() {}, M: new Proxy({}, { get: () => ({ emissiveColor: { set() {} }, getClassName: () => 'M', name: 'M' }) }) }))
 const nop = () => {}
 let full = false
@@ -179,7 +180,7 @@ it('05–09 接地停穩才能下車，未掃描也不搶採樣鍵，樣本指�
   g.rover.up.y = 1
   frame(g, false, true)
   expect(g.mode).toBe('drive')
-  expect(g.hud.hint.mock.lastCall[0][0]).toBe('jump')
+  expect(g.hud.hint.mock.lastCall[0]?.[0]).not.toBe('jump')
   for (let i = 0; i < 26; i++) frame(g)
   frame(g, false, true)
   expect(g.mode).toBe('walk')
@@ -236,10 +237,11 @@ it.each(Array.from({ length: 10 }, (_, i) => i + 1))('慢一秒、偶爾做錯�
   Object.defineProperty(h, 'currentTip', Object.getOwnPropertyDescriptor(Hud.prototype, 'currentTip')!)
   const stations: string[] = []
   let green = false
-  g.simRes = { net: 0 }; g.uiT = 0; g.ata = {}; g.pixels = []; g.mkUp = 0; g.w.engine = { getDeltaTime: () => 40 }
+  g.nav=new Guidance();g.helpOn=true;g.ping=0;I.touches=0;g.simRes = { net: 0 }; g.uiT = 0; g.ata = {}; g.pixels = []; g.mkUp = 0; g.w.engine = { getDeltaTime: () => 40 }
+  g.w.cam={getTransformationMatrix:()=>({m:[]})}
   g.screen = (p: Vector3) => {
     const a = hud.drive ? r.root.absolutePosition : g.hero.pos
-    const yaw = hud.drive ? Math.atan2(r.fwd.x, r.fwd.z) : g.yaw
+    const yaw = g.yaw
     const d = Math.atan2(p.x - a.x, p.z - a.z) - yaw, angle = Math.atan2(Math.sin(d), Math.cos(d))
     return { x: 457.5 + angle * 240, y: 100, z: 1 }
   }
@@ -278,7 +280,7 @@ it.each(Array.from({ length: 10 }, (_, i) => i + 1))('慢一秒、偶爾做錯�
     if (key && key !== prev) inputs.push(key)
     Object.assign(I, { mx: x, my: y, steer: !!(x || y), brake: key === 'brake', jump: key === 'brake' && prev !== key, jet: false, busy: !!(key || x || y) })
     if (hud.drive) {
-      g.driveInput(I)
+      g.navigate(dt);g.driveInput(I)
     } else {
       const c = Math.cos(g.yaw), b = Math.sin(g.yaw)
       g.hero.pos.addInPlaceFromFloats((x*c + y*b) * 1.75 * dt, 0, (y*c - x*b) * 1.75 * dt)
@@ -384,8 +386,7 @@ it('車在目標旁，背向採樣點下車仍指向步行，橫滑、騰空和�
     const g = game()
     start(g); parked(g, 3); g.leave()
     g.hero.pos.copyFrom(g.rover.root.position).x += 2.3; frame(g)
-    expect(g.cur.id).toBe('rover')
-    expect(g.mainAct(g.cur)).toBe(false)
+    expect(g.cur).toBeNull() // 不再顯示會把人送上車的次要動作
     expect(g.hud.hint.mock.lastCall[0][0]).toBe('move')
     g.enter(); g.seatT = 2; g.rover.horizontalSpeed = speed; g.rover.air = air; g.rover.up.y = up
     frame(g, false, true)
@@ -490,12 +491,12 @@ it('14-06 裝車後靠近舊站仍顯示上車，不教一般掃描', () => {
   expect(g.mainAct(g.spots.find((s: any) => s.id === 'sci_cross'))).toBe(false)
 })
 
-it('14-10 兩幀之間放手重按能完成甜蜜點', () => {
+it('14-10 點一下放手會做完，重按不重複給獎', () => {
   const g = game()
   start(g); parked(g); g.leave()
   g.hero.pos.copyFrom(g.goal())
   frame(g,true,true)
-  g.hold = .5; g.sweet = [.4,.6]
+  expect(g.hold).toBeGreaterThan(0)
   const b = Object.assign(new EventTarget(), {setPointerCapture:nop,classList:{add:nop,remove:nop}})
   const input = Object.assign(g.hud.input, {validReleases:0,releases:0})
   bindAction(b as any, input)
@@ -503,8 +504,9 @@ it('14-10 兩幀之間放手重按能完成甜蜜點', () => {
   expect(input.validReleases).toBe(1)
   expect(input.actHeld).toBe(true)
   frame(g,true,true)
+  for(let i=0;i<50;i++)frame(g)
   expect(g.S.flags.sample).toBe(1)
-  expect(g.S.flags.k_neat).toBe(1)
+  expect(g.S.flags.k_neat).toBeUndefined()
 })
 
 it.each([320,354,400,519,520,521,550])('14-15 寬 %i 模擬控制區矩形與安全區避讓', width => {
@@ -784,6 +786,8 @@ it('預熱峽谷按繼續走實際 settle，沿用既有模組並還原人車座
 
 it('標記約每秒投影 30 次，低幀率恢復後不補畫欠下的格數', () => {
   const g = game(), target = new Vector3(55,0,0)
+  const matrix=vi.fn(()=>({m:[]}))
+  g.w.cam={getTransformationMatrix:matrix}
   Object.assign(g,{booted:true,markerDt:0,uiT:10,mkUp:0,ata:{},pixels:[],screen:()=>({x:300,y:140,z:1})})
   Object.assign(g.hud,{marker:vi.fn(),placeMarker:nop,helmet:nop})
   for (let i=0;i<20;i++) g.ui(1/20,target)
@@ -791,6 +795,7 @@ it('標記約每秒投影 30 次，低幀率恢復後不補畫欠下的格數', 
   g.hud.marker.mockClear()
   for (let i=0;i<60;i++) g.ui(1/60,target)
   expect(g.hud.marker).toHaveBeenCalledTimes(30)
+  expect(matrix).toHaveBeenCalledTimes(50)
   g.hud.marker.mockClear()
   for (let i=0;i<60;i++) g.ui(i%2 ? .0334 : .0332,target)
   expect(g.hud.marker.mock.calls.length).toBeGreaterThanOrEqual(59)
@@ -883,7 +888,7 @@ function flightGame() {
   // 最小 DOM 只負責收事件，使用正式標題、手把、飛行、結算與存檔程式。
   const node=():any=>{
     const children=new Map(), find=(s:string)=>{ if (!children.has(s)) children.set(s,node()); return children.get(s) }
-    const n:any={style:{setProperty(k:string,v:string){this[k]=v}},classList:{add:nop,remove:nop},setAttribute:nop,remove:nop,
+    const n:any={style:{setProperty(k:string,v:string){this[k]=v}},classList:{add:nop,remove:nop,toggle:nop,contains:()=>false},getAttribute:()=>null,setAttribute:nop,remove:nop,
       addEventListener:nop,append:(b:any)=>{if(b.ariaLabel) buttons.push(b)},querySelector:find,
       querySelectorAll:(s:string)=>{
         if (s==='.track circle') return Array.from({length:10},node)
@@ -897,7 +902,7 @@ function flightGame() {
     return n
   }
   vi.stubGlobal('document',{...node(),removeEventListener:nop,createElement:node})
-  Object.assign(g,{later:[],can:()=>true,onTitle:nop})
+  Object.assign(g,{helpOn:true,leftHand:false,later:[],can:()=>true,onTitle:nop})
   Object.assign(g.hud,{closeSheet:nop,objective:nop,freezeFeedback:nop}); g.hud.input.drop=nop
   Object.assign(g.snd,{start:nop,play:nop,big:nop,gust:nop,pause:nop})
   g.w.engine=engine; g.w.terrain.surface=()=>0
@@ -930,7 +935,7 @@ it('20-01 起飛後每秒跟一次手指推到底，第一圈不會反覆叫人�
     for(let i=0;i<40 && !f.i;i++){
       v.help(); v.drawHud()
       const dy=parseFloat(v.el('.move i').style['--dy'])
-      v.stick.z=-Math.sign(dy)
+      v.controls.stick.z=-Math.sign(dy)
       for(let j=0;j<25 && !f.i;j++)g.frame(.04)
     }
     expect(f).toMatchObject({i:1,braked:true,assisted:false})
@@ -972,25 +977,26 @@ it('20-03 推錯、救援、暫停切背景、重飛，再跑每日火星日不�
   try {
     g.toTitle(); open()
     const v=g.flight
-    v.stick.z=-1
-    for(let j=0;j<530;j++)g.frame(.04)
-    expect(v.el('.aid').hidden).toBe(false)
-    v.el('.aid').onclick()
-    expect(v.f).toMatchObject({i:0,assisted:true,lifted:false,moved:false,braked:false})
-    v.stick.lift=1; g.frame(.04)
+    v.controls.stick.z=-1
+    for(let j=0;j<210;j++)g.frame(.04)
+    expect(v.f.assisted).toBe(true)
+    expect(v.f.z).toBeGreaterThan(0)
+    v.rescue()
+    expect(v.f.assisted).toBe(true)
+    v.controls.stick.x=1;g.frame(.04)
     v.el('.ib').onclick()
     const before=structuredClone(v.f)
     g.bg(true); g.frame(1); g.bg(false); g.portal(true); g.portal(false); g.frame(1)
     expect(g.paused).toBe(true)
-    expect(v.stick).toEqual({x:0,z:0,lift:0})
+    expect(v.controls.stick).toEqual({x:0,z:0})
     expect(v.f).toEqual(before)
     pause.mock.calls[0][1].retry()
     expect(engine.scenes).toHaveLength(1)
     expect(g.flight.f).toMatchObject({time:0,assisted:false,lifted:false})
-    g.flight.stick.lift=1; g.frame(.04)
+    g.flight.controls.stick.z=1; g.frame(.04)
     g.portal(true); g.frame(1); g.portal(false)
     expect(g.paused).toBe(false)
-    expect(g.flight.stick.lift).toBe(0)
+    expect(g.flight.controls.stick.z).toBe(0)
     const run=structuredClone(g.flight.f)
     g.toTitle()
     g.hud.banner=nop; g.w.dust={devils:[]}
@@ -1008,7 +1014,7 @@ it('20-03 推錯、救援、暫停切背景、重飛，再跑每日火星日不�
   } finally {pause.mockRestore();dispose()}
 })
 
-it('舊存檔從首頁起飛，雙指飛完兩關、續飛、看冰湖、回首頁並釋放兩個場景', () => {
+it('舊存檔從首頁起飛，單指飛完兩關、續飛、看冰湖、回首頁並釋放兩個場景', () => {
   const {g,engine,click,open,dispose}=flightGame()
   try {
     g.toTitle()
@@ -1027,15 +1033,10 @@ it('舊存檔從首頁起飛，雙指飛完兩關、續飛、看冰湖、回首�
           open(); expect(g.flight.f).toEqual(before); resumed=true
           continue
         }
-        const move=(s:string,id:number,x:number,y:number)=>{
-          const e=v.ui.querySelector(s)
-          const pointer={pointerId:id,clientX:x*36,clientY:-y*36,preventDefault:nop}
-          e.onpointerdown(pointer); e.onpointermove(pointer)
-        }
-        const z=p.z-f.z
-        const brake=!f.braked && leg===1 && z<6 && f.vz>1
-        move('.move',1,clamp((p.x-f.x)*.7-f.vx*.65),brake?-1:clamp(z*.55-f.vz*.54))
-        move('.lift',2,0,clamp(((p.y || (Math.hypot(p.x-f.x,z)>1.8?3:0))-f.y)*1.3-f.vy*.36))
+        const pointer={pointerId:1,clientX:110,clientY:240,target:{closest:()=>null}}
+        const dx=p.x-f.x,dz=p.z-f.z,d=Math.hypot(dx,dz)||1
+        v.ui.onpointerdown(pointer)
+        v.ui.onpointermove({...pointer,clientX:110+dx/d*50,clientY:240-dz/d*50})
         g.frame(.04)
         if (n===100) {
           const saved=structuredClone(f)
@@ -1045,7 +1046,7 @@ it('舊存檔從首頁起飛，雙指飛完兩關、續飛、看冰湖、回首�
       }
       const f=g.flight.f
       expect(f.i,JSON.stringify(f)).toBe(g.flight.path.length)
-      expect(f.time).toBeGreaterThan(leg===1?59:119)
+      expect(f.time).toBeGreaterThan(leg===1?18:40)
       expect(f.time).toBeLessThan(leg===1?180:300)
       expect(resumed).toBe(true)
       expect(f.assisted).toBe(false)

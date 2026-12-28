@@ -54,9 +54,9 @@ void main(){
   if (tall < .12) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float k = position.z, r1 = hs(cell + k * 3.7 + 5.0), r2 = hs(cell + k * 9.1 + 2.0), ang = r1 * 6.283 + k * 2.4, t = position.y, H = (1.5 + 1.3 * r2) * mix(.55, 1.0, tall); vec2 D = vec2(cos(ang), sin(ang));
   float gust = textureLod(tNoise, xz * .006 - uTime * uWind * .05, 0.0).r, w = (.016 + d * .0011) * (t > .7 ? 1.7 : t > .5 ? 1.0 : .8) * (t > .99 ? .25 : 1.0);
-  vec3 p = vec3(xz.x, max(h, 0.0) - .05, xz.y) + vec3(D.x, 0.0, D.y) * (.25 + 1.15 * r2 + .30 * t * t) + vec3(0.0, H * t, 0.0); p.xz += uWind * (.10 + .55 * gust + .05 * sin(uTime * 2.4 + xz.x + k)) * t * t;
+  vec3 p = vec3(xz.x, max(h, 0.0) - .05, xz.y) + vec3(D.x, 0.0, D.y) * (.25 + 1.15 * r2 + .30 * t * t) + vec3(0.0, H * t, 0.0); p.xz += uWind * (.13 + .82 * gust + .09 * sin(uTime * 2.4 + xz.x + k)) * t * t;
   vec3 to = normalize(cameraPosition - p); p += normalize(cross(vec3(0.0, 1.0, 0.0), to)) * position.x * w;
-  float back = pow(max(dot(-to, uSunDir), 0.0), 4.0); vec3 g = mix(vec3(.060, .050, .016), mix(vec3(.22, .155, .055), vec3(.30, .23, .095), c), t); if (t > .7) g = mix(g, vec3(.34, .25, .16), .7);
+  float back = pow(max(dot(-to, uSunDir), 0.0), 4.0); vec3 g = mix(vec3(.028,.022,.006), mix(vec3(.117,.132,.032),vec3(.33,.205,.06),c), t); if (t > .7) g = mix(g, vec3(.48,.33,.17),.42+.38*r1);
   vec4 ax = auxAt(xz); vec3 L = uSunCol * ax.r * cloudShade(xz) * (.16 + back * .85 * t) + (uAmbSky + skyLit(vec3(0.0, 1.0, 0.0))) * mix(.35, .9, t); vC = g * L; vF = atmosOf(p - cameraPosition, cameraPosition); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`
 export const reedMat = () => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...G, tH: { value: null }, uC: { value: new THREE.Vector4(0, 0, 5.6, 46) }, uP: { value: new THREE.Vector4(0, 0, 46, 46) }, uAvoid: { value: new THREE.Vector3(-420, 420, 3) } }, vertexShader: RV, fragmentShader: 'varying vec3 vC; varying vec4 vF; void main(){ gl_FragColor = vec4(mix(vC, vF.rgb, vF.a), 1.0); }' })
 export class Reeds {

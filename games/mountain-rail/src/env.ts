@@ -8,7 +8,7 @@ export type Mood = {
   envI: number, clouds: number, cloudCol: number, exp: number, stars?: number, overcast: number
 }
 export const MOODS: Record<string, Mood> = {
-  morning: { zen: 0x2f69b8, hor: 0xb9d3e4, sun: 0xffe9c8, sunI: 3.6, el: 36, az: 250, fog: 0x9fbcd4, fogSun: 0xffe6bd, fogD: .0004, fogH: 60, haze: .00000005, envI: .95, clouds: .42, cloudCol: 0xffffff, exp: .82, overcast: 0 },
+  morning: { zen: 0x2f69b8, hor: 0xb9d3e4, sun: 0xffe1b1, sunI: 3.6, el: 29, az: 235, fog: 0x9fbcd4, fogSun: 0xffe6bd, fogD: .0007, fogH: 75, haze: .00000005, envI: 1.2, clouds: .42, cloudCol: 0xffffff, exp: .9, overcast: 0 },
   mist: { zen: 0x7f97a5, hor: 0xc3cdd0, sun: 0xfff0d6, sunI: 2.1, el: 40, az: 215, fog: 0xb6c1c2, fogSun: 0xf6ecd2, fogD: .0048, fogH: 130, haze: .0000004, envI: .95, clouds: .75, cloudCol: 0xe4e8ea, exp: .84, overcast: .55 },
   storm: { zen: 0x3b5468, hor: 0x86a0a6, sun: 0xc4d6de, sunI: 2.1, el: 38, az: 60, fog: 0x64808a, fogSun: 0x93a6a6, fogD: .0026, fogH: 160, haze: .0000005, envI: 2.3, clouds: 1, cloudCol: 0x8396a0, exp: 1.75, overcast: 1 },
   dawn: { zen: 0x3f74b4, hor: 0xffd7a2, sun: 0xffd09a, sunI: 4.6, el: 15, az: 78, fog: 0xa9aec4, fogSun: 0xffcf94, fogD: .00013, fogH: 200, haze: .000000028, envI: .95, clouds: .34, cloudCol: 0xffd9b8, exp: 1, overcast: 0 },
@@ -17,7 +17,7 @@ export const MOODS: Record<string, Mood> = {
   /* 每日的景色（season.ts） */
   /* 每日的雲海班次：從森林裡出發，影子裡也要看得清楚 */ seadawn: { zen: 0x3f74b4, hor: 0xffd7a2, sun: 0xffd09a, sunI: 4.2, el: 23, az: 78, fog: 0xa9aec4, fogSun: 0xffcf94, fogD: .00013, fogH: 200, haze: .000000028, envI: 1.9, clouds: .34, cloudCol: 0xffd9b8, exp: 1, overcast: 0 },
   sakura: { zen: 0x3f8fe0, hor: 0xe9e1ea, sun: 0xfff0dc, sunI: 4.1, el: 37, az: 246, fog: 0xd8cbd9, fogSun: 0xffeadf, fogD: .00042, fogH: 60, haze: .00000006, envI: 1.05, clouds: .3, cloudCol: 0xffffff, exp: .84, overcast: 0 },
-  maple: { zen: 0x3a72b4, hor: 0xf4d2a0, sun: 0xffd59a, sunI: 4, el: 27, az: 246, fog: 0xccb091, fogSun: 0xffd193, fogD: .0007, fogH: 70, haze: .00000006, envI: 1, clouds: .24, cloudCol: 0xfff0dc, exp: .84, overcast: 0 },
+  maple: { zen: 0x3a72b4, hor: 0xf4d2a0, sun: 0xffdda6, sunI: 4, el: 23, az: 228, fog: 0xbdb6af, fogSun: 0xffd193, fogD: .0007, fogH: 70, haze: .00000006, envI: 1.3, clouds: .24, cloudCol: 0xfff0dc, exp: .9, overcast: 0 },
   snow: { zen: 0x86a3bd, hor: 0xdde6ee, sun: 0xfff0dc, sunI: 2.3, el: 32, az: 240, fog: 0xc2cdd8, fogSun: 0xefeae2, fogD: .0019, fogH: 120, haze: .0000001, envI: 1.05, clouds: .7, cloudCol: 0xeff3f7, exp: .7, overcast: .35 },
   stars: { zen: 0x0a1534, hor: 0x2b4d7c, sun: 0xa9c4f4, sunI: .95, el: 40, az: 262, fog: 0x17294a, fogSun: 0x2a426a, fogD: .0005, fogH: 80, haze: .00000004, envI: 1.75, clouds: .02, cloudCol: 0x2a3c58, exp: 1.35, stars: 3, overcast: 0 },
   /* 雪山線：剛下過雪的早晨 */ snowsun: { zen: 0x3a78c8, hor: 0xf0dcc8, sun: 0xffe2b8, sunI: 4.3, el: 24, az: 232, fog: 0xc4d2e2, fogSun: 0xffe6c4, fogD: .0007, fogH: 130, haze: .00000006, envI: 1, clouds: .3, cloudCol: 0xfff2e4, exp: .7, overcast: 0 },
@@ -105,7 +105,7 @@ export class Env {
   private lit!: THREE.LineSegments; private lr!: Record<string, THREE.IUniform>
   lampRain(p: THREE.Vector3, d: THREE.Vector3, on: number) { this.lr.uP.value.copy(p); this.lr.uD.value.copy(d); this.lr.uI.value = on * .62; this.lit.visible = on > .2 && this.rainAmt > .05 }
   /** 天色變化的快慢；收尾鏡頭會調快 */ rate = .35
-  set(m: string | Mood, now = false, rate = .35) { this.rate = rate; this.target = { stars: 0, ...(typeof m === 'string' ? MOODS[m] : m) }; { /* 太陽走近的那一邊 */ const d = this.target.az - this.cur.az; this.target.az -= Math.round(d / 360) * 360 } for (const k of CK) this.C2[k].set(this.target[k]); if (now) { for (const k of CK) this.C[k].copy(this.C2[k]); this.cur = { ...this.target }; this.rainAmt = this.rainT; this.extraFog = this.extraFogT; this.refreshEnv() } }
+  set(m: string | Mood, now = false, rate = .35) { this.blending = !now; this.rate = rate; this.target = { stars: 0, ...(typeof m === 'string' ? MOODS[m] : m) }; { /* 太陽走近的那一邊 */ const d = this.target.az - this.cur.az; this.target.az -= Math.round(d / 360) * 360 } for (const k of CK) this.C2[k].set(this.target[k]); if (now) { for (const k of CK) this.C[k].copy(this.C2[k]); this.cur = { ...this.target }; this.rainAmt = this.rainT; this.extraFog = this.extraFogT; this.refreshEnv() } }
   target: Mood = MOODS.morning; /** 現在的顏色與要變成的顏色：用小數慢慢走，不繞回整數色碼 */ C = hues(); private C2 = hues();
   /** 天空反射用的著色器先交給驅動編譯，第一次算反射才不會停住 */
   *ready(): Generator<THREE.Material[]> {
@@ -115,17 +115,20 @@ export class Env {
     rt.dispose()
   }
   refreshEnv() { this.apply(); const o = this.rt; this.rt = this.pm.fromScene(this.envScene, 0, .1, 100); this.scene.environment = this.rt.texture; o?.dispose(); this.lastEnv = { ...this.cur } }
+  private lastEl = NaN; private lastAz = NaN
   private apply() {
-    const m = this.cur, el = m.el * Math.PI / 180, az = m.az * Math.PI / 180; G.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el))
+    const m = this.cur, el = m.el * Math.PI / 180, az = m.az * Math.PI / 180; if (this.lastEl !== el || this.lastAz !== az) { this.lastEl = el; this.lastAz = az; G.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)) }
     const C = this.C; this.u.uZen.value.copy(C.zen); this.u.uHor.value.copy(C.hor); this.u.uSC.value.copy(C.sun); this.u.uCC.value.copy(C.cloudCol); this.u.uCl.value = m.clouds; this.u.uOv.value = m.overcast; this.u.uSt.value = m.stars ?? 0; this.u.uFC.value.copy(C.fog)
     this.fog.color.copy(C.fog); G.uFogSun.value.copy(C.fogSun); G.uSunCol.value.copy(C.sun)
   }
-  private t = 0; private envT = 0
+  private t = 0; private envT = 0; private blending = true
   update(dt: number, cam: THREE.Vector3, focus: THREE.Vector3) {
     this.t += dt; G.uTime.value = this.t; G.uCam.value.copy(cam); G.uFocus.value.copy(focus)
     const c = this.cur, T = this.target, k = 1 - Math.exp(-dt * this.rate)
-    for (const key of CK) this.C[key].lerp(this.C2[key], k)
-    for (const key of NK) c[key] = lerp(c[key] ?? 0, T[key] ?? 0, k)
+    if (this.blending) {
+      for (const key of CK) this.C[key].lerp(this.C2[key], k)
+      for (const key of NK) c[key] = lerp(c[key] ?? 0, T[key] ?? 0, k)
+    }
     this.apply(); this.rainAmt = damp(this.rainAmt, this.rainT, .5, dt); this.extraFog = damp(this.extraFog, this.extraFogT, .5, dt); this.flash = Math.max(0, this.flash - dt * 3)
     const y = cam.y, CY = this.cy.value, band = this.seaOn ? ss(CY - 46, CY - 14, y) * (1 - ss(CY - 2, CY + 12, y)) : 0; this.inCloud = band
     this.fog.density = c.fogD; G.uFogH.value.set(band * .021 + this.extraFog, 0, c.fogH, c.haze)

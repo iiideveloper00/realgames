@@ -1,5 +1,7 @@
 // Node only. Run game methods and mission generators with no Engine, WebGL or device storage.
-import test from 'node:test'
+import unit from 'node:test'
+// novice.mjs 共用以下場景替身，單元測試仍由 node --test 執行。
+const test = process.argv[1]?.endsWith('novice.mjs') ? () => {} : unit
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { rolldown } from 'rolldown'
@@ -8,8 +10,10 @@ const read = p => readFileSync(p, 'utf8')
 writeFileSync('.tmp/u/rescue-entry.mjs', `
 export { install, background } from '../../src/main'
 export { Game } from '../../src/game/game'
+export { PAD, PADH } from '../../src/ships/island'
 export { Hud } from '../../src/ui/hud'
 export { Reticle } from '../../src/ui/reticle'
+export { seaMap } from '../../src/ui/map'
 export { Lesson } from '../../src/ui/lesson'
 export { WallHover } from '../../src/game/wall'
 export { MISSIONS } from '../../src/game/missions'
@@ -17,9 +21,17 @@ export { Input } from '../../src/ui/input'
 export { Winch } from '../../src/heli/winch'
 export { hospital } from '../../src/game/events'
 export { camp } from '../../src/game/valley'
-export { Matrix, Quaternion } from '@babylonjs/core/Maths/math.vector'
+export { Matrix, Quaternion, Vector4 } from '@babylonjs/core/Maths/math.vector'
+export { Fx } from '../../src/sea/fx'
 export { Env } from '../../src/sea/env'
 export { Land } from '../../src/sea/land'
+export { NullEngine } from '@babylonjs/core/Engines/nullEngine'
+export { Scene } from '@babylonjs/core/scene'
+export { Texture } from '@babylonjs/core/Materials/Textures/texture'
+export { PhysicsEngine } from '@babylonjs/core/Physics/v2/physicsEngine'
+export { HavokPlugin } from '@babylonjs/core/Physics/v2/Plugins/havokPlugin'
+export { Valley } from '../../src/ships/valley'
+export { Mats } from '../../src/core/mats'
 export { VALLEY } from '../../src/game/places'
 export { OPS } from '../../src/game/events'
 export { V, rng } from '../../src/core/math'
@@ -51,9 +63,15 @@ const bundle = await rolldown({
       if (/[/\\]heli[/\\]winch\.ts$/.test(id)) return code.replace(/this\.node = new TransformNode[\s\S]*?this\.setOut\(false, V\(\)\)/,
         'for(let i=0;i<N;i++){ this.P.push(V()); this.O.push(V()) }')
       if (/[/\\]ui[/\\]hud\.ts$/.test(id)) return code.replace('seaMap(this.map, this.g, this.near)', 'void 0').replace('whereText(this.g)', "''")
+      if (id.endsWith('missions.ts')) return code
+        .replace('yield* bits(cutterS(g.scene))','g.cutter()')
+        .replace('makeTrawler(g.scene)','g.cutter()')
+        .replace('makeCargo(g.scene)','g.cutter()')
+        .replace('makeReef(g.scene, g.ocean, at, 0.6, 2)','({dispose(){}})')
       // Replace mesh factories only. Leave the mission logic, vectors, controls and clocks intact.
-      if (/[/\\]game[/\\]valley\.ts$/.test(id)) return code.replace('makeBus(g.scene)', 'g.bus()')
+      if (/[/\\]game[/\\]valley\.ts$/.test(id)) return code.replace('makeBus(g.scene)', 'g.bus()').replace('makeHut(g.scene)', 'g.cutter()')
       if (/[/\\]game[/\\]events\.ts$/.test(id)) return code.replace('makeCapsized(g.scene)', 'g.boat()')
+        .replaceAll('makeTrawler(g.scene)','g.cutter()')
     }
   }]
 })
@@ -62,7 +80,7 @@ await bundle.close()
 globalThis.MessageChannel = class { port1 = {}; port2 = {} }
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ flight: { a: 0, b: 70 } }) })
 globalThis.location = { search: '?uncap=1', origin: 'https://game.example' }
-const { Env, Input, Winch, Matrix, hospital, camp, install, background, Game, Hud, Lesson, Reticle, WallHover, MISSIONS, OPS, Land, VALLEY, Quaternion, V, rng, Pace, daily, db, Tape } = await import('../.tmp/u/rescue.mjs')
+const { PAD,PADH,Env, Input, Winch, Matrix, hospital, camp, install, background, Game, Hud, Lesson, Reticle, WallHover, MISSIONS, OPS, Land, VALLEY, Quaternion, V, rng, Pace, daily, db, Tape } = await import('../.tmp/u/rescue.mjs')
 const noop = () => {}, data = new Map()
 Object.defineProperty(globalThis, 'localStorage', {value: {
   get length(){return data.size},key:i=>[...data.keys()][i],getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k)
@@ -97,6 +115,50 @@ test('五個正式入口分別第一次讀取；排隊中的正式存檔、跳�
       }
       assert.deepEqual(calls,[['m3',0],['m8',0],['m9',0],['m10',0],['m11',1]])
       W.__game.place(api.V(10,30,70),.2);assert.equal(g.fl.pos.z,70)
+      g.buildSling=()=>({draw:noop,light:noop,dispose:noop})
+      const jumps=new Set()
+      for(const file of ['tools/phone_add_prev.json','tools/newlevel3_steps.json']){
+        for(const [kind,js] of JSON.parse(read(file)).do)if(kind==='js'){
+          const match=js.match(/jumpSling\((14|15),'(start|slot|finale)'\)/)
+          if(match)jumps.add(match[1]+' '+match[2])
+        }
+      }
+      assert.equal(jumps.size,6)
+      for(const jump of jumps){
+        const [no,phase]=jump.split(' ')
+        await W.__game.jumpSling(+no,phase)
+        assert.equal(g.mission.id,'m'+no)
+        if(phase==='finale'){
+          for(let i=0;i<210;i++)g.sim(.05)
+          assert.equal(g.mode,'result')
+        }else if(phase==='slot'){
+          for(let i=0;i<16;i++)g.sim(.05)
+          g.input.keys.add('arrowleft')
+          for(let i=0;i<120&&Math.abs(g.fl.pos.x-g.sling.target.x)>=1;i++)g.sim(.05)
+          g.input.keys.delete('arrowleft')
+          for(let i=0;i<300&&!g.sling.ready;i++)g.sim(.05)
+          assert.ok(g.sling.ready && !g.aid)
+        }else{g.pause(true);assert.ok(d.save.cargo[g.mission.id])}
+      }
+      mockWind(g)
+      const wind=new Set()
+      for(const file of ['tools/phone_add.json','tools/newlevel4_steps.json']){
+        for(const [kind,js] of JSON.parse(read(file)).do)if(kind==='js'){
+          const m=js.match(/jumpWash\((16|17),'(start|work|pickup|finale)'\)/)
+          if(m)wind.add(m[1]+' '+m[2])
+        }
+      }
+      assert.equal(wind.size,7)
+      for(const entry of wind){
+        const [level,phase]=entry.split(' ')
+        await W.__game.jumpWash(+level,phase)
+        assert.equal(g.mission.id,'m'+level)
+        g.sim(.05)
+        if(phase==='finale'){
+          for(let i=0;i<230;i++)g.sim(.05)
+          assert.equal(g.mode,'result')
+        }
+      }
     }
     d.wipe();W.__store();assert.equal(W.__save.money,0)
     for(const [k,v] of [...original,...after])assert.equal(data.get(k),v)
@@ -273,8 +335,8 @@ test('自由巡邏翻船事件，投筏落空與自動命中均不寫學會',()=
     g.onRaft({pos:g.goalNow.clone()},mine);assert.ok(success());assert.equal(les.knows('act'),mine)
   }
 })
-test('模擬安全區內的十五顆圖釘及返回鍵，縮放後不互壓',()=>{
-  for(const [width,height,count=15] of [[870,350],[580,300],[480,260],[360,230],[330,230,14]]) {
+test('模擬安全區內的最多十九顆圖釘及返回鍵，縮放後不互壓',()=>{
+  for(const [width,height,count=15] of [[870,350,19],[480,288,19],[580,300],[480,260],[360,230],[330,230,14]]) {
     let compact=false
     const pins=Array.from({length:count},(_,i)=>({dataset:{u:(i%4+1)/6,v:(i%5+1)/7},style:{},offsetWidth:i===1?72:56}))
     const menu={querySelectorAll:()=>pins,querySelector:()=>({getBoundingClientRect:()=>({width,height})}),classList:{add:()=>compact=true,remove:noop}}
@@ -336,6 +398,14 @@ test('M12 舊檔完成 M11 後解鎖，保留原來的每日優先順序',()=>{
   db.save.done.m12={stars:2,best:244};delete db.save.daily[today]
   assert.equal(daily.nextFlight(MISSIONS).id,'m13')
   db.save.done.m13={stars:2,best:18}
+  assert.equal(daily.nextFlight(MISSIONS).id,'m14')
+  db.save.done.m14={stars:3,best:67}
+  assert.equal(daily.nextFlight(MISSIONS).id,'m15')
+  db.save.done.m15={stars:2,best:200}
+  assert.equal(daily.nextFlight(MISSIONS).id,'m16')
+  db.save.done.m16={stars:3,best:100}
+  assert.equal(daily.nextFlight(MISSIONS).id,'m17')
+  db.save.done.m17={stars:3,best:155}
   assert.equal(daily.nextFlight(MISSIONS).kind,'daily')
 })
 test('M12 兩次實際 retry / load_ 保留檢查點，完整結算重載後只領一次',async()=>{
@@ -615,7 +685,7 @@ function element(id){
   return {id,setAttribute:noop,style:{setProperty(k,v){this[k]=v}},dataset:{},insertAdjacentHTML:noop,insertBefore:noop,
     addEventListener:(n,f)=>handlers[n]=f,emit:(type,extra={})=>handlers[type]({pointerId:1,stopPropagation:noop,type,...extra}),
     setPointerCapture:noop,cloneNode:()=>element(),querySelector:()=>element(),getContext:()=>({canvas:{setAttribute:noop}}),
-    classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle:(k,on)=>on?classes.add(k):classes.delete(k)}}
+    classList:{add:(...ks)=>ks.forEach(k=>classes.add(k)),remove:(...ks)=>ks.forEach(k=>classes.delete(k)),contains:k=>classes.has(k),toggle:(k,on)=>on?classes.add(k):classes.delete(k)}}
 }
 // Read only the shown hand, button and CSS direction. Delay release as well as presses.
 function slowPlayer(g,screen,seed) {
@@ -1053,9 +1123,9 @@ test('M13 示範只教燈號，退出還原暗鍵，亮燈與信號彈首格即�
   setup();delete db.save.signals
   const {g}=flightScene(),q=realButtons(g,true)
   await g.play(MISSIONS[12]);g.pause(true);g.hud.replay(g,noop)
-  assert.equal(g.hud.les.k,null);assert.ok(q['b-act'].classList.contains('off'))
+  assert.ok(g.hud.root.classList.contains('lampDemo'));assert.equal(g.hud.les.k,null);assert.ok(q['b-act'].classList.contains('off'))
   g.hud.acts.n();assert.ok(q.mark.classList.contains('signal'));assert.equal(g.hud.les.k,'act')
-  g.hud.acts.n();assert.ok(!q.mark.classList.contains('signal'));assert.ok(q['b-act'].classList.contains('off'))
+  g.hud.acts.n();assert.ok(!g.hud.root.classList.contains('lampDemo'));assert.ok(!q.mark.classList.contains('signal'));assert.ok(q['b-act'].classList.contains('off'))
   assert.ok(!db.save.tips.op_lamp);assert.equal(g.aboard,0);g.pause(false);nextLight(g)
   const v=g.victims[0];assert.equal(v.lamp.p.x,v.pos.x);assert.equal(v.lamp.p.y,v.pos.y+1.75)
   g.act(true);assert.deepEqual(g.flares[0].h.p,g.flares[0].p)
@@ -1088,8 +1158,9 @@ test('矮框燈號保留投影高度，吊掛儀旁標記避開探照燈且有�
     hud.update(.01,g,20)
     if(width===480){
       assert.match(q.mark.style.transform,/120px,60px/)
-      y=110;g.time+=.01;hud.update(.01,g,20);assert.match(q.mark.style.transform,/120px,110px/)
-      x=196;y=150;g.time+=.01;hud.update(.01,g,20)
+      y=110;g.time+=.01;hud.update(.01,g,20);assert.ok(Math.hypot(hud.markerX-90,hud.markerY-120)>80)
+      x=196;y=158;g.time+=.01;hud.update(.01,g,20)
+      assert.ok(hud.markerY<90);assert.ok(q.mark.classList.contains('downArrow'))
     }else assert.match(q.mark.style.transform,/204px,96px/)
     assert.ok(q.mark.classList.contains('off'));assert.ok(q.marka.style.transform)
   }
@@ -1198,4 +1269,589 @@ test('M13 逾時可放行，無人按燈不記成學會',async()=>{
   assert.equal(g.aboard,1);assert.ok(!db.save.tips.op_lamp)
   for(let i=0;i<3;i++){nextLight(g);g.act(true)}
   assert.ok(db.save.tips.op_lamp);assert.equal(db.save.done.m13.stars,2)
+})
+
+// Simulate the title and result buttons, Game.fly, live input, HUD and mission generator.
+// Replace only the meshes, audio device and WebGL, as in flightScene above.
+export {db,MISSIONS,daily,V,PAD,PADH,setup,mockWind,cargoFlight,noop,Quaternion}
+function cargoFlight(single=false) {
+  const {g,input}=flightScene()
+  input.single=single
+  const q=realButtons(g,true), h=g.hud
+  const effects={lights:0,disposed:0}
+  g.buildSling=()=>({draw:noop,light:()=>effects.lights++,dispose:()=>effects.disposed++})
+  h.full=noop;h.sky=noop;h.fade=on=>{h.root.inert=on}
+  h.result=Hud.prototype.result
+  h.menu.querySelectorAll=()=>[]
+  g.scene.whenReadyAsync=async()=>{}
+  let loading
+  g.fly=m=>{loading=Game.prototype.fly.call(g,m)}
+  g.toTitle=()=>{loading=Game.prototype.toTitle.call(g)}
+  const tap=async a=>{
+    assert.ok(h.menu.innerHTML.includes('data-a="'+a+'"'))
+    h.acts[a]();await loading
+  }
+  return {g,h,input,q,effects,tap}
+}
+test('斷橋：v3 舊檔 → 首頁起飛 → 送電 → 架三節 → 校車過橋 → 回首頁',async t=>{
+  setup()
+  const old={v:3,money:878,done:Object.fromEntries(MISSIONS.slice(0,13).map(m=>[m.id,{stars:2,best:78}])),tips:{flown:1}}
+  Object.assign(db.save,db.upgrade(old));delete db.save.cargo;delete db.save.cargoLast;delete db.save.signals
+  assert.equal(db.save.money,878);assert.equal(db.save.done.m13.stars,2)
+  const {g,h,input,q,effects,tap}=cargoFlight()
+  g.title();assert.match(h.menu.innerHTML,/freightNext.*14/);await tap('go')
+  for(const id of ['m14','m15']){
+    assert.equal(g.mission.id,id);assert.equal(g.mode,'play');assert.equal(h.les.k,'rdir')
+    assert.equal(g.act(true),false)
+    let hits=0,paused=false,bus=false
+    for(let i=0;i<60*330 && g.mode==='play';i++){
+      input.keys.clear()
+      const s=g.sling
+      if(g.op==='rdir'){
+        const a=s.bearing
+        if(Math.abs(Math.cos(a))>.34)input.keys.add(Math.cos(a)>0?'arrowup':'arrowdown')
+        if(Math.abs(Math.sin(a))>.34)input.keys.add(Math.sin(a)>0?'arrowright':'arrowleft')
+      }
+      if(i===180){
+        g.pause(true);assert.equal(db.save.cargo[id].z,g.fl.pos.z)
+        g.pause(false)
+      }
+      if(s.ready && Math.abs(s.offset)<.6 && Math.abs(s.angle)<.10){
+        assert.ok(q['b-act'].classList.contains('tch'))
+        q['b-act'].emit('pointerdown');hits++
+        assert.equal(db.save.cargo[id].n,hits);assert.equal(g.act(true),false)
+        if(id==='m15' && hits===1 && !paused){
+          const copy=db.upgrade(JSON.parse(data.get('heli-rescue-test')))
+          assert.equal(copy.cargo.m15.n,1); assert.equal(copy.cargo.m15.back,true)
+          Object.assign(db.save,copy);g.title();await tap('go')
+          assert.ok(g.sling.returning);assert.equal(g.aboard,1);paused=true
+        }
+      }
+      g.sim(1/30)
+      if(s.bridge && s.finale>7.3 && s.finale<7.5){assert.ok(s.busX>=42&&g.waves.sz<s.base.z);bus=true}
+    }
+    assert.equal(g.mode,'result',JSON.stringify([g.fl.pos,g.sling.target,g.op,g.sling.offset,hits]))
+    assert.equal(hits,id==='m14'?1:3);assert.equal(db.save.tips.op_sling,1)
+    assert.equal(db.save.cargo[id],undefined);assert.equal(db.save.done[id].stars,3)
+    t.diagnostic(id+' '+g.elapsed.toFixed(1)+'s '+hits+' deliveries')
+    if(id==='m14'){assert.equal(effects.lights,10);await tap('n')}else assert.ok(bus)
+  }
+  await tap('t');assert.equal(g.mode,'title');assert.equal(g.sling,null);assert.equal(effects.disposed,3)
+  assert.equal(db.save.stat.flights,2);assert.ok(db.save.money>878);assert.equal(db.save.saved,0)
+})
+test('斷橋：閒置只牽引、按錯不解鎖、援助放下只有一星；晴天每日保留原題',async()=>{
+  setup();delete db.save.cargo;delete db.save.cargoLast
+  const {g}=cargoFlight();await g.play(MISSIONS[13])
+  for(let i=0;i<2600;i++)g.sim(.05)
+  assert.equal(g.aboard,0);assert.equal(g.mode,'play');assert.ok(g.aid)
+  for(let i=0;i<200&&!g.sling.ready;i++)g.sim(.05)
+  assert.ok(g.act(true));for(let i=0;i<195;i++)g.sim(.05)
+  assert.equal(db.save.tips.op_sling,undefined);assert.equal(db.save.done.m14.stars,1)
+  db.save.done.m8={stars:1,best:32}
+  let k='2027-01-01';while(daily.planFor(k).weather!=='ridge')k=daily.addDays(k,1)
+  assert.equal(daily.dailyMission(daily.planFor(k)).power,true)
+  db.save.resume={key:k,n:1,s:{},valley:true};assert.equal(daily.planFor(k).power,false)
+  db.save.resume=null;db.save.daily[k]={s:1,g:1,n:1,t:50,valley:true};assert.equal(daily.planFor(k).power,false)
+})
+
+test('單頁回歸：舊檔前三次代按不能在第四人洗成三星',async()=>{
+  setup()
+  Object.assign(db.save,db.upgrade({v:3,signals:{n:3,t:198},tips:{}}))
+  const {g,screen}=flightScene();await g.play(MISSIONS[12])
+  nextLight(g);g.act(true)
+  assert.equal(screen.result.stars,2);assert.ok(screen.result.assisted)
+  assert.equal(db.save.tips.op_lamp,1)
+})
+test('單頁回歸：選離開後淡出不再吞掉續飛或自動發獎',async()=>{
+  setup();db.save.signals={n:3,t:15,assisted:false,lastAuto:false}
+  const {g}=flightScene();realButtons(g,true);await g.play(MISSIONS[12])
+  for(let i=0;i<1298;i++)g.sim(.05)
+  g.pause(true);const before=db.save.money
+  g.toTitle=()=>{}
+  g.hud.acts.t();assert.equal(g.mode,'pause');g.hud.acts.yes()
+  for(let i=0;i<6;i++)if(g.mode==='play')g.sim(.05)
+  assert.equal(db.save.signals?.n,3);assert.equal(db.save.money,before);assert.equal(g.act(true),false)
+})
+test('單頁回歸：代按後新目標連續點偏或按早，均可再次求援，不算學會',async()=>{
+  for(const early of [false,true]){
+    setup();delete db.save.signals
+    const {g}=flightScene();globalThis.innerWidth=450;globalThis.innerHeight=200;realButtons(g,true)
+    await g.play(MISSIONS[12])
+    for(let i=0;i<1600&&!g.aboard;i++)g.sim(.05)
+    assert.equal(g.aboard,1)
+    if(early)lampTouch(g,0)
+    else{nextLight(g);for(let j=0;j<3;j++)lampTouch(g,50)}
+    for(let i=0;i<1100;i++)g.sim(.05)
+    assert.equal(g.aboard,2);assert.equal(db.save.tips.op_lamp,undefined)
+  }
+})
+test('單頁回歸：第二根轉頭手指和上方安全區，不被重握成搖桿',()=>{
+  setup();const {g,input}=flightScene();globalThis.innerWidth=480;globalThis.innerHeight=200
+  input.host={querySelector:()=>true,appendChild:noop};input.regrip=Input.prototype.regrip
+  input.pads=[{firstChild:element(),style:{},classList:element().classList,remove:noop}]
+  input.lookId=1;input.topInset=20
+  input.ptr.set(7,{x0:160,y0:90,x:310,y:90,side:''})
+  input.down({pointerId:7,clientX:160,clientY:90});input.park()
+  assert.equal(input.read().right,0);assert.equal(input.at('R'),null)
+})
+
+test('單頁回歸：夜搜標記避開探照燈，放索前後各測一種矮框',()=>{
+  for(const width of [450,480]){
+    setup()
+    const {g}=flightScene();globalThis.innerWidth=width;globalThis.innerHeight=200
+    const q=realButtons(g,true),h=g.hud
+    g.mode='play';g.place(V(350,24,-320),0);g.goal('定位',()=>V(0,0,0))
+    q['b-light'].classList.remove('off');q['b-ir'].classList.remove('off')
+    if(width===480){g.winch.out=true;h.ret.box={left:190,right:290,top:60,bottom:160}}
+    h.update(.01,g,20)
+    assert.ok(Math.hypot(h.markerX-(width===480?156:228),h.markerY-38)>=56)
+    assert.ok(q.mark.classList.contains('off'))
+  }
+})
+test('單頁回歸：失敗重試保留燈號，明確重來才清本次援助，不動最佳星等',async()=>{
+  setup();db.save.done.m13={best:55,stars:3};db.save.signals={n:2,t:48,assisted:true}
+  const {g}=flightScene();realButtons(g,true)
+  await g.play(MISSIONS[12])
+  let load
+  g.play=(...args)=>load=Game.prototype.play.apply(g,args)
+  g.retry(true);await load
+  assert.equal(g.aboard,2);assert.ok(db.save.signals.assisted)
+  g.pause(true);g.hud.acts.s();assert.equal(g.aboard,2);g.hud.acts.yes();await load
+  assert.equal(g.aboard,0);assert.equal(db.save.signals,undefined);assert.equal(db.save.done.m13.stars,3)
+})
+test('斷橋：最終交貨即鎖定時間，校車過橋時關頁重開不扣星也不重複發獎',async()=>{
+  setup();delete db.save.cargo;delete db.save.cargoLast
+  const {g}=cargoFlight()
+  await g.play(MISSIONS[14]);g.sling.preview(false)
+  const s=g.sling
+  s.precise=2;s.corrected=true;s.angle=0;s.omega=0;s.approach=true
+  g.fl.pos.x=s.target.x;g.tBase=214.8
+  g.sim(.01);assert.ok(g.act(true))
+  const t=g.elapsed,money=db.save.money,flights=db.save.stat.flights
+  for(let i=0;i<115;i++)g.sim(.05)
+  assert.ok(s.finale>4);g.pause(true)
+  const copy=db.upgrade(JSON.parse(data.get('heli-rescue-test')))
+  assert.equal(copy.cargo.m15.t,t);assert.equal(copy.money,money)
+  Object.assign(db.save,copy);await g.play(MISSIONS[14])
+  for(let i=0;i<225;i++)g.sim(.05)
+  assert.equal(g.mode,'result');assert.equal(db.save.done.m15.best,t)
+  assert.equal(db.save.done.m15.stars,3);assert.equal(db.save.stat.flights,flights+1)
+})
+
+test('斷橋：遠景、橋下和結算的浪脊橫跨河道，緩起伏，陡面後水位整片抬高',async()=>{
+  setup();delete db.save.cargo
+  const {g}=cargoFlight()
+  await g.play(MISSIONS[14])
+  const s=g.sling,b=s.base,w=g.waves
+  s.preview(true)
+  for(const at of [4.2,8.8,10]){
+    for(let i=0;i<210 && s.finale<at && g.mode==='play';i++)g.sim(.05)
+    assert.ok(Math.abs(s.finale-at)<.06)
+    const crest=[],turns=[]
+    for(let dx=-36;dx<=36;dx++){
+      const x=b.x+dx,z=w.front(x),h=w.lift(x,z)-w.level
+      assert.ok(h>.85*w.sh && h<1.15*w.sh)
+      assert.ok(w.lift(x,z+9)-w.level<.08*h)
+      assert.ok(w.lift(x,z-3*w.sw)-w.level>.5*h)
+      crest.push(h)
+      const [a,c,d]=crest.slice(-3)
+      if((c-a)*(d-c)<0)turns.push(dx-1)
+    }
+    assert.ok(Math.max(...crest)-Math.min(...crest)<=.3*w.sh)
+    assert.ok(turns.length>=2 && turns.every((x,i)=>!i || x-turns[i-1]>=2.5*w.sh))
+    assert.equal(w.lift(b.x+55,w.front(b.x+55)),w.level)
+  }
+  g.clear()
+})
+
+test('斷橋：水霧貼著浪前，快慢兩趟都在車尾離橋後才撞八根橋墩',async()=>{
+  for(const elapsed of [0,215]){
+    setup();delete db.save.cargo
+    const {g}=cargoFlight()
+    await g.play(MISSIONS[14]);g.tBase=elapsed
+    const s=g.sling,b=s.base,w=g.waves,hits=new Set(),spray=new Set()
+    s.preview(true)
+    g.fx.splash=(p,count,power,up,dx,dz)=>{
+      assert.ok(dz>20)
+      if(count===4){
+        assert.ok(p.z>w.front(p.x) && Math.abs(p.y-w.lift(p.x,p.z))<.5 && up*power<4)
+        spray.add(s.finale<7.8?'approach':'arrival')
+        return
+      }
+      assert.ok(s.busX-5.7>36 && s.finale>8 && s.finale<9.5)
+      assert.ok([12,36].includes(Math.abs(p.x-b.x)) && Math.abs(Math.abs(p.z-b.z)-2.8)<1e-5)
+      assert.ok(Math.abs(w.front(p.x)-p.z)<4 && p.y>w.level+4)
+      hits.add(p.x+','+p.z)
+    }
+    for(let i=0;i<180 && s.finale<8.8;i++)g.sim(.05)
+    assert.ok(Math.abs(w.sz-b.z)<1)
+    assert.ok(w.lift(b.x,w.front(b.x))>w.level+9)
+    for(let i=0;i<18;i++)g.sim(.05)
+    assert.equal(hits.size,8);assert.equal(spray.size,2)
+    g.clear();assert.equal(w.channel,null)
+  }
+})
+
+test('送電：山壁旁鏡頭留在地表上，亮燈截圖同時看得到屋頂與平台',async()=>{
+  setup();delete db.save.cargo
+  const {g}=cargoFlight()
+  await g.play(MISSIONS[13])
+  const s=g.sling,P=V(),T=V(),v=g.valley
+  for(let z=-4;z<50;z+=2)for(let x=-39;x<22;x+=2){
+    g.fl.pos.set(s.base.x+x,30.7,s.depot.z+z);s.camera(P,T)
+    assert.ok(P.y>v.land.h(P.x,P.z)+2)
+  }
+  s.finale=4.2;s.camera(P,T)
+  const f=T.subtract(P).normalize(),r=V(0,1,0).cross(f).normalize(),up=f.cross(r)
+  for(const p of [s.base,v.toWorld(v.school.p)]){
+    const d=p.subtract(P),h=d.dot(f)*Math.tan(.95/2)
+    assert.ok(Math.abs(d.dot(up))<h*.9 && Math.abs(d.dot(r))<h*16/9*.9)
+  }
+})
+
+test('吊貨已在槽內但還沒修正，按錯後仍能跟手指消擺並親自放下',async()=>{
+  setup();delete db.save.cargo
+  const {g,h,q,input}=cargoFlight()
+  await g.play(MISSIONS[13])
+  const s=g.sling
+  s.approach=true;s.angle=.04;s.omega=.03
+  g.fl.pos.x=s.target.x;g.fl.pos.z=s.target.z
+  g.sim(.05);q['b-act'].emit('pointerdown')
+  assert.equal(h.les.k,'rdir')
+  assert.equal(db.save.tips.op_sling,undefined)
+  input.keys.add('arrowleft');g.sim(.05)
+  assert.equal(s.ready,false)
+  input.keys.clear()
+  for(let i=0;i<100&&!s.ready;i++){
+    input.keys.clear();input.keys.add(Math.sin(s.bearing)>0?'arrowright':'arrowleft');g.sim(.05)
+  }
+  assert.equal(h.les.k,'act');assert.equal(g.aid,false)
+  q['b-act'].emit('pointerdown');assert.equal(db.save.tips.op_sling,1)
+})
+
+test('送電對位、暫停切背景、回首頁續飛，不再平白多甩一次貨',async()=>{
+  setup();delete db.save.cargo;db.save.done.m13={stars:2,best:50}
+  const {g,input,tap}=cargoFlight()
+  await g.play(MISSIONS[13]);g.sling.preview(false)
+  input.keys.add('arrowleft')
+  for(let i=0;i<120&&g.fl.pos.x-g.sling.target.x>1;i++)g.sim(.05)
+  input.keys.clear()
+  for(let i=0;i<300&&!g.sling.ready;i++)g.sim(.05)
+  assert.ok(g.sling.ready)
+  const omega=g.sling.omega
+  g.pause(true);g.halt(true);g.halt(false);assert.equal(g.mode,'pause')
+  await tap('t');await tap('yes');await tap('go')
+  assert.ok(Math.abs(g.sling.omega-omega)<.01)
+  assert.ok(g.sling.ready);assert.equal(g.act(true),true)
+})
+
+test('全破後交錯重飛兩關，重來、結算都能接回另一關未完成的橋段',async()=>{
+  setup();delete db.save.cargo;delete db.save.signals
+  for(const m of MISSIONS)db.save.done[m.id]={stars:3,best:50}
+  const {g,h,tap}=cargoFlight()
+  await g.play(MISSIONS[14]);g.sling.preview(false);g.pause(true);await tap('t');await tap('yes')
+  await g.play(MISSIONS[13]);g.pause(true);g.halt(true);g.halt(false)
+  let load
+  g.play=(...args)=>load=Game.prototype.play.apply(g,args)
+  h.acts.s();h.acts.yes();await load
+  assert.equal(g.next().id,'m15')
+  g.sling.preview(true);g.pause(true);g.pause(false)
+  for(let i=0;i<165;i++)g.sim(.05)
+  assert.equal(g.mode,'result');assert.equal(db.save.done.m14.stars,3)
+  await tap('t');await tap('go')
+  assert.equal(g.mission.id,'m15');assert.equal(g.aboard,2)
+})
+test('新關各進出五次還原樹木與資源，電站每日的操作面可落索',async t=>{
+  setup();delete db.save.cargo
+  const {NullEngine,Scene,Texture,Mats,Valley,HavokPlugin,PhysicsEngine}=await import('../.tmp/u/rescue.mjs')
+  const hk=await (await import('@babylonjs/havok')).default({wasmBinary:readFileSync('node_modules/@babylonjs/havok/lib/esm/HavokPhysics.wasm')})
+  const {g}=flightScene()
+  document.removeEventListener??=noop
+  if(globalThis.window)window.removeEventListener??=noop
+  const engine=new NullEngine(),scene=new Scene(engine)
+  const pe=new PhysicsEngine(V(0,-9.81,0),new HavokPlugin(true,hk))
+  t.after(()=>{scene.dispose();pe.dispose();engine.dispose()})
+  scene.getPhysicsEngine=()=>pe;scene.human=g.scene.human;g.scene=scene
+  // 不畫圖、不解碼貼圖。保留 Babylon 節點、實際網格、材質快取及 Havok 碰撞。
+  const mats=new Mats(scene,1), textures=new Map()
+  mats.canvas=()=>new Texture(null,scene)
+  mats.t=name=>{if(!textures.has(name))textures.set(name,mats.canvas());return textures.get(name)}
+  const v=g.valley=new Valley(scene),bin=readFileSync('public/land/valley.bin')
+  for(const _ of v.build(bin.buffer.slice(bin.byteOffset,bin.byteOffset+bin.byteLength),mats.t('foam'))){}
+  // 不在鏡頭內的瀑布也共用最新的時間，換天候才重綁環境貼圖。
+  const land=v.land,cam=V(),env={...g.env,cube:mats.t('night')},sea={nl:0}
+  const bindings=[land.mat,land.tree,...land.falls.map(f=>f.s)]
+  land.update(cam,env,sea,1,2)
+  sea.nl=2;land.update(cam,env,sea,3,4)
+  for(const mat of bindings)assert.deepEqual(mat._vectors4.uWet.asArray(),[4,env.w.rain,3,2])
+  env.cube=mats.t('dusk');land.update(cam,env,sea,5,6)
+  for(const mat of bindings)assert.equal(mat._textures.uEnv,env.cube)
+  v.land.update=noop
+  const trees=()=>v.land.trees.getVerticesData('position'), original=trees().slice()
+  const counts=()=>[scene.meshes.length,scene.transformNodes.length,scene.materials.length,scene.textures.length,pe.getBodies().length,g.npcs.length,g.extra.length]
+  for(const id of [13,14]){
+    let baseline
+    for(let i=0;i<=5;i++){
+      await g.play(MISSIONS[id])
+      const p=trees()
+      let moved=0
+      for(let j=0;j<p.length;j+=24){
+        if(p[j]===original[j])continue
+        moved++
+        for(let k=j;k<j+24;k+=12){
+          const h=p[k+7]-p[k+1]
+          assert.ok(h*.625>Math.hypot(p[k]-p[k+3],p[k+2]-p[k+5]))
+          assert.equal(p[k],p[k+6]);assert.equal(p[k+2],p[k+8])
+        }
+      }
+      assert.ok(moved>0)
+      const view=g.sling.view
+      assert.ok(scene.getMeshByName('banks').isWorldMatrixFrozen)
+      assert.ok(!view.cable.isWorldMatrixFrozen && !v.lake.isWorldMatrixFrozen)
+      if(id===14 && !i){
+        const m=view.pieces[1], parked=m.computeWorldMatrix(true).updateFlag
+        g.sim(.05);scene.incrementRenderId()
+        assert.equal(m.computeWorldMatrix().updateFlag,parked)
+        g.sling.preview(false);g.sim(.05)
+        assert.equal(m.position.x,g.sling.base.x)
+        assert.equal(view.slot.position.x,g.sling.target.x)
+      }
+      g.sling.preview(true)
+      for(let j=0;j<179;j++)g.sim(.05)
+      assert.ok(!view.slot.isEnabled() && !view.cable.isEnabled())
+      if(id===13)assert.ok(view.windows.isEnabled() && view.windows.isWorldMatrixFrozen)
+      else assert.equal(view.bus.root.position.x,g.sling.base.x+g.sling.busX)
+      if(id===14){
+        // 浪後的木頭要翻轉，且不能在旋轉時改變長寬、或被留在浪前。
+        const before=v.lm.slice()
+        g.sim(.05)
+        for(let o=0;o<13*16;o+=16){
+          const x=v.lm[o+12]+VALLEY.x,z=v.lm[o+14]+VALLEY.z
+          assert.ok(z<g.waves.front(x) && v.lm[o+13]>g.waves.level+4)
+          assert.notEqual(v.lm[o+1],before[o+1])
+          const size=j=>Math.hypot(...v.lm.subarray(o+j,o+j+3))
+          assert.ok(Math.abs(size(0)-size(8))<1e-6 && Math.abs(size(4)-size(8))<1e-6)
+        }
+      }
+      g.clear();assert.deepEqual(trees(),original)
+      baseline??=counts();assert.deepEqual(counts(),baseline)
+    }
+    t.diagnostic(MISSIONS[id].id+' meshes/nodes/materials/textures/bodies/NPC/extra '+baseline)
+  }
+  db.save.done.m8=db.save.done.m14={stars:2,best:79}
+  let key='2027-01-01'
+  while(daily.planFor(key).weather!=='ridge')key=daily.addDays(key,1)
+  const plan=daily.planFor(key),m=daily.dailyMission(plan),before=pe.getBodies().length
+  assert.ok(m.power);g.mission=m;g.stage=1;g.checkpoint(1)
+  assert.ok(db.save.resume.power && daily.planFor(key).power)
+  m.run(g,true).next()
+  assert.equal(g.victims.length,2)
+  const p=g.victims[0].pos
+  assert.ok(Math.abs(p.x+1909)<2 && Math.abs(p.z+1772)<2)
+  const hit=()=>pe.raycast(p.add(V(0,2,0)),p.add(V(0,-2,0)))
+  assert.ok(hit().hasHit);assert.ok(Math.abs(hit().hitPointWorld.y-9)<.01)
+  g.clear();assert.equal(pe.getBodies().length,before);assert.ok(!hit().hasHit)
+  g.addShip=Game.prototype.addShip
+  g.ocean.setObj=noop
+  g.fx.splashPS={reset:noop};g.fx.washPS={reset:noop,particleTexture:mats.t('foam')}
+  g.env.light={direction:V(),diffuse:V()};g.env.sunCol=V()
+  g.fire.add=()=>({});g.fire.remove=noop
+  for (const id of [15,16]){
+    let baseline
+    for(let turn=0;turn<3;turn++){
+      await g.play(MISSIONS[id])
+      assert.ok(g.wash)
+      g.sim(.033)
+      if(id===16){
+        assert.equal(g.wash.view.drifts.length,6)
+        assert.ok(scene.getMeshByName('snowpack').getTotalVertices()>10000)
+        assert.equal(scene.particleSystems.length,1)
+      } else assert.equal(g.ships.filter(b=>!b.keep).length,2)
+      g.wash.preview('finale');g.sim(.033)
+      if(id===16 && !turn){
+        const w=g.wash
+        w.finale=8.7;g.sim(.033)
+        // 重拍的大場面裡，屋脊、門口和三名獲救者都要留在鏡頭內。
+        for(const n of w.view.people)assert.ok(n.h.root.isEnabled())
+        for(const p of [w.sites[2],w.sites[2].add(V(0,7.7,0)),...w.view.people.map(n=>n.h.root.position)]){
+          const q=p.subtract(g.cam.position)
+          q.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),q)
+          const half=q.z*Math.tan(g.cam.fov*.5)
+          assert.ok(Math.abs(q.x)<2*half && Math.abs(q.y)<half,JSON.stringify(q))
+        }
+        const {seaMap}=await import('../.tmp/u/rescue.mjs')
+        let lines=0
+        const ctx=new Proxy({canvas:{width:1800,height:800},createLinearGradient:()=>({addColorStop:noop}),
+          lineTo(x,y){assert.ok(Number.isFinite(x+y));lines++}},{get:(o,k)=>o[k]??noop})
+        for(const near of [false,true]){
+          lines=0;seaMap(ctx,g,near)
+          assert.ok(lines>200,'山谷等高線未畫出')
+        }
+      }
+      g.clear()
+      assert.equal(scene.particleSystems.length,0)
+      assert.equal(pe.getBodies().length,before)
+      baseline??=counts();assert.deepEqual(counts(),baseline)
+    }
+    t.diagnostic(MISSIONS[id].id+' meshes/nodes/materials/textures/bodies/NPC/extra '+baseline)
+  }
+})
+
+test('光暈只傳變動前綴，停住不傳，燈熄滅再亮仍保留整份頂點',async t=>{
+  const {NullEngine,Scene,Texture,Mats,Vector4,Fx}=await import('../.tmp/u/rescue.mjs')
+  const engine=new NullEngine(),scene=new Scene(engine)
+  t.after(()=>{scene.dispose();engine.dispose()})
+  const mats=new Mats(scene,1)
+  mats.canvas=()=>new Texture(null,scene)
+  const env={w:{sunI:2,rain:0,exposure:1},time:0,amb:V(),sunCol:V(),flash:new Vector4(),tone:new Vector4()}
+  const sea={wash:new Vector4(),spotP:new Vector4(),spotD:new Vector4(),spotC:V()}
+  const fx=new Fx(scene,env,sea,0),cam={globalPosition:V()}
+  const frame=()=>fx.update(1/60,cam,{heli:V(),up:V(),agl:42,rpm:1,heliVel:V(),spotAng:.4,spotPos:V(),spotPow:1,lens:0})
+  const a=fx.addHalo([1,1,1],1,1),b=fx.addHalo([1,.5,0],1,2)
+  a.p.set(1,2,3);b.p.set(4,5,6)
+  const sent=[]
+  engine.updateDynamicVertexBuffer=(_,data)=>sent.push(data.byteLength)
+  frame();assert.deepEqual(sent.splice(0),[96,128,64])
+  a.p.x=7;frame();frame();assert.deepEqual(sent.splice(0),[48])
+  a.on=false;frame();assert.equal(fx.halo.subMeshes[0].indexCount,6)
+  a.on=true;frame();assert.equal(fx.halo.subMeshes[0].indexCount,12)
+  const p=fx.halo.getVerticesData('position')
+  assert.equal(p.length,96*12);assert.equal(p[0],7);assert.equal(p[12],4)
+})
+
+function mockWind(g) {
+  g.buildWash=()=>({draw:noop,dispose:noop,approach:noop,board:(_,name)=>g.take(name)})
+}
+function windFlight(){
+  setup()
+  const old={v:3,money:1234,done:Object.fromEntries(MISSIONS.slice(0,15).map(m=>[m.id,{stars:2,best:123}])),tips:{flown:1}}
+  Object.assign(db.save,db.upgrade(old))
+  delete db.save.cargoLast;delete db.save.cargo;delete db.save.wash;delete db.save.washLast
+  const ctx=cargoFlight();mockWind(ctx.g);return ctx
+}
+function steerWind(g,op=g.hud.les.k,a=g.wash.bearing) {
+  const k=g.input.keys;k.clear()
+  if(op==='rdir'){
+    if(Math.abs(Math.cos(a))>.36)k.add(Math.cos(a)>0?'arrowup':'arrowdown')
+    if(Math.abs(Math.sin(a))>.36)k.add(Math.sin(a)>0?'arrowright':'arrowleft')
+  } else if(op==='lup'||op==='ldown') k.add(op==='lup'?'w':'s')
+}
+test('旋翼：15關舊存檔 → 首頁 → 逐筏推送 → 雪地清門接人 → 日出 → 首頁',async t=>{
+  const {g,h,tap}=windFlight()
+  g.title();assert.match(h.menu.innerHTML,/freightNext.*16/)
+  assert.equal(db.save.money,1234);assert.equal(db.save.done.m15.best,123)
+  await tap('go')
+  for(const id of ['m16','m17']){
+    assert.equal(g.mission.id,id);assert.equal(g.mode,'play')
+    let resumed=false, sunset=false
+    for(let i=0;i<30*315&&g.mode==='play';i++){
+      if(!g.cine_)assert.ok(g.goalNow)
+      if(!resumed&&g.wash.n===1&&g.wash.cleared>.25){
+        g.pause(true)
+        const old=db.upgrade(JSON.parse(data.get('heli-rescue-test')))
+        assert.equal(old.wash[id].x,g.fl.pos.x)
+        const t=g.elapsed;Object.assign(db.save,old);g.title();await tap('go')
+        assert.equal(g.aboard,1);assert.ok(Math.abs(g.elapsed-t)<.1)
+        resumed=true
+      }
+      steerWind(g)
+      g.sim(1/30)
+      if(g.wash.finale>6)sunset=true
+      if(g.aid)assert.fail(JSON.stringify([id,g.elapsed,g.op,g.wash.n,g.wash.phase,g.fl.pos,g.wash.target,g.wash.raft,g.wash.cleared]))
+    }
+    assert.equal(g.mode,'result');assert.ok(resumed&&sunset)
+    assert.equal(db.save.tips.op_wash,1);assert.equal(db.save.wash[id],undefined)
+    assert.equal(db.save.done[id].stars,3)
+    t.diagnostic(id+' '+g.elapsed.toFixed(1)+'s')
+    assert.ok(g.elapsed>=(id==='m16'?60:120)&&g.elapsed<=(id==='m16'?180:300))
+    if(id==='m16')await tap('n')
+  }
+  assert.equal(db.save.saved,6);await tap('t');assert.equal(g.mode,'title');assert.equal(g.wash,null)
+})
+test('旋翼：空等、反向、低飛掀翻與教練援助都不授予學會',async()=>{
+  const {g,h,tap,input}=windFlight()
+  g.title();await tap('go')
+  for(let i=0;i<430;i++)g.sim(.05)
+  assert.equal(h.les.k,'ldown');assert.equal(g.aboard,0)
+  input.keys.add('w');for(let i=0;i<25;i++)g.sim(.05)
+  input.keys.clear();input.keys.add('s')
+  for(let i=0;i<180&&!g.wash.roll;i++)g.sim(.05)
+  assert.ok(g.wash.roll);assert.ok(!db.save.tips.op_wash)
+  input.keys.clear()
+  for(let i=0;i<1400;i++)g.sim(.05)
+  assert.equal(g.aboard,0);assert.equal(h.les.k,'lup')
+  input.keys.add('w');g.sim(.05);input.keys.clear()
+  for(let i=0;i<1100&&!g.aboard;i++)g.sim(.05)
+  assert.equal(g.aboard,1);assert.ok(!db.save.tips.op_wash);assert.equal(g.wash.stars,1)
+})
+
+test('旋翼：正式跳關入口的翻筏、接人和兩段結尾',async()=>{
+  const {g,input}=windFlight()
+  g.title()
+  await g.jumpWash(16,'work')
+  for(let i=0;i<38;i++)g.sim(1/30)
+  input.keys.add('s')
+  for(let i=0;i<150&&!g.wash.roll;i++)g.sim(1/30)
+  input.keys.clear()
+  assert.ok(g.wash.roll)
+  await g.jumpWash(17,'pickup');g.sim(.033)
+  assert.equal(g.wash.boarding,true)
+  for(const id of [16,17]){
+    await g.jumpWash(id,'finale')
+    for(let i=0;i<370&&g.mode==='play';i++)g.sim(1/30)
+    assert.equal(g.mode,'result')
+  }
+})
+
+test('旋翼：看示範晚半秒推桿、放手，仍能完成兩關',async t=>{
+  const {g,h,tap,input}=windFlight()
+  g.title();await tap('go')
+  for(const id of ['m16','m17']){
+    const queue=[]
+    for(let i=0;i<30*320 && g.mode==='play';i++){
+      const tm=h.q.tm.style
+      queue.push([h.les.k,Math.atan2(parseFloat(tm['--tx']),-parseFloat(tm['--ty']))])
+      if(queue.length>15)steerWind(g,...queue.shift())
+      g.sim(1/30)
+      assert.ok(!g.aid,JSON.stringify([id,g.elapsed,g.op,g.wash.n,g.wash.phase,g.fl.pos,g.wash.target,g.wash.raft,g.wash.cleared]))
+    }
+    assert.equal(g.mode,'result',JSON.stringify([g.op,g.wash.n,g.fl.pos,g.wash.target,g.wash.raft]))
+    t.diagnostic(id+' delayed '+g.elapsed.toFixed(1)+'s')
+    input.keys.clear()
+    if(id==='m16')await tap('n')
+  }
+})
+
+test('每日：舊檔補章，七個出勤日不必連續，同日重飛只升金色，下組保留翼章',()=>{
+  const {g,h}=windFlight()
+  const old={v:3,done:db.save.done,daily:{legacy:{s:500,g:2,n:3,t:310}}}
+  for(let i=0;i<6;i++)old.daily[daily.addDays('2026-12-03',i*3)]={s:500,g:1,n:3,t:330}
+  Object.assign(db.save,db.upgrade(old))
+  assert.equal(daily.flightBadges().stamps.length,6)
+  const play=(key,n)=>{
+    const p=daily.planFor(key)
+    p.goals.forEach((q,i)=>q.ok=()=>i<n)
+    h.dayResult=noop
+    daily.dailyMission(p).finish(g,303)
+  }
+  play('2027-01-02',2);play('2027-01-02',3);play('2027-01-02',1)
+  const b=daily.flightBadges()
+  assert.equal(b.wings,1);assert.equal(b.stamps.length,7);assert.ok(b.stamps[6].gold)
+  assert.match(h.badges(),/earned/);assert.doesNotMatch(h.badges(),/undefined/)
+  play('2027-03-08',2)
+  assert.equal(daily.flightBadges().wings,1);assert.equal(daily.flightBadges().stamps.length,1)
+})
+test('每日：貨輪失火加入東南錨地，舊題與當日續飛位置固定',()=>{
+  const {g}=windFlight()
+  const key=Array.from({length:90},(_,i)=>daily.addDays('2027-01-01',i)).find(k=>daily.planFor(k).ops.some(o=>o.id==='shipfire'))
+  const first=daily.planFor(key)
+  db.save.done.m16={stars:2,best:122}
+  const p=daily.planFor(key),n=p.ops.findIndex(o=>o.id==='shipfire')+1
+  assert.ok(p.anchorage);assert.deepEqual(daily.fromOf(p,n).asArray(),[395,0,-360])
+  g.mission=daily.dailyMission(p);g.checkpoint(n);delete db.save.done.m16
+  assert.ok(daily.planFor(key).anchorage)
+  db.save.resume=null;db.save.done.m16={stars:3,best:90}
+  db.save.daily[key]={s:500,g:2,n:4,t:330}
+  assert.ok(!daily.planFor(key).anchorage)
+  assert.deepEqual(daily.fromOf(first,n),daily.fromOf(daily.planFor(key),n))
 })

@@ -93,6 +93,9 @@ export function press(b: HTMLElement, f: () => void, allow = () => true) {
   b.addEventListener('pointerup', (e) => {
     const start=off(e)
     if (!start || !allow() || (b as HTMLButtonElement).disabled || Math.hypot(e.clientX-start[0],e.clientY-start[1])>40) return
+    // 捕獲中 e.target 仍是起點，放手座標才知道是否已滑進鄰鈕。
+    const hit=b.ownerDocument?.elementFromPoint(e.clientX,e.clientY)?.closest('button')
+    if (hit && hit!==b) return
     e.stopPropagation(); pressed=performance.now(); f()
   })
   b.addEventListener('pointercancel',off); b.addEventListener('lostpointercapture',off)

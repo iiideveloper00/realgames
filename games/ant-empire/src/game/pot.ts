@@ -106,7 +106,7 @@ export class Pot {
   icon(): string { if (!this.on) return ''; const f = this.flight.st; if (f === 'walk') return this.flight.top ? 'wing' : 'jaw'; if (f === 'fly' || f === 'shed') return 'wing'; if (f !== 'off') return 'dig'; if (this.dance) return 'heave'; if (this.herd.carrying) { return this.herd.dropPad() >= 0 ? 'put' : 'jaw' } return this.herd.cur || this.herd.ripe() ? 'stroke' : '' }
   // ---- 每格 ----
   update(dt: number, idle: boolean) {
-    if (!this.on || !this.im) return; const g = this.g, hold = !idle && (g.input.hold || g.input.helpHold) && g.input.enabled, T = g.engine.time; this.ladies.update(dt)
+    if (!this.on || !this.im) return; const g = this.g, hold = !idle && g.input.helpHold && g.input.enabled, T = g.engine.time; this.ladies.update(dt)
     // 就算最後一下已經把牠打飛，手指還沒放開就不能接著採蜜。
     const dance = this.dance
     if (dance || this.beatHeld) this.herd.cancelStroke()

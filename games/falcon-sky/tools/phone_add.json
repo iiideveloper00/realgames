@@ -9,11 +9,11 @@
   "do": [
     [
       "js",
-      "(async()=>{const G=window.__game;G.waitSea=async test=>{for(let j=0;j<600;j++){if(test())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待海蝕門逾時')};await G.waitSea(()=>G.ready&&!G.hud.cover);await G.seaGate(false);await G.bot(true);return G.sim.mission.name})()"
+      "(async()=>{const G=window.__game;G.untilAir=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待接食逾時')};await G.untilAir(()=>G.ready&&!G.hud.cover);await G.airPass(false);await G.bot(true);return G.sim.mission.name})()"
     ],
     [
       "wait",
-      1300
+      950
     ],
     [
       "mark"
@@ -24,19 +24,19 @@
     ],
     [
       "fps",
-      "晨霧追鷗_慢4倍"
+      "空中接食_慢4倍"
     ],
     [
       "shot",
-      "晨霧追鷗"
+      "空中接食"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;await G.seaGate(true,1);return G.sim.mission.name})()"
+      "(async()=>{const G=window.__game;await G.airPass(true);return G.sim.mission.name})()"
     ],
     [
       "wait",
-      1300
+      1100
     ],
     [
       "mark"
@@ -47,34 +47,34 @@
     ],
     [
       "fps",
-      "崩落石拱_慢4倍"
+      "飛瀑接力_慢4倍"
     ],
     [
       "shot",
-      "崩落石拱"
+      "飛瀑接力"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;await G.sunset();return G.sim.mission.name})()"
+      "(async()=>{const G=window.__game;await G.waterfall();return G.sim.step})()"
     ],
     [
       "wait",
-      250
+      4900
     ],
     [
       "mark"
     ],
     [
       "wait",
-      3400
+      9000
     ],
     [
       "fps",
-      "夕陽海面_慢4倍"
+      "黃昏水霧_慢4倍"
     ],
     [
       "shot",
-      "夕陽海面"
+      "黃昏水霧"
     ],
     [
       "js",

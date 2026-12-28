@@ -101,8 +101,13 @@ export const snowMod = { deep: 0 }   // 「深雪」天候：到處多積這麼�
 /** 路上的水窪：這幾塊沒有雪 */ export const BARE: { x: number; z: number; r: number }[] = []
 /** 春天：這裡還剩多少雪（0–1）。和顯示卡上的 snowLeft 同一個算法，腳印才會只留在雪上 */
 export function snowLeft(x: number, z: number) { const k = U.uThaw.value.x; if (k <= 0) return 1; const D = (U.uNoise.value!.image as { data: Uint8Array }).data, at = (s: number, c: number) => D[(((Math.floor(z * s * 256) & 255) << 8) + (Math.floor(x * s * 256) & 255)) * 4 + c] / 255, i = clamp(Math.floor((x + HALF) / (HALF * 2) * SPLAT_N), 0, SPLAT_N - 1), j = clamp(Math.floor((z + HALF) / (HALF * 2) * SPLAT_N), 0, SPLAT_N - 1); return ss(at(.0137, 0) * .62 + at(.083, 1) * .38 + splat[(j * SPLAT_N + i) * 4] / 255 * .30 - k * 1.12 + .04, -.05, .05) }
-export function snowDepth(x: number, z: number) { return U.uThaw.value.x > 0 ? Math.max(.015, depth0(x, z) * snowLeft(x, z) * (1 - U.uThaw.value.x * .5)) : depth0(x, z) }
-function depth0(x: number, z: number) { const r = riverDist(x, z); if (r < 0) return .015; for (let i = 0; i < BARE.length; i++) { const b = BARE[i], p = x - b.x, q = z - b.z; if (p * p + q * q < b.r * b.r) return .015 } const t = hyp(x - TUNDRA.x, z - TUNDRA.z) < TUNDRA.r * 1.2 ? .55 : 1; return Math.min(1, r / 5) * ((.13 + .07 * vnoise(x / 6, z / 6)) * t + snowMod.deep * (.4 + .6 * vnoise(x / 23 + 3, z / 23)) * t) + deepness(x, z) * .8 }
+export function snowDepth(x: number, z: number, rd = riverDist(x, z)) {
+  const k = U.uThaw.value.x
+  if (k <= 0) return depth0(x, z, rd)
+  const left = snowLeft(x, z)
+  return left ? Math.max(.015, depth0(x, z, rd) * left * (1 - k * .5)) : .015
+}
+function depth0(x: number, z: number, r = riverDist(x, z)) { if (r < 0) return .015; for (let i = 0; i < BARE.length; i++) { const b = BARE[i], p = x - b.x, q = z - b.z; if (p * p + q * q < b.r * b.r) return .015 } const t = hyp(x - TUNDRA.x, z - TUNDRA.z) < TUNDRA.r * 1.2 ? .55 : 1; return Math.min(1, r / 5) * ((.13 + .07 * vnoise(x / 6, z / 6)) * t + snowMod.deep * (.4 + .6 * vnoise(x / 23 + 3, z / 23)) * t) + deepness(x, z) * .8 }
 /** 冰厚 0–1（1 很厚）；只有渡河口一帶薄 */
 export function iceThick(x: number, z: number) {
   const rd = riverDist(x, z); if (rd > -1.5) return 1

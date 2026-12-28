@@ -1,0 +1,314 @@
+import { readFileSync } from 'node:fs'
+// Node 24. Reuse the scene, terrain, storage and pointer fixtures from the unit suite.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+if(resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  const child=spawnSync(process.execPath,['--test','--test-name-pattern=novice mobile','tools/game.test.mjs'],{stdio:'inherit'})
+  process.exitCode=child.status??1
+}
+
+export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
+  const {Helm}=await import('../src/helm.ts')
+  const {SPECIES}=await import('../src/config.ts')
+  const {Life}=await import('../src/creatures.ts')
+  const {Vector3:V,Texture,Object3D}=await import('three')
+  let seed=2401
+  t.mock.method(Math,'random',()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296))
+  const before={...VP}
+  t.after(()=>Object.assign(VP,before))
+  const results=[]
+  const sim=await polarTrip(t,storage(fresh()))
+  const {g,d,screen,contact}=sim
+  const {More}=await import('../src/more.ts')
+  const {Ice,Lift,Rope,snowSub}=await import('../src/zones.ts')
+  Object.assign(d,{more:new More(g.texs.t,.6),ice:new Ice(g.texs.t,0),lift:new Lift(),line:new Rope(8,5),rope:new Rope(12,7),
+    dailyDots:[0,0],liveGoals:[],nearby:[],dailyHome:new V(),byRange:(a,b)=>a.p.distanceTo(g.sub.pos)-b.p.distanceTo(g.sub.pos),
+    bag:{p:new V()},snow:snowSub(),tow:{p:new V(),v:new V(),cd:0},pg:new V(),pl:new V(),pk:{p:new V(),id:''},
+    pull:new V(),hail:new V(),jet:{t:0},prep:()=>({complete:true,naturalWidth:0})})
+  d.base.set=noop
+  const life=new Life(g.texs.t,.6,new Texture())
+  life.addPoints('tubeworm',g.flora.wormP,1)
+  life.addPoints('squatlobster',g.flora.crabP,.8)
+  life.targets.push(...g.life.targets.slice(1),...d.more.targets)
+  Object.assign(g,{life,need:['fusilier','angelfish','turtle','manta'],spot:new V(),tmp:new V(),
+    ventPick:new V(),swp:new V(),tzOn:false,zone:-1,prK:1,px:1,slK:-1,
+    samples:{worm:new Object3D(),sulf:new Object3D()},ready:true})
+  Object.assign(g.sub,{basket:new V(),tipWorld:()=>g.sub.pos.clone(),tip:new V()})
+  Object.assign(g.fx,{sparks:noop,ink:noop,jet:noop})
+  Object.assign(g.snd,{at:noop,pause:noop})
+  Object.assign(g.hud,{slots:noop,species:noop,drop:noop,
+    title(go,chart,meet,eco,nova,next){screen.play=go;screen.chart=chart;screen.next=next},
+    dock(state,cb){screen.dock=cb},paused(cb){screen.pause=cb},sliders:noop})
+  g.helm=new Helm(g)
+  const nav=g.helm,z=g.hud.zone
+  let path=''
+  nav.trail.firstElementChild.firstElementChild={setAttribute(k,d){if(k==='d')path=d}}
+  const old=globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame=fn=>{fn();return 0}
+  t.after(()=>{globalThis.requestAnimationFrame=old})
+  const {daily,dayKey,addDay,ZONES}=await import('../src/daily.ts')
+  const days=new Map()
+  for(let i=0;i<366;i++){
+    const day=daily(dayKey(addDay(i,new Date(2028,0,1))),2,()=>true)
+    if(!days.has(day.zone))days.set(day.zone,day)
+  }
+  assert.equal(days.size,Object.keys(ZONES).length)
+  const css=readFileSync(new URL('../src/style.css',import.meta.url),'utf8')
+  const rect=css.match(/\.guided \.context\{([^}]+)/)[1]
+  const px=k=>Number(rect.match(new RegExp('(?:^|;)'+k+':(\\d+)px'))[1])
+  for(const [w,height] of [[640,300],[1200,540],[915,412]]){
+    VP.w=w;VP.h=height
+    for(const left of [false,true]){
+      g.s.leftHand=left
+      const x=left?Number(css.match(/\.guided\.reverse \.context\{[^}]*left:(\d+)px/)[1]):w-px('right')-px('width'),y=height-px('bottom')-px('height')
+      assert.ok(x>=0&&y>=0&&x+px('width')<=w&&y+px('height')<=height)
+      assert.deepEqual([x+px('width')/2,y+px('height')/2],[nav.actionX,nav.actionY])
+    }
+    g.cam.aspect=w/VP.h;g.cam.updateProjectionMatrix()
+    const cases=process.env.DAYS?[...days.keys()]:process.env.OTHER?[3,4,5,6,7,8,9,11,12,13]:[0,1,2,10,14,15]
+    for(const item of cases)for(const who of (process.env.DAYS||process.env.OTHER?'c':'abcd')){
+      const day=days.get(item),m=day?99:item
+      if(day)d.today=()=>day
+      const label=[w,item,who].join('/')
+      const save=fresh()
+      for(let i=0;i<Math.min(16,m);i++)save.fin[i]=1
+      save.ups.hull=day?2:MISSIONS[m].hull
+      if(day||process.env.OTHER)save.rs={m,ck:''}
+      const read=storage(save)
+      g.s=save;g.raw=JSON.stringify(save);g.detached=false
+      screen.result=null;screen.help=false;g.toTitle()
+      assert.equal(screen.next,day?ZONES[item].zh:MISSIONS[m].name,label)
+      screen.play()
+      assert.equal(g.mission,m,label);assert.equal(g.mode,'dive')
+      let first=Infinity,last=0,gap=0,checks=0,best=Infinity,previous='',next=0,delayed=null
+      let drawing=false,angle=0,manual=0,fail=0,progress=0,showAt=Infinity
+      const tap=(x,y)=>{z.pointerdown(contact(1,x,y));z.pointerup(contact(1,x,y))}
+      const press=()=>{nav.button.onpointerdown(contact(2,nav.actionX,nav.actionY));nav.button.onpointerup(contact(2));manual++}
+      const good=sec=>{first=Math.min(first,sec);gap=Math.max(gap,sec-last);last=sec;progress++}
+      for(let j=0;j<9000 && (g.mode==='dive'||g.mode==='end');j++){
+        const sec=j/30
+        U.uTime.value=g.t;g.tick(1/30)
+        if(g.mode==='fail')fail++
+        if(g.mode!=='dive')continue
+        const f=g.floe?.h, mark=nav.marker
+        if(j%15===0){
+          checks++
+          assert.equal(new Set(nav.oldStep.slice(0,-1).split(',')).size,3,label+' distinct steps')
+          assert.equal(nav.strip.innerHTML.match(/class="next"/g)?.length,1,label+' current step')
+          assert.ok(nav.at.toArray().every(Number.isFinite) && nav.route.length && nav.route.at(-1).equals(nav.at),label+' goal')
+          if(f && !f.cutting){
+            assert.ok(f.target[0]>=878 && f.target[0]<=922 && f.dz>=0 && nav.at.x===f.target[0] && nav.at.z===f.target[1],label+' ice lane')
+          }
+          if(!nav.busy&&!g.descending&&!g.dv.c2?.tow&&!g.floe){
+            let start=g.sub.pos
+            const probe=new V()
+            for(const end of nav.route){
+              const len=start.distanceTo(end)
+              // Only the approach is navigable. A grab or camera can reach beyond the bow.
+              const reach=nav.fish?SPECIES[nav.fish.id].range*(nav.goal==='film'&&m===3 ? .82:1.3):
+                m===8&&g.step===1?5.4:m===7&&g.step===0?5.5:m===2&&g.step===1&&!g.cl?7.5:3
+              for(let u=1;u<len-(end===nav.at?reach:0);u+=1){
+                const gap=g.clearance(probe.lerpVectors(start,end,u/len))
+                assert.ok(gap>=1.55,label+' blocked at '+sec+' '+JSON.stringify({start,end,probe,gap,route:nav.route,waypoint:nav.waypoint,recal:nav.recal,mode:g.shot?.id,goal:nav.goal}))
+              }
+              start=end
+            }
+          }
+          if(f?.cutting&&!f.opening){
+            assert.ok(!g.floe.pad.hidden && g.floe.r>20 && g.floe.spot.style.transform,label+' ice ring')
+            assert.ok(VP.h/2-g.floe.r-16>=(nav.opening?20:54),label+' ice versus steps')
+            assert.ok(f.index>=0 && f.index<f.points.length,label+' breathing hole')
+          }else{
+            assert.ok(!nav.mark.hidden && !nav.trail.hidden && /^M[-\d]+ [-\d]+ L/.test(path) && !/NaN|Infinity/.test(path),label+' route '+sec+' '+path)
+            assert.ok(path.endsWith('L'+mark.x+' '+mark.y),label+' route ends at icon')
+            assert.ok(mark.x>=48 && mark.x<=w-48 && mark.y>=43 && mark.y<=VP.h-45,label+' bounds')
+            assert.ok(nav.mark.style.transform.includes(mark.x+'px,'+mark.y+'px'),label+' display')
+            assert.equal(nav.arrow.hidden,mark.edge===null)
+            const q=nav.raw
+            const overlap=(x,y,halfW,halfH,what)=>{
+              const r=mark.small?18:27
+              const dx=Math.max(0,Math.min(mark.x+r,x+halfW)-Math.max(mark.x-r,x-halfW))
+              const dy=Math.max(0,Math.min(mark.y+46,y+halfH)-Math.max(mark.y-r,y-halfH))
+              assert.ok(dx*dy<=.30*Math.min(4*halfW*halfH,2*r*(46+r)),label+' '+what+' '+JSON.stringify({mark,x,y,sec}))
+            }
+            const hull=g.sub.pos.clone().project(g.cam)
+            if(Math.abs(hull.z)<=1)overlap((1+hull.x)*w/2,(1-hull.y)*height/2,.19*height,.15*height,'sub')
+            if(mark.edge===null){
+              overlap(q.x,q.y,nav.fish?50:39,nav.fish?38:31,'target')
+              if(g.hud.fly)assert.ok(Math.abs(mark.x-w/2)>=211,label+' photo')
+              else assert.ok(Math.hypot(mark.x-q.x,mark.y-q.y)<Math.max(155,.34*height),label+' projection '+JSON.stringify({mark,q}))
+            }
+            else assert.ok(Math.cos(mark.edge)*(q.x-w/2)+Math.sin(mark.edge)*(q.y-VP.h/2)>=0,label+' arrow')
+            assert.ok(Math.hypot(w-48-mark.x,48-mark.y)>60,label+' pause')
+            assert.ok(Math.abs(mark.x-w/2)>102 || mark.y>=100,label+' steps')
+            assert.ok(Math.hypot(108-mark.x,VP.h-86-mark.y)>86,label+' stick')
+            if(!nav.button.hidden)assert.ok(Math.hypot(nav.actionX-mark.x,nav.actionY-mark.y)>86,label+' button')
+            assert.ok(nav.actionX-52>=20 && nav.actionX+52<=w-20 && nav.actionY+52<=VP.h-20)
+          }
+        }
+        const state=[g.step,g.got.size,g.cl,g.hud.yn,d.c2.cur?.ph,Math.floor((d.c2.cur?.U?.s??0)/10),Math.floor((d.c2.cur?.Up?.s??0)/10),m===11?0:Math.floor((d.c2.cur?.settle??0)*3),Math.floor((d.c2.cur?.T?.s??0)/12),d.picked,d.shards,d.found.length,d.way.length,f?.index,!!f?.cutting,!!f?.opening,g.sonarShown].join(',')
+        if(previous!==state){if(previous)good(sec);best=Infinity;previous=state}
+        if(!g.descending && !f?.opening && sec-last>.2){
+          const dist=f?.cutting?-Math.abs(f.arc):f?f.distance:g.salvage?-g.salvage.h.y:m===5&&g.step===2&&d.way.length?g.sub.pos.distanceTo(d.way[0]):g.sub.pos.distanceTo(nav.at)
+          if(dist<best-(f?.cutting ? .25:1)){
+            if(Number.isFinite(best) && (f || g.sub.vel.lengthSq()>.2))good(sec)
+            best=dist
+          }
+        }
+        if(process.env.TRACE===label && j%30===0)console.log(sec,state,nav.goal,nav.action,nav.distance.toFixed(1),best.toFixed(1),nav.idle.toFixed(1),nav.auto,nav.directed,nav.clickPoint,mark.x,mark.y,nav.busy)
+        if(sec-last>15.05)assert.fail(label+' stalled '+sec+' '+JSON.stringify({state,day,scan:d.scanNow,found:life.targets.filter(o=>o.pos.distanceTo(nav.at)<1).map(o=>[o.id,o.on]),objs:g.objs.map(o=>o.txt),goal:nav.goal,pos:g.sub.pos.toArray(),at:nav.at.toArray(),d:nav.distance,route:nav.route,auto:nav.auto,action:nav.action,idle:nav.idle,busy:nav.busy}))
+        const wrong=who==='d'&&sec<8
+        if(!f?.cutting || f.opening || g.floe.finger.hidden)showAt=Infinity
+        else showAt=Math.min(showAt,sec)
+        if(nav.opening && f?.cutting)continue
+        if(f?.cutting && !f.opening && who!=='c' && !wrong){
+          const v=g.floe
+          const point=()=>contact(3,w/2+v.r*Math.sin(angle),VP.h/2-v.r*Math.cos(angle))
+          if(!drawing && (who!=='a'||sec>=showAt+1)){
+            angle=f.angle;v.pad.onpointerdown(point());drawing=true
+          }else if(drawing){angle+=.065;v.pad.onpointermove(point())}
+        }else if(f?.cutting){
+          if(who==='c' && !f.opening && sec>=next){
+            const v=g.floe
+            const [dx,dy]=v.spot.style.transform.match(/-?[0-9.]+/g).map(Number)
+            const point=contact(3,w/2+dx,VP.h/2+dy)
+            v.pad.onpointerdown(point);v.pad.onpointerup(point)
+            next=sec+.45
+          }
+          drawing=false
+        }
+        else if(sec>=next){
+          drawing=false
+          if(wrong||who==='b'){
+            if(!wrong)z.pointerup(contact(1))
+            if(!wrong && !nav.button.hidden)press()
+            else{
+              const a=Math.atan2(mark.x-w/2,VP.h*.68-mark.y)+(wrong?Math.PI:0)
+              if(!wrong||!g.inp.point)z.pointerdown(contact(1,108,VP.h-86))
+              z.pointermove(contact(1,108+52*Math.sin(a),VP.h-86-52*Math.cos(a)))
+            }
+            next=sec+.2
+          }else if(who==='a'){
+            if(delayed && sec>=delayed.t){
+              if(delayed.button)press();else tap(delayed.x,delayed.y)
+              delayed=null
+            }else if(!delayed && nav.demo)delayed={...nav.demo,button:!nav.button.hidden,t:sec+1}
+          }else{
+            z.pointerup(contact(1));tap(mark.x,mark.y);next=sec+.45
+          }
+        }
+      }
+      assert.equal(g.mode,'done',label)
+      await new Promise(r=>setImmediate(r))
+      assert.ok(screen.result && (day?read().log[day.key]:read().fin[m]),label+' settlement')
+      assert.ok(first<=10 && gap<=15 && !fail && checks && progress,label+' '+JSON.stringify({first,gap,fail}))
+      if(who==='c'&&m>=14)assert.ok(!g.s.lab.melt)
+      screen.ok();assert.equal(g.mode,'dock')
+      g.back();assert.equal(g.mode,'title')
+      results.push({w,m:item,who,first:first.toFixed(1),gap:gap.toFixed(1),fail,checks,manual})
+    }
+  }
+  for(const r of results)t.diagnostic(Object.values(r).join(' '))
+
+  if(process.env.OTHER||process.env.DAYS)return
+  // No input: assistance is visible but can't teach a photo, a gesture, or the controls.
+  g.s=fresh();storage(g.s);g.raw=JSON.stringify(g.s);g.toTitle();screen.play()
+  for(let j=0;j<1800;j++)g.tick(1/30)
+  assert.ok(nav.assisted && !g.s.lab.scan && !g.s.tut && g.got.size===1 && g.mode==='dive','one idle step')
+  g.dive(0,'restart')
+  g.s.lab.scan=1
+  for(let j=0;j<540;j++)g.tick(1/30)
+  assert.equal(g.got.size,0,'learned scan waits twenty seconds')
+  z.pointerdown(contact(8,108,VP.h-86))
+  for(let j=0;j<180;j++)g.tick(1/30)
+  assert.ok(!nav.auto && !g.got.size,'no takeover while held')
+  z.pointerup(contact(8))
+  for(let j=0;j<660;j++)g.tick(1/30)
+  assert.equal(g.got.size,1)
+  // Settle the camera at each shutter position, without a renderer or readPixels.
+  g.dive(0,'restart')
+  const depths=[]
+  for(const id of ['angelfish','fusilier','turtle']){
+    for(let i=0;i<480&&nav.action!=='scan';i++){
+      g.tick(1/30)
+      if(i%15===14&&!nav.busy){const p=contact(1,nav.marker.x,nav.marker.y);z.pointerdown(p);z.pointerup(p)}
+    }
+    for(let i=0;i<30;i++)g.tick(1/30)
+    assert.equal(nav.fish?.id,id)
+    const sub=g.sub.pos.clone().project(g.cam), fish=nav.at.clone().project(g.cam)
+    assert.ok(Math.abs(fish.x)<.86 && Math.abs(fish.y)<.83 && (fish.x-sub.x)*VP.w/2>VP.h*.2,
+      id+' framing '+JSON.stringify({sub,fish}))
+    depths.push(Math.round(-g.sub.pos.y))
+    nav.button.onpointerdown(contact(2,nav.actionX,nav.actionY));nav.button.onpointerup(contact(2))
+    assert.ok(g.got.has(id))
+  }
+  assert.equal(new Set(depths).size,3,'different photo depths '+depths)
+  t.diagnostic('survey depths '+depths)
+  g.dive(15,'restart')
+  g.s.precise=true
+  for(let j=0;j<345;j++)g.tick(1/30)
+  assert.ok(!g.floe.h.opening && !g.s.lab.melt)
+  g.s.precise=false
+  for(let j=0;j<12;j++)g.tick(1/30)
+  assert.ok(g.floe.h.opening && !g.s.lab.melt)
+  // Two misses slow the scene, but the help timeout is still ten real seconds.
+  g.dive(15,'restart')
+  for(let j=0;j<93;j++)g.tick(1/30)
+  const ice=g.floe.h
+  for(let j=0;j<2;j++)assert.equal(ice.touch(ice.angle+Math.PI,1,true),false)
+  g.tick(1/30);assert.ok(nav.slow)
+  for(let j=0;j<212;j++)g.tick(1/30)
+  assert.ok(ice.opening && ice.assisted && !g.s.lab.melt)
+  g.dive(10)
+  g.s.leftHand=true;nav.layout()
+  assert.equal(nav.actionX,76)
+  z.pointerdown(contact(8,VP.w-100,VP.h-90))
+  z.pointermove(contact(8,VP.w-145,VP.h-90))
+  assert.ok(g.inp.sway<-.8)
+  g.inp.clear()
+  assert.ok(!g.inp.point && !g.inp.sway)
+  g.dock();g.toTitle()
+  const {measurement}=await import('../src/measure.ts')
+  const api=measurement(g)
+  const original=storage(g.s),snapshot=original()
+  g.snd.unlock=noop
+  const wait=(resolve,ms)=>{
+    for(let j=0;j<Math.ceil(ms*.03)&&g.mode==='dive';j++)g.tick(1/30)
+    resolve()
+  }
+  const document={querySelector(sel){assert.equal(sel,'.title .go');return {click:()=>screen.play()}}}
+  let button=false
+  for(const name of ['controls_steps','newlevel_steps','newlevel2_steps','newlevel3_steps','newlevel4_steps']){
+    const script=JSON.parse(readFileSync(new URL(name+'.json',import.meta.url),'utf8'))
+    let shots=0,op=0
+    for (const [cmd,v,x,y] of script.do) {
+      op++
+      try {
+        if(cmd==='js')await Function('window','document','setTimeout','return '+v)({__game:api},document,wait)
+        else if(cmd==='wait')wait(noop,v)
+        else if(cmd==='down'){
+          button=!nav.button.hidden && Math.hypot(x-nav.actionX,y-nav.actionY)<52
+          if(button)nav.button.onpointerdown(contact(v,x,y))
+          else z.pointerdown(contact(v,x,y))
+        }else if(cmd==='move')z.pointermove(contact(v,x,y))
+        else if(cmd==='up'){
+          if(button)nav.button.onpointerup(contact(v))
+          else z.pointerup(contact(v))
+        }else if(cmd==='shot'){
+          if(v==='一鍵充氣')assert.ok(g.salvage.h.held.includes(true))
+          if(v==='目標在畫面外')assert.notEqual(nav.marker.edge,null)
+          if(v==='逆向後帶回')assert.ok(nav.auto)
+          if(v==='過關'||v==='結算'||v==='靜海結算')assert.equal(g.mode,'done')
+          shots++
+        }else assert.fail(cmd)
+      } catch(e) {
+        throw Error([name,op,g.mode,g.mission,g.step,g.got.size,nav.action,nav.distance,nav.auto,e.message].join(' '),{cause:e})
+      }
+    }
+    assert.ok(shots>3)
+    assert.deepEqual(original(),snapshot,name+' must isolate saves')
+    t.diagnostic(name+' '+shots+' shots')
+  }
+}

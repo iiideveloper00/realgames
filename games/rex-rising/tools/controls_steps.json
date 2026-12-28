@@ -1,0 +1,168 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 330,
+  "do": [
+    [
+      "js",
+      "(async()=>{const until=async test=>{for(let i=0;i<480;i++){if(test())return;await new Promise(r=>setTimeout(r,50))}throw Error('載入逾時')};await until(()=>window.__game?.ready);const G=window.__game,g=G.g;Object.assign(G.save,{cp:0,hatched:false,done:false,far:false,reunion:false,precise:false,leftHand:false,tut:{},crown:{}});G.home();const tick=async(test,walk=false)=>{for(let i=0;i<380;i++){if(test())return true;if(walk&&g.target&&!g.arrived&&!g.travel)g.input.onTap(g.hud.mx,g.hud.my);await G.run(.1,.05);if(i%20===0)await new Promise(r=>setTimeout(r,30))}throw Error('等待操作逾時 '+g.coach.op)};const play=async cp=>{if(cp)G.jump(cp);else document.getElementById('start').click();await until(()=>G.m.cp===cp&&g.playing&&!document.body.classList.contains('busy'));await G.run(.15,.05);return cp};const tap=()=>{g.input.onTap(g.hud.mx,g.hud.my);return G.run(.16,.04)};window.R={G,g,tick,play,tap};return true})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "首頁下一站"
+    ],
+    [
+      "js",
+      "(async()=>{await R.play(0);return R.tick(()=>R.g.coach.action==='hatch')})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "點蛋殼"
+    ],
+    [
+      "js",
+      "(async()=>{await R.tap();await R.tick(()=>R.g.coach.op==='move');await R.G.run(3.15);return true})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "推搖桿或點標記"
+    ],
+    [
+      "js",
+      "R.tick(()=>R.g.coach.action==='bite',true)"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "靠近點咬"
+    ],
+    [
+      "js",
+      "(async()=>{await R.tap();return R.tick(()=>R.g.coach.action==='eat',true)})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "點一下吃蛋"
+    ],
+    [
+      "js",
+      "(async()=>{await R.tap();return R.tick(()=>R.g.coach.op==='hide',true)})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "跟著光路躲藏"
+    ],
+    [
+      "js",
+      "R.tick(()=>R.g.nook?.in,true)"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "躲進草叢"
+    ],
+    [
+      "js",
+      "(async()=>{await R.play(10);await R.tick(()=>R.g.coach.op==='move');await R.G.run(3.2);return true})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "渡河找孩子"
+    ],
+    [
+      "js",
+      "(async()=>{const {g,G}=R;g.cy=g.player.to(g.target)+Math.PI;g.snapCam();await G.run(.03);if(!g.hud.edge)throw Error('沒有邊緣箭頭');return true})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "畫面外邊緣箭頭"
+    ],
+    [
+      "js",
+      "(async()=>{const {g,G}=R,s=g.input.stick={x:g.hud.base[0],y:g.hud.base[1],dx:0,dy:0};for(let i=0;i<130&&!g.returning;i++){const a=g.player.to(g.route.points[0])-g.cy;s.dx=Math.sin(a);s.dy=Math.cos(a);await G.run(.05,.05)}if(g.returning)throw Error('搶走搖桿');g.input.stick=null;await R.tick(()=>g.returning);await G.run(.32,.04);if(!g.returning)throw Error('未帶回');return true})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "反向走後自動帶回"
+    ],
+    [
+      "js",
+      "(async()=>{R.g.input.stick=null;return R.tick(()=>R.g.coach.action==='lift',true)})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "點一下叼起"
+    ],
+    [
+      "js",
+      "(async()=>{await R.play(19);await R.tick(()=>R.g.coach.action==='dive');await R.G.run(3.1);return true})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "鱷灣點一下潛水"
+    ],
+    [
+      "js",
+      "(async()=>{await R.tap();return R.tick(()=>R.g.bay?.phase==='swim')})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "鱷灣自動潛行"
+    ]
+  ],
+  "query": "?manual=1&uncap=1"
+}

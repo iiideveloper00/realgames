@@ -1,0 +1,187 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.waitFor=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待畫面逾時')};await G.waitFor(()=>G.ready&&!G.hud.cover);G.click=q=>{const b=document.querySelector(q);if(!b||b.getBoundingClientRect().width<1)throw Error(q);b.click()};G.set({mission:0,stage:0,done:false,prey:0,pts:0,at:undefined,tips:0,stars:Array(0).fill(7),cnt:{}});await G.toTitle();G.seek=(test,secs=180)=>{G.step(secs,1/60,test);if(!test(G.sim))throw Error('找不到畫面 '+G.sim.step);if(G.sim.phase==='fly'&&!document.querySelector('#mark.on'))throw Error('沒有標記')};G.fly=async i=>{G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.mi===i&&G.sim.phase==='fly'&&G.stage.dim<.02&&!document.querySelector('#hud.hide'));G.turbo(0)};G.home=async()=>{G.manual(false);G.turbo(1);G.click('#panel button[aria-label=\"回標題\"]');await G.waitFor(()=>G.sim.phase==='title')};G.end=async()=>{await G.bot();G.seek(s=>s.phase==='nest');await G.bot(false);G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.phase==='result'&&document.querySelector('#panel.ok .main'))};return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "玩"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#panel .main');await G.fly(0);G.step(.32);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "雛鳥等鴿子"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.phaseT>.65);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "低空鴿子"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.cruise.ready&&(true));return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "俯衝手指"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#tuck');G.step(.23);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "收翅俯衝"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.held&&s.cruise.showingNest&&!s.cruise.nearNest&&s.freeze<=0);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "自動返巢"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.cruise.ready&&(s.cruise.nearNest));return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "餵食手指"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#tuck');G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.phase==='nest'&&G.sim.phaseT>1.4);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "餵食長大"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.waitFor(()=>G.sim.phase==='result');return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      850
+    ],
+    [
+      "shot",
+      "第一關過關"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#panel .main');await G.fly(1);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.step(1.4);G.stage.cam.rotateY(1.45);G.refreshGuide();if(!document.querySelector('#mark.off'))throw Error('邊緣箭頭');return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "目標在畫面外"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;const p=document.querySelector('#pad');G.push=(type,x,y)=>p.dispatchEvent(new PointerEvent(type,{pointerType:'touch',bubbles:true,pointerId:12,clientX:x,clientY:y}));G.push('pointerdown',168,180);G.push('pointermove',105,244);G.step(6.25);if(!G.sim.cruise.returning)throw Error('未帶回');return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "反向後帶回"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.push('pointerup',105,244);G.step(.1);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "撿羽毛"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.manual(false);G.start(8);await G.fly(8);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.ring.on&&s.ring.t>.5);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "渡海盤旋"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.cruise.ready&&(s.ring.on));return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "離開氣流"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.manual(false);await G.airPass(true);await G.fly(17);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.cruise.ready&&(true));return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "飛瀑翻身"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#tuck');G.step(.38);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "飛瀑接食"
+    ]
+  ]
+}

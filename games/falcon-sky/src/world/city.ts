@@ -38,11 +38,28 @@ void main(){
     if (vK > 2.5 && vK < 4.5) {   // 陽台：每兩格凸出一條，底下有影子
       float b = step(.5, fract(id.x * .5 + h2)) * (1.0 - far); wall *= 1.0 - .45 * b * band(f.y, .0, .16, w.y); wall += .10 * b * band(f.y, .16, .24, w.y); }
     float hg = vK < 4.5 ? vU.y : 9.0; if (hg < 5.0 && vG.w > .0 && vT - vG.y < ${CITY.y + 1}.0) { win = max(win * .4, band(fract(vU.x / 5.5), .08, .92, w.x * bw / 5.5) * step(.6, hg) * step(hg, 4.2)); glass = vec3(.05); emit += mix(vec3(1.0, .62, .30), vec3(.75, .9, 1.0), step(.7, hs(vec2(floor(vU.x / 5.5), h1 * 99.0)))) * .75 * night * win; }   // 一樓店面
-    wall *= mix(1.0, .80 + .34 * textureLod(tNoise, vec2(vU.x * .011 + h1 * 7.0, vU.y * .006), 0.0).g, .8); wall *= 1.0 - .22 * smoothstep(3.0, .0, vG.y - vU.y) * step(vK, 4.5);   // 雨痕、女兒牆
-    float a = hs(id + floor(vG.zw) + N.xz * 17.0), dens = vK < .5 ? .34 : vK < 2.5 ? .26 : .52, row = hs(vec2(id.y, vG.z)); dens *= .35 + 1.3 * step(.45, row) * (vK < 2.5 ? 1.0 : .5) + (vK > 2.5 ? .45 : 0.0); float on = step(a, dens * .62), avg = dens * .62;
+    // 雨蝕沿板縫、窗台下緣積灰，複用噪聲取樣擾動牆面法線。
+    vec3 grain = textureLod(tNoise,vU*vec2(.047,.019)+h1,0.).rgb;
+    wall *= .73 + .42*grain.g;
+    if (dist < 118.) {
+      float joint = band(f.y,.02,.05,w.y)+band(f.x,.0,.014,w.x);
+      wall *= 1.-.25*joint-.18*band(f.y,R.z-.08,R.z,w.y)*band(f.x,R.x,R.y,w.x);
+      N = normalize(N+vec3(grain.r-.5,grain.b-.5,grain.g-.5)*.14);
+    }
+    wall *= 1.-.22*(1.-smoothstep(.0,3.,vG.y-vU.y))*step(vK,4.5);
+    float a = hs(id + floor(vG.zw) + vN.xz * 17.0), dens = vK < .5 ? .34 : vK < 2.5 ? .26 : .52, row = hs(vec2(id.y, vG.z)); dens *= .35 + 1.3 * step(.45, row) * (vK < 2.5 ? 1.0 : .5) + (vK > 2.5 ? .45 : 0.0); float on = step(a, dens * .62), avg = dens * .62;
     vec3 tint = mix(vec3(1.0, .58, .25), vK < 2.5 ? vec3(.72, .86, 1.0) : vec3(1.0, .78, .50), step(.45, hs(id * 1.7 + vG.z)));
+    tint *= mix(vec3(.32,.47,.66),vec3(1.3,1.,.72),h2)*(.52+.70*h1);
     emit += win * night * mix(tint * on * (.45 + .75 * hs(id + 3.1)), vec3(1.0, .70, .42) * avg * .62, far) * .92; shine = win * (vK < .5 ? .62 : .42);
-    if (dist < 46.0 && win > .5) { vec2 q = (f - R.xz) / (R.yw - R.xz); float fr = max(step(q.x, .05), max(step(.95, q.x), max(step(q.y, .04), step(abs(q.x - .5), .018)))); wall = mix(wall, vec3(.16), fr); win *= 1.0 - fr; shine *= 1.0 - fr; }   // 近看有窗框
+    if (dist < 65. && win > .5) {
+      vec2 q = (f-R.xz)/(R.yw-R.xz);
+      float fr = max(step(min(q.x,1.-q.x),.046),max(step(min(q.y,1.-q.y),.042),step(abs(q.x-.5),.015)));
+      float recess = smoothstep(.0,.14,min(1.-q.y,min(q.x,1.-q.x)));
+      wall = mix(wall,vec3(.075+.23*step(q.y,.05)),fr);
+      win *= 1.-fr; emit *= (1.-fr)*recess;
+      shine *= (.48+.64*a)*recess;
+      glass *= (.4+.9*recess)*mix(.34,1.,step(a*.7,q.y));
+    }
   } else {   // 屋頂：女兒牆、空調和天窗
     wall = vK > 5.5 ? vec3(.40, .37, .33) * (.7 + .5 * textureLod(tNoise, vW.xz * .9, 0.0).g) : mix(vec3(.23, .23, .225), vec3(.40, .37, .33), h1); wall *= .72 + .5 * textureLod(tNoise, vW.xz * .06, 0.0).b;
     if (vK < 4.5) { vec2 lp = vW.xz - vG.zw, hf = vG.xy * .5 - abs(lp), c = lp / 3.4, cf = abs(fract(c) - .5); float ed = min(hf.x, hf.y), q = hs(floor(c) + h1 * 91.0), nr = smoothstep(460.0, 200.0, dist); vec3 U = q < .06 ? vec3(.10, .14, .17) : vec3(.50, .50, .49) * (.55 + .9 * step(.5, fract(c.x * 6.0)));
@@ -67,7 +84,8 @@ void main(){ vec2 q = vW.xz - vec2(${CITY.ox}.0, ${CITY.oz}.0); vec2 B = vec2(${
   c = mix(c, mix(vec3(.55, .54, .52), mix(vec3(.05, .055, .07), vec3(.42, .05, .04), step(.8, a * 1.8)), step(.35, a * 1.8)), body * smoothstep(420.0, 160.0, dist));
   float s = sunAt(vW + vec3(0.0, .4, 0.0)), ao = mix(.62, 1.0, walk * .5 + .5 * road); c *= uSunCol * max(uSunDir.y, 0.0) * s * .3183 + (uAmbSky + skyLit(vec3(0.0, 1.0, 0.0))) * ao * .72;
   if (uLit > .01) { float gl = exp(-((abs(x) - 2.4) * (abs(x) - 2.4) * .5 + y * y * 1.6)), bm = smoothstep(2.0, 5.0, x) * exp(-max(x - 2.0, 0.0) * .11 - y * y * .5);
-    vec3 e = car * (gl * mix(vec3(1.3, .10, .05), vec3(1.4, 1.25, .95), step(0.0, x)) * 1.5 + bm * vec3(.55, .48, .34)); vec2 lp = vec2(abs(L.x) - 6.6, (fract(L.y / 30.0) - .5) * 30.0); e += vec3(1.0, .58, .24) * (.55 * exp(-dot(lp, lp) * .018) * max(walk, road) + .035); c += e * uLit; }
+    vec3 e = car * (gl * mix(vec3(1.3, .10, .05), vec3(1.4, 1.25, .95), step(0.0, x)) * 1.5 + bm * vec3(.55, .48, .34)); vec2 lp = vec2(abs(L.x) - 6.6, (fract(L.y / 30.0) - .5) * 30.0); e += vec3(1.0, .58, .24) * (.55 * exp(-dot(lp, lp) * .018) * max(walk, road) + .035); float avenue = step(.67,hs(floor(vec2(ns?id.x:id.y,dir)*.5)));
+    c += e*uLit*mix(vec3(.45,.52,.79),vec3(1.45,1.1,.8),avenue); }
   gl_FragColor = vec4(mix(c, vF.rgb, vF.a), 1.0); }`
 export class City {
   group = new THREE.Group(); private data = new Uint8Array(SW * SH); private tex: THREE.DataTexture; private uni: Record<string, THREE.IUniform>; private order: THREE.InstancedBufferGeometry[] = []; private walls: THREE.Mesh; beam: THREE.Mesh; private bu = { uA: { value: 0 } }; private key = ''; private o = -1; private next = { data: new Uint8Array(SW * SH), tex: null as unknown as THREE.DataTexture, key: '' }

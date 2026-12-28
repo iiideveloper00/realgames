@@ -8,15 +8,16 @@ import * as B from './brains'
 import { save, putSave, loadSave, meet, formOf, win, visitor, LOOT } from './save'
 import { PLAIN } from '../world/south'
 import { buzz } from '../core/haptic'
+import { playBay } from './bay'
 import { playCrown } from './crown'
 import { TREK, TREK_NAMES } from './trek'
 export { save, putSave, loadSave }
 const [NX, NZ] = LM.nest, [EX, EZ] = LM.eggs, [MX, MZ] = LM.mother, [DX, DZ] = LM.meadow, [AX, AZ] = LM.arena, [KX, KZ] = LM.ankyFlat
-export const CP_NAMES = ['破殼', '偷蛋', '回到媽媽身邊', '追逐', '第一次狩獵', '回到出生地', '繞過三支角', '尾錘', '爭奪領地', '霸主', ...TREK_NAMES, '爭食', '王者之爭']
+export const CP_NAMES = ['破殼', '偷蛋', '回到媽媽身邊', '追逐', '第一次狩獵', '回到出生地', '繞過三支角', '尾錘', '爭奪領地', '霸主', ...TREK_NAMES, '爭食', '王者之爭', '大河口', '鱷灣']
 /** 選單上放短名字，一眼找得到 */
 export const CP_SHORT: Record<number, string> = { 2: '找媽媽', 4: '初獵', 5: '回家', 6: '三角龍', 7: '甲龍', 8: '爭地盤', 13: '巨龍' }
 /** 只用暴龍的回聲不等其他物種下載 */
-export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : cp === 15 || cp === 16 ? ['rex_adult', 'rex_juv'] : cp === 17 ? ['rex_adult', 'rex_baby', 'trike'] : DINOS
+export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : cp === 15 || cp === 16 ? ['rex_adult', 'rex_juv'] : cp === 18 ? ['rex_adult'] : cp === 19 ? ['rex_adult', 'croc'] : cp === 17 ? ['rex_adult', 'rex_baby', 'trike'] : DINOS
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3()
 export class Missions {
   cp = 0; elapsed = 0; /** 這趟是從破殼一路玩下來的，才拿來比最佳時間 */ ranked = false; /** 每日狩獵進行中時，重來交給它 */ redo: (() => void) | null = null; onFail?: () => void; private token = 0
@@ -39,7 +40,7 @@ export class Missions {
       if (advance) save.cp = i
       if (timed) save.el = Math.round(this.elapsed)
       if (advance || timed) putSave()
-      for (const [q, at] of [['raptor', 0], ['edmonto', 1], ['rex', 2], ['trike', 4], ['anky', 7]] as const) if (i >= at) meet(q); const w = g.arrive(needs(i)); if (w) { await this.downloaded(w, tk); if (tk !== this.token) return } g.onDeath && (g.playing = true); await this.list[i](cont || i === 0 && opening); cont = true; if (tk !== this.token) return; if (LOOT[i]) { win(LOOT[i]); putSave() } } } catch (e) { if (e instanceof Cancel || tk !== this.token) return; /* 檔案拿不到：回到首頁，不把人留在走不下去的畫面 */ console.error(e); this.onFail?.() }
+      for (const [q, at] of [['raptor', 0], ['edmonto', 1], ['rex', 2], ['trike', 4], ['anky', 7]] as const) if (i >= at) meet(q); const w = g.arrive(needs(i)); if (w) { await this.downloaded(w, tk); if (tk !== this.token) return } g.chapter = i; g.onDeath && (g.playing = true); await this.list[i](cont || i === 0 && opening); cont = true; if (tk !== this.token) return; if (LOOT[i]) { win(LOOT[i]); putSave() } } } catch (e) { if (e instanceof Cancel || tk !== this.token) return; /* 檔案拿不到：回到首頁，不把人留在走不下去的畫面 */ console.error(e); this.onFail?.() }
   }
   /** 標題畫面：媽媽守著搖晃的蛋 */
   title(home = true, den = false) {
@@ -70,10 +71,10 @@ export class Missions {
     // 一出巢就有東西咬：蜻蜓飛到嘴邊停著，手指點在咬合鈕上；咬到了才輪到躲藏
       g.bug.off(); while (!g.snacks) { if (!g.bug.on) g.treat(900); await g.until(() => g.bug.on || g.snacks > 0); await g.until(() => g.snacks > 0 || !g.bug.on) } /* 飛走了就再來一隻：一定要自己咬到 */
     // 巢外九公尺有一顆滾出來的蛋：鏡頭慢慢帶過去，咬開它
-      if (Math.hypot(EX - p.x, EZ - p.z) > 20) { const ea = Math.atan2(EX - p.x, EZ - p.z), e = this.stray(p.x + Math.sin(ea) * 9, p.z + Math.cos(ea) * 9), te = g.time; let lt = te; this.goal('', { x: e.x, z: e.z, near: 2.4, h: 0.6 }); try { while (!e.eaten) { await this.frame(); const dt = g.time - lt, d = Math.hypot(e.x - p.x, e.z - p.z); lt = g.time; e.steer(dt); if (g.time - te > 4) this.roll(e, dt); if (g.objective) { g.objective.x = e.x; g.objective.z = e.z } g.eatable = d < 1.3 ? { x: e.x, z: e.z, r: 1.3, fn: e.eat } : null } } finally { g.eatable = null } this.goal('去找媽媽', { x: EX, z: EZ + 9, near: 4 }); if (e.eaten) await g.wait(0.8) }
+      if (Math.hypot(EX - p.x, EZ - p.z) > 20) { const ea = Math.atan2(EX - p.x, EZ - p.z), e = this.stray(p.x + Math.sin(ea) * 9, p.z + Math.cos(ea) * 9), te = g.time; let lt = te; this.goal('', { x: e.x, z: e.z, near: 1, h: 0.6, icon: 'eat' }); try { while (!e.eaten) { await this.frame(); const dt = g.time - lt, d = Math.hypot(e.x - p.x, e.z - p.z); lt = g.time; e.steer(dt); if (g.time - te > 4) this.roll(e, dt); if (g.objective) { g.objective.x = e.x; g.objective.z = e.z } g.eatable = d < 1.3 ? { x: e.x, z: e.z, r: 1.3, fn: e.eat } : null } } finally { g.eatable = null } this.goal('去找媽媽', { x: EX, z: EZ + 9, near: 4 }); if (e.eaten) await g.wait(0.8) }
     // 第一次躲藏：一隻迅猛龍經過。最近的蕨叢發亮，靠近就會被帶進去；拖越久帶得越遠，第一次一定躲得成
       const th = g.time; await g.until(() => Math.hypot(p.x - NX, p.z - NZ) > 13 && !g.bug.on || g.time - th > 5); const own = this.token, download = g.need(['raptor']); if (download) await this.downloaded(download, own); /* 下載途中回巢或重來了：這一段作廢 */ if (own !== this.token) throw new Cancel(); const a = Math.atan2(EX - p.x, EZ - p.z), r = g.spawn('raptor', 0.24, p.x + Math.sin(a + 0.25) * 14, p.z + Math.cos(a + 0.25) * 14, a + Math.PI); let N = this.cover(p.x, p.z); g.nook = { ...N, pull: 3, grab: 16, hold: 2.6, in: false }; const o = { x: N.x, z: N.z, near: 0.2, h: 0.85, icon: 'hid' }
-      let st = 0, tt = 0, w = 0; const side = Math.random() < 0.5 ? -1 : 1; r.data.keep = true; r.brain = (q, dt) => { tt += dt; w += dt; /* 第一次躲：手放開了牠才會走 */ if (st === 2 && !g.coach.done('stay')) w = Math.min(w, 0.8); if (st > 0 && g.nook?.in) g.cy += wrap(p.to(q) - g.cy) * (1 - Math.exp(-dt * 1.7)); const n = g.nook ?? N, d = q.dist(p); if (st === 0) { const b = Math.atan2(q.x - p.x, q.z - p.z) + Math.sin(tt * 0.45) * 0.5, D = Math.max(7.5, 13 - tt * 0.6); q.go(p.x + Math.sin(b) * D, p.z + Math.cos(b) * D, q.walk * 0.85); if (d < D + 1) q.face(p); q.rig.lookYaw = Math.sin(q.t * 1.3) * 0.7; B.spot.v = g.hidden ? 0 : clamp(0.24 + (15 - d) * 0.03, 0, 0.5) } else if (st === 1) { const b = Math.atan2(q.x - n.x, q.z - n.z), X = n.x + Math.sin(b) * 3.3, Z = n.z + Math.cos(b) * 3.3, e = Math.hypot(X - q.x, Z - q.z); q.go(X, Z, Math.min(q.walk * 2.7, 0.5 + e * 1.3)); q.solid = false; if (e < 0.6 || w > 6) { st = 2; w = 0; g.audio.play('chatter', { x: q.x, z: q.z, vol: 1, ref: 8 }) } } else if (st === 2) { q.stop(); q.wantYaw = Math.atan2(n.x - q.x, n.z - q.z) + 0.3 * side; q.rig.lookYaw = Math.sin(w * 3.4) * 0.8; q.target.lower = 0.5; if (w > 1.9) { st = 3; q.target.lower = 0; q.rig.lookYaw = 0 } } else { const b = Math.atan2(q.x - n.x, q.z - n.z) + side * 0.35; q.go(q.x + Math.sin(b) * 12, q.z + Math.cos(b) * 12, q.walk * 2.2) } }
+      let st = 0, tt = 0, w = 0; const side = Math.random() < 0.5 ? -1 : 1; r.data.keep = true; r.brain = (q, dt) => { tt += dt; w += dt; if (st > 0 && g.nook?.in) g.cy += wrap(p.to(q) - g.cy) * (1 - Math.exp(-dt * 1.7)); const n = g.nook ?? N, d = q.dist(p); if (st === 0) { const b = Math.atan2(q.x - p.x, q.z - p.z) + Math.sin(tt * 0.45) * 0.5, D = Math.max(7.5, 13 - tt * 0.6); q.go(p.x + Math.sin(b) * D, p.z + Math.cos(b) * D, q.walk * 0.85); if (d < D + 1) q.face(p); q.rig.lookYaw = Math.sin(q.t * 1.3) * 0.7; B.spot.v = g.hidden ? 0 : clamp(0.24 + (15 - d) * 0.03, 0, 0.5) } else if (st === 1) { const b = Math.atan2(q.x - n.x, q.z - n.z), X = n.x + Math.sin(b) * 3.3, Z = n.z + Math.cos(b) * 3.3, e = Math.hypot(X - q.x, Z - q.z); q.go(X, Z, Math.min(q.walk * 2.7, 0.5 + e * 1.3)); q.solid = false; if (e < 0.6 || w > 6) { st = 2; w = 0; g.audio.play('chatter', { x: q.x, z: q.z, vol: 1, ref: 8 }) } } else if (st === 2) { q.stop(); q.wantYaw = Math.atan2(n.x - q.x, n.z - q.z) + 0.3 * side; q.rig.lookYaw = Math.sin(w * 3.4) * 0.8; q.target.lower = 0.5; if (w > 1.9) { st = 3; q.target.lower = 0; q.rig.lookYaw = 0 } } else { const b = Math.atan2(q.x - n.x, q.z - n.z) + side * 0.35; q.go(q.x + Math.sin(b) * 12, q.z + Math.cos(b) * 12, q.walk * 2.2) } }
       g.audio.play('chatter', { x: r.x, z: r.z, vol: 1, ref: 14 }); g.slow(0.35, 1.0); this.goal('躲起來', o); g.objective = o; const T0 = g.time; let nx = 0
       const tk = g.tick; void tk; this.watch(); const wt = g.tick!; g.tick = (dt) => { wt(dt); const n = g.nook; if (n?.in && st && st < 3) n.hold = 0.25; if (!n || n.in || st) return; const t = g.time - T0; if (t < 1.4 || g.idle > 0.3) g.cy += wrap(Math.atan2(n.x - p.x, n.z - p.z) - g.cy) * (1 - Math.exp(-dt * (t < 1.4 ? 9 : 2.2))); n.pull = t > 3 ? 40 : 3 + t * 0.8; n.grab = 40; if ((nx -= dt) <= 0) { nx = 0.5; const c = this.cover(p.x, p.z); if (Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(n.x - p.x, n.z - p.z) - 2) { n.x = o.x = c.x; n.z = o.z = c.z; N = c } } }
       await g.until(() => !!g.nook?.in); st = 1; w = 0; g.objective = null; g.audio.play('rustle', { vol: 0.8 }); g.fx.leaves(N.x, ground(N.x, N.z) + 0.3, N.z, 1.1, 14); await g.wait(0.35); g.hud.pop('hid', 'good'); g.audio.play('win', { vol: 0.35 }); g.addGrow(0.1)
@@ -94,7 +95,7 @@ export class Missions {
   near(x: number, z: number, r: number) { const p = this.g.player; return Math.hypot(p.x - x, p.z - z) < r }
   /** 成長過場：畫面暗下、字卡、換成下一個體型 */
   async grow(name: string, icon: string) {
-    const g = this.g; g.lock = true; g.invuln = 99; g.hud.cine(true); g.audio.loop('music', null, 0, 1.5); await g.wait(0.6); g.hud.fade(1, 1.1); await g.wait(1.2); g.hud.show(false); g.audio.play('grow', { vol: 0.9 }); g.hud.card(`<h2>${name}</h2><div class="un">${ICON[icon]}</div>`); await g.wait(3.4); g.hud.card(null); await g.wait(0.5); g.hud.cine(false)
+    const g = this.g; g.lock = true; g.invuln = 99; g.hud.cine(true); g.audio.loop('music', null, 0, 1.5); await g.wait(0.6); g.hud.fade(1, 1.1); await g.wait(1.2); g.hud.show(false); g.audio.play('grow', { vol: 0.9 }); g.hud.card(`<h2>${name}</h2><div class="un">${ICON[icon]}</div>`); await g.wait(1.8); g.hud.card(null); await g.wait(0.5); g.hud.cine(false)
   }
   say(t: string, s = 4) { this.g.hud.caption(t, s); void this.g.audio.say(t) }
   // ---- 十個檢查點
@@ -107,14 +108,14 @@ export class Missions {
         // 正面低角度看牠鑽出來 → 繞到側面，讓牠和低下頭的母龍同框對看
         const f = smooth(0, 1, c0.fk), q = smooth(0, 1, c0.sk); if (f) { V1.set(lerp(NX + 0.12, NX - 1.12, q), gy + lerp(0.40, 0.52, q), lerp(NZ + 0.94, NZ - 0.34, q)); V2.set(lerp(NX - 0.02, NX + 0.06, q), gy + lerp(0.40, 0.70, q), lerp(NZ, NZ - 0.80, q)); pos.lerp(V1, f); look.lerp(V2, f); fv = lerp(fv, lerp(44, 60, q), f) } return fv }
       g.later(0.9, () => { if (!taps) { shake = 0.8; g.audio.play('crack', { vol: 0.4, rate: 0.75 }); g.audio.play('chirp1', { vol: 0.22, rate: 0.8 }) } }); g.coach.ask = { op: 'hatch', v: new THREE.Vector3(NX, ground(NX, NZ) + 0.36, NZ) }; g.input.enabled = true
-      // 每點一下就掉一塊殼、蛋晃得更厲害；連點三下馬上出來。沒點就一直等，隔一下自己搖一搖
+      // 一次敲開，保留碎殼動畫
       g.noSkip = true; g.input.take(); g.tapped = false; const egg = this.egg as THREE.Mesh; g.props.crackEgg(egg, 0, new THREE.Vector3(NX - 0.62, ground(NX, NZ) + 0.6, NZ + 1.72))
-      while (taps < 3) {
-        for (;;) { const t0 = g.time; await g.until(() => g.tapped || g.time - t0 > 2.6); if (g.tapped) break; shake = 0.75; g.audio.play('crack', { vol: 0.3, rate: 0.75 }) } g.tapped = false; taps++; shake = 1 + taps * 0.25; g.props.crackEgg(egg, taps, new THREE.Vector3(NX - 0.62, ground(NX, NZ) + 0.6, NZ + 1.72)); g.audio.play('crack', { vol: 0.9, rate: 0.9 + taps * 0.12 }); if (taps > 1) g.audio.play('chirp1', { vol: 0.35 + taps * 0.1, rate: 0.9 }); const y = ground(NX, NZ)
+      {
+        for (;;) { const t0 = g.time; await g.until(() => g.tapped || g.time - t0 > 2.6); if (g.tapped) break; shake = 0.75; g.audio.play('crack', { vol: 0.3, rate: 0.75 }) } g.tapped = false; taps = 3; shake = 1 + taps * 0.25; g.props.crackEgg(egg, taps, new THREE.Vector3(NX - 0.62, ground(NX, NZ) + 0.6, NZ + 1.72)); g.audio.play('crack', { vol: 0.9, rate: 0.9 + taps * 0.12 }); if (taps > 1) g.audio.play('chirp1', { vol: 0.35 + taps * 0.1, rate: 0.9 }); const y = ground(NX, NZ)
         for (let i = 0; i < 2 + taps * 2; i++) { const m = g.props.chip(0.10 + Math.random() * 0.13), a = -0.35 + (Math.random() - 0.5) * 2.4, v = 0.5 + Math.random() * 0.7; m.position.set(NX + Math.sin(a) * 0.1, y + 0.34 + Math.random() * 0.12, NZ + Math.cos(a) * 0.1); m.rotation.set(Math.random() * 6, Math.random() * 6, 0); chips.push({ m, v: [Math.sin(a) * v, 1.0 + Math.random() * 1.0, Math.cos(a) * v], w: (Math.random() - 0.5) * 16 }); this.eggObjs.push(m) }
         g.fx.dust(NX, NZ, 0.35, 5, 0.35); g.fx.spark(NX, y + 0.45, NZ, 0.22, [0.9, 0.8, 0.62], 7); g.addShake(0.34); buzz(taps > 2 ? 'medium' : 'light'); await g.wait(taps > 2 ? 0.24 : 0.14)
       }
-      g.noSkip = false; g.coach.learn('hatch'); g.coach.ask = null; this.eggs(true); for (const c of chips) { g.props.group.add(c.m); this.eggObjs.push(c.m) } g.hud.bare(false); g.hud.cine(true); c0.f = 1; g.audio.play('chirp2', { vol: 0.8 }); g.audio.play('crack', { vol: 1, rate: 0.8 }); g.fx.dust(NX, NZ, 0.4, 5, 0.4); g.fx.spark(NX, ground(NX, NZ) + 0.4, NZ + 0.1, 0.3, [0.92, 0.86, 0.7], 16); p.d.visible = true; p.data.hideMe = false; p.place(NX, NZ - 0.12, 0.05); p.target.crouch = 1; p.rig.lookPitch = 0.4; await g.wait(0.6)
+      g.noSkip = false; g.coach.learn('hatch'); g.coach.ask = null; g.hud.ctx('crack','破殼',false,false); this.eggs(true); for (const c of chips) { g.props.group.add(c.m); this.eggObjs.push(c.m) } g.hud.bare(false); g.hud.cine(true); c0.f = 1; g.audio.play('chirp2', { vol: 0.8 }); g.audio.play('crack', { vol: 1, rate: 0.8 }); g.fx.dust(NX, NZ, 0.4, 5, 0.4); g.fx.spark(NX, ground(NX, NZ) + 0.4, NZ + 0.1, 0.3, [0.92, 0.86, 0.7], 16); p.d.visible = true; p.data.hideMe = false; p.place(NX, NZ - 0.12, 0.05); p.target.crouch = 1; p.rig.lookPitch = 0.4; await g.wait(0.6)
       p.target.crouch = 0; p.rig.lookPitch = 0; p.target.shake = 0.9; await g.wait(0.6); p.target.shake = 0; p.target.jaw = 0.8; g.audio.play('chirp1', { vol: 0.8 }); await g.wait(0.45); p.target.jaw = 0; mom.target.eat = 1; mom.target.lower = 0.6; await g.wait(0.35)
       c0.s = 1; p.wantYaw = 3.0; p.rig.lookPitch = -0.6; g.audio.play('growl', { vol: 0.3, rate: 0.7 }); await g.wait(1.2); p.target.jaw = 0.6; g.audio.play('chirp2', { vol: 0.6 }); await g.wait(0.3); p.target.jaw = 0; await g.wait(0.7)
       mom.brain = null; mom.target.eat = 0; mom.target.lower = 0; mom.wantYaw = 2.0; await g.wait(0.3); p.rig.lookYaw = p.rig.lookPitch = 0; p.wantYaw = 1.7; mom.roar(2.6, 'roar_mom', 0.9); g.addShake(0.6); await g.wait(2.1); mom.brain = B.walkTo(NX + 52, NZ - 26, mom.walk * 1.35)
@@ -126,9 +127,10 @@ export class Missions {
       const g = this.g, p = this.setup(cont, 'baby', EX - 18, EZ + 10, 1.95, 0.1, 'dawn'); const m = g.spawn('edmonto', 1.0, EX + 6, EZ + 2, 2.2); m.brain = B.guardNest(EX, EZ, 6.4); const es: { m: THREE.Object3D; x: number; z: number; eaten: boolean }[] = []; for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU + 0.3, r = i % 2 ? 0.95 : 0.55; es.push(g.props.egg(EX + Math.cos(a) * r, EZ + Math.sin(a) * r, 0.15, 0.6)) }
       // 一顆滾出來的蛋就在前面十公尺：先嘗到甜頭，再去巢裡冒險。前幾秒鏡頭會慢慢轉向它
       const ea = Math.atan2(EX - p.x, EZ - p.z), ed = Math.hypot(EX - p.x, EZ - p.z); if (ed > 15) { es.push(g.props.egg(p.x + Math.sin(ea) * 10, p.z + Math.cos(ea) * 10, 0.17, 0.6)) } const stray = ed > 15 ? es[7] : null, t0 = g.time; this.eggObjs.push(...es.map((e) => e.m))
-      let n = 0; g.hud.pips(0, 3, 'egg'); this.goal('偷蛋', { x: EX, z: EZ, near: 3.2, h: 0.8 }); this.watch()
-      try { let lt = g.time, lastEgg: typeof es[number] | undefined; while (n < 3) { await this.frame(); const dt = g.time - lt; lt = g.time; let e = es[0], best = Infinity
+      let n = 0; g.hud.pips(0, 3, 'egg'); this.goal('偷蛋', { x: stray?.x ?? EX, z: stray?.z ?? EZ, near: 0.7, h: 0.8, icon: 'eat' }); this.watch()
+      try { let chosen: typeof es[number] | undefined, lt = g.time, lastEgg: typeof es[number] | undefined; while (n < 3) { await this.frame(); const dt = g.time - lt; lt = g.time; let e = es[0], best = Infinity
         for (const q of es) if (!q.eaten) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < best) { best = d; e = q } }
+        if (chosen !== e) { chosen = e; this.goal('', {x:e.x,z:e.z,near:.7,h:.8,icon:'eat'}) }
         const R = e === stray ? 1.3 : 0.75, dx = e.x - p.x, dz = e.z - p.z; if (g.objective) { /* 標記停在最近的那顆蛋上 */ g.objective.x = e.x; g.objective.z = e.z; g.objective.near = 0.7 } if (e === stray && g.time - t0 < 14 && (p.sp > 0.2 || g.idle > 0.6)) g.cy += wrap(Math.atan2(dx, dz) - g.cy) * (1 - Math.exp(-dt * 1.6)); if (e === stray && g.time - t0 > 5) this.roll(e, dt); const near = Math.hypot(dx, dz) < R
         if (near && e === lastEgg && g.eatable) { g.eatable.x = e.x; g.eatable.z = e.z; continue }
         lastEgg = near ? e : undefined
@@ -137,12 +139,12 @@ export class Missions {
     },
     // 2 穿過迅猛龍的地盤，回到媽媽身邊
     async (cont) => {
-      const g = this.g, p = this.setup(cont, 'baby', EX + 2, EZ - 3, 1.7, 0.76, 'dawn'); this.goal('回媽媽身邊', { x: MX, z: MZ, near: 6, h: 2.4 })
+      const g = this.g, p = this.setup(cont, 'baby', EX + 2, EZ - 3, 1.7, 0.76, 'dawn'); this.goal('回媽媽身邊', { x: MX, z: MZ, near: 6, h: 2.4, icon: 'duo' })
       const mom = g.spawn('rex', 1.0, MX + 2, MZ, -1.3); mom.name = 'mom'; mom.brain = (a) => { a.stop(); a.target.eat = 0.3 + 0.2 * Math.sin(a.t * 0.4); a.rig.lookYaw = Math.sin(a.t * 0.5) * 0.7 }
       const ln = (t: number, o: number) => [lerp(EX, MX, t) + o * 0.1, lerp(EZ, MZ, t) + o]; const r1 = g.spawn('raptor', 0.25, ...(ln(0.27, 6) as [number, number]), 2), r2 = g.spawn('raptor', 0.23, ...(ln(0.52, -7) as [number, number]), 0), r3 = g.spawn('raptor', 0.24, ...(ln(0.72, 8) as [number, number]), 3)
       r1.brain = B.patrol([ln(0.27, 8), ln(0.24, -7), ln(0.38, -2)]); r2.brain = B.patrol([ln(0.5, -8), ln(0.56, 7), ln(0.45, 6)]); r3.brain = B.patrol([ln(0.72, 9), ln(0.7, -5), ln(0.78, -9), ln(0.8, 3)]); this.watch()
-      void this.teach(() => g.coach.done('sniff')).catch(() => {})
-      await g.until(() => this.near(MX, MZ, 7.5) && g.coach.done('sniff')); g.objective = null; g.hud.objective(''); g.hud.eye(0); g.hud.hid(false); g.lock = true; g.invuln = 99; g.hud.cine(true); mom.brain = (a) => { a.stop(); a.face(p) }; mom.target.eat = 0
+      // 光路持續顯示，玩家不用額外按嗅聞。
+      await g.until(() => this.near(MX, MZ, 7.5)); g.objective = null; g.hud.objective(''); g.hud.eye(0); g.hud.hid(false); g.lock = true; g.invuln = 99; g.hud.cine(true); mom.brain = (a) => { a.stop(); a.face(p) }; mom.target.eat = 0
       const chase = [r1, r2, r3].sort((a, b) => a.dist(p) - b.dist(p))[0]; const a0 = Math.atan2(p.x - mom.x, p.z - mom.z); for (const [i, r] of [chase, r1 === chase ? r2 : r1].entries()) { r.place(p.x + Math.sin(a0 + 0.35 - i * 0.7) * 6.2, p.z + Math.cos(a0 + 0.35 - i * 0.7) * 6.2, a0 + Math.PI); r.brain = B.walkTo(p.x + Math.sin(a0 + 0.4 - i * 0.8) * 2.7, p.z + Math.cos(a0 + 0.4 - i * 0.8) * 2.7, 1.9) } B.spot.v = 0; g.tick = null; g.audio.play('screech', { vol: 0.7 })
       const px = p.x, pz = p.z; g.cineT = 0; g.cine = (t, pos, look) => { const k = smooth(0.3, 3.0, t), b = a0 + 1.25, d = lerp(2.6, 7.4, k); pos.set(px + Math.sin(b) * d, ground(px, pz) + lerp(0.5, 0.9, k), pz + Math.cos(b) * d); look.set(lerp(px, mom.x, 0.3 * k), ground(px, pz) + lerp(0.4, 2.3, k), lerp(pz, mom.z, 0.3 * k)); return 58 }
       p.wantYaw = a0; await g.wait(2.0); mom.go(p.x, p.z, mom.walk * 0.4); await g.wait(0.5); mom.roar(3.0, 'roar_mom', 1); mom.brain = (a) => { a.stop(); a.face(chase) }; g.addShake(0.95); g.roarWave(mom, 0); await g.wait(0.5); for (const r of [r1, r2, r3]) r.brain = (a) => { const y = Math.atan2(a.x - px, a.z - pz); a.go(a.x + Math.sin(y) * 9, a.z + Math.cos(y) * 9, 5.5) }; g.audio.play('screech', { vol: 0.9, rate: 1.2 }); await g.wait(2.4); mom.brain = null; mom.stop(); mom.target.lower = 0.8; mom.target.eat = 0.62; p.wantYaw = p.to(mom); p.target.jaw = 0.8; g.audio.play('chirp1', { vol: 0.9 }); await g.wait(1.8); p.target.jaw = 0
@@ -231,6 +233,8 @@ export class Missions {
     ...TREK.map((f) => (cont: boolean) => f(this, cont)),
     () => playCrown(this, 16),
     () => playCrown(this, 17),
+    () => playBay(this, 18),
+    () => playBay(this, 19),
   ]
   /** 守領地：闖入者一個接一個，第一個就站在鏡頭正前方吼，之後越來越強；箭頭一直指著牠 */
   async intruder(n: number) {
@@ -257,7 +261,7 @@ export class Missions {
   /** 幼龍階段：眼睛圖示與心跳 */
   watch() { const g = this.g; let hb = 0, nx = 0; g.tick = (dt) => { const v = B.spot.v, p = g.player;
     // 有迅猛龍靠近時，最近的一叢就亮起來；走近會被輕輕帶進去
-    if (this.cp !== 0 && (nx -= dt) <= 0) { nx = 0.4; const near = !g.lock && g.actors.some((a) => a.kind === 'raptor' && a.dist(p) < 15); if (!near) g.nook = null; else if (!g.nook?.in) { const c = this.cover(p.x, p.z); if (Math.hypot(c.x - p.x, c.z - p.z) < 13) g.nook = { ...c, pull: v > 0.12 ? 3.2 : 1.6, grab: v > 0.12 ? 9 : 0, hold: 0, in: false }; else g.nook = null } }
+    if (this.cp !== 0 && save.precise && (nx -= dt) <= 0) { nx = 0.4; const near = !g.lock && g.actors.some((a) => a.kind === 'raptor' && a.dist(p) < 15); if (!near || g.nook?.in) g.nook = null; else if (!g.nook?.in) { const c = this.cover(p.x, p.z); if (Math.hypot(c.x - p.x, c.z - p.z) < 13) g.nook = { ...c, pull: v > 0.12 ? 3.2 : 1.6, grab: v > 0.12 ? 9 : 0, hold: 0, in: false }; else g.nook = null } }
     let close = false; for (const a of g.actors) if (a !== p && a.name !== 'mom' && a.dist(p) < 20) { close = true; break } g.hud.eye(v); g.hud.hid(g.hidden && close && v < 0.9 && !g.lock); B.spot.v = 0; hb -= dt; if (v > 0.3 && hb <= 0) { hb = lerp(1.0, 0.42, clamp(v)); g.audio.play('heart', { vol: 0.35 + v * 0.45 }) } } }
 }
 export { STAGE, wrap }

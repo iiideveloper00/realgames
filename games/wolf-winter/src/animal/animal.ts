@@ -16,19 +16,25 @@ export function balanceFur() {
 /** 一隻會動的動物：骨架＋毛皮網格＋投影網格。只負責外觀與步態，行為在 game/ 裡。 */
 export class Animal {
   rig: Rig; sp: Species; group = new THREE.Group(); fur: FurMat; private lods: THREE.SkinnedMesh[] = []; private caster: THREE.SkinnedMesh; lod = -1; visible = true; radius: number; hero = false; /** 擋到鏡頭時變淡：1＝正常 */ fade = 1; veil = false; private soft = false; /** 主角與家人多一點補光，不會糊成黑影 */ lit = 0; shown = false; want = 3; cover = 0; tris = 0; private n = 0; private thin: boolean
-  constructor(scene: THREE.Scene, species: string, coat: string | Coat, scale = 1) {
-    this.sp = SPECIES[species]; this.rig = new Rig(this.sp, scale); this.radius = this.sp.height * 1.5 * scale
+  constructor(scene: THREE.Scene, species: string, coat: string | Coat, scale = 1, shape?: Species) {
+    this.sp = shape || SPECIES[species]; this.rig = new Rig(this.sp, scale); this.radius = this.sp.height * 1.5 * scale
     this.fur = furMaterial(typeof coat === 'string' ? COATS[coat] || COATS.iron : coat, FUR_Q.a2c, this.sp.fur)
     const m4 = new THREE.Matrix4()
     // 自己給外接球（圓心就是動物的位置）：不給的話，第一次畫到時 three 會在 CPU 上把每個頂點蒙皮一遍，卡一下
-    const mk = (g: THREE.BufferGeometry, m: THREE.Material) => { const s = new THREE.SkinnedMesh(g, m); s.bindMode = 'detached'; s.bind(this.rig.skel, m4); s.frustumCulled = false; s.matrixAutoUpdate = false; s.boundingSphere = new THREE.Sphere(this.rig.pos, this.radius); return s }
+    const mk = (g: THREE.BufferGeometry, m: THREE.Material) => { const s = new THREE.SkinnedMesh(g, m); s.bindMode = 'detached'; s.bind(this.rig.skel, m4); s.frustumCulled = false; s.matrixAutoUpdate = false; s.updateMatrixWorld = fixedWorld; s.boundingSphere = new THREE.Sphere(this.rig.pos, this.radius); return s }
     const thin = (this.thin = species === 'deer' || species === 'stag')
     for (let i = 0; i < 3; i++) { const s = mk(furGeometry(this.sp, i, 3), this.fur.mat); s.receiveShadow = true; s.visible = false; s.renderOrder = -10; this.group.add(s); this.lods.push(s) }
     this.caster = mk(furGeometry(this.sp, this.sp.lods[2].tris > 700 ? 2 : 1, 0), CAST); this.caster.castShadow = true; this.caster.customDepthMaterial = DEEP; casters(scene).add(this.caster)
     scene.add(this.group); LIVE.add(this)
   }
   update(dt: number, ground: Ground, cam: THREE.Camera, frustum: THREE.Frustum, shadowR = 45) {
-    this.rig.update(dt, ground); const u = this.fur.u; u.uNear.value = this.fade; u.uAmt.value.w = this.hero ? 1 : this.lit; if (this.hero || this.lit) u.uSnow.value = Math.min(u.uSnow.value, this.rig.want.lie > .5 ? .85 : .42)   // 身上的雪別多到和雪地分不開（趴在雪裡的除外）
+    // 足跡、踩雪和地面高度仍更新。只省下遠處視錐外、不投影的關節運算。
+    const pos = this.rig.pos, range = shadowR * Math.max(.5, this.sp.height * this.rig.scale / .8)
+    // 敵狼叼著幼狼時仍以嘴部定位，保留原來的骨架更新距離。
+    const poseR = this.sp.name === 'wolf' ? range + 40 : Math.max(36, range + 3)
+    const pose = this.hero || cam.position.distanceToSquared(pos) < poseR * poseR ||
+      frustum.intersectsSphere(SPH.set(C.copy(pos), this.radius + 6))
+    this.rig.update(dt, ground, pose); const u = this.fur.u; u.uNear.value = this.fade; u.uAmt.value.w = this.hero ? 1 : this.lit; if (this.hero || this.lit) u.uSnow.value = Math.min(u.uSnow.value, this.rig.want.lie > .5 ? .85 : .42)   // 身上的雪別多到和雪地分不開（趴在雪裡的除外）
     const distance = cam.position.distanceTo(this.rig.pos), d = distance / Math.max(.5, this.sp.height * this.rig.scale / .8); const near = d < (this.hero ? FUR_Q.dist[0] : 1.7) ? 0 : d < FUR_Q.dist[1] ? 1 : 2
     const vis = this.visible && this.fade > .02 && frustum.intersectsSphere(SPH.set(C.copy(this.rig.pos).setY(this.rig.pos.y + this.sp.height * .5), this.radius))
     if (near !== this.lod) this.lod = near
@@ -46,5 +52,7 @@ export class Animal {
   get layers() { return this.n }
   dispose(scene: THREE.Scene) { LIVE.delete(this); scene.remove(this.group); this.caster.removeFromParent(); this.fur.dispose(); this.rig.skel.dispose() }
 }
+// detached 骨架已輸出世界座標，四個網格的世界與反綁定矩陣恆為單位矩陣。
+function fixedWorld() {}
 const SPH = new THREE.Sphere(), C = new THREE.Vector3(), CAST = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), DEEP = new THREE.MeshDepthMaterial()   // 動物自己一份影子材質：跟石頭共用的話，three 每格都要在「有骨架／沒骨架」之間重找兩次著色器
 

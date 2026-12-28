@@ -1,9 +1,27 @@
 import { CLOCK, RELAY, VP } from './util'
 import { DAILY, HULL_RATING, MISSIONS, MODS, ModId, RELICS, SPECIES, SpeciesId, UPGRADES, UpId } from './config'
+import { ZONES, zonePic, type ZoneId } from './daily'
 import type { Result } from './dives'
 import './style.css'
 const S = (d: string, vb = 24) => `<svg viewBox="0 0 ${vb} ${vb}">${d}</svg>`
+// 兩站共用原本的冰海底圖，在舷窗上用極光和白鯨辨認站點。
+function polarBadge(i:number) {
+  if(i!==14 && i!==15)return ''
+  const shape=i===14
+    ? '<path stroke="#95ffe7" d="M2 15Q6 6 12 11T22 6M3 19Q6 10 12 15T21 11"/><path d="M7 8V4m-2 2h4"/>'
+    : '<path fill="white" stroke="none" d="M2 12Q3 6 9 7C14 7 15 13 19 13Q20 10 23 10L22 14L23 17Q20 17 19 15L13 14Q13 17 9 18L10 15Q2 16 1 13Z"/><circle fill="#063040" stroke="none" cx="5" cy="11" r=".9"/>'
+  return '<span class="polarBadge" aria-hidden="true">'+S(shape)+'</span>'
+}
 export const IC = {
+  wreck: S('<path d="M2 9L10 12L8 17L4 15ZM12 13L22 16L18 20L11 18ZM6 10L8 5L12 7L10 12M15 14L17 8"/>'),
+  ribs: S('<path d="M3 19Q0 5 12 4Q24 5 21 19M7 20Q4 9 12 9Q20 9 17 20M12 4V9"/>'),
+  dodge: S('<path d="M8 6L2 12L8 18M16 6L22 12L16 18M2 12H22"/>'),
+  fish: S('<path d="M2 12Q9 2 17 10L22 7V17L17 14Q9 22 2 12Z"/><circle cx="7" cy="11" r="1"/>'),
+  buoy: S('<path d="M3 18Q6 16 9 18T15 18T21 18M6 15Q6 9 12 9T18 15ZM12 9V3L17 5L12 7"/>'),
+  cut: S('<circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><circle cx="12" cy="4" r="2.6" fill="currentColor"/>'),
+  ice: S('<path d="M2 16L7 6L11 10L14 4L22 16ZM3 20H21M7 6L8 13L11 10"/>'),
+  beluga: S('<path d="M2 12Q3 5 9 7C14 7 15 13 19 13Q20 10 23 10L22 14L23 17Q20 17 19 15L13 14Q13 17 9 18L10 15Q2 16 1 13Z"/><circle cx="5" cy="11" r=".8"/>'),
+  shard: S('<path d="M4 5Q12 1 20 5L15 12L17 15L11 21L4 5ZM6 9Q11 6 16 9"/>'),
   sonar: S('<circle cx="12" cy="12" r="1.6"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/>'),
   lamp: S('<path d="M3 9.5h4l3.5-3v11L7 14.500H3zM14 12h7M13.600 8l5.900-3M13.600 16l5.900 3"/>'),
   arm: S('<path d="M4 20l5-7 5 1.500M9 13l-1-1.500M14 14.500l2-3M16 11.500c-1.500-2-.8-4.800 1.400-6.200M16 11.500c2.400.4 4.700-1.200 5-3.600"/><circle cx="4" cy="20" r="1.300"/>'),
@@ -242,7 +260,7 @@ export class Hud {
   }
   photo(id: SpeciesId, cv: HTMLCanvasElement, pts: number) {
     const f = el('div', 'fl'), e = el('div', 'pho'), n = el('p', '', `<b>${SPECIES[id].zh}</b><em>+${pts}</em>`); e.append(cv, n); this.hud.append(f, e); f.animate([{ opacity: .9 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' }).onfinish = () => f.remove(); this.fly = id
-    let s = this.obj.querySelector(`[data-k=${id}]`) as HTMLElement | null, bk: HTMLElement | null = null; if (!s) { bk = s = el('div', 'bk', IC.book); this.hud.insertBefore(bk, e) } const r = s.getBoundingClientRect(), dx = r.left + r.width / 2 - innerWidth / 2, dy = r.top + r.height / 2 - innerHeight * .44
+    let s = (this.hud.querySelector('.itinerary .next') ?? this.obj.querySelector(`[data-k=${id}]`)) as HTMLElement | null, bk: HTMLElement | null = null; if (!s) { bk = s = el('div', 'bk', IC.book); this.hud.insertBefore(bk, e) } const r = s.getBoundingClientRect(), dx = r.left + r.width / 2 - innerWidth / 2, dy = r.top + r.height / 2 - innerHeight * .44
     const land = () => { if (!e.isConnected) return; if (this.fly === id) this.fly = ''; e.remove(); if (bk) { bk.classList.add('hit'); CLOCK.set(() => bk!.remove(), 520) } }, a = e.animate(this.flyK(dx, dy), { duration: 1700, easing: 'cubic-bezier(.4,.1,.4,1)' }); a.onfinish = land; a.oncancel = land
   }
   /** 記錄到生物：只報名字、星等、點數；介紹在圖鑑 */
@@ -305,12 +323,25 @@ export class Hud {
   drop(v: number) { if (this.ch('drop', Math.round(v * 295))) (this.btn.drop.querySelector('.pg circle') as SVGElement).style.strokeDashoffset = String(295.3 * (1 - v)) }
   private sink: ((e: HTMLElement) => void) | null = null
   /** 等那片海域準備好：主按鈕轉圈 */ busy(on: boolean, txt = '') { this.scr?.querySelectorAll<HTMLElement>('.go').forEach((b) => { b.classList.toggle('w', on); const q = b.firstChild; if (q?.nodeType !== 3) return; if (on && txt) { b.dataset.t ??= q.textContent!; q.textContent = txt } else if (!on && b.dataset.t) { q.textContent = b.dataset.t; delete b.dataset.t } }) }
-  screen(e: HTMLElement | null) { if (this.sink) { if (e) this.sink(e); return } this.scr?.remove(); this.scr = e; if (e) this.root.insertBefore(e, this.root.lastElementChild) }
+  screen(e: HTMLElement | null) { if (this.sink) { if (e) this.sink(e); return } this.offs.forEach(f=>f()); this.scr?.remove(); this.scr = e; if (e) this.root.insertBefore(e, this.root.lastElementChild) }
   /** 載入中就能按「下潛」：按了先記著，載完自動出發。整段載入都是同一顆按鈕，手指按到一半才不會被換掉 */
   want = false
-  loading(p: number) { let e = this.root.querySelector('.scr.load') as HTMLElement | null; if (!e) { e = el('div', 'scr title load', '<h1>深海潛航</h1><div class="row"><button class="go">下潛</button>' + HAND + '</div>'); this.scr = e; this.root.prepend(e) } if (!this.scr) this.scr = e; const b = e.querySelector('.go') as HTMLButtonElement; if ((window as any).W1) this.want = true; if (!b.dataset.k) { b.dataset.k = '1'; b.onclick = null; e.onclick = () => { this.want = true; b.classList.add('w') } /* 點畫面任何地方都算 */ } b.classList.toggle('w', this.want); b.style.setProperty('--p', String(p)) }
-  title(go: () => void, book: () => void, meet?: { last: string; next: string }, eco?: HTMLElement, nova?: { pic: string; name: string; go: () => void }) { const e = el('div', 'scr title', `<h1>深海潛航</h1>`), r = el('div', 'row'), b = el('button', 'go', '下潛'), k = el('button', 'ghost', '圖鑑'); b.onclick = go; k.onclick = book; r.append(b, k); r.insertAdjacentHTML('beforeend', HAND); e.append(r); if (eco) e.append(eco); { const t = performance.now(); e.onclick = (ev) => { if (!(ev.target as Element).closest('button') && performance.now() - t > 350) go() } } /* 點畫面任何地方也是下潛 */ if (nova) { /* 新地方：發亮的舷窗，按了直接下去 */ const m = el('button', 'nova', `<i></i><img src="img/z_${nova.pic}.webp" alt=""><b>${nova.name}</b>`); m.setAttribute('aria-label', nova.name); m.onclick = nova.go; e.append(m) } else if (meet) { /* 回來的人先看到上次遇見的，旁邊是還沒見過的那一隻 */ const m = el('button', 'meet', `<img src="img/${meet.last}.webp" alt="">${meet.next ? `<span><img src="img/s_${meet.next}.webp" alt=""></span>` : ''}`); m.setAttribute('aria-label', '圖鑑'); m.onclick = book; e.append(m) } this.screen(e) }
-  /** 要按住 0.6 秒才算的按鈕：小孩亂點不會離開遊戲。短按只會晃一下、提示「按住」 */
+  loading(p: number) { let e = this.root.querySelector('.scr.load') as HTMLElement | null; if (!e) { e = el('div', 'scr title load', '<h1>深海潛航</h1><div class="row"><button class="go">玩</button>' + HAND + '</div>'); this.scr = e; this.root.prepend(e) } if (!this.scr) this.scr = e; const b = e.querySelector('.go') as HTMLButtonElement; if ((window as any).W1) this.want = true; if (!b.dataset.k) { b.dataset.k = '1'; b.onclick = null; e.onclick = () => { this.want = true; b.classList.add('w') } /* 點畫面任何地方都算 */ } b.classList.toggle('w', this.want); b.style.setProperty('--p', String(p)) }
+  private portalHome(parent:HTMLElement){
+    if(window.parent===window)return
+    const b=el('button','ib portal',S('<path d="M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10"/>'))
+    b.setAttribute('aria-label','主頁')
+    b.onclick=()=>window.parent.postMessage({type:'portal-home'},location.origin)
+    parent.append(b)
+  }
+  title(go:()=>void,chart:()=>void,_meet?:unknown,_eco?:HTMLElement,_nova?:unknown,next=''){
+    const e=el('div','scr title','<h1>深海潛航</h1>'),r=el('div','row'),b=el('button','go','玩')
+    const k=el('button','ib atlasEntry',IC.chart)
+    k.setAttribute('aria-label','碼頭海圖');k.onclick=chart;b.onclick=go
+    r.append(b);r.insertAdjacentHTML('beforeend',HAND)
+    e.append(el('p','','下一站　'+next),r,k)
+    this.portalHome(e);this.screen(e)
+  }
   /** 入口網站的選單開著：按到一半的長按取消、飛到一半的照片停住，回來接著演 */
   private offs = new Set<() => void>(); private fz: Animation[] = []
   private diveAnimations: Animation[] = []
@@ -324,20 +355,50 @@ export class Hud {
     }
   }
   freeze(on: boolean) { this.root.inert = on; if (on) { this.offs.forEach((f) => f()); this.fz = this.root.getAnimations({ subtree: true }).filter((a) => a.playState === 'running'); for (const a of this.fz) { a.pause(); a.currentTime = a.currentTime /* 立刻停，不等下一格 */ } } else { for (const a of this.fz) if (a.playState === 'paused') a.play(); this.fz = [] } }
-  private hold(ic: string, name: string, f: () => void) {
-    const b = el('button', 'hold', ic + '<svg class="pg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46"/></svg>'); b.setAttribute('aria-label', name); b.dataset.hold = '1'; let t = 0, owner: number | null = null
-    const cut = () => off(false), off = (tap: boolean) => { this.offs.delete(cut); owner = null; if (!t) return; clearTimeout(t); t = 0; b.classList.remove('h'); if (tap) { b.classList.remove('no'); void b.offsetWidth; b.classList.add('no') } }
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (owner !== null || this.root.inert) return; owner = e.pointerId; b.classList.remove('no'); b.classList.add('h'); b.setPointerCapture(e.pointerId); this.offs.add(cut); t = window.setTimeout(() => { t = 0; owner = null; this.offs.delete(cut); if (b.isConnected && !this.root.inert && !document.hidden) f() }, 600) }); for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) b.addEventListener(type, e => { if (e.pointerId === owner) off(type === 'pointerup') }); b.addEventListener('keydown', (e) => { if (e.code === 'Enter' && !e.repeat) f() }); return b
+  paused(cb:{go:()=>void;again:()=>void;home:()=>void;ql:()=>void;ask:()=>void;chart:()=>void;
+    camera:()=>boolean;raised:boolean;swap:()=>boolean;aid:()=>boolean;left:boolean;easy:boolean},extra:HTMLElement,q:number,eco?:HTMLElement){
+    const e=el('div','scr mid ps'),c=el('div','cn'),m=el('div','pg0')
+    const add=(root:HTMLElement,ic:string,label:string,run:()=>void)=>{
+      const b=el('button','ib',ic);b.setAttribute('aria-label',label)
+      b.onclick=()=>{if(!this.root.inert && !root.inert)run()};root.append(b);return b
+    }
+    const ask=(ic:string,name:string,run:()=>void)=>{
+      add(c,ic,name,()=>{
+        const panel=el('div','decide',ic)
+        const dismiss=()=>{panel.inert=true;panel.remove();this.offs.delete(dismiss);c.inert=m.inert=extra.inert=false}
+        c.inert=m.inert=extra.inert=true;this.offs.add(dismiss)
+        add(panel,'✓','是',()=>{dismiss();run()})
+        add(panel,'✕','否',dismiss);e.append(panel)
+      })
+    }
+    ask(IC.ship,'回首頁',cb.home);ask(IC.again,'重來',cb.again)
+    add(c,IC.chart,'海圖',cb.chart)
+    const view=add(c,IC.cam,'俯視',()=>view.classList.toggle('on',cb.camera()))
+    view.classList.toggle('on',cb.raised)
+    const swap=add(c,'⇄','左右手互換',()=>swap.classList.toggle('on',cb.swap()))
+    const aid=add(c,'幫忙','幫忙',()=>aid.classList.toggle('on',cb.aid()))
+    swap.classList.toggle('on',cb.left);aid.classList.toggle('on',cb.easy)
+    ask(IC.gem,'畫質 '+(q+1),cb.ql)
+    if(eco)c.append(eco)
+    this.portalHome(c)
+    const b=add(m,'繼續','繼續',cb.go);b.className='go'
+    add(m,'？','操作',cb.ask).className='qm'
+    e.append(c,m,extra);this.screen(e)
   }
-  /** 暫停頁：正中央一顆「繼續」，點空白處也是繼續；會離開這趟的兩顆縮在左上角，要按住 */
-  paused(cb: { go: () => void; again: () => void; home: () => void; ql: () => void; ask: () => void }, extra: HTMLElement, q: number, eco?: HTMLElement) {
-    const e = el('div', 'scr mid ps'), b = el('button', 'go', '繼續'), a = el('button', 'qm', '？'), c = el('div', 'cn'), t = performance.now(); a.setAttribute('aria-label', '操作'); a.onclick = cb.ask; b.onclick = cb.go; c.append(this.hold(IC.ship, '回船上', cb.home), this.hold(IC.again, '重來', cb.again), this.hold(IC.gem + `<em>${[0, 1, 2].map((i) => `<i class="${i <= q ? 'on' : ''}"></i>`).join('')}</em>`, '畫質', cb.ql) /* 換畫質會重新載入，也要按住 */); if (eco) c.append(eco); const m = el('div', 'pg0'); m.append(b, a); e.append(c, m, extra)
-    e.addEventListener('pointerdown', (ev) => { if (!(ev.target as Element).closest('button,.sls') && performance.now() - t > 350) cb.go() }); this.screen(e)
-  }
-  /** 海圖第一頁：下一站的大照片和一顆「出發」，點照片任何地方都是出發；其他都收在右上角的地圖裡 */
   private next(s: DockState, cb: DockCb) {
     const g = s.big, e = el('div', 'scr big', `<img class="bp" src="img/b_${g.pic}.webp" alt=""><h2>${g.name}${g.st ? star(g.st) : ''}</h2>`), m = el('button', 'ib bm', IC.chart + (s.dots.length ? '<i></i>' : '')), b = el('button', 'go', (g.cost ? `升級${IC.pts}${g.cost.toLocaleString()}` : '出發') + HAND), t = performance.now(); m.setAttribute('aria-label', '海圖'); b.setAttribute('aria-label', g.cost ? '升級' : '出發')
     m.onclick = () => cb.tab(cb.home()); b.onclick = cb.go; e.onclick = (ev) => { if (!g.cost /* 要花點數的只認按鈕 */ && !(ev.target as Element).closest('button') && performance.now() - t > 350) cb.go() }; e.append(m, b); this.screen(e)
+  }
+  private album(d:DockState['day']){
+    const album=el('section','atlas')
+    for(const zone of Object.keys(ZONES) as ZoneId[]){
+      const grade=' CBAS'[d.atlas?.[zone]??0]?.trim() || ''
+      const card=el('span', (grade?'earned ':'')+(zone===d.today?'today':''),
+        '<img loading="lazy" src="img/z_'+zonePic(zone)+'.webp" alt="'+ZONES[zone].zh+'">'+(zone==='floe'&&grade?polarBadge(15):'')+'<b>'+grade+'</b>')
+      card.dataset.grade=grade
+      album.append(card)
+    }
+    return album
   }
   private pics = new Map<string, HTMLImageElement>()
   /** 先把下一張大照片解碼好，換頁時不會閃 */
@@ -348,14 +409,24 @@ export class Hud {
     bk.setAttribute('aria-label', '返回'); bk.onclick = () => (s.tab === 'book' ? cb.back() : cb.tab('go')); top.append(bk); if (s.tab !== 'book') /* 圖鑑只有照片，其他都從海圖進去 */ { for (const [k, n, ic] of [['job', '海圖', IC.chart], ['base', '基地', IC.base], ['gear', '潛艇', IC.sub], ['book', '圖鑑', IC.book]] as [Tab, string, string][]) { const on = k === s.tab || (k === 'job' && sea), b = el('button', on ? 'on' : '', `${ic}<span>${n}</span>${s.dots.includes(k) ? '<i></i>' : ''}`); b.setAttribute('aria-label', n); b.onclick = () => { if (!on) cb.tab(k === 'job' ? cb.home() : k) }; top.append(b) } top.append(el('span', 'sp')); if (!sea) { const b = el('button', 'go tg', '出發'); b.onclick = cb.go; top.append(b) } /* 每一頁都看得到出發 */ top.append(el('b', 'pt', P(s.pts))) } e.append(top, body)
     if (sea) { // 海圖上的照片圖釘：點哪裡就去哪裡
       const l = el('div', 'sea', '<canvas></canvas>'), r = el('div', 'det'), pins: { b: HTMLElement; x: number; z: number; far: boolean; i: number }[] = [], day = s.tab === 'day', d = s.day
-      const pin = (i: number, pic: string, name: string, x: number, z: number, cls: string, h: string, f: () => void) => { const b = el('button', 'pin ' + cls, `<img src="img/z_${pic}.webp" alt="">${h}`); if (i === s.current) { b.classList.add('here'); b.setAttribute('aria-current','location') }
+      const pin = (i: number, pic: string, name: string, x: number, z: number, cls: string, h: string, f: () => void) => { const b = el('button', 'pin ' + cls, `<img src="img/z_${pic}.webp" alt="">${(i===14||i===15)&&s.open(i)?polarBadge(i):''}${h}`); if (i === s.current) { b.classList.add('here'); b.setAttribute('aria-current','location') }
         b.setAttribute('aria-label', name + (i === s.current ? ' 目前位置' : '')); b.dataset.i = String(i); b.onclick = f; l.append(b); pins.push({ b, x, z, far: x > 500, i }); return b }
       MISSIONS.forEach((m, i) => { const lock = !s.open(i), b = pin(i, m.pic, m.name, m.at[0], m.at[1], `${s.fin[i] ? 'ok' : ''} ${lock ? 'lock' : ''} ${!day && i === s.sel ? 'sel' : ''} ${s.next.tab === 'job' && s.next.sel === i ? 'rec' : ''}`, lock ? IC.lock : s.fin[i] ? star(s.fin[i]) : '', () => { if (!lock) return cb.sel(i); b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); const q = pins.find((q) => q.i === (s.fin[m.after] || m.after < 0 ? m.also : m.after))!.b; q.classList.add('rec') }) })
       pin(DAILY, d.pic, '今天', d.at[0], d.at[1], `day ${day ? 'sel' : ''} ${d.best ? 'ok' : s.next.tab === 'day' ? 'rec' : ''}`, `<u>${d.best ? d.best.g : '今天'}</u>`, () => cb.tab('day'))
       let pic = '', name = '', h = '', go = '出發', f = cb.go
       if (day) { pic = d.pic; name = d.zone; if (d.best) go = '再潛'; h = `<ul class="ck">${d.goals.map((g) => `<li>${g.txt}</li>`).join('')}</ul>` } /* 天候看海水、成績看圖釘 */
       else { const m = MISSIONS[s.sel]; pic = m.pic; name = m.name; if (m.hull > s.ups.hull) { go = '升級'; f = () => cb.tab('gear') } h = `<ul class="ck"><li class="${s.fin[s.sel] ? 'ok' : ''}">完成<em>${P(m.reward)}</em></li>${m.ch.map((c, i) => `<li class="${s.ch[s.sel * 2 + i] ? 'ok' : ''}">${c}</li>`).join('')}</ul>${s.best[s.sel] ? `<p class="bt">${Math.floor(s.best[s.sel] / 60)}:${String(Math.floor(s.best[s.sel] % 60)).padStart(2, '0')}</p>` : ''}` }
-      r.innerHTML = `<div class="pic"><img src="img/z_${pic}.webp" alt=""><h2>${name}</h2></div><p class="seaDepth">${day ? d.m : MISSIONS[s.sel].sub}　耐壓 ${HULL_RATING[s.ups.hull]} m</p>${h}`; const g = el('button', 'go', go); g.onclick = f; r.firstElementChild!.append(g); body.append(l, r)
+      r.innerHTML = `<div class="pic"><img src="img/z_${pic}.webp" alt=""><h2>${name}</h2></div><p class="seaDepth">${day ? d.m : MISSIONS[s.sel].sub}　耐壓 ${HULL_RATING[s.ups.hull]} m</p>${h}`; if(!day&&(s.sel===14||s.sel===15))r.firstElementChild!.classList.add('icePic'); const g = el('button', 'go', go); g.onclick = f; r.firstElementChild!.append(g)
+      if(day){
+        const strip=el('section','diveWeek')
+        for(let i=0;i<7;i++){
+          const row=d.log[i], stamp=el('span','')
+          if(row){stamp.textContent=row.g;stamp.setAttribute('aria-label',row.d+' '+row.g)}
+          strip.append(stamp)
+        }
+        r.append(strip,this.album(d))
+      }
+      body.append(l, r)
       const lay = () => { const w = l.clientWidth, hh = l.clientHeight; if (!w) return; l.classList.toggle('grid', w < 310); if (w < 310) { for (const q of pins) q.b.style.cssText = ''; return } /* 太窄排不下圖釘：改成格子 */ const M = cb.board(l.querySelector('canvas')!, w, hh), R = w < 400 ? 28 : 29, ps = pins.map((q) => ({ q, x: q.far ? w - R - 10 : M.X(q.z), y: q.far ? R + 10 : M.Y(q.x), ox: 0, oy: 0 })); for (const o of ps) { o.ox = o.x; o.oy = o.y; if (o.q.i === DAILY) { o.x += 3; o.y -= 5 } }
         for (let n = 0; n < 60; n++) { for (let i = 0; i < ps.length; i++) for (let j = 0; j < i; j++) { const A = ps[i], B = ps[j], dx = A.x - B.x || .1, dy = A.y - B.y || .1, D = Math.hypot(dx, dy), k = (R * 2 + 11 - D) / 2; if (k > 0) { A.x += dx / D * k; A.y += dy / D * k; B.x -= dx / D * k; B.y -= dy / D * k } } for (const o of ps) { o.x = Math.max(R + 9, Math.min(w - R - 11, o.x)); o.y = Math.max(R + 9, Math.min(M.top - R - 13, o.y)) } }
         // 圖釘互推到邊界仍放不下（包括選中放大的那顆），退回可捲動格子。
@@ -376,6 +447,15 @@ export class Hud {
           else g.append(el('div','no',pic))
         }
       }
+      if (s.fin[14]) {
+        g.append(el('div','bh','冰層之下　'+(s.fin[15]?2:1)+'/2'))
+        for(const i of [14,15]){
+          const pic='<span class="icePrint">'+ph('z_ice')+(s.fin[i]?polarBadge(i):'')+'</span>'
+          if(s.fin[i]) add(pic+'<b>'+MISSIONS[i].name.split('・')[1]+'</b>'+star(s.fin[i]),MISSIONS[i].ch.join('　'))
+          else g.append(el('div','no',pic))
+        }
+      }
+      if(s.day.atlas)g.append(this.album(s.day))
       body.append(g) }
     this.screen(e)
   }
@@ -391,7 +471,16 @@ export class Hud {
     /* 畫兩次：第一次整張重畫，第二次只更新一小塊——瀏覽器這兩種用的繪圖程式不一樣，玩的時候多半是後者 */ const both = async () => { box.classList.remove('n'); await shown(); box.classList.add('n'); await shown() }
     if (hud) {
       await raf()
-      const h = this.hud.cloneNode(true) as HTMLElement, q = (s: string) => h.querySelector(s) as HTMLElement; h.className = 'hud'; h.style.visibility = 'visible'; h.querySelectorAll<HTMLElement>('[hidden]').forEach((e) => (e.hidden = false))
+      const h = this.hud.cloneNode(true) as HTMLElement, q = (s: string) => h.querySelector(s) as HTMLElement; h.className = 'hud guided'
+      const context=h.querySelector('.context')
+      if(context){
+        context.innerHTML=IC.scan
+        q('.destination i').innerHTML=IC.arm
+        q('.destination').style.transform='translate(320px,145px)'
+        q('.itinerary').innerHTML='<i>✓</i><i class="next">'+IC.sonar+'</i><i>'+IC.ship+'</i>'
+        q('.current path').setAttribute('d','M220 300 L320 145')
+      }
+      h.style.visibility = 'visible'; h.querySelectorAll<HTMLElement>('[hidden]').forEach((e) => (e.hidden = false))
       h.querySelectorAll<HTMLElement>('.mk').forEach((m, i) => { const e = i > 6; m.className = 'mk ' + 'ocswd'[i % 5] + (e ? ' e' : ''); m.style.transform = `translate(${60 + i * 50}px,${120 + (i % 3) * 60}px)`; m.firstElementChild!.innerHTML = e ? '<path d="M5 4l15 8-15 8 4-8z"/>' : ['<path d="M12 4l8 8-8 8-8-8z"/>', '<circle cx="12" cy="12" r="5"/>', '<path d="M4 13h16l-3 5H7zM12 13V5l5 5"/>'][i % 3]; if (e) (m.firstElementChild as SVGElement).style.transform = `rotate(${i}rad)`; m.lastElementChild!.textContent = `${i}62 m？` })
       await raf()
       const fly: [HTMLElement, number][] = [] /* 照片飛到一半的三個樣子 */; q('.crack').style.opacity = '.5'; q('.card').className = 'card in'; q('.card').innerHTML = `<b>鯨鯊</b>${star(2)}<em>+1234567890</em>`; q('.toast').className = 'toast in w'; q('.toast').textContent = '超過耐壓'; q('.rad').className = 'rad in'; q('.rad').textContent = '永海號失聯'; q('.vf').classList.add('ok'); q('.vf .msg').textContent = '靠近一點'
@@ -409,6 +498,6 @@ export class Hud {
   }
   sliders(v: { music: number; sfx: number; voice: number }, cb: (m: number, s: number, v: number) => void) { const d = el('div', 'sls', ([['音樂', IC.music, v.music], ['音效', IC.sfx, v.sfx], ['語音', IC.voice, v.voice]] as [string, string, number][]).map(([n, i, x]) => `<label class="sl">${i}<input aria-label="${n}" type="range" min="0" max="1" step=".05" value="${x}"></label>`).join('')), i = d.querySelectorAll('input'); (d.children[2] as HTMLElement).hidden = !this.hasVoice; i.forEach((x) => (x.oninput = () => cb(+i[0].value, +i[1].value, +i[2].value))); return d }
 }
-export interface DockState { current: number; can: (k: UpId | ModId) => boolean; open: (i: number) => boolean; tab: Tab; pts: number; sel: number; fin: Record<number, number>; ch: Record<number, boolean>; best: Record<number, number>; ups: Record<UpId, number>; base: Partial<Record<ModId, number>>; seen: Record<string, number>; photo: Record<string, number>; relics: string[]; needHull: boolean; big: { pic: string; name: string; st: number; cost: number }; next: { txt: string; tab: Tab; sel?: number }; dots: Tab[]; day: { at: [number, number, number]; m: string; zone: string; pic: string; cond: string[]; mul: number; goals: { txt: string; pts: number }[]; rare: string; best: { s: number; g: string } | null; log: { d: string; g: string }[] } }
+export interface DockState { current: number; can: (k: UpId | ModId) => boolean; open: (i: number) => boolean; tab: Tab; pts: number; sel: number; fin: Record<number, number>; ch: Record<number, boolean>; best: Record<number, number>; ups: Record<UpId, number>; base: Partial<Record<ModId, number>>; seen: Record<string, number>; photo: Record<string, number>; relics: string[]; needHull: boolean; big: { pic: string; name: string; st: number; cost: number }; next: { txt: string; tab: Tab; sel?: number }; dots: Tab[]; day: { atlas?:Record<string,number>; today:string; at: [number, number, number]; m: string; zone: string; pic: string; cond: string[]; mul: number; goals: { txt: string; pts: number }[]; rare: string; best: { s: number; g: string } | null; log: { d: string; g: string }[] } }
 export interface DockCb { tab: (t: Tab) => void; /** 圖鑑的返回：從哪裡來就回哪裡 */ back: () => void; sel: (i: number) => void; go: () => void; buy: (k: UpId) => void; build: (k: ModId) => void; /** 海圖頁：今天的還沒潛就先看今天 */ home: () => Tab; board: (cv: HTMLCanvasElement, w: number, h: number) => ReturnType<import('./map').SeaMap['board']> }
 export { DAILY }

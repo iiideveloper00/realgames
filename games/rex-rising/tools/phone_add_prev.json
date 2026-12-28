@@ -1,0 +1,111 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 330,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.crown('prey');return G.cps})()"
+    ],
+    [
+      "wait",
+      5000
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "爭食_慢4倍"
+    ],
+    [
+      "shot",
+      "爭食"
+    ],
+    [
+      "js",
+      "window.__game.crown('herd')"
+    ],
+    [
+      "wait",
+      5000
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "三角龍群_慢4倍"
+    ],
+    [
+      "shot",
+      "三角龍群"
+    ],
+    [
+      "js",
+      "window.__game.crown('leader')"
+    ],
+    [
+      "wait",
+      5000
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "護幼_慢4倍"
+    ],
+    [
+      "shot",
+      "護幼"
+    ],
+    [
+      "js",
+      "window.__game.crown('ridge')"
+    ],
+    [
+      "wait",
+      5000
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "王者之爭_慢4倍"
+    ],
+    [
+      "shot",
+      "王者之爭"
+    ]
+  ]
+}

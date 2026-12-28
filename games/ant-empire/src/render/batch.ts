@@ -31,7 +31,25 @@ export class Batch {
   /** 同一隻的零件都同色：先存好這一隻的列與染色，再逐件 part()，不必每件傳一串數字 */
   row(i: number, c: THREE.Color, rim: number) { this.at = i * this.parts; const k = this.ink; k[0] = c.r; k[1] = c.g; k[2] = c.b; k[3] = rim } private at = 0; private ink = new Float32Array(4)
   part(p: number, m: THREE.Matrix4) { const e = m.elements, d = this.data, k = this.ink; let o = (this.at + p) * 16; d[o++] = e[0]; d[o++] = e[4]; d[o++] = e[8]; d[o++] = e[12]; d[o++] = e[1]; d[o++] = e[5]; d[o++] = e[9]; d[o++] = e[13]; d[o++] = e[2]; d[o++] = e[6]; d[o++] = e[10]; d[o++] = e[14]; d[o++] = k[0]; d[o++] = k[1]; d[o++] = k[2]; d[o] = k[3] }
-  copy(i: number, from: Batch, j: number) { const w = this.parts * 16, a = this.data, b = from.data; for (let k = 0, x = i * w, y = j * w; k < w; k++) a[x + k] = b[y + k] }
+  /** 六足的局部 +Z 就是兩關節的差。直接填三列，不必先組 4×4 再轉置。 */
+  bone(p:number, a:THREE.Vector3, b:THREE.Vector3, up:THREE.Vector3, thick=1) {
+    const x=b.x-a.x, y=b.y-a.y, z=b.z-a.z, l=Math.sqrt(x*x+y*y+z*z)||1e-4
+    let u=up.y*z-up.z*y, v=up.z*x-up.x*z, w=up.x*y-up.y*x
+    const n=u*u+v*v+w*w
+    if(n<1e-6*l*l){ u=1; v=w=0 }
+    else { const inv=1/Math.sqrt(n); u*=inv; v*=inv; w*=inv }
+    const d=this.data, i=(this.at+p)*16, k=thick/l, c=this.ink
+    d[i]=u*thick; d[i+1]=(y*w-z*v)*k; d[i+2]=x; d[i+3]=a.x
+    d[i+4]=v*thick; d[i+5]=(z*u-x*w)*k; d[i+6]=y; d[i+7]=a.y
+    d[i+8]=w*thick; d[i+9]=(x*v-y*u)*k; d[i+10]=z; d[i+11]=a.z
+    d[i+12]=c[0]; d[i+13]=c[1]; d[i+14]=c[2]; d[i+15]=c[3]
+  }
+  private views: Float32Array[] = []
+  view(row: number) {
+    const w = this.parts * 16
+    return this.views[row] ??= this.data.subarray(row * w, (row + 1) * w)
+  }
+  copy(i: number, from: Batch, j: number) { this.view(i).set(from.view(j)) }
   private show() { this.geo.instanceCount = this.n; this.mesh.visible = this.ready && (this.n > 0 || this.shadowN > 0) }
   /** 只傳有在用的那幾列 */
   flush(n = this.n) { this.n = n; this.show(); const r = Math.max(n, this.shadowN); if (r > 0 && this.ready) batchKit.put(this.tex, r) }

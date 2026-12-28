@@ -24,6 +24,12 @@ export class Ant {
   /** 沒事做時回到的狀態 */
   get rest(): State { return this.side ? (this.raid ? 'raid' : 'guard') : 'follow' }
 }
+// 跟隨的隊形只取決於序號；轉向、避障、追趕照常逐格計算。
+const formation: { x:number; z:number }[] = []
+function followOffset(k:number) {
+  const q = (k * 2.4) % 6.283, r = 9 + Math.floor(k / 7) * 7
+  return formation[k] = { x: Math.cos(q) * r, z: Math.sin(q) * r }
+}
 export class Colony {
   ants: Ant[] = []; workers = 0; soldiers = 0; private outT = 0; lost = 0; out = 7; mul = 1; call = 130; tough = 1; /** 0～1：跟著走的同伴排成隊伍的程度 */ march = 0; private head = V(0, 0, 1); private still = 0; private visit: Ant | null = null; private visitT = 3; private lookT = 0
   constructor(private g: Game) {}
@@ -43,6 +49,29 @@ export class Colony {
   /** 帶隊進攻 */
   charge() { let n = 0; const p = this.g.player.b.c, sp = this.g.boss; for (const a of this.ants) if (a.side === 0 && a.st === 'follow') { if (sp?.active && sp.st !== 'hide' && sp.c.distanceTo(p) < 95) { a.st = 'attack'; a.leg = sp.pickLeg(a.b.c); a.foe = null; n++ } else { const f = this.nearestFoe(a, 70); if (f) { a.st = 'attack'; a.foe = f; n++ } } } return n }
   nearestFoe(a: Ant, r: number, raid = false) { let b: Ant | null = null, bd = r; for (const o of this.ants) if (o.side !== a.side && o.alive && o.st !== 'nest' && o.st !== 'bridge' && (!raid || o.raid)) { const d = o.b.c.distanceTo(a.b.c); if (d < bd) { bd = d; b = o } } return b }
+  meet(n:number){
+    let need=n-this.followers
+    for(const a of this.ants){
+      if(need<=0)break
+      if(a.side||!a.alive||a.busy||a.st==='follow'||a.st==='bridge'||a.st==='held'||a.st==='pit')continue
+      this.emerge(a);a.b.c.copy(this.g.player.b.c).addScaledVector(a.b.f,10)
+      a.b.snap();a.st='follow';need--
+    }
+  }
+  helpCarry(it:Item){
+    let need=this.g.food.need(it)-it.ants.filter(Boolean).length
+    for(const a of this.ants){
+      if(need<=0)break
+      if(a.side||!a.alive||a.busy||a.item||!['wander','nest','follow','home','trail'].includes(a.st))continue
+      if(a.st==='nest'||a.b.c.distanceTo(it.c)>50){
+        this.emerge(a)
+        a.b.c.copy(it.c).addScaledVector(a.b.f,it.def.r+10)
+        a.b.c.y=groundH(a.b.c.x,a.b.c.z)+BODY_H
+        a.b.snap()
+      }
+      a.st='follow';this.attach(a,it);need--
+    }
+  }
   assign(it: Item, list?: Ant[]) { for (const a of list ?? this.ants) if (a.side === 0 && a.st === 'follow' && a.b.c.distanceTo(it.c) < 70) this.attach(a, it) }
   attach(a: Ant, it: Item) {
     if (it.tag === 'leg' && this.g.mission?.id === 'm2' && it.player < 0 && (!this.g.coach.knows('grip') || !this.g.coach.knows('beat')) && it.ants.filter(Boolean).length >= it.def.slots - 1) return false
@@ -163,7 +192,7 @@ export class Colony {
         case 'approach': { const it = a.item; if (!it || it.done) { a.unhaul(); break } g.food.slot(it, a.slot, _b); const x = _b.x, z = _b.z; a.wade = water.on && wet(x, z) < 2.5 && hyp(x - b.c.x, z - b.c.z) < 44 /* 位子在水面上：最後幾步涉水過去，不然永遠湊不滿 */; const c = it.c; const dx = x - b.c.x, dz = z - b.c.z; let tx = x, tz = z; const side = (b.c.x - c.x) * (x - c.x) + (b.c.z - c.z) * (z - c.z); if (side < 0 && hyp(dx, dz) > 8) { const px = -(z - c.z), pz = x - c.x, s = Math.sign(px * (b.c.x - c.x) + pz * (b.c.z - c.z)) || 1, l = hyp(px, pz) || 1, r = Math.max(it.def.rx, it.def.rz) + 7; tx = c.x + (px / l) * s * r; tz = c.z + (pz / l) * s * r } if (this.steer(a, tx, tz, a.speed * 1.15, dt) < 2.4 && hyp(dx, dz) < 2.6) { a.st = 'haul'; a.set = true; a.t = 0; g.audio.play('grab', 0.25) } if (a.t > 14) a.unhaul(); break }
         case 'haul': { const it = a.item; if (!it || it.done) { a.unhaul(); break } g.food.slot(it, a.slot, _b); _b.x += Math.sin(a.t * 11 + a.bob) * 0.12; _b.z += Math.cos(a.t * 9 + a.bob) * 0.12; g.food.seat(b, _b, it, dt); break }
         case 'follow': {
-          if (a === this.visit && this.call4(a, dt)) break; const k = fi++, ring = 9 + Math.floor(k / 7) * 7, q = (k * 2.4) % 6.283, base = p.climbing && p.alt > 8 ? _b.set(p.b.c.x, 0, p.b.c.z) : _b.copy(p.b.c).addScaledVector(p.b.f, calm && !p.grip ? 4 : -7 - Math.min(16, nf * 0.6)); /* 平常圍在四周，打鬥時才退到背後 */ let tx = base.x + Math.cos(q) * ring, tz = base.z + Math.sin(q) * ring; if (calm && !p.grip && !p.climbing) { this.part(tx, tz, _b); tx = _b.x; tz = _b.z } if (g.robot.on && g.robot.danger(tx, tz, 6) && !g.robot.danger(p.b.c.x, p.b.c.z)) { g.robot.exit(tx, tz, _b); tx = _b.x; tz = _b.z } const it = p.grip; if (it) { const dx = tx - it.c.x, dz = tz - it.c.z, l = hyp(dx, dz) || 1, m = Math.max(it.def.rx, it.def.rz) + 8; if (l < m) { tx = it.c.x + (dx / l) * m; tz = it.c.z + (dz / l) * m } } /* 沒輪到扛的站在外圈，不鑽到東西底下 */ const d = hyp(tx - b.c.x, tz - b.c.z)
+          if (a === this.visit && this.call4(a, dt)) break; const k = fi++, offset = formation[k] ?? followOffset(k), base = p.climbing && p.alt > 8 ? _b.set(p.b.c.x, 0, p.b.c.z) : _b.copy(p.b.c).addScaledVector(p.b.f, calm && !p.grip ? 4 : -7 - Math.min(16, nf * 0.6)); /* 平常圍在四周，打鬥時才退到背後 */ let tx = base.x + offset.x, tz = base.z + offset.z; if (calm && !p.grip && !p.climbing) { this.part(tx, tz, _b); tx = _b.x; tz = _b.z } if (g.robot.on && g.robot.danger(tx, tz, 6) && !g.robot.danger(p.b.c.x, p.b.c.z)) { g.robot.exit(tx, tz, _b); tx = _b.x; tz = _b.z } const it = p.grip; if (it) { const dx = tx - it.c.x, dz = tz - it.c.z, l = hyp(dx, dz) || 1, m = Math.max(it.def.rx, it.def.rz) + 8; if (l < m) { tx = it.c.x + (dx / l) * m; tz = it.c.z + (dz / l) * m } } /* 沒輪到扛的站在外圈，不鑽到東西底下 */ const d = hyp(tx - b.c.x, tz - b.c.z)
           if (d < 40) a.far = false; if (this.march > 0.35 && a.t > 0 && d < 90) { this.file(a, k, nf, dt); break }
           this.steer(a, tx, tz, a.t < 0 ? 0 : d > 30 ? 52 : clamp(d * 2.4, 0, 48), dt); if (d > (g.boss.active || a.far ? 520 : 210)) { a.st = 'wander'; a.t = 0; a.goal.set(0, 0, 0) } break
         }
@@ -191,5 +220,5 @@ export class Colony {
   foes(c: THREE.Vector3, r: number) { for (const a of this.ants) if (a.side === 1 && a.alive && a.b.c.distanceTo(c) < r) return true; return false }
   /** 玩家咬敵蟻 */
   foeNear(r: number): Ant | null { const c = this.g.player.b.c; let b: Ant | null = null; for (const a of this.ants) if (a.side === 1 && a.alive && a.b.c.distanceTo(c) < r) { r = a.b.c.distanceTo(c); b = a } return b }
-  playerBite(): boolean { const p = this.g.player.b; let b: Ant | null = null, bd = 8.4; for (const a of this.ants) if (a.side === 1 && a.alive) { const d = a.b.c.distanceTo(p.c); if (d < bd) { bd = d; b = a } } if (!b) return false; this.damage(b, 17, p.c); _a.copy(b.b.c).sub(p.c).setY(0).normalize(); b.b.c.addScaledVector(_a, 1.2); this.g.fx.crumbs(b.b.c, 3); return true }
+  playerBite(): boolean { const p = this.g.player.b; let b: Ant | null = null, bd = this.g.save.assist?14:8.4; for (const a of this.ants) if (a.side === 1 && a.alive) { const d = a.b.c.distanceTo(p.c); if (d < bd) { bd = d; b = a } } if (!b) return false; this.damage(b, 17, p.c); _a.copy(b.b.c).sub(p.c).setY(0).normalize(); b.b.c.addScaledVector(_a, 1.2); this.g.fx.crumbs(b.b.c, 3); return true }
 }

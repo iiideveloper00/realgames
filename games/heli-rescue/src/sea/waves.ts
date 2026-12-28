@@ -1,4 +1,4 @@
-import { rng } from '../core/math'
+import { rng, smooth } from '../core/math'
 export const NW = 10
 export interface WaveSample { h: number; nx: number; ny: number; nz: number; vx: number; vy: number; vz: number; jac: number }
 /** Gerstner 波組：同一組參數同時給著色器（畫面）和 CPU（浮力、碰浪判定），兩邊永遠一致。 */
@@ -11,9 +11,22 @@ export class Waves {
   windZ = 1
   private base = new Array<number>(NW).fill(0)
   /** 河：水位、順流位移、流動強度；潰堤浪頭：最前緣的 z、高、寬、開 */ level = 0; fx = 0; fz = 0; flow = 0; sz = 0; sh = 0; sw = 1; sk = 0
+  /** 吊運河段中心，其他關卡沿用原本的海面或潰壩。 */
+  channel: number | null = null
+  front(x: number) {
+    if (this.channel !== null) return this.sz + 1.5 * Math.sin((x - this.channel) * .1)
+    return this.sz + Math.sin(x * 0.11) * 3 + Math.sin(x * 0.047 + 1) * 5
+  }
   /** 水位＋浪頭在這裡把水面抬高多少（和著色器同一條式子） */
-  lift(x: number, z: number) { if (this.sk <= 0) return this.level; const s = (this.sz + Math.sin(x * 0.11) * 3 + Math.sin(x * 0.047 + 1) * 5 - z) / this.sw; return this.level + this.sh * this.sk * (s < 0 ? Math.exp(-s * s * 9) : 0.52 + 0.48 * Math.exp(-s * 0.55)) }
-  /** 海：沒有河 */ still() { this.level = this.fx = this.fz = this.flow = this.sk = 0 }
+  lift(x: number, z: number) {
+    if (this.sk <= 0) return this.level
+    const front = this.front(x), s = (front - z) / this.sw
+    // 斷橋：峰谷相隔約 31 m，高差 12%。河岸外側才收低，浪後保留整片高水位。
+    const gain = this.channel === null ? 1 : smooth(54, 36, Math.abs(x - this.channel)) * (1 + .04 * (front - this.sz))
+    const a = s < 0 ? Math.exp(-s * s * 9) : 0.52 + 0.48 * Math.exp(-s * 0.55)
+    return this.level + this.sh * this.sk * gain * a
+  }
+  /** 海：沒有河 */ still() { this.channel = null; this.level = this.fx = this.fz = this.flow = this.sk = 0 }
   set(hs: number, lp: number, dir: number, seed = 5) {
     const r = rng(seed), ratio = [1.55, 1.22, 1, 0.81, 0.63, 0.47, 0.35, 0.25, 0.175, 0.12], w = [0.35, 0.75, 1, 0.82, 0.6, 0.42, 0.3, 0.21, 0.15, 0.1]
     this.windX = Math.sin(dir); this.windZ = Math.cos(dir)

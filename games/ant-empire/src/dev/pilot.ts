@@ -63,29 +63,17 @@ export function pilot(g: Game) {
   /** 打最近的敵蟻直到清空半徑內 */
   const clearFoes = (max = 60, r = 90) => { const t0 = T; let bt = 0; while (T - t0 < max) { const f = g.colony.ants.filter((a) => a.side === 1 && a.alive && a.b.c.distanceTo(g.player.b.c) < r).sort((a, b) => a.b.c.distanceTo(g.player.b.c) - b.b.c.distanceTo(g.player.b.c))[0]; if (!f) break; bt -= 1 / 60; steer(f.b.c.x, f.b.c.z, f.b.c.distanceTo(g.player.b.c) > 7 ? 1 : 0.2); if (bt <= 0) { press(g.colony.followers < 2 ? 'rally' : 'bite'); bt = 0.4 } frame() } stop(); return Math.round(T - t0) }
   /** 每日遠征：依目標玩完一趟 */
-  const day = () => { const R: unknown[] = []; const goal = g.daily!.day.goal
-    if (goal === 'flood') {
-      for (let i=0; i<200 && g.mode==='play'; i++) {
-        const s = g.burrow!.sim
-        if (s.guide.length) s.stroke(s.guide)
-        wait(1)
+  const follow=(until:()=>boolean=()=>false,max=420)=>{
+    stop()
+    for(let i=0;i<20*max&&g.mode==='play'&&!until();i++){
+      if(i%(g.mission?.id==='b5'?20:8)===0){
+        if(g.coach.ready)press('bite')
+        else g.coach.tap(g.hud.x,g.hud.y)
       }
-      return [g.result?.stars]
+      frame(.05)
     }
-    press('rally'); wait(1.5); press('rally'); wait(1)
-    const big = () => g.food.items.filter((i) => i.tag.startsWith('big') && i.eat <= 0).sort((a, b) => Math.hypot(a.c.x, a.c.z) - Math.hypot(b.c.x, b.c.z))
-    if (goal === 'honey') { const t0 = T; while (g.step < 1 && g.mode === 'play' && T - t0 < 300) { const h = g.herd
-      if (g.player.carry) { go(() => g.player.carry ? NEST : null, 7, 30); if (g.player.carry) press('drop'); frame(); continue }
-      if (h.carrying) { go(() => pads[h.fresh()].c, 14, 40); press('bite'); wait(0.6); continue }
-      // 身邊有可採的先採，避免只為了一隻遠方的蚜蟲來回過橋。
-      if (h.ripe(80)) { milk(1, 6); continue }
-      const old = h.move(500); if (old) { go(() => old.p, 6, 20); press('bite'); wait(0.9); continue } milk(1, 6) } R.push(['蜜', g.herd.honey, 'best', g.herd.best, Math.round(T - t0)]) } else if (goal === 'lady') { go(() => pads[g.herd.on(0) ? 0 : 1].c, 12, 40); R.push(beat(240)) } else if (goal === 'petal') { R.push(raft()); const t0 = T; for (let k = 0; k < 8 && g.food.byTag('big0') && g.mode === 'play'; k++) { const it = g.food.byTag('big0')!; if (g.colony.followers < g.food.need(it)) { go(() => NEST, 24, 40); press('rally'); wait(1.4) } go(() => (it.done ? null : it.c), it.def.r + 7, 50); const t1 = T; while (!it.done && T - t1 < 60 && g.mode === 'play') { const b = g.player.b.c; if (g.player.dead || g.player.b.fly) { frame(); continue } if (!g.player.grip) { if (Math.hypot(b.x - it.c.x, b.z - it.c.z) > it.def.r + 7) go(() => (it.done ? null : it.c), it.def.r + 5, 12); else { steer(it.c.x, it.c.z, 0.5); press('bite') } frame(); continue } const o = { x: 0, z: 0 }; ford(it.c.x, it.c.z, 0, 0, o); steer(o.x, o.z); if (g.food.count(it) < g.food.need(it) && Math.floor(T) % 3 === 0) press('rally'); frame() } stop(); if (it.done || it.eat > 0) break } R.push(['大東西', !g.food.byTag('big0'), Math.round(T - t0), '雨', g.pot.rain.hits]) }
-    else if (goal === 'defend') R.push(guard()); else if (goal === 'beetle') { for (let k = 0; k < 2; k++) { R.push(lure()); R.push(bring('beetle')); wait(1); press('rally'); wait(1) } } else if (goal === 'spider') { R.push(m4(420)); R.push(bring('spider')); press('rally'); wait(1); R.push(bring('bonus')) }
-    else if (goal === 'rescue') { for (let k = 0; k < 9 && g.mode === 'play' && g.food.items.some((i) => i.kind === 'cocoon'); k++) { const c = g.food.items.filter((i) => i.kind === 'cocoon').sort((a, b) => Math.hypot(a.c.x, a.c.z) - Math.hypot(b.c.x, b.c.z))[0]; if (g.colony.followers < 6) { to(nest, 20, 40); press('rally'); wait(1) } to(() => c.c, 45, 50); R.push(['打', clearFoes()]); if (to(() => c.c, 5, 30)) { press('bite'); wait(0.4) } to(nest, 9, 60); wait(0.4) } }
-    else { for (let k = 0; k < 8 && g.mode === 'play'; k++) { const b = big().filter((i) => goal === 'harvest' || k > 5 || i.kind !== 'sugar')[0] ?? big()[0]; if (!b) { if (goal === 'heavy') { wait(4); if (!g.food.items.some((i) => i.tag.startsWith('big'))) break } const c = g.food.items.filter((i) => !i.def.big && !i.holder).sort((x, y) => Math.hypot(x.c.x, x.c.z) - Math.hypot(y.c.x, y.c.z))[0]; if (!c) break; if (g.player.climbing) press('drop'); if (to(() => c.c, 5, 30)) { press('bite'); wait(0.3) } to(nest, 9, 60); wait(0.3); k -= 0.8; continue } if (MAP.id === 'kitchen' && bank(b.c.x, b.c.z) > 0) R.push(cross()); if (g.colony.followers < g.food.need(b)) { to(nest, 22, 50); press('rally'); wait(1.5) } to(() => (b.done ? null : b.c), b.def.r + 8, 60); R.push([b.kind, bring(b.tag, 130), g.got]) } }
-    if (g.encore < 0) wait(6, () => g.encore >= 0) /* 過關的星星亮完才進加碼時間 */; if (g.encore >= 0) { const e0 = Math.round(g.encore), b = big()[0]; if (b) { if (g.colony.followers < g.food.need(b)) { to(nest, 22, 50); press('rally'); wait(1.5) } to(() => (b.done ? null : b.c), b.def.r + 8, 60); R.push(['加碼', e0, b.kind, bring(b.tag, 100)]) } to(nest, 10, 60); wait(0.3); if (g.mode === 'play') g.enterNest() }
-    wait(goal === 'harvest' ? 290 : 8, () => g.mode === 'result'); const r = g.result; R.push(r ? { 星: r.stars, 條件: r.tags.map((t) => t.replace(/<[^>]*>/g, '')), 秒: Math.round(r.time), 糧: r.got, 加碼: r.extra, 損: r.lost } : ['沒結束', g.step, g.mode]); return R }
-  /** 廚房三關 */
+  }
+  const day=()=>{follow();return [g.result?.stars]}
   const k1 = () => { const R: unknown[] = []; to(at('sugar'), 60, 6); R.push(...cross()); R.push(['到糖', to(at('sugar'), 14, 40), g.step]); press('rally'); wait(3); R.push(bring('sugar')); wait(6, () => g.mode === 'result'); R.push(g.result?.stars, Math.round(g.clock)); return R }
   const k2 = () => { const R: unknown[] = []; press('rally'); wait(1); while (g.robot.st === 'idle' && T < 1e5) { steer(K.cheese.x, K.cheese.z); if (g.player.b.c.distanceTo(K.cheese) < 40) stop(); frame() } R.push(['警告', Math.round(g.clock)]); dodge(); R.push(['躲過', g.robot.caught, 'hp', Math.round(g.player.hp), g.step]); if (g.colony.followers < 9) { to(nest, 24, 50); wait(1); press('rally'); wait(1.5) } to(at('cheese'), 16, 60); R.push(bring('cheese')); wait(6, () => g.mode === 'result'); R.push(g.result?.stars, Math.round(g.clock), '吸走', g.robot.caught); return R }
   const k3 = () => { const R: unknown[] = []; press('rally'); wait(3); press('rally'); wait(1); R.push(g.colony.followers, lure()); R.push(bring('beetle')); wait(6, () => g.mode === 'result'); R.push(g.result?.stars, Math.round(g.clock)); return R }
@@ -113,5 +101,5 @@ export function pilot(g: Game) {
   const at = (tag: string) => () => g.food.byTag(tag)?.c ?? null, nest = () => NEST
   /** 開到某一刻就停下來，好拍照：at 回傳 true 的那一格 */
   const until = (run: () => unknown, at: (t: number) => boolean) => { shots = at; try { run(); shots = null; stop(); return '沒等到' } catch (e) { shots = null; stop(); if ((e as Error).message !== '到了') throw e; return Math.round(T) } }
-  return { set care(v: boolean) { care = v }, until, B, pads, NEST, b1, b2, b3, b4, milk, move, beat, go, g, log, m1, m3, m4, k1, k2, k3, day, cross, dodge, bring, lure, guard, wet, K, help, haul, climb, paint, at, nest, SPOT, V, to, wait, press, steer, stop, frame, inp, get t() { return T }, mute(v: boolean) { const e = g.engine as unknown as { render: () => void; _r?: () => void }; if (v) { e._r ??= e.render; e.render = () => {} } else if (e._r) { e.render = e._r; delete e._r } } }
+  return { set care(v: boolean) { care = v }, until, B, pads, NEST, b1, b2, b3, b4, milk, move, beat, go, g, log, m1, m3, m4, k1, k2, k3, day, follow, cross, dodge, bring, lure, guard, wet, K, help, haul, climb, paint, at, nest, SPOT, V, to, wait, press, steer, stop, frame, inp, get t() { return T }, mute(v: boolean) { const e = g.engine as unknown as { render: () => void; _r?: () => void }; if (v) { e._r ??= e.render; e.render = () => {} } else if (e._r) { e.render = e._r; delete e._r } } }
 }

@@ -8,10 +8,12 @@ import { boarding, boardPatient, brake, douse, FIRES, hospital } from './events'
 import { RIGAT, type Zone } from './places'
 import { VALLEY_MISSIONS } from './valley'
 import { bits, breath, clamp, hdist, lerp, smooth, V } from '../core/math'
+import { rotorWind } from './wash'
+import { freight } from './sling'
 import { save, store } from '../core/save'
 export type Kit = 'std' | 'tank' | 'double' | 'calm'
 export type Step = Generator<() => boolean, void, unknown>
-export interface Mission { id: string; no: string; name: string; weather: string; place: string; need: number; total: number; reward: number; par: number; fuel: number; /** 起飛時油箱幾成滿 */ fill?: number; /** 每日出勤的日期 */ key?: string; /** 今天帶的裝備 */ kit?: Kit; run: (g: Game, scene: boolean) => Step; /** 沒寫就是主線 */ kind?: 'story' | 'daily' | 'patrol'; mod?: WeatherMod; zones?: Zone[]; /** 從檢查點重來時保留已救的人 */ staged?: boolean; finish?: (g: Game, t: number) => void }
+export interface Mission { id: string; no: string; name: string; weather: string; place: string; need: number; total: number; reward: number; par: number; fuel: number; /** 起飛時油箱幾成滿 */ fill?: number; /** 每日出勤的日期 */ key?: string; /** 今天帶的裝備 */ kit?: Kit; run: (g: Game, scene: boolean) => Step; /** 沒寫就是主線 */ kind?: 'story' | 'daily' | 'patrol'; mod?: WeatherMod; zones?: Zone[]; power?: boolean; anchorage?: boolean; /** 從檢查點重來時保留已救的人 */ staged?: boolean; finish?: (g: Game, t: number) => void }
 const HQ = '基地', SW = '救生員', DOC = '醫官', wait = (g: Game, s: number) => { const t = g.time; return () => g.time - t > s }
 export const padTop = PAD.y + PADH
 export const home = function* (g: Game, line: string): Step {
@@ -26,7 +28,7 @@ export const MISSIONS: Mission[] = [
     *run(g, scene) {
       const s = yield* bits(cutterS(g.scene)); s.pos.set(166, 0, -21); s.heading = 0.75; g.addShip(s, 0); yield breath; const b = g.saved('釣客') ? null : g.victim('swimmer', '釣客', null, V(236, 0, 46)); if (b) { b.drift.set(0.12, 0, 0.10); b.found = false }
       yield breath
-      // 第一個人：船尾就有人揮手。往前推才飛、按了才放索、按了才收：三件事各自做對一次
+      // 第一個人：船尾就有人揮手。靠近後按一次吊鉤，接人與收索連著做完
       const a = g.saved('水手') ? null : g.victim('crew', '水手', s, V(0, s.deckY(-13) + 0.12, -13), 'wave'); if (scene || !a) g.place(V(150, 36, -34), 0.85); else {
         g.enter(a.center(), 72, 30, PAD, 5); g.ride = g.soft && !save.done.m1; g.radio(HQ, '船上有人受傷，去接他！', '救他！'); g.goal('救人', () => (a.state === 'wait' ? a.center() : null), 12)
         yield () => g.aboard >= 1 && !g.winch.out; g.ride = false; g.praise(); g.checkpoint(); yield wait(g, 0.2)
@@ -110,11 +112,11 @@ MISSIONS.push({
     }
     for (const v of people) {
       const began = g.time
-      let hit = false, auto = false, tried = false, rounds = 0, until = 0, next = began + (g.aboard ? 1.4 + g.aboard * 0.45 : 0.4)
-      const ready = () => !hit && g.time < until
+      let hit = false, auto = false, tried = false, misses = 0, rounds = 0, until = 0, next = began + (g.aboard ? 1.4 + g.aboard * 0.45 : 0.4)
+      const ready = () => !hit && (g.time < until || !!g.pilot && g.time>=began+.4)
       g.goal('燈號', () => v.center())
       g.groups = [{ name: '燈號', n: () => 4 - g.aboard, at: () => v.center(), left: () => Math.max(0, (ready() ? until : next) - g.time) }]
-      g.setAction({ icon: 'lamp', label: '回應燈號', ready, fn: () => { hit = true }, miss: () => { tried = true } })
+      g.setAction({ icon: 'lamp', label: '回應燈號', ready, fn: mine => { hit = true; auto = !mine }, miss: () => { tried = true }, nearMiss: () => { if (++misses >= 3) tried = true } })
       yield () => {
         if (!hit && g.time >= next) {
           // 每個人重新計時，第一次錯過就延長，20 秒後再放寬。
@@ -124,7 +126,7 @@ MISSIONS.push({
         }
         if (!ready()) v.light(false)
         // 代按後必須有新的嘗試，不能放著一路過關。按早了也能再獲援助。
-        if (ready() && (tried || !save.signals?.lastAuto) && g.time - began >= (tried ? 45 : 65)) {
+        if (!g.pilot && ready() && (tried || !save.signals?.lastAuto) && g.time - began >= (tried ? 45 : 65)) {
           auto = g.act()
           if (auto) g.hud.les.assisted = 2
         }
@@ -140,3 +142,5 @@ MISSIONS.push({
     g.setAction(null); g.groups = []; g.goal('', null)
   },
 })
+
+MISSIONS.push(freight('m14'), freight('m15'), rotorWind('m16'), rotorWind('m17'))

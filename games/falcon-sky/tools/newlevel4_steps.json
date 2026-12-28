@@ -1,0 +1,143 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.waitFor=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待畫面逾時')};await G.waitFor(()=>G.ready&&!G.hud.cover);G.click=q=>{const b=document.querySelector(q);if(!b||b.getBoundingClientRect().width<1)throw Error(q);b.click()};G.set({mission:16,stage:16,done:true,prey:30,pts:44,at:undefined,tips:0,stars:Array(16).fill(7),cnt:{}});await G.toTitle();G.seek=(test,secs=180)=>{G.step(secs,1/60,test);if(!test(G.sim))throw Error('找不到畫面 '+G.sim.step);if(G.sim.phase==='fly'&&!document.querySelector('#mark.on'))throw Error('沒有標記')};G.fly=async i=>{G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.mi===i&&G.sim.phase==='fly'&&G.stage.dim<.02&&!document.querySelector('#hud.hide'));G.turbo(0)};G.home=async()=>{G.manual(false);G.turbo(1);G.click('#panel button[aria-label=\"回標題\"]');await G.waitFor(()=>G.sim.phase==='title')};G.end=async()=>{await G.bot();G.seek(s=>s.phase==='nest');await G.bot(false);G.manual(false);G.turbo(1);await G.waitFor(()=>G.sim.phase==='result'&&document.querySelector('#panel.ok .main'))};return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      810
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#panel .chapters');return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      400
+    ],
+    [
+      "shot",
+      "下一站"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#panel .mi.cur');await G.fly(16);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);G.seek(s=>s.cruise.ready&&(true));return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "翻身接食"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#tuck');G.step(.36);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "shot",
+      "慢動作"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.airCatch?.out&&s.stepT>1.2);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "並翼"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.end();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      850
+    ],
+    [
+      "shot",
+      "過關"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.click('#panel .main');await G.fly(17);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===1&&s.cruise.ready);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "第二棒"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===12&&s.cruise.ready);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "金色飛瀑"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.airCatch?.out&&s.stepT>1.2);return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "衝出水簾"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.end();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      920
+    ],
+    [
+      "shot",
+      "結算"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.home();return G.sim.phase+' '+G.sim.mi+' '+G.sim.step})()"
+    ],
+    [
+      "wait",
+      810
+    ],
+    [
+      "shot",
+      "回首頁"
+    ]
+  ]
+}

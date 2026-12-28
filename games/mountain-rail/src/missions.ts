@@ -1,5 +1,5 @@
 /** 任務資料：路線步驟、事件、報酬 */
-import { A, B, C, DN, DA, DS, DD, SPUR, SPUR_AT, S1, S2, Path, stopAt, type Station } from './route.ts'
+import { A, B, C, DN, DB, DA, STUB, DS, DD, SPUR, SPUR_AT, S1, S2, Path, stopAt, type Station } from './route.ts'
 import type { CarKind } from './train.ts'
 import type { Look } from './season.ts'
 export type Load = 'on' | 'off' | 'med' | 'meet' | 'cargo' | /** 市集列車：停下來擺攤 */ 'stall'
@@ -8,7 +8,7 @@ export type Evt = { k: 'cross', p?: Path } | { k: 'animal', kind: 'deer' | 'goat
   /* 雪山線：積雪（d＝多深、wall＝兩旁雪牆、plug＝隧道裡塞滿）、掛在坡上的雪簷、隧道冰柱、等著噴雪的雪人、出隧道看到雲上的天、雪崩（e＝逃進去的隧道口）、慶典 */
   | { k: 'snow', a: number, b: number, d: number, wall?: number, plug?: boolean, p: Path } | { k: 'cornice', s: number, sd: 1 | -1, p: Path } | { k: 'ice', s: number, p: Path } | { k: 'fig', id: string, p: Path, /** 今天換成什麼造型 */ as?: 'man' | 'hare' | 'bear' | 'dino' | 'train' } | { k: 'glow', s: number, p: Path } | { k: 'ava', s: number, e: number, p: Path } | { k: 'fest', s: number, p: Path }
 export type Job = 'pax' | 'mail' | 'log' | 'clear' | 'plow' | 'market'
-export type Mission = { chase?: 'freight' | 'night',  id: string, name: string, sub: string, mood: string, rain: number, wet: number, sea?: boolean, kinds: CarKind[], p: Path, s: number, steps: Step[], ev: Evt[], pay: number, music: string, intro: string, begin?: 'med', job?: Job, to?: string, time?: string, /** 今天的景色 */ look?: Look }
+export type Mission = { timber?: 'mill' | 'storm', chase?: 'freight' | 'night',  id: string, name: string, sub: string, mood: string, rain: number, wet: number, sea?: boolean, kinds: CarKind[], p: Path, s: number, steps: Step[], ev: Evt[], pay: number, music: string, intro: string, begin?: 'med', job?: Job, to?: string, time?: string, /** 今天的景色 */ look?: Look }
 export const st = (id: string, par: number, load: Load = 'on', p: Path = /^(jk|yd)$/.test(id) ? C : /^(bl|cy|yt)$/.test(id) ? DS : A): Step => { const q = stopAt(id, p); return { k: 'stop', st: q, par, load, p, s: q.stop } }
 const figs = (p: Path, ...id: string[]): Evt[] => id.map(q => ({ k: 'fig', id: q, p }))
 export function recovery(night: boolean): Mission {
@@ -18,6 +18,20 @@ export function recovery(night: boolean): Mission {
     kinds: ['diesel'], mood: night ? 'night' : 'morning', music: night ? 'runaway' : 'ride',
     rain: 0, wet: 0, p: DA, s: DA.len - (night ? 1520 : 1290), ev: [], pay: night ? 1450 : 940,
     steps: [{ k: 'stop', p: DA, s: edge, par: 0, st: station }], intro: '', to: 'xq' }
+}
+/** 大彎在迴環棧橋下游，停在出彎後的直線。 */
+export function timberLine(long: boolean): Mission {
+  const mill = stopAt('sk', DA), s = long ? 1720 : mill.stop
+  const turns: Step[] = long ? [
+    { k:'switch',p:DN,s:DN.len-STUB+66,park:DN.len-STUB+66,to:DB,line:'swd_ok' },
+    { k:'switch',p:DB,s:DB.len-STUB+38,park:DB.len-STUB+38,to:DA,line:'sw2_ok' }
+  ] : []
+  return { id:long?'t2':'t1', name:long?'暴雨長木':'吊掛裝車', sub:'運木線', timber:long?'storm':'mill',
+    kinds:long?['diesel','log1','log2']:['diesel','log1'], p:long?DN:DA, s:long?3080:1658,
+    mood:long?'storm':'dawn', rain:long?1:0, wet:long?1:.28, music:long?'storm':'ride', intro:'',
+    steps:[...turns,{k:'stop',p:DA,s,par:long?286:125,st:{...mill,name:long?'迴環場':'鋸木場',stop:s,
+      ...(long?{a:s-46,b:s+10,kind:'halt'}:{})}}],
+    ev:[], to:long?'ws':'sk', pay:long?1750:1150 }
 }
 export const MISSIONS: Mission[] = [
   { id: 'm1', name: '平地試車', sub: '青竹 → 石坎｜學會起步與停站', mood: 'morning', rain: 0, wet: 0, kinds: ['steam', 'tender', 'coach'], p: A, s: 128, steps: [st('xq', 115), st('sk', 125, 'off')], ev: [{ k: 'cow', n: 3, s: 286, p: A, sd: -1 }, { k: 'cross' }, { k: 'bend', a: 456, b: 638, v: 8.4, p: A }, { k: 'animal', kind: 'goat', n: 3, s: 1130, p: A }], pay: 220, music: 'ride', intro: '', to: 'sk' },
@@ -32,5 +46,6 @@ export const MISSIONS: Mission[] = [
   { id: 's5', name: '星夜郵車', sub: '白嶺 → 銀頂', mood: 'snownight', look: 'snownight', rain: 0, wet: .25, job: 'mail', kinds: ['plow', 'mail', 'coach'], p: DS, s: 1168, steps: [st('yt', 280, 'cargo', DS)], ev: [{ k: 'ice', s: 1905, p: DS }, { k: 'bag', s: 2470, p: DS }, { k: 'bag', s: 2710, p: DS }, { k: 'bag', s: 2960, p: DS }], pay: 980, music: 'snow', intro: '', to: 'yt' },
   { id: 's6', name: '雪線調度', sub: '雲頂 → 白嶺', mood: 'snowsun', look: 'snow', rain: 0, wet: .15, kinds: ['plow', 'coach'], p: DS, s: 329, steps: [{ k: 'pass', p: DS, s: 630, v: 6 }, { k: 'pass', p: DS, s: 910, v: 6 }, st('bl', 185, 'off', DS)], ev: [], pay: 860, music: 'snow', intro: '', to: 'bl' },
   recovery(false), recovery(true),
+  timberLine(false), timberLine(true),
 ]
 export const legsOf = (m: Mission) => { const o: { p: Path, a: number, b: number }[] = []; let p = m.p, a = m.s; for (const q of m.steps) if (q.k === 'switch') { o.push({ p, a, b: q.park }); a = p.len - q.park; p = q.to } else if (q.k !== 'pass') { o.push({ p, a, b: q.k === 'spur' ? SPUR.len - 90 : q.s }); a = q.s } return o }

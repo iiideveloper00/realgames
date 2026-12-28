@@ -18,7 +18,16 @@ interface Leg { foot: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3; sw:
 export class Spider {
   c = V(); n = V(0, 1, 0); f = V(0, 0, 1); q = new THREE.Quaternion(); vel = V(); st: St = 'hide'; t = 0; hp = 100; active = false; h = 4.4; legs: Leg[] = []; grabbed: Ant | null = null; item: Item | null = null; bt: Batch; private phase = 0; private air = V(); private aimAt = V(); private target: Ant | 'player' | null = null; private raise = 0; private shakeT = 0; private shook = 0; private latT = 0; time = 0; private x = V(); private z = V(); private prey = 0; /** 開場從頭頂跳過去、瞪一眼再跳走：-1＝沒有在做 */ private pw = -1; private hop: { a: THREE.Vector3; b: THREE.Vector3; t: number; T: number; up: number } | null = null; private hops = 0; private air2 = false; /** 躲著時的露臉：0＝開場那一次，1＝從前面竄過去，2＝落下來瞪一眼就走 */ private kind = 0; private odd = 1; private nextG = 6.5; private via: THREE.Vector3[] = []
   constructor(private g: Game) {
-    this.bt = new Batch(g.engine.scene, 'spider', [1, 1, 2, 8, 8, 8], (u) => chitin(1, 4, 0.04, u), 1)
+    this.bt = new Batch(g.engine.scene, 'spider', [1, 1, 2, 8, 8, 8], (u) => chitin(1, 4, 0.04, u, false, {
+      // 林蔭下的天光。蛛眼是模型裡唯一光澤值低於 .06 的部位。
+      fEmis: `{
+        vec3 V=normalize(vViewPosition), N=nonPerturbedNormal;
+        vec3 R=inverseTransformDirection(reflect(-V,N),viewMatrix);
+        float rim=1.-saturate(dot(N,V));
+        totalEmissiveRadiance+=diffuseColor.rgb*(.38+.52*saturate(R.y))+vec3(.14,.105,.067)*rim*rim;
+        if(vG<.06) totalEmissiveRadiance+=vec3(.55,.72,.86)*(.18*smoothstep(.06,.65,R.y)+1.65*pow(saturate(dot(R,vec3(-.36,.81,.46))),55.));
+      }`,
+    }), 1)
     for (let i = 0; i < 8; i++) this.legs.push({ foot: V(), from: V(), to: V(), sw: -1, hp: 100, pts: [V(), V(), V(), V()], k: i % 4, sd: i < 4 ? 1 : -1 })
     this.show(false)
   }

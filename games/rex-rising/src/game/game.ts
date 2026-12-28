@@ -1,6 +1,8 @@
+import type { Bay } from './bay'
 import type { Crown } from './crown'
 import { save } from './save'
-import { above, Coach, type Op } from './coach'
+import { Coach, symbol, type Op } from './coach'
+import { Route } from './route'
 /** 少年暴龍一撲最遠幾個身位 */ const LEAP = 24
 import * as THREE from 'three'
 import { G, clamp, damp, lerp, smooth, wrap } from '../core/g'
@@ -45,7 +47,7 @@ export class Game {
   actors: Actor[] = []; player!: Actor; stage: Stage = 'baby'; time = 0; scale = 1; private scaleT = 0; private scaleTo = 1; shake = 0; paused = false; playing = false; quality: Quality = 'mid'
   cy = 0; cp = 0.0; private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private lookF = new THREE.Vector3(); focus: Actor | null = null; cine: ((t: number, pos: THREE.Vector3, look: THREE.Vector3) => number | void) | null = null; cineT = 0; private zoom = 1; zoomTo = 1; private freeCam = 0; private side = 1
   /** 咬住不放：連點甩頭撕咬 */ latch: { t: Actor; left: number; n: number; side: number } | null = null
-  /** 頭頂頭角力：v 0..1，推到底就贏 */ grap: { t: Actor; v: number; left: number; pull: number; gap: number; tap: number; brain: Actor['brain']; ax: number; az: number; done: (ok: boolean) => void } | null = null
+  /** 頭頂頭角力：v 0..1，推到底就贏 */ grap: { t: Actor; armed?: boolean; v: number; left: number; pull: number; gap: number; tap: number; brain: Actor['brain']; ax: number; az: number; done: (ok: boolean) => void } | null = null
   private biteSide = 1; carry: THREE.Object3D | null = null; noLatch = false; eatLab = ''
   hp = 1; grow = 0; private hurtAt = -9; invuln = 0; hidden = false; hideK = 0; ctx = 'bite'; ctxT: Actor | null = null; skillCd = 0; skillMax = 10; objective: { x: number; z: number; near: number; h?: number; a?: Actor; icon?: string } | null = null; eatable: { x: number; z: number; r: number; fn: () => void; crack?: boolean } | null = null
   private waits: { p: () => boolean; ok: () => void; no: (e: Error) => void }[] = []; private busy = 0; get acting() { return this.busy > 0 } onDeath?: () => void; onSkill?: () => void; onCatch?: (a: Actor) => void; tick: ((dt: number) => void) | null = null; stats = { bites: 0, perfect: 0, trees: 0, pushes: 0, hits: 0, roars: 0 }; canPounce = true; lock = false; private sniffT = 0; private snapDone = true; /** 主按鈕現在按下去有用 */ hot = false; idle = 0; frame = { calls: 0, tris: 0 }; tapped = false; private timers: { t: number; f: () => void }[] = []
@@ -54,7 +56,10 @@ export class Game {
     // 場景根節點固定。避免 Three 強迫靜態地形與休眠骨架每格重算整棵世界矩陣。
     this.scene.matrixAutoUpdate = this.terrain.group.matrixAutoUpdate = false
     this.quality = q; this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false }); this.r.debug.checkShaderErrors = import.meta.env.DEV; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.shadowMap.autoUpdate = false; this.input = new Input(canvas); this.input.onDrag = (x, y) => this.coach.dragged(x, y); this.r.info.autoReset = false
-    this.hud.onAct = () => { audio.unlock(); this.input.act = true; this.input.any = true }; this.hud.onSkill = () => { this.input.skill = true; this.input.any = true }
+    this.input.leftHand = !!save.leftHand
+    this.input.onTap = (x,y) => this.tapTarget(x,y)
+    this.input.onReset = () => { this.travel = this.returning = false; this.previousStick = null }
+    this.hud.onAct = () => { audio.unlock(); this.coach.press(); audio.play('tap',{vol:.4}); buzz('light') }
   }
   /** 恐龍分兩批：第一眼看得到的先載，其餘開玩後在背景補齊；要用到還沒到的才等 */
   private dl = new Map<string, Promise<void>>()
@@ -113,7 +118,7 @@ export class Game {
   /** 真實時間倒數（不受慢動作影響），重來時清掉 */
   later(s: number, f: () => void) { this.timers.push({ t: s, f }) }
   cancel() { this.timers = []; const w = this.waits; this.waits = []; for (const x of w) x.no(new Cancel()) }
-  reset() { this.crown?.dispose(); this.crown = undefined; if (this.echo) this.hud.root.classList.remove('echo'); this.echo = undefined; this.cancel(); this.bug.off(); this.bugIn = 12; this.bugLife = 7; this.bugRest = this.miss = 0; this.noLatch = false; this.ashOn = false; this.ashT = 0; this.vista = 0; this.idle = 0; this.nook = null; this.duel = this.rush = this.punch = this.peek = this.swing = 0; this.spin = null; this.ff = this.noSkip = false; for (const a of this.actors) a.dispose(); this.actors = []; this.fx.clear(); this.hazards.clear(); this.focus = null; this.latch = null; this.grap = null; this.ctx = 'bite'; this.hot = false; this.drop(); this.held = null; this.liftable = []; this.onLift = undefined; this.dash = 0; this.hud.push(-1); this.hud.hush(); this.cine = null; this.objective = null; this.eatable = null; this.ctxT = null; this.tick = null; this.scale = this.scaleTo = 1; this.hidden = false; this.lock = false; this.zoom = this.zoomTo = 1; this.skillMax = 10; this.busy = 0; this.skillQ = this.ranT = this.lead = this.sniffT = 0; this.input.reset(true); /* 上一局按下的不能帶到這一局 */ this.invuln = 0; this.canPounce = true; this.skillCd = 0; this.onSkill = undefined; this.onCatch = undefined; this.snapDone = true; this.hud.boss(null); this.hud.eye(0); this.hud.hid(false); this.hud.cine(false); this.hud.bare(false); this.hud.card(null); this.coach.reset(); this.hud.objective(''); for (const p of G.uPush.value) p.set(0, -999, 0, 0.001) }
+  reset() { this.bay?.dispose(); this.bay = undefined; this.crown?.dispose(); this.crown = undefined; if (this.echo) this.hud.root.classList.remove('echo'); this.echo = undefined; this.cancel(); this.bug.off(); this.bugIn = 12; this.bugLife = 7; this.bugRest = this.miss = 0; this.noLatch = false; this.ashOn = false; this.ashT = 0; this.vista = 0; this.idle = 0; this.nook = null; this.duel = this.rush = this.punch = this.peek = this.swing = 0; this.spin = null; this.ff = this.noSkip = false; for (const a of this.actors) a.dispose(); this.actors = []; this.fx.clear(); this.hazards.clear(); this.focus = null; this.latch = null; this.grap = null; this.ctx = 'bite'; this.hot = false; this.drop(); this.held = null; this.liftable = []; this.onLift = undefined; this.dash = 0; this.hud.push(-1); this.hud.hush(); this.cine = null; this.objective = null; this.eatable = null; this.ctxT = null; this.tick = null; this.scale = this.scaleTo = 1; this.hidden = false; this.lock = false; this.zoom = this.zoomTo = 1; this.skillMax = 10; this.busy = 0; this.skillQ = this.ranT = this.lead = this.sniffT = 0; this.input.reset(true); /* 上一局按下的不能帶到這一局 */ this.invuln = 0; this.canPounce = true; this.skillCd = 0; this.onSkill = undefined; this.onCatch = undefined; this.snapDone = true; this.hud.boss(null); this.hud.eye(0); this.hud.hid(false); this.hud.cine(false); this.hud.bare(false); this.hud.card(null); this.coach.reset(); this.hud.objective(''); for (const p of G.uPush.value) p.set(0, -999, 0, 0.001) }
   setStage(s: Stage, x: number, z: number, yaw: number, grow = 0) { this.calm = 0; this.stage = s; const c = STAGE[s]; this.grow = grow; const a = this.spawn(c.kind, lerp(c.s0, c.s1, grow), x, z, yaw); this.player = a; a.name = 'player'; a.d.mat.userData.uHero.value = s === 'baby' ? 0.45 : 1; this.hp = 1; this.cy = yaw; this.cp = 0; this.cam.near = c.near; this.cam.fov = c.cam.fov; this.cam.updateProjectionMatrix(); this.plants.view = c.view; this.terrain.uTile.value = s === 'baby' ? 1.25 : s === 'juv' ? 2.1 : 3.0; this.skillMax = s === 'adult' ? 9 : 5; this.snapCam(); return a }
   spawn(k: Kind, S: number, x: number, z: number, yaw = 0, skin: Skin = {}) { const a = new Actor(this, k, S, x, z, yaw, skin); a.d.mat.userData.uHero.value = 0; this.actors.push(a); return a }
   remove(a: Actor) { const i = this.actors.indexOf(a); if (i >= 0) this.actors.splice(i, 1); a.dispose() }
@@ -145,22 +150,22 @@ export class Game {
   onLand(a: Actor) { const big = a.S; if (a.data.flung) { a.data.flung = false; a.stun = 0.75; a.rig.pose.fall = 1; audio.play('thud', { x: a.x, z: a.z, vol: 0.9, rate: 1.3 }); this.fx.dust(a.x, a.z, a.S * 5, 8, 0.55); return } this.fx.dust(a.x, a.z, big * 1.4, 7); audio.play(a.S > 0.3 ? 'thud' : 'step_small', { x: a.x, z: a.z, vol: 0.6, rate: 0.8 + 0.4 / (1 + big) }); if (a === this.player) { this.addShake(0.12); if (a.data.pounce) { a.data.pounce = false; const t = a.data.pt as Actor | null; if (t && !t.dead && t.gap(a.x + Math.sin(a.yaw) * a.front * 0.5, a.z + Math.cos(a.yaw) * a.front * 0.5) < (a.S * 2.1 + 0.4) * (this.coach.known('pounce') ? 1 : 2.2)) /* 第一次撲：按對時機就算數，不因獵物剛好拐彎而落空 */ this.resolve(t, true); else { a.sp *= 0.3; this.coach.slip('pounce') } } } }
   onBreak(a: Actor, t: Tree) { this.plants.break(t, Math.sin(a.yaw), Math.cos(a.yaw), a.sp); audio.play('treefall', { x: t.x, z: t.z, vol: 0.85, ref: 22, rate: 0.9 + Math.random() * 0.25 }); this.fx.leaves(t.x, t.y + t.s * 0.4, t.z, t.s * 0.7, 12); if (a === this.player) { this.stats.trees++; buzz('medium'); this.addShake(0.16) } }
   onBump(a: Actor, t: Tree) { if (a !== this.player || this.time - (a.data.bump ?? -9) < 1.2) return; a.data.bump = this.time; audio.play('thud', { vol: 0.7, rate: 0.7 }); this.addShake(0.2); this.fx.leaves(t.x, t.y + 9, t.z, 6, 14) }
-  hurt(dmg: number, from: { x: number; z: number }, kb: number) { const p = this.player; if (this.invuln > 0 || p.dead || this.lock || p.leap || this.grap) return false; if (this.held) audio.play('chirp_hurt', { vol: 0.8 }); this.latch = null; if (dmg >= 0.1) this.coach.slip('dodge'); this.hp -= dmg; this.stats.hits++; this.invuln = 1.3; this.hurtAt = this.time; p.hurtT = 0.35; p.knock(from, kb); p.strikeT = -1; this.addShake(0.5); buzz('heavy'); this.hud.hurt(); audio.play('thud', { vol: 1 }); audio.play(this.stage === 'baby' ? 'chirp_hurt' : 'growl_juv', { vol: 0.7, rate: this.stage === 'adult' ? 0.6 : 1 }); this.fx.dust(p.x, p.z, p.S * 1.4, 6); if (this.hp <= 0) this.die(); return true }
+  hurt(dmg: number, from: { x: number; z: number }, kb: number) { const p = this.player; if (this.invuln > 0 || p.dead || this.lock || p.leap || this.grap) return false; if (this.held) audio.play('chirp_hurt', { vol: 0.8 }); this.latch = null; if (dmg >= 0.1) this.coach.slip('dodge'); this.hp = Math.max(save.precise ? 0 : .18, this.hp - dmg); this.stats.hits++; this.invuln = 1.3; this.hurtAt = this.time; p.hurtT = 0.35; p.knock(from, kb); p.strikeT = -1; this.addShake(0.5); buzz('heavy'); this.hud.hurt(); audio.play('thud', { vol: 1 }); audio.play(this.stage === 'baby' ? 'chirp_hurt' : 'growl_juv', { vol: 0.7, rate: this.stage === 'adult' ? 0.6 : 1 }); this.fx.dust(p.x, p.z, p.S * 1.4, 6); if (this.hp <= 0) this.die(); return true }
   private die() { const p = this.player; p.dead = true; p.stop(); p.target.fall = 0.85; this.slow(0.4, 1.4); this.lock = true; this.onDeath?.() }
-  /** 附近發亮的藏身處。pull：多近會被吸過去（公尺）；站著不動也會自己走進去；hold：躲好後先蹲多久 */
+  /** 附近發亮的藏身處。pull：多近會被吸過去（公尺）；hold：躲好後先蹲多久 */
   nook: { x: number; z: number; pull: number; grab: number; hold: number; in: boolean } | null = null
   private snug(dt: number, m: number, iy: number) {
     const N = this.nook, p = this.player; if (!N || this.stage !== 'baby') return false; const dx = N.x - p.x, dz = N.z - p.z, d = Math.hypot(dx, dz), a = Math.atan2(dx, dz)
     if (N.in) { if (N.hold > 0) { N.hold -= dt; p.stop(); /* 蹲著時推搖桿：轉頭張望 */ p.rig.lookYaw = m > 0.1 ? clamp(wrap(iy - p.yaw), -1.1, 1.1) : 0; return true } p.rig.lookYaw = 0; if (d > 1.1) N.in = false; return false }
-    if (d < 0.42 && (this.coach.done('hide') || m > 0.1 && Math.abs(wrap(a - iy)) <= 1.1)) { N.in = true; p.stop(); if (!this.coach.carry('hide')) this.coach.learn('hide'); return true }
-    if (m < 0.1 || this.coach.carry('hide')) { /* 第一次一定要自己推進去；學會以後真的不動，才幫忙走進去 */ if (!this.coach.done('hide') || !this.coach.carry('hide') && (this.idle < 7 || d > N.grab)) return false; p.wantYaw = a; p.wantSp = Math.min(p.run * 0.8, d * 3 + 0.3); return true }
-    if (d > N.pull && !this.coach.carry('hide')) return false; const off = wrap(a - iy); if (!this.coach.done('hide') && Math.abs(off) > 1.1) return false; if (Math.abs(off) > 2.1 && N.pull < 8) return false; const k = N.pull > 8 ? 1 : clamp(1.25 - d / N.pull, 0.35, 0.95); p.wantYaw = iy + off * k; p.wantSp = Math.min(p.run, p.walk + d * 2) * (d < 0.8 ? 0.6 : 1); return true
+    if (d < 0.42 && (this.coach.done('hide') || m > 0.1 && Math.abs(wrap(a - iy)) <= 1.1)) { N.in = true; p.stop(); if (!this.returning && !this.coach.carry('hide')) this.coach.learn('hide'); return true }
+    if (m < 0.05) return false
+    if (d > N.pull || save.precise) return false; const off = wrap(a - iy); if (!this.coach.done('hide') && Math.abs(off) > 1.1) return false; if (Math.abs(off) > 2.1 && N.pull < 8) return false; const k = N.pull > 8 ? 1 : clamp(1.25 - d / N.pull, 0.35, 0.95); p.wantYaw = iy + off * k; p.wantSp = Math.min(p.run, p.walk + d * 2) * (d < 0.8 ? 0.6 : 1); return true
   }
-  /** 現在咬牠有沒有用：1 有用（按鈕亮）、0.5 咬得到但不是該做的事、0 白咬或會被頂回來（按鈕變暗） */
+  /** 現在咬牠有沒有用：1 有用（按鈕亮）、0.5 咬得到但不是該做的事、0 白咬或會被頂回來（收起按鈕） */
   private worth(t: Actor) { if (t.data.canBite && !t.data.canBite()) return 0; const s = t.state, rec = s === 'rec' || t.stun > 0, front = t.zone(this.player) === 'front'; if (t.data.drive) return 0.5; if (t.kind === 'anky') return s === 'rec' ? 1 : 0; if (t.kind === 'titan') return s === 'kneel' || s === 'pile' || s === 'down' ? 0 : 1; if (t.kind === 'mosa') return s === 'beach' ? 1 : 0; if (s === 'charge' || s === 'roaroff' || s === 'gone') return 0; if (!front || rec) return 1; return t.kind === 'trike' && !t.data.grap ? 0 : 0.5 }
   private ranT = 0
   // ---- 主角操作
-  private pick(max: number, cone: number, yaw: number) { let best: Actor | null = null, bs = 1e9; const p = this.player; for (const a of this.actors) { if (a === p || a.dead || !a.onBite || a.data.canBite && !a.data.canBite() || a.data.safe > this.time) continue; const g = a.gap(p.x, p.z); if (g > max) continue; const an = Math.abs(wrap(p.to(a) - yaw)); if (an > cone && g > p.S * 2.2) continue; const s = g + an * p.S * 3.5; if (s < bs) { bs = s; best = a } } return best }
+  private pick(max: number, cone: number, yaw: number) { let best: Actor | null = null, bs = 1e9; const p = this.player; for (const a of this.actors) { if (a === p || a.dead || !a.onBite || a.data.canBite && !a.data.canBite() || a.data.safe > this.time) continue; const g = a.gap(p.x, p.z); if (g > max) continue; const an = Math.abs(wrap(p.to(a) - yaw)); if (save.precise && an > cone && g > p.S * 2.2) continue; const s = g + an * p.S * (save.precise ? 3.5 : .2) + (!save.precise && this.worth(a) < 1 ? max + 10 : 0); if (s < bs) { bs = s; best = a } } return best }
   /** 不屬於任何恐龍的危險範圍：落雷、奔逃的獸群 */
   hazards = new Set<Danger>(); private hopV = { x: 0, z: 0, yaw: 0, d: 0 }
   private th1 = { on: false, left: 0, away: 0, dist: 0, a: null as Actor | null }; private th2 = { ...this.th1 }
@@ -168,13 +173,14 @@ export class Game {
   private threat(max = 0.95) { const b = max > 1 ? this.th2 : this.th1; b.on = false; b.a = null; for (let i = 0; i < this.actors.length; i++) { const a = this.actors[i]; if (a.danger) this.weigh(b, a.danger, a, max) } if (this.hazards.size) for (const d of this.hazards) this.weigh(b, d, null, max); const B = this.fx.bombs; for (let i = 0; i < B.length; i++) { const d = B[i].d; if (d) this.weigh(b, d, null, max) }; return b.on ? b : null }
   perfectWindow() { const th = this.threat(); return !!th && th.left >= 0 && th.left < 0.5 }
   private control(dt: number) {
-    const p = this.player, I = this.input; I.poll(); const T = I.take(); if (this.coach.ask?.op === 'hatch' ? T.act : T.down) this.tapped = true; if (!this.lock || !this.hud.inCine || this.hud.carded) this.ff = false; else if (T.down && this.playing && !this.noSkip) { this.ff = true; this.coach.learn('skip') } const st = STAGE[this.stage]; this.hud.joy(I.stick); this.coach.touch(T)
-    if (this.crown) return
+    const p = this.player, I = this.input; I.poll(); if (I.act || I.skill || I.stick || this.travel) this.preview = 0; this.steer(); const T = I.take(); if (this.coach.ask?.op === 'hatch' ? T.act : T.down) this.tapped = true; if (!this.lock || !this.hud.inCine || this.hud.carded) this.ff = false; else if (T.down && this.playing && !this.noSkip) { this.ff = true; this.coach.learn('skip') } const st = STAGE[this.stage]; this.hud.joy(I.stick); this.coach.touch(T)
+    if (this.crown) { this.crown.input(T.act); return }
+    if (this.bay) { if (T.act) this.bay.dive(); return }
     if (this.echo) {
       p.stop()
       if (this.echo.cue && (T.act || T.skill)) this.echo.answer(T.act && T.skill ? null : T.act)
       this.hot = this.echo.cue === 'echoBite'
-      this.hud.ctx('bite', '咬', this.hot, !!this.echo.cue)
+
       return
     }
     this.freeCam = Math.max(0, this.freeCam - dt); if ((T.camX || T.camY) && this.playing && !p.dead && !this.lock && !this.cine && !this.grap) {
@@ -184,26 +190,39 @@ export class Game {
     }
     if (this.lock || p.dead || !this.playing) { if (!p.data.auto) p.stop(); return }
     const m = Math.hypot(I.mx, I.my); this.idle = m > 0.1 || T.act ? 0 : this.idle + dt; this.lead = this.idle ? Math.max(0, this.lead - dt) : 0; this.busy = Math.max(0, this.busy - dt); this.invuln = Math.max(0, this.invuln - dt); this.skillCd = Math.max(0, this.skillCd - dt); /* 咬到一半按吼叫：記著，咬完馬上吼 */ this.skillQ = T.skill ? 0.7 : Math.max(0, this.skillQ - dt)
-    /* 決鬥時鏡頭從側面拍，「往上推」要當成朝對手走，不然會越跑越遠 */
-    const F = this.focus && !this.focus.dead && this.focus.onBite ? this.focus : null, ja = Math.atan2(-I.mx, I.my), up = Math.abs(ja) < 0.98 ? Math.cos(ja * 1.6) : 0; let iy = this.cy + ja; if (F && up > 0) iy += wrap(p.to(F) - this.cy) * up * smooth(0, 0.35, this.duel)
-    if (m > 0.1) { if (this.coach.carry('move')) this.coach.clearHelp('move'); this.coach.walked(dt) }
+    const F = this.focus && !this.focus.dead && this.focus.onBite ? this.focus : null
+    const iy = this.cy + Math.atan2(-I.mx, I.my)
+    if (m > .05 && !this.returning) {
+      if (this.coach.carry('move')) this.coach.clearHelp('move')
+      this.coach.walked(dt)
+    }
     if (this.spin) { if (T.act && this.threat()) this.spin = null; else { this.whirl(dt); return } }
-    if (!p.leap && p.strikeT < 0 && this.busy <= 0) { if (m <= 0.1 && this.coach.carry('move') && this.coach.op === 'move' && this.objective) { p.wantYaw = p.to(this.objective); p.wantSp = p.walk }
-      else if (this.snug(dt, m, iy)) { /* 正被帶進草叢 */ } else if (m > 0.05) { p.wantYaw = iy; p.wantSp = (m < SNEAK ? lerp(0.3, 1, m / SNEAK) * p.walk : lerp(p.walk, p.run, (m - SNEAK) / (1 - SNEAK))) * (p.data.wade ?? 1) } else if (this.lead > 0 && this.objective) { const o = this.objective; p.wantYaw = Math.atan2(o.x - p.x, o.z - p.z); p.wantSp = p.walk } else p.stop() } else if (p.strikeT >= 0) p.wantSp = Math.min(p.wantSp, p.walk)
-    p.target.crouch = this.stage === 'baby' && (this.hideK > 0.4 && m < 0.4 || !!this.nook?.in) ? 0.75 : 0
-    if (this.grap) { this.pushing(dt, T.act); return } if (this.latch) { this.thrashing(dt, T.act); return }
+    if (!p.leap && p.strikeT < 0 && this.busy <= 0) {
+      if (!this.snug(dt,m,iy)) {
+        if (m > .02) {
+          p.wantYaw = iy
+          p.wantSp = (m < SNEAK ? lerp(.15,1,m/SNEAK)*p.walk : lerp(p.walk,p.run,(m-SNEAK)/(1-SNEAK))) * (p.data.wade ?? 1)
+        } else p.stop()
+      }
+    } else if (p.strikeT >= 0) p.wantSp = Math.min(p.wantSp,p.walk)
+    p.target.crouch = this.stage === 'baby' && (this.hideK > 0.4 && (m < 0.4 || !save.precise) || !!this.nook?.in) ? 0.75 : 0
+    if (this.grap) {
+      if (I.my <= .16) this.grap.armed = true
+      this.pushing(dt, T.act || !!this.grap.armed && I.my > .16)
+      return
+    } if (this.latch) { this.thrashing(dt, T.act); return }
     // 情境按鈕：危險時變閃避（比什麼都優先），追獵時變撲擊，靠近食物變進食
     // 停格時 ctxT 就是示範中的獵物。按下後先核對牠還在撲擊範圍內。
     const shown = T.act && this.ctx === 'pounce' && this.hot && this.coach.op === 'pounce' && !this.coach.known('pounce') ? this.ctxT : null
     const pinned = shown && this.actors.includes(shown) && !shown.dead && !shown.leap && shown.onBite && !(shown.data.safe > this.time) && this.leapTo(shown).q < p.S * LEAP ? shown : null
     const th = p.leap ? null : this.threat(); this.hot = false; let c = 'bite', lab = '咬', aid: Actor | null = null; this.ctxT = null
-    const kid = this.held || th ? null : this.near1(); if (th) { c = 'dodge'; lab = '閃開'; this.hot = th.left < (this.coach.done('dodge') ? 0.62 : 0.5) }
+    const kid = this.held || th && save.precise ? null : this.near1(); if (th && !kid) { c = 'dodge'; lab = '閃開'; this.hot = th.left < (this.coach.done('dodge') ? 0.62 : 0.5) }
     else if (this.held) { c = 'dash'; lab = '衝'; this.hot = !this.acting && !p.leap && p.strikeT < 0 }
     else if (kid) { c = 'lift'; lab = '叼'; this.hot = true }
     else if (this.eatable && Math.hypot(this.eatable.x - p.x, this.eatable.z - p.z) < this.eatable.r + p.front) { c = this.eatLab ? 'bite' : 'eat'; lab = this.eatLab || '吃'; this.hot = true }
     else if (this.canPounce && this.stage === 'juv') { /* 跑起來就能撲；剛放開搖桿的一會兒也算，單手玩的人來得及去按 */ this.ranT = m > 0.1 && p.sp > p.walk * 0.4 ? 1.4 : this.ranT - dt; const t = pinned ?? this.pick(p.S * 24, 0.95, m > 0.2 ? iy : p.yaw); if (t && !t.leap && (pinned || this.ranT > 0 && t.gap(p.x, p.z) > p.S * 4.5 || t.data.trick && !this.coach.done('pounce') && t.gap(p.x, p.z) <= p.S * 4.5)) { c = 'pounce'; lab = '撲擊'; this.ctxT = t; /* 亮了就一定撲得到 */ this.hot = this.leapTo(t).q < p.S * LEAP } }
-    let use = c !== 'bite' && c !== 'dash' || this.hot; if (c === 'bite' && lab === '咬') { this.ctxT = this.pick(p.front + p.S * 4.2, 1.5, m > 0.2 ? iy : p.yaw); if (!this.ctxT && F && F.gap(p.x, p.z) < p.S * 17) aid = F; const v = this.ctxT ? this.worth(this.ctxT) : this.bugNear ? 1 : 0; this.hot = v === 1; use = v > 0 || !!aid }
-    this.ctx = c; this.hud.ctx(c, lab, this.hot, use); { /* 往哪邊閃：地上亮腳印，按鈕上的箭頭也指同一邊 */ const w = p.leap || c === 'eat' ? null : this.threat(1.6); if (w) { const h = this.hopV; h.x = p.x; h.z = p.z; h.yaw = w.away; h.d = Math.min(p.S * 11, Math.max(p.S * 6, w.dist)); this.hopTo = h } if (w) this.hud.side(Math.sin(w.away - this.cy) > 0) }
+    if (c === 'bite' && lab === '咬' && (!this.liftable.length || save.precise)) { this.ctxT = this.pick(p.front + p.S * 4.2, 1.5, m > 0.2 ? iy : p.yaw); if (!this.ctxT && F && F.gap(p.x, p.z) < p.S * 17) aid = F; const v = this.ctxT ? this.worth(this.ctxT) : this.bugNear ? 1 : 0; this.hot = v === 1 }
+    this.ctx = c;  { /* 往哪邊閃：地上亮腳印，按鈕上的箭頭也指同一邊 */ const w = p.leap || c === 'eat' ? null : this.threat(1.6); if (w) { const h = this.hopV; h.x = p.x; h.z = p.z; h.yaw = w.away; h.d = Math.min(p.S * 11, Math.max(p.S * 6, w.dist)); this.hopTo = h } if (w) this.hud.side(Math.sin(w.away - this.cy) > 0) }
     /* 閃避比什麼都優先：吼到一半、咬到一半也閃得掉 */ if (T.act && c === 'dodge' && th && !p.leap) { this.busy = this.skillQ = 0; p.strikeT = -1; this.snapDone = true; p.hush() }
     if (T.act && this.busy <= 0 && !p.leap && p.strikeT < 0 && !(this.skillQ > 0 && this.skillCd <= 0 && !this.held)) {
       /* 咬、撲要真的咬到才算學會 */ if (c === 'eat' || c === 'dash') this.coach.learn(c)
@@ -211,17 +230,19 @@ export class Game {
       else if (c === 'dash') { this.dash = 0.6; this.busy = 0.25; audio.play(p.afloat ? 'splash' : 'whoosh', { vol: 0.7, rate: 0.9 }); audio.play('strain', { vol: 0.35, rate: 1.2 }); if (p.afloat) this.fx.splash(p.x - Math.sin(p.yaw) * p.S * 2, p.z - Math.cos(p.yaw) * p.S * 2, p.S * 1.6); else this.fx.dust(p.x, p.z, p.S * 1.4, 6); buzz('light') }
       else if (this.eatLab && lab === this.eatLab) { const e = this.eatable!; this.biteSide *= -1; p.wantYaw = Math.atan2(e.x - p.x, e.z - p.z); p.strike(this.biteSide); this.snapDone = true; this.busy = 0.55; p.data.bt = null; p.data.lunge = Math.max(0, Math.hypot(e.x - p.x, e.z - p.z) - p.front); audio.play('whoosh', { vol: 0.4 }); this.later(0.2, () => { audio.play('snap', { vol: 0.8 }); e.fn() }) }
       else if (c === 'eat') { const e = this.eatable!; this.busy = 0.75; p.wantYaw = Math.atan2(e.x - p.x, e.z - p.z); p.stop(); p.target.eat = 1; p.target.jaw = 0.8; audio.play('eat', { vol: 0.8, rate: this.stage === 'baby' ? 1.35 : 0.85 }); this.later(0.62, () => { p.target.eat = 0; p.target.jaw = 0 }); e.fn() }
-      else if (c === 'dodge' && th) { const d = Math.min(p.S * 11, Math.max(p.S * 6, th.dist)), x = p.x + Math.sin(th.away) * d, z = p.z + Math.cos(th.away) * d; const lx = Math.sin(th.away - p.yaw), roll = this.stage !== 'adult'; p.jumpTo(x, z, roll ? 0.46 + p.S * 0.12 : 0.34 + p.S * 0.10, p.S * (roll ? 0.25 : 0.45), roll ? (lx > 0 ? -1 : 1) * Math.PI * 2 : 0); if (!roll) { p.rig.roll.v += lx > 0 ? -3 : 3 } if (th.a) p.wantYaw = p.yaw = p.yaw + clamp(wrap(p.to(th.a) - p.yaw), -0.5, 0.5); audio.play('whoosh', { vol: 0.8, rate: 1.1 - p.S * 0.25 }); this.fx.dust(p.x, p.z, p.S * 1.3, 6); this.invuln = Math.max(this.invuln, 0.6); if (th.left >= 0 && th.left < 0.5) { this.coach.learn('dodge'); this.stats.perfect++; this.slow(0.38, 0.55); this.hud.pop('dodge', 'good'); if (th.a) th.a.data.open = 1 } }
+      else if (c === 'dodge' && th) { const d = Math.min(p.S * 11, Math.max(p.S * 6, th.dist)), x = p.x + Math.sin(th.away) * d, z = p.z + Math.cos(th.away) * d; const lx = Math.sin(th.away - p.yaw), roll = this.stage !== 'adult'; p.jumpTo(x, z, roll ? 0.46 + p.S * 0.12 : 0.34 + p.S * 0.10, p.S * (roll ? 0.25 : 0.45), roll ? (lx > 0 ? -1 : 1) * Math.PI * 2 : 0); if (!roll) { p.rig.roll.v += lx > 0 ? -3 : 3 } if (th.a) p.wantYaw = p.yaw = p.yaw + clamp(wrap(p.to(th.a) - p.yaw), -0.5, 0.5); audio.play('whoosh', { vol: 0.8, rate: 1.1 - p.S * 0.25 }); this.fx.dust(p.x, p.z, p.S * 1.3, 6); this.invuln = Math.max(this.invuln, 0.6); if (th.left >= 0 && th.left < (save.precise ? .5 : .8)) { this.coach.learn('dodge'); this.stats.perfect++; this.slow(0.38, 0.55); this.hud.pop('dodge', 'good'); if (th.a) th.a.data.open = 1 } }
       else if (c === 'pounce' && this.ctxT) this.pounce(this.ctxT)
       else { const t = this.ctxT ?? aid, off = t ? wrap(p.to(t) - p.yaw) : 0; if (t && t === F) { this.freeCam = 0; this.swing = 0.9 } if (t && Math.abs(off) > 0.8) { this.spin = { t, y: p.yaw, off, k: 0, dur: 0.12 + Math.abs(off) * 0.075 * (0.7 + p.S * 0.5) }; audio.play('tailwhoosh', { vol: 0.5, rate: 1.25 }); this.fx.dust(p.x, p.z, p.S * 1.3, 5) } else this.bite(t, m > 0.2 ? iy : p.yaw) }
     }
     if (this.dash > 0) { this.dash -= dt; p.sp = Math.max(p.sp, p.run * (p.afloat ? 0.95 : 1.25)) }
     if (T.skill && this.held) { if (this.skillCd <= 0) { this.skillCd = 2.5; audio.play('growl', { vol: 0.5, rate: 0.7 }); this.later(0.7, () => audio.play('chirp1', { vol: 0.6 })); this.onSkill?.() } } else if (this.skillQ > 0 && this.skillCd <= 0 && this.busy <= 0 && p.strikeT < 0 && !p.leap) { this.skillQ = 0; this.skillCd = this.skillMax; this.stats.roars++; const op = this.coach.skillOp; if (this.stage === 'adult') { p.roar(2.1, 'roar', 1); buzz('heavy'); this.busy = 1.25; p.stop(); this.addShake(0.5); /* 有誰被吼到才算學會 */ const target = this.objective?.a, hits = this.roarWave(p, 34)
       if (op === 'call' || op !== 'rally' && hits && (op === 'counter' ? this.focus?.data.won : op === 'drive' ? p.data.skillGlow : op === 'taunt' || op === 'pile' ? (target?.dist(p) ?? Infinity) < 34 : true)) this.coach.learn(op) } else { this.coach.learn(op); this.sniffT = 5; audio.play(this.stage === 'baby' ? 'chirp2' : 'growl_juv', { vol: 0.6 }) } this.onSkill?.() }
-    if (this.sniffT > 0) { this.sniffT -= dt; const o = this.objective; if (o && Math.random() < dt * 34) { const a = Math.atan2(o.x - p.x, o.z - p.z), D = Math.min(Math.hypot(o.x - p.x, o.z - p.z), st.cam.d * 5.5), f = Math.random() * D, s = Math.sin(f * 0.9 / st.cam.d + 1) * st.cam.d * 0.12, x = p.x + Math.sin(a) * f + Math.cos(a) * s, z = p.z + Math.cos(a) * f - Math.sin(a) * s; this.fx.p(x, ground(x, z) + st.cam.h * 0.35 * (0.6 + Math.random() * 0.7), z, { vx: Math.sin(a) * st.cam.d * 0.5, vz: Math.cos(a) * st.cam.d * 0.5, s: st.cam.d * 0.075, gs: st.cam.d * 0.03, life: 1.5, a: 0.8, c: [2.1, 1.25, 0.45] }) } }
+    if (this.sniffT > 0) { this.sniffT -= dt; const o = this.objective; if (o && Math.random() < dt * 34) { const a = Math.atan2(o.x - p.x, o.z - p.z), D = Math.min(Math.hypot(o.x - p.x, o.z - p.z), st.cam.d * 5.5), f = Math.random() * D, s = Math.sin(f * 0.9 / st.cam.d + 1) * st.cam.d * 0.12, x = p.x + Math.sin(a) * f + Math.cos(a) * s, z = p.z + Math.cos(a) * f - Math.sin(a) * s; const river = p.swims && p.z > 145
+      // 河面上的路徑光沿水線飄，避免近距離時在龍頭前疊成一團黃霧。
+      this.fx.p(x, river ? Math.max(0, ground(x, z)) + .36 + Math.random() * .54 : ground(x, z) + st.cam.h * 0.35 * (0.6 + Math.random() * 0.7), z, { vx: Math.sin(a) * st.cam.d * 0.5, vz: Math.cos(a) * st.cam.d * 0.5, s: st.cam.d * (river ? .022 : .075), gs: st.cam.d * (river ? .006 : .03), life: 1.5, a: river ? .52 : .8, c: [2.1, 1.25, 0.45] }) } }
     if (this.time - this.hurtAt > 5 && this.hp < 1) this.hp = Math.min(1, this.hp + dt * 0.055); this.vault()
   }
-  private near1() { const p = this.player; let b: Actor | null = null, bd = p.front + p.S * 2.4; for (const a of this.liftable) { const d = a.dist(p); if (d < bd) { bd = d; b = a } } return b }
+  private near1() { const p = this.player; let b: Actor | null = null, bd = p.front + p.S * (save.precise ? 2.4 : 3.5); for (const a of this.liftable) { const d = a.dist(p); if (d < bd) { bd = d; b = a } } return b }
   /** 少年跑著碰到倒木：自己一躍而過，不會卡在木頭前面 */
   private vault() { const p = this.player; if (p.S < 0.16 || p.S >= 0.75 || p.leap || p.strikeT >= 0 || p.sp < p.walk * 0.9) return; for (const l of this.props.logs) { const nx = Math.cos(l.yaw), nz = -Math.sin(l.yaw), q = (p.x - l.x) * nx + (p.z - l.z) * nz, f = (p.x - l.x) * Math.sin(l.yaw) + (p.z - l.z) * Math.cos(l.yaw), sd = q >= 0 ? 1 : -1, go = -(Math.sin(p.yaw) * nx + Math.cos(p.yaw) * nz) * sd; if (Math.abs(f) > l.len / 2 + 0.2 || Math.abs(q) > l.r + p.r * 0.7 + 0.9 + p.sp * 0.06 || go < 0.55) continue; const D = Math.abs(q) + l.r + p.r + 1.6, e = D / go, x = p.x + Math.sin(p.yaw) * e, z = p.z + Math.cos(p.yaw) * e; if (ground(x, z) < 0.1) return; p.wantYaw = p.yaw; p.jumpTo(x, z, 0.42 + e * 0.035, l.r * 2 + 0.55); audio.play('whoosh', { vol: 0.7 }); this.fx.dust(p.x, p.z, p.S * 1.5, 6); buzz('light'); return } }
   /** 兩隻暴龍貼身時把身體撐開，頭碰頭、不會整隻穿過去 */
@@ -234,7 +255,7 @@ export class Game {
   private bugs(dt: number) {
     const p = this.player, b = this.bug; if (this.stage === 'adult' || !this.playing || this.lock || p.dead || p.data.wade) { if (b.on) b.off(); return } const size = this.stage === 'baby' ? 0.2 : 0.27, m = this.mouthV
     if (b.on) { p.rig.mouth(m); const f = p.front * 0.35 + size; m.x += Math.sin(p.yaw) * f; m.z += Math.cos(p.yaw) * f; m.y = Math.max(m.y + size * 0.5, ground(m.x, m.z) + size); b.update(dt, m, size); return }
-    this.bugIn -= dt; this.bugRest -= dt; if (this.bugRest <= 0 && this.coach.done('move') /* 還在學走，先不來搶鏡頭 */ && !this.eatable && (this.bugIn <= 0 || this.miss >= 2) && !this.hot && !this.grap && !this.latch && !this.threat() && this.actors.every((a) => a === p || a.dead || a.name === 'mom' || a.dist(p) > 9)) { this.bugIn = 24 + Math.random() * 14; this.miss = 0; const a = p.yaw + (Math.random() - 0.5) * 1.4, d = 4 + p.S * 6; b.come(m.set(p.x + Math.sin(a) * d, ground(p.x, p.z) + 2.4, p.z + Math.cos(a) * d), size, this.bugLife); this.bugLife = 7 }
+    this.bugIn -= dt; this.bugRest -= dt; if (this.chapter === 0 && !this.snacks && this.bugRest <= 0 && this.coach.done('move') /* 還在學走，先不來搶鏡頭 */ && !this.eatable && (this.bugIn <= 0 || this.miss >= 2) && !this.hot && !this.grap && !this.latch && !this.threat() && this.actors.every((a) => a === p || a.dead || a.name === 'mom' || a.dist(p) > 9)) { this.bugIn = 24 + Math.random() * 14; this.miss = 0; const a = p.yaw + (Math.random() - 0.5) * 1.4, d = 4 + p.S * 6; b.come(m.set(p.x + Math.sin(a) * d, ground(p.x, p.z) + 2.4, p.z + Math.cos(a) * d), size, this.bugLife); this.bugLife = 7 }
   }
   /** 馬上叫一隻蜻蜓飛到嘴邊，停 life 秒 */
   treat(life = 7) { this.bugIn = this.bugRest = 0; this.bugLife = life }
@@ -256,16 +277,16 @@ export class Game {
   fling(t: Actor) { const p = this.player, a = p.yaw + this.biteSide * (0.7 + Math.random() * 0.5), d = 8 + Math.random() * 5; t.stun = 0; t.jumpTo(t.x + Math.sin(a) * d, t.z + Math.cos(a) * d, 0.85, 3.2, this.biteSide * Math.PI * 4); t.data.flung = true; this.slow(0.25, 0.16); audio.play('screech', { x: t.x, z: t.z, vol: 0.8, rate: 1.25 }); audio.play('tailwhoosh', { vol: 0.8, rate: 1.3 }) }
   /** 咬住後每點一下就往另一邊猛甩，第三下撕開 */
   private thrashing(dt: number, act: boolean) {
-    const L = this.latch!, p = this.player, t = L.t; if (this.coach.done('shake')) L.left -= dt; t.stun = Math.max(t.stun, 0.12); p.stop(); p.wantYaw = p.to(t); p.target.strike = 0.62; p.target.jaw = 0.42; this.ctxT = t; this.ctx = 'shake'; this.hud.ctx('shake', '甩！', true); this.invuln = Math.max(this.invuln, 0.1); this.idle = 0;
+    const L = this.latch!, p = this.player, t = L.t; if (this.coach.done('shake')) L.left -= dt; t.stun = Math.max(t.stun, 0.12); p.stop(); p.wantYaw = p.to(t); p.target.strike = 0.62; p.target.jaw = 0.42; this.ctxT = t; this.ctx = 'shake';  this.invuln = Math.max(this.invuln, 0.1); this.idle = 0;
     if (t.dead) { this.releaseBite(); return } if (act) { L.n++; if (L.n > 2) this.coach.learn('shake'); L.side *= -1; L.left = Math.max(L.left, 0.5); p.target.sweep = L.side * 1.15; const m = p.rig.mouth(this.mouthV), last = L.n >= 3; audio.play('rip', { vol: 0.75, rate: 0.95 + L.n * 0.08 }); audio.play('growl', { vol: 0.35, rate: 1.4 }); this.fx.spark(m.x, m.y, m.z, p.S * 0.95, [1.3, 0.8, 0.45], 7); this.fx.dust(t.x, t.z, t.S * 1.3, 5); t.hurtT = 0.22; t.rig.roll.v += L.side * 7; const s = L.side * 2.4; t.kx += Math.cos(p.yaw) * s; t.kz -= Math.sin(p.yaw) * s; this.addShake(0.2 + L.n * 0.06); this.slow(0.14, 0.05); buzz(last ? 'heavy' : 'medium')
       if (last) { this.releaseBite(); const z = t.zone(p), r = t.onBite?.(z === 'front' ? 'side' : z, p); if (r === 'hit' || r === 'crit') { t.knock(p, 7 * Math.sqrt(p.S)); this.slow(0.1, 0.12); this.addShake(0.35); audio.play('thud', { vol: 1, rate: 0.8 }) } return } }
     if (L.left <= 0) { this.coach.slip('shake'); this.releaseBite() }
   }
   private releaseBite() { const p = this.player; p.target.strike = 0; p.target.jaw = 0; p.target.sweep = 0; this.latch = null; this.busy = 0.18 }
   /** 開始角力：兩邊頭頂頭，連點往前推 */
-  grapple(t: Actor, pull: number, done: (ok: boolean) => void) { const p = this.player, a = p.to(t), gap = p.front * 0.86 + t.front * 0.86, mx = (p.x + t.x) / 2, mz = (p.z + t.z) / 2; this.latch = null; p.strikeT = -1; t.strikeT = -1; t.threat(null); t.stun = 0; this.grap = { t, v: 0.45, left: 4.5, pull, gap, tap: this.time, brain: t.brain, ax: Math.sin(a), az: Math.cos(a), done }; t.brain = (q) => { q.stop(); q.wantYaw = a + Math.PI; q.target.lower = 0.42; q.target.jaw = 0.75; q.target.crouch = 0.3 }; p.wantYaw = a; p.jumpTo(mx - Math.sin(a) * gap / 2, mz - Math.cos(a) * gap / 2, 0.24, 0.1); t.jumpTo(mx + Math.sin(a) * gap / 2, mz + Math.cos(a) * gap / 2, 0.24, 0.1); t.wantYaw = a + Math.PI; audio.play('bonk', { vol: 1 }); audio.play('strain', { vol: 0.9 }); this.addShake(0.6); this.slow(0.2, 0.25); this.input.act = false }
+  grapple(t: Actor, pull: number, done: (ok: boolean) => void) { const p = this.player, a = p.to(t), gap = p.front * 0.86 + t.front * 0.86, mx = (p.x + t.x) / 2, mz = (p.z + t.z) / 2; this.latch = null; p.strikeT = -1; t.strikeT = -1; t.threat(null); t.stun = 0; this.grap = { t, armed: this.input.my <= .16, v: 0.45, left: 4.5, pull, gap, tap: this.time, brain: t.brain, ax: Math.sin(a), az: Math.cos(a), done }; t.brain = (q) => { q.stop(); q.wantYaw = a + Math.PI; q.target.lower = 0.42; q.target.jaw = 0.75; q.target.crouch = 0.3 }; p.wantYaw = a; p.jumpTo(mx - Math.sin(a) * gap / 2, mz - Math.cos(a) * gap / 2, 0.24, 0.1); t.jumpTo(mx + Math.sin(a) * gap / 2, mz + Math.cos(a) * gap / 2, 0.24, 0.1); t.wantYaw = a + Math.PI; audio.play('bonk', { vol: 1 }); audio.play('strain', { vol: 0.9 }); this.addShake(0.6); this.slow(0.2, 0.25); this.input.act = false }
   private pushing(dt: number, act: boolean) {
-    const q = this.grap!, p = this.player, t = q.t; const learning = !this.coach.done('push'); if (!learning) q.left -= dt; p.stop(); this.idle = 0; this.ctx = 'push'; this.ctxT = t; this.hud.ctx('push', '推！', true); p.target.lower = 0.42; p.target.jaw = 0.75; p.target.crouch = 0.3; p.wantYaw = Math.atan2(q.ax, q.az); const v0 = q.v; if (!learning) q.v -= (q.pull + (4.5 - q.left) * 0.008) * dt; if (act) { /* 點得慢的，每一下推得比較多 */ q.v += clamp((this.time - q.tap) * 0.36, 0.072, 0.2); q.tap = this.time; this.addShake(0.12); buzz('light'); audio.play('thud', { vol: 0.4, rate: 0.7 + q.v * 0.5 }); this.fx.dust(p.x - q.ax * p.S, p.z - q.az * p.S, p.S * 1.3, 4); p.data.pushT = 0.12 } p.data.pushT = Math.max(0, (p.data.pushT ?? 0) - dt)
+    const q = this.grap!, p = this.player, t = q.t; const learning = !save.precise || !this.coach.done('push'); if (!learning) q.left -= dt; p.stop(); this.idle = 0; this.ctx = 'push'; this.ctxT = t;  p.target.lower = 0.42; p.target.jaw = 0.75; p.target.crouch = 0.3; p.wantYaw = Math.atan2(q.ax, q.az); const v0 = q.v; if (!learning) q.v -= (q.pull + (4.5 - q.left) * 0.008) * dt; if (act) { /* 點得慢的，每一下推得比較多 */ q.v += this.input?.my > .16 ? .56 : !save.precise ? .29 : clamp((this.time - q.tap) * 0.36, 0.072, 0.2); q.tap = this.time; this.addShake(0.12); buzz('light'); audio.play('thud', { vol: 0.4, rate: 0.7 + q.v * 0.5 }); this.fx.dust(p.x - q.ax * p.S, p.z - q.az * p.S, p.S * 1.3, 4); p.data.pushT = 0.12 } p.data.pushT = Math.max(0, (p.data.pushT ?? 0) - dt)
     p.target.strike = p.data.pushT > 0 ? 0.5 : 0.12; const mv = (q.v - v0) * 9; if (!p.leap && !t.leap) { p.x += q.ax * mv; p.z += q.az * mv; t.x = p.x + q.ax * q.gap; t.z = p.z + q.az * q.gap; p.target.sweep = Math.sin(this.time * 5) * 0.16; t.target.sweep = -Math.sin(this.time * 5 + 0.6) * 0.16 } if (Math.random() < dt * 9) { this.fx.dust(t.x + q.ax * t.S, t.z + q.az * t.S, t.S * 1.2, 2); this.addShake(0.05) } if (Math.random() < dt * 0.7) audio.play('strain', { vol: 0.7, rate: 0.85 + Math.random() * 0.3 }); this.hud.push(clamp(q.v))
     if (q.v >= 1 || q.v <= 0 || q.left <= 0 || t.dead) { const ok = q.v >= 0.38; this.grap = null; t.brain = q.brain; if (ok && (!learning || q.v >= 1)) this.coach.learn('push'); else this.coach.slip('push'); this.hud.push(-1); p.target = {}; t.target = {}; this.busy = 0.2; if (ok) { t.knock(p, 15); t.rig.roll.v += 9; this.stats.pushes++; this.addShake(0.7); this.slow(0.2, 0.35); audio.play('thud', { vol: 1, rate: 0.65 }); this.fx.dust(t.x, t.z, t.S * 2.4, 12, 0.6); buzz('heavy') } else { p.knock(t, 13); this.invuln = 0; this.hurt(0.13, t, 3) } q.done(ok) }
   }
@@ -293,24 +314,42 @@ export class Game {
     else {
       const k = p.S / STAGE[this.stage].s0, f = this.focus && !this.focus.dead ? this.focus : null, /* 決鬥：越近鏡頭越低越貼，低到肩膀高 */ near = f ? 1 - smooth(13 * p.S, 34 * p.S, p.dist(f)) : 0; this.duel = damp(this.duel, near, 2.2, dt); this.zoom = damp(this.zoom, this.zoomTo * (this.latch ? 0.6 : this.grap ? 0.7 : f ? lerp(0.96, 0.72, near) : 1), this.latch ? 7 : this.grap ? 4 : 1.9, dt); /* 幼龍：長大一點才拉遠；跑的時候鏡頭會落後，先扣掉，牠才不會一跑就變小 */ const baby = this.stage === 'baby', sp = clamp(p.sp / p.run), /* 朝鏡頭跑過來：鏡頭要退，不能再拉近 */ to = Math.cos(p.yaw - this.cy), far = baby ? (1 + 0.3 * this.grow) * (1 - (to > 0 ? 0.28 : 0.3) * to * sp) : 1 - Math.min(0, to) * 0.12 * sp, /* 衝刺：壓低、拉寬，速度感才出得來 */ rush = baby || f ? 0 : smooth(0.55, 0.95, sp); let D = c.d * k * this.zoom * far * (1 - (this.stage === 'juv' ? 0.28 : 0.14) * this.rush), Hh = c.h * k * (0.6 + 0.4 * this.zoom) * far * (1 - 0.54 * this.duel) * (1 - (this.stage === 'juv' ? 0.45 : 0.28) * this.rush)
       const vs = this.vs = damp(this.vs, f || baby ? 0 : this.vista, 1.6, dt); Hh *= 1 - 0.34 * vs; const pk = this.peek = damp(this.peek, baby && this.nook?.in ? 1 : 0, 2.6, dt); D *= 1 + 1.1 * pk; Hh += (0.98 - Hh * 0.5) * pk; const cl = c.l * k + 0.34 * pk
+      // 拉遠或躲進蕨叢時，依角色的實際大小限制鏡頭距離。
+      D = Math.min(D, p.S * 17.5)
       this.rush = damp(this.rush, rush, rush > this.rush ? 2.6 : 4, dt)
-      if (this.grap) { const a = Math.atan2(this.grap.ax, this.grap.az); this.cy += wrap(a + this.side * 1.15 - this.cy) * (1 - Math.exp(-dt * 3)) } else if (this.freeCam <= 0) { if (f) { const a = p.to(f), d = p.dist(f); const off = wrap(this.cy - a); if (Math.abs(off) > 0.12) this.side = Math.sign(off); this.cy += clamp(wrap(a + this.side * lerp(0.6, 1.3, this.duel) - this.cy), -1.6, 1.6) * (1 - Math.exp(-dt * (this.swing > 0 ? 5.5 : 2.4))) * (this.swing > 0 ? 1 : smooth(3, 9, d)); this.swing = Math.max(0, this.swing - dt) } else if (p.sp > 0.1) { const dy = wrap(p.yaw - this.cy); if (Math.abs(dy) < 2.5) this.cy += dy * (1 - Math.exp(-dt * 1.35 * Math.min(1, sp * 1.6))) } else if (this.idle > 3 && !this.lock) { const dy = wrap(p.yaw + 0.85 - this.cy); this.cy += clamp(dy, -0.5, 0.5) * dt * 0.35 } this.cp = damp(this.cp, 0, 0.7, dt) }
+      if (this.grap) { const a = Math.atan2(this.grap.ax, this.grap.az); this.cy += wrap(a + this.side * 1.15 - this.cy) * (1 - Math.exp(-dt * 3)) } else if (this.freeCam <= 0) { if (f) { const a = p.to(f), d = p.dist(f); const off = wrap(this.cy - a); if (Math.abs(off) > 0.12) this.side = Math.sign(off); this.cy += clamp(wrap(a + this.side * lerp(0.6, 1.3, this.duel) - this.cy), -1.6, 1.6) * (1 - Math.exp(-dt * (this.swing > 0 ? 5.5 : 2.4))) * (this.swing > 0 ? 1 : smooth(3, 9, d)); this.swing = Math.max(0, this.swing - dt) } else if (!this.target && p.sp > 0.1) { const dy = wrap(p.yaw - this.cy); if (Math.abs(dy) < 2.5) this.cy += dy * (1 - Math.exp(-dt * 1.35 * Math.min(1, sp * 1.6))) } else if (!this.target && this.idle > 3 && !this.lock) { const dy = wrap(p.yaw + 0.85 - this.cy); this.cy += clamp(dy, -0.5, 0.5) * dt * 0.35 } this.cp = damp(this.cp, 0, 0.7, dt) }
       const gx = p.x, gz = p.z, gy = ground(gx, gz) * 0.35 + p.rig.y * 0.65 - (p.rig.pose.air * 0.6); const pit = this.cp, sx = Math.sin(this.cy), cz = Math.cos(this.cy), hd = Math.cos(pit) * D
       this.lookF.x = damp(this.lookF.x, gx + Math.sin(p.yaw) * p.S * 1.2, 11, dt); this.lookF.z = damp(this.lookF.z, gz + Math.cos(p.yaw) * p.S * 1.2, 11, dt); this.lookF.y = damp(this.lookF.y, gy + cl, 7, dt)
       pos.set(this.lookF.x - sx * hd, 0, this.lookF.z - cz * hd); pos.y = Math.max(this.lookF.y - cl + Hh + Math.sin(pit) * D, ground(pos.x, pos.z) + Hh * 0.42, 0.25 * k)
       this.camPos.x = damp(this.camPos.x, pos.x, 13, dt); this.camPos.z = damp(this.camPos.z, pos.z, 13, dt); this.camPos.y = damp(this.camPos.y, pos.y, 6, dt); { /* 鏡頭不鑽進身體：從嘴到尾巴根整條都要留距離 */ const s = Math.sin(p.yaw), c_ = Math.cos(p.yaw), F = p.front * 1.15, u = clamp((this.camPos.x - p.x) * s + (this.camPos.z - p.z) * c_, -p.S * 3, F), dx = this.camPos.x - p.x - s * u, dz = this.camPos.z - p.z - c_ * u, d = Math.hypot(dx, dz), m = Math.min(D * 0.62, p.S * (baby ? 6.6 : 7.5)); if (d < m && !this.latch && !this.grap) { const o = d > 1e-3 ? (m - d) / d : 0; this.camPos.x += dx * o; this.camPos.z += dz * o } } this.camLook.copy(this.lookF); this.camLook.y += vs * D * 0.27; this.camLook.x += sx * D * 0.22; this.camLook.z += cz * D * 0.22; if (f) { const q = Math.min(lerp(0.34, 0.5, this.duel), 7 * p.S / Math.max(p.dist(f), 1)); this.camLook.x = lerp(this.camLook.x, f.x, q); this.camLook.z = lerp(this.camLook.z, f.z, q) } fov = c.fov + sp * (baby ? 1 : 5) + this.rush * 7
     }
-    this.shake = Math.max(0, this.shake - rdt * 1.5); const s = this.shake * this.shake, tt = this.time * 21, amp = c.d * 0.045; this.cam.position.copy(this.camPos); this.cam.position.x += noise2(tt, 1) * s * amp; this.cam.position.y += noise2(tt, 9) * s * amp * 1.3; this.cam.lookAt(this.camLook); this.punch = damp(this.punch, 0, 7, rdt); if (this.punch > 0.02) { fov -= this.punch * 7; this.cam.fov = Math.min(this.cam.fov, fov + 1) } this.cam.rotateZ(noise2(tt, 17) * s * 0.035)
+    this.shake = Math.max(0, this.shake - rdt * 1.5); const s = this.shake * this.shake, tt = this.time * 21, amp = c.d * 0.045; this.cam.position.copy(this.camPos); this.cam.position.x += noise2(tt, 1) * s * amp; this.cam.position.y += noise2(tt, 9) * s * amp * 1.3;
+    const lookAt = this.view.copy(this.camLook)
+    if (this.preview > 0 && this.target && (!this.cine || this.bay || this.crown)) {
+      const u = !this.cine && this.preview > 1 ? smooth(1,2.5,this.preview) : 0
+      const near = this.cine && this.preview > 1 ? .2*smooth(1,2.5,this.preview) : this.preview <= 1 ? Math.sin(Math.PI*this.preview)*.18 : 0
+      const v = this.introTarget
+      if (u) {
+        const pos = this.cam.position
+        pos.lerp(this.fcs.set(v.x-Math.sin(this.cy)*c.d,Math.max(v.y,0)+c.h*.75,v.z-Math.cos(this.cy)*c.d),u)
+        pos.y = Math.max(pos.y,ground(pos.x,pos.z)+p.S)
+      }
+      lookAt.lerp(v, u + near*Math.min(1,c.d/Math.max(1,p.dist(v))))
+      this.preview = Math.max(0,this.preview-rdt)
+    }
+    this.cam.lookAt(lookAt); this.punch = damp(this.punch, 0, 7, rdt); if (this.punch > 0.02) { fov -= this.punch * 7; this.cam.fov = Math.min(this.cam.fov, fov + 1) } this.cam.rotateZ(noise2(tt, 17) * s * 0.035)
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 4, rdt); this.cam.updateProjectionMatrix() } this.cam.updateMatrixWorld()
     const e = this.cam.matrixWorld.elements; audio.lx = this.cine ? this.camPos.x : lerp(this.camPos.x, p.x, 0.5); audio.lz = this.cine ? this.camPos.z : lerp(this.camPos.z, p.z, 0.5); audio.rx = e[0]; audio.rz = e[2]
   }
+  bay?: Bay
   crown?: Crown
   echo?: { cue: 'echoBite' | 'echoRoar' | null; answer: (bite: boolean | null) => void }
   canRally() { return (this.objective?.a?.dist(this.player) ?? Infinity) <= 14 }
   update(rdt: number) {
     rdt = Math.min(rdt, 0.05); if (this.paused) return false
+    if (this.freeze > 0) { this.freeze -= rdt; this.projectMarker(this.target); return false }
     if (this.coach.waiting(rdt)) {
-      if (this.hud.joy(this.input.stick) || this.redraw) this.projectMarker(this.nook && !this.nook.in ? this.nookM : this.objective)
+      if (this.hud.joy(this.input.stick) || this.redraw) this.projectMarker(this.target ?? this.objective)
       return false
     }
     if (this.scaleT > 0) { this.scaleT -= rdt } else this.scaleTo = 1; this.scale = this.scaleT > 0 ? this.scale : damp(this.scale, this.scaleTo, 9, rdt); const dt = rdt * this.scale; this.time += dt; this.calm += rdt; { const L = this.timers; for (let i = 0, n = L.length; i < n && L === this.timers; i++) { const t = L[i]; if ((t.t -= rdt) <= 0) { L.splice(i--, 1); n--; t.f() } } }
@@ -318,73 +357,232 @@ export class Game {
     const p = this.player; if (!p) return false; const st = STAGE[this.stage]; this.control(dt); this.bugs(dt); this.tick?.(dt)
     const wantS = lerp(st.s0, st.s1, this.grow); if (Math.abs(p.S - wantS) > 1e-4) { p.S = damp(p.S, wantS, 1.6, dt); p.rig.S = p.S }
     // 咬擊推進與判定
-    if (p.strikeT >= 0) { const D = 0.5 * Math.pow(p.S, 0.28) + 0.12, u = p.strikeT / D; if (u > 0.27 && u < 0.5) { const v = (p.data.lunge ?? 0) / (0.23 * D) * dt; p.x += Math.sin(p.yaw) * v; p.z += Math.cos(p.yaw) * v } const t = p.data.bt as Actor | null; if (t && u < 0.4) { p.yaw += clamp(wrap(p.to(t) - p.yaw), -dt * 7, dt * 7); p.wantYaw = p.yaw } if (u >= 0.48 && !this.snapDone) { this.snapDone = true; const hx = p.x + Math.sin(p.yaw) * p.front * 0.95, hz = p.z + Math.cos(p.yaw) * p.front * 0.95; const o = t && !t.dead && t.gap(hx, hz) < p.S * 1.5 ? t : this.actors.find((a) => a !== p && !a.dead && a.onBite && a.gap(hx, hz) < p.S * 0.8); if (o) this.resolve(o); else audio.play('snap', { vol: 0.4, rate: 1.3 - p.S * 0.4 }) } }
+    if (p.strikeT >= 0) { const D = 0.5 * Math.pow(p.S, 0.28) + 0.12, u = p.strikeT / D; if (u > 0.27 && u < 0.5) { const v = (p.data.lunge ?? 0) / (0.23 * D) * dt; p.x += Math.sin(p.yaw) * v; p.z += Math.cos(p.yaw) * v } const t = p.data.bt as Actor | null; if (t && u < 0.4) { p.yaw += clamp(wrap(p.to(t) - p.yaw), -dt * 7, dt * 7); p.wantYaw = p.yaw } if (u >= 0.48 && !this.snapDone) { this.snapDone = true; const hx = p.x + Math.sin(p.yaw) * p.front * 0.95, hz = p.z + Math.cos(p.yaw) * p.front * 0.95; const o = t && !t.dead && t.gap(hx, hz) < p.S * (save.precise ? 1.5 : 3.2) ? t : this.actors.find((a) => a !== p && !a.dead && a.onBite && a.gap(hx, hz) < p.S * 0.8); if (o) this.resolve(o); else audio.play('snap', { vol: 0.4, rate: 1.3 - p.S * 0.4 }) } }
     // 躲藏
     if (this.stage === 'baby') { const c = this.props.inLog(p.x, p.z) || this.nook?.in ? 1 : this.plants.coverAt(p.x, p.z); this.hideK = damp(this.hideK, c, 8, dt); this.hidden = this.hideK > 0.36 } else this.hidden = false
     const cx = this.cam.position.x, cz = this.cam.position.z, V = st.view
     const cine = !!this.cine, tmp = this.tmpA; tmp.length = 0; for (let i = 0; i < this.actors.length; i++) tmp.push(this.actors[i]); this.fr.setFromProjectionMatrix(this.pv.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); if (!this.sub) this.odd++; /* 照畫出來的格數算：快轉一格更新兩次，不然隔格的永遠輪不到 */ let top = 0, furry = 0; /* 一次十隻以上（群聚、結尾合照）：只有主角用最細的，其他省一級、骨架隔格更新 */ const crowd = tmp.length > 10
     for (let i = 0; i < tmp.length; i++) { const a = tmp[i], d = Math.hypot(a.x - cx, a.z - cz), sz = a.S * 11, ratio = sz / Math.max(d, 0.1), near = !a.data.far && ratio > (cine ? 0.35 : 0.62) && (!a.d.fur.length || ++furry <= 1) && ++top <= (crowd ? 0 : 3) /* 一格最多三隻用最細的模型（有絨毛的只算一隻），主角另外算 */, lod = a === p || near ? 0 : ratio > (crowd ? 0.2 : 0.14) ? 1 : 2;
       // 看不到（連影子都進不了畫面）的恐龍：不畫、不算骨架、不上傳；很遠的骨架隔格更新
-      const wasVisible = a.d.visible, see = a === p || d < 330 && !a.data.hideMe && (cine && d < 140 || this.sees(a, d)); a.d.visible = see; if (see) { a.d.setLod(lod); a.d.mesh.castShadow = lod < 2 && !a.data.far } const rest = a.sp < 0.05 && !a.leap && !a.dead; /* 主角以外：小的、或站著不動的隔格解姿勢；又小又站著的四格一次 */ a.d.still = !see || this.sub || wasVisible && a !== this.held && a !== p && !a.rig.contact && ratio < (crowd && cine ? 0.8 : rest ? 0.4 : 0.2) && ((this.odd + i) & (rest && ratio < 0.14 ? 3 : 1)) !== 0; a.update(dt, a !== p && ratio < 0.25); if (!a.ghost && (!rest || a === p)) this.props.collide(a) }
+      const wasVisible = a.d.visible, see = a === p || d < 330 && !a.data.hideMe && (cine && d < 140 || this.sees(a, d)); a.d.visible = see; if (see) { a.d.setLod(lod); a.d.mesh.castShadow = lod < 2 && !a.data.far } const rest = a.sp < 0.05 && !a.leap && !a.dead; /* 主角以外：小的、或站著不動的隔格解姿勢；又小又站著的四格一次 */ a.d.still = (!see || this.sub) && !a.rig.contact || wasVisible && a !== this.held && a !== p && !a.rig.contact && ratio < (crowd && cine ? 0.8 : rest ? 0.4 : 0.2) && ((this.odd + i) & (rest && ratio < 0.14 ? 3 : 1)) !== 0; a.update(dt, a !== p && ratio < 0.25); if (!a.ghost && (!rest || a === p)) this.props.collide(a) }
+    this.bay?.pose()
     this.apart(dt)
     { const N = this.nook, L = G.uGlow.value; L.w = damp(L.w, N && !N.in && !this.lock ? 1 : 0, 5, dt); if (L.w < 0.01) L.w = 0; if (N) { L.x = N.x; L.y = N.z } }
     // 植物被身體推開：主角三個點＋最近的大型動物
     const U = G.uPush.value, s = Math.sin(p.yaw), c = Math.cos(p.yaw), r = p.S * 1.5; U[0].set(p.x + s * p.S * 0.4, p.rig.y, p.z + c * p.S * 0.4, r); U[1].set(p.x + s * p.S * 3.0, p.rig.y, p.z + c * p.S * 3.0, r * 0.9); let n: Actor | null = null, nd = 1e9; for (const a of this.actors) if (a !== p) { const d = a.dist(p) / a.S; if (d < nd && a.S > 0.2) { nd = d; n = a } } if (n) { const s2 = Math.sin(n.yaw), c2 = Math.cos(n.yaw); U[2].set(n.x + s2 * n.S, n.rig.y, n.z + c2 * n.S, n.S * 1.7); U[3].set(n.x + s2 * n.S * 3, n.rig.y, n.z + c2 * n.S * 3, n.S * 1.4) } else { U[2].w = U[3].w = 0.001 }
     if (this.rush > 0.25 && p.sp > 2 && !this.lock) { this.blow += dt * 46 * this.rush; const S = p.S, fx = s, fz = c; while (this.blow > 1) { this.blow--; const sd = Math.random() < 0.5 ? -1 : 1, w = sd * S * (1.6 + Math.random() * 6.5), l = S * (1 + Math.random() * 11), x = p.x + fx * l + fz * w, z = p.z + fz * l - fx * w, y = ground(x, z); if (y < 0.1) continue; this.fx.p(x, y + S * (0.15 + Math.random() * 1.5), z, { vx: -fx * p.sp * 0.55 + fz * sd * 1.2, vz: -fz * p.sp * 0.55 - fx * sd * 1.2, vy: 0.6 + Math.random() * 1.6, s: S * (0.22 + Math.random() * 0.34), gs: 0, life: 0.8, a: 0.95, c: Math.random() < 0.7 ? [0.20, 0.30, 0.07] : [0.34, 0.27, 0.12], g: 2.4 }) } }
     this.haul(dt); if (this.carry) { p.rig.mouth(this.carry.position); this.carry.rotation.set(0.2 * Math.sin(this.time * 6) * clamp(p.sp / 4), p.yaw, p.rig.pose.sweep * 0.5) }
-    this.weather.update(dt, this.cam.position, this.cine ? Math.max(8, st.cam.d) : st.cam.d); if (!this.crown) this.roast(dt); this.camera(dt, rdt); if (--this.ashT < 0) { this.ashT = 12; const a = ashy(p.x, p.z); this.ashOn = this.stage !== 'baby' && a > (this.ashOn ? 0.02 : 0.4) } this.volcano.update(dt, this.ashOn, this.r.domElement.height); G.uLava.value = damp(G.uLava.value, this.ashOn ? 1 : 0, 3, dt); if (!this.ashOn && G.uLava.value < 0.01) G.uLava.value = 0; this.sky.update(dt, this.cam.position); this.terrain.update(this.cam.position, Q[this.quality].terr); const fcs = this.cine ? this.camLook : this.fcs.set(p.x, 0, p.z); this.plants.update(this.cam, fcs, dt, this.cam.fov, this.cam.aspect); this.props.update(this.cam, 0.6 + 0.4 * V * Q[this.quality].plants); this.fx.update(dt, this.cam.position, st.box); this.flock.update(dt, this.cam.position)
+    this.weather.update(dt, this.cam.position, this.cine ? Math.max(8, st.cam.d) : st.cam.d); if (!this.crown) this.roast(dt); this.guide(rdt); this.camera(dt, rdt); if (--this.ashT < 0) { this.ashT = 12; const a = ashy(p.x, p.z); this.ashOn = this.stage !== 'baby' && a > (this.ashOn ? 0.02 : 0.4) } this.volcano.update(dt, this.ashOn, this.r.domElement.height); G.uLava.value = damp(G.uLava.value, this.ashOn ? 1 : 0, 3, dt); if (!this.ashOn && G.uLava.value < 0.01) G.uLava.value = 0; this.sky.update(dt, this.cam.position); this.terrain.update(this.cam.position, Q[this.quality].terr); const fcs = this.cine ? this.camLook : this.fcs.set(p.x, 0, p.z); this.plants.update(this.cam, fcs, dt, this.cam.fov, this.cam.aspect); this.props.update(this.cam, 0.6 + 0.4 * V * Q[this.quality].plants); this.fx.update(dt, this.cam.position, st.box); this.flock.update(dt, this.cam.position)
     if (this.cine) uCut.value.set(this.camLook.x, this.camLook.y, this.camLook.z, st.cam.d * 0.10); else uCut.value.set(p.x, p.rig.y + st.cam.l * 0.8, p.z, st.cam.d * (this.stage === 'baby' ? 0.17 : 0.24)); uBody.value.set(s * p.front, 0, c * p.front, this.cine ? 0 : p.S * 2.1); uHide.value = damp(uHide.value, this.stage !== 'baby' ? 0 : this.nook?.in ? 0.5 : this.hidden && p.sp < 0.2 ? 0.35 : 0, 4, dt)
     // 陰影跟著鏡頭走，對齊貼素避免閃爍
     const L = this.sky.light, sc = L.shadow.camera, R = st.sh * (this.cine ? 1.1 : 1); if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 1; sc.far = 260; sc.updateProjectionMatrix(); L.shadow.normalBias = R * 0.0016; uShadow.uNB.value = R * 0.0016 } const fw = R * 0.52, dx = this.camLook.x - cx, dz = this.camLook.z - cz, dl = Math.hypot(dx, dz) || 1, tx = cx + (dx / dl) * fw, tz = cz + (dz / dl) * fw, g = (2 * R) / L.shadow.mapSize.x * 4, ax = Math.round(tx / g) * g, az = Math.round(tz / g) * g; L.target.position.set(ax, 0, az); L.position.copy(G.uSunDir.value).multiplyScalar(130).add(L.target.position)
     // 介面
     if (this.ctx === 'dodge' && !this.coach.done('dodge') && !p.leap) {
       this.hot = this.perfectWindow()
-      this.hud.ctx('dodge', '閃開', this.hot)
+
     }
     // 任務與角色剛更新的技能提示，要在教練可能停格之前畫出來。
     if (this.coach.skillAs === 'rally') p.data.skillGlow = this.canRally()
-    const adult = this.stage === 'adult', pile = this.coach.skillAs === 'pile'
-    if (!this.crown) this.hud.skill(pile ? 'duo' : adult ? 'roar' : 'sniff', pile ? '一起上' : adult ? '怒吼' : '嗅聞', this.echo ? +!!this.echo.cue : 1 - this.skillCd / this.skillMax, this.echo ? this.echo.cue === 'echoRoar' : !!p.data.skillGlow && this.skillCd <= 0)
+
     this.hud.update(rdt); if (this.playing) { this.hud.life(this.hp, this.grow); this.hud.danger(this.hp < 0.36 ? 0.35 + 0.2 * Math.sin(this.time * 6) : 0) } else this.hud.danger(0)
-    const N = this.nook, q0 = this.objective; if (q0?.a) { q0.x = q0.a.x; q0.z = q0.a.z } /* 要躲的時候，標記和手指都指著那叢草 */ const NM = this.nookM; if (N && !N.in) { NM.x = N.x; NM.z = N.z } const o: typeof q0 = N && !N.in ? NM : q0, od = o ? Math.hypot(o.x - p.x, o.z - p.z) : 0; this.guide(rdt, o, od); this.hop3.update(rdt, this.cine || this.lock ? null : this.hopTo, p.S); this.hopTo = null; this.coach.update(rdt); const ov = this.projectMarker(o, od); this.trail.update(rdt, ov && !this.lock && !this.nook?.in, p.x, p.z, o ? Math.atan2(o.x - p.x, o.z - p.z) : 0, od - (o?.a?.r ?? 0), p.S, p.front)
+    this.hop3.update(rdt, this.cine || this.lock ? null : this.hopTo, p.S); this.hopTo = null
+    this.coach.update(rdt); this.projectMarker(this.target)
+    const dest = this.target
+    this.trail.update(rdt,!!dest,p.x,p.z,dest ? p.to(dest) : 0,dest ? p.dist(dest) : 0,p.S,p.front,
+      this.route.points, dest ? Math.max(.32,Math.min(p.S*5, dest.near || p.S*2)) : 0,this.stalled >= 3 || this.returning)
     return true
   }
-  private projectMarker(o: Game['objective'], od = o ? Math.hypot(o.x - this.player.x, o.z - this.player.z) : 0) {
-    const st = STAGE[this.stage]
-    const wk = this.playing && !this.cine && !this.latch && !this.grap ? this.weak() : null
-    const pin = !wk && this.playing && !this.cine && !this.lock && !this.latch && !this.grap && !this.nook?.in && (!o || od < (o.near ?? 3)) ? this.pin() : null
-    if (wk || pin) { this.hud.mark(wk ?? pin, this.cam, 99, 0); return false }
-    if (this.crown && o) {
-      this.hud.mark(this.fcs.set(o.x, ground(o.x, o.z) + (o.h ?? 4), o.z), this.cam, od, 0)
-      return false
+  chapter = 0
+  route = new Route()
+  target: Game['objective'] = null
+  arrived = false
+  returning = false
+  progress = false
+  private travel = false
+  private previousStick: Input['stick'] = null
+  private guideKey: unknown
+  private best = Infinity
+  stalled = 0
+  private ringIn = 0
+  private preview = 0
+  private intro = true
+  private introTarget = new THREE.Vector3()
+  private view = new THREE.Vector3()
+  private aimAt = new THREE.Vector3()
+  private freeze = 0
+  private lastCue = -10
+  private lead = 0
+  private activeTarget?: Actor
+  private fallback = { x: 0, z: 0, near: 1, h: 1, icon: 'foot' }
+  clearGuide() {
+    this.route.clear(); this.target = null; this.guideKey = null
+    this.travel = this.returning = this.arrived = this.progress = false
+    this.stalled = this.preview = 0; this.intro = true; this.best = Infinity
+    this.activeTarget = undefined; this.freeze = 0; this.hud.resetSteps(); this.lastCue = -10
+  }
+  success(op: Op) {
+    if (!this.playing || op === 'start' || op === 'skip' || op === 'map') return
+    this.stalled = 0
+    const first = !this.coach.known(op)
+    if ((!first && this.time - this.lastCue < .35) || !this.fx?.spark) return
+    this.lastCue = this.time
+    const p = this.player
+    this.fx.spark(p.x, p.rig.y + p.S*3.5, p.z, p.S, [2,1.4,.45], 9)
+    this.audio.play('win',{vol:.24,rate:1.5})
+    this.hud.check()
+    if (first) this.freeze = .15
+    else if (op !== 'move' && this.scale === 1) this.slow(.08,.07)
+  }
+  private tapTarget(x:number,y:number) {
+    if (!this.playing || this.paused || this.hud.carded) return
+    if (this.lock && !this.bay && !this.crown && !this.coach.ask) return
+    const v = this.view.copy(this.aimAt).project(this.cam)
+    const hit = this.hud.hitMark(x,y) || v.z < 1 && Math.hypot((v.x+1)*innerWidth/2-x,(1-v.y)*innerHeight/2-y) < 78
+    if (!hit) { this.coach.wrong(); return }
+    if (this.coach.action) this.coach.press()
+    else if (this.target && !this.arrived) { this.travel = true; this.returning = false }
+    this.audio.play('tap',{vol:.4}); buzz('light')
+  }
+  private steer() {
+    const p = this.player, I = this.input, step = this.route.points[0]
+    if (!step || !this.target || this.cine || this.lock || this.echo || this.grap || this.latch) return
+    const m = Math.hypot(I.mx,I.my)
+    if (I.touching && this.returning || I.stick && this.previousStick !== I.stick) {
+      if (this.returning) this.stalled = 0
+      this.travel = this.returning = false
     }
-    return this.hud.mark(o && this.playing && !this.cine ? this.fcs.set(o.x, ground(o.x, o.z) + (o.h ?? st.cam.h * 0.7), o.z) : null, this.cam, od, o?.near ?? 3, o && this.playing && !this.cine && od >= (o.near ?? 3) ? this.selfRect() : undefined, this.nook?.in ? undefined : o?.icon)
+    this.previousStick = I.stick
+    // 六秒先沿路帶方向，等到救援時間才走完最後一段。
+    if (this.returning && this.coach.leading && p.dist(this.target) < Math.max(this.target.near*1.6,p.S*14,2)) {
+      I.mx = I.my = 0; p.wantYaw = p.to(step); return
+    }
+    const angle = p.to(step) - this.cy, x = -Math.sin(angle), y = Math.cos(angle)
+    const dot = (I.mx*x + I.my*y) / (m || 1)
+    if (this.arrived && (this.travel || this.returning || !save.precise && dot > -.3)) {
+      this.travel = this.returning = false; I.mx = I.my = 0; p.wantYaw = p.to(this.target)
+      return
+    }
+    if (this.returning && save.precise) this.returning = false
+    if (!save.precise && this.stalled >= 2 && dot < -.3) {
+      I.mx *= .22; I.my *= .22
+    }
+    if (this.travel || this.returning || !save.precise && dot > .6) {
+      const power = this.returning ? this.stalled >= 7 ? 1 : .68 : this.travel ? 1 : m
+      I.mx = power*x; I.my = power*y
+    }
+    if (this.coach.reach < 50 && (!save.precise || this.travel)) {
+      const k = .44/Math.max(.44, Math.hypot(I.mx,I.my)); I.mx *= k; I.my *= k
+    }
+  }
+  private guide(dt:number) {
+    const p = this.player, ask = this.coach.ask, q = this.objective
+    if (q?.a) { q.x = q.a.x; q.z = q.a.z }
+    if (!this.playing || this.hud.carded) { this.target = null; return }
+    let o = q, key: unknown = q?.a ?? q
+    const a = this.grap?.t ?? this.latch?.t ?? (this.hot && this.ctxT || this.focus || q?.a)
+    const f = this.fallback
+    if (ask) {
+      f.x = ask.v.x; f.z = ask.v.z; f.h = .36; f.icon = 'crack'; key = ask; o = f
+    } else if (this.nook) {
+      const n = this.nookM; n.x = this.nook.x; n.z = this.nook.z; o = n; key = this.nook
+    } else if (this.bug.on && !this.snacks && this.chapter === 0) {
+      const b = this.bug.mesh.position
+      f.x = b.x; f.z = b.z; f.h = b.y-ground(b.x,b.z); f.icon = 'bite'; key = this.bug; o = f
+    } else if (a && !a.dead && (!q || a !== q.a && !!a.onBite && !this.held && !this.eatable)) {
+      f.x = a.x; f.z = a.z; f.h = a.S*4.6; f.icon = 'bite'; key = a; o = f
+    } else if (!o) {
+      let fallback: Actor | undefined
+      for (const t of this.liftable.length ? this.liftable : this.actors) {
+        if (t === p || t.dead || t === this.held || !(this.liftable.length || t.name === 'mom' || t.kind === 'baby' || t.onBite)) continue
+        if (!fallback || p.dist(t) < p.dist(fallback)) fallback = t
+      }
+      if (fallback) {
+        key = fallback; f.x = fallback.x; f.z = fallback.z; f.h = fallback.S*4; f.icon = fallback.onBite ? 'bite' : 'duo'; o = f
+      } else { o = this.target; key = this.guideKey }
+    }
+    if (!o) return
+    const actor = o.a ?? (key instanceof Actor ? key : undefined)
+    const flank = actor && actor === this.focus && !this.hot && this.weak()
+    if (flank) {
+      f.x = flank.x; f.z = flank.z; f.h = flank.y-ground(f.x,f.z); f.icon = 'bite'; o = f
+    }
+    if (this.activeTarget !== actor) {
+      if (this.activeTarget && this.actors.includes(this.activeTarget)) this.activeTarget.d.mat.userData.uHero.value = 0
+      this.activeTarget = actor
+      if (actor && actor !== p) actor.d.mat.userData.uHero.value = 2
+    }
+    this.target = Object.assign(this.target ?? {}, o, { a:o.a, h:o.h, icon:o.icon }) as NonNullable<Game['objective']>
+    const d = p.dist(o), change = key !== this.guideKey
+    const ready = this.hot && this.ctx !== 'dash' && this.ctx !== 'dodge' || p.data.skillGlow && this.skillCd <= 0
+    this.arrived = !!(ask || this.crown || this.bay || this.echo || this.nook?.in || ready || this.grap || this.latch ||
+      !this.nook && !actor?.onBite && d < Math.min(o.near*.72, 1.6) && !this.liftable.includes(actor!))
+    this.aimAt.set(o.x,ground(o.x,o.z)+(o.h ?? p.S*3),o.z)
+    if (change) {
+      this.guideKey = key; this.best = d; this.stalled = 0
+      this.travel = this.returning = false
+      if (!this.cine || this.crown || this.bay) {
+        this.preview = this.intro ? 3 : 1
+        this.introTarget.copy(this.aimAt); this.intro = false
+      }
+    }
+    this.route.update(this,key,o,dt)
+    this.progress = d < this.best - Math.max(.14,p.S*.42)
+    if (this.progress) { this.best = d; this.stalled = 0 }
+    else if (!this.lock && !this.arrived) this.stalled += dt
+    if (this.stalled >= 6 && this.coach.canGuide && !save.precise && !this.arrived && !this.travel && !this.lock) {
+      if (!this.returning) { this.coach.guided(); this.hud.pop('foot','good') }
+      this.returning = true
+    }
+    if (this.arrived || this.lock) this.returning = false
+    if (!this.cine && !this.lock && !this.grap && !this.focus && !this.arrived && !this.nook) {
+      const turn = wrap(p.to(o)-this.cy)
+      this.cy += turn*(1-Math.exp(-dt*(this.stalled >= 3 || this.preview > 0 ? 3 : 1.6)))
+    }
+    if (!this.arrived && !this.lock && (this.ringIn -= dt) <= 0 && d < 25) {
+      this.ringIn = .45 + d*.052
+      this.audio.play('tap',{vol:.16,rate:1.5-d*.02})
+    }
+  }
+  private heroBox = new DOMRect()
+  private headBox = new DOMRect()
+  private projectMarker(o: Game['objective']) {
+    const p = this.player
+    if (!o) return this.hud.mark(null,this.cam,0,0)
+    const icon = this.bay ? this.bay.phase === 'surface' ? 'dive' : this.bay.phase === 'hit' ? 'bite' : this.chapter === 18 ? 'fish' : 'croc' :
+      this.guideKey === this.bug ? 'bug' : this.nook ? 'hid' : o.icon === 'eat' && this.stage === 'baby' ? 'egg' :
+      this.coach.action ? symbol(this.coach.action) : this.held ? 'nest' : o.icon ?? (o.a?.onBite ? 'bite' : this.eatLab ? 'fish' : 'foot')
+    // Project the body and muzzle separately, including the low side view in the bay.
+    const b=this.heroBox, v=this.view, W=this.hud.width/2, H=this.hud.height/2
+    v.set(p.x,p.rig.y+p.S*3,p.z).project(this.cam)
+    const x=(1+v.x)*W,y=(1-v.y)*H
+    if (!p.data.hideMe && p.d && v.z<1) {
+      p.rig.mouth(v).project(this.cam)
+      const hx=(1+v.x)*W,hy=(1-v.y)*H
+      const pad=clamp(H*this.cam.projectionMatrix.elements[5]*p.S*1.65/Math.max(.1,Math.hypot(this.cam.position.x-p.x,this.cam.position.y-p.rig.y,this.cam.position.z-p.z)),20,H*.36)
+      b.x=Math.min(x,hx)-pad;b.y=Math.min(y,hy)-pad
+      b.width=Math.abs(x-hx)+2*pad;b.height=Math.abs(y-hy)+2*pad
+    } else b.width=0
+    const head=this.headBox, target=this.bay?.rival ?? this.activeTarget
+    head.width=0
+    if (target && target!==p && !target.dead && target.rig.mouth(v).project(this.cam).z<1) {
+      head.x=(1+v.x)*W-25;head.y=(1-v.y)*H-25;head.width=head.height=50
+    }
+    this.hud.mark(o === this.target ? this.aimAt : this.fcs.set(o.x,ground(o.x,o.z)+(o.h??1),o.z),this.cam,p.dist(o),0,b,icon,head)
+    this.hud.steps(this.chapter,icon,this.bay?.run.step ?? this.crown?.run.step)
+    return true
   }
   private tmpA: Actor[] = []; private fr = new THREE.Frustum(); private pv = new THREE.Matrix4(); private ball = new THREE.Sphere(); private odd = 0
   /** 身體或影子會不會出現在畫面裡 */
   private sees(a: Actor, d: number) { const R = (a.k.front + a.k.back) * a.S * 0.62 + 0.6, b = this.ball, s = G.uSunDir.value; if (d < R * 1.6) return true; b.radius = R * 1.12; const y = a.swim ? a.swim.y : a.rig.y + R * 0.4 + a.rig.pose.air; b.center.set(a.x, y, a.z); if (this.fr.intersectsSphere(b)) return true; if (d > STAGE[this.stage].sh * 1.7) return false; const L = Math.min(4.2 * a.S / Math.max(s.y, 0.12), 40), h = Math.hypot(s.x, s.z) || 1; for (let i = 1; i <= 2; i++) { b.center.set(a.x - s.x / h * L * i / 2, y - 1, a.z - s.z / h * L * i / 2); if (this.fr.intersectsSphere(b)) return true } return false }
   /** 主角在畫面上佔的範圍（像素）：標記不要疊上去 */
-  private rc = [0, 0, 0, 0]
-  private selfRect() { const p = this.player, W = this.hud.width, H = this.hud.height, v = this.weakV, S = p.S, q = this.rc, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw); q[0] = q[2] = 1e9; q[1] = q[3] = -1e9; for (let i = 0; i < 5; i++) { const l = i === 0 ? p.k.front * 0.95 : i === 1 ? p.k.front * 0.6 : i === 2 ? -p.k.back * 0.5 : 0, h = SELF_H[i]; v.set(p.x + sy * l * S, p.rig.y + h * S, p.z + cy * l * S).project(this.cam); if (v.z > 1) continue; const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H; q[0] = Math.min(q[0], x); q[1] = Math.max(q[1], x); q[2] = Math.min(q[2], y); q[3] = Math.max(q[3], y) } return q }
-  /** 卡住才幫忙：發呆就示範拖曳；一直沒靠近目標，標記跳一跳、目標名再閃一次、飄出帶路的氣味 */
+
   /** 過場時點一下就快轉；noSkip 用在需要玩家點擊的過場（破殼） */
   ff = false; noSkip = false
-  /** 會走了、還是不動：自己先走幾步（手指同時在示範），手指一碰就把控制權交回。沒學會走之前不代走 */
-  private lead = 0; private gd = { o: null as unknown, best: 1e9, t: 0, n: 0 }
-  private guide(dt: number, o: { near?: number; a?: Actor } | null, d: number) {
-    const G_ = this.gd; if (!o || this.echo || !this.playing || this.lock || this.cine || this.focus || this.latch || this.grap || this.hidden) { G_.t = 0; return }
-    const k = o.a ?? o; if (k !== G_.o) G_.n = 0; if (k !== G_.o || d < G_.best - this.player.S * 4 || d < (o.near ?? 3) * 1.6) { G_.o = k; G_.best = d; G_.t = 0; return }
-    G_.t += dt
-    if (G_.t > 6) { G_.t = 0; G_.best = d; if (this.stage === 'adult' || this.coach.done('sniff')) this.sniffT = Math.max(this.sniffT, 4); this.hud.nudge(); if (G_.n++ < 2) this.coach.urge(2.5, true); const p = this.player; if (this.coach.known('move') && this.idle > 20 && !o.a && d > (o.near ?? 3) * 2) {
-        for (const a of this.actors) if (a !== p && !a.dead && a.name !== 'mom' && a.dist(p) <= 12 + p.S * 14) return
-        this.hud.pop('foot', 'good'); this.lead = 2.4
-      } }
-  }
+
   /** 咬得動的地方：不用文字說明，直接把標記放在那裡 */
   private weakV = new THREE.Vector3(); private fcs = new THREE.Vector3(); private cPos = new THREE.Vector3(); private cLook = new THREE.Vector3()
   private nookM: NonNullable<Game['objective']> = { x: 0, z: 0, near: 0.4, h: 0.9, icon: 'hid' }
-  /** 沒有路標時，標記停在現在要對付的東西上面 */
-  private pin() { const e = this.eatable, a = this.ctxT ?? (this.focus?.dead ? null : this.focus), o = this.objective; if (e) return this.weakV.set(e.x, ground(e.x, e.z) + STAGE[this.stage].cam.h * 0.3, e.z); if (a && !a.dead) return above(a, this.weakV); return o ? this.weakV.set(o.x, ground(o.x, o.z) + (o.h ?? STAGE[this.stage].cam.h * 0.7), o.z) : null }
+
   weak() { const p = this.player, f = this.focus; if (!f || f.dead || f.dist(p) > 30) return null; if (f.kind === 'trike' && f.zone(p) === 'front' && !f.danger) { const c = Math.cos(f.yaw), s = Math.sin(f.yaw), k = (p.x - f.x) * c - (p.z - f.z) * s >= 0 ? 1 : -1; const x = f.x + c * k * f.S * 2.2 - s * f.S, z = f.z - s * k * f.S * 2.2 - c * f.S; return this.weakV.set(x, ground(x, z) + f.S * 3.2, z) } if (f.kind === 'anky' && f.state === 'rec') return this.weakV.set(f.x, ground(f.x, f.z) + f.S * 3.6, f.z); return null }
   /** 陰影一秒畫 30 次就夠：60 格時隔一格更新；換場景、鏡頭跳接時馬上更新 */
   private shAt = -1; private shX = 0; private shZ = 0; /** 開場或換關後過了幾秒 */ calm = 0

@@ -13,6 +13,7 @@ class Rig {
     this.mesh = new THREE.SkinnedMesh(hi, mat); this.mesh.add(bones[0]); const k = new THREE.Skeleton(bones); this.mesh.bind(k); this.mesh.receiveShadow = true; /* 月台人群與路旁動物原本在鏡頭背後也送繪圖。包住整段動作，影子仍由獨立替身投射。 */
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 3 * size)
     const up = k.update, root = bones[0], um = root.updateMatrixWorld; k.update = () => { if (this.slow && !this.moved) return; this.moved = false; up.call(k) }; root.updateMatrixWorld = f => { if (this.mesh.visible && (!this.slow || this.moved)) um.call(root, f) }
+    if (!this.b.chest) root.visible = false // 動物只有骨頭。人物胸前有行李，手上會掛旗子，仍須走訪。
     this.shade = ghost(new THREE.SkinnedMesh(lo, SHADE)); this.mesh.add(this.shade); this.shade.bind(k, this.mesh.bindMatrix); this.shade.frustumCulled = false
   }
   /** 回傳看不看得到 */

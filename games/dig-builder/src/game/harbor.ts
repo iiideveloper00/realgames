@@ -53,7 +53,7 @@ export class Harbor {
   enter() { this.build(); Object.assign(bounds, { x0: -24, x1: 16, z0: -31, z1: -12.6, low: -9 }); const g = this.g; g.str.hide(); g.water.site(3); this.sea.mesh.setEnabled(true); const T = g.ter; g.crowd.floor = (x, z) => (Math.abs(z - BR.z) < 3.3 && Math.abs(x) < 35.6 ? BR.y : z > -14.1 && z < -12 && x > QUAY.x0 && x < QUAY.x1 ? QUAY.y + .08 : T.groundAt(x, z)); }
   leave() { this.convoy = this.lighting = false; this.charge = 0; this.g.route.cut(); if (!this.set) return; this.set.show(false); this.sea.mesh.setEnabled(false); this.ship.off(); this.sea.plugin.wake[1] = 0; this.beam.off(); this.pave.hide(); this.wreck.setEnabled(false); for (const m of [...this.bu, ...this.boats, this.floats]) m.setEnabled(false); this.D_?.setVisible(false); for (const m of [this.R_, this.M_]) m?.root.setEnabled(false); this.hoist.clear(); this.clearBridge(); this.g.crowd.floor = null; this.mx_ = null; }
   /** 地形要用哪一道海峽，得在鋪地之前先決定 */
-  pre(mi: number) { this.convoy = this.lighting = false; this.charge = 0; this.day = today(); setStrait(mi === STRAIT ? makeStrait(this.day) : FIRST); this.lane = fairway(); this.crossing = this.built; } /** 開工那天。跨過午夜還是同一題 */ day = 0;
+  pre(mi: number) { this.engaged=false; this.convoy = this.lighting = false; this.charge = 0; this.day = today(); setStrait(mi === STRAIT ? makeStrait(this.day) : FIRST); this.lane = fairway(); this.crossing = this.built; } /** 開工那天。跨過午夜還是同一題 */ day = 0;
   get P() { return this.g.save.port; }
   extra() { const m = this.g.mission; return m === 23 || m === 26 ? this.sure : m === 24 ? [this.g.placed] : m === 21 ? [this.scoops] : m === 22 ? this.g.stage ? this.pave.save() : this.g.concrete?.save() ?? [] : [this.g.placed]; }
   /** 已經放好的橋墩：正拖著的那根算原來的位置 */
@@ -64,21 +64,28 @@ export class Harbor {
   private lane = fairway(); private crossing: number[] = [];
   private get built() { const p = this.P.piers; return p && this.legal(p).length === p.length ? p : [-23.5, -8, 10.5, 23]; }
   /** 暫停、停格：拖到一半的橋墩放回原位，畫到一半的航線收筆 */
-  hush() { this.charge = 0; const w = this.draw; this.stroke = null; this.dig = null; if (!w) return; this.piers = this.sure; this.draw = null; this.ghosts(); }
+  hush() { this.engaged=false; this.charge = 0; const w = this.draw; this.stroke = null; this.dig = null; if (!w) return; this.piers = this.sure; this.draw = null; this.ghosts(); }
   /** 港口的鏡頭從固定的角度開始，不接著上一關俯視或駕駛座的角度 */
   private aim0() { const g = this.g, i = g.inp; g.camMode = 0; g.camY = 0; g.camP = .42; g.userOrbit = 0; i.clear(); i.orbit.x = i.orbit.y = 0; i.zoom = 0; }
   hit() { /* 打樁機用的，港口沒有 */ } pileDone() { /* 同上 */ }
   /** 航道浮標跟著海浪晃 */
-  private buoys() { const c = strait().ch, L = this.bu; for (let k = 0; k < 2; k++) { const m = L[k], b = (m as any)._thinInstanceDataStorage.matrixData as Float32Array, x0 = k ? c[1] - .2 : c[0] + .2; let n = 0; for (const z of BUOY_Z) { const x = z === 45 ? lerp(x0, k ? 7 : -5, .6) : x0, y = swell(x, z, this.t) + .05, a = .1 * Math.sin(this.t * 1.1 + z + k), o = n++ * 16, ca = Math.cos(a), sa = Math.sin(a); b.fill(0, o, o + 16); b[o] = ca; b[o + 1] = sa; b[o + 4] = -sa; b[o + 5] = ca; b[o + 10] = 1; b[o + 12] = x; b[o + 13] = y; b[o + 14] = z; b[o + 15] = 1; } m.thinInstanceCount = n; m.thinInstanceBufferUpdated('matrix'); } }
+  private buoys(init = false) { const c = strait().ch, L = this.bu; for (let k = 0; k < 2; k++) { const m = L[k], b = (m as any)._thinInstanceDataStorage.matrixData as Float32Array, x0 = k ? c[1] - .2 : c[0] + .2; let n = 0; for (const z of BUOY_Z) { const x = z === 45 ? lerp(x0, k ? 7 : -5, .6) : x0, y = swell(x, z, this.t) + .05, a = .1 * Math.sin(this.t * 1.1 + z + k), o = n++ * 16, ca = Math.cos(a), sa = Math.sin(a); if (init) { b.fill(0, o, o + 16); b[o + 10] = b[o + 15] = 1; b[o + 12] = x; b[o + 14] = z; } b[o] = ca; b[o + 1] = sa; b[o + 4] = -sa; b[o + 5] = ca; b[o + 13] = y; } if (init) m.thinInstanceCount = n; m.thinInstanceBufferUpdated('matrix'); } }
   /** 圍著要挖的地方的一圈浮球 */
-  private ring() { const b = (this.floats as any)._thinInstanceDataStorage.matrixData as Float32Array, P: V2[] = []; const x0 = D.cx - D.hx - .5, x1 = D.cx + D.hx + .5, z0 = D.cz - D.hz, z1 = D.cz + D.hz + .5; for (let x = x0; x <= x1; x += .92) P.push([x, z1]); for (let z = z0; z < z1; z += .92) P.push([x0, z], [x1, z]); P.length = Math.min(64, P.length); P.forEach(([x, z], i) => { const o = i * 16, corner = Math.abs(Math.abs(x - D.cx) - D.hx - .5) < .1 && Math.abs(z - z1) < .1, s = corner ? 1.7 : 1; b.fill(0, o, o + 16); b[o] = b[o + 5] = b[o + 10] = s; b[o + 12] = x; b[o + 13] = swell(x, z, this.t); b[o + 14] = z; b[o + 15] = 1; }); this.floats.thinInstanceCount = P.length; this.floats.thinInstanceBufferUpdated('matrix'); }
+  private ring(init = false) {
+    const b = (this.floats as any)._thinInstanceDataStorage.matrixData as Float32Array;
+    if (!init) {
+      for (let o = 0; o < this.floats.thinInstanceCount * 16; o += 16) b[o + 13] = swell(b[o + 12], b[o + 14], this.t);
+      this.floats.thinInstanceBufferUpdated('matrix');
+      return;
+    }
+    const P: V2[] = []; const x0 = D.cx - D.hx - .5, x1 = D.cx + D.hx + .5, z0 = D.cz - D.hz, z1 = D.cz + D.hz + .5; for (let x = x0; x <= x1; x += .92) P.push([x, z1]); for (let z = z0; z < z1; z += .92) P.push([x0, z], [x1, z]); P.length = Math.min(64, P.length); P.forEach(([x, z], i) => { const o = i * 16, corner = Math.abs(Math.abs(x - D.cx) - D.hx - .5) < .1 && Math.abs(z - z1) < .1, s = corner ? 1.7 : 1; b.fill(0, o, o + 16); b[o] = b[o + 5] = b[o + 10] = s; b[o + 12] = x; b[o + 13] = swell(x, z, this.t); b[o + 14] = z; b[o + 15] = 1; }); this.floats.thinInstanceCount = P.length; this.floats.thinInstanceBufferUpdated('matrix'); }
 
   setup(mi: number, stage: number, cp: boolean): Cone[] {
     const g = this.g, done = g.save.done, P = this.P, cones: Cone[] = [], n = cp ? g.ck(mi)?.extra ?? [] : []; g.level = -9; g.flood = -9; g.water.pitY = -9; this.t = g.clock; this.sea.chart(mi); this.sea.plugin.chop = mi === 24 ? .6 : .8; this.sea.plugin.murk[3] = 0; this.lift = 0; this.tens = 0; this.slip = 0; this.scoops = 0; this.p0 = -1; this.dyk = 0; this.gone = false; this.wet = 0; this.runT = -1; this.lastPier = this.movedFrom = undefined; this.draw = null; this.night = 0; this.fw = 0; this.shipN = 0; this.arrive = -1; this.endT = 0; this.held = 0; this.mine = this.assisted = false; this.stroke = null; this.aim0();
     this.hoist.clear(); this.clearBridge(); this.wreck.setEnabled(false); this.floats.setEnabled(false); this.pave.hide(); this.beam.off(); this.sea.plugin.wake[1] = 0; this.sea.plugin.ship[1] = -400; this.D_?.setVisible(false); for (const m of [this.R_, this.M_]) m?.root.setEnabled(false);
-    this.set.set(mi > 22, mi > 24 || mi === STRAIT && done >= 24, mi === 23 || mi === 26 ? -16.5 : 0); this.set.bridge(mi === 24 || mi === 25 ? this.built : null, x => bedAt(strait(), x)); this.set.stack(mi > 22 ? 4 + P.ships * 3 : 0); this.set.grow(mi === SHIPS || mi === 24 ? this.rank(P.ships)[0] : 1, P.bridges, mi === SHIPS ? P.piers ? this.built : [0] : null); for (const m of this.bu) m.setEnabled(true); this.buoys(); this.ship.off(); g.active = 'port';
+    this.set.set(mi > 22, mi > 24 || mi === STRAIT && done >= 24, mi === 23 || mi === 26 ? -16.5 : 0); this.set.bridge(mi === 24 || mi === 25 ? this.built : null, x => bedAt(strait(), x)); this.set.stack(mi > 22 ? 4 + P.ships * 3 : 0); this.set.grow(mi === SHIPS || mi === 24 ? this.rank(P.ships)[0] : 1, P.bridges, mi === SHIPS ? P.piers ? this.built : [0] : null); for (const m of this.bu) m.setEnabled(true); this.buoys(true); this.ship.off(); g.active = 'port';
     this.boats[0].setEnabled(done >= 21 && mi !== 21); this.boats[1].setEnabled(done >= 23); this.boats[2].setEnabled(false); this.boats[0].position.set(-20, 0, -9.6); this.boats[0].rotation.y = 1.5; this.boats[1].position.set(35.2, 0, 5); this.boats[1].rotation.y = .4;
-    if (mi === 21) { const d = this.dr; d.place(-2, 4.6, Math.PI / 2); d.dumpAt = { x: 10.6, z: -3.4 }; d.setFill(0); d.setVisible(true); d.yawB = wrapPi(Math.atan2(WRECK.x + 2, WRECK.z - 4.6) - Math.PI / 2); d.rad = Math.hypot(WRECK.x + 2, WRECK.z - 4.6); this.scoops = stage ? n[0] ?? 0 : 0; d.rig(!stage); d.gy = stage ? 4 : 1.7; if (!stage) { this.wreck.setEnabled(true); this.poseWreck(0); } this.floats.setEnabled(!!stage); this.ring(); this.sk = 'crane'; g.setDesign(stage ? { ...D } : null); g.soilP.design = null; }
+    if (mi === 21) { const d = this.dr; d.place(-2, 4.6, Math.PI / 2); d.dumpAt = { x: 10.6, z: -3.4 }; d.setFill(0); d.setVisible(true); d.yawB = wrapPi(Math.atan2(WRECK.x + 2, WRECK.z - 4.6) - Math.PI / 2); d.rad = Math.hypot(WRECK.x + 2, WRECK.z - 4.6); this.scoops = stage ? n[0] ?? 0 : 0; d.rig(!stage); d.gy = stage ? 4 : 1.7; if (!stage) { this.wreck.setEnabled(true); this.poseWreck(0); } this.floats.setEnabled(!!stage); this.ring(true); this.sk = 'crane'; g.setDesign(stage ? { ...D } : null); g.soilP.design = null; }
     if (mi === 22) { if (stage) { this.toRoll(true); this.pave.load(n); } else { this.toPour(); g.concrete!.load(n); } for (const x of [-15, 7]) for (let i = 0; i < 3; i++) cones.push({ k: 'cone', x, z: -14 - i * 2.4 }); this.sk = 'truck'; }
     if (mi === 23 || mi === 26) { this.piers = this.legal(mi === STRAIT ? P.daily?.d === this.day ? P.daily.p : [] : n); /* 試車到一半離開的，回來從藍圖再開一次：橋跨沒有存，不能空橋過關。今天的海峽排到一半也留著，隔天換題就不算 */ g.stage = 0; this.ghosts(); this.sk = 'truck'; }
     if (mi === 24) { const C = g.m.crane; g.show('crane', true); C.place(50.5, 12.2, 0); C.resetArm(-1.2); g.active = 'crane'; this.hoist.begin(TOWER, Math.min(n[0] ?? 0, 5), (i, m, gh) => this.part(i, m, gh), this.paint, this.high); if (stage) this.toShip(true); this.sk = 'crane'; }
@@ -99,7 +106,28 @@ export class Harbor {
   /** 教練怎麼按：吊沉船要看鋼索，快斷就鬆手 */
   get steady() { if (this.lighting) return this.charge < this.target; return !(this.g.mission === 21 && !this.g.stage) || this.tens < .74; }
   get pull() { return this.tens; } /** 航線正畫著 */ get drawing() { return !!this.stroke?.on; }
-  private get holding() { const g = this.g; if (g.coach.forced) return !!g.bot?.hold; return !!g.inp.point || g.hud.held.has('pour') || g.inp.keys.has('Space') || !!g.bot?.hold; }
+  engaged=false;
+  startAction() {
+    const g=this.g;
+    if(this.ship?.state==='sail' && !this.lighting && (g.mission===SHIPS || g.mission===24 && g.stage)) {
+      const s=this.ship;
+      if(!this.aimed) {
+        const leg=this.thread(s.path[s.path.length-1]);
+        if(leg.length) { s.path.push(...leg); this.assisted=true; this.mine=false; }
+      }
+    } else if(g.mission===21 && g.stage) {
+      const p=this.spot();
+      if(p && !this.dr.busy && !this.dr.aim) {this.dr.aim={x:p[0],z:p[1]}; this.byMe=true;}
+    } else if((g.mission===23 || g.mission===STRAIT) && !g.stage) {
+      if(this.allOk && this.goBuild()) g.teach.did('open');
+    } else this.engaged=true;
+  }
+  private get holding() {
+    const g=this.g;
+    if(g.bot) return !!g.bot.hold;
+    if(this.engaged) return this.steady;
+    return g.inp.keys.has('Space');
+  }
   private poseWreck(dt: number) { const w = this.wreck, u = this.lift, y = lerp(-2.35, 1.5, u), k = 1 - smooth(.1, .75, u), d = this.dr; w.position.set(d.g.x || WRECK.x, y, d.g.z || WRECK.z); if (u < .02) w.position.set(WRECK.x, y, WRECK.z); w.rotation.set(-.12 * k + .03 * Math.sin(this.t * 1.3) * (1 - k), WRECK.yaw + .3 * u * u, .5 * k + .04 * Math.sin(this.t * .9) * (1 - k)); d.gy = y + 4.35; void dt; d.sling.setEnabled(true); d.sling.position.set(w.position.x, y + 5.0, w.position.z); d.sling.rotation.y = w.rotation.y; }
   private salvage(dt: number) {
     const g = this.g, d = this.dr; if (this.gone) { this.dyk += dt; const u = smooth(0, 1, this.dyk / 2.6); d.yawB = lerp(this.y0, this.y1, u); d.rad = lerp(this.r0, 12.5, u); d.pose(); this.poseWreck(dt); this.drops(dt, 1 - u); if (this.dyk > 2.9) this.turn(() => this.toDredge()); return; }
@@ -144,16 +172,16 @@ export class Harbor {
   private mx_: { x: number } | null = null;
   private toPour() { const g = this.g, m = this.mx, c = CAPB; g.stage = 0; m.root.setEnabled(true); m.place(c.cx - c.hx + 2.6, -15.62, Math.PI / 2); m.side = 0; m.to = null; g.concrete?.dispose(); g.concrete = new Concrete(g.ter, c.cx - c.hx, c.cz - c.hz, c.hx * 2, c.hz * 2, c.top, c.top - c.bed) /* 格子剛好等於模板裡面，漿不會流到岸壁外 */; m.concrete = g.concrete; m.rate = 2.4; form(this); }
   private pouring(dt: number, tick: boolean) {
-    const g = this.g, m = this.mx, c = CAPB, p = g.inp.point, i = g.inp, ax = clamp(i.axis('KeyA', 'KeyD') + (i.left?.dx ?? 0) + (g.bot?.ctl?.steer ?? 0), -1, 1), auto = g.bot?.hold; let pour = g.hud.held.has('pour') || i.keys.has('Space'); m.to = null; if (p) { const q = this.onSea(p.x, p.y, c.top); if (q) { m.to = clamp(q.x, c.cx - c.hx + .4, c.cx + c.hx - .4); pour = Math.abs(m.to - m.mouth.x) < 1.6 || Math.abs(m.v) > .3; } } else if (auto) { const x = this.low(); m.to = x; pour = Math.abs(x - m.mouth.x) < 1; } m.update(dt, -ax * Math.sign(Math.cos(g.camYaw())) * -1, pour, c.cx - c.hx + 2.2, c.cx + c.hx + 4);
+    const g = this.g, m = this.mx, c = CAPB, p = g.inp.point, i = g.inp, ax = clamp(i.axis('KeyA', 'KeyD') + (i.left?.dx ?? 0) + (g.bot?.ctl?.steer ?? 0), -1, 1), auto = g.bot?.hold || this.engaged; let pour = i.keys.has('Space'); m.to = null; if (p) { const q = this.onSea(p.x, p.y, c.top); if (q) { m.to = clamp(q.x, c.cx - c.hx + .4, c.cx + c.hx - .4); pour = Math.abs(m.to - m.mouth.x) < 1.6 || Math.abs(m.v) > .3; } } else if (auto) { const x = this.low(); m.to = x; pour = Math.abs(x - m.mouth.x) < 1; } m.update(dt, -ax * Math.sign(Math.cos(g.camYaw())) * -1, pour, c.cx - c.hx + 2.2, c.cx + c.hx + 4);
     if (tick && g.concrete) { const v = g.concrete.progress(c.cx, c.cz, c.hx, c.hz); g.prog = clamp(v / .9); const waste = g.concrete.poured / (c.hx * c.hz * 4 * (c.top - c.bed)); g.quality = clamp(2 - waste * .85); if (g.prog >= 1) this.next(); } g.hud.objective(PAVING, g.prog, '', 0);
   }
   /** 哪一段最低 */
   private low() { const c = CAPB, k = this.g.concrete!; let b = 9, o = c.cx; for (let x = c.cx - c.hx + .6; x <= c.cx + c.hx - .5; x += .6) { const y = Math.min(k.top(x, c.cz - .4), k.top(x, c.cz + .4)) + Math.abs(x - this.mx.mouth.x) * .012; if (y < b) { b = y; o = x; } } return o; }
   private next() { const g = this.g; if (this.gone) return; this.gone = true; g.snd.play('step'); g.hud.toast('star', '', false, 1300); g.cheer(3); g.buzz([20, 40, 30]); g.stepOn(1.1, async () => { g.stage = 1; this.gone = false; this.toRoll(); g.checkpoint(); }); }
-  private toRoll(_ = false) { const g = this.g; if (this.M_) this.M_.root.setEnabled(false); g.concrete?.dispose(); g.concrete = null; form(this, true); this.set.play(2, .22); const r = this.ro; r.root.setEnabled(true); r.place(PAVE.cx - PAVE.hx - 1.5, this.pave.lane(0), Math.PI / 2); r.steerA = 0; this.ln.n = 0; this.ln.d = 1; this.pave.begin(); g.p0 = -1; this.sk = 'dozer'; }
+  private toRoll(_ = false) { const g = this.g; this.engaged=false; if (this.M_) this.M_.root.setEnabled(false); g.concrete?.dispose(); g.concrete = null; form(this, true); this.set.play(2, .22); const r = this.ro; r.root.setEnabled(true); r.place(PAVE.cx - PAVE.hx - 1.5, this.pave.lane(0), Math.PI / 2); r.steerA = 0; this.ln.n = 0; this.ln.d = 1; this.pave.begin(); g.p0 = -1; this.sk = 'dozer'; }
   private o1 = { x: 0, z: 0, yaw: 0 };
   private rolling(dt: number, tick: boolean) {
-    const g = this.g, r = this.ro, i = g.inp, c = noCtl(), ax = i.axis('KeyA', 'KeyD') + (i.left?.dx ?? 0), ay = i.axis('KeyS', 'KeyW') - (i.left?.dy ?? 0); let tx = 0, tz = 0, k = 0; if (Math.hypot(ax, ay) > .15) { const a = g.camYaw() + Math.atan2(ax, ay); tx = Math.sin(a); tz = Math.cos(a); k = Math.min(1, Math.hypot(ax, ay)); } else { const p = i.point, q = p ? this.onSea(p.x, p.y, PAVE.y) : g.bot?.hold ? this.rough() : null; if (q) { const dx = (Array.isArray(q) ? q[0] : q.x) - r.x, dz = (Array.isArray(q) ? q[1] : q.z) - r.z, l = Math.hypot(dx, dz); if (l > 1) { tx = dx / l; tz = dz / l; k = clamp(l / 2, .3, 1); } } }
+    const g = this.g, r = this.ro, i = g.inp, c = noCtl(), ax = i.axis('KeyA', 'KeyD') + (i.left?.dx ?? 0), ay = i.axis('KeyS', 'KeyW') - (i.left?.dy ?? 0); let tx = 0, tz = 0, k = 0; if (Math.hypot(ax, ay) > .07 && !g.assisting) { const a = g.camYaw() + Math.atan2(ax, ay); tx = Math.sin(a); tz = Math.cos(a); k = Math.min(1, Math.hypot(ax, ay)); } else { const p = i.point, q = p ? this.onSea(p.x, p.y, PAVE.y) : g.bot?.hold || g.toMarker ? this.rough() : null; if (q) { const dx = (Array.isArray(q) ? q[0] : q.x) - r.x, dz = (Array.isArray(q) ? q[1] : q.z) - r.z, l = Math.hypot(dx, dz); if (l > 1) { tx = dx / l; tz = dz / l; k = clamp(l / 2, .3, 1); } } }
     if (k) { let q = wrapPi(Math.atan2(tx, tz) - r.yaw), s = 1; if (Math.abs(q) > 1.75) { q = wrapPi(q + Math.PI); s = -1; } c.drive = s * k * clamp(1.25 - Math.abs(q) * .5, .4, 1); c.steer = clamp(q * 2.1, -1, 1) * s; } r.update(dt, c); r.x = clamp(r.x, PAVE.cx - PAVE.hx - 1.6, PAVE.cx + PAVE.hx + 1.6); r.z = clamp(r.z, PAVE.cz - PAVE.hz - 3.4, PAVE.cz + PAVE.hz + .6);
     if (Math.abs(r.v) > .15) for (const e of [1, -1] as const) { const o = r.drumAt(e, this.o1), n = this.pave.roll(o.x, o.z, o.yaw, DRUM.w / 2, .34); if (n && Math.random() < dt * 9) g.fx.puffs.add(o.x + (Math.random() - .5) * 1.8, PAVE.y + .2, o.z + (Math.random() - .5) * .6, 0, .9, 0, .5, 1.5, .2, 1.3, [.72, .74, .76], .15); } this.pave.update();
     if (tick) { const v = this.pave.done; g.prog = clamp(v / .9); g.quality = 1; if (g.prog >= 1) { this.pave.finish(); g.complete(); } } g.hud.objective(PAVING, g.prog, '', 1);
@@ -187,8 +215,8 @@ export class Harbor {
     const D_ = this.draw, L = D_ && D_.i < 0 ? [...this.piers, D_.x] : this.piers; L.forEach((x, i) => { const m = this.pl[i] ??= this.post(); const bad = !this.can(x); m.setEnabled(true); const h = BR.y - .6 + bedAt(strait(), x); m.position.set(x, BR.y - .6 - h / 2, BR.z); m.scaling.set(1, h, 1); m.material = bad ? this.mats[1] : this.mats[3]; }); for (let i = L.length; i < this.pl.length; i++) this.pl[i].setEnabled(false); const ok = this.allOk && !this.draw; if (ok && !this.wasOk && g.state === 'play' && this.runT < 0) { g.snd.play('step'); g.buzz(20); } this.wasOk = ok;
   }
   private mats: PBRMaterial[] = [];
-  private bar() { if (!this.mats.length) for (const [r, q, b, a] of [[.05, .75, .22, .55], [1, .12, .04, .6], [.95, .62, .05, .55], [.1, .45, 1, .6]]) { const m = this.ghostMat.clone('gh' + this.mats.length) as PBRMaterial; m.emissiveColor.set(r, q, b); m.alpha = a; this.mats.push(m); } const m = boxMesh(this.g.scene, 1, .5, 5.6); m.material = this.mats[0]; return m; }
-  private post() { if (!this.mats.length) this.bar().dispose(); const m = boxMesh(this.g.scene, 1.3, 1, 5.2); m.material = this.mats[3]; return m; }
+  private bar() { if (!this.mats.length) for (const [r, q, b, a] of [[.05, .75, .22, .55], [1, .12, .04, .6], [.95, .62, .05, .55], [.1, .45, 1, .6]]) { const m = this.ghostMat.clone('gh' + this.mats.length) as PBRMaterial; m.emissiveColor.set(r, q, b); m.alpha = a; this.mats.push(m); } const m = blueprint(this.g.scene, false); m.material = this.mats[0]; return m; }
+  private post() { if (!this.mats.length) this.bar().dispose(); const m = blueprint(this.g.scene, true); m.material = this.mats[3]; return m; }
   private clearBridge(keep = false) { for (const s of this.spans) s.m.dispose(); for (const m of this.pm) m.dispose(); this.spans = []; this.pm = []; if (!keep) { for (const m of [...this.line_, ...this.pl]) m.setEnabled(false); } }
   private lastPier?: number;
   private movedFrom?: number;
@@ -330,19 +358,16 @@ export class Harbor {
     if (this.arrive < 0) return; const g = this.g, t = this.arrive += dt, u = (t % 2.6) / 2.6, k = Math.floor(t / 2.6), T = this.set.trolley; T.position.z = -15.7 + 7.6 * Math.sin(u * Math.PI) ** 2; if (k > Math.floor((t - dt) / 2.6)) { if (k <= 3) { this.set.stack(4 + this.ship0 * 3 + k); g.snd.play('clank', .8); g.snd.play('thud', .6); } if (k >= 3 && g.mission === SHIPS) { this.arrive = -1; if (this.convoy && this.shipN === 5) { g.convoyDone(); return; } const s = this.ship; s.state = 'leave'; s.path = [[-14, -3], [-15, 6], [-13, 40], [-60, 48], [-150, 60]]; g.snd.play('horn', .8, .6); this.away = 0; } }
   }
   // 燈塔值班沿用引水站，五艘各自結算，不佔用主線或每日續玩點。
-  convoy = false; lighting = false; charge = 0; private greenTime = 0;
+  convoy = false; lighting = false; charge = 0;
   get target() { return .5 + (this.shipN * 3 % 5) * .085; }
   private light(dt: number) {
     const g = this.g;
-    if (g.bot ? g.bot.hold : g.hud.held.has('pour') || g.inp.keys.has('Space')) {
-      // 首次到線時短暫停住，留時間看見綠燈再放手。一直按住仍會超過。
-      if (!this.charge) this.greenTime = 0;
-      if (this.charge < this.target) this.charge = Math.min(this.target, this.charge + dt * .5);
-      else if ((this.greenTime += dt) > 1.05) this.charge = Math.min(1, this.charge + dt * .5);
+    if (g.bot ? g.bot.hold : (this.engaged || g.inp.keys.has('Space')) && this.charge<this.target) {
+      this.charge=Math.min(this.target,this.charge+dt*.65);
     } else if (this.charge > 0) {
       if (Math.abs(this.charge - this.target) <= .12) {
         if (!g.bot) g.teach.did('beacon');
-        this.lighting = false; this.beam.on(1); g.snd.play('step'); g.buzz(20);
+        this.engaged=false; this.lighting = false; this.beam.on(1); g.snd.play('step'); g.buzz(20);
         g.inp.clear(); g.hud.meter(null);
       } else { g.teach.wrong('beacon'); g.hud.toast('warn', '', true, 750); }
       this.charge = 0;
@@ -366,7 +391,7 @@ export class Harbor {
   /** 這一關要不要用手指指東西 */
   get points() { const m = this.g.mission; return !(m === 24 && !this.g.stage); }
   get sticks() { const m = this.g.mission; return m === 22 || m === 24 && !this.g.stage; }
-  acts(): Act[] { if (this.lighting) return [{id:'pour', icon:'light', label:'點燈', hot:true}]; const g = this.g, m = g.mission; if (m === 21 && !g.stage && !this.gone) return [{ id: 'pour', icon: 'hook', label: '按住往上拉', hot: true }]; if (m === 22 && !g.stage) return [{ id: 'pour', icon: 'pump', label: '按住倒混凝土', hot: false }]; if ((m === 23 || m === 26) && !g.stage) return [{ id: 'gobuild', disabled: !this.piers.length || !!this.draw || this.badPier() !== undefined, icon: 'hammer', label: '開始造橋', hot: this.allOk && !this.draw }, { id: 'undoPier', icon: 'retry', label: '撤銷最後一次架墩', disabled: this.lastPier === undefined || !this.piers.includes(this.lastPier) || !!this.draw }]; if ((m === 23 || m === 26) && this.canDrive) return [{ id: 'pour', icon: 'go', label: '按住開快一點', hot: true }]; return []; }
+  acts(): Act[] { if (this.engaged) return []; if (this.lighting) return [{id:'pour', icon:'light', label:'點燈', hot:true}]; const g = this.g, m = g.mission; if (m === 21 && !g.stage && !this.gone) return [{ id: 'pour', icon: 'hook', label: '拉起沉船', hot: true }]; if (m === 22 && !g.stage) return [{ id: 'pour', icon: 'pump', label: '灌漿', hot: false }]; if ((m === 23 || m === 26) && !g.stage) return [{ id: 'gobuild', disabled: !this.piers.length || !!this.draw || this.badPier() !== undefined, icon: 'hammer', label: '開始造橋', hot: this.allOk && !this.draw }, { id: 'undoPier', icon: 'retry', label: '撤銷最後一次架墩', disabled: this.lastPier === undefined || !this.piers.includes(this.lastPier) || !!this.draw }]; if ((m === 23 || m === 26) && this.canDrive) return [{ id: 'pour', icon: 'go', label: '試車', hot: true }]; return []; }
   slot() { return this.g.mission === 24 && !this.g.stage ? this.hoist.slot() : null; }
   private lastQ: V2 | null = null;
   private guidePoints?: Vector3[];
@@ -443,15 +468,33 @@ export class Harbor {
   get mark() { return [this.scoops, this.piers.length, this.ship?.path.length ? 1 : 0, this.shipN].join(); }
 }
 const c_top = CAPB.top;
-/** 航線畫到離泊位幾公尺內算到了 */ const NEAR = 7;
+/** 航線畫到離泊位幾公尺內算到了 */ const NEAR = 10;
 /** 機具一做好先藏著，輪到它的關卡才出現 */
 const hid = <T extends Machine>(m: T) => { m.root.setEnabled(false); return m; };
 import { Geo as PartGeo, SURF } from '../geo/build';
-import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 const floatGeo = () => new PartGeo().lathe([[0, -.16], [.13, -.1], [.17, .02], [.12, .13], [0, .17]], 8, SURF.orange);
 /** 半透明預覽用的方塊 */
-function boxMesh(s: Scene, w: number, h: number, d: number) { const m = new PartGeo().box(w, h, d, SURF.white, 0).mesh('ghostb', s, null); m.isPickable = false; void VertexData; return m; }
+// 保留原藍圖的邊界和紅黃綠判讀，鏤空處看得到浮標和海床。
+function blueprint(s: Scene, post: boolean) {
+  const g = new PartGeo(), c = SURF.white;
+  if (post) {
+    for (const side of [-1,1]) {
+      g.box(1.3,.11,5.2,c,0,{p:[0,.445*side,0]});
+      g.box(.87,.78,.92,c,0,{p:[0,0,side*1.38]});
+    }
+  } else {
+    for (const z of [-2.59,2.59]) g.box(1,.5,.42,c,0,{p:[0,0,z]});
+    g.box(1,.14,1.08,c,0);
+    for (let i=0;i<10;i++) g.box(.011,.18,4.76,c,0,{p:[(i-4.5)/10,0,0]});
+  }
+  const m = g.mesh('ghostb',s,null); m.isPickable=false; return m;
+}
 /** 岸壁頂的木模板 */
-let FORM: Mesh | null = null; function form(H: Harbor, off = false) { if (off) { FORM?.setEnabled(false); return; } if (!FORM) { const g = new PartGeo(), c = CAPB, W = SURF.wood; for (const s of [-1, 1]) { g.box(c.hx * 2 + .3, .78, .07, W, .01, { p: [c.cx, c.top - .3, c.cz + s * (c.hz + .02)] }); for (let i = 0; i <= 9; i++) { const x = c.cx - c.hx + i * 2; g.box(.09, .9, .09, W, .01, { p: [x, c.top - .3, c.cz + s * (c.hz + .1)] }); if (s < 0) g.rod([x, c.top, c.cz - c.hz - .1], [x, c.top - .55, c.cz - c.hz - .75], .035, W, 4); } } for (const s of [-1, 1]) g.box(.07, .78, c.hz * 2, W, .01, { p: [c.cx + s * c.hx, c.top - .3, c.cz] }); for (let i = 0; i < 22; i++) g.rod([c.cx - c.hx + .4 + i * .82, c.bed + .3, c.cz - c.hz + .1], [c.cx - c.hx + .4 + i * .82, c.bed + .3, c.cz + c.hz - .1], .016, SURF.rust, 4); for (const z of [-.45, 0, .45]) g.rod([c.cx - c.hx + .1, c.bed + .32, c.cz + z], [c.cx + c.hx - .1, c.bed + .32, c.cz + z], .016, SURF.rust, 4); FORM = g.mesh('form', H.g.scene, H.paint); H.g.ctx.cast(FORM); FORM.receiveShadows = true; FORM.freezeWorldMatrix(); } FORM.setEnabled(true); }
+let FORM: Mesh | null = null; function form(H: Harbor, off = false) { if (off) { FORM?.setEnabled(false); return; } if (!FORM) { const g = new PartGeo(), c = CAPB, W = SURF.wood; for (const s of [-1, 1]) { g.box(c.hx * 2 + .3, .78, .07, W, .01, { p: [c.cx, c.top - .3, c.cz + s * (c.hz + .02)] }); for (let i = 0; i <= 9; i++) { const x = c.cx - c.hx + i * 2; g.box(.09, .9, .09, W, .01, { p: [x, c.top - .3, c.cz + s * (c.hz + .1)] }); if (s < 0) g.rod([x, c.top, c.cz - c.hz - .1], [x, c.top - .55, c.cz - c.hz - .75], .035, W, 4); } } for (const s of [-1, 1]) g.box(.07, .78, c.hz * 2, W, .01, { p: [c.cx + s * c.hx, c.top - .3, c.cz] }); for (let i = 0; i < 22; i++) g.rod([c.cx - c.hx + .4 + i * .82, c.bed + .3, c.cz - c.hz + .1], [c.cx - c.hx + .4 + i * .82, c.bed + .3, c.cz + c.hz - .1], .016, SURF.rust, 4); for (const z of [-.45, 0, .45]) g.rod([c.cx - c.hx + .1, c.bed + .32, c.cz + z], [c.cx + c.hx - .1, c.bed + .32, c.cz + z], .016, SURF.rust, 4); for(let j=0;j<=9;j++) {
+    const x=c.cx-c.hx+j*2;
+    g.box(.15,.13,.19,j%2?SURF.yellow:SURF.girder,.015,{p:[x,c.top+.064,c.cz+c.hz+.08]});
+    g.rod([x,c.top-.15,c.cz+c.hz+.13],[x+.28,c.bed-.04,c.cz+c.hz+.4],.044,SURF.steel,6);
+  }
+  FORM = g.mesh('form', H.g.scene, H.paint); H.g.ctx.cast(FORM); FORM.receiveShadows = true; FORM.freezeWorldMatrix(); } FORM.setEnabled(true); }
 void QUAY;

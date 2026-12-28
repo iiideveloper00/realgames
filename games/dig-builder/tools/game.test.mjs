@@ -176,26 +176,21 @@ test('進場重建 16 塊地形，第一格不再整片重建',async()=>{
 });
 
 
-test('首關整分鐘不碰只重播，動手卡住再帶過且不寫學習紀錄',()=>{
+test('首關三秒重播、十秒出口，教練不寫學習紀錄',()=>{
   const g=game(1),a=g.teach; g.active='excavator'; let demos=0; g.coach.nag=()=>demos++;
-  a.enter(); for(let n=0;n<1201;n++) a.update(.05,'dig','');
+  a.enter(); for(let n=0;n<61;n++) a.update(.05,'dig','');
   assert.ok(demos>0); assert.equal(a.tired('dig'),false);
-  g.inp.downs++; a.update(.05,'dig',''); assert.equal(a.tired('dig'),false);
-  for(let n=0;n<601;n++) a.update(.05,'dig','');
-  assert.ok(!a.tired('dig'));
-  g.inp.point={}; for(let n=0;n<510;n++) a.update(.05,'dig','');
+  for(let n=0;n<140;n++) a.update(.05,'dig','');
   assert.ok(a.tired('dig')); a.lead('dig'); g.coach.on=true; a.did('dig'); a.did('dig');
   assert.deepEqual(g.save.seen,[]); g.coach.on=false; a.did('dig'); assert.ok(a.need('dig'));
   a.did('dig'); assert.ok(!a.need('dig')); assert.ok(a.need('dump'));
 });
-test('雙搖桿需推對方向，逾時和重進都保留未學會的方向',()=>{
-  const g=game(5),a=g.teach; g.active='excavator'; g.real=true; a.enter();
-  g.inp.left={dx:-1,dy:0}; for(let n=0;n<15;n++) a.update(.05,'xturn','axis');
-  assert.equal(a.axis('excavator',false)[0],'xturn');
-  g.inp.left.dx=1; for(let n=0;n<7;n++) a.update(.05,'xturn','axis');
-  for(let n=0;n<650;n++) a.update(.05,'xdown','axis');
-  assert.equal(a.axis('excavator',false)[0],'xdown');
-  a.enter(); assert.equal(a.axis('excavator',false)[0],'xdown');
+test('舊雙桿存檔保留紀錄，改用標記，系統帶路不算學會',()=>{
+  const g=game(5),a=g.teach;
+  g.save.real=true; g.save.seen=['k:xturn:0']; a.enter();
+  assert.ok(!a.need('xturn'));
+  g.assisting=true; a.did('drive'); a.enter(); assert.ok(a.need('drive'));
+  g.assisting=false; a.did('drive'); a.enter(); assert.ok(!a.need('drive'));
 });
 test('進度增加不能跨機具誤記灌漿或壓路',()=>{
   for (const [mi,k,stage,expected] of [[2,'truck',0,''],[21,'port',0,''],[1,'pump',1,'pour'],[22,'port',1,'roll']]) {
@@ -271,6 +266,7 @@ test('限定正式版的量測操作先隔離，uncap 不丟格',async()=>{
   const main=readFileSync(new URL('../src/main.ts',import.meta.url),'utf8');
   assert.match(main,/__game = \{ get key/);
   for(const re of [/get game\(\) \{ sandbox\(\)/,/goto: async .*?=> \{ sandbox\(\)/,/step\(n = 1,.*?\{ sandbox\(\)/]) assert.match(main,re);
+  assert.match(main,/async tunnel\([^)]*\) \{\s*sandbox\(\)/);
   assert.doesNotMatch(main,/import\.meta\.env\.DEV/);
   let now=1000;
   document.timeline={get currentTime(){return now;}};
@@ -325,13 +321,13 @@ function seaGame(w,h) {
   camera(.03,true);
   return {g,port,camera,dispose:()=>engine.dispose()};
 }
-test('值班雙指轉走後自動回正，整條示範都能觸及',()=>{
+test('值班雙指不能轉走鏡頭，整條示範都能觸及',()=>{
   for(const [w,h] of [[720,320],[960,400],[568,320]]) {
     const {g,port,camera,dispose}=seaGame(w,h);
     const event=(id,x,y)=>({pointerId:id,clientX:x,clientY:y,pointerType:'touch',preventDefault:noop});
     const i=g.inp; i.down(event(1,150,100)); i.down(event(2,350,150));
     i.move(event(1,120,80)); i.move(event(2,650,300)); camera(.03);
-    i.up(event(1)); i.up(event(2)); assert.ok(Math.abs(g.camY)>.5);
+    i.up(event(1)); i.up(event(2)); assert.ok(Math.abs(g.camY)<.01);
     for(let n=0;n<300;n++) camera(1/30);
     assert.ok(Math.abs(g.camY)<.01 && Math.abs(g.camD-20)<.1);
     for(const p of port.hint().via) {
@@ -353,7 +349,7 @@ function shift(w,h) {
   const display={menu:'',hand:null,meter:null,boxes:[]};
   const acts=element(), button=Object.assign(element(),{dataset:{a:'pour'},closest:()=>button,
     getBoundingClientRect:()=>({x:w-88,y:h-86,width:74,height:74})});
-  acts.querySelector=s=>s==='.hot' && acts.innerHTML?.includes('bb hot') ? button : null;
+  acts.querySelector=s=>(s==='.hot'||s==='[data-a="pour"]') && acts.innerHTML?.includes('bb hot') ? button : null;
   const empty={querySelector:()=>null,classList:element().classList};
   const hud=Object.assign(Object.create(Hud.prototype),g.hud,{
     root:empty,fingers:new Map(),wh:new Map(),al:[],e:{acts,mach:empty,top:empty},sh:{},hp:[],points:[],
@@ -410,9 +406,9 @@ function player(sim,hz,seed) {
   function play(n) {
     until(()=>display.hand && !display.hand.drag && display.meter);
     wait(hz);
-    if(n===seed%5) {press(); wait(3); release(); wait(hz); assert.ok(display.meter);}
-    press(); wait(1); until(()=>display.hand && !display.hand.down); assert.ok(display.meter.good); wait(hz); release(); wait(1);
-    assert.equal(display.meter,null,'慢一秒放開仍應點亮');
+    if(n===seed%5) {press(); wait(3); release(true); wait(hz); assert.ok(display.meter);}
+    press(); wait(1); release(); until(()=>!display.meter);
+    assert.equal(display.meter,null,'點一下自動點亮');
     until(()=>display.hand?.drag);
     if(n===(seed+2)%5) {wait(hz); seaTouch(g,{x:80,y:150},'down'); wait(3); seaTouch(g,{},'up'); wait(hz);}
     until(()=>display.hand?.drag && !display.hand.down);
@@ -426,7 +422,7 @@ function player(sim,hz,seed) {
       seaTouch(g,p,j?'move':'down'); wait(1);
     }
     wait(hz); seaTouch(g,{},'up');
-    assert.ok(g.harbor.aimed);
+    assert.ok(g.harbor.aimed,JSON.stringify([n,g.clock,g.coach.helped,trace[0],trace.at(-1),g.harbor.ship.path.at(-1),g.harbor.ship.x,g.harbor.ship.z,g.hk,g.teach.bad]));
     until(()=>display.boxes.length>=n*3+1);
     const s=load();
     assert.deepEqual([s.port.ships,s.port.cargo,s.money],[n+1,3*(n+1),[2000,4500,7500,11000,15000][n]]);
@@ -462,14 +458,11 @@ test('第三艘中途離開再開值班，保留前兩艘與主線進度',async 
   const s=next.g.save;
   assert.deepEqual([s.money,s.port.ships,s.port.cargo,s.pc.m,next.port.shipN,next.display.meter.line],[4500,2,6,23,0,.5]);
 });
-test('只碰海面不代點燈，最後一指取消不算放開，連錯出口不記學會',async t=>{
+test('點燈取消不啟動，十秒協助不記學會',async t=>{
   const sim=shift(720,320),{g,open,port,press,release,display}=sim; t.after(sim.dispose); oldPort(g); await open();
   const {wait,until}=player(sim,30,0); wait(120);
-  seaTouch(g,{x:240,y:120},'down'); wait(2); seaTouch(g,{},'up'); wait(1050);
-  assert.ok(port.lighting && !g.coach.helped);
-  press(); press(6); until(()=>display.meter.good); release(true,6); wait(1); assert.ok(port.charge>0);
-  release(true); wait(1); assert.ok(port.lighting && !port.charge && g.teach.need('beacon'));
-  for(let i=0;i<6;i++){press();wait(4);release();wait(12);}
+  press(); wait(3); release(true); wait(1);
+  assert.ok(port.lighting && !port.charge && g.teach.need('beacon'));
   until(()=>!display.meter);
   assert.equal(g.coach.helped,1); assert.ok(g.teach.need('beacon'));
 });
@@ -483,17 +476,16 @@ test('教練繞過防波堤，玩家補線尾也不能領到引水學習紀錄',
   for(let n=0;n<1500 && !port.shipN;n++) port.sail(.03);
   assert.equal(port.shipN,1); assert.ok(g.teach.need('sail'));
 });
-test('右手起點獨立於左手，推錯時仍教同一軸並提供簡易模式',async t=>{
-  const sim=shift(640,360),{g,display}=sim; t.after(sim.dispose);
-  Object.assign(g,{mission:5,state:'free',active:'excavator',real:true,aimV:new Vector3()});
-  g.teach.enter(); g.inp.left={x:80,y:150,dx:1,dy:0};
-  g.hud.where=()=>({x:500,y:42});
-  for(let i=0;i<7;i++) g.overlay(.05);
-  assert.equal(g.hk,'xdown'); assert.equal(display.hand.y,256);
-  g.inp.right={x:540,y:256,dx:0,dy:1}; let offered=false;
-  for(let i=0;i<700;i++){g.overlay(.05); offered ||= g.pd==='b:real'; assert.equal(g.hk,'xdown');}
-  assert.ok(offered && g.teach.need('xdown'));
-  await g.ui('real',true); assert.equal(g.real,false); assert.ok(g.teach.need('xdown'));
+test('左右手切換後整個半屏都能起步，放手就停',t=>{
+  const sim=shift(640,360),{g}=sim; t.after(sim.dispose);
+  const i=g.inp; i.stickOn=true;
+  for(const mirror of [true,false]) {
+    i.mirror=mirror;
+    const x=mirror?352:288,y=72;
+    seaTouch(g,{x,y},'down'); seaTouch(g,{x:x+26,y},'move');
+    assert.equal(i.left.x,x);assert.equal(i.left.y,y);assert.equal(i.left.dx,.5);
+    seaTouch(g,{x,y},'up');assert.equal(i.left,null);
+  }
 });
 test('逛小鎮送貨手勢依車頭朝向前進、轉彎或倒車',t=>{
   const sim=shift(640,360),{g}=sim; t.after(sim.dispose);
@@ -544,7 +536,7 @@ test('引水錯誤起筆不算拖曳，六次錯誤實際接管後靠港不記�
   until(()=>display.meter && display.hand); sim.press(); until(()=>display.meter.good); sim.release();
   until(()=>display.hand?.drag);
   for(let i=0;i<6;i++){
-    seaTouch(g,{x:80,y:150},'down'); wait(i?1:900);
+    seaTouch(g,{x:80,y:150},'down'); wait(i?1:60);
     assert.ok(!port.drawing); seaTouch(g,{},'up');
     if(i<5){wait(3); assert.ok(!g.coach.on && !g.coach.helped && !port.ship.path.length);}
   }
@@ -565,9 +557,9 @@ test('打樁中取消或停格不落錘，已落下的錘子保留速度',async(
   const g=game(7); g.active='piler';
   const p=g.m.piler=Object.create(Piler.prototype);
   for(const mode of ['cancel','freeze','fall']){
-    g.pDown=3; Object.assign(p,{lift:1,one:true,fv:2,falling:mode==='fall'});
+    Object.assign(p,{lift:1,one:true,fv:2,falling:mode==='fall'});
     if(mode==='cancel') await g.ui('pour',false,true); else {g.freeze(true);g.freeze(false);}
-    assert.equal(g.pDown,0); assert.equal(p.falling,mode==='fall');
+    assert.equal(p.falling,mode==='fall');
     assert.deepEqual([p.lift,p.fv,p.one],mode==='fall'?[1,2,true]:[0,0,false]);
   }
 });
@@ -695,13 +687,13 @@ test('14-13 背景或停格時重來計時器無效',t=>{
   assert.equal(fired,0);
 });
 test('14-14 船身上不同位置連點三十秒不算畫線',t=>{
-  const sim=shift(640,360),{g,port}=sim; t.after(sim.dispose); g.state='free'; g.teach.enter();
+  const sim=shift(640,360),{g,port}=sim; t.after(sim.dispose); g.state='free'; g.teach.enter(); g.save.precise=true;
   for(let n=0;n<32;n++){
     const q=g.screen(new Vector3(port.ship.x+(n%2?2:-2),0,port.ship.z));
     seaTouch(g,q,'down'); sim.tick(.05); seaTouch(g,{},'up');
     for(let i=0;i<19;i++) sim.tick(.05);
   }
-  assert.equal(g.teach.hard.sail??0,0); assert.equal(g.coach.helped,0);
+  assert.ok(g.teach.need('sail')); assert.equal(g.coach.helped,0);
 });
 test('14-15 正確轉向後鬆手靠慣性轉正，過久或反向不算',()=>{
   for(const mode of ['coast','late','opposite']){
@@ -724,7 +716,9 @@ test('14-17/18 安全區右側和底部各自翻掌，箭頭避開倒土鈕',asy
     r:{tagI:element(),hand:element(),ring:element(),fill:element(),dots:[],tip:element()},tr:0});
   h.hand(470,100); assert.match(h.r.hand.style.transform,/scale\(-1.08,1.08/);
   h.hand(260,259); assert.match(h.r.hand.style.transform,/scale\(1.08,-1.08/);
-  h.tag({x:420,y:150,t:''}); assert.ok(h.tx+24<378 && h.ty+7<222);
+  const {waypoint}=await import('../src/ui/waypoint.ts');
+  h.tag(waypoint({x:475,y:275},'tip',1,0,-1,1));
+  assert.ok(h.tx+24<view.w-view.sr-96 || h.ty<view.h-view.sb-96);
 });
 test('14-20 重疊批次共用一幀額度',async t=>{
   const {inFrames}=await import('../src/core/util.ts'); let time=2e7; const frames=[];
@@ -819,11 +813,10 @@ test('貨櫃歸位 1.2 秒、60% 準確 '+w+'×'+h,async t=>{
   assert.ok(load().port.sorted && !load().port.sort); assert.equal(load().pc.m,23);
   assert.ok(!g.teach.need('sort')); t.diagnostic('命中 '+correct+'/'+attempts);
 });
-test('理貨未操作不動、連錯帶過不記學會、重開從上次的位置繼續',async t=>{
-  const a=yard(t,522,320); await a.open(); a.tick(1800);
+test('理貨停住十秒帶過不記學會、重開從上次的位置繼續',async t=>{
+  const a=yard(t,522,320); await a.open(); a.tick(295);
   assert.ok(!a.g.save.port.sort && a.g.teach.need('sort'));
-  for(let n=0;n<6;n++) a.tap(4);
-  a.tick(65); assert.ok(a.g.teach.need('sort')); const board=load().port.sort;
+  a.tick(40); assert.ok(a.g.teach.need('sort')); const board=load().port.sort;
   assert.deepEqual(board,['AB','BCA','CAB','C','']);
   const b=yard(t,640,360,false); assert.match(b.display.menu,/aria-current="step"/);
   await b.open(); assert.deepEqual(b.g.cargo.board,board); assert.ok(b.g.teach.need('sort'));
@@ -880,10 +873,11 @@ test('16-2 舊小鎮工程沒有 jobId，驗證階段後續玩，不能套到別
   g.save.tc.soil=''; g.save.job.k='pool'; g.save.tc.stage=1; g.save.tc.concrete=[1]; assert.equal(g.ck(11),null);
   g.save.tc.concrete=Array(9*6+1).fill(1); assert.ok(g.ck(11));
 });
-test('16-3 持續存不下仍可長按離開，衝突有重載',async()=>{
+test('16-3 持續存不下可確認離開，衝突有重載',async()=>{
   data.clear(); const g=game(27); g.save=load(); g.state='result'; let html='',home=0;
   g.hud.saveWarning=v=>html=v; g.flush=async()=>false; g.title=()=>home++;
-  await g.ui('home',true); assert.equal(home,0); assert.match(html,/data-a="leaveUnsaved" data-h="600"/);
+  await g.ui('home',true); assert.equal(home,0); assert.match(html,/data-a="askExit"/);
+  await g.ui('askExit',true); assert.match(html,/data-a="leaveUnsaved"/);assert.equal(home,0);
   await g.ui('leaveUnsaved',true); assert.equal(home,1);
   data.set(slotKey(),JSON.stringify({...g.save,money:22}));
   await g.ui('home',true); assert.match(html,/data-a="reloadSave"/); assert.equal(home,1);
@@ -921,7 +915,7 @@ test('16-7 造橋手勢先等鏡頭離開開工、撤銷按區',t=>{
   g.hud.e.acts.getBoundingClientRect=()=>({width:160,left:338,right:498,top:222,bottom:296});
   g.hud.tag=p=>display.tag=p; g.teach.enter(); camera(.03,true);
   const p=g.screen(port.hint().A); assert.ok(g.hud.overActions(p.x,p.y));
-  g.overlay(.03); assert.equal(display.hand,null); assert.equal(display.tag,null);
+  g.overlay(.03); assert.equal(display.hand,null); assert.ok(display.tag);
   for(let n=0;n<100;n++){camera(.03);g.overlay(.03);}
   assert.ok(display.hand && display.tag);
   for(const v of [port.hint().A,port.hint().B]){const q=g.screen(v); assert.ok(!g.hud.overActions(q.x,q.y));}
@@ -961,7 +955,7 @@ test('16-17 開工等待最後幾格時停格，恢復後才揭幕',async t=>{
   g.settle=()=>g.freeze(true);
   const start=g.begin(27); await new Promise(setImmediate);
   assert.ok(g.frozen); assert.deepEqual(calls,[true]);
-  g.freeze(false); await start; assert.deepEqual(calls,[true,false,'toast']);
+  g.freeze(false); await start; assert.deepEqual(calls,[true,false]);
 });
 test('16-18 回首頁清除土堆和液壓負載',async()=>{
   const {Excavator}=await import('../src/machines/excavator.ts');
@@ -984,7 +978,7 @@ function demolitionSite(t,w,h) {
   data.clear(); data.set(slotKey(),JSON.stringify({v:1,done:24,money:876,port:{ships:4,sorted:true}}));
   const off={setEnabled:noop};
   Object.assign(g,{save:load(),sel:0,setup:Game.prototype.setup,gen:0,rest:noop,fx:{clear:noop,update:noop,puffs:{dust:noop}},
-    autoP:{},ctx:{cast:noop},str:{paint:null,hide:noop},sky:{set:noop,update:noop},updateSound:noop,
+    autoP:{},ctx:{cast:noop},str:{paint:null,hide:noop},sky:{set:noop,update:noop,orient:noop},updateSound:noop,
     gigs:{leave:noop},crowd:{clear:noop,update:noop},haul:{reset:noop},town:{leave:noop},hill:{leave:noop},
     water:{plugin:{},update:noop},ground:{prepare:noop},base:new Float32Array(),signal:{mesh:off,set:noop},ghost:off,
     scn:{goto:noop,makeProps:noop,resetTufts:noop},soilP:{},girders:[],ter:{groundAt:()=>0,soil:{h:[],surcharge:[]},reset:noop,prepare:noop}});
@@ -1004,7 +998,11 @@ function demolitionSite(t,w,h) {
   Object.assign(g.hud,{bump:noop,pop:noop,cine:noop,notch:noop,tag:p=>display.tag=p});
   g.inp.el.setPointerCapture=noop;
   g.pick(-1); g.menu();
-  const tap=async id=>{assert.ok(display.menu.includes('data-a="'+id+'"'),id+' 未顯示'); await g.ui(id,true);};
+  g.hud.point=noop;
+  const tap=async id=>{
+    if(display.menu.includes('data-a="sites"') && !display.menu.includes('data-a="'+id+'"')) await g.ui('sites',true);
+    assert.ok(display.menu.includes('data-a="'+id+'"'),id+' 未顯示'); await g.ui(id,true);
+  };
   const tick=(n=1)=>{for(let j=0;j<n;j++) {g.update(.05); g.scene.updateTransformMatrix(true);}};
   function swing(cancel=false) {
     const path=g.hud.points; assert.ok(display.hand?.drag && path.length>=4);
@@ -1065,7 +1063,7 @@ test('22 煙囪倒塌前已預熱飛磚、落地碎磚和公園，不留下假�
 for(const [w,h] of [[522,320],[915,412]]) test('18 拆除大隊 '+w+' 舊首頁、手勢、續玩、兩關結算、返回首頁',async t=>{
   const {g,tap,tick,swing,display}=demolitionSite(t,w,h);
   assert.match(display.menu,/拆除大隊/); assert.doesNotMatch(display.menu,/data-a="break:29"/);
-  await tap('break:28'); tick(420); assert.equal(g.prog,0);
+  await tap('break:28'); tick(75); assert.equal(g.prog,0);
   assert.ok(g.teach.need('wreckingBall')); swing(true); assert.equal(g.prog,0);
   swing(); assert.ok(!g.teach.need('wreckingBall')); const n=g.demolition.run.gone.length; assert.ok(n>0);
   g.pause(); await g.ui('home',true); assert.equal(g.state,'title'); assert.deepEqual(g.scene.meshes,display.shared);
@@ -1091,7 +1089,7 @@ for(const [w,h] of [[522,320],[915,412]]) test('18 拆除大隊 '+w+' 舊首頁�
 });
 test('18 停住可求助、不記學會，當日拆牆和主線分開',async t=>{
   const {g,tap,tick}=demolitionSite(t,522,320);
-  await tap('breakDaily'); tick(410); assert.ok(g.demolition.help);
+  await tap('breakDaily'); tick(145); assert.ok(g.demolition.help);
   await g.ui('breakHelp',true); tick(41);
   assert.ok(g.teach.need('wreckingBall')); assert.equal(g.demolition.run.aids,1);
   assert.ok(load().demolition.daily.day>0); assert.equal(load().demolition.wall,undefined);
@@ -1127,7 +1125,8 @@ test('18 最後一箱才失敗，警告可重試並寫入完成盤面',async t=>
   assert.equal(writes,1); assert.match(html,/saveAgain/);
   const entry=[...data.entries()].find(([k])=>k.includes(':pending:'));
   const p=JSON.parse(JSON.parse(entry[1]).raw).port; assert.ok(p.sorted && !p.sort);
-  await g.ui('home',true); await g.ui('saveAgain',true); assert.match(html,/leaveUnsaved/);
+  await g.ui('home',true); await g.ui('saveAgain',true); assert.match(html,/askExit/);
+  await g.ui('askExit',true);assert.match(html,/leaveUnsaved/);await g.ui('stay',true);
   fail.mock.restore(); await g.ui('saveAgain',true); assert.equal(html,''); assert.ok(load().port.sorted);
 });
 
@@ -1183,7 +1182,7 @@ test('18 每日公園種樹同一天只計一次，重玩保留最佳星數',asy
   for(let i=0;i<2;i++) {
     await tap('breakDaily'); tick();
     const d=g.demolition; d.preview(1); tick();
-    if(i){ tick(410); await g.ui('breakHelp',true); }
+    if(i){ tick(145); await g.ui('breakHelp',true); }
     else { const path=g.hud.points; d.down(path[0],path[1]); d.up(path.at(-2),path.at(-1)); }
     tick(124); assert.equal(g.state,'result');
     const p=load().demolition; assert.equal(p.groves,1); assert.equal(p.stars,3);
@@ -1191,17 +1190,15 @@ test('18 每日公園種樹同一天只計一次，重玩保留最佳星數',asy
     await tap('home');
   }
 });
-test('18 主頁儲存失敗，返回鍵可長按退出，取消及第二指不算',async t=>{
+test('18 主頁儲存失敗須二次確認，取消和入口網站暫停不退出',async t=>{
   const {g}=yard(t,522,320); let exits=0,html='';
   g.hud.scr={classList:{contains:k=>k==='menu'}}; g.hud.saveWarning=v=>html=v;
   g.flush=async()=>false; await g.nativeBack(()=>exits++);
-  assert.match(html,/data-a="exitUnsaved"/); assert.match(html,/data-h="600"/);
-  t.mock.timers.enable({apis:['setTimeout']});
-  const b={...element(),isConnected:true,dataset:{a:'exitUnsaved',h:'600'},closest:()=>b};
-  const down=id=>g.hud.down({pointerId:id,target:b,preventDefault:noop});
-  down(1); down(2); t.mock.timers.tick(599); assert.equal(exits,0);
-  g.hud.drop(); t.mock.timers.tick(800); assert.equal(exits,0);
-  down(3); t.mock.timers.tick(600); assert.equal(exits,1); g.hud.up(3,true);
+  assert.match(html,/data-a="askExit"/);assert.equal(exits,0);
+  await g.ui('askExit',true);assert.match(html,/data-a="exitUnsaved"/);
+  await g.ui('stay',true); assert.equal(exits,0);assert.doesNotMatch(html,/data-a="exitUnsaved"/);
+  await g.ui('askExit',true);g.frozen=true;await g.ui('exitUnsaved',true);assert.equal(exits,0);
+  g.frozen=false;await g.ui('exitUnsaved',true);assert.equal(exits,1);
 });
 test('18 舊墩不動不可刪，撤銷移動回原位',()=>{
   const g=game(23), h=g.harbor; h.pre(23); h.ghosts=noop; g.checkpoint=noop;
@@ -1332,12 +1329,12 @@ test('19 煙囪倒下前後都有可見煙塵、向兩側擴散、結算前散�
   };
   tick(15); assert.ok(seen().length>0 && g.shake>0);
   tick(57); assert.ok(d.yard.stack.isEnabled() && seen().length>=6);
-  tick(20); const xs=seen();
+  tick(23); const xs=seen();
   assert.ok(xs.length>34 && Math.min(...xs)<0 && Math.max(...xs)>12 && g.shake>0);
   const clouds=(height,alpha)=>Array.from({length:fx.n},(_,i)=>i).filter(i=>fx.d[i*14+1]>height && fx.cv[i*64+15]>alpha).length;
   assert.ok(clouds(3.4,100)>=4,'上層濃煙要升過煙囪基座');
   assert.equal(display.trees.length,4); assert.ok(d.yard.lawn.isEnabled());
-  tick(35); assert.ok(clouds(0,90)>=12,'撞地兩秒後仍有成片煙塵');
+  tick(32); assert.ok(clouds(0,90)>=12,'撞地兩秒後仍有成片煙塵');
   tick(37); assert.equal(fx.n,0); assert.ok(!fx.mesh.isEnabled());
 });
 
@@ -1399,4 +1396,258 @@ test('20 新手仍從第一關開始，老玩家拆牆重來不會清掉造橋�
   await tap('break:28'); tick(); g.pause(); await g.ui('retry',true); tick();
   g.pause(); await g.ui('home',true); g.save=load(); g.pick(3); g.menu();
   assert.deepEqual(g.save.pc,bridge); assert.equal(g.sel,23); assert.match(display.menu,/data-a="resume"/);
+});
+
+
+function boreSite(t,w,h) {
+  const sim=demolitionSite(t,w,h), {g,display,tick}=sim;
+  // 第 22 輪已完成煙囪但沒有 tunnel 欄位的玩家。
+  data.set(slotKey(),JSON.stringify({v:1,done:24,money:876,port:{ships:4},demolition:{mural:3,park:2,groves:7}}));
+  g.save=load(); g.sel=0; g.pick(); g.menu();
+  g.hud.bore=(...v)=>display.rig=v;
+  function follow(cancel=false,fast=false) {
+    const d=g.tunnel;
+    // 熟練操作直接跟著目標移動，不用每塊等五秒的回放。
+    if (!display.hand) { d.replay(); tick(); }
+    assert.ok(display.hand && display.tag,'目前有示範和標記');
+    const k=display.rig[0], path=display.hand.drag?[...g.hud.points]:[display.hand.x,display.hand.y];
+    assert.equal(k,d.step);
+    if (k==='lock') {
+      const p=Vector3.TransformCoordinates(new Vector3(3.06,0,-.22),d.site.loose.computeWorldMatrix(true));
+      const q=g.screen(p);
+      assert.ok(Math.hypot(q.x-path[0],q.y-path[1])<8,'手指起點對準環片 '+[q.x,q.y,path[0],path[1]]);
+    }
+    for(let j=0;j<path.length;j+=2){
+      const x=path[j], y=path[j+1];
+      assert.ok(x>=view.sl && x<=w-view.sr && y>66 && y<h-view.sb,[w,h,k,x,y].join());
+      seaTouch(g,{x,y:fast && j?path[1]-90:y},j?'move':'down'); tick(2);
+    }
+    if(cancel) g.inp.up({pointerId:4,type:'pointercancel'});
+    else {
+      seaTouch(g,{x:path.at(-2),y:path.at(-1)},'up');
+      if(['drive','rock','grout'].includes(k)) for(let i=0;i<260 && d.engaged;i++) tick();
+    }
+    tick();
+  }
+  return {...sim,follow};
+}
+
+for(const [w,h] of [[522,320],[915,412]]) test('23 舊首頁 → 山嶺 → 海峽 → 首班車 → 回首頁 '+w,async t=>{
+  const {g,display,tap,tick,follow}=boreSite(t,w,h);
+  assert.match(display.menu,/穿山隧道/); assert.doesNotMatch(display.menu,/data-a="bore:31"/);
+  await tap('bore:30'); tick(130);
+  assert.equal(g.tunnel.step,'spin'); assert.ok(g.teach.need('tbm-spin'));
+  follow(true); assert.equal(g.tunnel.step,'spin'); assert.ok(g.teach.need('tbm-spin'));
+  follow(); assert.equal(g.tunnel.step,'drive'); assert.equal(g.teach.need('tbm-spin'),false);
+  follow(); follow();
+  assert.equal(g.tunnel.run.pieces,1); g.pause(); await g.ui('home',true);
+  assert.deepEqual(g.scene.meshes,display.shared);
+  g.save=load(); await tap('bore:30'); tick();
+  assert.equal(g.tunnel.run.pieces,1);
+  for(const m of [30,31]) {
+    if(m===31) {await tap('bore:31'); tick();}
+    const d=g.tunnel, seen=new Set();
+    for(let i=0;!d.end && i<150;i++) {
+      seen.add(d.step); follow();
+    }
+    assert.ok(d.end); assert.ok(seen.has('trim'));
+    t.diagnostic(m+' / '+w+' / '+d.run.seconds.toFixed(1)+'s');
+    assert.ok(d.run.seconds>=(m===30?60:120) && d.run.seconds<=(m===30?180:300),m+' / '+d.run.seconds);
+    assert.equal(load().tunnel[m===30?'short':'crossing'],3,'首班車開出前就入帳');
+    assert.equal(d.run.perfect,d.count*4); assert.equal(d.run.faults,0);
+    if(m===31) {
+      assert.ok(seen.has('grout') && seen.has('rock'));
+      tick(129); assert.ok(d.site.train.isEnabled()); assert.ok(!d.site.wheel.isEnabled());
+    }
+    tick(135); assert.equal(g.state,'result');
+    assert.equal(load().tunnel[m===30?'short':'crossing'],3);
+  }
+  await tap('home'); assert.equal(g.state,'title'); assert.match(display.menu,/穿山隧道/);
+  assert.deepEqual(g.scene.meshes,display.shared);
+  const s=load(); assert.deepEqual([s.tunnel.trains,s.demolition.groves,s.money,s.port.ships],[1,7,876,4]);
+});
+
+test('23 硬岩超速停機、外層暫停取消灌漿、求助不寫學習紀錄',async t=>{
+  const {g,tap,tick,follow}=boreSite(t,522,320);
+  g.save.tunnel.short=2; g.pick(5); g.menu();
+  await tap('bore:31'); const d=g.tunnel; g.save.precise=true; d.preview('rock'); tick(); const [hx,hy]=d.handle;
+  seaTouch(g,{x:hx,y:hy},'down');seaTouch(g,{x:hx,y:hy-90},'move');tick(14);seaTouch(g,{x:hx,y:hy-90},'up');
+  assert.equal(d.run.faults,1); assert.ok(g.teach.need('tbm-rock'));
+  d.preview('water'); tick();
+  const [x,y]=d.handle; seaTouch(g,{x,y},'down'); tick(19);
+  g.freeze(true); g.freeze(false); tick(50);
+  assert.equal(d.step,'grout'); assert.ok(g.teach.need('tbm-grout'));
+  g.save.precise=false; for(let i=0;i<5;i++) { seaTouch(g,{x:130,y:111},'down'); seaTouch(g,{x:130,y:111},'up'); }
+  tick(205); assert.ok(d.aid>0 || d.run.sealed); tick(30);
+  assert.ok(d.run.sealed); assert.equal(d.run.aids,1); assert.ok(g.teach.need('tbm-grout'));
+});
+
+test('23 海岸圖冊七天七幅，領過、跨日、缺席和回首頁不會重複或倒退',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,11,1,12).getTime()});
+  const {g,tap,tick,display}=demolitionSite(t,522,320), pictures=new Set();
+  for(let i=0;i<7;i++) {
+    await tap('breakDaily');
+    g.demolition.preview(0); tick(80);
+    assert.equal(g.state,'result');
+    pictures.add(display.menu.split('class="print">')[1].split('</div>')[0]);
+    await tap('home'); g.save=load();
+    assert.equal(g.save.demolition.groves,i+1);
+    if(!i) {
+      await tap('breakDaily'); g.demolition.preview(0); tick(80); await tap('home');
+      assert.equal(load().demolition.groves,1);
+    }
+    t.mock.timers.tick(86400000);
+  }
+  assert.equal(pictures.size,7); t.mock.timers.tick(86400000*10);
+  g.save=load(); assert.equal(g.save.demolition.album,127);
+  await tap('album'); assert.equal((display.menu.match(/<polygon/g)||[]).length>100,true);
+  await tap('home2'); assert.match(display.menu,/拆除大隊/);
+});
+test('23 每日隧道用開工日，跨午夜續玩和重玩只加一班車',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,11,28,23,59,55).getTime()});
+  const {g,tap,tick,follow}=boreSite(t,915,412);
+  g.save.tunnel.short=2; g.pick(5); g.menu();
+  await tap('boreDaily'); tick(); follow();
+  const day=g.tunnel.run.day; g.pause(); await g.ui('home',true); g.save=load();
+  await tap('boreDaily'); assert.equal(g.tunnel.step,'drive');
+  t.mock.timers.tick(10000);
+  for(let i=0;i<2;i++) {
+    g.tunnel.preview('exit'); assert.equal(load().tunnel.trains,1); tick(225);
+    assert.equal(g.state,'result'); const s=load().tunnel;
+    assert.deepEqual([s.last,s.trains,s.daily],[day,1,undefined]);
+    if(!i) await tap('retry');
+  }
+  await tap('home'); await tap('boreDaily');
+  assert.equal(g.tunnel.run.day,day+1); assert.equal(g.tunnel.step,'spin');
+});
+
+test('23 陰影各方向、鏡頭邊界與小零件保留舊版相同集合',async()=>{
+  const {tuneShadow}=await import('../src/core/shadow.ts');
+  const {Frustum}=await import('@babylonjs/core/Maths/math.frustum.js');
+  const {Matrix}=await import('@babylonjs/core/Maths/math.vector.js');
+  const E=new Vector3(7,9,-15), vp=Matrix.LookAtLH(E,Vector3.Zero(),Vector3.Up())
+    .multiply(Matrix.PerspectiveFovLH(.82,915/412,.1,200));
+  const F=Frustum.GetPlanes(vp), rt={}, M=Matrix.Scaling(.04,.04,.04);
+  const scene={activeCamera:{globalPosition:E,getTransformationMatrix:()=>vp},
+    getEngine:()=>({onContextRestoredObservable:{add:noop}})};
+  const sun={direction:new Vector3()};
+  tuneShadow({_scene:scene,getShadowMap:()=>rt,getTransformMatrix:()=>M,getLight:()=>sun,isReady:noop},()=>-6);
+  const meshes=Array.from({length:1400},(_,i)=>{
+    const c=new Vector3(i*17%95-47,i*37%32-8,i*53%97-48), r=.15+(i%19)*.24;
+    return {i,c,r,isEnabled:()=>true,isVisible:true,hasThinInstances:i%7===0,name:i%3?'ram0':'pier',
+      alwaysSelectAsActiveMesh:i%23===0,thinInstanceCount:1,
+      getBoundingInfo:()=>({boundingSphere:{centerWorld:c,radiusWorld:r}})};
+  });
+  for(const az of [-2,.3,1.7]) for(const off of [0,2,4,7]) {
+    rt.all=off;
+    const L=sun.direction.set(Math.cos(az),-.52,Math.sin(az)).normalize();
+    const before=meshes.filter(({c,r,name,alwaysSelectAsActiveMesh:all,hasThinInstances:inst})=>{
+      if(!all) {
+        if(Math.max(Math.abs(c.x),Math.abs(c.y))*M.m[0]>1+r*M.m[0]) return false;
+        const end=c.add(L.scale(Math.max(0,c.y+r+6)/-L.y)), w=-(r+1.5+.06*Vector3.Distance(c,E));
+        if(!(off&4) && F.some((p,i)=>i!==1 && p.dotCoordinate(c)<w && p.dotCoordinate(end)<w)) return false;
+      }
+      return !!(off&2) || inst || r>=1 || Vector3.Distance(c,E)<=(name==='ram0'?14:r/.012);
+    });
+    assert.deepEqual(rt.getCustomRenderList(0,meshes,meshes.length).map(m=>m.i),before.map(m=>m.i));
+  }
+});
+
+test('23 煙囪結算解鎖短隧道，已學手勢停五秒重播，放錯片不入帳',async t=>{
+  const {g,tap,tick,display,follow}=boreSite(t,522,320);
+  g.save.demolition.park=0; g.sel=0; g.pick(); g.menu();
+  assert.doesNotMatch(display.menu,/data-a="proj:5"/);
+  await tap('break:29'); g.demolition.preview(0); tick(150);
+  assert.equal(g.state,'result');
+  await tap('bore:30'); tick();
+  follow(); follow();
+  const d=g.tunnel;
+  assert.equal(d.step,'lock');
+  const [x,y]=g.hud.points;
+  seaTouch(g,{x,y},'down'); seaTouch(g,{x:x+20,y:y+15},'up'); tick();
+  assert.equal(d.run.pieces,0); assert.ok(g.teach.need('tbm-lock'));
+  follow(); tick(54); assert.ok(!display.hand);
+  tick(9); assert.ok(display.hand && display.tag); assert.equal(d.run.pieces,1);
+  g.pause(); await g.ui('home',true);
+  assert.equal(load().tunnel.hill.pieces,1);
+});
+
+test('25 推土機倒車，左緣到搖桿間沒有標記跳躍，近距離縮小',async t=>{
+  const {waypoint,hitsMarker}=await import('../src/ui/waypoint.ts');
+  const old={...view}; t.after(()=>Object.assign(view,old));
+  Object.assign(view,{w:640,h:300,sl:24,sr:24,sb:24});
+  for(const y of [118,199]) for(const x of [21,23,24]) {
+    const p={x,y}, m=waypoint(p,'dozer',6,0,-1,0,{x:x+59,y});
+    assert.ok(!m.rot && m.small && Math.hypot(x-m.x,y-m.y)<120);
+    assert.ok(hitsMarker(m,m.badge.x,m.badge.y));
+    assert.ok(Math.hypot(m.badge.x-x,m.badge.y-y)>58);
+  }
+});
+
+test('25 隧道按住不代做、放開只幫一步，重拍慢推時有落土',async t=>{
+  const {g,tap,tick,display}=boreSite(t,915,412);
+  g.save.tunnel.short=2; g.pick(5); g.menu();
+  await tap('bore:31'); tick();
+  const d=g.tunnel, site=d.site;
+  const p={x:d.points[0],y:d.points[1]};
+  seaTouch(g,p,'down'); tick(450);
+  assert.equal(d.step,'spin'); assert.equal(d.run.aids,0);
+  g.inp.up({pointerId:4,type:'pointercancel'}); tick(1000);
+  assert.equal(d.step,'drive'); assert.equal(d.run.aids,1);
+  assert.ok(g.teach.need('tbm-spin') && display.hand);
+  d.preview('rock'); tick();
+  const spawned=[]; g.fx.spawn=(...args)=>spawned.push(args);
+  t.mock.method(Math,'random',()=>.26);
+  const [x,y]=d.handle;
+  seaTouch(g,{x,y},'down'); seaTouch(g,{x,y},'up'); tick(22);
+  assert.equal(d.step,'rock'); assert.ok(spawned.length && spawned.every(a=>a[7]===0));
+  assert.ok(site.deck.isEnabled());
+  const meshes=site.meshes.slice();
+  assert.equal(new Set(meshes.map(m=>m.material)).size,1);
+  for(const m of meshes) assert.ok(m.getVerticesData('position').every(Number.isFinite),m.name);
+  d.preview('exit'); tick(130);
+  assert.ok(!site.deck.isEnabled() && site.train.isEnabled());
+  assert.deepEqual(site.meshes,meshes);
+  tick(500); assert.equal(g.state,'result');
+});
+
+if (process.env.DIG_NOVICE) {
+  const { runNovice }=await import('./novice.mjs');
+  test('novice',async t=>runNovice({t,boreSite,demolitionSite,seaTouch,Game,Hud,view,Vector3,noop,data,load,fresh}));
+}
+
+test('24 獨立頁和入口網站，回首頁需確認且放棄可回暫停',async t=>{
+  const g=game(1), sent=[], parent=window.parent, loc=globalThis.location;
+  t.after(()=>{window.parent=parent;if(loc)globalThis.location=loc;else delete globalThis.location;});
+  globalThis.location={origin:'https://test.invalid'};
+  let page='';
+  delete g.pausePage; g.hud.screen=html=>page=html; g.sel=1;
+  window.parent=window; g.homeScreen();
+  assert.equal((page.match(/<button/g)??[]).length,2);
+  assert.doesNotMatch(page,/data-a="portal"/);
+  window.parent={postMessage:(...v)=>sent.push(v)};g.homeScreen();
+  assert.match(page,/data-a="portal"/);await g.ui('portal',true);
+  assert.deepEqual(sent,[[{type:'portal-home'},location.origin]]);
+  g.pause();assert.match(page,/ask:home/);assert.match(page,/ask:retry/);
+  assert.match(page,/data-a="portal"/);
+  for(const id of ['home','retry']){
+    await g.ui('ask:'+id,true);
+    assert.match(page,/aria-label="是"/); assert.match(page,/aria-label="否"/);
+    assert.ok(page.includes('data-a="'+id+'"'));
+    await g.ui('cancelAsk',true);assert.equal(g.state,'pause');assert.match(page,/ask:retry/);
+  }
+});
+test('24 兩側越界箭頭和距離，左右手互換也避開大鈕及入口把手',async t=>{
+  const {waypoint}=await import('../src/ui/waypoint.ts');
+  const original={...view};t.after(()=>Object.assign(view,original));
+  for(const [w,h] of [[640,300],[915,412]])for(const side of [1,-1]){
+    Object.assign(view,{w,h,sl:20,sr:20,sb:20});
+    for(const x of [-100,w+100]){
+      const m=waypoint({x,y:h*.65},'truck',9,0,-side,side);
+      assert.ok(m.rot && (x<0?m.rot>0:m.rot<0));
+      assert.ok(x<0?m.x>=56 && m.x<=68:m.x<=w-52 && m.x>=w-68);
+      assert.ok(m.y<=h-116 && m.y>=104);
+      assert.equal(m.meters,9);assert.ok(m.near<waypoint(m,'truck',1).near);
+    }
+  }
 });

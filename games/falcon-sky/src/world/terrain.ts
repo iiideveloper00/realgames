@@ -220,10 +220,12 @@ export class TerrainMesh {
     if (m.max[k] < -8 || place && x > CITY.x0 && x + s + 4 < CITY.x1 && z > CITY.z0 && z + s + 4 < CITY.z1) return   // 海底、整塊壓在街道底下的不畫
     box.min.set(x, m.min[k] - 6, z); box.max.set(x + s + 4, m.max[k] + 6, z + s + 4)
     if (!fr.intersectsBox(box)) return
-    const d = box.distanceToPoint(c), split = 210 * (1 << l) * K
-    if (l > 0 && d < split) { const near = (c.x > x + s / 2 ? 1 : 0) | (c.z > z + s / 2 ? 2 : 0); for (const e of NEAR4) { const q = near ^ e; this.tile(c, K, l - 1, i * 2 + (q & 1), j * 2 + (q >> 1)) } }   // 近的先畫，後面的山被擋住就不用算
+    // 葉節點不再分裂。其他層只需比較距離平方，保留原來的分裂半徑和繪製順序。
+    const split = 210 * (1 << l) * K
+    if (l > 0 && this.nearTile.copy(c).clamp(box.min, box.max).distanceToSquared(c) < split * split) { const near = (c.x > x + s / 2 ? 1 : 0) | (c.z > z + s / 2 ? 2 : 0); for (const e of NEAR4) { const q = near ^ e; this.tile(c, K, l - 1, i * 2 + (q & 1), j * 2 + (q >> 1)) } }   // 近的先畫，後面的山被擋住就不用算
     else if (this.count < 400) { const o = this.count++ * 4; if (a[o] === x + 2 && a[o + 1] === z + 2 && a[o + 2] === s) return; this.changed = true; a[o] = x + 2; a[o + 1] = z + 2; a[o + 2] = s; a[o + 3] = 420 * (1 << l) }
   }
+  private readonly nearTile = new THREE.Vector3()
   update(cam: THREE.PerspectiveCamera) {
     this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.pm)
     this.count = 0; this.changed = false

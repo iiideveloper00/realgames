@@ -164,6 +164,7 @@ export class Sub {
   reset(x: number, y: number, z: number, yaw = 0) { this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.yaw = this.ty = yaw; this.pitch = this.tp = this.roll = 0; this.yv = this.pv = this.bal = 0; this.sync(0) }
   sync(t: number) { this.o.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ'); this.fwd.set(0, 0, -1).applyQuaternion(this.o.quaternion); void t }
   gap = 99
+  drive: V3 | null = null
   step(dt: number, c: Ctl, flow: V3, k: { thrust: number; free: boolean; ballast: number; hold: V3 | null; /** 滑翔翼張開多少 */ wing: number; /** 搭著的洋流方向與強度 */ tan: V3 | null; tk: number }, hit: (v: number, p: V3) => void) {
     const t = U.uTime.value, W = k.wing; if (k.tan && k.tk > .05) { /* 順著流：船頭自己慢慢轉向流的方向 */ const a = Math.atan2(-k.tan.x, -k.tan.z) - this.ty, e = dt * k.tk * (Math.abs(c.dyaw) > .002 ? .25 : 1.25); this.ty += Math.atan2(Math.sin(a), Math.cos(a)) * e; this.tp += (Math.asin(clamp(k.tan.y, -1, 1)) - this.tp) * e }
     // 轉向：目標角度被拖著走，艇身用彈簧慢慢追上
@@ -178,6 +179,8 @@ export class Sub {
     this.vel.addScaledVector(a, dt)
     // 貼近海床自動緩降：下墜速度隨離底高度收小，拉到底也只是輕輕坐下去
     this.gap = this.pos.y - height(this.pos.x, this.pos.z) - 1.55; if (!k.hold && this.gap < 9) { const lim = -(.45 + Math.max(0, this.gap) * .5); if (this.vel.y < lim) this.vel.y += (lim - this.vel.y) * (1 - Math.exp(-dt * 7)) }
+    // 螢幕導航只指定速度，海床、冰頂和艙壁仍走同一套碰撞解算。
+    if (this.drive) this.vel.copy(this.drive)
     this.pos.addScaledVector(this.vel, dt); void sp
     // 碰撞
     const n = t5.set(0, 0, 0), R = 1.55; for (let it = 0; it < 2; it++) { const h = height(this.pos.x, this.pos.z); normalAt(this.pos.x, this.pos.z, n); const pd = (this.pos.y - h) * n.y; if (pd >= R) break; this.pos.addScaledVector(n, R - pd); this.bounce(n, hit) }

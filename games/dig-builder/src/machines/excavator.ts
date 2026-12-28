@@ -172,13 +172,16 @@ export class Excavator extends Machine {
     if (this.engineOn && Math.random() < dt * (5 + this.load * 22)) { const e = this.toWorld([.95, 2.85, -1.55], this.swing); this.ctx.fx.puffs.smoke(e.x, e.y, e.z, this.load); }
   }
   private dig(dt: number, old: number[]) {
-    const { p, t } = this.plane(), tip = this.w(t), sc = this.bucketScale, heel = this.w(loc(p, this.q[3], .95 * sc, .6 * sc)), back = this.w(loc(p, this.q[3], .4 * sc, .8 * sc)); this.tip.copyFrom(tip); const soil = this.ctx.ter.soil; const a = this.yaw + this.q[0], nx = Math.cos(a), nz = -Math.sin(a); const mouthUp = -Math.cos(this.q[3]);
+    const { p, t } = this.plane(), sc = this.bucketScale, matrix = this.swing.computeWorldMatrix(true);
+    const worldPoint = (q: V2) => Vector3.TransformCoordinatesFromFloatsToRef(0, PY + q[1], PZ + q[0], matrix, new Vector3());
+    const tip = worldPoint(t), heel = worldPoint(loc(p, this.q[3], .95 * sc, .6 * sc));
+    this.tip.copyFrom(tip); const soil = this.ctx.ter.soil; const a = this.yaw + this.q[0], nx = Math.cos(a), nz = -Math.sin(a); const mouthUp = -Math.cos(this.q[3]);
     const g = this.ctx.ter.groundAt(tip.x, tip.z); let pen = g - tip.y; const scooping = this.q[3] < -62 * D2R && (this.manual || this.phase === 'bite' || this.phase === 'drag' || this.phase === 'lift');   // 輔助模式只有下斗時才裝土，轉來轉去不會把填好的土又撈走
     if (pen > .01 || this.ctx.ter.groundAt(heel.x, heel.z) > heel.y) {
       const prev = this.lastTip ?? tip; const room = scooping ? Math.max(0, this.cap - this.fill) : 0; let vol = 0, solid = 0, depth = 0, pipe = false;
       const run = (A: Vector3, B: Vector3, mv: number, bite: number) => { const r = soil.cut(A.x, A.y, A.z, B.x, B.y, B.z, nx, nz, this.hw, mv, bite); vol += r.vol; solid += r.solid; depth = Math.max(depth, r.depth); pipe ||= r.pipe; return r.vol; };
       if (scooping) { let left = room + .25; left -= run(prev, tip, left, .8); left -= run(tip, heel, left, .8); const got = Math.min(room, vol); this.fill += got; const ex = vol - got; if (ex > .001) { const s = Math.sin(a), c = Math.cos(a); soil.deposit(tip.x - s * 1.0 + nx * (Math.random() - .5) * this.hw, tip.z - c * 1.0 + nz * (Math.random() - .5) * this.hw, ex, .4); } }
-      else if (pen > .02) { const r = soil.cut(tip.x, tip.y, tip.z, back.x, Math.max(back.y, tip.y), back.z, nx, nz, this.hw, .12, .25); vol = r.vol; solid = r.solid; depth = r.depth; pipe = r.pipe; if (r.vol > 0) soil.deposit(tip.x + Math.sin(a) * .8, tip.z + Math.cos(a) * .8, r.vol, .4); }
+      else if (pen > .02) { const back = worldPoint(loc(p, this.q[3], .4 * sc, .8 * sc)), r = soil.cut(tip.x, tip.y, tip.z, back.x, Math.max(back.y, tip.y), back.z, nx, nz, this.hw, .12, .25); vol = r.vol; solid = r.solid; depth = r.depth; pipe = r.pipe; if (r.vol > 0) soil.deposit(tip.x + Math.sin(a) * .8, tip.z + Math.cos(a) * .8, r.vol, .4); }
       const rate = vol / Math.max(dt, .008); const rs = clamp(solid / Math.max(dt, .008) * .42 + rate * .1 + (depth > .5 ? (depth - .5) * 2 : 0), 0, 2.4); this.resist = Math.max(this.resist, rs);
       if (depth > .75 || (this.fill >= this.cap && depth > .3)) { for (let i = 1; i < 4; i++) { this.q[i] = lerp(this.q[i], old[i], .8); this.qv[i] *= .55; } }   // 吃太深，機具頂不動
       if (vol > .002) { this.onScoop?.(vol); if (Math.random() < dt * 26) this.ctx.fx.spawn(tip.x + (Math.random() - .5) * 1.2, g + .12, tip.z + (Math.random() - .5) * 1.2, (Math.random() - .5) * 1.4, 1 + Math.random(), (Math.random() - .5) * 1.4, .06 + Math.random() * .12, 0); if (soil.wet < .4 && Math.random() < dt * 14) this.ctx.fx.puffs.dust(tip.x, g + .1, tip.z, .9, .2); }

@@ -31,7 +31,7 @@ void main(){
   if (uRush > .02) {   // 俯衝：畫面邊緣往外掠過的風線
     vec2 e = d * vec2(uAsp, 1.0); float a = atan(e.y, e.x) * 15.0, k0 = floor(a), n = h(vec2(k0, 7.0)), sp = fract(uTime * (1.3 + n * 1.5) + h(vec2(k0, 3.0))), r0 = mix(.34, 1.15, sp), len = .10 + .22 * n;
     float w = smoothstep(.5, .12, abs(fract(a) - .5) * r / max(r0, .3) * 2.6), s2 = smoothstep(r0 - len, r0, r) * smoothstep(r0 + .015, r0, r);
-    c += vec3(.80, .88, .96) * w * s2 * step(.42, n) * smoothstep(.34, .62, r) * uRush * .46; }
+    c += vec3(.80, .88, .96) * w * s2 * step(.71, n) * smoothstep(.45, .73, r) * uRush * .46; }
   c = mix(c, vec3(0.0), uDim); c = mix(c, vec3(.94, .95, .96), uFade);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>

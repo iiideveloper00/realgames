@@ -49,7 +49,11 @@ export class Bird {
   private nb = 0; private iHead: number; private iLeg: number; private iTail: number; private iF: number[] = []; private iC: number[] = []
   private stations: { s: number; seg: number }[] = []
   readonly footPos = new V3(); /** 左翼尖（鳥身座標；右翼 x 反號） */ readonly tip = new V3()
+  private readonly legY: number
+  private readonly primaryCurve: number[]
   constructor(readonly sp: BirdSpec, readonly lod = 0, mat?: THREE.MeshStandardMaterial, from?: Bird, later = false) {
+    this.legY = -this.prof(-.012)[2] * .55
+    this.primaryCurve = Array.from({ length: sp.wing.nPri }, (_, i) => Math.pow(i / (sp.wing.nPri - 1), .9))
     const w = sp.wing
     this.iHead = 1; this.iLeg = 2; this.iTail = 4; this.nb = 4 + sp.tail.n
     const nf = w.nPri + w.nSec
@@ -289,13 +293,13 @@ roughnessFactor = mix(.14, roughnessFactor, vGl); roughnessFactor *= mix(1.0, .7
     m4.identity().toArray(this.M, 0)
     this.uni.uFl.value.set(p.flutter * .0035, time, p.bend * .05, 0)
     this.pivot(this.iHead, v2.set(0, sp.profile[5][4], (sp.headZ[0] + sp.headZ[1]) / 2 - .01), e1.set(-p.headPitch, p.headYaw, 0, 'YXZ'))
-    const hz = -.012, hy = -this.prof(hz)[2] * .55
+    const hz = -.012, hy = this.legY
     for (let k = 0; k < 2; k++) { this.pivot(this.iLeg + k, v2.set(0, hy, hz), e1.set(lerp(1.72, -.75, p.legs), 0, 0)); const s = lerp(.42, 1, smooth(0, .4, p.legs)), o = (this.iLeg + k) * 16, M = this.M; for (let c = 0; c < 12; c++) M[o + c] *= s; M[o + 13] = hy + (M[o + 13] - hy) * s; M[o + 14] = hz + (M[o + 14] - hz) * s }   // 平時腳收進腹部羽毛裡
     // 尾
-    const n = sp.tail.n, tp = p.tailPitch
+    const n = sp.tail.n, tp = p.tailPitch, rollSin = Math.sin(p.tailRoll)
     for (let i = 0; i < n; i++) {
-      const c = (i - (n - 1) / 2) / ((n - 1) / 2), a = -c * (.05 + p.spread * .62), pr = p.tailRoll
-      Z.set(Math.sin(a) * 1, tp + Math.sin(-a) * Math.sin(pr) - Math.abs(c) * p.spread * .10, Math.cos(a)).normalize(); Y.set(Math.sin(-pr), 1, 0).addScaledVector(Z, 0); X.crossVectors(Y, Z).normalize(); Y.crossVectors(Z, X)
+      const c = (i - (n - 1) / 2) / ((n - 1) / 2), a = -c * (.05 + p.spread * .62), sa = Math.sin(a)
+      Z.set(sa, tp - sa * rollSin - Math.abs(c) * p.spread * .10, Math.cos(a)).normalize(); Y.set(-rollSin, 1, 0); X.crossVectors(Y, Z).normalize(); Y.crossVectors(Z, X)
       this.set(this.iTail + i, X, Y, Z, O.set(-c * -.008 * 1, .002, sp.tail.z), false)
     }
     // 翅
@@ -306,13 +310,13 @@ roughnessFactor = mix(.14, roughnessFactor, vGl); roughnessFactor *= mix(1.0, .7
     const phi = lerp(flap, 0, ff) + drape, phiH = phi + lerp(lag + p.bend * .10, 0, ff)
     const aH = lerp(-.34 - p.sweep * .5, -1.50, ff), aF = lerp(.42 + p.sweep * .25, 1.42, ff), aM = lerp(-.12 - p.sweep * .75 - p.brake * -.15, -1.54, ff)
     const S = O2.set(w.S[0], w.S[1], w.S[2])
-    const dir = (a: number, ph: number, out: THREE.Vector3) => out.set(Math.cos(a) * Math.cos(ph), Math.cos(a) * Math.sin(ph), Math.sin(a))
+    const dir = (a: number, ph: number, out: THREE.Vector3) => { const ca = Math.cos(a); return out.set(ca * Math.cos(ph), ca * Math.sin(ph), Math.sin(a)) }
     dir(aH, phi, A1); dir(aF, phi, A2); dir(aM, phiH, A3)
     E.copy(S).addScaledVector(A1, w.hum); W.copy(E).addScaledVector(A2, w.fore); T.copy(W).addScaledVector(A3, w.hand)
     const nS = w.nSec, nP = w.nPri, tw = p.twist
     for (let i = 0; i < nS + nP; i++) {
       const sec = i < nS, q = sec ? i / (nS - 1) : (i - nS) / (nP - 1), ph = sec ? lerp(phi, phiH, q * .3) : phiH
-      let a = sec ? lerp(-1.62, -1.30, q) : lerp(-1.24, -.30 - w.finger * .0 - p.sweep * .72, Math.pow(q, .9))
+      let a = sec ? lerp(-1.62, -1.30, q) : lerp(-1.24, -.30 - w.finger * .0 - p.sweep * .72, this.primaryCurve[i - nS])
       a = lerp(a, -1.545 + (sec ? .05 * q : .055 - .05 * q), ff)
       if (sec) { if (i < 3) O.copy(S).lerp(E, .30 + i * .27); else O.copy(E).lerp(W, (i - 3 + .3) / (nS - 3)) }   // 前三根是三級飛羽，填滿翅膀與身體之間
       else O.copy(W).lerp(T, (i - nS + .3) / nP)
@@ -328,12 +332,13 @@ roughnessFactor = mix(.14, roughnessFactor, vGl); roughnessFactor *= mix(1.0, .7
     this.tip.copy(O).addScaledVector(Z, -w.pri[2] * .92)
     // 翼面站位：從骨頭指向「肩—腕」前緣線
     const ST = this.stations
+    dir(1.2, phi, A1); dir(aM + 1.35, phiH, A2)
     LE.copy(S).add(v1.set(.006, 0, .022 * (w.chord / .035)))
     for (let j = 0; j < ST.length; j++) {
       const s = ST[j]; let ph = phi
       if (s.seg < 0) { O.copy(S).add(v1.set(-.012, 0, -.030)); Q.copy(LE).add(v1.set(-.012, 0, .004)) }
-      else if (s.seg === 0) { O.copy(E).lerp(W, s.s); Q.copy(LE).lerp(W, .12 + .88 * s.s); dir(1.2, phi, v1); Q.addScaledVector(v1, w.chord * .42) }
-      else { ph = phiH; O.copy(W).lerp(T, s.s); dir(aM + 1.35, phiH, v1); Q.copy(O).addScaledVector(v1, w.chord * lerp(.55, .22, s.s)) }
+      else if (s.seg === 0) { O.copy(E).lerp(W, s.s); Q.copy(LE).lerp(W, .12 + .88 * s.s); Q.addScaledVector(A1, w.chord * .42) }
+      else { ph = phiH; O.copy(W).lerp(T, s.s); Q.copy(O).addScaledVector(A2, w.chord * lerp(.55, .22, s.s)) }
       Z.copy(Q).sub(O); let l = Z.length(); const mn = w.chord * .3; if (l < mn) { dir(1.2, ph, Z); l = mn } Z.normalize()
       l = Math.max(l, mn); N0.set(-Math.sin(ph), Math.cos(ph), 0); X.crossVectors(N0, Z).normalize(); Y.crossVectors(Z, X).normalize()
       this.set(this.iC[0] + j, X, Y, Z, O, false, l); this.set(this.iC[1] + j, X, Y, Z, O, true, l)

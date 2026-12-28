@@ -8,18 +8,20 @@ function compactMesh(path: string) {
   const src = readFileSync(path), n = src.readUInt32LE(), body = 4 + ((n + 3) & ~3)
   const head: Head = JSON.parse(src.toString('utf8', 4, n + 4))
   const refs = Object.values(head).flatMap(h => [...Object.values(h.g), h.a].flatMap(g => Object.values(g)))
-  const seen = new Map<string, number>(), data = Buffer.alloc(src.length)
+  // 同型別、長度相近的陣列相鄰，方便 APK 壓縮。小陣列若與大陣列開頭完全相同，沿用對齊的位址。
+  const blocks: { start: number, end: number }[] = [], data = Buffer.alloc(src.length)
   let pos = 0
-  for (const r of refs.sort((a, b) => a[3] - b[3])) {
+  for (const r of refs.sort((a, b) => a[0] - b[0] || b[4] - a[4])) {
     const bytes = r[4] * [1, 1, 2, 2, 4, 4, 2][r[0]], start = body + r[3]
     if (start + bytes > src.length || !Number.isInteger(bytes)) throw Error(path)
-    const key = src.toString('base64', start, start + bytes)
-    if (!seen.has(key)) {
-      seen.set(key, pos)
-      src.copy(data, pos, start, start + bytes)
+    const chunk = src.subarray(start, start + bytes)
+    const match = blocks.find(b => b.end - b.start >= bytes && chunk.equals(data.subarray(b.start, b.start + bytes)))
+    r[3] = match?.start ?? pos
+    if (!match) {
+      blocks.push({ start: pos, end: pos + bytes })
+      chunk.copy(data, pos)
       pos += (bytes + 3) & ~3
     }
-    r[3] = seen.get(key)!
   }
   const json = Buffer.from(JSON.stringify(head)), header = Buffer.alloc(4 + ((json.length + 3) & ~3))
   header.writeUInt32LE(json.length); json.copy(header, 4)
@@ -34,11 +36,13 @@ export default defineConfig({
     // 正式包不帶著色器裡的說明文字。保留換行，避免影響 GLSL 巨集。
     name: 'compact-world-shaders', apply: 'build', enforce: 'pre',
     transform(code, id) {
-      if (!id.includes('/src/world/') || !id.endsWith('.ts')) return
+      if (!/\/src\/(world|birds)\/[^/]+\.ts$/.test(id)) return
       return code.replace(/`([^`]*)`/g, (literal, body: string) =>
-        /gl_Position|gl_FragColor|uniform |varying /.test(body)
+        /gl_Position|gl_FragColor|uniform |varying |#include </.test(body)
           ? '`' + body.replace(/\/\/[^\r\n]*|\/\*[^\r\n]*?\*\//g, ' ').replace(/^[ \t]+|[ \t]+$/gm, '')
-            .replace(/[ \t]*([,;{}=*])[ \t]*/g, '$1') + '`'
+            .replace(/[ \t]*([,;{}=*?:)])[ \t]*/g, '$1')
+            .replace(/ (\+|-|\/) (?=[\w.(])/g, '$1')
+            .replace(/\b(\d+)\.0\b/g, '$1.') + '`'
           : literal)
     },
   }],

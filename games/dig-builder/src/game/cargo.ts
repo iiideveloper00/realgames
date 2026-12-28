@@ -1,4 +1,5 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { waypoint } from '../ui/waypoint';
 import { view } from '../core/util';
 import type { Game } from './game';
 import { IC, type Ic } from '../ui/hud';
@@ -73,23 +74,24 @@ export class Cargo {
     return this.pick === this.hint[0] ? this.hint[1] : this.board.findIndex((_, i) => this.dest(i));
   }
   tap(i: number) {
-    if (this.help || !Number.isInteger(i) || i < 0 || i >= 5) return;
+    this.g.teach.input();
+    if(this.help) { this.help=this.wait=0; this.pick=-1; this.revision=-1; this.g.hud.aid(false); }
+    if (!Number.isInteger(i) || i < 0 || i >= 5) return;
     const g = this.g;
-    this.wait = 0;
     if (this.pick === i) { this.pick = -1; this.revision = -1; return; }
     if (this.pick < 0 ? !this.canPick(i) : !this.dest(i)) {
       g.snd.play('creak', .4); g.hud.toast('cross', '', true, 420);
-      if (++this.misses >= 6) { this.pick = -1; this.help = 2; this.revision = -1; }
+      if (++this.misses >= 4 && !g.save.precise) { this.pick = -1; this.revision = -1; }
       return;
     }
-    if (this.pick < 0) { this.revision = -1; this.pick = i; g.snd.play('clank'); return; }
+    if (this.pick < 0) { this.revision = -1; this.wait=0; this.pick = i; g.snd.play('clank'); return; }
     this.move(this.pick, i, false);
   }
   private move(i: number, j: number, helped: boolean) {
     const g = this.g, p = g.save.port;
     this.board = moved(this.board, i, j);
     this.pick = -1; this.wait = this.misses = this.help = 0; this.revision = -1;
-    g.harbor.set.arrange(this.board); g.snd.play('thud'); g.buzz(18);
+    g.harbor.set.arrange(this.board); g.snd.play('thud'); g.buzz(18); g.success();
     if (!helped) g.teach.did('sort');
     if (done(this.board)) {
       delete p.sort; p.sorted = true; g.cargoDone(); return;
@@ -132,14 +134,19 @@ export class Cargo {
   }
   update(dt: number) {
     const g = this.g, h = g.hud;
-    if (this.help > 0) {
+    if (this.help > 0 && !g.teach.touching) {
       this.help = Math.max(0, this.help - dt);
       if (!this.help) { h.aid(false); this.move(...this.hint, true); if (g.state !== 'free') return; }
       else if (this.help <= 1 && this.pick < 0) { this.pick = this.hint[0]; this.revision = -1; }
     }
     if (this.revision !== view.revision || !h.scr) this.layout();
-    this.wait += dt; h.tag(this.target); h.aid(this.help > 0);
-    if (!this.help && !g.teach.need('sort') && !this.misses && this.pick < 0 && this.wait < 5) h.hand(null);
-    else h.hand(this.target.x, this.target.y + 9, this.wait % 1.1 > .4, 1, -1, undefined, true);
+    this.wait = g.teach.blocked ? Math.min(3,this.wait+dt) : this.wait+dt;
+    if(!g.save.precise && !g.teach.blocked && this.wait>=g.teach.delay('sort') && !this.help) {g.teach.assisted();this.help=1;this.pick=this.hint[0];this.revision=-1;}
+    const point={x:this.target.x,y:this.target.y+9};
+    const mark=g.marker=waypoint(point,this.pick<0?'hook':'box',this.pick<0?0:Math.abs(this.pick-this.next)*3.4);
+    mark.x=point.x; mark.y=point.y; h.guide(mark,[{x:this.pick<0?view.w/2:point.x+(this.pick-this.next)*view.w/6,y:view.h*.72},point],this.wait>=3);
+    h.aid(this.help > 0);
+    if (!this.help && !g.teach.need('sort') && !this.misses && this.pick < 0 && this.wait < 3) h.hand(null);
+    else h.hand(point.x,point.y,g.clock % (this.misses>=2?2:1.1)>.4,1,-1,undefined,true);
   }
 }

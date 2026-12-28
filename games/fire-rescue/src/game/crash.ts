@@ -30,7 +30,7 @@ export class Crash {
     const q = m.crash!, w = m.weather; if (lastSeed === q.seed) this.intro = 0.02; lastSeed = q.seed; this.m = m; this.h = h; this.pl = pl; this.tier = tier; this.fl = fx.fl; this.pt = fx.pt; this.sim = new CrashSim(q.seed, { wind: w === 'wind', rain: w === 'rain' || w === 'storm', k, hard: q.hard }); this.gear = gearOf(h.save.up);
     if (this.firstRun) { this.gear.heat *= 3; this.sim.G *= 0.55; for (const p of this.sim.people) p.life = p.max *= 1.35 }
     this.leak = (m as { cond?: string }).cond === 'lowwater' ? 0.6 : 1; this.speed = 0.94 + this.gear.speed * 0.06; this.rain = w === 'rain' ? 0.75 : w === 'storm' ? 1 : 0; if (has(h.save, 3)) for (const p of this.sim.people) p.life = p.max = p.max * 1.15
-    const S = this.scene; S.fog = new THREE.Fog(this.rain ? 0x15161b : 0x120f10, 60, 205); S.add(nightSky()); const sd = 33 + (q.seed % 5) * 11; S.add(/* 整條街一種材質只畫一次 */ chunks([[-80, 'home', sd - 18], [-40, 'shop', sd - 9], [0, 'home', sd], [40, 'park', sd + 9], [80, 'shop', sd + 18]]));
+    const S = this.scene; S.fog = new THREE.Fog(this.rain ? 0x15161b : 0x120f10, 60, 205); S.add(nightSky()); const sd = 33 + (q.seed % 5) * 11; S.add(/* 整條街一種材質只畫一次 */ chunks([[-80, 'home', sd - 18], [-40, 'shop', sd - 9], [0, 'home', sd], [40, 'park', sd + 9], [80, 'shop', sd + 18]],false,true));
     this.truck.g.position.set(4.4, 0, 2.2); S.add(this.truck.g); const am = ambulance(); am.position.set(AMB.x + 3.1, 0, AMB.z); S.add(am, debris(this.sim.cars, q.seed))
     for (const c of this.sim.cars) { const v = wreckView(c, q.seed + c.i * 5); v.g.rotation.order = 'YXZ'; S.add(v.g); if (v.crib) { v.crib.position.set(c.x, 0, c.z); v.crib.rotation.y = c.ry; S.add(v.crib) } this.views.push(v); for (const d of c.doors) { const p = new Person(d.v!.who); if (d.v!.name === '爸爸') p.m.color.set(0xb9c2a8); if (d.v!.name === '貨車司機') p.m.color.set(0xd8b48c); if (d.v!.name === '弟弟') p.m.color.set(0xa8c4d8); const s = d.v!.who === 'kid' ? 1 : d.v!.bonus ? 0.95 : 0.93; p.m.color.multiplyScalar(0.72); p.g.scale.setScalar(s); p.g.position.set(d.sx, (c.kind === 'van' ? 0.62 : 0.36) + (d.v!.who === 'kid' || d.v!.bonus ? 0.18 : 0), d.sz * (c.kind === 'van' ? 0.9 : 0.8)); p.g.rotation.y = d.z > 0 ? 0.12 : Math.PI - 0.12; v.g.add(p.g); this.persons.set(d.v!.id, p) } }
     for (const [who, x, z, r] of [['medic', AMB.x + 0.3, AMB.z + 1.9, -1.9], ['ff', 11.4, 1.1, 1.9]] as const) { const p = new Person(who); p.g.position.set(x, 0, z); p.g.rotation.y = r; S.add(p.g); this.npc.push(p) }
@@ -83,8 +83,64 @@ export class Crash {
     const u = d.cuts.find((q) => q.k < 1); if (u) return { id: 'k' + c.i + d.slot + d.cuts.indexOf(u), icon: 'cutter', label: '剪開' + '・'.repeat(d.cuts.filter((q) => q.k < 1).length), hold: true, dur: 1.05, c, d, u, run: () => { const all = this.sim.snip(c, d, u); a.axe(true); a.crash(); this.shake = 0.5; this.kick = 1; buzz(35); const [x, z] = out(c, u.x, u.z * 1.02); for (let i = 0; i < 12; i++) this.pool.spark(x, u.y, z, 1.6); if (all) this.fall.set(d, 0) } }
     return { id: 'v' + v.id, icon: v.bonus ? 'paw' : v.kind === 'child' ? 'child' : v.kind === 'elder' ? 'support' : 'carry', label: v.bonus || v.kind === 'child' ? '抱起' : '救人', hold: true, dur: v.kind === 'adult' ? 0.9 : 0.55, c, d, run: () => { v.state = 'carried'; this.carry = v; this.persons.get(v.id)!.g.visible = false; a.ok(); const b = this.h.vm.bundle?.material as THREE.MeshStandardMaterial | undefined; b?.color.setScalar(v.kind === 'child' ? 0.75 : 0.55) } } }
   private opening(dt: number) { const i = this.h.input, k = 1 - this.intro / 3, e = k * k * (3 - 2 * k), s = this.sim; this.intro -= dt; if (this.intro > 0 && this.intro < 2.4 && (i.spray || i.hold || Math.hypot(i.mx, i.my) > 0.5)) this.intro = 0; this.h.vm.root.visible = this.intro <= 0; const c = this.cam; if (this.intro <= 0) { c.fov = 62; c.updateProjectionMatrix(); this.fade = 0.5; return } const cx = (s.cars[0].x + s.cars[1].x) / 2, cz = (s.cars[0].z + s.cars[1].z) / 2; c.fov = 50; c.updateProjectionMatrix(); const an = 2.45 - e * 0.55, r = 10.5 - e * 2.6; c.position.set(cx + Math.cos(an) * r, 4.2 - e * 1.9, cz + Math.sin(an) * r); c.lookAt(cx, 0.7, cz); this.fade = Math.max(0, this.fade - dt * 4); const u = this.pl.comp.uniforms; u.uFade.value = this.fade; u.uMask.value = 0; this.h.hud.pins([]); s.step(dt * 0.4); this.events(); this.pool.update(dt); this.h.audio.mix({ fire: 0.35, roar: 0.2, flow: 0, fog: false, steam: 0, breath: 0, rate: 0, mask: false, low: false, amb: 1 }); this.h.hud.update(dt) }
+  private jet=false
+  private own=false
+  private savedFire=false
+  private roadside(dt:number){
+    const {h,sim:s}=this,g=h.guide!,i=h.input
+    if(g.freeze>0){g.freeze-=dt;return}
+    if(g.auto)for(const v of s.people)v.life=Math.max(12,v.life)
+    this.cachedFire=undefined
+    const focus=this.focus(),f=!this.carry && !this.savedFire?this.blaze():null
+    if(!f && !this.carry)this.savedFire=true
+    const [x,z]=this.carry||!focus?[AMB.x-.6,AMB.z]:f?[f.x,f.z]:s.stand(focus.c,focus.d,.52)
+    const id=this.carry?'ambu':f?'fire':focus?.v.id??'ambu',d=Math.hypot(x-this.x,z-this.z)
+    const t={x,z,y:f?.oil?.1:.84,id,icon:f?f.oil?'foam':'straight':this.carry?'ambu':'cutter'}
+    const map=this.map()
+    g.tick(dt,id,d);g.route(dt,map,this,t)
+    if(i.touching && !this.own){this.jet=false;this.holdId='';this.hold=0}
+    const ready=!!f && d<7
+    const a=!f && !this.carry && d<1.25?this.act():null
+    const button=this.jet || this.holdId?'':ready?t.icon:a?.icon??''
+    const press=g.request(!!button,ready?'sp':'a_crash_'+a?.icon)
+    if(press){this.own=press==='manual';if(ready)this.jet=true;else this.holdId=a!.id}
+    const drive=g.steer(this,map,t,dt,!!a||ready,ready)
+    const [mx,my]=this.jet||this.holdId?[0,0]:drive
+    const cs=Math.cos(this.yaw),sn=Math.sin(this.yaw),step=dt*(this.carry?2.5:3.4)
+    ;[this.x,this.z]=s.slide(this.x+(mx*cs+my*sn)*step,this.z+(my*cs-mx*sn)*step)
+    if(!f && focus && !this.carry && d<1.6){
+      const angle=Math.atan2(this.x-focus.x,this.z-focus.z)-this.yaw
+      this.yaw+=Math.atan2(Math.sin(angle),Math.cos(angle))*Math.min(1,dt*10)
+    }
+    this.foam=!!f?.oil
+    if(this.jet && (!f || !ready)){this.jet=false;g.success('sp',this.own)}
+    s.step(dt*(g.slow?.25:.55));this.water(dt,this.jet)
+    if(f && this.jet && this.flow>.1){
+      const hit=s.splash(f.x,t.y,f.z,dt*9,this.foam)
+      if(hit>.005 && g.idle>.5)g.made()
+      if(f.oil && g.idle>2)this.savedFire=true
+    }
+    this.events();this.pool.update(dt)
+    if(a && this.holdId){
+      if(a.u)this.grind(dt,a)
+      this.toolT=a.u?.4:0
+      if((this.hold+=dt/a.dur)>=1){
+        a.run();this.hold=0
+        if(!a.u || a.d!.cuts.every(u=>u.k>=1)){g.success('a_crash_'+a.icon,this.own);this.holdId=''}
+        else g.made()
+      }
+    }else if(!a){this.hold=this.toolT=0;this.holdId=''}
+    for(const [door,k] of this.fall)if(k<1)this.fall.set(door,Math.min(1,k+dt*1.7))
+    if(id==='ambu' && this.carry && d<1.65){this.deliver();g.success()}
+    for(const p of this.persons.values())if(p.g.visible)p.update(dt)
+    this.cries(dt);this.view(dt,0,0)
+    if(!this.carry && !f && focus){t.x=focus.x;t.z=focus.z;t.icon=a?.icon??'cutter'}
+    g.world(this.cam,t,button,['straight','cutter','ambu'],this.carry?2:f?0:1)
+    if(this.jet||this.holdId||g.walking||this.done)h.coach?.none();else g.show()
+  }
   update(dt: number) {
-    const { h, sim: s } = this, inp = h.input, a = h.audio, H = h.hud; if (this.intro > 0) { this.opening(dt); return } if (!this.done) this.t += dt; else if ((this.over -= dt) <= 0 && this.res) { const r = this.res; this.res = null; h.end(r); return }
+    const { h, sim: s } = this, inp = h.input, a = h.audio, H = h.hud; if(h.guide && this.intro>0){this.intro=0;h.vm.root.visible=true} if (this.intro > 0) { this.opening(dt); return } if (!this.done) this.t += dt; else if ((this.over -= dt) <= 0 && this.res) { const r = this.res; this.res = null; h.end(r); return }
+    if(h.guide){if(!this.done)this.roadside(dt);return}
     const [lx, ly] = inp.look2(); this.yaw -= lx * 0.0036; this.pitch = Math.max(-1.25, Math.min(1.1, this.pitch - ly * 0.0032)); if (lx || ly || inp.spray || inp.hold || this.auto.g || (this.flat < 2 && this.pitch < 0.45 && this.pitch > -0.85)) this.flat = 0; else if ((this.flat += dt) > 2) { this.pitch += (-0.06 - this.pitch) * Math.min(1, dt * 1.8); if (Math.abs(this.pitch + 0.06) < 0.05) this.flat = 0 } if (inp.take('fog') && !this.carry) { this.foam = !this.foam; a.click(0.15, 1400); h.coach?.did(this.foam ? 'fm' : 'fw') }
     // 走路：沿著車身滑，不會卡住
     this.cachedFire = undefined
@@ -126,7 +182,7 @@ export class Crash {
     // 人在車內，近距離再照直線推容易越過車門。點標記會走到該門外的落腳點。
     const door = this.firstRun && !F && !this.auto.g && q && (q.icon === 'person' || q.icon === 'child' || q.icon === 'paw') && Math.hypot(q.wx - this.x, q.wz - this.z) < 4.5
     c.wet(this.hitT > 0, fire, dt); /* 油火先換泡沫，換好了才教噴；不然會照著手拿水去噴油 */ c.teach(dt, [c.basics(i, go, Math.atan2(Math.sin(to), Math.cos(to))), foam && tap('fm', '.fogb', 'Q'), /* 引擎的火用水才滅得掉：還拿著泡沫就先換回來 */ back && tap('fw', '.fogb', 'Q'), fire && hold('sp', '.spray', 'R'), fire && c.knows('sp') && !c.knows('sa') && c.aim(Math.atan2(Math.sin(e), Math.cos(e)), Math.atan2((F!.oil ? 0.1 : 0.75) - this.eye, d) - this.pitch, i), /* 旁邊還在燒：先帶去滅火，再剪門 */ A && !(F && d < 6) && hold('a_crash_' + A.icon, '.a1', 'E'), q && !A && !near && (door || (!q.off && !c.knows('pt') && c.idle > 2.5)) && { id: 'pt', kind: 'tap', at: [q.x, q.y] }, go, c.tour && !this.carry && hold('sp', '.spray', 'R'), c.tour && !this.carry && !this.foam && tap('fm', '.fogb', 'Q')]) }
-  finish(ok: boolean, why = '') { if (this.done) return; this.done = true; this.over = ok ? 2 : 1.2; const P = this.sim.people, safe = P.filter((v) => v.state === 'safe'), all = P.every((v) => v.state === 'safe'); if (ok && !safe.some((v) => !v.bonus)) { ok = false; why = 'crash' } this.h.hud.acts([]); this.h.coach?.none(); this.res = { ok, why, time: this.t, saved: safe.map((v) => v.name), who: safe.map((v) => v.who), people: this.people, pets: safe.filter((v) => v.bonus).length, all, water: this.sim.used, stars: ok ? 1 + (all ? 1 : 0) + (this.t <= this.m.par && !this.pulls ? 1 : 0) : 0, m: this.m, air: 1, heat: this.maxHeat, bd: 0, left: 0 }; if (ok) { this.h.settle?.(this.res); this.h.audio.win() } else this.h.audio.fail() }
+  finish(ok: boolean, why = '') { if (this.done) return; this.done = true; this.over = ok ? 2 : 1.2; const P = this.sim.people, safe = P.filter((v) => v.state === 'safe'), all = P.every((v) => v.state === 'safe'); if (ok && !safe.some((v) => !v.bonus)) { ok = false; why = 'crash' } this.h.hud.acts([]); this.h.coach?.none(); this.res = { ok, why, time: this.t, saved: safe.map((v) => v.name), who: safe.map((v) => v.who), people: this.people, pets: safe.filter((v) => v.bonus).length, all, water: this.sim.used, stars: ok ? 1 + (all ? 1 : 0) + (this.t <= this.m.par && !this.pulls ? 1 : 0) : 0, m: this.m, air: 1, heat: this.maxHeat, bd: 0, left: 0 }; if(ok && this.h.guide?.assisted)this.res.stars=1; if (ok) { this.h.settle?.(this.res); this.h.audio.win() } else this.h.audio.fail() }
   private view(dt: number, lx: number, ly: number) {
     const c = this.cam, t = this.t, sh = this.shake * this.shake * 0.03; this.shake = Math.max(0, this.shake - dt * 1.6); this.kick *= Math.exp(-dt * 6); c.position.set(this.x, this.eye - 0.012 + Math.abs(this.bob) * 0.035, this.z); c.rotation.set(this.pitch + this.kick * 0.014 + Math.sin(t * 41) * sh, this.yaw + Math.sin(t * 37) * sh, this.bob * 0.006 * (this.step ? 1 : -1), 'YXZ'); this.h.vm.update(dt, { pose: this.carry ? 'carry' : this.toolT > 0 ? 'cut' : 'hose', flow: this.flow, fog: this.foam, vx: 0, bob: this.bob, look: [lx, ly], size: this.carry && (this.carry.kind === 'child' || this.carry.bonus) ? 0.4 : 1, breath: 0, low: 0 }); this.dmg = Math.max(0, this.dmg - dt); this.fade = Math.max(0, this.fade - dt * 4)
     const u = this.pl.comp.uniforms; u.uTic.value = 0; u.uMask.value = 1; u.uBreath.value = 0; u.uWetV.value = this.rain * 0.35; u.uHeatV.value = Math.max(this.dmg, Math.max(0, this.heat - 0.35) * 1.5); u.uFlash.value = 0; u.uDark.value = Math.max(0, this.heat - 0.75) * 2; u.uHaze.value = this.near * 0.4; u.uSat.value = 1; u.uFade.value = Math.max(this.fade, this.done && !this.res?.ok ? 1 - this.over : 0); this.h.audio.mix({ fire: this.near, roar: this.near * 0.4, flow: this.flow, fog: this.foam, steam: 0, breath: 0, rate: 0, mask: false, low: false, amb: 1 }); this.h.hud.update(dt) }

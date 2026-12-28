@@ -58,9 +58,9 @@ export class Herd {
   under(p: THREE.Vector3, m = 0) { for (let k = 0; k < pads.length; k++) if (hyp(p.x - pads[k].c.x, p.z - pads[k].c.z) < pads[k].r + m) return k; return -1 }
   near(p: THREE.Vector3, r: number, ok: (a: Aphid) => boolean) { let b: Aphid | null = null; for (const a of this.list) { if (a.gone || a.ant || a.hero || a.hop < 1 || !ok(a)) continue; const d = a.p.distanceTo(p); if (d < r) { r = d; b = a } } return b }
   /** 主角旁邊有沒有鼓鼓的、可以撫摸的 */
-  ripe(r = 10) { const p = this.g.player; return p.carry || p.grip || this.carrying || this.goal >= 0 ? null : this.near(p.b.c, r, (a) => a.milk >= 1 && a.pad >= 0 && a.fear <= 0 && ((this.g.run.kind !== 'free' && this.g.daily?.day.goal !== 'honey') || !this.stale(a))) }
+  ripe(r = 14) { const p = this.g.player; return p.carry || p.grip || this.carrying || this.goal >= 0 ? null : this.near(p.b.c, r, (a) => a.milk >= 1 && a.pad >= 0 && a.fear <= 0 && ((this.g.run.kind !== 'free' && this.g.daily?.day.goal !== 'honey') || !this.stale(a))) }
   /** 旁邊有沒有該搬走的：葉子黃了，或掉在地上的 */
-  move(r = 11) { const p = this.g.player; return p.carry || p.grip || this.carrying ? null : this.near(p.b.c, r, (a) => this.stale(a)) }
+  move(r = 15) { const p = this.g.player; return p.carry || p.grip || this.carrying ? null : this.near(p.b.c, r, (a) => this.stale(a)) }
   /** 該搬走的 */ private stale(a: Aphid) { return a.pad < 0 || (this.goal >= 0 ? a.pad !== this.goal : this.wilt[a.pad] > 0.62) }
   /** 可以放在這一片嗎 */ fits(k: number) { return this.goal >= 0 ? k === this.goal : this.wilt[k] < 0.6 }
   dropPad() {
@@ -92,6 +92,7 @@ export class Herd {
   }
   private end(k: number) {
     const g = this.g, a = this.cur!; this.cur = null; this.coolT = 0.12; a.pop = 1
+    if(k<=0){this.held=false;g.coach.stopMilk()}
     if (k < 0) { this.slowRelease = true; g.coach.miss(); this.combo = 0; a.milk = 0.35; a.fear = 1.2; g.audio.play('splash', 0.7); g.fx.burst(a.p, 9, 0.6, true); g.hud.toast(I_DROP(), '×', 'warn', 1.1) } else if (k === 0) { a.milk = Math.max(a.milk, 0.9) } else {
       const good = k === 1
       if (!good && !g.coach.passed('milk')) { g.coach.miss(); this.combo = 0; a.milk = 1; return }
@@ -102,7 +103,7 @@ export class Herd {
   }
   private give(a: Aphid, n: number) { this.honey += n; const g = this.g; _a.copy(a.p).addScaledVector(a.f, -2.4).addScaledVector(a.n, 1.4); const it = g.food.add('dew', _a.x, _a.z, 'honey', _a.y); it.def = { ...FOOD.dew, value: n > 1 ? 7 : 4 }; it.o.scale.setScalar(n > 1 ? 1 : 0.72); if (!g.colony.relay(it)) { /* 沒人跟著：自己滴落，等一下有人來撿 */ it.tag = '' } g.onHoney(n) }
   /** 瓢蟲吃掉一隻 */
-  eat(a: Aphid) { a.gone = 0.01; if (a.ant) a.ant = null; if (this.cur === a) this.cur = null }
+  eat(a: Aphid) { a.gone = 0.01; if (a.ant) a.ant = null; if (this.cur === a) { this.cancelStroke(); this.g.coach.stopMilk() } }
   scare(p: THREE.Vector3, r: number) { for (const a of this.list) if (!a.gone && a.p.distanceTo(p) < r) a.fear = 1 }
   /** 哪一片最適合搬過去 */
   fresh() { const here = this.carrying ? this.dropPad() : -1; if (here >= 0) return here; if (this.goal >= 0) return this.goal; let b = 0; const c = this.g.player.b.c; let bd = 1e9; for (let k = 0; k < pads.length; k++) { const d = (this.fits(k) ? 0 : 1e4) + this.wilt[k] * 900 + hyp(pads[k].c.x - c.x, pads[k].c.z - c.z) * 0.4 + (this.on(k) ? 60 : 0); if (d < bd) { bd = d; b = k } } return b }

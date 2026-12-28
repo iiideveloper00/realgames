@@ -33,6 +33,7 @@ export const pruneShaders = () => ({
     if (/[\\/]src[\\/](world|geo)[\\/]\w+\.ts$/.test(id) && code.includes('CUSTOM_')) {
       return { code: code.replace(/CUSTOM_\w+:\s*`[^`$\\]*`/g, s => s.replace(/^[ \t]*(?:\/\/.*)?/gm, '')), map: null };
     }
-    if (!/@babylonjs[\\/]core[\\/]Shaders[\\/].*\.js$/.test(id.split('?')[0])) return null; const a = code.indexOf('const shader = `'), b = code.indexOf('`;', a + 16); if (a < 0 || b < 0) return null; const t = code.slice(a + 16, b); if (t.includes('${') || t.includes('\\')) return null; return { code: code.slice(0, a + 16) + prune(t) + code.slice(b), map: null };
+    // WebGL 與 WGSL 內嵌了同一批未啟用分支，兩者都在建置時裁掉。
+    if (!/@babylonjs[\\/]core[\\/]Shaders(?:WGSL)?[\\/].*\.js$/.test(id.split('?')[0])) return null; const a = code.indexOf('const shader = `'), b = code.indexOf('`;', a + 16); if (a < 0 || b < 0) return null; const t = code.slice(a + 16, b); if (t.includes('${') || t.includes('\\')) return null; return { code: code.slice(0, a + 16) + prune(t) + code.slice(b), map: null };
   },
 });

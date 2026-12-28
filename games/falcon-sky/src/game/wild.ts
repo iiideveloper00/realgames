@@ -72,7 +72,18 @@ export class Runner {
 export class Murmur {
   /** 卡很久的人：不用那麼快、也不用那麼正中央 */ soft = 0; on = false; readonly n = 1900; c = new V3(); v = new V3(); base = new V3(); t = 0; cool = 0; splits = 0; dense = 0
   p = new Float32Array(this.n * 3); d = new Float32Array(this.n * 3); private s = new Float32Array(this.n * 4); private o = new Float32Array(this.n * 3); private ov = new Float32Array(this.n * 3); private q = new V3(); private B = new Float32Array(28 * 7)   // 28 組共用的中心與形狀，省掉大半三角函數
-  constructor() { const r = rng(77); for (let i = 0; i < this.n; i++) { const u = r() * 2 - 1, w = r() * 6.283, R = Math.pow(r(), .62), h = Math.sqrt(1 - u * u); this.s.set([h * Math.cos(w) * R, u * R, h * Math.sin(w) * R, r()], i * 4) } }
+  private readonly offsets = new Float64Array(this.n * 4)
+  private readonly angles = new Float64Array(28 * 4)
+  private readonly groups = new Uint8Array(this.n)
+  constructor() { const r = rng(77); for (let i = 0; i < this.n; i++) { const u = r() * 2 - 1, w = r() * 6.283, R = Math.pow(r(), .62), h = Math.sqrt(1 - u * u); this.s.set([h * Math.cos(w) * R, u * R, h * Math.sin(w) * R, r()], i * 4) }
+    // 每隻鳥在群內的相位不變。旋轉、起伏只更新 28 個群心，再用和角公式合成。
+    for (let i = 0; i < this.n; i++) {
+      const m = i * 4, x = this.s[m]
+      this.groups[i] = Math.min(27, this.s[m + 3] * 28 | 0)
+      this.offsets[m] = Math.cos(x * .9); this.offsets[m + 1] = Math.sin(x * .9)
+      this.offsets[m + 2] = Math.cos(x * 3); this.offsets[m + 3] = Math.sin(x * 3)
+    }
+  }
   /** 平常自己飛；herd：被你趕著走的水鳥；beam：困在光柱裡、會跟著你走的候鳥；away：自己往南飛 */ mode: 'free' | 'herd' | 'beam' | 'away' = 'free'; amp = 1; /** 希望牠們去的地方（幫忙時會自己偏過去） */ goal: THREE.Vector3 | null = null; private bv = new V3()
   /** 每格只仔細算一半的鳥，另一半照上一次的速度直直往前；差不到一公分，省一半三角函數 */ private half = -1; private pd = 0; private w = new Float32Array(this.n * 3)
   spawn(x: number, z: number) { this.half = -1; this.w.fill(0); this.mode = 'free'; this.amp = 1; this.goal = null; this.base.set(x, surfaceAt(x, z) + 100, z); this.on = true; this.t = 0; this.cool = 2; this.splits = 0; this.o.fill(0); this.ov.fill(0); this.at(0, this.c); this.step(.001, null) }
@@ -92,12 +103,19 @@ export class Murmur {
     if (this.mode === 'herd' && f) this.push(dt, f)
     this.t += dt; this.cool = Math.max(0, this.cool - dt); const T = this.t; this.at(T - .75, this.v).sub(this.at(T - .85, this.c)).multiplyScalar(10)
     let near = 0; const k = f ? smooth(9, 32, f.speed) : 0, fx = f ? f.pos.x : 1e6, fy = f ? f.pos.y : 1e6, fz = f ? f.pos.z : 1e6, vx = f ? f.vel.x : 0, vy = f ? f.vel.y : 0, vz = f ? f.vel.z : 0, all = this.half < 0, side = this.half = all ? 0 : 1 - this.half, W = this.w, pd = all ? 0 : this.pd, dT = dt + pd, ix = 1 / Math.max(dT, .001), e1 = Math.exp(-1.3 * dT); this.pd = dt
-    const B = this.B; for (let b = 0; b < 28; b++) { const tt = T - (b + .5) / 28 * 1.7, C = this.at(tt, this.q), o = b * 7; B[o] = C.x; B[o + 1] = C.y; B[o + 2] = C.z; B[o + 3] = 25 + 11 * Math.sin(tt * .43); B[o + 4] = 9 + 6 * Math.sin(tt * .57 + 1); B[o + 5] = 17 + 8 * Math.sin(tt * .39 + 2); B[o + 6] = tt }
+    const angles = this.angles, offsets = this.offsets
+    const B = this.B; for (let b = 0; b < 28; b++) { const tt = T - (b + .5) / 28 * 1.7, C = this.at(tt, this.q), o = b * 7; B[o] = C.x; B[o + 1] = C.y; B[o + 2] = C.z; B[o + 3] = 25 + 11 * Math.sin(tt * .43); B[o + 4] = 9 + 6 * Math.sin(tt * .57 + 1); B[o + 5] = 17 + 8 * Math.sin(tt * .39 + 2); B[o + 6] = tt
+      const a = b * 4, phase = B[o + 6]
+      angles[a] = Math.cos(phase * .33); angles[a + 1] = Math.sin(phase * .33)
+      angles[a + 2] = Math.cos(phase * 1.7); angles[a + 3] = Math.sin(phase * 1.7)
+    }
     for (let i = 0; i < this.n; i++) {
       const j = i * 3; if (!all && (i & 1) !== side) { this.p[j] += W[j] * dt; this.p[j + 1] += W[j + 1] * dt; this.p[j + 2] += W[j + 2] * dt; continue }
-      const m = i * 4, o = Math.min(27, this.s[m + 3] * 28 | 0) * 7, tt = B[o + 6]
-      // 群體的形狀一直在變：拉長、壓扁、捲起
-      const sx = B[o + 3], sy = B[o + 4], sz = B[o + 5], w = tt * .33 + this.s[m] * .9, cw = Math.cos(w), sw = Math.sin(w), X = this.s[m] * sx, Y = this.s[m + 1] * sy + Math.sin(this.s[m] * 3 + tt * 1.7) * 6, Z = this.s[m + 2] * sz
+      const m = i * 4, group = this.groups[i], o = group * 7, a = group * 4
+      const cw = angles[a] * offsets[m] - angles[a + 1] * offsets[m + 1]
+      const sw = angles[a + 1] * offsets[m] + angles[a] * offsets[m + 1]
+      const X = this.s[m] * B[o + 3], Z = this.s[m + 2] * B[o + 5]
+      const Y = this.s[m + 1] * B[o + 4] + (angles[a + 2] * offsets[m + 3] + angles[a + 3] * offsets[m + 2]) * 6
       const px = B[o] + X * cw - Z * sw + this.o[j], py = B[o + 1] + Y + this.o[j + 1], pz = B[o + 2] + X * sw + Z * cw + this.o[j + 2], dx = px - fx, dy = py - fy, dz = pz - fz, dd = dx * dx + dy * dy + dz * dz
       if (dd < 1156) { const l = Math.sqrt(dd) + .1, g = (1 - l / 34) * (60 + 150 * k) * dT; this.ov[j] += (dx / l + vx * .012) * g; this.ov[j + 1] += (dy / l * .8 + vy * .006) * g; this.ov[j + 2] += (dz / l + vz * .012) * g }
       const ax = dx - this.o[j], ay = dy - this.o[j + 1], az = dz - this.o[j + 2]; if (ax * ax + ay * ay + az * az < 324) near++   // 用還沒讓開的位置算，衝進中央就一定算數

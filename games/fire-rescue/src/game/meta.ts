@@ -3,10 +3,10 @@ import type { Save } from './save.ts'
 export const RANKS = [
   { n: '見習隊員', xp: 0, perk: '' }, { n: '隊員', xp: 45, perk: '頭燈更亮' }, { n: '資深隊員', xp: 120, perk: '換瓶更快' }, { n: '小隊長', xp: 230, perk: '傷患撐更久' },
   { n: '分隊長', xp: 380, perk: '空氣更多' }, { n: '中隊長', xp: 580, perk: '雲梯更快' }, { n: '特搜隊長', xp: 850, perk: '點數更多' },
-  { n: '大隊長', xp: 1250, perk: '水箱更大' }, { n: '總指揮', xp: 1800, perk: '隊友更快' },
+  { n: '大隊長', xp: 1250, perk: '水箱更大' }, { n: '總指揮', xp: 1800, perk: '隊友更快' }, { n: '雲梯教官', xp: 2000, perk: '解鎖星港藍' },
 ]
 /** 消防車塗裝：升階級解鎖。c 車漆（線性化前的 sRGB） */
-export const LIVERY = [{ n: '經典紅', r: 0, c: 0x8e0b0a }, { n: '山林橘', r: 1, c: 0xa8430a }, { n: '機場黃綠', r: 2, c: 0x9aa40c }, { n: '雪山白', r: 3, c: 0xb9bcbc }, { n: '特搜深藍', r: 4, c: 0x0d2a5e }, { n: '夜勤黑', r: 6, c: 0x101214 }, { n: '夕陽金', r: 7, c: 0xb07a16 }, { n: '青嵐綠', r: 8, c: 0x155040 }]
+export const LIVERY = [{ n: '經典紅', r: 0, c: 0x8e0b0a }, { n: '山林橘', r: 1, c: 0xa8430a }, { n: '機場黃綠', r: 2, c: 0x9aa40c }, { n: '雪山白', r: 3, c: 0xb9bcbc }, { n: '特搜深藍', r: 4, c: 0x0d2a5e }, { n: '夜勤黑', r: 6, c: 0x101214 }, { n: '夕陽金', r: 7, c: 0xb07a16 }, { n: '青嵐綠', r: 8, c: 0x155040 }, { n: '星港藍', r: 9, c: 0x1677a4 }]
 export const livery = (s: Save) => { const l = LIVERY[s.truck]; return l && rankOf(s.xp) >= l.r ? s.truck : 0 }
 export const rankOf = (xp: number) => { let r = 0; RANKS.forEach((q, i) => { if (xp >= q.xp) r = i }); return r }
 export const has = (s: Save, r: number) => rankOf(s.xp) >= r
@@ -48,6 +48,10 @@ const OWN: Record<string, number> = { kitchen: 0, apartment: 1, warehouse: 2, dr
 export function draw(s: Save, id: string): { i: number; fresh: boolean } { const o = OWN[id]; if (o !== undefined && !s.cards.includes(o)) return { i: o, fresh: true }; for (let k = 0; k < CARDS.length; k++) { const i = (k * 7 + 3) % CARDS.length; if (!s.cards.includes(i)) return { i, fresh: true } } return { i: (s.runs * 5) % CARDS.length, fresh: false } }
 export interface Facts { t: number; water: number; heat: number; air: number; bd: number; left: number; all: boolean; /** 斷鉤幾次、第幾秒引到水 */ snaps?: number; wet?: number }
 export const CHAL: Record<string, { k: string; i: string; n: string; ok: (r: Facts) => boolean }[]> = {
+  cabin:[{ k:'t', i:'clock', n:'1:24', ok:r=>r.t<=84 && r.all }],
+  village:[{ k:'h', i:'home', n:'零突破', ok:r=>r.all && !r.heat }],
+  family: [{ k:'t', i:'clock', n:'1:35', ok:r=>r.t<=95 }],
+  roof: [{ k:'t', i:'clock', n:'2:45', ok:r=>r.t<=165 }, { k:'w', i:'straight', n:'160 公升', ok:r=>r.water<=160 }],
   kitchen: [{ k: 'w', i: 'straight', n: '80 公升', ok: (r) => r.water <= 80 }, { k: 't', i: 'clock', n: '2:00', ok: (r) => r.t <= 120 }, { k: 'h', i: 'heat', n: '沒熱到', ok: (r) => r.heat < 0.3 }],
   apartment: [{ k: 'a', i: 'paw', n: '全救到', ok: (r) => r.all }, { k: 't', i: 'clock', n: '3:30', ok: (r) => r.t <= 210 }, { k: 'h', i: 'heat', n: '沒熱到', ok: (r) => r.heat < 0.5 }],
   tower: [{ k: 'a', i: 'paw', n: '全救到', ok: (r) => r.all }, { k: 't', i: 'clock', n: '2:00', ok: (r) => r.t <= 120 }, { k: 'h', i: 'heat', n: '沒熱到', ok: (r) => r.heat < 0.4 }],
@@ -58,7 +62,8 @@ export const CHAL: Record<string, { k: string; i: string; n: string; ok: (r: Fac
   warehouse: [{ k: 'b', i: 'door', n: '沒爆燃', ok: (r) => r.bd === 0 }, { k: 'l', i: 'out', n: '剩 25 秒', ok: (r) => r.left >= 25 }, { k: 't', i: 'clock', n: '4:30', ok: (r) => r.t <= 270 }],
 }
 /** 每日加分目標：由日期決定一條 */
-export function bonusOf(d: { date: string; par: number; evac?: unknown; fire?: boolean; tower?: unknown; crash?: unknown }): { i: string; n: string; ok: (r: Facts) => boolean } {
+export function bonusOf(d: { ridge?:string; date: string; par: number; evac?: unknown; fire?: boolean; tower?: unknown; crash?: unknown }): { i: string; n: string; ok: (r: Facts) => boolean } {
+  if(d.ridge)return {i:'home',n:'零突破',ok:r=>r.all&&!r.heat}
   const T = Math.round((d.par * (d.tower || d.crash ? 0.85 : 0.62)) / 10) * 10, h = [...d.date].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7); if (d.tower || d.crash) { const Q = [{ i: 'clock', n: `${(T / 60) | 0}:${String(T % 60).padStart(2, '0')}`, ok: (r: Facts) => r.t <= T }, { i: 'paw', n: '全救到', ok: (r: Facts) => r.all }, { i: 'heat', n: '沒熱到', ok: (r: Facts) => r.heat < 0.4 }]; return Q[h % 3] } const L: { i: string; n: string; ok: (r: Facts) => boolean }[] = [{ i: 'clock', n: `${(T / 60) | 0}:${String(T % 60).padStart(2, '0')}`, ok: (r) => r.t <= T }, { i: 'heat', n: '沒熱到', ok: (r) => r.heat < 0.5 }, { i: 'paw', n: '全救到', ok: (r) => r.all }, { i: 'straight', n: '60 公升', ok: (r) => r.water <= 60 }, d.evac ? { i: 'out', n: '剩 15 秒', ok: (r) => r.left >= 15 } : { i: 'air', n: '剩六成', ok: (r) => r.air >= 0.6 }]
   return L[h % L.length] }
 export const xpFor = (r: { people: number; pets: number; stars: number }) => r.people * 10 + r.pets * 5 + r.stars * 4

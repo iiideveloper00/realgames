@@ -7,68 +7,91 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
-import { bitmap } from '../core/math'
+import { bitmap, smooth } from '../core/math'
 import { NW, Waves } from './waves'
 import { makeDetail, DETAIL_F, DETAIL_L, DETAIL_T } from './detail'
 import { TONE } from './glsl'
 import type { Env } from './env'
 export const NOBJ = 8
 const NEAR = 78, FAR = 5200, POW = 6
+// 註解放在 shader 字串外，正式包只帶 GLSL。
+// uRiv 為水位、流動位移 xz、流動強度。uSurge 為浪頭 z、高、寬、開。
+// 斷橋的橫向波形同 Waves.lift。浪唇向前推 2 m，vG.y 修正縱向切線。
+// s 往下游遞減，讓泡沫從背面越過浪脊往下掉，不讓泡沫的細碎起伏改變水面高度。
 ShaderStore.ShadersStore['oceanVertexShader'] = `
 precision highp float;
-attribute vec3 position; uniform mat4 viewProjection; uniform vec4 uA[${NW}]; uniform vec4 uB[${NW}]; uniform float uT; uniform vec2 uC;
-uniform sampler2D uIsle; uniform vec4 uIsleR; uniform vec4 uRiv; uniform vec4 uSurge; // uRiv：水位, 流動位移 x,z, 流動強度　uSurge：浪頭 z, 高, 寬, 開
+attribute vec3 position; uniform mat4 viewProjection; uniform vec4 uA[${NW}]; uniform vec4 uB[${NW}]; uniform float uT; uniform vec2 uC,uChannel;
+uniform sampler2D uIsle; uniform vec4 uIsleR; uniform vec4 uRiv; uniform vec4 uSurge;
 varying vec3 vP; varying vec2 vB; varying float vDepth; varying vec3 vG; varying vec3 vH; varying float vS;
 void main(){ vec2 b=uC+position.xz; float cell=position.y; vec3 p=vec3(b.x,0.,b.y);
  vec2 iu=(b-uIsleR.xy)/uIsleR.z*.5+.5; float dep=30.; if(abs(iu.x-.5)<.5&&abs(iu.y-.5)<.5)dep=-(texture2D(uIsle,iu).r*uIsleR.w-uIsleR.w*.5);
  float sh=smoothstep(-1.,9.,dep)*.85+.15; if(dep>=29.)sh=1.;vG=vec3(0.);vH=vec3(0.);
  for(int i=0;i<${NW};i++){vec4 a=uA[i];vec4 w=uB[i];float f=smoothstep(2.2,5.,w.w/cell)*sh;float th=a.z*dot(a.xy,b)-w.x*uT+w.y;float sn=sin(th)*a.w,cs=cos(th)*a.w;p.xz-=a.xy*sn*w.z*f;p.y+=cs*f;
-  // 網格夠密的長浪：斜率直接在頂點算好，像素就不用再算一次
   float g=smoothstep(6.,10.,w.w/cell)*a.z;cs*=g;sn*=g;vG+=w.z*cs*vec3(a.x*a.x,a.y*a.y,a.x*a.y);vH.xy+=a.xy*sn;}
  vS=0.;p.y+=uRiv.x;dep+=uRiv.x*step(dep,29.);
- if(uSurge.w>0.){float s=(uSurge.x+sin(b.x*.11)*3.+sin(b.x*.047+1.)*5.-b.y)/uSurge.z,a=s<0.?exp(-s*s*9.):mix(.52,1.,exp(-s*.55));p.y+=uSurge.y*uSurge.w*a;vS=uSurge.w*(s<0.?exp(-s*s*5.):exp(-s*.42));vH.y+=(s<0.?-18.*s*exp(-s*s*9.):-.26*exp(-s*.55))*uSurge.y*uSurge.w/uSurge.z;}
+ vec4 S=uSurge;
+ if(S.w>0.&&(uChannel.y<.5||abs(b.x-uChannel.x)<54.)){
+   float x=b.x-uChannel.x,q=x*.1,s=((uChannel.y>.5?S.x+1.5*sin(q):S.x+sin(b.x*.11)*3.+sin(b.x*.047+1.)*5.)-b.y)/S.z;
+   float a=s<0.?exp(-s*s*9.):mix(.52,1.,exp(-s*.55)),h=S.y*S.w,d=(s<0.?-18.*s*a:-.26*exp(-s*.55))*h/S.z;
+   if(uChannel.y>.5){
+     float k=clamp((abs(x)-36.)/18.,0.,1.),g=1.-k*k*(3.-2.*k),j=1.+.06*sin(q);
+     d*=g*j;
+     vH.x+=h*a*(sign(x)*k*(1.-k)*j/3.-g*.006*cos(q))-d*.15*cos(q);
+     h*=g*j;
+     vS=g*exp(-28.*s*s);
+     p.z+=2.*vS;vG.y-=112.*s*vS/S.z;
+     vS*=.96+.14*sin(21.*s+uT*8.+x*.7);
+   }else vS=S.w*(s<0.?exp(-s*s*5.):exp(-s*.42));
+   p.y+=h*a;vH.y+=d;
+ }
  vP=p;vH.z=cell;vB=b;vDepth=dep;gl_Position=viewProjection*vec4(p,1.);}`
+// uSea 為細浪強度、白沫門檻、風痕和雨。取樣指定層級，讓分支能跳過不需要的貼圖。
+// 大浪逐像素解析法線，遠處按像素足跡淡出，再以低頻雜訊打斷峰線。近處與物理一致。
+// 疊上 FFT 細浪、雨點漣漪和旋翼下洗。下洗中心壓平，外圈往外跑，白沫也來自
+// 碎浪、風痕、船身與礁石。機影下減光，平均菲涅耳抑制掠射時的鏡面反射。
+// 海上浪尖透光偏綠。探照燈用圓錐，船燈、信號彈和目標的光在浪上拖出反光。
 ShaderStore.ShadersStore['oceanFragmentShader'] = `
 precision highp float; precision highp sampler2DArray;
 varying vec3 vP; varying vec2 vB; varying float vDepth; varying vec3 vG; varying vec3 vH; varying float vS; uniform vec4 uRiv;
-uniform vec4 uA[${NW}]; uniform vec4 uB[${NW}]; uniform float uT; uniform vec3 uCam; uniform vec2 uWind;
+uniform vec4 uA[${NW}]; uniform vec4 uB[${NW}]; uniform float uT; uniform vec3 uCam; uniform vec2 uWind,uChannel;
 uniform sampler2DArray uDet; uniform sampler2D uFoam; uniform samplerCube uEnv;
-uniform vec3 uSunDir,uSunCol,uAmb,uScat; uniform vec4 uSea; // 細浪強度, 白沫門檻, 風痕, 雨
-uniform vec4 uSpotP,uSpotD; uniform vec3 uSpotC; uniform vec4 uWash; uniform vec4 uWash2; uniform vec4 uFlash; uniform float uFog;
+uniform vec3 uSunDir,uSunCol,uAmb,uScat; uniform vec4 uSea;
+uniform vec4 uSpotP,uSpotD; uniform vec3 uSpotC; uniform vec4 uWash; uniform vec4 uFlash; uniform float uFog;
 uniform vec4 uOA[${NOBJ}]; uniform vec4 uOB[${NOBJ}]; uniform vec4 uHeli; uniform float uNO,uDN; uniform vec4 uLP[3]; uniform vec3 uLC[3]; uniform float uNL;
 ${TONE}
 vec4 det(vec2 u,float t,float l){float f=fract(t)*${DETAIL_F}.;float a=floor(f);return mix(textureLod(uDet,vec3(u,a),l),textureLod(uDet,vec3(u,mod(a+1.,${DETAIL_F}.)),l),f-a);}
 float h2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 void main(){
  vec3 V=uCam-vP;float D=length(V);V/=D;
- // 大浪：逐像素解析法線，遠處按像素足跡淡出避免閃爍
- // 遠處把浪峰線打斷：低頻雜訊擾動相位（只影響法線，近處與物理一致）
- // 貼圖取樣都指定層級，用不到的那一段才真的能跳過（同一張圖不同層級，畫面不變）
  float foot=D*.0022/max(V.y,.06),fl2=log2(foot),brk=0.; if(D>110.)brk=(textureLod(uFoam,vB/410.,clamp(fl2+1.5,3.,9.)).r+textureLod(uFoam,vB.yx/173.+.4,clamp(fl2+2.7,3.,9.)).r-.62)*9.*smoothstep(110.,520.,D);
  float xx=1.-vG.x,zz=1.-vG.y,xz=-vG.z,yx=-vH.x,yz=-vH.y;
  for(int i=0;i<${NW};i++){vec4 a=uA[i];vec4 w=uB[i];float f=(1.-smoothstep(.18,.6,foot/w.w))*(1.-smoothstep(6.,10.,w.w/vH.z));if(f<=0.)continue;float th=a.z*dot(a.xy,vB)-w.x*uT+w.y+brk*(1.+float(i)*.35);float c=cos(th)*a.w*a.z*f,s=sin(th)*a.w*a.z*f;xx-=w.z*c*a.x*a.x;zz-=w.z*c*a.y*a.y;xz-=w.z*c*a.x*a.y;yx-=a.x*s;yz-=a.y*s;}
  float J=xx*zz-xz*xz; vec3 N=normalize(vec3(xz*yz-yx*zz,xx*zz-xz*xz,yx*xz-xx*yz));
- // 細浪（FFT 動畫）
  vec2 W=uWind,Wp=vec2(W.y,-W.x); vec2 fb=vB-uRiv.yz; vec2 du=vec2(dot(fb,Wp),dot(fb,W));
  float f1=1.-smoothstep(.10,1.5,foot),f2=1.-smoothstep(.03,.34,foot);
  vec4 d1=vec4(.5),d2=d1; float dl=log2(D*.0022/sqrt(max(V.y,.06)));
  if(f1>0.)d1=det(du/${DETAIL_L}.,uT/${DETAIL_T},max(dl+uDN,0.)); if(f2>0.)d2=det((du*mat2(.94,.342,-.342,.94))/6.7+vec2(.31,uT*.013),uT/${DETAIL_T}*1.9+.4,max(dl+uDN+1.84,0.));
  vec2 s1=(d1.xy*2.-1.),s2=(d2.xy*2.-1.)*mat2(.94,-.342,.342,.94);
  vec2 sl=(s1*.62*f1+s2*.42*f2)*uSea.x;
- // 雨點漣漪
  if(uSea.w>.01&&D<70.){vec2 r=vB*2.3;float rf=(1.-D/70.)*uSea.w;for(int k=0;k<2;k++){vec2 c=floor(r),f=fract(r)-.5;float h=h2(c+float(k)*17.);float t=fract(uT*1.7+h);vec2 o=(vec2(h2(c+3.1),h2(c+7.7))-.5)*.5;vec2 q=f-o;float l=length(q);float w=sin(l*38.-t*17.)*smoothstep(.08,.0,abs(l-t*.42))*(1.-t);sl+=q/(l+.01)*w*.55*rf;r=r*1.37+5.2;}}
- // 旋翼下洗：中心壓平、外圈一圈圈往外跑的波紋與放射狀白沫
  float washF=0.; vec2 wd=vP.xz-uWash.xy; float wr=length(wd);
- if(uWash.z>.01&&wr<uWash.w*3.4){float R=uWash.w,x=wr/R;vec2 wn=wd/(wr+.01);float an=atan(wd.y,wd.x);
-   float nz=textureLod(uFoam,vec2(an*1.9099,wr*.085-uT*.62),max(dl+5.4,0.)).r, nz2=textureLod(uFoam,vec2(an*2.8648+.3,wr*.15-uT*1.1),max(dl+6.2,0.)).r;
-   float env=smoothstep(.18,.62,x)*(1.-smoothstep(1.15,3.1,x))*uWash.z; float wob=nz*2.2;
-   sl*=1.-.75*uWash.z*(1.-smoothstep(.25,.8,x));
-   float w=sin(wr*2.45-uT*15.+wob)*.6+sin(wr*4.7-uT*24.+wob*1.7)*.38; sl+=wn*w*env*.62;
-   float ring=smoothstep(.45,.95,x)*(1.-smoothstep(1.0,2.2,x));
-   float rp=.5+.5*sin(wr*2.45-uT*15.+wob);washF=uWash.z*ring*(.05+.20*rp*rp+smoothstep(.42,1.05,nz*.7+nz2*.55)*.42);}
+ if(uWash.z>.01&&wr<uWash.w*3.4){
+   vec2 wn=wd/(wr+.01);
+   float x=wr/uWash.w,an=atan(wd.y,wd.x);
+   // 風向拉扯水霧，兩層不同尺度的碎浪沿半徑向外散去。
+   float eddy=textureLod(uFoam,(wd-W*uT*.9)/19.,max(dl+3.,0.)).r-.35;
+   float nz=textureLod(uFoam,vec2(an*1.27324+eddy*.18,wr*.078-uT*.43+eddy*.32),max(dl+4.,0.)).r;
+   float spray=textureLod(uFoam,vec2(an*2.70563-uT*.041,wr*.135-uT*.94+nz*.31),max(dl+5.,0.)).r;
+   float reach=x-.22*dot(wn,W)-eddy*.48;
+   float force=uWash.z*smoothstep(.32,.84,x+eddy*.27)*(1.-smoothstep(.8,2.86,reach));
+   float calm=uWash.z*(1.-smoothstep(.23,.92,x+eddy*.22));
+   sl*=1.-.93*calm;
+   N=mix(N,vec3(0.,1.,0.),calm*.73);
+   sl+=force*(wn*(nz-.34)+vec2(-wn.y,wn.x)*(spray-.34))*.83;
+   washF=force*(.06+.32*smoothstep(.25,.82,nz)+.54*smoothstep(.48,.99,spray*.76+nz*.51+eddy*.24));
+ }
  N=normalize(N+vec3(-sl.x*W.y-sl.y*W.x,0.,sl.x*W.x-sl.y*W.y)*vec3(1.,1.,1.));
  float nv0=dot(N,V),nvs=.5*(nv0+sqrt(nv0*nv0+.016)); N=normalize(N+V*(nvs-nv0));
- // 白沫：碎浪尖＋細浪翻捲＋順風長條＋船身與礁石
  vec2 fu=fb+vec2(uT*.25)*W; float t1=texture2D(uFoam,fu/13.).r,t2=texture2D(uFoam,fu.yx/5.1+.37).r,t3=texture2D(uFoam,fu/47.+.11).r;
  float lace=mix(t1*.62+t2*.45,t3,smoothstep(60.,400.,D)*.6);
  float cr=smoothstep(uSea.y+.26,uSea.y-.16,J-(d1.z-.5)*.42*f1);
@@ -79,29 +102,38 @@ void main(){
  for(int i=0;i<${NOBJ};i++){vec4 o=uOB[i];if(float(i)>=uNO)break;if(o.y<=0.)continue;vec2 a=uOA[i].xy,b=uOA[i].zw,p=vP.xz-a,ba=b-a;float h=clamp(dot(p,ba)/max(dot(ba,ba),.001),0.,1.);float d=length(p-ba*h)-o.x;
    float n=(t1*.6+t3*.7-.45);float k=1.-smoothstep(-.4,o.z,d+n*o.z*.7);foam=max(foam,k*o.y*smoothstep(.30,1.05,lace*.9+t3*.25+k*.42));ao*=mix(1.,smoothstep(-1.5,4.5,d)*.65+.35,o.w);}
  float shal=0.; if(vDepth<14.){shal=1.-smoothstep(0.,12.,vDepth);float sw=sin(vDepth*1.7+uT*.9+t3*5.)*.5+.5;float dk=uRiv.w>0.?.24:1.;float k=(1.-smoothstep(.2*dk,3.4*dk,vDepth+t1*1.5*dk))*(.55+.45*sw);foam=max(foam,k*smoothstep(.15,.6,lace+k*.35));}
- if(uRiv.w>0.){float q=t3*.75+t1*.5;foam=max(foam,uRiv.w*smoothstep(.62,1.02,q)*.62);foam=max(foam,smoothstep(.12,.9,vS*(.55+q)));}
+ if(uChannel.y>.5){
+    foam=max(foam*.22,smoothstep(.52,.98,vS+.55*(lace-.4))); streak*=.3;
+ }else if(uRiv.w>0.){float q=t3*.75+t1*.5;foam=max(foam,uRiv.w*smoothstep(.62,1.02,q)*.62);foam=max(foam,smoothstep(.12,.9,vS*(.42+q)));
+    // 岸邊白沫分成碎浪、回水與泥沙帶，避免水深貼圖邊界出現等寬的白線。
+    foam*=mix(1.,.32+.68*smoothstep(.21,.82,lace+.24*t3),shal);
+    ao*=1.-.33*shal*(1.-.65*foam);}
  foam=clamp(max(foam,max(streak,washF)),0.,1.)*(1.-.35*smoothstep(500.,2500.,D));
- // 陽光下的機影
  float shd=1.; if(uHeli.w>0.){vec2 q=vP.xz-uHeli.xy;shd=1.-uHeli.w*(1.-smoothstep(uHeli.z*.35,uHeli.z,length(q)))*.55;}
  float ndv=max(dot(N,V),0.001); float rough=clamp(.07+.16*smoothstep(80.,1800.,D)+.05*uSea.w+foam*.4,0.,1.);
- // 粗糙海面的平均菲涅耳（像素內還有看不到的小浪，掠射時不會變成鏡子）
  float sg=.07+.05*uSea.x+.10*uSea.x*(1.-.5*f1-.5*f2); float F=.02+.98*pow(1.-ndv,5.*exp(-2.69*sg))/(1.+22.7*pow(sg,1.5));
  vec3 R=reflect(-V,N); R.y=abs(R.y)+.02*smoothstep(100.,1500.,D); R=normalize(R);
  vec3 fl=uFlash.w*vec3(.72,.82,1.);
  vec3 env=textureLod(uEnv,R,rough*5.2).rgb*ao; float fd=max(dot(R,normalize(uFlash.xyz)),0.); env+=fl*(.16+1.5*pow(fd,5.));
  vec3 amb=uAmb+fl*.55; float ndl=max(dot(N,uSunDir),0.);
- // 水體散射：浪尖透光偏綠
- vec3 sc=mix(uScat,uScat*mix(vec3(1.5,3.2,2.5),vec3(1.32,1.24,1.16),smoothstep(.62,.95,uRiv.w))+vec3(0.,.012,.012)*dot(amb,vec3(.33)),shal*.8);
- float bk=pow(max(dot(-V,normalize(uSunDir+N*.35)),0.),3.); float sss=smoothstep(-.1,1.,hgt)*(.35+2.2*bk)+.25*max(s1.y,0.);
- vec3 body=sc*(amb*1.1+uSunCol*(.10+.16*ndl)*shd)+sc*vec3(.9,1.7,1.45)*sss*(uSunCol*.34*shd+amb*.55);
- vec3 H=normalize(uSunDir+V);float a2=pow(rough*.8+.055,4.);float nh=max(dot(N,H),0.);float dn=nh*nh*(a2-1.)+1.;float spec=a2/(3.1416*dn*dn)*.25*(.02+.98*pow(1.-max(dot(H,V),0.),5.))/max(max(dot(uSunDir,V),.35),.1);
+ vec3 sc,body;
+ if(uChannel.y>.5){
+   sc=uScat.g*vec3(1.06,.82,.62)*(.62+.45*t3+.24*t1);
+   rough+=.19;F*=.38;
+   body=sc*(amb*1.32+uSunCol*(.16+.35*ndl)*shd)*(.83+.32*N.y+.25*vS);
+ }else{
+   sc=mix(uScat,uScat*mix(vec3(1.5,3.2,2.5),vec3(1.32,1.24,1.16),smoothstep(.62,.95,uRiv.w))+vec3(0.,.012,.012)*dot(amb,vec3(.33)),shal*.8);
+   float bk=pow(max(dot(-V,normalize(uSunDir+N*.35)),0.),3.); float sss=smoothstep(-.1,1.,hgt)*(.35+2.2*bk)+.25*max(s1.y,0.);
+   body=sc*(amb*1.1+uSunCol*(.10+.16*ndl)*shd)+sc*vec3(.9,1.7,1.45)*sss*(uSunCol*.34*shd+amb*.55);
+    if(uRiv.w>0.)body*=mix(vec3(1.),vec3(.68,.56,.41)+vec3(.83,1.,1.21)*t3,.63*uRiv.w);
+  }
+  vec3 H=normalize(uSunDir+V);float a2=pow(rough*.8+.055,4.);float nh=max(dot(N,H),0.);float dn=nh*nh*(a2-1.)+1.;float spec=a2/(3.1416*dn*dn)*.25*(.02+.98*pow(1.-max(dot(H,V),0.),5.))/max(max(dot(uSunDir,V),.35),.1);
  vec3 col=mix(body,env,F)+uSunCol*min(spec*ndl,18.)*shd;
  vec3 fc=vec3(.86,.89,.90)*(amb*1.25+uSunCol*(.10+.30*ndl)*shd)*(.72+.4*t2);
- // 探照燈（圓錐、真的照在浪上）
+ if(uChannel.y>.5&&vS>.01)fc*=vec3(.84,.73,.59);
  if(uSpotP.w>.5){vec3 L=uSpotP.xyz-vP;float ld=length(L);L/=ld;float c=dot(-L,uSpotD.xyz);float k=smoothstep(uSpotD.w,mix(uSpotD.w,1.,.8),c);k=k*k*(.45+.9*smoothstep(mix(uSpotD.w,1.,.6),1.,c));
    if(k>.0){vec3 sl2=uSpotC*k*mix(.26,1.,clamp((ld-14.)/60.,0.,1.))/(ld*ld*.6+60.)*exp(-ld*uFog*.55);float nl=max(dot(N,L),0.);vec3 h=normalize(L+V);float a=pow(rough+.12,4.);float n2=max(dot(N,h),0.);float e=n2*n2*(a-1.)+1.;float sp=a/(3.1416*e*e)*.25*(.02+.98*pow(1.-max(dot(h,V),0.),5.));
      col+=sl2*((sc*.9+vec3(.012,.017,.017))*(nl*1.1+.12)+min(sp,30.)*nl);fc+=vec3(.8)*sl2*(nl*.6+.4)*.32;}}
- // 船燈、信號彈、目標的光：在浪上拖出一道道反光
  for(int i=0;i<3;i++){if(float(i)>=uNL)break;vec3 L=uLP[i].xyz-vP;float ld=length(L);L/=ld;vec3 h=normalize(L+V);float nl=max(dot(N,L),0.),n2=max(dot(N,h),0.),a=pow(rough+.17,4.),e=n2*n2*(a-1.)+1.,sp=a/(3.1416*e*e)*.25*(.02+.98*pow(1.-max(dot(h,V),0.),5.));vec3 I=uLC[i]/(ld*ld+uLP[i].w);col+=I*((sc*.9+vec3(.012,.017,.017))*(nl+.10)+min(sp,30.)*nl);fc+=I*(nl*.6+.3)*.30;}
  col=mix(col,fc,foam*.93);
  float fg=clamp(1.-exp(-pow(D*uFog,2.)),0.,1.); if(fg>.003){vec3 fogc=textureLod(uEnv,normalize(vec3(-V.x,.035,-V.z)),2.5).rgb+fl*.20;col=mix(col,fogc,fg);}
@@ -132,7 +164,7 @@ export class Ocean {
     const m = (this.mesh = new Mesh('ocean', scene)), vd = new VertexData(); vd.positions = pos; vd.indices = idx; vd.applyToMesh(m)
     m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.doNotSyncBoundingInfo = true
     const mat = (this.mat = new ShaderMaterial('ocean', scene, 'ocean', {
-      attributes: ['position'], uniforms: ['viewProjection', 'uA', 'uB', 'uT', 'uC', 'uCam', 'uWind', 'uSunDir', 'uSunCol', 'uAmb', 'uScat', 'uSea', 'uSpotP', 'uSpotD', 'uSpotC', 'uWash', 'uWash2', 'uFlash', 'uFog', 'uOA', 'uOB', 'uTone', 'uIsleR', 'uHeli', 'uNO', 'uDN', 'uLP', 'uLC', 'uNL', 'uRiv', 'uSurge'], samplers: ['uDet', 'uFoam', 'uEnv', 'uIsle'],
+      attributes: ['position'], uniforms: ['viewProjection', 'uA', 'uB', 'uT', 'uC', 'uCam', 'uWind', 'uSunDir', 'uSunCol', 'uAmb', 'uScat', 'uSea', 'uSpotP', 'uSpotD', 'uSpotC', 'uWash', 'uFlash', 'uFog', 'uOA', 'uOB', 'uTone', 'uIsleR', 'uHeli', 'uNO', 'uDN', 'uLP', 'uLC', 'uNL', 'uRiv', 'uSurge', 'uChannel'], samplers: ['uDet', 'uFoam', 'uEnv', 'uIsle'],
     }))
     mat.backFaceCulling = false; m.material = mat
     mat.setTexture('uDet', makeDetail(scene, det) as unknown as Texture); mat.setFloat('uDN', Math.log2(Math.sqrt(det.length / 4 / DETAIL_F) / DETAIL_L))
@@ -148,23 +180,35 @@ export class Ocean {
   useMap(i: number) { const m = this.maps[Math.min(i, this.maps.length - 1)]; if (!m || i === this.mapI) return; this.mapI = i; this.mat.setTexture('uIsle', m.t); this.mat.setVector4('uIsleR', m.r)
   }
   /** 讓船身、礁石旁起白沫並擋光 */
-  setObj(i: number, ax: number, az: number, bx: number, bz: number, r: number, strength: number, width: number, ao: number) { const a = this.oa, b = this.ob, k = i * 4; a[k] = ax; a[k + 1] = az; a[k + 2] = bx; a[k + 3] = bz; b[k] = r; b[k + 1] = strength; b[k + 2] = width; b[k + 3] = ao }
+  setObj(i: number, ax: number, az: number, bx: number, bz: number, r: number, strength: number, width: number, ao: number) { const a = this.oa, b = this.ob, k = i * 4; a[k] = ax; a[k + 1] = az; a[k + 2] = bx; a[k + 3] = bz; b[k] = r; b[k + 1] = strength; b[k + 2] = width; b[k + 3] = ao
+    if (strength > 0) this.end = Math.max(this.end, i + 1)
+    else while (this.end && this.ob[this.end * 4 - 3] <= 0) this.end--
+  }
+  private end = 0
   /** 夜裡照在浪上的燈（最多三盞） */ lp = new Array<number>(12).fill(0); lc = new Array<number>(9).fill(0); nl = 0
   lampAt(x: number, y: number, z: number, soft: number, r: number, g: number, b: number) { const i = this.nl; if (i > 2) return; this.nl++; const p = this.lp, c = this.lc, k = i * 4, q = i * 3; p[k] = x; p[k + 1] = y; p[k + 2] = z; p[k + 3] = soft; c[q] = r; c[q + 1] = g; c[q + 2] = b }
   /** 河：x 水位、yz 順流位移、w 流動強度 */ riv = new Vector4(); /** 潰堤浪頭 */ surge = new Vector4(0, 0, 1, 0)
-  clearObjs() { this.oa.fill(0); this.ob.fill(0) }
+  clearObjs() { this.end = 0; this.oa.fill(0); this.ob.fill(0) }
+  private channel = new Vector2()
   private bound?: Env
   update(cam: Vector3, env: Env) {
-    const m = this.mat, w = this.waves, cell = NEAR * 2 / this.n
-    this.c.set(Math.round(cam.x / cell / 2) * cell * 2, Math.round(cam.z / cell / 2) * cell * 2)
+    const m = this.mat, w = this.waves, cell = NEAR * 4 / this.n
+    this.channel.set(w.channel ?? 0, +(w.channel !== null))
+    // 斷橋過場低機位（20–26 m）提早移動密網格，讓同一排頂點跟著浪脊走。
+    let x = cam.x, z = cam.z, k = 0
+    if (w.channel !== null && w.sk) {
+      k = smooth(120, 50, Math.abs(z - w.sz) - (cam.y < 30 ? 80 : 0))
+      x += (w.channel - x) * k; z += (w.sz - z) * k
+    }
+    if (k === 1 && cam.y < 30) this.c.set(x, z)
+    else this.c.set(Math.round(x / cell) * cell, Math.round(z / cell) * cell)
     this.wd.set(w.windX, w.windZ); this.riv.set(w.level, w.fx, w.fz, w.flow); this.surge.set(w.sz, w.sh, w.sw, w.sk)
     m.setVector3('uCam', cam); m.setFloat('uT', w.time); m.setFloat('uFog', env.fog); m.setTexture('uEnv', env.cube ?? env.blank)
-    let no = 0; for (let i = 0; i < NOBJ; i++) if (this.ob[i * 4 + 1] > 0) no = i + 1
-    m.setFloat('uNO', no); m.setFloat('uNL', this.nl)
+    m.setFloat('uNO', this.end); m.setFloat('uNL', this.nl)
     // 與山谷材質相同，向量及陣列在原物件上更新。
     if (this.bound === env) return
     this.bound = env
-    m.setVector2('uC', this.c); m.setArray4('uA', w.A); m.setArray4('uB', w.B); m.setVector2('uWind', this.wd)
+    m.setVector2('uChannel', this.channel); m.setVector2('uC', this.c); m.setArray4('uA', w.A); m.setArray4('uB', w.B); m.setVector2('uWind', this.wd)
     m.setVector3('uSunDir', env.sunDir); m.setVector3('uSunCol', env.sunCol); m.setVector3('uAmb', env.amb); m.setVector3('uScat', env.scatter); m.setVector4('uSea', env.sea)
     m.setVector4('uFlash', env.flash); m.setVector4('uTone', env.tone); m.setVector4('uRiv', this.riv); m.setVector4('uSurge', this.surge)
     m.setVector4('uWash', this.wash); m.setVector4('uSpotP', this.spotP); m.setVector4('uSpotD', this.spotD); m.setVector3('uSpotC', this.spotC); m.setArray4('uOA', this.oa); m.setArray4('uOB', this.ob); m.setVector4('uHeli', this.heliShadow); m.setArray4('uLP', this.lp); m.setArray3('uLC', this.lc)

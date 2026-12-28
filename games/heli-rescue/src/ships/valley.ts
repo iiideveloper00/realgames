@@ -66,8 +66,10 @@ export class Valley extends Fixed {
     boxes.push([M.camp[0], M.camp[1] - 0.6, M.camp[2], 60, 1, 60]); padDisc(this, M.camp[0], M.camp[1] + 0.06, M.camp[2], 10.4, padMark('救', '#3d4a3c', '#f1ede0'), 40)
     for (const [q, n, m, c] of [[g, 'vil', mats.surf('hull', { bump: 0.5, key: 'village' }), true], [t, 'tin', mats.surf('cont', { bump: 1 }), true], [w, 'vilw', win(0.02), false], [rl, 'vilr', this.rail, false]] as const) { const o = this.add(q, m, false); o.name = n; void c; yield } (this.meshes.at(-1)!).receiveShadows = false; yield
     // 漂流木：一次畫完，位置每格算
-    { const d = new Geo(); d.color = [0.24, 0.17, 0.10]; d.at([0, 0.05, 0], [90, 0, 0], (q) => q.cyl(0.32, 0.2, 7, 7)); d.at([0.5, 0.15, 1.2], [60, 40, 0], (q) => q.cyl(0.1, 0.05, 2, 5)); this.logs = d.build('logs', s, mats.plain('logs', 0.9, 0), this.root); this.lm = new Float32Array(26 * 16); for (let i = 0; i < 26; i++) { this.lz.push(-400 + i * 44); this.lm[i * 16 + 5] = 0.6 + (i * 5 % 7) * 0.12; this.lm[i * 16 + 15] = 1 } this.logs.thinInstanceSetBuffer('matrix', this.lm, 16, false); this.logs.alwaysSelectAsActiveMesh = true; this.meshes.push(this.logs) }
+    { const d = new Geo(); d.color = [0.24, 0.17, 0.10]; d.at([0, 0.05, 0], [90, 0, 0], (q) => q.cyl(0.32, 0.2, 7, 7)); d.at([0.5, 0.15, 1.2], [60, 40, 0], (q) => q.cyl(0.1, 0.05, 2, 5)); this.logs = d.build('logs', s, mats.plain('logs', 0.9, 0), this.root); this.lm = new Float32Array(26 * 16); for (let i = 0; i < 26; i++) { this.lz.push(-400 + i * 44); this.lm[i * 16 + 15] = 1 } this.logs.thinInstanceSetBuffer('matrix', this.lm, 16, false); this.logs.alwaysSelectAsActiveMesh = true; this.meshes.push(this.logs) }
     this.collide(boxes); this.growCamp(); this.ready_ = true; this.span(true)
+    // 湖面會降低，斷裂的橋段掛在各自的節點下。漂流木只更新實例矩陣。
+    for (const m of this.meshes) if (m.parent === this.root && m !== this.lake) m.freezeWorldMatrix()
   }
   /** 山區中繼站：蓋了什麼就長什麼 */
   growCamp() {
@@ -98,16 +100,26 @@ export class Valley extends Fixed {
       this.lake.position.y = -this.broke * 13
     }
     for (const q of this.spans) if (q.gone && q.gone <= 9) { q.gone += dt; q.v.y -= 9.8 * dt * (q.n.position.y < 0 ? 0.1 : 1); if (q.n.position.y < 0) q.v.scaleInPlace(1 - 1.6 * dt); q.n.position.addInPlaceFromFloats(q.v.x * dt, q.v.y * dt, q.v.z * dt); Quaternion.RotationYawPitchRollToRef(0, q.gone * 0.22, q.w * Math.min(q.gone, 2.4), q.n.rotationQuaternion!); if (q.gone > 9) q.n.setEnabled(false) }
-    // 保持每格漂移。縮放、零項與齊次座標只建一次，水頭尚未到的木頭直接取水位。
+    // 保持每格漂移。水頭尚未到的木頭直接取水位。
     const L = this.lm, drift = dt * w.flow
     for (let i = 0, o = 0; i < 26; i++, o += 16) {
       this.lz[i] += drift * (3.2 + (i * 7 % 5) * 0.35)
       if (this.lz[i] > 700) this.lz[i] = -410 + (i * 13 % 40)
-      const z = this.lz[i], x = this.land.river(z) + Math.sin(i * 2.4 + z * 0.013) * (z > 80 && z < 430 ? 30 : 11)
-      const a = i * 1.9 + Math.sin(t * 0.3 + i) * 0.6, k = L[o + 5], c = Math.cos(a) * k, s = Math.sin(a) * k
+      let z = this.lz[i], x: number
+      // 徵用同一批漂流木貼著浪頭翻動，不增加 instance 或改寫原本的漂流位置。
+      const crest = w.channel !== null && w.sk && i < 13
+      const r = crest ? t*2.4+i : 0, u = crest ? Math.cos(r) : 1, v = crest ? Math.sin(r) : 0
+      if (crest) {
+        x = w.channel! - VALLEY.x + (i-6)*5.3 + 1.2*Math.sin(t*1.8+i)
+        z = w.front(x+VALLEY.x) - VALLEY.z - 4 - i*7%16 + 1.5*v
+      } else x = this.land.river(z) + Math.sin(i * 2.4 + z * 0.013) * (z > 80 && z < 430 ? 30 : 11)
+      const a = i * 1.9 + Math.sin(t * 0.3 + i) * 0.6, k = .6 + (i*5%7)*.12, c = Math.cos(a) * k, s = Math.sin(a) * k
       const wz = z + VALLEY.z, y = w.sk <= 0 || wz > w.sz + 8 + 2 * w.sw ? w.level : w.lift(x + VALLEY.x, wz)
-      L[o] = L[o + 10] = c; L[o + 2] = -s; L[o + 8] = s
-      L[o + 12] = x; L[o + 13] = y + 0.16 * Math.sin(t * 1.9 + i * 2.1) - 0.12; L[o + 14] = z
+      // 繞木頭長軸翻滾，回到一般水面時還原。
+      L[o] = c*u; L[o+1] = k*v; L[o+2] = -s*u
+      L[o+4] = -c*v; L[o+5] = k*u; L[o+6] = s*v
+      L[o+8] = s; L[o+10] = c
+      L[o + 12] = x; L[o + 13] = y + 0.16 * Math.sin(t * 1.9 + i * 2.1) + (crest ? .18 : -.12); L[o + 14] = z
     }
     this.logs.thinInstanceBufferUpdated('matrix')
   }
@@ -118,8 +130,8 @@ export function makeHut(scene: Scene) {
   s.add(g, mats.surf('hull', { bump: 0.5 }), true); s.add(t, mats.surf('cont', { bump: 1 }), true); s.add(w, win(0)); s.response = 0.8; s.collide([[0, 0.6, 0, 6.4, 3.0, 9]]); return s
 }
 /** 橋上的遊覽車（不會動） */
-export function makeBus(scene: Scene) {
-  const s = new Fixed(scene, '遊覽車', 11), g = new Geo(), w = new Geo(); g.uvs = 0.2; g.color = [0.86, 0.86, 0.83]; g.at([0, 1.95, 0], null, (q) => q.box(2.5, 2.9, 11.4, 0.18)); g.color = [0.80, 0.27, 0.03]; g.at([0, 1.05, 0], null, (q) => q.box(2.54, 0.7, 11.44, 0.12)); g.color = [0.04, 0.24, 0.34]; g.at([0, 1.6, 0], null, (q) => q.box(2.53, 0.16, 11.42, 0.03)); g.color = [0.03, 0.03, 0.03]; for (const z of [-3.6, 3.9]) for (const q of [-1, 1]) g.at([q * 1.1, 0.5, z], [0, 0, 90], (e) => e.cyl(0.5, 0.5, 0.34, 16))
-  for (let i = 0; i < 6; i++) for (const q of [-1, 1]) w.at([q * 1.26, 2.45, -4.6 + i * 1.78], null, (e) => e.box(0.04, 1.0, 1.55, 0.02)); w.at([0, 2.3, 5.72], null, (e) => e.box(2.2, 1.5, 0.05, 0.02)); w.at([0, 2.5, -5.72], null, (e) => e.box(2.0, 0.9, 0.05, 0.02)); s.add(g, mats.surf('hull', { bump: 0.2, rough: 0.6 }), true); s.add(w, win(0.12)); s.collide([[0, 1.8, 0, 2.5, 3.2, 11.4]]); return s
+export function makeBus(scene: Scene, school = false) {
+  const s = new Fixed(scene, school ? '校車' : '遊覽車', 11), g = new Geo(), w = new Geo(); g.uvs = 0.2; g.color = school ? [1, 0.58, 0.025] : [0.86, 0.86, 0.83]; g.at([0, 1.95, 0], null, (q) => q.box(2.5, 2.9, 11.4, 0.18)); g.color = [0.80, 0.27, 0.03]; g.at([0, 1.05, 0], null, (q) => q.box(2.54, 0.7, 11.44, 0.12)); g.color = [0.04, 0.24, 0.34]; g.at([0, 1.6, 0], null, (q) => q.box(2.53, 0.16, 11.42, 0.03)); g.color = [0.03, 0.03, 0.03]; for (const z of [-3.6, 3.9]) for (const q of [-1, 1]) g.at([q * 1.1, 0.5, z], [0, 0, 90], (e) => e.cyl(0.5, 0.5, 0.34, 16))
+  for (let i = 0; i < 6; i++) for (const q of [-1, 1]) w.at([q * 1.26, 2.45, -4.6 + i * 1.78], null, (e) => e.box(0.04, 1.0, 1.55, 0.02)); w.at([0, 2.3, 5.72], null, (e) => e.box(2.2, 1.5, 0.05, 0.02)); w.at([0, 2.5, -5.72], null, (e) => e.box(2.0, 0.9, 0.05, 0.02)); s.add(g, mats.surf('hull', { bump: 0.2, rough: 0.6 }), true); s.add(w, win(0.12)); if (!school) s.collide([[0, 1.8, 0, 2.5, 3.2, 11.4]]); return s
 }
 void clamp; void Matrix

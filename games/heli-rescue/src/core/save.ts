@@ -5,13 +5,26 @@ export type FacKey = 'radar' | 'fuel' | 'med' | 'shop' | 'dorm' | 'hangar' | 'ma
 /** 救援名冊的一筆 */
 export interface LogRow { n: string; r: string; w: string; d: string }
 /** 某一天的出勤成績：s 分數、g 完成幾個條件、n 救了幾人、t 秒數 */
-export interface DayRec { s: number; g: number; n: number; t: number; /** 那天飛的是山谷那一份（舊紀錄沒有這一欄，一定是海上） */ valley?: boolean }
+export interface DayRec { s: number; g: number; n: number; t: number; /** 那天飛的是山谷那一份（舊紀錄沒有這一欄，一定是海上） */ valley?: boolean; power?: boolean; anchorage?: boolean }
 /** 每日出勤飛到一半：哪一天、做完幾件、當時的狀態。關掉 App 也能接著飛 */
-export interface Resume { key: string; n: number; s: any; /** 飛的是山谷還是海上那一份（舊存檔沒有這一欄，一定是海上） */ valley?: boolean }
+export interface Resume { key: string; n: number; s: any; /** 飛的是山谷還是海上那一份（舊存檔沒有這一欄，一定是海上） */ valley?: boolean; power?: boolean; anchorage?: boolean }
+export interface CargoSave {
+  n: number; back: boolean; x: number; z: number; angle: number; omega: number
+  pitch?: number; rate?: number; vx?: number; vz?: number
+  t: number; miss: number; perfect: number; aid: boolean; corrected?: boolean; guide?: boolean; approach?: boolean; stalled?: number
+}
+export interface WashSave {
+  n:number; phase:number; cleared:number; t:number; x:number; y:number; z:number; rx:number; rz:number
+  errors:number; used:boolean; assist:boolean; stall:number; lowered:boolean; steer:number; departure:number
+}
 export interface Save {
+  wash?: Partial<Record<'m16'|'m17',WashSave>>
+  washLast?: 'm16'|'m17'
+  cargo?: Partial<Record<'m14' | 'm15', CargoSave>>
+  cargoLast?: 'm14' | 'm15'
   /** 燈號定位：已確認人數與累計航時，與每日續飛分開。 */
   signals?: { n: number; t: number; hp?: number; fuel?: number; assisted?: boolean; lastAuto?: boolean }
-  v: number; money: number; up: Record<UpKey, number>; done: Record<string, { stars: number; best: number }>; assist: Assist; quality: 'auto' | 0 | 1 | 2; sfx: number; music: number; voice: number; vib: boolean; sens: number; tut: boolean; /** 自動畫質上次少畫了幾段（0–2） */ auto: number; /** 上次的解析度係數（0.7–1） */ res: number; /** 省電：30 格、低解析度 */ eco: boolean
+  v: number; money: number; up: Record<UpKey, number>; done: Record<string, { stars: number; best: number }>; assist: Assist; swapped?: boolean; precise?: boolean; quality: 'auto' | 0 | 1 | 2; sfx: number; music: number; voice: number; vib: boolean; sens: number; tut: boolean; /** 自動畫質上次少畫了幾段（0–2） */ auto: number; /** 上次的解析度係數（0.7–1） */ res: number; /** 省電：30 格、低解析度 */ eco: boolean
   /** 救過的人（最新在後，最多留 400 筆）與總人數 */ log: LogRow[]; saved: number
   fac: Partial<Record<FacKey, 1>>; daily: Record<string, DayRec>; dbest: number; patrol: { best: number; n: number }; stat: { flights: number; hoists: number; smooth: number; ops: number; fires: number; patients: number }; tips: Record<string, number>; mile: number; skin: number; resume: Resume | null
 }
@@ -85,6 +98,9 @@ export function upgrade(s: any): Save {
   if (!s.v) { const add = (id: string, w: string, roles: string[]) => { if (o.done[id]) roles.forEach((r, i) => o.log.push({ n: person(w.length * 97 + i * 13 + id.charCodeAt(1)), r, w, d: '' })) }; add('m2', '沉船角礁區', ['船長', '輪機員', '甲板員']); add('m3', '外海搜索區', ['二副', '水手']); add('m4', '颱風暴風圈', ['輪機長', '二管輪', '水手長', '廚師', '實習生', '大副', '船長']); o.saved = o.log.length; o.stat.hoists = o.saved; o.stat.smooth = Math.round(o.saved / 2); o.stat.flights = Object.keys(o.done).length }
   if ((s.v ?? 0) < 3 && o.quality === 'auto') { const a = +s.auto || 0; o.res = [1, 0.85, 0.72, 0.72, 0.72, 0.7][a] ?? 1; o.auto = a > 3 ? 2 : a > 2 ? 1 : 0 } // 舊的自動畫質是 0–5 段，換成解析度＋少畫幾段
   else if ((s.v ?? 0) < 3) { o.res = 1; o.auto = 0 } // 自己選過畫質的：照他選的，不套用以前降過的解析度
+  // 舊燈號紀錄只有人數。從未手動成功過，已救的人必然是代按。
+  if (o.signals && o.signals.n > 0 && o.signals.assisted == null && !o.tips.op_lamp)
+    o.signals = { ...o.signals, assisted: true, lastAuto: o.signals.lastAuto ?? true }
   o.v = 3; return o
 }
 /** 舊版頁面寫的那一份（a）和新版最後的備份（b）合成一份：每一項都取比較多的，誰的進度都不會不見 */

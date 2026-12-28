@@ -30,7 +30,7 @@ export class Block {
   constructor(s: FireSim, x: number, z: number, w: number, d: number, h: number, fuel: FuelName = 'plastic', amt = 3, adopt = false) { this.s = s; this.w = w; this.d = d; this.h = h; this.mat = FUEL[fuel]; this.fuel = amt; this.put(x, z, true, adopt) }
   private keep = new Float64Array(0)
   private put(x: number, z: number, first = false, adopt = false) {
-    const { L } = this.s; this.x = x; this.z = z; const cx = Math.round((x - this.w / 2) / C), cz = Math.round((z - this.d / 2) / C); if (cx === this.cx && cz === this.cz) return; this.cx = cx; this.cz = cz
+    const { L } = this.s; this.x = x; this.z = z; const cx = Math.round((x - this.w / 2) / C), cz = Math.round((z - this.d / 2) / C); if (cx === this.cx && cz === this.cz) return; this.cx = cx; this.cz = cz; this.s.revision++
     // 拖動前整塊暫存，重疊的格子也能原樣搬回。陣列按車身大小只配一次。
     const s = this.s, nw = Math.round(this.w / C), nd = Math.round(this.d / C)
     if (!this.keep.length) this.keep = new Float64Array(nw * nd * 5)
@@ -57,9 +57,9 @@ export class Block {
   /** 整台燒得多旺（0–1） */ fire() { let b = 0; for (const k of this.cells) b += this.s.burn[k]; return b / this.cells.length }
   wet() { let b = 0; for (const k of this.cells) b += this.s.wet[k]; return b / this.cells.length }
   /** 電池又熱起來：從中間往外冒火 */
-  flare(k: number) { const n = this.cells.length; this.cells.forEach((c, i) => { const m = 1 - Math.abs(i / n - 0.5) * 1.6; this.s.burn[c] = Math.max(this.s.burn[c], k * m); this.s.wet[c] *= 0.35; this.s.L.fuel[c] = Math.max(this.s.L.fuel[c], 1) }) }
+  flare(k: number) { this.s.revision++; const n = this.cells.length; this.cells.forEach((c, i) => { const m = 1 - Math.abs(i / n - 0.5) * 1.6; this.s.burn[c] = Math.max(this.s.burn[c], k * m); this.s.wet[c] *= 0.35; this.s.L.fuel[c] = Math.max(this.s.L.fuel[c], 1) }) }
   /** 泡進水裡：完全熄了 */
-  drown() { for (const c of this.cells) { this.s.burn[c] = 0; this.s.heat[c] = 0; this.s.wet[c] = 1; this.s.L.fuel[c] = 0 } this.gone = true }
+  drown() { this.s.revision++; for (const c of this.cells) { this.s.burn[c] = 0; this.s.heat[c] = 0; this.s.wet[c] = 1; this.s.L.fuel[c] = 0 } this.gone = true }
 }
 /** 把煙往深處吹：風從 from 房間往後面每一間推，前面先清 */
 export function blow(s: FireSim, rooms: number[], k: number, dt: number) { for (let i = 0; i < rooms.length; i++) { const z = s.z[rooms[i]], n = rooms[i + 1] === undefined ? null : s.z[rooms[i + 1]], f = Math.min(0.5, dt * k * (i ? 0.22 : 0.34)), v = z.s * f; z.s -= v; z.dens *= 1 - f * 0.8; z.T -= (z.T - s.ambient) * f * 0.7; if (n) { n.s = Math.min(n.H - 0.3, n.s + v * 0.35); n.dens = Math.min(1.25, n.dens + f * 0.12) } } }

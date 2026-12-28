@@ -1,3 +1,4 @@
+import { station } from './sling'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { breath, clamp, damp, hdist, lerp, smooth, V } from '../core/math'
 import { save } from '../core/save'
@@ -145,7 +146,9 @@ const OF: Outfit[] = ['crew', 'oilskin', 'captain']
 /** 山谷的每日事件：屋頂、岩棚、接力 */
 export const VOPS: Record<'flood' | 'ledge' | 'relay', Op> = {
   flood: { id: 'flood', name: '屋頂救援', par: 120, tag: 'hoist', *run(g, r) {
-    const v = g.valley!, H = v.roofs.filter((q) => q.p.y > 2.5), q = r() < 0.3 ? v.school : H[Math.floor(r() * H.length)], J = deal(r, 2), vs = J.map((n, i) => onRoof(g, q.p, OF[Math.floor(r() * 3)], n, i ? 0.7 : -0.8, i ? -0.8 : 1.1, i ? 'cling' : 'wave')), at = v.toWorld(q.p); g.newSite('青嵐溪谷'); vs.forEach((x) => (x.site = g.site)); g.total += 2; g.tick = rise(g, g.flood, 1.6, 200); g.radio(HQ, '屋頂上有兩個人。', '兩個人！'); g.goal('救人', () => lift(g, vs) ?? at, 12); const n0 = g.aboard; yield () => (left(vs) === 0 && !g.winch.out) || g.enough(n0 + 1, 75, vs); g.tick = null } },
+    const v = g.valley!
+    const pier = g.mission?.power
+    const H = v.roofs.filter((q) => q.p.y > 2.5), q = pier ? { p: V(...station) } : r() < 0.3 ? v.school : H[Math.floor(r() * H.length)], J = deal(r, 2), vs = J.map((n, i) => onRoof(g, q.p, OF[Math.floor(r() * 3)], n, i ? 0.7 : -0.8, i ? -0.8 : 1.1, i ? 'cling' : 'wave')), at = v.toWorld(q.p); g.newSite(pier ? '山村電站' : '青嵐溪谷'); vs.forEach((x) => (x.site = g.site)); g.total += 2; g.tick = rise(g, g.flood, 1.6, 200); g.radio(HQ, pier ? '電站有兩個人。' : '屋頂上有兩個人。', '兩個人！'); g.goal('救人', () => lift(g, vs) ?? at, 12); const n0 = g.aboard; yield () => (left(vs) === 0 && !g.winch.out) || g.enough(n0 + 1, 75, vs); g.tick = null } },
   ledge: { id: 'ledge', name: '峭壁貼壁', par: 110, tag: 'search', *run(g, r) { const n = 1 + Math.floor(r() * 2), i = [0, 1, 2, 4][Math.floor(r() * 4)]; g.newSite('青嵐溪谷'); g.total += n; yield* perch(g, i, deal(r, n).map((k) => [OF[Math.floor(r() * 3)], k] as [Outfit, string]), 0.2 + r() * 0.6, `${g.valley!.ledges[i].name}有${n > 1 ? '兩' : '一'}個人。`) } },
   relay: { id: 'relay', name: '山區後送', par: 190, tag: 'med', *run(g, r) { g.newSite('青嵐溪谷'); g.total += 1; const nm = deal(r, 1)[0], P = g.pad(g.valley!.camp.add(V(0, 0.08, 0)), CAMP, 9.6); g.radio(CAMP, '營地有病人，送醫院。', '送醫院'); yield* boardPatient(g, P, nm); yield* hospital(g, nm) } },
 }

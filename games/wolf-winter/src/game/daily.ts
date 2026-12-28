@@ -1,6 +1,6 @@
 /** 每日雪地：同一天、同一個種子，所有手機長得一樣。純函式，離線可算，也能單獨測試。 */
 import type { RegionId } from '../render/field'
-export type TripType = 'hare' | 'elk' | 'musk' | 'gorge' | 'patrol' | 'cub' | 'floe' | 'sow' | 'stand'
+export type TripType = 'hare' | 'elk' | 'musk' | 'gorge' | 'patrol' | 'cub' | 'floe' | 'sow' | 'stand' | 'ski' | 'rush' | 'herding' | 'pass'
 /** 新篇章「春天」 */ export const SPRING: boolean = (globalThis as any).__spring !== false
 /** 春天的場次：雪退了多少、河開了多少、花開了多少（0–1） */
 export const THAW: Partial<Record<TripType, [number, number, number]>> = { cub: [.72, 1, .8], floe: [.62, 1, .3], sow: [.8, 1, .7], stand: [.82, 1, .5] }
@@ -13,6 +13,10 @@ export type Trip = { key: string; type: TripType; region: RegionId; sky: string;
 export const isRelay = (t: Trip) => t.story === 11 || t.key === 'free-relay'
 export const isChorus = (t: Trip) => t.story === 12 || t.key === 'free-chorus'
 export const TYPE: Record<TripType, { name: string; verb: string; where: RegionId[]; par: number; need: number; goals: GoalId[]}> = {
+  herding: { name: '圍攏野牛', verb: '離開薄冰', where: ['bend'], par: 94, need: 2, goals: ['fast','clean'] },
+  pass: { name: '風雪山隘', verb: '全群越嶺', where: ['gorge'], par: 184, need: 2, goals: ['fast','clean'] },
+  ski: { name: '雪崩谷・初滑', verb: '滑到谷底', where: ['gorge'], par: 93, need: 1, goals: ['fast', 'clean'] },
+  rush: { name: '飛越冰河', verb: '全家脫險', where: ['gorge'], par: 162, need: 2, goals: ['fast', 'clean'] },
   hare: { name: '雪兔追獵', verb: '抓三隻', where: ['pine', 'north', 'home', 'east'], par: 300, need: 3, goals: ['clean', 'fast', 'quiet', 'warm'] },
   elk: { name: '合力獵鹿', verb: '獵一頭', where: ['meadow', 'east'], par: 330, need: 1, goals: ['noHurt', 'fast', 'pack', 'quiet', 'warm'] },
   musk: { name: '打破方陣', verb: '打散', where: ['tundra'], par: 360, need: 1, goals: ['noHurt', 'pack', 'fast', 'warm'] },
@@ -27,7 +31,9 @@ export const MODS: Record<Mod, string> = { fog: '凍霧', deep: '新雪', gale: 
 const GOAL: Record<GoalId, string> = { done: '', noHurt: '不受傷', warm: '不受凍', quiet: '不嚎叫', fast: '', clean: '少撲空', pack: '同伴平安' }
 /** 目標的短詞；圖示在巢穴那邊配 */
 export const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`
-export const goalText = (t: Trip, g: GoalId) => (isChorus(t) && g === 'done' ? '合拍六次' : isChorus(t) && g === 'clean' ? '失誤至多兩次' : g === 'done' ? isRelay(t) ? '全員到家' : TYPE[t.type].verb : g === 'fast' ? elapsed(t.par) : t.type === 'floe' && g === 'noHurt' ? '不落水' : isRelay(t) && g === 'pack' ? '途中不放下' : GOAL[g])
+export const herding = (t: Trip) => t.type === 'herding' || t.type === 'pass'
+export const downhill = (t: Trip) => t.type === 'ski' || t.type === 'rush'
+export const goalText = (t: Trip, g: GoalId) => ((herding(t) || downhill(t)) && g === 'clean' ? '失誤至多兩次' : isChorus(t) && g === 'done' ? '合拍六次' : isChorus(t) && g === 'clean' ? '失誤至多兩次' : g === 'done' ? isRelay(t) ? '全員到家' : TYPE[t.type].verb : g === 'fast' ? elapsed(t.par) : t.type === 'floe' && g === 'noHurt' ? '不落水' : isRelay(t) && g === 'pack' ? '途中不放下' : GOAL[g])
 /** mulberry32 */
 export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 export const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
@@ -43,16 +49,37 @@ function typeOf(n: number, old = false): TripType { if (n >= DAY0 && !old) retur
 /** 春天來了以後七天一輪 */
 function week(n: number): TripType { const bag = (b: number) => { const a = shuffle(ALL7, rng(hash('spring' + b))), last: TripType = b ? tail(b - 1) : typeOf(DAY0 - 1); if (a[0] === last) [a[0], a[1]] = [a[1], a[0]]; return a }, tail = (b: number) => shuffle(ALL7, rng(hash('spring' + b)))[6]; return bag(Math.floor(n / 7))[n % 7] }
 /** 還沒解鎖高地與峽谷的人，那兩天改走別的 */
-export function daily(key: string, open: readonly TripType[] = ALL, was?: { k?: TripType }): Trip { if (was?.k) return make(key, was.k, hash('day' + key)); const n = dayNo(key), old = !!was; if (old) open = open.filter((q) => ALL.includes(q)); let t = typeOf(n, old); if (!open.includes(t)) { const alt = open.filter((q) => q !== typeOf(n - 1, old) && q !== typeOf(n + 1, old)); t = (alt.length ? alt : open)[hash(key) % (alt.length || open.length)] } return make(key, t, hash('day' + key)) }
+export function daily(key: string, open: readonly TripType[] = ALL, was?: { k?: TripType }): Trip { if (was?.k) return make(key, was.k, hash('day' + key)); const n = dayNo(key), old = !!was; if (old) open = open.filter((q) => ALL.includes(q)); let t = typeOf(n, old)
+  if (!old && t === 'gorge' && open.includes('ski') && Math.floor((n - DAY0) / 7) % 2 === 0) t = 'ski'
+  if (!old && t === 'musk' && open.includes('herding')) {
+    const week = Math.floor((n-DAY0)/7)%3
+    if (week!==2) t = week===1 && open.includes('pass') ? 'pass' : 'herding'
+  }
+  if (!open.includes(t)) { const alt = open.filter((q) => q !== typeOf(n - 1, old) && q !== typeOf(n + 1, old)); t = (alt.length ? alt : open)[hash(key) % (alt.length || open.length)] } return make(key, t, hash('day' + key)) }
+/** 每個有成績的日期點亮一顆星，補走算原日期，舊版備份不重複計。 */
+export function dayStars(days: Record<string,{s:number;p:number}>) {
+  let count=0
+  for (const key in days) {
+    const d=days[key]
+    if (/^\d{4}-\d\d-\d\d$/.test(key) && d?.p>0 && (d.s&1)) count++
+  }
+  // 第八、十五天從第一顆開始換色，已經得到的星星一直在。
+  return Array.from({length:7},(_,i)=>Math.min(3,Math.floor((count+6-i)/7)))
+}
 /** 自選出獵：天候與條件每次重抽 */
 export const wild = (type: TripType, seed: number) => make('free-' + type, type, seed)
 export function make(key: string, type: TripType, seed: number): Trip {
+  if (type === 'herding' || type === 'pass') return { key, type, region: TYPE[type].where[0], sky: type === 'pass' ? 'storm' : seed % 2 ? 'morning' : 'dawn', mods: [], goals: ['done','fast','clean'], par: TYPE[type].par, seed, hard: false }
+  if (type === 'ski' || type === 'rush') return { key, type, region: 'gorge', sky: seed % 2 ? 'morning' : 'dusk', mods: [], goals: ['done', 'fast', 'clean'], par: TYPE[type].par, seed, hard: false }
   if (THAW[type]) { const r = rng(seed), T = TYPE[type]; return { key, type, region: T.where[Math.floor(r() * T.where.length)], sky: ['spring', 'spring', 'morning', 'dusk'][Math.floor(r() * 4)], mods: type === 'floe' && r() < .4 ? ['cold'] : [], goals: ['done', ...shuffle(T.goals, r).slice(0, 2)], par: T.par, seed, hard: false } }
   const r = rng(seed), T = TYPE[type], region = T.where[Math.floor(r() * T.where.length)], sky = shuffle(['morning', 'noon', 'dusk', 'dawn', 'night'], r)[0]; const pool: Mod[] = (['deep', 'gale', 'cold', 'duo', 'fog'] as Mod[]).filter((m) => !(type === 'gorge' && (m === 'fog' || m === 'duo')) && !(type === 'elk' && m === 'fog') && !(type === 'musk' && m === 'deep')); const mods: Mod[] = []; if (sky === 'night') mods.push('moon'); if (r() < .72) mods.push(shuffle(pool, r)[0]); const rest = shuffle(T.goals.filter((g) => !(g === 'warm' && !mods.some((m) => m === 'gale' || m === 'cold') && r() < .6)), r).slice(0, 2)
   return { key, type, region, sky: mods.includes('fog') ? 'fog' : sky, mods, goals: ['done', ...rest], par: T.par, seed, hard: false }
 }
 /** 「長夜」挑戰：再加一個條件、時間更緊，分數一倍半 */
-export function harder(t: Trip): Trip { if (THAW[t.type]) return { ...t, hard: true, par: Math.round(t.par * .8 / 10) * 10, mods: t.mods.length ? t.mods : ['cold'] }; const pool = (['cold', 'gale', 'deep', 'duo'] as Mod[]).filter((m) => !t.mods.includes(m) && !(t.type === 'gorge' && m === 'duo') && !(t.type === 'musk' && m === 'deep')); return { ...t, hard: true, par: Math.round(t.par * .8 / 10) * 10, mods: [...t.mods, pool[t.seed % pool.length]] } }
+export function harder(t: Trip): Trip {
+  if (herding(t)) return { ...t, hard: true, par: Math.round(t.par*.90) }
+  if (downhill(t)) return { ...t, hard: true, mods: ['gale'], par: Math.round(t.par * .88) }
+  if (THAW[t.type]) return { ...t, hard: true, par: Math.round(t.par * .8 / 10) * 10, mods: t.mods.length ? t.mods : ['cold'] }; const pool = (['cold', 'gale', 'deep', 'duo'] as Mod[]).filter((m) => !t.mods.includes(m) && !(t.type === 'gorge' && m === 'duo') && !(t.type === 'musk' && m === 'deep')); return { ...t, hard: true, par: Math.round(t.par * .8 / 10) * 10, mods: [...t.mods, pool[t.seed % pool.length]] } }
 export type Stat = { t: number; hurt: number; mate: number; howl: number; miss: number; cold: number; nice: number; extra?: number }
 export const stat0 = (): Stat => ({ t: 0, hurt: 0, mate: 0, howl: 0, miss: 0, cold: 1, nice: 0 })
 export const met = (t: Trip, s: Stat, g: GoalId) => (g === 'done' ? true : g === 'noHurt' ? s.hurt === 0 : g === 'warm' ? s.cold >= .5 : g === 'quiet' ? s.howl === 0 : g === 'fast' ? s.t <= t.par : g === 'clean' ? s.miss <= 2 : isRelay(t) ? s.miss === 0 : s.mate === 0)

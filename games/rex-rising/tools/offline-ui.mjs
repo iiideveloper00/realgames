@@ -12,7 +12,7 @@ export function layout(w,h,sl=0,sr=0,st=0,sb=0){
   Object.assign(globalThis,{innerWidth:w,innerHeight:h})
   safe={'--sl':sl,'--sr':sr,'--st':st,'--sb':sb}
   // Resolve the absolute HUD rules, including the real short-screen overrides.
-  for(const id of ['pause','mini','act','skill']){
+  for(const id of ['pause','act']){
     const props={}
     css.walkRules(rule=>{
       if(!rule.selectors.includes('#'+id))return
@@ -55,8 +55,7 @@ Object.defineProperty(proto,'innerHTML',{
     const visit=n=>{if(n.id)nodes.set(n.id,n);n.children.forEach(visit)}
     visit(this)
     if(this.id==='hud'){
-      this.append(new Element('button'));const mini=this.children.at(-1)
-      mini.id='mini';nodes.set('mini',mini)
+
       layout(innerWidth,innerHeight,safe['--sl'],safe['--sr'],safe['--st'],safe['--sb'])
     }
   }
@@ -82,9 +81,32 @@ function ruleProps(...selectors){
     if(!rule.selectors.some(s=>selectors.includes(s)))return
     const media=rule.parent.params?.match(/max-height:\s*(\d+)px/)
     if(media&&innerHeight>+media[1])return
+    const width=rule.parent.params?.match(/max-width:\s*(\d+)px/)
+    if(width&&innerWidth>+width[1])return
     rule.walkDecls(d=>{if(!props[d.prop]?.important||d.important)props[d.prop]=d})
   })
   return Object.fromEntries(Object.entries(props).map(([k,d])=>[k,d.value]))
+}
+// Home, expanded choices and the widest (embedded) pause menu at zero safe insets.
+export function checkShell(){
+  const px=v=>Number(v.match(/(\d+)px/)[1])
+  const check=boxes=>{
+    const handle=new Rect(0,(innerHeight-58)/2,28,58)
+    for(const [i,r] of boxes.entries()){
+      assert.ok(r.width>=56&&r.height>=56&&r.left>=20&&r.top>=20&&r.right<=innerWidth-20&&r.bottom<=innerHeight-20)
+      assert.ok(!r.overlaps(handle)&&!boxes.slice(0,i).some(b=>r.overlaps(b)))
+    }
+  }
+  const go=ruleProps('.go'), start=ruleProps('#start'), portal=ruleProps('#portalTitle')
+  const play=new Rect(px(go.left),innerHeight-px(go.bottom)-px(start.height),px(start['min-width']),px(start.height))
+  assert.ok(play.height>=96)
+  const home=new Rect(innerWidth-px(portal.right)-px(portal.width),px(portal.top),px(portal.width),px(portal.height))
+  const choices=ruleProps('#den .choices'),option=ruleProps('#den .choices button')
+  check([play,home,new Rect(play.right+2*px(go.gap)+8*18,play.top+20,56,56),
+    ...Array.from({length:4},(_,i)=>new Rect(px(choices.left)+i*(px(choices.gap)+px(option.width)),innerHeight-px(choices.bottom)-px(option.height),px(option.width),px(option.height)))])
+  const menu=ruleProps('#menu .acts'), b=ruleProps('#menu .acts button'), v=ruleProps('#menu .vol')
+  const keys=Array.from({length:9},(_,i)=>new Rect(px(menu.left)+i*(px(b.width)+px(menu.gap)),px(menu.top),px(b.width),px(b.height)))
+  check([...keys,new Rect(px(v.left),px(v.top),innerWidth*.38,3*56),new Rect(innerWidth/2,84,innerWidth/2-20,innerHeight-104)])
 }
 function cardRow(){
   const card=get('card'),buttons=card.querySelectorAll('button')
@@ -100,7 +122,8 @@ function cardRow(){
       h:Math.max(parseFloat(s['min-height']),1.2*font+2*py)}
   })
   const header=1.2*Math.max(30,Math.min(innerHeight*.085,58))+(card.querySelector('.un')?82:0)
-  let x=(innerWidth+left-right-row.reduce((sum,k)=>sum+k.w+2*k.mx,0))/2
+  const inset=get('nextBay') ? innerWidth*.49 : 0
+  let x=(innerWidth+left-right+inset-row.reduce((sum,k)=>sum+k.w+2*k.mx,0))/2
   for(const {b,w,h,mx,mt} of row){
     Object.assign(b,{offsetLeft:x+mx,offsetTop:(innerHeight+top-bottom+header+mt-h)/2,offsetWidth:w,offsetHeight:h})
     x+=w+2*mx
@@ -112,7 +135,7 @@ export function hit(x,y){
   const visible=n=>{for(;n;n=n.parent)if(n.hidden||n.style.display==='none'||n.style.visibility==='hidden'||n.style.opacity==='0')return false;return true}
   const hud=get('hud')
   if(get('body').classList.contains('demo'))return null
-  const play=visible(hud)&&hud.classList.contains('play')&&!hud.classList.contains('cine')&&!hud.classList.contains('bare')
+  const play=visible(hud)&&hud.classList.contains('play')&&!hud.classList.contains('cine')
   const pause=get('pause'),card=get('card')
   if(play&&visible(pause)&&pause.getBoundingClientRect().contains(x,y))return pause
   if(visible(card)&&card.classList.contains('on')){
@@ -120,7 +143,7 @@ export function hit(x,y){
     return card
   }
   if(play){
-    for(const id of ['mini','act','skill']){
+    for(const id of ['act']){
       const b=get(id)
       if(b&&visible(b)&&b.getBoundingClientRect().contains(x,y))return b
     }
@@ -132,6 +155,7 @@ export function cardTap(id){
   assert.ok(b&&cardRow().some(row=>row.b===b),'disabled card control '+id)
   const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
   assert.ok(hit(x,y)===b&&r.width>=56&&r.height>=56,'occluded card control '+id)
+  assert.ok(r.left>=20&&r.top>=20&&r.right<=innerWidth-20&&r.bottom<=innerHeight-20,'card bounds '+id)
   const pos={pointerId:2,clientX:x,clientY:y}
   b.emit('pointerdown',pos);b.emit('pointerup',pos)
   if(hit(x,y)===b)b.onclick()
@@ -165,22 +189,18 @@ export function checkLayout({Hud,Coach},camera,vector){
   const swipe=css.nodes.find(n=>n.name==='keyframes'&&n.params==='hw')
   const ends=swipe.nodes.map(n=>parseFloat(n.nodes[0].value.split('(')[1]))
   assert.ok(Math.max(...ends)-Math.min(...ends)>70)
-  for(const size of [[568,320],[620,268],[620,268,12,44,8,22],[869,360,0,44,22,0],[915,412,44,0,0,24]]){
+  for(const size of [[640,300],[915,412],[568,320],[620,268],[620,268,12,44,8,22],[869,360,0,44,22,0],[915,412,44,0,0,24]]){
     layout(...size)
     const hud=new Hud(), c=new Coach({hud,stage:'adult',input:{}})
     assert.ok(get('hud').innerHTML.includes('<div id="mark" data-mk="">'))
-    const ids=['act','skill','mini','pause'],rects=ids.map(id=>get(id).getBoundingClientRect())
-    for(const [i,r] of rects.entries()){
-      assert.ok(r.width>=56&&r.height>=56&&r.top>=0&&r.bottom<=innerHeight)
-      for(const b of rects.slice(i+1))assert.ok(!r.overlaps(b),ids[i])
-    }
-    for(const [i,op] of ['bite','rally','map'].entries()){
+    const ids=['act','pause'],rects=ids.map(id=>get(id).getBoundingClientRect())
+    assert.ok(rects[0].width>=96 && rects[0].height>=96)
+    for(const r of rects)assert.ok(r.width>=56&&r.height>=56&&r.top>=20&&r.bottom<=innerHeight-20)
+    assert.ok(!rects[0].overlaps(rects[1]))
+    for(const op of ['bite','rally','dodge','dive','echoRoar']){
       queries.length=0;c.demo(op)
-      assert.ok(queries.includes(ids[i]) && rects[i].contains(c.hand.x,c.hand.y),op)
+      assert.ok(queries.includes('act') && rects[0].contains(c.hand.x,c.hand.y),op)
     }
-    c.demo('look')
-    for(let x=Math.min(...ends);x<=Math.max(...ends);x++)
-      assert.ok(!rects.some(r=>r.contains(c.hand.x+x,c.hand.y)),'swipe '+size)
     hud.show(true)
     const ax=rects[0].left+30, ay=rects[0].top+30
     assert.ok(hit(ax,ay)===get('act'))
@@ -192,7 +212,7 @@ export function checkLayout({Hud,Coach},camera,vector){
     for(const icon of ['duo','', 'duo']){
       hud.mark(vector.set(0,1-2*66/innerHeight,0).unproject(camera),camera,10,0,undefined,icon)
       assert.equal(get('mark').dataset.mk,icon)
-      const marker=new Rect(hud.mx-24,hud.my-(icon?62:18),48,icon?80:36)
+      const marker=new Rect(hud.mx-34,hud.my-41,68,82)
       assert.ok(!marker.overlaps(new Rect(center-30,(size[4]??0)+16,60,62)))
       hud.update(3)
     }
@@ -206,14 +226,14 @@ export function checkLayout({Hud,Coach},camera,vector){
     get('leaveSave').style.pointerEvents='none';assert.throws(()=>cardTap('leaveSave'))
     hud.cine(false);hud.card(null);assert.throws(()=>cardTap('retrySave'))
     hud.objective('')
-    const swipeRect=new Rect(c.hand.x-95,c.hand.y-6,190,12)
+
     const joy=new Rect(hud.base[0]-64,hud.base[1]-64,128,128)
     for(const [x,y] of [[430,109],hud.base,[400,90],...rects.map(r=>[r.left+r.width/2,r.top+r.height/2])]){
       hud.mark(vector.set(2*x/innerWidth-1,1-2*y/innerHeight,0).unproject(camera),camera,10,0,undefined,'duo')
       const {mx,my,ar}=hud, icon=get('mark').dataset.mk
-      const marker=new Rect(mx-24,my-(icon?62:18),48,icon?80:36)
-      assert.ok(![...rects,swipeRect,joy].some(r=>r.overlaps(marker)),'marker '+size)
-      if(Math.hypot(x-mx,y-my)>1)assert.ok(Math.cos(ar-Math.atan2(x-mx,my-y))>.995,'arrow '+size)
+      const marker=new Rect(mx-34,my-41,68,82)
+      assert.ok(![...rects,joy].some(r=>r.overlaps(marker)),'marker '+size)
+      if(!hud.edge&&Math.hypot(x-mx,y-my)>2)assert.ok(Math.cos(ar-Math.atan2(x-mx,my-y))>.96,'arrow '+size)
     }
   }
   layout(915,412)

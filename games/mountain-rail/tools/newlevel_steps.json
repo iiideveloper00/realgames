@@ -8,31 +8,31 @@
   "max": 300,
   "query": "?uncap=1",
   "do": [
-    ["js", "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game,g=G.g; g.save.seen=[]; g.save.stars={}; g.save.ck=null; g.save.runs=0; g.save.cash=0; g.save.set.cam=2; for(const k of Object.keys(g.save.up))g.save.up[k]=0; G.go(8); if(!(g.st==='drive' && g.m.id==='s5' && g.sim.s===1168 && g.bags[1]===3))throw Error('白嶺鬆煞車 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["js", "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game,g=G.g; g.save.seen=[]; g.save.stars={}; g.save.ck=null; g.save.runs=0; g.save.cash=0; g.save.set.cam=2; for(const k of Object.keys(g.save.up))g.save.up[k]=0; G.go(8); if(!(g.st==='drive' && g.m.id==='s5' && g.sim.s===1168 && g.bags[1]===3))throw Error('白嶺起步 '+JSON.stringify(G.info())); return G.info()})()"],
     ["wait", 2700],
-    ["shot", "白嶺鬆煞車"],
+    ["shot", "白嶺起步"],
 
-    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(60,'g.sim.s>=1205'); g.auto=false; g.sim.u.fill(7); g.ui.inp.reg=0; g.ui.inp.brake=0; g.ui.sync(); G.run(1); if(!(g.st==='drive' && g.speedRule==='rack' && g.must==='brkUp'))throw Error('齒軌減速 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(60,'g.sim.s>=1205'); g.auto=false; G.run(.2); if(!(g.st==='drive' && g.guide.speed<12))throw Error('齒軌減速 '+JSON.stringify(G.info())); return G.info()})()"],
     ["wait", 2400],
     ["shot", "齒軌減速"],
 
-    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(180,'g.front>=1835'); g.auto=false; g.ui.inp.whistle=0; G.run(10,\"g.must==='cord'\"); if(!(g.st==='drive' && g.must==='cord' && g.hornRule==='ice'))throw Error('穿雲鳴笛 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(180,'g.front>=1835'); g.auto=false; G.run(.2); if(!(g.st==='drive' && g.front>=1835 && g.guide.action!=='horn'))throw Error('冰柱自動鳴笛 '+JSON.stringify(G.info())); return G.info()})()"],
     ["wait", 2400],
-    ["shot", "穿雲鳴笛"],
+    ["shot", "冰柱自動鳴笛"],
 
-    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(150,'g.sim.s>=2450'); g.auto=false; G.run(10,\"g.must==='act'\"); if(!(g.st==='drive' && g.must==='act' && g.bags[0]===0 && Math.abs(g.sim.s-2470)<20))throw Error('接第一袋 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(150,'g.sim.s>=2450'); g.auto=false; G.run(.2); if(!(g.st==='drive' && g.guide.action==='bag' && g.bags[0]===0 && Math.abs(g.sim.s-2470)<25))throw Error('接第一袋 '+JSON.stringify(G.info())); return G.info()})()"],
     ["wait", 2400],
     ["shot", "接第一袋"],
 
-    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(90,'g.sim.s>=2690'); g.auto=false; G.run(10,\"g.must==='act'\"); if(!(g.st==='drive' && g.must==='act' && g.bags[0]===1 && Math.abs(g.sim.s-2710)<20))throw Error('接第二袋 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(90,'g.sim.s>=2690'); g.auto=false; G.run(.2); if(!(g.st==='drive' && g.guide.action==='bag' && g.bags[0]===1 && Math.abs(g.sim.s-2710)<25))throw Error('接第二袋 '+JSON.stringify(G.info())); return G.info()})()"],
     ["wait", 2400],
     ["shot", "接第二袋"],
 
-    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(90,'g.sim.s>=2940'); g.auto=false; G.run(10,\"g.must==='act'\"); if(!(g.st==='drive' && g.must==='act' && g.bags[0]===2 && Math.abs(g.sim.s-2960)<20))throw Error('接第三袋 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(90,'g.sim.s>=2940'); g.auto=false; G.run(.2); if(!(g.st==='drive' && g.guide.action==='bag' && g.bags[0]===2 && Math.abs(g.sim.s-2960)<25))throw Error('接第三袋 '+JSON.stringify(G.info())); return G.info()})()"],
     ["wait", 2400],
     ["shot", "接第三袋"],
 
-    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(100,'g.sim.s>=3258'); g.auto=false; g.sim.u.fill(6); g.ui.inp.reg=0; g.ui.inp.brake=0; g.ui.sync(); G.run(1); if(!(g.st==='drive' && g.sim.s>3257 && g.must==='brkUp' && g.bags[0]===3))throw Error('銀頂煞停 '+JSON.stringify(G.info())); return G.info()})()"],
+    ["js", "(()=>{const G=window.__game,g=G.g; g.auto=true; G.run(100,'g.sim.s>=3258'); g.auto=false; G.run(.2); if(!(g.st==='drive' && g.sim.s>3257 && g.guide.stop<100 && g.bags[0]===3))throw Error('銀頂煞停 '+JSON.stringify(G.info())); return G.info()})()"],
     ["wait", 2400],
     ["shot", "銀頂煞停"],
 

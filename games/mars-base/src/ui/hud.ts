@@ -28,6 +28,14 @@ export function bindAction(b: HTMLElement, input: Input) {
   })
 }
 export class Input {
+  swapped=false
+  touches=0
+  rescued=false
+  private pointers=new Set<number>()
+  get touching(){return this.pointers.size>0 || this.keys.size>0}
+  private taps=new Map<number,[number,number]>()
+  onTap=(x:number,y:number)=>{}
+  swap(on:boolean){this.swapped=on;this.home()}
   releases = 0; validReleases = 0
   onCanvasCancel = () => {}
   onActCancel = () => {}
@@ -36,17 +44,21 @@ export class Input {
   private keys = new Set<string>(); private joy: number | null = null; private look = new Map<number, [number, number]>(); private ox = 0; private oy = 0; jx = 0; jy = 0; onKey: (k: string) => void = () => {}; enabled = true
   constructor(private c: HTMLCanvasElement, private el: HTMLElement) {
     c.addEventListener('pointerdown', e => {
-      if (!this.enabled) return; c.setPointerCapture(e.pointerId); this.px = e.clientX; this.py = e.clientY; this.pdown = true
+      if (!this.enabled) return; this.taps.set(e.pointerId,[e.clientX,e.clientY]); c.setPointerCapture(e.pointerId); this.px = e.clientX; this.py = e.clientY; this.pdown = true
       if (e.pointerType !== 'mouse') this.touch = true
-      if (e.pointerType !== 'mouse' && e.clientX < VP.w * .42 && this.joy === null) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY])
+      if (e.pointerType !== 'mouse' && (e.clientX < VP.w / 2) !== this.swapped && this.joy === null) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY])
     })
     c.addEventListener('pointermove', e => {
       // 開面板時手指沒離開搖桿：關掉後不必重按，接著推就會動
-      if (this.enabled && e.buttons && e.pointerType !== 'mouse' && e.pointerId !== this.joy && !this.look.has(e.pointerId)) { if (this.joy === null && e.clientX < VP.w * .42) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY]) }
+      if (this.enabled && e.buttons && e.pointerType !== 'mouse' && e.pointerId !== this.joy && !this.look.has(e.pointerId)) { if (this.joy === null && (e.clientX < VP.w / 2) !== this.swapped) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY]) }
+      const start=this.taps.get(e.pointerId)
+      if(start && Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>10)this.taps.delete(e.pointerId)
       if (e.pointerId === this.joy) this.stick(e.clientX, e.clientY)
       const p = this.look.get(e.pointerId); if (p) { const dx = e.clientX - p[0], dy = e.clientY - p[1]; this.lx += dx; this.ly += dy; this.dragX += dx; this.dragY += dy; this.looked += Math.abs(dx) + Math.abs(dy); p[0] = e.clientX; p[1] = e.clientY; this.px = e.clientX; this.py = e.clientY }
     })
     const up = (e: PointerEvent) => {
+      if(this.enabled && e.type==='pointerup' && this.taps.has(e.pointerId))this.onTap(e.clientX,e.clientY)
+      this.taps.delete(e.pointerId)
       if (e.pointerId === this.origin) this.origin = null
       if (e.pointerId !== this.joy && !this.look.has(e.pointerId)) return
       if (e.pointerId === this.joy) { this.joy = null; this.jx = this.jy = 0; this.run = false; this.home() } this.look.delete(e.pointerId); if (this.joy === null && !this.look.size) {
@@ -56,15 +68,16 @@ export class Input {
     }
     c.addEventListener('lostpointercapture', up)
     addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true) /* 掛在視窗上：手指從地圖或面板上放開也要收到，搖桿才不會卡住 */; c.addEventListener('contextmenu', e => e.preventDefault()); c.addEventListener('wheel', e => { this.zoom += Math.sign(e.deltaY) }, { passive: true })
-    addEventListener('keydown', e => { if (e.repeat) return; this.keys.add(e.code); this.onKey(e.code); if (e.code === 'Space') { e.preventDefault(); this.jump = true } if (e.code === 'KeyE') this.act = true }); addEventListener('keyup', e => { if (this.keys.delete(e.code) && e.code === 'KeyE') { this.releases++; if (!this.actHeld) this.validReleases++ } }); addEventListener('blur', () => this.keys.clear())
+    addEventListener('keydown', e => { if (e.repeat) return; this.rescued=false; this.touches++; this.keys.add(e.code); this.onKey(e.code); if (e.code === 'Space') { e.preventDefault(); this.jump = true } if (e.code === 'KeyE') this.act = true }); addEventListener('keyup', e => { if (this.keys.delete(e.code) && e.code === 'KeyE') { this.releases++; if (!this.actHeld) this.validReleases++ } }); addEventListener('blur', () => this.keys.clear())
     this.home(); this.watch(); addEventListener('resize', () => this.home())
   }
   private hx = 112; private hy = 0
   /** 現在壓在螢幕上的手指（按鈕和滑桿上的不算）；面板一關，左手那根馬上接回搖桿，不用放開重按 */
   private downs = new Map<number, [number, number]>()
   private watch() {
-    addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' && !(e.target as HTMLElement).closest?.('button,input')) this.downs.set(e.pointerId, [e.clientX, e.clientY]) }, true)
-    addEventListener('pointermove', e => { const d = this.downs.get(e.pointerId); if (d) { d[0] = e.clientX; d[1] = e.clientY } }, true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, e => { this.downs.delete(e.pointerId) }, true)
+    addEventListener('blur',()=>this.pointers.clear())
+    addEventListener('pointerdown', e => { this.pointers.add(e.pointerId); this.touches++; this.rescued=false; if (e.pointerType !== 'mouse' && !(e.target as HTMLElement).closest?.('button,input')) this.downs.set(e.pointerId, [e.clientX, e.clientY]) }, true)
+    addEventListener('pointermove', e => { const d = this.downs.get(e.pointerId); if (d) { d[0] = e.clientX; d[1] = e.clientY } }, true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, e => { this.pointers.delete(e.pointerId); this.downs.delete(e.pointerId) }, true)
   }
   /** 整顆搖桿都要在安全範圍裡 */
   private origin: number | null = null
@@ -74,22 +87,18 @@ export class Input {
     this.place(this.fitX(this.ox), this.fitY(this.oy), true)
   }
   private fitX(x: number) {
-    const w = VP.w - VP.l - VP.r
-    const bar = Math.min(380, .44 * VP.w, Math.max(108, w - 412))
-    const right = VP.l + (narrow() ? w - 252 : (w - bar) / 2 - 66)
-    return Math.max(VP.l + 66, Math.min(x, right))
+    return Math.max(VP.l+92,Math.min(VP.w-VP.r-82,x))
   }
-  private fitY(y: number) { if (narrow()) return Math.min(VP.h - VP.b - 66, Math.max(VP.t + 162, y))
-    return Math.min(VP.h - 74 - VP.b, Math.max(74 + VP.t, y)) }
+  private fitY(y:number){return Math.min(VP.h-VP.b-82,Math.max(VP.t+82,y))}
   regrab() {
     if (this.joy !== null) return
     const old = this.origin
     this.origin = null // 面板內滑過的距離不能算作推桿
-    for (const [id, [x, y]] of this.downs) if ((id === old || old === null) && x < VP.w * .42) {
+    for (const [id, [x, y]] of this.downs) if ((id === old || old === null) && (x < VP.w / 2) !== this.swapped) {
       this.grab(id, x, y); this.stick(x, y); return
     }
   }
-  private stick(X: number, Y: number) { let x = (X - this.ox) / 52, y = (Y - this.oy) / 52; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l } this.jx = x; this.jy = -y; this.run = l > .6; sty(this.el.firstElementChild as HTMLElement, 'transform', `translate(${Math.round(x * 40)}px,${Math.round(y * 40)}px)`) }
+  private stick(X: number, Y: number) { let x = (X - this.ox) / 52, y = (Y - this.oy) / 52; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l } this.jx = l<.055?0:x; this.jy = l<.055?0:-y; this.run = l > .6; sty(this.el.firstElementChild as HTMLElement, 'transform', `translate(${Math.round(x * 40)}px,${Math.round(y * 40)}px)`) }
   get centerX() { return this.hx }
   get centerY() { return this.hy }
   private place(x: number, y: number, on: boolean) {
@@ -98,7 +107,7 @@ export class Input {
     sty(this.el, '--reach', reach + 'px')
     sty(this.el, 'transform', `translate(${x}px,${y}px)`); cls(this.el, 'on', on)
   }
-  private home() { if (this.joy !== null) return; this.place(this.fitX(112 + VP.l), this.fitY(VP.h - VP.b - (narrow() ? 70 : 104)), false); sty(this.el.firstElementChild as HTMLElement, 'transform', ''); this.el.classList.toggle('hide', !this.touch) }
+  private home() { if (this.joy !== null) return; this.place(this.fitX(this.swapped?VP.w-VP.r-112:112+VP.l), this.fitY(VP.h - VP.b - (VP.h<350 ? 84 : 104)), false); sty(this.el.firstElementChild as HTMLElement, 'transform', ''); this.el.classList.toggle('hide', !this.touch) }
   private sample = { run: false, jumpHeld: false, actHeld: false, brake: false, jet: false }
   read() {
     const k = this.keys, kx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0), ky = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0)
@@ -112,7 +121,7 @@ export class Input {
   get keyAct() { return this.keys.has('KeyE') }
   get keyJump() { return this.keys.has('Space') }
   flush() { this.lx = this.ly = this.dragX = this.dragY = 0; this.jump = this.act = false; this.zoom = 0 }
-  drop() { this.releaseButtons(); this.releases++; this.flush(); this.run = false; this.keys.clear(); this.look.clear(); this.joy = null; this.jx = this.jy = 0; this.actHeld = this.jumpHeld = this.brake = this.jet = this.pdown = false; this.home() }
+  drop() { this.releaseButtons(); this.releases++; this.flush(); this.run = false; this.keys.clear(); this.taps.clear(); this.look.clear(); this.joy = null; this.jx = this.jy = 0; this.actHeld = this.jumpHeld = this.brake = this.jet = this.pdown = false; this.home() }
 }
 /** 面罩上的太陽反光：[沿著太陽到中心那條線的位置, 半徑（畫面寬的倍數）, 濃度] */
 const FLARE = [[1, .5, 1], [-.5, .05, .8], [-.9, .1, .5], [.4, .03, .9], [-1.35, .16, .4]]
@@ -160,12 +169,12 @@ export class Hud {
     this.root.innerHTML = `<div id="helm"><canvas></canvas>${FLARE.map(([, r], i) => `<i class="fl${i ? 1 : 0}" style="width:${r * 200}vw;height:${r * 200}vw;margin:${-r * 100}vw"></i>`).join('')}<i class="fg"></i></div><div id="warn"></div><div id="bars"></div><div id="cap"></div><button id="skip" aria-label="略過">${icon('skip', 28)}</button>
 <div id="hud" class="hud off"><div id="vit"><div class="v" id="vo">${icon('o2')}<i><u></u></i><em></em></div><div class="v s" id="vp">${icon('bolt')}<i><u></u></i><em></em></div><div class="v s" id="vt">${icon('temp')}<i><u></u></i><em></em></div></div>
 <div id="base" class="hide"><span id="b1">${icon('bolt', 24)}<em></em></span><span id="b2">${icon('o2', 24)}<em></em></span><span id="b3">${icon('drop', 24)}<em></em></span><span id="b4">${icon('home', 24)}<em></em></span></div>
-<div id="obj"><button aria-label="目標"></button><b></b><span></span></div><div id="mk" class="hide"><i></i><span></span></div>
+<div id="aid" hidden>${icon('hand',22)}</div><div id="stages" class="stages"></div><div id="obj"><button aria-label="目標"></button><b></b><span></span></div><div id="mk" class="hide"><i></i><span></span></div>
 <div id="rad" class="hide"><canvas width="352" height="140"></canvas><i><u></u></i></div><div id="spd" class="hide"></div>
-<div id="joy"><i></i><s></s></div><div id="btns"><button class="b" id="bj" aria-label="跳">${icon('jump', 34)}</button><button class="b hide" id="ba"><svg class="rg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="45"/><circle class="z" cx="48" cy="48" r="45"/></svg><i></i><span></span></button><button class="b" id="bn" aria-label="按住噴射"><svg class="rg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="45"/></svg>${icon('boost', 34)}</button></div></div>
-<div id="tr" class="hud off"><button class="ib" id="bm" aria-label="地圖">${icon('map')}</button><button class="ib" id="bp" aria-label="暫停">${icon('pause')}</button></div>
+<div id="joy"><i></i><s></s></div><div id="btns"><button class="b" id="bj" hidden aria-label="跳">${icon('jump', 34)}</button><button class="b hide" id="ba"><svg class="rg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="45"/><circle class="z" cx="48" cy="48" r="45"/></svg><i></i><span></span></button></div></div>
+<div id="tr" class="hud off"><button class="ib" id="bp" aria-label="暫停">${icon('pause')}</button></div>
 <div id="say" role="status" aria-live="polite"></div><div id="gest"></div><div id="toast" role="status"></div><div id="gauge" class="hide"></div><div id="over"></div><div id="flash"></div><div id="rot" aria-label="請把手機轉成橫向"><div>${icon('phone', 84)}</div></div>`
-    const base = $('#base'), buttons = [$('#bj'), $('#bn'), $('#ba'), $('#gauge'), $('#spd')]
+    const base = $('#base'), buttons = [$('#bj'), $('#ba'), $('#gauge'), $('#spd')]
     const measureBase = () => {
       this.root.classList.toggle('narrow', narrow())
       this.root.classList.toggle('short', VP.h - VP.t - VP.b < 290)
@@ -179,11 +188,11 @@ export class Hud {
     const I = this.input, release = [
       bindHold($('#bj'), () => { I.jump = I.jumpHeld = I.brake = true }, cancel => { I.jumpHeld = I.brake = false; if (cancel) I.jump = false }),
       bindAction($('#ba'), I),
-      bindHold($('#bn'), () => { I.jet = true }, () => { I.jet = false }),
     ]
+    for(const button of ['#bj','#ba']) $(button).addEventListener('pointerdown',()=>{this.click();navigator.vibrate?.(16)})
     I.releaseButtons = () => { for (const reset of release) reset() }
     $('#obj button').onclick = () => this.recall()
-    $('#bp').onclick = () => { this.click(); this.onPause() }; $('#bm').onclick = () => { this.click(); this.onMap() }
+    $('#bp').onclick = () => { this.click(); this.onPause() }
   }
   /** 一隻手指按著搖桿時，瀏覽器不會替第二根手指產生 click，滑桿也拖不動；這裡自己補上 */
   private second() {
@@ -197,7 +206,7 @@ export class Hud {
   }
   show(v: boolean) { for (const s of ['#hud', '#tr']) { $(s).classList.toggle('off', !v); $(s).style.pointerEvents = v ? '' : 'none'; $(s).style.visibility = v ? '' : 'hidden' } }
   private bar(id: string, k: number, t: string, bad: boolean, calm: boolean) { const e = at(id); cls(e, 'calm', calm); cls(e, 'bad', bad); if (calm) return; sty(at(id + ' u'), 'transform', `scaleX(${pct(k) / 100})`); txt(at(id + ' em'), t) }
-  vitals(o2: number, max: number, p: number, temp: number, mins: string) { this.bar('#vo', o2 / max, mins, o2 < .18, o2 > .45); this.bar('#vp', p, pct(p) + '%', p < .15, p > .4); this.bar('#vt', (temp - 30) / 8, temp.toFixed(1) + '°', temp < 34.5, temp > 35.8) }
+  vitals(o2: number, max: number, p: number, temp: number, mins: string) { this.bar('#vo', o2 / max, mins, o2 < .18, o2 >= .18); this.bar('#vp', p, pct(p) + '%', p < .15, p >= .15); this.bar('#vt', (temp - 30) / 8, temp.toFixed(1) + '°', temp < 34.5, temp > 35.8) }
   /** 平常只看得到最缺的那一樣，字大一點；點下去才看全部 */
   private low = 0
   base(on: boolean, bat = 0, cap = 1, net = 0, o2 = 0, w = 0, t = 0, power = false) {
@@ -205,15 +214,14 @@ export class Hud {
     const T = [`${pct(bat / cap)}%`, o2.toFixed(1), String(Math.round(w)), Math.round(t) + '°']
     for (let i = 0; i < 4; i++) { const x = at('#b' + (i + 1)), c = i !== this.low ? 'hide' : bad[i] ? 'dn' : !i && net >= 0 ? 'up' : ''; if (x.className !== c) x.className = c; if (i === this.low) txt(at('#b' + (i + 1) + ' em'), T[i]) }
   }
-  /** 目標：圖示一直在，名稱只在剛換目標時出現幾秒，點圖示可以再看一次 */
+  /** 保留任務的無障礙名稱及量測入口。 */
   private objK = ''; private objS = ''; private objT = 0
   objective(i: string, t: string, sub: string) { const o = at('#obj'), k = i + t; if (k !== this.objK) { this.objK = k; $('button', o).innerHTML = t ? icon(i, 28) : ''; $('button', o).setAttribute('aria-label', '目標：' + t); $('b', o).textContent = t; o.classList.remove('new'); this.pulse() } if (sub !== this.objS) { this.objS = sub; $('span', o).innerHTML = sub } }
   /** 換目標、太久沒進展：圖示跳一下就好，不寫字；想看名稱自己點 */
   pulse() { const o = $('#obj'); o.classList.remove('pop'); void o.offsetWidth; o.classList.add('pop') }
   recall() { $('#obj').classList.add('new'); this.objT = 5 }
   private mkI = ''
-  private markerRadius = 60
-  marker(x: number, y: number, on: boolean, t = '', i = 'flag', hot = false) { const m = at('#mk'); cls(m, 'hot', hot); if (i !== this.mkI) { this.mkI = i; at('#mk i').innerHTML = icon(i, 32) } cls(m, 'hide', !on); if (on) { sty(m, 'transform', `translate(${Math.round(x)}px,${Math.round(y)}px)${this.markerRadius === 60 ? '' : this.markerRadius === 38 ? ' scale(.64)' : ' scale(.46)'}`); txt(at('#mk span'), t) } }
+  marker(x: number, y: number, on: boolean, t = '', i = 'flag', hot = false, size=1) { const m = at('#mk'); cls(m, 'hot', hot); if (i !== this.mkI) { this.mkI = i; at('#mk i').innerHTML = icon(i, 32) } cls(m, 'hide', !on); if (on) { sty(m, 'transform', `translate(${Math.round(x)}px,${Math.round(y)}px) scale(${size})`); txt(at('#mk span'), t) } }
   /** 只畫圖示，不寫字（×5 這種數量除外）。zone：放手就能提早完成的甜蜜點（0–1）；big：1 換到大拇指的位置、跳縮到旁邊，2 手上拿著東西，跳先收起來 */
   private progress = -1; private zone: number[] | null = null
   action(a: Act | null, prog = 0, zone: number[] | null = null, big = 0) {
@@ -223,7 +231,7 @@ export class Hud {
       const B = at('#btns'); cls(B, 'big', layout > 0); cls(B, 'carry', layout > 1)
     }   // 手指還壓著時不換位置
     const key = a?.icon ?? null, label = a?.label ?? ''
-    if (key !== this.act || label !== this.actText) { const b = at('#ba'); this.handT = 0; this.act = key; this.actText = label; b.classList.toggle('hide', !a); if (!a) { b.classList.remove('dn'); this.input.actHeld = false } if (a) { $('i', b).innerHTML = icon(a.icon, 36); $('span', b).textContent = /[\u4e00-\u9fff]/.test(a.label) ? '' : a.label; b.setAttribute('aria-label', a.label || a.icon); b.classList.add('new') } }
+    if (key !== this.act || label !== this.actText) { const b = at('#ba'); this.handT = 0; this.act = key; this.actText = label; b.classList.toggle('hide', !a); if (!a) { b.classList.remove('dn'); this.input.actHeld = false } if (a) { $('i', b).innerHTML = icon(a.icon, 36); $('span', b).textContent = /[\u4e00-\u9fff]/.test(a.label) ? '' : a.label; b.setAttribute('aria-label', a.label || a.icon); b.dataset.icon=a.icon; b.animate?.([{scale:'.82'},{scale:'1.12'},{scale:'1'}],230); b.classList.add('new') } }
     if (a && (this.progress !== prog || this.zone !== zone)) { this.progress = prog; this.zone = zone; sty(at('#ba circle'), 'strokeDasharray', `${(prog * 283).toFixed(0)} 300`); const z = at('#ba .z'); sty(z, 'strokeDasharray', zone ? `0 ${(zone[0] * 283).toFixed(0)} ${((zone[1] - zone[0]) * 283).toFixed(0)} 300` : '0 300'); cls(z, 'in', !!zone && prog >= zone[0] && prog <= zone[1]) }
   }
   say(who: string, t: string, dur = 0) { this.queue.push([who, t, dur || 2.6 + t.length * .11]) }
@@ -248,6 +256,7 @@ export class Hud {
   tick(dt: number) {
     if (this.background || this.shell) return
     if (this.objT > 0 && (this.objT -= dt) <= 0) $('#obj').classList.remove('new')
+    if(this.aidTime>0 && (this.aidTime-=dt)<=0)at('#aid').hidden=true
     if (this.toT > 0 && (this.toT -= dt) <= 0) $('#toast').classList.remove('on')
     for (let i = this.fading.length - 1; i >= 0; i--) {
       const f = this.fading[i]
@@ -256,26 +265,25 @@ export class Hud {
     if (this.banT > 0) { this.banT -= dt; if (this.banT <= 0) this.root.classList.remove('ban', 'bn'); return } if (this.pops.length) { this.pop(); return } if (this.sayT > 0) { this.sayT -= dt * (this.queue.length > 1 ? 1.5 : 1); if (this.sayT <= 0) $('#say').classList.remove('on') } else if (this.queue.length && (this.sayT -= dt) < -.35) { const [w, t, d] = this.queue.shift()!; const e = $('#say'); e.innerHTML = ''; const s = document.createElement('small'); s.innerHTML = icon(FACE[w] ?? 'talk', 20); s.setAttribute('aria-label', w); e.append(s, brief(t)); e.classList.add('on'); this.sayT = d; this.onSay(w, t) } }
   /** 短短一閃的成績：連跳、過門、星星 */
   private toT = 0
-  assisting() { this.toast(ic('hand', '幫忙中')) }
+  private aidTime=0
+  assisting() { at('#aid').hidden=false; this.aidTime=2 }
   toast(html: string) { const e = $('#toast'); e.innerHTML = html; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); this.toT = 1.5 }
   onSay: (who: string, t: string) => void = () => {}
   /** 大標題和成果一個接一個出現，不會疊在一起，也不用按任何鍵 */
   banT = 0; private pops: [string, string, number][] = []
   private pop() { const [c, h, d] = this.pops.shift()!; this.banT = d; this.root.classList.toggle('ban', c === 'award'); this.root.classList.toggle('bn', c === 'banner'); const e = document.createElement('div'); e.className = c; e.innerHTML = h; e.style.setProperty('--d', d + .4 + 's'); this.root.append(e); this.fading.push({ el: e, left: d + .4 }) }
-  banner(a: string, b: string) { this.pops.push(['banner', `${a ? `<small>${a}</small>` : ''}<b>${b}</b>`, 2.6]) }
-  /** 用一串圖示說「什麼變成什麼」 */
-  award(list: (string | [string, string])[], join = 'next') { this.pops.push(['award', list.map((x, i) => { const [n, t] = typeof x === 'string' ? [x, ''] : x; return `${i && join ? `<s style="animation-delay:${i * .42 - .16}s">${icon(join, 24)}</s>` : ''}<div style="animation-delay:${i * .42}s">${icon(n, 62)}${t ? `<b>${t}</b>` : ''}</div>` }).join(''), 1.9 + list.length * .42]) }
+  banner(_a:string,_b:string) { this.pops.push(['banner','',.15]) }
+  /** 只顯示實際獎勵，步驟圖留在頂端。 */
+  award(list: (string | [string, string])[], _join = 'next') {
+    const rewards=list.flatMap(x=>typeof x==='string'?[]:[icon(x[0],24)+'<b>'+x[1]+'</b>'])
+    if(rewards.length)this.pops.push(['award',rewards.join(''),1.2])
+  }
   get popping() { return this.pops.length > 0 || this.banT > 0 }
   clearPops() { this.pops = []; this.banT = 0; this.root.classList.remove('ban', 'bn'); this.root.querySelectorAll('.banner,.award').forEach(e => e.remove()) }
-  /** 教學只用動畫：手指畫在真正要按的東西上。一次只有一隻手，步驟自己指定的（want）優先，其次才是共用的提示（hint） */
-  private wantK: Tip = NONE; private hintK: Tip = NONE
-  gesture(k: Tip[0], pose: Pose = k === 'move' || k === 'look' ? 'drag' : 'tap', dx = k === 'look' ? -110 : 0, dy = k === 'look' ? 0 : -48) { const w = this.wantK; if (!k && !w[0]) return; if (w[0] === k && w[1] === pose && Math.abs(w[2] - dx) + Math.abs(w[3] - dy) < 5) { this.point(); return } this.wantK = k ? [k, pose, dx, dy] : NONE; this.point() }
-  hint(t: Tip | null) { this.hintK = t ?? NONE; this.point() }
-  get want() { return this.wantK[0] }
   /** 使用上次量好的控制區，只有碰到才搜尋旁邊的空位，不在每格讀 DOM。 */
-  placeMarker(p: { x: number; y: number }, x: number, y: number) {
+  placeMarker(p: { x: number; y: number; size?: number }, x: number, y: number) {
     const tiny = narrow() || VP.h - VP.t - VP.b < 290
-    let r = this.markerRadius = tiny ? 38 : 60
+    let r = tiny ? 38 : 60
     let l = VP.l + r, right = VP.w - VP.r - r, top = VP.t + (tiny ? 102 : 90), bottom = VP.h - VP.b - r - 6
     const free = (u: number, v: number) => {
       if (u < l || u > right || v < top || v > bottom) return false
@@ -309,12 +317,17 @@ export class Hud {
     }
     if (best === Infinity) {
       // 高度不足時縮小圖釘，在控制區之間再找一次。
-      r = this.markerRadius = 27
+      r = 27; p.size=Math.min(.68,p.size??1)
       l = VP.l + r; right = VP.w - VP.r - r; top = VP.t + 94; bottom = VP.h - VP.b - 34
       for (let v = top; v <= bottom; v += 6)
         for (let u = l; u <= right; u += 6) test(u,v)
     }
   }
+  /** 教學只用動畫：手指畫在真正要按的東西上。一次只有一隻手，步驟自己指定的（want）優先，其次才是共用的提示（hint） */
+  private wantK: Tip = NONE; private hintK: Tip = NONE
+  gesture(k: Tip[0], pose: Pose = k === 'move' || k === 'look' ? 'drag' : 'tap', dx = k === 'look' ? -110 : 0, dy = k === 'look' ? 0 : -48) { const w = this.wantK; if (!k && !w[0]) return; if (w[0] === k && w[1] === pose && Math.abs(w[2] - dx) + Math.abs(w[3] - dy) < 5) { this.point(); return } this.wantK = k ? [k, pose, dx, dy] : NONE; this.point() }
+  hint(t: Tip | null) { this.hintK = t ?? NONE; this.point() }
+  get want() { return this.wantK[0] }
   private lastTip: Tip | null = null
   get currentTip() { return this.wantK[0] ? this.wantK : this.hintK }
   private point() {
@@ -330,9 +343,12 @@ export class Hud {
   }
   /** 手指的指尖要正好壓在能按的東西上：直接量按鈕現在的位置；按鈕還沒出現就先不畫 */
   private handT = 0
-  private aimHand(k: string) { const now = performance.now(); if (now < this.handT) return; this.handT = now + 900; const q = ({ move: '#joy', jump: '#bj', hold: '#ba', jet: '#bn', pwr: '#base' } as Record<string, string>)[k], e = document.querySelector<HTMLElement>('#gest .g'); if (!q || !e || (k === 'move' && !this.input.touch)) return; const r = $(q).getBoundingClientRect(); sty(e, 'visibility', r.width ? '' : 'hidden'); if (!r.width) { this.handT = now + 120; return } sty(e, 'right', 'auto'); sty(e, 'bottom', 'auto'); sty(e, 'left', r.left + r.width / 2 - 26 + 'px'); sty(e, 'top', (k === 'pwr' ? r.bottom - 8 : r.top + r.height / 2) - 7 + 'px') }
-  /** 做對了：手指變成綠色的勾，收起來 */
-  praise() { const g = at('#gest'), e = g.querySelector('.g'); if (!e) return; const r = e.getBoundingClientRect(), o = document.createElement('div'); o.className = 'yes'; o.innerHTML = icon('check', 40); o.style.left = r.left + 6 + 'px'; o.style.top = r.top - 13 + 'px'; this.root.append(o); this.fading.push({ el: o, left: .9 }) }
+  private aimHand(k: string) { const now = performance.now(); if (now < this.handT) return; this.handT = now + 900; const q = ({ move: '#joy', jump: '#bj', hold: '#ba', jet: '#ba', pwr: '#ba' } as Record<string, string>)[k], e = document.querySelector<HTMLElement>('#gest .g'); if (!q || !e || (k === 'move' && !this.input.touch)) return; const r = $(q).getBoundingClientRect(); sty(e, 'visibility', r.width ? '' : 'hidden'); if (!r.width) { this.handT = now + 120; return } sty(e, 'right', 'auto'); sty(e, 'bottom', 'auto'); sty(e, 'left', r.left + r.width / 2 - 28 + 'px'); sty(e, 'top', (k === 'pwr' ? r.bottom - 8 : r.top + r.height / 2) - 8 + 'px') }
+  praise() {
+    const o=document.createElement('div')
+    o.className='yes'; o.textContent='✦ ★ ✦'
+    this.root.append(o); this.fading.push({el:o,left:.9})
+  }
   /** ghost：示範中，指針是演給你看的 */
   gauge(o: { html: string; v: number; lo: number; hi: number; p: number; eligible?: boolean; ghost?: boolean } | null) { const g = at('#gauge'), good = !!o && !o.ghost && (o.eligible ?? (o.v > o.lo && o.v < o.hi)); cls(g, 'hide', !o); cls(g, 'ghost', !!o?.ghost); cls(g, 'good', good); if (!o) { if (g.firstChild) g.innerHTML = ''; return } if (!g.firstChild) g.innerHTML = '<b></b><div class="tr"><u></u><i></i></div><div class="p"><u></u></div>'; const b = $('b', g); if (b.dataset.h !== o.html) { b.dataset.h = o.html; b.innerHTML = o.html } sty(at('#gauge .tr u'), 'transform', `translateX(${(o.lo * 100).toFixed(1)}%) scaleX(${(o.hi - o.lo).toFixed(3)})`); const i = at('#gauge .tr i'); sty(i, 'transform', `translateX(${(Math.max(0, Math.min(1, o.v)) * 100).toFixed(1)}%)`); sty(i, 'color', good ? '#93e6b0' : o.v > o.hi ? '#ff7a5c' : '#fff'); sty(at('#gauge .p u'), 'transform', `scaleX(${pct(o.p) / 100})`) }
   /** 蓋在畫面上的面板；回傳關閉函式 */
@@ -354,8 +370,17 @@ export class Hud {
   warn(k: number) { sty(at('#warn'), 'opacity', k.toFixed(2)) }
   speed(v: number | null, bat = 0) { const e = at('#spd'); cls(e, 'hide', v === null); if (v === null) return; if (!e.firstChild) e.innerHTML = '<b></b><i><u></u></i>'; txt(at('#spd b'), Math.abs(v * 3.6).toFixed(0)); cls(at('#spd i'), 'lo', bat < .2); sty(at('#spd u'), 'transform', `scaleX(${bat.toFixed(2)})`) }
   /** 氣瓶存量 */
-  tank(k: number) { sty(at('#bn circle'), 'strokeDasharray', `${(k * 283).toFixed(0)} 300`); cls(at('#bn'), 'low', k < .04) }
-  mode(drive: boolean) { this.handT = 0; $('#hud').classList.toggle('drive', drive); $('#bj').innerHTML = icon(drive ? 'brake' : 'jump', 34); $('#bj').setAttribute('aria-label', drive ? '煞車' : '跳') }
+  private jetIcon=false
+  jumpIcon(jet:boolean,needed:boolean) {
+    const jump=at('#bj')
+    if(jump.hidden===(jet||needed)){jump.hidden=!(jet||needed);this.handT=0}
+    if(this.jetIcon===jet)return
+    this.jetIcon=jet
+    const b=$('#bj')
+    b.innerHTML=icon(jet?'jet':'jump',36)
+    b.setAttribute('aria-label',jet?'噴射':'跳')
+  }
+  mode(drive: boolean) { this.jetIcon=false;this.handT = 0; $('#hud').classList.toggle('drive', drive); $('#bj').innerHTML = icon(drive ? 'brake' : 'jump', 34); $('#bj').setAttribute('aria-label', drive ? '煞車' : '跳') }
   /** 頭盔視角：面罩邊框只在大小或夜色改變時重畫；太陽反光、呼氣霧氣是幾張小圖，每格只移動位置和濃淡 */
   private helmK = ''
   helmet(on: boolean, fog: number, sunX: number, sunY: number, sunK: number, dust: number, night: number) {

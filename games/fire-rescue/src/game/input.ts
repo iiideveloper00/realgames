@@ -3,6 +3,8 @@ import type { Pin } from './hud.ts'
 import { buttons, layout, view } from './screen.ts'
 const BUTTON: Record<string, string> = { act: '.a1', act2: '.a2', sprayd: '.spray', fog: '.fogb', crouch: '.crb', tic: '.ticb' }
 export class Input {
+  simple=false; left=false
+  private stickSide(x:number,y:number){return this.simple ? (x>=view.w/2)===this.left && !(x<28 && Math.abs(y-view.h/2)<29) : x<view.w*.42}
   mx = 0; my = 0; lx = 0; ly = 0; spray = false; hold = false; private keys = new Set<string>(); private ev = new Set<string>(); private stick = -1; private look = new Map<number, [number, number]>(); private sx = 0; private sy = 0; private on = false; private burst = 0; private sprayT = 0
   /** 能操作時，搖桿淡淡地待在左下角，不必靠說明 */
   get enabled() { return this.on } set enabled(v: boolean) { this.on = v; this.ring.classList.toggle('rest', v && this.touch); if (v) { this.home(); this.rejoin() } }
@@ -11,6 +13,7 @@ export class Input {
   homeAt(): [number, number] {
     if (this.stick >= 0) { this.center[0] = this.sx; this.center[1] = this.sy; return this.center }
     this.center[0] = Math.max(98, view.w * 0.17, view.left + 68)
+    if(this.left)this.center[0]=view.w-this.center[0]
     this.center[1] = view.h - Math.max(88, view.bottom + 68)
     return this.center
   }
@@ -29,6 +32,8 @@ export class Input {
     for (const cancel of this.cancels) cancel()
     this.born.clear(); this.mine.clear(); this.reset()
   }
+  guideRoot?:HTMLElement
+  onSlide?: (x:number,y:number,dx:number,dy:number)=>void
   onStick?: () => void
   home() { if (this.stick >= 0) return; this.onStick?.(); const [x, y] = this.homeAt(); this.ring.style.transform = `translate(${x}px,${y}px)` }
   el: HTMLElement; knob: HTMLElement; ring: HTMLElement; sens = 1; touch = matchMedia('(pointer:coarse)').matches; private mouse = false; private kSpray = false; private bSpray = false; private bHold = false
@@ -46,20 +51,29 @@ export class Input {
     document.addEventListener('mousedown', (e) => { if (!this.frozen && document.pointerLockElement) { if (e.button === 0) this.kSpray = true; if (e.button === 2) this.fire('fog') } }); document.addEventListener('mouseup', () => (this.kSpray = false))
   }
   /** 還按著的手指：按下去的位置、現在的位置 */ private born = new Map<number, [number, number, number, number]>(); private mine = new Set<number>(); private again: (() => void)[] = []
+  get touching(){return !!(this.born.size || this.downs.size || this.stick>=0 || this.look.size || this.keys.size)}
   /** 還在過場或選單時手指就已經按著：輪到玩家操作時直接接手，不必放開再按一次 */
   private adopt() {
-    const T = { capture: true, passive: true } as const; addEventListener('pointerdown', (e) => { if (this.frozen || e.pointerType === 'mouse') return; this.born.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]); /* 按在按鈕、滑桿上的手指不接去轉視角 */ if ((e.target as Element | null)?.closest?.('button,input')) this.mine.add(e.pointerId) }, T); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.born.clear(); this.mine.clear() } })
-    addEventListener('pointermove', (e) => { const b = this.born.get(e.pointerId), id = e.pointerId; if (b) { b[2] = e.clientX; b[3] = e.clientY } if (!b || !this.on || this.pending.has(id) || id === this.stick || this.look.has(id) || this.mine.has(id)) return; if (this.stick < 0 && b[0] < view.w * 0.42) { this.hold1(id, b[0], b[1]); this.move(e) } else this.look.set(id, [e.clientX, e.clientY]); try { this.el.setPointerCapture(id) } catch { /* 合成事件 */ } }, T)
+    const T = { capture: true, passive: true } as const; addEventListener('pointerdown', (e) => { if (this.frozen || e.pointerType === 'mouse' && !this.simple) return; this.born.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]); /* 按在按鈕、滑桿上的手指不接去轉視角 */ if ((e.target as Element | null)?.closest?.('button,input')) this.mine.add(e.pointerId) }, T); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.born.clear(); this.mine.clear() } })
+    addEventListener('pointermove', (e) => { const b = this.born.get(e.pointerId), id = e.pointerId; if (b) { b[2] = e.clientX; b[3] = e.clientY } if (!b || !this.on || this.pending.has(id) || id === this.stick || this.look.has(id) || this.mine.has(id)) return; if (this.stick < 0 && this.stickSide(b[0],b[1])) { this.hold1(id, b[0], b[1]); this.move(e) } else this.look.set(id, [e.clientX, e.clientY]); try { this.el.setPointerCapture(id) } catch { /* 合成事件 */ } }, T)
     for (const t of ['pointerup', 'pointercancel'] as const) addEventListener(t, (e) => { this.born.delete(e.pointerId); this.mine.delete(e.pointerId); if (e.pointerId === this.stick || this.look.has(e.pointerId)) this.up(e) }, T) }
   /** 面板關掉（或過場結束）的那一刻：還按著的手指馬上接回搖桿、視角、水柱，不必放開重按，也不必先動一下 */
-  private rejoin() { for (const [id, b] of this.born) { if (id === this.stick || this.look.has(id) || this.mine.has(id)) continue; if (this.stick < 0 && b[0] < view.w * 0.42) { this.hold1(id, b[0], b[1]); this.drag(b[2], b[3]) } else this.look.set(id, [b[2], b[3]]) } for (const f of this.again) f() }
+  private rejoin() { for (const [id, b] of this.born) { if (id === this.stick || this.look.has(id) || this.mine.has(id)) continue; if (this.stick < 0 && this.stickSide(b[0],b[1])) { this.hold1(id, b[0], b[1]); this.drag(b[2], b[3]) } else this.look.set(id, [b[2], b[3]]) } for (const f of this.again) f() }
   private hold1(id: number, x: number, y: number) { this.stick = id; this.ox=x; this.oy=y
     const [r,b,d]=buttons.cr, l=layout(), edge=view.w-l.right-r-d
     this.sx = Math.max(74, view.left + 68, Math.min(view.w * 0.36, x)); this.sy = Math.min(view.h - Math.max(74, view.bottom + 68), Math.max(90, view.top + 68, y))
     if (this.sy+66 > view.h-l.bottom-b-d) this.sx=Math.max(view.left+62,Math.min(this.sx,edge-66))
+    if(this.simple){this.sx=x;this.sy=y}
     this.ring.style.transform = `translate(${this.sx}px,${this.sy}px)`; this.ring.classList.add('on'); this.onStick?.() }
   /** 把 DOM 按鈕接成動作；aim=true 時按住拖曳也能轉視角 */
   button(b: HTMLElement, name: string, o: { aim?: boolean; hold?: 'spray' | 'act' } = {}) {
+    if(name==='primary'){
+      b.addEventListener('pointerdown',e=>{
+        if(this.frozen || b.hidden)return
+        e.stopPropagation();e.preventDefault();this.fire(name)
+      })
+      return
+    }
     const ids = new Map<number, [number, number]>(), grip = (at: number) => { if (o.hold === 'spray') { this.bSpray = true; this.sprayT = at } if (o.hold === 'act') this.bHold = true }; /* 暫停時手指還按著就接回來；已經在別處放開的，這顆鈕也要放開 */ this.again.push(() => { if (!ids.size) return; for (const k of [...ids.keys()]) if (!this.mine.has(k)) ids.delete(k); if (!ids.size) { b.classList.remove('on'); return } if (o.hold === 'spray') this.bSpray = true; if (o.hold === 'act') this.bHold = true })
     this.cancels.push(() => {
       for (const id of ids.keys()) if (b.hasPointerCapture?.(id)) b.releasePointerCapture(id)
@@ -80,24 +94,27 @@ export class Input {
     }
     return this.ev.delete(n)
   }
-  private addLook(dx: number, dy: number) { const k = 844 / Math.max(600, view.w) * 1.5; this.lx += dx * k; this.ly += dy * k; this.swiped(dx, dy) }
+  private addLook(dx: number, dy: number) { if(this.simple)return; const k = 844 / Math.max(600, view.w) * 1.5; this.lx += dx * k; this.ly += dy * k; this.swiped(dx, dy) }
   private swiped(dx: number, dy: number) { this.looked += Math.abs(dx) + Math.abs(dy); this.turned += dx; this.dropped += dy; if (this.kSpray) this.aimed += Math.hypot(dx, dy) }
   private down(e: PointerEvent) {
-    if (this.frozen || !this.enabled) return; if (e.pointerType === 'mouse') { this.mouse = true; if (!document.pointerLockElement && e.button === 0) { try { const r = this.el.requestPointerLock?.() as Promise<void> | undefined; r?.catch?.(() => {}) } catch { /* 無頭環境沒有指標鎖定 */ } } }
+    if (this.frozen || !this.enabled || this.simple && e.clientX<28 && Math.abs(e.clientY-view.h/2)<29) return; if (!this.simple && e.pointerType === 'mouse') { this.mouse = true; if (!document.pointerLockElement && e.button === 0) { try { const r = this.el.requestPointerLock?.() as Promise<void> | undefined; r?.catch?.(() => {}) } catch { /* 無頭環境沒有指標鎖定 */ } } }
     if (!this.mouse || e.pointerType !== 'mouse') this.downs.set(e.pointerId, [e.clientX, e.clientY, e.timeStamp])
     try { this.el.setPointerCapture(e.pointerId) } catch { /* 合成事件 */ }
     // 標記可能在下一格重新排位。短按沿用按下時的目標，拖出門檻才啟動搖桿。
     const pin = this.downs.has(e.pointerId) && this.pickPin?.(e.clientX, e.clientY)
     if (pin) { this.pending.set(e.pointerId, pin); return }
-    if (e.clientX < view.w * 0.42 && this.stick < 0) { this.hold1(e.pointerId, e.clientX, e.clientY); this.move(e) }
+    if (this.stickSide(e.clientX,e.clientY) && this.stick < 0) { this.hold1(e.pointerId, e.clientX, e.clientY); this.move(e) }
     else this.look.set(e.pointerId, [e.clientX, e.clientY])
   }
   private move(e: PointerEvent) {
+    const start=this.downs.get(e.pointerId)
+    if(this.onSlide && start && Math.hypot(e.clientX-start[0],e.clientY-start[1])>14)
+      this.onSlide(start[0],start[1],e.clientX-start[0],e.clientY-start[1])
     if (this.pending.has(e.pointerId)) {
       const [x,y] = this.downs.get(e.pointerId)!
       if (Math.hypot(e.clientX-x,e.clientY-y) < 12) return
       this.pending.delete(e.pointerId); this.downs.delete(e.pointerId)
-      if (x < view.w * 0.42 && this.stick < 0) this.hold1(e.pointerId,x,y)
+      if (this.stickSide(x,y) && this.stick < 0) this.hold1(e.pointerId,x,y)
       else this.look.set(e.pointerId,[x,y])
     }
     if (e.pointerId === this.stick) { this.drag(e.clientX, e.clientY); return }
@@ -105,9 +122,9 @@ export class Input {
   }
   private drag(x: number, y: number) { let dx = x - this.ox, dy = y - this.oy; const l = Math.hypot(dx, dy), R = 52; if (l > R) { dx *= R / l; dy *= R / l } // 觸控仍推滿 52px，圓鈕半徑 27px，留在 62px 底圈內。
     const scale = 35 / R
-    this.knob.style.transform = `translate(${dx*scale}px,${dy*scale}px)`; const d = Math.min(1, l / R), k = d < 0.14 ? 0 : (d - 0.14) / 0.86 / Math.max(d, 0.01); this.tx = (dx / R) * k; this.ty = (dy / R) * k }
+    this.knob.style.transform = `translate(${dx*scale}px,${dy*scale}px)`; const d = Math.min(1, l / R), k = d === 1 ? 1 : d < .07 ? 0 : (d - .07) / .93 / Math.max(d, 0.01); this.tx = (dx / R) * k; this.ty = (dy / R) * k }
   private tx = 0; private ty = 0
-  private up(e: PointerEvent) { const q = this.downs.get(e.pointerId); if (q) { this.downs.delete(e.pointerId); if (e.type === 'pointerup' && e.timeStamp - q[2] < 280 && Math.hypot(e.clientX - q[0], e.clientY - q[1]) < 12) { this.taps.push({id:e.pointerId,at:[e.clientX,e.clientY],pin:this.pending.get(e.pointerId)}) } this.pending.delete(e.pointerId) } if (e.pointerId === this.stick) { this.stick = -1; this.tx = this.ty = 0; this.knob.style.transform = ''; this.ring.classList.remove('on'); this.home() } this.look.delete(e.pointerId) }
+  private up(e: PointerEvent) { const q = this.downs.get(e.pointerId); if (q) { this.downs.delete(e.pointerId); if (e.type === 'pointerup' && e.timeStamp - q[2] < (this.simple?650:280) && Math.hypot(e.clientX - q[0], e.clientY - q[1]) < 12) { this.taps.push({id:e.pointerId,at:[e.clientX,e.clientY],pin:this.pending.get(e.pointerId)}) } this.pending.delete(e.pointerId) } if (e.pointerId === this.stick) { this.stick = -1; this.tx = this.ty = 0; this.knob.style.transform = ''; this.ring.classList.remove('on'); this.home() } this.look.delete(e.pointerId) }
   private get holding() { return this.bHold || this.keys.has('KeyE') || this.keys.has('Space') }
   poll(dt: number) {
     this.released=this.releasePending && !this.holding; this.releasePending=false

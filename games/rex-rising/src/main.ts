@@ -17,7 +17,7 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T, 
 if (import.meta.env.DEV && U.has('cold')) { const G = WebGL2RenderingContext.prototype, f = G.shaderSource, L: number[] = ((window as any).__sh = []), k = Math.random(), lk = G.linkProgram; G.shaderSource = function (s, t) { f.call(this, s, t.replace(/void main\s*\(\s*\)\s*\{/, `float cold_${String(k).slice(2)}() { return ${k}; }\n$&`)) }; G.linkProgram = function (p) { L.push(Math.round(performance.now())); lk.call(this, p) } }
 const manual = U.has('manual')
 multiTap(); if (manual) simulate(); loadSave(); const touch = matchMedia('(pointer: coarse)').matches; const q0 = (U.get('q') ?? save.q ?? (touch ? 'mid' : 'high')) as Quality
-const g = new Game($('#c'), ['low', 'mid', 'high'].includes(q0) ? q0 : 'mid'), m = new Missions(g); audio.vol.music = save.vm; audio.vol.sfx = save.vs; audio.vol.voice = save.vv; const den = new Den(g, m), hunts = den.hunts, map = new GameMap(g, hunts); g.hud.onTick = (dt) => map.update(dt)
+const g = new Game($('#c'), ['low', 'mid', 'high'].includes(q0) ? q0 : 'mid'), m = new Missions(g); audio.vol.music = save.vm; audio.vol.sfx = save.vs; audio.vol.voice = save.vv; const den = new Den(g, m), hunts = den.hunts, map = new GameMap(g, hunts); g.hud.onTick = () => map.update()
 const story = $('#story'), startButton = $('#start')
 const bar = $('#load'); bar.innerHTML = Array.from({ length: 9 }, () => ICON.foot).join(''); let ready = false, started = false; /** 載入中先按下的：載好就照做 */ let want: (() => void) | null = null
 const ask = (f: () => void) => { want = f; audio.unlock(); audio.play('tap', { vol: 0.6 }); document.body.classList.add('want') }
@@ -25,10 +25,10 @@ const title = $('#title'), menu = $('#menu')
 /** 換場：眼前的畫面留一張，直接換過去再把它化開，不必等全黑 */
 const cross = () => { g.render(); g.hud.melt(g.r.domElement) }
 /** 首頁上方一句短訊；again：變成重新載入的按鈕（index.html 裡，程式沒起來也能用） */ const oops = (t: string, again = false) => (window as any).__oops(t, again)
-let trip = 0, told = false; /** 正按住的那顆按鈕 */ let hb: HTMLElement | null = null, ht = 0, hid = -1
+let trip = 0, told = false
 function warnSave(failed = unsaved) { if (failed && !told) { told = true; oops('無法存檔') } }
 function home() { trip++; document.body.classList.remove('want'); menu.classList.remove('soon'); g.unbusy(); if (started) cross(); if (started && m.ranked && m.cp === save.cp && !save.done && !hunts.on) { save.el = Math.round(m.elapsed); void putSave().then(ok => warnSave(ok === false)) } started = false; g.paused = portalPaused; audio.setPaused(portalPaused || document.hidden || lost); menu.classList.remove('on'); title.classList.remove('off'); g.hud.show(false); g.hud.cine(false); g.hud.fade(0, 0.4); sync(); den.home(); label(); warnSave() }
-function label() { const has = save.cp > 0 || save.hatched; document.body.classList.toggle('mine', has); $('#start').textContent = has ? '繼續' : '開始'; $('#again').hidden = !has; mark() }
+function label() { const has = save.cp > 0 || save.hatched; document.body.classList.toggle('mine', has); $('#station').textContent = CP_NAMES[save.cp]; $('#again').hidden = !has; mark() }
 $('#again').innerHTML = ICON.again; menu.querySelectorAll<HTMLElement>('[data-i]').forEach((e) => { e.innerHTML = ICON[e.dataset.i!] }); const primed = prime()
 // 先讓按鈕變色並送出一格，再拆開離巢、切場和第一格任務。
 function afterPaint(id: number, work: () => void) {
@@ -83,11 +83,11 @@ async function full(f: () => void) {
 }
 const fail = m.onFail = () => { home(); oops('載入失敗') }
 hunts.onDone = reason => { home(); if (reason) oops(reason) }
-m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = hunt; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, Math.max(storyLimit(), save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = (CP_SHORT[i] ?? n) + (i >= 16 ? '★'.repeat(save.tut?.['crown:' + i] ?? 0) : ''); const here = i === (nextTrek() ?? save.cp); if (here) { b.setAttribute('aria-current', 'step'); b.textContent = '▶ ' + b.textContent } b.setAttribute('aria-label', here ? n + '，目前位置' : n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
+m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = hunt; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, Math.max(storyLimit(), save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = (CP_SHORT[i] ?? n) + (i >= 16 ? '★'.repeat(save.tut?.[(i >= 18 ? 'bay:' : 'crown:') + i] ?? 0) : ''); const here = i === (nextTrek() ?? save.cp); if (here) { b.setAttribute('aria-current', 'step'); b.textContent = '▶ ' + b.textContent } b.setAttribute('aria-label', here ? n + '，目前位置' : n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
 function pause(on: boolean) { if (!started || g.paused === on || portalPaused && !on) return; unhold(); g.paused = on; menu.classList.toggle('on', on); g.coach.flash(null); audio.setPaused(on); g.input.reset(); if (on) { (document.querySelector('#vm') as HTMLInputElement).value = String(audio.vol.music); (document.querySelector('#vs') as HTMLInputElement).value = String(audio.vol.sfx); (document.querySelector('#vv') as HTMLInputElement).value = String(audio.vol.voice) } else { last = performance.now(); g.hud.peek() } }
 function openMap(on: boolean) { if (on) { if (!started || g.paused || !g.playing) return; g.paused = true; g.coach.learn('map'); g.coach.hand.hide(); audio.setPaused(true); g.input.reset(); audio.play('tap', { vol: 0.5 }); map.show() } else if (map.open) { map.hide(); g.paused = false; audio.setPaused(false); g.input.reset(); last = performance.now(); g.hud.peek() } }
 /** 首頁最該按的那一顆：第一次玩會有手指點著它 */
-g.coach.home = () => started || g.paused || story.classList.contains('on') || document.body.classList.contains('busy') ? null : den.open ? (den.view === 'home' && den.first && document.querySelector<HTMLElement>(`#den [data-d="${den.first}"]`)) || document.querySelector<HTMLElement>('#den .big') : startButton
+g.coach.home = () => !$('#confirm').hidden || started || g.paused || story.classList.contains('on') || document.body.classList.contains('busy') ? null : den.open ? (den.view === 'home' && den.first && document.querySelector<HTMLElement>(`#den [data-d="${den.first}"]`)) || document.querySelector<HTMLElement>('#den .big') : startButton
 /** 暫停頁的「？」：停在原地，把這個年紀會用的操作一個一個在真正的位置上示範；點一下換下一個、叉叉或返回鍵收掉，放完回到暫停頁。學過的紀錄留著，回去玩時把現在該做的那一招再示範一次 */
 const demo = document.createElement('div'); demo.id = 'demo'; demo.innerHTML = `<p></p><button aria-label="關閉">${ICON.close}</button>`; document.body.append(demo); let di = -1, dt_ = 0, wasCine = false, L: Op[] = []
 const drawLesson = () => { g.hud.joy(null); if (L[di] === 'look') { const [x, y] = g.hud.base; g.hud.joy({ x, y, dx: 0, dy: -0.85 }) } g.coach.demo(L[di]); }
@@ -96,27 +96,63 @@ const undemo = () => { if (di < 0) return; clearTimeout(dt_); di = -1; document.
 /** 切出去或外層暫停時，示範停在這一頁 */ const doze = (on: boolean) => { if (di < 0) return; clearTimeout(dt_); if (!on) dt_ = window.setTimeout(lesson, 6000) }
 const replay = () => { unhold(); L = g.coach.lessons(); g.coach.urge(5, true); wasCine = g.hud.inCine; g.hud.cine(false); menu.classList.remove('on'); document.body.classList.add('demo'); di = -1; lesson() }; demo.addEventListener('click', (e) => { audio.play('tap', { vol: 0.5 }); if ((e.target as HTMLElement).closest('button')) undemo(); else lesson() })
 
-map.onOpen = () => openMap(true); map.onClose = () => openMap(false)
-/** 畫質放在首頁：點一下換一檔，葉子越多越精緻 */
+map.onClose = () => openMap(false)
+/** 畫質放在暫停頁：點一下換一檔，葉子越多越精緻 */
 const QS: Quality[] = ['low', 'mid', 'high'], QN = ['流暢', '標準', '精緻'], ql = $('#ql'); const mark = () => { const i = QS.indexOf(g.quality); ql.innerHTML = ICON[`leaf${i + 1}`]; ql.setAttribute('aria-label', `畫質：${QN[i]}`) }
 ql.onclick = () => { g.setQuality(QS[(QS.indexOf(g.quality) + 1) % 3]); save.q = g.quality; putSave(); audio.play('tap', { vol: 0.5 }); mark() }
+const confirmBox = $('#confirm')
+let pending: (() => void) | null = null
 $('#start').onclick = () => begin(save.cp);
-/** 程式還沒載完就先按了開始：網頁先記著，這裡接手 */ if (document.body.dataset.tap) { if (!den.open) begin(save.cp); else if (den.first) den.act(den.first) }
-g.hud.onPause = g.input.onPause = () => di >= 0 ? undemo() : map.open ? openMap(false) : pause(!g.paused)
-/** 重來和回巢會丟掉眼前的進度：要按住一下才生效，按到就放開只會看到圈圈跑一段 */
-const HOLD = 600; const act = (a?: string) => { if (a === 'retry') { pause(false); if (menu.classList.contains('soon')) return; /* 恐龍還在下載：這一趟本來就要從頭開始，不能先跑去故事 */ if (hunts.on) m.redo?.(); else void m.run(m.cp) } if (a === 'home') home() }
-/** 切出去、開了外層選單、或另一根手指先按了別的：按到一半的不算 */ function unhold() { clearTimeout(ht); hb?.classList.remove('hold'); hb = null; hid = -1 } addEventListener('blur', unhold)
-const drop = (e: PointerEvent) => { if (!hb || e.pointerId !== hid) return; /* 手指滑出按鈕也算放開 */ if (e.type === 'pointermove' && hb.contains(document.elementFromPoint(e.clientX, e.clientY))) return; clearTimeout(ht); const b = hb; hb = null; b.classList.remove('hold'); b.classList.add('nope'); setTimeout(() => b.classList.remove('nope'), 900); /* 點一下就放開：在它上面示範按住 */ if (e.type === 'pointerup') g.coach.flash(b) }
-const press = (b: HTMLElement, e: PointerEvent, f: () => void) => { if (portalPaused || document.hidden) return; const revision = save.rv; hid = e.pointerId; clearTimeout(ht); hb?.classList.remove('hold'); hb = b; b.classList.remove('nope'); b.classList.add('hold'); audio.play('tap', { vol: 0.4 }); ht = window.setTimeout(() => {
-  if (hb !== b || hid !== e.pointerId) return
-  unhold()
-  if (portalPaused || document.hidden || di >= 0) return
-  if (b === $('#again') ? started || den.open || revision !== save.rv || b.hidden || !b.getClientRects().length : !g.paused || !menu.classList.contains('on')) return
-  g.coach.flash(null); f()
-}, HOLD) }
-menu.addEventListener('pointerdown', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a=retry],[data-a=home]'); if (b) press(b, e, () => act(b.dataset.a)) })
-/* 首頁的從頭開始會清掉故事進度，一樣要按住 */ $('#again').addEventListener('pointerdown', (e) => press($('#again'), e, () => { if (started || document.hidden || portalPaused) return; void restartStory(() => !started && !portalPaused && !document.hidden && !den.open && !$('#again').hidden).then(ok => { if (ok) begin(0); else if (!started && !portalPaused) home() }) })); for (const k of ['pointermove', 'pointerup', 'pointercancel'] as const) addEventListener(k, drop, { passive: true }); menu.addEventListener('contextmenu', (e) => e.preventDefault())
-menu.addEventListener('click', (e) => { if (e.target === menu) return pause(false); const b = (e.target as HTMLElement).closest('button'); if (!b) return; const a = b.dataset.a; if (a === 'resume') pause(false); if (a === 'help') { audio.play('tap', { vol: 0.5 }); replay() } /* 長按只由 press 完成，放開後的 click 不再重做。 */ })
+/** 程式還沒載完就先按了開始：網頁先記著，這裡接手 */ if (document.body.dataset.tap) { if (!den.open) begin(save.cp); else den.act(den.first ?? 'today') }
+g.hud.onPause = g.input.onPause = () => pending ? unhold() : di >= 0 ? undemo() : map.open ? openMap(false) : pause(!g.paused)
+const act = (a?: string) => { if (a === 'retry') { pause(false); if (menu.classList.contains('soon')) return; /* 恐龍還在下載：這一趟本來就要從頭開始，不能先跑去故事 */ if (hunts.on) m.redo?.(); else void m.run(m.cp) } if (a === 'home') home() }
+
+function unhold() { pending = null; confirmBox.hidden = true }
+function confirmAction(icon: string, f: () => void) {
+  if (portalPaused || document.hidden) return
+  pending = f; confirmBox.firstElementChild!.innerHTML = icon; confirmBox.hidden = false
+  g.coach.hand.hide()
+}
+$('#no').onclick = unhold
+$('#yes').onclick = () => {
+  const f = pending; unhold()
+  if (!portalPaused && !document.hidden) f?.()
+}
+addEventListener('blur', unhold)
+$('#again').onclick = () => {
+  const rv = save.rv
+  confirmAction(ICON.again, () => {
+    if (started || den.open || rv !== save.rv) return
+    void restartStory(() => !started && !portalPaused && !document.hidden && !den.open && !$('#again').hidden).then(ok => {
+      if (ok) begin(0); else if (!started && !portalPaused) home()
+    })
+  })
+}
+const house = '<svg viewBox="0 0 40 40" stroke="currentColor" fill="none" stroke-width="3"><path d="M4 19 20 5 36 19M9 15v19h22V15M17 34V23h6v11"/></svg>'
+if (window.parent !== window) for (const b of [$('#portalMenu'),$('#portalTitle')]) {
+  b.hidden = false; b.innerHTML = house
+  b.onclick = () => window.parent.postMessage({type:'portal-home'},location.origin)
+}
+const prefs = () => {
+  g.input.leftHand = !!save.leftHand; g.hud.swap(!!save.leftHand)
+  $('#swap').classList.toggle('on',!!save.leftHand)
+  $('#assist').classList.toggle('on',!save.precise)
+  $('#assist').setAttribute('aria-pressed',String(!save.precise))
+  $('#swap').setAttribute('aria-pressed',String(!!save.leftHand))
+}
+prefs()
+$('#swap').onclick = () => { save.leftHand = !save.leftHand; prefs(); g.coach.reset(false); putSave() }
+$('#assist').onclick = () => { save.precise = !save.precise; prefs(); putSave() }
+$('#mapButton').innerHTML = ICON.eye
+$('#mapButton').onclick = () => { if (g.playing && !portalPaused) { pause(false); openMap(true) } }
+menu.addEventListener('click', e => {
+  if (e.target === menu) return pause(false)
+  const a = (e.target as HTMLElement).closest('button')?.dataset.a
+  if (a === 'resume') pause(false)
+  if (a === 'help') replay()
+  if (a === 'home' || a === 'retry' && !menu.classList.contains('soon'))
+    confirmAction(a === 'home' ? ICON.nest : ICON.again, () => act(a))
+})
 for (const [id, k] of [['#vm', 'music'], ['#vs', 'sfx'], ['#vv', 'voice']] as const) $(id).addEventListener('input', (e) => { const v = Number((e.target as HTMLInputElement).value); audio.vol[k] = v; audio.levels(); if (k === 'music') save.vm = v; else if (k === 'sfx') save.vs = v; else save.vv = v; putSave() })
 addEventListener('pointerdown', () => audio.unlock(), { passive: true }); let last = performance.now(), lost = false, turned = false; const turn = () => {
   const up = innerWidth <= 700 && innerHeight > innerWidth
@@ -137,7 +173,7 @@ const portal = (on: boolean) => { portalPaused = on; unhold(); doze(on); if (on)
 /* 另一個分頁也開著這一款：停在首頁的這一頁跟上那邊的進度 */ addEventListener('storage', (e) => { storageChanged(e); if ((e.key === SAVE || e.key === null || e.key === SAVE + '-b' || e.key === SAVE + '-daily') && ready && !started) { unhold(); if (sync()) { den.home(); label() } } })
 addEventListener('message', (e) => { if (FRAME && e.origin === location.origin && e.source === parent && e.data?.type === 'portal-pause') portal(!!e.data.paused) })
 document.addEventListener('visibilitychange', () => document.hidden ? faked() ? portal(true) : away() : back()); CapApp.addListener('pause', away).catch(() => {}); CapApp.addListener('resume', back).catch(() => {})
-/** Android 返回鍵 */ const onBack = () => { if (portalPaused) return; if (di >= 0) undemo(); else if (map.open) openMap(false); else if (started) pause(!menu.classList.contains('on')); /* 暫停時再按就回遊戲：要離開得按住回巢 */ else if (document.querySelector('#story.on')) document.querySelector('#story')!.classList.remove('on'); else if (den.view !== 'home') den.home(); else void CapApp.exitApp() }; CapApp.addListener('backButton', onBack).catch(() => {})
+/** Android 返回鍵 */ const onBack = () => { if (portalPaused) return; if (pending) unhold(); else if (di >= 0) undemo(); else if (map.open) openMap(false); else if (started) pause(!menu.classList.contains('on')); /* 暫停時再按就回遊戲：要離開得確認回巢 */ else if (document.querySelector('#story.on')) document.querySelector('#story')!.classList.remove('on'); else if (den.view !== 'home') den.home(); else void CapApp.exitApp() }; CapApp.addListener('backButton', onBack).catch(() => {})
 /* 在入口網站的框裡不自己鎖方向、不自己進全螢幕，由外層處理 */ if (!FRAME && 'orientation' in screen) (screen.orientation as any).lock?.('landscape')?.catch?.(() => {})
 let fps = 60
 /** 出圖節奏：上限 60、先降解析度再降一檔畫質、還是撐不住就穩定 30。?uncap=1 全部關掉（量餘裕用） */
@@ -169,6 +205,12 @@ requestAnimationFrame(frame)
 ;(window as any).__game = { cps: CP_NAMES.length, get g() { simulate(); return g }, get m() { simulate(); return m }, get audio() { simulate(); return audio }, get save() { simulate(); return save }, get den() { simulate(); return den }, get hunts() { simulate(); return hunts }, get map() { simulate(); return map },
   get pace() { const { lv, half, eco, off, target, res } = pace; return Object.freeze({ lv, half, eco, off, target, res }) },
   openMap(on: boolean) { simulate(); openMap(on) }, daily, today() { simulate(); return today() }, free, get AREAS() { simulate(); return AREAS },
+  bay(scene: 'fish' | 'turn' | 'duel' = 'fish') {
+    simulate()
+    const cp = scene === 'fish' ? 18 : 19
+    ;(save.bay ??= {})[cp] = { step: scene === 'duel' ? 9 : 0, clean: 0, skips: 0 }
+    this.jump(cp)
+  },
   crown(scene: 'prey' | 'herd' | 'leader' | 'ridge' = 'prey') {
     simulate()
     const cp = scene === 'prey' ? 16 : 17

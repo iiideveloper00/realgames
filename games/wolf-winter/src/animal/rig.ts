@@ -49,7 +49,7 @@ export class Rig {
   gait = 'walk'; phase = 0; onFoot: FootEvent | null = null; legs: Leg[] = []; headPos = V(); mouth = V(); scale: number
   private g: Gait = { ph: [0, .5, .25, .75], duty: .63, lift: .075 }
   private P: THREE.Vector3[]; private O: THREE.Quaternion[]; private R: THREE.Vector3[]; private bi: Record<string, number>
-  private y = 0; private pitch = 0; private roll = 0; private init = false; private hy = 0; private hp = 0; private sway = 0; private swayV = 0; private lean = 0; private T = 0; private seed = Math.random() * 100; private k: number; private W = new THREE.Matrix4(); private bodyQ = Q(); private inv = Q(); private org = V()
+  private y = 0; private pitch = 0; private roll = 0; private init = false; private hy = 0; private hp = 0; private sway = 0; private swayV = 0; private lean = 0; private T = 0; private seed = Math.random() * 100; private k: number; private bodyQ = Q(); private inv = Q(); private org = V()
   private earT = 0; private earA = [0, 0]; private flexN = 0
   constructor(public sp: Species, scale = 1) {
     this.scale = scale; this.skel = new RigSkeleton(sp.bones.length); this.bi = sp.bi; this.k = sp.height / 0.8
@@ -72,7 +72,8 @@ export class Rig {
     const s = Math.sqrt(1 / (this.k * this.scale)), u = v * s     // 以 Froude 相似換算到狼的尺度
     return (this.gait === 'walk' ? 0.62 + 0.50 * u : this.gait === 'trot' ? 1.45 + 0.20 * u : 1.85 + 0.085 * u) * s
   }
-  update(dt: number, ground: Ground) {
+  glide = 0
+  update(dt: number, ground: Ground, pose = true) {
     if (!this.init) this.place(this.pos.x, this.pos.z, this.yaw, ground)
     this.T += dt; const v = this.speed, kk = this.k * this.scale, u = v / Math.sqrt(kk)
     { const a = this.w, b = this.want, k = 1 - Math.exp(-4.5 * dt); a.crouch += (b.crouch - a.crouch) * k; a.sit += (b.sit - a.sit) * k; a.lie += (b.lie - a.lie) * k; a.howl += (b.howl - a.howl) * k; a.feed += (b.feed - a.feed) * k; a.rear += (b.rear - a.rear) * k; a.shake += (b.shake - a.shake) * k; a.brace += (b.brace - a.brace) * k; a.air += (b.air - a.air) * (1 - Math.exp(-14 * dt)); a.side += (b.side - a.side) * (1 - Math.exp(-5 * dt)) }
@@ -84,13 +85,26 @@ export class Rig {
     this.g.duty += (G.duty - this.g.duty) * kb; this.g.lift += (G.lift - this.g.lift) * kb
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw)
     // 是否需要邁步：移動中、原地轉身、或腳離站姿太遠
-    let off = 0; for (let i = 0; i < 4; i++) { const l = this.legs[i]; this.toWorld(l.rest.x, l.rest.z, t1); off = Math.max(off, hyp(l.world.x - t1.x, l.world.z - t1.z)); if (!l.planted) off = 1 }
-    const active = v > 0.06 || Math.abs(this.yawRate) > 0.25 || off > 0.13 * kk; const f = active ? this.strideFreq(Math.max(v, Math.abs(this.yawRate) * .35 * kk)) * (v < .06 ? 1.25 : 1) : 0
+    // 移動時必須邁步，只有靜止才要檢查是否離開站姿。
+    let active = v > .06 || Math.abs(this.yawRate) > .25
+    for (let i = 0; !active && i < 4; i++) {
+      const l = this.legs[i]
+      this.toWorld(l.rest.x, l.rest.z, t1)
+      active = !l.planted || hyp(l.world.x - t1.x, l.world.z - t1.z) > .13 * kk
+    }
+    const f = active ? this.strideFreq(Math.max(v, Math.abs(this.yawRate) * .35 * kk)) * (v < .06 ? 1.25 : 1) : 0
     this.phase = (this.phase + f * dt) % 1
     const air = this.w.air, T = f > 0 ? 1 / f : 1
     for (let i = 0; i < 4; i++) {
       const l = this.legs[i], limping = i === this.limp; const duty = this.g.duty * (limping ? .62 : 1); const p = (this.phase - this.g.ph[i] + 2) % 1
-      if (!active) { l.sw = 0; if (!l.planted) { l.planted = true; l.world.copy(l.cur); l.world.y = ground(l.world.x, l.world.z) } }
+      if (this.glide) {
+        // 前掌向前撐、後掌向外犁雪，內側收短，落點仍交給原有的四腿 IK。
+        const brake = this.w.crouch * (1-air) * this.k
+        const width = (l.fore ? .148 : .205) + l.side*this.yawRate*.038
+        this.toWorld(l.rest.x+l.side*width*brake, l.rest.z+(l.fore ? .19 : -.135)*brake, l.world)
+        l.world.y = ground(l.world.x, l.world.z)
+        l.planted = true; l.sw = 0
+      } else if (!active) { l.sw = 0; if (!l.planted) { l.planted = true; l.world.copy(l.cur); l.world.y = ground(l.world.x, l.world.z) } }
       else if (p < duty) {
         if (!l.planted) { l.planted = true; l.world.copy(l.cur); l.world.y = ground(l.world.x, l.world.z); if (air < .4) this.onFoot?.(i, l.world, this.yaw, v) }
         l.sw = 0; if (this.slip > 0) { l.world.x += this.slip * s * v * .55 * dt; l.world.z += this.slip * c * v * .55 * dt }
@@ -108,10 +122,10 @@ export class Rig {
     // 身體高度與傾斜：由前後落腳處地面決定
     const zf = this.legs[2].rest.z * this.scale, zh = this.legs[0].rest.z * this.scale
     const gf = ground(this.pos.x + s * zf, this.pos.z + c * zf), gh = ground(this.pos.x + s * zh, this.pos.z + c * zh), gl = ground(this.pos.x + c * .25 * kk, this.pos.z - s * .25 * kk), gr = ground(this.pos.x - c * .25 * kk, this.pos.z + s * .25 * kk)
-    const yT = (gf + gh) * .5; this.y = damp(this.y, yT, 14, dt); if (Math.abs(this.y - yT) > .5) this.y = yT
-    this.pitch = damp(this.pitch, Math.atan2(gf - gh, zf - zh), 9, dt); this.lean = damp(this.lean, clamp(-this.yawRate * v * .030, -.30, .30), 6, dt); this.roll = damp(this.roll, Math.atan2(gl - gr, .5 * kk) * .35, 6, dt)
+    const yT = (gf + gh) * .5; this.y = this.glide ? yT : damp(this.y, yT, 14, dt); if (Math.abs(this.y - yT) > .5) this.y = yT
+    this.pitch = damp(this.pitch, Math.atan2(gf - gh, zf - zh), 9, dt); this.lean = damp(this.lean, clamp(this.glide ? this.yawRate * .25 : -this.yawRate * v * .030, -.30, .30), 6, dt); this.roll = damp(this.roll, Math.atan2(gl - gr, .5 * kk) * .35, 6, dt)
     this.pos.y = this.y
-    this.pose(dt, u)
+    if (pose) this.pose(dt, this.glide ? 0 : u)
   }
 
   private pose(dt: number, u: number) {
@@ -121,9 +135,19 @@ export class Rig {
     // 起伏：走路每步兩次小起伏、小跑彈跳、奔跑前後俯仰＋脊椎屈伸
     let dy = wk * Math.sin(ph * 2 + .6) * .010 + tr * (-Math.cos(ph * 2 + .55)) * .020 * clamp(u / 3, .5, 1.2) + gl * Math.sin(ph - .4) * (.055 + hr * .14) - .012 * clamp(u / 4, 0, 1)
     let pit = gl * Math.sin(ph + 1.15) * .105 + wk * Math.sin(ph * 2) * .010
+    if(sp==='bison'){
+      // 每次前蹄承重時肩峰下沉。位移在腿部 IK 前完成，支撐腳仍留在雪面。
+      dy+=wk*Math.sin(ph*2+.6)*.009-tr*Math.cos(ph*2+.55)*.012
+      pit+=(wk+tr)*Math.sin(ph*2+.35)*.024
+    }
     const flex = gl * Math.cos(ph + .44) * .40 * (sp === 'deer' || sp === 'stag' ? .5 : 1) - gl * .05
     if (this.limp >= 0) { const s = this.legs[this.limp].planted && u > .1 ? 1 : 0; this.hp += (s - this.hp) * Math.min(1, dt * 14); dy -= this.hp * .015; pit += (this.legs[this.limp].fore ? 1 : -1) * this.hp * .07 }
     const cr = w.crouch; dy -= cr * .185 + this.sink / (k * this.scale) * .85; pit += w.sit * .60 + w.rear * .95 + this.airPitch * w.air - w.brace * .06
+    if (this.glide) {
+      const brake = cr*(1-w.air)
+      dy -= brake*(.096+.042*Math.abs(this.yawRate))
+      pit -= brake*.055
+    }
     dy -= w.sit * .29 + w.lie * .47 + w.feed * .07 + w.brace * .04; dy += w.rear * .16
     // 身體座標系
     const bq = this.bodyQ.setFromAxisAngle(Y, this.yaw); q1.setFromAxisAngle(X, -this.pitch); bq.multiply(q1); q1.setFromAxisAngle(Z, this.lean + this.roll * (1 - w.side) + w.side * 1.42 + Math.sin(T * 26) * .16 * w.shake); bq.multiply(q1)
@@ -159,7 +183,21 @@ export class Rig {
     // 輸出：身體矩陣 × 關節旋轉 × 靜止位移
     const M = this.skel.boneMatrices!, S = this.scale
     for (let i = 0; i < R.length; i++) {
-      q2.copy(bq).multiply(O[i]); t1.copy(P[i]).multiplyScalar(S).applyQuaternion(bq).add(this.org); t2.copy(R[i]).multiplyScalar(S).applyQuaternion(q2); t1.sub(t2); this.W.makeRotationFromQuaternion(q2).scale(t3.set(S, S, S)).setPosition(t1); this.W.toArray(M, i * 16)
+      // 直接寫入 column-major 骨骼貼圖，靜止點共用同一組旋轉基底。
+      q2.multiplyQuaternions(bq, O[i])
+      const { x, y, z, w } = q2, a = 2*S, xx = x*a, yy = y*a, zz = z*a
+      const m0 = S-y*yy-z*zz, m1 = x*yy+w*zz, m2 = x*zz-w*yy
+      const m4 = x*yy-w*zz, m5 = S-x*xx-z*zz, m6 = y*zz+w*xx
+      const m8 = x*zz+w*yy, m9 = y*zz-w*xx, m10 = S-x*xx-y*yy
+      const j = i*16, r = R[i]
+      M[j]=m0; M[j+1]=m1; M[j+2]=m2; M[j+3]=0
+      M[j+4]=m4; M[j+5]=m5; M[j+6]=m6; M[j+7]=0
+      M[j+8]=m8; M[j+9]=m9; M[j+10]=m10; M[j+11]=0
+      t1.copy(P[i]).multiplyScalar(S).applyQuaternion(bq).add(this.org)
+      M[j+12]=t1.x-m0*r.x-m4*r.y-m8*r.z
+      M[j+13]=t1.y-m1*r.x-m5*r.y-m9*r.z
+      M[j+14]=t1.z-m2*r.x-m6*r.y-m10*r.z
+      M[j+15]=1
     }
     const hb = B.head; q2.copy(bq).multiply(O[hb]); this.headPos.copy(P[hb]).multiplyScalar(S).applyQuaternion(bq).add(this.org)
     const jw = R[B.jaw]; this.mouth.set(0, jw.y - R[hb].y, (jw.z - R[hb].z) * (sp === 'bear' ? 5 : 4.6)).multiplyScalar(S).applyQuaternion(q2).add(this.headPos)

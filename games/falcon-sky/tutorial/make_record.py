@@ -1,25 +1,38 @@
-"""產生錄影腳本 record.json：python tutorial/make_record.py，再照 TUTORIAL.md 用 probe.mjs 錄"""
+"""建立入口網站的單指操作錄影腳本。只輸出 JSON，不啟動瀏覽器。"""
 import json
 from pathlib import Path
-D = Path(__file__).parent; ROOT = 'E:/1000_claude/realgames/falcon-sky'
-KIT = r"""(()=>{Element.prototype.requestFullscreen=()=>Promise.resolve();const G=()=>window.__game;
-window.T={lead:(done,ms)=>new Promise(r=>{const p=document.getElementById('pad'),x0=innerWidth*.22,y0=innerHeight*.70,E=(t,x,y)=>(t==='pointerdown'?p:document).dispatchEvent(new PointerEvent(t,{pointerId:77,pointerType:'mouse',clientX:x,clientY:y,bubbles:true}));let x=x0,y=y0,on=false;const t=performance.now(),h=setInterval(()=>{const s=G().sim,w=s.teach&&s.way>=0?s.way*Math.PI/4:NaN;if(done()||performance.now()-t>ms){clearInterval(h);if(on)E('pointerup',x,y);r([done()?'ok':'逾時',Math.round(performance.now()-t)]);return}if(w!==w&&!on)return;if(!on){on=true;E('pointerdown',x0,y0)}const a=w===w?x0+Math.cos(w)*58:x0,b=w===w?y0+Math.sin(w)*58:y0;x+=(a-x)*.18;y+=(b-y)*.18;E('pointermove',x,y)},33)}),until:(f,ms)=>new Promise(r=>{const t=performance.now(),h=setInterval(()=>{let v=0;try{v=f()}catch(e){}if(v||performance.now()-t>ms){clearInterval(h);r(v?'ok '+Math.round(performance.now()-t):'逾時')}},30)}),id:()=>G().sim.phase==='fly'?G().sim.cur.id:G().sim.phase,btn:s=>{const e=[...document.querySelectorAll('#panel button,button')].filter(b=>{const r=b.getBoundingClientRect();return r.width>8&&r.height>8&&(b.matches(s)||(b.textContent+(b.ariaLabel||'')).includes(s))})[0];if(!e)return null;const r=e.getBoundingClientRect();return [((r.x+r.width/2)/innerWidth).toFixed(4),((r.y+r.height/2)/innerHeight).toFixed(4)]}};
-const D=()=>[...document.querySelectorAll('html>div>div')].filter(d=>d.style.borderRadius==='50%');addEventListener('pointerup',e=>{for(const d of D()){const m=/translate\(([-\d.]+)px, ([-\d.]+)px/.exec(d.style.transform);if(m&&Math.hypot(m[1]-e.clientX,m[2]-e.clientY)<6){d.style.transition='opacity .3s';d.style.opacity=0}}},true);
-addEventListener('touchstart',()=>setTimeout(()=>{for(const d of D())if(d.style.transition==='none'||!d.style.transition)d.style.opacity=1}),true);return 'ok'})()"""
-js = lambda s: ['js', s]; until = lambda c, ms: js(f'T.until(()=>{c},{ms})'); W = lambda ms: ['wait', ms]; cap = lambda s: ['cap', s, 'top'] if s else ['cap', '']
-GO, TUCK, PAUSE = (.150, .572), (.911, .81), (.957, .085)
-def slide(i, a, b, n=8): return [['down', i, *a]] + [x for k in range(1, n + 1) for x in (['move', i, round(a[0] + (b[0] - a[0]) * k / n, 4), round(a[1] + (b[1] - a[1]) * k / n, 4)], W(25))]
-def press(i, p, shot=None): return [['down', i, *p], W(210)] + ([['shot', shot]] if shot else []) + [W(160), ['up', i]]
-do = [js(KIT), W(900), js("T.btn('.main')"), ['rec'], cap('按一下就起飛'), W(1700), *press(1, GO, '01'), cap(''), until("T.id()==='steer'&&__game.stage.dimTo===0&&__game.stage.view==='chase'", 20000),
-      W(1500), cap('左手推，就會轉彎'), W(400), *slide(1, (.22, .70), (.285, .70)), W(700), ['shot', '02'], until("T.id()!=='steer'", 6000), W(500), ['up', 1], cap(''), until("T.id()==='stoop'", 6000), W(500),
-      cap('右手按住，收翅俯衝'), W(500), ['down', 2, *TUCK], W(900), ['shot', '03'], until("__game.sim.held", 9000), W(500), ['up', 2], W(700), cap(''), until("T.id()==='home'&&__game.sim.wind>0&&__game.stage.view==='chase'", 9000),
-      cap('帶回巢，餵孩子'), W(900), *slide(1, (.22, .70), (.285, .70)), until("T.id()==='nest'", 16000), ['up', 1], W(1700), ['shot', '04'], W(1200), cap(''), until("T.id()==='find'&&__game.stage.view==='chase'", 9000), W(600),
-      ['rec', 0], js("(async()=>{const G=__game;G.set({mission:8,stage:8,done:true,prey:40,pts:30,days:9,tips:255});await G.stage.more();G.start(8);await new Promise(r=>setTimeout(r,3000));await G.bot();G.step(60,1/60,s=>{const m=s.marker,f=s.falcon;if(s.cur.id!=='reach'||!m)return false;const x=m.p.x-f.pos.x,z=m.p.z-f.pos.z,d=Math.hypot(x,z);return d<125&&(x*f.vel.x+z*f.vel.z)/(d*Math.hypot(f.vel.x,f.vel.z))>.995});await G.bot(false);G.stage.cut();G.manual(false);return T.id()})()"), ['rec'],
-      # 還沒學會的動作遊戲不代做，所以這一段要有人推：T.lead 照畫面上示範手指的方向推搖桿（程式送的指標事件，不是觸控）
-      cap('跟鷹群一起盤旋'), js("T.lead(()=>__game.sim.ring.on,14000)"), W(500), cap('把圈子推到發亮處'), js("(T.p=T.lead(()=>!!__game.save.cnt.m_ring,9000),1)"), W(900), ['shot', '05'], js("T.p"), W(3600), ['rec', 0],
-      js("(async()=>{const G=__game;await G.bot();G.step(90,1/60,s=>s.cur.id==='sail');await G.bot(false);G.stage.cut();G.manual(false);return T.id()+' '+G.sim.ring.on})()"), ['rec'],
-      cap('收翅，滑向下一座島'), W(700), ['down', 2, *TUCK], W(1500), ['up', 2], W(2200), cap(''),
-      cap('累了就按暫停'), W(700), *press(1, PAUSE, '06'), W(1500), cap(''), ['rec', 0],
-      js("(async()=>{const G=__game;G.set({mission:12,stage:12,done:true,prey:60,pts:30,days:14});await G.stage.more();G.toTitle();await new Promise(r=>setTimeout(r,2500));return [T.btn('.main'),T.id()]})()"), ['rec'], cap('每天一趟新的飛行'), W(1700), *press(1, GO, '07'), cap(''),
-      until("T.id()!=='title'&&__game.stage.dimTo===0", 15000), W(4200), ['rec', 0]]
-json.dump({'tag': 'tut', 'rec': 1, 'w': 960, 'h': 444, 'dpr': 1.3334, 'max': 200, 'music': ROOT + '/public/audio/soar.m4a', 'vol': .5, 'crf': 30, 'do': do}, open(D / 'record.json', 'w', encoding='utf-8'), ensure_ascii=False); print(len(do), '個動作')
+
+D = Path(__file__).parent
+ROOT = D.parent.as_posix()
+def js(s):
+    return ['js', '(async()=>{const G=window.__game;' + s + ';return G.sim.phase})()']
+
+def shot(n):
+    return ['shot', '%02d' % n]
+
+def wait(s):
+    return js('await G.until(()=>'+s+')')
+
+def fly(i):
+    return js('G.start(%d);await G.until(()=>G.sim.mi===%d&&G.sim.phase==="fly"&&!document.querySelector("#hud.hide"))' % (i, i))
+
+def press():
+    return js('G.press("#tuck")')
+
+ready = wait('G.sim.cruise.ready')
+do = [js("""G.until=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待畫面逾時')};
+G.press=q=>{const b=document.querySelector(q);if(!b||!b.getBoundingClientRect().width)throw Error(q);b.click()};
+await G.until(()=>G.ready&&!G.hud.cover);G.set({mission:0,stage:0,pts:0,prey:0,done:false,stars:[],cnt:{},at:undefined});await G.toTitle()"""),
+      ['wait',950], ['rec'], shot(1), js('G.press("#panel .main")'),
+      wait('G.sim.phase==="fly"&&G.sim.cruise.ready'), shot(3), press(),
+      wait('G.sim.cruise.nearNest'), shot(4), press(), ['wait',2700], ['rec',0],
+      fly(1), ['rec'], ['wait',2250], shot(2), ready, press(), ['wait',800], ['rec',0],
+      fly(2), ['rec'], ready, shot(5), press(), ['wait',1200], ['rec',0],
+      fly(14), ['rec'], ready, shot(9), press(), ['wait',1400], ['rec',0],
+      fly(12), js('await G.bot();G.step(45,1/60,s=>s.cur.id==="drop");await G.bot(false);G.manual(false)'),
+      ['rec'], ready, shot(7), press(), ['wait',2000], ['rec',0],
+      fly(13), ['rec'], ['wait',1800], shot(8), ['wait',1100], ['rec',0],
+      js('G.set({mission:12,stage:12,done:true,pts:40});await G.toTitle();G.press("#panel .chapters")'),
+      ['wait',700], ['rec'], shot(6), js('G.press("#panel button[aria-label=今日飛行]")'), ['wait',5500], ['rec',0]]
+(D/'record.json').write_text(json.dumps(dict(tag='tut',rec=1,w=960,h=444,dpr=1.3334,max=200,
+    music=ROOT+'/public/audio/soar.m4a',vol=.5,crf=30,do=do),ensure_ascii=False),encoding='utf8')

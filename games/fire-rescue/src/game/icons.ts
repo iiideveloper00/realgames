@@ -2,6 +2,10 @@
 const S = (d: string, x = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${x}>${d}</svg>`
 const drop = (x: number, y: number, s: number) => { const f = (v: number) => +v.toFixed(2); return `M${f(x)} ${f(y - 2 * s)}c0 0 ${f(1.6 * s)} ${f(1.8 * s)} ${f(1.6 * s)} ${f(2.9 * s)}a${f(1.6 * s)} ${f(1.6 * s)} 0 0 1 ${f(-3.2 * s)} 0c0 ${f(-1.1 * s)} ${f(1.6 * s)} ${f(-2.9 * s)} ${f(1.6 * s)} ${f(-2.9 * s)}z` }
 export const I: Record<string, string> = {
+  dozer: S('<rect x="2" y="14" width="15" height="5" rx="2.5"/><path d="M4 14V5h7l1 5h4v4M17 16l4-2m-1-4 2 9h-3M5 16.5h9"/>'),
+  line: S('<path d="M3 20V5m18 15V5M3 5l5 2-5 2m18-4-5 2 5 2M7 16h2m3 0h1m3 0h2"/>'),
+  elbow: S('<path d="M2 6h8q8 0 8 8v8M2 12h7q3 0 3 3v7M4 4v10m6 6h10"/>'),
+  pipe: S('<path d="M2 9h20M2 15h20M4 7v10m16-10v10"/>'),
   ladderT: S('<path d="M2.500 17v-3.500H12M12 17V10.500h5l4 3.500v3h-2.500M9 17h5.500M4.500 17h-2"/><circle cx="6.800" cy="17.500" r="2"/><circle cx="16.500" cy="17.500" r="2"/><path d="M4.500 13L18.500 5M6 14L20 6.500M8 11l1 1.500M11.500 9l1 1.500M15 7l1 1.500"/>'),
   craneT: S('<path d="M4.500 17h-2V9H13v8H9M13 17v-6.500h4l4 3.500v3h-2.500M14.500 17H13"/><circle cx="6.800" cy="17.500" r="2"/><circle cx="16.500" cy="17.500" r="2"/><path d="M5 9V5h8.500l2.500 1.500V8"/><path d="M2.500 12.500H13"/>'),
   wheel: S('<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2.200"/><path d="M3.700 10.800l6.200.6M20.300 10.800l-6.200.6M12 14.200v6.200"/>'),

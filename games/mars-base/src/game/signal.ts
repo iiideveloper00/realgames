@@ -42,7 +42,16 @@ export function signalPanel(g: Game, exit: () => void, finish: (done: (ok: boole
     const dials = [...el.querySelectorAll<HTMLButtonElement>('[data-dial]')]
     const head = el.querySelector('strong')!, row = el.querySelector('.dials')!
     const leave = el.querySelector<HTMLButtonElement>('.cx')!
-    let busy = false, complete = false
+    let busy = false, complete = false, assisted=false, idle=0
+    const remind=()=>{
+      if(!el.isConnected || complete || !dials[0].isConnected)return
+      if(!busy && g.takeHelp('dial',++idle/4)){
+        const i=nextDial(f)
+        if(i>=0){assisted=true;idle=0;dials[i].click()}
+      }
+      g.after(250,remind,true)
+    }
+    if(g.helpOn)g.after(250,remind,true)
     // 由九點回到十二點仍然順時針走一格。
     const turns = dials.map((_,i) => angle(f,i))
     const draw = (reset = false) => {
@@ -84,6 +93,7 @@ export function signalPanel(g: Game, exit: () => void, finish: (done: (ok: boole
     dials.forEach((b,i) => {
       b.onclick = () => {
         if (busy || complete || h.shell || h.background || !el.isConnected) return
+        if(nextDial(f)===i)idle=0
         const before = f.signal, last = f.dials
         row.classList.remove('reset')
         const win = turnDial(f,i,draw)
@@ -94,7 +104,7 @@ export function signalPanel(g: Game, exit: () => void, finish: (done: (ok: boole
           commit()
         } else {
           if (before !== f.signal) {
-            g.learn('dial'); g.snd.ok()
+            if(!assisted)g.learn('dial'); g.snd.ok();assisted=false;idle=0
             // 立即存下一組，畫面先停在三個綠勾。離開再回來仍是可玩的盤面。
             busy = true
             g.after(450, () => {

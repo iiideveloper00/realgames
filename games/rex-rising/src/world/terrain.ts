@@ -128,6 +128,13 @@ export class Terrain {
           vec3 c = A[0]*b.x + A[1]*b.y + A[2]*b.z + A[3]*b.w; float sand = smoothstep(0.30, 0.75, vSa.x); vec3 nn = Nn[0]*b.x + Nn[1]*b.y + Nn[2]*b.z + Nn[3]*b.w;
           float mac = gn(p * 0.045) * 0.6 + gn(p * 0.21 + 7.0) * 0.4; c *= 0.72 + 0.56 * mac;
           if (sand > 0.0) { float gl = dot(c, vec3(0.4, 0.4, 0.2)), rp = sin(p.x * 5.0 + gn(p * 0.5) * 7.0) * 0.5 + 0.5; vec3 sc = vec3(0.50, 0.405, 0.275) * (0.70 + gl * 1.6) * (0.90 + 0.10 * rp * (1.0 - far)); sc = mix(sc, vec3(0.62, 0.55, 0.42), smoothstep(0.72, 0.80, gn(p * 2.7)) * 0.35 * (1.0 - far)); c = mix(c, sc, sand); }
+          // 河灘的深淺泥帶和礫粒沿著原法線分布。只取已讀回的材質，不追加貼圖採樣。
+          if (p.y > 172.0 && p.y < 242.0 && vFogW.y < 1.4) {
+            float bar = smoothstep(.0, .18, vFogW.y) * (1.0 - smoothstep(.55, 1.4, vFogW.y));
+            float gravel = smoothstep(.38, .69, mac + (nn.z - .5) * .7);
+            c *= mix(vec3(1.), mix(vec3(.48,.56,.59), vec3(1.28,1.17,.97), gravel), bar);
+            nn.xy = (nn.xy - .5) * (1. + bar * .45) + .5;
+          }
           float wet = 1.0 - smoothstep(0.02, 0.55 - sand * 0.2, vFogW.y + sin(uTime * 0.55 + p.y * 0.05) * 0.10 * sand); float pud = 0.0; if (uWet > 0.0) { vec2 pw = p + vec2(gn(p * 0.23 + 3.0), gn(p * 0.23 + 9.0)) * 5.0; float pn = gn(pw * 0.11) * 0.5 + gn(pw * 0.27 + 7.0) * 0.32 + gn(pw * 0.8 + 2.0) * 0.18; pud = uWet * smoothstep(0.60, 0.68, pn + b.z * 0.10) * smoothstep(0.82, 0.97, normalize(vNw).y); } c *= mix(1.0, 0.45, max(wet, uWet * 0.55)); gR = mix(0.95 - 0.12 * b.z, 0.32, max(wet, uWet * 0.6)); gR = mix(gR, 0.10, pud);
           if (uAsh > 0.0) { float a = uAsh * smoothstep(0.62, 0.92, normalize(vNw).y) * (0.30 + 0.70 * smoothstep(0.30, 0.62, gn(p * 0.21 + 4.0) * 0.6 + gn(p * 0.83) * 0.4)) * (1.0 - wet); c = mix(c, vec3(0.215, 0.232, 0.262) * (0.76 + 0.48 * gn(p * 3.1)), a * 0.86); }
           if (vSa.y > 0.01) { float al = smoothstep(0.08, 0.62, vSa.y + (gn(p * 0.45) - 0.5) * 0.35) * (1.0 - wet), n1 = gn(p * 0.35 + 2.0), n2 = gn(p * 1.9 + 5.0), gl = dot(c, vec3(0.33)); vec4 k = texture2D(uCrk, p / 38.0), k2 = texture2D(uCrk, p.yx / 13.0 + 0.37);
@@ -180,18 +187,37 @@ export class Terrain {
     for (const b of this.blocks) { let far = true; for (const c of b.q) if (c.m.geometry !== c.g[2]) far = false; if (b.m.visible !== far) { b.m.visible = far; for (const c of b.q) c.m.visible = !far } } }
 }
 /** 水面：深度漸層、菲涅耳、雙層波紋 */
+// 閃電落點 xz 和瞬時亮度，沿用水面法線。
+export const lightning = { value: new THREE.Vector3() }
+// xy 是水面擾動中心，z 是強度，w 是波前半徑。共用既有水材質。
+export const wake = { value: new THREE.Vector4() }
 export function makeWater(height: THREE.Texture, env: { value: THREE.Texture | null }, nrm: THREE.Texture) {
   nrm.wrapS = nrm.wrapT = THREE.RepeatWrapping
   const m = new THREE.MeshStandardMaterial({ color: 0x1b2a24, roughness: 0.06, metalness: 0, transparent: true, depthWrite: false })
-  fx(m, { key: 'water', ibl: 1, uniforms: { uHt: { value: height }, uWn: { value: nrm }, uRain: G.uRain }, fragPars: 'uniform highp sampler2D uHt; uniform sampler2D uWn; uniform float uRain; vec3 wN; float rh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); } vec2 rip(vec2 p, float t){ vec2 i = floor(p), f = fract(p) - 0.5; float k = rh(i), u = fract(t + k); vec2 o = f - (vec2(rh(i + 3.1), rh(i + 7.7)) - 0.5) * 0.5; float r = length(o); return o / max(r, 1e-3) * sin((r - u * 0.42) * 46.0) * smoothstep(0.09, 0.0, abs(r - u * 0.42)) * (1.0 - u); }',
+  fx(m, { key: 'water', ibl: 1, uniforms: { uBolt: lightning, uWake: wake, uHt: { value: height }, uWn: { value: nrm }, uRain: G.uRain }, fragPars: 'uniform vec3 uBolt; uniform vec4 uWake; uniform highp sampler2D uHt; uniform sampler2D uWn; uniform float uRain; vec3 wN; float rh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); } vec2 rip(vec2 p, float t){ vec2 i = floor(p), f = fract(p) - 0.5; float k = rh(i), u = fract(t + k); vec2 o = f - (vec2(rh(i + 3.1), rh(i + 7.7)) - 0.5) * 0.5; float r = length(o); return o / max(r, 1e-3) * sin((r - u * 0.42) * 46.0) * smoothstep(0.09, 0.0, abs(r - u * 0.42)) * (1.0 - u); }',
     frag: [['#include <map_fragment>', /* glsl */`{ vec2 p = vFogW.xz; vec2 uv = (p + ${HALF.toFixed(1)}) / ${CELL.toFixed(1)}; uv = clamp(uv, vec2(0.0), vec2(319.99)); ivec2 i0 = ivec2(floor(uv)); vec2 f = fract(uv); float sea = smoothstep(176.0, 214.0, p.x);
         float h = mix(mix(texelFetch(uHt, i0, 0).r, texelFetch(uHt, i0 + ivec2(1,0), 0).r, f.x), mix(texelFetch(uHt, i0 + ivec2(0,1), 0).r, texelFetch(uHt, i0 + ivec2(1,1), 0).r, f.x), f.y);
         float dep = ${WATER.toFixed(1)} - h; vec2 fl = vec2(1.0, 0.25); vec3 n = texture2D(uWn, p * 0.11 + fl * uTime * 0.035).xyz + texture2D(uWn, p * 0.31 - fl.yx * uTime * 0.05).xyz + texture2D(uWn, p * 0.9 + uTime * 0.07).xyz * 0.6 - 1.3; n += (texture2D(uWn, p * vec2(0.035, 0.018) - vec2(uTime * 0.022, 0.0)).xyz * 2.0 - 1.0) * sea * 1.1; float riv = smoothstep(164.0, 186.0, p.y) * (1.0 - sea); if (riv > 0.0) n += (texture2D(uWn, vec2(p.x * 0.045 - uTime * 0.13, p.y * 0.13)).xyz * 2.0 - 1.0 + texture2D(uWn, vec2(p.x * 0.11 - uTime * 0.27, p.y * 0.24)).xyz - 0.5) * riv * 0.9; float nk = mix(0.42, 0.62, sea) / (1.0 + distance(vFogW, cameraPosition) * 0.004); wN = normalize(vec3(n.x * nk, 1.0, n.y * nk)); if (uRain > 0.0) { float rf = uRain * smoothstep(60.0, 8.0, distance(vFogW, cameraPosition)); if (rf > 0.0) { vec2 q = rip(p * 1.3, uTime * 1.3) + rip(p * 2.1 + 5.0, uTime * 1.7); wN = normalize(wN + vec3(q.x, 0.0, q.y) * 0.55 * rf); } }
         diffuseColor.rgb = mix(mix(vec3(0.10, 0.105, 0.07), vec3(0.012, 0.03, 0.028), smoothstep(0.0, 1.6, dep)), mix(vec3(0.085, 0.135, 0.115), vec3(0.008, 0.034, 0.045), smoothstep(0.0, 3.2, dep)), sea); diffuseColor.a = smoothstep(0.0, 0.10, dep) * mix(0.42, 0.95, smoothstep(0.0, 0.9, dep));
-        float foam = smoothstep(0.16, 0.02, dep + (n.x + n.y) * 0.09) * step(0.0, dep); diffuseColor.rgb += foam * 0.05; if (riv > 0.0) { /* 水流拉出的泡沫線 */ float st = texture2D(uWn, vec2(p.x * 0.030 - uTime * 0.085, p.y * 0.34)).r * texture2D(uWn, vec2(p.x * 0.012 - uTime * 0.03, p.y * 0.09 + 0.4)).g, f2 = smoothstep(0.36, 0.52, st + smoothstep(1.3, 0.2, dep) * 0.10) * riv * step(0.02, dep); diffuseColor.rgb = mix(diffuseColor.rgb, uFogCol * 0.85 + 0.03, f2 * 0.34); }
+        if (uWake.z > 0.0) {
+          vec2 delta = p - uWake.xy;
+          float r = length(delta), wave = r - uWake.w + n.x * .14;
+          float lift = uWake.z * (1.0 - smoothstep(.05, .9, abs(wave))) * smoothstep(.04, .38, r);
+          wN = normalize(wN + vec3(delta.x, 0., delta.y) * (sin(wave * 10.) * lift / max(r, .01)));
+          diffuseColor.rgb += (.10 + n.y * .08) * lift;
+        }
+        float foam = smoothstep(0.16, 0.02, dep + (n.x + n.y) * 0.09) * step(0.0, dep); diffuseColor.rgb += foam * 0.05; if (riv > 0.0) { /* 水流拉出的泡沫線 */ float st = texture2D(uWn, vec2(p.x * 0.030 - uTime * 0.085, p.y * 0.34)).r * texture2D(uWn, vec2(p.x * 0.012 - uTime * 0.03, p.y * 0.09 + 0.4)).g, f2 = smoothstep(0.36, 0.52, st + smoothstep(1.3, 0.2, dep) * 0.10) * riv * step(0.02, dep); diffuseColor.rgb = mix(diffuseColor.rgb, uFogCol * 0.85 + 0.03, f2 * (0.32 + 0.24 * (1.0 - smoothstep(0.18, 1.2, dep)))); }
         if (sea > 0.0) { float w = dep * 3.4 + uTime * 0.62 + (n.x * 1.6 + texture2D(uWn, p * 0.021).g * 5.0), cr = pow(0.5 + 0.5 * sin(w), 9.0) * smoothstep(1.5, 0.15, dep) * step(0.0, dep), lace = smoothstep(0.42, 0.62, texture2D(uWn, p * 0.42 + uTime * 0.02).g + texture2D(uWn, p * 0.13).r * 0.35 - 0.1), fm = clamp((cr * (0.45 + 0.75 * lace) + smoothstep(0.20, 0.0, dep + n.x * 0.05) * step(0.0, dep) * lace) * sea, 0.0, 1.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.80), fm * 0.85); diffuseColor.a = max(diffuseColor.a, fm * 0.9); } }`],
       ['#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);'],
-      ['#include <opaque_fragment>', '{ float fr = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 4.0); diffuseColor.a = clamp(diffuseColor.a + fr * 0.6 * step(0.01, diffuseColor.a), 0.0, 1.0); }\n#include <opaque_fragment>']] })
+      ['#include <opaque_fragment>', `{
+        if (uBolt.z > 0.0) {
+          vec3 ray = reflect(normalize(vFogW-cameraPosition),wN);
+          vec2 delta = uBolt.xy-vFogW.xz;
+          float glint = max(0.0,dot(normalize(delta),normalize(ray.xz)));
+          outgoingLight += vec3(.54,.74,1.) * uBolt.z * (.08 + 1.6*pow(glint,96.)*smoothstep(0.,.1,ray.y)) / (1.+.00065*dot(delta,delta));
+        }
+        float fr = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 4.0); diffuseColor.a = clamp(diffuseColor.a + fr * 0.6 * step(0.01, diffuseColor.a), 0.0, 1.0); }
+#include <opaque_fragment>`]] })
   void env; const q = [[-HALF, HALF, -HALF, HALF], [HALF, HALF + 1500, -1500, 1500], [HALF - 78, HALF, HALF, 1500], [HALF - 78, HALF, -1500, -HALF]], g = new THREE.BufferGeometry(), P_: number[] = [], I: number[] = []; for (const [a, b, c, d] of q) { const o = P_.length / 3; P_.push(a, 0, c, a, 0, d, b, 0, d, b, 0, c); I.push(o, o + 1, o + 2, o, o + 2, o + 3) }
   g.setAttribute('position', new THREE.Float32BufferAttribute(P_, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P_.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P_.length / 3 * 2), 2)); g.setIndex(I); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); const w = new THREE.Mesh(g, m); w.position.y = WATER; w.receiveShadow = true; w.renderOrder = 2; return w
 }

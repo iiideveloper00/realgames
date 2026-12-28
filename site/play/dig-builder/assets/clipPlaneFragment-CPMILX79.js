@@ -1,1 +1,0 @@
-import{D as e}from"./index-CN3ovlNv.js";var t=`clipPlaneFragmentDeclaration`;e.IncludesShadersStore[t]||(e.IncludesShadersStore[t]=` `);var n={name:t,shader:` `},r=`clipPlaneFragment`;e.IncludesShadersStore[r]||(e.IncludesShadersStore[r]=` `);var i={name:r,shader:` `};export{n,i as t};

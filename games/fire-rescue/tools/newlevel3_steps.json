@@ -1,0 +1,32 @@
+{
+  "tag":"phone","phone":1,"w":915,"h":412,"dpr":2.625,"cpu":1,"max":340,
+  "do":[
+    ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('雲梯載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.highrise(11,false);await wait(()=>G.mode==='play'&&G.tw?.m.id==='family'&&G.coach.cur);return G.tw.m.title})()"],
+    ["wait",850],
+    ["shot","拖籃到窗口"],
+    ["js","(()=>{const g=window.__game.tw.sim;g.clear();Object.assign(g.s,{n:0,x:-5.1,y:6.6,reach:0,aboard:false,heat:0.88,collapse:0});return g.move})()"],
+    ["wait",900],
+    ["shot","梯頭伸長"],
+    ["js","(()=>{const g=window.__game.tw.sim;g.clear();Object.assign(g.s,{n:3,x:-1.7,y:6.6,reach:4.8,aboard:true,heat:0,collapse:0});return g.move})()"],
+    ["wait",800],
+    ["shot","橘貓回家"],
+    ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('雲梯載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.highrise(12,false);await wait(()=>G.mode==='play'&&G.tw?.m.id==='roof'&&G.coach.cur);return G.tw.m.title})()"],
+    ["js","(()=>{const g=window.__game.tw.sim;g.clear();Object.assign(g.s,{n:2,x:-5.1,y:15.6,reach:1.6,t:75,aboard:false,heat:0.88,collapse:0});return g.move})()"],
+    ["wait",1300],
+    ["shot","高樓水砲"],
+    ["js","(()=>{const b=document.querySelector('.highrise .primary'),r=b.getBoundingClientRect();b.dispatchEvent(new PointerEvent('pointerdown',{pointerId:3,clientX:r.left+52,clientY:r.top+52,bubbles:true}));return 'ok'})()"],
+    ["wait",900],
+    ["shot","水柱壓火"],
+    ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('雲梯載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.highrise(12,false);await wait(()=>G.mode==='play'&&G.tw?.m.id==='roof'&&G.coach.cur);return G.tw.m.title})()"],
+    ["js","(()=>{const g=window.__game.tw.sim;g.clear();Object.assign(g.s,{n:4,x:-1.7,y:24.6,reach:4.8,t:127,aboard:false,heat:0,collapse:0});return g.move})()"],
+    ["wait",1300],
+    ["shot","屋頂接人"],
+    ["js","(async()=>{const wait=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('雲梯載入逾時')};await wait(()=>window.__game&&!window.__game.boot);const G=window.__game;G.highrise(12,true);await wait(()=>G.mode==='play'&&G.tw?.m.id==='roof'&&G.coach.cur);return G.tw.m.title})()"],
+    ["wait",780],
+    ["shot","屋頂坍塌"],
+    ["js","(()=>{const g=window.__game.tw.sim;g.clear();Object.assign(g.s,{n:4,x:0,y:0,reach:0,aboard:true,heat:0,collapse:0});return g.move})()"],
+    ["wait",4100],
+    ["js","(()=>{const G=window.__game;if(G.mode!=='result'||!G.save.best.roof)throw Error('未結算');return G.save.best.roof.stars})()"],
+    ["shot","救援成功"]
+  ]
+}

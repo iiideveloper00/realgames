@@ -6,14 +6,15 @@ import { K } from '../world/kitchen'
 import { SKIES, type SkyId } from '../world/skies'
 import { I, pic, dots } from '../ui/icons'
 import { B, pads } from '../world/pot'
-import { floodMission, beetleStep, spiderStep, bridgeSteps, raftStep, ladyStep, milk, haul, at, nest, mmss, safe, fast, type Mission, type Step, type Show } from './missions'
+import { livingMission, floodMission, beetleStep, spiderStep, bridgeSteps, raftStep, ladyStep, milk, haul, at, nest, mmss, safe, fast, type Mission, type Step, type Show } from './missions'
 import { FOOD, type FoodKind } from './foodgeo'
 import type { Game } from './game'
 
-export type GoalId = 'harvest' | 'heavy' | 'defend' | 'spider' | 'beetle' | 'rescue' | 'honey' | 'lady' | 'petal' | 'flood'
+export type GoalId = 'harvest' | 'heavy' | 'defend' | 'spider' | 'beetle' | 'rescue' | 'honey' | 'lady' | 'petal' | 'flood' | 'chain'
 export interface Day { old?: boolean; key: string; map: MapId; sky: SkyId; goal: GoalId; cond: CondId; seed: number }
 export const GOALS: Record<GoalId, { name: string; pic: string; lower: boolean }> = {
   harvest: { name: '限時搶收', pic: 'cookie', lower: false }, heavy: { name: '大搬運', pic: 'cheese', lower: true }, defend: { name: '守住蟻巢', pic: 'rival', lower: true }, spider: { name: '獵跳蛛', pic: 'spider', lower: true }, beetle: { name: '獵步行蟲', pic: 'beetle', lower: true }, rescue: { name: '搶救蟻繭', pic: 'cocoon', lower: true },
+  chain: { name:'急流接力', pic:'bridge', lower:true },
   flood: { name:'雨夜排洪', pic:'cocoon', lower:true },
   honey: { name: '採蜜日', pic: 'aphid', lower: true }, lady: { name: '保衛牧場', pic: 'lady', lower: true }, petal: { name: '花瓣渡河', pic: 'petal', lower: true },
 }
@@ -36,6 +37,8 @@ export function makeDay(key: string, old = false, priorGoal?: GoalId): Day {
   const map: MapId = pot ? 'pot' : goal === 'spider' || goal === 'rescue' ? 'yard' : goal === 'beetle' ? (n % 2 ? 'kitchen' : 'yard') : r() < 0.5 ? 'kitchen' : 'yard', sky = goal === 'petal' ? 'brain' : pot ? BS[(n + six) % BS.length] : map === 'yard' ? YS[(n * 3 + six) % YS.length] : KS[(n + six) % KS.length]
   const pool: CondId[] = ['plain', 'lean', 'fade', 'brisk', 'rich']; if (goal === 'harvest' || goal === 'heavy') pool.push('bulky'); if (map === 'kitchen' && goal !== 'beetle') pool.push('sweep', 'sweep'); if (map === 'yard' && (goal === 'harvest' || goal === 'heavy')) pool.push('rivals', 'rivals'); if (goal === 'honey' || goal === 'lady') pool.push('drizzle', 'drizzle'); if (goal === 'heavy') pool.splice(pool.indexOf('lean'), 1)
   // 隔一輪把花瓣日換成排洪。已領過獎的日期、舊版題目與進行中快照不重抽。
+  if (goal === 'petal' && (priorGoal === 'chain' || (!priorGoal && n >= CUT && Math.floor((n-CUT)/9)%4===2)))
+    return { key, map, sky, goal:'chain', cond:'plain', seed:Math.floor(r()*1e9) }
   if (goal === 'petal' && (priorGoal === 'flood' || (!priorGoal && n >= CUT+9 && Math.floor((n-CUT)/9)%2)))
     return { key, map, sky, goal:'flood', cond:'plain', seed:Math.floor(r()*1e9) }
   return { key, map, sky, ...(old ? { old: true } : {}), goal, cond: pool[Math.floor(r() * pool.length)], seed: Math.floor(r() * 1e9) }
@@ -52,6 +55,7 @@ export function encoreField(g: Game, d: Day) {
   for (const k of kinds) { const p = spot(r, 110, 220, 16, used, kit); g.food.add(k, p.x, p.z, 'big-' + k) } for (let i = 0; i < 12; i++) { const p = spot(r, 45, 200, 5, [], kit); g.food.add(r() < 0.45 ? 'seed' : 'crumb', p.x, p.z, 'bit') }
 }
 export function dayMission(d: Day): Mission {
+  if (d.goal === 'chain') return {...livingMission(false,true),sky:d.sky}
   if (d.goal === 'flood') return floodMission(false,true)
   const r = rng(d.seed), used: { x: number; z: number }[] = [], kit = d.map === 'kitchen', G = GOALS[d.goal], robot = (g: Game) => { if (d.cond === 'sweep') g.robot.start(38, 44, [0, 1, 2, 3]) }, base = { id: 'day-' + d.goal, name: G.name, pic: G.pic, map: d.map, sky: d.sky }
   const bigs: FoodKind[] = kit ? ['cheese', 'nut', 'sugar'] : ['leg', 'cookie', 'berry']; const left = (g: Game) => g.food.items.filter((i) => i.tag.startsWith('big') && !i.done), close = (g: Game) => left(g).sort((a, b) => a.c.distanceTo(g.player.b.c) - b.c.distanceTo(g.player.b.c))[0]
@@ -76,7 +80,7 @@ export function dayMission(d: Day): Mission {
   const shower = (g: Game) => { if (d.cond === 'drizzle') g.pot.rain.on = 0.55 }
   if (d.goal === 'honey') { // 採蜜日：葉子枯得快，邊採邊搬家
     const a = d.seed % 3, n = d.cond === 'lean' ? 48 : 60
-    return { ...base, par: 240, stars: [[I.ok, () => true], fast(180), [I.honey + '×6', (g) => g.herd.best >= 6]], setup: (g) => { g.pot.build(3); g.herd.put(a, 10); g.herd.wilt[a] = 0.3; g.herd.thirst = 2.6; shower(g) }, steps: [{ ...milk(n), show: (g) => { const m = g.herd.carrying || (!g.herd.ripe() && g.herd.move(20)); return m ? [pic('aphid') + I.to + I.leaf, `${g.herd.honey}／${n}`, true] : [pic('dew'), `${Math.min(n, g.herd.honey)}／${n}`] }, at: (g) => (g.herd.carrying ? pads[g.herd.fresh()].c : g.herd.cur ? null : ((g.herd.ripe() ?? g.herd.move(500) ?? g.herd.ripe(500) ?? g.herd.near(g.player.b.c, 500, () => true))?.p ?? null)), hint: (g) => (g.herd.cur || g.herd.ripe() ? 'hold' : g.herd.carrying ? (g.herd.dropPad() >= 0 ? 'bite' : null) : g.herd.move() ? 'bite' : null) }] }
+    return { ...base, par: 240, stars: [[I.ok, () => true], fast(180), [I.honey + '×6', (g) => g.herd.best >= 6]], setup: (g) => { g.pot.build(3); g.herd.put(a, 10); g.herd.wilt[a] = 0.3; g.herd.thirst = 2.6; shower(g) }, steps: [{ ...milk(n), show: (g) => { const m = g.herd.carrying || (!g.herd.ripe() && g.herd.move(20)); return m ? [pic('aphid') + I.to + I.leaf, `${g.herd.honey}／${n}`, true] : [pic('dew'), `${Math.min(n, g.herd.honey)}／${n}`] }, at: (g) => (g.herd.carrying ? pads[g.herd.fresh()].c : g.herd.cur ? null : ((g.herd.ripe() ?? g.herd.ripe(500) ?? g.herd.move(500) ?? g.herd.near(g.player.b.c, 500, () => true))?.p ?? null)), hint: (g) => (g.herd.cur || g.herd.ripe() ? 'hold' : g.herd.carrying ? (g.herd.dropPad() >= 0 ? 'bite' : null) : g.herd.move() ? 'bite' : null) }] }
   }
   if (d.goal === 'lady') { // 保衛牧場：四波瓢蟲，牧場在哪一片葉子每天不同
     const k = d.seed % 2, w = d.cond === 'lean' ? [1, 1, 2, 2] : [1, 2, 2, 3]

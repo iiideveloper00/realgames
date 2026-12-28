@@ -9,103 +9,84 @@
   "do": [
     [
       "js",
-      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.crown('prey');return G.cps})()"
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.bay('fish');return G.cps})()"
     ],
     [
       "wait",
       5000
-    ],
-    [
-      "mark"
-    ],
-    [
-      "wander",
-      12,
-      99,
-      "x"
-    ],
-    [
-      "fps",
-      "爭食_慢4倍"
-    ],
-    [
-      "shot",
-      "爭食"
     ],
     [
       "js",
-      "window.__game.crown('herd')"
-    ],
-    [
-      "wait",
-      5000
+      "(window.driveBay=()=>{const g=window.__game.g,b=g.bay;if(!b)throw Error('鱷灣未載入');const drive=()=>{if(g.bay!==b||b.phase==='won'){clearInterval(window.bayTimer);return}if(b.phase==='surface')g.coach.press()};clearInterval(window.bayTimer);window.bayTimer=setInterval(drive,100);drive();return b.phase})()"
     ],
     [
       "mark"
     ],
     [
-      "wander",
-      12,
-      99,
-      "x"
+      "wait",
+      14000
     ],
     [
       "fps",
-      "三角龍群_慢4倍"
+      "大河口_慢4倍"
     ],
     [
       "shot",
-      "三角龍群"
+      "大河口"
     ],
     [
       "js",
-      "window.__game.crown('leader')"
+      "window.__game.bay('turn')"
     ],
     [
       "wait",
       5000
-    ],
-    [
-      "mark"
-    ],
-    [
-      "wander",
-      12,
-      99,
-      "x"
-    ],
-    [
-      "fps",
-      "護幼_慢4倍"
-    ],
-    [
-      "shot",
-      "護幼"
     ],
     [
       "js",
-      "window.__game.crown('ridge')"
+      "window.driveBay()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "鱷灣_慢4倍"
+    ],
+    [
+      "shot",
+      "鱷灣"
+    ],
+    [
+      "js",
+      "window.__game.bay('duel')"
     ],
     [
       "wait",
       5000
     ],
     [
+      "js",
+      "window.driveBay()"
+    ],
+    [
       "mark"
     ],
     [
-      "wander",
-      12,
-      99,
-      "x"
+      "wait",
+      18000
     ],
     [
       "fps",
-      "王者之爭_慢4倍"
+      "巨鱷對決_慢4倍"
     ],
     [
       "shot",
-      "王者之爭"
+      "巨鱷對決"
     ]
   ]
 }

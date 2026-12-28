@@ -1,3 +1,6 @@
+import { Vector3 } from 'three'
+import { Roundup } from './roundup'
+import { Descent } from './descent'
 import { Beat } from './beat'
 import type { Game } from './game'
 import { Creature, clamp, damp, dist, rand, wrap, type P2 } from './creature'
@@ -58,21 +61,21 @@ class HareHunt extends Mission {
       slot.w = w; slot.stealth = i ? g.mates[i - 1].hidden : p.rig.want.crouch
     }
     wolves.length = g.mates.length + 1
-    const slack = clamp((this.since += dt, this.since - 75) / 110, 0, 1); for (const q of this.hares) if (!q.gone) { q.slack = slack; q.think(dt, wolves, deep) }
+    this.since+=dt; const slack = g.guide?.easy ? clamp((this.since-3)/7,0,1) : clamp((this.since-75)/110,0,1); for (const q of this.hares) if (!q.gone) { q.slack = slack; q.think(dt, wolves, deep) }
     if (this.held) { this.heldT -= dt; this.held.hold(p.rig.mouth, p.yaw, height(p.rig.mouth.x, p.rig.mouth.z)); if (this.heldT < 0) { this.held.gone = true; this.held.a.visible = false; this.held = null } }
     const run = this.nearest(true), live = this.nearest(); if (g.coax >= 2 && !this.lured && this.step === 'track' && live && dist(live.pos, p.pos) > 30) { this.lured = true; const q = live, a = Math.atan2(q.pos.x - p.pos.x, q.pos.z - p.pos.z); q.place(p.pos.x + Math.sin(a) * 22, p.pos.z + Math.cos(a) * 22, a); q.home = { x: q.pos.x, z: q.pos.z }; this.lay(q) }   // 太久沒找到：最近的那隻其實就在附近
     switch (this.step) {
       case 'track': { const n = live, d = n ? dist(n.pos, p.pos) : 99; this.idle += dt; g.goal = this.idle > 3.5 && n && d > 14 ? n.pos : null; h.objective(d < 15 ? 'stalk' : 'scent', '找雪兔', this.got, this.need); h.hand(d < 15 && !g.stalk ? 'stalk' : this.idle > 5 && d > 22 && !g.scentT ? 'scent' : ''); if (run) { this.go('chase'); this.idle = 0 } break }
       case 'chase': { g.goal = run ? run.pos : null; if (!run) { this.go(this.got >= this.need ? 'end' : 'track'); g.sound.mood('calm'); break } h.objective('hare', '', this.got, this.need); const d = dist(run.pos, p.pos)
         if (g.coach.key !== 'hare' && !g.inCine) g.coach.wait(dt, 'hare')
-        h.hand(g.stalk ? 'dash' : d < 5.4 && run.open && g.facing(run.pos, 1.15) ? 'pounce' : d > 20 && this.st > 3 && this.st < 7 && g.lastOrder !== 'flank' ? 'flank' : 'move'); if (g.lastOrder === 'flank' || g.lastOrder === 'ambush') this.cut(run); break }
+        h.hand(g.stalk ? 'dash' : d < 5.4 && run.open && g.facing(run.pos, 1.15) ? 'pounce' : d > 20 && this.st > 3 && this.st < 7 && g.lastOrder !== 'flank' ? 'flank' : 'move'); if (g.guide || g.lastOrder === 'flank' || g.lastOrder === 'ambush') this.cut(run); break }
       case 'end': if (this.st > .6) { this.go('over'); g.sound.mood('calm'); const a = p.yaw + 2.4; g.cine(4.2, orbit(() => p.pos, a, a + .8, 3.6, 4.6, .8, 40), () => void g.finish()) } break
     }
   }
   /** 同伴繞到兔子前面 */
   private cut(h: Hare) { for (const [i, m] of this.g.mates.entries()) if (!m.tired) { const a = h.yaw + (i - (this.g.mates.length - 1) / 2) * .9; m.go({ x: h.pos.x + Math.sin(a) * 11, z: h.pos.z + Math.cos(a) * 11 }, 11.5, .5); m.state = '攔截' } }
   struck(c: Creature, _rel: number, good: boolean) {
-    const g = this.g, h = c as Hare; const near = dist(h.pos, g.player.pos); const ok = near < 2.1 && (good || h.sta < .3 || h.state !== 'run' || Math.random() < .34 + h.slack * .4); if (!ok) { g.coach.wait(5, 'hare'); h.dodge(g.player); this.stat.miss++; return }
+    const g = this.g, h = c as Hare; const near = dist(h.pos, g.player.pos); const ok = g.guide?.easy && near<4.5 || near < 2.1 && (good || h.sta < .3 || h.state !== 'run' || Math.random() < .34 + h.slack * .4); if (!ok) { g.coach.wait(5, 'hare'); h.dodge(g.player); this.stat.miss++; return }
     g.coach.did('hare'); g.coach.did('pounce'); this.got++; this.since = 0; this.held = h; this.heldT = 3.2; h.state = 'caught'; g.food = Math.min(1, g.food + .14); g.impact(h.pos, good ? 1.15 : .8, good); if (good) this.stat.nice++; g.sound.play('chime', .4, 1.2); g.track(this.got); this.go(this.got >= this.need ? 'end' : 'track'); this.idle = 0; if (this.got < this.need) g.sound.mood('calm')
   }
 }
@@ -115,7 +118,7 @@ class MuskHunt extends Mission {
       q.stun = .5; q.rig.want.shake = .4; g.after(.5, () => (q.rig.want.shake = 0))
     }
   }
-  lead() { return this.step === 'near' ? this.ring.c : this.step === 'ring' ? this.g.goal : this.step === 'chase' ? this.old.pos : null }
+  lead() { return this.step === 'near' ? this.ring.c : this.step === 'ring' ? this.g.goal || this.ring.gap?.pos || this.ring.c : this.step === 'chase' ? this.old.pos : null }
   get escort() { return this.step !== 'ring' || !this.g.coach.owes('gap') } get shove() { return true }
   get feat() { return Math.round((1 - this.ring.integrity) * 8) + this.solid }
   skill() { return this.step === 'ring' ? 'gap' : super.skill() }
@@ -179,10 +182,23 @@ class GorgeRun extends Mission {
     if (run) { this.lost.place(p0.x + 1.5, p0.z + 1, p0.yaw); this.go('ready'); this.noise = 0; g.after(1.2, () => this.crack()) } else { this.lost.here = false; this.lost.place(q.x, q.z, 1); this.lost.rig.want.lie = 1; this.lost.a.fur.u.uSnow.value = .85; const pts: [number, number][] = []; for (let s = GORGE_LEN; s > 44; s -= 24) { const k = gorgePt(s, Math.sin(s * .05) * 3); pts.push([k.x, k.z]) } pts.push([q.x, q.z]); g.stage.scent.lay(this.lost.trail!, pts, 280, 40); this.ava.cracks(56, GORGE_LEN - 6); if (dig) { this.go('dig'); return } this.go('climb'); if (T.story) g.say(`${this.lost.p.name}昨晚沒回來。`, 3.6); g.after(T.story ? 4 : 1.2, () => g.hud.cue('hush')) }
   }
   end() { this.ava?.remove() }
+  private waypoint=new Vector3()
   get pace() { return this.step === 'climb' ? 2.2 : this.step === 'run' ? 9 : 4.6 }
   /** 跳過木頭：真的從這一側到了那一側才算 */ private sides = new Map<object, number>(); skill() { return this.step === 'run' && this.ava.logs.some((l) => !l.jumped && Math.abs(l.s - this.at().s) < 6) ? 'hop' : super.skill() }
   ready() { return this.step === 'run' ? this.skill() === 'hop' : super.ready() }
-  lead() { return this.step === 'dig' ? this.lost.pos : this.g.goal }
+  lead() {
+    if(this.step==='dig')return this.lost.pos
+    const q=this.g.goal || (this.step==='climb'?gorgePt(this.at().s-24):null)
+    if(q && this.g.guide && q!==this.lost.pos && (this.step==='climb'||this.step==='run')){
+      this.waypoint.set(q.x,0,q.z)
+      this.g.stage.forest.collide(this.waypoint,1.4)
+      return this.waypoint
+    }
+    return q
+  }
+  get feat(){
+    return this.step==='climb'||this.step==='run'?Math.floor(this.at().s/6):Math.floor(this.dug*5)
+  }
   private at() { return gorgeAt(this.g.player.pos.x, this.g.player.pos.z) }
   act(): Icon | null { return this.step === 'dig' && dist(this.g.player.pos, this.lost.pos) < 2.6 ? 'dig' : null }
   onAct() { this.dug += .22; const g = this.g, q = this.lost.pos; g.player.face(q); g.player.rig.want.feed = 1; g.player.rig.want.shake = .5; g.after(.35, () => { g.player.rig.want.shake = 0; g.player.rig.want.feed = 0 }); g.stage.puffs.burst(q, 9, 2.4, .6, .75); g.sound.at('deep' + (Math.random() < .5 ? 1 : 2), q, .8); g.buzz(12) }
@@ -201,7 +217,7 @@ class GorgeRun extends Mission {
       case 'dig': g.goal = this.lost.pos; h.objective('dig', '', Math.min(5, Math.round(this.dug / .22)), 5); this.lost.a.fur.u.uSnow.value = .85 * (1 - this.dug); h.hand(dist(p.pos, this.lost.pos) < 2.6 ? 'pounce' : 'move', true); if (this.dug >= 1) { g.coach.did('dig'); this.free() } break
       case 'ready': h.objective(''); break
       case 'run': {
-        if (g.coach.owes('dash')) this.ava.s = Math.min(this.ava.s, A.s - 16); else if (g.coach.owes('hop') && this.ava.logs.some((l) => !l.jumped && Math.abs(l.s - A.s) < 3)) this.ava.s = Math.min(this.ava.s, A.s - 9); this.gap = A.s - this.ava.s; const hard = this.T!.hard ? .7 : 0; this.ava.speed = damp(this.ava.speed, clamp(8.6 + hard + (this.gap - 20) * .24, 6.2, 14.5), 2.2, dt); h.bear('gorge', clamp(1 - (this.gap - 3) / 38, 0, 1), -1); const n = gorgePt(Math.min(GORGE_LEN - 20, A.s + 26), A.s > GORGE_LEN - 62 ? -12 : 0); g.goal = n; h.objective(A.s > GORGE_LEN - 90 ? 'shelter' : 'dash'); { const log = !p.airborne && this.ava.logs.some((l) => !l.jumped && l.s > A.s && l.s - A.s < 5.5); h.hand(log ? 'pounce' : this.st < 5 || this.gap < 14 || g.coach.owes('dash') ? 'dash' : '') } const near = clamp(1 - (this.gap - 4) / 24, 0, 1); g.shake = Math.max(g.shake, .22 + near * .42); if (Math.random() < dt * (3 + near * 26)) this.spray(near); g.adrenaline = 1
+        if (g.coach.owes('dash')) this.ava.s = Math.min(this.ava.s, A.s - 16); else if (g.coach.owes('hop') && this.ava.logs.some((l) => !l.jumped && Math.abs(l.s - A.s) < 3)) this.ava.s = Math.min(this.ava.s, A.s - 9); this.gap = A.s - this.ava.s; const hard = this.T!.hard ? .7 : 0; this.ava.speed = damp(this.ava.speed, clamp(8.6 + hard + (this.gap - 20) * .24, 6.2, 14.5), 2.2, dt); h.bear('gorge', clamp(1 - (this.gap - 3) / 38, 0, 1), -1); const n = g.guide ? gorgePt(Math.min(GORGE_LEN-12,A.s+22)) : gorgePt(Math.min(GORGE_LEN - 20, A.s + 26), A.s > GORGE_LEN - 62 ? -12 : 0); g.goal = n; h.objective(A.s > GORGE_LEN - 90 ? 'shelter' : 'dash'); { const log = !p.airborne && this.ava.logs.some((l) => !l.jumped && l.s > A.s && l.s - A.s < 5.5); h.hand(log ? 'pounce' : this.st < 5 || this.gap < 14 || g.coach.owes('dash') ? 'dash' : '') } const near = clamp(1 - (this.gap - 4) / 24, 0, 1); g.shake = Math.max(g.shake, .22 + near * .42); if (Math.random() < dt * (3 + near * 26)) this.spray(near); g.adrenaline = 1
         for (const s of this.slabs) if (!s.done && s.s - A.s < 30 && s.s > A.s + 6) { s.done = true; for (let i = 0; i < 5; i++) this.dust(s.s + rand(-2, 2), s.side); g.sound.at('icecrack', gorgePt(s.s), 1, .5, 40); g.after(.55, () => { const q = this.ava.slab(s.s, s.side); g.after(.85, () => { this.ava.settle(q.x, q.z, q.r); g.sound.at('icebreak', q, 1, .7, 30); if (dist(q, p.pos) < 3.2) { p.stun = .5; g.hit(.14, 'dodge') } }) }) }
         for (const l of this.ava.logs) for (let i = -1; i < g.mates.length; i++) { const w = i < 0 ? p : g.mates[i]; const dx = w.pos.x - l.x, dz = w.pos.z - l.z, along = dx * Math.sin(l.yaw) + dz * Math.cos(l.yaw), off = dx * Math.cos(l.yaw) - dz * Math.sin(l.yaw); if (Math.abs(along) > l.half) continue; if (w !== p) { if (Math.abs(off) < 3 && !w.airborne && w.speed > 5) w.leap(w.yaw, 5.2); continue } const sd = off > 0 ? 1 : -1, was = this.sides.get(l) || sd; this.sides.set(l, sd); if (was !== sd && w.airborne && !l.jumped) { l.jumped = true; if (!this.helped) g.coach.did('hop'); this.helped = false; g.sta = Math.min(1, g.sta + .24); this.stat.nice += .34; g.kick(5); g.sound.play('whoosh', .5, 1.3) } if (Math.abs(off) < .55 && !w.airborne) { const side = off > 0 ? 1 : -1; w.pos.x += Math.cos(l.yaw) * side * (.6 - Math.abs(off)); w.pos.z -= Math.sin(l.yaw) * side * (.6 - Math.abs(off)); if (w.speed > 5 && g.env.t - this.lastJump > 1) { this.lastJump = g.env.t; w.rig.speed = 2; w.stun = .3; g.shake = .6; g.buzz(30); if (g.coach.owes('hop')) g.sta = Math.max(g.sta, .3); /* 第一次要自己按：留力氣給牠，雪崩也等一下 */ else g.after(.42, () => { if (this.step === 'run' && !w.airborne) { this.helped = true; g.hud.press('pounce'); w.leap(gorgePt(this.at().s).yaw, 3.6) } }); g.sound.play('thump', .6); g.hud.cue('pounce') } } }
         for (const [i, m] of g.mates.entries()) { const q = gorgePt(Math.min(GORGE_LEN - 8, A.s + 5 - i * 1.5 + Math.sin(g.env.t * .7 + i) * 2), (i - (g.mates.length - 1) / 2) * 2.6); m.go(q, 12.5, .3); m.state = '快跑' }
@@ -227,13 +243,30 @@ class GorgeRun extends Mission {
 }
 
 /** 領地巡守：聞、做記號、跟外來狼群比嚎叫；偶爾遇見孤狼 */
-class Patrol extends Mission {
+export class Patrol extends Mission {
+  progress() {
+    const run = S.run
+    if (!run || run.T !== this.T || run.cp !== 2) return
+    if (this.step !== 'lone' || !this.lone) { delete run.lone; return }
+    const p = this.g.player.pos, w = this.lone.pos
+    run.lone = { trust: this.trust, t: this.st, x: w.x, z: w.z, px: p.x, pz: p.z }
+    run.stat = { ...this.stat }
+  }
   title = '領地巡守'; posts: P2[] = []; n = 0; read = 0; private mark = 0; private manualMark = false; will = 1; round = 0; private beat = new Beat(this.g, .14, .32, (e) => this.judge(e)); get rt() { return this.beat.rt } get T1() { return this.beat.T1 } lone: Wolf | null = null; trust = 0; private loneAt = -1; private rp: P2[] = []; private cool = 0
   constructor(g: Game, T: Trip) { super(g); this.T = T }
   start(cp: number) {
     const g = this.g, T = this.T!, R = REGIONS[T.region], c = HUB[T.region] || R, r = rng(T.seed + 3); this.dress(T); const a0 = r() * 6.28, dir = r() < .5 ? 1 : -1; for (let i = 0; i < 4; i++) { let best: P2 | null = null, bs = 1e9; for (const t of g.stage.forest.trees) { if (t.kind > 1 || t.h < 8.5) continue; const D = dist(t, c); if (D > 78 || D < 24 || riverDist(t.x, t.z) < 7 || hyp(t.x, t.z) > 376) continue;   // 不能選到走不到的世界邊緣
       const a = a0 + dir * i * 1.45, w = { x: c.x + Math.sin(a) * 50, z: c.z + Math.cos(a) * 50 }; const s = dist(t, w) + Math.abs(height(t.x, t.z) - height(c.x, c.z)) * 1.6 + (this.posts.some((q) => dist(q, t) < 30) ? 200 : 0); if (s < bs) { bs = s; best = { x: t.x, z: t.z } } } this.posts.push(best || spot(c, r, 30, 50, this.posts, 30)) }
-    this.n = Math.min(cp, 3); const last = cp >= 4, s = last ? this.posts[3] : this.n ? this.posts[this.n - 1] : c; g.team(g.crew(), s.x + 2.4, s.z + 2.4, Math.atan2(this.posts[this.n].x - s.x, this.posts[this.n].z - s.z)); this.trails(); if (wantsLone() && (T.seed % 3 !== 0 || S.pack.length < 6)) this.loneAt = 1; if (last) { this.go('wait'); g.after(.9, () => this.spawnRivals()); return } this.go('walk')   // 四處都做完記號了：直接從對峙接著來
+    this.n = Math.min(cp, 3); const last = cp >= 4, s = last ? this.posts[3] : this.n ? this.posts[this.n - 1] : c; g.team(g.crew(), s.x + 2.4, s.z + 2.4, Math.atan2(this.posts[this.n].x - s.x, this.posts[this.n].z - s.z)); this.trails(); if (wantsLone() && (T.seed % 3 !== 0 || S.pack.length < 6)) this.loneAt = 1
+    const saved = S.run?.lone
+    if (cp === 2 && saved && S.run?.T === T) {
+      g.player.place(saved.px, saved.pz, Math.atan2(saved.x-saved.px, saved.z-saved.pz))
+      this.loneAt = -1; this.spawnLone()
+      this.lone!.place(saved.x, saved.z, g.player.yaw + Math.PI)
+      this.trust = saved.trust; this.st = saved.t
+      return
+    }
+    if (last) { this.go('wait'); g.after(.9, () => this.spawnRivals()); return } this.go('walk')   // 四處都做完記號了：直接從對峙接著來
   }
   private trails() { const g = this.g, sc = g.stage.scent; for (let i = Math.max(1, this.n); i < 4; i++) { const a = this.posts[i - 1], b = this.posts[i]; sc.lay(sc.add('rival'), [[a.x, a.z], [(a.x + b.x) / 2 + rand(-9, 9), (a.z + b.z) / 2 + rand(-9, 9)], [b.x, b.z]], 200 - i * 40, 160 - i * 40) } }
   cozy() { return this.step === 'walk' } get pace() { return this.step === 'lone' ? 1.3 : 4.6 }
@@ -278,7 +311,7 @@ class Patrol extends Mission {
     const g = this.g, h = g.hud, p = g.player, w = this.lone!, d = dist(p.pos, w.pos), low = p.rig.want.crouch > .5 || p.rig.want.lie > .5, v = p.speed; let k = 0; if (d < 15 && v < 2.6) k = d < 4 ? (v < .4 ? .05 : -.2) : low && v < .4 ? .16 : v < .4 ? .09 : .035; if (v > 4.4 && d < 22) k = -.32; if (g.player.howlT > 0 && d < 20) k = -.4; const win = low && g.stalk && v < .4 && g.input.mag < .1 && d < 13
     this.trust = clamp(this.trust + k * dt, 0, win || !g.coach.owes('stalk') ? 1 : .95); w.look(p.rig.headPos); w.rig.earBack = k < 0 ? 1 : .3; w.rig.tailUp = k < 0 ? 0 : this.trust * .5
     if (k < -.1) { const a = Math.atan2(w.pos.x - p.pos.x, w.pos.z - p.pos.z); w.go({ x: w.pos.x + Math.sin(a) * 6, z: w.pos.z + Math.cos(a) * 6 }, 5.5, .3) } else if (this.trust > .45 && d > 4.2) w.go(p.pos, .9 + this.trust, 3.6); else { w.wantSpeed = 0; w.face(p.pos) } g.goal = d > 4 ? w.pos : null; h.bear('heart', this.trust, -1); h.objective(k < 0 ? 'hush' : 'heart'); h.hand(d >= 13 ? 'soft' : !g.stalk ? 'stalk' : g.input.mag > .1 ? 'stop' : '')
-    if (this.trust >= 1) { h.bear(null); this.go('join'); g.stalk = false; const a = Math.atan2(w.pos.x - p.pos.x, w.pos.z - p.pos.z) + 1.5; w.go(p.pos, 1.2, 1.2); const m = adopt(); w.p = persona(member(m.id)!); w.here = true; g.sound.play('chime', .6); g.after(1.4, () => g.hud.pop(m.name)); g.cine(5.4, orbit(mid(w, p), a, a + .5, 3.4, 3, .75, 40), () => { this.go('walk'); g.track(this.n) }) } else if (this.st > 75 || d > 60) { h.bear(null); w.here = false; this.go('walk'); const q = { x: w.pos.x * 2 - p.pos.x, z: w.pos.z * 2 - p.pos.z }; w.go(q, 7, .2); g.after(8, () => { w.gone = true }) } }
+    if (this.trust >= 1) { h.bear(null); this.go('join'); g.stalk = false; const a = Math.atan2(w.pos.x - p.pos.x, w.pos.z - p.pos.z) + 1.5; w.go(p.pos, 1.2, 1.2); const m = adopt(); w.p = persona(member(m.id)!); w.here = true; g.track(this.n); g.sound.play('chime', .6); g.after(1.4, () => g.hud.pop(m.name)); g.cine(5.4, orbit(mid(w, p), a, a + .5, 3.4, 3, .75, 40), () => { this.go('walk'); g.track(this.n) }) } else if (this.st > 75 || d > 60) { h.bear(null); w.here = false; this.go('walk'); g.track(this.n); const q = { x: w.pos.x * 2 - p.pos.x, z: w.pos.z * 2 - p.pos.z }; w.go(q, 7, .2); g.after(8, () => { w.gone = true }) } }
   // —— 嚎叫對決：圈縮到底的那一刻按「嚎」
   private spawnRivals() { const g = this.g, p = g.player.pos, q = p; let a = 0, best = 1e9; const a0 = Math.atan2(this.posts[3].x - p.x, this.posts[3].z - p.z); for (let i = 0; i < 28; i++) { const b = a0 + (i % 2 ? 1 : -1) * i * .112, x = p.x + Math.sin(b) * 13, z = p.z + Math.cos(b) * 13, n = g.stage.forest.between(p.x, p.z, x, z) + Math.abs(height(x, z) - p.y) * .3 + i * .02 + (riverDist(x, z) < 5 ? 5 : 0); if (n < best) { best = n; a = b } }   // 挑一個看得清楚彼此的方向
     for (let i = 0; i < 3; i++) { const r = new Rival(g.env, 1 + i * .03), sd = [0, -2.4, 2.4][i], at = { x: q.x + Math.sin(a) * (12.5 + Math.abs(sd) * .4) + Math.cos(a) * sd, z: q.z + Math.cos(a) * (12.5 + Math.abs(sd) * .4) - Math.sin(a) * sd }; r.place(at.x, at.z, a + Math.PI); this.rp.push(at); g.rivals.push(r) } g.sound.mood('tense'); g.note('rival'); this.go('duel'); this.round = 0; this.beat.rt = -3.2; const c = g.rivals[0]; const y = Math.atan2(c.pos.x - g.player.pos.x, c.pos.z - g.player.pos.z); g.camYaw = y; g.after(2, () => { c.howl(2); g.sound.howl(c, .9) }) }
@@ -293,4 +326,4 @@ class Patrol extends Mission {
   onHowl(near: number) { if (this.step === 'fight') { this.will = clamp(this.will - .08 - near * .08, 0, 1); this.g.rivals.forEach((r) => (r.stun = .5)) } }
   struck(c: Creature) { const r = c as Rival, g = this.g, p = g.player; g.coach.did('pounce'); r.stun = .7; r.shoveX = Math.sin(p.yaw) * 6; r.shoveZ = Math.cos(p.yaw) * 6; g.sound.at('yelp', r.pos, .6); g.impact(r.pos, .9, false); this.will = clamp(this.will - .2, 0, 1) }
 }
-export const trip = (g: Game, T: Trip): Mission => (isChorus(T) ? new Chorus(g, T) : isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))
+export const trip = (g: Game, T: Trip): Mission => (T.type === 'herding' || T.type === 'pass' ? new Roundup(g, T) : T.type === 'ski' || T.type === 'rush' ? new Descent(g, T) : isChorus(T) ? new Chorus(g, T) : isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))

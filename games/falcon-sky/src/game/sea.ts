@@ -112,7 +112,7 @@ export class SeaRun {
       this.distance = this.gates[this.index] - this.speed * (.18 + 2.25 * smooth(.72, 0, this.rebound))
     } else {
       if (this.helped && this.eta <= .55 && this.age > 1.1) { this.age = 0; s.emit('roll') }
-      const wait = !this.out && !this.helped && (!s.save.cnt.m_edge || this.errors >= 2) && (this.age > 1.06 || this.stamp > 1.04)
+      const wait = !this.out && !this.helped && (s.cruise || !s.save.cnt.m_edge || this.errors >= 2) && (this.age > 1.06 || this.stamp > 1.04)
       this.distance += this.speed * dt
       if (wait) this.distance = Math.min(this.distance, this.gates[this.index] - this.speed * .52)
     }

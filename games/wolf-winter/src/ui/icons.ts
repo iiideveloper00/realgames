@@ -3,9 +3,13 @@ const I = (p: string) => `<svg viewBox="0 0 48 48" fill="none" stroke="currentCo
 const PAD = '<ellipse cx="24" cy="30" rx="7" ry="6"/><ellipse cx="13" cy="21" rx="3" ry="4.6"/><ellipse cx="35" cy="21" rx="3" ry="4.6"/><ellipse cx="20" cy="13" rx="3" ry="4.8"/><ellipse cx="28" cy="13" rx="3" ry="4.8"/>'
 /** 腳掌踩在冰上 */ const ICE = `<g transform="translate(1.6 -8.5) scale(.93)" stroke-width="2.8">${PAD}</g>`
 export const ICON = {
+  herding: I('<path d="M13 15Q6 16 4 7q-2 15 10 14m21-6q7 1 9-8 2 15-10 14M12 14q12-13 24 0l-4 22-8 6-8-6zM19 23v2m10-2v2m-9 8h8"/>'),
+  pass: I('<path d="M2 32L13 9l8 14 7-9 6 9 3-4 9 15M18 43l6-14 6 14M10 17l4 2 3-2"/>'),
+  ski: I('<path d="M4 28l39 14M6 21l14 5 12-5 7 2 3-5-9-6-15 6-8-4M12 7l12 4M6 10l6 2"/>'),
+  rush: I('<path d="M4 34L17 9l8 14 6-9 13 20M11 23l6-2 5 3M8 39h25M31 28l10 6-9 7"/>'),
   // 按鈕與群令
   pounce: I('<path d="M6 33c5-1 9-4 12-8 3-5 8-8 14-8l5-5 1 6 4 3-3 3c-4 0-6 2-8 5l-3 7"/><path d="M18 25c-1 5-5 9-10 13"/><path d="M27 29l8 7"/><path d="M6 33c-2-2-3-5-2-8" opacity=".6"/>'),
-  scent: I('<path d="M10 14c6-4 10 4 16 0s8-4 12-1"/><path d="M8 24c7-4 11 4 18 0s9-4 14-1"/><path d="M11 34c6-4 10 4 16 0s7-3 10-1"/>'),
+  scent: I('<path d="M8 14Q8 7 24 7t16 7q0 7-12 14h-8Q8 21 8 14ZM14 16q6 0 7 7m13-7q-6 0-7 7M24 28v4M4 38q6-7 12-3m16 0q6-4 12 3M9 44l7-4m16 0 7 4" stroke-width="3.4"/>'),
   howl: I('<path d="M8 44c-1-11 1-18 6-23L11 10l9 6c2 0 3 0 5-1L37 4c3 2 3 4 1 7l-8 10c-2 4-4 7-3 12 0 4 1 8 3 11z" fill="currentColor" stroke-width="1.6"/><path d="M38 20c3 2 4 5 4 9M43 14c4 4 5 9 4 15"/>'),
   stalk: I('<path d="M5 30c4-6 10-8 17-7l8-3 3-5 2 5 7 4-4 3h-5"/><path d="M12 29l-3 8M20 30l2 7M29 28l3 9"/><path d="M4 40h40" opacity=".45"/>'),
   cmd: I('<circle cx="24" cy="24" r="4"/><path d="M24 14V6m0 0l-4 4m4-4l4 4M24 34v8M14 24H6m0 0l4-4m-4 4l4 4M34 24h8"/>'),

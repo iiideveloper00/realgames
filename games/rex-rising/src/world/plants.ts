@@ -39,7 +39,11 @@ const uFocus = { value: new THREE.Vector3() }
 /** 讓開：每種植物的（低處半徑、枝葉半徑、枝葉從多高開始、高度），都以株高為單位；樹收攏成一根再消失，矮的往兩旁倒下 */
 const YIELD: Record<string, [number, number, number, number]> = { fern: [0.95, 0.95, 0, 0.95], cover: [0.4, 0.4, 0, 0.62], grass: [0.35, 0.35, 0, 0.62], cycad: [1.1, 1.1, 0, 1.5], shrub: [0.75, 0.75, 0, 1.0], horse: [0.4, 0.4, 0, 1.0], conifer: [0.035, 0.20, 0.15, 1], sapling: [0.035, 0.30, 0.07, 1], snag: [0.045, 0.20, 0.36, 1] }
 /** 每株只傳 4 個數：位置，加上「大小（整數部分）＋轉向（小數部分）」。矩陣在著色器裡組，上傳量是原本的四分之一 */
-const VERT = /* glsl */`attribute vec4 aI, aP, aN; uniform vec3 uFocus, uWind, uSunDir; uniform vec2 uFade; uniform vec4 uCut, uYd, uPush[4]; uniform float uHide, uBend, uTime, uXZ;
+const foreground = `#if defined(YIELD) && YIELD == 2 && !defined(DEPTH)
+varying float vCut;
+#endif
+`
+const VERT = /* glsl */foreground + `attribute vec4 aI, aP, aN; uniform vec3 uFocus, uWind, uSunDir; uniform vec2 uFade; uniform vec4 uCut, uYd, uPush[4]; uniform float uHide, uBend, uTime, uXZ;
 #ifndef DEPTH
 uniform vec3 uFogSun, uFogCol, uTint, uSunC, uAmb[6]; uniform vec4 uFogP, uGlow; varying vec3 vA, vD; varying vec4 vS, vFog;
 #endif
@@ -53,12 +57,17 @@ varying vec2 vUv2;
 void main() {
   vec3 b_ = aI.xyz; float s_ = floor(aI.w) / 256.0, ya = fract(aI.w) * 6.2831853, cy = cos(ya), sy = sin(ya), aw = aP.w; vec3 wp = aP.xyz * s_; wp.xz = vec2(cy * wp.x + sy * wp.z, cy * wp.z - sy * wp.x) * uXZ; vUv2 = uv;
 #if defined(YIELD) && !defined(DEPTH)
-  /* 擋在鏡頭和主角之間的整株一起讓開，不把葉子打成網點 */
+  /* 擋在鏡頭和主角之間的整株一起讓開 */
   { vec3 a = uCut.xyz - cameraPosition; vec2 q = b_.xz - cameraPosition.xz; float L = max(length(a.xz), 0.01), t = dot(q, a.xz) / (L * L), tc = clamp(t, 0.0, 1.0), sy = cameraPosition.y + a.y * tc; vec2 pv = q - a.xz * tc; float pr = length(pv), hb = (sy - b_.y) / s_;
     float rr = s_ * mix(uYd.x, uYd.y, smoothstep(uYd.z * 0.6, uYd.z * 1.25 + 0.001, hb)); float yd = smoothstep(rr + uCut.w * 1.15, rr * 0.62 + uCut.w * 0.5, pr);
     #if YIELD == 1
       yd *= smoothstep(1.0 + rr * 0.6 / L, 1.0 + rr * 0.2 / L, t) * step(hb, uYd.w); /* 整棵等比例縮：半途看起來是小樹苗，不會收成一根細柱；再小就整棵不畫 */ yd = smoothstep(0.32, 0.72, yd); if (yd > 0.8) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } wp *= 1.0 - yd;
     #else
+      // 以葉尖到視線的距離淡出前景，躲藏時仍保留兩側的掩體。
+      vec3 ray = b_ + wp - cameraPosition;
+      float f = clamp(dot(ray,a)/max(dot(a,a),0.001),0.0,1.0);
+      float fade = (1.0-smoothstep(0.54,1.24,length(ray-a*f)/max(uCut.w,0.01))) * (1.0-smoothstep(0.86,1.0,f));
+      vCut = fade;
       yd *= smoothstep(1.0 + rr * 0.55 / L, 1.0 - 0.1 * rr / L, t) * smoothstep(0.0, uCut.w * 0.5, s_ * uYd.w - (sy - b_.y) + uCut.w * 0.6) * (1.0 - uHide); float hw = max(wp.y, 0.0); vec2 n = pr > 0.02 ? pv / pr : normalize(vec2(-a.z, a.x)); wp.y *= 1.0 - 0.86 * yd; wp.xz += n * yd * (hw * 0.75 + rr * 0.25);
     #endif
   }
@@ -90,7 +99,7 @@ void main() {
   vN = N; vW = W; vT = aN.w * 1.1;
 #endif
 }`
-const FRAG = /* glsl */`uniform sampler2D map; uniform vec3 uSunC; varying vec2 vUv2;
+const FRAG = /* glsl */foreground + `uniform sampler2D map; uniform vec3 uSunC; varying vec2 vUv2;
 #ifdef DEPTH
 void main() { if (LEAF && texture2D(map, vUv2).a < 0.40) discard; gl_FragColor = vec4(1.0); }
 #else
@@ -102,6 +111,9 @@ uniform highp sampler2DShadow directionalShadowMap[1]; varying vec3 vSh; uniform
 uniform sampler2D nrm; uniform vec3 uSunDir, uAmb[6]; varying vec3 vN, vW; varying float vT;
 #endif
 void main() { vec4 t = texture2D(map, vUv2); if (LEAF && t.a < 0.42) discard; float sh = 1.0;
+#if defined(YIELD) && YIELD == 2
+  if (vCut > 0.0 && fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))) < vCut) discard;
+#endif
 #ifdef RECV
   if (vSh.x > 0.0 && vSh.x < 1.0 && vSh.y > 0.0 && vSh.y < 1.0 && vSh.z < 1.0) sh = texture(directionalShadowMap[0], vec3(vSh.xy, vSh.z + uSB));
 #endif

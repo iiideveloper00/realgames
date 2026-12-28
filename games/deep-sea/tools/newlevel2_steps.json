@@ -9,7 +9,7 @@
   "do": [
     [
       "js",
-      "(async()=>{const g=window.__game;g.go(11,'');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===11&&g.hud.hintK==='lamp')return g.MISSIONS[11].name;await new Promise(r=>setTimeout(r,80))}throw Error('未見解碼教學')})()"
+      "(async()=>{const g=window.__game;g.go(11,'');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===11&&g.dv.c2?.cipher?.cue==='lamp'&&!g.helm?.opening)return g.MISSIONS[11].name;await new Promise(r=>setTimeout(r,80))}throw Error('未見解碼教學')})()"
     ],
     [
       "wait",
@@ -21,7 +21,7 @@
     ],
     [
       "js",
-      "(async()=>{const g=window.__game;for(let i=0;i<350;i++){const k=g.hud.hintK;if(g.step===3&&k&&k===g.dv.c2.cipher.cue)return g.step;if(g.step<3&&k&&k===g.dv.c2.cipher.cue)g.press(k);await new Promise(r=>setTimeout(r,100))}throw Error('解碼未達第3碼')})()"
+      "(async()=>{const g=window.__game;for(let i=0;i<350;i++){const k=g.dv.c2?.cipher?.cue;if(g.step===3&&k&&k===g.dv.c2.cipher.cue)return g.step;if(g.step<3&&k&&k===g.dv.c2.cipher.cue)g.helm?g.helm.fire(true):g.press(k);await new Promise(r=>setTimeout(r,100))}throw Error('解碼未達第3碼')})()"
     ],
     [
       "wait",
@@ -33,7 +33,7 @@
     ],
     [
       "js",
-      "(async()=>{const g=window.__game;for(let i=0;i<350;i++){const k=g.hud.hintK;if(g.step===5&&k&&k===g.dv.c2.cipher.cue)return g.step;if(g.step<5&&k&&k===g.dv.c2.cipher.cue)g.press(k);await new Promise(r=>setTimeout(r,100))}throw Error('解碼未達第5碼')})()"
+      "(async()=>{const g=window.__game;for(let i=0;i<350;i++){const k=g.dv.c2?.cipher?.cue;if(g.step===5&&k&&k===g.dv.c2.cipher.cue)return g.step;if(g.step<5&&k&&k===g.dv.c2.cipher.cue)g.helm?g.helm.fire(true):g.press(k);await new Promise(r=>setTimeout(r,100))}throw Error('解碼未達第5碼')})()"
     ],
     [
       "wait",
@@ -45,7 +45,7 @@
     ],
     [
       "js",
-      "(async()=>{const g=window.__game;for(let i=0;i<350;i++){const k=g.hud.hintK;if(g.step===6&&g.mode==='done')return g.step;if(g.step<6&&k&&k===g.dv.c2.cipher.cue)g.press(k);await new Promise(r=>setTimeout(r,100))}throw Error('解碼未達第6碼')})()"
+      "(async()=>{const g=window.__game;for(let i=0;i<350;i++){const k=g.dv.c2?.cipher?.cue;if(g.step===6&&g.mode==='done')return g.step;if(g.step<6&&k&&k===g.dv.c2.cipher.cue)g.helm?g.helm.fire(true):g.press(k);await new Promise(r=>setTimeout(r,100))}throw Error('解碼未達第6碼')})()"
     ],
     [
       "wait",

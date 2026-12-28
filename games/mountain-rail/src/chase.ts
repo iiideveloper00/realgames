@@ -76,7 +76,7 @@ export class Chase {
   // 回傳速度、位移，接觸前兩車各自滑行。緩衝器壓住時停住場景，等玩家插銷。
   v = 0
   ds = 0
-  step(dt: number, front: number, v: number, I: Input, whistle: boolean, held: boolean, slope: number): Outcome {
+  step(dt: number, front: number, v: number, I: Input, whistle: boolean, held: boolean, slope: number, assist = true): Outcome {
     this.v = v; this.ds = 0
     if (!dt) return ''
     if (this.crossing) {
@@ -92,7 +92,7 @@ export class Chase {
           return 'coupled'
         }
       }
-      if (this.waited >= 40) {
+      if (assist && this.waited >= 10) {
         this.waited = 0; this.aided = true; this.penalty += 55
         if (this.touching) { this.touching = false; this.linked = true }
         else this.horn = true

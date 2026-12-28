@@ -11,7 +11,8 @@ export class Path {
   at(a: Float64Array, s: number) { s = clamp(s, 0, this.n - 1.001); const i = s | 0; return lerp(a[i], a[i + 1], s - i) }
   /** 位置；超出端點沿切線延伸 */
   pos(s: number, o: { x: number, y: number, z: number }) {
-    o.x = this.at(this.x, s); o.y = this.at(this.y, s); o.z = this.at(this.z, s)
+    const u = clamp(s, 0, this.n - 1.001), i = u | 0, t = u - i
+    o.x = lerp(this.x[i], this.x[i+1], t); o.y = lerp(this.y[i], this.y[i+1], t); o.z = lerp(this.z[i], this.z[i+1], t)
     const e = s < 0 ? s : s > this.n - 1 ? s - (this.n - 1) : 0
     if (e) { const t = this.at(this.th, s); o.x += Math.sin(t) * e; o.z -= Math.cos(t) * e }
     return o

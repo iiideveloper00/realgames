@@ -4,7 +4,7 @@ import {BufferGeometry,Matrix4,Vector3,Texture,ShaderLib} from 'three'
 
 // Exercise the real Actor, Rig, terrain and camera in the two offline story runs.
 // Only substitute texture decoding and GPU buffers. Keep all four skin weights.
-function asset(name){
+export function asset(name){
   const buf=readFileSync('public/dino/'+name+'.bin'),off=4+buf.readUInt32LE()
   const h=JSON.parse(buf.subarray(4,off)),v=h.verts,front=[]
   for(let i=0;i<v;i++){
@@ -41,7 +41,7 @@ function tip(a,dir){
 }
 export function clashTest(g,K,Fx,ground){
   delete g.spawn
-  for(const kind of ['rex','juv','trike','baby']){
+  for(const kind of ['rex','juv','trike','baby','croc']){
     const name=K[kind].asset
     g.assets[name]=asset(name)
   }

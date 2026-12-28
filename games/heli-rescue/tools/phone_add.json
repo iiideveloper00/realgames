@@ -1,0 +1,103 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{window.waitWind=async f=>{const end=performance.now()+45000;while(!f()){if(performance.now()>end)throw Error('等待逾時');await new Promise(r=>setTimeout(r,40))}return 'ok'};return window.waitWind(()=>window.__ready)})()"
+    ],
+    [
+      "js",
+      "window.__game.jumpWash(16,'start').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      1500
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "火海推筏_慢4倍"
+    ],
+    [
+      "shot",
+      "火海推筏"
+    ],
+    [
+      "js",
+      "window.__game.jumpWash(16,'finale').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      4600
+    ],
+    [
+      "fps",
+      "火海推筏_結尾"
+    ],
+    [
+      "shot",
+      "火海推筏結尾"
+    ],
+    [
+      "js",
+      "window.__game.jumpWash(17,'start').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      1500
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      12,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "雪崩山屋_慢4倍"
+    ],
+    [
+      "shot",
+      "雪崩山屋"
+    ],
+    [
+      "js",
+      "window.__game.jumpWash(17,'finale').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      8500
+    ],
+    [
+      "fps",
+      "雪崩山屋_結尾"
+    ],
+    [
+      "shot",
+      "雪崩山屋結尾"
+    ]
+  ]
+}

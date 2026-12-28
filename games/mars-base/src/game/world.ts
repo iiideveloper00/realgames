@@ -43,11 +43,39 @@ import { useKtx, texBytes } from '../world/ktx'
 
 /** 先畫近的東西，再畫石頭、地面，天空最後：後面被擋住的部分顯示晶片就不用算 */
 const ord = (m: any) => m.ord ??= m.name === 'sky' ? 9 : m.name === 'groundL' ? 6 : m.name.startsWith('ground') ? 7 : /^(rock|pit)/.test(m.name) ? 5 : /^astro/.test(m.name) ? 0 : 1
-const byOrd = (a: SubMesh, b: SubMesh) => { const p = a.getMesh(), q = b.getMesh(); return ord(p) - ord(q) || (p.material?.uniqueId ?? 0) - (q.material?.uniqueId ?? 0) || p.uniqueId - q.uniqueId }
+const byOrd = (a: SubMesh, b: SubMesh) => { const p = a.getMesh(), q = b.getMesh(); return (p as any).marsOrder - (q as any).marsOrder || p.uniqueId - q.uniqueId }
 const SR = new Vector3(), SU = new Vector3(), gap = (x: number, z: number, p: Vector3) => { const a = Math.max(x - p.x, 0, p.x - x - 128), b = Math.max(z - p.z, 0, p.z - z - 128); return Math.sqrt(a * a + b * b) }
 /** 又小又貼地的東西不投影，省下繪製次數 */
 const SMALL = new Set(['soil', 'door', 'leaves', 'stems', 'needle', 'valve', 'cable', 'dial', 'scr'])
+// Babylon 的新增通知在下一輪事件才到。讀取本格新增的尾段，避免少畫第一格。
+export class EnabledMeshes {
+  private active=new Set<AbstractMesh>()
+  private listeners=new Map<AbstractMesh,(enabled:boolean)=>void>()
+  private end=0
+  constructor(private scene:Scene){
+    scene.onMeshRemovedObservable.add(m=>{
+      const listen=this.listeners.get(m)
+      if(listen){
+        m.onEffectiveEnabledStateChangedObservable.removeCallback(listen)
+        this.listeners.delete(m); this.active.delete(m)
+      }
+      this.end=0 // scene.meshes 移除後會向前遞補
+    })
+  }
+  current(){
+    const all=this.scene.meshes
+    while(this.end<all.length){
+      const m=all[this.end++]
+      if(this.listeners.has(m))continue
+      const listen=(enabled:boolean)=>{if(enabled)this.active.add(m);else this.active.delete(m)}
+      m.onEffectiveEnabledStateChangedObservable.add(listen)
+      this.listeners.set(m,listen); listen(m.isEnabled())
+    }
+    return this.active
+  }
+}
 export class World {
+  private enabled:EnabledMeshes
   engine: Engine; scene: Scene; cam: FreeCamera; atmo!: Atmosphere; stars!: StarSky; terrain!: Terrain; rocks!: Rocks; dust!: Dust; tracks!: Tracks; front!: DustFront; pe!: PhysicsEngine; sg!: ShadowGenerator; pipe: DefaultRenderingPipeline | null = null; q: Q; qi: number; scale = 1; inst: SceneInstrumentation; casters = new Set<AbstractMesh>(); private ray = new PhysicsRaycastResult(); private sf = new Vector3(1e9, 0, 0); shadowTex = 0
   constructor(public canvas: HTMLCanvasElement) {
     this.qi = Number(pref('q') ?? guess()); if (!(this.qi in QS)) this.qi = 1; this.q = QS[this.qi]
@@ -56,6 +84,7 @@ export class World {
     useKtx(this.engine)
     Scene.MaxDeltaTime = 50   // 跟遊戲自己的上限一致：卡一大格之後不要連補好幾步物理
     const s = this.scene = new Scene(this.engine, { useGeometryUniqueIdsMap: true, useMaterialMeshMap: true, useClonedMeshMap: true }); s.clearColor = new Color4(.3, .18, .1, 1); s.skipPointerMovePicking = s.skipPointerDownPicking = s.skipPointerUpPicking = true; s.autoClear = true; s.dispatchAllSubMeshesOfActiveMeshes = true; s.animationsEnabled = false; s.particlesEnabled = false; s.detachControl(); s.getActiveMeshCandidates = () => this.pick() as any; s.setRenderingOrder(0, byOrd)
+    this.enabled=new EnabledMeshes(s)
     this.cam = new FreeCamera('cam', new Vector3(0, 6, -20), s); this.cam.minZ = .12; this.cam.maxZ = 9000; this.cam.fov = .82; this.cam.inputs.clear(); this.cam.rotationQuaternion = null as any
     this.inst = new SceneInstrumentation(s); addEventListener('resize', () => this.engine.resize())
   }
@@ -78,7 +107,7 @@ export class World {
   async load2(physics = false) { await this.terrain.load2(); await this.rocks.load2(); if (physics && !this.bodies[1].length) this.terrain.peek(1, () => this.ground()) }
   /** 換到另一片地 */
   use(k: number) {
-    if (k === this.land) return; this.terrain.use(k); this.rocks.use(k); if (!this.bodies[k].length) this.ground(); this.land = k; this.solid = this.solids[k]; for (let i = 0; i < 2; i++) for (const b of this.bodies[i]) b.shape!.filterMembershipMask = i === k ? 9 : 0; if (this.rb) this.rb.shape!.filterMembershipMask = k ? 0 : 9
+    if (k === this.land) return; this.terrain.use(k); this.rocks.use(k); if (!this.bodies[k].length) this.ground(); this.land = k; this.atmo.canyon = !!k; this.solid = this.solids[k]; for (let i = 0; i < 2; i++) for (const b of this.bodies[i]) b.shape!.filterMembershipMask = i === k ? 9 : 0; if (this.rb) this.rb.shape!.filterMembershipMask = k ? 0 : 9
     this.snX = 1e9; G.pitY = this.terrain.pitY; this.dust.clear(); this.tracks.clear(); this.sf0.set(1e9, 0, 0); thaw(4)
   }
   private ground() {
@@ -151,25 +180,29 @@ export class World {
   /** 任務用的曝光倍率（夜裡的隕石雨調亮一點） */
   gain = 1; /** 沙塵暴裡的閃光 */ bolt = 0
   /** 每影格的環境更新 */
-  env(dt: number, focus: Vector3) {
-    const due = this.shadowDue(focus, dt); this.atmo.update(dt, due); (this.scene.imageProcessingConfiguration as any)._exposure = this.atmo.exposure * this.gain * (1 + this.bolt);   // 走公開的設定會讓所有材質每格重新檢查，白白多花四成時間
+  stage?: AbstractMesh[]
+  env(dt: number, focus: Vector3, light?: () => void) {
+    const due = this.shadowDue(focus, dt); this.atmo.update(dt, due); light?.(); (this.scene.imageProcessingConfiguration as any)._exposure = this.atmo.exposure * this.gain * (1 + this.bolt);   // 走公開的設定會讓所有材質每格重新檢查，白白多花四成時間
     setTone(this.engine, !this.pipe, this.scene.imageProcessingConfiguration.exposure)
     if (!this.gaze) this.stars.set(this.atmo.hour); this.atmo.mat.setMatrix('uStar', this.stars.inv); this.stars.update(dt, this.cam.position, this.engine.getRenderHeight() / this.engine.getRenderWidth(), this.atmo.cave ? 0 : Math.max(this.atmo.k[3], this.atmo.alt * .9), this.atmo.k[0])
     this.front.update(dt, this.atmo, this.cam.position)
     if (this.timing) this.count('sky')
     if (due) { this.shadows(focus); if (this.timing) this.count('shadowList') }
-    updateLamps(focus); settle(this.atmo.shT, this.scene.environmentIntensity); this.terrain.update(this.cam, this.qi); this.rocks.update(this.cam.position, this.qi)
+    updateLamps(focus); settle(this.atmo.shT, this.scene.environmentIntensity); if (this.stage) return; this.terrain.update(this.cam, this.qi); this.rocks.update(this.cam.position, this.qi)
   }
   /** 每格要檢查的網格清單：關掉的、影子替身、畫面外的靜物都不必送進引擎那一長串流程 */
   private pickN = 0
   private cand: { data: AbstractMesh[]; length: number } = { data: [], length: 0 }
   private pick() {
-    const s = this.scene, F = s.frustumPlanes, o = this.cand, ms = s.meshes; let n = 0; const id = ++this.pickN, grouped = this.rocks?.grouped; this.terrain?.cull(F)
-    for (let i = 0; i < ms.length; i++) {
-      const m = ms[i] as any, D = m._nodeDataStorage; if (!D._isEnabled || !D._isParentEnabled || !m.isVisible || !m.layerMask) continue   // 上層關掉的也算關掉（遠征時的整座基地、遠處的科學點）
+    const s = this.scene, F = s.frustumPlanes, o = this.cand, ms = this.stage ?? this.enabled.current(); let n = 0; const id = ++this.pickN, grouped = this.rocks?.grouped; if (!this.stage) this.terrain?.cull(F)
+    for (const mesh of ms) {
+      const m = mesh as any
+      if (!m.isVisible || !m.layerMask || (this.stage && !m.isEnabled())) continue
       if (grouped && m.rockBatch) continue
       if (m.who && outside(m.who, F, id)) continue   // 鏡頭外的車、拖車、隊友和居民
       if (m._isWorldMatrixFrozen && !m.alwaysSelectAsActiveMesh) { const b = m.getBoundingInfo().boundingSphere, c = b.centerWorld, r = -b.radiusWorld; let k = 0; for (; k < 6; k++) { const p = F[k], q = p.normal; if (q.x * c.x + q.y * c.y + q.z * c.z + p.d < r) break } if (k < 6) continue }
+      // 同一個網格的材質可能切換。每格只讀一次，不在每一對排序比較時再取。
+      m.marsOrder = ord(m) * 4294967296 + (m.material?.uniqueId ?? 0)
       o.data[n++] = m
     }
     o.length = n; return o

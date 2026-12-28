@@ -3,7 +3,7 @@ import type { Save } from './save'
 export type Leg = 1 | 2
 export const padRadius = 2.4
 export interface Stick { x: number; z: number; lift: number }
-export interface FlightLog { run?: Flight; pad?: number; lake?: number; date?: string; daily?: number }
+export interface FlightLog { run?: Flight; pad?: number; lake?: number; date?: string; daily?: number; history?: Record<string,number> }
 export interface Flight {
   leg: Leg; day: string; i: number; time: number; power: number; clean: number
   x: number; y: number; z: number; vx: number; vy: number; vz: number
@@ -71,10 +71,38 @@ export function grade(f: Flight) {
 export function awardFlight(s: Save, f: Flight) {
   const log = s.flight!
   const key = f.day ? 'daily' : f.leg===1 ? 'pad' : 'lake'
-  if (f.day && log.date !== f.day) { log.date = f.day; log.daily = 0 }
+  if (f.day && log.date !== f.day) {
+    const history=log.history??={}
+    if(log.date && log.daily) history[log.date]=log.daily
+    log.date=f.day; log.daily=history[f.day]??0
+  }
   const bonus = Math.max(0,grade(f)-(log[key] ?? 0))
   log[key] = (log[key] ?? 0)+bonus
   delete log.run
   s.sp += bonus
   return bonus
+}
+
+/** 依畫面方向飛行，系統沿下一個信標調整高度。 */
+export function pilot(f:Flight,path:Route,x:number,z:number,dt:number,help:boolean) {
+  const p=path[f.i]
+  if(!p)return
+  f.time+=dt
+  const d=Math.hypot(p.x-f.x,p.z-f.z), moving=Math.hypot(x,z)>.04
+  const y=p.y || (d<3?0:Math.min(4,d*.5))
+  f.vy=clamp((y-f.y)*4,-5,5)
+  f.y+=f.vy*dt
+  const speed=Math.min(12,Math.max(3,d*2))
+  f.vx=moving?x*speed+wind(f,p)*(help?.18:.55):0
+  f.vz=moving?z*speed:0
+  f.x=clamp(f.x+f.vx*dt,-11,11)
+  f.z=clamp(f.z+f.vz*dt,Math.max(-3,p.z-81),p.z+6)
+  f.lifted ||= f.y>.45
+  f.moved ||= moving && f.vz>.4
+  if(f.leg===2) f.power=Math.max(1,f.power-dt)
+  if(d>(p.y?help?4:2.6:padRadius)||Math.abs(f.y-p.y)>(p.y?1.5:.15))return
+  if(Math.abs(f.x-p.x)<1.6 && Math.abs(f.y-p.y)<1)f.clean++
+  f.braked=true; f.down=!p.y
+  f.vx=f.vz=f.vy=0
+  f.i++
 }

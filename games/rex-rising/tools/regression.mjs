@@ -81,6 +81,20 @@ await current.settle(commit=>{current.save.crown={};return commit()});await othe
 assert.equal(JSON.parse(data.get(key)).crown[17],undefined)
 data.clear()
 console.log('stale tab preserves crown checkpoint and completion OK')
+data.set(key,JSON.stringify({cp:17,done:true,far:true,reunion:true,best:456,tut:{'echo:step':9,'crown:16':2,'crown:17':3}}))
+const bayOwner=await freshTab('bay-owner'), bayPeer=await freshTab('bay-peer')
+assert.equal(bayOwner.nextTrek(),18)
+await bayOwner.settle(commit=>{bayOwner.save.bay={18:{step:4,clean:2,skips:0}};return commit()})
+await bayPeer.putSave()
+assert.equal(JSON.parse(data.get(key)).bay[18].step,4)
+await bayOwner.settle(commit=>{bayOwner.save.bay={};bayOwner.save.tut['bay:18']=2;return commit()})
+await bayPeer.putSave()
+const bayReload=await freshTab('bay-reload')
+assert.equal(bayReload.nextTrek(),19)
+assert.equal(bayReload.save.best,456)
+assert.equal(bayReload.save.bay[18],undefined)
+data.clear()
+console.log('old crown save → bay, peer cannot erase or revive a checkpoint OK')
 data.set(key,JSON.stringify({done:true,far:true,cp:13}))
 legacy.loadSave()
 const winner=await freshTab('winner')
@@ -415,7 +429,7 @@ for (const state of ['paused','lock','cine']) {
   for(let i=0;i<1000;i++) { c.tried('bite'); c.rescue('bite',0.05) }
   g[state] = false
 }
-assert.deepEqual(c.stuck.get('bite'),{t:0,n:0,q:9.05})
+assert.deepEqual(c.stuck.get('bite'),{t:.05,n:0,q:9})
 for(let i=0;i<820;i++) { if(i%60===0)c.tried('bite'); c.rescue('bite',0.05) }
 assert.ok(c.carry('bite') && g.input.act)
 c.clk += 5
@@ -468,7 +482,7 @@ assert.ok(!input.free && input.confirmRelease)
 console.log('pending fingers, hold confirmation and clean scene reset OK')
 console.log('release during pause + cancellation + assisted hide OK')
 const trial=Object.assign(Object.create(Coach.prototype),{g,stuck:new Map(),helped:new Set(),clk:10,aid:0})
-for (const [paused,n] of [[false,600],[true,600],[false,190]]) {
+for (const [paused,n] of [[false,120],[true,600],[false,70]]) {
   g.paused=paused
   for(let i=0;i<n;i++){trial.rescue('stay',0.05);if(i%36===0)trial.tried('stay')}
   assert.equal(trial.done('stay'),false)
@@ -477,7 +491,7 @@ for(let i=0;i<20;i++)trial.rescue('stay',0.05)
 assert.ok(trial.carry('stay'))
 trial.learn('stay')
 assert.equal(trial.known('stay'),false)
-console.log('30s attempts + 30s paused + 10s attempts OK')
+console.log('10s active help, 30s paused excluded OK')
 
 
 // Run the actual entry-point declarations against an isolated clock and inert UI.
@@ -498,20 +512,20 @@ function declarations(names) {
 }
 const execute=(code,env)=>new Function(...Object.keys(env),code)(...Object.values(env))
 {
-  const noop=()=>{}, b={classList:{add:noop,remove:noop}}, timers=new Map()
-  let n=0,triggered=0,muted=false
-  const g={paused:false,coach:{flash:noop,lessons:()=>[],urge:noop},input:{reset:noop},hud:{cine:noop}}
-  const {portal,press,replay,rotate}=execute(declarations(['replay','di','L','wasCine','held','portalPaused','hb','ht','hid','HOLD','unhold','press','portal','turn','turned'])+';let last=0,innerWidth=915,innerHeight=412,started=true;return {portal,press,replay,rotate:w=>{innerWidth=w;turn()}}',{
+  const noop=()=>{}, b={classList:{add:noop,remove:noop}},confirmBox={hidden:true,firstElementChild:{}}
+  let triggered=0,muted=false
+  const g={paused:false,coach:{hand:{hide:noop},flash:noop,lessons:()=>[],urge:noop},input:{reset:noop},hud:{cine:noop}}
+  const {portal,ask,yes,replay,rotate}=execute(declarations(['replay','di','L','wasCine','held','portalPaused','pending','unhold','confirmAction','portal','turn','turned'])+';let last=0,innerWidth=915,innerHeight=412,started=true;return {portal,ask:confirmAction,yes:()=>pending?.(),replay,rotate:w=>{innerWidth=w;turn()}}',{
+    confirmBox,
     save:{},lesson:noop,menu:{classList:{remove:noop,contains:()=>true}},$:()=>null,
     g,map:{open:false},lost:false,doze:noop,document:{hidden:false,body:b},
-    audio:{play:noop,setPaused:v=>muted=v},clearTimeout:i=>timers.delete(i),
-    window:{setTimeout:f=>{timers.set(++n,f);return n}}
+    audio:{play:noop,setPaused:v=>muted=v}
   })
-  const hold=()=>press(b,{pointerId:1},()=>triggered++)
-  hold();assert.equal(timers.size,1)
-  portal(true);hold()
-  assert.ok(g.paused&&muted)
-  for(const fire of timers.values())fire()
+  const open=()=>ask('retry',()=>triggered++)
+  open();assert.equal(confirmBox.hidden,false)
+  portal(true);open()
+  assert.ok(g.paused&&muted&&confirmBox.hidden)
+  yes()
   assert.equal(triggered,0)
   portal(false);assert.ok(!g.paused&&!muted)
   rotate(320);portal(true);rotate(915)
@@ -521,15 +535,10 @@ const execute=(code,env)=>new Function(...Object.keys(env),code)(...Object.value
   rotate(915);assert.ok(!g.paused&&!muted)
   g.paused=true;portal(true);portal(false)
   assert.ok(g.paused)
-  hold()
-  const delayed=[...timers.values()][0]
-  replay()
-  assert.equal(timers.size,0)
-  delayed()
+  open();replay();yes()
   assert.equal(triggered,0)
-  hold();for(const f of timers.values())f()
-  assert.equal(triggered,1)
-  console.log('portal and replay cancel holds, normal hold still works OK')
+  open();yes();assert.equal(triggered,1)
+  console.log('portal and replay cancel confirmation OK')
 }
 {
   const m={elapsed:0},g={playing:true,calm:5,update:()=>false,render:()=>{renders++;g.redraw=false}}

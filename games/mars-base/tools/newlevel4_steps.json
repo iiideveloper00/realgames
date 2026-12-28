@@ -1,0 +1,28 @@
+{
+  "tag":"phone","phone":1,"w":915,"h":412,"dpr":2.625,"cpu":1,"max":420,
+  "do":[
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.rappel(1,'start');if(G.key()!=='mars-base.test'||G.g.rappel?.f.leg!==1)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",850],
+    ["shot","水手谷繩降推向岩點"],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.rappel(1,'mid');if(G.key()!=='mars-base.test'||G.g.rappel?.f.leg!==1)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",850],
+    ["shot","水手谷繩降途中"],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.rappel(1,'swing');if(G.key()!=='mars-base.test'||G.g.rappel?.f.leg!==1)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",570],
+    ["shot","水手谷繩降靠近岩點"],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.rappel(2,'start');if(G.key()!=='mars-base.test'||G.g.rappel?.f.leg!==2)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",850],
+    ["shot","熔岩管天窗推向岩點"],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.rappel(2,'mid');if(G.key()!=='mars-base.test'||G.g.rappel?.f.leg!==2)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",850],
+    ["shot","熔岩管天窗途中"],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.rappel(2,'swing');if(G.key()!=='mars-base.test'||G.g.rappel?.f.leg!==2)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",570],
+    ["shot","熔岩管天窗靠近岩點"],
+    ["js","(async()=>{const end=Date.now()+30000;while(!window.__game?.g.booted){if(Date.now()>end)throw Error('載入逾時');await new Promise(r=>setTimeout(r,100))}const G=window.__game;G.rappel(2,'light');if(G.key()!=='mars-base.test'||G.g.rappel?.f.leg!==2)throw Error('未隔離或未進關');return 'ok'})()"],
+    ["wait",5200],
+    ["shot","全洞點亮"],
+    ["wait",2000],
+    ["shot","繩降結算"]
+  ]
+}

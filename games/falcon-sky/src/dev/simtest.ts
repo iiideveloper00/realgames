@@ -1,6 +1,7 @@
 // 沒有畫面的試玩：機器人用同一套操作打完四個任務。 node tools/simtest.mjs [任務] [次數]
 import * as THREE from 'three'
 import { SeaGate } from '../world/seaGate'
+import { Falls } from '../world/falls'
 import { makeSea } from '../world/skysea'
 import { TerrainMesh, normalAt, fetchPlace, forest, loadTerrain, place, setPlace, surfaceAt } from '../world/terrain'
 import { MOODS, applyMood, current } from '../world/atmos'
@@ -8,7 +9,7 @@ import { placeThermals, thermals, windAt } from '../world/wind'
 import { Sim } from '../game/sim'
 import { DAILY, FREE, FREEM, FREES, MISSIONS, TASKS } from '../game/missions'
 import { FEATHERS, KEY, type Move, TRAITS, YEAR, dayOf, freshSave, grow, knows, life, parseSave, pickSave } from '../game/save'
-import { SKY_NAME, planFor } from '../game/daily'
+import { SKY_NAME, dayFan, planFor } from '../game/daily'
 import { Falcon } from '../game/flight'
 import { rng } from '../core/math'
 import { Controls, Flick } from '../core/input'
@@ -19,7 +20,7 @@ import { Hud } from '../ui/hud'
 import { GameAudio } from '../core/audio'
 import { Wake } from '../world/fx'
 import { City } from '../world/city'
-import { Stage } from '../world/stage'
+import { Stage, catchCamera } from '../world/stage'
 import { Bot } from './bot'
 declare const process: any
 /** 大群看得到嗎：每 2 秒數一次鏡頭方向 80 公尺內有幾隻、有沒有擋在鏡頭和獵隼之間 */
@@ -50,7 +51,9 @@ function rehearse(tries: number) {
 }
 export async function run(only = -1, tries = 1, quiet = false) {
   await loadTerrain(() => { }); await fetchPlace(1); Sim.swap = k => { if (k !== place) { setPlace(k); placeThermals() } }; placeThermals(); applyMood(MOODS.day); if (only === -2) return logic(); if (only === -3) return dives()
+  if (only === -32) return catchStory()
   if (only === -31) return seaRetry()
+  if (only === -33) return dailyCrown()
   if (only === -30) return journey()
   if (only === -29) return seaStory()
   if (only === -28) return slowWind()
@@ -165,13 +168,14 @@ function lessons() {
   const bad: string[] = [], A = ['steer', 'circle', 'ring', 'tuck', 'pull', 'brake', 'sink', 'release']
   for (const mi of MISSIONS.keys()) { const stop = mi ? '' : 'steer'   // 放著不動：不會過關
     const sv = freshSave(); sv.mission = sv.stage = mi === 12 ? 12 : Math.min(mi, 8); if (mi === 12) { sv.done = true; sv.cnt.m_drop = 0 } const s = new Sim(sv); applyMood(MOODS[s.missionOf(mi).mood]); s.begin(mi); let none = 0, worst = 0, falls = 0, t = 0, y0 = 1e9, got = '', skip = '', last = s.step; const need = s.mission.steps.map(q => q.learn && !s.knows(q.learn) ? q.learn : '')
-    for (; t < 150 && s.phase === 'fly'; t += 1 / 60) { s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'crash') falls++; if (e === 'learned') got += d + ' ' } s.events.length = 0; if (s.step > last) { for (let k = last; k < s.step; k++) if (need[k]) skip += need[k] + ' '; last = s.step } y0 = Math.min(y0, s.falcon.agl); none = s.sea?.demo || A.includes(s.teach as string) || s.pressing || s.wind > 0 || s.downT > 0 ? 0 : none + 1 / 60; if (s.phase === 'fly' && none > worst) worst = none }
+    for (; t < 150 && s.phase === 'fly'; t += 1 / 60) { s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'crash') falls++; if (e === 'learned') got += d + ' ' } s.events.length = 0; if (s.step > last) { for (let k = last; k < s.step; k++) if (need[k]) skip += need[k] + ' '; last = s.step } y0 = Math.min(y0, s.falcon.agl); none = s.airCatch?.demo || s.sea?.demo || A.includes(s.teach as string) || s.pressing || s.wind > 0 || s.downT > 0 ? 0 : none + 1 / 60; if (s.phase === 'fly' && none > worst) worst = none }
     const ok = (!stop || s.cur.id === stop) && s.phase === 'fly' && worst < 5.5 && falls < 2 && !got && !skip; if (!ok) bad.push(`放著 第${mi + 1}章`); console.log(`放著不動 第${mi + 1}章：停在 ${s.cur.id}（${t.toFixed(0)}s）、最久沒有示範 ${worst.toFixed(1)}s、摔 ${falls}、最低 ${y0.toFixed(0)}m${got ? '、代學了 ' + got : ''}${skip ? '、沒學就過 ' + skip : ''} ${ok ? '✓' : '✗'}`)
   }
   for (const mi of MISSIONS.keys()) {   // 只照示範做：手指推哪就推哪
     const sv = freshSave(); sv.mission = sv.stage = mi === 12 ? 12 : Math.min(mi, 8); if (mi === 12) { sv.done = true; sv.cnt.m_drop = 0 } const s = new Sim(sv), log: string[] = []; applyMood(MOODS[s.missionOf(mi).mood]); s.begin(mi); let t = 0, on = '', hold = 0, fin = '時間到', w = 0
     for (; t < 480; t += 1 / 60) { const i = s.input; i.x = i.y = 0; i.tuck = i.brake = false; const h = s.teach; if (h && hold <= 0) { on = h; hold = h === 'tuck' ? 2.2 : h === 'brake' ? .3 : 1; w = s.way < 0 ? 0 : s.way } hold -= 1 / 60; if (hold > 0) { if (on === 'tuck') i.tuck = true; else if (on === 'brake') i.brake = true; else { i.x = Math.cos(w * Math.PI / 4); i.y = -Math.sin(w * Math.PI / 4) } } if (h === 'release') hold = 0
       if (s.sea?.ready) i.swipe = 1
+      if (s.airCatch?.ready) i.swipe = 2 + s.airCatch.drift
       s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'learned') log.push(`${d}${t.toFixed(0)}s`) } s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '完成'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
     if (fin !== '完成' || mi === 12 && (!sv.cnt.m_drop || t < 180 || t > 300)) bad.push(`照做 第${mi + 1}章`); console.log(`照示範做 第${mi + 1}章：${fin} ${t.toFixed(0)}s，在 ${s.cur.id}，學會 ${log.join(' ')}`)
   }
@@ -259,7 +263,7 @@ function resume() {
   const bot = process.env.WHO === 'bot'
   for (let mi = 0; mi < MISSIONS.length; mi++) { const row: string[] = [], L = MISSIONS[mi].steps
     for (let k = 1; k < L.length; k++) { const sv = pro(freshSave()); sv.stage = sv.mission = mi; const s = new Sim(sv), B = new Bot(), M = s.missionOf(mi); applyMood(MOODS[M.mood]); if (M.wind) current.wind = M.wind; s.begin(mi, false, { s: k, t: 30 }); const from = s.step; let t = 0, fin = '✗'
-      for (; t < 400; t += 1 / 60) { if (bot || s.sea) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
+      for (; t < 400; t += 1 / 60) { if (bot || s.sea || s.airCatch) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
       if (fin !== '✓') bad.push('第' + (mi + 1) + '章步驟' + k + ' 預期完成，實際' + fin + ' ' + s.cur.id)
       row.push(`${k}${L[k].id}→${from}${L[from].id} ${fin}${t.toFixed(0)}s`) }
     console.log(`第${mi + 1}章 ` + row.join('｜')) }
@@ -500,7 +504,7 @@ async function round7() {
   clock.run = () => active
   const step = (n: number) => { while (n--) { now += 100; const next = tick; tick = undefined; next?.(now) } }
   after(1000, () => fired++); step(5)
-  const handlers: any = {}, btn = { addEventListener: (k: string, f: any) => handlers[k] = f, isConnected: true, classList: { add() {}, remove() {} } }
+  let choices: any[] = []
   const hud = Object.create(Hud.prototype); Object.assign(hud, { click() {}, dropHold() {}, e: { panel: { classList: { contains: () => false } } } })
   const fakeAnimation = () => ({ playState: 'running', pause() { this.playState = 'paused' }, play() { this.playState = 'running' } })
   const transition = { ...fakeAnimation(), transitionProperty: 'opacity' }
@@ -509,11 +513,17 @@ async function round7() {
   const effects = [transition, hud.flashing, hud.fading]
   check('閃光、載入淡出與過場同時暫停', effects.every(a => a.playState === 'paused'))
   hud.freeze(false); check('閃光、載入淡出與過場同時恢復', effects.every(a => a.playState === 'running'))
-  G.window = { setTimeout }; hud.hold(btn, () => held++); handlers.pointerdown({ pointerId: 3, preventDefault() {} })
-  await new Promise(r => setTimeout(r, 480)); active = false; hud.dropHold(); step(80)
+  G.window = { setTimeout }
+  hud.open = () => ({ querySelector: () => ({ addEventListener() {} }) })
+  hud.portal = () => {}
+  hud.btns = (_: unknown, buttons: any[]) => { choices.push(...buttons) }
+  hud.pause({ home: () => held++ })
+  choices.find(b => b.t === '回標題').go()
+  check('點回標題先等確認', !held && choices.some(b => b.t === '是'))
+  await new Promise(r => setTimeout(r, 480)); active = false; hud.dropHold(); choices.find(b => b.t === '是').go(); step(80)
   check('外層暫停時過場不前進', !fired)
   active = true; clock.reset(); step(7); await new Promise(r => setTimeout(r, 180))
-  check('恢復只續過場，原本的長按取消', fired === 1 && !held)
+  check('恢復只續過場，暫停時不接受確認', fired === 1 && !held)
   after(201, () => fired++); clock.reset(); step(3)
   active = false; now += 60000; active = true; clock.reset(); step(1)
   check('鎖屏完全沒有動畫幀，恢復首幀不扣時', fired === 1)
@@ -1149,7 +1159,7 @@ function slowWind() {
 
 async function seaRetry() {
   const { ok, finish } = assertions(), { ctrl } = touchRig()
-  const pad: any = { addEventListener(k: string, f: Function) { this[k] = f } }
+  const pad: any = { classList: { contains: () => false }, addEventListener(k: string, f: Function) { this[k] = f } }
   ctrl.bindFlick(pad)
   const touch = { pointerId: 1, clientX: 400, clientY: 210, timeStamp: 0 }
   pad.pointerdown(touch); pad.lostpointercapture?.(touch)
@@ -1355,6 +1365,139 @@ function seaStory() {
   }
   d.leaveNest()
   ok('每日普通穿縫只得兩星，主線不變', d.res?.bits === 3 && save.today.bits === 3 && save.days === 1 && save.mission === 16 && save.cnt.edge === 28)
+  finish()
+}
+
+function catchStory() {
+  const {ok, finish} = assertions()
+  const setup = () => parseSave(JSON.stringify({ ...freshSave(), mission: 16, stage: 16, done: true, pts: 67,
+    stars: Array(16).fill(7), cnt: { m_edge: 1 }, fe: 65535, prey: 43 }))
+  const input = new Flick()
+  function gesture(dx: number, dy: number, armed = true, ms = 220) {
+    const e = (x:number,y:number,t:number) => ({ clientX:x, clientY:y, timeStamp:t, pointerId:8 }) as PointerEvent
+    input.down(e(0,0,0), true, armed); input.move(e(dx,dy,ms)); input.up(8)
+    return input.take()
+  }
+  ok('不收點按、橫撥、慢拖、提早按下或重送', !gesture(0,-12) && gesture(70,0)<0 && !gesture(0,-50,true,590) &&
+    gesture(0,-56,false)<0 && gesture(0,-46)===2 && !input.take())
+  const wrong = new Sim(setup())
+  wrong.begin(17)
+  for (let i=0;i<1320;i++) {
+    if (i===2 || i===200 || i===220) wrong.input.swipe = gesture(-32,-48)
+    wrong.update(1/60)
+  }
+  ok('停住、錯向與早撥皆不會接到，有重播與出口', !wrong.step && !wrong.save.cnt.m_talon && wrong.airCatch!.demo && wrong.airCatch!.canSkip)
+  wrong.airCatch!.skip = true; wrong.update(1/60)
+  ok('略過只跳本棒，沒有學會、精準分或獎勵', wrong.step===1 && !wrong.st.hits && !wrong.st.style && !wrong.save.cnt.m_talon && wrong.airCatch!.demo)
+  const patient = new Sim(setup())
+  patient.begin(17)
+  for (let j=0; j<360; j++) patient.update(1/60)
+  patient.input.swipe = gesture(32,-48)
+  for (let j=0; j<60; j++) patient.update(1/60)
+  ok('教學停住後親手接住才學會，沒有白送精準分', patient.step===1 && !!patient.save.cnt.m_talon && !patient.st.hits && !patient.airCatch!.demo)
+  for (let j=0; j<300; j++) patient.update(1/60)
+  ok('五秒未操作再示範下一棒', patient.airCatch!.demo && patient.step===1)
+  let save = setup()
+  ok('舊檔直達第五季，保留羽毛星等與成長', MISSIONS[save.mission].catchRun===1 && save.fe===65535 && save.stars[15]===7 && save.pts===67)
+  for (const mi of [16,17]) {
+    let s = new Sim(save), reload = false, frames = 0, perfect = 0, mist = false
+    const bot = new Bot(), hz = mi===16 ? 30 : 60, prey = save.prey
+    applyMood(MOODS[MISSIONS[mi].mood]); current.wind = MISSIONS[mi].wind!
+    s.begin(save.mission)
+    const falls = mi===17 ? new Falls({ tAlb: { value: new THREE.Texture() }, tDet: { value: new THREE.Texture() } }, s.mission.steps.length-2) : null
+    const fx = { emit(kind: number) { if (kind === 1) mist = true } } as unknown as Parameters<Falls['frame']>[2]
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera(), projected = new THREE.Vector3()
+    let restored = false
+    let disposed = 0
+    if (falls) {
+      scene.add(falls.group)
+      for (const mesh of falls.group.children) if (mesh instanceof THREE.InstancedMesh) {
+        mesh.addEventListener('dispose',()=>disposed++)
+        if (mesh.count>mesh.instanceMatrix.count) throw Error('岩壁批次溢位')
+      }
+    }
+    while (s.phase === 'fly' && frames++ < hz*300) {
+      const a = s.airCatch
+      if (a) {
+        if (!s.marker || s.falcon.pos.y < surfaceAt(s.falcon.pos.x,s.falcon.pos.z)+3) throw Error('缺少標記或航線穿地')
+        if (frames % 5 === 0) for (const [w,h] of [[522,320],[915,412]]) {
+          camera.aspect = w/h; catchCamera(camera,s.falcon.pos,a); camera.updateMatrixWorld()
+          for (const p of a.ready ? [s.falcon.pos, s.mate.p, a.food.p] : [s.falcon.pos]) {
+            projected.copy(p).project(camera)
+            if (Math.abs(projected.x)>.84 || Math.abs(projected.y)>.94 || projected.z>=1) throw Error('接食出框 '+projected.toArray())
+          }
+        }
+        if (a.ready && a.eta <= .55) s.input.swipe = gesture(32*a.drift,-48)
+        falls?.frame(a,1/hz,fx)
+      } else bot.drive(s)
+      s.update(1/hz)
+      for (const [e,d] of s.events) {
+        if (e === 'step') s.checkpoint(d)
+        if (e === 'talon' && d && Math.abs(s.falcon.bank)>3 && a!.reach>.98) perfect++
+      }
+      if (!restored && s.cur.id==='home' && s.stepT > 6) {
+        restored=true
+        const pos=s.falcon.pos.clone(), energy=s.falcon.stamina, chain=s.chain
+        save=parseSave(JSON.stringify(save)); s=new Sim(save); s.begin(save.mission,false,save.at)
+        ok('回程續飛保留位置、體力、連擊和獵物', pos.equals(s.falcon.pos) && energy===s.falcon.stamina && chain===s.chain && !!s.held)
+      }
+      s.events.length = 0
+      if (!reload && (mi === 16 ? frames === hz : s.step===5 && s.stepT>3)) {
+        save = parseSave(JSON.stringify(save)); reload=true
+        const t=s.t0, x=s.falcon.pos.x
+        s = new Sim(save); s.begin(save.mission,false,save.at)
+        ok('中途重開還原位置、計時、棒次與分數', Math.abs(x-s.falcon.pos.x)<.1 && s.t0===t && s.step===perfect && s.st.hits===perfect)
+        s.review(); ok('問號重播當前動作', !!s.airCatch?.demo)
+      }
+    }
+    const t=frames/hz
+    ok('翻身伸爪、回巢餵食與時長', restored && s.phase==='nest' && perfect===(mi===16?1:13) && save.prey===prey+1 &&
+      t>=(mi===16?60:120) && t<(mi===16?180:300), [mi+1,t.toFixed(1),perfect])
+    if (falls) {
+      falls.dispose()
+      ok('穿過水霧並釋放崖面與水簾', mist && !scene.children.length && disposed===13)
+    }
+    s.leaveNest()
+    ok('三星解鎖、無殘留檢查點', save.stars[mi]===7 && save.mission===mi+1 && !save.at && !!save.cnt.m_talon)
+    save=parseSave(JSON.stringify(save))
+  }
+  ok('精準分累積羽毛', save.cnt.talon===14 && !!(save.fe & (1<<18)))
+  const dates = Array.from({length:12},(_,i)=>planFor(new Date(2027,2,i+1),save.pts,0,save.mission))
+  const d = new Sim(save); d.plan=dates.find(p=>p.mission.catchRun===1)!
+  dayOf(save,d.plan.key); d.begin(DAILY)
+  const bot=new Bot()
+  for (let n=0;n<12000 && d.phase==='fly';n++) {
+    if (d.airCatch) { if (d.airCatch.ready) d.input.swipe=gesture(0,-48) } else bot.drive(d)
+    d.update(1/60); d.events.length=0
+  }
+  d.leaveNest()
+  ok('每日普通接食兩星，主線與精準分不變', d.res?.bits===3 && save.today.bits===3 && save.mission===18 && save.cnt.talon===14)
+  finish()
+}
+
+function dailyCrown() {
+  const {ok,finish} = assertions()
+  const old = parseSave('{"mission":16,"days":14,"pts":63,"v":2}')
+  ok('舊檔完成日直接點亮兩枚印記', dayFan(old.days).awards===2 && dayFan(old.days).feathers===7)
+  let sv = freshSave()
+  sv.mission = sv.stage = 18
+  const tasks = new Set<string>()
+  for (let i=0;i<7;i++) {
+    const date = new Date(2027,1,1+i+(i>2 ? 3 : 0))
+    for (let replay=0;replay<2;replay++) {
+      const s = new Sim(sv)
+      s.plan=planFor(date,sv.pts,0,sv.mission)
+      tasks.add(s.plan.a)
+      dayOf(sv,s.plan.key)
+      // 直接落在已完成的每日最後一步，測正式結算的去重和換日。
+      s.begin(DAILY); s.step=s.mission.steps.length-1; s.arrive(); s.leaveNest()
+      sv=parseSave(JSON.stringify(sv))
+      if (sv.days !== i+1 || dayFan(sv.days).feathers!==i+1) throw Error('重玩或隔日遺失羽冠')
+    }
+  }
+  ok('七個完成日途中休息三天，重飛不重複得羽', tasks.size>=4 && dayFan(sv.days).awards===1, [...tasks])
+  ok('第八天開新色，前一枚仍在', dayFan(8).season===1 && dayFan(8).awards===1 && dayFan(8).feathers===1)
   finish()
 }
 

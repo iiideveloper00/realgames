@@ -10,7 +10,7 @@ export type Here = { p: Path, s: number, legs: Leg[], leg: number, next: string,
 /** 任一路線上的位置 → 共用的上山里程 [路, 里程] */
 const base = (p: Path, s: number): [Path, number] => p === DN || (p === SPUR && s < SPUR_AT) ? [C, C.len - s] : p === PATHS[5] ? [A, A.len - s] : p === PATHS[6] ? [B, B.len - s] : p === DD ? base(DS, DS.len - s) : p === DS && s < D_PRE ? [C, C.len - D_PRE + s] : [p, s]
 /** 地圖上的點：六個車站，加上下山那關的避難側線 */
-const PTS = [{ name: '調度二', p: DS, s: 630, alt: 0 }, { name: '調度三', p: DS, s: 910, alt: 0 }, { name: '斷橋', p: DA, s: DA.len - 682, alt: 0 }, { name: '救援線', p: DA, s: DA.len - 880, alt: 0 }, ...STATIONS.map(q => ({ name: q.name, p: PATHS[q.path], s: (q.a + q.b) / 2, alt: altitude(PATHS[q.path].at(PATHS[q.path].y, q.stop)) })), { name: '避難側線', p: SPUR, s: SPUR_AT + 70, alt: 0 }]
+const PTS = [{ name:'鋸木場', p:DA, s:DA.len-1500, alt:0 }, { name:'迴環場', p:DA, s:1720, alt:0 }, { name: '調度二', p: DS, s: 630, alt: 0 }, { name: '調度三', p: DS, s: 910, alt: 0 }, { name: '斷橋', p: DA, s: DA.len - 682, alt: 0 }, { name: '救援線', p: DA, s: DA.len - 880, alt: 0 }, ...STATIONS.map(q => ({ name: q.name, p: PATHS[q.path], s: (q.a + q.b) / 2, alt: altitude(PATHS[q.path].at(PATHS[q.path].y, q.stop)) })), { name: '避難側線', p: SPUR, s: SPUR_AT + 70, alt: 0 }]
 const MARKS: [Path, number, number, string, number][] = [[A, 2010, 2800, '螺旋線', 1], [A, 3352, 3444, '霧杉隧道', -1], [B, 0, 477, '之字形折返', 1], [C, 1435, 1655, '巨檜隧道', 1], [C, 1735, 1895, '雲門棧橋', -1], [DS, 642, 716, '白嶺橋', 1], [DS, 1238, 1572, '齒軌', 1], [DS, 1800, 2372, '穿雲隧道', -1]]
 /** 現在在哪裡：車站、地標，或哪兩站之間 */
 export function whereAt(p0: Path, s0: number): string {
@@ -82,7 +82,7 @@ export class RouteMap {
     for (const e of H.haz) { const e0 = this.uv(e.p, e.s), u = e0[0] * k, v = e0[1] * k, z = 5 * r; x.fillStyle = '#f7cf3c'; x.strokeStyle = '#2b2118'; x.lineWidth = 1.2 * r; x.beginPath(); x.moveTo(u, v - z); x.lineTo(u + z, v + z * .75); x.lineTo(u - z, v + z * .75); x.closePath(); x.fill(); x.stroke() }
     for (const s of PTS) { if (!s.alt && s.name !== H.next) continue; const p = this.uv(s.p, s.s), u = p[0] * k, v = p[1] * k, nx = s.name === H.next; x.fillStyle = nx ? '#c62f1c' : '#fff6df'; x.strokeStyle = '#2b2118'; x.lineWidth = 1.6 * r; x.beginPath(); x.arc(u, v, 4.4 * r, 0, 7); x.fill(); x.stroke()
       // 救援目標與溪橋站僅隔約百米，分列軌道上下，留空間給車頭圖示。
-      const below = s.name === '溪橋' && (H.next === '斷橋' || H.next === '救援線')
+      const below = s.name === '溪橋' && (H.next === '斷橋' || H.next === '救援線') || s.name === '石坎' && H.next === '鋸木場'
       this.tag(x, s.name, u, v + (below ? 16 : nx && !s.alt ? -16 : -11) * r, 11.5 * r) }
   }
   private mp: MiniPose = { x: 0, y: 0, a: 0, on: false, ax: 0, ay: 0, aa: 0, at: '', tx: 0, ty: 0 }

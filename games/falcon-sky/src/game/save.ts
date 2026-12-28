@@ -25,7 +25,7 @@ export function parseSave(raw: string | null, legacy = false): Save {
   // -1 捕獲時已計數。-2 缺 fed 的兩版無法區分，保留未知，續玩時不重發。
   const a = o.at
   s.at = a && [a.i, a.s, a.n, a.t].every(Number.isFinite) && a.i === s.mission && Number.isInteger(a.s) &&
-    (a.s > 0 || (a.i === 13 || MISSIONS[a.i]?.sea) && a.s === 0) && a.s < a.n ? {
+    (a.s > 0 || (a.i === 13 || MISSIONS[a.i]?.sea || MISSIONS[a.i]?.catchRun) && a.s === 0) && a.s < a.n ? {
       i: a.i, s: a.s, n: a.n, t: a.t, v: Number.isFinite(a.v) ? a.v : 0, delivery: a.delivery ? 1 : undefined,
       fed: typeof a.fed === 'boolean' ? a.fed : MISSIONS[a.i]?.steps[a.s]?.carry ? (legacy ? true : null) : undefined,
       st: Object.fromEntries(Object.entries(a.st ?? {}).filter(e => Number.isFinite(e[1]))) as Record<string, number>
@@ -160,6 +160,8 @@ export const FEATHERS: Feather[] = [
   { name: '候鳥留下的羽毛', how: '帶離光柱×1', icon: 'light', kind: 'starling', cell: 1, have: c('beam', 1) },
   { name: '海蝕門的銀羽', how: '準時穿縫×12', icon: 'wave', kind: 'gull', cell: 2, have: c('edge', 12) },
   { name: '落日的金羽', how: '準時穿縫×30', icon: 'quill', kind: 'falcon', cell: 3, have: c('edge', 30) },
+  { name: '接力的斑羽', how: '準時翻身×4', icon: 'mate', kind: 'juvenile', cell: 3, have: c('talon', 4) },
+  { name: '飛瀑的霜羽', how: '準時翻身×18', icon: 'prey', kind: 'falcon', cell: 1, have: c('talon', 18) },
 ]
 /** 檢查有沒有新收集到的羽毛，回傳新的那幾根 */
 export function collect(s: Save) { const out: Feather[] = []; FEATHERS.forEach((f, i) => { if (s.fe >> i & 1) return; const [a, b] = f.have(s); if (a >= b) { s.fe |= 1 << i; out.push(f) } }); return out }

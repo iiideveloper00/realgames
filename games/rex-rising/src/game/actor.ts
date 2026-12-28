@@ -1,3 +1,4 @@
+import { save } from './save'
 import * as THREE from 'three'
 import { DinoMesh, type DinoAsset, type Skin } from '../dino/model'
 import { Rig, BIPED, QUAD } from '../dino/rig'
@@ -57,9 +58,15 @@ export class Actor {
     const k = this.k, p = this.rig.pose, T = this.target
     if (this.leap) { const l = this.leap; l.t += dt; const u = clamp(l.t / l.dur); this.x = l.x0 + (l.x1 - l.x0) * u; this.z = l.z0 + (l.z1 - l.z0) * u; p.air = Math.sin(Math.PI * u) * l.h + Math.max(0, (ground(l.x0, l.z0) * (1 - u) + ground(l.x1, l.z1) * u) - ground(this.x, this.z)) * Math.sin(Math.PI * u); p.pitch = (u - 0.45) * 0.75 * Math.sin(Math.PI * u) - 0.1 * (1 - u); this.yaw = this.wantYaw; if (l.spin) { p.spin = l.spin * smooth(0, 1, u); p.pitch *= 0.3 } if (u >= 1) { this.leap = null; p.air = 0; p.spin = 0; this.g.onLand(this) } }
     else {
-      const wet = this.afloat; if (wet) this.x += flow(this.x, this.z, ground(this.x, this.z)) * dt
-      const slow = this.stun > 0 ? 0 : wet ? 0.62 : 1, dy = wrap(this.wantYaw - this.yaw), tr = k.turn / Math.pow(this.S, 0.35) * (1 - 0.35 * smooth(0.3, 1, this.sp / (this.run + 0.01))), mx = tr * dt; /* 轉身有起步和收尾，不是一下子就到最快 */ this.yv = damp(this.yv, clamp(dy * 7, -tr, tr) * (slow ? 1 : 0), 26 / Math.pow(this.S + 0.1, 0.3), dt); this.yaw += clamp(this.yv * dt, -mx, mx)
-      const w = this.wantSp * slow * (Math.abs(dy) > 1.9 ? k.quad || this.S > 0.7 ? 0.25 : 0.42 : Math.abs(dy) > 1.1 ? 0.6 : 1), a = k.acc * this.vk; this.sp += clamp(w - this.sp, -a * 1.7 * dt, a * dt)
+      const depth = this.swims ? ground(this.x, this.z) : 0, wet = depth < -this.S * this.d.asset.meta.hip * 0.62; if (wet) this.x += flow(this.x, this.z, depth) * dt * (this === this.g.player && !save.precise ? this.wantSp > 0 ? .22 : 0 : 1)
+      const direct = this === this.g.player && !this.g.lock && !this.g.cine
+      const slow = this.stun > 0 ? 0 : wet ? direct && !save.precise ? .95 : .62 : 1, dy = wrap(this.wantYaw - this.yaw)
+      const tr = direct ? 13 : k.turn / Math.pow(this.S, 0.35) * (1 - 0.35 * smooth(0.3, 1, this.sp / (this.run + 0.01)))
+      this.yv = damp(this.yv, clamp(dy * (direct ? 20 : 7), -tr, tr) * (slow ? 1 : 0), direct ? 42 : 26 / Math.pow(this.S + 0.1, 0.3), dt)
+      this.yaw += clamp(this.yv * dt, -tr * dt, tr * dt)
+      const w = this.wantSp * slow * (Math.abs(dy) > 1.9 ? k.quad || this.S > 0.7 ? 0.25 : 0.42 : Math.abs(dy) > 1.1 ? 0.6 : 1), a = k.acc * this.vk
+      if (direct && (!w || Math.abs(dy) > 1.35)) this.sp = 0
+      else this.sp += clamp(w - this.sp, -a * (direct ? 5 : 1.7) * dt, a * dt * (direct ? 9 : 1))
       this.x += Math.sin(this.yaw) * this.sp * dt + this.kx * dt; this.z += Math.cos(this.yaw) * this.sp * dt + this.kz * dt; const q = Math.exp(-dt * 5); this.kx *= q; this.kz *= q
       p.pitch = damp(p.pitch, T.pitch ?? 0, 8, dt)
     }
@@ -93,8 +100,8 @@ export class Actor {
       const o = (m - d) / Math.max(d, 1e-3); this.x += dx * o * Math.min(1, dt * 14); this.z += dz * o * Math.min(1, dt * 14); if (t.big && S > 0.75 && this.sp > 4 && f > 0) { this.sp *= 0.5; this.g.onBump(this, t) } })
     }
     // 深水擋住，沿等高線滑開
-    const lim = -0.32 - this.S * 1.1, h = ground(this.x, this.z); if (h < lim && !this.swims) { const e = 1.2, gx = ground(this.x + e, this.z) - ground(this.x - e, this.z), gz = ground(this.x, this.z + e) - ground(this.x, this.z - e), l = Math.hypot(gx, gz) || 1; const k = Math.min(3, (lim - h) * 6 + 1) * (2 + this.sp) * dt; this.x += (gx / l) * k; this.z += (gz / l) * k }
-    if (this.solid && this.kind !== 'titan' /* 巨龍不會被推開 */) for (const o of this.g.actors) { if (o === this || !o.solid || o.dead || o.S > this.S * 2.2 && this.S < 0.2) continue; if (this.dist(o) > this.front + o.front + 2) continue; const gp = o.gap(this.x, this.z) - this.r * 0.75; if (gp < 0 && o.S >= this.S * 0.4) { const a = Math.atan2(this.x - o.x, this.z - o.z), k = Math.min(-gp, 3 * dt * (1 + this.sp)); this.x += Math.sin(a) * k; this.z += Math.cos(a) * k } }
+    const lim = -0.32 - this.S * 1.1, h = this.swims ? 0 : ground(this.x, this.z); if (h < lim) { const e = 1.2, gx = ground(this.x + e, this.z) - ground(this.x - e, this.z), gz = ground(this.x, this.z + e) - ground(this.x, this.z - e), l = Math.hypot(gx, gz) || 1; const k = Math.min(3, (lim - h) * 6 + 1) * (2 + this.sp) * dt; this.x += (gx / l) * k; this.z += (gz / l) * k }
+    if (this.solid && this.kind !== 'titan' /* 巨龍不會被推開 */) for (const o of this.g.actors) { if (o === this || !o.solid || o.dead || o.S > this.S * 2.2 && this.S < 0.2) continue; const dx = this.x - o.x, dz = this.z - o.z, reach = this.front + o.front + 2; if (dx * dx + dz * dz > reach * reach) continue; const gp = o.gap(this.x, this.z) - this.r * 0.75; if (gp < 0 && o.S >= this.S * 0.4) { const a = Math.atan2(this.x - o.x, this.z - o.z), k = Math.min(-gp, 3 * dt * (1 + this.sp)); this.x += Math.sin(a) * k; this.z += Math.cos(a) * k } }
   }
   dispose() { this.threat(null); this.d.retire() }
 }

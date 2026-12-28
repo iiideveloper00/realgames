@@ -68,10 +68,7 @@ export class Crown {
   side = 1
   held = 0
   private age = 0
-  private elapsed = 0
-  private misses = 0
-  private show = true
-  private swapped = false
+  private armed = true
   private clean = false
   private assisted = false
   private origin = 0
@@ -85,18 +82,15 @@ export class Crown {
   private kid?: Actor
   private herd: Actor[] = []
   private meal?: ReturnType<typeof relic>
-  private exit = document.createElement('button')
+
   private get n() { return this.run.step - start[this.scene] }
   private get final() { return this.scene === 'ridge' }
   private get charge() { return this.scene === 'herd' }
-  private get active() { return this.phase === 'dodge' || this.phase === 'brace' || this.phase === 'break' }
+  get active() { return this.phase === 'dodge' || this.phase === 'brace' || this.phase === 'break' }
   constructor(private g: Game, public cp: Chapter, public scene: Scene, public run: CrownRun) {
     const p = g.player, x = p.x, z = p.z
     g.crown = this; g.lock = true; p.ghost = true
-    const b = this.exit
-    b.id = 'passClash'; b.textContent = '略過'; b.hidden = true
-    b.onclick = () => { if (this.active && !g.paused && !b.hidden && !g.hud.carded) this.hit(false, true) }
-    g.hud.clash(true); g.hud.root.append(b)
+    g.hud.clash(true)
     if (this.charge) {
       for (let i = 0; i < 5; i++) {
         const a = g.spawn('trike', i ? 0.8 + i * 0.04 : 1.08, x, z - 30, 0)
@@ -152,7 +146,7 @@ export class Crown {
   }
   dispose() {
     this.restoreTrees?.()
-    this.exit.onclick = null; this.exit.remove(); this.meal?.removeFromParent()
+    this.meal?.removeFromParent()
     this.g.hud.clash(false); document.body.classList.remove('bracing')
     if (this.final) { this.g.volcano.heat = 0.35; this.g.sky.flash = 0; this.g.fx.mood('erupt') }
   }
@@ -161,9 +155,8 @@ export class Crown {
     this.phase = this.charge ? 'dodge' : 'brace'
     document.body.classList.toggle('bracing', !this.charge)
     g.hud.root.classList.toggle('contest', !this.charge)
-    this.age = this.held = 0; this.swapped = false
     this.side = this.charge ? (n % 2 ? -1 : 1) : ((0xb4d >> n) & 1) ? 1 : -1
-    this.show = !save.tut?.[this.charge ? 'sidestep' : 'brace'] || this.misses > 0
+    this.age = this.held = 0
     g.hud.pips(n, count[this.scene])
     if (this.charge) {
       this.duration = 2.9 - n * 0.22
@@ -181,28 +174,33 @@ export class Crown {
       g.audio.play('strain', { rate: this.final ? 0.78 : 1.04, vol: 0.72 })
     }
   }
-  teach(replay = false, front = this.phase === 'break') {
-    const g = this.g, h = g.coach.hand, s = g.input.stick
-    g.hud.point(this.active || replay ? front ? 0 : -this.side * Math.PI / 2 : null)
-    g.hud.keep(!front && this.phase === 'brace' && this.held > 0)
-    if (!replay && (g.hud.carded || !this.active || !this.show && this.age < 5)) return h.hide()
-    h.show('drag', s?.x ?? g.hud.base[0], s?.y ?? g.hud.base[1], front ? 0 : 48 * this.side, front ? -48 : 0,
-      front ? '頂' : this.charge ? '閃' : '撐住')
+  // 方向容許約左右 80 度。單次推動或兩下點擊，放開後才接受下一推。
+  input(tap: boolean, auto = false) {
+    const { mx, my } = this.g.input
+    if (Math.hypot(mx, my) < .12) this.armed = true
+    if (!this.active) return
+    const push = this.armed && (this.charge ? mx * this.side : my) > .16
+    if (!tap && !push) return
+    this.armed = false
+    if (this.charge || push || auto || this.phase === 'break') this.hit(!auto && this.age < 5, auto)
+    else {
+      this.phase = 'break'; this.held = this.duration
+      this.g.audio.play('crack'); this.g.hud.push(.6); buzz('light')
+      this.g.hud.root.classList.add('opening')
+    }
   }
   private endAttempt(phase: 'retry' | 'impact') {
     const g = this.g
     document.body.classList.remove('bracing')
-    this.exit.hidden = true; this.age = this.held = 0; this.phase = phase; this.origin = g.player.z
+    this.age = this.held = 0; this.phase = phase; this.origin = g.player.z
     this.rival.threat(null); g.hud.push(-1); g.hud.root.classList.remove('opening')
   }
-  private miss() {
-    this.endAttempt('retry'); this.misses++
-    this.g.hud.pop('again'); this.g.addShake(0.28); this.g.audio.play('thud')
-  }
+
   private hit(clean: boolean, assisted = false) {
     const g = this.g, p = g.player
     this.endAttempt('impact')
-    this.clean = clean; this.assisted = assisted
+    this.clean = clean; this.assisted = assisted; g.hud.check()
+    if (!assisted && !g.coach.known(this.charge ? 'dodge' : 'push')) g.success(this.charge ? 'dodge' : 'push')
     if (this.charge) p.jumpTo(p.x + this.side * 4.6, p.z, 0.6, 0.95)
     else {
       p.target.strike = 0.38; this.rival.target.shake = 0.8; this.kick = 1
@@ -261,15 +259,7 @@ export class Crown {
       }
       return
     }
-    if (this.phase === 'retry') {
-      if (!this.charge) {
-        // 錯過破綻時對手反頂，兩邊重新站穩再來。只失去這一次機會。
-        p.z = this.origin + Math.sin(Math.PI * clamp(this.age / 1.1)) ** 2 * 0.52
-        t.z = p.z - this.gap
-      }
-      if (this.age > 1.1) this.begin()
-      return
-    }
+
     if (this.phase === 'impact') {
       if (!this.charge) {
         // 先發力，再跨步。用連續的身體位移餵給步態，不能瞬移或每格重置骨架。
@@ -280,37 +270,10 @@ export class Crown {
       }
       return
     }
-    this.elapsed += dt
-    if (this.elapsed >= 25 || this.misses >= 3) { if (this.exit.hidden) this.exit.hidden = false }
-    const x = g.input.mx, y = g.input.my, side = x * this.side > 0.53 && Math.abs(y) < 0.55
-    if (this.phase === 'dodge') {
-      const left = this.duration - this.age
-      g.hud.push(clamp(this.age / this.duration))
-      if (left <= 0.38) return this.miss()
-      // 第一波手指示範會先放開。已推足時間就保留到閃避窗口，反向推則取消。
-      if (this.held < 0.23 || x * this.side < 0) this.held = side ? this.held + dt : 0
-      if (this.held >= 0.23 && left <= 1.25) this.hit(!this.misses && left < 0.84)
-    } else if (this.phase === 'brace') {
-      if (!side && (this.held > 0.25 || this.age > 0.6 && Math.hypot(x, y) > 0.4)) this.show = true
-      this.held = side ? this.held + dt : 0
-      if (this.held > 0 && this.held <= dt) { g.fx.dust(p.x, p.z, 1.35, 4); buzz('light') }
-      g.hud.push(0.18 + 0.74 * clamp(this.held / this.duration))
-      if (this.held < this.duration) return
-      if (!this.swapped && (this.final && this.n % 3 !== 0 || this.scene === 'leader' && this.n >= 5 || this.scene === 'prey' && this.n >= 9)) {
-        this.swapped = true; this.side *= -1; this.held = this.age = 0; this.duration = 1.14
-        g.audio.play('growl'); g.addShake(0.16); this.show = true
-        return
-      }
-      document.body.classList.remove('bracing')
-      this.phase = 'break'; this.held = this.age = 0
-      this.show = !save.tut?.brace || this.misses > 0
-      g.hud.root.classList.add('opening'); g.audio.play('crack'); buzz('light')
-    } else {
-      const window = !save.tut?.brace || this.misses >= 2 ? 5 : this.final ? 1.25 : 1.95
-      g.hud.push(0.18 + 0.74 * clamp(1 - this.age / window))
-      if (this.age > window) return this.miss()
-      this.held = y > 0.6 && Math.abs(x) < 0.55 ? this.held + dt : 0
-      if (this.held >= 0.2) this.hit(this.age < 0.72 && !this.misses)
+    // 等人按時群龍停在閃避窗口，不會越過玩家。
+    if (this.charge && this.age >= this.duration - .72) {
+      for (const a of this.herd) a.stop()
+      g.hud.push(.85)
     }
   }
   async round(home: () => void) {
@@ -321,7 +284,7 @@ export class Crown {
     const next = { step: this.run.step + 1, clean: this.run.clean + +this.clean, skips: this.run.skips + +this.assisted }
     await checkpoint(g, this, next, home)
     await g.until(() => this.age >= (this.charge ? 1.95 : 1.88))
-    this.run = next; this.elapsed = this.misses = 0
+    this.run = next
     g.hud.pips(this.n, count[this.scene])
     if (this.n < count[this.scene]) { this.begin(); return }
     this.phase = 'won'; this.age = 0
@@ -358,12 +321,12 @@ export async function playCrown(m: Missions, cp: Chapter) {
   }
   const score = stars(run)
   g.hud.show(false)
-  g.hud.card('<h2>' + (cp === 16 ? '爭食' : '王者之爭') + '</h2><div class="un">' + '★'.repeat(score) + '☆'.repeat(3 - score) + '</div><div><button id="fin">回巢</button><button class="b2" id="nextCrown">' + (cp === 16 ? '下一關' : '再戰') + '</button></div>')
+  g.hud.card('<h2>' + (cp === 16 ? '爭食' : '王者之爭') + '</h2><div class="un">' + '★'.repeat(score) + '☆'.repeat(3 - score) + '</div><div><button id="fin">回巢</button><button class="b2" id="nextCrown">' + (cp === 16 ? '王者之爭' : '大河口') + '</button></div>')
   let choice = ''
   document.getElementById('fin')!.onclick = () => { choice = 'home' }
   document.getElementById('nextCrown')!.onclick = () => { choice = 'next' }
   await g.until(() => !!choice || g.input.keyAct())
   g.hud.card(null)
-  if (choice === 'next') void m.run(17)
+  if (choice === 'next') void m.run(cp + 1)
   else m.onEnd?.()
 }

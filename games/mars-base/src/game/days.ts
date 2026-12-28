@@ -56,3 +56,13 @@ export const TRIALS: Trial[] = [
   { id: 't1', n: '環形山', seed: 9203, gates: 16, wx: 'dusk', gold: 140, silver: 180 },
   { id: 'n2', n: '夜間', seed: 9671, gates: 14, wx: 'night', gold: 104, silver: 135 },
 ]
+
+/** 按完成過的任務日期收藏。同一天跨模式只算一次，漏玩不扣回。 */
+export function samples(s: Pick<import('./save').Save,'days'|'flight'|'rappel'>) {
+  const dates=new Set<string>()
+  for(const log of [s.days,s.flight?.history,s.rappel?.daily]){
+    if(log)for(const day in log)if(day && log[day]>0)dates.add(day)
+  }
+  if(s.flight?.date && s.flight.daily)dates.add(s.flight.date)
+  return Math.min(7,dates.size)
+}

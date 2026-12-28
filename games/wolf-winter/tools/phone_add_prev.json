@@ -1,0 +1,80 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 460,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());const g=G.g;await G.slope(13,'start');G.sim(3.1,.05);let delay=0;g.onDebug=dt=>{if(g.guide.action&&(delay+=dt)>.24){g.guide.press(false);delay=0}};return g.mission.title})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      12000
+    ],
+    [
+      "fps",
+      "初滑_慢4倍"
+    ],
+    [
+      "shot",
+      "初滑"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());const g=G.g;await G.slope(14,'rescue');G.sim(3.1,.05);let delay=0;g.onDebug=dt=>{if(g.guide.action&&(delay+=dt)>.24){g.guide.press(false);delay=0}};return g.mission.title})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "雪崩救援_慢4倍"
+    ],
+    [
+      "shot",
+      "雪崩救援"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());const g=G.g;await G.slope(14,'final');G.sim(3.1,.05);let delay=0;g.onDebug=dt=>{if(g.guide.action&&(delay+=dt)>.24){g.guide.press(false);delay=0}};return g.mission.title})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      12000
+    ],
+    [
+      "fps",
+      "冰河斷口_慢4倍"
+    ],
+    [
+      "shot",
+      "冰河斷口"
+    ]
+  ]
+}

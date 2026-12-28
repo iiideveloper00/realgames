@@ -1,16 +1,16 @@
 {
   "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 460,
   "do": [
-    ["js","(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());G.S.den=G.S.done=true;G.S.m=11;G.g.den.story();for(let i=0;i<400&&!(G.g.mission?.T?.story===12&&G.g.hud.asks);i++)await new Promise(r=>setTimeout(r,50));if(G.g.mission?.T?.story!==12||!G.g.hud.asks)throw Error('chorus');return G.g.mission.title})()"],
+    ["js","(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());G.S.den=G.S.done=true;G.S.m=11;G.S.run=null;G.g.den.story();for(let i=0;i<400&&!(G.g.mission?.T?.story===12&&G.g.hud.asks);i++)await new Promise(r=>setTimeout(r,50));if(G.g.mission?.T?.story!==12||!G.g.hud.asks)throw Error('chorus');return G.g.mission.title})()"],
     ["wait",600],
     ["shot","進關教學"],
-    ["js","(()=>{const G=window.__game,g=G.g,m=g.mission;for(let i=0;i<600&&m.feat<3;i++){const k=g.hud.asks;if(k==='howl'||k==='pounce')g.input.pressed.add(k);G.sim(.05,.05)}if(m.feat!==3)throw Error(m.feat);return m.feat})()"],
+    ["js","(()=>{const G=window.__game,g=G.g,m=g.mission;for(let i=0;i<600&&m.feat<3;i++){if(g.guide.action)g.guide.press(false);G.sim(.05,.05)}if(m.feat!==3)throw Error(m.feat);return m.feat})()"],
     ["wait",2100],
     ["shot","遊玩中段"],
-    ["js","(()=>{const G=window.__game,g=G.g,m=g.mission;for(let i=0;i<600&&m.feat<5;i++){const k=g.hud.asks;if(k==='howl'||k==='pounce')g.input.pressed.add(k);G.sim(.05,.05)}if(m.feat!==5)throw Error(m.feat);return m.feat})()"],
+    ["js","(()=>{const G=window.__game,g=G.g,m=g.mission;for(let i=0;i<600&&m.feat<5;i++){if(g.guide.action)g.guide.press(false);G.sim(.05,.05)}if(m.feat!==5)throw Error(m.feat);return m.feat})()"],
     ["wait",1900],
     ["shot","快完成"],
-    ["js","(()=>{const G=window.__game,g=G.g,m=g.mission;for(let i=0;i<600&&m.feat<6;i++){const k=g.hud.asks;if(k==='howl'||k==='pounce')g.input.pressed.add(k);G.sim(.05,.05)}if(m.feat!==6)throw Error(m.feat);return m.feat})()"],
+    ["js","(()=>{const G=window.__game,g=G.g,m=g.mission;for(let i=0;i<600&&m.feat<6;i++){if(g.guide.action)g.guide.press(false);G.sim(.05,.05)}if(m.feat!==6)throw Error(m.feat);return m.feat})()"],
     ["js","(async()=>{const G=window.__game;for(let i=0;i<200&&G.g.state!=='end';i++)await new Promise(r=>setTimeout(r,100));if(G.g.state!=='end'||G.S.m!==12)throw Error(G.g.state);return G.S.best.chorus})()"],
     ["wait",1800],
     ["shot","結算"]

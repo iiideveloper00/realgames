@@ -44,7 +44,7 @@ export class NestView {
     const G = unpack(await gen.nest(this.open)); await rest(); this.mesh = new THREE.Mesh(G, m); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; s.add(this.mesh)
     const key = new THREE.DirectionalLight(0xffdfb0, 3.5); key.position.set(-20, 42, 60); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); const c = key.shadow.camera; c.left = -56; c.right = 56; c.top = 36; c.bottom = -36; c.far = 160; key.shadow.bias = -0.002; key.shadow.normalBias = 0.12; const warm = new THREE.PointLight(0xffc080, 260, 44, 1.7); warm.position.set(0, -10, 6); const sky = new THREE.PointLight(0xcfe6ff, 500, 40, 1.8); sky.position.set(0, 29, 9); s.add(key, warm, sky); for (const l of [key, warm, sky]) l.layers.enable(EYE); await rest()
     this.eggs = brood(90); this.eggs.castShadow = this.eggs.receiveShadow = true; const sg = new THREE.SphereGeometry(1, 12, 9).rotateX(Math.PI / 2), sp = sg.attributes.position, sc: number[] = []; for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i), w = 1 - 0.35 * z; sp.setXYZ(i, x * 0.95 * w, y * 0.7 * w, z * 1.95); const k = 0.75 + 0.35 * Math.abs(Math.sin(Math.atan2(y, x) * 4)); sc.push(0.72 * k, 0.5 * k, 0.24 * k) } sg.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3)); sg.computeVertexNormals(); this.seeds = new THREE.InstancedMesh(sg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), 70); this.seeds.castShadow = this.seeds.receiveShadow = true; this.loads = [new THREE.InstancedMesh(sg, this.seeds.material, 32), new THREE.InstancedMesh(this.eggs.geometry, new THREE.MeshStandardMaterial({ color: 0xfff1d8, roughness: 0.3 }), 32)]
-    await rest(); this.props = new THREE.InstancedMesh(this.eggs.geometry, new THREE.MeshStandardMaterial({ roughness: 0.38 }), 130); this.props.setColorAt(0, new THREE.Color(1, 1, 1)); this.props.castShadow = this.props.receiveShadow = true; this.props.count = 0
+    await rest(); this.props = new THREE.InstancedMesh(this.eggs.geometry, new THREE.MeshStandardMaterial({ roughness: 0.38 }), 141); this.props.setColorAt(0, new THREE.Color(1, 1, 1)); this.props.castShadow = this.props.receiveShadow = true; this.props.count = 0
     for (const x of [this.eggs, this.seeds, this.props, ...this.loads]) { x.frustumCulled = false; s.add(x) } await rest()
     this.r = new AntRenderer(s, [1, 6, 40, 48]); const q = this.queen; q.flat = true; q.s = 1.75; q.gasterS = 2.05; q.headS = 0.92; q.c.set(1, -13 - 6.6 * 0.62 + BODY_H * 1.75 + 0.3, -3.5); q.f.set(-0.97, 0, 0.26).normalize(); q.snap()
     const E = this.g.engine, put = (o: THREE.Object3D) => E.adopt(o, now, s); for (const x of [this.mesh, this.eggs, this.seeds, this.props, ...this.loads]) await put(x); await this.r.want(now, put); this.ready = true
@@ -157,6 +157,13 @@ export class NestView {
       if (id === 'honey') for (let i = 0; i < 5 + lv * 3; i++) { /* 蜜罐蟻：掛在屋頂，肚子撐成一顆琥珀 */ const u = ((i + 0.5) / (5 + lv * 3)) * 1.7 - 0.85, w = 0.62 + r() * 0.3, z = -4.6 + r() * 2.4, up = R.ry * 1.2 * Math.sqrt(1 - u * u * 0.6) - 0.5; put(u, up, z, 0.24, 0.5, 0.24, [0.3, 0.14, 0.06]); put(u, up - 0.45 - w * 0.8, z, w, w * 1.05, w, [2.7, 1.3, 0.2]) }
       if (id === 'track') for (let i = 0; i < 16 + lv * 4; i++) { const u = r() * 1.8 - 0.9, w = 0.45 + r() * 0.5, t = 0.5 + r() * 0.4; put(u, w * 0.3, -5 + r() * 3.6, w, w * 0.55, w * 1.2, [t, t * 0.97, t * 0.9]) }
     }
+    // 遠征帶回的琥珀鑲在蟻后室上緣。沿用巢內擺設批次，保留原有擺設的名額。
+    const Q=SLOTS[4]
+    Object.values(this.g.save.stamps).forEach((stars,i)=>{
+      const x=(i%2?-1:1)*Math.ceil(i/2)*1.61, w=.54+.055*stars
+      this.props.setMatrixAt(k,M.compose(V(Q.x+x,Q.y+Q.ry*.72-x*x*.02,-3.5),q.setFromEuler(e.set(.06,i*.51,x*-.05)),s.set(w,w*1.19,w)))
+      this.props.setColorAt(k++,C.setRGB(.62*stars,.19*stars+.13,.052))
+    })
     this.props.count = k; this.props.instanceMatrix.needsUpdate = true; this.props.instanceColor!.needsUpdate = true
   }
   /** 點了空位：先看到蓋好的樣子，能蓋的巢室輪流出現 */

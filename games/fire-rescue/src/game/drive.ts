@@ -36,15 +36,21 @@ export class Drive {
   horn(a: Sound) { if (this.t - this.hornT < 0.35) return; this.hornT = this.t; this.honks++; a.horn(); for (const c of this.cars) { const d = c.x - this.x; if (c.cross) { if (d > 0 && d < 96) c.tv = 0; continue } if (d > -4 && d < 62 && !c.yielded && this.rnd() < 0.9) this.yield(c, 1) } }
   private yield(c: Car, k: number) { c.yielded = k; this.yields++; c.tz = c.dir > 0 ? 6.45 : -6.2; c.tv = c.dir > 0 ? 3.2 : 1.5; for (const w of this.wk) if (Math.abs(w.x - c.x - 14) < 26 && Math.abs(w.z - c.tz) < 2) { c.tz = c.z; c.tv = 17; c.yielded = 0; c.slow = 0 } }
   private engine(a:Sound) { a.siren(this.done ? 0.2 : 0.75); a.mix({ fire: 0, roar: 0.10 + this.v * 0.012, flow: this.rain * 0.35, fog: true, steam: 0, breath: 0, rate: 0, mask: false, low: false, amb: 1 }) }
+  private stoppedRain = -1
+  private audioEpoch = -1
   stopForLesson(dt:number, a:Sound) {
     const stopped=!this.v && !this.vz && this.braked
     this.v=this.vz=this.shake=0; this.braked=true
-    this.camera(dt); this.engine(a)
+    if (!stopped || Math.abs(this.cam.fov - 54) > 0.0001 || Math.abs(this.camz - this.z * 0.86) > 0.0001) this.camera(dt)
+    if (!stopped || this.stoppedRain!==this.rain || this.audioEpoch!==a.epoch) {
+      this.engine(a); this.stoppedRain=this.rain; this.audioEpoch=a.epoch
+    }
     if (stopped) return
     this.truck.g.rotation.y=this.truck.body.rotation.x=this.truck.body.rotation.z=0
     this.truck.update(0,0)
   }
   update(dt: number, inp: Input, a: Sound, ready = true) {
+    this.stoppedRain=-1
     this.t += dt; const r = this.rnd; const brake = inp.my > 0.45, vmax = this.hd.v, prior = this.v; if (this.done) { this.v = Math.max(0, this.v - dt * 11); this.done += dt } else { this.v += (brake ? -13 : this.v < vmax ? 4.6 * (1.25 - this.v / vmax) + 0.6 : 0) * dt; this.v = Math.max(brake ? Math.min(2, prior) : 0, Math.min(vmax, this.v)) } if (brake && !this.braked && this.v > 9) a.brake(); this.braked = brake
     const tv = (this.done ? 0 : inp.mx) * Math.min(7.2, 1.6 + this.v * 0.34) * this.hd.turn * (this.rain ? 0.92 : 1); this.vz += (tv - this.vz) * Math.min(1, dt * (this.rain ? 4 : 5.5)); this.z += this.vz * dt; if (this.z > 6.1) { this.z = 6.1; this.vz = Math.min(0, this.vz); this.shake = Math.max(this.shake, 0.16) } if (this.z < -5.9) { this.z = -5.9; this.vz = Math.max(0, this.vz); this.shake = Math.max(this.shake, 0.16) } this.x += this.v * dt; if (!ready && !this.done) this.x = Math.min(this.x, this.len - 2); this.cool = Math.max(0, this.cool - dt); this.shake = Math.max(0, this.shake - dt * 1.4)
     const T = this.truck.g; T.position.set(this.x, 0, this.z); T.rotation.y = -Math.atan2(this.vz, Math.max(5, this.v)) * 0.95; this.truck.update(dt, this.v); this.truck.body.rotation.x += (this.vz * 0.009 - this.truck.body.rotation.x) * Math.min(1, dt * 5); this.engine(a)

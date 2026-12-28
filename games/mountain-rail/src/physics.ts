@@ -1,6 +1,6 @@
 /** 列車動力學：鍋爐、汽缸、黏著、氣煞車、手煞車、車廂掛鉤間隙、過彎傾斜。純計算，可在 node 測試。 */
 import { Path, curveLimit } from './route.ts'
-import { clamp, damp } from './util.ts'
+import { clamp, damp, lerp } from './util.ts'
 export type CarSpec = { len: number, mass: number, name: string }
 export type Tune = { boiler: number, brake: number, sand: number, diesel: boolean }
 const GR = 9.81; /** 齒軌上最快多快 */ export const RACK = 4.9
@@ -29,8 +29,19 @@ export class Sim {
   swapPath(to: Path) { this.path = to }
   mu() { return (.345 - .108 * this.wet) + (this.sand && this.sandLeft > 0 ? .14 : 0) }
   coal(a = .2) { this.bed = Math.min(1.12, this.bed + a); this.fresh = Math.min(1, this.fresh + .5) }
-  step(dt: number) { const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n; for (let i = 0; i < n; i++) this.sub(h); this.slow(dt) }
-  private sub(h: number) {
+  private airForce = new Float64Array(24)
+  step(dt: number) {
+    // 風缸壓力和熱衰退在 slow() 才更新，240 Hz 子步只需重算位置與相對速度。
+    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n
+    const wetB = 1 - .3 * this.wet + (this.sand && this.sandLeft > 0 ? .22 : 0)
+    const hand = this.hand * (1.3 + .16 * this.mercy) * (1 - this.handHeat * .82) * wetB
+    for (let i = 0; i < this.n; i++) {
+      this.airForce[i] = this.airFail ? 0 : this.bc[i] * 1.12 * (1 + this.tune.brake * .16) * (1 - this.brakeHeat * .45) * wetB
+    }
+    for (let i = 0; i < n; i++) this.sub(h, hand)
+    this.slow(dt)
+  }
+  private sub(h: number, hand: number) {
     const { u, q, n, cars, path, facing } = this, D = this.tune.diesel, a = AA, Rs = RR
     // 牽引
     const pr = D ? 1 : clamp(this.P / 9.5, 0, 1.06), V = Math.abs(this.drvU), kk = 1 + this.kick * clamp(1 - V / 11) * clamp(1 - this.bc[0] * 2) /* 煞車踩著就不加力，煞車永遠壓得住 */, cg = this.cog ? 1.75 : 1, Fmax = (D ? 56000 : 43000) * kk * cg, pw = (D ? 7.6 : 7.4 + this.tune.boiler * .8) / cg
@@ -39,11 +50,13 @@ export class Sim {
     if (this.slip > .02 || Fc > lim) { const grip = this.sand && this.sandLeft > 0 && Fc < lim * 1.04; /* 撒砂後車輪會重新咬住，不必先收汽門 */ T = Math.min(Fc, lim * (grip ? .85 : .7)); this.slip = Math.max(0, this.slip + (Fc - lim * .62 - (grip ? lim * .62 : Fc < lim * .76 ? lim * .4 : 0)) / 5200 * h); if (this.slip > 9) this.slip = 9; if (this.slip <= 0) this.slip = 0 }
     this.te = T
     for (let i = 0; i < n; i++) {
-      const S = facing * q[i], m = cars[i].mass * 1000, g = path.at(path.g, S) * facing, k = Math.abs(path.at(path.k, S)), sg = Math.sign(u[i]) || 0
+      const S = clamp(facing * q[i], 0, path.n - 1.001), j = S | 0, t = S - j
+      const g = lerp(path.g[j], path.g[j+1], t) * facing, k = Math.abs(lerp(path.k[j], path.k[j+1], t))
+      const m = cars[i].mass * 1000, sg = Math.sign(u[i]) || 0
       let F = -m * GR * g; if (i === 0) F += T * this.rev
       // 阻力與煞車：低速時不可把車往回推
-      const wetB = 1 - .3 * this.wet + (this.sand && this.sandLeft > 0 ? .22 : 0), air = this.airFail ? 0 : this.bc[i] * 1.12 * (1 + this.tune.brake * .16) * (1 - this.brakeHeat * .45), hd = i < 2 ? this.hand * (1.3 + .16 * this.mercy) * (1 - this.handHeat * .82) : 0
-      const R = m * (GR * (.0042 + .26 * k) + .0011 * u[i] * u[i] + air * wetB + hd * wetB + (i < 3 ? this.drag : this.drag * .6) + this.snow + (this.cog && Math.abs(u[i]) > RACK + .15 ? 2.6 * (Math.abs(u[i]) - RACK) : 0))
+      const hd = i < 2 ? hand : 0
+      const R = m * (GR * (.0042 + .26 * k) + .0011 * u[i] * u[i] + this.airForce[i] + hd + (i < 3 ? this.drag : this.drag * .6) + this.snow + (this.cog && Math.abs(u[i]) > RACK + .15 ? 2.6 * (Math.abs(u[i]) - RACK) : 0))
       if (Math.abs(u[i]) >= .04) F -= sg * R
       a[i] = F; Rs[i] = R
     }

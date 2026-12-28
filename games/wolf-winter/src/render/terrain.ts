@@ -9,6 +9,10 @@ export const HB = /* glsl */ `
         vec3 hB(vec2 p){ vec2 u = clamp((p + ${HALF}.) / ${CELL}. - .5, 1., ${N}. - 2.01); vec2 i = floor(u + .5), a = u - i; vec3 wx = vec3(.5*(.5-a.x)*(.5-a.x), .75-a.x*a.x, .5*(.5+a.x)*(.5+a.x)), wz = vec3(.5*(.5-a.y)*(.5-a.y), .75-a.y*a.y, .5*(.5+a.y)*(.5+a.y));
           vec3 dx = vec3(a.x-.5, -2.*a.x, a.x+.5), dz = vec3(a.y-.5, -2.*a.y, a.y+.5); ivec2 c = ivec2(i); vec3 r = vec3(0.);
           for (int q = 0; q < 3; q++) { vec3 h = vec3(texelFetch(uH, c + ivec2(-1, q-1), 0).r, texelFetch(uH, c + ivec2(0, q-1), 0).r, texelFetch(uH, c + ivec2(1, q-1), 0).r); r += vec3(dot(h, wx) * wz[q], dot(h, dx) * wz[q] / ${CELL}., dot(h, wx) * dz[q] / ${CELL}.); } return r; }`
+export const ROCK_LAYERS = /* glsl */ `vec3 rockH(vec3 p, float w, float lod){ vec2 a = w > .5 ? vec2(p.x + p.z * .35, p.y) : vec2(p.z - p.x * .35, p.y); vec4 n1 = nz(a * .047, lod - 2.2), n2 = nz(a * vec2(.19, .31), lod); float s = p.y * .30 + n1.r * 2.3 + n2.g * .28, f = fract(s), id = hash12(vec2(floor(s), 3.)); float lg = smoothstep(0., .16, f) * (1. - smoothstep(.62 + id * .3, 1., f)); vec4 n3 = nz(a * vec2(.8, 1.25), lod + 2.); return vec3(lg * .52 + n2.r * .42 - pow(n1.b, 9.) * .9 + n1.g * .5 + n3.r * .13, f, n2.g); }`
+export const SKY_REFLECTION = /* glsl */ `vec3 skyRefl(vec3 r){ float up = max(r.y, 0.); vec3 c = mix(hazeCol(r), uZen, 1. - exp(-up * 4.2)); return c * uEnvI; }`
+export const RIVER_RIPPLE = /* glsl */ `rip = (textureLod(uND, vec2(Q.x * .17, Q.y * .083), max(0., lw - 2.6)).rg - .5) * 1.1 + (textureLod(uND, Q * .47 + .3, max(0., lw - 1.1)).ba - .5) * .6`
+export const SNOW_GRAIN = /* glsl */ `g = textureLod(uND, W * vec2(.105, .047), le + 4.3).ba * vec2(.055 * .105, .055 * .047) + textureLod(uND, W * vec2(.37, .22) + .3, le + 6.2).rg * vec2(.020 * .37, .020 * .22) + textureLod(uND, W * 1.7, le + 8.8).ba * (.0035 * 1.7) - vec2(.5) * vec2(.055 * .105 + .020 * .37 + .0035 * 1.7, .055 * .047 + .020 * .22 + .0035 * 1.7)`
 export class Terrain {
   mesh: THREE.Mesh; mountains: THREE.Mesh; uIce = { uCrack: { value: new THREE.Vector4(0, 0, 0, 0) }, uHoles: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) } }
   constructor(scene: THREE.Scene, trail: Trail, levels = 8) {
@@ -38,9 +42,9 @@ export class Terrain {
       fragHead: `uniform sampler2D uTrail, uSplat, uHN; uniform vec4 uTrailC, uCrack; uniform vec4 uHoles[6]; varying vec3 vN; float gIce, gWater, gRock, gBare, gRough, gDip, gMelt, gFoam; vec2 gRip; vec3 gWN;
         vec4 nz(vec2 p, float l){ return textureLod(uNoise, p, l); }
         // 岩壁：水平岩層的窄台＋裂縫；兩個方向的投影用細抖動接起來，不會拉絲
-        vec3 rockH(vec3 p, float w, float lod){ vec2 a = w > .5 ? vec2(p.x + p.z * .35, p.y) : vec2(p.z - p.x * .35, p.y); vec4 n1 = nz(a * .047, lod - 2.2), n2 = nz(a * vec2(.19, .31), lod); float s = p.y * .30 + n1.r * 2.3 + n2.g * .28, f = fract(s), id = hash12(vec2(floor(s), 3.)); float lg = smoothstep(0., .16, f) * (1. - smoothstep(.62 + id * .3, 1., f)); vec4 n3 = nz(a * vec2(.8, 1.25), lod + 2.); return vec3(lg * .52 + n2.r * .42 - pow(n1.b, 9.) * .9 + n1.g * .5 + n3.r * .13, f, n2.g); }
+        ${ROCK_LAYERS}
         // 冰上倒映的天空：和畫出來的天空同一套顏色，不必取樣環境貼圖
-        vec3 skyRefl(vec3 r){ float up = max(r.y, 0.); vec3 c = mix(hazeCol(r), uZen, 1. - exp(-up * 4.2)); return c * uEnvI; }`,
+        ${SKY_REFLECTION}`,
       frag: {
         map_fragment: `
           vec2 W = vWP.xz; vec3 toC = vWP - cameraPosition; float dist = length(toC); vec3 dpx = dFdx(vWP), dpy = dFdy(vWP); float lw = .25 * log2((dot(dpx.xz, dpx.xz) + 1e-9) * (dot(dpy.xz, dpy.xz) + 1e-9)) + 8.;   // 一個像素蓋住幾公尺（log2），再乘上雜訊貼圖的 256 格
@@ -54,7 +58,7 @@ export class Terrain {
             for (int i = 0; i < 6; i++) { vec4 h = uHoles[i]; if (h.z <= 0.) continue; float d = length(W - h.xy) + (nz(W * .35 + h.xy, 0.).r - .5) * 1.1; float k = smoothstep(h.z + .06, h.z - .06, d); gWater = max(gWater, k); blown = max(blown, smoothstep(h.z + .5, h.z + .1, d) * .9 * (1. - k)); }
             float foam = 0.; vec2 rip = vec2(0.); if (uThaw.y > .001) { // 河開了：從河心往兩岸化開，水往下游（-z）流，急的地方起白沫
               float op = smoothstep(-.03, .05, uThaw.y * 1.12 - .06 - nz(W * .12, lw - 3.).r * .42 - smoothstep(-3.4, -.3, edge) * .45 * (1. - uThaw.y)); vec2 Q = vec2(W.x - (62. * sin(W.y / 168.) + 27. * sin(W.y / 73. + 1.)), W.y + uFlow.x);
-              float sh0 = smoothstep(-2.6, -.2, edge); foam = smoothstep(.60 - uFlow.y * .16, .80, nz(vec2(Q.x * .23, Q.y * .052), lw - 2.4).r * .62 + nz(vec2(Q.x * .61, Q.y * .27), lw - .9).g * .42 + sh0 * .10) * (.35 + .65 * uFlow.y); if (uWave.y > 0.) { float q = W.y - uWave.x + sin(W.x * .7) * .8; foam = max(foam, uWave.y * (smoothstep(-3., 0., q) * exp(-max(q, 0.) * .22)) * smoothstep(.25, .6, n1 + .2)); } rip = (textureLod(uND, vec2(Q.x * .17, Q.y * .083), max(0., lw - 2.6)).rg - .5) * 1.1 + (textureLod(uND, Q * .47 + .3, max(0., lw - 1.1)).ba - .5) * .6;
+              float sh0 = smoothstep(-2.6, -.2, edge); foam = smoothstep(.60 - uFlow.y * .16, .80, nz(vec2(Q.x * .23, Q.y * .052), lw - 2.4).r * .62 + nz(vec2(Q.x * .61, Q.y * .27), lw - .9).g * .42 + sh0 * .10) * (.35 + .65 * uFlow.y); if (uWave.y > 0.) { float q = W.y - uWave.x + sin(W.x * .7) * .8; foam = max(foam, uWave.y * (smoothstep(-3., 0., q) * exp(-max(q, 0.) * .22)) * smoothstep(.25, .6, n1 + .2)); } ${RIVER_RIPPLE};
               gWater = max(gWater, op); blown *= 1. - op; foam *= op; }
             ice = mix(ice, mix(vec3(.004, .012, .018), vec3(.016, .040, .040) + n0 * vec3(.010, .016, .012), min(1., uThaw.y * 3.)), gWater); ice = mix(ice, vec3(.60, .67, .70), foam * .85); gRip = rip; gFoam = foam; gRough = mix(mix(.16, .34, n1), .04, gWater); gBare = gIce * (1. - blown * (1. - gWater)); }
           float snowy = max(1. - gIce, blown * gIce * (1. - gWater));
@@ -64,9 +68,17 @@ export class Terrain {
               vec3 h = vec3(a.x - a.y * .35, b.x - b.y * .35, c.x - c.y * .35); tr = (a.x + b.x + c.x) * .3333 * ti; tg = vec2((h.y - h.z) * 1.54, (h.y + h.z - 2. * h.x) * .889) * ti; } }
           gDip = tr; tg *= 1. - .62 * smoothstep(.25, .85, tr); snow = mix(snow, vec3(.52, .62, .78), clamp(tr * 1.05, 0., .55)); gMelt = 0.; vec2 gb = vec2(0.);
           if (uThaw.x > .001) { float left = snowLeft(W, sp.r, lw); gMelt = 1. - left; if (left < .995) { // 雪化開的地面：乾草、新草、濕泥、樹下的苔
-              vec2 Wr = mat2(.82, .57, -.57, .82) * W; float g0 = nz(W * .047, max(0., lw - 4.4)).g, g1 = nz(W * .93, max(0., lw - .1)).r, g2 = nz(Wr * vec2(2.9, 1.15), max(0., lw + 1.5)).g, g3 = nz(Wr * .163, max(0., lw - 2.6)).r, wet = smoothstep(4.5, .5, edge) * .7 + left * .5; g1 = g1 * .5 + g2 * .5;
-              vec3 gr = mix(mix(vec3(.175, .130, .066), vec3(.315, .245, .130), g1), mix(mix(vec3(.050, .088, .020), vec3(.078, .112, .022), g3), mix(vec3(.140, .205, .048), vec3(.225, .240, .070), g3), g1), smoothstep(.20, .80, uThaw.z * .95 + (g0 * .55 + g3 * .45) * .8 - .36)); gr = mix(gr, mix(vec3(.050, .045, .024), vec3(.085, .105, .040), g1), sp.r * .75);
-              gr = mix(gr, mix(vec3(.052, .038, .026), vec3(.110, .082, .056), g1), smoothstep(.60, .78, g3 * .55 + g0 * .25 + g1 * .20 + wet * .26 - uThaw.z * .13)); gr *= (1. - wet * .28) * (1. - tr * .4); snow = mix(gr, snow, left); gb = (textureLod(uND, W * .93, max(0., lw - .1)).rg - .5) * 1.1 + (textureLod(uND, Wr * .163, max(0., lw - 2.6)).rg - .5) * .5; } }
+              vec2 Wr=mat2(.82,.57,-.57,.82)*W, F=W*.93+vec2(n0,n1)*.42;
+              float m=nz(W*.047,lw-4.4).g, j=nz(Wr*.163,lw-2.6).r;
+              float blade=.58*nz(F,lw-.1).r+.42*nz(Wr*vec2(2.9,1.15)+m,lw+1.5).g;
+              float wet=(1.-smoothstep(.5,4.5,edge))*.7+left*.5;
+              vec3 gr=mix(vec3(.24,.158,.071),vec3(.101,.176,.043),
+                smoothstep(.15,.85,uThaw.z*.78+m*.66+j*.24-.4));
+              gr=mix(gr,vec3(.058,.046,.027),smoothstep(.52,.84,j*.52+m*.22+wet*.39));
+              gr=mix(gr,vec3(.064,.089,.039),sp.r*.73)*(.55+.91*blade)* (1.-wet*.28-tr*.32);
+              snow=mix(gr,snow,left);
+              gb=(textureLod(uND,F,lw-.1).rg-.5)*.64+(textureLod(uND,Wr*.163,lw-2.6).rg-.5)*.66;
+            } }
           
           gRock = 0.; vec3 rN = gWN;
           if (gWN.y < .95) { // 陡坡露岩：山腰以上、或谷壁
@@ -77,7 +89,7 @@ export class Terrain {
                 vec3 rc = mix(vec3(.105, .108, .122), vec3(.30, .285, .27), clamp(r0.x * .85 + (st1 - .5) * .8, 0., 1.)); rc = mix(rc, vec3(.23, .185, .15), smoothstep(.52, .70, st1) * .5); snow = mix(snow, rc, rk * .95); } }
           diffuseColor.rgb = mix(ice, snow, snowy); 
           { // 風吹出來的雪紋：直接拿斜率貼圖，越遠用越模糊的那一層
-            float le = log2(.1 + dist * .012); vec2 g = vec2(0.); if (gMelt < .97) g = textureLod(uND, W * vec2(.105, .047), le + 4.3).ba * vec2(.055 * .105, .055 * .047) + textureLod(uND, W * vec2(.37, .22) + .3, le + 6.2).rg * vec2(.020 * .37, .020 * .22) + textureLod(uND, W * 1.7, le + 8.8).ba * (.0035 * 1.7) - vec2(.5) * vec2(.055 * .105 + .020 * .37 + .0035 * 1.7, .055 * .047 + .020 * .22 + .0035 * 1.7);
+            float le = log2(.1 + dist * .012); vec2 g = vec2(0.); if (gMelt < .97) ${SNOW_GRAIN};
             g *= ${2 * NDK}. * (snowy * (1. - gMelt * .8) * 1.25 + .06); g -= tg * (.5 / (2. * uTrailC.w / uTrailC.z)) * snowy * 1.1; g += gb * gMelt * snowy; gWN = normalize(gWN + vec3(-g.x, 0., -g.y));
             if (gWater > .1) { vec2 r = uThaw.y > .001 ? gRip * (1.4 + uFlow.y) : nz(W * .6 + uTime * .03, 0.).rg - .5; gWN = normalize(vec3(r.x * .15, 1., r.y * .15)); } if (gRock > .01) gWN = normalize(mix(gWN, rN, gRock)); }`,
         normal_fragment_begin: '', normal_fragment_maps: '',

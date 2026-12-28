@@ -2,14 +2,13 @@
   "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 300,
   "do": [
     ["js", "(async()=>{for(let i=0;!window.__game && i<600;i++) await new Promise(r=>setTimeout(r,100)); const g=window.__game.game; g.save.done=24; await g.begin(25,false,true); if(!g.harbor.convoy) throw Error('未進入燈塔值班'); return g.state})()"],
-    ["wait", 2600],
+    ["wait", 3300],
     ["shot", "點燈教學"],
 
-    ["js", "(()=>{const G=window.__game,g=G.game,h=g.harbor; G.manual(true); g.hud.held.add('pour'); h.charge=h.target; G.step(1); return [h.lighting,h.charge,h.target]})()"],
-    ["wait", 2200],
-    ["shot", "綠線放手"],
+    ["js", "window.__game.game.ui('pour',true).then(()=>1)"],
+    ["wait", 350],
+    ["shot", "一點開燈"],
 
-    ["js", "(()=>{const G=window.__game,g=G.game,h=g.harbor; g.hud.held.delete('pour'); g.bot={hold:false}; try{h.free(1/30)}finally{g.bot=null; G.manual(false)} return h.lighting})()"],
     ["wait", 2400],
     ["shot", "船頭引路"],
 

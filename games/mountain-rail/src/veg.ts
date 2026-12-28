@@ -110,7 +110,18 @@ export class Veg {
     dep.onBeforeCompile = s => { s.vertexShader = 'attribute vec3 kind; varying float vKk;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvKk=kind.x;'); s.fragmentShader = 'varying float vKk;\n' + s.fragmentShader.replace('#include <map_fragment>', 'if(vKk<.5) diffuseColor.a=texture2D(map,vMapUv).a;') }
     for (const n of NAMES) { yield; const g = SPECS[n].make(); this.geos.push(g); const im = new THREE.InstancedMesh(g, m, n === 'giant' ? 40 : caps.near); im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 3), 3); this.near.push(im); this.group.add(im); low = true; const gs = SPECS[n].make(); low = false; gs.deleteAttribute('normal'); const sm = ghost(new THREE.InstancedMesh(gs, m, n === 'giant' ? 40 : 160)); sm.customDepthMaterial = dep; sm.frustumCulled = false; sm.count = 0; this.shade.push(sm); this.group.add(sm) }
     const um = leafMat('near', undefined, true); um.userData.lod.value.set(this.undR - 12, this.undR - 2); this.mats.push(um)
-    for (const n of UN) { yield; const [cell, w, h] = UNDER[n], g = new Geo(); for (let k = 0; k < 3; k++) { const a = k * 1.047 + .2, d = V(Math.cos(a), 0, Math.sin(a)); g.leaf(cell, V(-d.z * .08, -.08, d.x * .08), V(-d.z * .12, 1, d.x * .12), d.clone().cross(V(0, 1, 0)).normalize(), h, w, 0, 1, V(0, -1.2, 0), 1) } const im = new THREE.InstancedMesh(g.build(), um, caps.under); im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(caps.under * 3), 3); this.under.push(im); this.group.add(im) }
+    for (const n of UN) {
+      yield
+      const [cell,w,h]=UNDER[n], g=new Geo()
+      if(n==='ufern') {
+        // 同一株從中心向外展葉。外葉低垂，嫩葉留在上方。
+        for(let i=0;i<6;i++) {
+          const a=i*2.4, h=.69+.2*i
+          g.leaf('fern',V(0,-.06,0),V(Math.cos(a),h,Math.sin(a)),V(0,1,0),
+            1.3-i*.072,.61-i*.026,1.35,3,V(0,-.5,0),.87+i*.034)
+        }
+      } else for (let k = 0; k < 3; k++) { const a = k * 1.047 + .2, d = V(Math.cos(a), 0, Math.sin(a)); g.leaf(cell, V(-d.z * .08, -.08, d.x * .08), V(-d.z * .12, 1, d.x * .12), d.clone().cross(V(0, 1, 0)).normalize(), h, w, 0, 1, V(0, -1.2, 0), 1) }
+      const im = new THREE.InstancedMesh(g.build(), um, caps.under); im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(caps.under * 3), 3); this.under.push(im); this.group.add(im) }
   }
   /** 倒下的柳杉（除障任務） */
   fallen(s: number) { this.fm ??= (() => { const m = leafMat('near'); m.userData.lod.value.set(900, 905); return m })(); const i = NAMES.indexOf('cedar'), im = new THREE.InstancedMesh(this.geos[i], this.fm, 1); im.setMatrixAt(0, new THREE.Matrix4().makeScale(s, s, s)); im.setColorAt(0, new THREE.Color(1, .98, .85)); im.castShadow = im.receiveShadow = true; im.customDepthMaterial = this.shade[i].customDepthMaterial; im.frustumCulled = false; return im } private fm?: THREE.MeshStandardMaterial

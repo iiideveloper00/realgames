@@ -64,6 +64,22 @@ export class Stern extends Lv {
         /* 逃跑：手全部併到後面 */ vec3 b=vec3(cos(a)*.12*(1.-u*.6),.30+sin(a)*.10*(1.-u*.6)+sin(u*6.-uA*9.+i)*.05*u,-.10-u*1.05); return mix(p,b,uW*(1.-front*uH)); }`, vert: 'vO=position; vA=aux; if(aux.x>-.5){ vec3 c=armP(aux.x,aux.y), d=normalize(armP(aux.x,min(1.,aux.y+.04))-armP(aux.x,max(0.,aux.y-.04))), s=normalize(cross(d,vec3(0.,1.,.01))), b=cross(s,d); transformed=c+s*position.x+b*position.y; objectNormal=normalize(s*normal.x+b*normal.y); } else { transformed.y+=sin(uA*2.1)*.012*smoothstep(.4,.9,position.y); transformed.xz*=1.+.03*sin(uA*2.1)*smoothstep(.45,.8,position.y); }' })
     this.oc = new THREE.Mesh(merge(gs), m); this.oc.castShadow = true; this.oc.scale.setScalar(1.25); this.oc.frustumCulled = false; this.group.add(this.oc); void r
   }
+  // 甲板下只有斷口能通船，先繞到開口正前方再下潛。
+  passage(p: V3, target: V3, path: V3[]) {
+    const local = (v: V3) => {
+      const dx=v.x-STERN.x, dz=v.z-STERN.z
+      return {x:Math.abs(dx*C-dz*S), y:v.y-this.y0, z:dx*S+dz*C}
+    }
+    const a=local(p), b=local(target), inside=(u:typeof a)=>u.x<4.4 && u.y<5.8 && u.z>-5 && u.z<3.8
+    const door=W(0,this.y0+3.6,6.4)
+    if(inside(b)){
+      if(!inside(a) && (a.z<4 || a.x>2.6 || a.y>5.1)){
+        if(a.z<4 && a.y>6)path.unshift(W(0,this.y0+10,6.5),door)
+        else path.unshift(door)
+      }
+      if(a.z>1 || !inside(a))path.splice(path.length-1,0,W(0,this.y0+3.6,0))
+    }else if(inside(a))path.unshift(door)
+  }
   private solid = (p: V3) => {
     const X = p.x - STERN.x, Z = p.z - STERN.z; if (Math.abs(X) > 16 || Math.abs(Z) > 16 || p.y > STERN.floor + 14) return 12; const x0 = X * C - Z * S, z = X * S + Z * C, y0 = p.y - this.y0, c = Math.cos(-TZ), s = Math.sin(-TZ), x = x0 * c - y0 * s, y = x0 * s + y0 * c
     const b = (dx: number, dy: number, dz: number) => { const a = Math.max(dx, 0), e = Math.max(dy, 0), f = Math.max(dz, 0); return Math.hypot(a, e, f) + Math.min(0, Math.max(dx, dy, dz)) }, hw = HW(y); let m = 12
@@ -88,7 +104,7 @@ export class Stern extends Lv {
     for (let i = this.fly.length - 1; i >= 0; i--) { const f = this.fly[i]; f.t += dt / .55; const e = smooth(0, 1, f.t), to = s.hull.localToWorld(T3(.05, -1.05, -1.7)); f.s.m.position.lerpVectors(f.f, to, e); f.s.m.position.y += Math.sin(e * Math.PI) * .5; f.s.m.rotation.y += dt * 5; if (f.t >= 1) { f.s.m.visible = false; this.fly.splice(i, 1); g.sub.grab = 0; g.fx.bubbles(to, 8, .3) } }
     // 小章魚
     const O = this.oc, d = this.op.distanceTo(s.pos), sp = s.vel.length(), U = this.ou, C1 = this.carry >= 0 ? this.sh[this.carry] : null; U.uA.value += dt * (this.os === 1 ? 2.4 : 1); a1.subVectors(s.pos, this.op); let face = Math.atan2(a1.x, a1.z), fl = 0
-    if (this.os === 0) { if (d < 12 && sp > 3.4 && d < 5 + sp) this.scare += dt * 1.6; else this.scare = Math.max(0, this.scare - dt * .5); if (C1 && d < 6.4 && sp < 1.9 && !g.inp.lt && Math.abs(g.inp.lever) < .16) { this.trust += dt; if (this.trust > .5 && Math.random() < dt * 2) g.snd.play('tick', .3, 1.8) } else this.trust = 0; if (this.scare > .55) { this.scare = 0; this.trust = 0; this.os = 1; this.hide++; g.fx.ink(this.op, 7); g.snd.play('blow', .5, 1.8); this.d.say('m8b') } else if (this.trust > 2.6) { this.os = 2; g.learn('still'); this.gift = this.hide === 0; g.snd.play('scanok', .8, 1.5) } }
+    if (this.os === 0) { if (d < 12 && sp > 3.4 && d < 5 + sp) this.scare += dt * 1.6; else this.scare = Math.max(0, this.scare - dt * .5); if (C1 && d < 6.4 && sp < 1.9 && (!!g.helm || !g.inp.lt) && Math.abs(g.inp.lever) < .16) { this.trust += dt; if (this.trust > .5 && Math.random() < dt * 2) g.snd.play('tick', .3, 1.8) } else this.trust = 0; if (this.scare > .55) { this.scare = 0; this.trust = 0; this.os = 1; this.hide++; g.fx.ink(this.op, 7); g.snd.play('blow', .5, 1.8); this.d.say('m8b') } else if (this.trust > 2.6) { this.os = 2; if(!g.helm)g.learn('still'); this.gift = this.hide === 0; g.snd.play('scanok', .8, 1.5) } }
     if (this.os === 0 && C1 && d < 14 && g.stuck('still', dt, 60)) this.os = 2 /* 一直停不好：牠自己讓出來，不算學會 */; else if (this.os === 1) { const to = this.spots[5 + Math.min(2, this.hide)]; a2.subVectors(to, this.op); a2.y -= .28; const l = a2.length(); face = Math.atan2(-a2.x, -a2.z); fl = 1; this.op.addScaledVector(a2, Math.min(1, dt * 6.5 / Math.max(l, .1))); const h = height(this.op.x, this.op.z) + .02; if (this.op.y < h) this.op.y = h; if (l < .3) { this.os = this.hide >= 2 && (g.s.lab.still || this.hide > 4) ? 2 : 0 /* 學會停下來等之後，才會自己讓步；嚇跑五次就算了，不擋路 */; this.scare = 0 } }
     else if (this.os === 2 && C1) { U.uC.value = damp(U.uC.value, 1, 3, dt); if (U.uC.value > .93) { this.carry = -1; C1.p.copy(C1.m.position); this.os = 3; if (this.gift) g.fx.sparks(C1.p, 20, .6) } }
     else U.uC.value = damp(U.uC.value, 0, 2, dt)

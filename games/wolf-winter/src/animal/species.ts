@@ -11,11 +11,28 @@ export function loadSpecies(name: string): Promise<Species> {
   if (!cache.has(name)) cache.set(name, (async () => {
     const ab = await limit(fetch(`models/${name}.bin`).then((re) => { if (!re.ok) throw new Error(`${name}.bin ${re.status}`); return re.arrayBuffer() }), 20000)
     const n = new DataView(ab).getUint32(0, true); const m = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 4, n))); const base = 4 + n
+    const bytes = new Uint8Array(ab)
+    const indices = (offset:number,count:number) => {
+      if(!m.delta)return new Uint16Array(ab,offset,count)
+      const idx=new Uint16Array(count)
+      let prev=0
+      for(let i=0;i<count;i++){
+        let d=0, shift=0, b
+        do {
+          b=bytes[offset++]
+          if(b===undefined || shift>14)throw Error(name+'.bin')
+          d|=(b&127)<<shift;shift+=7
+        }while(b&128)
+        prev+=(d>>>1)^-(d&1)
+        idx[i]=prev
+      }
+      return idx
+    }
     const lods = m.lods.map((l: any): Geo => {
-      const q = new Uint16Array(ab, base + l.pos, l.n * 4), pos = new Float32Array(l.n * 3)
-      for (let i = 0; i < l.n; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = m.lo[k] + q[i * 4 + k] / 65535 * (m.hi[k] - m.lo[k])
+      const stride = m.xyz ? 3 : 4, q = new Uint16Array(ab, base + l.pos, l.n * stride), pos = new Float32Array(l.n * 3)
+      for (let i = 0; i < l.n; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = m.lo[k] + q[i * stride + k] / 65535 * (m.hi[k] - m.lo[k])
       return { pos, nor: new Int8Array(ab, base + l.nor, l.n * 4), ji: new Uint8Array(ab, base + l.ji, l.n * 4), jw: new Uint8Array(ab, base + l.jw, l.n * 4),
-        pat: new Uint8Array(ab, base + l.pat, l.n * 4), flow: new Int8Array(ab, base + l.flow, l.n * 4), idx: new Uint16Array(ab, base + l.idx, l.t * 3), tris: l.t }
+        pat: new Uint8Array(ab, base + l.pat, l.n * 4), flow: new Int8Array(ab, base + l.flow, l.n * 4), idx: indices(base+l.idx,l.t*3), tris: l.t }
     })
     const s: Species = { ...m, lods, bi: Object.fromEntries(m.bones.map((b: string, i: number) => [b, i])) }
     SPECIES[name] = s; return s
@@ -36,4 +53,39 @@ export function furGeometry(sp: Species, lod: number, shells: number): THREE.Buf
   } else bg = new THREE.BufferGeometry()
   for (const n of ['position', 'normal', 'skinIndex', 'skinWeight', ...(shells ? ['aPat', 'aFlow'] : [])]) bg.setAttribute(n, A[n])
   bg.setIndex(A.idx); bg.addGroup(0, Infinity, 0); bg.addGroup(0, Infinity, 1); bg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3); geoCache.set(key, bg); return bg
+}
+
+// 只在圍牛時借用麝牛骨架。抬高肩峰、收窄後臀，依變形的斜率修正法線。
+export function bisonShape(): Species {
+  const src = SPECIES.musk
+  const lods = src.lods.map(g => {
+    const pos = g.pos.slice(), nor = g.nor.slice(), pat = g.pat.slice()
+    for (let i = 0, j = 0; i < pos.length; i += 3, j += 4) {
+      const x = pos[i], y = pos[i+1], z = pos[i+2], d = z-.34
+      // 原模型的無毛角有單獨的角質色。從額側向外伸，角尖往上彎。
+      const horn = !pat[j+3] && pat[j+2]===140
+      const hump = .49*Math.exp(-d*d*7.5), width = 1+.23*z
+      const lift = Math.max(0,y-.82)*hump
+      const tuck = .12*Math.exp(-((y-.49)**2)*19), belly = tuck*Math.max(0,.54-z)
+      let nx = nor[j]/width, ny = nor[j+1]/(1+(y>.82?hump:0)-38*(y-.49)*belly)
+      let nz = nor[j+2] - .23*x*nx + (15*d*lift+(z<.54?tuck:0))*ny
+      pos[i]=x*width;pos[i+1]+=lift+belly
+      if(horn){
+        pos[i]=x*1.58;pos[i+1]=1.13+(y-1.12)*.62+(z-.98)*1.19;pos[i+2]=.98+(z-.98)*.64
+        nx=nor[j]/1.58;ny=nor[j+1]/.62;nz=(nor[j+2]-1.19*ny)/.64
+        pat[j+1]=Math.abs(x)>.25?32:240
+      }else if(z<.2){
+        // 麝牛的長裙毛收到腹線，讓後腿和蹄子的動作露出來。
+        pat[j+3]*=THREE.MathUtils.clamp(.34+y-.55,.32,1)
+      }
+      const k = 127/(Math.hypot(nx,ny,nz)||1)
+      nor[j] = nx*k; nor[j+1] = ny*k; nor[j+2] = nz*k
+    }
+    return { ...g, pos, nor, pat }
+  })
+  return { ...src, name:'bison', lods }
+}
+export function releaseBison() {
+  for (const [id,g] of geoCache) if (id.startsWith('bison|')) { g.dispose(); geoCache.delete(id) }
+  for (const id of attrs.keys()) if (id.startsWith('bison|')) attrs.delete(id)
 }

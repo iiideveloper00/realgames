@@ -28,7 +28,7 @@ if (typeof addEventListener === 'function' && typeof innerWidth === 'number') {
     root.style.setProperty('--action-right', actionRight + 'px')
     root.style.setProperty('--action-bottom', actionBottom + 'px')
     root.classList.toggle('short-clock',short)
-    root.classList.toggle('scroll-paint', view.w-Math.max(view.left,42)-Math.max(view.right,14)<448)
+    root.classList.toggle('scroll-paint', view.w-Math.max(view.left,42)-Math.max(view.right,14)<536)
     root.classList.toggle('compact-ups', twoColumns)
   }
   f(); addEventListener('resize', f)

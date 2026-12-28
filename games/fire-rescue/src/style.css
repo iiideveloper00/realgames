@@ -82,25 +82,31 @@ h1{margin:0;font-size:min(15vh,60px);font-weight:900;letter-spacing:.09em;line-h
 .drv .skip{position:absolute;left:var(--l);top:var(--t)}
 /* 車庫：色票讓出方向盤的位置，空白處不擋手指 */
 .sws{left:calc(var(--l) + 3px);right:calc(var(--rr) + 132px);gap:7px;pointer-events:none}.sw{flex:0 1 62px;min-width:56px;padding:13px 0;pointer-events:auto}.sw .ic{display:block;width:24px;height:24px;margin:auto}
-/* 任務圖卡三排，圖看得清楚；只有下一關寫名字 */
-.board.g10{display:grid;grid-template-columns:repeat(5,minmax(56px,1fr));grid-template-rows:repeat(2,minmax(56px,1fr));height:min(calc(100% - 66px),360px)}
+/* 十四張任務圖卡，分兩排 */
+.board.g10{display:grid;grid-template-columns:repeat(7,minmax(48px,1fr));grid-template-rows:repeat(2,minmax(56px,1fr));height:min(calc(100% - 66px),360px)}
 .nosave{position:absolute;left:calc(var(--l) + 18px);top:var(--t);margin:0;font-size:14px;color:#ffc24a}
 @media (max-width:720px){.board{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(2,1fr);height:min(calc(100% - 66px),360px)}}
 @media (max-height:360px){.res .stars span{width:44px;height:44px}.scr.res.show{gap:6px}.settings .head{position:absolute;left:var(--l);top:var(--t);flex-direction:column}.settings>div:last-child{margin-left:84px}}
 
 /* 操作教學的手：最外層只管位置，裡面各做各的動畫；只動 transform 和 opacity，不佔主執行緒 */
 .coach{position:absolute;left:0;top:0;width:0;height:0;z-index:6;pointer-events:none;opacity:0;transition:opacity .2s;will-change:opacity}.coach.show{opacity:1;transition:none}.coach.pill .rg,.coach.pill:not(.hold) .ds{display:none}/* 長鈕要按住：底下一圈慢慢長大，和點一下分得出來 */.coach.pill.hold .ds{opacity:.6}.coach:not(.show) *{animation:none!important}
-.coach .hd{position:absolute;left:-29px;top:-5px;width:74px;height:90px;transform-origin:29px 5px}.coach .rg,.coach .ds{position:absolute;left:-36px;top:-36px;width:72px;height:72px;border-radius:50%}.coach .rg{border:5px solid #fff}.coach .ds{background:#ffb347;opacity:0}.coach p{position:absolute;left:34px;top:-44px;margin:0;font-weight:800;font-size:19px;white-space:nowrap;text-shadow:0 1px 0 #000,1px 0 0 #000,-1px 0 0 #000,0 -1px 0 #000,0 3px 0 rgba(0,0,0,.45)}
+.coach .hd{position:absolute;left:-32px;top:-5px;width:82px;height:100px;transform-origin:32px 5px}.coach .rg,.coach .ds{position:absolute;left:-36px;top:-36px;width:72px;height:72px;border-radius:50%}.coach .rg{border:5px solid #fff}.coach .ds{background:#ffb347;opacity:0}.coach p{position:absolute;left:34px;top:-44px;margin:0;font-weight:800;font-size:19px;white-space:nowrap;text-shadow:0 1px 0 #000,1px 0 0 #000,-1px 0 0 #000,0 -1px 0 #000,0 3px 0 rgba(0,0,0,.45)}
 .coach .tk{display:none;position:absolute;left:0;top:-15px;height:30px;width:var(--n);transform-origin:0 50%;transform:rotate(var(--a));border-radius:15px;background:rgba(255,179,71,.72)}.coach .tk::after,.coach.sway .tk::before{content:'';position:absolute;right:-22px;top:-8px;border:23px solid transparent;border-left:28px solid #ffb347;border-right:0}.coach.drag .tk,.coach.sway .tk{display:block}
 .coach.tap .hd{animation:ctap 1.1s infinite}@keyframes ctap{0%,100%{transform:translate(13px,22px)}30%,56%{transform:none}42%{transform:scale(.9)}}.coach.tap .rg{animation:cring 1.1s infinite}@keyframes cring{0%,36%{transform:scale(.3);opacity:0}44%{transform:scale(.55);opacity:1}84%,100%{transform:scale(1.35);opacity:0}}
 .coach.hold .hd{animation:chold 2.2s infinite}@keyframes chold{0%,100%{transform:translate(13px,22px)}12%,86%{transform:none}17%,80%{transform:scale(.9)}}.coach.hold .rg{animation:chr 2.2s infinite}@keyframes chr{0%,12%,90%,100%{opacity:.35}18%,80%{opacity:1}}.coach.hold .ds{animation:chd 2.2s infinite linear}@keyframes chd{0%,16%{transform:scale(.1);opacity:.85}76%{transform:none;opacity:.85}84%,100%{transform:scale(1.15);opacity:0}}
-.coach.narrow .hd svg{transform:scale(var(--hand-scale));transform-origin:29px 5px}.coach.narrow{--float-x:0px;--float-y:0px}
 .coach.drag .hd{animation:cdrag 1.6s infinite}@keyframes cdrag{0%{transform:translate(var(--float-x,10px),var(--float-y,18px));opacity:.45}12%{transform:none;opacity:1}20%{transform:scale(.92)}62%,84%{transform:translate(var(--dx),var(--dy)) scale(.92);opacity:1}100%{transform:translate(calc(var(--dx) + var(--float-x,10px)),calc(var(--dy) + var(--float-y,18px)));opacity:.45}}.coach.drag .rg,.coach.sway .rg{transform:scale(.7)}
 .coach.sway .tk{left:-70px;width:140px;transform:none}.coach.sway .tk::before{right:auto;left:-22px;border-left:0;border-right:28px solid #ffb347}.coach.sway .hd{animation:csway 2.2s infinite ease-in-out}@keyframes csway{0%,100%{transform:scale(.92)}25%{transform:translateX(-64px) scale(.92)}75%{transform:translateX(64px) scale(.92)}}
 .coach.lift .hd{animation:clift .8s infinite}@keyframes clift{0%,20%{transform:scale(.9);opacity:1}70%{transform:translate(20px,44px) scale(1.1);opacity:1}100%{transform:translate(20px,44px) scale(1.1);opacity:0}}.coach.lift .rg{border-color:#ff4a2e;animation:cring .8s infinite}
-.coach.low .hd svg{transform:rotate(-64deg);transform-origin:29px 5px}.coach.low.lf .hd svg{transform:rotate(64deg)}
+.coach.lift.low .hd{animation-name:liftAway}
+@keyframes liftAway{0%,20%{transform:scale(.9);opacity:1}70%,100%{transform:translateY(-44px) scale(1.1);opacity:0}}
+.coach.low .hd svg{transform:rotate(-78deg);transform-origin:32px 5px}.coach.low.lf .hd svg{transform:rotate(78deg)}
 /* 正在照做：手收起來，箭頭和光圈留著 */.coach.doing .hd,.coach.doing p,.coach.doing .ds,.coach.drag.doing .rg,.coach.sway.doing .rg{display:none}.coach.show.doing{opacity:.85}
 #boot.go .coach,#boot.ui .coach{display:none}
+/* 海報和可操作首頁共用指尖落點，手掌留在按鈕右邊。 */
+.coach.dispatch.tap .hd{animation-name:dispatchTap}
+.coach.dispatch.tap .hd svg{transform:rotate(-86deg);transform-origin:32px 5px}
+@keyframes dispatchTap{0%,100%{transform:translateX(20px)}30%,56%{transform:none}42%{transform:scale(.9)}}
+.coach[data-id="boom_cannon"] .ds{background:transparent}
 /* 開車：左右轉、往下拉是煞車，沒有往上 */.stick.lr .u{display:none}
 /* 暫停頁的「？」：操作再示範一次 */.halt .tl .ib.ask{background:#fff;color:#14181c}
 
@@ -147,11 +153,12 @@ h1{margin:0;font-size:min(15vh,60px);font-weight:900;letter-spacing:.09em;line-h
 .pipes{--tile:clamp(56px,min((100vh - var(--t) - var(--b) - 32px)/3,(100vw - var(--l) - var(--rr) - 148px)/3),104px);position:relative;display:grid;grid-template-columns:repeat(3,var(--tile));gap:4px;padding:8px;background:#10171f;border-radius:16px}
 .pipes button{width:var(--tile);height:var(--tile);background:#2a3642;border-radius:9px;color:#8594a3}
 .pipes button svg{transition:transform .18s ease-out}
-.coach.pipeHand .hd{scale:var(--pipe-scale)}
 .coach.pipeHand .rg{scale:.64}
-.pipeTime{position:absolute;right:100%;top:45%;width:64px;display:grid;justify-items:center;font-weight:800;font-variant-numeric:tabular-nums;background:var(--dk);border-radius:10px;padding:4px 0}
+.coach.pipeHand.tap .hd{animation-name:dispatchTap}
+.coach.pipeHand .hd svg{transform:rotate(-90deg);transform-origin:32px 5px}
+.pipeTime{position:absolute;right:100%;top:min(45%,calc(100% - 92px));width:64px;display:grid;justify-items:center;font-weight:800;font-variant-numeric:tabular-nums;background:var(--dk);border-radius:10px;padding:4px 0}
 .pipeTime svg{width:18px;height:18px;vertical-align:middle}
-.pipeTime span{color:#ffc24a}
+.pipeTime span{display:flex;color:#ffc24a}
 .pipeTime.late span svg:last-child{color:#9da6b1}
 .title .nx i .ic{display:block;margin:5px auto;width:40px;height:40px;color:white;background:var(--dk);border-radius:50%;padding:4px}
 .pipes button.on{background:#526273}
@@ -161,3 +168,142 @@ h1{margin:0;font-size:min(15vh,60px);font-weight:900;letter-spacing:.09em;line-h
 .pipes i{position:absolute;width:48px;height:48px;padding:6px;border-radius:50%;background:var(--dk)}
 .pipes i:first-child{right:100%;top:calc(8px + var(--tile)/2 - 24px)}
 .pipes i:last-child{left:100%;bottom:calc(8px + var(--tile)/2 - 24px);color:var(--o)}
+
+/* 車外雲梯：圓盤中心與 padCenters 共用安全區和偏移。 */
+.highrise{--pad-y:calc(var(--b) + 10px);--glass:rgba(9,21,33,.81)}
+.highrise button:not(.pausebtn){position:absolute;border-radius:50%;background:var(--glass);border:2px solid #b6cdd5;color:#dfeef4}
+.highrise .turnPad,.highrise .boomPad{width:110px;height:110px;bottom:var(--pad-y)}
+.highrise .turnPad{left:calc(var(--l) + 3px)}
+.highrise .boomPad{right:calc(var(--rr) + 3px)}
+.highrise button i{position:absolute;left:28px;top:28px;width:50px;height:50px;padding:9px;border-radius:50%;background:#466171;color:white}
+.highrise:is([data-move=swing],[data-move=center]) .turnPad,.highrise:is([data-move=raise],[data-move=extend],[data-move=pull],[data-move=lower]) .boomPad{color:#ffbe68;border-color:currentColor}
+.highrise .cannon,.highrise .assist{bottom:calc(var(--b) + 131px);width:56px;height:56px;padding:10px}
+.highrise button.cannon{left:calc(var(--l) + 30px);opacity:.6}
+.highrise button.cannon:is(.ready,.flow){opacity:1;background:#0c6893;border-color:#a3eeff}
+.highrise button.assist{right:calc(var(--rr) + 30px);padding:0;border-color:var(--o);font-weight:700}
+.highrise .manifest,.highrise .stroke{position:absolute;left:50%;transform:translateX(-50%);background:var(--glass);border-radius:14px}
+.manifest{display:flex;top:var(--t);padding:5px 9px;gap:4px}
+.manifest span{width:21px;height:21px;color:#8397a3}
+.manifest .safe{color:var(--g)}.manifest .next{color:#ffb548}
+.elev{position:absolute;top:var(--t);left:var(--l);width:80px;height:84px;background:var(--glass);border:2px solid #87949b;border-radius:7px;overflow:hidden}
+.elev::before{content:"";position:absolute;inset:8px;background:repeating-linear-gradient(#8699a9 0 1px,transparent 1px 8px);opacity:.42}
+.elev i{position:absolute;left:50%;bottom:7px}
+.elev .here{width:12px;height:6px;margin:0 0 -3px -6px;background:#8ee7ff;border:1px solid #fff;border-radius:1px}
+.elev .destination{width:16px;height:16px;margin:0 0 -8px -8px;border:2px solid #ffb548;border-radius:50%}
+.elev .fireline{left:0;width:100%;background:#f553254d;border-top:1px solid #ff672f}
+.highrise .stroke{bottom:var(--b);width:min(28vw,175px);height:15px;border:2px solid #a7c2cc;overflow:hidden}
+.stroke span{display:block;height:100%;background:#8ee7ff}
+.stroke i{position:absolute;right:1px;top:0;bottom:0;width:5px;background:#ffb548}
+.highrise:is([data-move=pull],[data-move=center],[data-move=lower]) .stroke i{left:1px}
+.highrise .beacon{position:absolute;left:0;top:0;margin:-17px 0 0 -17px;width:34px;height:34px;color:#ffb548;pointer-events:none}
+.beacon b{display:block;padding:4px;border:2px solid currentColor;border-radius:50%;background:#0b1422e8}
+.beacon::after{content:"";position:absolute;left:10px;top:35px;border:7px solid transparent;border-top-color:currentColor;animation:bobBoom .75s ease-in-out infinite alternate}
+@keyframes bobBoom{to{transform:translateY(4px)}}
+.beacon[data-edge=up]::after{top:-14px;border-top-color:transparent;border-bottom-color:currentColor}
+.beacon i{position:absolute;left:-8px;top:-5px;width:50px;height:4px;background:currentColor;transform-origin:left}
+.beacon[data-cue=ok]{color:var(--g)}.beacon[data-cue=wait],.beacon[data-cue=hot]{color:#ff6943}
+@media(max-height:300px){.highrise .cannon{left:calc(var(--l) + 88px)!important}.highrise .assist{right:calc(var(--rr) + 65px)!important}}
+@media(max-width:590px){.board.g10{gap:5px}.board.g10 .st{font-size:10px;gap:0}.board.g10 .pc.now b{font-size:12px}}
+.ridge .slope,.ridge .trace{position:absolute;inset:0}
+.ridge :is(.trace,.gust,.rows,.rmap,.route,.peg,.target,.watermark){position:absolute;pointer-events:none}
+.ridge .assist{position:absolute;left:var(--l);bottom:var(--b);width:64px;height:52px;border:2px solid var(--o);border-radius:22px;background:var(--dk);font-weight:700}
+.ridge .rmap,.ridge .gust,.ridge .rows{top:var(--t);background:rgba(12,22,27,.78);border-radius:12px}
+.ridge .rmap{left:var(--l);width:84px;height:58px;background:repeating-linear-gradient(-13deg,#13251fe6,#13251fe6 8px,#466150e6 9px)}
+.ridge .rmap i,.ridge .rmap b{position:absolute;left:0;top:0}
+.ridge .rmap i{width:10px;height:10px;margin:-5px;background:var(--o);border:2px solid white;border-radius:50%}
+.ridge .rmap b{width:17px;height:17px;top:40px;left:34px}
+.ridge .gust{left:calc(var(--l) + 90px);display:flex;width:62px;height:33px;padding:4px;color:#ffe099}
+.ridge .rows{left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:7px}
+.ridge .rows i{width:14px;height:6px;border-radius:3px;background:#819194}
+.ridge .rows .safe{background:#79f2a8}.ridge .rows .now{background:#ffb33c}
+.ridge :is(.peg,.target,.route,.watermark){display:none;top:0;left:0}
+.ridge[data-task=line] :is(.target,.peg,.route),.ridge[data-task=clear] .target,.ridge[data-task=water] .watermark{display:block}
+.ridge .route{transform-origin:0 0;border-top:4px dashed #ffce6b;filter:drop-shadow(0 1px 2px #211708)}
+.ridge :is(.peg,.target,.watermark){border-radius:50%;border:3px solid #fff;box-shadow:0 2px 7px #13171999;background:#f3962acc;width:42px;height:42px;margin:-21px}
+.ridge .target{background:#101b2355;border-color:#ffcb62;width:36px;height:36px;margin:-18px}
+.ridge .peg:after{content:'';display:block;margin:12px;background:white;width:12px;height:12px;border-radius:50%}
+.ridge[data-task=clear] .target{border:3px dashed #9efac7}
+.ridge .watermark{width:54px;height:54px;margin:-27px;background:#1376aacc;border-color:#b5eaff;padding:6px}
+.ridge .watermark i{display:block;position:absolute;left:0;bottom:-9px;background:#8ee9ff;width:100%;height:5px;transform-origin:left}
+.ridge[data-task=dawn] :is(.gust,.rmap,.rows){display:none}
+@media(max-width:570px){.ridge .rows{left:auto;right:calc(var(--rr) + 66px);transform:none}.board.g10{gap:4px}.board.g10 .pc{min-width:48px}}
+.insignia{display:flex;gap:4px;margin-left:auto}
+.insignia i{width:clamp(23px,5.8vh,31px);height:clamp(23px,5.8vh,31px);padding:2px;border:1px solid;border-radius:50%;color:#899298;background:#12202a}
+.insignia .tier1{color:#ffd3a4;background:#773d24}.insignia .tier2{color:#dbf5ff;background:#3a6575}.insignia .tier3{color:#ffe064;background:#684512}
+.res .insignia{margin:0}
+
+/* 共用救援介面。所有位置、手指及命中框共用 guidance.ts 的座標。 */
+.pausebtn,.title .gear{top:max(20px,var(--t));right:max(20px,var(--rr))}
+.title .portal{position:absolute;top:max(20px,var(--t));left:var(--l)}
+.title .cta.xl{min-height:96px;font-size:32px;padding:0 22px}
+.title .cta small{font-size:16px}
+.halt .tl{display:grid;grid-template-columns:repeat(4,56px);gap:10px;top:max(20px,var(--t))}
+.halt .tl .ib{width:56px;height:56px;padding:13px}
+.halt .tl .sel{background:#167956;box-shadow:inset 0 0 0 3px #99ffd0}
+.halt .portal{box-shadow:inset 0 0 0 3px var(--o)}
+.halt .vols{top:max(20px,var(--t));left:calc(var(--l) + 272px);width:min(38vw,280px)}
+.halt:has(.vols) .cont{top:auto;bottom:20px;height:80px;width:96px}
+.halt:has(.vols) .cont i{width:74px;height:74px;margin:-37px;padding:20px}
+.confirm .ic{width:54px;height:54px}
+.confirm [data-a=yes]{background:#167956}
+.hud.simple :is(.btns,.ctx,.obj,.big,.radio,.count,.cry,.pin,.cross),.drv:has(.rescue) :is(.pin,.dtop,.dn,.hornb){display:none!important}
+.rescue{position:absolute;inset:0;pointer-events:none;z-index:3}
+.rescue .beam{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.beam path{stroke:#9bffdd;stroke-width:4;stroke-linecap:round;stroke-dasharray:3 16;fill:none;opacity:.75;animation:beamFlow .75s linear infinite}
+@keyframes beamFlow{to{stroke-dashoffset:-38}}
+.rescue.hint .beam path{stroke:#fff4a2;stroke-width:6}
+.rescue.helping .beam path{stroke:#72dcff;stroke-dasharray:10 9}
+.rescue .primary{display:block;position:absolute;left:0;top:0;pointer-events:auto;margin:-52px;width:104px;height:104px;border-radius:50%;border:5px solid #ffdda5;color:#191413;background:var(--o);box-shadow:0 3px 14px #0008;padding:23px;transition:background .18s}
+.rescue .primary[hidden]{display:none}
+.rescue .primary:is([data-icon=straight],[data-icon=foam],[data-icon=hose]){background:#167eba;color:white;border-color:#ade4ff}
+.rescue .primary:is([data-icon=carry],[data-icon=support],[data-icon=child],[data-icon=paw]){background:#28af7c;color:white;border-color:#aaffd8}
+.rescue .primary:active svg{transform:translateY(4px) scale(.85)}
+.rescue .steps{position:absolute;display:flex;gap:12px;top:max(20px,var(--t));left:50%;transform:translateX(-50%);align-items:center}
+.steps i{display:block;width:36px;height:36px;background:#11212cdf;border-radius:50%;padding:7px;color:#fafafaac;transition:scale .18s}
+.steps i.now{background:var(--o);color:#14181c;scale:1.22;box-shadow:0 0 0 2px white}
+.steps .checked{background:#22855e;color:white}
+.beacon24,.halo{position:absolute;left:0;top:0;will-change:transform}
+.beacon24 b{position:absolute;width:56px;height:56px;margin:-28px;padding:12px;border-radius:50%;background:#ff9128;color:#201507;box-shadow:0 0 0 3px white,0 1px 10px #000b}
+.beacon24 small{position:absolute;top:38px;left:-32px;width:64px;text-align:center;font-size:14px;color:white;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 5px #000;font-weight:900}
+.rescue.hint .beacon24 b{animation:bob .55s alternate infinite}
+.beam line{stroke:white;stroke-width:2;stroke-linecap:round}
+.coach.low.tap .hd{animation-name:dispatchTap}
+.beam circle{fill:white;stroke:#512f16;stroke-width:1}
+.edge .beam :is(line,circle){display:none}
+.beacon24 small{background:#101820bb;border-radius:10px;line-height:19px}
+.steps .checked{position:relative}
+.steps .checked:after{content:'✓';position:absolute;right:-4px;bottom:-4px;font: bold 14px/17px system-ui;background:#126249;border-radius:50%;width:17px;text-align:center}
+.rescue .halo{width:68px;height:68px;margin:-34px;border:2px solid #ffdc83;border-radius:50%;box-shadow:0 0 10px #ffbe67,inset 0 0 10px #ffbe67}
+.rescue.ready .halo{border-color:#b4ffdf;box-shadow:0 0 14px #70ffbe,inset 0 0 12px #70ffbe}
+.edge .halo{display:none}
+.edge .beacon24 i{position:absolute;width:84px;height:84px;margin:-42px}
+.edge .beacon24 i:after{content:'';position:absolute;top:-5px;left:27px;border:15px solid transparent;border-top:0;border-bottom:18px solid white;filter:drop-shadow(0 2px 2px #0008)}
+.rescue .spark{display:flex;position:absolute;left:50%;top:40%;margin-left:-60px;width:120px;color:#ffdb62;opacity:0;animation-duration:.56s}
+.spark svg{width:40px;height:40px;fill:#ffba33}
+.spark svg:nth-child(2){color:white;fill:none}
+@keyframes rescueStar{0%{opacity:1;scale:.45}55%{opacity:1;scale:1.25}100%{opacity:0;translate:0 -36px}}
+@keyframes rescueStar2{0%{opacity:1;scale:.45}55%{opacity:1;scale:1.25}100%{opacity:0;translate:0 -36px}}
+#ui:has(.rescue.slow) .coach *{animation-duration:1.8s!important}
+.pipeRoom .rescue :is(.halo,.beacon24,.beam){display:none}
+.pipeRoom .steps{left:calc(var(--l) + 58px)}
+.pipes .wet path:nth-child(2){stroke-dasharray:14 5;animation:beamFlow 1s linear infinite}
+.pipes .target{position:relative;box-shadow:0 0 16px #fa3}
+.pipes .target:after{content:'↻ ' attr(data-turns);position:absolute;right:2px;top:2px;background:#142332;color:white;border-radius:10px;padding:0 5px;font-size:14px;pointer-events:none}
+.ridge:has(.rescue) :is(.rows,.target,.watermark,.gust,.rmap){display:none}
+.hud.simple .gauges{bottom:16px;width:180px;justify-content:center}
+.hud.simple .gz .bar{width:48px}
+.hud.simple:not(.show) .primary{pointer-events:none}
+.rescue.ready .beacon24 b{box-shadow:0 0 0 3px white,0 0 18px #ffbd52}
+.ridge .route{border:0;height:5px;background:repeating-linear-gradient(90deg,#ffda79 0 13px,transparent 13px 21px);animation:emberFlow .6s linear infinite}
+@keyframes emberFlow{to{background-position:21px 0}}
+.highrise .basketDrag{position:absolute;inset:0}
+.highrise:has(.rescue) .primary{border:5px solid #b8e6ff}
+@media(max-height:340px){
+  .res .fact{min-height:56px}
+  .scr.res.show{gap:3px}
+  .res .stars span{width:32px;height:32px}
+  .res .cks{gap:4px}
+  .res .got{font-size:16px}
+  .res .nx{padding:0 12px}
+  .res .tom{display:none}
+}

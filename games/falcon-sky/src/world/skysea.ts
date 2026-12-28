@@ -37,7 +37,7 @@ void main(){ vec3 d = normalize(vD); vec3 c = skyBase(d);
   float disc = smoothstep(.99985, .99995, s) * 20.0 + pow(max(s, 0.0), 2600.0) * 1.1;
   c += uSunCol * disc * (1.0 - uStorm) * smoothstep(-.02, .02, d.y);
   if (uNight > .01 && d.y > .02) { vec3 q = d * 190.0, i = floor(q); float h = fract(sin(dot(i, vec3(12.99, 78.23, 37.72))) * 43758.55); vec3 f = fract(q) - .5; c += vec3(.8, .88, 1.0) * uNight * step(.985, h) * smoothstep(.30, .0, length(f)) * (.4 + 2.4 * fract(h * 777.0)) * smoothstep(.04, .4, d.y); float m = dot(d, uSunDir); c += vec3(.55, .62, .78) * uNight * (smoothstep(.99992, .99996, m) * 3.0 + pow(max(m, 0.0), 900.0) * .16); }
-  if (d.y < 0.0) c = fogColor3(d);
+  c = mix(fogColor3(d), c, smoothstep(-.005,.035,d.y));
   gl_FragColor = vec4(c, 1.0); }`,
   })
   const s = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), m)
@@ -75,7 +75,7 @@ void main(){
   vec2 n4 = texture2D(tWaterN, u * .19 + vec2(-t * .12, t * .05)).xy * 2.0 - 1.0;
   float far = smoothstep(150.0, 2600.0, dist);
   vec2 n = n1 * mix(.34, .10, far) + n2 * mix(.26, .05, far) + n3 * mix(.16, .22, far) + n4 * .22 * exp(-dist * .02);
-  n *= .62 * mix(1.0, 1.55, uStorm); float mk = uCalm > .5 ? smoothstep(-640.0, -470.0, u.y) : 0.0; if (mk > 0.0) n = mix(n, n1 * .035 + n2 * .03 + n3 * mix(.05, .02, far), mk);
+  n *= .62 * mix(1.0, 1.55, uStorm); float mk = uCalm > .5 ? smoothstep(-640.0, -470.0, u.y) : 0.0; if (mk > 0.0) n = mix(n, n1 * .063 + n2 * .044 + n3 * mix(.085, .027, far), mk);
   vec3 N = normalize(vec3(n.x, 1.0, n.y));
   // 遠處法線平均後等於變粗糙：把反射方向抬高
   vec3 R = reflect(-V, N); R.y = abs(R.y) + .05 * far; R = normalize(R);
@@ -89,8 +89,16 @@ void main(){
   float cs = cloudShade(u); float lit = mix(1.0, ax.r, out_) ;
   vec3 light = uSunCol * max(uSunDir.y, 0.0) * cs * lit * .42 + uAmbSky * .8;
   vec3 deep = vec3(.006, .032, .045), sh = vec3(.05, .19, .17);
-  vec3 body = mix(deep, sh, shal * .8) * light * 1.5; if (uCalm > .5) { float marsh = smoothstep(-640.0, -470.0, u.y); body = mix(body, mix(vec3(.030, .040, .026), vec3(.105, .098, .058), shal) * light * 1.2, marsh); }
-  if (mk > 0.0) { float rd = reedAt(u, h), md = smoothstep(.75, .1, depth + (texture2D(tNoise, u * .05).b - .5) * .9) * mk; body = mix(body, vec3(.085, .066, .042) * light * 1.3, md * .8); body = mix(body, mix(vec3(.10, .070, .024), vec3(.24, .165, .066), texture2D(tNoise, u * .11).b) * (uSunCol * max(uSunDir.y, .12) * .55 + uAmbSky) , rd * .85); fr *= 1.0 - .75 * max(rd, md * .5); }
+  vec3 body = mix(deep, sh, shal * .8) * light * 1.5;
+  if (mk > 0.) {
+    float rd = reedAt(u,h), mud = 1.-smoothstep(.09,.8,depth + (texture2D(tNoise,u*.05).b-.5)*.9);
+    float blade = texture2D(tNoise,u*.11+n1*.026).b;
+    vec3 bed = mix(vec3(.008,.043,.054),vec3(.054,.114,.086),shal)*1.32;
+    bed = mix(bed,vec3(.092,.053,.021),mud*.82);
+    bed = mix(bed,mix(vec3(.034,.025,.009),vec3(.21,.135,.035),blade),rd);
+    body = mix(body,bed*light*(1.-.36*rd),mk);
+    fr *= 1.-mk*(.18+.72*max(rd,mud*.6));
+  }
   body += vec3(.01, .09, .075) * light * smoothstep(.1, 1.1, vCrest) * .8;
   vec3 col = mix(body, refl * mix(.8, 1.0, cs), fr);
   // 太陽碎光
@@ -103,14 +111,22 @@ void main(){
   float band = sin(depth * 1.05 + t * .85 + texture2D(tNoise, u * .006).r * 9.0) * .5 + .5;
   float foam = smoothstep(.40, .75, fn + band * .28 * exp(-depth * .09) + exp(-depth * .55) * .42 - .06 * depth * .2) * exp(-depth * .13) * out_;
   float caps = smoothstep(mix(.70, .60, uStorm), mix(.80, .76, uStorm), texture2D(tNoise, u * vec2(.012, .03) + vec2(-t * .011, 0.0)).b * .62 + fn * .32 + vCrest * .07) * mix(.55, .82, uStorm) * (1.0 - far * .65) * (1.0 - .8 * smoothstep(260.0, 620.0, cameraPosition.y - 0.0));   // 飛很高時收掉，免得看到重複花紋
-  float calm = uCalm * smoothstep(-640.0, -470.0, u.y); foam = clamp(max(foam, caps), 0.0, 1.0) * (1.0 - .97 * calm);
+  float calm = mk; foam = clamp(max(foam, caps), 0.0, 1.0) * (1.0 - .97 * calm);
   if (uReef.z > .0) {
     vec2 q = abs(u - uReef.xy);
     float surf = 1. - smoothstep(1., 6., length(vec2(max(0., q.x - 10.), q.y)) + (fn - .5) * 3.);
     foam = max(foam, uReef.z * surf * smoothstep(.32, .72, fn + .08 * vCrest));
+  } else if (uReef.z < .0) {
+    // 沿接力的彎曲海溝壓暗岩腳，瀑布落點的泡沫順流散開。
+    float d = uReef.x - u.y;
+    float bank = abs(u.x + 1830. - 26.*sin(d/91.) - 9.*sin(d/39.)) + 5.*(fn-.5);
+    float reach = smoothstep(630.,660.,u.y)*(1.-smoothstep(uReef.x,uReef.x+60.,u.y));
+    col *= 1. - .46*reach*smoothstep(6.,20.,bank)*(1.-smoothstep(32.,63.,bank));
+    float spray = length((u - vec2(uReef.y,670.))*vec2(.55,1.)) + 7.*(fn-.5);
+    foam = max(foam, (1.-smoothstep(2.,11.,spray))*smoothstep(.21,.59,fn));
   }
   col = mix(col, (uSunCol * max(uSunDir.y, .1) * lit * cs * .5 + uAmbSky) * .78, foam * .88);
-  gl_FragColor = vec4(applyAtmos(col, ray, cameraPosition), 1.0); }`,
+  gl_FragColor = vec4(mix(applyAtmos(col, ray, cameraPosition), fogColor3(-V), smoothstep(8500.,15500.,dist)), 1.0); }`,
   })
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2
   return mesh

@@ -13,22 +13,32 @@ export class FireSim {
   light: Float32Array; sC: Float32Array; cf: Float32Array; private tmp: Float32Array; private o4: Int32Array; private o8: Int32Array
   t = 0; acc = 0; ev: FireEvent[] = []; wideStream = false; growth: number; waterUsed = 0; list: number[] = []
   ambient = 22; wind = 0; gasOn = true; peak = 1
+  // 共用的火焰批次只保留識別與版本，不持有上一關的地圖。
+  readonly fieldId = {}
+  revision = 0
+  private interior: Uint8Array
   constructor(L: Level) {
     this.L = L; const n = L.n, X = L.nx; this.o4 = new Int32Array([1, -1, X, -X]); this.o8 = new Int32Array([1, -1, X, -X, X + 1, X - 1, 1 - X, -X - 1]); this.growth = L.def.growth ?? 1; seed = 7
     this.burn = new Float32Array(n); this.heat = new Float32Array(n); this.wet = new Float32Array(n); this.char = new Float32Array(n); this.hole = new Float32Array(n)
     this.integ = new Float32Array(n).fill(1); this.light = new Float32Array(n); this.sC = new Float32Array(n); this.cf = new Float32Array(n); this.tmp = new Float32Array(n); this.steamC = new Float32Array(n)
     this.z = L.rooms.map((r) => ({ A: r.w * r.d, H: r.h ?? L.def.h, s: 0, T: this.ambient, dens: 0, o2: 1, gas: 0, steam: 0, Q: 0, burning: 0, flash: 0, flashed: false, roll: 0, vent: 0, Tw: this.ambient, rolled: false, hold: false }))
+    // 牆和門洞的位置固定，只有門的開度會變。鄰接門洞的格子仍逐次讀取。
+    this.interior = new Uint8Array(n)
+    for (let i=X+1; i<n-X-1; i++) {
+      if (!L.solid[i+1] && !L.solid[i-1] && !L.solid[i+X] && !L.solid[i-X] &&
+          L.door[i+1]<0 && L.door[i-1]<0 && L.door[i+X]<0 && L.door[i-X]<0) this.interior[i]=1
+    }
     this.kindle(L.def.ignite)
     for (const [id, p] of Object.entries(L.def.pre ?? {})) { const z = this.z[L.roomId(id)]; Object.assign(z, p); if (p.T) z.Tw = p.T * 0.8; if (p.gas) z.hold = true }
     for (let i = 0; i < n; i++) if (L.room[i] >= 0) this.sC[i] = this.z[L.room[i]].s
   }
   /** 點火 */
-  kindle(l: { x: number; z: number; r: number; burn?: number }[], char = 0) { const { L } = this; for (const g of l) L.each(g.x - g.r, g.z - g.r, g.r * 2, g.r * 2, (k) => { if (!L.solid[k] && L.fuel[k] > 0) { this.burn[k] = g.burn ?? 0.6; this.heat[k] = FUELS[L.mat[k]].ign; this.char[k] = Math.max(this.char[k], char) } }) }
+  kindle(l: { x: number; z: number; r: number; burn?: number }[], char = 0) { this.revision++; const { L } = this; for (const g of l) L.each(g.x - g.r, g.z - g.r, g.r * 2, g.r * 2, (k) => { if (!L.solid[k] && L.fuel[k] > 0) { this.burn[k] = g.burn ?? 0.6; this.heat[k] = FUELS[L.mat[k]].ign; this.char[k] = Math.max(this.char[k], char) } }) }
   /** 以固定 0.1 s 步進 */
   advance(dt: number) { this.acc += Math.min(dt, 0.3); while (this.acc >= 0.1) { this.acc -= 0.1; this.step(0.1) } }
   step(dt: number) {
     const { L, burn, heat, wet, char } = this, { nx, nz, n, solid, room, mat, fuel, door } = L
-    this.t += dt; this.list.length = 0
+    this.t += dt; this.list.length = 0; this.revision++
     for (const z of this.z) { z.Q = 0; z.burning = 0 }
     const G = this.growth, off = this.o8
     for (let i = 0; i < n; i++) {
@@ -124,6 +134,7 @@ export class FireSim {
     if (B) B.o2 = cl(B.o2 + (qa - qb) * Math.min(0.4, f / (B.A * B.H)) * 1.6)
   }
   flashover(i: number) {
+    this.revision++
     const z = this.z[i], { L } = this; z.flashed = true; z.roll = 1; z.T = Math.max(z.T, 760)
     for (let k = 0; k < L.n; k++) if (L.room[k] === i && L.fuel[k] > 0 && this.wet[k] < 0.5) this.burn[k] = Math.max(this.burn[k], 0.75)
     for (const w of L.wins) if (w.room === i) this.breakWin(w.idx)
@@ -137,8 +148,7 @@ export class FireSim {
       for (let i = nx + 1; i < n - nx - 1; i++) {
         if (solid[i]) { tmp[i] = 0; continue }
         // 四周全空時，直接照原順序加總，不用逐一查牆和門的開度。
-        if (!(solid[i+1] || solid[i-1] || solid[i+nx] || solid[i-nx]) &&
-            door[i+1] < 0 && door[i-1] < 0 && door[i+nx] < 0 && door[i-nx] < 0) {
+        if (this.interior[i]) {
           tmp[i] = burn[i] * 0.24 * (0.4 + FUELS[L.mat[i]].hrr / 26) + (light[i+1] + light[i-1] + light[i+nx] + light[i-nx]) / 4 * 0.965
           continue
         }
@@ -162,7 +172,11 @@ export class FireSim {
       }
       const z = this.z[r]
       let s = 0, c = 0, f = 0
-      for (let q = 0; q < 4; q++) { const o = O[q], j = i + o; if (solid[j]) continue; s += sC[j] - sC[i]; f += cf[j]; c++ }
+      if (this.interior[i]) {
+        const a=sC[i]
+        s=(sC[i+1]-a)+(sC[i-1]-a)+(sC[i+nx]-a)+(sC[i-nx]-a)
+        f=cf[i+1]+cf[i-1]+cf[i+nx]+cf[i-nx]; c=4
+      } else for (let q = 0; q < 4; q++) { const o = O[q], j = i + o; if (solid[j]) continue; s += sC[j] - sC[i]; f += cf[j]; c++ }
       sC[i] += s * 0.2 + (z.s - sC[i]) * dt * 0.9
       const src = burn[i] > 0.3 ? burn[i] * sm(120, 380, z.T) * 1.5 * FUELS[L.mat[i]].hrr / 30 : 0
       cf[i] = cl(Math.max(src, (c ? f / c : 0) * (1 - dt * (0.9 - 0.75 * z.roll))) , 0, 1)
@@ -202,13 +216,14 @@ export class FireSim {
   tread(i: number, dt: number) { if (i < 0 || !this.L.weak[i] || this.hole[i]) return 1; if (this.integ[i] < 0.72) for (const o of [0, 1, -1, this.L.nx, -this.L.nx]) if (this.L.weak[i + o]) this.integ[i + o] -= dt * 0.17; if (this.integ[i] <= 0) this.cave(i); return this.integ[i] }
   private cave(i: number) { const { nx } = this.L; const cx = i % nx, cz = (i / nx) | 0; for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) { const q = (cz + j) * nx + cx + k; if (this.L.weak[q] && j * j + k * k < 6) { this.hole[q] = 1; this.burn[q] = 0; this.L.fuel[q] = 0 } } this.ev.push({ t: 'collapse', x: (cx + 0.5) * C, z: (cz + 0.5) * C }) }
   /** 蓋上鍋蓋：隔絕空氣，油火直接熄滅 */
-  lid() { for (let i = 0; i < this.L.n; i++) if (this.L.mat[i] === FUEL.oil) { this.burn[i] = 0; this.heat[i] = 0; this.L.fuel[i] = 0; this.wet[i] = Math.max(this.wet[i], 0.5) } }
+  lid() { this.revision++; for (let i = 0; i < this.L.n; i++) if (this.L.mat[i] === FUEL.oil) { this.burn[i] = 0; this.heat[i] = 0; this.L.fuel[i] = 0; this.wet[i] = Math.max(this.wet[i], 0.5) } }
   oilBurning() { for (const i of this.list) if (this.L.mat[i] === FUEL.oil && this.burn[i] > 0.05) return true; return false }
   snapshot() { const L = this.L, A = [this.burn, this.heat, this.wet, this.char, this.hole, this.integ, this.light, this.sC, this.cf, L.fuel].map((a) => a.slice()); return { A, z: structuredClone(this.z), t: this.t, gasOn: this.gasOn, peak: this.peak, growth: this.growth, water: this.waterUsed, d: L.doors.map((d) => [d.open01, d.target, d.state, d.temp, d.hp, d.locked ?? false] as const), w: L.wins.map((w) => [w.broken, w.hot] as const) } }
-  restore(s: ReturnType<FireSim['snapshot']>) { const L = this.L; [this.burn, this.heat, this.wet, this.char, this.hole, this.integ, this.light, this.sC, this.cf, L.fuel].forEach((a, i) => a.set(s.A[i])); this.z = structuredClone(s.z); this.t = s.t; this.gasOn = s.gasOn; this.peak = s.peak; this.growth = s.growth; this.waterUsed = s.water; this.steamC.fill(0); this.ev = []; L.doors.forEach((d, i) => { const q = s.d[i]; d.open01 = q[0]; d.target = q[1]; d.state = q[2]; d.temp = q[3]; d.hp = q[4]; d.locked = q[5]; d.armed = 0 }); L.wins.forEach((w, i) => { w.broken = s.w[i][0]; w.hot = s.w[i][1] }) }
+  restore(s: ReturnType<FireSim['snapshot']>) { this.revision++; const L = this.L; [this.burn, this.heat, this.wet, this.char, this.hole, this.integ, this.light, this.sC, this.cf, L.fuel].forEach((a, i) => a.set(s.A[i])); this.z = structuredClone(s.z); this.t = s.t; this.gasOn = s.gasOn; this.peak = s.peak; this.growth = s.growth; this.waterUsed = s.water; this.steamC.fill(0); this.ev = []; L.doors.forEach((d, i) => { const q = s.d[i]; d.open01 = q[0]; d.target = q[1]; d.state = q[2]; d.temp = q[3]; d.hp = q[4]; d.locked = q[5]; d.armed = 0 }); L.wins.forEach((w, i) => { w.broken = s.w[i][0]; w.hot = s.w[i][1] }) }
   /** 0–1：>0.5 開門就會爆燃 */
   backdraftRisk(r: number) { const z = this.z[r]; return sm(0.2, 0.6, z.gas) * sm(240, 380, z.T) * sm(0.62, 0.42, z.o2) }
   backdraft(di: number) {
+    this.revision++
     const d = this.L.doors[di]; const hot = d.a >= 0 && (d.b < 0 || this.z[d.a].gas >= this.z[d.b].gas) ? d.a : d.b, z = this.z[hot]
     if (z.T < 230) return
     z.gas = 0; z.o2 = 0.75; z.T = Math.max(z.T, 720); z.roll = 1
@@ -218,6 +233,7 @@ export class FireSim {
   }
   /** 水打到表面 */
   splash(x: number, y: number, zz: number, lit: number, fog: boolean) {
+    this.revision++ // 水打在未起火的牆上也會改變濕度貼圖。
     const { L } = this, rad = fog ? 2 : this.wideStream ? 3 : 1, c = L.idx(x, zz); if (c < 0) return 0
     let steam = 0; const cx = c % L.nx, cz = (c / L.nx) | 0, w0 = lit / (fog ? 9 : 4)
     for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) {
@@ -245,7 +261,15 @@ export class FireSim {
     const r = this.L.roomAt(x, zz); if (r < 0) return this.ambient
     const z = this.z[r], b = z.H - z.s, up = sm(b - 0.35, b + 0.35, y)
     let rad = 0; const c = this.L.idx(x, zz), cx = c % this.L.nx, cz = (c / this.L.nx) | 0
-    for (let j = -8; j <= 8; j++) for (let i = -8; i <= 8; i++) { const X = cx + i, Z = cz + j; if (X < 0 || Z < 0 || X >= this.L.nx || Z >= this.L.nz) continue; const b2 = this.burn[Z * this.L.nx + X]; if (b2 > 0.05 && this.L.room[Z * this.L.nx + X] === r) rad += b2 / (1 + (i * i + j * j) * 0.3) }
+    const { nx, nz, room } = this.L
+    const x0=Math.max(0,cx-8), x1=Math.min(nx-1,cx+8), z1=Math.min(nz-1,cz+8)
+    for (let Z=Math.max(0,cz-8);Z<=z1;Z++) {
+      const row=Z*nx, j=Z-cz
+      for (let X=x0;X<=x1;X++) {
+        const b2=this.burn[row+X]
+        if (b2>0.05 && room[row+X]===r) { const i=X-cx; rad+=b2/(1+(i*i+j*j)*0.3) }
+      }
+    }
     return this.ambient + (z.T - this.ambient) * (up * 0.85 + (1 - up) * 0.17) + Math.min(420, rad * 52)
   }
   /** 煙的遮蔽程度 0–1（某高度） */

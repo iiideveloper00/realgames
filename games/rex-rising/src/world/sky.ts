@@ -12,11 +12,11 @@ export const MOODS: Record<string, Mood> = {
   rain: { az: 40, el: 50, sun: [0.86, 0.93, 1], sunI: 1.5, zen: [0.24, 0.29, 0.34], hor: [0.44, 0.50, 0.53], glow: [0.62, 0.68, 0.70], fog: [0.34, 0.40, 0.42], fogSun: [0.46, 0.50, 0.50], dens: 0.0074, fall: 0.022, cover: 0.98, ash: 0.55, lava: 0, env: 1.25, exp: 1.2, star: 0 },
   storm: { az: 70, el: 42, sun: [0.66, 0.78, 1], sunI: 1.25, zen: [0.085, 0.105, 0.135], hor: [0.21, 0.25, 0.28], glow: [0.36, 0.40, 0.44], fog: [0.145, 0.178, 0.200], fogSun: [0.24, 0.27, 0.29], dens: 0.0088, fall: 0.02, cover: 1.0, ash: 0.82, lava: 0, env: 1.55, exp: 1.4, star: 0 },
   // 大遷徙的雷雨夜：雲蓋滿，月光只透下來一點
-  gale: { az: 196, el: 56, sun: [0.60, 0.74, 1], sunI: 1.5, zen: [0.020, 0.030, 0.052], hor: [0.060, 0.082, 0.115], glow: [0.13, 0.17, 0.24], fog: [0.036, 0.052, 0.074], fogSun: [0.08, 0.11, 0.15], dens: 0.0068, fall: 0.025, cover: 1.0, ash: 0.95, lava: 0, env: 1.5, exp: 1.42, star: 0, soot: 0 },
+  gale: { az: 196, el: 56, sun: [0.60, 0.74, 1], sunI: 1.5, zen: [0.020, 0.030, 0.052], hor: [0.060, 0.082, 0.115], glow: [0.13, 0.17, 0.24], fog: [0.036, 0.052, 0.074], fogSun: [0.08, 0.11, 0.15], dens: 0.0068, fall: 0.025, cover: 1.0, ash: 0.95, lava: 0, env: 1.82, exp: 1.49, star: 0, soot: 0 },
   mist: { az: 74, el: 22, sun: [1, 0.86, 0.66], sunI: 2.6, zen: [0.34, 0.42, 0.50], hor: [0.66, 0.70, 0.68], glow: [1.0, 0.82, 0.58], fog: [0.58, 0.63, 0.62], fogSun: [1.0, 0.86, 0.62], dens: 0.021, fall: 0.055, cover: 0.62, ash: 0.12, lava: 0, env: 1.2, exp: 1.15, star: 0 },
 }
 for (const m of Object.values(MOODS)) { m.star ??= 0; m.soot ??= Math.max(0, (m.ash - 0.6) / 0.4); m.rim ??= [...m.fogSun.map((v) => v * 0.22), 0.05] }
-MOODS.dusk.rim = [1.25, 0.88, 0.55, 0.42]; MOODS.erupt.rim = [1.20, 0.62, 0.34, 0.40]; MOODS.night.rim = [0.32, 0.44, 0.68, 0.22]; MOODS.storm.rim = [0.26, 0.32, 0.38, 0.14]; MOODS.gale.rim = [0.30, 0.42, 0.62, 0.24]
+MOODS.dusk.rim = [1.25, 0.88, 0.55, 0.42]; MOODS.erupt.rim = [1.20, 0.62, 0.34, 0.40]; MOODS.night.rim = [0.32, 0.44, 0.68, 0.22]; MOODS.storm.rim = [0.26, 0.32, 0.38, 0.14]; MOODS.gale.rim = [0.45, 0.61, 0.86, 0.34]
 const VOL = Math.atan2(-900, -760)
 /** 每種天色六個方向的環境光（+x -x +y -y +z -z，各 rgb），由 Sky.probe() 量出來（__game.g.sky.probe('day')）。天色改了要重量；沒寫在這裡的會在第一次用到時現量 */
 const AMB: Record<string, number[]> = {

@@ -1,4 +1,5 @@
 // 一次出勤：玩家、水帶、門窗、受困者、事件、檢查點、任務進度
+import { Guidance, type Destination } from './guidance.ts'
 import * as THREE from 'three'
 import type { MissionDef } from '../missions.ts'
 import type { Door, VictimDef } from '../sim/level.ts'
@@ -23,7 +24,7 @@ import { has } from './meta.ts'
 export interface Vic { d: VictimDef; who: Who; p: Person; x: number; z: number; state: 'wait' | 'carried' | 'safe' | 'lost'; life: number; max: number; seen: boolean; cryT: number; bonus: boolean; yaw: number; /** 剛被放下：先別又自動抱起來 */ hush?: number; /** 救出來以後待在誰身邊、離地多高（在阿嬤腿上） */ by?: Person; up?: number }
 export interface Result { ok: boolean; why: string; time: number; saved: string[]; who: Who[]; people: number; pets: number; all: boolean; water: number; stars: number; m: MissionDef; air: number; heat: number; bd: number; left: number; snaps?: number; wet?: number }
 const OPI = new Set(['hook', 'winch', 'valve', 'pumpT', 'wave', 'siphon', 'cord', 'fan'])
-export interface Host { hud: Hud; audio: Sound; input: Input; save: Save; vm: ViewModel; end(r: Result): void; settle?(r: Result): void; /** 教學的手（測試時沒有） */ coach?: Coach }
+export interface Host { guide?: Guidance; hud: Hud; audio: Sound; input: Input; save: Save; vm: ViewModel; end(r: Result): void; settle?(r: Result): void; /** 教學的手（測試時沒有） */ coach?: Coach }
 export const whoOf = (v: VictimDef): Who => (v.kind === 'cat' ? 'cat' : v.kind === 'dog' ? (v.look ? 'shiba' : 'dog') : v.kind === 'child' ? (v.look ? 'girl' : 'kid') : (['ama', 'agong', 'man', 'worker', 'clerk', 'guard', 'boss', 'hiker', 'driver'] as Who[])[v.kind === 'elder' ? v.look ?? 0 : [2, 2, 3, 4, 5, 6, 7, 8][v.look ?? 0]])
 /* 每格問好幾次：共用同一個結果陣列，呼叫端要馬上拆開用 */ const F2: [number, number] = [0, 0]
 const FACE = (o: { x: number; z: number }, p: Player) => { const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz) || 1; F2[0] = d; F2[1] = (-Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz) / d; return F2 }
@@ -55,12 +56,13 @@ export class Run {
     this.h.save.pipes=structuredClone(p.state)
     store(this.h.save)
   }
-  turnPipe(i:number) {
+  turnPipe(i:number,manual=true) {
     const p=this.pipes, {save,coach,audio}=this.h
     if (!p || !this.syncPipes()) return
-    if (!p.turn(i)) { coach?.fumble('pipe'); return }
+    if (!p.turn(i)) { coach?.fumble('pipe'); this.h.guide?.miss(); return }
+    this.h.guide?.success(!p.state.left[i]?'pipe':'',manual)
     coach?.none()
-    if (!p.state.left[i]) { coach?.did('pipe'); audio.ok() }
+    if (!p.state.left[i] && !this.h.guide) { if(manual)coach?.did('pipe'); audio.ok() }
     if (p.next===undefined) {
       // 學會操作的回呼也會存檔，發獎前再確認這局仍有效。
       resync(save)
@@ -102,6 +104,8 @@ export class Run {
     this.undoT = this.jetT = this.coolT = this.axeT = this.hitAt = this.h.vm.swing = 0; this.hit = null
     this.cool = null; this.hotOut = false
     const q = this.snap as { s: ReturnType<World['sim']['snapshot']>; t: number; p: { x: number; z: number; yaw: number }; v: { x: number; z: number; state: Vic['state']; life: number; seen: boolean }[]; evac: boolean; evacT: number; said: string[]; op?: unknown }; this.w.sim.restore(q.s); this.t = q.t; const p = new Player(this.w.sim, this.gear); p.x = q.p.x; p.z = q.p.z; p.yaw = q.p.yaw; p.onStep = this.p.onStep; this.p = p; this.vics.forEach((v, i) => { const s = q.v[i]; v.x = s.x; v.z = s.z; v.hush = 0; v.state = s.state; v.life = Math.max(s.life, v.max * 0.35); v.seen = s.seen; if (v.state !== 'safe') { v.up = 0; v.by = undefined } v.p.g.visible = true; v.p.g.position.set(v.x, v.up ?? 0, v.z); v.p.g.scale.setScalar(v.up ? 1.2 : 1) }); this.trots = []; this.gaze = 0; this.evac = q.evac; /* 沒逃出來過的，每次多給十五秒 */ this.evacT = q.evacT < 0 ? -1 : Math.max(q.evacT, 45) + 15 * Math.min(3, this.retries + 1); this.said = new Set(q.said)
+    this.target=this.firePoint=undefined;this.flowing=this.ownJet=this.ownWork=false;this.work='';this.travel=0
+    if(this.h.guide){this.h.input.guideRoot?.remove?.();this.h.guide=new Guidance(this.h)}
     this.carry = null; this.setCarry(null); this.done = false; this.outed = false; this.over = 0; this.falling = 0; this.flash = 0; this.jets = []; this.dry = 0; this.felt.clear(); this.tic = false; this.fade = 1; this.w.pool.list = []; this.hose.drops = []; this.w.view.panes.forEach((m, i) => (m.visible = !this.w.sim.L.wins[i].broken)); this.w.st.update(1); this.layHose(); this.op?.restore(q.op as never); /* 失敗前要去的地方、走到一半的路、開到一半的門都不算了，不然標記和手會指著舊的 */ this.auto.stop(); this.way = this.who = null; this.wayT = this.hotT = this.flameT = this.homeT = this.homeP = this.footT = 0; this.hotC = -1; this.flameOn = this.led = this.foot = false; this.hereR = -9; this.eyed.clear(); this.risky.clear(); this.openT = this.hold = this.pushT = this.gateT = this.leaveT = 0; this.holdId = ''; this.knob = null; this.bend.T = null; this.gaze = 0; this.pet = null; this.h.hud.select(null); this.h.hud.reset(); this.h.input.reset(); this.h.coach?.reset(); this.winch = 0; this.pulled1 = false; this.retries++; this.hasSnap = this.vics.some((v) => v.state === 'safe') }
   private once(k: string, f: () => void) { if (this.said.has(k)) return; this.said.add(k); f() }
   say(t: string, now = false, key = '') { this.h.hud.radio(t, undefined, now); if (key) this.h.audio.say(key) }
@@ -146,12 +150,12 @@ export class Run {
     this.h.hud.hit(this.hose.hitFire > 0.35); this.wetT = this.hose.hitFire > 0 ? 2.5 : this.wetT - dt; if ((this.koT -= dt) > 0) return; this.koT = 0.35; const s = this.w.sim, { L } = s, n = L.rooms.length, now = new Float32Array(n); for (const i of s.list) { const r = L.room[i]; if (s.burn[i] <= 0.06 || r < 0) continue; now[r] += s.burn[i]; if (s.burn[i] > 0.12) this.hotAt[r] = [((i % L.nx) + 0.5) * C, Math.max(0.2, L.top[i]), (((i / L.nx) | 0) + 0.5) * C] }
     for (let r = 0; r < n; r++) { this.peak[r] = Math.max(this.peak[r] ?? 0, now[r]); if (this.peak[r] > 2.2 && now[r] < 0.12 && this.wetT > 0) { this.peak[r] = 0; this.h.audio.douse(); buzz([18, 40, 28]); this.outs++; /* 一團火滅了：白色蒸氣衝起來、嘶一聲、手機震一下；門外的隊友按兩聲喇叭、跳起來 */ const q = this.hotAt[r]; if (q) { for (let i = 0; i < 16; i++) this.w.pool.add({ x: q[0] + (Math.random() - 0.5) * 0.7, y: q[1] * (0.6 + Math.random() * 0.5), z: q[2] + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 0.8, vy: 1.9 + Math.random() * 1.6, vz: (Math.random() - 0.5) * 0.8, life: 0.6 + Math.random() * 0.4, s0: 0.35, s1: 1.3, r: 2.3, g: 2.4, b: 2.6, a: 0.22 }) } this.steamA = Math.max(this.steamA, 0.35); this.flash = Math.max(this.flash, 0.07); if (this.inExit()) { this.h.audio.toot(); for (const v of this.npc) if (v.who === 'ff' || v.who === 'medic') v.hop = 0.8 } if (this.outs === 1) this.h.hud.big('✓') } } }
   private swing(f: () => void) { if (this.axeT > 0.62) return; this.axeT = 1.25; this.h.vm.swing = 1; this.hitAt = 0.21; this.hit = f }
-  private chop(d: Door) { this.swing(() => { const m = d.kind === 'steel'; d.hp -= m ? 26 : 36; this.h.audio.axe(m); this.p.shake = Math.max(this.p.shake, 0.55); this.p.kick -= 1.2; buzz(30); const X = (d.x + this.p.x) / 2, Z = (d.z + this.p.z) / 2; for (let i = 0; i < 12; i++) m ? this.w.pool.spark(d.x + (X - d.x) * 0.3, 1.05, d.z + (Z - d.z) * 0.3, 1.2) : this.w.pool.add({ x: X, y: 1.1, z: Z, vx: (Math.random() - 0.5) * 2.4, vy: Math.random() * 2, vz: (Math.random() - 0.5) * 2.4, life: 0.7, s0: 0.03, s1: 0.02, r: 0.3, g: 0.2, b: 0.1, a: 1, k: K.dot }); if (d.hp <= 0) { this.h.coach?.did('a_axe'); d.state = 'broken'; d.target = 1; d.locked = false; this.h.audio.crash(); this.p.shake = 0.9; for (let i = 0; i < 8; i++) this.w.smokePuff(d.x, 0.3 + Math.random() * 1.4, d.z, 0, 0, 0.3) } }) }
+  private chop(d: Door) { this.swing(() => { const m = d.kind === 'steel'; d.hp -= m ? 26 : 36; this.h.audio.axe(m); this.p.shake = Math.max(this.p.shake, 0.55); this.p.kick -= 1.2; buzz(30); const X = (d.x + this.p.x) / 2, Z = (d.z + this.p.z) / 2; for (let i = 0; i < 12; i++) m ? this.w.pool.spark(d.x + (X - d.x) * 0.3, 1.05, d.z + (Z - d.z) * 0.3, 1.2) : this.w.pool.add({ x: X, y: 1.1, z: Z, vx: (Math.random() - 0.5) * 2.4, vy: Math.random() * 2, vz: (Math.random() - 0.5) * 2.4, life: 0.7, s0: 0.03, s1: 0.02, r: 0.3, g: 0.2, b: 0.1, a: 1, k: K.dot }); if (d.hp <= 0) { if(!this.h.guide)this.h.coach?.did('a_axe'); d.state = 'broken'; d.target = 1; d.locked = false; this.h.audio.crash(); this.p.shake = 0.9; for (let i = 0; i < 8; i++) this.w.smokePuff(d.x, 0.3 + Math.random() * 1.4, d.z, 0, 0, 0.3) } }) }
   /** 剛開的門、剛抱起的人：連按兩下不會馬上又關上、放下 */
   private undoT = 0
   private lift(v: Vic) { this.carry = v; this.undoT = this.t + 1.8; v.state = 'carried'; v.seen = true; v.p.g.visible = false; if (this.hose.held) this.hose.drop(this.p.x + Math.sin(this.p.yaw) * 0.1, this.p.z + Math.cos(this.p.yaw) * 0.1); this.tic = false; this.p.busy = 0.5; this.setCarry(v); this.h.audio.ok(); }
   private dim: Person | null = null
-  private setCarry(v: Vic | null) { const vm = this.h.vm; /* 抱在胸前離頭燈太近：毛色調暗，放下再還原 */ this.dim?.m.color.multiplyScalar(1 / 0.6); this.dim = v?.bonus ? v.p : null; this.dim?.m.color.multiplyScalar(0.6); if (this.carryMesh) { vm.carry.remove(this.carryMesh); this.carryMesh = null } if (vm.bundle) vm.bundle.visible = !v?.bonus; if (v?.bonus && !v.p.g.children.length) void v.p.ready.then(() => { if (this.carry === v) this.setCarry(v) }, () => {}); if (v?.bonus) { const g = new THREE.Group(); const o = v.p.g.children[0]?.clone() as THREE.Mesh | undefined; if (o) { o.material = v.p.m; g.add(o); const s = v.who === 'cat' ? 1.25 : 0.72; g.scale.setScalar(s); const [x, y, r] = v.who === 'cat' ? [-0.19, 0.07, 0.35] : v.who === 'shiba' ? [-0.08, 0.05, 0.2] : [-0.04, -0.06, 0.35]; /* 臉要露在手的上面 */ g.position.set(x, y, 0.05); g.rotation.y = r } vm.carry.add(g); this.carryMesh = g } }
+  private setCarry(v: Vic | null) { const vm = this.h.vm; /* 抱在胸前離頭燈太近：毛色調暗，放下再還原 */ this.dim?.m.color.multiplyScalar(1 / 0.6); this.dim = v?.bonus ? v.p : null; this.dim?.m.color.multiplyScalar(0.6); if (this.carryMesh) { vm.carry.remove(this.carryMesh); this.carryMesh = null } if (vm.bundle) vm.bundle.visible = !v?.bonus; if (v?.bonus && !v.p.g.children.length) void v.p.ready.then(() => { if (this.carry === v) this.setCarry(v) }, () => {}); if (v?.bonus) { const g = new THREE.Group(); const o = v.p.g.children[0]?.clone() as THREE.Mesh | undefined; if (o) { o.material = v.p.m; g.add(o); const s = v.who === 'cat' ? 0.78 : 0.72; g.scale.setScalar(s); const [x, y, r] = v.who === 'cat' ? [-0.16, -0.015, 0.35] : v.who === 'shiba' ? [-0.08, 0.05, 0.2] : [-0.04, -0.06, 0.35]; /* 臉要露在手的上面 */ g.position.set(x, y, 0.05); g.rotation.y = r } vm.carry.add(g); this.carryMesh = g } }
   private putDown() { const v = this.carry; if (!v) return; const p = this.p, x = p.x - Math.sin(p.yaw) * 0.55, z = p.z - Math.cos(p.yaw) * 0.55; const ok = p.free(x, z, 0.12); v.x = ok ? x : p.x; v.z = ok ? z : p.z; v.state = 'wait'; v.hush = this.t + 20; v.p.g.position.set(v.x, 0, v.z); v.p.g.visible = true; this.carry = null; this.setCarry(null) }
   private deliver() { const v = this.carry!; v.state = 'safe'; keep(this.h.save, whoOf(v.d)); this.carry = null; this.setCarry(null); const n = this.npc[0].g.position, i = this.saved.filter((q) => !q.bonus).length; /* 躺著的人佔的地方長，依身長排開才不會疊在一起 */ const wide = (q: Vic) => (LYING.includes(q.who) ? 1.9 : 0.85); v.x = n.x + (this.m.street === 'stair' ? 0.75 : 1.6 + this.saved.reduce((a, q) => a + (q.bonus ? 0 : q === v ? wide(q) / 2 : wide(q)), 0)); v.z = n.z + (this.m.street === 'stair' ? -0.1 : -0.35); v.yaw = this.m.street === 'stair' ? 0.6 : Math.PI + 0.3; v.p.g.position.set(v.x, 0, v.z); v.p.g.rotation.y = v.yaw; v.p.g.visible = !(this.m.street === 'stair' && i > 1); if (v.bonus) this.give(v, null); else if (v.p.g.visible && !LYING.includes(v.who)) for (const q of this.saved) if (q.who === 'cat' && q.p.g.visible) this.give(q, q.p.g.position); this.layHose(); if (!(this.m.evac?.flare && this.people >= this.m.need)) this.h.audio.win(); this.h.hud.big(`救出${v.d.name}！`, false, 1.8); this.p.shake = 0; this.onDeliver(v); if (this.m.evac && !this.evac && this.people >= this.m.evac.after && this.people < this.m.need) this.startEvac(); this.save(); this.hasSnap = true }
   private startEvac() { const e = this.m.evac!, v = this.vics.find((q) => e.flare ? q.state === 'wait' : q.d.id === e.who); if (!v || this.done) return; this.evac = true; this.evacT = e.sec; v.seen = true
@@ -161,10 +165,10 @@ export class Run {
   private outed = false; /** 人都救完、只剩滅火：拖得愈久，門檻愈寬 */ private mop = 0
   /** 壓到剩一點點就算控制住：之後不再復燃，不讓人追著最後一格火跑 */
   get fireOut2() { return this.outed }
-  fireOut() { if (this.op && !this.op.done) return false; const s = this.w.sim; if (!this.outed && s.totalBurn() < Math.max(1.2, s.peak * Math.min(this.firstRun && this.m.id === 'inn' ? 0.38 : 0.2, 0.05 + this.mop * 0.006)) && !s.oilBurning()) { this.outed = true; s.growth = 0; for (const i of s.list) s.burn[i] *= 0.3; s.heat.fill(0) } return this.outed }
+  fireOut() { if (this.op && !this.op.done) return false; const s = this.w.sim; if (!this.outed && s.totalBurn() < Math.max(1.2, s.peak * Math.min(this.firstRun && this.m.id === 'inn' ? 0.38 : 0.2, 0.05 + this.mop * 0.006)) && !s.oilBurning()) { this.outed = true; s.growth = 0; s.revision++; for (const i of s.list) s.burn[i] *= 0.3; s.heat.fill(0) } return this.outed }
   finish(ok: boolean, why = '') {
     if (this.done) return; this.done = true; this.over = ok ? 1.5 : 1.1; const pets = this.saved.filter((v) => v.bonus).length, all = this.vics.every((v) => v.state === 'safe'); this.h.hud.acts([]); this.h.coach?.none()
-    this.res = { ok, why, time: this.t, saved: this.saved.map((v) => v.d.name), who: this.saved.map((v) => whoOf(v.d)), people: this.people, pets, all, water: this.w.sim.waterUsed, stars: ok ? Math.max(1, 1 + (all ? 1 : 0) + (this.t <= this.m.par ? 1 : 0) - (this.pulled ? 1 : 0)) : 0, m: this.m, air: this.p.air, heat: this.maxHeat, bd: this.bds, left: this.evac ? Math.max(0, this.leftT) : 0, ...this.op?.facts() }; if (ok) { if (!this.pipes) this.h.save.seen.tut = 1; this.h.settle?.(this.res); this.h.audio.win() } else this.h.audio.fail() }
+    this.res = { ok, why, time: this.t, saved: this.saved.map((v) => v.d.name), who: this.saved.map((v) => whoOf(v.d)), people: this.people, pets, all, water: this.w.sim.waterUsed, stars: ok ? Math.max(1, 1 + (all ? 1 : 0) + (this.t <= this.m.par ? 1 : 0) - (this.pulled ? 1 : 0)) : 0, m: this.m, air: this.p.air, heat: this.maxHeat, bd: this.bds, left: this.evac ? Math.max(0, this.leftT) : 0, ...this.op?.facts() }; if (ok && this.h.guide?.assisted)this.res.stars=1; if (ok) { if (!this.pipes && !this.h.guide?.assisted) this.h.save.seen.tut = 1; this.h.settle?.(this.res); this.h.audio.win() } else this.h.audio.fail() }
   res: Result | null = null; maxHeat = 0; bds = 0; private leftT = 0
   // ── 每幀 ──
   private auto = new Auto(); private grid: Grid | null = null; private doorW = false
@@ -293,14 +297,244 @@ export class Run {
   readonly firstRun: boolean; private rookie = false; /** 這一關還沒過過（每日、臨時的，看倉庫過了沒） */ private newbie = false; private leaveT = 0; private spin = 0; private pushT = 0; private lead0 = 0; private nearA = false; private tilted = 0; private tilt0 = 0
   /** 點到地板的哪裡：太遠、點到牆或家具就不算 */
   private floor(sx: number, sy: number) { const c = this.w.cam, v = this.pv.set((sx / view.w) * 2 - 1, 1 - (sy / view.h) * 2, 0.5).unproject(c).sub(c.position).normalize(); if (v.y > -0.09) return null; const t = c.position.y / -v.y; if (t > 12) return null; const x = c.position.x + v.x * t, z = c.position.z + v.z * t; return this.los(x, z) ? { x, z } : null }
+  private connected=false
+  private travel=0
+  private flowing=false
+  private ownJet=false
+  private work=''
+  private ownWork=false
+  private pulledDistance=0
+  private scan=0
+  private firePoint?:Destination
+  private target?:Destination
+  private renew=0
+  private manualSpray=false
+  private nozzle(dt:number,far:boolean){
+    const s=this.w.sim,{L}=s,p=this.p
+    if((this.scan-=dt)>0 && this.firePoint && s.burn[L.idx(this.firePoint.x,this.firePoint.z)]>.05)return this.firePoint
+    this.scan=.16
+    let best=Infinity
+    this.firePoint=undefined
+    for(const k of s.list){
+      if(s.burn[k]<.035 || L.mat[k]===FUEL.oil)continue
+      const x=(k%L.nx+.5)*C,z=(Math.floor(k/L.nx)+.5)*C,d=Math.hypot(p.x-x,p.z-z)
+      if(d>=best)continue
+      const visible=d<7 && this.los(x,z)
+      if(!visible && !far)continue
+      const score=d+(visible?0:20)
+      if(score<best){best=score;this.firePoint={x,z,y:Math.max(.24,L.top[k]*.8),icon:'straight',id:'fire'+k}}
+    }
+    return this.firePoint
+  }
+  private destination(dt:number):Destination{
+    const {m,p,w,op,hose,carry}=this,s=w.sim,done=this.people>=m.need
+    const point=(x:number,z:number,icon:string,id=icon,y=1.1)=>({x,z,icon,id,y})
+    const next=op && !op.done && !carry ? op.hint():null
+    if(!carry && !op && !this.connected && hose.held && !this.flowing){
+      const hydrant=m.level.props.find(a=>a.t==='hydrant' && Math.hypot(p.x-a.x,p.z-a.z)<1.55)
+      if(hydrant)return point(hydrant.x,hydrant.z,'hose','hydrant')
+    }
+    if(next && (done||op!.goal()!=='hook')){
+      const tool=op!.goal()
+      // 取鉤、掛鉤圖示相同，但角色要走到另一端，距離必須重新起算。
+      return point(next.x,next.z,tool,tool==='hook'?tool+'@'+Math.round(next.x)+','+Math.round(next.z):tool)
+    }
+    if(carry || done && (!m.fire || this.fireOut())){
+      const [x,z]=this.homeTo()
+      return point(x,z,'out')
+    }
+    if(!hose.held && hose.dropAt && !op?.busy)return point(...hose.dropAt,'hose')
+    if(done && s.oilBurning()){
+      const pan=this.appliances.find(a=>a.t==='stove')
+      if(pan)return point(pan.x,pan.z,'lid')
+    }
+    const f=this.canSpray && this.nozzle(dt,done)
+    if(f && (done || this.flowing))return f
+    let who:Vic|undefined,score=Infinity
+    for(const v of this.vics)if(v.state==='wait' && (!v.bonus || this.los(v.x,v.z) && Math.hypot(p.x-v.x,p.z-v.z)<2.6)){
+      const d=Math.hypot(p.x-v.x,p.z-v.z)
+      if(d<score){score=d;who=v}
+    }
+    if(f && !op && score>1.85 && (this.t<15 || Math.hypot(p.x-f.x,p.z-f.z)<3.2)){
+      // 走到救援路線的門前，先讓玩家開門，不要被附近復燃的小火搶走按鈕。
+      const atDoor=s.L.doors.some(d=>d.kind!=='gap' && d.kind!=='roller' && d.target<.7 &&
+        d.state!=='broken' && Math.hypot(d.x-p.x,d.z-p.z)<1.5 && this.los2(d))
+      if(!atDoor)return f
+    }
+    if(who)return point(who.x,who.z,who.bonus?'paw':who.d.kind==='child'?'child':'carry','v'+who.d.id,.95)
+    const [x,z]=this.homeTo()
+    return point(x,z,'out')
+  }
+  private rescue(dt:number,g:Guidance){
+    const {h,p,w,hose,m,op}=this,{sim:s,cam}=w,{L}=s,i=h.input,map=this.map()
+    if(g.freeze>0){g.freeze-=dt;return}
+    if(this.done){g.steps(['straight','carry','out'],3);this.hud(dt,false);return}
+    if(!this.inExit())this.inside=true
+    this.kitty(dt);this.trot(dt)
+    if(g.auto){
+      p.heat=Math.min(.82,p.heat);p.air=Math.max(.25,p.air)
+      if(this.evac)this.evacT=Math.max(12,this.evacT)
+      for(const v of this.vics)v.life=Math.max(20,v.life)
+      s.growth=Math.min(s.growth,.16);s.wideStream=true
+    }
+    p.crouch=p.smoke>(p.crouch?.12:.22)||p.temp>100||!!L.weak[p.cell()]
+    this.tic=p.smoke>(this.tic?.23:.4) || (m as {cond?:string}).cond==='dark' && !this.inExit()
+    p.load=this.carry?.87:1;p.safe=this.inExit()
+    if((this.renew-=dt)<=0 || !this.target){
+      this.target=this.destination(.16);this.renew=.16
+    }
+    let t=this.target
+    if(g.route(dt,map,p,t))this.trail.set(g.path)
+    let door:Door|undefined
+    for(let j=0;j<g.path.length;j++){
+      const k=L.idx(...g.path[j]),d=L.doors[L.door[k]]
+      if(d && d.kind!=='gap' && d.kind!=='roller' && d.state!=='broken' && d.target<.7){
+        door=d;t={x:d.x,z:d.z,y:1.25,id:'door'+d.idx,icon:d.locked?'axe':'door'}
+        if(j<g.path.length-1){g.path.length=j+1;this.trail.set(g.path)}
+        break
+      }
+    }
+    const d=Math.hypot(t.x-p.x,t.z-p.z),fire=t.icon==='straight'
+    g.tick(dt,t.id,d)
+    if(i.touching){
+      if(!this.manualSpray)this.flowing=false
+      if(!this.ownWork){this.work='';this.hold=0}
+    }
+    const v=this.vics.find(v=>'v'+v.d.id===t.id && v.state==='wait')
+    let action:OAct|undefined
+    if(door && d<(this.work===t.id?2.3:1.45) && this.los2(door)){
+      const D=door
+      action={id:t.id,icon:t.icon,label:'開門',run:()=>{
+        if(D.locked){this.chop(D);return}
+        // 高溫門先開縫，以水霧壓低門後熱煙。
+        if(D.target<.1 && [D.a,D.b].some(r=>r>=0 && s.backdraftRisk(r)>.3)){
+          D.target=.22;D.state='crack';h.audio.latch();return
+        }
+        D.state='open';D.target=1;h.audio.latch();h.audio.creak()
+      }}
+    }else if(v && d<1.85 && this.los(v.x,v.z))action={id:t.id,icon:t.icon,label:'救人',run:()=>this.lift(v)}
+    else if(!door && !v && !fire && !this.carry && d<2.6){
+      if(t.icon==='out' && this.inExit() && this.canLeave())action={id:'leave',icon:'truck',label:'收隊',run:()=>this.finish(true)}
+      else if(t.icon==='lid' && d<1.9 && this.los(t.x,t.z))action={id:'lid',icon:'lid',label:'蓋鍋蓋',run:()=>{s.gasOn=false;s.lid();h.audio.axe(true)}}
+      else if(t.id==='hydrant')action={id:t.id,icon:'hose',label:'接管',run:()=>{
+        this.connected=true;hose.start=[t.x,.55,t.z];hose.path=[[t.x,t.z]];hose.len=0;hose.press=1;hose.low=.8;h.audio.latch()
+      }}
+      else if(t.icon==='hose' && d<1.65)action={id:'hose',icon:'hose',label:'接管',run:()=>hose.pick()}
+      else if(t.icon!=='out')action=op?.acts()[0]??op?.late()[0]
+    }
+    const shoot=fire && d<6.9 && this.los(t.x,t.z) && this.canSpray
+    if(!shoot && this.flowing){this.flowing=false;this.ownJet=false}
+    if(this.work && action?.id!==this.work){
+      if(this.work==='pcord' && op?.done)g.success('a_cord',this.ownWork)
+      if(this.work==='ppull' && op?.goal()!=='winch')g.success('a_winch',this.ownWork)
+      this.work='';this.hold=0
+    }
+    const button=this.flowing || this.work?'':action?.icon??(shoot?'straight':'')
+    const request=g.request(!!button,action?lessonId(action):'sp')
+    if(request){
+      if(shoot){this.flowing=true;this.manualSpray=this.ownJet=request==='manual'}
+      else if(action){this.work=action.id;this.ownWork=request==='manual';this.hold=0}
+
+    }
+    const movement=g.steer(p,map,t,dt,!!action||shoot,shoot)
+    const [mx,my]=this.work || this.flowing?[0,0]:movement
+    if(!mx && !my)p.vx=p.vz=0
+    const beforeX=p.x,beforeZ=p.z
+    p.update(dt,mx,my,g.auto?undefined:hose.allow)
+    if((mx||my) && Math.hypot(t.x-p.x,t.z-p.z)<d-.001 && !g.helping){
+      this.travel+=Math.hypot(p.x-beforeX,p.z-beforeZ)
+      if(this.travel>.32){
+        if(g.walking)g.moved('pt')
+        else if(i.mx||i.my)g.moved('mv')
+        this.travel=0
+      }
+    }
+    if(g.auto && (s.hole[p.cell()]||L.weak[p.cell()] && s.tread(p.cell(),0)<.1)){p.x=beforeX;p.z=beforeZ}
+    s.advance(dt*(g.slow?.35:1))
+    if(action && this.work){
+      if(action.live){
+        action.live(action.label!=='鬆手',dt);this.hold=.5
+        const pos=op?.prog()??0
+        if(Math.abs(pos-this.pulledDistance)>6){this.pulledDistance=pos;g.made()}
+      }
+      else if(door?.locked){if(this.axeT<=0)action.run()}
+      else if(door && door.target>.1 && door.target<.7 && this.hold<.8){
+        this.hold+=dt
+        for(const r of [door.a,door.b])if(r>=0){const z=s.z[r];z.gas=Math.max(0,z.gas-dt*2);z.T=Math.max(50,z.T-dt*300)}
+      }else if((this.hold+=dt/(action.dur??.18))>=1){
+        action.run()
+        if(door?.state==='crack' || action.id==='pcord' && op && !op.done)this.hold=0
+        else{
+          if(this.ownWork && v)count(h.save,'lift')
+          g.success(lessonId(action),this.ownWork);this.work='';this.hold=0
+          this.target=undefined
+        }
+      }
+    }
+    if(this.axeT>0){this.axeT-=dt;if(this.hit && (this.hitAt-=dt)<=0){this.hit();this.hit=null;if(door?.state==='broken'){g.success('a_axe',this.ownWork);this.work='';this.target=undefined}}}
+    const mist=door?.state==='crack' && !!this.work
+    const want=this.flowing || mist
+    hose.fog=mist || p.smoke>.32 && d<3
+    const {vm}=h
+    vm.tail.getWorldPosition(hose.hand);if(hose.held)hose.trail(p.x,p.z,dt)
+    p.apply(cam);cam.updateMatrixWorld()
+    const tip=vm.tip.getWorldPosition(this.v1)
+    if(tip.distanceTo(cam.position)>1.8)tip.copy(cam.position)
+    const dir=this.v2.set(t.x,t.y,t.z).sub(tip).normalize()
+    hose.update(dt,want,p,tip,dir,w.tier.drops)
+    if(want && !mx && !my){p.x=beforeX;p.z=beforeZ}
+    if(this.flowing && shoot && hose.flow>.1){
+      const hit=s.splash(t.x,t.y,t.z,dt*hose.flow*3,hose.fog)
+      if(hit && s.burn[L.idx(t.x,t.z)]<=.05){
+        if(this.ownJet){g.success('sp');this.ownJet=false}else g.made()
+        if(!this.manualSpray)this.flowing=false
+        this.target=undefined
+      }
+    }
+    this.knock(dt);op?.update(dt)
+    for(const v of this.vics)this.vic(v,dt)
+    if(this.carry && this.inExit()){this.deliver();g.success();this.target=undefined}
+    for(const n of this.npc)n.update(dt)
+    this.events(dt)
+    if(g.auto)p.heat=Math.min(p.heat,.92)
+    if(this.evac){
+      this.evacT-=dt
+      if(this.inExit() && this.people>=m.need)this.leftT=this.evacT
+      else if(this.evacT<=0 && !g.auto)this.big()
+    }
+    this.vitals(dt)
+    if(this.people>=m.need && m.fire)this.mop+=dt
+    if(this.canLeave() && this.inExit() && !this.carry && !this.done)this.finish(true)
+    this.hud(dt,want)
+    vm.update(dt,{pose:this.carry||op?.busy?'carry':this.axeT>0?'axe':hose.held?'hose':'none',flow:hose.flow,fog:hose.fog,vx:0,bob:p.bob,look:[0,0],size:1,breath:p.breath,low:0})
+    if(g.age<3 && !i.mx && !i.my && !this.flowing && this.los(t.x,t.z)){
+      const k=Math.min(1,(3-g.age)/2)
+      cam.position.lerp(this.v1.set(t.x,t.y+.3,t.z),.58*k*k)
+      cam.lookAt(t.x,t.y,t.z)
+    }
+    this.trail.update(dt,this.t,true)
+    const stage=this.carry || this.canLeave()?2:fire || door || op && !op.done?0:1
+    if(action)t={...t,icon:action.icon}
+    g.world(cam,t,this.work || this.flowing?'':button,[op?'hose':m.fire?'straight':'door','carry','out'],stage)
+    if(this.work||this.flowing||g.walking||this.done)h.coach?.none()
+    else g.show()
+  }
   update(dt: number) {
     /* 水帶、鋼索一格最多重算一條，免得一起送上顯示卡 */ Drag.tok = 1
     const { p, h, hose } = this, s = this.w.sim, { L } = s, inp = h.input; if (!this.done) this.t += dt; if (this.done && (this.over -= dt) <= 0 && this.res) { const r = this.res; this.res = null; h.end(r); return }
     if (this.pipes) {
+      if(h.guide && h.guide.freeze>0){h.guide.freeze-=dt;return}
       this.pipes.tick(this.t,this.m.par)
-      if (!this.done && h.coach) this.pipes.teach(h.coach,dt)
+      const g=h.guide,j=this.pipes.next
+      if(!this.done && g && j!==undefined){
+        g.tick(dt,'pipe'+j,this.pipes.state.left[j])
+        g.steps(['straight',[2,3,5,6].includes(j)?'elbow':'pipe','heat'],1)
+        if(g.due('pipe')){g.consume();this.turnPipe(j,false)}
+        else g.show({id:'pipe',kind:'tap',at:'.pipes [data-a=p'+j+']'})
+      }else if (!this.done && h.coach) this.pipes.teach(h.coach,dt)
       return
     }
+    if(h.guide){this.rescue(dt,h.guide);return}
     /* 拋水管、拉繩看手指真的滑了幾像素，不受視角靈敏度、螢幕寬度影響；按著水柱瞄準的不算 */ const drag = inp.spray ? 0 : inp.dropped - this.dropN || 0; this.dropN = inp.dropped; let [lx, ly] = inp.look2(); if (this.op?.swipe(drag, dt)) ly = 0; const sl = this.done ? 0.2 : 1; if (!this.falling) p.look(lx * sl, ly * sl); /* 抬頭（或低頭）太久又沒在做事：慢慢轉回水平，才不會整片天花板 */ if (lx || ly || inp.spray || inp.hold || this.auto.g || (this.flat < 2 && p.pitch < 0.45 && p.pitch > -0.85)) this.flat = 0; else if ((this.flat += dt) > 2) { p.pitch += (-0.06 - p.pitch) * Math.min(1, dt * 1.8); if (Math.abs(p.pitch + 0.06) < 0.05) this.flat = 0 } const c = h.coach; if (inp.take('crouch')) { p.crouch = !p.crouch; h.audio.step(0.5); if (p.crouch) c?.did('cr') } if (inp.take('fog')) { hose.fog = !hose.fog; h.audio.click(0.15, 1400); if (hose.fog) c?.did('fg'); else { c?.did('fs'); this.jetT = this.t + 15 } } if (inp.take('tic') && !this.carry) { this.tic = !this.tic; h.audio.click(0.12, 3000); if (this.tic) c?.did('ti') } if (inp.take('drop') && this.carry) this.putDown()
     /* 還沒過關的人抱著人、有蹲低：熱得慢一點，兩手都沒空，不能噴水 */ p.shield = this.firstRun && this.m.id === 'apartment' && p.crouch ? 2.5 : this.carry && p.crouch && !this.h.save.best[this.m.id] ? 1.7 : 1; p.load = this.carry ? { adult: 0.64, elder: 0.76, child: 0.9, cat: 0.96, dog: 0.86 }[this.carry.d.kind] : 1; p.safe = this.inExit(); let lead = 1; const go = this.walk(dt), still = this.done || this.falling; if (!still) { if (go) this.hot(dt, this.auto.mx, this.auto.my); else { lead = this.leash(dt); this.kitty(dt); this.tend(dt); this.unwall(dt); const side = this.face(dt); this.hot(dt, inp.mx * lead * side, inp.my * this.wall(dt) * lead) } } this.guide(dt); this.trot(dt); this.breathe(dt); if (!still) { if ((this.lean || (this.care && inp.my < -0.2)) && !go) { this.px *= 0.25; this.pz *= 0.25 } this.funnel(dt) } p.update(dt, still ? 0 : this.px, still ? 0 : this.pz, hose.allow); s.advance(dt)
     // 樓板
@@ -372,7 +606,7 @@ export class Run {
   private hereR = -9; private hereT = 0; private who: Vic | null = null; private flat = 0; private inside = false; private way: Door | null = null; private wayT = 0
   /** 要去哪裡：入口、出口、剩下的火、看到的人，直接標在畫面上 */
   private pins(out: boolean) {
-    const m = this.m, p = this.p, s = this.w.sim, cam = this.w.cam, L: Pin[] = [], done = this.people >= m.need, home = !out && (!!this.carry || p.air < 0.25 || (done && (!this.op || this.op.done) && (this.evac || !m.fire || this.fireOut()))); p.apply(cam); cam.updateMatrixWorld()
+    const m = this.m, p = this.p, s = this.w.sim, cam = this.w.cam, L: Pin[] = [], done = this.people >= m.need, home = !out && (!!this.carry || p.air < 0.25 || (done && (!this.op || this.op.done) && (this.evac || !m.fire || this.fireOut()))); p.apply(cam); cam.updateWorldMatrix(false, false)
     if (!out) this.inside = true; else if (!this.inside && !this.carry) { let D: Door | null = null, b = 99; for (const d of s.L.doors) { const u = s.L.rooms[d.a], v = s.L.rooms[d.b]; if ((!u || !!u.out) === (!v || !!v.out)) continue; const q = Math.hypot(d.x - m.level.spawn.x, d.z - m.level.spawn.z); if (q < b) { b = q; D = d } } if (D) L.push(pinOf(cam, this.pv.set(D.x, Math.hypot(D.x - p.x, D.z - p.z) > 2.4 ? D.h + 0.25 : 1.75, D.z), 'door')) }
     if (home) { // 出口標記一站一站帶：先指最近該過的門，不會指著牆壁
       if (this.t > this.wayT) { this.wayT = this.t + 0.3; if (s.L.roomAt(p.x, p.z) >= 0) { const w = this.outWay(); this.way = w.length && Math.hypot(w[0].x - p.x, w[0].z - p.z) < 1.1 ? (w[1] ?? null) : (w[0] ?? null) } }
@@ -435,8 +669,8 @@ export class Run {
       /* 副按鈕：用得到的才教（鎖著的門先摸、濃煙裡破窗）。關門、放下教了反而會照做 */ A1 && c.idle > 1 && (A1.icon === 'hand' || (A1.icon === 'glass' && p.smoke > 0.22)) && tap('b_' + A1.icon, '.a2', 'F'),
       !p.crouch && (p.smoke > 0.22 || c.tour) && tap('cr', '.crb', 'C'), !this.carry && !this.tic && (p.smoke > 0.42 || c.tour) && tap('ti', '.ticb', 'T'), free && !hose.fog && ((p.heat > 0.3 && fire && this.t > this.jetT) || c.tour) && tap('fg', '.fogb', 'Q'), c.tour && free && hold('sp', '.spray', 'R')]) }
   private hud(dt: number, want: boolean) {
-    const { p, h, hose } = this; if (h.hud.due) { const L: VicIcon[] = []; for (const v of this.vics) { if (v.bonus && v.d.hidden && !v.seen && v.state === 'wait') continue; L.push({ id: v.d.id, icon: v.bonus ? 'paw' : v.d.kind === 'child' ? 'child' : 'person', state: v.state === 'wait' ? (v.seen ? 'seen' : 'unknown') : v.state, life: v.life / v.max, bonus: v.bonus }) } h.hud.vics(L) } h.hud.gauges(p.air, p.air * this.gear.air, p.heat, hose.press); h.hud.mode(hose.fog, p.crouch, this.tic, this.canSpray); h.hud.update(dt); const u = this.w.pl.comp.uniforms, W0 = this.w
-    this.ticK += ((this.tic ? 1 : 0) - this.ticK) * Math.min(1, dt * 9); u.uTic.value = this.ticK < 0.02 ? 0 : 1; const asp = view.w / view.h; u.uTicR.value.set(0.5, 0.52 - (1 - this.ticK) * 0.9, Math.min(0.40, asp * 0.21), 0.27); this.mask += (1 - this.mask) * Math.min(1, dt * 2.4); this.fade = Math.max(0, this.fade - dt * 4); this.flash *= Math.exp(-dt * 3.4); this.dmg = Math.max(0, this.dmg - dt * 0.9); this.steamA *= Math.exp(-dt * 1.6); this.wetV += ((want && hose.fog ? 0.55 : 0) + p.steam * 0.9 - this.wetV) * Math.min(1, dt * 0.7)
+    const { p, h, hose } = this; if (!h.guide && h.hud.due) { const L: VicIcon[] = []; for (const v of this.vics) { if (v.bonus && v.d.hidden && !v.seen && v.state === 'wait') continue; L.push({ id: v.d.id, icon: v.bonus ? 'paw' : v.d.kind === 'child' ? 'child' : 'person', state: v.state === 'wait' ? (v.seen ? 'seen' : 'unknown') : v.state, life: v.life / v.max, bonus: v.bonus }) } h.hud.vics(L) } h.hud.gauges(p.air, p.air * this.gear.air, p.heat, hose.press); h.hud.mode(hose.fog, p.crouch, this.tic, this.canSpray); h.hud.update(dt); const u = this.w.pl.comp.uniforms, W0 = this.w
+    this.ticK += ((this.tic ? 1 : 0) - this.ticK) * Math.min(1, dt * 9); u.uTic.value = h.guide || this.ticK < 0.02 ? 0 : 1; const asp = view.w / view.h; u.uTicR.value.set(0.5, 0.52 - (1 - this.ticK) * 0.9, Math.min(0.40, asp * 0.21), 0.27); this.mask += (1 - this.mask) * Math.min(1, dt * 2.4); this.fade = Math.max(0, this.fade - dt * 4); this.flash *= Math.exp(-dt * 3.4); this.dmg = Math.max(0, this.dmg - dt * 0.9); this.steamA *= Math.exp(-dt * 1.6); this.wetV += ((want && hose.fog ? 0.55 : 0) + p.steam * 0.9 - this.wetV) * Math.min(1, dt * 0.7)
     const ex = p.breath % 1; u.uMask.value = this.mask; u.uBreath.value = (ex > 0.4 && ex < 0.9 ? Math.sin(((ex - 0.4) / 0.5) * 3.14) : 0) * (0.35 + p.heat * 0.5) * (this.tic ? 0.3 : 1); u.uWetV.value = Math.min(0.9, this.wetV); u.uHeatV.value = Math.max(this.dmg, Math.max(0, p.heat - 0.35) * 1.5); u.uFlash.value = this.flash; u.uDark.value = Math.max(0, p.heat - 0.75) * 2.2 + (p.air <= 0 ? 0.35 : 0) + (this.falling ? this.falling : 0); u.uHaze.value = Math.min(1, Math.max(0, p.temp - 60) / 260); u.uSat.value = 1 - Math.max(0, p.heat - 0.6) * 0.9; u.uFade.value = Math.max(this.fade, this.done && !this.res?.ok ? 1 - this.over : 0)
     h.audio.mix({ fire: W0.near, roar: W0.roar, flow: hose.flow, fog: hose.fog, steam: this.steamA, breath: p.breath, rate: p.rate, mask: true, low: p.air < 0.2, amb: this.inExit() ? 1 : 0.4 }) }
   draw() { this.hose.draw(this.w.pt); this.op?.draw(this.w.pt) }

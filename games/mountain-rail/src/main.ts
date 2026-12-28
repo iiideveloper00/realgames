@@ -3,7 +3,7 @@ import './jobs.ts'
 import { UI, ICON, onTap } from './ui.ts'
 import { Sound } from './audio.ts'
 import { load } from './save.ts'
-import { titleHtml, poster } from './title.ts'
+import { titleHtml, poster, portalHome } from './title.ts'
 import { dayKey } from './daily.ts'
 import { type Game } from './game.ts'
 /* 開機：先放定格的首頁，按鈕馬上能按；三維世界在後面補上，再淡入換掉定格圖 */
@@ -15,7 +15,7 @@ const fence = ctx?.fenceSync(ctx.SYNC_GPU_COMMANDS_COMPLETE, 0); ctx?.flush()
 const ui = new UI(), au = new Sound(), pic = document.createElement('div'); pic.id = 'poster'; pic.style.backgroundImage = `url(./poster/${poster(s0)}.webp)`; ui.root.before(pic)
 au.vol = { music: s0.set.music, sfx: s0.set.sfx, voice: s0.set.voice }; au.all = s0.set.vol; let want = '', g: Game | null = null
 /* 三維還沒載好就按了出發：定格圖馬上鳴笛、冒蒸汽、往車頭推近，載好就接到會動的那列車 */ const off = () => { performance.mark('rail-request'); want = 'go'; ui.root.classList.add('off'); pic.innerHTML = '<i></i><i></i>'; pic.classList.add('go'); au.toot(1.1); for (let i = 0; i < 12; i++) setTimeout(() => { if (!g && !ui.frozen && !document.hidden) au.chuff(.8, i, 2, 0) }, 900 + i * (900 - i * 25)) }
-for (const b of ui.screen(titleHtml(s0), 'title').querySelectorAll<HTMLElement>('[data-a]')) onTap(b, () => { au.start(); au.click(); if (g) { g.menu(b.dataset.a); return } if (b.dataset.a === 'go') { off(); return } want = want === b.dataset.a ? '' : b.dataset.a!; ui.busy(want ? b : null) })
+for (const b of ui.screen(titleHtml(s0), 'title').querySelectorAll<HTMLElement>('[data-a]')) onTap(b, () => { if (b.dataset.a === 'portal') return portalHome(); au.start(); au.click(); if (g) { g.menu(b.dataset.a); return } if (b.dataset.a === 'go') { off(); return } want = want === b.dataset.a ? '' : b.dataset.a!; ui.busy(want ? b : null) })
 /* 沒載好（換版時舊檔已經不在、下載失敗、開不了三維）或等太久：給一顆重來，不要讓人一直等 */
 const oops = () => { clearTimeout(dog); ui.root.classList.remove('off'); pic.classList.remove('go'); ui.show(false); onTap(ui.screen(`<div class="card"><h2>沒載好</h2><div class="btns"><button class="ib hot big" aria-label="重新載入">${ICON.retry}</button></div></div>`, 'fl').querySelector('button')!, () => location.reload()) }
 let dog = 0; const watch = () => { clearTimeout(dog); if (!g && !document.hidden && !ui.frozen) dog = window.setTimeout(oops, 45000) }; watch()

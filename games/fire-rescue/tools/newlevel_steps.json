@@ -1,19 +1,19 @@
 {
   "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 340,
   "do": [
-    ["js", "(async()=>{const until=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('載入逾時')};await until(()=>window.__game?.mode==='title'&&!window.__game.boot);const G=window.__game,M=window.__MS.find(m=>m.id==='relay');G.start(M,true);await until(()=>G.mode==='play'&&G.run?.m.id===M.id);G.coach.idle=5;return M.title})()"],
+    ["js", "(async()=>{const until=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('載入逾時')};await until(()=>window.__game?.mode==='title'&&!window.__game.boot);const G=window.__game,M=window.__MS.find(m=>m.id==='relay');G.start(M,true);await until(()=>G.mode==='play'&&G.run?.m.id===M.id);G.run.h.guide.idle=3;return M.title})()"],
     ["wait", 2500],
     ["shot", "進場示範"],
 
-    ["js", "(()=>{const G=window.__game,R=G.run;G.coach.gave.add('mv');G.coach.gave.add('lk');const d=R.w.sim.L.doors.find(d=>d.id==='fire');d.state='open';d.target=1;Object.assign(R.p,{x:6,z:9.05,yaw:0,pitch:-0.12});return R.acts()[0]?.label})()"],
+    ["js", "(()=>{const G=window.__game,R=G.run;R.h.guide.idle=0;const d=R.w.sim.L.doors.find(d=>d.id==='fire');d.state='open';d.target=1;Object.assign(R.p,{x:6,z:9.05,yaw:0,pitch:-0.12});R.h.guide.idle=0;return R.m.id})()"],
     ["wait", 2500],
     ["shot", "甲戶破門"],
 
-    ["js", "(()=>{const R=window.__game.run,D=R.w.sim.L.doors;Object.assign(D.find(d=>d.id==='A'),{hp:0,locked:false,state:'broken',target:1});Object.assign(D.find(d=>d.id==='Ab'),{state:'open',target:1});Object.assign(R.p,{x:10.3,z:6.55,yaw:0.24,pitch:-0.32});R.vics.find(v=>v.d.id==='agong').seen=true;return R.acts()[0]?.label})()"],
+    ["js", "(()=>{const R=window.__game.run,D=R.w.sim.L.doors;Object.assign(D.find(d=>d.id==='A'),{hp:0,locked:false,state:'broken',target:1});Object.assign(D.find(d=>d.id==='Ab'),{state:'open',target:1});Object.assign(R.p,{x:10.3,z:6.55,yaw:0.24,pitch:-0.32});R.vics.find(v=>v.d.id==='agong').seen=true;R.h.guide.idle=0;return R.m.id})()"],
     ["wait", 2500],
     ["shot", "救援阿公"],
 
-    ["js", "(()=>{const R=window.__game.run;R.acts().find(a=>a?.id==='vagong').run();Object.assign(R.p,{x:6.3,z:8.9,yaw:Math.PI/2,pitch:-0.08});return R.carry.d.name})()"],
+    ["js", "(async()=>{const R=window.__game.run;for(let i=0;i<100&&!R.carry;i++){if(R.h.guide.goal?.id==='vagong'&&R.h.guide.action)R.h.input.fire('primary');await new Promise(r=>setTimeout(r,40))}if(!R.carry)throw Error('未接到 agong');Object.assign(R.p,{x:6.3,z:8.9,yaw:Math.PI/2,pitch:-0.08});return R.carry.d.name})()"],
     ["wait", 2500],
     ["shot", "攙扶撤離"],
 
@@ -21,15 +21,15 @@
     ["wait", 2500],
     ["shot", "走廊起火"],
 
-    ["js", "(()=>{const R=window.__game.run;Object.assign(R.p,{x:15.5,z:8.7,yaw:Math.PI,pitch:-0.1});return R.acts()[0]?.label})()"],
+    ["js", "(()=>{const R=window.__game.run;Object.assign(R.p,{x:15.5,z:8.7,yaw:Math.PI,pitch:-0.1});R.h.guide.idle=0;return R.m.id})()"],
     ["wait", 2500],
     ["shot", "丁戶破門"],
 
-    ["js", "(()=>{const R=window.__game.run;Object.assign(R.w.sim.L.doors.find(d=>d.id==='D'),{hp:0,locked:false,state:'broken',target:1});Object.assign(R.p,{x:20,z:12.15,yaw:-0.97,pitch:-0.37});return R.acts()[0]?.label})()"],
+    ["js", "(()=>{const R=window.__game.run;Object.assign(R.w.sim.L.doors.find(d=>d.id==='D'),{hp:0,locked:false,state:'broken',target:1});Object.assign(R.p,{x:20,z:12.15,yaw:-0.97,pitch:-0.37});R.h.guide.idle=0;return R.m.id})()"],
     ["wait", 2500],
     ["shot", "抱起小宇"],
 
-    ["js", "(()=>{const R=window.__game.run;R.acts().find(a=>a?.id==='vkid').run();Object.assign(R.p,{x:5.7,z:8.875,yaw:Math.PI/2,pitch:-0.08});return R.carry.d.name})()"],
+    ["js", "(async()=>{const R=window.__game.run;for(let i=0;i<100&&!R.carry;i++){if(R.h.guide.goal?.id==='vkid'&&R.h.guide.action)R.h.input.fire('primary');await new Promise(r=>setTimeout(r,40))}if(!R.carry)throw Error('未接到 kid');Object.assign(R.p,{x:5.7,z:8.875,yaw:Math.PI/2,pitch:-0.08});return R.carry.d.name})()"],
     ["wait", 2500],
     ["shot", "最後撤離"],
 

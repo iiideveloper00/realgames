@@ -5,6 +5,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { Geo, Kit } from '../geo'
 import { M, stick } from '../mats'
 import { G, Lamp, mat, MarsMat } from '../world/materials'
@@ -25,7 +26,17 @@ export class Relic {
     this.neck = new TransformNode('relN', s); this.neck.parent = r; this.neck.position.set(-.26, .74, .44); const N = new Kit({ white: old, dark: M.dark }); N.g.white.at(0, .29, 0).cyl(.034, .58, 14).end(); N.g.dark.at(0, .02, 0).cylX(.05, .13, 14).end(); this.meshes.push(...N.build('relicN', s, this.neck))
     this.head = new TransformNode('relH', s); this.head.parent = this.neck; this.head.position.set(0, .62, 0); const H = new Kit({ white: old, dark: M.dark, eye: this.eye, alu: M.alu }), h = H.g; h.white.at(0, .04, 0).box(.42, .16, .16, .035).end(); for (const x of [-.12, .12]) { h.dark.at(x, .04, .09).cylZ(.065, .06, 20).end(); h.alu.at(x, .04, .121, Math.PI / 2).torus(.058, .009, 22, 5).end(); h.eye.at(x, .04, .124).cylZ(.050, .008, 20).end() } h.dark.at(0, -.05, 0).cyl(.045, .05, 14).end(); this.meshes.push(...H.build('relicH', s, this.head))
     // 蓋在上面的沙：擦一下就矮一點
-    this.sm = mat(s, 'relSand', { color: [.45, .235, .125], rough: .96, dust: 0 }); const S = new Geo(), W = (a: number, q: number) => 1 + .10 * Math.sin(a * 3 + 1) * q + .06 * Math.sin(a * 7) * q; S.grid(40, 10, (i, j) => { const a = i / 40 * Math.PI * 2, q = j / 10, R = q * W(a, q), y = (1 - q * q) ** 1.4 * (1 + .10 * Math.sin(a * 5 + q * 6)), e = .02, y2 = (1 - Math.min(1, q + e) ** 2) ** 1.4, sl = (y - y2) / e; return S.v(new Vector3(Math.cos(a) * R * 1.35, y, Math.sin(a) * R * 1.25), new Vector3(Math.cos(a) * sl * .8, 1, Math.sin(a) * sl * .8).normalize(), i * .2, j * .2) }); this.sand = S.mesh('relSand', s, this.sm, false); this.sand.parent = r; this.sand.receiveShadows = true
+    const {tReg,tRegN}=T.flightMaps, S=new Geo()
+    this.sm=mat(s,'relSand',{tex:tReg,nrm:tRegN,rough:.96,dust:0})
+    S.grid(40,14,(i,j)=>{
+      const a=i*Math.PI/20, q=j/14, r=q*(1+(.1*Math.sin(3*a+1)+.06*Math.sin(7*a))*q)
+      const x=Math.cos(a)*r*1.5+.32*q*q,z=Math.sin(a)*r*1.19
+      const h=(1-q*q)**1.4*(1+.079*Math.sin(6*x+z)+.028*Math.sin(25*z+4*x))
+      const shade=.72+.31*q-.12*Math.cos(4*z-2*x)
+      return S.col(shade,shade,shade).v(new Vector3(x,h,z),Vector3.Up(),x*.42,z*.42)
+    })
+    VertexData.ComputeNormals(S.p,S.i,S.n)
+    this.sand = S.mesh('relSand', s, this.sm, false); this.sand.parent = r; this.sand.receiveShadows = true
     this.lamp = { pos: new Vector3(), color: new Color3(.55, .9, 1), power: 0, range: 6, on: true }; G.lamps.push(this.lamp); group(r, 2.2); this.show(false)
   }
   show(on: boolean) { this.root.setEnabled(on); if (!on) this.lamp.power = 0 }

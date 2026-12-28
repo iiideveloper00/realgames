@@ -1,0 +1,123 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 340,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.living(1,false);if(G.g.mode!=='play'||!G.g.living)throw Error('新關未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "斷枝點接"
+    ],
+    [
+      "js",
+      "(async()=>{const v=window.__game.g.living,s=v.sim,send=(type,p)=>{const [clientX,clientY]=p;v.pad.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:47,clientX,clientY,bubbles:true}))},wait=n=>new Promise(r=>setTimeout(r,n));for(let i=0;i<120&&!s.ready;i++)await wait(50);if(!s.ready)throw Error('沒有操作目標');const a=v.screen(),b=v.screen(true);send('pointerdown',a);if(s.raft){for(let j=1;j<=10;j++){await wait(42);send('pointermove',a.map((x,i)=>x+(b[i]-x)*j/10))}}send('pointerup',s.raft?b:a);for(let i=0;i<240&&s.building;i++)await wait(50);if(s.building)throw Error('手勢未完成');return [s.links,s.stage,s.solved]})()"
+    ],
+    [
+      "wait",
+      2200
+    ],
+    [
+      "shot",
+      "負重下垂"
+    ],
+    [
+      "js",
+      "(async()=>{const v=window.__game.g.living,s=v.sim,send=(type,p)=>{const [clientX,clientY]=p;v.pad.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:47,clientX,clientY,bubbles:true}))},wait=n=>new Promise(r=>setTimeout(r,n));for(let i=0;i<120&&!s.ready;i++)await wait(50);if(!s.ready)throw Error('沒有操作目標');const a=v.screen(),b=v.screen(true);send('pointerdown',a);if(s.raft){for(let j=1;j<=10;j++){await wait(42);send('pointermove',a.map((x,i)=>x+(b[i]-x)*j/10))}}send('pointerup',s.raft?b:a);if(!s.solved)throw Error('手勢未完成');return [s.links,s.stage,s.solved]})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "接上弱點"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.living(2,false);if(G.g.mode!=='play'||!G.g.living)throw Error('新關未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "左右平衡"
+    ],
+    [
+      "js",
+      "(async()=>{const v=window.__game.g.living,s=v.sim,send=(type,p)=>{const [clientX,clientY]=p;v.pad.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:47,clientX,clientY,bubbles:true}))},wait=n=>new Promise(r=>setTimeout(r,n));for(let i=0;i<120&&!s.ready;i++)await wait(50);if(!s.ready)throw Error('沒有操作目標');const a=v.screen(),b=v.screen(true);send('pointerdown',a);if(s.raft){for(let j=1;j<=10;j++){await wait(42);send('pointermove',a.map((x,i)=>x+(b[i]-x)*j/10))}}send('pointerup',s.raft?b:a);if(!s.solved)throw Error('手勢未完成');return [s.links,s.stage,s.solved]})()"
+    ],
+    [
+      "js",
+      "(async()=>{const v=window.__game.g.living,s=v.sim,send=(type,p)=>{const [clientX,clientY]=p;v.pad.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:47,clientX,clientY,bubbles:true}))},wait=n=>new Promise(r=>setTimeout(r,n));for(let i=0;i<120&&!s.ready;i++)await wait(50);if(!s.ready)throw Error('沒有操作目標');const a=v.screen(),b=v.screen(true);send('pointerdown',a);if(s.raft){for(let j=1;j<=10;j++){await wait(42);send('pointermove',a.map((x,i)=>x+(b[i]-x)*j/10))}}send('pointerup',s.raft?b:a);if(!s.solved)throw Error('手勢未完成');return [s.links,s.stage,s.solved]})()"
+    ],
+    [
+      "js",
+      "(async()=>{const v=window.__game.g.living,s=v.sim,send=(type,p)=>{const [clientX,clientY]=p;v.pad.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:47,clientX,clientY,bubbles:true}))},wait=n=>new Promise(r=>setTimeout(r,n));for(let i=0;i<120&&!s.ready;i++)await wait(50);if(!s.ready)throw Error('沒有操作目標');const a=v.screen(),b=v.screen(true);send('pointerdown',a);if(s.raft){for(let j=1;j<=10;j++){await wait(42);send('pointermove',a.map((x,i)=>x+(b[i]-x)*j/10))}}send('pointerup',s.raft?b:a);if(!s.solved)throw Error('手勢未完成');return [s.links,s.stage,s.solved]})()"
+    ],
+    [
+      "wait",
+      1700
+    ],
+    [
+      "shot",
+      "水黽逼近"
+    ],
+    [
+      "js",
+      "(async()=>{const v=window.__game.g.living,s=v.sim,send=(type,p)=>{const [clientX,clientY]=p;v.pad.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:47,clientX,clientY,bubbles:true}))},wait=n=>new Promise(r=>setTimeout(r,n));for(let i=0;i<120&&!s.ready;i++)await wait(50);if(!s.ready)throw Error('沒有操作目標');const a=v.screen(),b=v.screen(true);send('pointerdown',a);if(s.raft){for(let j=1;j<=10;j++){await wait(42);send('pointermove',a.map((x,i)=>x+(b[i]-x)*j/10))}}send('pointerup',s.raft?b:a);if(!s.solved)throw Error('手勢未完成');return [s.links,s.stage,s.solved]})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "閃開水黽"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.living(2,true);if(G.g.mode!=='play'||!G.g.living)throw Error('新關未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      2900
+    ],
+    [
+      "shot",
+      "蟻筏靠岸"
+    ],
+    [
+      "wait",
+      4500
+    ],
+    [
+      "shot",
+      "雨後散開"
+    ],
+    [
+      "wait",
+      2500
+    ],
+    [
+      "js",
+      "(()=>{if(window.__game.stats().mode!=='result')throw Error('未結算');return 'ok'})()"
+    ],
+    [
+      "shot",
+      "結算"
+    ]
+  ]
+}

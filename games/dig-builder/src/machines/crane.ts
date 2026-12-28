@@ -59,7 +59,7 @@ export class Crane extends Machine {
   pivotOf(g: Girder) { return g.mesh.position.add(new Vector3(0, g.sl ?? SL, 0).applyRotationQuaternion(g.mesh.rotationQuaternion!)); }
   static hang(g: Girder) { return new Vector3(g.mesh.position.x, g.mesh.position.y + (g.sl ?? SL), g.mesh.position.z); }
   /** T：吊鉤水平目標；ty：吊鉤高度目標 */
-  update(dt: number, ctl: Ctl, T: { x: number; z: number; hy: number } | null, real: boolean) {
+  update(dt: number, ctl: Ctl, T: { x: number; z: number; hy: number } | null, real: boolean, stabilize=false) {
     if (this.tipping > 0) return this.fall(dt);
     crawl(this, this.track, ctl.drive * .5, ctl.steer * .6, dt, 1, .4, this.ph); const want = [0, 0, 0], ld = !!this.load_, quick = !ld && !real, vm = [ld ? real ? Math.min(.24, 3.4 / Math.max(6, this.radius)) : Math.min(.36, 5.6 / Math.max(6, this.radius)) : quick ? .48 : .34, ld ? real ? .07 : .095 : quick ? .17 : .115, quick ? 4.4 : 3.4]; const D = Math.PI / 180;
     if (real) { want[0] = ctl.a * vm[0]; want[1] = -ctl.b * vm[1]; want[2] = -ctl.c * vm[2]; }
@@ -67,7 +67,7 @@ export class Crane extends Machine {
     const tau = ld ? real ? [.8, 1, 2.4] : [1.1, 1.2, 2.6] : quick ? [2.8, 3, 3.6] : [1.5, 1.8, 3]; for (let i = 0; i < 3; i++) { this.qv[i] = damp(this.qv[i], want[i], tau[i], dt); this.q[i] += this.qv[i] * dt; } this.q[0] = wrapPi(this.q[0]); this.q[1] = clamp(this.q[1], 18 * D, 80 * D); this.q[2] = clamp(this.q[2], 2.2, 40);
     const lean = this.ratio * .012; const k = Math.cos(this.q[0]), s0 = Math.sin(this.q[0]); this.settle(dt, -lean * 90 * k, -lean * 90 * s0, 8); this.poseArm(); this.pend2(dt, real);
     const hn = this.toWorld([0, 4.6, -2.2], this.swing), bt = this.toWorld([0, .4, LB - .6], this.boom), ax = this.swing.getDirection(new Vector3(1, 0, 0)); for (let i = 0; i < 2; i++) { const o = ax.scale((i * 2 - 1) * .3); this.line(this.pend[i], hn.add(o.scale(1.5)), bt.add(o.scale(.6))); this.line(this.ropes[i], this.tip.add(o.scale(.4)), this.hook.add(o.scale(.4)).add(new Vector3(0, .5, 0))); }
-    this.ratio = damp(this.ratio, (this.tension / 9810) * this.radius / this.rated, 5, dt); this.snd -= dt; if (this.ratio > 1.0) { this.tipA += dt * (this.ratio - .97) * 3; if (this.tipA > 1) { this.tipping = .001; this.tipV = .03; this.ctx.sfx('creak', 1); } if (this.snd < 0) { this.snd = .7; this.ctx.sfx('creak', .6); } } else this.tipA = Math.max(0, this.tipA - dt * .6);
+    this.ratio = damp(this.ratio, (this.tension / 9810) * this.radius / this.rated, 5, dt); this.snd -= dt; if (this.ratio > 1.0) { this.tipA += dt * (this.ratio - .97) * 3; if (stabilize) this.tipA=0; else if (this.tipA > 1) { this.tipping = .001; this.tipV = .03; this.ctx.sfx('creak', 1); } if (this.snd < 0) { this.snd = .7; this.ctx.sfx('creak', .6); } } else this.tipA = Math.max(0, this.tipA - dt * .6);
     this.hyd = damp(this.hyd, clamp(Math.abs(this.qv[0]) / vm[0] * .4 + Math.abs(this.qv[2]) / vm[2] * .8 + Math.abs(this.qv[1]) / vm[1] * .5), 6, dt); this.load = damp(this.load, clamp(this.hyd * .5 + (this.load_ ? .15 : 0)), 5, dt); this.rpm = damp(this.rpm, .8 + this.hyd * .15 - this.load * .1, 4, dt); this.fuelUse = .3 + this.load; if (Math.random() < dt * (4 + this.load * 20)) { const e = this.toWorld([1, 3.75, -2.1], this.swing); this.ctx.fx.puffs.smoke(e.x, e.y, e.z, this.load); }
   }
   /** 快到位時，地上的人用繩子把吊著的東西穩住、拉正：[x, z, 力道] */ tag: [number, number, number] | null = null;

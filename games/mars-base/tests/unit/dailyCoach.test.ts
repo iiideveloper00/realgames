@@ -13,9 +13,9 @@ const nop = () => {}
 function setup(type: string) {
   const run: any = new DailyRun({ type, seed: 1 } as any)
   const g: any = {
-    main: { flags: {} }, hero: { pos: Vector3.Zero() }, knows: () => false,
+    takeHelp:Game.prototype.takeHelp,helpOn:true,main: { flags: {} }, hero: { pos: Vector3.Zero() }, knows: () => false,
     rover: { root: { absolutePosition: new Vector3(1, 0, 4) }, right: vi.fn(), gain() {}, flipped: 0 },
-    mode: 'walk', snd: { thud() {}, gate() {} }, hud: { assisting: vi.fn(), toast() {} },
+    mode: 'walk', snd: { thud() {}, gate() {} }, hud: { input:{}, assisting: vi.fn(), toast() {} },
   }
   return { run, g }
 }
@@ -29,10 +29,10 @@ it('快遞徒步先指車，穿旗門要開車，翻車先讓玩家做', () => {
   g.mode = 'drive'
   run.tick(g, .05)
   expect(run.got).toBe(1)
-  g.rover.flipped = 21
+  g.rover.flipped = 9
   run.tick(g, .05)
   expect(g.rover.right).not.toHaveBeenCalled()
-  g.rover.flipped = 41
+  g.rover.flipped = 11
   run.tick(g, .05)
   expect(g.rover.right).toHaveBeenCalledOnce()
   expect(g.hud.assisting).toHaveBeenCalledOnce()
@@ -52,7 +52,7 @@ it.each([
   g.run = run
   g.w = { terrain: { surface: () => 0 }, cam: { position: Vector3.Zero() }, dust: { puff: nop } }
   Object.assign(g.hud, { input: { mx: 0, my: 0 }, gesture: nop, action: nop, gauge: nop, praise: nop })
-  Object.assign(g.snd, { loop: nop, big: nop, ok: nop, pick: nop })
+  Object.assign(g.snd, { loop: nop, big: nop, ok: nop, pick: nop, chain:nop })
   Object.assign(g, { jolt: nop, startMini(m: any) { g.mini = m; g.mode = 'mini' }, endMini() { g.mode = 'walk' } })
   run.wait = 0
   run.tick(g, .04)
@@ -65,7 +65,7 @@ it.each([
     g.hud.gesture = vi.fn()
     m.pos.set(m.o.pad[0], 100, m.o.pad[1]); m.vel.y = -23
     m.update(g, .04, false)
-    expect(g.hud.gesture).toHaveBeenCalledWith('hold', 'press')
+    expect(g.hud.gesture).toHaveBeenCalledWith('hold', 'tap')
   }
   m.pos.set(m.o.pad[0] + dx, 2, m.o.pad[1]); m.vel.y = -4.5
   for (let i = 0; i < 90 && g.mode === 'mini'; i++) m.update(g, .04, thrust && i < 10)
@@ -78,7 +78,7 @@ it.each([
   expect(!!g.main.flags.how_land).toBe(manual)
 })
 
-it('找冰要從移動中煞停，靜止點煞車與超時不記成學會', () => {
+it('找冰停穩即通過，系統煞車不記成學會', () => {
   const step = STEPS.find(s => s.id === 'radar')!
   const g: any = Object.assign(Object.create(Game.prototype), {
     mode: 'drive', S: { step: STEPS.indexOf(step), flags: {}, sim: { mods: [] } },
@@ -97,11 +97,7 @@ it('找冰要從移動中煞停，靜止點煞車與超時不記成學會', () =
   }
   frame(0, true)
   expect(g.knows('brake')).toBe(false)
-  for (let i = 0; i < 500; i++) frame(0, false)
-  expect(step.done(g)).toBe(false)
-  for (let i = 0; i < 501; i++) frame(0, false)
   expect(step.done(g)).toBe(true)
-  expect(g.hud.assisting).toHaveBeenCalledOnce()
   expect(g.S.flags.k_brake).toBeUndefined()
   g.rover.root.absolutePosition.x += ICE_R + 5
   frame(0, false)
@@ -110,13 +106,13 @@ it('找冰要從移動中煞停，靜止點煞車與超時不記成學會', () =
   frame(4, false); frame(3, true); frame(1.6, true)
   expect(step.done(g)).toBe(false)
   frame(1.3, true); frame(0, true)
-  expect(g.knows('brake')).toBe(true)
+  expect(g.knows('brake')).toBe(false)
   expect(step.done(g)).toBe(true)
 })
 
-it('首次點火連續長按，放開和暫停都重算，超時輔助不授予技能', () => {
+it('首次點火輕點後放開，暫停取消，超時輔助不授予技能', () => {
   const g: any = {
-    trip: { rocket: { thr2: 0, set: nop, update: nop } }, hero: { pos: Vector3.Zero() },
+    takeHelp:Game.prototype.takeHelp,helpOn:true,knows:()=>false,trip: { rocket: { thr2: 0, set: nop, update: nop } }, hero: { pos: Vector3.Zero() },
     w: { cam: {}, atmo: {}, dust: { puff: nop } }, learn: vi.fn(), jolt: nop,
     snd: { beep: nop, loop: nop, boom: vi.fn(), calm: nop },
     hud: { action: nop, gesture: nop, toast: nop, gauge: nop, assisting: vi.fn() },
@@ -124,19 +120,16 @@ it('首次點火連續長按，放開和暫停都重算，超時輔助不授予�
   const push = (n: number, down: boolean) => { for (let i = 0; i < n; i++) g.mini.update(g, .05, down) }
   g.hud.input = { releases: 0 }
   g.mini = new Launch(nop)
-  push(42, true); g.hud.input.releases++; push(14, true)
-  expect(g.snd.boom).not.toHaveBeenCalled()
-  push(1, false)
-  push(30, true); push(2, false); push(28, true)
-  expect(g.snd.boom).not.toHaveBeenCalled()
+  const fire=()=>{g.hud.input.act=true;push(1,true);g.hud.input.act=false}
+  fire();push(30,false)
   Game.prototype['halt'].call(g, true); Game.prototype['halt'].call(g, false)
-  push(30, true)
+  push(30,false)
   expect(g.snd.boom).not.toHaveBeenCalled()
-  push(23, true)
+  fire();push(53,false)
   expect(g.snd.boom).toHaveBeenCalledOnce()
   expect(g.learn).toHaveBeenCalledWith('launch')
   g.mini = new Launch(nop)
-  push(870, false)
+  push(201, false)
   expect(g.snd.boom).toHaveBeenCalledTimes(2)
   expect(g.hud.assisting).toHaveBeenCalledOnce()
   expect(g.learn).toHaveBeenCalledOnce()
@@ -144,7 +137,7 @@ it('首次點火連續長按，放開和暫停都重算，超時輔助不授予�
 
 it('北斗七星延長靠輔助，下一步有完整等待時間，親手下拉仍能學會', () => {
   const done = vi.fn(), m: any = new StarGaze({ cg: 'uma', done })
-  const g: any = { learn: vi.fn(), hud: { action: nop, assisting: vi.fn(), flash: nop },
+  const g: any = { takeHelp:Game.prototype.takeHelp,helpOn:true,knows:()=>false,learn: vi.fn(), hud: { input:{}, action: nop, assisting: vi.fn(), flash: nop },
     snd: { big: nop, chain: nop, medal: nop }, jolt: nop, after: nop, endMini: nop }
   Object.assign(m, { ph: 'ext', lost: 39.99, k: .9, hand: { style: {} }, cam: nop,
     sky: { dir: () => new Vector3(0, .6, .8) }, F: { clear: nop, add: nop }, seal: nop, ring: nop, at: nop })
@@ -189,7 +182,7 @@ it('第一輪輔助觀星並撿取，第二輪親自觀星後仍須撿取才學�
   expect(g.main.flags.how_star).toBe(1)
 })
 
-it('每日降落等 HUD 標題及三格操作動畫結束才開始，手指不被 ban 隱藏', () => {
+it('每日降落不重播三格操作動畫，手指不被 ban 隱藏', () => {
   const { run, g } = setup('land')
   const active = new Set<string>()
   vi.stubGlobal('document', { createElement: () => ({ style: { setProperty: nop }, remove: nop }) })
@@ -210,7 +203,7 @@ it('每日降落等 HUD 標題及三格操作動畫結束才開始，手指不�
       run.tick(g, .04)
       if (h.popping || active.has('ban')) expect(g.startMini).not.toHaveBeenCalled()
     }
-    expect(covered).toBe(true)
+    expect(covered).toBe(false)
     expect(g.startMini).toHaveBeenCalledOnce()
     expect(active.has('ban')).toBe(false)
     expect(g.startMini.mock.calls[0][0].o.first).toBe(true)

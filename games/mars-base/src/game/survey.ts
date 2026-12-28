@@ -22,7 +22,7 @@ const range = (g: Game) => {
   return Math.hypot(a.x - b.x, a.z - b.z)
 }
 
-const HELP_AFTER = 40
+const HELP_AFTER = 10
 const approach = (speed: number) => Math.max(13, 10 + speed * speed / 12)
 export const nearParking = (g: Game) => range(g) <= approach(g.rover.horizontalSpeed)
 const helped = (g: Game) => g.S.flags.waitPark > HELP_AFTER
@@ -87,7 +87,7 @@ export const SURVEY: Step = {
   id: 'survey', m: 10, t: '地質接力', i: 'scan', gentle: .5,
   s: g => Math.min(sites.length, g.S.flags.survey - 1) + '/' + sites.length,
   at: target, mi: symbol, spots: work,
-  enter: (g, resume) => { if (!resume) g.hud.award(['wheel', 'brake', 'scan', 'box']) },
+  enter: (g, resume) => { if (!resume) g.hud.award(['wheel', 'scan', 'box']) },
   tick: (g, dt) => {
     const f = g.S.flags
     if (g.mode !== 'drive' && !f.parked && f.parking === undefined) return
@@ -110,14 +110,14 @@ export const SURVEY: Step = {
       return
     }
     f.waitPark = (f.waitPark ?? 0) + dt
-    const help = f.waitPark > HELP_AFTER
+    const help = g.helpOn!==false && f.waitPark > HELP_AFTER
     if (help && f.waitPark - dt <= HELP_AFTER) g.hud.assisting()
     const v = Math.min(1, speed / 8), limit = help ? 2.2 : 1.4
     const inside = d <= (help ? 13 : 10), contact = inside && grounded(g), eligible = contact && speed < limit
     const rescue = help && inside && !contact && speed < limit
     f.parking = eligible ? (f.parking ?? 0) + dt : 0
     g.hud.gauge({ html: '', v, eligible, lo: 0, hi: contact ? limit / 8 : 0, p: Math.min(1, f.parking / (help ? .25 : 1)) })
-    g.hud.gesture(rescue ? 'hold' : speed >= limit || eligible ? 'jump' : '', rescue ? 'tap' : 'press')
+    g.hud.gesture(rescue ? 'hold' : '', 'tap')
     if (f.parking >= (help ? .25 : 1)) {
       f.parked = 1
       delete f.parking; g.hud.gauge(null); g.hud.gesture(''); g.snd.beep()

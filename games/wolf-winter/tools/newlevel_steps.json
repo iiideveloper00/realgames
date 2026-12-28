@@ -1,7 +1,7 @@
 {
   "tag": "phone", "phone": 1, "w": 915, "h": 412, "dpr": 2.625, "cpu": 1, "max": 460,
   "do": [
-    ["js", "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.S.den=true;G.S.m=10;await G.trip('cub',1111,{story:11,region:'home',sky:'spring',mods:[]});const m=G.g.mission;Object.assign(m.T,{key:'story',goals:['done','fast','pack'],par:270});return [G.key(),m.title,m.step]})()"],
+    ["js", "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.S.den=true;G.S.m=10;G.S.run=null;await G.trip('cub',1111,{story:11,region:'home',sky:'spring',mods:[]});G.sim(3.1,.05);const m=G.g.mission;Object.assign(m.T,{key:'story',goals:['done','fast','pack'],par:270});return [G.key(),m.title,m.step]})()"],
     ["wait", 2500],
     ["shot", "嚎叫示範"],
 

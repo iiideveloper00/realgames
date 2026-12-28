@@ -3,7 +3,7 @@ import { MISSIONS, type MissionDef } from '../missions.ts'
 import { call, daily, dayKey, oldKind, shiftDay, type Daily } from '../daily.ts'
 import { qs } from '../qa.ts'
 import { CARDS, CHAL, LIVERY, livery, RANKS, bonusOf, draw, has, rankOf, xpFor } from './meta.ts'
-import { count, tripOf, cost, resync, store, type Save } from './save.ts'
+import { collect, count, tripOf, cost, resync, store, type Save } from './save.ts'
 import { VEH, type App } from './app.ts'
 import type { Result } from './run.ts'
 import type { Who } from '../render/people.ts'
@@ -17,11 +17,11 @@ export const isDaily = (m: MissionDef): m is Daily => m.id === 'daily'
 const isCall = (m: MissionDef): m is Daily => m.id === 'call'
 /** 天候與現場狀況只用圖示 */
 const marks = (d: Daily) => `${d.weather === 'clear' ? '' : ic(d.weather)}${d.cond === 'none' || d.cond === 'wind' ? '' : ic(d.cond)}`
-const PIC = { house: 'kitchen', floor: 'apartment', depot: 'warehouse', tower: 'tower', crash: 'crash', park: 'park', inn: 'inn', tunnel: 'tunnel' } as const
+const PIC = { cabin:'inn', family: 'tower', house: 'kitchen', floor: 'apartment', depot: 'warehouse', tower: 'tower', crash: 'crash', park: 'park', inn: 'inn', tunnel: 'tunnel' } as const
 /** 那一天的題目：打過的照當時那一題，星星才不會掛到別的現場 */
 export const dayOf = (s: Save, q: string): Daily => { const r = s.days[q]; return daily(q, r ? (r.kind && r.kind in PIC ? (r.kind as Daily['kind']) : oldKind(q)) : undefined) }
 /** 這一關的縮圖 */
-export const thumbOf = (m: MissionDef) => (isDaily(m) || isCall(m) ? PIC[m.kind] : m.id === 'relay' || m.id === 'pipes' ? 'apartment' : m.id)
+export const thumbOf = (m: MissionDef) => (m.ridge ? 'inn' : m.boom ? 'tower' : isDaily(m) || isCall(m) ? PIC[m.kind] : m.id === 'relay' || m.id === 'pipes' ? 'apartment' : m.id)
 /** 有大頭照的人和動物；躺著的三位改放那一關的縮圖 */
 export const FACES: Record<string, 1> = { ama: 1, agong: 1, kid: 1, guard: 1, cat: 1, dog: 1, girl: 1, shiba: 1, boss: 1, hiker: 1, driver: 1 }
 /** 救過人，首頁就換成消防隊門口 */
@@ -35,9 +35,15 @@ export const crew = (s: Save): Who[] => { const L = [...s.last.who, ...s.met, ..
 export const pic = (id: string) => `style="background-image:url(./thumb/${id}.webp)"`
 
 // ── 出勤板：一張圖就是一件，點了就出動 ──
+const insignia=['straight','hose','heat','truck','ladderT','home','badge']
+export function stamps(s:Save){
+  const n=s.stamps?.length??0
+  return '<div class="insignia">'+insignia.map((k,i)=>
+    '<i class="tier'+Math.ceil(Math.max(0,n-i)/7)+'">'+I[k]+'</i>').join('')+'</div>'
+}
 export function dayScreen(a: App) {
   a.stack = 'menu'; const T = today(), s = a.save, L = Array.from({ length: 8 }, (_, i) => shiftDay(T, i - 6))
-  a.screen('shade2', `<div class="row head">${back}${ic('cal')}</div><div class="board">${L.map((q) => { const d = dayOf(s, q), r = s.days[q], f = q > T; return `<button class="pc ${q === T ? 'now' : ''}" data-a="d${q}" ${f ? 'disabled' : ''} ${pic(PIC[d.kind])}><b>${q === T ? '今天' : +q.slice(8)}</b><span class="mk">${marks(d)}</span><span class="st">${f ? ic('lock') : a.starRow(r?.stars ?? 0)}</span></button>` }).join('')}</div>`,
+  a.screen('shade2', `<div class="row head">${back}${ic('cal')}${stamps(s)}</div><div class="board">${L.map((q) => { const d = dayOf(s, q), r = s.days[q], f = q > T; return `<button class="pc ${q === T ? 'now' : ''}" data-a="d${q}" ${f ? 'disabled' : ''} ${pic(PIC[d.kind])}><b>${q === T ? '今天' : +q.slice(8)}</b><span class="mk">${marks(d)}</span><span class="st">${f ? ic('lock') : a.starRow(r?.stars ?? 0)}</span></button>` }).join('')}</div>`,
     { back: () => a.menu(), ...Object.fromEntries(L.map((q) => ['d' + q, () => a.start(dayOf(s, q))])) }) }
 
 // ── 車庫：車、階級、裝備都在這一頁 ──
@@ -76,16 +82,17 @@ export function settle(a: Pick<App, 'save'>, r: Result): Paid {
     paid.stars = Math.max(paid.stars,r.stars); paid.bonus ||= bonus
   }
   for (const w of r.who) if (!s.met.includes(w)) s.met.push(w)
-  const best = { stars: Math.max(r.stars, old?.stars ?? 0), time: Math.min(Math.round(r.time * 10) / 10, old?.time ?? 1e9), saved: Math.max(r.saved.length, old?.saved ?? 0) }; if (D) { if (!s.days[key] || s.days[key].kind === m.kind || best.stars > s.days[key].stars) s.days[key] = { ...best, bonus: bonus || !!prior?.bonus, kind: m.kind } } else if (!C) s.best[key] = best
+  const best = { stars: Math.max(r.stars, old?.stars ?? 0), time: Math.min(m.id==='pipes' ? Math.round(r.time*1000)/1000 : Math.round(r.time * 10) / 10, old?.time ?? 1e9), saved: Math.max(r.saved.length, old?.saved ?? 0) }; if (D) { if (!s.days[key] || s.days[key].kind === m.kind || best.stars > s.days[key].stars) s.days[key] = { ...best, bonus: bonus || !!prior?.bonus, kind: m.kind } } else if (!C) s.best[key] = best
+  if(D)collect(s,[key])
   if (!D && !C && !s.facts.includes(m.id)) s.facts.push(m.id); const card = draw(s, m.id); if (card.fresh) s.cards.push(card.i); store(s); const rk = rankOf(s.xp); return (q.paid = { gain, xp, card, up: rk > rk0 ? rk : 0, ch, bonus, fast, first: !old }) }
 export function success(a: App, r: Result) {
   const p = settle(a, r), m = r.m, s = a.save, D = isDaily(m), C = isCall(m), n = D || C ? undefined : MISSIONS[MISSIONS.indexOf(m) + 1], rk = rankOf(s.xp), nx = RANKS[rk + 1], pr = nx ? (s.xp - RANKS[rk].xp) / (nx.xp - RANKS[rk].xp) : 1, L = p.up ? LIVERY.find((l) => l.r === p.up) : undefined, tom = D && m.date === today() ? dayOf(s, shiftDay(m.date, 1)) : null
   const ck = (i: string, t: string, y: boolean) => `<span class="ck ${y ? 'y' : ''}">${ic(i)}${t}</span>`, b = D || C ? bonusOf(m) : null, ch = b ? ck(b.i, b.n, p.bonus) : (CHAL[m.id] ?? []).map((c) => ck(c.i, c.n, (s.chal[m.id] ?? []).includes(c.k))).join('')
   a.after(1.7, () => { if (a.mode === 'result') a.audio.say('card_' + p.card.i) })
   const e = a.screen('shade2 res', `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < r.stars ? 'y' : ''}" style="animation-delay:${0.35 + i * 0.33}s">${I.star}</span>`).join('')}</div>
-  <div class="row got"><span>${m.id==='pipes'?ic('hose')+'9':ic('person')+r.people}</span>${r.pets ? `<span>${ic('paw')}${r.pets}</span>` : ''}<span class="${p.fast ? 'y' : ''}">${ic('clock')}${m.id==='pipes'?tm(Math.ceil(r.time))+' / '+tm(m.par):tm(r.time)}</span><span class="y">${ic('star')}+${p.gain}</span></div>
-  <div class="row cks">${ch}</div>
+  <div class="row got"><span>${m.ridge?ic('home')+(m.ridge==='village'?5:1):m.id==='pipes'?ic('hose')+'9':ic('person')+r.people}</span>${r.pets ? `<span>${ic('paw')}${r.pets}</span>` : ''}<span class="${p.fast ? 'y' : ''}">${ic('clock')}${m.id==='pipes'?tm(Math.ceil(r.time))+' / '+tm(m.par):tm(r.time)}</span><span class="y">${ic('star')}+${p.gain}</span></div>
+  <div class="row cks">${ch}${D?stamps(s):''}</div>
   <div class="row rank ${p.up ? 'up' : ''}">${ic('badge')}<div><b>${RANKS[rk].n}</b><div class="bar"><i style="width:${Math.round(pr * 100)}%"></i></div></div>${p.up ? `<em>${RANKS[p.up].perk}</em>` : ''}${L ? `<u style="background:#${L.c.toString(16).padStart(6, '0')}">${ic('truck')}</u>` : ''}</div>
   ${p.card.fresh ? `<button class="fact" data-a="fact">${ic('book')}<span>${CARDS[p.card.i][0]}</span></button>` : ''}
-  <div class="row"><button class="cta nx" data-a="next" aria-label="下一件">${ic('truck')}${ic('next')}<i ${pic(thumbOf(n ?? a.nextJob()))}></i></button><button class="ib" data-a="re" aria-label="再來一次">${ic('again')}</button><button class="ib ${afford(s) ? 'dot' : ''}" data-a="ups" aria-label="車庫">${ic('badge')}</button><button class="ib" data-a="out" aria-label="回首頁">${ic('home')}</button>${tom ? `<span class="tom">明天${ic('next')}${marks(tom) || ic('clear')}<i ${pic(PIC[tom.kind])}></i></span>` : ''}</div>`,
+  <div class="row"><button class="cta nx" data-a="next" aria-label="下一件">${(n??a.nextJob()).title}${ic('next')}<i ${pic(thumbOf(n ?? a.nextJob()))}></i></button><button class="ib" data-a="re" aria-label="再來一次">${ic('again')}</button><button class="ib ${afford(s) ? 'dot' : ''}" data-a="ups" aria-label="車庫">${ic('badge')}</button><button class="ib" data-a="out" aria-label="回首頁">${ic('home')}</button>${tom ? `<span class="tom">明天${ic('next')}${marks(tom) || ic('clear')}<i ${pic(PIC[tom.kind])}></i></span>` : ''}</div>`,
     { /* 新的一張只寫標題，想看再點開 */ fact: () => { const f = e?.querySelector('.fact>span:last-child'); if (f) f.textContent = CARDS[p.card.i][1] }, next: () => a.start(n ?? a.nextJob()), ups: () => a.title(() => squad(a)), re: () => a.start(m, true), out: () => a.title() }) }

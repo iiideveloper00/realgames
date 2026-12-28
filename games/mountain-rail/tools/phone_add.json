@@ -7,32 +7,170 @@
   "cpu": 4,
   "max": 300,
   "do": [
-    ["cpu", 1],
-    ["js", "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game; G.chase('freight');const g=G.g; if(g.st!=='drive'||!g.chase)throw Error('救援換場');return G.info()})()"],
-    ["js", "(()=>{const G=window.__game,g=G.g;g.ui.inp.reg=.65;g.ui.sync();return G.info()})()"],
-    ["wait", 1200],
-    ["cpu", 4],
-    ["mark"],
-    ["wander", 9, 99, "x"],
-    ["fps", "追車接掛_慢4倍"],
-    ["shot", "追車接掛"],
-    ["cpu", 1],
-    ["js", "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game; G.chase('night');const g=G.g; if(g.st!=='drive'||!g.chase)throw Error('救援換場');return G.info()})()"],
-    ["js", "(()=>{const G=window.__game,g=G.g;g.ui.inp.reg=.65;g.ui.sync();return G.info()})()"],
-    ["wait", 1200],
-    ["cpu", 4],
-    ["mark"],
-    ["wander", 9, 99, "x"],
-    ["fps", "夜車下坡_慢4倍"],
-    ["shot", "夜車下坡"],
-    ["cpu", 1],
-    ["js", "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++) await new Promise(r=>setTimeout(r,100)); const G=window.__game; G.chase('bridge');const g=G.g; if(g.st!=='drive'||!g.chase)throw Error('救援換場');return G.info()})()"],
-    ["js", "(()=>{const G=window.__game,g=G.g;g.ui.inp.reg=.65;g.ui.sync();return G.info()})()"],
-    ["wait", 1200],
-    ["cpu", 4],
-    ["mark"],
-    ["wander", 6, 99, "x"],
-    ["fps", "斷橋煞車_慢4倍"],
-    ["shot", "斷橋煞車"]
+    [
+      "cpu",
+      1
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.timber('mill');if(!G.g.timber||G.g.st!=='drive')throw Error('運木換場');return G.info()})()"
+    ],
+    [
+      "wait",
+      1400
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      9,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "鋸木場吊掛_慢4倍"
+    ],
+    [
+      "shot",
+      "鋸木場吊掛"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.timber('run');if(!G.g.timber||G.g.st!=='drive')throw Error('運木換場');return G.info()})()"
+    ],
+    [
+      "wait",
+      1400
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      9,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "運木下坡_慢4倍"
+    ],
+    [
+      "shot",
+      "運木下坡"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.timber('storm');if(!G.g.timber||G.g.st!=='drive')throw Error('運木換場');return G.info()})()"
+    ],
+    [
+      "wait",
+      1400
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      9,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "暴雨長木_慢4倍"
+    ],
+    [
+      "shot",
+      "暴雨長木"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.timber('bridge');if(!G.g.timber||G.g.st!=='drive')throw Error('運木換場');return G.info()})()"
+    ],
+    [
+      "wait",
+      1400
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      9,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "迴環棧橋_慢4倍"
+    ],
+    [
+      "shot",
+      "迴環棧橋"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<450&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.timber('bend');if(!G.g.timber||G.g.st!=='drive')throw Error('運木換場');return G.info()})()"
+    ],
+    [
+      "wait",
+      1400
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      9,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "暴雨大彎_慢4倍"
+    ],
+    [
+      "shot",
+      "暴雨大彎"
+    ]
   ]
 }

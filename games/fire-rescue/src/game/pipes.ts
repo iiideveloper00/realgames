@@ -89,8 +89,10 @@ export class Pipes {
       const n=this.state.left[i]
       water=water && n===0
       const name=water?'wet':i===this.next?'target':!n?'fit':''
-      if (b.className!==name) b.className=name
+      const shown=b.classList?.contains?.('on') ? (name ? name+' on' : 'on') : name
+      if (b.className!==shown) b.className=shown
       if (this.drawn[i]===n) continue
+      b.setAttribute?.('data-turns',String(n))
       this.drawn[i]=n
       b.firstElementChild!.setAttribute('style','transform:rotate('+(angles[i]-90*n)+'deg)')
     }

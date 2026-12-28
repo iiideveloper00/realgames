@@ -17,11 +17,11 @@
     ],
     [
       "shot",
-      "反向撐住"
+      "連點或推一下"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game,g=G.g;window.pushClash=async(test)=>{for(let i=0;i<180&&!test();i++)await G.run(.5,.05,()=>{const c=g.crown;if(test()||!c)return;const up=c.phase==='break';g.input.stick={x:g.hud.base[0],y:g.hud.base[1],dx:up?0:c.side*.9,dy:up?-.9:0}});g.input.stick=null;if(!test())throw Error('角力逾時');return g.crown?.phase};return window.pushClash(()=>g.crown?.phase==='break')})()"
+      "(async()=>{const G=window.__game,g=G.g;window.pushClash=async(test)=>{for(let i=0;i<180&&!test();i++){if(g.crown?.active)g.coach.press();await G.run(.23,.05)}if(!test())throw Error('角力逾時');return g.crown?.phase};return window.pushClash(()=>g.crown?.phase==='break')})()"
     ],
     [
       "wait",

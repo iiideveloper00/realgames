@@ -76,10 +76,11 @@ export class Forest {
     const r = this.r, scene = this.scene; await this.scatter(); await bakeSplat(); await this.bakeShade()
     const aa = !!r.getContextAttributes()?.antialias; const leaf = (map: THREE.Texture, bark: THREE.Texture, key: string, snowTrunk: number) => patch(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, alphaTest: key === 'birch' ? 0 : .42 }), {
       key, uniforms: { uBark: { value: bark } }, vertHead: 'attribute vec2 aS; varying float vK, vCut, vBare, vNr; uniform vec4 uBare[3];', vert: { begin_vertex: `#C\n vK = aS.y; ${SWAY} vBare = 0.; for (int i = 0; i < 3; i++) vBare = max(vBare, uBare[i].z * step(length(instanceMatrix[3].xz - uBare[i].xy), .5));
-        { vec2 q = instanceMatrix[3].xz - cameraPosition.xz; vNr = length(q) < max(length(uFocus.xz - cameraPosition.xz), length(uFocus2.xz - cameraPosition.xz)) + length(instanceMatrix[1].xyz) * .4 ? 1. : 0.; vCut = smoothstep(1.3, 2.3, length(q)); for (int i = 0; i < 2; i++) { vec2 ax = (i == 0 ? uFocus.xz : uFocus2.xz) - cameraPosition.xz; float L = max(length(ax), .01), al = dot(q, ax / L); if (al > -.6 && al < L - .3) vCut = min(vCut, smoothstep(.75, 1.35, length(q - ax / L * al))); } }   // 樹幹擋在視線上：整棵退掉，不留浮在空中的枝葉` }, fragHead: 'uniform sampler2D uBark; varying float vK, vCut, vBare, vNr;',
-      frag: { map_fragment: `if (vNr > .5) { vec3 q = vWP - cameraPosition; float cut = 1.; for (int i = 0; i < 2; i++) { vec3 ax = (i == 0 ? uFocus : uFocus2) + vec3(0., .7, 0.) - cameraPosition; float L = length(ax), al = dot(q, ax / L), pr = length(q - ax / L * al); if (al < L - .4 && al > -1.) cut = min(cut, smoothstep(1.2, 1.4, pr - al * .10)); } cut = min(min(cut, smoothstep(3.0, 3.35, length(q))), vCut); if (cut < .98 && (vK > .5 ? clamp((textureLod(uNoise, vWP.xy * .7 + vWP.z, 1.).r - .5) * 2. + .5, .02, .98) : max(.02, vMapUv.x * .7 + (textureLod(uNoise, vMapUv * vec2(3.1, 1.3), 1.).r - .5) * .7 + .15)) > cut * cut) discard; }   // 鏡頭到頭狼之間保持視線；遠處的樹整段跳過
+        { vec2 q = instanceMatrix[3].xz - cameraPosition.xz; vNr = length(q) < max(length(uFocus.xz - cameraPosition.xz), length(uFocus2.xz - cameraPosition.xz)) + length(instanceMatrix[1].xyz) * .4 ? 1. : 0.; vCut = smoothstep(1.3, 2.3, length(q)); for (int i = 0; i < 2; i++) { vec2 ax = (i == 0 ? uFocus.xz : uFocus2.xz) - cameraPosition.xz; float L = max(length(ax), .01), al = dot(q, ax / L); if (al > -.6 && al < L - .3) vCut = min(vCut, smoothstep(.75, 1.35, length(q - ax / L * al))); } }` }, fragHead: 'uniform sampler2D uBark; varying float vK, vCut, vBare, vNr;',
+      // 鏡頭與頭狼間只裁近枝。樹幹整根隱退，避免樹皮局部挖空。
+      frag: { map_fragment: `if(vCut<.5)discard; if (vNr > .5 && vK < .5) { vec3 q = vWP - cameraPosition; float cut = 1.; for (int i = 0; i < 2; i++) { vec3 ax = (i == 0 ? uFocus : uFocus2) + vec3(0., .7, 0.) - cameraPosition; float L = length(ax), al = dot(q, ax / L), pr = length(q - ax / L * al); if (al < L - .4 && al > -1.) cut = min(cut, smoothstep(1.2, 1.4, pr - al * .10)); } cut = min(min(cut, smoothstep(3.0, 3.35, length(q))), vCut); if (cut < .98 && max(.02, vMapUv.x * .7 + (textureLod(uNoise, vMapUv * vec2(3.1, 1.3), 1.).r - .5) * .7 + .15) > cut * cut) discard; }
         vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); float px = log2(max(length(ux), length(uy)) * 512. + 1e-6);
-        if (vK > .5) { vec4 b = textureGrad(uBark, vMapUv, ux, uy); vec3 wn0 = normalize((vec4(vNormal, 0.) * viewMatrix).xyz); float side = smoothstep(.35, .85, dot(wn0, normalize(vec3(-uWind.x, .35, -uWind.z))) + (textureLod(uNoise, vMapUv * vec2(.3, .12), 0.).r - .5) * 1.1); diffuseColor = vec4(mix(b.rgb * b.rgb * 1.3, vec3(.82, .87, .94), side * ${snowTrunk.toFixed(2)} * max(0., 1. - uThaw.x * 2.1)), 1.); }
+        if (vK > .5) { vec4 b = textureGrad(uBark, vMapUv, ux, uy); vec3 wn0 = normalize((vec4(vNormal, 0.) * viewMatrix).xyz); float side = smoothstep(.35, .85, dot(wn0, normalize(vec3(-uWind.x, .35, -uWind.z))) + (textureLod(uNoise, vMapUv * vec2(.3, .12), 0.).r - .5) * 1.1); diffuseColor = vec4(mix(b.rgb*.9+.012, vec3(.82, .87, .94), side * ${snowTrunk.toFixed(2)} * max(0., 1. - uThaw.x * 2.1)), 1.); }
         else { vec2 nj = vec2(0.); if (px < -.6) nj = (textureLod(uNoise, vMapUv * vec2(26., 7.), 0.).rg - .5) * .016 * clamp(-.45 - px, 0., 1.); vec4 t = textureGrad(map, vMapUv + nj, ux, uy); diffuseColor.a = ${key === 'birch' ? `t.a; float lm = clamp(px * .5, 0., 1.); ${aa ? 'if (t.a < .06) discard; diffuseColor.a = mix(smoothstep(.2, .6, t.a), t.a * 1.15, lm);' : 'if (t.a < mix(.42, .06 + .5 * clamp((textureLod(uNoise, vMapUv * vec2(3., 19.) + vWP.xz * .05, 0.).r - .5) * 2.2 + .5, 0., 1.), lm)) discard; diffuseColor.a = 1.;'}` : 't.a * 1.25;'} diffuseColor.rgb = max(t.rgb, vec3(.030, .048, .040)) * (.62 + .38 * smoothstep(.0, .45, vMapUv.x)); diffuseColor.rgb = ${key === 'birch' ? 'mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 1.25, .45) + vec3(.02, .05, .0), uThaw.z * .75)' : 'thawed(diffuseColor.rgb, max(vBare * .9, min(1., uThaw.x * 2.1) * .94))'}; }`,
         normal_fragment_begin: `vec3 normal = normalize(vNormal);`,
         lights_fragment_end: `{ vec3 Vw = normalize(vWP - cameraPosition); float bk = max(dot(Vw, uSunDir), 0.); reflectedLight.directDiffuse += SUN * diffuseColor.rgb * (bk * bk * bk * .30 * (1. - vK)); }` } })
@@ -92,7 +93,18 @@ export class Forest {
       for (const m of [a, b, sh]) { m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage) } scene.add(a, b); casters(scene).add(sh); this.near.push(a); this.mid.push(b); this.cast.push(sh)
       const imp = (await breathe(0), await this.impostor(G0, ks[k], k)), c = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), imp, n); c.frustumCulled = false; c.renderOrder = -2; { let i = 0; for (const t of this.trees) if (t.kind === k) { M4.makeScale(t.yaw > 3.14 ? -t.s : t.s, t.s, t.s); M4.setPosition(t.x, t.y, t.z); c.setMatrixAt(i++, M4) } } scene.add(c); this.far.push(c); await breathe()
     }
-    await breathe(0); this.makeRocks(); await breathe(0); this.makeGrass(tex.grass); return this
+    await breathe(0); this.makeRocks(); this.indexRocks(); await breathe(0); this.makeGrass(tex.grass); return this
+  }
+  /** 雪崩谷借用森林岩石與雲杉，離開只釋放實例。 */
+  outcrops(count: number, variant: number) {
+    const source = this.rockM[variant % this.rockM.length]
+    return new THREE.InstancedMesh(source.geometry, source.material, count)
+  }
+  spruces(count: number) {
+    const source = this.mid[0]
+    const trees = new THREE.InstancedMesh(source.geometry, source.material, count)
+    trees.receiveShadow = true
+    return trees
   }
   /** 把整棵樹拍成遠景看板（顏色＋法線），光照仍即時計算 */
   private async impostor(g: THREE.BufferGeometry, m: THREE.MeshLambertMaterial, k: number) {
@@ -142,26 +154,46 @@ export class Forest {
     }
     return false
   }
+  // 保留岩石原始順序。雪崩有臨時石塊時退回完整名單。
+  private stoneCells = new Map<number, Rock[]>()
+  private indexed = -1
+  private empty: Rock[] = []
+  private indexRocks() {
+    this.indexed = this.rocks.length
+    for (const rock of this.rocks) {
+      const d = 12 + 5 * rock.r
+      for (let x = rock.x - d; x <= rock.x + d + 8; x += 8)
+        for (let z = rock.z - d; z <= rock.z + d + 8; z += 8) {
+          const k = this.key(x, z)
+          let cell = this.stoneCells.get(k)
+          if (!cell) this.stoneCells.set(k, cell = [])
+          cell.push(rock)
+        }
+    }
+  }
+  private nearby(x: number, z: number, reach = 0) {
+    return reach > 11 || this.indexed !== this.rocks.length ? this.rocks : this.stoneCells.get(this.key(x, z)) || this.empty
+  }
   /** 圓形碰撞：把點推離樹幹與岩石 */
   collide(p: THREE.Vector3, r: number) {
     let hit = false; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = this.grid.get(this.key(p.x + a * 8, p.z + b * 8)) || NONE; for (let i = 0; i < L.length; i++) { const t = L[i], dx = p.x - t.x, dz = p.z - t.z, m = r + t.r, d = hyp(dx, dz); if (d < m && d > 1e-4) { p.x = t.x + dx / d * m; p.z = t.z + dz / d * m; hit = true } } }
-    const K = this.rocks; for (let i = 0; i < K.length; i++) { const k = K[i], dx = p.x - k.x, dz = p.z - k.z; if (Math.abs(dx) > r + k.r * 1.7 || Math.abs(dz) > r + k.r * 1.7) continue; const m = r + (k.rim ? wide(k, dx, dz) * .95 : k.r * .82), d = hyp(dx, dz); if (d < m && d > 1e-4) { p.x = k.x + dx / d * m; p.z = k.z + dz / d * m; hit = true } } return hit
+    const K = this.nearby(p.x, p.z, r); for (let i = 0; i < K.length; i++) { const k = K[i], dx = p.x - k.x, dz = p.z - k.z; if (Math.abs(dx) > r + k.r * 1.7 || Math.abs(dz) > r + k.r * 1.7) continue; const m = r + (k.rim ? wide(k, dx, dz) * .95 : k.r * .82), d = hyp(dx, dz); if (d < m && d > 1e-4) { p.x = k.x + dx / d * m; p.z = k.z + dz / d * m; hit = true } } return hit
   }
   /** 從 (x,y,z) 往鏡頭方向看出去，碰到石頭前能走多遠（0–1） */
   sight(x: number, y: number, z: number, dx: number, dy: number, dz: number, min: number) {
-    const D = hyp(dx, dz), K = this.rocks; let k = 1; for (let n = 0; n < K.length; n++) { const q = K[n], ox = q.x - x, oz = q.z - z, R = D + q.r * 1.7; if (ox * ox + oz * oz > R * R || ox * dx + oz * dz < 0) continue; const s = q.s || q.r, cy = height(q.x, q.z) + s * .12
+    const D = hyp(dx, dz), K = this.nearby(x, z, D); let k = 1; for (let n = 0; n < K.length; n++) { const q = K[n], ox = q.x - x, oz = q.z - z, R = D + q.r * 1.7; if (ox * ox + oz * oz > R * R || ox * dx + oz * dz < 0) continue; const s = q.s || q.r, cy = height(q.x, q.z) + s * .12
       for (let i = 1; i <= 12; i++) { const t = i / 12; if (t >= k) break; const px = x + dx * t - q.x, pz = z + dz * t - q.z, v = (y + dy * t - cy) / (s * .95); if (v < 1 && hyp(px, pz) < wide(q, px, pz) * Math.sqrt(1 - Math.max(0, v) ** 2) + .22) { k = Math.max(min, t - .09); break } } }
     return k
   }
   /** 前方有樹就偏一點（給 AI 用） */
   avoid(x: number, z: number, dx: number, dz: number, look: number) {
     let s = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = this.grid.get(this.key(x + dx * look * .6 + a * 8, z + dz * look * .6 + b * 8)) || NONE; for (let i = 0; i < L.length; i++) { const t = L[i], ex = t.x - x, ez = t.z - z, f = ex * dx + ez * dz; if (f < .3 || f > look) continue; const l = ex * dz - ez * dx; if (Math.abs(l) < .75 + t.r) s += (l > 0 ? -1 : 1) * (1 - f / look) * (1 - Math.abs(l) / (.76 + t.r) * .5) } }
-    const K = this.rocks; for (let i = 0; i < K.length; i++) { const t = K[i], ex = t.x - x, ez = t.z - z, f = ex * dx + ez * dz; if (f < .3 || f > look + t.r) continue; const l = ex * dz - ez * dx; if (Math.abs(l) < .6 + t.r) s += (l > 0 ? -1 : 1) * 1.1 * (1 - f / (look + t.r)) } return s
+    const K = this.nearby(x, z, look); for (let i = 0; i < K.length; i++) { const t = K[i], ex = t.x - x, ez = t.z - z, f = ex * dx + ez * dz; if (f < .3 || f > look + t.r) continue; const l = ex * dz - ez * dx; if (Math.abs(l) < .6 + t.r) s += (l > 0 ? -1 : 1) * 1.1 * (1 - f / (look + t.r)) } return s
   }
   /** 兩點之間擋住視線的樹有幾棵（大樹樹裙寬，算得寬一點） */
   between(x0: number, z0: number, x1: number, z1: number) { const dx = x1 - x0, dz = z1 - z0, L = hyp(dx, dz) || 1, ux = dx / L, uz = dz / L; let n = 0; const T = this.trees, K = this.rocks; for (let i = 0; i < T.length; i++) { const t = T[i], ex = t.x - x0, ez = t.z - z0, f = ex * ux + ez * uz; if (f < -5 || f > L + 1) continue; if (Math.abs(ex * uz - ez * ux) < (t.kind < 2 ? .5 + t.h * .16 : .6)) n++ } for (let i = 0; i < K.length; i++) { const r = K[i], ex = r.x - x0, ez = r.z - z0, f = ex * ux + ez * uz; if (f > 0 && f < L + 1 && Math.abs(ex * uz - ez * ux) < r.r) n++ } return n }
   /** 避風程度 0–1：上風側有樹或岩石 */
-  shelter(x: number, z: number) { const w = U.uWind.value, L = hyp(w.x, w.z) || 1; let s = 0; for (let k = 1; k <= 3; k++) for (const t of this.grid.get(this.key(x - w.x / L * k * 5, z - w.z / L * k * 5)) || NONE) if (t.kind < 2) s += t.h / 45; const K = this.rocks; for (let i = 0; i < K.length; i++) { const k = K[i], ex = k.x - x, ez = k.z - z, f = -(ex * w.x + ez * w.z) / L, l = Math.abs(ex * w.z - ez * w.x) / L; if (f > 0 && f < k.r * 4 + 2 && l < k.r + .6) s += Math.min(1, k.r * .55) } return Math.min(1, s) }
+  shelter(x: number, z: number) { const w = U.uWind.value, L = hyp(w.x, w.z) || 1; let s = 0; for (let k = 1; k <= 3; k++) for (const t of this.grid.get(this.key(x - w.x / L * k * 5, z - w.z / L * k * 5)) || NONE) if (t.kind < 2) s += t.h / 45; const K = this.nearby(x, z); for (let i = 0; i < K.length; i++) { const k = K[i], ex = k.x - x, ez = k.z - z, f = -(ex * w.x + ez * w.z) / L, l = Math.abs(ex * w.z - ez * w.x) / L; if (f > 0 && f < k.r * 4 + 2 && l < k.r + .6) s += Math.min(1, k.r * .55) } return Math.min(1, s) }
   private async bakeShade() {
     const c = SPLAT_N / (HALF * 2); const add = (x: number, z: number, R: number, a: number) => { const i0 = (x + HALF) * c, j0 = (z + HALF) * c, r = R * c; for (let j = Math.floor(j0 - r); j <= j0 + r; j++) for (let i = Math.floor(i0 - r); i <= i0 + r; i++) { if (i < 0 || j < 0 || i >= SPLAT_N || j >= SPLAT_N) continue; const d = hyp(i + .5 - i0, j + .5 - j0) / r; if (d < 1) { const k = (j * SPLAT_N + i) * 4; splat[k] = Math.min(255, splat[k] + (1 - d * d) * a * 255) } } }
     let n = 0; for (const t of this.trees) { if (!(++n & 15)) await breathe(12); add(t.x, t.z, t.kind < 2 ? t.h * .20 + .8 : 1.3, t.kind < 2 ? .62 : .25) } STEX.needsUpdate = true
@@ -187,9 +219,29 @@ export class Forest {
     const m = patch(new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, alphaTest: .35 }), { key: 'grass', vertHead: 'attribute vec2 aS;', vert: { begin_vertex: `#C\n { vec4 rt = instanceMatrix * vec4(0., 0., 0., 1.); float w = length(uWind.xz); transformed.xz += (uWind.xz / max(w, .1)) * aS.x * min(w, 14.) * .022 * (.7 + .5 * sin(uTime * 3.4 + rt.x * .8 + rt.z) + .25 * sin(uTime * 9. + rt.x * 3.)); }` }, frag: { normal_fragment_begin: 'vec3 normal = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); ', map_fragment: '#C\n diffuseColor.a *= 1.3; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8, .86, .93), smoothstep(.35, .0, vMapUv.y) * .7 * (1. - uThaw.x));' } })
     this.grass = new THREE.InstancedMesh(g.geo(), m, 420); this.grass.frustumCulled = false; this.grass.count = 0; this.scene.add(this.grass)
   }
+  // 只儲存鄰近格子的固定雜訊結果。鏡頭小幅移動時，仍按原順序測試圓形邊界。
+  private grassCells = new Float64Array(64*64*5).fill(NaN)
   private fillGrass(cx: number, cz: number) { // 以格點雜湊決定位置，走回來還在原地
     const S = 1.9, R = Math.round(17 * this.density), M = GM, q = GQ; let n = 0; const gi = Math.floor(cx / S), gj = Math.floor(cz / S)
-    for (let j = -R; j <= R && n < 420; j++) for (let i = -R; i <= R && n < 420; i++) { const a = gi + i, b = gj + j; const h1 = vnoise(a * .73 + .5, b * .73 + .5), h2 = vnoise(a * 1.7 + 90.5, b * 1.7 + 33.5); const x = (a + h1) * S, z = (b + h2) * S; const c = fbm(x / 17 + 200, z / 17, 2); if (c < .62 || h2 < .46 || hyp(x - cx, z - cz) > R * S) continue; const rd = riverDist(x, z); if (rd < 1.2) continue; const s = .20 + h1 * .34; q.setFromAxisAngle(GY, h1 * 40); M.compose(GP.set(x, height(x, z) - .04, z), q, GS.set(s, s * (.8 + h2 * .5), s)); this.grass.setMatrixAt(n++, M) }
+    const cache = this.grassCells
+    for (let j = -R; j <= R && n < 420; j++) for (let i = -R; i <= R && n < 420; i++) {
+      const a = gi+i, b = gj+j, k = ((a&63) + (b&63)*64)*5, id = a*65536+b
+      if (cache[k] !== id) {
+        cache[k] = id; cache[k+3] = -1
+        const h2 = vnoise(a*1.7+90.5, b*1.7+33.5)
+        if (h2 < .46) continue
+        const h1 = vnoise(a*.73+.5, b*.73+.5), x = (a+h1)*S, z = (b+h2)*S
+        if (fbm(x/17+200,z/17,2) < .62 || riverDist(x,z) < 1.2) continue
+        cache[k+1] = x; cache[k+2] = z; cache[k+3] = h1; cache[k+4] = h2
+      }
+      const h1 = cache[k+3]
+      if (h1 < 0) continue
+      const x = cache[k+1], z = cache[k+2], s = .20+h1*.34
+      if (hyp(x-cx,z-cz) > R*S) continue
+      q.setFromAxisAngle(GY,h1*40)
+      M.compose(GP.set(x,height(x,z)-.04,z),q,GS.set(s,s*(.8+cache[k+4]*.5),s))
+      this.grass.setMatrixAt(n++,M)
+    }
     send(this.grass, n)
   }
   update(dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum) {

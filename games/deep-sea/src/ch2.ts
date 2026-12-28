@@ -19,7 +19,7 @@ export abstract class Lv {
   constructor(public c: Ch2) {}
   get g() { return this.c.g } get d() { return this.c.d }
   /** 這一關或今天的海域就在這裡 */ on = false; /** 現在要關燈：用手勢教 */ dark = false; /** 燈關著才對，別提醒開燈 */ night = false; /** 要停下來等：等了多少（0–1），不用等就是 -1；圈圈畫在 at */ settle = -1; at: V3 = V(); /** 靠太快了，放慢 */ slow = false; /** 逆流變強、翼還張著：先收起來 */ fold = false
-  signal?(): boolean
+  signal?(manual?:boolean): boolean
   interrupt?(reason?: 'move' | 'lamp' | 'film'): void
   exitFilm = false
   readyPing = false
@@ -51,7 +51,7 @@ export class Echo extends Lv {
   }
   interrupt(reason: 'move' | 'lamp' | 'film' = 'move') {
     const moving = reason === 'move'
-    if (moving && this.stopAid) return
+    if (moving && (this.stopAid || this.g.helm && this.settle>=0)) return
     if (this.quiet > 0 && this.quiet < 3 && this.g.stuck('echo:' + (moving ? 'stop' : reason), this.quiet)) {
       if (moving) this.stopAid = true
       else this.quietAid.add(reason)
@@ -67,7 +67,7 @@ export class Echo extends Lv {
   }
   private stopped() {
     const { sub, inp } = this.g
-    return !inp.lt && Math.abs(inp.lever) < .16 && sub.vel.lengthSq() < 1.9 ** 2
+    return (!!this.g.helm || !inp.lt) && Math.abs(inp.lever) < .16 && sub.vel.lengthSq() < 1.9 ** 2
   }
   tick(dt: number) {
     const g = this.g, p = this.stations[g.step]
@@ -100,11 +100,11 @@ export class Echo extends Lv {
     g.inp.clear(); g.inp.setLever(0)
     g.sub.vel.setScalar(0); g.sub.thrust = g.sub.bal = 0
   }
-  signal() {
+  signal(manual=true) {
     const g = this.g
     if (this.quiet < 3 || g.sonarT < 2.2 || (g.sub.lamp && g.pw > 0) || this.d.film.on ||
         !this.stopped() || this.at.distanceToSquared(g.sub.pos) > 15 ** 2) return false
-    this.accept(!this.helped)
+    this.accept(manual && !this.helped)
     return true
   }
   private accept(manual: boolean) {
@@ -178,7 +178,7 @@ export class Cipher extends Lv {
   private mistake() {
     if (!this.miss) { this.miss = true; this.g.save() }
   }
-  reply(a: string) {
+  reply(a: string,manual=true) {
     if (!this.cue) return
     if (a !== this.cue) {
       this.mistake()
@@ -187,7 +187,7 @@ export class Cipher extends Lv {
     }
     if (a === 'lamp') this.g.sub.lamp = !this.g.sub.lamp
     else this.g.snd.play('ping')
-    this.accept(true)
+    this.accept(manual)
   }
   private accept(manual: boolean) {
     const g = this.g
@@ -231,7 +231,7 @@ export class Ch2 {
     this.cipher?.tick(dt)
     if (this.tk > .3) { g.pw = Math.min(100, g.pw + dt * 1.7 * this.tk); g.progress() }
     /* 翼尖拉出細細的氣泡線，越快越密 */ const v = s.vel.length(); if (W.k > .8 && v > 4.5 && (this.spill -= dt * v) < 0) { this.spill = 1.5; for (const q of [-1, 1]) g.fx.bubbles(s.hull.localToWorld(T3(q * 3.6, .6, .6)), 1, .06, .030, T3().copy(s.vel).multiplyScalar(.5)) }
-    const on = this.tk > .35 ? 1 : 0; if (on !== this.was) { this.was = on; if (on) { if (W.on) { g.s.wing = (g.s.wing ?? 0) + 1; g.prA = 'use' } /* 真的乘上流才算會用 */; g.snd.play('blow', .7, .55); g.shake = Math.max(g.shake, .22) } } if (on && (this.hum -= dt) < 0) { this.hum = 1.15; g.snd.play('blow', .16, .42 + Math.random() * .1) }
+    const on = this.tk > .35 ? 1 : 0; if (on !== this.was) { this.was = on; if (on) { if (W.on && !g.helm) { g.s.wing = (g.s.wing ?? 0) + 1; g.prA = 'use' } /* 真的乘上流才算會用 */; g.snd.play('blow', .7, .55); g.shake = Math.max(g.shake, .22) } } if (on && (this.hum -= dt) < 0) { this.hum = 1.15; g.snd.play('blow', .16, .42 + Math.random() * .1) }
   }
 }
 
@@ -240,7 +240,7 @@ export class Ch2 {
 /** 逆流段的石頭：左右交錯，每一塊背後都有一小塊靜水 */
 const RK: [number, number, number, number][] = [[84, -125, 4.0, 19], [96.5, -135, 4.2, 20], [109, -125, 4.2, 18], [121, -133, 5.2, 19]]
 export class Drift extends Lv {
-  private currents: Stream[]; A: Stream; B: Stream; C: Stream; rocks: Rocks; rays = new Rays(); private p = [V(), V(), V(), V()]; private s = [0, 0, 0]; private stuck = 0; private aim = V(); private told = false; /** 第一次要展翼乘流才接得到浮標；試很久都沒張開就放行 */ private free = false; get shut() { const g = this.g; return g.step === 0 && !g.s.wing && !this.free } /** 逆流一直過不去：流變弱 */ private ease = 1; private home = V(-64, -32, -100)
+  private currents: Stream[]; A: Stream; B: Stream; C: Stream; rocks: Rocks; rays = new Rays(); private p = [V(), V(), V(), V()]; private s = [0, 0, 0]; private stuck = 0; private aim = V(); private told = false; /** 第一次要展翼乘流才接得到浮標；試很久都沒張開就放行 */ private free = false; get shut() { const g = this.g; return !g.helm && g.step === 0 && !g.s.wing && !this.free } /** 逆流一直過不去：流變弱 */ private ease = 1; private home = V(-64, -32, -100)
   constructor(c: Ch2) {
     super(c); this.A = new Stream([[-101, -15, -40], [-99, -17.5, -58], [-92, -20, -78], [-77, -25.5, -96], [-65, -34, -115], [-54, -39, -132], [-28, -43, -142], [-2, -39, -135], [18, -45, -144], [42, -41, -136], [66, -47, -131]], { R: 5, S: 7.8, n: 210, seed: 11, skip: (p) => (Math.abs(p.z + 116) < 9 ? c.d.arch.solid(p) < .5 : false) })
     this.B = new Stream([[132, -46, -129], [121, -46, -124.5], [109, -46, -133], [96.5, -46, -126.5], [84, -47, -133], [72, -47, -129]], { R: 9, S: 13, n: 170, seed: 23, gust: true, skip: (p) => this.lee(p) > .3 || RK.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 1) }); this.C = new Stream([[70, -51, -133], [69, -42, -127], [66, -26, -116], [63, -9, -104], [62, -3.4, -98]], { R: 6.5, S: 7.5, n: 70, seed: 37 })

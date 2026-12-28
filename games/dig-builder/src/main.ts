@@ -12,7 +12,7 @@ import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstr
 import { Hud } from './ui/hud';
 import { Input } from './core/input';
 import { Sound } from './core/audio';
-import { load, outdated, recover, sandbox, slotKey, store } from './core/save';
+import { fresh, load, outdated, recover, sandbox, slotKey, store } from './core/save';
 import { sick } from './core/ktx';
 import { today } from './game/jobs';
 import { Terrain } from './world/terrain';
@@ -41,6 +41,19 @@ async function main() {
   await recover();
   const sv0 = load(), q0 = sv0.q, touch = matchMedia('(pointer:coarse)').matches, mem = (navigator as any).deviceMemory ?? 8; const kept = sv0.tier && today() - sv0.tier.d < 14 ? sv0.tier.t : null; let tier: Tier = q0 === 'auto' ? kept ?? (touch ? (mem <= 4 ? 'low' : 'mid') : 'high') : q0;
   const engine = new Engine(canvas, true, { powerPreference: 'high-performance', stencil: false, antialias: true, audioEngine: false } as any, false); engine.enableOfflineSupport = false; if (/Chrome\//.test(navigator.userAgent)) (engine as any)._features.forceBitmapOverHTMLImageElement = true; const scene = new Scene(engine); scene.skipPointerMovePicking = true; scene.skipPointerDownPicking = true; scene.skipPointerUpPicking = true; scene.autoClear = true; scene.useRightHandedSystem = false;
+  // Babylon 在 isEnabled 前仍會逐件查 LOD、頂點數及就緒狀態。陰影另有自己的 renderList。
+  const visibleMeshes = { data: [] as Scene['meshes'], length: 0 };
+  scene.getActiveMeshCandidates = () => {
+    const meshes = scene.meshes, mask = scene.activeCamera?.layerMask ?? -1, out = visibleMeshes.data;
+    let n = 0;
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      if ((m.layerMask & mask) && m.isEnabled()) out[n++] = m;
+    }
+    if (out.length > n) out.length = n;
+    visibleMeshes.length = n;
+    return visibleMeshes;
+  };
   step(12); const sky = new Sky(scene); const noise = new Texture('tex/noise.webp', scene, false, true, Texture.TRILINEAR_SAMPLINGMODE); const [arr, , dirt] = await Promise.all([loadArrays(scene, tier === 'low', tier === 'low' ? 2 : 6), initPhysics(scene), makeDirtMat(scene), sky.preload('clear')]); if (sick()) throw new Error('貼圖大半讀不到'); step(48);
   let ter: Terrain; const { mat, plugin } = makeTerrainMat(scene, arr[0], arr[1], noise, () => ter.stateTex); ter = new Terrain(scene, mat); await nap();
   const sg = new ShadowGenerator(tier === 'high' ? 2048 : 1024, sky.sun); sg.usePercentageCloserFiltering = true; sg.filteringQuality = tier === 'high' ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_MEDIUM; sg.bias = .0022; sg.normalBias = .018; sg.transparencyShadow = false; ter.sun = sky.sunDir; const slim = tuneShadow(sg, () => { let y = 0; for (const c of ter.chunks) if (c.y0 < y) y = c.y0; return y - 6; }); engine.onContextRestoredObservable.add(() => setTimeout(slim, 500)); const cast = (m: Mesh) => { sg.addShadowCaster(m, false); }; for (const c of ter.chunks) cast(c.lo);
@@ -50,7 +63,7 @@ async function main() {
   const rain = new Rain(scene), samples = snd.prep();
   // 畫質
   let warmVersion = 0, dpr = 1; const pace = new Pace({ scale: k => engine.setHardwareScalingLevel(1 / (dpr * k)), lower: () => { if (!auto || tier === 'low') return false; apply(tier === 'high' ? 'mid' : 'low'); game.save.tier = { t: tier, d: today() }; store(game.save); return true; } }); const apply = (t: Tier) => { if (t !== tier) warmVersion++; tier = t; const R = { low: 1.0, mid: 1.35, high: 1.75 }[t]; dpr = Math.min(devicePixelRatio || 1, R); engine.setHardwareScalingLevel(1 / (dpr * pace.scale)); game.shadowR = { low: 18, mid: 22, high: 23 }[t]; const wide = (k: number) => { const r = game.shadowR * k; sky.sun.orthoLeft = -r; sky.sun.orthoRight = r; sky.sun.orthoTop = r; sky.sun.orthoBottom = -r; }; wide(shK); game.onShadowR = k => { shK = k; wide(k); }; sky.sun.shadowMinZ = 1; sky.sun.shadowMaxZ = 150; game.shadowEvery = { low: 3, mid: 2, high: 1 }[t]; sg.getShadowMap()!.refreshRate = 0; game.onShadow = () => sg.getShadowMap()!.resetRefreshCounter(); scn.tuftDensity({ low: .35, mid: .7, high: .75 }[t]); rain.amount({ low: .4, mid: .7, high: 1 }[t]); fx.limit = { low: 180, mid: 300, high: 420 }[t]; fx.puffs.scale = { low: .45, mid: .75, high: 1 }[t]; lod = { low: 20, mid: 30, high: 30 }[t]; engine.resize(); if (!game.loading) void game.warm?.(); }; let lod = 40, shK = 1; apply(tier); game.onQuality = q => { apply(q === 'auto' ? (touch ? 'mid' : 'high') : q); auto = q === 'auto'; }; let auto = q0 === 'auto';
-  await game.setup(1); step(94); game.state = 'title'; const inst = new SceneInstrumentation(scene); inst.captureFrameTime = true; inst.captureRenderTime = true; let manual = false, simMs = 0; if (sv0.eco) pace.setEco(true); game.onEco = v => pace.setEco(v);
+  await game.setup(1); step(94); game.state = 'title'; const inst = new SceneInstrumentation(scene); inst.captureFrameTime = true; let manual = false, simMs = 0; if (sv0.eco) pace.setEco(true); game.onEco = v => pace.setEco(v);
   scene.physicsEnabled = false; const phys = (dt: number) => (scene.getPhysicsEngine() as any)._step(dt);   // 物理自己推進，和吊索力同步
   /** 材質凍結：不會變的參數不要每格重傳，處理器少一成多。換天氣、換場景時先解凍幾格 */
   let hot = 0; const thaw = () => { for (const m of scene.materials) if (m.isFrozen) m.unfreeze(); hot = 14; };
@@ -156,15 +169,29 @@ async function main() {
   /* 有些瀏覽器要真的放開手指才肯出聲 */ window.addEventListener('pointerup', () => { if (snd.ctx && snd.ctx.state !== 'running' && !document.hidden && !game.frozen) snd.resume(); }, true);
   /* 手機直拿：遮住整個畫面並暫停，不會在看不到的地方計時 */ const up = matchMedia('(orientation:portrait) and (pointer:coarse)'); up.addEventListener('change', () => { if (up.matches && window.top === window) game.pause(); /* 在入口網站裡由外層管 */ });
   /* 只有 APK 裡才接：這個套件在網頁上也會聽「切到背景」，入口網站的假事件會被它當真，多跳一頁暫停 */ if ((window as any).Capacitor?.isNativePlatform?.()) import('@capacitor/app').then(({ App }) => { App.addListener('backButton', () => { void game.nativeBack(() => void App.exitApp()); }); App.addListener('appStateChange', s => { s.isActive ? snd.resume() : away(); }); App.addListener('pause', away); /* 來電、半遮住的視窗 */ App.addListener('resume', () => { if (!document.hidden) snd.resume(); }); }).catch(() => { });
-  window.addEventListener('keydown', e => { if (e.code === 'Escape') game.back(); if (e.code === 'KeyC') hud.on('cam', true); });
+  window.addEventListener('keydown', e => { if (e.code === 'Escape') game.back(); });
   const texMB = () => { let b = 0; for (const t of engine.getLoadedTexturesCache()) { if ((t as any)._bytes) { b += (t as any)._bytes; continue; } const bpp = (t.type === 2 ? 2 : t.type === 1 ? 4 : 1) * (t.format === 6 ? 1 : 4); b += (t.width || 0) * (t.height || 0) * (t.depth || 1) * (t.isCube ? 6 : 1) * bpp * (t.generateMipMaps ? 1.33 : 1); } return b / 1048576; };
   const unlockTestLevel = (m: number) => {
+    if (m === 30 || m === 31) {
+      game.save.done = Math.max(24,game.save.done);
+      game.save.demolition.park ||= 1;
+      if (m === 31) game.save.tunnel.short ||= 1;
+    }
     if (m === 28 || m === 29) {
       game.save.done = Math.max(24,game.save.done);
       if (m === 29) game.save.demolition.mural ||= 1;
     }
   };
   /* 量測和測試用。外面的程式一碰到遊戲（跳關、機器人、改小鎮、直接拿 game），這個分頁就換到測試存檔，碰不到玩家的進度 */ (window as any).__game = { get key() { return slotKey(); }, get game() { sandbox(); return game; }, slow, entry,
+    fresh() { sandbox(); return fresh(); },
+    async tunnel(m: number, stage = '') {
+      sandbox();
+      if (m !== 30 && m !== 31) throw Error('30 / 31');
+      unlockTestLevel(m); hud.screen(null); await game.begin(m);
+      if (game.mission !== m || !game.tunnel) throw Error('未進隧道');
+      if (stage) game.tunnel.preview(stage);
+      return game.state;
+    },
     async demolition(m: number, keep?: number) {
       sandbox(); unlockTestLevel(m);
       if (m !== 28 && m !== 29) throw Error('28 / 29');

@@ -5,7 +5,7 @@ import type { Input } from './input'
 export type Op = 'rfwd' | 'rdir' | 'rwall' | 'rout' | 'release' | 'lup' | 'ldown' | 'lyaw' | 'look' | 'lower' | 'raise' | 'act' | 'ir' | 'light' | 'map'
 const BTN: Partial<Record<Op, string>> = { lower: 'b-lower', raise: 'b-raise', act: 'b-act', ir: 'b-ir', light: 'b-light', map: 'b-map' }, KEY: Partial<Record<Op, string>> = { lup: 'W', ldown: 'S', lyaw: 'A / D', rfwd: '↑', rdir: '↑ ↓ ← →', rwall: '→', rout: '←', lower: 'Q', raise: 'E', act: '空白鍵', ir: 'T', light: 'F', map: 'M' }
 /** 手指：指尖在 (45,8) */
-const HAND = '<svg class="hand" viewBox="0 0 90 120"><path d="M34 112V74c-9-5-20-16-23-24-2-6 6-10 11-5l13 13V14c0-11 17-11 17 0v32c13 2 27 6 27 18 0 18-6 30-10 48z" fill="#fff" stroke="#0d1c24" stroke-width="4" stroke-linejoin="round"/></svg>'
+export const HAND = '<svg class="hand" viewBox="0 0 90 120"><path d="M34 112V74c-9-5-20-16-23-24-2-6 6-10 11-5l13 13V14c0-11 17-11 17 0v32c13 2 27 6 27 18 0 18-6 30-10 48z" fill="#fff" stroke="#0d1c24" stroke-width="4" stroke-linejoin="round"/></svg>'
 /** 這根搖桿管什麼：小直升機跟著示範動 */
 const TOP = '<svg class="tv" viewBox="0 0 48 48"><circle cx="24" cy="21" r="19" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="9 6"/><path d="M24 8c5 0 6 5 6 11s-2 9-4.500 10L25 40h4.500v3.500h-11V40H23l-.500-11C20 28 18 25 18 19s1-11 6-11z" fill="currentColor"/></svg>'
 const SIDE = '<svg class="sv" viewBox="0 0 48 48"><path d="M7 11h34M24 11v6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M10 27c0-7 6-10 14-10 9 0 13 5 14 11 0 4-3 6-6 6H19c-6 0-9-3-9-7zM11 25L2 22v-5" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16 39h19" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'
@@ -73,6 +73,18 @@ export class Lesson {
   }
   update(dt: number, g: Game) {
     const i = this.input, s = g.hand, op = g.mode !== 'play' || g.cine_ ? '' : g.op, at = g.goalNow, b = op === 'lyaw' && g.bridgeTurn ? g.bridgeTurn : at ? g.fl.bearingTo(at) : 0, mag = Math.max(Math.abs(s.up), Math.abs(s.yaw), Math.abs(s.fwd), Math.abs(s.right))
+    if (g.wash) {
+      this.want=op
+      if (mag>.1) this.releaseSide=Math.abs(s.up)>Math.max(Math.abs(s.right),Math.abs(s.fwd))
+      this.show(op || null,g.wash.bearing,false,!!op && this.wrong(op,g,g.wash.bearing),g.wash.blowing)
+      return
+    }
+    if (g.sling) {
+      // 放下只在實際對準時亮，窗口很短，不等一般提示的防閃計時。
+      this.want = op
+      this.show(op || null, g.sling.bearing, false, false, g.sling.ready)
+      return
+    }
     if (mag > 0.1) this.releaseSide = Math.max(Math.abs(s.up), Math.abs(s.yaw)) > Math.max(Math.abs(s.right), Math.abs(s.fwd))
     this.idle = mag > 0.1 || i.winch ? 0 : this.idle + dt; this.off = mag > 0.1 ? 0 : this.off + dt
     if (op === this.want) this.sw = 0; else if ((this.sw += dt) > (op && this.want ? 0.3 : 0.08)) { this.want = op; this.sw = this.okT = this.bad = 0; this.latch = false; this.rest = 0; i.looked = 0 } // 一閃而過的不理

@@ -1,4 +1,5 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { waypoint, hitsMarker } from '../ui/waypoint';
 import type { Game } from './game';
 import { clamp, lerp, smooth, view } from '../core/util';
 import type { BreakRun } from '../core/save';
@@ -23,6 +24,7 @@ export class Demolition {
   private power = { x: 0, y: 0, v: 0 };
   private tag = { x: 0, y: 0, t: '' };
   private idle = 0;
+  private demo = 0;
   private lastProgress = -1;
   private misses = 0;
   private show = true;
@@ -82,20 +84,21 @@ export class Demolition {
   private get safe() { return !this.tower || this.x > -.48 || this.y > 3.55; }
   private get ready() { return !this.flight && !this.end && this.g.state === 'play' && !this.g.frozen; }
   private layout() {
-    if (this.revision === view.revision) return;
+    if (this.revision === view.revision && !this.g.intro) return;
     this.g.scene.updateTransformMatrix(true);
     const p = this.g.screen(this.center);
     this.sx = p.x; this.sy = p.y;
     this.unit = Math.min(view.h * .32, (p.x - view.sl - 24) / 1.05);
-    this.revision = view.revision; this.changed = true;
+    this.revision=this.g.intro?-1:view.revision; this.changed=true;
   }
   down(x: number, y: number) {
     if (!this.ready) return false;
     this.layout();
-    if (Math.hypot(x - this.sx, y - this.sy) > Math.max(34, view.h * .085)) {
+    if (Math.hypot(x-this.sx,y-this.sy)>46 && hitsMarker(this.g.marker,x,y,38)) { this.assistShot(false); return false; }
+    if (Math.hypot(x - this.sx, y - this.sy) > Math.max(46, view.h * .085)) {
       this.wrong(x, y); return false;
     }
-    this.idle = 0; this.drag = { x, y, scale: this.unit }; this.aim(0, 0);
+    this.drag = { x, y, scale: this.unit }; this.aim(0, 0);
     this.g.snd.play('clank', .45); this.g.buzz(9); return true;
   }
   move(x: number, y: number) {
@@ -110,19 +113,25 @@ export class Demolition {
     this.launch(false);
   }
   private wrong(x: number, y: number) {
-    this.misses++; this.idle = 0; this.show = true;
+    this.misses++; this.show = true;
     this.g.hud.ripple(x, y, true); this.g.snd.play('creak', .55);
   }
   replay() { this.show = true; this.idle = 0; }
   assist() {
     if (!this.ready || !this.help || this.drag) return;
+    this.assistShot(true);
+  }
+  private tapped=false;
+  private assistShot(aid:boolean) {
+    if(aid) this.g.teach.assisted();
+    this.tapped=!aid;
     const q = this.suggested;
-    this.aim(q.pull, q.lift); this.launch(true);
+    this.aim(q.pull,q.lift); this.launch(aid);
   }
   private launch(aid: boolean) {
     const i = this.nearest();
     this.contact = !this.safe ? Z - 1.45 : i < 0 ? Z : this.bricks[i].z;
-    this.flight = .001; this.aided = aid;
+    this.idle=0; this.flight = .001; this.aided = aid;
     this.g.hud.aid(aid); this.g.snd.play('creak', .7, .7 + this.pull);
     this.g.hud.hand(null); this.g.hud.gauge(null); this.setHelp(false);
   }
@@ -142,7 +151,7 @@ export class Demolition {
     if (!this.safe) {
       // 小屋前的防撞架攔下鐵球。本次施工不合格，只回退這一擊。
       r.faults++; g.shake = .65; g.snd.play('alarm'); g.buzz([60, 50, 60]);
-      this.yard.dust(this.x, this.y, this.contact, 8); this.misses++; this.replay();
+      this.yard.dust(this.x, this.y, this.contact, 8); this.misses++; this.show=true;
       g.hud.toast('shield', '護住小屋', true);
     } else if (k < 0) {
       const p = g.screen(this.temp.set(this.x, this.y, Z));
@@ -152,7 +161,7 @@ export class Demolition {
       const n = this.tower ? precise ? 2 : 1 : precise ? 4 : 2;
       if (this.aided) r.aids++;
       else {
-        g.teach.did('wreckingBall');
+        g.teach.did(this.tapped?'tapBall':'wreckingBall'); this.tapped=false;
         if (precise) r.clean++;
       }
       this.show = this.aided; this.idle = this.misses = 0;
@@ -170,6 +179,7 @@ export class Demolition {
         this.yard.drop(q, this.pull, j);
       }
       this.yard.rebuild(); this.yard.dust(b.x, b.y, b.z, 9);
+      g.success();
       g.snd.play('masonry', precise ? 1 : .82, .88 + this.pull * .17);
       g.buzz(precise ? [30, 25, 24] : 20); g.shake = precise ? .55 : .32; g.hud.bump();
       if (precise && !this.aided) {
@@ -188,7 +198,7 @@ export class Demolition {
   }
   private hint() {
     const h = this.g.hud;
-    this.setHelp(!this.drag && (this.idle >= 20 || this.misses >= 5 || this.aided));
+    this.setHelp(!this.drag && (this.idle >= 6 || this.misses >= 2 || this.aided));
     if (this.changed) {
       const b = this.target, drag = !!this.drag;
       const x = drag ? this.x : b.x, y = drag ? this.y : b.y;
@@ -196,8 +206,8 @@ export class Demolition {
       const p = this.g.screen(this.temp.set(x, y, z));
       this.tag.x = clamp(p.x, view.sl + 20, view.w - view.sr - 20);
       this.tag.y = clamp(p.y, 95, view.h - view.sb - 10);
-      this.tag.t = drag && !this.safe ? 'warn' : '';
-      h.tag(this.tag);
+      const mark=this.g.marker=waypoint(p,drag && !this.safe?'warn':'ball',Math.hypot(z-BZ,x-BX,y-BY),0,0,this.g.save.leftHand?-1:1,{x:this.sx,y:this.sy});
+      h.guide(mark,[{x:this.sx,y:this.sy},p],this.idle>=3);
       this.yard.aim(x, y, z, !drag || i >= 0, !drag || this.safe);
       if (drag) {
         const k = (this.sx - view.w / 2) / BX;
@@ -207,8 +217,8 @@ export class Demolition {
       } else { h.gauge(null); this.yard.ball(BX, BY, BZ); }
       this.changed = false;
     }
-    if ((this.drag || !this.show) && this.idle < 5) { h.hand(null); return; }
-    const u = this.idle % 2.25, t = smooth(.38, 1.46, u), q = this.suggested;
+    if ((this.drag || !this.show) && this.idle < 3) { h.hand(null); return; }
+    const u = this.demo*(this.misses>=2?.5:1) % 2.25, t = smooth(.38, 1.46, u), q = this.suggested;
     const x0 = this.drag?.x ?? this.sx, y0 = this.drag?.y ?? this.sy;
     const dx = -q.pull * this.unit, dy = q.lift * this.unit;
     for (let i = 0; i <= 5; i++) {
@@ -221,7 +231,7 @@ export class Demolition {
     this.yard.update(dt);
     if (this.end && !this.flight && this.lastProgress === r.gone.length) {
       this.end += dt;
-      h.tag(null); h.hand(null); h.aid(false); this.yard.finish(this.end, dt);
+      h.hand(null); h.aid(false); this.yard.finish(this.end, dt);
       if (this.end >= (this.tower ? 7.3 : 3.6)) g.breakDone();
       return;
     }
@@ -236,8 +246,11 @@ export class Demolition {
       if (prev < reach && t >= reach) this.hit();
       if (t > 1.87) { this.flight = 0; this.changed = true; h.aid(false); this.revision = -1; }
     } else if (!this.end) {
-      this.idle += dt;
+      this.demo=this.idle ? this.demo+dt : 0;
+      this.idle = g.teach.blocked ? Math.min(6,this.idle+dt) : this.idle+dt;
+      h.flag('lead',this.idle>=6);
       this.hint();
+      if(!g.save.precise && !this.drag && !g.teach.blocked && this.idle>=g.teach.delay('wreckingBall','tapBall')) { this.cancel(); this.assistShot(true); }
     }
     if (this.lastProgress !== r.gone.length) {
       this.lastProgress = r.gone.length;

@@ -117,8 +117,8 @@ const noop = () => {}
 const flow = {
   sim: { life: { s: 'summer' }, nest: { copy: noop } },
   save: { mission: 14, at: { i: 14, s: 4, n: 11 }, today: {}, stars: [] },
-  MISSIONS: Array.from({ length: 16 }, () => ({})), CH_ICON: [], TITLE_SKY: {},
-  place: 0, lab: true, DAILY: 101, flown: () => true, today: () => ({ key: 'today' }),
+  MISSIONS: Array.from({ length: 16 }, () => ({})), CH_ICON: [], TASK_ICON: {talon:'prey'}, TITLE_SKY: {},
+  place: 0, lab: true, DAILY: 101, flown: () => true, today: () => ({ key: 'today', a:'talon' }),
   hud: { title: v => flow.menu = v, result: v => flow.result = v, clearFlight: noop, show: noop, clearCaption: noop },
   stage: { closeSea: noop, setHome: noop, feathers: noop, resetShow: noop, mood: noop },
   map: { land: noop }, ctl: { release: noop }, audio: { play: noop, win: noop },
@@ -126,7 +126,9 @@ const flow = {
   start: (i, resume) => { flow.sim.mi = i; flow.sim.mission = flow.MISSIONS[i]; flow.resume = resume },
   goHome: () => flow.title()
 }
-runInNewContext(stripTypeScriptTypes(source.slice(source.indexOf('function title()'), source.indexOf('/** 今天這一局')) +
+const guide = read('src/ui/guidance.ts')
+const buttons = guide.slice(guide.indexOf('export function playButton'),guide.indexOf('const point =')).replaceAll('export ', '')
+runInNewContext(stripTypeScriptTypes(buttons + source.slice(source.indexOf('function title()'), source.indexOf('/** 今天這一局')) +
   daily + '\n' + source.slice(source.indexOf('function onComplete()'), source.indexOf('function outro('))), flow)
 flow.title()
 assert.equal(flow.menu.page, 3)
@@ -147,10 +149,29 @@ assert.equal(flow.sim.mi, flow.DAILY)
 flow.result.btns[0].go()
 assert.equal(flow.sim.mi, flow.DAILY)
 assert.ok(js.includes('seaGate(') && js.includes('sunset()'))
-for (const file of ['phone_add.json', 'newlevel3_steps.json']) {
+for (const file of ['phone_add.json', 'phone_add_prev.json', 'controls_steps.json', 'newlevel_steps.json', 'newlevel2_steps.json', 'newlevel3_steps.json', 'newlevel4_steps.json']) {
   for (const [op, expr] of JSON.parse(read('tools/' + file)).do) if (op === 'js') new Function('return ' + expr)
 }
 console.log('通過 首頁續玩、兩關結算、回首頁、每日、正式海蝕門入口與場景腳本語法')
+
+// 第五季從第四季全破接續，與海蝕門共用同一套首頁、結算回呼。
+flow.MISSIONS.push({catchRun:1}, {catchRun:2})
+flow.save.at = { i: 16, s: 0, n: 3 }
+flow.title()
+assert.equal(flow.menu.page, 4)
+assert.ok(flow.menu.missions[16].cur && !flow.menu.missions[17].open)
+flow.menu.missions[16].go()
+assert.ok(flow.sim.mi === 16 && flow.resume)
+flow.save.mission++
+flow.onComplete()
+flow.result.btns[0].go()
+assert.ok(flow.sim.mi === 17 && flow.resume)
+flow.save.mission++
+flow.onComplete()
+flow.result.btns[1].go()
+assert.equal(flow.sim.phase, 'title')
+assert.ok(flow.menu.missions[17].open && js.includes('airPass(') && js.includes('waterfall()'))
+console.log('通過 第五季首頁、結算、下一章、回首頁與正式飛瀑入口')
 
 // 海蝕門載入失敗時仍處於 paused。返回鍵不可把錯誤面板當作暫停選單關掉。
 const offline = {

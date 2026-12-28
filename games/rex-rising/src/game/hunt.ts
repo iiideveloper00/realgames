@@ -18,7 +18,7 @@ function raptorCount(g: Game) {
 }
 /** 每日狩獵：日期當種子，決定地區、天候、主目標、轉折與兩個挑戰。完全離線，同一天每個人都一樣 */
 export type Goal = 'ambush' | 'stalk' | 'duel' | 'trike' | 'anky' | 'fish' | 'guard' | 'ferry' | 'pincer'
-export type Area = 'caldera' | 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
+export type Area = 'bay' | 'caldera' | 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
 export type Twist = 'thieves' | 'storm' | 'stampede' | 'king'
 export type Chal = 'nohurt' | 'fast' | 'amber' | 'fewroar' | 'unseen' | 'push' | 'dodge' | 'mosa' | 'eggs'
 export type Spec = { day: string; area: Area; sky: string; goal: Goal; goal2?: Goal; twist: Twist; chal: [Chal, Chal]; seed: number; free?: boolean }
@@ -29,6 +29,7 @@ export const AREAS: Record<Area, { name: string; c: [number, number]; c2: [numbe
   coast: { name: '海岸', c: [190, 40], c2: [186, -30], e: [195, 118], goals: ['fish', 'fish', 'ambush', 'duel'], sky: ['day', 'dusk', 'dawn', 'night', 'storm'], hide: [170, 26], amb: 'amb_sea', view: [0.7, 30, 8] },
   ridge: { name: '山脊隘口', c: [8, -162], c2: [78, -128], e: [70, -122], goals: ['anky', 'ambush', 'duel'], sky: ['day', 'dusk', 'mist', 'rain', 'night'], hide: [-6, -186], amb: 'amb_forest', view: [2.6, 26, 7] },
   ash: { name: '火山灰原', c: [-160, -42], c2: [-168, 14], e: [-104, 8], e2: [-108, 64], goals: ['duel', 'trike', 'anky'], sky: ['dusk', 'erupt', 'storm', 'night'], hide: [-120, -44], amb: 'amb_ash', view: [0.87, 30, 4] },
+  bay: { name: '鱷灣', c: [-34, 150], c2: [-12, 134], e: [-34, 98], goals: ['ferry', 'duel'], sky: ['rain', 'day', 'dusk'], hide: [-50, 148], amb: 'amb_sea', view: [3.5, 24, 9] },
   river: { name: '大河', c: [RX + 4, 150], c2: [74, 138], e: [30, 98], goals: ['ferry', 'ferry', 'duel'], sky: ['dawn', 'mist', 'day', 'dusk', 'storm'], hide: [20, 150], amb: 'amb_sea', view: [3.5, 24, 9] },
   south: { name: '南原', c: [PLAIN[0], PLAIN[1]], c2: [48, 260], e: [66, 262], goals: ['pincer', 'pincer', 'trike', 'stalk', 'duel'], sky: ['day', 'dusk', 'gale', 'dawn', 'mist'], hide: [6, 282], amb: 'amb_forest', view: [1.2, 34, 9] },
   nest: { name: '巢邊', c: [LM.nest[0], LM.nest[1]], c2: [-106, 50], e: [-88, 48], goals: ['guard'], sky: ['night', 'night', 'storm', 'mist'], hide: [LM.nest[0], LM.nest[1]], amb: 'amb_forest', view: [0.4, 13, 3] },
@@ -53,13 +54,37 @@ const OWN: Record<Goal, Chal> = { ambush: 'fewroar', stalk: 'unseen', duel: 'pus
 const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 /** 大河和南原：走過「渡河」以後才會抽到 */
-export const SOUTH: Area[] = ['river', 'south']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'caldera' && !SOUTH.includes(a))
-function make(seed: number, day: string, area?: Area, avoid?: Spec, used?: Record<string, number>, ext = false): Spec { const ridge: Area[] = ext && day >= '2026-12-29' ? ['caldera'] : [], all = ext ? [...OLD, ...SOUTH, ...SOUTH, ...ridge] : OLD; const r = rng(seed); for (let i = 0; i < 4; i++) r(); let a = area ?? seedPick(r, ['meadow', 'coast', 'ridge', 'ash', 'valley', 'nest', 'coast', 'valley', 'ash', ...(ext ? ['river', 'south', 'river', 'south'] : []), ...ridge] as Area[]), g = seedPick(r, AREAS[a].goals); if (avoid && !area) for (let i = 0; i < 12 && (a === avoid.area || g === avoid.goal); i++) { a = seedPick(r, all); g = seedPick(r, AREAS[a].goals) } if (a === 'river' && !area) g = 'ferry'; /* 每日的大河：先過河，再決鬥 */ const sky = seedPick(r, AREAS[a].sky.filter((k) => k !== avoid?.sky || a === 'nest')), g2 = a === 'nest' ? 'duel' as Goal : seedPick(r, AREAS[a].goals.filter((x) => x !== g && !(a === 'river' && x === 'ferry'))) ?? 'duel', tws = (['thieves', 'storm', 'stampede', 'king'] as Twist[]), fit = (t: Twist) => !(t === 'storm' && sky === 'storm') && !(t === 'king' && (g === 'duel' || g2 === 'duel')) && !(t === 'thieves' && g === 'guard'), tw0 = seedPick(r, tws.filter(fit)), tw = used ? tws.filter(fit).sort((p, q) => (used[p] ?? 0) - (used[q] ?? 0))[0] : tw0, c2 = seedPick(r, (['nohurt', 'fast', 'amber'] as Chal[]).filter((c) => !(c === 'amber' && a === 'nest'))); return { day, area: a, sky, goal: g, goal2: g2, twist: tw, chal: [OWN[g], c2], seed } }
-/** 今天的狩獵；一定跟昨天不同地區、不同目標 */
-const CH_: Spec[] = [], USED: Record<string, number> = {}, D0 = new Date(2026, 11, 20)
-/** 從固定的一天往後一天天推：保證和前一天不同地區、目標、天色，回家的事件挑最久沒出現的 */
-export function daily(d = new Date()): Spec { const n = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 11, 20)) / 864e5); if (n < 0 || n > 9000) return make(hash(dayKey(d)), dayKey(d)); while (CH_.length <= n) { const i = CH_.length, k = dayKey(new Date(D0.getFullYear(), D0.getMonth(), D0.getDate() + i)), s = make(hash(k), k, undefined, CH_[i - 1], USED, i >= 7 /* 12/27 起加入南方；之前的日子不變 */); USED[s.twist] = i + 1; CH_.push(s) } const o = CH_[n], v = SOUTH.includes(o.area) && !southOpen() ? make(hash(o.day) >>> 1, o.day, undefined, CH_[n - 1]) : o; return { ...v, chal: [...v.chal] } }
-/** 舊版（還沒有南方）那天出的題 */ const oldDaily = (d: string) => { const u: Record<string, number> = {}; let v: Spec | undefined; for (let i = 0; i < 9000; i++) { const k = dayKey(new Date(D0.getFullYear(), D0.getMonth(), D0.getDate() + i)), s = make(hash(k), k, undefined, v, u); if (k === d) return s; u[s.twist] = i + 1; v = s } return daily() }
+export const SOUTH: Area[] = ['river', 'south', 'bay']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'caldera' && !SOUTH.includes(a))
+function make(seed: number, day: string, area?: Area, avoid?: Spec, used?: Record<string, number>, ext = false, primary?: Goal): Spec {
+  const ridge: Area[] = ext && day >= '2026-12-29' ? ['caldera'] : []
+  const all: Area[] = ext ? [...OLD, 'river', 'south', 'river', 'south', ...ridge] : OLD
+  const r = rng(seed); for (let i = 0; i < 4; i++) r(); let a = area ?? seedPick(r, ['meadow', 'coast', 'ridge', 'ash', 'valley', 'nest', 'coast', 'valley', 'ash', ...(ext ? ['river', 'south', 'river', 'south'] : []), ...ridge] as Area[]), g = seedPick(r, AREAS[a].goals); if (avoid && !area) for (let i = 0; i < 12 && (a === avoid.area || g === avoid.goal); i++) { a = seedPick(r, all); g = seedPick(r, AREAS[a].goals) } if (primary) g = primary; else if ((a === 'river' || a === 'bay') && !area) g = 'ferry'; /* 每日的大河：先過河，再決鬥 */ const sky = seedPick(r, AREAS[a].sky.filter((k) => k !== avoid?.sky || !primary && a === 'nest')), g2 = a === 'nest' ? 'duel' as Goal : seedPick(r, AREAS[a].goals.filter((x) => x !== g && !((a === 'river' || a === 'bay') && x === 'ferry'))) ?? 'duel', tws = (['thieves', 'storm', 'stampede', 'king'] as Twist[]), fit = (t: Twist) => !(t === 'storm' && sky === 'storm') && !(t === 'king' && (g === 'duel' || g2 === 'duel')) && !(t === 'thieves' && g === 'guard'), tw0 = seedPick(r, tws.filter(fit)), tw = used ? tws.filter(fit).sort((p, q) => (used[p] ?? 0) - (used[q] ?? 0))[0] : tw0, c2 = seedPick(r, (['nohurt', 'fast', 'amber'] as Chal[]).filter((c) => !(c === 'amber' && a === 'nest'))); return { day, area: a, sky, goal: g, goal2: g2, twist: tw, chal: [OWN[g], c2], seed } }
+// 每天輪換主獵物。副目標、挑戰、氣候照日期抽，回程事件優先選最久沒出現的。
+const north: [Area, Goal][] = [['coast','fish'], ['ash','trike'], ['meadow','ambush'], ['nest','guard'],
+  ['valley','stalk'], ['caldera','duel'], ['ridge','anky']]
+const south: [Area, Goal][] = [['bay','ferry'], ['south','pincer'], ...north]
+const calendars = [north, south].map(route => ({ route, days: [] as Spec[], used: {} as Record<string, number> }))
+export function daily(d = new Date()): Spec {
+  const n = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 11, 20)) / 864e5)
+  if (n < 0 || n > 9000) return make(hash(dayKey(d)), dayKey(d))
+  const open = southOpen(), { route, days, used } = calendars[+open]
+  while (days.length <= n) {
+    const i = days.length, k = dayKey(new Date(2026, 11, 20 + i)), prev = days[i - 1]
+    let s: Spec
+    if (i < 10) {
+      // 12/30 以前的抽題順序不變。
+      s = make(hash(k), k, undefined, prev, used, i >= 7)
+    } else {
+      const slot = i - 10, [area, goal] = route[slot % route.length]
+      const a = area === 'bay' && Math.floor(slot / route.length) % 2 ? 'river' : area
+      s = make(hash('bay/' + k), k, a, prev, used, false, goal)
+    }
+    used[s.twist] = i + 1; days.push(s)
+  }
+  const o = days[n], v = SOUTH.includes(o.area) && !open ? make(hash(o.day) >>> 1, o.day, undefined, days[n - 1]) : o
+  return { ...v, chal: [...v.chal] }
+}
+/** 舊版（還沒有南方）那天出的題 */ const oldDaily = (d: string) => { const u: Record<string, number> = {}; let v: Spec | undefined; for (let i = 0; i < 9000; i++) { const k = dayKey(new Date(2026, 11, 20 + i)), s = make(hash(k), k, undefined, v, u); if (k === d) return s; u[s.twist] = i + 1; v = s } return daily() }
 /** 今天的題目。沒打完的那趟就是今天的，直接沿用 */
 export function today(): Spec { const h = save.h, d = dayKey(), ok = (s: any): s is Spec => !!s && s.day === d && !s.free && !!AREAS[s.area as Area] && !!GOALS[s.goal as Goal] && Array.isArray(s.chal); if (!ok(h.today)) { h.today = ok(h.topics?.[d]) ? h.topics![d] : ok(h.cur?.s) ? h.cur!.s : !h.today && d in h.log ? oldDaily(d) /* 今天用舊版打完才更新的：爪痕要掛在同一題上 */ : daily(); putSave() } const s = h.today as Spec; return { ...s, chal: [...s.chal] } }
 export const free = (a: Area): Spec => ({ ...make((Math.random() * 1e9) | 0, dayKey(), a), goal2: undefined, free: true })
@@ -126,7 +151,7 @@ export class Hunts {
     if (!id) this.replacing = previous ?? undefined
     if (id !== this.runId) this.checkpointed = !!id
     this.runId = id ?? Date.now() + '-' + Math.random()
-    const g = this.g, tk = ++this.tk; this.m.halt(); this.clearObjs(); this.on = true; this.spec = spec; this.lv = Math.min(4, Math.floor(save.h.n / 4)); this.m.redo = () => void this.start(this.spec, Math.min(this.seg, 3), this.runId)
+    const g = this.g, tk = ++this.tk; this.m.halt(); this.clearObjs(); this.on = true; g.chapter = -1; this.spec = spec; this.lv = Math.min(4, Math.floor(save.h.n / 4)); this.m.redo = () => void this.start(this.spec, Math.min(this.seg, 3), this.runId)
     if (!seg) { this.t = 0; this.flag = { amber: !!id && (this.flag.amber || save.h.cur?.runId === id && !!save.h.cur.f?.amber), unseen: true, mosa: false, eggs: true, food: 1 }; const s = g.stats; this.s0 = { hits: s.hits, roars: s.roars, perfect: s.perfect, pushes: s.pushes } }
     const run = [() => this.track(), () => this.main(spec.goal, AREAS[spec.area].c, AREAS[spec.area].e), () => this.main(spec.goal2!, AREAS[spec.area].c2, AREAS[spec.area].e2 ?? AREAS[spec.area].c), () => this.home()]; if ((spec.goal === 'guard' || spec.goal === 'fish' || spec.goal === 'ferry') && !seg) seg = 1; /* 守巢和捕魚直接開始，不必先走一段 */ if (seg === 2 && !spec.goal2) seg = 3
     try {
@@ -157,7 +182,11 @@ export class Hunts {
   private clearObjs() { for (const o of this.objs) o.removeFromParent(); this.objs = [] }
   private put(o: THREE.Object3D, x: number, z: number, y = 0) { o.position.set(x, ground(x, z) + y, z); this.g.scene.add(o); this.objs.push(o); return o }
   private setup(x: number, z: number, yaw: number, music: string) {
-    const g = this.g, s = this.spec, sk = this.sky, p = this.m.setup(false, 'adult', x, z, yaw, 1, sk); g.weather.set(sk === 'rain' || sk === 'storm' ? sk : sk === 'gale' ? 'storm' : 'clear', true); g.audio.loop('music', music, music === 'm_boss' ? 0.55 : 0.5, 1.5); g.audio.loop('amb', sk === 'night' ? 'amb_night' : AREAS[s.area].amb, 0.6); G.uWind.value.z = sk === 'storm' ? 0.95 : sk === 'erupt' ? 0.8 : sk === 'mist' ? 0.2 : 0.42; this.kids = []; this.ally = null; this.spawnKids(p); p.swims = SOUTH.includes(s.area); for (const k of this.kids) k.swims = p.swims; g.tick = null; g.hud.wind(null); p.data.skillGlow = false; g.vista = s.area === 'ash' ? 1 : s.area === 'coast' ? 0.8 : 0.4; if (s.area === 'caldera') g.fx.mood('ash'); if (s.area === 'ash') { if (sk !== 'storm') g.fx.mood('ash'); this.quake() } return p
+    const g = this.g, s = this.spec, sk = this.sky, p = this.m.setup(false, 'adult', x, z, yaw, 1, sk)
+    const icon = (goal: Goal) => goal === 'ferry' ? 'lift' : goal === 'fish' ? 'fish' :
+      goal === 'guard' || goal === 'ambush' ? 'roar' : goal === 'duel' ? 'push' : 'bite'
+    g.hud.huntSteps(icon(s.goal),s.goal2 && icon(s.goal2),this.seg)
+    g.weather.set(sk === 'rain' || sk === 'storm' ? sk : sk === 'gale' ? 'storm' : 'clear', true); g.audio.loop('music', music, music === 'm_boss' ? 0.55 : 0.5, 1.5); g.audio.loop('amb', sk === 'night' ? 'amb_night' : AREAS[s.area].amb, 0.6); G.uWind.value.z = sk === 'storm' ? 0.95 : sk === 'erupt' ? 0.8 : sk === 'mist' ? 0.2 : 0.42; this.kids = []; this.ally = null; this.spawnKids(p); p.swims = SOUTH.includes(s.area); for (const k of this.kids) k.swims = p.swims; g.tick = null; g.hud.wind(null); p.data.skillGlow = false; g.vista = s.area === 'ash' ? 1 : s.area === 'coast' ? 0.8 : 0.4; if (s.area === 'caldera') g.fx.mood('ash'); if (s.area === 'ash') { if (sk !== 'storm') g.fx.mood('ash'); this.quake() } return p
   }
   private tune(m: string) { this.g.audio.loop('music', m, m === 'm_boss' ? 0.55 : 0.5, 1.2) }
   /** 這一窩孩子跟著出門 */
@@ -280,9 +309,9 @@ export class Hunts {
   }
   /** 叼孩子過河：成家的孩子在對岸等，把牠那一窩一隻一隻叼過去 */
   private async ferry() {
-    const g = this.g, s = this.spec, p = g.player, R = rng(s.seed + 6), Z = bigZ(RX), N = 2; p.swims = true; meet('croc'); const mx = RX + 5, mz = bigZ(mx) + 43, mum = g.spawn('rex', 0.86, mx, mz, Math.PI, { tint: [1.16, 1.02, 0.86] }); mum.solid = false; mum.name = elder(); mum.brain = (a) => { a.stop(); a.face(p) }; this.kids.forEach((k, i) => { k.place(RX - 9 - i * 4, Z - 34 - i * 2, 0.4); k.brain = wait() })
-    const K = Array.from({ length: N }, (_, i) => { const k = g.spawn('baby', 0.21 - i * 0.012, RX - 3 + i * 6.5, Z - 32.5 - i, 2.9, { tint: i ? [1.1, 0.96, 0.82] : [1, 1, 1] }); k.solid = false; k.swims = true; k.brain = wait(i ? 'chirp2' : 'chirp1'); return k }), left = [...K]; const C = 2 + (this.lv > 1 ? 1 : 0); for (let i = 0; i < C; i++) { const x = RX + (i % 2 ? -1 : 1) * (12 + R() * 16), d = i % 2 ? 14.5 : -13.5, c = g.spawn('croc', 0.6 + R() * 0.14, x, bigZ(x) + d, R() * 6); c.brain = croc({ hx: x, hz: bigZ(x) + d, wait: 0.6 + R(), dmg: 0.12 + this.lv * 0.01 }) }
-    let n = 0; g.hud.pips(0, N); g.tick = (dt) => { this.t += dt }; g.later(1, () => g.hud.toast(mum.name, 2, 'good')); this.m.goal(GOALS.ferry.name, null); this.amber(RX - 27, Z - 40)
+    const g = this.g, s = this.spec, p = g.player, R = rng(s.seed + 6), center = s.area === 'bay' ? -38 : RX, Z = bigZ(center), N = 2; if (this.sky === 'dawn') G.uFogP.value.x = .0082; p.swims = true; meet('croc'); const mx = center + 5, mz = bigZ(mx) + 43, mum = g.spawn('rex', 0.86, mx, mz, Math.PI, { tint: [1.16, 1.02, 0.86] }); mum.solid = false; mum.name = elder(); mum.brain = (a) => { a.stop(); a.face(p) }; this.kids.forEach((k, i) => { k.place(center - 9 - i * 4, Z - 34 - i * 2, 0.4); k.brain = wait() })
+    const K = Array.from({ length: N }, (_, i) => { const k = g.spawn('baby', 0.21 - i * 0.012, center - 3 + i * 6.5, Z - 32.5 - i, 2.9, { tint: i ? [1.1, 0.96, 0.82] : [1, 1, 1] }); k.solid = false; k.swims = true; k.brain = wait(i ? 'chirp2' : 'chirp1'); return k }), left = [...K]; const C = 2 + (this.lv > 1 ? 1 : 0); for (let i = 0; i < C; i++) { const x = center + (i % 2 ? -1 : 1) * (12 + R() * 16), d = i % 2 ? 14.5 : -13.5, c = g.spawn('croc', 0.6 + R() * 0.14, x, bigZ(x) + d, R() * 6); c.brain = croc({ hx: x, hz: bigZ(x) + d, wait: 0.6 + R(), dmg: 0.12 + this.lv * 0.01 }) }
+    let n = 0; g.hud.pips(0, N); g.tick = (dt) => { this.t += dt }; g.later(1, () => g.hud.toast(mum.name, 2, 'good')); this.m.goal(GOALS.ferry.name, null); this.amber(center - 27, Z - 40)
     while (n < N) { const k = left.sort((a, b) => a.dist(p) - b.dist(p))[0]; g.liftable = [...left]; g.objective = { x: k.x, z: k.z, near: 4, h: 1.7, a: k, icon: 'lift' }; await g.until(() => !!g.held); left.splice(left.indexOf(g.held!), 1); g.objective = { x: mx - 4, z: mz - 5, near: 6, h: 2.6 }; await g.until(() => p.z > bigZ(p.x) + 33 && !p.afloat); const q = g.putDown()!; n++; g.hud.pips(n, N); g.audio.play('win', { vol: 0.6 }); q.target.shake = 1; g.later(0.9, () => { q.target.shake = 0; q.brain = B.walkTo(mx - 1.5 + n * 1.4, mz - 5, q.run * 0.7, () => { q.brain = wait('chirp2') }) }) }
     for (const q of g.actors) if (q.kind === 'croc') { q.threat(null); q.state = 'gone'; q.t = 0 } g.objective = null; mum.roar(1.8, 'roar_rival', 0.6); g.hud.pop('fam', 'good'); await g.wait(1.6)
   }
@@ -316,8 +345,8 @@ export class Hunts {
       /* 魚群跟著人走：落在後面太遠的，從前方外側再游進來 */ for (const f of F) { const o = f.home - p.z; if (f.got || Math.abs(o) < 22) continue; f.home = p.z - Math.sign(o) * (9 + Math.random() * 9); f.z = f.home; f.x = Math.max(sx2(f.home) + 17, p.x + 13); f.a = -1.57; f.scare = 0 }
       for (const f of F) { if (f.got) continue; f.t += dt; const d = Math.hypot(f.x - p.x, f.z - p.z); if (p.sp > p.walk * 1.25 && d < 10 && f.scare <= -2.5 && f !== lure) f.scare = 0.7; f.scare -= dt; let want: number; if (f.scare > 0 && f !== lure) { want = Math.atan2(f.x - p.x, f.z - p.z); f.sp = lerp(f.sp, 9, dt * 6) } else { let tx = Math.max(sx2(f.home) + 9, p.x + 5) + Math.sin(f.t * 0.23 + f.home) * 4.5, tz = f.home + Math.sin(f.t * 0.31) * 9, v = 1.5 + Math.sin(f.t) * 0.6 + (d > 13 ? 4 : 0); if (f === lure && ground(p.x, p.z) < 0.2) { tx = p.x + Math.sin(p.yaw) * p.front * 0.8; tz = p.z + Math.cos(p.yaw) * p.front * 0.8; const L = Math.hypot(tx - f.x, tz - f.z); v = (L < 1.2 ? 0.5 : Math.min(6.5, 2 + since * 0.8)) + p.sp * 0.95; } want = Math.atan2(tx - f.x, tz - f.z); f.sp = lerp(f.sp, v, dt * (f === lure ? 7 : 2)) } const h = ground(f.x, f.z); if (h > -0.36) want = 1.57; const tr = dt * (f === lure ? 9 : 3); f.a += clamp(wrap(want - f.a), -tr, tr); f.x += Math.sin(f.a) * f.sp * dt; f.z += Math.cos(f.a) * f.sp * dt; f.m.position.set(f.x, Math.max(h + 0.32, -0.34 + Math.sin(f.t * 1.7) * 0.12), f.z); f.m.rotation.set(0, f.a + Math.sin(f.t * (6 + f.sp)) * 0.14, 0); if (Math.random() < dt * (1.0 + f.sp * 0.8)) g.fx.p(f.x, 0.04, f.z, { s: 0.7, gs: 2.2, life: 0.9, a: 0.42, c: [0.82, 0.90, 0.90] }) }
       const c = near()
-      if (c && Math.hypot(c.x - p.x - Math.sin(p.yaw) * p.front * 0.75, c.z - p.z - Math.cos(p.yaw) * p.front * 0.75) < 3.4 && wait <= 0 && !p.leap) {
-        if (!c.bite) c.bite = { x: c.x, z: c.z, r: 3.4, fn: () => { const f = c; wait = 0.7; if (f.got) return; if (f.scare > 0.45 && Math.random() < 0.6) { return } f.got = true; g.coach.learn('fish'); since = 0; n++; g.stats.bites++; g.slow(0.25, 0.4); g.audio.play('bigsplash', { x: f.x, z: f.z, vol: 0.55, rate: 1.4 }); g.fx.dust(f.x, f.z, 1.5, 9); g.addShake(0.2); g.hud.pips(n, need); toss(f); F.splice(F.indexOf(f), 1); g.later(5, () => { if (n < need) mk(Math.floor(Math.random() * 7)) }) } }
+      if (c && Math.hypot(c.x - p.x, c.z - p.z) < p.front + 3.4 && wait <= 0 && !p.leap) {
+        if (!c.bite) c.bite = { x: c.x, z: c.z, r: 3.4, fn: () => { const f = c; wait = 0.7; if (f.got) return; f.got = true; g.coach.learn('fish'); since = 0; n++; g.stats.bites++; g.slow(0.25, 0.4); g.audio.play('bigsplash', { x: f.x, z: f.z, vol: 0.55, rate: 1.4 }); g.fx.dust(f.x, f.z, 1.5, 9); g.addShake(0.2); g.hud.pips(n, need); toss(f); F.splice(F.indexOf(f), 1); g.later(5, () => { if (n < need) mk(Math.floor(Math.random() * 7)) }) } }
         c.bite.x = c.x; c.bite.z = c.z; g.eatable = c.bite
       } else g.eatable = null
       if (g.objective && c) { g.objective.x = c.x; g.objective.z = c.z }
@@ -347,7 +376,7 @@ export class Hunts {
   }
   // ---- 第三段：把食物帶回巢，路上出事
   private async home() {
-    const g = this.g, s = this.spec, [nx, nz] = LM.nest; await this.m.cut(); const q = [2.3, 1.7, 2.9, 1.95][s.seed % 4], L = 78, st = D2(nx, nz, q, L); this.setup(st[0], st[1], q + Math.PI, this.sky === 'night' ? 'm_night' : 'm_hunt'); const p = g.player; g.hold(relic(s.goal === 'fish' ? 'fish' : 'meat', 1.5)); this.flag.food = 1; const food = (d: number) => { this.flag.food = Math.max(0.15, this.flag.food - d); g.hud.boss('eat', this.flag.food) }; food(0); g.noLatch = true; this.m.goal('回巢', { x: nx, z: nz, near: 9, h: 3 });
+    const g = this.g, s = this.spec, [nx, nz] = LM.nest; await this.m.cut(); const q = [2.3, 1.7, 2.9, 1.95][s.seed % 4], L = 78, st = D2(nx, nz, q, L); this.setup(st[0], st[1], q + Math.PI, this.sky === 'night' ? 'm_night' : 'm_hunt'); const p = g.player; g.hold(relic(s.goal === 'fish' ? 'fish' : 'meat', 1.5)); this.flag.food = 1; const food = (d: number) => { this.flag.food = Math.max(0.15, this.flag.food - d); g.hud.boss('eat', this.flag.food) }; food(0); g.noLatch = true; this.m.goal('回巢', { x: nx, z: nz, near: 9, h: 3, icon:'nest' });
     let nt = 2.5, n = 0; const N = { thieves: 5, storm: 6, stampede: 3, king: 1 }[s.twist]
     g.tick = (dt) => { this.t += dt; if (n >= N || (nt -= dt) > 0) return; if (s.twist === 'thieves' && raptorCount(g) > 3) return; n++
       if (s.twist === 'thieves') { nt = 1.6; for (let i = 0; i < 2; i++) this.nibbler(food) }

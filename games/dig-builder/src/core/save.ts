@@ -1,13 +1,24 @@
 import type { Soil } from '../world/soil';
 import type { Built } from '../world/shops';
 import type { Job } from '../game/jobs';
+export interface BoreRun {
+  day: number; section: number; cut: number; spin: number; sealed: boolean; pieces: number;
+  x: number; y: number; faults: number; perfect: number; aids: number; seconds: number;
+}
+interface TunnelSave {
+  hill?: BoreRun; sea?: BoreRun; daily?: BoreRun;
+  short: number; crossing: number; last: number; stars: number; trains: number;
+}
+const newTunnel = (): TunnelSave => ({ short: 0, crossing: 0, last: 0, stars: 0, trains: 0 });
+
 export interface BreakRun { day: number; gone: number[]; swings: number; clean: number; faults: number; aids: number }
 interface DemolitionSave {
+  album?: number;
   wall?: BreakRun; stack?: BreakRun; daily?: BreakRun;
   mural: number; park: number; groves: number; last: number; stars: number;
 }
 const newYard = (): DemolitionSave => ({ mural: 0, park: 0, groves: 0, last: 0, stars: 0 });
-export interface Save { demolition: DemolitionSave; v: 1; done: number; stars: number[]; money: number; up: Record<'excavator' | 'truck' | 'dozer' | 'crane', number>; q: 'auto' | 'low' | 'mid' | 'high'; real: boolean; seen: string[]; cp: Check | null; tc: Check | null; /** 港口的續玩點，和舊主線分開放 */ pc: Check | null; /** 小鎮（第二階段加的，舊存檔讀進來會補預設值） */ town: Built[]; job: Job | null; day: { last: number; n: number; stars: Record<number, number> }; ex: number; finds: number[]; rec: Record<string, number>; draft: string; /** 自動降級學到的畫質，兩週後再重新試 */ tier?: { t: 'low' | 'mid' | 'high'; d: number }; hap: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; /** 自由工地送來的樹、路燈、長椅：關卡 → [x, z, 種類]；送了幾件 */ yard: Record<number, [number, number, number][]>; gigs: number; /** 逛小鎮送貨：總趟數、最長連續準時 */ trips: number; run: number; /** 港口：來過幾艘船、造過幾道海峽、玩家自己排的墩位 */ port: { sort?: string[]; sorted?: boolean; cargo: number; ships: number; bridges: number; last: number; stars: number; piers: number[] | null; seen: number; /** 今天的海峽排到一半的橋墩，記著是哪一天的題目 */ daily?: { d: number; p: number[] } | null }; vol: { mus: number; fx: number; voice: number }; /** 暫停頁靜音之前的音量 */ vol0?: { mus: number; fx: number; voice: number } }
+export interface Save { precise?: boolean; leftHand?: boolean; tunnel: TunnelSave; demolition: DemolitionSave; v: 1; done: number; stars: number[]; money: number; up: Record<'excavator' | 'truck' | 'dozer' | 'crane', number>; q: 'auto' | 'low' | 'mid' | 'high'; real: boolean; seen: string[]; cp: Check | null; tc: Check | null; /** 港口的續玩點，和舊主線分開放 */ pc: Check | null; /** 小鎮（第二階段加的，舊存檔讀進來會補預設值） */ town: Built[]; job: Job | null; day: { last: number; n: number; stars: Record<number, number> }; ex: number; finds: number[]; rec: Record<string, number>; draft: string; /** 自動降級學到的畫質，兩週後再重新試 */ tier?: { t: 'low' | 'mid' | 'high'; d: number }; hap: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; /** 自由工地送來的樹、路燈、長椅：關卡 → [x, z, 種類]；送了幾件 */ yard: Record<number, [number, number, number][]>; gigs: number; /** 逛小鎮送貨：總趟數、最長連續準時 */ trips: number; run: number; /** 港口：來過幾艘船、造過幾道海峽、玩家自己排的墩位 */ port: { sort?: string[]; sorted?: boolean; cargo: number; ships: number; bridges: number; last: number; stars: number; piers: number[] | null; seen: number; /** 今天的海峽排到一半的橋墩，記著是哪一天的題目 */ daily?: { d: number; p: number[] } | null }; vol: { mus: number; fx: number; voice: number }; /** 暫停頁靜音之前的音量 */ vol0?: { mus: number; fx: number; voice: number } }
 export interface Check { jobId?: string; m: number; stage: number; t: number; fuel: number; cost: number; acc: number; soil: string; extra: number[]; /** 灌到一半的混凝土 */ concrete?: number[]; /** 品質、進度的起點、倒了幾車、打好的是哪幾根樁（舊存檔沒有） */ q?: number; p0?: number; loads?: number; piles?: number[] }
 // 舊版分頁不參加互斥，保留兩代原檔，只在新版尚無進度時單向搬移。
 const KEY = 'dig-builder-3', TEST = 'dig-builder-test', PREFIX = KEY + ':pending:';
@@ -25,7 +36,7 @@ export function sandbox() {
   } catch { /* 無痕模式 */ }
 }
 if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('uncap') === '1') sandbox();
-export const fresh = (): Save => ({ demolition: newYard(), v: 1, done: 0, stars: Array(24).fill(0), money: 0, up: { excavator: 0, truck: 0, dozer: 0, crane: 0 }, q: 'auto', real: false, seen: [], cp: null, tc: null, pc: null, town: [], job: null, day: { last: 0, n: 0, stars: {} }, ex: 0, finds: [], rec: {}, draft: '', hap: true, eco: false, yard: {}, gigs: 0, trips: 0, run: 0, port: { cargo: 0, ships: 0, bridges: 0, last: 0, stars: 0, piers: null, seen: 0 }, vol: { mus: .7, fx: 1, voice: 1 } });
+export const fresh = (): Save => ({ tunnel: newTunnel(), demolition: newYard(), v: 1, done: 0, stars: Array(24).fill(0), money: 0, up: { excavator: 0, truck: 0, dozer: 0, crane: 0 }, q: 'auto', real: false, seen: [], cp: null, tc: null, pc: null, town: [], job: null, day: { last: 0, n: 0, stars: {} }, ex: 0, finds: [], rec: {}, draft: '', hap: true, eco: false, yard: {}, gigs: 0, trips: 0, run: 0, port: { cargo: 0, ships: 0, bridges: 0, last: 0, stars: 0, piers: null, seen: 0 }, vol: { mus: .7, fx: 1, voice: 1 } });
 let loaded: string | undefined;
 export function load(): Save {
   const s = readSave();
@@ -40,7 +51,7 @@ function readSave(): Save { try { const raw = baseline = read(), s = JSON.parse(
     original = raw;
     void exclusive(() => { if (K === KEY && localStorage.getItem(KEY) === null) localStorage.setItem(KEY, raw); });
   }
-  if (s.cp?.m > 20) { s.pc = s.cp; s.cp = null; } return { ...fresh(), ...s, demolition: { ...newYard(), ...s.demolition }, stars: fresh().stars.map((_, i) => s.stars?.[i] ?? 0), up: { ...fresh().up, ...s.up }, day: { ...fresh().day, ...s.day }, port: { ...fresh().port, ...s.port }, vol: { ...fresh().vol, ...(s.vol ?? (s.mute ? { mus: 0, fx: 0 } : s.music === false ? { mus: 0 } : {})) } }; } } catch { /* 第一次玩 */ } return fresh(); }
+  if (s.cp?.m > 20) { s.pc = s.cp; s.cp = null; } return { ...fresh(), ...s, tunnel: { ...newTunnel(), ...s.tunnel }, demolition: { ...newYard(), ...s.demolition }, stars: fresh().stars.map((_, i) => s.stars?.[i] ?? 0), up: { ...fresh().up, ...s.up }, day: { ...fresh().day, ...s.day }, port: { ...fresh().port, ...s.port }, vol: { ...fresh().vol, ...(s.vol ?? (s.mute ? { mus: 0, fx: 0 } : s.music === false ? { mus: 0 } : {})) } }; } } catch { /* 第一次玩 */ } return fresh(); }
 // 完整快照包含修訂序號，避免遲到的 storage 事件或單獨變更的流水號誤判。
 export function outdated() {
   try { return K === KEY && read() !== baseline; } catch { return false; }

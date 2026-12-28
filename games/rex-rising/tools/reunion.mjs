@@ -25,12 +25,10 @@ function player(run) {
       if(aim!==null)assert.ok(Math.cos(aim-Math.atan2(dx,-dy))>.96,'hand points away from arrow')
       seen.add('move')
     }
-    if(shown('skill'))seen.add('rally')
-    if(shown('act'))seen.add(get('act').dataset.k)
-    const call=shown('skill') || (run===10 || seen.has('rally')) && hot('skill')
-    if(shown('skill'))assert.ok(hot('skill'),'skill hand on unlit button')
     const action=get('act').dataset.k
-    const act=shown('act') || (run===10 || seen.has(action)) && hot('act') && ['lift','dodge'].includes(action)
+    if(shown('act'))seen.add(action==='duo'?'rally':action)
+    const call=action==='duo' && hot('act')
+    const act=hot('act') && ['lift','dodge','dash'].includes(action)
     const turn=second===5+run || second===85+run*2
     const angle=(aim??0)+(turn?1.9:0)
     const [x,y]=stick.style.transform.match(/-?\d+(?:\.\d+)?/g).map(Number)
@@ -39,9 +37,7 @@ function player(run) {
         if(run!==10)for(const op of ['move','rally','lift'])assert.ok(seen.has(op),'no hand for '+op)
         cardTap('fin');return
       }
-      if(second===1)button('skill') // too early
-      else if(call && !wrong){button('act');wrong=true} // wrong button once
-      else if(call || act)button(call?'skill':'act')
+      if((call||act)&&hot('act'))button('act')
       const move=mark && aim!==null && !call && !act
       if(move){
         if(!drag){assert.ok(hit(x,y)===canvas);hit(x,y).emit('pointerdown',{clientX:x,clientY:y})}
@@ -125,15 +121,14 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
       const canvas=get('c'),[x,y]=g.hud.base
       const down=()=>canvas.emit('pointerdown',{clientX:x,clientY:y})
       const push=(dx,dy)=>canvas.emit('pointermove',{clientX:x+dx,clientY:y+dy})
-      assert.ok(g.coach.hand.on&&g.coach.hand.x===x&&g.coach.hand.y===y)
-      const wrong=-g.crown.side*50
-      down();push(wrong,0)
-      for(let j=0;j<26;j++){g.input.act=true;await advance(30)}
-      assert.equal(g.crown.run.step,0);assert.ok(!save.tut.brace&&g.coach.hand.on)
-      assert.equal(g.crown.exit.hidden,false)
+      assert.ok(g.coach.hand.on&&hit(g.coach.hand.x,g.coach.hand.y)===get('act'))
+      down();push(0,50);await advance(80)
+      assert.equal(g.crown.run.step,0);assert.ok(!save.tut.brace)
       if(run===24){
-        g.crown.exit.onclick();await advance(65)
-        assert.equal(g.crown.run.skips,1);assert.ok(!save.tut.brace)
+        await advance(290)
+        assert.equal(g.crown.run.step,0,'no takeover during continuous touch')
+        canvas.emit('pointerup');await advance(340)
+        assert.equal(save.crown[16].skips,1);assert.ok(!save.tut.brace)
       }
       canvas.emit('pointerup')
       let resume=0
@@ -154,11 +149,12 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
               const a=get('stick').querySelector('u')
               if(c.active){
                 const angle=-parseFloat(a.style.transform.slice(7))
-                assert.ok(Math.abs(angle-(c.phase==='break'?0:-c.side*Math.PI/2))<.01)
-                push(-52*Math.sin(angle),-52*Math.cos(angle))
+                assert.ok(Math.abs(angle-(c.phase==='dodge'?-c.side*Math.PI/2:0))<.03)
+                if (run===24 || c.phase==='dodge') push(-52*Math.sin(angle),-52*Math.cos(angle))
+                else button('act')
               }else push(0,0)
             }
-            if(c.phase==='brace'&&c.held>.4&&resume===cp-16&&c.run.step===(cp===16?4:16)){
+            if(c.active&&resume===cp-16&&c.run.step===(cp===16?4:16)){
               g.paused=true;const hold=c.held;await advance(90);assert.equal(c.held,hold);g.paused=false
               canvas.emit('pointerup');m.halt();await task;loadSave()
               assert.equal(save.crown[cp].step,c.run.step);assert.equal(nextTrek(),cp)
@@ -180,14 +176,14 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
         }
         assert.deepEqual([...seen],cp===16?['prey']:['herd','leader','ridge'])
         assert.ok(save.tut.brace && (cp===16||save.tut.sidestep))
-        assert.equal(save.tut['crown:'+cp],run===23?3:1)
-        assert.equal(nextTrek(),cp===16?17:null)
+        assert.equal(save.tut['crown:'+cp],run===24&&cp===16?1:3)
+        assert.equal(nextTrek(),cp+1)
         console.log('crown',innerWidth,cp,Math.round(frames/30),'s',save.tut['crown:'+cp],'stars')
         cardTap(cp===16?'nextCrown':'fin');await advance(6)
       }
       check(null)
       assert.ok(home&&!g.crown&&!g.playing&&!get('hud').querySelector('#passClash'))
-      loadSave();assert.equal(nextTrek(),null);assert.equal(resume,2)
+      loadSave();assert.equal(nextTrek(),18);assert.equal(resume,2)
       assert.equal(save.h.relic.ribs,ribs+1);assert.equal(save.h.relic.horn,horn+1)
       save.crown={17:{step:24,clean:0,skips:1}}
       task=m.run(17);await advance(4);down()
@@ -195,26 +191,26 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
       if(run===24)localStorage.setItem=()=>{throw Error('quota')}
       for(let i=0;i<260&&!g.hud.carded;i++){
         const c=g.crown
-        push(c.phase==='break'?0:c.side*52,c.phase==='break'?-52:0)
+        push(0,-52)
         await advance(1)
       }
       if(run===24){
         localStorage.setItem=write
         assert.equal(save.crown[17].step,24)
         g.paused=true;g.coach.demo('push')
-        assert.ok(g.coach.hand.on&&g.coach.hand.dy<0)
+        assert.ok(g.coach.hand.on&&g.coach.hand.how==='mash')
         g.paused=false;cardTap('retrySave');await advance(180)
       }
       assert.ok(g.hud.carded);canvas.emit('pointerup');cardTap('fin');await advance(3)
       loadSave()
-      assert.equal(save.h.relic.horn,horn+1);assert.equal(save.tut['crown:17'],run===23?3:1)
+      assert.equal(save.h.relic.horn,horn+1);assert.equal(save.tut['crown:17'],3)
       if(run===23){
-        // Follow the first 1.7s drag demonstration, releasing at 82%.
+        // Follow the large dodge button.
         delete save.tut.sidestep
         task=m.run(17);await advance(28)
-        down();push(g.coach.hand.dx,0);await advance(14);canvas.emit('pointerup')
+        button('act');await advance(14)
         await advance(16)
-        assert.equal(g.crown.phase,'impact','first dodge must accept the demonstrated drag and release')
+        assert.equal(g.crown.phase,'impact','first dodge must accept a single tap')
         m.halt();await task
         // Leave during the success animation, before the next drag is available.
         task=m.run(16);await advance(3);down();push(g.crown.side*48,0);await advance(52)
@@ -250,6 +246,7 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
         }
         console.log('5 returns from each crown scene OK',homeCount)
       }
+      await (await import('./bay-test.mjs')).bayTest({g,m,advance,save,nextTrek,loadSave,run,daily})
       continue
     }
     if(run===-1){ // Real hatch mission with CPU-only actor doubles.
@@ -269,16 +266,20 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
         canvas.emit('pointerdown',{clientX:hand.x,clientY:hand.y})
         canvas.emit('pointerup');await advance(15)
       }
-      await tap();await tap()
-      assert.deepEqual(taps,[0,1,2]);assert.ok(!save.hatched&&!g.coach.known('hatch'))
+      await tap();assert.deepEqual(taps,[0,3]);assert.ok(!save.hatched&&g.coach.known('hatch'))
       m.halt();await first
       const again=m.run(0);await advance(40)
-      await tap();await tap();await tap();await advance(330)
-      assert.deepEqual(taps,[0,1,2,0,1,2,3])
+      await advance(60);await tap();await advance(330)
+      assert.deepEqual(taps,[0,3,0,3])
       assert.ok(save.hatched&&g.coach.known('hatch')&&!g.lock&&!g.cine&&g.objective)
       m.halt();await again;loadSave();assert.ok(save.hatched)
+      data.clear();loadSave();m.title()
+      const idle=m.run(0,true)
+      await advance(1800)
+      assert.ok(save.hatched && !g.coach.known('hatch') && !g.coach.done('move') && g.coach.op==='move' && !g.returning,'idle 60s stops after hatching')
+      m.halt();await idle
       props.crackEgg=crack
-      console.log('real hatch: reuse title, two taps, restart, three taps, cinematic + save OK')
+      console.log('real hatch: reuse title, one tap, restart, cinematic + save OK')
       continue
     }
     if(run>=13){
@@ -305,12 +306,12 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
         for(let i=0;i<limit;i++){if(test())return;await advance(1)}
         assert.fail('echo timeout '+[run,right,attempted,g.echo?.cue,g.coach.op])
       }
-      const hot=()=>get('act').classList.contains('hot')?'act':get('skill').classList.contains('hot')?'skill':null
+      const hot=()=>get('act').classList.contains('hot')?'act':null
       await waitFor(()=>g.coach.hand.on && hot(),300)
       assert.ok(g.time<10)
       g.input.camX=100;await advance(1);assert.ok(!save.tut.look)
       if(run===13){
-        button('act');button('skill');await advance(1)
+        g.input.skill=true;await advance(1)
         assert.equal(g.echo.cue,'echoBite');assert.equal(demos.pop(),'B')
         assert.ok(!save.tut.echoBite&&!save.tut.echoRoar&&!answers.length)
         assert.ok(get('pop').innerHTML===ICON.again)
@@ -324,10 +325,10 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
       while(right<9){
         await waitFor(hot)
         const group=right<2?0:right<5?1:2,row=rows[group],i=right-[0,2,5][group]
-        const expected=row[i],id=expected==='B'?'act':'skill',before=save.tut['echo:step']??0
+        const expected=row[i],id='act',before=save.tut['echo:step']??0
         assert.equal(demos.splice(0).join(''),needDemo?row.slice(i):'')
         needDemo=false
-        assert.equal(g.objective.icon,id==='act'?'bite':'roar')
+        assert.equal(g.objective.icon,expected==='B'?'bite':'roar');assert.equal(get('act').dataset.k,g.objective.icon)
         assert.equal(get('pips').innerHTML,[...row].map((k,j)=>'<i class="'+(j<i?'on':j===i?'now':'')+'">'+ICON[k==='B'?'bite':'roar']+'</i>').join(''))
         await advance(36) // 1.2s after seeing the highlighted button
         assert.equal(hot(),id);assert.equal(before,right)
@@ -339,8 +340,8 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
         // Each five attempts contain exactly three correct and two incorrect taps.
         const good=attempted%5===4 || (attempted+run+Math.floor(attempted/5))%4<2
         attempted++
-        button(good?id:id==='act'?'skill':'act')
-        await advance(3)
+        if(good)button(id);else g.input[expected==='B'?'skill':'act']=true
+        await advance(good?9:3) // include the 150 ms first-success freeze
         if(good){
           assert.equal(answers.splice(0).join(''),expected)
           assert.equal(g.objective,null);assert.equal(g.echo.cue,null)

@@ -62,6 +62,22 @@ export class Winch {
     for (let it = 0; it < 14; it++) for (let i = 0; i < N - 1; i++) { const a = this.P[i], b = this.P[i + 1], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz) || 1, k = (l - seg) / l * (i === 0 || i === N - 2 ? 1 : 0.5); if (i > 0) { a.x += dx * k; a.y += dy * k; a.z += dz * k } if (i < N - 2) { b.x -= dx * k; b.y -= dy * k; b.z -= dz * k } }
     const w = waves.height(p.x, p.z); for (let i = 1; i < N - 1; i++) if (this.P[i].y < w) this.P[i].y = w + 0.02
   }
+  /** 自動絞車依實際吊點與落點拉直繩索，末端跟著船或落海者。 */
+  guide(h: Vector3, to: Vector3, fraction: number, dt: number) {
+    const y = this.pos.y
+    Vector3.LerpToRef(h, to, fraction, this.pos)
+    this.pos.y -= (1-fraction)*(LMIN+1.05)
+    this.speed = (y-this.pos.y)/Math.max(.001,dt)
+    this.L = Math.max(LMIN, h.y-this.pos.y-1.05)
+    this.node.position.copyFrom(this.pos)
+    this.hook.set(this.pos.x,this.pos.y+1.05,this.pos.z)
+    this.vel.setAll(0)
+    for (let i=0; i<N; i++) {
+      const k=i/(N-1)
+      Vector3.LerpToRef(h,this.pos,k,this.P[i])
+      this.P[i].y+=1.05*k
+    }
+  }
   render(dt: number, t: number, cam: Vector3, heading: number) {
     if (!this.out) return; const p = this.pos, a = this.P, up = this.t.copyFrom(a[N - 3]).subtractInPlace(a[N - 1]); if (this.onDeck || this.inWater || up.y < 0.2) up.set(0, 1, 0); up.normalize(); this.facing = heading; const q = this.man.root.rotationQuaternion ?? (this.man.root.rotationQuaternion = new Quaternion()), sw = this.sw; Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, up, sw); const yaw = this.walk ? Math.atan2(this.walk.x - p.x, this.walk.z - p.z) : heading - 0.6 + Math.sin(t * 0.5) * 0.35
     if (this.kind === 'man') { Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, this.yq); sw.multiplyToRef(this.yq, this.yq); Quaternion.SlerpToRef(q, this.yq, clamp(dt * 5), q) }; this.hug += dt; this.man.pose = this.riders.length && this.hug < 2.3 ? 'signal' : this.onDeck ? 'stand' : this.inWater ? (this.riders.length ? 'hang' : 'swim') : 'hang'; const off = this.onDeck ? -0.88 : -0.98; this.man.root.position.set(p.x + up.x * off, p.y + up.y * off, p.z + up.z * off); this.man.update(dt, t)

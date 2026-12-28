@@ -4,15 +4,25 @@ import { clamp, damp } from './math'
 /** 只收一次快速橫撥。從按下的位置量，不累加來回摩擦的距離。 */
 export class Flick {
   private id = -1; private x = 0; private y = 0; private t = 0
+  private vertical = false
+  private armed = false
   value = 0
-  down(e: PointerEvent) {
+  down(e: PointerEvent, vertical = false, armed = true) {
     if (this.id !== -1 && e.timeStamp - this.t <= 480) return
+    this.vertical = vertical; this.armed = armed
     this.id = e.pointerId; this.x = e.clientX; this.y = e.clientY; this.t = e.timeStamp
   }
   move(e: PointerEvent) {
     if (this.id !== e.pointerId) return
     const x = e.clientX - this.x, y = e.clientY - this.y
     if (e.timeStamp - this.t > 480) this.id = -1
+    else if (this.vertical) {
+      if (y <= -34 || Math.abs(x) >= 66 || y >= 34) {
+        this.value = this.armed && y <= -34 && Math.abs(x) < -y * 1.65
+          ? 2 + (Math.abs(x) < -y * .32 ? 0 : Math.sign(x)) : -2
+        this.id = -1
+      }
+    }
     else if (Math.abs(x) >= 34 && Math.abs(x) > Math.abs(y) * 1.45) { this.value = Math.sign(x); this.id = -1 }
   }
   up(id: number) { if (this.id === id) this.id = -1 }
@@ -20,13 +30,13 @@ export class Flick {
   take() { const v = this.value; this.value = 0; return v }
 }
 
-/** 左半邊是浮動搖桿，右邊兩顆按鈕；電腦用方向鍵/WASD＋空白鍵收翅、Shift 煞車 */
+/** 浮動搖桿以實際落指位置為原點，方向與畫面一致。 */
 export class Controls {
   flick = new Flick()
   bindFlick(pad: HTMLElement) {
     pad.addEventListener('pointerdown', e => {
       if (!this.on) return
-      this.flick.down(e); try { pad.setPointerCapture(e.pointerId) } catch {}
+      this.flick.down(e, pad.classList.contains('talon'), pad.classList.contains('lit')); try { pad.setPointerCapture(e.pointerId) } catch {}
     })
     pad.addEventListener('pointermove', e => this.flick.move(e))
     pad.addEventListener('pointerup', e => { this.flick.move(e); this.flick.up(e.pointerId) })
@@ -56,12 +66,13 @@ export class Controls {
     addEventListener('keydown', e => { if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return } if (this.onKey(e.code)) { e.preventDefault(); return } this.keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault() })
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.live.clear(); this.release() })
   }
+  get touching() { return this.live.size > 0 }
   get enabled() { return this.on }
   /** 有手指握著搖桿 */ get holding() { return this.id >= 0 }
   /** 面板關掉、輪到你飛的那一刻：手指還在螢幕上，就接回原本的搖桿或按鈕，不必放開重按 */
   set enabled(v: boolean) {
     const was = this.on; this.on = v; if (!v || was) return
-    for (const [id, q] of this.live) { if (q.own === 'tuck' || q.own === 'brake') { this.held[q.own].add(id); (q.own === 'tuck' ? this.tuckB : this.brakeB).classList.add('on') } else if (this.id < 0 && (q.own === 'pad' || q.own === 'free' && q.x < VIEW.w * .5)) { this.grab(id, q.x, q.y); if (q.o) { [this.ox, this.oy, this.regrip] = q.o; this.place(); this.move(q.x, q.y) } } }
+    for (const [id, q] of this.live) { if (q.own === 'tuck' || q.own === 'brake') { this.held[q.own].add(id); (q.own === 'tuck' ? this.tuckB : this.brakeB).classList.add('on') } else if (this.id < 0 && (q.own === 'pad' || q.own === 'free' && (q.x < VIEW.w * .5) !== this.swap)) { this.grab(id, q.x, q.y); if (q.o) { [this.ox, this.oy, this.regrip] = q.o; this.place(); this.move(q.x, q.y) } } }
   }
   private let(id: number) { for (const k of ['tuck', 'brake'] as const) if (this.held[k].delete(id)) (k === 'tuck' ? this.tuckB : this.brakeB).classList.toggle('on', this.held[k].size > 0) }
   /** 手指按在哪，哪裡就是中心，不會一按就轉。離螢幕邊太近、推不滿一圈時，剩下的那一小段就當作推到底 */
@@ -71,8 +82,9 @@ export class Controls {
   regrip = false; repress = false; scale = 1; liftAt = ''
   liftX = 0; liftY = 0
   get guideRadius() { return (this.holding ? this.R + 25 : this.R) * this.scale }
-  get centerX() { return this.holding ? this.cx : Math.max(VIEW.w * .22, VIEW.left + 112) }
+  get centerX() { return this.holding ? this.cx : (this.swap ? .79 : .21) * VIEW.w }
   get centerY() { return this.holding ? this.cy : Math.min(VIEW.h * .7, VIEW.h - VIEW.bottom - 112) }
+  swap = false
   private place(grab = false) {
     const b = this.bounds!, left = b.left, top = b.top + 66, right = b.right, bottom = b.bottom
     // 手掌、箭頭離圓心最多 110px。上方留出任務圈，縮短示範時同步縮短行程。
@@ -81,13 +93,14 @@ export class Controls {
     // 靠邊放不下可辨識的示範：先示範抬指重新落在圈內，不從錯誤的圓心畫反向箭頭。
     if (grab) this.regrip = room < 45
     const scale = this.scale = this.regrip ? fit : clamp(room / 112, .4, fit)
-    this.travel = 60 * clamp(room / 112, .4, 1)
+    this.travel = 56 * clamp(room / 112, .4, 1)
     const edge = 112 * scale
     this.cx = clamp(this.ox, left + edge, right - edge)
     this.cy = clamp(this.oy, top + edge, bottom - edge)
     const pos = `translate(${this.cx}px,${this.cy}px)`
     this.stick.style.transform = this.anchor = scale < 1 ? `${pos} scale(${scale})` : pos
     this.stick.style.setProperty('--r', this.R + 'px')
+    this.stick.style.setProperty('--hand', String(1 / scale))
   }
   private move(X: number, Y: number) {
     if (this.regrip) {

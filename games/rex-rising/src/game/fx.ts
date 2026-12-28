@@ -165,18 +165,40 @@ export class Rift {
   update(dt: number) { this.t += dt; const k = clamp(this.t / this.dur); this.u.uO.value = k; const [x, z] = this.tip, F = this.f; if (k < 1) { const y = ground(x, z); F.spark(x, y + 0.4, z, 1.5, [4.6, 1.5, 0.25], 3); F.p(x, y + 0.5, z, { vy: 3.5, vx: Math.random() - 0.5, s: 1.3, gs: 2.4, life: 1.5, a: 0.55, c: [0.16, 0.14, 0.13] }) } else if (Math.random() < dt * 7) { const q = this.P[(Math.random() * this.P.length) | 0]; F.p(q[0], ground(q[0], q[1]) + 0.1, q[1], { vx: 0.8, vz: 0.4, vy: 1.8 + Math.random() * 2, s: 0.14, gs: -0.03, life: 2, a: 1, c: [4.4, 1.4, 0.25] }) } }
   end() { this.m.removeFromParent(); this.m.geometry.dispose(); (this.m.material as THREE.Material).dispose() }
 }
-/** 地上的方向箭頭：從腳邊往目標一格一格亮過去。目標剛好在主角正前方、畫面上的標記會疊到自己時才出現 */
-const TN = 9, UP = new THREE.Vector3(0, 1, 0)
+/** 一批畫完流動腳印和終點圈，與載入時共用同一個材質。 */
+const TN = 48, UP = new THREE.Vector3(0, 1, 0)
 export class Trail {
   m: THREE.InstancedMesh; a = 0; /** 目前往哪個方向 */ yaw = 0; private u = { uTime: G.uTime, uA: { value: 0 }, uD: { value: 0.2 } }; private M = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private n = new THREE.Vector3(); private v = new THREE.Vector3(); private s = new THREE.Vector3()
   constructor() {
     const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), id = new Float32Array(TN); for (let i = 0; i < TN; i++) id[i] = i; g.setAttribute('id', new THREE.InstancedBufferAttribute(id, 1))
     this.m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.u, vertexShader: 'attribute float id; varying vec2 vU; varying float vI; uniform float uD; void main(){ vU = uv; vI = id; vec4 v = viewMatrix * instanceMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; v.xyz *= 1.0 - min(0.4, uD / max(length(v.xyz), 0.01)); vec4 n = projectionMatrix * v; gl_Position.z = n.z / n.w * gl_Position.w; }',
-      fragmentShader: `varying vec2 vU; varying float vI; uniform float uTime, uA; void main(){ vec2 p = vec2(abs(vU.x - 0.5) * 2.0, vU.y); float y = p.y - 0.70 + p.x * 0.50, d = abs(y) - 0.155 * (1.0 - p.x * 0.30), e = fwidth(y) + 0.012; float a = smoothstep(e, -e, d) * smoothstep(1.0, 0.94, p.x); float o = smoothstep(e + 0.07, -e + 0.05, d) * smoothstep(1.0, 0.92, p.x); float w = fract(uTime * 0.95 - vI * 0.17), on = 0.55 + 0.45 * smoothstep(0.55, 0.0, w); float f = smoothstep(${TN}.0, ${(TN * 0.6).toFixed(1)}, vI + 0.5); vec3 c = mix(vec3(0.05, 0.02, 0.01), mix(vec3(1.0, 0.36, 0.10), vec3(1.0, 0.72, 0.40), smoothstep(0.35, 0.0, w)), a); gl_FragColor = vec4(c, max(a * on, o * 0.40) * f * uA); }` }), TN); this.m.frustumCulled = false; this.m.renderOrder = 3; this.m.visible = false
+      fragmentShader: `varying vec2 vU; varying float vI; uniform float uTime, uA; void main(){ if(vI > ${TN - 2}.5){float d=abs(length(vU-.5)-.43); gl_FragColor=vec4(1.,.74,.26,(1.-smoothstep(.005,.045,d))*uA);return;} vec2 p = vec2(abs(vU.x - 0.5) * 2.0, vU.y); float y = p.y - 0.70 + p.x * 0.50, d = abs(y) - 0.155 * (1.0 - p.x * 0.30), e = fwidth(y) + 0.012; float a = smoothstep(e, -e, d) * smoothstep(1.0, 0.94, p.x); float o = smoothstep(e + 0.07, -e + 0.05, d) * smoothstep(1.0, 0.92, p.x); float w = fract(uTime * 0.95 - vI * 0.17), on = 0.55 + 0.45 * smoothstep(0.55, 0.0, w); float f = 1.; vec3 c = mix(vec3(0.05, 0.02, 0.01), mix(vec3(1.0, 0.36, 0.10), vec3(1.0, 0.72, 0.40), smoothstep(0.35, 0.0, w)), a); gl_FragColor = vec4(c, max(a * on, o * 0.40) * f * uA); }` }), TN); this.m.frustumCulled = false; this.m.renderOrder = 3; this.m.visible = false
   }
-  /** on：要不要顯示；d：離目標還有多遠；S：主角體型 */
-  update(dt: number, on: boolean, x: number, z: number, yaw: number, d: number, S: number, front: number) {
-    this.a += (( on ? 1 : 0) - this.a) * (1 - Math.exp(-dt * (on ? 9 : 6))); this.m.visible = this.a > 0.02; this.u.uA.value = this.a; if (!this.m.visible) return; this.u.uD.value = S * 1.1; if (on) this.yaw = yaw; const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), W = 4.6 * S, L = 5.0 * S, st = 3.3 * S; this.q2.setFromAxisAngle(UP, this.yaw + Math.PI)
-    for (let i = 0; i < TN; i++) { const r = front * 0.35 + i * st, px = x + sy * r, pz = z + cy * r, e = W * 0.4, h = Math.max(ground(px, pz), 0); this.n.set(Math.max(ground(px - e, pz), 0) - Math.max(ground(px + e, pz), 0), 2 * e, Math.max(ground(px, pz - e), 0) - Math.max(ground(px, pz + e), 0)).normalize(); this.q.setFromUnitVectors(UP, this.n).multiply(this.q2); const k = r < d ? 1 : 0; this.M.compose(this.v.set(px, h + 0.05 * Math.max(0.4, S * 1.6), pz), this.q, this.s.set(W * k, k, L * k)); this.m.setMatrixAt(i, this.M) } this.m.instanceMatrix.needsUpdate = true
+  update(dt: number, on: boolean, x: number, z: number, yaw: number, d: number, S: number, front: number,
+    path: {x:number;z:number}[] = [], radius = 1, flash = false) {
+    this.m.visible = on && path.length > 0
+    if (!this.m.visible) return
+    this.yaw = yaw; this.u.uD.value = S * .65
+    this.u.uA.value = flash ? .84 + .16 * Math.sin(G.uTime.value * 10) : .74
+    let len = 0, ax = x, az = z
+    for (const b of path) { len += Math.hypot(b.x-ax,b.z-az); ax=b.x; az=b.z }
+    const step = Math.max(S*2.7, len/(TN-2)), w = Math.min(step*.72, S*2.5)
+    let i = 0, left = Math.min(len*.45,front*.48)
+    for (const b of path) {
+      const dx=b.x-x, dz=b.z-z, L=Math.hypot(dx,dz)
+      this.q2.setFromAxisAngle(UP, Math.atan2(dx,dz)+Math.PI)
+      for (; left < L && i < TN - 1; left += step) {
+        const px=x+dx*left/L,pz=z+dz*left/L
+        this.M.compose(this.v.set(px,Math.max(0,ground(px,pz))+.045+.13*S,pz),this.q2,this.s.set(w,1,w))
+        this.m.setMatrixAt(i++,this.M)
+      }
+      left -= L; x=b.x; z=b.z
+    }
+    this.M.makeScale(0,0,0)
+    while(i<TN-1) this.m.setMatrixAt(i++,this.M)
+    const R = Math.max(.35, radius)*2.32
+    this.M.compose(this.v.set(x,Math.max(0,ground(x,z))+.08,z),this.q2,this.s.set(R,1,R))
+    this.m.setMatrixAt(i,this.M);this.m.instanceMatrix.needsUpdate=true
   }
+
 }

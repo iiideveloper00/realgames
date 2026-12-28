@@ -36,7 +36,7 @@ export class Mate extends Astronaut {
     const step = unseen ? .1 : far ? .05 : 1 / 30
     while (this.elapsed + 1e-9 >= step) {
       this.previous.copyFrom(this.pos); this.prevYaw = this.yaw
-      this.advance(step, hero, pick)
+      this.advance(step, hero, pick, far)
       this.elapsed -= step
     }
     const k = this.elapsed / step, dy = this.yaw - this.prevYaw
@@ -62,7 +62,7 @@ export class Mate extends Astronaut {
     }
   }
   private direction = new Vector3()
-  private advance(dt: number, hero: Vector3, pick: () => Job | null) {
+  private advance(dt: number, hero: Vector3, pick: () => Job | null, far: boolean) {
     const h = Math.hypot(hero.x - this.pos.x, hero.z - this.pos.z); let w = ZERO, run = false; this.reachT = 0
     const go = (t: Vector3, r: number) => {
       const dx = t.x - this.pos.x, dz = t.z - this.pos.z, d = Math.hypot(dx, dz); if (d < r) return true
@@ -85,7 +85,7 @@ export class Mate extends Astronaut {
     const step = faster ? this.skip_ : Math.min(this.skip_, this.interval)
     this.skip_ = Math.max(0, this.skip_ - step)
     // 畫面外只用新姿勢投影，think 會在取樣後保留它。
-    if (this.sampled && !(this.root as any).off) this.capture()
+    if (this.sampled && !far && !(this.root as any).off) this.capture()
     this.lookYaw = h < 9 ? Math.atan2(hero.x - this.pos.x, hero.z - this.pos.z) : this.yaw
     this.lookPitch = 0; this.poseFrame(step); this.posed = true
     if (!this.sampled) { if (!(this.root as any).off) this.capture(); this.sampled = true }

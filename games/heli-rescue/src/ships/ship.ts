@@ -46,7 +46,7 @@ export class Ship {
   private boxes: PhysicsShapeBox[] = []
   collide(boxes: number[][]) {
     const c = new PhysicsShapeContainer(this.scene); for (const b of boxes) { const s = new PhysicsShapeBox(new Vector3(b[0], b[1], b[2]), b[6] ? Quaternion.RotationYawPitchRoll(b[6], 0, 0) : Quaternion.Identity(), new Vector3(b[3], b[4], b[5]), this.scene); s.material = { friction: 0.75, restitution: 0.05 }; c.addChild(s); this.boxes.push(s) }
-    this.place(); this.body = new PhysicsBody(this.root, PhysicsMotionType.ANIMATED, false, this.scene); this.body.shape = c; this.body.disablePreStep = true
+    this.place(); this.body = new PhysicsBody(this.root, PhysicsMotionType.ANIMATED, false, this.scene); this.body.shape = c; this.body.disablePreStep = true; this.body.disableSync = true // 每格由 place() 套用波浪姿態，無需逐子步讀回再覆蓋
   }
   place() { this.root.position.copyFrom(this.pos); this.root.rotationQuaternion!.copyFrom(this.q); this.root.computeWorldMatrix(true) }
   toWorld(p: Vector3, o = V()) { return Vector3.TransformCoordinatesToRef(p, this.root.getWorldMatrix(), o) }

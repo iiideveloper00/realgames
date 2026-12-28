@@ -1,0 +1,259 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 420,
+  "do": [
+    [
+      "js",
+      "(async()=>{window.C={wait:async f=>{let t=Date.now();while(!f()){if(Date.now()-t>30000)throw Error('等待場景逾時');await new Promise(r=>setTimeout(r,40))}}};await C.wait(()=>window.__game?.g.booted);C.g=__game.g;C.jump=async id=>{__game.jump(id);if(__game.key()!=='mars-base.test')throw Error('未隔離');await C.wait(()=>C.g.step.id===id&&!C.g.frozen);C.g.busy=0;C.g.skip();await C.wait(()=>C.g.stepT>0&&C.g.mode!=='cine'&&C.g.ckey===id);await new Promise(r=>setTimeout(r,100))};C.tap=()=>C.g.tapGoal(C.g.pinX,C.g.pinY);C.at=()=>C.wait(()=>C.g.ready());await C.jump('look');return 'ok'})()"
+    ],
+    [
+      "wait",
+      550
+    ],
+    [
+      "shot",
+      "新檔第一關目標"
+    ],
+    [
+      "wait",
+      2800
+    ],
+    [
+      "shot",
+      "移動示範"
+    ],
+    [
+      "js",
+      "(async()=>{const g=C.g;g.focusTime=g.idleLook=0;g.yaw+=Math.PI;g.snap();return 'ok'})()"
+    ],
+    [
+      "wait",
+      180
+    ],
+    [
+      "shot",
+      "畫外目標邊緣箭頭"
+    ],
+    [
+      "js",
+      "(async()=>{await C.jump('look');C.g.focusTime=0;C.g.hud.input.jy=-1;await new Promise(r=>setTimeout(r,1200));C.g.hud.input.jy=0;await C.wait(()=>C.g.nav.returning);return 'ok'})()"
+    ],
+    [
+      "wait",
+      260
+    ],
+    [
+      "shot",
+      "走錯方向被帶回"
+    ],
+    [
+      "js",
+      "(async()=>{C.g.hud.input.jy=0;await C.jump('look');const g=C.g;g.focusTime=g.idleLook=0;g.yaw=0;g.hero.teleport(g.hero.pos.clone().set(8,g.w.terrain.height(8,20),20),0);await C.wait(()=>!document.querySelector('#bj').hidden);g.hud.input.jump=true;return 'ok'})()"
+    ],
+    [
+      "wait",
+      220
+    ],
+    [
+      "shot",
+      "點一下跳躍"
+    ],
+    [
+      "js",
+      "(async()=>{await C.jump('look');C.tap();return 'ok'})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "點標記自動走"
+    ],
+    [
+      "js",
+      "(async()=>{await C.at();return 'ok'})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "拿補給箱"
+    ],
+    [
+      "js",
+      "(async()=>{C.tap();await C.wait(()=>C.g.build);return 'ok'})()"
+    ],
+    [
+      "wait",
+      500
+    ],
+    [
+      "shot",
+      "安裝太陽能板"
+    ],
+    [
+      "js",
+      "(async()=>{C.tap();await C.wait(()=>C.g.step.id==='cable1');C.tap();return 'ok'})()"
+    ],
+    [
+      "wait",
+      850
+    ],
+    [
+      "shot",
+      "接電纜"
+    ],
+    [
+      "js",
+      "(async()=>{await C.jump('valve');C.tap();await C.at();return 'ok'})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "修製氧機"
+    ],
+    [
+      "js",
+      "(async()=>{C.tap();await C.wait(()=>C.g.mini);C.tap();return 'ok'})()"
+    ],
+    [
+      "wait",
+      680
+    ],
+    [
+      "shot",
+      "轉手輪"
+    ],
+    [
+      "js",
+      "(async()=>{C.g.pause();return 'ok'})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "暫停與換手"
+    ],
+    [
+      "js",
+      "(async()=>{document.querySelector('#pr').click();await C.jump('board');C.tap();await C.at();return 'ok'})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "上車"
+    ],
+    [
+      "js",
+      "(async()=>{C.tap();await C.wait(()=>C.g.mode==='drive');C.g.hud.input.jy=1;return 'ok'})()"
+    ],
+    [
+      "wait",
+      1500
+    ],
+    [
+      "shot",
+      "推向車道"
+    ],
+    [
+      "js",
+      "(async()=>{C.g.hud.input.jy=0;await C.jump('drill');C.tap();await C.at();return 'ok'})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "架鑽機"
+    ],
+    [
+      "js",
+      "(async()=>{C.tap();await C.wait(()=>C.g.mini);C.tap();return 'ok'})()"
+    ],
+    [
+      "wait",
+      500
+    ],
+    [
+      "shot",
+      "點一下鑽冰"
+    ],
+    [
+      "js",
+      "(async()=>{await C.jump('posts');return 'ok'})()"
+    ],
+    [
+      "wait",
+      550
+    ],
+    [
+      "shot",
+      "中段導引燈"
+    ],
+    [
+      "js",
+      "(async()=>{C.tap();await C.at();C.tap();return 'ok'})()"
+    ],
+    [
+      "wait",
+      280
+    ],
+    [
+      "shot",
+      "中段裝燈"
+    ],
+    [
+      "js",
+      "(async()=>{__game.ice(2,'mid');return 'ok'})()"
+    ],
+    [
+      "wait",
+      3100
+    ],
+    [
+      "shot",
+      "冰洞自動升降"
+    ],
+    [
+      "js",
+      "(async()=>{__game.rappel(2,'mid');return 'ok'})()"
+    ],
+    [
+      "wait",
+      3100
+    ],
+    [
+      "shot",
+      "天窗岩點"
+    ],
+    [
+      "js",
+      "(async()=>{const r=C.g.rappel;r.controls.nav.walking=true;await C.wait(()=>r.f.docked);return 'ok'})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "天窗裝燈"
+    ]
+  ]
+}

@@ -8,9 +8,11 @@ export type RoomId = 'granary' | 'queen' | 'nursery' | 'barracks' | 'scent' | 'g
 export interface RoomRec { id: RoomId; slot: number; lv: number }
 export interface DayRec { goal?: GoalId; stars: number; score: number; time: number; team: string; /** 三顆星各自有沒有拿到 */ met?: boolean[]; /** 花盆目標加進來之前的輪替（舊版玩的） */ old?: boolean }
 export interface Save {
-  v: 2; mission: number; ch2: number; /** 陽台花盆過了幾關 */ ch3: number; chap: 0 | 1 | 2; food: number; total: number; workers: number; soldiers: number; rooms: RoomRec[]; delivered: number; lost: number; quality: 'auto' | 'low' | 'mid' | 'high'; music: number; sfx: number; voice: number; buzz: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; time: number
-  /** 任務星等與最佳秒數：0–3 草地、4–6 廚房、8–15 花盆和地下城 */
+  v: 2; mission: number; ch2: number; /** 陽台花盆過了幾關 */ ch3: number; chap: 0 | 1 | 2; food: number; total: number; workers: number; soldiers: number; rooms: RoomRec[]; delivered: number; lost: number; quality: 'auto' | 'low' | 'mid' | 'high'; music: number; sfx: number; voice: number; buzz: boolean; assist: boolean; swap: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; time: number
+  /** 任務星等與最佳秒數：0–3 草地、4–6 廚房、8–17 花盆、地下城與活的橋 */
   stars: number[]; best: number[]; days: Record<string, DayRec>; dbest: Record<string, number>; seen: string[]; team: string; tips: string[]; /** 已經付過糧食、還沒孵出來的卵 */ eggs: number
+  /** 每種每日遠征最高星等，不隨四百日紀錄淘汰 */
+  stamps: Partial<Record<GoalId,number>>
   /** 還沒玩完的那一局 */
   generation?: string // 清除後，舊分頁和暫存即使來自空白進度也不得接回
   snap: Snap | null
@@ -18,9 +20,13 @@ export interface Save {
 // 13 格版本會截掉花盆第六關。第一次正常存檔才搬移，舊鍵留給舊頁。
 const legacy = 'ant-empire-save', v3 = 'ant-empire-save-v3', K = 'ant-empire-save-v4'
 const prior = () => localStorage.getItem(v3) ?? localStorage.getItem(legacy)
-export const fresh = (): Save => ({ v: 2, mission: 0, ch2: 0, ch3: 0, chap: 0, food: 4, total: 0, workers: 9, soldiers: 0, rooms: [{ id: 'queen', slot: 4, lv: 1 }, { id: 'granary', slot: 0, lv: 1 }], delivered: 0, lost: 0, quality: 'auto', music: 0.7, sfx: 0.9, voice: 0.9, buzz: true, eco: false, time: 0, stars: Array(16).fill(0), best: Array(16).fill(0), days: {}, dbest: {}, seen: [], team: 'worker', tips: [], eggs: 0, snap: null })
+export const fresh = (): Save => ({ v: 2, mission: 0, ch2: 0, ch3: 0, chap: 0, food: 4, total: 0, workers: 9, soldiers: 0, rooms: [{ id: 'queen', slot: 4, lv: 1 }, { id: 'granary', slot: 0, lv: 1 }], delivered: 0, lost: 0, quality: 'auto', music: 0.7, sfx: 0.9, voice: 0.9, buzz: true, assist: true, swap: false, eco: false, time: 0, stars: Array(18).fill(0), best: Array(18).fill(0), days: {}, dbest: {}, stamps: {}, seen: [], team: 'worker', tips: [], eggs: 0, snap: null })
 /** 第一階段存檔：巢室搬到同樣的位置，累計糧食用現有糧食加上運回的份數估，過關的任務先給一顆星 */
 const OLD: Record<string, number> = { granary: 0, queen: 4, nursery: 1, barracks: 2, scent: 3 }, REWARD = [9, 20, 30, 94]
+export function stamp(s:Save, goal:GoalId, stars:number) {
+  if (Object.hasOwn(GOALS,goal) && Number.isInteger(stars) && stars>0 && stars<=3)
+    s.stamps[goal]=Math.max(stars,s.stamps[goal]??0)
+}
 export function migrate(raw: unknown): Save {
   const f = fresh(); if (!raw || typeof raw !== 'object') return f; const o = raw as { v?: number; mission?: number; food?: number; delivered?: number; rooms?: unknown }
   if (o.v === 1) {
@@ -33,7 +39,7 @@ export function migrate(raw: unknown): Save {
   for (const [key,d] of Object.entries(s.days)) {
     if (!d || typeof d !== 'object' || !Number.isInteger(d.stars) || d.stars<0 || d.stars>3 || !Number.isFinite(d.score)) delete s.days[key]
   }
-  if (!('ch3' in o) && s.days) for (const [k, d] of Object.entries(s.days)) if (k >= '2026-12-28') d.old = true; s.eggs = Math.max(0, Math.min(3, +s.eggs || 0)); s.ch3 = Math.max(0, Math.min(8, Math.floor(+s.ch3 || 0))); s.rooms = (Array.isArray(s.rooms) ? s.rooms : f.rooms).filter((r) => r && typeof r.slot === 'number'); if (!s.rooms.some((r) => r.id === 'queen')) s.rooms = f.rooms; if (!s.snap?.run || !Array.isArray(s.snap.items)) s.snap = null; if (!Array.isArray(s.tips)) s.tips = []; const r = s.snap?.run
+  if (!('ch3' in o) && s.days) for (const [k, d] of Object.entries(s.days)) if (k >= '2026-12-28') d.old = true; s.eggs = Math.max(0, Math.min(3, +s.eggs || 0)); s.ch3 = Math.max(0, Math.min(CH[2].length, Math.floor(+s.ch3 || 0))); s.rooms = (Array.isArray(s.rooms) ? s.rooms : f.rooms).filter((r) => r && typeof r.slot === 'number'); if (!s.rooms.some((r) => r.id === 'queen')) s.rooms = f.rooms; if (!s.snap?.run || !Array.isArray(s.snap.items)) s.snap = null; if (!Array.isArray(s.tips)) s.tips = []; const r = s.snap?.run
   if (s.snap && r) {
     const mission = r.kind === 'story' && Number.isInteger(r.ch) && Number.isInteger(r.i) ? CH[r.ch]?.[r.i]
       : r.kind === 'day' && r.day && Object.hasOwn(GOALS, r.day.goal) ? dayMission(r.day) : null
@@ -98,15 +104,33 @@ export function migrate(raw: unknown): Save {
           ![a.holes,a.braced].every(l=>Array.isArray(l) && l.length<=81*37 && l.every(validCell)) ||
           !Array.isArray(a.cracks) || !a.cracks.every(c=>Array.isArray(c) && validCell(c[0]) && Number.isFinite(c[1]))) s.snap = null
     }
+    if (s.snap && mission && ['b9','b10','day-chain'].includes(mission.id)) {
+      const a=s.snap.living, raft=mission.id==='b10'
+      if (r.kind==='day' && !(Number.isSafeInteger(r.day.seed) && r.day.seed>=0))
+        r.day.seed=makeDay(String(r.day.key),false,'chain').seed
+      if (!a || a.stage!==s.snap.step || !Number.isInteger(a.links) || a.links<0 || a.links>11 ||
+          (a.links<11 && (raft || a.stage || a.solved || a.finish)) ||
+          !Number.isInteger(a.solved) || a.solved<0 || a.solved>(raft?2:1) ||
+          ![a.elapsed,a.finish,a.damage,a.idle,a.wrong].every(n=>Number.isFinite(n) && n>=0) ||
+          !(Math.abs(a.lane)<=10 && Math.abs(a.tilt)<=.2) || typeof a.assisted!=='boolean' || typeof a.slipped!=='boolean' ||
+          a.finish && a.stage!==mission.steps.length-1) s.snap=null
+    }
     if (s.snap && (!mission || !Number.isInteger(s.snap.step) || !mission.steps[s.snap.step])) s.snap = null
+  }
+  const earned=s.stamps
+  s.stamps={}
+  for(const goal of Object.keys(GOALS) as GoalId[]) {
+    if(Number.isFinite(s.dbest[goal]) && s.dbest[goal]>0) stamp(s,goal,1)
+    stamp(s,goal,earned?.[goal]??0)
   }
   for (const [key,rec] of Object.entries(s.days)) {
     if (!rec.goal && !rec.old && key >= '2027-01-06') rec.goal = makeDay(key,false,'petal').goal // 舊題若輪到花瓣日，維持花瓣
+    if(rec.stars && /^\d{4}-\d{2}-\d{2}$/.test(key)) stamp(s,rec.goal??makeDay(key,rec.old).goal,rec.stars)
   }
   if (!('ch3' in o) && r?.kind === 'day' && r.day?.key >= '2026-12-28') r.day.old = true
   if (!('ch3' in o) && !s.tips.some((t) => typeof t === 'string' && t.startsWith('k:'))) s.tips = [...s.tips, ...seed(s)] /* 以前的「教過」只是看過；照進度補上學會了哪些 */; return s
 }
-const settings = ['quality','music','sfx','voice','buzz','eco'] as const
+const settings = ['quality','music','sfx','voice','buzz','eco','assist','swap'] as const
 type Setting = typeof settings[number]
 const production = !import.meta.env?.MODE || import.meta.env.MODE === 'production'
 const prefix = K + ':pending:'

@@ -149,7 +149,7 @@ export class Astronaut {
         const r = this.rest(i, V[2]); if (f.idleT >= 1) { const o = this.feet[1 - i]; if (Vector3.Distance(r, f.plant) > .16 && o.idleT >= 1) { f.idleT = 0; f.from.copyFrom(f.cur) } else { f.plant.y = f.cur.y = this.ground(f.plant.x, f.plant.z); f.cur.copyFrom(f.plant) } } if (f.idleT < 1) { f.idleT = Math.min(1, f.idleT + dt * 3.6); const e = sm(0, 1, f.idleT); Vector3.LerpToRef(f.from, r, e, f.cur); f.cur.y += Math.sin(f.idleT * Math.PI) * .07; if (f.idleT >= 1) f.plant.copyFrom(r) } f.stance = true; f.pitch *= .8
       } else {
         // 騰空：前後分腿、準備落地時伸直
-        const dn = sm(.5, -2.2, this.vel.y), t = side > 0 ? .30 : -.26; const a = V[2].copyFrom(this.pos).addInPlace(rt.scale(side * .13)).addInPlace(fw.scale(t * (1 - dn * .55) + dn * .10)); a.y += (side > 0 ? .30 : .12) * (1 - dn); Vector3.LerpToRef(f.cur, a, Math.min(1, dt * 9 + (this.air < .05 ? 0 : .02)), f.cur); f.cur.x = a.x + clamp(f.cur.x - a.x, -.5, .5); f.cur.y = a.y + clamp(f.cur.y - a.y, -.4, .4); f.cur.z = a.z + clamp(f.cur.z - a.z, -.5, .5); f.pitch += ((side > 0 ? .1 : .7) * (1 - dn) - f.pitch) * dt * 6; f.stance = false; f.plant.copyFrom(f.cur); f.from.copyFrom(f.cur); f.idleT = 1
+        const dn = sm(.5, -2.2, this.vel.y), t = side > 0 ? .30 : -.26; const a = V[2].copyFrom(this.pos); rt.scaleAndAddToRef(side * .13,a); fw.scaleAndAddToRef(t * (1 - dn * .55) + dn * .10,a); a.y += (side > 0 ? .30 : .12) * (1 - dn); Vector3.LerpToRef(f.cur, a, Math.min(1, dt * 9 + (this.air < .05 ? 0 : .02)), f.cur); f.cur.x = a.x + clamp(f.cur.x - a.x, -.5, .5); f.cur.y = a.y + clamp(f.cur.y - a.y, -.4, .4); f.cur.z = a.z + clamp(f.cur.z - a.z, -.5, .5); f.pitch += ((side > 0 ? .1 : .7) * (1 - dn) - f.pitch) * dt * 6; f.stance = false; f.plant.copyFrom(f.cur); f.from.copyFrom(f.cur); f.idleT = 1
       }
     })
     // 骨盆高度：讓著地的腿剛好搆得到
@@ -161,10 +161,14 @@ export class Astronaut {
     // 腿的反向運動學
     const pelvis = n.pelvis.computeWorldMatrix(true), pq = n.pelvis.absoluteRotationQuaternion
     ;(['L', 'R'] as const).forEach((k, i) => {
-      const th = n[`thigh${k}`], sh = n[`shin${k}`], ft = n[`foot${k}`], f = this.feet[i]; Vector3.TransformCoordinatesToRef(th.position, pelvis, V[3]); const hp = V[3], tg = V[4].copyFrom(f.cur); tg.y += bx.footL[1] + Math.max(0, f.pitch) * .13; tg.addInPlace(fw.scale(-Math.max(0, f.pitch) * .02))
+      const th = n[`thigh${k}`], sh = n[`shin${k}`], ft = n[`foot${k}`], f = this.feet[i]; Vector3.TransformCoordinatesToRef(th.position, pelvis, V[3]); const hp = V[3], tg = V[4].copyFrom(f.cur); tg.y += bx.footL[1] + Math.max(0, f.pitch) * .13; fw.scaleAndAddToRef(-Math.max(0, f.pitch) * .02,tg)
       const d = V[5].copyFrom(tg).subtractInPlace(hp); let l = d.length(); const lm = maxL; if (l > lm) { d.scaleInPlace(lm / l); l = lm } l = Math.max(.3, l); d.normalize()
-      const ca = clamp((this.L1 ** 2 + l * l - this.L2 ** 2) / (2 * this.L1 * l), -1, 1), a = Math.acos(ca), kn = V[6].copyFrom(fw).addInPlace(rt.scale((i ? 1 : -1) * .10)); kn.subtractInPlace(d.scale(Vector3.Dot(kn, d))).normalize()
-      const td = V[7].copyFrom(d).scaleInPlace(Math.cos(a)).addInPlace(kn.scale(Math.sin(a))), kp = V[8].copyFrom(hp).addInPlace(td.scale(this.L1)), sd = V[9].copyFrom(hp).addInPlace(d.scale(l)).subtractInPlace(kp).normalize()
+      const ca = clamp((this.L1 ** 2 + l * l - this.L2 ** 2) / (2 * this.L1 * l), -1, 1), kn = V[6].copyFrom(fw)
+      rt.scaleAndAddToRef((i ? 1 : -1) * .10,kn)
+      d.scaleAndAddToRef(-Vector3.Dot(kn,d),kn); kn.normalize()
+      const td = V[7].copyFrom(d).scaleInPlace(ca), kp = V[8].copyFrom(hp), sd = V[9].copyFrom(hp)
+      kn.scaleAndAddToRef(Math.sqrt(1-ca*ca),td); td.scaleAndAddToRef(this.L1,kp)
+      d.scaleAndAddToRef(l,sd); sd.subtractInPlace(kp).normalize()
       this.aim(th, td, fw, pq, Q[0]); this.aim(sh, sd, fw, Q[0], Q[1])
       const nr = f.stance ? this.T.normal(f.cur.x, f.cur.z, V[10], .15) : Vector3.UpReadOnly as Vector3, fq = Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly as Vector3, nr, Q[2]); Quaternion.RotationYawPitchRollToRef(this.yaw + (i ? .1 : -.1), f.pitch, 0, turn); fq.multiplyInPlace(turn); Quaternion.InverseToRef(Q[1], inv); inv.multiplyToRef(fq, ft.rotationQuaternion!)
     })
@@ -176,16 +180,38 @@ export class Astronaut {
     }); void this.armRest
     if (this.lamp.on && (this.lampOn || this.lamp.power > .001)) this.lampUpd()
   }
-  private lampUpd() { const h = this.n.head; h.computeWorldMatrix(true); const l = this.lamp; l.power += ((this.lampOn ? 5.5 * this.lampK * this.dim : 0) - l.power) * .2; l.range = 30 + 14 * (this.lampK - 1); l.cone = this.lampK > 1 ? .62 : .74; l.dir!.copyFrom(h.getDirection(Vector3.Forward())).addInPlaceFromFloats(0, -.16, 0).normalize(); l.pos.copyFrom(h.absolutePosition).addInPlace(l.dir!.scale(.38)).addInPlaceFromFloats(0, .2, 0) }
+  private lampUpd() { const h = this.n.head; h.computeWorldMatrix(true); const l = this.lamp; l.power += ((this.lampOn ? 5.5 * this.lampK * this.dim : 0) - l.power) * .2; l.range = 30 + 14 * (this.lampK - 1); l.cone = this.lampK > 1 ? .62 : this.T.land ? .64 : .74; h.getDirectionToRef(Vector3.LeftHandedForwardReadOnly as Vector3,l.dir!); l.dir!.addInPlaceFromFloats(0, -.16, 0).normalize(); l.pos.copyFrom(h.absolutePosition).addInPlaceFromFloats(0, .2, 0); l.dir!.scaleAndAddToRef(.38,l.pos) }
   seatM: TransformNode | null = null; steerIn = 0
   private sit() {
     const n = this.n, R = this.seatM!; R.computeWorldMatrix(true); this.root.position.copyFrom(R.absolutePosition); this.root.rotationQuaternion!.copyFrom(R.absoluteRotationQuaternion); this.pos.copyFrom(this.root.position); const q = (j: J, y: number, p: number, r: number) => Quaternion.RotationYawPitchRollToRef(y, p, r, n[j].rotationQuaternion!)
     q('foreR', 0, -.95 - Math.abs(this.steerIn) * .1, 0); q('handR', this.steerIn * .5, -.1, 0)
-    let ly = this.lookYaw; const f = this.root.getDirection(Vector3.Forward()); ly -= Math.atan2(f.x, f.z); ly = Math.atan2(Math.sin(ly), Math.cos(ly)); q('head', clamp(ly, -.9, .9) * .6 + this.steerIn * .25, .06, 0)
+    let ly = this.lookYaw; const m = this.root.getWorldMatrix().m; ly -= Math.atan2(m[8], m[10]); ly = Math.atan2(Math.sin(ly), Math.cos(ly)); q('head', clamp(ly, -.9, .9) * .6 + this.steerIn * .25, .06, 0)
     if (!this.seated) { n.pelvis.position.set(0, .10, -.04); q('pelvis', 0, -.12, 0); q('chest', 0, .04, 0) }
     if (this.lampOn || this.lamp.power > .001) this.lampUpd()
     if (this.seated) return
     for (const k of ['L', 'R'] as const) { const i = k === 'R' ? 1 : -1; q(`thigh${k}`, 0, -1.42, i * .06); q(`shin${k}`, 0, 1.12, 0); q(`foot${k}`, 0, .32, 0) } q('armR', -.55, -.72, .05); q('armL', .1, -.5, -.16); q('foreL', 0, -.95, 0); q('handL', 0, 0, 0)
+  }
+  /** 繩扣固定在骨盆。只借用模型，地面的角色控制器和存檔座標不動。 */
+  hang(x:number,y:number,z:number,tilt:number,kick:number,stand:boolean,work:number) {
+    this.seated=false
+    this.root.position.set(x,y,z)
+    Quaternion.RotationYawPitchRollToRef(tilt*.38,0,0,this.root.rotationQuaternion!)
+    const pose=(id:J,p:number,r=0,yaw=0)=>Quaternion.RotationYawPitchRollToRef(yaw,p,r,this.n[id].rotationQuaternion!)
+    this.n.pelvis.position.set(0,stand?1:.9,0)
+    pose('pelvis',stand?0:-.26,tilt*.24)
+    pose('chest',stand?.06+work*.2:.04,-tilt*.12)
+    pose('head',.23,0,tilt*.66)
+    for(const side of ['L','R'] as const) {
+      const sign=side==='R'?1:-1, bend=Math.sin(kick*Math.PI)*sign
+      pose(`thigh${side}`,stand?-.13:-1.04+bend*.33,sign*.16)
+      pose(`shin${side}`,stand?.19:.77-.35*kick-bend*.17)
+      pose(`foot${side}`,stand?-.06:.28)
+      pose(`arm${side}`,stand?-.2-work:sign<0?-1.65:-.52,sign*.16)
+      pose(`fore${side}`,stand?-.35:-.98,0,-sign*.48)
+      pose(`hand${side}`,-.15)
+    }
+    this.joints[0].position=this.n.pelvis.position
+    for(let i=0;i<this.joints.length;i++) this.joints[i].rotationQuaternion=this.n[JN[i]].rotationQuaternion!
   }
   setVisible(v: boolean) { for (const m of this.meshes) if (m.isVisible !== v) m.isVisible = v }
 }

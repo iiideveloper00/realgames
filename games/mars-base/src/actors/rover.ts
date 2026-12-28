@@ -44,8 +44,18 @@ export class Rover {
   private turn = new Quaternion()
   private filter = { collideWith: 1 }
   // 一組六輪只讓 Babylon 管一份網格。懸吊矩陣在車身座標算，車身交給物理引擎。
+  private wheelDirty = true
   private syncWheels() {
+    this.wheelDirty = false
+    let tires: Float32Array | undefined
     for (const { mesh, key, data } of this.rolling) {
+      // 輪胎各材質和投影共用一份姿勢。GPU 緩衝區仍各自更新。
+      if (key === 'mesh' && tires) {
+        data.set(tires)
+        mesh.thinInstanceBufferUpdated('matrix')
+        continue
+      }
+      if (key === 'mesh') tires = data
       for (let i = 0; i < this.wheels.length; i++) {
         const p = this.wheels[i][key]
         if (!p.rotationQuaternion) Quaternion.RotationYawPitchRollToRef(0, 0, p.rotation.z, this.turn)
@@ -151,6 +161,7 @@ export class Rover {
   gain(k: number) { this.tank = Math.min(1, this.tank + k) }
   /** 彈跳懸吊：至少四個輪子著地才跳得起來 */
   hop() { if (this.air > 2 || this.hopT > 0 || this.up.y < .6) return false; this.hopT = .9; const v = this.body.getLinearVelocity(); v.y = Math.max(v.y, 0) + 3.5; this.body.setLinearVelocity(v); return true }
+  get heading() { const m = this.root.getWorldMatrix().m; return Math.atan2(m[8],m[10]) }
   get fwd() { return this.root.getDirection(Vector3.Forward()) }
   get up() { return this.root.getDirection(Vector3.Up()) }
   /** 停好沒人開的車就固定住：不必每一步都打六條射線、算六顆彈簧 */
@@ -161,6 +172,7 @@ export class Rover {
   private wake() { this.still = 0; if (this.parked) { this.parked = false; this.hush(false); this.body.setMotionType(PhysicsMotionType.DYNAMIC) } }
   private step(dt: number) {
     if (!this.body || dt <= 0) return; if (this.parked) { if (!this.driven) return; this.wake() }
+    this.wheelDirty = true
     const q = this.root.rotationQuaternion!, up = V[0], fw = V[1], rt = V[2]; UP.rotateByQuaternionToRef(q, up); FW.rotateByQuaternionToRef(q, fw); RT.rotateByQuaternionToRef(q, rt)
     const lv = this.body.getLinearVelocity(), av = this.body.getAngularVelocity(), pos = this.root.position, com = V[3]; com.copyFrom(up).scaleInPlace(.2).addInPlace(pos)
     this.horizontalSpeed = Math.sqrt(lv.x * lv.x + lv.z * lv.z); this.speed = Vector3.Dot(lv, fw); const has = this.battery > .01, thr = this.driven ? this.throttle * (has ? 1 : .55) : 0, top = has ? 11.5 * this.topK : 3.4   // 沒電時改用備用電力慢慢開，不會困在半路
@@ -194,18 +206,22 @@ export class Rover {
   update(dt: number, dtH: number, sun: Vector3, direct: number, night: number, chargeKW: number) {
     this.hopT -= dt; const lv = this.parked ? ZV : this.body.getLinearVelocity(), sp = Math.abs(this.speed), rt = this.root.getDirectionToRef(RT, V[11]) && V[11], FD = this.frontDir, U = this.upDir
     this.root.getDirectionToRef(FW, FD); this.root.getDirectionToRef(UP, U)
-    if (!this.parked) for (const w of this.wheels) {
+    const refresh = this.wheelDirty && !this.parked
+    if (refresh) for (const w of this.wheels) {
       const sg = w.side ? 1 : -1, y = -REST + Math.min(w.comp, TRAVEL + .04) + w.hp.y; w.mesh.position.set(w.hp.x, y, w.hp.z)
       Quaternion.RotationYawPitchRollToRef(this.steerNow * w.steer, w.spin % 6.28318, 0, w.mesh.rotationQuaternion!)
       const dx = (w.hp.x - sg * .14 - w.arm.position.x), dy = y + .02 - w.arm.position.y, l = Math.hypot(dx, dy); w.arm.scaling.set(l, 1, 1); w.arm.rotation.z = Math.atan2(dy, dx * sg) * sg; w.arm.rotation.y = 0; if (sg < 0) { w.arm.rotation.z = Math.atan2(dy, dx) }
       const sx = w.hp.x - sg * .2 - w.spring.position.x, sy = y + .1 - w.spring.position.y, sl = Math.hypot(sx, sy); w.spring.scaling.set(1, sl, 1); w.spring.rotation.z = Math.atan2(sx, -sy)
+    }
+    if (refresh) this.syncWheels()
+    if (!this.parked) for (const w of this.wheels) {
       if (w.ground && (sp > 1.1 || w.slip > .25)) {
         const k = Math.min(1, sp / 8 + w.slip * .5); if (Math.random() < dt * (10 + 38 * k)) {
           const f = FD, s = Math.sign(this.speed || 1); this.dust.puff(w.hit.x - f.x * s * .3, w.hit.y + .1, w.hit.z - f.z * s * .3, lv.x * .32 - f.x * s * k * 1.8 + (Math.random() - .5) * .9, .5 + Math.random() * 1.5 * k, lv.z * .32 - f.z * s * k * 1.8 + (Math.random() - .5) * .9, { s: .26 + .3 * k, gs: .9 + k * 1.3, a: .10 + .20 * k, life: 1.1 + Math.random() * 1.7, g: 1.1 })
         }
       }
     }
-    if (!this.parked) this.syncWheels()
+
     if (this.jetK > .15) { const f = FD, u = U, p0 = this.root.absolutePosition; for (const s of [-1, 1]) if (Math.random() < dt * 62) this.dust.puff(p0.x - f.x * 2.05 + rt.x * s * .42 + u.x * .34, p0.y - f.y * 2.05 + u.y * .34 + rt.y * s * .42, p0.z - f.z * 2.05 + rt.z * s * .42 + u.z * .34, lv.x - f.x * 13 + (Math.random() - .5) * 1.6, lv.y - f.y * 13 + Math.random() * .8, lv.z - f.z * 13 + (Math.random() - .5) * 1.6, { s: .16, gs: 2.6, a: .42, c: 3.1, life: .5 + Math.random() * .35, g: -.2, drag: 3.2 }) }
     if (!this.parked) for (const s of [0, 1]) { const w = this.wheels.find(w => w.side === s && w.ground && (w.steer < 0)); this.tracks.roll(s, w ? w.hit : this.root.absolutePosition, rt, !!w) }
     this.solar = Math.max(0, Vector3.Dot(U, sun)) * direct * .75

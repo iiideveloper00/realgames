@@ -6,11 +6,11 @@ export { ICON }
 const claw = (id: string, y: number, ic: string) => `<g class="v-${id}"><g transform="translate(0 ${y})"><path d="M8 13C40 2 92 0 146 6 98 8 50 11 8 13z" fill="#0b131d" fill-opacity=".55" stroke="#fff" stroke-opacity=".22" stroke-width=".7"/><clipPath id="c-${id}"><rect class="cl-${id}" x="0" y="-4" width="146" height="24"/></clipPath><path class="f-${id}" d="M8 13C40 2 92 0 146 6 98 8 50 11 8 13z" clip-path="url(#c-${id})"/><svg x="-9" y="3" width="15" height="15" viewBox="0 0 48 48" class="ci">${ic}</svg></g></g>`
 
 const TURN = '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="trn"><rect x="16" y="6" width="16" height="30" rx="3"/><path d="M8 40c8 4 24 4 32 0m0 0l-5-1m5 1l-1 5"/></svg>'
-export type Hand = '' | 'move' | 'soft' | 'look' | 'dash' | 'scent' | 'howl' | 'stalk' | 'pounce' | 'flank' | 'drive' | 'follow' | 'ambush' | 'left' | 'right' | 'stop'
+export type Hand = '' | 'move' | 'soft' | 'look' | 'dash' | 'scent' | 'howl' | 'stalk' | 'pounce' | 'flank' | 'drive' | 'follow' | 'ambush' | 'left' | 'right' | 'stop' | 'slide' | 'lift' | 'post'
 export type Mate = { name: string; color: string; sta: number; here: boolean; hurt: boolean }
 /** 示範用的手：指尖在 (24, 11) */
-const HAND = '<svg viewBox="0 0 64 78"><path id="hd" d="M24 4a7 7 0 0 1 7 7v18.6a6 6 0 0 1 10.6 2.4 5.8 5.8 0 0 1 10.2 3 5.4 5.4 0 0 1 9.2 4V52c0 15-9 23-21 23h-3c-8 0-13-3.6-17-10L7.4 50.4a6 6 0 0 1 9.2-7.6l.4.5V11a7 7 0 0 1 7-7z" fill="#fff" stroke="#0b131d" stroke-width="3.6" stroke-linejoin="round"/><path d="M31 34v9M41.6 36v8M51.8 39v7" stroke="#0b131d" stroke-opacity=".45" stroke-width="2.4" stroke-linecap="round"/></svg>', WAY = '<svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20 20 8l12 12M8 34l12-12 12 12" stroke="#0b131d" stroke-width="10"/><path d="M8 20 20 8l12 12M8 34l12-12 12 12" stroke="#ffc24e" stroke-width="5.4"/></svg>'
-const BTN: Partial<Record<Hand, string>> = { scent: 'b2', howl: 'b4', stalk: 'b3', pounce: 'b1', flank: 'b5', drive: 'b5', follow: 'b5', ambush: 'b5' }
+export const HAND = '<svg viewBox="0 0 64 78"><path id="hd" d="M24 4a7 7 0 0 1 7 7v18.6a6 6 0 0 1 10.6 2.4 5.8 5.8 0 0 1 10.2 3 5.4 5.4 0 0 1 9.2 4V52c0 15-9 23-21 23h-3c-8 0-13-3.6-17-10L7.4 50.4a6 6 0 0 1 9.2-7.6l.4.5V11a7 7 0 0 1 7-7z" fill="#fff" stroke="#0b131d" stroke-width="3.6" stroke-linejoin="round"/><path d="M31 34v9M41.6 36v8M51.8 39v7" stroke="#0b131d" stroke-opacity=".45" stroke-width="2.4" stroke-linecap="round"/></svg>', WAY = '<svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20 20 8l12 12M8 34l12-12 12 12" stroke="#0b131d" stroke-width="10"/><path d="M8 20 20 8l12 12M8 34l12-12 12 12" stroke="#ffc24e" stroke-width="5.4"/></svg>'
+const BTN: Partial<Record<Hand, string>> = { slide: 'b1', lift: 'b1', scent: 'b2', howl: 'b4', stalk: 'b3', pounce: 'b1', flank: 'b5', drive: 'b5', follow: 'b5', ambush: 'b5' }
 const around = Array.from({ length: 16 }, (_, i) => ({ x: Math.cos(i * Math.PI / 8), y: Math.sin(i * Math.PI / 8) }))
 export class HUD {
   root: HTMLElement; private q = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!; private subT = 0; private cache: Record<string, string> = {}; private windA = 0; private mk: HTMLElement; private labels: HTMLElement[] = []
@@ -21,7 +21,9 @@ export class HUD {
       <div class="tl"><svg class="claws" viewBox="-14 -2 166 62">${claw('warm', 0, ICON.flame)}${claw('food', 19, ICON.meat)}${claw('sta', 38, ICON.bolt)}</svg><div class="pack"></div></div>
       <div class="top"><div class="obj"><i></i><b></b><u></u><span class="limits"></span></div><div class="alert"><svg viewBox="0 0 120 34"><path d="M10 26C34 4 86 4 110 26" stroke="#fff" stroke-opacity=".25" stroke-width="3" fill="none"/><path class="al" d="M10 26C34 4 86 4 110 26" stroke-width="3.4" fill="none" pathLength="100" stroke-dasharray="0 100"/><path d="M52 27c2-6 14-6 16 0-2 5-14 5-16 0z" fill="none" stroke="#fff" stroke-width="1.6"/><circle cx="60" cy="27" r="2.2" fill="#fff"/></svg></div><div class="bear"><b></b><i><u></u></i><em>${ICON.meat}</em><i class="k"><u></u></i></div></div>
       <div class="tr"><button data-act="pause" class="pz" aria-label="暫停">${ICON.pause}</button><button data-act="map" class="mm" aria-label="地圖"><canvas width="184" height="184"></canvas><i class="wind">${ICON.wind}</i><b data-n=""></b></button></div>
-      <div class="mk"><div><i></i><b></b><u></u></div></div>
+      <svg class="snowline"><path fill="none" stroke-linecap="round"/></svg><i class="arrival"></i>
+      <div class="steps"></div>
+      <div class="mk"><div><i></i><b></b><u></u></div><small class="meters"></small></div>
       <div class="stick"><div class="knob"></div></div>
       <div class="btns"><button data-act="pounce" class="b1" aria-label="撲">${ICON.pounce}</button><button data-act="scent" class="b2" aria-label="嗅">${ICON.scent}</button><button data-act="stalk" class="b3" aria-label="潛">${ICON.stalk}</button><button data-act="howl" class="b4" aria-label="嚎">${ICON.howl}</button><i class="ring"><u></u></i><button data-act="cmd" class="b5" aria-label="群">${ICON.cmd}</button>
         <div class="wheel"><div data-ord="drive">${ICON.drive}<b>驅趕</b></div><div data-ord="flank">${ICON.flank}<b>包抄</b></div><div data-ord="ambush">${ICON.ambush}<b>伏擊</b></div><div data-ord="follow">${ICON.follow}<b>跟隨</b></div></div></div>
@@ -34,7 +36,7 @@ export class HUD {
       this.sr = parseFloat(css.getPropertyValue('--sr')) || 0
       this.sb = parseFloat(css.getPropertyValue('--sb')) || 0
       this.st = parseFloat(css.getPropertyValue('--st')) || 0
-      this.layoutControls(); this.controls = []
+      if(!this.root.classList.contains('simple'))this.layoutControls(); this.controls = []
     }; inset(); addEventListener('resize', () => { inset(); this.rehand() })
   }
   // 窄框把四個動作排在輪盤四角。方向選項與手指共用位移，保留左側 45%。
@@ -135,8 +137,9 @@ export class HUD {
   }
   /** 有急事時先鎖住目標，任務每幀的更新就不會蓋掉它 */ lock: [Icon, string] | null = null
   /** 現在要做什麼：一個圖示加一個短詞；短詞三秒後收起來，只留圖示。n／of 畫成圓點 */
+  get symbol(){return this.cache.icon as Icon|''}
   objective(icon: Icon | '', word = '', n = 0, of = 0) {
-    if (this.lock) { [icon, word] = this.lock; n = of = 0 } if (this.cache.icon !== icon || this.cache.word !== word) { this.cache.icon = icon; this.cache.word = word; this.cache.obj = icon + word; const o = this.q('.obj'); o.querySelector('i')!.innerHTML = icon ? ICON[icon] : ''; this.mk.querySelector('b')!.innerHTML = ICON[icon || 'follow']; const b = o.querySelector('b')!; if (b.textContent !== word) { b.textContent = word; if (word) this.again(o, 'in') } o.classList.toggle('off', !icon) }
+    if (this.lock) { [icon, word] = this.lock; n = of = 0 } if (this.cache.icon !== icon || this.cache.word !== word) { this.cache.icon = icon; this.cache.word = word; this.cache.obj = icon + word; const o = this.q('.obj'); o.querySelector('i')!.innerHTML = icon ? ICON[icon] : ''; if(!this.root.classList.contains('simple'))this.mk.querySelector('b')!.innerHTML = ICON[icon || 'follow']; const b = o.querySelector('b')!; if (b.textContent !== word) { b.textContent = word; if (word) this.again(o, 'in') } o.classList.toggle('off', !icon) }
     if (this.num('dots', of ? of * 1024 + n : 0)) this.q('.obj u').innerHTML = Array.from({ length: of }, (_, i) => `<s class="${i < n ? 'on' : ''}"></s>`).join('')
   }
   private limits = false
@@ -187,12 +190,16 @@ export class HUD {
     const b = this.q('.bear'); b.classList.toggle('on', !!n); if (n) { this.set('beari', n, () => (b.querySelector('b')!.innerHTML = ICON[n])); b.querySelector<HTMLElement>('i u')!.style.width = v * 100 + '%'; b.classList.toggle('solo', food < 0); b.querySelector<HTMLElement>('i.k u')!.style.width = Math.max(0, food) * 100 + '%' } }
   /** 對手的氣勢被削掉：氣勢條閃一下 */ sting() { this.again(this.q('.bear'), 'hit') }
   // 只在換場或尺寸改變後量按區。標記依投影往周圍找空位，重用上一格的陣列。
-  private controls: DOMRect[] = []
+  private stickStyle?: CSSStyleDeclaration
+  private controls: Pick<DOMRect, 'left'|'right'|'top'|'bottom'>[] = []
   private spots: {x: number; y: number; r: number}[] = []
   private used = 0
   private measureControls() {
     if (!this.controls.length) {
-      for (const el of this.root.querySelectorAll<HTMLElement>('.tr button,.btns button,[data-ord]')) this.controls.push(el.getBoundingClientRect())
+      for (const el of this.root.querySelectorAll<HTMLElement>('.tr button,.btns button,[data-ord]')) {
+        const {left,right,top,bottom} = el.getBoundingClientRect()
+        this.controls.push({left,right,top,bottom})
+      }
     }
     return this.controls.length - (this.root.classList.contains('demo') || this.root.classList.contains('cmdopen') ? 0 : 4)
   }
@@ -200,7 +207,7 @@ export class HUD {
     const count = this.measureControls()
     const left = this.sl + r, right = VIEW.w - this.sr - r
     const top = this.st + (this.limits ? 78 : 48) + r, bottom = VIEW.h - this.sb - r
-    const stick = this.q('.stick').style
+    const stick = this.stickStyle ||= this.q('.stick').style
     const sx = parseFloat(stick.left) || this.sl + (VIEW.w <= 620 ? 76 : 104), sy = parseFloat(stick.top) || VIEW.h - this.sb - 100
     const cx = Math.max(left, Math.min(right, x)), cy = Math.max(top, Math.min(bottom, y))
     const spot = this.spots[this.used] ||= { x: 0, y: 0, r: 0 }
@@ -259,7 +266,7 @@ export class HUD {
   /** 任務現在要玩家做的手勢 */ get asks() { return this.hk }
   coax(k: Hand) { if (!this.reeling) this.showHand(k) }
   /** 系統正在幫忙走 */ auto(v: boolean) { if (this.num('aut', +v)) this.root.classList.toggle('auto', v) }
-  /** 系統幫忙按一下：鈕真的凹下去，看得出來 */ press(k: Hand) { const b = BTN[k]; if (!b) return; const e = this.q('.' + b); this.root.classList.add('auto'); e.classList.add('hit'); this.later(() => { e.classList.remove('hit'); this.root.classList.toggle('auto', !!this.nums.aut) }, 420) }
+  /** 系統幫忙按一下：鈕真的凹下去，看得出來 */ press(k: Hand) { const b = BTN[k]; if (!b) return; const e = this.q(this.root.classList.contains('simple')?'.b1':'.'+b); this.root.classList.add('auto'); e.classList.add('hit'); this.later(() => { e.classList.remove('hit'); this.root.classList.toggle('auto', !!this.nums.aut) }, 420) }
   /** 搖桿要往哪一邊推：0 是正前方，正的往左 */ aim(a: number) { const n = Math.round(a / (Math.PI / 8)); if (this.num('aim', n)) { const e = this.q('.hand'), q = -n * Math.PI / 8; e.style.setProperty('--an', q.toFixed(2) + 'rad'); e.style.setProperty('--ux', Math.sin(q).toFixed(2)); e.style.setProperty('--uy', (-Math.cos(q)).toFixed(2)) } }
   /** 搖桿換了位置，手跟著過去 */ rehand() { const k = this.cache.hand as Hand; if (k) { this.cache.hand = '~'; this.showHand(k); for (const a of this.q('.hand').getAnimations({ subtree: true })) a.currentTime = 0 } }
   /** 手放在真正要按的地方：按鈕、搖桿，或右半邊畫面 */
@@ -287,7 +294,7 @@ export class HUD {
   private showHand(kind: Hand) {
     if (this.cache.hand === kind) return
     this.set('hand', kind, () => {
-      const h = this.q('.hand'), b = BTN[kind], ord = b === 'b5'; this.root.querySelectorAll('.guide').forEach((e) => e.classList.remove('guide')); this.root.querySelectorAll('.wheel .want').forEach((e) => e.classList.remove('want')); this.root.classList.toggle('demo', ord); if (!kind) { h.className = 'hand'; return }
+      const h = this.q('.hand'), b = BTN[kind] && this.root.classList.contains('simple') ? 'b1' : BTN[kind], ord = b === 'b5'; this.root.querySelectorAll('.guide').forEach((e) => e.classList.remove('guide')); this.root.querySelectorAll('.wheel .want').forEach((e) => e.classList.remove('want')); this.root.classList.toggle('demo', ord); if (!kind) { h.className = 'hand'; return }
       if (kind === 'look') this.lookPath(h); else { const r = this.q(b ? '.' + b : '.stick').getBoundingClientRect(); h.style.left = `${r.x + r.width / 2}px`; h.style.top = `${r.y + r.height / 2}px` } if (b) this.q('.' + b).classList.add('guide'); h.style.removeProperty('--gx'); h.style.removeProperty('--gy')
       if (ord) { const item = this.q('[data-ord=' + kind + ']'); item.classList.add('want'); h.style.setProperty('--gx', item.style.left); h.style.setProperty('--gy', item.style.top) }
       h.className = 'hand on h-' + kind + (/^(move|soft|dash)$/.test(kind) ? ' h-way' : '')
@@ -298,7 +305,11 @@ export class HUD {
   reel(list: Hand[], done: () => void) {
     let i = -1; const p = this.panel(`<div class="rd">${list.map(() => '<s></s>').join('')}</div>`, 'reel'); this.aim(0); this.wasJump = this.root.classList.contains('jump'); this.root.classList.add('reeling')
     const next = () => { this.drop(this.reeling); if (++i >= list.length) { this.unreel(); done(); return } this.root.querySelectorAll('.btns button').forEach((b) => b.classList.toggle('lock', !b.matches('.b1,.' + (BTN[list[i]] || 'b1')))); p.querySelectorAll('.rd s').forEach((e, n) => e.classList.toggle('on', n <= i)); if (this.root.classList.contains('chorus')) this.root.classList.toggle('jump', list[i] === 'pounce')
-      this.cache.hand = '~'; this.showHand(list[i]); this.reeling = this.later(next, 3300) }; p.onpointerdown = (e) => { e.preventDefault(); next() }; next()
+      if (this.root.classList.contains('descent')) {
+        this.act(list[i] === 'lift' ? 'pounce' : list[i] === 'pounce' ? 'carry' : 'ski')
+        this.aim(-Math.PI / 2)
+      }
+      this.cache.hand = '~'; this.showHand(list[i] === 'post' ? '' : list[i]); this.reeling = this.later(next, 3300) }; p.onpointerdown = (e) => { e.preventDefault(); next() }; next()
   }
   private unreel() { if (!this.reeling) return; this.drop(this.reeling); this.reeling = 0; this.root.classList.remove('reeling'); this.root.classList.toggle('jump', this.wasJump); this.showHand(''); this.cache.ul = ''; this.need(['pause', 'pounce']); this.q('.panel').onpointerdown = null }
   get allowed() { return this.can }
@@ -327,15 +338,15 @@ export class HUD {
     if (this.num('alt', +alt)) this.q('.b1').classList.toggle('alt', alt)
   }
   /** 大按鈕：現在按不出來就暗，對手就在嘴邊就亮 */ ready(n: number) { if (this.num('rdy', n)) { const c = this.q('.b1').classList; c.toggle('dull', n === 0); c.toggle('hot', n === 2) } }
-  /** 嚎叫鍵：剛嚎過要等一下，先暗著 */ voice(on: boolean) { if (this.num('vc', +on)) this.q('.b4').classList.toggle('dull', !on) }
+  /** 嚎叫鍵：剛嚎過要等一下，先暗著 */ voice(on: boolean) { if (this.num('vc', +on)) this.q('.b4')?.classList.toggle('dull', !on) }
   /** 用熟的群令把字收起來 */ known(a: string[]) { this.set('kn', a.join(), () => this.root.querySelectorAll<HTMLElement>('.wheel [data-ord]').forEach((b) => b.classList.toggle('kn', a.includes(b.dataset.ord!)))) }
-  stalkOn(v: boolean) { if (this.num('st', +v)) this.q('.b3').classList.toggle('active', v) }
+  stalkOn(v: boolean) { if (this.num('st', +v)) this.q('.b3')?.classList.toggle('active', v) }
   /** 並肩奔跑時，力氣條會亮起來 */ side(v: boolean) { if (this.num('side', +v)) this.q('.claws').classList.toggle('duo', v) }
   /** 嚎叫對決：圈縮到按鈕邊緣（k=1）就是按下的時刻 */
   duel(k: number | null, res = '') {
     if (res && this.root.classList.contains('chorus')) {
       // 回饋留在剛按的按鈕，不隨下一拍換位或被縮圈蓋掉。
-      const b = this.q(this.root.classList.contains('jump') ? '.b1' : '.b4')
+      const b = this.q(this.root.classList.contains('simple')||this.root.classList.contains('jump') ? '.b1' : '.b4')
       b.classList.remove('good', 'miss')
       requestAnimationFrame(() => { if (this.root.classList.contains('chorus')) b.classList.add(res) })
       this.duel(null)

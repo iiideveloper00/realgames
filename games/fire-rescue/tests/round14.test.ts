@@ -63,9 +63,12 @@ test('16-02 最後一下剛轉好、發獎前別頁已結算，不再領第二�
 }))
 test('16-10 三星邊界和畫面同一秒，45.001 秒就顯示 0:46',()=>local(()=>{
   for(const [time,stars,label] of [[45,3,'0:45'],[45.001,2,'0:46']] as const) {
-    const g=board(), clock={textContent:'',parentElement:{classList:{toggle:(k:string,on:boolean)=>{assert.equal(k,'late');assert.equal(on,stars===2)}}}}
+    let late=false, calls=0
+    const g=board(), clock={textContent:'',parentElement:{classList:{toggle:(k:string,on:boolean)=>{assert.equal(k,'late');late=on;calls++}}}}
+    g.pipes.clock=clock;g.pipes.tick(45,45)
+    assert.equal(calls,1);assert.equal(late,false)
     g.t=time; g.pipes.clock=clock; g.pipes.tick(g.t,g.m.par)
-    assert.equal(clock.textContent,label)
+    assert.equal(clock.textContent,label);assert.equal(late,stars===2);assert.equal(calls,stars===2?2:1)
     for(let i=0;i<13;i++)g.turnPipe(g.pipes.next)
     assert.equal(g.res.stars,stars)
   }
@@ -76,10 +79,18 @@ test('16-16 凍結保存第一步前的毫秒，重複暫停只恢復自己的�
   p.el={getAnimations:()=>[anim,{...anim,playState:'paused'}],querySelector:(q:string)=>q.includes('[data-a')?{firstElementChild:{setAttribute:noop}}:null}
   const app=Object.assign(Object.create(App.prototype),{framed:true,portal:true,fg:true,run:g,
     input:g.h.input,coach:g.h.coach,scr:{querySelectorAll:()=>[]},audio:{pause:noop}})
+  let paid=0
+  Object.assign(app,{mode:'play',upright:false,noRender:true,slow:1,frames:[],last:0,mt:0,t:0,
+    q:{frame:noop},pl:g.w.pl,audio:{pause:noop,warmAudio:noop},soon:[{t:.06,f:()=>paid++}]})
   g.t=1.375; app.quiet()
+  const over=g.over
+  for(let n=1;n<=180;n++)app.frame(n*20)
+  assert.equal(g.t,1.375);assert.equal(g.over,over);assert.equal(paid,0)
   assert.equal(S.load().pipes?.ms,1375)
   app.fg=false; app.portal=false; app.quiet(); app.fg=true; app.quiet()
   assert.equal(g.t,1.375); assert.deepEqual(calls,['stop','go'])
+  for(let n=181;n<=186;n++)app.frame(n*20)
+  assert.ok(g.t>1.375);assert.equal(paid,1)
 }))
 test('16-03 讀寫之間第 65 頁結清本頁，這一趟仍入帳一次',()=>local(data=>{
   const a=S.load(); win(a,M[8],3)
@@ -322,6 +333,20 @@ test('接通水線 10 局，等手勢再反應 1.2 秒，含鄰格、空白、�
     const el={style,dataset:{} as any,classList:{remove:noop,toggle:noop}}
     const hand=Object.assign(Object.create(Hand.prototype),{el,p:{},v:[0,0],x:0,y:0,n:0,touch:true})
     const blank=button()
+    const hit=(x:number,y:number)=>cells.find(b=>{
+      const r=b.getBoundingClientRect()
+      return x>=r.left&&x<r.left+tile&&y>=r.top&&y<r.top+tile
+    })??blank
+    const doc={elementFromPoint:(x:number,y:number)=>({closest:()=>hit(x,y)===blank?null:hit(x,y)})}
+    for(const b of cells) Object.assign(b,{ownerDocument:doc})
+    const before=[...p.state.left]
+    const edge=90+tile-5
+    send(cells[0],'pointerdown',1,edge,28);send(cells[0],'pointerup',1,edge+15,28)
+    assert.deepEqual(p.state.left,before)
+    for(const id of [1,2])send(cells[0],'pointerdown',id,115,28)
+    for(const id of [1,2])send(cells[0],'pointercancel',id,115,28)
+    for(const id of [1,2])send(cells[0],'pointerup',id,115,28)
+    assert.deepEqual(p.state.left,before)
     for(let n=0;n<32&&!g.done;n++){
       for(let j=0;j<200 && !g.h.coach.cur;j++) g.update(1/30)
       const demo=g.h.coach.cur
@@ -333,14 +358,22 @@ test('接通水線 10 局，等手勢再反應 1.2 秒，含鄰格、空白、�
         return x>=left && x<left+tile && y>=top && y<top+tile
       })
       assert.equal(cells[target].className,'target')
-      assert.ok(y+(90+22)*style['--pipe-scale']<=cells[target].getBoundingClientRect().top+tile+4)
+      // 共用 82×100 白手橫放，點按只沿 X 移動。指尖右側最寬 46 px，不能垂到下一列。
+      assert.match((el as any).className,/pipeHand/)
+      assert.ok(y+46<=cells[target].getBoundingClientRect().top+tile+4)
       for(let j=0;j<36;j++)g.update(1/30)
       const miss=(n+seed)%5>=3, neighbor=target%3===2?target-1:target+1
       const b=miss ? [blank,cells[neighbor],cells[0]][(n+seed)%3] : cells[target]
       const r=b===blank?null:(b as typeof cells[number]).getBoundingClientRect()
       const px=miss?(r?r.left+tile/2:5):x, py=miss?(r?r.top+tile/2:5):y
-      send(b,'pointerdown',1,px,py); send(b,'pointerdown',2,px,py)
-      send(b,'pointercancel',1+seed%2,px,py); send(b,'pointerup',2-seed%2,px,py)
+      const receiver=hit(px,py)
+      assert.equal(receiver,b)
+      send(receiver,'pointerdown',1,px,py); send(receiver,'pointerdown',2,px,py)
+      send(receiver,'pointercancel',1+seed%2,px,py)
+      const prior=[...p.state.left]
+      send(receiver,'pointerup',1+seed%2,px,py)
+      assert.deepEqual(p.state.left,prior)
+      send(receiver,'pointerup',2-seed%2,px,py)
       hand.show(null)
     }
     assert.ok(g.done && g.res.ok && g.h.save.seen.c_pipe)
@@ -378,3 +411,13 @@ test('接通水線舊檔解鎖，未轉對不學會，關頁續接，通關當�
     assert.equal(S.merge(z,g.h.save).pipes?.round,1)
   } finally {delete env.localStorage}
 })
+
+test('水管過關後重開，最佳時間保留足以判星的毫秒',()=>local(()=>{
+  const g=board();g.t=45.04
+  for(let i=0;i<13;i++)g.turnPipe(g.pipes.next)
+  assert.equal(g.res.stars,2)
+  assert.equal(S.load().best.pipes.time,45.04)
+  const h=board();h.t=44.52
+  for(let i=0;i<13;i++)h.turnPipe(h.pipes.next)
+  assert.ok(h.res.paid.fast)
+}))

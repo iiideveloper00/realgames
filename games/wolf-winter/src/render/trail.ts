@@ -79,11 +79,13 @@ export class Trail {
   update(r: THREE.WebGLRenderer, fx: number, fz: number, storm: number) {
     const now = U.uTime.value; this.life.value = 1500 - storm * 1390; const snap = 8, cx = Math.round(fx / snap) * snap, cz = Math.round(fz / snap) * snap
     const moved = cx !== this.center.x || cz !== this.center.y; const old = r.getRenderTarget(), ac = r.autoClear
-    if (moved || now - this.lastFull > (storm > .3 ? 6 : 40)) {
+    const full = moved || now - this.lastFull > (storm > .3 ? 6 : 40)
+    if (!full && !(this.np && (Math.abs(now - this.lastInc) > .03 || this.np > 96))) return
+    if (full) {
       this.center.set(cx, cz); this.uni.uTrailC.value.x = cx; this.uni.uTrailC.value.y = cz; this.lastFull = now
       if (this.late) { const b = (this.gFull.attributes.a as THREE.InterleavedBufferAttribute).data, s = (this.head - this.late + MAX) % MAX, k = Math.min(this.late, MAX - s); b.addUpdateRange(s * F, k * F); if (k < this.late) b.addUpdateRange(0, (this.late - k) * F); b.needsUpdate = true; this.late = 0 } this.gFull.instanceCount = this.n; this.full.visible = true; this.inc.visible = false
       r.setRenderTarget(this.rt); r.setClearColor(0, 1); r.autoClear = true; r.render(this.scene, this.cam); this.np = 0
-    } else if (this.np && (Math.abs(now - this.lastInc) > .03 || this.np > 96)) {   // 一秒最多蓋 30 批：每批都要把整張圖的縮小版重算一次
+    } else {   // 一秒最多蓋 30 批：每批都要把整張圖的縮小版重算一次
       this.lastInc = now
       for (let i = 0; i < this.np; i++) { const p = this.pending[i] * F; for (let k = 0; k < F; k++) this.incData[i * F + k] = this.data[p + k] } const b = (this.gInc.attributes.a as THREE.InterleavedBufferAttribute).data; b.addUpdateRange(0, this.np * F); b.needsUpdate = true; this.gInc.instanceCount = this.np; this.full.visible = false; this.inc.visible = true
       r.setRenderTarget(this.rt); r.autoClear = false; r.render(this.scene, this.cam); this.np = 0

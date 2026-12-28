@@ -1,0 +1,31 @@
+#rappel{position:absolute;inset:var(--st) var(--sr) var(--sb) var(--sl);touch-action:none;pointer-events:auto;font-variant-numeric:tabular-nums}
+#rappel>*{position:absolute}
+#rappel [hidden],#rappel.end>:not(.result){display:none!important}
+#rappel button{height:62px;width:62px;border-radius:50%;touch-action:none;bottom:20px;font-size:16px}
+#rappel .work{background:radial-gradient(closest-side,#332116 88%,transparent 89%),conic-gradient(var(--ok) var(--work,0deg),#301507cc 0)}
+#rappel .finger{position:absolute;top:calc(50% - 8px);left:calc(50% - 28px);pointer-events:none;color:#2d170b;animation:ropePress 1.65s infinite;transform-origin:19px 7px;filter:drop-shadow(1px 3px 2px #1d100c)}
+#rappel .finger path:first-child{fill:#fff1d0}
+@keyframes ropePress{0%,100%{transform:translateY(-19px);opacity:0}20%,85%{transform:translateY(0) scale(.91);opacity:1}}
+.feedbackPaused #rappel *,.feedbackPaused #rappel *:after{animation-play-state:paused!important}
+#rappel .result{left:50%;transform:translateX(-50%);bottom:16px;padding:8px 13px;white-space:nowrap}
+#rappel .result button{width:54px;height:54px;margin-left:4px;color:var(--acc)}
+#ui :is(#rappel,#flight) :is(.pause,.ib){left:auto;right:20px;top:20px;width:56px;height:56px;border-radius:50%}
+#ui #rappel .work{right:26px;bottom:26px;width:100px;height:100px;border:3px solid var(--acc);color:var(--acc)}
+#ui #rappel.swap .work{left:34px;right:auto}
+#rappel .result,#flight .score{bottom:20px;display:flex;align-items:center;background:#21140de3;border-radius:22px;padding:8px}
+#rappel .result button{border:1px solid var(--acc);background:#24140c;border-radius:50%;display:grid;place-items:center}
+#ui .pad{bottom:24px;left:42px;width:112px;height:112px;border-radius:50%;background:#29171077;border:2px solid #ffe1bb88;display:grid;place-items:center;pointer-events:none}
+#ui .swap .pad{left:auto;right:42px}
+.pad b{width:48px;height:48px;border-radius:50%;background:#fee0bd66;border:1px solid #fff9}
+.pad.move i{position:absolute;top:calc(50% - 8px);left:calc(50% - 28px);animation:iceDrag 1.5s infinite}
+.pad i path:first-child{fill:#ffe8c9}
+#ui .destination{left:0;top:0;margin:-28px;width:56px;height:56px;display:grid;place-items:center;border:2px solid var(--acc);border-radius:50%;background:#24140ccc;box-shadow:0 0 17px #ffab52a6;pointer-events:none}
+.destination b{position:absolute;top:64px;line-height:17px;white-space:nowrap;text-shadow:1px 1px 4px #000;font-size:14px}
+.destination.bounce{box-shadow:0 0 18px #ffc377}
+.destination.led{color:var(--ice)}
+#ui .beam{left:0;top:0;transform-origin:left center;height:5px;pointer-events:none;background:repeating-linear-gradient(90deg,#ffb552 0 9px,transparent 9px 19px);animation:flow .62s linear infinite;filter:drop-shadow(0 1px 2px #1d0d05)}
+@keyframes flow{to{background-position:19px 0}}
+ .destination i{display:grid}
+.sparkle{left:44%;top:30%;font-size:32px;color:#ffda83;opacity:0;pointer-events:none}
+#flight .meter{left:20px;right:auto;top:20px}
+#flight .score{bottom:20px}

@@ -1,4 +1,5 @@
 // 雲梯救援：站在雲梯籃裡，左手開籃子、右手轉頭瞄準。先用水壓住窗口的火，再把人扶進籃子送下去。
+import { view } from './screen.ts'
 import { keep } from './save.ts'
 import * as THREE from 'three'
 import type { MissionDef } from '../missions.ts'
@@ -6,7 +7,7 @@ import { COLS, CW, FH, FLOOR, ROWS, SILL, TowerSim, WH, WW, Y0, type TV } from '
 import { Builder } from '../render/geo.ts'
 import { chunks } from '../render/road.ts'
 import { nightSky } from '../render/street.ts'
-import { skyline } from '../render/skyline.ts'
+import { skyline, roof } from '../render/skyline.ts'
 import { mat, patch, PL, tex, W } from '../render/mats.ts'
 import { Truck, TX, TY, strobe } from '../render/truck.ts'
 import { Person } from '../render/people.ts'
@@ -44,15 +45,30 @@ export class Tower {
     for (let r = 0; r < ROWS; r++) { const y = wy(r) + SILL; for (let c = 0; c <= COLS; c++) { const a = c ? wx(c - 1) + WW / 2 : X0, e = c < COLS ? wx(c) - WW / 2 : X0 + w; b.quad(wall, [a, y, z], [e - a, 0, 0], [0, WH, 0]) } b.box('concrete', X0 + w / 2, wy(r) - 0.12, z + 0.05, w + 0.1, 0.14, 0.16, 0.02)
       for (let c = 0; c < COLS; c++) { const x = wx(c), L = x - WW / 2, R = x + WW / 2, d = 0.24, k = (r * 31 + c * 17) % 7; b.quad('concrete', [L, y, z], [0, 0, -d], [0, WH, 0]); b.quad('concrete', [R, y, z - d], [0, 0, d], [0, WH, 0]); b.quad('concrete', [L, y, z], [WW, 0, 0], [0, 0, -d]); b.quad('concrete', [L, y + WH, z - d], [WW, 0, 0], [0, 0, d]); const Z = z - d, D = 2.3, l = x - CW / 2 + 0.12, rr = x + CW / 2 - 0.12, f = wy(r), top = f + FH - 0.2
         b.quad('plaster', [l, f, Z - D], [rr - l, 0, 0], [0, top - f, 0]); b.quad('plaster', [l, f, Z], [0, 0, -D], [0, top - f, 0]); b.quad('plaster', [rr, f, Z - D], [0, 0, D], [0, top - f, 0]); b.quad('ceiling', [l, top, Z - D], [rr - l, 0, 0], [0, 0, D]); b.quad('wood_floor', [l, f, Z], [rr - l, 0, 0], [0, 0, -D]); b.box('veneer', x + 0.75, f, Z - D + 0.32, 1, 1.9, 0.5, 0.02); b.box('metal', x, y - 0.03, z + 0.03, WW + 0.14, 0.05, 0.1, 0.01); b.box('metal', x, y + WH - 0.02, z + 0.02, WW + 0.14, 0.05, 0.06, 0.01); for (const s of [-1, 1]) b.box('metal', x + s * (WW / 2 + 0.03), y, z + 0.02, 0.06, WH, 0.06, 0.01)
-        if (k === 1 || k === 4) { b.box('white', x + 1.28, y + 0.1, z + 0.22, 0.78, 0.55, 0.34, 0.03); b.cyl('metalD', x + 1.16, y + 0.38, z + 0.39, 0.22, 0.22, 0.012, 14, 1.571) } if (k === 2) b.quad('curtain', [L, y, Z + 0.03], [WW * 0.45, 0, 0], [0, WH, 0]); if (k === 5) b.push(x, y + WH + 0.05, z + 0.3, 0, 0.2).box((r + c) % 3 ? 'gasgrey' : 'green', 0, 0, 0, WW + 0.3, 0.03, 0.66, 0.006).pop() } }
+        // 窗洞之外才加窗台、滴水槽和管線，保留籃子與受困者的淨空。
+        b.box('concrete',x,y-.11,z+.105,WW+.27,.083,.29,.009)
+        b.quad('metalD',[L-.07,y-.144,z+.006],[WW+.14,0,0],[0,.044,0])
+        if(c===1||c===4){
+          const u=x+1.78
+          b.cyl('metalD',u,f,z+.17,.057,.057,FH,8)
+          b.cyl('metal',u,f+.43,z+.17,.079,.079,.11,8)
+          b.box('metalD',u,f+.44,z+.074,.11,.055,.17)
+        }
+        if(k===0||k===3||k===6){
+          const a=k===3?L+.16:R-.16
+          for(let j=0;j<4;j++)b.quad('curtain',[a-.16+j*.08,y,Z+(j%2?.005:.055)],[.081,0,j%2?.05:-.05],[0,WH,0])
+        }
+        if (k === 1 || k === 4) { b.box('white', x + 1.28, y + 0.1, z + 0.173, 0.78, 0.55, 0.34, 0.03); b.cyl('metalD', x + 1.16, y + 0.38, z + 0.343, 0.22, 0.22, 0.012, 14, 1.571)
+          for(const dx of [1.04,1.53])b.box('metalD',x+dx,y+.045,z+.2,.055,.055,.42)
+          for(let n=-2;n<=2;n++)b.box('metal',x+1.16,y+.37+n*.072,z+.358,.35,.018,.02,0) } if (k === 2) b.quad('curtain', [L, y, Z + 0.03], [WW * 0.45, 0, 0], [0, WH, 0]); if (k === 5) b.push(x, y + WH + 0.05, z + 0.3, 0, 0.2).box((r + c) % 3 ? 'gasgrey' : 'green', 0, 0, 0, WW + 0.3, 0.03, 0.66, 0.006).pop() } }
     b.tube('metalD', [[X0 + 0.35, 0, z + 0.08], [X0 + 0.35, H / 2, z + 0.08], [X0 + 0.35, H, z + 0.08]], 0.055, 8, 8); b.tube('metalD', [[X0 + w - 0.3, 0, z + 0.08], [X0 + w - 0.3, H / 2, z + 0.08], [X0 + w - 0.3, H, z + 0.08]], 0.055, 8, 8); b.box('concrete', X0 + w / 2, H + 0.9, z - 3, w + 0.4, 0.5, 6.6, 0.03); b.quad('concrete', [X0, 0, z - 6], [0, 0, 6], [0, H + 1, 0]); b.quad('concrete', [X0 + w, 0, z], [0, 0, -6], [0, H + 1, 0])
+    roof(b,X0,z,w,H+.9,-1,13)
     // 一樓：騎樓鐵門與招牌
     for (let c = 0; c < COLS; c++) { const x = wx(c), q = (c * 3 + 1) % 8, r = q >> 2; b.quad('shop', [x - 1.42, 0.15, z + 0.04], [2.84, 0, 0], [0, 2.75, 0], 1, [(q % 4) / 4 + 0.004, 0.754 - r * 0.25, (q % 4) / 4 + 0.246, 0.998 - r * 0.25]); b.box('gasgrey', x - 1.45, 0.15, z + 0.08, 0.1, 2.8, 0.12, 0.01) } b.quad('sign2', [X0 + 2, 2.95, z + 0.2], [4.6, 0, 0], [0, 0.62, 0], 1, [0, 0.625, 1, 0.75]); b.quad('sign2', [X0 + 14, 2.95, z + 0.2], [4.6, 0, 0], [0, 0.62, 0], 1, [0, 0.25, 1, 0.375]); return b.build() }
-  private makeBucket() { const b = new Builder(), a = 1.0, d = 0.62; b.box('metalD', 0, -0.08, 0, a * 2, 0.08, d * 2, 0.02); for (let i = -3; i <= 3; i++) b.box('alu', i * 0.28, 0.0, 0, 0.05, 0.015, d * 1.9, 0.004); for (const y of [0.5, 1.02]) { for (const s of [-1, 1]) { b.cyl('alu', -a, y, s * d, 0.022, 0.022, a * 2, 10, 0, -1.571); b.cyl('alu', s * a, y, -d, 0.022, 0.022, d * 2, 10, 1.571) } } for (const x of [-a, 0, a]) for (const s of [-1, 1]) b.cyl('alu', x, 0, s * d, 0.022, 0.022, 1.04, 10); b.box('paintR', 0, 0.02, -d - 0.01, a * 2, 0.42, 0.03, 0.01); b.box('reflect', 0, 0.18, -d - 0.03, a * 1.9, 0.07, 0.012, 0.003); b.box('headl', -a + 0.12, 0.3, -d - 0.05, 0.16, 0.12, 0.04, 0.02); b.box('headl', a - 0.12, 0.3, -d - 0.05, 0.16, 0.12, 0.04, 0.02); b.box('metalD', 0, -0.42, d - 0.05, 0.5, 0.36, 0.34, 0.03); this.bucket.add(b.build()); this.scene.add(this.bucket)
-    // 四節伸縮梯
-    for (let s = 0; s < 4; s++) { const g = new Builder(), L = 7.4, w = 0.82 - s * 0.13, hh = 0.42 - s * 0.05; for (const e of [-1, 1]) { g.box('alu', L / 2, 0, (e * w) / 2, L, 0.07, 0.05, 0.01); g.box('alu', L / 2, hh, (e * w) / 2, L, 0.05, 0.04, 0.01); for (let x = 0; x < L - 0.3; x += 0.74) g.tube('alu', [[x, 0.05, (e * w) / 2], [x + 0.37, hh, (e * w) / 2], [x + 0.74, 0.05, (e * w) / 2]], 0.014, 2, 4) } for (let x = 0.2; x < L; x += 0.33) g.cyl('alu', x, 0.05, -w / 2, 0.015, 0.015, w, 6, 1.571); const o = g.build(); this.secs.push(o); this.scene.add(o) } }
+  private makeBucket() { for (const _ of buildRig(this.scene,this.bucket,this.secs)); }
   /** 籃子與梯子的位置（梯子從車頂伸到籃子底） */
-  private place() { const s = Math.sin(this.t * 0.9) * 0.02 * (1 + this.y * 0.05) + this.sway, B = this.bucket; B.position.set(this.x + s, this.y + Math.sin(this.t * 1.3) * 0.008, this.z); B.rotation.z = -this.vx * 0.006 + s * 0.12; const E = new THREE.Vector3(B.position.x, B.position.y - 0.3, this.z + 0.6), d = E.clone().sub(TT), L = d.length(), n = this.secs.length; this.secs.forEach((o, i) => { const u = (i / (n - 1)) * Math.max(0, L - 7.4); o.position.copy(TT).addScaledVector(d, u / L); o.position.y += i * 0.04; o.rotation.set(0, -Math.atan2(d.z, d.x), Math.asin(d.y / L), 'YXZ'); o.scale.x = Math.min(1, L / 7.4) }); this.truck.turn.rotation.y = -Math.atan2(d.z, d.x); this.cam.position.set(B.position.x, B.position.y + 1.56, this.z + 0.12) }
+  private arm = new THREE.Vector3()
+  private place() { const s = Math.sin(this.t * 0.9) * 0.02 * (1 + this.y * 0.05) + this.sway, B = this.bucket; B.position.set(this.x + s, this.y + Math.sin(this.t * 1.3) * 0.008, this.z); B.rotation.z = -this.vx * 0.006 + s * 0.12; const d = this.arm.set(B.position.x, B.position.y - 0.3, this.z + 0.6).sub(TT), L = d.length(), n = this.secs.length; this.secs.forEach((o, i) => { const u = (i / (n - 1)) * Math.max(0, L - 7.4); o.position.copy(TT).addScaledVector(d, u / L); o.position.y += i * 0.04; o.rotation.set(0, -Math.atan2(d.z, d.x), Math.asin(d.y / L), 'YXZ'); o.scale.x = Math.min(1, L / 7.4) }); this.truck.turn.rotation.y = -Math.atan2(d.z, d.x); this.cam.position.set(B.position.x, B.position.y + 1.56, this.z + 0.12) }
   private once(k: string, f: () => void) { if (!this.said.has(k)) { this.said.add(k); f() } }
   get people() { return this.sim.people.filter((v) => v.state === 'safe' && !v.bonus).length }
   /** 目前可以扶進籃子的人 */
@@ -74,8 +90,64 @@ export class Tower {
   help() { if (this.aim || this.done || this.target() || !this.knows('mvt')) return; const L = this.h.hud.suggest(); if (L && L.icon !== 'heat') this.toPin(L) }
   private seen = 0; private hand = 0; private look = 0
   private drift(dt: number): [number, number] | null { const i = this.h.input, H = this.h.hud; while (i.take('tap')) { const q = i.tapPin ?? H.pick(...i.tap); if (q) { this.toPin(q); if (this.aim) this.h.coach?.did('pt') } else this.h.coach?.fumble('pt') } if (i.looked !== this.seen) { this.seen = i.looked; this.hand = 1.2; this.look = 0 } this.hand -= dt; this.look -= dt; if (this.aim) this.look = 1.2; if (this.look > 0 && this.hand <= 0 && !i.spray) { const k = Math.min(1, dt * 2.4); this.yaw -= this.yaw * k; this.pitch += (-0.12 - this.pitch) * k } const g = this.aim; if (!g) return null; const dx = g[0] - this.x, dy = g[1] - this.y; if (Math.hypot(i.mx, i.my) > 0.15 || this.heat > 0.7 || (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) || (g[1] < 0.5 && this.y < 0.5)) { this.aim = null; H.select(null); return null } return [Math.max(-1, Math.min(1, dx * 0.9)), -Math.max(-1, Math.min(1, dy * 0.9))] }
+  private windowGoal?:TV
+  private jet=false
+  private own=false
+  private basket(dt:number){
+    const {h,sim:s}=this,g=h.guide!,i=h.input
+    if(g.freeze>0){g.freeze-=dt;return}
+    if(g.auto){this.heat=Math.min(.7,this.heat);for(const v of s.people)v.life=Math.max(v.life,12)}
+    const back=this.carry.length>=CAP || this.carry.length>0 && !s.people.some(v=>v.state==='wait')
+    let v=this.windowGoal
+    if(!v || v.state!=='wait'){
+      let best=Infinity
+      v=undefined
+      for(const o of s.people)if(o.state==='wait'){
+        const d=Math.hypot(wx(o.c)-this.x,wy(o.r)-this.y)+(o.bonus?10:0)
+        if(d<best){best=d;v=o}
+      }
+      this.windowGoal=v;this.first=v??null
+    }
+    const down=back||!v,x=down?this.x:wx(v!.c),y=down?.48:wy(v!.r)+.15
+    const dx=x-this.x,dy=y-this.y,d=Math.hypot(dx,dy),near=d<(down?.19:.6)
+    const id=down?'truck':v!.id
+    g.tick(dt,id,d)
+    if(i.touching && !this.own){this.jet=false;this.holdId='';this.hold=0}
+    const a=!down && near?this.act():null
+    const hot=!down && near && !this.clear(v!)
+    const b=this.holdId || this.jet?'':hot?'straight':a?.icon??''
+    const req=g.request(!!b,hot?'sp':'a_tower_'+a?.icon)
+    if(req){this.own=req==='manual';if(hot)this.jet=true;else this.holdId=a!.id}
+    const move=g.walking||g.helping||i.mx*dx-i.my*dy>.04
+    if(move && !near){
+      this.x+=dx/d*Math.min(d,dt*4.1);this.y+=dy/d*Math.min(d,dt*4.1)
+    }
+    if(near && !down && g.walking){g.walking=false;if(!g.helping)g.moved('mvt');g.made()}
+    this.z+=((near && !hot && !down?ZN:ZO)-this.z)*Math.min(1,dt*5)
+    this.place()
+    const lo=v?s.idx(v.r-1,v.c):-1
+    const ty=hot && lo>=0 && s.burn[lo]>.3?wy(v!.r-1)+1.6:y+1.38
+    this.yaw+=(-Math.atan2(dx,this.z-ZF)-this.yaw)*Math.min(1,dt*5)
+    this.pitch+=(Math.atan2(ty-this.y-1.56,Math.hypot(dx,this.z-ZF))-this.pitch)*Math.min(1,dt*5)
+    if(this.jet && !hot){this.jet=false;g.success('sp',this.own)}
+    this.fog=hot && this.z-ZF<3
+    s.step(dt*(g.slow?.4:1));this.water(dt,this.jet)
+    if(this.jet && this.flow>.1)s.splash(x-X0,ty,dt*8,this.fog)
+    this.events();this.pool.update(dt)
+    if(a && this.holdId===a.id){
+      if((this.hold+=dt/a.dur)>=1){a.run();g.success('a_tower_'+a.icon,this.own);this.holdId='';this.hold=0}
+    }else if(!a){this.holdId='';this.hold=0}
+    if(back && this.y<.8){this.unload();g.success()}
+    for(const p of this.persons.values())if(p.g.visible)p.update(dt)
+    this.cries(dt);this.view(dt,0,0)
+    g.world(this.cam,{x,y:ty,z:ZF,id,icon:down?'truck':hot?'straight':a?.icon??(v?.bonus?'paw':'carry')},b,['ladderT','carry','truck'],down?2:near?1:0,[view.w/2,view.h-48])
+    if(this.jet||this.holdId||g.walking||this.done)h.coach?.none()
+    else if(b)g.show()
+    else g.show({id:'basket',kind:'drag',at:[view.w/2,view.h-55],v:[g.pin!.x-view.w/2,g.pin!.y-view.h+55]})
+  }
   update(dt: number) {
-    const { h, sim: s } = this, inp = h.input, a = h.audio, H = h.hud; if (this.intro > 0) { this.opening(dt); return } if (!this.done) this.t += dt; else if ((this.over -= dt) <= 0 && this.res) { const r = this.res; this.res = null; h.end(r); return }
+    const { h, sim: s } = this, inp = h.input, a = h.audio, H = h.hud; if(h.guide && this.intro>0){this.intro=0;h.vm.root.visible=true;this.place()} if (this.intro > 0) { this.opening(dt); return } if (!this.done) this.t += dt; else if ((this.over -= dt) <= 0 && this.res) { const r = this.res; this.res = null; h.end(r); return }
+    if(h.guide){if(!this.done)this.basket(dt);return}
     const [lx, ly] = inp.look2(); this.yaw = Math.max(-2.9, Math.min(2.9, this.yaw - lx * 0.0036)); this.pitch = Math.max(-1.25, Math.min(1.2, this.pitch - ly * 0.0032)); if (inp.take('fog')) { this.fog = !this.fog; a.click(0.15, 1400); h.coach?.did(this.fog ? 'fg' : 'fs') }
     // 開籃子：左右平移、上下升降，有一點慣性
     if (this.pullT > 0) this.pullT -= dt; const ap = this.drift(dt), ca = this.reach(dt, inp.mx, inp.my), mx = this.done ? 0 : this.pullT > 0 ? this.pullX : ap ? ap[0] : ca[0], my = this.done ? 0 : this.pullT > 0 ? 0.35 : ap ? ap[1] : ca[1], q = Math.min(1, dt * 3.2), px = this.vx; this.vx += (mx * 3.3 * this.speed - this.vx) * q; this.vy += (-my * (my > 0 ? 3.6 : 3) * this.speed - this.vy) * q; this.x += this.vx * dt; this.y += this.vy * dt; const xa = X0 + 1, xb = X0 + COLS * CW - 1, yb = wy(ROWS - 1) + 0.7; if (this.x < xa || this.x > xb) { this.x = Math.max(xa, Math.min(xb, this.x)); this.vx = 0 } if (this.y < 0.45 || this.y > yb) { if (this.y < 0.45 && this.vy < -1.4) { this.shake = 0.4; a.step(1) } this.y = Math.max(0.45, Math.min(yb, this.y)); this.vy = 0 } const T0 = this.done ? null : this.target(), dock = T0 && Math.abs(this.x - wx(T0.c)) < 0.95 && Math.abs(this.y - wy(T0.r) - 0.15) < 0.8 && s.burn[s.idx(T0.r, T0.c)] < 0.35 && this.carry.length < CAP; this.z += Math.max(-dt * 3.4, Math.min(dt * 3.4, ((dock ? ZN : ZO) - this.z) * Math.min(1, dt * 4))); this.sway += ((px - this.vx) * 0.05 - this.sway) * Math.min(1, dt * 2)
@@ -142,18 +214,48 @@ export class Tower {
     const c: Coach | undefined = this.h.coach, i = this.h.input; if (!c) return; c.wait = this.green ? FIRST : this.h.save.best.tower ? IDLE : NEW; c.watch(dt, i, 'mvt', !this.done); const q = this.h.hud.suggest(), hot = this.hot, [e, v] = this.off(hot), /* 隔太遠、貼著牆斜斜地噴不到：先教他開過去，到了再教噴 */ fire = hot >= 0 && Math.abs(wx(hot % COLS) - this.x) < 6; c.wet(this.hitT > 0, fire, dt)
     /* 籃子要停的高度，不是標記的高度：標記在窗戶上面，照著推會停太高、接不到人 */ const ty = !q ? this.y : q.icon === 'truck' ? 0.4 : q.icon === 'heat' ? q.wy - 1.4 : wy(Math.round((q.wy - Y0 - SILL - WH - 0.42) / FH)) + 0.15, dx = q ? q.wx - this.x : 0, dy = this.y - ty, go = A ? null : !q ? c.push(0, -1, i, 'mvt') : Math.hypot(dx, dy) < 0.25 ? null : c.push(dx, dy, i, 'mvt')
     c.teach(dt, [this.fogT > 0 && !this.fog && tap('fg', '.fogb', 'Q'), !c.knows('mvt') && go, A && hold('a_tower_' + A.icon, '.a1', 'E'), fire && hold('sp', '.spray', 'R'), fire && c.knows('sp') && !c.knows('sa') && c.aim(e, v, i), fire && !c.knows('lk') && c.turn(e > 0 ? -1 : 1, 100), q && !q.off && q.icon !== 'heat' && !A && !fire && !c.knows('pt') && c.idle > 2.5 && { id: 'pt', kind: 'tap', at: [q.x, q.y] }, go, c.tour && c.turn(1), c.tour && hold('sp', '.spray', 'R'), c.tour && !this.fog && tap('fg', '.fogb', 'Q')]) }
-  finish(ok: boolean, why = '') { if (this.done) return; this.done = true; fails = ok ? 0 : fails + 1; this.over = ok ? 2 : 1.2; const P = this.sim.people, safe = P.filter((v) => v.state === 'safe'), all = P.every((v) => v.state === 'safe'); this.h.hud.acts([]); this.h.coach?.none(); this.res = { ok, why, time: this.t, saved: safe.map((v) => v.name), who: safe.map((v) => v.who), people: this.people, pets: safe.filter((v) => v.bonus).length, all, water: this.sim.used, stars: ok ? 1 + (all ? 1 : 0) + (this.t <= this.m.par && !this.pulls ? 1 : 0) : 0, m: this.m, air: 1, heat: this.maxHeat, bd: 0, left: 0 }; if (ok) { this.h.settle?.(this.res); this.h.audio.win() } else this.h.audio.fail() }
+  finish(ok: boolean, why = '') { if (this.done) return; this.done = true; fails = ok ? 0 : fails + 1; this.over = ok ? 2 : 1.2; const P = this.sim.people, safe = P.filter((v) => v.state === 'safe'), all = P.every((v) => v.state === 'safe'); this.h.hud.acts([]); this.h.coach?.none(); this.res = { ok, why, time: this.t, saved: safe.map((v) => v.name), who: safe.map((v) => v.who), people: this.people, pets: safe.filter((v) => v.bonus).length, all, water: this.sim.used, stars: ok ? 1 + (all ? 1 : 0) + (this.t <= this.m.par && !this.pulls ? 1 : 0) : 0, m: this.m, air: 1, heat: this.maxHeat, bd: 0, left: 0 }; if(ok && this.h.guide?.assisted)this.res.stars=1; if (ok) { this.h.settle?.(this.res); this.h.audio.win() } else this.h.audio.fail() }
   private view(dt: number, lx: number, ly: number) {
     const c = this.cam, t = this.t, sh = this.shake * this.shake * 0.03; this.shake = Math.max(0, this.shake - dt * 1.6); this.kick *= Math.exp(-dt * 6); c.rotation.set(this.pitch + this.kick * 0.012 + Math.sin(t * 41) * sh, this.yaw + Math.sin(t * 37) * sh, this.sway * 0.3 - this.vx * 0.004, 'YXZ'); this.h.vm.update(dt, { pose: this.hold > 0 && this.holdId[0] === 'g' ? 'axe' : 'hose', flow: this.flow, fog: this.fog, vx: 0, bob: 0, look: [lx, ly], size: 1, breath: 0, low: 0 }); this.dmg = Math.max(0, this.dmg - dt); this.fade = Math.max(0, this.fade - dt * 4)
     const u = this.pl.comp.uniforms; u.uTic.value = 0; u.uMask.value = 1; u.uBreath.value = 0; u.uWetV.value = this.rain * 0.35 + (this.fog && this.flow > 0.2 ? 0.25 : 0); u.uHeatV.value = Math.max(this.dmg, Math.max(0, this.heat - 0.35) * 1.5); u.uFlash.value = 0; u.uDark.value = Math.max(0, this.heat - 0.75) * 2; u.uHaze.value = this.near * 0.5; u.uSat.value = 1; u.uFade.value = Math.max(this.fade, this.done && !this.res?.ok ? 1 - this.over : 0); this.h.audio.mix({ fire: this.near, roar: this.near * 0.5, flow: this.flow, fog: this.fog, steam: 0, breath: 0, rate: 0, mask: false, low: false, amb: 1 }); this.h.hud.update(dt) }
   // ── 畫面 ──
+  private paneState = new Int8Array(COLS * ROWS).fill(-1)
+  private sootState = new Float32Array(COLS * ROWS).fill(-1)
+  private occupied = new Uint8Array(COLS * ROWS)
+  private nearest = new Int16Array(3)
+  private weight = new Float64Array(3)
   private M = new THREE.Matrix4(); private C = new THREE.Color()
   frame(dt: number, t: number) {
-    W.uTime.value = t; W.uIn.value = 0; W.uRain.value = this.rain; const s = this.sim, c = this.cam, F = this.fl; c.updateMatrixWorld(); const cp = c.getWorldPosition(this.v1), dir = c.getWorldDirection(this.v2); this.flick = 0.86 + 0.14 * Math.sin(t * 11.3) * Math.sin(t * 17.1 + 1) + 0.08 * Math.sin(t * 27.7); F.extra.length = 0; const L: [number, number][] = []; this.puff += dt
-    for (let i = 0; i < s.burn.length; i++) { const r = (i / COLS) | 0, q = i % COLS, x = wx(q), y = wy(r) + SILL, b = s.burn[i]; this.M.makeScale(s.broken[i] || s.people.some((v) => v.r === r && v.c === q) ? 0 : WW, WH, 1).setPosition(x, y + WH / 2, ZF - (this.lamps[i] ? 0.3 : 0.13)); this.panes.setMatrixAt(i, this.M); this.M.makeScale(b > 0.02 ? CW - 0.3 : 0, 2.6, 1).setPosition(x, wy(r) + 1.4, ZF - 2.5); this.glow.setMatrixAt(i, this.M); const on = this.lamps[i] && b < 0.05 && s.soot[i] < 0.25 && !s.broken[i] && !s.people.some((v) => v.r === r && v.c === q); this.M.makeScale(on ? WW : 0, WH, 1).setPosition(x, y + WH / 2, ZF - 0.2); this.lit.setMatrixAt(i, this.M); const fk = 0.75 + 0.25 * Math.sin(t * (9 + (i % 5)) + i); this.glow.setColorAt(i, this.C.setRGB(3.2 * b * fk, 1.05 * b * fk, 0.2 * b * fk)); const o = Math.min(1, s.soot[i] * 1.4); this.M.makeScale(o > 0.02 ? WW * (1 + o * 0.35) : 0, 0.6 + o * 2.1, 1).setPosition(x, y + WH * 0.82 + (0.6 + o * 2.1) / 2, ZF + 0.012); this.soot.setMatrixAt(i, this.M)
-      if (b < 0.05) { if (s.wet[i] > 0.4 && s.soot[i] > 0.1 && Math.random() < dt * 0.7) this.pool.steam(x, y + WH, ZF + 0.2, 0.5); continue } const dy = y - cp.y, dx = x - cp.x; L.push([i, b / (6 + dx * dx + dy * dy)]); const f = (i * 0.37) % 1; F.extra.push({ x: x - 0.32, y: y - 0.5, z: ZF - 0.75, w: 1.2 + b * 0.5, h: 1 + b * 1.2, k: 0.4 + b * 0.6, seed: f }); if (b > 0.3) F.extra.push({ x: x + 0.38, y: y - 0.4, z: ZF - 0.5, w: 1.1 + b * 0.5, h: 0.8 + b * 1.3, k: b, seed: f + 0.31 }); if (b > 0.5) F.extra.push({ x, y: y + 0.45, z: ZF + 0.16, w: 1.5 + b * 0.4, h: 1 + (b - 0.5) * 3.6, k: b, seed: f + 0.62 }); if (Math.random() < dt * b * 1.7) this.pool.add({ x: x + (Math.random() - 0.5), y: y + WH, z: ZF + 0.4, vx: (Math.random() - 0.5) * 0.4 + (this.m.weather === 'wind' ? 1.2 : 0.2), vy: 1.7 + Math.random(), vz: 0.35 + Math.random() * 0.3, life: 2.8 + Math.random() * 1.3, s0: 0.55, s1: 2.7, r: 0.06, g: 0.055, b: 0.055, a: 0.5 * Math.min(1, 0.4 + b) }); if (Math.random() < dt * b * 1.6) this.pool.spark(x, y + 0.8, ZF + 0.3, 1.2) }
-    for (const o of [this.panes, this.glow, this.lit, this.soot]) o.instanceMatrix.needsUpdate = true; this.glow.instanceColor!.needsUpdate = true
-    L.sort((a, b) => b[1] - a[1]); const P = PL.uPL.value, Q = PL.uPC.value; for (let k = 0; k < 3; k++) { const e = L[k]; if (!e) { Q[k].setRGB(0, 0, 0); continue } const b = s.burn[e[0]] * this.flick * 5.5; P[k].set(wx(e[0] % COLS), wy((e[0] / COLS) | 0) + 1.7, ZF + 0.85, 0.22); Q[k].setRGB(b, b * 0.4, b * 0.09) } const [r, b] = strobe(t, 1); P[3].set(this.y < 9 ? 23 : 20, this.y < 9 ? 4.2 : 6, -5, 0.02); Q[3].setRGB(0.55 * r + 0.3, 0.2 + 0.08 * b, 0.6 * b + 0.16); this.truck.update(dt, 0); this.lamp.intensity = 22 * (this.fog && this.flow > 0.3 ? 0.6 : 1); for (const v of s.people) if (v.state === 'wait') { const p = this.persons.get(v.id)!; p.u.uTwist.value += Math.sin(t * 5 + v.c) * 0.16 }
+    W.uTime.value = t; W.uIn.value = 0; W.uRain.value = this.rain; const s = this.sim, c = this.cam, F = this.fl; c.updateMatrixWorld(); const cp = c.getWorldPosition(this.v1), dir = c.getWorldDirection(this.v2); this.flick = 0.86 + 0.14 * Math.sin(t * 11.3) * Math.sin(t * 17.1 + 1) + 0.08 * Math.sin(t * 27.7); F.extra.length = 0; const L = this.nearest, weights = this.weight; L.fill(-1); weights.fill(0); this.puff += dt
+    this.occupied.fill(0)
+    for (const v of s.people) this.occupied[v.r * COLS + v.c] = 1
+    let dirty = 0
+    for (let i = 0; i < s.burn.length; i++) { const r = (i / COLS) | 0, q = i % COLS, x = wx(q), y = wy(r) + SILL, b = s.burn[i]; const open = s.broken[i] || this.occupied[i]
+      const state = (open ? 1 : 0) | (b > 0.02 ? 2 : 0) | (this.lamps[i] && b < 0.05 && s.soot[i] < 0.25 && !open ? 4 : 0)
+      const changed = state ^ this.paneState[i]
+      this.paneState[i] = state; dirty |= changed
+      if (changed & 1) this.panes.setMatrixAt(i, this.M.makeScale(open ? 0 : WW, WH, 1).setPosition(x, y + WH / 2, ZF - (this.lamps[i] ? 0.3 : 0.13)))
+      if (changed & 2) this.glow.setMatrixAt(i, this.M.makeScale(state & 2 ? CW - 0.3 : 0, 2.6, 1).setPosition(x, wy(r) + 1.4, ZF - 2.5))
+      if (changed & 4) this.lit.setMatrixAt(i, this.M.makeScale(state & 4 ? WW : 0, WH, 1).setPosition(x, y + WH / 2, ZF - 0.2))
+      if (state & 2) { const f = b * (0.75 + 0.25 * Math.sin(t * (9 + (i % 5)) + i)); this.glow.setColorAt(i, this.C.setRGB(3.2 * f, 1.05 * f, 0.2 * f)); dirty |= 16 }
+      if (this.sootState[i] !== s.soot[i]) {
+        this.sootState[i] = s.soot[i]; dirty |= 8
+        const o = Math.min(1, s.soot[i] * 1.4)
+        this.soot.setMatrixAt(i, this.M.makeScale(o > 0.02 ? WW * (1 + o * 0.35) : 0, 0.6 + o * 2.1, 1).setPosition(x, y + WH * 0.82 + (0.6 + o * 2.1) / 2, ZF + 0.012))
+      }
+      if (b < 0.05) { if (s.wet[i] > 0.4 && s.soot[i] > 0.1 && Math.random() < dt * 0.7) this.pool.steam(x, y + WH, ZF + 0.2, 0.5); continue } const dy = y - cp.y, dx = x - cp.x; const score = b / (6 + dx * dx + dy * dy)
+      if (score > weights[2]) {
+        let j = 2
+        while (j && score > weights[j-1]) { weights[j] = weights[j-1]; L[j] = L[j-1]; j-- }
+        weights[j] = score; L[j] = i
+      }
+      const f = (i * 0.37) % 1; F.extra.push({ x: x - 0.32, y: y - 0.5, z: ZF - 0.75, w: 1.2 + b * 0.5, h: 1 + b * 1.2, k: 0.4 + b * 0.6, seed: f }); if (b > 0.3) F.extra.push({ x: x + 0.38, y: y - 0.4, z: ZF - 0.5, w: 1.1 + b * 0.5, h: 0.8 + b * 1.3, k: b, seed: f + 0.31 }); if (b > 0.5) F.extra.push({ x, y: y + 0.45, z: ZF + 0.16, w: 1.5 + b * 0.4, h: 1 + (b - 0.5) * 3.6, k: b, seed: f + 0.62 }); if (Math.random() < dt * b * 1.7) this.pool.add({ x: x + (Math.random() - 0.5), y: y + WH, z: ZF + 0.4, vx: (Math.random() - 0.5) * 0.4 + (this.m.weather === 'wind' ? 1.2 : 0.2), vy: 1.7 + Math.random(), vz: 0.35 + Math.random() * 0.3, life: 2.8 + Math.random() * 1.3, s0: 0.55, s1: 2.7, r: 0.06, g: 0.055, b: 0.055, a: 0.5 * Math.min(1, 0.4 + b) }); if (Math.random() < dt * b * 1.6) this.pool.spark(x, y + 0.8, ZF + 0.3, 1.2) }
+    if (dirty & 1) this.panes.instanceMatrix.needsUpdate = true
+    if (dirty & 2) this.glow.instanceMatrix.needsUpdate = true
+    if (dirty & 4) this.lit.instanceMatrix.needsUpdate = true
+    if (dirty & 8) this.soot.instanceMatrix.needsUpdate = true
+    if (dirty & 16) this.glow.instanceColor!.needsUpdate = true
+    const P = PL.uPL.value, Q = PL.uPC.value; for (let k = 0; k < 3; k++) { const e = L[k]; if (e < 0) { Q[k].setRGB(0, 0, 0); continue } const b = s.burn[e] * this.flick * 5.5; P[k].set(wx(e % COLS), wy((e / COLS) | 0) + 1.7, ZF + 0.85, 0.22); Q[k].setRGB(b, b * 0.4, b * 0.09) } const [r, b] = strobe(t, 1); P[3].set(this.y < 9 ? 23 : 20, this.y < 9 ? 4.2 : 6, -5, 0.02); Q[3].setRGB(0.55 * r + 0.3, 0.2 + 0.08 * b, 0.6 * b + 0.16); this.truck.update(dt, 0); this.lamp.intensity = 22 * (this.fog && this.flow > 0.3 ? 0.6 : 1); for (const v of s.people) if (v.state === 'wait') { const p = this.persons.get(v.id)!; p.u.uTwist.value += Math.sin(t * 5 + v.c) * 0.16 }
     this.pose(dt, t); this.wave(t); F.update(null, cp, dir, this.tier.flames); this.pt.begin(); for (const v of s.people) if (v.state === 'wait' && !v.bonus) { const w = Math.sin(t * 5.2 + v.c * 2), g = 2.2 + 1.2 * Math.sin(t * 9 + v.r); this.pt.put(K.dot, wx(v.c) + 0.42 + w * 0.2, wy(v.r) + SILL + 0.82 + Math.abs(w) * 0.16, ZF + 0.02, 0.09, 0, 0, 0, g, g, g * 0.86, 0.9) } for (const d of this.drops) { const v = Math.hypot(d.vx, d.vy, d.vz), l = this.fog ? 0.34 : Math.min(1.6, 0.35 + d.t * 7); this.pt.put(K.streak, d.x, d.y, d.z, this.fog ? 0.05 + d.t * 0.16 : 0.032 + d.t * 0.05, (d.vx / v) * l, (d.vy / v) * l, (d.vz / v) * l, 0.86, 0.93, 1, this.fog ? 0.3 * (1 - d.t) : 0.6 * Math.max(0.25, 1 - d.t * 0.5)) } if (this.rain) { const n = this.tier.drops * 1.4; for (let i = 0; i < n; i++) { const k = (i * 0.618034) % 1, f = (t * (1.5 + k * 0.4) + k * 7.7 + i * 0.137) % 1; this.pt.put(K.streak, cp.x + (((i * 0.7548) % 1) - 0.5) * 13 - f * 0.5, cp.y + 4 - f * 8, Math.max(ZF + 0.3, cp.z + (((i * 0.5698) % 1) - 0.35) * 11), 0.011, -0.05, -0.55, 0, 0.55, 0.62, 0.72, 0.26 * this.rain) } } this.pool.draw(this.pt); this.pt.end(); this.pl.render(this.scene, c) }
   setTier(t: Tier) { this.tier = t }
   resize() { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix() }
@@ -165,3 +267,7 @@ function sootTex() { if (ST) return ST; const w = 32, h = 48, d = new Uint8Array
 let GT: THREE.DataTexture | null = null
 /** 房裡的火光：底下亮、往上往邊暗，帶一點不均勻 */
 function glowTex() { if (GT) return GT; const w = 48, h = 40, d = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = Math.abs(x / (w - 1) - 0.5) * 2, v = y / (h - 1), n = 0.5 + 0.25 * Math.sin(x * 0.9 + y * 0.3) + 0.25 * Math.sin(x * 0.37 - y * 0.8 + 2), g = Math.pow(1 - v, 1.6) * (1 - u * u * 0.55) * (0.65 + 0.35 * n) + 0.06, i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.min(255, g * 255); d[i + 3] = 255 } GT = new THREE.DataTexture(d, w, h); GT.magFilter = GT.minFilter = THREE.LinearFilter; GT.colorSpace = THREE.NoColorSpace; GT.needsUpdate = true; return GT }
+
+export function* buildRig(scene:THREE.Scene, bucket:THREE.Group, secs:THREE.Object3D[]) { const b = new Builder(), a = 1.0, d = 0.62; b.box('metalD', 0, -0.08, 0, a * 2, 0.08, d * 2, 0.02); for (let i = -3; i <= 3; i++) b.box('alu', i * 0.28, 0.0, 0, 0.05, 0.015, d * 1.9, 0.004); for (const y of [0.5, 1.02]) { for (const s of [-1, 1]) { b.cyl('alu', -a, y, s * d, 0.022, 0.022, a * 2, 10, 0, -1.571); b.cyl('alu', s * a, y, -d, 0.022, 0.022, d * 2, 10, 1.571) } } for (const x of [-a, 0, a]) for (const s of [-1, 1]) b.cyl('alu', x, 0, s * d, 0.022, 0.022, 1.04, 10); b.box('paintR', 0, 0.02, -d - 0.01, a * 2, 0.42, 0.03, 0.01); b.box('reflect', 0, 0.18, -d - 0.03, a * 1.9, 0.07, 0.012, 0.003); b.box('headl', -a + 0.12, 0.3, -d - 0.05, 0.16, 0.12, 0.04, 0.02); b.box('headl', a - 0.12, 0.3, -d - 0.05, 0.16, 0.12, 0.04, 0.02); b.box('metalD', 0, -0.42, d - 0.05, 0.5, 0.36, 0.34, 0.03); bucket.add(b.build()); scene.add(bucket)
+    // 四節伸縮梯
+    for (let s = 0; s < 4; s++) { const g = new Builder(), L = 7.4, w = 0.82 - s * 0.13, hh = 0.42 - s * 0.05; for (const e of [-1, 1]) { g.box('alu', L / 2, 0, (e * w) / 2, L, 0.07, 0.05, 0.01); g.box('alu', L / 2, hh, (e * w) / 2, L, 0.05, 0.04, 0.01); for (let x = 0; x < L - 0.3; x += 0.74) g.tube('alu', [[x, 0.05, (e * w) / 2], [x + 0.37, hh, (e * w) / 2], [x + 0.74, 0.05, (e * w) / 2]], 0.014, 2, 4) } for (let x = 0.2; x < L; x += 0.33) g.cyl('alu', x, 0.05, -w / 2, 0.015, 0.015, w, 6, 1.571); const o = g.build(); secs.push(o); scene.add(o); yield } }

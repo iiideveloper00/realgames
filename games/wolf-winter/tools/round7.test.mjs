@@ -1,7 +1,10 @@
 // Node 24，使用遊戲本身的狀態機，無畫布、音訊、瀏覽器或實際儲存空間。
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { test as registerTest } from 'node:test'
+// 直接執行照常註冊所有測試。novice 只共用同一組無畫布替身。
+const test = import.meta.url.endsWith('?fixture') ? ()=>{} : registerTest
+export { fieldGame, layoutButtons, frame, valleyHome, S, VIEW, Forest, THREE, mem, noop }
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import postcss from 'postcss'
@@ -220,7 +223,7 @@ const { loadSpecies } = await import('../src/animal/species.ts')
 const { make, stat0, score } = await import('../src/game/daily.ts')
 const originalFetch = globalThis.fetch
 globalThis.fetch = async path => new Response(readFileSync(new URL('../public/'+path,import.meta.url)))
-try { await Promise.all(['wolf','pup','musk'].map(loadSpecies)) } finally { globalThis.fetch = originalFetch }
+try { await Promise.all(['wolf','pup','musk','stag','deer','hare','bear'].map(loadSpecies)) } finally { globalThis.fetch = originalFetch }
 
 // 只用本機模型、記憶體 DOM 與 CPU，保留任務、輸入、教練、鏡頭、動物行為和物理。
 // 只解析 HUD 和巢穴用到的標籤、class、data-* 及後代選擇器。查不到就回 null。
@@ -242,6 +245,7 @@ function element(tag='div') {
     querySelector(k){for(const c of this.children){const q=c.matches(k)?c:c.querySelector(k);if(q)return q}return null},
     querySelectorAll(k){const out=[];for(const c of this.children){if(c.matches(k))out.push(c);out.push(...c.querySelectorAll(k))}return out},
     append(child){child.parent=this;this.children.push(child)},
+    remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null},
     getAnimations:()=>[],setPointerCapture:noop,setAttribute:noop,
     getBoundingClientRect(){if(this.dataset.ord) return {x:76,y:262,width:56,height:56};return {x:(parseFloat(this.style.left)||104)-58,y:(parseFloat(this.style.top)||290)-58,width:116,height:116}}
   })
@@ -1320,7 +1324,7 @@ test('正式 dist 從實際入口跳關後，寫入、清除只動測試檔，un
     for(const key of ['onDebug','state','mission'])assert.ok(key in G.g)
     assert.ok('fake' in G.g.input)
     assert.equal(G.g.pace.free,true); G.g.pace.tick(100); assert.ok(G.g.pace.tick(101)>0)
-    for(const f of [G.until,G.untilTrip,G.g.enterDen,G.g.den.story,G.g.input.reset]) assert.equal(typeof f,'function')
+    for(const f of [G.roundup,G.slope,G.until,G.untilTrip,G.g.enterDen,G.g.den.story,G.g.input.reset]) assert.equal(typeof f,'function')
     await G.jump(0,99); assert.equal(G.g.state,'choose')
     G.g.checkpoint(2,9); G.S.den=true; G.save()
     assert.equal(JSON.parse(store.get(G.key())).m,9)
@@ -1424,7 +1428,8 @@ test('連按錯群令會重播，真的選對後才學會包抄和驅趕',()=>{
 
 test('R14 新章截圖指令從空白進度走完四站（不繪圖）',async()=>{
   const g=fieldGame(), shots=[]
-  layoutButtons(g.touch);g.mapT=1e9;g.state='title'
+  layoutButtons(g.touch)
+  g.connect();g.mapT=1e9;g.state='title'
   if(!forest){forest=new Forest(new THREE.Scene());await forest.scatter();forest.makeRocks()}
   g.stage.forest=forest
   assert.equal(S.m,0)
@@ -1444,4 +1449,829 @@ test('R14 新章截圖指令從空白進度走完四站（不繪圖）',async()=
   }
   assert.equal(localStorage.getItem(real),before)
   assert.deepEqual(shots,[['進關教學',0],['遊玩中段',3],['快完成',5],['結算','end']])
+})
+
+async function valleyRun(resume = false) {
+  const g = fieldGame(resume)
+  layoutButtons(g.touch)
+  if (!resume) {
+    S.m = 12; S.den = S.done = true; S.best.chorus = 1234
+    save()
+    const key=(await import('../src/core/save.ts')).saveKey()
+    const old = JSON.parse(mem.get(key))
+    delete old.peaks
+    mem.set(key,JSON.stringify(old))
+    S.peaks=7
+    load()
+    assert.equal(S.m,12);assert.equal(S.peaks,0)
+  }
+  g.state='title';g.titlePanel()
+  if(!resume)assert.match(g.hud.root.querySelector('.panel').innerHTML,/雪崩谷/)
+  const enter=g.play, frames=[], jobs=[]
+  let wait
+  g.play=()=>wait=enter.call(g)
+  globalThis.requestAnimationFrame=f=>frames.push(f);g.hud.later=f=>jobs.push(f)
+  try {
+    g.hud.root.querySelector('[data-k=go]').dispatchEvent(new Event('click'))
+    frames.shift()();jobs.shift()();assert.ok(wait)
+  } finally {globalThis.requestAnimationFrame=noop;g.hud.later=noop;g.play=enter}
+  await wait
+  if(S.run){assert.equal(g.state,'play');assert.equal(g.mission.T,S.run.T)}
+  else assert.equal(g.state,'den') // 結尾檢查點直接進結算
+  return g
+}
+async function valleyHome(g) {
+  const enter = g.enterDen
+  let wait
+  g.enterDen = () => wait = enter.call(g)
+  g.hud.root.querySelector('[data-k=ok]').dispatchEvent(new Event('click'))
+  assert.ok(wait)
+  await wait
+  g.enterDen = enter
+  assert.equal(g.state,'den')
+  assert.ok(!g.hud.root.classList.contains('descent'))
+  assert.equal(g.player.rig.glide,0)
+}
+for (const [w,h] of [[522,320],[915,412]]) test('R18 舊檔首頁→滑雪教學→追雪救援續玩→回巢→每日 '+w, async()=>{
+  const size = [innerWidth,innerHeight,VIEW.w,VIEW.h]
+  try {
+    globalThis.innerWidth=VIEW.w=w;globalThis.innerHeight=VIEW.h=h
+    let g=await valleyRun(), restored=false
+    const D=await import('../src/game/daily.ts'), { open }=await import('../src/game/clan.ts')
+    for (const chapter of [13,14,'day']) {
+      if(chapter===14)await clickTrip(g,'[data-go=story]')
+      if(chapter==='day'){
+        const dates=Array.from({length:21},(_,i)=>D.keyOf(D.dayNo(D.dayKey())+i))
+        assert.ok(dates.some(d=>D.daily(d,open()).type==='ski'))
+        S.days[D.dayKey()]={k:'ski',p:500,s:1}
+        g.den.home()
+        await clickTrip(g,'[data-go=day]');assert.equal(g.mission.T.type,'ski')
+        assert.equal(g.hud.asks,'slide');assert.match(g.mission.T.key,/^\d/)
+      } else assert.equal(g.mission.T.story,chapter)
+      let release,steering,turn=0,delay=0
+      for(let i=0;i<6500 && g.state==='play';i++){
+        frame(g)
+        const hand=g.hud.root.querySelector('.hand')
+        const action=/\bon h-(\w+)/.exec(hand.className)?.[1]
+        const x=parseFloat(hand.style.left), y=parseFloat(hand.style.top)
+        if(action!=='move' && steering){steering();steering=null;turn=0}
+        if(action==='move'){
+          const dir=Math.sign(+hand.style['--ux'])
+          if(dir!==turn){
+            steering?.();steering=touchAt(g.touch,'stick',x,y,1)
+            g.touch.send(g.touch.canvas,'move',x+dir*36,y,1);turn=dir
+          }
+        }else if(action==='slide' && !release) release=touchAt(g.touch,'pounce',x,y,2)
+        else if(action==='lift' && release){
+          if(++delay>=8){release();release=null;delay=0}
+        } else if(action==='pounce' && !release)touchAt(g.touch,'pounce',x,y,2)()
+        if(g.carrying && !restored){
+          g.background(true,true);const at=g.mission.at;g.step(.05);assert.equal(g.mission.at,at)
+          g=await valleyRun(true);assert.ok(g.carrying);assert.equal(g.mission.at,at)
+          restored=true;release=steering=null
+        }
+      }
+      assert.equal(g.state,'end',JSON.stringify([g.mission.feat,g.hud.asks,g.mission.at]))
+      assert.ok(g.mission.stat.t>=(chapter===14?120:60) && g.mission.stat.t<(chapter===14?300:180),String(g.mission.stat.t))
+      assert.ok(g.mission.stat.nice>2)
+      assert.ok(S.hands.slopeSlide && S.hands.slopeTurn && S.hands.slopeJump)
+      assert.equal(S.m,chapter==='day'?14:chapter);assert.equal(S.run,null)
+      if(chapter==='day'){
+        const d=S.days[g.mission.T.key]
+        assert.equal(d.k,'ski');assert.ok(d.p>500);assert.equal(d.s,score(g.mission.T,g.mission.stat).bits)
+      }
+      assert.ok(S.best[g.mission.T.type]);assert.equal(S.best.chorus,1234)
+      await valleyHome(g)
+    }
+    assert.ok(restored && S.hands.slopeCarry && S.peaks>=2)
+  } finally { [globalThis.innerWidth,globalThis.innerHeight,VIEW.w,VIEW.h]=size }
+})
+test('R18 不碰、短按、取消都不算學會，久等有出口',async()=>{
+  const g=await valleyRun(),b=g.touch.buttons[0],I=g.input
+  g.touch.send(b,'down');frame(g);g.touch.send(b,'up')
+  for(let i=0;i<400;i++)frame(g)
+  assert.ok(!S.hands.slopeSlide);assert.equal(g.mission.feat,0)
+  g.touch.send(b,'down')
+  for(let i=0;i<100;i++)frame(g)
+  g.touch.send(b,'cancel');frame(g)
+  assert.ok(!I.pawDown && !S.hands.slopeTurn && !S.hands.slopeJump)
+  for(let i=0;i<1400 && !g.mission.feat;i++)frame(g)
+  assert.equal(g.mission.feat,1);assert.ok(!S.hands.slopeTurn)
+  g.touch.send(b,'down')
+  for(let i=0;i<200 && g.hud.asks!=='lift';i++)frame(g)
+  assert.equal(g.hud.asks,'lift')
+  g.background(true,true);g.background(false,true);frame(g)
+  assert.ok(!g.mission.landing && !S.hands.slopeJump)
+})
+
+test('R20 不限幀率，錯過第一個彎停住後仍能自己起步過門',async()=>{
+  const g=await valleyRun(), m=g.mission, {buttons,send,canvas}=g.touch
+  send(buttons[0],'down',780,330,2)
+  for(let i=0;i<100;i++)g.step(.05)
+  assert.equal(m.distance,3)
+  assert.equal(g.hud.asks,'move')
+  send(canvas,'down',100,260,1);send(canvas,'move',136,260,1)
+  for(let i=0;i<480&&!m.feat;i++){
+    g.step(1/240)
+    if(g.hud.asks!=='move')send(canvas,'up',136,260,1)
+  }
+  assert.equal(m.feat,1)
+  assert.equal(S.hands.slopeTurn,1)
+})
+
+test('R20 已起跳切背景重開，接回原來的高度、時間與落地評分',async()=>{
+  const g=fieldGame()
+  S.den=S.done=true; S.m=14
+  await g.trip(make('free-rush','rush',1414),25)
+  const m=g.mission, b=g.touch.buttons[0]
+  g.touch.send(b,'down')
+  for(let i=0;i<200&&m.distance>10;i++)g.step(.05)
+  g.touch.send(b,'up')
+  for(let i=0;i<19;i++)g.step(.05)
+  assert.ok(m.air>3 && m.landing && m.good && !S.hands.slopeJump)
+  g.background(true)
+  const q=await valleyRun(true)
+  assert.equal(q.mission.at,m.at)
+  assert.equal(q.mission.air,m.air)
+  assert.equal(q.mission.stat.t,m.stat.t)
+  assert.ok(q.carrying && !S.hands.slopeJump)
+  for(let i=0;i<80&&q.mission.step!=='over';i++)q.step(.05)
+  assert.equal(S.run.cp,99)
+  assert.equal(S.hands.slopeJump,1)
+  assert.equal(S.run.stat.nice,1)
+  const r=await valleyRun(true)
+  assert.equal(S.run,null)
+  assert.equal(S.nights,1)
+  assert.equal(S.peaks,3)
+  r.den.results(m.T,m.stat)
+  assert.equal(S.nights,1)
+})
+
+test('R20 暫停切背景後短按不能沿用蓄力，重來再按夠久才跳',async()=>{
+  const g=fieldGame(), {send,buttons,root}=g.touch, b=buttons[0]
+  S.den=S.done=true;S.m=14
+  await g.trip(make('free-ski','ski',1313),1)
+  send(b,'down')
+  for(let i=0;i<220&&g.hud.asks!=='lift';i++)g.step(.05)
+  assert.equal(g.hud.asks,'lift')
+  g.pause();g.background(true);g.background(false)
+  assert.equal(g.state,'pause')
+  g.resume()
+  send(b,'down');g.step(.05);send(b,'up');g.step(.05)
+  assert.equal(g.mission.landing,0)
+  g.pause()
+  const trip=g.trip, at=g.mission.at
+  let wait
+  g.trip=(...a)=>wait=trip.apply(g,a)
+  root.querySelector('[data-k=re]').dispatchEvent(new Event('click'))
+  assert.equal(wait,undefined)
+  root.querySelector('[data-k=yes]').dispatchEvent(new Event('click'))
+  assert.ok(wait); await wait
+  assert.equal(g.mission.at,at)
+  send(b,'down')
+  for(let i=0;i<10;i++)g.step(.05)
+  send(b,'up');g.step(.05)
+  assert.ok(g.mission.landing && !S.hands.slopeJump)
+})
+
+test('R20 滑到小狼旁仍推反方向，卡住會帶過但不算學會叼起',async()=>{
+  const g=fieldGame(), {send,buttons,canvas}=g.touch
+  await g.trip(make('free-rush','rush',1414),8)
+  const m=g.mission
+  send(buttons[0],'down');send(canvas,'down',100,230,2)
+  send(canvas,'move',100-Math.sign(m.gate.x)*36,230,2)
+  for(let i=0;i<1800&&!g.carrying;i++)g.step(.05)
+  assert.ok(g.carrying && !S.hands.slopeCarry)
+})
+
+test('R20 救援還沒放開滑行鍵時，第二指不能代替先放再叼',async()=>{
+  const g=fieldGame(), {send,buttons,canvas}=g.touch, b=buttons[0]
+  await g.trip(make('free-rush','rush',1414),8)
+  send(b,'down');send(canvas,'down',100,230,2)
+  send(canvas,'move',100+Math.sign(g.mission.gate.x)*36,230,2)
+  for(let i=0;i<200&&!g.mission.picking;i++){
+    g.step(.05)
+    if(Math.abs(g.mission.x-g.mission.gate.x)<1)send(canvas,'up',100,230,2)
+  }
+  assert.ok(g.mission.picking && g.hud.asks==='lift')
+  send(b,'down',760,320,3);g.step(.05)
+  assert.ok(!g.carrying && !S.hands.slopeCarry)
+  send(b,'up',760,320,3);send(b,'up');g.step(.05)
+  assert.equal(g.hud.asks,'pounce')
+  send(b,'down');g.step(.05)
+  assert.ok(g.carrying && S.hands.slopeCarry)
+})
+
+test('R18 亮鍵時一直按錯也有出口，未學會的拍子不記功', async()=>{
+  const g=await chorusWorld(),m=g.mission
+  for(let i=0;i<1650 && !m.feat;i++){
+    if(g.hud.asks==='howl')g.input.pressed.add('pounce')
+    g.step(.05)
+  }
+  assert.equal(m.feat,1)
+  assert.ok(!S.hands.echoHowl && !S.hands.echoJump)
+})
+test('R18 尋蹤中途切到背景再開，經過時間和失去的限時星仍保留',async()=>{
+  const g=fieldGame()
+  await startRelay(g)
+  g.mission.stat.t=g.mission.T.par+5
+  g.background(true,true)
+  const q=fieldGame(true)
+  await resumeRelay(q)
+  assert.equal(q.mission.stat.t,275)
+  assert.equal(score(q.mission.T,q.mission.stat).bits & 2,0)
+})
+
+for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps.json','phone_add.json']) test('R18 不繪圖走完量測腳本 '+file,async()=>{
+  const g=fieldGame(),shots=[]
+  layoutButtons(g.touch)
+  g.connect()
+  g.state='title'
+  const {saveKey,sandbox}=await import('../src/core/save.ts')
+  const before=localStorage.getItem('wolf-winter.v2')
+  sandbox()
+  assert.equal(saveKey(),'wolf-winter.lab')
+  const G={g,S,key:saveKey,roundup:(...args)=>g.roundupScene(...args),slope:(...args)=>g.slopeScene(...args),sim:(sec,dt)=>{for(let t=0;t<sec;t+=dt)g.step(dt)}}
+  if(file==='newlevel3_steps.json')G.slope=async(...args)=>{
+    await g.slopeScene(...args)
+    const {Valley}=await import('../src/render/valley.ts')
+    const m=g.mission
+    m.world=new Valley(await valleyStage(),m.gates,m.T.seed,m.rush)
+    m.world.wall?.mesh.geometry.applyMatrix4(new THREE.Matrix4().makeShear(0,0,0,0,0,.245))
+  }
+  const style=g.hud.root.querySelector('.hand').style
+  style.getPropertyValue=k=>style[k]||''
+  const win=g.touch.win
+  class Key extends Event { constructor(type,options){super(type);this.key=options.key} }
+  for(const [op,arg] of JSON.parse(readFileSync(new URL(file,import.meta.url),'utf8')).do){
+    if(op==='js')await new Function('window','dispatchEvent','KeyboardEvent','return '+arg)({__game:G},win.dispatchEvent.bind(win),Key)
+    else if(op==='wait')for(let t=0;t<arg;t+=50){
+      frame(g)
+      const m=g.mission
+      if(m.pan>0||m.landing&&m.gate.kind==='river'){
+        const p=g.player.pos.clone(); p.y+=m.air+.4
+        p.project(shotCamera(m))
+        assert.ok(Math.abs(p.y)<.93&&Math.abs(p.x)<.85&&p.z<1,JSON.stringify([m.pan,m.air,p]))
+      }
+    }
+    else if(op==='shot'){
+      shots.push([arg,g.state,g.mission.step,g.mission.feat,g.mission.air,!!g.carrying,g.mission.pan])
+      if(arg==='雪中救援')assert.ok(g.mission.picking)
+      if(arg==='躍過冰河')assert.ok(g.mission.air>2,JSON.stringify(shots))
+      if(arg==='回望雪崩'||arg==='雪崩救援')assert.ok(g.carrying,JSON.stringify(shots))
+      if(file==='newlevel3_steps.json'&&arg!=='結算') checkShot(g.mission,arg)
+      if(arg==='側風缺口')assert.ok(g.mission.posts.includes(-1))
+      if(arg==='野牛奔雪')assert.ok(g.mission.step==='over'&&g.extra.length===16)
+      if(arg==='全家嚎叫')assert.equal(g.player.rig.want.howl,1)
+      if(arg==='結算')assert.equal(g.state,'end')
+    }
+  }
+  assert.equal(shots.length,file.startsWith('phone_add')?3:file==='newlevel4_steps.json'?8:9)
+  assert.equal(localStorage.getItem('wolf-winter.v2'),before)
+})
+async function valleyStage(){
+  const scene=new THREE.Scene(), old=new THREE.Mesh(), forest=new Forest(scene)
+  scene.add(old)
+  const tree=new THREE.InstancedMesh(new THREE.ConeGeometry(),new THREE.MeshLambertMaterial(),1)
+  forest.mid.push(tree)
+  forest.makeRocks()
+  const {Logs}=await import('../src/render/spring.ts')
+  const bark=new THREE.Texture(), logs=new Logs(scene,bark)
+  return {scene,forest,cam:new THREE.PerspectiveCamera(),spring:{logs},sky:{sun:{target:{}}},snow:{},puffs:{emit:noop},old,tree,bark}
+}
+function shotCamera(m){
+  const C={pos:new THREE.Vector3(),look:new THREE.Vector3()}
+  m.camera(C)
+  const camera=new THREE.PerspectiveCamera(C.fov,915/412,.12,3600)
+  camera.position.copy(C.pos); camera.lookAt(C.look); camera.updateMatrixWorld()
+  return camera
+}
+// 用截圖腳本當下的鏡頭投射光線。雪霧只計面片涵蓋範圍，不模擬 GPU 的湍流與透明度。
+function checkShot(m,name){
+  const v=m.world
+  const camera=shotCamera(m), jump=name==='躍過冰河', over=name==='雪霧落定', back=name==='回望雪崩'
+  const {surface,river}=v.strip, wall=v.wall?.mesh
+  if(over||back)assert.ok(wall.visible&&v.wall.power.value>.95)
+  if(name==='全家嚎叫')assert.ok(!wall.visible)
+  v.group.updateMatrixWorld()
+  const ray=new THREE.Raycaster(), ndc=new THREE.Vector2()
+  let snow=0,water=0,ice=0,sky=0
+  const targets=wall?.visible?[surface,river,wall]:[surface,river]
+  const stride=jump||over||back?1:3
+  for(let y=0;y<16;y+=stride)for(let x=0;x<25;x+=stride){
+    ndc.set((x-12)/12.5,(y-7.5)/8*(m.step==='over'?.79:1))
+    ray.setFromCamera(ndc,camera)
+    const hit=ray.intersectObjects(targets,false)[0]
+    if(!hit) {sky++;assert.ok(ndc.y>-.35,name+' 下緣露空 '+ndc.toArray())}
+    else if(hit.object===wall)snow++
+    else if(hit.object===river){if(hit.uv.x>.5)ice++;else water++}
+  }
+  const p=m.g.player.pos.clone();p.y+=m.air+.4;p.project(camera)
+  if(stride===1)console.log(name,{snow,water,ice,sky,wolf:p.y})
+  assert.ok(Math.abs(p.y)<(over?.75:.92)&&Math.abs(p.x)<.85&&p.z<1)
+  if(jump){
+    assert.ok(water>65&&ice>30)
+    const offset=camera.position.clone().sub(m.g.player.pos)
+    assert.ok(offset.z>2 && Math.abs(offset.x)>3 && offset.y-m.air<3)
+    assert.ok(Math.abs(p.y)<.45)
+  }
+  else if(over||back)assert.ok(snow>=168)
+  if(back){
+    // 同一位置改為快被追上時的跟拍，腳邊要看得到雪，又不能擋住狼。
+    const near=Object.assign(Object.create(m),{gap:4.1,pan:0})
+    const close=shotCamera(near), saved=wall.position.clone()
+    v.avalanche(m.at-near.gap,m.t,1);wall.updateMatrixWorld()
+    const paw=m.g.player.pos.clone(), chest=paw.clone();chest.y+=.42
+    ray.setFromCamera(chest.clone().project(close),close)
+    assert.ok(!ray.intersectObject(wall).some(h=>h.distance<close.position.distanceTo(chest)))
+    paw.z+=.75;paw.y+=.42;paw.project(close)
+    assert.ok(Math.abs(paw.y)<.95)
+    ray.setFromCamera(paw,close)
+    assert.equal(ray.intersectObjects([surface,wall],false)[0]?.object,wall)
+    wall.position.copy(saved)
+  }
+}
+test('R18 雪谷網格可建可卸，保留共用的松林和舊地圖',async()=>{
+  const {Valley,course}=await import('../src/render/valley.ts')
+  const st=await valleyStage(),{old,tree,forest}=st
+  let freed=0
+  for(const obj of [tree,...forest.rockM])obj.geometry.addEventListener('dispose',()=>freed++)
+  for(const rush of [false,true]){
+    const v=new Valley(st,course(rush,1414),1414,rush)
+    assert.equal(old.visible,false)
+    v.avalanche(40,1,1)
+    for(const obj of v.group.children){
+      if(obj.isInstancedMesh)assert.ok(obj.count<=obj.instanceMatrix.count)
+      const geo=obj.geometry
+      geo.computeBoundingSphere()
+      assert.ok(Number.isFinite(geo.boundingSphere.radius))
+      if(geo.index)for(const i of geo.index.array)assert.ok(i<geo.attributes.position.count)
+    }
+    v.dispose()
+    assert.ok(old.visible && !st.valley && !v.group.parent)
+    assert.equal(freed,0)
+  }
+})
+
+test('R21 雪崩共用雜訊，四層雪粉和碎屑只畫一批，不遮掉後方深度',async()=>{
+  const {Valley,course}=await import('../src/render/valley.ts')
+  const v=new Valley(await valleyStage(),course(true,1414),1414,true)
+  const {material,geometry}=v.wall.mesh
+  assert.ok(material.transparent && !material.depthWrite && material.depthTest && material.forceSinglePass)
+  assert.ok(geometry.index.count<=64*6 && !geometry.groups.length)
+  const {position,core}=geometry.attributes, layers=new Set(), kinds=new Set()
+  for(let i=0;i<position.count;i+=4){
+    kinds.add(core.getZ(i))
+    if(!core.getZ(i))layers.add(position.getZ(i))
+  }
+  assert.ok(layers.size>=4 && kinds.size===3)
+  const shader={...THREE.ShaderLib.basic,uniforms:{}}
+  material.onBeforeCompile(shader)
+  assert.equal(shader.uniforms.uNoise,U.uNoise)
+  assert.equal(shader.uniforms.uND,U.uND)
+  assert.match(shader.fragmentShader,/diffuseColor\.a\*=/)
+  v.dispose()
+})
+
+test('R21 落地後雪霧逐步變淡，嚎叫時已散盡',async()=>{
+  const {Valley}=await import('../src/render/valley.ts')
+  const g=fieldGame()
+  await g.slopeScene(14,'howl')
+  const m=g.mission, v=m.world=new Valley(await valleyStage(),m.gates,m.T.seed,true)
+  const {mesh}=v.wall, samples=[]
+  for(let i=1;i<=100;i++){
+    frame(g)
+    if(i%10===0)samples.push(mesh.visible?mesh.material.opacity:0)
+  }
+  assert.ok(samples[0]>.9 && samples[5]>.1 && samples[5]<.6 && samples[9]===0)
+  assert.ok(samples.every((a,i)=>!i || a<=samples[i-1]))
+  assert.ok(new Set(samples).size>=6)
+  v.dispose()
+})
+
+test('R20 初滑、冰河各進出五次，物件、貼圖回到原狀，專用資源全數釋放',async()=>{
+  const {Valley}=await import('../src/render/valley.ts')
+  const st=await valleyStage(), g=fieldGame()
+  S.den=S.done=true;S.m=14
+  const collect=()=>{
+    const objects=[], textures=new Set()
+    st.scene.traverse(o=>{
+      objects.push(o.uuid)
+      if(o.material?.map)textures.add(o.material.map.uuid)
+    })
+    return {objects,textures}
+  }
+  const before=collect()
+  let sharedFreed=0
+  st.bark.addEventListener('dispose',()=>sharedFreed++)
+  for(const type of ['ski','rush'])for(let i=0;i<5;i++){
+    const T=make('free-'+type,type,1414+i)
+    await g.trip(T)
+    const v=g.mission.world=new Valley(st,g.mission.gates,T.seed,g.mission.rush)
+    v.focus(600);v.avalanche(580,1,1,.05)
+    const live=new Set()
+    const track=o=>{live.add(o);o.addEventListener('dispose',()=>live.delete(o))}
+    for(const o of v.group.children){
+      if(o.isInstancedMesh)track(o)
+      if(!v.shared.has(o)){track(o.geometry);track(o.material)}
+    }
+    assert.deepEqual(collect().textures,before.textures)
+    if(v.wall)assert.ok(v.wall.mesh.geometry.index.count/3<=4352)
+    g.pause()
+    await g.enterDen()
+    assert.equal(g.env.ground,height)
+    assert.equal(live.size,0)
+    assert.equal(sharedFreed,0)
+    assert.deepEqual(collect(),before)
+    g.hud.root.querySelector('[data-hold=drop]').dispatchEvent(new Event('held'))
+    assert.equal(S.run,null)
+  }
+})
+
+test('R19 兩條雪道沿用原圖、紋理比例與法線，冰壁接縫吻合，雪牆前緣貼地',async()=>{
+  const {Valley,course,hill,bend}=await import('../src/render/valley.ts')
+  const {ROCK_LAYERS,SNOW_GRAIN,RIVER_RIPPLE,SKY_REFLECTION}=await import('../src/render/terrain.ts')
+  const {U}=await import('../src/render/shared.ts')
+  const st=await valleyStage()
+  for(const rush of [false,true]){
+    const seed=rush?1414:1313, gates=course(rush,seed), v=new Valley(st,gates,seed,rush)
+    const mats=new Map()
+    for(const obj of v.group.children){
+      const mat=obj.material, key=mat.customProgramCacheKey()
+      if(mats.has(key)||mat===st.tree.material)continue
+      const sh={...THREE.ShaderLib.lambert,uniforms:{}}
+      mat.onBeforeCompile(sh)
+      mats.set(key,sh.fragmentShader)
+      for(const name of ['uNoise','uND']) {
+        assert.ok(sh.uniforms[name].value.isTexture)
+        assert.equal(sh.uniforms[name],U[name])
+      }
+      if(key==='valley-post'||key==='fallen-spruce')assert.equal(mat.map,st.bark)
+      else assert.match(sh.fragmentShader,/texture(Lod|2D)\(uNoise/)
+      if(key==='fallen-spruce'){
+        const {position:p,uv}=obj.geometry.attributes
+        const density=(uv.getY(16*17)-uv.getY(17))/(p.getX(16*17)-p.getX(17))
+        assert.ok(Math.abs(density-2.6/5.4)<.001)
+      }
+    }
+    for(const [key,pieces] of [['valley-banks',[ROCK_LAYERS,SNOW_GRAIN]],['valley-ice',[RIVER_RIPPLE,SKY_REFLECTION]],
+      ['rock',['rkH(ru +']],['fallen-spruce',['texture2D(uND']],...(rush?[['valley-surge',['texture2D(uND']]]:[])]){
+      for(const piece of pieces)assert.ok(mats.get(key).includes(piece),key)
+    }
+    const {surface,river}=v.strip, land=surface.geometry.attributes, ice=river.geometry.attributes
+    const pt=new THREE.Vector3(), seams=new Set()
+    for(let i=0;i<land.position.count;i++){
+      pt.fromBufferAttribute(land.position,i)
+      assert.ok(land.normal.getY(i)>0)
+      if(gates.some(q=>q.width&&(-pt.z===q.at||-pt.z===q.at+q.width)))seams.add(pt.toArray().join())
+    }
+    for(let i=0;i<ice.position.count;i++){
+      pt.fromBufferAttribute(ice.position,i)
+      if(ice.uv.getX(i)===0)assert.ok(ice.normal.getY(i)>.98,JSON.stringify([i,pt,ice.normal.getY(i)]))
+      if(ice.uv.getY(i)===1&&seams.delete(pt.toArray().join())){
+        const near=gates.some(q=>q.width&&q.at===-pt.z)
+        assert.ok((near?-1:1)*ice.normal.getZ(i)>.8,JSON.stringify([i,pt,near,ice.normal.getZ(i)]))
+      }
+    }
+    assert.equal(seams.size,0)
+    if(rush){
+      const s=690,front=s-4.1
+      v.avalanche(front,2,1)
+      const wall=v.wall.mesh, p=wall.geometry.attributes.position
+      let nose=Infinity
+      for(let i=0;i<p.count;i++)if(Math.abs(bend(s)-wall.position.x-p.getX(i))<1&&p.getY(i)>0)
+        nose=Math.min(nose,s-front+p.getZ(i))
+      assert.ok(nose>0&&nose<.4)
+      assert.equal(wall.position.y,hill(front))
+      v.avalanche(front,6,0);assert.ok(!wall.visible)
+    }
+    v.dispose()
+  }
+})
+
+test('R19 真狼骨架滑行降低、四掌撐開貼坡，兩邊轉向都壓低內肩',async()=>{
+  const {Rig}=await import('../src/animal/rig.ts')
+  const {slope}=await import('../src/render/valley.ts')
+  const raw=readFileSync(new URL('../public/models/wolf.bin',import.meta.url))
+  const wolf=JSON.parse(raw.subarray(4,4+raw.readUInt32LE()))
+  wolf.bi=Object.fromEntries(wolf.bones.map((b,i)=>[b,i]))
+  const r=new Rig(wolf), step=()=>{for(let i=0;i<60;i++)r.update(1/60,slope)}
+  const joint=b=>new THREE.Vector3(...wolf.joints[b]).applyMatrix4(new THREE.Matrix4().fromArray(r.skel.boneMatrices,wolf.bi[b]*16))
+  r.place(0,-460,Math.PI,slope);r.glide=1;step()
+  const high=joint('pelvis').y
+  r.want.crouch=1;step()
+  assert.ok(high-joint('pelvis').y>.25)
+  for(const b of ['toeL','toeR','ptoL','ptoR']){
+    const p=joint(b)
+    assert.ok(Math.abs(p.x)>.20&&Math.abs(p.y-slope(p.x,p.z)-.05)<.025,b)
+  }
+  for(const k of [-1,1]){
+    r.yawRate=k;step()
+    assert.ok((joint('scapL').y-joint('scapR').y)*k>.02)
+    assert.ok(r.skel.boneMatrices.every(Number.isFinite))
+  }
+  r.skel.dispose()
+})
+
+test('R18 每日巡守第二站遇到孤狼，回巢續玩保留信任，加入後不會再招一次',async()=>{
+  const g=fieldGame()
+  S.den=S.done=true;S.m=12;S.land.pine=6
+  await g.trip(make('2026-12-28','patrol',7),1)
+  g.mission.next()
+  assert.equal(g.mission.step,'lone')
+  g.mission.trust=.65
+  g.background(true,true)
+  const q=fieldGame(true)
+  q.den.home()
+  await clickTrip(q,'[data-k=cont]')
+  assert.equal(q.mission.step,'lone')
+  assert.equal(q.mission.trust,.65)
+  q.stalk=true;q.player.rig.want.crouch=1
+  q.mission.lone.pos.copy(q.player.pos).addScalar(4)
+  q.mission.trust=.999;q.mission.tick(.05)
+  assert.equal(q.mission.step,'join')
+  const r=fieldGame(true)
+  r.den.home()
+  await clickTrip(r,'[data-k=cont]')
+  assert.equal(r.mission.step,'walk')
+  assert.equal(S.pack.filter(m=>m.from==='lone').length,1)
+})
+
+test('R18 岩石近鄰與逐一比對一致，雪崩臨時障礙仍可碰撞',()=>{
+  const f=new Forest(new THREE.Scene())
+  f.makeRocks()
+  const original=f.rocks
+  const check=(x,z)=>{
+    const p=new THREE.Vector3(x,height(x,z),z)
+    return [f.collide(p,.65),p.x,p.z,f.sight(x,p.y,z,4,1,3,.1),f.avoid(x,z,.8,.6,6),f.shelter(x,z)]
+  }
+  const points=original.flatMap(k=>[[k.x+.33,k.z-.71],[k.x-3.5,k.z-2],[k.x+7,k.z+5]])
+  assert.ok(points.length>30)
+  const expected=points.map(([x,z])=>check(x,z))
+  f.indexRocks()
+  for(const [i,[x,z]] of points.entries()){
+    assert.ok(f.nearby(x,z).length<original.length)
+    assert.deepEqual(check(x,z),expected[i])
+  }
+  original.push({x:500,z:500,r:2})
+  assert.ok(f.collide(new THREE.Vector3(500.1,0,500),.5))
+})
+
+async function roundupRun(resume=false){
+  const g=fieldGame(resume)
+  layoutButtons(g.touch)
+  if(!resume){
+    S.m=14;S.den=S.done=true;S.best.rush=1520;S.peaks=8;save()
+    const k=(await import('../src/core/save.ts')).saveKey(), old=JSON.parse(mem.get(k))
+    delete old.horns;delete old.hands.post
+    mem.set(k,JSON.stringify(old));S.horns=6;load()
+    assert.equal(S.horns,0);assert.equal(S.hands.post,undefined)
+    assert.equal(S.best.rush,1520);assert.equal(S.peaks,8)
+  }
+  g.state='title';g.titlePanel()
+  if(!resume)assert.match(g.hud.root.querySelector('.panel').innerHTML,/圍攏野牛/)
+  let wait
+  const enter=g.play
+  g.play=()=>wait=enter.call(g)
+  globalThis.requestAnimationFrame=f=>f();g.hud.later=f=>f()
+  g.hud.root.querySelector('[data-k=go]').dispatchEvent(new Event('click'))
+  assert.ok(wait)
+  globalThis.requestAnimationFrame=noop;g.hud.later=noop;g.play=enter
+  await wait
+  assert.equal(g.state,'play');assert.equal(g.mission.T,S.run.T)
+  // 無繪圖模式略過 ready() 的第一幀，續玩後也要先把相機放回山隘再檢查投影。
+  g.stage.cam.aspect=VIEW.w/VIEW.h;g.stage.cam.updateProjectionMatrix()
+  g.camera(0);g.stage.cam.updateMatrixWorld()
+  return g
+}
+function postTouch(g,to,from=to,how='up'){
+  const m=g.mission,send=g.touch.send,b=m.buttons[from],a=m.coords[from],p=m.coords[to]
+  send(b,'down',a.x,a.y);send(b,'move',p.x,p.y);send(b,how,p.x,p.y)
+}
+for(const [w,h] of [[522,320],[915,412]])test('R23 舊檔首頁→指派隊友→山隘側風、重開、奔雪→回首頁 '+w,async()=>{
+  const size=[innerWidth,innerHeight,VIEW.w,VIEW.h]
+  try{
+    globalThis.innerWidth=VIEW.w=w;globalThis.innerHeight=VIEW.h=h
+    let g=await roundupRun()
+    for(const chapter of [15,16]){
+      if(chapter===16)await clickTrip(g,'[data-go=story]')
+      assert.equal(g.mission.T.story,chapter)
+      const m=g.mission
+      assert.equal(g.extra.length,chapter===15?5:16)
+      for(const a of m.coords){
+        assert.ok(a.x>=28&&a.x<=w-28&&a.y>112&&a.y<=h-28)
+        for(const b of m.coords)if(b!==a)assert.ok(Math.abs(a.x-b.x)>=56||Math.abs(a.y-b.y)>=56)
+      }
+      if(chapter===15){
+        assert.equal(g.hud.asks,'post')
+        const hand=m.hand.style,p=m.coords[m.missing]
+        assert.ok(m.hand.classList.contains("dragGuide"))
+        assert.equal(parseFloat(hand.left),p.x);assert.equal(parseFloat(hand.top),p.y)
+        postTouch(g,2,0,'cancel');frame(g);assert.equal(m.at,0)
+        const mate=g.mates[0].pos,q=g.proj(mate.x,mate.y+.5,mate.z)
+        g.touch.send(m.board,'down',q.x,q.y)
+        assert.equal(m.drag?.from,0)
+        g.touch.send(m.buttons[0],'move',p.x,p.y)
+        g.touch.send(m.buttons[0],'up',p.x,p.y)
+        frame(g);assert.equal(S.hands.post,undefined)
+        for(let i=0;i<40;i++)frame(g)
+        assert.ok(S.hands.post&&m.x<0&&m.at>0)
+      }
+      let elapsed=0,resumed=false, gusts=0, delay=0
+      for(;elapsed<6200&&g.state==='play';elapsed++){
+        frame(g)
+        const a=g.mission
+        if(a.missing>=0&&a.step==='roundup'){
+          if(++delay>=14){
+            if(a.posts.includes(-1))gusts++
+            const target=a.buttons.findIndex(b=>b.classList.contains('want'))
+            assert.equal(target,a.missing)
+            postTouch(g,target);delay=0
+            if(chapter===16&&!resumed&&gusts){
+              g.background(true,true);const snapshot=JSON.stringify(S.run.herd)
+              frame(g);assert.equal(JSON.stringify(S.run.herd),snapshot)
+              g=await roundupRun(true);resumed=true;assert.equal(JSON.stringify(S.run.herd),snapshot)
+            }
+          }
+        }
+        if(g.mission.step==='over'||g.mission.step==='roundup'){
+          const p=g.player.pos.clone().project(g.stage.cam)
+          assert.ok(Math.abs(p.x)<.94&&Math.abs(p.y)<.97&&p.z<1,JSON.stringify(p))
+        }
+      }
+      assert.equal(g.state,'end')
+      const s=g.mission.stat
+      assert.ok(s.t>=(chapter===15?60:120)&&s.t<(chapter===15?180:300),JSON.stringify(s))
+      assert.equal(score(g.mission.T,s).bits,7,JSON.stringify(s))
+      if(chapter===16)assert.ok(resumed&&gusts===6)
+      assert.equal(S.m,chapter);assert.equal(S.run,null);assert.equal(S.horns,chapter===15?3:6)
+      console.log('R23',w,chapter,s.t.toFixed(1),'s',s.nice,'clean')
+      await valleyHome(g);assert.equal(g.hud.root.querySelector('.stations'),null)
+      assert.ok(g.hud.root.querySelector('[data-go=title]'))
+    }
+    const f=g.hud.root.querySelector('[data-go=title]')
+    g.hud.fade=async()=>{};f.dispatchEvent(new Event('click'));await Promise.resolve()
+    assert.equal(g.state,'title');assert.ok(g.hud.root.querySelector('[data-k=go]'))
+  }finally{[globalThis.innerWidth,globalThis.innerHeight,VIEW.w,VIEW.h]=size}
+})
+test('R23 錯位、入口中斷與久等協助不算學會，協助不給滿星',async()=>{
+  const g=await roundupRun(),m=g.mission,b=m.buttons[2],p=m.coords[2]
+  g.touch.send(b,'down',p.x,p.y);g.background(true,true);g.background(false,true);g.touch.send(b,'up',p.x,p.y)
+  assert.equal(m.missing,2)
+  postTouch(g,1)
+  for(let i=0;i<25;i++)postTouch(g,1)
+  for(let i=0;i<1200;i++)frame(g)
+  assert.equal(m.at,0);assert.ok(!S.hands.post);assert.equal(g.hud.asks,'post')
+  for(let i=0;i<380;i++)frame(g)
+  assert.ok(m.at>0&&!S.hands.post);assert.equal(score(m.T,m.stat).bits&4,0)
+})
+test('R23 雪盆材質、場景掛載與釋放不破壞原森林',async()=>{
+  const {Pass,basin}=await import('../src/render/pass.ts')
+  for(const storm of [false,true]){
+    const st=await valleyStage(),end=storm?432:192
+    st.trail={uni:{},update:noop}
+    const n=st.scene.children.length,land=basin(end,storm),world=new Pass(st,end,storm,15,land)
+    assert.equal(st.old.visible,false);assert.equal(st.valley,true)
+    const shader={uniforms:{},...THREE.ShaderLib.lambert}
+    world.bank.material.onBeforeCompile(shader)
+    assert.match(shader.fragmentShader,/fissure/);assert.match(shader.fragmentShader,/uvTrack/)
+    assert.ok(world.bank.geometry.attributes.normal.array.every(Number.isFinite))
+    let released=0;world.bank.geometry.addEventListener('dispose',()=>released++)
+    world.dispose();assert.equal(st.scene.children.length,n);assert.ok(st.old.visible&&!st.valley);assert.equal(released,1)
+  }
+})
+
+test('R23 每日七星承接舊檔，跨週補玩、重打與備份不扣星或重複點亮',async()=>{
+  const {dayStars,dayNo,keyOf,daily}=await import('../src/game/daily.ts')
+  const {open}=await import('../src/game/clan.ts')
+  const g=fieldGame(),start=dayNo('2026-12-27')
+  S.m=16;S.days={};S.den=true
+  const schedule=Array.from({length:42},(_,i)=>daily(keyOf(start+i),open()))
+  for(const k of ['musk','herding','pass','ski'])assert.ok(schedule.some(q=>q.type===k))
+  assert.ok(schedule.every((q,i)=>!i||schedule[i-1].type!==q.type))
+  const herd=schedule.find(q=>q.type==='herding')
+  assert.equal(daily(herd.key,open(),{k:'musk'}).type,'musk')
+  for(let i=1;i<=21;i++){
+    const date=keyOf(start+i*3)
+    S.days[date]={s:1,p:500}
+    S.days['old-'+date]={s:7,p:1200}
+    save();load()
+    assert.equal(dayStars(S.days).reduce((a,b)=>a+b),i)
+    S.days[date]={k:'hare',s:7,p:1200}
+    assert.equal(dayStars(S.days).reduce((a,b)=>a+b),i)
+    if(i%7===0){
+      g.den.home()
+      assert.equal(g.hud.root.querySelectorAll('.orbit .star'+i/7).length,7)
+    }
+  }
+  assert.deepEqual(dayStars(S.days),Array(7).fill(3))
+})
+
+test('R23 浮冰分區對照逐塊查詢，涵蓋河岸、沉沒、換列與邊緣',async()=>{
+  const {Floes}=await import('../src/game/floes.ts')
+  const g=fieldGame(), F=new Floes(g)
+  F.draw=noop;F.open(12,23)
+  for(let t=0;t<8;t++){
+    F.list[t].dip=1;F.update(.05)
+    for(const f of F.list)for(const margin of [-.02,0,.12,.5]){
+      for(const dx of [-4,-.93*f.r*f.k,0,.93*f.r*f.k,4]){
+        const x=f.x+dx,z=f.z
+        const exact=F.list.find(p=>(p.x-x)**2+(p.z-z)**2<(p.r*p.k*.93+margin)**2&&p.y>-.12)
+        assert.equal(F.at(x,z,margin),exact??null)
+      }
+    }
+  }
+  F.list=[];assert.equal(F.at(0,0),null)
+})
+test('R23 骨架直接寫入與 Three.js 矩陣一致，投影與三層毛皮不重複套世界座標',()=>{
+  const g=fieldGame(),c=g.player,r=c.rig,a=c.a
+  c.place(37,-13,1.39)
+  for(const v of [0,1,6,9,0]){
+    r.speed=v;r.yaw+=.25;r.update(1/60,height)
+    for(let i=0;i<r.R.length;i++){
+      const q=r.bodyQ.clone().multiply(r.O[i]), s=r.scale
+      const p=r.P[i].clone().multiplyScalar(s).applyQuaternion(r.bodyQ).add(r.org)
+      p.sub(r.R[i].clone().multiplyScalar(s).applyQuaternion(q))
+      const m=new THREE.Matrix4().makeRotationFromQuaternion(q).scale(new THREE.Vector3(s,s,s)).setPosition(p)
+      m.elements.forEach((n,j)=>assert.ok(Math.abs(r.skel.boneMatrices[i*16+j]-n)<.00001))
+    }
+  }
+  g.stage.scene.updateMatrixWorld(true)
+  for(const mesh of [...a.lods,a.caster]){
+    assert.ok(mesh.matrixWorld.equals(new THREE.Matrix4()))
+    assert.ok(mesh.bindMatrixInverse.equals(new THREE.Matrix4()))
+  }
+})
+
+test('R23 鏡頭平移、折返和跳關，草叢快取與原來每格重算完全相同',async()=>{
+  const {vnoise,fbm,riverDist}=await import('../src/render/field.ts')
+  const f=new Forest(new THREE.Scene())
+  f.grass=new THREE.InstancedMesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial(),420)
+  const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),Y=new THREE.Vector3(0,1,0)
+  for(const [cx,cz] of [[0,0],[1.93,-1.93],[2.1,-1.98],[4.3,-2.5],[-170,121],[0,0]]){
+    const matrices=[],gi=Math.floor(cx/1.9),gj=Math.floor(cz/1.9)
+    for(let j=-17;j<=17;j++)for(let i=-17;i<=17;i++){
+      const a=gi+i,b=gj+j,h1=vnoise(a*.73+.5,b*.73+.5),h2=vnoise(a*1.7+90.5,b*1.7+33.5)
+      const x=(a+h1)*1.9,z=(b+h2)*1.9
+      if(fbm(x/17+200,z/17,2)<.62||h2<.46||Math.hypot(x-cx,z-cz)>17*1.9||riverDist(x,z)<1.2)continue
+      const s=.20+h1*.34
+      M.compose(new THREE.Vector3(x,height(x,z)-.04,z),Q.setFromAxisAngle(Y,h1*40),new THREE.Vector3(s,s*(.8+h2*.5),s))
+      matrices.push(...M.elements)
+    }
+    f.fillGrass(cx,cz)
+    assert.ok(f.grass.count>0)
+    assert.deepEqual(f.grass.instanceMatrix.array.slice(0,f.grass.count*16),new Float32Array(matrices))
+  }
+})
+test('R23 學過仍會提示，指派中斷後重開必須等隊友到位，兩側安全區保留',async()=>{
+  let g=await roundupRun()
+  const old=[VIEW.w,VIEW.h]
+  try{
+    VIEW.w=522;VIEW.h=320
+    Object.assign(g.hud,{sl:44,sr:44,st:12,sb:24})
+    S.hands.post=1;frame(g)
+    assert.ok(!g.mission.hand.classList.contains('show'))
+    for(const p of g.mission.coords)assert.ok(p.x>=72&&p.x<=450&&p.y<269&&p.y>=135)
+    for(let i=0;i<100;i++)frame(g)
+    assert.equal(g.hud.asks,'post')
+    assert.ok(g.mission.hand.classList.contains('show'))
+    postTouch(g,g.mission.missing)
+    frame(g)
+    g.background(true,true);g=await roundupRun(true)
+    assert.equal(S.hands.post,1)
+    for(let i=0;i<40;i++)frame(g)
+    assert.equal(S.hands.post,2)
+    assert.ok(g.mission.at>0)
+  }finally{[VIEW.w,VIEW.h]=old}
+})
+
+test('R24 正式版七種動物模型解碼後，各級網格與原始檔相同',async()=>{
+  const {SPECIES}=await import('../src/animal/species.ts')
+  const saved=globalThis.fetch
+  globalThis.fetch=async path=>new Response(readFileSync(new URL('../dist/'+path.replace('built-',''),import.meta.url)))
+  try {
+    for(const name of ['wolf','pup','musk','stag','deer','hare','bear']){
+      const packed=await loadSpecies('built-'+name)
+      assert.deepEqual(packed.lods,SPECIES[name].lods,name)
+    }
+  }finally{globalThis.fetch=saved}
+})
+
+test('R25 野牛各級網格都有雙角與肩峰，沿用麝牛三角面且不改原網格',async()=>{
+  const {SPECIES,bisonShape}=await import('../src/animal/species.ts')
+  const source=SPECIES.musk.lods, before=structuredClone(source)
+  for(const [i,g] of bisonShape().lods.entries()){
+    assert.equal(g.idx,source[i].idx)
+    const horns=new Set()
+    let shoulder=0
+    for(let j=0,k=0;j<g.pos.length;j+=3,k+=4){
+      const x=g.pos[j],y=g.pos[j+1],z=g.pos[j+2]
+      assert.ok(Number.isFinite(x+y+z))
+      if(!g.pat[k+3]&&g.pat[k+2]===140&&Math.abs(x)>.38)horns.add(Math.sign(x))
+      if(z>.1&&z<.6)shoulder=Math.max(shoulder,y)
+    }
+    assert.equal(horns.size,2)
+    assert.ok(shoulder>1.58)
+  }
+  assert.deepEqual(source,before)
 })

@@ -30,7 +30,7 @@ export function plant(hf: HF, avoid: { x: number, z: number }[], pad: Uint8Array
     if (y < 24 && n < 1750) {                                      // 平地：檳榔園、竹林、香蕉、雜木，中間留田
       const zone = noise(x / 105 + 7, z / 105), z2 = noise(x / 60 - 3, z / 60 + 8)
       if (zone > .16) { k = R < .86 ? 'palm' : R < .93 ? 'banana' : 'broad'; dens = .85 } else if (z2 > .2) { k = R < .75 ? 'bamboo' : 'broad'; dens = .55 } else { k = R < .5 ? 'broad' : R < .75 ? 'banana' : 'bamboo'; dens = d < 26 ? .16 : .1 }
-      if (k === 'palm') s = .8 + q() * .4
+      if (k === 'palm') s = .67 + q() * .68
     } else if (hz < 44) { k = R < .4 ? 'bamboo' : R < .72 ? 'broad' : R < .84 ? 'tfern' : 'cedar'; dens = .8; if (n < 2150 && noise(x / 120, z / 120 + 20) > .12) return /* 茶園 */ }
     else if (hz < 128) { k = R < .8 ? 'cedar' : R < .89 ? 'broad' : 'tfern'; s = .8 + q() * .42; if (k === 'tfern') s = .7 + q() * .5 }
     else if (hz < 206) { const big = noise(x / 34 + 50, z / 34) > .12; k = R < (big ? .13 : .035) ? 'giant' : R < .52 ? 'cypY' : R < .78 ? 'cedar' : R < .9 ? 'broad' : 'tfern'; if (k === 'giant') { if (d < 11) return; s = .72 + q() * .5 } dens = .86 }
@@ -49,9 +49,16 @@ export function plant(hf: HF, avoid: { x: number, z: number }[], pad: Uint8Array
     const tea = hz > 13 && n > 1700 && n < 2150 && noise(jx / 120, jz / 120 + 20) > .12
     if (nearSt(jx, jz) && d < 15) { if (q() > .04) continue; k = 0; s *= .5 }
     else if (tea) { continue }
-    else if (hz < 26 && n < 1750) { if (cl < -.05 || q() > .7) continue; k = q() < .82 ? 1 : 0; s *= .5 } else if (hz < 205) { if (cl < -.2 || q() > .72) continue; k = q() < .84 ? 0 : 1; s *= .72 } else { if (cl < -.25) continue; k = q() < .86 ? 1 : 3; s *= k === 3 ? 1 : .55 + .3 * ss(-.2, .6, cl) }
+    else if (hz < 26 && n < 1750) { if (cl < -.05 || q() > .7) continue; k = q() < .82 ? 1 : 0; s *= .48 + cl * .61 } else if (hz < 205) { if (cl < -.2 || q() > .72) continue; k = q() < .84 ? 0 : 1; s *= .72 } else { if (cl < -.25) continue; k = q() < .86 ? 1 : 3; s *= k === 3 ? 1 : .55 + .3 * ss(-.2, .6, cl) }
     if (d < 5.2) s *= .6; if (y > 262 && jz < -3650 && noise(jx * .31, jz * .31) > -.18) continue /* 高山上多半埋在雪裡 */
-    add(ucells, { x: jx, y: y - .02, z: jz, s, r: q() * 6.283, k, c: q() })
+    const r=q()*6.283, c=q()
+    if(k===0 && hz>=26) {
+      if(cl<.025) continue
+      s*=1.05+cl*.55
+      const x=jx+.84*Math.cos(r),z=jz+.84*Math.sin(r)
+      if(c<.62 && d>5 && sl<.85) add(ucells,{x,y:hf.height(x,z)-.04,z,s:s*.73,r:r+1.7,k,c:1-c})
+    }
+    add(ucells, { x: jx, y: y - .02, z: jz, s, r, k, c })
   }
   for (const [x, z] of palms(pad)) { if (hf.trackDist(x, z) > 9.5) add(cells, { x, y: hf.height(x, z) - .1, z, s: .78 + q() * .3, r: q() * 6.283, k: id('palm'), c: q() }) }
   // 茶園：沿等高線成行

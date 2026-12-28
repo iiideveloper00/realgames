@@ -1,0 +1,165 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 200,
+  "do": [
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(12,'rig');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===12&&g.salvage)return g.MISSIONS[12].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      2500
+    ],
+    [
+      "shot",
+      "銅鐘扣袋"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(12,'haul');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===12&&g.salvage)return g.MISSIONS[12].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      1200
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      14,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "銅鐘_慢4倍"
+    ],
+    [
+      "shot",
+      "銅鐘"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      7,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "銅鐘_不降速"
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(12,'breach');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===12&&g.salvage)return g.MISSIONS[12].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      3500
+    ],
+    [
+      "fps",
+      "銅鐘_出水"
+    ],
+    [
+      "shot",
+      "銅鐘出水"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(13,'rig');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===13&&g.salvage)return g.MISSIONS[13].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      2500
+    ],
+    [
+      "shot",
+      "斷艙扣袋"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(13,'haul');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===13&&g.salvage)return g.MISSIONS[13].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "wait",
+      1200
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      14,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "斷艙_慢4倍"
+    ],
+    [
+      "shot",
+      "斷艙"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      7,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "斷艙_不降速"
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game;g.go(13,'breach');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===13&&g.salvage)return g.MISSIONS[13].name;await new Promise(r=>setTimeout(r,80))}throw Error('打撈未就緒')})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      3500
+    ],
+    [
+      "fps",
+      "斷艙_出水"
+    ],
+    [
+      "shot",
+      "斷艙出水"
+    ]
+  ]
+}

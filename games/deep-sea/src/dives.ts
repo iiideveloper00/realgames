@@ -29,6 +29,7 @@ export class Dives {
   film = { on: false, T: null as Target | null, p: 0, sum: 0, w: 0, msg: '', q: 0, t: 0, /** 這次打開之後拍成了 */ got: false }; /** 現在要拍的就在附近：教他按攝影 */ fnow = false
   scanNow = false
   private filmPass = false
+  skipFilm(){ this.filmPass=true; this.film.on=false }
   private ventHold = 0
   releaseVent() { this.ventHold = 0 }
   ventLesson = false
@@ -49,7 +50,7 @@ export class Dives {
     if (this.mending) return; this.mending = true; const g = this.g, n = DISHES[k], i = this.prep(k), run = this.run, end = () => { g.paused = false; this.mending = false; g.s.bits += bits; if (!g.s.dish.includes(n)) g.s.dish.push(n); fin() }
     const go = () => {
       if (g.mode !== 'dive' || run !== this.run || this.pz.on) return /* 圖到的時候已經離開那一趟了 */; if (g.paused || g.held) { CLOCK.set(go, 200); return } if (!i.naturalWidth) return end() /* 圖壞了：直接算拼好，不擋住這一關 */
-      g.paused = true; this.hush(); try { this.pz.open(g.hud.root, i, k + 3, (a, v, r) => g.snd.play(a, v, r), cap, end) } catch (e) { console.error(e); return end() } g.inp.enabled = false; g.inp.clear(); g.hud.hint(''); g.hud.show(false)
+      g.paused = true; this.hush(); try { this.pz.open(g.hud.root, i, k + 3, (a, v, r) => g.snd.play(a, v, r), cap, end, !g.s.precise) } catch (e) { console.error(e); return end() } g.inp.enabled = false; g.inp.clear(); g.hud.hint(''); g.hud.show(false)
     }; if (i.complete) go(); else { i.addEventListener('load', go); i.addEventListener('error', go) }
   }
   /** 基地與展廳照存檔擺好 */ hall!: Hall; dress() { const s = this.g.s; this.base.set(s.base, s.days, s.relics); this.hall.set(s.base.hall ?? 0, s.dish, s.relics, s.seen, !!s.fin[9]) }
@@ -65,7 +66,7 @@ export class Dives {
 
   // ───────── 無線電 ─────────
   /** 同一趟同一句只說一次 */
-  say(id: string, force = false) { if (!force && this.said.has(id)) return; this.said.add(id); if (this.rq.length < 3) this.rq.push(id) }
+  say(id: string, force = false) { if (this.g.helm && ['m1c','m2b','dD','m4c','m6a','m7b','dC','bat','m0a','m0b'].includes(id))return; if (!force && this.said.has(id)) return; this.said.add(id); if (this.rq.length < 3) this.rq.push(id) }
   private radio(dt: number) {
     this.rt -= dt
     while (this.rt <= 0 && this.rq.length) {
@@ -94,7 +95,7 @@ export class Dives {
     if (m === 3) { mk.show(['mola']); this.say('m3a'); if (ck === 'shark') { g.step = 1; this.shark() } }
     if (m === 4) this.say('m4a')
     if (m === 5) { mk.show(['seal', 'penguin', 'icefish']); s.reset(ICE.lead.x - 8, -4.8, ICE.lead.z - 2, 0); this.placeSnow(); if (ck !== 'tow') this.icy(s.pos, -6.5); if (ck === 'tow') { g.step = 2; s.reset(ICE.stuck.x + 9, height(ICE.stuck.x, ICE.stuck.z) + 9, ICE.stuck.z + 14, .3); this.hook(true) } else this.say('m5a') }
-    this.shards = 0; this.c2?.start(ck); if (m === DAILY) this.startDaily()
+    this.shards = 0; this.c2?.start(ck); if (m === DAILY && this.day!.zone !== 'floe') this.startDaily()
   }
   private startDaily() {
     const g = this.g, d = this.day!, Z = ZONES[d.zone], s = g.sub, [x, y, z, a] = Z.start, r = mulberry(d.seed + 5); if (Z.cage) { s.reset(x, y, z, a); this.cage.group.visible = true; this.cage.group.position.set(x, y + .6, z + 1); this.cage.group.rotation.y = a } else if (d.zone === 'ice') { s.reset(x, y, z, a) }
@@ -108,7 +109,7 @@ export class Dives {
   flow(p: V3, o: V3) { this.c2?.flow(p, o); const d = this.m === DAILY ? this.day : null; if (d?.cur) { const k = (.75 * d.cur) * (1 + .25 * Math.sin(this.g.t * .23)); o.x += Math.cos(d.dir) * k; o.z += Math.sin(d.dir) * k } }
   visible(cam: V3, base: boolean) { this.arch.group.visible = !this.isIce && Math.hypot(cam.x - ARCH.x, cam.z - ARCH.z) < 105 && cam.y > -140 && cam.y < 3; this.relic.group.visible = Math.hypot(cam.x - RELIC.x, cam.z - RELIC.z) < 78 && cam.y > -130; this.base.group.visible = base || (Math.hypot(cam.x - BASE.x, cam.z - BASE.z) < 78 && cam.y < 2 && cam.y > -100); if (this.sens.list.length) this.sens.update(this.g.t, this.m === 11 ? (this.c2?.cipher?.cue ? this.g.step : -1) : undefined) }
   tick(dt: number, x: Ctx) {
-    const g = this.g, s = g.sub, dive = g.mode === 'dive'; this.more.update(dt, x); this.c2?.tick(dt, x); if (!dive) { if (this.film.on) this.film.on = false; return } this.time += dt; this.minHp = Math.min(this.minHp, g.hp); this.radio(dt); if (g.o2 < 26 && !g.cl) this.say('low'); if (g.pw < 22 && g.pw > 0 && !g.cl) this.say('bat')
+    const g = this.g, s = g.sub, dive = g.mode === 'dive'; this.more.update(dt, x); this.c2?.tick(dt, x); if (!dive) { if (this.film.on) this.film.on = false; return } this.time += dt; this.minHp = Math.min(this.minHp, g.hp); if(!g.helm?.opening)this.radio(dt); if (g.o2 < 26 && !g.cl) this.say('low'); if (g.pw < 22 && g.pw > 0 && !g.cl) this.say('bat')
     // 夜裡動起來會發光
     if (this.m === DAILY && this.day!.time === 2 && s.vel.length() > 1.6 && Math.random() < dt * 26) g.fx.sparks(T3().copy(s.pos).addScaledVector(s.fwd, 1.4), 1, 1.8, T3().copy(s.vel).multiplyScalar(.3))
     // 企鵝衝刺時身上冒泡
@@ -118,7 +119,7 @@ export class Dives {
     // 鯨鯊的一星掃描不能代替初次實拍。協助只放行，不發影片星、不寫學習紀錄。
     if (this.m === 3 && g.step === 1 && !this.shots.whaleshark && !this.filmPass &&
         (g.got.has('whaleshark') || this.more.beasts.whaleshark!.o.position.distanceTo(s.pos) < 30) && g.stuck('film', dt, 60)) {
-      this.filmPass = true; this.film.on = false
+      this.skipFilm()
     }
     this.digTick(dt)
     if (this.bag.on) this.bagTick(dt)
@@ -142,7 +143,7 @@ export class Dives {
   // ───────── 考古 ─────────
   private digTick(dt: number) {
     const g = this.g, s = g.sub, J = this.jet; if (!(this.m === 4 || (this.m === DAILY && this.day!.zone === 'relic')) || this.bag.on) { J.m = null; if (!this.bag.on) this.use = this.c2?.can ? 'wing' : ''; return }
-    let b: Mound | null = null, bd = 7.5; for (const m of this.relic.mounds) { if (m.taken || m.dig >= 1) continue; const d = m.p.distanceTo(s.pos); if (d < bd) { bd = d; b = m } } J.m = b; const wasOn = J.on; const own = g.inp.held.has('use'); J.on = !!b && !g.arm && (own || (!!b.item && !g.s.lab.jet && g.stuck('jet', dt))) && g.pw > 0; this.use = b && !g.arm ? 'jet' : this.c2?.can ? 'wing' : ''
+    let b: Mound | null = null, bd = 7.5; for (const m of this.relic.mounds) { if (m.taken || m.dig >= 1 || (g.helm && !m.item)) continue; const d = m.p.distanceTo(s.pos); if (d < bd) { bd = d; b = m } } J.m = b; const wasOn = J.on; const own = g.helm ? g.helm.using==='jet' && g.helm.manualUse : g.inp.held.has('use'); J.on = !!b && !g.arm && (own || g.helm?.using==='jet' || (!!b.item && !g.s.lab.jet && g.stuck('jet', dt))) && g.pw > 0; this.use = b && !g.arm ? 'jet' : this.c2?.can ? 'wing' : ''
     if (b && J.on) { if (!own) this.assistedDig.add(b); const k = bd < 3.1 ? 1.5 : 1; b.dig = Math.min(1, b.dig + dt / 3.4 * k); g.pw = Math.max(0, g.pw - dt * .25 / g.cap); if (bd < 3.1 && b.item) { b.dmg += dt * 15; if (Math.floor(b.dmg / 12) !== Math.floor((b.dmg - dt * 15) / 12)) g.snd.play('crack', .3, 1.8); this.say('m4b') } this.relic.dig(b); J.t -= dt; const n = s.hull.localToWorld(T3(.62, -.8, -1.9)), v = T3().subVectors(b.p, n).normalize(); if (J.t < 0) { J.t = .05; g.fx.jet(n, v, bd); g.fx.silt(b.p, 1, 1, .8 + Math.random() * .5) } if (!wasOn || (g.t % .6) < dt) g.snd.play('blow', .3, 1.7); s.vel.addScaledVector(v, -dt * .55); g.shake = Math.max(g.shake, .10)
       if (b.dig >= 1) { if (own && !this.assistedDig.has(b)) { g.learn('jet'); g.prA = 'use' } g.tries.jet = 0; g.snd.play(b.item ? 'scanok' : 'tick', 1); g.fx.silt(b.p, 14, 1.6, 1.2); if (b.item) g.hud.toast(RELICS.find((q) => q.id === b!.item)!.zh, false, 2000) } }
     if (!g.arm) for (const m of this.relic.mounds) if (m.dig >= 1 && m.item && !m.taken && m.p.distanceTo(s.pos) < 5.2) g.pick = this.rpick(m.item)
@@ -153,10 +154,10 @@ export class Dives {
   bagStart() { const g = this.g, s = g.sub, B = this.bag; B.on = true; this.ventHold = 0; this.ventLesson = !g.s.lab.vent; g.inp.held.delete('use'); B.gas = 1.12; B.vy = 0; B.hot = 0; B.burst = false; B.p.copy(s.pos).add(V(3.2, -1.5, 2)); this.lift.group.visible = this.line.mesh.visible = true; this.line.len = 4.6; this.line.reset(s.pos, B.p); this.use = 'vent'; this.say('m4c'); g.snd.play('blow', .9); g.fx.bubbles(B.p, 40, 1.2) ; for (const id of this.found) this.relic.items[id].visible = false; g.carry = null }
   private bagTick(dt: number) {
     const B = this.bag, g = this.g, s = g.sub; if (!B.on || dt <= 0) return; this.use = 'vent'; const P = 1 + Math.max(0, -B.p.y) / 10, P0 = 1 + 54 / 10; let vol = B.gas * P0 / P; if (vol > 2.6) { B.gas *= 2.6 * P / P0 / B.gas; vol = 2.6; if (Math.random() < .3) g.fx.bubbles(T3(B.p.x, B.p.y + 1.2, B.p.z), 1, .4) } // 袋口會自己溢氣
-    const vent = g.inp.held.has('use') && B.gas > .3
+    const vent = (g.helm ? g.helm.using==='vent'||(!this.ventLesson && B.vy>3.2) : g.inp.held.has('use')) && B.gas > .3
     if (this.ventLesson) {
       this.ventHold = vent ? this.ventHold + dt : 0
-      if (this.ventHold >= .4) { this.ventLesson = false; g.learn('vent'); g.prA = 'use' }
+      if (this.ventHold >= .4) { this.ventLesson = false; if(!g.helm||g.helm.manualUse)g.learn('vent'); g.prA = 'use' }
       else if (g.stuck('vent', dt)) { this.ventLesson = false; B.gas = Math.max(.3, B.gas - .25) }
       else if (!vent) B.gas = Math.max(B.gas, .8)
     }
@@ -226,6 +227,9 @@ export class Dives {
       const q = goals[i], row = out[i] ??= { q, n: 0, ok: false }
       let n = 0
       switch (q.id) {
+        case 'melt': n = g.floe ? g.floe.h.index + Number(!!g.floe.h.opening) : 0; break
+        case 'trace': n = Number(g.floe?.h.stars()[0] ?? false); break
+        case 'breath': n = g.floe && !g.floe.h.assisted ? g.floe.h.minimum : 0; break
         case 'sensor': n = this.picked; break
         case 'scan': for (const k of g.got) if (k in SPECIES) n++; break
         case 'film': n = this.shots[q.sp!] ?? 0; break
@@ -268,14 +272,14 @@ export class Dives {
     }
     const fl = cur?.q.id === 'film' ? cur : null; if (fl) { let b: Target | null = null, bd = 1e9; for (const T of g.life.targets) if (T.on && T.id === fl.q.sp) { const l = T.pos.distanceTo(s.pos); if (l < bd) { bd = l; b = T } } this.fnow = bd < 28; if (b && (bd < 40 || g.contacts.has(b))) ob.push({ p: b.pos, txt: SPECIES[b.id].zh, k: 'o' }) } if (cur?.q.id === 'shard' && s.pos.distanceTo(HOME.set(STERN.x, STERN.floor + 3, STERN.z)) < 60) (this.c2!.cur as Stern).seek(ob); if (cur?.q.id === 'relic') for (const q of this.relic.mounds) if (q.item && !q.taken && (g.sonarT < 14 || q.p.distanceTo(s.pos) < 14)) ob.push({ p: q.p, txt: q.dig >= 1 ? '文物' : '沙堆', k: 'o' })
     if (d.rare && !this.rareSeen) { const b = this.more.beasts[d.rare]!, l = b.o.position.distanceTo(s.pos); if (l < 34) this.say('dE'); if (l < 46 || g.contacts.has(b.t)) ob.push({ p: b.o.position, txt: g.s.seen[d.rare] ? SPECIES[d.rare].zh : '稀客', k: 'o', x: 1 }) }
-    const back = Z.cage ? this.cage.group.position : d.zone === 'ice' ? this.dailyHome.set(ICE.lead.x, -3, ICE.lead.z) : this.dailyHome.set(g.ship.position.x + 7, -1.5, g.ship.position.z - 4), l = s.pos.distanceTo(back); if (!cur || g.o2 < 40 || g.pw < 25) ob.push({ p: back, txt: `${Z.cage ? '吊籃' : d.zone === 'ice' ? '出口' : '磐石號'} ${Math.round(l)} m`, k: 's' })
+    const back = Z.cage ? this.cage.group.position : d.zone === 'ice' ? this.dailyHome.set(ICE.lead.x, -3, ICE.lead.z) : this.dailyHome.set(g.ship.position.x + 7, -1.5, g.ship.position.z - 4), l = s.pos.distanceTo(back); if (!cur || (!g.helm && (g.o2 < 40 || g.pw < 25))) ob.push({ p: back, txt: `${Z.cage ? '吊籃' : d.zone === 'ice' ? '出口' : '磐石號'} ${Math.round(l)} m`, k: 's' })
     if (!ob.some((o) => !o.x) && cur) { /* 附近沒有：指著最近的那一個 */ let p: V3 | null = null, bd = 1e9; const see = (q: V3) => { const l = q.distanceToSquared(s.pos); if (l < bd) { bd = l; p = q } }, id = cur.q.id; if (id === 'sensor') for (const o of this.sens.list) { if (!o.got) see(o.p) } else if (id === 'relic') for (const q of this.relic.mounds) { if (q.item && !q.taken) see(q.p) } else if (id === 'shard') see(HOME.set(STERN.x, STERN.floor + 3, STERN.z)); else for (const T of g.life.targets) if (T.on && (id === 'film' ? T.id === cur.q.sp : !g.got.has(T.id))) see(T.pos); if (p) ob.push({ p, txt: '', k: 'o' }) }
-    if (this.time > 20 && (Z.cage ? l < 4.2 : d.zone === 'ice' ? l < 9 && s.pos.y > -5 : Math.hypot(s.pos.x - g.ship.position.x, s.pos.z - g.ship.position.z) < 18 && s.pos.y > -4) && (!cur || this.far)) this.done(); if (l > 26) this.far = true; return true
+    if ((g.helm || this.time > 20) && (Z.cage ? l < 4.2 : d.zone === 'ice' ? l < 9 && s.pos.y > -5 : Math.hypot(s.pos.x - g.ship.position.x, s.pos.z - g.ship.position.z) < 18 && s.pos.y > -4) && (!cur || (!g.helm && this.far))) this.done(); if (l > 26) this.far = true; return true
   }
   far = false
   // ───────── 收尾 ─────────
   stars(): { t: string; ok: boolean }[] {
-    const g = this.g, m = this.m, kinds = [...g.got].filter((k) => k in SPECIES).length, ch = MISSIONS[m].ch, ok: [boolean, boolean] = g.salvage ? g.salvage.h.stars() : m > 5 ? this.c2!.cur!.stars() : [
+    const g = this.g, m = this.m, kinds = [...g.got].filter((k) => k in SPECIES).length, ch = MISSIONS[m].ch, ok: [boolean, boolean] = g.floe ? g.floe.h.stars() : g.salvage ? g.salvage.h.stars() : m > 5 ? this.c2!.cur!.stars() : [
      
       [kinds >= 6, this.minHp >= 95], [this.time <= 240, !this.sharkHit], [kinds >= 4, this.minHp >= 40], [(this.shots.whaleshark ?? 0) >= 3, Object.keys(this.shots).length >= 5], [this.bag.integ >= 90, !this.bag.burst], [this.tow.hits === 0, g.o2 >= 40],
     ][m] as [boolean, boolean]; return [{ t: '完成', ok: true }, { t: ch[0], ok: ok[0] }, { t: ch[1], ok: ok[1] }]
@@ -285,7 +289,7 @@ export class Dives {
     this.hush(); this.g.finish()
   }
   /** 每日下潛的分數 */
-  score() { const d = this.day!, st = this.goalState(), g = this.g, a = st.reduce((s, x) => s + (x.ok ? x.q.pts : 0), 0), sp = [...g.got].filter((k) => k in SPECIES).length * 20, film = Object.values(this.shots).reduce((s, v) => s + v * 15, 0), rare = this.rareSeen ? 120 : 0, tot = Math.round((a + sp + film + rare) * d.mul * (1 + .1 * (g.s.base.hall ?? 0))), k = st.filter((x) => x.ok).length / 3 * .84 + (rare ? .12 : d.rare ? 0 : .08) + Math.min(.08, sp / 1000); return { st, a, sp, film, rare, tot, g: grade(k) } }
+  score() { const d = this.day!, st = this.goalState(), g = this.g, a = st.reduce((s, x) => s + (x.ok ? x.q.pts : 0), 0), sp = [...g.got].filter((k) => k in SPECIES).length * 20, film = Object.values(this.shots).reduce((s, v) => s + v * 15, 0), rare = this.rareSeen ? 120 : 0, tot = Math.round((a + sp + film + rare) * d.mul * (1 + .1 * (g.s.base.hall ?? 0))), k = st.filter((x) => x.ok).length / 3 * .84 + (rare ? .12 : d.rare ? 0 : .08) + Math.min(.08, sp / 1000); return { st, a, sp, film, rare, tot, g: grade(d.zone==='floe' && st.every(q=>q.ok) ? 1 : k) } }
   condTxt(d: Daily) { return [ZONES[d.zone].m > 150 ? '深處' : TIME[d.time], CUR[d.cur], VIS[d.vis]] }
 }
 export { VENT }

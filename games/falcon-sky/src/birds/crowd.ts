@@ -43,21 +43,30 @@ vec3 qr(vec4 q, vec3 v){ return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v
 vec3 vat(sampler2D t){ float f = fract(iF.x) * 12.0; int a = int(f), b = (a + 1) % 12; vec3 fl = mix(texelFetch(t, ivec2(gl_VertexID, a), 0).xyz, texelFetch(t, ivec2(gl_VertexID, b), 0).xyz, fract(f));
   fl = mix(fl, texelFetch(t, ivec2(gl_VertexID, 12), 0).xyz, iF.y); return mix(fl, texelFetch(t, ivec2(gl_VertexID, 13), 0).xyz, iF.z); }`)
         .replace('#include <beginnormal_vertex>', `vec3 objectNormal = qr(iR, normalize(vat(tN2))); vWn = objectNormal;`)
-        .replace('#include <begin_vertex>', `vec3 transformed = iP + qr(iR, vat(tP)) * iF.w * mix(1.0, 4.4, clamp((distance(cameraPosition, iP) - 7.0) / 88.0, 0.0, 1.0));   // 遠處放大一點，才看得出是一隻鳥
+        .replace('#include <begin_vertex>', `vec3 transformed = iP + qr(iR, vat(tP)) * abs(iF.w) * mix(1.0, 4.4, clamp((distance(cameraPosition, iP) - 7.0) / 88.0, 0.0, 1.0));   // 遠處放大一點，才看得出是一隻鳥
  vFar = smoothstep(25.0, 110.0, distance(cameraPosition, iP)) * smoothstep(0.0, 14.0, cameraPosition.y - iP.y);
- vWp = transformed;`)
+ vWp = transformed;
+ vFar += iF.w < 0.0 ? 4.0 : iF.w > 1.8 ? 2.0 : 0.0;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWp, vWn; varying float vFar;`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+if (vFar > 3.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8,.82,.79), .64);`)
         .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
 { float sh = mix(auxAt(vWp.xz).r, 1.0, smoothstep(0.0, 90.0, vWp.y - 170.0)) * cloudShade(vWp.xz); reflectedLight.directDiffuse *= sh;
   float back = max(-dot(normalize(vWn), uSunDir), 0.0);
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * (mix(uAmbGround, uAmbSky, normalize(vWn).y * .5 + .5) + uSunCol * .07 * back * sh) + vFar * ${pale} * (uHorizon * .5 + uAmbSky * .3); }`)   // vFar：從上面看遠處的鳥要提亮，才不會溶進海面
+  if (vFar > 3.5) {
+    reflectedLight.indirectDiffuse += vec3(.12,.13,.14);
+  } else if (vFar > 1.5) {
+    float edge = 1.0 - abs(dot(normalize(vWn), normalize(cameraPosition - vWp)));
+    reflectedLight.indirectDiffuse += vec3(1.0, .69, .23) * (0.18 + 2.6 * edge * edge);
+  }
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * (mix(uAmbGround, uAmbSky, normalize(vWn).y * .5 + .5) + uSunCol * .07 * back * sh) + mod(vFar, 2.0) * ${pale} * (uHorizon * .5 + uAmbSky * .3); }`)
     }
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.visible = false
   }
   get tris() { return this.geo.index!.count / 3 }
   begin() { this.n = 0 }
-  /** wing 0..1 拍翅相位、glide 滑翔比例、limp 垂軟比例 */
+  /** wing 0..1 拍翅相位、glide 滑翔比例、limp 垂軟比例。size 負號標記白鴿，與鳥群共用同一批次。 */
   add(p: THREE.Vector3, q: THREE.Quaternion, wing: number, glide = 0, limp = 0, size = 1) {
     if (this.n >= this.cap) return
     const a = this.a, o = this.n++ * 11; a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z; a[o + 3] = q.x; a[o + 4] = q.y; a[o + 5] = q.z; a[o + 6] = q.w; a[o + 7] = wing; a[o + 8] = glide; a[o + 9] = limp; a[o + 10] = size

@@ -12,9 +12,10 @@ export default defineConfig({
       // 正式包只移除著色器字串裡的註解和縮排，保留換行及預處理指令。
       if (/\/src\/(game\/iceScene|world\/(atmo|materials))\.ts$/.test(id))
         return code.replace(/`[^`]*`/g, s => /\bvec[234]\b/.test(s) ? s.replace(/\/\/[^\r\n]*/g, '').replace(/\n[ \t]+/g, '\n') : s)
-      // 場景貼圖由 src/world/ktx.ts 載入，略過 Babylon 未使用格式的動態載入器。
+      // 場景建立前 useKtx 已註冊 .ktx2。包內沒有 .ktx，略過重複的解碼器和未使用格式。
       if (id.endsWith('/@babylonjs/core/Materials/Textures/Loaders/textureLoaderManager.js'))
         return code.replace(/if \(extension\.endsWith\("\.(ies|dds|basis|env|hdr|tga|exr)"\)\) \{[^{}]+\}/g, '')
+          .replace(/if \(extension\.endsWith\("\.ktx"\) \|\| extension\.endsWith\("\.ktx2"\)\) \{[^{}]+\}/g, '')
     },
     load(id) { if (id === '\0unused-wgsl') return 'export {}' },
   }],

@@ -163,11 +163,13 @@ export function makeMaterials() {
     fNormal: '{ float h=dot(diffuseColor.rgb,vec3(.6)); vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition); vec3 r1=cross(sy,normal), r2=cross(normal,sx); float dt=dot(sx,r1); vec3 g=sign(dt)*(dFdx(h)*r1+dFdy(h)*r2); normal=normalize(abs(dt)*normal-g*.9); }',
   })
   M.leafGreen = patch(std({ vertexColors: true, roughness: 0.42, side: THREE.DoubleSide }), {
-    sway: true, fade: true, vPars: 'attribute vec2 aUv; varying vec2 vU; varying float vWilt; uniform vec4 uPad[3]; uniform vec4 uJolt;',
+    sway: true, vPars: 'attribute vec2 aUv; varying vec2 vU; varying float vWilt,vPad; uniform vec4 uPad[3]; uniform vec4 uJolt;',
     // 蚜蟲吸久了會變黃、垂下來；被踩著拍子搖的時候整片葉子會彈
-    vMain: 'vU=aUv; vWilt=0.; if(position.y<30.){ for(int i=0;i<3;i++) vWilt=max(vWilt,uPad[i].w*step(distance(position.xz,uPad[i].xy),uPad[i].z)); transformed.y-=vWilt*abs(aUv.x)*2.6; float jd=distance(position.xz,uJolt.xy); transformed.y+=uJolt.z*smoothstep(60.,0.,jd)*sin(uJolt.w-jd*.05); }',
-    trans: 'gTrans=.7; gTransCol=mix(vec3(1.2,1.4,.4),vec3(1.5,1.1,.25),vWilt)*gV;', fPars: 'varying vec2 vU; varying float vWilt; float gV;',
-    fMap: 'float u=abs(vU.x); float mid=smoothstep(.0,.05,u); float sv=abs(fract(vU.y*8.-u*2.6)-.5)*2.; float v=min(mid,smoothstep(.0,.16,sv+u*.1)); float cell=vn(vec3(vU*vec2(26.,60.),2.)); gV=mix(.62,1.,v)*mix(.86,1.08,cell); diffuseColor.rgb*=mix(1.3,1.,v)*mix(.88,1.08,cell); if(vWilt>.01){ float wn=vn(vec3(vU*vec2(5.,9.),7.)); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.5,.36,.045),vec3(.2,.09,.025),smoothstep(.55,.85,wn+u*.25))*mix(1.2,.9,v),smoothstep(0.,.55,vWilt*1.3-wn*.3+u*.1)); }',
+    vMain: 'vU=aUv; vWilt=0.; vPad=0.; if(position.y<30.){ for(int i=0;i<3;i++){ float onLeaf=step(distance(position.xz,uPad[i].xy),uPad[i].z); vPad=max(vPad,onLeaf); vWilt=max(vWilt,uPad[i].w*onLeaf); } float jd=distance(position.xz,uJolt.xy); transformed.y+=max(-.52,uJolt.z*(1.-smoothstep(0.,60.,jd))*sin(uJolt.w-jd*.05)-vWilt*abs(aUv.x)*2.6); }',
+    trans: 'gTrans=.7; gTransCol=mix(vec3(1.2,1.4,.4),vec3(1.5,1.1,.25),vWilt)*gV;', fPars: 'varying vec2 vU; varying float vWilt,vPad; float gV;',
+    // 牧場葉本身就是地板，不能套用遮住鏡頭時的挖洞；葉脈高度也參與法線。
+    fNormal: '{ vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),a=cross(dy,normal),b=cross(normal,dx); float det=dot(dx,a); normal=normalize(max(abs(det),1e-8)*normal+sign(det)*(.44*dFdx(gV)*a+.44*dFdy(gV)*b)); }',
+    fMap: 'if(vPad<.5) nearFade(); float u=abs(vU.x); float mid=smoothstep(.0,.05,u); float sv=abs(fract(vU.y*8.-u*(2.15+.6*u)+.12*sin(vU.y*17.))-.5)*2.; float v=min(mid,smoothstep(.0,.16,sv+u*.1)); float cell=vn(vec3(vU*vec2(26.,60.),2.)); gV=mix(.62,1.,v)*mix(.86,1.08,cell); diffuseColor.rgb*=mix(1.3,1.,v)*mix(.76,1.15,cell); if(vWilt>.01){ float wn=vn(vec3(vU*vec2(5.,9.),7.)); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.5,.36,.045),vec3(.2,.09,.025),smoothstep(.55,.85,wn+u*.25))*mix(1.2,.9,v),smoothstep(0.,.55,vWilt*1.3-wn*.3+u*.1)); }',
   })
   M.cap = patch(std({ vertexColors: true, roughness: 0.5 }), {
     vPars: 'attribute vec2 aUv; varying vec2 vU;', vMain: 'vU=aUv;', fPars: 'varying vec2 vU;', trans: 'gTrans=.18; gTransCol=vec3(1.4,.8,.4);',

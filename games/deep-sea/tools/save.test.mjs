@@ -83,3 +83,23 @@ test('R16 20 stale display payouts outside paid are pruned and unseen results bo
   }
   assert.ok(!s.payouts.orphan && Object.keys(s.payouts).length<=80)
 })
+
+test('polar checkpoints are mission-bound and unknown fields survive migration',()=>{
+  const ck='ice:15:0:2:91200:-5700:10225:1250:-2100:1:0:1:0'
+  const s=migrate({v:1,fin:{13:2},pts:942,rs:{m:15,ck},lab:{inflate:1},extra:4})
+  assert.equal(s.rs.ck,ck);assert.equal(s.extra,4);assert.equal(s.lab.melt,undefined)
+  assert.equal(migrate({...s,rs:{m:14,ck}}).rs.ck,'')
+  assert.deepEqual(migrate(s),s)
+})
+test('permanent sea album recovers old zones, keeps the higher badge and ignores missed days',()=>{
+  const old={v:1,rev:2,days:1,log:{20261226:{z:'reef',s:420,g:'B'}},
+    byZone:{20261226:{ice:{z:'ice',s:390,g:'S'}}}}
+  const b=migrate(old),m=structuredClone(b),o=structuredClone(b)
+  assert.deepEqual(b.atlas,{reef:2,ice:4})
+  for(let i=0;i<67;i++)award(m,{...attempt,id:'trip'+i,day:{key:String(20270101+i*2),zone:'floe',tot:210,g:i===0?'A':'C'}})
+  assert.equal(m.days,68);assert.equal(Object.keys(m.log).length,60)
+  assert.deepEqual(m.atlas,{reef:2,ice:4,floe:3})
+  o.rev++;award(o,{...attempt,day:{...attempt.day,zone:'reef',g:'S'}})
+  assert.deepEqual(merge(b,m,o).atlas,{reef:4,ice:4,floe:3})
+  assert.deepEqual(migrate(m).atlas,m.atlas)
+})

@@ -1,16 +1,19 @@
 // 存檔：格式、舊版換算、兩個分頁同時開著時怎麼合
-import { MISSIONS, type ModId, type UpId } from './config'
+import { iceSave, MISSIONS, type ModId, type UpId } from './config'
 import type { Act } from './hud'
 
 /** 每一種操作做對過幾次；兩次以上就算會了 */
-export type Know = Act | 'inflate' | 'clasp' | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
+export type Know = Act | 'melt' | 'inflate' | 'clasp' | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
 type Score = { s: number; g: string; z?: string }
 export interface Save {
+  leftHand?: boolean
+  precise?: boolean
   // 單一字串讓 ebaf144 的遞迴合併不會將兩趟的欄位拆開混用。
   checkpoint?: string
   pulseCheckpoint?: string // 舊版會重建 checkpoint，但會原樣保留未知字串。
   paid?: string[]
   payouts?: Record<string, Payout>
+  atlas?: Record<string, number> // 海域最佳評等，獨立於只保留六十日的明細
   byZone?: Record<string, Record<string, Score>>
   v: 1; /** 寫過幾次：舊的不准蓋新的 */ rev: number; runId: string; runRev: number; /** 潛到一半離開的那一趟（和檢查點）：下次按下潛接著玩 */ rs: { m: number; ck: string } | null; done: number; pts: number; ups: Record<UpId, number>; seen: Record<string, number>; tut: boolean; ck: string; got: string[]; music: number; sfx: number; q: number; view: number; ended: boolean
   /* 第二階段新增；舊存檔沒有這些欄位時由 fresh() 補上 */ voice: number; fin: Record<number, number>; ch: Record<number, boolean>; best: Record<number, number>; photo: Record<string, number>; relics: string[]; base: Partial<Record<ModId, number>>; /** 每日成績；z＝那天是哪個海域的題目 */ log: Record<string, Score>; days: number; top: number; /** 去過的任務 */ vis: Record<number, number>; /** 上次遇到的生物 */ last: string; chart: boolean; /** 省電 */ eco: boolean; /** 每顆按鈕按過幾次；會用了就不再顯示名稱 */ lab: Partial<Record<Know, number>>
@@ -43,7 +46,8 @@ export function migrate(o: any): Save {
     const valid: Record<number, string[]> = { 1: ['wreck'], 2: ['vent', 'climax'], 3: ['shark'], 5: ['tow'], 6: ['up'], 7: ['bone'], 9: ['tow', 'up'] }
     const code = m === 11 && /^pulse:[0-5]:[01]:[01]:[0-9]{1,9}(:[01])?$/.test(ck)
     const lift = (m === 12 || m === 13) && /^lift:[23]:[0-3]:[0-3]:\d{1,4}:\d{1,10}:\d{1,7}:\d{1,7}:[01](:\d{1,3}){2,3}$/.test(ck)
-    s.ck = code || lift || ck && valid[m]?.includes(ck) ? ck : ''
+    const ice = iceSave.exec(ck)
+    s.ck = code || lift || (ice && +ice[1] === m) || ck && valid[m]?.includes(ck) ? ck : ''
     s.rs = { m, ck: s.ck }
     if (m !== 9 || !s.ck) s.giantEye = false
   }
@@ -53,7 +57,7 @@ export function migrate(o: any): Save {
 /** 只跟自己這個分頁有關的：我改過才用我的，沒改過就跟著別的分頁 */
 export const resume = ({ runId, runRev, rs, ck, got, giantEye }: Save) => ({ runId, runRev, rs, ck, got, giantEye })
 export const sameRun = (a: Save, b: Save) => JSON.stringify(resume(a)) === JSON.stringify(resume(b))
-export const OWN = ['music', 'sfx', 'voice', 'q', 'view', 'eco', 'last'] as const
+export const OWN = ['music', 'sfx', 'voice', 'q', 'view', 'eco', 'last', 'precise', 'leftHand'] as const
 /** 只會往前的進度：次數取大的，清單合在一起 */
 const mix = (m: any, o: any): any => { if (Array.isArray(m) && Array.isArray(o)) return [...new Set([...o, ...m])]; if (typeof m === 'number' && typeof o === 'number') return Math.max(m, o); if (typeof m === 'boolean' && typeof o === 'boolean') return m || o; if (m && o && typeof m === 'object' && typeof o === 'object') { const r: any = { ...o }; for (const k in m) r[k] = k in o ? mix(m[k], o[k]) : m[k]; return r } return o ?? m }
 /** 內容一不一樣：欄位先排好順序再比，寫入次數不算 */
@@ -83,19 +87,30 @@ export function merge(b: Save, m: Save, o: Save): Save {
     r.paid = latest.paid
     r.payouts = latest.payouts
   }
-  for (const k of OWN) (r as any)[k] = old || JSON.stringify(m[k]) !== JSON.stringify(b[k]) ? m[k] : o[k]; return r
+  for (const k of OWN) if(k in m || k in o) (r as any)[k] = old || JSON.stringify(m[k]) !== JSON.stringify(b[k]) ? m[k] : o[k]; return r
 }
 
 function higher(a: Score | undefined, b: Score): Score {
   if (!a) return b
   return { ...b, s: Math.max(a.s, b.s), g: 'CBAS'.indexOf(a.g) > 'CBAS'.indexOf(b.g) ? a.g : b.g }
 }
+function stamp(s: Save, zone: string, grade: string) {
+  const rank = 'CBAS'.indexOf(grade)+1
+  if (!rank || grade.length!==1 || !/^[a-z]+$/.test(zone)) return
+  const a = s.atlas ??= {}
+  a[zone] = Math.max(rank,a[zone]??0)
+}
 function normalizeDays(s: Save) {
+  if(s.atlas) s.atlas={...s.atlas}
   for (const key in s.log) {
     const row = s.log[key]
     if (!row.z) continue
     const scores = ((s.byZone ??= {})[key] ??= {})
     s.log[key] = scores[row.z] = higher(scores[row.z], row)
+  }
+  for(const key in s.byZone) {
+    const scores=s.byZone[key]
+    for(const zone in scores) stamp(s,zone,scores[zone].g)
   }
 }
 export function dayBest(s: Save, key: string, zone: string) {
@@ -135,6 +150,7 @@ export function award(s: Save, r: Receipt) {
     const scores = ((s.byZone ??= {})[key] ??= {})
     if (old?.z && !scores[old.z]) scores[old.z] = old
     scores[zone] = { s: Math.max(tot, best?.s ?? 0), g: best && 'CBAS'.indexOf(best.g) > 'CBAS'.indexOf(g) ? best.g : g, z: zone }
+    stamp(s,zone,scores[zone].g)
     if (!old || scores[zone].s >= old.s) s.log[key] = scores[zone]
     s.top = Math.max(s.top, tot)
     const keys = Object.keys(s.log).sort()

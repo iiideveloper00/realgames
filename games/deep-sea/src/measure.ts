@@ -1,8 +1,15 @@
+import { fresh } from './save'
 import type { Game } from './game'
 import { MISSIONS, SPECIES, toMeters, toUnits } from './config'
 export function measurement(g: Game) {
   // 量測讀值不影響存檔。從任何別名改狀態或執行指令，整頁都轉入試玩。
   const api = Object.assign(g, { MISSIONS, SPECIES, toMeters, toUnits,
+    // Proxy first isolates this page. Never reset storage to take a screenshot.
+    freshTrial: () => {
+      if (!g.trial || !g.ready) return false
+      g.s=fresh(); g.toTitle()
+      return true
+    },
     go: (m: number, ck = ''): void => {
       if (!g.ready) { g.later = () => api.go(m, ck); return }
       g.snd.unlock()
@@ -14,6 +21,12 @@ export function measurement(g: Game) {
           const depth = ck === 'breach' ? 60 : m === 12 ? 1200 : 3110
           ck = ['lift',n,n,n,depth,500,0,0,+(ck === 'haul'),...Array(n).fill(66)].join(':') + (ck === 'debris' ? ':rock' : '')
         } else ck = 'rig'
+      }
+      if (m===14 || m===15) {
+        const last=m===14 ? '3:91300:-13200' : '5:90500:-17900'
+        if (!ck) ck='start'
+        if (ck==='light' || ck==='cut') ck=['ice',m,0,last,5600,2500,ck==='light'?6284:0,1,0,0,0].join(':')
+        else if (m===15 && ck==='pod') ck='ice:15:0:2:88900:-2500:3900:3650:0:0:0:0:0'
       }
       g.dive(m, ck)
     },

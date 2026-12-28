@@ -58,10 +58,29 @@ export class Lander {
 /** 降落場：燒結過的火星磚、導引燈。燈一盞一盞架起來 */
 export class Pad {
   root: TransformNode; meshes: Mesh[] = []; posts: { p: Vector3; m: TransformNode; ms: Mesh[] }[] = []; glow: MarsMat; tiles: Mesh[]; /** 四盞都架好後改畫這一份：每種材質只畫一次 */ private all: Mesh[]
-  constructor(s: Scene, T: Terrain, public x: number, public z: number) {
+  constructor(s: Scene, T: Terrain, public x: number, public z: number, fuel=false) {
     const r = this.root = new TransformNode('pad', s); r.position.set(x, T.surface(x, z), z); this.glow = mat(s, 'padGlow', { color: [.4, .5, .4], rough: .4, emissive: [.4, 2.4, 1.3], dust: 0 })
     const K = new Kit({ dark: M.dark, white: M.white, orange: M.orange }), g = K.g, R = .92; for (let q = -5; q <= 5; q++) for (let k = -5; k <= 5; k++) { const X = R * 1.732 * (q + k / 2), Z = R * 1.5 * k, d = Math.hypot(X, Z); if (d > 7.2) continue; g.dark.at(X, .02, Z, 0, Math.PI / 6).cyl(R * .97, .09, 6, .02).end() }
     for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283; if (i % 6 === 0) continue; g.white.at(Math.cos(a) * 5.2, .07, Math.sin(a) * 5.2, 0, -a).box(.16, .012, 1.1, .004).end() } g.white.at(0, .07, 0).box(.18, .012, 2.6, .004).end(); g.white.at(0, .071, 0).box(2.6, .012, .18, .004).end(); for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283; g.orange.at(Math.cos(a) * 6.3, .07, Math.sin(a) * 6.3, 0, -a).box(.7, .012, .22, .004).end() }
+    if(fuel){
+      // 接到加水點的雙管與快拆閥，沿地表取高，合進原本的停機坪批次。
+      const ground=(u:number,v:number)=>T.surface(x+u,z+v)-r.position.y
+      for(const side of [-1,1]){
+        const hose:[number,number,number][]=[]
+        for(let i=0;i<=32;i++){
+          const t=i/32,u=6.48+6*t-1.42*Math.sin(t*6.28)+side*.109,v=5.7+3*t+1.66*Math.sin(t*4.7)-side*.096
+          hose.push([u,ground(u,v)+.073,v])
+        }
+        g.dark.tube(hose,.084,8)
+        for(const [u,h,v] of [hose[0],hose[32]]){
+          g.dark.at(u,h+.17,v).cyl(.107,.52,10).end()
+          g.white.at(u,h+.41,v).cyl(.135,.16,10).end()
+          g.orange.at(u,h+.57,v).torus(.119,.025,14,5).end()
+          g.dark.at(u,h+.51,v).cyl(.035,.15,8).end()
+          g.orange.at(u,h+.57,v).cylX(.018,.24,6).end()
+        }
+      }
+    }
     this.tiles = K.build('padT', s, r, false); this.meshes.push(...this.tiles)
     const A = new Kit({ alu: M.alu, orange: M.orange, glow: this.glow }), lit = (P: typeof A) => { for (let k = 0; k < 3; k++) { const b = k / 3 * 6.283; P.g.alu.tube([[0, .5, 0], [Math.cos(b) * .28, .02, Math.sin(b) * .28]], .018, 6) } P.g.alu.at(0, .8, 0).cyl(.03, .7, 10).end(); P.g.orange.at(0, 1.02, 0).cyl(.075, .08, 14).end(); P.g.glow.at(0, 1.17, 0).cyl(.07, .2, 14, .03).end() }
     for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283 + .785, X = Math.cos(a) * 7.9, Z = Math.sin(a) * 7.9, n = new TransformNode('post', s); n.parent = r; n.position.set(X, T.surface(x + X, z + Z) - r.position.y, Z); const P = new Kit({ alu: M.alu, orange: M.orange, glow: this.glow }); lit(P); A.at(X, n.position.y, Z); lit(A); A.end(); const ms = P.build('post', s, n, false); this.meshes.push(...ms); this.posts.push({ p: r.position.add(new Vector3(X, n.position.y, Z)), m: n, ms }) } this.all = A.build('posts', s, r, false); this.meshes.push(...this.all); for (const m of this.all) m.setEnabled(false)

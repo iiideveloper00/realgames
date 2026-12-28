@@ -12,52 +12,92 @@ import { PROJ, Proj } from '../game/growth'
 
 const on = (r: ParentNode, s: string, f: (e: HTMLElement) => void) => r.querySelectorAll<HTMLElement>(s).forEach(e => { e.onclick = () => f(e) })
 const rb = (id: string, i: string, t: string, c = 'sub') => `<button class="go ${c} rb" id="${id}" aria-label="${t}">${icon(i, 26)}</button>`, X = (id = 'pc') => `<button class="cx" id="${id}" aria-label="關閉">${icon('x', 26)}</button>`
-export function title(h: Hud, has: boolean, go: (fresh: boolean) => void, day: { d: Day; stars?: number; open: () => void } | null = null, set: () => void = () => {}, land = '', signal = 0, flight?: {log?: import('../game/flight').FlightLog; today: string; go: (daily:boolean)=>void}) {
+// 不另開說明框，未採的樣本只顯示槽位輪廓。
+function tray(n:number){
+  const pieces=['#f7b36b','#be7864','#95d4dc','#edcc92','#9ba8c1','#e18a53','#a5ddbc']
+  return '<svg class="samples" viewBox="0 0 154 28" aria-label="岩樣 '+n+'/7">'+pieces.map((c,i)=>{
+    const h=5+i*7%9
+    return '<g transform="translate('+(i*22+2)+' 1)" stroke="#f1cfaa88" stroke-width=".85">'+
+      '<path fill="'+(i<n?c:'#241b16')+'" d="M1 19 3 9 10 '+h+' 16 8 19 17 14 22 6 22Z"/>'+
+      (i<n?'<path fill="#fff6" stroke="none" d="M3 9 10 '+h+' 16 8 8 14Z"/><path fill="#200b0799" stroke="none" d="M8 14 16 8 19 17 14 22 6 22Z"/>':'')+'</g>'
+  }).join('')+'</svg>'
+}
+export function title(h: Hud, has: boolean, go: (fresh: boolean,base?:boolean) => void, day: { d: Day; stars?: number; samples?:number; open: () => void } | null = null, set: () => void = () => {}, land = '', signal = 0, flight?: {log?: import('../game/flight').FlightLog; today: string; go: (daily:boolean)=>void; rope?:import('../game/rappel').RappelLog; descend?:(daily:boolean)=>void}) {
   const t = document.createElement('div'); t.id = 'title'; t.style.pointerEvents = 'auto'
-  const main = has ? signal ? `<button class="go dialStart" data-g="0">${icon('dish',26)}星盤校準 ${signal}/3</button>` : land ? `<button class="go land" data-g="0" aria-label="前往${land}"><i style="background-image:linear-gradient(90deg,rgba(24,9,3,.78),rgba(24,9,3,.12)),url(./tex/map2.webp)"></i><b>${land}</b>${icon('go', 26)}</button>` : '<button class="go" data-g="0">繼續</button>' : '<button class="go" data-g="1">開始</button>'
-  t.innerHTML = `<h1>火星基地</h1><div class="row">${main}${has ? `<button class="hb" id="t0" aria-label="重新開始（按住）"><svg class="rg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/></svg>${icon('turn', 26)}</button>` : ''}</div>${day ? `<button class="today" id="td" aria-label="今天的火星日：${TYPES[day.d.type].n}">${icon(TYPES[day.d.type].i, 40)}<b>${TYPES[day.d.type].n}${stars(day.stars ?? 0, 3, 17)}</b>${icon(WX[day.d.wx].i, 24)}</button>` : ''}<button class="ib gr" id="ts" aria-label="設定">${icon('gear', 28)}</button>`
+  const next=flight?.rope?.run ? (flight.rope.run.leg===1?'水手谷':'熔岩管天窗') : flight?.log?.run?'冰洞飛行':signal?'星盤校準':land||'拿補給箱'
+  t.innerHTML = `<h1>火星基地</h1><div class="row"><button class="go" data-g="0">玩</button><small class="station">${icon('flag',22)}${next}</small></div>
+    <button class="ib gr" id="more" aria-label="任務與設定">${icon('map',30)}</button>${portalButton()}
+    <div class="options" hidden>
+    <button class="ib" id="hideMenu" aria-label="關閉">×</button>
+    <button class="ib" id="ts" aria-label="設定">${icon('gear',28)}</button>
+    ${has?'<button class="ib" id="t0" aria-label="重新開始">'+icon('turn',26)+'</button>':''}
+    ${day?'<button id="td">'+icon(TYPES[day.d.type].i,26)+' 每日 '+TYPES[day.d.type].n+tray(day.samples??0)+'</button>':''}
+    <button id="basePlay">${icon('home',26)}基地</button></div>`
+  const menu=$('.options',t)
+  on(t,'#more',()=>{menu.hidden=false})
+  on(t,'#hideMenu',()=>{menu.hidden=true})
+  on(t,'#basePlay',()=>{t.remove();go(false,true)})
+  portalBind(t)
   if (flight) {
     const log=flight.log, rank=(log?.pad??0)+(log?.lake??0)
     const link=document.createElement('div'); link.className='iceLinks'
-    link.innerHTML=`<button id="flyStart">${icon('ice',27)}<span>${log?.run?'續飛':'冰洞飛行'} ${log?.run?.leg ?? (log?.pad?2:1)}${rank?'<small>★ '+rank+' / 6</small>':''}</span></button>${log?.lake && !log.run?'<button id="flyDay" aria-label="每日冰洞"><span>每日<small>★ '+(log.date===flight.today?log.daily:0)+'</small></span></button>':''}`
-    t.append(link)
-    on(link,'button',b=>{ t.remove(); flight.go(b.id==='flyDay') })
-  }
-  $('#over').append(t); on(t, '[data-g]', () => { t.remove(); go(!has) }); press(t, '#t0', () => { t.remove(); go(true) }); on(t, '#td', () => day!.open()); on(t, '#ts', set)
-}
-const holds = new Set<() => void>()
-/** 切到背景、外層選單蓋上來：按到一半的都算放開 */
-export const letGo = () => { for (const f of [...holds]) f() }
-/** 按住 0.6 秒才算：外圈轉滿就執行，提早放開就退回去。鍵盤按 Enter 直接算 */
-const press = (r: ParentNode, s: string, f: () => void) => r.querySelectorAll<HTMLElement>(s).forEach(e => {
-  let t = 0; const off = () => { clearTimeout(t); t = 0; holds.delete(off); e.classList.remove('dn') }; e.addEventListener('pointerdown', v => { v.preventDefault(); if (document.hidden || e.closest('.feedbackPaused')) return; try { e.setPointerCapture(v.pointerId) } catch { /* 手指已經離開 */ } off(); holds.add(off); e.classList.add('dn'); t = window.setTimeout(() => { off(); if (e.isConnected && !document.hidden && !e.closest('.feedbackPaused')) f() }, 600) }); e.addEventListener('pointerup', () => { if (!t || e.querySelector('.how')) return; off(); const h = document.createElement('i'); h.className = 'how'; h.innerHTML = icon('tap', 46); e.append(h); e.classList.add('demo'); let left = 1300, last = performance.now()
-    const tick = (now: number) => {
-      if (!h.isConnected) return
-      if (!document.hidden && !h.closest('.feedbackPaused')) left -= Math.min(100, now - last)
-      last = now
-      if (left > 0) requestAnimationFrame(tick)
-      else { h.remove(); e.classList.remove('demo') }
+    link.innerHTML=`<button id="flyStart">${icon('ice',27)}<span>${log?.run?'續飛':'冰洞飛行'} ${log?.run?.leg ?? (log?.pad?2:1)}${rank?'<small>★ '+rank+' / 6</small>':''}</span></button>${log?.lake && !log.run?'<button id="flyDay" aria-label="每日冰洞"><span>每日<small>★ '+(log.date===flight.today?log.daily:log.history?.[flight.today]??0)+'</small></span></button>':''}`
+    menu.append(link)
+    if(log?.lake && flight.descend){
+      const r=flight.rope, total=(r?.strata??0)+(r?.lamps??0)
+      link.innerHTML='<button class="ropeLinks" id="ropeStart">'+icon('rope',27)+'<span>'+
+        (r?.run?'續降':r?.strata?'熔岩管天窗':'水手谷繩降')+'<small>★ '+total+' / 6</small></span></button>'+
+        (r?.lamps&&!r.run?'<button id="ropeDay" aria-label="每日繩降">'+icon('rope',21)+'<span>每日<small>★ '+(r.daily?.[flight.today]??0)+'</small></span></button>':'')+link.innerHTML
     }
-    requestAnimationFrame(tick) } /* 點一下就放開：示範要按住 */)
-  for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) e.addEventListener(k, off); e.onkeydown = k => { if (k.key === 'Enter' && !document.hidden && !e.closest('.feedbackPaused')) f() }
+    on(link,'button',b=>{
+      t.remove()
+      if(b.id.startsWith('rope')) flight.descend!(b.id==='ropeDay')
+      else flight.go(b.id==='flyDay')
+    })
+  }
+  $('#over').append(t); on(t, '[data-g]', () => { t.remove(); go(!has) }); press(t, '#t0', () => { t.remove(); go(true) }); on(t, '#td', () => {menu.hidden=true;day!.open()}); on(t, '#ts', set)
+}
+const embedded=()=>typeof window!=='undefined' && window.parent && window.parent!==window
+const portalButton=()=>embedded()?'<button class="ib portal" aria-label="主頁">'+icon('home',28)+'</button>':''
+const portalBind=(r:HTMLElement)=>on(r,'.portal',()=>window.parent.postMessage({type:'portal-home'},location.origin))
+let cancel: (()=>void)|undefined
+export const letGo=()=>cancel?.()
+const press=(r:ParentNode,s:string,f:()=>void)=>on(r,s,b=>{
+  if(document.hidden||b.closest('.feedbackPaused'))return
+  letGo()
+  const box=document.createElement('div')
+  box.className='confirm'
+  box.innerHTML='<strong>'+b.ariaLabel+'？</strong><button class="ib cx" aria-label="否">×</button><button class="ib yesDo" aria-label="是">'+icon('check',32)+'</button>'
+  b.parentElement!.append(box)
+  cancel=()=>{box.remove();cancel=undefined}
+  on(box,'.cx',letGo)
+  on(box,'.yesDo',()=>{if(!box.isConnected||document.hidden||box.closest('.feedbackPaused'))return;letGo();f()})
 })
 export interface VolO { vol: number; mus: number; voc: number; sound: (v: number, m: number, c: number) => void; click: () => void }
-export interface PauseO extends VolO { day: boolean; resume: () => void; help: () => void; rescue: () => void; retry: () => void; quit: () => void }
+export interface PauseO extends VolO { settings:()=>void; map?:()=>void; eye?:()=>void; helpOn:boolean; left:boolean; toggle:(left:boolean)=>void; day: boolean; resume: () => void; help: () => void; rescue: () => void; retry: () => void; quit: () => void }
 const vols = (o: VolO) => ([['vol', 'sound', '音效'], ['mus', 'music', '配樂'], ...(o.voc >= 0 ? [['voc', 'mic', '語音']] : [])] as [string, string, string][]).map(([k, i, n]) => `<label class="vol">${icon(i, 28)}<input type="range" min="0" max="10" step="1" data-k="${k}" aria-label="${n}音量" value="${Math.round((o as any)[k] * 10)}"></label>`).join('')
 const volOn = (el: HTMLElement, o: VolO) => el.querySelectorAll<HTMLInputElement>('.vol input').forEach(e => { e.oninput = () => { (o as any)[e.dataset.k!] = Number(e.value) / 10; o.sound(o.vol, o.mus, Math.max(0, o.voc)) }; e.onchange = () => o.click() })
 export function pause(h: Hud, o: PauseO) {
-  const hb = (id: string, i: string, t: string) => `<button class="hb" id="${id}" aria-label="${t}（按住）"><svg class="rg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/></svg>${icon(i, 26)}</button>`
-  h.sheet(`<div class="pzl">${hb('px', 'exit', o.day ? '離開任務' : '回到標題')}${hb('pt', 'turn', '這一步重來')}${hb('ph', 'home', '送我回基地')}<button class="hb tip" id="pq" aria-label="重看操作">?</button></div><div class="pzv">${vols(o)}</div><button class="pzr" id="pr" aria-label="繼續"><span>${icon('go', 64)}</span></button>`, (el, close) => {
+  const hb = (id:string,i:string,t:string)=>'<button class="hb" id="'+id+'" aria-label="'+t+'">'+icon(i,26)+'</button>'
+  h.sheet(`<div class="pzl">${hb('px','exit',o.day?'離開任務':'回到標題')}${hb('pt','turn','這一步重來')}${hb('ph','home','救援')}<button class="hb tip" id="pq" aria-label="重看操作">?</button>
+    ${o.map?hb('pm','map','地圖'):''}${o.eye?hb('pe','eye','視角'):''}${hb('prefs','gear','設定')}${portalButton()}
+    <button id="easy" aria-pressed="${o.helpOn}">幫忙</button><button id="hand" aria-pressed="${o.left}">換手</button></div>
+    <div class="pzv">${vols(o)}</div><button class="pzr" id="pr" aria-label="繼續"><span>${icon('go',64)}</span></button>`,(el,close)=>{
+    portalBind(el)
+    on(el,'#prefs',()=>{close();o.settings()})
+    on(el,'#pm',()=>{close();o.resume();o.map?.()})
+    on(el,'#pe',()=>{close();o.resume();o.eye?.()})
+    on(el,'#easy,#hand',b=>{o.click();o.toggle(b.id==='hand');b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'))})
     volOn(el, o); on(el, '#pr', () => { o.click(); close(); o.resume() }); on(el, '#pq', () => { o.click(); close(); o.help() }); press(el, '#pt', () => { close(); o.retry() }); press(el, '#ph', () => { close(); o.rescue() }); press(el, '#px', () => { close(); o.quit() })
   }, 'pzw')
 }
 /** 首頁的設定：三段畫質（條狀圖示）和音量 */
-export function settings(h: Hud, o: VolO & { q: number; quality: (i: number) => void; eco: boolean; setEco: (on: boolean) => void }) {
+export function settings(h: Hud, o: VolO & { q: number; quality: (i: number) => void; eco: boolean; setEco: (on: boolean) => void },back?:()=>void) {
   const save = `<svg viewBox="0 0 64 32" width="64" height="34" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="5" width="42" height="22" rx="5"/><path d="M55.500 12.500v7"/><path d="M21 21c0-6.500 5-11 17-11 0 8-4.500 13-11 13-3.500 0-6-1-6-2zM19 24.500c3-5 7-7.500 12-9"/></svg>`
   const bars = (n: number) => `<svg viewBox="0 0 48 32" width="60" height="40" aria-hidden="true">${[0, 1, 2].map(i => `<rect x="${5 + i * 14}" y="${21 - i * 8}" width="10" height="${8 + i * 8}" rx="2.500" fill="currentColor" opacity="${i <= n ? 1 : .2}"/>`).join('')}</svg>`
   h.sheet(`<div class="row qs">${['省電', '標準', '精緻'].map((n, i) => `<button class="go sub" data-q="${i}" aria-label="畫質：${n}">${bars(i)}</button>`).join('')}<button class="go sub" id="sv" aria-label="省電模式">${save}</button></div>${vols(o)}${X('sx')}`, (el, close) => {
     const eb = el.querySelector<HTMLElement>('#sv')!, em = () => { eb.classList.toggle('sel', o.eco); eb.setAttribute('aria-pressed', String(o.eco)) }; em(); on(el, '#sv', () => { o.click(); o.setEco(o.eco = !o.eco); em() })
-    const mark = () => el.querySelectorAll<HTMLElement>('.qs button[data-q]').forEach(b => { b.classList.toggle('sel', Number(b.dataset.q) === o.q); b.setAttribute('aria-pressed', String(Number(b.dataset.q) === o.q)) }); mark(); on(el, '.qs button[data-q]', e => { o.click(); o.q = Number(e.dataset.q); o.quality(o.q); mark() }); volOn(el, o); on(el, '#sx', () => { o.click(); close() })
+    const mark = () => el.querySelectorAll<HTMLElement>('.qs button[data-q]').forEach(b => { b.classList.toggle('sel', Number(b.dataset.q) === o.q); b.setAttribute('aria-pressed', String(Number(b.dataset.q) === o.q)) }); mark(); on(el, '.qs button[data-q]', e => { o.click(); o.q = Number(e.dataset.q); o.quality(o.q); mark() }); volOn(el, o); on(el, '#sx', () => { o.click(); close();back?.() })
   })
 }
 /** 地圖：滿版，打開時從全景拉近到「你」和目標；一指拖、兩指縮放，點圖釘就會帶路過去 */

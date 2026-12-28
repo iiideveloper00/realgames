@@ -54,14 +54,24 @@ vec3 openCol(vec3 d){
   float cl=sin(az*3.1+el*5.)*.5+sin(az*7.3-el*11.+1.7)*.3+sin(az*13.+el*23.)*.2; c=mix(c,vec3(1.15,1.12,1.06),smoothstep(.1,.9,cl)*.55*smoothstep(.02,.3,el)*(1.-smoothstep(.7,1.,el)));
   c=c*uSkyT+uGlow*(pow(s,5.)*.5+pow(s,70.)*1.5)*(1.-uStorm);
   for(int i=0;i<2;i++){ float f=float(i), w=f<.5?7.:4.3, x=az*w+f*3.3, id=floor(x), u=fract(x), h=f<.5?.09+.17*hs(id+3.):.03+.13*hs(id+41.); float b=smoothstep(h+.018,h-.018,el)*smoothstep(0.,.07,u)*smoothstep(1.,.93,u);
-    vec3 q=mix(vec3(.62,.6,.58),vec3(.5,.56,.62),hs(id+9.+f*7.))*(f<.5?.62:.5)*uSkyT; float win=smoothstep(.3,.45,abs(fract(u*5.)-.5))*smoothstep(.3,.45,abs(fract(el*46.)-.5)); q=mix(q*1.06,q*.72,win); q+=uLamp*win*step(.62,hs(id*7.+floor(u*5.)+floor(el*46.)*3.))*1.6; c=mix(c,mix(q,hor*uSkyT*.8,f<.5?.34:.16),b); }
+    vec3 q=mix(vec3(.62,.6,.58),vec3(.5,.56,.62),hs(id+9.+f*7.))*(f<.5?.62:.5)*uSkyT; float win=smoothstep(.3,.45,abs(fract(u*5.)-.5))*smoothstep(.3,.45,abs(fract(el*46.)-.5)); q=mix(q*1.06,q*.72,win); q+=uLamp*win*smoothstep(.48,.94,hs(id*17.+floor(u*5.)+floor(el*46.)*13.))*1.8; c=mix(c,mix(q,hor*uSkyT*.8,f<.5?.34:.16),b); }
   c=mix(c,vec3(.2,.25,.14)*uSkyT*1.1,smoothstep(.02,-.05,el+.025*sin(az*17.)+.02*sin(az*41.))); return c;
 }
 vec3 balCol(vec3 d){
   d+=vec3(1e-4); vec3 o=vec3(0.,14.,0.), lo=vec3(-1500.,-300.,-640.), hi=vec3(1700.,2300.,1050.), t=max((lo-o)/d,(hi-o)/d); float k=min(t.x,min(t.y,t.z)); vec3 p=o+d*k, c; vec3 wall=vec3(.72,.69,.63)*uSkyT*.62;
-  if(k==t.y){ if(d.y<0.){ vec2 g=abs(fract(p.xz/260.)-.5); c=mix(vec3(.42,.36,.3),vec3(.5,.44,.37),step(.5,fract(dot(floor(p.xz/260.),vec2(.5)))))*uSkyT*.55; c*=mix(.6,1.,smoothstep(.5,.47,max(g.x,g.y))); } else { c=wall*.8+vec3(.2,.2,.19)*uSkyT*smoothstep(300.,-640.,p.z); c+=(vec3(3.,2.3,1.5)*uLamp*1.4)*bx(p.xz,vec2(300.,420.),vec2(150.,150.),50.); } }
+  if(k==t.y){ if(d.y<0.){
+    vec2 uv=p.xz/260., tile=floor(uv), g=abs(fract(uv)-.5);
+    float shade=hs(dot(tile,vec2(11.,73.))), seam=max(g.x,g.y);
+    float grain=sin(p.x*.053+sin(.076*p.z)*2.1)+sin(.093*p.z+p.x*.031);
+    c=mix(vec3(.34,.31,.29),vec3(.54,.45,.36),shade)*uSkyT*(.49+.019*grain);
+    c*=1.-.51*smoothstep(.48,.5,seam)+.14*smoothstep(.45,.48,seam);
+    float span=p.z+640., edge=abs(fract((p.x-span*uSun.x/min(-.01,uSun.z))/122.)-.5);
+    float slats=smoothstep(.035,.16,edge), sunlit=smoothstep(230.,950.,span)*smoothstep(-1470.,-510.,p.x);
+    c+=uGlow*(1.-uStorm)*sunlit*(.051+.23*slats)*(.68+.32*shade);
+    c*=.65+.35*smoothstep(0.,190.,min(min(1700.-p.x,p.x+1500.),min(span,1050.-p.z)));
+   } else { c=wall*.8+vec3(.2,.2,.19)*uSkyT*smoothstep(300.,-640.,p.z); c+=(vec3(3.,2.3,1.5)*uLamp*1.4)*bx(p.xz,vec2(300.,420.),vec2(150.,150.),50.); } }
   else if(k==t.z&&d.z>0.){ c=wall; float dr=bx(p.xy,vec2(-150.,900.),vec2(700.,1130.),16.), fr=1.-smoothstep(10.,24.,abs(abs(p.x+150.)-350.)); vec3 gl=mix(vec3(.26,.32,.36)*uSkyT,openCol(reflect(d,vec3(0.,0.,1.)))*.5,.6)+uLamp*.85*smoothstep(1700.,300.,p.y); c=mix(c,mix(gl,vec3(.5,.5,.5)*uSkyT,fr*.8),dr); }
-  else { vec2 q=k==t.z?p.xy:p.zy; c=openCol(d); float bar=smoothstep(13.,5.,abs(fract(q.x/122.)-.5)*122.)*smoothstep(760.,740.,q.y), rail=bx(q,vec2(0.,775.),vec2(4000.,26.),7.)+bx(q,vec2(0.,-170.),vec2(4000.,130.),10.); vec3 m=vec3(.13,.14,.15)*uSkyT+uGlow*.05; if(k==t.x&&d.x>0.){ c=mix(wall*.9,c,step(p.z,-60.)); bar*=step(p.z,-60.); rail*=step(p.z,-60.); } c=mix(c,m,saturate(bar+rail)); }
+  else { vec2 q=k==t.z?p.xy:p.zy; c=openCol(d); float bar=smoothstep(13.,5.,abs(fract(q.x/122.)-.5)*122.)*smoothstep(760.,740.,q.y), rail=bx(q,vec2(0.,775.),vec2(4000.,26.),7.)+bx(q,vec2(0.,-170.),vec2(4000.,130.),10.); vec3 m=vec3(.13,.14,.15)*uSkyT*(.55+.67*smoothstep(-260.,540.,q.y))+uGlow*(.033+.15*bar*smoothstep(.49,.56,fract(q.x/122.))+.11*smoothstep(-68.,-39.,q.y)*(1.-smoothstep(-39.,-25.,q.y))); if(k==t.x&&d.x>0.){ c=mix(wall*.9,c,step(p.z,-60.)); bar*=step(p.z,-60.); rail*=step(p.z,-60.); } c=mix(c,m,saturate(bar+rail)); }
   vec3 g=vec3(dot(c,vec3(.3,.5,.2))); return mix(c,g*vec3(.62,.72,.82),uStorm*.5);
 }
 vec3 skyCol(vec3 d){ vec3 c=vec3(0.); if(uRoom>1.5) c=balCol(d); else if(uRoom>.5) c=roomCol(d); else c=yardCol(d); return c; }`

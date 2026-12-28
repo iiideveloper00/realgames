@@ -29,7 +29,7 @@ export class Coach {
   did(id: string) { if (id === this.grip) this.grip = '-'; delete this.bad[id]; if (!this.replay.delete(id) && this.seen['c_' + id]) return; this.gave.delete(id); this.seen['c_' + id] = 1; this.rest = 0.45; if (this.lesson?.id === id) this.lesson = null; this.onLearn(id) }
   /** 做錯了（按太短、拉太緊斷掉）：連錯兩次就當作還不會，再教一次 */
   oops(id: string) { if ((this.bad[id] = (this.bad[id] ?? 0) + 1) > 1) { delete this.bad[id]; this.unlearn(id) } this.fumble(id) }
-  /** 點了標記卻沒點到、點到別的東西 */ fumble(id: string) { if (id === this.lesson?.id) { this.tries[id][1] += 2; if (++this.errors >= 2) this.retry() } }
+  /** 點了標記卻沒點到、點到別的東西 */ fumble(id: string) { if (id === this.lesson?.id) { (this.tries[id] ??= [0, 0])[1] += 2; if (++this.errors >= 2) this.retry() } }
   private retry() { this.errors = 0; this.rest = 0.35; this.antiT = 0; this.on = this.pend = '' }
   /** 遊玩鍵連點錯兩次，重播目前這一步。 */
   pressed(selector: string) {
@@ -41,7 +41,7 @@ export class Coach {
   again() { this.reset(); this.gave.clear(); for (const k of Object.keys(this.seen)) if (k.startsWith('c_') && k !== 'c_go') this.replay.add(k.slice(2)); this.tour = true }
   /** 換場、回檢查點、重看：做到一半的（推了半秒、煞車煞一半、錯了一次）都不帶過去 */
   reset() { this.none(); this.idle = this.stick = this.slow = this.drag = this.water = this.aimPx = this.taps = this.miss = this.lookT = this.side = this.rest = this.antiT = 0; this.errors = 0; this.tries = {}; this.last = null; this.look = -1; this.moving = false; this.bad = {}; this.grip = '' }
-  /** 換一場：重看示範只管那一場 */ scene() { this.reset(); this.replay.clear(); this.gave.clear(); this.tour = false }
+  /** 換一場：重看示範和按鍵狀態只管那一場 */ scene() { this.reset(); this.inp = null; this.replay.clear(); this.gave.clear(); this.tour = false }
   /** 碰了一下（點標記、按選單） */ touch() { this.idle = 0 }
   /** 每格一次：玩家自己動了多少才算數，遊戲替他走的不算。stick＝這裡的搖桿是哪一種（走路、雲梯、方向盤）；water＝現在按水柱真的會噴 */
   watch(dt: number, i: Input, stick = 'mv', water = true, driving = false) {
@@ -79,6 +79,7 @@ export class Coach {
     if (T && (!now || button) && this.pendT < 0.2 && this.on !== T.id) T = null; this.on = T?.id ?? ''; this.cur = doing ? null : T; this.stage?.show(T, doing) }
   /** 會走也會轉頭了、人又在動：手不會出來，不必替它找路 */ get quiet() { return this.knows('mv') && this.knows('lk') && !this.tour && this.idle < 0.8 }
   none() { this.cur = this.lesson = this.last = null; this.pend = this.on = ''; this.stage?.show(null) }
+  display(d:Demo|null){this.cur=this.lesson=d;this.stage?.show(d)}
   /** 選單：第一次直接指著要按的那顆，之後停住五秒才指 */
   point(dt: number, at: Element | null) { this.idle += dt; this.teach(dt, [at && { id: 'go', kind: 'tap', at }]) }
   // ── 常用的幾種 ──
@@ -101,12 +102,10 @@ export class Hand implements Stage {
   private soft = false
   show(d: Demo | null, doing = false) {
     const e = this.el; if (d && doing !== this.soft) { this.soft = doing; e.classList.toggle('doing', doing) } if (!d) { if (this.k) { this.k = ''; e.classList.remove('show') } return } const k = d.id + d.kind + (d.handScale ?? 1), w = d.v ?? ZERO, turn = k === this.k && Math.hypot(w[0] - this.v[0], w[1] - this.v[1]) > 12, fresh = k !== this.k || turn; /* 方向只差一點點就不換，手才不會抖 */ if (fresh) this.v = w; const v = this.v; /* 按鈕可能會動、字會變長：每二十格再量一次就夠 */ if (!fresh && !Array.isArray(d.at) && this.n++ % 20) return
-    let x = 0, y = 0, tile = 0, pill = false; if (Array.isArray(d.at)) [x, y] = d.at; else { const b = typeof d.at === 'string' ? document.querySelector(d.at) : d.at, r = b?.getBoundingClientRect(); /* 藏著的鈕也有大小：看得見才指 */ if (!r?.width || getComputedStyle(b!).visibility === 'hidden') { this.k = ''; e.classList.remove('show'); return } /* 指尖壓在鈕的中間偏下，圖示才看得到 */ tile=r.height; x = r.left + r.width / 2; /* 有字的長鈕：再往下一點、不畫光圈，字也看得到；貼著畫面下緣的就不能再低，手會跑出去 */ pill = r.width > r.height * 1.5; y = r.top + r.height * (d.id==='pipe' ? 0.4 : pill ? (r.bottom < view.h - 90 ? 0.86 : 0.45) : 0.6) }
-    if (d.id==='pipe' && !Array.isArray(d.at)) {
-      e.style.setProperty('--pipe-scale', String(Math.min(0.64, tile/180)))
+    let x = 0, y = 0, pill = false, dispatch = false; if (Array.isArray(d.at)) [x, y] = d.at; else { const b = typeof d.at === 'string' ? document.querySelector(d.at) : d.at, r = b?.getBoundingClientRect(); /* 藏著的鈕也有大小：看得見才指 */ if (!r?.width || getComputedStyle(b!).visibility === 'hidden') { this.k = ''; e.classList.remove('show'); return } /* 指尖壓在鈕的中間偏下，圖示才看得到 */ x = r.left + r.width / 2; /* 有字的長鈕：再往下一點、不畫光圈，字也看得到；貼著畫面下緣的就不能再低，手會跑出去 */ pill = r.width > r.height * 1.5; y = r.top + r.height * (d.id==='pipe' ? 0.25 : pill ? (r.bottom < view.h - 90 ? 0.86 : 0.45) : 0.6)
+      dispatch=d.id==='go' && b?.getAttribute('data-a')==='go'
+      if (dispatch) { x=r.right-12; y=r.top+r.height*.5 }
     }
     if (Math.abs(x - this.x) > 1.5 || Math.abs(y - this.y) > 1.5) { this.x = x; this.y = y; e.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`; e.dataset.x = x.toFixed(0); e.dataset.y = y.toFixed(0) } if (!fresh) return
-    if (d.handScale && d.handScale < 1) e.style.setProperty('--hand-scale', String(d.handScale))
-    else e.style.removeProperty('--hand-scale')
-    this.k = k; e.className = 'coach show ' + d.kind + (doing ? ' doing' : '') + (pill ? ' pill' : '') + /* 往下拖到畫面底邊，手掌會被切掉：把手打橫，靠右邊的往左倒 */ (d.id==='pipe' ? ' pipeHand' : d.handScale && d.handScale < 1 ? ' narrow' : y + v[1] < view.h - 63 ? '' : x + v[0] > view.w - 90 ? ' low lf' : ' low'); const s = e.style; s.setProperty('--dx', v[0].toFixed(0) + 'px'); s.setProperty('--dy', v[1].toFixed(0) + 'px'); s.setProperty('--n', (Math.hypot(v[0], v[1]) + 14).toFixed(0) + 'px'); s.setProperty('--a', Math.atan2(v[1], v[0]).toFixed(3) + 'rad'); /* 換方向：從頭示範，不然手會停在舊的那一邊 */ if (turn) for (const a of e.getAnimations?.({ subtree: true }) ?? []) a.currentTime = 0; this.p.textContent = this.touch ? '' : (d.key ?? ''); Object.assign(e.dataset, { id: d.id, kind: d.kind, dx: v[0].toFixed(0), dy: v[1].toFixed(0) }) }
+    this.k = k; e.className = 'coach show ' + d.kind + (dispatch ? ' dispatch' : '') + (doing ? ' doing' : '') + (pill ? ' pill' : '') + /* 往下拖到畫面底邊，手掌會被切掉：把手打橫，靠右邊的往左倒 */ (d.id==='pipe' ? ' pipeHand' : y + v[1] + (d.kind==='lift'?44:0) < view.h - view.bottom - 100 ? '' : x + v[0] > view.w - view.right - 120 ? ' low lf' : ' low'); const s = e.style; s.setProperty('--dx', v[0].toFixed(0) + 'px'); s.setProperty('--dy', v[1].toFixed(0) + 'px'); s.setProperty('--n', (Math.hypot(v[0], v[1]) + 14).toFixed(0) + 'px'); s.setProperty('--a', Math.atan2(v[1], v[0]).toFixed(3) + 'rad'); /* 換方向：從頭示範，不然手會停在舊的那一邊 */ if (turn) for (const a of e.getAnimations?.({ subtree: true }) ?? []) a.currentTime = 0; this.p.textContent = this.touch ? '' : (d.key ?? ''); Object.assign(e.dataset, { id: d.id, kind: d.kind, dx: v[0].toFixed(0), dy: v[1].toFixed(0) }) }
 }

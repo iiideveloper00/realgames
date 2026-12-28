@@ -138,3 +138,84 @@ it('冰拱每一截都包住最高、最偏的追尾鏡頭，拱腳埋入地面�
     }
   }
 })
+
+it('繩降場景反覆進出，保留基地物件，釋放新增燈光、材質和網格',async()=>{
+  const {cliff}=await import('../../src/game/cliff')
+  const {rig,pitches}=await import('../../src/game/rappel')
+  const {G}=await import('../../src/world/materials')
+  const {Vector3}=await import('@babylonjs/core/Maths/math.vector')
+  const engine=new NullEngine(),scene=new Scene(engine)
+  const ctx=new Proxy({},{get:()=>()=>ctx})
+  engine.createCanvas=(()=>({getContext:()=>ctx})) as any
+  makeMats(scene)
+  const terrain=new Terrain(scene)
+  vi.spyOn(terrain as any,'pool').mockImplementation(()=>{})
+  await terrain.load()
+  const nop=()=>{},casters=new Set(),cam={position:new Vector3(),rotation:new Vector3(),fov:.7}
+  const atmo={hour:14,update:nop,flushEnv:nop,light:{diffuse:new Vector3()},fog:[0,0,0,0],vf:{set:nop}}
+  const w={scene,terrain,casters,cam,atmo,dust:{parts:()=>[],clear:nop,puff:nop,update:nop},
+    env:(_:number,_p:any,light:Function)=>light(),sg:{getShadowMap:()=>({renderList:[]})}}
+  const counts=()=>[scene.meshes.length,scene.materials.length,scene.textures.length,G.lamps.length]
+  const before=counts()
+  for(const leg of [1,2] as const){
+    const f=rig(leg),path=pitches(f)
+    const v=cliff({w,hero:{meshes:[],setVisible:nop,hang:nop}} as any,f,path)
+    const line=scene.getMeshByName('line')!
+    f.angle=.44; f.length=path[0].length; f.kick=.43
+    v.draw(.03)
+    const mat=line.computeWorldMatrix(true)
+    const attach=Vector3.TransformCoordinates(new Vector3(0,-.5,0),mat)
+    expect(Vector3.Distance(attach,v.heroAt.add(new Vector3(0,.9,0)))).toBeLessThan(.001)
+    for(f.i=0;f.i<=path.length;f.i++){
+      v.draw(.05,f.i===path.length?5:0)
+      expect([...cam.position.asArray(),...cam.rotation.asArray(),...v.heroAt.asArray()].every(Number.isFinite)).toBe(true)
+    }
+    v.dispose()
+    expect(counts()).toEqual(before)
+    expect(w.casters).toBe(casters)
+    expect(atmo.hour).toBe(14)
+    expect(cam.fov).toBe(.7)
+  }
+  scene.dispose();engine.dispose()
+})
+
+it('場景只檢查啟用物件，父層開關、換父層、移除和同格補件都會更新',async()=>{
+  const {EnabledMeshes}=await import('../../src/game/world')
+  const {Mesh}=await import('@babylonjs/core/Meshes/mesh')
+  const engine=new NullEngine(),s=new Scene(engine), index=new EnabledMeshes(s)
+  const parent=new Mesh('parent',s),m=new Mesh('child',s)
+  const check=()=>expect(new Set(index.current())).toEqual(new Set(s.meshes.filter(o=>o.isEnabled())))
+  m.parent=parent;check()
+  parent.setEnabled(false);check()
+  m.parent=null;check()
+  m.setEnabled(false);m.parent=parent;parent.setEnabled(true);check()
+  m.setEnabled(true);check()
+  s.removeMesh(m);new Mesh('next',s);check()
+  m.setEnabled(false);m.setEnabled(true);check()
+  s.addMesh(m);check()
+  m.dispose();check()
+  s.dispose();engine.dispose()
+})
+
+it('同一地形磚只取 35×35 次高度，表面與四面裙邊的法線逐點一致',()=>{
+  const updateDynamicVertexBuffer=vi.fn()
+  const terrain=new Terrain({getEngine:()=>({updateDynamicVertexBuffer})} as any)
+  const T=terrain as any
+  const height=(x:number,z:number)=>.03*x+.067*z+Math.sin(x*.07-z*.3)
+  T.surface=vi.fn(height)
+  for(const size of [32,64,512]){
+    T.freeS.push(0);T.surface.mockClear()
+    expect(T.build({x:-128,z:32,s:size})).toBe(true)
+    expect(T.surface).toHaveBeenCalledTimes(1225)
+    const d=size/32
+    for(let i=0;i<1221;i++){
+      const x=T.f32[i*5],z=T.f32[i*5+2]
+      const n=terrain.normal(x,z,undefined,d)
+      expect(T.f32[i*5+1]).toBe(Math.fround(height(x,z)-(i<1089?0:d*2.4+.3)))
+      expect(T.i16[i*10+6]).toBe(Math.trunc(n.x*32767)||0)
+      expect(T.i16[i*10+7]).toBe(Math.trunc(n.y*32767))
+      expect(T.i16[i*10+8]).toBe(Math.trunc(n.z*32767)||0)
+    }
+  }
+  expect(updateDynamicVertexBuffer).toHaveBeenCalledTimes(3)
+})

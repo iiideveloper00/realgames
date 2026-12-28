@@ -42,35 +42,25 @@ export class Flight {
   press() { if (this.st !== 'shed') return true; const g = this.g, b = g.player.b, k = this.left > 2 ? 1 : 2; for (let i = 0; i < k && this.left > 0; i++) { this.left--; const m = this.left % 2 ? 1 : -1; this.loose.push({ p: b.c.clone().addScaledVector(b.n, 1), t: 0, a: Math.random() * 6, w: m * (2 + Math.random() * 2), h: this.left < 2 ? 5 : 7.4, m }) } g.audio.play('snap', 0.7, 1.2); g.buzz(18); b.lift = 0.5; if (!this.left) { this.st = 'dig'; this.t = 0; g.coach.learn('shed') } return true }
   /** 多久沒碰到光點了 */ lost = 0
   /** 離下一個光點的方向差多少：正的要往左轉 */ get err() { const T = this.target(_a), c = this.g.player.b.c, d = Math.atan2(T.x - c.x, T.z - c.z) - this.yaw; return Math.atan2(Math.sin(d), Math.cos(d)) }
-  get assisted() { return this.st === 'fly' && (this.g.coach.helping || (this.t >= 90 && (!this.g.coach.knows('turn') || !this.g.coach.knows('fly')))) }
-  private personal = 0; private collected = 0; private rose = false; private fell = false; private releasing = false
-  cancelHold() { this.releasing = false }
-  private takeoff() { this.collected = this.personal = 0; this.rose = this.fell = this.releasing = false; this.lost = 0; const b = this.g.player.b; this.st = 'fly'; this.t = 0; this.yaw = Math.atan2(PATH[0][0] + 40 - b.c.x, PATH[0][2] - 60 - b.c.z); this.v.set(0, 46, 0); b.fly = true; this.g.audio.play('leap'); this.g.buzz(30); this.g.shake(0.3) }
+  private collected = 0
+  private takeoff() { this.collected = 0; this.lost = 0; const b = this.g.player.b; this.st = 'fly'; this.g.coach.learn('fly'); this.t = 0; this.yaw = Math.atan2(PATH[0][0] + 40 - b.c.x, PATH[0][2] - 60 - b.c.z); this.v.set(0, 46, 0); b.fly = true; this.g.audio.play('leap'); this.g.buzz(30); this.g.shake(0.3) }
   /** 飛行：一直往前，搖桿轉彎，按住往上；沒推搖桿時慢慢轉向下一個光點 */
   private fly(dt: number, hold: boolean) {
-    const practice = !this.assisted && !this.g.coach.knows('fly') && this.t < 90
-    const limit = practice ? MOTES - Math.max(0, 3 - this.personal) : MOTES
-    // 太晚接回時，重亮最後幾顆供練習。同一顆只給一次星等分數。
-    if (this.next > limit) this.next = limit
-    const g = this.g, p = g.player, b = p.b, [mx, my] = p.dead ? [0, 0] : g.input.move(), [lx] = g.input.lookDelta(); const T = this.target(_a), want = Math.atan2(T.x - b.c.x, T.z - b.c.z), off = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); const turn = -mx * 2 - lx * 14, idle = Math.abs(mx) < 0.15 && (g.coach.knows('turn') || this.assisted) /* 練習逾時才協助轉彎 */; this.lost += dt; this.yaw += turn * dt + (idle ? clamp(off * 1.5, -1, 1) * dt * (0.75 + Math.min(1, this.lost * 0.22)) : 0)
-    if (this.assisted) { this.personal = 0; this.rose = this.fell = this.releasing = false; hold = b.c.y + this.v.y * 0.35 < T.y }
-    this.beat = lerp(this.beat, hold ? 1 : 0, damp(9, dt)); this.v.y = clamp(this.v.y + (hold ? 150 : -74) * dt, -38, 46); const sp = 60 * (1 + 0.22 * my) * (1 - 0.12 * this.beat) * Math.min(1, 0.35 + this.t) * (idle ? 1 - 0.4 * Math.min(1, Math.abs(off)) * Math.min(1, this.lost * 0.2) : 1) /* 繞著光點打轉：越久幫忙轉得越急、飛得越慢，一定碰得到 */; this.v.x = lerp(this.v.x, Math.sin(this.yaw) * sp, damp(4, dt)); this.v.z = lerp(this.v.z, Math.cos(this.yaw) * sp, damp(4, dt)); if (b.c.y > 300) this.v.y = Math.min(this.v.y, (330 - b.c.y) * 1.2); if (this.next >= MOTES && this.lost > 4 && (g.coach.knows('fly') || this.t >= 90)) this.v.y = Math.min(this.v.y, -18) /* 光點都過了還一直按著：自己慢慢降下來 */
+    const g = this.g, p = g.player, b = p.b, [mx, my] = p.dead ? [0, 0] : g.input.move(), [lx] = g.input.lookDelta(); const T = this.target(_a), want = Math.atan2(T.x - b.c.x, T.z - b.c.z), off = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); const turn = 0, idle = true ; this.lost += dt; this.yaw += turn * dt + (idle ? clamp(off * 1.5, -1, 1) * dt * (0.75 + Math.min(1, this.lost * 0.22)) : 0)
+    hold = b.c.y + this.v.y * 0.35 < T.y
+    this.beat = lerp(this.beat, hold ? 1 : 0, damp(9, dt)); this.v.y = clamp(this.v.y + (hold ? 150 : -74) * dt, -38, 46); const sp = 60 * (1 + 0.22 * my) * (1 - 0.12 * this.beat) * Math.min(1, 0.35 + this.t) * (idle ? 1 - 0.4 * Math.min(1, Math.abs(off)) * Math.min(1, this.lost * 0.2) : 1) /* 繞著光點打轉：越久幫忙轉得越急、飛得越慢，一定碰得到 */; this.v.x = lerp(this.v.x, Math.sin(this.yaw) * sp, damp(4, dt)); this.v.z = lerp(this.v.z, Math.cos(this.yaw) * sp, damp(4, dt)); if (b.c.y > 300) this.v.y = Math.min(this.v.y, (330 - b.c.y) * 1.2); if (this.next >= MOTES && this.lost > 4 && (g.coach.knows('fly') || this.t >= 10)) this.v.y = Math.min(this.v.y, -18) /* 光點都過了還一直按著：自己慢慢降下來 */
     const r = hyp(b.c.x, b.c.z); if (r > RIM - 14) { const k = (r - RIM + 14) * 1.6; this.v.x -= (b.c.x / r) * k; this.v.z -= (b.c.z / r) * k } b.c.addScaledVector(this.v, dt); b.vel.copy(this.v)
     this.roll = lerp(this.roll, clamp(turn * 0.32, -0.75, 0.75), damp(5, dt)); const pit = clamp(this.v.y * 0.011, -0.42, 0.5), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw); b.f.set(sy * Math.cos(pit), Math.sin(pit), cy * Math.cos(pit)); b.n.set(cy * this.roll - sy * Math.sin(pit), Math.cos(pit), -sy * this.roll - cy * Math.sin(pit)).normalize(); b.f.addScaledVector(b.n, -b.f.dot(b.n)).normalize(); b.basis(); b.gait(dt); b.gasterP = lerp(b.gasterP, 0.28 + 0.1 * Math.sin(this.t * 3), damp(4, dt))
-    if (!this.assisted && hold) { this.releasing = true; if (this.v.y > 8) this.rose = true }
-    else if (this.releasing && this.v.y < -8) this.fell = true
     // 光點：碰到就收；跳過前面的直接碰到後面的也算，前面的就放掉
-    for (let i = this.next; i < Math.min(MOTES, limit + 1, this.next + 3); i++) { const q = PATH[i]; if (hyp(b.c.x - q[0], b.c.y - q[1], b.c.z - q[2]) < 19) { this.next = i + 1; if (!(this.collected & (1 << i))) { this.got++; this.collected |= 1 << i } if (!this.assisted) this.personal++; this.lost = 0; g.audio.play('star', 0.75, 1 + this.got * 0.05); g.buzz(16); g.fx.spark(_a.set(q[0], q[1], q[2]), 14); g.hud.beat(this.got, true); break } }
-    if (this.next < MOTES) { const q = PATH[this.next], dx = q[0] - b.c.x, dz = q[2] - b.c.z; if (this.next < limit && hyp(dx, dz) < 24 && dx * this.v.x + dz * this.v.z < 0) { this.next++; this.lost = 0 } } // 從上面或下面錯過了：往下一個走
-    if (this.rose && this.fell && this.personal >= 3 && !g.coach.knows('fly')) g.coach.learn('fly')
-    const canLand = this.assisted || this.t >= 90 || (g.coach.knows('fly') && g.coach.knows('turn'))
+    for (let i = this.next; i < Math.min(MOTES, this.next + 3); i++) { const q = PATH[i]; if (hyp(b.c.x - q[0], b.c.y - q[1], b.c.z - q[2]) < 19) { this.next = i + 1; if (!(this.collected & (1 << i))) { this.got++; this.collected |= 1 << i } this.lost = 0; g.audio.play('star', 0.75, 1 + this.got * 0.05); g.buzz(16); g.fx.spark(_a.set(q[0], q[1], q[2]), 14); g.hud.beat(this.got, true); break } }
+    if (this.next < MOTES) { const q = PATH[this.next], dx = q[0] - b.c.x, dz = q[2] - b.c.z; if (hyp(dx, dz) < 24 && dx * this.v.x + dz * this.v.z < 0) { this.next++; this.lost = 0 } } // 從上面或下面錯過了：往下一個走
     // 碰到地：最後一段落在新家附近就降落，不然彈起來再飛
-    const y = groundH(b.c.x, b.c.z) + BODY_H * S; if (b.c.y < y) { b.c.y = y; const near = hyp(b.c.x - B.nest2.x, b.c.z - B.nest2.z); if (canLand && this.next >= MOTES - 2 && near < 58) this.land(); else { this.v.y = 52; g.audio.play('land', 0.6); g.fx.dust(b.c, 6) } } else if (this.next >= MOTES && hyp(b.c.x - B.nest2.x, b.c.z - B.nest2.z) < 40 && b.c.y < y + 34) { this.v.x *= 1 - damp(3, dt); this.v.z *= 1 - damp(3, dt); if (!hold || b.c.y < y + 10) this.v.y = -20 }
+    const y = groundH(b.c.x, b.c.z) + BODY_H * S; if (b.c.y < y) { b.c.y = y; const near = hyp(b.c.x - B.nest2.x, b.c.z - B.nest2.z); if (this.next >= MOTES - 2 && near < 58) this.land(); else { this.v.y = 52; g.audio.play('land', 0.6); g.fx.dust(b.c, 6) } } else if (this.next >= MOTES && hyp(b.c.x - B.nest2.x, b.c.z - B.nest2.z) < 40 && b.c.y < y + 34) { this.v.x *= 1 - damp(3, dt); this.v.z *= 1 - damp(3, dt); if (!hold || b.c.y < y + 10) this.v.y = -20 }
     p.camF.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); p.pitch = lerp(p.pitch, 0.2 - this.v.y * 0.0035, damp(2.5, dt)); p.wantDist = 27; p.level(dt); p.moveCam(dt)
   }
   private from = V()
   private land() { const g = this.g, b = g.player.b; this.st = 'shed'; this.t = 0; this.from.copy(b.c); b.fly = false; b.vel.set(0, 0, 0); g.audio.play('land'); g.fx.dust(b.c, 16); g.shake(0.4); g.buzz(30) }
-  /** 降落之後：走到定點、抖翅膀、按住往下挖 */
+  /** 降落之後：走到定點、抖翅膀、點一下往下挖 */
   private settle(dt: number, hold: boolean) {
     const g = this.g, p = g.player, b = p.b, N = B.nest2; this.t += dt; const k = smooth(0, 0.8, this.t), R = 7.5; if (this.t < 0.8 && this.st === 'shed') { b.c.x = lerp(this.from.x, N.x, k); b.c.z = lerp(this.from.z, N.z, k); b.vel.set((N.x - this.from.x) * 1.2, 0, (N.z - this.from.z) * 1.2) } else b.vel.multiplyScalar(1 - damp(10, dt)); void R
     b.n.lerp(_a.set(0, 1, 0), damp(8, dt)).normalize(); b.f.y = 0; if (b.f.lengthSq() < 0.01) b.f.set(0, 0, 1); b.f.normalize(); b.lift = lerp(b.lift, 0, damp(7, dt)); b.gasterP = lerp(b.gasterP, this.st === 'dig' ? -0.12 : 0, damp(4, dt))

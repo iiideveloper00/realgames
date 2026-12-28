@@ -93,7 +93,11 @@ export class DinoMesh extends THREE.Group {
     const list: THREE.Bone[] = [], inv: THREE.Matrix4[] = []
     for (const b of asset.bones) {
       const o = new THREE.Bone(); o.name = b.n; const w = new THREE.Vector3(...b.t); this.rest[b.n] = w
-      if (b.p) { o.position.copy(w).sub(this.rest[b.p]); this.bones[b.p].add(o) } else { o.position.copy(w); this.add(o) }
+      if (b.p) { o.position.copy(w).sub(this.rest[b.p]); this.bones[b.p].add(o) } else {
+        // 骨頭底下只有骨頭，皮膚與絨毛是同層網格。保留世界矩陣更新，
+        // 讓主畫面與陰影的繪製清單在根骨就停止搜尋可畫的物件。
+        o.position.copy(w); o.visible = false; this.add(o)
+      }
       this.bones[b.n] = o; list.push(o); inv.push(new THREE.Matrix4().makeTranslation(-w.x, -w.y, -w.z))
     }
     this.skeleton = new THREE.Skeleton(list, inv); { const S = this.skeleton, up = S.update.bind(S); S.update = () => { if (!this.still) up() } } this.mat = skinMaterial(asset, skin)
