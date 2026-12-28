@@ -98,6 +98,8 @@ export class Atmosphere {
     const S = Atmosphere.size
     this.rt = engine.createRenderTargetCubeTexture(S, { generateMipMaps: true, type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA, samplingMode: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, generateDepthBuffer: false })
     engine.updateTextureSamplingMode(Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, this.rt.texture!, true)
+    // 手機的瀏覽器核心：縮小層是自動產生的方塊圖，要一次配好全部的縮小層（texStorage2D）才能往縮小層畫（電腦可以），粗糙面的反光會全錯
+    { const E = engine as any; if (E.getCaps().textureHalfFloatRender) { const gl = E._gl as WebGL2RenderingContext, T = gl.TEXTURE_CUBE_MAP, h = (this.rt.texture! as any)._hardwareTexture, old = h.underlyingResource, t = gl.createTexture(); E._bindTextureDirectly(T, null, true); gl.bindTexture(T, t); gl.texStorage2D(T, Math.floor(Math.log2(S)) + 1, gl.RGBA16F, S, S); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.bindTexture(T, null); h.set(t); gl.deleteTexture(old) } }
     this.env = new BaseTexture(scene, this.rt.texture); this.env.name = 'skyEnv'; (this.env as any).isCube = true; this.env.gammaSpace = false; this.env.coordinatesMode = Texture.CUBIC_MODE
     this.env.lodGenerationScale = .8; (this.env as any)._prefiltered = true; this.env.getReflectionTextureMatrix = () => idm
     this.er = new EffectRenderer(engine)

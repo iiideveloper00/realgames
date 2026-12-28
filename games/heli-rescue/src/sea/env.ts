@@ -20,6 +20,13 @@ import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTextur
 import { bitmap, clamp, DEG, smooth } from '../core/math'
 import { TONE } from './glsl'
 import type { Waves } from './waves'
+
+/** 手機的瀏覽器核心：縮小層是「自動產生」的方塊圖，要一次配好全部的縮小層（texStorage2D）才能往縮小層畫（電腦可以），粗糙面的反光會全錯 */
+export function mobileFilter(f: HDRFiltering, engine: unknown) {
+  const F = f as any, E = engine as any, make = F._createRenderTarget.bind(f)
+  F._createRenderTarget = (size: number) => { const w = make(size); if (E.getCaps().textureHalfFloatRender) { const gl = E._gl as WebGL2RenderingContext, T = gl.TEXTURE_CUBE_MAP, h = (w.texture as any)._hardwareTexture, old = h.underlyingResource, t = gl.createTexture(); E._bindTextureDirectly(T, null, true); gl.bindTexture(T, t); gl.texStorage2D(T, Math.floor(Math.log2(size)) + 1, gl.RGBA16F, size, size); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.bindTexture(T, null); h.set(t); gl.deleteTexture(old) }; return w }
+  return f
+}
 export interface Weather {
   sky: 'clear' | 'dusk' | 'night' | 'gold' | 'moon'; gain: number; boost: number; sunAz: number; sunEl: number; sun: [number, number, number]; sunI: number
   fog: number; scatter: [number, number, number]; exposure: number; contrast: number; hs: number; lp: number; wind: number; windDir: number; gust: number
@@ -89,7 +96,7 @@ export class Env {
     const old = this.probe, oldCube = this.cube, probe = new ReflectionProbe('env', 128, s, true, true, true), rt = probe.cubeTexture; probe.renderList!.push(this.dome); probe.position.setAll(0)
     this.dome.infiniteDistance = false; this.dome.position.setAll(0); this.dome.computeWorldMatrix(true); this.mat.setTexture('uEnv', this.blank)
     const saved = this.tone.clone(); this.tone.z = 1; this.tone.w = 0; this.push()
-    await this.mat.forceCompilationAsync(this.dome); rt.render(); await new HDRFiltering(s.getEngine()).prefilter(rt)
+    await this.mat.forceCompilationAsync(this.dome); rt.render(); await mobileFilter(new HDRFiltering(s.getEngine()), s.getEngine()).prefilter(rt)
     this.tone.copyFrom(saved); this.p.w = 0; this.dome.infiniteDistance = true
     // 用一般貼圖包起來，場景就不會每次把 probe 當成要重畫的畫布
     const c = new BaseTexture(s, rt.getInternalTexture()); c.coordinatesMode = Texture.CUBIC_MODE; c.gammaSpace = false; c.sphericalPolynomial = SphericalPolynomial.FromHarmonics(this.sh); c.name = 'envCube'

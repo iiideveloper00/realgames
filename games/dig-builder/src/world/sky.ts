@@ -12,6 +12,13 @@ import type { Scene } from '@babylonjs/core/scene';
 import { ktx } from '../core/ktx';
 import type { Puffs } from './soilfx';
 
+/** 手機的瀏覽器核心：縮小層是「自動產生」的方塊圖，要一次配好全部的縮小層（texStorage2D）才能往縮小層畫（電腦可以），粗糙面的反光會全錯 */
+export function mobileFilter(f: HDRFiltering, engine: unknown) {
+  const F = f as any, E = engine as any, make = F._createRenderTarget.bind(f)
+  F._createRenderTarget = (size: number) => { const w = make(size); if (E.getCaps().textureHalfFloatRender) { const gl = E._gl as WebGL2RenderingContext, T = gl.TEXTURE_CUBE_MAP, h = (w.texture as any)._hardwareTexture, old = h.underlyingResource, t = gl.createTexture(); E._bindTextureDirectly(T, null, true); gl.bindTexture(T, t); gl.texStorage2D(T, Math.floor(Math.log2(size)) + 1, gl.RGBA16F, size, size); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.bindTexture(T, null); h.set(t); gl.deleteTexture(old) }; return w }
+  return f
+}
+
 Effect.ShadersStore.domeVertexShader = 'precision highp float;attribute vec3 position;attribute vec2 uv;uniform mat4 world;uniform mat4 viewProjection;varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vP=position;vec4 p=viewProjection*world*vec4(position,1.);gl_Position=p.xyww;gl_Position.z*=.99999;}';
 Effect.ShadersStore.domeFragmentShader = 'precision highp float;varying vec2 vUv;varying vec3 vP;uniform sampler2D sky;uniform vec4 k;uniform vec3 gnd;uniform vec3 sunDir;uniform vec3 sunCol;void main(){vec3 c=texture2D(sky,vUv).rgb*k.x+k.y;vec3 d=normalize(vP);float s=max(dot(d,sunDir),0.);c+=sunCol*(pow(s,900.)*1.4+pow(s,60.)*.22)*k.z;if(k.w>.5){c=pow(c,vec3(2.2));c=d.y<-.02?gnd:c*1.0;c+=sunCol*pow(s,120.)*1.2*k.z;}gl_FragColor=vec4(c,1.);}';
 
@@ -38,7 +45,7 @@ export class Sky {
   }
   /** 反光用的天空方塊圖 */
   private async probe(n: SkyName) {
-    const s = this.scene; if (!this.probes[n]) { const p = new ReflectionProbe('env' + n, 128, s, true, true, true); this.pd.setEnabled(true); this.bindU(this.pm, n, 1); p.renderList!.push(this.pd); p.refreshRate = 0; p.cubeTexture.activeCamera = null; for (let i = 0; i < 400 && !this.pd.isReady(true); i++) await new Promise(r => setTimeout(r, 10)); p.cubeTexture.render(); this.pd.setEnabled(false); p.cubeTexture.sphericalPolynomial = this.sh(n); try { const f = new HDRFiltering(s.getEngine() as any, { hdrScale: 1 }); await f.prefilter(p.cubeTexture); } catch (e) { console.warn('prefilter', e); } this.probes[n] = p; }
+    const s = this.scene; if (!this.probes[n]) { const p = new ReflectionProbe('env' + n, 128, s, true, true, true); this.pd.setEnabled(true); this.bindU(this.pm, n, 1); p.renderList!.push(this.pd); p.refreshRate = 0; p.cubeTexture.activeCamera = null; for (let i = 0; i < 400 && !this.pd.isReady(true); i++) await new Promise(r => setTimeout(r, 10)); p.cubeTexture.render(); this.pd.setEnabled(false); p.cubeTexture.sphericalPolynomial = this.sh(n); try { const f = mobileFilter(new HDRFiltering(s.getEngine() as any, { hdrScale: 1 }), s.getEngine()); await f.prefilter(p.cubeTexture); } catch (e) { console.warn('prefilter', e); } this.probes[n] = p; }
   }
   /** 顯示晶片重來過：反光圖是畫出來的，沒有檔案可以重讀，要再畫一次 */
   async restore() { const old = this.probes, n = this.name; await new Promise(r => setTimeout(r, 60)); this.probes = {}; await this.probe(n); if (this.name !== n) return; this.scene.environmentTexture = this.probes[n]!.cubeTexture; for (const k in old) old[k as SkyName]?.dispose(); this.onSet?.(); }

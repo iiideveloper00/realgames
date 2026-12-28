@@ -3,7 +3,17 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 
 /** 壓縮貼圖：在背景執行緒轉成這支手機的晶片直接能讀的格式（ASTC／ETC2／BC7），一個像素一個位元組 */
 let K: KTX2Loader | null = null
-export function initKtx(r: THREE.WebGLRenderer) { K = new KTX2Loader().setWorkerLimit(2).detectSupport(r); void K.init() }
+/** 安卓的瀏覽器核心會拒收「多層 ASTC 貼圖」（three.js #29539），單張卻正常，電腦上測不出來。先用最小的一張試，不收就改用 ETC2 */
+export function astcLayersOk(gl: WebGL2RenderingContext) {
+  if (!gl.getExtension('WEBGL_compressed_texture_astc')) return true
+  const T = gl.TEXTURE_2D_ARRAY, old = gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY), t = gl.createTexture(); for (let i = 0; i < 9 && gl.getError(); i++); gl.bindTexture(T, t)
+  gl.compressedTexImage3D(T, 0, 0x93B0, 4, 4, 2, 0, new Uint8Array(32)); const ok = gl.getError() === 0; gl.bindTexture(T, old); gl.deleteTexture(t); return ok
+}
+export function initKtx(r: THREE.WebGLRenderer) {
+  K = new KTX2Loader().setWorkerLimit(2).detectSupport(r); const w = (K as unknown as { workerConfig: { astcSupported: boolean, astcHDRSupported?: boolean } }).workerConfig
+  if (w.astcSupported && !astcLayersOk(r.getContext() as WebGL2RenderingContext)) { w.astcSupported = false; w.astcHDRSupported = false }
+  void K.init()
+}
 /** 轉碼的執行緒如果死掉不會回報：等太久就當作失敗，畫面才走得到「再試一次」 */
 const one = (b: ArrayBuffer) => new Promise<THREE.CompressedTexture>((ok, no) => { const t = setTimeout(() => no(new Error('貼圖轉碼逾時')), 40000); K!.parse(b, x => { clearTimeout(t); ok(x as THREE.CompressedTexture) }, e => { clearTimeout(t); no(e) }) })
 /** 一包貼圖（tools/make_ktx2.mjs 打包）：拆開後各自轉碼 */

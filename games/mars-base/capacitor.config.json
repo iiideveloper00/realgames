@@ -1,1 +1,15 @@
-{ "appId": "tw.ayan.marsbase", "appName": "火星基地", "webDir": "dist", "backgroundColor": "#0b0503", "android": { "backgroundColor": "#0b0503", "allowMixedContent": false } }
+{
+  "appId": "tw.ayan.marsbase",
+  "appName": "火星基地",
+  "webDir": "dist",
+  "backgroundColor": "#0b0503",
+  "android": {
+    "backgroundColor": "#0b0503",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    }
+  }
+}

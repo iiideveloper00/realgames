@@ -56,7 +56,7 @@ export class World {
     for (let i = 0; gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() - t0 < ms; i++) await (i < 4 ? breathe() : new Promise(r => setTimeout(r, 3))); gl.deleteSync(f); return performance.now() - t0
   }
   /** 貼圖一張一張送進顯示卡 */
-  async upload() { for (let t = fresh.shift(); t; t = fresh.shift()) { this.gl.initTexture(t); await this.pace() } for (let t = layers.shift(); t; t = layers.shift()) for (let i = 1; i < t.image.depth; i++) { t.addLayerUpdate(i); t.needsUpdate = true; this.gl.initTexture(t); await this.pace() } }
+  async upload() { for (let t = fresh.shift(); t; t = fresh.shift()) { this.gl.initTexture(t); await this.pace() } for (let t = layers.shift(); t; t = layers.shift()) for (let i = 1; i <= t.image.depth; i++) { /* 手機的瀏覽器核心會弄丟「第一次分層上傳」的那一層：最後把第 0 層補傳一次 */ t.addLayerUpdate(i % t.image.depth); t.needsUpdate = true; this.gl.initTexture(t); await this.pace() } }
   /** 著色器一個一個交給顯示卡驅動在背景編譯，主執行緒不等 */
   /** 天空與環境光的著色器先在背景編好；一定要在 new Game 之前，它一開始就會算環境光 */
   async light(gate: () => Promise<unknown> = breathe) { const M = new Set<THREE.Material>(); for (const m of this.env.ready()) { for (const q of m) M.add(q); await gate() } await this.linked(M, gate); this.env.refreshEnv(); await gate() }
