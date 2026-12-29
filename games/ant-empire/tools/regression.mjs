@@ -30,7 +30,7 @@ async function round9(g, G, P, api, check) {
   const c=g.player.b.c
   await G.play(2,3)
   c.copy(api.board.b); P.wait(.2)
-  g.coach.idle=10; P.wait(.3)
+  g.coach.idle=25; P.wait(.3)
   check('自動起飛不算親手完成',g.pot.flight.st==='fly'&&!g.coach.knows('fly'))
   P.wait(90,()=>g.pot.flight.st==='shed')
   check('自動飛行通過光點',g.pot.flight.st==='shed' && !g.coach.knows('fly'))
@@ -342,7 +342,7 @@ export async function run(g, G, P, api) {
   g.player.b.c.copy(g.herd.list.find(a=>a.pad===1).p)
   g.pot.ladies.come(1); P.wait(2.2)
   assert.ok(g.pot.dance && g.rhythm.on)
-  g.coach.idle=10; P.wait(6,()=>g.pot.ladies.out>0)
+  g.coach.idle=25; P.wait(6,()=>g.pot.ladies.out>0)
   pass('協助合拍踩翻、不永久學會',g.rhythm.best>=2 && g.pot.ladies.out===1 && g.coach.passed('beat') && !known('beat'))
   const helped=take(g)
   await g.start(helped.run,helped)
@@ -408,9 +408,19 @@ export async function run(g, G, P, api) {
   }
   gen.ahead = ahead; g.engine.setMap = setMap
   pass('備援換圖仍重建三次', rebuilt.join() === 'kitchen,pot,yard')
+  fresh();await G.play(1,0)
+  {
+    const sugar=g.food.byTag('sugar')
+    // 舊存檔可能在沒有橋的遠岸咬著方糖，或游過去直接點食物。
+    g.player.b.c.copy(sugar.c);g.player.grip=sugar;sugar.player=0
+    g.coach.guide('bite',sugar.c,'',.05)
+    assert.ok(!g.player.grip&&sugar.player===-1)
+    g.coach.guide('bite',sugar.c,'',.05)
+    pass('對岸無橋先鬆口，不能馬上再咬住方糖',g.coach.target!==sugar.c&&g.coach.action!=='grip'&&!known('grip'))
+  }
   fresh(); await G.play(0,0); P.wait(60)
   pass('無操作六十秒只幫一次，停在回巢提示',g.step===2&&g.player.carry?.tag==='seed'&&!g.coach.auto&&!g.save.tips.length)
-  fresh(); await G.play(0,0); g.save.tips.push('k:bite')
+  fresh(); await G.play(0,0); g.save.tips.push('k:stick','k:bite')
   P.wait(19.8)
   pass('咬過種子，二十秒前仍等待',g.coach.ready&&!g.player.carry)
   P.wait(.6)
@@ -418,7 +428,10 @@ export async function run(g, G, P, api) {
   fresh(); await G.play(0,0); P.wait(3.3)
   pass('三秒示範，不記學會', g.coach.replayed && !g.coach.helping && !g.save.tips.length)
   P.wait(3.2)
-  pass('六秒代走不學會',g.coach.helping && g.walked>0 && !known('stick'))
+  pass('第一次推桿六秒不代走',!g.coach.helping&&!known('stick'))
+  P.wait(14);pass('二十秒再示範，不代走',g.step===0&&!g.coach.helping&&g.coach.replayed)
+  P.wait(4.8)
+  pass('示範後單步救援不學會',g.coach.helping && g.walked>0 && !known('stick'))
   pointer('pointerdown',1,document.body,125,200)
   pointer('pointermove',1,document.body,76,200);P.wait(.08)
   assert.ok(g.input.move()[0]<0);pointer('pointercancel',1)
@@ -426,7 +439,7 @@ export async function run(g, G, P, api) {
   fresh();await G.play(0,0);g.coach.miss(2);P.wait(.2)
   pass('連錯兩次重播',g.coach.replayed&&g.coach.gest==='stick')
   await g.nest.prepare(true)
-  P.wait(6.5);assert.ok(g.coach.helping)
+  P.wait(25);assert.ok(g.coach.helping)
   g.enterNest(); g.save.food = 24; g.nest.sel = 1; g.nest.act('build','nursery')
   g.leaveNest()
   pass('進巢取消協助，親手挖房算學會', !g.coach.helping && known('room') && g.save.rooms.some(r=>r.id==='nursery'))
@@ -570,6 +583,8 @@ export async function run(g, G, P, api) {
   await G.play(2,5);g.save.tips=[];P.wait(1)
   pass('拼橋第一格有光路與單鍵',g.fx.scent===g.coach.target&&!hud.b.bite.hidden)
   P.wait(9.1)
+  pass('初次拼橋十秒仍等玩家親手按',g.step===0&&!known('weave'))
+  P.wait(15.3)
   pass('卡住只補一拍，不記親手完成',g.step===1&&!known('weave'))
   pointer('pointerdown',5,hud.b.bite);pointer('pointerup',5,hud.b.bite);P.wait(.3)
   pass('拼橋單指按一下只前進一格',g.step===2&&!g.hurts)
@@ -599,6 +614,30 @@ export async function run(g, G, P, api) {
   await (await import('./flood.mjs')).checkFlood(g,api,ui,pass)
   await (await import('./living.mjs')).checkLiving(g,api,ui,pass)
   await G.day('2027-01-07')
+  // 中斷時仍由同一隻工蟻持有物品，不能留下一個再也拿不起來的空殼。
+  await G.play(0,0)
+  const seed=g.food.byTag('seed')
+  g.player.carry=seed; seed.holder=g.player.b
+  g.enterNest();g.leaveNest()
+  pass('持物進出蟻巢保留雙向連結',g.mode==='play'&&g.player.carry===seed&&seed.holder===g.player.b)
+  await G.play(1,2)
+  g.step=1;g.beetle.st='dying';g.beetle.hp=0
+  const defeated=api.take(g)
+  await g.start(defeated.run,defeated)
+  pass('首領死亡演出中續玩直接搬獵物',!g.beetle.active&&g.beetle.item&&g.beetle.item===g.food.byTag('beetle'))
+  await G.play(2,3)
+  g.onFounded();g.step=3;g.trails.update(.05)
+  const stroke=g.trails.cur
+  g.pause();g.resume()
+  pass('婚飛暫停保留新巢起點',!!stroke && stroke===g.trails.cur && stroke.nodes.length>0)
+  G.tp(251,-71);g.trails.update(.05)
+  const homeward=api.take(g)
+  await g.start(homeward.run,homeward)
+  pass('婚飛續玩從最後的留香位置出發',g.trails.cur?.nodes.length===2&&Math.abs(g.player.b.c.x-251)<4)
+  g.trails.cancelStroke();g.guide(0)
+  pass('婚飛斷路先指回新巢',g.coach.target.x>250)
+  await G.day('2027-01-07')
+  pass('每日與婚飛各保留一局',api.load().parked?.pot?.nest2&&api.load().snap.run.kind==='day')
   const raw = api.load()
   api.isolateMeasurement(); fresh(); await G.play(0, 1); G.tp(70, 33); P.wait(6); g.pause(); g.toTitle()
   pass('量測後重開、跳關、自動存、暫停及回首頁均不落盤', raw.snap?.run.kind === 'day' && JSON.stringify(raw) === JSON.stringify(api.load()))
@@ -617,6 +656,7 @@ export async function run(g, G, P, api) {
   pass('同一首頁跨頁更新後進關拒絕覆寫',tab.mode==='play' && tab.save.food===41 && tab.saveFailed && document.body.classList.contains('conflicted') && oldDisk.size===1 && JSON.parse(oldDisk.get(oldKey)).food===49)
   globalThis.localStorage=memory
   await (await import('./march.mjs')).checkMarch(g,api,pass)
+  await (await import('./garden.mjs')).checkGarden(g,api,pass)
   console.log(n + '/' + n + ' 回歸通過')
-  console.log(routes.length + 7 + '/' + (routes.length + 7) + ' 故事通過')
+  console.log(routes.length + 9 + '/' + (routes.length + 9) + ' 故事通過')
 }

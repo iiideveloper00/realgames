@@ -17,7 +17,7 @@ export async function checkMarch(base,api,pass){
     const start=g.start.bind(g)
     g.start=(...args)=>work=start(...args)
     ui.home();ui.chap()
-    assert.deepEqual(g.save.stars,[...old.stars,0]);assert.deepEqual(g.save.best,[...old.best,0])
+    assert.deepEqual(g.save.stars,[...old.stars,0,0,0]);assert.deepEqual(g.save.best,[...old.best,0,0,0])
     assert.match(ui.p.title.innerHTML,/下一站　大搬家/)
     assert.match(ui.p.chap.innerHTML,/lv now[^>]*data-m="10"/)
     ui.act('go',api.element())
@@ -77,7 +77,7 @@ export async function checkMarch(base,api,pass){
     pass('大搬家召回續玩、問號、護送與三星 '+g.clock.toFixed(1)+' 秒',g.mode==='result'&&g.result.stars.every(Boolean)&&g.clock>=180&&g.clock<=300)
     const before=g.march.scene.group
     g.toTitle()
-    pass('完成寫入新位置、退場釋放、回自由覓食',!before.parent&&!g.march&&!page.load().snap&&g.next.kind==='free'&&g.save.stars[18]===3)
+    pass('完成寫入新位置、退場釋放、接切葉歸巢',!before.parent&&!g.march&&!page.load().snap&&g.next.kind==='story'&&g.next.i===11&&g.save.stars[18]===3)
     const day=Array.from({length:28},(_,i)=>'2027-01-'+String(i+1).padStart(2,'0')).find(k=>page.makeDay(k).goal==='march')
     assert.ok(day&&page.makeDay(day,false,'flood').goal==='flood')
     await g.start({kind:'day',team:'worker',day:page.makeDay(day)})
@@ -96,9 +96,9 @@ export async function checkMarch(base,api,pass){
       PointerEvent:class { constructor(type,args){Object.assign(this,{type},args)} },
       document, setTimeout(fn,ms){tick(ms/1000);fn()}
     }
-    for(const file of ['phone_add','newlevel5_steps']){
+    for(const file of ['phone_add_prev','newlevel5_steps']){
       const script=JSON.parse(readFileSync(new URL(file+'.json',import.meta.url)))
-      for(const [op,a] of script.do){
+      for(const [op,a] of script.do.slice(script.do.findIndex(row=>row[1]?.includes?.('G.march(')))){
         if(op==='js')await runInNewContext(a,context)
         if(op==='wait')tick(a/1000)
         if(op==='shot'){

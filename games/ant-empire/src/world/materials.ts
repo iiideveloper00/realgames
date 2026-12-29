@@ -1,3 +1,4 @@
+import { download } from '../core/download'
 // 材質：都以 MeshStandardMaterial 為底，加上微距世界需要的東西（平面投影混合、葉片透光、鏡頭前淡出、風）
 import * as THREE from 'three'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
@@ -5,7 +6,7 @@ import { PART_V } from '../render/batch'
 import { SKY_GLSL } from './skies'
 
 export const U = {
-  uTime: { value: 0 }, uWind: { value: 1 }, uPlayer: { value: new THREE.Vector3() }, uWet: { value: 0 }, uStorm: { value: 0 },
+  uRiver: { value: 0 }, uTime: { value: 0 }, uWind: { value: 1 }, uPlayer: { value: new THREE.Vector3() }, uWet: { value: 0 }, uStorm: { value: 0 },
   /** 主角腳邊的地面亮多少 */ uHero: { value: 0 }, /** 牧場葉：圓心 xz、半徑、枯了幾成 */ uPad: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 1, 0)) }, /** 被搖的葉子：圓心 xz、幅度、相位 */ uJolt: { value: new THREE.Vector4(0, 0, 0, 0) }, uRoom: { value: 0 }, uSkyT: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: new THREE.Color(1, 0.8, 0.5) }, uLamp: { value: new THREE.Color(0, 0, 0) },
 }
 export const SUN_DIR = new THREE.Vector3(-0.52, 0.5, -0.69).normalize()
@@ -19,11 +20,11 @@ const plug = <T extends THREE.Material>(m: T, f: Record<string, string>) => { fo
 const put = (k: string, t: THREE.Texture) => { const o = TEX[k]; TEX[k] = t; hold[k].value = t; for (const u of uses) if (u.k === k) (u.m as unknown as Record<string, unknown>)[u.p] = t; o?.dispose() }
 /** 只有漸層的兩張小圖不需要 KTX2 */
 const PLAIN = ['blade', 'pano'], LINEAR = (k: string) => k.endsWith('_n')
-export const NEED: Record<string, string[]> = { yard: ['soil', 'moss', 'sand', 'rock', 'bark', 'blade', 'leaf', 'cookie', 'soil_n', 'moss_n', 'sand_n', 'rock_n', 'bark_n', 'cookie_n', 'pano'], kitchen: ['tile', 'sand', 'cookie', 'sand_n', 'cookie_n', 'pano'], nest: ['soil', 'rock', 'soil_n'], pot: ['soil', 'moss', 'sand', 'rock', 'blade', 'soil_n', 'moss_n', 'sand_n', 'rock_n', 'pano'] }
+export const NEED: Record<string, string[]> = { yard: ['soil', 'moss', 'sand', 'rock', 'bark', 'blade', 'leaf', 'cookie', 'soil_n', 'moss_n', 'sand_n', 'rock_n', 'bark_n', 'pano'], kitchen: ['tile', 'sand', 'cookie', 'sand_n', 'cookie_n', 'pano'], nest: ['soil', 'rock', 'soil_n'], pot: ['soil', 'moss', 'sand', 'rock', 'blade', 'soil_n', 'moss_n', 'sand_n', 'rock_n', 'pano'] }
 let aniso = 8; const asked = new Map<string, Promise<void>>(), sharp = new Map<string, Promise<void>>()
 const setup = (t: THREE.Texture, k: string) => { t.wrapS = t.wrapT = k === 'pano' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping; if (k === 'pano') t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = LINEAR(k) ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = aniso; return t }
 /** 在別的執行緒解碼好才交回來；圖檔本身已經上下翻過 */
-const bitmap = async (url: string) => createImageBitmap(await (await fetch(url)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+const bitmap = async (url: string) => createImageBitmap(await download(url), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
 /** 檔案讀不到時頂著用的素色：遊戲照樣能玩，下次載入再試一次 */
 const blank = (k: string) => { const t = setup(new THREE.DataTexture(new Uint8Array(LINEAR(k) ? [128, 128, 255, 255] : [120, 104, 84, 255]), 1, 1), k); t.needsUpdate = true; return t }
 const quick = (k: string) => { let p = asked.get(k); if (!p) { slot(k); asked.set(k, (p = bitmap(`./tex/s/${k}.webp`).then((b) => { const t = setup(new THREE.Texture(b), k); t.flipY = false; t.needsUpdate = true; if (!sharp.has(k) || PLAIN.includes(k)) put(k, t) }).catch(() => { asked.delete(k); if (!TEX[k].image) put(k, blank(k)) }))) } return p }
@@ -32,7 +33,7 @@ export const previews = (list: string[], a = aniso) => { aniso = a; return Promi
 let k2: KTX2Loader | null = null, busy = 0
 /** 背景換成清楚的：一張換好、隔一格再換下一張，玩的時候不會頓 */
 export async function sharpen(r: THREE.WebGLRenderer, list: string[], frame: () => Promise<void>) {
-  busy++; try { for (const k of list) { if (PLAIN.includes(k)) continue; let p = sharp.get(k); if (!p) sharp.set(k, (p = (async () => { await quick(k); k2 ??= new KTX2Loader().setTranscoderPath('./basis/').setWorkerLimit(1).detectSupport(r); const t = setup(await k2.loadAsync(`./tex/${k}.ktx2`), k); await frame(); r.initTexture(t); await frame(); put(k, t) })().catch(() => { sharp.delete(k) /* 清楚的那張讀不到：先用縮圖，換地圖時再試 */ }))); await p } } finally { if (!--busy) { k2?.dispose(); k2 = null } }
+  busy++; try { for (const k of list) { if (PLAIN.includes(k)) continue; let p = sharp.get(k); if (!p) sharp.set(k, (p = (async () => { await quick(k); k2 ??= new KTX2Loader().setTranscoderPath('./basis/').setWorkerLimit(1).detectSupport(r); const url = `./tex/${k}.ktx2`; const t = setup(await k2.loadAsync(url).catch(()=>k2!.loadAsync(url)), k); await frame(); r.initTexture(t); await frame(); put(k, t) })().catch(() => { sharp.delete(k) /* 清楚的那張讀不到：先用縮圖，換地圖時再試 */ }))); await p } } finally { if (!--busy) { k2?.dispose(); k2 = null } }
 }
 
 const COMMON_V = /* glsl */`
@@ -106,7 +107,7 @@ export function makeMaterials() {
   M.ground = patch(std({ vertexColors: false, roughness: 0.95 }), {
     vPars: 'attribute vec3 aMask; varying vec3 vMask; varying vec3 vNW;', vMain: 'vMask=aMask; vNW=normal;',
     uniforms: { tSoil: t('soil'), tSoilN: t('soil_n'), tSand: t('sand'), tSandN: t('sand_n'), tMoss: t('moss'), tMossN: t('moss_n') },
-    fPars: 'varying vec3 vMask, vNW; uniform sampler2D tSoil,tSoilN,tSand,tSandN,tMoss,tMossN; vec3 gN; float gR;',
+    fPars: 'varying vec3 vMask, vNW; uniform float uRiver; uniform sampler2D tSoil,tSoilN,tSand,tSandN,tMoss,tMossN; vec3 gN; float gR;',
     fMap: /* glsl */`{
       vec2 p=vW.xz; vec2 dx=dFdx(p), dy=dFdy(p); mat2 R=mat2(.8,-.6,.6,.8);
       float n1=vn(vec3(p*.045,1.)), n2=vn(vec3(p*.011,4.));
@@ -116,6 +117,11 @@ export function makeMaterials() {
       float s=vMask.x; if(s>.01){ vec2 v=p/30.; vec3 sc=textureGrad(tSand,v,dx/30.,dy/30.).rgb*mix(.86,1.1,n1); vec2 sn=(textureGrad(tSandN,v,dx/30.,dy/30.).rgb*2.-1.).xy*.9; float k=smoothstep(.25,.75,s+(dot(sc,vec3(.33))-.5)*.5); c=mix(c,sc,k); nn=mix(nn,sn,k); gR=mix(gR,.82,k); }
       float m=vMask.y; if(m>.01){ vec2 v=p/44.; vec3 mc=textureGrad(tMoss,v,dx/44.,dy/44.).rgb; float h=dot(mc,vec3(.4)); float k=smoothstep(.3,.62,m+(h-.35)*.5); c=mix(c,mc*mix(.75,1.15,n1),k); nn=mix(nn,(textureGrad(tMossN,v,dx/44.,dy/44.).rgb*2.-1.).xy*1.2,k); gR=mix(gR,.9,k); }
       float wet=max(uWet,smoothstep(.62,.8,n2)*.45*(1.-s)); c*=mix(1.,.55,wet); gR=mix(gR,.42,wet);
+      if(uRiver>1.5){
+        float edge=1.-smoothstep(.3,3.6,vW.y+n1*1.9);
+        gR=mix(gR,.19+.12*n1,edge);
+        c*=mix(vec3(1.),vec3(.49,.44,.41),edge);
+      }
       c*=mix(.34,1.,vMask.z);
       diffuseColor.rgb=c; vec3 N=normalize(vNW); gN=normalize(N+vec3(nn.x,0.,-nn.y)*1.0);
     }`,
@@ -177,6 +183,8 @@ export function makeMaterials() {
   })
   M.grain = patch(std({ vertexColors: false, roughness: 0.42 }), { fMap: 'diffuseColor.rgb*=mix(.62,1.25,vn(vW*2.6))*mix(.85,1.12,vn(vW*9.));', fNormal: 'vec3 gq=vW*3.4; float g0=vn(gq); vec3 gg=vec3(vn(gq+vec3(.3,0.,0.)),vn(gq+vec3(0.,.3,0.)),vn(gq+vec3(0.,0.,.3)))-g0; normal=normalize(normal-(viewMatrix*vec4(gg,0.)).xyz*1.5);', trans: 'gTrans=.3;' })
   M.shoot = patch(std({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }), { trans: 'gTrans=.6; gTransCol=vec3(1.2,1.4,.4);' })
+  // 開場碎屑先用中性法線，第一格可操作後才載入餅乾細紋。
+  if(!slot('cookie_n').value.image)put('cookie_n',blank('cookie_n'))
   const cookie = () => patch(plug(std({ roughness: 0.88, vertexColors: true }), { map: 'cookie', normalMap: 'cookie_n' }), { trans: 'gTrans=.12; gTransCol=vec3(1.5,1.,.5);' }); M.cookie = cookie(); M.cookieI = cookie() /* 碎屑是重複擺放的：和大餅乾共用一份，three.js 會每格來回重算設定 */
   // 露珠：天空的倒像＋亮邊＋太陽高光
   const dew = () => new THREE.ShaderMaterial({

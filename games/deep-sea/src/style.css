@@ -151,7 +151,8 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 /* 載入時先畫一次介面用；不能設成 0，全透明的圖層瀏覽器不會畫 */
 .warm{position:absolute;inset:0;overflow:hidden;opacity:.01;pointer-events:none;will-change:opacity;z-index:5}.warm *{pointer-events:none!important}.warm.n :is(svg,b,em,span,i,p,h1,li,button,canvas,.slots img,.meet img,.pho){outline:1px solid rgba(255,255,255,.02)}
 /* 載入中：同一顆按鈕，裡面慢慢填滿；按過之後轉圈，表示記住了 */
-#p{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;transition:opacity .5s;pointer-events:none}#p.out{opacity:0}
+@keyframes approach{to{transform:scale(1.095)}}
+#p{animation:approach 9s ease-in-out infinite alternate;position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;transition:opacity .5s;pointer-events:none}#p.out{opacity:0}
 .load .go{position:relative;overflow:hidden;background:#8a6a33;color:#1b1204}.load .go::before{content:"";position:absolute;inset:0;background:var(--a);transform:scaleX(var(--p,0));transform-origin:left;transition:transform .3s;z-index:-1}.load .go{z-index:0}
 .go.w{padding-right:58px;background:#ffce79}.go.w::after{content:"";pointer-events:none;position:absolute;right:20px;top:18px;width:22px;height:22px;border-radius:50%;border:3px solid rgba(27,18,4,.25);border-top-color:#1b1204;animation:spin .8s linear infinite;will-change:transform}@keyframes spin{to{transform:rotate(360deg)}}
 /* 所有可用的主鍵常駐，特殊模式才收起無效的操作。 */
@@ -192,8 +193,6 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .scr.big .go,.det .pic .go,.res .go{transform-origin:100% 100%;animation:grow .5s 5s both cubic-bezier(.3,1.6,.5,1),urge 1.1s 5.5s infinite ease-in-out}.res .go{transform-origin:100% 60%}@keyframes grow{from{scale:1}to{scale:1.24}}@keyframes urge{50%{transform:scale(1.09)}}
 .scr.big .hd{position:absolute;right:14px;top:40px;width:46px;height:55px;fill:#fff;stroke:#0a2630;stroke-width:2;opacity:0;animation:hdin .4s 5.2s forwards,tap2 1.1s 5.5s infinite}@keyframes hdin{to{opacity:1}}@keyframes tap2{50%{transform:translateY(-12px)}}
 .tabs .bkk{min-width:56px;padding:0 8px;color:#fff}.tabs .bkk svg{width:30px;height:30px}
-/* 結算：後面有一隻還沒見過的大傢伙游過去 */
-.res{overflow:hidden}.res>*{position:relative}.res .tz{position:absolute;left:0;top:50%;width:min(92vw,190vh);margin-top:max(-29vw,-60vh);opacity:.62;filter:brightness(0);pointer-events:none;animation:swim 9s linear infinite;will-change:transform}@keyframes swim{0%{transform:translateX(100vw)}88%,100%{transform:translateX(-100%)}}
 .tabs .tg{display:block;height:48px;min-width:96px;padding:0 22px;margin-right:16px;border-radius:24px;border:0;font-size:18px;color:#1b1204}
 .dk.t-book{flex-direction:row;gap:10px}.dk.t-book .tabs{align-items:flex-start;flex:none}
 .meet span img{animation:peek 6.5s infinite cubic-bezier(.45,.05,.55,.95);will-change:transform}
@@ -378,7 +377,11 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .destination span{position:absolute;top:2px;width:74px;left:-37px;text-align:center;white-space:nowrap;font:700 14px/18px system-ui;color:white;text-shadow:0 1px 4px #00232d,0 0 4px #00232d}
 .destination.close{color:#ffda83}
 .destination.tail:after{content:"";position:absolute;top:27px;left:-6px;border:6px solid transparent;border-top:8px solid currentColor;filter:drop-shadow(0 1px 2px #07303f)}
-.destination.compact i,.destination.compact span{opacity:0}
+.destination.compact.tail i,.destination.compact.tail span{opacity:0}
+.destination.compact:not(.tail) i{scale:.86}
+.destination.compact:not(.tail) b svg{transform:translateX(-30px)}
+.destination.listening:before{content:"";position:absolute;inset:-32px;border-radius:50%;background:conic-gradient(#ffda83 var(--wait),#062a3980 0);mask:radial-gradient(transparent 57%,black 60%)}
+.destination.listening.tail i,.destination.listening.tail span{opacity:1}
 .destination.compact.tail:after{top:-6px;left:-11px;border-width:11px;border-top:14px solid #ffda83;filter:drop-shadow(0 1px 2px #00131e)}
 .guided .pho{z-index:3}
 .guided:has(.pho) .reward{top:84%}
@@ -390,6 +393,9 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .itinerary svg{width:66%;height:66%}
 .itinerary .next{width:44px;height:44px;opacity:1;color:var(--a);border-width:2px}
 .itinerary .checked{color:var(--c);opacity:1;font-size:22px}
+.itinerary .checked{position:relative}
+.itinerary .checked:after{content:"✓";position:absolute;bottom:-4px;right:-5px;border-radius:50%;background:var(--c);color:#053445;font:bold 15px/18px system-ui;width:18px;text-align:center}
+.itinerary[data-count]:not([data-count=""]):after{content:attr(data-count);position:absolute;left:106%;font:bold 14px/22px system-ui;background:#062a39cd;border-radius:12px;padding:0 7px}
 .coach{z-index:6}
 .coach .hd{position:absolute;top:-6px;left:-19px;width:46px;height:55px;fill:white;stroke:#06232d;stroke-width:2.4;animation:tap24 1.1s infinite;transform-origin:42% 12%}
 .coach.slow .hd{animation-duration:1.9s}
@@ -415,9 +421,6 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .decide .ib{width:96px;height:96px;font-size:44px;color:var(--c);border-color:currentColor}
 .decide .ib:last-child{color:#ffab82}
 @media(max-height:350px){
- .scr.res{padding:20px;display:grid;grid-template-columns:1fr 1fr;justify-items:center;align-content:center;gap:6px}
- .scr.res .row{grid-column:1/-1}
- .res .rt{gap:8px}.res .rt h1{font-size:20px}.res .rt .st svg{width:23px;height:23px}
  .scr.title h1{margin-bottom:6px}.title p{margin:0 0 8px}
 }
 
@@ -456,3 +459,19 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .pz .sk:disabled{display:none}
 .scr.res .ghost{min-width:96px}
 @media(max-height:350px){.scr.res .row{margin:0}.scr.res .rt .st{flex-shrink:0}}
+.scr.res{display:flex;flex-direction:column;align-items:center;justify-content:space-between;background:none;padding:max(12px,var(--tt)) var(--rr) max(14px,var(--bb)) var(--l)}
+.scr.res .st{margin:0;gap:1vh;filter:drop-shadow(0 2px 4px #001324)}
+.scr.res .st svg{width:clamp(36px,11vh,58px);height:auto;fill:#08243799}
+.scr.res .st svg.on{fill:var(--a)}
+.scr.res .go{height:clamp(64px,19vh,96px);animation:none;box-shadow:0 3px 14px #00132470}
+.scr.res .row{gap:16px;margin:0}
+
+.crossing{position:fixed;inset:0;z-index:999;background:#0d3b57 url('/img/z_title.webp') center/cover;display:grid;place-items:center;animation:approach 9s ease-in-out infinite alternate}
+.crossing i{width:46px;height:46px;border:5px solid #fff6;border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
+.homePod{position:absolute;bottom:9%;right:8%;display:flex;align-items:center;gap:10px;pointer-events:none;filter:drop-shadow(0 2px 6px #003045)}
+.homePod svg{width:48px;height:48px;color:#baffe8;animation:podSwim 5s ease-in-out infinite alternate}
+.homePod svg:nth-child(2){width:82px;height:82px;animation-delay:-2s}
+.homePod svg:last-child:not(:first-child){width:34px;height:34px;animation-delay:-3s}
+@keyframes podSwim{to{transform:translate(-10px,-12px) rotate(-8deg)}}
+.guided .context[data-action=release]{color:#91f9ef}
+.guided .context.optional{opacity:.56;box-shadow:none;border-width:2px}

@@ -9,18 +9,19 @@ export interface RoomRec { id: RoomId; slot: number; lv: number }
 export interface DayRec { goal?: GoalId; stars: number; score: number; time: number; team: string; /** 三顆星各自有沒有拿到 */ met?: boolean[]; /** 花盆目標加進來之前的輪替（舊版玩的） */ old?: boolean }
 export interface Save {
   v: 2; mission: number; ch2: number; /** 陽台花盆過了幾關 */ ch3: number; chap: 0 | 1 | 2; food: number; total: number; workers: number; soldiers: number; rooms: RoomRec[]; delivered: number; lost: number; quality: 'auto' | 'low' | 'mid' | 'high'; music: number; sfx: number; voice: number; buzz: boolean; assist: boolean; swap: boolean; /** 省電：30 格＋低解析度 */ eco: boolean; time: number
-  /** 任務星等與最佳秒數：0–3 草地、4–6 廚房、8–17 花盆、地下城與活的橋 */
+  /** 任務星等與最佳秒數：0–3 草地、4–6 廚房、8–20 花盆至切葉花園 */
   stars: number[]; best: number[]; days: Record<string, DayRec>; dbest: Record<string, number>; seen: string[]; team: string; tips: string[]; /** 已經付過糧食、還沒孵出來的卵 */ eggs: number
   /** 每種每日遠征最高星等，不隨四百日紀錄淘汰 */
   stamps: Partial<Record<GoalId,number>>
   /** 還沒玩完的那一局 */
   generation?: string // 清除後，舊分頁和暫存即使來自空白進度也不得接回
+  parked?: Snap | null
   snap: Snap | null
 }
 // 13 格版本會截掉花盆第六關。第一次正常存檔才搬移，舊鍵留給舊頁。
 const legacy = 'ant-empire-save', v3 = 'ant-empire-save-v3', K = 'ant-empire-save-v4'
 const prior = () => localStorage.getItem(v3) ?? localStorage.getItem(legacy)
-export const fresh = (): Save => ({ v: 2, mission: 0, ch2: 0, ch3: 0, chap: 0, food: 4, total: 0, workers: 9, soldiers: 0, rooms: [{ id: 'queen', slot: 4, lv: 1 }, { id: 'granary', slot: 0, lv: 1 }], delivered: 0, lost: 0, quality: 'auto', music: 0.7, sfx: 0.9, voice: 0.9, buzz: true, assist: true, swap: false, eco: false, time: 0, stars: Array(19).fill(0), best: Array(19).fill(0), days: {}, dbest: {}, stamps: {}, seen: [], team: 'worker', tips: [], eggs: 0, snap: null })
+export const fresh = (): Save => ({ v: 2, mission: 0, ch2: 0, ch3: 0, chap: 0, food: 4, total: 0, workers: 9, soldiers: 0, rooms: [{ id: 'queen', slot: 4, lv: 1 }, { id: 'granary', slot: 0, lv: 1 }], delivered: 0, lost: 0, quality: 'auto', music: 0.7, sfx: 0.9, voice: 0.9, buzz: true, assist: true, swap: false, eco: false, time: 0, stars: Array(21).fill(0), best: Array(21).fill(0), days: {}, dbest: {}, stamps: {}, seen: [], team: 'worker', tips: [], eggs: 0, snap: null })
 /** 第一階段存檔：巢室搬到同樣的位置，累計糧食用現有糧食加上運回的份數估，過關的任務先給一顆星 */
 const OLD: Record<string, number> = { granary: 0, queen: 4, nursery: 1, barracks: 2, scent: 3 }, REWARD = [9, 20, 30, 94]
 export function stamp(s:Save, goal:GoalId, stars:number) {
@@ -104,6 +105,14 @@ export function migrate(raw: unknown): Save {
           ![a.holes,a.braced].every(l=>Array.isArray(l) && l.length<=81*37 && l.every(validCell)) ||
           !Array.isArray(a.cracks) || !a.cracks.every(c=>Array.isArray(c) && validCell(c[0]) && Number.isFinite(c[1]))) s.snap = null
     }
+    if (s.snap && mission && ['b12','b13','day-garden'].includes(mission.id)) {
+      const a=s.snap.garden
+      const last=mission.id==='b12'?24:mission.id==='b13'?40:30
+      if (!a || !Number.isInteger(a.index) || a.index<0 || a.index>last || a.finish && a.index!==last ||
+        ![a.progress,a.delay,a.finish,a.damage,a.drift].every(Number.isFinite) ||
+        a.progress<0 || a.progress>1 || a.delay<0 || a.delay>4 || a.finish<0 || a.finish>12 ||
+        !Number.isInteger(a.damage) || a.damage<0 || Math.abs(a.drift)>5 || typeof a.assisted!=='boolean' || typeof a.blocked!=='boolean') s.snap=null
+    }
     if (s.snap && (mission?.id==='b11'||mission?.id==='day-march')) {
       const a=s.snap.march
       if(!a || !Number.isInteger(a.index) || a.index<0 || a.index>25 ||
@@ -124,6 +133,10 @@ export function migrate(raw: unknown): Save {
           a.finish && a.stage!==mission.steps.length-1) s.snap=null
     }
     if (s.snap && (!mission || !Number.isInteger(s.snap.step) || !mission.steps[s.snap.step])) s.snap = null
+  }
+  if(s.parked){
+    const parked=migrate({v:2,ch3:s.ch3,snap:s.parked}).snap
+    s.parked=parked?.run.kind!==s.snap?.run.kind?parked:null
   }
   const earned=s.stamps
   s.stamps={}
@@ -176,6 +189,8 @@ export function load(): Save {
     broken = null
     let parsed
     try { parsed = base === null ? null : JSON.parse(base) } catch { broken = base }
+    if(base!==null && broken===null && parsed?.v!==1 && parsed?.v!==2) { conflict(); return fresh() }
+    if(broken!==null)failed()
     const saved = migrate(parsed)
     if (production && !measuring && globalThis.navigator?.locks) {
       // WebView 可能在取得鎖前被回收。只接回與目前進度同源的最後一份。
@@ -200,7 +215,7 @@ export function load(): Save {
       }
     }
     return saved
-  } catch { return fresh() }
+  } catch { failed(); return fresh() }
 }
 /** 設定只改指定欄位。進度在鎖內比對，保留其他頁剛調過的設定。 */
 export function store(s: Save, setting?: Setting): boolean | Promise<boolean> {
@@ -218,6 +233,11 @@ export function store(s: Save, setting?: Setting): boolean | Promise<boolean> {
       if (measuring) return false
       try {
         const current = localStorage.getItem(K), disk = current ?? prior()
+        // 損壞原文先另存，空間不足就保留原檔並回報失敗。
+        if(disk!==null && disk===broken) {
+          const key=K+':damaged', old=localStorage.getItem(key)
+          if(old!==disk)localStorage.setItem(old===null?key:key+Date.now(),disk)
+        } else if(disk!==null && ![1,2].includes(JSON.parse(disk)?.v))return conflict()
         const matches = same(disk, previous ?? source) || (!setting && same(disk, raw))
         if (!setting && (other || !matches)) {
           if (journal) localStorage.removeItem(journal)

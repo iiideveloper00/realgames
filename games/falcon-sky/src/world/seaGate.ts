@@ -15,13 +15,25 @@ varying vec3 localRock;
 varying vec3 airFog;
 varying float light, lip;
 void main() {
-  vec3 w = (instanceMatrix * vec4(position,1.)).xyz;
   float seed = geology.y;
   float side = sign(geology.x), kind = abs(geology.x), gap = min(23.,abs(geology.z-course));
+  vec3 q = position;
+  // 每塊石頭的層理錯位不同。側礁上窄下寬，拱頂兩端收尖，朝縫的柱面留給下方的淨空計算。
+  float fault=sin(6.*q.y + 4.*q.z + 29.*seed);
+  float split=cos(8.*q.x - 5.*q.z + 17.*seed);
+  if(kind!=3.){
+    float rim=smoothstep(.42,1.,abs(q.y));
+    q.xz *= 1.-rim*(.18+.12*q.y)+.095*fault+.06*split;
+    q.y += .105*split+.06*fault;
+  } else {
+    q.y += .10*split*smoothstep(.25,.95,q.y);
+    q.z *= .94+.12*fault;
+  }
+  vec3 w=(instanceMatrix*vec4(q,1.)).xyz;
   lip = kind == 3. ? -side * position.x : 0.;
   if (kind == 3.) {
     // 風化只往外削，前後兩道稜錯開。穿越時收回原本的淨空。
-    float cut = .24 * (1. + sin(9.*position.y + 2.*position.z + 25.*seed));
+    float cut = .34 + .22*fault + .11*split;
     w.x -= position.x * ((.22 + .51 * seed) * smoothstep(11.,14.,w.y) + cut * smoothstep(0.,4.,gap));
   }
   localRock = w - cameraPosition;
@@ -61,6 +73,8 @@ void main() {
   ROCK(xz,b.y)
   ROCK(xy,b.z)
   float tide = vW.y + (h - .5) * 2.4;
+  float surge = .5+.5*sin(vW.x*.74 + vW.z*.58 - uTime*2.35);
+  tide -= surge*surge*.84;
   float grass = smoothstep(.51,.86,n.y + (h - .5) * .6) * smoothstep(2.,6.,tide);
   float wet = 1. - smoothstep(.9,4.3,tide);
   if (grass + wet > .0) {
@@ -74,6 +88,18 @@ void main() {
   col *= skyLit(N) + mix(uAmbGround,uAmbSky,N.y*.5+.5) + uSunCol * max(dot(N,uSunDir),0.) * light * .3183 + vec3(.25*uFlash);
   // 天光隨石紋、凸起和受光面漸亮，保留裂隙與潮線的底色。
   col *= vec3(.30,.36,.43) + smoothstep(.49,1.,lip + .32*(h-.5)) * (.34+.6*h+.3*N.y);
+  if(wet>0.){
+    // 直落的海藻絲沿潮線分布，白沫隨浪爬上凹槽，濕面接住天光。
+    vec2 uv=vec2((vW.x+vW.z)*.28,vW.y*.046);
+    vec3 algae=textureLod(tNoise,uv+vec2(h*.03,0.),0.).rgb;
+    float weed=wet*smoothstep(.39,.65,algae.b+.27*(h-.5));
+    col=mix(col,vec3(.019,.056,.022)*(.5+algae.g),weed*.84);
+    vec3 R=reflect(localRock/dist,N);
+    col+=skyBase(R)*wet*(.042+.14*pow(1.-clamp(dot(N,-localRock/dist),0.,1.),3.));
+    float froth=textureLod(tNoise,uv*1.6+vec2(0.,uTime*.14),0.).g;
+    float splash=1.-smoothstep(.08,.8,abs(tide-.37-.65*surge+(froth-.5)*1.2));
+    col=mix(col,uAmbSky*.83+vec3(.19,.22,.21),splash*smoothstep(.22,.69,froth)*(.38+.58*surge));
+  }
   gl_FragColor = vec4(mix(col,airFog,smoothstep(14.,66.,dist)),1.);
 }`
 
@@ -190,12 +216,13 @@ export class SeaGate {
       }
     }
     if ((this.spray -= dt) <= 0 && r.eta < 2.5) {
-      this.spray = .065
+      this.spray = .088
       for (const side of [-1, 1]) {
-        const p = this.p.copy(r.target); p.x += side * 1.8
+        const p = this.p.copy(r.target); p.x += side * (1.8 + this.mat.uniforms.spread.value * Math.min(23, r.eta*r.speed))
         const wave = r.index % 4 === 2
-        p.y = .55; p.z += 1.6
-        fx.emit(1, p, this.eye.set(-side, wave ? 7 : 4, 1), 4, 2.8, .58, .92)
+        const surge = .5 + .5*Math.sin(p.x*.74+p.z*.58-G.uTime.value*2.35)
+        p.y = .38 + surge*.6; p.z += 1.2
+        fx.emit(1, p, this.eye.set(-side*1.6, (wave ? 6 : 3)+3*surge, 1), surge>.7 ? 7 : 3, 2.8, .42+.28*surge, .92)
       }
     }
     if (!r.cave || !r.out) return false

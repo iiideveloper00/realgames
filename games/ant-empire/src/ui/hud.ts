@@ -31,7 +31,7 @@ export class MarkerPosition {
     if(same)y=Math.max(this.y-step,Math.min(this.y+step,y))
     // 固定目標時濾掉待機鏡頭晃動，留四分之一像素的顯示取整餘裕。
     const d=Math.hypot(x-this.x,y-this.y)
-    const k=same&&still?(d<.5?0:Math.min(1,2.4*dt/d)):1
+    const k=same&&still?(d<.5?0:Math.min(1,1.8*dt/d)):1
     this.x+=(x-this.x)*k;this.y+=(y-this.y)*k
     this.arrow=arrow||this.y<top+90||this.y>base+8||Math.abs(this.x-x)>4
     this.key=key
@@ -69,8 +69,8 @@ export class Hud {
   private icons: Record<string, Record<string, HTMLElement>> = {}
   private current: Record<string, string> = {}
   private prepareIcons() {
-    const m: Record<string, string> = { file:I.file, recall:I.recall, put: I.drop, leap: I.down, open: I.open, bridge: I.bridge, unbridge: I.bridge + I.no, jaw: I.jaw, heave: I.heave, rally: I.rally, nest: I.nest, done: I.nest + I.ok, wing: I.wing, stroke: I.stroke, dig: I.dig }
-    for (const [key, names] of Object.entries({ bite: ['jaw', 'put', 'leap', 'open', 'bridge', 'heave', 'rally', 'nest', 'wing', 'stroke', 'dig', 'file', 'recall'] })) {
+    const m: Record<string, string> = { garden:I.garden, leaf:I.leaf, wind:I.wind, file:I.file, recall:I.recall, put: I.drop, leap: I.down, open: I.open, bridge: I.bridge, unbridge: I.bridge + I.no, jaw: I.jaw, heave: I.heave, rally: I.rally, nest: I.nest, done: I.nest + I.ok, wing: I.wing, stroke: I.stroke, dig: I.dig }
+    for (const [key, names] of Object.entries({ bite: ['jaw', 'put', 'leap', 'open', 'bridge', 'heave', 'rally', 'nest', 'wing', 'stroke', 'dig', 'file', 'recall', 'garden', 'leaf', 'wind'] })) {
       const e = this.b[key], nodes: Record<string, HTMLElement> = {}
       e.querySelectorAll('svg:not(.ring)').forEach(x => x.remove())
       for (const name of names) { const box = document.createElement('span'); box.style.display = 'none'; box.innerHTML = m[name]; e.append(box); nodes[name] = box }
@@ -102,8 +102,8 @@ export class Hud {
   /** 載入時先把所有會跳出來的介面淡到看不見地畫一次。不然第一次出現的那一格，瀏覽器要停下來準備 0.1～0.5 秒 */
   warm(v: boolean) {
     if (!v) { this.root.classList.add('cold'); requestAnimationFrame(() => requestAnimationFrame(() => this.root.classList.remove('cold'))) } /* 收掉時不要滑出去給人看到 */ this.root.classList.toggle('warm', v); const p = (s: string) => `<img class="pic" src="pic/${s}.webp" alt="">`
-    if (v) { this.goal(p('seed') + I.to + I.nest, '12'); this.toast(p('crumb') + '<img class="pic" style="filter:brightness(0)" src="pic/dew.webp" alt="">' + I.ant, '+2', 'good', 9); this.banner(I.star.repeat(3), '螞蟻', 9); this.b.note.querySelector('b')!.innerHTML = p('crumb'); this.b.note.querySelector('span')!.textContent = '螞蟻'; this.icon('bite', 'nest'); this.gesture('phero'); this.gk.classList.add('on'); this.uih.classList.add('on'); this.markEl.querySelector('span')!.innerHTML = p('seed'); this.loadEl.querySelector('.pips')!.innerHTML = '<i class="f"></i><i></i><b>+1</b>'; this.comboEl.textContent = '×2' }
-    else { this.goal('', ''); this.clearNotes(); this.bt = 0; this.b.banner.classList.remove('on'); this.icon('bite', 'jaw'); this.gesture(''); this.gk.classList.remove('on'); this.uih.classList.remove('on'); this.markI = '?'; this.put(this.markEl, '0'); this.put(this.loadEl, '0'); this.ln = -1; this.comboEl.textContent = '' }
+    if (v) { this.goal(p('seed') + I.to + I.nest, '12'); this.toast(p('crumb') + '<img class="pic" style="filter:brightness(0)" src="pic/dew.webp" alt="">' + I.ant, '+2', 'good', 9); this.banner(I.star.repeat(3), '螞蟻', 9); this.b.note.querySelector('b')!.innerHTML = p('crumb'); this.b.note.querySelector('span')!.textContent = '螞蟻'; this.icon('bite', 'nest'); this.gesture('phero'); this.gk.classList.add('on'); this.markEl.querySelector('span')!.innerHTML = p('seed'); this.loadEl.querySelector('.pips')!.innerHTML = '<i class="f"></i><i></i><b>+1</b>'; this.comboEl.textContent = '×2' }
+    else { this.goal('', ''); this.clearNotes(); this.bt = 0; this.b.banner.classList.remove('on'); this.icon('bite', 'jaw'); this.gesture(''); this.gk.classList.remove('on'); this.point(null); this.markI = '?'; this.put(this.markEl, '0'); this.put(this.loadEl, '0'); this.ln = -1; this.comboEl.textContent = '' }
   }
   show(v: boolean) { this.actKey=this.stepKey='';this.b.hud.classList.toggle('on', v); this.end(false); this.input.idle(v) }
   /** 過關那一刻：收起所有按鈕，只留星星 */
@@ -113,7 +113,7 @@ export class Hud {
     if (this.hot !== hot) { this.hot = hot; e.classList.toggle('hot', hot) }
     if (val !== this.value) { this.value = val; e.querySelector('em')!.innerHTML = val }
     if (icon === this.last) return
-    this.last = icon; e.querySelector('b')!.innerHTML = icon; e.classList.toggle('none', !icon); e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop') }
+    this.last = icon; e.querySelector('b')!.innerHTML = icon; e.classList.toggle('none', !icon) }
   toast(icon: string, val = '', kind = '', sec = 1.8) { const e = this.b.toast; e.querySelector('b')!.innerHTML = icon; e.querySelector('em')!.textContent = val; e.className = 'toast ' + kind; void e.offsetWidth; e.className = 'toast on ' + kind; this.toastT = sec }
   banner(icon: string, big = '', sec = 2) { const e = this.b.banner; e.querySelector('b')!.innerHTML = icon; e.querySelector('h2')!.textContent = big; e.classList.toggle('on', sec > 0); this.bt = sec }
   private bt = 0
@@ -165,7 +165,7 @@ export class Hud {
   private project(p: THREE.Vector3, up: number, cam: THREE.Camera) { const v = this.v.set(p.x, p.y + up, p.z).project(cam), o = this.at; o.back = v.z > 1; o.x = (v.x * 0.5 + 0.5) * VW; o.y = (-v.y * 0.5 + 0.5) * VH; if (o.back) { o.x = VW - o.x; o.y = VH - 70 } return o }
   private seen = new WeakMap<HTMLElement, { o: string; x: number; y: number; a: number }>()
   /** 只在真的有動的時候寫：透明度、位置（四分之一像素）、轉角 */
-  private put(e: HTMLElement, o: string, x = 1e9, y = 0, a = 1e9) { let s = this.seen.get(e); if (!s) this.seen.set(e, (s = { o: '', x: 1e9, y: 0, a: 1e9 })); if (s.o !== o) e.style.opacity = s.o = o; if (x < 1e9) { x = Math.round(x * 4) / 4; y = Math.round(y * 4) / 4; if (s.x !== x || s.y !== y) { s.x = x; s.y = y; e.style.transform = `translate(${x}px,${y}px)` } } if (a < 1e9 && s.a !== a) { s.a = a; (e.firstElementChild as HTMLElement).style.transform = `rotate(${a}deg)` } }
+  private put(e: HTMLElement, o: string, x = 1e9, y = 0, a = 1e9) { let s = this.seen.get(e); if (!s) this.seen.set(e, (s = { o: '', x: 1e9, y: 0, a: 1e9 })); if (s.o !== o) e.style.opacity = s.o = o; if (x < 1e9) { x = Math.round(x * 100) / 100; y = Math.round(y * 100) / 100; if (s.x !== x || s.y !== y) { s.x = x; s.y = y; e.style.transform = `translate(${x}px,${y}px)` } } if (a < 1e9 && s.a !== a) { s.a = a; (e.firstElementChild as HTMLElement).style.transform = `rotate(${a}deg)` } }
   private pos=new MarkerPosition()
   private lastHero=new THREE.Vector3()
   private elapsed=0
@@ -183,7 +183,7 @@ export class Hud {
     if(icon)this.icon('bite',icon)
     const e=this.b.bite
     e.hidden=!ready
-    e.setAttribute('aria-label',({file:'排成單列',recall:'召回隊尾',jaw:'咬',rally:'召集',stroke:'採蜜',dig:'挖土',wing:'振翅',heave:'一起用力',bridge:'搭橋',put:'放下',nest:'進巢'} as Record<string,string>)[icon]??'動作')
+    e.setAttribute('aria-label',({garden:'鋪菌圃',leaf:'扛葉',wind:'借風',file:'排成單列',recall:'召回隊尾',jaw:'咬',rally:'召集',stroke:'採蜜',dig:'挖土',wing:'振翅',heave:'一起用力',bridge:'搭橋',put:'放下',nest:'進巢'} as Record<string,string>)[icon]??'動作')
     this.glow(ready?'bite':'')
     this.markEl.classList.toggle('pulse',pulse)
     this.b.hud.classList.toggle('helping',auto)
@@ -216,11 +216,10 @@ export class Hud {
     steps['day-defend']=[pic('rival'),I.jaw,I.nest]
     steps['day-spider']=steps['day-beetle']=[I.rally,food,I.nest]
     const row=g.encore>=0?[I.food,I.jaw,I.nest]:steps[id]??[food,I.jaw,I.nest]
-    // 同一段可能先去食物再回巢，使用當前路標的照片，保留另外兩格。
-    const current=this.markI
-    const other=row.indexOf(current)
-    if(other>=0)row[other]=row[phase]
-    row[phase]=current
+    // 路標只更新亮格，不交換已完成的圖示。
+    const other=row.indexOf(this.markI)
+    if(other>phase)row[other]=row[phase]
+    row[phase]=this.markI
     this.b.steps.innerHTML=stepIcons(row,phase)
   }
   x=0;y=0;off=false
@@ -233,7 +232,9 @@ export class Hud {
   }
   track(cam:THREE.Camera,dt:number,hero:THREE.Vector3,height=2){
     this.elapsed+=dt
-    if((this.trackT-=dt)>.0001)return
+    const still=this.lastHero.distanceToSquared(hero)<.0001
+    this.lastHero.copy(hero)
+    if((this.trackT-=dt)>.0001&&still)return
     this.trackT=1/30
     if(!this.mp){this.hideMarker();return}
     const i=this.input,w=VW,h=VH,edge=w-i.right,base=h-i.bottom
@@ -249,26 +250,38 @@ export class Hud {
     let ceiling=y
     if(!p.back&&Math.abs(x-p.x)<80&&y<p.y+75)ceiling=Math.min(ceiling,p.y-108)
     const t=i.thumb,sx=t?i.stickX(t.x):i.hx,sy=t?i.stickY(t.y):i.hy
-    if(Math.abs(x-sx)<105)ceiling=Math.min(ceiling,sy-132)
-    if(!this.b.bite.hidden&&Math.abs(x-(i.swap?i.left+52:edge-52))<94)ceiling=Math.min(ceiling,base-173)
+    if(Math.abs(x-sx)<110)ceiling=Math.min(ceiling,sy-140)
+    if(Math.abs(x-(i.swap?i.left+52:edge-52))<94)ceiling=Math.min(ceiling,base-173)
     const margin=x>edge-96?i.top+12:i.top
-    const still=this.lastHero.distanceToSquared(hero)<.0001
-    this.lastHero.copy(hero)
     const pos=this.pos
     const outside=off||x<i.left+38||x>edge-38
     pos.place(this.mp,this.elapsed,still,Math.max(i.left,Math.min(edge,x)),y,ceiling,margin,
       Math.min(off?y:top-14,ceiling+54,base-14),outside)
     this.elapsed=0
+    if(Math.hypot(pos.x-sx,pos.y-sy)<103){
+      pos.arrow=true
+      if(Math.hypot(pos.x-sx,pos.y-sy)<74)pos.y=sy-76
+    }
+    // 預留動作鈕的位置，靠近時才亮起也不會把靜止中的圖釘突然推開。
+    {
+      const bx=i.swap?i.left+52:edge-52,by=base-52
+      const d=Math.hypot(pos.x-bx,pos.y-by)
+      if(d<98)pos.arrow=true
+      if(d<68)pos.y=by-70
+    }
+    // 快速移動的目標偏離固定圖釘時，用箭頭指向即時投影。
+    const aim=off||Math.abs(pos.x-tx)>10||pos.y>ty-69
+    if(aim||!p.back&&Math.abs(pos.x-p.x)<80&&Math.abs(pos.y-p.y)<100)pos.arrow=true
     this.x=pos.x;this.y=pos.y
-    this.put(this.markEl,near?'.76':'1',pos.x,pos.y,off?Math.round(Math.atan2(dy,dx)*180/Math.PI):90)
+    this.put(this.markEl,near?'.76':'1',pos.x,pos.y,aim?Math.round(Math.atan2(off?dy:ty-pos.y,off?dx:tx-pos.x)*180/Math.PI):90)
     this.markEl.classList.toggle('arrow',pos.arrow)
     this.markEl.classList.toggle('near',near)
-    if(off!==this.off){this.off=off;this.markEl.classList.toggle('off',off)}
+    if(aim!==this.off){this.off=aim;this.markEl.classList.toggle('off',aim)}
     const n=Math.ceil(this.md)
     if(n!==this.meters){
       this.meters=n;this.b.distance.textContent=n+' mm'
     }
   }
 }
-export const stepIcons=(icons:string[],phase:number)=>icons.map((v,j)=>'<b class="'+(j===phase?'current':j<phase?'passed':'')+'">'+v+'</b>').join('')
+export const stepIcons=(icons:string[],phase:number)=>icons.map((v,j)=>'<b class="'+(j===phase?'current':j<phase?'passed':'')+'">'+v+(j<phase?'<i>✓</i>':'')+'</b>').join('')
 export { el }

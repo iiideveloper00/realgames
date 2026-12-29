@@ -21,8 +21,12 @@ export class Post {
   }
   private make() {
     // R11G11B10：每個像素 4 位元組，比半浮點省一半頻寬；晶片不支援才退回半浮點
-    const g = this.r.getContext() as WebGL2RenderingContext, small = !!g.getExtension('EXT_color_buffer_float'), o = { type: small ? THREE.UnsignedInt101111Type : THREE.HalfFloatType, format: small ? THREE.RGBFormat : THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const
-    this.rt = new THREE.WebGLRenderTarget(this.w, this.h, { ...o, samples: this.samples }); const m = (k: number) => new THREE.WebGLRenderTarget(Math.max(2, this.w >> k), Math.max(2, this.h >> k), { ...o, depthBuffer: false }); this.a = m(3); this.b = m(5); this.c = m(3)
+    const g = this.r.getContext() as WebGL2RenderingContext, small = !!g.getExtension('EXT_color_buffer_float'), o = { type: small ? THREE.UnsignedInt101111Type : g.getExtension('EXT_color_buffer_half_float') ? THREE.HalfFloatType : THREE.UnsignedByteType, format: small ? THREE.RGBFormat : THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const
+    // 支援浮點顏色附件，仍可能不支援該格式的多重採樣。
+    const format=small?g.R11F_G11F_B10F:o.type===THREE.HalfFloatType?g.RGBA16F:g.RGBA8
+    const counts: Int32Array|null=g.getInternalformatParameter(g.RENDERBUFFER,format,g.SAMPLES)
+    const samples=counts?.find(n=>n<=this.samples)??0
+    this.rt = new THREE.WebGLRenderTarget(this.w, this.h, { ...o, samples }); const m = (k: number) => new THREE.WebGLRenderTarget(Math.max(2, this.w >> k), Math.max(2, this.h >> k), { ...o, depthBuffer: false }); this.a = m(3); this.b = m(5); this.c = m(3)
   }
   size(w: number, h: number) { if (w === this.w && h === this.h) return; this.w = w; this.h = h; this.rt.setSize(w, h); for (const [t, k] of [[this.a, 3], [this.b, 5], [this.c, 3]] as const) t.setSize(Math.max(2, w >> k), Math.max(2, h >> k)) }
   /** 換反鋸齒檔（只有換畫質檔時才會用到） */

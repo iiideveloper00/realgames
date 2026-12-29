@@ -1,12 +1,13 @@
 import { Game, lap, type Quality } from './game/game'
-import { Missions, CP_NAMES, CP_SHORT, loadSave, putSave, save } from './game/missions'
-import { unsaved, sync, SAVE, restartStory, simulate, storageChanged, nextTrek, storyLimit } from './game/save'
+import { Missions, needs, CP_NAMES, CP_SHORT, loadSave, putSave, save } from './game/missions'
+import { unsaved, sameDaily, sync, SAVE, restartStory, simulate, storageChanged, nextTrek, storyLimit } from './game/save'
+import { openingModels } from './core/opening'
 import { beat } from './core/net'
 import { Den } from './ui/den'
 import type { Op } from './game/coach'
 import { GameMap } from './ui/map'
 import { ICON, prime } from './ui/hud'
-import { daily, today, free, AREAS, type Spec } from './game/hunt'
+import { daily, today, free, AREAS, huntModels, type Spec } from './game/hunt'
 import { App as CapApp } from '@capacitor/app'
 import { audio } from './core/audio'
 import { multiTap } from './ui/tap'
@@ -34,7 +35,7 @@ $('#again').innerHTML = ICON.again; menu.querySelectorAll<HTMLElement>('[data-i]
 function afterPaint(id: number, work: () => void) {
   const next = () => {
     if (!started || id !== trip) return
-    if (portalPaused || document.hidden || g.paused) { requestAnimationFrame(next); return }
+    if (portalPaused || document.hidden || lost || g.paused) { requestAnimationFrame(next); return }
     work()
   }
   requestAnimationFrame(next)
@@ -60,6 +61,7 @@ function begin(cp: number) {
       m.ranked = !cp || !save.done && cp === save.cp && save.el !== undefined
       m.elapsed = cp && m.ranked ? save.el! : 0
       void m.run(cp, opening)
+      if (!opening) afterPaint(id, () => void g.rest())
       times.push(performance.now() - t)
     })
   }))
@@ -70,22 +72,29 @@ function hunt(s: Spec | null, expected = save.h.cur?.runId) {
   if (!ready) return ask(() => hunt(s, expected))
   if (!s) { sync(); if (!expected || save.h.cur?.runId !== expected) return home() }
   started = true; g.coach.learn('start'); den.leave(true); audio.unlock(); title.classList.add('off'); g.input.reset()
-  void full(() => { cross(); if (s) void hunts.start(s, 0, undefined, expected ?? null); else if (!hunts.resume(expected)) home() })
+  void full(() => { cross(); if (s) void hunts.start(s, 0, undefined, expected ?? null); else if (!hunts.resume(expected)) home(); void g.rest() }, huntModels(s ?? save.h.cur!.s))
 }
 /** 還有恐龍沒下載完就先亮腳印等一下；中途回巢就作罷 */
-async function full(f: () => void) {
-  const w = g.arrive(), id = trip
+async function full(f: () => void, models?: readonly string[]) {
+  const w = g.arrive(models), id = trip
   if (!w) return f()
   menu.classList.add('soon')
   let failed = false
   try { await w } catch (e) { console.error(e); failed = true }
   afterPaint(id, () => { menu.classList.remove('soon'); if (failed) fail(); else f() })
 }
-const fail = m.onFail = () => { home(); oops('載入失敗') }
+const fail = m.onFail = () => { home(); oops('↻ 再試一次', true) }
 hunts.onDone = reason => { home(); if (reason) oops(reason) }
-m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = hunt; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, Math.max(storyLimit(), save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = (CP_SHORT[i] ?? n) + (i >= 16 ? '★'.repeat(save.tut?.[(i === 20 ? 'march:' : i >= 18 ? 'bay:' : 'crown:') + i] ?? 0) : ''); const here = i === (nextTrek() ?? save.cp); if (here) { b.setAttribute('aria-current', 'step'); b.textContent = '▶ ' + b.textContent } b.setAttribute('aria-label', here ? n + '，目前位置' : n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
-function pause(on: boolean) { if (!started || g.paused === on || portalPaused && !on) return; unhold(); g.paused = on; menu.classList.toggle('on', on); g.coach.flash(null); audio.setPaused(on); g.input.reset(); if (on) { (document.querySelector('#vm') as HTMLInputElement).value = String(audio.vol.music); (document.querySelector('#vs') as HTMLInputElement).value = String(audio.vol.sfx); (document.querySelector('#vv') as HTMLInputElement).value = String(audio.vol.voice) } else { last = performance.now(); g.hud.peek() } }
-function openMap(on: boolean) { if (on) { if (!started || g.paused || !g.playing) return; g.paused = true; g.coach.learn('map'); g.coach.hand.hide(); audio.setPaused(true); g.input.reset(); audio.play('tap', { vol: 0.5 }); map.show() } else if (map.open) { map.hide(); g.paused = false; audio.setPaused(false); g.input.reset(); last = performance.now(); g.hud.peek() } }
+m.onEnd = () => home(); den.wait = (f) => { if (ready) return false; ask(f); return true }; den.onHunt = s => {
+  const cur = save.h.cur
+  if (!s || !cur) return hunt(s)
+  if (sameDaily(s,cur.s)) return hunt(null)
+  // 用原有的確認鈕，讓玩家能取消替換未完成的旅程。
+  confirmAction(ICON.again + ICON.claw, () => hunt(s,cur.runId))
+}; den.onStory = (cp) => { if (cp >= 0) begin(cp); else { const c = $('#story'); c.innerHTML = ''; CP_NAMES.slice(0, (save.done ? Math.max(storyLimit(), save.cp) : save.cp) + 1).forEach((n, i) => { const b = document.createElement('button'); b.textContent = (CP_SHORT[i] ?? n) + (i >= 16 ? '★'.repeat(save.tut?.[(i >= 21 ? 'watch:' : i === 20 ? 'march:' : i >= 18 ? 'bay:' : 'crown:') + i] ?? 0) : ''); const here = i === (nextTrek() ?? save.cp); if (here) { b.setAttribute('aria-current', 'step'); b.textContent = '▶ ' + b.textContent } b.setAttribute('aria-label', here ? n + '，目前位置' : n); b.onclick = () => { c.classList.remove('on'); begin(i) }; c.append(b) }); const x = document.createElement('button'); x.innerHTML = ICON.close; x.setAttribute('aria-label', '關閉'); x.className = 'x'; x.onclick = () => c.classList.remove('on'); c.append(x); c.classList.add('on') } }
+function pause(on: boolean) { if (!started || lost && !on || g.paused === on || portalPaused && !on) return; unhold(); g.paused = on; menu.classList.toggle('on', on); g.coach.flash(null); audio.setPaused(on); g.input.reset(); if (on) { (document.querySelector('#vm') as HTMLInputElement).value = String(audio.vol.music); (document.querySelector('#vs') as HTMLInputElement).value = String(audio.vol.sfx); (document.querySelector('#vv') as HTMLInputElement).value = String(audio.vol.voice) } else { last = performance.now(); g.hud.peek() } }
+let mapReady = false
+function openMap(on: boolean) { if (on) { if (!started || g.paused || !g.playing) return; g.paused = true; if (!mapReady) { map.bake(); mapReady = true } g.coach.learn('map'); g.coach.hand.hide(); audio.setPaused(true); g.input.reset(); audio.play('tap', { vol: 0.5 }); map.show() } else if (map.open) { map.hide(); g.paused = false; audio.setPaused(false); g.input.reset(); last = performance.now(); g.hud.peek() } }
 /** 首頁最該按的那一顆：第一次玩會有手指點著它 */
 g.coach.home = () => !$('#confirm').hidden || started || g.paused || story.classList.contains('on') || document.body.classList.contains('busy') ? null : den.open ? (den.view === 'home' && den.first && document.querySelector<HTMLElement>(`#den [data-d="${den.first}"]`)) || document.querySelector<HTMLElement>('#den .big') : startButton
 /** 暫停頁的「？」：停在原地，把這個年紀會用的操作一個一個在真正的位置上示範；點一下換下一個、叉叉或返回鍵收掉，放完回到暫停頁。學過的紀錄留著，回去玩時把現在該做的那一招再示範一次 */
@@ -172,6 +181,7 @@ let held = false, portalPaused = false; const faked = () => FRAME && Object.prot
 const portal = (on: boolean) => { portalPaused = on; unhold(); doze(on); if (on) { if (map.open) { map.hide(); g.paused = false } if (g.paused) return; held = g.paused = true; g.coach.flash(null); audio.setPaused(true); g.input.reset() } else if (held && !turned && !document.hidden) { held = g.paused = false; if (!lost) audio.setPaused(false); g.input.reset(); last = performance.now() } }
 /* 另一個分頁也開著這一款：停在首頁的這一頁跟上那邊的進度 */ addEventListener('storage', (e) => { storageChanged(e); if ((e.key === SAVE || e.key === null || e.key === SAVE + '-b' || e.key === SAVE + '-daily') && ready && !started) { unhold(); if (sync()) { den.home(); label() } } })
 addEventListener('message', (e) => { if (FRAME && e.origin === location.origin && e.source === parent && e.data?.type === 'portal-pause') portal(!!e.data.paused) })
+if (!FRAME) { addEventListener('blur', away); addEventListener('focus', back) }
 document.addEventListener('visibilitychange', () => document.hidden ? faked() ? portal(true) : away() : back()); CapApp.addListener('pause', away).catch(() => {}); CapApp.addListener('resume', back).catch(() => {})
 /** Android 返回鍵 */ const onBack = () => { if (portalPaused) return; if (pending) unhold(); else if (di >= 0) undemo(); else if (map.open) openMap(false); else if (started) pause(!menu.classList.contains('on')); /* 暫停時再按就回遊戲：要離開得確認回巢 */ else if (document.querySelector('#story.on')) document.querySelector('#story')!.classList.remove('on'); else if (den.view !== 'home') den.home(); else void CapApp.exitApp() }; CapApp.addListener('backButton', onBack).catch(() => {})
 /* 在入口網站的框裡不自己鎖方向、不自己進全螢幕，由外層處理 */ if (!FRAME && 'orientation' in screen) (screen.orientation as any).lock?.('landscape')?.catch?.(() => {})
@@ -180,8 +190,11 @@ let fps = 60
 const pace = new Pace(); pace.off = U.has('uncap'); pace.onRes = (k) => g.setRes(k); pace.onLow = () => { const n = g.quality === 'high' ? 'mid' : g.quality === 'mid' ? 'low' : null; if (n) { g.setQuality(n); save.q = n; putSave(); mark() } return !!n }
 /** 省電：30 格、解析度低一點，手機不燙 */
 const eco = $('#eco'), ecoOn = (on: boolean) => { pace.setEco(on); eco.classList.toggle('on', on); eco.setAttribute('aria-pressed', String(on)) }; eco.innerHTML = ICON.eco; eco.onclick = () => { save.eco = !save.eco; putSave(); audio.play('tap', { vol: 0.5 }); ecoOn(!!save.eco) }; if (save.eco) ecoOn(true)
-function frame(t: number) { requestAnimationFrame(frame); if (!ready || manual || document.hidden || lost || portalPaused) return; if (g.paused) { last = t; pace.reset(); return } if (!pace.go(t)) return; const dt = (t - last) / 1000, w0 = performance.now(); last = t; if (dt <= 0) return
+let entered = false
+function frame(t: number) { requestAnimationFrame(frame); if (!ready || manual || document.hidden || lost || portalPaused) return; if (g.paused) { last = t; pace.reset(); return } if (!started && !pace.off && t-last < 1000/30-.5) return
+  if (started && !pace.go(t)) return; const dt = (t - last) / 1000, w0 = performance.now(); last = t; if (dt <= 0) return
   const storyTime = started && g.playing && !hunts.on && !g.cine
+  if (!entered && storyTime && !g.lock) { entered = true; void g.rest() }
   let advanced: boolean
   if (g.ff) {
     const s = Math.min(dt * 2, 0.045)
@@ -189,15 +202,18 @@ function frame(t: number) { requestAnimationFrame(frame); if (!ready || manual |
     if (advanced && g.ff) g.update(s)
   } else advanced = g.update(dt)
   if (!advanced) { if (g.redraw) g.render(); return }
-  if (storyTime) m.elapsed += Math.min(dt, 0.1)
-  g.render(); fps += (1 / Math.max(dt, 0.001) - fps) * 0.05; if (g.calm > 1) pace.fed(dt * 1000, performance.now() - w0); else pace.reset() }
+  if (storyTime) m.elapsed += Math.min(dt, 0.05)
+  g.render(); fps += (1 / Math.max(dt, 0.001) - fps) * 0.05; if (started && g.calm > 1) pace.fed(dt * 1000, performance.now() - w0); else pace.reset() }
 /** 首頁載完的第一格先拍下來，下次載入就鋪這張：姿勢和真畫面的第一格一樣，淡接時不會疊影 */
 let first: HTMLCanvasElement | null = null
 function snap() { const w = 128, h = Math.round(w * innerHeight / innerWidth); first = document.createElement('canvas'); first.width = w; first.height = h; first.getContext('2d')!.drawImage($('#c') as HTMLCanvasElement, 0, 0, w, h) }
 function keep() { try { if (first && !manual) localStorage.setItem('rex-rising-bg', first.toDataURL('image/webp', 0.5)) } catch { /* 存不下就用內建那張 */ } first = null }
-label(); den.draw(); const T0 = performance.now(); g.load((f) => { beat(); [...bar.children].forEach((e, i) => e.classList.toggle('on', f >= (i + 0.5) / 9)) }, manual ? undefined : den.open ? ['rex_adult', 'rex_baby', 'rex_juv'] : save.cp > 2 ? ['rex_adult', 'rex_juv', 'rex_baby'] : ['rex_adult', 'rex_baby']).then(() => { const t = performance.now(); map.bake(); lap('地圖'); (window as any).__mapMs = Math.round(performance.now() - t); ready = true; den.home(); lap('首頁'); g.update(1 / 60); g.render(); if (den.open || save.hatched) snap(); lap('第一格'); label(); document.body.classList.add('ready'); $('#oops').hidden = true; primed(); last = performance.now(); (window as any).__loadMs = Math.round(last - T0); document.body.classList.remove('want'); if (want) { const f = want; want = null; f() } void g.rest(); setTimeout(keep, 2500) }).catch((e) => { console.error(e); document.body.classList.remove('want'); oops('點此重試', true) })
+label(); den.draw(); const T0 = performance.now(); g.load((f) => { beat(); [...bar.children].forEach((e, i) => e.classList.toggle('on', f >= (i + 0.5) / 9)) }, manual ? undefined : den.open ? ['rex_adult', 'rex_baby', 'rex_juv'] : save.cp > 2 ? ['rex_adult', 'rex_juv', 'rex_baby'] : openingModels).then(() => { if (lost) return; ready = true; den.home(); lap('首頁'); g.update(1 / 60); g.render(); if (den.open || save.hatched) snap(); lap('第一格'); label(); document.body.classList.add('ready'); $('#oops').hidden = true; primed(); last = performance.now(); (window as any).__loadMs = Math.round(last - T0); document.body.classList.remove('want'); if (want) { const f = want; want = null; f() } if (manual || den.open || save.hatched) void g.rest(); setTimeout(keep, 2500) }).catch((e) => { console.error(e); document.body.classList.remove('want'); oops('↻ 再試一次', true) })
 // 系統回收顯示資源時，天空與遠樹的烘焙圖會不見：先停下來（看不到畫面不能繼續挨打），拿回來就重新載入，進度已存檔
-$('#c').addEventListener('webglcontextlost', () => { lost = true; g.input.reset(); audio.setPaused(true) })
+$('#c').addEventListener('webglcontextlost', e => {
+  e.preventDefault(); lost = true; away()
+  oops('↻ 再試一次', true)
+})
 $('#c').addEventListener('webglcontextrestored', () => location.reload())
 requestAnimationFrame(frame)
 /** 除錯入口：__game.jump(6) 跳關、__game.stats() 讀統計、__game.step(秒) 手動推進 */
@@ -205,6 +221,12 @@ requestAnimationFrame(frame)
 ;(window as any).__game = { cps: CP_NAMES.length, get g() { simulate(); return g }, get m() { simulate(); return m }, get audio() { simulate(); return audio }, get save() { simulate(); return save }, get den() { simulate(); return den }, get hunts() { simulate(); return hunts }, get map() { simulate(); return map },
   get pace() { const { lv, half, eco, off, target, res } = pace; return Object.freeze({ lv, half, eco, off, target, res }) },
   openMap(on: boolean) { simulate(); openMap(on) }, daily, today() { simulate(); return today() }, free, get AREAS() { simulate(); return AREAS },
+  watch(cp: 21 | 22 = 21, scene: 'start' | 'pack' | 'tree' | 'final' | 'vista' = 'start') {
+    simulate()
+    const step = scene === 'start' ? 0 : scene === 'pack' ? 4 : scene === 'tree' ? 2 : cp === 21 ? 8 : 11
+    save.watch = { [cp]: { step, clean: step, skips: 0 } }
+    this.jump(cp, scene === 'vista')
+  },
   march(scene: 'start' | 'log' | 'rock' | 'bridge' | 'vista' = 'start') {
     simulate()
     const step = { start: 0, log: 2, rock: 4, bridge: 6, vista: 6 }[scene]
@@ -223,7 +245,7 @@ requestAnimationFrame(frame)
     ;(save.crown ??= {})[cp] = { step: scene === 'ridge' ? 13 : scene === 'leader' ? 5 : 0, clean: 0, skips: 0 }
     this.jump(cp)
   },
-  hunt(s: Spec, seg = 0) { simulate(); trip++; document.body.classList.remove('want'); started = true; den.leave(true); title.classList.add('off'); g.input.reset(); void full(() => void hunts.start(s, seg)) }, get ready() { return ready }, jump(cp: number, vista = false) { simulate(); trip++; document.body.classList.remove('want'); started = true; hunts.stop(); den.leave(); title.classList.add('off'); g.input.reset(); void full(() => { void m.run(cp); if (vista) g.march?.showVista() }) }, step(s: number, dt = 1 / 30) { simulate(); for (let t = 0; t < s; t += dt) g.update(dt); g.render() }, async run(s: number, dt = 1 / 30, f?: () => void) { simulate(); for (let t = 0; t < s; t += dt) { f?.(); g.update(dt); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() } g.render() }, set(k: Record<string, any>) { simulate(); Object.assign(g, k) }, pause(on: boolean) { simulate(); pause(on) }, home() { simulate(); home() }, begin(cp: number) { simulate(); begin(cp) }, onBack() { simulate(); onBack() },
+  hunt(s: Spec, seg = 0) { simulate(); trip++; document.body.classList.remove('want'); started = true; den.leave(true); title.classList.add('off'); g.input.reset(); void full(() => void hunts.start(s, seg), huntModels(s)) }, get ready() { return ready }, jump(cp: number, vista = false) { simulate(); trip++; document.body.classList.remove('want'); started = true; hunts.stop(); den.leave(); title.classList.add('off'); g.input.reset(); void full(() => { void m.run(cp); if (vista) { g.march?.showVista(); g.watch?.showVista() } }, cp === 21 || cp === 22 ? needs(cp) : undefined) }, step(s: number, dt = 1 / 30) { simulate(); for (let t = 0; t < s; t += dt) g.update(dt); g.render() }, async run(s: number, dt = 1 / 30, f?: () => void) { simulate(); for (let t = 0; t < s; t += dt) { f?.(); g.update(dt); await Promise.resolve(); await Promise.resolve(); await Promise.resolve() } g.render() }, set(k: Record<string, any>) { simulate(); Object.assign(g, k) }, pause(on: boolean) { simulate(); pause(on) }, home() { simulate(); home() }, begin(cp: number) { simulate(); begin(cp) }, onBack() { simulate(); onBack() },
   /** 三角形明細（除錯） */
   tris() { const o: [string, number][] = []; g.scene.traverseVisible((x: any) => { if (!x.isMesh) return; const t = (x.geometry.index ? x.geometry.index.count : x.geometry.attributes.position.count) / 3 * (x.isInstancedMesh ? x.count : x.geometry.instanceCount ?? 1); if (t > 1500) o.push([`${x.name || x.parent?.name || x.type}${x.castShadow ? '*' : ''} n${x.isInstancedMesh ? x.count : x.geometry.instanceCount ?? 1}`, Math.round(t)]) }); return o.sort((a, b) => b[1] - a[1]).slice(0, 22).map((v) => v.join(':')).join(' | ') },
   stats() { let tex = 0; const seen = new Set<any>(); g.scene.traverse((o: any) => { for (const mt of [o.material].flat().filter(Boolean)) for (const v of [...Object.values(mt), ...Object.values(mt.uniforms ?? {}).map((u: any) => u?.value)] as any[]) if (v?.isTexture && !seen.has(v)) { seen.add(v); const i = v.image; if (v.isCompressedTexture) { tex += v.userData.bytes ?? 0; continue } if (i) tex += (i.width ?? 0) * (i.height ?? 0) * (i.depth ?? 1) * 4 * (v.generateMipmaps ? 1.33 : 1) } }); return { ...g.frame, fps: Math.round(fps), quality: g.quality, res: pace.res, half: pace.half, texMB: +(tex / 1048576).toFixed(1), geos: g.r.info.memory.geometries, texs: g.r.info.memory.textures, actors: g.actors.length, cp: m.cp, stage: g.stage, hp: g.hp } } }

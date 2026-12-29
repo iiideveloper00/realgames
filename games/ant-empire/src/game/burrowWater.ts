@@ -29,6 +29,8 @@ const surface=SKY_GLSL+waves+`
       if(d<=0.) discard;
       float rim=1.-smoothstep(.0,.48,d);
       float flow=w.g*255.*.96-clock*10.;
+      float fall=sin(q.y*4.8-clock*9.+1.7*sin(q.x*4.));
+      flow+=fall*.58;
       float alpha=smoothstep(0.,.18,d)*.91;
       vec2 p=q*vec2(1.4,3.);
     #endif
@@ -40,6 +42,9 @@ const surface=SKY_GLSL+waves+`
     vec3 ink=mix(vec3(.014,.105,.16),vec3(.055,.34,.44),h*.58+glint*.28);
     vec3 light=c*(F*.7+.13+.17*rim)+uGlow*min(s,2.);
     float froth=pow(glint,4.)*(.18+rim*.8)+pow(h,8.)*.28+rim*.32;
+    #ifndef FLOOD
+      light+=vec3(.25,.49,.63)*pow(max(0.,glint*fall),5.)+.17*rim*vec3(.3,.65,.74);
+    #endif
     #ifdef FLOOD
       float mud=smoothstep(0.,5.,d);
       ink=mix(ink,vec3(.047,.083,.077)+.022*h,.48+.44*mud);

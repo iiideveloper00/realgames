@@ -48,12 +48,23 @@ ${ATMOS_PARS}
 float th(ivec2 i){ i = clamp(i, ivec2(0), ivec2(2047)); return float(texelFetch(tH, i, 0).r) * .1 - 60.0; }
 float hs(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
-  int n = int(uC.w); vec2 cell = floor(uC.xy / uC.z) + uP.xy + vec2(float(gl_InstanceID % int(uP.z)), float(gl_InstanceID / int(uP.z))) - float(n / 2); float a = hs(cell), b = hs(cell + 71.3), c = hs(cell + 19.7);
-  vec2 xz = (cell + vec2(a, b)) * uC.z, u = xz / 4.0 + 1023.5; ivec2 i = ivec2(floor(u)); vec2 f = u - floor(u); float h = mix(mix(th(i), th(i + ivec2(1, 0)), f.x), mix(th(i + ivec2(0, 1)), th(i + ivec2(1, 1)), f.x), f.y);
+  int n=int(uC.w), id=gl_InstanceID-(n==36 ? 400 : 0);
+  bool bank=id<0;
+  vec2 cell=bank ? vec2((id+400)%20,(id+400)/20)-10. :
+    floor(uC.xy/uC.z)+uP.xy+vec2(id%int(uP.z),id/int(uP.z))-float(n/2);
+  float a=hs(cell), b=hs(cell+71.3), c=hs(cell+19.7);
+  vec2 xz=(cell+vec2(a,b))*(bank ? 1.4 : uC.z);
+  if(bank) xz+=uAvoid.xy;
+  vec2 u = xz / 4.0 + 1023.5; ivec2 i = ivec2(floor(u)); vec2 f = u - floor(u); float h = mix(mix(th(i), th(i + ivec2(1, 0)), f.x), mix(th(i + ivec2(0, 1)), th(i + ivec2(1, 1)), f.x), f.y);
   float R = uC.z * uC.w * .5, d = distance(xz, uC.xy), tall = reedAt(xz, h) * smoothstep(R, R * .72, d) * smoothstep(uAvoid.z, uAvoid.z + 3.0, distance(xz, uAvoid.xy)) * step(c, .9);
+  if(bank){
+    float clump=textureLod(tNoise,xz*.024,0.).g;
+    tall=smoothstep(-.42,.04,h)*smoothstep(.30,.58,clump)*smoothstep(3.,5.,distance(xz,uAvoid.xy))*(1.-smoothstep(70.,100.,d));
+  }
   if (tall < .12) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float k = position.z, r1 = hs(cell + k * 3.7 + 5.0), r2 = hs(cell + k * 9.1 + 2.0), ang = r1 * 6.283 + k * 2.4, t = position.y, H = (1.5 + 1.3 * r2) * mix(.55, 1.0, tall); vec2 D = vec2(cos(ang), sin(ang));
   float gust = textureLod(tNoise, xz * .006 - uTime * uWind * .05, 0.0).r, w = (.016 + d * .0011) * (t > .7 ? 1.7 : t > .5 ? 1.0 : .8) * (t > .99 ? .25 : 1.0);
+  if(bank) w*=1.65;
   vec3 p = vec3(xz.x, max(h, 0.0) - .05, xz.y) + vec3(D.x, 0.0, D.y) * (.25 + 1.15 * r2 + .30 * t * t) + vec3(0.0, H * t, 0.0); p.xz += uWind * (.13 + .82 * gust + .09 * sin(uTime * 2.4 + xz.x + k)) * t * t;
   vec3 to = normalize(cameraPosition - p); p += normalize(cross(vec3(0.0, 1.0, 0.0), to)) * position.x * w;
   float back = pow(max(dot(-to, uSunDir), 0.0), 4.0); vec3 g = mix(vec3(.028,.022,.006), mix(vec3(.117,.132,.032),vec3(.33,.205,.06),c), t); if (t > .7) g = mix(g, vec3(.48,.33,.17),.42+.38*r1);
@@ -65,5 +76,15 @@ export class Reeds {
     const P: number[] = [], I: number[] = [], g = new THREE.InstancedBufferGeometry(); for (let k = 0; k < 6; k++) { const o = k * 6; for (const t of [0, .74, 1]) P.push(-1, t, k, 1, t, k); for (let r = 0; r < 2; r++) { const q = o + r * 2; I.push(q, q + 1, q + 2, q + 1, q + 3, q + 2) } }
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.instanceCount = 44 * 44; const m = reedMat(); this.u = m.uniforms; this.u.tH.value = tH; this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false
   }
-  update(eye: THREE.PerspectiveCamera, on: boolean) { const cam = eye.position; this.mesh.visible = on && cam.y < 130 && cam.z > -700 && cam.z < 1300 && cam.x > -1400 && cam.x < 860; if (this.mesh.visible) (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = ahead(eye, (this.u.uC.value as THREE.Vector4).set(cam.x, cam.z, 5.8, 44), this.u.uP.value as THREE.Vector4, 206) }
+  update(eye: THREE.PerspectiveCamera, on: boolean, marsh: boolean) {
+    const cam = eye.position
+    this.mesh.visible = on && cam.y < 130 && cam.z > -700 && cam.z < 1300 && cam.x > -1400 && cam.x < 860
+    if (!this.mesh.visible) return
+    // 靠近木樁時把遠處的配額分給腳下的蘆葦，仍然只畫一批。
+    const bank = marsh && (cam.x+420)**2 + (cam.z-420)**2 < 125**2
+    const grid = (this.u.uC.value as THREE.Vector4).set(cam.x, cam.z, 5.8, bank ? 36 : 44)
+    const count = ahead(eye, grid, this.u.uP.value as THREE.Vector4, 206)
+    const geometry = this.mesh.geometry as THREE.InstancedBufferGeometry
+    geometry.instanceCount = count + (bank ? 400 : 0)
+  }
 }

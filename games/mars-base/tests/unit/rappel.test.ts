@@ -17,7 +17,7 @@ vi.mock('../../src/game/cliff',async original=>({...await original<typeof import
 const nop=()=>{}
 const idle={feed:false,reel:false,steer:0,work:false,release:false}
 const old=()=>migrate({...extra(),v:2,step:STEPS.length-1,flags:{surveyDone:1,signalDone:1},
-  flight:{pad:2,lake:3},sim:newSim(),hour:16,sp:7,rover:{p:[0,0,0]},seen:0})!
+  flight:{pad:2,lake:3},sim:newSim(),hour:16,sol:1,time:0,hero:[0,0,0],cables:[],sci:[],sp:7,rover:{p:[0,0,0],bat:3,ice:0},storm:0,score:{min:99,off:[]},seen:0})!
 
 it('沒有操作、放到繩尾、未正常放開、沒有蹬牆、安裝提前鬆手都不進站',()=>{
   const f=rig(1),path=pitches(f)
@@ -124,7 +124,7 @@ it.each([[640,300],[915,412],[1200,540]])('%i×%i 冰湖舊檔點首頁 → 正�
   const g:any=Object.assign(Object.create(Game.prototype),{
     helpOn:true,leftHand:false,S,titleSave:S,mode:'title',shown:true,due:[],gov:{rest:nop},saveT:0,
     snd:new Proxy({},{get:()=>nop}),hud:{closeSheet:nop,objective:nop,show:nop,clearSay:nop,gesture:nop,freezeFeedback:nop,input:{drop:nop}},
-    w:{terrain:{height:()=>0},atmo:{hour:16,update:nop,flushEnv:nop}},trip:{save:nop},hero:{teleport:nop,pos:Vector3.Zero()},rover:{root:{absolutePosition:Vector3.Zero()},fwd:Vector3.Forward()},
+    w:{terrain:{height:()=>0},atmo:{hour:16,update:nop,flushEnv:nop}},trip:{save:nop},hero:{teleport:nop,pos:Vector3.Zero()},rover:{root:{absolutePosition:Vector3.Zero()},fwd:Vector3.Forward(),battery:3,cargoIce:0},
     begin:nop,settle(){g.mode='walk'},screen:()=>({x:200,y:145}),later:[],cave:{on:false},can:()=>true,onTitle:nop,
     restore(s:any){g.rappel?.dispose();g.rappel=undefined;g.S=s;g.paused=false;g.settle()}
   })
@@ -140,7 +140,10 @@ it.each([[640,300],[915,412],[1200,540]])('%i×%i 冰湖舊檔點首頁 → 正�
   g.rappel.ui.onpointermove({...point,clientY:225})
 
   for(let i=0;i<60;i++)frame()
+  g.rappel.controls.working=g.rappel.controls.nav.walking=true
   g.portal(true)
+  expect(g.rappel.controls.working).toBe(false)
+  expect(g.rappel.controls.nav.walking).toBe(false)
   const paused=structuredClone(g.rappel.f)
   for(let i=0;i<130;i++)frame()
   expect(g.rappel.f).toEqual(paused)

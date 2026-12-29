@@ -93,6 +93,13 @@ export function clashTest(g,K,Fx,ground){
         assert.ok(d<640);rays++
       }
     }
+    if(c.charge && c.phase==='dodge' && c.age>.3){
+      const a=g.player, head=a.d.bones.head.getWorldPosition(tmp).project(g.cam).y
+      assert.ok(head-tmp.set(a.x,a.rig.y,a.z).project(g.cam).y>=.4,'herd hero height')
+      c.rival.d.bones.head.getWorldPosition(tmp).project(g.cam)
+      assert.ok(Math.abs(tmp.x)<.78 && Math.abs(tmp.y)<.65 && tmp.z<1,'charging horns in view')
+      assert.ok(g.cam.position.y-ground(a.x,a.z)<6,'shoulder camera')
+    }
     if(c.scene==='leader'&&frame%60===0){
       const {x,z}=g.player
       g.plants.near(x+6,z-5,20,t=>{

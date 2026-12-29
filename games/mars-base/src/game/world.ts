@@ -25,6 +25,7 @@ import '@babylonjs/core/Physics/joinedPhysicsEngineComponent'
 import '@babylonjs/core/Physics/v2/physicsEngineComponent'
 import '@babylonjs/core/Engines/Extensions/engine.dynamicBuffer'
 import '@babylonjs/core/Rendering/depthRendererSceneComponent'
+import { bin } from '../pre'
 import HavokPhysics from '@babylonjs/havok'
 import wasmUrl from '@babylonjs/havok/lib/esm/HavokPhysics.wasm?url'
 import { makeMats } from '../mats'
@@ -85,14 +86,21 @@ export class World {
     Scene.MaxDeltaTime = 50   // 跟遊戲自己的上限一致：卡一大格之後不要連補好幾步物理
     const s = this.scene = new Scene(this.engine, { useGeometryUniqueIdsMap: true, useMaterialMeshMap: true, useClonedMeshMap: true }); s.clearColor = new Color4(.3, .18, .1, 1); s.skipPointerMovePicking = s.skipPointerDownPicking = s.skipPointerUpPicking = true; s.autoClear = true; s.dispatchAllSubMeshesOfActiveMeshes = true; s.animationsEnabled = false; s.particlesEnabled = false; s.detachControl(); s.getActiveMeshCandidates = () => this.pick() as any; s.setRenderingOrder(0, byOrd)
     this.enabled=new EnabledMeshes(s)
+    s.onMeshRemovedObservable.add(m => this.casters.delete(m))
     this.cam = new FreeCamera('cam', new Vector3(0, 6, -20), s); this.cam.minZ = .12; this.cam.maxZ = 9000; this.cam.fov = .82; this.cam.inputs.clear(); this.cam.rotationQuaternion = null as any
     this.inst = new SceneInstrumentation(s); addEventListener('resize', () => this.engine.resize())
   }
   async load(prog: (k: number, t?: string) => Promise<void>) {
     const s = this.scene, sh = Promise.all([import('@babylonjs/core/Shaders/pbr.fragment'), import('@babylonjs/core/Shaders/pbr.vertex')]); await prog(.05, '啟動物理引擎')
-    const hk = await HavokPhysics({ locateFile: () => wasmUrl } as any); s.enablePhysics(new Vector3(0, -3.71, 0), new HavokPlugin(true, hk)); this.pe = s.getPhysicsEngine() as unknown as PhysicsEngine; this.pe.setSubTimeStep(1000 / 60)
+    const physics=bin(wasmUrl).then(wasmBinary=>HavokPhysics({wasmBinary,locateFile:()=>wasmUrl} as any))
+    physics.catch(()=>{})
+    this.terrain=new Terrain(s)
+    const land=this.terrain.load()
+    land.catch(()=>{})
+    await prog(.12)
+    const hk = await physics; s.enablePhysics(new Vector3(0, -3.71, 0), new HavokPlugin(true, hk)); this.pe = s.getPhysicsEngine() as unknown as PhysicsEngine; this.pe.setSubTimeStep(1000 / 60)
     await prog(.2, '點亮火星的天空'); this.atmo = new Atmosphere(s); G.atmo = this.atmo; this.stars = new StarSky(s); this.atmo.mat.setMatrix('uStar', this.stars.inv); this.atmo.mat.setVector3('uBand', StarSky.band); await prog(.24); await sh; slim('pbrPixelShader'); slim('pbrVertexShader'); makeMats(s)
-    await prog(.3, '鋪開岩原與隕石坑'); this.terrain = new Terrain(s); await this.terrain.load()
+    await prog(.3, '鋪開岩原與隕石坑'); await land
     await prog(.5, '散落幾千顆岩石'); this.rocks = new Rocks(s, this.terrain); await this.rocks.load(this.terrain.meta.rocks, () => prog(.55))
     this.rocks.clearForever(PIT[0], PIT[1], 14.5); this.rocks.clearForever(PAD[0], PAD[1], 10.5); for (const [x, z] of [[-16.5, -7], [-15, -12], [-13.5, -17]]) this.rocks.clearForever(x, z, 4.2); for (const d of SITES) this.rocks.clearForever(d.x, d.z, 3.4); G.pitY = this.terrain.pitY
     this.dust = new Dust(s, this.terrain); this.tracks = new Tracks(s, this.terrain); this.front = new DustFront(s)
@@ -128,11 +136,11 @@ export class World {
   rockBody() {
     if (this.land) return; const n = this.rocks.goneKey(); if (n === this.rn) return; this.rn = n; if (this.rb) { this.rb.shape?.dispose(); this.rb.transformNode.dispose(); this.rb.dispose() } this.rb = this.solidRocks(0)
   }
-  /** 套用畫質（解析度、陰影、後製）。auto＝玩到一半自動換檔：陰影圖留著原來的大小，重開一張會在玩的時候多送兩張貼圖、頓一下 */
+  /** 套用畫質（解析度、陰影、後製）。自動換檔沿用陰影過濾方式，調整貼圖大小 */
   apply(auto = false) {
     const q = this.q = QS[this.qi]; thaw(this.sg && (auto || !q.post === !this.sgPost) ? 3 : 40)   // 標準與省電之間只換陰影圖的大小，材質不必整批重查（重查會在玩的時候頓一下）
     this.engine.setHardwareScalingLevel(1 / (Math.min(devicePixelRatio || 1, q.dpr) * this.scale)); G.detail = q.detail; this.engine.resize()
-    if (this.sg && auto) this.sn = 0; else if (this.sg && this.shadowTex !== q.shadow && !q.post === !this.sgPost) { this.sg.mapSize = this.shadowTex = q.shadow; this.sg.getShadowMap()!.refreshRate = 0; this.sn = 0 } else if (!this.sg || this.shadowTex !== q.shadow) { const old = this.sg?.getShadowMap()?.renderList ?? []; this.sg?.dispose(); this.sgPost = q.post; const L = this.atmo.light; L.autoUpdateExtends = false; L.autoCalcShadowZBounds = false; const g = this.sg = new ShadowGenerator(q.shadow, L); g.usePercentageCloserFiltering = true; g.filteringQuality = q.post ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_LOW; g.bias = .0022; g.normalBias = .02; g.darkness = 0; this.shadowTex = q.shadow; g.getShadowMap()!.renderList = old; g.getShadowMap()!.refreshRate = 0; this.sn = 0 }
+    if (this.sg && auto && this.shadowTex === q.shadow) this.sn = 0; else if (this.sg && this.shadowTex !== q.shadow && (auto || !q.post === !this.sgPost)) { this.sg.mapSize = this.shadowTex = q.shadow; this.sg.getShadowMap()!.refreshRate = 0; this.sn = 0 } else if (!this.sg || this.shadowTex !== q.shadow) { const old = this.sg?.getShadowMap()?.renderList ?? []; this.sg?.dispose(); this.sgPost = q.post; const L = this.atmo.light; L.autoUpdateExtends = false; L.autoCalcShadowZBounds = false; const g = this.sg = new ShadowGenerator(q.shadow, L); g.usePercentageCloserFiltering = true; g.filteringQuality = q.post ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_LOW; g.bias = .0022; g.normalBias = .02; g.darkness = 0; this.shadowTex = q.shadow; g.getShadowMap()!.renderList = old; g.getShadowMap()!.refreshRate = 0; this.sn = 0 }
     // 標準、省電：材質直接輸出到螢幕（畫布自己有多重取樣），沒有任何整張畫面的搬動；精緻才開泛光
     if (q.post && !this.pipe) { const p = this.pipe = new DefaultRenderingPipeline('pipe', true, this.scene, [this.cam]); p.samples = 4; p.fxaaEnabled = true; p.bloomEnabled = true; p.bloomThreshold = 2.6; p.bloomWeight = .32; p.bloomKernel = 48; p.bloomScale = .4; p.imageProcessingEnabled = true } else if (!q.post && this.pipe) { this.pipe.dispose(); this.pipe = null; this.scene.imageProcessingConfiguration.applyByPostProcess = false }
   }
@@ -206,6 +214,7 @@ export class World {
       m.marsOrder = ord(m) * 4294967296 + (m.material?.uniqueId ?? 0)
       o.data[n++] = m
     }
+    if(o.data.length>n)o.data.length=n
     o.length = n; return o
   }
   /** 分開讀取 Babylon 內部階段，平常不掛額外觀察器。 */
@@ -226,6 +235,6 @@ export class World {
     const i = this.inst
     i.captureActiveMeshesEvaluationTime = i.captureRenderTargetsRenderTime = i.capturePhysicsTime = i.captureRenderTime = on
   }
-  stats() { const e = this.engine; let tris = this.terrain.tris; for (const m of this.scene.getActiveMeshes().data.slice(0, this.scene.getActiveMeshes().length)) { const k = (m as any).thinInstanceCount || (m as any).forcedInstanceCount || 1; if (m.material === this.rocks.mat && this.rocks.grouped) tris += this.rocks.tris; else if (m.material !== this.terrain.mat) tris += (m.getTotalIndices() / 3) * (m.isEnabled() ? k : 0) } let tex = 0; for (const t of e.getLoadedTexturesCache()) tex += texBytes.get(t) ?? t.width * t.height * (t.isCube ? 6 : 1) * (t.type === 2 ? 8 : 4) * (t.generateMipMaps ? 1.33 : 1); const i = this.inst; return { stagesMs: i.captureRenderTime ? { ...this.timing, frames: this.frames, systems: Object.fromEntries(Object.entries(this.systems).map(([name, s]) =>
+  stats() { const e = this.engine; let tris = this.stage && !this.stageGround ? 0 : this.terrain.tris; for (const m of this.scene.getActiveMeshes().data.slice(0, this.scene.getActiveMeshes().length)) { const k = (m as any).thinInstanceCount || (m as any).forcedInstanceCount || 1; if (m.material === this.rocks.mat && this.rocks.grouped) tris += this.rocks.tris; else if (m.material !== this.terrain.mat) tris += (m.getTotalIndices() / 3) * (m.isEnabled() ? k : 0) } let tex = 0; for (const t of e.getLoadedTexturesCache()) tex += texBytes.get(t) ?? t.width * t.height * (t.isCube ? 6 : 1) * (t.type === 2 ? 8 : 4) * (t.generateMipMaps ? 1.33 : 1); const i = this.inst; return { stagesMs: i.captureRenderTime ? { ...this.timing, frames: this.frames, systems: Object.fromEntries(Object.entries(this.systems).map(([name, s]) =>
       [name, { ...s, perFrame: s.ms / Math.max(1, this.frames) }])), post: !!this.pipe, shadowSize: this.shadowTex, particles: this.dust.count, active: i.activeMeshesEvaluationTimeCounter.current, targets: i.renderTargetsRenderTimeCounter.current, physics: i.physicsTimeCounter.current, draw: i.renderTimeCounter.current, lights: G.ln, candidates: this.cand.length } : undefined, draws: this.inst.drawCallsCounter.current, tris: Math.round(tris), texMB: Math.round(tex / 1048576), fps: Math.round(e.getFps()), res: `${e.getRenderWidth()}x${e.getRenderHeight()}`, q: this.q.name, meshes: this.scene.meshes.length } }
 }

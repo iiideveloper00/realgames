@@ -12,6 +12,11 @@ import { Pad } from '../../src/actors/lander'
 import { Ata } from '../../src/actors/ata'
 import { Extras } from '../../src/base/extras'
 import { Rocks } from '../../src/world/rocks'
+import { Tracks } from '../../src/world/fx'
+import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { moonScene } from '../../src/game/phobosScene'
+import { moonRoute, moonStart, count } from '../../src/game/phobos'
 import { Terrain } from '../../src/world/terrain'
 
 // NullEngine 只建資料，不建立 WebGL context 或啟動渲染。
@@ -228,4 +233,50 @@ it('同一地形磚只取 35×35 次高度，表面與四面裙邊的法線逐�
     }
   }
   expect(updateDynamicVertexBuffer).toHaveBeenCalledTimes(3)
+})
+
+it('聚落、發射場各用三批幾何，火衛一兩段結尾都看得到主角',async()=>{
+  const engine=new NullEngine(),scene=new Scene(engine)
+  const ctx=new Proxy({},{get:()=>()=>ctx})
+  engine.createCanvas=(()=>({getContext:()=>ctx})) as any
+  makeMats(scene)
+  const terrain=new Terrain(scene)
+  vi.spyOn(terrain as any,'pool').mockImplementation(()=>{})
+  await terrain.load()
+  const tracks=new Tracks(scene,terrain)
+  for(const port of [false,true]){
+    const batches:Mesh[]=(tracks as any).yard(port)
+    expect(batches.length).toBe(3)
+    expect(batches.reduce((sum,m)=>sum+m.getTotalIndices()/3*(m.thinInstanceCount||1),0)).toBeLessThan(4000)
+    for(const m of batches)expect(m.getVerticesData('position')!.every(Number.isFinite)).toBe(true)
+  }
+  const noop=()=>{}, actor=()=>({pos:new Vector3(),vel:new Vector3(),meshes:[new Mesh('actor',scene)],
+    n:{armR:{rotationQuaternion:Quaternion.Identity()}},make:noop,show:noop,setVisible:vi.fn(),teleport:noop,animate:noop})
+  const hero=actor(),mate=actor(),cam={position:new Vector3(),rotation:new Vector3(),fov:.8}
+  const w={scene,terrain,cam,stars:{primes:()=>[[null,new Mesh('stars',scene)]]},atmo:{dome:new Mesh('sky',scene),update:noop,flushEnv:noop},
+    dust:{clear:noop,update:noop,parts:()=>[null,new Mesh('dust',scene)]},env:noop,sg:{getShadowMap:()=>({renderList:[]})}}
+  for(const leg of [1,2] as const){
+    const f=moonStart(leg)
+    Object.assign(f,{i:count(f),mode:'end',time:153,u:1})
+    const build=moonScene({hero,mate,w,S:{sim:{mods:[]}}} as any,f,moonRoute(f))
+    let step=build.next()
+    while(!step.done)step=build.next()
+    const mat=scene.getMeshByName('Mars')!.material as any
+    expect(mat.shaderPath.fragmentSource).not.toMatch(/\b(?:modelMatrix|worldViewProjection)\b/)
+    expect(Object.values(mat._textures)).toEqual(expect.arrayContaining([
+      terrain.flightMaps.tReg,terrain.flightMaps.tRegN,terrain.flightMaps.tRock]))
+    expect(hero.setVisible).toHaveBeenCalledWith(true)
+    expect((w as any).stage).toContain(hero.meshes[0])
+    for(let t=0;t<=6;t+=.25){
+      step.value.draw(.025,t)
+      const rot=Quaternion.FromEulerVector(cam.rotation).conjugate()
+      for(const height of [0,1.85]){
+        const p=hero.pos.add(new Vector3(0,height,0)).subtract(cam.position)
+        p.applyRotationQuaternionInPlace(rot)
+        expect(Math.max(Math.abs(p.x)*.5,Math.abs(p.y))).toBeLessThan(p.z*Math.tan(cam.fov/2))
+      }
+    }
+    step.value.dispose()
+  }
+  engine.dispose()
 })

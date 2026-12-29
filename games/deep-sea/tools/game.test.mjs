@@ -33,7 +33,7 @@ const {merge:legacyMerge}=await import('./legacy-merge.ts')
 const { Game } = await import('../src/game.ts')
 const { Hud } = await import('../src/hud.ts')
 const { Dives } = await import('../src/dives.ts')
-const { DAILY } = await import('../src/config.ts')
+const { DAILY, RELICS: relics } = await import('../src/config.ts')
 const { fresh, migrate } = await import('../src/save.ts')
 const { CLOCK, VP } = await import('../src/util.ts')
 function game(props = {}) {
@@ -315,6 +315,34 @@ test('lift bag requires sustained venting, assistance adds no skill', () => {
   }
 })
 
+test('R30 a required relic can be uncovered on reserve power in both routes',()=>{
+  for(const mission of [4,DAILY]){
+    const mound={dig:.98,p:new V(0,0,-6),item:relics[0].id,taken:false}
+    const g=game({mission,trial:true,pw:0,o2:0,t:1,tries:{},inp:{held:new Set(['use'])},
+      sub:{pos:new V(),vel:new V(),hull:new Object3D()},fx:{silt:noop,jet:noop}})
+    const d=Object.assign(Object.create(Dives.prototype),{g,day:{zone:'relic'},jet:{t:1},assistedDig:new WeakSet(),
+      bag:{},relic:{mounds:[mound],dig:noop}})
+    d.digTick(.1)
+    assert.deepEqual([mound.dig,g.pw,g.s.lab.jet],[1,0,1])
+  }
+})
+
+test('R30 failed commit retains revision and merges income with the next page',async()=>{
+  const s=fresh(),read=storage(s),g=game({s,raw:JSON.stringify(s)})
+  const write=localStorage.setItem
+  localStorage.setItem=()=>{throw Error('quota')}
+  s.pts=50
+  assert.equal(await g.save(),false)
+  assert.deepEqual([s.rev,read().pts],[0,0])
+  localStorage.setItem=write
+  write('deep-sea-1',JSON.stringify({...fresh(),rev:1,pts:120}))
+  assert.equal(await g.save(),true)
+  assert.deepEqual([read().pts,read().rev],[170,2])
+  write('deep-sea-1',JSON.stringify({v:2,rev:3}))
+  assert.equal(await g.save(),false)
+  assert.equal(read().v,2)
+})
+
 test('a last manual burst after an assisted jet does not teach it', () => {
   const { id } = relics[0]
   const m = { dig: .98, p: new V(0,0,-6), item: id, taken: false }
@@ -329,7 +357,6 @@ test('a last manual burst after an assisted jet does not teach it', () => {
   assert.equal(m.dig, 1)
   assert.equal(g.s.lab.jet, undefined)
 })
-const { RELICS: relics } = await import('../src/config.ts')
 
 test('stone needle needs one consistent direction followed by a clean pass', async () => {
   const { Giant } = await import('../src/giant.ts')
@@ -752,12 +779,13 @@ test('all daily zones retain distinct action goals, scoring snapshots and bonus 
     g.got = new Set(['worm', 'sulf'])
     g.o2 = 44
     Object.assign(d, { minHp: 84, time: 301, shots: {}, picked: 0, shards: 0, found: [] })
-    g.floe=g.moon=null
+    g.floe=g.moon=g.ride=null
     const before = d.goalState()
     assert.ok(before.every(q => !q.ok))
     g.got = new Set(ZONES[day.zone].species)
     Object.assign(d, { shots: { [b.sp]: 2 }, picked: a.n, shards: 3, found: ['one'], time: 300, minHp: 85 })
     g.o2 = 45
+    if(day.zone==='passage')g.ride={finale:1,stars:()=>[true,true]}
     if(day.zone==='moon')g.moon={count:8,finale:1,stars:()=>[true,true]}
     if(day.zone==='floe')g.floe={h:{index:a.n-1,opening:1,minimum:10,stars:()=>[true,true]}}
     assert.equal(d.goalState(live), live)
@@ -765,7 +793,7 @@ test('all daily zones retain distinct action goals, scoring snapshots and bonus 
     assert.ok(before.every(q => !q.ok))
   }
   assert.deepEqual(zones, new Set(Object.keys(ZONES)))
-  assert.equal(kinds.size, 14)
+  assert.equal(kinds.size, 17)
   d.day = { goals: [{id:'film'}, {id:'sensor'}, {id:'air'}] }
   assert.equal(g.btnFilm,true)
 })
@@ -967,7 +995,7 @@ async function voyage(t) {
     texs:{t:tex}, wreck:new Wreck(tex), flora, ocean:{update:()=>1}, halo:{pts:{},put:noop,px:{},glow:{}}, line:{update:noop},
     terrain:{...group(),update:noop}, fx:{update:noop,bubbles:noop,silt:noop}, hitF:(v,p)=>g.hit(v,p),
     addDot:noop, blip:noop, fade:(v,T)=>g.contacts.set(T,v-g.fdt), life:{whaleDist:{},sharkAt:new V(),shark0:new V(),schools:[{shift:new V()}], targets:[{on:true,id:'lanternfish',pos:new V(-92,-104,-246),r:1}], update:noop,
-      squid:{o:new Object3D(),dist:{},show:noop,size:noop,lit:{u:{},k:{},c:[new V()]}}, whale:{o:new Mesh(),dist:{}} } })
+      squid:{o:new Object3D(),dist:{},show:noop,size:noop,lit:{u:{},k:{},p:[new V(),new V(),new V()],c:[new V(),new V(),new V()]}}, whale:{o:new Mesh(),dist:{}} } })
   for (const key of 'k1 k2 k3 k4 k5 k6 k7 cd fl nq fq sv sq gq home pv camP cineH altO lit'.split(' ')) g[key] = new V()
   Object.assign(g.snd,{stopVoice:noop,voice:()=>0})
   Object.assign(d,{ T:tex, R:rock, c2:null, flow:Dives.prototype.flow, run:0, said:new Set(), way:[],
@@ -982,7 +1010,7 @@ async function voyage(t) {
     return { ...screen, x, y, height:pin.dataset.a, home:pin.dataset.k === 's', range:parseInt(ui.mks[0].lastElementChild.textContent) }
   }
   g.inp.onClear = k => g.cancelHold(k)
-  g.inp.onMove = () => d.c2.cur?.interrupt?.('move')
+  g.inp.onMove = () => { if(!g.helm?.action)d.c2?.cur?.interrupt?.('move') }
   g.inp.onPress = key => g.press(key)
   const contact = (pointerId,clientX,clientY) => ({pointerId,clientX,clientY,pointerType:'touch',preventDefault:noop})
   function act({dx,surge,lever,press,error},memory) {
@@ -1492,6 +1520,31 @@ test('start acknowledges immediately with no storage, scene or tutorial work bef
   }
 })
 
+test('post uses only supported samples for the actual color format',async()=>{
+  const {Post}=await import('../src/post.ts')
+  const gl={R11F_G11F_B10F:1,RGBA8:2,getExtension:()=>true,
+    getInternalformatParameter:(_,format)=>new Int32Array(format===1?[]:[4,2])}
+  const p=new Post({getContext:()=>gl},4)
+  assert.equal(p.rt.samples,0)
+  gl.getExtension=()=>null
+  p.aa(2)
+  assert.equal(p.rt.samples,2)
+})
+
+test('play stays pending when the portal closes before the app returns',async t=>{
+  const frames=[],raf=globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame=f=>frames.push(f)
+  t.after(()=>{globalThis.requestAnimationFrame=raf;CLOCK.freeze(false)})
+  const calls=[],g=game({trial:true,inp:{clear:noop},dive:m=>calls.push(m)})
+  g.hud.freeze=g.snd.pause=noop
+  g.begin();frames.shift()()
+  g.background(true);g.portal(true);frames.shift()()
+  g.portal(false);await Promise.resolve()
+  assert.deepEqual(calls,[])
+  g.background(false);await Promise.resolve()
+  assert.deepEqual(calls,[0])
+})
+
 test('cipher simulation 10/10 with 1.2 s reactions, six correct of ten inputs, reload at midpoint',async t=>{
   const old={v:1,done:3,fin:{6:2,7:2,8:2,9:2,10:1},ups:{hull:2},tut:true,pts:123,rs:null}
   for(let run=0;run<10;run++){
@@ -1837,6 +1890,9 @@ test('R16 13 only the original pause screen can reload after a successful qualit
 test('R16 17 transient KTX2 failure uses a pixel and restores the same texture after close',async t=>{
   const {Bank}=await import('../src/tex.ts')
   t.mock.timers.enable({apis:['setTimeout']});t.mock.method(console,'error',noop)
+  const frames=[],raf=globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame=fn=>frames.push(fn)
+  t.after(()=>{globalThis.requestAnimationFrame=raf})
   const sent=[],bank=new Bank({initTexture:q=>sent.push([q,q.image.width])},1),tex=bank.t.ice
   let calls=0,restored
   bank.onRestore=k=>restored=k
@@ -1848,6 +1904,10 @@ test('R16 17 transient KTX2 failure uses a pixel and restores the same texture a
   assert.equal(await job,false);assert.ok(bank.fallback.has('ice'));assert.equal(bank.jobs.ice,undefined)
   assert.equal(tex.mipmaps[0].data.length,4)
   bank.put('ice');bank.close();await step(5000);await step(0)
+  assert.deepEqual(sent,[[tex,1]])
+  assert.equal(frames.length,1)
+  frames.shift()()
+  await step(0)
   assert.deepEqual(sent,[[tex,1],[tex,32]]);assert.equal(restored,'ice')
   assert.ok(!bank.fallback.has('ice'));assert.equal(await bank.load('ice'),true);assert.equal(calls,5)
 })
@@ -1931,7 +1991,7 @@ async function launchSalvage(t,read) {
   Object.assign(g,{s:migrate(read()),raw:JSON.stringify(read()),ready:true,prime:noop})
   g.snd.bell=()=>screen.rings=(screen.rings??0)+1
   Object.assign(g.hud,{eco:noop,title:(_go,_book,_meet,_eco,nova)=>screen.nova=nova,
-    result:(r,cb)=>{screen.result=r;screen.ok=cb.ok},dock:(_s,cb)=>screen.dock=cb})
+    result:(r,cb)=>{screen.result=r;screen.ok=cb.ok;screen.actions=cb},dock:(_s,cb)=>screen.dock=cb})
   d.dress=noop
   g.toTitle()
   return sim
@@ -2563,6 +2623,29 @@ test('polar rubbing a short arc, a missing segment or repeated jumps never close
   assert.ok(q.opening&&q.assisted);assert.deepEqual(q.stars(),[false,false])
 })
 
+test('ride migration keeps turtle stars and opens both new play destinations in order',()=>{
+  const old={v:1,done:3,tut:true,pts:923,ups:{hull:2},rs:null,fin:Object.fromEntries(Array.from({length:17},(_,i)=>[i,3])),
+    lab:{snip:2,flare:1},leftHand:true,log:{20261226:{z:'moon',g:'S',s:850}}}
+  const g=game({s:migrate(old)})
+  assert.equal(g.nextName(),MISSIONS[17].name)
+  assert.equal(g.s.fin[16],3);assert.ok(!g.s.fin[17]&&!g.s.lab.suction&&!g.s.lab.release)
+  assert.ok(g.open(17)&&!g.open(18))
+  g.s.fin[17]=1
+  assert.equal(g.nextName(),MISSIONS[18].name)
+  assert.equal(g.s.pts,923);assert.equal(g.s.lab.snip,2);assert.ok(g.s.leftHand)
+  assert.equal(g.s.byZone['20261226'].moon.s,850)
+})
+
+test('ride checkpoints cannot cross missions or masquerade as a daily rescue',()=>{
+  const ck='ride:17:0:3:620:0:2:524:0:1'
+  const resume=(m,ck)=>migrate({...fresh(),rs:{m,ck}}).rs.ck
+  assert.equal(resume(17,ck),ck)
+  for(const m of [16,18,99])assert.equal(resume(m,ck),'')
+  assert.equal(resume(99,ck.replace('17:0','99:0')),'')
+  const today=ck.replace('17:0','99:20261229')
+  assert.equal(resume(99,today),today)
+})
+
 test('novice mobile navigation, visible targets and level completion',async t=>{
   const {run}=await import('./novice.mjs')
   await run(t,{polarTrip,storage,element,noop,VP,fresh,MISSIONS,U})
@@ -2607,9 +2690,147 @@ test('embedded menu buttons, return origin and compact landscape layout',t=>{
     const row=h.scr.children[0].children,dx=56+w*.01
     assert.equal(row.length,9);row.at(-1).onclick()
     bounds(...row.map((_,i)=>[w/2-28+(i-4)*dx,20,56,56]),[w/2-110,100,220,96],[w/2+130,116,64,64],[w/2-245,H-76,490,56])
-    h.result({title:'冰層之下・白鯨',sub:'2:10',stars:[],pts:120,next:'下一站'}, {ok:noop,again:noop})
-    assert.equal(h.scr.children[0].children.length,2)
-    bounds([w/2-143,H-120,168,96],[w/2+47,H-100,96,56])
+    h.result({title:'冰層之下・白鯨',sub:'2:10',stars:[],pts:120,next:'下一站'}, {ok:noop,again:noop,home:noop,next:noop})
+    const controls=h.scr.children[0].children
+    assert.equal(h.scr.className,'scr res')
+    assert.deepEqual(controls.map(b=>b['aria-label']??b.innerHTML),['重玩','下一關','主頁'])
+    assert.equal(h.scr.innerHTML.match(/<svg/g).length,3)
+    bounds([w/2-156,H-90,56,56],[w/2-84,H-120,168,96],[w/2+100,H-90,56,56])
   }
   assert.deepEqual(posts,Array.from({length:4},()=>[{type:'portal-home'},location.origin]))
+})
+
+test('production opening files fit 4 MB and split KTX2 still transcodes',async t=>{
+  const {readdirSync,statSync}=await import('node:fs')
+  const {EARLY}=await import('../src/tex.ts')
+  const {preview,smallMips}=await import('../src/mips.ts')
+  const {START_SFX}=await import('../src/audio.ts')
+  const {unpackGrid}=await import('../src/height.ts')
+  const delta=Uint8Array.from(readFileSync('dist/bake/h.delta'))
+  assert.deepEqual(Buffer.from(unpackGrid(delta.buffer)),grid)
+  assert.throws(()=>unpackGrid(delta.buffer.slice(0,-1)))
+  const files=['index.html','icon.png','img/z_title.webp','tex/caus.webp','bake/h.delta','audio/index.json',
+    ...readdirSync('dist/assets').map(k=>'assets/'+k),
+    ...EARLY.map(k=>'tex/'+k+(preview.includes(k)?'.low':'.ktx2')),
+    ...START_SFX.map(k=>'audio/'+k+'.m4a'),
+    ...['fusilier','angelfish','turtle','manta'].map(k=>'img/s_'+k+'.webp')]
+  let total=0
+  for(const k of files){
+    const bytes=statSync('dist/'+k).size
+    t.diagnostic(k+' '+bytes)
+    total+=bytes
+  }
+  for(const q of [0,1,2]){
+    const path='bake/f'+q+'.bin', bytes=statSync('dist/'+path).size
+    t.diagnostic(path+' '+bytes+' total '+(total+bytes))
+    assert.ok(total+bytes<=[3528959,3598015,3652147][q],'opening grew at q='+q)
+    assert.ok(total+bytes<=4_000_000,'q='+q+' opening '+(total+bytes))
+  }
+  const js=readFileSync('dist/assets/'+readdirSync('dist/assets').find(k=>/^index-.*js$/.test(k)),'utf8')
+  for(const token of ['__game','__daily','uncap','freshTrial','ds.control','.high','bake/h.delta','`low`'])assert.ok(js.includes(token),token)
+  const basis='node_modules/three/examples/jsm/libs/basis/basis_transcoder.'
+  const {createRequire}=await import('node:module')
+  const init=Function('require','__dirname',readFileSync(basis+'js','utf8')+';return BASIS')(createRequire(import.meta.url),import.meta.dirname)
+  const mod=await init({wasmBinary:readFileSync(basis+'wasm')})
+  mod.initializeBasis()
+  for(const k of preview){
+    const lo=readFileSync('dist/tex/'+k+'.low'),hi=readFileSync('dist/tex/'+k+'.high')
+    assert.deepEqual(Buffer.concat([lo,hi]),readFileSync('public/tex/'+k+'.ktx2'))
+    const file=new mod.KTX2File(new Uint8Array(smallMips(Uint8Array.from(lo).buffer)))
+    try{
+      assert.equal(file.getWidth(),128,k)
+      assert.equal(file.getLevels(),8,k)
+      assert.ok(file.startTranscoding(),k)
+      for(let i=0;i<8;i++){
+        const out=new Uint8Array(file.getImageTranscodedSizeInBytes(i,0,0,1))
+        assert.ok(file.transcodeImage(out,i,0,0,1,0,-1,-1),k+' mip '+i)
+      }
+    }finally{file.close();file.delete()}
+  }
+})
+
+test('water preflight and actual dive use identical Three program keys',async t=>{
+  const {WebGLPrograms}=await import('three/src/renderers/webgl/WebGLPrograms.js')
+  const T=await import('three')
+  for(const tier of [0,1,2]){
+    const scene=new T.Scene(),cam=new T.PerspectiveCamera(),envWater=new T.Texture({height:1024})
+    envWater.mapping=T.CubeUVReflectionMapping
+    const sky=scene.environment=new T.Texture({height:512})
+    sky.mapping=envWater.mapping
+    const sun=new T.DirectionalLight(),spot=new T.SpotLight(),point=new T.PointLight()
+    sun.castShadow=!!tier;spot.castShadow=tier===2
+    const group=new T.Group(),geo=new T.BoxGeometry(),mat=new T.MeshStandardMaterial()
+    const colored=new T.InstancedMesh(geo,mat,1),plain=new T.InstancedMesh(geo,mat,1)
+    colored.setColorAt(0,new T.Color())
+    group.add(new T.Mesh(geo,mat),plain,colored)
+    scene.add(group,sun,spot,point)
+    for(const l of [sun,spot,point])l.layers.enable(5)
+    let target=null
+    const r={getRenderTarget:()=>target,setRenderTarget:x=>target=x,outputColorSpace:T.SRGBColorSpace,
+      toneMapping:T.ACESFilmicToneMapping,state:{buffers:{depth:{getReversed:()=>false}}},shadowMap:{enabled:!!tier,type:T.PCFShadowMap}}
+    const P=WebGLPrograms(r,{get:t=>t},{has:()=>false},{precision:'highp'},null,{numPlanes:0,numIntersection:0})
+    const keys=o=>{
+      const lights=[]
+      scene.traverseVisible(n=>{if(n.isLight&&n.layers.test(cam.layers))lights.push(n)})
+      const state=new Proxy({directional:lights.filter(l=>l.isDirectionalLight),spot:lights.filter(l=>l.isSpotLight),
+        point:lights.filter(l=>l.isPointLight),directionalShadowMap:sun.castShadow?[1]:[],spotShadowMap:spot.castShadow?[1]:[],
+        numSpotLightShadowsWithMaps:0,numLightProbes:0},{get:(o,k)=>o[k]??[]})
+      const p=P.getParameters(mat,state,lights.filter(l=>l.castShadow),scene,o,[])
+      return P.getProgramCacheKey(p)
+    }
+    const g=game({r,scene,cam,ocean:{sun,envWater},post:tier?{rt:new T.WebGLRenderTarget(4,4)}:null})
+    const warm=[],draw=[]
+    r.compileAsync=async list=>list.traverse(o=>{if(o.isMesh)warm.push(keys(o))})
+    r.render=()=>{
+      const shadow=new Set()
+      scene.traverseVisible(o=>{
+        if(o.castShadow && o.isMesh && o.layers.test(cam.layers))
+          shadow.add(o.isInstancedMesh ? o.instanceColor?'color':'plain' : 'mesh')
+      })
+      assert.deepEqual(shadow,new Set(['mesh','color','plain']))
+      group.traverseVisible(o=>{if(o.isMesh&&o.layers.test(cam.layers))draw.push(keys(o))})
+    }
+    await g.compile1(group,async()=>{})
+    g.prime([group],true)
+    assert.equal(scene.environment,sky);assert.equal(target,null)
+    scene.environment=envWater;target=g.post?.rt??null
+    const live=group.children.map(keys)
+    assert.equal(new Set(live).size,3)
+    assert.deepEqual(warm,live);assert.deepEqual(draw,live)
+    const differs=()=>assert.notEqual(keys(plain),live[1])
+    scene.environment=sky;differs();sky.image.height=1024;assert.equal(keys(plain),live[1])
+    spot.visible=false;differs();spot.visible=true
+    scene.fog=new T.FogExp2();differs();scene.fog=null
+    if(tier){target=null;differs()}
+    t.diagnostic('q='+tier+' mesh, instance, instanceColor matched')
+  }
+})
+
+test('rapid calls wait for the cover and keep only the latest dive and checkpoint',async t=>{
+  const frames=[],calls=[]
+  const g=game({mode:'dive',early:Promise.resolve(),earlyOk:true,full:true,inp:{clear:noop}})
+  g.transition=()=>{g.curtain={};g.painting=true}
+  const raf=globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame=f=>frames.push(f)
+  t.after(()=>{globalThis.requestAnimationFrame=raf})
+  g.dive(3)
+  frames.shift()()
+  g.dive(6)
+  g.dive(9,'tow')
+  g.dive=(...args)=>calls.push(args)
+  g.ring();await Promise.resolve()
+  assert.deepEqual(calls,[])
+  frames.shift()();await Promise.resolve()
+  assert.deepEqual(calls,[[9,'tow']])
+})
+
+test('relic dives wait for the shared Drift reef to be built and primed',()=>{
+  const g=game({dv:{up2:5,today:()=>({zone:'relic'})},jobs:[],texOk:{has:()=>true}})
+  assert.ok(g.can(3))
+  assert.ok(!g.can(4)&&!g.can(99))
+  g.dv.up2=6
+  g.jobs.push({at:[4,6,8]})
+  assert.ok(!g.can(4)&&!g.can(99))
+  g.jobs.pop()
+  assert.ok(g.can(4)&&g.can(99))
 })

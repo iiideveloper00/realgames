@@ -1,3 +1,5 @@
+import { planes } from './planes'
+import { asset } from './asset'
 import * as THREE from 'three'
 import type { Job } from './slice'
 
@@ -12,7 +14,21 @@ export function* baked(key: string, make: () => Job<Rec>): Job<Rec> { const h = 
 export const recorded = () => S
 const view = (b: ArrayBuffer, r: Raw) => new (r[0] === HALF ? Uint16Array : T[r[0]] as any)(b, r[3], r[4])
 export async function loadBaked(url: string) {
-  const res = await fetch(url).catch(() => null); if (!res?.ok) return; const b = await res.arrayBuffer(), n = new DataView(b).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as Head, o = 4 + (n + 3 & ~3), body = b.slice(o)
+  const b = await asset(url, true).catch(() => null)
+  if (!b) return // 缺少烘焙檔時由各模型分格建立。
+  const n = new DataView(b).getUint32(0, true), raw = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)))
+  const H: Head = raw.head ?? raw, body = b.slice(4 + ((n + 3) & ~3))
+  if (raw.planar) planes(new Uint8Array(body), false)
+  if (raw.delta) {
+    const seen = new Set<number>()
+    for (const h of Object.values(H)) for (const g of Object.values(h.g)) {
+      const r = g.index
+      if (!r || r[0] !== 3 || seen.has(r[3])) continue
+      seen.add(r[3])
+      const a = view(body, r)
+      for (let i = 1; i < a.length; i++) a[i] += a[i - 1]
+    }
+  }
   for (const k in H) {
     const h = H[k], rec: Rec = { geo: {}, arr: {}, num: h.n }
     for (const g in h.g) { const G = new THREE.BufferGeometry(); for (const a in h.g[g]) { const r = h.g[g][a], at = new THREE.BufferAttribute(view(body, r), r[1], !!r[2]); if (r[0] === HALF) (at as any).isFloat16BufferAttribute = true; if (a === 'index') G.setIndex(at); else G.setAttribute(a, at) } rec.geo[g] = G }

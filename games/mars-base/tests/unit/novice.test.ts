@@ -1,6 +1,20 @@
+import { MoonPilot, moonRoute, moonStart, type MoonLog, moving, tapping, legPoints, stageOf, faces } from '../../src/game/phobos'
+import {migrate} from '../../src/game/save'
 import {readFileSync} from 'node:fs'
+import {depart,stormRoute,StormWalk} from '../../src/game/storm'
+import {PROJ,nextProj} from '../../src/game/growth'
+import {Geo} from '../../src/geo'
+import {SITES} from '../../src/base/props'
+import {DailyRun,dress} from '../../src/game/daily'
+import {dayAt,TRIALS,TYPES} from '../../src/game/days'
+import {nextDial,turnDial} from '../../src/game/signal'
+import {launch,route as flightPath,pilot} from '../../src/game/flight'
+import {StarGaze} from '../../src/game/stargaze'
+import {PowerLesson} from '../../src/ui/power'
+import {PIT} from '../../src/world/route'
+import {ENTRY,OLD} from '../../src/game/trip'
 import {Guide} from '../../src/world/guide'
-import {it,expect,vi} from 'vitest'
+import {it,expect,vi,beforeEach,afterEach} from 'vitest'
 import {Vector3 as V} from '@babylonjs/core/Maths/math.vector'
 import {Game,scenario,HOME} from '../../src/game/game'
 import {STEPS} from '../../src/game/story'
@@ -12,6 +26,27 @@ import * as panels from '../../src/ui/panels'
 import {LandMini} from '../../src/game/landing'
 import {DrillMini} from '../../src/game/mini'
 
+const seeds=[28,1729,5801]
+const players=['a','b','c','d',...seeds.map(n=>'e'+n)]
+function random(seed:number){return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)}
+beforeEach(()=>{vi.spyOn(Math,'random').mockImplementation(random(28))})
+afterEach(()=>{vi.mocked(Math.random).mockRestore()})
+// 故意干擾一次，然後跟著畫面重新找路。暫停與背景時間不算可操作秒數。
+function mistakes(user:string){
+  const rnd=random(Number(user.slice(1)))
+  let last='',wrong=0
+  return (key:string,pause:(kind:number)=>void)=>{
+    if(!user.startsWith('e'))return -1
+    if(key!==last){
+      last=key
+      const kind=Math.floor(rnd()*5)
+      if(kind===1)wrong=32
+      if(kind>1)pause(kind)
+      return kind
+    }
+    return wrong-->0?1:-1
+  }
+}
 const stage=vi.hoisted(()=>({icons:'',dir:'',edge:false,small:false}))
 vi.mock('../../src/ui/view',()=>({VP:{w:640,h:300,l:0,r:0,t:0,b:0},at:(s:string)=>({style:{},selector:s,getAttribute:()=>null,setAttribute:(k:string,v:string)=>{if(k==='data-stage')stage.icons=v}}),
   cls:(e:any,k:string,v:boolean)=>{if(e.selector==='#mk'&&(k==='edge'||k==='small'))stage[k]=v},sty:(e:any,k:string,v:string)=>{e.style[k]=v;if(e.selector==='#mk'&&k==='--dir')stage.dir=v},txt:(e:any,v:string)=>e.textContent=v}))
@@ -19,9 +54,25 @@ const nop=()=>{}, dt=.05
 const silent=()=>new Proxy({} as any,{get:(v,k)=>v[k]??nop})
 function element():any{
   const nodes=new Map()
-  return {getAttribute:nop,setAttribute:nop,style:{},classList:{add:nop,remove:nop,toggle:nop,contains:()=>false},
+  return {getAttribute:nop,setAttribute(k:string,v:string){this.style[k]=v},style:{},classList:{add:nop,remove:nop,toggle:nop,contains:()=>false},
     append(b:any){this.last=b},remove:nop,querySelectorAll(k:string){return [this.querySelector(k)]},setPointerCapture:nop,querySelector(k:string){if(!nodes.has(k))nodes.set(k,element());return nodes.get(k)}}
 }
+vi.mock('@babylonjs/core/Materials/shaderMaterial',()=>({ShaderMaterial:class{setVector4(){}onDisposeObservable={add(){}}}}))
+vi.mock('../../src/world/stars',async original=>({...await original(),Lines:class{clear(){}add(){}arc(){}dispose(){}}}))
+vi.mock('../../src/mats',()=>({M:{white:{}}}))
+vi.mock('../../src/game/ghost',()=>({Ghost:class{tick(){}split(){}}}))
+vi.mock('../../src/world/materials',async original=>({...await original(),mat:()=>({})}))
+function mesh(){
+  let on=true
+  return Object.assign(silent(),{position:new V(),rotation:new V(),scaling:V.One(),setEnabled:(v:boolean)=>on=v,isEnabled:()=>on})
+}
+vi.spyOn(Geo.prototype,'mesh').mockImplementation(mesh)
+vi.spyOn(panels,'find').mockImplementation(()=>nop)
+vi.spyOn(panels,'pause').mockImplementation((h,o)=>{
+  const sheet=element()
+  sheet.resume=()=>{h.veil=null;o.resume()}
+  h.veil=sheet
+})
 const doc=element()
 doc.createElement=element
 vi.stubGlobal('document',doc)
@@ -38,9 +89,23 @@ function checkOverlap(p:any,x:number,y:number,w:number,h:number){
 }
 class Log{
   time=0;last=0;first=Infinity;gap=0;fail=0;samples=0
+  missing=0;empty=0;jumps=0;badStage=0
+  lastPin?:{key:string;x:number;y:number}
+  observe(key:string,p:any,icons:string,goal:string,cut=false){
+    if(cut){this.lastPin=undefined;this.empty=0;return}
+    this.first=Math.min(this.first,this.time+dt)
+    const valid=p&&Number.isFinite(p.x+p.y)&&goal
+    this.empty=valid?0:this.empty+dt
+    this.missing=Math.max(this.missing,this.empty)
+    const list=icons.slice(0,-1).split(',')
+    if(list.length!==3||new Set(list).size!==3||list[Number(icons.at(-1))]!==goal)this.badStage++
+    const prev=this.lastPin
+    if(valid&&prev?.key===key&&Math.hypot(prev.x-p.x,prev.y-p.y)>40)this.jumps++
+    this.lastPin=valid?{key,x:p.x,y:p.y}:undefined
+  }
   tick(progress:boolean){
     this.time+=dt;this.gap=Math.max(this.gap,this.time-this.last)
-    if(progress){this.last=this.time;this.first=Math.min(this.first,this.time)}
+    if(progress)this.last=this.time
   }
   check(p:any,path:number[][],target:number[],origin:number[]){
     this.samples++
@@ -51,29 +116,67 @@ class Log{
       Math.hypot(path.at(-1)![0]-target[0],path.at(-1)![1]-target[1])>.01)throw Error('光路斷開 '+JSON.stringify({origin,target,path}))
   }
   result(level:string,user:string){
-    console.log([VP.w,level,user,this.first.toFixed(2),this.gap.toFixed(2),this.fail,this.samples].join(' | '))
-    expect(this.first).toBeLessThanOrEqual(10);expect(this.gap).toBeLessThanOrEqual(user==='d'?23:15)
+    console.log([VP.w,level,user,this.first.toFixed(2),this.gap.toFixed(2),this.fail,this.samples,this.time.toFixed(2),this.missing.toFixed(2),this.jumps,this.badStage].join(' | '))
+    expect(this.missing).toBeLessThanOrEqual(2);expect(this.jumps).toBe(0);expect(this.badStage).toBe(0)
+    expect(this.first).toBeLessThanOrEqual(6);expect(this.gap).toBeLessThanOrEqual(15)
     expect(this.fail).toBe(0);expect(this.samples).toBeGreaterThan(0)
   }
 }
 // 保留任務、觸控決策、提示、停車、施工與結算條件。地形為平地，場景模型以座標替代。
-function story(m:number,user:string){
-  const log=new Log(),pos=new V(),car=new V(),I:any={touches:0,mx:0,my:0,act:false}
+function story(level:string,user:string){
+  const project=PROJ.find(p=>level==='proj-'+p.id)
+  const daily=level in TYPES||TRIALS.some(t=>t.id===level)
+  const m=Number(level)||10
+  const mistake=mistakes(user),log=new Log(),pos=new V(),car=new V(),I:any={drop:nop,dragX:0,dragY:0,touches:0,mx:0,my:0,act:false}
   let button='',tip:any,gesture='',marker:any,completed=false
+  const van={a:{x:-20,z:-26,yaw:0},b:{x:-20,z:-33,yaw:0},tongue:()=>new V(-20,0,-21),hook:nop}
+  const cavePoint=(u:number,v=0)=>new V(v,0,u)
+  const star={at:new V(),on:false,show(_:string,x:number,z:number){this.at.set(x,0,z);this.on=true},hide(){this.on=false}}
+  const cave={on:false,rope:{position:new V(PIT[0]+11.6,0,PIT[1]),setEnabled:nop},toWorld:cavePoint,spot:cavePoint,at:cavePoint,
+    uOf:(p:V)=>p.z,inGap:()=>false,ledge:()=>false,setLights:nop}
+  const old={pos:new V(OLD[0],0,OLD[1]),face:()=>new V(OLD[0],0,OLD[1]-2)}
+  const canyon=JSON.parse(readFileSync('public/data/canyon.json','utf8'))
+  const trip={on:m===8||level==='star',make:nop,load:async()=>{},dress:nop,crew:nop,port:nop,town:nop,gather:nop,warm:nop,
+    porch:()=>new V(car.x+4,0,car.z+2),guide:star,van,old,slide:silent(),rocket:Object.assign(silent(),{ship:mesh()}),
+    go:(a:Function,b:Function)=>{a();b()},enter:(a:number[],b:number[])=>{trip.on=true;pos.set(a[0],0,a[1]);car.set(b[0],0,b[1])},
+    haul:(done:Function)=>{g.S.trip.old=3;done()}}
+  const sites=SITES.map(d=>({d,pos:new V(d.x,0,d.z)}))
   const guide=Object.assign(Object.create(Guide.prototype),{m:new Float32Array(144),k:0,t:0,rt:0,L:[],nr:new V(),f:new V(),r:new V(),mesh:silent()})
   const g:any=Object.assign(Object.create(Game.prototype),{
-    guide,due:[],shown:true,gov:silent(),settle:nop,
+    guide,sites,trip,cave,cableM:[],unbatch:nop,power:true,t:0,sky:silent(),gale:silent(),snap:nop,spark:nop,ropeDown:nop,
+    fade:(a:Function)=>a(),dive:(q:V)=>{cave.on=true;pos.copyFrom(q)},surface:(q:V)=>{cave.on=false;pos.copyFrom(q)},
+    openPower(){const l=new PowerLesson(true);s.sim.on.charge=false;l.changed=true;l.ok=true;if(l.confirm())s.flags.panel=1},
+    deliverSurvey(){completed=true},openHab(){
+      if(project){if(s.flags.wip)throw Error('未接線就重回艙門');g.openProj();return}
+      if(level==='freeSignal'){
+        s.flags.signal=1;s.flags.dials=0
+        for(let i=0;i<48&&!completed;i++){
+          const index=nextDial(s.flags)
+          if(index<0)throw Error('沒有可按的星盤')
+          const err=mistake('signal'+s.flags.signal+':'+s.flags.dials,kind=>{
+            if(kind===4)Object.assign(s.flags,JSON.parse(JSON.stringify(s.flags)))
+            else {g.halt(true);g.halt(false)}
+          })
+          for(let k=0;k<(user==='a'?20:10);k++)log.tick(false)
+          completed=turnDial(s.flags,err===0?(index+1)%3:index)
+          log.tick(true)
+        }
+      }else if(level==='free')completed=true
+      else throw Error('意外進艙')
+    },extras:silent(),
+    snapshot:nop,dayDone(){completed=true},trialDone(){completed=true},dropCaster:nop,
+    due:[],shown:true,gov:silent(),settle:nop,
     nav:new Guidance(),helpOn:true,mode:'walk',spots:[],views:new Map(),spare:new Map(),context:[],
     wayC:{},blk:[],habs:[],pixels:[],simRes:{net:0},uiT:0,still:0,lead:0,stepT:0,ping:0,shake:0,
     idleLook:2,seatT:0,fum:0,hold:0,stepD:Infinity,near0:Infinity,readyT:0,phase:2,ata:silent(),radar:silent(),
-    hero:{pos,yaw:0,grounded:true,ctl:silent(),teleport:(q:V)=>pos.copyFrom(q),n:{handR:{computeWorldMatrix:nop,absolutePosition:pos}}},
-    rover:{root:{absolutePosition:car,position:car,getDirection:V.Right},fwd:V.Forward(),heading:0,speed:0,
+    hero:{pos,vel:new V(),yaw:0,grounded:true,ctl:silent(),teleport:(q:V)=>pos.copyFrom(q),n:{handR:{computeWorldMatrix:nop,absolutePosition:pos}}},
+    rover:{air:0,teleport:(p:V)=>car.copyFrom(p),gain:nop,body:{applyImpulse:nop,getLinearVelocity:()=>new V()},root:{absolutePosition:car,position:car,getDirection:V.Right},fwd:V.Forward(),heading:0,speed:0,
       horizontalSpeed:0,flipped:0,battery:4,cap:4,tank:0,up:V.Up(),iceBox:silent(),ease:nop},
-    w:{terrain:{height:()=>0,surface:()=>0,normal:(_x:number,_z:number,n:V)=>n.set(0,1,0)},dust:silent(),rocks:silent(),rockBody:nop,addCaster:nop,
+    w:{canvas:silent(),dropCaster:nop,stars:{dir:(_id:string,v=new V())=>v.set(0,0,1),fit:()=>[0,.4],raw:()=>V.Forward(),lines:[],trails:nop,set:nop},terrain:{canyon,height:()=>0,surface:()=>0,normal:(_x:number,_z:number,n:V)=>n.set(0,1,0)},dust:Object.assign(silent(),{devils:[]}),rocks:Object.assign(silent(),{clone:mesh,free:()=>true}),rockBody:nop,addCaster:nop,
       atmo:{update:nop,flushEnv:nop,hour:12,storm:0,k:[0,0,0,0]},cam:{position:new V(),getTransformationMatrix:()=>({m:[]})}},
-    cave:{on:false},trip:{on:false},laser:silent(),mate:{displayed:new V(-44,0,-22)},pad:{show:nop,posts:[-2,2,6,10].map(x=>({p:new V(-44+x,0,-22)}))},
+    laser:mesh(),mate:{displayed:new V(-44,0,-22)},pad:{show:nop,posts:[-2,2,6,10].map(x=>({p:new V(-44+x,0,-22)}))},
     crate:{x:HOME.box[0],z:HOME.box[1],on:true,root:{position:new V(HOME.box[0],0,HOME.box[1])}},crate2:{on:false},
-    snd:silent(),hud:{input:I,root:element(),action:(a:any)=>button=a?.icon??'',hint:(t:any)=>tip=t,gesture:(s:string)=>gesture=s,
+    snd:silent(),hud:{input:I,freezeFeedback:nop,flash:nop,root:element(),action:(a:any)=>button=a?.icon??'',hint:(t:any)=>tip=t,gesture:(s:string)=>gesture=s,
       marker:(x:number,y:number,on:boolean,_d:string,key:string,_hot:boolean,size:number)=>marker=on?{x,y,key,size,small:stage.small}:null,show:nop,mode:nop,gauge:nop,speed:nop,tank:nop,base:nop,vitals:nop,helmet:nop,
       warn:nop,trimSay:nop,toast:nop,award:nop,banner:nop,say:nop,praise:nop,pulse:nop,assisting:nop,objective:nop},
     play:(_:unknown,cb:Function)=>cb(),sleep:(_:number,cb:Function)=>cb(),arrive:()=>false,
@@ -84,17 +187,39 @@ function story(m:number,user:string){
       g.mini=mini;g.mode='mini'
       if(mini instanceof DrillMini){g.drill={set:nop,core:{setEnabled:nop,position:new V()}};g.camFix={l:pos};(mini as any).g=g}
       else if(mini instanceof LandMini){
-        const l:any=mini;l.ship={thr:0,set:nop,update:nop};l.g=g;l.ring={dispose:nop,position:new V(),scaling:V.One(),setEnabled:nop};l.begin()
+        const l:any=mini;l.ship={dispose:nop,meshes:[],thr:0,set:nop,update:nop};l.g=g;l.ring={dispose:nop,position:new V(),scaling:V.One(),setEnabled:nop};l.begin()
+      }else if(mini instanceof StarGaze){
+        Object.assign(mini,{g,sky:g.w.stars,L:silent(),F:silent(),A:silent(),hand:element(),at:()=>({x:250,y:160}),ring:nop})
       }else mini.start(g)
     }
   })
   function view(mod:any):any{
     const world=(x:number,y:number,z:number)=>new V(mod.x+x,y,mod.z+z)
-    return {m:mod,root:{setEnabled:nop,position:world(0,0,0)},world,port:()=>world(0,0,-1),lamps:[],valve:{rotation:{}},needle:{rotation:{}},
+    return {m:mod,spin:mesh(),root:{setEnabled:nop,position:world(0,0,0)},world,port:()=>world(0,0,-1),lamps:[],valve:{rotation:{}},needle:{rotation:{}},
       place:nop,preview:nop,settle:view}
   }
   const start=STEPS.findIndex(s=>s.m===m)
   g.S=scenario(g,start);const s=g.S
+  if(project){
+    s.sp=project.sp;s.proj=PROJ.slice(0,PROJ.indexOf(project)).map(q=>q.id)
+    vi.spyOn(panels,'projects').mockImplementationOnce((_h,o)=>{
+      const next=nextProj(o.done)!
+      expect(next).toBe(project)
+      o.buy(next)
+    })
+  }
+  if(level==='survey')s.flags.survey=1
+  if(level==='freeSignal')s.flags.surveyDone=1
+  if(level==='freeHarvest')s.sim.grow=1
+  if(level==='freeCable')s.sim.mods.at(-1).linked=false
+  if(daily){
+    const trial=TRIALS.find(t=>t.id===level),type=trial?'rally':level
+    let day=dayAt(21100)
+    for(let n=21101;day.type!==type&&n<21500;n++)day=dayAt(n)
+    expect(day.type).toBe(type)
+    if(trial)Object.assign(day,{seed:trial.seed,wx:trial.wx})
+    g.main=structuredClone(s);dress(s,day);g.run=new DailyRun(day,trial)
+  }
   for(const mod of s.sim.mods)g.views.set(mod.id,view(mod))
   car.set(s.rover.p[0],0,s.rover.p[1]);pos.set(s.hero[0],0,s.hero[1]);g.yaw=s.hero[2]
   g.fixedSpots()
@@ -105,7 +230,8 @@ function story(m:number,user:string){
     home.last.querySelector('[data-g]').onclick()
     while(g.advanceStart()){}
     expect(g.step.id).toBe('look')
-  }else g.begin(true)
+  }else if(daily)g.run.enter(g)
+  else g.begin(true)
   let waiting=0,stillTravel=0
   const queue:any[]=[]
   for(let i=0;i<12000&&!completed;i++){
@@ -115,11 +241,19 @@ function story(m:number,user:string){
       log.tick(!g.paused);continue
     }
     g.stepT+=dt
+    const objective=()=>[g.step.id,g.mode,g.mini?.ph,g.mini?.done?.size,g.run?.got,g.run?.devs.map((v:any)=>v.k>=1).join(),g.run?.todo.map((v:any)=>v.done()).join(),g.run?.scores.length,g.run?.extra,s.flags.survey,s.flags.sample,s.flags.parked,s.flags.wg,s.flags.wp,s.flags.wb,s.flags.posts,s.cave.finds.length,!!g.build,!!g.cable].join()
+    const logStep=objective()
     const goal=g.goal(),old=pos.clone(),id=g.step.id,drive=g.mode==='drive'
     if(!goal)throw Error('無目標 '+id)
     const dx=goal.x-pos.x,dz=goal.z-pos.z,d=Math.hypot(dx,dz),a=Math.atan2(dx,dz)-g.yaw
     const lastMarker=marker
     g.ui(dt,goal)
+    log.observe([logStep,pos.x,pos.z,goal.x,goal.z,g.yaw].join(),marker,stage.icons,marker?.key,g.mini?.presenting)
+    if(id==='free'&&!g.build&&!g.cable){
+      if(g.loose())expect(marker.key).toBe('plug')
+      else if(level==='freeHarvest')expect(marker.key).toBe('leaf')
+      else if(Math.hypot(goal.x,goal.z+6.7)<1)expect(marker.key).toBe('home')
+    }
     if(user==='idle' && i>0 && i<=20){
       expect(marker.key).toBe(lastMarker.key)
       stillTravel+=Math.hypot(marker.x-lastMarker.x,marker.y-lastMarker.y)
@@ -139,16 +273,16 @@ function story(m:number,user:string){
       if(!Number.isFinite(marker.size))throw Error('缺少標記尺寸')
       for(let j=1;j<path.length;j++){
         const [x,z]=path[j-1],[X,Z]=path[j]
-        if((z-25.5)*(Z-25.5)<0 && Math.abs(x+(X-x)*(25.5-z)/(Z-z)-6)<46)
+        if(!g.gone&&(z-25.5)*(Z-25.5)<0 && Math.abs(x+(X-x)*(25.5-z)/(Z-z)-6)<46)
           throw Error('路線穿過裂縫 '+JSON.stringify(path))
       }
     }
     Object.assign(I,{mx:0,my:0,act:false})
-    queue.push(gesture==='hold'?['hold']:tip)
+    queue.push(gesture==='hold'||g.mini instanceof StarGaze&&button?['hold']:tip)
     const t=queue.length>20?queue.shift():null
-    if(user==='a'){
+    if(user==='a'||user.startsWith('e')||user==='d'&&i>=220){
       if(t?.[0]==='move'){I.mx=t[2]/50;I.my=-t[3]/50}
-      if(t?.[0]==='hold'&&button)I.act=true
+      if(t?.[0]==='hold'&&button&&i%10===1)I.act=true
     }else if(user==='b'){
       // 朝投影後的標記推，畫面外則跟隨箭頭。
       const projected=g.screen(goal)
@@ -156,14 +290,39 @@ function story(m:number,user:string){
       I.mx=Math.cos(dir);I.my=-Math.sin(dir);I.act=!!button
     }else if(user==='c'&&i%10===1)g.tapGoal(marker.x,marker.y)
     else if(user==='d'&&i<160){I.mx=-Math.sin(a);I.my=-Math.cos(a)}
+    const mistakeNow=mistake(logStep,kind=>{
+      const before=JSON.stringify(s)
+      if(kind===2){g.pause();g.hud.veil.resume()}
+      if(kind===3){
+        g.bg(true)
+        for(let t=0;t<200;t++)g.frame(dt)
+        g.bg(false)
+        g.hud.veil.resume()
+      }
+      if(kind===4){
+        // 經正式存檔轉換再接回場景，重建導航，不調用會寫正式存檔的 API。
+        const saved=migrate(JSON.parse(before))
+        if(!saved)throw Error('存檔不能讀')
+        for(const mod of saved.sim.mods){
+          const v=g.views.get(mod.id)
+          if(v)v.m=mod
+        }
+        Object.assign(s,saved)
+        g.nav.reset()
+        if(!g.mini&&!g.run&&!g.build&&!g.cable&&g.mode==='walk'&&id!=='look')g.begin(true)
+      }
+      expect(JSON.parse(JSON.stringify(s))).toEqual(JSON.parse(before))
+    })
+    if(mistakeNow===0)I.act=true
+    if(mistakeNow===1){I.mx=-Math.sin(a);I.my=-Math.cos(a);I.act=false}
     I.steer=!!(I.mx||I.my)
     if(user==='idle' && i===1400){
-      expect(s.crate).toBe(true);expect(g.step.id).toBe('solar')
+      expect(s.crate).toBe(false);expect(g.step.id).toBe('look');expect(V.Distance(pos,new V(HOME.first[0],0,HOME.first[1]))).toBe(0)
       expect(s.flags.k_walk).toBeUndefined();expect(s.flags.k_tap_box).toBeUndefined()
       expect(s.sim.mods.some((m:any)=>m.kind==='solar')).toBe(false)
       return
     }
-    if(user==='d'&&I.rescued&&i%40===0){I.touches++;I.rescued=false}
+    if(user==='d'&&i===220)I.touches++
     if(I.act||I.steer)I.rescued=false
     I.touching=I.steer
     g.navigate(dt)
@@ -182,6 +341,7 @@ function story(m:number,user:string){
     if(g.build)g.ghost(dt)
     if(g.cable){g.cable.t=-1;g.cableTick(dt)}
     const mini=g.mini
+    const altitude=mini?.pos?.y, phaseTime=mini?.T, scanning=g.run?.devs.reduce((a:number,v:any)=>a+v.k,0)
     g.interact(dt,false,I.act)
     if(mini===g.mini)mini?.update(g,dt,false)
     if(id==='refill'&&d<4)s.sim.suitO2=Math.min(1,s.sim.suitO2+dt*.3)
@@ -189,28 +349,32 @@ function story(m:number,user:string){
     if(mini?.res?.ok===false)log.fail++
     const step=g.step
     step.tick?.(g,dt)
+    if(project&&s.proj.includes(project.id)){expect(s.sp).toBe(0);completed=true}
+    if(level==='freeCable'&&!g.loose()||level==='freeHarvest'&&s.sim.grow<.98)completed=true
     if(step.done(g)){
       if(STEPS[s.step+1]?.m!==m)completed=true
       else g.goto(s.step+1)
     }
     g.coach(dt,g.goal())
     const approach=V.Distance(old,goal)-V.Distance(pos,goal)
-    log.tick(completed||s.step!==STEPS.indexOf(step)||approach>.02||g.hold>0&&g.wasOn)
-    if(user!=='idle'&&log.time-log.last>(user==='d'?23:15))throw Error(JSON.stringify({m,user,id,d,button,tip,pos:pos.asArray(),nav:g.nav,mode:g.mode,goal:goal.asArray()}))
+    log.tick((mini?.presenting&&(altitude!==mini.pos?.y||phaseTime!==mini.T))||scanning!==g.run?.devs.reduce((a:number,v:any)=>a+v.k,0)||completed||g.step!==step||logStep!==objective()||approach>.02||g.hold>0&&g.wasOn)
+    if(user!=='idle'&&log.time-log.last>(15))throw Error(JSON.stringify({m,user,id,d,button,tip,pos:pos.asArray(),nav:g.nav,mode:g.mode,goal:goal.asArray()}))
   }
   expect(user).not.toBe('idle')
   expect(completed,JSON.stringify({step:g.step.id,pos:pos.asArray(),nav:g.nav})).toBe(true)
-  log.result('劇情'+m,user)
+  log.result(level,user)
 }
-function rope(leg:1|2,user:string){
-  const f=rig(leg),path=pitches(f),root=element(),log=new Log()
+function rope(leg:1|2,user:string,day=''){
+  const f=rig(leg,day),path=pitches(f),root=element(),log=new Log(),mistake=mistakes(user)
   const c=new Pilot({helpOn:true,leftHand:false,hud:{},snd:silent()} as any,root)
   const history:any[]=[]
   for(let i=0;i<12000&&f.i<path.length;i++){
     const p=path[f.i],q=coords(f,p),dx=p.x-q.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1
     const x=VP.w/2+dx*22,y=VP.h/2-dy*22
-    c.paint(x,y,VP.w/2,VP.h/2,dx,dy,f.i,path.length,['rope','sci','flag'],f.docked)
+    c.paint(x,y,VP.w/2,VP.h/2,dx,dy,f.i,path.length,['rope',leg===1?'sci':'beacon','flag'],f.docked)
+    assertStage(root,f.docked?(leg===1?'sci':'beacon'):'rope')
     const mark=(c as any).point
+    log.observe([f.i,f.docked,q.x,q.y].join(),mark,root.querySelector('.stages').style['data-stage'],root.querySelector('.destination i').style['data-icon'])
     if(i%10===0){
       log.check((c as any).point,[[q.x,q.y],[p.x,p.y]],[p.x,p.y],[q.x,q.y])
       if(!mark.edge)expect(Math.abs(mark.x-x)).toBeLessThanOrEqual(3)
@@ -222,22 +386,22 @@ function rope(leg:1|2,user:string){
     const h=root.querySelector('.move i')
     history.push([h.hidden?0:parseFloat(h.style['--dx'])/36,h.hidden?0:-parseFloat(h.style['--dy'])/36,f.docked])
     const sample=history.length>20?history.shift():[0,0,false]
-    if(user==='a'){
+    if(user==='a'||user.startsWith('e')){
       c.stick.x=sample[0];c.stick.z=sample[1]
       if(sample[2])root.querySelector('.work').onpointerdown()
     }else if(user==='c'&&i%10===1){
       const e={clientX:mark.x,clientY:mark.y,pointerId:1,type:'pointerup',target:{closest:()=>null}}
       root.onpointerdown(e);root.onpointerup(e)
     }else if(user==='b'||user==='d'){
-      const k=user==='b'?1:i<160?-1:0
+      const k=user==='b'?1:i<160?-1:i<220?0:1
       const dir=mark.edge?mark.angle:Math.atan2(y-VP.h/2,x-VP.w/2)
       c.stick.x=user==='b'?Math.cos(dir):k*dx/d;c.stick.z=user==='b'?-Math.sin(dir):k*dy/d
-      if(f.docked&&user==='b')root.querySelector('.work').onpointerdown()
+      if(f.docked&&(user==='b'||i>=220))root.querySelector('.work').onpointerdown()
     }
-    if(user==='d'&&(c as any).spent&&i%40===0){
-      const e={clientX:25,clientY:25,pointerId:4,type:'pointerup',target:{closest:()=>null}}
-      root.onpointerdown(e);root.onpointerup(e)
-    }
+
+    const error=mistake(f.i+'-'+f.docked,kind=>interrupt(c,f,kind))
+    if(error===0)root.querySelector('.work').onpointerdown()
+    if(error===1){c.stick.x=-dx/d;c.stick.z=-dy/d}
     const u=c.input(dx,dy,f.docked,dt,f)
     if(!u){log.tick(false);continue}
     const event=traverse(f,path,u.x,-u.y,c.working,dt,true)
@@ -246,12 +410,144 @@ function rope(leg:1|2,user:string){
     log.tick(!!event||Math.hypot(at.x-p.x,at.y-p.y)<d-.02&&!f.docked)
   }
   expect(f.i).toBe(path.length)
-  if(user==='d')expect(f.assisted).toBe(true)
-  log.result('繩降'+leg,user)
+  if(user==='d')expect(f.time).toBeGreaterThan(8)
+  log.result((day?'dailyRope':'rope')+leg,user)
 }
-for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const user of 'abcd'){
-  for(const m of [1,2,3,5])it(w+' '+user+' 劇情'+m,()=>{Object.assign(VP,{w,h});story(m,user)})
-  for(const leg of [1,2] as const)it(w+' '+user+' 繩降'+leg,()=>{Object.assign(VP,{w,h});rope(leg,user)})
+function assertStage(root:any,icon:string){
+  const key=root.querySelector('.stages').style['data-stage']
+  const a=key.slice(0,-1).split(',')
+  if(a.length!==3||a[Number(key.at(-1))]!==icon||root.querySelector('.destination i').style['data-icon']!==icon)
+    throw Error('目標與步驟不同 '+key+' '+icon)
+}
+function interrupt(c:Pilot,f:any,kind:number){
+  const g=(c as any).g,before=JSON.stringify(f)
+  c.drop()
+  if(kind===4)Object.assign(f,JSON.parse(before))
+  else{
+    const k=kind===2?'paused':'shell'
+    g[k]=true
+    for(let i=0;i<(kind===2?10:200);i++)if(!c.blocked)throw Error('暫停中仍可操作')
+    g[k]=false
+  }
+  expect(JSON.stringify(f)).toBe(before)
+}
+function moon(level:string,user:string){
+  const day=level.startsWith('daily')?'2026-12-29':''
+  const f=moonStart(level.endsWith('1')?1:2,day),path=moonRoute(f),pilot=new MoonPilot(),log=new Log(),mistake=mistakes(user)
+  const root=element(),book:MoonLog={},g:any={phobos:{f},helpOn:true,leftHand:false,hud:{},snd:silent()}
+  const c=new Pilot(g,root),history:any[]=[]
+  let paused=0
+  for(let i=0;i<16000&&f.mode!=='end';i++){
+    const {goal,x,z}=legPoints(f,path),phase=stageOf(f),dock=tapping(f),visible=moving(f)
+    const key=f.i+'-'+f.mode,a=[x+(goal.x-x)*f.u,z+(goal.z-z)*f.u],b=[goal.x,goal.z]
+    const d=Math.hypot(b[0]-a[0],b[1]-a[1])
+    const face=faces(f.leg)
+    if(visible){
+      c.paint(VP.w*.54,VP.h*.55,VP.w*.34,VP.h*.71,0,d,f.i,path.length,face,dock,false,
+        {phase,show:f.mode==='walk',aid:pilot.returning,dt})
+      const mark=(c as any).point
+      log.observe(key,mark,root.querySelector('.stages').style['data-stage'],root.querySelector('.destination i').style['data-icon'])
+      assertStage(root,f.leg===1?['beacon','dish','sat'][Math.floor(f.i/3)]:f.i<4?'jet':f.i<7?'two':'home')
+      if(i%10===0)log.check(mark,[a,b],b,a)
+    }else log.observe(key,null,'','',true)
+    const hand=root.querySelector('.move i')
+    history.push([visible&&!hand.hidden?-parseFloat(hand.style['--dy'])/36:0,dock])
+    const delayed=history.length>20?history.shift():[0,false]
+    const err=mistake(key,kind=>{interrupt(c,f,kind);paused++})
+    const tap=()=>root.querySelector('.work').onpointerdown()
+    if(visible){
+      if(err===0){tap();c.nav.errors++}
+      else if(err===1||user==='d'&&i<160)c.stick.z=-1
+      else if(user==='d'&&i<220)c.drop()
+      else if(user==='c'){
+        if(i%10===1){
+          const p=(c as any).point,e={clientX:p.x,clientY:p.y,pointerId:1,type:'pointerup',target:{closest:()=>null}}
+          root.onpointerdown(e);root.onpointerup(e)
+        }
+      }else if(user==='b'){c.stick.z=1;if(dock)tap()}
+      else {c.stick.z=delayed[0];if(delayed[1])tap()}
+    }
+    const last=f.walk
+    const event=pilot.tick(f,path,book,dt,{...c.stick,walk:c.nav.walking,tap:c.working,touch:c.touches,errors:c.nav.errors},true)
+    if(event){c.drop();c.nav.reset();c.working=false}
+    log.tick(!!event||!visible||f.walk>last||f.mode==='coast')
+  }
+  expect(f.mode).toBe('end')
+  if(user.startsWith('e'))expect(paused).toBeGreaterThan(0)
+  if(user==='a'){
+    expect(f.time).toBeGreaterThanOrEqual(f.leg===1?120:180)
+    expect(f.time).toBeLessThanOrEqual(f.leg===1?180:300)
+    expect(f.assisted).toBe(false)
+  }
+  log.result(level,user)
+}
+for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const user of players){
+  for(const level of ['moon1','moon2','dailyMoon1','dailyMoon2'])
+    it(w+' '+user+' 關 '+level,()=>{Object.assign(VP,{w,h});moon(level,user)})
+}
+
+function air(level:string,user:string){
+  const day=level.startsWith('daily')?'2026-12-29':'',storm=level.endsWith('storm')
+  const leg=level.endsWith('1')?1:2
+  const f=launch(leg,day),path=flightPath(f),s=depart(day),jobs=stormRoute(day),walk=new StormWalk(),book={}
+  const root=element(),log=new Log(),mistake=mistakes(user)
+  const c=new Pilot({flight:!storm,helpOn:true,leftHand:false,hud:{},snd:silent(),S:{flags:{}}} as any,root)
+  const history:any[]=[]
+  for(let i=0;i<16000;i++){
+    const body=storm?s:f,j=body.i,p=storm?jobs[j]:path[j]
+    if(!p)break
+    const dock=storm&&s.ready,dx=p.x-body.x,dz=p.z-body.z,d=Math.hypot(dx,dz)||.001
+    const phase=j<3?0:j<=5?1:2
+    const icons=storm?['fold',j<5&&phase===1?'lamp':'two',phase===2?jobs[j].job:'home']:['jet','beacon',leg===1?'down':'ice']
+    c.paint(VP.w/2+dx*10,VP.h*.71-dz*10,VP.w/2,VP.h*.71,dx,dz,j,storm?jobs.length:path.length,icons,dock,false,
+      storm?{phase,show:true,aid:false,dt}:undefined)
+    const mark=(c as any).point
+    log.observe([j,dock,body.x,body.z].join(),mark,root.querySelector('.stages').style['data-stage'],root.querySelector('.destination i').style['data-icon'])
+    assertStage(root,storm?jobs[j].job:j===path.length-1?icons[2]:'beacon')
+    if(i%10===0)log.check(mark,[[body.x,body.z],[p.x,p.z]],[p.x,p.z],[body.x,body.z])
+    const h=root.querySelector('.move i')
+    history.push([h.hidden?0:parseFloat(h.style['--dx'])/36,h.hidden?0:-parseFloat(h.style['--dy'])/36,dock])
+    const a=history.length>20?history.shift():[0,0,false]
+    const error=mistake(j+'-'+dock,kind=>interrupt(c,body,kind))
+    if(error===0)root.querySelector('.work').onpointerdown()
+    if(error===1||user==='d'&&i<160){c.stick.x=-dx/d;c.stick.z=-dz/d}
+    else if(user==='d'&&i<220)c.drop()
+    else if(user==='c'){
+      if(i%10===1){
+        const e={clientX:mark.x,clientY:mark.y,pointerId:1,type:'pointerup',target:{closest:()=>null}}
+        root.onpointerdown(e);root.onpointerup(e)
+      }
+    }else if(user==='b'){
+      const dir=mark.edge?mark.angle:Math.atan2(-dz,dx)
+      c.stick.x=Math.cos(dir);c.stick.z=-Math.sin(dir)
+      if(dock)root.querySelector('.work').onpointerdown()
+    }else{
+      c.stick.x=a[0];c.stick.z=a[1]
+      if(a[2])root.querySelector('.work').onpointerdown()
+    }
+    if(storm){
+      const event=walk.move(s,jobs,book,0,dt,{x:c.stick.x,z:c.stick.z,tap:c.working,walk:c.nav.walking,touch:c.touches},true)
+      if(event){c.working=false;c.nav.reset()}
+    }else{
+      const u=c.input(dx,dz,false,dt,f)
+      if(u)pilot(f,path,u.x,u.y,dt,true)
+      if(j!==f.i)c.finish()
+    }
+    log.tick(j!==body.i||dock!==!!(storm&&s.ready)||Math.hypot(p.x-body.x,p.z-body.z)<d-.02)
+    if(log.gap>15)throw Error(JSON.stringify({level,user,j,body,d}))
+  }
+  expect(storm?s.i:f.i).toBe(storm?jobs.length:path.length)
+  log.result(level,user)
+}
+for(const user of players){
+  for(const level of ['flight1','flight2','dailyFlight2','storm','dailystorm'])
+    it('915 '+user+' 關 '+level,()=>{Object.assign(VP,{w:915,h:412});air(level,user)})
+  for(const leg of [1,2] as const)it('915 '+user+' 關 dailyRope'+leg,()=>{Object.assign(VP,{w:915,h:412});rope(leg,user,'2026-12-29')})
+}
+for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const user of (w===915?players:[...'abcd'])){
+  for(const level of w===915?['1','2','3','4','5','6','7','8','11','survey','free','freeCable','freeSignal','freeHarvest',...PROJ.map(p=>'proj-'+p.id),...Object.keys(TYPES),...TRIALS.map(t=>t.id)]:['1','2','3','5'])
+    it(w+' '+user+' 關 '+level,()=>{Object.assign(VP,{w,h});story(level,user)})
+  for(const leg of [1,2] as const)it(w+' '+user+' 關 rope'+leg,()=>{Object.assign(VP,{w,h});rope(leg,user)})
 }
 
 it('幫忙可關閉，走偏後新觸控立即收回控制權',()=>{
@@ -259,7 +555,7 @@ it('幫忙可關閉，走偏後新觸控立即收回控制權',()=>{
   for(let i=0;i<240;i++)expect(n.update(dt,2,-1,1,false)).toBe(false)
   expect(n.returning).toBe(false)
   n.reset()
-  for(let i=0;i<125;i++)n.update(dt,5,-1,1,true)
+  for(let i=0;i<125;i++)n.update(dt,5,-1,1,true,false,true)
   expect(n.returning).toBe(true)
   n.update(dt,5,.1,2,true)
   expect(n.returning).toBe(false)
@@ -290,7 +586,7 @@ it.each([[640,300],[915,412],[1200,540]])('%i×%i 首頁、暫停、雙手配置
   }
 })
 
-it('首次進場七十秒不碰只拿第一箱，下一步等玩家',()=>story(1,'idle'))
+it('首次進場七十秒不碰不走路也不拿箱子',()=>story('1','idle'))
 it('三秒提示、六秒帶路，同動作學會後二十秒才代做，手指按著不接管',()=>{
   const n=new Guidance()
   n.update(0,5,0,0,true)
@@ -367,13 +663,23 @@ it('靠近 80 像素才縮小，距離數字留在目標上方',()=>{
   expect(close.size).toBeLessThan(far.size)
   expect(close.y+38*close.size).toBeLessThan(265)
 })
-it('繩降放手只帶到第一站，採樣等下一次觸碰，也不算學會',()=>{
+it('已學過飛行，在信標旁等待不扣星，直到真正帶路才算協助',()=>{
+  const c=new Pilot({flight:{},helpOn:true,hud:{},snd:silent(),S:{flags:{k_fly:1}}} as any,element())
+  const f={assisted:false}
+  for(let i=0;i<160;i++)c.input(3,0,false,.05,f)
+  expect(c.nav.returning).toBe(true)
+  expect(f.assisted).toBe(false)
+  for(let i=0;i<260;i++)c.input(3,0,false,.05,f)
+  expect(f.assisted).toBe(true)
+})
+
+it('繩降完全未操作不會自己出發或採樣',()=>{
   const f=rig(1),path=pitches(f),S={flags:{}},root=element()
   const c=new Pilot({helpOn:true,hud:{},snd:silent(),S} as any,root)
   for(let i=0;i<1200;i++){
     const p=path[f.i],q=coords(f,p),u=c.input(p.x-q.x,q.y-p.y,f.docked,dt,f)
     if(u&&traverse(f,path,u.x,-u.y,c.working,dt,true))c.finish()
   }
-  expect(f.docked).toBe(true);expect(f.i).toBe(0);expect(f.assisted).toBe(true)
+  expect(f.docked).toBe(false);expect(f.i).toBe(0);expect(f.assisted).toBe(false)
   expect(S.flags).toEqual({})
 })

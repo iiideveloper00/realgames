@@ -98,9 +98,10 @@ export class Spider {
   /** 玩家咬：打最近的腿；它累了咬腹部加倍 */
   bitten(p: THREE.Vector3): boolean {
     if (!this.active || this.pw >= 0 || this.st === 'dying' || this.st === 'dead') return false; let b: Leg | null = null, bd = 7.5; for (const l of this.legs) for (const q of [l.pts[3], l.pts[2]]) { const d = q.distanceTo(p); if (d < bd) { bd = d; b = l } } const belly = p.distanceTo(_a.copy(this.c).addScaledVector(this.f, -6 * K)) < 13
-    if (!b && !belly) return false; const k = this.st === 'tired' || this.st === 'recover' ? 2 : 1; if (b) b.hp -= 9 * k; this.hp -= (belly ? 1.1 : 0.6) * k; this.g.fx.crumbs(p, 4); return true
+    // 亮起的咬擊必須打得到，包含跳蛛轉身、腳尖離開按下位置的那一格。
+    if (!b && !belly && (!this.g.save.assist || p.distanceTo(this.c)>21)) return false; const k = this.st === 'tired' || this.st === 'recover' ? 2 : 1; if (b) b.hp -= 9 * k; this.hp -= (belly ? 1.1 : 0.6) * k * (this.g.save.assist?2:1); this.g.fx.crumbs(p, 4); return true
   }
-  struggle() { if (this.st !== 'grab' || this.target !== 'player') return; this.prey -= 0.145; this.g.shake(0.25); if (this.prey <= 0) { this.g.coach.learn('tap'); this.release() } }
+  struggle() { if (this.st !== 'grab' || this.target !== 'player') return; this.prey -= this.g.save.assist?1:0.145; this.g.shake(0.25); if (this.prey <= 0) { this.g.coach.learn('tap'); this.release() } }
   private release() { const p = this.g.player; p.held = 0; this.g.hud.struggle(-1); p.b.curl = 0; _a.copy(this.f).multiplyScalar(48).setY(46); p.inv = 1.6; p.fling(_a); this.set('recover'); this.g.audio.play('escape') }
   private set(s: St) { this.st = s; this.t = 0 }
   update(dt: number) {
@@ -125,7 +126,7 @@ export class Spider {
         } break
       }
       case 'grab': { hT = 3.4; rT = 0.35; const j = _a.copy(this.c).addScaledVector(this.f, 5.4 * K).addScaledVector(this.n, -2.4 * K + Math.sin(this.t * 17) * 0.3)
-        if (this.target === 'player') { pl.b.c.copy(j); pl.b.vel.set(0, 0, 0); pl.b.basis(); for (let i = 0; i < pl.b.legs.length; i++) pl.b.home(i, pl.b.legs[i].foot).addScaledVector(pl.b.n, 0.6); pl.hp -= dt * 13; this.prey = Math.min(1, this.prey + dt * 0.05); if (L.length >= 4) this.prey -= dt * 0.35; g.hud.struggle(this.prey); if (pl.hp <= 0) { pl.held = 0; pl.dead = true; pl.hp = 0; g.playerDown(); this.set('recover'); g.hud.struggle(-1) } else if (this.prey <= 0) { this.release(); g.hud.struggle(-1) } }
+        if (this.target === 'player') { pl.b.c.copy(j); pl.b.vel.set(0, 0, 0); pl.b.basis(); for (let i = 0; i < pl.b.legs.length; i++) pl.b.home(i, pl.b.legs[i].foot).addScaledVector(pl.b.n, 0.6); pl.hp = Math.max(g.save.assist?1:0,pl.hp-dt*13); this.prey = Math.min(1, this.prey + dt * 0.05); if (L.length >= 4) this.prey -= dt * 0.35; g.hud.struggle(this.prey); if (pl.hp <= 0) { pl.held = 0; pl.dead = true; pl.hp = 0; g.playerDown(); this.set('recover'); g.hud.struggle(-1) } else if (this.prey <= 0) { this.release(); g.hud.struggle(-1) } }
         else if (this.grabbed) { const a = this.grabbed; a.b.c.copy(j); a.b.f.crossVectors(this.f, this.n); a.b.n.copy(this.n); a.b.basis(); a.b.curl = 0.4 + 0.3 * Math.sin(this.t * 25); for (let i = 0; i < a.b.legs.length; i++) a.b.home(i, a.b.legs[i].foot); if (this.t > 1.5) { a.b.c.y -= 1; g.colony.kill(a); this.grabbed = null; this.set('recover') } } else this.set('recover'); break }
       case 'recover': hT = 3.3; look = tgt(); if (this.t > 1.9) { this.prey = Math.random(); this.set('stalk') } break
       case 'warn': hT = 2.2 + Math.sin(this.t * 60) * 0.35; rT = 0.2; if (this.t > 1.25) { this.shook = 0; this.set('shake'); g.audio.play('shake') } break
@@ -157,6 +158,9 @@ export class Spider {
   private th = K
   private put(i: number, l: Leg, k: number) { for (let j = 0; j < 3; j++) this.bt.set(0, 4 + j * 8 + i, bone(l.pts[j], l.pts[j + 1], this.n, (l.k === 0 ? 1.22 : 1) * this.th), k) }
   /** 死後：仰身縮腳，跟著被搬運的食物走 */
+  restoreCatch(item:Item){
+    this.gone();this.st='dead';this.item=item;this.show(true)
+  }
   private corpse() {
     const it = this.item!; if (it.done) { this.show(false); this.item = null; return } const s = it.o.scale.x * K; this.th = s; this.c.copy(it.o.position).addScaledVector(this.n, 0); this.q.copy(it.o.quaternion).multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), 2.7)); this.n.set(0, 1, 0).applyQuaternion(this.q); this.f.set(0, 0, 1).applyQuaternion(this.q); this.body(s, 0, 0.08, 0, true)
     for (let i = 0; i < this.legs.length; i++) { const l = this.legs[i]; const z = HIP[l.k]

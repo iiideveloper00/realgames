@@ -9,7 +9,7 @@ import type { Tex } from './tex'
 export { height, normalAt }
 
 // 亮度當高度的凹凸：每個像素各自往右、往下多取一次樣（不用 2×2 導數，才不會出現方塊雜訊）
-const BUMP = `vec2 gH; vec3 lumBump(vec3 N,vec3 vp,vec2 dh,float k){ vec3 sx=dFdx(vp),sy=dFdy(vp); vec3 r1=cross(sy,N),r2=cross(N,sx); float d=dot(sx,r1); vec3 g=sign(d)*(dh.x*r1+dh.y*r2); return normalize(abs(d)*N-g*k/(1.+dot(vp,vp)*.004)); }
+export const BUMP = `vec2 gH; vec3 lumBump(vec3 N,vec3 vp,vec2 dh,float k){ vec3 sx=dFdx(vp),sy=dFdy(vp); vec3 r1=cross(sy,N),r2=cross(N,sx); float d=dot(sx,r1); vec3 g=sign(d)*(dh.x*r1+dh.y*r2); return normalize(abs(d)*N-g*k/(1.+dot(vp,vp)*.004)); }
 float lm(vec3 c){ return dot(c,vec3(.33)); }`
 export function rockMaterial(t: Tex, lite: boolean) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, vertexColors: false })

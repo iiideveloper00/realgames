@@ -21,8 +21,9 @@ function rough(seed: number, detail: number, flat: number, sc: number[]) {
 export function rockMaterial(alb: THREE.Texture | null, det: THREE.Texture | null, strata = '') {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff })
   if (strata) m.customProgramCacheKey = () => strata
+  const maps = m.userData.rockMaps = { tAlb:{value:alb}, tDet:{value:det} }
   m.onBeforeCompile = s => {
-    inject(s); s.uniforms.tAlb = { value: alb }; s.uniforms.tDet = { value: det }
+    inject(s); Object.assign(s.uniforms, maps)
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN2;').replace('#include <project_vertex>', `#include <project_vertex>
 vec4 wp4 = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING

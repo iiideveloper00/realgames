@@ -13,6 +13,10 @@ function polarBadge(i:number) {
   return '<span class="polarBadge" aria-hidden="true">'+S(shape)+'</span>'
 }
 export const IC = {
+  suction: S('<path d="M4 17Q5 10 10 10V6H8V3H16V6H14V10Q19 10 20 17ZM2 20H22M2 7L5 11M22 7L19 11"/>'),
+  release: S('<path d="M4 16Q6 11 10 11V5L7 8M17 8L14 5V11Q18 11 20 16ZM2 21H8M16 21H22"/>'),
+  ray: S('<path d="M2 6Q9 9 10 5L12 7L14 5Q15 9 22 6Q17 15 12 16Q7 15 2 6ZM12 16Q13 20 10 22"/>'),
+  summit: S('<path d="M1 20L8 10L11 14L16 6L23 20ZM14 4L16 1L18 4"/>'),
   hatch: S('<ellipse cx="12" cy="13" rx="5" ry="6"/><circle cx="12" cy="4" r="2"/><path d="M7 10Q1 6 2 15L7 12M17 10Q23 6 22 15L17 12M9 18L6 21M15 18L18 21"/>'),
   flare: S('<path d="M2 9H6L10 6V18L6 15H2ZM14 12H22M13 7L20 3M13 17L20 21M14 9L21 7M14 15L21 17"/>'),
   snip: S('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M8 15L20 3M16 15L4 3"/>'),
@@ -338,12 +342,13 @@ export class Hud {
     b.onclick=()=>window.parent.postMessage({type:'portal-home'},location.origin)
     parent.append(b)
   }
-  title(go:()=>void,chart:()=>void,_meet?:unknown,_eco?:HTMLElement,_nova?:unknown,next=''){
+  title(go:()=>void,chart:()=>void,_meet?:unknown,_eco?:HTMLElement,_nova?:unknown,next='',pod=0){
     const e=el('div','scr title','<h1>深海潛航</h1>'),r=el('div','row'),b=el('button','go','玩')
     const k=el('button','ib atlasEntry',IC.chart)
     k.setAttribute('aria-label','碼頭海圖');k.onclick=chart;b.onclick=go
     r.append(b);r.insertAdjacentHTML('beforeend',HAND)
     e.append(el('p','','下一站　'+next),r,k)
+    if(pod)e.append(el('div','homePod',IC.ray+(pod>1?IC.beluga+IC.beluga:'')))
     this.portalHome(e);this.screen(e)
   }
   /** 入口網站的選單開著：按到一半的長按取消、飛到一半的照片停住，回來接著演 */
@@ -398,7 +403,7 @@ export class Hud {
     for(const zone of Object.keys(ZONES) as ZoneId[]){
       const grade=' CBAS'[d.atlas?.[zone]??0]?.trim() || ''
       const card=el('span', (grade?'earned ':'')+(zone===d.today?'today':''),
-        '<img loading="lazy" src="img/'+(zone==='moon'?'turtle':'z_'+zonePic(zone))+'.webp" alt="'+ZONES[zone].zh+'">'+(zone==='floe'&&grade?polarBadge(15):'')+'<b>'+grade+'</b>')
+        '<img loading="lazy" src="img/'+(zone==='passage'?'whaleshark':zone==='moon'?'turtle':'z_'+zonePic(zone))+'.webp" alt="'+ZONES[zone].zh+'">'+(zone==='floe'&&grade?polarBadge(15):'')+'<b>'+grade+'</b>')
       card.dataset.grade=grade
       album.append(card)
     }
@@ -413,7 +418,7 @@ export class Hud {
     bk.setAttribute('aria-label', '返回'); bk.onclick = () => (s.tab === 'book' ? cb.back() : cb.tab('go')); top.append(bk); if (s.tab !== 'book') /* 圖鑑只有照片，其他都從海圖進去 */ { for (const [k, n, ic] of [['job', '海圖', IC.chart], ['base', '基地', IC.base], ['gear', '潛艇', IC.sub], ['book', '圖鑑', IC.book]] as [Tab, string, string][]) { const on = k === s.tab || (k === 'job' && sea), b = el('button', on ? 'on' : '', `${ic}<span>${n}</span>${s.dots.includes(k) ? '<i></i>' : ''}`); b.setAttribute('aria-label', n); b.onclick = () => { if (!on) cb.tab(k === 'job' ? cb.home() : k) }; top.append(b) } top.append(el('span', 'sp')); if (!sea) { const b = el('button', 'go tg', '出發'); b.onclick = cb.go; top.append(b) } /* 每一頁都看得到出發 */ top.append(el('b', 'pt', P(s.pts))) } e.append(top, body)
     if (sea) { // 海圖上的照片圖釘：點哪裡就去哪裡
       const l = el('div', 'sea', '<canvas></canvas>'), r = el('div', 'det'), pins: { b: HTMLElement; x: number; z: number; far: boolean; i: number }[] = [], day = s.tab === 'day', d = s.day
-      const thumb=(i:number,pic:string)=>i===16 || (i===DAILY && d.today==='moon')?'turtle':'z_'+pic
+      const thumb=(i:number,pic:string)=>i===18?'spermwhale':i===17||i===DAILY&&d.today==='passage'?'whaleshark':i===16 || (i===DAILY && d.today==='moon')?'turtle':'z_'+pic
       const pin = (i: number, pic: string, name: string, x: number, z: number, cls: string, h: string, f: () => void) => { const b = el('button', 'pin ' + cls, `<img src="img/${thumb(i,pic)}.webp" alt="">${(i===14||i===15)&&s.open(i)?polarBadge(i):''}${h}`); if (i === s.current) { b.classList.add('here'); b.setAttribute('aria-current','location') }
         b.setAttribute('aria-label', name + (i === s.current ? ' 目前位置' : '')); b.dataset.i = String(i); b.onclick = f; l.append(b); pins.push({ b, x, z, far: x > 500, i }); return b }
       MISSIONS.forEach((m, i) => { const lock = !s.open(i), b = pin(i, m.pic, m.name, m.at[0], m.at[1], `${s.fin[i] ? 'ok' : ''} ${lock ? 'lock' : ''} ${!day && i === s.sel ? 'sel' : ''} ${s.next.tab === 'job' && s.next.sel === i ? 'rec' : ''}`, lock ? IC.lock : s.fin[i] ? star(s.fin[i]) : '', () => { if (!lock) return cb.sel(i); b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); const q = pins.find((q) => q.i === (s.fin[m.after] || m.after < 0 ? m.also : m.after))!.b; q.classList.add('rec') }) })
@@ -465,8 +470,15 @@ export class Hud {
       body.append(g) }
     this.screen(e)
   }
-  /** 結算：後面有一隻還沒見過的大傢伙游過去 */
-  result(r: Result, cb: { ok: () => void; again: () => void }, tease = '') { const e = el('div', 'scr mid res', `${tease ? `<img class="tz" src="img/s_${tease}.webp" alt="">` : ''}<div class="rt">${r.grade ? `<b class="big ${r.grade}">${r.grade}</b>` : star(r.stars.filter((s) => s.ok).length)}<div><h1>${r.title}</h1><p>${r.sub}</p></div></div><ul>${r.stars.map((s) => `<li class="${s.ok ? 'ok' : ''}">${s.t}</li>`).join('')}</ul><b class="pt">${IC.pts}+${r.pts.toLocaleString()}</b>${r.next ? `<p class="nx">${r.next}</p>` : ''}`), w = el('div', 'row'), a = el('button', 'go', '回船上'), b = el('button', 'ghost', '再潛'); a.onclick = cb.ok; b.onclick = cb.again; w.append(a, b); e.append(w); this.screen(e) }
+  result(r: Result, cb: { ok: () => void; again: () => void; home: () => void; next?: () => void }) {
+    const page=el('div','scr res',star(r.stars.filter(s=>s.ok).length))
+    const row=el('div','row'), go=el('button','go',cb.next?'下一關':'回船上')
+    const again=el('button','ib',IC.again),home=el('button','ib',S('<path d="M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10"/>'))
+    again.setAttribute('aria-label','重玩');home.setAttribute('aria-label','主頁')
+    go.onclick=cb.next??cb.ok;again.onclick=cb.again;home.onclick=cb.home
+    row.append(again,go,home);page.append(row)
+    this.screen(page)
+  }
   middle(t: string, p: string, bs: [string, () => void, boolean?][], extra?: HTMLElement) { const e = el('div', 'scr mid', `${t ? `<h1>${t}</h1>` : ''}${p ? `<p>${p}</p>` : ''}`); if (extra) e.append(extra); const r = el('div', 'row'); for (const [n, f, main] of bs) { const b = el('button', main ? 'go' : 'ghost', n); b.onclick = f; r.append(b) } e.append(r); this.screen(e) }
   /** 省電：一顆圖示，亮著就是開 */
   eco(on: boolean, f: (on: boolean) => void) { const b = el('button', 'ib eco' + (on ? ' on' : ''), IC.eco); b.setAttribute('aria-label', '省電'); b.setAttribute('aria-pressed', String(on)); b.onclick = (e) => { e.stopPropagation(); on = !on; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); f(on) }; return b }
@@ -490,7 +502,7 @@ export class Hud {
       h.querySelectorAll<HTMLElement>('.mk').forEach((m, i) => { const e = i > 6; m.className = 'mk ' + 'ocswd'[i % 5] + (e ? ' e' : ''); m.style.transform = `translate(${60 + i * 50}px,${120 + (i % 3) * 60}px)`; m.firstElementChild!.innerHTML = e ? '<path d="M5 4l15 8-15 8 4-8z"/>' : ['<path d="M12 4l8 8-8 8-8-8z"/>', '<circle cx="12" cy="12" r="5"/>', '<path d="M4 13h16l-3 5H7zM12 13V5l5 5"/>'][i % 3]; if (e) (m.firstElementChild as SVGElement).style.transform = `rotate(${i}rad)`; m.lastElementChild!.textContent = `${i}62 m？` })
       await raf()
       const fly: [HTMLElement, number][] = [] /* 照片飛到一半的三個樣子 */; q('.crack').style.opacity = '.5'; q('.card').className = 'card in'; q('.card').innerHTML = `<b>鯨鯊</b>${star(2)}<em>+1234567890</em>`; q('.toast').className = 'toast in w'; q('.toast').textContent = '超過耐壓'; q('.rad').className = 'rad in'; q('.rad').textContent = '永海號失聯'; q('.vf').classList.add('ok'); q('.vf .msg').textContent = '靠近一點'
-      q('.obj').innerHTML = '<div class="dots"><i class="on"></i><i></i></div><div class="slots"><i><img src="img/s_manta.webp" alt=""></i><i class="nx"><img src="img/s_turtle.webp" alt=""></i><i class="on"><img src="img/turtle.webp" alt=""></i></div><span>0:00</span><b>找到沉船</b>'; { const c = document.createElement('canvas'), e = el('div', 'pho', '<p><b>綠蠵龜</b><em>+90</em></p>'); c.width = 320; c.height = 200; e.prepend(c); c.getContext('2d')?.fillRect(0, 0, 320, 200); const f = el('div', 'fl'); f.style.opacity = '.5'; for (const t of [60, 500, 1500]) { const g = e.cloneNode(true) as HTMLElement, k = g.querySelector('canvas')!; k.getContext('2d')?.drawImage(c, 0, 0); fly.push([g, t]); h.append(g) } h.append(f, e, el('div', 'bk', IC.book)); /* 四格剪影的真圖先解碼好 */ for (const k of ['fusilier', 'angelfish', 'turtle', 'manta', 'whaleshark']) for (const s of ['', 's_']) { const i = new Image(); i.src = `img/${s}${k}.webp`; this.keep.push(i) } }; q('.depth').classList.add('nl'); q('.depth em').textContent = '1,500 m'; h.querySelectorAll('.ring').forEach((r, i) => { r.classList.add(i ? 'half' : 'low'); r.lastElementChild!.textContent = '20' }); q('.sonar').classList.add('on')
+      q('.obj').innerHTML = '<div class="dots"><i class="on"></i><i></i></div><span>0:00</span>'; { const c = document.createElement('canvas'), e = el('div', 'pho', '<p><b>綠蠵龜</b><em>+90</em></p>'); c.width = 320; c.height = 200; e.prepend(c); c.getContext('2d')?.fillRect(0, 0, 320, 200); const f = el('div', 'fl'); f.style.opacity = '.5'; for (const t of [60, 500, 1500]) { const g = e.cloneNode(true) as HTMLElement, k = g.querySelector('canvas')!; k.getContext('2d')?.drawImage(c, 0, 0); fly.push([g, t]); h.append(g) } h.append(f, e, el('div', 'bk', IC.book)); }; q('.depth').classList.add('nl'); q('.depth em').textContent = '1,500 m'; h.querySelectorAll('.ring').forEach((r, i) => { r.classList.add(i ? 'half' : 'low'); r.lastElementChild!.textContent = '20' }); q('.sonar').classList.add('on')
       await raf()
       q('.ret').style.transform = 'translate(300px,160px)'; q('.ret .nm').textContent = '？'; q('.hint').style.cssText = 'left:420px;top:200px'
       // 和實際的拖曳、點按一樣使用 SVG 箭頭、光圈及暫停中的動畫。

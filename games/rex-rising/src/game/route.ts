@@ -46,7 +46,11 @@ export class Route {
     const p = g.player, path = this.points
     while (path.length > 1 && distance(path[0], p) < .25 + p.r * .5) path.shift()
     this.next -= dt
-    if (key !== this.key || !path.length || this.next <= 0 && (distance(this.origin, p) > .6 || distance(this.end, target) > .5)) {
+    // 動物、落點與玩家都可能在重算間隔中越過樹幹的切線。兩端移動時先檢查受影響的線段。
+    const moved = (g.chapter === -1 || g.chapter === 3) && path.length && (distance(this.origin,p) > 0 || distance(this.end,target) > 0)
+    const obstructed = moved && (this.blocked(g,p,path.length === 1 ? target : path[0]) ||
+      path.length > 1 && this.blocked(g,path[path.length-2],target))
+    if (obstructed || key !== this.key || !path.length || this.next <= 0 && (distance(this.origin, p) > .6 || distance(this.end, target) > .5)) {
       this.key = key; this.next = .32
       this.origin.x = p.x; this.origin.z = p.z
       this.end.x = target.x; this.end.z = target.z
@@ -61,6 +65,21 @@ export class Route {
           const w = side * k * (r * 1.35 + .3)
           const b = {x:x + nx*w, z:z + nz*w}
           if (!this.blocked(g,a,b) && (p.swims || ground(b.x,b.z) >= -.3)) { bend = b; break }
+        }
+        if (!bend) {
+          // 靠著樹幹起步時先退到側後方，才有空間轉彎。
+          for (const k of [1,-1,2,-2,4,-4]) {
+            const w = k*(r+.5), b = {x:a.x+nx*w+nz*r,z:a.z+nz*w-nx*r}
+            if (!this.blocked(g,a,b) && !this.blocked(g,b,target)) { bend=b; break }
+          }
+        }
+        if (!bend) {
+          // 角色被碰撞推進安全邊距時，先沿樹幹法線離開。
+          const len = Math.hypot(a.x-x,a.z-z)
+          if (len > .001 && len < r+.5) {
+            const k = (r+1)/len, b={x:x+(a.x-x)*k,z:z+(a.z-z)*k}
+            if (!this.blocked(g,a,b)) bend=b
+          }
         }
         if (!bend) break
         path.push(bend); a = bend

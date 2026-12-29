@@ -128,6 +128,8 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
         await advance(290)
         assert.equal(g.crown.run.step,0,'no takeover during continuous touch')
         canvas.emit('pointerup');await advance(340)
+        assert.equal(g.crown.run.step,0,'replay before rescue')
+        await advance(360)
         assert.equal(save.crown[16].skips,1);assert.ok(!save.tut.brace)
       }
       canvas.emit('pointerup')
@@ -198,7 +200,7 @@ export async function exercise({ICON,Game,Fx,Actor,K,Missions,Plants,Props,save,
         localStorage.setItem=write
         assert.equal(save.crown[17].step,24)
         g.paused=true;g.coach.demo('push')
-        assert.ok(g.coach.hand.on&&g.coach.hand.how==='mash')
+        assert.ok(g.coach.hand.on&&g.coach.hand.how==='tap')
         g.paused=false;cardTap('retrySave');await advance(180)
       }
       assert.ok(g.hud.carded);canvas.emit('pointerup');cardTap('fin');await advance(3)

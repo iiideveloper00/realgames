@@ -27,7 +27,13 @@ export async function marchTest({g,m,Fx,save,loadSave,nextTrek,data,key}) {
   assert.equal(g.coach.op,'move')
   assert.ok(g.coach.hand.on && g.trail.m.visible)
   const p=g.player
-  await advance(9.5)
+  await advance(2)
+  const peak=new Vector3(-468,172,-298).project(g.cam)
+  assert.ok(peak.z<1 && Math.abs(peak.x)<.75 && peak.y>.1 && peak.y<.81,'volcano above the route')
+  const head=p.d.bones.head.getWorldPosition(new Vector3()).project(g.cam)
+  const foot=new Vector3(p.x,p.rig.y,p.z).project(g.cam)
+  assert.ok(foot.y>-.96 && head.y-foot.y>=.4,'march hero covers a fifth of the frame')
+  await advance(7.5)
   assert.equal(p.sp,0)
   await advance(50)
   assert.equal(b.step,1)
@@ -44,7 +50,7 @@ export async function marchTest({g,m,Fx,save,loadSave,nextTrek,data,key}) {
   await advance(15)
   assert.ok(b.ready && !save.tut.ram)
   g.paused=false
-  for(let i=0;i<180 && b.phase==='walk';i++)await advance(.05)
+  for(let i=0;i<440 && b.phase==='walk';i++)await advance(.05)
   assert.equal(b.phase,'ram')
   await advance(.75)
   const snout=g.player.rig.mouth(new Vector3())
@@ -92,7 +98,7 @@ export async function marchTest({g,m,Fx,save,loadSave,nextTrek,data,key}) {
   }
   assert.equal(b.phase,'won')
   assert.equal(g.sky.flash,0)
-  assert.equal(nextTrek(),null)
+  assert.equal(nextTrek(),21)
   assert.ok(!save.march && !g.trail.m.visible)
   cardTap('againMarch');await advance(.4)
   assert.equal(g.march.step,0)

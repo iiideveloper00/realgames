@@ -13,6 +13,7 @@ const V = (x: number, y: number, z: number) => new Vector3(x, y, z), clamp = (x:
 export interface GazeOpt { cg: string; /** 要去的方位（北 0、東 +90 度，弧度）；天極不用給 */ az?: number; first?: boolean; /** 不先亮起來，要自己找 */ dim?: boolean; /** 雲 0–1 */ cloud?: number; eye?: Vector3; done: (r: { t: number; az: number; stars: number; manual: boolean }) => void }
 type Ph = 'in' | 'link' | 'show' | 'ext' | 'spin' | 'drop' | 'out'
 export class StarGaze implements Mini {
+  btn=true
   get presenting(){return this.ph==='in' || this.ph==='show' || this.ph==='spin' || this.ph==='out'}
   ph: Ph = 'in'; c: Cg; t = 0; private T = 0; private g!: Game; private sky!: StarSky; private eye = V(0, 0, 0); private look = V(0, 0, 1); private want = V(0, 0, 1); private fov = .7; private done = new Set<string>(); private cur: string | null = null; private ids: string[]; private L!: Lines; private F!: Lines; private A!: Lines; private X: Lines | null = null
   private finger: { id: number; x: number; y: number } | null = null; private hand!: HTMLElement; private idle = 0; private stall = 0; /** 手有在試、卻一直沒進展的秒數 */ private lost = 0; private led = false; private assisted = false; private slip = 0; private k = 0; private az = 0; private off: (() => void)[] = []; private hand0 = 0; private grab = false; private sx = 0; private sy = 0; private tipPos = { x: -1000, y: -1000 }; private hour = 0; private glyph: HTMLElement | null = null
@@ -22,7 +23,11 @@ export class StarGaze implements Mini {
     const gd = s.dir(this.c.to); this.az = this.o.az ?? Math.atan2(gd.x, gd.z); this.L = new Lines(sc, 'sgLine', this.c.e.length * 4 + 5 /* 每條連線四段，加上延長線五段 */, true, 22); this.F = new Lines(sc, 'sgFing', 12, false, 24); this.A = new Lines(sc, 'sgArt', 60, true, 21); this.A.alpha = 0; this.L.width = 1.15; this.F.width = 1.0; s.lines.push(this.L, this.F, this.A); this.art()
     this.want.copyFrom(this.mid(this.ids)); this.fov = this.span(this.ids, this.want) * 1.35; this.look.copyFrom(this.fwd()); g.hud.gesture(''); g.hud.action(null); g.hud.gauge(null)
     const cv = g.w.canvas, on = (n: string, f: (e: PointerEvent) => void) => { const w = f as EventListener; cv.addEventListener(n, w); this.off.push(() => cv.removeEventListener(n, w)) }
-    on('pointerdown', e => { if (g.paused || this.finger) return /* 只認第一根，另一隻手碰到不會搶走 */; this.finger = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.idle = 0; this.press() }); on('pointermove', e => { const f = this.finger; if (!f || f.id !== e.pointerId) return; f.x = e.clientX; f.y = e.clientY; this.idle = 0 }); const up = (e: PointerEvent) => { if (this.finger?.id !== e.pointerId) return; this.cancelPress() }; on('pointerup', up); on('pointercancel', up); g.hud.input.enabled = false
+    on('pointerdown', e => { if (g.paused || this.finger) return /* 只認第一根，另一隻手碰到不會搶走 */; this.finger = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.idle = 0; this.press() }); on('pointermove', e => { const f = this.finger; if (!f || f.id !== e.pointerId) return; f.x = e.clientX; f.y = e.clientY; this.idle = 0 }); const up = (e: PointerEvent) => {
+      if (this.finger?.id !== e.pointerId) return
+      if(e.type==='pointerup' && Math.hypot(e.clientX-this.sx,e.clientY-this.sy)<10) g.hud.input.onTap(e.clientX,e.clientY)
+      this.cancelPress()
+    }; on('pointerup', up); on('pointercancel', up); on('lostpointercapture', up); g.hud.input.enabled = false
     const el = this.hand = document.createElement('div'); el.className='starHand'; el.innerHTML = icon('tap', 64); el.style.cssText = 'position:absolute;left:0;top:0;width:58px;height:58px;color:#fff;opacity:0;pointer-events:none;will-change:transform,opacity;filter:drop-shadow(0 1px 3px #000)'; (document.querySelector('#gest')?.parentElement ?? document.body).appendChild(el); this.off.push(() => el.remove()); for (const q of ['#obj', '#bm']) { const e = document.querySelector<HTMLElement>(q); if (e) { e.style.visibility = 'hidden'; this.off.push(() => { e.style.visibility = '' }) } } /* 看星星時只留天空和暫停 */ if (this.o.dim) this.mark(); this.cam(true)
   }
   target(){
@@ -54,10 +59,16 @@ export class StarGaze implements Mini {
   private slerp(a: Vector3, b: Vector3, t: number, out: Vector3) { const w = Math.acos(clamp(Vector3.Dot(a, b), -1, 1)); if (w < 1e-4) return out.copyFrom(a); const s = Math.sin(w), p = Math.sin((1 - t) * w) / s, q = Math.sin(t * w) / s; return out.set(a.x * p + b.x * q, a.y * p + b.y * q, a.z * p + b.z * q) }
   /** 延長線目前的尖端 */
   private tip(out: { x: number; y: number }) { return this.at(this.slerp(this.sky.dir(this.c.ptr[1], T0), this.sky.dir(this.c.to, T1), this.k, V3a), out) }
+  // 點圖釘或大鈕只接下一段。點選成功不會登記成已學會拖線。
+  private tapped=false
   replay() { this.idle = 9; this.stall = 9; this.hand0 = 0 }
-  private go(p: Ph) { this.led = false; this.lost = this.stall = 0; this.ph = p; this.T = 0; this.k = 0; this.idle = 0; this.grab = false }
+  private go(p: Ph) { this.led = false; this.lost = this.stall = 0; this.ph = p; this.tapped=false; this.T = 0; this.k = 0; this.idle = 0; this.grab = false }
   update(g: Game, dt: number) {
-    this.t += dt; this.T += dt; this.idle += dt; const phase = this.ph, n0 = this.done.size, k0_ = this.k; this.stall += dt; const s = this.sky, F = this.F, f = this.finger, night = s.gain; void night; F.clear(); g.hud.action(null); this.lost += dt; const lead = !f && (phase==='link'||phase==='ext'||phase==='drop') && g.takeHelp(phase==='ext'?'extend':phase,this.lost); if (lead) this.led = this.assisted = true; let demo: [Vector3, Vector3] | null = null
+    this.t += dt; this.T += dt; this.idle += dt; const phase = this.ph, n0 = this.done.size, k0_ = this.k; this.stall += dt; const s = this.sky, F = this.F, f = this.finger, night = s.gain; void night; F.clear()
+    const tap=!this.presenting && g.hud.input.act
+    g.hud.action(this.presenting?null:{icon:'star',label:'接星光'})
+    if(tap)this.tapped=true
+    this.lost += dt; const lead = !f && (phase==='link'||phase==='ext'||phase==='drop') && g.takeHelp(phase==='ext'?'extend':phase,this.lost); if (lead) this.led = this.assisted = true; let demo: [Vector3, Vector3] | null = null
     if (this.ph === 'in') { if (this.T > 1.5) this.go('link') }
     if (this.ph === 'link' || this.ph === 'in') {
       const pulse = .55 + .45 * Math.sin(this.t * 3.4), lit = !this.o.dim || this.t > 3 || this.slip > 6; for (const id of this.ids) { const on = this.c.e.some(([a, b]) => (a === id || b === id) && this.done.has(this.key(a, b))), v = on ? 1 : lit ? pulse * Math.min(1, this.t - .4) : 0; if (v > .02) this.ring(s.dir(id, T0), on ? .020 : .026 + .006 * pulse, on ? [1, .82, .45] : [.62, .85, 1], v * .8) }
@@ -65,8 +76,8 @@ export class StarGaze implements Mini {
         const n = this.near(this.ids, 56); if (n && n !== this.cur) { if (this.edge(this.cur, n)) { this.link(this.cur, n); this.cur = n } else { const m = this.ids.find(x => this.edge(this.cur!, x) && this.edge(x, n)); if (m && g.knows('link')) { this.link(this.cur, m); this.link(m, n); if (this.done.size > n0) { this.assisted = true; g.hud.assisting() } this.cur = n } } }
         this.ray(f.x, f.y, T1); this.rayLine(s.dir(this.cur, T0), T1)
       }
-      if (lead && this.ph === 'link') { const q = this.c.e.find(([a, b]) => !this.done.has(this.key(a, b))); if (q) this.link(q[0], q[1]) }
-      if (this.ph === 'link' && this.done.size === this.c.e.length) { if (!this.led) g.learn('link'); this.go('show'); this.cur = null; g.snd.ok(); g.jolt(.12); this.glyph?.remove() }
+      if ((lead||tap) && this.ph === 'link') { const q = this.c.e.find(([a, b]) => !this.done.has(this.key(a, b))); if (q) this.link(q[0], q[1]) }
+      if (this.ph === 'link' && this.done.size === this.c.e.length) { if (!this.led&&!this.tapped) g.learn('link'); this.go('show'); this.cur = null; g.snd.ok(); g.jolt(.12); this.glyph?.remove() }
       const e = this.c.e.find(([a, b]) => !this.done.has(this.key(a, b))); if (e && (!f || this.stall > 3) && this.ph === 'link' && this.idle > (this.stall > 3 ? -1 : this.o.first || !g.knows('link') ? .7 : 3)) { const [a, b] = this.touched(e[1]) && !this.touched(e[0]) ? [e[1], e[0]] : e; demo = [s.dir(a), s.dir(b)] }
     } else if (this.ph === 'show') {
       // 整個星座亮起來，圖案浮出來，名字亮一下
@@ -75,15 +86,15 @@ export class StarGaze implements Mini {
     } else if (this.ph === 'ext') {
       const a = s.dir(this.c.ptr[1]), b = s.dir(this.c.to), n = 9; for (let i = 0; i < n; i++) { const u = i / n, w = (u + (this.t * .16) % (1 / n)); if (w > this.k) { this.slerp(a, b, w, V3a); this.slerp(a, b, Math.min(1, w + .035), V3b); F.add(V3a, V3b, .7, .85, 1, .35 + .3 * Math.sin(this.t * 4 - i)) } if (F.n > 8) break }
       if (f && this.grab && Math.hypot(f.x - this.sx, f.y - this.sy) >= 20) { this.ray(f.x, f.y, T1); let bu = this.k, bd = 1e9; for (let i = 0; i <= 40; i++) { const d = Vector3.DistanceSquared(this.slerp(a, b, i / 40, V3a), T1); if (d < bd) { bd = d; bu = i / 40 } } if (bu > this.k) { const k0 = Math.floor(this.k * 7); this.k = Math.min(1, this.k + Math.min(bu - this.k, dt * 2.6)); if (Math.floor(this.k * 7) > k0) g.snd.chain(k0 + 1) } }
-      if (lead) this.k = 1; this.slerp(a, b, this.k, V3a); if (this.k > .001) F.add(a, V3a, 1, .86, .5, 1.1, 1.3); this.ring(V3a, .030 + .006 * Math.sin(this.t * 5), [1, .85, .5], 1); if (this.k > .955) { if (!this.led) g.learn('extend'); this.seal(); this.go(this.c.to === 'pole' ? 'spin' : 'drop'); g.snd.big(); g.jolt(.15) } else if (f ? this.stall > 3 : this.idle > .8) demo = [a.clone(), b]
+      if (lead||tap) this.k = 1; this.slerp(a, b, this.k, V3a); if (this.k > .001) F.add(a, V3a, 1, .86, .5, 1.1, 1.3); this.ring(V3a, .030 + .006 * Math.sin(this.t * 5), [1, .85, .5], 1); if (this.k > .955) { if (!this.led&&!this.tapped) g.learn('extend'); this.seal(); this.go(this.c.to === 'pole' ? 'spin' : 'drop'); g.snd.big(); g.jolt(.15) } else if (f ? this.stall > 3 : this.idle > .8) demo = [a.clone(), b]
     } else if (this.ph === 'spin') {
       // 時間快轉一整天：所有星星都繞著那一點轉，畫出一圈圈星軌
       if (!this.X) { this.X = new Lines(g.w.scene, 'sgTrail', 1900, true, 19); s.trails(this.X, 2.2); this.X.width = .62; s.lines.push(this.X) } const D = 4.2, u = clamp(this.T / D), e = ez(u); s.set(this.hour, e * Math.PI * 2); this.X.cut = e * 1.6; this.X.alpha = clamp(this.T * 2) * (1 - ez(clamp((this.T - D) / 1.0))); this.A.alpha = .3 * (1 - clamp(this.T * 2)); this.want.copyFrom(this.sky.dir('pole', T0)); this.want.y -= .12; this.want.normalize(); this.fov += (1.05 - this.fov) * Math.min(1, dt * 1.5); this.ring(this.sky.dir('pole', T0), .032 + .012 * Math.sin(this.t * 4), [1, .85, .5], 1); if (this.T > D + .7) { s.set(this.hour); this.go('drop') }
     } else if (this.ph === 'drop') {
       const p = s.dir(this.c.to), a0 = Math.asin(clamp(p.y, -1, 1)), z0 = Math.atan2(p.x, p.z), at = (k: number, o: Vector3) => { const h = a0 + (.005 - a0) * k, q = z0 + Math.atan2(Math.sin(this.az - z0), Math.cos(this.az - z0)) * k; return o.set(Math.sin(q) * Math.cos(h), Math.sin(h), Math.cos(q) * Math.cos(h)) }
       if (f && this.grab && Math.hypot(f.x - this.sx, f.y - this.sy) >= 20) { let bu = this.k, bd = 1e9; this.ray(f.x, f.y, T1); for (let i = 0; i <= 40; i++) { const d = Vector3.DistanceSquared(at(i / 40, V3a), T1); if (d < bd) { bd = d; bu = i / 40 } } if (bu > this.k) { const k0 = Math.floor(this.k * 7); this.k = Math.min(1, this.k + Math.min(bu - this.k, dt * 1.5)); if (Math.floor(this.k * 7) > k0) g.snd.chain(k0 + 1) } }
-      if (lead) this.k = 1; if (this.k > .9) this.k = Math.min(1, this.k + dt * .6); for (let i = 0; i < 8; i++) { const u = i / 8 * this.k, w = (i + 1) / 8 * this.k; F.add(at(u, V3a), at(w, V3b), 1, .86, .5, .35 + .9 * u / Math.max(.01, this.k), .35 + .9 * w / Math.max(.01, this.k)) } at(this.k, V3a); this.at(V3a, this.tipPos); this.ring(V3a, .034 + .008 * Math.sin(this.t * 5), [1, .85, .5], 1.1, 3); this.want.copyFrom(at(.25 + this.k * .55, T0)); this.fov += (.98 - this.fov) * Math.min(1, dt * 1.4); if ((f ? this.stall > 3 : this.idle > .6) && this.k < .9) demo = [at(this.k, V3c), at(Math.min(1, this.k + .55), V3d)]
-      if (this.k >= 1) { if (!this.led) g.learn('drop'); this.go('out'); g.snd.medal(); g.jolt(.2); g.hud.flash(.25, .1); g.after(120, () => g.hud.flash(0, .6)) }
+      if (lead||tap) this.k = 1; if (this.k > .9) this.k = Math.min(1, this.k + dt * .6); for (let i = 0; i < 8; i++) { const u = i / 8 * this.k, w = (i + 1) / 8 * this.k; F.add(at(u, V3a), at(w, V3b), 1, .86, .5, .35 + .9 * u / Math.max(.01, this.k), .35 + .9 * w / Math.max(.01, this.k)) } at(this.k, V3a); this.at(V3a, this.tipPos); this.ring(V3a, .034 + .008 * Math.sin(this.t * 5), [1, .85, .5], 1.1, 3); this.want.copyFrom(at(.25 + this.k * .55, T0)); this.fov += (.98 - this.fov) * Math.min(1, dt * 1.4); if ((f ? this.stall > 3 : this.idle > .6) && this.k < .9) demo = [at(this.k, V3c), at(Math.min(1, this.k + .55), V3d)]
+      if (this.k >= 1) { if (!this.led&&!this.tapped) g.learn('drop'); this.go('out'); g.snd.medal(); g.jolt(.2); g.hud.flash(.25, .1); g.after(120, () => g.hud.flash(0, .6)) }
     } else if (this.ph === 'out') { const h = .02; F.add(V3a.set(Math.sin(this.az), h - .03, Math.cos(this.az)), s.dir(this.c.to, V3b), 1, .86, .5, 1.6 * (1 - this.T * .5), .4); if (this.T > .9) { const az = this.az, t = this.t, n = this.slip < 2 && this.t < 30 ? 3 : this.t < 60 ? 2 : 1; g.endMini(); this.o.done({ t, az, stars: n, manual: !this.assisted }); return } }
     if (lead && phase === this.ph) this.lost = 0; else if (this.done.size > n0 || this.k > k0_ + .001) this.lost = this.stall = 0   // 按錯星星、按著不動也算卡住
     // 手的示範：沿著要畫的線滑過去

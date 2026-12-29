@@ -17,13 +17,13 @@ const hollows=(d:number)=>Math.max(smooth(52,32,d),smooth(470,496,d))
 export function along(d:number,lane:number,out:T.Vector3){
   const k=lane/width(d), rim=Math.abs(k)
   const groove=.17*Math.sin(lane*1.9+d*.16)+.09*Math.sin(lane*3.2-d*.29)
-  const wall=12*smooth(.48,.92,rim)*(1+.16*Math.sin(d*.46+lane))*(lane<0?1:.32)
+  const wall=(d<52?8.2:12)*smooth(.48,.92,rim)*(1+.16*Math.sin(d*.46+lane))*(lane<0?1:.32)
   const edge=lerp(-4*k*k,wall,hollows(d))-40*smooth(.9,1.17,rim)
   return out.set(axis(d)+lane,rise(d)+edge+groove,zAt(d))
 }
 
 function bank(a:number,b:number,soil:boolean){
-  const rows=Math.ceil((b-a)/1.8),cols=32
+  const queue=soil&&a<0,rows=Math.ceil((b-a)/(queue?1.14:1.8)),cols=queue?48:32
   const geo=new T.PlaneGeometry(1,1,cols,rows)
   const {position:p,uv}=geo.attributes,mask=new T.BufferAttribute(new Float32Array(p.count*3),3)
   const v=V()
@@ -42,7 +42,10 @@ function bank(a:number,b:number,soil:boolean){
     }else v.y-=smooth(1,0,Math.min(b-d,d-a)/2)*3
     p.setXYZ(i,v.x,v.y,v.z)
     uv.setXY(i,side*.67+.014*rough,d/36+.04*Math.sin(d*.12+u*4))
-    mask.setXYZ(i,.21,.26+rough*.17,.94-.52*smooth(.35,.68,Math.abs(side)))
+    if(!queue){ mask.setXYZ(i,.21,.26+rough*.17,.94-.52*smooth(.35,.68,Math.abs(side))); continue }
+    const ridge=smooth(.34,.79,Math.abs(side))
+    mask.setXYZ(i,.17+.16*rough,.2+.22*rough,.96-.22*ridge+.09*rough)
+    p.setY(i,v.y+ridge*(.32*Math.sin(d*2.3+u*27)+.51*Math.sin(d*.93-u*38)))
   }
   if(soil)geo.setAttribute('aMask',mask)
   geo.computeVertexNormals()
@@ -67,7 +70,7 @@ function scree(){
     const d=i<27?r()*52-14:i<47?485+r()*38:r()*492
     const side=r()>.4?-1:1
     const w=width(d)*(.63+.28*r())*side
-    const k=(.45+2.3*r()**2)*(side<0?1.38:.69)
+    const k=d<52?(.32+1.92*r()**2)*(side<0?1.22:.69):(.45+2.3*r()**2)*(side<0?1.38:.69)
     along(d,w,f).y-=k*.32
     q.setFromEuler(a.set(r()-.5,r()*5,r()*.6))
     stones.setMatrixAt(i,matrix.compose(f,q,scale.set(k,k*(.65+.64*r()),k*(1+r()))))
@@ -318,15 +321,15 @@ export class MarchScene {
     if(flashback)along(15,0,this.focus).y=7
     else if(f)this.focus.lerp(along(505,0,tmp),end*.7)
     const angle=flashback?.86:f?1.09-.83*end:1.09
-    const dist=(flashback?75:f?50+end*5:50+6*this.streak+joining*10)*Math.max(1,2.08/c.aspect)
+    const dist=(flashback?75:f?50+end*5:lerp(29,50,smooth(22,48,d))+6*this.streak+joining*12)*Math.max(1,2.08/c.aspect)
     const pitch=flashback?.74:f?.57-end*.18:.55
     const r=dist*Math.cos(pitch)
     c.position.copy(this.focus).add(tmp.set(r*Math.sin(angle),dist*Math.sin(pitch),r*Math.cos(angle)))
     c.up.set(0,1,0)
-    tmp.copy(this.focus);tmp.y+=f?1:5.4
+    tmp.copy(this.focus);tmp.y+=f?1:lerp(2.9,5.4,smooth(22,48,d))
     c.lookAt(tmp);c.updateMatrixWorld()
     if(c.fov!==42){c.fov=42;c.updateProjectionMatrix()}
-    e.post.focus=dist;e.post.aperture=flashback?.25:.45
+    e.post.focus=dist;e.post.aperture=flashback?.25:lerp(.22,.45,smooth(22,48,d))
     if(f)e.post.fade=Math.max(smooth(.32,0,Math.abs(f-1.9)),smooth(.32,0,Math.abs(f-5.8)))
     e.storm=(.28+.18*smooth(35,130,d))*(1-end)
     U.uWet.value=.39*(1-end)
@@ -355,7 +358,7 @@ export class MarchScene {
   render(dt:number){
     const g=this.g,e=g.engine
     g.fx.update(dt);e.update(dt,this.focus)
-    e.scene.environmentIntensity=e.mood.ei+.68
+    e.scene.environmentIntensity=e.mood.ei+.68+.42*(1-smooth(22,48,this.s.distance))
     g.ants.end(e.r.shadowMap.needsUpdate);e.render()
   }
 }

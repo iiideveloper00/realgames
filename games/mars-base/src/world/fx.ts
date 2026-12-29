@@ -11,6 +11,9 @@ import '@babylonjs/core/Meshes/thinInstanceMesh'
 import { SKY_GLSL } from './atmo'
 import { TONE_GLSL, TONE_U, toned } from './tone'
 import { G } from './materials'
+import { Geo, rngOf, type V3 } from '../geo'
+import { M } from '../mats'
+import { PORT } from '../base/extras'
 import type { Terrain } from './terrain'
 
 Effect.ShadersStore.dustVertexShader = `precision highp float;attribute vec3 position;attribute vec4 iPos;attribute vec4 iCol;uniform mat4 viewProjection;uniform mat4 view;uniform vec3 eye;varying vec2 vU;varying vec4 vC;varying vec3 vP;varying float vS;
@@ -152,10 +155,69 @@ export class Tracks {
   }
   /** 換到另一片地：舊的腳印和輪痕全部擦掉 */
   clear() { this.feet = this.fi = 0; this.rolling = false; this.fm.fill(0); (this.foot as any)._thinInstanceDataStorage.matrixBuffer.updateDirectly(this.fm, 0); for (const s of this.strips) { s.a.fill(0); send(s.vb[2], s.a, 0); s.on = false; s.last.set(1e9, 0, 0) } }
-  update(eye: Vector3, warm = false) {
+  private yards: Mesh[][] = []
+  private site = 0
+  // 舊車道、補給員腳印和纜線只在對應場地建立一次。與動態痕跡共用原有的兩套著色器。
+  private yard(port: boolean) {
+    const T=this.T, random=rngOf(port?731:439)
+    const [x,z]=port?[PORT[0]+11,PORT[1]+12]:[-26,-34]
+    const yaw=port?-2.38:.6, s=Math.sin(yaw), c=Math.cos(yaw)
+    const place=(u:number,v:number,h:number):V3=>{
+      const X=x+u*c+v*s,Z=z-u*s+v*c
+      return [X,T.surface(X,Z)+h,Z]
+    }
+    const foot=new Mesh('yardPrints',this.scene), matrices=new Float32Array(32*16)
+    this.foot.geometry!.applyToMesh(foot)
+    for(let i=0;i<32;i++){
+      const v=i*.59-3,u=.54*Math.sin(v*.38)+(i%2?-.16:.16)-.67
+      const p=new Vector3(...place(u,v,.019))
+      const q=Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly as Vector3,T.normal(p.x,p.z),new Quaternion())
+      q.multiplyInPlace(Quaternion.RotationYawPitchRoll(yaw+.2*Math.cos(v*.38)+random()*.14,0,0))
+      Matrix.Compose(new Vector3(i%2?1:-1,1,1),q,p).copyToArray(matrices,i*16)
+    }
+    foot.thinInstanceSetBuffer('matrix',matrices,16,true)
+    foot.material=this.mats[0];foot.alphaIndex=2
+    const rut=new Mesh('yardRuts',this.scene), vd=new VertexData()
+    const P:number[]=[], U:number[]=[], I:number[]=[], A:number[]=[]
+    for(const side of [-1,1])for(let j=0;j<=52;j++){
+      const v=j*.48-5,center=1.25+side*1.07+.85*Math.sin(v*.24)
+      const i=P.length/3
+      for(const k of [-1,1]){
+        P.push(...place(center+k*.215,v,.021));U.push(k,v)
+        A.push(Math.min(1,j*.18,(52-j)*.16)*(.61+random()*.32))
+      }
+      if(j)I.push(i-2,i-1,i+1,i-2,i+1,i)
+    }
+    vd.positions=P;vd.uvs=U;vd.indices=I;vd.applyToMesh(rut)
+    rut.setVerticesBuffer(new VertexBuffer(this.scene.getEngine(),new Float32Array(A),'iA',false,false,1))
+    rut.material=this.mats[1];rut.alphaIndex=1
+    const details=new Geo()
+    for(const k of [0,1]){
+      const wire:V3[]=[]
+      for(let i=0;i<=42;i++){
+        const v=.43*i-3
+        wire.push(place(-3.2+.8*Math.sin(v*.51)+.18*k+.15*Math.sin(v*1.7+k),v,.035))
+      }
+      details.col(k?.44:.047,k?.115:.033,.022).tube(wire,k?.029:.05,6)
+    }
+    for(let i=0;i<76;i++){
+      const v=random()*18-3,u=(random()<.5?1:-1)*(2.8+random()*4)
+      const r=.03+.2*random()**3,l=.12+random()*.17
+      details.col(l,l*.66,l*.48).at(...place(u,v,.003),random()*.3,random()*5).slab(r*1.6,r*.69,r).end()
+    }
+    const pile=details.mesh('yard',this.scene,M.paint,false)
+    for(const m of [pile,rut,foot]){m.isPickable=false;m.freezeWorldMatrix()}
+    return [pile,rut,foot]
+  }
+  update(eye: Vector3, warm = false, site=0) {
+    if(this.site!==site){
+      for(const m of this.yards[this.site]??[])m.setEnabled(false)
+      if(site)for(const m of this.yards[site]??=this.yard(site===2))m.setEnabled(true)
+      this.site=site
+    }
     const foot = warm || this.feet > 0, roll = warm || this.rolling
     if (this.foot.isEnabled() !== foot) this.foot.setEnabled(foot)
     if (this.strips[0].m.isEnabled() !== roll) for (const s of this.strips) s.m.setEnabled(roll)
-    if (!foot && !roll) return
+    if (!foot && !roll && !site) return
     const A = G.atmo!; for (const m of this.mats) { m.setVector3('eye', eye); m.setVector3('uSun', A.sun); m.setVector4('uSky', A.vk); m.setVector4('uFog', A.vf) } }
 }

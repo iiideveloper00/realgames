@@ -1,7 +1,8 @@
 // 碎屑、揚沙、雨滴與水花、遠方巨人的腳步
 import * as THREE from 'three'
 import { V, rng, lerp, clamp, noise2, hyp } from '../core/math'
-import { groundH, obst, terrainRevision } from '../world/sdf'
+import { onPad } from '../world/pot'
+import { wet, groundH, obst, terrainRevision } from '../world/sdf'
 import { sphere } from '../gen/geo'
 import { M, patch, SKY_GLSL, instDepthC } from '../world/materials'
 import { mask, MAP, PITS } from '../world/layout'
@@ -28,12 +29,17 @@ export class FX {
     if(this.g.hideGuide){this.hideWay();return}
     const m = this.way, o = this.g.player.b.c; if (this.scent) this.wayTo.copy(this.scent); this.wayK = this.scent ? 1 : this.wayK*Math.exp(-dt*3); m.visible = this.wayK > 0.02; if (!m.visible) return; this.wayT += dt
     const P=m.geometry.attributes.position as THREE.BufferAttribute,B=m.geometry.attributes.aB as THREE.BufferAttribute
-    const coach=this.g.coach, path=coach.path, p=this.wayTo, air=this.g.pot.flight.busy
+    const coach=this.g.coach, path=coach.path, p=this.wayTo, air=!!this.g.garden||this.g.pot.flight.busy
     const glow=coach.replayed?1+.35*Math.sin(this.wayT*7):this.g.shot>2?1.28:.88
     const n=Math.min(WAY-12,Math.max(4,Math.ceil(path.length/7)))
     for(let i=0;i<n;i++){
       const u=(i+(this.wayT*3)%1)/n
       path.sample(o,u,p)
+      // 敵人、負重隊伍與木牌可跨過不可步行的點；路上的光點只畫在可行走處。
+      if(!air&&this.g.mission?.id!=='b6'&&(wet(p.x,p.z)<0||PITS.some(h=>hyp(h.x-p.x,h.z-p.z)<h.r)||
+          !(MAP.id==='pot'&&onPad(p.x,p.z,10))&&obst(p.x,groundH(p.x,p.z)+2,p.z)<=0)){
+        B.setX(i,0);continue
+      }
       const y=air?p.y:this.g.mission?.id==='b6'?p.y+Math.sin(u*Math.PI)*6:Math.max(groundH(p.x,p.z)+1.4,p.y)
       P.setXYZ(i,p.x,y+.4*Math.sin(i+this.wayT*2),p.z)
       B.setX(i,this.wayK*glow*(.5+.5*Math.sin(u*Math.PI)))

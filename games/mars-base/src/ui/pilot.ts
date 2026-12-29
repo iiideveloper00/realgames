@@ -41,12 +41,16 @@ export class Pilot {
     let ox=0,oy=0,drag=false
     const pad=this.q('.pad'), knob=this.q('.pad b')
     const work=()=>{if(this.blocked||!this.dock||this.working)return
-      this.spent=false;this.working=true;g.snd.click();navigator.vibrate?.(18)
+      this.spent=false;this.working=true;if(!g.phobos)g.snd.click();navigator.vibrate?.(18)
     }
     const button=root.querySelector<HTMLElement>('.work')
     if(button)button.onpointerdown=work
     root.onpointerdown=e=>{
       if(this.blocked||this.id!==-1||(e.target as HTMLElement).closest('button'))return
+      // 另一側仍可點目的地，但空白處的手掌不能獨佔搖桿。
+      if ((e.clientX < VP.w/2) === g.leftHand &&
+          Math.hypot(e.clientX-this.point.x,e.clientY-this.point.y)>=64 &&
+          Math.hypot(e.clientX-this.rawX,e.clientY-this.rawY)>=68) return
       this.spent=false
       this.nav.update(0,Infinity,0,++this.touch,g.helpOn)
       root.setPointerCapture(this.id=e.pointerId)
@@ -74,7 +78,7 @@ export class Pilot {
           this.preview=0
           this.nav.update(0,Infinity,0,this.touch,this.g.helpOn)
           if(this.dock)work()
-          else {this.nav.walking=true;g.snd.pick()}
+          else {this.nav.walking=true;if(!g.phobos)g.snd.pick()}
         }else this.nav.errors++
       }
     }
@@ -102,13 +106,13 @@ export class Pilot {
     this.dock=docked
     if(this.hold>0){this.hold-=dt;return null}
     this.preview=Math.max(0,this.preview-dt)
-    const before=n.returning
     const active=this.id!==-1||!!this.g.hud.input?.touching
     this.skill=docked?(this.g.rappel?.f.leg===2?'mountLamp':'takeCore'):this.g.flight?'fly':'rappel'
     const learned=this.learned.has(this.skill)||!!this.g.S?.flags['k_'+this.skill]
-    const rescue=n.update(dt,d,(dx*u.x+dy*u.z)/(d||1),this.touch,help&&!this.spent,active,learned)
+    const rescue=n.update(dt,d,(dx*u.x+dy*u.z)/(d||1),this.touch,help&&!this.spent&&(learned||this.touch>0||n.errors>0),active,learned)
     if(active)this.q('.destination').classList.remove('led')
-    if(n.returning&&!before&&!docked || rescue && docked && !this.working){
+    const waiting=!rescue&&d<(this.g.flight?6:1.65)
+    if(!this.helped && (n.returning&&!docked&&!waiting || rescue&&docked&&!this.working)){
       this.helped=f.assisted=true;this.g.snd.beep()
       this.q('.destination').classList.add('led')
     }
@@ -116,7 +120,7 @@ export class Pilot {
     if(!docked&&(this.ping-=dt)<=0){this.ping=.32+Math.min(2,d*.08);this.g.snd.beep()}
     const v=steer(u.x,u.z,dx,dy,n.walking||n.returning,help)
     if(n.returning && !rescue){
-      const speed=d<(this.g.flight?6:1.65)?0:.7
+      const speed=waiting?0:.7
       v.x*=speed;v.y*=speed
     }
     return v
@@ -132,6 +136,7 @@ export class Pilot {
       pin.small=false;pin.size=.82;pin.y=pin.base=pin.minY=VP.t+95
     }
     const p=this.point=this.motion.update(pin,index,stage?.dt??this.paintTime)
+    if(this.g.phobos&&!p.edge)p.x=x
     this.paintTime=0
     this.q('.pilotAid').hidden=!(stage?.aid??(this.helped&&(n.returning||this.working)))
     const phase=stage?.phase??(icons[0]==='rope'?(dock?1:0):index===total-1?2:1)
@@ -150,7 +155,7 @@ export class Pilot {
     txt(this.q('.destination b'),Math.ceil(d)+' m')
     steps(this.q('.stages'),icons,phase)
     const hand=this.q('.move i'),scale=36/(d||1)
-    this.q('.pad').hidden=dock;hand.hidden=!(stage?.show??(n.show||!index||this.spent))
+    this.q('.pad').hidden=dock&&!this.g.phobos;hand.hidden=!(stage?.show??(n.show||!index||this.spent||!this.g.S?.flags['k_'+(this.g.flight?'fly':'rappel')]))
     sty(hand,'--dx',dx*scale+'px');sty(hand,'--dy',-dy*scale+'px')
     this.root.classList.toggle('swap',this.g.leftHand)
     this.root.classList.toggle('slow',n.errors>=2)

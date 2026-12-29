@@ -7,7 +7,7 @@ import { Cancel, Danger, type Game } from './game'
 import type { Missions } from './missions'
 import type { Actor } from './actor'
 import * as B from './brains'
-import { save, putSave, settle, sync, sameDaily, meet, formOf, growUp, win, southOpen, FORMS, LEAVE } from './save'
+import { save, putSave, settle, sync, sameDaily, meet, formOf, growUp, win, southOpen, FORMS } from './save'
 import { ICON } from '../ui/hud'
 import { RX, PLAIN, bigZ } from '../world/south'
 import { croc, elder, pinch, wait } from './trek'
@@ -18,11 +18,12 @@ function raptorCount(g: Game) {
 }
 /** 每日狩獵：日期當種子，決定地區、天候、主目標、轉折與兩個挑戰。完全離線，同一天每個人都一樣 */
 export type Goal = 'ambush' | 'stalk' | 'duel' | 'trike' | 'anky' | 'fish' | 'guard' | 'ferry' | 'pincer'
-export type Area = 'pass' | 'bay' | 'caldera' | 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
+export type Area = 'grove' | 'pass' | 'bay' | 'caldera' | 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
 export type Twist = 'thieves' | 'storm' | 'stampede' | 'king'
 export type Chal = 'nohurt' | 'fast' | 'amber' | 'fewroar' | 'unseen' | 'push' | 'dodge' | 'mosa' | 'eggs'
 export type Spec = { day: string; area: Area; sky: string; goal: Goal; goal2?: Goal; twist: Twist; chal: [Chal, Chal]; seed: number; free?: boolean }
 export const AREAS: Record<Area, { name: string; c: [number, number]; c2: [number, number]; e: [number, number]; e2?: [number, number]; goals: Goal[]; sky: string[]; hide: [number, number]; amb: string; view: [number, number, number] }> = {
+  grove: { name: '護巢林', c: [-108, 100], c2: [-77, 116], e: [-64, 80], goals: ['duel','trike'], sky: ['gale','dawn','storm'], hide: [-102, 96], amb: 'amb_forest', view: [1.1, 24, 6] },
   pass: { name: '遷徙山口', c: [-90, -110], c2: [-36, -120], e: [0, -42], goals: ['anky', 'duel', 'trike'], sky: ['dusk', 'erupt', 'dawn'], hide: [-75, -114], amb: 'amb_ash', view: [0.46, 24, 7] },
   caldera: { name: '灰燼山脊', c: [-145, -112], c2: [-190, -88], e: [-103, -78], goals: ['duel', 'trike', 'anky'], sky: ['erupt', 'dusk', 'night'], hide: [-170, -124], amb: 'amb_ash', view: [0.86, 28, 6] },
   meadow: { name: '草原', c: [78, 126], c2: [112, 104], e: [6, 126], goals: ['ambush', 'stalk', 'trike', 'duel'], sky: ['dawn', 'day', 'dusk', 'rain', 'mist', 'storm'], hide: [46, 146], amb: 'amb_forest', view: [0.9, 26, 7] },
@@ -55,7 +56,7 @@ const OWN: Record<Goal, Chal> = { ambush: 'fewroar', stalk: 'unseen', duel: 'pus
 const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 /** 大河和南原：走過「渡河」以後才會抽到 */
-export const SOUTH: Area[] = ['river', 'south', 'bay']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'caldera' && a !== 'pass' && !SOUTH.includes(a))
+export const SOUTH: Area[] = ['river', 'south', 'bay']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'grove' && a !== 'caldera' && a !== 'pass' && !SOUTH.includes(a))
 function make(seed: number, day: string, area?: Area, avoid?: Spec, used?: Record<string, number>, ext = false, primary?: Goal): Spec {
   const ridge: Area[] = ext && day >= '2026-12-29' ? ['caldera'] : []
   const all: Area[] = ext ? [...OLD, 'river', 'south', 'river', 'south', ...ridge] : OLD
@@ -78,7 +79,7 @@ export function daily(d = new Date()): Spec {
     } else {
       const slot = i - 10, [area, goal] = route[slot % route.length]
       const alternate = Math.floor(slot / route.length) % 2
-      const a = alternate && area === 'ridge' ? 'pass' : alternate && area === 'bay' ? 'river' : area
+      const a = alternate && area === 'caldera' ? 'grove' : alternate && area === 'ridge' ? 'pass' : alternate && area === 'bay' ? 'river' : area
       s = make(hash('bay/' + k), k, a, prev, used, false, goal)
     }
     used[s.twist] = i + 1; days.push(s)
@@ -89,6 +90,15 @@ export function daily(d = new Date()): Spec {
 /** 舊版（還沒有南方）那天出的題 */ const oldDaily = (d: string) => { const u: Record<string, number> = {}; let v: Spec | undefined; for (let i = 0; i < 9000; i++) { const k = dayKey(new Date(2026, 11, 20 + i)), s = make(hash(k), k, undefined, v, u); if (k === d) return s; u[s.twist] = i + 1; v = s } return daily() }
 /** 今天的題目。沒打完的那趟就是今天的，直接沿用 */
 export function today(): Spec { const h = save.h, d = dayKey(), ok = (s: any): s is Spec => !!s && s.day === d && !s.free && !!AREAS[s.area as Area] && !!GOALS[s.goal as Goal] && Array.isArray(s.chal); if (!ok(h.today)) { h.today = ok(h.topics?.[d]) ? h.topics![d] : ok(h.cur?.s) ? h.cur!.s : !h.today && d in h.log ? oldDaily(d) /* 今天用舊版打完才更新的：爪痕要掛在同一題上 */ : daily(); putSave() } const s = h.today as Spec; return { ...s, chal: [...s.chal] } }
+export function huntModels(s: Spec) {
+  const models = ['rex_adult','rex_baby','rex_juv']
+  const prey: Partial<Record<Goal,string>> = { ambush:'ornitho', stalk:'edmonto', trike:'trike',
+    anky:'anky', fish:'mosa', guard:'raptor', ferry:'croc', pincer:'trike' }
+  for (const goal of [s.goal,s.goal2]) if (goal && prey[goal]) models.push(prey[goal]!)
+  if (s.twist === 'thieves') models.push('raptor')
+  if (s.twist === 'stampede') models.push('edmonto')
+  return models
+}
 export const free = (a: Area): Spec => ({ ...make((Math.random() * 1e9) | 0, dayKey(), a), goal2: undefined, free: true })
 export const bestKey = (s: Spec) => `${s.area}:${s.goal}${s.goal2 ? `+${s.goal2}` : ''}`
 export const parOf = (s: Spec) => GOALS[s.goal].par + (s.goal2 ? GOALS[s.goal2].par : 0) + 60
@@ -104,7 +114,7 @@ export class Hunts {
   private checkpointed = false
   private replacing?: string
   /** 接著上次沒打完的那一趟 */
-  resume(expected = save.h.cur?.runId) { sync(); const c = save.h.cur; if (!c || c.runId !== expected) return false; this.t = c.t; this.flag = { ...c.f }; const s = this.g.stats; this.s0 = { hits: s.hits - c.d[0], roars: s.roars - c.d[1], perfect: s.perfect - c.d[2], pushes: s.pushes - c.d[3] }; void this.start(c.s as Spec, c.seg, c.runId); return true }
+  resume(expected = save.h.cur?.runId) { sync(); const c = save.h.cur; if (!c || c.runId !== expected) return false; this.t = c.t || 0; this.flag = { amber:false, unseen:true, mosa:false, eggs:true, food:1, ...c.f }; const s = this.g.stats, d = c.d ?? []; this.s0 = { hits: s.hits - (d[0] || 0), roars: s.roars - (d[1] || 0), perfect: s.perfect - (d[2] || 0), pushes: s.pushes - (d[3] || 0) }; void this.start(c.s as Spec, c.seg, c.runId); return true }
   private keep(seg: number) {
     const s = this.g.stats, o = this.s0, id = this.runId, previous = this.replacing
     const opening = !this.checkpointed, tk = this.tk
@@ -188,7 +198,7 @@ export class Hunts {
     const icon = (goal: Goal) => goal === 'ferry' ? 'lift' : goal === 'fish' ? 'fish' :
       goal === 'guard' || goal === 'ambush' ? 'roar' : goal === 'duel' ? 'push' : 'bite'
     g.hud.huntSteps(icon(s.goal),s.goal2 && icon(s.goal2),this.seg)
-    g.weather.set(sk === 'rain' || sk === 'storm' ? sk : sk === 'gale' ? 'storm' : 'clear', true); g.audio.loop('music', music, music === 'm_boss' ? 0.55 : 0.5, 1.5); g.audio.loop('amb', sk === 'night' ? 'amb_night' : AREAS[s.area].amb, 0.6); G.uWind.value.z = sk === 'storm' ? 0.95 : sk === 'erupt' ? 0.8 : sk === 'mist' ? 0.2 : 0.42; this.kids = []; this.ally = null; this.spawnKids(p); p.swims = SOUTH.includes(s.area); for (const k of this.kids) k.swims = p.swims; g.tick = null; g.hud.wind(null); p.data.skillGlow = false; g.vista = s.area === 'ash' ? 1 : s.area === 'coast' ? 0.8 : 0.4; if (s.area === 'caldera') g.fx.mood('ash'); if (s.area === 'ash') { if (sk !== 'storm') g.fx.mood('ash'); this.quake() } return p
+    g.weather.set(sk === 'rain' || sk === 'storm' ? sk : sk === 'gale' ? 'storm' : 'clear', true); g.audio.loop('music', music, music === 'm_boss' ? 0.55 : 0.5, 1.5); g.audio.loop('amb', sk === 'night' ? 'amb_night' : AREAS[s.area].amb, 0.6); G.uWind.value.z = sk === 'storm' ? 0.95 : sk === 'erupt' ? 0.8 : sk === 'mist' ? 0.2 : 0.42; this.kids = []; this.ally = null; this.spawnKids(p); p.swims = !save.precise || SOUTH.includes(s.area); for (const k of this.kids) k.swims = p.swims; g.tick = null; g.hud.wind(null); p.data.skillGlow = false; g.vista = s.area === 'ash' ? 1 : s.area === 'coast' ? 0.8 : 0.4; if (s.area === 'caldera') g.fx.mood('ash'); if (s.area === 'ash') { if (sk !== 'storm') g.fx.mood('ash'); this.quake() } return p
   }
   private tune(m: string) { this.g.audio.loop('music', m, m === 'm_boss' ? 0.55 : 0.5, 1.2) }
   /** 這一窩孩子跟著出門 */
@@ -271,7 +281,22 @@ export class Hunts {
   /** 帶孩子學伏擊：玩家負責驅趕，孩子負責撲 */
   private async ambush() {
     const g = this.g, [cx, cz] = this.at, [hx, hz] = this.hd, f = formOf(save.h.fam.age), S = clamp(f.S * 2.1, 0.36, 0.62), need = 3; meet('ornitho'); const away = Math.atan2(cx - hx, cz - hz); let n = 0
-    const add = (i: number) => { const [x, z] = D2(cx, cz, away + (i % 5 - 2) * 0.35, 8 + (i * 5) % 17), o = g.spawn('ornitho', S * (0.9 + (i % 4) * 0.06), x, z, i * 1.7, { tint: i % 2 ? [1.05, 1, 0.95] : [0.9, 0.95, 1.02] }); o.solid = false; o.data.drive = true; o.brain = B.driven({ cx: (cx + hx) / 2, cz: (cz + hz) / 2, R: 52, tx: hx, tz: hz }); o.onBite = () => { o.dead = true; o.brain = null; g.later(4, () => g.remove(o)); return 'hit' }; return o }
+    const add = (i: number) => { const [x, z] = D2(cx, cz, away + (i % 5 - 2) * 0.35, 8 + (i * 5) % 17), o = g.spawn('ornitho', S * (0.9 + (i % 4) * 0.06), x, z, i * 1.7, { tint: i % 2 ? [1.05, 1, 0.95] : [0.9, 0.95, 1.02] }); o.solid = false; o.data.drive = true
+      const driven = B.driven({ cx: (cx + hx) / 2, cz: (cz + hz) / 2, R: 52, tx: hx, tz: hz })
+      // 玩家在背後吼對方向後，受驚的獵物往伏擊點跑，避免反覆繞過孩子。
+      o.brain = (a,dt) => {
+        if (a.data.flushed) { a.go(hx,hz,a.run); return }
+        driven(a,dt)
+        if (!save.precise && a.data.onRoar && !a.data.driveHook) {
+          const roar = a.data.onRoar
+          a.data.driveHook = true
+          a.data.onRoar = () => {
+            if (g.player.data.skillGlow && Math.abs(wrap(g.player.to(a)-Math.atan2(hx-a.x,hz-a.z))) < 1.6) a.data.flushed = true
+            return roar()
+          }
+        }
+      }
+       o.onBite = () => { o.dead = true; o.brain = null; g.later(4, () => g.remove(o)); return 'hit' }; return o }
     let k = 0; for (; k < 6; k++) add(k); const spots = this.kids.map((_, i) => D2(hx, hz, away + (i ? 1.57 : -1.57), 3.4 + S * 2)), reach = 7 + f.S * 9
     this.kids.forEach((kd, i) => { const [sx, sz] = spots[i]; kd.place(...D2(sx, sz, away + Math.PI, 5), away); let st = 0, cd = 0, pr: Actor | null = null; kd.brain = (q, dt) => { cd -= dt; if (st === 0) { if (Math.hypot(sx - q.x, sz - q.z) > 1.4) { q.target.crouch = 0; q.target.lower = 0; q.go(sx, sz, 5) } else { q.stop(); q.wantYaw = away; q.target.crouch = 0.95; q.target.lower = 0.5; let o: Actor | undefined, best = reach; for (const e of g.actors) if (e.kind === 'ornitho' && !e.dead && e.sp > 1.5) { const d = e.dist(q); if (d < best) { best = d; o = e } } if (o && cd <= 0 && g.coach.done('drive')) { st = 1; pr = o; o.dead = true; q.target.crouch = 0; q.target.lower = 0; q.target.jaw = 1.3; const dur = 0.5, tx = o.x + Math.sin(o.yaw) * o.sp * dur * 0.8, tz = o.z + Math.cos(o.yaw) * o.sp * dur * 0.8; q.wantYaw = Math.atan2(tx - q.x, tz - q.z); q.jumpTo(tx - Math.sin(q.wantYaw) * q.front * 0.6, tz - Math.cos(q.wantYaw) * q.front * 0.6, dur, 0.9 + q.S * 2); g.slow(0.22, 0.8); this.kidSay(i, 'chirp2'); q.t = 0 } } } else if (st === 1) { if (!q.leap) { st = 2; q.t = 0; const o = pr!; o.brain = null; o.stop(); o.threat(null); o.target = { fall: 1 }; g.audio.play('thud', { x: o.x, z: o.z, vol: 0.9 }); g.audio.play('squawk2', { x: o.x, z: o.z, vol: 0.8, rate: 0.8 }); g.fx.dust(o.x, o.z, S * 3, 9, 0.5); g.addShake(0.3); n++; g.hud.pips(n, need); g.later(9, () => g.remove(o)) } } else { q.stop(); q.target.eat = 0.8; q.target.jaw = 0.4 + 0.4 * Math.sin(q.t * 7); if (q.t > 4.5) { st = 0; q.target = {}; cd = 0.5 } } } })
     g.coach.skillAs = 'drive'; g.hud.pips(0, need); this.m.goal(GOALS.ambush.name, { x: hx, z: hz, near: 3, h: 3 }); const p = g.player, [bx, bz] = D2(cx, cz, away, 34); const st = this.m.clear(bx, bz, away + Math.PI, 'adult'); p.place(st[0], st[1], away + Math.PI); g.cy = away + Math.PI; g.snapCam(); let look = 0, aimed = false
@@ -279,13 +304,13 @@ export class Hunts {
       for (const o of g.actors) if (o.kind === 'ornitho' && !o.dead) {
         count++; const d = o.dist(p); if (d < best) { best = d; near = o }
       }
-      if (count < 5) add(k++); look += dt; if (g.objective) { const hd = Math.hypot(hx - p.x, hz - p.z), O = g.objective; let ok = false; /* 先繞到獵物背後（腳印），對準了再吼、往孩子埋伏的地方趕（閉眼） */ if (near) { const a = Math.atan2(hx - near.x, hz - near.z), off = Math.abs(wrap(p.to(near) - a)); aimed = ok = near.dist(p) < (aimed ? 30 : 26) && off < (aimed ? 1.0 : 0.7); if (ok) { O.x = hx; O.z = hz; O.near = 14; O.icon = 'hid' } else { O.x = near.x - Math.sin(a) * 12; O.z = near.z - Math.cos(a) * 12; O.near = 3; O.icon = 'foot' } } p.data.skillGlow = ok; if (hd < 13 && !ok && look > 3) { look = 0; g.hud.pop('hid', 'bad') } } }
+      if (count < 5) add(k++); look += dt; if (g.objective) { const hd = Math.hypot(hx - p.x, hz - p.z), O = g.objective; let ok = false; /* 先繞到獵物背後（腳印），對準了再吼、往孩子埋伏的地方趕（閉眼） */ if (near) { const a = Math.atan2(hx - near.x, hz - near.z), off = Math.abs(wrap(p.to(near) - a)); aimed = ok = near.dist(p) < (aimed ? 30 : 26) && off < (save.precise ? aimed ? 1.0 : .7 : 1.55); if (ok) { O.x = hx; O.z = hz; O.near = 14; O.icon = 'hid' } else { O.x = near.x - Math.sin(a) * 12; O.z = near.z - Math.cos(a) * 12; O.near = 3; O.icon = 'foot' } } p.data.skillGlow = ok; if (hd < 13 && !ok && look > 3) { look = 0; g.hud.pop('hid', 'bad') } } }
     await g.until(() => n >= need); g.coach.skillAs = null; p.data.skillGlow = false
   }
   /** 潛行：速度、距離、風向、天候決定會不會被發現 */
   private async stalk() {
     const g = this.g, s = this.spec, [cx, cz] = this.at, sk = this.sky, p = g.player, H: Actor[] = []; meet('edmonto'); for (let i = 0; i < 6; i++) { const q = i * 1.05 + 0.4, r = 8 + (i % 3) * 5, h = g.spawn('edmonto', [1.05, 0.96, 0.88, 1.0, 0.68, 0.92][i], cx + Math.cos(q) * r, cz + Math.sin(q) * r, q * 2); h.data.o = (i % 4) * 4 - 6; h.data.quiet = true; h.brain = B.herd(cx, cz, 34, h.x, h.z, 1); H.push(h) }
-    const t = g.spawn('edmonto', 0.84, cx - 8, cz - 6, 1.2, { tint: [1.18, 0.98, 0.76] }); t.max = t.hp = 11 + this.lv * 2; t.data.kicks = true; t.data.quiet = true; t.data.o = -9; t.brain = B.herd(cx, cz, 34, cx - 8, cz - 6, 0.70); H.push(t); let down = false, al = 0, bit = false, prevX = p.x, prevZ = p.z; const nm = '跛腳的鴨嘴龍', wa = rng(s.seed + 9)() * TAU; G.uWind.value.x = Math.sin(wa); G.uWind.value.y = Math.cos(wa)
+    const t = g.spawn('edmonto', 0.84, cx - 8, cz - 6, 1.2, { tint: [1.18, 0.98, 0.76] }); t.max = t.hp = 11 + this.lv * 2; t.data.kicks = true; t.data.quiet = true; t.data.o = -9; t.brain = B.herd(cx, cz, 34, cx - 8, cz - 6, save.precise ? .70 : .33); H.push(t); let down = false, al = 0, bit = false, prevX = p.x, prevZ = p.z; const nm = '跛腳的鴨嘴龍', wa = rng(s.seed + 9)() * TAU; G.uWind.value.x = Math.sin(wa); G.uWind.value.y = Math.cos(wa)
     t.data.canBite = () => !t.dead && g.coach.done('sneak')
     t.onBite = () => { if (!t.data.canBite()) return null; const sneak = !bit && t.state === 'idle'; if (!bit) { bit = true; g.coach.reach = 50; g.hud.soft(false); this.tune('m_boss') } if (sneak) g.hud.pop('claw', 'good'); t.hp -= sneak ? 4 : 1; g.hud.boss(nm, t.hp / t.max); g.audio.play('honk', { x: t.x, z: t.z, vol: 0.8, rate: 0.9 }); if (t.state === 'idle') t.data.alarm = true; if (t.hp <= 0) { t.dead = true; down = true; t.brain = null; t.stop(); t.threat(null); t.target = { fall: 1 } } return sneak ? 'crit' : 'hit' }
     this.m.goal(GOALS.stalk.name, { x: 0, z: 0, near: 8, h: 4.6, a: t }); void this.m.at(() => t.dist(p) < 30, () => g.hud.boss(nm, t.hp / t.max)); /* 示範只推一小段，搖桿裡畫一個小圈：推在圈裡就是慢慢走 */ g.coach.reach = SOFT_DRAG; g.hud.soft(true); const cover = sk === 'rain' ? 0.5 : sk === 'storm' ? 0.4 : sk === 'night' ? 0.6 : sk === 'mist' ? 0.55 : 1
@@ -295,6 +320,9 @@ export class Hunts {
         g.coach.sneak(dt, m > 0.1 && m < SNEAK && progress > dt * 0.15 && p.sp < p.walk * 1.15)
         prevX = p.x; prevZ = p.z
         if (m >= SNEAK) g.coach.urge(1.2, true)
+      }
+      if (!bit && !save.precise && g.coach.done('sneak') && (t.state !== 'idle' || this.flag.unseen === false)) {
+        g.coach.reach = 50; g.hud.soft(false)
       }
       if (bit) { g.hud.eye(0); g.hud.wind(null); this.assist(t, dt); return } let n: Actor | undefined, nd = 1e9; for (const h of H) if (!h.dead && h.state === 'idle') { const q = h.dist(p); if (q < nd) { nd = q; n = h } } if (!n) { al = 0; g.hud.eye(0); return } const d = n.dist(p), y = p.to(n), up = Math.sin(y) * G.uWind.value.x + Math.cos(y) * G.uWind.value.y, noise = p.sp < 0.4 ? 0.04 : p.sp < p.walk * 1.15 ? 0.26 : 1; al = clamp(al + (noise * smooth(44, 11, d) * (up > 0.35 ? 1.7 : up < -0.2 ? 0.7 : 1) * cover * 0.95 - (noise < 0.1 ? 0.2 : 0.07)) * dt); if (noise === 1 && al > 0.3) g.coach.urge(1.2, true); /* 推太大力：馬上再示範一次輕輕推 */ g.hud.eye(al); g.hud.wind(Math.atan2(G.uWind.value.y * Math.sin(g.cy) - G.uWind.value.x * Math.cos(g.cy), G.uWind.value.x * Math.sin(g.cy) + G.uWind.value.y * Math.cos(g.cy)), up > 0.35); if (Math.random() < dt * 7) { const [x, z] = D2(p.x, p.z, Math.random() * TAU, 5); g.fx.p(x, ground(x, z) + 2.5, z, { vx: G.uWind.value.x * 7, vz: G.uWind.value.y * 7, s: 0.5, gs: 0.4, life: 1.5, a: 0.13, c: up > 0.35 ? [1.4, 0.7, 0.3] : [0.7, 0.8, 0.75] }) } if (al >= 1) { al = 0; this.flag.unseen = false; bit = false; for (const h of H) h.data.alarm = true; g.hud.pop('eye', 'bad'); g.audio.play('honk', { x: n.x, z: n.z, vol: 1 }) } }
     await g.until(() => down); for (const h of H) h.data.alarm = true; this.bring(t)
@@ -370,11 +398,15 @@ export class Hunts {
   /** 夜間守巢：迅猛龍從四面八方來偷蛋 */
   private async guard() {
     const g = this.g, p = g.player, [nx, nz] = LM.nest; meet('raptor'); this.m.clearEggs(); type E = { m: THREE.Object3D; home: THREE.Vector3; by: Actor | null; lost: boolean }; const E: E[] = []; for (let i = 0; i < 5; i++) { const q = i * 1.256, e = g.props.egg(nx + Math.cos(q) * 0.6, nz + Math.sin(q) * 0.6, 0.24, 0.5); this.objs.push(e.m); E.push({ m: e.m, home: e.m.position.clone(), by: null, lost: false }) }
-    this.kids.forEach((k, i) => { k.place(...D2(nx, nz, 2.4 + i * 0.8, 3.4), i * 2); k.brain = (a) => { a.stop(); a.target.crouch = 0.8; a.target.lower = 0.6; a.rig.lookYaw = Math.sin(a.t * 0.8 + i) * 0.9 } }); const total = 13 + this.lv * 2, /* 上次蛋被偷光：這次慢一點、少一點 */ slack = 1 - Math.min(2, this.soft) * 0.14; let sent = 0, gone = 0, nt = 2.5; let remaining = E.length; const left = () => remaining
+    this.kids.forEach((k, i) => { k.place(...D2(nx, nz, 2.4 + i * 0.8, 3.4), i * 2); k.brain = (a) => { a.stop(); a.target.crouch = 0.8; a.target.lower = 0.6; a.rig.lookYaw = Math.sin(a.t * 0.8 + i) * 0.9 } }); const total = save.precise ? 13 + this.lv * 2 : 6, /* 上次蛋被偷光：這次慢一點、少一點 */ slack = 1 - Math.min(2, this.soft) * 0.14; let sent = 0, gone = 0, nt = 2.5; let remaining = E.length; const left = () => remaining
     const send = () => { const q = Math.random() * TAU, R = 38, [x, z] = D2(nx, nz, q, R), a = g.spawn('raptor', 0.27 + Math.random() * 0.03, x, z, q + Math.PI, { tint: [0.8, 0.85, 0.95] }); a.solid = false; a.data.raid = true; sent++; if (sent % 3 === 1) g.audio.play('screech', { x, z, vol: 0.9, ref: 22 }); let egg: E | null = null, take = 0, st = 0; const flee = () => { if (st === 2) return; st = 2; a.data.raid = false; a.t = 0; a.target = {}; if (egg) { if (egg.by === a) { egg.by = null; const h = egg.home; egg.m.position.copy(h); g.hud.pop('egg', 'good') } egg = null } gone++ }; a.data.onRoar = () => { if (st >= 2 || a.dist(p) >= 30) return false; flee(); return true }; a.onBite = () => { flee(); return 'hit' }
-      a.brain = (_, dt) => { if (st === 0) { const d = Math.hypot(a.x - nx, a.z - nz), dp = a.dist(p); let y = Math.atan2(nx - a.x, nz - a.z); if (dp < 9) y += (wrap(p.to(a) - y) > 0 ? 1 : -1) * 0.9 * (1 - dp / 9); if (d > 1.7) a.go(a.x + Math.sin(y) * 6, a.z + Math.cos(y) * 6, (4.6 + this.lv * 0.2) * slack); else { a.stop(); a.target.eat = 0.8; take += dt; if (take > 1.5) { egg = E.find((e) => !e.lost && !e.by) ?? null; if (egg) { egg.by = a; a.data.stole = true; g.audio.play('chatter', { x: a.x, z: a.z, vol: 0.9, ref: 14 }); g.hud.pop('egg', 'bad') } a.target.eat = 0; st = 1 } } } else if (st === 1) { if (egg) { a.rig.mouth(egg.m.position); egg.m.position.y -= 0.12 } const y = Math.atan2(a.x - nx, a.z - nz); a.go(a.x + Math.sin(y) * 8, a.z + Math.cos(y) * 8, egg ? 3.9 : 7); if (Math.hypot(a.x - nx, a.z - nz) > 42) { if (egg) { egg.lost = true; remaining--; egg.m.removeFromParent(); this.flag.eggs = false } gone++; st = 3; a.dead = true; g.later(0.01, () => g.remove(a)) } } else if (st === 2) { const y = p.to(a); a.go(a.x + Math.sin(y) * 9, a.z + Math.cos(y) * 9, 8); if (a.t > 5) { st = 3; a.dead = true; g.later(0.01, () => g.remove(a)) } } } }
-    this.m.goal(GOALS.guard.name, null); g.skillMax = 7; g.tick = (dt) => { this.t += dt; nt -= dt; if (nt <= 0 && sent < total && left() > 0 && raptorCount(g) < 5) { nt = Math.max(2.2, 6.2 - sent * 0.28 - this.lv * 0.3) / slack; send(); if (sent > 5 && Math.random() < 0.5 * slack) send() } g.hud.pips(left(), 5, 'egg'); /* 還沒偷到就先標出來：叼著蛋的優先，再來是離巢最近的 */ let c: Actor | null = null, bs = 1e9; for (const a of g.actors) { if (!a.data.raid || a.dead) continue; const v = Math.hypot(a.x - nx, a.z - nz) - (a.data.stole ? 100 : 0); if (v < bs) { bs = v; c = a } } const O: NonNullable<typeof g.objective> = g.objective ??= { x: nx, z: nz, near: 9 }; O.a = c ?? undefined; O.icon = c ? 'egg' : 'nest'; O.near = c ? 4 : 9; O.h = c ? 2.4 : 2; if (!c) { O.x = nx; O.z = nz } p.data.skillGlow = !!c && c.dist(p) < 27 }
-    await g.until(() => gone >= total && sent >= total || left() === 0); g.skillMax = 9; p.data.skillGlow = false; this.soft = left() ? 0 : this.soft + 1; if (left() === 0) { g.hud.pop('egg', 'bad'); await g.wait(1.6); g.later(0, () => this.m.redo?.()); await g.until(() => false) }
+      a.brain = (_, dt) => { if (st === 0) { const d = Math.hypot(a.x - nx, a.z - nz), dp = a.dist(p); let y = Math.atan2(nx - a.x, nz - a.z); if (dp < 9) y += (wrap(p.to(a) - y) > 0 ? 1 : -1) * 0.9 * (1 - dp / 9); if (d > 1.7) a.go(a.x + Math.sin(y) * 6, a.z + Math.cos(y) * 6, (4.6 + this.lv * 0.2) * slack); else { a.stop(); a.target.eat = 0.8; take += dt; if (take > 1.5) { egg = E.find((e) => !e.lost && !e.by) ?? null; if (egg) { egg.by = a; a.data.stole = true; g.audio.play('chatter', { x: a.x, z: a.z, vol: 0.9, ref: 14 }); g.hud.pop('egg', 'bad') } a.target.eat = 0; st = 1 } } } else if (st === 1) { if (egg) { a.rig.mouth(egg.m.position); egg.m.position.y -= 0.12 } const y = Math.atan2(a.x - nx, a.z - nz); a.go(a.x + Math.sin(y) * 8, a.z + Math.cos(y) * 8, egg ? 3.9 : 7); if (Math.hypot(a.x - nx, a.z - nz) > 42) { if (egg) {
+          this.flag.eggs = false
+          if (!save.precise && remaining === 1) { egg.by = null; egg.m.position.copy(egg.home) }
+          else { egg.lost = true; remaining--; egg.m.removeFromParent() }
+        } gone++; st = 3; a.dead = true; g.later(0.01, () => g.remove(a)) } } else if (st === 2) { const y = p.to(a); a.go(a.x + Math.sin(y) * 9, a.z + Math.cos(y) * 9, 8); if (a.t > 5) { st = 3; a.dead = true; g.later(0.01, () => g.remove(a)) } } } }
+    this.m.goal(GOALS.guard.name, null); g.skillMax = 7; g.tick = (dt) => { this.t += dt; nt -= dt; if (nt <= 0 && sent < total && left() > 0 && raptorCount(g) < 5) { nt = Math.max(2.2, 6.2 - sent * 0.28 - this.lv * 0.3) / slack; send(); if (sent < total && (save.precise ? sent > 5 && Math.random() < 0.5 * slack : sent % 2 === 1)) send() } g.hud.pips(left(), 5, 'egg'); /* 還沒偷到就先標出來：叼著蛋的優先，再來是離巢最近的 */ let c: Actor | null = null, bs = 1e9; for (const a of g.actors) { if (!a.data.raid || a.dead) continue; const v = Math.hypot(a.x - nx, a.z - nz) - (a.data.stole ? 100 : 0); if (v < bs) { bs = v; c = a } } const O: NonNullable<typeof g.objective> = g.objective ??= { x: nx, z: nz, near: 9 }; O.a = c ?? undefined; O.icon = c ? 'egg' : 'nest'; O.near = c ? 4 : 9; O.h = c ? 2.4 : 2; if (!c) { O.x = nx; O.z = nz } p.data.skillGlow = !!c && c.dist(p) < 27 }
+    await g.until(() => gone >= total && sent >= total || left() === 0); g.skillMax = 9; p.data.skillGlow = false; this.soft = left() ? 0 : this.soft + 1; if (save.precise && left() === 0) { g.hud.pop('egg', 'bad'); await g.wait(1.6); g.later(0, () => this.m.redo?.()); await g.until(() => false) }
   }
   // ---- 第三段：把食物帶回巢，路上出事
   private async home() {
@@ -394,10 +426,10 @@ export class Hunts {
   private async king(food: (d: number) => void) { const g = this.g, p = g.player, c = D2(p.x, p.z, p.yaw, 30), r = g.spawn('rex', 1.08, c[0], c[1], p.yaw + Math.PI, { tint: [0.80, 0.74, 0.70], mark: [0.60, 0.08, 0.05] }); this.busyKing = true; r.name = 'king'; r.brain = (a) => { a.stop(); a.face(p) }; g.focus = r; r.roar(2.2, 'roar_rival', 1); g.addShake(0.5); this.tune('m_boss'); this.m.goal('老霸主', { x: 0, z: 0, near: 12, h: 6, a: r }); try { await g.wait(1.6); r.brain = (a) => { a.go(p.x, p.z, a.dist(p) > 12 ? a.run * 0.7 : a.walk) }; await g.until(() => r.dist(p) < 9.5); let ok: boolean | null = null; g.grapple(r, 0.15 + this.lv * 0.008, (v) => { ok = v }); await g.until(() => ok !== null); if (ok) { r.roar(1.6, 'growl', 0.8) } else { food(0.35) } r.onBite = undefined; r.solid = false; const y = p.to(r) + (Math.random() < 0.5 ? 1 : -1) * 0.9; r.brain = B.walkTo(...D2(r.x, r.z, y, 90), r.run * 0.6); g.focus = null; this.m.goal('回巢', { x: LM.nest[0], z: LM.nest[1], near: 9, h: 3 }) } finally { this.busyKing = false } }
   /** 回到巢邊餵孩子 */
   private async feed() {
-    const g = this.g, p = g.player; g.hud.boss(null); g.objective = null; g.hud.objective(''); g.lock = true; p.stop(); g.hud.cine(true); g.audio.loop('music', 'm_family', 0.6, 1.5); await g.until(() => p.sp < 0.5 && !p.leap); const y = p.yaw, f = D2(p.x, p.z, y, p.front + 1.2); p.wantYaw = y; const r = formOf(save.h.fam.age).S; this.kids.forEach((k, i) => { const t = D2(f[0], f[1], y + (i ? 0.45 : -0.75), 1 + r * 3.4); k.brain = B.walkTo(t[0], t[1], 6, (a) => { a.face({ x: f[0], z: f[1] }) }) }); const c0 = g.cam.position.clone(), b = y + 1.45; g.cineT = 0; g.cine = (t, pos, look) => { const k = smooth(0, 1.6, t), d = 10.5 + r * 6 - t * 0.35; pos.set(lerp(c0.x, f[0] + Math.sin(b) * d, k), lerp(c0.y, ground(f[0], f[1]) + 1.6 + r * 1.6, k), lerp(c0.z, f[1] + Math.cos(b) * d, k)); look.set(f[0] - Math.sin(y) * 1.6, ground(f[0], f[1]) + 2.0 + r * 0.8, f[1] - Math.cos(y) * 1.6); return 46 }
+    const g = this.g, p = g.player; g.hud.boss(null); g.objective = null; g.hud.objective(''); g.lock = true; p.stop(); g.hud.cine(true); g.audio.loop('music', 'm_family', 0.6, 1.5); await g.until(() => p.sp < 0.5 && !p.leap); const y = p.yaw, f = D2(p.x, p.z, y, p.front + 1.2); p.wantYaw = y; const r = formOf(save.h.fam.age).S; this.kids.forEach((k, i) => { const t = D2(f[0], f[1], y + (i ? 0.45 : -0.75), 1 + r * 3.4); k.brain = B.walkTo(t[0], t[1], 6, (a) => { a.face({ x: f[0], z: f[1] }) }) }); const c0 = g.cam.position.clone(), b = y + 1.45; g.cineT = 0; g.cine = (t, pos, look) => { const k = smooth(0, 1.6, t), d = 10.5 + r * 6 - Math.min(7,t) * 0.35; pos.set(lerp(c0.x, f[0] + Math.sin(b) * d, k), lerp(c0.y, ground(f[0], f[1]) + 1.6 + r * 1.6, k), lerp(c0.z, f[1] + Math.cos(b) * d, k)); look.set(f[0] - Math.sin(y) * 1.6, ground(f[0], f[1]) + 2.0 + r * 0.8, f[1] - Math.cos(y) * 1.6); return 46 }
     await g.wait(1.5); p.target.lower = 0.9; p.target.eat = 0.75; await g.wait(0.7); const m = g.drop(); if (m) { this.put(m, f[0], f[1], 0.35 * (this.spec.goal === 'fish' ? 0.6 : 1)); m.rotation.set(0.1, 1.1, this.spec.goal === 'fish' ? 1.4 : 0.1) } g.audio.play('thud', { vol: 0.5, rate: 1.3 }); p.target.eat = 0; p.target.lower = 0.35; await g.wait(0.7); this.kids.forEach((k, i) => { k.brain = (a) => { a.stop(); a.face({ x: f[0], z: f[1] }); a.target.eat = 0.75 + 0.15 * Math.sin(a.t * 5 + i * 2); a.target.jaw = 0.5 + 0.5 * Math.sin(a.t * 8 + i) } }); for (let i = 0; i < 3; i++) { g.audio.play('eat', { vol: 0.6, rate: 1.3 }); this.kidSay(i, i % 2 ? 'chirp2' : 'chirp1'); await g.wait(0.85) }
   }
-  // ---- 收尾：爪痕、成長、預告明天
+  // ---- 收尾：爪痕與成長
   private score(): Result {
     const g = this.g, s = this.spec, H = save.h, S = g.stats, d = { hits: S.hits - this.s0.hits, roars: S.roars - this.s0.roars, perfect: S.perfect - this.s0.perfect, pushes: S.pushes - this.s0.pushes }, par = parOf(s), C: Record<Chal, boolean> = { nohurt: d.hits <= 2, fast: this.t <= par, amber: this.flag.amber, fewroar: d.roars <= 3, unseen: this.flag.unseen, push: d.pushes > 0, dodge: d.perfect >= 3, mosa: this.flag.mosa, eggs: this.flag.eggs }
     const ok: [boolean, boolean] = [C[s.chal[0]], C[s.chal[1]]], claws = 1 + +ok[0] + +ok[1], key = bestKey(s), old = H.best[key], first = !s.free && !H.log[s.day], t = Math.round(this.t), rec = !old || claws > old.c || claws === old.c && t < old.t; if (rec) H.best[key] = { c: Math.max(claws, old?.c ?? 0), t: old && old.c === claws ? Math.min(t, old.t) : t }
@@ -435,13 +467,16 @@ export class Hunts {
       if (!await this.retrySave(tk)) return
     }
     if (!R) { this.stop(); this.onDone?.('狩獵進度已變更'); return }
-    this.last = R; g.audio.play('grow', { vol: 0.8 }); g.hud.show(false); this.m.redo = null; this.showCard(R); let done = false; const b = document.getElementById('hdone'); if (b) b.onclick = () => { done = true }; await g.wait(0.8); await g.until(() => done || g.input.keyAct()); g.hud.card(null); g.hud.fade(1, 0.5); await g.wait(0.6); this.on = false; this.clearObjs(); this.onDone?.()
+    this.last = R; g.audio.play('grow', { vol: 0.8 }); g.hud.show(false); this.m.redo = null; g.hud.result(R.claws,'','againHunt','hdone')
+    let choice = ''
+    document.getElementById('hdone')!.onclick = () => { choice = 'home' }
+    document.getElementById('againHunt')!.onclick = () => { choice = 'replay' }
+    await g.until(() => !!choice || g.input.keyAct())
+    g.hud.card(null); this.on = false; this.clearObjs()
+    if (choice === 'replay') void this.start(this.spec,0,undefined,null)
+    else this.onDone?.()
   }
   last: Result | null = null
-  private showCard(R: Result) {
-    const s = this.spec, F = save.h.fam, f = formOf(F.age), tm = daily(new Date(Date.now() + 864e5)), mm = `${Math.floor(R.t / 60)}:${String(R.t % 60).padStart(2, '0')}`, claw = (on: boolean, i: number) => `<svg class="clw${on ? ' on' : ''}" style="--i:${i}" viewBox="0 0 40 90"><path d="M27 3C13 20 9 44 14 87 25 62 33 34 27 3Z"/></svg>`
-    const dots = Array.from({ length: LEAVE }, (_, i) => `<i class="${i < (R.left ? LEAVE : F.age) ? 'on' : ''} ${FORMS.some((x) => x.at === i + 1) || i === LEAVE - 1 ? 'st' : ''}${!R.left && i < F.age && i >= F.age - R.grew ? ' new' : ''}"></i>`).join('')
-    this.g.hud.card(`<div class="claws">${[true, R.ok[0], R.ok[1]].map(claw).join('')}</div><div class="chs"><span class="${R.ok[0] ? 'y' : ''}">${chIcon(s.chal[0])}</span><span class="${R.ok[1] ? 'y' : ''}">${chIcon(s.chal[1])}</span></div><p class="mm${R.rec ? ' rec' : ''}">${mm}</p><div class="gd">${dots}</div>${R.left ? `<h2 class="hh">孩子離巢了<br>${R.left.join('・')}</h2>` : R.form ? `<h2 class="hh">${R.form}</h2>` : ''}<button id="hdone">回巢</button><p class="tm">明天　${AREAS[tm.area].name}</p>`)
-  }
+
 }
 export { meet }

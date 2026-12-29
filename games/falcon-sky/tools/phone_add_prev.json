@@ -152,6 +152,79 @@
     [
       "js",
       "(async()=>{const G=window.__game;await G.bot(false);return G.stats()})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.untilStorm=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待風暴燈塔逾時')};await G.untilStorm(()=>G.ready&&!G.hud.cover);await G.lighthouse();await G.bot();return G.sim.mission.name})()"
+    ],
+    [
+      "wait",
+      1100
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14500
+    ],
+    [
+      "fps",
+      "風暴燈塔_慢4倍"
+    ],
+    [
+      "shot",
+      "離礁"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.lighthouse(6);return G.sim.step})()"
+    ],
+    [
+      "wait",
+      1250
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      13500
+    ],
+    [
+      "fps",
+      "帶隊擋風_慢4倍"
+    ],
+    [
+      "shot",
+      "擋風"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.lighthouse(17);return G.sim.step})()"
+    ],
+    [
+      "wait",
+      8000
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      9750
+    ],
+    [
+      "fps",
+      "燈塔破雲_慢4倍"
+    ],
+    [
+      "shot",
+      "光束"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);return G.stats()})()"
     ]
   ]
 }

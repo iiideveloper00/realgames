@@ -7,7 +7,7 @@ import { Cancel, type Game } from './game'
 import type { Missions } from './missions'
 import type { Actor, Kind } from './actor'
 import * as B from './brains'
-import { save, putSave, meet, win, claimReunion, saveEcho } from './save'
+import { save, meet, win, claimReunion, saveEcho } from './save'
 import { buzz } from '../core/haptic'
 /** 第三章「大遷徙」：渡河 → 雷雨夜 → 孩子的家 → 南方巨龍。新動作：叼起孩子（可以游泳）、和孩子夾擊 */
 export const TREK_NAMES = ['渡河', '雷雨夜', '孩子的家', '南方巨龍', '歸隊', '回聲']
@@ -125,7 +125,7 @@ export const TREK: ((m: Missions, cont: boolean) => Promise<void>)[] = [
     const g = m.g, p = m.setup(false, 'adult', SX + 9, SZ + 1, 1.5, 1, 'gale'); g.weather.set('storm', true); g.audio.loop('music', 'm_night', 0.5); g.skillMax = 3
     const S = [[-18, 246], [60, 270]].map(([x, z], i) => { const k = g.spawn('baby', 0.21 - i * 0.01, SX + 3 + i, SZ + 2.4 - i * 4, 1.5); k.solid = false; return { k, x, z, on: false, seen: -9 } })
     // 開場：一道雷劈在洞口，孩子嚇得跑進黑暗裡
-    g.lock = true; g.hud.cine(true); g.cineT = 0; g.cine = (t, pos, look) => { pos.set(SX + 27 - t * 0.7, ground(SX + 20, SZ) + 2.1, SZ + 8 - t * 0.5); look.set(SX + 4, ground(SX, SZ) + 2.6, SZ); return 50 }; await g.wait(1.2); bolt(g, SX + 24, SZ - 8, 0.05, 0); await g.wait(0.25); g.audio.play('chirp_hurt', { vol: 1 }); for (const q of S) q.k.brain = B.walkTo(SX + 40, q.z - 4 + S.indexOf(q) * 6, q.k.run); await g.wait(1.7)
+    g.lock = true; g.hud.cine(true); g.cineT = 0; g.cine = (t, pos, look) => { pos.set(SX + 27 - t * 0.7, ground(SX + 20, SZ) + 2.1, SZ + 8 - t * 0.5); look.set(SX + 4, ground(SX, SZ) + 2.6, SZ); return 50 }; await g.wait(1.2); bolt(g, SX + 24, SZ - 8, 0.05, 0); await g.wait(0.25); g.audio.play('chirp_hurt', { vol: 1 }); for (const q of S) q.k.brain = B.walkTo(SX + 40, q.z - 4 + S.indexOf(q) * 6, q.k.run); await g.wait(1.25)
     for (const q of S) { q.k.brain = null; q.k.place(q.x, q.z, Math.random() * 6); q.k.brain = (a) => { a.stop(); a.target.crouch = g.time - q.seen < 3 ? 0 : 0.9; if (g.time - q.seen < 3) a.face(p) } } g.cine = null; p.place(SX + 18, SZ, 1.5); g.cy = p.yaw; g.snapCam(); g.hud.cine(false); g.lock = false; g.hud.pips(0, 2)
     let back = 0, nb = 6, last = g.time, lit = 0; const home = { x: SX + 14, z: SZ, near: 5, h: 5 }, lost = () => S.filter((q) => !q.on && g.held !== q.k)
     g.liftable = S.map(q => q.k); g.hud.objective('找孩子'); const teach = (on: boolean) => { p.data.skillGlow = on }; g.coach.skillAs = 'call'; teach(true); let asked = true
@@ -159,7 +159,7 @@ export const TREK: ((m: Missions, cont: boolean) => Promise<void>)[] = [
     // 巨龍排成一列，從頭上走過去
     const T = [2.3, 2.5, 2.1, 2.42].map((s, i) => { const a = g.spawn('titan', s, PX + 46 - i * 21, PZ + 6 - (i % 2) * 4, 1.5, { tint: i === 3 ? [1.12, 1.0, 0.9] : [1, 1, 1] }); a.solid = i === 3; a.brain = (q) => { q.wantYaw = 1.5; q.wantSp = q.walk * 1.3 }; return a }), t = T[3]
     m.goal('', { x:t.x, z:t.z, h:11, a:t, icon:'bite' })
-    g.lock = true; g.hud.cine(true); g.cineT = 0; p.place(PX + 10, PZ - 15, 0.4); const cx = PX + 14, cz = PZ - 11, cy = ground(cx, cz); g.cine = (q, pos, look) => { const k = smooth(0, 4.6, q); pos.set(cx + 4 - q * 0.4, cy + 1.3, cz - 1); look.set(lerp(PX + 6, PX + 44, k), cy + lerp(8, 11, k), PZ + 6); return 62 }; for (const [s, u] of [[0.5, 1], [1.5, 0.8], [2.5, 1], [3.6, 0.7]]) g.later(s, () => { g.addShake(0.35 * u); g.audio.play('boom', { vol: 0.5 * u, rate: 0.6 }) }); await g.wait(2.2); g.audio.play('bellow', { vol: 0.9, rate: 0.45 }); m.say('老龍走不動了', 3.4); await g.wait(3.4)
+    g.lock = true; g.hud.cine(true); g.cineT = 0; p.place(PX + 10, PZ - 15, 0.4); const cx = PX + 14, cz = PZ - 11, cy = ground(cx, cz); g.cine = (q, pos, look) => { const k = smooth(0, 2.5, q); pos.set(cx + 4 - q * 0.4, cy + 1.3, cz - 1); look.set(lerp(PX + 6, PX + 44, k), cy + lerp(8, 11, k), PZ + 6); return 62 }; for (const [s, u] of [[0.35, 1], [.95, 0.8], [1.5, 1], [2.1, 0.7]]) g.later(s, () => { if (!g.cine) return; g.addShake(0.35 * u); g.audio.play('boom', { vol: 0.5 * u, rate: 0.6 }) }); await g.wait(1.2); g.audio.play('bellow', { vol: 0.9, rate: 0.45 }); m.say('老龍走不動了', 3.4); await g.wait(1.55)
     g.cine = null; g.cy = p.to(t); g.snapCam(); g.hud.cine(false); g.lock = false; for (const q of T.slice(0, 3)) { q.brain = (a) => { a.wantYaw = 1.57; a.wantSp = a.run * 0.9; if (a.x > PX + 78) g.later(0, () => { if (g.actors.includes(a)) g.remove(a) }) } }
     let down = false; const nmT = '阿拉摩龍'; g.focus = null; m.goal('南方巨龍', { x: 0, z: 0, near: 20, h: 11, a: t }); fam.forEach((a, i) => { a.brain = orbit(t, i, 3) }); g.zoomTo = 1.4; g.vista = 1; g.skillMax = 4
     t.brain = titan({ allies: fam, onHp: (f) => g.hud.boss(nmT, f), onDown: () => { down = true },
@@ -173,7 +173,7 @@ export const TREK: ((m: Missions, cont: boolean) => Promise<void>)[] = [
     // 兩個家族合在一起；龍群往南走
     await m.cut(); m.goal('', { x:PX, z:PZ+20, a:fam[0], h:5, icon:'duo' }); /* 先走的巨龍還沒離場也一起收掉 */ for (const a of [...g.actors]) if (a !== p && !fam.includes(a)) g.remove(a); const X = PX - 6, Zc = PZ + 4; p.place(X, Zc, 0.2); p.wantYaw = 0.2; fam.forEach((a, i) => { a.brain = null; a.leap = null; a.place(X + [6.5, -7, -12][i], Zc + [1, 1.5, -2.5][i], [-0.3, 0.4, 0.5][i]); a.brain = (q) => { q.stop(); q.rig.lookYaw = Math.sin(q.t * 0.5 + i) * 0.5 } }); for (let i = 0; i < 5; i++) { const b = g.spawn('baby', 0.19 + (i % 2) * 0.03, X - 1 + (i - 2) * 1.9, Zc + 4.6 + (i % 2) * 1.1, 0.1 + i * 0.2); b.solid = false; b.brain = (q) => { /* 這麼遠看不出絨毛，五隻各少畫三層 */ for (const f of q.d.fur) f.visible = false; q.stop(); q.wantYaw = 0.3 + Math.sin(q.t * 0.4 + i) * 0.7; q.target.jaw = Math.max(0, Math.sin(q.t * 2 + i * 2)) ** 6 * 0.8 } } for (let i = 0; i < 5; i++) { const h = g.spawn(i < 2 ? 'titan' : 'edmonto', i < 2 ? 2.3 : 1, X - 34 + i * 13, Zc - (i < 2 ? 24 : 16 + (i % 2) * 4), 1.5); h.solid = false; h.data.far = true; h.brain = (q) => { q.wantYaw = 1.5; q.wantSp = q.walk } }
     g.sky.set('dusk'); g.fx.mood('dusk'); g.hud.fade(0, 1.2); g.audio.loop('music', 'm_family', 0.7); g.cineT = 0; g.cine = (q, pos, look) => { const u = Math.min(q, 24), w = 0.06 - u * 0.025; pos.set(X - 2 + Math.sin(w) * 17, ground(X, Zc) + 3.2 + u * 0.10, Zc + Math.cos(w) * 17); look.set(X - 2, ground(X, Zc) + 3.5, Zc - 4); return 46 }; await g.wait(1.4); m.say('兩家同行', 4.4); await g.wait(1.6); p.roar(2.6, 'roar', 1); g.addShake(0.5); fam.forEach((a, i) => g.later(0.5 + i * 0.35, () => a.roar(2.2, 'roar', 0.6))); await g.wait(4)
-    save.far = true; win('spine'); putSave(); g.audio.play('win'); await m.farewell()
+    await m.checkpoint(() => { save.far = true; win('spine') }); g.audio.play('win'); await m.farewell()
   },
   // 14 歸隊。帶隊沿兩岸找回三隻少年龍，再叼著最小的回家。
   async (m) => {
@@ -247,7 +247,7 @@ export const TREK: ((m: Missions, cont: boolean) => Promise<void>)[] = [
     g.objective = null; g.hud.pips(4, 4); g.weather.set('clear')
     g.audio.play('win'); g.audio.loop('music', 'm_family', 0.6)
     await g.wait(2)
-    await m.farewell('歸隊')
+    await m.farewell()
   },
   // 15 回聲。少年龍先示範一串動作，玩家照順序回應。答錯只重示範當拍。
   async (m) => {
@@ -303,7 +303,7 @@ export const TREK: ((m: Missions, cont: boolean) => Promise<void>)[] = [
       start += row.length
     }
     g.objective = null; g.lock = true; g.audio.play('win')
-    await m.farewell('回聲')
+    await m.farewell()
   },
 ]
 void G; void THREE

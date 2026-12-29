@@ -169,14 +169,15 @@ export class FloeView {
     }else if(h.final && t>=3.35){
       const a=(t-3.35)*.092-.38
       const leave=h.pod?smooth(7.23,10,t):0
-      p.set(x+Math.sin(a)*13,2.2+.49*Math.sin(t*.72)+leave*4,z+Math.cos(a)*13-6*leave)
-      look.set(x,1.85-leave,z-7*leave)
+      const r=h.pod?9.2:10.8
+      p.set(x+Math.sin(a)*r,2.35+.35*Math.sin(t*.72)+leave*2,z+Math.cos(a)*r-9*leave)
+      look.set(x,h.pod?.92-.62*leave:1.64,z-(h.pod?1:0)-10*leave)
     }else {
       const k=smooth(.05,2.84,t)
       p.set(x,-18+7*k,z+.001+5*k)
       look.set(x,-1.55,z)
     }
-    return 60
+    return h.pod&&h.final&&t>=3.35 ? 48 : 60
   }
   marker(x:number,y:number){
     if(this.h.cutting)return

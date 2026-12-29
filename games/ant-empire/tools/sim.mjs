@@ -19,7 +19,7 @@ function element(name = '') {
     classList: { contains: k => classes.has(k), add: (...a) => a.forEach(k => classes.add(k)), remove: (...a) => a.forEach(k => classes.delete(k)), toggle: (k,v) => v ? classes.add(k) : classes.delete(k) },
     addEventListener(type, fn) { if (!events.has(type)) events.set(type, []); events.get(type).push(fn) },
     fire(type, event) { for (const fn of events.get(type) ?? []) fn(event) },
-    closest(s) { return s === '[data-h]' ? this.dataset.h && this : s.split(',').some(c => classes.has(c.slice(1))) ? this : null },
+    closest(s) { return s === '[data-a]' ? this.dataset.a && this : s === '[data-h]' ? this.dataset.h && this : s.split(',').some(c => classes.has(c.slice(1))) ? this : null },
     querySelector, querySelectorAll: () => [], getBoundingClientRect: () => ({ x:0,y:0,width:80,height:80,left:0,right:80,top:0,bottom:80 })
   }
   return new Proxy(node, { get: (t,k) => k in t ? t[k] : el[k] })
@@ -36,7 +36,7 @@ function pointer(type, id, target = body, x = 30, y = 30, receiver = target) {
   receiver.fire(type,e)
   if (type !== 'pointerdown') emit(type,e)
 }
-def('document', new Proxy({ hidden:false, body, querySelector, getElementById: querySelector, createElement: () => element(), getAnimations: () => [] }, { get: (t, k) => (k in t ? t[k] : el) }))
+def('document', new Proxy({ addEventListener:listen, hidden:false, body, querySelector, getElementById: querySelector, createElement: () => element(), getAnimations: () => [] }, { get: (t, k) => (k in t ? t[k] : el) }))
 def('window', globalThis); def('parent', {}); def('location',{origin:'https://test.local'}); def('innerWidth', 915); def('innerHeight', 412); def('addEventListener', listen); def('matchMedia', () => ({ matches: true })); def('localStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }); def('navigator', { hardwareConcurrency: 8 }); def('devicePixelRatio', 1)
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d, list = process.argv.slice(2).filter((a) => !a.startsWith('--')), R = process.cwd().replace(/\\/g, '/'), out = `artifacts/tmp/sim-${process.pid}.mjs`
 const W0 = console.warn; console.warn = (...a) => { if (!/THREE.Material/.test(String(a[0]))) W0(...a) }
@@ -56,13 +56,13 @@ const harness = `
     ${tick}
     return tick
   }`
-const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { Raycaster, Vector3, Float32BufferAttribute, BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { bone } from '${R}/src/ants/render.ts'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay } from '${R}/src/game/daily.ts'; export { wet, obst, groundH } from '${R}/src/world/sdf.ts'; export { MAP, PITS } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board, onPad } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
+const b = await rolldown({ input: 'virtual', platform: 'node', logLevel: 'silent', plugins: [{ name: 'sim', resolveId(i, from) { if (i === 'virtual' || i === 'pause.ts') return i; if (from && i.endsWith('render/engine') && !i.includes('sim')) return R + '/tools/sim_engine.ts'; if (from && i.endsWith('/gen/gen')) return R + '/tools/sim_gen.ts'; return null }, load: (i) => i === 'pause.ts' ? harness : (i === 'virtual' ? `export { mainLoop } from 'pause.ts'; export { Raycaster, Vector3, Float32BufferAttribute, BufferGeometry, PerspectiveCamera, MeshBasicMaterial } from 'three'; export { bone } from '${R}/src/ants/render.ts'; export { StripMesh, EYE } from '${R}/src/render/strip.ts'; export { CHARTS } from '${R}/src/ui/maps.ts'; export { CH } from '${R}/src/game/missions.ts'; export { ALBUM } from '${R}/src/game/growth.ts'; export { Game } from '${R}/src/game/game.ts'; export { pilot } from '${R}/src/dev/pilot.ts'; export { makeDay, GOALS } from '${R}/src/game/daily.ts'; export { wet, obst, groundH } from '${R}/src/world/sdf.ts'; export { MAP, PITS } from '${R}/src/world/layout.ts'; export { gen } from '${R}/tools/sim_gen.ts'; export { Panels } from '${R}/src/ui/panels.ts'; export { take } from '${R}/src/game/snap.ts'; export { board, onPad } from '${R}/src/world/pot.ts'; export { load, store, migrate, isolateMeasurement } from '${R}/src/save.ts'; export { delay, freeze, cancel } from '${R}/src/core/timers.ts'; export { Pace } from '${R}/src/core/pace.ts'; export { flow, flowReady } from '${R}/src/game/flow.ts'` : null) }] })
 await b.write({ file: out, codeSplitting:false })
 const url = (await import('node:url')).pathToFileURL(path.resolve(out)).href
-const api = {pointer, touchAt, emit, element, ...await import(url), newPage: (label='page') => import(url+'?'+label)}
+const api = {reseed:n=>{seed=n},pointer, touchAt, emit, element, ...await import(url), newPage: (label='page') => import(url+'?'+label)}
 process.on('exit', () => unlinkSync(out))
 const { Game, pilot, makeDay, flow, flowReady } = api
-const g = new Game(el); await g.init(() => {}); const P = pilot(g), wrap = (r) => g.start(r); globalThis.setTimeout0 = setTimeout
+const g = new Game(el); await g.init(() => {}); await g.nest.prepare(true); const P = pilot(g), wrap = (r) => g.start(r); globalThis.setTimeout0 = setTimeout
 const G = { g, ui: { hide() {} }, makeDay, play: (ch, i) => wrap({ kind: 'story', ch, i }), day: (k, team = 'worker') => wrap({ kind: 'day', day: makeDay(k), team }), free: (map) => wrap({ kind: 'free', map }), go: (i) => g.startMission(i), tp: (x, z, fx = 0, fz = 1) => g.player.spawn(x, z, fx, fz), manual() {} }
 /** 找某個目標（可指定地圖、狀況）最近的一天 */
 G.pick = (goal, map, cond, skip = 0) => { for (let i = 0; i < 900; i++) { const d = new Date(2026, 11, 25 + i), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, D = makeDay(k); if (D.goal === goal && (!map || D.map === map) && (!cond || D.cond === cond) && skip-- <= 0) return k } }

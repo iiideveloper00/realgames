@@ -3,7 +3,7 @@ import {trial} from './novice.mjs'
 async function check(g,api,runs,i){
   const ui=new api.Panels(g,g.hud.root)
   ui.soon=f=>f()
-  for(let n=0;n<runs;n++)await trial(g,api,ui,2,i,'a',...(n%2?[640,300]:[915,412]))
+  for(let n=0;n<runs;n++)await trial(g,api,ui,{ch:2,i,id:api.CH[2][i].id},'a',...(n%2?[640,300]:[915,412]),n+1)
   console.log(runs+'/'+runs,(i===4?'守護蜜田':'花瓣拼橋')+'慢反應通過')
 }
 export const slow=(g,api,n)=>check(g,api,n,4)

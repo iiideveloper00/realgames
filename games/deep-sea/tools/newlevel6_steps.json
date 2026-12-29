@@ -1,0 +1,227 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 200,
+  "do": [
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(17,'');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===17&&g.ride&&g.ride!==old)return g.MISSIONS[17].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      450
+    ],
+    [
+      "shot",
+      "初見鯨鯊"
+    ],
+    [
+      "wait",
+      2800
+    ],
+    [
+      "shot",
+      "領航示範"
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game,h=g.helm;g.inp.aimAt(h.marker.x,h.marker.y,false);g.inp.aimAt(h.marker.x,h.marker.y,true);return g.mission})()"
+    ],
+    [
+      "wait",
+      4450
+    ],
+    [
+      "shot",
+      "吸附示範"
+    ],
+    [
+      "down",
+      2,
+      839,
+      338
+    ],
+    [
+      "up",
+      2,
+      839,
+      338
+    ],
+    [
+      "wait",
+      630
+    ],
+    [
+      "shot",
+      "吸盤貼合"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(17,'cloud');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===17&&g.ride&&g.ride!==old)return g.MISSIONS[17].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      420
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game,h=g.helm;g.inp.aimAt(h.marker.x,h.marker.y,false);g.inp.aimAt(h.marker.x,h.marker.y,true);return g.mission})()"
+    ],
+    [
+      "wait",
+      4100
+    ],
+    [
+      "shot",
+      "發光浮游雲"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(17,'swap');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===17&&g.ride&&g.ride!==old)return g.MISSIONS[17].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      850
+    ],
+    [
+      "shot",
+      "放開換乘"
+    ],
+    [
+      "down",
+      2,
+      839,
+      338
+    ],
+    [
+      "up",
+      2,
+      839,
+      338
+    ],
+    [
+      "wait",
+      1500
+    ],
+    [
+      "shot",
+      "蝠魟接力"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(17,'summit');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===17&&g.ride&&g.ride!==old)return g.MISSIONS[17].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      3500
+    ],
+    [
+      "shot",
+      "星光海山"
+    ],
+    [
+      "wait",
+      9500
+    ],
+    [
+      "shot",
+      "海山結算"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(18,'');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===18&&g.ride&&g.ride!==old)return g.MISSIONS[18].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      800
+    ],
+    [
+      "shot",
+      "深處鯨歌"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(18,'calf');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===18&&g.ride&&g.ride!==old)return g.MISSIONS[18].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      880
+    ],
+    [
+      "shot",
+      "小鯨求救"
+    ],
+    [
+      "down",
+      2,
+      839,
+      338
+    ],
+    [
+      "up",
+      2,
+      839,
+      338
+    ],
+    [
+      "wait",
+      720
+    ],
+    [
+      "shot",
+      "強光解圍"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(18,'rush');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===18&&g.ride&&g.ride!==old)return g.MISSIONS[18].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      450
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game,h=g.helm;g.inp.aimAt(h.marker.x,h.marker.y,false);g.inp.aimAt(h.marker.x,h.marker.y,true);return g.mission})()"
+    ],
+    [
+      "wait",
+      2700
+    ],
+    [
+      "shot",
+      "母子上衝"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(18,'breach');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===18&&g.ride&&g.ride!==old)return g.MISSIONS[18].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      3850
+    ],
+    [
+      "shot",
+      "夕陽躍浪"
+    ],
+    [
+      "wait",
+      2800
+    ],
+    [
+      "shot",
+      "落水浪花"
+    ],
+    [
+      "wait",
+      6200
+    ],
+    [
+      "shot",
+      "鯨群結算"
+    ]
+  ]
+}

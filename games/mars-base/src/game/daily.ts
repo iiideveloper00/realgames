@@ -37,6 +37,16 @@ export class DailyRun implements Step {
   id = 'daily'; m = 9; gentle = .9; sleep = false; hab = false; i: string; t: string; time = 0; par = 240; got = 0; total = 0; extra = 0; over = false; private ps: Vector3[] = []; private ex: Vector3[] = []; private ms: Mesh[] = []; private mats: MarsMat[] = []; private exM: Mesh | null = null; private bt = 0; private wait = 1; private ship: Lander | null = null; private scores: number[] = []; private devs: { d: Devil; k: number }[] = []; private core = 0; private todo: { id: string; at: () => Vector3; done: () => boolean }[] = []; private r: () => number; private lastS = -1; private night = false; private ang: number[] = []
   private rain: Shower | null = null; private next = 3; private chain = 0; private chainT = 0; private ghost: Ghost | null = null; private calm = false
   constructor(public d: Day, public trial?: Trial) { this.t = trial?.n ?? TYPES[d.type].n; this.i = trial ? 'flag' : TYPES[d.type].i; this.r = rngOf(d.seed) }
+  phase(g:Game) {
+    const t=this.d.type
+    if(t==='meteor')return this.extra && this.got>=this.total?2:g.mode==='drive'||this.toCar(g)?0:1
+    if(t==='star')return !this.seen?0:this.ps[this.got] && Vector3.DistanceSquared(this.ps[this.got],g.hero.pos)<40**2?2:1
+    if(t==='cave')return this.got>=this.total?2:this.got||g.S.cave.lights.length?1:0
+    if(t==='shower')return !this.time?0:this.rain?.nearest(g.hero.pos)?2:1
+    if(t==='land')return this.scores.length>=4?2:this.scores.length?1:0
+    if(t==='repair')return Math.min(2,Math.floor(this.todo.filter(o=>o.done()).length*3/Math.max(1,this.total)))
+    return this.toCar(g)?0:this.got>=this.total-1?2:1
+  }
   get frost() { return WX[this.d.wx].frost }
   /** 目標下面那一行：只有圖示和數字 */
   s = (g: Game) => { const T = ic('clock', `${mmss(this.time)}/${mmss(this.par)}`, this.time > this.par ? 'n' : ''), left = Math.max(0, this.par - this.time); switch (this.d.type) {
@@ -54,17 +64,27 @@ export class DailyRun implements Step {
   private manual = false
   private repairs = new Set<string>()
   recordSkill(k: string) { if (this.d.type === 'repair') this.repairs.add(k) }
+  private meteorTarget(g: Game) {
+    if (this.got >= this.total) return this.ms[5]?.isEnabled() ? this.ps[5] : null
+    const h=g.mode==='drive'?g.rover.root.absolutePosition:g.hero.pos
+    let p:Vector3|null=null,best=Infinity
+    for(let i=0;i<5;i++)if(this.ms[i]?.isEnabled()){
+      const q=this.ps[i],d=(q.x-h.x)**2+(q.z-h.z)**2
+      if(d<best){p=q;best=d}
+    }
+    return p
+  }
   private toCar(g: Game) {
+    if(this.d.type==='meteor' && g.mode==='walk'){
+      const p=this.meteorTarget(g),h=g.hero.pos
+      return Math.hypot((p?.x??0)-h.x,(p?.z??-6.7)-h.z)>25
+    }
     return g.mode === 'walk' && (this.d.type === 'rally' || this.d.type === 'devil' || this.d.type === 'shower' && !this.time)
   }
-  mi = (g: Game) => this.toCar(g) ? 'wheel' : this.d.type === 'repair' ? FIX[this.todo.find(o => !o.done())?.id ?? ''] ?? 'check' : this.d.type === 'cave' ? this.got >= this.total ? 'rope' : 'scan' : this.d.type === 'meteor' ? this.got >= this.total ? 'home' : 'scan' : this.d.type === 'star' ? this.seen ? 'box' : 'star' : this.d.type === 'shower' ? this.rain?.nearest(g.hero.pos) ? 'hand' : 'wheel' : this.i
+  mi = (g: Game) => this.toCar(g) ? 'wheel' : this.d.type === 'repair' ? FIX[this.todo.find(o => !o.done())?.id ?? ''] ?? 'check' : this.d.type === 'cave' ? this.got >= this.total ? 'rope' : 'scan' : this.d.type === 'meteor' ? this.got >= this.total ? this.ms[5]?.isEnabled()?'star':'home' : 'scan' : this.d.type === 'star' ? this.seen ? 'box' : 'star' : this.d.type === 'shower' ? this.rain?.nearest(g.hero.pos) ? 'hand' : 'meteor' : this.i
   at = (g: Game): Vector3 | null => { if (this.toCar(g)) return g.rover.root.absolutePosition; const h = g.hero.pos; switch (this.d.type) {
     case 'rally': return this.ps[this.got] ?? null
-    case 'meteor': { if (this.got >= this.total) return V(0, 0, -6.7); let p: Vector3 | undefined, best = Infinity
-      for (let i = 0; i < 5; i++) if (this.ms[i]?.isEnabled()) {
-        const q = this.ps[i], d = (q.x - h.x) ** 2 + (q.z - h.z) ** 2
-        if (d < best) { p = q; best = d }
-      }; return p??null }
+    case 'meteor': return this.meteorTarget(g) ?? V(0, 0, -6.7)
     case 'cave': return this.ps[this.got] ?? g.cave.toWorld(0, 7)
     case 'devil': { let o: DailyRun['devs'][0] | undefined, best = Infinity
       for (const v of this.devs) if (v.k < 1) {
@@ -73,7 +93,8 @@ export class DailyRun implements Step {
       }; return o ? V(o.d.x, g.w.terrain.height(o.d.x, o.d.z), o.d.z) : null }
     case 'repair': return this.todo.find(o => !o.done())?.at() ?? null
     case 'star': { const p = this.ps[this.got]; return !p ? null : !this.seen ? h : g.mode !== 'drive' && Math.hypot(p.x - h.x, p.z - h.z) > 40 ? g.rover.root.absolutePosition : Math.hypot(p.x - h.x, p.z - h.z) < 44 ? p : new Vector3(g.trip.guide!.at.x, g.w.terrain.height(g.trip.guide!.at.x, g.trip.guide!.at.z), g.trip.guide!.at.z) /* 光落下來的地方 */ }
-    case 'shower': return this.rain?.nearest(h)?.p ?? (Math.hypot(h.x, h.z) < 48 ? V(-18, g.w.terrain.surface(-18, -96), -96) : null)
+    case 'shower': return this.rain?.nearest(h)?.p ?? V(-18, g.w.terrain.surface(-18, -96), -96)
+    case 'land': return V(PAD[0],g.w.terrain.surface(PAD[0],PAD[1]),PAD[1])
     default: return null
   } }
   done = () => false
@@ -84,7 +105,7 @@ export class DailyRun implements Step {
   private flat(g: Game, x: number, z: number) { const T = g.w.terrain; let m = 0; for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; m = Math.max(m, Math.abs(T.surface(x + Math.cos(a) * 4, z + Math.sin(a) * 4) - T.surface(x, z)) / 4) } return m }
   private bad(x: number, z: number) { return Math.hypot(x, z) > 430 || (Math.abs(z - 25.5) < 11 && Math.abs(x - 6) < 58) || Math.hypot(x - PIT[0], z - PIT[1]) < 26 || Math.hypot(x, z) < 42 }
   enter(g: Game) {
-    const d = this.d, T = g.w.terrain, r = this.r, s = g.w.scene, on = (x: number, z: number) => V(x, T.surface(x, z), z); g.hud.banner(icon(WX[d.wx].i, 30) + (this.trial ? '' : icon(CONDS[d.cond].i, 30)), this.t); if (!this.trial && !g.main!.flags['how_' + d.type]) g.hud.award(TYPES[d.type].how) /* 真的做到第一次才不再播 */; g.w.atmo.stormTarget = WX[d.wx].storm; this.night = d.wx === 'night'
+    const d = this.d, T = g.w.terrain, r = this.r, s = g.w.scene, on = (x: number, z: number) => V(x, T.surface(x, z), z); g.hud.banner(icon(WX[d.wx].i, 30) + (this.trial ? '' : icon(CONDS[d.cond].i, 30)), this.t); g.w.atmo.stormTarget = WX[d.wx].storm; this.night = d.wx === 'night'
     if (d.type === 'shower') { g.w.gain = d.wx === 'night' ? 2.1 : 1; this.par = 130; this.total = 0; const a = r() * TAU; this.rain = new Shower(g, a, () => { this.chain = 0 }) }
     if (d.type === 'rally') {
       // 一段一段往外找路：每次試很多個方向，挑坡最緩、不太急轉的
@@ -108,8 +129,8 @@ export class DailyRun implements Step {
     if (d.type === 'repair') {
       this.par = d.cond === 'early' ? 200 : 280; const S = g.S.sim, has = (k: string) => S.mods.some(m => m.kind === k); if (d.cond === 'half') S.battery = 3; const F: DailyRun['todo'] = []
       if (has('tower')) { F.push({ id: 'fuse', at: () => g.view('tower')!.world(.6, 0, -.8), done: () => g.mod('tower')!.ok }); F.push({ id: 'dish', at: () => g.view('tower')!.world(.6, 0, -.9), done: () => !!g.S.flags.dayDish }) }
-      F.push({ id: 'valve', at: () => g.view('oxy')!.world(-.2, 0, -.7), done: () => g.mod('oxy')!.ok }); if (has('solar')) F.push({ id: 'dust', at: () => { const v = [...g.views.values()].find(v => v.m.kind === 'solar' && v.m.dust > .22); return v ? v.root.position : V(0, 0, 0) }, done: () => S.mods.every(m => m.kind !== 'solar' || m.dust <= .22) })
-      const b = S.mods.find(m => m.kind === 'battery') ?? S.mods.find(m => m.kind === 'solar'); if (b) F.push({ id: 'plug', at: () => g.cable ? g.hubNear ?? V(0, 0, 0) : g.views.get(b.id)!.port(), done: () => b.linked })
+      F.push({ id: 'valve', at: () => g.view('oxy')!.world(-.2, 0, -.7), done: () => g.mod('oxy')!.ok }); if (has('solar')) F.push({ id: 'dust', at: () => { const v = [...g.views.values()].find(v => v.m.kind === 'solar' && v.m.dust > .22); return v ? v.root.position : V(0, 0, 0) }, done: () => g.S.sim.mods.every(m => m.kind !== 'solar' || m.dust <= .22) })
+      const b = S.mods.find(m => m.kind === 'battery') ?? S.mods.find(m => m.kind === 'solar'); if (b) F.push({ id: 'plug', at: () => g.cable ? g.hubNear ?? V(0, 0, 0) : g.views.get(b.id)!.port(), done: () => !!g.S.sim.mods.find(m=>m.id===b.id)?.linked })
       for (let i = F.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [F[i], F[j]] = [F[j], F[i]] } this.todo = F.slice(0, 5); this.total = this.todo.length
       for (const o of this.todo) { if (o.id === 'fuse') g.mod('tower')!.ok = false; if (o.id === 'valve') g.mod('oxy')!.ok = false; if (o.id === 'dust') for (const m of S.mods) if (m.kind === 'solar') m.dust = .85; if (o.id === 'plug') g.unplug(b!.id) } if (this.todo.some(o => o.id === 'dish') && this.todo.findIndex(o => o.id === 'dish') < this.todo.findIndex(o => o.id === 'fuse')) this.todo.sort((x, y) => (x.id === 'dish' ? 1 : 0) - (y.id === 'dish' ? 1 : 0)); delete g.S.flags.dayDish
     }

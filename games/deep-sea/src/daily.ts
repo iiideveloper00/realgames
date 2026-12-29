@@ -2,7 +2,7 @@
 import { SPECIES, SpeciesId } from './config'
 import { mulberry } from './rand'
 
-export type ZoneId = 'reef' | 'arch' | 'relic' | 'wreck' | 'trench' | 'vent' | 'ice' | 'stream' | 'fall' | 'stern' | 'bell' | 'floe' | 'moon'
+export type ZoneId = 'reef' | 'arch' | 'relic' | 'wreck' | 'trench' | 'vent' | 'ice' | 'stream' | 'fall' | 'stern' | 'bell' | 'floe' | 'moon' | 'passage'
 export interface Zone { zh: string; hull: number; /** 需要完成的任務（−1 表示不用） */ need: number; species: SpeciesId[]; rare: SpeciesId[]; /** 從船邊出發，或從吊籃出發 */ cage: boolean; start: [number, number, number, number]; area: [number, number, number, number]; m: number }
 export const ZONES: Record<ZoneId, Zone> = {
   reef: { zh: '珊瑚礁坡', hull: 0, need: -1, species: ['fusilier', 'angelfish', 'turtle', 'manta', 'moonjelly'], rare: ['mola', 'whaleshark'], cage: false, start: [4, 0, 14, .25], area: [-34, 34, -88, -14], m: 30 },
@@ -18,11 +18,12 @@ export const ZONES: Record<ZoneId, Zone> = {
   bell: { zh: '銅鐘陸棚', hull: 2, need: 12, species: ['lanternfish','sixgill'], rare: ['oarfish'], cage: true, start: [-30,-132,-201,0], area: [-54,-12,-229,-193], m: 206 },
   floe: {zh:'浮冰水道',hull:1,need:14,species:[],rare:[],cage:false,start:[900,-10,18,0],area:[876,934,-142,14],m:10},
   moon: {zh:'月光淺灘',hull:0,need:15,species:[],rare:[],cage:false,start:[-155,-5,41,0],area:[-168,-142,-225,35],m:6},
+  passage: {zh:'星光海山',hull:0,need:17,species:[],rare:[],cage:false,start:[-210,-38,24,0],area:[-232,-188,-256,24],m:38},
 }
 export function zonePic(zone:ZoneId){
-  return zone==='moon'?'reef':zone==='bell'?'wreck':zone==='floe'?'ice':zone
+  return zone==='passage'?'arch':zone==='moon'?'reef':zone==='bell'?'wreck':zone==='floe'?'ice':zone
 }
-export type GoalId = 'brood' | 'guide' | 'rescue' | 'melt' | 'trace' | 'breath' | 'sensor' | 'scan' | 'film' | 'relic' | 'shard' | 'hull' | 'air' | 'fast'
+export type GoalId = 'cross' | 'transfer' | 'pilot' | 'brood' | 'guide' | 'rescue' | 'melt' | 'trace' | 'breath' | 'sensor' | 'scan' | 'film' | 'relic' | 'shard' | 'hull' | 'air' | 'fast'
 export interface Goal { id: GoalId; n: number; sp?: SpeciesId; txt: string; pts: number }
 export interface Daily { key: string; zone: ZoneId; cur: 0 | 1 | 2; dir: number; vis: 0 | 1 | 2; time: 0 | 1 | 2; goals: Goal[]; rare: SpeciesId | null; mul: number; seed: number }
 export const CUR = ['無流', '弱流', '強流'], VIS = ['清澈', '普通', '混濁'], TIME = ['白天', '黃昏', '夜間']
@@ -36,6 +37,10 @@ export function daily(key: string, hull: number, fin: (m: number) => boolean): D
   // 每個海域先抽一個分數，取「能去的」裡面最高分：升級之後不會整天換題目，只有新海域分數更高時才換
   const r2 = mulberry(seed ^ 0x51ed), rank = (Object.keys(ZONES) as ZoneId[]).map((z, i) => [i < 7 ? r() : r2() /* 新篇章的海域用另一串亂數，原本排好的日子不會變 */, z] as const), ok = rank.filter(([, z]) => ZONES[z].hull <= hull && (ZONES[z].need < 0 || fin(ZONES[z].need))), zone = (ok.length ? ok : [[0, 'reef'] as const]).sort((a, b) => b[0] - a[0])[0][1], Z = ZONES[zone]
   const cur = [0, 1, 1, 2][Math.floor(r() * 4)] as 0 | 1 | 2, vis = [0, 0, 1, 2][Math.floor(r() * 4)] as 0 | 1 | 2, deep = Z.m > 150, tm = Math.floor(r() * 3) as 0 | 1 | 2, time = (deep ? 0 : tm) as 0 | 1 | 2, dir = r() * Math.PI * 2, goals: Goal[] = [], a = r(), b = r(), c = r(), d = r()
+  if(zone==='passage'){
+    goals.push({id:'cross',n:1,txt:'抵達海山',pts:260},{id:'transfer',n:1,txt:'親自換乘',pts:140},{id:'pilot',n:1,txt:'親自領航',pts:120})
+    return {key,zone,cur,dir,vis,time:1,goals,rare:null,mul:1.2+.1*cur+.05*vis,seed}
+  }
   if(zone==='moon'){
     goals.push({id:'brood',n:8,txt:'護送 8 隻',pts:240},{id:'guide',n:1,txt:'親自引路',pts:130},{id:'rescue',n:1,txt:'親自驅魚剪網',pts:120})
     return {key,zone,cur,dir,vis,time:2,goals,rare:null,mul:1.2+.1*cur+.05*vis,seed}

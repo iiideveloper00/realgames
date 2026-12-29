@@ -163,7 +163,7 @@ export class LivingView {
       if(event==='land')g.audio.playMusic('flight')
     }
     this.scene.draw(dt)
-    if((this.hud-=dt)<=0 || s.complete){ this.overlay(); this.hud=1/30 }
+    if((this.hud-=dt)<=0 || s.complete || this.from.hidden===(s.ready&&!this.chain&&(this.time>=3||this.reviewing))){ this.overlay(); this.hud=1/30 }
     return s.complete
   }
   draw(){this.scene.draw(0);this.overlay()}

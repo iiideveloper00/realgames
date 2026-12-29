@@ -979,6 +979,11 @@ it('20-03 推錯、救援、暫停切背景、重飛，再跑每日火星日不�
     const v=g.flight
     v.controls.stick.z=-1
     for(let j=0;j<210;j++)g.frame(.04)
+    expect(v.f.assisted).toBe(false)
+    expect(v.controls.nav.show).toBe(true)
+    v.controls.drop()
+    for(let j=0;j<420;j++)g.frame(.04)
+    expect(g.S.flags.k_fly).toBeFalsy()
     expect(v.f.assisted).toBe(true)
     expect(v.f.z).toBeGreaterThan(0)
     v.rescue()

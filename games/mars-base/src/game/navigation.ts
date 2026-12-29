@@ -19,20 +19,21 @@ export class Guidance {
       if (this.returning || this.walking) this.idle = 0
       this.walking = this.returning = this.wrong = false
     }
-    if (dot < -.15 && !this.wrong) this.errors++
-    this.wrong = dot < -.15
     if (!this.returning && distance < this.best - .45) {
       this.best = distance
       this.idle = 0
       this.errors = 0
     } else this.idle += dt
+    // 第一下就反推也要計入，不能讓第一次設定距離清掉它。
+    if (dot < -.15 && !this.wrong) this.errors++
+    this.wrong = dot < -.15
     if(active) {
       this.returning=this.walking=false
       return false
     }
     if(!help)this.returning=false
-    if (help && this.idle >= 6 && !this.walking) this.returning = true
-    return help && !this.walking && this.idle >= (learned?20:10)
+    if (help && this.idle >= (learned?6:20) && !this.walking) this.returning = true
+    return help && !this.walking && this.idle >= 20
   }
 }
 
@@ -90,7 +91,7 @@ export function targetPin(v:Frame,x:number,y:number,hx:number,hy:number,behind=f
     limit=hy-heroH-4
   const small=limit-below-r<top || p.x<v.l+r || p.x>v.w-v.r-r
   p.y=small?Math.max(top+10,Math.min(limit-10,top+r)):limit-below
-  if(small)p.x=Math.max(v.l+10,Math.min(v.w-v.r-10,p.x))
+  if(small)p.x=Math.max(v.l+38,Math.min(v.w-v.r-38,p.x))
   return {...p,edge,near,size:small?1:size,small,base:Math.max(p.y,base),minY:top+(small?10:r),
     anchorX:x,anchorY:y,hx,hy,stickX,stickY}
 }
@@ -106,7 +107,7 @@ export class PinMotion {
     const prev=this.last
     const lift=p.base-p.y
     // 在縮放、碰到主角或畫面邊界的臨界點，微小的鏡頭晃動不能反覆切換版面。
-    if(prev && key===this.key && this.elapsed>=.20 && p.stickX===prev.stickX && p.stickY===prev.stickY &&
+    if(prev && key===this.key && prev.edge===p.edge && this.elapsed>=.20 && p.stickX===prev.stickX && p.stickY===prev.stickY &&
       Math.hypot(p.anchorX-prev.anchorX,p.anchorY-prev.anchorY)<=3 &&
       Math.hypot(p.hx-prev.hx,p.hy-prev.hy)<=3)return prev
     if(!prev || key!==this.key || p.edge || prev.edge ||

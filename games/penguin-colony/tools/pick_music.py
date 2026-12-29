@@ -1,5 +1,6 @@
-r"""配樂挑選與接成循環。先評分（要排 GPU）：
-  python E:/1000_claude/realgames/_shared/gpu_run.py penguin-colony "配樂評分" --cwd <本資料夾> -- D:/GenAI/ACE-Step-1.5/.venv/Scripts/python.exe tools/pick_music.py score
+r"""配樂挑選與接成循環。先評分。加 gpu 要排顯卡佇列；不加就用 CPU（一次一個曲名，用 heavy.py 排隊）：
+  python E:/1000_claude/realgames/_shared/gpu_run.py penguin-colony "配樂評分" --cwd <本資料夾> -- D:/GenAI/ACE-Step-1.5/.venv/Scripts/python.exe tools/pick_music.py score gpu
+  python ../_shared/heavy.py -- D:/GenAI/ACE-Step-1.5/.venv/Scripts/python.exe tools/pick_music.py score aurora
 再剪輯（一般 CPU）：python tools/pick_music.py cut
 好聽度（SongEval 五項平均）為主，節奏穩定度為輔；分數只是工具的估計，不等於有人聽過。"""
 import json, re, subprocess, sys
@@ -9,7 +10,7 @@ R = Path(__file__).resolve().parent.parent; RAW = R / "assets_src/raw/music"; OU
 wavs = lambda n: sorted([*RAW.glob(f"{n}_[0-9].wav"), *RAW.glob(f"{n}.wav")])
 if sys.argv[1] == "score":
     fs = [str(f) for n in ([a for a in sys.argv[2:] if a in NAMES] or NAMES) for f in wavs(n)]
-    o = subprocess.run([sys.executable, "E:/1000_claude/xmas_mv/pipeline/aesthetic.py", "--cuda", *fs], capture_output=True, text=True, encoding="utf-8", errors="replace"); print(o.stdout[-3000:], o.stderr[-800:] if o.returncode else "")
+    o = subprocess.run([sys.executable, "E:/1000_claude/xmas_mv/pipeline/aesthetic.py", *(["--cuda"] if "gpu" in sys.argv else []), *fs], capture_output=True, text=True, encoding="utf-8", errors="replace"); print(o.stdout[-3000:], o.stderr[-800:] if o.returncode else "")
     old = json.loads(SCORE.read_text('utf-8')) if SCORE.exists() else {}; d = {m[2]: [float(m[1]), json.loads(m[3])] for m in re.finditer(r"^([\d.]+) (\S+\.wav) (\{.*\})$", o.stdout, re.M)}; SCORE.write_text(json.dumps({**old, **d}, indent=1), "utf-8"); sys.exit(0 if len(d) == len(fs) else 1)
 SR = 44100
 def load(p): return np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(p), "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True, check=True).stdout, np.float32).reshape(-1, 2).astype(np.float64)

@@ -6,8 +6,8 @@ export class Pace {
   /** 剛畫的這一格離上一格多久（毫秒） */ raw = 16.7; private slot = 0; private prev = 0; private n = 0; private miss = 0; private sum = 0; private lo = 1e9; private hi = 0; private calm = 0; private hold = 8; private up = 1e9; private low = 0; private base = 16.7 /* 系統省電模式會把螢幕鎖在 30：這時 33 ms 是正常 */; private probe = 0; private cool = 0; private fails = 0
   constructor(private min: number) {}
   /** 這次螢幕更新要不要畫 */
-  due(t: number) {
-    if (!this.uncap) { const I = this.half || this.eco ? 33.33 : 16.67, d = t - this.slot; if (d < I - 4) return false; this.slot = d > I * 2 ? t : this.slot + I }
+  due(t: number, title=false) {
+    if (!this.uncap) { const I = title || this.half || this.eco ? 33.33 : 16.67, d = t - this.slot; if (d < I - 4) return false; this.slot = d > I * 2 ? t : this.slot + I }
     this.raw = this.prev ? Math.max(0, t - this.prev) /* 從背景回來時可能早幾毫秒，不能是負的 */ : 16.7; this.prev = t; return true
   }
   /** 離開畫面或換場回來：那一段不算 */

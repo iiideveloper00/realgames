@@ -4,7 +4,7 @@ import { V, clamp, lerp, smooth, hyp } from '../core/math'
 import { groundH, patchHeights, raiseBridge } from '../world/sdf'
 import { B, pads, rise } from '../world/pot'
 import { MAP } from '../world/layout'
-import { M, U, instDepth } from '../world/materials'
+import { M, U, instDepth, patch } from '../world/materials'
 import { splash } from '../world/roommats'
 import { petalGeo } from '../world/props'
 import { send } from '../render/batch'
@@ -23,6 +23,10 @@ const SEAT = [120, 146, 172], HR = 34, HN = 22
 export interface PotSnap { raft: number; honey: number; best: number; hits: number; herd: number[]; positions?: ReturnType<Herd['positions']>; slowRelease?: boolean; wilt: number[]; out: number; eaten: number; wave: number; retryWave?: boolean; beatPassed?: boolean; milkPassed?: boolean; movePassed?: boolean; pending?: number[]; active?: ReturnType<Ladies['snap']>; wait?: number; pad?: number; /** 這一段採蜜從第幾份算起 */ mark?: number; /** 第二個巢挖好了 */ nest2?: boolean; motes?: number }
 export class Pot {
   herd: Herd; ladies: Ladies; rain: Showers; flight: Flight; /** 浮橋上有幾片花瓣 */ raft = 0; /** 瓢蟲第幾波 */ wave = 0; /** 第二個巢挖好了（這一局） */ founded = false; /** 地形改過，換局要重建 */ dirty = false; /** 關卡開始時的蜜露數，算新葉子上收了多少 */ mark = 0
+  private petals?:THREE.InstancedMesh
+  private beads?:THREE.InstancedMesh
+  private beadPose:THREE.Matrix4[]=[]
+  private beadWorld=new THREE.Matrix4()
   private seat: { t: number; x: number; z: number; a: number }[] = []; private im!: THREE.InstancedMesh; private heap!: THREE.Mesh; private hk = -1; private undo: (() => void) | null = null; private waves: number[] = []; private waveT = 0; private pad = 1; private joltT = 9; private tradeT = 6; private ladyT = 120; private wetT = 90; private job: Promise<void> | null = null; private free = false; private beatT = 0; private beatHeld = false
   constructor(private g: Game) { this.herd = new Herd(g); this.ladies = new Ladies(g); this.rain = new Showers(g); this.flight = new Flight(g) }
   get on() { return MAP.id === 'pot' }
@@ -38,15 +42,55 @@ export class Pot {
       this.heap = new THREE.Mesh(g, M.ground); this.heap.name = 'heap'; this.heap.receiveShadow = true; for (const o of [this.im, this.heap]) { o.frustumCulled = false; o.visible = false; s.add(o); await foodKit.adopt(o, now) }
     })())
   }
+  // 僅用於花瓣浮橋，搬到水面後改用細分的花瓣和隨瓣傾斜的水珠。
+  async prepareBridge(){
+    if(this.petals || !this.im)return
+    const geo=petalGeo(32,22),p=geo.attributes.position
+    for(let i=0;i<p.count;i++){
+      const u=(i%23)/11-1,v=Math.floor(i/23)/32
+      const curl=u**4*(.85+.48*Math.sin(v*17+u*3))
+      p.setXYZ(i,p.getX(i)-u*curl*.62,p.getY(i)+curl,p.getZ(i))
+    }
+    geo.computeVertexNormals()
+    const mat=patch(new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.46}),{
+      vPars:'varying vec2 pet;',vMain:'pet=position.xz;',
+      fPars:'varying vec2 pet; float rib;',
+      fMap:`{
+        float l=(pet.y+16.)/32.,r=abs(pet.x);
+        float x=r/(.42+l)+.27*sin(pet.y*.54+r*.27);
+        float vein=abs(fract(x*.54)-.5);
+        float twig=abs(fract(pet.y*.51-r*.68+sin(x)*.52)-.5);
+        rib=.63*(1.-smoothstep(.008,.11,vein))+.25*(1.-smoothstep(.01,.1,twig))+.46*exp(-r*r*3.);
+        float silk=vn(vec3(pet*vec2(5.,2.),3.));
+        diffuseColor.rgb*=vec3(1.,.86,.86)*(.81+.25*silk)+vec3(.26,.43,.32)*rib;
+        rib+=silk*.26;
+      }`,
+      fNormal:`{vec3 a=dFdx(-vViewPosition),b=dFdy(-vViewPosition),x=cross(b,normal),y=cross(normal,a);
+        float det=dot(a,x);normal=normalize(max(1.e-7,abs(det))*normal-sign(det)*.067*(dFdx(rib)*x+dFdy(rib)*y));}`,
+      trans:'gTrans=.92;gTransCol=vec3(1.5,.62,.74);'
+    })
+    const petals=this.petals=new THREE.InstancedMesh(geo,mat,3)
+    petals.receiveShadow=petals.castShadow=true;petals.customDepthMaterial=instDepth
+    const beads=this.beads=new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,7),M.dew,18)
+    for(let j=0;j<18;j++){
+      const i=(7+(j*13)%20)*23+3+(j*7)%17,r=.18+.46*(.5+.5*Math.sin(j*8))**3
+      this.beadPose.push(new THREE.Matrix4().makeScale(r,r*.78,r).setPosition(p.getX(i),p.getY(i)+r*.46,p.getZ(i)))
+    }
+    for(const o of [petals,beads]){
+      o.frustumCulled=false;o.visible=false;this.g.engine.scene.add(o);await foodKit.adopt(o,true)
+    }
+  }
   // ---- 開場與收場 ----
-  clear() { this.retryWave = false; this.beatHeld = false; this.undo?.(); this.undo = null; this.raft = 0; this.seat = []; this.waves = []; this.wave = 0; this.mark = 0; this.free = this.founded = false; this.herd.clear(); this.ladies.clear(); this.rain.clear(); this.flight.stop(); this.herd.hide(); if (this.im) this.im.visible = this.heap.visible = false; this.hk = -1; U.uJolt.value.set(0, 0, 0, 0) }
+  clear() { if(this.petals&&this.beads)this.petals.visible=this.beads.visible=false; this.retryWave = false; this.beatHeld = false; this.undo?.(); this.undo = null; this.raft = 0; this.seat = []; this.waves = []; this.wave = 0; this.mark = 0; this.free = this.founded = false; this.herd.clear(); this.ladies.clear(); this.rain.clear(); this.flight.stop(); this.herd.hide(); if (this.im) this.im.visible = this.heap.visible = false; this.hk = -1; U.uJolt.value.set(0, 0, 0, 0) }
   /** 直接擺好浮橋（第二關以後） */
   build(n = 3) { for (let i = this.raft; i < n; i++) this.seat.push({ t: 1, x: SEAT[i], z: B.dock.z, a: 0 }); this.raft = n; if (n >= 3) this.join() }
   private join() { if (this.undo) return; this.undo = raiseBridge(B.dock.x, B.dock.z, B.far.x, B.far.z, 1.5); clearFlow(); askFlow(6) }
   /** 拼橋完成一組指令，沿用搭橋時的花瓣滑行、碰水與接合。 */
   launchPetal() {
     if (this.raft >= SEAT.length) return
-    this.seat.push({ t: 0, x: B.dock.x, z: B.dock.z, a: 0 })
+    const end=[3,8,15][this.raft],start=[0,3,8][this.raft]
+    const t=(end-start-1)/(end-start)
+    this.seat.push({ t, x: B.dock.x, z: B.dock.z, a: 0 })
     this.raft++
     this.g.audio.play('deliver')
   }
@@ -116,9 +160,25 @@ export class Pot {
     if (this.waves.length && !idle && (this.free || g.step > 0 || g.coach.passed('rally')) && (!this.ladies.active || this.waveT < -60)) { this.waveT -= dt; if (this.waveT <= 0) { const n = this.waves.shift()!; this.wave++; const k = this.raidPad; for (let i = 0; i < n; i++) this.ladies.come(k); g.onLadies(n); this.waveT = 6 } }
     if (this.free && !idle) this.life(dt)
     // 浮橋：花瓣先滑到自己的位置，再跟著水輕輕晃；有人走過就往下沉一點
+    const detailed=g.mission?.id==='b1'&&this.petals&&this.beads
+    const mesh=detailed?this.petals!:this.im
     let n = 0, ch = false; for (let i = 0; i < this.seat.length; i++) { const s = this.seat[i], was = s.t; s.t = Math.min(1, s.t + dt / 1.5); if (was < 1 && s.t >= 1) { splash(SEAT[i], B.dock.z, 0.8); g.audio.play('hook', 0.6, 0.8 + i * 0.15); if (i === 2) { this.join(); g.onRaft() } }
-      const k = s.t * s.t * (3 - 2 * s.t), x = lerp(s.x, SEAT[i], k), z = lerp(s.z, B.dock.z + (i - 1) * 0.8, k), p = g.player.b.c, load = hyp(p.x - x, p.z - z) < 13 && p.y < 9 ? 1 : 0, y = (s.t >= 0.5 ? 1.15 : lerp(groundH(s.x, s.z) + 3.9, 1.15, smooth(0, 0.5, s.t))) + Math.sin(T * 1.7 + i * 1.9) * 0.18 - load * 0.22; _q.setFromEuler(_e.set(Math.sin(T * 1.3 + i * 2.1) * 0.022, lerp(s.a, Math.PI / 2 + (i % 2 ? 0.07 : -0.05), k), Math.sin(T * 1.1 + i) * 0.03 + load * clamp((p.z - z) * 0.006, -0.05, 0.05), 'YXZ')); this.im.setMatrixAt(n++, _m.compose(_p.set(x, y, z), _q, _s.set(1, 1, 1))); ch = true }
-    this.im.count = n; this.im.visible = n > 0; if (ch) send(this.im.instanceMatrix, n)
+      const k = s.t * s.t * (3 - 2 * s.t), x = lerp(s.x, SEAT[i], k), z = lerp(s.z, B.dock.z + (i - 1) * 0.8, k), p = g.player.b.c, load = hyp(p.x - x, p.z - z) < 13 && p.y < 9 ? 1 : 0, y = (s.t >= 0.5 ? 1.15 : lerp(groundH(s.x, s.z) + 3.9, 1.15, smooth(0, 0.5, s.t))) + Math.sin(T * 1.7 + i * 1.9) * 0.18 - load * 0.22; _q.setFromEuler(_e.set(Math.sin(T * 1.3 + i * 2.1) * 0.022, lerp(s.a, Math.PI / 2 + (i % 2 ? 0.07 : -0.05), k), Math.sin(T * 1.1 + i) * 0.03 + load * clamp((p.z - z) * 0.006, -0.05, 0.05), 'YXZ')); mesh.setMatrixAt(n++, _m.compose(_p.set(x, y, z), _q, _s.set(1, 1, 1)))
+      if(detailed)for(let j=i*6;j<i*6+6;j++)detailed.setMatrixAt(j,this.beadWorld.multiplyMatrices(_m,this.beadPose[j]))
+      ch = true }
+    // 拼橋每拍都將同一片花瓣推近接合點，最後一拍才交給原本的落水動畫。
+    if(g.mission?.id==='b6'&&n<3){
+      const start=n===0?0:n===1?3:8,end=n===0?3:n===1?8:15
+      const t=clamp((g.wave-start)/(end-start),0,1),k=t*t*(3-2*t)
+      _p.set(lerp(B.dock.x,SEAT[n],k),1.35+2.5*(1-k),B.dock.z+(n-1)*.8*k)
+      _q.setFromEuler(_e.set(0,Math.PI*.5*k,0))
+      mesh.setMatrixAt(n++,_m.compose(_p,_q,_s.setScalar(1)));ch=true
+    }
+    mesh.count = n; mesh.visible = n > 0; if (ch) send(mesh.instanceMatrix, n)
+    if(detailed){
+      U.uRiver.value=n*.25
+      detailed.count=n*6;detailed.visible=n>0;send(detailed.instanceMatrix,n*6)
+    }
   }
   /** 自由覓食：偶爾下雨、瓢蟲來、第二個巢有東西要搬 */
   private life(dt: number) {

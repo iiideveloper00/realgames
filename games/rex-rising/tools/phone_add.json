@@ -9,15 +9,19 @@
   "do": [
     [
       "js",
-      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;window.startMarch=async scene=>{G.march(scene);for(let i=0;i<400&&!G.g.march;i++)await new Promise(r=>setTimeout(r,100));if(!G.g.march)throw Error('遷徙未載入');return G.g.march.step};return startMarch('start')})()"
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;window.toWatch=async(cp,scene)=>{const old=G.g.watch;G.watch(cp,scene);for(let i=0;i<400&&(!G.g.watch||G.g.watch===old);i++)await new Promise(r=>setTimeout(r,100));if(G.g.watch?.cp!==cp||G.g.watch===old)throw Error('護巢林未載入');return G.g.watch.step};return toWatch(21,'start')})()"
     ],
     [
       "wait",
-      3600
+      1250
     ],
     [
       "js",
-      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.watch.step})()"
+    ],
+    [
+      "js",
+      "clearInterval(window.guardTimer);window.guardTimer=setInterval(()=>{const g=window.__game.g;if(g.watch?.ready){clearInterval(window.guardTimer);g.coach.press()}},110);true"
     ],
     [
       "mark"
@@ -28,31 +32,31 @@
     ],
     [
       "fps",
-      "灰雨尋親_慢4倍"
+      "初次守巢_慢4倍"
     ],
     [
       "shot",
-      "灰雨尋親"
+      "初次守巢"
     ],
     [
       "js",
-      "window.startMarch('log')"
+      "window.toWatch(21,'pack')"
     ],
     [
       "wait",
-      3600
+      1250
     ],
     [
       "js",
-      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.watch.step})()"
     ],
     [
       "js",
-      "window.__game.run(18,.05)"
+      "window.__game.run(6,.05)"
     ],
     [
       "js",
-      "clearInterval(window.marchTimer);window.marchTimer=setInterval(()=>{const g=window.__game.g;if(g.march?.ready){clearInterval(window.marchTimer);g.coach.press()}},120);true"
+      "clearInterval(window.guardTimer);window.guardTimer=setInterval(()=>{const g=window.__game.g;if(g.watch?.ready){clearInterval(window.guardTimer);g.coach.press()}},110);true"
     ],
     [
       "mark"
@@ -63,31 +67,31 @@
     ],
     [
       "fps",
-      "頂開倒木_慢4倍"
+      "迅猛龍群_慢4倍"
     ],
     [
       "shot",
-      "頂開倒木"
+      "迅猛龍群"
     ],
     [
       "js",
-      "window.startMarch('rock')"
+      "window.toWatch(22,'tree')"
     ],
     [
       "wait",
-      3600
+      1250
     ],
     [
       "js",
-      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.watch.step})()"
     ],
     [
       "js",
-      "window.__game.run(10,.05)"
+      "window.__game.run(6,.05)"
     ],
     [
       "js",
-      "clearInterval(window.marchTimer);window.marchTimer=setInterval(()=>{const g=window.__game.g;if(g.march?.ready){clearInterval(window.marchTimer);g.coach.press()}},120);true"
+      "clearInterval(window.guardTimer);window.guardTimer=setInterval(()=>{const g=window.__game.g;if(g.watch?.ready){clearInterval(window.guardTimer);g.coach.press()}},110);true"
     ],
     [
       "mark"
@@ -98,38 +102,46 @@
     ],
     [
       "fps",
-      "落石與隊伍_慢4倍"
+      "暴雨倒木_慢4倍"
     ],
     [
       "shot",
-      "落石與隊伍"
+      "暴雨倒木"
     ],
     [
       "js",
-      "window.startMarch('bridge')"
+      "window.toWatch(22,'final')"
     ],
     [
       "wait",
-      3600
+      1250
     ],
     [
       "js",
-      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.watch.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(8,.05)"
+    ],
+    [
+      "js",
+      "clearInterval(window.guardTimer);window.guardTimer=setInterval(()=>{const g=window.__game.g;if(g.watch?.ready){clearInterval(window.guardTimer);g.coach.press()}},110);true"
     ],
     [
       "mark"
     ],
     [
       "wait",
-      15500
+      16500
     ],
     [
       "fps",
-      "石橋爆發_慢4倍"
+      "天亮學甩尾_慢4倍"
     ],
     [
       "shot",
-      "石橋爆發"
+      "天亮學甩尾"
     ]
   ]
 }

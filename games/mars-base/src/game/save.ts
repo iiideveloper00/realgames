@@ -2,6 +2,7 @@
 import type { Sim } from '../base/sim'
 import { box, name } from '../pref'
 import { dayAt, packDay, type DType } from './days'
+import { count as moonCount } from './phobos'
 export interface Cable { a: number; b: number; seed: number }
 export interface Save {
   v: number; step: number; sim: Sim; hour: number; sol: number; hero: [number, number, number]; rover: { p: [number, number, number]; bat: number; ice: number; free: boolean }; cables: Cable[]; sci: string[]; sp: number; flags: Record<string, number>; storm: number; time: number; crate: boolean; score: { off: string[]; min: number }; set: { eye: boolean }
@@ -10,6 +11,7 @@ export interface Save {
   /** 第三階段：長途遠征 */
   rappel?: import('./rappel').RappelLog
   stormRun?: import('./storm').StormLog
+  phobos?: import('./phobos').MoonLog
   flight?: import('./flight').FlightLog
   trip: TripS
   /** 從舊格子搬過來時，舊檔那時候的時間；重新開始的不再搬 */ from?: number
@@ -29,7 +31,36 @@ export function migrate(s: any): Save | null {
 /** 舊版寫的那一格。還開著的舊版分頁只會寫到這裡，蓋不到新進度；我們只讀不寫，剛好也是備份 */
 const OLD = 'mars-base.v1', BOX = 'mars-base.box'
 let K = 'mars-base.v2', /** 這個分頁上次讀到或寫下的是哪一份 */ mine = 0
-let generation = 0
+let generation = 0, protectedSave = false
+const BACK = 'mars-base.v2.previous'
+// 僅在讀取實際存檔時檢查重建場景用的資料。舊版本缺少的選填欄位仍由 migrate 補齊。
+function usable(raw: any) {
+  try {
+    const s = migrate(raw)
+    const pos = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite)
+    const record = (o: unknown) => o && typeof o === 'object' && !Array.isArray(o)
+    if (!s || !Number.isInteger(s.step) || s.step < 0 || !pos(s.hero) || !pos(s.rover?.p) ||
+        ![s.flags,s.sim.on,s.sim.up,s.days,s.best,s.done].every(record) || !Array.isArray(s.sim.mods) ||
+        !s.sim.mods.every(m => m && ['hab','solar','oxy','battery','greenhouse','tower','shop','dome'].includes(m.kind)
+          && [m.x,m.z,m.yaw,m.id].every(Number.isFinite)) ||
+        ![s.hour,s.sol,s.time,s.sp,s.sim.health,s.sim.battery,s.sim.suitO2,s.sim.suitPow,
+          s.sim.suitT,s.sim.water,s.rover.bat,s.rover.ice,s.storm,s.score?.min].every(Number.isFinite) ||
+        ![s.cables,s.sci,s.proj,s.cave.finds,s.cave.lights,s.sim.dead,s.score.off].every(Array.isArray) ||
+        !s.cables.every(c => c && [c.a,c.b,c.seed].every(Number.isFinite)) ||
+        (s.trip.van && !pos(s.trip.van))) return null
+    // 火衛一只有終幕可停在路線尾端，否則下一格會讀到不存在的落點。
+    const f=s.phobos?.run
+    if(f){
+      const end=moonCount(f)
+      if((f.leg!==1&&f.leg!==2)||!Number.isInteger(f.i)||f.i<0||f.i>end||
+        (f.mode==='end')!==(f.i===end)||
+        !['jet','coast','brake','settle','walk','take','catch','hug','end'].includes(f.mode)||
+        ![f.time,f.elapsed,f.u,f.start,f.side,f.walk,f.clean,f.caught].every(Number.isFinite)||
+        (f.day&&!Number.isFinite(Date.parse(f.day))))return null
+    }
+    return s
+  } catch { return null }
+}
 let revision: string | null = null, legacy: string | null = null, restarting = false
 const raw = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
 const parse = (t: string | null): any => { try { return JSON.parse(t ?? 'null') } catch { return null } }
@@ -43,8 +74,19 @@ export const load = (): Save | null => {
     if (restarting && !newer()) return null
     generation++
     restarting = false
-    const r = parse(revision = raw(K)), a = migrate(r); mine = r?.seen ?? 0; if (box.on) return a
-    const b = migrate(parse(legacy = raw(OLD))); if (b && (!a || (b.seen > (a.from ?? 0) && ahead(b, a)))) { b.from = b.seen; return b } return a   // 第一次換過來，或舊分頁真的玩得比較前面
+    protectedSave = true
+    const r = parse(revision = localStorage.getItem(K)), a = usable(r)
+    mine = r?.seen ?? 0
+    if (box.on) return migrate(r)
+    legacy = localStorage.getItem(OLD)
+    if (!a && revision !== null) {
+      if (r?.v > 2) return null
+      const previous = usable(parse(localStorage.getItem(BACK)))
+      protectedSave = !previous
+      return previous
+    }
+    protectedSave = false
+    const b = usable(parse(legacy)); if (b && (!a || (b.seen > (a.from ?? 0) && ahead(b, a)))) { b.from = b.seen; return b } return a   // 第一次換過來，或舊分頁真的玩得比較前面
   } catch { return null }
 }
 /** 別的分頁已經寫了更新的一份：這個分頁手上的是舊的 */
@@ -54,8 +96,13 @@ export const legacyChanged = () => !box.on && raw(OLD) !== legacy
 export const full = { on: false }
 /** 存不進去就先丟掉自己的首頁照片再試一次；還是不行回傳 false，讓畫面告訴玩家 */
 function putSave(s: Save) {
-  if (newer()) return false
+  if ((!box.on && protectedSave) || newer()) return false
+  const prev = revision
   s.seen = Math.max(Date.now(), mine + 1); const t = JSON.stringify(s), put = () => { if (newer()) return false; localStorage.setItem(K, t); revision = t; mine = s.seen
+    // 先確保主檔成功。備份空間不足不能拖累這次的存檔，也不拿損壞的資料輪替。
+    if (!box.on && prev && usable(parse(prev))) {
+      try { localStorage.setItem(BACK, prev) } catch { /* 主檔已成功 */ }
+    }
     if (restarting) { restarting = false; try { localStorage.removeItem(name('shot')) } catch { /* 照片可留 */ } }
     return true }
   try { return put() } catch { try { full.on = true; localStorage.removeItem(name('shot')); return put() } catch { return false } }

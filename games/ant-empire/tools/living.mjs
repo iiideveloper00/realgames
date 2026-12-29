@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 export async function checkLiving(g,api,ui,pass){
   const old={...g.save,mission:4,ch2:3,ch3:8,chap:2,snap:null,tips:[],stars:Array(16).fill(2),best:Array(16).fill(73)}
   g.save=api.migrate(old)
-  assert.deepEqual(g.save.stars,[...old.stars,0,0,0])
-  assert.deepEqual(g.save.best,[...old.best,0,0,0])
+  assert.deepEqual(g.save.stars,[...old.stars,0,0,0,0,0])
+  assert.deepEqual(g.save.best,[...old.best,0,0,0,0,0])
   ui.home(); ui.chap()
   pass('16 格舊檔首頁與地圖直接亮起活的橋',g.entry.i===8 && ui.p.title.innerHTML.includes('data-c="2" data-m="8"') && /lv now[^>]*data-m="8"/.test(ui.p.chap.innerHTML))
   const soon=ui.soon
@@ -14,7 +14,13 @@ export async function checkLiving(g,api,ui,pass){
     let start
     const fn=g.start
     g.start=function(...args){return start=fn.apply(this,args)}
-    try{ui.act(action,b); assert.ok(start); await start}finally{g.start=fn}
+    try{ui.act(action,b)
+      if(action==='next'){
+        assert.ok(ui.p.trip.classList.contains('route')&&!start)
+        await new Promise(resolve=>setTimeout(resolve,950))
+        assert.equal(ui.p.trip.onclick,null)
+      }
+      assert.ok(start); await start}finally{g.start=fn}
     view=g.living; assert.equal(g.mode,'play'); assert.ok(view)
     s=view.sim
   }
@@ -58,7 +64,9 @@ export async function checkLiving(g,api,ui,pass){
   portal(true); portal(false); wait(.4); pointer('up')
   pass('入口暫停取消未放開的手指',!s.links&&!g.save.tips.length)
   wait(9.4)
-  pass('十秒只補一隻，不發學會',s.links===1&&s.assisted&&!g.save.tips.length)
+  pass('十秒不代接',!s.links&&!s.assisted)
+  wait(15)
+  pass('重播後只補一隻，不發學會',s.links===1&&s.assisted&&!g.save.tips.length)
   wait(21)
   pass('橋頭持續等待，不連補第二隻',s.links===1&&!g.save.tips.length)
   g.pause();ui.act('title',api.element());g.save=api.load();await enter('go')

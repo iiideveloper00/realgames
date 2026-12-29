@@ -1,6 +1,7 @@
 // 沒有畫面的試玩：機器人用同一套操作打完四個任務。 node tools/simtest.mjs [任務] [次數]
 import * as THREE from 'three'
 import { SeaGate } from '../world/seaGate'
+import { Balloons } from '../world/balloons'
 import { Storm } from '../world/storm'
 import { Falls } from '../world/falls'
 import { makeSea } from '../world/skysea'
@@ -52,6 +53,7 @@ function rehearse(tries: number) {
 }
 export async function run(only = -1, tries = 1, quiet = false) {
   await loadTerrain(() => { }); await fetchPlace(1); Sim.swap = k => { if (k !== place) { setPlace(k); placeThermals() } }; placeThermals(); applyMood(MOODS.day); if (only === -2) return logic(); if (only === -3) return dives()
+  if (only === -35) return festivalStory()
   if (only === -34) return stormStory()
   if (only === -32) return catchStory()
   if (only === -31) return seaRetry()
@@ -176,7 +178,7 @@ function lessons() {
   for (const mi of MISSIONS.keys()) {   // 只照示範做：手指推哪就推哪
     const sv = freshSave(); sv.mission = sv.stage = mi === 12 ? 12 : Math.min(mi, 8); if (mi === 12) { sv.done = true; sv.cnt.m_drop = 0 } const s = new Sim(sv), log: string[] = []; applyMood(MOODS[s.missionOf(mi).mood]); s.begin(mi); let t = 0, on = '', hold = 0, fin = '時間到', w = 0
     for (; t < 480; t += 1 / 60) { const i = s.input; i.x = i.y = 0; i.tuck = i.brake = false; const h = s.teach; if (h && hold <= 0) { on = h; hold = h === 'tuck' ? 2.2 : h === 'brake' ? .3 : 1; w = s.way < 0 ? 0 : s.way } hold -= 1 / 60; if (hold > 0) { if (on === 'tuck') i.tuck = true; else if (on === 'brake') i.brake = true; else { i.x = Math.cos(w * Math.PI / 4); i.y = -Math.sin(w * Math.PI / 4) } } if (h === 'release') hold = 0
-      if (s.cruise?.storm && s.cruise.demo) s.cruise.tap()
+      if ((s.cruise?.storm || s.cruise?.festival) && s.cruise.demo) s.cruise.tap()
       if (s.sea?.ready) i.swipe = 1
       if (s.airCatch?.ready) i.swipe = 2 + s.airCatch.drift
       s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'learned') log.push(`${d}${t.toFixed(0)}s`) } s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '完成'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
@@ -266,7 +268,7 @@ function resume() {
   const bot = process.env.WHO === 'bot'
   for (let mi = 0; mi < MISSIONS.length; mi++) { const row: string[] = [], L = MISSIONS[mi].steps
     for (let k = 1; k < L.length; k++) { const sv = pro(freshSave()); sv.stage = sv.mission = mi; const s = new Sim(sv), B = new Bot(), M = s.missionOf(mi); applyMood(MOODS[M.mood]); if (M.wind) current.wind = M.wind; s.begin(mi, false, { s: k, t: 30 }); const from = s.step; let t = 0, fin = '✗'
-      for (; t < 400; t += 1 / 60) { if (bot || s.sea || s.airCatch || s.cruise?.storm) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
+      for (; t < 400; t += 1 / 60) { if (bot || s.sea || s.airCatch || s.cruise?.storm || s.cruise?.festival) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
       if (fin !== '✓') bad.push('第' + (mi + 1) + '章步驟' + k + ' 預期完成，實際' + fin + ' ' + s.cur.id)
       row.push(`${k}${L[k].id}→${from}${L[from].id} ${fin}${t.toFixed(0)}s`) }
     console.log(`第${mi + 1}章 ` + row.join('｜')) }
@@ -410,14 +412,20 @@ async function round7() {
   pace.uncap = true; times.length = 0
   for (ms = 15020; ms <= 30000; ms += 20) pace.tick(ms)
   check('uncap 不降檔', !times.length)
-  const city = Object.create(City.prototype), order = Array.from({ length: 4 }, () => new THREE.BufferGeometry())
-  const walls = new THREE.Mesh(order[0]); Object.assign(city, { order, walls, group: new THREE.Group().add(walls) })
+  const city = new City(), { order, walls, avenue } = city as any
+  const cityMeshes = city.group.children.slice()
   const warm = new Set()
-  await city.warmOrders(async () => { for (const m of city.group.children) warm.add(m.geometry) })
-  check('預熱回呼包含全部四組牆面', warm.size === 4 && order.every(g => warm.has(g)))
+  await city.warmOrders(async () => { for (const m of city.group.children) warm.add((m as THREE.Mesh).geometry) })
+  check('預熱回呼包含全部四組牆面', warm.size === cityMeshes.length + 3 && order.every((g: THREE.BufferGeometry) => warm.has(g)))
   const cam = new THREE.Camera()
-  for (let j = 0; j < 4; j++) { cam.matrixWorld.makeRotationY(j * Math.PI / 2); city.frame(cam); check('轉向 ' + j + ' 使用不同的已預熱牆面', warm.delete(walls.geometry)) }
-  check('城市四向均有預熱，臨時模型已移除', !warm.size && city.group.children.length === 1 && city.group.children[0] === walls)
+  for (let j = 0; j < 4; j++) { cam.matrixWorld.makeRotationY(j * Math.PI / 2); city.frame(cam, true); check('轉向 ' + j + ' 使用不同的已預熱牆面', warm.delete(walls.geometry)) }
+  check('城市四向均有預熱，臨時模型已移除', city.group.children.length === cityMeshes.length && cityMeshes.every(m => city.group.children.includes(m)))
+  const streetTris = avenue.geometry.index.count / 3
+  check('高樓街景併成一批並預熱，三角形 ' + streetTris, warm.has(avenue.geometry) && avenue.visible && streetTris > 0 && streetTris < 15000)
+  const { position, drive } = avenue.geometry.attributes
+  check('街樹和樓房不跟車移動', drive.array.every((v:number,i:number) => i%2 || !v || Math.abs(position.getX(i/2)-150)<4))
+  city.frame(cam, false)
+  check('切換場景不再畫追逐街景', !avenue.visible)
   const G = globalThis as any
   const doc: Record<string, Function> = {}
   G.addEventListener = () => {}
@@ -1476,6 +1484,102 @@ function catchStory() {
   }
   d.leaveNest()
   ok('每日普通接食兩星，主線與精準分不變', d.res?.bits===3 && save.today.bits===3 && save.mission===18 && save.cnt.talon===14)
+  finish()
+}
+
+function festivalStory() {
+  const {ok,finish}=assertions()
+  const old={...freshSave(),mission:19,stage:19,done:true,pts:77,stars:Array(19).fill(7),cnt:{tap_shield:1}}
+  let save=parseSave(JSON.stringify(old))
+  ok('燈塔舊檔直達熱氣球，星星和既有動作保留',MISSIONS[save.mission].festival===1 && save.pts===77 &&
+    save.stars.join()===old.stars.join() && save.cnt.tap_shield===1 && !save.cnt.tap_grip && !save.cnt.tap_kick)
+  const s=new Sim(save,true), c=s.cruise!
+  const fly=(t:number)=>{for(let j=0;j<60*t;j++){
+    s.update(1/60)
+    for(const [k,v] of s.events) if(k==='step') s.checkpoint(v)
+    s.events.length=0
+  }}
+  s.begin(19); fly(32)
+  ok('完全沒碰不學會，第一個示範留著',!s.step && c.ready && c.demo && !c.assists)
+  c.mistake(); c.mistake(); fly(20)
+  ok('卡住只幫落腳，不教會、不代蹬',s.step===1 && s.falcon.perched && c.demo && c.assists===1 && !save.cnt.tap_grip && !save.cnt.tap_kick)
+  s.begin(19,false,parseSave(JSON.stringify(save)).at); fly(1)
+  ok('在球上重開保留輔助，等新按鍵',s.falcon.perched && c.action==='kick' && c.assists===1 && c.ready)
+  c.tap(); c.tap(); fly(2)
+  ok('第二次按才起飛，不會順便落下一站',s.step===2 && !s.falcon.perched && !save.cnt.tap_grip && save.cnt.tap_kick===1)
+  const dates=Array.from({length:12},(_,d)=>new Date(2027,1,1+d))
+  const days=dates.filter(d=>planFor(d,77,0,21).a==='festival')
+  ok('每日各一趟，昨日舊題不變',days.length===2 && days.every(d=>planFor(d,77,0,19).a!=='festival' &&
+    planFor(d,77,0,20).mission===MISSIONS[19]) && new Set(days.map(d=>planFor(d,77,1,21).mission.festival)).size===2)
+  save=parseSave(JSON.stringify(old))
+  for (const mi of [19,20]) {
+    const a=new Sim(save,true), cruise=a.cruise!, hz=mi===19 ? 30 : 60
+    a.begin(mi)
+    const run=cruise.festival!, sky=new Balloons(), scene=new THREE.Scene()
+    const eye=new THREE.PerspectiveCamera(50,915/412,.075,17000), q=new THREE.Vector3()
+    const land=new TerrainMesh({}); land.trim=.39; land.rangeK=.88
+    const resources=new Set<THREE.BufferGeometry|THREE.Material|THREE.InstancedMesh>()
+    scene.add(sky.group)
+    sky.group.traverse(m=>{
+      if(m instanceof THREE.Mesh){ resources.add(m.geometry); resources.add(m.material) }
+      if(m instanceof THREE.InstancedMesh) resources.add(m)
+    })
+    let released=0, peak=0, reach=0, landings=0, kicks=0, frame=0, edge=0, low=99, maxTris=0
+    let clearance=Infinity, summit=Infinity, panorama=0, escapes=0
+    for(const r of resources) (r as THREE.EventDispatcher<{dispose:{}}>).addEventListener('dispose',()=>released++)
+    for(;frame<310*hz && a.phase==='fly';frame++){
+      if(cruise.ready) cruise.tap()
+      a.update(1/hz)
+      for(const [e,v] of a.events){
+        if(e==='fabric') landings++
+        if(e==='spring') kicks++
+        if(e==='call' && run.kick && run.child.distanceTo(a.falcon.pos)>.5) escapes++
+        if(e==='step')a.checkpoint(v)
+      }
+      a.events.length=0
+      cruise.camera(eye); eye.updateMatrixWorld()
+      q.copy(a.falcon.pos).project(eye)
+      edge=Math.max(edge,Math.abs(q.x),Math.abs(q.y))
+      if(run.contact && !run.basket(run.index)) low=Math.min(low,eye.position.y-a.falcon.pos.y)
+      if(frame%5)continue
+      sky.frame(run); land.update(eye)
+      for(const [j,p] of run.seats.entries()) {
+        const floor=p.y-(run.basket(j) ? .13 : 2.84)*run.radius(j)
+        clearance=Math.min(clearance,floor-surfaceAt(p.x,p.z))
+      }
+      let tris=0,n=0,visible=0
+      for(const m of sky.group.children)if(m.visible && m instanceof THREE.Mesh){
+        const count=m instanceof THREE.InstancedMesh ? m.count : 1
+        tris+=count*m.geometry.index!.count/3
+        if(m instanceof THREE.InstancedMesh && m.geometry.attributes.piece) {
+          n+=count
+          if(run.sun===1) for(let j=0;j<count;j++){
+            q.fromArray(m.instanceMatrix.array,16*j+12)
+            if(q.distanceTo(run.seats[run.last])<.01)continue
+            summit=Math.min(summit,run.seats[run.last].y-q.y)
+            q.y-=m.instanceMatrix.array[16*j+5]; q.project(eye)
+            if(Math.max(Math.abs(q.x),Math.abs(q.y),Math.abs(q.z))<1) visible++
+          }
+        }
+      }
+      panorama=Math.max(panorama,visible)
+      reach=Math.max(reach,n); peak=Math.max(peak,tris)
+      maxTris=Math.max(maxTris,tris+land.count*land.mesh.geometry.index!.count/3)
+    }
+    const sec=frame/hz
+    ok(hz+'Hz 逐站接觸、回彈與日出',a.phase==='nest' && run.sun===1 && sec>=(mi===19?120:180) &&
+      sec<=(mi===19?180:300) && kicks===run.last && landings===run.last+1,[sec.toFixed(1),landings,kicks])
+    if(run.windy) ok('幼鳥四次飛走，最後停在身旁',escapes===4 && run.child.distanceTo(a.falcon.pos)<1,escapes)
+    ok('鏡頭看得見主角且不沉入球冠',edge<.96 && low>0,[edge.toFixed(2),low.toFixed(2)])
+    ok('吊籃離地，終點最高，日出視野有百顆氣球',clearance>10 && summit>0 && panorama>=100,
+      [clearance.toFixed(1),summit.toFixed(1),panorama])
+    ok('百顆升空，場景與地面留出鳥和樹的預算',reach>=100 && maxTris<196000,[reach,peak,maxTris])
+    sky.dispose()
+    ok('共用材質、實例與幾何各釋放一次',!scene.children.length && released===resources.size,released)
+    a.leaveNest()
+    save=parseSave(JSON.stringify(save))
+    ok('三星與紀念章重開保留',save.stars[mi]===7 && !save.at && save.cnt.festival===mi-18 && save.mission===mi+1)
+  }
   finish()
 }
 

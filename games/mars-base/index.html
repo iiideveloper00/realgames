@@ -18,9 +18,10 @@
   var b = document.getElementById('boot'), g = document.getElementById('bgo'), s = null; window.__early = false
   try { s = JSON.parse(localStorage.getItem('mars-base.v2') || localStorage.getItem('mars-base.v1') || 'null'); var p = localStorage.getItem('mars-base.shot'); if (s && s.step > 0) { if (p) b.firstChild.src = p } } catch (e) { /* 照預設的畫面 */ }
   /* 主程式或資料沒載到：同一顆按鈕變成「重試」 */
-  window.__bad = function () { window.__early = true; b.classList.remove('tap', 'off'); b.classList.add('bad'); g.firstChild.textContent = '重試'; g.onclick = function () { location.reload() } }
+  window.__bad = function () { window.__early = true; b.classList.remove('tap', 'off'); b.classList.add('bad'); g.firstChild.textContent = '↻'; g.setAttribute('aria-label','再試一次'); g.onclick = function () { location.reload() } }
   if (window.__dead) window.__bad()
-  b.addEventListener('pointerdown', function () { if (window.__early) return; window.__early = true; b.classList.add('tap') })
+  setTimeout(function(){if (!b.classList.contains('off') && !b.classList.contains('bad')) window.__bad()}, 95000)
+  b.addEventListener('pointerdown', function () { if (window.__early) return; window.__early = true; performance.mark('mars-play'); b.classList.add('tap') })
 })()
 </script>
 <script type="module" src="/src/main.ts"></script>

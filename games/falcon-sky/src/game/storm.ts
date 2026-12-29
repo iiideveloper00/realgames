@@ -54,7 +54,7 @@ export class StormRun {
   begin() {
     const c = this.c, s = c.s, i = s.step, id = s.cur.id
     c.action = id
-    c.target.kind = !i ? 'family' : i >= beacon-2 ? 'beacon' : 'shield'
+    c.target.kind = !i ? 'family' : i >= beacon-2 ? 'beacon' : id === 'wave' ? 'wave' : 'shield'
     at(i, c.from); at(i + 1, c.target.p)
     this.length = c.from.distanceTo(c.target.p)
     c.forward.subVectors(c.target.p, c.from).normalize()
@@ -64,7 +64,7 @@ export class StormRun {
     this.side = id === 'wave' ? Math.sign(this.next.dot(c.right)) || 1 : 0
     this.gap = !i ? 5 : i === beacon ? 30 : id === 'shield' ? 14 : 9
     this.seconds = !i ? 2.4 : i === 1 ? 6 : 11 + (i * 7 % 5) * .55
-    this.duration = !i ? 1.8 : i === beacon ? 6.6 : id === 'shield' ? 3.1 : 1.05
+    this.duration = !i ? 1.35 : i === beacon ? 6.6 : id === 'shield' ? 3.1 : 1.05
     this.curve = -this.side * Math.min(10, this.length * .065)
     this.fraction = this.slip = this.rise = this.warning = this.burst = this.clear = 0
     s.falcon.pos.copy(c.from)

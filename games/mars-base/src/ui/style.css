@@ -5,10 +5,10 @@ html,body{height:100%;overflow:hidden;background:#120906;color:var(--ink);font:5
 #ui{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 #ui button,.sheet,.card,.pad{pointer-events:auto}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-#boot{position:fixed;inset:0;background:#1a0d08;z-index:50;transition:opacity .7s;cursor:pointer}#boot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#boot.off{opacity:0}#boot.off,#boot.off *{pointer-events:none!important}
+#boot{position:fixed;inset:0;background:#1a0d08;z-index:50;transition:opacity .5s;cursor:pointer}#boot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#boot.off{opacity:0}#boot.off,#boot.off *{pointer-events:none!important}
 /* 載入畫面就是首頁：同一張景、同一個標題、同一顆「開始」。按下去畫面立刻往前推，載好就接上開場 */
 #bgo{position:relative;overflow:hidden}#bgo u{position:absolute;left:0;bottom:0;height:5px;width:0;background:#7a2f0c;transition:width .3s}#btx{font-size:16px}
-#boot img{transition:transform 9s cubic-bezier(.2,.5,.3,1);transform-origin:62% 46%;will-change:transform}#boot.tap img{transform:scale(1.5)}#boot .ti{transition:opacity .5s}#boot.tap h1{opacity:0;transition:opacity .6s}#boot.tap #bgo{animation:bgp 1s ease-in-out infinite}@keyframes bgp{50%{transform:scale(.93);filter:brightness(1.18)}}
+#boot img{transition:transform 9s cubic-bezier(.2,.5,.3,1);transform-origin:62% 46%;will-change:transform}#boot.tap img{animation:pushIn 12s ease-in-out infinite alternate}@keyframes pushIn{to{transform:scale(1.35)}}#boot .ti{transition:opacity .5s}#boot.tap h1{opacity:0;transition:opacity .6s}#boot.tap #bgo{animation:bgp 1s ease-in-out infinite}@keyframes bgp{50%{transform:scale(.93);filter:brightness(1.18)}}
 .hide{display:none!important}
 .hud{transition:opacity .4s}.hud.off{opacity:0}
 /* 生命徵象 */
@@ -43,6 +43,12 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .go{pointer-events:auto;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 34px;border-radius:28px;background:var(--acc);color:#2b1206;font-weight:700;font-size:18px;letter-spacing:.08em}.go:active{transform:scale(.97)}.go.sub{background:rgba(30,14,8,.5);color:var(--ink);border:1.5px solid var(--line);font-size:15px;padding:0 24px}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 /* 面板 */
 .veil{position:absolute;inset:0;background:rgba(14,6,3,.66);display:grid;place-items:center;pointer-events:auto;padding:calc(10px + var(--st)) calc(16px + var(--sr)) calc(10px + var(--sb)) calc(16px + var(--sl))}
+.veil.finished{background:none;place-items:end}
+#ui:has(.veil.finished) :is(#hud,#tr,#gest,#say,#gauge){visibility:hidden}
+.scoreEnd{display:grid;justify-items:center;gap:10px;margin:6px;filter:drop-shadow(0 2px 4px #170c09)}
+.scoreEnd .row.ed,.scoreEnd .sum{margin:0}
+.scoreEnd .row.ed{gap:8px}
+#ui .scoreEnd .rb{width:56px;height:56px;background:#24140c;color:var(--acc);border:1px solid currentColor}
 .sheet{width:min(680px,100%);max-height:100%;overflow:auto;padding:20px 24px;background:linear-gradient(180deg,rgba(58,28,16,.93),rgba(32,14,8,.95));border:1px solid var(--line);border-radius:14px;touch-action:pan-y}.sheet h2{font-size:22px;font-weight:600;margin-bottom:4px}.sheet h3{font-size:14px;color:var(--acc);font-weight:600;margin:14px 0 6px}.sheet p{color:var(--ink);opacity:.92;margin:6px 0 12px}.sheet .row{margin-top:14px}
 .sw{width:54px;height:30px;border-radius:15px;background:rgba(0,0,0,.4);border:1px solid var(--line);position:relative;flex:none;transition:.2s}.sw::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--dim);transition:.2s}.on>.sw{background:rgba(255,176,103,.55)}.on>.sw::after{transform:translateX(24px);background:#fff}
 .pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.pick button{min-height:96px;padding:14px;border:1.5px solid var(--line);border-radius:12px;text-align:left;background:rgba(255,220,190,.05)}.pick button:active,.pick button.sel{border-color:var(--acc);background:rgba(255,176,103,.16)}.pick b{display:block;margin:6px 0 2px;font-size:16px}.pick small{color:var(--dim);line-height:1.4;display:block}.pick button:disabled{opacity:.4}
@@ -247,7 +253,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #title .go:active{filter:brightness(1.25)}
 
 /* 橫向單指操作。控制區跟著安全邊界和慣用手移動。 */
-#ui #rad,#ui #obj,#ui #base,#ui #vo.calm,#ui #spd i:not(.lo),#ui #vit:not(:has(.v:not(.calm))){display:none!important}
+#ui #obj,#ui #base,#ui:not(.gas) #vo.calm,#ui #spd i:not(.lo),#ui:not(.gas) #vit:not(:has(.v:not(.calm))){display:none!important}
+#ui #rad:not(.hide){top:calc(var(--st) + 56px);transform:scale(.68);transform-origin:top left;pointer-events:none}
+#ui.leftHand #rad{left:auto;right:calc(var(--sr) + 14px);transform-origin:top right}
 #ui #tr{top:calc(var(--st) + 20px);right:calc(var(--sr) + 20px)}
 #ui #btns{width:100px;height:100px;right:calc(var(--sr) + 26px)!important;bottom:calc(var(--sb) + 26px)!important}
 #ui.leftHand #btns{left:calc(var(--sl) + 36px);right:auto!important}
@@ -264,9 +272,14 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #ui #mk i svg,#ui .destination i svg{width:24px;height:24px;transform:translateY(-8px)}
 #ui #mk span,#ui #mk.hot span,#ui .destination b{position:absolute;left:50%;top:50%;margin:4px 0 0 -32px;width:64px;color:white;font:bold 14px/17px system-ui;text-align:center;white-space:nowrap}
 #ui #mk::after,#ui .destination s{content:'';position:absolute;left:50%;top:50%;margin:-7px 0 0 -6px;border-left:12px solid #ffed9e;border-block:7px solid transparent;transform:rotate(var(--dir)) translateX(32px);filter:drop-shadow(0 0 2px #120906)}
-#ui #mk.small :is(i,span),#ui .destination.small :is(i,b){display:none}
-#ui .destination.small{background:none;border:0;box-shadow:none}
-#ui #mk.small::after,#ui .destination.small s{margin:-10px 0 0 -8px;border-block-width:10px;border-left-width:16px;transform:rotate(var(--dir))}
+#ui.unsaved::after{content:'⚠ 未存檔';position:absolute;top:calc(var(--st) + 8px);left:calc(var(--sl) + 8px);background:#411e15ed;color:#ffe291;padding:4px 8px;border-radius:10px;font-size:13px;pointer-events:none;z-index:99}
+#ui #mk.small i,#ui .destination.small{width:66px;height:21px;border-radius:11px;border-width:1px}
+#ui #mk.small i{left:-33px;top:-10px}
+#ui .destination.small{margin:-10px 0 0 -33px}
+#ui #mk.small i svg,#ui .destination.small i svg{width:16px;height:16px;transform:translateX(-21px)}
+#ui #mk.small span,#ui .destination.small b{margin:-9px 0 0 -13px;width:43px;font-size:12px}
+#ui #mk.small::after,#ui .destination.small s{transform:rotate(var(--dir)) translateX(38px)}
+#ui #mk.small:not(.edge)::after,#ui .destination.small:not(.edge) s{transform:rotate(90deg) translateX(15px)}
 #ui #aid:not([hidden]),#ui .pilotAid:not([hidden]){position:absolute;top:calc(var(--st) + 25px);right:calc(var(--sr) + 92px);padding:6px;border-radius:50%;background:#24140cd9;color:var(--ice);display:grid}
 #ui .pilotAid:not([hidden]){top:24px;right:90px}
 #ui .yes{left:calc(50% - 205px);top:calc(var(--st) + 18px);width:112px;text-align:center;font-size:28px;color:#ffdf89}
@@ -284,7 +297,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #title .station{display:flex;align-items:center;gap:6px;padding:9px 14px;border-radius:22px;background:#291409b8;font-size:18px}
 #title #more,#title .portal{position:absolute;top:calc(20px + var(--st));right:calc(20px + var(--sr));bottom:auto}
 #title .portal{right:calc(86px + var(--sr))}
-#title .options:not([hidden]),#ui .confirm{position:fixed;inset:0;z-index:8;background:#150c07eb;display:flex;align-items:center;justify-content:center;gap:9px;flex-wrap:wrap;align-content:center;padding:20px 38px}
+#title .options:not([hidden]),#ui .confirm{position:fixed;inset:0;z-index:8;background:#150c07eb;display:flex;align-items:center;justify-content:center;gap:9px;flex-wrap:wrap;align-content:center;align-content:safe center;overflow-y:auto;touch-action:pan-y;padding:calc(20px + var(--st)) calc(38px + var(--sr)) calc(20px + var(--sb)) calc(38px + var(--sl))}
 #ui .confirm{z-index:20;font-size:21px}
 #ui .confirm button{position:static;font-size:32px;width:76px;height:76px;border:1px solid var(--acc);background:#43220d}
 #ui #title .options button,#ui .pzl button{position:static;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#371e13;border-radius:16px;min-height:56px;padding:5px 10px}

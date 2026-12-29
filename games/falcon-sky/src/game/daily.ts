@@ -24,7 +24,7 @@ const SOUTH: { a: TaskId | null; at: number; sky: string[] }[] = [{ a: 'strait',
 const WIND: [string, number][] = [['微風', 3.2], ['和風', 5], ['強風', 7.6]]
 const ALL: TaskId[] = ['pigeon', 'chase', 'duck', 'pair', 'eagle', 'snipe', 'murmur', 'teach'], EASY: TaskId[] = ['pigeon', 'duck', 'chase', 'snipe']
 
-export interface Plan { key: string; date: Date; a: TaskId | 'edge' | 'talon' | 'beacon'; b: TaskId | 'edge' | 'talon' | 'beacon'; mood: string; wind: [string, number]; season: SeasonK; title: string; goals: Goal[]; mission: Mission }
+export interface Plan { key: string; date: Date; a: TaskId | 'edge' | 'talon' | 'beacon' | 'festival'; b: TaskId | 'edge' | 'talon' | 'beacon' | 'festival'; mood: string; wind: [string, number]; season: SeasonK; title: string; goals: Goal[]; mission: Mission }
 /** 當天的一局：獵物、天候、風、兩個挑戰條件都由日期決定；季節看家族走到哪裡。again 是當天已經飛過幾次：再飛一次就換另一種獵物 */
 export function planFor(date: Date, pts: number, again = 0, story = 0): Plan {
   const day = dayNum(date), r = rng(day * 31 + 5), L = life(pts), n = Math.floor(r() * 100)
@@ -43,6 +43,10 @@ export function planFor(date: Date, pts: number, again = 0, story = 0): Plan {
   if (story >= 19 && day % 6 === 1) {
     const mission = MISSIONS[18]
     return { key:dayKey(date), date, a:'beacon', b:'beacon', mood:mission.mood, wind:['強風', mission.wind!], season:mission.season, title:mission.name, goals:mission.goals, mission }
+  }
+  if (story >= 20 && day % 6 === 4) {
+    const mission = MISSIONS[story >= 21 && day % 12 === 4 ? 20 : 19]
+    return {key:dayKey(date), date, a:'festival', b:'festival', mood:mission.mood, wind:[mission.festival===2?'強風':'微風',mission.wind!], season:mission.season, title:mission.name, goals:mission.goals, mission}
   }
   const no = new Set([...TASKS[a].no, ...TASKS[b].no, ...(b === 'chase' ? ['clean'] : [])]), long = Math.max(TASKS[a].par, TASKS[b].par); if (a === 'chase' || b === 'chase') no.add('speed')
   const pool: Goal[] = [G.speed([240, 260, 280][n % 3]), G.first(1), G.clean(2), G.quick(Math.round(long / 60 + .5)), G.save(80), G.low(), G.style([180, 240, 300][n % 3]), G.skim(), G.safe()].filter(g => !no.has(g.id))

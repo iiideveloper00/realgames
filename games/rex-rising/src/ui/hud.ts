@@ -7,6 +7,8 @@ const I = (d: string, extra = '') => `<svg viewBox="0 0 64 64" fill="none" strok
 export const ICON: Record<string, string> = {
   bug: I('<path d="M32 15v41M32 26Q2 0 5 20q1 7 27 6Q6 29 8 40q4 9 24-14Q61 0 59 20q-1 7-27 6 27 3 24 14-4 9-24-14"/><circle cx="32" cy="12" r="5"/>'),
   croc: I('<path d="M4 33l23-7 5-8 7 5 6-5 14 6-6 16-34 4L4 40Z M6 36l46-4M18 36l4 5 3-6m9-1 3 5 4-6"/><circle cx="34" cy="25" r="2"/>'),
+  whip: I('<path d="M8 12q31 0 25 23Q31 45 12 46q13-6 9-13Q18 28 6 29Z" fill="currentColor"/><path d="M8 53Q58 53 51 17m-9 11 9-13 9 12M35 49l8 6M49 42l9 3"/>'),
+  snag: I('<path d="m17 55 9-8 4-36 7-4 1 20 13-11-2 8-11 12 1 11 10 8ZM28 33 14 22l-2-9 7 7 9 3"/>'),
   ram: I('<path d="M5 44Q6 25 26 24l12 5 5 11-22 2-6 10M22 33h3M41 17l6-9m1 16 10-3m-8 12 9 5M35 17l-5-8"/><path d="m22 47 14-1"/>'),
   bridge: I('<path d="M4 27Q31 10 60 27v15h-9q-3-25-19-23Q15 19 13 42H4ZM6 52q7-6 14 0t14 0 14 0 11 0"/>'),
   dive: I('<path d="M5 40q7-5 14 0t14 0 14 0 12 0M7 51q6-4 13 0t13 0 13 0 11 0M12 27Q32 6 52 27Q32 43 12 27Z"/><circle cx="32" cy="26" r="6" fill="currentColor"/>'),
@@ -43,14 +45,14 @@ const stages = [
   'crack bug hid','nest egg eat','foot sniff duo','foot pounce bite','foot bite eat',
   'nest foot roar','foot dodge bite','foot dodge bite','foot roar push','foot dodge bite',
   'foot lift nest','roar lift nest','duo bite crack','foot bite duo','duo lift nest',
-  'bite roar duo','foot push claw','dodge push claw','dive fish bite','dive croc bite','duo ram bridge'
+  'bite roar duo','foot push claw','dodge push claw','dive fish bite','dive croc bite','duo ram bridge', 'egg whip nest','snag block duo'
 ].map(s=>s.split(' '))
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T
 /** 載入時先把整套遊玩介面疊在底圖上面畫一遍（1% 不透明，看不見）。向量圖示和陰影第一次出現時，瀏覽器的顯示卡行程要現場編譯，會停 60–250 毫秒；先畫過，開玩和暫停時就不會頓。回傳收掉用的函式 */
 export function prime() {
   const w = document.createElement('div'); w.inert = true; w.style.cssText = 'position:fixed;inset:0;z-index:99;opacity:.01;will-change:opacity;pointer-events:none;contain:strict'
   const layer = (hand: string, eye: string, icon: string) => { const h = $('#hud').cloneNode(true) as HTMLElement, q = (s: string) => h.querySelector<HTMLElement>(s)!; h.className = 'play'; q('#act .ic').innerHTML = icon; q('#act').hidden = false; q('#obj').textContent = '暴龍崛起'; q('#obj').className = 'on'; q('#pips').className = 'eat echo'; q('#pips').innerHTML = '<i class="now">' + ICON.bite + '</i><i>' + ICON.roar + '</i>'; q('#boss').className = 'on'; q('#boss span').innerHTML = ICON.fish; q('#push').className = 'on'; q('#cap').textContent = q('#toast').textContent = '森林的早晨'; q('#cap').className = q('#toast').className = 'on'; q('#pop').innerHTML = ICON.fin; const hd = $('#hand').cloneNode(true) as HTMLElement; hd.className = hand; hd.style.transform = 'translate(200px,200px)'; h.append(hd); q('#mark .mi').innerHTML = ICON.hid; q('#mark').dataset.mk = 'hid'; for (const s of ['#pop', '#mark', '#wind', '#hid', '#stick', '#ffw']) q(s).style.opacity = '1'; q('#eye').style.cssText = 'opacity:1;--v:.6'; q('#eye').className = eye; q('#mark').style.transform = 'translate(300px,150px)'; w.append(h) }
-  layer('tap on', '', ICON.bite + ICON.roar + ICON.dodge + ICON.ram + ICON.bridge); layer('drag on', 'hot', ICON.pounce + ICON.sniff + ICON.crack + ICON.eat); const m = $('#menu').cloneNode(true) as HTMLElement; m.className = 'on'; w.append(m); document.body.append(w); return () => w.remove()
+  layer('tap on', '', ICON.bite + ICON.roar + ICON.dodge + ICON.ram + ICON.bridge + ICON.whip + ICON.snag); layer('drag on', 'hot', ICON.pounce + ICON.sniff + ICON.crack + ICON.eat); const m = $('#menu').cloneNode(true) as HTMLElement; m.className = 'on'; w.append(m); document.body.append(w); return () => w.remove()
 }
 export class Hud {
   leftHand = false
@@ -131,7 +133,12 @@ export class Hud {
   fade(a: number, s = 0.6) { const f = $('#fade'); f.style.transition = `opacity ${s}s`; f.style.opacity = String(a) }
   /** 左手要繼續按著：搖桿鈕外面亮一圈 */ keep(on: boolean) { if (on !== this.kp) { this.kp = on; this.stick.classList.toggle('keep', on) } } private kp = false
   /** 潛行：搖桿裡畫一個小圈，推在圈裡就是慢慢走 */ soft(on: boolean) { if (on !== this.sf) { this.sf = on; this.jp[2] = this.jp[3] = NaN; this.stick.style.setProperty('--soft', SOFT_RING + 'px'); this.stick.classList.toggle('soft', on) } } private sf = false
-  /** 結算卡片開著 */ carded = false; card(html: string | null) { if (this.carded !== !!html) this.controls = undefined; this.carded = !!html; const c = $('#card'); c.classList.toggle('on', !!html); document.body.classList.toggle('card', !!html); if (html) c.innerHTML = html }
+  /** 結算卡片開著 */ carded = false; card(html: string | null, result = false) { if (this.carded !== !!html) this.controls = undefined; this.carded = !!html; const c = $('#card'); if (html) c.classList.toggle('result', result); c.classList.toggle('on', !!html); document.body.classList.toggle('card', !!html); if (html) c.innerHTML = html }
+  result(stars:number, next:string, replay:string, home='fin') {
+    const main = next ? `<button id="${next}">下一關</button>` : `<button id="${home}">回巢</button>`
+    const back = next ? `<button class="b2" id="${home}" aria-label="主頁">${ICON.nest}</button>` : ''
+    this.card(`<div class="un">${'★'.repeat(stars)}${'☆'.repeat(3-stars)}</div><div><button class="b2" id="${replay}" aria-label="重玩">${ICON.again}</button>${main}${back}</div>`,true)
+  }
   /** 正在示範必要的操作 */ teaching = false; private sk_ = ''; /** 過場可以點一下快轉 */ skippable(on: boolean, go = false) { const v = on ? go ? 'on go' : 'on' : ''; if (v !== this.sk_) { this.sk_ = v; $('#ffw').className = v } }
   /** 搖桿圈上的橘色指向：現在該往哪推。a 是相對鏡頭的角度，null 收起 */ point(a: number | null) { if (a === this.pa) return; const e = this.stick.querySelector<HTMLElement>('u')!; if (a === null) e.style.opacity = '0'; else { if (this.pa === null) e.style.opacity = '1'; e.style.transform = `rotate(${-a}rad)` } this.pa = a } private pa: number | null = null
   /** 搖桿沒碰之前待著的位置 */ base: [number, number] = [0, 0]; private rest() { this.base = [this.leftHand ? this.width - this.safe[1] - 112 : this.safe[0] + 112, this.height - this.safe[3] - (this.height < 381 ? 92 : 102)]; if (!this.jo) { this.jp.fill(0); this.stick.style.transform = `translate(${this.base[0]}px,${this.base[1]}px)`; (this.stick.firstElementChild as HTMLElement).style.transform = '' } }
@@ -180,24 +187,28 @@ export class Hud {
   private lastSteps = ''
   private lastPart = -1
   private flashFor = 0
-  resetSteps() { this.step = this.flashFor = 0; this.lastSteps = ''; this.lastPart = -1; this.op('0') }
+  resetSteps() { this.pn = -1; this.step = this.flashFor = 0; this.lastSteps = ''; this.lastPart = -1; this.op('0') }
   check() { this.flashFor = .45 }
   steps(cp:number,icon:string,n?:number) {
     const row = stages[cp] ?? this.daily
+    const total = [12,25,7,10,0,9,12][cp-16]
     let part = row.indexOf(icon)
     if (cp < 0) part = this.segment
     else if (cp === 0) part = icon === 'crack' ? 0 : icon === 'hid' ? 2 : 1
     else if (cp === 2) part = this.meter < 9 ? 2 : this.meter < 55 ? 1 : 0
     else if (cp === 1 || cp === 3) part = Math.max(0,this.pn)
-    else if (n !== undefined) part = Math.floor(n*3/([12,25,7,10][cp-16]))
+    else if (n !== undefined) part = Math.floor(n*3/total)
     else if (cp === 15) part = this.need - 2
     else if (cp === 14) part = this.pn < 3 ? 0 : icon === 'nest' ? 2 : 1
     if (n !== undefined && n > this.lastPart && this.lastPart >= 0) this.check()
     this.lastPart = n ?? -1
     this.step = Math.max(this.step,Math.min(row.length-1,part))
-    const key = cp+'-'+this.step+'-'+icon+'-'+(this.flashFor>0)
+    const count = n !== undefined ? n+'/'+total :
+      this.pn >= 0 && this.need > 1 && cp !== 15 ? this.pn+'/'+this.need : ''
+    const key = cp+'-'+this.step+'-'+icon+'-'+(this.flashFor>0)+count
     if (this.lastSteps === key) return
     this.lastSteps = key
+    $('#steps').dataset.count = count
     const used = new Set([icon])
     $('#steps').innerHTML = row.map((k,i)=>{
       if (i === this.step) k = icon
@@ -259,6 +270,10 @@ export class Hud {
       px=this.mx+dx*k;py=this.my+dy*k
       // 只看圓標本體，避免尾尖碰到呼吸中的頭部時反覆切換大小。
       if (py<top+30 || py+30>limit || py+42>ty) compact=true
+    }
+    // 攝影機轉動時，平滑後的圓標也要避開兩邊的頭部。
+    if (!compact) for (const b of [self,head]) {
+      if (b?.width && px+31>b.left && px-31<b.right && py+30>b.top && py-30<b.bottom) compact=true
     }
     if (this.edge!==off) { this.edge=off; this.mk.classList.toggle('edge',off) }
     if (this.markIcon!==icon) {

@@ -14,7 +14,12 @@ export async function checkFlood(g,api,ui,pass) {
     let start
     const fn=g.start
     g.start=function(...args){return start=fn.apply(this,args)}
-    try { ui.act(action,b); assert.ok(start); await start } finally { g.start=fn }
+    try { ui.act(action,b)
+      if(action==='next'){
+        assert.ok(ui.p.trip.classList.contains('route')&&!start)
+        ui.p.trip.onclick()
+      }
+      assert.ok(start); await start } finally { g.start=fn }
     const view=g.burrow
     assert.equal(g.mode,'play'); assert.ok(view)
     const draw=view.draw.bind(view)
@@ -70,7 +75,8 @@ export async function checkFlood(g,api,ui,pass) {
   g.pause(); ui.act('title',api.element()); g.save=api.load()
   ;({view,sim,draw}=await enter('go'))
   pass('續玩保留同一段的求助進度，十秒前不代挖',!sim.help && sim.target===0 && !sim.assisted && !g.save.tips.length)
-  wait(7)
+  wait(7);pass('十秒後仍等親手排水',!sim.assisted&&sim.target===0)
+  wait(15)
   pass('協助僅挖一條排水道，不算學會',sim.assisted && sim.target===-1 && !g.save.tips.length)
   drag(view,[[28,3],[41,3]])
   wait(3)

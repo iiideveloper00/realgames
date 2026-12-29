@@ -69,14 +69,29 @@ function cargo(section: boolean) {
     for (let i=0;i<16;i++) parts.push(paint(ring(.115,.026).translate(0,0,.98).rotateY(i*Math.PI/8),brass))
   } else {
     // 兩端露出不同長度的管線、耐壓艙的環肋和斷裂外殼。
-    const shell = new THREE.CylinderGeometry(1.32,1.32,9,36,4,true).rotateZ(Math.PI/2)
+    const shell = new THREE.CylinderGeometry(1.32,1.32,9,36,24,true).rotateZ(Math.PI/2)
     const p = shell.attributes.position
-    for (let i=0;i<p.count;i++) if (Math.abs(p.getX(i))>4) p.setX(i,p.getX(i)+.32*Math.sin(p.getY(i)*13+p.getZ(i)*9))
+    const rnd=mulberry(620), seams:number[]=[],ix=shell.index!
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+      const dent=noise2(x*1.3,y+z)*.16
+      const tear=smooth(3.55,4.5,Math.abs(x))
+      p.setXYZ(i,x+tear*(.43*Math.sin(y*13+z*9)+.24*Math.cos(y*31)),y*(1+dent*.45),z*(1+dent+tear*dent*2))
+    }
+    // 移除前側兩段鋼板，露出暗色內膽與纜線。
+    for(let i=0;i<ix.count;i+=3){
+      const k=ix.getX(i),x=p.getX(k),y=p.getY(k)
+      if(p.getZ(k)>.6 && (Math.hypot(x-1.69,(y+.64)*1.5)<.65+rnd()*.38 ||
+          Math.hypot(x+3.77,(y-.72)*1.7)<.48+rnd()*.22))continue
+      seams.push(k,ix.getX(i+1),ix.getX(i+2))
+    }
+    shell.setIndex(seams);shell.computeVertexNormals()
     for (let i=0;i<p.count;i++) shell.attributes.uv.setY(i,p.getX(i)*.12)
-    parts.push(paint(shell,0x65979b),paint(new THREE.CylinderGeometry(1.12,1.12,8.8,32).rotateZ(Math.PI/2),0x173447))
-    for (const x of [-4.25,-3.8,-2,0,2,3.8,4.25]) parts.push(paint(ring(1.33,.087).rotateY(Math.PI/2).translate(x,0,0),Math.abs(x)>4 ? amber : steel))
+    parts.push(paint(shell,v=>new THREE.Color(0x698082).lerp(new THREE.Color(0xb14c20),
+      smooth(-.18,.27,noise2(v.x*1.53,v.y*.96)+.23*Math.abs(v.x/4.5))).multiplyScalar(.84+.24*v.y)),paint(new THREE.CylinderGeometry(1.12,1.12,8.8,32).rotateZ(Math.PI/2),0x151c20))
+    for (const x of [-4.25,-3.8,-2,0,2,3.8,4.25]) parts.push(paint(ring(1.33,.087).rotateY(Math.PI/2).translate(x,0,0),Math.abs(x)>4 ? 0x814225 : 0x463c32))
     for (const x of [-3,-1,1,3]) {
-      parts.push(paint(ring(.34,.072).translate(x,.12,1.3),brass),
+      parts.push(paint(ring(.34,.072).translate(x,.12,1.3),x===1?0x9a613b:0x796247),
         paint(xf(new THREE.SphereGeometry(.31,14,8),[x,.12,1.29],[0,0,0],[1,1,.44]),0x103342),
         paint(cable(V(x-.15,.26,1.42),V(x+.07,.32,1.42),.032),teal))
     }
@@ -84,7 +99,16 @@ function cargo(section: boolean) {
       const y = Math.cos(i)*.75,z = Math.sin(i)*.75
       parts.push(paint(tube([V(s*4,y,z),V(s*4.55,y,z),V(s*(4.88+.31*Math.sin(i*3.6)),y-.23,z+.22)],.085,.065,6,6),i%2 ? 0xaa6534 : steel))
     }
-    for (const y of [-.65,.7]) parts.push(paint(cable(V(-4.25,y,1.15),V(4.25,y,1.15),.058),amber))
+    for(const s of [-1,1]){
+      parts.push(paint(tube([V(4*s,.6,1.08),V(4.9*s,-.45,1.22),V(4.1*s,-1.85,1.05),V(1.86*s,-.6,1.42)],.081,.05,22,5),0x2a201b))
+      parts.push(paint(tube([V(1.5*s,-.57,1.3),V(.94*s,-1.35,1.44),V(.31*s,-1.6,1.1)],.045,.028,10,5),0xaf5126))
+    }
+    const crust=new THREE.CylinderGeometry(.5,1,1,6,1,true).rotateX(Math.PI/2)
+    for(let i=0;i<86;i++){
+      const x=[-3.1,-2,1.05,3.85][i%4]+rnd()*.74-.37,y=(i%3?-.5:.62)+rnd()*.48-.24
+      const r=.052+.098*rnd()**2
+      parts.push(paint(xf(crust.clone(),[x,y,Math.sqrt(1.32**2-y*y)],[0,0,i],[r,r,1.8*r]),i%3?0xd2b893:0x918563))
+    }
   }
   const span = section ? 3 : .88
   for (const x of section ? [-span,0,span] : [-span,span]) {
@@ -181,9 +205,9 @@ export class SalvageView {
     if (!h.section) this.maps.push(metal)
     const worn = bumped(new THREE.MeshStandardMaterial({map:metal, vertexColors:true, roughness:h.section ? .64:.48,
       metalness:h.section ? .24:.44, side:THREE.DoubleSide}), 'salvageMetal', h.section ? .82:.23,
-      {x:{emis:(h.section ? `float rust=smoothstep(.025,.26,diffuseColor.r);
-          diffuseColor.rgb=mix(vColor.rgb*.72,diffuseColor.rgb*1.6,.32+rust*.44);` : '')+
-        'totalEmissiveRadiance+=diffuseColor.rgb*.19*(1.-uAbove);'}})
+      {x:{emis:(h.section ? `float rust=smoothstep(.03,.28,texture2D(map,vMapUv*2.7+vec2(.13,.42)).r);
+          diffuseColor.rgb=mix(vColor.rgb*(.4+1.4*diffuseColor.g),vec3(.45,.119,.034)*(.3+diffuseColor.r),rust*.74);` : '')+
+        'totalEmissiveRadiance+=diffuseColor.rgb*mix(.27,.12,uAbove);'}})
     this.load.add(new THREE.Mesh(cargo(h.section),worn))
     this.pins = h.section ? [-3,0,3] : [-.88,.88]
     const bag = balloon(), cloth = bumped(new THREE.MeshStandardMaterial({map:fabric,vertexColors:true,roughness:.86}),
@@ -336,6 +360,7 @@ export class SalvageView {
       const level = Math.round((h.y-offset)/72)*72+offset
       m.visible = level <= -36
       m.position.y = level
+      m.scale.x = Math.abs(level/36)%2===1?-1:1
     }
     this.stones.visible = !!h.warning
     if (h.warning) { this.stones.position.set(0,h.y+1.8+h.warning*2,0); this.stones.rotation.z = .09*Math.sin(h.time*3) }
@@ -362,7 +387,7 @@ export class SalvageView {
   camera(p: THREE.Vector3, look: THREE.Vector3) {
     const h = this.h, f = smooth(0,1.55,h.finale), a = h.rigging ? .46 : .06 + .04*Math.sin(h.time*.32)+f*.44
     const impact = smooth(.2,1.1,h.finale)*(1-smooth(1.1,2.45,h.finale))
-    const r = (h.section ? 13.8 : 9.7) + f*2 - impact*(h.section ? 3.7 : 1.45)
+    const r = (h.section ? 12.1 : 8.6) + f*.9 - impact*(h.section ? 3.7 : 1.45)
     look.copy(this.spot); look.y += .45
     const rise = h.y+2.5+f*1.85-h.finale*.08
     p.set(look.x-Math.sin(a)*r, h.finale ? Math.min(rise,4.8)-impact*.85 : Math.min(-.8,h.y+(h.rigging ? 5.4 : 2.5)),look.z-Math.cos(a)*r)

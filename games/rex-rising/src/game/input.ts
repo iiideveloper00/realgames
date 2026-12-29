@@ -24,7 +24,7 @@ export class Input {
     addEventListener('keyup', (e) => { if (this.keys.delete(e.code) && /^(Arrow|Key[WASD])/.test(e.code)) this.cancelled = false }); addEventListener('blur', () => { this.keys.clear(); this.reset(); if (this.pending.size) { this.pending.clear(); this.cancelled = true } })
     el.addEventListener('contextmenu', (e) => e.preventDefault())
     el.addEventListener('pointerdown', e => {
-      if (!this.enabled) return
+      if (!this.enabled || this.fingers.size > 2) return
       this.any = true
       if (e.pointerType === 'touch') this.touched = true
       try { el.setPointerCapture(e.pointerId) } catch { /* 合成事件 */ }
@@ -46,11 +46,14 @@ export class Input {
         this.stick.dx = dx / Math.max(d, RADIUS); this.stick.dy = dy / Math.max(d, RADIUS)
       }
     })
-    const up = (e: PointerEvent) => { const pending = this.pending.delete(e.pointerId), confirming = this.confirming === e.pointerId
+    const up = (e: PointerEvent) => {
+      const cancel = e.type !== 'pointerup'
+      const pending = this.pending.delete(e.pointerId), confirming = this.confirming === e.pointerId
       if (confirming) { this.confirmTap = false; this.confirming = -1 }
-      if (pending) this.cancelled ||= e.type === 'pointercancel'
-      const p = this.pts.get(e.pointerId); if (!p) return; this.pts.delete(e.pointerId); if (e.pointerId === this.stickId) { if (!pending && !this.pending.size) this.cancelled = e.type === 'pointercancel'; else this.cancelled ||= e.type === 'pointercancel'; this.stickId = -1; this.stick = null } if (confirming || e.type === 'pointercancel' || p.move || p.held) return; if (this.onTap) this.onTap(p.sx, p.sy); else this.act = true }
+      if (pending) this.cancelled ||= cancel
+      const p = this.pts.get(e.pointerId); if (!p) return; this.pts.delete(e.pointerId); if (e.pointerId === this.stickId) { if (!pending && !this.pending.size) this.cancelled = cancel; else this.cancelled ||= cancel; this.stickId = -1; this.stick = null } if (confirming || cancel || p.move || p.held) return; if (this.onTap) this.onTap(p.sx, p.sy); else this.act = true }
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
+    el.addEventListener('lostpointercapture', e => { release(e); up(e) })
   }
   /** 左手真的離開螢幕了（推回中間不算） */ get free() { return this.stickId < 0 && !this.pending.size && !this.cancelled }
   get confirmRelease() { return this.stickId < 0 && this.cancelled }
@@ -61,7 +64,7 @@ export class Input {
     this.onReset?.()
     if (scene) { this.pending.clear(); this.confirming = -1; this.confirmTap = this.cancelled = false; this.camX = this.camY = 0 }
     else if (this.stickId >= 0) this.pending.add(this.stickId)
-    this.pts.clear(); this.stickId = -1; this.stick = null; this.act = this.skill = this.down = false
+    this.mx = this.my = 0; this.pts.clear(); this.stickId = -1; this.stick = null; this.act = this.skill = this.down = false
   }
   poll() {
     let x = 0, y = 0; const k = this.keys; if (k.has('KeyW') || k.has('ArrowUp')) y += 1; if (k.has('KeyS') || k.has('ArrowDown')) y -= 1; if (k.has('KeyA') || k.has('ArrowLeft')) x -= 1; if (k.has('KeyD') || k.has('ArrowRight')) x += 1; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l }

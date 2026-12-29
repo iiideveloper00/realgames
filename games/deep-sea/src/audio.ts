@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import { clamp } from './config'
+export const START_SFX = ['tap','tick','splash','scanok']
 const SFX = ['ping', 'creak1', 'creak2', 'creak3', 'crack', 'hit', 'blow', 'alarm', 'tick', 'scanok', 'tap', 'grab', 'servo', 'splash', 'eruption', 'whaleclick', 'whalebuzz', 'whalemoan', 'squidhit', 'glow', 'powerdown', 'beep', 'upgrade']
 const BIG = new Set(['alarm', 'hit', 'crack', 'upgrade', 'powerdown'])
 export type Track = 'm_reef' | 'm_twilight' | 'm_abyss' | 'm_climax' | 'm_home' | 'm_ice' | 'm_fall' | ''
 export class Sound {
   c: AudioContext | null = null; buf: Record<string, AudioBuffer> = {}; raw: Record<string, Promise<ArrayBuffer>> = {}; master!: GainNode; mus!: GainNode; fx!: GainNode; lp!: BiquadFilterNode; track: Track = ''; private cur: { g: GainNode; stop: () => void } | null = null; private eng: { g: GainNode; o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; ng: GainNode } | null = null; private amb!: GainNode; private surf!: GainNode; private ambF!: BiquadFilterNode; vol = { music: 1, sfx: 1, voice: 1 }; loaded = false; private vg!: GainNode; private vs: AudioBufferSourceNode | null = null; private lines: Record<string, number> = {}; have: string[] = []
-  constructor() { for (const n of SFX) { this.raw[n] = fetch(`audio/${n}.m4a`).then((r) => r.arrayBuffer()); this.raw[n].catch(() => {}) /* 少一個音效不影響遊戲 */ } void fetch('audio/index.json').then((r) => r.json()).then((j) => { this.lines = j.voice ?? {}; this.have = j.music ?? [] }).catch(() => {}) }
+  constructor() { for (const n of START_SFX) { this.raw[n] = fetch(`audio/${n}.m4a`).then((r) => r.arrayBuffer()); this.raw[n].catch(() => {}) /* 少一個音效不影響遊戲 */ } void fetch('audio/index.json').then((r) => r.json()).then((j) => { this.lines = j.voice ?? {}; this.have = j.music ?? [] }).catch(() => {}) }
   /** 播一句台詞，回傳秒數；沒有錄音檔時回傳 0，只靠字幕 */
   get hasVoice() { return Object.keys(this.lines).length > 0 }
   private vq = 0
@@ -22,8 +23,13 @@ export class Sound {
     const n = c.createBuffer(1, 24000 * 4, 24000), d = n.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { b = b * .970 + (Math.random() * 2 - 1) * .18; d[i] = b } for (let i = 0; i < 4000; i++) { const k = i / 4000; d[i] = d[i] * k + d[d.length - 4000 + i] * (1 - k) }
     const src = (f: number, type: BiquadFilterType) => { const s = c.createBufferSource(); s.buffer = n; s.loop = true; s.loopEnd = 4 - 4000 / 24000; const q = c.createBiquadFilter(); q.type = type; q.frequency.value = f; const g = c.createGain(); g.gain.value = 0; s.connect(q); q.connect(g); g.connect(this.fx); s.start(0, Math.random() * 3); return { g, q } }
     const a = src(320, 'lowpass'); this.amb = a.g; this.ambF = a.q; this.surf = src(900, 'bandpass').g; const en = src(260, 'bandpass'); const g = c.createGain(); g.gain.value = 0; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 240; f.connect(g); g.connect(this.fx); const o = c.createOscillator(), o2 = c.createOscillator(); o.type = 'sawtooth'; o2.type = 'triangle'; o.frequency.value = 44; o2.frequency.value = 67; o.connect(f); o2.connect(f); o.start(); o2.start(); this.eng = { g, o, o2, f, ng: en.g }
-    void Promise.all(SFX.map(async (k) => { try { this.buf[k] = await c.decodeAudioData(await this.raw[k]) } catch { /* 個別音效壞掉不影響遊戲 */ } })).then(() => { this.loaded = true })
+    void Promise.all(START_SFX.map(async (k) => { try { this.buf[k] = await c.decodeAudioData(await this.raw[k]) } catch { /* 個別音效壞掉不影響遊戲 */ } })).then(() => { this.loaded = true })
     const t = this.track; this.track = ''; if (t) this.music(t)
+  }
+  async effects(){
+    for(const n of SFX)if(!START_SFX.includes(n)){
+      await this.decode(n).catch(()=>{})
+    }
   }
   setVol(m: number, s: number, v = this.vol.voice) { this.vol = { music: m, sfx: s, voice: v }; if (this.c) { this.mus.gain.value = m * .75; this.fx.gain.value = s; this.vg.gain.value = v } }
   get wants() { return this.want }
@@ -57,6 +63,9 @@ export class Sound {
           if (this.vol.voice <= 0) return b
           const voices = Object.keys(this.buf).filter(k => k.startsWith('v/'))
           if (voices.length >= 8) delete this.buf[voices[0]]
+        } else if(n.startsWith('m_')){
+          const tracks=Object.keys(this.buf).filter(k=>k.startsWith('m_')&&k!==this.track)
+          if(tracks.length>=3)delete this.buf[tracks[0]]
         }
         return this.buf[n] = b
       }).finally(() => this.pending.delete(n))

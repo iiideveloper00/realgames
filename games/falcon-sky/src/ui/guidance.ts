@@ -12,8 +12,9 @@ export function playButton(i: number, start: Start): Btn {
 }
 export function resultButtons(i: number, start: Start, daily: () => void, home: () => void): Btn[] {
   const next = MISSIONS[i + 1]
-  return [next ? { t:next.name, main:true, icon:'wSharp', go:() => start(i + 1, true) }
-    : { t:'今日飛行', main:true, icon:'day', go:daily }, { t:'回標題', icon:'home', go:home }]
+  return [next ? { t:'下一關', main:true, icon:'wSharp', go:() => start(i + 1, true) }
+    : { t:'今日飛行', main:true, icon:'day', go:daily }, { t:'回標題', icon:'home', go:home },
+    { t:'重玩', icon:'retry', go:() => start(i, false) }]
 }
 const point = new Vector3()
 type Screen = typeof VIEW
@@ -41,8 +42,8 @@ export function project(c: Cruise, cam: PerspectiveCamera, v: Screen, nest = fal
   const limit = top + 20 + 44 + 12
   // 海蝕門會先停在操作點，鏡頭才完成推近。預留推近後的高度，箭頭才不會壓進光圈。
   const anchor = c.s.sea ? Math.min(y, h * .395) : y
-  const radius = nest ? h * .14 : Math.min(29 + (1 - c.travel) * 16, Math.max(25, anchor - limit - 58))
-  // y 是朝下的尖端。整枚標記高 52px，空間不足時只留底下的 12px 箭頭。
+  const radius = c.festival ? clamp(h*.078,25,42) : nest ? h * .14 : Math.min(29 + (1 - c.travel) * 16, Math.max(25, anchor - limit - 58))
+  // 上方放不下整枚標記時，保留箭頭，把圖示與距離移到進度旁。
   const wing = c.bird || c.s.airCatch ? Math.min(.27 * h, .85 * h / cam.position.distanceTo(c.target.p)) : 0
   const clearance = nest ? .17 * h : Math.max(radius, wing)
   let mx = x, my = anchor - clearance - 4
@@ -100,29 +101,32 @@ export function flightPath(c: Cruise, cam: PerspectiveCamera, v: Screen, m: Mark
 export function guideVisible(c: Cruise, transition: boolean) {
   const s = c.s
   return !transition && s.phase === 'fly' && !c.firing && s.freeze <= 0 && (!c.showingNest || c.nearNest)
-    && !s.sea?.out && !(s.airCatch && c.target.kind === 'mate')
 }
 export function hitTarget(m: ReturnType<typeof project> | undefined, x: number, y: number) {
-  return !!m && (Math.hypot(x - m.x, y - m.y + (m.off || m.small ? 0 : 26)) < 46 || !m.off && Math.hypot(x - m.tx, y - m.ty) < 54)
+  return !!m && (m.small && Math.hypot(x - VIEW.w / 2 - 116, y - VIEW.top - 42) < 36 || Math.hypot(x - m.x, y - m.y + (m.off || m.small ? 0 : 26)) < 46 || !m.off && Math.hypot(x - m.tx, y - m.ty) < 54)
 }
 const steps: Record<string, string> = { home: 'nest', land: 'perch', dive: 'prey', seek: 'prey', stoop: 'prey', talon: 'flip', slit: 'roll', openSea: 'sun', soarHome: 'mate', reach: 'thermal', lead: 'sun', join: 'mate', drop: 'drop', watch: 'family', lift: 'up', herd: 'swarm', chase: 'sprint', eagle: 'eagle', split: 'swarm', pass: 'mate', crosswind: 'quill' }
 const labels: Record<string, string> = { tuck: '俯衝', family: '餵食', brake: '降落', up: '離開氣流', quill: '撿羽毛', roll: '側翻', flip: '翻身接食', sprint: '衝刺', drop: '放手', prey: '接住', eagle: '趕走金鵰', swarm: '趕鳥' }
-const icon = (k: string) => k === 'ascend' ? I.up : k === 'family' ? I.chicks : I[k as keyof typeof I] ?? I.prey
+export const icon = (k: string) => k === 'ascend' ? I.up : k === 'family' ? I.chicks : I[k as keyof typeof I] ?? I.prey
 // 同一組最多三格，合併自動接住、盤旋與滑翔，避免顯示不存在的手勢。
 export function track(c: Cruise) {
   const s = c.s
-  if (c.storm) return { row:['family','shield','beacon'], active:s.step === 0 ? 0 : c.target.kind === 'beacon' ? 2 : 1 }
-  if (!s.mi) return { row:['prey','nest','family'], active:c.nearNest ? 2 : s.step === 1 ? 0 : 1 }
+  if (c.festival) return { row:['balloon','kick',c.festival.windy ? 'family' : 'sun'],
+    active:c.festival.final ? 2 : +c.festival.kick }
+  if (c.storm) return { row:['family',c.action === 'wave' ? 'wave' : 'shield','beacon'], active:s.step === 0 ? 0 : c.target.kind === 'beacon' ? 2 : 1 }
+  if (!s.mi) return { row:['prey','nest',s.cur.carry || s.step === 1 ? 'family' : 'perch'], active:c.nearNest ? 2 : s.step === 1 ? 0 : 1 }
   if (s.mission.catchRun) return { row:['prey','mate',c.nearNest ? 'family' : 'nest'],
     active:c.target.kind === 'mate' ? 1 : s.cur.id === 'talon' ? 0 : 2 }
-  if (s.sea) return { row:['quill','roll','sun'], active:s.sea.out ? 2 : c.ready || c.firing ? 1 : 0 }
-  if (s.mission.wings) return { row:['thermal','up','perch'], active:s.cur.id === 'land' ? 2 : s.ring.on ? 1 : 0 }
+  if (s.sea) return { row:['slit','roll','sun'], active:s.sea.out ? 2 : c.firing ? 1 : 0 }
+  if (s.mi === 11) return { row:['light','swarm','sun'], active:c.target.kind === 'sun' ? 2 : c.firing ? 1 : 0 }
+  if (s.mission.wings) return { row:['thermal','up','beacon'], active:s.cur.id === 'land' ? 2 : c.firing ? 1 : 0 }
   const row: string[] = []
   let active = 0
   for (const [i,{id}] of s.mission.steps.entries()) {
     if (['ring','sail','pick','gather','break'].includes(id) && i !== s.step) continue
-    const kind = i === s.step ? c.nearNest ? (s.held ? 'family' : 'perch') : s.ring.on ? 'up' : c.target.kind
-      : id === 'seek' && s.mi === 1 ? 'quill' : id === 'seek' && s.mi === 2 ? 'thermal' : steps[id] ?? 'up'
+    const kind = i === s.step ? c.nearNest ? (s.held ? 'family' : 'perch') : c.target.kind
+      : id === 'seek' && s.mi === 1 ? 'quill' : id === 'seek' && s.mi === 2 ? 'thermal' : id === 'land' ? (s.mission.home?.k === 'light' ? 'beacon' : s.mission.home?.k === 'ledge' ? 'ledge' : 'perch')
+      : id === 'chase' ? 'prey' : id === 'lift' || id === 'drop' ? 'family' : steps[id] ?? 'up'
     if (row.includes(kind)) {
       if (i === s.step) row.splice(row.indexOf(kind))
       else continue
@@ -200,19 +204,27 @@ export class Guidance {
   draw(c: Cruise, cam: PerspectiveCamera, intro: boolean, dt: number) {
     const s = c.s, hud = this.hud, b = hud.tuck, root = b.parentElement!
     const nest = c.showingNest
-    const ready = !intro && c.ready, mode = ready || c.storm && !c.firing ? c.action : ''
+    const ready = !intro && c.ready, mode = !intro && !c.firing && !c.showingNest || ready ? c.action : ''
     const swap = !!s.save.cnt.swap
-    const k = [s.mi, s.step, c.nearNest, s.ring.on, ready || c.firing, c.target.kind, s.mission.name, intro].join('/')
+    const k = [s.mi, s.step, c.nearNest, s.ring.on, ready, c.firing, c.target.kind, s.mission.name, intro].join('/')
     if (this.key !== k) {
       this.key = k
-      root.classList.toggle('stormFlight', !!c.storm)
-      b.classList.toggle('waiting', !!c.storm && !ready)
+      root.classList.toggle('stormFlight', !!c.storm || !!c.festival)
+      b.classList.toggle('waiting', !ready)
       const { row, active } = track(c)
       this.objective = row[active]
       this.group.innerHTML = row.map((t,n) => `<i class="${n === active ? 'now' : n < active ? 'done' : ''}">${icon(t)}${n < active ? I.check : ''}</i>`).join('')
+      const id = s.cur.id
       if (c.storm && active === 1) {
         const n = c.storm.passed
         this.group.querySelector('.now')!.insertAdjacentHTML('beforeend', '<b>'+'●'.repeat(n)+'○'.repeat(3-n)+'</b>')
+      } else {
+        const all = s.mission.steps
+        const count = all.filter(q => q.id === id).length
+        if (count > 1) {
+          const index = all.slice(0, s.step + 1).filter(q => q.id === id).length
+          this.group.insertAdjacentHTML('beforeend', '<b class="count">'+index+'/'+count+'</b>')
+        }
       }
     }
     const viewport = [VIEW.w, VIEW.h, VIEW.top, VIEW.bottom, VIEW.left, VIEW.right, swap].join('/')
@@ -228,10 +240,11 @@ export class Guidance {
       b.dataset.action = mode
       if (mode) {
         b.innerHTML = icon(mode) + `<span>${I.finger}</span>`
-        b.setAttribute('aria-label', c.storm ? s.cur.text : labels[mode] ?? mode)
+        b.setAttribute('aria-label', c.storm || c.festival ? s.cur.text : labels[mode] ?? mode)
         b.animate([{ transform:'scale(.74)' }, { transform:'scale(1.08)' }, { transform:'none' }], 240)
       }
     }
+    b.classList.toggle('rebound', !!(ready && c.festival?.perfect))
     b.classList.toggle('showHand', c.demo)
     root.classList.toggle('correcting', c.returning)
     const side = c.side || c.stormHint
@@ -246,8 +259,13 @@ export class Guidance {
     }
     this.last = m
     const kind = this.objective
-    hud.marker(m, kind === 'family' ? 'chicks' : kind as keyof typeof I, 0, m.small ? 0 : this.distance)
-    document.getElementById('mark')!.classList.toggle('small', m.small)
+    hud.marker(m, kind === 'family' ? 'chicks' : kind as keyof typeof I, 0, this.distance)
+    const mark = document.getElementById('mark')!
+    mark.classList.toggle('small', m.small)
+    if (m.small) {
+      mark.style.setProperty('--badgeX', (VIEW.w / 2 + 116 - m.x) + 'px')
+      mark.style.setProperty('--badgeY', (VIEW.top + 68 - m.y) + 'px')
+    }
     const show = !m.off && !nest
     this.plot.style.opacity = show ? m.close ? '.37' : '1' : '0'
     this.plot.style.transform = `translate(${m.tx}px,${m.ty}px) scale(${m.radius / 30})`

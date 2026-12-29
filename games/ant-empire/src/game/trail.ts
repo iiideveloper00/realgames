@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { V, clamp, hyp } from '../core/math'
 import { NEST } from '../world/layout'
 import { U } from '../world/materials'
+import { B } from '../world/pot'
 import { SOLID } from '../world/sdf'
 import { send } from '../render/batch'
 import type { Game } from './game'
@@ -32,13 +33,31 @@ export class Trails {
     this.cur = null
     this.g.audio.loop('phero', false)
   }
-  clear() { if (this.cur) this.g.audio.loop('phero', false); this.list = []; this.cur = null }
+  get returnTarget() {
+    return this.cur?.nodes.length || this.g.player.b.c.distanceTo(B.nest2)<32 ? NEST : B.nest2
+  }
+  restoreRoad(points:number[][]) {
+    if(!Array.isArray(points)||!points.length||points.length>170||
+      !points.every(a=>Array.isArray(a)&&a.length===3&&a.every(x=>Number.isFinite(x)&&Math.abs(x)<600)))return
+    const nodes=points.map(([x,y,z])=>({p:V(x,y,z),n:V(0,1,0),s:1,mode:SOLID}))
+    if(nodes[0].p.distanceTo(B.nest2)>=46)return
+    const p=nodes[nodes.length-1].p
+    this.g.player.spawn(p.x,p.z,-p.x,-p.z)
+    this.cur={id:this.id++,nodes,rec:true,linked:false,used:0}
+    this.list.push(this.cur);this.g.audio.loop('phero',true)
+  }
+  clear() { this.home=false; if (this.cur) this.g.audio.loop('phero', false); this.list = []; this.cur = null }
   update(dt: number) {
     const pl = this.g.player, b = pl.b, hold = (this.g.coach.tracing || this.g.input.phero || this.g.input.helpTrail) && this.g.input.enabled && !pl.dead, air = b.fly || pl.held > 0, on = hold && !air
-    if (!hold) this.home = false; if (on && !this.home) {
+    const returning=this.g.mission?.id==='b4'&&this.g.step===3
+    if (!hold) this.home = false
+    if (on && !this.home && (!returning || this.returnTarget===NEST)) {
       if (!this.cur) { this.cur = { id: this.id++, nodes: [], rec: true, linked: false, used: 0 }; this.list.push(this.cur); if (this.list.length > 4) this.list.shift(); this.g.audio.loop('phero', true) }
       const t = this.cur, l = t.nodes[t.nodes.length - 1]
-      if (!pl.swim && (!l || l.p.distanceTo(b.c) > STEP + 1.4)) { if (t.nodes.length < 170) t.nodes.push({ p: b.c.clone().addScaledVector(b.n, -1.4), n: b.n.clone(), s: 0.15, mode: pl.mode }) }
+      if (!pl.swim && (!l || l.p.distanceTo(b.c) > STEP + 1.4)) {
+        // 在花盆繞遠路也要留得下終點。保留起點，舊段隔點取樣。
+        if(returning&&t.nodes.length>=170)t.nodes=t.nodes.filter((_,i)=>i%2===0)
+        if (t.nodes.length < 170) t.nodes.push({ p: b.c.clone().addScaledVector(b.n, -1.4), n: b.n.clone(), s: 0.15, mode: pl.mode }) }
       if (t.nodes.length > 8 && hyp(b.c.x - NEST.x, b.c.z - NEST.z) < 24 && hyp(t.nodes[0].p.x - NEST.x, t.nodes[0].p.z - NEST.z) > 60) { this.home = true; this.finish(t); this.cur = null; this.g.audio.loop('phero', false) } /* 一路畫到巢口：不用等放手，這條路就算好了 */
     } else if (this.cur && !(hold && air)) { this.finish(this.cur); this.cur = null; this.g.audio.loop('phero', false) }
     if (!this.list.length && !this.sent) return

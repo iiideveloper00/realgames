@@ -11,6 +11,8 @@ export const G = {
   uWind: { value: new THREE.Vector3(1, 0.3, 0.35) },          // 方向 xz、強度
   uWet: { value: 0 },                                          // 雨天地面與皮膚的濕潤度
   /** 發亮的藏身處：xz、半徑、亮度 */ uGlow: { value: new THREE.Vector4(0, 0, 1.4, 0) },
+  uGrove: { value: 0 }, // 林地，2 表示衝撞場的低草
+  uMarch: { value: 0 }, // 遷徙的裂谷不參與其他關卡的燙腳判定
   uAsh: { value: 0 },                                          // 落在地面上的火山灰 0..1
   /** 地面裂縫裡的岩漿亮度 */ uLava: { value: 0 },
   uRain: { value: 0 },                                         // 雨勢 0..1

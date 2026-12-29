@@ -107,10 +107,26 @@ assert.equal(JSON.parse(data.get(key)).march.step,3)
 await oldWinner.settle(commit=>{oldWinner.save.march=undefined;oldWinner.save.tut['march:20']=2;return commit()})
 await oldPeer.putSave()
 const reload20=await freshTab('winner20')
-assert.equal(reload20.nextTrek(),null)
+assert.equal(reload20.nextTrek(),21)
 assert.equal(reload20.save.march,undefined)
 assert.equal(reload20.save.tut['march:20'],2)
 console.log('old bay winner → march, stale page preserves checkpoint and stars OK')
+assert.equal(reload20.storyLimit(),21)
+await reload20.settle(commit=>{reload20.save.watch={21:{step:4,clean:2,skips:1}};return commit()})
+await oldPeer.putSave()
+const midway=await freshTab('watch-midway')
+assert.equal(midway.save.watch[21].step,4)
+await midway.settle(commit=>{midway.save.watch={};midway.save.tut['watch:21']=2;return commit()})
+await reload20.putSave()
+const winner21=await freshTab('winner21')
+assert.equal(winner21.nextTrek(),22)
+assert.equal(winner21.storyLimit(),22)
+assert.equal(winner21.save.watch[21],undefined)
+assert.equal(winner21.save.best,456)
+winner21.save.tut['watch:22']=3
+await winner21.putSave()
+assert.equal((await freshTab('winner22')).nextTrek(),null)
+console.log('march → both nest chapters, old tab preserves stars and checkpoint OK')
 data.clear()
 console.log('old crown save → bay, peer cannot erase or revive a checkpoint OK')
 data.set(key,JSON.stringify({done:true,far:true,cp:13}))
@@ -472,6 +488,12 @@ handlers.pointerdown(pointer)
 handlers.pointerup({...pointer,type:'pointerup'})
 assert.equal(input.free,true)
 assert.ok(input.take().act,'a cancelled gesture must not eat the next ordinary tap')
+globalThis.innerWidth=915
+handlers.pointerdown({...pointer,clientX:10,clientY:10})
+handlers.pointermove({...pointer,clientX:10,clientY:-50});input.poll()
+assert.ok(input.my>0)
+handlers.lostpointercapture({...pointer,type:'lostpointercapture'});input.poll()
+assert.ok(!input.stick && !input.my && !input.take().act && !input.free)
 input.requireRelease()
 assert.ok(input.confirmRelease)
 handlers.pointerdown(pointer)
@@ -505,11 +527,13 @@ for (const [paused,n] of [[false,120],[true,600],[false,70]]) {
   for(let i=0;i<n;i++){trial.rescue('stay',0.05);if(i%36===0)trial.tried('stay')}
   assert.equal(trial.done('stay'),false)
 }
-for(let i=0;i<20;i++)trial.rescue('stay',0.05)
+for(let i=0;i<249;i++)trial.rescue('stay',0.05)
+assert.ok(!trial.done('stay'))
+trial.rescue('stay',.05)
 assert.ok(trial.carry('stay'))
 trial.learn('stay')
 assert.equal(trial.known('stay'),false)
-console.log('10s active help, 30s paused excluded OK')
+console.log('22s active help, 30s paused excluded OK')
 
 
 // Run the actual entry-point declarations against an isolated clock and inert UI.
@@ -559,18 +583,21 @@ const execute=(code,env)=>new Function(...Object.keys(env),code)(...Object.value
   console.log('portal and replay cancel confirmation OK')
 }
 {
-  const m={elapsed:0},g={playing:true,calm:5,update:()=>false,render:()=>{renders++;g.redraw=false}}
+  let streams=0
+  const m={elapsed:0},g={playing:true,calm:5,lock:true,rest:()=>streams++,update:()=>false,render:()=>{renders++;g.redraw=false}}
   let renders=0, samples=0
-  const frame=execute(declarations(['frame'])+';let last=0,fps=60;return frame',{
+  const frame=execute(declarations(['frame'])+';let last=0,fps=60,entered=false;return frame',{
     g,m,requestAnimationFrame:()=>{},ready:true,manual:false,document:{},lost:false,portalPaused:false,
     pace:{go:()=>true,fed:()=>samples++},hunts:{on:false},started:true})
   for(let t=20;t<=60000;t+=20)frame(t)
   assert.deepEqual([renders,samples,m.elapsed],[0,0,0])
   g.redraw=true;frame(60020);frame(60040)
   assert.deepEqual([renders,samples,m.elapsed],[1,0,0])
-  g.update=()=>true;frame(60060)
+  assert.equal(streams,0)
+  g.lock=false;g.update=()=>true;frame(60060)
   assert.deepEqual([renders,samples,m.elapsed],[2,1,0.02])
   g.cine=true;frame(60080);assert.equal(m.elapsed,0.02)
+  assert.equal(streams,1)
   console.log('60s waiting: no story time, drawing or quality samples, resize redraws once OK')
 }
 // The actual production hooks and write order are exercised by dist-audit.mjs.

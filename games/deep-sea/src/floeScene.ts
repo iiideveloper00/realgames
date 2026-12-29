@@ -25,9 +25,9 @@ function shelf(cx:number,cz:number,north:number,south:number,plug:boolean,edge=f
     const x=lerp(cx+Math.cos(a)*r,plug?cx:bx,k), z=lerp(cz+Math.sin(a)*r,plug?cz:bz,k)
     const n=noise2(x*.22,z*.22)+.3*noise2(x*.74,z*.74)
     const thick=smooth(4.8,14,Math.hypot(x-cx,z-cz))
-    const wind=noise2(.08*x+.025*z,.71*z-.22*x)
+    const wind=noise2(.08*x+.025*z+.34*n,.37*z-.16*x+.62*n)
     const y=top?.51+n*.26+wind*.13 : -1.55+n*.38-thick*(1.35+1.26*n)
-    pos.push(x,y,z); uv.push(.091*x+.32*n*.1,.091*z+y*.13)
+    pos.push(x,y,z); uv.push(.08*x+.043*z+.055*n,.08*z-.043*x+y*.13+.062*wind)
     const c=top?.98+.16*wind:.73+n*.19-thick*.31
     colors.push(c*(top?.94:.47),c*.94,c*1.05)
     if(j && (!edge || col<count-1)) {
@@ -153,7 +153,7 @@ export class FloeScene {
       {fragPars:'varying vec3 localIce; uniform vec3 seam; uniform vec4 slot; uniform vec3 heat; uniform sampler2D drift;',
        x:{uniforms:{seam:this.trail,slot:this.light,heat:this.heat,drift:{value:t.glacier}},
         caustic:false,vertPars:'varying vec3 localIce;',vert:'localIce=vec3(uv.x,position.y,uv.y);',
-        frag:'if(localIce.y<.1)gl_FragColor.rgb/=1.+gl_FragColor.rgb*.82;',
+        frag:'if(localIce.y<.1)gl_FragColor.rgb/=1.+gl_FragColor.rgb*.82; if(uAbove>.5 && localIce.y<.1){ float faceGlow=.5+.5*normalize(vSeaN).y; gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.13,.51,.93),.48)+vec3(.24,.43,.54)*faceGlow; }',
         emis:`vec2 iceUV=localIce.xz*10.99;
           vec3 grain=texture2D(drift,iceUV*.023).rgb;
           float radial=length(vSeaP.xz-slot.xy);
@@ -175,13 +175,13 @@ export class FloeScene {
             totalEmissiveRadiance+=mix(vec3(.003,.022,.062),vec3(.07,.27,.33),thin)*(.45+.8*grain.g)
               +vec3(.22,.44,.48)*(air*.55+fissure*(.34+.55*grain.r));
           }else{
-            vec2 wind=mat2(.053,-.17,.018,.56)*iceUV;
+            vec2 wind=mat2(.053,-.12,.049,.21)*iceUV+grain.gb*.81;
             float snow=texture2D(drift,wind+grain.rg*.25).g;
             float driftLine=smoothstep(.18,.84,snow+.24*(grain.r-.5));
             // 風積雪覆在藍冰上。薄雪露出折線狀裂隙，沿洞口顯出較深的冰層。
-            vec2 plate=mat2(.14,-.08,.065,.21)*(iceUV+.64*grain.rg);
+            vec2 plate=mat2(.14,-.08,.065,.21)*(iceUV+2.7*grain.rg+vec2(snow,driftLine)*.58);
             vec2 split=abs(fract(plate+.23*abs(fract(plate.yx*1.4)-.5))-.5);
-            float crack=min(split.x,split.y);
+            float crack=min(split.x+.04*smoothstep(.41,.71,grain.g),split.y+.04*smoothstep(.31,.53,snow));
             float frost=smoothstep(.004,.024,crack)*smoothstep(.05,.62,driftLine)*smoothstep(.05,.65,e);
             vec3 blue=mix(vec3(.025,.18,.34),vec3(.24,.65,.86),smoothstep(.002,.012,crack));
             vec3 powder=mix(vec3(.65,.82,.98),vec3(.98,1.,1.),driftLine);
@@ -212,7 +212,7 @@ export class FloeScene {
     })
     this.root.add(new T.Mesh(merge(pieces),ice))
     const glacier=bumped(new T.MeshStandardMaterial({map:t.glacier,vertexColors:true,roughness:.39}), 'iceRidge',.62,
-      {x:{emis:'totalEmissiveRadiance+=diffuseColor.rgb*vec3(.09,.26,.35);'}})
+      {x:{emis:'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.24,.67,.98),.38);totalEmissiveRadiance+=diffuseColor.rgb*vec3(.19,.4,.52);'}})
     const ridges=[], forms=Array.from({length:11},(_,i)=>rockGeo(i,1))
     for(let i=0;i<152;i++){
       const z=41-rnd()*271, s=i%2?1:-1, far=z<centers[centers.length-1][1]-15
@@ -265,10 +265,10 @@ export class FloeScene {
              float wrinkle=exp(-48.*abs(fold-1.16))+.64*exp(-60.*abs(fold-1.04))+.4*exp(-66.*abs(fold-.94));
              float sky=.5+.5*normalize(vSeaN).y;
              diffuseColor.rgb*=mix(vec3(.27,.46,.64),vec3(.88,.93,.98),sky)*(1.-.36*wrinkle);
-             totalEmissiveRadiance+=diffuseColor.rgb*vec3(.085,.106,.125);`,
+             totalEmissiveRadiance+=diffuseColor.rgb*mix(vec3(.14,.19,.24),vec3(.56,.61,.69),uAbove);`,
            frag:'gl_FragColor.rgb/=1.+gl_FragColor.rgb*.78;'})
         const w=new T.Mesh(geo,skin)
-        w.scale.setScalar([1,.91,.65,.82,.73][i]);this.whales.push(w);this.root.add(w)
+        w.scale.setScalar([1.09,.97,.73,.91,.82][i]);this.whales.push(w);this.root.add(w)
       }
     }
     const mist=new T.BufferGeometry(), seed=[]
@@ -293,8 +293,10 @@ export class FloeScene {
     const h=this.h, [x,z]=h.target, t=h.opening, end=h.final && t>0, n=h.pod?h.index:0
     this.plugs.forEach((o,i)=>{
       const k=i<n?1:i===n?smooth(0,1.98,t):0
-      o.rotation.z=-k*(1.63+.54*smooth(1.8,3.5,i<n?4:t))
-      o.position.y=k*(.32+.19*Math.sin(h.time+i))
+      o.rotation.z=-k*(1.63+1.44*smooth(1.65,3.75,i<n?4:t))
+      const slide=smooth(1.9,4.1,i<n?5:t)
+      o.position.x=(h.pod?h.points[i]:h.points[h.points.length-1])[0]+radius+slide*3.7
+      o.position.y=k*(.32+.19*Math.sin(h.time+i))-slide*1.16
     })
     const pole=h.points[h.points.length-1]
     this.pack.forEach((o,i)=>{
@@ -331,9 +333,9 @@ export class FloeScene {
       const wz=lerp(h.z-4.8+Math.cos(i*2.6)*3,z+lane*1.55+Math.sin(b)*.26,wait)
       const turn=end?smooth(6.68,8.18,t-i*.12):0, run=end?smooth(7.35,10.6,t-i*.07):0
       w.position.set(lerp(wx,x+lane*(1-.33*run),rise),
-        lerp(-6.4-.83*(i%3)+Math.sin(b)*.46,end?.05+.57*Math.sin(t*2.8-i*1.26)-run*.41:-.97,rise),
+        lerp(-6.4-.83*(i%3)+Math.sin(b)*.46,end?.32+.39*Math.sin(t*2.8-i*1.26)-run*.49:-.97,rise),
         lerp(wz,z-1.24+.8*Math.sin(i*3)-run*(9+i*.67),rise))
-      w.rotation.set(-rise*(end?.28:.44)+.09*Math.sin(b),Math.PI+Math.cos(.63*b)*.32-rise*2.96,.31*Math.sin(b*.6)+wait*(i%2?.42:-.42),'YXZ')
+      w.rotation.set(-rise*(end?.39:.44)+.09*Math.sin(b),Math.PI+Math.cos(.63*b)*.32-rise*2.96,.31*Math.sin(b*.6)+wait*(i%2?.42:-.42),'YXZ')
       w.rotation.y+=turn*2.96;w.rotation.x+=turn*.32
     })
   }

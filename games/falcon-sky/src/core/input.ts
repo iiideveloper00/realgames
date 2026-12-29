@@ -51,16 +51,18 @@ export class Controls {
   anchor = ''; private bounds?: DOMRect
   constructor(private pad: HTMLElement, private stick: HTMLElement, private knob: HTMLElement, private tuckB: HTMLElement, private brakeB: HTMLElement) {
     const D = (n: string, f: (e: PointerEvent) => void) => document.addEventListener(n, f as EventListener, { capture: true, passive: true })
-    D('pointerdown', e => { const t = e.target as Element | null, own = !this.on || t?.closest?.('#panel') ? 'ui' : !t ? 'free' : pad.contains(t) ? 'pad' : tuckB.contains(t) ? 'tuck' : brakeB.contains(t) ? 'brake' : t.closest('button, input') ? 'btn' : 'free'; this.live.set(e.pointerId, { x: e.clientX, y: e.clientY, own, t: e.pointerType === 'touch' }) })
-    D('pointermove', e => { const q = this.live.get(e.pointerId); if (q) { q.x = e.clientX; q.y = e.clientY } if (e.pointerId === this.id) this.move(e.clientX, e.clientY) })
+    D('pointerdown', e => { if (this.on && e.pointerType === 'touch' && this.live.size >= 2) { e.stopImmediatePropagation(); return }
+      const t = e.target as Element | null, own = !this.on || t?.closest?.('#panel') ? 'ui' : !t ? 'free' : pad.contains(t) ? 'pad' : tuckB.contains(t) ? 'tuck' : brakeB.contains(t) ? 'brake' : t.closest('button, input') ? 'btn' : 'free'; this.live.set(e.pointerId, { x: e.clientX, y: e.clientY, own, t: e.pointerType === 'touch' }) })
+    D('pointermove', e => { if (!e.buttons && e.pointerType === 'mouse') { up(e.pointerId); return } const q = this.live.get(e.pointerId); if (q) { q.x = e.clientX; q.y = e.clientY } if (e.pointerId === this.id) this.move(e.clientX, e.clientY) })
     const up = (id: number) => { this.live.delete(id); if (id === this.id) this.drop(); this.let(id) }
     D('pointerup', e => up(e.pointerId)); D('pointercancel', e => up(e.pointerId))
+    D('lostpointercapture', e => { if (e.pointerId === this.id || this.held.tuck.has(e.pointerId) || this.held.brake.has(e.pointerId)) up(e.pointerId) })
     pad.addEventListener('pointerdown', e => { if (!this.on || this.id >= 0) return; try { pad.setPointerCapture(e.pointerId) } catch { } this.grab(e.pointerId, e.clientX, e.clientY); e.preventDefault() })
     for (const [k, b] of [['tuck', tuckB], ['brake', brakeB]] as const) b.addEventListener('pointerdown', e => { if (!this.on) return; this.held[k].add(e.pointerId); b.classList.add('on'); try { b.setPointerCapture(e.pointerId) } catch { } e.preventDefault() })
     // 備援：有些裝置多指時會漏送 pointerup；螢幕上的手指比記得的少，多出來的就放掉
     const left = (e: TouchEvent) => {
-      const gone = [...this.live].filter(([, q]) => q.t && ![...e.touches].some(t => Math.hypot(t.clientX - q.x, t.clientY - q.y) < 40)).map(([id]) => id)
-      setTimeout(() => { for (const id of gone) if (this.live.has(id)) up(id) }, 30)
+      const gone = [...this.live].filter(([, q]) => q.t && ![...e.touches].some(t => Math.hypot(t.clientX - q.x, t.clientY - q.y) < 40))
+      setTimeout(() => { for (const [id,q] of gone) if (this.live.get(id) === q) up(id) }, 30)
     }
     addEventListener('touchend', left, true); addEventListener('touchcancel', left, true)
     addEventListener('keydown', e => { if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return } if (this.onKey(e.code)) { e.preventDefault(); return } this.keys.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault() })
@@ -120,7 +122,7 @@ export class Controls {
   /** 沒碰的時候底圈停在左下角等手指（位置寫在樣式裡） */
   private rest() { this.scale = 1; this.regrip = false; this.stick.classList.remove('on'); this.anchor = this.stick.style.transform = this.knob.style.transform = '' }
   private drop() { this.repress = this.regrip; this.id = -1; this.sx = this.sy = 0; this.rest() }
-  release() { this.flick.reset(); this.repress = false; const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy, this.regrip]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.rest(); document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
+  release(forget = false) { if (forget) this.live.clear(); this.x = this.y = 0; this.tuck = this.brake = false; this.flick.reset(); this.repress = false; const q = this.live.get(this.id); if (q) q.o = [this.ox, this.oy, this.regrip]; this.keys.clear(); this.held.tuck.clear(); this.held.brake.clear(); this.id = -1; this.sx = this.sy = this.kx = this.ky = 0; this.rest(); document.querySelectorAll('.act.on').forEach(b => b.classList.remove('on')) }
   private key = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0)
   update(dt: number) {
     const k = this.key

@@ -110,22 +110,25 @@ export function checkShell(){
 }
 function cardRow(){
   const card=get('card'),buttons=card.querySelectorAll('button')
-  const box=ruleProps('#card','#card.on')
+  const result=card.classList.contains('result')
+  const box=ruleProps('#card','#card.on',...(result?['#hud #card.result']:[]))
   if(box.display==='none'||box.opacity==='0'||box['pointer-events']!=='auto')return []
   const { '--sl':left,'--sr':right,'--st':top,'--sb':bottom }=safe
   const row=buttons.map(b=>{
     const s=ruleProps('button','#hud button','#card button','#card #'+b.id,...(b.className?['#card button.'+b.className]:[]),
+      ...(result?['#card.result button','#card.result button.'+b.className]:[]),
       ...(!get('hud').classList.contains('play')?['#hud:not(.play) button']:[]))
     const [py,px]=s.padding.split(' ').map(parseFloat),[mt,mx]=s.margin.split(' ').map(parseFloat)
     const font=parseFloat(s['font-size'])
-    return {b,s,mx,mt:parseFloat(s['margin-top']??mt),w:Math.max(parseFloat(s['min-width']),2*font+2*px),
-      h:Math.max(parseFloat(s['min-height']),1.2*font+2*py)}
+    return {b,s,mx,mt:parseFloat(s['margin-top']??mt),w:Math.max(parseFloat(s['min-width']),(result&&b.className==='b2'?24:2*font)+2*px),
+      h:Math.max(parseFloat(s['min-height']),(result&&b.className==='b2'?24:1.2*font)+2*py)}
   })
   const header=1.2*Math.max(30,Math.min(innerHeight*.085,58))+(card.querySelector('.un')?82:0)
-  const inset=get('nextBay') ? innerWidth*.49 : 0
-  let x=(innerWidth+left-right+inset-row.reduce((sum,k)=>sum+k.w+2*k.mx,0))/2
+  const total=row.reduce((sum,k)=>sum+k.w+2*k.mx,0)
+  const [,padX,padY]=result?box.padding.split(' ').map(parseFloat):[0,0,0]
+  let x=result?innerWidth-right-padX-total:(innerWidth+left-right-total)/2
   for(const {b,w,h,mx,mt} of row){
-    Object.assign(b,{offsetLeft:x+mx,offsetTop:(innerHeight+top-bottom+header+mt-h)/2,offsetWidth:w,offsetHeight:h})
+    Object.assign(b,{offsetLeft:x+mx,offsetTop:result?innerHeight-bottom-padY-h:(innerHeight+top-bottom+header+mt-h)/2,offsetWidth:w,offsetHeight:h})
     x+=w+2*mx
   }
   return row.filter(({s})=>s.display!=='none'&&s.visibility!=='hidden'&&s['pointer-events']==='auto')

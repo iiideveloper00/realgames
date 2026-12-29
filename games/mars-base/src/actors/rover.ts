@@ -160,7 +160,8 @@ export class Rover {
   tank = .5; jet = false; jetK = 0; drift = 0
   gain(k: number) { this.tank = Math.min(1, this.tank + k) }
   /** 彈跳懸吊：至少四個輪子著地才跳得起來 */
-  hop() { if (this.air > 2 || this.hopT > 0 || this.up.y < .6) return false; this.hopT = .9; const v = this.body.getLinearVelocity(); v.y = Math.max(v.y, 0) + 3.5; this.body.setLinearVelocity(v); return true }
+  get canHop() { return this.air <= 2 && this.hopT <= 0 && this.up.y >= .6 }
+  hop() { if (!this.canHop) return false; this.hopT = .9; const v = this.body.getLinearVelocity(); v.y = Math.max(v.y, 0) + 3.5; this.body.setLinearVelocity(v); return true }
   get heading() { const m = this.root.getWorldMatrix().m; return Math.atan2(m[8],m[10]) }
   get fwd() { return this.root.getDirection(Vector3.Forward()) }
   get up() { return this.root.getDirection(Vector3.Up()) }

@@ -46,7 +46,7 @@ varying vec3 vFernRay;
 #endif
 #endif
 `
-const VERT = /* glsl */foreground + `attribute vec4 aI, aP, aN; uniform vec3 uFocus, uWind, uSunDir; uniform vec2 uFade; uniform vec4 uCut, uYd, uPush[4]; uniform float uHide, uBend, uTime, uXZ;
+const VERT = /* glsl */foreground + `attribute vec4 aI, aP, aN; uniform vec3 uFocus, uWind, uSunDir; uniform vec2 uFade; uniform vec4 uCut, uYd, uPush[4]; uniform float uGrove, uHide, uBend, uTime, uXZ;
 #ifndef DEPTH
 uniform vec3 uFogSun, uFogCol, uTint, uSunC, uAmb[6]; uniform vec4 uFogP, uGlow; varying vec3 vA, vD; varying vec4 vS, vFog;
 #endif
@@ -59,6 +59,25 @@ varying vec3 vN, vW; varying float vT;
 varying vec2 vUv2;
 void main() {
   vec3 b_ = aI.xyz; float s_ = floor(aI.w) / 256.0, ya = fract(aI.w) * 6.2831853, cy = cos(ya), sy = sin(ya), aw = aP.w; vec3 wp = aP.xyz * s_; wp.xz = vec2(cy * wp.x + sy * wp.z, cy * wp.z - sy * wp.x) * uXZ; vUv2 = uv;
+#if defined(YIELD) && YIELD == 2
+  // 用株心決定疏密。深度與顏色共用同一形狀，風吹或切換細節時不換色。
+  float grove = 0.0;
+  if (uGrove > 0.0 && uYd.w < 1.4) {
+    grove = sin(dot(b_.xz,vec2(.35,.18))) * .26 + sin(dot(b_.xz,vec2(-.19,.53))) * .22;
+    float clump = smoothstep(-.36,.32,grove + (fract(aI.w)-.5)*.58);
+    wp *= mix(.18,1.22,clump);
+    if (uGrove > 1.5) wp.y *= .52;
+  }
+#elif defined(YIELD) && YIELD == 1
+  if (uGrove > 0.0 && !LEAF && uYd.z < .3) {
+    // 重新展開樹皮，原先一整棵樹只用了不到三分之一張。底圈向外延伸成根。
+    if (aP.y < 0.0) {
+      wp.y = -.033*s_;
+      wp.xz *= 1.53 + .72*sin(uv.x*31.416+1.0);
+    }
+    vUv2 = vec2(uv.x*2.0 + .039*sin(aP.y*49.0+ya+uv.x*12.566),wp.y*.31+ya);
+  }
+#endif
 #if defined(YIELD) && !defined(DEPTH)
   /* 擋在鏡頭和主角之間的整株一起讓開 */
   { vec3 a = uCut.xyz - cameraPosition; vec2 q = b_.xz - cameraPosition.xz; float L = max(length(a.xz), 0.01), t = dot(q, a.xz) / (L * L), tc = clamp(t, 0.0, 1.0), sy = cameraPosition.y + a.y * tc; vec2 pv = q - a.xz * tc; float pr = length(pv), hb = (sy - b_.y) / s_;
@@ -92,6 +111,13 @@ void main() {
   /* 光照、逆光透亮、霧都在頂點算好；像素只剩一次取色、一次陰影 */
   vec3 N = vec3(cy * aN.x + sy * aN.z, aN.y, cy * aN.z - sy * aN.x); float tn = fract(sin(dot(b_.xz, vec2(12.9, 78.2))) * 437.5);
   vec3 T = uTint * (aN.w * 1.1); T *= LEAF ? mix(vec3(0.74, 0.82, 0.72), vec3(1.08, 1.0, 0.80), tn) : vec3(1.0);
+#if defined(YIELD) && YIELD == 2
+  if (uGrove > 0.0 && LEAF) {
+    float dry = smoothstep(.52,.91,tn - grove*.7);
+    T *= mix(vec3(.64,.69,.73),vec3(1.64,.39,.19),dry);
+    T *= .62 + .48*smoothstep(.04,.72,aP.y) + .22*grove;
+  }
+#endif
   vec3 fv = W - cameraPosition; float fd = length(fv); vec3 fdir = fv / max(fd, 1e-4); float mu = max(dot(fdir, uSunDir), 0.0);
   vD = T * uSunC * (max(dot(N, uSunDir), 0.0) * 0.34); vec3 n2 = N * N; vec3 am = n2.x * uAmb[N.x > 0.0 ? 0 : 1] + n2.y * uAmb[N.y > 0.0 ? 2 : 3] + n2.z * uAmb[N.z > 0.0 ? 4 : 5];
   vA = T * am;
@@ -107,6 +133,7 @@ void main() {
 #endif
 #ifdef BUMP
   vN = N; vW = W; vT = aN.w * 1.1;
+  if (uGrove > 0.0 && uYd.z < .3) vT *= (.48 + .47*smoothstep(0.0,.09,aP.y)) * (.82+.27*tn);
 #endif
 }`
 const FRAG = /* glsl */foreground + `uniform sampler2D map; uniform vec3 uSunC; varying vec2 vUv2;
@@ -156,9 +183,9 @@ export const uShadow = { uNB: { value: 0.05 }, uSB: { value: -0.0004 } }
 function plantMat(o: PM) {
   const tall = o.kind === 'conifer' || o.kind === 'sapling' || o.kind === 'snag', imp = o.mat === 'imp', yv = imp ? null : YIELD[o.kind] ?? YIELD.fern, leaf = o.mat !== 'bark', bump = o.mat === 'bark' && !!o.nrm && o.lod === 0 && o.kind !== 'cycad'
   const defines: Record<string, unknown> = { LEAF: String(leaf), BACK: imp ? '0.10' : '0.42' }; if (yv) defines.YIELD = tall ? 1 : 2; if (!imp && !(o.kind === 'fern' && o.lod > 1)) defines.PUSH = 1
-  if (o.kind === 'fern') defines.FERN = 1
+  if (o.kind === 'fern' && defines.YIELD === 2) defines.FERN = 1
   const own = { map: { value: o.map }, uFade: o.fade, uYd: { value: new THREE.Vector4(...(yv ?? [0, 0, 0, 0])) }, uBend: { value: o.bend }, uXZ: { value: o.kind === 'fern' && o.lod > 1 ? 1.25 : 1 } }
-  const all = { uFocus, uCut, uHide, uTint, uWind: G.uWind, uSunDir: G.uSunDir, uTime: G.uTime, uPush: G.uPush, uFogSun: G.uFogSun, uFogCol: G.uFogCol, uFogP: G.uFogP, uGlow: G.uGlow, uSunC: G.uSunC, uAmb: G.uAmb, ...uShadow }
+  const all = { uGrove: G.uGrove, uFocus, uCut, uHide, uTint, uWind: G.uWind, uSunDir: G.uSunDir, uTime: G.uTime, uPush: G.uPush, uFogSun: G.uFogSun, uFogCol: G.uFogCol, uFogP: G.uFogP, uGlow: G.uGlow, uSunC: G.uSunC, uAmb: G.uAmb, ...uShadow }
   const m = new THREE.ShaderMaterial({ defines: { ...defines, ...(o.recv ? { RECV: 1 } : {}), ...(bump ? { BUMP: 1 } : {}) }, uniforms: o.recv ? THREE.UniformsUtils.clone(THREE.UniformsLib.lights) : {}, vertexShader: VERT, fragmentShader: FRAG, side: leaf ? THREE.DoubleSide : THREE.FrontSide, lights: o.recv }); Object.assign(m.uniforms, own, all, bump ? { nrm: { value: o.nrm } } : {})
   const dm = new THREE.ShaderMaterial({ defines: { ...defines, DEPTH: 1 }, uniforms: { ...own, ...all }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide }); return { m, dm }
 }
@@ -202,8 +229,12 @@ export class Plants {
   onFall?: (x: number, z: number, big: number) => void
   constructor(private atlas: THREE.Texture, private barkC: THREE.Texture, private barkN: THREE.Texture, private r: THREE.WebGLRenderer) { for (const t of [barkC, barkN]) t.wrapS = t.wrapT = THREE.RepeatWrapping }
   private imp: Record<string, THREE.Texture> = {}
-  private baking: (() => void)[] = []; /** 貼圖到齊以後：把遠樹的整棵影像烘出來 */ bake() { for (const f of this.baking) f(); this.baking = [] }
+  private baking: (() => void)[] = []; /** 貼圖到齊以後：把遠樹的整棵影像烘出來 */ bake() { for (const f of this.baking) f() }
   /** 分段算，每種植物之間讓一下路：下載好的檔案才有機會同時送去轉檔 */
+  async refreshTrees() {
+    for (const draw of this.baking) { await new Promise(requestAnimationFrame); draw() }
+    this.baking = []
+  }
   async build(dens: number) {
     /* 事先算好的位置（tools/bake.mjs）：每種先記株數，再排 x、z、大小、角度，都壓成兩個位元組；後面是蕨叢中心 */
     const B = await readBaked(`world/plants${dens < 1 ? 0 : 1}.bin`), D = B && B.byteLength % 2 === 0 ? new Uint16Array(B) : null; let at0 = 9 * 2, kd = 0; const take = (n: number) => D!.subarray(at0, at0 += n)

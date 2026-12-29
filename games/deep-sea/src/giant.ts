@@ -7,8 +7,8 @@ import { Ch2, Lv } from './ch2'
 import { Rope } from './zones'
 import { Lit, LIT_F, LIT_P, TRI } from './lit'
 import { Stream } from './stream'
-import { T3, V, mulberry, noise3 } from './util'
-
+import { T3, V, mulberry, noise3, merge, xf } from './util'
+import { height, rockGeo } from './world'
 type V3 = THREE.Vector3
 const UP = V(0, 1, 0), a1 = V(), a2 = V(), a3 = V(), a4 = V(), s1 = V(1, 1, 1), m1 = new THREE.Matrix4(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), SZ = 2.1, EYE = V(.47, .05, 5.2 * .41), ATT = 12
 const GORGE = [[0, -298, -408], [26, -322, -428], [58, -372, -456], [70, -430, -492], [44, -478, -520], [4, -500, -534], [-38, -488, -548], [-74, -448, -530], [-86, -396, -494], [-66, -346, -458], [-40, -306, -436]], RISE = [[-36, -300, -440], [-34, -250, -442], [-30, -180, -438], [-28, -110, -434], [-30, -66, -430], [-24, -44, -422]]
@@ -17,6 +17,7 @@ interface Pod { p: V3; q: THREE.Quaternion; k: number; r: number; y: number; w: 
 type Ph = '' | 'lure' | 'eye' | 'tow' | 'hit' | 'rise' | 'end'
 export class Giant extends Lv {
   ph: Ph = ''; T: Stream; private Up: Stream; private side: V3[] = []; private bi: V3[] = []; private lit = new Lit(); private walls: THREE.Mesh[] = []; private nd: Needle[] = []; private ndM: THREE.InstancedMesh; private rope = new Rope(9, 9, .028, 0xa8c4c8); private lure: THREE.Points; private lu = { uTime: U.uTime, uPx: { value: 1 }, uK: { value: 0 } }; private lp = V(); private gem: THREE.Points; private gemS: number[] = []; private gu = { uTime: U.uTime, uPx: { value: 1 } }
+  private pinnacles: THREE.Mesh
   private drift: THREE.Points
   private eyes: THREE.Mesh[] = []; private eu = { uPu: { value: .55 }, uEk: { value: 0 } }; private pod: THREE.InstancedMesh; private pods: Pod[] = []; private pa: THREE.InstancedBufferAttribute; private pu = { uSw: { value: .1 } }; private blow: THREE.Points; private bu = { uT: { value: 0 }, uPx: { value: 1 }, uB: { value: [V(), V(), V(), V()] } }
   /** 等了多久 */ private w = 0; private here = false; private ct = 0; saw = false; woke = false; /** 試很久都停不住、閃不掉：剩下的由遊戲帶過去 */ private eased = false; /** 正在閃的那根石針；真的閃過才算會 */ private mark: { s: number; on: boolean } | null = null; /** 手指現在教的是閃哪一根（-1＝看前面一點的路）：整根過去之前都往同一邊指，不會提早叫他推回中間 */ private foc = -1; private attempt: { s: number } | null = null; private dg = 0; private lk = 0; private told = false; private F = V(0, 0, -1); private R = V(1, 0, 0); private hp0 = V(); private spd = 0; private fv = V(); private off = V(); private wd = V()
@@ -25,7 +26,7 @@ export class Giant extends Lv {
     // 入口兩側漂動的發光浮游群落。每簇姿態由頂點決定，不加入聲納、碰撞或收集清單。
     const dust:number[]=[], sizes:number[]=[], rng=mulberry(519)
     for(let j=0;j<19;j++){
-      const x=7+(j%2?1:-1)*(6+rng()*29),y=-235-rng()*60,z=-406-rng()*48
+      const x=7+(j%2?1:-1)*(6+rng()*29),y=-245-rng()*65,z=-396-rng()*42
       const k=.045+rng()*.145
       for(let i=0;i<38;i++){
         const a=i*.16+j,l=k*(.32+rng()*.73)
@@ -36,13 +37,27 @@ export class Giant extends Lv {
     const NV = 26, A0 = -3.72, A1 = .58, n = this.T.P.length, CH = 8, wall = sea(new THREE.MeshStandardMaterial({ roughness: .92, side: THREE.DoubleSide }), { key: 'gorge', matte: true, uniforms: { ...this.lit.u, tB: { value: t.basalt } }, fragPars: LIT_P + ' uniform sampler2D tB;', frag: LIT_F, mapCode: TRI('tB', .085) + ' vec3 t2=texture2D(tB,vSeaP.xz*.021+vSeaP.y*.017).rgb; float layer=sin(vSeaP.y*1.8+vSeaP.x*.44+t2.r*8.); diffuseColor.rgb=tc*(.54+1.65*t2.g)*mix(vec3(.58,.71,.82),vec3(1.25,1.07,.86),smoothstep(-.6,.78,layer));',
       emis: '{ float g=texture2D(uCaus,vSeaP.xy*.043+vSeaP.z*.031).g, h=texture2D(uCaus,vSeaP.zy*.16+vSeaP.x*.11).r; float k=smoothstep(.55,.9,g)*smoothstep(.62,.95,h); totalEmissiveRadiance+=mix(vec3(.02,.30,.55),vec3(.30,.10,.55),smoothstep(460.,500.,-vSeaP.y))*k*(.55+.45*sin(uTime*1.3+vSeaP.x*.7)); }' })
     for (let k = 0; k < CH; k++) { const i0 = Math.round(8 + (n - 14) * k / CH), i1 = Math.round(8 + (n - 14) * (k + 1) / CH), pos: number[] = [], id: number[] = []; for (let i = i0; i <= i1; i++) for (let j = 0; j <= NV; j++) { const a = lerp(A0, A1, j / NV), R = this.rad(i, a, true) + (i < 12 ? (12 - i) * 3 : 0); a1.copy(this.T.P[i]).addScaledVector(this.side[i], Math.cos(a) * R).addScaledVector(this.bi[i], Math.sin(a) * R); pos.push(a1.x, a1.y, a1.z) } for (let i = 0; i < i1 - i0; i++) for (let j = 0; j < NV; j++) { const q = i * (NV + 1) + j; id.push(q, q + 1, q + NV + 1, q + 1, q + NV + 2, q + NV + 1) } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(id); g.computeVertexNormals(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, wall); m.visible = false; this.walls.push(m); G.add(m) }
+    // 海溝兩側的岩柱從海床延伸到燈餌背後，中央保留魷魚橫越的開口。
+    const spires=[]
+    for(const side of [-1,1])for(let j=0;j<9;j++){
+      const x=side*(20+rng()*16)+6,z=-395-j*5,base=height(x,z)-14
+      const top=-245-rng()*52, width=5+rng()*5
+      const rock=rockGeo(j+19,2),p=rock.attributes.position
+      for(let i=0;i<p.count;i++){
+        const a=p.getY(i)
+        p.setY(i,a>0?a*(top-base)*1.38:a*38)
+      }
+      rock.computeVertexNormals()
+      spires.push(xf(rock,[x,base,z],[0,rng()*6,0],[width,1,width]))
+    }
+    this.pinnacles=new THREE.Mesh(merge(spires),wall);G.add(this.pinnacles)
     // 橫在谷中的石針：跟著牠就閃得過；撞上會斷
     { const g = new THREE.CylinderGeometry(1, 1, 1, 9, 12, true), p = g.attributes.position; g.deleteAttribute('uv'); for (let i = 0; i < p.count; i++) { const y = p.getY(i), a = Math.atan2(p.getZ(i), p.getX(i)), R = (1.05 + Math.pow(Math.abs(y) * 2, 3) * 1.5) * (1 + noise3(Math.cos(a) * 1.7, y * 9, Math.sin(a) * 1.7) * .42); p.setXYZ(i, Math.cos(a) * R, y * 34, Math.sin(a) * R) } g.computeVertexNormals()
       const m = sea(new THREE.MeshStandardMaterial({ roughness: .9 }), { key: 'needle', matte: true, uniforms: { ...this.lit.u, tB: { value: t.basalt } }, fragPars: LIT_P + ' uniform sampler2D tB;', frag: LIT_F, mapCode: TRI('tB', .16) + ' diffuseColor.rgb=tc*1.5;', emis: '{ float h=texture2D(uCaus,vSeaP.zy*.13+vSeaP.x*.09).r, rm=pow(1.-abs(dot(normalize(vSeaN),normalize(vSeaP-cameraPosition))),2.); totalEmissiveRadiance+=vec3(.95,.24,.10)*(smoothstep(.55,.9,h)*.7+rm*.45)*(.12+2.6*tc.g*tc.g); }' })
       for (let i = 0; i < 13; i++) { const s = 74 + i * 35.5 + (r() - .5) * 6, k = Math.min(n - 1, Math.round(s / this.T.L * (n - 1))), a = r() * 3.14, d = V().copy(this.side[k]).multiplyScalar(Math.cos(a)).addScaledVector(this.bi[k], Math.sin(a)), f = V().crossVectors(d, this.T.T[k]).normalize(); if (r() < .5) f.negate(); this.nd.push({ s, d, n: f, p: this.T.at(s, V()).addScaledVector(f, -1 + r() * 2.2), on: true }) }
       this.ndM = new THREE.InstancedMesh(g, m, this.nd.length); this.ndM.frustumCulled = false; G.add(this.ndM); this.needles() }
     // 沿路的發光水母：順著安全的路線排，碰到就收下
-    { const N = 24, g = new THREE.BufferGeometry(), P = new Float32Array(N * 3), a = new Float32Array(N); for (let i = 0; i < N; i++) { const s = 46 + i * 20.4; this.gemS.push(s); a[i] = i } g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('k', new THREE.BufferAttribute(a, 1)); this.gem = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: this.gu as any, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute float k; varying vec3 vC; uniform float uTime,uPx; void main(){ vec3 p=position;if(k<0.)p.xz+=vec2(sin(uTime*.32+p.y*.47),cos(p.x*.44+uTime*.28))*.84; vec4 m=viewMatrix*vec4(p,1.); float d=-m.z; vC=mix(vec3(.10,.75,1.),vec3(.75,.35,1.),step(.5,fract(k*.5)))*(1.-smoothstep(60.,95.,d))*(.7+.3*sin(uTime*4.+k)); gl_Position=projectionMatrix*m; gl_PointSize=clamp(uPx*1250./max(d,1.),3.,150.); if(k<0.){gl_PointSize=clamp(-k*1800.*uPx/max(d,1.),2.,32.);vC*=vec3(.18,.53,.71)*smoothstep(3.,9.,d)*(.64+.36*sin(position.y+uTime));} }', fragmentShader: 'varying vec3 vC; void main(){ vec2 q=gl_PointCoord*2.-1.; float r=length(q); if(r>1.) discard; float bell=smoothstep(.50,.42,length(vec2(q.x,q.y*1.35+.10)))*step(q.y,.18), rim=smoothstep(.10,.0,abs(length(vec2(q.x,q.y*1.35+.10))-.44))*step(q.y,.18), ten=smoothstep(.08,.0,abs(abs(q.x+sin(q.y*9.)*.04)-.16))*step(.16,q.y)*smoothstep(.85,.2,q.y); gl_FragColor=vec4(vC*(exp(-r*r*5.)*.35+bell*.45+rim*.8+ten*.5),1.); }' })); this.gem.frustumCulled = false; this.gem.renderOrder = 8; this.gem.visible = false; G.add(this.gem) }
+    { const N = 24, g = new THREE.BufferGeometry(), P = new Float32Array(N * 3), a = new Float32Array(N); for (let i = 0; i < N; i++) { const s = 46 + i * 20.4; this.gemS.push(s); a[i] = i } g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('k', new THREE.BufferAttribute(a, 1)); this.gem = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: this.gu as any, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute float k; varying vec3 vC; uniform float uTime,uPx; void main(){ vec3 p=position;if(k<0.)p.xz+=vec2(sin(uTime*.32+p.y*.47),cos(p.x*.44+uTime*.28))*.84; vec4 m=viewMatrix*vec4(p,1.); float d=-m.z; vC=mix(vec3(.10,.75,1.),vec3(.75,.35,1.),step(.5,fract(k*.5)))*(1.-smoothstep(60.,95.,d))*(.7+.3*sin(uTime*4.+k)); gl_Position=projectionMatrix*m; gl_PointSize=clamp(uPx*1250./max(d,1.),3.,150.); if(k<0.){gl_PointSize=clamp(-k*1800.*uPx/max(d,1.),2.,32.);vC*=mix(vec3(.18,.65,.84),vec3(1.65,.83,.24),step(.68,fract(position.x*.18)))*smoothstep(3.,9.,d)*(.64+.36*sin(position.y+uTime));} }', fragmentShader: 'varying vec3 vC; void main(){ vec2 q=gl_PointCoord*2.-1.; float r=length(q); if(r>1.) discard; float bell=smoothstep(.50,.42,length(vec2(q.x,q.y*1.35+.10)))*step(q.y,.18), rim=smoothstep(.10,.0,abs(length(vec2(q.x,q.y*1.35+.10))-.44))*step(q.y,.18), ten=smoothstep(.08,.0,abs(abs(q.x+sin(q.y*9.)*.04)-.16))*step(.16,q.y)*smoothstep(.85,.2,q.y); gl_FragColor=vec4(vC*(exp(-r*r*5.)*.35+bell*.45+rim*.8+ten*.5),1.); }' })); this.gem.frustumCulled = false; this.gem.renderOrder = 8; this.gem.visible = false; G.add(this.gem) }
     const swarm=new THREE.BufferGeometry()
     swarm.setAttribute('position',new THREE.Float32BufferAttribute(dust,3))
     swarm.setAttribute('k',new THREE.Float32BufferAttribute(sizes,1))
@@ -67,18 +82,25 @@ export class Giant extends Lv {
   private needles() { for (let i = 0; i < this.nd.length; i++) { const o = this.nd[i]; q1.setFromUnitVectors(UP, o.d); m1.compose(o.p, q1, s1.setScalar(o.on ? 1 : 0)); this.ndM.setMatrixAt(i, m1) } s1.setScalar(1); this.ndM.instanceMatrix.needsUpdate = true }
   /** 第 s 公尺處，閃開石針的那條路離中心多遠 */
   private safe(s: number, o: V3) { o.set(0, 0, 0); for (const q of this.nd) { const k = 1 - smooth(4, 19, Math.abs(q.s - s)); if (k > 0) o.addScaledVector(q.n, 6.2 * k) } return o }
-  private quiet() { this.ph = ''; for (const m of this.walls) m.visible = false; this.ndM.visible = this.gem.visible = this.lure.visible = this.pod.visible = this.blow.visible = this.rope.mesh.visible = false; this.Up.on = false; this.Up.mesh.visible = false; for (const e of this.eyes) e.visible = false; this.c.tow = false; this.dark = this.night = false; for (const k of this.lit.c) k.set(0, 0, 0); this.lit.k.value = 1; this.c.g.life.squid.lit.c[0].set(0, 0, 0) }
+  private quiet() { this.ph = ''; for (const m of this.walls) m.visible = false; this.ndM.visible = this.gem.visible = this.lure.visible = this.pod.visible = this.blow.visible = this.rope.mesh.visible = false; this.Up.on = false; this.Up.mesh.visible = false; for (const e of this.eyes) e.visible = false; this.c.tow = false; this.dark = this.night = false; for (const k of this.lit.c) k.set(0, 0, 0); this.lit.k.value = 1; this.c.g.life.squid.lit.c[1].setScalar(0); this.c.g.life.squid.lit.c[0].set(0, 0, 0) }
   idle() { this.quiet(); this.g.sub.track = null; this.c.g.life.squid.size(1) }
+  collected(){return [+this.saw,+this.woke]}
+  restoreCollected([saw,woke]:number[]){this.saw=!!saw;this.woke=!!woke}
   start(ck: string) {
     const g = this.g, L = g.life; this.quiet(); L.whaleAuto = false; L.whale.o.position.set(0, -900, 0); L.squid.size(SZ); this.w = this.ct = this.lk = 0; this.woke = this.told = this.here = this.eased = false; this.mark = this.attempt = null; this.foc = -1; this.dg = 0; this.saw = !!ck && !!g.s.giantEye; g.s.giantEye = this.saw /* 從檢查點接著玩：剛才看過就算看過 */; for (const e of this.eyes) e.visible = true; for (const q of this.nd) q.on = true; this.needles(); for (const o of this.pods) { o.w = 0; o.p.y = o.y } this.pu.uSw.value = .10; this.poseP(0)
     const A = this.gem.geometry.attributes.position as THREE.BufferAttribute; this.gemS.forEach((s, i) => { const k = Math.min(this.T.P.length - 1, Math.round(s / this.T.L * (this.T.P.length - 1))); this.T.at(s, a1).add(this.safe(s, a2)).addScaledVector(this.side[k], Math.sin(i * 1.3) * 1.2); A.setXYZ(i, a1.x, a1.y, a1.z) }); A.needsUpdate = true
     if (ck === 'tow') this.tow(); else if (ck === 'up') this.rise(); else { this.ph = 'lure'; g.sub.lamp = true }
   }
-  see(cam: V3) { this.group.visible = this.on && this.ph !== ''; if (!this.group.visible) return; const T = this.ph === 'tow'; this.drift.visible=this.ph==='lure'; for (const m of this.walls) { const s = m.geometry.boundingSphere!; m.visible = (T || (this.ph==='lure' && m===this.walls[0])) && s.center.distanceTo(cam) < s.radius + 78 } this.ndM.visible = this.gem.visible = T; this.pod.visible = (this.ph === 'rise' && cam.y > -150) || this.ph === 'end' }
+  see(cam: V3) { this.group.visible = this.on && this.ph !== ''; if (!this.group.visible) return; const T = this.ph === 'tow'; this.pinnacles.visible=this.drift.visible=this.ph==='lure'; for (const m of this.walls) { const s = m.geometry.boundingSphere!; m.visible = (T || (this.ph==='lure' && m===this.walls[0])) && s.center.distanceTo(cam) < s.radius + 78 } this.ndM.visible = this.gem.visible = T; this.pod.visible = (this.ph === 'rise' && cam.y > -150) || this.ph === 'end' }
   // ───────── 每一格 ─────────
   tick(dt: number, x: Ctx) {
     const g = this.g, s = g.sub, L = g.life, Q = L.squid; this.ct += dt; this.night = this.ph !== 'lure' || this.here; this.lu.uPx.value = this.gu.uPx.value = this.bu.uPx.value = g.pxK; this.Up.tick(dt, x.t, this.c.st === this.Up, x.cam)
     if (this.ph === 'lure') this.wait(dt, x); else if (this.ph === 'eye') this.look(dt); else if (this.ph === 'tow') this.ride(dt, x); else if (this.ph === 'hit') this.strike(dt); else if (this.ph === 'rise') this.climb(dt, x); else if (this.ph === 'end') this.finale(dt)
+    if(this.ph==='lure'){
+      this.lit.p[1].set(-7,-272,-407);this.lit.c[1].set(.72,.45,.23)
+      this.lit.p[2].set(15,-286,-418);this.lit.c[2].set(.12,.55,.68)
+      Q.lit.p[1].copy(Q.o.position).add(a1.set(4,6,4));Q.lit.c[1].set(.56,.27,.18)
+    }else{this.lit.c[1].setScalar(0);this.lit.c[2].setScalar(0);Q.lit.c[1].setScalar(0)}
     if (this.lure.visible) { this.lu.uK.value = damp(this.lu.uK.value, this.lk, 5, dt); this.lure.position.copy(this.lp); this.lure.rotation.set(.35, x.t * .4, .2); const k = this.lu.uK.value * (.75 + .25 * Math.sin(x.t * 4.2)); Q.lit.p[0].copy(this.lp); Q.lit.c[0].set(.10 * k, .42 * k, .95 * k); if (this.ph==='tow') { Q.lit.p[0].lerp(s.pos,.38); Q.lit.c[0].set(.86,.66,.59) }; this.lit.p[0].copy(this.lp); this.lit.c[0].set(.05 * k, .24 * k, .52 * k) } if (this.rope.mesh.visible) this.rope.update(dt, s.hull.localToWorld(a1.set(0, -.35, -2.3)), this.lp)
   }
   /** 等牠來：燈關著、船不動，牠就越靠越近 */

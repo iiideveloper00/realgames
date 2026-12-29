@@ -18,7 +18,12 @@ export class Post {
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private quad: THREE.Mesh; private sc = new THREE.Scene()
   focus = 16; aperture = 1; hurt = 0; storm = 0; fade = 0; q: Quality = QUALITY.high; stats = { calls: 0, tris: 0 }; /** 動態解析度：這一檔的幾成（長寬各乘這麼多） */ scale = 1; private at = 0
   private pre: THREE.ShaderMaterial; private blurs = new Map<number, THREE.ShaderMaterial>(); private blur!: THREE.ShaderMaterial; private bright: THREE.ShaderMaterial; private gauss: THREE.ShaderMaterial; private out: THREE.ShaderMaterial
+  readonly hdr:boolean
+  private samples:number[]
   constructor(private r: THREE.WebGLRenderer) {
+    const gl=r.getContext() as WebGL2RenderingContext
+    this.hdr=!!(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'))
+    this.samples=this.hdr?Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES)??[]):[]
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.quad = new THREE.Mesh(g); this.quad.frustumCulled = false; this.sc.add(this.quad)
     const V2 = ['uPx', 'uM', 'uS', 'uD'], mk = (fs: string, u: string[]) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, depthTest: false, depthWrite: false, toneMapped: false, uniforms: Object.fromEntries(u.map((k) => [k, { value: V2.includes(k) ? new THREE.Vector2(1, 1) : null }])) })
     this.pre = mk(LIN + AT + `uniform sampler2D tC,tD; uniform float uF,uA; uniform vec2 uPx; varying vec2 vUv;
@@ -49,12 +54,14 @@ export class Post {
   /** 這一檔要用的後製程式，開場先編好 */
   shaders(q: Quality) { return [q.dof || q.bloom ? this.pre : null, q.dof ? this.blurOf(q.dof) : null, q.bloom ? this.bright : null, q.bloom ? this.gauss : null].filter((m) => m) as THREE.ShaderMaterial[] }
   get last() { return this.out }
-  setQuality(q: Quality) { this.q = q; if (q.dof) this.blur = this.blurOf(q.dof); this.resize() }
+  setQuality(q: Quality) { this.q = q = this.hdr?q:QUALITY.low; if (q.dof) this.blur = this.blurOf(q.dof); this.resize() }
   resize() {
-    const w = innerWidth, h = innerHeight, dpr = devicePixelRatio || 1, pr = Math.min(this.q.pr, dpr), W = Math.max(16, Math.round(w * pr)), H = Math.max(16, Math.round(h * pr)); this.r.setPixelRatio(Math.min(this.q.cv, dpr)); this.r.setSize(w, h, true); this.at = 0; const o = { type: THREE.HalfFloatType, depthBuffer: false }
-    if (this.rt && this.rt.samples === this.q.samples) { this.rt.setSize(W, H); this.a.setSize(W >> 1, H >> 1); this.b.setSize(W >> 1, H >> 1); this.c.setSize(W >> 3, H >> 3); this.d.setSize(W >> 3, H >> 3); return }
+    const w = innerWidth, h = innerHeight, dpr = devicePixelRatio || 1, pr = Math.min(this.q.pr, dpr), W = Math.max(16, Math.round(w * pr)), H = Math.max(16, Math.round(h * pr)); this.r.setPixelRatio(Math.min(this.q.cv, dpr)); this.r.setSize(w, h, true); this.at = 0; const type=this.hdr?THREE.HalfFloatType:THREE.UnsignedByteType
+    const samples=this.samples.includes(this.q.samples)?this.q.samples:0
+    const o = { type, depthBuffer: false }
+    if (this.rt && this.rt.samples === samples) { this.rt.setSize(W, H); this.a.setSize(W >> 1, H >> 1); this.b.setSize(W >> 1, H >> 1); this.c.setSize(W >> 3, H >> 3); this.d.setSize(W >> 3, H >> 3); return }
     for (const t of [this.rt, this.a, this.b, this.c, this.d]) t?.dispose()
-    this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: this.q.samples }); this.rt.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType)
+    this.rt = new THREE.WebGLRenderTarget(W, H, { type, samples }); this.rt.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType)
     this.a = new THREE.WebGLRenderTarget(W >> 1, H >> 1, o); this.b = new THREE.WebGLRenderTarget(W >> 1, H >> 1, o); this.c = new THREE.WebGLRenderTarget(W >> 3, H >> 3, o); this.d = new THREE.WebGLRenderTarget(W >> 3, H >> 3, o)
   }
   /** 只改要畫的範圍，不重配緩衝：換解析度那一格不會頓 */

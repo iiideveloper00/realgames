@@ -35,7 +35,10 @@ export class RappelView {
     this.hud()
   }
   private get blocked(){return this.g.paused||this.g.shell||this.g.hud.background}
-  drop(){this.controls.drop()}
+  drop(){
+    this.controls.drop();this.controls.nav.reset();this.controls.working=false
+    this.f.work=0
+  }
   help(){this.controls.nav.idle=3; this.delay=0}
   rescue(){
     if(this.ending||this.blocked)return
@@ -68,7 +71,7 @@ export class RappelView {
       if(!u)return
       const event=traverse(f,path,u.x,-u.y,this.controls.working,dt,g.helpOn)
       if(event==='set'||event==='catch'){
-        this.drop();this.controls.finish();this.save=4;this.delay=0
+        this.controls.finish();this.drop();this.save=4;this.delay=0
         if(event==='set'){g.snd.chain(1+(f.i-1)%6); if(f.leg===2) g.snd.powerUp(); else g.snd.crack(.68)}
         else g.snd.land(2.2)
         view.impact(.65)
@@ -90,19 +93,20 @@ export class RappelView {
   private commit(){
     const {g,el,f}=this,bar=el('result')
     bar.hidden=true
-    g.finishRappel(f,(ok,bonus)=>{
+    g.finishRappel(f,ok=>{
       bar.hidden=false
-      bar.innerHTML=ok?stars(gradeRope(f),3,24)+icon('sci',20)+'+'+bonus:'沒存到'
+      bar.innerHTML=ok?stars(gradeRope(f),3,30):'沒存到'
       const add=(i:string,t:string,go:()=>void)=>{
         const b=document.createElement('button')
+        if(i==='next')b.className='next'
         b.ariaLabel=t;b.innerHTML=icon(i,25)
         b.onclick=()=>{if(!this.blocked){g.snd.click();go()}}
         bar.append(b)
       }
       if(ok){
         add('turn','重來',()=>g.openRappel(f.leg,f.day))
-        if(!f.day && f.leg===2) add('wind','沙塵暴',()=>g.openStorm())
-        if(!f.day) add(f.leg===1?'go':'flag',f.leg===1?'熔岩管天窗':'水手谷',()=>g.openRappel(f.leg===1?2:1))
+        if(!f.day && f.leg===2) add('next','沙塵暴',()=>g.openStorm())
+        if(!f.day && f.leg===1) add('next','熔岩管天窗',()=>g.openRappel(2))
       } else add('turn','再存一次',()=>this.commit())
       add('home','首頁',()=>g.toTitle())
     })

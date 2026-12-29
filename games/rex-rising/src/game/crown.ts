@@ -1,4 +1,4 @@
-import { clamp, damp, smooth } from '../core/g'
+import { clamp, damp, lerp, smooth } from '../core/g'
 import { buzz } from '../core/haptic'
 import { ground } from '../world/terrain'
 import { relic } from '../world/relics'
@@ -81,6 +81,7 @@ export class Crown {
   private rival!: Actor
   private kid?: Actor
   private herd: Actor[] = []
+  private shoulder = 0
   private meal?: ReturnType<typeof relic>
 
   private get n() { return this.run.step - start[this.scene] }
@@ -94,6 +95,7 @@ export class Crown {
     if (this.charge) {
       for (let i = 0; i < 5; i++) {
         const a = g.spawn('trike', i ? 0.8 + i * 0.04 : 1.08, x, z - 30, 0)
+        a.d.mat.userData.uHero.value = i ? .58 : .95
         a.ghost = true; a.target.lower = 0.55; this.herd.push(a)
       }
       this.rival = this.herd[0]
@@ -132,14 +134,23 @@ export class Crown {
     }
     g.tick = dt => { this.update(dt); if (!this.charge) this.strain(dt) }
     g.cine = (time, pos, look) => {
-      const mid = p.z - (this.charge ? 5 : this.gap * 0.5)
+      if (this.charge) {
+        // 從肩旁看進衝撞路線，留出閃身的位置。固定朝向讓左右操作不受偏移影響。
+        const track = lerp(x, p.x, .65), k = this.shoulder
+        const width = Math.max(1, 1.85 / g.cam.aspect)
+        g.cy = -Math.PI
+        pos.set(track + (7.85 + 3.65*k)*width, ground(p.x,p.z) + 5.05 - .7*k, p.z + (10.6-5*k)*width)
+        look.set(track + 1.65*(1-k), ground(p.x,p.z - 6) + 2.6, p.z - 6 + 3.5*k)
+        return 43
+      }
+      const mid = p.z - this.gap * 0.5
       const pull = this.phase === 'won' ? smooth(0, 2.6, this.age) : 0
-      const az = this.charge ? 0 : (this.final ? 1.55 : 1.26) + Math.sin(time * 0.45) * 0.055 - pull * (this.final ? 0.44 : 0.2)
-      const d = (this.charge ? 18 : (this.final ? 15.4 : 13.6) - this.kick * 1.1 + pull * 6) * Math.max(1, 1.88 / g.cam.aspect)
+      const az = (this.final ? 1.55 : 1.26) + Math.sin(time * 0.45) * 0.055 - pull * (this.final ? 0.44 : 0.2)
+      const d = ((this.final ? 15.4 : 13.6) - this.kick * 1.1 + pull * 6) * Math.max(1, 1.88 / g.cam.aspect)
       g.cy = az - Math.PI
       const h = ground(x, mid)
-      look.set(x, h + (this.charge ? 1.3 : 2.65 + pull * (this.final ? 1.4 : -0.7)), mid + (this.kid ? pull * 5 : 0))
-      pos.set(x + Math.sin(az) * d, h + (this.charge ? 10 : this.final ? 4.6 : 5.1) + pull * 2, mid + Math.cos(az) * d)
+      look.set(x, h + 2.65 + pull * (this.final ? 1.4 : -0.7), mid + (this.kid ? pull * 5 : 0))
+      pos.set(x + Math.sin(az) * d, h + (this.final ? 4.6 : 5.1) + pull * 2, mid + Math.cos(az) * d)
       return 51 - this.kick * 4
     }
     this.begin()
@@ -251,6 +262,9 @@ export class Crown {
   }
   private update(dt: number) {
     const g = this.g, p = g.player, t = this.rival
+    // 領頭龍逼近時沿側面移開，讓頭盾與角離開暴龍身後。
+    if (this.charge) this.shoulder = damp(this.shoulder,
+      this.phase === 'dodge' ? 1 - smooth(6,20,p.z-t.z) : 0, 4, dt)
     this.age += dt; this.kick = damp(this.kick, 0, 5, dt)
     if (this.phase === 'won') {
       if (this.final && this.age < 2.3) {
@@ -321,12 +335,14 @@ export async function playCrown(m: Missions, cp: Chapter) {
   }
   const score = stars(run)
   g.hud.show(false)
-  g.hud.card('<h2>' + (cp === 16 ? '爭食' : '王者之爭') + '</h2><div class="un">' + '★'.repeat(score) + '☆'.repeat(3 - score) + '</div><div><button id="fin">回巢</button><button class="b2" id="nextCrown">' + (cp === 16 ? '王者之爭' : '大河口') + '</button></div>')
+  g.hud.result(score, 'nextCrown', 'againCrown')
   let choice = ''
+  document.getElementById('againCrown')!.onclick = () => { choice = 'replay' }
   document.getElementById('fin')!.onclick = () => { choice = 'home' }
   document.getElementById('nextCrown')!.onclick = () => { choice = 'next' }
   await g.until(() => !!choice || g.input.keyAct())
   g.hud.card(null)
   if (choice === 'next') void m.run(cp + 1)
+  else if (choice === 'replay') void m.run(cp)
   else m.onEnd?.()
 }

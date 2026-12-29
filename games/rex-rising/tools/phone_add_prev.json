@@ -187,6 +187,130 @@
     [
       "shot",
       "巨鱷對決"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;window.startMarch=async scene=>{G.march(scene);for(let i=0;i<400&&!G.g.march;i++)await new Promise(r=>setTimeout(r,100));if(!G.g.march)throw Error('遷徙未載入');return G.g.march.step};return startMarch('start')})()"
+    ],
+    [
+      "wait",
+      3600
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "灰雨尋親_慢4倍"
+    ],
+    [
+      "shot",
+      "灰雨尋親"
+    ],
+    [
+      "js",
+      "window.startMarch('log')"
+    ],
+    [
+      "wait",
+      3600
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(18,.05)"
+    ],
+    [
+      "js",
+      "clearInterval(window.marchTimer);window.marchTimer=setInterval(()=>{const g=window.__game.g;if(g.march?.ready){clearInterval(window.marchTimer);g.coach.press()}},120);true"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "頂開倒木_慢4倍"
+    ],
+    [
+      "shot",
+      "頂開倒木"
+    ],
+    [
+      "js",
+      "window.startMarch('rock')"
+    ],
+    [
+      "wait",
+      3600
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(10,.05)"
+    ],
+    [
+      "js",
+      "clearInterval(window.marchTimer);window.marchTimer=setInterval(()=>{const g=window.__game.g;if(g.march?.ready){clearInterval(window.marchTimer);g.coach.press()}},120);true"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "落石與隊伍_慢4倍"
+    ],
+    [
+      "shot",
+      "落石與隊伍"
+    ],
+    [
+      "js",
+      "window.startMarch('bridge')"
+    ],
+    [
+      "wait",
+      3600
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      15500
+    ],
+    [
+      "fps",
+      "石橋爆發_慢4倍"
+    ],
+    [
+      "shot",
+      "石橋爆發"
     ]
   ]
 }

@@ -1,0 +1,199 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 330,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;window.toWatch=async(cp,scene)=>{const old=G.g.watch;G.watch(cp,scene);for(let i=0;i<400&&(!G.g.watch||G.g.watch===old);i++)await new Promise(r=>setTimeout(r,100));if(G.g.watch?.cp!==cp||G.g.watch===old)throw Error('護巢林未載入');return G.g.watch.step};return toWatch(21,'start')})()"
+    ],
+    [
+      "wait",
+      1150
+    ],
+    [
+      "shot",
+      "守住巢地進關"
+    ],
+    [
+      "wait",
+      1200
+    ],
+    [
+      "shot",
+      "推向蛋巢"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.input.onTap(g.hud.mx,g.hud.my);for(let i=0;i<100&&!g.watch.ready;i++)await G.run(.25,.05);if(!g.watch.ready)throw Error('未抵達');return g.coach.op})()"
+    ],
+    [
+      "wait",
+      380
+    ],
+    [
+      "shot",
+      "第一次甩尾示範"
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;if(!g.watch.ready)throw Error('甩尾未亮');g.coach.press();return g.watch.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(0.44,.05)"
+    ],
+    [
+      "shot",
+      "壓腰撐地"
+    ],
+    [
+      "js",
+      "window.__game.run(0.96,.05)"
+    ],
+    [
+      "shot",
+      "掃開迅猛龍"
+    ],
+    [
+      "js",
+      "window.toWatch(21,'pack')"
+    ],
+    [
+      "wait",
+      1150
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.input.onTap(g.hud.mx,g.hud.my);for(let i=0;i<100&&!g.watch.ready;i++)await G.run(.25,.05);if(!g.watch.ready)throw Error('未抵達');return g.coach.op})()"
+    ],
+    [
+      "wait",
+      470
+    ],
+    [
+      "shot",
+      "奪回蛋"
+    ],
+    [
+      "js",
+      "window.toWatch(21,'final')"
+    ],
+    [
+      "wait",
+      1100
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.input.onTap(g.hud.mx,g.hud.my);for(let i=0;i<100&&!g.watch.ready;i++)await G.run(.25,.05);if(!g.watch.ready)throw Error('未抵達');return g.coach.op})()"
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;if(!g.watch.ready)throw Error('甩尾未亮');g.coach.press();return g.watch.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(7.6,.05)"
+    ],
+    [
+      "shot",
+      "破殼相見"
+    ],
+    [
+      "wait",
+      4800
+    ],
+    [
+      "shot",
+      "守住巢地結算"
+    ],
+    [
+      "js",
+      "window.toWatch(22,'start')"
+    ],
+    [
+      "wait",
+      1200
+    ],
+    [
+      "shot",
+      "暴雨夜進關"
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.watch.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(6.3,.05)"
+    ],
+    [
+      "shot",
+      "獸徑與枯樹"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.input.onTap(g.hud.mx,g.hud.my);for(let i=0;i<100&&!g.watch.ready;i++)await G.run(.25,.05);if(!g.watch.ready)throw Error('未抵達');return g.coach.op})()"
+    ],
+    [
+      "wait",
+      360
+    ],
+    [
+      "shot",
+      "甩尾擋路示範"
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;if(!g.watch.ready)throw Error('甩尾未亮');g.coach.press();return g.watch.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(1.84,.05)"
+    ],
+    [
+      "shot",
+      "枯樹倒下"
+    ],
+    [
+      "js",
+      "window.__game.run(0.88,.05)"
+    ],
+    [
+      "shot",
+      "巨獸退讓"
+    ],
+    [
+      "js",
+      "window.toWatch(22,'vista')"
+    ],
+    [
+      "wait",
+      1250
+    ],
+    [
+      "shot",
+      "雨停天亮"
+    ],
+    [
+      "js",
+      "window.__game.run(4.15,.05)"
+    ],
+    [
+      "shot",
+      "第一次學甩尾"
+    ],
+    [
+      "wait",
+      3400
+    ],
+    [
+      "shot",
+      "風雨中的巢結算"
+    ]
+  ]
+}

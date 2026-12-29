@@ -21,7 +21,7 @@ const store = source.slice(source.indexOf('const store ='), source.indexOf("addE
 const getter = source.split('\n').find(s => s.startsWith("Object.defineProperty(window, '__game'"))
 const run = (labMode = false) => {
   const mem = new Map()
-  const ctx = { window: {}, GAME: {}, save: { mission: 1 }, SLOT: labMode ? 'lab' : 'player', LABS: labMode, lab: false, stale: false, last: null,
+  const ctx = { window: {}, GAME: {}, blocked:false, readFailed:false, warning:on=>ctx.warningOn=on, save: { mission: 1 }, SLOT: labMode ? 'lab' : 'player', LABS: labMode, lab: false, stale: false, last: null,
     document: { hasFocus: () => false }, read: k => mem.get(k) ?? null, localStorage: { setItem: (k, v) => mem.set(k, v) } }
   runInNewContext(store + '\n' + getter + '\nthis.put = store', ctx)
   ctx.put()
@@ -40,12 +40,30 @@ const { ctx, mem } = run()
 mem.set('player', '另一頁的進度')
 ctx.put()
 assert.ok(ctx.stale && mem.get('player') === '另一頁的進度')
-console.log('通過 測試跳關隔離、lab 分槽、跨頁不覆蓋')
+{
+  const {ctx,mem}=run()
+  ctx.save.mission=2
+  ctx.put()
+  assert.equal(JSON.parse(mem.get('player-prev')).mission,1)
+  ctx.blocked=true
+  ctx.save.mission=3
+  ctx.put()
+  assert(ctx.warningOn && JSON.parse(mem.get('player')).mission===2)
+  ctx.blocked=false
+  const write=ctx.localStorage.setItem
+  ctx.localStorage.setItem=()=>{throw Error('full')}
+  ctx.put()
+  assert(ctx.warningOn && JSON.parse(mem.get('player')).mission===2)
+  ctx.localStorage.setItem=write
+  ctx.put()
+  assert(!ctx.warningOn && JSON.parse(mem.get('player')).mission===3)
+}
+console.log('通過 測試跳關隔離、lab 分槽、跨頁不覆蓋、備份與寫滿重試')
 
 // 執行真正的訊息監聽器，錯誤來源不能暫停，背景喚醒也不能越過外層選單。
 const lifecycle = source.slice(source.indexOf('function wake()'), source.indexOf('const veiled =')).replace('on: boolean', 'on')
 let resets = 0, listener, holds = 0, frozen = false
-const state = { window: {top:{}}, parent:{}, location:{origin:'https://local.test'}, paused: true, stale: false, still: 0, traceFrame: 90,
+const state = { window: {top:{}}, parent:{}, location:{origin:'https://local.test'}, nativePaused:false, contextLost:false, paused: true, stale: false, still: 0, traceFrame: 90,
   addEventListener(name,fn) { if (name === 'message') listener = fn },
   document: { hidden: false, documentElement: { classList: { toggle() {} } } },
   clock: { reset: () => resets++ }, tall: { matches: false }, pace: { reset() {} }, audio: { resume() {}, suspend() {} },
@@ -64,12 +82,16 @@ send(true); assert.equal(state.ctl.enabled, false)
 send(false); assert.equal(state.ctl.enabled, true)
 send(true); state.map.isOpen = true; send(false)
 assert.equal(state.ctl.enabled, false)
+state.contextLost=true
+assert(!state.clock.run())
+state.contextLost=false; state.nativePaused=true
+assert(!state.clock.run())
 console.log('通過 實際入口網站訊息、來源、長按取消、飛行接回與保留手動暫停')
 
 // 只用主迴圈的時間戳重播長暫停，恢復後保留未用完的追蹤秒數。
 const loop = source.slice(source.indexOf('function loop('), source.indexOf('/** 離開畫面'))
 const marks = [], ctxLoop = {
-  requestAnimationFrame() {}, ready:true, document:{hidden:false}, manual:false, halt:false, map:{isOpen:false}, tall:{matches:false},
+  requestAnimationFrame() {}, clock:{run:()=>true}, ready:true, document:{hidden:false}, manual:false, halt:false, map:{isOpen:false}, tall:{matches:false},
   pace:{tick:()=>16}, turbo:0, paused:false, stage:{frame(){}}, ui(){}, reveal:false, sound(){}, traceEnd:10000, traceFrame:0,
   sim:{phase:'fly',falcon:{}}, busy:false, intro:2.7, hud:{cover:false}, first(k) { if (!marks.includes(k)) marks.push(k) }, traceGPU(){}, ctl:{enabled:false}, audio:{}, performance:{mark:k=>marks.push(k)}, shotT:0
 }
@@ -95,8 +117,8 @@ for (const cover of [true, false]) for (const i of [0, 13, 101]) {
   if (i === runStart.DAILY) runStart.goDaily(); else runStart.start(i,true)
   assert.equal(calls.length, 0)
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(calls, ['bye',cover ? 0 : 330])
-  if (!cover) assert.equal(runStart.stage.dimTo,1)
+  assert.deepEqual(calls, ['bye',cover ? 0 : 100])
+  if (!cover) assert.equal(runStart.stage.dimTo,.38)
 }
 assert.match(read('src/core/audio.ts'), /this.assembling = frame\(\).then/)
 console.log('通過 起飛到第一次等待的排程順序與音效分格宣告（未量測耗時）')
@@ -138,6 +160,8 @@ flow.menu.main.go()
 assert.ok(flow.sim.mi === 14 && flow.resume)
 flow.save.mission++
 flow.onComplete()
+flow.result.btns.find(b=>b.t==='重玩').go()
+assert.ok(flow.sim.mi===14 && !flow.resume)
 flow.result.btns[0].go()
 assert.ok(flow.sim.mi === 15 && flow.resume)
 flow.save.mission++
@@ -149,7 +173,7 @@ assert.equal(flow.sim.mi, flow.DAILY)
 flow.result.btns[0].go()
 assert.equal(flow.sim.mi, flow.DAILY)
 assert.ok(js.includes('seaGate(') && js.includes('sunset()'))
-for (const file of ['phone_add.json', 'phone_add_prev.json', 'controls_steps.json', 'newlevel_steps.json', 'newlevel2_steps.json', 'newlevel3_steps.json', 'newlevel4_steps.json', 'newlevel5_steps.json']) {
+for (const file of ['phone_add.json', 'phone_add_prev.json', 'controls_steps.json', 'newlevel_steps.json', 'newlevel2_steps.json', 'newlevel3_steps.json', 'newlevel4_steps.json', 'newlevel5_steps.json', 'newlevel6_steps.json']) {
   for (const [op, expr] of JSON.parse(read('tools/' + file)).do) if (op === 'js') new Function('return ' + expr)
 }
 console.log('通過 首頁續玩、兩關結算、回首頁、每日、正式海蝕門入口與場景腳本語法')
@@ -179,12 +203,14 @@ console.log('通過 第五季首頁、結算、下一章、回首頁與正式飛
   flow.MISSIONS.push({stormRun:true,name:'風暴燈塔',place:1,home:{k:'light'},mood:'storm'})
   flow.save.at = undefined
   flow.save.cnt = {}
-  Object.assign(flow, { trace:null, FREE:100, wait:noop, frame:noop, current:{}, pace:{reset:noop}, lost(){throw Error('進場失敗')} })
+  Object.assign(flow, { pauseAfterLoad:false, trace:null, FREE:100, wait:noop, frame:noop, current:{}, pace:{reset:noop}, lost(){throw Error('進場失敗')} })
   Object.assign(flow.hud,{bye:noop,hidePanel:noop,flash:noop})
   Object.assign(flow.stage,{ more:note('birds'),kin:note('kin'),goto:note('south'),closeSea:note('dispose'),
     finishWarmup:note('warm'),openStorm:note('storm'),cut:noop })
   flow.audio.prime=note('audio')
   flow.map.clearDots=noop
+  flow.sim.input={x:1,y:-1}
+  flow.sim.continueFlight=i=>flow.save.at?.i===i ? flow.save.at : undefined
   flow.sim.missionOf=i=>flow.MISSIONS[i]
   flow.sim.begin=(i,instant,at)=>{ assert.equal(i,18);assert.equal(at,undefined);calls.push('begin') }
   runInNewContext(stripTypeScriptTypes(fade+'\n'+start+'\nthis.done=()=>fq'),flow)
@@ -197,6 +223,36 @@ console.log('通過 第五季首頁、結算、下一章、回首頁與正式飛
   assert(flow.ctl.enabled && !flow.busy && flow.stage.view==='chase')
   assert(js.includes('lighthouse(') && js.includes('sunbreak()') && assets.some(f=>/^storm-.*\.js$/.test(f)))
   console.log('通過 舊檔首頁玩 → 南方暖機 → 風暴燈塔 → 交還操作、正式入口')
+  calls.length=0
+  flow.MISSIONS.push({festival:1,name:'熱氣球節',mood:'dawn'},{festival:2,name:'雲上的孩子',mood:'dawn'})
+  flow.stage.openFestival=note('balloons')
+  flow.stage.goto=async k=>assert.equal(k,0)
+  for(const i of [19,20]) {
+    flow.save.mission=i
+    flow.sim.begin=(id,instant,at)=>{assert.equal(id,i);assert.equal(at,undefined);calls.push('begin')}
+    flow.title()
+    assert(flow.menu.missions[i].open && flow.menu.missions[i].cur)
+    assert.equal(flow.menu.main.t,'玩')
+    flow.menu.main.go()
+    await flow.done()
+    assert.deepEqual(calls.filter(n=>n!=='audio'),['dispose','kin','warm','dispose','balloons','warm','begin'])
+    assert(flow.ctl.enabled && !flow.busy && flow.stage.view==='chase')
+    calls.length=0
+  }
+  assert(js.includes('festival(') && js.includes('balloonSunrise()') && assets.some(f=>/^balloons-.*\.js$/.test(f)))
+  console.log('通過 19關舊檔首頁玩 → 巢鳥暖機 → 兩關熱氣球預熱 → 交還操作、正式入口')
+  flow.save.mission=0
+  flow.MISSIONS[0]={name:'乘風',place:0,mood:'warm'}
+  flow.stage.warmFlight=note('flight')
+  flow.stage.goto=async k=>assert.equal(k,0)
+  flow.sim.begin=(i,instant,at)=>{assert.equal(i,0);assert.equal(at,undefined);calls.push('begin')}
+  flow.title()
+  assert.equal(flow.menu.main.t,'玩')
+  flow.menu.main.go()
+  await flow.done()
+  assert.deepEqual(calls.filter(k=>k!=='dispose'),['flight','warm','begin'])
+  assert(flow.ctl.enabled && !flow.busy && flow.stage.view==='chase' && !flow.intro)
+  console.log('通過 新檔首頁玩 → 乘風空中接手，不等巢鳥、其他鳥和音樂')
 }
 
 // 海蝕門載入失敗時仍處於 paused。返回鍵不可把錯誤面板當作暫停選單關掉。

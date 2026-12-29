@@ -1,0 +1,207 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.waitOld=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待場景逾時 '+G.sim.mi)};await G.waitOld(()=>G.ready&&!G.hud.cover);G.set({mission:12,stage:12,done:true,prey:40,pts:30,days:9,at:undefined,cnt:{south:0}});await G.stage.more();await G.toTitle();G.flyOld=async i=>{G.manual(false);G.turbo(1);await G.bot(false);G.start(i);await G.waitOld(()=>G.sim.mi===i&&G.sim.phase==='fly'&&G.stage.dim<.02&&!document.querySelector('#hud.hide'));G.turbo(0)};G.seekOld=async f=>{await G.bot(true);G.step(40,1/60,f);await G.bot(false);if(!f(G.sim))throw Error('找不到場景 '+G.sim.mi+' '+G.sim.step)};await G.waitOld(()=>G.stage.atNest&&G.stage.mate.mesh.visible);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      650
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "05_巢邊首頁"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.flyOld(10);await G.seekOld(s=>s.step===3&&s.cruise.travel>.72);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "13_樓間下望"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekOld(s=>s.step===4&&s.cruise.ready);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "13_街道追鴿"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.flyOld(4);await G.seekOld(s=>s.step===1&&s.cruise.travel>.64);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "03_俯衝追逐"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekOld(s=>s.step===1&&s.cruise.ready);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "03_俯衝近身"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.flyOld(7);await G.seekOld(s=>s.step===2&&s.cruise.travel>.56);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "07_萬翅俯衝"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekOld(s=>s.step===2&&s.cruise.ready);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "07_萬翅逼近"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.flyOld(9);await G.seekOld(s=>s.cur.id===\"land\"&&s.cruise.travel>.88);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "11_泥灘進場"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekOld(s=>s.cur.id===\"land\"&&s.cruise.ready);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "11_蘆葦木樁"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.flyOld(11);await G.seekOld(s=>s.cruise.travel>.76);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "15_夜城光柱"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekOld(s=>s.gather>.63);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "15_燈海盤旋"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.flyOld(14);await G.seekOld(s=>s.step===1&&s.sea.eta<2.1);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "19_晨霧海礁"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekOld(s=>s.step===1&&s.cruise.ready);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "19_霧中穿縫"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.flyOld(15);await G.seekOld(s=>s.step===1&&s.sea.eta<1.65);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "21_石拱潮線"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekOld(s=>s.step===1&&s.cruise.ready);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "21_崩落前近景"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.manual(false);G.turbo(1);await G.sunset();await G.waitOld(()=>G.sim.mi===15&&G.sim.sea?.out&&G.stage.dim<.02);G.turbo(3);await G.waitOld(()=>G.sim.phase==='nest');G.turbo(1);await G.waitOld(()=>G.stage.view==='nest'&&G.stage.mate.mesh.visible&&G.stage.dim<.03&&G.sim.phaseT>1.25);return [G.sim.mi,G.sim.step,G.stats().tris,G.stats().calls]})()"
+    ],
+    [
+      "wait",
+      230
+    ],
+    [
+      "shot",
+      "23_夕陽歸巢"
+    ]
+  ]
+}

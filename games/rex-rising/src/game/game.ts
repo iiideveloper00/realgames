@@ -1,3 +1,4 @@
+import type { Watch } from './watch'
 import type { March } from './march'
 import type { Bay } from './bay'
 import type { Crown } from './crown'
@@ -10,10 +11,10 @@ import { G, clamp, damp, lerp, smooth, wrap } from '../core/g'
 import { audio } from '../core/audio'
 import { buzz } from '../core/haptic'
 import { DinoMesh, loadDino, tex, type DinoAsset, type Skin } from '../dino/model'
-import { ktxInit, ktxSlot } from '../core/ktx'
+import { openingSounds } from '../core/opening'
+import { ktxInit, ktxSlot, finishTextures, upload } from '../core/ktx'
 import { Sky } from '../world/sky'
 import { Terrain, makeWater, ground, ashy, molten, fbm2, noise2, LM } from '../world/terrain'
-import { PLAIN } from '../world/south'
 import { Volcano } from '../world/volcano'
 import { Plants, uCut, uBody, uHide, uShadow, type Tree } from '../world/plants'
 import { Props } from '../world/props'
@@ -72,9 +73,19 @@ export class Game {
   arrive(names?: readonly string[]): Promise<unknown> | null { const w = this.need(names); if (!w) return null; const k = ++this.bz; document.body.classList.add('busy'); return w.finally(() => { if (k === this.bz) document.body.classList.remove('busy') }) }
   unbusy() { this.bz++; document.body.classList.remove('busy') }
   /** 開玩後補載：一次一隻，貼圖分格送進顯示卡，不讓畫面頓 */
-  async rest() { for (const n of ['raptor', 'edmonto', ...DINOS]) if (!this.assets[n]) await this.dino(n).catch(() => {}); await audio.rest() }
+  private streaming = false
+  async rest() {
+    if (this.streaming) return
+    this.streaming = true
+    void audio.rest()
+    void finishTextures().then(()=>this.plants.refreshTrees())
+    // 第一分鐘的蕨叢與下一巢。其他物種交給各關 needs / 圖鑑。
+    if (this.playing && this.chapter === 0) {
+      for (const n of ['raptor','edmonto']) await this.dino(n).catch(()=>{})
+    }
+  }
   private async warmDino(a: DinoAsset) {
-    if (!this.live) return; const nap = () => new Promise((r) => setTimeout(r, 40)); this.r.initTexture(a.map); await nap(); this.r.initTexture(a.nrm); await nap()
+    if (!this.live) return; const nap = () => new Promise((r) => setTimeout(r, 40)); await upload(()=>this.r.initTexture(a.map)); await upload(()=>this.r.initTexture(a.nrm))
     const d = new DinoMesh(a), f = new THREE.Vector3(); d.traverse((o) => { o.frustumCulled = false }); await this.r.compileAsync(d, this.cam, this.scene).catch(() => {}); this.cam.getWorldDirection(f); d.position.copy(this.cam.position).addScaledVector(f, 2); d.scale.setScalar(1e-4); this.scene.add(d); for (const l of [0, 1, 2]) { d.setLod(l); await nap() } d.retire()
   }
   private live = false
@@ -82,14 +93,16 @@ export class Game {
     const q = Q[this.quality]; let n = 0; const tot = core.length + 12, step = () => onp(++n / tot), T = <X>(p: Promise<X>) => p.then((v) => { step(); return v })
     // 下載最先開始；蓋天空、算植物的時候，檔案在背景到齊、轉檔
     ktxInit(this.r); const at = ktxSlot('tex/plants.ktx2', true, this.quality === 'low' ? 512 : 1024), bc = ktxSlot('tex/bark_c.ktx2', true), bn = ktxSlot('tex/bark_n.ktx2', false)
-    const files = Promise.all([T(tex('tex/rock_c.ktx2', true, 512)), T(tex('tex/rock_n.ktx2', false, 256, true)), T(tex('tex/water_n.ktx2', false)), T(deco('tex/print.webp')), deco('tex/puff.webp'), T(this.terrain.load(q.tex, q.nrm)), T(at.ready), T(bc.ready), T(bn.ready), ...core.map((m) => T(this.dino(m)))]); files.catch(() => {})
-    this.sky = new Sky(this.r, this.scene, q.sky); const L = this.sky.light; L.castShadow = true; L.shadow.mapSize.set(q.sh, q.sh); L.shadow.bias = -0.0004; L.shadow.normalBias = 0.05; const snd = audio.load(() => {}).catch(() => {})
+    const files = Promise.all([T(tex('tex/rock_c.ktx2', true, 512)), T(tex('tex/rock_n.ktx2', false, 256, true)), T(tex('tex/water_n.ktx2', false)), T(deco('tex/print.webp')), T(deco('tex/puff.webp')), T(this.terrain.load(q.tex, q.nrm)), T(at.ready), T(bc.ready), T(bn.ready), ...core.map((m) => T(this.dino(m)))]); files.catch(() => {})
+    this.sky = new Sky(this.r, this.scene, q.sky); const L = this.sky.light; L.castShadow = true; L.shadow.mapSize.set(q.sh, q.sh); L.shadow.bias = -0.0004; L.shadow.normalBias = 0.05; audio.deferLoops(); void audio.load(() => {},openingSounds).catch(() => {})
     lap('天空'); this.plants = new Plants(at.t, bc.t, bn.t, this.r); await this.plants.build(q.plants < 0.7 ? 0.65 : 1); this.plants.group.matrixAutoUpdate = false; this.plants.q = q.plants; this.scene.add(this.plants.group); step(); lap('植物')
+    // 植物先送出編譯，不等恐龍與地表解碼。
+    this.r.compile(this.plants.group, this.cam, this.scene)
     const [rock, rockN, wn, pr, puff] = await files; this.plants.bake()
     lap('下載解碼'); this.scene.add(this.terrain.group); const water = makeWater(this.terrain.heightTex, this.sky.envTex, wn); this.scene.add(water)
     lap('水'); this.props = new Props(rock, bc.t, bn.t); this.scene.add(this.props.group); step()
     lap('道具'); this.fx = new Fx(puff, pr, rock, rockN); this.scene.add(this.fx.group); this.flock = new Flock(); this.scene.add(this.flock.mesh); this.scene.add(this.bug.mesh); this.weather = new Weather(this.sky, this.fx, this.scene); this.scene.add(this.trail.m, this.hop3.m); this.volcano = new Volcano(puff); this.scene.add(this.volcano.group); this.plants.onFall = (x, z, s) => { this.fx.dust(x, z, s * 0.35, 9, 0.5); if (ashy(x, z) < 0.4) this.fx.leaves(x, ground(x, z), z, s * 0.6, 14); this.addShake(0.22, x, z) }
-    lap('特效'); this.sky.set('dawn'); lap('畫天空'); this.resize(); void snd.then(() => audio.voices()).then(() => document.body.classList.toggle('voice', audio.hasVoice)); await this.prewarm(); lap('預熱收尾'); this.live = true
+    lap('特效'); this.sky.set('dawn'); lap('畫天空'); this.resize(); await this.prewarm(); step(); lap('預熱收尾'); this.live = true
   }
   /** 植物的陰影著色器也一起送去背景編譯；屬性要跟 three 畫陰影時設的一樣，不然會白編 */
   private warmShadow() {
@@ -104,9 +117,8 @@ export class Game {
     for (const a of Object.values(this.assets)) { const d = new DinoMesh(a); ds.push(d); box.add(d) }
     for (const sh of ['lane', 'arc', 'circle'] as const) dg.push(new Danger(box, sh, 0, 0, 0, 2, 0.6, 1)); const warmRift = this.fx.warm(box); (['amber', 'fish', 'horn', 'tooth', 'claw', 'club', 'ribs', 'feather', 'shell', 'meat', 'scute', 'spine'] as const).forEach((k, i) => { const m = relic(k, 0.4); m.position.set(i - 1, 0.5, 0); box.add(m) }); this.props.warm(box); this.bug.come(new THREE.Vector3(this.cam.position.x, 1, this.cam.position.z), 0.1); this.plants.warm(0, 0, 0, box); this.scene.add(box); this.weather.warm(true); this.actors = []
     const look = (x: number, z: number, yaw: number, h: number, back: number, view: number, dl: number) => { const y = ground(x, z); this.cam.near = 0.12; this.cam.far = 1500; this.cam.fov = 60; this.cam.updateProjectionMatrix(); this.plants.view = view; this.cam.position.set(x - Math.sin(yaw) * back, y + h, z - Math.cos(yaw) * back); this.cam.lookAt(x, y + h * 0.3, z); this.cam.updateMatrixWorld(); box.position.set(x, y + 0.2, z); box.traverse((o) => { o.frustumCulled = false }); ds.forEach((d, i) => { d.position.set((i - ds.length / 2) * 0.6, 0, 2); d.scale.setScalar(0.14); d.setLod(dl) }); this.sky.update(0.01, this.cam.position); this.terrain.update(this.cam.position, Q[this.quality].terr); this.plants.update(this.cam, new THREE.Vector3(x, 0, z), 0.01, 60, this.cam.aspect); this.plants.warm(x, y, z); this.props.update(this.cam, 1); this.fx.update(0.001, this.cam.position, 20); const L = this.sky.light, c = L.shadow.camera; c.left = c.bottom = -20; c.right = c.top = 20; c.near = 1; c.far = 260; c.updateProjectionMatrix(); L.target.position.set(x, 0, z); L.position.copy(G.uSunDir.value).multiplyScalar(130).add(L.target.position); this.r.shadowMap.needsUpdate = true; this.r.render(this.scene, this.cam) }
-    this.volcano.group.visible = this.trail.m.visible = this.hop3.m.visible = true; G.uLava.value = 1; lap('預熱準備'); const ca = this.r.compileAsync(this.scene, this.cam); this.warmShadow(); lap('送出編譯'); await ca; lap('等編譯'); look(LM.nest[0], LM.nest[1], 0.6, 1.2, 3, 0.62, 0); lap('巢'); await nap(); look(LM.lake[0] - 30, LM.lake[1], 1.6, 5, 9, 1, 1); lap('湖'); await nap(); look(LM.meadow[0], LM.meadow[1], 2.4, 9, 17, 1.45, 2); lap('草原'); await nap(); look(LM.arena[0], LM.arena[1], -2.2, 9, 17, 1.45, 0); lap('火山'); await nap()
-    look(LM.coast[0], LM.coast[1], 1.5, 6, 14, 1.45, 1); lap('海岸'); await nap()
-    if (save.reunion) { look(PLAIN[0], PLAIN[1], Math.PI, 9.6, 17, 1.45, 0); lap('回聲'); await nap() }
+    this.volcano.group.visible = this.trail.m.visible = this.hop3.m.visible = true; G.uLava.value = 1; lap('預熱準備'); const ca = this.r.compileAsync(this.scene, this.cam); this.warmShadow(); lap('送出編譯'); await ca; lap('等編譯'); look(LM.nest[0], LM.nest[1], 0.6, 1.2, 3, 0.62, 0); lap('巢'); await nap();
+    // 巢已帶著所有材質預熱。遠方場景共用相同程式，不在首頁逐一出圖。
     this.weather.warm(false); this.volcano.group.visible = this.trail.m.visible = this.hop3.m.visible = false; G.uLava.value = 0; this.scene.remove(box); warmRift.dispose(); for (const d of dg) d.end(); for (const d of ds) d.retire(); this.actors = old; this.fx.clear(); this.bug.off()
   }
   /** 3D 解析度倍率（介面不受影響） */ private res = 1; setRes(k: number) { if (k === this.res) return; this.res = k; this.resize() }
@@ -115,16 +127,17 @@ export class Game {
   setQuality(k: Quality) { this.quality = k; const q = Q[k], L = this.sky.light; if (L.shadow.mapSize.x !== q.sh) { L.shadow.mapSize.set(q.sh, q.sh); L.shadow.map?.dispose(); L.shadow.map = null as any; this.shAt = -1 } this.plants.q = q.plants; this.resize() }
   // ---- 流程工具
   until(p: () => boolean) { return new Promise<void>((ok, no) => this.waits.push({ p, ok, no })) }
-  wait(s: number) { const t = this.time + s; return this.until(() => this.time >= t) }
+  wait(s: number) { const t = this.time + s; return this.until(() => this.time >= t || this.ff && this.skippable) }
   /** 真實時間倒數（不受慢動作影響），重來時清掉 */
   later(s: number, f: () => void) { this.timers.push({ t: s, f }) }
   cancel() { this.timers = []; const w = this.waits; this.waits = []; for (const x of w) x.no(new Cancel()) }
   reset() {
+    this.watch?.dispose(); this.watch = undefined
     this.march?.dispose(); this.march = undefined; this.shelter = undefined
     this.bay?.dispose(); this.bay = undefined; this.crown?.dispose(); this.crown = undefined; if (this.echo) this.hud.root.classList.remove('echo'); this.echo = undefined; this.cancel(); this.bug.off(); this.bugIn = 12; this.bugLife = 7; this.bugRest = this.miss = 0; this.noLatch = false; this.ashOn = false; this.ashT = 0; this.vista = 0; this.idle = 0; this.nook = null; this.duel = this.rush = this.punch = this.peek = this.swing = 0; this.spin = null; this.ff = this.noSkip = false; for (const a of this.actors) a.dispose(); this.actors = []; this.fx.clear(); this.hazards.clear(); this.focus = null; this.latch = null; this.grap = null; this.ctx = 'bite'; this.hot = false; this.drop(); this.held = null; this.liftable = []; this.onLift = undefined; this.dash = 0; this.hud.push(-1); this.hud.hush(); this.cine = null; this.objective = null; this.eatable = null; this.ctxT = null; this.tick = null; this.scale = this.scaleTo = 1; this.hidden = false; this.lock = false; this.zoom = this.zoomTo = 1; this.skillMax = 10; this.busy = 0; this.skillQ = this.ranT = this.lead = this.sniffT = 0; this.input.reset(true); /* 上一局按下的不能帶到這一局 */ this.invuln = 0; this.canPounce = true; this.skillCd = 0; this.onSkill = undefined; this.onCatch = undefined; this.snapDone = true; this.hud.boss(null); this.hud.eye(0); this.hud.hid(false); this.hud.cine(false); this.hud.bare(false); this.hud.card(null); this.coach.reset(); this.hud.objective(''); for (const p of G.uPush.value) p.set(0, -999, 0, 0.001) }
   setStage(s: Stage, x: number, z: number, yaw: number, grow = 0) { this.calm = 0; this.stage = s; const c = STAGE[s]; this.grow = grow; const a = this.spawn(c.kind, lerp(c.s0, c.s1, grow), x, z, yaw); this.player = a; a.name = 'player'; a.d.mat.userData.uHero.value = s === 'baby' ? 0.45 : 1; this.hp = 1; this.cy = yaw; this.cp = 0; this.cam.near = c.near; this.cam.fov = c.cam.fov; this.cam.updateProjectionMatrix(); this.plants.view = c.view; this.terrain.uTile.value = s === 'baby' ? 1.25 : s === 'juv' ? 2.1 : 3.0; this.skillMax = s === 'adult' ? 9 : 5; this.snapCam(); return a }
   spawn(k: Kind, S: number, x: number, z: number, yaw = 0, skin: Skin = {}) { const a = new Actor(this, k, S, x, z, yaw, skin); a.d.mat.userData.uHero.value = 0; this.actors.push(a); return a }
-  remove(a: Actor) { const i = this.actors.indexOf(a); if (i >= 0) this.actors.splice(i, 1); a.dispose() }
+  remove(a: Actor) { const i = this.actors.indexOf(a); if (i < 0) return; this.actors.splice(i, 1); a.dispose() }
   addGrow(g: number) { this.grow = clamp(this.grow + g) }
   slow(k: number, s: number) { this.scale = k; this.scaleTo = k; this.scaleT = s }
   addShake(v: number, x?: number, z?: number) { if (x !== undefined) { const d = Math.hypot(x - this.cam.position.x, z! - this.cam.position.z), R = 26 * STAGE[this.stage].view; v *= R / (R + d) } this.shake = Math.min(1, this.shake + v) }
@@ -147,7 +160,7 @@ export class Game {
   private hopAt = -9; private hotT = 0
   /** 站在岩漿上不動也會燙 */
   /** 快轉時同一格的前一步：只算位置，姿勢留給最後一步 */ sub = false
-  /** 這段過場點一下就能快轉 */ get skippable() { return this.playing && this.lock && !this.noSkip && this.hud.inCine && !this.hud.carded }
+  /** 這段過場點一下就能略過 */ get skippable() { return this.playing && this.lock && !this.noSkip && this.hud.inCine && !this.hud.carded }
   private roast(dt: number) { const p = this.player; this.hotT -= dt; if (this.hotT > 0 || p.S < 0.3 || p.leap || this.lock || !this.ashOn && !this.fx.rifts.length) return; this.hotT = 0.2; if (this.time - this.hopAt > 1.5 && this.heat(p.x, p.z, p.S * 0.8) > 0.4) { this.fx.scorch(p.x, p.z, p.S * 1.6, p.yaw); this.hop(p.x, p.z) } }
   /** 踩到岩漿：縮腳跳起來、冒煙、腳印變焦黑；只是嚇一跳，不扣血 */
   private hop(x: number, z: number) {
@@ -183,6 +196,7 @@ export class Game {
   private control(dt: number) {
     const p = this.player, I = this.input; I.poll(); if (I.act || I.skill || I.stick || this.travel) this.preview = 0; this.steer(); const T = I.take(); if (this.coach.ask?.op === 'hatch' ? T.act : T.down) this.tapped = true; if (!this.lock || !this.hud.inCine || this.hud.carded) this.ff = false; else if (T.down && this.playing && !this.noSkip) { this.ff = true; this.coach.learn('skip') } const st = STAGE[this.stage]; this.hud.joy(I.stick); this.coach.touch(T)
     if (this.crown) { this.crown.input(T.act); return }
+    if (this.watch) { this.watch.control(T.act,dt); return }
     if (this.march) { this.march.control(T.act, dt); return }
     if (this.bay) { if (T.act) this.bay.dive(); return }
     if (this.echo) {
@@ -222,7 +236,7 @@ export class Game {
     } if (this.latch) { this.thrashing(dt, T.act); return }
     // 情境按鈕：危險時變閃避（比什麼都優先），追獵時變撲擊，靠近食物變進食
     // 停格時 ctxT 就是示範中的獵物。按下後先核對牠還在撲擊範圍內。
-    const shown = T.act && this.ctx === 'pounce' && this.hot && this.coach.op === 'pounce' && !this.coach.known('pounce') ? this.ctxT : null
+    const shown = T.act && this.ctx === 'pounce' && this.hot && this.coach.op === 'pounce' && (!save.precise || !this.coach.known('pounce')) ? this.ctxT : null
     const pinned = shown && this.actors.includes(shown) && !shown.dead && !shown.leap && shown.onBite && !(shown.data.safe > this.time) && this.leapTo(shown).q < p.S * LEAP ? shown : null
     const th = p.leap ? null : this.threat(); this.hot = false; let c = 'bite', lab = '咬', aid: Actor | null = null; this.ctxT = null
     const kid = this.held || th && save.precise ? null : this.near1(); if (th && !kid) { c = 'dodge'; lab = '閃開'; this.hot = th.left < (this.coach.done('dodge') ? 0.62 : 0.5) }
@@ -269,7 +283,7 @@ export class Game {
   /** 馬上叫一隻蜻蜓飛到嘴邊，停 life 秒 */
   treat(life = 7) { this.bugIn = this.bugRest = 0; this.bugLife = life }
   private get bugNear() { const p = this.player; if (!this.bug.on) return false; const m = p.rig.mouth(this.mouthV); return m.distanceTo(this.bug.mesh.position) < p.front * 0.8 + 0.7 }
-  private snack() { this.miss = 0; this.bugRest = Math.min(12, 2.5 + ++this.snacks * 1.5); const q = this.bug.mesh.position; this.later(0.17, () => { this.coach.learn('bite'); this.bug.off(); audio.play('snap', { vol: 1, rate: 1.3 }); audio.play('eat', { vol: 1, rate: 1.4 }); this.fx.spark(q.x, q.y, q.z, 0.22, [0.5, 0.95, 0.8], 16); this.hud.pop('eat', 'good'); buzz('medium'); this.addShake(0.22); this.slow(0.2, 0.2); this.addGrow(0.03); this.hp = Math.min(1, this.hp + 0.2) }) }
+  private snack() { this.miss = 0; this.bugRest = Math.min(12, 2.5 + ++this.snacks * 1.5); const q = this.bug.mesh.position; this.later(0.17, () => { this.coach.learn('bite'); this.bug.off(); audio.play('snap', { vol: 1, rate: 1.3 }); audio.play('eat', { vol: 1, rate: 1.4 }); this.fx.spark(q.x, q.y, q.z, 0.22, [0.5, 0.95, 0.8], 16); this.hud.pop('eat', 'good'); buzz('medium'); this.addShake(0.22); this.slow(0.2, 0.2); this.addGrow(this.chapter === 0 ? .36 : .03); this.hp = Math.min(1, this.hp + 0.2) }) }
   bite(t: Actor | null, yaw: number) { const sn = !t && this.bugNear; if (sn) { const p = this.player, q = this.bug.mesh.position; yaw = Math.atan2(q.x - p.x, q.z - p.z); this.snack() } else this.miss = t ? 0 : this.miss + 1; this.biting(t, yaw) }
   private biting(t: Actor | null, yaw: number) { const p = this.player; this.biteSide *= -1; p.strike(this.biteSide); this.snapDone = false; p.data.bt = t; p.wantYaw = t ? p.to(t) : yaw; const g = t ? clamp(t.gap(p.x + Math.sin(p.wantYaw) * p.front * 0.8, p.z + Math.cos(p.wantYaw) * p.front * 0.8) + p.S * 0.2, 0, p.S * 4.4) : p.S * 1.1; p.data.lunge = g; audio.play('whoosh', { vol: 0.35, rate: 1.5 - p.S * 0.5 }); const fx = p.x + Math.sin(p.wantYaw) * p.front, fz = p.z + Math.cos(p.wantYaw) * p.front; if (!t && this.plants.coverAt(fx, fz) > 0.2) this.later(0.16, () => { this.fx.leaves(fx, ground(fx, fz) + 0.15, fz, 0.5 + p.S, 9); audio.play('rustle', { vol: 0.7 }) }) }
   /** 撲過去要跳多遠：算進獵物逃跑的距離 */ private jumpPlan = { dur: 0, a: 0, q: 0 }
@@ -284,18 +298,18 @@ export class Game {
     if (small && this.stage === 'adult') this.fling(t); else if (!small && !t.dead && !t.danger && !this.noLatch && !t.swim && t.kind !== 'titan') { this.latch = { t, left: 1.05, n: 0, side: this.biteSide }; p.strikeT = -1 } }
   /** 小獵物被叼起來甩飛，翻滾落地再爬起來 */
   fling(t: Actor) { const p = this.player, a = p.yaw + this.biteSide * (0.7 + Math.random() * 0.5), d = 8 + Math.random() * 5; t.stun = 0; t.jumpTo(t.x + Math.sin(a) * d, t.z + Math.cos(a) * d, 0.85, 3.2, this.biteSide * Math.PI * 4); t.data.flung = true; this.slow(0.25, 0.16); audio.play('screech', { x: t.x, z: t.z, vol: 0.8, rate: 1.25 }); audio.play('tailwhoosh', { vol: 0.8, rate: 1.3 }) }
-  /** 咬住後每點一下就往另一邊猛甩，第三下撕開 */
+  /** 點一次就甩開 */
   private thrashing(dt: number, act: boolean) {
-    const L = this.latch!, p = this.player, t = L.t; if (this.coach.done('shake')) L.left -= dt; t.stun = Math.max(t.stun, 0.12); p.stop(); p.wantYaw = p.to(t); p.target.strike = 0.62; p.target.jaw = 0.42; this.ctxT = t; this.ctx = 'shake';  this.invuln = Math.max(this.invuln, 0.1); this.idle = 0;
-    if (t.dead) { this.releaseBite(); return } if (act) { L.n++; if (L.n > 2) this.coach.learn('shake'); L.side *= -1; L.left = Math.max(L.left, 0.5); p.target.sweep = L.side * 1.15; const m = p.rig.mouth(this.mouthV), last = L.n >= 3; audio.play('rip', { vol: 0.75, rate: 0.95 + L.n * 0.08 }); audio.play('growl', { vol: 0.35, rate: 1.4 }); this.fx.spark(m.x, m.y, m.z, p.S * 0.95, [1.3, 0.8, 0.45], 7); this.fx.dust(t.x, t.z, t.S * 1.3, 5); t.hurtT = 0.22; t.rig.roll.v += L.side * 7; const s = L.side * 2.4; t.kx += Math.cos(p.yaw) * s; t.kz -= Math.sin(p.yaw) * s; this.addShake(0.2 + L.n * 0.06); this.slow(0.14, 0.05); buzz(last ? 'heavy' : 'medium')
+    const L = this.latch!, p = this.player, t = L.t; if (save.precise && this.coach.done('shake')) L.left -= dt; t.stun = Math.max(t.stun, 0.12); p.stop(); p.wantYaw = p.to(t); p.target.strike = 0.62; p.target.jaw = 0.42; this.ctxT = t; this.ctx = 'shake';  this.invuln = Math.max(this.invuln, 0.1); this.idle = 0;
+    if (t.dead) { this.releaseBite(); return } if (act) { L.n = 3; this.coach.learn('shake'); L.side *= -1; L.left = Math.max(L.left, 0.5); p.target.sweep = L.side * 1.15; const m = p.rig.mouth(this.mouthV), last = L.n >= 3; audio.play('rip', { vol: 0.75, rate: 0.95 + L.n * 0.08 }); audio.play('growl', { vol: 0.35, rate: 1.4 }); this.fx.spark(m.x, m.y, m.z, p.S * 0.95, [1.3, 0.8, 0.45], 7); this.fx.dust(t.x, t.z, t.S * 1.3, 5); t.hurtT = 0.22; t.rig.roll.v += L.side * 7; const s = L.side * 2.4; t.kx += Math.cos(p.yaw) * s; t.kz -= Math.sin(p.yaw) * s; this.addShake(0.2 + L.n * 0.06); this.slow(0.14, 0.05); buzz(last ? 'heavy' : 'medium')
       if (last) { this.releaseBite(); const z = t.zone(p), r = t.onBite?.(z === 'front' ? 'side' : z, p); if (r === 'hit' || r === 'crit') { t.knock(p, 7 * Math.sqrt(p.S)); this.slow(0.1, 0.12); this.addShake(0.35); audio.play('thud', { vol: 1, rate: 0.8 }) } return } }
     if (L.left <= 0) { this.coach.slip('shake'); this.releaseBite() }
   }
   private releaseBite() { const p = this.player; p.target.strike = 0; p.target.jaw = 0; p.target.sweep = 0; this.latch = null; this.busy = 0.18 }
-  /** 開始角力：兩邊頭頂頭，連點往前推 */
+  /** 開始角力：兩邊頭頂頭，點一下往前推 */
   grapple(t: Actor, pull: number, done: (ok: boolean) => void) { const p = this.player, a = p.to(t), gap = p.front * 0.86 + t.front * 0.86, mx = (p.x + t.x) / 2, mz = (p.z + t.z) / 2; this.latch = null; p.strikeT = -1; t.strikeT = -1; t.threat(null); t.stun = 0; this.grap = { t, armed: this.input.my <= .16, v: 0.45, left: 4.5, pull, gap, tap: this.time, brain: t.brain, ax: Math.sin(a), az: Math.cos(a), done }; t.brain = (q) => { q.stop(); q.wantYaw = a + Math.PI; q.target.lower = 0.42; q.target.jaw = 0.75; q.target.crouch = 0.3 }; p.wantYaw = a; p.jumpTo(mx - Math.sin(a) * gap / 2, mz - Math.cos(a) * gap / 2, 0.24, 0.1); t.jumpTo(mx + Math.sin(a) * gap / 2, mz + Math.cos(a) * gap / 2, 0.24, 0.1); t.wantYaw = a + Math.PI; audio.play('bonk', { vol: 1 }); audio.play('strain', { vol: 0.9 }); this.addShake(0.6); this.slow(0.2, 0.25); this.input.act = false }
   private pushing(dt: number, act: boolean) {
-    const q = this.grap!, p = this.player, t = q.t; const learning = !save.precise || !this.coach.done('push'); if (!learning) q.left -= dt; p.stop(); this.idle = 0; this.ctx = 'push'; this.ctxT = t;  p.target.lower = 0.42; p.target.jaw = 0.75; p.target.crouch = 0.3; p.wantYaw = Math.atan2(q.ax, q.az); const v0 = q.v; if (!learning) q.v -= (q.pull + (4.5 - q.left) * 0.008) * dt; if (act) { /* 點得慢的，每一下推得比較多 */ q.v += this.input?.my > .16 ? .56 : !save.precise ? .29 : clamp((this.time - q.tap) * 0.36, 0.072, 0.2); q.tap = this.time; this.addShake(0.12); buzz('light'); audio.play('thud', { vol: 0.4, rate: 0.7 + q.v * 0.5 }); this.fx.dust(p.x - q.ax * p.S, p.z - q.az * p.S, p.S * 1.3, 4); p.data.pushT = 0.12 } p.data.pushT = Math.max(0, (p.data.pushT ?? 0) - dt)
+    const q = this.grap!, p = this.player, t = q.t; const learning = !save.precise || !this.coach.done('push'); if (!learning) q.left -= dt; p.stop(); this.idle = 0; this.ctx = 'push'; this.ctxT = t;  p.target.lower = 0.42; p.target.jaw = 0.75; p.target.crouch = 0.3; p.wantYaw = Math.atan2(q.ax, q.az); const v0 = q.v; if (!learning) q.v -= (q.pull + (4.5 - q.left) * 0.008) * dt; if (act) { q.v = 1; q.tap = this.time; this.addShake(0.12); buzz('light'); audio.play('thud', { vol: 0.4, rate: 0.7 + q.v * 0.5 }); this.fx.dust(p.x - q.ax * p.S, p.z - q.az * p.S, p.S * 1.3, 4); p.data.pushT = 0.12 } p.data.pushT = Math.max(0, (p.data.pushT ?? 0) - dt)
     p.target.strike = p.data.pushT > 0 ? 0.5 : 0.12; const mv = (q.v - v0) * 9; if (!p.leap && !t.leap) { p.x += q.ax * mv; p.z += q.az * mv; t.x = p.x + q.ax * q.gap; t.z = p.z + q.az * q.gap; p.target.sweep = Math.sin(this.time * 5) * 0.16; t.target.sweep = -Math.sin(this.time * 5 + 0.6) * 0.16 } if (Math.random() < dt * 9) { this.fx.dust(t.x + q.ax * t.S, t.z + q.az * t.S, t.S * 1.2, 2); this.addShake(0.05) } if (Math.random() < dt * 0.7) audio.play('strain', { vol: 0.7, rate: 0.85 + Math.random() * 0.3 }); this.hud.push(clamp(q.v))
     if (q.v >= 1 || q.v <= 0 || q.left <= 0 || t.dead) { const ok = q.v >= 0.38; this.grap = null; t.brain = q.brain; if (ok && (!learning || q.v >= 1)) this.coach.learn('push'); else this.coach.slip('push'); this.hud.push(-1); p.target = {}; t.target = {}; this.busy = 0.2; if (ok) { t.knock(p, 15); t.rig.roll.v += 9; this.stats.pushes++; this.addShake(0.7); this.slow(0.2, 0.35); audio.play('thud', { vol: 1, rate: 0.65 }); this.fx.dust(t.x, t.z, t.S * 2.4, 12, 0.6); buzz('heavy') } else { p.knock(t, 13); this.invuln = 0; this.hurt(0.13, t, 3) } q.done(ok) }
   }
@@ -356,17 +370,36 @@ export class Game {
     else {
       const k = p.S / STAGE[this.stage].s0, f = this.focus && !this.focus.dead ? this.focus : null, /* 決鬥：越近鏡頭越低越貼，低到肩膀高 */ near = f ? 1 - smooth(13 * p.S, 34 * p.S, p.dist(f)) : 0; this.duel = damp(this.duel, near, 2.2, dt); this.zoom = damp(this.zoom, this.zoomTo * (this.latch ? 0.6 : this.grap ? 0.7 : f ? lerp(0.96, 0.72, near) : 1), this.latch ? 7 : this.grap ? 4 : 1.9, dt); /* 幼龍：長大一點才拉遠；跑的時候鏡頭會落後，先扣掉，牠才不會一跑就變小 */ const baby = this.stage === 'baby', sp = clamp(p.sp / p.run), /* 朝鏡頭跑過來：鏡頭要退，不能再拉近 */ to = Math.cos(p.yaw - this.cy), far = baby ? (1 + 0.3 * this.grow) * (1 - (to > 0 ? 0.28 : 0.3) * to * sp) : 1 - Math.min(0, to) * 0.12 * sp, /* 衝刺：壓低、拉寬，速度感才出得來 */ rush = baby || f ? 0 : smooth(0.55, 0.95, sp); let D = c.d * k * this.zoom * far * (1 - (this.stage === 'juv' ? 0.28 : 0.14) * this.rush), Hh = c.h * k * (0.6 + 0.4 * this.zoom) * far * (1 - 0.54 * this.duel) * (1 - (this.stage === 'juv' ? 0.45 : 0.28) * this.rush)
       const vs = this.vs = damp(this.vs, f || baby ? 0 : this.vista, 1.6, dt); Hh *= 1 - 0.34 * vs; const pk = this.peek = damp(this.peek, baby && this.nook?.in ? 1 : 0, 2.6, dt); D *= 1 + 1.1 * pk; Hh += (0.98 - Hh * 0.5) * pk; const cl = c.l * k + 0.34 * pk
-      // 拉遠或躲進蕨叢時，依角色的實際大小限制鏡頭距離。
+      // 只改追拍，不縮短嗅跡、震動和遮擋判斷使用的距離。近身纏鬥沿用原來的取景。
+      const adult = this.stage === 'adult', follow = baby ? 0 : 1 - this.duel
+      D *= 1 - follow * (adult ? .24 : .16) * (1 - .55 * this.rush)
+      Hh *= 1 - follow * (adult ? .41 : .24)
       D = Math.min(D, p.S * 17.5)
+      const rise = this.march?.step === 0 && this.objective ? smooth(12, 38, p.dist(this.objective)) : 0
+      Hh -= rise * 2.25
       this.rush = damp(this.rush, rush, rush > this.rush ? 2.6 : 4, dt)
       if (this.grap) { const a = Math.atan2(this.grap.ax, this.grap.az); this.cy += wrap(a + this.side * 1.15 - this.cy) * (1 - Math.exp(-dt * 3)) } else if (this.freeCam <= 0) { if (f) { const a = p.to(f), d = p.dist(f); const off = wrap(this.cy - a); if (Math.abs(off) > 0.12) this.side = Math.sign(off); this.cy += clamp(wrap(a + this.side * lerp(0.6, 1.3, this.duel) - this.cy), -1.6, 1.6) * (1 - Math.exp(-dt * (this.swing > 0 ? 5.5 : 2.4))) * (this.swing > 0 ? 1 : smooth(3, 9, d)); this.swing = Math.max(0, this.swing - dt) } else if (!this.target && p.sp > 0.1) { const dy = wrap(p.yaw - this.cy); if (Math.abs(dy) < 2.5) this.cy += dy * (1 - Math.exp(-dt * 1.35 * Math.min(1, sp * 1.6))) } else if (!this.target && this.idle > 3 && !this.lock) { const dy = wrap(p.yaw + 0.85 - this.cy); this.cy += clamp(dy, -0.5, 0.5) * dt * 0.35 } this.cp = damp(this.cp, 0, 0.7, dt) }
       const gx = p.x, gz = p.z, gy = ground(gx, gz) * 0.35 + p.rig.y * 0.65 - (p.rig.pose.air * 0.6); const pit = this.cp, sx = Math.sin(this.cy), cz = Math.cos(this.cy), hd = Math.cos(pit) * D
       this.lookF.x = damp(this.lookF.x, gx + Math.sin(p.yaw) * p.S * 1.2, 11, dt); this.lookF.z = damp(this.lookF.z, gz + Math.cos(p.yaw) * p.S * 1.2, 11, dt); this.lookF.y = damp(this.lookF.y, gy + cl, 7, dt)
       pos.set(this.lookF.x - sx * hd, 0, this.lookF.z - cz * hd); pos.y = Math.max(this.lookF.y - cl + Hh + Math.sin(pit) * D, ground(pos.x, pos.z) + Hh * 0.42, 0.25 * k)
-      this.camPos.x = damp(this.camPos.x, pos.x, 13, dt); this.camPos.z = damp(this.camPos.z, pos.z, 13, dt); this.camPos.y = damp(this.camPos.y, pos.y, 6, dt); { /* 鏡頭不鑽進身體：從嘴到尾巴根整條都要留距離 */ const s = Math.sin(p.yaw), c_ = Math.cos(p.yaw), F = p.front * 1.15, u = clamp((this.camPos.x - p.x) * s + (this.camPos.z - p.z) * c_, -p.S * 3, F), dx = this.camPos.x - p.x - s * u, dz = this.camPos.z - p.z - c_ * u, d = Math.hypot(dx, dz), m = Math.min(D * 0.62, p.S * (baby ? 6.6 : 7.5)); if (d < m && !this.latch && !this.grap) { const o = d > 1e-3 ? (m - d) / d : 0; this.camPos.x += dx * o; this.camPos.z += dz * o } } this.camLook.copy(this.lookF); this.camLook.y += vs * D * 0.27; this.camLook.x += sx * D * 0.22; this.camLook.z += cz * D * 0.22; if (f) { const q = Math.min(lerp(0.34, 0.5, this.duel), 7 * p.S / Math.max(p.dist(f), 1)); this.camLook.x = lerp(this.camLook.x, f.x, q); this.camLook.z = lerp(this.camLook.z, f.z, q) } fov = c.fov + sp * (baby ? 1 : 5) + this.rush * 7
+      this.camPos.x = damp(this.camPos.x, pos.x, 13, dt); this.camPos.z = damp(this.camPos.z, pos.z, 13, dt); this.camPos.y = damp(this.camPos.y, pos.y, 6, dt); { /* 鏡頭不鑽進身體：從嘴到尾巴根整條都要留距離 */ const s = Math.sin(p.yaw), c_ = Math.cos(p.yaw), F = p.front * 1.15, u = clamp((this.camPos.x - p.x) * s + (this.camPos.z - p.z) * c_, -p.S * 3, F), dx = this.camPos.x - p.x - s * u, dz = this.camPos.z - p.z - c_ * u, d = Math.hypot(dx, dz), m = Math.min(D * 0.62, p.S * (baby ? 6.6 : 7.5)); if (d < m && !this.latch && !this.grap) { const o = d > 1e-3 ? (m - d) / d : 0; this.camPos.x += dx * o; this.camPos.z += dz * o } } this.camLook.copy(this.lookF); this.camLook.y += vs * D * 0.27; this.camLook.x += sx * D * 0.22; this.camLook.z += cz * D * 0.22; if (f) { const q = Math.min(lerp(0.34, 0.5, this.duel), 7 * p.S / Math.max(p.dist(f), 1)); this.camLook.x = lerp(this.camLook.x, f.x, q); this.camLook.z = lerp(this.camLook.z, f.z, q) } fov = c.fov + sp * (baby ? 1 : 5) + this.rush * 7 - follow * (2 + this.rush * 3)
+      // 灰雨開場留出山口和煙柱，接近孩子時平順回到追拍。
+      if (rise) {
+        this.camLook.y += rise * 2.8
+        fov += rise * 10
+      }
     }
     this.shake = Math.max(0, this.shake - rdt * 1.5); const s = this.shake * this.shake, tt = this.time * 21, amp = c.d * 0.045; this.cam.position.copy(this.camPos); this.cam.position.x += noise2(tt, 1) * s * amp; this.cam.position.y += noise2(tt, 9) * s * amp * 1.3;
     const lookAt = this.view.copy(this.camLook)
+    if (this.watch?.cp === 21 && !this.cine && this.objective) {
+      const near = 1-smooth(9,16,p.dist(this.objective))
+      const eye = this.cam.position, d = 10.3*Math.max(1,1.85/this.cam.aspect)
+      const x = lerp(p.x,this.objective.x,.48), z = lerp(p.z,this.objective.z,.48)
+      eye.lerp(this.fcs.set(x-d*Math.sin(this.cy),ground(x,z)+4.4,z-d*Math.cos(this.cy)),near)
+      eye.y = Math.max(eye.y,ground(eye.x,eye.z)+1)
+      lookAt.lerp(this.fcs.set(x,ground(x,z)+1.84,z),near)
+      fov = lerp(fov,44,near)
+    }
     if (this.preview > 0 && this.target && (!this.cine || this.bay || this.crown)) {
       const u = !this.cine && this.preview > 1 ? smooth(1,2.5,this.preview) : 0
       const near = this.cine && this.preview > 1 ? .2*smooth(1,2.5,this.preview) : this.preview <= 1 ? Math.sin(Math.PI*this.preview)*.18 : 0
@@ -405,6 +438,7 @@ export class Game {
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 4, rdt); this.cam.updateProjectionMatrix() } this.cam.updateMatrixWorld()
     const e = this.cam.matrixWorld.elements; audio.lx = this.cine ? this.camPos.x : lerp(this.camPos.x, p.x, 0.5); audio.lz = this.cine ? this.camPos.z : lerp(this.camPos.z, p.z, 0.5); audio.rx = e[0]; audio.rz = e[2]
   }
+  watch?: Watch
   march?: March
   bay?: Bay
   crown?: Crown
@@ -412,6 +446,7 @@ export class Game {
   canRally() { return (this.objective?.a?.dist(this.player) ?? Infinity) <= 14 }
   update(rdt: number) {
     rdt = Math.min(rdt, 0.05); if (this.paused) return false
+    if (this.skippable && this.input.down) this.freeze = 0
     if (this.freeze > 0) { this.freeze -= rdt; this.projectMarker(this.target,rdt); return false }
     if (this.coach.waiting(rdt)) {
       if (this.hud.joy(this.input.stick) || this.redraw) this.projectMarker(this.target ?? this.objective,rdt)
@@ -429,7 +464,7 @@ export class Game {
     const cine = !!this.cine, tmp = this.tmpA; tmp.length = 0; for (let i = 0; i < this.actors.length; i++) tmp.push(this.actors[i]); this.fr.setFromProjectionMatrix(this.pv.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); if (!this.sub) this.odd++; /* 照畫出來的格數算：快轉一格更新兩次，不然隔格的永遠輪不到 */ let top = 0, furry = 0; /* 一次十隻以上（群聚、結尾合照）：只有主角用最細的，其他省一級、骨架隔格更新 */ const crowd = tmp.length > 10
     for (let i = 0; i < tmp.length; i++) { const a = tmp[i], d = Math.hypot(a.x - cx, a.z - cz), sz = a.S * 11, ratio = sz / Math.max(d, 0.1), near = !a.data.far && ratio > (cine ? 0.35 : 0.62) && (!a.d.fur.length || ++furry <= 1) && ++top <= (crowd ? 0 : 3) /* 一格最多三隻用最細的模型（有絨毛的只算一隻），主角另外算 */, lod = a === p || near ? 0 : ratio > (crowd ? 0.2 : 0.14) ? 1 : 2;
       // 看不到（連影子都進不了畫面）的恐龍：不畫、不算骨架、不上傳；很遠的骨架隔格更新
-      const wasVisible = a.d.visible, see = a === p || d < 330 && !a.data.hideMe && (cine && d < 140 || this.sees(a, d)); a.d.visible = see; if (see) { a.d.setLod(lod); a.d.mesh.castShadow = lod < 2 && (!a.data.far || !!this.march) } const rest = a.sp < 0.05 && !a.leap && !a.dead; /* 主角以外：小的、或站著不動的隔格解姿勢；又小又站著的四格一次 */ a.d.still = (!see || this.sub) && !a.rig.contact || wasVisible && a !== this.held && a !== p && !a.rig.contact && ratio < (crowd && cine ? 0.8 : rest ? 0.4 : 0.2) && ((this.odd + i) & (rest && ratio < 0.14 ? 3 : 1)) !== 0; a.update(dt, a !== p && ratio < 0.25); if (!a.ghost && (!rest || a === p)) this.props.collide(a) }
+      const wasVisible = a.d.visible, see = a === p || d < 330 && !a.data.hideMe && (cine && d < 140 || this.sees(a, d)); a.d.visible = see; if (see) { a.d.setLod(lod); a.d.mesh.castShadow = lod < 2 && (!a.data.far || !!this.march || !!this.watch) } const rest = a.sp < 0.05 && !a.leap && !a.dead; /* 主角以外：小的、或站著不動的隔格解姿勢；又小又站著的四格一次 */ a.d.still = (!see || this.sub) && !a.rig.contact || wasVisible && a !== this.held && a !== p && !a.rig.contact && ratio < (crowd && cine ? 0.8 : rest ? 0.4 : 0.2) && ((this.odd + i) & (rest && ratio < 0.14 ? 3 : 1)) !== 0; a.update(dt, a !== p && ratio < 0.25); if (!a.ghost && (!rest || a === p)) this.props.collide(a) }
     this.bay?.pose()
     this.apart(dt)
     { const N = this.nook, L = G.uGlow.value; L.w = damp(L.w, N && !N.in && !this.lock ? 1 : 0, 5, dt); if (L.w < 0.01) L.w = 0; if (N) { L.x = N.x; L.y = N.z } }
@@ -437,6 +472,9 @@ export class Game {
     const U = G.uPush.value, s = Math.sin(p.yaw), c = Math.cos(p.yaw), r = p.S * 1.5; U[0].set(p.x + s * p.S * 0.4, p.rig.y, p.z + c * p.S * 0.4, r); U[1].set(p.x + s * p.S * 3.0, p.rig.y, p.z + c * p.S * 3.0, r * 0.9); let n: Actor | null = null, nd = 1e9; for (const a of this.actors) if (a !== p) { const d = a.dist(p) / a.S; if (d < nd && a.S > 0.2) { nd = d; n = a } } if (n) { const s2 = Math.sin(n.yaw), c2 = Math.cos(n.yaw); U[2].set(n.x + s2 * n.S, n.rig.y, n.z + c2 * n.S, n.S * 1.7); U[3].set(n.x + s2 * n.S * 3, n.rig.y, n.z + c2 * n.S * 3, n.S * 1.4) } else { U[2].w = U[3].w = 0.001 }
     if (this.rush > 0.25 && p.sp > 2 && !this.lock) { this.blow += dt * 46 * this.rush; const S = p.S, fx = s, fz = c; while (this.blow > 1) { this.blow--; const sd = Math.random() < 0.5 ? -1 : 1, w = sd * S * (1.6 + Math.random() * 6.5), l = S * (1 + Math.random() * 11), x = p.x + fx * l + fz * w, z = p.z + fz * l - fx * w, y = ground(x, z); if (y < 0.1) continue; this.fx.p(x, y + S * (0.15 + Math.random() * 1.5), z, { vx: -fx * p.sp * 0.55 + fz * sd * 1.2, vz: -fz * p.sp * 0.55 - fx * sd * 1.2, vy: 0.6 + Math.random() * 1.6, s: S * (0.22 + Math.random() * 0.34), gs: 0, life: 0.8, a: 0.95, c: Math.random() < 0.7 ? [0.20, 0.30, 0.07] : [0.34, 0.27, 0.12], g: 2.4 }) } }
     this.haul(dt); if (this.carry) { p.rig.mouth(this.carry.position); this.carry.rotation.set(0.2 * Math.sin(this.time * 6) * clamp(p.sp / 4), p.yaw, p.rig.pose.sweep * 0.5) }
+    G.uMarch.value = this.march && this.march.step <= 4 ? 1 : 0
+    G.uGrove.value = !this.playing ? 0 : this.crown?.scene === 'herd' ? 2 :
+      +(this.chapter === 3 || this.chapter === 10 || this.chapter === -1 && (this.liftable.length > 0 || !!this.held) || this.march?.step === 4)
     this.weather.update(dt, this.cam.position, this.cine ? Math.max(8, st.cam.d) : st.cam.d); if (!this.crown && !this.march) this.roast(dt); this.guide(rdt); this.camera(dt, rdt); if (--this.ashT < 0) { this.ashT = 12; const a = ashy(p.x, p.z); this.ashOn = this.stage !== 'baby' && a > (this.ashOn ? 0.02 : 0.4) } this.volcano.update(dt, this.ashOn || !!this.march?.erupting, this.r.domElement.height); G.uLava.value = damp(G.uLava.value, this.ashOn ? 1 : 0, 3, dt); if (!this.ashOn && G.uLava.value < 0.01) G.uLava.value = 0; this.sky.update(dt, this.cam.position); this.terrain.update(this.cam.position, Q[this.quality].terr); const fcs = this.cine ? this.camLook : this.fcs.set(p.x, 0, p.z); this.plants.update(this.cam, fcs, dt, this.cam.fov, this.cam.aspect); this.props.update(this.cam, 0.6 + 0.4 * V * Q[this.quality].plants); this.fx.update(dt, this.cam.position, st.box); this.flock.update(dt, this.cam.position)
     if (this.cine) uCut.value.set(this.camLook.x, this.camLook.y, this.camLook.z, st.cam.d * 0.10); else uCut.value.set(p.x, p.rig.y + st.cam.l * 0.8, p.z, st.cam.d * (this.stage === 'baby' ? 0.17 : 0.24)); uBody.value.set(s * p.front, 0, c * p.front, this.cine ? 0 : p.S * 2.1); uHide.value = damp(uHide.value, this.stage !== 'baby' ? 0 : this.nook?.in ? 0.5 : this.hidden && p.sp < 0.2 ? 0.35 : 0, 4, dt)
     // 陰影跟著鏡頭走，對齊貼素避免閃爍
@@ -516,14 +554,9 @@ export class Game {
       if (this.returning) this.stalled = 0
       this.travel = this.returning = false
     }
-    // 遷徙途中順著箭頭推到位後可以放手，和點路標一樣只走到下一站。
-    if (this.march && !save.precise && !I.stick && this.previousStick && !this.arrived) {
-      const { dx,dy } = this.previousStick, a = p.to(step)-this.cy
-      if (-dx*Math.sin(a)-dy*Math.cos(a) > .57 && p.sp > 1) this.travel = true
-    }
     this.previousStick = I.stick
-    // 六秒先沿路帶方向，等到救援時間才走完最後一段。
-    if (!this.march && this.returning && this.coach.leading && p.dist(this.target) < Math.max(this.target.near*1.6,p.S*14,2)) {
+    // 接近目的地時收回帶路，讓玩家自己完成動作。
+    if (!this.march && !this.watch && this.returning && this.coach.leading && p.dist(this.target) < Math.max(this.target.near*1.6,p.S*14,2)) {
       I.mx = I.my = 0; p.wantYaw = p.to(step); return
     }
     const angle = p.to(step) - this.cy, x = -Math.sin(angle), y = Math.cos(angle)
@@ -547,7 +580,7 @@ export class Game {
   private guide(dt:number) {
     const p = this.player, ask = this.coach.ask, q = this.objective
     if (q?.a) { q.x = q.a.x; q.z = q.a.z }
-    if (!this.playing || this.hud.carded || this.march && this.lock) { this.target = null; return }
+    if (!this.playing || this.hud.carded || (this.march || this.watch) && this.lock) { this.target = null; return }
     let o = q, key: unknown = q?.a ?? q
     const a = this.grap?.t ?? this.latch?.t ?? (this.hot && this.ctxT || this.focus || q?.a)
     const f = this.fallback
@@ -591,7 +624,7 @@ export class Game {
       this.guideKey = key; this.best = d; this.stalled = 0
       this.travel = this.returning = false
       // 幼龍只轉向目標，避免鏡頭飛離主角、鑽進遠處的蕨叢。
-      if (!this.march && this.stage !== 'baby' && (!this.cine || this.crown || this.bay)) {
+      if (!this.march && !this.watch && this.stage !== 'baby' && (!this.cine || this.crown || this.bay)) {
         this.preview = this.intro ? 3 : 1
         this.introTarget.copy(this.aimAt); this.intro = false
       }
@@ -600,13 +633,15 @@ export class Game {
     this.progress = d < this.best - Math.max(.14,p.S*.42)
     if (this.progress) { this.best = d; this.stalled = 0 }
     else if (!this.lock && !this.arrived) this.stalled += dt
-    if (this.stalled >= (this.march && !this.march.strayed ? 10 : 6) && this.coach.canGuide && !save.precise && !this.arrived && !this.travel && !this.lock) {
-      if (!this.returning) { if (this.march) this.march.assisted = true; this.coach.guided(); this.hud.pop('foot','good') }
+    if (this.stalled >= 22 && this.coach.canGuide && !save.precise && !this.arrived && !this.travel && !this.lock) {
+      if (!this.returning) { if (this.watch) this.watch.assisted = true; if (this.march) this.march.assisted = true; this.coach.guided(); this.hud.pop('foot','good') }
       this.returning = true
     }
     if (this.arrived || this.lock) this.returning = false
     if (!this.cine && !this.lock && !this.grap && !this.focus && !this.arrived && !this.nook) {
-      const turn = wrap(p.to(o)-this.cy)
+      // 從側後方接近蛋巢，讓蛋和迅猛龍露在暴龍肩膀旁。
+      const offset = this.watch?.cp === 21 ? .84*(1-smooth(9,16,d)) : 0
+      const turn = wrap(p.to(o)+offset-this.cy)
       this.cy += turn*(1-Math.exp(-dt*(this.stalled >= 3 || this.preview > 0 ? 3 : 1.6)))
     }
     if (!this.arrived && !this.lock && (this.ringIn -= dt) <= 0 && d < 25) {
@@ -645,7 +680,7 @@ export class Game {
       head.x=(1+v.x)*W-25;head.y=(1-v.y)*H-25;head.width=head.height=50
     }
     this.hud.mark(o === this.target ? this.aimAt : this.fcs.set(o.x,ground(o.x,o.z)+(o.h??1),o.z),this.cam,p.dist(o),dt,b,icon,head,this.guideKey,p)
-    this.hud.steps(this.chapter,icon,this.bay?.run.step ?? this.crown?.run.step)
+    this.hud.steps(this.chapter,icon,this.watch?.step ?? this.bay?.run.step ?? this.crown?.run.step)
     return true
   }
   private tmpA: Actor[] = []; private fr = new THREE.Frustum(); private pv = new THREE.Matrix4(); private ball = new THREE.Sphere(); private odd = 0
@@ -653,7 +688,7 @@ export class Game {
   private sees(a: Actor, d: number) { const R = (a.k.front + a.k.back) * a.S * 0.62 + 0.6, b = this.ball, s = G.uSunDir.value; if (d < R * 1.6) return true; b.radius = R * 1.12; const y = a.swim ? a.swim.y : a.rig.y + R * 0.4 + a.rig.pose.air; b.center.set(a.x, y, a.z); if (this.fr.intersectsSphere(b)) return true; if (d > STAGE[this.stage].sh * 1.7) return false; const L = Math.min(4.2 * a.S / Math.max(s.y, 0.12), 40), h = Math.hypot(s.x, s.z) || 1; for (let i = 1; i <= 2; i++) { b.center.set(a.x - s.x / h * L * i / 2, y - 1, a.z - s.z / h * L * i / 2); if (this.fr.intersectsSphere(b)) return true } return false }
   /** 主角在畫面上佔的範圍（像素）：標記不要疊上去 */
 
-  /** 過場時點一下就快轉；noSkip 用在需要玩家點擊的過場（破殼） */
+  /** 過場時點一下就略過；noSkip 用在需要玩家點擊的過場（破殼） */
   ff = false; noSkip = false
 
   /** 咬得動的地方：不用文字說明，直接把標記放在那裡 */

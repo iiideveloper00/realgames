@@ -115,7 +115,10 @@ void main(){
   if (uReef.z > .0) {
     vec2 q = abs(u - uReef.xy);
     float surf = 1. - smoothstep(1., 6., length(vec2(max(0., q.x - 10.), q.y)) + (fn - .5) * 3.);
-    foam = max(foam, uReef.z * surf * smoothstep(.32, .72, fn + .08 * vCrest));
+    float crest=.5+.5*sin(u.x*.74+u.y*.58-t*2.35);
+    float wash=smoothstep(.16,1.7,q.x)*(1.-smoothstep(1.,4.5,q.y-crest*2.+fn));
+    col*=1.-.29*wash*surf*uReef.z;
+    foam = max(foam, uReef.z * surf * smoothstep(.31, .77, fn + .08 * vCrest + .23*wash*crest));
   } else if (uReef.z < .0) {
     // 沿接力的彎曲海溝壓暗岩腳，瀑布落點的泡沫順流散開。
     float d = uReef.x - u.y;
@@ -181,6 +184,18 @@ void main(){ vec4 t = texture2D(tC, vU); if (t.a < .01) discard; vec3 ray = vW -
   vec3 c = mix(shd, lit, smoothstep(.12, .82, l));
   c += uSunCol * pow(s, 20.0) * t.a * (1.0 - t.a) * .25;         // 逆光銀邊；最外圈的薄霧不亮，不然會變成一個圓環
   c = mix(c, vec3(.20,.225,.25) * (.6 + .8 * l) , uStorm * .9) + vec3(.4,.45,.6) * uFlash * l;
+  if(uNight>.001){
+    // 雲圖保留明暗厚度。讓風帶動邊緣的碎雲，月光照上沿，市區暖光從底下反射。
+    vec2 p=vW.xz*.00073+vW.y*.00034+uWind*uTime*.0007;
+    vec3 mist=textureLod(tNoise,p,0.).rgb;
+    float puff=textureLod(tNoise,p*2.9-uWind*uTime*.003,0.).g;
+    float mass=.44*t.a+.24*mist.r+.18*mist.b+.14*puff;
+    float silver=smoothstep(.29,.65,l+.32*(puff-.5))+.6*(1.-t.a);
+    vec3 moon=mix(vec3(.036,.044,.069),vec3(.19,.24,.33),silver*(.58+.42*s));
+    moon+=vec3(.065,.032,.009)*(1.-l)*mist.g;
+    c=mix(c,moon,uNight);
+    t.a*=mix(1.,.82*smoothstep(.22,.78,mass),uNight);
+  }
   gl_FragColor = vec4(applyAtmos(c, ray * .62, cameraPosition), t.a * vF * mix(1.0, .55, uStorm)); }`,
     })
 export interface Thermal { x: number; z: number; r: number; w: number; top: number }

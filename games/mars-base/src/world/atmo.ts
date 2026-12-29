@@ -50,22 +50,36 @@ function skyJS(d: Vector3, s: Vector3, k: number[], out: Color3) {
 
 Effect.ShadersStore.marsSkyVertexShader = `precision highp float;attribute vec3 position;uniform mat4 worldViewProjection;varying vec3 vD;
 void main(){vD=position;vec4 p=worldViewProjection*vec4(position,1.);gl_Position=p.xyww;}`   // 貼在最遠處、最後才畫：被地面擋住的天空就不必算
-Effect.ShadersStore.marsSkyFragmentShader = `precision highp float;varying vec3 vD;uniform vec3 uSun;uniform vec4 uSky;uniform vec4 uMoon;uniform vec4 uEarth;uniform float uT;uniform mat4 uStar;uniform vec3 uBand;
+Effect.ShadersStore.marsSkyFragmentShader = `precision highp float;varying vec3 vD;uniform vec3 uSun;uniform vec4 uSky;uniform vec4 uMoon;uniform vec4 uEarth;uniform float uT,uTrail;uniform mat4 uStar;uniform vec3 uBand;
 ${SKY_GLSL}${TONE_GLSL}
 float h3(vec3 p){p=fract(p*.3183+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 void main(){vec3 d=normalize(vD);vec3 c=skyCol(d,uSun,uSky,0.);
  float vis=1.-uSky.x;
+ if(uTrail>0. && d.y>0.){
+   // 谷口尚有一線橙光。兩顆衛星位置固定在天球上，轉頭時不跟鏡頭走。
+   c+=vec3(.146,.052,.017)*exp(-d.y*9.)+vec3(.009,.024,.065)*exp(-d.y*3.);
+   vec2 sky=d.xy/max(.01,d.z);
+   vec2 o=uTrail>1.5?vec2(-.22,.199):vec2(.487,.224);
+   for(int j=0;j<2;j++){
+     vec2 q=j==0?(sky-o)*vec2(54.,61.):(sky-o-vec2(.078,.055))*107.;
+     float r=dot(q,q);
+     if(r<12.){
+       float phase=max(0.,dot(vec3(q,sqrt(max(0.,1.-r))),vec3(-.75,.42,.48)));
+       c+=vec3(.86,.74,.57)*((.07+phase)*(1.-smoothstep(.72,1.18,r))+.046*exp(-r*.52));
+     }
+   }
+ }
  // 火星上看到的太陽只有地球上的三分之二大
  if(uSun.y>-.037 && d.y>-.03 && dot(d,uSun)>.9999){float disc=smoothstep(.0064,.0048,acos(clamp(dot(d,uSun),-1.,1.)));float low=smoothstep(.0,.35,uSun.y);
  c+=disc*mix(vec3(2.2,2.7,3.4),vec3(26.,24.,21.),low)*vis*vis*smoothstep(-.03,-.005,d.y);}
  float night=uSky.w*vis;
  if(night>.02 && d.y>-.02){vec3 e=(uStar*vec4(d,0.)).xyz;vec3 q=e*170.;vec3 id=floor(q);float r=h3(id);vec3 f=fract(q)-.5;float s=0.;
-  if(r>.985 && dot(f,f)<.09){float tw=.8+.2*sin(uT*2.+r*400.);
-  s=smoothstep(.985,1.,r)*smoothstep(.30,.0,length(f))*(.35+1.5*pow(fract(r*917.),6.))*tw;}
+  if(r>(uTrail>0.?.947:.985) && dot(f,f)<.09){float tw=.8+.2*sin(uT*2.+r*400.);
+  s=smoothstep(uTrail>0.?.947:.985,1.,r)*(1.-smoothstep(.0,.30,length(f)))*(.35+1.5*pow(fract(r*917.),6.))*tw;}
   float b=dot(e,uBand)*4.2;float band=exp(-b*b);vec3 g=e*9.;float n=.5+.5*sin(g.x*1.7+sin(g.y*2.3+g.z))*sin(g.z*2.1+sin(g.x*1.3));
   c+=night*smoothstep(-.02,.18,d.y)*(vec3(1.,.95,.9)*s*.8+vec3(.020,.018,.022)*band*(.45+.8*n));}
  // 火衛一：又小又不圓，自西向東飛快移動；地球：像一顆藍白色的亮星
- vec3 m=d-uMoon.xyz;float md=length(m*vec3(1.,1.35,1.));if(dot(d,uMoon.xyz)>0.)c+=smoothstep(.0034,.0026,md)*vec3(.36,.32,.29)*uMoon.w*vis;
+ vec3 m=d-uMoon.xyz;float md=length(m*vec3(1.,1.35,1.));if(uTrail==0. && dot(d,uMoon.xyz)>0.)c+=smoothstep(.0034,.0026,md)*vec3(.36,.32,.29)*uMoon.w*vis;
  if(uEarth.w>0. && d.y>0. && dot(d,uEarth.xyz)>.998){float ed=acos(clamp(dot(d,uEarth.xyz),-1.,1.));c+=(smoothstep(.0022,.0004,ed)*2.4+exp(-ed*520.)*.35)*vec3(.72,.86,1.)*uEarth.w*vis*smoothstep(0.,.05,d.y);}
  c=tone(c);if(uTM.x>0.)c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/200.;gl_FragColor=vec4(c,1.);}`   // 直接輸出 8 位元時加一點抖動，天空的漸層才不會一圈一圈
 
@@ -73,7 +87,7 @@ export class Atmosphere {
   sun = new Vector3(0, 1, 0)          // 指向太陽
   k = [0, 1, 0, 0]                    // 給著色器的天空參數
   storm = 0; stormTarget = 0; stormRate = .06
-  canyon = false; hour = 9; density = .00042
+  nightTrail = 0; canyon = false; hour = 9; density = .00042
   light: DirectionalLight; dome: Mesh; mat: ShaderMaterial; env: BaseTexture
   exposure = 1; cave = 0
   /** 飛得多高（0 地面、1 快到太空）：天空變黑、星星露出來，地面照樣亮 */
@@ -91,7 +105,7 @@ export class Atmosphere {
     const engine = scene.getEngine()
     this.light = new DirectionalLight('sun', new Vector3(0, -1, 0), scene); this.light.shadowMinZ = 1; this.light.shadowMaxZ = 260
     this.dome = CreateSphere('sky', { diameter: 2, segments: 24, sideOrientation: 1 }, scene)
-    this.mat = toned(new ShaderMaterial('sky', scene, 'marsSky', { attributes: ['position'], uniforms: ['worldViewProjection', 'uSun', 'uSky', 'uMoon', 'uEarth', 'uT', 'uStar', 'uBand', ...TONE_U] }))
+    this.mat = toned(new ShaderMaterial('sky', scene, 'marsSky', { attributes: ['position'], uniforms: ['worldViewProjection', 'uSun', 'uSky', 'uMoon', 'uEarth', 'uT', 'uTrail', 'uStar', 'uBand', ...TONE_U] }))
     this.mat.backFaceCulling = false; this.mat.disableDepthWrite = true
     this.dome.material = this.mat; this.dome.infiniteDistance = true; this.dome.isPickable = false; this.dome.applyFog = false; this.dome.scaling.setAll(5000); this.dome.alwaysSelectAsActiveMesh = true
     this.dome.renderingGroupId = 0; this.dome.alphaIndex = -1000
@@ -152,7 +166,13 @@ void main(){vec3 n=normalize(vD);vec3 t=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.
       this.scene.environmentIntensity += 1.35 * K[3] * vis
     }
     this.vf.set(f[0], f[1], f[2], f[3]); const q = this.kg; this.vk.set(q[0], q[1], q[2], q[3])
-    const m = this.mat; m.setVector3('uSun', this.sun); const a = this.alt; m.setVector4('uSky', this.v0.set(K[0] * (1 - a), K[1] * (1 - a), K[2] * (1 - a), Math.max(K[3], a * .8))); m.setFloat('uT', this.t)
+    const m = this.mat
+    m.setFloat('uTrail', this.nightTrail)
+    if (this.nightTrail) {
+      li.intensity += .32*K[3]; li.diffuse.set(.49,.69,1)
+      this.scene.environmentIntensity += 1.55*K[3]
+    }
+    m.setVector3('uSun', this.sun); const a = this.alt; m.setVector4('uSky', this.v0.set(K[0] * (1 - a), K[1] * (1 - a), K[2] * (1 - a), Math.max(K[3], a * .8))); m.setFloat('uT', this.t)
     // 火衛一繞火星只要 7.65 小時，比火星自轉快，所以由西升、向東落
     const pa = this.hour / 24.65 * Math.PI * 2 * (24.65 / 7.65 - 1) * .5 + 2.2; m.setVector4('uMoon', this.v1.set(-Math.cos(pa) * .8, Math.sin(pa) * .75, -.55, Math.sin(pa) > 0 ? .35 + .65 * K[3] : 0))
     const e = Atmosphere.sunDir(this.hour - 1.9, this.ve); e.y += .04; e.normalize(); m.setVector4('uEarth', this.v2.set(e.x, e.y, e.z, Math.max(0, K[3] - .1)))

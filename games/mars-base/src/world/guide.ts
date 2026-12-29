@@ -40,10 +40,10 @@ export class Guide {
   constructor(s: Scene) {
     const g = this.mesh = new Mesh('guide', s), v = new VertexData(), w = .5, h = .24, q = .2
     v.positions = [-w, 0, -h, 0, 0, h, w, 0, -h, w, 0, -h - q, 0, 0, h - q, -w, 0, -h - q]; v.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]; v.uvs = new Array(12).fill(0); v.indices = [0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4]; v.applyToMesh(g)
-    const m = mat(s, 'guide', { color: [.05, .02, 0], emissive: [2.3, 1.02, .2], dust: 0, cut: false }); m.backFaceCulling = false; m.zOffset = -3; g.material = m; g.isPickable = false; g.alwaysSelectAsActiveMesh = true; g.thinInstanceSetBuffer('matrix', this.m, 16, false); g.setEnabled(false)
+    const m = mat(s, 'guide', { color: [.05, .02, 0], emissive: [3.2, 2.6, .84], dust: 0, cut: false }); m.backFaceCulling = false; m.zOffset = -3; g.material = m; g.isPickable = false; g.alwaysSelectAsActiveMesh = true; g.thinInstanceSetBuffer('matrix', this.m, 16, false); g.setEnabled(false)
     const o = this.ring = new Mesh('goalring', s), u = new VertexData(), ix: number[] = []; for (let i = 0; i < RN; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3)
     u.positions = this.rp; u.indices = ix; u.normals = Array.from({ length: (RN + 1) * 6 }, (_, i) => i % 3 === 1 ? 1 : 0); u.uvs = new Array((RN + 1) * 4).fill(0); u.applyToMesh(o, true)
-    const halo=mat(s,'halo',{color:[.05,.02,0],emissive:[1.85,.94,.27],alpha:.62,dust:0,cut:false})
+    const halo=mat(s,'halo',{color:[.05,.02,0],emissive:[3.2,2.6,.84],alpha:.9,dust:0,cut:false})
     halo.backFaceCulling=false;halo.zOffset=-3
     o.material = halo; o.isPickable = false; o.alwaysSelectAsActiveMesh = true; o.setEnabled(false)
   }
@@ -57,7 +57,7 @@ export class Guide {
     if (this.hold) return
     if (!on) this.rk = 0
     if (on && Math.hypot(x - this.rx, z - this.rz) > 3) { this.rk = 0; this.rx = x; this.rz = z } if (on) { this.rx = x; this.rz = z }
-    this.rk += ((on ? 1 : 0) - this.rk) * Math.min(1, dt * 5); if (this.rk < .03) { if (this.rl) { this.rl = 0; this.ring.setEnabled(false) } return } this.rt += dt; const P = this.rp, w = Math.max(.032, r * .019), R = r * .81 * this.rk * (1 + .035 * Math.sin(this.rt * 3.2))
+    this.rk += ((on ? 1 : 0) - this.rk) * Math.min(1, dt * 5); if (this.rk < .03) { if (this.rl) { this.rl = 0; this.ring.setEnabled(false) } return } this.rt += dt; const P = this.rp, w = Math.max(.06, r * .027), R = r * .81 * this.rk * (1 + .035 * Math.sin(this.rt * 3.2))
     for (let i = 0; i <= RN; i++) { const s = SC[i * 2], c = SC[i * 2 + 1]; for (let k = 0; k < 2; k++) { const q = R + (k ? w : -w), X = this.rx + s * q, Z = this.rz + c * q, o = (i * 2 + k) * 3; P[o] = X; P[o + 1] = T.height(X, Z) + .07; P[o + 2] = Z } }
     (this.rb ??= (this.ring.getVertexBuffer('position') as any)._buffer).updateDirectly(P, 0); if (!this.rl) { this.rl = 1; this.ring.setEnabled(true) }
   }

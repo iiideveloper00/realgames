@@ -9,21 +9,23 @@
 <link rel="icon" href="data:,">
 <style>html,body{background:#120d08;height:100%;margin:0;overflow:hidden}#cover{object-fit:cover;pointer-events:none;width:100%;height:100%;transition:opacity .6s;position:fixed;inset:0}#cover.off{opacity:0}</style>
 <link rel="preload" as="image" href="pic/home.webp">
-  <script type="module" crossorigin src="./assets/index-Cr57eALM.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/antgeo-1-0ya9Re.js">
+  <script type="module" crossorigin src="./assets/index-BsP1jTXJ.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/antgeo-OdIwjPBP.js">
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-Tajvzt7p.js">
-  <link rel="modulepreload" crossorigin href="./assets/rig-BJ6xRDBV.js">
-  <link rel="modulepreload" crossorigin href="./assets/chitin-Bg3m4EZh.js">
-  <link rel="modulepreload" crossorigin href="./assets/growth-D0o1eJRc.js">
-  <link rel="modulepreload" crossorigin href="./assets/nestview-DW941MMY.js">
-  <link rel="modulepreload" crossorigin href="./assets/foodgeo-Duojp6Az.js">
-  <link rel="modulepreload" crossorigin href="./assets/field-zDGGgNoe.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-CCnR_dXc.css">
+  <link rel="modulepreload" crossorigin href="./assets/rig-Cop_AygY.js">
+  <link rel="modulepreload" crossorigin href="./assets/chitin-b_XcrsAu.js">
+  <link rel="modulepreload" crossorigin href="./assets/pot-Djr0wQTg.js">
+  <link rel="modulepreload" crossorigin href="./assets/roommats-BOyDPEIJ.js">
+  <link rel="modulepreload" crossorigin href="./assets/growth-swrUVEF8.js">
+  <link rel="modulepreload" crossorigin href="./assets/nestview-lbDQev6Y.js">
+  <link rel="modulepreload" crossorigin href="./assets/foodgeo-BHV0_kz2.js">
+  <link rel="modulepreload" crossorigin href="./assets/field-Bec0o8gB.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-B9_lVIHk.css">
 </head>
 <body>
 <canvas id="view"></canvas>
 <img id="cover" src="pic/home.webp" alt="" draggable="false">
-<div id="ui"><div class="panel title on"><h1>螞蟻帝國</h1><div class="row"><button class="go" aria-label="開始" onclick="window.__tap=1;document.body.classList.add('queued')"><svg viewBox="0 0 32 32"><path d="M9 5.500c0-1.5 1.5-2.3 2.8-1.500l15 10.300c1.2.8 1.2 2.5 0 3.300L11.8 28c-1.3.8-2.8 0-2.8-1.500z" fill="currentColor"/></svg></button></div></div></div>
-<script>/* 程式沒載到、或這台開不起 3D：播放鈕變成「重來」，不要按了沒反應 */(function(){function f(e){var t=e&&e.target,b=document.querySelector('.go');if(window.__up||!b||(t&&t.tagName&&t.tagName!=='SCRIPT'&&t.tagName!=='LINK'))return;document.body.classList.remove('queued');b.innerHTML='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M25 10a11 11 0 1 0 2 8"/><path d="M26 4v7h-7"/></svg>';b.onclick=function(){location.reload()}}addEventListener('error',f,true);addEventListener('unhandledrejection',f)})()</script>
+<div id="ui"><div class="panel title on"><h1>螞蟻帝國</h1><div class="row"><button class="go" aria-label="玩" onclick="window.__tap=1;document.body.classList.add('queued')"><svg viewBox="0 0 32 32"><path d="M9 5.500c0-1.5 1.5-2.3 2.8-1.500l15 10.300c1.2.8 1.2 2.5 0 3.300L11.8 28c-1.3.8-2.8 0-2.8-1.500z" fill="currentColor"/></svg>玩</button></div></div></div>
+<script>/* 程式沒載到、或這台開不起 3D：播放鈕變成「重來」，不要按了沒反應 */(function(){function f(e){var t=e&&e.target,b=document.querySelector('.go');if(window.__up||!b||(t&&t.tagName&&t.tagName!=='SCRIPT'&&t.tagName!=='LINK'))return;if(t&&t.tagName==='SCRIPT'&&!location.search.includes('bootRetry=1')){var url=new URL(location.href);url.searchParams.set('bootRetry','1');if(window.__tap)url.searchParams.set('play','1');location.replace(url);return}document.body.classList.remove('queued');b.setAttribute('aria-label','再試一次');b.innerHTML='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M25 10a11 11 0 1 0 2 8"/><path d="M26 4v7h-7"/></svg>';b.onclick=function(){location.reload()}}if(new URLSearchParams(location.search).get('play')==='1'){window.__tap=1;document.body.classList.add('queued')}addEventListener('error',f,true);addEventListener('unhandledrejection',f)})()</script>
 </body>
 </html>

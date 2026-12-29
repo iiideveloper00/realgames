@@ -19,6 +19,26 @@ function setup(type: string) {
   }
   return { run, g }
 }
+it('找隕石先導向車，近處可撿，第五顆後指向金色隕石再回家',()=>{
+  const {run,g}=setup('meteor')
+  run.total=5
+  run.ps=Array.from({length:6},(_,i)=>new Vector3(60+i*40,0,0))
+  run.ms=run.ps.map((_:unknown,i:number)=>({isEnabled:()=>i<5?i>=run.got:!run.extra}))
+  expect(run.mi(g)).toBe('wheel')
+  expect(run.at(g)).toBe(g.rover.root.absolutePosition)
+  g.mode='drive'
+  expect(run.at(g)).toBe(run.ps[0])
+  g.mode='walk';g.hero.pos.x=59
+  expect(run.at(g)).toBe(run.ps[0])
+  expect(run.phase(g)).toBe(1)
+  run.got=5;g.mode='drive'
+  expect(run.at(g)).toBe(run.ps[5])
+  expect(run.mi(g)).toBe('star')
+  run.extra=1
+  expect(run.mi(g)).toBe('home')
+  expect(run.phase(g)).toBe(2)
+  expect(run.at(g).z).toBe(-6.7)
+})
 it('快遞徒步先指車，穿旗門要開車，翻車先讓玩家做', () => {
   const { run, g } = setup('rally')
   run.ps = [Vector3.Zero(), new Vector3(30, 0, 30)]
@@ -32,7 +52,10 @@ it('快遞徒步先指車，穿旗門要開車，翻車先讓玩家做', () => {
   g.rover.flipped = 9
   run.tick(g, .05)
   expect(g.rover.right).not.toHaveBeenCalled()
-  g.rover.flipped = 11
+  g.rover.flipped = 19
+  run.tick(g, .05)
+  expect(g.rover.right).not.toHaveBeenCalled()
+  g.rover.flipped = 21
   run.tick(g, .05)
   expect(g.rover.right).toHaveBeenCalledOnce()
   expect(g.hud.assisting).toHaveBeenCalledOnce()
@@ -129,7 +152,9 @@ it('首次點火輕點後放開，暫停取消，超時輔助不授予技能', (
   expect(g.snd.boom).toHaveBeenCalledOnce()
   expect(g.learn).toHaveBeenCalledWith('launch')
   g.mini = new Launch(nop)
-  push(201, false)
+  push(399, false)
+  expect(g.snd.boom).toHaveBeenCalledOnce()
+  push(2,false)
   expect(g.snd.boom).toHaveBeenCalledTimes(2)
   expect(g.hud.assisting).toHaveBeenCalledOnce()
   expect(g.learn).toHaveBeenCalledOnce()

@@ -112,9 +112,9 @@ try {
     latch:{t:target,n:0,left:1,side:1}})
   for(let i=0;i<450;i++)Game.prototype.thrashing.call(g,0.05,false)
   assert.ok(g.latch && !c.known('shake'))
-  for(let i=0;i<3;i++)Game.prototype.thrashing.call(g,0.05,true)
+  Game.prototype.thrashing.call(g,0.05,true)
   assert.ok(!g.latch && c.known('shake'))
-  console.log('shake waits for three hits OK')
+  console.log('shake waits for one deliberate tap OK')
   g.grap={v:0.45,pull:0.15,tap:0,t:target,ax:1,az:0,left:4.5,gap:6,done:ok=>assert.ok(ok)}
   const contest={...g.grap}
   target.dead=true
@@ -123,7 +123,7 @@ try {
   target.dead=false;g.grap=contest
   for(let i=0;i<450;i++)Game.prototype.pushing.call(g,0.05,false)
   assert.ok(g.grap && !c.known('push'))
-  for(let i=0;i<10 && g.grap;i++)Game.prototype.pushing.call(g,0.05,true)
+  Game.prototype.pushing.call(g,0.05,true)
   assert.ok(!g.grap && c.known('push'))
   console.log('grapple waits for winning taps OK')
   // Hiding now crouches and leaves cover automatically.
@@ -153,13 +153,15 @@ try {
   for(let i=0;i<300;i++)c.waiting(.05)
   assert.ok(!c.done('rally')&&!input.skill,'never take over a held stick')
   input.stick=null
-  for(let i=0;i<205;i++)c.waiting(.05)
+  for(let i=0;i<400;i++)c.waiting(.05)
+  assert.ok(!c.done('rally')&&!input.skill)
+  for(let i=0;i<45;i++)c.waiting(.05)
   assert.ok(c.carry('rally') && input.skill && !c.known('rally'))
   input.skill=false;p.data.skillGlow=false;g.hot=true;tick(600)
   assert.ok(!input.act && !c.done('bite'),'idle help must stop after one step')
-  reset();save.tut.bite=1;g.hot=true;tick(399)
+  reset();save.tut.bite=1;g.hot=true;tick(439)
   assert.ok(!input.act);tick(1);assert.ok(input.act)
-  console.log('held stick, one idle step, 10/20s rescue and no credit OK')
+  console.log('held stick, one idle step, 20s replay + 2s rescue and no credit OK')
   reset()
   g.ctx='dash';g.held={};g.acting=true;tick(10)
   assert.notEqual(c.op,'dash')
@@ -320,7 +322,7 @@ try {
   const audio=new Audio_()
   let decoded=0
   globalThis.OfflineAudioContext=class {async decodeAudioData(){decoded++;return {}}}
-  globalThis.fetch=async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)})
+  globalThis.fetch=async()=>new Response(new Uint8Array(1))
   await audio.load(noop)
   assert.ok(decoded>0 && decoded===audio.names.length && !audio.ctx)
   console.log('short SFX predecode OK')
@@ -366,7 +368,10 @@ try {
   lib.loadSave()
   assert.equal(save.h.relic.shell,7)
   assert.ok(save.reunion)
-  assert.ok(get('card').innerHTML.includes('孩子離巢了') && names.every(n=>get('card').innerHTML.includes(n)))
+  assert.deepEqual(fish.last.left,names)
+  assert.ok(names.every(n=>save.h.fam.grown.some(k=>k.n===n)))
+  assert.match(get('card').innerHTML,/[★☆]{3}/)
+  assert.ok(!get('card').innerHTML.includes('孩子離巢了'))
   checkText(get('card').innerHTML)
   assert.equal(save.h.n,1)
   assert.equal(save.h.fam.gen,2)

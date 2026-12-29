@@ -1,3 +1,4 @@
+import { unpackGround } from './opening'
 /** 下載與轉檔的看門：不管哪個檔案有進展都算活著，整整 20 秒全部沒動靜才算卡住（網路慢的人不會被誤判） */
 const LIMIT = 20; let idle = 0, clock = 0; const waits = new Set<() => void>()
 export const beat = () => { idle = 0; (globalThis as any).__idle = 0 }
@@ -18,5 +19,10 @@ async function one(url: string, signal: AbortSignal) {
 }
 /** 抓一個檔案。斷線會再試幾次（約 12 秒內），檔案不存在就馬上放棄 */
 export async function grab(url: string, tries = 5): Promise<ArrayBuffer> {
-  for (let k = 0; ; k++) try { const c = new AbortController(); return await watch(one(url, c.signal), () => c.abort()) } catch (e) { if (e instanceof Gone || k >= tries) throw e; await new Promise((r) => setTimeout(r, 800 * (k + 1))) }
+  for (let k = 0; ; k++) try { const c = new AbortController(); const b = await watch(one(url, c.signal), () => c.abort())
+    if (import.meta.env.VITE_PACKED && url.endsWith('.bin')) {
+      const raw = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+      return url === 'world/ground.bin' ? unpackGround(raw) : raw
+    }
+    return b } catch (e) { if (e instanceof Gone || k >= tries) throw e; await new Promise((r) => setTimeout(r, 800 * (k + 1))) }
 }

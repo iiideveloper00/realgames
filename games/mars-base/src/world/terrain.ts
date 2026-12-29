@@ -37,10 +37,12 @@ export class Terrain {
   private root: Node = { x: -4096, z: -4096, s: 8192 }; private idx!: Uint16Array; private budget = 0; nodes = 0
   constructor(private scene: Scene) {}
   async load() {
-    const [m, a, b] = await Promise.all([get('./data/terrain.json').then(r => r.json()), bin('./data/height1.bin', 2101250), bin('./data/far.bin', 132098)])
-    this.meta = m
-    this.h = await undelta(a, 1025, m.lo, m.hi); this.far = conv(b, m.flo, m.fhi)
-    await breathe(); this.carve()
+    // 先讓小 mip 和物理引擎一起下載。材質到第一格繪圖才會讀取大氣資料。
+    const s = this.scene, T = (f: string, l = false) => tex(s, f, 1, l), nr = T('terrain_n.webp', true), sp = T('terrain_s.webp', true)
+    for (const t of [nr, sp]) { t.wrapU = t.wrapV = 0 }
+    this.flightMaps = { tReg: T('regolith.webp'), tRegN: T('regolith_n.webp', true), tRock: T('rock.webp'), tRockN: T('rock_n.webp', true), tIceT: T('ice.webp') }
+    this.mat = mat(s, 'terrain', { rough: .95, dust: 0, cut: false }); this.plug = new TerrainPlugin(this.mat, { tNrm: nr, tSpl: sp, ...this.flightMaps, tBed: T('bedrock.webp'), tBedN: this.strataNormal = T('bedrock_n.webp', true), tSand: T('sand.webp'), tSandN: T('sand_n.webp', true) })
+    this.mat.specularIntensity = .55;
     // 索引：主面＋四邊裙襬
     const I: number[] = [], w = Q + 1
     for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const p = j * w + i; I.push(p, p + 1, p + w + 1, p, p + w + 1, p + w) }
@@ -48,11 +50,27 @@ export class Terrain {
     const skirt = (get: (i: number) => number, flip: boolean) => { for (let i = 0; i < Q; i++) { const p = get(i), q = get(i + 1), r = k + i, s = k + i + 1; flip ? I.push(p, r, q, q, r, s) : I.push(p, q, r, q, s, r) } k += w }
     skirt(i => i, true); skirt(i => Q * w + i, false); skirt(i => i * w, false); skirt(i => i * w + Q, true)   // 要從外面看得到，才補得住粗細磚之間的縫
     this.idx = new Uint16Array(I)
-    const s = this.scene, T = (f: string, l = false) => tex(s, f, 1, l), nr = T('terrain_n.webp', true), sp = T('terrain_s.webp', true)
-    for (const t of [nr, sp]) { t.wrapU = t.wrapV = 0 }
-    this.flightMaps = { tReg: T('regolith.webp'), tRegN: T('regolith_n.webp', true), tRock: T('rock.webp'), tRockN: T('rock_n.webp', true), tIceT: T('ice.webp') }
-    this.mat = mat(s, 'terrain', { rough: .95, dust: 0, cut: false }); this.plug = new TerrainPlugin(this.mat, { tNrm: nr, tSpl: sp, ...this.flightMaps, tBed: T('bedrock.webp'), tBedN: this.strataNormal = T('bedrock_n.webp', true), tSand: T('sand.webp'), tSandN: T('sand_n.webp', true) })
-    this.mat.specularIntensity = .55; this.pool(); this.lands[0] = { h: this.h, far: this.far, meta: m, nrm: nr, spl: sp, pitY: this.pitY }
+    const [m, base, b] = await Promise.all([get('./data/terrain.json').then(r=>r.json()),
+      bin('./data/height1.bin'),bin('./data/far.bin',132098)])
+    this.meta=m
+    this.far=conv(b,m.flo,m.fhi)
+    if(import.meta.env.PROD){
+      const worker=new Worker(new URL('./height.worker.ts',import.meta.url),{type:'module'})
+      try{
+        await new Promise<void>((resolve,reject)=>{
+          worker.onerror=reject
+          worker.onmessage=({data})=>{
+            if(data.error)return reject(Error(data.error))
+            this.h=data.h;this.indices=data.big;resolve()
+          }
+          worker.postMessage({base,lo:m.lo,hi:m.hi,indices:this.idx,slots:SLOTS},[base])
+          // 細部下載期間先解低解析網格、基地高度和地磚索引。碰撞只建立一次。
+          bin('./data/height1.part?zigzag=1').then(detail=>worker.postMessage({detail},[detail])).catch(reject)
+        })
+      }finally{worker.terminate()}
+    }else this.h=await undelta(base,m.n,m.lo,m.hi)
+    this.carve()
+    this.pool(); this.lands[0] = { h: this.h, far: this.far, meta: m, nrm: nr, spl: sp, pitY: this.pitY }
   }
   pitY = 0; cave: Cave | null = null; private plug!: TerrainPlugin; private lands: (Land | null)[] = [null, null]; /** 0 基地、1 大峽谷 */ land = 0; canyon!: CMeta
   /** 先把大峽谷抓下來解開（不影響現在這片地） */
@@ -95,10 +113,12 @@ export class Terrain {
   private vb!: DataBuffer; private freeS: number[] = []; private f32 = new Float32Array(NV * SB / 4); private i16 = new Int16Array(this.f32.buffer); private u8 = new Uint8Array(this.f32.buffer)
   /** plain：燈照不到的磚；lit：至少有一盞燈照到的磚 */
   meshes: Mesh[] = []; private near: Tile[] = []; private runs: [Tile[], number][] = [[[], 0], [[], 0]]; tris = 0; private off = false
+  private indices?:Uint32Array
   private pool() {
     const e = this.scene.getEngine() as Engine; this.vb = e.createDynamicVertexBuffer(SLOTS * NV * SB); for (let i = SLOTS - 1; i >= 0; i--) this.freeS.push(i)
     const b = new Buffer(e, this.vb, true, SB, false, false, true), P = new VertexBuffer(e, b, 'position', { updatable: true, stride: SB, offset: 0, size: 3, type: VertexBuffer.FLOAT, useBytes: true }), N = new VertexBuffer(e, b, 'normal', { updatable: true, stride: SB, offset: 12, size: 3, type: VertexBuffer.SHORT, normalized: true, useBytes: true })
-    const nI = this.idx.length, big = new Uint32Array(SLOTS * nI); for (let s = 0, o = 0; s < SLOTS; s++) for (let i = 0, b = s * NV; i < nI; i++) big[o++] = this.idx[i] + b
+    const nI = this.idx.length, big = this.indices ?? new Uint32Array(SLOTS * nI); if (!this.indices) for (let s = 0, o = 0; s < SLOTS; s++) for (let i = 0, b = s * NV; i < nI; i++) big[o++] = this.idx[i] + b
+    this.indices=undefined
     const gl = (e as any)._gl as WebGL2RenderingContext, md = gl.getExtension('WEBGL_multi_draw') as any   // 有這個功能就一次把整排磚送出去；沒有就一塊一塊畫
     let first: Mesh | null = null; this.meshes = ['ground', 'groundL'].map((nm, k) => {
       const m = new Mesh(nm, this.scene); if (first) first.geometry!.applyToMesh(m); else { m.setVerticesBuffer(P, false); m.setVerticesBuffer(N, false); m.setIndices(big, SLOTS * NV); first = m } m.material = this.mat; m.receiveShadows = true; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.doNotSyncBoundingInfo = true; m.freezeWorldMatrix(); m.isVisible = false; if (!k) (m as any).noLamp = true

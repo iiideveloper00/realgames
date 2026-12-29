@@ -16,7 +16,7 @@ const build=await rolldown({input:'check',platform:'node',plugins:[{name:'check'
 await build.write({file,codeSplitting:false})
 process.on('exit',()=>unlinkSync(file))
 const {ShaderLib,Vector3,Scene,makeMaterials,TEX,M,BurrowScene,Flood}=await import(pathToFileURL(file))
-globalThis.fetch=async path=>({blob:()=>({path,bytes:readFileSync('public/'+path)})})
+globalThis.fetch=async path=>({ok:true,blob:()=>({path,bytes:readFileSync('public/'+path)})})
 globalThis.createImageBitmap=async pic=>pic
 makeMaterials()
 const prepared=new Set()
@@ -48,12 +48,13 @@ assert.equal(view.stones.material.map,TEX.rock)
 assert.equal(view.timbers.material,M.bark)
 assert.match(shader(view.larvae.material).vertexShader,/cos\(z\*17\./)
 assert.match(shader(view.ants.sets[1].mesh.material).vertexShader,/partM\(\)/)
-assert.match(earth.fragmentShader,/uv\/=26\./)
+assert.ok(earth.fragmentShader.includes('*uv/22.'))
+assert.match(earth.fragmentShader,/dampSoil/)
 assert.match(earth.fragmentShader,/soilN,uv\*2\.7/)
 assert.match(rock.fragmentShader,/float S=34\./)
 assert.match(view.water.front.material.fragmentShader,/skyCol\(R\)/)
 assert.equal(view.water.front.material.uniforms.stream.value,view.water.mask)
-console.log('PASS 土、木、岩、草、天空插槽及色彩空間，剖面 UV 26 和 26/2.7，岩石 34')
+console.log('PASS 土、木、岩、草、天空插槽及色彩空間，剖面 UV 22 和 22/2.7，岩石 34')
 
 const p=wall.geometry.attributes.position, index=wall.geometry.index.array
 assert.equal(index.length,208*92*6)
@@ -115,7 +116,7 @@ for(let i=0;i<5;i++) {
     }
   }
 }
-assert.ok(peak<295000&&calls<105)
+assert.ok(view.roots.count>0&&peak<=280000&&calls<105)
 assert.ok(view.ants.sets[1].mesh.geometry.index.count>300)
 assert.ok(view.ants.sets[2].mesh.geometry.index.count>300)
 assert.ok(view.ants.sets[1].data.every(Number.isFinite))

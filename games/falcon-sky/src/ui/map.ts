@@ -47,7 +47,7 @@ export class GameMap {
   isOpen = false
   private img = new Image(); private box!: HTMLElement; private lastT = -1; private name = ''
   private cx = 0; private cz = 0; private k = .1; private raf = 0
-  private at = 0
+  private at = -1
   private version = 0
   async ready() {
     const img = this.mr.querySelector('img'), version = ++this.version
@@ -65,12 +65,12 @@ export class GameMap {
     const img = this.mr.querySelector('img')!
     img.style.visibility = 'hidden'; img.src = FILES[place]; void this.ready()
   }
-  constructor() { this.img.decoding = 'async'; this.img.src = FILES[0]; for (const k of ['perch', 'light', 'nest', 'prey', 'flock', 'eagle', 'mate', 'swarm', 'thermal', 'family', 'quill'] as Icon[]) icon(k, TINT[k] ?? '#ffffff') }
+  constructor() { this.img.decoding = 'async'; for (const k of ['perch', 'light', 'nest', 'prey', 'flock', 'eagle', 'mate', 'swarm', 'thermal', 'family', 'quill'] as Icon[]) icon(k, TINT[k] ?? '#ffffff') }
 
   /** 飛行中的小地圖：前進方向朝上。底圖固定一張，只移動和旋轉；標記固定幾顆輪流用，不重畫任何東西 */
   private mr!: HTMLElement; private pins: { e: HTMLElement; k: string; on: boolean; x: number; y: number }[] = []; private dots: HTMLElement[] = []; private rad!: HTMLElement; private north!: HTMLElement; private di = 0; private rk = NaN; private nx = NaN; private nz = NaN; private bearing = NaN; private used = 0
   mount(box: HTMLElement) {
-    this.box = box; box.querySelector('.mm')!.innerHTML = `<div class="mr"><img src="./tex/map.webp" decoding="async" alt=""><i class="rd"></i>${'<i class="dt"></i>'.repeat(14)}</div><i class="no">北</i>${'<i class="pn"></i>'.repeat(12)}<i class="me">${`<svg viewBox="0 0 24 24"><path d="${FALCON}" fill="#fff" stroke="#0b1620" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"/></svg>`}</i>`
+    this.box = box; box.querySelector('.mm')!.innerHTML = `<div class="mr"><img decoding="async" alt=""><i class="rd"></i>${'<i class="dt"></i>'.repeat(14)}</div><i class="no">北</i>${'<i class="pn"></i>'.repeat(12)}<i class="me">${`<svg viewBox="0 0 24 24"><path d="${FALCON}" fill="#fff" stroke="#0b1620" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"/></svg>`}</i>`
     this.mr = box.querySelector('.mr')!; this.rad = box.querySelector('.rd')!; this.north = box.querySelector('.no')!; this.dots = [...box.querySelectorAll<HTMLElement>('.dt')]; this.pins = [...box.querySelectorAll<HTMLElement>('.pn')].map(e => ({ e, k: '', on: false, x: -1, y: -1 }))
   }
   /** 走過的路：每秒留一點，固定 14 顆輪流用 */

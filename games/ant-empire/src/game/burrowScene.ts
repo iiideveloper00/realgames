@@ -15,6 +15,7 @@ import { BurrowWater } from './burrowWater'
 export interface Grain {x:number;y:number;dx:number;dy:number;life:number;blue:boolean}
 const assets=['soil','soil_n','rock','rock_n','bark','bark_n','blade','moss','pano']
 const matrix=new T.Matrix4(),rot=new T.Quaternion(),size=V(),pos=V()
+const rootTurn=new T.Euler()
 const facing=V(),old=V(),next=V(),prev=V(),across=V()
 const warm=new T.Color(0xffd998),cool=new T.Color(0xcfe6ff)
 // 蟻室內錯開長腹與幼蟲。最後一席留給蟻后，朝向隨洞口左右翻轉。
@@ -47,6 +48,7 @@ export class BurrowScene {
   private stones=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({
     map:slot('rock').value,normalMap:slot('rock_n').value,roughness:.85
   }),272)
+  private roots=new T.InstancedMesh(new T.CylinderGeometry(.06,1,1,5,3,true),M.bark,156)
   private timbers=new T.InstancedMesh(new T.CylinderGeometry(.14,.19,2.45,7),M.bark,120)
   private key=new T.DirectionalLight(0xffdfb0,3.5)
   private window=new T.PointLight(0xffbd79,55,15,1.8)
@@ -61,8 +63,11 @@ export class BurrowScene {
     this.key.position.set(-20,42,48)
     for(const light of [this.key,this.window]) {light.layers.enable(EYE); scene.add(light)}
     this.cam.position.z=40
-    this.group.add(wall(this.field,this.rooms,this.shade,this.shadows),...planting(),...this.rocks.map(r=>r.mesh),this.stones,this.timbers,this.larvae)
-    for(const m of [this.stones,this.timbers,this.larvae]) { m.frustumCulled=false; m.count=0 }
+    this.group.add(wall(this.field,this.rooms,this.shade,this.shadows),...planting(),...this.rocks.map(r=>r.mesh),this.stones,this.roots,this.timbers,this.larvae)
+    for(const m of [this.stones,this.roots,this.timbers,this.larvae]) { m.frustumCulled=false; m.count=0 }
+    const root=this.roots.geometry.attributes.position
+    for(let i=0;i<root.count;i++)root.setX(i,root.getX(i)+.63*Math.sin(8*root.getY(i)+.8))
+    this.roots.geometry.computeVertexNormals()
     const color=new T.Color()
     for(let i=0;i<272;i++) this.stones.setColorAt(i,color.setRGB(.64,.42,.27).multiplyScalar(.6+this.random()*1.6))
     scene.add(this.group)
@@ -99,7 +104,24 @@ export class BurrowScene {
       matrix.makeRotationZ(angle).scale(size.set(r*1.35,r*.82,r)).setPosition(x,-y,.04-depth*d)
       this.stones.setMatrixAt(this.floorCount++,matrix)
     }
-    for(let i=0;i<136;i++) scatter(random()*86-3,random()*39,.08+random()**3*.5)
+    // 採樣洞頂與兩側的切面。根的粗端埋入表土，細端沿斷面垂入洞內。
+    this.roots.count=0
+    for(let j=1;j<36;j++)for(let i=1;i<W-1;i++){
+      const d=this.field.at(i,j)
+      if(d<.08||d>.57)continue
+      if(this.floorCount<76&&random()<.32)scatter(i,j,.09+random()**2*.38)
+      if(this.roots.count>=154||random()>.34||this.field.at(i,j+1)<d+.2)continue
+      const h=.47+random()**2*1.86, w=.046+random()*.093
+      for(let k=0;k<2;k++){
+        const len=h*(k?.56:1)
+        rot.setFromEuler(rootTurn.set(.52+random()*.6,random()*.3,Math.PI+random()*1.1-.55))
+        pos.set(0,len*.5,0).applyQuaternion(rot)
+        pos.x+=i;pos.y-=j;pos.z+=.09-depth*d
+        this.roots.setMatrixAt(this.roots.count++,matrix.compose(pos,rot,size.set(w,len,w)))
+      }
+    }
+    send(this.roots.instanceMatrix,this.roots.count)
+    for(let i=0;i<98;i++) scatter(random()*86-3,random()*39,.08+random()**3*.5)
     for(const [x,y,w,h] of s.rocks) for(let i=0;i<22;i++) {
       const a=random()*3.14
       scatter(x+(w+.33)*Math.cos(a),y+h*Math.sin(a),.14+random()*.56)
@@ -182,6 +204,16 @@ export class BurrowScene {
         splash(a.from[0]+Math.cos(i*9)*u*2.4,a.from[1]-4.6*u*(1-u),-1.6,.11+.14*(1-u),1.3)
       }
     }
+    // 水道中往下的格段有懸滴，重力加速，落底時收扁。
+    for(const a of s.springs)if(s.march>=a.opens){
+      const n=Math.min(a.path.length,Math.ceil(a.front))
+      for(let j=1;j<n&&count<32;j+=3){
+        const k=a.path[j]
+        if(k-a.path[j-1]!==W)continue
+        const u=(t*1.56+j*.37)%1
+        splash(k%W+.48*Math.sin(j),Math.floor(k/W)-.93+1.74*u*u,-2.37,.13,1+u*2)
+      }
+    }
     if(s.hard) for(let i=0;i<50;i++) {
       const u=(t*1.46+i*.433)%1,x=(i*13.71+t*6)%96-8
       const h=(s.flood?1.1+Math.sin(i*7)*.7:.3)*(1-.7*calm)
@@ -204,18 +236,18 @@ export class BurrowScene {
     this.stones.material.map=slot('rock').value; this.stones.material.normalMap=slot('rock_n').value
     U.uTime.value=t
     this.water.update(s,t,calm); this.march(dt,calm); this.particles(particles,t,calm)
-    const cam=this.cam, z=1+2.35*calm, w=width/sx/z,h=height/sy/z
+    const cam=this.cam, z=1+2.56*calm, w=width/sx/z,h=height/sy/z
     const impact=s.hard&&f?Math.exp(-((s.tide-s.start[1])**2)*.21):0
     cam.left=-w/2; cam.right=w/2; cam.top=h/2; cam.bottom=-h/2; cam.aspect=width/height
     cam.position.x=lerp((width/2-left)/sx,s.home[0],calm)+impact*.13*Math.sin(t*28)
     // 操作期間正對格心，洪峰後才從上方斜看，繞著後壁上的育嬰室推近。
-    cam.rotation.x=-calm*.14
+    cam.rotation.x=-calm*.225
     cam.position.y=-lerp((height/2-top)/sy,s.home[1]+.75,calm)+(shake*.44+impact*.26)*Math.sin(t*43)
       -(cam.position.z+depth)*Math.tan(cam.rotation.x)
     cam.updateProjectionMatrix()
     this.key.color.copy(cool).lerp(warm,.34+.66*calm)
     this.key.intensity=3.3+calm*.62+Math.max(0,shake-.27)*4
-    this.window.intensity=47+calm*19+Math.sin(t*1.6)*2
+    this.window.intensity=62+calm*19+Math.sin(t*1.6)*2
     this.engine.post.storm=.34*(1-calm)
     this.engine.post.render(this.scene,cam,false)
   }

@@ -21,6 +21,8 @@ export async function bayTest({g,m,advance,save,nextTrek,loadSave,run,daily}){
   await advance(90);assert.ok(!save.tut.dive)
   if(run===24){
     await advance(355)
+    assert.equal(g.bay.run.step,0,'show dive again before helping')
+    await advance(360)
     assert.equal(save.bay[18].skips,1);assert.ok(!save.tut.dive)
     await advance(1500)
     assert.ok(g.bay.run.step===1 && g.bay.phase==='surface' && !save.tut.dive,'one idle dive only')

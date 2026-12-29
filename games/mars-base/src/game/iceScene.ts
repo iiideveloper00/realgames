@@ -75,21 +75,38 @@ export function icePaint(scene: Scene, terrain: Terrain['flightMaps'], water = f
             float frost=smoothstep(.65,.94,mix(grain,vein,.35));
             float crack=(1.-smoothstep(.002,.009,abs(vein-.68)))*smoothstep(.69,.83,grain);
             float rim=pow(1.-min(1.,abs(dot(V,N))),3.);
-            float glow=spill(beacon)+.65*spill(last);
+            // 燈斑穿過薄冰，壓力裂縫與冰下夾氣層有不同的深度。
+            vec3 ray=p-drone;
+            float lamp=spill(drone)*(1.+2.4*smoothstep(.32,.96,dot(normalize(ray),vec3(0.,-.43,.90))));
+            float glow=lamp+1.25*spill(beacon)+.56*spill(last);
+            float thick=smoothstep(.24,.93,vein*.6+grain*.4+.16*sin(P.z*.19+P.x*.32));
+            vec2 fault=mat2(.86,.51,-.51,.86)*uv+vec2(vein*.67,grain*.45);
+            vec2 seam=abs(fract(fault*vec2(.12,.23)+.31)-.5);
+            float gap=min(seam.x,seam.y+.055*seam.x);
+            crack=max(crack,(1.-smoothstep(.001,.006+min(.012,fwidth(gap)),gap))*(.35+.65*thick));
+            vec2 cellUV=uv*3.1+h*.095+V.xy*.22;
+            vec2 seed=fract(floor(cellUV)*mat2(.319,.743,.851,.239));
+            float bead=length(fract(cellUV)-.24-.52*seed);
+            float bubble=(1.-smoothstep(.035,.12,bead))*step(.64,seed.x)*smoothstep(.46,.84,grain);
+            float poolLight=glow*(.48+.52*abs(dot(N,normalize(ray))));
+
             float r=distance(P.xz,vec2(0.,609.));
             float wave=lit*(1.-smoothstep(0.,5.,abs(r-lit*43.)));
             float pool=lit*exp(-r*.039);
-            vec3 through=vec3(.026,.32,.46)*(glow+pool+wave*.85);
-            vec3 scatter=mix(vec3(.009,.043,.09),vec3(.18,.39,.52),frost*frost);
-            a=scatter*(.36+light*.85+.37*vein)+through*(.38+frost);
-            a+=vec3(.36,.67,.81)*(.19*crack+.28*rim+.62*pow(max(0.,dot(reflect(-V,N),S)),42.));
-            a*=c.b;
+            vec3 deep=mix(vec3(.003,.017,.051),vec3(.018,.16,.205),thick);
+            vec3 frostColor=mix(deep,vec3(.32,.53,.58),frost*frost*.86);
+            float energy=.085+.22*light+poolLight*.98+pool*.69+wave*.81;
+            vec3 through=vec3(.017,.3,.41)*(.4+thick)*(pool+wave+poolLight*.38);
+            a=(frostColor*energy+through)*c.b;
+            a+=vec3(.52,.81,.93)*(.56*crack+.17*rim+.84*bubble)*energy;
+            a+=vec3(.72,.93,1.)*pow(max(0.,dot(reflect(-V,N),normalize(-ray))),32.)*lamp*.43;
             if(kind==7.){
-              alpha=.54+.24*frost;
-              a=a*.58+through*.72+vec3(.1,.24,.32)*rim+vec3(.22,1.,1.15)*pool*(1.5-frost+2.*crack);
+              alpha=clamp(.32+.27*frost+.2*rim+.36*crack,.28,.93);
+              a=a*.71+through*.34+vec3(.26,.6,.68)*(rim*.27+pool*(.19+crack));
             }
-            if(kind==8.)a*=vec3(.43,.66,.8);
-            if(kind==9.)alpha=.25+.38*frost+.22*crack;
+            if(kind==8.)a*=vec3(.29,.55,.69);
+            if(kind==9.)alpha=.18+.39*frost+.27*crack;
+            if(cave>.5)a*=mix(1.,.13,smoothstep(22.+lit*36.,67.+lit*44.,d));
           }
         }else{
           vec3 texel=texture2D(wear,st).rgb;
@@ -107,8 +124,8 @@ export function icePaint(scene: Scene, terrain: Terrain['flightMaps'], water = f
           if(c.b>1.5)a=vec3(.33,1.8,2.)*(.9+.1*sin(t*3.+p.z));
         }
         if(p.y<.12)a*=.48+.52*smoothstep(.15,1.45,distance(p.xz,drone.xz));
-        vec3 fog=cave>.5?vec3(.008,.026,.059):skyCol(normalize(vec3(-V.x,max(-V.y,.012),-V.z)),S,day,.6);
-        float density=cave>.5?.006:.00042*exp(-.012*max(0.,eye.y+p.y)*.5);
+        vec3 fog=cave>.5?vec3(.002,.006,.016):skyCol(normalize(vec3(-V.x,max(-V.y,.012),-V.z)),S,day,.6);
+        float density=cave>.5?.009:.00042*exp(-.012*max(0.,eye.y+p.y)*.5);
         float fade=max(1.-exp(-density*d),smoothstep(76.,132.,d));
         gl_FragColor=vec4(tone(mix(a,fog,fade)),alpha);
       }`
@@ -164,7 +181,9 @@ function upland(height:(x:number,z:number)=>number) {
   const y=(x:number,z:number)=>{
     const d=Math.max(0,Math.abs(x)-16,z-291)
     const ground=Math.min(1,d/34)*(13+Math.max(-8,Math.min(28,height(x*2,z-140)*.82)))
-    if(z<=272 || z>=300)return ground
+    // 沙脊在岩腳迎風面堆高，避開航道和停機坪。
+    const bank=Math.max(0,1-Math.abs(Math.abs(x)-17-2*Math.sin(z*.071))/7)
+    if(z<=272 || z>=300)return ground+Math.min(1,Math.abs(z-272)/10)*bank*bank*(.68+.44*Math.sin(z*.19+x*.37))
     const a=Math.abs(x)
     return Math.max(ground,Math.min((z-272)*.55,(300-z)*.33,(a-6)*.68,(32-a)*.4))
   }
@@ -177,6 +196,31 @@ function upland(height:(x:number,z:number)=>number) {
   return g
 }
 
+// 每塊碎岩有獨立的斷面、斜頂與埋入沙面的暗根。湖岸用相同輪廓向下鏡射。
+function shard(g:Geo,x:number,z:number,r:number,h:number,ice:boolean,random:()=>number) {
+  const count=5+Math.floor(random()*4), angle=random()*pi, tilt=random()*.64-.32
+  const corners=Array.from({length:count},(_,i)=>{
+    const a=i*pi*2/count+angle, size=r*(.68+random()*.38)
+    return [size*Math.cos(a),size*Math.sin(a)*.77,.64+random()*.36]
+  })
+  const skew=r*(random()-.5)*.7, cap=.16+random()*.47
+  for(const sign of ice?[1,-1]:[1]){
+    const kind=ice?(sign>0?6:8):5
+    for(let j=0;j<count;j++){
+      const a=corners[j],b=corners[(j+1)%count]
+      const normal=new Vector3(b[1]-a[1],r*.24,a[0]-b[0]).normalize()
+      g.grid(1,3,(u,v)=>{
+        const [dx,dz,k]=u?b:a
+        const w=v===0?1.13:v===1?1:v===2?cap:0
+        const y=v===0?(ice?0:-.32):v===1?.38*k:v===2?k+tilt*dx/r:1
+        const n=v===3?Vector3.Up():normal
+        return g.col(kind,.36,(v===0?.23:v===1?.64:1.13)*k).v(
+          new Vector3(x+dx*w+skew*y,sign*y*h,z+dz*w),n,u,v)
+      })
+    }
+  }
+}
+
 function landscape(game: Game,path: Route,cave: boolean) {
   const end=path[path.length-1].z, random=rngOf(124)
   const g=cave?vault():upland((x,z)=>game.w.terrain.surface(x,z))
@@ -184,7 +228,7 @@ function landscape(game: Game,path: Route,cave: boolean) {
     stamp(g,m,0,0,0,.39)
     if(!cave)stamp(g,m,0,0,end,.39)
   }
-  const shapes=game.w.rocks.casters
+  const chips=rngOf(257)
   if(!cave){
     for(const m of game.view('hab')!.meshes) if(m.material)
       stamp(g,m,15,-.07,10,1.07)
@@ -214,14 +258,16 @@ function landscape(game: Game,path: Route,cave: boolean) {
       const x=r*Math.cos(a),z=609+r*Math.sin(a)
       if(z<586 && Math.abs(x)<22)continue
       const size=central?2+random()*2:5+random()*4,h=central?7+random()*9:9+random()*15
-      const m=shapes[i%4*3]
-      stamp(g,m,x,0,z,size,h,6,true)
-      stamp(g,m,x,0,z,size,-h,8,true)
+      shard(g,x,z,size,h,true,chips)
     }
   }
   for(let z=0;z<end;z+=4)for(const s of [-1,1]){
     const x=s*(15.7+random()*2.5),r=.6+random()*2.1
-    if(cave||z>26)stamp(g,game.w.rocks.fragment(Math.floor(random()*4)),x,-.18,z,r,r*(.6+random()*1.6),cave?6:5)
+    if(cave)stamp(g,game.w.rocks.fragment(Math.floor(random()*4)),x,-.18,z,r,r*(.6+random()*1.6),6)
+    else if(z>26){
+      shard(g,x,z,r,r*(.7+chips()*.85),false,chips)
+      for(let j=0;j<3;j++)shard(g,x-s*(1+chips()*3),z+chips()*3,r*.23,r*(.09+chips()*.21),false,chips)
+    }
   }
   for(let i=0;i<150;i++){
     const x=(random()-.5)*29,z=4+random()*(end-10),r=.04+random()**3*.18
@@ -244,7 +290,7 @@ export function iceScene(game:Game, f: Flight, path: Route, rank: number) {
   const mat=icePaint(scene,terrain.flightMaps), sheet=cave?icePaint(scene,terrain.flightMaps,true):null
   scene.detachControl()
   scene.skipPointerMovePicking = scene.skipPointerDownPicking = scene.skipPointerUpPicking = true
-  scene.clearColor = cave ? new Color4(.07,.15,.24,1) : new Color4(.8,.69,.57,1)
+  scene.clearColor = cave ? new Color4(.022,.052,.102,1) : new Color4(.8,.69,.57,1)
   const cam = new FreeCamera('chase',Vector3.Zero(),scene)
   cam.inputs.clear(); cam.minZ=.15; cam.maxZ=160; cam.fov=.98
   const body=new Geo(), rotor=new Geo()
@@ -254,7 +300,7 @@ export function iceScene(game:Game, f: Flight, path: Route, rank: number) {
   }
   for(let i=0;i<rank;i++)body.col(...glow).at((i-2.5)*.043,-.017,-.181).slab(.024,.041,.01).end()
   const drone=body.mesh('scout',scene,mat,false)
-  drone.scaling.setAll(2.2)
+  drone.scaling.setAll(2.5)
   const blades=[.255,.375].map(y=>{
     const blade=rotor.mesh('rotor',scene,mat,false)
     blade.parent=drone; blade.position.y=y
@@ -302,7 +348,7 @@ export function iceScene(game:Game, f: Flight, path: Route, rank: number) {
       flakes.rotation.y=k*.76
       flakes.scaling.set(.23+rise*1.25,.16+rise*1.3,.23+rise*1.25)
     }
-    cam.position.set(f.x*(1-rise)+rise*4*Math.sin(t*.35),f.y+4.3+24*rise+pulse*Math.sin(t*27)*.38,f.z-7-9*rise)
+    cam.position.set(f.x*(1-rise)+rise*4*Math.sin(t*.35),f.y+3.78+15*rise+pulse*Math.sin(t*27)*.38,f.z-6.3-18*rise)
     const focus=path[f.i]
     if(focus && preview>0){
       const k=Math.min(1,preview/2)**2
@@ -311,7 +357,7 @@ export function iceScene(game:Game, f: Flight, path: Route, rank: number) {
       cam.position.z+=(focus.z-8-cam.position.z)*k
     }
     sky?.position.copyFrom(cam.position)
-    cam.rotation.set(.31+.18*rise,0,-f.vx*.009+pulse*.02*Math.sin(t*21))
+    cam.rotation.set(.265+.15*rise,0,-f.vx*.009+pulse*.02*Math.sin(t*21))
     cam.getViewMatrix(); cam.getProjectionMatrix()
     const p=path[f.i],q=path[f.i-1]
     beacon.set(p?.x??0,p?.y??4,p?.z??609)

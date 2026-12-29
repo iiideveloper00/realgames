@@ -33,6 +33,23 @@ export class Bridge {
     const s = this.site(); if (!s) return false; const fol = this.g.colony.ants.filter((a) => a.side === 0 && a.st === 'follow').sort((a, b) => a.b.c.distanceTo(this.g.player.b.c) - b.b.c.distanceTo(this.g.player.b.c)); if (fol.length < s.need) return false
     this.a.set(s.mx + s.side * s.nx * s.L * 0.5, 0, s.mz + s.side * s.nz * s.L * 0.5); this.b.set(s.mx - s.side * s.nx * s.L * 0.5, 0, s.mz - s.side * s.nz * s.L * 0.5); this.len = s.L; this.near = s.side; this.ants = fol.slice(0, s.need); this.ants.forEach((a, i) => { a.st = 'bridge'; a.slot = i; a.set = false; a.t = 0; a.item = null; a.leg = -1; a.foe = null }); this.st = 'build'; this.built = 0; this.t = 0; return true
   }
+  // 續局只重建玩家已經下令的橋，完成的橋不再多算一次。
+  restore(data:number[]){
+    if(!Array.isArray(data)||data.length!==6||!data.every(Number.isFinite))return
+    const [x,z,u,v,n,built]=data
+    if(!Number.isInteger(n)||n<1||n>this.g.colony.ownCount||hyp(x-u,z-v)<1||hyp(x-u,z-v)>100)return
+    this.g.colony.meet(n)
+    const crew=this.g.colony.ants.filter(a=>!a.side&&a.st==='follow').slice(0,n)
+    if(crew.length<n)return
+    this.a.set(x,0,z);this.b.set(u,0,v);this.len=hyp(x-u,z-v);this.near=bank(x,z)
+    this.built=clamp(Math.floor(built),0,n);this.t=this.idle=0;this.ants=crew
+    this.st=this.built===n?'on':'build'
+    crew.forEach((a,i)=>{
+      a.st='bridge';a.slot=i;a.set=i<this.built;a.t=0;a.item=null;a.leg=-1
+      a.b.c.lerpVectors(this.a,this.b,a.set?(i+.5)/n:0);a.b.snap()
+    })
+    if(this.st==='on'){this.undo=raiseBridge(x,z,u,v);clearFlow()}
+  }
   /** 每隻蟻：先沿著已搭好的同伴走到最前面，再趴下勾住 */
   drive(a: Ant, dt: number) {
     const b = a.b, n = this.ants.length, u = (a.slot + 0.5) / n, sd = a.slot % 2 ? 1 : -1, dx = (this.b.x - this.a.x) / this.len, dz = (this.b.z - this.a.z) / this.len; _t.set(this.a.x + dx * this.len * u - dz * sd * 1.7, 0, this.a.z + dz * this.len * u + dx * sd * 1.7)

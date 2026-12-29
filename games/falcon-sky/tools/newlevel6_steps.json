@@ -1,0 +1,203 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.untilSky=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待熱氣球逾時')};await G.untilSky(()=>G.ready&&!G.hud.cover);G.set({mission:19,stage:19,done:true,stars:Array(19).fill(7),at:undefined,pts:77,prey:40,cnt:{}});await G.toTitle();G.hit=q=>{const b=document.querySelector(q);if(!b||!b.getBoundingClientRect().width)throw Error(q);b.click()};G.playSky=async(q,i)=>{G.hit(q);await G.untilSky(()=>G.sim.mi===i&&G.sim.phase==='fly'&&G.stage.dim<.08&&!document.querySelector('#hud.hide'));G.turbo(0)};G.seekSky=async(i,t=90)=>{await G.bot();const f=s=>s.step===i&&s.cruise.ready;G.step(t,1/60,f);await G.bot(false);if(!f(G.sim))throw Error('落點 '+i)};G.resultSky=async()=>{G.turbo(1);G.manual(false);await G.untilSky(()=>G.sim.phase==='result'&&document.querySelector('#panel.ok .main'))};return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      750
+    ],
+    [
+      "shot",
+      "舊檔下一站"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.playSky('#panel.title .bt.main',19);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "山谷升空"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekSky(0,4);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "落腳示範"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#tuck');G.step(.88);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "球冠下沉"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.step(1.1);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "回彈示範"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#tuck');G.step(.84);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "蹬飛"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekSky(2);G.hit('#tuck');G.step(1.16);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "籃緣指向"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekSky(18,180);G.hit('#tuck');G.step(7.75);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "穿出雲層"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.resultSky();return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      750
+    ],
+    [
+      "shot",
+      "熱氣球節結算"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.playSky('#panel.ok .main',20);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "尋找孩子"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekSky(4);G.hit('#tuck');G.step(1.18);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "調皮探頭"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekSky(11,90);G.hit('#tuck');G.step(6.9);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "側風吹散"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.seekSky(28,190);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "最高的大氣球"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#tuck');G.step(7.85);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      150
+    ],
+    [
+      "shot",
+      "一起看日出"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.resultSky();return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      750
+    ],
+    [
+      "shot",
+      "雲上的孩子結算"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#panel.ok .bt[aria-label=\"回標題\"]');await G.untilSky(()=>G.sim.phase==='title'&&document.querySelector('.souvenir'));return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "首頁紀念"
+    ]
+  ]
+}

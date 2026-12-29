@@ -58,7 +58,7 @@ export class Drill {
     const c = new Geo(); c.cyl(.036, .5, 20, .004); const im = mat(s, 'core', { tex: tex(s, 'ice.webp'), rough: .18, dust: 0 }); im.albedoColor.set(1.3, 1.35, 1.4); this.core = c.mesh('core', s, im); this.core.parent = r; this.core.setEnabled(false); this.meshes.push(this.core)
   }
   set(depth: number, spin: number, dt: number) { this.head.position.y = 2.0 - depth * 1.55; this.spin += spin * dt * 14; this.bit.rotation.y = this.spin }
-  dispose() { this.root.dispose() }
+  dispose() { this.core.material?.dispose(false, true); this.root.dispose() }
 }
 export type SiteId = 'pebble' | 'mud' | 'berry' | 'vein' | 'cross' | 'probe'
 export interface Site { id: SiteId; x: number; z: number; name: string; text: string; sp: number; spec: [number, number][] }

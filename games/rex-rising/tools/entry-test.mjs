@@ -20,8 +20,10 @@ export async function checkEntry(js) {
   const html=readFileSync('dist/index.html','utf8')
   const offlineStory=m=>{
     // Run the real chapter selection and progress writes, stopping before 3D setup.
-    m.title=m.halt=noop
-    m.list=m.list.map((chapter,cp)=>()=>{calls.push(cp);return cp===20 && m.g.enterMarch ? chapter(false) : new Promise(()=>{})})
+    const title=m.title.bind(m)
+    m.title=(...a)=>m.g.enterNest && title(...a)
+    m.halt=noop
+    m.list=m.list.map((chapter,cp)=>cont=>{calls.push(cp);return cp===0 && m.g.enterNest || cp>=20 && m.g.enterMarch ? chapter(cont) : new Promise(()=>{})})
   }
   let launch
   async function page(search,cp=6,cur=null,broken=false,withDaily=false) {
@@ -30,7 +32,7 @@ export async function checkEntry(js) {
     const window={WebGL2RenderingContext:{},addEventListener,setTimeout:(f,t)=>{timers.set(f,t);return f}}
     const parent={postMessage:(m,origin)=>{parent.posted=[m.type,origin]}}
     window.parent=window.top=search.includes('portal')?parent:window
-    let work=0;const writes=[], data=new Map([[key,JSON.stringify({cp,reunion:cp>=14,done:cp>=14,far:cp>=14,tut:cp>=15?{'echo:step':9,'crown:16':cp>=16?2:0,'crown:17':cp>=17?2:0,'bay:18':cp>=18?3:0,'bay:19':cp>=19?2:0}:{},q:'mid',h:{st:1,nw:['shell'],cur}})]])
+    let work=0;const writes=[], data=new Map([[key,JSON.stringify({cp,reunion:cp>=14,done:cp>=14,far:cp>=14,tut:cp>=15?{'echo:step':9,'crown:16':cp>=16?2:0,'crown:17':cp>=17?2:0,'bay:18':cp>=18?3:0,'bay:19':cp>=19?2:0,'march:20':cp>=20?2:0,'watch:21':cp>=21?2:0}:{},q:'mid',h:{st:1,nw:['shell'],cur}})]])
     if(withDaily){
       const d=JSON.parse(data.get(key)), day='2026-12-20', s={day,seed:42,area:'river',goal:'ferry',free:false}
       d.tut['save:epoch']=1234
@@ -45,11 +47,17 @@ export async function checkEntry(js) {
       assert.equal(canvas,q('#c'))
       // Click the shipped Play button from a completed v19 save and run the
       // actual level constructor with inert world assets, up to the first goal.
-      if(cp===19){
+      if(search.includes('nest')){
+        g.enterNest=true
+        g.plants={near:noop}
+        g.props={egg:()=>({m:new Mesh()}),crackEgg:noop}
+        for(const name of ['rex_adult','rex_baby'])g.assets[name]=asset(name)
+      }
+      if(cp>=19){
         g.enterMarch=true
         g.plants={near:noop,clearPass:()=>noop}
-        g.props={fallen:()=>new Mesh(),stones:n=>new InstancedMesh(undefined,undefined,n)}
-        for(const name of ['rex_adult','rex_juv','trike','edmonto'])g.assets[name]=asset(name)
+        g.props={egg:()=>({m:new Mesh()}),fallen:()=>new Mesh(),stones:n=>new InstancedMesh(undefined,undefined,n)}
+        for(const name of ['rex_adult','rex_juv','rex_baby','raptor','trike','edmonto'])g.assets[name]=asset(name)
       }
       assert.ok(q('#mark .ar') && q('#mark .mi') && q('#hand'))
       Object.assign(g,{r:{domElement:canvas,info:{memory:{}}},sky:fx,fx,weather:fx,audio:fx,
@@ -60,7 +68,7 @@ export async function checkEntry(js) {
           progress(1)
         }})
     }
-    const env={parent,DOMRect:class {},segment:goal=>{calls.push(goal);return new Promise(()=>{})},fetch:async()=>({ok:true,headers:{get:noop},arrayBuffer:async()=>new ArrayBuffer(0)}),document,window,location:{search},innerHeight:search.includes("small")?300:412,innerWidth:search.includes("small")?640:915,screen:{},platform,offlineScene,offlineStory,
+    const env={parent,DOMRect:class {},segment:goal=>{calls.push(goal);return new Promise(()=>{})},fetch:async url=>new Response(readFileSync('dist/'+url)),document,window,location:{search},innerHeight:search.includes("small")?300:412,innerWidth:search.includes("small")?640:915,screen:{},platform,offlineScene,offlineStory,
       noop,requestAnimationFrame:f=>frames.push(f),addEventListener,setTimeout:noop,clearTimeout:f=>timers.delete(f),
       getComputedStyle:()=>({getPropertyValue:()=>0}),matchMedia:()=>({matches:true}),localStorage}
     launch??=new (async()=>{}).constructor(...Object.keys(env),source)
@@ -72,7 +80,7 @@ export async function checkEntry(js) {
     } else await launch(...Object.values(env))
     await Promise.resolve();await Promise.resolve()
     const G=window.__game
-    assert.ok(G.ready && G.cps===21)
+    assert.ok(G.ready && G.cps===23)
     assert.ok(document.body.classList.contains('ready') && q('#oops').hidden)
     assert.ok(q('#mark .mi') && q('#mark .ar') && !q('#mini') && !q('#skill') && q('#map'))
     assert.equal(document.querySelectorAll('#mark').length,1)
@@ -87,7 +95,7 @@ export async function checkEntry(js) {
     assert.equal(b.hidden,false);b.onclick()
     assert.deepEqual(embedded.window.parent.posted,['portal-home',undefined])
   }
-  const start=await page('',0)
+  const start=await page('?nest',0)
   assert.match(html, /<button id=["']?start["']?>玩<\/button>/)
   const startWork=start.work(),startCalls=calls.length
   start.q('#start').onclick()
@@ -100,7 +108,10 @@ export async function checkEntry(js) {
   assert.ok(start.window.__startMs.length===2 && start.window.__startMs.every(ms=>ms<8))
   console.log('start: 0 synchronous storage, render or mission calls OK')
   assert.equal(calls.at(-1),0)
-  console.log('production index → HUD → prime → ready → start OK')
+  assert.equal(start.G.g.coach.ask?.op,'hatch')
+  assert.equal(start.G.g.actors.length,2)
+  assert.ok(start.G.g.lock && !start.G.save.hatched)
+  console.log('production index → HUD → prime → ready → start → hatch OK')
   const key='rex-rising-v1', held=await page('',4)
   held.q('#again').onclick();assert.equal(held.q('#confirm').hidden,false)
   held.data.set(key,JSON.stringify({cp:5,rv:Date.now()+5}))
@@ -108,6 +119,14 @@ export async function checkEntry(js) {
   assert.equal(JSON.parse(held.data.get(key)).cp,5)
   assert.ok(held.q('#confirm').hidden)
   const half=await page('',6,{s:{free:true,area:'coast',goal:'fish'},seg:3,d:[0,0,0,0]})
+  half.G.den.onStory(-1)
+  assert.equal(half.q('#story').children.length,8,'seven chapters plus close, cannot skip to the southern chapters')
+  half.q('#story').children[7].onclick()
+  half.G.den.onHunt(half.G.free('coast'))
+  assert.equal(half.q('#confirm').hidden,false)
+  half.q('#no').onclick()
+  assert.equal(JSON.parse(half.data.get(key)).h.cur.seg,3)
+  assert.ok(!half.q('#title').classList.contains('off'))
   const button=half.q('#den [data-d="resume"]')
   assert.ok(button)
   half.data.set(key,JSON.stringify({cp:6,h:{n:1,cur:null}}))
@@ -138,12 +157,19 @@ export async function checkEntry(js) {
   assert.equal(menu.children.length,17)
   assert.equal(menu.children[15].textContent,'▶ 回聲')
   console.log('production chapter 15 entry OK')
-  for(const size of ["","?small"])for(const cp of [16,17,18,19,20]){
+  for(const size of ["","?small"])for(const cp of [16,17,18,19,20,21,22]){
     const fresh=await page(size,cp-1), target=fresh.q('#den [data-d="trek"]')
     assert.ok(target?.querySelector('.new'))
     fresh.q('#den').emit('click',{target})
     fresh.frame();fresh.frame();fresh.frame()
     assert.equal(calls.at(-1),cp)
+    if(cp>=21){
+      await Promise.resolve()
+      const g=fresh.G.g
+      assert.equal(g.watch?.step,0)
+      assert.equal(g.watch.cp,cp)
+      assert.ok(g.objective && g.hud.root.classList.contains('play'))
+    }
     if(cp===20){
       await Promise.resolve()
       const g=fresh.G.g
@@ -153,7 +179,7 @@ export async function checkEntry(js) {
       assert.ok(g.hud.root.classList.contains('play'))
     }
   }
-  console.log('production old save → glowing chapter 16 / 17 / 18 / 19 / 20 OK')
+  console.log('production old save → glowing chapter 16 / 17 / 18 / 19 / 20 / 21 / 22 OK')
   const album=await page('',17), H=album.G.save.h
   H.log={'2026-12-02':1,'2026-12-12':2}
   H.topics={'2026-12-12':{day:'2026-12-12',goal:'ferry'}}
@@ -178,7 +204,8 @@ export async function checkEntry(js) {
   normal.G.stats();normal.G.tris();normal.G.daily();normal.G.free('river');normal.write()
   assert.deepEqual(normal.writes,['rex-rising-v1','rex-rising-v1-b'])
   for(const [name,action] of Object.entries({
-    jump:G=>{for(const cp of [3,10,11,12,13,14,15,16,17,18,19,20])G.jump(cp)},
+    jump:G=>{for(const cp of [3,10,11,12,13,14,15,16,17,18,19,20,21,22])G.jump(cp)},
+    watch:G=>{for(const cp of [21,22])for(const scene of ['start','pack','tree','final','vista'])G.watch(cp,scene)},
     march:G=>{for(const scene of ['start','log','rock','bridge','vista'])G.march(scene)},
     bay:G=>{for(const scene of ['fish','turn','duel'])G.bay(scene)},
     crown:G=>{for(const scene of ['prey','herd','leader','ridge'])G.crown(scene)},
@@ -204,6 +231,6 @@ export async function checkEntry(js) {
     assert.deepEqual([...data],before,name)
     assert.deepEqual(writes,[],name)
   }
-  for(const target of [3,10,11,12,13,14,15,16,17,18,19,20,'ferry','pincer'])assert.ok(calls.includes(target))
+  for(const target of [3,10,11,12,13,14,15,16,17,18,19,20,21,22,'ferry','pincer'])assert.ok(calls.includes(target))
   console.log('production hooks, deferred begin and all three save keys OK')
 }

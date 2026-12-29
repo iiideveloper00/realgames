@@ -7,6 +7,8 @@ export const KEY = 'falcon-sky-2', LEGACY = 'falcon-sky-1', LAB = 'falcon-sky-la
 export interface Save {
   v: number; mission: number; stage: number; best: number; prey: number; dist: number; done: boolean; invert: boolean; quality: number; /** 省電：30 格、低解析度 */ eco: boolean; music: number; sfx: number; /** 暫停頁那條總音量 */ vol: number; tips: number
   pts: number; days: number; today: { k: string; bits: number; best: number; n: number; p?: number; /** 今天第一次打開時，主線走到哪裡 */ m?: number }; /** 前幾天的完整紀錄：日期調回去時，題目和星星要對得上 */ dates?: Record<string, Save['today']>; hist: Record<string, number>; stars: number[]; fam: { n: number; y: number }[]; fe: number; cnt: Record<string, number>; trait: number; top: number
+  /** 支線獨立於主線，日期或題目改變時不沿用。 */
+  flights?: Partial<Record<'north' | 'south' | 'daily', { key: string; at: NonNullable<Save['at']> }>>
   /** 主線這一章做到第幾步（共幾步、已經飛了幾秒） */ at?: { i: number; s: number; n: number; t: number; v?: number; delivery?: number; fed?: boolean | null; st?: Record<string, number> }
 }
 export const freshSave = (): Save => ({ v: 2, mission: 0, stage: 0, best: 0, prey: 0, dist: 0, done: false, invert: false, quality: -1, eco: false, music: .7, sfx: 1, vol: 1, tips: 0, pts: 0, days: 0, today: { k: '', bits: 0, best: 0, n: 0 }, hist: {}, stars: [], fam: [], fe: 0, cnt: {}, trait: 0, top: 0 })
@@ -15,12 +17,32 @@ export type Move = 'steer' | 'tuck' | 'pull' | 'circle' | 'brake' | 'sprint' | '
 /** 每個動作第一次出現在哪一章（從 0 算）；走過那一章的人都算會了，舊存檔不用重學。煞車在第一章最後就教，但以前沒教過，舊存檔到燈塔那一章還會再教一次 */
 const FIRST: Record<Move, number> = { steer: 0, tuck: 0, pull: 0, circle: 0, brake: 8, sprint: 4, drop: 7, ring: 8, fling: 8, herd: 9, aim: 1, repel: 3, split: 7, pass: 6, bank: 13 }
 export const knows = (s: Save, k: Move) => (s.cnt['m_' + k] ?? Number(s.mission > FIRST[k])) > 0
+// 無法辨識的主槽保留原文，不能把容錯讀出的新遊戲存回去。
+export function usableSlot(raw: string | null) {
+  if (raw === null) return true
+  try {
+    const s = JSON.parse(raw)
+    return Number.isInteger(s?.mission) && s.mission >= 0 && s.mission <= MISSIONS.length &&
+      (s.v === undefined || s.v === 1 || s.v === 2)
+  } catch { return false }
+}
 /** 讀檔；第一階段的舊檔沒有 v，補上新欄位並把已完成的章節換成星等與家族 */
 export function parseSave(raw: string | null, legacy = false): Save {
   const f = freshSave(); let o: any; try { o = JSON.parse(raw ?? '{}') } catch { return f }
   if (!o || typeof o !== 'object') return f
   const s: Save = { ...f, ...o, today: { ...f.today, ...o.today }, hist: { ...o.hist }, cnt: { ...o.cnt }, stars: Array.isArray(o.stars) ? o.stars : [], fam: Array.isArray(o.fam) ? o.fam : [], v: 2 }
   for (const k of ['mission', 'stage', 'best', 'prey', 'dist', 'pts', 'days', 'fe', 'trait', 'top', 'tips', 'vol'] as const) if (!Number.isFinite(s[k])) s[k] = f[k]
+  if (!Number.isInteger(s.mission) || s.mission < 0 || s.mission > MISSIONS.length) s.mission = 0
+  if (![0,1,2,-1].includes(s.quality)) s.quality = f.quality
+  if (![0,1,2].includes(s.trait)) s.trait = 0
+  for (const k of ['vol','sfx','music'] as const) if (!Number.isFinite(s[k]) || s[k] < 0 || s[k] > 1) s[k] = f[k]
+  if (s.cnt.south !== undefined && s.cnt.south !== 1) s.cnt.south = 0
+  if (!s.flights || typeof s.flights !== 'object' || Array.isArray(s.flights)) delete s.flights
+  s.fam = s.fam.filter(a => Number.isInteger(a?.n) && a.n >= 0)
+  for (const k of ['bits','n','best'] as const) if (!Number.isFinite(s.today[k])) s.today[k] = 0
+  if (typeof s.today.k !== 'string') s.today.k = ''
+  if (!Number.isFinite(s.today.p)) delete s.today.p
+  if (!Number.isFinite(s.today.m)) delete s.today.m
   s.dates = Object.fromEntries(Object.entries(o.dates ?? {}).filter((e: any) => e[1] && Number.isFinite(e[1].bits) && Number.isFinite(e[1].n)).map((e: any) => [e[0], { ...f.today, ...e[1], k: e[0] }]))
   // -1 捕獲時已計數。-2 缺 fed 的兩版無法區分，保留未知，續玩時不重發。
   const a = o.at
@@ -50,7 +72,7 @@ function samePlan(x: Save['today'], y: Save['today']) {
 
 /** 新槽有效後以它為準。舊分頁的點數或章節不能覆蓋新版檢查點、教學及每日紀錄。 */
 export function pickSave(now: string | null, old: string | null) {
-  if (!old) return now
+  if (!old || !usableSlot(old)) return now
   const b = parseSave(old, true)
   try { if (!now || !Number.isFinite(JSON.parse(now)?.mission)) return JSON.stringify(b) } catch { return JSON.stringify(b) }
   const a = parseSave(now)

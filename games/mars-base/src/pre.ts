@@ -1,9 +1,41 @@
-// 一開頁就先開始下載一定會用到的資料，和物理引擎、材質的準備同時進行。
-const got = new Map<string, Promise<Response>>()
-export const ahead = (...u: string[]) => { for (const x of u) { const p = fetch(x); p.catch(() => {}); got.set(x, p) } }
-/** 先下載過的直接拿（只能拿一次），沒有就現在下載 */
-export const get = async (u: string) => { const p = got.get(u); got.delete(u); const r = await (p ?? fetch(u)); if (!r.ok) throw Error(`${u} 下載失敗 ${r.status}`); return r }
-/** 二進位資料；長度不對就是壞的（例如網站回了一頁錯誤訊息） */
-export const bin = async (u: string, n: number) => { const b = await (await get(u)).arrayBuffer(); if (b.byteLength !== n) throw Error(`${u} 不完整 ${b.byteLength}/${n}`); return b }
-/** 讓一下：手指按下去的反應、畫面更新可以插隊 */
+// 連同回應本文一起重試。連線成功但中途斷線也算失敗。
+const got = new Map<string, Promise<ArrayBuffer>>()
+async function download(url:string, size?:number) {
+  for (let i=0;;i++) {
+    const c=new AbortController(), timeout=setTimeout(()=>c.abort(),30000)
+    try {
+      const r=await fetch(url,{signal:c.signal,cache:i?'reload':'default'})
+      if(!r.ok || r.headers.get('content-type')?.includes('html'))throw Error(url+' '+r.status)
+      let b=await r.arrayBuffer()
+      if (url === './data/rocks.bin' && new DataView(b).getUint16(0) === 0x1f8b) {
+        const stream=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))
+        const src=new Uint8Array(await new Response(stream).arrayBuffer()), raw=new Uint8Array(src.length)
+        for(let i=0;i<src.length;i++)raw[i]=src[i%24*(src.length/24)+Math.floor(i/24)]
+        b=raw.buffer
+      }
+      if(!b.byteLength || size && b.byteLength!==size)throw Error(url+' 不完整')
+      return b
+    } catch(e) {
+      if(i>=2)throw e
+      await new Promise(resolve=>setTimeout(resolve,350*(i+1)))
+    } finally {clearTimeout(timeout)}
+  }
+}
+export const ahead = (...urls:string[]) => {
+  for(const url of urls) {
+    const p=download(url)
+    p.catch(()=>{})
+    got.set(url,p)
+  }
+}
+export async function bin(url:string,size?:number){
+  const p=got.get(url)
+  got.delete(url)
+  if(p){
+    const b=await p
+    if(!size||b.byteLength===size)return b
+  }
+  return download(url,size)
+}
+export const get=async (url:string)=>new Response(await bin(url))
 export const breathe = () => new Promise<void>(r => setTimeout(r))

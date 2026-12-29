@@ -91,7 +91,7 @@ export class Den {
   }
   private half(s: Spec) { const c = save.h.cur?.s; return sameDaily(c, s) }
   /** 首頁最該按的那一顆：沒打完的狩獵 → 新篇章 → 故事接著玩 */
-  get first() { if (nextTrek() === 20) return 'trek'; const u = save.h.cur?.s as Spec | undefined; return u && AREAS[u.area] && GOALS[u.goal] ? 'resume' : save.done ? nextTrek() === null ? null : 'trek' : 'story' }
+  get first() { if ((nextTrek() ?? 0) >= 20) return 'trek'; const u = save.h.cur?.s as Spec | undefined; return u && AREAS[u.area] && GOALS[u.goal] ? 'resume' : save.done ? nextTrek() === null ? null : 'trek' : 'story' }
   act(d: string): void {
     const expected = save.h.cur?.runId
     if (this.wait?.(() => d === 'resume' && expected !== save.h.cur?.runId ? this.home() : this.act(d))) { this.el.querySelectorAll('.hit').forEach((b) => b.classList.remove('hit')); this.el.querySelector(`[data-d="${d}"]`)?.classList.add('hit'); return } const g = this.g; g.audio.unlock(); g.audio.play('tap', { vol: 0.6 })
@@ -102,7 +102,7 @@ export class Den {
     if (d === 'hunt') { this.view = 'hunt'; return this.pick(today()) } if (d.startsWith('r:')) return this.pick(d === 'r:today' ? today() : free(d.slice(2) as Area)); if (d === 'roll') { const o = this.spec; let s = free(o.area); for (let i = 0; i < 9 && s.goal === o.goal && s.sky === o.sky; i++) s = free(o.area); return this.pick(s) }
     if (d === 'resume') { document.body.dataset.den = 'off'; return this.onHunt?.(null) }
     /* 今天這趟打到一半：從哪個入口進去都是接著打，不會蓋掉 */ if (d === 'go' && this.half(this.spec)) return this.act('resume')
-    if (d === 'go') { document.body.dataset.den = 'off'; return this.onHunt?.(this.spec) }
+    if (d === 'go') return this.onHunt?.(this.spec)
     if (d === 'fam') { /* 從圖鑑切過來：先把家人請回巢邊 */ if (this.view === 'dex') this.home(); save.h.sf = famKey(); putSave(); this.view = 'fam'; this.family(); return this.draw() } if (d === 'dex') { save.h.sd = save.h.seen.length; putSave(); this.view = 'dex'; return this.dex(this.di) } if (d === 'dn') return this.dex((this.di + 1) % DEX.length); if (d === 'dp') return this.dex((this.di + DEX.length - 1) % DEX.length)
   }
   /** 預覽：鏡頭直接飛到那個地區，天氣就是今天的天氣 */

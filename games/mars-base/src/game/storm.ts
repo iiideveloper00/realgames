@@ -84,7 +84,7 @@ export class StormWalk {
     const rescue=exit || canHelp && this.idle>=(known?10:20)
     const manual=f.ready?u.tap:u.walk||amount>=.06&&dot>.36*amount
     if(manual||!help)this.returning=false
-    if(!f.ready && canHelp && this.idle>=6 && !manual)this.returning=true
+    if(!f.ready && canHelp && this.idle>=(known?6:20) && !manual)this.returning=true
     const finish=(event:'arrive'|'act'|'pass')=>{
       const assist=!!f.helping||!manual||exit
       f.helping=false;f.waitForTouch=assist

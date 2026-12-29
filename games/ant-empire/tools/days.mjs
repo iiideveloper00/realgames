@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 const n = +(process.argv[2] ?? 42), seed = +(process.argv[3] ?? 1), P = 6, from = process.argv[4] ?? '2026-12-25', t0 = Date.now()
 const js = (b) => `d=await g.nest.prepare(true)/* 模擬裡沒有空檔讓蟻巢在背景備好 */;const O=[];const f=new Date('${from}T12:00');for(let i=${b};i<${n};i+=${P}){const dt=new Date(f.getFullYear(),f.getMonth(),f.getDate()+i),k=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');await G.day(k);const D=g.daily.day,t=P.t;
-if(g.march){
+if(g.march||g.garden){
   for(let j=0;j<7000&&g.mode==='play';j++){
     if(j%10===0)for(const type of ['pointerdown','pointerup'])api.pointer(type,19,document.body,g.hud.x,g.hud.y)
     P.frame(.05)

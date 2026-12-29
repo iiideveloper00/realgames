@@ -12,10 +12,12 @@ svg { display: block; width: 100%; height: 100% }
 
 /* 開頁就是首頁：同一個鏡頭的圖，3D 準備好後原地淡過去 */
 #load { position: fixed; inset: 0; z-index: 50; background: linear-gradient(#5b86b4, #a9c3d6 46%, #4e7690 54%, #274a60) } #load.out { pointer-events: none }
-#load img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover } #load::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #06121e9c 0, #06121e58 30%, transparent 56%), linear-gradient(0deg, #06121e90, transparent 36%) }
+@keyframes approachCliff { to { transform:scale(1.12) translateX(-1.4%) } }
+#load { overflow:hidden }
+#load img { animation:approachCliff 14s ease-in-out infinite alternate; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover } #load::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #06121e9c 0, #06121e58 30%, transparent 56%), linear-gradient(0deg, #06121e90, transparent 36%) }
 #load .tt, #load .lb { z-index: 1; transition: opacity .2s } #load.go .tt, #load.go .lb { opacity: 0 }
 #load .lb { position: absolute; left: calc(var(--sl) + 6vw); bottom: calc(var(--sb) + 34px); width: 172px; height: 3px; border-radius: 2px; background: #ffffff3d; overflow: hidden } .lb i { display: block; height: 100%; background: var(--gold); transform: scaleX(0); transform-origin: 0 0; transition: transform .35s }
-#go { transition: background .15s, border-color .15s } #go.on { background: var(--gold); border-color: var(--gold); animation: wt 1s infinite alternate ease-in-out } @keyframes wt { to { transform: scale(1.06) } } #load.go { transition-duration: .32s } #load p { margin-top: 18px; max-width: 420px; font-size: 15px; line-height: 1.6 }
+#go { transition: background .15s, border-color .15s } #go.on { background: #fff3c6; border-color: var(--gold); animation: wt .55s infinite alternate ease-in-out } #go.on svg { transform:rotate(18deg) scale(1.16) } @keyframes wt { to { transform: scale(1.06) } } #load.go { transition-duration: .32s } #load p { margin-top: 18px; max-width: 420px; font-size: 15px; line-height: 1.6 }
 
 #pad { position: absolute; left: 0; top: 0; bottom: 0; width: 56%; touch-action: none }
 /* 沒碰的時候也看得到：淡淡的底圈停在左下角，手指按哪裡就搬到哪裡 */
@@ -311,9 +313,10 @@ svg { display: block; width: 100%; height: 100% }
 .stream i { position:absolute; left:-3px; top:-3px; width:6px; height:6px; border-radius:50%; opacity:0; background:#ffe5a2; box-shadow:0 0 0 1.5px #152838b0 }
 .correcting .stream i { background:white; box-shadow:0 0 0 2px #ffe5a2 }
 .preyGlow { position:absolute; left:-30px; top:-18px; width:60px; height:36px; opacity:0; background:radial-gradient(ellipse,transparent 12%,#ffffff60 43%,transparent 72%) }
-#hud.stormFlight.noTarget :is(#track,#stick,#tuck), #hud.stormFlight #tuck.waiting span { visibility:hidden }
+#hud.stormFlight.noTarget :is(#stick,#tuck), #hud #tuck.waiting span { visibility:hidden }
 #track .now b { position:absolute; top:38px; left:0; width:100%; text-align:center; font:11px/12px sans-serif; letter-spacing:1px }
-#hud.stormFlight #tuck.waiting { opacity:.46; box-shadow:none }
+#track .count { position:absolute; text-align:center; top:6px; right:calc(100% + 14px); width:52px; color:white; font:bold 14px/32px var(--sans); background:#102838cc; border-radius:16px }
+#hud #tuck.waiting { opacity:.46; box-shadow:none }
 #hud.stormFlight #tuck[data-action=shield] { background:#185956 }
 .atlas .mi .scene:has(svg) { display:grid; place-items:center; box-shadow:inset 0 0 42px #102838 }
 .atlas .mi .scene svg { width:46px; color:#fff3ce; filter:drop-shadow(0 2px 4px #152838) }
@@ -325,7 +328,7 @@ svg { display: block; width: 100%; height: 100% }
 #hud #mark:not(.off) .ic { left:-19px; top:-50px; width:38px; height:38px; padding:2px 7px 13px }
 #hud #mark:not(.off) span { top:-28px; font-size:13px }
 #hud #mark:not(.off)::after { content:""; position:absolute; left:-9px; top:-12px; border:solid transparent; border-width:12px 9px 0; border-top-color:var(--gold); filter:drop-shadow(0 1px 1px #102838) }
-#hud #mark.small :is(.ic,span) { opacity:0 }
+#hud #mark.small :is(.ic,span) { translate:var(--badgeX) var(--badgeY) }
 @keyframes sparkle { from { transform:scale(.4) } 35% { transform:scale(1) } to { transform:scale(1.25); opacity:0 } }
 .burst { animation:sparkle .67s both; position:absolute; left:50%; top:48%; width:0; height:0; color:transparent; font-size:32px; pointer-events:none; text-shadow:-84px -30px #ffe099, 60px 10px white, -50px 40px white, 45px -70px #ffdf87, -5px -92px white, 14px 54px #ffdc81 }
 #panel .portal { left:calc(20px + var(--sl)); top:calc(20px + var(--st)) }
@@ -350,13 +353,18 @@ svg { display: block; width: 100%; height: 100% }
 .choice { bottom:50%; transform:translate(-50%,50%); align-items:center; gap:26px }
 .choice > svg { width:58px; height:58px; color:var(--gold) }
 .choice button:last-child { background:#287864 }
-@media(max-height:350px) {
-  #panel.ok .cd { padding:0; display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; align-items:center }
-  #panel.ok .cd h2 { font-size:22px }
-  #panel.ok .cd .bs { grid-column:1 / -1; justify-content:center }
-  #panel.ok .nf:empty { display:none }
-  #panel.ok .rw3 { margin:2px; gap:6px }
-  #panel.ok .rw3 .gl { flex-wrap:nowrap }
-  #panel.ok .nf { max-height:62px; overflow:auto }
-  #panel.ok .tom { position:static }
-}
+body.unsaved::after { content:'進度未儲存'; position:fixed; top:calc(var(--st) + 2px); left:50%; transform:translateX(-50%); z-index:51; background:#8a3416; color:white; padding:1px 8px; border-radius:9px; font:12px/15px var(--sans); pointer-events:none }
+#panel.res.ok { background:none; overflow:hidden; flex-direction:column; align-items:center; justify-content:flex-end; padding-bottom:calc(var(--sb) + 20px) }
+#panel.ok .stars { display:flex; gap:5px; font-size:clamp(23px,7vh,34px); line-height:1; text-shadow:0 1px 4px #102838 }
+#panel.ok .stars i { color:#fff7; font-style:normal }
+#panel.ok .stars .on { color:var(--gold) }
+#panel.ok .bs { flex-wrap:nowrap }
+#panel.ok .bt.main { min-width:156px; min-height:60px; font-size:20px; border-radius:32px }
+#panel.ok .bt.bare { background:#102838ad }
+#panel.ok .bt:last-child:not(.main) { order:-1 }
+
+#hud #tuck.rebound { background:#ad491f; color:#fff9cc; border-color:#fff7cf }
+.souvenir { display:inline-flex; vertical-align:middle; margin-right:10px; color:var(--gold) }
+.souvenir svg { width:30px; height:30px }
+.souvenir svg:first-child { animation:floatPrize 3s ease-in-out infinite alternate }
+@keyframes floatPrize { to { transform:translateY(-5px) rotate(6deg) } }

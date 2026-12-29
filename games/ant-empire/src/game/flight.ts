@@ -33,6 +33,20 @@ export class Flight {
   }
   /** 主角換成有翅的新蟻后 */
   start() { const b = this.g.player.b; b.s = S; b.gasterS = 1.34; b.headS = 0.96; b.tint.setRGB(1.12, 0.86, 0.72); this.st = 'walk'; this.got = this.next = 0; this.left = 4; this.dug = 0; this.spread = 0; this.loose = []; this.v.set(0, 0, 0); this.uC.value.set(board.b.x + 30, 128, board.b.z - 20); this.uK.value = 0 }
+  snapshot(){
+    const {st,next,got,left,dug,yaw,t,collected}=this
+    return {st,next,got,left,dug,yaw,t,collected,position:this.g.player.b.c.toArray(),velocity:this.v.toArray()}
+  }
+  restore(data:ReturnType<Flight['snapshot']>){
+    const {st,next,got,left,dug,yaw,t,collected,position,velocity}=data
+    if(!['walk','fly','shed','dig','sink'].includes(st)||!Array.isArray(position)||!Array.isArray(velocity)||
+      position.length!==3||velocity.length!==3||![...position,...velocity,next,got,left,dug,yaw,t,collected].every(Number.isFinite)||
+      !Number.isInteger(next)||next<0||next>MOTES||!Number.isInteger(left)||left<0||left>4)return
+    Object.assign(this,{st,next,got,left,dug,yaw,t,collected})
+    const b=this.g.player.b
+    b.fly=st==='fly';b.c.fromArray(position);this.from.copy(b.c);this.v.fromArray(velocity)
+    if(st==='dig'||st==='sink')this.g.pot.setHeap(dug)
+  }
   /** 換回工蟻 */
   stop() { if (this.st === 'off') return; const b = this.g.player.b; this.st = 'off'; b.s = b.gasterS = b.headS = 1; b.gasterP = 0; b.tint.setRGB(1, 1, 1); b.fly = false; if (this.ready) this.wings.visible = this.swarm.visible = this.motes.visible = false; this.loose = [] }
   /** 站在木牌頂端，可以起飛了 */

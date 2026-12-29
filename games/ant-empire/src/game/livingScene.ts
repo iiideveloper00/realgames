@@ -3,7 +3,7 @@ import { AntBody, BODY_H } from '../ants/rig'
 import { ball, pipe, join, rgb, loft } from '../ants/parts'
 import { chitin } from '../ants/chitin'
 import { V, clamp, lerp, smooth, rng, damp } from '../core/math'
-import { M, U, previews, sharpen } from '../world/materials'
+import { M, U, previews, sharpen, patch } from '../world/materials'
 import { groundH, obst } from '../world/sdf'
 import { splash } from '../world/roommats'
 import { cx3, hw3 } from '../world/pot'
@@ -12,7 +12,7 @@ import type { Game } from './game'
 import { LINKS, type Living } from './living'
 
 const Z=34, X=cx3(Z), span=49, pitch=span/LINKS
-const m=new T.Matrix4(), tmp=V(), aim=V()
+const m=new T.Matrix4(), tilt=new T.Matrix4(), tmp=V(), aim=V()
 const hook=(i:number)=>(i+.5)*pitch-span/2
 
 // 斷口鋸齒、樹節與沿纖維劈開的木刺，貼原草地的樹皮與法線。
@@ -53,6 +53,7 @@ export class LivingScene {
   private shore:T.Vector3[]=[]
   private loads:T.Object3D[]=[]
   private insect?:T.Mesh
+  private leaves?:T.InstancedMesh
   private rain?:T.InstancedMesh
   private wakeMesh?:T.Mesh<T.PlaneGeometry,T.ShaderMaterial>
   private clock=0; private wake=0; private impact=0; private strain=0
@@ -149,12 +150,30 @@ export class LivingScene {
       await readyFood(['seed'],true)
       for(let i=0;i<3;i++){ const o=foodMesh('seed'); this.group.add(o); this.loads.push(o) }
     }
+    // 捲曲的落葉浮在兩側緩流，中央留給路線與蟻群。
+    const leaf=new T.PlaneGeometry(1,1,6,10),v=leaf.attributes.position
+    for(let i=0;i<v.count;i++){
+      const x=v.getX(i)*2,z=v.getY(i)*2
+      v.setXYZ(i,x*(.02+Math.pow(Math.max(0,1-z*z),.74)),.16*x*x+.23*z*z+.075*Math.sin(7*z+x),-z*2.3)
+    }
+    leaf.computeVertexNormals()
+    const litter=patch(new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.44}),{
+      vPars:'varying vec2 leafUV;',vMain:'leafUV=uv;',
+      fPars:'varying vec2 leafUV;',
+      fMap:`{float a=abs(leafUV.x-.5),vein=abs(fract(leafUV.y*7.-a*2.)-.5);
+      diffuseColor.rgb*=.62+.56*vn(vW*2.4)+.46*(1.-smoothstep(.01,.06,min(a,vein)));}`
+    })
+    this.mats.push(litter);this.own.push(leaf)
+    const leaves=this.leaves=new T.InstancedMesh(leaf,litter,12)
+    leaves.frustumCulled=false
+    for(let j=0;j<12;j++)leaves.setColorAt(j,new T.Color([0xbd7228,0x835031,0x978632,0x776c23][j%4]))
+    this.group.add(leaves)
     await e.adopt(this.group,true)
     e.litter.force()
   }
   dispose(){
     const e=this.g.engine
-    e.scene.remove(this.group); this.rain?.dispose()
+    e.scene.remove(this.group); this.rain?.dispose();this.leaves?.dispose();U.uRiver.value=0
     for(const a of this.own)a.dispose()
     for(const a of this.mats)a.dispose()
     e.cam.fov=this.oldFov; e.cam.updateProjectionMatrix(); e.storm=this.oldStorm
@@ -284,21 +303,32 @@ export class LivingScene {
     this.strain=lerp(this.strain,s.stress,damp(7,dt))
     const end=smooth(0,s.raft?7:4,s.finish)
     e.storm=(s.raft?.85:.22)*(1-end)
-    U.uWet.value=s.raft?.78:.26
+    U.uWet.value=s.raft?.68:.31
     g.ants.begin()
     if(s.raft)this.floating(); else this.crossing()
+    U.uRiver.value=s.raft?3:2
+    if(this.leaves){
+      const t=this.clock
+      for(let j=0;j<12;j++){
+        const z=(s.raft?this.focus.z:Z)+((j*13.3+t*1.45)%102)-63
+        const x=cx3(z)+(j%2?1:-1)*(9+17*((j*.61)%1)+Math.sin(t*.4+j)*2)
+        m.makeRotationY(j*2.53+.24*Math.sin(t*.67+j)).multiply(tilt.makeRotationX(.12*Math.sin(t*2+j)))
+        this.leaves.setMatrixAt(j,m.scale(tmp.setScalar(.55+.23*(j%5))).setPosition(x,.07+.042*Math.sin(t*2+j),z))
+      }
+      this.leaves.instanceMatrix.needsUpdate=true
+    }
     const fov=s.raft?45:40
     if(c.fov!==fov){ c.fov=fov; c.updateProjectionMatrix() }
     const zoom=Math.max(1,2.04/c.aspect)
-    const intro=s.finish?0:Math.max(1-smooth(.55,3,this.clock),s.stage&&s.elapsed<1?.45*Math.sin(Math.PI*s.elapsed):0)
+    const intro=s.finish?0:Math.max(1-smooth(.55,3,this.clock),s.stage&&!s.ready&&s.elapsed<1?.45*Math.sin(Math.PI*s.elapsed):0)
     this.focus.lerp(this.source,intro*.22)
-    const d=(s.raft?45+end*12:55-end*5)*zoom-this.impact*1.6-intro*3
+    const d=(s.raft?45+end*12:55-end*5)*zoom-this.impact*(s.raft?1.6:.65)-intro*3
     const a=s.raft?.79+end*.24:.34+.06*Math.sin(this.clock*.39)
     const orbit=s.raft?-.13-end*.94:.046*Math.sin(this.clock*.33)-end*.37
     const reach=d*Math.cos(a)
     c.up.set(0,1,0); c.position.copy(this.focus).add(tmp.set(reach*Math.sin(orbit),d*Math.sin(a)+this.impact*Math.sin(this.clock*44),reach*Math.cos(orbit)))
     c.lookAt(this.focus); c.updateMatrixWorld()
-    e.post.focus=d; e.post.aperture=.48
+    e.post.focus=d; e.post.aperture=.21
     g.player.b.c.copy(this.bodies[0].c)
     if(dt){
       if(s.finish && !this.landed){ this.landed=true; g.audio.play('deliver'); g.fx.spark(this.focus,34) }

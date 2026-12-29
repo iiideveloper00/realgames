@@ -3,9 +3,11 @@ import { iceSave, MISSIONS, type ModId, type UpId } from './config'
 import type { Act } from './hud'
 
 /** 每一種操作做對過幾次；兩次以上就算會了 */
-export type Know = Act | 'guide' | 'flare' | 'snip' | 'melt' | 'inflate' | 'clasp' | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
+export type Know = Act | 'suction' | 'release' | 'pilot' | 'guide' | 'flare' | 'snip' | 'melt' | 'inflate' | 'clasp' | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
 type Score = { s: number; g: string; z?: string }
 export interface Save {
+  // 隨趟次一起保存，不參與跨趟的數值取大合併。
+  diveState?: string
   leftHand?: boolean
   precise?: boolean
   // 單一字串讓 ebaf144 的遞迴合併不會將兩趟的欄位拆開混用。
@@ -48,7 +50,9 @@ export function migrate(o: any): Save {
     const lift = (m === 12 || m === 13) && /^lift:[23]:[0-3]:[0-3]:\d{1,4}:\d{1,10}:\d{1,7}:\d{1,7}:[01](:\d{1,3}){2,3}$/.test(ck)
     const ice = iceSave.exec(ck)
     const moon = (m===16 || m===99) && typeof ck==='string' && ck.startsWith('moon:'+m+':') && /^moon:(16:0|99:\d{8}):([0-9]|1[0-4]):[01]:[01]:\d{1,8}$/.test(ck)
-    s.ck = moon || code || lift || (ice && +ice[1] === m) || ck && valid[m]?.includes(ck) ? ck : ''
+    const ride = typeof ck==='string' && ck.startsWith('ride:'+m+':') &&
+      /^ride:(1[78]:0|99:\d{8}):\d{1,2}:\d{1,4}:[01]:[012]:\d{1,8}:\d{1,4}:[01]$/.test(ck)
+    s.ck = ride || moon || code || lift || (ice && +ice[1] === m) || ck && valid[m]?.includes(ck) ? ck : ''
     s.rs = { m, ck: s.ck }
     if (m !== 9 || !s.ck) s.giantEye = false
   }
@@ -56,7 +60,7 @@ export function migrate(o: any): Save {
   return s
 }
 /** 只跟自己這個分頁有關的：我改過才用我的，沒改過就跟著別的分頁 */
-export const resume = ({ runId, runRev, rs, ck, got, giantEye }: Save) => ({ runId, runRev, rs, ck, got, giantEye })
+export const resume = ({ runId, runRev, rs, ck, got, giantEye, diveState }: Save) => ({ runId, runRev, rs, ck, got, giantEye, diveState })
 export const sameRun = (a: Save, b: Save) => JSON.stringify(resume(a)) === JSON.stringify(resume(b))
 export const OWN = ['music', 'sfx', 'voice', 'q', 'view', 'eco', 'last', 'precise', 'leftHand'] as const
 /** 只會往前的進度：次數取大的，清單合在一起 */
@@ -71,6 +75,7 @@ export function merge(b: Save, m: Save, o: Save): Save {
   // 任務、重來位置與巨眼資格必須來自同一趟。
   const run = old || o.runRev < b.runRev || sameRun(b, o) ? m : o
   Object.assign(r, resume(run))
+  if(!run.diveState)delete r.diveState
   if (run.checkpoint) r.checkpoint = run.checkpoint
   if (m.byZone || o.byZone || Object.keys(r.log).length) {
     r.byZone = {}
@@ -133,7 +138,10 @@ export function award(s: Save, r: Receipt) {
   const { id, m, stars, day } = r
   const first = !s.fin[m], fast = !s.best[m] || r.time < s.best[m]
   const rec = !!day && day.tot > s.top
-  if (s.paid?.includes(id)) return { gain: 0, first, fast, rec }
+  if (s.paid?.includes(id)) {
+    if (!day) improve(s,r)
+    return { gain: 0, first, fast, rec }
+  }
   // 防重複的 ID 要等主檔寫入時確認收據已刪才能淘汰。顯示用結果獨立設限。
   ;(s.paid ??= []).push(id)
   if (s.payouts) {
@@ -159,11 +167,15 @@ export function award(s: Save, r: Receipt) {
   } else {
     const n = stars.filter(x => x.ok).length, reward = MISSIONS[m].reward
     gain = (first ? reward : Math.round(reward * .35)) + Math.max(0, n - (s.fin[m] ?? 1)) * 60
-    s.fin[m] = Math.max(s.fin[m] ?? 0, n)
-    stars.slice(1).forEach((x, i) => { if (x.ok) s.ch[m * 2 + i] = true })
-    if (fast) s.best[m] = r.time
+    improve(s,r)
     if (m < 3) s.done = Math.max(s.done, m + 1)
   }
   s.pts += gain
   return (s.payouts ??= {})[id] = { gain, first, fast, rec }
+}
+
+export function improve(s:Save,{m,stars,time}:Receipt){
+  s.fin[m]=Math.max(s.fin[m]??0,stars.filter(x=>x.ok).length)
+  stars.slice(1).forEach((x,i)=>{if(x.ok)s.ch[m*2+i]=true})
+  if(!s.best[m]||time<s.best[m])s.best[m]=time
 }

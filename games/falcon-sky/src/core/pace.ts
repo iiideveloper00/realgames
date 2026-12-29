@@ -13,14 +13,14 @@ export class Pace {
   get tier() { return LADDER[this.i][0] } get scale() { return LADDER[this.i][1] }
   /** auto：可以連檔位一起降；不然只在這一檔裡降解析度 */
   start(tier: number, auto: boolean, eco: boolean) {
-    const L = LADDER, a = L.findIndex(q => q[0] === tier); this.top = this.i = a; this.auto = auto; this.end = auto ? L.length - 1 : L.findLastIndex(q => q[0] === tier); this.eco = eco; this.lock30 = false; this.hold = 30e3; if (eco) { const m = Math.min(tier, 1); this.i = L.findLastIndex(q => q[0] === m); }
+    const L = LADDER, last = (t: number) => L.length - 1 - [...L].reverse().findIndex(q => q[0] === t), a = L.findIndex(q => q[0] === tier); this.top = this.i = a; this.auto = auto; this.end = auto ? L.length - 1 : last(tier); this.eco = eco; this.lock30 = false; this.hold = 30e3; if (eco) { const m = Math.min(tier, 1); this.i = last(m); }
     this.goal = eco ? 1000 / 30 : 1000 / 60; this.reset(); this.apply(this.tier, this.scale)
   }
   /** 上次玩的時候撐得住的那一級 */
   from(tier: number, scale: number) { const i = LADDER.findIndex(q => q[0] === tier && q[1] === scale); if (i > this.top && i <= this.end && !this.uncap) this.go(i) }
   reset() { this.sum = this.cnt = this.bad = this.good = 0; this.rest = 1500; this.prev = this.drawn = 0 }
   /** 這一次螢幕更新要不要畫；要畫就回傳距離上一格幾毫秒，不畫回傳 0 */
-  tick(now: number) {
+  tick(now: number, paused = false) {
     const d = this.prev ? now - this.prev : 0; this.prev = now
     if (d > .05 && d < 60) { this.win[this.n++] = d; if (this.n === this.win.length) { this.win.sort(); this.vs = this.win[15]; this.n = 0 } }   // 中位數＝螢幕真正的間隔
     if (this.uncap) { const ms = this.drawn ? now - this.drawn : 16.7; this.drawn = now; return ms }
@@ -28,7 +28,7 @@ export class Pace {
     const R = this.goal / this.vs, k = Math.max(1, Math.round(R)), even = R < 1.12 || Math.abs(R - k) / R < .12
     if (now < this.due - this.vs * .5) return 0
     this.due = even ? now + k * this.vs : Math.max(this.due + this.goal, now + this.goal * .5)
-    const ms = this.drawn ? now - this.drawn : 16.7; this.drawn = now; if (ms < 250) this.judge(ms); return ms
+    const ms = this.drawn ? now - this.drawn : 16.7; this.drawn = now; if (!paused && ms < 250) this.judge(ms); return ms
   }
   private go(i: number) { this.i = i; this.sum = this.cnt = this.bad = this.good = 0; this.rest = 900; this.since = 0; this.apply(this.tier, this.scale) }
   private judge(ms: number) {

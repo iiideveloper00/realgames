@@ -107,7 +107,7 @@ export const KITCHEN: Mission[] = [
     setup: (g) => { g.food.add('cheese', K.cheese.x, K.cheese.z, 'cheese'); g.robot.start(9, 24, [0, 1]) },
     steps: [
       { show: [pic('cheese')], at: at('cheese'), done: (g) => g.robot.st !== 'idle' || near(g, 'cheese', 24) },
-      { show: (g) => (g.robot.danger(P(g).x, P(g).z, 6) ? [pic('robot') + I.to + I.wall, '', true] : [pic('robot')]), at: (g) => (g.robot.danger(P(g).x, P(g).z, 6) ? g.robot.haven(P(g), _h) : g.robot.c), rest: (g) => !g.robot.danger(P(g).x, P(g).z, 6), done: (g) => g.robot.sweeps >= 1 },
+      { show: (g) => (g.robot.danger(P(g).x, P(g).z, 6) ? [pic('robot') + I.to + I.wall, '', true] : [pic('cheese')]), at: (g) => (g.robot.danger(P(g).x, P(g).z, 6) ? g.robot.haven(P(g), _h) : at('cheese')(g)), rest: (g) => !g.robot.danger(P(g).x, P(g).z, 6), done: (g) => g.robot.sweeps >= 1 },
       { show: (g) => (g.robot.danger(P(g).x, P(g).z, 6) ? [pic('robot') + I.to + I.wall, '', true] : haul(g, 'cheese')), at: (g) => (g.robot.danger(P(g).x, P(g).z, 6) ? g.robot.haven(P(g), _h) : at('cheese')(g)), hint: (g) => (g.robot.st === 'warn' && g.colony.followers < 3 && g.colony.ants.some((a) => a.busy) ? 'rally' : g.colony.followers < 5 && hyp(P(g).x, P(g).z) < 60 && !g.food.count(item(g, 'cheese')!) ? 'rally' : null), done: (g) => !item(g, 'cheese') },
     ] },
   { id: 'k3', name: '咬不動的背甲', pic: 'beetle', map: 'kitchen', sky: 'knight', par: 240, stars: [fin, fast(240), safe(4)],
@@ -196,6 +196,15 @@ export function livingMission(raft=false,daily=false):Mission {
       [I.heart+' ×0',g=>!g.hurts && !g.living?.sim.assisted]],
     setup:()=>{}, steps:Array.from({length:daily?8:raft?26:12},()=>({show:[I.bridge],done:g=>!!g.living?.sim.complete})) }
 }
+export function gardenMission(hard=false,daily=false):Mission {
+  const par=daily?180:hard?231:145
+  return {id:daily?'day-garden':hard?'b13':'b12',name:daily?'菌圃補給':hard?'風中的菌圃':'切葉歸巢',
+    pic:hard?'dew':'petal',map:'pot',sky:hard?'bsunset':'bmorning',par,
+    stars:[fin,[I.clock+mmss(par),g=>g.clock<=par&&!g.garden?.sim.assisted],
+      [I.wind+' ×0',g=>!g.hurts&&!g.garden?.sim.assisted]],
+    setup:()=>{},steps:(hard?[I.jaw,I.wind,I.garden]:[I.jaw,I.leaf,I.nest])
+      .map(icon=>({show:[icon],done:g=>!!g.garden?.sim.finish}))}
+}
 export function moveMission(daily=false):Mission {
   const par=daily?196:211
   return { id:daily?'day-march':'b11', name:daily?'樹根護送':'大搬家', pic:'cocoon', map:'pot', sky:'bmorning', par,
@@ -251,7 +260,7 @@ export const POT: Mission[] = [
   { id: 'b6', name: '花瓣拼橋', pic: 'raft', map: 'pot', sky: 'bsunset', par: 60,
     stars: [fin, fast(60), [I.no + ' 0', g => !g.hurts]],
     setup: g => g.player.spawn(B.dock.x - 8, B.dock.z, 1, 0), steps: weaveSteps },
-  floodMission(), floodMission(true), livingMission(), livingMission(true), moveMission(),
+  floodMission(), floodMission(true), livingMission(), livingMission(true), moveMission(), gardenMission(), gardenMission(true),
 ]
 /** 木牌只能從牌腳正面走上去：從旁邊靠近就先繞到前面 */
 function ramp(g: Game) { const p = P(g), a = board.a, d = board.dir, h = hyp(d.x, d.z), x = p.x - a.x, y = p.y - a.y, z = p.z - a.z, t = x * d.x + y * d.y + z * d.z, s = (x * d.z - z * d.x) / h, w = Math.abs(s), f = (x * d.x + z * d.z) / h, k = Math.sign(s) || 1, to = (F: number, S: number) => _h.set(a.x + (d.x * F + d.z * S) / h, a.y, a.z + (d.z * F - d.x * S) / h)

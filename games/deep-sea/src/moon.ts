@@ -40,6 +40,7 @@ export class Moon {
   count=0
   finale=0
   time=0
+  skipIntro(){if(this.intro)this.time=1.85}
   get intro(){return !this.index && this.time<1.85}
   get stage(){return this.index<4?0:this.index<10?1:2}
   get target(){return this.path[this.index]}

@@ -34,7 +34,7 @@ export class FlightView {
     g.snd.play(f.leg===1?'explore':'cave')
     this.drawHud()
   }
-  drop(){this.controls.drop()}
+  drop(){this.controls.drop();this.controls.nav.reset()}
   help(){this.controls.nav.idle=3}
   rescue(){
     if(this.ending||this.controls.blocked)return
@@ -90,14 +90,14 @@ export class FlightView {
   }
   private commit() {
     this.el('.score').hidden=true
-    this.g.finishFlight(this.f,(ok,bonus)=>this.result(true,ok,bonus))
+    this.g.finishFlight(this.f,ok=>this.result(true,ok))
   }
-  private result(win:boolean,ok=true,bonus=0) {
+  private result(win:boolean,ok=true) {
     const {el,g,f}=this, bar=el('.score')
     bar.hidden=false
-    bar.innerHTML='<strong>'+(!win?'電量耗盡':!ok?'沒存到':stars(grade(f),3,29)+icon('sci',22)+'+'+bonus)+'</strong>'
+    bar.innerHTML='<strong>'+(!win?'電量耗盡':!ok?'沒存到':stars(grade(f),3,30))+'</strong>'
     const button=(i:string,t:string,fn:()=>void)=>{
-      const b=document.createElement('button'); b.className='go rb'; b.innerHTML=icon(i,27); b.ariaLabel=t
+      const b=document.createElement('button'); b.className=i==='next'?'go rb next':'go rb sub'; b.innerHTML=icon(i,27); b.ariaLabel=t
       b.onclick=()=>{ if (!g.paused && !g.shell && !g.hud.background) { g.snd.click(); fn() } }
       bar.append(b)
     }
@@ -107,11 +107,8 @@ export class FlightView {
       if (!win) button('beacon','信標救援',()=>{
         this.ending=false; bar.hidden=true; this.ui.classList.remove('end'); this.rescue()
       })
-      if (win && f.leg===1) button('go','飛進冰洞',()=>g.openFlight(2))
-      if (win && f.leg===2) {
-        button('flag','回第一關',()=>g.openFlight(1))
-        button('rope','水手谷繩降',()=>g.openRappel())
-      }
+      if (win && !f.day && f.leg===1) button('next','飛進冰洞',()=>g.openFlight(2))
+      if (win && !f.day && f.leg===2) button('next','水手谷繩降',()=>g.openRappel())
     }
     button('home','首頁',()=>g.toTitle())
   }

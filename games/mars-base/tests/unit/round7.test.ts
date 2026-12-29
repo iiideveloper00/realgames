@@ -103,7 +103,7 @@ it('長時間全按或停住時，閥門、鑽機有出口且不記成學會', (
         g.hud.input.touching=held && i<360
         m.update(g, 1 / 30, g.hud.input.touching)
         if (i === 9 * 30) expect(done).not.toHaveBeenCalled()
-        if(i===301)expect(done).toHaveBeenCalledTimes(held?0:1)
+        if(i===301||i===598)expect(done).not.toHaveBeenCalled()
       }
       expect(done).toHaveBeenCalledOnce()
       expect(learn).not.toHaveBeenCalled()
@@ -193,9 +193,12 @@ it('直拿時電力課不倒數，回到橫向才計入等待時間', async () =
   button.onclick()
   expect(done).not.toHaveBeenCalled()
   portrait.matches = false
-  for (let i = 0; i < 99; i++) { time += 100; tick() }
+  for (let i = 0; i < 199; i++) { time += 100; tick() }
+  button.onclick()
   expect(done).not.toHaveBeenCalled()
   for(let i=0;i<3;i++){time+=100;tick()}
+  expect(done).not.toHaveBeenCalled()
+  button.onclick()
   expect(done).toHaveBeenCalledWith(false)
   expect(assist).toHaveBeenCalledOnce()
   now.mockRestore(); vi.unstubAllGlobals()

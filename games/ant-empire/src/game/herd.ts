@@ -101,7 +101,14 @@ export class Herd {
       if (good && this.combo >= 2) { this.chain = this.list.filter((x) => x !== a && !x.gone && !x.ant && x.pad === a.pad && x.milk >= 1 && x.p.distanceTo(a.p) < 34).slice(0, Math.min(3, this.combo - 1)); this.chainT = 0.28 }
     }
   }
-  private give(a: Aphid, n: number) { this.honey += n; const g = this.g; _a.copy(a.p).addScaledVector(a.f, -2.4).addScaledVector(a.n, 1.4); const it = g.food.add('dew', _a.x, _a.z, 'honey', _a.y); it.def = { ...FOOD.dew, value: n > 1 ? 7 : 4 }; it.o.scale.setScalar(n > 1 ? 1 : 0.72); if (!g.colony.relay(it)) { /* 沒人跟著：自己滴落，等一下有人來撿 */ it.tag = '' } g.onHoney(n) }
+  private give(a: Aphid, n: number) { this.honey += n; const g = this.g; _a.copy(a.p).addScaledVector(a.f, -2.4).addScaledVector(a.n, 1.4); const it = g.food.add('dew', _a.x, _a.z, 'honey', _a.y); it.def = { ...FOOD.dew, value: n > 1 ? 7 : 4 }; it.o.scale.setScalar(n > 1 ? 1 : 0.72); if (!g.colony.relay(it)) { /* 沒人跟著：自己滴落，等一下有人來撿 */ it.tag = ''
+      // 蜜滴太多時併到最近的無主蜜滴，總糧值不變。
+      const loose=g.food.items.filter(q=>q.kind==='dew'&&!q.tag&&!q.holder&&q.def.value!==FOOD.dew.value)
+      if(loose.length>18){
+        const old=loose.slice(0,-1).reduce((b,q)=>q.c.distanceToSquared(it.c)<b.c.distanceToSquared(it.c)?q:b)
+        old.def={...old.def,value:old.def.value+it.def.value};g.food.remove(it)
+      }
+    } g.onHoney(n) }
   /** 瓢蟲吃掉一隻 */
   eat(a: Aphid) { a.gone = 0.01; if (a.ant) a.ant = null; if (this.cur === a) { this.cancelStroke(); this.g.coach.stopMilk() } }
   scare(p: THREE.Vector3, r: number) { for (const a of this.list) if (!a.gone && a.p.distanceTo(p) < r) a.fear = 1 }

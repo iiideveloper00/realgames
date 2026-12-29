@@ -1,4 +1,5 @@
-import { grab } from '../core/net'
+import { grab, watch } from '../core/net'
+import { buildTiles, type TileInput } from './tiles'
 import { ktxArray } from '../core/ktx'
 import * as THREE from 'three'
 import { G, fx, clamp, lerp, smooth, rng, TAU } from '../core/g'
@@ -100,6 +101,14 @@ export function molten(x: number, z: number) {
   if (x > -40 || ashy(x, z) < 0.35 || ground(x, z) < 0.5) return 0; const ht = smooth(0.44, 0.68, gq(x * 0.034 + 21, z * 0.034 + 21) * 0.66 + gq(x * 0.12 + 4, z * 0.12 + 4) * 0.34); if (ht < 0.2) return 0
   const S = 256, d = cracks().image.data as Uint8Array, u = Math.floor((x / 38 - Math.floor(x / 38)) * S) % S, v = Math.floor((z / 38 - Math.floor(z / 38)) * S) % S, r = d[(v * S + u) * 4] / 255, w = lerp(0.014, 0.085, ht); return ht * (1 - smooth(w * 0.5, w * 1.15, r))
 }
+// 遷徙的熱氣沿主裂縫冒出。和地形頂點共用走向，間距以公尺計。
+export function fissureX(x:number, z:number) {
+  const axis = -214 + (z+108)*.33 + 3.1*Math.sin(z*.13) + .76*Math.sin(z*.54)
+  const line = axis + 31*Math.round((x-axis)/31)
+  let px = line
+  for (let i=0;i<3;i++) px = line - 4.4*Math.sin((px+z)*.087)
+  return px
+}
 export class Terrain {
   group = new THREE.Group(); mat!: THREE.MeshStandardMaterial; heightTex: THREE.DataTexture
   /** 遠處 2×2 併成一塊的地面 */ private blocks: { m: THREE.Mesh; q: { c: THREE.Vector3; r: number; m: THREE.Mesh; g: THREE.BufferGeometry[] }[] }[] = []
@@ -107,11 +116,19 @@ export class Terrain {
   uTile = { value: 1.7 }
   constructor() { const d = new Float32Array(N * N); d.set(H); this.heightTex = new THREE.DataTexture(d, N, N, THREE.RedFormat, THREE.FloatType); this.heightTex.needsUpdate = true }
   async load(size: number, normals: boolean) {
+    const tiles=this.tiles()
     const names = ['litter', 'moss', 'mud', 'rock'], [alb, nr] = await Promise.all([layers(names, 'c', size, true), layers(names, 'n', normals ? size : 256, false)])
     this.mat = fx(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), {
-      key: 'terrain' + normals, ibl: 0.6, uniforms: { uAlb: { value: alb }, uNr: { value: nr }, uTile: this.uTile, uWet: G.uWet, uAsh: G.uAsh, uLava: G.uLava, uCrk: { value: cracks() }, uNoi: { value: lattice() } },
-      vertPars: 'attribute vec4 splat; attribute vec2 sand; varying vec4 vSp; varying vec3 vNw; varying vec2 vSa;', vert: 'vSp = splat; vNw = normal; vSa = sand;',
-      fragPars: `varying vec4 vSp; varying vec3 vNw; varying vec2 vSa; uniform float uWet, uAsh, uLava; uniform sampler2D uCrk; vec3 gE = vec3(0.0); uniform mediump sampler2DArray uAlb; uniform mediump sampler2DArray uNr; uniform float uTile; vec3 gN; float gR;
+      key: 'terrain' + normals, ibl: 0.6, uniforms: { uAlb: { value: alb }, uNr: { value: nr }, uTile: this.uTile, uWet: G.uWet, uAsh: G.uAsh, uGrove: G.uGrove, uMarch: G.uMarch, uLava: G.uLava, uCrk: { value: cracks() }, uNoi: { value: lattice() } },
+      vertPars: 'attribute vec4 splat; attribute vec2 sand; varying vec4 vSp; varying vec3 vNw; varying vec3 vSa; uniform float uMarch;', vert: `
+        vSp = splat; vNw = normal; vSa = vec3(sand,0.);
+        if (uMarch > .5) {
+          float z = position.z;
+          vSa.z = position.x + 214. - (z+108.)*.33 - 3.1*sin(z*.13) - .76*sin(z*.54) + 4.4*sin((position.x+z)*.087);
+          float r = abs(mod(vSa.z+15.5,31.)-15.5);
+          transformed.y += sand.y * (.14*smoothstep(.2,1.4,r)-.09) * (1.-smoothstep(1.4,3.8,r));
+        }`,
+      fragPars: `varying vec4 vSp; varying vec3 vNw; varying vec3 vSa; uniform float uMarch, uGrove, uWet, uAsh, uLava; uniform sampler2D uCrk; vec3 gE = vec3(0.0); uniform mediump sampler2DArray uAlb; uniform mediump sampler2DArray uNr; uniform float uTile; vec3 gN; float gR;
         uniform sampler2D uNoi; vec3 un(vec4 t){ return vec3(t.r, t.a, clamp(0.5 + (t.b - t.r) * 2.0, 0.0, 1.0)); } float gn(vec2 p){ vec2 i = floor(p), f = p - i; return textureLod(uNoi, (i + f*f*(3.0-2.0*f) + 0.5) / 64.0, 0.0).r; }
         float gk(vec2 p){ p = mod(p, 61.0); return fract(p.x * p.x * 0.1731 + p.y * p.y * 0.2713 + p.x * p.y * 0.0937 + p.x * 0.377 + p.y * 0.613); }
         float gq(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(gk(i), gk(i+vec2(1,0)), f.x), mix(gk(i+vec2(0,1)), gk(i+vec2(1,1)), f.x), f.y); }`,
@@ -127,6 +144,10 @@ export class Terrain {
           float mx = max(max(hgt.x, hgt.y), max(hgt.z, hgt.w)) - 0.22; vec4 b = max(hgt - mx, 0.0); b /= (b.x + b.y + b.z + b.w);
           vec3 c = A[0]*b.x + A[1]*b.y + A[2]*b.z + A[3]*b.w; float sand = smoothstep(0.30, 0.75, vSa.x); vec3 nn = Nn[0]*b.x + Nn[1]*b.y + Nn[2]*b.z + Nn[3]*b.w;
           float mac = gn(p * 0.045) * 0.6 + gn(p * 0.21 + 7.0) * 0.4; c *= 0.72 + 0.56 * mac;
+          if (uGrove > .5) {
+            float sun = smoothstep(.37,.67,mac + .18*(nn.z-.5));
+            c *= mix(vec3(.55,.63,.68),vec3(1.26,1.12,.87),sun);
+          }
           if (sand > 0.0) { float gl = dot(c, vec3(0.4, 0.4, 0.2)), rp = sin(p.x * 5.0 + gn(p * 0.5) * 7.0) * 0.5 + 0.5; vec3 sc = vec3(0.50, 0.405, 0.275) * (0.70 + gl * 1.6) * (0.90 + 0.10 * rp * (1.0 - far)); sc = mix(sc, vec3(0.62, 0.55, 0.42), smoothstep(0.72, 0.80, gn(p * 2.7)) * 0.35 * (1.0 - far)); c = mix(c, sc, sand); }
           // 河灘的深淺泥帶和礫粒沿著原法線分布。只取已讀回的材質，不追加貼圖採樣。
           if (p.y > 172.0 && p.y < 242.0 && vFogW.y < 1.4) {
@@ -139,26 +160,47 @@ export class Terrain {
           if (uAsh > 0.0) { float a = uAsh * smoothstep(0.62, 0.92, normalize(vNw).y) * (0.30 + 0.70 * smoothstep(0.30, 0.62, gn(p * 0.21 + 4.0) * 0.6 + gn(p * 0.83) * 0.4)) * (1.0 - wet); c = mix(c, vec3(0.215, 0.232, 0.262) * (0.76 + 0.48 * gn(p * 3.1)), a * 0.86); }
           if (vSa.y > 0.01) { float al = smoothstep(0.08, 0.62, vSa.y + (gn(p * 0.45) - 0.5) * 0.35) * (1.0 - wet), n1 = gn(p * 0.35 + 2.0), n2 = gn(p * 1.9 + 5.0), gl = dot(c, vec3(0.33)); vec4 k = texture2D(uCrk, p / 38.0), k2 = texture2D(uCrk, p.yx / 13.0 + 0.37);
             vec3 bas = vec3(0.060, 0.054, 0.053) * (0.55 + 0.7 * n2 + gl * 2.2); bas *= mix(0.42, 1.0, smoothstep(0.0, 0.16, k2.r)); bas = mix(bas, vec3(0.235, 0.225, 0.222) * (0.72 + 0.5 * n2), smoothstep(0.50, 0.74, gn(p * 0.09 + 9.0) * 0.62 + n1 * 0.26 + k2.g * 0.12) * 0.8 * smoothstep(0.03, 0.14, k.r)); c = mix(c, bas, al); gR = mix(gR, 0.93, al);
-            if (uLava > 0.0) { float ht = smoothstep(0.44, 0.68, gq(p * 0.034 + 21.0) * 0.66 + gq(p * 0.12 + 4.0) * 0.34), pu = 0.72 + 0.28 * sin(uTime * 1.1 + gn(p * 0.06) * 16.0), w = mix(0.014, 0.085, ht) * (0.45 + 1.1 * n1), co = smoothstep(w, w * 0.35, k.r), fi = smoothstep(0.045, 0.0, k2.r) * ht; float fl = gn(p * 0.8 + vec2(uTime * 0.22, -uTime * 0.13));
+            if (uMarch > .5) {
+              // 大尺度的灰堆覆住原本的多邊形紋。黑色岩唇兩側的斜面向光方向相反。
+              float seam = mod(vSa.z+15.5,31.)-15.5 + (n1-.5)*.86 + (n2-.5)*.25;
+              float w = .09 + .52*smoothstep(.25,.8,mac*.55+n1*.45);
+              float edge = abs(seam)-w, lip = 1.-smoothstep(0.,1.25,edge);
+              float ash = smoothstep(.29,.72,mac+.21*(n2-.5));
+              vec3 rock = mix(vec3(.033,.029,.031),vec3(.25,.24,.23),ash) * (.46+.57*n2+gl*1.8);
+              c = mix(c,rock*(1.-.86*lip),al);
+              nn.xy += al*lip*sign(seam)*vec2(-.33,.12)*(1.-smoothstep(.05,.8,abs(edge)));
+              float flow = gn(p*.72+vec2(.0,uTime*.49));
+              float hot = (1.-smoothstep(-.12,.08,edge)) * smoothstep(.14,.58,n2*.4+flow*.6);
+              gE = al*uLava*(vec3(.65,.052,.004)*lip*lip*(.22+flow)
+                + mix(vec3(1.1,.09,.008),vec3(5.,1.52,.19),flow)*hot);
+            } else if (uLava > 0.0) { float ht = smoothstep(0.44, 0.68, gq(p * 0.034 + 21.0) * 0.66 + gq(p * 0.12 + 4.0) * 0.34), pu = 0.72 + 0.28 * sin(uTime * 1.1 + gn(p * 0.06) * 16.0), w = mix(0.014, 0.085, ht) * (0.45 + 1.1 * n1), co = smoothstep(w, w * 0.35, k.r), fi = smoothstep(0.045, 0.0, k2.r) * ht; float fl = gn(p * 0.8 + vec2(uTime * 0.22, -uTime * 0.13));
               gE = (mix(vec3(0.9, 0.07, 0.005), vec3(4.4, 1.15, 0.13), co * (0.45 + 0.75 * fl)) * co * (0.07 + 0.93 * ht) + vec3(0.62, 0.085, 0.012) * (exp(-k.r * 15.0) * ht * 0.75 + fi * 0.6)) * uLava * pu * al; c *= 1.0 - co * al * 0.8; } }
           diffuseColor.rgb = c; gN = vec3((nn.x * 2.0 - 1.0), 0.0, (nn.y * 2.0 - 1.0)) * mix(1.0, 0.5, far); }`],
         ['#include <roughnessmap_fragment>', 'float roughnessFactor = gR;'], ['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gE;'],
         ['#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize((viewMatrix * vec4(normalize(vNw + gN * 0.9), 0.0)).xyz);']],
     })
-    this.build()
+    this.build(await tiles); baked = null
   }
-  private build() {
-    const K = 8, n = (N - 1) / K, nor = new Float32Array(NN * 3), { spl, snd, ah } = baked ?? surface(); baked = null
-    for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { const nx = (H[i ? k - 1 : k] - H[i < N - 1 ? k + 1 : k]) / (2 * CELL), nz = (H[j ? k - N : k] - H[j < N - 1 ? k + N : k]) / (2 * CELL), q = 1 / Math.sqrt(nx * nx + 1 + nz * nz); nor[k * 3] = nx * q; nor[k * 3 + 1] = q; nor[k * 3 + 2] = nz * q }
-    for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
-      let lo = 1e9, hi = -1e9; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const h = H[(cj * n + j) * N + ci * n + i]; if (h < lo) lo = h; if (h > hi) hi = h }
-      /* 三種細度共用一個外框球，往下多留裙邊 */ const w = n * CELL / 2, mid = (lo + hi - 6) / 2, ball = new THREE.Sphere(new THREE.Vector3(ci * n * CELL - HALF + w, mid, cj * n * CELL - HALF + w), Math.hypot(w, w, hi - mid))
-      const g = [1, 2, 5].map((st) => { const m = n / st + 1, nv = m * m + m * 4, P_ = new Float32Array(nv * 3), Q = new Float32Array(nv * 3), W = new Uint8Array(nv * 4), Sd = new Uint8Array(nv * 2), I = new Uint16Array((m - 1) * (m - 1) * 6 + (m - 1) * 4 * 12); let v = 0, e = 0
-        const add = (i: number, j: number, dy: number) => { const a = ci * n + i, b = cj * n + j, k = b * N + a, t = v * 3; P_[t] = a * CELL - HALF; P_[t + 1] = H[k] - dy; P_[t + 2] = b * CELL - HALF; Q[t] = nor[k * 3]; Q[t + 1] = nor[k * 3 + 1]; Q[t + 2] = nor[k * 3 + 2]; for (let c = 0; c < 4; c++) W[v * 4 + c] = spl[k * 4 + c]; Sd[v * 2] = snd[k]; Sd[v * 2 + 1] = ah[k]; return v++ }
-        const tri = (a: number, b: number, c: number) => { I[e++] = a; I[e++] = b; I[e++] = c }
-        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) add(i * st, j * st, 0)
-        for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) { const a = j * m + i; tri(a, a + m, a + m + 1); tri(a, a + m + 1, a + 1) }
-        /* 裙邊：四邊往下垂一圈，不同細度相接時才看不到縫 */ for (let sd = 0; sd < 4; sd++) { let pv = -1, pt = -1; for (let q = 0; q < m; q++) { const i = sd < 2 ? q : sd === 2 ? 0 : m - 1, j = sd > 1 ? q : sd ? m - 1 : 0, t = j * m + i, u = add(i * st, j * st, 1.5 + st * 0.8); if (pv >= 0) { tri(pt, t, pv); tri(t, u, pv); tri(pt, pv, t); tri(t, pv, u) } pv = u; pt = t } }
+  private async tiles() {
+    const {spl,snd,ah}=baked ?? surface(), input:TileInput={H,spl,snd,ah,N,CELL,HALF}
+    if (typeof Worker!=='undefined') {
+      let worker:Worker|undefined
+      try {
+        worker=new Worker(new URL('./tiles.worker.ts',import.meta.url),{type:'module'})
+        return await watch(new Promise<ReturnType<typeof buildTiles>>((ok,no)=>{
+          worker!.onmessage=e=>ok(e.data)
+          worker!.onerror=e=>{e.preventDefault();no(e)}
+          worker!.postMessage(input)
+        }))
+      } catch { /* 離線缺 Worker 仍可現算 */ } finally { worker?.terminate() }
+    }
+    return buildTiles(input)
+  }
+  private build(tiles:ReturnType<typeof buildTiles>) {
+    const K=8
+    for (const tile of tiles) {
+      const ball=new THREE.Sphere(new THREE.Vector3().fromArray(tile.center),tile.radius)
+      const g=tile.g.map(({P_,Q,W,Sd,I})=>{
         const B = new THREE.BufferGeometry(); B.setAttribute('position', new THREE.BufferAttribute(P_, 3)); B.setAttribute('normal', new THREE.BufferAttribute(Q, 3)); B.setAttribute('splat', new THREE.BufferAttribute(W, 4, true)); B.setAttribute('sand', new THREE.BufferAttribute(Sd, 2, true)); B.setIndex(new THREE.BufferAttribute(I, 1)); B.boundingSphere = ball; return B })
       const m = new THREE.Mesh(g[2], this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.chunks.push({ c: ball.center, r: ball.radius, m, g })
     }

@@ -37,7 +37,7 @@ node tools/lab.mjs <場景>     # 不跑遊戲邏輯，只看模型與天光
 - 量測入口 `window.__game`：`play(關)`、`goto(關, 步, 輪)`、`big(關)`、`run(秒)`、`manual(true)`、`stats()`。用過就不會寫進正式存檔。
 - 存檔鍵 `penguin-colony.save.v1`。網址加 `?uncap=1` 解除 60 格上限。
 
-模型、貼圖、音效都由 `tools/` 的程式產生，沒有用網路素材。現在的配樂是 `tools/make_music.py` 用 NumPy 算的墊檔；本機模型的正式版（`tools/gen_music.py`）跑完後用 `python tools/pick_music.py cut` 覆蓋。
+模型、貼圖、音效都由 `tools/` 的程式產生，沒有用網路素材。配樂四首（首頁、暴風雪、大海、夏天）由本機音樂模型生成（`tools/gen_music.py` → `tools/pick_music.py score` → `cut`）；極光那首新版分數比舊的低，保留 `tools/make_music.py` 用 NumPy 算的版本。
 
 ## 上架素材與手機版
 

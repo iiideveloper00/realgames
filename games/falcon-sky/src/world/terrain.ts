@@ -1,3 +1,4 @@
+import { asset } from '../core/asset'
 import * as THREE from 'three'
 import { clamp } from '../core/math'
 import { ATMOS_PARS, G } from './atmos'
@@ -23,9 +24,8 @@ export async function loadTerrain(onStep: (t: string) => void, first = 0) {
 const FILES = [['./data/height.bin', './data/world.json'], ['./data/south.bin', './data/south.json']], lands: ({ w: World; v: Survey } | null)[] = [null, null], jobs: (Promise<void> | null)[] = [null, null]
 export let place = 0
 export const landed = (k: number) => !!lands[k]
-const got = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u} ${r.status}`); return r }
 /** 先在背景把那個世界準備好（只做一次） */
-export const fetchPlace = (k: number) => jobs[k] ??= (async () => { const [buf, w] = await Promise.all([got(FILES[k][0]).then(r => r.arrayBuffer()), got(FILES[k][1]).then(r => r.json())]); const v = await decode(buf, w); lands[k] = { w, v }; if (k !== place && lands[place]) setPlace(place) /* 沒有背景執行緒時，解碼會動到正在用的那一份 */ })().catch(e => { jobs[k] = null; throw e })
+export const fetchPlace = (k: number) => jobs[k] ??= (async () => { const [buf, w] = await Promise.all([asset(FILES[k][0]), asset(FILES[k][1]).then(b => JSON.parse(new TextDecoder().decode(b)))]); const v = await decode(buf, w); lands[k] = { w, v }; if (k !== place && lands[place]) setPlace(place) /* 沒有背景執行緒時，解碼會動到正在用的那一份 */ })().catch(e => { jobs[k] = null; throw e })
 /** 換上那個世界的高度、樹和石頭（畫面上的貼圖另外重烘） */
 export function setPlace(k: number) { const { w, v } = lands[k]!; place = k; if (k) G.uTown.value.set(CITY.x0, CITY.z0, CITY.x1, CITY.z1); else G.uTown.value.set(0, 0, 0, 0); world = w; setField(v.H, v.forest); lo = v.lo; hi = v.hi; adopt(v) }
 /** 給沒有畫面的試玩用 */ export function givePlace(k: number, w: World, v: Survey) { lands[k] = { w, v }; jobs[k] = Promise.resolve() }
@@ -112,8 +112,8 @@ void main(){
   { vec2 q = min(wp - uTown.xy, uTown.zw - wp); h -= 12.0 * step(1.0, uTown.z) * smoothstep(-6.0, 26.0, min(q.x, q.y)); }
   vW = vec3(wp.x, h, wp.y); vF = atmosOf(vW - cameraPosition, cameraPosition);
   vN = vec2(textureLod(tNoise, vW.xz * .0021, 0.0).r, cloudShade(vW.xz)); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`
-export const groundMat = () => new THREE.ShaderMaterial({ uniforms: { ...G, tH: { value: null }, tNrm: { value: null }, uLodK: { value: 1 }, /** 近看的細節開不開 */ uHi: { value: 1 }, tAlb: { value: null }, tDet: { value: null }, uB: { value: new THREE.Vector4(0, 0, 0, 0) }, uBf: { value: new THREE.Vector3(0, 0, 1) }, uBr: { value: new THREE.Vector3(1, 0, 0) } }, vertexShader: GROUND_V, fragmentShader: GROUND_F })
-const GROUND_F = /* glsl */`varying vec3 vW; varying vec4 vF; varying vec2 vN; uniform sampler2D tNrm; uniform float uHi; uniform vec4 uB; uniform vec3 uBf, uBr;
+export const groundMat = () => new THREE.ShaderMaterial({ uniforms: { ...G, tH: { value: null }, tNrm: { value: null }, uLodK: { value: 1 }, /** 近看的細節開不開 */ uHi: { value: 1 }, uMarsh: { value: 0 }, tAlb: { value: null }, tDet: { value: null }, uB: { value: new THREE.Vector4(0, 0, 0, 0) }, uBf: { value: new THREE.Vector3(0, 0, 1) }, uBr: { value: new THREE.Vector3(1, 0, 0) } }, vertexShader: GROUND_V, fragmentShader: GROUND_F })
+const GROUND_F = /* glsl */`varying vec3 vW; varying vec4 vF; varying vec2 vN; uniform sampler2D tNrm; uniform float uHi, uMarsh; uniform vec4 uB; uniform vec3 uBf, uBr;
 ${ATMOS_PARS}
 ${LAYERS}
 void main(){
@@ -171,6 +171,20 @@ void main(){
   if (uB.w > .01) {   // 獵隼貼著地面飛時，影子跟在底下
     vec3 q = uB.xyz - vW; float t = dot(q, uSunDir); q -= uSunDir * t; float w = .10 + t * .012, x = dot(q, uBr), z = dot(q, uBf); if (t > 0.0) sun *= 1.0 - uB.w * max(smoothstep(1.0 + w, 1.0 - w * 2.0, length(vec2(x / .52, (z + abs(x) * .28) / .10))), smoothstep(1.0 + w, 1.0 - w * 2.0, length(vec2(x / .07, z / .24)))); }
   col *= uSunCol * max(dot(N, uSunDir), 0.0) * sun * .3183 + mix(uAmbGround, uAmbSky, N.y * .5 + .5) * ao + skyLit(N);
+  if(uMarsh>.5 && ms>.1 && dist<170.){
+    // 低窪處透出天光，泥邊用碎石高度切開。水紋隨風移動，岸線留在世界座標。
+    vec3 bed=DET(xz,.24,4.);
+    float basin=.52*n2+.29*n3+.19*bed.b+.18*(vW.y-.4);
+    float mud=ms*(1.-smoothstep(.51,.67,basin))*(1.-smoothstep(105.,170.,dist));
+    float pool=1.-smoothstep(.31,.36,basin);
+    vec2 ripple=textureLod(tNoise,vW.xz*.14-uWind*uTime*.034,0.).gb-.5;
+    vec3 R=reflect(ray/dist,normalize(vec3(ripple.x,3.2,ripple.y)));
+    vec3 water=skyBase(R)*(.17+.37*pow(1.-abs(R.y),3.)) + uSunCol*pow(max(dot(R,uSunDir),0.),86.)*.65;
+    vec3 soil=vec3(.115,.068,.036)*(.42+bed.b)*(.5+.7*n3)*(.42+.65*max(dot(N,uSunDir),0.));
+    col=mix(col,mix(soil,water,pool),mud);
+    vec2 post=vW.xz-vec2(-420.,420.);
+    col*=1.-.48*exp(-dot(post,post)*.44);
+  }
   if (uWet > .01) { float fz = pow(1.0 - max(dot(-ray / dist, gN), 0.0), 4.0); col += uHorizon * fz * .10 * uWet; }
   gl_FragColor = vec4(mix(col, vF.rgb, vF.a), 1.0); }`
 const tileAt = (x: number, n: number) => clamp(Math.floor((x + SIZE / 2) / LEAF), 0, n - 1)

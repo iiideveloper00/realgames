@@ -32,6 +32,7 @@ const shotMat = (p: number) => new THREE.ShaderMaterial({
       })
 export function prebakeTrees(r: THREE.WebGLRenderer) { const s = new THREE.Scene(), g = new THREE.PlaneGeometry(1, 1); s.add(new THREE.Mesh(g, shotMat(0)), new THREE.Mesh(g, shotMat(1))); return r.compileAsync(s, new THREE.Camera()) }
 export class Forest {
+  refresh: () => void
   group = new THREE.Group()
   private near: Inst[] = []; private far: Inst
   private fr = new THREE.Frustum(); private pm = new THREE.Matrix4(); private box = new THREE.Box3()
@@ -40,7 +41,10 @@ export class Forest {
   constructor(renderer: THREE.WebGLRenderer, tex: { spruce: THREE.Texture; leaves: THREE.Texture; rock: THREE.Texture }) {
     const one = (k: string, f: () => THREE.BufferGeometry) => run(baked(k, function* () { return { geo: { g: f() }, arr: {}, num: [] } })).geo.g, g0 = one('spruce', spruceGeo), g1 = one('leaf', leafGeo)
     const nm = [treeMat(tex.spruce, 0), treeMat(tex.leaves, 1)]
-    const atlas = bakeImpostors(renderer, [g0, g1], [tex.spruce, tex.leaves])
+    const mats = [shotMat(0),shotMat(1)]
+    const draw = (targets?: THREE.WebGLRenderTarget[]) => bakeImpostors(renderer,[g0,g1],nm.map(m => m.uniforms.tL.value!),mats,targets)
+    const atlas = draw()
+    this.refresh = () => { draw(atlas.targets) }
     this.near = [new Inst(g0, nm[0], 700), new Inst(g1, nm[1], 1100)]
     this.far = new Inst(impostorGeo(), farMat(atlas), 16000)
     this.group.add(this.near[0].mesh, this.near[1].mesh, this.far.mesh)
@@ -182,24 +186,24 @@ void main(){ vec3 ray = vW - cameraPosition; float d = length(ray); vec3 V = -ra
   gl_FragColor = vec4(applyAtmos(treeLight(a, normalize(n), V, vW, clamp(n4.a / max(t.a, .35), 0.0, 1.0)), ray, cameraPosition), 1.0); }`,
   })
 }
-function bakeImpostors(renderer: THREE.WebGLRenderer, geos: THREE.BufferGeometry[], texs: THREE.Texture[]) {
+function bakeImpostors(renderer: THREE.WebGLRenderer, geos: THREE.BufferGeometry[], texs: THREE.Texture[], mats: THREE.ShaderMaterial[], targets: THREE.WebGLRenderTarget[] = []) {
   const W = 256, H = 256, out: THREE.Texture[] = []
   const old = renderer.getRenderTarget(), cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear
   for (let pass = 0; pass < 2; pass++) {
-    const rt = new THREE.WebGLRenderTarget(W * 4, H, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 })
-    renderer.setRenderTarget(rt); renderer.setClearColor(pass ? 0x80ff80 : 0x1a2410, 0); renderer.clear(); renderer.autoClear = false
+    const rt = targets[pass] ??= new THREE.WebGLRenderTarget(W * 4, H, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 })
+    rt.viewport.set(0,0,W*4,H); renderer.setRenderTarget(rt); renderer.setClearColor(pass ? 0x80ff80 : 0x1a2410, 0); renderer.clear(); renderer.autoClear = false
     geos.forEach((g, k) => {
-      const m = shotMat(pass); m.uniforms.t.value = texs[k]
+      const m = mats[pass]; m.uniforms.t.value = texs[k]; m.uniformsNeedUpdate = true
       const mesh = new THREE.Mesh(g, m), sc = new THREE.Scene(); sc.add(mesh); const [w, h] = BOX[k]
       const side = new THREE.OrthographicCamera(-w, w, h, 0, -30, 30), top = new THREE.OrthographicCamera(-w, w, w, -w, -30, 30); side.position.set(0, 0, 0)
       top.up.set(0, 0, 1); top.position.set(0, 0, 0); top.lookAt(0, -1, 0)
       rt.viewport.set(k * 2 * W, 0, W, H); renderer.setRenderTarget(rt); renderer.render(sc, side)
       top.scale.x = -1; top.updateMatrixWorld()
-      rt.viewport.set((k * 2 + 1) * W, 0, W, H); renderer.setRenderTarget(rt); renderer.render(sc, top); m.dispose()
+      rt.viewport.set((k * 2 + 1) * W, 0, W, H); renderer.setRenderTarget(rt); renderer.render(sc, top)
     })
     out.push(rt.texture)
   }
   renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); renderer.autoClear = ac
-  return { col: out[0], nor: out[1] }
+  return { col: out[0], nor: out[1], targets }
 }
 

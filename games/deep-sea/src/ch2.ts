@@ -19,6 +19,8 @@ export abstract class Lv {
   constructor(public c: Ch2) {}
   get g() { return this.c.g } get d() { return this.c.d }
   /** 這一關或今天的海域就在這裡 */ on = false; /** 現在要關燈：用手勢教 */ dark = false; /** 燈關著才對，別提醒開燈 */ night = false; /** 要停下來等：等了多少（0–1），不用等就是 -1；圈圈畫在 at */ settle = -1; at: V3 = V(); /** 靠太快了，放慢 */ slow = false; /** 逆流變強、翼還張著：先收起來 */ fold = false
+  collected?():number[]
+  restoreCollected?(data:number[]):void
   signal?(manual?:boolean): boolean
   interrupt?(reason?: 'move' | 'lamp' | 'film'): void
   exitFilm = false
@@ -48,6 +50,13 @@ export class Echo extends Lv {
     this.at.copy(this.stations[0])
     const p = this.g.ship.position
     this.home.set(p.x + 7, -1.5, p.z - 4)
+  }
+  collected(){return [this.g.step,this.manual,+this.helped]}
+  restoreCollected([n,manual,helped]:number[]){
+    if(!Number.isInteger(n)||n<0||n>this.stations.length)return
+    this.g.step=n;this.manual=manual;this.helped=!!helped
+    this.d.sens.list.forEach((q,i)=>q.got=i<n)
+    if(n<this.stations.length)this.at.copy(this.stations[n])
   }
   interrupt(reason: 'move' | 'lamp' | 'film' = 'move') {
     const moving = reason === 'move'
@@ -121,6 +130,7 @@ export class Echo extends Lv {
     this.dark = this.readyPing = this.slow = false
     this.settle = -1
     if (g.step < this.stations.length) this.at.copy(this.stations[g.step])
+    g.save()
   }
   goals() {
     const g = this.g
@@ -255,6 +265,11 @@ export class Drift extends Lv {
     if (ck === 'up') { g.step = 1; for (let i = 0; i < 3; i++) this.d.sens.list[i].got = true; this.d.picked = 3; g.sub.reset(70, -46, -130, -1.571); g.sub.sync(0) } else this.d.say('m6a')
   }
   day(r: () => number) { this.set(true); const n = this.d.day!.goals.find((q) => q.id === 'sensor')?.n ?? 0, ps = this.dp = Array.from({ length: n }, () => V()); this.ds = ps.map((_, i) => (.16 + .68 * (i + r() * .5) / Math.max(1, n)) * this.A.L); this.da = ps.map(() => r() * 6.28); this.d.sens.place(ps, 2.3); this.dayT(0) }
+  collected(){return this.d.sens.list.map(q=>+q.got)}
+  restoreCollected(taken:number[]){
+    for(const [i,q] of this.d.sens.list.entries())if(taken[i]&&!q.got){q.got=true;this.d.picked++}
+    if(this.d.picked===4)this.g.step=2
+  }
   private dp: V3[] = []; private ds: number[] = []; private da: number[] = []
   private dayT(dt: number) { for (let i = 0; i < this.dp.length; i++) { const p = this.dp[i]; this.ds[i] = Math.min(this.A.L - 8, this.ds[i] + dt * .5); this.lay(p, this.ds[i], this.da[i], 2.4) } }
   private lay(p: V3, s: number, a: number, r: number) { this.A.at(s, p); const t = this.A.dir(s, T3()), e = T3().crossVectors(t, UP).normalize(); p.addScaledVector(e, Math.cos(a) * r); p.y += Math.sin(a) * r }
@@ -270,7 +285,7 @@ export class Drift extends Lv {
   private gp = 0; /** 逆流段下一個要躲的石頭 */ private nx = -1
   goals() {
     const g = this.g, s = g.sub, H = g.hud, L = this.d.sens.list, ob = g.objs, n = this.d.picked
-    if (g.step === 0) { const W = this.c.wings; if (!W.on && !this.told && this.c.tk === 0) H.objective('展開滑翔翼', '', [n, 4]); else { this.told = true; H.objective('接住浮標', '', [n, 4]) } let b = -1, bs = 1e9; for (let i = 0; i < 3; i++) if (!L[i].got && this.s[i] < bs) { bs = this.s[i]; b = i } if ((this.shut && !this.c.inS) || (this.A.d > this.A.R * 1.3 && this.A.s < this.A.L * .8)) { this.A.at(Math.max(6, Math.min(this.A.s + 12, bs)), this.aim); ob.push({ p: this.aim, txt: '洋流', k: 'o' }) } else if (b >= 0) ob.push({ p: L[b].p, txt: '浮標', k: 'o' }); if (L[0].got && L[1].got && L[2].got) { g.step = 1; g.s.ck = 'up'; g.save() } }
+    if (g.step === 0) { const W = this.c.wings; if (!W.on && !this.told && this.c.tk === 0) H.objective('展開滑翔翼', '', [n, 4]); else { this.told = true; H.objective('接住浮標', '', [n, 4]) } let b = -1, bs = 1e9; for (let i = 0; i < 3; i++) if (!L[i].got && this.s[i] < bs) { bs = this.s[i]; b = i } if ((!g.helm || !n) && ((this.shut && !this.c.inS) || (this.A.d > this.A.R * 1.3 && this.A.s < this.A.L * .8))) { this.A.at(Math.max(6, Math.min(this.A.s + 12, bs)), this.aim); ob.push({ p: this.aim, txt: '洋流', k: 'o' }) } else if (b >= 0) ob.push({ p: L[b].p, txt: '浮標', k: 'o' }); if (L[0].got && L[1].got && L[2].got) { g.step = 1; g.s.ck = 'up'; g.save() } }
     this.fold = false; if (g.step === 1) { H.objective('躲著流前進', '', [n, 4]); const hard = this.B.g > .7, lee = this.lee(s.pos) > .5; this.fold = hard && !lee && this.c.wings.on && this.B.d < this.B.R; /* 一塊石頭一塊石頭往前：流強時指最近的靜水，流弱才指下一塊 */ if (!(hard && lee)) { let b = -1, bd = 1e9; for (let i = 0; i < RK.length; i++) { LEE(i, a0); if (hard) { const d = a0.distanceTo(s.pos); if (d < bd) { bd = d; b = i } } else if (b < 0 && a0.x > s.pos.x + 3) b = i } this.nx = b } if (this.nx >= 0 && this.B.d < this.B.R * 1.6) ob.push({ p: LEE(this.nx, this.aim), txt: '', k: 'o' }); else ob.push({ p: L[3].p, txt: '浮標', k: 'o' }); if (L[3].got) { g.step = 2; this.d.say('m6c') } }
     if (g.step === 2) { const q = g.ship.position; H.objective('乘流回船上', '', [4, 4]); if (s.pos.y < -30 && this.c.st !== this.C) { this.C.at(6, this.aim); ob.push({ p: this.aim, txt: '上升流', k: 's' }) } else ob.push({ p: this.aim.set(q.x + 7, -1.5, q.z - 4), txt: '磐石號', k: 's' }); if (Math.hypot(s.pos.x - q.x, s.pos.z - q.z) < 20 && s.pos.y > -5) this.d.done() }
   }

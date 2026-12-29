@@ -31,8 +31,16 @@ export function scarp(depth:number,cave:boolean) {
     const z=.99+cut-.32*hard-(lip?.21:0)+.19*joint+.065*Math.sin(x*3+y)+.06*rng()
       +flank*(8+2.4*Math.cos(x*2.5+y*.55))
     const k=(.86+.33*hard+.09*rng())*(1-.44*flank)*(1-.48*joint)*(t===0?.43:t===.96?.67:lip?1.14:1)
-    const rust=.14+.29*tint
-    return g.col(cave?k*.63:k*(1.18+rust),cave?k*.82:k*(1.26-rust),cave?k*1.04:k*(1.05-rust))
+    if(!cave){
+      // 水平層理連續跨過節理，薄而脆的暗色頁岩夾在厚砂岩之間。
+      const bed=y+.047*Math.sin(x*.62+y*.12)+.021*x
+      const face=.86+cut*.53-.24*hard-(lip?.08:0)+.11*joint+.032*Math.sin(x*1.7+y*.36)
+        +.04*Math.sin(x*.63+y*2.6)+flank*(8+1.5*Math.cos(x*1.8+y*.33))
+      const band=(.72+.31*tint+.13*hard)*(1-.22*joint)*(1-.4*flank)*(t===0?.58:lip?1.08:.95)
+      return g.col(band*(1.35+tint*.17),band*(1.09-tint*.15),band*(.94-tint*.27))
+        .v(V(x,bed,face),V(0,0,-1),x*.068+.014*Math.sin(y*.53),bed*.32+.012*Math.sin(x*.53))
+    }
+    return g.col(k*.63,k*.82,k*1.04)
       .v(V(x,a,z),V(0,0,-1),x*.113+z*.045+.037*Math.sin(a*.83),y*.18+.037*Math.sin(1.4*x))
   })
   VertexData.ComputeNormals(g.p,g.i,g.n)
@@ -42,16 +50,23 @@ export function scarp(depth:number,cave:boolean) {
 export function basin(depth:number,cave:boolean) {
   const g=new Geo(), rng=rngOf(93)
   for(let k=0;k<(cave?1:3);k++){
-    const cols=128, rows=48
+    const cols=cave?128:192, rows=cave?48:32
     g.grid(cols,rows,(i,j)=>{
       const u=i/cols, a=u*tau, v=j/rows
       const ridge=Math.sin(a*6+k*2)+.52*Math.cos(a*13)+.32*Math.sin(a*29+k)
-      const top=cave?4:-depth*.84+k*35+ridge*13
+      const spur=Math.sin(17*a+2*k)+.44*Math.sin(41*a+3.1*k)+.19*Math.cos(79*a)
+      const top=cave?4:-depth*.72+k*29+ridge*(8+3*k)+spur*4
       const y=top-(top+depth+35)*v
       const base=cave?12+ease(v*4)*24+ease(v*1.45)*19:64+k*83
       const r=base+ridge*(cave?3:12)+1.25*Math.sin(y*.78+a*3)+rng()*2.4+Math.cos(33*a+y*.13)*1.8
       const b=(.61+.25*rng()+ridge*.12+.1*Math.sin(y*1.6))*(cave?.68:1)
-      return g.col(b,b*(cave?1.09:.81),b*(cave?1.22:.66)).v(V(r*Math.sin(a),y,r*Math.cos(a)),
+      if(!cave){
+        const fold=r+(9*spur+5*Math.sin(9*a+k+y*.021))*(1-v)+v*9
+        const l=b*(.89+.18*spur+.18*Math.sin(y*.72+ridge))*(1-.23*v)
+        return g.col(l*(1.19-.12*k),l*(.86+.05*k),l*(.71+.13*k))
+          .v(V(fold*Math.sin(a),y,fold*Math.cos(a)),V(-Math.sin(a),0,-Math.cos(a)),u*base*.23,y*.084)
+      }
+      return g.col(b,b*1.09,b*1.22).v(V(r*Math.sin(a),y,r*Math.cos(a)),
         V(-Math.sin(a),0,-Math.cos(a)),u*base*.51+.093*Math.sin(y*.21+a),y*.097+ridge*.08)
     })
   }
@@ -80,6 +95,18 @@ export function basin(depth:number,cave:boolean) {
     const y=floor(x,z)+rng()*.23+band*.29
     const k=.48+.42*band
     return g.col(k,k*.94,k*.88).v(V(x,y,z),V(0,1,0),flow*.096,z*.063)
+  })
+  VertexData.ComputeNormals(g.p,g.i,g.n)
+  return g
+}
+function ceiling(depth:number){
+  const g=new Geo(),rng=rngOf(519)
+  // 天窗周圍的熔岩頂棚向外壓低。中心保留繩降通道，鏡頭拉開才見到外緣。
+  g.grid(96,10,(i,j)=>{
+    const a=i*tau/96,v=j/10,r=15+v*47+2.6*Math.sin(5*a)+1.3*Math.cos(a*11)
+    const x=r*Math.sin(a),z=r*Math.cos(a),y=22-v*15+1.15*Math.sin(13*a+v*6)+rng()*1.45
+    const k=.51+.35*rng()+.24*Math.sin(a*8+v*3)
+    return g.col(k*.76,k*.93,k).v(V(x,y-depth,z),V(0,-1,0),x*.074,z*.076)
   })
   VertexData.ComputeNormals(g.p,g.i,g.n)
   return g
@@ -133,6 +160,18 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
     }
     const ray=add(rays.mesh('sunbeams',s,shafts,false))
     ray.hasVertexAlpha=true;ray.receiveShadows=false
+  }
+  // 一批實體燈芯沿地面向兩側散開，光源仍用原本的六組。
+  const roof=cave?rock(ceiling(depth)):null
+  let runway: Mesh | undefined
+  if(cave){
+    const lights=new Geo()
+    for(const sign of [-1,1])for(let i=0;i<17;i++){
+      const x=sign*(3.4+i*1.62),z=-4.5-.52*i+1.45*Math.sin(i*.4)
+      const y=-depth-8+.78*Math.sin(x*.21)+1.24*Math.sin(.17*z+x*.07)
+      lights.at(x,y+.53,z).cyl(.12,.48,7).end()
+    }
+    runway=add(lights.mesh('gallery',s,glow,false))
   }
   const shelves=new Geo(), kit=new Kit({white:M.white,alu:M.alu,dark:M.dark,orange:M.orange})
   const {white,alu,dark,orange}=kit.g
@@ -210,6 +249,7 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
   let shake=0, flash=0, elapsed=0, pull=0
   function light(){
     A.fog[1]=.0001
+    if(!cave) A.fog[0]=.0063
     if(cave) {
       s.environmentIntensity=.32+pull*.63
       A.light.intensity=.53+pull*1.08
@@ -247,6 +287,7 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
     const stand=end||f.docked, a=stand?0:f.angle
     elapsed+=dt; shake*=Math.exp(-7*dt); flash*=Math.exp(-3*dt)
     pull=ease(reveal/4.8)
+    if(runway && roof)runway.isVisible=roof.isVisible=pull>.09
     if(!fixed)pose(p,q,stand,a)
     if(cave && end && !fixed){
       fixed=true
@@ -259,11 +300,11 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
     const zoom=cave?pull:0
     look.copyFrom(focus)
     look.x+=Math.max(-1.3,Math.min(1.3,(target.x-focus.x)*.35))
-    look.y+=Math.max(-1.14,Math.min(0,(target.y-focus.y)*.37))+zoom*1.8
+    look.y+=Math.max(-1.14,Math.min(0,(target.y-focus.y)*.37))+zoom*3.65
     // 峭壁側拍，終場從最後的燈拉遠到整座地下大廳。
-    const d=7.1+Math.abs(a)*2.8+zoom*18
+    const d=(cave?7.1:6.32)+Math.abs(a)*(cave?2.8:2.35)+zoom*26
     cam.position.set(look.x-5.2+zoom*8+Math.sin(elapsed*41)*shake,
-      focus.y+1.15+zoom*4+Math.sin(elapsed*53)*shake,-d-q.z*.65)
+      focus.y+1.15+zoom*3.1+Math.sin(elapsed*53)*shake,-d-q.z*.65)
     if(preview>0){
       const w=Math.min(1,preview/2)**2
       cam.position.x+=(target.x-look.x)*w;cam.position.y+=(target.y-look.y)*w
@@ -271,14 +312,14 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
     }
     look.subtractToRef(cam.position,delta)
     cam.rotation.set(-Math.atan2(delta.y,Math.hypot(delta.x,delta.z)),Math.atan2(delta.x,delta.z),-a*.048)
-    cam.fov=.81+.16*zoom+shake*.3
+    cam.fov=(cave?.81:.76)+.19*zoom+shake*.3
     fill.pos.copyFrom(focus).addInPlaceFromFloats(-1,1.35,-1.62)
     fill.power=(cave?4.2:.67)+flash
     if(shafts){
-      shafts.alpha=.001+.23*pull
+      shafts.alpha=.001+.29*pull
       head.pos.copyFrom(focus).addInPlaceFromFloats(0,.71,-.28)
       head.dir!.set(clamp((target.x-focus.x)*.15+.5)-.5,-.74,.72).normalize()
-      head.power=4.6-2.4*pull
+      head.power=4.6*(1-pull)
       dustLight.set(head.pos.x,head.pos.y,head.pos.z,11)
     }
     mark.pos.copyFrom(target).addInPlaceFromFloats(0,0,-1.36)
@@ -297,10 +338,10 @@ export function cliff(g:Game,f:Descent,path:Pitch[]) {
       if(wave){
         const side=j%2?-1:1
         l.pos.x+=wave*(side*(10+3*j)-b.x)
-        l.pos.y+=wave*(b.y-depth-3+j*2)
-        l.pos.z+=wave*(j*2-1.6)
+        l.pos.y+=wave*(b.y-depth+(j<2?-6:j<4?1:14))
+        l.pos.z+=wave*(j<2?-6:j<4?5:-3)
       }
-      l.power=(cave?9:1.5)+wave*56
+      l.power=(cave?9:1.5)+wave*(j<4?73:112)
     })
     if(!cave) A.hour=hour+Math.min(1.42,f.time*.016)
     w.env(dt,focus,light,fixed && reveal>.15)

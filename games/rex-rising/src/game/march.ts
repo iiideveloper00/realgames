@@ -1,7 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D } from 'three'
 import { G, clamp, lerp, rng, smooth, wrap } from '../core/g'
 import { buzz } from '../core/haptic'
-import { ground, noise2 } from '../world/terrain'
+import { fissureX, ground, noise2 } from '../world/terrain'
 import type { Actor } from './actor'
 import { Cancel, type Game } from './game'
 import type { Missions } from './missions'
@@ -231,7 +231,8 @@ export class March {
         return 51
       }
       const k=Math.sin(Math.PI*clamp(t/2.65)), angle=yaw+(phase==='ram' ? 1.19 : -.94)*k
-      pos.set(p.x-Math.sin(angle)*(17-5*k),p.rig.y+9.6-5*k,p.z-Math.cos(angle)*(17-5*k))
+      const d=13.3-2.3*k
+      pos.set(p.x-Math.sin(angle)*d,p.rig.y+6.2-2.4*k,p.z-Math.cos(angle)*d)
       look.set(p.x+Math.sin(yaw)*2.7,p.rig.y+2.5,p.z+Math.cos(yaw)*2.7)
       return 52-6*k
     }
@@ -263,6 +264,13 @@ export class March {
         g.fx.p(x,y,z,{vx:2,vy:hot ? 3 : 6,vz:9,s:4+Math.random()*4,gs:5,life:2.2,
           a:hot ? .61 : .52,c:hot ? [3.8,.52,.045] : [.23,.16,.14]})
       }
+    }
+    if (i<=2 && (this.dust-=dt)<=0) {
+      this.dust=.14
+      const z=p.z+Math.cos(g.cy)*12+(Math.random()-.5)*28
+      const x=fissureX(p.x+Math.sin(g.cy)*12,z), y=ground(x,z)+.18
+      g.fx.p(x,y,z,{vx:.54,vy:1.35,s:.54,gs:1.12,life:1.9,a:.27,c:[.45,.37,.31]})
+      g.fx.p(x,y,z,{vx:.28,vy:2+Math.random()*3,g:3,s:.13,gs:-.07,life:1.3,a:1,c:[5,1.3,.13]})
     }
     if (this.erupting && this.phase!=='vista' && (this.dust-=dt)<=0) {
       this.dust=.08
@@ -381,12 +389,14 @@ export async function playMarch(m: Missions) {
   g.fx.mood('ash',true)
   const march=new March(g,run)
   const stars=await march.play(()=>m.onEnd?.())
-  g.hud.card('<h2>火山大遷徙</h2><div class="un">'+'★'.repeat(stars)+'☆'.repeat(3-stars)+'</div><div><button id="fin">回巢</button><button id="againMarch" class="b2">再來</button></div>')
+  g.hud.result(stars, 'nextMarch', 'againMarch')
   let choice=''
+  document.getElementById('nextMarch')!.onclick=()=>{choice='next'}
   document.getElementById('fin')!.onclick=()=>{choice='home'}
   document.getElementById('againMarch')!.onclick=()=>{choice='replay'}
   await g.until(()=>!!choice)
   g.hud.card(null)
   if (choice==='replay') void m.run(20)
+  else if (choice==='next') void m.run(21)
   else m.onEnd?.()
 }

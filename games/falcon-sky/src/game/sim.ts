@@ -7,7 +7,7 @@ import { canopy, roofAt } from '../world/trees'
 import { homeThermal, thermals } from '../world/wind'
 import { Crows, Eagle, Flock, Kind, Pigeon, QUARRY, nestPos, tumble } from './ai'
 import { Falcon, Input, type FlightEvents } from './flight'
-import { DAILY, FREE, FREEM, FREES, MISSIONS, Marker, Mission, Step } from './missions'
+import { DAILY, FREE, FREEM, FREES, G, Goal, MISSIONS, Marker, Mission, Step } from './missions'
 import type { Plan } from './daily'
 import { Feather, Life, Move, Save, TRAITS, collect, dayOf, grow, knows, life } from './save'
 import { SeaRun } from './sea'
@@ -30,6 +30,7 @@ export const RADIUS = [1500, 2300, 3100, 3700]
 const freshStat = () => ({ assists: 0, precise: 0, released: 0, flap: 0, bumps: 0, miss: 0, hits: 0, low: 0, skim: 0, hurt: 0, splits: 0, style: 0 })
 export interface Result { bits: number; fresh: number; score: number; best: number; record: boolean; pts: number; from: Life; to: Life; news: string[]; feathers: Feather[] }
 
+const quarryKinds: Kind[] = ['pigeon', 'duck', 'snipe', 'starling']
 export class Sim {
   sea: SeaRun | null = null
   airCatch: AirCatch | null = null
@@ -182,12 +183,28 @@ export class Sim {
   recordStep() {
     const fed = this.held !== null && this.held === this.counted
     // 同一幀可能連過兩步，事件送出時就固定檢查點和統計。
-    const at = this.cur.cp && (this.step || this.cur.bank || this.sea || this.airCatch) ? { i: this.mi, s: this.step, n: this.mission.steps.length, t: this.t0, v: this.topSpeed, delivery: 1, fed, st: { ...this.st } } : undefined
-    this.emit('step', { text: this.cur.text, i: this.mi, s: this.step, cp: this.cur.cp, at })
+    const cp = this.cur.cp || this.guided
+    const at = cp && (this.step || this.cur.bank || this.sea || this.airCatch || this.free || this.daily) ? { i: this.mi, s: this.step, n: this.mission.steps.length, t: this.t0, v: this.topSpeed, delivery: 1, fed, st: { ...this.st, ...(this.guided ? { guided:1, carrying:this.held ? 1 + quarryKinds.indexOf(this.held.k) : 0, quarry:quarryKinds.indexOf(this.flock.k.id), flights:this.flights } : {}) } } : undefined
+    this.emit('step', { text: this.cur.text, i: this.mi, s: this.step, cp, at })
+  }
+  private flightSlot(i: number) { return i === DAILY ? 'daily' : this.south ? 'south' : 'north' }
+  private flightKey(i: number) {
+    return i === FREE ? 'free' + Number(this.south) : this.plan?.key + '/' + this.plan?.a + '/' + this.plan?.mission.name
+  }
+  continueFlight(i: number) {
+    const branch = this.save.flights?.[this.flightSlot(i)]
+    if (i !== FREE && i !== DAILY) return this.save.at?.i === i ? this.save.at : undefined
+    const at = branch?.at
+    if (branch?.key === this.flightKey(i) && at?.i === i && at.n === this.missionOf(i).steps.length &&
+        Number.isInteger(at.s) && at.s >= 0 && at.s < at.n && Number.isFinite(at.t)) return at
   }
   checkpoint(event: { i: number; cp?: boolean; at?: Save['at'] }) {
-    if (!event.cp || event.i !== this.save.mission || event.i >= MISSIONS.length) return false
-    this.save.at = event.at
+    if (!event.cp) return false
+    if (this.guided && event.i === this.mi && (this.free || this.daily) && event.at) {
+      const flights = this.save.flights ??= {}
+      flights[this.flightSlot(event.i)] = {key:this.flightKey(event.i), at:event.at}
+    } else if (event.i === this.save.mission && event.i < MISSIONS.length) this.save.at = event.at
+    else return false
     if (event.i === 13 && event.at?.s === this.step) event.at.t = this.t0
     if (this.sea && event.at?.s === this.step && event.at.st) this.saveSea(event.at.st)
     if (this.mission.catchRun && event.at?.s === this.step && event.at.st) this.saveCatch(event.at.st)
@@ -247,15 +264,25 @@ export class Sim {
     if (this.mi !== i) this.tries = 0
     this.airCatch = null; this.sea = null; this.input.swipe = 0; this.eagleLock = false; this.caching = false
     this.mi = i; this.mission = this.missionOf(i)
-    if (!this.guided) this.cruise = this.mission.stormRun ? new Cruise(this) : null
+    if (!this.guided) this.cruise = this.mission.stormRun || this.mission.festival ? new Cruise(this) : null
     Sim.swap(this.mission.place ?? 0); { const h = this.mission.home; if (h) this.nest.set(h.p[0], h.p[1], h.p[2]); else if (!this.mission.place) this.nest.copy(nestPos()) } this.lesson = []; this.waive = null; this.tryT = 0; this.tryK = this.gave = ''; this.wasPushing = this.wasBrake = this.wasTuck = false; this.quiet = 0; this.triedK = ''; this.homing = false; this.lag = 0; this.lagK = -1; this.rk.x = 1e6; this.ring.reset(); this.sail = 0; this.gather = 0; this.at = 0; this.kids.post = null; this.herdD = 999; this.phase = 'fly'; this.phaseT = 0; this.step = 0; this.held = this.fallen = this.lock = this.cand = this.gift = null; this.giftK = 0; this.delivered = 0; this.food = .5; this.danger = 0; this.stolen = 0; this.topSpeed = 0; this.slow = this.freeze = 0; this.scale = 1; this.out = 0; this.missT = 0; this.t0 = 0; this.falcon.dist = 0
     this.glimT = this.wind = 0; this.st = freshStat(); this.chain = 0; this.chainT = 0; this.res = null; this.near = 1e9; this.dive.on = false; this.fast = false; this.leaves = 0; this.soft = 0; this.help = this.idle = this.guard = this.downT = this.maxStep = this.hardT = this.flail = 0; this.flub = this.swoop = this.nag = this.demo = this.demoX = this.noTuck = 0; this.falls = Math.min(this.tries, 2)
     this.flock.off(); this.eagle.mode = 'off'; this.crows.mode = 'off'; this.runner.off(); this.runner.q.st = 'gone'; this.runner.q.hide = true; this.murmur.on = false; this.mate.mode = 'off'; this.mate.has = null; this.kids.off(); this.kids.target = null; for (const q of this.extra) { q.st = 'gone'; q.hide = true }
     this.applyUpgrades(); const f = this.falcon; f.carry = 0
     f.reset(this.nest.clone().add(new V3(-14, 9, 0)), new V3(-.62, .10, -.78), instant ? 15 : 13); f.flapping = 1
     homeThermal(); this.trail.reset(); this.meadow.reset(); this.mission.start?.(this); this.emit('mission', this.mission); if (from) {
-      this.resume(from)
-      if (this.cur.cp && from.s === this.step) Object.assign(this.st, from.st)
+      const guided = !!(this.guided && from.st?.guided)
+      this.resume(from, guided)
+      if ((this.cur.cp || guided) && from.s === this.step) {
+        const {guided:_, carrying, quarry, flights, ...stats} = from.st ?? {}
+        Object.assign(this.st, stats)
+        if (guided) {
+          if (carrying && (this.held as Pigeon | null)?.k !== quarryKinds[carrying-1]) this.give(quarryKinds[carrying-1])
+          if (this.cur.id === 'dive' && quarryKinds[quarry]) this.ensure(quarryKinds[quarry], 0)
+          if (this.free) this.flights = Math.max(0,(flights || 0) - +(this.cur.id === 'seek'))
+          if (this.cur.id === 'watch') { this.give(); this.letGo() }
+        }
+      }
       this.topSpeed = from.v ?? 0
       if (this.cur.id === 'lead') {
         // 已經甩出光柱。離隊動畫中離開時，候鳥已計入收藏，不能回到放飛前。
@@ -291,11 +318,18 @@ export class Sim {
     if (this.cruise) {
       if (!i) this.step = this.step < 2 ? 1 : this.step === 2 ? 2 : 5
       // 保留海門與接食的原精準獎勵。其他章的舊速度、體力目標在巡航下不再適用。
-      if (!this.free && !this.daily && !this.sea && !this.mission.catchRun && !this.mission.stormRun) {
-        this.mission = { ...this.mission, goals: [
+      if (!this.free && !this.sea && !this.mission.catchRun && !this.mission.stormRun && !this.mission.festival) {
+        const guided: Goal[] = [
           { id:'manual', icon:'wing', text:'親手完成', v:'', ok:s => !s.st.assists },
           { id:'timing', icon:'clock', text:'抓準時機', v:'', ok:s => !!s.st.precise && !s.st.assists },
-        ] }
+        ]
+        // 保留每日抽題與星位。巡航無法自由選高度，守巢和教飛的兩條輪替路線也無法保證達速。
+        const slow = [this.plan?.a, this.plan?.b].some(k => k === 'eagle' || k === 'teach')
+        let j = 0
+        const goals = !this.daily ? guided : this.mission.goals.map(g =>
+          g.id === 'style' ? G.style(120) :
+          g.id === 'low' || g.id === 'skim' || slow && g.id === 'speed' ? guided[j++] : g)
+        this.mission = { ...this.mission, goals }
       }
     }
     this.enter()
@@ -303,10 +337,10 @@ export class Sim {
     { const m = this.marker?.p, n = this.nest; if (m && f.pos.distanceTo(n) < 40) { const a = -Math.PI / 2 + clamp(wrapPi(Math.atan2(m.x - n.x, m.z - n.z) + Math.PI / 2), -1.25, 1.25); f.reset(f.pos.clone(), new V3(Math.sin(a), .1, Math.cos(a)), instant ? 15 : 13); f.flapping = 1 } }   // 從崖邊跳出去就朝著目標那一側
   }
   /** 接著上次做到的地方：退到最近一個能從頭開始的步驟，該帶著的獵物還在爪上 */
-  private resume(o: { s: number; t: number }) {
-    const L = this.mission.steps; let k = clamp(Math.floor(o.s), 0, L.length - 1); while (k > 0 && !L[k].cp) k--
+  private resume(o: { s: number; t: number }, exact = false) {
+    const L = this.mission.steps; let k = clamp(Math.floor(o.s), 0, L.length - 1); while (!exact && k > 0 && !L[k].cp) k--
     if (this.mi === 12 && k > 1) { this.runner.off(); this.runner.q.st = 'gone'; this.runner.q.hide = true }
-    this.step = this.maxStep = k; this.t0 = Math.max(0, o.t) * (o.s > k ? k / o.s : 1) /* 舊存檔可能記在兩個檢查點中間：退回去的那一段不收時間 */; if (L[k].id === 'home' && (this.mi || k > 2)) this.falcon.reset(new V3(this.nest.x - 330, this.nest.y + 130, this.nest.z + 420), new V3(.5, 0, -.8), 18); if (L[k].id === 'find') this.falcon.reset(new V3(this.nest.x - 200, this.nest.y + 95, this.nest.z + 330), new V3(.25, .02, -.95), 17); if (L[k].id === 'pass') this.mate.mode = 'off' /* 讓牠重新帶著獵物飛來 */; if (L[k].carry) { this.give(this.mi === 5 || this.mi === 12 ? 'duck' : this.mi === 7 ? 'starling' : 'pigeon'); this.delivered = L.slice(0, k).filter(s => s.id === 'home').length } if (this.mission.stormRun) return; if (this.mission.place) this.rejoin(L[k].id); else if (this.mission.raid) { const n = L.slice(0, k).filter(s => s.id === 'eagle').length; this.eagle.hp = 3 - n; if (n > 2) this.eagle.mode = 'off' }
+    this.step = this.maxStep = k; this.t0 = Math.max(0, o.t) * (o.s > k ? k / o.s : 1) /* 舊存檔可能記在兩個檢查點中間：退回去的那一段不收時間 */; if (L[k].id === 'home' && (this.mi || k > 2)) this.falcon.reset(new V3(this.nest.x - 330, this.nest.y + 130, this.nest.z + 420), new V3(.5, 0, -.8), 18); if (L[k].id === 'find') this.falcon.reset(new V3(this.nest.x - 200, this.nest.y + 95, this.nest.z + 330), new V3(.25, .02, -.95), 17); if (L[k].id === 'pass') this.mate.mode = 'off' /* 讓牠重新帶著獵物飛來 */; if (L[k].carry) { this.give(this.mi === 5 || this.mi === 12 ? 'duck' : this.mi === 7 ? 'starling' : 'pigeon'); this.delivered = L.slice(0, k).filter(s => s.id === 'home').length } if (this.mission.stormRun || this.mission.festival) return; if (this.mission.place) this.rejoin(L[k].id); else if (this.mission.raid) { const n = L.slice(0, k).filter(s => s.id === 'eagle').length; this.eagle.hp = 3 - n; if (n > 2) this.eagle.mode = 'off' }
   }
   /** 遷徙途中接著玩：從上一道氣流上方、或這一段開始的地方出發 */
   private rejoin(id: string) {
@@ -321,7 +355,7 @@ export class Sim {
   private count(k: string, n = 1) { this.save.cnt[k] = (this.save.cnt[k] ?? 0) + n }
 
   update(dtReal: number) {
-    const dt0 = Math.min(dtReal, .05); this.real += dt0; this.phaseT += dt0
+    const dt0 = Math.min(dtReal, this.cruise ? .1 : .05); this.real += dt0; this.phaseT += dt0
     // 命中瞬間停格一下，再接慢動作（每次出手最多 1.7 秒真實時間）
     if (this.freeze > 0) { this.freeze -= dt0; this.scale = .02 } else { const want = this.slow > 0 ? .27 : 1; this.slow = Math.max(0, this.slow - dt0); this.scale = damp(this.scale, want, this.slow > 0 ? 14 : 7, dt0) }
     if (this.glimT > 0 && this.phase === 'fly' && (this.glimT -= dt0) <= 0) this.approach()
@@ -330,11 +364,12 @@ export class Sim {
     if (this.phase === 'fly') { const n = Math.max(1, Math.ceil(dt / .017)); for (let i = 0; i < n && this.phase === 'fly'; i++) this.cruise ? this.cruise.tick(dt / n, dt0 / n) : this.tick(dt / n) }
     else if (this.phase !== 'title') { if (this.flock.active) this.flock.step(dt, this.t, this.falcon, null, 99, 1, this.emit); this.eagle.step(dt, this.t, this.falcon, this.nest, () => { }) }
     // 追風和海蝕門只重生位置，挑戰成績跟著有效飛行時間走。仍由原本的存檔時機寫入。
-    if ((this.mi === 13 || this.sea || this.mission.catchRun) && this.save.at?.i === this.mi && this.step === this.save.at.s) {
-      this.save.at.t = this.t0
-      if (this.save.at.st) this.save.at.st.miss = this.st.miss
-      if (this.sea && this.save.at.st) this.saveSea(this.save.at.st)
-      if (this.mission.catchRun && this.save.at.st) this.saveCatch(this.save.at.st)
+    const snapshot = this.free || this.daily ? this.continueFlight(this.mi) : this.save.at
+    if ((this.mi === 13 || this.sea || this.mission.catchRun) && snapshot?.i === this.mi && this.step === snapshot.s) {
+      snapshot.t = this.t0
+      if (snapshot.st) snapshot.st.miss = this.st.miss
+      if (this.sea && snapshot.st) this.saveSea(snapshot.st)
+      if (this.mission.catchRun && snapshot.st) this.saveCatch(snapshot.st)
     }
   }
   private flightInput: Input = { x: 0, y: 0, tuck: false, brake: false }
@@ -836,30 +871,40 @@ export class Sim {
   arrive() {
     this.ring.on = false; this.kids.post = null
     const f = this.falcon; this.phase = 'nest'; this.phaseT = this.wind = 0; this.landed = true; f.perched = true; f.air.set(0, 0, 0); f.vel.set(0, 0, 0); f.stamina = f.staminaMax; f.tuck = f.flapping = 0; this.slow = 0
-    const fed = !!this.held, kind = this.held?.k ?? 'pigeon'
+    const fed = !!this.held, freshFood = fed && this.held !== this.counted, kind = this.held?.k ?? 'pigeon'
     if (this.held) {
       // 回巢動畫也會存檔。接續同一個回巢檢查點，不能重複計入同一隻獵物。
-      const at = this.save.at?.i === this.mi && this.save.at.s === this.step ? this.save.at : undefined
-      if (this.held !== this.counted) { this.save.prey++; this.count(kind) }
+      const current = this.continueFlight(this.mi)
+      const at = current?.s === this.step ? current : undefined
+      if (freshFood) { this.save.prey++; this.count(kind) }
       if (at) at.fed = true
       this.counted = null
       this.held.st = 'gone'; this.held.hide = true; this.held.t = 0; this.held = null; f.carry = 0; this.delivered++; this.food = clamp(this.food + .42)
     }
     if (this.eagle.mode === 'steal') this.eagle.mode = 'leave', this.eagle.t = 0
     if (this.crows.mode === 'mob') this.crows.mode = 'leave', this.crows.t = 0
-    const news = this.free && fed ? grow(this.save, 1).news : []; const fe = collect(this.save); this.emit('nest', { fed, news, fe, kind })
+    const news = this.free && freshFood ? grow(this.save, 1).news : []; const fe = collect(this.save); this.emit('nest', { fed, news, fe, kind })
+    // 巡航抵達就結清，餵食和日出只負責展示。背景回收前的 nest 事件會存下完整進度。
+    if (this.cruise && this.missionComplete && !this.res) this.finish()
   }
   get missionComplete() { return this.phase === 'nest' && !this.free && (this.step >= this.mission.steps.length - 1 || !!this.cruise && this.mi === 0 && this.step >= 2) }
   /** 巢穴畫面結束後呼叫：接著飛、或結算 */
   leaveNest() {
     if (this.phase !== 'nest') return
-    if (this.missionComplete) { this.finish(); return }
+    if (this.missionComplete) {
+      if (!this.res) this.finish()
+      this.phaseT = 0
+      this.phase = this.mi === 3 || this.mi === 7 || this.mi === 11 ? 'outro' : 'result'
+      this.applyUpgrades(); this.emit('complete', this.mission)
+      return
+    }
     this.phase = 'fly'; this.phaseT = 0; this.landed = false; const f = this.falcon; f.perched = false; this.flock.off(); this.mate.has = null
     const h = this.mission.home; if (h) f.reset(new V3(h.p[0] + Math.sin(h.yaw) * 14, h.p[1] + 5, h.p[2] + Math.cos(h.yaw) * 14), new V3(Math.sin(h.yaw), .05, Math.cos(h.yaw)), 14); else f.reset(this.nest.clone().add(new V3(-14, 9, 0)), new V3(-.62, .10, -.78), 14); f.flapping = 1; if (this.kids.n) this.kids.spawn(this.kids.n, this.nest)
     this.step = this.free ? 0 : this.step + 1; this.enter(); this.cruise?.begin(); this.emit('takeoff')
   }
   /** 結算：星等、分數、成長點數、羽毛 */
-  private finish() {
+  finish() {
+    if (this.res) return
     const s = this.save, m = this.mission, i = this.mi; this.phaseT = 0
     let bits = 1; m.goals.forEach((g, n) => { if (g.ok(this)) bits |= 2 << n })
     if (this.cruise && this.cruise.assists) bits = 1
@@ -870,11 +915,12 @@ export class Sim {
     } else { old = s.stars[i] ?? 0; best = s.cnt['m' + i] ?? 0; if (!old) pts++; s.stars[i] = old | bits; s.cnt['m' + i] = Math.max(best, score); s.stage = Math.max(s.stage, i + 1); s.mission = Math.max(s.mission, i + 1); if (i === 3 && !s.done) { s.done = true; if (!s.fam.length) for (let n = 0; n < 3; n++) s.fam.push({ n, y: 0 }) } }
     const fresh = bits & ~old; for (let n = 0; n < 3; n++) if (fresh >> n & 1) pts++
     if (this.sea) this.count('edge', this.st.hits)
+    if (m.festival && !this.daily) s.cnt.festival = Math.max(s.cnt.festival || 0, m.festival)
     if (m.catchRun) this.count('talon', this.st.hits)
     s.top = Math.max(s.top, score); const g = grow(s, pts), feathers = collect(s)
     if (s.at?.i === i) s.at = undefined
+    if (this.daily && s.flights?.daily?.key === this.flightKey(i)) delete s.flights.daily
     this.res = { bits, fresh, score, best, record: score > best, pts, ...g, feathers }
-    this.phase = i === 3 || i === 7 || i === 11 ? 'outro' : 'result'; this.applyUpgrades(); this.emit('complete', m)
   }
 }
 const A = new V3(), B = new V3(), C = new V3(), D0 = new V3()

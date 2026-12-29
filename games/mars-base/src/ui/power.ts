@@ -51,7 +51,6 @@ export function power(h: Hud, S: Sim, o: Now & { help?:boolean;lesson: boolean; 
     }
     const tick = () => {
       if (!el.isConnected) return; raf = requestAnimationFrame(tick); const n = performance.now(), dt = Math.min(.1, (n - last) / 1000); last = n; if (document.hidden || h.shell || h.background || portrait.matches) return; lesson.elapsed += dt; refresh(); t += dt; still += dt; if (t > CYC) { t = 0; dead = won = false }
-      if(o.lesson&&o.help!==false&&lesson.elapsed>=10&&!lesson.manual&&!h.input.touching&&!h.input.rescued){h.input.rescued=true;pk.click();return}
       const u = Math.min(1, t / RUN), v = L + (A - L) * u, k = Math.max(0, v); sty(bar, 'transform', `scaleX(${k.toFixed(3)})`); top.classList.toggle('lo', k < .16); top.classList.toggle('mid', k >= .16 && k < .4); if (k <= 0 && !dead) { dead = true; o.sound('dead') } if (out !== dead) { el.classList.toggle('out', out = dead); shown = null } if (ok && u >= 1 && !won) { won = true; if (still < CYC) o.sound('ok') } top.classList.toggle('win', won)
       // 一時沒動作：手指點給你看。電不夠就指最不急的一間，夠了就指打勾
       if (still < (lesson.ready ? 2.4 : .35)) return
@@ -72,6 +71,6 @@ export class PowerLesson {
   misses = 0
   constructor(private required: boolean) {}
   get manual() { return this.changed && this.ok }
-  get ready() { return !this.required || this.manual || this.elapsed >= 10 || this.misses >= 2 && this.elapsed >= 6 }
+  get ready() { return !this.required || this.manual || this.elapsed >= 20 }
   confirm() { if (this.ready) return true; this.misses++; return false }
 }

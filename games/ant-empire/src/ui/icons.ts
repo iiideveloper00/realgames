@@ -1,6 +1,7 @@
 // 自己畫的線條圖示
 const S = (p: string, w = 1.8) => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
 export const I = {
+  garden: S('<path d="M3 16a10 10 0 0 1 20 0zM11 16l-2 11h8l-2-11M20 21a5 5 0 0 1 10 0zM25 22v5M9 12l2-2m5 2h1"/>'),
   file: S('<path d="M3 16h24m-6-6 6 6-6 6"/><g fill="currentColor"><circle cx="5" cy="16" r="2.4"/><circle cx="12" cy="16" r="2.4"/><circle cx="19" cy="16" r="2.4"/></g>'),
   recall: S('<path d="M5 12a12 12 0 1 1 1 11M5 4v8h8M11 19l5-5 5 5"/><circle cx="16" cy="23" r="1.5"/>'),
   jaw: S('<path d="M10 27c-1-6-5-8-5-14 0-4 2-7 6-9 0 5 1 8 5 12"/><path d="M22 27c1-6 5-8 5-14 0-4-2-7-6-9 0 5-1 8-5 12"/><path d="M9 12l3 1M8 16l4 .5M23 12l-3 1M24 16l-4 .5"/>'),

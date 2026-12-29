@@ -5,12 +5,12 @@ import { Hand, type How } from '../ui/hand'
 import type { Game } from './game'
 import { putSave, save } from './save'
 /** 按鈕、手指和救援以同一個操作為準。只有遊戲判定成功才寫學習紀錄。 */
-export type Op = 'ram' | 'dive' | 'echoBite' | 'echoRoar' | 'start' | 'hatch' | 'move' | 'hide' | 'stay' | 'look' | 'bite' | 'eat' | 'dodge' | 'pounce' | 'lift' | 'dash' | 'shake' | 'push' | 'sniff' | 'roar' | 'counter' | 'taunt' | 'call' | 'pile' | 'rally' | 'sneak' | 'drive' | 'fish' | 'solo' | 'map' | 'skip'
+export type Op = 'whip' | 'ram' | 'dive' | 'echoBite' | 'echoRoar' | 'start' | 'hatch' | 'move' | 'hide' | 'stay' | 'look' | 'bite' | 'eat' | 'dodge' | 'pounce' | 'lift' | 'dash' | 'shake' | 'push' | 'sniff' | 'roar' | 'counter' | 'taunt' | 'call' | 'pile' | 'rally' | 'sneak' | 'drive' | 'fish' | 'solo' | 'map' | 'skip'
 type At = 'stick' | 'act' | 'skill' | 'look' | 'map' | 'skip' | 'ask'
-const DO: Record<Op, [How, At]> = { ram: ['tap','act'], dive: ['tap', 'act'], echoBite: ['tap', 'act'], echoRoar: ['tap', 'skill'], rally: ['tap', 'skill'], sneak: ['drag', 'stick'], drive: ['tap', 'skill'], fish: ['tap', 'act'], start: ['tap', 'ask'], hatch: ['tap', 'ask'], move: ['drag', 'stick'], hide: ['drag', 'stick'], stay: ['rest', 'stick'], look: ['swipe', 'look'], bite: ['tap', 'act'], eat: ['tap', 'act'], dodge: ['tap', 'act'], pounce: ['tap', 'act'], lift: ['tap', 'act'], dash: ['tap', 'act'], shake: ['mash', 'act'], push: ['mash', 'act'], sniff: ['tap', 'skill'], roar: ['tap', 'skill'], counter: ['tap', 'skill'], taunt: ['tap', 'skill'], solo: ['hold', 'look'], call: ['tap', 'skill'], pile: ['tap', 'skill'], map: ['tap', 'map'], skip: ['tap', 'skip'] }
-/** 慢一拍就來不及的，馬上示範 */ const NOW = new Set<Op>(['hatch', 'dodge', 'pounce', 'shake', 'push', 'counter', 'pile', 'dash', 'drive', 'fish', 'roar', 'rally'])
+const DO: Record<Op, [How, At]> = { whip: ['tap','act'], ram: ['tap','act'], dive: ['tap', 'act'], echoBite: ['tap', 'act'], echoRoar: ['tap', 'skill'], rally: ['tap', 'skill'], sneak: ['drag', 'stick'], drive: ['tap', 'skill'], fish: ['tap', 'act'], start: ['tap', 'ask'], hatch: ['tap', 'ask'], move: ['drag', 'stick'], hide: ['drag', 'stick'], stay: ['rest', 'stick'], look: ['swipe', 'look'], bite: ['tap', 'act'], eat: ['tap', 'act'], dodge: ['tap', 'act'], pounce: ['tap', 'act'], lift: ['tap', 'act'], dash: ['tap', 'act'], shake: ['tap', 'act'], push: ['tap', 'act'], sniff: ['tap', 'skill'], roar: ['tap', 'skill'], counter: ['tap', 'skill'], taunt: ['tap', 'skill'], solo: ['hold', 'look'], call: ['tap', 'skill'], pile: ['tap', 'skill'], map: ['tap', 'map'], skip: ['tap', 'skip'] }
+/** 慢一拍就來不及的，馬上示範 */ const NOW = new Set<Op>(['hatch', 'bite', 'eat', 'lift', 'dodge', 'pounce', 'shake', 'push', 'counter', 'pile', 'dash', 'drive', 'fish', 'roar', 'rally'])
 /** 第一次遇到時放慢，讓人來得及看手指、自己按下去：[速度, 最多幾秒] */ const SLOW: Partial<Record<Op, [number, number]>> = { dodge: [0.1, 5], pounce: [0.3, 1.6], shake: [0.35, 2.6], counter: [0.35, 3] }
-const LAB: Partial<Record<Op,string>> = { ram:'開路', hatch:'破殼', dive:'潛伏', bite:'咬', eat:'吃', pounce:'撲', lift:'叼', push:'頂', shake:'甩', dodge:'閃', fish:'抓魚', dash:'衝', sniff:'聞' }
+const LAB: Partial<Record<Op,string>> = { whip:'甩尾', ram:'開路', hatch:'破殼', dive:'潛伏', bite:'咬', eat:'吃', pounce:'撲', lift:'叼', push:'頂', shake:'甩', dodge:'閃', fish:'抓魚', dash:'衝', sniff:'聞' }
 const REACH = 50
 const walking = (op: Op | null) => op === 'move' || op === 'sneak' || op === 'hide'
 export function symbol(op: Op) {
@@ -50,7 +50,7 @@ export class Coach {
   }
   // 在移動、危險預警、動作鈕之間來回切換也不能把救援一直往後延。
   private noProgress = 0
-  // 一次停頓只救一步。連點甩頭／角力可完成同一回合，下一步等新的玩家輸入。
+  // 停住二十秒重播，再給兩秒反應。一次只救一步，下一步等新的玩家輸入。
   private spent = false
   private repeat: Op | null = null
   private resumeHelp() {
@@ -65,13 +65,13 @@ export class Coach {
   get leading() { return this.repeat !== null && walking(this.repeat) }
   guided() { this.spent = true; this.repeat = this.op }
   private rescue(op: Op | null, dt: number) {
-    if (!op || !this.canTry() || op === 'start' || save.precise || this.g.march && walking(op)) return
+    if (!op || !this.canTry() || op === 'start' || save.precise || (this.g.march || this.g.watch) && walking(op)) return
     if (this.g.input.touching || this.spent && op !== this.repeat) return
     let s = this.stuck.get(op)
     if (!s) this.stuck.set(op, s = { t: 0, n: 0, q: 9 })
     s.t += dt
     this.noProgress = (this.noProgress || 0) + dt
-    if (Math.max(s.t, this.noProgress) < (!this.g.march && this.known(op) ? 20 : 10) - 1e-6 || this.clk < this.aid + .32) return
+    if (Math.max(s.t, this.noProgress) < 22 - 1e-6 || this.clk < this.aid + .32) return
     this.spent = true
     this.repeat = !this.g.crown && (op === 'shake' || op === 'push') ? op : null
     if (!this.helped.has(op)) { this.helped.add(op); this.g.hud?.pop('foot', 'good') }
@@ -79,6 +79,7 @@ export class Coach {
     if (!walking(op)) this.noProgress = 0
     const g = this.g
     if (op === 'hatch') g.tapped = true
+    else if (g.watch && op === 'whip') g.watch.swing(true)
     else if (g.march && op === 'ram') g.march.ram(true)
     else if (g.bay) g.bay.dive(true)
     else if (g.crown) g.crown.input(true, true)
@@ -87,8 +88,10 @@ export class Coach {
   // 只保留確實能按的首次短窗口。等候時教學時鐘照走，危險圈、角色與倒數停在同一格。
   waiting(dt: number) {
     const op = this.op, g = this.g, p = g.player
-    if (!op || g.bay || g.crown || this.done(op) || !this.canTry() || this.ask || !this.hand.on) return false
-    if (op !== 'dodge' && op !== 'pounce' && op !== 'dash' && op !== 'drive' && op !== 'rally' && op !== 'counter' && op !== 'roar' && op !== 'fish') return false
+    // 普通模式保留一秒反應時間，獵物不會在手指剛出現時就離開範圍。
+    const grace = !save.precise && this.t < 1.16 && (op === 'bite' || op === 'pounce' || op === 'dodge' || op === 'fish' || op === 'drive' || op === 'taunt' || op === 'pile')
+    if (!op || g.bay || g.crown || !grace && this.done(op) || !this.canTry() || this.ask || !this.hand.on) return false
+    if (!grace && op !== 'dodge' && op !== 'pounce' && op !== 'dash' && op !== 'drive' && op !== 'rally' && op !== 'counter' && op !== 'roar' && op !== 'fish') return false
     if (p.leap || op !== 'dodge' && (p.strikeT >= 0 || g.acting) || this.want() !== op) return false
     const I = g.input
     I.poll()
@@ -127,11 +130,12 @@ export class Coach {
     if (g.crown) return g.crown.active ? g.crown.phase === 'dodge' ? 'dodge' : 'push' : null
     if (g.echo) return g.echo.cue
     if (g.lock || g.cine) return null
+    if (g.watch) return g.watch.ready ? 'whip' : 'move'
     if (g.march) return g.march.ready ? 'ram' : 'move'
     if (g.grap) return 'push'
     if (g.latch) return 'shake'
     const c = g.ctx, ready = g.skillCd <= 0 && !g.held
-    if (c === 'dodge') return !p.leap && (this.done('dodge') || g.perfectWindow()) ? c : null
+    if (c === 'dodge') return !p.leap && (this.done('dodge') ? g.hot : g.perfectWindow()) ? c : null
     if (g.nook) return g.nook.in ? null : 'hide'
     if (p.leap || p.strikeT >= 0 || g.acting) return null
     if (this.reach < REACH && !this.done('sneak')) return 'sneak'
@@ -176,7 +180,7 @@ export class Coach {
     if (w !== this.op) {
       if (this.leading) g.returning = false
       this.repeat = null
-      if (g.march || g.bay || g.crown || this.spent) this.noProgress = 0
+      if (g.watch || g.march || g.bay || g.crown || this.spent) this.noProgress = 0
       else if (w && !walking(w) && !this.done(w) && !this.stuck.has(w)) this.noProgress = Math.min(7,this.noProgress)
       // 短暫閃避不重算叼起或進食的等待時間。
       if (this.op && this.op !== 'eat' && this.op !== 'lift') this.stuck.delete(this.op)
@@ -190,16 +194,20 @@ export class Coach {
     const wrong = st && !!o && Math.abs(wrap(dir - Math.atan2(-I.mx,I.my))) > 1.25
     this.astray = wrong ? this.astray + dt : 0
     if (walking(w) && g.progress && !g.returning) { this.noProgress = this.t = 0; this.stuck.clear() }
-    if (this.t >= 3 && this.t - dt < 3) { this.hand.hide(); g.hud.nudge?.() }
+    const replayAt = g.watch ? 5 : 3
+    if (this.t >= replayAt && this.t - dt < replayAt) { this.hand.hide(); g.hud.nudge?.() }
     if (this.astray > .8 && this.astray-dt <= .8) this.wrong()
     if (this.t >= 20 && this.t - dt < 20) { this.hand.hide(); this.urge() }
     this.rescue(w,dt)
+    if (g.watch && g.lock) { this.hand.hide(); this.button(null); return }
     g.hud.point(o || w === 'push' || g.crown && w === 'dodge' ? Math.round(dir*24)/24 : null)
     this.button(this.action)
-    if (!w || st && o && !wrong && !g.returning || this.t < (walking(w) ? .65 : 3) && this.urged <= 0 && this.known(w) && !NOW.has(w) && !g.echo && !g.bay && !g.crown && !g.march) {
+    const moving = st && o && !wrong && !g.returning
+    const familiar = w && this.t < (walking(w) ? .65 : 3) && this.urged <= 0 && this.known(w) && !NOW.has(w) && !g.echo && !g.bay && !g.crown && !g.march && !g.watch
+    if (!w || w !== 'move' && (moving || familiar)) {
       this.hand.hide(); g.hud.teaching = false; return
     }
-    this.draw(w,g.march && w === 'ram' && !this.spent && !save.precise && this.noProgress >= 9 || this.spent && this.helped.has(w) || g.returning ? '幫忙' : '')
+    this.draw(w,((g.watch && w === 'whip') || (g.march && w === 'ram')) && !this.spent && !save.precise && this.noProgress >= 20 || this.spent && this.helped.has(w) || g.returning ? '幫忙' : '')
   }
   wrong() {
     if (++this.slips >= 2) {
@@ -225,6 +233,7 @@ export class Coach {
   }
   lessons(): Op[] {
     const w = this.op ?? this.want()
+    if (this.g.watch) return w === 'whip' ? ['whip','move'] : ['move','whip']
     if (this.g.march) return w === 'ram' ? ['ram','move'] : ['move','ram']
     if (this.g.bay) return ['dive']
     if (this.g.crown) return [this.g.crown.phase === 'dodge' ? 'dodge' : 'push']

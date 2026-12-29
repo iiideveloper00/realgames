@@ -1,0 +1,203 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 340,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.garden(1,'');if(G.g.mode!=='play'||!G.g.garden)throw Error('切葉花園未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      300
+    ],
+    [
+      "shot",
+      "葉緣出發"
+    ],
+    [
+      "wait",
+      1100
+    ],
+    [
+      "shot",
+      "左手找葉"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=document.body;if(v.ready!==false||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));for(let j=0;j<260&&s.index===i&&!s.finish;j++)await new Promise(r=>setTimeout(r,50));if(s.index===i&&!s.finish)throw Error('操作未完成');return [s.index,v.ready]})()"
+    ],
+    [
+      "wait",
+      750
+    ],
+    [
+      "shot",
+      "大顎亮起"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=h.b.bite;if(v.ready!==true||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));for(let j=0;j<260&&s.index===i&&!s.finish;j++)await new Promise(r=>setTimeout(r,50));if(s.index===i&&!s.finish)throw Error('操作未完成');return [s.index,v.ready]})()"
+    ],
+    [
+      "wait",
+      620
+    ],
+    [
+      "shot",
+      "切口弧線"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=document.body;if(v.ready!==false||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));for(let j=0;j<260&&s.index===i&&!s.finish;j++)await new Promise(r=>setTimeout(r,50));if(s.index===i&&!s.finish)throw Error('操作未完成');return [s.index,v.ready]})()"
+    ],
+    [
+      "wait",
+      260
+    ],
+    [
+      "shot",
+      "切葉中途"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=document.body;if(v.ready!==false||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));for(let j=0;j<260&&s.index===i&&!s.finish;j++)await new Promise(r=>setTimeout(r,50));if(s.index===i&&!s.finish)throw Error('操作未完成');return [s.index,v.ready]})()"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=document.body;if(v.ready!==false||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));for(let j=0;j<260&&s.index===i&&!s.finish;j++)await new Promise(r=>setTimeout(r,50));if(s.index===i&&!s.finish)throw Error('操作未完成');return [s.index,v.ready]})()"
+    ],
+    [
+      "wait",
+      820
+    ],
+    [
+      "shot",
+      "葉片翻起"
+    ],
+    [
+      "wait",
+      1350
+    ],
+    [
+      "shot",
+      "綠帆隊伍"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.garden(1,'finale');if(G.g.mode!=='play'||!G.g.garden)throw Error('切葉花園未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      4400
+    ],
+    [
+      "shot",
+      "回望葉河"
+    ],
+    [
+      "wait",
+      3800
+    ],
+    [
+      "js",
+      "(()=>{if(window.__game.stats().mode!=='result')throw Error('未結算');return 'ok'})()"
+    ],
+    [
+      "shot",
+      "歸巢結算"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.garden(2,'');if(G.g.mode!=='play'||!G.g.garden)throw Error('切葉花園未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      950
+    ],
+    [
+      "shot",
+      "菌圃出發"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=document.body;if(v.ready!==false||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));for(let j=0;j<260&&s.index===i&&!s.finish;j++)await new Promise(r=>setTimeout(r,50));if(s.index===i&&!s.finish)throw Error('操作未完成');return [s.index,v.ready]})()"
+    ],
+    [
+      "wait",
+      920
+    ],
+    [
+      "shot",
+      "嚼葉示範"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=h.b.bite;if(v.ready!==true||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));for(let j=0;j<260&&s.index===i&&!s.finish;j++)await new Promise(r=>setTimeout(r,50));if(s.index===i&&!s.finish)throw Error('操作未完成');return [s.index,v.ready]})()"
+    ],
+    [
+      "wait",
+      1900
+    ],
+    [
+      "shot",
+      "菌球萌發"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.garden(2,'wind');if(G.g.mode!=='play'||!G.g.garden)throw Error('切葉花園未載入');return G.g.mission.name})()"
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game.g,v=g.garden,s=v.sim,i=s.index,h=g.hud,b=document.body;if(v.ready!==false||!g.input.enabled)throw Error('動作未就緒');for(const type of ['pointerdown','pointerup'])b.dispatchEvent(new PointerEvent(type,{pointerId:54,pointerType:'touch',bubbles:true,clientX:h.x,clientY:h.y}));return s.index})()"
+    ],
+    [
+      "wait",
+      2500
+    ],
+    [
+      "shot",
+      "大風過橋"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.garden(2,'parade');if(G.g.mode!=='play'||!G.g.garden)throw Error('切葉花園未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      1840
+    ],
+    [
+      "shot",
+      "百葉長龍"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;await G.garden(2,'finale');if(G.g.mode!=='play'||!G.g.garden)throw Error('切葉花園未載入');return G.g.mission.name})()"
+    ],
+    [
+      "wait",
+      8100
+    ],
+    [
+      "shot",
+      "地下花園"
+    ],
+    [
+      "wait",
+      4200
+    ],
+    [
+      "js",
+      "(()=>{if(window.__game.stats().mode!=='result')throw Error('未結算');return 'ok'})()"
+    ],
+    [
+      "shot",
+      "花園結算"
+    ]
+  ]
+}

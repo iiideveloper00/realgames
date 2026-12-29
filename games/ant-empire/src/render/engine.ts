@@ -1,3 +1,4 @@
+import { download } from '../core/download'
 // 渲染器、太陽、天空、環境光與世界模型的組裝
 import * as THREE from 'three'
 import { Post, QUALITY, type Quality } from './post'
@@ -51,7 +52,9 @@ export class Engine {
   /** 材質、天空、後製都先建好，順便請背景開始編著色器；不等任何檔案 */
   async begin(q: Quality, map: MapId, sky: SkyId) {
     this.q = q; this.early = { id: sky, p: this.envPic(sky) }; void previews(NEED[map], q.name === 'low' ? 2 : 8); makeMaterials(); if (map !== 'yard') roomMaterials(); await rest()
-    this.post = new Post(this.r); this.tier(q); this.post.setQuality(q); this.tiny = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.samples }); this.tiny.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); await rest()
+    this.post = new Post(this.r)
+    if(!this.post.hdr){ this.env.texture.type=THREE.UnsignedByteType; q=QUALITY.low }
+    this.tier(q); this.post.setQuality(q); this.tiny = new THREE.WebGLRenderTarget(4, 4, { type: this.post.rt.texture.type, samples: this.post.rt.samples }); this.tiny.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); await rest()
     this.litter = new Litter(this.scene); this.sky = skyMesh(); this.scene.add(this.sky); await rest()
   }
   /** 開頁就先抓的環境光圖，第一次 setSky 直接用 */ private early: { id: SkyId; p: Promise<ImageBitmap | null> } | null = null
@@ -71,7 +74,7 @@ export class Engine {
     for (const m of this.post.shaders(this.q)) { wait.push(this.compile(new THREE.Mesh(FULLG, m), VOID)); await rest() } wait.push(this.compile(new THREE.Mesh(FULLG, this.post.last), VOID, null)); await Promise.all(wait)
   }
   /** 影子用的著色器不看霧，只看有幾盞燈：每個場景配一個只有燈的空場景 */
-  private bares = new Map<THREE.Scene, THREE.Scene>()
+  private bares = new WeakMap<THREE.Scene, THREE.Scene>()
   private lamps(s: THREE.Scene) { if (s === this.scene) return this.bare; let b = this.bares.get(s); if (!b) { b = new THREE.Scene(); s.traverse((o) => { if ((o as THREE.Light).isLight) b!.add(o.clone()) }); this.bares.set(s, b) } return b }
   private compile(o: THREE.Object3D, into: THREE.Scene = this.scene, rt: THREE.WebGLRenderTarget | null = this.tiny) {
     const r = this.r, kids = o.children, m = o as THREE.Mesh; r.setRenderTarget(rt); const v = o.visible; o.visible = true; o.children = kids.filter((k) => !(k as THREE.Light).isLight); const p: Promise<unknown>[] = [this.done(r.compile(o, this.cam, into))]; o.children = kids; o.visible = v; r.setRenderTarget(null)
@@ -120,28 +123,33 @@ export class Engine {
     const G = await w.ground; this.ground = new Ground(G); this.scene.add(this.ground.group); prog(0.5); await rest(); const P = await w.parts; this.world = assemble(P); if (id === 'kitchen') roomExtras(this.world, K.marble); else if (id === 'pot') potExtras(this.world); this.scene.add(this.world.group); this.dewAt.set(1e6, 0, 0); this.setQuality(this.q); prog(0.7); await pre; if (!first) await this.warm([this.ground.group, this.world.group]); return w.flow
   }
   /** 高度圖與碰撞好了、模型還沒擺：可以開始放角色 */ onLand?: () => void
-  private envPic(id: SkyId) { return fetch(`./env/${id}.webp`).then((r) => { if (!r.ok) throw 0; return r.blob() }).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).catch(() => null) }
+  private envPic(id: SkyId) { return download(`./env/${id}.webp`).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).catch(() => null) }
   /** 換天色：太陽方向、霧、天空染色；環境光讀事先烤好的圖 */
   async setSky(id: SkyId) {
     const E = this.early, pic = await (E?.id === id ? E.p : this.envPic(id)); this.early = null; const s = (this.mood = SKIES[id] as Sky); this.moodId = id; SUN_DIR.set(...s.dir).normalize(); U.uSkyT.value.setRGB(...s.tint); U.uGlow.value.setRGB(...s.glow); if (s.lamp) U.uLamp.value.setRGB(...s.lamp); else U.uLamp.value.setRGB(0, 0, 0); U.uRoom.value = id[0] === 'k' ? 1 : id[0] === 'b' ? 2 : 0; const r = this.r
     if (pic && ENV[id] && !this.live) { const t = new THREE.Texture(pic); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; DECODE.uniforms.t.value = t; DECODE.uniforms.k.value = ENV[id]; r.setRenderTarget(this.env); r.render(FULL, FLAT); r.setRenderTarget(null); t.dispose(); pic.close(); return }
+    pic?.close()
+    if(!this.post.hdr)return
     const rt = this.bakeSky(); COPY.uniforms.t.value = rt.texture; QUAD.material = COPY; r.setRenderTarget(this.env); r.render(FULL, FLAT); r.setRenderTarget(null); QUAD.material = DECODE; rt.dispose()
   }
   /** 現場烤環境光：只有烤圖工具與缺圖的時候用 */
-  bakeSky() { const st = U.uStorm.value; U.uStorm.value = 0; const g = new THREE.PMREMGenerator(this.r), sc = new THREE.Scene(); sc.add(skyMesh()); const rt = g.fromScene(sc, 0.02, 1, 1000); g.dispose(); U.uStorm.value = st; return rt }
+  bakeSky() { const st = U.uStorm.value; U.uStorm.value = 0; const g = new THREE.PMREMGenerator(this.r), sc = new THREE.Scene(); const sky=skyMesh(); sc.add(sky)
+    try { return g.fromScene(sc,0.02,1,1000) }
+    finally { sky.geometry.dispose(); sky.material.dispose(); g.dispose(); U.uStorm.value=st } }
   /** 太陽影子與地面細節：不碰緩衝區的部分 */
   private tier(q: Quality) {
     this.q = q; const sh = this.sun.shadow; if (sh.mapSize.x !== q.shadow) { sh.mapSize.set(q.shadow, q.shadow); sh.map?.dispose(); sh.map = null } this.frame = 0
     const R = q.name === 'high' ? 95 : 72, c = sh.camera; c.left = c.bottom = -R; c.right = c.top = R; c.near = 10; c.far = 620; c.updateProjectionMatrix()
   }
   setQuality(q: Quality) {
+    if(!this.post.hdr)q=QUALITY.low
     this.tier(q); const L = this.litter; L.dens = q.litter; L.maxB = q.name === 'high' ? 70 : q.name === 'mid' ? 38 : 22; this.world.far.forEach((o) => (o.count = q.name === 'low' ? 40 : 54)); L.force(); L.maxS = q.name === 'high' ? 340 : 520; L.big.castShadow = true; if (this.post.q !== q || !this.post.rt) this.post.setQuality(q); this.resize()
   }
   viewId = 0
   resize() { const d = _d.set(innerWidth, innerHeight); if (this.at.equals(d) && this.atQ === this.q) return; this.viewId++; this.at.copy(d); this.atQ = this.q; this.cam.aspect = d.x / d.y; this.cam.updateProjectionMatrix(); this.post?.resize() }
   private at = new THREE.Vector2(); private atQ: Quality | null = null
   /** 開始玩之後：背景把貼圖換成清楚的 */
-  sharpen(map: MapId | 'nest') { return sharpen(this.r, NEED[map], () => later.slot()) }
+  sharpen(map: MapId | 'nest') { return sharpen(this.r, map==='yard'?['cookie_n',...NEED.yard]:NEED[map], () => later.slot()) }
   update(dt: number, focus: THREE.Vector3) {
     this.time += dt; wind.t = this.time; const m = this.mood, k = Math.max(this.storm, m.storm ?? 0), S = this.storm; const room = U.uRoom.value === 1; wind.amp = room ? 0 : lerp(0.8 * (m.wind ?? 1), 2.6, S); U.uTime.value = this.time; U.uWind.value = wind.amp; U.uPlayer.value.copy(focus); U.uHero.value = m.hero ?? 0.9; U.uStorm.value = room ? 0 : k
     this.sun.intensity = lerp(m.si, 1.1, S); this.sun.color.setRGB(m.sun[0], lerp(m.sun[1], 0.95, S), lerp(m.sun[2], 1, S)); this.scene.environmentIntensity = lerp(m.ei, 1.35, S)

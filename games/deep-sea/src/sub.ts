@@ -180,7 +180,15 @@ export class Sub {
     // 貼近海床自動緩降：下墜速度隨離底高度收小，拉到底也只是輕輕坐下去
     this.gap = this.pos.y - height(this.pos.x, this.pos.z) - 1.55; if (!k.hold && this.gap < 9) { const lim = -(.45 + Math.max(0, this.gap) * .5); if (this.vel.y < lim) this.vel.y += (lim - this.vel.y) * (1 - Math.exp(-dt * 7)) }
     // 螢幕導航只指定速度，海床、冰頂和艙壁仍走同一套碰撞解算。
-    if (this.drive) this.vel.copy(this.drive)
+    if (this.drive) {
+      this.vel.copy(this.drive)
+      // 只在巡航時加速，靠近目標、穿越肋骨或回中時保留原本的低速操控。
+      const speed=this.vel.length()
+      if(speed>12){
+        const along=k.tan ? clamp(flow.dot(this.vel)/(speed*speed),0,.35)*k.tk : 0
+        this.vel.multiplyScalar(1+(Math.max(0,k.thrust-1)+along)*(1-12/speed))
+      }
+    }
     this.pos.addScaledVector(this.vel, dt); void sp
     // 碰撞
     const n = t5.set(0, 0, 0), R = 1.55; for (let it = 0; it < 2; it++) { const h = height(this.pos.x, this.pos.z); normalAt(this.pos.x, this.pos.z, n); const pd = (this.pos.y - h) * n.y; if (pd >= R) break; this.pos.addScaledVector(n, R - pd); this.bounce(n, hit) }

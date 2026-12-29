@@ -37,6 +37,28 @@ const mk = (cx0: number, cx1: number, cz0: number, cz1: number): Grid => ({ x0: 
 export const GRID: [Grid, Grid] = [mk(-6, 6, -17, 4), mk(20, 25, -6, 2)]
 const Q = 100 /* 一公分 */
 export function bakeGrid() { const n = GRID.reduce((s, g) => s + g.nx * g.nz, 0), o = new Uint16Array(n); let k = 0; for (const g of GRID) for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) o[k++] = Math.round(-heightExact(g.x0 + i * D, g.z0 + j * D) * Q); return o }
+export function unpackGrid(b:ArrayBuffer){
+  const bytes=new Uint8Array(b), grid=new Uint16Array(GRID.reduce((sum,g)=>sum+g.nx*g.nz,0))
+  // 舊快取存高度差。H2 存坡度差，還原後仍是原來的整數公分。
+  const packed=bytes[0]===72 && bytes[1]===51
+  const slopeFormat=packed || bytes[0]===72 && bytes[1]===50
+  let i=slopeFormat?2:0,h=0,slope=0,zeros=0
+  for(let j=0;j<grid.length;j++){
+    let d=zeros ? 0 : bytes[i++]
+    if(zeros)zeros--
+    const absolute=d===255
+    if(packed && !absolute){
+      if(d===254){zeros=bytes[i++]-1;d=0}
+      else if(d>=240)d=(d-240)*256+bytes[i++]
+      d=d&1?-(d+1)/2:d/2
+    }
+    const next=absolute ? bytes[i++] + 256*bytes[i++] : h+slope+d-(packed?0:127)
+    if(slopeFormat)slope=next-h
+    grid[j]=h=next
+  }
+  if(i!==bytes.length)throw Error('Invalid height grid')
+  return grid.buffer
+}
 export function loadGrid(b: ArrayBuffer) { const a = new Uint16Array(b); let k = 0; for (const g of GRID) { const n = g.nx * g.nz, h = new Float32Array(n); for (let i = 0; i < n; i++) h[i] = a[k++] / -Q; g.h = h } }
 /** 海床高度：照著畫出來的三角形內插 */
 export function height(x: number, z: number) {

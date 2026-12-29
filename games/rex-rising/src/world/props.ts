@@ -64,7 +64,7 @@ export class Props {
   /** 是否在倒木裡 */
   inLog(x: number, z: number) { return this.logs.find((l) => { const dx = x - l.x, dz = z - l.z, s = Math.sin(l.yaw), c = Math.cos(l.yaw); return Math.abs(dx * s + dz * c) < l.len / 2 && Math.abs(dx * c - dz * s) < l.r * 0.85 }) }
   collide(a: { x: number; z: number; r: number; S: number; leap?: unknown }) {
-    for (const k of this.rocks) { const dx = a.x - k.x, dz = a.z - k.z, d = Math.hypot(dx, dz), m = k.r * (a.S > 0.75 && k.r < 1.2 ? 0 : 0.95) + a.r * 0.8; if (d < m && k.r > a.S * 0.5) { a.x += (dx / d) * (m - d); a.z += (dz / d) * (m - d) } }
+    for (const k of this.rocks) { const dx = a.x - k.x, dz = a.z - k.z, d = Math.hypot(dx, dz), m = k.r * (a.S > 0.75 && k.r < 1.2 ? 0 : 0.95) + a.r * 0.8; if (d < m && k.r > a.S * 0.5) { a.x += (d ? dx / d : 1) * (m - d); a.z += (d ? dz / d : 0) * (m - d) } }
     if (!a.leap) for (const l of this.logs) { const dx = a.x - l.x, dz = a.z - l.z, s = Math.sin(l.yaw), c = Math.cos(l.yaw), f = dx * s + dz * c, q = dx * c - dz * s; if (a.S < 0.16) { const w = l.r * 0.95; if (Math.abs(f) < l.len / 2 && Math.abs(Math.abs(q) - w) < 0.16) { const t = Math.abs(q) < w ? w - 0.17 : w + 0.17, nq = Math.sign(q || 1) * t; a.x += (nq - q) * c; a.z += -(nq - q) * s } } else if (a.S < 0.75) { const m = l.r + a.r * 0.7; if (Math.abs(f) < l.len / 2 + a.r * 0.5 && Math.abs(q) < m) { const nq = Math.sign(q || 1) * m; a.x += (nq - q) * c; a.z += -(nq - q) * s } } }
   }
 }

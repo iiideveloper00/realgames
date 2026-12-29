@@ -1,7 +1,7 @@
 // 福順號斷掉的後艙：斜躺在沙上，裡面還堆著要送出去的瓷器。撿回六片，拼回一個盤子
 import * as THREE from 'three'
 import { STERN, clamp, damp, lerp, smooth } from './config'
-import { height } from './world'
+import { height, rockGeo } from './world'
 import { sea } from './ocean'
 import { Ctx, Target } from './creatures'
 import { Ch2, Lv } from './ch2'
@@ -31,10 +31,24 @@ export class Stern extends Lv {
     for (const s of [-1, 1]) for (let i = 0; i < 6; i++) bx(s * 4.95, 7.0, Z0 + .4 + i * .9, .10, 1.0, .10); for (const s of [-1, 1]) bx(s * 4.98, 7.5, Z0 + 2.5, .14, .14, 5, [0, 0, 0], 0x8f8476); bx(0, 7.2, zt, 9.9, .16, .18, [0, 0, .02], 0x8f8476)
     // 船舵：中國帆船特有的菱形開孔舵，倒在一旁；龍骨與散落的木板
     { const s = new THREE.Shape(); s.moveTo(-1.5, -2.6); s.lineTo(1.5, -2.9); s.lineTo(1.3, 2.4); s.lineTo(-1.2, 2.6); s.closePath(); for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) { const h = new THREE.Path(), x = -.85 + i * .82 + (j % 2) * .2, y = -2.1 + j * .78; h.moveTo(x, y - .24); h.lineTo(x + .20, y); h.lineTo(x, y + .24); h.lineTo(x - .20, y); h.closePath(); s.holes.push(h) } const e = new THREE.ExtrudeGeometry(s, { depth: .20, bevelEnabled: false }); B(xf(e, [6.9, 1.55 + gy(6.9, -4.6) - y0, -4.6], [-.95, .5, .2], 1.15), 0xa99e90); B(xf(new THREE.CylinderGeometry(.17, .2, 7.6, 10), [6.7, 1.9 + gy(6.9, -4.6) - y0, -5.0], [-.95, .5, .2]), 0x8f8476) }
-    for (let i = 0; i < 30; i++) { const a = r() * 6.28, d = 5.5 + r() * 7, x = Math.cos(a) * d, z = Math.sin(a) * d + 1; if (Math.abs(x) < 5 && z < 4.8 && z > -6) continue; bx(x, gy(x, z) - y0 + .10, z, .24 + r() * .2, .08, 1.2 + r() * 2.8, [(r() - .5) * .16, r() * 6, (r() - .5) * .16], 0x9a8f82) }
+    // 木板在傾斜船架之外，直接對齊海床，避免被船身的傾角抬起。
+    const debris:THREE.BufferGeometry[]=[], gravel:THREE.BufferGeometry[]=[], rand=mulberry(832)
+    for (let i=0;i<30;i++){
+      const a=r()*6.28,d=5.5+r()*7,x=Math.cos(a)*d,z=Math.sin(a)*d+1
+      if(Math.abs(x)<5 && z<4.8 && z>-6)continue
+      const board=xf(new THREE.BoxGeometry(.24+r()*.2,.10,1.2+r()*2.8,1,1,5),[x,0,z],[(r()-.5)*.016,r()*6,(r()-.5)*.016])
+      const p=board.attributes.position
+      for(let j=0;j<p.count;j++)p.setY(j,p.getY(j)+gy(p.getX(j),p.getZ(j))-y0+.02)
+      board.computeVertexNormals();debris.push(paint(tex(board),0x95755b))
+    }
+    for(let i=0;i<56;i++){
+      const x=(i%2?1:-1)*(6+rand()*12),z=rand()*22-10,k=.32+rand()**3*2.4
+      gravel.push(xf(rockGeo(i,1),[x,gy(x,z)-y0-.14*k,z],[.12,rand()*6,.2],[k,k*.7,k*1.2]))
+    }
+    g.add(new THREE.Mesh(merge(gravel),c.rock))
     // 架子、木箱
     for (const s of [-1, 1]) for (let j = 0; j < 2; j++) bx(s * 3.35, 2.0 + j * 1.35, -2.9, 1.0, .09, 3.8, [0, 0, s * .02], 0x9b9082); for (const [x, z, w] of [[-.9, -4.1, 1.3], [.7, -4.25, 1.15], [-.2, -4.2, 1.0], [2.4, -4.2, 1.1]] as number[][]) { const y = x === -.2 ? DK + 1.45 : DK + .45; bx(x, y, z, w, .85, .9, [0, (r() - .5) * .3, 0], 0x9f927f); for (const e of [-.3, .3]) bx(x, y + e, z + .46, w * 1.02, .10, .05, [0, 0, 0], 0x857a6c) }
-    /* 泡了兩百年的木頭：紋路壓淡、朝上的面長一層綠 */ const wood = sea(new THREE.MeshStandardMaterial({ map: t.wood, roughness: .9, vertexColors: true, side: THREE.DoubleSide }), { key: 'stwood', matte: true, line: .5, mapCode: '#include <map_fragment>\n diffuseColor.rgb=(.07+pow(diffuseColor.rgb*2.,vec3(.6))*.62)*vec3(1.,.90,.74);' }) as THREE.MeshStandardMaterial, hull = new THREE.Mesh(merge(gs), wood); hull.castShadow = hull.receiveShadow = true; inn.add(hull)
+    /* 泡了兩百年的木頭：紋路壓淡、朝上的面長一層綠 */ const wood = sea(new THREE.MeshStandardMaterial({ map: t.wood, bumpMap:t.wood,bumpScale:.12, roughness: .9, vertexColors: true, side: THREE.DoubleSide }), { key: 'stwood', matte: true, line: .5, mapCode: '#include <map_fragment>\n diffuseColor.rgb=(.07+pow(diffuseColor.rgb*2.,vec3(.6))*.62)*vec3(1.,.90,.74);' }) as THREE.MeshStandardMaterial, hull = new THREE.Mesh(merge(gs), wood); hull.castShadow = hull.receiveShadow = true; inn.add(hull);g.add(new THREE.Mesh(merge(debris),wood))
     // 船名：畫在尾板外側和艙內的匾上
     { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const x = cv.getContext('2d')!; x.fillStyle = '#241309'; x.fillRect(0, 0, 512, 128); x.strokeStyle = '#a8792c'; x.lineWidth = 7; x.strokeRect(9, 9, 494, 110); x.fillStyle = '#d9a441'; x.font = '900 88px "Noto Serif TC","Noto Serif CJK TC","Songti TC","PMingLiU",serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('福　順　號', 256, 69); x.globalCompositeOperation = 'destination-out'; const q = mulberry(8); for (let i = 0; i < 90; i++) { x.globalAlpha = q() * .5; x.beginPath(); x.arc(q() * 512, q() * 128, 1 + q() * 7, 0, 7); x.fill() } const T = new THREE.CanvasTexture(cv); T.colorSpace = THREE.SRGBColorSpace; T.anisotropy = 4; const m = sea(new THREE.MeshStandardMaterial({ map: T, transparent: true, roughness: .6, side: THREE.FrontSide }), { key: 'plaq' }), a = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), m), b = new THREE.Mesh(a.geometry, m); a.position.set(0, 5.55, zt + .10); b.position.set(0, 1.45, zt - .10); b.rotation.y = Math.PI; inn.add(a, b) }
     // 架上與地上的瓷器
@@ -87,12 +101,19 @@ export class Stern extends Lv {
   }
   idle() { this.ot.on = false; this.oc.visible = false; for (const q of this.sh) { q.got = true; q.m.visible = false } }
   private place(n: number, k: number, r: () => number, from = 0) { this.dish = k; this.d.shards = 0; this.fly.length = 0; this.sh.forEach((q, i) => { q.m.geometry = this.geo[k][i]; q.got = i < from || i >= from + n; q.m.visible = !q.got; q.out = i < 3; const p = this.spots[i]; q.p.copy(p); q.m.position.copy(p); q.m.rotation.set(-1.15 + (r() - .5) * .5, r() * 6.28, (r() - .5) * .5, 'YXZ') }); this.carry = -1; this.os = 3; this.trust = this.scare = 0; this.gift = false; this.boom = false; this.ot.on = true; this.op.copy(this.spots[5]); this.op.y -= .28; this.hide = 0 }
+  collected(){return [+this.gift,this.hide,...this.sh.map(q=>+q.got)]}
+  restoreCollected([gift,hide,...taken]:number[]){
+    this.gift=!!gift;this.hide=hide
+    this.sh.forEach((q,i)=>{if(taken[i]){q.got=true;q.m.visible=false;this.d.shards++}})
+    if(this.sh[5].got||this.gift){this.carry=-1;this.os=3;this.ou.uH.value=0}
+    if(this.d.shards)this.g.step=this.d.shards===N?2:1
+  }
   start() { this.d.prep(0); this.place(N, 0, mulberry(5)); this.carry = 5; this.os = 0; this.ou.uH.value = 1; this.ou.uC.value = 0; this.ou.uW.value = 0 }
   /** 每日下潛：三片，輪到還沒拼好的那一個盤子 */
   day(r: () => number) { const g = this.g, k = Math.max(1, DISHES.findIndex((d) => !g.s.dish.includes(d))), have = (g.s.bits ?? 0) % N; this.d.prep(Math.min(2, k)); this.place(3, Math.min(2, k), r, have ? 3 : 0); const s = [...this.spots].sort(() => r() - .5); let j = 0; for (const q of this.sh) if (!q.got) { q.p.copy(s[j++]); q.m.position.copy(q.p) } }
   see(cam: V3) { this.group.visible = Math.hypot(cam.x - STERN.x, cam.z - STERN.z) < 92 && cam.y > -140 }
   /** 機械臂一伸就收進籃子 */
-  collect(id: string) { const q = this.sh[+id.slice(3)]; if (q.got) return; q.got = true; this.fly.push({ s: q, t: 0, f: q.m.position.clone() }); const g = this.g; g.sub.grab = 1; g.snd.play('servo', .8, 1.4); g.bank(20); this.d.shards++; g.snd.play('scanok', .8, .85 + this.d.shards * .08) }
+  collect(id: string) { const q = this.sh[+id.slice(3)]; if (q.got) return; q.got = true; this.fly.push({ s: q, t: 0, f: q.m.position.clone() }); const g = this.g; g.sub.grab = 1; g.snd.play('servo', .8, 1.4); g.bank(20); this.d.shards++; if(g.mission===8)g.save(); g.snd.play('scanok', .8, .85 + this.d.shards * .08) }
   tick(dt: number, x: Ctx) {
     const g = this.g, s = g.sub, u = (this.glint.material as THREE.ShaderMaterial).uniforms, A = this.glint.geometry.attributes.position as THREE.BufferAttribute; u.uTime.value = x.t; u.uPx.value = g.pxK; let changed = false
     for (let i = 0; i < this.sh.length; i++) {

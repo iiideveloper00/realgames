@@ -6,13 +6,13 @@ import { clamp, damp, lerp, noise2, smooth, wrapPi, hyp } from '../core/math'
 import { sunDirOf, turnMood, G, MOODS, Mood, SeasonK, applyMood, current, installAtmos, skyLight, season, setSeason } from './atmos'
 import { feathersReady, nestTex, painted, wearCoats } from '../birds/coat'
 import { loadBaked } from '../core/baked'
-import { initKtx, loadPack, setup, stack } from '../core/ktx'
+import { flightTextures, initKtx, loadPack, setup, stack } from '../core/ktx'
 import type { BirdKind } from '../birds/species'
 import { TerrainMesh, bakeMaps, bakeSun, fetchPlace, landed, place, rebakeMaps, setPlace, forestAt, groundMat, fieldTex, heightAt, loadTerrain, noiseData, prebake, surfaceAt, tick, world } from './terrain'
 import { roofAt } from './trees'
 import { Clouds, cloudMat, makeNoiseTex, makeRiver, makeSea, makeSky, riverMat } from './skysea'
 import { placeThermals, thermals } from './wind'
-import { City } from './city'
+import type { City } from './city'
 import { LAMP, POSTS, makeProps } from './props'
 import { Updraft } from './updraft'
 import { BEAM, inCity, wallAt } from './towers'
@@ -20,7 +20,7 @@ import { HOMES, type Spot } from '../game/missions'
 import { Forest, prebakeTrees, treeMats } from './forest'
 import { Breeze, Particles, Post, Wake, makeRain, makeSnow } from './fx'
 import { Plumes, makeNest, rockMaterial, scatterRocks, type Rocks } from './nest'
-import { Chick, chickKit, eggs, fluffOn } from './chick'
+import { Chick, chickKit, downMaterial, eggs, fluffOn } from './chick'
 import { Beasts } from './beasts'
 import { Reeds, Turf, reedMat, turfMat } from './turf'
 import { frame, slice, type Job } from '../core/slice'
@@ -76,7 +76,7 @@ export class Stage {
   rocks: Rocks[] = []
   beasts = new Beasts()
   chicks: Chick[] = []; private kidsN: Bird[] = []; private fluff: THREE.Object3D[] = []; private eggs!: THREE.Mesh
-  /** 畫面三角形快超過預算時縮多少（0～1，真的到 29.6 萬才用到 1.5）：先縮地形的細緻範圍，再縮近樹的範圍。飛行和巢邊各記各的，離開巢邊時森林馬上是完整的 */ private fit = [0, 1]
+  /** 畫面三角形快超過預算時縮多少（0～1，真的到 27.6 萬才用到 1.5）：先縮地形的細緻範圍，再縮近樹的範圍。飛行和巢邊各記各的，離開巢邊時森林馬上是完整的 */ private fit = [0, 1]
   t = 0; view: View = 'title'; shake = 0; punch = 0; flash = 0; dim = 0; dimTo = 0; aim = new V3(); fovAdd = 0; stats = { calls: 0, tris: 0 }
   private camDir = new V3(0, 0, 1); private camP = new V3(); private camUp = new V3(0, 1, 0); private D = 2.7; private roll = 0; private camQ = new THREE.Quaternion(); private snap = true; private look = new V3(); private leafT = 0; private boom = 0; private hugK = 0
   breeze = new Breeze(); wake = new Wake(); city: City | null = null; props: THREE.Mesh | null = null; updraft = new Updraft(); /** 南方：停在哪個落腳處 */ spot: Spot = HOMES.light
@@ -91,24 +91,116 @@ export class Stage {
   async load(tier: number, step: (k: number, t: string) => void, mood: string, sea0: SeasonK, first = 0) {
     this.tier = tier; const r = this.r, S = this.scene, T = TIERS[tier], mark = (k: number, t: string) => { performance.mark(t); step(k, t) }, go = <X>(g: Job<X>) => slice(g, () => 16)
     for (const e of ['EXT_texture_filter_anisotropic', 'OES_texture_half_float_linear', 'OES_texture_float_linear', 'EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'WEBGL_multisampled_render_to_texture']) r.extensions.has(e)   // 先問好：著色器排進去之後再問會被卡住
-    initKtx(r); const ground = loadPack('./tex/ground.bin'), core = loadPack('./tex/core.bin'), kit = loadBaked('./data/mesh0.bin'), land = loadTerrain(t => mark(t === '展開地形' ? .1 : .3, t), first); mark(.05, '開始'); await tick()
+    const kit = loadBaked('./data/mesh0.bin')
+    const land = loadTerrain(() => {}, first)
+    const textures = import.meta.env.PROD ? flightTextures() : this.fullTextures()
+    const incoming = Promise.all([land, kit, textures])
+    void incoming.catch(() => {}) // 在下方 await 之前也接住立即的網路錯誤
+    mark(.05, '開始'); await tick()
     S.updateMatrixWorld = f => { for (const o of S.children) if (o.visible) o.updateMatrixWorld(f) };   // 藏起來的整棵都不用算；一出現，同一格畫之前就會補上
     this.sun.castShadow = true; S.add(this.sun, this.sun.target); setSeason(sea0); applyMood(MOODS[mood], 1); this.post = new Post(r, T.msaa); this.sea = makeSea(tier); this.sky = makeSky(); S.add(this.sea, this.sky); await tick()
-    const g = new THREE.PlaneGeometry(1, 1), early = new THREE.Group(), bakes = prebake(r), rock = new THREE.InstancedMesh(g, rockMaterial(null, null), 1); early.add(...[groundMat(), turfMat(), reedMat(), cloudMat(), riverMat(), ...treeMats(), rockMaterial(null, null)].map(m => new THREE.Mesh(g, m)), rock, this.sea.clone(), this.sky.clone()); const shaders = this.compile(early), shots = prebakeTrees(r); mark(.15, '著色器送編'); await tick()
-    await land; placeThermals(); G.tNoise.value = makeNoiseTex(noiseData); await bakes; mark(.35, '烘山影'); bakeMaps(r); await tick(); this.mood(mood, sea0); await tick()
-    mark(.45, '種下整片森林'); const CL = await core, [spr, lea, cl, wn] = [setup(CL[0], 2), setup(CL[1], 2), setup(CL[2], 1), setup(CL[3], 2, true)]; wearCoats(['falcon', 'gull', 'pigeon'], CL.slice(4)); G.tWaterN.value = wn
-    await shots; await kit; this.forest = new Forest(r, { spruce: spr, leaves: lea, rock: spr }); S.add(this.forest.group); this.clouds = new Clouds(cl, thermals); S.add(this.clouds.mesh); if (!place) { this.river = makeRiver(); S.add(this.river) } mark(.55, '梳理羽毛'); await tick()
+    const g = new THREE.PlaneGeometry(1, 1), early = new THREE.Group(), bakes = prebake(r), rock = new THREE.InstancedMesh(g, rockMaterial(null, null), 1); early.add(...[groundMat(), turfMat(), reedMat(), cloudMat(), riverMat(), ...treeMats(), rockMaterial(null, null)].map(m => new THREE.Mesh(g, m)), rock, this.sea.clone(), this.sky.clone())
+    // 第一趟飛行才下載巢和雛鳥。先用原本的小平面編譯相同的材質，不等巢的貼圖或模型。
+    const map = new THREE.Texture(), down = downMaterial(map)
+    const twigs = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial(), 1)
+    twigs.setColorAt(0, new THREE.Color())
+    early.add(twigs, new THREE.Mesh(g, new THREE.MeshStandardMaterial()), new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map })),
+      new THREE.Mesh(g, down), new THREE.SkinnedMesh(g, down), new THREE.Mesh(g, this.plumes.mesh.material),
+      new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite:false, depthWrite:false })))
+    const shaders = this.compile(early), shots = prebakeTrees(r); mark(.15, '著色器送編'); await tick()
+    const [,,{core:CL,ground}] = await incoming
+    placeThermals(); G.tNoise.value = makeNoiseTex(noiseData); await bakes; mark(.35, '烘山影'); bakeMaps(r); await tick(); this.mood(mood, sea0); await tick()
+    mark(.45, '種下整片森林'); const [spr, lea, cl, wn] = [setup(CL[0], 2), setup(CL[1], 2), setup(CL[2], 1), setup(CL[3], 2, true)]; wearCoats(['falcon', 'gull', 'pigeon'], CL.slice(4)); G.tWaterN.value = wn
+    await shots; this.forest = new Forest(r, { spruce: spr, leaves: lea, rock: spr }); S.add(this.forest.group); this.clouds = new Clouds(cl, thermals); S.add(this.clouds.mesh); if (!place) { this.river = makeRiver(); S.add(this.river) } mark(.55, '梳理羽毛'); await tick()
     this.falcon = await go(Bird.make(spec('falcon'))); this.falcon.mesh.castShadow = this.falcon.mesh.receiveShadow = true; S.add(this.falcon.mesh)
     this.gulls = await go(Crowd.make(spec('gull'), 26, { dihedral: .05, amp: .5 })); this.parts = new Particles(); this.rain = makeRain(T.rain); this.snow = makeSnow(T.rain * .7 | 0); this.swarm = new Swarm(1900); S.add(this.swarm.mesh, this.wake.mesh, this.beasts.group, this.gulls.mesh, this.parts.mesh, this.rain.mesh, this.snow.mesh, this.breeze.mesh); mark(.7, '堆起海崖'); await tick()
-    const GL = await ground, alb = stack(GL.slice(0, 6), 2), det = stack(GL.slice(6), 2), rm = this.rockM = rockMaterial(alb, det); this.terrain = new TerrainMesh({ albedo: alb, detail: det }); S.add(this.terrain.mesh); this.turf = new Turf(fieldTex()[0], fieldTex()[1]); this.reeds = new Reeds(fieldTex()[0]); S.add(this.reeds.mesh); S.add(this.turf.mesh); await tick()
-    this.rocks = this.rockSets[place] = await go(scatterRocks(rm)); S.add(...this.rocks); this.nest = await go(makeNest(rm)); this.nest.position.set(world.nest[0], world.nest[1] + .13, world.nest[2]); S.add(this.nest); S.add(this.updraft.group); if (place) { await this.build(); this.dress() }
+    const [alb,det] = ground, rm = this.rockM = rockMaterial(alb, det); this.terrain = new TerrainMesh({ albedo: alb, detail: det }); S.add(this.terrain.mesh); this.turf = new Turf(fieldTex()[0], fieldTex()[1]); this.reeds = new Reeds(fieldTex()[0]); S.add(this.reeds.mesh); S.add(this.turf.mesh); await tick()
+    this.rocks = this.rockSets[place] = await go(scatterRocks(rm)); S.add(...this.rocks); this.nest = new THREE.Group(); this.nest.position.set(world.nest[0], world.nest[1] + .13, world.nest[2]); S.add(this.nest); S.add(this.updraft.group); if (place) { await this.build(); this.dress() }
+    if (import.meta.env.PROD) this.low = [...CL, alb, det]
     this.setTier(tier); mark(.85, '起風了'); await tick(); await shaders; await this.compile(S); mark(.95, '暖機'); this.warmup(); mark(.99, '好了')
+  }
+  private cliff?: Promise<void>
+  private scenery() {
+    return this.cliff ??= (async () => {
+      if (import.meta.env.PROD) await loadBaked('./data/cliff.bin')
+      const g = await slice(makeNest(this.rockM), this.lim)
+      g.visible = false
+      g.position.copy(this.nest.position)
+      this.scene.add(g)
+      try {
+        await this.warm(g)
+        this.nest.add(...g.children.slice())
+        this.twigState = -1
+      } finally { g.removeFromParent() }
+    })().catch(e => { this.cliff = undefined; throw e })
+  }
+  private low?: THREE.Texture[]
+  private codec = false
+  private decoder() { if (!this.codec) { initKtx(this.r); this.codec = true } }
+  private async fullTextures() {
+    this.decoder()
+    const [core,g] = await Promise.all([loadPack('./tex/core.bin'),loadPack('./tex/ground.bin')])
+    return {core,ground:[stack(g.slice(0,6),2),stack(g.slice(6),2)]}
+  }
+  // 換的是同一種 sampler，保留原材質與著色器。每格至多初始化一張（含其 mip）。
+  async sharpen() {
+    const kin = this.kin().catch(console.warn)
+    const low = this.low
+    if (!low) return kin
+    this.low = undefined
+    this.decoder()
+    const core = loadPack('./tex/core.bin').catch(() => null)
+    const ground = loadPack('./tex/ground.bin').catch(() => null)
+    const swap = async (i: number, t: THREE.Texture) => {
+      await new Promise<void>(done => requestAnimationFrame(() => done()))
+      const old = low[i]
+      setup(t,old.anisotropy,old.wrapS === THREE.RepeatWrapping)
+      t.colorSpace = old.colorSpace
+      this.r.initTexture(t)
+      this.scene.traverse(o => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial & THREE.ShaderMaterial
+        if (!m) return
+        if (m.map === old) m.map = t
+        const maps = m.userData?.rockMaps
+        if (maps && i >= 7) maps[i === 7 ? 'tAlb' : 'tDet'].value = t
+        for (const k in m.uniforms) if (m.uniforms[k].value === old) m.uniforms[k].value = t
+      })
+      if (i >= 7) this.rockM.userData.rockMaps[i === 7 ? 'tAlb' : 'tDet'].value = t
+      if (G.tWaterN.value === old) G.tWaterN.value = t
+      old.dispose()
+    }
+    // 巢邊模型先獨立暖機，避免和第一趟高解析替換落在同一格。
+    await kin
+    const cl = await core
+    if (cl) {
+      for (const i of [4,6,3,2,5,0,1]) {
+        await swap(i,cl[i])
+        if (i>=4) wearCoats([(['falcon','gull','pigeon'] as const)[i-4]], [cl[i]], true)
+      }
+      await frame()
+      this.forest.refresh()
+    }
+    const g = await ground
+    if (g?.every(t => t.isCompressedTexture && Number(t.format) !== THREE.RGBAFormat && t.mipmaps?.length)) for (let i=0;i<2;i++) {
+      await frame()
+      await swap(7+i,stack(g.slice(i*6,i*6+6),2))
+    }
   }
   private rockM!: THREE.Material; private rockSets: Rocks[][] = []; private built: Promise<void> | null = null
   /** 南方才有的東西：城市、燈塔、木樁。只做一次，之後留著 */
   /** 只做一次；做到一半斷線就把結果清掉，下次再要才會重來 */
   private once(k: 'built' | 'rest' | 'firstJob' | 'kinJob', f: () => Promise<void>) { return this[k] ??= f().catch(e => { this[k] = null; throw e }) }
-  private build() { return this.once('built', async () => { await frame(); this.city = new City(); this.city.group.visible = false; this.props = makeProps(); this.props.visible = false; this.scene.add(this.city.group, this.props); const city = this.city, props = this.props; await city.warmOrders(() => this.warm(city.group, props)) }) }
+  private build() { return this.once('built', async () => {
+    await frame()
+    const { City } = await import('./city')
+    const city = new City(), props = makeProps()
+    city.group.visible = props.visible = false
+    this.scene.add(city.group, props)
+    // 未暖好的城市不能讓另一個進關請求跳過等待。
+    try { await city.warmOrders(() => this.warm(city.group, props)) }
+    catch (e) { this.scene.remove(city.group, props); throw e }
+    this.city = city; this.props = props
+  }) }
   /** 先在背景把另一個世界準備好，換過去時就不用等 */
   async prep(k: number) { if (landed(k) && (!k || this.city)) return; await fetchPlace(k); if (k) await this.build() }
   /** 換到另一個世界（畫面是暗的時候做）：同一組貼圖換內容，兩邊的石頭和樹各留一份 */
@@ -132,12 +224,14 @@ export class Stage {
   /** 巢裡的一家：去過巢的人一開頁就先做這些 */
   kin() { return this.once('kinJob', () => this.nestling()) }
   /** 帶回來的羽毛 */
-  async feathers(L: { kind: BirdKind; cell: number }[]) { if (L.length) await feathersReady(); this.plumes.set(L) }
+  async feathers(L: { kind: BirdKind; cell: number }[]) { if (!L.length || await feathersReady()) this.plumes.set(L) }
   private lim = () => this.hurry ? 4 : 3
   private kit1: Promise<void> | null = null; /** 首頁和第一章用不到的模型 */ private models() { return this.kit1 ??= loadBaked('./data/mesh1.bin').catch(e => { this.kit1 = null; throw e }) }
-  private async bird(k: BirdKind) { await Promise.all([painted(k), this.models()]); const b = await slice(Bird.make(spec(k)), this.lim); b.mesh.castShadow = false; b.mesh.visible = false; this.scene.add(b.mesh); await this.warm(b.mesh); return b }
-  private async crowd(k: BirdKind, n: number, o: { dihedral: number; amp: number }) { await painted(k); if (k !== 'pigeon') await this.models(); const c = await slice(Crowd.make(spec(k), n, o), this.lim); c.mesh.visible = false; this.scene.add(c.mesh); c.begin(); c.add(Crowd.eye, qT.identity(), 0); c.add(tmp.copy(Crowd.eye).setX(Crowd.eye.x + 400), qT, 0); c.end(); await this.warm(c.mesh); c.begin(); c.end(); c.mesh.visible = true; return c }
+  private async bird(k: BirdKind) { await Promise.all([painted(k), k === 'eagle' ? this.models() : null]); const b = await slice(Bird.make(spec(k)), this.lim); b.mesh.castShadow = false; b.mesh.visible = false; this.scene.add(b.mesh); try { await this.warm(b.mesh) } catch (e) { b.mesh.removeFromParent(); throw e } return b }
+  private async crowd(k: BirdKind, n: number, o: { dihedral: number; amp: number }) { await painted(k); if (k !== 'pigeon') await this.models(); const c = await slice(Crowd.make(spec(k), n, o), this.lim); c.mesh.visible = false; this.scene.add(c.mesh); c.begin(); c.add(Crowd.eye, qT.identity(), 0); c.add(tmp.copy(Crowd.eye).setX(Crowd.eye.x + 400), qT, 0); c.end(); try { await this.warm(c.mesh) } catch (e) { c.mesh.removeFromParent(); throw e } c.begin(); c.end(); c.mesh.visible = true; return c }
   private async nestling() {
+    this.decoder()
+    await Promise.all([this.scenery(),painted('juvenile'),loadBaked(import.meta.env.PROD ? './data/nest.bin' : './data/mesh1.bin')])
     this.juv = (await this.bird('juvenile')).thin(8); this.mate = (await this.bird('falcon')).thin(8); await slice(this.buildNestBirds(), this.lim)
     for (const o of [this.eggs, this.plumes.mesh, ...this.chicks.map(c => c.g)]) await this.warm(o); for (const b of this.kidsN) await this.warm(b.mesh)
     this.eggs.position.set(0, 0, 0); this.plumes.mesh.position.set(0, 0, 0); this.nest.add(this.eggs, this.plumes.mesh, ...this.chicks.map(c => c.g)); this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false; this.brood = true
@@ -156,6 +250,15 @@ export class Stage {
   /** 著色器在背景編譯，不卡畫面 */
   private async compile(o: THREE.Object3D) { const r = this.r, a = r.getRenderTarget(); r.setRenderTarget(this.post.rt); const p = r.compileAsync(o, this.cam, this.scene); r.setRenderTarget(a); await p }
   /** 編譯好之後往看不見的那張畫布畫一次，貼圖和模型先送上顯示晶片，進場不卡 */
+  private festival?: import('./balloons').Balloons
+  async openFestival() {
+    const { Balloons } = await import('./balloons')
+    const sky = new Balloons()
+    sky.group.visible = false
+    this.scene.add(sky.group)
+    try { await this.warm(sky.group); this.festival = sky }
+    catch (e) { sky.dispose(); throw e }
+  }
   private squall?: import('./storm').Storm
   async openStorm() {
     const { Storm } = await import('./storm')
@@ -181,6 +284,13 @@ export class Stage {
     try { await this.warm(gate.group); this.gate = gate } catch (e) { gate.dispose(); throw e }
   }
   closeSea() {
+    if (this.festival) {
+      this.festival.dispose(); this.festival = undefined
+      this.juv.mesh.visible = false
+      this.juv.mesh.scale.setScalar(this.juv.sp.scale)
+      this.juv.uni.uLit.value = this.juv.uni.uEdge.value = 0
+      this.breeze.off()
+    }
     if (this.squall) {
       this.squall.dispose(); this.squall = undefined
       this.juv.mesh.scale.setScalar(this.juv.sp.scale)
@@ -289,7 +399,7 @@ export class Stage {
   /** 解析度倍率：撐不住時先降這個，介面不受影響 */ private rk = 1
   setTier(k: number, scale = 1) {
     const same = this.tier === k && this.set1; this.tier = k; this.rk = scale; if (same) { this.resize(); return } this.set1 = true; const T = TIERS[k]; this.terrain.rangeK = T.lod; this.terrain.uni.uHi.value = k ? 1 : 0; this.forest.nearR = T.near; this.forest.farR = T.far; this.post.mat.uniforms.uTaps.value = T.taps
-    if (this.post.rt.samples !== T.msaa) { this.post.rt.dispose(); this.post.rt.samples = T.msaa }
+    this.post.samples(T.msaa)
     const s = this.sun.shadow; if (s.mapSize.x !== T.shadow) { this.invalidateWarmup(); s.mapSize.set(T.shadow, T.shadow); s.map?.dispose(); s.map = null as any; this.snapS = true /* 下一格就重畫陰影，不然那一格沒有陰影圖可以取樣，整個畫面會漏畫 */ } this.resize(); this.forest.update(this.cam, true)
   }
   private set1 = false; private rw = 0; private rh = 0
@@ -334,14 +444,23 @@ export class Stage {
       } else if (d3 && s.cruise) {
         this.rk2 = this.pz = this.hugK = 0
         this.falcon.mesh.scale.setScalar(this.falcon.sp.scale)
-        this.body(this.falcon, f, g, s.ring.on ? 0 : input.x, s.cruise.target.p)
+        if (!s.cruise.festival?.contact) this.body(this.falcon, f, g, s.ring.on ? 0 : input.x, s.cruise.target.p)
       } else if (d3) { const tg = s.lock?.p ?? s.prize?.p ?? (s.eagleLock ? s.eagle.p : null) ?? (s.chasing ? s.runner.q.p : null) ?? s.fallen?.p ?? (s.kids.target?.p ?? null); this.body(this.falcon, f, g, s.ring.on ? 0 : input.x, tg); this.chase(dt, s, tg); this.ringCam(dt, s) } else if (place) this.ledgeCam(dt, !!s.mission.stormRun); else this.nestCam(dt, s)
     }
     if (d3 && s.cruise) {
       s.cruise.camera(cam)
+      if (s.mi === 4 || s.mi === 7 || (s.mi === 9 && s.cur.id === 'land') || s.mi === 10 || s.mi === 11 || s.mi === 14 || s.mi === 15) {
+        const size = s.mi === 11 ? 1.36 - .20*smooth(50,68,cam.fov) : 1.40
+        this.falcon.mesh.scale.setScalar(this.falcon.sp.scale * size)
+      }
       this.falcon.mesh.visible = !s.cruise.preview || cam.position.distanceTo(f.pos) > 1.15
     }
     if (!draw) { this.snap = false; return }
+    const festival = d3 && this.festival && s.cruise?.festival
+    if (this.festival) {
+      this.festival.group.visible = !!festival
+      if (festival) { this.festival.frame(festival); this.lit = false }
+    }
     const storm = d3 && this.squall && s.cruise?.storm
     if (this.squall) this.squall.group.visible = !!storm
     if (storm && this.squall) {
@@ -359,7 +478,23 @@ export class Stage {
     }
     // 群鳥：鏡頭後面和小到看不見的不畫
     cam.getWorldDirection(e2); const seen = this.seen
-    Crowd.eye.copy(this.cam.position); this.gullsAt(cam.position, d3 ? s.sea : null); if (d3 && !place) this.beasts.update(s.meadow, f, seen); else this.beasts.off(); if (this.prey) this.birds(s, g, seen)
+    Crowd.eye.copy(this.cam.position); this.gullsAt(cam.position, d3 ? s.sea : null, d3 && s.mi === 9); if (d3 && !place) this.beasts.update(s.meadow, f, seen); else this.beasts.off(); if (this.prey) this.birds(s, g, seen)
+    if (festival) {
+      const r = festival, b = this.juv, a = r.action
+      this.mate.mesh.visible = false
+      if (r.contact) this.perch(this.falcon, f.pos, Math.atan2(r.heading.x,r.heading.z),
+        { bow:r.pressure*.82, hy:r.final ? .65 : .3*Math.sin(s.t*3), wing:r.kick ? smooth(.04,.19,a) : .5*smooth(.71,.49,a), wave:s.t*16 })
+      b.mesh.visible = r.hideout(r.index)
+      if (b.mesh.visible) {
+        b.uni.uLit.value = .14; b.uni.uEdge.value = .48
+        if (r.kick && a > .12) {
+          Object.assign(b.pose,REST)
+          b.pose.phase = s.t*22; b.pose.amp = .76
+          b.mesh.position.copy(r.child); b.mesh.scale.setScalar(b.sp.scale*.92)
+          orient(r.heading,.24,b.mesh.quaternion,.08); b.apply(this.t)
+        } else this.perch(b,r.child,-1.1,{ size:.92, hy:-.6, bow:.18+.14*Math.sin(s.t*3), wing:.42*(1-r.sun), wave:s.t*18 })
+      }
+    }
     if (storm) {
       const b = this.juv, child = storm.child, a = storm.burst
       b.mesh.visible = true
@@ -384,7 +519,11 @@ export class Stage {
     if (this.turn >= 0) this.brighten(dt)
     // 天氣與閃電
     G.uFlash.value = this.flash = Math.max(0, this.flash - dt * 3.2) * (Math.random() < .25 ? .6 : 1); this.rain.update(g, d3 ? f.vel : ZERO, current.snow ? 0 : current.storm * (nv ? .8 : 1)); this.snow.update(g, d3 ? f.vel : nv ? ZERO : this.show.v, current.snow, this.post.rt.height); this.leafFall(dt)
-    if (storm) {
+    if (festival) {
+      const start = tmp.copy(f.pos).addScaledVector(festival.heading, 14)
+      this.breeze.update(g, start, tmp2.copy(s.cruise!.right).multiplyScalar(festival.side * 10), f.pos, 1.5 * festival.gust)
+      this.parts.motes = NONE
+    } else if (storm) {
       const start = tmp.copy(f.pos).addScaledVector(storm.heading, 27)
       this.breeze.update(g, start, tmp2.copy(storm.heading).negate(), f.pos, 1.45 * storm.warning)
       this.parts.motes = NONE
@@ -398,7 +537,7 @@ export class Stage {
       }
       const want = this.rimWant, dim = this.rimDim
       this.behind = this.snapB ? want : damp(this.behind, want, 3, g); this.dimK = this.snapB ? dim : damp(this.dimK, dim, dim > this.dimK ? 7 : 1.6, g); this.snapB = false; const dk = smooth(.3, .6, this.dimK) * (1 - this.pz); this.behind = Math.min(this.behind, 1 - dk); this.falcon.uni.uDim.value = RIM.dim * dk   /* 岩壁和海面交界時偏向深色，不停在中間灰 */
-      const b = this.falcon, m = b.mesh; tmp.copy(b.tip).multiplyScalar(b.sp.scale).applyQuaternion(m.quaternion).add(m.position); tmp3.copy(b.tip).setX(-b.tip.x).multiplyScalar(b.sp.scale).applyQuaternion(m.quaternion).add(m.position)
+      const b = this.falcon, m = b.mesh; tmp.copy(b.tip).multiplyScalar(m.scale.x).applyQuaternion(m.quaternion).add(m.position); tmp3.copy(b.tip).setX(-b.tip.x).multiplyScalar(m.scale.x).applyQuaternion(m.quaternion).add(m.position)
       this.wake.update(g, tmp, tmp3, cam.position, f.perched ? 0 : RIM.wake * Math.max(this.behind * smooth(.5, .9, current.storm), smooth(1.6, 3.6, f.load) * .8, f.tuck * .3) * smooth(10, 17, f.speed))
     } else { this.snapB = true; this.wake.off(); this.falcon.uni.uDim.value = 0 }
     { const st = smooth(.5, .9, current.storm), K = RIM.edge * (.12 + .88 * this.behind); this.falcon.uni.uLit.value = d3 ? Math.max(current.storm * (1 + .7 * this.behind), current.snow ? 0 : (current as any).k === 'glow' ? .10 : (current as any).k === 'mist' ? .4 * this.behind : 0, f.tuck * .42, .03 + RIM.lit * this.behind) : 0; this.falcon.uni.uEdge.value = d3 ? lerp((1 - current.storm) * (current.snow ? .3 : 1) * K, RIM.storm * this.behind, st) : 0 }
@@ -406,6 +545,12 @@ export class Stage {
       this.falcon.uni.uLit.value = .12 + .47 * current.storm
       this.falcon.uni.uEdge.value = .28 + 1.1 * current.storm
       this.falcon.uni.uDim.value = 0
+    }
+    if (d3 && (s.mi === 4 || s.mi === 7 || s.mi === 10)) {
+      const u = this.falcon.uni
+      u.uDim.value *= .16
+      u.uLit.value = .49 + .21*smooth(50,78,cam.fov)
+      u.uEdge.value = .78
     }
     if (d3 && !s.mi && s.cruise?.bird) {
       this.falcon.uni.uDim.value = .64
@@ -427,18 +572,27 @@ export class Stage {
     // 鏡頭晃動
     this.shake = Math.max(0, this.shake - dt * 1.8); const sh = this.shake * this.shake * .05 + (d3 ? smooth(42, 95, f.speed) * .006 + f.sprint * this.hugK * .0022 + clamp((f.load - 4) / 5) * .008 : 0); if (sh > 0) { const w = performance.now() * .001; cam.rotateX(noise2(w * 21, 3) * sh); cam.rotateY(noise2(w * 19, 9) * sh); cam.rotateZ(noise2(w * 17, 5) * sh * .8) }
     cam.updateMatrixWorld(); this.lights(); { const q = this.fit[nv ? 1 : 0] * 2; const x = Math.max(0, q - 2) * .1; this.terrain.trim = 1 - (nv ? .34 : .22) * Math.min(1, q) - x; this.forest.k = 1 - (nv ? .46 : .3) * clamp(q - 1) - x }
+    if (festival) { this.terrain.trim = Math.min(.39, this.terrain.trim); this.forest.k = Math.min(.34, this.forest.k) }
     if (storm) { this.terrain.trim = Math.min(.57, this.terrain.trim); this.forest.k = Math.min(.45, this.forest.k) }
-    this.terrain.update(cam); this.forest.update(cam); this.turf.update(cam, cam.position.y - surfaceAt(cam.position.x, cam.position.z), nv && !place, this.nest.position, this.terrain); this.reeds.update(cam, !!place); if (place) this.city?.frame(cam); this.draft(s, d3); { const nd = cam.position.distanceTo(this.nest.position); this.nest.visible = nd < 900 && !place; const seen = nv || nd < 5 || e2.dot(tmp2.copy(this.nest.position).sub(cam.position)) > nd * .35; const twigs = nd < 70 && seen, state = +twigs + 2 * +nv
+    // 廣角畫進更多山林，按視野收短遠處細節距離，市區把面數留給街道。
+    if (d3 && (s.mi === 4 || s.mi === 7 || s.mi === 10 || s.mi === 11)) {
+      const wide = smooth(50, 84, cam.fov)
+      this.terrain.trim = Math.min(this.terrain.trim, (place ? .78 : 1) - .28*wide)
+      this.forest.k = Math.min(this.forest.k, 1 - .30*wide)
+    }
+    const marsh = d3 && s.mi === 9
+    this.terrain.uni.uMarsh.value = +marsh
+    this.terrain.update(cam); this.forest.update(cam); this.turf.update(cam, cam.position.y - surfaceAt(cam.position.x, cam.position.z), nv && !place, this.nest.position, this.terrain); this.reeds.update(cam, !!place, marsh); if (place) this.city?.frame(cam, d3 && s.mi === 10); this.draft(s, d3); { const nd = cam.position.distanceTo(this.nest.position); this.nest.visible = nd < 900 && !place; const seen = nv || nd < 5 || e2.dot(tmp2.copy(this.nest.position).sub(cam.position)) > nd * .35; const twigs = nd < 70 && seen, state = +twigs + 2 * +nv
       if (this.twigState !== state) {
         this.twigState = state
         for (const c of this.nest.children) if (c.userData.twig) { c.visible = twigs; c.castShadow = c.userData.twig > 1 && nv }
       }   /* 飛行時影子只算獵隼身邊一公尺多，上千根巢枝不必畫進影子；巢在背後時整個不畫 */ if (!this.wasNest && this.brood) { this.eggs.visible = false; for (const c of this.chicks) c.g.visible = false } } for (const k of this.rocks) k.pick(cam, TIERS[this.tier].far * (this.wasNest ? .32 : 1)); (this.sea.material as any).uniforms.uC.value.set(cam.position.x, cam.position.z); (this.sea.material as any).uniforms.uAmp.value = 1 + current.storm * 1.3; this.clouds.update(cam.position)
     // 後處理
     const u = this.post.mat.uniforms; this.dim = damp(this.dim, this.dimTo, 9, dt); u.uDim.value = this.dim; u.uExp.value = current.exposure; u.uSlow.value = damp(u.uSlow.value, s.slow > 0 ? 1 : 0, 8, dt); u.uSat.value = damp(u.uSat.value, 0.97 - .26 * u.uSlow.value - current.storm * .08, 6, dt)
-    u.uBlur.value = damp(u.uBlur.value, d3 ? (smooth(38, 96, f.speed) * .20 * (1 - s.slow * .3) + this.punch * .1 + f.sprint * this.hugK * .10) * (s.cruise ? .26 : 1) : 0, 9, dt); this.punch = Math.max(0, this.punch - dt * 2.5); u.uRed.value = damp(u.uRed.value, d3 && f.stamina < .12 ? .5 + .3 * Math.sin(performance.now() * .008) : 0, 5, dt); u.uVig.value = .24 + (d3 ? smooth(40, 95, f.speed) * .22 * (1 - f.tuck * .7) + clamp((f.load - 4) / 5) * .3 : .08)
+    u.uBlur.value = damp(u.uBlur.value, d3 ? (smooth(38, 96, f.speed) * .20 * (1 - s.slow * .3) + this.punch * .1 + f.sprint * this.hugK * .10) * (s.cruise ? s.mi === 10 ? .055 : .26 : 1) : 0, 9, dt); this.punch = Math.max(0, this.punch - dt * 2.5); u.uRed.value = damp(u.uRed.value, d3 && f.stamina < .12 ? .5 + .3 * Math.sin(performance.now() * .008) : 0, 5, dt); u.uVig.value = .24 + (d3 ? smooth(40, 95, f.speed) * .22 * (1 - f.tuck * .7) + clamp((f.load - 4) / 5) * .3 : .08)
     u.uRush.value = damp(u.uRush.value, d3 ? smooth(30, 62, f.speed) * f.tuck : 0, 6, dt)
     if (d3) { tmp.copy(f.vel).normalize().multiplyScalar(200).add(f.pos).project(cam); if (tmp.z < 1) (u.uC.value as THREE.Vector2).lerp(v2.set(clamp(tmp.x * .5 + .5), clamp(tmp.y * .5 + .5)), 1 - Math.exp(-6 * dt)) } else (u.uC.value as THREE.Vector2).set(.5, .5)
-    this.snap = false; this.post.render(this.scene, cam); this.stats.calls = this.post.calls; { const a = this.post.tris, m = Math.max(a, this.stats.tris), i = nv ? 1 : 0; this.stats.tris = a; if (m > 270e3) this.fit[i] = Math.min(m > 296e3 ? 1.5 : Math.max(1, this.fit[i]), this.fit[i] + (m > 296e3 ? .4 : m > 288e3 ? .16 : m > 279e3 ? .05 : .01)); else if (m < 252e3) this.fit[i] = Math.max(0, this.fit[i] - .003) }
+    this.snap = false; this.post.render(this.scene, cam); this.stats.calls = this.post.calls; { const a = this.post.tris, m = Math.max(a, this.stats.tris), i = nv ? 1 : 0; this.stats.tris = a; if (m > 250e3) this.fit[i] = Math.min(m > 276e3 ? 1.5 : Math.max(1, this.fit[i]), this.fit[i] + (m > 276e3 ? .4 : m > 268e3 ? .16 : m > 259e3 ? .05 : .01)); else if (m < 232e3) this.fit[i] = Math.max(0, this.fit[i] - .003) }
   }
   private seen = (p: THREE.Vector3) => { const d = tmp2.copy(p).sub(this.cam.position).length(); return d < 6 || d < 900 && tmp2.dot(e2) > d * .3 }
   // CSS 像素換算成世界翼展。遠景批次本身已放大，側身和收翼時改用較短的身長。
@@ -502,7 +656,7 @@ export class Stage {
   }
   /** 伴侶與幼鳥：離鏡頭近的用精細骨架，遠的用群體模型 */
   private family(s: Sim, g: number) {
-    this.mate.mesh.castShadow = false   // 空中的同伴影子落不到任何東西上，不必再畫一遍
+    if (this.view === 'chase') this.mate.mesh.castShadow = false   // 空中的同伴影子落不到任何東西上，不必再畫一遍
     const cam = this.cam.position, M = s.mate, k = 1 - Math.exp(-9 * g), on = M.mode !== 'off' && this.view === 'chase', near = on && M.p.distanceTo(cam) < 20; this.mates.begin(); if (this.view === 'chase') this.mate.mesh.visible = near; if (near) this.mate.mesh.scale.setScalar(this.mate.sp.scale)
     if (on) { orient(M.v, M.bank, qT, .04 + M.talons * .3); if (near) { const b = this.mate, P = b.pose; Object.assign(P, REST); P.phase = M.phase; P.amp = M.flap * .62; P.fold = M.tuck; P.sweep = .15 + M.tuck * .3; P.spread = .15 + M.talons * .5; P.legs = Math.max(M.talons, M.has ? .25 : 0); P.dihedral = .06; P.flutter = .15; P.headYaw = clamp(-M.bank * .5, -.6, .6); b.mesh.quaternion.slerp(qT, k); b.mesh.position.copy(M.p); b.apply(this.t) } else this.mates.add(M.p, qT, (M.phase / 6.283) % 1, 1 - M.flap) } if (place) this.kettle(s); this.mates.end()
     let best = -1, bd = place ? 6.5 : 14; const kids = s.kids.birds; for (let i = 0; i < kids.length; i++) { const q = kids[i]; if (q.st !== 'off') { const d = q.p.distanceTo(cam); if (d < bd) { bd = d; best = i } } } this.juvs.begin(); this.juv.mesh.visible = best >= 0 && this.view === 'chase'
@@ -643,8 +797,13 @@ export class Stage {
     if (!this.brood) return
     // 成鳥站在巢緣；帶了食物就一口一口撕下來餵
     const bow = this.fed && L > 0 && L < 4 ? smooth(.8, 1.4, t % 1.9) * smooth(1.85, 1.45, t % 1.9) : L === 0 ? .25 + .2 * Math.sin(t * .5) : 0
-    this.perch(this.falcon, at(.47, .15, -.10), A0 - 1.05 + bow * -.25, { hy: .75 + Math.sin(t * .7) * .35 * (1 - bow), hp: Math.sin(t * .43) * .1, bow, size: 1.02 }); this.falcon.mesh.receiveShadow = true; if (this.away) this.falcon.mesh.visible = false
-    this.mate.mesh.visible = false; this.mate.mesh.castShadow = L === 4; if (L === 4) this.perch(this.mate, at(-.40, .16, -.16), A0 + .55, { hy: -.5 + Math.sin(t * .6 + 2) * .4, size: .92 })
+    const pair = L === 0 || L === 4, adult = pair ? (T ? 1.25 : 1.14) : 1.02
+    this.perch(this.falcon, at(.47, .15, -.10), A0 - 1.05 + bow * -.25, { hy: .75 + Math.sin(t * .7) * .35 * (1 - bow), hp: Math.sin(t * .43) * .1, bow, size: adult }); this.falcon.mesh.receiveShadow = true; if (this.away) this.falcon.mesh.visible = false
+    // 抱卵期從鏡頭前也看得到守巢的伴侶。孩子離巢後兩隻成鳥留在同一個畫面。
+    this.mate.mesh.visible = this.mate.mesh.castShadow = pair
+    if (pair) this.perch(this.mate, at(-.32, .16, .09), A0 + .72, {
+      hy: -.46 + Math.sin(t*.6+2)*.42, bow: .12 + .12*Math.sin(t*1.2), size: adult
+    })
     this.eggs.visible = L === 0; this.eggs.position.y = .066
     this.chicks.forEach((c, i) => {
       const on = L === 1 && (s.mi !== 0 || i < 2); c.g.visible = on; if (!on) return; const w = t * 4.2 + i * 1.9, beg = s.mi === 0 && !this.fed ? .8 + .2 * Math.sin(w) : (!this.fed || t < 9) ? smooth(-.1, .35, Math.sin(w)) * smooth(-1, .2, Math.sin(t * .9 + i * 2.1)) : 0
@@ -658,8 +817,18 @@ export class Stage {
   }
   private twigState = -1
   private rimFrame = 0; private rimWant = 0; private rimDim = 0
-  private gullsAt(c: THREE.Vector3, sea: SeaRun | null) {
+  private gullsAt(c: THREE.Vector3, sea: SeaRun | null, marsh: boolean) {
     const g = this.gulls; g.begin()
+    if (marsh && Math.abs(c.z - 420) < 130) {
+      // 木樁後方兩側的水鳥貼著潮溝飛，避開降落標記。
+      for (let i=0; i<5; i++) {
+        const a = this.t*.32+i*.39, side = i<3 ? 1 : -1
+        tmp.set(-420+side*(14+5*Math.cos(a)),1.7+.45*Math.sin(2*a),431+10*Math.sin(a))
+        if (tmp2.copy(tmp).sub(c).dot(e2)<0) continue
+        orient(tmp2.set(-side*.5*Math.sin(a),.04,Math.cos(a)),side*.24,qT)
+        g.add(tmp,qT,(this.t*2.75+i*.34)%1,i%2,0,1.45)
+      }
+    }
     if (sea && !sea.cave) {
       orient(sea.point(sea.distance + 21, tmp2).sub(sea.gull).setY(0), .34 * Math.sin(this.t * 1.4), qT)
       g.add(sea.gull, qT, this.t * 2.8 % 1, .4, 0, 1.12)

@@ -9,7 +9,7 @@
   "do": [
     [
       "js",
-      "(async()=>{const G=window.__game;G.untilStorm=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待風暴燈塔逾時')};await G.untilStorm(()=>G.ready&&!G.hud.cover);await G.lighthouse();await G.bot();return G.sim.mission.name})()"
+      "(async()=>{const G=window.__game;G.untilSky=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待熱氣球逾時')};await G.untilSky(()=>G.ready&&!G.hud.cover);await G.festival();await G.bot();return G.sim.mission.name})()"
     ],
     [
       "wait",
@@ -20,61 +20,61 @@
     ],
     [
       "wait",
-      14500
+      15000
     ],
     [
       "fps",
-      "風暴燈塔_慢4倍"
+      "熱氣球節_慢4倍"
     ],
     [
       "shot",
-      "離礁"
+      "抵達籃緣"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;await G.lighthouse(6);return G.sim.step})()"
+      "(async()=>{const G=window.__game;await G.festival(true,12);return G.sim.mission.name})()"
     ],
     [
       "wait",
-      1250
+      1200
     ],
     [
       "mark"
     ],
     [
       "wait",
-      13500
+      11100
     ],
     [
       "fps",
-      "帶隊擋風_慢4倍"
+      "熱氣球側風_慢4倍"
     ],
     [
       "shot",
-      "擋風"
+      "找到孩子"
     ],
     [
       "js",
-      "(async()=>{const G=window.__game;await G.lighthouse(17);return G.sim.step})()"
+      "(async()=>{const G=window.__game;await G.festival(true,28);return G.sim.step})()"
     ],
     [
       "wait",
-      8000
+      10700
     ],
     [
       "mark"
     ],
     [
       "wait",
-      9750
+      10600
     ],
     [
       "fps",
-      "燈塔破雲_慢4倍"
+      "雲海日出_慢4倍"
     ],
     [
       "shot",
-      "光束"
+      "雲上相依"
     ],
     [
       "js",

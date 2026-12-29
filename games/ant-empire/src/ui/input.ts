@@ -3,10 +3,10 @@ import { hyp } from '../core/math'
 export class Input {
   mx = 0; my = 0; dx = 0; dy = 0; phero = false; /** 大按鈕正按著（撫摸蚜蟲、拍翅、挖土） */ hold = false; touched = false; /** 每按一下、滑一下就加一：用來知道多久沒動 */ n = 0; /** 搖桿平常待的位置 */ hx = 104; hy = 200; private faint = false
   /** 還按在螢幕上的手指；面板關掉後，左手不用放開就能接著走 */
-  private live = new Map<number, { x: number; y: number; free: boolean }>(); private was: { id: number; x: number; y: number } | null = null; private open = false
+  private live = new Set<number>(); private open = false
   get enabled() { return this.open }
   get busy() { return !!(this.live.size || this.owners.size || this.keys.size || this.thumb || this.look.id >= 0) }
-  set enabled(v: boolean) { if (v && !this.open && this.stick.id < 0) { const w = this.was; let id = w && this.live.has(w.id) ? w.id : -1; if (id < 0) for (const [k, p] of this.live) if (p.free && this.stickSide(p.x)) { id = k; break } if (id >= 0) { const p = this.live.get(id)!; this.stick = w && w.id === id ? w : { id, x: p.x, y: p.y }; this.push(p.x, p.y) } this.was = null } this.open = v }
+  set enabled(v: boolean) { if(!v)this.interrupt(); this.open = v }
   swap = false
   onTap?: (x:number,y:number)=>void
   onTouch?: ()=>void
@@ -23,7 +23,7 @@ export class Input {
   private q = new Set<string>(); private keys = new Set<string>(); private stick = { id: -1, x: 0, y: 0 }; private look = { id: -1, x: 0, y: 0 }
   constructor(private root: HTMLElement, private el: { base: HTMLElement; knob: HTMLElement }) {
     root.addEventListener('pointerdown', (e) => {
-      if (!this.enabled || (e.target as HTMLElement).closest('.btn,.panel,.rot')) return; this.n++
+      if (!this.enabled || this.stick.id>=0 && this.look.id>=0 || (e.target as HTMLElement).closest('.btn,.panel,.rot')) return; this.n++
       if (e.pointerType === 'touch') this.touched = true
       if (e.clientX < 28 && Math.abs(e.clientY-innerHeight/2)<29) return
       this.tapsAt.set(e.pointerId,[e.clientX,e.clientY])
@@ -31,11 +31,12 @@ export class Input {
       if (this.stickSide(e.clientX) && this.stick.id < 0) { this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.lastX = e.clientX; this.lastY = e.clientY; this.show(e.clientX, e.clientY, 0, 0) }
       else if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }
     })
-    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.live.set(e.pointerId, { x: e.clientX, y: e.clientY, free: !(e.target as HTMLElement).closest?.('.btn,.panel,.burrow') }) }, true)
+    addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' || !this.enabled) return
+      if(this.live.size>=2 || Math.max(e.width,e.height)>70){ e.preventDefault();e.stopImmediatePropagation?.();return }
+      this.live.add(e.pointerId) }, true)
     addEventListener('pointermove', (e) => {
       const start=this.tapsAt.get(e.pointerId)
       if(start && hyp(start[0]-e.clientX,start[1]-e.clientY)>15)this.tapsAt.delete(e.pointerId)
-      const L = this.live.get(e.pointerId); if (L) { L.x = e.clientX; L.y = e.clientY }
       if (e.pointerId === this.stick.id) {
         if (hyp(e.clientX - this.lastX, e.clientY - this.lastY) >= 5) { this.lastX = e.clientX; this.lastY = e.clientY; this.n++ }
         this.push(e.clientX, e.clientY)
@@ -116,6 +117,6 @@ export class Input {
   }
   take(a: string) { return (this.q.delete(a) || this.helpPress === a) && (this.enabled || a === 'pause') }
   lookDelta(): [number, number] { const r = this.delta; r[0] = this.enabled ? this.dx : 0; r[1] = this.enabled ? this.dy : 0; this.dx = this.dy = 0; return r }
-  interrupt() { this.reset(); this.live.clear(); this.was = null }
-  reset() { this.tapsAt.clear(); this.clearHelp(); if (this.stick.id >= 0) this.was = { ...this.stick }; if (this.owners.size) { this.owners.clear(); for (const b of this.root.querySelectorAll('.btn.down')) b.classList.remove('down') } this.keys.clear(); this.q.clear(); this.phero = this.hold = false; this.mx = this.my = this.dx = this.dy = 0; this.stick.id = this.look.id = -1; this.home() }
+  interrupt() { this.reset(); this.live.clear() }
+  reset() { this.tapsAt.clear(); this.clearHelp(); if (this.owners.size) { this.owners.clear(); for (const b of this.root.querySelectorAll('.btn.down')) b.classList.remove('down') } this.keys.clear(); this.q.clear(); this.phero = this.hold = false; this.mx = this.my = this.dx = this.dy = 0; this.stick.id = this.look.id = -1; this.home() }
 }

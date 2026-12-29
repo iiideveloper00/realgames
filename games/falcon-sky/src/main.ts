@@ -8,11 +8,11 @@ import { GameAudio } from './core/audio'
 import { Controls } from './core/input'
 import type { I } from './ui/icons'
 import { Guidance, playButton, resultButtons } from './ui/guidance'
-import { Hud, type GoalV } from './ui/hud'
+import { Hud } from './ui/hud'
 import { Sim } from './game/sim'
 import { DAILY, FREE, HOMES, MISSIONS } from './game/missions'
 import { Plan, SKY_NAME, planFor } from './game/daily'
-import { FEATHERS, KEY, LAB, LEGACY, NAMES, SEASON_NAME, TRAITS, YEAR, collect, dayOf, grow, life, nextFeather, parseSave, pickSave } from './game/save'
+import { FEATHERS, KEY, LAB, LEGACY, NAMES, SEASON_NAME, TRAITS, YEAR, collect, dayOf, grow, life, nextFeather, parseSave, pickSave, usableSlot } from './game/save'
 import { featherImage } from './birds/coat'
 import { texMB } from './core/ktx'
 import { RIM, Stage, TIERS } from './world/stage'
@@ -26,22 +26,44 @@ import { after, clock, wait } from './core/clock'
 import { QUARRY, nestPos } from './game/ai'
 
 /** 另一個分頁剛存過檔：這一頁手上的進度是舊的，不再寫回去；回到這一頁時重新載入 */
-let stale = false, full = false
+let stale = false, readFailed = false
 /** 測試入口（window.__game）一被碰到，這一頁就再也不寫玩家的進度；網址加 ?lab=1 則從頭到尾用另一份存檔 */
 const LABS = /[?&]lab=1/.test(location.search), SLOT = LABS ? LAB : KEY; let lab = false
-const HOME = 'falcon-sky-home', read = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
-let last = read(SLOT)
-const raw = LABS ? last : pickSave(last, read(LEGACY))
-/** 這一頁上次讀到或寫進去的內容；位子上的東西變了，就是別的分頁存過，手上這份不能再蓋上去 */
-const store = () => {
-  if (stale || lab && !LABS) return; const c = read(SLOT); if (c !== last) { stale = true; if (document.hasFocus()) location.reload(); return } const d = JSON.stringify(save), put = () => { localStorage.setItem(SLOT, d); last = d }
-  try { put() } catch { try { localStorage.removeItem(HOME); localStorage.removeItem(HOME + '-k'); put() } catch { if (!full) { full = true; hud.toast('進度沒有存到', true, 4000) } } }   // 空間滿了：先讓出首頁那張小圖
+const HOME = 'falcon-sky-home', read = (k: string) => {
+  if (k === SLOT) readFailed = false
+  try { return localStorage.getItem(k) } catch { if (k === SLOT) readFailed = true; return null }
 }
-addEventListener('storage', e => { if (e.key === SLOT && e.newValue) { stale = true; if (document.hasFocus()) location.reload() } }); addEventListener('focus', () => { if (stale) location.reload() }); addEventListener('blur', () => hud.dropHold())
+let last = read(SLOT)
+const blocked = readFailed || !usableSlot(last)
+const previous = blocked ? read(SLOT + '-prev') : last
+const safe = usableSlot(previous) ? previous : null
+const raw = LABS ? safe : pickSave(safe, read(LEGACY))
+const warning = (on: boolean) => document.body.classList.toggle('unsaved', on)
+const store = () => {
+  if (stale || lab && !LABS) return
+  const c = read(SLOT)
+  if (blocked || readFailed) { warning(true); return }
+  if (c !== last) { stale = true; if (document.hasFocus()) location.reload(); return }
+  const d = JSON.stringify(save)
+  if (d === last) { warning(false); return }
+  try {
+    try { localStorage.setItem(SLOT, d) } catch {
+      if (LABS) throw Error()
+      localStorage.removeItem(HOME); localStorage.removeItem(HOME + '-k')
+      localStorage.setItem(SLOT, d)
+    }
+    const old = last
+    last = d
+    warning(false)
+    // 備份失敗不能阻止主槽存檔。只保留一份已核對過的前次內容。
+    if (old) try { localStorage.setItem(SLOT + '-prev', old) } catch {}
+  } catch { warning(true) }
+}
+addEventListener('storage', e => { if (e.key === SLOT && e.newValue) { stale = true; if (document.hasFocus()) location.reload() } }); addEventListener('focus', () => { if (stale) location.reload() }); addEventListener('blur', () => { hud.dropHold(); if (!framed && ready && !document.hidden) sleep() })
 const save = parseSave(raw), hud = new Hud(), audio = new GameAudio(), stage = new Stage(document.getElementById('c') as HTMLCanvasElement), ctl = new Controls(hud.pad, hud.stick, hud.knob, hud.tuck, hud.brake)
 const guidance = new Guidance(hud)
 function tap(target: boolean) {
-  if (!ready || busy || paused || halt || !ctl.enabled || sim.phase !== 'fly') return
+  if (!ready || tall.matches || busy || paused || halt || !ctl.enabled || sim.phase !== 'fly') return
   sim.cruise!.tap(target)
   vib(12)
   events()
@@ -49,7 +71,7 @@ function tap(target: boolean) {
 hud.tuck.addEventListener('pointerdown', () => tap(false))
 hud.tuck.addEventListener('click', e => { if (!e.detail) tap(false) })
 document.addEventListener('pointerdown', e => {
-  if (!ctl.enabled || paused || halt || busy || (e.target as Element).closest('button, #panel')) return
+  if (!ctl.enabled || tall.matches || paused || halt || busy || (e.target as Element).closest('button, #panel')) return
   if (guidance.hit(e.clientX, e.clientY)) tap(true)
   else if (!hud.pad.contains(e.target as Node)) sim.cruise?.mistake()
 })
@@ -60,14 +82,14 @@ const NIGHT = /^(dusk|night|gold)$/
 const PK = 'falcon-sky-pace', pace = new Pace((t, k) => { stage.setTier(t, k); still = 0; try { if (!lab && !LABS && save.quality < 0 && !save.eco) localStorage.setItem(PK, t + ',' + k) } catch { } })
 const t0 = () => save.quality >= 0 ? save.quality : mobile ? 1 : 2, paceUp = () => pace.start(t0(), save.quality < 0, save.eco)
 let still = 0
-const applyOpt = () => { audio.volume(save.music * save.vol, save.sfx * save.vol); ctl.swap = !!save.cnt.swap; document.body.classList.toggle('swap', ctl.swap) }
+const applyOpt = () => { audio.volume(save.music * save.vol, save.sfx * save.vol); if (ctl.swap !== !!save.cnt.swap) ctl.release(true); ctl.swap = !!save.cnt.swap; document.body.classList.toggle('swap', ctl.swap) }
 hud.click = () => { audio.start(); audio.tick() }
-for (const n of ['pointerdown', 'pointerup']) addEventListener(n, () => audio.start(), { capture: true })   // 有些手機放開手指才准出聲
+for (const n of ['pointerdown', 'pointerup']) addEventListener(n, () => { if (clock.run()) audio.start() }, { capture: true })   // 有些手機放開手指才准出聲
 
 // ---------- 流程 ----------
 let fq: Promise<void> = Promise.resolve()
 /** 暗一下再換場；連續要求時排隊，不會漏掉任何一次 */
-function fade(f: () => void | Promise<void>, again?: () => void) { return fq = fq.then(async () => { busy = true; const cold = hud.cover; if (cold) { hud.bye(); await wait(0) } else { stage.dimTo = 1; hud.bye(); await wait(330); stage.dim = 1 } try { await f() } catch (e) { console.error(e); lost(again ?? (() => location.reload())) } finally { stage.hurry = false; if (!cold) await wait(70); stage.dimTo = 0; busy = false } }) }
+function fade(f: () => void | Promise<void>, again?: () => void) { return fq = fq.then(async () => { busy = true; const cold = hud.cover; if (cold) { hud.bye(); await wait(0) } else { stage.dimTo = again ? .38 : 1; hud.bye(); await wait(again ? 100 : 330); stage.dim = stage.dimTo } try { await f() } catch (e) { console.error(e); lost(again ?? (() => location.reload())) } finally { stage.hurry = false; if (!cold) await wait(70); stage.dimTo = 0; busy = false; if (pauseAfterLoad) { pauseAfterLoad = false; pause() } } }) }
 /** 回首頁；另一邊的世界載不到時，可以再試，或先回到手上這一邊的首頁 */
 const goHome = () => void fade(toTitle, goHome)
 /** 換關時東西沒載到（多半是斷線）：留在這裡，可以再試或回首頁 */
@@ -75,7 +97,7 @@ function lost(again: () => void) { ctl.enabled = false; hud.show(false); hud.res
 const TITLE_SKY: Record<SeasonK, string> = { spring: 'day', summer: 'day', autumn: 'warm', winter: 'clear' }
 const flown = () => save.mission >= 2
 /** 每一章一個圖：熱氣流、俯衝、暴風、金鵰、樹冠、河口、伴侶、大群 */
-const CH_ICON = ['thermal', 'tuck', 'storm', 'eagle', 'tree', 'wave', 'mate', 'swarm', 'kettle', 'reed', 'city', 'light', 'quill', 'clock', 'wave', 'storm', 'prey', 'mate', 'beacon']
+const CH_ICON = ['thermal', 'tuck', 'storm', 'eagle', 'tree', 'wave', 'mate', 'swarm', 'kettle', 'reed', 'city', 'light', 'quill', 'clock', 'wave', 'storm', 'prey', 'mate', 'beacon', 'balloon', 'chicks']
 /** 首頁在哪一邊：遷徙那一季在南方，走完以後就看你最後飛在哪裡 */
 const where = () => { const n = save.mission; return n < MISSIONS.length ? MISSIONS[n].place ?? 0 : save.cnt.south ?? 0 }
 const SOUTH_SKY = ['sail', 'glow', 'gold', 'night', 'dawn'], showOf = () => save.mission < MISSIONS.length ? clamp(save.mission - 8, 0, 3) : 4
@@ -101,27 +123,26 @@ function homeShot() {
 function toTitle(): void | Promise<void> { const w = where(); if (w !== place) return stage.goto(w).then(title); title() }
 function title() {
   stage.closeSea(); sim.sea = null; sim.airCatch = null
-  if (sim.cruise) sim.cruise.storm = undefined
+  if (sim.cruise) { sim.cruise.storm = undefined; sim.cruise.festival = undefined }
   hud.clearFlight(); traceEnd = traceFrame = 0
-  paused = reveal = false; intro = 0; const L = sim.life, story = !flown(), S = place === 1; sim.phase = 'title'; sim.south = S; stage.view = 'title'; stage.company = !story && L.i === 4 ? 1 : !story && L.i === 5 ? 2 : 0; map.land(); shotT = 1.6
+  paused = reveal = false; intro = 0; const L = sim.life, story = !flown(), S = place === 1; sim.phase = 'title'; sim.south = S; stage.view = 'title'; stage.company = !story && L.i === 4 ? 1 : !story && L.i === 5 ? 2 : 0; if (save.mission) map.land(); shotT = 1.6
   if (S) { stage.setHome(null); stage.showK = showOf(); stage.resetShow(); stage.mood(SOUTH_SKY[stage.showK], 'autumn'); const h = MISSIONS[Math.min(save.mission, 11)].home ?? HOMES.light; sim.nest.set(h.p[0], h.p[1], h.p[2]) } else { sim.nest.copy(nestPos()); stage.setHome(homeOf()); void stage.feathers(plumesOf()); stage.resetShow(); stage.mood(TITLE_SKY[L.s], story ? 'spring' : L.s) }
-  hud.show(false); hud.clearCaption(); ctl.enabled = false; ctl.release(); audio.play(S ? 'south' : 'home')
+  hud.show(false); hud.clearCaption(); ctl.enabled = false; ctl.release(true); if (save.mission) audio.play(S ? 'south' : 'home')
   const next = Math.min(save.mission, MISSIONS.length), end = next >= MISSIONS.length, plan = flown() ? today() : null, done = plan && save.today.k === plan.key && save.today.bits
   const daily = plan ? { t: '今日飛行', icon: TASK_ICON[plan.a] as keyof typeof I, days: save.days, done: !!done, go: goDaily } : null, chapter = playButton(next, start)
-  const fly = (s: boolean) => () => { sim.south = s; start(FREE) }, free = !save.done ? [] : save.mission < 9 ? [{ t: '自由翱翔', icon: 'wLong' as const, go: fly(false) }] : [{ t: '海崖自由翱翔', icon: 'nest' as const, go: fly(false) }, { t: '南方自由翱翔', icon: 'city' as const, go: fly(true) }]
+  const fly = (s: boolean) => () => { sim.south = s; start(FREE, true) }, free = !save.done ? [] : save.mission < 9 ? [{ t: '自由翱翔', icon: 'wLong' as const, go: fly(false) }] : [{ t: '海崖自由翱翔', icon: 'nest' as const, go: fly(false) }, { t: '南方自由翱翔', icon: 'city' as const, go: fly(true) }]
   if (!lab && !LABS) try { localStorage.setItem('falcon-sky-sky', story ? 'spring' : L.s) } catch { }
   hud.title({
-    fresh: !save.mission && !save.at && !save.prey, main: end ? { ...daily!, t: '玩' } : chapter, more: [...(end || !daily ? [] : [daily]), ...free], page: Math.min(next, MISSIONS.length - 1) >> 2, settings: () => options(toTitle), map: openMap,
+    festival: save.cnt?.festival, fresh: !save.mission && !save.at && !save.prey, main: end ? { ...daily!, t: '玩' } : chapter, more: [...(end || !daily ? [] : [daily]), ...free], page: Math.min(next, MISSIONS.length - 1) >> 2, settings: () => options(toTitle), map: openMap,
     missions: MISSIONS.map((m, i) => ({ n: m.name, icon: CH_ICON[i], open: i <= save.mission, cur: i === next, bits: save.stars[i] ?? 0, at: i === next && save.at?.i === i ? [save.at.s, save.at.n] as [number, number] : undefined, go: () => start(i, i === next) })),
     life: flown() ? { name: L.name, k: L.all, go: family } : null,
   })
 }
 /** 今天這一局；季節以今天第一次打開時的家族為準，飛完也不會中途換題目 */
 function today(): Plan { const p = planFor(now(), save.pts); if (save.today.k !== p.key) { dayOf(save, p.key); store() } return planFor(now(), save.today.p ?? save.pts, save.today.n, save.today.m ?? 0) }
-const goalV = (g: { icon: string; v: string; text: string }, on: boolean, fresh = false): GoalV => ({ icon: g.icon, v: g.v, t: g.text, on, fresh })
-function goDaily() { sim.plan = null; start(DAILY) }
-/** 明天的預告：任務和天候，兩顆圖示 */
-const TASK_ICON: Record<Plan['a'], string> = { beacon:'beacon', talon: 'prey', edge: 'wave', pigeon: 'flock', duck: 'wave', snipe: 'flock', chase: 'tree', murmur: 'swarm', pair: 'mate', teach: 'family', eagle: 'eagle', strait: 'kettle', marsh: 'reed', tower: 'city' }, SKY_ICON: Record<string, string> = { day: 'sun', warm: 'sun', glow: 'sun', gold: 'sun', falls: 'sun', sail: 'sun', mist: 'mist', storm: 'storm', dusk: 'day', clear: 'sun', snow: 'snow', night: 'moon' }
+function goDaily() { sim.plan = null; start(DAILY, true) }
+/** 首頁的每日任務圖示 */
+const TASK_ICON: Record<Plan['a'], string> = { festival:'balloon', beacon:'beacon', talon: 'prey', edge: 'wave', pigeon: 'flock', duck: 'wave', snipe: 'flock', chase: 'tree', murmur: 'swarm', pair: 'mate', teach: 'family', eagle: 'eagle', strait: 'kettle', marsh: 'reed', tower: 'city' }
 function family() {
   const L = sim.life; hud.show(false)
   hud.family({ year: L.year, k: L.all, names: save.fam.slice(-9).map(f => NAMES[f.n % NAMES.length]), feathers: FEATHERS.map((f, i) => ({ c: featherImage(f.kind, f.cell), n: f.name, how: f.how, icon: f.icon, h: f.have(save), have: !!(save.fe >> i & 1) })), next: nextFeather(save)?.i ?? -1, stats: [['day', `${save.days}`, '飛行的日子'], ['prey', `${save.prey}`, '帶回巢的獵物'], ['tuck', `${Math.round(save.best)}`, '最快俯衝時速'], ['quill', `${save.top}`, '最高得分']],
@@ -135,23 +156,29 @@ function start(i: number, on = false, gate?: number) {
     if (i === DAILY && !sim.plan) sim.plan = today()
     if (trace) performance.mark('falcon:loading')
     hud.hidePanel(); await frame(); stage.hurry = true
-    const m = sim.missionOf(i), light = i === 0 || i === 13 || !!m.sea
-    const birds = light ? stage.warmFlight().then(() => stage.kin().catch(e => console.error(e))) : stage.more()
-    await Promise.all([audio.prime(light).catch(e => console.warn(e)), birds])
+    const m = sim.missionOf(i), light = i === 0 || i === 13 || !!m.sea || !!m.festival
+    const birds = m.festival ? stage.kin() : light ? stage.warmFlight() : stage.more()
+    if (i) void audio.prime(light).catch(e => console.warn(e))
+    await birds
     const L = sim.life, S = m.place ?? 0
     if (S) { await stage.kin(); stage.spot = m.home ?? stage.spot }
     await stage.goto(S); stage.hurry = false
-    if (!i) audio.play('soar', 2.2)
+    if (!i) audio.play(null)
     if (trace) performance.mark('falcon:submitted')
     await stage.finishWarmup()
     await frame()
     if ((save.cnt.south ?? 0) !== S) save.cnt.south = S
-    map.land(); stage.mood(i === FREE ? TITLE_SKY[L.s] : m.mood, i === FREE ? L.s : m.season)
+    if (i) map.land(); stage.mood(i === FREE ? TITLE_SKY[L.s] : m.mood, i === FREE ? L.s : m.season)
     if (m.wind) current.wind = m.wind; else current.wind = current.storm > .5 ? 6 : 5
     await frame()
-    const at = gate !== undefined && lab && (m.sea || m.catchRun || m.stormRun) ? { s: gate, t: 0 } : on && save.at?.i === i ? save.at : undefined
+    const at = gate !== undefined && lab && (m.sea || m.catchRun || m.stormRun || m.festival) ? { s: gate, t: 0 } : on ? sim.continueFlight(i) : undefined
     if (trace) { trace.clear(); traceEnd = 10000; traceFrame = 0; first('flight'); traceGPU() }
     stage.closeSea()
+    if (m.festival) {
+      paused = true; ctl.enabled = false; ctl.release()
+      await stage.openFestival()
+      await stage.finishWarmup()
+    }
     if (m.stormRun) {
       paused = true; ctl.enabled = false; ctl.release()
       await stage.openStorm()
@@ -167,13 +194,13 @@ function start(i: number, on = false, gate?: number) {
       await stage.openSea(m.sea === 2, m.steps.length - 1)
       await stage.finishWarmup()
     }
+    sim.input.x = sim.input.y = 0
     sim.begin(i, false, at)
     trail = []; trailT = 0
-    intro = !i && sim.step === 1 ? 1.3 : 0
-    if (intro) { stage.setNest(1, false); stage.away = true; tauntT = 0 }
-    stage.view = intro ? 'nest' : 'chase'
+    intro = 0
+    stage.view = 'chase'
     stage.cut(); hud.show(false); reveal = true; hud.flash('transparent'); ctl.touched = 0; paused = false
-    ctl.release(); ctl.enabled = !intro; pace.reset(); map.clearDots(); teachT = 0
+    ctl.release(true); ctl.enabled = true; pace.reset(); map.clearDots(); teachT = 0
   }, () => start(i, on, gate))
 }
 function options(back: () => void) {
@@ -188,7 +215,7 @@ function pauseMenu() {
 }
 // ---------- 地圖 ----------
 const map = new GameMap(); map.mount(hud.miniBox); let trail: number[] = [], trailT = 0
-const KIND: Record<string, string> = { shield:'擋風', beacon:'燈塔', thermal: '上升氣流', nest: '巢', prey: '獵物', eagle: '金鵰', mate: '伴侶', swarm: '椋鳥群', perch: '落腳處', light: '光柱', quill: '風羽', family: '孩子' }
+const KIND: Record<string, string> = { balloon:'熱氣球', kick:'蹬飛', sun:'雲頂', shield:'擋風', beacon:'燈塔', thermal: '上升氣流', nest: '巢', prey: '獵物', eagle: '金鵰', mate: '伴侶', swarm: '椋鳥群', perch: '落腳處', light: '光柱', quill: '風羽', family: '孩子' }
 /** 地圖上要畫的東西：自己、巢、目標、看得到的其他鳥。一直是同一份物件，只改內容 */
 const PINS: Pin[] = Array.from({ length: 8 }, () => ({ x: 0, z: 0, kind: 'flock', name: '' })), YOU = { x: 0, z: 0, a: 0 }, TGT: Pin = { x: 0, z: 0, kind: 'flock', name: '' }, MS: MapState = { you: null, nest: { x: 0, z: 0, k: 'nest' }, radius: 0, trail: [], pins: [], target: null }; let tgt: THREE.Vector3 | null = null
 function pin(ok: boolean, p: THREE.Vector3, kind: Pin['kind'], name: string) { if (!ok || MS.pins.length >= PINS.length || tgt && hyp(p.x - tgt.x, p.z - tgt.z) < 60) return; const q = PINS[MS.pins.length]; q.x = p.x; q.z = p.z; q.kind = kind; q.name = name; MS.pins.push(q) }
@@ -226,20 +253,16 @@ hud.miniBox.addEventListener('click', () => { hud.click(); openMap() })
 function resume() { paused = false; hud.pauseReward(false); clock.reset(); traceFrame = 0; const fly = sim.phase === 'fly' && !intro; ctl.enabled = fly; hud.show(sim.phase === 'fly'); pace.reset() }
 hud.onPause(() => { hud.click(); pause() })
 function onFail() { const m = sim; hud.clearCaption(); ctl.enabled = false; ctl.release(); audio.lose(); audio.play(null); after(900, () => { if (sim.phase !== 'fail') return; hud.show(false); hud.result({ ok: false, title: m.tries > 1 && m.failTip || m.failWhy, btns: [{ t: '再試一次', main: true, icon: 'retry', go: () => start(m.mi, true) }, { t: '回標題', icon: 'home', go: goHome }] }) }) }
-/** 結算的共同部分：分數、評價、成長、羽毛 */
-function card() {
-  const r = sim.res!, g = sim.mission.goals, seen = sim.daily ? save.today.bits : save.stars[sim.mi] ?? 0
-  return {
-    ok: true, days: sim.daily ? save.days : undefined, score: { n: r.score, rec: r.record && r.best > 0 }, goals: g.map((x, i) => goalV(x, !!((r.bits | seen) & (2 << i)), !!(r.fresh & (2 << i)))),
-    life: flown() || sim.mi > 0 ? { a: r.from.year === r.to.year ? r.from.all : 0, b: r.to.all } : undefined, feathers: r.feathers.map(f => ({ c: featherImage(f.kind, f.cell), n: f.name })),
-  }
-}
+// 星星只顯示本趟成績，歷史最佳留在選關頁。
+function card() { return { ok: true, bits: sim.res!.bits } }
 function onComplete() {
   const i = sim.mi, m = sim.mission; store(); audio.win(); ctl.enabled = false; hud.show(false)
   if (i === 3 || i === 7 || i === 11) { outro(i); return }
   if (sim.daily) {
-    const d = now(); d.setDate(d.getDate() + 1); const t = planFor(d, save.pts, 0, save.mission)
-    hud.result({ ...card(), title: m.name, next: [TASK_ICON[t.a], SKY_ICON[t.mood]], btns: [{ t: place ? '休息' : '回到崖上', main: true, icon: 'home', go: goHome }, { t: '再飛一次', icon: TASK_ICON[today().a] as any, go: goDaily }] }); return
+    hud.result({ ...card(), title: m.name, btns: [
+      { t: '再飛一次', main: true, icon: 'retry', go: goDaily },
+      { t: '回標題', icon: 'home', go: goHome },
+    ] }); return
   }
   hud.result({ ...card(), title: m.reward!, btns: resultButtons(i, start, goDaily, goHome) })
 }
@@ -251,10 +274,10 @@ function outro(i: number) {
     else if (far) { await say('', 1400); await say('天亮了', 4600); audio.beg(.05); await say('', 1800); await say('孩子記住了路', 5600) }
     else { await say('', 3200); audio.kak(4, .06); await say('再見，孩子們', 5600); await say('', 1800); await say('明年春天見', 5000) }
     if (sim.phase !== 'outro') return; hud.clearCaption()
-    hud.result({ ...card(), title: one ? '牠們準備好了' : far ? '走完這一程' : '牠們學會了', btns: [one ? { t: '第二季', main: true, icon: 'wSharp', go: () => start(4, true) } : i === 7 ? { t: '第三季', main: true, icon: 'kettle', go: () => start(8, true) } : { t: '山谷接力', main: true, icon: 'quill', go: () => start(12, true) }, { t: '回標題', icon: 'home', go: goHome }] })
+    hud.result({ ...card(), title: sim.mission.name, btns: resultButtons(i, start, goDaily, goHome) })
   })
 }
-function back() { if (!ready || busy || halt) return true; if (map.isOpen) { closeMap(); return true } if (paused && document.querySelector('#panel.bad')) { goHome(); return true } if (paused) { hud.hidePanel(); resume(); return true } if (sim.phase === 'fly' || sim.phase === 'nest') { pause(); return true } if (sim.phase !== 'title') { goHome(); return true } if (document.querySelector('#panel.res, #panel.atlas')) { toTitle(); return true } return false }
+function back() { if (!ready || busy || halt) return true; if (map.isOpen) { closeMap(); return true } if (paused && document.querySelector('#panel.bad')) { goHome(); return true } if (paused && document.querySelector('#panel.set:not(.pz)')) { pauseMenu(); return true } if (paused) { hud.hidePanel(); resume(); return true } if (sim.phase === 'fly' || sim.phase === 'nest') { pause(); return true } if (sim.phase !== 'title') { goHome(); return true } if (document.querySelector('#panel.res, #panel.atlas')) { toTitle(); return true } return false }
 if (Capacitor.isNativePlatform()) void CapApp.addListener('backButton', () => { if (!back()) void CapApp.exitApp() })
 ctl.onKey = k => { if (k === 'Escape' || k === 'KeyP') { back(); return true } if (k === 'KeyM') { if (map.isOpen) closeMap(); else openMap(); return true } if (ctl.enabled && (k === 'Space' || k.startsWith('Shift') || k === 'Enter')) { tap(false); return true } if ((k === 'Enter' || k === 'Space') && !ready) { document.getElementById('go')?.click(); return true } if ((k === 'Enter' || k === 'Space') && document.querySelector('#panel .bt.main') && !document.querySelector('#panel.hide')) { (document.querySelector('#panel .bt.main') as HTMLElement).click(); return true } return false }
 
@@ -285,9 +308,15 @@ function events() {
   if (traceEnd) for (const [e, d] of L) first(e === 'step' ? 'step:' + d.s : e === 'learned' ? 'learned:' + d : e)
   for (const [e, d] of L) switch (e) {
     case 'mission': break
-    case 'sparkle': guidance.check(d); audio.spark(d ? 5 : 3); vib(d ? 32 : 18); P.emit(4.9, f.pos, f.vel, 14, 2, .14, .68); break
+    case 'sparkle': if (sim.res) store(); guidance.check(d); audio.spark(d ? 5 : 3); vib(d ? 32 : 18); P.emit(4.9, f.pos, f.vel, 14, 2, .14, .68); break
     case 'learned': store(); break
+    case 'caughtHome': hud.note(d ? 'nest' : 'prey', false, d ? '帶回家了' : '抓到了', true); break
     case 'step': teachT = 0; if (sim.checkpoint(d)) store(); break
+    case 'grip': audio.open(); break
+    case 'fabric': audio.thud(.45); audio.rustle(); vib(28); P.emit(0, f.pos, ZERO, 9, 1.6, .075, .88); break
+    case 'kick': audio.flap(.8); break
+    case 'spring': audio.whoosh(d ? .85 : .48); vib(d ? [16,32,28] : 16); stage.punch = d ? .75 : .32
+      P.emit(d ? 4.9 : 0, f.pos, ZERO, 12, 2.5, .13, .85); break
     case 'call': audio.kak(3); audio.beg(.22); break
     case 'squall': audio.whoosh(.8); audio.splash(); break
     case 'ascend':
@@ -315,7 +344,7 @@ function events() {
       break
     case 'horizon': hud.flash('#fff0c688', 800); stage.punch = 1; if (d) audio.boom(); else audio.kak(3); break
     case 'mote': audio.spark(((d.n - 1) % 5) + 1); vib(10); P.emit(4.9, d.p, f.vel.clone().multiplyScalar(.7), 7, 3, .16, .9); break
-    case 'assist': hud.note(sim.cruise?.storm ? 'shield' : sim.airCatch ? 'mate' : sim.sea ? 'wave' : 'steer'); break
+    case 'assist': hud.note(sim.cruise?.festival ? 'balloon' : sim.cruise?.storm ? 'shield' : sim.airCatch ? 'mate' : sim.sea ? 'wave' : 'steer'); break
     case 'stepDone': audio.step(); vib(18); hud.pop(); break
     case 'style': audio.spark(d.chain); hud.style(d.name, d.p, d.chain); if (d.name === '時速三百' || d.name === '低空拉起') { audio.boom(); stage.shake = Math.max(stage.shake, .5) } if (d.name === '貼樹掠過') audio.rustle(); break
     case 'lock': audio.lock(); break
@@ -374,8 +403,12 @@ function events() {
     case 'dawn': stage.sunrise(); hud.flash('#fff2d8b0', 900); vib([30, 30, 90]); audio.boom(); stage.punch = 1; break
     case 'freed': audio.murmur(.2); audio.spark(5); hud.note('swarm'); break
     case 'nest': {
+      if (sim.mission.festival) {
+        hud.show(false); ctl.enabled = false; ctl.release(); store(); nestDone = false
+        audio.beg(.24); break
+      }
       after(250, () => { if (sim.phase === 'nest') hud.show(false) }, true)
-      ctl.enabled = false; ctl.release(); store(); nestDone = false; audio.play('home'); const k = lookOf(), storm = sim.mission.food; void fade(async () => { if (!stage.brood) { stage.hurry = true; await stage.kin().catch(e => console.error(e)); stage.hurry = false } void stage.feathers(plumesOf()); if (!sim.mission.stormRun) stage.closeSea(); stage.setNest(k, d.fed, d.kind); stage.view = 'nest' })
+      ctl.enabled = false; ctl.release(); store(); nestDone = false; audio.play('home'); const k = lookOf(), storm = sim.mission.food; void fade(async () => { if (!stage.brood) void stage.kin().catch(console.warn); void stage.feathers(plumesOf()); if (!sim.mission.stormRun) stage.closeSea(); stage.setNest(k, d.fed, d.kind); stage.view = 'nest' })
       if (d.fe.length) after(1200, () => hud.note('quill', false, `+${d.fe.length}`, true), true); break
     }
     case 'crash': (/海/.test(d) ? audio.splash() : audio.thud(1)); vib(90); stage.shake = 1.2; P.emit(/海/.test(d) ? 1 : 2, f.pos, ZERO, 16, 4, .6, 1.2); hud.lead(null); stage.dimTo = 1; break
@@ -401,15 +434,21 @@ function ui(dt: number) {
 }
 const AF = { v: 0, tuck: 0, load: 1, flap: 0, seaAlt: 0, coast: 0, forest: 0, storm: 0, lift: 0, slow: 0, leaves: 0, quiet: false, city: 0 }
 let ambientT = 0
+let pendingDetail = !save.mission
 function sound(dt: number) {
   const f = sim.falcon, c = stage.cam.position, v = stage.view, chase = v === 'chase' && sim.phase === 'fly', storm = current.snow ? 0 : current.storm
   // 風聲參數本身有淡入淡出。只把環境取樣降到 30 Hz，按鍵與事件音仍逐格處理。
-  if (audio.ctx && (ambientT += dt) >= 1 / 30) {
+  if (!hud.cover && audio.ctx && (ambientT += dt) >= 1 / 30) {
     const elapsed = ambientT; ambientT = 0
     forestK += ((heightAt(c.x, c.z) > 0 ? forestAt(c.x, c.z) : 0) - forestK) * (1 - Math.exp(-2 * elapsed))
     const coast = place ? clamp(Math.max((-520 - c.z) / 260, (-1250 - c.x) / 300)) : clamp(1 - (c.x + 1150) / 420); AF.v = chase ? f.speed : v === 'nest' ? 6 : 13; AF.tuck = f.tuck; AF.load = chase ? f.load : 1; AF.flap = f.flapping; AF.seaAlt = c.y; AF.coast = coast; AF.forest = current.snow ? 0 : forestK * clamp(1 - (c.y - surfaceAt(c.x, c.z)) / 160); AF.storm = storm; AF.lift = f.lift; AF.slow = sim.slow > 0 ? 1 : 0; AF.leaves = chase ? sim.leaves : 0; AF.quiet = v === 'nest' || paused; AF.city = place && inCity(c.x, c.z, 60) ? 1 : 0; audio.frame(AF, elapsed)
   }
-  if (chase) {
+  if (chase && !hud.cover && !busy && ctl.enabled) {
+    if (pendingDetail) {
+      pendingDetail = false
+      void (save.eco ? stage.kin() : stage.sharpen()).catch(console.warn)
+      map.land()
+    }
     if (ctl.tuck !== prevTuck) { if (ctl.tuck) audio.tuck(); else if (f.speed > 30) { audio.open(); stage.shake = Math.max(stage.shake, .25) } prevTuck = ctl.tuck }
     audio.play(sim.mission.raid && sim.cur.id === 'eagle' ? 'storm' : sim.chasing ? 'chase' : sim.lock || sim.eagle.mode === 'steal' || sim.crows.mode === 'mob' ? 'hunt' : storm > .5 ? 'storm' : place ? (sim.cur.id !== 'lead' && NIGHT.test((current as any).k) ? 'lights' : 'south') : (current as any).k === 'dusk' || (sim.murmur.on && sim.murmur.mode !== 'herd') ? 'dusk' : 'soar', 2.2)
     if (sim.murmur.on && !paused) { flockT -= dt; const d = sim.murmur.c.distanceTo(f.pos); if (flockT < 0 && d < 190) { flockT = .5 + Math.random() * .8; audio.murmur(.10 * clamp(1.15 - d / 190)); if (d < 70) audio.whoosh(.18) } }
@@ -423,7 +462,7 @@ function sound(dt: number) {
 let reveal = false
 let turbo = 1
 function advance(dt: number) {
-  if (busy && sim.phase === 'fly') return
+  if ((busy || hud.cover) && sim.phase === 'fly') return
   if (!paused && intro > 0 && sim.phase === 'fly') {
     events(); if (hud.cover || (intro -= dt) > 0) return
     intro = 0; stage.view = 'chase'; stage.cut(); hud.show(true); ctl.enabled = true; return
@@ -444,10 +483,10 @@ function advance(dt: number) {
   }
 }
 /** 直拿手機：整個畫面換成「請轉橫」，底下的飛行停住 */
-const tall = matchMedia('(orientation: portrait) and (max-width: 700px)'); tall.addEventListener('change', () => { traceFrame = 0; if (tall.matches) { hud.dropHold(); ctl.release(); store(); audio.suspend() } else { clock.reset(); pace.reset(); if (!document.hidden && !halt) audio.resume() } })
+const tall = matchMedia('(orientation: portrait) and (max-width: 700px)'); tall.addEventListener('change', () => { traceFrame = 0; if (tall.matches) { hud.dropHold(); ctl.release(true); store(); audio.suspend() } else { clock.reset(); pace.reset(); if (clock.run()) audio.resume() } })
 function loop(now: number) {
-  requestAnimationFrame(loop); if (!ready || document.hidden || manual || halt || map.isOpen || tall.matches) { traceFrame = 0; return }   // 大地圖蓋住整個畫面，不必再畫 3D
-  const ms = pace.tick(now); if (!ms) return; const dt = Math.min(ms / 1000, .1)
+  requestAnimationFrame(loop); if (!ready || !clock.run() || manual || map.isOpen) { traceFrame = 0; return }   // 大地圖蓋住整個畫面，不必再畫 3D
+  const ms = pace.tick(now, paused); if (!ms) return; const dt = Math.min(ms / 1000, .1)
   for (let i = 0; i < turbo; i++) advance(dt)
   if (paused) { traceFrame = 0; if (still++ > 3) return } else still = 0   // 暫停時畫面不動，畫過幾張就停，不發熱
   stage.idle = paused; stage.frame(paused ? 0 : dt, sim, sim.input)
@@ -465,52 +504,72 @@ function loop(now: number) {
   } else traceFrame = 0
   if (shotT > 0 && sim.phase === 'title' && (stage.home || place) && !busy && (shotT -= dt) <= 0) homeShot()
 }
-/** 離開畫面（切走、來電、鎖屏、關頁）：存檔、暫停、安靜；回來時聲音恢復，遊戲留在暫停頁讓你自己按繼續 */
-function sleep() { mapT(); hud.dropHold(); store(); if (ready && !halt) pause(); audio.suspend() }
-function wake() { traceFrame = 0; if (document.hidden) return; if (stale) { location.reload(); return } if (portalPaused) return; if (halt) { hush(false); return } clock.reset(); pace.reset(); if (!tall.matches) audio.resume(); if (map.isOpen) mapWake?.() }
+let pauseAfterLoad = false, nativePaused = false, contextLost = false
+/** 離開畫面時清掉舊觸控，即使在換場也要等玩家按繼續。 */
+function sleep() {
+  mapT(); hud.dropHold(); ctl.release(true); store()
+  if (ready && !halt) { if (busy) pauseAfterLoad = true; else pause() }
+  audio.suspend()
+}
+addEventListener('focus', () => { if (!framed && ready && clock.run()) wake() })
+function wake() { traceFrame = 0; if (document.hidden || nativePaused || contextLost) return; if (stale) { location.reload(); return } if (portalPaused) return; if (halt) { hush(false); return } clock.reset(); pace.reset(); if (!tall.matches) audio.resume(); if (map.isOpen) mapWake?.() }
 /** 放在入口網站的框架裡：外層的選單蓋上來時整個停住（畫面、計時、過場、聲音），不跳自己的暫停頁；外層收掉就原地接著玩。自己按的暫停不受影響 */
-const framed = window.top !== window; let halt = false, portalPaused = false, resumeControls = false; clock.playing = () => !paused; clock.run = () => !halt && !document.hidden && !tall.matches
+const framed = window.top !== window; let halt = false, portalPaused = false, resumeControls = false; clock.playing = () => !paused; clock.run = () => !halt && !nativePaused && !contextLost && !document.hidden && !tall.matches
 function hush(on: boolean) {
   if (on === halt) return; halt = on; traceFrame = 0; hud.freeze(on); document.documentElement.classList.toggle('halt', on)
   if (on) {
     resumeControls = ctl.enabled; ctl.enabled = false
-    mapT(); hud.dropHold(); ctl.release(); store(); audio.suspend()
+    mapT(); hud.dropHold(); ctl.release(true); store(); audio.suspend()
   } else {
     if (resumeControls && !paused && !map.isOpen && sim.phase === 'fly' && !intro) ctl.enabled = true
-    clock.reset(); pace.reset(); still = 0; if (!document.hidden && !tall.matches) audio.resume(); if (map.isOpen) mapWake?.()
+    clock.reset(); pace.reset(); still = 0; if (clock.run()) audio.resume(); if (map.isOpen) mapWake?.()
   }
 }
 if (framed) addEventListener('message', e => { if (e.origin === location.origin && e.source === parent && e.data?.type === 'portal-pause') { portalPaused = !!e.data.paused; hush(portalPaused) } })
 /** 外層假裝把分頁切到背景：外層自己其實還看得見 */
 const veiled = () => { try { return framed && document.hidden && !parent.document.hidden } catch { return false } }
 document.addEventListener('visibilitychange', () => veiled() ? hush(true) : document.hidden ? sleep() : wake()); addEventListener('pageshow', e => { if (e.persisted) wake() })
-if (Capacitor.isNativePlatform()) { void CapApp.addListener('pause', sleep); void CapApp.addListener('resume', wake) }
+if (Capacitor.isNativePlatform()) { void CapApp.addListener('pause', () => { nativePaused = true; sleep() }); void CapApp.addListener('resume', () => { nativePaused = false; wake() }) }
 addEventListener('resize', () => { if (ready) { stage.resize(); still = 0 } }); addEventListener('pagehide', sleep)
 // 系統把顯示記憶體收走時：先存檔，拿回來就重新載入
-stage.r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); ready = false; store(); ctl.enabled = false; audio.suspend()
-  setTimeout(() => { hud.show(false); hud.clearCaption(); hud.result({ ok: false, title: '畫面中斷了', btns: [{ t: '重新載入', main: true, icon: 'retry', go: () => location.reload() }] }) }, 1500) }); stage.r.domElement.addEventListener('webglcontextrestored', () => location.reload())
+stage.r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); contextLost = true; ready = false; hud.dropHold(); ctl.release(true); store(); ctl.enabled = false; audio.suspend()
+  setTimeout(() => { document.getElementById('load')?.remove(); hud.show(false); hud.clearCaption(); hud.result({ ok: false, title: '畫面中斷了', btns: [{ t: '重新載入', main: true, icon: 'retry', go: () => location.reload() }] }) }, 1500) }); stage.r.domElement.addEventListener('webglcontextrestored', () => location.reload())
 
 async function boot() {
   try {
     applyOpt(); await frame(); const primed = slice(hud.primer(), () => 6), L = life(save.pts), W = where(), sky: SeasonK = W ? 'autumn' : flown() ? L.s : 'spring', go = () => !!(window as any).__go
-    void map.ready()
-    await stage.load(t0(), k => hud.progress(k), W ? SOUTH_SKY[showOf()] : TITLE_SKY[sky], sky, W); await primed; await slice(audio.prep(), () => 6); hud.unprime(); paceUp(); try { const L = (localStorage.getItem(PK) ?? '').split(',').map(Number); if (save.quality < 0 && !save.eco && L.length === 2) pace.from(L[0], L[1]) } catch { }
-    sim = new Sim(save, true); const late = raw ? collect(save).length : 0; if (raw) store(); const next = Math.min(save.mission, MISSIONS.length)
+    const prepared = slice(audio.prep(), () => 2)
+    await stage.load(t0(), k => hud.progress(k), W ? SOUTH_SKY[showOf()] : TITLE_SKY[sky], sky, W); await Promise.all([primed, prepared, stage.warmFlight()]); hud.unprime(); paceUp(); try { const L = (localStorage.getItem(PK) ?? '').split(',').map(Number); if (save.quality < 0 && !save.eco && L.length === 2) pace.from(L[0], L[1]) } catch { }
+    sim = new Sim(save, true); const late = raw ? collect(save).length : 0; if (raw || blocked) store(); const next = Math.min(save.mission, MISSIONS.length)
     if ((navigator as any).userActivation?.hasBeenActive) audio.start()   // 載入中就按過螢幕：聲音直接開
     if (go()) { ready = true; if (next >= MISSIONS.length) goDaily(); else start(next, true); await fq }   // 載入中就按了起飛：直接進飛行，不繞首頁
-    else { const home = homeOf(); if (home && !W) { stage.hurry = true; await stage.kin(); await stage.feathers(plumesOf()); stage.hurry = false } toTitle() }
+    else { const home = homeOf(); if (next && home && !W) { stage.hurry = true; await stage.kin(); void stage.feathers(plumesOf()); stage.hurry = false } toTitle() }
     if (late) after(1600, () => hud.note('quill', false, `+${late}`), true)
     stage.frame(.016, sim, sim.input); hud.progress(1); requestAnimationFrame(loop); if (ready) hud.loaded(true); else { ready = true; if (go()) { hud.go(); void fq.then(() => hud.loaded(true)) } else hud.loaded() }
+    // 確認遮罩已退、能接手指，才請求高解析與巢鳥。
+    if (next && !save.eco) void stage.sharpen().catch(console.warn)
     // 第一章不排其他章的模型。否則在等巢鳥時按起飛，背景工作也會被 hurry 一起喚醒。
-    if (sim.phase === 'title') {
-      const prep = stage.warmFlight().then(() => next === 0 || next === 13 || MISSIONS[next]?.sea ? stage.kin() : stage.more()).then(() => stage.finishWarmup())
-      void prep.then(() => sim.phase === 'title' && !busy && save.mission > 6 && next !== 13 && !MISSIONS[next]?.sea ? stage.prep(1 - place) : undefined).catch(console.error)
+    if (next && sim.phase === 'title') {
+      const prep = stage.warmFlight().then(() => next === 0 || next === 13 || MISSIONS[next]?.sea || MISSIONS[next]?.festival ? stage.kin() : stage.more()).then(() => stage.finishWarmup())
+      void prep.then(() => sim.phase === 'title' && !busy && !save.eco && save.mission > 6 && next !== 13 && !MISSIONS[next]?.sea && !MISSIONS[next]?.festival ? stage.prep(1 - place) : undefined).catch(console.error)
     } if (!framed) void (screen.orientation as any)?.lock?.('landscape').catch(() => { })
   } catch (e) { console.error(e); hud.progress(0, '沒有載入完成') }
 }
 if (REC) (window as any).__bake = () => import('./dev/bake')   // 只有離線烘焙的版本才有
 /** 除錯與量測入口：跳關、機器人、解除格數上限都在這裡。只要碰到它，這一頁就不再寫玩家的進度（見 store）；要測存檔請用 ?lab=1，那是另一份 */
 const GAME = {
+    festival(windy = false, leg = 0) {
+      const i = windy ? 20 : 19
+      start(i, false, clamp(Math.floor(leg) || 0, 0, MISSIONS[i].steps.length - 1))
+      return fq
+    },
+    async balloonSunrise() {
+      await GAME.festival(true, MISSIONS[20].steps.length - 1)
+      GAME.step(16, 1/60, s => s.cruise!.ready)
+      if (sim.cruise!.ready) sim.cruise!.tap()
+      GAME.step(7.6)
+      GAME.manual(false)
+    },
     lighthouse(leg = 0) {
       start(18, false, clamp(Math.floor(leg) || 0, 0, MISSIONS[18].steps.length - 1))
       return fq

@@ -22,10 +22,11 @@ function tray(n:number){
       (i<n?'<path fill="#fff6" stroke="none" d="M3 9 10 '+h+' 16 8 8 14Z"/><path fill="#200b0799" stroke="none" d="M8 14 16 8 19 17 14 22 6 22Z"/>':'')+'</g>'
   }).join('')+'</svg>'
 }
-export function title(h: Hud, has: boolean, go: (fresh: boolean,base?:boolean) => void, day: { d: Day; stars?: number; samples?:number; open: () => void } | null = null, set: () => void = () => {}, land = '', signal = 0, flight?: {log?: import('../game/flight').FlightLog; today: string; go: (daily:boolean)=>void; sand?:boolean;storm?:import('../game/storm').StormLog;shelter?:(daily:boolean)=>void;rope?:import('../game/rappel').RappelLog; descend?:(daily:boolean)=>void}) {
+export function title(h: Hud, has: boolean, go: (fresh: boolean,base?:boolean) => void, day: { d: Day; stars?: number; samples?:number; open: () => void } | null = null, set: () => void = () => {}, land = '', signal = 0, flight?: {log?: import('../game/flight').FlightLog; today: string; go: (daily:boolean,first?:boolean)=>void; moon?:boolean;phobos?:import('../game/phobos').MoonLog;walkMoon?:(activity:string)=>void;sand?:boolean;storm?:import('../game/storm').StormLog;shelter?:(daily:boolean)=>void;rope?:import('../game/rappel').RappelLog; descend?:(daily:boolean,first?:boolean)=>void}) {
   const t = document.createElement('div'); t.id = 'title'; t.style.pointerEvents = 'auto'
-  const next=flight?.sand?'沙塵暴':flight?.rope?.run ? (flight.rope.run.leg===1?'水手谷':'熔岩管天窗') : flight?.log?.run?'冰洞飛行':signal?'星盤校準':land||'拿補給箱'
+  const next=flight?.moon?'火衛一漫步 '+(flight.phobos?.run?.leg??(flight.phobos?.probes?2:1)):flight?.sand?'沙塵暴':flight?.rope?.run ? (flight.rope.run.leg===1?'水手谷':'熔岩管天窗') : flight?.log?.run?'冰洞飛行':signal?'星盤校準':land||'拿補給箱'
   t.innerHTML = `<h1>火星基地</h1><div class="row"><button class="go" data-g="0">玩</button><small class="station">${icon('flag',22)}${next}</small></div>
+    ${flight?.phobos?.probes?'<div class="moonBadge" aria-label="火衛一紀念章">'+icon('moon',38)+icon('sat',24)+(flight.phobos.rescue?icon('two',30):'')+'</div>':''}
     <button class="ib gr" id="more" aria-label="任務與設定">${icon('map',30)}</button>${portalButton()}
     <div class="options" hidden>
     <button class="ib" id="hideMenu" aria-label="關閉">×</button>
@@ -42,23 +43,33 @@ export function title(h: Hud, has: boolean, go: (fresh: boolean,base?:boolean) =
     const log=flight.log, rank=(log?.pad??0)+(log?.lake??0)
     const link=document.createElement('div'); link.className='iceLinks'
     link.innerHTML=`<button id="flyStart">${icon('ice',27)}<span>${log?.run?'續飛':'冰洞飛行'} ${log?.run?.leg ?? (log?.pad?2:1)}${rank?'<small>★ '+rank+' / 6</small>':''}</span></button>${log?.lake && !log.run?'<button id="flyDay" aria-label="每日冰洞"><span>每日<small>★ '+(log.date===flight.today?log.daily:log.history?.[flight.today]??0)+'</small></span></button>':''}`
+    if(log?.pad&&!log.run)link.innerHTML+='<button id="flyFirst" aria-label="重飛第一關">'+icon('jet',24)+' 1</button>'
     menu.append(link)
     if(log?.lake && flight.descend){
       const r=flight.rope, total=(r?.strata??0)+(r?.lamps??0)
       link.innerHTML='<button class="ropeLinks" id="ropeStart">'+icon('rope',27)+'<span>'+
         (r?.run?'續降':r?.strata?'熔岩管天窗':'水手谷繩降')+'<small>★ '+total+' / 6</small></span></button>'+
         (r?.lamps&&!r.run?'<button id="ropeDay" aria-label="每日繩降">'+icon('rope',21)+'<span>每日<small>★ '+(r.daily?.[flight.today]??0)+'</small></span></button>':'')+link.innerHTML
+      if(r?.strata&&!r.run)link.innerHTML+='<button id="ropeFirst" aria-label="水手谷繩降">'+icon('rope',24)+' 1</button>'
     }
     if(flight.rope?.lamps && flight.shelter){
       const s=flight.storm
       link.innerHTML='<button id="stormStart">'+icon('wind',26)+'<span>'+(s?.run?'續行':'沙塵暴')+'<small>★ '+(s?.best??0)+' / 3</small></span></button>'+
         (!s?.run?'<button id="stormDay" aria-label="每日沙塵暴">'+icon('wind',21)+'<span>每日<small>★ '+(s?.daily?.[flight.today]??0)+'</small></span></button>':'')+link.innerHTML
     }
+    if(flight.storm?.best && flight.walkMoon){
+      const m=flight.phobos
+      const linkTo=(id:string,i:string,name:string,score=0)=>'<button id="'+id+'">'+icon(i,25)+'<span>'+name+'<small>★ '+score+'</small></span></button>'
+      link.innerHTML=(m?.run?linkTo('moon','moon','續行 '+m.run.leg):
+        linkTo('moon1','sat','火衛一 1',m?.probes)+(m?.probes?linkTo('moon2','two','火衛一 2',m.rescue):'')+
+        linkTo('moonDay','moon','每日火衛一',m?.daily?.[flight.today]))+link.innerHTML
+    }
     on(link,'button',b=>{
       t.remove()
-      if(b.id.startsWith('storm')) flight.shelter!(b.id==='stormDay')
-      else if(b.id.startsWith('rope')) flight.descend!(b.id==='ropeDay')
-      else flight.go(b.id==='flyDay')
+      if(b.id.startsWith('moon'))flight.walkMoon!(b.id)
+      else if(b.id.startsWith('storm')) flight.shelter!(b.id==='stormDay')
+      else if(b.id.startsWith('rope')) flight.descend!(b.id==='ropeDay',b.id==='ropeFirst')
+      else flight.go(b.id==='flyDay',b.id==='flyFirst')
     })
   }
   $('#over').append(t); on(t, '[data-g]', () => { t.remove(); go(!has) }); press(t, '#t0', () => { t.remove(); go(true) }); on(t, '#td', () => {menu.hidden=true;day!.open()}); on(t, '#ts', set)
@@ -80,16 +91,17 @@ const press=(r:ParentNode,s:string,f:()=>void)=>on(r,s,b=>{
   on(box,'.yesDo',()=>{if(!box.isConnected||document.hidden||box.closest('.feedbackPaused'))return;letGo();f()})
 })
 export interface VolO { vol: number; mus: number; voc: number; sound: (v: number, m: number, c: number) => void; click: () => void }
-export interface PauseO extends VolO { settings:()=>void; map?:()=>void; eye?:()=>void; helpOn:boolean; left:boolean; toggle:(left:boolean)=>void; day: boolean; resume: () => void; help: () => void; rescue: () => void; retry: () => void; quit: () => void }
+export interface PauseO extends VolO { endSurvey?:()=>void; settings:()=>void; map?:()=>void; eye?:()=>void; helpOn:boolean; left:boolean; toggle:(left:boolean)=>void; day: boolean; resume: () => void; help: () => void; rescue: () => void; retry: () => void; quit: () => void }
 const vols = (o: VolO) => ([['vol', 'sound', '音效'], ['mus', 'music', '配樂'], ...(o.voc >= 0 ? [['voc', 'mic', '語音']] : [])] as [string, string, string][]).map(([k, i, n]) => `<label class="vol">${icon(i, 28)}<input type="range" min="0" max="10" step="1" data-k="${k}" aria-label="${n}音量" value="${Math.round((o as any)[k] * 10)}"></label>`).join('')
 const volOn = (el: HTMLElement, o: VolO) => el.querySelectorAll<HTMLInputElement>('.vol input').forEach(e => { e.oninput = () => { (o as any)[e.dataset.k!] = Number(e.value) / 10; o.sound(o.vol, o.mus, Math.max(0, o.voc)) }; e.onchange = () => o.click() })
 export function pause(h: Hud, o: PauseO) {
   const hb = (id:string,i:string,t:string)=>'<button class="hb" id="'+id+'" aria-label="'+t+'">'+icon(i,26)+'</button>'
   h.sheet(`<div class="pzl">${hb('px','exit',o.day?'離開任務':'回到標題')}${hb('pt','turn','這一步重來')}${hb('ph','home','救援')}<button class="hb tip" id="pq" aria-label="重看操作">?</button>
     ${o.map?hb('pm','map','地圖'):''}${o.eye?hb('pe','eye','視角'):''}${hb('prefs','gear','設定')}${portalButton()}
-    <button id="easy" aria-pressed="${o.helpOn}">幫忙</button><button id="hand" aria-pressed="${o.left}">換手</button></div>
+    ${o.endSurvey?hb('pendSurvey','scan','結束巡測'):''}<button id="easy" aria-pressed="${o.helpOn}">幫忙</button><button id="hand" aria-pressed="${o.left}">換手</button></div>
     <div class="pzv">${vols(o)}</div><button class="pzr" id="pr" aria-label="繼續"><span>${icon('go',64)}</span></button>`,(el,close)=>{
     portalBind(el)
+    if(o.endSurvey)press(el,'#pendSurvey',()=>{close();o.endSurvey?.()})
     on(el,'#prefs',()=>{close();o.settings()})
     on(el,'#pm',()=>{close();o.resume();o.map?.()})
     on(el,'#pe',()=>{close();o.resume();o.eye?.()})
@@ -199,8 +211,7 @@ export function days(h: Hud, o: { list: Day[]; next: Day[]; log: Record<string, 
     on(el, '#dg', () => { o.click(); close(); o.go(t) }); on(el, '.past button', e => { o.click(); close(); o.go(o.list[Number(e.dataset.i)]) }); on(el, '#dc', () => { close(); o.close() })
   }, 'sheet dayS')
 }
-const nextBar = (p: Proj, sp: number) => `<div class="pj">${icon(p.icon, 30)}<i><u style="width:${Math.min(100, sp / p.sp * 100)}%"></u></i><em>${sp}/${p.sp}</em></div>`
-/** 每日任務結算：每顆星下面就是它的條件，再來是離下一個基地計畫多遠，最後預告明天 */
+/** 結算仍保留寫入失敗時的重試入口。 */
 export interface ScoreSave { ok?: boolean; retry: () => void; change?: () => void }
 const lostB = (o: { save: ScoreSave }) => o.save.ok ? '' : '<p class="sum"><button class="go sub" id="es"></button></p>'
 const lostOn = (el: HTMLElement, { save }: { save: ScoreSave }) => {
@@ -208,6 +219,7 @@ const lostOn = (el: HTMLElement, { save }: { save: ScoreSave }) => {
   if (!b) return
   save.change = () => {
     b.disabled = save.ok !== false
+    b.hidden = save.ok === true
     b.innerHTML = save.ok === undefined ? '儲存中…' : save.ok ? icon('check', 28) : icon('warn', 26) + '沒存到' + icon('turn', 22)
     b.setAttribute('aria-label', save.ok === undefined ? '儲存中' : save.ok ? '已儲存' : '成績沒存到，再存一次')
   }
@@ -215,16 +227,18 @@ const lostOn = (el: HTMLElement, { save }: { save: ScoreSave }) => {
   b.onclick = save.retry
 }
 export function dayEnd(h: Hud, o: { save: ScoreSave; d: Day; r: DayRes; gain: number; best: number; better: boolean; next: Day; count: number; sp: number; proj: Proj | null; again: () => void; home: () => void }) {
-  const N = TYPES[o.next.type]
-  h.sheet(`<div class="big ck">${o.r.lines.map(([i, t, k]) => `<div class="${k ? 'y' : ''}">${stars(k ? 1 : 0, 1, 62)}${ic(i, t)}</div>`).join('')}</div>
-<p class="sum">${score(o.d.type, o.r.score)}${o.better ? '<b class="rec">新紀錄</b>' : `<small>${score(o.d.type, o.best)}</small>`}${o.gain ? ic('sci', '+' + o.gain, 'y') : ''}</p>${lostB(o)}${o.proj && o.save.ok ? nextBar(o.proj, o.sp) : ''}
-<div class="row ed">${rb('eh', 'home', '回基地', '')}${rb('ea', 'turn', '再試一次')}<div class="tmr"><small>明天</small>${icon(N.i, 28)}${icon(WX[o.next.wx].i, 18)}</div></div>`, (el, close) => { lostOn(el, o); on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() }) })
+  h.sheet(`${stars(o.r.stars,3,32)}${lostB(o)}
+<div class="row ed">${rb('ea','turn','再試一次')}${rb('eh','home','回基地')}</div>`, (el, close) => {
+    el.classList.add('finished'); lostOn(el, o)
+    on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() })
+  }, 'scoreEnd')
 }
-/** 計時賽結算：差幾秒到下一面獎牌，一眼看得到 */
 export function trialEnd(h: Hud, o: { save: ScoreSave; t: Trial; sec: number; stars: number; old?: number; better: boolean; gain: number; again: () => void; home: () => void }) {
-  const nx = o.sec > o.t.silver ? [o.t.silver, 2] : o.sec > o.t.gold ? [o.t.gold, 3] : null
-  h.sheet(`<div class="big">${stars(o.stars, 3, 54)}</div><p class="tm"><b>${o.sec.toFixed(2)}</b>${o.old ? `<em class="${o.better ? 'y' : ''}">${o.better ? '−' : '+'}${Math.abs(o.sec - o.old).toFixed(2)}</em>` : ''}${o.better ? '<b class="rec">新紀錄</b>' : ''}</p>
-${nx ? `<p class="sum">${stars(nx[1], 3, 18)}<b>${nx[0].toFixed(0)}</b>${ic('clock', '−' + (o.sec - nx[0]).toFixed(1))}</p>` : ''}${o.gain ? `<p class="sum">${ic('sci', '+' + o.gain, 'y')}</p>` : ''}${lostB(o)}<div class="row ed">${rb('ea', 'turn', '再跑一次', '')}${rb('eh', 'home', '回基地')}</div>`, (el, close) => { lostOn(el, o); on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() }) })
+  h.sheet(`${stars(o.stars,3,32)}${lostB(o)}
+<div class="row ed">${rb('ea','turn','再跑一次')}${rb('eh','home','回基地')}</div>`, (el, close) => {
+    el.classList.add('finished'); lostOn(el, o)
+    on(el, '#eh', () => { close(); o.home() }); on(el, '#ea', () => { close(); o.again() })
+  }, 'scoreEnd')
 }
 /** 基地計畫：一次只有一個目標，做完的打勾 */
 export function projects(h: Hud, o: { sp: number; done: string[]; close: () => void; buy: (p: Proj) => void; extra: (i: number) => void }) {

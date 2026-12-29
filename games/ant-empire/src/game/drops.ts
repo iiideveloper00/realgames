@@ -25,7 +25,7 @@ export class Showers {
       for (const o of [this.im, this.disc]) { o.frustumCulled = false; o.visible = false; s.add(o); await foodKit.adopt(o, now) } this.ready = true
     })())
   }
-  clear() { this.on = 0; this.hits = 0; this.wave = -2; this.gap = 0; for (const d of this.L) { d.on = false; d.t = 9 } this.k.fill(2); if (this.ready) { this.im.visible = this.disc.visible = false; this.im.count = 0 } }
+  clear() { this.on = 0; this.aim = this.hits = 0; this.wave = -2; this.gap = 0; for (const d of this.L) { d.on = false; d.t = 9 } this.k.fill(2); if (this.ready) { this.im.visible = this.disc.visible = false; this.im.count = 0 } }
   /** 頭頂有葉子擋著嗎 */
   cover(x: number, z: number) { return march(_o.set(x, groundH(x, z) + 7, z), UP, 90, 0.4) < 88 }
   /** 這個位置快被哪一滴打中（給測試的自動駕駛閃雨用） */
@@ -36,7 +36,7 @@ export class Showers {
   }
   private land(d: Drop) {
     const g = this.g, p = g.player, c = p.b.c, D = hyp(c.x - d.x, c.z - d.z), near = 1 - clamp(D / 130, 0, 1), over = wet(d.x, d.z) < 0; if (over) splash(d.x, d.z, 1.6); g.fx.burst(_o.set(d.x, d.y + 1, d.z), 16, 1.5, true); if (near > 0) { g.audio.play('splash', 0.3 + near * 0.9, 0.8 + Math.random() * 0.3); g.shake(0.3 * near) }
-    if (D < RAD && c.y < d.y + 14 && !p.dead && !p.b.fly && p.inv <= 0 && !g.pot.flight.busy) { this.hits++; g.seen('bigdrop'); p.inv = 2.6; if (p.carry || p.grip) g.food.drop(p); _a.set(c.x - d.x, 0, c.z - d.z); if (_a.lengthSq() < 0.5) _a.set(p.b.f.x, 0, p.b.f.z); p.fling(_a.normalize().multiplyScalar(44).setY(66)); g.shake(0.8); g.buzz(45); g.audio.play('leap', 0.6); g.hud.hurt() }
+    if (D < RAD && c.y < d.y + 14 && !p.dead && !p.b.fly && p.inv <= 0 && !g.pot.flight.busy) { this.hits++; g.seen('bigdrop'); p.inv = g.save.assist ? 6 : 2.6; if (p.carry || p.grip) g.food.drop(p); _a.set(c.x - d.x, 0, c.z - d.z); if (_a.lengthSq() < 0.5) _a.set(p.b.f.x, 0, p.b.f.z); p.fling(_a.normalize().multiplyScalar(44).setY(66)); g.shake(0.8); g.buzz(45); g.audio.play('leap', 0.6); g.hud.hurt() }
     for (const a of g.colony.ants) { if (a.side !== 0 || !a.alive || a.st === 'nest' || a.st === 'fly' || a.st === 'bridge') continue; const q = a.b.c, l = hyp(q.x - d.x, q.z - d.z); if (l < RAD * 0.92 && q.y < d.y + 14) g.colony.toss(a, V(((q.x - d.x) / (l || 1)) * (30 + Math.random() * 22), 46 + Math.random() * 26, ((q.z - d.z) / (l || 1)) * (30 + Math.random() * 22))) }
     for (const it of g.food.items) if (it.def.big && !it.done) { const l = hyp(it.c.x - d.x, it.c.z - d.z); if (l < RAD + 5) { it.vel.x += ((it.c.x - d.x) / (l || 1)) * 14; it.vel.z += ((it.c.z - d.z) / (l || 1)) * 14; it.yaw += (Math.random() - 0.5) * 0.7 } }
   }
@@ -44,7 +44,7 @@ export class Showers {
     if (!this.ready) return; const g = this.g, p = g.player.b
     if (this.on > 0) {
       const was = this.wave; if (this.wave > 0) { this.wave -= dt; if (this.wave <= 0) this.wave = -(3.6 + Math.random() * 1.2) } else { this.wave += dt; if (this.wave >= 0) this.wave = 6.5 } if (was <= 0 && this.wave > 0) g.audio.play('thunder', 0.35) // 一陣雨要來了
-      if (this.wave > 0 && (this.gap -= dt) < 0) { this.gap = 0.54 / this.on; const n = this.aim++, k = g.player.grip || g.pot.dance /* 正在扛東西、踩拍子：少一點落在頭上，不然一直被打斷 */ ? (n % 8 ? (n % 3 ? 2 : 1) : 0) : n % 5, v = p.vel, it = g.food.items.find((i) => i.goal && g.food.count(i) > 0); if (k === 0) this.fall(p.c.x + v.x * T * 0.85 + (Math.random() - 0.5) * 16, p.c.z + v.z * T * 0.85 + (Math.random() - 0.5) * 16); else if (k === 1 && it) { const a = Math.random() * 6.28, r = 15 + Math.random() * 16; this.fall(it.c.x + Math.cos(a) * r, it.c.z + Math.sin(a) * r) /* 落在花瓣旁邊：扛的人會被打散一半，不會每次都打中主角 */ } else { const a = Math.random() * 6.28, r = 22 + Math.random() * 62; this.fall(p.c.x + Math.cos(a) * r, p.c.z + Math.sin(a) * r) } }
+      if (this.wave > 0 && (this.gap -= dt) < 0) { this.gap = 0.54 / this.on; const n = this.aim++, k = g.player.grip || g.pot.dance /* 正在扛東西、踩拍子：少一點落在頭上，不然一直被打斷 */ ? (n % 8 ? (n % 3 ? 2 : 1) : 0) : n % 5, v = p.vel, it = g.food.items.find((i) => i.goal && g.food.count(i) > 0); if (k === 0 && !(g.save.assist && (g.player.grip || g.coach.ready))) this.fall(p.c.x + v.x * T * 0.85 + (Math.random() - 0.5) * 16, p.c.z + v.z * T * 0.85 + (Math.random() - 0.5) * 16); else if (k === 1 && it) { const a = Math.random() * 6.28, r = 15 + Math.random() * 16; this.fall(it.c.x + Math.cos(a) * r, it.c.z + Math.sin(a) * r) /* 落在花瓣旁邊：扛的人會被打散一半，不會每次都打中主角 */ } else { const a = Math.random() * 6.28, r = 22 + Math.random() * 62; this.fall(p.c.x + Math.cos(a) * r, p.c.z + Math.sin(a) * r) } }
     }
     let n = 0, any = false; for (let i = 0; i < N; i++) { const d = this.L[i]; if (!d.on) { this.k[i] = 2; continue } any = true; d.t += dt; if (!d.hit && d.t >= T) { d.hit = true; this.land(d) } this.k[i] = d.hit ? 1 + (d.t - T) * 1.5 : d.t / T; if (this.k[i] >= 1.6) d.on = false; if (!d.hit && d.t > T - 0.5) { const y = d.y + d.r + (T - d.t) * FALL; this.im.setMatrixAt(n++, _m.makeScale(d.r * 0.88, d.r * 1.2, d.r * 0.88).setPosition(d.x, y, d.z)) } }
     this.im.count = n; this.im.visible = n > 0; send(this.im.instanceMatrix, n); this.disc.visible = any

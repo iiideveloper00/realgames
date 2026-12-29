@@ -1,8 +1,9 @@
+import { newSim } from '../../src/base/sim'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 /** 每個分頁各自載入一份模組，共用同一個 localStorage，各有自己的 sessionStorage */
 class Box { m = new Map<string, string>(); full = false; getItem(k: string) { return this.m.get(k) ?? null } setItem(k: string, v: string) { if (this.full) throw new Error('full'); this.m.set(k, v) } removeItem(k: string) { this.m.delete(k) } }
 let ls: Box; const tab = async (ss = new Box()) => { vi.stubGlobal('localStorage', ls); vi.stubGlobal('sessionStorage', ss); vi.resetModules(); return await import('../../src/game/save') }
-const S = (o: object = {}): any => ({ v: 2, step: 10, sim: { mods: [], health: 1 }, hour: 9, sol: 3, hero: [0, 0, 0], rover: { p: [0, 0, 0], bat: 3, ice: 0, free: true }, cables: [], sci: [], sp: 0, flags: {}, storm: 0, time: 100, seen: 1000, days: {}, cave: { in: false, lights: [], finds: [] }, ...o })
+const S = (o: object = {}): any => ({ v: 2, step: 10, sim: { ...newSim(), mods: [] }, score:{min:99,off:[]}, hour: 9, sol: 3, hero: [0, 0, 0], rover: { p: [0, 0, 0], bat: 3, ice: 0, free: true }, cables: [], sci: [], sp: 0, flags: {}, storm: 0, time: 100, seen: 1000, days: {}, cave: { in: false, lights: [], finds: [] }, ...o })
 vi.mock('../../src/ui/view', () => ({ VP: {}, at: vi.fn(), cls: vi.fn(), sty: vi.fn() }))
 beforeEach(() => { ls = new Box() })
 describe('存檔不會被蓋掉', () => {
@@ -19,7 +20,22 @@ describe('存檔不會被蓋掉', () => {
   it('重新開始以後，舊格子的進度不會自己跑回來', async () => { ls.setItem('mars-base.v1', JSON.stringify(S())); const a = await tab(); a.store(a.load()!); a.wipe(); expect(a.load()).toBeNull(); ls.setItem('mars-base.v1', JSON.stringify(S({ step: 20, seen: Date.now() + 9e6 }))); expect(a.store(S({ step: 0, from: 9e15 }))).toBe(true); expect(a.load()!.step).toBe(0) })
   it('存不下會回報失敗，之後有空間了可以再存一次', async () => { const a = await tab(), s = S(); ls.full = true; expect(a.store(s)).toBe(false); ls.full = false; expect(a.store(s)).toBe(true) })
   it('時鐘被往回調，也不會把自己鎖在外面', async () => { const a = await tab(); ls.setItem('mars-base.v2', JSON.stringify(S({ seen: Date.now() + 9e9 }))); const s = a.load()!; s.step = 13; expect(a.store(s)).toBe(true); expect(a.load()!.step).toBe(13) })
-  it('壞掉的內容當作沒有，不會當掉', async () => { ls.setItem('mars-base.v2', '{壞'); const a = await tab(); expect(a.load()).toBeNull(); expect(a.store(S())).toBe(true) })
+  it.each(['{壞', JSON.stringify(S({ v: 3 })), JSON.stringify(S({ sim: {} })), JSON.stringify(S({ phobos: {run:{leg:2,i:99,mode:'coast'}} }))])('無法讀取的存檔不被新局蓋掉 %s', async raw => {
+    ls.setItem('mars-base.v2', raw)
+    const a = await tab()
+    expect(a.load()).toBeNull()
+    expect(a.store(S())).toBe(false)
+    expect(ls.getItem('mars-base.v2')).toBe(raw)
+  })
+  it('主檔缺欄位時還原上一份，重存後仍有可用備份', async () => {
+    const a = await tab()
+    a.store(S({ step: 11 })); a.store(S({ step: 12 }))
+    ls.setItem('mars-base.v2', JSON.stringify(S({ hero: null })))
+    expect(a.load()?.step).toBe(11)
+    expect(a.store(S({ step: 13 }))).toBe(true)
+    expect(a.load()?.step).toBe(13)
+    expect(JSON.parse(ls.getItem('mars-base.v2.previous')!).step).toBe(11)
+  })
 })
 describe('除錯跳關碰不到玩家的進度', () => {
   it('跳關以後讀寫清除都在另一格，重新整理還是', async () => {
@@ -96,8 +112,8 @@ it.each(['首頁快照', '點數', '旗標', '維生', '一般方法', '改時�
   const game: any = Object.assign(Object.create(Game.prototype), {
     S: S({ step: 999 }), mode: action === '首頁快照' ? 'title' : 'walk', saveT: 0,
     trip: { save() {} }, hero: { pos: Vector3.Zero() },
-    rover: { root: { absolutePosition: Vector3.Zero() }, fwd: Vector3.Forward(), battery: 4, speed: 0 },
-    w: { atmo: { hour: 10, storm: 0, update() {}, flushEnv() {} } },
+    rover: { root: { absolutePosition: Vector3.Zero() }, fwd: Vector3.Forward(), battery: 4, cargoIce: 0, speed: 0 },
+    w: { atmo: { hour: 10, storm: 0, stormTarget: 0, update() {}, flushEnv() {} } },
   })
   const d = game.debug(), g = d.g
   if (action === '一般存檔') {

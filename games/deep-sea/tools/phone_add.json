@@ -9,11 +9,15 @@
   "do": [
     [
       "js",
-      "(async()=>{const g=window.__game;g.go(16,'shoal');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===16&&g.moon)return g.MISSIONS[16].name;await new Promise(r=>setTimeout(r,80))}throw Error('月光淺灘未就緒')})()"
+      "(async()=>{const g=window.__game,old=g.ride;g.go(17,'cloud');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===17&&g.ride&&g.ride!==old)return g.MISSIONS[17].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
     ],
     [
       "wait",
-      1200
+      650
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game,h=g.helm;g.inp.aimAt(h.marker.x,h.marker.y,false);g.inp.aimAt(h.marker.x,h.marker.y,true);return g.mission})()"
     ],
     [
       "mark"
@@ -26,11 +30,11 @@
     ],
     [
       "fps",
-      "海龜_慢4倍"
+      "浮游雲_慢4倍"
     ],
     [
       "shot",
-      "海龜引路"
+      "浮游雲"
     ],
     [
       "cpu",
@@ -47,7 +51,7 @@
     ],
     [
       "fps",
-      "海龜_不降速"
+      "浮游雲_不降速"
     ],
     [
       "cpu",
@@ -55,15 +59,115 @@
     ],
     [
       "js",
-      "(async()=>{const g=window.__game;g.go(16,'net');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===16&&g.moon)return g.MISSIONS[16].name;await new Promise(r=>setTimeout(r,80))}throw Error('月光淺灘未就緒')})()"
+      "(async()=>{const g=window.__game,old=g.ride;g.go(17,'ray');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===17&&g.ride&&g.ride!==old)return g.MISSIONS[17].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
     ],
     [
       "wait",
-      750
+      650
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game,h=g.helm;g.inp.aimAt(h.marker.x,h.marker.y,false);g.inp.aimAt(h.marker.x,h.marker.y,true);return g.mission})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      14,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "蝠魟_慢4倍"
     ],
     [
       "shot",
-      "等待剪網"
+      "蝠魟"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      7,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "蝠魟_不降速"
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(18,'rush');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===18&&g.ride&&g.ride!==old)return g.MISSIONS[18].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      650
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game,h=g.helm;g.inp.aimAt(h.marker.x,h.marker.y,false);g.inp.aimAt(h.marker.x,h.marker.y,true);return g.mission})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      14,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "上衝_慢4倍"
+    ],
+    [
+      "shot",
+      "上衝"
+    ],
+    [
+      "cpu",
+      1
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wander",
+      7,
+      99,
+      "x"
+    ],
+    [
+      "fps",
+      "上衝_不降速"
+    ],
+    [
+      "cpu",
+      4
+    ],
+    [
+      "js",
+      "(async()=>{const g=window.__game,old=g.ride;g.go(18,'calf');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===18&&g.ride&&g.ride!==old)return g.MISSIONS[18].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "shot",
+      "纏繞"
     ],
     [
       "mark"
@@ -82,38 +186,38 @@
     ],
     [
       "wait",
-      5400
+      5100
     ],
     [
       "fps",
-      "海龜_剪網"
-    ],
-    [
-      "shot",
-      "開網"
+      "解圍_慢4倍"
     ],
     [
       "js",
-      "(async()=>{const g=window.__game;g.go(16,'home');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===16&&g.moon)return g.MISSIONS[16].name;await new Promise(r=>setTimeout(r,80))}throw Error('月光淺灘未就緒')})()"
+      "(async()=>{const g=window.__game,old=g.ride;g.go(18,'breach');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===18&&g.ride&&g.ride!==old)return g.MISSIONS[18].name;await new Promise(r=>setTimeout(r,80))}throw Error('便車未就緒')})()"
     ],
     [
       "wait",
-      330
+      320
     ],
     [
       "mark"
     ],
     [
       "wait",
-      8600
-    ],
-    [
-      "fps",
-      "海龜_洋流"
+      3800
     ],
     [
       "shot",
-      "海龜回家"
+      "夕陽躍浪"
+    ],
+    [
+      "wait",
+      5100
+    ],
+    [
+      "fps",
+      "躍浪_慢4倍"
     ]
   ]
 }

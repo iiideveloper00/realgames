@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { ATMOS_PARS, G } from './atmos'
 import { BEAM, CITY, boxes, roofOf } from './towers'
-import { hyp } from '../core/math'
+import { rng } from '../core/math'
 
 /** 樓影圖：每一點「多高以下照不到太陽」，太陽換位置時重算一次（一次掃描，幾毫秒） */
 const SW = 664, SH = 496, CELL = 4, X0 = CITY.x0, Z0 = CITY.z0
@@ -15,7 +15,8 @@ function cast(D: THREE.Vector3, out: Uint8Array) {
     for (let b = 0; b < B; b++) { const u = alongX ? at(n, b + f) : at(b + f, n), v = alongX ? at(n, b + f + 1) : at(b + f + 1, n), i = alongX ? b * SW + a : a * SW + b; S[i] = Math.max(CITY.y, u + (v - u) * w - drop) } }
   for (let i = 0; i < S.length; i++) out[i] = Math.min(255, (S[i] - CITY.y) * .9)
 }
-const PARS = /* glsl */`uniform float uLit; uniform sampler2D tCast; ${ATMOS_PARS}
+const x0 = CITY.ox + CITY.bx, lo = CITY.oz + CITY.bz, hi = lo + CITY.bz*4
+const PARS = /* glsl */`uniform float uLit, uStreet; uniform sampler2D tCast; ${ATMOS_PARS}
 float hs(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 /** 太陽照不照得到：比這一點的影子高就是亮的 */
 float sunAt(vec3 p){ float s = textureLod(tCast, (p.xz - vec2(${X0}.0, ${Z0}.0)) / vec2(${SW * CELL}.0, ${SH * CELL}.0), 0.0).r * 283.3 + ${CITY.y}.0; return smoothstep(-1.5, 3.0, p.y - s) * cloudShade(p.xz); }
@@ -51,6 +52,18 @@ void main(){
     vec3 tint = mix(vec3(1.0, .58, .25), vK < 2.5 ? vec3(.72, .86, 1.0) : vec3(1.0, .78, .50), step(.45, hs(id * 1.7 + vG.z)));
     tint *= mix(vec3(.32,.47,.66),vec3(1.3,1.,.72),h2)*(.52+.70*h1);
     emit += win * night * mix(tint * on * (.45 + .75 * hs(id + 3.1)), vec3(1.0, .70, .42) * avg * .62, far) * .92; shine = win * (vK < .5 ? .62 : .42);
+    if (uStreet > .5 && dist < 185. && win > .01) {
+      // 同一片玻璃反射連續的對街天際線，每格有少量傾角、冷暖與百葉差異。
+      vec3 ray = reflect(V,vN);
+      float az = dot(ray.xz,vN.zx);
+      float block = floor((vU.x + az*31.)*.057);
+      float skyline = (vW.y-13.-55.*hs(vec2(block,h1)))*.024 + ray.y;
+      float sky = smoothstep(-.07,.04,skyline + .06*(a-.5));
+      shine *= (.24+.79*sky)*(.56+.65*a);
+      glass *= mix(vec3(.42,.65,.80),vec3(1.4,1.1,.85),row);
+      glass += vec3(.11,.09,.06)*step(.69,a)*step(.32,f.y);
+      N = normalize(mix(N,vN,.91) + vec3(0.,.025*(a-.5),0.));
+    }
     if (dist < 65. && win > .5) {
       vec2 q = (f-R.xz)/(R.yw-R.xz);
       float fr = max(step(min(q.x,1.-q.x),.046),max(step(min(q.y,1.-q.y),.042),step(abs(q.x-.5),.015)));
@@ -68,6 +81,16 @@ void main(){
   vec3 c = wall * (uSunCol * nl * s * .3183 + (mix(uAmbGround, uAmbSky, N.y * .5 + .5) + skyLit(N)) * ao);
   if (up < .5) { vec3 r = reflect(V, N); r.y = abs(r.y) + .02; float fz = shine + (1.0 - shine) * pow(1.0 - max(dot(-V, N), 0.0), 5.0); vec3 sk = skyBase(normalize(r)) * mix(.55, 1.0, ao) + uSunCol * .05 * nl * s; c = mix(c, glass * (.5 + ao) + sk * clamp(fz, 0.0, 1.0) * .8, win); }
   c += emit + vec3(1.0, .56, .25) * night * .10 * exp(-(vW.y - ${CITY.y}.0) / 9.0) * (1.0 - up);   // 街燈往上暈
+  if(uNight>.01){
+    // 遠處小於一個像素的窗戶併成樓層光帶，屋頂避雷燈勾出天際線。
+    float rowLight=hs(vec2(id.y,vG.z));
+    float edge=abs(vT-vW.y);
+    c+=uNight*vec3(1.,.53,.19)*(.17*win*(.2+.8*rowLight)+.085*(1.-up)*exp(-edge*.75));
+    if(up>.5 && vT>70.) {
+      vec2 beacon=vW.xz-vG.zw;
+      c+=vec3(2.,.085,.018)*uNight*exp(-dot(beacon,beacon)*.44);
+    }
+  }
   if (vT > 250.0) c += vec3(.75, .9, 1.0) * night * .5 * smoothstep(222.0, 262.0, vW.y);
   gl_FragColor = vec4(mix(c, vF.rgb, vF.a), 1.0); }`
 const GROUND_F = /* glsl */`varying vec3 vW; varying vec4 vF; ${PARS}
@@ -75,22 +98,47 @@ void main(){ vec2 q = vW.xz - vec2(${CITY.ox}.0, ${CITY.oz}.0); vec2 B = vec2(${
   float rx = band(abs(d.x), -99.0, 5.6, w), rz = band(abs(d.y), -99.0, 5.6, w), road = max(rx, rz), walk = max(band(abs(d.x), -99.0, 9.0, w), band(abs(d.y), -99.0, 9.0, w)); float n = textureLod(tNoise, vW.xz * .02, 0.0).g, n2 = textureLod(tNoise, vW.xz * .11, 0.0).b;
   vec2 bl = floor(q / B); float park = step(abs(vW.x + 420.0), 146.0) * step(abs(vW.z - 2320.0), 106.0), green = max(park * (1.0 - .8 * walk), step(.84, hs(bl)) * .7 * (1.0 - walk));
   vec3 c = mix(vec3(.23, .225, .215), vec3(.33, .32, .30), n); c = mix(c, vec3(.075, .11, .035) * (.6 + n2), green); c = mix(c, vec3(.36, .35, .33), walk); c = mix(c, vec3(.070, .072, .076) * (.75 + .5 * n2), road);
-  bool ns = abs(d.x) < abs(d.y); vec2 L = abs(d.x) < 5.6 ? vec2(d.x, vW.z) : vec2(d.y, vW.x); float cross2 = rx * rz, one = road * (1.0 - cross2);   // 車道：橫向位置、沿路位置
+  bool ns = abs(d.x) < abs(d.y); vec2 L = (uStreet>.5 ? ns : abs(d.x)<5.6) ? vec2(d.x, vW.z) : vec2(d.y, vW.x); float cross2 = rx * rz, one = road * (1.0 - cross2);   // 車道：橫向位置、沿路位置
   if (abs(d.x) < 5.6 && abs(d.y) < 5.6) one = 0.0;
   float lw = fwidth(L.x), ln = band(abs(L.x), .0, .09, lw) * step(.5, fract(L.y / 9.0)); c = mix(c, vec3(.60, .58, .50), ln * one * .8 * smoothstep(260.0, 90.0, dist));
   float cw = one * step(8.2, abs(abs(d.x) < 5.6 ? d.y : d.x)) * step(abs(abs(d.x) < 5.6 ? d.y : d.x), 11.4) * step(.5, fract(L.x / 1.1)); c = mix(c, vec3(.62), cw * .75 * smoothstep(300.0, 120.0, dist));
+  vec3 pavement=vec3(0.,1.,0.);
+  if(uStreet>.5 && dist<210.){
+    float kerb=abs(L.x), k=1.-smoothstep(100.,210.,dist);
+    vec3 grit=textureLod(tNoise,vW.xz*.37,0.).rgb;
+    float wear=smoothstep(.22,.61,.48*n2+.52*grit.b);
+    float track=abs(abs(kerb-2.72)-.68);
+    float tire=1.-smoothstep(.08,.42,track);
+    c*=1.+k*(.46*(grit.g-.5)+.60*(n-.5)-.21*tire*one-.64*cw*(1.-wear));
+    c=mix(c,vec3(.81,.52,.16),k*one*band(kerb,.11,.23,lw)*wear);
+    c=mix(c,vec3(.68),k*one*band(kerb,5.10,5.24,lw)*wear);
+    vec2 slabs=abs(fract(vW.xz*.62)-.5);
+    float joint=smoothstep(.45,.50,max(slabs.x,slabs.y));
+    float verge=walk*(1.-road);
+    c*=1.-k*verge*(.22*joint+.42*smoothstep(7.,9.,kerb));
+    c*=1.-k*band(kerb,5.42,5.64,lw)*one*.52;
+    pavement=normalize(vec3(grit.r-.5,5.,grit.g-.5));
+    if(abs(vW.x-${x0}.)<12. && vW.z>${lo}. && vW.z<${hi}. && abs(d.y)>12.){
+      vec2 tree=vec2(abs(vW.x-${x0}.)-7.35,mod(vW.z-${lo+2}.+7.5,15.)-7.5);
+      if(vW.x>${x0}. || abs(vW.z-1897.)>5.) c*=1.-.54*exp(-dot(tree,tree)*.32);
+    }
+  }
   // 車流：每條路兩個方向，晚上看得到車燈
   float dir = L.x > 0.0 ? 1.0 : -1.0, st = hs(id * 3.7 + dir), v = 9.0 + 5.0 * st, sp = 34.0, u = (L.y * dir - uTime * v) / sp + st * 9.0, k = floor(u), a = hs(vec2(k, id.x * 7.0 + id.y * 13.0 + dir)), x = (fract(u) - .5) * sp, y = abs(L.x) - 2.7; float car = step(a, .55) * one, body = car * step(abs(x), 2.2) * step(abs(y), .95);
+  if(uStreet>.5 && abs(vW.x-${x0}.)<5.6 && vW.z>${lo}. && vW.z<${hi}.) car=body=0.;
   c = mix(c, mix(vec3(.55, .54, .52), mix(vec3(.05, .055, .07), vec3(.42, .05, .04), step(.8, a * 1.8)), step(.35, a * 1.8)), body * smoothstep(420.0, 160.0, dist));
-  float s = sunAt(vW + vec3(0.0, .4, 0.0)), ao = mix(.62, 1.0, walk * .5 + .5 * road); c *= uSunCol * max(uSunDir.y, 0.0) * s * .3183 + (uAmbSky + skyLit(vec3(0.0, 1.0, 0.0))) * ao * .72;
+  float s = sunAt(vW + vec3(0.0, .4, 0.0)), ao = mix(.62, 1.0, walk * .5 + .5 * road); c *= uSunCol * max(dot(pavement,uSunDir), 0.0) * s * .3183 + (uAmbSky + skyLit(vec3(0.0, 1.0, 0.0))) * ao * .72;
   if (uLit > .01) { float gl = exp(-((abs(x) - 2.4) * (abs(x) - 2.4) * .5 + y * y * 1.6)), bm = smoothstep(2.0, 5.0, x) * exp(-max(x - 2.0, 0.0) * .11 - y * y * .5);
     vec3 e = car * (gl * mix(vec3(1.3, .10, .05), vec3(1.4, 1.25, .95), step(0.0, x)) * 1.5 + bm * vec3(.55, .48, .34)); vec2 lp = vec2(abs(L.x) - 6.6, (fract(L.y / 30.0) - .5) * 30.0); e += vec3(1.0, .58, .24) * (.55 * exp(-dot(lp, lp) * .018) * max(walk, road) + .035); float avenue = step(.67,hs(floor(vec2(ns?id.x:id.y,dir)*.5)));
+    e+=vec3(.52,.29,.12)*uNight*(.42*road+.78*cross2);
     c += e*uLit*mix(vec3(.45,.52,.79),vec3(1.45,1.1,.8),avenue); }
   gl_FragColor = vec4(mix(c, vF.rgb, vF.a), 1.0); }`
 export class City {
   group = new THREE.Group(); private data = new Uint8Array(SW * SH); private tex: THREE.DataTexture; private uni: Record<string, THREE.IUniform>; private order: THREE.InstancedBufferGeometry[] = []; private walls: THREE.Mesh; beam: THREE.Mesh; private bu = { uA: { value: 0 } }; private key = ''; private o = -1; private next = { data: new Uint8Array(SW * SH), tex: null as unknown as THREE.DataTexture, key: '' }
+  private avenue: THREE.Mesh
   constructor() {
-    const T = (d: Uint8Array) => { const t = new THREE.DataTexture(d as any, SW, SH, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; return t }; this.tex = T(this.data); this.next.tex = T(this.next.data); const U = this.uni = { ...G, uLit: { value: 0 }, tCast: { value: this.tex } }
+    const T = (d: Uint8Array) => { const t = new THREE.DataTexture(d as any, SW, SH, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; return t }; this.tex = T(this.data); this.next.tex = T(this.next.data); const U = this.uni = { ...G, uStreet: { value: 0 }, uLit: { value: 0 }, tCast: { value: this.tex } }
+    this.avenue = avenue(U); this.group.add(this.avenue)
     // 五個面的方塊；四種排法各照一個方向由近到遠，選和鏡頭同向的那份，擋住的樓就不用算
     const b = new THREE.BoxGeometry(1, 1, 1); b.translate(0, .5, 0); const ix = [...b.index!.array].filter((_, i) => Math.floor(i / 6) !== 3), L = boxes()
     for (const f of [(q: typeof L[0]) => q.x, (q: typeof L[0]) => -q.x, (q: typeof L[0]) => q.z, (q: typeof L[0]) => -q.z]) {
@@ -102,7 +150,7 @@ export class City {
     const ground = new THREE.Mesh(p, new THREE.ShaderMaterial({ uniforms: U, vertexShader: `varying vec3 vW; varying vec4 vF; ${ATMOS_PARS} void main(){ vW = position; vF = atmosOf(vW - cameraPosition, cameraPosition); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, fragmentShader: GROUND_F })); ground.renderOrder = .5
     const c = new THREE.CylinderGeometry(34, 9, 760, 28, 1, true); c.translate(BEAM.x, BEAM.top + 378, BEAM.z)
     this.beam = new THREE.Mesh(c, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { ...G, ...this.bu }, vertexShader: `varying vec3 vW; varying float vH; void main(){ vW = position; vH = uv.y; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform float uA; varying vec3 vW; varying float vH; ${ATMOS_PARS} void main(){ vec3 n = normalize(vec3(vW.x - ${BEAM.x}.0, 0.0, vW.z - ${BEAM.z}.0)), d = normalize(cameraPosition - vW); float e = pow(abs(dot(n, normalize(vec3(d.x, 0.0, d.z)))), 2.2), m = textureLod(tNoise, vec2(vW.x * .01 + uTime * .01, vW.y * .004 - uTime * .02), 0.0).g; float hy = clamp((cameraPosition.y - ${BEAM.top}.0) / 760.0, 0.0, 1.0), q = length(cameraPosition.xz - vec2(${BEAM.x}.0, ${BEAM.z}.0)) / mix(9.0, 34.0, hy); gl_FragColor = vec4(vec3(.62, .80, 1.0) * uA * e * mix(1.0, .15, smoothstep(1.7, .7, q)) * (.25 + .5 * m) * (1.0 - .85 * vH) * smoothstep(0.0, .02, vH), 1.0); }` }))
+      fragmentShader: `uniform float uA; varying vec3 vW; varying float vH; ${ATMOS_PARS} void main(){ vec3 n = normalize(vec3(vW.x - ${BEAM.x}.0, 0.0, vW.z - ${BEAM.z}.0)), d = normalize(cameraPosition - vW); float e = pow(abs(dot(n, normalize(vec3(d.x, 0.0, d.z)))), 2.2), m = textureLod(tNoise, vec2(vW.x * .01 + uTime * .01, vW.y * .004 - uTime * .02), 0.0).g; float hy = clamp((cameraPosition.y - ${BEAM.top}.0) / 760.0, 0.0, 1.0), q = length(cameraPosition.xz - vec2(${BEAM.x}.0, ${BEAM.z}.0)) / mix(9.0, 34.0, hy); gl_FragColor = vec4(vec3(.62, .80, 1.0) * uA * e * mix(.075, 1., smoothstep(.7, 1.7, q)) * (.25 + .5 * m) * (1.0 - .85 * vH) * smoothstep(0.0, .02, vH), 1.0); }` }))
     this.beam.frustumCulled = false; this.beam.renderOrder = 6; this.beam.visible = false; this.group.add(this.walls, ground, this.beam)
   }
   /** 太陽、天色換了：重算樓影和燈光 */
@@ -116,6 +164,122 @@ export class City {
     this.group.add(...extra)
     try { await draw() } finally { this.group.remove(...extra) }
   }
-  frame(cam: THREE.Camera) { const e = cam.matrixWorld.elements, x = -e[8], z = -e[10], o = Math.abs(x) > Math.abs(z) ? x > 0 ? 0 : 1 : z > 0 ? 2 : 3; if (o !== this.o) { this.o = o; this.walls.geometry = this.order[o] } }
+  frame(cam: THREE.Camera, street: boolean) {
+    this.avenue.visible = street
+    this.uni.uStreet.value = +street
+    const e = cam.matrixWorld.elements, x = -e[8], z = -e[10], o = Math.abs(x) > Math.abs(z) ? x > 0 ? 0 : 1 : z > 0 ? 2 : 3; if (o !== this.o) { this.o = o; this.walls.geometry = this.order[o] } }
 }
-void hyp
+
+// 只在追鴿子的街區加實體細節。共用一批頂點和樓影圖，車流在頂點著色器裡循環。
+function avenue(U: Record<string, THREE.IUniform>) {
+  const pos: number[] = [], colors: number[] = [], idx: number[] = [], motion: number[] = []
+  const box = new THREE.BoxGeometry(), tank = new THREE.CylinderGeometry(.49, .5, 1, 10)
+  const wheel = new THREE.CylinderGeometry(.5,.5,1,8).rotateZ(Math.PI*.5)
+  const crown = new THREE.IcosahedronGeometry(.5), tint = new THREE.Color(), r = rng(1301)
+  let lane = 0, center = 0
+  function part(x:number,y:number,z:number,w:number,h:number,d:number,color:number,
+                shape:THREE.BufferGeometry = box, taper = 0) {
+    tint.set(color)
+    const p = shape.attributes.position, offset = pos.length / 3
+    for (let i = 0; i < p.count; i++) {
+      const a = p.getY(i), k = shape === crown ? 1 + .19*Math.sin(p.getX(i)*13 + a*19 + p.getZ(i)*9 + z) : 1 - taper * (a + .5)
+      pos.push(x + p.getX(i)*w*k, y + a*h, z + p.getZ(i)*d*k)
+      colors.push(tint.r, tint.g, tint.b)
+      motion.push(lane, center)
+    }
+    if (shape.index) for (const j of shape.index.array) idx.push(offset+j)
+    else for (let i = 0; i < p.count; i++) idx.push(offset+i)
+  }
+  const y = CITY.y
+  for (const b of boxes()) {
+    if (b.k > 4 || Math.abs(b.x-x0) > 90 || b.z < lo || b.z > hi) continue
+    const side = Math.sign(x0-b.x), x = b.x + side*b.w*.5
+    if (Math.abs(x-x0) > 36) continue
+    const z = b.z - b.d*.29, top = b.y+b.h
+    // 陽台樓板、玻璃欄板、金屬扶手、帶深色散熱口的室外機。
+    if (b.k && b.h < 88) for (let j=5; j<b.h-2; j+=3.3) {
+      const a = b.y+j
+      part(x+side*.49,a,z,1.12,.22,4.3,0xb9afa0)
+      part(x+side*.98,a+.54,z,.08,.84,4.15,0x49606a)
+      part(x+side*.98,a+1,z,.12,.09,4.2,0xc5bdae)
+      if (r() < .68) {
+        part(x+side*.22,a+.38,z+3,.5,.72,1.1,0xc6c2b7)
+        part(x+side*.483,a+.38,z+3,.04,.52,.72,0x353c41)
+      }
+    }
+    if (b.y === y) {
+      const sign = b.z+b.d*.24, sx = x+side*.64
+      if (r() < .5) {
+        part(sx,y+5.9,sign,1.34,3.8,.29,0x9a3423)
+        for (let k=0;k<3;k++) part(sx,y+5+k*.92,sign,.82-k*.14,.32,.32,0xffd799)
+      } else {
+        part(sx,y+6,sign,1.38,1.56,.29,0x126b60)
+        part(sx,y+6,sign,1.05,.32,.32,0xe1ede4)
+        part(sx,y+6,sign,.32,1.05,.32,0xe1ede4)
+      }
+    }
+    const tx = x-side*4
+    if (roofOf(tx,z) > top+.1 || r()<.28) continue
+    part(tx,top+.6,z,2.3,1.2,2.3,0x534e48)
+    part(tx,top+2.7,z,3,3,3,0x928274,tank)
+    for (const dh of [1.4,3.9]) part(tx,top+dh,z,3.13,.16,3.13,0x393d40,tank)
+    part(tx,top+4.23,z,3.15,.2,3.15,0xc3bcb0,tank)
+  }
+  for (const side of [-1,1]) {
+    const x = x0 + side*7.35
+    for (let z=lo+17;z<hi;z+=15) {
+      const offset = (z-lo)%CITY.bz
+      if (offset < 12 || offset > CITY.bz-12) continue
+      // 追鴿的最後幾公尺留出降落視線。
+      if (side < 0 && Math.abs(z-1901) < 6) continue
+      const size = 2.8 + r()*1.6
+      part(x,y+1.7,z,.26,3.4,.25,0x564432)
+      for (let j=-1;j<=1;j++) part(x+j*.45,y+3.7+r(),z+j*.89,size,size*.94,size,
+        [0x586331,0x7a792e,0xb47429][r()*3|0],crown)
+    }
+  }
+  for (const side of [-1,1]) {
+    // 車頂、斜窗、下車身、輪胎及前後燈。整車含接地暗面一起平移。
+    for(let i=0;i<9;i++) {
+      lane = side; center = lo + i*40 + r()*14
+      const a=x0+side*2.72, z=center, paint=[0xd1cec6,0x9e3026,0x344754,0x303134,0xb28c50][r()*5|0]
+      part(a,y+.04,z,2.13,.045,4.66,0x222225)
+      for(const end of [-1,1]) {
+        part(a,y+.33,z+end*1.38,1.88,.64,.64,0x1c1e20,wheel)
+        part(a,y+.33,z+end*1.38,1.9,.32,.32,0x85888c,wheel)
+        for(const edge of [-1,1]) part(a+edge*.61,y+.73,z+end*2.17,.43,.18,.09,end===side?0xfff2cf:0xdc2718)
+      }
+      part(a,y+.65,z,1.84,.66,4.4,paint,box,.055)
+      part(a,y+1.24,z-side*.14,1.72,.57,3.28,0x274052,box,.33)
+      part(a,y+1.24,z-side*.25,1.76,.57,.115,0x1e252c,box,.33)
+      part(a,y+1.54,z-side*.14,1.22,.09,2.27,paint)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setIndex(idx)
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
+  g.setAttribute('paint',new THREE.Float32BufferAttribute(colors,3))
+  g.setAttribute('drive',new THREE.Float32BufferAttribute(motion,2))
+  return new THREE.Mesh(g,new THREE.ShaderMaterial({uniforms:U,
+    vertexShader:`attribute vec3 paint; attribute vec2 drive; varying vec3 colorA, vW; uniform float uTime;
+    void main(){
+      vW=position; colorA=paint;
+      if(drive.x!=0.) vW.z+=mod(drive.y-${lo}.+uTime*drive.x*11.,${hi-lo}.)+${lo}.-drive.y;
+      gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);
+    }`,
+    fragmentShader:`varying vec3 colorA,vW; ${PARS}
+    void main(){
+      vec3 n=normalize(cross(dFdx(vW),dFdy(vW))), v=normalize(vW-cameraPosition);
+      vec3 paintA=colorA;
+      if(colorA.g>colorA.b*3. && colorA.g>.11){
+        vec3 leaf=textureLod(tNoise,vW.xz*.36+vW.y*.22,0.).rgb;
+        n=normalize(n+(leaf-.5)*.94);
+        paintA*= (.53+.84*leaf.b)*smoothstep(9.,13.,vW.y);
+      }
+      float light=sunAt(vW+n*1.3)*max(0.,dot(n,uSunDir));
+      vec3 c=paintA*(uSunCol*light*.3183+mix(uAmbGround,uAmbSky,n.y*.5+.5)+skyLit(n));
+      if(colorA.b>colorA.r*1.4) c+=skyBase(reflect(v,n))*.18;
+      if(colorA.r>.65) c+=colorA*uLit*.74;
+      gl_FragColor=vec4(applyAtmos(c,vW-cameraPosition,cameraPosition),1.);
+    }`}))
+}

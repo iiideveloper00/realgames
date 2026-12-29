@@ -1,3 +1,4 @@
+import { asset } from './asset'
 import * as THREE from 'three'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 
@@ -12,13 +13,13 @@ export function astcLayersOk(gl: WebGL2RenderingContext) {
 export function initKtx(r: THREE.WebGLRenderer) {
   K = new KTX2Loader().setWorkerLimit(2).detectSupport(r); const w = (K as unknown as { workerConfig: { astcSupported: boolean, astcHDRSupported?: boolean } }).workerConfig
   if (w.astcSupported && !astcLayersOk(r.getContext() as WebGL2RenderingContext)) { w.astcSupported = false; w.astcHDRSupported = false }
-  void K.init()
+  void K.init().catch(() => { /* loadPack 處理轉碼失敗 */ })
 }
 /** 轉碼的執行緒如果死掉不會回報：等太久就當作失敗，畫面才走得到「再試一次」 */
 const one = (b: ArrayBuffer) => new Promise<THREE.CompressedTexture>((ok, no) => { const t = setTimeout(() => no(new Error('貼圖轉碼逾時')), 40000); K!.parse(b, x => { clearTimeout(t); ok(x as THREE.CompressedTexture) }, e => { clearTimeout(t); no(e) }) })
 /** 一包貼圖（tools/make_ktx2.mjs 打包）：拆開後各自轉碼 */
 export async function loadPack(url: string): Promise<THREE.CompressedTexture[]> {
-  const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`); const b = await r.arrayBuffer(), h = new DataView(b), n = h.getUint32(0, true), L: ArrayBuffer[] = []; let o = 4 + n * 4
+  const b = await asset(url), h = new DataView(b), n = h.getUint32(0, true), L: ArrayBuffer[] = []; let o = 4 + n * 4
   for (let i = 0; i < n; i++) { const l = h.getUint32(4 + i * 4, true); L.push(b.slice(o, o + l)); o += (l + 3) & ~3 }
   return Promise.all(L.map(one))
 }
@@ -33,4 +34,29 @@ export function texMB(L: Iterable<THREE.Texture>) {
   let n = 0; const S = new Set(L); for (const t of S) { const m = t.mipmaps as { data: ArrayBufferView }[] | undefined; if ((t as any).isCompressedTexture && m?.length) { for (const k of m) n += k.data?.byteLength ?? 0; continue }
     const im = t.image as any; if (!im) continue; const B = t.type === THREE.HalfFloatType ? 8 : t.type === THREE.FloatType ? 16 : t.format === THREE.RedFormat ? 1 : t.format === THREE.RedIntegerFormat || t.format === THREE.RGFormat ? 2 : 4; n += (im.width || im.videoWidth || 0) * (im.height || 0) * (im.depth || 1) * B * (t.generateMipmaps ? 1.333 : 1) }
   return n / 1048576
+}
+
+/** 正式建置取既有的小 mip。取樣、色彩空間與陣列層數和原圖一致。 */
+export async function flightTextures() {
+  const bytes = new Uint8Array(await asset('./tex/flight.bin', true))
+  let off = 0
+  const read = () => {
+    const n = bytes[off++], start = off
+    off += n*n*4
+    if (!n || off > bytes.length) throw Error('flight.bin')
+    return bytes.subarray(start, off)
+  }
+  const core = Array.from({length:7}, () => {
+    const n = bytes[off], t = new THREE.DataTexture(read(), n, n)
+    t.generateMipmaps = true
+    return t
+  })
+  const ground = Array.from({length:2}, () => {
+    const n = bytes[off], data = new Uint8Array(n*n*4*6)
+    for (let i=0; i<6; i++) data.set(read(), i*n*n*4)
+    const t = new THREE.DataArrayTexture(data,n,n,6)
+    t.generateMipmaps = true
+    return setup(t, 2, true)
+  })
+  return {core,ground}
 }

@@ -143,15 +143,17 @@ export class StormView {
   private commit(){
     const {g,f}=this,bar=this.el('result')
     bar.hidden=true
-    g.finishStorm(f,(ok,bonus)=>{
+    g.finishStorm(f,ok=>{
       bar.hidden=false
-      bar.innerHTML=ok?stars(stormGrade(f),3,24)+icon('sci',20)+'+'+bonus:'沒存到'
+      bar.innerHTML=ok?stars(stormGrade(f),3,30):'沒存到'
       const add=(i:string,t:string,go:()=>void)=>{
         const b=document.createElement('button')
+        if(i==='next')b.className='next'
         b.ariaLabel=t;b.innerHTML=icon(i,25)
         b.onclick=()=>{if(!this.blocked){g.snd.click();go()}}
         bar.append(b)
       }
+      if(ok&&!f.day)add('next','火衛一漫步',()=>g.openMoon())
       add('turn',ok?'重來':'再存一次',()=>ok?g.openStorm(f.day):this.commit())
       add('home','首頁',()=>g.toTitle())
     })

@@ -7,7 +7,14 @@ import { surfaceAt } from './terrain'
 export class Post {
   rt: THREE.WebGLRenderTarget; mat: THREE.ShaderMaterial; private sc = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   constructor(private r: THREE.WebGLRenderer, samples: number) {
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { ...(r.extensions.has('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type as any, format: THREE.RGBFormat } : { type: THREE.HalfFloatType }), samples, depthBuffer: true, resolveDepthBuffer: false, storeMultisampledDepthBuffer: false })   // R11G11B10：一個像素四位元組，頻寬是半浮點的一半
+    const float = r.extensions.has('EXT_color_buffer_float')
+    const half = r.extensions.has('EXT_color_buffer_half_float')
+    this.rt = new THREE.WebGLRenderTarget(4, 4, {
+      ...(float ? { type: THREE.UnsignedInt101111Type as any, format: THREE.RGBFormat }
+        : { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType }),
+      depthBuffer: true, resolveDepthBuffer: false, storeMultisampledDepthBuffer: false,
+    })
+    this.samples(samples)
     this.mat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
       uniforms: { t: { value: this.rt.texture }, uBlur: { value: 0 }, uC: { value: new THREE.Vector2(.5, .5) }, uExp: { value: 1 }, uSat: { value: 1 }, uVig: { value: .3 }, uFade: { value: 0 }, uDim: { value: 0 }, uTaps: { value: 8 }, uAsp: { value: 1 }, uSlow: { value: 0 }, uRed: { value: 0 }, uTime: G.uTime, uWet: G.uWet, tNoise: G.tNoise, uRush: { value: 0 } },
@@ -41,6 +48,27 @@ void main(){
     this.mat.uniforms.toneMappingExposure = { value: 1 }; this.mat.toneMapped = false
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2))
     const m = new THREE.Mesh(g, this.mat); m.frustumCulled = false; this.sc.add(m)
+  }
+  private maxSamples = 4
+  samples(n: number) {
+    const rt = this.rt, r = this.r, gl = r.getContext()
+    const samples = rt.texture.type === THREE.UnsignedByteType ? 0 : Math.min(n, this.maxSamples)
+    if (rt.samples !== samples) { rt.dispose(); rt.samples = samples }
+    const old = r.getRenderTarget()
+    // 擴充存在也不保證這個顏色格式可用多重取樣。只在初始化及切畫質時檢查。
+    const usable = () => {
+      try {
+        r.setRenderTarget(rt)
+        return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+      } finally { r.setRenderTarget(old) }
+    }
+    if (usable()) return
+    this.maxSamples = 0
+    if (rt.samples) { rt.dispose(); rt.samples = 0; if (usable()) return }
+    rt.dispose()
+    rt.texture.type = THREE.UnsignedByteType
+    rt.texture.format = THREE.RGBAFormat
+    if (!usable()) throw Error('Framebuffer unavailable')
   }
   size(w: number, h: number) { this.rt.setSize(w, h); this.mat.uniforms.uAsp.value = w / h }
   render(scene: THREE.Scene, cam: THREE.Camera) {

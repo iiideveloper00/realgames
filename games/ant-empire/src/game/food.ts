@@ -37,7 +37,15 @@ export class Food {
   byTag(t: string) { for (const i of this.items) if (i.tag === t) return i; return null }
   private crew = 0; private aidT = 0
   /** 要幾隻才扛得動：人手少的時候，大家咬緊一點也行 */
-  need(it: Item) { if (it.def.need <= 4) return it.def.need; if (!this.crew) this.crew = this.g.colony.ownCount; return Math.min(it.def.need, Math.max(4, Math.round(this.crew * 0.7))) }
+  need(it: Item) {
+    if (it.def.need <= 4) return it.def.need
+    if (!this.crew) this.crew = this.g.colony.ownCount
+    // 搭橋中的工蟻不能同時扛獵物。隊伍久等時，讓已抓穩的同伴先合力拖行。
+    const available=this.crew-this.g.bridge.ants.length
+    const normal=Math.min(it.def.need,Math.max(4,Math.round(this.crew*.7)))
+    if(it.player<0||!this.g.save.assist||this.g.coach.idle<3)return normal
+    return Math.min(normal,Math.max(2,Math.min(available,Math.floor(this.power(it)))))
+  }
   power(it: Item) { let n = 0; for (const a of it.ants) if (a?.set) n += a.soldier ? 1.8 : 1; return n + (it.player >= 0 ? 1.6 : 0) }
   count(it: Item) { let n = it.player >= 0 ? 1 : 0; for (const a of it.ants) if (a?.set) n++; return n }
   slot(it: Item, i: number, out: THREE.Vector3) {

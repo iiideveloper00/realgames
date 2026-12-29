@@ -5,6 +5,7 @@ import { roofAt } from '../world/trees'
 import { thermals } from '../world/wind'
 import type { Marker } from './missions'
 import type { Pigeon } from './ai'
+import { Festival } from './festival'
 import { StormRun } from './storm'
 import type { Sim } from './sim'
 
@@ -17,6 +18,7 @@ const actions: Record<string, string> = {
   ring: 'up', gather: 'up', break: 'up', talon: 'flip', slit: 'roll',
 }
 export class Cruise {
+  festival?: Festival
   storm?: StormRun
   target: Marker = { p: new V(), kind: 'prey' }
   from = new V()
@@ -34,11 +36,14 @@ export class Cruise {
   private height = 0
   private going = false
   private push = 0
+  private aimed = 0
+  private heldAim = false
   side = 0
   private orbit = false
   private pending = 0
   private assisted = false
   private helpedOnce = false
+  private released = false
   touching = false
   private idle = 0
   private glimpse = 0
@@ -57,15 +62,18 @@ export class Cruise {
   constructor(readonly s: Sim) {}
   get showingNest() { return this.glimpse > 0 || this.nearNest }
   get nearNest() { return this.s.cur.id === 'home' && this.travel >= 1 }
-  get stick() { return !!this.s.mi && !this.s.sea && !this.s.airCatch && !this.nearNest && !this.orbit }
-  get stormHint() { return this.storm && !this.ready && !this.firing && this.s.freeze <= 0 && this.push <= 0 ? this.storm.steer : 0 }
-  get demo() { return this.ready && (this.wait >= 3 || this.errors >= 2 || this.review || !this.s.save.cnt['tap_' + this.action]) }
+  get stick() { return this.glimpse <= 0 }
+  get stormHint() {
+    if (this.ready || this.firing || this.s.freeze > 0 || this.push !== 0) return 0
+    return this.storm?.side || (this.festival?.gust ? this.festival.steer : 0)
+  }
+  get demo() { return this.ready && (this.wait >= (this.festival ? .65 : 3) || this.errors >= 2 || this.review || !this.s.save.cnt['tap_' + this.action]) }
   get returning() { return this.lost >= 3 || this.wait >= 6 }
   get helping() { return !this.s.save.cnt.manualAim }
   get firing() { return this.pending > 0 }
   get distance() { return this.nearNest ? 0 : this.target.p.distanceTo(this.s.falcon.pos) }
   get preview() {
-    if (!this.s.mi || this.storm) return 0
+    if (!this.s.mi || this.storm || this.festival) return 0
     if (this.first && this.s.airCatch) return 1 - smooth(.35, 1.65, this.elapsed)
     return 1 - smooth(this.first ? .65 : .12, this.first ? 2.65 : .95, this.elapsed)
   }
@@ -73,10 +81,9 @@ export class Cruise {
   // 一次只教一種手勢。點標記可以代替推桿，但不能把它記成推過搖桿。
   tap(target = false) {
     if (this.firing || this.s.phase !== 'fly' || this.glimpse > 0) return
-    this.helpedOnce = false
     if (!this.ready) {
+      // 暗鈕只是預告。提早點不扣分、不排隊，也不算已經做過。
       if (target) { this.going = true; this.s.emit('lock') }
-      else this.mistake()
       return
     }
     this.act(false)
@@ -88,9 +95,14 @@ export class Cruise {
   private act(auto: boolean) {
     const s = this.s, r = s.airCatch ?? s.sea
     this.assisted = auto
-    this.helpedOnce = auto
+    this.helpedOnce = auto; this.released = false
     if (auto) { s.st.assists++; s.emit('assist') }
     this.ready = false
+    if (this.festival) {
+      this.pending = this.festival.duration
+      s.emit(this.action)
+      return
+    }
     if (this.storm) {
       this.pending = this.storm.duration
       s.emit(this.action)
@@ -112,7 +124,8 @@ export class Cruise {
   reset() {
     this.first = true
     this.skim = 0
-    this.helpedOnce = false
+    this.helpedOnce = this.heldAim = false
+    this.festival = this.s.mission.festival ? new Festival(this) : undefined
     this.storm = this.s.mission.stormRun ? new StormRun(this) : undefined
     this.successes = 0
     this.begin()
@@ -125,11 +138,17 @@ export class Cruise {
     this.elapsed = this.idle = this.wait = this.errors = this.pending = this.lost = this.push = this.chime = 0
     this.going = this.ready = this.review = this.assisted = this.wrong = this.orbit = false
     this.offset = this.height = this.travel = this.side = 0
+    this.aimed = 0
     this.bird = null
     this.action = actions[id] ?? ''
     f.tuck = f.sprint = f.brake = 0
     const featherTarget = s.trail.motes[0]
     featherTarget.on = false
+    if (this.festival) {
+      this.festival.begin()
+      this.wrong = this.helpedOnce && (s.input.y < -.45 || s.input.x * this.festival.steer < -.3)
+      return
+    }
     if (this.storm) {
       this.storm.begin()
       if (this.storm.steer * s.input.x > .25) this.push = -1
@@ -144,8 +163,8 @@ export class Cruise {
     const hunt = id === 'stoop' || id === 'dive' || id === 'chase'
     const thermal = id === 'reach' || id === 'break' || s.mi === 2 && id === 'seek'
     const feather = (s.mi === 1 && id === 'seek') || id === 'crosswind'
-    // 西北側是海。從崖緣起飛，讓鴿子留在天際線下。
-    if (this.first && s.mi === 0 && !home) f.pos.copy(s.nest).add(tmp.set(1, 3.5, 1))
+    // 第一眼已飛到外海，鴿子在正前方。
+    if (this.first && s.mi === 0 && !home) f.pos.copy(s.nest).add(tmp.set(-32, 12, -21))
     else if (this.first && !s.mission.place && !home) f.pos.y = floor(f.pos.x, f.pos.z) + 7
     this.from.copy(f.pos)
     this.forward.copy(f.vel).setY(0).normalize()
@@ -155,7 +174,7 @@ export class Cruise {
     dest.copy(f.pos).addScaledVector(this.forward, hunt ? 74 : 60)
     this.target.kind = 'prey'
     if (home) {
-      dest.copy(s.nest); this.target.kind = id === 'land' ? 'perch' : 'nest'
+      dest.copy(s.nest); this.target.kind = id !== 'land' ? 'nest' : s.mission.home?.k === 'light' ? 'beacon' : s.mission.home?.k === 'ledge' ? 'ledge' : 'perch'
       this.action = s.held && id === 'home' ? 'family' : 'brake'
     } else if (feather) {
       this.side = s.cur.bank ?? 1
@@ -167,7 +186,7 @@ export class Cruise {
       this.target.kind = s.at === 10 ? 'light' : 'thermal'
       this.action = 'up'
     } else if (id === 'lead') {
-      dest.copy(s.away); this.target.kind = 'light'
+      dest.copy(s.away); this.target.kind = 'sun'
     } else if (id === 'herd' || id === 'split') {
       dest.copy(s.murmur.c); this.target.kind = 'swarm'
     } else if (id === 'join' || id === 'pass') {
@@ -191,6 +210,9 @@ export class Cruise {
     } else {
       const m = s.cur.marker?.(s)
       if (m) { dest.copy(m.p); this.target.kind = m.kind }
+      // 舊的自由操控標記在鳥群上空，巡航已有避障路徑，光圈直接套在鳥群上。
+      if (id === 'seek' && m?.kind === 'flock') dest.copy(s.flock.c)
+      if (id === 'seek' && m?.kind === 'swarm') dest.copy(s.murmur.c)
     }
     if (!home) dest.y = Math.max(dest.y, floor(dest.x, dest.z) + 1)
     this.forward.subVectors(dest, f.pos).setY(0).normalize()
@@ -199,7 +221,7 @@ export class Cruise {
     if (feather) {
       featherTarget.p.copy(dest); featherTarget.on = true; featherTarget.t = .4
     }
-    this.duration = this.action ? (home ? 4.6 : this.first ? 3.7 : 3) : id === 'watch' ? 1.15 : this.first ? 2.75 : 1.6
+    this.duration = s.mi === 0 && this.bird ? .85 : this.action ? (home ? 4.6 : this.first ? 3.7 : 3) : id === 'watch' ? 1.15 : this.first ? 2.75 : 1.6
     if (!this.first && this.action) this.duration = Math.max(this.duration, Math.min(8, this.from.distanceTo(dest) / 86))
     this.plan()
     this.pose(0)
@@ -226,6 +248,7 @@ export class Cruise {
   // 只畫前方，近處密一點。海蝕門岔路沿用場景本身的曲線。
   point(k: number, p: Vector3) {
     const s = this.s, r = s.sea, a = s.airCatch
+    if (this.festival) return this.festival.point(k, p)
     if (this.storm) return this.storm.point(k, p)
     if (r) return r.point(r.distance + k * ((r.gates[r.index] ?? r.last + 165) - r.distance), p, true)
     if (a && a.out) return a.point(a.distance + k * (a.last + 80 - a.distance), p)
@@ -249,7 +272,6 @@ export class Cruise {
       d.copy(this.route[this.segments]).addScaledVector(this.forward, -lead * (1 - this.travel))
       d.y = Math.max(d.y + .35 * Math.sin(s.t * 2.2), floor(d.x, d.z) + 1)
     }
-    if (id === 'split' || id === 'herd') d.copy(s.murmur.c)
     if (id === 'watch' && s.kids.target) s.kids.target.p.lerpVectors(this.from, d, this.travel)
     if (this.orbit) {
       const r = s.ring
@@ -301,6 +323,9 @@ export class Cruise {
     }
     if (s.flock.active) s.flock.step(dt, s.t, f, null, 99, 1, s.emit)
     if (!s.mission.place && s.mi && !s.mission.catchRun) s.meadow.step(dt, f, true, s.emit)
+    if (this.target.kind === 'flock') d.copy(s.flock.c)
+    else if (this.target.kind === 'swarm') d.copy(s.murmur.c)
+    else if (id === 'seek' && this.target.kind === 'prey' && s.runner.on) d.copy(s.runner.q.p)
     s.topSpeed = Math.max(s.topSpeed, speed); s.save.best = Math.max(s.save.best, s.kmh)
   }
   private special() {
@@ -318,7 +343,7 @@ export class Cruise {
       this.target.kind = 'mate'
       a.point(a.last + 80, this.target.p)
     } else {
-      this.target.kind = r.out ? 'light' : 'quill'
+      this.target.kind = r.out ? 'sun' : 'slit'
       this.target.p.copy(s.sea!.target)
     }
     this.travel = clamp(1 - (r.eta - .64) / 3)
@@ -331,7 +356,7 @@ export class Cruise {
     if (!this.assisted) {
       this.successes++
       s.save.cnt['tap_' + this.action] = 1
-      if (this.storm ? this.action === 'shield' && this.wait < 1.15 : this.wait < .65) s.st.precise++
+      if (this.festival ? this.festival.perfect : this.storm ? this.action === 'shield' && this.wait < 1.15 : this.wait < .65) s.st.precise++
       s.emit('learned', this.action)
     }
     s.freeze = first ? .19 : .075
@@ -345,17 +370,18 @@ export class Cruise {
     const count = (k: string) => { s.save.cnt[k] = (s.save.cnt[k] ?? 0) + 1 }
     if (id === 'home' || id === 'land' || id === 'lead') {
       if (id === 'lead' && !s.st.released) { s.murmur.mode = 'away'; count('beam'); s.st.released = 1; s.emit('freed'); s.recordStep() }
+      if (s.held) s.emit('caughtHome', true)
       s.arrive(); return
     }
     if (this.bird) {
       const q = this.bird
-      s.st.hits++; s.slow = .65
+      s.st.hits++; s.slow = .65; s.emit('caughtHome', false)
       s.gift = null; q.st = 'held'; q.limp = 1
       if (id === 'chase') { s.runner.run = s.runner.on = false; count(s.mission.place ? 'city' : 'runner') }
       if (s.mission.steps[s.step + 1]?.id === 'pass') { s.mate.has = q; s.mate.set('bring') }
       else s.held = q
     } else if (id === 'pass') {
-      s.held = s.mate.has; s.mate.has = null; count('pass'); s.emit('grab')
+      s.held = s.mate.has; s.mate.has = null; count('pass'); s.emit('grab'); s.emit('caughtHome', false)
     } else if (id === 'drop' && s.held) s.letGo()
     else if (id === 'watch') {
       const k = s.kids.pick
@@ -385,6 +411,47 @@ export class Cruise {
     if (s.freeze > 0) return
     if (this.glimpse > 0) { this.glimpse -= real; return }
     this.elapsed += real; s.stepT += dt; s.t0 += dt
+    // 指向上方標記也能出手。每次都要在亮圈時推對，沿用上一步按住的方向不算。
+    if (s.input.y < .2) this.heldAim = false
+    if (this.helpedOnce) {
+      if (Math.abs(s.input.x) + Math.abs(s.input.y) < .1) this.released = true
+      else if (this.released) this.helpedOnce = false
+    }
+    if (this.ready && !this.heldAim && s.input.y > .4 && Math.abs(s.input.x) <= s.input.y * 1.1) {
+      this.aimed += real
+      if (this.aimed >= .18) { this.heldAim = true; this.act(false) }
+    } else this.aimed = 0
+    if (this.festival) {
+      const run = this.festival
+      const wrong = s.input.y < -.45 || s.input.x * run.steer < -.3
+      if (wrong && !this.wrong && !this.helpedOnce) this.mistake()
+      if (s.input.x * run.steer > .25) this.push += real
+      else this.push = 0
+      this.wrong = wrong
+      this.lost = wrong ? this.lost + real : 0
+      if (this.ready) {
+        this.wait += real
+        if (this.helping && !this.helpedOnce && this.wait >= 10 &&
+            (this.errors >= 2 || wrong || s.save.cnt['tap_' + this.action])) this.act(true)
+      }
+      const acting = this.firing
+      if (acting) this.pending = Math.max(0, this.pending - real)
+      run.pose(dt, real, acting ? 1 - this.pending / run.duration : 0)
+      // 最後一次落腳已不可撤回。日出開始就存，剩下的鏡頭播完再切結算。
+      if (s.res) { if (!this.pending) s.arrive(); return }
+      if (acting && (!this.pending || run.final && run.sun > 0)) {
+        this.success()
+        if (!this.assisted) {
+          if (!run.kick) s.st.hits++
+          s.st.style += run.perfect ? 150 : 45
+        }
+        if (run.final) { s.finish(); return }
+        s.next(); this.begin()
+      } else if (!acting && !this.ready && this.travel === 1) {
+        this.ready = true; s.emit('lock')
+      }
+      return
+    }
     if (this.storm) {
       const run = this.storm, x = s.input.x, y = s.input.y
       const wrong = x * run.steer < -.25 || y < -.45
@@ -392,32 +459,38 @@ export class Cruise {
       if (!this.firing && this.ready) {
         this.wait += real
         // 長推錯向也給出口。上一段已代做時，繼續等一個新的手勢。
-        if (this.helping && !this.helpedOnce && this.wait >= 10) this.act(true)
+        if (this.helping && !this.helpedOnce && this.wait >= 10 && (this.errors || wrong || s.save.cnt['tap_' + this.action])) this.act(true)
       }
       const acting = this.firing
       if (acting) this.pending = Math.max(0, this.pending - real)
       run.pose(dt, real, acting ? 1 - this.pending / run.duration : 0)
-      if (acting && !this.pending) {
+      if (s.res) { if (!this.pending) s.arrive(); return }
+      if (acting && (!this.pending || run.clear > 0)) {
         this.success()
         if (!this.assisted) {
           if (this.action === 'shield') s.st.hits++
           s.st.style += this.wait < 1.15 ? 120 : 45
         }
-        if (this.action === 'beacon') { s.arrive(); return }
+        if (this.action === 'beacon') { s.finish(); return }
         s.next(); this.begin()
       } else if (!acting) {
         if (!this.ready && this.travel === 1) { this.ready = true; s.emit('lock') }
         if (run.steer * x <= .25) this.push = 0
         else if (this.push >= 0) this.push += real
-        if (this.ready && run.side && this.push >= .18) this.act(false)
+        if (this.ready && run.side && this.push >= .18 && y > -.45) this.act(false)
       }
       return
     }
     if (this.ready) {
       this.wait += real
       // 每次代做只限一個動作。長按不交出控制，下一步需有新嘗試才再計時。
-      if (this.touching || Math.abs(s.input.x) + Math.abs(s.input.y) > .01) { this.idle = 0; this.helpedOnce = false }
-      else if (this.helping && !this.helpedOnce && (this.idle += real) >= (s.save.cnt['tap_' + this.action] ? 20 : 10)) this.act(true)
+      const learned = s.save.cnt['tap_' + this.action]
+      const trying = Math.abs(s.input.x) + Math.abs(s.input.y) > .01
+      if (trying || this.touching) this.idle = 0
+      else this.idle += real
+      // 連續推錯只會觸發一次 mistake，海門、接食和巢邊甚至不走方向判定。
+      // 從未輸入就等玩家。代做後仍需一次新嘗試，不能一路自動完成。
+      if (this.helping && !this.helpedOnce && (this.wait >= 10 && (this.errors >= 2 || trying) || learned && this.idle >= 20)) this.act(true)
     }
     if (r) {
       const a = s.airCatch
@@ -428,7 +501,7 @@ export class Cruise {
       if (ev === 'end') { s.arrive(); return }
       if (ev) {
         if (ev === 'home') { s.airCatch = null; s.mate.set('escort'); s.emit('returnFlight') }
-        else this.success()
+        else { this.success(); if (a) s.emit('caughtHome', false) }
         s.next(); this.begin()
       } else this.special()
     } else if (this.firing) {
@@ -443,9 +516,9 @@ export class Cruise {
       this.offset = damp(this.offset, 0, 11, real); this.height = damp(this.height, 0, 11, real)
       this.pose(dt)
     } else {
-      const x = this.stick ? s.input.x : 0, y = this.stick ? s.input.y : 0
+      const x = this.stick && !this.nearNest ? s.input.x : 0, y = this.stick && !this.nearNest ? s.input.y : 0
       const wrong = this.side ? x * this.side < -.28 : y < -.45
-      if (wrong && !this.wrong) this.mistake()
+      if (wrong && !this.wrong && !this.helpedOnce) this.mistake()
       this.wrong = wrong; this.lost = wrong ? this.lost + real : 0
       const gain = 1 - (wrong ? .6 : 1) * smooth(.72, 1, this.travel)
       this.offset = damp(this.offset, x * gain * 5, 6, dt)
@@ -462,7 +535,7 @@ export class Cruise {
           s.ring.a = Math.atan2(f.pos.x - s.ring.c.x, f.pos.z - s.ring.c.z)
         }
         this.ready = !this.orbit || s.ring.t >= (s.at === 10 ? 2.2 : 1.65)
-        if (this.ready && this.side && this.push >= .18) { s.save.cnt.m_steer = 1; this.act(false) }
+        if (this.ready && this.side && this.push >= .18 && y > -.45) { s.save.cnt.m_steer = 1; this.act(false) }
       }
     }
     // 巡航也累計原有的拍翅、貼水與低空俯衝成績。
@@ -482,17 +555,28 @@ export class Cruise {
   get automatic() { return this.assisted }
   // 固定翼展與目標的構圖，只有預覽時沿航線向前推近。
   camera(cam: PerspectiveCamera) {
+    if (this.festival) return this.festival.camera(cam)
     if (this.storm) return this.storm.camera(cam)
     const s = this.s, p = s.falcon.pos, b = this.target.p
     const v = tmp.subVectors(b, p)
     if (v.lengthSq() < .04) v.copy(this.forward)
     v.normalize()
-    const zoom = this.preview, back = clamp((s.airCatch ? 4.35 : 5.15) / cam.aspect, 1.75, 3.15)
+    // 俯衝時拉廣視野並側移，保留前方景深。平飛時靠近背羽，讓開中央標記。
+    const zoom = this.preview
+    const hunt = s.mi === 4 || s.mi === 7 || s.mi === 10
+    const dive = hunt ? smooth(.16,.79,-v.y) : 0
+    const night = s.mi === 11 && this.orbit ? smooth(0,.8,s.ring.t) : 0
+    // 穿縫時翼展轉成垂直，順著側翻把機位退回原距離。
+    const closeUp = hunt ? 1-smooth(.50,.83,-v.y) : s.mi === 9 && s.cur.id === 'land' ? 1 : s.mi === 11 ? 1-night :
+      s.mi === 14 || s.mi === 15 ? 1-Math.abs(s.sea?.roll ?? 0) : 0
+    const fov = 50 + 34*dive + 18*night
+    const back = clamp((s.airCatch ? 4.35 : 5.15) / cam.aspect, 1.75, 3.15) * (1 - .48*dive - .29*night) * (1 - .27*closeUp)
     eye.copy(p).addScaledVector(v, -back)
     aim.set(-v.x * v.y, 1 - v.y * v.y, -v.z * v.y).normalize()
-    eye.addScaledVector(aim, back * .32)
+    eye.addScaledVector(aim, back * (.32 - .06*dive + .17*night + .09*closeUp))
+    if (dive) eye.addScaledVector(this.right, back * .32*dive)
     if (zoom) {
-      aim.copy(b).addScaledVector(v, -(this.bird ? 4 : 10))
+      aim.copy(b).addScaledVector(v, -(this.bird ? 6 : 10))
       aim.y += 1.3; eye.lerp(aim, zoom)
     }
     if (!s.sea && !s.airCatch) {
@@ -504,9 +588,11 @@ export class Cruise {
     cam.up.set(0, 1, 0)
     // 機位從目標退回獵隼時，注視點不可退得比機位快，否則會瞬間回頭。
     cam.lookAt(b)
-    cam.rotateX(-.095 * (1 - zoom))
+    // 高樓後方有牆時機位會被推近，留出小螢幕上箭頭與獵物的翼展。
+    const close = this.bird ? 1 - smooth(7,10,eye.distanceTo(b)) : 0
+    cam.rotateX((-.095 + .052 * close + .14*dive - .082*night - .012*closeUp) * (1 - zoom))
     if (this.side) cam.rotateY(this.side * .17 * (1 - this.travel))
-    cam.fov = 50; cam.near = .09; cam.updateProjectionMatrix()
+    cam.fov = fov; cam.near = .09; cam.updateProjectionMatrix()
   }
 }
 

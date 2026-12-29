@@ -93,7 +93,7 @@ export class Hud {
     this.tuck.dataset.action = 'tuck'; this.tuck.classList.remove('on'); this.brake.classList.remove('big'); this.miniBox.classList.remove('hintm'); this.marker({ x: w * .55, y: h * .4, off: false, ang: 0 }, 'prey', 10); this.teach('tuck', true); this.press(true); this.gauge(246, 60, .8, 1, 0, true, true); this.toast('按住收翅', true); snap(); yield
     this.tuck.dataset.action = ''; this.press(false); this.teach('push', true, 6); this.able(false, false); snap(); yield; this.teach('brake'); this.able(true, true); snap(); yield; this.teach('release', false, 0, false); snap(); yield; this.teach('push', true, 0, true, 'translate(22vw,70vh)'); snap(); yield
     this.marker({ x: w * .7, y: h * .5, off: false, ang: 0 }, 'quill', 0, 7); this.objective(['clock', 'clock', 'clock', 'clock', 'clock', 'clock', 'nest'], 0, ''); this.teach('push', false, 4); snap(); yield
-    this.pause({ vol: .8, set: none, go: none, map: none, ask: none, retry: none, home: none }); snap(); yield; this.result({ ok: true, title: '長羽', score: { n: 640, rec: true }, goals: G1, life: { a: 0, b: .2 }, feathers: [], btns: [{ t: '下一章', main: true, icon: 'wSharp', go: none }, { t: '回標題', icon: 'home', go: none }] }); snap(); this.hidePanel()
+    this.pause({ vol: .8, set: none, go: none, map: none, ask: none, retry: none, home: none }); snap(); yield; this.result({ ok: true, title: '長羽', bits: 5, btns: [{ t: '下一章', main: true, icon: 'wSharp', go: none }, { t: '回標題', icon: 'home', go: none }] }); snap(); this.hidePanel()
     this.teach(null); this.marker(null); this.lead(null); this.nudge(false); this.side('danger', null); this.clearCaption(); e.toast.className = e.sty.className = ''; this.toastT(); this.fastT = 0; e.gauge.className = ''; this.last = {}
   }
   /** 首頁圖還蓋著 */ cover = true; private later: [string, number, GoalV[]] | null = null
@@ -232,9 +232,9 @@ export class Hud {
   /** 圖示點一下才顯示那幾個字 */
   private peek(p: HTMLElement) { p.querySelectorAll('[data-t]').forEach(e => e.addEventListener('click', () => { this.click(); this.toast((e as HTMLElement).dataset.t!, false, 2200) })) }
   /** 首頁那顆主要的鈕 */ go = () => { }
-  title(o: { /** 第一次玩：只有一顆大大的起飛，手指點在上面 */ fresh: boolean; main: Btn; more: Btn[]; missions: { n: string; icon: string; open: boolean; cur: boolean; bits: number; /** 做到第幾步／共幾步 */ at?: [number, number]; go: () => void }[]; page: number; life: { name: string; k: number; go: () => void } | null; settings: () => void; map: () => void }) {
+  title(o: { festival?: number; /** 第一次玩：只有一顆大大的起飛，手指點在上面 */ fresh: boolean; main: Btn; more: Btn[]; missions: { n: string; icon: string; open: boolean; cur: boolean; bits: number; /** 做到第幾步／共幾步 */ at?: [number, number]; go: () => void }[]; page: number; life: { name: string; k: number; go: () => void } | null; settings: () => void; map: () => void }) {
     const next = o.missions.find(m => m.cur)
-    const p = this.open('title', `<div class="tt"><h1>獵隼天際</h1><div class="bs"></div><small>${next?.n ?? '今日飛行'}</small></div><button class="ib chapters" aria-label="選關">${I.map}</button>`)
+    const p = this.open('title', `<div class="tt"><h1>獵隼天際</h1><div class="bs"></div><small>${o.festival ? '<i class="souvenir">'+I.balloon+(o.festival>1 ? I.chicks : '')+'</i>' : ''}${next?.n ?? '今日飛行'}</small></div><button class="ib chapters" aria-label="選關">${I.map}</button>`)
     this.go = o.main.go
     this.btns(p.querySelector('.bs')!, [{ ...o.main, main: true }])
     if (o.fresh) p.querySelector('.bs .bt')!.append(H(`<div class="tap">${I.finger}</div>`))
@@ -249,16 +249,18 @@ export class Hud {
       this.btns(p.querySelector('.extras')!, extras.map(b => ({...b, bare:true})))
       const ms = p.querySelector('.ms') as HTMLElement, draw = (pg: number) => {
         ms.innerHTML = ''; const L = o.missions.slice(pg * 4, pg * 4 + 4)
-        const turn = (to: number) => { if (to < 0 || to * 4 >= o.missions.length) return; const t = H(`<button class="pg" aria-label="看第${'一二三四五'[to]}季"><svg viewBox="0 0 24 24"><path d="${to < pg ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`); t.addEventListener('click', () => { this.click(); draw(to) }); ms.append(t) }; turn(pg - 1)
-        L.forEach(m => { const b = H(`<button class="mi${m.cur ? ' cur' : ''}" aria-label="${m.n}" ${m.cur ? 'aria-current="step"' : ''} ${m.open ? '' : 'disabled'}><i class="scene" style="--cell:${m.icon === 'beacon' ? 8 : o.missions.indexOf(m)}">${m.icon === 'beacon' ? I.beacon : ''}</i><strong>${m.n}</strong><u>${m.open ? m.at ? Array.from({ length: Math.min(m.at[1], 7) }, (_, k) => `<q class="s${k < Math.floor(m.at![0] * Math.min(7, m.at![1]) / m.at![1]) ? ' on' : ''}"></q>`).join('') : m.bits ? marks(m.bits) : '' : I.lock}</u></button>`); if (m.open) b.addEventListener('click', () => { this.click(); m.go() }); ms.append(b) }); turn(pg + 1)
+        const turn = (to: number) => { if (to < 0 || to * 4 >= o.missions.length) return; const t = H(`<button class="pg" aria-label="看第${'一二三四五六'[to]}季"><svg viewBox="0 0 24 24"><path d="${to < pg ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`); t.addEventListener('click', () => { this.click(); draw(to) }); ms.append(t) }; turn(pg - 1)
+        L.forEach(m => { const b = H(`<button class="mi${m.cur ? ' cur' : ''}" aria-label="${m.n}" ${m.cur ? 'aria-current="step"' : ''} ${m.open ? '' : 'disabled'}><i class="scene" style="--cell:${m.icon === 'beacon' ? 8 : o.missions.indexOf(m)>=19 ? 12 : o.missions.indexOf(m)}">${m.icon === 'beacon' || o.missions.indexOf(m)>=19 ? I[m.icon as Ic] : ''}</i><strong>${m.n}</strong><u>${m.open ? m.at ? Array.from({ length: Math.min(m.at[1], 7) }, (_, k) => `<q class="s${k < Math.floor(m.at![0] * Math.min(7, m.at![1]) / m.at![1]) ? ' on' : ''}"></q>`).join('') : m.bits ? marks(m.bits) : '' : I.lock}</u></button>`); if (m.open) b.addEventListener('click', () => { this.click(); m.go() }); ms.append(b) }); turn(pg + 1)
       }; draw(o.page)
     })
   }
-  result(o: { days?: number; ok: boolean; title: string; tip?: string; btns: Btn[]; score?: { n: number; rec: boolean }; goals?: GoalV[]; life?: { a: number; b: number }; feathers?: { c: HTMLCanvasElement; n: string }[]; next?: string[] }) {
-    const L = o.life, p = this.open(o.ok ? 'res ok' : 'res bad', `<div class="cd"><h2>${o.title}</h2>${o.tip ? `<p>${o.tip}</p>` : ''}${o.score ? `<div class="sc"><b>${o.score.n}</b>${o.days !== undefined ? crown(o.days) : ''}${o.score.rec ? I.quill : ''}</div>` : ''}${o.goals || L ? `<div class="rw3">${L ? ring(L.a, I.family) : ''}<ul class="gl">${(o.goals ?? []).map(goal).join('')}</ul></div>` : ''}<div class="nf"></div><div class="bs"></div>${o.next ? `<div class="tom"><span>明天</span>${o.next.map(k => I[k as Ic]).join('')}</div>` : ''}</div>`)
-    this.btns(p.querySelector('.bs')!, o.btns.map(b => b.main ? b : { ...b, bare: true })); this.peek(p)
-    if (L) { const c = p.querySelector('.rw3 .ring .v') as SVGElement; after(500, () => c.style.strokeDashoffset = `${(1 - L.b) * 100}`) }
-    for (const f of o.feathers ?? []) { const e = H(`<div class="fe new"><i></i><span>${f.n}</span></div>`); e.querySelector('i')!.append(f.c); p.querySelector('.nf')!.append(e) }
+  result(o: { ok: boolean; title: string; btns: Btn[]; bits?: number }) {
+    const bits = o.bits ?? 1
+    const stars = [1,2,4].map(k => `<i class="${bits & k ? 'on' : ''}">★</i>`).join('')
+    const p = o.ok
+      ? this.open('res ok', `<div class="stars">${stars}</div><div class="bs"></div>`)
+      : this.open('res bad', `<div class="cd"><h2>${o.title}</h2><div class="bs"></div></div>`)
+    this.btns(p.querySelector('.bs')!, o.btns.map(b => b.main ? b : { ...b, bare: true }))
   }
   /** 家族與羽毛收藏：圖為主，點一根羽毛才看到名字或怎麼得到 */
   family(o: { year: number; k: number; names: string[]; feathers: { c: HTMLCanvasElement; n: string; how: string; icon: string; h: [number, number]; have: boolean }[]; stats: [string, string, string][]; next: number; traits: { n: string; s: string; icon: string; up: string; dn: string }[] | null; trait: number; pick: (i: number) => void; back: () => void }) {

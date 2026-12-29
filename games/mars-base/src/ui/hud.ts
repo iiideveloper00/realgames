@@ -50,7 +50,7 @@ export class Input {
     })
     c.addEventListener('pointermove', e => {
       // 開面板時手指沒離開搖桿：關掉後不必重按，接著推就會動
-      if (this.enabled && e.buttons && e.pointerType !== 'mouse' && e.pointerId !== this.joy && !this.look.has(e.pointerId)) { if (this.joy === null && (e.clientX < VP.w / 2) !== this.swapped) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY]) }
+      if (this.enabled && this.downs.has(e.pointerId) && e.buttons && e.pointerType !== 'mouse' && e.pointerId !== this.joy && !this.look.has(e.pointerId)) { if (this.joy === null && (e.clientX < VP.w / 2) !== this.swapped) { this.grab(e.pointerId, e.clientX, e.clientY) } else this.look.set(e.pointerId, [e.clientX, e.clientY]) }
       const start=this.taps.get(e.pointerId)
       if(start && Math.hypot(start[0]-e.clientX,start[1]-e.clientY)>10)this.taps.delete(e.pointerId)
       if (e.pointerId === this.joy) this.stick(e.clientX, e.clientY)
@@ -75,9 +75,13 @@ export class Input {
   /** 現在壓在螢幕上的手指（按鈕和滑桿上的不算）；面板一關，左手那根馬上接回搖桿，不用放開重按 */
   private downs = new Map<number, [number, number]>()
   private watch() {
-    addEventListener('blur',()=>this.pointers.clear())
-    addEventListener('pointerdown', e => { this.pointers.add(e.pointerId); this.touches++; this.rescued=false; if (e.pointerType !== 'mouse' && !(e.target as HTMLElement).closest?.('button,input')) this.downs.set(e.pointerId, [e.clientX, e.clientY]) }, true)
-    addEventListener('pointermove', e => { const d = this.downs.get(e.pointerId); if (d) { d[0] = e.clientX; d[1] = e.clientY } }, true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, e => { this.pointers.delete(e.pointerId); this.downs.delete(e.pointerId) }, true)
+    addEventListener('blur',()=>this.cancel())
+    addEventListener('pointerdown', e => {
+      if (this.pointers.size >= 2 && !this.pointers.has(e.pointerId)) {
+        e.preventDefault(); e.stopImmediatePropagation(); return
+      }
+      this.pointers.add(e.pointerId); this.touches++; this.rescued=false; if (e.pointerType !== 'mouse' && !(e.target as HTMLElement).closest?.('button,input')) this.downs.set(e.pointerId, [e.clientX, e.clientY]) }, true)
+    addEventListener('pointermove', e => { const d = this.downs.get(e.pointerId); if (d) { d[0] = e.clientX; d[1] = e.clientY } }, true); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) addEventListener(k, e => { this.pointers.delete(e.pointerId); this.downs.delete(e.pointerId) }, true)
   }
   /** 整顆搖桿都要在安全範圍裡 */
   private origin: number | null = null
@@ -121,6 +125,11 @@ export class Input {
   get keyAct() { return this.keys.has('KeyE') }
   get keyJump() { return this.keys.has('Space') }
   flush() { this.lx = this.ly = this.dragX = this.dragY = 0; this.jump = this.act = false; this.zoom = 0 }
+  clearSecondary = () => {}
+  cancel() {
+    this.downs.clear(); this.pointers.clear(); this.origin = null
+    this.mx = this.my = 0; this.clearSecondary(); this.drop()
+  }
   drop() { this.releaseButtons(); this.releases++; this.flush(); this.run = false; this.keys.clear(); this.taps.clear(); this.look.clear(); this.joy = null; this.jx = this.jy = 0; this.actHeld = this.jumpHeld = this.brake = this.jet = this.pdown = false; this.home() }
 }
 /** 面罩上的太陽反光：[沿著太陽到中心那條線的位置, 半徑（畫面寬的倍數）, 濃度] */
@@ -197,6 +206,7 @@ export class Hud {
   /** 一隻手指按著搖桿時，瀏覽器不會替第二根手指產生 click，滑桿也拖不動；這裡自己補上 */
   private second() {
     const dn = new Map<number, HTMLElement>(); let last: HTMLElement | null = null, at = 0
+    this.input.clearSecondary = () => dn.clear()
     const slide = (e: PointerEvent, b: HTMLInputElement) => { const r = b.getBoundingClientRect(), lo = Number(b.min), hi = Number(b.max), v = String(Math.round(lo + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (hi - lo))); if (v !== b.value) { b.value = v; b.dispatchEvent(new Event('input')) } }
     addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.isPrimary) return; const b = (e.target as HTMLElement).closest?.<HTMLElement>('button,input,#base'); if (!b) return; dn.set(e.pointerId, b); if (b instanceof HTMLInputElement) slide(e, b) }, true)
     addEventListener('pointermove', e => { const b = dn.get(e.pointerId); if (b instanceof HTMLInputElement) slide(e, b) }, true)

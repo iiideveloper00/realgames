@@ -103,21 +103,26 @@ export class Bay {
     } else {
       this.rival = g.spawn('croc', 1.70, p.x, p.z, 1.57)
       this.rival.swim!.y = -.04
+      this.rival.d.mat.userData.uHero.value = .85
       g.weather.set('rain', true)
     }
     this.begin(true)
     g.tick = dt => this.update(dt)
     g.cine = (_, pos, look) => {
       const rush = this.phase === 'hit' && !this.skipped ? Math.sin(Math.PI * clamp(this.age / 2.4)) : 0
-      const near = smooth(.45, 1, this.travel / this.distance)
-      const side = this.rival ? .46 + near * .71 + rush * .20 : .36 + near * .49 + rush * .56
-      const lead = lerp(7.3, this.rival ? 10.2 : 4.3, near)
-      const d = lerp(17, 11.8, this.depth) + (this.rival ? 3 - near * 2 : 0) + rush * 2
+      const near = smooth(this.rival ? .18 : .45, 1, this.travel / this.distance)
+      const side = this.rival ? .54 + near * .70 + rush * .10 : .36 + near * .49 + rush * .56
+      // 長焦看清水面上的鱷吻，接近後轉向兩顎之間。窄螢幕多留一點尾部空間。
+      const retreat = this.phase === 'hit' ? smooth(.72, 1.75, this.age) : 0
+      const lead = this.rival ? lerp(9, 9.65, near) + 2.5*retreat : lerp(6.5, 4.3, near)
+      const d = this.rival
+        ? (lerp(16.5, 13.2, near) - 1.45*this.depth + rush*.45 + 2*retreat) * Math.max(1,2.13/g.cam.aspect)
+        : lerp(14.3, 11.3, this.depth) + rush * 2
       const cx = p.x + this.dir * lead, cz = this.channel(cx)
       g.cy = this.dir * (Math.PI / 2 - side)
       look.set(cx, lerp(1.05, .17, this.depth) + rush * .85, cz)
-      pos.set(cx - Math.sin(g.cy) * d, 5.8 - 3.35 * this.depth - 2.6 * rush, cz - Math.cos(g.cy) * d)
-      if (this.rival) pos.y = lerp(3.85,2.3,this.depth) - near * .52 - rush * .72
+      pos.set(cx - Math.sin(g.cy) * d, 4.35 - 2.2 * this.depth - 1.75 * rush, cz - Math.cos(g.cy) * d)
+      if (this.rival) pos.y = lerp(3.05,1.96,this.depth) - near * .32 - rush * .45
       if (this.phase === 'won') {
         // 從側面繞到斜前方，將眼睛留在左半邊，右邊留給分數。
         const t = smooth(0,2.4,this.age), a = p.yaw + this.dir * 1.04, shift = this.rival ? 6.4 : 1.1
@@ -127,7 +132,8 @@ export class Bay {
         pos.lerp(this.mouth,t)
       }
       pos.y = Math.max(pos.y, ground(pos.x, pos.z) + 1.25)
-      return 49 - rush * 6
+      if (this.phase === 'won') return 49
+      return this.rival ? 32 + near*12 - rush*5 : 46 - rush*5
     }
   }
   private begin(first = false, retry = false) {
@@ -286,8 +292,9 @@ export async function playBay(m: Missions, cp: Chapter) {
   const b = new Bay(g, cp, r)
   while (b.run.step < total(cp)) await b.round(() => m.onEnd?.())
   const score = rank(b.run)
-  g.hud.card('<h2>' + (cp === 18 ? '大河口' : '鱷灣') + '</h2><div class="un">' + '★'.repeat(score) + '☆'.repeat(3 - score) + '</div><div><button id="fin">回巢</button><button class="b2" id="nextBay">' + (cp === 18 ? '鱷灣 ▶' : '火山大遷徙 ▶') + '</button></div>')
+  g.hud.result(score, 'nextBay', 'againBay')
   let choice = ''
+  document.getElementById('againBay')!.onclick = () => { choice = 'replay' }
   document.getElementById('fin')!.onclick = () => { choice = 'home' }
   document.getElementById('nextBay')!.onclick = () => { choice = 'next' }
   let released = !g.input.keyAct()
@@ -297,5 +304,6 @@ export async function playBay(m: Missions, cp: Chapter) {
   })
   g.hud.card(null)
   if (choice === 'next') void m.run(cp + 1)
+  else if (choice === 'replay') void m.run(cp)
   else m.onEnd?.()
 }

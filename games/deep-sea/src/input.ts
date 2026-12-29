@@ -15,7 +15,7 @@ export class Input {
   constructor(public hud: Hud) {
     // 過場中觸控層是關著的，點擊會落到畫布上，所以在整個視窗聽
     const z = hud.zone, R = 52, at = this.contacts
-    for (const n of ['pointerdown', 'pointerup', 'pointercancel'] as const) addEventListener(n, (e) => { this.tap = true; if (n === 'pointerdown') { at.set(e.pointerId, [e.clientX, e.clientY]); if (hud.inCine && !(e.target as Element).closest?.('button')) this.skip = true } else at.delete(e.pointerId) }, true)
+    for (const n of ['pointerdown', 'pointerup', 'pointercancel'] as const) addEventListener(n, (e) => { this.tap = true; if (n === 'pointerdown') { if (at.size >= 2 && e.pointerType === 'touch') { e.preventDefault(); e.stopImmediatePropagation(); return } at.set(e.pointerId, [e.clientX, e.clientY]); if (hud.inCine && !(e.target as Element).closest?.('button')) this.skip = true } else at.delete(e.pointerId) }, true)
     addEventListener('pointermove', (e) => { const q = at.get(e.pointerId); if (!q) return; this.mv += Math.abs(e.clientX - q[0]) + Math.abs(e.clientY - q[1]); q[0] = e.clientX; q[1] = e.clientY }, true)
     // 左拇指還壓著時，瀏覽器不會替第二根手指產生 click，選單按鈕就沒反應：自己補上
     const tap = new Map<number, { b: Element; x: number; y: number }>(), hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('button') ?? null
@@ -43,10 +43,10 @@ export class Input {
       const p=this.point
       if (!this.enabled || p?.id!==e.pointerId) return
       const dx=e.clientX-p.x, dy=e.clientY-p.y, l=Math.hypot(dx,dy)
-      if(!p.drag && l<5)return
+      if(!p.drag && l<12)return
       p.drag=true
       if (p.stick) {
-        const k=1/Math.max(R,l)
+        const k=l<6?0:1/Math.max(R,l)
         this.sway=dx*k;this.surge=-dy*k
         hud.setStick(p.x,p.y,this.sway*R,-this.surge*R)
       } else {
@@ -60,7 +60,7 @@ export class Input {
       const p=this.point
       if(p?.id!==e.pointerId)return
       this.point=null;this.st=null;this.surge=this.sway=0;hud.restStick()
-      if(this.enabled && !p.drag && p.age<.38 && e.type!=='pointercancel' && e.type!=='lostpointercapture')
+      if(this.enabled && !p.drag && p.age<1.2 && e.type!=='pointercancel' && e.type!=='lostpointercapture')
         this.aimAt?.(p.x,p.y,true)
     }
     for(const n of ['pointerup','pointercancel','lostpointercapture'] as const) z.addEventListener(n,up)
