@@ -32,6 +32,29 @@ test('新動作停住、協助與學會分開',()=>{
   g.restart();advance(g,6,stick)
   advance(g,3,{...stick,btn:true});assert(g.save.learned.catch)
 })
+test('接蛋只在亮圈時示範，救過同伴仍要教第一次擋風',()=>{
+  const g=new Game(),press={...sim.idle,btn:true}
+  g.start(2);g.seek(1)
+  advance(g,.5,press)
+  assert(!g.frame.ring.hot&&!g.goal.ready&&!g.goal.demo&&!g.save.learned.catch)
+  advance(g,.5)
+  assert(g.frame.ring.hot&&g.goal.ready&&g.goal.demo)
+  g.step(1/60,press);assert(g.save.learned.catch)
+  g.start(3);g.seek(1)
+  assert(g.save.learned.hug&&!g.save.learned.shield)
+  advance(g,2,press)
+  assert.equal(g.goal.act,'hug');assert(!g.goal.ready&&!g.goal.demo&&!g.save.learned.shield)
+  advance(g,.5);assert(g.goal.ready&&g.goal.demo)
+  g.step(1/60,press);assert(g.save.learned.shield&&!g.goal.ready&&!g.goal.demo)
+})
+test('首次走反先示範，逾時帶回不算學會',()=>{
+  const g=new Game(),back={...stick,my:-1}
+  g.start(1);advance(g,21,back)
+  assert(g.goal.demo&&g.goal.uy>0&&!g.goal.help&&!g.save.learned.walk)
+  const z=g.z
+  advance(g,6,back)
+  assert(g.goal.help&&g.goal.demo&&g.z>z-4*1.85&&!g.save.learned.walk)
+})
 test('冰縫停下，玩家按跳才學會',()=>{
   const g=new Game();g.start(1);g.seek(1)
   while(!g.goal.act&&g.frame.t<50)g.step(1/60,stick)
@@ -114,6 +137,38 @@ test('放手慢游不會讓協助一直重設，也不會錯記成學會',()=>{
   for(let i=0;i<420&&g.mode==='play';i++)advance(g,1)
   assert.equal(g.mode,'win');assert.deepEqual(g.save.learned,{})
 })
+test('關掉幫忙照手勢游，能追完三群魚、抵達冰洞並自己破水',()=>{
+  const g=new Game();g.save.assist=false;g.start(5)
+  const a=g.goal
+  g.step(3,{...sim.idle,tapWorld:{x:a.x,z:a.z,marker:true}})
+  g.step(1/60,{...sim.idle,btn:true});g.skip()
+  assert.equal(g.s.stage,1)
+  let hole=0
+  for(let i=0;i<90*60&&!g.film;i++){
+    if(g.s.stage===3)hole++
+    g.step(1/60,{mx:a.ux,my:a.uy,btn:a.ready&&i%23===0,tapWorld:null})
+    assert(!a.help);g.evs.length=0
+  }
+  assert.equal(g.s.caught,18);assert(hole>0&&hole<25*60)
+  assert.equal(g.film,'breach');assert(g.save.learned.swim&&g.save.learned.breach)
+})
+test('海豹警示只接受一次閃避，錯過不亮衝刺，後兩次往相反側閃',()=>{
+  const g=new Game(),press={...sim.idle,btn:true}
+  g.start(5);g.seek(1)
+  const a=g.goal
+  assert(a.locked&&a.demo&&a.ready&&a.act==='dodge')
+  advance(g,1.4);assert(!a.act&&!a.ready&&!a.demo)
+  advance(g,1,press);assert(!g.save.learned.dodge&&g.s.hit)
+  for(const side of [-1,1]){
+    advance(g,1)
+    assert.equal(a.act,'dodge')
+    const x=g.x,z=g.z,h=g.heading
+    g.step(1/60,press)
+    assert(g.save.learned.dodge&&!a.act&&!a.ready&&!a.demo)
+    advance(g,2.35,press)
+    assert(!g.s.hit&&side*((g.z-z)*Math.sin(h)-(g.x-x)*Math.cos(h))>0)
+  }
+})
 test('量測腳本格式與大場面入口',()=>{
   for(const file of ['controls_steps','newlevel_steps','phone_penguin-colony']){
     const spec=JSON.parse(readFileSync('tools/'+file+'.json','utf8'))
@@ -142,6 +197,6 @@ if(existsSync('dist/index.html'))test('正式版起始資源與量測入口',()=
   }
   console.log('startup',total)
   assert(total<=4e6)
-  for(const name of ['__game','uncap','portal-pause','portal-home','penguin-colony.save.v1'])assert(src.includes(name),name)
+  for(const name of ['__game','uncap','portal-pause','portal-home','penguin-colony.save.v1','manual(','play(','goto(','big(','run(','stats(','get g()','get ui()','tapWorld'])assert(src.includes(name),name)
 })
 console.log(passed,'passed',process.exitCode?'FAILED':'PASS')

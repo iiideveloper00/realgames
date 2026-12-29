@@ -159,7 +159,7 @@ export class Huddle {
   objective(g:Game){
     const a=g.guide,i=this.cold[0]*BN,b=g.b
     if(!g.s.stage)a.aim(g,0,b[i],b[i+2],1.05,'hug')
-    else if(g.s.stage===1)a.aim(g,1,g.x,g.z,.55,g.s.cool<=0?'hug':'',g.y,true,true)
+    else if(g.s.stage===1)a.aim(g,1,g.x,g.z,.55,'hug',g.y,true,true,g.s.cool<=0)
     else a.aim(g,2,this.gapX,this.gapZ,.74,'hug')
   }
   play(g:Game) {
@@ -172,7 +172,7 @@ export class Huddle {
       b[B.SNOW]=clamp(b[B.SNOW]+dt*.12);b[B.WARM]=clamp(b[B.WARM]-dt*(.086+.024*s.round))
       b[B.EGG]=.2;b[B.TUCK]=Math.max(b[B.TUCK],(s.round===2||s.day!==0)&&s.time>s.duration-2?1:.55)
       if(b[B.WARM]<.17&&!this.cover){this.cover=1;s.bonus=false;b[B.WARM]=.44;g.emit('heat',g.x,g.y,g.z)}
-      if(a.press&&s.cool<=0){this.ripple(g);g.did('hug');s.extra++}
+      if(a.press){this.ripple(g);g.did('shield');s.extra++}
       if(s.time>=s.duration){g.go(2);b[B.EGG]=.35}
     }else{
       // 團內只能一點點換腳，離開外圈就恢復步速。

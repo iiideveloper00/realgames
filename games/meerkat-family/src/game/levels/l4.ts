@@ -46,17 +46,19 @@ const escort:Level={
     const k=g.kind
     g.steps[0]='call';g.steps[1]=k==='sky'?'sky':'stand';g.steps[2]='carry'
     g.slot=k==='call'||k==='march'||k==='cloud'?0:g.watch||k==='stand'?1:2
-    if(k==='march'||k==='cloud')g.steps[0]='hill'
-    if(k==='return'||k==='escape')g.steps[2]='hole'
+    if(k==='march'||k==='cloud')g.steps[0]='walk'
+    if(k==='return')g.steps[2]='head'
+    if(k==='escape')g.steps[2]='hole'
     if(k==='rescue'&&g.action)g.action='carry'
     g.mark=g.steps[g.slot]
   },
   onTick(g,dt){
-    if((g.kind==='rescue'||g.kind==='escape')&&!g.rescue&&g.idle>=8){
+    if((g.kind==='rescue'||g.kind==='escape')&&!g.rescue&&g.helping){
+      const escaping=g.kind==='escape'
       g.rescue=true;g.penalty++;g.sound('kit')
-      if(g.kind==='escape'){g.foe.x=g.hero.x;g.foe.z=g.hero.z}
+      if(escaping){g.foe.x=g.hero.x;g.foe.z=g.hero.z}
       g.enter(steps.findIndex(s=>s.kind==='escape'))
-      g.helping=g.assisted=true
+      if(escaping)g.helping=g.assisted=true
     }
     return false
   },

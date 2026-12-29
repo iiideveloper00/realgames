@@ -12,19 +12,21 @@ export class Guide {
   best=1e6; stalled=0; wrong=0; last=0; auto=false; walking=false; marker=false
   tx=0;tz=0;ty=0;dx=0;dz=0;dy=0; press=false; manual=false; help=false; demo=false
   idleTime=0;waiting=0;enter=false;steering=false;before=0;manualTravel=0;previousAct=''
-  prompt=false;ux=0;uy=1; progress=0; replay=false; far=0; locked=false
+  prompt=false;ux=0;uy=1; progress=0; replay=false; far=0; locked=false; ready=false
   reset(){
     this.idleTime=this.waiting=this.manualTravel=this.before=0;this.enter=false;this.previousAct='';this.far=0;this.best=1e6;this.stalled=this.wrong=this.last=0
     this.auto=this.walking=this.marker=this.replay=false
     this.progress++
   }
-  aim(g:Game,slot:number,x:number,z:number,r:number,act='',y=ground(g.frame.place,x,z),always=false,locked=false){
+  aim(g:Game,slot:number,x:number,z:number,r:number,act='',y=ground(g.frame.place,x,z),always=false,locked=false,ready=true){
     const same=this.slot===slot
     this.slot=slot;this.icon=steps[g.level][slot];this.x=x;this.y=y;this.z=z;this.radius=r
     this.dist=Math.hypot(g.x-x,g.z-z,g.frame.under?g.y-y:0)
     // 進了圈就黏住一點：同伴擠來擠去時，大鈕才不會在手指按下去之前熄掉
     this.near=this.dist<=r+(this.near&&same&&g.level===3?.5:0)
     this.act=always||this.near?act:''
+    // 到了洞口，這顆鈕是破水，不受衝刺冷卻限制。
+    this.ready=!!this.act&&(ready||this.icon==='hole'&&this.near)
     if(this.act!==this.previousAct||this.near!==this.enter){this.waiting=0;this.previousAct=this.act;this.enter=this.near}
     this.locked=locked
     const ring=g.frame.ring
@@ -35,10 +37,11 @@ export class Guide {
     }
     const move=!this.near&&!locked
     const key=move?(g.frame.under?'swim':'walk'):this.lesson(g)
-    this.prompt=move && !!this.act && !!g.save.learned[key] && !g.save.learned[this.act] && this.stalled<5
-    this.demo=this.prompt || !!key && (this.replay||!g.save.learned[key]||this.stalled>=5||this.idleTime>=5||this.wrong>2)
+    this.prompt=move && this.ready && !this.help && !!g.save.learned[key] && !g.save.learned[this.act] && this.stalled<5
+    this.demo=this.prompt || (move||this.ready) && !!key && (this.replay||this.help||!g.save.learned[key]||this.stalled>=5||this.idleTime>=5||this.wrong>2)
   }
   lesson(g:Game){
+    if(g.level===3&&g.s.stage===1)return 'shield'
     if(g.level===5&&g.s.stage===3&&this.near)return 'breach'
     if(g.level===6&&this.act==='dive')return 'launch'
     return this.act
@@ -54,25 +57,28 @@ export class Guide {
       this.walking=!this.near||!this.marker
     }
     if(m>.07) this.walking=false
-    const assist=g.save.assist
+    const assist=g.save.assist,swim=g.frame.under
     this.idleTime=tap||m>.07||this.walking?0:this.idleTime+dt
     const fresh=m>.07&&!this.steering;this.steering=m>.07
-    if((assist&&(this.wrong>=6||this.stalled>=10||this.idleTime>=10))||this.stalled>=25||this.idleTime>=25) this.auto=true
+    // 初次走／游先留給玩家重試。逾時帶路不算玩家的位移。
+    if((assist&&g.save.learned[swim?'swim':'walk']&&(this.wrong>=6||this.stalled>=10||this.idleTime>=10))||this.stalled>=25||this.idleTime>=25) this.auto=true
     if(fresh||tap||m>.07&&this.ux*v.mx+this.uy*v.my>.35){
       if(this.auto){this.stalled=0;this.wrong=0}
       this.auto=false
     }
-    this.help=this.auto&&!this.near
+    this.help=this.auto&&!this.near&&!this.locked
     const here=this.near||this.locked
     this.manual=!!(edge&&v.btn || tap&&this.marker&&here)
     if(here&&this.act)this.waiting+=dt
     const known=g.save.learned[this.lesson(g)]
-    this.press=!!this.act&&(this.manual||here&&this.waiting>=(assist&&known?10:25))
+    this.press=this.ready&&(this.manual||here&&this.waiting>=(assist&&known?10:25))
     const c=g.frame.cam, yaw=Math.atan2(c.tx-c.x,c.tz-c.z),sn=Math.sin(yaw),cs=Math.cos(yaw)
-    const swim=g.frame.under, gx=this.x-g.x,gz=this.z-g.z,gy=this.y-g.y
+    const gx=this.x-g.x,gz=this.z-g.z,gy=this.y-g.y
     this.ux=-cs*gx+sn*gz;this.uy=swim?gy:sn*gx+cs*gz
     const u=length(this.ux,this.uy)
-    if(u>.001){this.ux/=u;this.uy/=u}else{this.ux=0;this.uy=1}
+    // 水下本來就往前游。遠方只差一點高度時，手指輕推，保留前進分量。
+    const reach=swim&&this.dist>0?clamp(u/this.dist,.24,1):1
+    if(u>.001){this.ux*=reach/u;this.uy*=reach/u}else{this.ux=0;this.uy=reach}
     const follow=this.walking||this.help
     if(follow){
       const target=this.marker||this.help
@@ -86,7 +92,7 @@ export class Guide {
       const forward=swim?Math.sqrt(Math.max(0,1-v.my*v.my*power*power))*(power?.76:.15):v.my*power
       this.dx=sn*forward-cs*v.mx*power; this.dz=cs*forward+sn*v.mx*power
       if(assist && !here && m>.08 && (swim||this.ux*v.mx+this.uy*v.my>.85*m)){
-        const d=Math.hypot(gx,gz,swim?gy:0)||1
+        const d=this.dist||1
         const aligned=(v.mx*this.ux+v.my*this.uy)/m
         const k=swim?clamp((aligned-.35)*1.35,0,.92):.35
         this.dx+=(gx/d*Math.min(m,1)-this.dx)*k
@@ -97,7 +103,7 @@ export class Guide {
     if(!this.help && (m>.07||follow) && !here && this.dx*gx+this.dz*gz+this.dy*gy>.15){
       this.manualTravel+=clamp(this.before-this.dist,0,.22)
     }
-    this.before=this.dist
+    this.before=this.help?0:this.dist
     if(this.manualTravel>.52&&!here&&!this.help&&(follow||m>.07)){
       g.save.learned[swim?'swim':'walk']=true;this.replay=false
     }

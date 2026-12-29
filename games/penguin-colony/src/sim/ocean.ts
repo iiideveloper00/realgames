@@ -4,6 +4,8 @@ import { clamp,dt,length,PI,place,pose,turn } from './body'
 import type { Game } from './game'
 
 const hole=HOLES[0]
+// 畫面右方為正，與下方側游時的世界座標方向相反。
+export const dodgeSide=(round:number)=>round%2?-1:1
 export class Ocean {
   vx=new Float32Array(180);vy=new Float32Array(180);vz=new Float32Array(180)
   center=new Float32Array(9);lead=-1; school=0
@@ -41,11 +43,10 @@ export class Ocean {
         }
       }
       const i=this.lead*6
-      a.aim(g,0,q[i],q[i+2],1.6,'dash',q[i+1],true)
+      a.aim(g,0,q[i],q[i+2],1.6,'dash',q[i+1],true,false,s.cool<=0)
     }else if(s.stage===2){
-      const seal=f.seal!
-      a.aim(g,1,seal.x,seal.z,1.5,seal.warn>0?'dodge':'dash',seal.y,true,true)
-    }else if(s.stage===3)a.aim(g,2,hole.x,hole.z,2.28,'dash',-1.26,true)
+      a.aim(g,1,g.x,g.z,1.5,f.seal!.warn>0&&!s.direction?'dodge':'',g.y,true,true)
+    }else if(s.stage===3)a.aim(g,2,hole.x,hole.z,2.28,'dash',-1.26,true,false,s.cool<=0)
   }
   // 魚群分批更新鄰近的四條魚，受驚後才慢慢回到群心。
   swarm(g:Game){
@@ -116,7 +117,7 @@ export class Ocean {
       return
     }
     if(a.press&&a.act==='dodge'&&!s.direction){
-      g.did('dodge');s.direction=s.round%2?1:-1;s.boost=1.45
+      g.did('dodge');s.direction=-dodgeSide(s.round);s.boost=1.45
     }else if(a.press&&s.cool<=0&&a.act==='dash'){
       g.did('dash');s.boost=.94;s.cool=2.1;s.extra++
     }
@@ -141,7 +142,10 @@ export class Ocean {
         const i=j*6
         if(j<60*this.school||j>=60*(this.school+1)||(q[i]-x)**2+(q[i+1]-g.y)**2+(q[i+2]-z)**2>(s.boost>0?4:2.56))continue
         g.emit('eat',x,g.y,z);q[i+2]-=14;q[i]+=8
+        // 換魚不算玩家重新操作，別讓每一條魚都重等一次逾時。
+        const idle=a.idleTime
         s.fish++;s.caught++;s.next=.42;this.lead=-1;this.school=Math.min(2,Math.floor(s.caught/6));a.reset()
+        a.idleTime=idle
         if(s.caught>=18){
           s.bonus=s.extra>0
           if(s.day)g.go(3)

@@ -1,5 +1,6 @@
 import { Game, Layout, steps, size, ground } from '../sim/game'
 import { flakeX } from '../sim/land'
+import { dodgeSide } from '../sim/ocean'
 import { clamp } from '../sim/body'
 import type { Input } from '../sim/guide'
 import { icons } from './icons'
@@ -84,7 +85,7 @@ export class Hud {
     const id=(e.target as Element)?.closest?.('button')?.id||''
     const x=e.clientX,y=e.clientY
     this.held.set(e.pointerId,{id,x,y,start:performance.now()})
-    if(id==='action'){this.input.btn=true;this.pop=-.1;return}
+    if(id==='action'){if(this.g.guide.ready){this.input.btn=true;this.pop=-.1}return}
     if(id||this.page!=='hud'||this.g.film)return
     if((x<innerWidth/2)!==this.g.save.swap&&this.joy<0){
       this.joy=e.pointerId;this.jx=x;this.jy=y
@@ -162,15 +163,21 @@ export class Hud {
       }
     }
     const t=f.t,beat=.5-.5*Math.cos(t*5.3)
-    const showAction=!!a.act
+    const showAction=!!a.act,escape=a.icon==='seal'?dodgeSide(g.s.round):0
     show(this.action,showAction)
     if(this.lastAct!==a.act){
       if(this.lastAct)el('act-'+this.lastAct).hidden=true
       if(a.act){el('act-'+a.act).hidden=false;this.action.setAttribute('aria-label',actions[a.act])}
+      if(a.act==='dodge'){
+        const mirror=escape<0?'scaleX(-1)':''
+        const arrowIcon=this.preview.get('dodge')!.firstElementChild as SVGElement
+        el('act-dodge').style.transform=arrowIcon.style.transform=mirror
+        l.ready=false
+      }
       this.lastAct=a.act;this.pop=.22
     }
     if(showAction){
-      const ready=a.act==='catch'?f.ring.hot:a.act==='touch'?g.s.cool<=0:true
+      const ready=a.ready
       if(this.action.classList.contains('gold')!==ready)this.action.classList.toggle('gold',ready)
       move(this.action,l.bx,l.by,1+this.pop+(ready&&g.shot?beat*.05:0))
       this.pop*=Math.max(0,1-dt*12)
@@ -178,19 +185,24 @@ export class Hud {
     show(this.stick,!a.locked)
     move(this.stick,this.jx,this.jy)
     move(this.stick.firstElementChild as HTMLElement,39*this.input.mx,-39*this.input.my)
-    const q=view.project(a.x,a.y+(f.under?(a.icon==='seal'?1.15:.45):a.near||a.locked?1.42:.85),a.z,this.p)
+    const q=this.p
+    if(escape){
+      // 鏡頭鎖定時只需按閃避。箭頭放在逃開的一側，不追著海豹跑。
+      q.x=g.w/2+escape*g.h*.36;q.y=g.h*.46;q.z=0
+    }else view.project(a.x,a.y+(f.under?.45:a.near||a.locked?1.42:.85),a.z,q)
     // 目標在正前方時，標記往上讓，別把主角蓋住
     const me=view.project(g.x,g.y+(f.under?.35:g.b[4]>.8?.55:1.12),g.z,this.head)
     if(q.z<=1&&Math.abs(q.x-me.x)<56&&q.y>me.y-40&&q.y<me.y+110)q.y=me.y-40
     l.locate(g.w,g.h,q.x,q.y,q.z>1,this.jx,this.jy,dt||.5)
     const marker=this.marker
-    if(this.lastIcon!==a.icon){const old=this.preview.get(this.lastIcon);if(old)old.hidden=true;this.preview.get(a.icon)!.hidden=false;this.lastIcon=a.icon}
-    show(marker,!(g.shot&&(a.near||a.locked)))
+    const icon=escape?'dodge':a.icon
+    if(this.lastIcon!==icon){const old=this.preview.get(this.lastIcon);if(old)old.hidden=true;this.preview.get(icon)!.hidden=false;this.lastIcon=icon}
+    show(marker,escape?a.ready:!(g.shot&&(a.near||a.locked)))
     const distance=Math.ceil(a.dist)
     if(this.lastDist!==distance){marker.children[1].textContent=distance>1?distance+' m':'';this.lastDist=distance}
     marker.classList.toggle('hot',a.near)
     const arrow=marker.lastElementChild as HTMLElement
-    arrow.style.transform=l.arrow?'rotate('+(l.angle-Math.PI)+'rad)':''
+    arrow.style.transform=escape?(escape>0?'rotate(-90deg)':'rotate(90deg)'):l.arrow?'rotate('+(l.angle-Math.PI)+'rad)':''
     move(marker,l.x,l.y-(a.stalled>=3?beat*6:0),a.near?1.09:1)
     show(this.hand,a.demo)
     if(a.demo){

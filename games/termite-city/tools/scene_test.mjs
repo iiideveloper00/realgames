@@ -131,6 +131,7 @@ for (const level of [2,3,4,5,6,7,8,9,10]) {
     const run=level>=7?scene.daily(fresh(),dates[level-7]):levels[level-1](fresh()),stick=controls()
     const room=new T.Scene(),sun=scene.lighting(room,true)
     const chapter=level>=5 && level<=6?new scene.Defence(run,room,sun):new scene.Chapter(run,room,sun)
+    let sawSource=false,sawPlacement=false
     camera.aspect=aspect
     camera.updateProjectionMatrix()
     engine.resetCamera()
@@ -150,6 +151,23 @@ for (const level of [2,3,4,5,6,7,8,9,10]) {
       assisted ||= run.save.assisted
       if(i%15) continue
       chapter.update(room)
+      if (run.level===4 && !run.busy && !run.fixing) {
+        const line=chapter.line
+        if (!run.carrying) {
+          assert.equal(line.count,0)
+          sawSource=true
+        } else {
+          const m=new T.Matrix4(),p=run.goal.p
+          line.getMatrixAt(0,m)
+          assert.ok(new T.Vector3().setFromMatrixPosition(m).distanceTo(new T.Vector3(p.x,p.y+.48,p.z))<.001)
+          assert.ok(m.getMaxScaleOnAxis()>.4)
+          for(let j=1;j<line.count;j++) {
+            line.getMatrixAt(j,m)
+            assert.ok(m.getMaxScaleOnAxis()<.15)
+          }
+          sawPlacement=true
+        }
+      }
       chapter.camera(camera)
       actors.update(run,camera,0)
       effects.update(run)
@@ -177,6 +195,7 @@ for (const level of [2,3,4,5,6,7,8,9,10]) {
     console.log('Chapter',level<7?level:('daily-'+run.day.shape+'-'+run.day.guest),aspect.toFixed(3),run.time.toFixed(2),run.done,'assisted',assisted,'stars',run.stars,'inside',inside,'min',short.toFixed(1),'faces',faces,'draws',draws)
     assert.ok(run.done && run.save.learned.move && run.save.learned[level===5?'bang':level===6?'hatch':level===3?'dig':'stick'+run.capacity])
     assert.ok(!assisted && inside===0 && short>5 && faces<=280000 && draws<=100)
+    if (run.level===4) assert.ok(sawSource && sawPlacement)
     chapter.dispose()
     assert.ok(!chapter.group.parent)
   }

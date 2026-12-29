@@ -5,7 +5,7 @@ import {settle,inside,excavate} from './den.ts'
 import {ROOMS} from './home.ts'
 import {Actor,arrange,family,roster,population,grow} from './family.ts'
 import {Journal,Pause,rooms} from './save.ts'
-import {angle,avoid,bearing,clamp,distance,ground,holes,point,post,waypoint,type Point} from './world.ts'
+import {angle,avoid,bearing,clamp,distance,ground,holes,nearest,point,post,waypoint,type Point} from './world.ts'
 import {dawn} from './levels/l1.ts'
 import {morning} from './levels/l2.ts'
 
@@ -19,7 +19,7 @@ export class Game {
   actors=roster.map(()=>new Actor());hero=this.actors[0]
   mode:'title'|'play'|'win'='title'
   level=1;step=0;clock=0;time=0;yaw=0;rise=0;intro=0;epoch=0
-  target=point();via=point();dest=point();height=0;dist=0;delta=0
+  target=point();via=point();dest=point();goal=point();height=0;dist=0;delta=0
   digs=0;openTime=0;recoil=0;pulse=0;hold=0;rescue=false;carried=-1
   foe=point();origin=point();missed=false;speedLimit=8
   get round(){return this.def.round??0}
@@ -29,7 +29,7 @@ export class Game {
   steps=['walk','dig','hole'];slot=0;action='';mark='';skill=''
   mx=0;my=0;follow=false;go=false;idle=0;away=0;miss=0;helping=false;assisted=false
   startle=0;flash=0;penalty=0;retry=false;late=false;locked=false;turned=false
-  retries=0;recover=0;loan=false;correct=0;show=false;best=Infinity;last=Infinity;stars=0;progress=0;success=0;beat=0
+  retries=0;recover=0;correct=0;show=false;best=Infinity;last=Infinity;stars=0;progress=0;success=0;beat=0
   sound=(name:string)=>{}
   constructor(journal=new Journal()){this.journal=journal;this.home()}
   get data(){return this.journal.data}
@@ -48,10 +48,14 @@ export class Game {
   requestHelp(){
     if(!this.stuck||this.pause.stopped)return
     this.clear();this.helping=this.assisted=true
-    if(this.action){this.press(true);return}
+    if(this.action&&this.kind!=='rescue'){this.press(true);return}
     if(this.watch)this.follow=true
   }
-  get demo(){return this.live&&(this.den||this.watch||!!this.action||!this.knows(this.skill)||this.show||this.idle>=5||this.miss>=2||this.helping)}
+  get demo(){
+    if(!this.live)return false
+    if(this.watch)return this.freeLook?!this.turned||Math.abs(this.delta)>=.3:!this.locked||!!this.action
+    return this.den||!!this.action||this.show||!this.knows(this.skill)||this.idle>=5||this.miss>=2||this.helping
+  }
   knows(key:string){return this.data.members[0].skills.includes(key)}
   learn(key:string){
     if(!key||this.assisted||this.helping)return
@@ -66,7 +70,7 @@ export class Game {
   play(level=this.data.level,step=this.data.step){
     this.level=clamp(Math.trunc(level)||1,1,levels.length)
     this.mode='play';this.pause.manual=false;this.penalty=this.level===this.data.level&&step===this.data.step?this.data.penalty:0;this.stars=0
-    this.retry=this.loan=false;this.recover=0;this.startle=0;this.rise=0;this.yaw=0;this.intro=1;this.success=0
+    this.retry=false;this.recover=0;this.startle=0;this.rise=0;this.yaw=0;this.intro=1;this.success=0
     this.retries=0;this.rescue=false;this.carried=-1;this.missed=false;this.recoil=this.pulse=0
     this.enter(this.stage.steps[step]?step:0,true)
   }
@@ -75,10 +79,16 @@ export class Game {
     this.locked=this.turned=false;this.correct=this.hold=0;this.speedLimit=8
     this.hero.pose='';this.hero.speed=this.hero.lift=this.hero.roll=this.hero.sink=0
     const k=this.kind,p=this.hero
-    if(reset||this.den||this.reunion){
-      this.epoch++;arrange(this)
+    // 換了目的地，會走路的玩家也要先看見往哪推。
+    if(k==='dig'||k==='trail'||k==='give'||k==='hole'||this.level===4)this.show=true
+    const arrangeActors=reset||this.den||this.reunion
+    if(arrangeActors){this.epoch++;arrange(this)}
+    // 起跑時選一次，光路、鑽洞判定與下潛動畫都用同一個洞。
+    if(k==='hole'||k==='dive'&&reset)p.hole=nearest(p)
+    this.goal=k==='hole'||k==='dive'?p.hole:this.def.to??this.def.from
+    if(arrangeActors){
       if(this.watch||k==='flight'){this.yaw=step>=4?-1:0;this.rise=1}
-      else if(this.def.to)this.yaw=bearing(p,this.def.to)
+      else if(this.def.to)this.yaw=bearing(p,this.goal)
       p.yaw=this.yaw
       if(this.reunion){p.yaw=0;this.yaw=0;for(let i=1;i<7;i++)this.actors[i].sink=1.15}
     }
@@ -113,7 +123,7 @@ export class Game {
   }
   next(){if(this.level<levels.length)this.play(this.level+1,0);else this.home()}
   guide(){
-    const k=this.kind,p=this.hero,t=this.target,s=this.def,f=s.to??s.from
+    const k=this.kind,p=this.hero,t=this.target,s=this.def,f=this.goal
     t.x=f.x;t.z=f.z;this.height=0
     if(this.den){
       const r=ROOMS[this.level]
@@ -143,7 +153,7 @@ export class Game {
     this.dist=distance(p,t);this.delta=angle(bearing(p,t)-this.yaw)
     waypoint(p,t,this.via)
     const ready=s.instant||this.dist<=(s.radius??(k==='hole'?2.1:k==='stand'?1.1:k==='pounce'?1.85:1.35))
-    this.action=this.live?(this.watch?(this.locked?(k==='birds'?'sky':k):''):ready?k:''):''
+    this.action=this.live?(this.watch?(this.locked&&k!=='birds'?k:''):ready?k:''):''
     if(this.freeLook||s.arrive||k==='pounce'&&this.time<10)this.action=''
     this.mark=this.watch?(this.snake?'snake':'sky'):k
     this.slot=k==='hole'||this.watch?2:this.action||k==='pounce'?1:0
@@ -151,32 +161,31 @@ export class Game {
     this.steps[1]=this.level===1?(k==='pounce'?'pounce':k==='stand'?'stand':'dig'):'stand'
     this.steps[2]=this.level===1||k==='hole'?'hole':this.snake?'snake':'sky'
     if(this.level===1&&k==='stand')this.slot=1
-    if(this.freeLook)this.mark=this.steps[2]='look'
     if(this.level===1&&k==='trail')this.mark='walk'
     if(this.level>=3)this.stage.guide?.(this)
+    if(this.watch&&!this.action)this.mark=this.steps[this.slot]='look'
     this.skill=this.action||(this.watch?'look':'walk')
     if(this.action)this.follow=this.go=false
   }
-  grab(){this.clear();this.intro=0;this.helping=this.assisted=false;this.loan=false;this.away=0}
+  grab(){this.clear();this.intro=0;this.helping=this.assisted=false;this.away=0}
   stick(x:number,y:number){if(this.pause.stopped)return;this.mx=x;this.my=y;if(x||y){this.follow=this.go=false;this.intro=0}}
   tap(x?:number,z?:number){
     if(!this.live||this.pause.stopped)return
     this.grab()
-    if(this.action){this.press();return}
+    if(this.action||this.kind==='birds'&&this.locked){this.press();return}
     if(this.watch||x===undefined||z===undefined||Math.hypot(x-this.target.x,z-this.target.z)<2.8)this.follow=true
     else{this.go=true;this.dest.x=x;this.dest.z=z}
   }
   press(auto=false){
     if(!this.live||this.pause.stopped)return
     this.intro=0
-    if(!auto){this.loan=false;this.helping=this.assisted=false}
+    if(!auto)this.helping=this.assisted=false
     if(this.den){if(!auto)this.learn('excavate');excavate(this);return}
     if(this.stage.press?.(this,auto))return
-    if(!this.action){this.miss++;return}
     const k=this.kind
-    if(k==='birds'){if(this.startle<=0){this.startle=1;this.sound('sky')}return}
+    if(k==='birds'&&this.locked){if(this.startle<=0){this.startle=1;this.sound('sky')}return}
+    if(!this.action){this.miss++;return}
     if(!auto)this.learn(this.action)
-    else this.loan=true
     this.flash=.38;this.sound(k==='call'?'sky':k==='carry'||k==='give'||k==='rescue'?'kit':k==='stand'?'peep':k==='hole'?'soil':k==='pounce'?'bite':k)
     if(this.watch){
       this.retries=0;this.late=this.time>this.def.duration!*.68;this.retry=false
@@ -194,11 +203,8 @@ export class Game {
       this.beat=this.clock+.48+this.dist*.16;this.sound('peep')
     }
     this.away=mag&&err>this.last+.001?this.away+dt:Math.max(0,this.away-dt*.5);this.last=err
-    const help=this.data.settings.help,learned=this.knows(this.skill)
+    const help=this.data.settings.help
     if(this.idle>=20&&this.idle-dt<20){this.show=true;this.sound('peep')}
-    if(help&&!this.loan&&!this.action&&!this.watch&&k!=='escape'&&k!=='rescue'&&learned&&(this.away>=6||this.idle>=6)){
-      this.helping=this.assisted=true
-    }
     if(this.watch){
       const turn=this.follow?clamp(this.delta*3,-1,1):-this.mx
       if(this.follow||Math.abs(turn)>.05)this.turned=true
@@ -218,7 +224,8 @@ export class Game {
       else if(!guided){a=this.yaw+Math.atan2(-this.mx,this.my);if(help&&Math.abs(angle(a-bearing(p,this.via)))<.45)a=bearing(p,this.via)}
       v=Math.min(v,this.speedLimit)
       if(guided&&this.dist<.25)v=0
-      if(!guided&&this.away>1.05&&help&&Math.abs(angle(a-bearing(p,this.via)))>1.57)v=Math.min(v,.52);if(this.action&&k!=='hole'||k==='pounce'&&this.dist<.8)v=0
+      if(!guided&&this.away>1.05&&help&&Math.abs(angle(a-bearing(p,this.via)))>1.57)v=Math.min(v,.52)
+      if(this.action||k==='pounce'&&this.dist<.8)v=0
       if(manual&&!this.helping&&v>0&&Math.abs(angle(a-bearing(p,this.via)))<.45&&!this.knows("walk")){this.correct+=v*dt;if(this.correct>1.5)this.learn("walk")}else this.correct=0; if(v>0){p.x+=Math.sin(a)*v*dt;p.z+=Math.cos(a)*v*dt;avoid(p)}
       const aim=v>0?a:bearing(p,this.target)
       p.yaw+=clamp(angle(aim-p.yaw),-dt*10,dt*10)
@@ -227,8 +234,7 @@ export class Game {
       const ready=!!this.action
       this.guide()
       if(!ready&&this.action){
-        if(this.helping)this.loan=true
-        else if(manual)this.learn('walk')
+        if(manual&&!this.helping)this.learn('walk')
         this.follow=this.go=false;this.resetCoach();this.flash=.26;this.sound('peep')
       }
       if(this.def.arrive&&this.dist<=(this.def.radius??1.25)&&v>0){
@@ -238,9 +244,6 @@ export class Game {
     }
     p.rate=angle(p.yaw-oldYaw)/dt;p.speed=Math.hypot(p.x-oldX,p.z-oldZ)/dt
     this.guide()
-    if(this.action&&help&&!this.loan&&!this.watch&&k!=='hole'&&k!=='rescue'&&this.idle>=10&&this.knows(this.action)){
-      this.helping=true;this.press(true)
-    }
   }
   tick(dt:number){
     if(this.pause.stopped||dt<=0)return
@@ -271,7 +274,7 @@ export class Game {
       }
       if(k==='dive'){
         p.pose='dive';p.sink=clamp((t-.12)*2.6)*1.5
-        const f=this.def.to!;p.x+=(f.x-p.x)*dt*8;p.z+=(f.z-p.z)*dt*8
+        const f=this.goal;p.x+=(f.x-p.x)*dt*8;p.z+=(f.z-p.z)*dt*8
       }
       if(k==='sniff')p.pose=t<2?'feed':'shake'
       if(k==='empty')p.pose=t<2.6?'dig':t<4.4?'shake':'sit'

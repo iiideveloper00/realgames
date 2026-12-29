@@ -221,10 +221,14 @@ export class Chapter {
       put(this.buttress,polar(a,35,-100-g.height),13,92+s*30+8*Math.sin(i*5),13)
       if (s>0) put(this.buttress,polar(a+.35,28.5,-14),4.6,12+s*15,5)
     }
-    if (!g.finish && !g.fixing && !g.quake && !g.lift) for(let i=g.count%(g.day?5:10)*8;i<(g.day?40:80);i++) {
-      const q=g.day?g.spot(i/8-g.count%5):course(g.round,i/80)
-      g.field.settle(q.add(up,4),.48)
-      put(this.line,q,i%8?.14:.42+.11*Math.sin(t*6))
+    if (g.carrying && !g.busy && !g.fixing) {
+      // Only the current placement pulses. Keep the remaining outline quiet.
+      put(this.line,g.goal.p.clone().add(up,.48),.54+.11*Math.sin(t*6))
+      for(let i=g.count%(g.day?5:10)*8+1;i<(g.day?40:80);i++) {
+        const q=g.day?g.spot(i/8-g.count%5):course(g.round,i/80)
+        g.field.settle(q.add(up,4),.48)
+        put(this.line,q,.14)
+      }
     }
     if (g.quake) {
       const u=g.quake%1.55

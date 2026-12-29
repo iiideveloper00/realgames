@@ -4,7 +4,7 @@ import {registerHooks} from 'node:module'
 import {Game,levels} from '../src/game/game.ts'
 import {Journal,KEY,Pause} from '../src/game/save.ts'
 import {Actor,sizeAt} from '../src/game/family.ts'
-import {ground,distance} from '../src/game/world.ts'
+import {ground,distance,holes} from '../src/game/world.ts'
 import {unpack} from '../src/animal/unpack.ts'
 import ts from 'typescript'
 let passed=0
@@ -48,10 +48,41 @@ check('第三次漏叫重試與暫停',()=>{
   g.tap();tick(g,1.5);assert.equal(g.action,'sky');g.press();assert.equal(g.kind,'hole')
   tick(g,25);assert.equal(g.kind,'hole');assert(!g.knows('hole'))
 })
-check('只幫一步',()=>{
+check('鳥群只示範看，鷹和蛇對準後才示範點一下警報',()=>{
+  const g=new Game();g.play(2,1)
+  assert.equal(g.mark,'look');g.tap();tick(g,1.5)
+  assert(g.locked&&!g.action&&!g.demo&&!g.knows('sky'))
+  for(const [level,step,alarm] of [[2,3,'sky'],[2,7,'snake'],[4,4,'sky']]){
+    g.play(level,step);assert.equal(g.mark,'look');assert(g.demo&&!g.action)
+    g.press();assert.equal(g.step,step)
+    g.tap();tick(g,2);assert.equal(g.mark,alarm);assert.equal(g.action,alarm);assert(g.demo)
+    g.press();assert.equal(g.step,step+1);assert(g.knows(alarm))
+  }
+})
+check('已會走和挖也等玩家操作，求助只帶到挖掘點',()=>{
   const g=new Game();g.play();g.data.members[0].skills.push('walk','dig')
-  tick(g,35);assert.equal(g.step,0);assert.equal(g.action,'dig');assert.equal(g.success,0)
-  g.press();tick(g,6.5);assert.equal(g.step,2)
+  assert(g.demo);tick(g,35);assert.equal(distance(g.hero,g.spawn),0);assert(g.stuck)
+  g.requestHelp();tick(g,35);assert.equal(g.step,0);assert.equal(g.action,'dig');assert.equal(g.success,0)
+  g.press();tick(g,6.5);assert.equal(g.step,2);assert(g.demo);assert.equal(g.mark,'walk')
+})
+check('帶隊看腳印，叼回看家人，逃生才指洞口',()=>{
+  const g=new Game();g.data.members[0].skills.push('walk','carry')
+  for(const [i,s] of levels[3].steps.entries()){
+    const icon={march:'walk',cloud:'walk',carry:'carry',return:'head',escape:'hole'}[s.kind]
+    if(!icon)continue
+    g.play(4,i);assert(g.demo);assert.equal(g.mark,icon);assert.equal(g.steps[g.slot],icon)
+    assert.deepEqual(g.target,s.to)
+  }
+})
+check('逃生選起跑時最近的洞，推住也能停下，按一次才往同一洞下潛',()=>{
+  for(const [level,step] of [[1,17],[2,13]]){
+    const g=new Game();g.play(level,step)
+    const cave=holes.reduce((a,b)=>distance(g.hero,a)<distance(g.hero,b)?a:b)
+    assert.deepEqual(g.target,cave);assert.deepEqual(g.via,cave)
+    g.stick(0,1);tick(g,5);assert.equal(g.action,'hole');assert.equal(g.hero.speed,0)
+    assert(!g.knows('hole'));g.press();assert.equal(g.kind,'dive');assert(g.knows('hole'))
+    tick(g,.8);assert(distance(g.hero,cave)<.01)
+  }
 })
 check('首頁進關、接關、回首頁',()=>{
   const g=new Game()
@@ -102,7 +133,9 @@ check('第五關蹦跳隊形有間距、放著不會蹦',()=>{
 check('提早撲不算成功，姨姨救援不算親自叼',()=>{
   const g=new Game();g.play(3,2);g.hero.z+=.65;g.guide();g.press()
   assert(g.recoil>0&&!g.knows('pin'));tick(g,2);g.press();assert(g.knows('pin'))
-  g.play(4);g.enter(g.stage.steps.findIndex(s=>s.kind==='rescue'),true);tick(g,8.5)
+  g.play(4);g.enter(g.stage.steps.findIndex(s=>s.kind==='rescue'),true);tick(g,24)
+  assert.equal(g.kind,'rescue');assert(!g.rescue&&g.stuck);g.requestHelp();tick(g,5)
+  assert.equal(g.kind,'escape');assert.equal(distance(g.hero,g.origin),0)
   assert(g.rescue&&!g.knows('carry'));assert.equal(g.penalty,1)
 })
 check('叼起後跟著成體嘴部移動，後頸與嘴等高',()=>{

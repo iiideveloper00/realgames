@@ -17,7 +17,7 @@ export function clear(f:Field,a:V,b:V) {
 
 /** Try a draped direct path. Around corners search the connected surface,
  * hashing in three dimensions so floor and ceiling never share a node. */
-export function route(f:Field,start:V,end:V) {
+export function route(f:Field,start:V,end:V,minSpacing=0) {
   const a=f.settle(start.clone(),.65)
   const b=f.settle(end.clone(),.65)
   const points=[a]
@@ -25,7 +25,9 @@ export function route(f:Field,start:V,end:V) {
   for (let i=1;i<=steps;i++) {
     const p=f.settle(a.clone().toward(b,i/steps),.65)
     const last=points[points.length-1]
-    if (p.dist(last)>4 || !clear(f,last,p)) break
+    const span=p.dist(last)
+    if (i<steps && span<minSpacing) continue
+    if (span>4 || !clear(f,last,p)) break
     points.push(p)
     if (i===steps) return points
   }

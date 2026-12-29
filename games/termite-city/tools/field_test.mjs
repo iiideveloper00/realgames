@@ -58,6 +58,35 @@ assert.equal(stranded.hero.phase,0)
 for(let i=0;i<2100;i++) stranded.tick(1/60,idle)
 assert.ok(stranded.successes>=1)
 assert.deepEqual(stranded.save.learned,{})
+const learner=levels[0](fresh())
+for(const action of ['scoop','stick']) {
+  const cmd=controls()
+  cmd.tap=true
+  for(let i=0;i<900 && !learner.near;i++) learner.tick(1/60,cmd)
+  for(let i=0;i<60;i++) learner.tick(1/60,cmd)
+  assert.ok(learner.near && learner.guide.demo && !learner.busy)
+  assert.equal(learner.goal.icon,action)
+  assert.equal(learner.save.learned[action],undefined)
+  if(action==='scoop') cmd.press=true
+  else cmd.tap=true
+  learner.tick(1/60,cmd)
+  assert.equal(learner.save.learned[action],undefined)
+  while(learner.acting) learner.tick(1/60,cmd)
+  assert.equal(learner.save.learned[action],true)
+}
+console.log('Roof: distant taps wait for a fresh scoop and stick pass')
+for(const [x,z] of [[-21,50],[-4,-50]]) {
+  const roof=levels[0](fresh()),cmd=controls()
+  roof.jump(1)
+  roof.hero.place(new V(x,4,z))
+  roof.guide.reset()
+  roof.refresh()
+  cmd.tap=true
+  for(let i=0;i<1200 && !roof.near;i++) roof.tick(1/60,cmd)
+  assert.ok(roof.near && roof.carrying && !roof.save.assisted)
+  assert.equal(roof.successes,0)
+}
+console.log('Both side tunnels lead back to the roof without rescue')
 const g=levels[0](fresh())
 for(let i=0;i<1199;i++) g.tick(1/60,controls())
 assert.equal(g.hero.phase,0)

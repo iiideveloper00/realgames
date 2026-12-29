@@ -180,10 +180,8 @@ function scene(l:number,slot:number,big:boolean,round=0){
   return load()
 }
 const api={
-  g:new Proxy(g,{get(target,key){
-    if(key==='start'||key==='tp'||key==='seek'||key==='end'||key==='daily')isolate()
-    return Reflect.get(target,key)
-  }}),ui,get view(){return view},
+  // g、ui.g 和座標陣列都可直接改遊戲狀態。交出可寫物件前就隔離，純量測可用 stats()。
+  get g(){isolate();return g},get ui(){isolate();return ui},get view(){return view},
   play(l:number,opt?:Options){isolate();return play(l,opt)},
   home(){isolate();return home()},
   daily(n:number){isolate();return daily(n)},

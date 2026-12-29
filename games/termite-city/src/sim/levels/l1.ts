@@ -44,6 +44,9 @@ export class Roof implements Level {
   constructor(public save:Save) {
     this.time=save.seconds
     this.guide=new Guide(save)
+    // The tunnel lip compresses projected samples. Keep the second point
+    // ahead of the walker until the guide refreshes after 1.35 mm.
+    this.guide.trace=(f,p,q)=>route(f,p,q,1.15)
     this.round=save.round
     for (let i=0;i<this.round;i++) {
       const b=save.bites[save.bites.length-this.round+i]
@@ -153,8 +156,9 @@ export class Roof implements Level {
     }
     if (this.near) {
       this.recovery=0
-      if (press || this.tapped || this.auto || guide.help(true,g.icon)) {
-        this.manual=press || this.tapped
+      // A distant tap only chose the route. The action needs a fresh tap here.
+      if (press || tap || this.auto || guide.help(true,g.icon)) {
+        this.manual=press || tap
         if (!this.manual || this.auto) this.save.assisted=true
         guide.assisting=!this.manual
         this.tapped=false

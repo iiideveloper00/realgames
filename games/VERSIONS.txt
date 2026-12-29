@@ -9,7 +9,7 @@ heli-rescue 1e94f58
 dig-builder 60477f7
 mars-base 96fd780
 bee-kingdom 14fe639
-termite-city 8c75ab5
-meerkat-family a203ee1
+termite-city 673c72d
+meerkat-family 1fbb46c
 elephant-herd b00ace0
-penguin-colony bba64c2
+penguin-colony 256181f

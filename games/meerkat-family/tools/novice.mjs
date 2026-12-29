@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {Game} from '../src/game/game.ts'
 import {Journal} from '../src/game/save.ts'
 import {View} from '../src/game/camera.ts'
-import {angle,bearing,distance,rng} from '../src/game/world.ts'
+import {angle,bearing,distance,nearest,rng} from '../src/game/world.ts'
 const start=performance.now()
 import {Worker,isMainThread,workerData,parentPort} from 'node:worker_threads'
 let checks=0,total=0
@@ -44,7 +44,7 @@ for(const type of 'abcde'){
         assert.equal(g.steps[g.slot],level<=2&&!g.den&&g.slot===0?(level===1?'walk':'hill'):g.mark)
         assert(g.mark&&Number.isFinite(g.height)&&Number.isFinite(g.dist)&&Math.abs(distance(g.hero,g.target)-g.dist)<.001)
         assert(distance(g.hero,g.via)+distance(g.via,g.target)<g.dist+5)
-        if(g.def.to&&g.kind!=='pounce')assert.equal(distance(g.def.to,g.target),0)
+        if(g.def.to&&g.kind!=='pounce')assert.equal(distance(g.kind==='hole'?nearest(g.origin):g.def.to,g.target),0)
         if(!m.edge)assert(Math.abs(m.x-(view.dot.x+1)*w/2)<1)
       }
       if(g.live){

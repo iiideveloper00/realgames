@@ -59,21 +59,22 @@ export function landGoal(g:Game){
     case 2:
       if(!k)a.aim(g,0,0,-.57,.58)
       else if(k===1){
-        a.aim(g,1,0,g.z+.19,.34,'catch',undefined,true,true)
-        g.frame.ring.hot=s.time>=9.6||Math.cos(s.time*PI/1.6)<-.04
+        const hot=s.time>=9.6||Math.cos(s.time*PI/1.6)<-.04
+        a.aim(g,1,0,g.z+.19,.34,'catch',undefined,true,true,hot)
+        g.frame.ring.hot=hot
       }
-      else if(k===2){a.aim(g,1,0,s.round?25:12,.9,s.cool>0?'':'hug',undefined,false,s.cool>0);const q=g.frame.ring;q.r=.5;if(a.near){q.x=g.x;q.z=g.z}}
+      else if(k===2){a.aim(g,1,0,s.round?25:12,.9,'hug',undefined,false,s.cool>0,s.cool<=0);const q=g.frame.ring;q.r=.5;if(a.near){q.x=g.x;q.z=g.z}}
       else a.aim(g,2,0,37,1.5,'call')
       break
     case 4:
-      if(!k)a.aim(g,0,0,0,.94,'touch')
+      if(!k)a.aim(g,0,0,0,.94,'touch',undefined,false,false,s.cool<=0)
       else if(k===1){a.aim(g,1,g.x,g.z,.47,'feed',g.y,true,true);g.frame.ring.r=0}
       else if(k===2){a.aim(g,2,g.x,g.z,.51,'call',g.y,true,true);g.frame.ring.r=0}
       else if(s.round<2)a.aim(g,2,s.round===0?-7:6,s.round===0?46:99,1.4)
       else a.aim(g,2,b[BN],b[BN+2],.87)
       break
     case 6:
-      if(!k)a.aim(g,0,4,67,1.3,'slide',undefined,true)
+      if(!k)a.aim(g,0,4,67,1.3,'slide',undefined,true,false,s.cool<=0)
       else a.aim(g,k,4,edgeZ(4)+.73,k===1?.94:1.9,k===2?'dive':'')
   }
 }
@@ -129,8 +130,7 @@ function egg(g:Game){
     if(s.time>=9.6)b[2]=Math.min(-.49,b[2]+.003)
     egg.z=-.14+k*(g.z+.28);egg.roll=k*2.45;egg.cold=clamp(s.time/12)
     b[B.HEADP]=.51;b[BN+B.HEADP]=.52
-    g.frame.ring.hot=k>.52||s.time>=9.6
-    if(a.press&&g.frame.ring.hot){
+    if(a.press){
       g.did('catch');b[B.EGG]=1;g.frame.egg=null;s.bonus=egg.cold<.5;s.skill=s.skill&&s.time<3.2
       g.emit('heart',0,g.y+.9,-.32);g.scene('catch',1.6)
     }

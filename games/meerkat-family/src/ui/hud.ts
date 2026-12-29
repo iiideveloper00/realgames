@@ -110,7 +110,7 @@ export class Hud{
   pause(on:boolean){this.g.pause.manual=on;this.reset();this.pauseChanged();this.update()}
   update(){
     const g=this.g,v=this.v,w=v.width,h=v.height,m=v.marker,t=g.clock
-    const live=g.live&&!g.pause.stopped,title=g.mode==='title',win=g.mode==='win'
+    const live=g.live&&!g.pause.stopped,demo=live&&g.demo,title=g.mode==='title',win=g.mode==='win'
     show(el('title'),title);show(el('portal'),title&&framed)
     show(el('pause'),g.mode==='play'&&!g.pause.stopped)
     show(el('panel'),g.pause.manual);show(el('won'),win)
@@ -130,9 +130,10 @@ export class Hud{
     if(fade||el('veil').style.opacity!=='0')el('veil').style.opacity=String(fade)
     show(el('stick'),live&&!g.den);show(el('mark'),live);show(el('steps'),live&&!g.den)
     const tail=g.kind==='pin'&&g.dist<1.65,dim=tail&&!g.action||g.kind==='hop'&&!inBeat(g)
-    show(el('finger'),live&&g.demo&&!dim);show(el('act'),live&&(!!g.action||tail));
-    el('act').classList.toggle('dim',dim);el('act').classList.toggle('lit',!dim&&(tail||g.kind==='hop'))
-    show(el('cue'),live&&g.watch&&!g.locked)
+    const alarm=g.action==='sky'||g.action==='snake'
+    show(el('finger'),demo&&!dim);show(el('act'),live&&(!!g.action||tail));
+    el('act').classList.toggle('dim',dim);el('act').classList.toggle('lit',!dim&&(tail||g.kind==='hop'||alarm))
+    show(el('cue'),demo&&g.watch&&!g.locked)
     if(!live)return
     const flip=g.data.settings.left,sz=clamp(h*.23,96,118),ax=flip?sz/2+26:w-sz/2-26,ay=h-sz/2-24
     const floating=this.pointer!==-1&&this.side
@@ -141,7 +142,7 @@ export class Hud{
     move(el('stick').firstElementChild as HTMLElement,31*g.mx,-31*g.my)
     if(g.action||tail){
       setIcon(el('act'),g.action||g.mark);move(el('act'),ax-sz/2,ay-sz/2)
-      if(this.oldAction!==g.action)el('act').animate([{scale:'.77'},{scale:'1.08'},{scale:'1'}],{duration:220})
+      if(this.oldAction!==g.action){const at=el('act').style.transform;el('act').animate([.77,1.08,1].map(k=>({transform:at+' scale('+k+')'})),{duration:220})} // 用 scale 屬性會把位移也放大，鈕會飛出畫面
     }
     this.oldAction=g.action
     const mark=el('mark')
@@ -160,15 +161,20 @@ export class Hud{
       if(e.className!==cls)e.className=cls
       setIcon(e,i<g.slot?'check':g.steps[i])
     }
-    if(g.watch&&!g.locked){
+    if(demo&&g.watch&&!g.locked){
       const cue=el('cue'),side=g.delta>0?'none':'translateX(566.67%) scaleX(-1)'
       if(cue.style.transform!==side)cue.style.transform=side
     }
-    if(g.demo){
-      const u=.5-.5*Math.cos(t*4.6),a=angle(bearing(g.hero,g.via)-g.yaw)
-      const dx=g.watch?-Math.sign(g.delta):-Math.sin(a),dy=g.watch?0:-Math.cos(a)
+    if(demo&&!dim){
       const e=el('finger');e.classList.toggle('aided',g.helping)
-      move(e,(g.action?ax:sx+dx*u*46)-19,(g.action?ay+u*7:sy+dy*u*46)-6,g.action?1.15-.23*u:1.12)
+      // 警報只要點一下。短促落下、抬起後停一拍，再重播。
+      const u=alarm?Math.max(0,1-Math.abs(g.idle%1.35-.28)*5):.5-.5*Math.cos(t*4.6)
+      if(g.action)move(e,ax-19,ay-6+(alarm?(u-1)*32:u*7),1.15-.23*u)
+      else{
+        const a=g.watch?0:angle(bearing(g.hero,g.via)-g.yaw)
+        const dx=g.watch?-Math.sign(g.delta):-Math.sin(a),dy=g.watch?0:-Math.cos(a)
+        move(e,sx+dx*u*46-19,sy+dy*u*46-6,1.12)
+      }
     }
   }
 }
