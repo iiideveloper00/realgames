@@ -169,8 +169,10 @@ function wildflowers(scene:T.Scene,m:T.Material,u:Light,jobs:Array<()=>void>){
   }),cap,scene)
   const distant=batch(carpet.geometry,carpet.material,128,scene)
   const frustum=new T.Frustum(),vp=new T.Matrix4(),bound=new T.Sphere()
+  const clusters:{x:number,z:number,rangeSq:number,start:number,end:number}[]=[]
   let count=0
   function cluster(x:number,z:number,r:number,k:number,n:number) {
+    const start=count
     for(let i=0;i<n && count<cap;i++){
       const a=rnd()*tau,d=Math.sqrt(rnd())*r,X=x+Math.sin(a)*d,Z=z+Math.cos(a)*d
       const w=(k===2?8.4:k===3?4.1:k===1?4.8:3.38)*(.58+.68*rnd())*
@@ -179,6 +181,8 @@ function wildflowers(scene:T.Scene,m:T.Material,u:Light,jobs:Array<()=>void>){
       data[j]=X;data[j+1]=groundY(X,Z);data[j+2]=Z;data[j+3]=w;data[j+4]=k
       put(carpet,mat.makeTranslation(X,data[j+1],Z),k,w,w*(k===3?11:k===2?6:9))
     }
+    // 近花最遠 161 公分，整叢在水平面就超出時不用再逐株測。多留 1 公分給 Float32 取整。
+    clusters.push({x,z,rangeSq:(r+162)**2,start,end:count})
   }
   function patch(i:number){
     const p=PATCHES[i]
@@ -202,20 +206,24 @@ function wildflowers(scene:T.Scene,m:T.Material,u:Light,jobs:Array<()=>void>){
     // 遠花在建場時建立一次，視距縮放交給頂點著色器。
     densityUniform.value=density
     distant.count=0
-    for(let i=0;i<count;i++){
-      if((i%10)*.1>=density)continue
-      const j=i*5,w=data[j+3],k=data[j+4],o=low[k],h=w*(k===3?11:k===2?6:9)
-      v.fromArray(data,j)
-      bound.center.copy(v);bound.center.y+=h*.5;bound.radius=h*.62+w
-      if(!frustum.intersectsSphere(bound))continue
-      const d=(v.x-eye.x)**2+(v.z-eye.z)**2+(v.y+h-eye.y)**2
-      if(d>=161**2 || o.count>=o.instanceMatrix.count)continue
-      const blend=T.MathUtils.smoothstep(d,112**2,161**2)
-      const clear=T.MathUtils.smoothstep(d,(w*.58+1)**2,(w+4)**2)
-      if(blend<1 && clear>0){
-        const width=w*(1-blend)*clear
-        mat.compose(v,rot.setFromAxisAngle(up,i*2.4),scale.set(width,w,width))
-        put(o,mat,k,0,(i%11)*.09)
+    for(let c=0;c<clusters.length;c++){
+      const group=clusters[c]
+      if((group.x-eye.x)**2+(group.z-eye.z)**2>group.rangeSq)continue
+      for(let i=group.start;i<group.end;i++){
+        if((i%10)*.1>=density)continue
+        const j=i*5,w=data[j+3],k=data[j+4],o=low[k],h=w*(k===3?11:k===2?6:9)
+        v.fromArray(data,j)
+        const d=(v.x-eye.x)**2+(v.z-eye.z)**2+(v.y+h-eye.y)**2
+        if(d>=161**2 || o.count>=o.instanceMatrix.count)continue
+        bound.center.copy(v);bound.center.y+=h*.5;bound.radius=h*.62+w
+        if(!frustum.intersectsSphere(bound))continue
+        const blend=T.MathUtils.smoothstep(d,112**2,161**2)
+        const clear=T.MathUtils.smoothstep(d,(w*.58+1)**2,(w+4)**2)
+        if(blend<1 && clear>0){
+          const width=w*(1-blend)*clear
+          mat.compose(v,rot.setFromAxisAngle(up,i*2.4),scale.set(width,w,width))
+          put(o,mat,k,0,(i%11)*.09)
+        }
       }
     }
     // 分蜂時花田只在腳下掠過，遠花併進同一批帶莖剪影。

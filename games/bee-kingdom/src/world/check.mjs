@@ -20,6 +20,7 @@ const {Air}=await import('../render/air.ts')
 const {Trail,Ring}=await import('../render/trail.ts')
 const {Fx}=await import('../render/fx.ts')
 const {Pace}=await import('../render/pace.ts')
+const {Engine}=await import('../render/engine.ts')
 const {QUALITY,Post}=await import('../render/post.ts')
 const {BRANCH,HOME,NEWHOME,plant}=await import('../game/field.ts')
 // 只建材質，不開 WebGL。檢查合成步驟有綁到深度與露珠參數。
@@ -132,9 +133,39 @@ const m=new T.Matrix4()
 hero.getMatrixAt(0,m)
 assert.ok(new T.Vector3().setFromMatrixPosition(m).distanceTo(f.p)<.001)
 assert.equal(hero.instanceColor.getY(0),1)
+// 不動的光點不重傳。採蜜時只亮度改變，換花再回來也要恢復正確的花蕊。
+const glow=scene.children.find(o=>o.isPoints && o.geometry.attributes.power).geometry.attributes
+const rods=scene.children.find(o=>o.visible && o.castShadow && o.count===172)
+const still=[glow.position.version,glow.power.version,rods.instanceMatrix.version]
+draw(s)
+assert.deepEqual([glow.position.version,glow.power.version,rods.instanceMatrix.version],still)
 f.nectar=0
-for(let i=0;i<36;i++)draw(s)
+draw(s)
+assert.equal(glow.position.version,still[0])
+assert.equal(glow.power.updateRanges[0].count,2)
+assert.equal(rods.instanceMatrix.version,still[2])
+assert.equal(rods.instanceColor.getY(171),hero.instanceColor.getY(0))
+for(let i=1;i<36;i++)draw(s)
 assert.equal(hero.instanceColor.getY(0),0)
+draw(sunflower)
+assert.ok(!rods.visible && disk.every(o=>o.visible))
+draw(s)
+assert.ok(rods.visible && disk.every(o=>!o.visible))
+assert.equal(rods.instanceColor.getY(0),0)
+
+// 不建立 renderer，只記錄每格是否要求更新陰影。同一物理步可重用，換局與換場不能沿用。
+const engine=Object.assign(Object.create(Engine.prototype),{
+  tick:0,cam:camera,dynamic:{free:true},renderer:{shadowMap:{}},post:{air:{update(){}},render(){}}
+})
+function shadow(state,world=scene){
+  engine.render(world,state)
+  return engine.renderer.shadowMap.needsUpdate
+}
+assert.deepEqual([shadow(s),shadow(s),shadow(s)],[true,false,false])
+assert.deepEqual([shadow(sunflower),shadow(sunflower)],[false,true])
+sunflower.time+=1/60
+assert.deepEqual([shadow(sunflower),shadow(sunflower)],[false,true])
+assert.equal(shadow(sunflower,new T.Scene()),true)
 const ring=new Ring()
 s.target={p:f.p,place:'meadow',r:5,dist:30,icon:'flower'}
 s.bee.p=f.p.clone().addScalar(20)

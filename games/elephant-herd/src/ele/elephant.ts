@@ -10,6 +10,7 @@ type Leg = { u: number; l: number; f: number; off: number; front: boolean; sx: n
 export type Ground = (x: number, z: number) => number
 const t0 = [0, 0, 0], t1 = [0, 0, 0], qa = [0, 0, 0, 1]
 export class Elephant {
+  revision = 0
   pose: Pose; trunk: Trunk; x = 0; y = 0; z = 0; yaw = 0; /** 縮放：1＝成體 */ S = 1
   speed = 0; vx = 0; vz = 0; phase = Math.random(); amp = 0; private legs: Leg[] = []; private px = 0; private pz = 0; private pyaw = 0; turn = 0; private acc = 0; private t = Math.random() * 60; private fresh = true
   /** 耳朵：0 放鬆慢搧、1 全張開（警戒、威嚇） */ alert = 0; private al = 0; /** 趴下 0..1（1＝肚子貼地） */ lie = 0; /** 前腳先撐起來時，後半身還在地上（-1..1，正＝前低） */ rock = 0; /** 身體側傾、俯仰（弧度，外加的搖晃） */ roll = 0; pitch = 0
@@ -89,7 +90,11 @@ export class Elephant {
     const ry = -drop + bob + this.belly * 0.05 * H + br * 0.003; P.solve(0, P.s.n, 0, ry, 0)
     // 腿太直搆不到地：整個身體再低一點
     let need = -9; for (const L of this.legs) this.leg(L, up, (v) => { need = Math.max(need, v) }); this.kneel = damp(this.kneel, clamp(this.kneel + need, 0, H * 0.35), need > 0 ? 24 : 9, dt)
-    this.trunk.floor = (this.ground(this.x + sy * h * 0.9, this.z + cy * h * 0.9) - this.y) / S; this.trunk.update(dt, this.acc, this.turn, A * Math.sin(2 * w)); P.solve(0, P.s.n, 0, ry, 0)
+    this.trunk.floor = (this.ground(this.x + sy * h * 0.9, this.z + cy * h * 0.9) - this.y) / S; this.trunk.update(dt, this.acc, this.turn, A * Math.sin(2 * w))
+    // 第二次只有四肢和鼻子的旋轉變了。三種體型的這兩組骨頭各自連續，沒有其他子骨。
+    P.solve(I['fa.L'], I['hc.R'] + 1)
+    P.solve(I.tr1, I.tr12 + 1)
+    this.revision++
   }
   private leg(L: Leg, up: number, need: (v: number) => void) {
     const P = this.pose, p = P.p, o = L.u * 3, hx = p[o], hy = p[o + 1], hz = p[o + 2], A = this.toModel(L.x, L.y, L.z, t0)

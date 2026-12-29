@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { grab } from '../core/net'
 import { ktx } from '../core/ktx'
 import { fx } from '../core/g'
+import type { Elephant } from './elephant'
 /** tools/elephant.py（或 beasts.py）→ pack.mjs 產生的動物：量化頂點、三層細節共用頂點與貼圖。骨架靜止姿勢只有平移 */
 export type Bone = { n: string; p: string | null; t: [number, number, number] }
 export type Meta = { hip: number; shoulder: number; lidAxis: number[]; eye: number[]; eyeR: number; trunkLen: number; tip: number[]; mouth: number[]; [k: string]: unknown }
@@ -26,7 +27,13 @@ export async function loadBeast(name: string, maxTex = 2048, webp = false, dir =
 const SKIN = /* glsl */`
 attribute vec4 aBi, aBw; attribute vec2 aRow; uniform highp sampler2D tBone; uniform vec4 uDq; varying vec3 vBd; varying float vKind;
 mat4 bm_( float i ) { int r = int(aRow.x + 0.5), c = int(i + 0.5) * 3; vec4 a = texelFetch(tBone, ivec2(c, r), 0), b = texelFetch(tBone, ivec2(c + 1, r), 0), d = texelFetch(tBone, ivec2(c + 2, r), 0); return mat4(a.x, b.x, d.x, 0., a.y, b.y, d.y, 0., a.z, b.z, d.z, 0., a.w, b.w, d.w, 1.); }
-mat4 sk_() { return bm_(aBi.x) * aBw.x + bm_(aBi.y) * aBw.y + bm_(aBi.z) * aBw.z + bm_(aBi.w) * aBw.w; }`
+mat4 sk_() {
+  mat4 skin = bm_(aBi.x) * aBw.x;
+  if (aBw.y > 0.0) skin += bm_(aBi.y) * aBw.y;
+  if (aBw.z > 0.0) skin += bm_(aBi.z) * aBw.z;
+  if (aBw.w > 0.0) skin += bm_(aBi.w) * aBw.w;
+  return skin;
+}`
 const NRM = (webp: boolean) => webp ? 'vec4 gN0 = texture2D(normalMap, vNormalMapUv); vec3 gNt = vec3(gN0.rg, gN0.b);' : 'vec4 gN0 = texture2D(normalMap, vNormalMapUv); vec3 gNt = vec3(gN0.r, gN0.a, clamp(0.698 + gN0.b - gN0.r, 0.05, 1.0));'
 /** 群體批次：同一種動物不論幾隻，每層細節一次繪製。骨架矩陣（世界座標）每隻一列放在貼圖裡。
  *  用法：begin() → 每隻 add(row 資料, 細節層) → end()。data 直接寫 3×4 列主矩陣。 */
@@ -48,7 +55,14 @@ export class Herd {
           float wet_ = max(uWet, vw_ > 1.5 ? vw_ - 2.0 : clamp(vw_, 0.0, 1.0)); diffuseColor.rgb *= 1.32 * mix(vec3(1.0), vec3(0.64, 0.62, 0.61), wet_);`],
         ['#include <roughnessmap_fragment>', NRM(a.webp) + ` float roughnessFactor = roughness * gNt.b * (1.0 - 0.34 * wet_);`],
         ['#include <normal_fragment_maps>', `{ vec2 nxy = (gNt.rg * 2.0 - 1.0) * normalScale;
-          ${detail ? 'vec4 dd = texture2D(tDet, vNormalMapUv * 9.0); float dk = uDet * smoothstep(7.0, 1.5, length(vViewPosition)) * step(0.45, gNt.b); nxy += (dd.rg * 2.0 - 1.0) * 0.9 * dk; diffuseColor.rgb *= 1.0 + (dd.b - 0.5) * 0.7 * dk;' : ''}
+          ${detail ? `float dk = uDet * smoothstep(7.0, 1.5, length(vViewPosition)) * step(0.45, gNt.b);
+          // 分支前先算好紋理梯度，裂紋權重為零的像素不用讀貼圖。
+          vec2 duv = vNormalMapUv * 9.0, dx_ = dFdx(duv), dy_ = dFdy(duv);
+          if (dk > 0.0) {
+            vec4 dd = textureGrad(tDet, duv, dx_, dy_);
+            nxy += (dd.rg * 2.0 - 1.0) * 0.9 * dk;
+            diffuseColor.rgb *= 1.0 + (dd.b - 0.5) * 0.7 * dk;
+          }` : ''}
           vec3 mapN = vec3(nxy, sqrt(max(0.02, 1.0 - dot(nxy, nxy)))); normal = normalize(tbn * mapN); }`],
         /* 耳朵薄，背光會透出暖色；邊緣有一圈塵土的柔光 */
         ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -64,8 +78,39 @@ export class Herd {
     })
   }
   private nl = [0, 0, 0]
-  begin() { this.count = 0; this.nl[0] = this.nl[1] = this.nl[2] = 0 }
+  private rowDirty = [false, false, false]
+  private bonesDirty = false
+  private cache: { el: Elephant; revision: number; x: number; y: number; z: number; yaw: number; S: number }[] = []
+  begin() { this.count = 0; this.nl.fill(0); this.rowDirty.fill(false); this.bonesDirty = false }
+  private row(lod: number, wet: number) {
+    const r = this.count++, i = Math.min(lod, this.geos.length - 1), a = this.rows[i].array, k = this.nl[i]++ * 2
+    wet = Math.fround(wet)
+    if (a[k] !== r || a[k + 1] !== wet) { a[k] = r; a[k + 1] = wet; this.rowDirty[i] = true }
+    return r
+  }
   /** 拿下一列來寫骨架矩陣；回傳起點。wet：這一隻身上多濕（泡過水） */
-  add(lod: number, wet = 0) { const r = this.count++, i = Math.min(lod, this.geos.length - 1), a = this.rows[i].array as Float32Array, k = this.nl[i]++; a[k * 2] = r; a[k * 2 + 1] = wet; return r * this.stride }
-  end() { for (let i = 0; i < this.geos.length; i++) { this.geos[i].instanceCount = this.nl[i]; this.meshes[i].visible = this.nl[i] > 0; if (this.nl[i]) { this.rows[i].clearUpdateRanges(); this.rows[i].addUpdateRange(0, this.nl[i] * 2); this.rows[i].needsUpdate = true } } if (this.count) this.tex.needsUpdate = true }
+  add(lod: number, wet = 0) {
+    this.bonesDirty = true
+    const r = this.row(lod, wet)
+    if (this.cache[r]) this.cache[r].revision = -1
+    return r * this.stride
+  }
+  // 不限格時一次模擬可能畫好幾次。換象、更新姿勢或只改世界座標都必須重寫該列。
+  elephant(e: Elephant, lod: number, wet: number) {
+    const r = this.row(lod, wet)
+    const c = this.cache[r] ??= { el: e, revision: -1, x: 0, y: 0, z: 0, yaw: 0, S: 0 }
+    if (c.el === e && c.revision === e.revision && c.x === e.x && c.y === e.y && c.z === e.z && c.yaw === e.yaw && c.S === e.S) return
+    c.el = e; c.revision = e.revision; c.x = e.x; c.y = e.y; c.z = e.z; c.yaw = e.yaw; c.S = e.S
+    e.write(this.data, r * this.stride)
+    this.bonesDirty = true
+  }
+  end() {
+    for (let i = 0; i < this.geos.length; i++) {
+      this.geos[i].instanceCount = this.nl[i]; this.meshes[i].visible = this.nl[i] > 0
+      if (this.rowDirty[i]) {
+        this.rows[i].clearUpdateRanges(); this.rows[i].addUpdateRange(0, this.nl[i] * 2); this.rows[i].needsUpdate = true
+      }
+    }
+    if (this.bonesDirty) this.tex.needsUpdate = true
+  }
 }

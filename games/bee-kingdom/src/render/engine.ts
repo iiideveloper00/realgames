@@ -15,6 +15,8 @@ export class Engine {
   private elapsed = 0
   private tick = 0
   private current?: T.Scene
+  private shadowBee?: GameState['bee']
+  private shadowTime = -1
   private postQueued = false
   private depth = new T.MeshDepthMaterial()
   private ceiling: Tier['name'] = 'mid'
@@ -45,6 +47,7 @@ export class Engine {
     return this.quality(name)
   }
   resize() {
+    this.shadowBee = undefined // 也涵蓋 WebGL 內容恢復與視錐改變。
     this.cam.aspect = innerWidth / Math.max(innerHeight, 1)
     this.cam.updateProjectionMatrix()
     this.post.resize()
@@ -82,7 +85,15 @@ export class Engine {
     p.storm = s.place === 'meadow' ? s.weather.storm : 0
     p.fade = s.veil
     p.aperture = s.place === 'meadow' ? (s.bee.mode === 'fly' ? .68 : .91) : .54
-    r.shadowMap.needsUpdate = (this.tick++ & 1) === 0 || this.current !== scene
+    // 草原的投影只有近花和蜂身替身。兩次物理步之間，花蜜亮度與粒子不影響深度。
+    // 仍按原來的隔格時機檢查，換場或新一局即使時間相同也不能沿用舊圖。
+    const due = (this.tick++ & 1) === 0 || this.current !== scene
+    r.shadowMap.needsUpdate = due && (this.current !== scene || s.place !== 'meadow' ||
+      this.shadowBee !== s.bee || this.shadowTime !== s.time)
+    if (r.shadowMap.needsUpdate) {
+      this.shadowBee = s.bee
+      this.shadowTime = s.time
+    }
     this.current = scene
     p.render(scene, this.cam)
     if (this.elapsed > 0) this.dynamic.note(this.elapsed, performance.now() - this.start, this.drop)

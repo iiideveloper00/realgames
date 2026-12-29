@@ -127,6 +127,26 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
   const rods=batch(floret(),petal,480,scene,true), glow=halos(scene)
   const tubes=batch(diskFlower(false),petal,364,scene,true)
   const buds=batch(diskFlower(true),petal,150,scene,true)
+  const diskPose=new T.Matrix4()
+  let diskKind=-1
+  function updateDisk(f:Flower,k:number,h:number){
+    // 花蕊相對花盤不會動。換花或姿勢改變才重排，採蜜只改開花部分的亮度。
+    if(k!==diskKind || !diskPose.equals(offset)){
+      diskKind=k
+      diskPose.copy(offset)
+      rods.count=tubes.count=buds.count=0
+      florets(rods,tubes,buds,f,h,offset)
+      flush(rods);flush(tubes);flush(buds)
+      return
+    }
+    const open=k===0?rods:tubes, color=open.instanceColor!
+    if(color.getY(0)!==h){
+      for(let i=0;i<open.count;i++)color.setY(i,h)
+      upload(color,open.count)
+    }
+    open.visible=true
+    buds.visible=k===2
+  }
   const hairs=batch(fuzz(),green,1,scene)
   const levels=new Float32Array(max).fill(-1), references:(Flower|undefined)[]=new Array(max)
   const foot=new T.Vector3(), frustum=new T.Frustum(), vp=new T.Matrix4()
@@ -140,12 +160,15 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
   }
   add(0);hero(0)
   for(let k=1;k<4;k++){ jobs.push(()=>add(k),()=>hero(k)) }
-  all.push(stalks,leaves,rods,hairs,tubes,buds)
+  all.push(stalks,leaves,hairs)
   return (s:GameState,dt:number,cam:T.PerspectiveCamera,hits:SplashSites)=>{
     const flowers=s.flowers, n=Math.min(max,flowers.length)
     for(let j=0;j<all.length;j++) all[j].count=0
+    rods.visible=tubes.visible=buds.visible=false
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
     let nearest=-1,min=Infinity,lit=0
+    let posStart=max,posEnd=0,powerStart=max,powerEnd=0
+    const {pos,power}=glow
     for(let j=0;j<n;j++){
       const f=flowers[j],d=cam.position.distanceTo(f.p)
       if(references[j]!==f){levels[j]=f.nectar;references[j]=f}
@@ -189,15 +212,24 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
           hits.add(v.fromBufferAttribute(petals,index).applyMatrix4(offset))
         }
       }
-      if(hero && (k===0 || k===2))florets(rods,tubes,buds,f,h,offset)
+      if(hero && (k===0 || k===2))updateDisk(f,k,h)
       if(h>.001) {
         v.copy(f.p).addScaledVector(f.n,.11*f.r)
-        glow.pos.setXYZ(lit,v.x,v.y,v.z)
-        glow.power.setXY(lit++,f.r,h)
+        // 按實際繪製順序比對，花進出視野時也能更新移位的光點。
+        if(pos.getX(lit)!==Math.fround(v.x) || pos.getY(lit)!==Math.fround(v.y) || pos.getZ(lit)!==Math.fround(v.z)){
+          pos.setXYZ(lit,v.x,v.y,v.z)
+          posStart=Math.min(posStart,lit);posEnd=lit+1
+        }
+        if(power.getX(lit)!==Math.fround(f.r) || power.getY(lit)!==h){
+          power.setXY(lit,f.r,h)
+          powerStart=Math.min(powerStart,lit);powerEnd=lit+1
+        }
+        lit++
       }
     }
     glow.g.setDrawRange(0,lit)
-    upload(glow.pos,lit);upload(glow.power,lit)
+    if(posEnd>posStart)upload(pos,posEnd-posStart,posStart)
+    if(powerEnd>powerStart)upload(power,powerEnd-powerStart,powerStart)
     for(let j=0;j<all.length;j++)flush(all[j])
   }
 }

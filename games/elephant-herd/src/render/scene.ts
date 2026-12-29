@@ -74,14 +74,14 @@ export class Scene3 {
     // ---- 象
     const hd = Math.hypot(v.me.el.x - cx, v.me.el.z - cz), n0_ = v.mode === 'home' ? 0.3 : hd * 0.26, n1_ = v.mode === 'home' ? 0.6 : hd * 0.56; for (const k of KINDS) { this.herds[k].begin() } let nb = 0, np = 0, n0 = 0; const B = U.uBody.value, P = G.uPush.value
     for (const a of v.actors) { if (!a.on) continue; const e = a.el, x = e.x - cx, z = e.z - cz, d = Math.hypot(x, z), rad = 2.6 * a.S; if (d < 60 && nb < 16) { const y = Math.max(0, 1 - Math.max(0, e.y - ground(e.x, e.z))); B[nb++].set(e.x, e.z, 1.75 * a.S, 0.50 * y) } if (d < 45 && np < 16) P[np++].set(e.x, e.y, e.z, Math.max(0.42, 1.25 * a.S))
-      const lim = d * 0.45 - rad; if (d > rad + 12 && x * dx + z * dz < lim) continue; const H = this.herds[a.kind]; if (H.count >= H.cap) continue; const q = d / a.S; e.write(H.data, H.add(q < 7 && n0++ < 2 ? 0 : q < 17 ? 1 : 2, a.wet + (a === v.me ? 2 : -4 * veil(a, x, z, n0_, n1_)))) }
+      const lim = d * 0.45 - rad; if (d > rad + 12 && x * dx + z * dz < lim) continue; const H = this.herds[a.kind]; if (H.count >= H.cap) continue; const q = d / a.S; H.elephant(e, q < 7 && n0++ < 2 ? 0 : q < 17 ? 1 : 2, a.wet + (a === v.me ? 2 : -4 * veil(a, x, z, n0_, n1_))) }
     for (const k of KINDS) this.herds[k].end(); for (let i = nb; i < 16; i++) B[i].w = 0; eye.uPushN.value = np
     this.beasts(v, dt, cx, cz, dx, dz)
     // ---- 會動的東西
     const D = this.flora.dyn; D.length = 0; for (const p of v.props) if (p.on) D.push({ kind: p.kind === 'fruit' ? 'twig' : p.kind, x: p.x, y: p.y, z: p.z, S: p.S, yaw: p.yaw, lean: p.kind === 'snag' ? p.lean * 1.5 : 0, dir: p.yaw })
     // ---- 大地、草、樹
     if (v.dirty) patchLand(v.dirty[0], v.dirty[1], v.dirty[2], v.dirty[3])
-    const me = v.me.el; this.terrain.update(cx + dx * 12, cz + dz * 12); this.grass.update(cx, cz, dx, dz); this.grass.dens(v.me.S < 0.5 ? 1 : v.me.S < 0.8 ? 0.75 : 0.5); eye.uEyeA.value.set(cx, c.y, cz); eye.uEyeB.value.set(me.x, me.y + 0.55 * me.H * v.me.S, me.z); this.flora.update(cx, cz, dx, dz, this.first); this.water.setWells(v.wells)
+    const me = v.me.el; this.terrain.update(cx + dx * 12, cz + dz * 12); this.grass.update(cam, cx, cz, dx, dz, v.me.S < 0.5 ? 1 : v.me.S < 0.8 ? 0.75 : 0.5); eye.uEyeA.value.set(cx, c.y, cz); eye.uEyeB.value.set(me.x, me.y + 0.55 * me.H * v.me.S, me.z); this.flora.update(cx, cz, dx, dz, this.first); this.water.setWells(v.wells)
     // ---- 特效
     for (const e of v.fx) { if (e.k === 'rumble') { const i = this.ringI++ & 3; U.uRing.value[i].set(e.x, e.z, 0, 1); this.ringT[i] = 0 } else if (e.k === 'ripple') this.water.ripple(e.x, e.z, e.p); else { this.puffs.spawn(e); if (e.k === 'splash' && depthAt(e.x, e.z, v.wells) > 0) this.water.ripple(e.x, e.z, e.p) } }
     for (let i = 0; i < 4; i++) { const q = this.ringT[i] += dt, u = U.uRing.value[i]; u.z = q * 5.5; u.w = Math.max(0, 1 - q / 2.6) * 0.9 }
