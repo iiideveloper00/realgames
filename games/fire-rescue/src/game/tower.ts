@@ -7,7 +7,7 @@ import { COLS, CW, FH, FLOOR, ROWS, SILL, TowerSim, WH, WW, Y0, type TV } from '
 import { Builder } from '../render/geo.ts'
 import { chunks } from '../render/road.ts'
 import { nightSky } from '../render/street.ts'
-import { skyline, roof } from '../render/skyline.ts'
+import { skyline, roof, windowBay, runoff, weatherWall } from '../render/skyline.ts'
 import { mat, patch, PL, tex, W } from '../render/mats.ts'
 import { Truck, TX, TY, strobe } from '../render/truck.ts'
 import { Person } from '../render/people.ts'
@@ -32,19 +32,21 @@ export class Tower {
     this.firstRun = m.id === 'tower' && this.green
     if (this.green && !this.firstRun) this.ease(Math.min(3, fails))
     this.gear = gearOf(h.save.up); this.leak = (m as { cond?: string }).cond === 'lowwater' ? 0.6 : 1; this.speed = (has(h.save, 5) ? 1.25 : 1) * (0.94 + this.gear.speed * 0.06); this.rain = w === 'rain' ? 0.75 : w === 'storm' ? 1 : 0; if (has(h.save, 3)) for (const p of this.sim.people) p.life = p.max = p.max * 1.15
-    const S = this.scene; S.fog = new THREE.Fog(0x120f10, 70, 210); S.add(nightSky(), skyline()); S.add(chunks([[-80, 'home', 3], [-40, 'shop', 12], [0, 'tower', 21], [40, 'home', 30], [80, 'shop', 39]], true));
+    const S = this.scene; S.fog = new THREE.Fog(0x120f10, 70, 210); const sky=nightSky(), city=skyline(); this.owned.push(sky.material,city.material); S.add(sky,city); S.add(chunks([[-80, 'home', 3], [-40, 'shop', 12], [0, 'tower', 21], [40, 'home', 30], [80, 'shop', 39]], true));
     S.add(this.facade()); const T = this.truck; T.g.position.set(TT.x - TX, 0, TT.z); T.ladder.visible = false; S.add(T.g)
     // 會變動的部分：玻璃、火光、燻黑
-    const n = COLS * ROWS, q = new THREE.PlaneGeometry(1, 1); this.panes = new THREE.InstancedMesh(q, mat('glassB'), n); this.glow = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xffffff, fog: false }), n); this.lit = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ map: tex('quilt.webp'), color: 0xffffff }), n); this.soot = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ map: sootTex(), transparent: true, depthWrite: false, fog: false }), n); for (const o of [this.panes, this.glow, this.lit, this.soot]) { o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; S.add(o) } for (let i = 0; i < n; i++) { this.glow.setColorAt(i, new THREE.Color(0, 0, 0)); const k = (i * 7919 + m.tower!.seed * 31) % 97; this.lamps.push(k < 30 ? 1 : k < 72 ? 2 : 0); this.lit.setColorAt(i, k >= 30 ? new THREE.Color(0.07, 0.085, 0.11) : k % 3 ? new THREE.Color(1.5, 0.95, 0.5) : new THREE.Color(0.75, 0.95, 1.1)) }
+    const n = COLS * ROWS, q = new THREE.PlaneGeometry(1, 1); this.panes = new THREE.InstancedMesh(q, mat('glassB'), n); this.glow = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xffffff, fog: false }), n); this.lit = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ map: tex('quilt.webp'), color: 0xffffff }), n); this.soot = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ map: sootTex(), transparent: true, depthWrite: false, fog: false }), n); for (const o of [this.panes, this.glow, this.lit, this.soot]) { o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; S.add(o) } for (let i = 0; i < n; i++) { this.glow.setColorAt(i, new THREE.Color(0, 0, 0)); const k = (i * 7919 + m.tower!.seed * 31) % 97; this.lamps.push(k < 37 ? 1 : k < 89 ? 2 : 0); this.lit.setColorAt(i, k >= 37 ? new THREE.Color(0.24, 0.32, 0.46) : k % 3 ? new THREE.Color(1.5, 0.95, 0.5) : new THREE.Color(0.75, 0.95, 1.1)) }
     for (const v of this.sim.people) { const p = new Person(v.who); if (v.name === '王伯伯') p.m.color.set(0xb8c4d8); if (v.name === '弟弟') p.m.color.set(0xd8c8a8); p.g.position.set(wx(v.c), wy(v.r) + ({ ama: 0.86, agong: 0.86, kid: 0.9, guard: 0.86, cat: SILL, dog: 0.84 }[v.who]), ZF - 0.42); p.g.visible = false; S.add(p.g); this.persons.set(v.id, p); if (v.grille) { const b = new Builder(); for (let i = 0; i < 9; i++) b.cyl('metal', -WW / 2 + (i / 8) * WW, 0, 0, 0.012, 0.012, WH, 6); for (const y of [0.02, WH / 2, WH - 0.04]) b.box('metal', 0, y, 0, WW, 0.025, 0.025, 0.004); const g = b.build(); g.position.set(wx(v.c), wy(v.r) + SILL, ZF + 0.1); S.add(g); this.cuts[v.id] = g } }
     for (const [who, x, z] of [['medic', 24.6, -8.4], ['ff', 25.6, -8.9], ['medic', 23.6, -8.7]] as const) { const p = new Person(who); p.g.position.set(x, 0.15, z); p.g.rotation.y = Math.atan2(25.4 - x, ZO - z); S.add(p.g); this.npc.push(p) }
     this.makeBucket(); this.makeFlag(); this.lamp = new THREE.SpotLight(0xfff0dc, 26, 34, 0.55, 1, 1.25); this.lamp.position.set(0.1, 0.2, 0); this.lamp.target.position.set(0, -0.05, -5); this.cam.add(this.lamp, this.lamp.target, h.vm.root); S.add(this.cam); this.place(); this.resize(); h.hud.el.classList.add('tw') }
   /** 外牆：樓板線、窗洞、每間房的內裝；窗洞是真的凹進去 */
   private facade() {
-    const b = new Builder(), w = COLS * CW, H = Y0 + ROWS * FH, z = ZF, wall = 'facade_tile'; b.quad(wall, [X0, 0, z], [w, 0, 0], [0, 3.05, 0]); for (let r = 0; r <= ROWS; r++) { const y0 = r ? wy(r - 1) + SILL + WH : 3.05, y1 = r < ROWS ? wy(r) + SILL : H + 1; b.quad(wall, [X0, y0, z], [w, 0, 0], [0, y1 - y0, 0]) }
+    const b = new Builder(), stains=new Builder(), w = COLS * CW, H = Y0 + ROWS * FH, z = ZF, wall = 'facade_tile'; b.quad(wall, [X0, 0, z], [w, 0, 0], [0, 3.05, 0]); for (let r = 0; r <= ROWS; r++) { const y0 = r ? wy(r - 1) + SILL + WH : 3.05, y1 = r < ROWS ? wy(r) + SILL : H + 1; b.quad(wall, [X0, y0, z], [w, 0, 0], [0, y1 - y0, 0]) }
     for (let r = 0; r < ROWS; r++) { const y = wy(r) + SILL; for (let c = 0; c <= COLS; c++) { const a = c ? wx(c - 1) + WW / 2 : X0, e = c < COLS ? wx(c) - WW / 2 : X0 + w; b.quad(wall, [a, y, z], [e - a, 0, 0], [0, WH, 0]) } b.box('concrete', X0 + w / 2, wy(r) - 0.12, z + 0.05, w + 0.1, 0.14, 0.16, 0.02)
       for (let c = 0; c < COLS; c++) { const x = wx(c), L = x - WW / 2, R = x + WW / 2, d = 0.24, k = (r * 31 + c * 17) % 7; b.quad('concrete', [L, y, z], [0, 0, -d], [0, WH, 0]); b.quad('concrete', [R, y, z - d], [0, 0, d], [0, WH, 0]); b.quad('concrete', [L, y, z], [WW, 0, 0], [0, 0, -d]); b.quad('concrete', [L, y + WH, z - d], [WW, 0, 0], [0, 0, d]); const Z = z - d, D = 2.3, l = x - CW / 2 + 0.12, rr = x + CW / 2 - 0.12, f = wy(r), top = f + FH - 0.2
         b.quad('plaster', [l, f, Z - D], [rr - l, 0, 0], [0, top - f, 0]); b.quad('plaster', [l, f, Z], [0, 0, -D], [0, top - f, 0]); b.quad('plaster', [rr, f, Z - D], [0, 0, D], [0, top - f, 0]); b.quad('ceiling', [l, top, Z - D], [rr - l, 0, 0], [0, 0, D]); b.quad('wood_floor', [l, f, Z], [rr - l, 0, 0], [0, 0, -D]); b.box('veneer', x + 0.75, f, Z - D + 0.32, 1, 1.9, 0.5, 0.02); b.box('metal', x, y - 0.03, z + 0.03, WW + 0.14, 0.05, 0.1, 0.01); b.box('metal', x, y + WH - 0.02, z + 0.02, WW + 0.14, 0.05, 0.06, 0.01); for (const s of [-1, 1]) b.box('metal', x + s * (WW / 2 + 0.03), y, z + 0.02, 0.06, WH, 0.06, 0.01)
+        windowBay(b,x,y,z,WW,WH,r*13+c*5,this.sim.people.some(v=>v.r===r && v.c===c))
+        if(k===1||k===4)runoff(stains,x+1.28,y+.1,z+.005)
         // 窗洞之外才加窗台、滴水槽和管線，保留籃子與受困者的淨空。
         b.box('concrete',x,y-.11,z+.105,WW+.27,.083,.29,.009)
         b.quad('metalD',[L-.07,y-.144,z+.006],[WW+.14,0,0],[0,.044,0])
@@ -64,7 +66,10 @@ export class Tower {
     b.tube('metalD', [[X0 + 0.35, 0, z + 0.08], [X0 + 0.35, H / 2, z + 0.08], [X0 + 0.35, H, z + 0.08]], 0.055, 8, 8); b.tube('metalD', [[X0 + w - 0.3, 0, z + 0.08], [X0 + w - 0.3, H / 2, z + 0.08], [X0 + w - 0.3, H, z + 0.08]], 0.055, 8, 8); b.box('concrete', X0 + w / 2, H + 0.9, z - 3, w + 0.4, 0.5, 6.6, 0.03); b.quad('concrete', [X0, 0, z - 6], [0, 0, 6], [0, H + 1, 0]); b.quad('concrete', [X0 + w, 0, z], [0, 0, -6], [0, H + 1, 0])
     roof(b,X0,z,w,H+.9,-1,13)
     // 一樓：騎樓鐵門與招牌
-    for (let c = 0; c < COLS; c++) { const x = wx(c), q = (c * 3 + 1) % 8, r = q >> 2; b.quad('shop', [x - 1.42, 0.15, z + 0.04], [2.84, 0, 0], [0, 2.75, 0], 1, [(q % 4) / 4 + 0.004, 0.754 - r * 0.25, (q % 4) / 4 + 0.246, 0.998 - r * 0.25]); b.box('gasgrey', x - 1.45, 0.15, z + 0.08, 0.1, 2.8, 0.12, 0.01) } b.quad('sign2', [X0 + 2, 2.95, z + 0.2], [4.6, 0, 0], [0, 0.62, 0], 1, [0, 0.625, 1, 0.75]); b.quad('sign2', [X0 + 14, 2.95, z + 0.2], [4.6, 0, 0], [0, 0.62, 0], 1, [0, 0.25, 1, 0.375]); return b.build() }
+    for (let c = 0; c < COLS; c++) { const x = wx(c), q = (c * 3 + 1) % 8, r = q >> 2; b.quad('shop', [x - 1.42, 0.15, z + 0.04], [2.84, 0, 0], [0, 2.75, 0], 1, [(q % 4) / 4 + 0.004, 0.754 - r * 0.25, (q % 4) / 4 + 0.246, 0.998 - r * 0.25]); b.box('gasgrey', x - 1.45, 0.15, z + 0.08, 0.1, 2.8, 0.12, 0.01) } b.quad('sign2', [X0 + 2, 2.95, z + 0.2], [4.6, 0, 0], [0, 0.62, 0], 1, [0, 0.625, 1, 0.75]); b.quad('sign2', [X0 + 14, 2.95, z + 0.2], [4.6, 0, 0], [0, 0.62, 0], 1, [0, 0.25, 1, 0.375]); const group=b.build()
+    const streak=new THREE.MeshBasicMaterial({map:sootTex(),transparent:true,opacity:.41,depthWrite:false})
+    this.owned.push(streak,weatherWall(group));group.add(stains.build({map:()=>streak}))
+    return group }
   private makeBucket() { for (const _ of buildRig(this.scene,this.bucket,this.secs)); }
   /** 籃子與梯子的位置（梯子從車頂伸到籃子底） */
   private arm = new THREE.Vector3()
@@ -118,8 +123,12 @@ export class Tower {
     const b=this.holdId || this.jet?'':hot?'straight':a?.icon??''
     const req=g.request(!!b,hot?'sp':'a_tower_'+a?.icon)
     if(req){this.own=req==='manual';if(hot)this.jet=true;else this.holdId=a!.id}
-    const move=g.walking||g.helping||i.mx*dx-i.my*dy>.04
+    // 籃子對準窗口後鏡頭會俯仰，畫面上的箭頭不一定還和世界高度同向。
+    const pin=g.goal?.id===id?g.pin:undefined
+    const toward=pin && (i.mx*(pin.x-view.w/2)+i.my*(pin.y-view.h/2))>.78*Math.hypot(pin.x-view.w/2,pin.y-view.h/2)
+    const move=g.walking||g.helping||toward||i.mx*dx-i.my*dy>.04
     if(move && !near){
+      if(g.helping)g.assisted=true
       this.x+=dx/d*Math.min(d,dt*4.1);this.y+=dy/d*Math.min(d,dt*4.1)
     }
     if(near && !down && g.walking){g.walking=false;if(!g.helping)g.moved('mvt');g.made()}
@@ -140,6 +149,7 @@ export class Tower {
     if(back && this.y<.8){this.unload();g.success()}
     for(const p of this.persons.values())if(p.g.visible)p.update(dt)
     this.cries(dt);this.view(dt,0,0)
+    g.tally(this.people,this.m.need)
     g.world(this.cam,{x,y:ty,z:ZF,id,icon:down?'truck':hot?'straight':a?.icon??(v?.bonus?'paw':'carry')},b,['ladderT','carry','truck'],down?2:near?1:0,[view.w/2,view.h-48])
     if(this.jet||this.holdId||g.walking||this.done)h.coach?.none()
     else if(b)g.show()
@@ -200,8 +210,9 @@ export class Tower {
     const h = this.hug; if (!h) return; h.t += dt; const u = Math.max(0, Math.min(1, (h.t - 1.7) / 0.5)), e = u * u * (3 - 2 * u), s = Math.sign(h.to[0]) || 1; if (h.t < 1.5 && !h.p.hop) h.p.hop = 0.8; h.p.g.position.set(s * 0.62 + (h.to[0] - s * 0.62) * e, h.to[1], -0.44 + (h.to[2] + 0.44) * e); h.p.g.rotation.y = -s * 0.85 + (h.to[3] + s * 0.85) * e; if (u >= 1) this.hug = null }
   private triage() { let b: TV | null = null, m = 1e9; const s = this.sim; for (const v of s.people) { if (v.state !== 'wait') continue; const lo = s.idx(v.r - 1, v.c), k = v.life / v.max - (lo >= 0 ? s.burn[lo] * 0.3 : 0) - s.burn[s.idx(v.r, v.c)] * 0.3 + (v.bonus ? 1 : 0) - (v === this.first ? 0.15 : 0); if (k < m) { m = k; b = v } } this.first = b }
   /** 手臂加一條白毛巾，整條在窗外左右揮 */
+  private owned:THREE.Material[]=[]
   private flag = new THREE.Group(); private cloth!: THREE.Mesh
-  private makeFlag() { const g = new THREE.CapsuleGeometry(0.042, 0.5, 4, 8).translate(0, 0.25, 0), a = new THREE.Mesh(g, patch(new THREE.MeshStandardMaterial({ color: 0xd8a98a, roughness: 0.7 }), { burnable: 0, key: 'arm' })), q = new THREE.PlaneGeometry(0.62, 0.36, 8, 3).translate(0.31, 0.5, 0); this.cloth = new THREE.Mesh(q, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.46, 1.36), side: THREE.DoubleSide })); this.flag.add(a, this.cloth); this.flag.visible = false; this.scene.add(this.flag) }
+  private makeFlag() { const g = new THREE.CapsuleGeometry(0.042, 0.5, 4, 8).translate(0, 0.25, 0), a = new THREE.Mesh(g, patch(new THREE.MeshStandardMaterial({ color: 0xd8a98a, roughness: 0.7 }), { burnable: 0, key: 'arm' })), q = new THREE.PlaneGeometry(0.62, 0.36, 8, 3).translate(0.31, 0.5, 0); this.cloth = new THREE.Mesh(q, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.46, 1.36), side: THREE.DoubleSide })); this.owned.push(a.material,this.cloth.material as THREE.Material); this.flag.add(a, this.cloth); this.flag.visible = false; this.scene.add(this.flag) }
   private wave(t: number) { const v = this.call ?? this.first, F = this.flag, lk = v ? this.leanK.get(v.id) ?? 0 : 0; F.visible = !!v && !v.bonus && !this.done; if (!v || !F.visible) return; F.position.set(wx(v.c) + 0.2 + lk * 0.2, wy(v.r) + SILL + 0.4, ZF - 0.3 + lk * 0.4); F.rotation.set(0.62, 0, -0.1 - lk * 0.45 + Math.sin(t * (6.2 + lk * 2)) * (0.62 + lk * 0.3)); const P = this.cloth.geometry.getAttribute('position') as THREE.BufferAttribute; for (let i = 0; i < P.count; i++) { const u = (i % 9) / 8; P.setZ(i, Math.sin(t * 9 - u * 5) * 0.09 * u); P.setY(i, 0.68 - ((i / 9) | 0) * 0.12 - u * u * 0.16 + Math.sin(t * 11 - u * 6) * 0.03 * u) } P.needsUpdate = true; this.cloth.scale.x = lk < 0.5 && Math.cos(t * 6.2) > 0 ? -1 : 1 }
   /** 擋住接人的那扇火窗 */
   /** 現在該澆的窗：先看擋路的，再看眼前的 */ private get hot() { return this.front >= 0 ? this.front : this.sprayT > 0 ? this.hotW : -1 }
@@ -234,7 +245,7 @@ export class Tower {
       const state = (open ? 1 : 0) | (b > 0.02 ? 2 : 0) | (this.lamps[i] && b < 0.05 && s.soot[i] < 0.25 && !open ? 4 : 0)
       const changed = state ^ this.paneState[i]
       this.paneState[i] = state; dirty |= changed
-      if (changed & 1) this.panes.setMatrixAt(i, this.M.makeScale(open ? 0 : WW, WH, 1).setPosition(x, y + WH / 2, ZF - (this.lamps[i] ? 0.3 : 0.13)))
+      if (changed & 1) this.panes.setMatrixAt(i, this.M.makeScale(open ? 0 : WW, WH, 1).setPosition(x, y + WH / 2, ZF - (this.lamps[i] ? 0.3 : 0.14)))
       if (changed & 2) this.glow.setMatrixAt(i, this.M.makeScale(state & 2 ? CW - 0.3 : 0, 2.6, 1).setPosition(x, wy(r) + 1.4, ZF - 2.5))
       if (changed & 4) this.lit.setMatrixAt(i, this.M.makeScale(state & 4 ? WW : 0, WH, 1).setPosition(x, y + WH / 2, ZF - 0.2))
       if (state & 2) { const f = b * (0.75 + 0.25 * Math.sin(t * (9 + (i % 5)) + i)); this.glow.setColorAt(i, this.C.setRGB(3.2 * f, 1.05 * f, 0.2 * f)); dirty |= 16 }
@@ -259,11 +270,11 @@ export class Tower {
     this.pose(dt, t); this.wave(t); F.update(null, cp, dir, this.tier.flames); this.pt.begin(); for (const v of s.people) if (v.state === 'wait' && !v.bonus) { const w = Math.sin(t * 5.2 + v.c * 2), g = 2.2 + 1.2 * Math.sin(t * 9 + v.r); this.pt.put(K.dot, wx(v.c) + 0.42 + w * 0.2, wy(v.r) + SILL + 0.82 + Math.abs(w) * 0.16, ZF + 0.02, 0.09, 0, 0, 0, g, g, g * 0.86, 0.9) } for (const d of this.drops) { const v = Math.hypot(d.vx, d.vy, d.vz), l = this.fog ? 0.34 : Math.min(1.6, 0.35 + d.t * 7); this.pt.put(K.streak, d.x, d.y, d.z, this.fog ? 0.05 + d.t * 0.16 : 0.032 + d.t * 0.05, (d.vx / v) * l, (d.vy / v) * l, (d.vz / v) * l, 0.86, 0.93, 1, this.fog ? 0.3 * (1 - d.t) : 0.6 * Math.max(0.25, 1 - d.t * 0.5)) } if (this.rain) { const n = this.tier.drops * 1.4; for (let i = 0; i < n; i++) { const k = (i * 0.618034) % 1, f = (t * (1.5 + k * 0.4) + k * 7.7 + i * 0.137) % 1; this.pt.put(K.streak, cp.x + (((i * 0.7548) % 1) - 0.5) * 13 - f * 0.5, cp.y + 4 - f * 8, Math.max(ZF + 0.3, cp.z + (((i * 0.5698) % 1) - 0.35) * 11), 0.011, -0.05, -0.55, 0, 0.55, 0.62, 0.72, 0.26 * this.rain) } } this.pool.draw(this.pt); this.pt.end(); this.pl.render(this.scene, c) }
   setTier(t: Tier) { this.tier = t }
   resize() { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix() }
-  dispose() { this.h.hud.el.classList.remove('tw'); W.uRain.value = 0; this.fl.extra.length = 0; for (const c of PL.uPC.value) c.setRGB(0, 0, 0); this.cam.remove(this.h.vm.root); for (const p of [...this.persons.values(), ...this.npc]) p.dispose(); this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.keep) m.geometry.dispose() }); (this.glow.material as THREE.Material).dispose(); (this.lit.material as THREE.Material).dispose(); (this.soot.material as THREE.Material).dispose(); for (const o of [this.panes, this.glow, this.lit, this.soot]) o.dispose(); this.scene.clear() }
+  dispose() { for(const m of this.owned)m.dispose(); this.h.hud.el.classList.remove('tw'); W.uRain.value = 0; this.fl.extra.length = 0; for (const c of PL.uPC.value) c.setRGB(0, 0, 0); this.cam.remove(this.h.vm.root); for (const p of [...this.persons.values(), ...this.npc]) p.dispose(); this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.keep) m.geometry.dispose() }); (this.glow.material as THREE.Material).dispose(); (this.lit.material as THREE.Material).dispose(); (this.soot.material as THREE.Material).dispose(); for (const o of [this.panes, this.glow, this.lit, this.soot]) o.dispose(); this.scene.clear() }
 }
 let ST: THREE.DataTexture | null = null
 /** 窗戶上方的燻黑：下寬上淡的漸層 */
-function sootTex() { if (ST) return ST; const w = 32, h = 48, d = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = Math.abs(x / (w - 1) - 0.5) * 2, v = y / (h - 1), n = Math.sin(x * 1.7 + y * 0.6) * 0.06 + Math.sin(x * 0.7 - y * 0.35) * 0.08, a = Math.max(0, Math.min(1, (1 - v) * 1.25 + n)) * Math.max(0, 1 - Math.pow(u, 2.2 + v * 2)) * (v < 0.06 ? v / 0.06 : 1); const i = (y * w + x) * 4; d[i] = d[i + 1] = 6; d[i + 2] = 7; d[i + 3] = a * 225 } ST = new THREE.DataTexture(d, w, h); ST.magFilter = ST.minFilter = THREE.LinearFilter; ST.needsUpdate = true; return ST }
+export function sootTex() { if (ST) return ST; const w = 32, h = 48, d = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = Math.abs(x / (w - 1) - 0.5) * 2, v = y / (h - 1), n = Math.sin(x * 1.7 + y * 0.6) * 0.06 + Math.sin(x * 0.7 - y * 0.35) * 0.08, a = Math.max(0, Math.min(1, (1 - v) * 1.25 + n)) * Math.max(0, 1 - Math.pow(u, 2.2 + v * 2)) * (v < 0.06 ? v / 0.06 : 1); const i = (y * w + x) * 4; d[i] = d[i + 1] = 6; d[i + 2] = 7; d[i + 3] = a * 225 } ST = new THREE.DataTexture(d, w, h); ST.magFilter = ST.minFilter = THREE.LinearFilter; ST.needsUpdate = true; return ST }
 let GT: THREE.DataTexture | null = null
 /** 房裡的火光：底下亮、往上往邊暗，帶一點不均勻 */
 function glowTex() { if (GT) return GT; const w = 48, h = 40, d = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = Math.abs(x / (w - 1) - 0.5) * 2, v = y / (h - 1), n = 0.5 + 0.25 * Math.sin(x * 0.9 + y * 0.3) + 0.25 * Math.sin(x * 0.37 - y * 0.8 + 2), g = Math.pow(1 - v, 1.6) * (1 - u * u * 0.55) * (0.65 + 0.35 * n) + 0.06, i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.min(255, g * 255); d[i + 3] = 255 } GT = new THREE.DataTexture(d, w, h); GT.magFilter = GT.minFilter = THREE.LinearFilter; GT.colorSpace = THREE.NoColorSpace; GT.needsUpdate = true; return GT }

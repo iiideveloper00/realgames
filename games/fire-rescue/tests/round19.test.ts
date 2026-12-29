@@ -21,7 +21,14 @@ test('兩關旁樓用原街景亮窗，四面朝外、每 12.8 公尺一張，�
     assert.equal(mat('facadeW').map,tex('facade.webp'))
     assert.equal(mat('facadeW').emissiveMap,tex('facade_e.webp'))
     for(const k of ['facade_tile','concrete','asphalt']){
-      assert.equal((facade.parent!.getObjectByName(k) as Mesh).material,mat(k))
+      const face=(facade.parent!.getObjectByName(k) as Mesh).material as ReturnType<typeof mat>
+      if(k==='facade_tile'){
+        // 分層雨痕只套在事故樓，原始磚紋、法線和粗糙度仍共用。
+        assert.equal(face.customProgramCacheKey(),'frweathered')
+        assert.equal(face.map,mat(k).map)
+        assert.equal(face.normalMap,mat(k).normalMap)
+        assert.equal(face.roughnessMap,mat(k).roughnessMap)
+      }else assert.equal(face,mat(k))
       assert.equal(mat(k).map,tex(k+'.webp'))
       assert.equal(mat(k).normalMap,tex(k+'_n.webp',false))
     }

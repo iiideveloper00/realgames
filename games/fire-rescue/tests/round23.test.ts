@@ -68,7 +68,7 @@ test('十二關舊檔 → 首頁 → 選關 → 暫停重載 → 兩關手勢 �
       a.free();assert.equal(first.scene.children.length,0)
       a=phone(saved);a.menu();a.actions.go()
       assert.equal(a.tw.sim.s.blade,saved.ridge!.cabin.blade)
-      for(const m of M.slice(12)){
+      for(const m of M.filter(m=>m.ridge)){
         const q=a.tw
         assert.equal(q.m,m)
         const directions=new Set(),actions=new Set()

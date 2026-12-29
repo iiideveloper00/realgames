@@ -3,11 +3,11 @@ import { Builder } from './geo.ts'
 import { AMB, PL, W } from './mats.ts'
 import { Person } from './people.ts'
 import { nightSky } from './street.ts'
-import { roof, skyline } from './skyline.ts'
+import { roof, skyline, windowBay, runoff, weatherWall } from './skyline.ts'
 import { Truck, TX, TY, strobe } from './truck.ts'
 import { K, type Flames, type Particles } from './fx.ts'
 import type { Pipeline } from './pipeline.ts'
-import { buildRig } from '../game/tower.ts'
+import { buildRig, sootTex } from '../game/tower.ts'
 import type { BoomSim } from '../sim/boom.ts'
 import type { Tier } from '../quality.ts'
 import { view } from '../game/screen.ts'
@@ -23,6 +23,12 @@ function block(b:Builder,x:number,z:number,w:number,h:number,u:number,near:boole
   b.quad('facadeW',[x,0,z-d],[0,0,d],[0,h,0],1,[u+.5,0,u+1,h/12.8])
   b.quad('facadeW',[right,0,z-d],[-w,0,0],[0,h,0],1,[u,0,u+w/12.8,h/12.8])
   b.box('concrete',x+w/2,h,z-d/2,w+.24,.5,d+.24,.02)
+  for(let r=0;r<h/3.2;r++)for(let j=0;j<w/3.2;j++){
+    if(Math.sin(x*4+j*7+r*13)<.53)continue
+    const a=x+j*3.2+.89,y=r*3.2+.98
+    b.quad((j+r)%3?'paperL':'reflect',[a,y,z+.024],[1.42,0,0],[0,1.29,0])
+    b.quad('metalD',[a+.58,y,z+.04],[.054,0,0],[0,1.29,0])
+  }
   if(!near)return
   b.box('concrete',x+w/2,0,z-.3,w+.5,.16,d+2)
   b.box('metalD',x+w/2,.16,z,w,.32,.18)
@@ -42,6 +48,8 @@ export class BoomView {
   private vec=new THREE.Vector3()
   private sky=nightSky()
   private city=skyline()
+  private wall?:THREE.Material
+  private stains=new THREE.MeshBasicMaterial({map:sootTex(),transparent:true,depthWrite:false,opacity:.69})
   private tier:Tier
   private pl:Pipeline
   private fx:{fl:Flames;pt:Particles}
@@ -52,7 +60,7 @@ export class BoomView {
   }
   *build(){
     const {scene:S,sim:g,truck:T}=this
-    S.fog=new THREE.Fog(0x2e2735,54,180)
+    S.fog=new THREE.Fog(0x393446,23,125)
     S.add(this.sky,this.city)
     yield* T.work(true,true)
     T.g.position.set(BASE.x-TX,0,BASE.z);T.ladder.visible=false;S.add(T.g)
@@ -76,7 +84,7 @@ export class BoomView {
       this.npc.push(p);S.add(p.g);p.g.position.set(x,.06,5.95);p.g.rotation.y=-Math.sign(x)*.7
     }
     yield
-    const b=new Builder(), rows=g.night?8:3, top=rows*3+.85
+    const b=new Builder(), dirt=new Builder(), rows=g.night?8:3, top=rows*3+.85
     // 一直鋪到天際線下，升至屋頂也不會看到地面截斷。
     b.quad('asphalt',[-180,0,180],[360,0,0],[0,0,-360])
     b.box('concrete',0,0,1,32,.13,4,0)
@@ -85,14 +93,14 @@ export class BoomView {
       b.box('markW',side*1.3,.015,STREET,.12,.015,2.2)
       b.box('yellow',0,.015,STREET+side*1.05,2.65,.015,.12)
       for(let j=0;j<3;j++){
-        const x=side*(13.8+j*9.9)-4.8, h=(3+j*2+(side>0?1:0))*3.2, z=-5.5-(j%2)*1.8
+        const x=side*(13.8+j*9.9)-4.8, h=(3+(j*3+(side>0?2:0))%6)*3.2, z=-5.5-(j%2)*1.8
         block(b,x,z,9.6,h,(j+(side>0?2:0))*.25,true)
         if(!j)roof(b,x,z,9.6,h,-1,side<0?5:6)
         else b.box('facade_tile',x+3+j,h+.5,z-3,2.6,1.8,2.4)
       }
       yield
     }
-    for(let j=-5;j<5;j++)block(b,j*13,-23-(j*j%4)*2,12.8,(3+(j+5)*3%5)*3.2,(j+5)%4*.25,false)
+    for(let j=-5;j<5;j++)block(b,j*13,-23-(j*j%4)*2,12.8,(4+(j+5)*5%7)*3.2,(j+5)%4*.25,false)
     // 外牆分層包邊、內凹窗框、窗簾、陽台、雨管與屋頂水塔。
     if(g.night){
       // 頂層留出承接碎板的凹槽。後牆、側牆和下一層樓板始終封住內部。
@@ -109,7 +117,11 @@ export class BoomView {
       for(let i=0;i<4;i++){
         const x=(i-1.5)*3.4, open=g.list.some(q=>Math.abs(q[0]-x)<.01 && Math.abs(q[1]+FLOOR-y)<.1)
         b.box('metalD',x,y-.08,-.51,2.6,2.24,.22)
-        b.box(open?'black':(j+i)%4?'glassB':'veneerL',x,y,-.375,2.35,2,.07)
+        const k=j*7+i*5
+        b.box(open?'veneer':k%3===1?'paperL':k%3?'curtain':'glassB',x,y,-.375,2.35,2,.07)
+        windowBay(b,x,y,-.16,2.35,2,k,open)
+        if(!open && (i===(g.night?3:2) || g.night && !i))
+          dirt.quad('stain',[x-1.42,y+1.62,-.12],[2.84,0,0],[.22,1.51,0],1,[0,0,1,1])
         b.box('concrete',x,y-.16,-.08,2.84,.16,1.25)
         for(const side of [-1,1]){
           b.box('alu',x+side*1.22,y,-.26,.065,2.09,.17)
@@ -119,6 +131,7 @@ export class BoomView {
           b.box('alu',x,y,-.27,.065,2,.16)
           b.box('alu',x,y+1.4,-.26,2.4,.06,.14)
           if((i+j)%3===0){
+            runoff(dirt,x+.92,y-.16,-.215)
             b.box('white',x+.8,y,-.05,.9,.53,.4,.04)
             b.cyl('metalD',x+.7,y+.26,.14,.2,.2,.045,12,1.57)
           }
@@ -147,7 +160,9 @@ export class BoomView {
       const part=q.build();part.position.set(x0,top,0)
       this.slabs.push(part);S.add(part);yield
     }
-    S.add(yield* b.parts());yield
+    const blockGroup=yield* b.parts()
+    this.wall=weatherWall(blockGroup)
+    S.add(blockGroup,dirt.build({map:()=>this.stains}));yield
   }
   private flames=Array.from({length:32},(_,i)=>({x:0,y:0,z:.35,w:0,h:0,k:0,seed:i*.37%1}))
   private flame(x:number,y:number,k:number){
@@ -183,7 +198,7 @@ export class BoomView {
     const cy=Math.max(3.8,s.y+1.1+Math.max(-2.2,Math.min(2.2,g.dy*.4)))
     if(this.lookY<0)this.lookY=cy
     this.lookY+=(cy-this.lookY)*Math.min(1,dt*5)
-    const zoom=1.9*ease((s.reach-2)/2.8), pan=s.x*.61
+    const zoom=4.9*ease(s.reach/4.8), pan=s.x*.72
     c.position.set(4.2+pan+shake*.14*Math.sin(47*t),this.lookY+3.1+shake*.18*Math.cos(31*t),16.4-zoom+shake*2)
     c.lookAt(pan,this.lookY,2);c.updateMatrixWorld()
     for(const [i,p] of this.persons){
@@ -321,7 +336,7 @@ export class BoomView {
     for(const c of PL.uPC.value)c.setRGB(0,0,0)
     for(const p of [...this.persons.values(),...this.npc])p.dispose()
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !o.userData.keep)o.geometry.dispose()})
-    this.sky.material.dispose();this.city.material.dispose();this.scene.clear()
+    this.wall?.dispose();this.stains.dispose();this.sky.material.dispose();this.city.material.dispose();this.scene.clear()
   }
 }
 const NIGHT:[number,number,number]=[.19,.24,.4], DUSK:[number,number,number]=[.62,.48,.39]

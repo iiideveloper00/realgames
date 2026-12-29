@@ -3,10 +3,12 @@
 import { mk } from './sim.mjs'
 const { MISSIONS } = await import('../src/missions.ts'), { World } = await import('../src/game/world.ts'), { Run } = await import('../src/game/run.ts'), { Tower } = await import('../src/game/tower.ts'), { Crash } = await import('../src/game/crash.ts'), { Coach } = await import('../src/game/coach.ts'), { App } = await import('../src/game/app.ts'), { Input } = await import('../src/game/input.ts'), { Hud, controlBoxes } = await import('../src/game/hud.ts')
 const {playBoom}=await import('./boom.mjs')
+import { playHarbor } from './harbor.mjs'
 const {playRidge}=await import('./ridge.mjs')
 const noop = () => {}, dt = 1 / 30
 /** seen：已經會的；o.help：用正式 App.idle 判斷卡住；mistakes：從第幾步開始，每七步失誤一次 */
 export function play(M, how = 'follow', o = {}) {
+  if(M.cushion || M.harbor)return playHarbor(M,how,o)
   if(M.boom)return playBoom(M,how,o)
   if(M.ridge)return playRidge(M,how,o)
   const { save: initial, vm, stub, pl, TIERS } = mk(o.over), save = o.save ?? initial; if (o.fresh) delete save.seen.tut; Object.assign(save.seen, o.seen); const surface = Object.assign(new EventTarget(), { append:noop })

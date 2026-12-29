@@ -1,7 +1,7 @@
 // 三個任務的平面圖、受困者與劇本參數。座標單位公尺；x 向東、z 向南。
 import type { LevelDef, PropDef } from './sim/level.ts'
 import { M6, M7, M8 } from './outskirts.ts'
-export interface MissionDef { ridge?: 'cabin' | 'village'; variant?: number; boom?: 'family' | 'roof'; /** 從車庫開出去兜風：哪一台 */ joy?: 'pump' | 'ladder' | 'rescue'; /** 雲梯救援：高樓外牆 */ tower?: { seed: number }; /** 車禍救援 */ crash?: { seed: number; hard?: boolean }; weather?: 'clear' | 'rain' | 'storm' | 'wind'; /** 趕赴路段 */ drive?: { seed: number; len: number; rain: number; dense: number }; id: string; no: string; title: string; place: string; radio: string; level: LevelDef; need: number; par: number; reward: number; street: 'home' | 'stair' | 'yard' | 'station' | 'park' | 'inn' | 'tunnel'; hose: number; /** 還要把火滅掉 */ fire?: boolean; /** 救出 after 人後全員撤離倒數 */ evac?: { after: number; sec: number; who: string; flare?: LevelDef['ignite'] } }
+export interface MissionDef { cushion?: 'alley' | 'mall'; harbor?: boolean; ridge?: 'cabin' | 'village'; variant?: number; boom?: 'family' | 'roof'; /** 從車庫開出去兜風：哪一台 */ joy?: 'pump' | 'ladder' | 'rescue'; /** 雲梯救援：高樓外牆 */ tower?: { seed: number }; /** 車禍救援 */ crash?: { seed: number; hard?: boolean }; weather?: 'clear' | 'rain' | 'storm' | 'wind'; /** 趕赴路段 */ drive?: { seed: number; len: number; rain: number; dense: number }; id: string; no: string; title: string; place: string; radio: string; level: LevelDef; need: number; par: number; reward: number; street: 'home' | 'stair' | 'yard' | 'station' | 'park' | 'inn' | 'tunnel'; hose: number; /** 還要把火滅掉 */ fire?: boolean; /** 救出 after 人後全員撤離倒數 */ evac?: { after: number; sec: number; who: string; flare?: LevelDef['ignite'] } }
 const P = (t: string, x: number, z: number, r = 0, o: Partial<PropDef> = {}): PropDef => ({ t, x, z, r, ...o })
 export const M1: MissionDef = {
   id: 'kitchen', no: '一', title: '廚房火警', place: '老街 27 號・一樓住家', street: 'home',
@@ -145,4 +145,16 @@ export const M14:MissionDef={
   ...M13, id:'village', no:'十四', title:'守到天亮', place:'山火前線・溪谷村',
   ridge:'village', par:156, reward:8,
 }
-export const MISSIONS: MissionDef[] = [M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14]
+export const M15:MissionDef={
+  ...M10, id:'harbor', no:'十五', title:'港邊貨輪', place:'星港・貨櫃碼頭',
+  harbor:true, need:3, par:210, reward:8, weather:'rain',
+}
+export const M16:MissionDef={
+  ...M10, id:'alley', no:'十六', title:'氣墊接貓', place:'安和老公寓・三樓',
+  cushion:'alley', need:2, par:130, reward:6,
+}
+export const M17:MissionDef={
+  ...M10, id:'mall', no:'十七', title:'暮色百貨', place:'星港老百貨・頂樓',
+  cushion:'mall', need:5, par:220, reward:9, weather:'wind',
+}
+export const MISSIONS: MissionDef[] = [M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, M15, M16, M17]

@@ -77,7 +77,18 @@ export class Drive {
   frame(dt: number, t: number) { const c = this.cam; W.uTime.value = t; W.uIn.value = 0; W.uRain.value = this.rain; W.uCurve.value.copy(this.cur).multiplyScalar(this.done ? Math.max(0, 1 - this.done) : 1); this.fleet.begin(); for (const q of this.cars) this.fleet.put(q.k, q.x, Math.abs(q.bump) * 0.12, q.z, q.r + q.bump * 0.35, q.c); this.fleet.end(); this.folk.update(this.x, this.len, dt); const [r, b] = strobe(t, 1), P = PL.uPL.value, C = PL.uPC.value, x = this.x, near = Math.floor((x + 14) / CH) * CH + 20; mat('taill').emissiveIntensity = this.braked || this.done ? 5 : 2.2
     P[0].set(near, 7, HALF_LAMP, 0.045); C[0].setRGB(4.2, 2.4, 1); P[1].set(near + 20.6, 7, -HALF_LAMP, 0.045); C[1].setRGB(4.2, 2.4, 1); const w = Math.sin(t * 9) * 0.8; P[2].set(x + 3 + w, 3.4, this.z - 1.1, 0.03); C[2].setRGB(1.7 * r, 0.1 * r, 0.05 * r); P[3].set(x + 3 - w, 3.4, this.z + 1.1, 0.03); C[3].setRGB(0.08 * b, 0.24 * b, 1.35 * b); this.beam.position.set(x + 35.2, 0.035, this.z); this.beam.rotation.y = this.truck.g.rotation.y; this.lamp.position.set(x + 3.4, this.rain ? 1.1 : 2.7, this.z); this.lamp.target.position.set(x + 26, 0.1, this.z + this.vz * 0.5); this.fl.extra.length = 0; this.fl.update(null, c.position, FWD, 0); this.pt.begin(); const far = this.len + 30 - c.position.x, D = Math.min(170, far); const fz = -22 + 20 * Math.min(1, far / 170); plume(this.pt, t, c.position.x + D, 6 + fz * 0.1 + W.uCurve.value.y * D * D, fz + W.uCurve.value.x * D * D, 1, 1.15 + 0.7 * Math.min(1, 170 / far) * Math.min(1, far / 170), 18); if (this.rain) { const n = this.tier.drops * 1.6; for (let i = 0; i < n; i++) { const s = (i * 0.618034) % 1, f = (t * (1.5 + s * 0.4) + s * 7.7 + i * 0.137) % 1, px = c.position.x + 1.5 + ((i * 0.7548) % 1) * 17, pz = c.position.z + (((i * 0.5698) % 1) - 0.5) * 17; this.pt.put(K.streak, px - f * this.v * 0.12, 8 - f * 8.4, pz, 0.012, -0.05 * this.v * 0.5, -0.62, 0, 0.55, 0.62, 0.72, 0.3) } } this.pt.end(); this.pl.render(this.scene, c) }
   resize() { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix() }
-  dispose() { this.folk.dispose(); W.uAmbO.value.copy(AMB); W.uCurve.value.set(0, 0); W.uRain.value = 0; for (const c of PL.uPC.value) c.setRGB(0, 0, 0); mat('taill').emissiveIntensity = 2.2; for (const g of this.lib.values()) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose() }); this.scene.traverse((o) => { const m = o as THREE.InstancedMesh; if (!m.isMesh) return; m.geometry.dispose(); if (m.isInstancedMesh) m.dispose() }); this.scene.clear() }
+  setTier(t:Tier){this.tier=t}
+  dispose() { this.folk.dispose(); W.uAmbO.value.copy(AMB); W.uCurve.value.set(0, 0); W.uRain.value = 0; for (const c of PL.uPC.value) c.setRGB(0, 0, 0); mat('taill').emissiveIntensity = 2.2; const geometries=new Set<THREE.BufferGeometry>()
+    const collect=(o:THREE.Object3D)=>{
+      const m=o as THREE.InstancedMesh
+      if(m.isMesh&&!m.userData.keep)geometries.add(m.geometry)
+      if(m.isInstancedMesh)m.dispose()
+    }
+    for(const g of this.lib.values())g.traverse(collect)
+    this.scene.traverse(collect)
+    for(const g of geometries)g.dispose()
+    this.scene.clear()
+  }
 }
 const HALF_LAMP = 5.8, FWD = new THREE.Vector3(1, 0, 0)
 let BT: THREE.DataTexture | null = null

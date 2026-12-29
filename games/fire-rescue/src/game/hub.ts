@@ -2,8 +2,8 @@
 import { MISSIONS, type MissionDef } from '../missions.ts'
 import { call, daily, dayKey, oldKind, shiftDay, type Daily } from '../daily.ts'
 import { qs } from '../qa.ts'
-import { CARDS, CHAL, LIVERY, livery, RANKS, bonusOf, draw, has, rankOf, xpFor } from './meta.ts'
-import { collect, count, tripOf, cost, resync, store, type Save } from './save.ts'
+import { CHAL, LIVERY, livery, RANKS, bonusOf, draw, has, rankOf, xpFor } from './meta.ts'
+import { bad, collect, count, tripOf, cost, resync, store, type Save } from './save.ts'
 import { VEH, type App } from './app.ts'
 import type { Result } from './run.ts'
 import type { Who } from '../render/people.ts'
@@ -17,22 +17,28 @@ export const isDaily = (m: MissionDef): m is Daily => m.id === 'daily'
 const isCall = (m: MissionDef): m is Daily => m.id === 'call'
 /** 天候與現場狀況只用圖示 */
 const marks = (d: Daily) => `${d.weather === 'clear' ? '' : ic(d.weather)}${d.cond === 'none' || d.cond === 'wind' ? '' : ic(d.cond)}`
-const PIC = { cabin:'inn', family: 'tower', house: 'kitchen', floor: 'apartment', depot: 'warehouse', tower: 'tower', crash: 'crash', park: 'park', inn: 'inn', tunnel: 'tunnel' } as const
+const PIC = { alley:'alley', mall:'mall', harbor:'harbor', cabin:'inn', family: 'tower', house: 'kitchen', floor: 'apartment', depot: 'warehouse', tower: 'tower', crash: 'crash', park: 'park', inn: 'inn', tunnel: 'tunnel' } as const
 /** 那一天的題目：打過的照當時那一題，星星才不會掛到別的現場 */
 export const dayOf = (s: Save, q: string): Daily => { const r = s.days[q]; return daily(q, r ? (r.kind && r.kind in PIC ? (r.kind as Daily['kind']) : oldKind(q)) : undefined) }
 /** 這一關的縮圖 */
-export const thumbOf = (m: MissionDef) => (m.ridge ? 'inn' : m.boom ? 'tower' : isDaily(m) || isCall(m) ? PIC[m.kind] : m.id === 'relay' || m.id === 'pipes' ? 'apartment' : m.id)
+export const thumbOf = (m: MissionDef) => (m.cushion ?? (m.harbor ? PIC.harbor : m.ridge ? 'inn' : m.boom ? 'tower' : isDaily(m) || isCall(m) ? PIC[m.kind] : m.id === 'relay' || m.id === 'pipes' ? 'apartment' : m.id))
 /** 有大頭照的人和動物；躺著的三位改放那一關的縮圖 */
 export const FACES: Record<string, 1> = { ama: 1, agong: 1, kid: 1, guard: 1, cat: 1, dog: 1, girl: 1, shiba: 1, boss: 1, hiker: 1, driver: 1 }
 /** 救過人，首頁就換成消防隊門口 */
 export const atHQ = (s: Save) => s.met.length > 0 || Object.keys(s.best).length > 0 || Object.keys(s.days).length > 0
 /** 每一關救得到誰：舊存檔沒記名字，照完成的任務補 */
-const CAST: Record<string, Who[]> = { kitchen: ['ama', 'cat'], apartment: ['agong', 'kid', 'dog'], warehouse: ['guard', 'worker', 'clerk'], tower: ['ama', 'kid'], crash: ['agong', 'dog'], park: ['clerk', 'agong', 'cat'], inn: ['boss', 'hiker', 'girl', 'shiba'], tunnel: ['driver', 'ama', 'kid'], relay: ['agong', 'kid'] }
+const CAST: Record<string, Who[]> = { alley:['cat','ama'], mall:['kid','aunt','girl','uncle','guard'], harbor:['uncle','guard','aunt'], kitchen: ['ama', 'cat'], apartment: ['agong', 'kid', 'dog'], warehouse: ['guard', 'worker', 'clerk'], tower: ['ama', 'kid'], crash: ['agong', 'dog'], park: ['clerk', 'agong', 'cat'], inn: ['boss', 'hiker', 'girl', 'shiba'], tunnel: ['driver', 'ama', 'kid'], relay: ['agong', 'kid'] }
 /** 躺著被抬出來的、摀著眼睛的，康復後是另一個站著揮手的模樣 */
 const WELL: Partial<Record<Who, Who>> = { man: 'uncle', worker: 'uncle', clerk: 'aunt', guard: 'uncle', teen: 'aunt' }
 /** 今天站在門口的人：上次救到的排最前面，最多七位 */
 export const crew = (s: Save): Who[] => { const L = [...s.last.who, ...s.met, ...MISSIONS.filter((m) => s.best[m.id]).flatMap((m) => CAST[m.id] ?? [])].map((w) => WELL[w as Who] ?? (w as Who)).filter((w) => w in FACES || w === 'uncle' || w === 'teen' || w === 'aunt'); const R = [...new Set(L)].slice(0, 7); /* 阿嬤的貓一定跟著她 */ if (R.includes('ama') && !R.includes('cat')) R.splice(R.length > 6 ? 6 : R.length, 1, 'cat'); return R }
-export const pic = (id: string) => `style="background-image:url(./thumb/${id}.webp)"`
+export const pic = (id: string) => {
+  if(id==='harbor'||id==='alley'||id==='mall'){
+    const badge=(id==='harbor'?I.ship:I.inflate).replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ').replace('currentColor','white')
+    return `style="background:center/58% auto no-repeat url(data:image/svg+xml,${encodeURIComponent(badge)}),linear-gradient(#10364959,#032939c2),center/cover url(./thumb/${id==='alley'?'apartment':id==='mall'?'tower':'warehouse'}.webp)"`
+  }
+  return `style="background-image:url(./thumb/${id}.webp)"`
+}
 
 // ── 出勤板：一張圖就是一件，點了就出動 ──
 const insignia=['straight','hose','heat','truck','ladderT','home','badge']
@@ -56,7 +62,6 @@ export function squad(a: App) {
   <div class="sws">${LIVERY.map((l, i) => `<button class="sw ${i === cur ? 'sel' : ''}" data-a="p${i}" aria-label="${l.n}" style="background:${hex(l.c)}" ${l.r <= r ? '' : 'disabled'}>${l.r <= r ? '' : ic('lock')}</button>`).join('')}</div>`,
     { back: () => a.menu(), joy: () => a.joy(), ...Object.fromEntries(VEH.map((_, i) => ['v' + i, () => { if (i === s.veh) { a.audio.horn(); return } s.veh = i; store(s); a.swap(true); squad(a) }])), ...Object.fromEntries(UPS.map((u) => ['u' + u.k, () => { const c = cost(s.up[u.k]); if (s.up[u.k] > 2 || s.pts < c) return; s.pts -= c; s.up[u.k]++; store(s); a.audio.ok(); squad(a) }])), ...Object.fromEntries(LIVERY.map((l, i) => ['p' + i, () => { if (l.r > r) return; s.truck = i; store(s); a.paint(); a.audio.horn(); squad(a) }])) }) }
 const UPS = [{ k: 'air', name: '氣瓶', icon: 'air' }, { k: 'gear', name: '消防衣', icon: 'coat' }, { k: 'pump', name: '水帶', icon: 'hose' }, { k: 'tow', name: '絞盤', icon: 'winch' }] as const
-const afford = (s: Save) => UPS.some((u) => s.up[u.k] < 3 && s.pts >= cost(s.up[u.k]))
 
 /** 城外開了：五關都過了；far＝還沒去過，首頁的地圖會亮起來 */
 export const farOpen = (s: Save) => MISSIONS.slice(0, 5).every((m) => !!s.best[m.id])
@@ -65,7 +70,7 @@ export const farOpen = (s: Save) => MISSIONS.slice(0, 5).every((m) => !!s.best[m
 export const nextOf = (s: Save): MissionDef => MISSIONS.find((m) => !s.best[m.id]) ?? (s.days[today()] ? call(s.call.no, true) : daily(today()))
 interface Paid { gain: number; xp: number; card: { i: number; fresh: boolean }; up: number; ch: string[]; bonus: boolean; fast: boolean; first: boolean }
 export function settle(a: Pick<App, 'save'>, r: Result): Paid {
-  const q = r as Result & { paid?: Paid }; if (q.paid) return q.paid; resync(a.save); const s = a.save, m = r.m, D = isDaily(m), C = isCall(m), key = D ? m.date : m.id
+  const q = r as Result & { paid?: Paid }; if (q.paid) { if(bad.save)store(a.save); return q.paid } resync(a.save); const s = a.save, m = r.m, D = isDaily(m), C = isCall(m), key = D ? m.date : m.id
   const id = D || C ? `${m.id}/${m.date}/${m.kind}` : m.id, prize = s.prizes?.[id]
   const prior = D && s.days[key]?.kind === m.kind ? s.days[key] : D && prize ? { ...prize, time:Infinity, saved:0 } : undefined, old = D ? prior : C ? undefined : s.best[key], rk0 = rankOf(s.xp), f = { t: r.time, water: r.water, heat: r.heat, air: r.air, bd: r.bd, left: r.left, all: r.all, snaps: r.snaps, wet: r.wet }
   let gain = old ? Math.max(0, r.stars - old.stars) : m.reward + r.stars - (D ? 1 : 0); const ch: string[] = []; let bonus = false
@@ -86,13 +91,13 @@ export function settle(a: Pick<App, 'save'>, r: Result): Paid {
   if(D)collect(s,[key])
   if (!D && !C && !s.facts.includes(m.id)) s.facts.push(m.id); const card = draw(s, m.id); if (card.fresh) s.cards.push(card.i); store(s); const rk = rankOf(s.xp); return (q.paid = { gain, xp, card, up: rk > rk0 ? rk : 0, ch, bonus, fast, first: !old }) }
 export function success(a: App, r: Result) {
-  const p = settle(a, r), m = r.m, s = a.save, D = isDaily(m), C = isCall(m), n = D || C ? undefined : MISSIONS[MISSIONS.indexOf(m) + 1], rk = rankOf(s.xp), nx = RANKS[rk + 1], pr = nx ? (s.xp - RANKS[rk].xp) / (nx.xp - RANKS[rk].xp) : 1, L = p.up ? LIVERY.find((l) => l.r === p.up) : undefined, tom = D && m.date === today() ? dayOf(s, shiftDay(m.date, 1)) : null
-  const ck = (i: string, t: string, y: boolean) => `<span class="ck ${y ? 'y' : ''}">${ic(i)}${t}</span>`, b = D || C ? bonusOf(m) : null, ch = b ? ck(b.i, b.n, p.bonus) : (CHAL[m.id] ?? []).map((c) => ck(c.i, c.n, (s.chal[m.id] ?? []).includes(c.k))).join('')
-  a.after(1.7, () => { if (a.mode === 'result') a.audio.say('card_' + p.card.i) })
-  const e = a.screen('shade2 res', `<div class="stars">${[0, 1, 2].map((i) => `<span class="${i < r.stars ? 'y' : ''}" style="animation-delay:${0.35 + i * 0.33}s">${I.star}</span>`).join('')}</div>
-  <div class="row got"><span>${m.ridge?ic('home')+(m.ridge==='village'?5:1):m.id==='pipes'?ic('hose')+'9':ic('person')+r.people}</span>${r.pets ? `<span>${ic('paw')}${r.pets}</span>` : ''}<span class="${p.fast ? 'y' : ''}">${ic('clock')}${m.id==='pipes'?tm(Math.ceil(r.time))+' / '+tm(m.par):tm(r.time)}</span><span class="y">${ic('star')}+${p.gain}</span></div>
-  <div class="row cks">${ch}${D?stamps(s):''}</div>
-  <div class="row rank ${p.up ? 'up' : ''}">${ic('badge')}<div><b>${RANKS[rk].n}</b><div class="bar"><i style="width:${Math.round(pr * 100)}%"></i></div></div>${p.up ? `<em>${RANKS[p.up].perk}</em>` : ''}${L ? `<u style="background:#${L.c.toString(16).padStart(6, '0')}">${ic('truck')}</u>` : ''}</div>
-  ${p.card.fresh ? `<button class="fact" data-a="fact">${ic('book')}<span>${CARDS[p.card.i][0]}</span></button>` : ''}
-  <div class="row"><button class="cta nx" data-a="next" aria-label="下一件">${(n??a.nextJob()).title}${ic('next')}<i ${pic(thumbOf(n ?? a.nextJob()))}></i></button><button class="ib" data-a="re" aria-label="再來一次">${ic('again')}</button><button class="ib ${afford(s) ? 'dot' : ''}" data-a="ups" aria-label="車庫">${ic('badge')}</button><button class="ib" data-a="out" aria-label="回首頁">${ic('home')}</button>${tom ? `<span class="tom">明天${ic('next')}${marks(tom) || ic('clear')}<i ${pic(PIC[tom.kind])}></i></span>` : ''}</div>`,
-    { /* 新的一張只寫標題，想看再點開 */ fact: () => { const f = e?.querySelector('.fact>span:last-child'); if (f) f.textContent = CARDS[p.card.i][1] }, next: () => a.start(n ?? a.nextJob()), ups: () => a.title(() => squad(a)), re: () => a.start(m, true), out: () => a.title() }) }
+  settle(a,r)
+  const m=r.m,n=isDaily(m)||isCall(m)?undefined:MISSIONS[MISSIONS.indexOf(m)+1]
+  const tally=(r.people?ic('person')+r.people:'')+(r.pets?ic('paw')+r.pets:'')
+  a.screen('res', `${bad.save?'<p class="nosave">進度尚未儲存</p>':''}<div class="row got">
+    <div class="stars">${[0,1,2].map(i=>`<span class="${i<r.stars?'y':''}" style="animation-delay:${.35+i*.33}s">${I.star}</span>`).join('')}</div>
+    ${tally?`<span>${tally}</span>`:''}</div>
+    <div class="row"><button class="ib" data-a="re" aria-label="再來一次">${ic('again')}</button><button class="ib" data-a="out" aria-label="回首頁">${ic('home')}</button></div>
+    <button class="cta nx" data-a="next">下一關${ic('next')}</button>`,
+    {next:()=>a.start(n??a.nextJob()),re:()=>a.start(m,true),out:()=>a.title()})
+}

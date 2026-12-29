@@ -1,6 +1,7 @@
 // 所有靜態材質共用一段注入：燒焦、濕潤、火光場、餘燼、環境遮蔽、熱像儀溫度（寫進 alpha）、樓板破洞。
 import * as THREE from 'three'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
+import { previews,upload } from './stream.ts'
 import { leafTex } from './tree.ts'
 import type { FireSim } from '../sim/fire.ts'
 /** 室外的假點光源：路燈、警示燈（不佔真正的燈、不受數量限制） */
@@ -139,21 +140,100 @@ export const texReady = new Map<THREE.Texture, Promise<void>>()
 /* 壓縮貼圖：背景執行緒轉成這支手機吃的格式（ASTC／ETC2／BC），主執行緒只負責交給顯示卡 */
 /* 解碼器要是沒抓到，丟掉重來：同一個載入器會一直記著失敗，全部貼圖都救不回來 */ let KTX: Promise<KTX2Loader> | null = null; const basis = () => (KTX ??= (async () => { const k = new KTX2Loader().setWorkerLimit(2).detectSupport(GL!); try { await k.init(); return k } catch (e) { k.dispose(); KTX = null; throw e } })()); const gate: { ok: () => void; p: Promise<void> } = { ok: () => {}, p: Promise.resolve() }; gate.p = new Promise((r) => (gate.ok = r))
 let GL: THREE.WebGLRenderer | null = null
-export function initTex(r: THREE.WebGLRenderer) { GL = r; void basis().catch(() => {}); gate.ok() }
-async function ktx(t: THREE.CompressedTexture, url: string) { await gate.p; const x = (await (await basis()).loadAsync(url)) as THREE.CompressedTexture, m = x.mipmaps as THREE.CompressedTextureMipmap[]; if (HALF && m.length > 1 && m[0].width >= 900) m.shift(); t.mipmaps = m; t.image = { width: m[0].width, height: m[0].height } as never; t.format = x.format; t.type = x.type; t.minFilter = m.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; /* 送進顯示卡就放掉記憶體裡那份 */ t.onUpdate = () => { t.mipmaps = []; t.onUpdate = null }; t.needsUpdate = true }
-async function png(t: THREE.Texture, url: string) { const i = new Image(); i.src = url; await i.decode(); t.image = i; t.needsUpdate = true }
+let small:ReturnType<typeof previews>|undefined
+const pending:(()=>Promise<void>)[]=[],uploads:Generator<void>[]=[]
+let running=0,generation=0
+export function initTex(r: THREE.WebGLRenderer, alley=false) {
+  GL=r
+  if(alley)small=previews().catch(previews).catch(()=>new Map())
+  void basis().catch(()=>{});gate.ok()
+}
+export function streamFrame(){
+  if(pending.length && running+uploads.length<3){
+    running++
+    void pending.shift()!().finally(()=>running--)
+  }
+  if(!uploads.length)return
+  try{if(uploads[0].next().done)uploads.shift()}catch(e){console.warn(e);uploads.shift()}
+}
+async function timed<T>(p:Promise<T>,ms:number){
+  let timer:ReturnType<typeof setTimeout>|undefined
+  try{
+    return await Promise.race([p,new Promise<never>((_,fail)=>{
+      timer=setTimeout(()=>fail(Error('texture timeout')),ms)
+    })])
+  }finally{clearTimeout(timer)}
+}
+async function full(t:THREE.Texture,url:string){
+  const loader=await timed(basis(),15000)
+  const r=await fetch(url,{signal:AbortSignal.timeout?.(15000)})
+  if(!r.ok)throw Error(url+' '+r.status)
+  const bytes=await r.arrayBuffer()
+  const x=await timed(new Promise<THREE.CompressedTexture>((resolve,reject)=>loader.parse(bytes,resolve,reject)),15000)
+  const m=x.mipmaps as THREE.CompressedTextureMipmap[]
+  if(HALF && m.length>1 && m[0].width>=900)m.shift()
+  x.image={width:m[0].width,height:m[0].height} as never
+  x.minFilter=m.length>1?THREE.LinearMipmapLinearFilter:THREE.LinearFilter
+  x.wrapS=x.wrapT=THREE.RepeatWrapping;x.colorSpace=t.colorSpace;x.anisotropy=t.anisotropy;x.name=t.name
+  return x
+}
+async function ktx(t:THREE.Texture,url:string){
+  await gate.p
+  const blob=await small?.then(images=>images.get(t.name))
+  if(blob){
+    const src=URL.createObjectURL(blob)
+    try{await png(t,src)}catch{
+      // 縮圖損壞仍可用原圖進場。
+      t.copy(await full(t,url))
+      Object.assign(t,{isCompressedTexture:true})
+      return
+    }finally{URL.revokeObjectURL(src)}
+    const epoch=generation
+    const upgrade=async()=>{
+      const hi=await full(t,url)
+      if(epoch===generation)uploads.push(upload(GL!,t,hi))
+      else hi.dispose()
+    }
+    pending.push(()=>upgrade().catch(upgrade).catch(e=>console.warn(url,e)))
+    return
+  }
+  try{t.copy(await full(t,url))}
+  catch(e){
+    // 舊裝置轉碼失敗，仍可使用開場包裡同名的 WebP。
+    const images=await (small??=previews().catch(()=>new Map()))
+    const fallback=images.get(t.name)
+    if(!fallback)throw e
+    const src=URL.createObjectURL(fallback)
+    try{await png(t,src)}finally{URL.revokeObjectURL(src)}
+    return
+  }
+  Object.assign(t,{isCompressedTexture:true})
+  t.onUpdate=()=>{t.mipmaps=[];t.onUpdate=null}
+}
+async function png(t: THREE.Texture, url: string) { const i = new Image(); i.src = url; await timed(i.decode(),12000); t.image = i; t.needsUpdate = true }
 /** 抓不到的貼圖：載入畫面的「重試載入」會再抓一次 */ export const texFail = new Map<THREE.Texture, () => void>()
 const lost = new Map<THREE.Texture, () => Promise<void>>()
 const grab = (t: THREE.Texture, url: string, go: () => Promise<void>) => { texFail.delete(t); const p = go().catch(() => new Promise((ok) => setTimeout(ok, 800)).then(go)).catch((e) => { console.warn(url, e); texFail.set(t, () => void grab(t, url, go)) }); texReady.set(t, p); return p }
 /** 顯示卡的內容不見了：壓縮貼圖送上去之後記憶體裡沒有留，要重抓 */
-export const reTex = () => Promise.all([...lost.values()].map((f) => f()))
+export function reTex(){
+  generation++;small=undefined;pending.length=0
+  for(const g of uploads)g.return(undefined)
+  uploads.length=0
+  return Promise.all([...lost.values()].map(f=>f()))
+}
 /** 環境反射重做一張，換掉所有材質手上的舊的 */
-export function swapEnv(old: THREE.Texture | null, t: THREE.Texture, roots: THREE.Object3D[]) { const f = (m: THREE.Material) => { const q = m as THREE.MeshStandardMaterial; if (old && q.envMap === old) q.envMap = t }; mats.forEach(f); for (const o of roots) o.traverse((c) => { const m = (c as THREE.Mesh).material; if (Array.isArray(m)) m.forEach(f); else if (m) f(m) }) }
+export function swapEnv(old: THREE.Texture | null, t: THREE.Texture | null, roots: THREE.Object3D[]) { const f = (m: THREE.Material) => { const q = m as THREE.MeshStandardMaterial; if (old && q.envMap === old) q.envMap = t }; mats.forEach(f); for (const o of roots) o.traverse((c) => { const m = (c as THREE.Mesh).material; if (Array.isArray(m)) m.forEach(f); else if (m) f(m) }) }
 export function tex(name: string, srgb = true) {
-  const old = cache.get(name); if (old) return old; const raw = name.endsWith('.png'), t: THREE.Texture = raw ? new THREE.Texture() : new THREE.CompressedTexture([], 1, 1), url = './tex/' + name.replace('.webp', '.ktx2'), go = () => (raw ? png(t, url) : ktx(t as THREE.CompressedTexture, url))
-  void grab(t, url, go); if (!raw) lost.set(t, () => grab(t, url, go))
+  const old = cache.get(name); if (old) return old; const raw = name.endsWith('.png'), t: THREE.Texture = new THREE.Texture(), url = './tex/' + name.replace('.webp', '.ktx2'), go = () => (raw ? png(t, url) : ktx(t, url))
+  void grab(t,url,go)
+  if(!raw)lost.set(t,()=>grab(t,url,async()=>{
+    t.dispose()
+    Object.assign(t,{isCompressedTexture:false})
+    t.source=new THREE.Source()
+    await go()
+  }))
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = an(name)
-  cache.set(name, t); return t
+  t.name = name; cache.set(name, t); return t
 }
 interface MO { env?: number; nn?: boolean; t?: string; c?: number; r?: number; m?: number; ns?: number; burn?: number; e?: number; ei?: number; side?: THREE.Side; vc?: boolean }
 const DEF: Record<string, MO> = {
@@ -202,6 +282,7 @@ const BLANK = new THREE.DataTexture(new Uint8Array(4), 1, 1); BLANK.needsUpdate 
 /** 模擬 → GPU：三張小貼圖 */
 export class SimTextures {
   state: THREE.DataTexture; stat: THREE.DataTexture; smoke: THREE.DataTexture; a: Uint8Array; b: Uint8Array; c: Uint8Array
+  private ceiling?:Float32Array
   private vis: { s: Float32Array; d: Float32Array; T: Float32Array }
   sim: FireSim
   constructor(sim: FireSim) {
@@ -210,6 +291,10 @@ export class SimTextures {
     this.a = new Uint8Array(n * 4); this.b = new Uint8Array(n * 4); this.c = new Uint8Array(n * 4); this.vis = { s: new Float32Array(n), d: new Float32Array(n), T: new Float32Array(n) }
     this.state = mk(this.a); this.stat = mk(this.b); this.smoke = mk(this.c)
     W.uState.value = this.state; W.uStat.value = this.stat; W.uSmoke.value = this.smoke; W.uInv.value.set(1 / sim.L.def.w, 1 / sim.L.def.d, nx, nz)
+    if(sim.L.def.id==='park'||sim.L.def.id==='tunnel'){
+      this.ceiling=new Float32Array(n)
+      for(let i=0;i<n;i++)this.ceiling[i]=.88+.16*Math.sin((i%nx)*.21)+.1*Math.cos(Math.floor(i/nx)*.31)
+    }
     this.statics(); this.update(1)
   }
   statics() {
@@ -287,11 +372,11 @@ export class SimTextures {
         if (cnt) { d /= cnt; T /= cnt }
       }
       vis.s[i] += (s.sC[i] - vis.s[i]) * k; vis.d[i] += (d - vis.d[i]) * k; vis.T[i] += (T - vis.T[i]) * k
-      c[o] = Math.min(255, vis.s[i] * 25.5); c[o + 1] = Math.min(255, vis.d[i] * 180); c[o + 2] = Math.min(255, vis.T[i] * 0.255); c[o + 3] = Math.min(255, s.cf[i] * 255)
+      c[o] = Math.min(255, vis.s[i] * 25.5 * (this.ceiling?.[i]??1)); c[o + 1] = Math.min(255, vis.d[i] * 180); c[o + 2] = Math.min(255, vis.T[i] * 0.255); c[o + 3] = Math.min(255, s.cf[i] * 255)
     }
     if (all) this.smoke.needsUpdate = true
   }
   private around() { const { n, nx, room } = this.sim.L, t = new Int32Array(n * 8).fill(-1), D = [1, -1, nx, -nx, nx + 1, -nx - 1, nx - 1, 1 - nx]; for (let i = 0; i < n; i++) { if (room[i] >= 0) continue; let c = 0; for (const q of D) { const j = i + q; if (j >= 0 && j < n && room[j] >= 0) t[i * 8 + c++] = room[j] } } return t }
   /** 戶外場景用不到這三張：換成空白，不然釋放後又被重新傳上顯示卡，每換一次場景就多三張 */
-  dispose() { for (const [k, t] of [['uState', this.state], ['uStat', this.stat], ['uSmoke', this.smoke]] as const) { if (W[k].value === t) W[k].value = BLANK; t.dispose() } }
+  dispose() { this.half?.forEach(q=>q.h.dispose()); this.half=null; for (const [k, t] of [['uState', this.state], ['uStat', this.stat], ['uSmoke', this.smoke]] as const) { if (W[k].value === t) W[k].value = BLANK; t.dispose() } }
 }

@@ -2,7 +2,12 @@
 import { call, daily, shiftDay } from '../src/daily.ts'
 const { play } = await import('./sim.mjs'), { run } = await import('./simtower.mjs'), { run: runC } = await import('./simcrash.mjs'), log = console.log; console.log = () => {}; globalThis.__max = 420; globalThis.__slow = 0.55; let [k = '2026-12-25', n = 10] = process.argv.slice(2), ok = 0, bad = []; const C = k.startsWith('call:') ? +k.slice(5) : -1
 for (let i = 0; i < +n; i++) { const key = C >= 0 ? 'call-' + (C + i) : k, d = C >= 0 ? call(C + i) : daily(k); let r
-  if (d.ridge) {
+  if(d.cushion || d.harbor){
+    const {playHarbor}=await import('./harbor.mjs')
+    const q=playHarbor(d)
+    r={...q,maxHeat:q.G.res?.heat,water:q.G.sim.water}
+    q.G.dispose()
+  }else if (d.ridge) {
     const {playRidge}=await import('./ridge.mjs')
     const q=playRidge(d,'follow',{})
     r={...q,maxHeat:q.G.res?.heat,water:q.G.sim.s.water}

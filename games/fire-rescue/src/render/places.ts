@@ -26,7 +26,7 @@ export class Place {
   update(t: number, near: number, dt = 0.016) {
     for (const p of this.folk) p.update(dt); const [r, bl] = strobe(t, this.on), S = this.at[0], w = Math.sin(t * 9) * 0.6; for (let i = 0; i < 2; i++) { const q = this.lamps[i]; if (!q) continue; PL.uPL.value[i].set(q[0], q[1], q[2], q[3]); PL.uPC.value[i].setRGB(q[4], q[5], q[6]) }
     PL.uPL.value[2].set(S[0] + w, 3.4, S[1] - 1, 0.035); PL.uPC.value[2].setRGB(0.75 * r, 0.1 * r, 0.05 * r); PL.uPL.value[3].set(S[0] - w, 3.4, S[1] + 1, 0.035); PL.uPC.value[3].setRGB(0.05 * bl, 0.2 * bl, 0.8 * bl); for (const o of this.spin) o.rotation.x += dt * this.fan * 26; waterMat().uniforms.uFi.value += (near - waterMat().uniforms.uFi.value) * Math.min(1, dt) }
-  off() { for (const p of this.folk) p.dispose(); for (const c of PL.uPC.value) c.setRGB(0, 0, 0); mat('strobeA').emissiveIntensity = mat('strobeB').emissiveIntensity = 0 }
+  off() { (this.sky?.material as THREE.Material | undefined)?.dispose(); for (const p of this.folk) p.dispose(); for (const c of PL.uPC.value) c.setRGB(0, 0, 0); mat('strobeA').emissiveIntensity = mat('strobeB').emissiveIntensity = 0 }
 }
 const FINE = new Set(['brass', 'paintY', 'canvas', 'orange', 'alu', 'metal', 'metalD', 'amberl'])
 /** 樓房：貼圖立面，朝 face（0 南、1 北、2 東、3 西） */
@@ -58,7 +58,7 @@ class Park extends Place {
     const hs = def.rooms.filter((r) => r.id[0] === 'h'), x0 = hs[0].x, x1 = hs[hs.length - 1].x + hs[hs.length - 1].w, z0 = hs[0].z, z1 = z0 + hs[0].d; for (const [z, s] of [[z0, 1], [z1, -1]]) { for (let x = x0 + 0.6; x < x1; x += 2.62) { b.quad('markW', [x - 0.05, 0.006, s > 0 ? z + 5 : z], [0.1, 0, 0], [0, 0, -5]); b.box('concrete', x + 1.31, 0, z + s * 0.62, 1.7, 0.11, 0.16, 0.03) } b.quad('markW', [x0, 0.006, z + s * 5 + 0.05], [x1 - x0, 0, 0], [0, 0, -0.1]) }
     for (let x = x0 + 4; x < x1 - 2; x += 8) { b.push(x, 0.007, 12.9).quad('markW', [-1.2, 0, 0.07], [1.6, 0, 0], [0, 0, -0.14]).quad('markW', [0.4, 0, 0.3], [0.7, 0, -0.3], [-0.0, 0, -0.3]).pop() } yield
     const H = 2.9, run = (m: string, z: number, y: number, r: number) => b.tube(m, [[x0 + 0.1, y, z], [(x0 + x1) / 2, y, z], [x1 - 0.1, y, z]], r, 6, 8); run('red', 6.6, H - 0.2, 0.055); run('red', 15.4, H - 0.2, 0.055); run('alu', 7.0, H - 0.17, 0.04); run('alu', 14.9, H - 0.18, 0.07); for (let x = x0 + 1.6; x < x1; x += 3.2) for (const z of [6.6, 15.4]) { b.cyl('red', x, H - 0.34, z, 0.012, 0.012, 0.14, 6); b.cyl('brass', x, H - 0.37, z, 0.03, 0.02, 0.035, 8) }
-    b.box('metal', (x0 + x1) / 2, H - 0.5, 9.0, x1 - x0 - 1.2, 0.42, 0.62, 0.02); for (let x = x0 + 1; x < x1; x += 1.6) b.box('metalD', x, H - 0.51, 9.0, 0.04, 0.44, 0.66, 0.004); for (const x of [x0 + 8, x0 + 16]) for (const z of [7.5, 14.5]) { for (let i = 0; i < 4; i++) b.box(i % 2 ? 'black' : 'yellow', x, 0.12 + i * 0.24, z, 0.53, 0.24, 0.53, 0.02) } for (const x of [x0 + 7, x1 - 5]) { b.box('metalD', x, H - 0.52, 11, 0.05, 0.3, 0.05, 0.004); b.box('exitg', x, H - 0.62, 11, 0.08, 0.2, 0.62, 0.01) }
+    b.box('metal', (x0 + x1) / 2, H - 0.5, 9.0, x1 - x0 - 1.2, 0.42, 0.62, 0.02); for (let x = x0 + 1; x < x1; x += 1.6) b.box('metalD', x, H - 0.51, 9.0, 0.04, 0.44, 0.66, 0.004); for (const x of [x0 + 7, x1 - 5]) { b.box('metalD', x, H - 0.52, 11, 0.05, 0.3, 0.05, 0.004); b.box('exitg', x, H - 0.62, 11, 0.08, 0.2, 0.62, 0.01) }
     // 停電時仍可看見防火門上的反光護板、門側指示燈與牆面導線。
     for(const d of def.doors)if(d.id==='lift'||d.id==='booth'){
       const x=x1-.04,z=d.z+d.w!*.5+.21

@@ -1,4 +1,7 @@
-// node tools/novice.mjs [1,2,3,7,13,14] [abcd] [640,915,1200]
+// node tools/novice.mjs [all|1,15,daily-house,call-park,joy-pump] [abcde] [915,640]
+import { Worker,isMainThread,workerData } from 'node:worker_threads'
+import { daily, call, rng, shiftDay } from '../src/daily.ts'
+import { today } from '../src/game/hub.ts'
 import { Vector3 } from 'three'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
@@ -32,7 +35,7 @@ export function phone(index){
   }
   return Object.assign(Object.create(App.prototype),{
     save,pl,input,vm,controls,coach:new Coach(save.seen),fg:true,framed:true,sync:true,mode:'title',noRender:true,
-    hud:stub({el:panel()}),audio:stub(),lost:new Map(),q:{tier:0},soon:[],pinup:noop,
+    active:true,scr:panel(),ui:panel(),hud:stub({el:panel()}),audio:stub(),lost:new Map(),q:{tier:0},soon:[],pinup:noop,
     screen(cls,html,on={}){this.actions=on;this.html=html;return this.panel=panel()}
   })
 }
@@ -54,7 +57,7 @@ function stationary(w){
   for(let n=0;n<180;n++){
     app.input.poll(dt);r.update(dt)
     assert.equal(r.p.x,x);assert.equal(r.p.z,z)
-    if(n<89){assert.ok(g.hidden && !r.trail.m.visible);continue}
+    assert.ok(!g.hidden && r.trail.m.visible && g.pin,'開場就要看得到目的地和光路')
     if(n<93)continue
     assert.ok(!g.hidden && r.trail.m.visible && g.pin.icon==='straight')
     id??=g.goal.id;assert.equal(g.goal.id,id)
@@ -70,27 +73,62 @@ function stationary(w){
   }
   app.free()
 }
-function play(index,kind,w){
-  const m=MISSIONS[index],h=w===640?300:w===915?412:w*9/20
+function play(job,kind,w,seed){
+  const {index,m,label}=job,random=rng(label+'/'+seed),h=w===640?300:w===915?412:w*9/20
   Object.assign(view,{w,h});globalThis.innerWidth=w;globalThis.innerHeight=h
   const app=phone(index),i=app.input
-  app.menu();assert.match(app.html,/data-a="go"/);assert.equal(app.nextJob(),m)
-  app.actions.go()
+  app.menu();assert.match(app.html,/data-a="go"/)
+  if(m.joy){
+    app.save.veh=index;app.actions.more();app.actions.sq();app.actions.joy()
+  }else if(m.id==='daily'){
+    app.start(m)
+  }else{
+    if(m.id==='call'){app.save.days[today()]={stars:1};app.save.call.no=job.no}
+    assert.equal(app.nextJob(),m);app.actions.go()
+  }
+  assert.ok(['play','drive'].includes(app.mode))
+  let operable=Infinity,blank=0,blind=0,jumps=0,previous,prev2,wrongStep='',wander=0,angle=0,interruptions=0
+  const interrupt=mode=>{
+    const r=app.d??app.run??app.tw,clock=()=>[r.t,r.x,r.p?.x,r.p?.z,r.sim?.s?.n,r.sim?.t,r.sim?.n,app.t]
+    const before=clock()
+    if(mode===2)app.pause(true)
+    else{
+      if(mode===3)document.hidden=true
+      else app.away=true
+      app.life();assert.ok(app.frozen)
+      app.frame(performance.now()+10000)
+      document.hidden=false;app.away=false;app.life()
+    }
+    assert.ok(app.paused);app.actions.r()
+    assert.ok(!app.frozen&&!app.paused)
+    assert.deepEqual(clock(),before)
+    interruptions++
+  }
   let ticks=0,first=Infinity,last=0,gap=0,samples=0,progress=0,prev='',due=0,manual=0
   const emit=(b,type,[x,y])=>b.dispatchEvent(Object.assign(new Event(type),{pointerType:'touch',pointerId:2,clientX:x,clientY:y}))
   const tap=(b,at)=>{emit(b,'pointerdown',at);emit(b,'pointerup',at)}
   let debug='',lastGuide
-  for(;ticks<30*650 && app.mode!=='result';ticks++){
+  for(;ticks<30*650 && app.mode!=='result' && app.mode!=='title';ticks++){
     const t=ticks*dt,drive=app.mode==='drive',r=app.run??app.tw,g=drive?app.roadGuide:r.h.guide
     assert.ok(g)
-    if(g!==lastGuide){lastGuide=g;progress=g.progress}
+    if(g!==lastGuide){lastGuide=g;progress=g.progress;previous=prev2=undefined;wrongStep='';wander=0}
+    if(i.enabled || app.actions.p0 || app.panel.querySelector('.basketDrag') && (m.boom||m.ridge))operable=Math.min(operable,t)
     i.poll(dt)
     if(kind==='d' && ticks===0){emit(i.el,'pointerdown',[100,130]);emit(i.el,'pointermove',[100,210]);i.poll(0)}
     if(kind==='d' && ticks===240){emit(i.el,'pointerup',[100,210]);i.poll(0)}
     const d=app.coach.cur,q=g.pin
     const key=d?.id??''
     if(key!==prev){prev=key;due=t+1}
-    const follow=kind==='a',back=kind==='d' && t<8
+    const step=r?.pipes?'pipe'+r.pipes.next+'/'+g.successes:g.goal?.id+'@'+g.action+'#'+g.successes
+    if(kind==='e' && (g.pin || r?.pipes) && g.freeze<=0 && step!==wrongStep && !r?.done && !r?.res){
+      wrongStep=step
+      const op=Math.floor(random()*5)
+      if(op===0 && app.controls.primary)tap(app.controls.primary,actionAt(g.left))
+      else if(op<=1){wander=18+Math.floor(random()*40);angle=random()*Math.PI*2}
+      else interrupt(op)
+    }
+    const follow=kind==='a',back=kind==='d' && t<8 || kind==='e' && wander-->0
+    if(kind==='e' && back){i.mx=Math.cos(angle);i.my=Math.sin(angle)}
     if(!back && (!q || !g.hidden || g.action && (follow || kind==='b')) && (!follow || d && t>=due)){
       const at=follow?d.at:q&&[q.x,q.y]
       if(m.boom && g.pin){
@@ -128,9 +166,23 @@ function play(index,kind,w){
     if(process.env.TRACE && (debug!==g.goal?.id || ticks%120===0)){
       debug=g.goal?.id;console.log(t.toFixed(1),debug,g.action,g.idle.toFixed(1),g.distance.toFixed(1),r?.p?.x.toFixed(2),r?.p?.z.toFixed(2),g.path.at(-1),g.helping,r?.work)
     }
+    if(!r?.done && !r?.res && app.mode!=='result'){
+      const valid=r?.pipes?r.pipes.next!==undefined:g.goal && g.pin && !g.hidden
+      if(valid || g.age<3 || r?.sim?.task==='dawn')blank=0
+      else blind=Math.max(blind,blank+=dt)
+      if(valid && !r?.pipes){
+        const p=g.pin,icons=g.memo.steps.slice(0,-1).split(',')
+        assert.ok(icons.every(k=>I[k]) && new Set(icons).size===3 && icons[g.step]===p.icon && p.icon===g.goal.icon,'steps '+[label,t,icons,p.icon])
+        if(previous && prev2 && prev2.id===g.goal.id && previous.id===g.goal.id &&
+           Math.hypot(p.x-prev2.x,p.y-prev2.y)<8 && Math.hypot(p.x-previous.x,p.y-previous.y)>w*.22){jumps++;console.error('JUMP',label,t,prev2,previous,p.x,p.y,p.off)}
+        prev2=previous;previous={x:p.x,y:p.y,id:g.goal.id}
+      }else previous=prev2=undefined
+    }
     if(ticks%15===0 && !r?.done && !r?.res && app.mode!=='result'){
       samples++
       if(m.id==='pipes'){
+        const expected=[2,3,5,6].includes(r.pipes.next)?'elbow':'pipe'
+        assert.equal(g.memo.steps,'straight,'+expected+',heat1')
         const tiles=r.pipes.cells,j=r.pipes.next,path=[0,1,2,5,4,3,6,7,8]
         assert.ok(j!==undefined && r.pipes.state.left[j]>0 && tiles[j].className==='target')
         assert.ok(path.slice(0,path.indexOf(j)).every(k=>tiles[k].className==='wet'))
@@ -178,7 +230,7 @@ function play(index,kind,w){
         const [endX,endZ]=g.path.at(-1)
         assert.ok(Math.hypot(endX-p.wx,endZ-p.wz)<(p.icon==='straight'?6.95:2.6),'route end '+[t,target.id,endX,endZ,p.wx,p.wz])
         for(let j=1;j<g.path.length;j++){
-          const [x,z]=g.path[j],k=r.w.sim.L.idx(x,z)
+          const [x,z]=g.path[j],k=m.harbor||m.cushion?map.idx(x,z):r.w.sim.L.idx(x,z)
           assert.ok(!map.wall(k) && Math.hypot(x-g.path[j-1][0],z-g.path[j-1][1])<=map.cs+.001,'route gap '+t)
         }
       }
@@ -190,19 +242,63 @@ function play(index,kind,w){
         assert.ok(Math.abs(x-p.x)>=86 || Math.abs(y-p.y)>=89,'button overlap '+[m.id,t,x,y,p.x,p.y,p.k])
       }
     }
+    if((m.harbor || m.cushion) && r.done){
+      assert.ok(g.hidden && !r.trail.m.visible && !i.enabled && !app.coach.cur)
+    }
     if(g.idle>16)throw Error('stuck '+[m.id,kind,t,g.goal?.id,g.distance,r?.p?.x,r?.p?.z])
     manual=g.successes
   }
   const t=ticks*dt
   gap=Math.max(gap,t-last)
-  const fail=app.save.best[m.id]?.stars>0?0:1
-  console.log([w,m.id,kind,first.toFixed(2),gap.toFixed(1),fail,t.toFixed(1),samples,manual].join(' '))
-  assert.equal(app.mode,'result');assert.equal(fail,0);assert.ok(first<=10 && gap<=15)
-  app.actions.out();assert.equal(app.mode,'title');assert.ok(app.actions.go);app.free()
+  const fail=+(m.joy?!app.save.joy[m.joy]:!app.shownResult?.ok)
+  console.log([w,label,kind+(seed||''),operable.toFixed(2),first.toFixed(2),gap.toFixed(2),blind.toFixed(2),jumps,fail,t.toFixed(1),samples,manual,interruptions].join(' '))
+  assert.equal(app.mode,m.joy?'title':'result');assert.equal(fail,0)
+  assert.ok(operable<=6 && first<=10 && gap<=15 && blind<=2 && !jumps,'guidance '+[label,kind,seed,first,gap,blind,jumps])
+  if(!m.joy)app.actions.out()
+  assert.equal(app.mode,'title');app.free()
 }
-if(process.argv[1]===fileURLToPath(import.meta.url))
-for(const w of (process.argv[4]??'640,915,1200').split(',').map(Number)){
-stationary(w)
-for(const n of (process.argv[2]??'1,2,3,7,13,14').split(',').map(Number))
-for(const k of process.argv[3]??'abcd')play(n-1,k,w)
+function cases(){
+  const jobs=MISSIONS.map((m,index)=>({index,m,label:m.id}))
+  const days=new Map()
+  for(let n=0;n<64 && days.size<13;n++){
+    const m=daily(shiftDay('2026-12-27',n))
+    if(!days.has(m.kind))days.set(m.kind,m)
+  }
+  assert.equal(days.size,13)
+  for(const m of days.values())jobs.push({index:MISSIONS.length,m,label:'daily-'+m.kind})
+  for(let no=0;no<8;no++){
+    const m=call(no,true)
+    jobs.push({index:MISSIONS.length,m,no,label:'call-'+m.kind})
+  }
+  for(const [index,joy] of ['pump','ladder','rescue'].entries())jobs.push({m:{joy},index,label:'joy-'+joy})
+  return jobs
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+  const start=performance.now(),filter=(process.argv[2]??'all').split(',')
+  const jobs=cases().filter((j,n)=>filter.includes('all')||filter.includes(String(n+1))||filter.includes(j.label))
+  assert.ok(jobs.length)
+  console.log('width level kind control progress gap blind jumps fail seconds samples actions resumes')
+  if(isMainThread && jobs.length>6){
+    const batches=Array.from({length:4},(_,i)=>jobs.filter((_,n)=>n%4===i).map(j=>j.label))
+    const results=await Promise.all(batches.map(labels=>new Promise((resolve,reject)=>{
+      const worker=new Worker(new URL(import.meta.url),{workerData:labels,argv:process.argv.slice(2)})
+      worker.on('error',reject);worker.on('exit',resolve)
+    })))
+    console.log('batches',results,'total seconds',((performance.now()-start)/1000).toFixed(1))
+    if(results.some(Boolean))process.exitCode=1
+  }else{
+  let count=0,errors=0
+  for(const w of (process.argv[4]??'915').split(',').map(Number)){
+    stationary(w)
+    for(const job of jobs.filter(j=>!workerData || workerData.includes(j.label)))for(const kind of process.argv[3]??'abcde')for(const seed of kind==='e'?[28,119,911]:[0]){
+      const prior=Math.random
+      Math.random=rng('world/'+job.label+'/'+seed)
+      try{play(job,kind,w,seed);count++}
+      catch(e){console.error('FAIL',w,job.label,kind,seed,e.stack);errors++}
+      finally{Math.random=prior;document.hidden=false}
+    }
+  }
+  console.log('passed',count,'failed',errors,'seconds',((performance.now()-start)/1000).toFixed(1))
+  if(errors)process.exitCode=1
+  }
 }

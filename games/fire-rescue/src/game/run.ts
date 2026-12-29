@@ -56,10 +56,12 @@ export class Run {
     this.h.save.pipes=structuredClone(p.state)
     store(this.h.save)
   }
+  pipeSteps(j:number){this.h.guide?.steps(['straight',[2,3,5,6].includes(j)?'elbow':'pipe','heat'],1)}
   turnPipe(i:number,manual=true) {
     const p=this.pipes, {save,coach,audio}=this.h
     if (!p || !this.syncPipes()) return
     if (!p.turn(i)) { coach?.fumble('pipe'); this.h.guide?.miss(); return }
+    if(p.next!==undefined)this.pipeSteps(p.next)
     this.h.guide?.success(!p.state.left[i]?'pipe':'',manual)
     coach?.none()
     if (!p.state.left[i] && !this.h.guide) { if(manual)coach?.did('pipe'); audio.ok() }
@@ -298,6 +300,7 @@ export class Run {
   readonly firstRun: boolean; private rookie = false; /** 這一關還沒過過（每日、臨時的，看倉庫過了沒） */ private newbie = false; private leaveT = 0; private spin = 0; private pushT = 0; private lead0 = 0; private nearA = false; private tilted = 0; private tilt0 = 0
   /** 點到地板的哪裡：太遠、點到牆或家具就不算 */
   private floor(sx: number, sy: number) { const c = this.w.cam, v = this.pv.set((sx / view.w) * 2 - 1, 1 - (sy / view.h) * 2, 0.5).unproject(c).sub(c.position).normalize(); if (v.y > -0.09) return null; const t = c.position.y / -v.y; if (t > 12) return null; const x = c.position.x + v.x * t, z = c.position.z + v.z * t; return this.los(x, z) ? { x, z } : null }
+  private exitTarget?:[number,number]
   private connected=false
   private travel=0
   private flowing=false
@@ -341,7 +344,8 @@ export class Run {
       return point(next.x,next.z,tool,tool==='hook'?tool+'@'+Math.round(next.x)+','+Math.round(next.z):tool)
     }
     if(carry || done && (!m.fire || this.fireOut())){
-      const [x,z]=this.homeTo()
+      // 穿過房間交界時房號會短暫變成 -1，這趟仍沿原出口走。
+      const [x,z]=this.exitTarget??=this.homeTo()
       return point(x,z,'out')
     }
     if(!hose.held && hose.dropAt && !op?.busy)return point(...hose.dropAt,'hose')
@@ -350,7 +354,8 @@ export class Run {
       if(pan)return point(pan.x,pan.z,'lid')
     }
     const f=this.canSpray && this.nozzle(dt,done)
-    if(f && (done || this.flowing))return f
+    // 初次出勤的水柱示範還在等操作，不能因為過了 15 秒就把按鈕換成門。
+    if(f && (done || this.flowing || m.id==='kitchen' && !hose.used && !this.inside))return f
     let who:Vic|undefined,score=Infinity
     for(const v of this.vics)if(v.state==='wait' && (!v.bonus || this.los(v.x,v.z) && Math.hypot(p.x-v.x,p.z-v.z)<2.6)){
       const d=Math.hypot(p.x-v.x,p.z-v.z)
@@ -414,6 +419,8 @@ export class Run {
         D.state='open';D.target=1;h.audio.latch();h.audio.creak()
       }}
     }else if(v && d<1.85 && this.los(v.x,v.z))action={id:t.id,icon:t.icon,label:'救人',run:()=>this.lift(v)}
+    // 絞盤能不能操作由鋼索端點判定，指路的落腳點在車道旁，兩者有偏移。
+    else if(t.icon==='winch' && !this.carry)action=op?.late()[0]
     else if(!door && !v && !fire && !this.carry && d<2.6){
       if(t.icon==='out' && this.inExit() && this.canLeave())action={id:'leave',icon:'truck',label:'收隊',run:()=>this.finish(true)}
       else if(t.icon==='lid' && d<1.9 && this.los(t.x,t.z))action={id:'lid',icon:'lid',label:'蓋鍋蓋',run:()=>{s.gasOn=false;s.lid();h.audio.axe(true)}}
@@ -442,6 +449,7 @@ export class Run {
     if(!mx && !my)p.vx=p.vz=0
     const beforeX=p.x,beforeZ=p.z
     p.update(dt,mx,my,g.auto?undefined:hose.allow)
+    if(g.helping && (p.x!==beforeX || p.z!==beforeZ))g.assisted=true
     if((mx||my) && Math.hypot(t.x-p.x,t.z-p.z)<d-.001 && !g.helping){
       this.travel+=Math.hypot(p.x-beforeX,p.z-beforeZ)
       if(this.travel>.32){
@@ -494,16 +502,15 @@ export class Run {
     }
     this.knock(dt);op?.update(dt)
     for(const v of this.vics)this.vic(v,dt)
-    if(this.carry && this.inExit()){this.deliver();g.success();this.target=undefined}
+    if(this.carry && this.inExit()){this.deliver();this.exitTarget=undefined;g.success();this.target=undefined}
     for(const n of this.npc)n.update(dt)
     this.events(dt)
     if(g.auto)p.heat=Math.min(p.heat,.92)
-    if(this.evac){
-      this.evacT-=dt
-      if(this.inExit() && this.people>=m.need)this.leftT=this.evacT
-      else if(this.evacT<=0 && !g.auto)this.big()
-    }
     this.vitals(dt)
+    if(this.evac){
+      if(this.inExit() && this.people>=m.need)this.leftT=this.evacT
+      h.hud.count(this.done || g.auto && this.evacT<=12 ? -1 : this.evacT)
+    }
     if(this.people>=m.need && m.fire)this.mop+=dt
     if(this.canLeave() && this.inExit() && !this.carry && !this.done)this.finish(true)
     this.hud(dt,want)
@@ -514,6 +521,7 @@ export class Run {
       cam.lookAt(t.x,t.y,t.z)
     }
     this.trail.update(dt,this.t,true)
+    if(m.need>1)g.tally(this.people,m.need)
     const stage=this.carry || this.canLeave()?2:fire || door || op && !op.done?0:1
     if(action)t={...t,icon:action.icon}
     g.world(cam,t,this.work || this.flowing?'':button,[op?'hose':m.fire?'straight':'door','carry','out'],stage)
@@ -529,7 +537,7 @@ export class Run {
       const g=h.guide,j=this.pipes.next
       if(!this.done && g && j!==undefined){
         g.tick(dt,'pipe'+j,this.pipes.state.left[j])
-        g.steps(['straight',[2,3,5,6].includes(j)?'elbow':'pipe','heat'],1)
+        this.pipeSteps(j)
         if(g.due('pipe')){g.consume();this.turnPipe(j,false)}
         else g.show({id:'pipe',kind:'tap',at:'.pipes [data-a=p'+j+']'})
       }else if (!this.done && h.coach) this.pipes.teach(h.coach,dt)
@@ -675,5 +683,5 @@ export class Run {
     const ex = p.breath % 1; u.uMask.value = this.mask; u.uBreath.value = (ex > 0.4 && ex < 0.9 ? Math.sin(((ex - 0.4) / 0.5) * 3.14) : 0) * (0.35 + p.heat * 0.5) * (this.tic ? 0.3 : 1); u.uWetV.value = Math.min(0.9, this.wetV); u.uHeatV.value = Math.max(this.dmg, Math.max(0, p.heat - 0.35) * 1.5); u.uFlash.value = this.flash; u.uDark.value = Math.max(0, p.heat - 0.75) * 2.2 + (p.air <= 0 ? 0.35 : 0) + (this.falling ? this.falling : 0); u.uHaze.value = Math.min(1, Math.max(0, p.temp - 60) / 260); u.uSat.value = 1 - Math.max(0, p.heat - 0.6) * 0.9; u.uFade.value = Math.max(this.fade, this.done && !this.res?.ok ? 1 - this.over : 0)
     h.audio.mix({ fire: W0.near, roar: W0.roar, flow: hose.flow, fog: hose.fog, steam: this.steamA, breath: p.breath, rate: p.rate, mask: true, low: p.air < 0.2, amb: this.inExit() ? 1 : 0.4 }) }
   draw() { this.hose.draw(this.w.pt); this.op?.draw(this.w.pt) }
-  dispose() { this.trail.dispose(); this.setCarry(null); this.w.cam.remove(this.h.vm.root); this.hose.dispose(); this.op?.dispose(); for (const v of [...this.vics.map((q) => q.p), ...this.npc]) v.dispose(); const u = this.w.pl.comp.uniforms; for (const k of ['uMask', 'uBreath', 'uWetV', 'uHeatV', 'uTic', 'uFlash', 'uDark', 'uHaze', 'uFade']) u[k].value = 0; u.uSat.value = 1 }
+  dispose() { this.carry=null; this.trail.dispose(); this.setCarry(null); this.w.cam.remove(this.h.vm.root); this.hose.dispose(); this.op?.dispose(); for (const v of [...this.vics.map((q) => q.p), ...this.npc]) v.dispose(); const u = this.w.pl.comp.uniforms; for (const k of ['uMask', 'uBreath', 'uWetV', 'uHeatV', 'uTic', 'uFlash', 'uDark', 'uHaze', 'uFade']) u[k].value = 0; u.uSat.value = 1 }
 }

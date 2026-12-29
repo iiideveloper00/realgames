@@ -188,8 +188,10 @@ for(const id of ['tower','crash','pipes']) test('6 '+id+' 正式 Host 當幀結�
   const paid=S.load()
   assert.ok(paid.best[id] && paid.xp>0); assert.equal(app.mode,'play')
   for(let n=0;n<45 && app.mode==='play';n++) (app.run??app.tw).update(.05)
-  assert.equal(app.mode,'result'); assert.equal(app.page.cls,'shade2 res')
-  if(id==='pipes') assert.match(app.page.html,/0:46 \/ 0:45/)
+  assert.equal(app.mode,'result'); assert.equal(app.page.cls,'res')
+  assert.deepEqual([...app.page.html.matchAll(/data-a="([a-z]+)"/g)].map(m=>m[1]),['re','out','next'])
+  assert.match(app.page.html,/下一關/);assert.doesNotMatch(app.page.html,/0:46|class="rank|class="fact/)
+  if(id==='pipes') assert.equal(paid.best[id].time,45.8)
   assert.deepEqual(S.load(),paid)
 }))
 

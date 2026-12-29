@@ -5,7 +5,7 @@ import { I } from './icons.ts'
 import { view } from './screen.ts'
 import type { Demo } from './coach.ts'
 import type { Host } from './run.ts'
-import { find, type Grid } from './auto.ts'
+import { beside, find, type Grid } from './auto.ts'
 
 export type Point = [number,number]
 export type Destination = { x:number; z:number; y:number; icon:string; id:string }
@@ -73,6 +73,8 @@ export class Guidance {
   private raisedFrom=0
   private lastY=0
   private hidden=true
+  deck=false
+  standby='' // 推車時仍顯示下一個操作，抵達才點亮。
   private ended=false
   hide(ended=true){
     this.ended ||= ended
@@ -93,6 +95,7 @@ export class Guidance {
     this.root?.remove?.()
     const el=this.root=$('<div class="rescue"><div class="beam"></div><div class="steps"></div><div class="halo"></div><div class="beacon24"><b></b><i></i><small></small></div><button class="primary" hidden></button><div class="spark">'+I.star+I.check+I.star+'</div></div>')
     this.host.input.guideRoot=el;root.append(el)
+    const prev=this.memo
     this.memo={}
     for(const k of ['beam','steps','halo','beacon24','beacon24 b','beacon24 i','beacon24 small','primary','spark'])this.ui[k]=el.querySelector<HTMLElement>('.'+k)!
     const i=this.host.input
@@ -101,6 +104,9 @@ export class Guidance {
     i.pickPin=(x,y)=>this.hit(x,y)?this.pin!:null
     el.dataset.stick=stick?'1':'0'
     this.visibility(this.hidden)
+    if(prev.steps)this.steps(prev.steps.slice(0,-1).split(','),this.step)
+    if(prev.tally)this.ui.steps.dataset.tally=this.memo.tally=prev.tally
+    if(prev.path)this.ui.beam.style.transform=this.memo.path=prev.path
     if(this.pin)this.paint()
   }
   private set(k:string,v:string,f:(v:string)=>void){if(this.memo[k]!==v){this.memo[k]=v;f(v)}}
@@ -111,12 +117,11 @@ export class Guidance {
   miss(){this.wrong++;if(this.slow)this.idle=Math.max(3,this.idle)}
   made(){this.idle=this.away=this.wrong=0;this.progress++}
   success(lesson='',manual=true){
-    if(!manual || this.helping && !lesson)this.consume()
+    if(!manual || this.helping && this.assisted && !lesson)this.consume()
     if(manual && lesson){this.waiting=false;this.host.coach?.did(lesson)}
     const first=manual && lesson && !this.first.has(lesson)
     if(first)this.first.add(lesson)
-    this.visibility(true)
-    this.glance=1;this.made();this.feedback(!!first)
+    this.glance=.26;this.made();this.feedback(!!first)
     this.walking=this.helping=false;this.routeTime=0;this.lastId=''
   }
   moved(lesson:string){
@@ -137,11 +142,13 @@ export class Guidance {
   tick(dt:number,id:string,d:number,held=false){
     this.glance=Math.max(0,this.glance-dt)
     this.age+=dt;this.idle+=dt;this.returnTime=Math.max(0,this.returnTime-dt)
-    if(this.lastId!==id){this.best=this.lastDist=d;this.lastId=id;this.routeTime=0}
+    if(this.lastId!==id){this.away=0;this.best=this.lastDist=d;this.lastId=id;this.routeTime=0}
     const i=this.host.input,push=Math.hypot(i.mx,i.my)>.06
     this.touching=held||i.touching
-    if(this.touching){
-      if(this.waiting)this.idle=0
+    if(this.touching||push)this.age=Math.max(3,this.age)
+    if(this.idle>=20 && this.idle-dt<20)this.host.coach?.none()
+    if(this.touching && !(push && this.returnTime>0 && this.helping)){
+      if(this.waiting || this.idle>=20)this.idle=0
       this.waiting=false
       if(this.helping){this.helping=false;this.returnTime=0;this.idle=0}
     }
@@ -155,25 +162,26 @@ export class Guidance {
     }
     else if(!push || d<this.lastDist-.01)this.away=0
     this.lastDist=d;this.distance=d
-    if(this.auto && !this.waiting && !this.touching && (this.idle>=6 || this.away>=6) && !this.helping){
-      this.assist();this.returnTime=2
+    if(!this.deck && this.auto && !this.waiting && (this.away>=6 || !this.touching && this.idle>=24) && !this.helping){
+      this.helping=true;this.returnTime=2
     }
     if((this.timer-=dt)<=0 && d>.4 && d<9 && (push||this.walking||this.helping)){
       this.host.audio.click(.035,850+500/(1+d));this.timer=.32+d*.12
     }
   }
   due(lesson:string){
-    return this.auto && !this.waiting && !this.touching && this.idle>=(this.host.save.seen['c_'+lesson]?20:10)
+    const delay=this.host.save.seen['c_'+lesson]?20:this.deck && this.slow?10:24
+    return this.auto && !this.waiting && !this.touching && this.idle>=delay
   }
   // 點下時和放開時若已換目標，不會誤做下一件事。
   request(ready:boolean,lesson:string){
     const i=this.host.input
     let press=i.take('primary') || i.take('act') || i.take('sprayd')
-    if(press)this.waiting=false
+    if(press){this.waiting=false;this.age=Math.max(3,this.age)}
     while(i.take('tap')){
       this.waiting=false
       const [x,y]=i.tap
-      if(i.tapPin ? i.tapPin.icon!==this.pin?.icon || i.tapPin.wx!==this.pin?.wx || i.tapPin.wz!==this.pin?.wz : !this.hit(x,y)){this.miss();continue}
+      if(i.tapPin ? i.tapPin.goalId!==this.lastId || i.tapPin.icon!==this.pin?.icon : !this.hit(x,y)){this.miss();continue}
       if(ready && this.action)press=true
       else this.walking=true
     }
@@ -189,7 +197,9 @@ export class Guidance {
     const moved=this.path.length && Math.hypot(p.x-this.path[0][0],p.z-this.path[0][1])>.55
     if((this.routeTime-=dt)>0 && !moved && this.routeId===dest.id && Math.hypot(dest.x-this.tx,dest.z-this.tz)<.4)return false
     this.routeTime=.32;this.routeId=dest.id;this.tx=dest.x;this.tz=dest.z
-    this.path=find(g,p.x,p.z,dest.x,dest.z)
+    // 櫃子靠在牆上時，不能選到背面近半公尺、卻隔著牆的格子。
+    const end=dest.icon==='straight' && g.solid?beside(g,dest.x,dest.z):[dest.x,dest.z]
+    this.path=find(g,p.x,p.z,end[0],end[1])
     return true
   }
   // 同一條格線供腳印、點按和搖桿避障。只略過無障礙的短直線。
@@ -216,7 +226,7 @@ export class Guidance {
     p.pitch+=((aim?Math.atan2(dest.y-1.45,Math.max(.6,this.distance)):-.14)-p.pitch)*Math.min(1,dt*6)
     const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw),d=Math.hypot(dx,dz)||1
     const u=(dx*cs-dz*sn)/d,v=(dx*sn+dz*cs)/d
-    if(stop){this.walking=false;return !this.helping && i.my>.6?[i.mx,i.my]:[0,0]}
+    if(stop){if(this.helping && !this.waiting && this.assisted){this.waiting=true;this.helping=false}this.walking=false;return !this.helping && i.my>.6?[i.mx,i.my]:[0,0]}
     const dot=u*i.mx+v*i.my
     // 手指推向可見標記時，先走到轉角，避免在牆的另一面頂住。
     const px=(this.pin?.x??0)-view.w/2,py=(this.pin?.y??0)-view.h/2
@@ -245,7 +255,7 @@ export class Guidance {
     const same=this.goal?.id===dest.id
     this.goal=dest
     // 拉近鏡頭時仍用同一台相機投影觸控區，碰到畫面即可繼續操作。
-    this.camera(cam,dest)
+    if(!this.standby)this.camera(cam,dest)
     cam.updateMatrixWorld()
     const v=this.v.set(dest.x,dest.y,dest.z).applyMatrix4(cam.matrixWorldInverse)
     const depth=-v.z
@@ -274,6 +284,11 @@ export class Guidance {
       [w*.32,h*.61,w*.69,h]
     const old=same && this.pin?.off===off?this.pin:undefined
     const pos=locate(cx,off?cy+11:cy-head-5,this.playerBox,stick,btn,off,old?.k===0)
+    // 邊緣箭頭固定在控制區以上，避免跨過搖桿或人物邊界時突然跳到底角。
+    if(off){
+      pos.y=Math.min(pos.y,118)
+      if(old)pos.x=limit(pos.x,old.x-w*.16,old.x+w*.16)
+    }
     // 同一目標只平滑調整高度。手指、點擊區和畫面共用最後的位置。
     let py=pos.y
     if(old && !off && !this.hidden){
@@ -285,12 +300,14 @@ export class Guidance {
       py=Math.max(Math.max(20,view.top)+55+(pos.k?31*pos.k:11),py)
       if(Math.abs(py-old.y)<2 && old.k===pos.k)py=old.y
       // 鏡頭急轉時，過渡中的箭頭也不能追到光圈裡。
-      py=Math.min(py,Math.max(pos.y,cy-(pos.k?66*pos.k:11)-34))
+      py=Math.min(py,pos.k?pos.y:Math.max(pos.y,cy-45))
     }else this.raisedAt=-1
+    if(!pos.k && this.playerBox[1]<97 && Math.abs(cx-(this.playerBox[0]+this.playerBox[2])/2)<64)
+      py=Math.max(20,view.top)+66
     this.lastY=pos.y
     const px=old && Math.abs(old.x-pos.x)<.8?old.x:pos.x
-    this.pin={wx:dest.x,wy:dest.y,wz:dest.z,icon:dest.icon,life:-1,off,x:px,y:py,a:off?Math.atan2(x,-y):Math.PI,main:true,k:pos.k}
-    this.visibility(this.ended || this.age<3 || this.glance>0 || this.freeze>0 || dest.icon==='home')
+    this.pin={goalId:dest.id,wx:dest.x,wy:dest.y,wz:dest.z,icon:dest.icon,life:-1,off,x:px,y:py,a:off?Math.atan2(x,-y):Math.PI,main:true,k:pos.k}
+    this.visibility(this.ended || dest.icon==='home')
     if(this.trail){
       this.trail.flow(this.age,this.helping,this.idle>=3)
     }else{
@@ -307,6 +324,9 @@ export class Guidance {
     steps[stage]=active
     this.steps(steps,stage);this.paint()
   }
+  tally(n:number,total:number){
+    this.set('tally',n+'/'+total,v=>{if(this.ui.steps)this.ui.steps.dataset.tally=v})
+  }
   steps(icons:string[],stage:number){
     this.step=stage
     this.set('steps',icons.join()+stage,()=>{if(this.ui.steps)this.ui.steps.innerHTML=icons.map((k,j)=>'<i class="'+(j<stage?'checked':j===stage?'now':'')+'">'+I[k]+'</i>').join('')})
@@ -316,7 +336,7 @@ export class Guidance {
     if(!c)return
     if(q && this.hidden && !this.action){c.display(null);return}
     if(!d && q)d=this.action?{kind:'tap',id:'use_'+this.action,at:actionAt(this.left)}:{kind:'tap',id:'walk',at:[q.x,q.y]}
-    c.display(d && (this.idle>=3 || c.tour || this.slow) ? d:null)
+    c.display(d && (this.idle>=(this.action && !this.host.save.seen['c_sp'] && this.action==='straight'?.35:3) || c.tour || this.slow) ? d:null)
   }
   private paint(){
     const u=this.ui,q=this.pin,r=this.root
@@ -327,19 +347,26 @@ export class Guidance {
       u.beacon24.style.transform='translate('+Math.round(q.x)+'px,'+Math.round(q.y)+'px) scale('+(k||1)+')'
     })
     this.set('arrow',k?'0':'1',v=>u.beacon24.dataset.arrow=v)
+    const side=q.y>=view.h-view.bottom-100?'top':q.x<view.left+116?'right':'left'
+    this.set('side',side,v=>u.beacon24.dataset.side=v)
     move('halo',this.raw);move('primary',actionAt(this.left))
     this.set('state',[q.off,this.idle>=3,this.slow,this.helping,!!this.action].join(),()=>{
       r.className='rescue'+(q.off?' edge':'')+(this.idle>=3?' hint':'')+(this.slow?' slow':'')+(this.helping?' helping':'')+(this.action?' ready':'')
     })
     this.set('dir',String(q.off?Math.round(q.a*40)/40:Math.PI),v=>u['beacon24 i'].style.transform='rotate('+v+'rad)')
-    this.set('icon',q.icon,k=>u['beacon24 b'].innerHTML=I[k]??I.person)
-    if(k)this.set('distance',String(Math.ceil(this.distance)),v=>u['beacon24 small'].textContent=v+' m')
-    this.set('action',this.action,k=>{
+    this.set('icon',q.icon,k=>{
+      u['beacon24 b'].innerHTML=I[k]??I.person
+      r.dataset.goal=/^(carry|child|person|support|paw)$/.test(k)?'person':/^(out|truck|ambu|boat)$/.test(k)?'exit':''
+    })
+    this.set('distance',String(Math.ceil(this.distance)),v=>u['beacon24 small'].textContent=v+' m')
+    this.set('action',this.action || this.standby && '-'+this.standby,()=>{
+      const k=this.action||this.standby
+      if(this.standby)(b as HTMLButtonElement).disabled=!this.action
       b.hidden=!k;b.innerHTML=I[k]??'';b.dataset.icon=k
       b.setAttribute('aria-label',labels[k]??'操作')
       if(k)b.firstElementChild?.animate?.([{scale:'.76'},{scale:'1.09'},{scale:'1'}],{duration:260})
     })
   }
 }
-const labels:Record<string,string>={line:'畫防火線',horn:'鳴笛',straight:'噴水',door:'開門',carry:'抱起',child:'抱起',support:'救人',paw:'抱起',axe:'破門',hose:'接管',winch:'拉車',hook:'掛鉤',cutter:'剪開',foam:'泡沫',lid:'蓋鍋蓋',pumpT:'搬幫浦',valve:'放水',truck:'收隊',fan:'開風機',crib:'墊穩'}
+const labels:Record<string,string>={cart:'推氣墊車',inflate:'充氣',ship:'登船',fog:'水霧開路',boat:'上救生艇',line:'畫防火線',horn:'鳴笛',straight:'噴水',door:'開門',carry:'抱起',child:'抱起',support:'救人',paw:'抱起',axe:'破門',hose:'接管',winch:'拉車',hook:'掛鉤',cutter:'剪開',foam:'泡沫',lid:'蓋鍋蓋',pumpT:'搬幫浦',valve:'放水',truck:'收隊',fan:'開風機',crib:'墊穩'}
 

@@ -2,5 +2,12 @@
   "appId": "tw.ayan.firerescue",
   "appName": "火線救援",
   "webDir": "dist",
-  "android": { "backgroundColor": "#05070a" }
+  "android": {
+    "backgroundColor": "#05070a"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    }
+  }
 }

@@ -40,7 +40,10 @@ function lodge(b:Builder,x:number,z:number,yaw:number,scale:number,index:number)
   b.box(index%3===1?'concrete':'plank',0,.32,0,4.6,2.48,3.5,.025)
   for(const side of [-1,1]){
     b.push(0,3.84,0,0,side*.48)
+    b.box('veneer',0,-.15,side*1.24,5.34,.16,2.6,.02)
     b.box('steel',0,0,side*1.24,5.39,.13,2.59,.024)
+    for(const dx of [-2.67,2.67])b.box('metalD',dx,-.17,side*1.24,.105,.34,2.66)
+    for(const dx of [-2,-1,0,1,2])b.box('bark',dx,-.29,side*2.18,.12,.18,.82)
     for(let j=-6;j<=6;j++)b.box('metalD',j*.425,.13,side*1.24,.033,.054,2.55,.008)
     b.pop()
     b.box('veneer',0,2.61,side*2.2,5.4,.15,.13)
@@ -88,6 +91,7 @@ function lodge(b:Builder,x:number,z:number,yaw:number,scale:number,index:number)
   for(let i=0;i<3;i++)b.box('rockw',0,i*.11,2.38-i*.21,1.5,.115,.44)
   b.box('rockw',1.44,3.12,-.7,.46,1.27,.46,.03)
   b.box('metalD',1.44,4.39,-.7,.6,.12,.61,.025)
+  b.box('metalD',0,3.9,0,5.5,.16,.29,.05)
   b.cyl('bark',2.775,3.96,0,.08,.08,5.55,8,0,Math.PI/2)
   b.pop()
 }
@@ -137,13 +141,15 @@ float u=(p.x*2.+24.5)/49.;
 float ash=rowZ(texture2D(uRows,vec2(u,.5/6.)));
 float dry=texture2D(uNoise,p*.037).g, grit=texture2D(uNoise,p*.54).r;
 float cut=cleared(p),distPath=cut+.35*(grit-.5)+.16*(dry-.5);
-float road=abs(p.y-9.35)+.26*grit;
+float road=abs(p.y-9.35+.35*sin(.56*p.x))+.55*grit;
 float path=1.-smoothstep(.58,.91,distPath);
 float wheel=1.-smoothstep(.095,.165,abs(cut-.39));
 float rib=abs(fract(4.3*p.x+.7*cut+.19*grit)-.5);
 float tread=wheel*(.24+.34*(1.-smoothstep(.12,.3,rib)));
-diffuseColor.rgb*=mix(vec3(.42,.68,.26),vec3(1.18,.9,.55),smoothstep(.26,.73,dry));
-diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.092,.045,.026),vec3(.31,.184,.105),dry)*(.49+grit)*(1.-tread),path);
+float straw=smoothstep(.21,.71,dry+.12*sin(p.x*.68+p.y*.49));
+diffuseColor.rgb*=mix(vec3(.47,.65,.28),vec3(1.72,1.28,.58),straw)*(.67+.55*grit);
+gLight*=.78+.34*max(0.,dot(normalize(vWN),vec3(-.63,.72,.28)));
+diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.14,.049,.021),vec3(.48,.236,.088),dry)*(.49+grit)*(1.-tread),path);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.14,.105)*(.55+grit),1.-smoothstep(1.16,1.66,road));
 float chalk=(1.-smoothstep(.065,.13,planned))*smoothstep(.2,.28,fract(p.x*1.3));
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.69,.21),chalk);
@@ -154,6 +160,7 @@ float dust=smoothstep(.4,.78,dry*.51+grit*.49);
 gChar=burnt*(.95-.48*dust);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.17,.145)*(.38+grit),burnt);
 gEmb+=vec3(1.45,.19,.025)*burnt*smoothstep(.71,.85,grit)*(1.-smoothstep(.1,3.,ash-p.y))*(1.-uRain);
+if(p.y>18.){vec2 q=vec2(abs(p.x)-.21,p.y-20.38);gLight*=1.-.72*uRain*(1.-smoothstep(.1,.58,length(q)));}
 gLight*=1.-.66*(1.-smoothstep(.35,1.28,length((p-uBlade)*vec2(.5,.91))));
 }`
 export class RidgeView{
@@ -165,6 +172,8 @@ export class RidgeView{
   private fringe:number[][]=[]
   private truck?:Truck
   private own:THREE.Material[]=[]
+  private sun={value:0}
+  private rays?:THREE.Mesh
   private bytes=new Uint8Array(49*6*4)
   private rows=new THREE.DataTexture(this.bytes,49,6)
   private blade=new THREE.Vector2()
@@ -183,7 +192,7 @@ export class RidgeView{
     }
     this.banks.setAttribute('position',pos).setAttribute('normal',new THREE.Float32BufferAttribute(normals,3))
       .setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)).setIndex(indices)
-    const dirt=patch(mat('ground').clone(),{key:'ridge-dirt',mapF:'diffuseColor.rgb*=vec3(.88,.53,.34);'})
+    const dirt=patch(mat('ground').clone(),{key:'ridge-dirt',mapF:'diffuseColor.rgb*=vec3(1.27,.62,.29)*(.55+.82*texture2D(uNoise,vW.xz*1.63).r);'})
     this.own.push(dirt)
     const m=new THREE.Mesh(this.banks,dirt)
     m.frustumCulled=false;this.scene.add(m)
@@ -197,8 +206,8 @@ export class RidgeView{
       const z=s.tracks[row][i]??g.stake(0)[1]
       for(let k=0;k<6;k++){
         const side=k<3?-1:1,crest=k%3===1
-        const v=z+side*(.78+.16*(hash(j+side)-.5))+(k%3-1)*.32
-        p.setXYZ(6*j+k,x,ground(x,v)+(crest?.07+.19*hash(j*7+k):-.09),v)
+        const v=z+side*(.86+.32*(hash(j+side)-.5))+(k%3-1)*.41
+        p.setXYZ(6*j+k,x,ground(x,v)+(crest?.12+.24*hash(j*7+k):-.09),v)
       }
     }
     this.filled=end;p.needsUpdate=true
@@ -218,6 +227,23 @@ export class RidgeView{
     const S=this.scene,b=new Builder(),night=this.sim.night
     S.add(this.sky,this.rig)
     if(night){
+      // 預先載入並交給 prime 一起暖身，晨光和居民在雨停前淡入。
+      for(const [j,who] of (['uncle','aunt'] as const).entries()){
+        const p=new Person(who,true,false,true)
+        this.persons.set(j,p);S.add(p.g);p.g.visible=false
+      }
+      const shaft=new THREE.ShaderMaterial({
+        uniforms:{sun:this.sun},depthWrite:false,transparent:true,blending:THREE.AdditiveBlending,
+        vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader:`varying vec2 v;uniform float sun;void main(){
+          float a=v.x+.38*v.y;
+          float f=exp(-145.*(a-.58)*(a-.58))+.68*exp(-800.*(a-.76)*(a-.76))+.29*exp(-310.*(a-.88)*(a-.88));
+          gl_FragColor=vec4(1.,.76,.39,sun*f*smoothstep(0.,.56,v.y)*(1.-smoothstep(.82,1.,v.y)));
+        }`
+      })
+      this.own.push(shaft)
+      this.rays=new THREE.Mesh(new THREE.PlaneGeometry(32,19),shaft)
+      this.rays.position.set(-5,7.3,7);S.add(this.rays)
       const truck=this.truck=new Truck('pump',false,true,true)
       yield* truck.work(false,true);truck.g.position.set(-8,-1.35,9.85);truck.g.rotation.y=-.19;S.add(truck.g)
     }
@@ -240,6 +266,12 @@ export class RidgeView{
       }
       shade.push([x-.4,z+.55,r*1.26,r*1.36])
       if(j%5===0)yield
+    }
+    // 林緣凹口和次生灌木沿山脊聚成群，主火線前保持淨空。
+    for(let j=0;j<18;j++){
+      const x=j*1.9-16+rand(),z=-17.5+1.6*Math.sin(.52*x)+rand()
+      scrub(b,leaf,x,z,1.4+rand()*3.2,1.22+rand()*.76,rand)
+      if(j%6===0)yield
     }
     leaf.dispose()
     const stone=new THREE.DodecahedronGeometry(1,0)
@@ -270,8 +302,8 @@ export class RidgeView{
     const p=plane.attributes.position,uv=plane.attributes.uv,colors=new Float32Array(p.count*3)
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),z=p.getZ(i)
-      p.setY(i,ground(x,z));uv.setXY(i,x/3.6,z/3.6)
-      const tone=.79+.18*Math.sin(x*.53+z*.28)+.1*rand()
+      p.setY(i,ground(x,z));uv.setXY(i,x/4.7+.13*Math.sin(z*.69),z/4.4+.17*Math.sin(x*.6+z*.27))
+      const tone=.83+.18*Math.sin(x*.53+z*.28)+.1*rand()
       colors.fill(tone,i*3,i*3+3)
     }
     for(const [x,z,w,d] of shade){
@@ -286,13 +318,17 @@ export class RidgeView{
     const land=patch(mat('ground').clone(),{u,key:'ridge',headF:fields,mapF:soil})
     land.vertexColors=true;this.own.push(land);S.add(new THREE.Mesh(plane,land));yield
     const grass=new Builder()
-    for(let i=0;i<2800;i++){
-      const x=rand()*29-14.5,z=rand()*21-13,w=.05+rand()*.13,h=.12+rand()*.43
-      grass.quad('grass',[x,ground(x,z)-.08,z],[w,0,w*rand()],[w*.45,h,0],1,[0,0,1,1])
+    for(let i=0;i<490;i++){
+      const u=rand()*29-14.5,v=rand()*21-13,size=.18+rand()*.39
+      for(let j=0;j<6;j++){
+        const x=u+rand()*.48,z=v+rand()*.37,w=.043+rand()*.072
+        grass.quad('grass',[x,ground(x,z)-.065,z],[w,0,.06-rand()*.12],[(rand()-.41)*.33,size*(.51+rand()*.58),0],1,[0,0,1,1])
+      }
     }
     const reed=patch(mat('grass').clone(),{u,key:'reed',headF:fields,headV:'\nuniform float uBreeze;',
-      extraV:'transformed.x+=(.5-uv.x)*.082*uv.y;transformed.x+=uv.y*uBreeze*(.18+.11*sin(position.z*3.+position.x));',
-      mapF:`if(cleared(vW.xz)<.88)discard;
+      extraV:'transformed.x+=(.5-uv.x)*.072*uv.y;transformed.x+=uv.y*uBreeze*(.18+.11*sin(position.z*3.+position.x));',
+      mapF:`if(cleared(vW.xz)<.98)discard;
+      diffuseColor.rgb*=mix(vec3(.86,.73,.53),vec3(4.8,2.62,1.49),smoothstep(.14,.72,vMapUv.y));
       if(abs(vW.x)<12.6 && vW.z<rowZ(texture2D(uRows,vec2((vW.x*2.+24.5)/49.,.5/6.)))){
         if(vMapUv.y>.29+.31*fract(vW.x*1.7))discard;
         diffuseColor.rgb=vec3(.032,.024,.021);
@@ -302,8 +338,15 @@ export class RidgeView{
   private pose(t:number){
     const g=this.sim,c=this.cam,f=ease(g.s.dawn/(g.night?10:4)),kick=g.pulse*.07+g.landing*.14
     c.aspect=view.w/view.h;c.fov=46+Math.max(0,1.68-c.aspect)*28
-    c.position.set(f*7,15-10*f+kick*Math.sin(t*37),29-6*f)
-    c.lookAt(0,.6+1.55*f,1+f*4)
+    if(g.night && g.s.dawn){
+      // 先拉遠看整村，再從前排屋舍外側移向相擁的兩人。
+      const rise=ease(g.s.dawn/4.1),close=ease((g.s.dawn-5)/5.5)
+      c.position.set(-6*rise+4.25*close,15-4.6*rise-8.78*close,29+6*rise-8.65*close)
+      c.lookAt(-.35*rise,.6-.47*rise-.35*close,1+10.5*rise+4*close)
+    }else{
+      c.position.set(f*7,15-10*f+kick*Math.sin(t*37),29-6*f)
+      c.lookAt(0,.6+1.55*f,1+f*4)
+    }
     c.updateProjectionMatrix();c.updateMatrixWorld()
   }
   project([x,z]:Point):Point{
@@ -344,6 +387,9 @@ export class RidgeView{
     this.sky.material.uniforms.uDawn.value=day
     ;(this.scene.fog as THREE.Fog).color.setRGB(.065+day*.42,.067+day*.36,.11+day*.31)
     this.pl.comp.uniforms.uExp.value=1.16
+    this.pl.comp.uniforms.uHaze.value=-.73*fire
+    this.sun.value=.36*ease((s.dawn-3)/4)
+    if(this.rays)this.rays.visible=this.sun.value>0
     if(this.clock<0 || (this.clock+=dt)>.065){this.terrain();this.clock=0}
     const digging=s.blade<g.track.length-1
     this.blade.set(x,z)
@@ -357,6 +403,17 @@ export class RidgeView{
       p.g.position.set(px,ground(px,pz)+(digging?.059*Math.abs(Math.sin(9*t+i)):0),pz)
       p.g.rotation.y=1.73*g.dir;p.update(dt)
     })
+    const hug=ease((s.dawn-6.1)/2.45)
+    for(const [i,p] of this.persons){
+      const side=i?1:-1,walk=ease((s.dawn-3.3)/3.3)
+      p.g.visible=s.dawn>3.3
+      if(!p.g.visible)continue
+      const px=side*(2.55-1.53*walk-.81*hug),pz=17.4+2.98*walk+side*.075
+      p.g.position.set(px,ground(px,pz)+.065*Math.abs(Math.sin(12*t))*(1-hug),pz)
+      p.g.rotation.y=-side*(.36+1.14*walk)
+      p.update(dt);p.u.uBend.value=.1*hug
+      p.u.uWave.value=side*(.65-1.4*hug)
+    }
     const P=PL.uPL.value,C=PL.uPC.value
     for(let i=0;i<3;i++){
       const j=i*16+8,xx=X(j)*g.dir,zz=s.front[j],f=fire*(4.6+Math.sin(t*9+i))
@@ -364,6 +421,10 @@ export class RidgeView{
     }
     const [red,blue]=strobe(t,g.night?1:0)
     P[3].set(x,ground(x,z)+3.5,z+1,.19);C[3].setRGB(3.4+red,2.75,2.2+blue)
+    if(this.sun.value){
+      P[0].set(-2,3.2,22,.14);C[0].setRGB(7,5.1,3.4).multiplyScalar(this.sun.value)
+      P[1].set(-9,4,11,.1);C[1].setRGB(8,6,3).multiplyScalar(this.sun.value)
+    }
     pt.begin();fl.extra.length=0
     const flame=(x:number,y:number,z:number,h:number,k:number,seed:number)=>{
       const i=fl.extra.length,q=this.sparks[i]??={x,y,z,h,k,seed,w:1}
@@ -387,8 +448,8 @@ export class RidgeView{
     for(let i=0;i<39;i++){
       const j=Math.round(i*N/38),u=X(j)*g.dir,v=s.front[j],y=ground(u,v),r=hash(i*9),held=j<=s.blade && g.track.length && v>=g.track[j]-.5
       const k=fire*(held?.31:1)
-      const gust=.91+.22*Math.sin(t*3.4-u*.74)+.13*Math.sin(6*t+i*4.3)
-      if(fire>0)flame(u,y-.12,v+.42*(r-.5),(g.night?3.45:2.93)*(.31+1.07*r*r)*gust*(.48+.52*k),k,r)
+      const gust=1.12+.35*Math.sin(t*3.4-u*.74)+.21*Math.sin(6*t+i*4.3)
+      if(fire>0)flame(u,y-.12,v+.42*(r-.5),(g.night?3.45:2.93)*(.36+1.33*r*r)*gust*(.48+.52*k),k,r)
       for(let q=0;q<3;q++){
         const a=(t*(.17+r*.09)+q/3+r)%1,wind=g.wind*(a*4+Math.sin(t+q+i)*.6)
         pt.put(K.puff,u+wind,y+.85+a*7.6,v-a*2,1.85+4.9*a,r*6+t*.29,r,0,
@@ -408,9 +469,14 @@ export class RidgeView{
       const a=(t*1.29+i*.618)%1
       pt.put(K.puff,x+1.7*g.dir-a*g.dir,ground(x,z)+a*.99,z+Math.sin(i)*(a+.7),.38+a,i,a,0,.68,.48,.26,(1-a)*.67)
     }
+    if(this.sun.value)for(let j=0;j<14;j++){
+      const a=(t*.13+j*.618)%1
+      pt.put(K.puff,-12+1.7*j+a*4,2.7+hash(j)*3+a*2,4+hash(3*j)*4,5.2+a*4,j+t*.13,a,0,
+        .88,.79,.66,this.sun.value*.6*Math.sin(a*Math.PI))
+    }
     if(rain)for(let i=0;i<178;i++){
       const a=(t*1.34+i*.173)%1
-      pt.put(K.streak,(i*.75487%1-.5)*38+a*2,12-15*a,1+i*.618%1*21,.019,.16,-1.22,0,1.32,1.52,1.85,rain*.52)
+      pt.put(K.streak,(i*.75487%1-.5)*38+a*2,12-15*a,1+i*.618%1*21,.019,.16,-1.22,0,1.32,1.52,1.85,rain*(.52-this.sun.value))
     }
     c.getWorldDirection(this.vector);fl.update(null,c.position,this.vector,this.tier.flames)
     const lamp=this.pl.smoke.uniforms.uLamp,prev=lamp.value
@@ -421,7 +487,7 @@ export class RidgeView{
   dispose(){
     this.fx.fl.extra.length=0;W.uAmbO.value.copy(AMB);W.uRain.value=0;strobe(0,0)
     for(const col of PL.uPC.value)col.setRGB(0,0,0)
-    for(const p of this.npc)p.dispose()
+    for(const p of [...this.npc,...this.persons.values()])p.dispose()
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!o.userData.keep)o.geometry.dispose()})
     for(const m of this.own)m.dispose()
     this.sky.material.dispose();this.rows.dispose();this.scene.clear()

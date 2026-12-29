@@ -20,6 +20,7 @@ const controls=arrows+'<path d="M42 17L50 9L58 17M42 83L50 91L58 83"/></svg>'
 export class Boom extends BoomView {
   m:MissionDef; h:Host
   private key:string
+  private round:number
   private pads=[-1,-1,-1]
   private centers=padCenters()
   private el?:HTMLElement
@@ -31,7 +32,7 @@ export class Boom extends BoomView {
   res:Result|null=null
   constructor(m:MissionDef,pl:ConstructorParameters<typeof BoomView>[1],tier:ConstructorParameters<typeof BoomView>[2],fx:ConstructorParameters<typeof BoomView>[3],h:Host){
     super(new BoomSim(m.boom==='roof',h.save.boom?.[boomKey(m)]),pl,tier,fx)
-    this.m=m; this.h=h; this.key=boomKey(m)
+    this.m=m; this.h=h; this.key=boomKey(m);this.round=h.save.boomRounds?.[this.key]??0
     this.sim.learned=id=>{if(this.h.guide)return;h.coach?.did('boom_'+id);h.audio.tone(790,.09,.05,'triangle');buzz(14)}
   }
   html(){
@@ -70,7 +71,9 @@ export class Boom extends BoomView {
         }else if(e.type==='pointerup'){this.pads[0]=-1;nav.miss()}
       }
       b.addEventListener('pointermove',drag);b.addEventListener('pointerup',drag)
-      b.addEventListener('pointercancel',()=>this.pads[0]=-1)
+      for(const type of ['pointercancel','lostpointercapture'] as const)b.addEventListener(type,e=>{
+        if(this.pads[0]===e.pointerId)this.pads[0]=-1
+      })
       return
     }
     for(const k of ['turnPad','boomPad','cannon','beacon','manifest','here','destination','fireline','stroke','assist']){
@@ -124,11 +127,19 @@ export class Boom extends BoomView {
   save(){
     if(this.res || this.sim.done)return
     const s=this.h.save, b=s.boom??={}
-    b[this.key]={...this.sim.s}
+    const prev=b[this.key],q=this.sim.s
+    if(this.round!==(s.boomRounds?.[this.key]??0) || prev && (prev.n>q.n || prev.n===q.n && (+prev.aboard>+q.aboard || prev.aboard===q.aboard && prev.t>q.t)))return
+    b[this.key]={...q}
     for(const k of Object.keys(b).filter(k=>k.startsWith('daily-')).sort().slice(0,-8))delete b[k]
     store(s);this.since=0
   }
-  restart(){if(this.h.save.boom)delete this.h.save.boom[this.key];store(this.h.save)}
+  restart(persist=true){
+    const s=this.h.save,rounds=s.boomRounds??={}
+    if(this.round!==(rounds[this.key]??0))return
+    rounds[this.key]=this.round+1
+    if(s.boom)delete s.boom[this.key]
+    if(persist)store(s)
+  }
   assist(){if(this.sim.canHelp){this.sim.help();this.pads.fill(-1);this.drag(0,0,0,false);this.drag(1,0,0,false);this.h.audio.ui();this.save()}}
   private demo?:Demo
   private demos:Demo[]=[]
@@ -190,6 +201,7 @@ export class Boom extends BoomView {
       const at:[number,number]=[clamp((1+p.x)*view.w/2,60,view.w-60),clamp((1-p.y)*view.h/2,92,view.h-65)]
       if(this.assistedJet && this.h.input.touching){g.spray=false;nav.walking=false;this.assistedJet=false}
       const water=g.hot && g.near
+      nav.tally(s.n,g.list.length)
       nav.world(this.cam,{id,x:back?0:x,y:back?.35:y+1.55,z:back?6.65:.38,icon:back?'truck':water?'straight':who==='cat'?'paw':'person'},
         water && !g.spray?'straight':'',['ladderT','carry','truck'],back?2:g.near?1:0,at)
       const jet=nav.request(water && !g.spray,'boom_cannon')
@@ -219,7 +231,7 @@ export class Boom extends BoomView {
     a.mix({fire:g.night?.35+s.heat*.45:.2,roar:moving?.43:.08,flow:+g.flow,fog:false,steam:g.flow?.4:0,breath:0,rate:0,mask:false,low:false,amb:1})
     if(g.done){
       nav?.hide()
-      if(this.h.save.boom)delete this.h.save.boom[this.key]
+      this.restart(false)
       this.h.coach?.none();a.cheer()
       this.res={ok:true,why:'',m:this.m,time:s.t,people:this.m.need,pets:g.night?0:1,
         saved:g.list.map(q=>q[3]),who:g.list.map(q=>q[2]),water:s.water,stars:g.stars(this.m.par),

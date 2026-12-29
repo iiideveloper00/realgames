@@ -13,11 +13,32 @@ const ARM: Record<string, [number, number, number, number, number]> = { uncle: [
 export class Person {
   g = new THREE.Group(); /** 身體的網格（群組裡可能還有小旗子） */ body: THREE.Mesh | null = null; u = { uBend: { value: 0 }, uTwist: { value: 0 }, uH: { value: 1 }, uArm: { value: new THREE.Vector4(0, 0, 0, 1) }, uWave: { value: 0 } }; who: Who; seed = Math.random() * 9; cough = 0; /** 隊友高興得跳兩下 */ hop = 0; /** 揮手打招呼還剩幾秒 */ hi = 0; ready!: Promise<void>; m: THREE.MeshStandardMaterial; /** 網格抓不到 */ bad = false; /** 要不要投影子 */ shade = true; private file: string
   /** fine＝平安以後的模樣：舉起一隻手揮 */ private lift = 0; arm = false; /** 平安以後就不咳了 */ private well = false
-  constructor(who: Who, fine = false) {
+  constructor(who: Who, fine = false, deck = false, hug = false) {
     this.well = fine; const file = fine && ARM[who + '_w'] ? who + '_w' : who, arm = fine ? ARM[file] : undefined; if (arm) { this.arm = true; this.u.uArm.value.set(arm[0], arm[1], arm[2], arm[3]); this.lift = this.u.uWave.value = arm[4] }
     this.who = who; this.file = file
     this.m = new THREE.MeshStandardMaterial({ map: tex(`p_${file}.webp`), roughness: 0.82, side: THREE.DoubleSide })
-    patch(this.m, { burnable: 0, heat: HEAT[who] ?? 0.62, key: 'pp', u: this.u, headV: '\nuniform float uBend,uTwist,uH,uWave; uniform vec4 uArm;', extraV: '/* 手肘以上繞著手肘左右擺 */ vec2 aq=transformed.xy-uArm.xy; float at=dot(aq,uArm.zw)/dot(uArm.zw,uArm.zw), aw=uWave*smoothstep(-.12,.3,at)*smoothstep(.2,.12,length(aq-uArm.zw*at)), ac=cos(aw), as_=sin(aw); transformed.xy=uArm.xy+vec2(ac*aq.x-as_*aq.y,as_*aq.x+ac*aq.y); float hb=transformed.y/uH; hb*=hb; transformed.z+=uBend*hb*uH; transformed.y-=abs(uBend)*hb*uH*.35; float ca=cos(uTwist*hb),sa=sin(uTwist*hb); transformed.xz=mat2(ca,-sa,sa,ca)*transformed.xz;' })
+    patch(this.m, { burnable: 0, heat: HEAT[who] ?? 0.62, key: deck?'deck-suit':hug?'embrace':'pp',
+      u:deck?{...this.u,uCenter:{value:who==='uncle'?.18:who==='guard'?.05:-.16}}:this.u,
+      headF:deck?'\nvarying vec3 suit;\n':'',
+      mapF:deck?`{
+        float y=suit.y,x=abs(suit.x);
+        float fabric=.58+dot(diffuseColor.rgb,vec3(.28,.52,.2));
+        vec3 dye=vec3(.035,.091,.15);
+        if(y>.48 && y<.84 && x<.215){
+          dye=vec3(1.,.16,.014);
+          if(y<.52 || abs(y-.61)<.015 || x<.014)dye=vec3(.024,.027,.036);
+          if(abs(y-.71)<.029 || (y>.74 && abs(x-.12)<.028))dye=vec3(.96,.88,.49);
+        }
+        if(y>.12 && y<.16)dye=vec3(.75,.81,.77);
+        if(y<.84 || x>.22)diffuseColor.rgb=dye*fabric;
+      }`:'',
+      headV: (deck?'\nuniform float uCenter; varying vec3 suit;':'')+'\nuniform float uBend,uTwist,uH,uWave; uniform vec4 uArm;', extraV: (deck?'suit=vec3(position.x-uCenter,position.y/uH,position.z);':'')+'/* 手肘以上繞著手肘左右擺 */ vec2 aq=transformed.xy-uArm.xy; float at=dot(aq,uArm.zw)/dot(uArm.zw,uArm.zw), aw=uWave*smoothstep(-.12,.3,at)*smoothstep(.2,.12,length(aq-uArm.zw*at)), ac=cos(aw), as_=sin(aw); transformed.xy=uArm.xy+vec2(ac*aq.x-as_*aq.y,as_*aq.x+ac*aq.y); float hb=transformed.y/uH; hb*=hb; transformed.z+=uBend*hb*uH; transformed.y-=abs(uBend)*hb*uH*.35; float ca=cos(uTwist*hb),sa=sin(uTwist*hb); transformed.xz=mat2(ca,-sa,sa,ca)*transformed.xz;' +
+        (hug?`// 屈肘把原本揮手的前臂向前收，手掌落在對方肩後。
+        float curl=smoothstep(0.,.1,uBend)*smoothstep(.04,.35,at)*(1.-smoothstep(.12,.2,length(aq-uArm.zw*at)));
+        float reach=transformed.x-uArm.x;
+        transformed.x-=reach*.94*curl;
+        transformed.z+=abs(reach)*curl;
+        `:'') })
     this.load()
   }
   load() {

@@ -1,6 +1,7 @@
 // 遠處的城市：一圈夜景剪影（三層大樓、亮窗、航空警示燈、薄霧），一次繪製；近處的屋頂另外擺水塔、鐵皮屋、天線。
 import * as THREE from 'three'
 import type { Builder } from './geo.ts'
+import { mat,patch } from './mats.ts'
 const rng = (s: number) => () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 let T: THREE.CanvasTexture | null = null
 function paint() {
@@ -24,3 +25,50 @@ export function roof(b: Builder, x: number, z0: number, w: number, h: number, si
 export function front(b: Builder, x: number, z: number, w: number, h: number, side: number, k: number) {
   const n = Math.max(2, Math.round(w / 3.4)), s = w / n; for (let y = 3.6, r = 0; y < h - 2.4; y += 3.2, r++) for (let i = 0; i < n; i++) { const q = (k >> ((i + r * 3) % 13)) & 7, X = x + (i + 0.5) * s, Q = z - side * 0.42; if (q < 2) { b.box('concrete', X, y - 0.12, Q, s * 0.78, 0.14, 0.84, 0.02); b.box('facade_tile', X, y, z - side * 0.8, s * 0.78, 0.82, 0.09, 0.01); b.box('metalD', X, y + 0.88, z - side * 0.8, s * 0.78, 0.05, 0.05, 0.01) } else if (q < 4) { for (let j = 0; j < 6; j++) b.box('metal', X - s * 0.27 + j * s * 0.108, y + 0.35, z - side * 0.4, 0.025, 1.35, 0.025, 0.003); for (const e of [0.35, 1.0, 1.68]) b.box('metal', X, y + e, z - side * 0.4, s * 0.58, 0.025, 0.025, 0.003); for (const e of [-1, 1]) b.box('metal', X + e * s * 0.28, y + 1.68, z - side * 0.2, 0.025, 0.025, 0.42, 0.003) } else if (q === 4) b.push(X, y + 1.86, z - side * 0.38, 0, -side * 0.35).box('green', 0, 0, 0, s * 0.66, 0.04, 0.86, 0.01).pop(); else if (q === 5) { b.box('white', X + s * 0.2, y + 0.1, z - side * 0.24, 0.82, 0.58, 0.34, 0.03); b.cyl('metalD', X + s * 0.17, y + 0.39, z - side * 0.41, 0.22, 0.22, -side * 0.012, 14, 1.571) } }
   b.tube('metalD', [[x + 0.3, 3.1, z - side * 0.09], [x + 0.3, h * 0.5, z - side * 0.09], [x + 0.3, h, z - side * 0.09]], 0.05, 6, 6) }
+
+// 窗台細節併入原樓面。有人或需剪開的窗口只在窗框後留一折布。
+export function windowBay(b:Builder,x:number,y:number,z:number,w:number,h:number,k:number,open:boolean){
+  const side=k%2?1:-1
+  b.push(x,y,z)
+  const count=open?2:3+k%6
+  for(let j=0;j<count;j++){
+    const a=side*(w*.5-.046-j*.083)
+    b.quad(k%3?'curtain':'fabricW',[a-.044,.03,-.08+(j%2)*.048],[.088,0,(j%2?-1:1)*side*.048],[0,h-.04,0])
+  }
+  if(!open){
+    b.quad('metalD',[-w/2,h*.73,.005],[w,0,0],[0,.037,0])
+    if(k%4===1){
+      for(let j=1;j<8;j++)b.quad('metal',[(j/8-.5)*w,.01,.085],[.028,0,0],[0,h,0])
+      for(const v of [.22,.69])b.quad('metalD',[-w/2,h*v,.092],[w,0,0],[0,.038,0])
+    }else if(k%3===0){
+      const a=-w*.29
+      b.cyl('fabricR',a,-.02,.11,.115,.166,.24,9)
+      b.cyl('metalD',a,.215,.11,.15,.15,.013,9)
+      for(let j=0;j<7;j++){
+        const ang=j*2.4,dx=Math.cos(ang)*.26
+        b.quad('leaf',[a-.05,.21,.12],[.105,0,0],[dx,.23+.17*Math.sin(j*4),.18*Math.sin(ang)])
+      }
+    }
+  }
+  b.pop()
+}
+
+// 同一張半透明煙垢圖翻轉縮窄，做冷氣排水留下的不等長流痕。
+export function runoff(b:Builder,x:number,y:number,z:number){
+  for(let i=0;i<5;i++){
+    const h=.32+.76*Math.abs(Math.sin(x+7*i+y)),w=i===0?.54:.038+.045*h
+    b.quad('stain',[x-.34+i*.12,y-h,z],[w,0,0],[0,h,0],1,[0,1,1,0])
+  }
+}
+
+// 不改共用磚材。用世界座標疊上分層修補的色差和沿牆雨痕，保留磚縫法線。
+export function weatherWall(group:THREE.Group){
+  const wall=group.getObjectByName('facade_tile') as THREE.Mesh
+  return wall.material=patch(mat('facade_tile').clone(),{key:'weathered',burnable:0,mapF:`{
+    vec2 p=vec2(vW.x+vW.z,vW.y);
+    vec3 stain=texture2D(uNoise,p*vec2(.132,.034)).rgb;
+    float band=fract(floor(p.y/3.)*.618);
+    diffuseColor.rgb*=mix(vec3(.79,.72,.68),vec3(1.26,1.15,1.04),stain.g+.23*band);
+    diffuseColor.rgb*=.69+.39*smoothstep(.24,.61,stain.r);
+  }`})
+}

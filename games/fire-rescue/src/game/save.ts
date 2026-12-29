@@ -22,6 +22,7 @@ export interface Save {
   pipes?: PipeSave
   stamps?:string[]
   boom?: Record<string, BoomSave>
+  boomRounds?:Record<string,number>
   ridge?: Record<string, RidgeSave>
   /** 首通額外經驗、基本點數與星數。每日按日期和現場分開。 */
   prizes?: Record<string, { xp: number; pts: number; stars: number; bonus: boolean; legacy?: boolean; priorStars?: number; priorBonus?: boolean }>
@@ -35,6 +36,9 @@ const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite
 export function migrate(o: unknown): Save {
   const f = fresh(); if (!o || typeof o !== 'object') return f; const s = o as Partial<Save>, r: Save = { ...f, ...s, v: f.v, up: { ...f.up, ...s.up }, set: { ...f.set, ...s.set }, best: { ...s.best }, seen: { ...s.seen }, facts: [...(s.facts ?? [])], cards: [...(s.cards ?? [])], days: { ...s.days }, chal: { ...s.chal }, drive: { ...f.drive, ...s.drive }, ladder: { ...f.ladder, ...s.ladder }, call: { ...f.call, ...s.call }, joy: { ...s.joy }, last: { who: Array.isArray(s.last?.who) ? s.last.who.filter((w) => typeof w === 'string').slice(0, 3) : [], pic: typeof s.last?.pic === 'string' ? s.last.pic : '' }, met: Array.isArray(s.met) ? [...new Set(s.met.filter((w) => typeof w === 'string'))].slice(0, 24) : [] }; r.veh = Math.max(0, Math.min(2, num(r.veh, 0) | 0)); r.call.no = Math.max(0, num(r.call.no, 0) | 0)
   for (const k of ['air', 'gear', 'pump', 'tow'] as const) r.up[k] = Math.max(0, Math.min(3, num(r.up[k], 0) | 0)); r.pts = Math.max(0, num(r.pts, 0)); r.runs = num(r.runs, 0); r.saved = num(r.saved, 0); r.pets = num(r.pets, 0)
+  if(![-1,0,1,2].includes(r.set.tier))r.set.tier=-1
+  if(s.boomRounds)r.boomRounds=Object.fromEntries(Object.entries(s.boomRounds).filter(([k,n])=>
+    /^(family|roof|daily-\d{4}-\d\d-\d\d)$/.test(k)&&Number.isSafeInteger(n)&&n>=0))
   if (s.boom) r.boom=Object.fromEntries(Object.entries(s.boom).filter(([k,v])=>
     v && (k==='roof'||k==='family'||/^daily-\d{4}-\d\d-\d\d$/.test(k))
   ).map(([k,v])=>[k,readBoom(v,k==='roof')]))
@@ -149,24 +153,33 @@ export function load(): Save {
   const raw = get(KEY), s = combined(raw, get(KEEP)) ?? fresh(); base.set(s, raw); return s
 }
 /** 存不進去（隱私模式、空間滿了）：照樣能玩，首頁說一聲 */ export const bad = { save: false }
+const checked=new WeakMap<Save,string|null>()
 export function store(s: Save) {
   if (measuring) return
   try {
     const cur = localStorage.getItem(KEY), backup = localStorage.getItem(KEEP)
+    // 不把新版分頁寫出的未知格式降回本版，也不改它的備份。
+    if(cur!==checked.get(s)||backup!==cur){
+      for(const data of new Set([cur,backup])){
+        if(!data)continue
+        let version:unknown
+        try{version=JSON.parse(data)?.v}catch{continue}
+        if(typeof version==='number'&&version>s.v){bad.save=true;return}
+      }
+      checked.set(s,cur)
+    }
     // 舊版蓋回主檔時，另一頁可能還沒收到通知。先救回備份才寫兩份。
     if (cur !== base.get(s) || backup !== cur) {
       const b = combined(cur, backup)
       if (b) {
         carryTrip(s,b)
         const m = merge(s, b)
-        // 主檔沒變、只有備份落後時，不要用上一次的梯位蓋掉本次進度或重來。
-        if (cur === base.get(s) && s.boom) m.boom = s.boom
         Object.assign(m, { set: s.set, truck: s.truck, veh: s.veh, last: s.last })
         absorb(s, m)
       }
     }
     compact(s)
-    const raw = JSON.stringify(s); localStorage.setItem(KEY, raw); base.set(s, raw); bad.save = false
+    const raw = JSON.stringify(s); localStorage.setItem(KEY, raw); base.set(s, raw); checked.set(s, raw); bad.save = false
     try { localStorage.setItem(KEEP, raw) } catch { /* 空間只夠一份 */ }
   } catch { bad.save = true }
 }
@@ -190,6 +203,17 @@ export function merge(mine: Save, their: Save): Save {
     if (lo.xp > hi.xp - recorded) [hi,lo] = [lo,hi]
   }
   const r = structuredClone(hi), un = <T>(a: T[], b: T[]) => [...new Set([...a, ...b])], rec = (a: Record<string, DayRec>, b: Record<string, DayRec>) => { for (const k in b) { const p = a[k], q = b[k]; if (!p || (p.kind && q.kind && p.kind !== q.kind)) { if (!p || q.stars > p.stars) a[k] = { ...q }; continue } p.stars = Math.max(p.stars, q.stars); p.time = Math.min(p.time, q.time); p.saved = Math.max(p.saved, q.saved); if (q.bonus) p.bonus = true; if (q.kind && !p.kind) p.kind = q.kind } }
+  // 吊籃的局次在清除檢查點後仍保留，防止另一頁把已完成的局補回來。
+  if(lo.boom)r.boom??={} // 合併結果空了也要通知 absorb 清掉舊頁手上的檢查點
+  for(const k of new Set([...Object.keys(lo.boomRounds??{}),...Object.keys(lo.boom??{})])){
+    const a=hi.boomRounds?.[k]??0,b=lo.boomRounds?.[k]??0,x=hi.boom?.[k],y=lo.boom?.[k]
+    if(b>a){
+      ;(r.boomRounds??={})[k]=b
+      if(r.boom)delete r.boom[k]
+    }
+    if(y && (b>a || b===a && (!x || y.n>x.n || y.n===x.n && (+y.aboard>+x.aboard || y.aboard===x.aboard && y.t>x.t))))
+      (r.boom??={})[k]={...y}
+  }
   // 重來、完成會開新一輪，舊頁不能把先前的施工進度寫回來。
   for(const [k,v] of Object.entries(lo.ridge??{})){
     const b=r.ridge??={}, a=b[k]

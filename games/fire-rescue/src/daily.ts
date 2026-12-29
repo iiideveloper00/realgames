@@ -1,10 +1,10 @@
 // 每日出勤：以日期當種子，離線產生當天的場地、起火點、受困者、天候與現場狀況。同一天永遠是同一題。
 import type { LevelDef, PropDef, Room, DoorDef, WinDef, VictimDef } from './sim/level.ts'
 import { Level, C, PROP_FOOT } from './sim/level.ts'
-import { M3, M4, M5, M6, M7, M8, M11, M13, type MissionDef } from './missions.ts'
+import { M3, M4, M5, M6, M7, M8, M11, M13, M15, M16, M17, type MissionDef } from './missions.ts'
 export type Weather = 'clear' | 'rain' | 'storm' | 'wind'
 export type Cond = 'dark' | 'wind' | 'lowwater' | 'oldtank' | 'thick' | 'none'
-export type Kind4 = 'floor' | 'house' | 'depot' | 'tower' | 'crash' | 'park' | 'inn' | 'tunnel' | 'family' | 'cabin'
+export type Kind4 = 'floor' | 'house' | 'depot' | 'tower' | 'crash' | 'park' | 'inn' | 'tunnel' | 'family' | 'cabin' | 'harbor' | 'alley' | 'mall'
 export interface Daily extends MissionDef { date: string; weather: Weather; cond: Cond; condText: string; kind: Kind4; seed: number; drive: { seed: number; len: number; rain: number; dense: number } }
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 export const shiftDay = (k: string, n: number) => { const [y, m, d] = k.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n)) }
@@ -66,8 +66,21 @@ function clearDoors(def: LevelDef) { def.props = def.props.filter((p) => { const
 /** 2026-12-26 版的輪替表：那一版在 12-27 之後玩過的日子沒有記是哪種現場，要照這張表認 */
 export const oldKind = (date: string): Kind4 => { const day = Math.floor(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8)) / 864e5); if (date >= '2026-12-26') { const n = day - 20813; return (['crash', 'floor', 'tower', 'house', 'depot'] as const)[(n + ((n / 5) | 0) * 2) % 5] } return (['house', 'floor', 'depot', 'tower', 'house', 'floor', 'depot'] as const)[(day + ((day / 7) | 0) * 3) % 7] }
 /** 每天輪流的場地。車禍救援從 2026-12-26、城外三處從 2026-12-27 加入，之前的日子維持原題 */
-const kindOf = (date: string): Kind4 => { if (date < '2026-12-27') return oldKind(date); const n = Math.floor(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8)) / 864e5) - 20814; if (n>=5 && n%8===6) return 'cabin'; if (n>=3 && n%16===3) return 'family'; return (['park', 'floor', 'tunnel', 'crash', 'house', 'inn', 'tower', 'depot'] as const)[(n + ((n / 8) | 0) * 3) % 8] }
+const kindOf = (date: string): Kind4 => { if (date < '2026-12-27') return oldKind(date); const n = Math.floor(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8)) / 864e5) - 20814; if (n>=10 && n%16===10) return 'harbor'; if (n>=5 && n%8===6) return 'cabin'; if (n>=3 && n%16===3) return 'family';
+  const scene=(['park', 'floor', 'tunnel', 'crash', 'house', 'inn', 'tower', 'depot'] as const)[(n + ((n / 8) | 0) * 3) % 8]
+  // 保留車禍、雲梯及城外題，在原本的室內題中輪替兩處新街區。
+  if(scene==='floor'||scene==='house'||scene==='depot'){
+    if(n%16===7)return 'alley'
+    if(n%16===12)return 'mall'
+  }
+  return scene
+}
 function build(date: string, salt: number, kind: Kind4): Daily | null {
+  if (kind==='alley'||kind==='mall') return { ...(kind==='mall'?M17:M16), date, kind, seed:salt,
+    variant:1+Math.floor(Date.parse(date)/864e5/16)%6, id:'daily', no:'每日', reward:2,
+    weather:'wind', cond:'wind', condText:'', drive:{seed:16,len:620,rain:0,dense:1} }
+  if (kind==='harbor') return { ...M15, date, kind, seed:salt, variant:Math.floor(Date.parse(date)/864e5/16)%7,
+    id:'daily', no:'每日', reward:2, weather:'rain', cond:'none', condText:'', drive:{seed:15,len:620,rain:0,dense:1} }
   if (kind==='cabin') return { ...M13, date, kind, seed:salt, variant:Math.floor(Date.parse(date)/864e5/8)%9,
     id:'daily', no:'每日', reward:2, weather:'wind', cond:'wind', condText:'', drive:{seed:13,len:620,rain:0,dense:1} }
   if (kind==='family') return { ...M11, date, kind, seed:salt, id:'daily', no:'每日', reward:2, weather:'clear', cond:'none', condText:'', drive:{seed:11,len:620,rain:0,dense:1} }
@@ -105,15 +118,20 @@ function farDay(date: string, salt: number, r: () => number, kind: 'park' | 'inn
   if (cond === 'wind') def.growth! *= 1.15; if (cond === 'thick') for (const q of Object.values(def.pre!)) q.dens = Math.min(1.2, q.dens! * 1.2)
   return { ...M, id: 'daily', no: '每日', title: pick(r, F.t), place: pick(r, F.p), radio: `受困 ${n} 人`, par: M.par + 20, reward: 2, level: def, date, weather, cond, condText: CT[cond], kind, seed: salt, drive: { seed: ((r() * 1e9) | 0) + 1, len: 620 + ((r() * 4) | 0) * 80, rain: weather === 'rain' ? 0.7 : 0, dense: 0.6 + r() * 0.5 } } }
 const cache = new Map<string, Daily>()
+function remember(key:string,d:Daily){
+  if(cache.size>=32)cache.delete(cache.keys().next().value!)
+  cache.set(key,d)
+  return d
+}
 /** 從出生點走過去的步數場 */
 function field(L: Level) { const s = L.idx(L.def.spawn.x, L.def.spawn.z), D = new Int32Array(L.n).fill(-1), q = [s]; D[s] = 0; for (let h = 0; h < q.length; h++) { const k = q[h]; for (const o of [1, -1, L.nx, -L.nx]) { const j = k + o; if (D[j] < 0 && !L.solid[j] && L.obst[j] <= 0.35) { D[j] = D[k] + 1; q.push(j) } } } return D }
 const walk = (L: Level, x: number, z: number) => field(L)[L.idx(x, z)] * C
 /** 去那裡的路上會不會經過起火房門口（3 公尺內） */
 function past(L: Level, D: Int32Array, x: number, z: number, f: Room) { let k = L.idx(x, z); for (let i = 0; i < 40 && D[k] < 0; i++) k += i % 2 ? i : -i; if (!(D[k] > 0)) return false; while (D[k] > 0) { const X = ((k % L.nx) + 0.5) * C, Z = (((k / L.nx) | 0) + 0.5) * C, dx = Math.max(f.x - X, 0, X - f.x - f.w), dz = Math.max(f.z - Z, 0, Z - f.z - f.d); if (Math.hypot(dx, dz) < 1.6) return true; let n = k; for (const o of [1, -1, L.nx, -L.nx]) if (D[k + o] >= 0 && D[k + o] < D[n]) n = k + o; if (n === k) return false; k = n } return false }
 /** 檢查：每個人都走得到、水帶夠長、門兩側都有房間 */
-export function valid(d: Daily) { if (d.ridge || d.tower || d.crash) return true; const L = new Level(d.level), seen = reach(L); if (!d.level.victims.every((v) => seen[L.idx(v.x, v.z)])) return false; if (!d.level.ignite.slice(0, 1).every((v) => near(L, seen, v.x, v.z, 7))) return false; for (const q of L.doors) if (q.kind !== 'roller' && !near(L, seen, q.x, q.z, 1)) return false; for (const q of L.doors) if (!(q.a >= 0 && q.b >= 0) && !q.out) return false; for (const w of L.wins) if (w.room < 0) return false; const s = L.idx(d.level.spawn.x, d.level.spawn.z), D = new Int32Array(L.n).fill(-1), q = [s]; D[s] = 0; for (let h = 0; h < q.length; h++) { const k = q[h]; for (const o of [1, -1, L.nx, -L.nx]) if (D[k + o] < 0 && !L.solid[k + o] && L.obst[k + o] <= 0.35) { D[k + o] = D[k] + 1; q.push(k + o) } } for (const v of d.level.victims) { const c = D[L.idx(v.x, v.z)]; if (c < 0) return false } return true }
-export function daily(date: string, kind: Kind4 = kindOf(date)): Daily { const key = date + ':' + kind, d = cache.get(key); if (d) return d; for (let s = 0; s < 60; s++) { const c = build(date, s, kind); if (c && valid(c)) { cache.set(key, c); return c } } throw new Error('daily ' + date) }
+export function valid(d: Daily) { if (d.cushion || d.harbor || d.ridge || d.tower || d.crash) return true; const L = new Level(d.level), seen = reach(L); if (!d.level.victims.every((v) => seen[L.idx(v.x, v.z)])) return false; if (!d.level.ignite.slice(0, 1).every((v) => near(L, seen, v.x, v.z, 7))) return false; for (const q of L.doors) if (q.kind !== 'roller' && !near(L, seen, q.x, q.z, 1)) return false; for (const q of L.doors) if (!(q.a >= 0 && q.b >= 0) && !q.out) return false; for (const w of L.wins) if (w.room < 0) return false; const s = L.idx(d.level.spawn.x, d.level.spawn.z), D = new Int32Array(L.n).fill(-1), q = [s]; D[s] = 0; for (let h = 0; h < q.length; h++) { const k = q[h]; for (const o of [1, -1, L.nx, -L.nx]) if (D[k + o] < 0 && !L.solid[k + o] && L.obst[k + o] <= 0.35) { D[k + o] = D[k] + 1; q.push(k + o) } } for (const v of d.level.victims) { const c = D[L.idx(v.x, v.z)]; if (c < 0) return false } return true }
+export function daily(date: string, kind: Kind4 = kindOf(date)): Daily { const key = date + ':' + kind, d = cache.get(key); if (d) return d; for (let s = 0; s < 60; s++) { const c = build(date, s, kind); if (c && valid(c)) { return remember(key,c) } } throw new Error('daily ' + date) }
 /** 臨時出勤：第 n 件隨機任務，五種場地輪流抽、不連兩次同一種 */
-export function call(n: number, far = false): Daily { if (far) return farCall(n); const key = 'call-' + n, o = cache.get(key); if (o) return o; const seq = (g: number) => { const K: Kind4[] = ['house', 'floor', 'depot', 'tower', 'crash'], r = rng('deck-' + g); for (let i = 4; i > 0; i--) { const j = (r() * (i + 1)) | 0; [K[i], K[j]] = [K[j], K[i]] } return K }; const g = Math.floor(n / 5); let K = seq(g); if (g > 0 && seq(g - 1)[4] === K[0]) K = [K[1], K[0], K[2], K[3], K[4]]; for (let s = 0; s < 60; s++) { const c = build(key, s, K[n % 5]); if (c && valid(c)) { c.id = 'call'; c.no = '臨時'; c.reward = 1; cache.set(key, c); return c } } throw new Error(key) }
+export function call(n: number, far = false): Daily { if (far) return farCall(n); const key = 'call-' + n, o = cache.get(key); if (o) return o; const seq = (g: number) => { const K: Kind4[] = ['house', 'floor', 'depot', 'tower', 'crash'], r = rng('deck-' + g); for (let i = 4; i > 0; i--) { const j = (r() * (i + 1)) | 0; [K[i], K[j]] = [K[j], K[i]] } return K }; const g = Math.floor(n / 5); let K = seq(g); if (g > 0 && seq(g - 1)[4] === K[0]) K = [K[1], K[0], K[2], K[3], K[4]]; for (let s = 0; s < 60; s++) { const c = build(key, s, K[n % 5]); if (c && valid(c)) { c.id = 'call'; c.no = '臨時'; c.reward = 1; return remember(key,c) } } throw new Error(key) }
 /** 城外開了之後的臨時出勤：八種場地輪流抽 */
-function farCall(n: number): Daily { const key = 'far-' + n, o = cache.get(key); if (o) return o; const seq = (g: number) => { const K: Kind4[] = ['house', 'floor', 'depot', 'tower', 'crash', 'park', 'inn', 'tunnel'], r = rng('far-deck-' + g); for (let i = 7; i > 0; i--) { const j = (r() * (i + 1)) | 0; [K[i], K[j]] = [K[j], K[i]] } return K }; const g = Math.floor(n / 8), K = seq(g); if (g > 0 && seq(g - 1)[7] === K[0]) [K[0], K[1]] = [K[1], K[0]]; for (let s = 0; s < 60; s++) { const c = build(key, s, K[n % 8]); if (c && valid(c)) { c.id = 'call'; c.no = '臨時'; c.reward = 1; cache.set(key, c); return c } } throw new Error(key) }
+function farCall(n: number): Daily { const key = 'far-' + n, o = cache.get(key); if (o) return o; const seq = (g: number) => { const K: Kind4[] = ['house', 'floor', 'depot', 'tower', 'crash', 'park', 'inn', 'tunnel'], r = rng('far-deck-' + g); for (let i = 7; i > 0; i--) { const j = (r() * (i + 1)) | 0; [K[i], K[j]] = [K[j], K[i]] } return K }; const g = Math.floor(n / 8), K = seq(g); if (g > 0 && seq(g - 1)[7] === K[0]) [K[0], K[1]] = [K[1], K[0]]; for (let s = 0; s < 60; s++) { const c = build(key, s, K[n % 8]); if (c && valid(c)) { c.id = 'call'; c.no = '臨時'; c.reward = 1; return remember(key,c) } } throw new Error(key) }

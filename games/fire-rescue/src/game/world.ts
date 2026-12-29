@@ -72,7 +72,16 @@ export class World {
   breath: Breath | null = null; /** 冒熱氣的茶杯 */ mug: THREE.Object3D | null = null; private mv = new THREE.Vector3()
   frame(dt: number, t: number, o: { drops?: () => void; exhaust?: boolean } = {}) {
     W.uTime.value = t; W.uIn.value = 1; this.cam.updateWorldMatrix(false, false); this.lamp.updateWorldMatrix(false, false); this.st.update(Math.min(1, dt * 7)); this.view.update(dt); this.street?.update(t, this.near, dt); if (this.street && 'lod' in this.street) this.street.lod(this.cam.position.x, this.cam.position.z); this.light(dt); this.far(dt); this.dir.setFromMatrixColumn(this.cam.matrixWorld, 2).normalize().negate(); const c = this.v3.setFromMatrixPosition(this.cam.matrixWorld); this.leak(dt); this.beam(dt, c); this.fl.update(this.sim, c, this.dir, this.pl.lite ? Math.min(this.tier.flames, 56) : this.tier.flames); /* 噴火、回燃是別處在這一格之前放進來的：畫完才清 */ this.fl.extra.length = 0; this.sky(dt)
-    this.pool.update(dt); this.pt.begin(); this.outside(t, c); o.drops?.(); if (this.breath) breath(this.pt, this.breath); if (this.mug) { const v = this.mug.getWorldPosition(this.mv); tea(this.pt, t, v.x, v.y + 0.05, v.z) } this.pool.draw(this.pt); this.wet(t, c); this.pt.end(); const u = this.pl.smoke.uniforms; u.uLampP.value.setFromMatrixPosition(this.lamp.matrixWorld); u.uLampD.value.copy(this.dir); this.pl.render(this.scene, this.cam)
+    this.pool.update(dt); this.pt.begin(); this.outside(t, c)
+    if(this.mission.street==='inn'){
+      const d=this.sim.L.doors[0]
+      if(d.out && d.open01<.035 && d.state!=='broken')for(let i=0;i<11;i++){
+        const a=(t*.68+i*.618)%1
+        this.pt.put(K.puff,d.x+(i%2?-.44:.45)+.19*a*Math.sin(i+t),d.h-.51+a*.94,
+          d.z+.12+a*.33,.18+.61*a,i+t*.45,a,0,.29+.82*(1-a),.24,.19,.57*Math.sin(a*Math.PI))
+      }
+    }
+    o.drops?.(); if (this.breath) breath(this.pt, this.breath); if (this.mug) { const v = this.mug.getWorldPosition(this.mv); tea(this.pt, t, v.x, v.y + 0.05, v.z) } this.pool.draw(this.pt); this.wet(t, c); this.pt.end(); const u = this.pl.smoke.uniforms; u.uLampP.value.setFromMatrixPosition(this.lamp.matrixWorld); u.uLampD.value.copy(this.dir); this.pl.render(this.scene, this.cam)
   }
   /** 閃電：偶爾把室外打亮一下，再補一聲雷 */
   private sky(dt: number) { if (!this.storm) return; if ((this.nextBolt -= dt) < 0) { this.nextBolt = 11 + Math.random() * 15; this.bolt = 1; this.thunder() } this.bolt = Math.max(0, this.bolt - dt * 2.6); const k = this.bolt * (0.55 + 0.45 * Math.sin(this.bolt * 34)); W.uAmbO.value.copy(this.amb).multiplyScalar(1 + k * 14) }
@@ -112,5 +121,5 @@ export class World {
   smokePuff(x: number, y: number, z: number, vx: number, vz: number, k: number) { this.pool.add({ x, y, z, vx: vx + (Math.random() - 0.5) * 0.3, vy: 0.9 + Math.random() * 0.5, vz: vz + (Math.random() - 0.5) * 0.3, life: 2.6 + Math.random(), s0: 0.5, s1: 2.5, r: 0.085, g: 0.08, b: 0.08, a: 0.6 * Math.min(1, 0.4 + k) }) }
   setTier(t: Tier) { this.tier = t; if (this.fireL.castShadow !== t.shadow > 0) this.fireL.castShadow = t.shadow > 0; if (t.shadow) { this.fireL.shadow.map?.dispose(); this.fireL.shadow.map = null; this.fireL.shadow.mapSize.set(t.shadow, t.shadow) } }
   resize() { const a = innerWidth / innerHeight; this.cam.aspect = a; this.cam.updateProjectionMatrix() }
-  dispose() { W.uRain.value = 0; W.uGlow.value.z = 0; W.uAmbO.value.copy(AMB); this.street?.off(); this.fl.extra.length = 0; this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.keep) m.geometry.dispose(); const q = m.material as THREE.MeshBasicMaterial | undefined; if (q?.userData?.own) { q.map?.dispose(); q.dispose() } }); SHADE.map?.dispose(); SHADE.map = this.fireL.shadow.map; this.fireL.shadow.map = null; this.st.dispose?.(); this.scene.clear() }
+  dispose() { W.uRain.value = 0; W.uGlow.value.z = 0; W.uAmbO.value.copy(AMB); this.street?.off(); this.view?.dispose(); this.fl.extra.length = 0; this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.keep) m.geometry.dispose(); const q = m.material as THREE.MeshBasicMaterial | undefined; if (q?.userData?.own) { q.map?.dispose(); q.dispose() } }); SHADE.map?.dispose(); SHADE.map = this.fireL.shadow.map; this.fireL.shadow.map = null; this.st.dispose?.(); this.scene.clear() }
 }

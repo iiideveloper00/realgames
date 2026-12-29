@@ -29,8 +29,7 @@ export class Input {
   freeze(on: boolean) {
     this.frozen = on
     if (!on) return
-    for (const cancel of this.cancels) cancel()
-    this.born.clear(); this.mine.clear(); this.reset()
+    this.reset()
   }
   guideRoot?:HTMLElement
   onSlide?: (x:number,y:number,dx:number,dy:number)=>void
@@ -43,7 +42,7 @@ export class Input {
   /** 輕點畫面的位置（fire('tap') 時有效） */
   tap: [number, number] = [0, 0]; private downs = new Map<number, [number, number, number]>()
   constructor(el: HTMLElement) {
-    this.el = el; this.ring = document.createElement('div'); this.ring.className = 'stick'; this.ring.innerHTML = '<svg viewBox="0 0 120 120"><path class="u" d="M60 7l8 9H52z"/><path d="M60 113l8-9H52z"/><path d="M7 60l9-8v16zM113 60l-9-8v16z"/></svg>'; this.knob = document.createElement('i'); this.ring.append(this.knob); el.append(this.ring)
+    this.el = el; this.ring = document.createElement('div'); this.ring.className = 'stick'; this.ring.innerHTML = '<svg viewBox="0 0 120 120"><polygon class="u" points="60,7 68,16 52,16"/><polygon points="60,113 68,104 52,104"/><polygon points="7,60 16,52 16,68"/><polygon points="113,60 104,52 104,68"/></svg>'; this.knob = document.createElement('i'); this.ring.append(this.knob); el.append(this.ring)
     el.addEventListener('pointerdown', (e) => this.down(e)); el.addEventListener('pointermove', (e) => this.move(e)); for (const t of ['pointerup', 'pointercancel'] as const) el.addEventListener(t, (e) => this.up(e))
     addEventListener('keydown', (e) => { if (this.frozen || e.repeat) return; const k = e.code; this.keys.add(k); const m: Record<string, string> = { KeyE: 'act', KeyF: 'act2', KeyC: 'crouch', ControlLeft: 'crouch', KeyT: 'tic', KeyQ: 'fog', Escape: 'pause', KeyG: 'drop', Space: 'act' }; if (m[k]) this.fire(m[k]); if (k === 'Tab') e.preventDefault() })
     addEventListener('keyup', (e) => { if (this.keys.delete(e.code) && (e.code === 'KeyE' || e.code === 'Space') && !this.holding) this.releasePending = true }); addEventListener('blur', () => this.reset()); this.adopt(); addEventListener('contextmenu', (e) => e.preventDefault())
@@ -54,9 +53,9 @@ export class Input {
   get touching(){return !!(this.born.size || this.downs.size || this.stick>=0 || this.look.size || this.keys.size)}
   /** 還在過場或選單時手指就已經按著：輪到玩家操作時直接接手，不必放開再按一次 */
   private adopt() {
-    const T = { capture: true, passive: true } as const; addEventListener('pointerdown', (e) => { if (this.frozen || e.pointerType === 'mouse' && !this.simple) return; this.born.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]); /* 按在按鈕、滑桿上的手指不接去轉視角 */ if ((e.target as Element | null)?.closest?.('button,input')) this.mine.add(e.pointerId) }, T); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.born.clear(); this.mine.clear() } })
+    const T = { capture: true, passive: true } as const; addEventListener('pointerdown', (e) => { if (this.frozen || e.pointerType === 'mouse' && !this.simple) return; if(this.simple && this.born.size>=2 && !this.born.has(e.pointerId)){e.stopImmediatePropagation();return} this.born.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]); /* 按在按鈕、滑桿上的手指不接去轉視角 */ if ((e.target as Element | null)?.closest?.('button,input')) this.mine.add(e.pointerId) }, T); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.born.clear(); this.mine.clear() } })
     addEventListener('pointermove', (e) => { const b = this.born.get(e.pointerId), id = e.pointerId; if (b) { b[2] = e.clientX; b[3] = e.clientY } if (!b || !this.on || this.pending.has(id) || id === this.stick || this.look.has(id) || this.mine.has(id)) return; if (this.stick < 0 && this.stickSide(b[0],b[1])) { this.hold1(id, b[0], b[1]); this.move(e) } else this.look.set(id, [e.clientX, e.clientY]); try { this.el.setPointerCapture(id) } catch { /* 合成事件 */ } }, T)
-    for (const t of ['pointerup', 'pointercancel'] as const) addEventListener(t, (e) => { this.born.delete(e.pointerId); this.mine.delete(e.pointerId); if (e.pointerId === this.stick || this.look.has(e.pointerId)) this.up(e) }, T) }
+    for (const t of ['pointerup', 'pointercancel','lostpointercapture'] as const) addEventListener(t, (e) => { this.born.delete(e.pointerId); this.mine.delete(e.pointerId); this.up(e) }, T) }
   /** 面板關掉（或過場結束）的那一刻：還按著的手指馬上接回搖桿、視角、水柱，不必放開重按，也不必先動一下 */
   private rejoin() { for (const [id, b] of this.born) { if (id === this.stick || this.look.has(id) || this.mine.has(id)) continue; if (this.stick < 0 && this.stickSide(b[0],b[1])) { this.hold1(id, b[0], b[1]); this.drag(b[2], b[3]) } else this.look.set(id, [b[2], b[3]]) } for (const f of this.again) f() }
   private hold1(id: number, x: number, y: number) { this.stick = id; this.ox=x; this.oy=y
@@ -124,7 +123,7 @@ export class Input {
     const scale = 35 / R
     this.knob.style.transform = `translate(${dx*scale}px,${dy*scale}px)`; const d = Math.min(1, l / R), k = d === 1 ? 1 : d < .07 ? 0 : (d - .07) / .93 / Math.max(d, 0.01); this.tx = (dx / R) * k; this.ty = (dy / R) * k }
   private tx = 0; private ty = 0
-  private up(e: PointerEvent) { const q = this.downs.get(e.pointerId); if (q) { this.downs.delete(e.pointerId); if (e.type === 'pointerup' && e.timeStamp - q[2] < (this.simple?650:280) && Math.hypot(e.clientX - q[0], e.clientY - q[1]) < 12) { this.taps.push({id:e.pointerId,at:[e.clientX,e.clientY],pin:this.pending.get(e.pointerId)}) } this.pending.delete(e.pointerId) } if (e.pointerId === this.stick) { this.stick = -1; this.tx = this.ty = 0; this.knob.style.transform = ''; this.ring.classList.remove('on'); this.home() } this.look.delete(e.pointerId) }
+  private up(e: PointerEvent) { const q = this.downs.get(e.pointerId); if (q) { this.downs.delete(e.pointerId); if (e.type === 'pointerup' && e.timeStamp - q[2] < (this.simple?1200:280) && Math.hypot(e.clientX - q[0], e.clientY - q[1]) < 12) { this.taps.push({id:e.pointerId,at:[e.clientX,e.clientY],pin:this.pending.get(e.pointerId)}) } this.pending.delete(e.pointerId) } if (e.pointerId === this.stick) { this.stick = -1; this.tx = this.ty = 0; this.knob.style.transform = ''; this.ring.classList.remove('on'); this.home() } this.look.delete(e.pointerId) }
   private get holding() { return this.bHold || this.keys.has('KeyE') || this.keys.has('Space') }
   poll(dt: number) {
     this.released=this.releasePending && !this.holding; this.releasePending=false
@@ -133,5 +132,8 @@ export class Input {
   }
   private delta = [0, 0]
   look2() { const r = this.delta; r[0] = this.lx * this.sens; r[1] = this.ly * this.sens; this.lx = this.ly = 0; return r }
-  reset() { this.taps.length=0; this.released=this.releasePending=false; this.keys.clear(); this.look.clear(); this.downs.clear(); this.pending.clear(); this.tapPin = undefined; this.stick = -1; this.home(); this.tx = this.ty = this.mx = this.my = 0; this.spray = this.hold = this.bSpray = this.kSpray = this.bHold = false; this.lx = this.ly = this.burst = 0; this.sprayT = -Infinity; this.ev.clear(); this.ring.classList.remove('on'); this.knob.style.transform = ''; if (document.pointerLockElement) document.exitPointerLock() }
+  reset() {
+    this.born.clear();this.mine.clear()
+    for(const cancel of this.cancels)cancel()
+    this.taps.length=0; this.released=this.releasePending=false; this.keys.clear(); this.look.clear(); this.downs.clear(); this.pending.clear(); this.tapPin = undefined; this.stick = -1; this.home(); this.tx = this.ty = this.mx = this.my = 0; this.spray = this.hold = this.bSpray = this.kSpray = this.bHold = false; this.lx = this.ly = this.burst = 0; this.sprayT = -Infinity; this.ev.clear(); this.ring.classList.remove('on'); this.knob.style.transform = ''; if (document.pointerLockElement) document.exitPointerLock() }
 }

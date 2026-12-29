@@ -48,6 +48,9 @@ const OWN: Record<string, number> = { kitchen: 0, apartment: 1, warehouse: 2, dr
 export function draw(s: Save, id: string): { i: number; fresh: boolean } { const o = OWN[id]; if (o !== undefined && !s.cards.includes(o)) return { i: o, fresh: true }; for (let k = 0; k < CARDS.length; k++) { const i = (k * 7 + 3) % CARDS.length; if (!s.cards.includes(i)) return { i, fresh: true } } return { i: (s.runs * 5) % CARDS.length, fresh: false } }
 export interface Facts { t: number; water: number; heat: number; air: number; bd: number; left: number; all: boolean; /** 斷鉤幾次、第幾秒引到水 */ snaps?: number; wet?: number }
 export const CHAL: Record<string, { k: string; i: string; n: string; ok: (r: Facts) => boolean }[]> = {
+  alley:[{k:'t',i:'clock',n:'2:10',ok:r=>r.all && r.t<=130}],
+  mall:[{k:'t',i:'clock',n:'3:40',ok:r=>r.all && r.t<=220},{k:'s',i:'wind',n:'迎風接住',ok:r=>r.all && !r.heat}],
+  harbor:[{ k:'t', i:'clock', n:'3:30', ok:r=>r.all && r.t<=210 }, { k:'w', i:'fog', n:'420 公升', ok:r=>r.all && r.water<=420 }],
   cabin:[{ k:'t', i:'clock', n:'1:24', ok:r=>r.t<=84 && r.all }],
   village:[{ k:'h', i:'home', n:'零突破', ok:r=>r.all && !r.heat }],
   family: [{ k:'t', i:'clock', n:'1:35', ok:r=>r.t<=95 }],
@@ -62,7 +65,9 @@ export const CHAL: Record<string, { k: string; i: string; n: string; ok: (r: Fac
   warehouse: [{ k: 'b', i: 'door', n: '沒爆燃', ok: (r) => r.bd === 0 }, { k: 'l', i: 'out', n: '剩 25 秒', ok: (r) => r.left >= 25 }, { k: 't', i: 'clock', n: '4:30', ok: (r) => r.t <= 270 }],
 }
 /** 每日加分目標：由日期決定一條 */
-export function bonusOf(d: { ridge?:string; date: string; par: number; evac?: unknown; fire?: boolean; tower?: unknown; crash?: unknown }): { i: string; n: string; ok: (r: Facts) => boolean } {
+export function bonusOf(d: { cushion?:string; harbor?:boolean; ridge?:string; date: string; par: number; evac?: unknown; fire?: boolean; tower?: unknown; crash?: unknown }): { i: string; n: string; ok: (r: Facts) => boolean } {
+  if(d.cushion)return CHAL[d.cushion][0]
+  if(d.harbor)return CHAL.harbor[1]
   if(d.ridge)return {i:'home',n:'零突破',ok:r=>r.all&&!r.heat}
   const T = Math.round((d.par * (d.tower || d.crash ? 0.85 : 0.62)) / 10) * 10, h = [...d.date].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7); if (d.tower || d.crash) { const Q = [{ i: 'clock', n: `${(T / 60) | 0}:${String(T % 60).padStart(2, '0')}`, ok: (r: Facts) => r.t <= T }, { i: 'paw', n: '全救到', ok: (r: Facts) => r.all }, { i: 'heat', n: '沒熱到', ok: (r: Facts) => r.heat < 0.4 }]; return Q[h % 3] } const L: { i: string; n: string; ok: (r: Facts) => boolean }[] = [{ i: 'clock', n: `${(T / 60) | 0}:${String(T % 60).padStart(2, '0')}`, ok: (r) => r.t <= T }, { i: 'heat', n: '沒熱到', ok: (r) => r.heat < 0.5 }, { i: 'paw', n: '全救到', ok: (r) => r.all }, { i: 'straight', n: '60 公升', ok: (r) => r.water <= 60 }, d.evac ? { i: 'out', n: '剩 15 秒', ok: (r) => r.left >= 15 } : { i: 'air', n: '剩六成', ok: (r) => r.air >= 0.6 }]
   return L[h % L.length] }

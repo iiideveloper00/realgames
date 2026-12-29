@@ -217,6 +217,7 @@ export class Ridge extends RidgeView{
       const id=[wave,g.segments,task].join('/')
       nav.tick(dt,id,distance,this.finger>=0)
       const button=task==='line'?'line':task==='water'&&!g.flow?'straight':''
+      nav.tally(wave*3+g.segments,g.waves*3)
       nav.world(this.cam,{x:end[0],z:end[1],y:ground(...end)+.08,id,icon:task==='dawn'?'home':task==='water'?'straight':task==='clear'?'dozer':'line'},button,
         ['line',g.night?'straight':'dozer','home'],task==='dawn'?2:task==='line'?0:1,this.project(start))
       if(task==='line' || task==='water'){

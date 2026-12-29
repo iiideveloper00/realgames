@@ -2,6 +2,10 @@
 const S = (d: string, x = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${x}>${d}</svg>`
 const drop = (x: number, y: number, s: number) => { const f = (v: number) => +v.toFixed(2); return `M${f(x)} ${f(y - 2 * s)}c0 0 ${f(1.6 * s)} ${f(1.8 * s)} ${f(1.6 * s)} ${f(2.9 * s)}a${f(1.6 * s)} ${f(1.6 * s)} 0 0 1 ${f(-3.2 * s)} 0c0 ${f(-1.1 * s)} ${f(1.6 * s)} ${f(-2.9 * s)} ${f(1.6 * s)} ${f(-2.9 * s)}z` }
 export const I: Record<string, string> = {
+  cart: S('<path d="M2 5h3l2 11h14M8 12h12V8H8zM12 5h8m-3-3 3 3-3 3"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>'),
+  inflate: S('<rect x="2" y="12" width="20" height="9" rx="4"/><path d="M12 9V2M8 6l4-4 4 4M6 10 3 7m15 3 3-3M7 16.5h10"/>'),
+  ship: S('<path d="M3 12l9-4 9 4-3 7H6zM6 10V5h12v5M10 5V2h4v3M12 9v10M2 22h20"/>'),
+  boat: S('<path d="M2 12h20l-4 6H6zM6 12V8h11l2 4M10 8V3l5 2-5 1M2 21q2-2 5 0t5 0 5 0 5 0"/>'),
   dozer: S('<rect x="2" y="14" width="15" height="5" rx="2.5"/><path d="M4 14V5h7l1 5h4v4M17 16l4-2m-1-4 2 9h-3M5 16.5h9"/>'),
   line: S('<path d="M3 20V5m18 15V5M3 5l5 2-5 2m18-4-5 2 5 2M7 16h2m3 0h1m3 0h2"/>'),
   elbow: S('<path d="M2 6h8q8 0 8 8v8M2 12h7q3 0 3 3v7M4 4v10m6 6h10"/>'),

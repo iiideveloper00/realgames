@@ -83,7 +83,7 @@ class Tow {
   hint(): Hint | null { const { o, st } = this; return st === 'idle' ? { x: o.stand[0], z: o.stand[1], near: 0.6 } : st === 'carry' || st === 'loose' ? { x: this.hx - 0.9, z: o.z, near: 0.7 } : st === 'on' ? { x: o.reel[0], z: o.reel[1], near: 0.9 } : null }
   save() { return { st: this.st, pos: this.w.pos } }
   restore(q: { st: Tow['st']; pos: number }) { this.st = q.st === 'carry' ? 'idle' : q.st === 'on' ? 'loose' : q.st; this.w.pos = q.pos; this.w.ten = this.w.v = 0; this.w.on = false; this.pull = false; this.hand.visible = false; this.tip.visible = true; this.line.mesh.visible = false; if (this.st === 'idle') this.tip.position.set(this.o.from[0] + 0.12, this.o.from[1] - 0.1, this.o.from[2]); this.cable.off(); this.o.obj.position.set(this.x, this.lift, this.o.z); this.b.jump(this.x, this.o.z) }
-  dispose() { this.line.dispose(); this.cable.dispose(); this.hand.removeFromParent() }
+  dispose() { this.line.dispose(); this.cable.dispose(); this.hand.traverse(o=>(o as THREE.Mesh).geometry?.dispose()); this.hand.removeFromParent() }
 }
 // ── 地下停車場：電動車一直復燃，拖出來泡進水槽 ──
 class ParkOp extends Op {

@@ -4,7 +4,7 @@ falcon-sky fa57bd7
 wolf-winter 29f7cfa
 rex-rising 2245987
 mountain-rail 2510e9a
-fire-rescue 766e1d7
+fire-rescue 263db2d
 heli-rescue d590b51
 dig-builder 749d310
 mars-base 96fd780

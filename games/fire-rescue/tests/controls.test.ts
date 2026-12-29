@@ -17,7 +17,11 @@ test('代噴不記成學會，關掉幫忙後只示範',()=>{
   for(const off of [0,1]){
     const a=begin(),r=a.run,g=r.h.guide
     a.save.set.precise=off
-    for(let j=0;j<340;j++)r.update(dt)
+    for(let j=0;j<600;j++)r.update(dt)
+    assert.equal(r.hose.used,0)
+    assert.equal(g.action,'straight')
+    assert.equal(g.assisted,false)
+    for(let j=0;j<160;j++)r.update(dt)
     assert.equal(!!a.save.seen.c_sp,false)
     assert.equal(g.assisted,!off)
     if(off){assert.equal(g.action,'straight');assert.equal(r.hose.used,0)}
@@ -27,7 +31,9 @@ test('代噴不記成學會，關掉幫忙後只示範',()=>{
 })
 test('山村代畫一段不記成學會，也不會順便開水車',()=>{
   const a=begin(13),r=a.tw
-  for(let j=0;j<310;j++)r.update(dt)
+  for(let j=0;j<600;j++)r.update(dt)
+  assert.equal(r.sim.segments,0)
+  for(let j=0;j<160;j++)r.update(dt)
   assert.equal(r.sim.task,'water')
   assert.equal(r.sim.s.assisted,true)
   assert.equal(r.sim.s.wet,0)
@@ -68,13 +74,13 @@ test('地面光路轉彎留在可走格內，保留首尾，不斜切牆角',()=
     assert.ok(path.some(([a,b])=>Math.abs(a-x)<=.5 && Math.abs(b-z)<=.5))
   }
 })
-test('成功演出與結算立即收起標記和腳印，接續遊玩會恢復',()=>{
+test('操作成功保留標記和腳印，結算才收起，接續遊玩會恢復',()=>{
   const a=begin(),r=a.run,g=r.h.guide
   const advance=()=>{for(let i=0;i<100;i++)r.update(dt)}
   advance()
   assert.ok(!g.hidden && r.trail.m.visible)
   g.success()
-  assert.ok(g.hidden && !r.trail.m.visible)
+  assert.ok(!g.hidden && r.trail.m.visible)
   advance()
   assert.ok(!g.hidden && r.trail.m.visible)
   r.finish(false)

@@ -6,17 +6,55 @@ import { PROPS, reseed } from './props.ts'
 import { mat, patch, tex } from './mats.ts'
 const FLOOR: Record<string, string> = { tile: 'floor_tile', wood: 'wood_floor', concrete: 'concrete', terrazzo: 'terrazzo', asphalt: 'asphalt', soil: 'ground' }
 const WALL: Record<string, string> = { plaster: 'plaster', tile: 'walltile', concrete: 'concrete', steel: 'steel', facade: 'facade_tile', plank: 'plank' }
-export class DoorView { g = new THREE.Group(); leaf: THREE.Object3D; d: Door; handle = new THREE.Vector3(); fallen = 0
+export class DoorView { seam?:THREE.Group; g = new THREE.Group(); leaf: THREE.Object3D; d: Door; handle = new THREE.Vector3(); fallen = 0
   constructor(d: Door, leaf: THREE.Object3D) { this.d = d; this.leaf = leaf } }
 export class LevelView {
   root = new THREE.Group(); doors: DoorView[] = []; panes: THREE.Mesh[] = []; L: Level; roll: THREE.Object3D | null = null
+  private road?:THREE.Material
+  dispose(){this.road?.dispose()}
   constructor(L: Level, lazy = false) { this.L = L; if (!lazy) for (const _ of this.work()); }
   /** 分批建好整棟：載入時每做一段就停一下 */
   *work(): Generator<void> {
     const { L } = this, b = new Builder(); reseed(L.def.id.length + 3); this.shell(b); yield; this.wins(b); yield; let n = 0
-    for (const p of L.def.props) { if (++n % 3 === 0) yield; const f = PROP_FOOT[p.t]; b.push(p.x, 0, p.z, ((p.r ?? 0) * Math.PI) / 180); PROPS[p.t](b, p.v ?? 0, p.w ?? f[0], p.d ?? f[1], p.h ?? f[2]); b.pop() }
+    const park=L.def.id==='park',tunnel=L.def.id==='tunnel'
+    // 沿車道成對布燈。燈罩、反光帶和原本的金屬件一起畫。
+    if(park||tunnel)for(let x=park?19:22;x<(park?41:62);x+=5.5){
+      for(const side of [-1,1]){
+        const z=(park?11:5.5)+side*(park?2.92:4.74),y=park?2.14:1.43
+        b.box('metalD',x,y,z,1.24,.17,.17)
+        b.box(side<0?'lampOn':'amberl',x,y+.026,z,1.13,.112,.19)
+        if(park)b.box('metalD',x,y+.17,z,.048,.59,.048)
+      }
+    }
+    for (const p of L.def.props) { if (++n % 3 === 0) yield; const f = PROP_FOOT[p.t]; b.push(p.x, 0, p.z, ((p.r ?? 0) * Math.PI) / 180);
+      if(park && p.t==='pillar'){
+        b.box('concrete',0,0,0,.36,2.9,.36,.023)
+        for(let j=0;j<4;j++)b.box(j%2?'black':'yellow',0,.07+j*.155,0,.392,.152,.392)
+        b.box('reflect',0,1.29,0,.372,.047,.372)
+      }else PROPS[p.t](b,p.v??0,p.w??f[0],p.d??f[1],p.h??f[2])
+      b.pop() }
     for (const w of L.def.weak ?? []) { b.box('pit', w.x + w.w / 2, -2.6, w.z + w.d / 2, w.w + 1.6, 0.1, w.d + 1.6); for (let i = 0; i < 6; i++) b.push(w.x + Math.random() * w.w, -2.5, w.z + Math.random() * w.d, i, 0.3).box('char' in b ? 'pit' : 'pit', 0, 0, 0, 1.2, 0.1, 0.16).pop(); const x0 = w.x - 0.5, z0 = w.z - 0.5, W = w.w + 1, D = w.d + 1; b.quad('pit', [x0, -2.6, z0], [W, 0, 0], [0, 2.55, 0]); b.quad('pit', [x0 + W, -2.6, z0 + D], [-W, 0, 0], [0, 2.55, 0]); b.quad('pit', [x0, -2.6, z0 + D], [0, 0, -D], [0, 2.55, 0]); b.quad('pit', [x0 + W, -2.6, z0], [0, 0, D], [0, 2.55, 0]) }
     const shell=yield* b.parts({ shadow: true })
+    if(park||tunnel){
+      const key=park?'concrete':'asphalt',road=shell.getObjectByName(key) as THREE.Mesh
+      // 依視線與燈帶高度求鏡像交點。只在積水裡看得到破碎的倒影。
+      if(road)road.material=this.road=patch(mat(key).clone(),{key:'emergency',u:{
+        lamps:{value:new THREE.Vector4(park?19:22,park?11:5.5,park?2.92:4.74,park?2.2:1.5)}
+      },headF:'\nuniform vec4 lamps;',mapF:`{
+        vec2 p=vW.xz-lamps.xy;
+        vec2 d=vec2(mod(p.x+2.75,5.5)-2.75,abs(p.y)-lamps.z);
+        vec3 tint=p.y<0.?vec3(.46,.78,1.):vec3(1.,.49,.13);
+        gLight+=(.17+tint*1.65/(1.+dot(d,d)*.68))*gAO;
+        if(vW.y<.04 && vWN.y>.8){
+          vec2 n=texture2D(uNoise,vW.xz*vec2(.17,.48)).rg;
+          float wet=smoothstep(.49,.59,n.r*.64+n.g*.36);
+          vec2 hit=p+(vW.xz-cameraPosition.xz)*lamps.w/max(.3,cameraPosition.y);
+          vec2 delta=vec2(mod(hit.x+2.75,5.5)-2.75,abs(hit.y)-lamps.z)+(n-.5)*.81;
+          gWet=max(gWet,wet*.9);
+          gSpec+=tint*wet*(.16+1.42/(1.+dot(delta*delta,vec2(2.1,19.))));
+        }
+      }`})
+    }
     shell.traverse(o=>{o.matrixAutoUpdate=false; o.matrixWorldAutoUpdate=false})
     this.root.add(shell); for (const d of L.doors) { this.door(d); yield }
   }
@@ -81,12 +119,27 @@ export class LevelView {
         for(let j=0;j<4;j++)b.box('metal',w/2,1.47+j*.042,side*.062,.33,.018,.021,.004)
         for(const y of [.28,1.72])b.cyl('metal',.018,y,side*.04,.019,.019,.18,8)
       }
-      for (const s of [-1, 1]) { b.box('metal', w - 0.08, 0.92, s * 0.03, 0.045, 0.19, 0.012, 0.004); b.cyl('metal', w - 0.08, 1.02, s * 0.03, 0.011, 0.011, s * 0.05, 10, 1.571); b.box('metal', w - 0.13, 1.01, s * 0.08, 0.13, 0.02, 0.018, 0.007) }
+      if(this.L.def.id==='inn' && d.kind==='wood'){
+        for(const side of [-1,1]){
+          b.box('metalD',w-.109,.86,side*.035,.103,.293,.024)
+          b.box('brass',w-.109,.87,side*.049,.087,.27,.015)
+          b.cyl('brass',w-.109,1.055,side*.051,.037,.029,side*.093,10,Math.PI/2)
+          b.box('brass',w-.194,1.032,side*.134,.23,.044,.049,.016)
+          b.cyl('black',w-.109,.935,side*.058,.014,.014,side*.009,8,Math.PI/2)
+        }
+        if(d.out){
+          const light=new Builder()
+          light.box('taill',0,.02,.05,w,.018,.015)
+          for(const s of [-1,1])light.box('taill',s*(w/2-.008),.038,.05,.012,h-.05,.014)
+          v.seam=light.build();v.g.add(v.seam)
+        }
+      }else for (const s of [-1, 1]) { b.box('metal', w - 0.08, 0.92, s * 0.03, 0.045, 0.19, 0.012, 0.004); b.cyl('metal', w - 0.08, 1.02, s * 0.03, 0.011, 0.011, s * 0.05, 10, 1.571); b.box('metal', w - 0.13, 1.01, s * 0.08, 0.13, 0.02, 0.018, 0.007) }
       leaf.add(b.build({ shadow: true })); leaf.position.x = -w / 2; v.g.add(leaf) }
     v.g.position.set(d.x, 0, d.z); v.g.rotation.y = d.ax === 'x' ? 0 : -Math.PI / 2; this.root.add(v.g); this.doors.push(v)
   }
   update(dt: number) {
     for (const v of this.doors) { const d = v.d; if (d.kind === 'gap') continue; if (d.kind === 'roller') { v.leaf.position.y = d.open01 * (d.h - 0.25); continue }
+      if(v.seam)v.seam.visible=d.open01<.035 && d.state!=='broken'
       if (d.state !== 'broken' && v.fallen) { v.fallen = 0; v.leaf.rotation.set(0, 0, 0); v.leaf.position.y = 0 }
       if (d.state === 'broken') { v.fallen = Math.min(1, v.fallen + dt * 2.2); const e = v.fallen * v.fallen; v.leaf.rotation.set(-1.5 * e * (d.swing ?? 1), 0.25 * e, 0); v.leaf.position.y = 0.05 * e; continue }
       const angle=-(d.swing ?? 1)*d.open01*1.65

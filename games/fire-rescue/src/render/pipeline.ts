@@ -54,7 +54,8 @@ vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 float rbox(vec2 p,vec2 b,float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 void main(){
   vec2 uv=vUv; float asp=uRes.x/uRes.y; vec4 nz=texture2D(uNoise,uv*vec2(asp,1.)*.5+vec2(uTime*.03,-uTime*.32));
-  uv+=(nz.rg-.5)*.010*uHaze*(1.-uv.y*.3);
+  float haze=uHaze<0.?-uHaze*smoothstep(.38,.61,uv.y)*(1.-smoothstep(.73,.95,uv.y)):uHaze;
+  uv+=(nz.rg-.5)*.010*haze*(1.-uv.y*.3);
   float drop=0.; vec2 dref=vec2(0.); if(uWetV>.02&&uMask>.5){ for(int l=0;l<2;l++){ float n=l==0?7.:13.; vec2 g=vUv*vec2(asp,1.)*n; float col=floor(g.x); float sp=.02+.05*hash12b(vec2(col,3.+float(l))); g.y+=uTime*sp*n*.35+hash12b(vec2(col,9.))*7.; vec2 id=floor(g), f=fract(g)-.5; float h=hash12b(id+float(l)*17.), h2=hash12b(id+41.); if(h<uWetV*.55){ vec2 o=(vec2(h2,fract(h2*7.3))-.5)*.5; vec2 q=(f-o)*vec2(1.,.82-.2*h2); float r=(.10+.17*fract(h2*13.7)); float d2=length(q)/r; if(d2<1.){ float k=1.-d2*d2; dref+=q/r*k*.055; drop=max(drop,smoothstep(1.,.72,d2)*(.35+.65*k)); dref.y+=.01*k; } } } uv-=dref; }
   bool tic=false; vec2 tp=(vUv-uTicR.xy)*vec2(asp,1.); float tb=rbox(tp,uTicR.zw,.012);
   if(uTic>.01&&tb<0.) tic=true;
@@ -86,7 +87,10 @@ export class Pipeline {
   r: THREE.WebGLRenderer; rt!: THREE.WebGLRenderTarget; fx!: THREE.WebGLRenderTarget; private bl!: THREE.WebGLRenderTarget; tier: Tier; fxScene = new THREE.Scene()
   private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); private qs = new THREE.Scene(); private qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   smoke: THREE.ShaderMaterial; comp: THREE.ShaderMaterial; private bloom: THREE.ShaderMaterial; stats = { calls: 0, tris: 0, fxCalls: 0 }; frame = 0; /** 3D 解析度倍率：畫布與介面不變，只畫緩衝區左下的一塊，切換不用重新配置 */ res = 1
+  private hdr:boolean
   constructor(r: THREE.WebGLRenderer, tier: Tier) {
+    // 沒有可繪製的半浮點格式時，三個畫面緩衝一起退到 RGBA8。
+    this.hdr=r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float')
     this.r = r; this.tier = tier; this.quad.frustumCulled = false; this.qs.add(this.quad); r.autoClear = false; r.info.autoReset = false; const uS = { value: new THREE.Vector2(1, 1) }, uSE = { value: new THREE.Vector2(1, 1) }
     this.smoke = new THREE.ShaderMaterial({ vertexShader: FS, fragmentShader: SMOKE_F, depthTest: false, depthWrite: false, defines: { STEPS: tier.steps }, uniforms: { ...W, uS, uDepth: { value: null }, uIP: { value: new THREE.Matrix4() }, uIV: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(1, 1, 1) }, uLampP: { value: new THREE.Vector3() }, uLampD: { value: new THREE.Vector3(0, 0, -1) }, uLamp: { value: 1 }, uFrame: { value: 0 }, uN: { value: tier.steps }, uStrobe: { value: new THREE.Color(0, 0, 0) }, uFog: { value: 2.1 } } })
     this.comp = new THREE.ShaderMaterial({ vertexShader: FS, fragmentShader: COMP_F, depthTest: false, depthWrite: false, uniforms: { uS, uSE, uScene: { value: null }, uFx: { value: null }, uBl: { value: null }, uDepth: { value: null }, uNoise: W.uNoise, uRes: { value: new THREE.Vector2() }, uFxRes: { value: new THREE.Vector2() }, uTime: W.uTime, uExp: { value: 1 }, uMask: { value: 0 }, uBreath: { value: 0 }, uWetV: { value: 0 }, uHeatV: { value: 0 }, uTic: { value: 0 }, uTicR: { value: new THREE.Vector4(0.5, 0.4, 0.42, 0.27) }, uFlash: { value: 0 }, uDark: { value: 0 }, uHaze: { value: 0 }, uHQ: { value: 1 }, uAir: { value: 1 }, uSat: { value: 1 }, uFade: { value: 0 }, uNF: { value: new THREE.Vector2(0.05, 150) } } })
@@ -95,17 +99,17 @@ export class Pipeline {
   }
   /** 掉格時先省煙：取樣約少一半、煙霧層再縮小，不必重編著色器 */
   lite = false; setLite(v: boolean) { if (v === this.lite) return; this.lite = v; this.fxSize() }
-  setTier(t: Tier) { this.tier = t; if (this.smoke.defines.STEPS !== t.steps) { this.smoke.defines.STEPS = t.steps; this.smoke.needsUpdate = true } this.comp.uniforms.uHQ.value = t.samples ? 1 : 0; this.resize() }
+  setTier(t: Tier) { this.tier = t; if (this.smoke.defines.STEPS !== t.steps) { this.smoke.defines.STEPS = t.steps; this.smoke.needsUpdate = true } this.comp.uniforms.uHQ.value = this.hdr && t.samples ? 1 : 0; this.resize() }
   setRes(k: number) { if (Math.abs(k - this.res) < 0.001) return; this.res = k; this.view() }
   resize() {
     const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, this.tier.dpr); this.r.setPixelRatio(dpr); this.r.setSize(w, h)
     const W2 = Math.max(2, Math.round(w * dpr)), H2 = Math.max(2, Math.round(h * dpr))
     this.rt?.depthTexture?.dispose(); this.rt?.dispose()
-    this.rt = new THREE.WebGLRenderTarget(W2, H2, { type: THREE.HalfFloatType, samples: this.tier.samples, depthTexture: new THREE.DepthTexture(W2, H2, THREE.UnsignedIntType) }); this.rt.scissorTest = true
+    this.rt = new THREE.WebGLRenderTarget(W2, H2, { type: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: this.hdr ? this.tier.samples : 0, depthTexture: new THREE.DepthTexture(W2, H2, THREE.UnsignedIntType) }); this.rt.scissorTest = true
     const c = this.comp.uniforms; c.uScene.value = this.rt.texture; c.uDepth.value = this.rt.depthTexture; c.uRes.value.set(W2, H2); W.uPx.value = 430 / H2; this.bloom.uniforms.uAsp.value = W2 / H2; this.smoke.uniforms.uDepth.value = this.rt.depthTexture; this.fxSize()
   }
   private fxSize() {
-    const k = this.tier.fx * (this.lite ? 0.75 : 1), fw = Math.max(2, Math.round(this.rt.width * k)), fh = Math.max(2, Math.round(this.rt.height * k)); this.fx?.dispose(); this.fx = new THREE.WebGLRenderTarget(fw, fh, { type: THREE.HalfFloatType, depthBuffer: false }); this.fx.scissorTest = true; this.bl?.dispose(); this.bl = new THREE.WebGLRenderTarget(Math.max(2, fw >> 2), Math.max(2, fh >> 2), { type: THREE.HalfFloatType, depthBuffer: false }); this.bl.scissorTest = true
+    const k = this.tier.fx * (this.lite ? 0.75 : 1), fw = Math.max(2, Math.round(this.rt.width * k)), fh = Math.max(2, Math.round(this.rt.height * k)); this.fx?.dispose(); this.fx = new THREE.WebGLRenderTarget(fw, fh, { type: this.rt.texture.type, depthBuffer: false }); this.fx.scissorTest = true; this.bl?.dispose(); this.bl = new THREE.WebGLRenderTarget(Math.max(2, fw >> 2), Math.max(2, fh >> 2), { type: this.rt.texture.type, depthBuffer: false }); this.bl.scissorTest = true
     const c = this.comp.uniforms; c.uFx.value = this.fx.texture; c.uBl.value = this.bl.texture; c.uFxRes.value.set(fw, fh); this.smoke.uniforms.uN.value = this.lite ? Math.max(5, Math.round(this.tier.steps * 0.55)) : this.tier.steps; this.view()
   }
   /** 各層實際畫多大一塊；比例以煙火層的整數像素為準，三層才會對齊 */
@@ -118,7 +122,7 @@ export class Pipeline {
     const { r } = this; this.frame++; r.info.reset(); r.setRenderTarget(this.rt); r.setClearColor(0x04060a, 0.03); r.clear(); r.render(scene, cam); const sc = r.info.render.calls, st = r.info.render.triangles
     const u = this.smoke.uniforms; u.uIP.value.copy(cam.projectionMatrixInverse); u.uIV.value.copy(cam.matrixWorld); u.uCam.value.setFromMatrixPosition(cam.matrixWorld); this.comp.uniforms.uNF.value.set(cam.near, cam.far); u.uFrame.value = this.frame % 8
     r.setRenderTarget(this.fx); this.quad.material = this.smoke; r.render(this.qs, this.qc); r.render(this.fxScene, cam)
-    if (this.tier.samples) { r.setRenderTarget(this.bl); this.quad.material = this.bloom; r.render(this.qs, this.qc) }
+    if (this.rt.samples) { r.setRenderTarget(this.bl); this.quad.material = this.bloom; r.render(this.qs, this.qc) }
     r.setRenderTarget(null); this.quad.material = this.comp; r.render(this.qs, this.qc)
     this.stats.calls = r.info.render.calls; this.stats.fxCalls = this.stats.calls - sc; this.stats.tris = st
   }

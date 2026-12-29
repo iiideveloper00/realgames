@@ -44,11 +44,27 @@ export function boards(o: { date: string; done: boolean; week: boolean[]; stamps
     /* 這一週：出勤過的打勾 */ for (let i = 0; i < 7; i++) { const x = 36 + i * 52, y = 324; c.fillStyle = o.week[i] ? '#1c7a44' : '#d5cdbb'; c.beginPath(); c.arc(x, y, 20, 0, 7); c.fill(); if (o.week[i]) { c.strokeStyle = '#fff'; tick(c, x, y, 13) } else if (i === 6) { c.strokeStyle = '#b8231c'; c.lineWidth = 6; c.beginPath(); c.arc(x, y, 20, 0, 7); c.stroke() } } })))
   g.add(plate(MAP, 0.075, 0.8, paper(480, 366, (c) => { c.fillStyle = '#e4dcc6'; c.fillRect(0, 0, 480, 366); c.save(); c.scale(0.66, 1); c.fillStyle = '#c9d6b4'; rr(c, 300, 20, 170, 110, 14); c.fill(); rr(c, 22, 226, 112, 118, 14); c.fill(); c.strokeStyle = '#8fb5c9'; c.lineWidth = 40; c.beginPath(); c.moveTo(-20, 150); c.bezierCurveTo(130, 110, 250, 260, 500, 190); c.stroke(); c.strokeStyle = '#fbf8ef'; c.lineWidth = 20; for (const [a, b2, e, f] of [[0, 76, 480, 52], [96, 0, 128, 366], [256, 0, 232, 366], [388, 0, 410, 366], [0, 292, 480, 306]]) { c.beginPath(); c.moveTo(a, b2); c.lineTo(e, f); c.stroke() } c.restore()
     /* 城外：山、溪、隧道。五關過了才看得清楚，之前罩著一層霧 */ { c.save(); c.beginPath(); c.rect(318, 0, 162, 366); c.clip(); c.fillStyle = '#a9c08a'; c.fillRect(318, 0, 162, 366); for (const [x, y, r, q] of [[360, 90, 62, '#7fa06a'], [450, 70, 84, '#6d9160'], [410, 210, 70, '#8bab72'], [478, 250, 76, '#6d9160'], [350, 330, 60, '#7fa06a']] as const) { c.fillStyle = q; c.beginPath(); c.moveTo(x - r, y + r * 0.7); c.lineTo(x, y - r * 0.8); c.lineTo(x + r, y + r * 0.7); c.fill() } c.strokeStyle = '#8fb5c9'; c.lineWidth = 16; c.beginPath(); c.moveTo(318, 176); c.bezierCurveTo(370, 150, 400, 210, 490, 150); c.stroke(); c.strokeStyle = '#fbf8ef'; c.lineWidth = 13; c.beginPath(); c.moveTo(310, 306); c.bezierCurveTo(390, 320, 330, 190, 400, 150); c.bezierCurveTo(440, 120, 420, 60, 470, 30); c.stroke(); if (!o.far) { c.fillStyle = 'rgba(120,122,120,.78)'; c.fillRect(318, 0, 162, 366) } c.restore() }
-    const P = [[62, 96], [160, 122], [262, 98], [106, 272], [226, 276], [362, 296], [386, 178], [440, 92], [296, 196], [65, 196], [165, 212], [294, 335], [348, 85], [445, 280]], nx = o.best.indexOf(false); P.forEach(([x, y], i) => { if (i > 4 && !o.far) return; const y1 = y - 34; c.fillStyle = o.best[i] ? '#1c7a44' : i === nx ? '#d02a1e' : '#8b8578'; c.beginPath(); c.moveTo(x, y + 28); c.quadraticCurveTo(x - 36, y - 8, x - 34, y1); c.arc(x, y1, 34, Math.PI, 0); c.quadraticCurveTo(x + 36, y - 8, x, y + 28); c.fill(); c.strokeStyle = c.fillStyle = '#fff'; if (o.best[i]) tick(c, x, y1, 20); else { c.beginPath(); c.arc(x, y1, 12, 0, 7); c.fill() } }) })))
+    const P = [[62, 96], [160, 122], [262, 98], [106, 272], [226, 276], [362, 296], [386, 178], [440, 92], [296, 196], [65, 196], [165, 212], [294, 335], [348, 85], [445, 280], [43, 332], [222, 176], [155, 337]], nx = o.best.indexOf(false); P.forEach(([x, y], i) => { if (i > 4 && !o.far) return; const y1 = y - 34; c.fillStyle = o.best[i] ? '#1c7a44' : i === nx ? '#d02a1e' : '#8b8578'; c.beginPath(); c.moveTo(x, y + 28); c.quadraticCurveTo(x - 36, y - 8, x - 34, y1); c.arc(x, y1, 34, Math.PI, 0); c.quadraticCurveTo(x + 36, y - 8, x, y + 28); c.fill(); c.strokeStyle = c.fillStyle = '#fff'; if (o.best[i]) tick(c, x, y1, 20); else { c.beginPath(); c.arc(x, y1, 12, 0, 7); c.fill() } }) })))
   if (o.glow) { const m = new THREE.Mesh(new THREE.PlaneGeometry(MAP[2] * 0.36, MAP[3] * 1.02), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.position.set(MAP[0] + MAP[2] * 0.33, MAP[1], SZ + 0.09); m.name = 'glow'; g.add(m) }
   return g }
 /** 城外帶回來的紀念：絞盤鋼索、手抬泵、隧道的路牌，擺在門口右邊的牆腳 */
 export function trophies(b: Builder, best: Record<string, unknown>) {
+  // 貓咪氣墊車停在長椅旁。百貨的孩子送了一對星形風車。
+  if(best.alley){
+    b.push(2.29,0,22.68,.38)
+    for(const x of [-.38,.38])for(const z of [-.27,.27])b.cyl('rubber',x,.11,z,.11,.11,.09,10,1.57)
+    b.box('metalD',0,.16,0,1,.09,.69)
+    b.sphere('canvas',0,.33,0,.47,[1,.42,.82])
+    b.geo('red',new THREE.TorusGeometry(.42,.115,8,26),0,.39,0,0,1.57,0,[1,.84,1])
+    for(const a of [-1,1])b.push(0,.529,0,a*.785).box('reflect',0,0,0,.5,.018,.055).pop()
+    if(best.mall)for(const a of [-1,1]){
+      const y=1.28+a*.12
+      b.cyl('brass',a*.26,.16,-.32,.015,.015,y-.16,6)
+      for(let j=0;j<5;j++)b.push(a*.26,y,-.32,0,0,j*1.257).box('yellow',0,0,0,.098,.21,.05,.024).pop()
+      b.sphere('sodium',a*.26,y,-.28,.064)
+    }
+    b.pop()
+  }
   // 兩關各留下一棵幼樹，靠山村那棵掛上雨後的燈串。
   for(const [i,k] of ['cabin','village'].entries())if(best[k]){
     const x=1.45+i*.59,z=SZ+.48
