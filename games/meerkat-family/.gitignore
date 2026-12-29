@@ -18,3 +18,5 @@ __pycache__
 tutorial/out
 dist-lab
 .e*.py
+
+release/
