@@ -198,6 +198,12 @@ export class Excavator extends Machine {
   /** 這一斗挖完、可以去倒了；還在往回刮時不算，不然半斗就被叫走 */
   get loaded() { return this.fill > this.cap * .5 && this.phase !== 'bite' && this.phase !== 'drag'; }
   bucketAt() { const { t } = this.plane(); return this.w(t); }
+  /** 救援機具共用腕軸與油壓連桿，石夾的開合獨立於原鏟斗等級。 */
+  rescuePose(pin:Vector3, angle:number) {
+    const reach=L3*this.bucketScale, yaw=Math.atan2(pin.x-this.x,pin.z-this.z);
+    this.tip.set(pin.x+Math.sin(yaw)*reach*Math.cos(angle),pin.y+reach*Math.sin(angle),pin.z+Math.cos(yaw)*reach*Math.cos(angle));
+    this.q=this.ik(this.tip,angle); this.pose();
+  }
   /** 首頁只擺動機臂，保留已鋪好、可直接開工的地形。 */
   preview(t: number) {
     this.q[0] = -.38 + .45 * Math.cos(t * .74);

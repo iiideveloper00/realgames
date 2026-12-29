@@ -23,6 +23,7 @@ import { Pup, Rival } from './young'
 import { MISSIONS, type Mission } from './missions'
 import { Patrol, trip } from './trips'
 import { course } from '../render/valley'
+import { Raven } from './raven'
 import { Roundup } from './roundup'
 import { Descent } from './descent'
 import { Chorus } from './spring'
@@ -147,7 +148,7 @@ export class Game {
   /** 首頁的播放鍵：接著上次，或從頭 */
   private play() { const cont = S.m > 0 || S.cp > 0 || S.done || S.den; if(!S.den)return this.begin(S.m,S.cp,!cont)
     if(S.run)return this.den.resume(S.run)
-    if(S.m>=3&&S.m<16)return this.den.story()
+    if(S.m>=3&&S.m<17)return this.den.story()
     return this.enterDen() }
   /** 停在首頁時，每隔一會兒準備一種動物；在正式那一張之前偷畫，畫面上看不到 */
   private async rest() { await new Promise((r) => setTimeout(r, 200)); void this.sound.decode(); for (const k of KINDS) { try { await loadSpecies(k) } catch { continue } await new Promise((r) => setTimeout(r, 240)); if (this.state !== 'title') return; if (!this.hot.has(k)) this.pre = () => void this.warm([k]) } }
@@ -197,7 +198,7 @@ export class Game {
     if(window.parent!==window)window.parent.postMessage({type:'portal-home'},location.origin)
   }
   titlePanel() {
-    const cont = S.m > 0 || S.cp > 0 || S.done || S.den; const pic = cont ? S.last || Object.values(S.book).reverse().find((b) => b.img)?.img : ''; const p = this.hud.panel(`<h1>狼群之冬</h1><div class="row"><button class="${pic ? 'again' : 'btn main rb xl'}${SPRING && S.m >= 6 && S.m < 16 ? ' bud' : ''}" data-k="go" aria-label="${cont ? '接著玩' : '開始'}" ${pic ? `style="background-image:url(${pic})"` : ''}>${ICON.play}<b class="peakTitle">${this.den.nextName()}</b></button><button class="btn rb" data-k="set" aria-label="設定">${ICON.gear}</button>${this.portal()}</div>`, 'title')
+    const cont = S.m > 0 || S.cp > 0 || S.done || S.den; const pic = cont ? S.last || Object.values(S.book).reverse().find((b) => b.img)?.img : ''; const p = this.hud.panel(`<h1>狼群之冬</h1><div class="row"><button class="${pic ? 'again' : 'btn main rb xl'}${SPRING && S.m >= 6 && S.m < 17 ? ' bud' : ''}" data-k="go" aria-label="${cont ? '接著玩' : '開始'}" ${pic ? `style="background-image:url(${pic})"` : ''}>${ICON.play}<b class="peakTitle">${this.den.nextName()}</b></button><button class="btn rb" data-k="set" aria-label="設定">${ICON.gear}</button>${this.portal()}</div>`, 'title')
     p.querySelectorAll<HTMLElement>('[data-k]').forEach(b => b.addEventListener('click', () => {
       if (p.classList.contains('starting')) return
       if(b.dataset.k==='portal')return this.portalHome()
@@ -216,6 +217,13 @@ export class Game {
   leave() { if (this.mission?.T && S.den) void this.enterDen(); else this.toTitle() }
   async enterDen(sky?: string) { this.save(); this.hud.closePanel(); await this.dark(.4); await this.need(); await this.visible(); this.den.enter(sky); await this.light(.7) }
   /** 正式版量測入口。只有切到實驗存檔後的 __game 會呼叫。 */
+  async ravenScene(point: 'start' | 'bear' | 'food' | 'final') {
+    this.onDebug = null; this.input.fake = false
+    S.den = S.done = true; S.m = 16; S.run = null
+    await this.trip(this.den.tale(), point === 'start' ? 0 : point === 'bear' ? 7 : 16)
+    if (point === 'final' && this.mission instanceof Raven) this.mission.finale()
+    return this.mission?.title
+  }
   async roundupScene(chapter: 15 | 16, point: 'start' | 'gust' | 'final') {
     this.onDebug = null; this.input.fake = false
     S.den = S.done = true; S.m = chapter-1; S.run = null
@@ -250,9 +258,9 @@ export class Game {
       run.party = party
       run.pups = brood(3, party, slots).map(m => m.id)
     }
-    const M = (this.mission = trip(this, T)); this.lead = true; M.stat = { ...stat }; M.start(cp); if (!(M instanceof Descent || M instanceof Roundup) && !cp && !T.story && !THAW[T.type]) M.bury(); this.camYaw = this.player.yaw; this.camPitch = .11; this.camPos.set(0, 0, 0); this.learned(); this.hud.show(true); this.stage.trail.update(this.stage.r, this.player.pos.x, this.player.pos.z, 0); await this.ready(); await this.visible()
+    const M = (this.mission = trip(this, T)); this.lead = true; M.stat = { ...stat }; M.start(cp); if (!(M instanceof Descent || M instanceof Roundup || M instanceof Raven) && !cp && !T.story && !THAW[T.type]) M.bury(); this.camYaw = this.player.yaw; this.camPitch = .11; this.camPos.set(0, 0, 0); this.learned(); this.hud.show(true); this.stage.trail.update(this.stage.r, this.player.pos.x, this.player.pos.z, 0); await this.ready(); await this.visible()
     const fade = this.light(.7)
-    if (M.step === 'chorus' || M instanceof Descent || M instanceof Roundup) await fade
+    if (M.step === 'chorus' || M instanceof Descent || M instanceof Roundup || M instanceof Raven) await fade
     this.startPlaying()
   }
   /** 黑畫面時先把這一場會用到的材質編好、先畫一張，淡入後才不會頓 */
@@ -352,7 +360,7 @@ export class Game {
   checkpoint(cp: number, m = S.m) { S.m = m; S.cp = cp; S.food = this.food; this.save() }
   private tripProgress() {
     const m = this.mission
-    if (m instanceof Descent || m instanceof Roundup || m instanceof Patrol) m.progress()
+    if (m instanceof Descent || m instanceof Roundup || m instanceof Raven || m instanceof Patrol) m.progress()
     if (m?.T && isRelay(m.T) && S.run?.T === m.T && S.run.cp !== WON) S.run.stat = { ...m.stat }
     if (m instanceof Chorus && m.step === 'chorus' && S.run && S.run.T === m.T) { m.progress(); S.run.stat = { ...m.stat } }
   }
@@ -375,7 +383,7 @@ export class Game {
   once(k: string, f: () => void) { if (!this.warned.has(k)) { this.warned.add(k); f() } }
   has(t: Trait) { return S.traits.includes(t) }
   cine(dur: number, fn: CineFn, end?: () => void) { this.cineFn = fn; this.cineT = 0; this.cineDur = dur; this.cineEnd = end || null; this.cineSkip = 0; this.hud.cine(true); this.input.calm(); this.player.wantSpeed = 0; this.stalk = false }
-  get inCine() { return !!this.cineFn }
+  get inCine() { return !!this.cineFn || this.mission instanceof Raven && (this.mission.step === 'sky' || this.mission.step === 'over') }
   /** 開場過場還在演，就先教搖桿：一推就收掉過場、開始走 */ tease() { this.after(.5, () => { if (this.cineFn) this.hud.tease(true) }) }
 
   // —— 畫面板
@@ -508,8 +516,19 @@ export class Game {
       const preview=this.guide?.opening
       this.guide?.before(raw)
       if(preview && !this.cineFn){this.guide?.update(0);return}
-      S.time += dt; this.tickTimers(dt); if (this.input.take('map') && !this.cineFn) { this.openMap(); return } if ((this.seeT -= dt) < 0) { this.seeT = 1; if (!this.cineFn && this.mission && !(this.mission instanceof Descent || this.mission instanceof Roundup) && this.mission.t > 4) this.witness() } }
+      S.time += dt; this.tickTimers(dt); if (this.input.take('map') && !this.cineFn) { this.openMap(); return } if ((this.seeT -= dt) < 0) { this.seeT = 1; if (!this.cineFn && this.mission && !(this.mission instanceof Descent || this.mission instanceof Roundup) && !(this.mission instanceof Raven) && this.mission.t > 4) this.witness() } }
     this.weather(dt)
+    if (this.mission instanceof Raven) {
+      if (this.state === 'play') {
+        if (this.mission.step === 'followBird') this.control(dt)
+        this.mission.update(dt)
+        this.coach.tick(dt)
+        for (const c of this.gather()) c.update(dt)
+        this.mission.snowCover()
+        this.guide?.update(raw)
+      }
+      return
+    }
     if ((this.mission instanceof Descent || this.mission instanceof Roundup) && this.state !== 'title') {
       if (this.state === 'play') {
         this.mission.update(dt)
@@ -694,6 +713,7 @@ export class Game {
     const P = this.player, r = P.rig, cam = this.stage.cam, C = this.shotCamera; C.fov = 52
     if (this.state === 'title') { const t = this.env.t, a = 3.02 + Math.sin(t * .07) * .10; const D = 2.75 + Math.sin(t * .05) * .15; C.pos.set(P.pos.x + Math.sin(a) * D, 0, P.pos.z + Math.cos(a) * D); C.pos.y = Math.max(height(C.pos.x, C.pos.z) + .3, P.pos.y + .42); const s = a + Math.PI / 2; C.look.set(P.pos.x - Math.sin(s) * .72, P.pos.y + .92, P.pos.z - Math.cos(s) * .72); C.fov = 44 }
     else if (this.state === 'den') this.den.camera(C)
+    else if (this.mission instanceof Raven) this.mission.camera(C,dt)
     else if (this.mission instanceof Descent || this.mission instanceof Roundup) this.mission.camera(C)
     else if (this.cineFn) { this.cineT += dt * (this.cineSkip || 1); const k = clamp(this.cineT / this.cineDur, 0, 1); this.cineFn(this.cineT, k, C); C.pos.y = Math.max(C.pos.y, height(C.pos.x, C.pos.z) + .25); if (k >= 1) { const e = this.cineEnd; this.lead = false; this.cineFn = null; this.cineEnd = null; this.hud.cine(false); this.camYaw = Math.atan2(C.look.x - C.pos.x, C.look.z - C.pos.z); this.camPitch = .11; e?.() } }
     else {
@@ -713,7 +733,7 @@ export class Game {
       const up = clamp((height(tx + sy * 9, tz + cy * 9) - P.pos.y) / 9, 0, .5) * 2.1; const L = this.tp.set(tx + sy * .9, ty + (this.lift = damp(this.lift, up, 3, dt)), tz + cy * .9);   // 往上坡看時抬頭，坡上的獵物才不會躲在畫面頂端
       if (far) this.camLook.copy(L); else this.camLook.lerp(L, 1 - Math.exp(-dt * 16)); C.fov = this.guide?51:54 + run * 9 - (this.stalk ? 4 : 0) - U.uScent.value * 3
     }
-    this.punch = damp(this.punch, 0, 7, dt); this.fov = this.cineFn || this.mission instanceof Descent || this.mission instanceof Roundup || this.state === 'title' || this.state === 'den' ? C.fov : damp(this.fov, C.fov + this.side * 3 + this.adrenaline * 4, 4, dt); cam.position.copy(this.camPos); const s = (this.shake = Math.max(0, this.shake - dt * 1.7)); if (s > 0) { const q = s * s * .09, t = this.env.t; cam.position.x += Math.sin(t * 61) * q; cam.position.y += Math.sin(t * 53 + 1) * q } if(!this.guide?.camera(dt,cam,this.camLook))cam.lookAt(this.camLook); const asp = VIEW.w / VIEW.h; const fv = this.fov + this.punch; const nextFov = asp < 1.5 ? fv * Math.min(1.35, 1.5 / asp) : fv; if (Math.abs(cam.fov - nextFov) > .0001) { cam.fov = nextFov; cam.updateProjectionMatrix() }
+    this.punch = damp(this.punch, 0, 7, dt); this.fov = this.cineFn || this.mission instanceof Descent || this.mission instanceof Roundup || this.mission instanceof Raven || this.state === 'title' || this.state === 'den' ? C.fov : damp(this.fov, C.fov + this.side * 3 + this.adrenaline * 4, 4, dt); cam.position.copy(this.camPos); const s = (this.shake = Math.max(0, this.shake - dt * 1.7)); if (s > 0) { const q = s * s * .09, t = this.env.t; cam.position.x += Math.sin(t * 61) * q; cam.position.y += Math.sin(t * 53 + 1) * q } if(!this.guide?.camera(dt,cam,this.camLook))cam.lookAt(this.camLook); const asp = VIEW.w / VIEW.h; const fv = this.fov + this.punch; const nextFov = asp < 1.5 ? fv * Math.min(1.35, 1.5 / asp) : fv; if (Math.abs(cam.fov - nextFov) > .0001) { cam.fov = nextFov; cam.updateProjectionMatrix() }
     this.sound.ear.copy(cam.position); this.sound.right.set(1, 0, 0).applyQuaternion(cam.quaternion)
   }
   /** 世界座標 → 螢幕；回傳是否在畫面內 */
@@ -741,6 +761,7 @@ export class Game {
   }
   private ui() {
     const h = this.hud, P = this.player; if (this.state === 'den') this.den.draw(); if (this.state !== 'play') return
+    if (this.mission instanceof Raven) { this.guide?.draw(); return }
     if (this.mission instanceof Descent || this.mission instanceof Roundup) { this.mission.ui(); this.guide?.draw(); return }
     h.vitals(this.warmth, this.food, this.sta, clamp(1 - this.warmth * 2.2, 0, 1) * .9, clamp((1 - this.hp) * 1.1, 0, .95), this.huddle); const w = U.uWind.value, fy = this.camYaw; h.wind(Math.atan2(-w.x * Math.cos(fy) + w.z * Math.sin(fy), w.x * Math.sin(fy) + w.z * Math.cos(fy)))
     this.sos(h); h.foe(!!(this.bear && !this.bear.away) || this.duel || !!this.target?.atBay)

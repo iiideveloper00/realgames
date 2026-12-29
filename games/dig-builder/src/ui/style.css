@@ -213,6 +213,7 @@ svg{display:block}
 #ui .tag>svg{position:absolute;left:12px;top:20px;width:24px;height:24px;animation:none}
 .tag::after{content:attr(data-m);background:#15181af0;color:white;padding:0 5px;border-radius:6px;line-height:18px}
 .tag.small span,.tag.small::after{opacity:0}
+.rescue .tag.small::after{position:absolute;bottom:44px;opacity:1;font-size:13px}
 .prompt .tag span{outline:2px solid #ffe09a}.prompt .trail{color:white}.lead .trail i{color:#ffcf48;box-shadow:0 1px 2px #181408,0 0 0 1px currentColor}
 .spark{position:absolute;left:50%;top:28%;color:var(--y);animation:cheer .5s forwards;pointer-events:none}
 .spark svg{width:32px;height:32px;filter:drop-shadow(0 1px 2px black)}

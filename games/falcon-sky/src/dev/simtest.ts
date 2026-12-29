@@ -1,6 +1,7 @@
 // 沒有畫面的試玩：機器人用同一套操作打完四個任務。 node tools/simtest.mjs [任務] [次數]
 import * as THREE from 'three'
 import { SeaGate } from '../world/seaGate'
+import { Storm } from '../world/storm'
 import { Falls } from '../world/falls'
 import { makeSea } from '../world/skysea'
 import { TerrainMesh, normalAt, fetchPlace, forest, loadTerrain, place, setPlace, surfaceAt } from '../world/terrain'
@@ -51,6 +52,7 @@ function rehearse(tries: number) {
 }
 export async function run(only = -1, tries = 1, quiet = false) {
   await loadTerrain(() => { }); await fetchPlace(1); Sim.swap = k => { if (k !== place) { setPlace(k); placeThermals() } }; placeThermals(); applyMood(MOODS.day); if (only === -2) return logic(); if (only === -3) return dives()
+  if (only === -34) return stormStory()
   if (only === -32) return catchStory()
   if (only === -31) return seaRetry()
   if (only === -33) return dailyCrown()
@@ -168,12 +170,13 @@ function lessons() {
   const bad: string[] = [], A = ['steer', 'circle', 'ring', 'tuck', 'pull', 'brake', 'sink', 'release']
   for (const mi of MISSIONS.keys()) { const stop = mi ? '' : 'steer'   // 放著不動：不會過關
     const sv = freshSave(); sv.mission = sv.stage = mi === 12 ? 12 : Math.min(mi, 8); if (mi === 12) { sv.done = true; sv.cnt.m_drop = 0 } const s = new Sim(sv); applyMood(MOODS[s.missionOf(mi).mood]); s.begin(mi); let none = 0, worst = 0, falls = 0, t = 0, y0 = 1e9, got = '', skip = '', last = s.step; const need = s.mission.steps.map(q => q.learn && !s.knows(q.learn) ? q.learn : '')
-    for (; t < 150 && s.phase === 'fly'; t += 1 / 60) { s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'crash') falls++; if (e === 'learned') got += d + ' ' } s.events.length = 0; if (s.step > last) { for (let k = last; k < s.step; k++) if (need[k]) skip += need[k] + ' '; last = s.step } y0 = Math.min(y0, s.falcon.agl); none = s.airCatch?.demo || s.sea?.demo || A.includes(s.teach as string) || s.pressing || s.wind > 0 || s.downT > 0 ? 0 : none + 1 / 60; if (s.phase === 'fly' && none > worst) worst = none }
+    for (; t < 150 && s.phase === 'fly'; t += 1 / 60) { s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'crash') falls++; if (e === 'learned') got += d + ' ' } s.events.length = 0; if (s.step > last) { for (let k = last; k < s.step; k++) if (need[k]) skip += need[k] + ' '; last = s.step } y0 = Math.min(y0, s.falcon.agl); none = s.cruise?.stormHint || s.cruise?.demo || s.airCatch?.demo || s.sea?.demo || A.includes(s.teach as string) || s.pressing || s.wind > 0 || s.downT > 0 ? 0 : none + 1 / 60; if (s.phase === 'fly' && none > worst) worst = none }
     const ok = (!stop || s.cur.id === stop) && s.phase === 'fly' && worst < 5.5 && falls < 2 && !got && !skip; if (!ok) bad.push(`放著 第${mi + 1}章`); console.log(`放著不動 第${mi + 1}章：停在 ${s.cur.id}（${t.toFixed(0)}s）、最久沒有示範 ${worst.toFixed(1)}s、摔 ${falls}、最低 ${y0.toFixed(0)}m${got ? '、代學了 ' + got : ''}${skip ? '、沒學就過 ' + skip : ''} ${ok ? '✓' : '✗'}`)
   }
   for (const mi of MISSIONS.keys()) {   // 只照示範做：手指推哪就推哪
     const sv = freshSave(); sv.mission = sv.stage = mi === 12 ? 12 : Math.min(mi, 8); if (mi === 12) { sv.done = true; sv.cnt.m_drop = 0 } const s = new Sim(sv), log: string[] = []; applyMood(MOODS[s.missionOf(mi).mood]); s.begin(mi); let t = 0, on = '', hold = 0, fin = '時間到', w = 0
     for (; t < 480; t += 1 / 60) { const i = s.input; i.x = i.y = 0; i.tuck = i.brake = false; const h = s.teach; if (h && hold <= 0) { on = h; hold = h === 'tuck' ? 2.2 : h === 'brake' ? .3 : 1; w = s.way < 0 ? 0 : s.way } hold -= 1 / 60; if (hold > 0) { if (on === 'tuck') i.tuck = true; else if (on === 'brake') i.brake = true; else { i.x = Math.cos(w * Math.PI / 4); i.y = -Math.sin(w * Math.PI / 4) } } if (h === 'release') hold = 0
+      if (s.cruise?.storm && s.cruise.demo) s.cruise.tap()
       if (s.sea?.ready) i.swipe = 1
       if (s.airCatch?.ready) i.swipe = 2 + s.airCatch.drift
       s.update(1 / 60); for (const [e, d] of s.events) { if (e === 'learned') log.push(`${d}${t.toFixed(0)}s`) } s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '完成'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
@@ -263,7 +266,7 @@ function resume() {
   const bot = process.env.WHO === 'bot'
   for (let mi = 0; mi < MISSIONS.length; mi++) { const row: string[] = [], L = MISSIONS[mi].steps
     for (let k = 1; k < L.length; k++) { const sv = pro(freshSave()); sv.stage = sv.mission = mi; const s = new Sim(sv), B = new Bot(), M = s.missionOf(mi); applyMood(MOODS[M.mood]); if (M.wind) current.wind = M.wind; s.begin(mi, false, { s: k, t: 30 }); const from = s.step; let t = 0, fin = '✗'
-      for (; t < 400; t += 1 / 60) { if (bot || s.sea || s.airCatch) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
+      for (; t < 400; t += 1 / 60) { if (bot || s.sea || s.airCatch || s.cruise?.storm) B.drive(s); else s.input.x = Math.round(t * 60) % 1200 === 0 ? .2 : 0 /* 每二十秒碰一下，表示人還在 */; s.update(1 / 60); s.events.length = 0; if (s.phase === 'nest' && s.phaseT > 1) { s.leaveNest(); if ((s.phase as string) !== 'fly') { fin = '✓'; break } } if (s.phase === 'fail') { fin = '失敗'; break } }
       if (fin !== '✓') bad.push('第' + (mi + 1) + '章步驟' + k + ' 預期完成，實際' + fin + ' ' + s.cur.id)
       row.push(`${k}${L[k].id}→${from}${L[from].id} ${fin}${t.toFixed(0)}s`) }
     console.log(`第${mi + 1}章 ` + row.join('｜')) }
@@ -1476,6 +1479,97 @@ function catchStory() {
   finish()
 }
 
+async function stormStory() {
+  const {ok,finish} = assertions()
+  // 直接投影遠景批次的烘焙頂點，涵蓋滑翔、拍翼、側身與空中接食翻轉。
+  const cam=new THREE.PerspectiveCamera(50,2,.09,17000)
+  const stage=Object.assign(Object.create(Stage.prototype),{cam}), q=new THREE.Quaternion()
+  const before=VIEW.h, fs=await import('node:fs' as any)
+  for(const name of ['pigeon','juvenile']){
+    let min=Infinity
+    for(const file of ['mesh0','mesh1']){
+      const b=fs.readFileSync('public/data/'+file+'.bin'), n=b.readUInt32LE()
+      const head=JSON.parse(b.toString('utf8',4,n+4))
+      const key=Object.keys(head).find(k=>k.startsWith('flock_'+name+'_2_'))
+      if(!key)continue
+      const [,,,offset,len]=head[key].a.p, row=len/14
+      const p=Float32Array.from(new Uint16Array(b.buffer,b.byteOffset+4+((n+3)&~3)+offset,len),THREE.DataUtils.fromHalfFloat)
+      for(const h of [300,412,540])for(let roll=0;roll<=90;roll+=15)for(let yaw=0;yaw<180;yaw+=15){
+        VIEW.h=h
+        q.setFromEuler(new THREE.Euler(0,yaw*Math.PI/180,roll*Math.PI/180,'ZYX'))
+        const m=new THREE.Matrix4().makeRotationFromQuaternion(q).elements
+        const x=(i:number)=>m[0]*p[i]+m[4]*p[i+1]+m[8]*p[i+2]
+        for(let frame=0;frame<(name==='pigeon'?26:13);frame++){
+          const span=name==='juvenile' ? .38 : frame>=14 ? .28 : frame===13 ? .24 : .22
+          const scale=stage.birdSize(140,span,true,q)*4.4
+          let lo=Infinity,hi=-Infinity
+          for(let i=0;i<row;i+=4){
+            const a=frame<14 ? x(frame*row+i) : .28*x((frame-14)*row+i)+.72*x(12*row+i)
+            lo=Math.min(lo,a);hi=Math.max(hi,a)
+          }
+          min=Math.min(min,(hi-lo)*scale*cam.projectionMatrix.elements[5]*h/280)
+        }
+      }
+    }
+    ok(name+' 遠景模型三種螢幕投影寬度 ≥28px',Number.isFinite(min)&&min>=28,min.toFixed(1))
+  }
+  VIEW.h=before
+  const old = { ...freshSave(), mission:18, stage:18, done:true, pts:87, days:20, stars:Array(18).fill(7), cnt:{tap_flip:1} }
+  const sv = parseSave(JSON.stringify(old))
+  ok('舊全破保留星、成長、教學，開到燈塔', sv.stars.join()===old.stars.join() && sv.pts===87 && sv.cnt.tap_flip===1 &&
+    !sv.cnt.tap_shield && MISSIONS[sv.mission].stormRun===true)
+  const s = new Sim(sv,true), c=s.cruise!
+  s.begin(18,false,{s:1,t:4})
+  const fly=(n:number)=>{for(let j=0;j<60*n;j++){s.update(1/60);for(const [e,d] of s.events)if(e==='step')s.checkpoint(d);s.events.length=0}}
+  c.tap(); s.input.x=-1; fly(7)
+  ok('早按與反推不記學會，風浪到時可操作', c.ready && c.returning && c.demo && !!c.storm?.warning && !sv.cnt.tap_shield)
+  fly(13)
+  ok('只代做一次，沒有學會或加分',s.step===2 && c.assists===1 && !s.st.hits && !s.st.style && !sv.cnt.tap_shield)
+  s.input.x=0; fly(40)
+  ok('下一步重新等手指',s.step===2 && c.assists===1 && c.ready && c.demo)
+  const saved=parseSave(JSON.stringify(sv))
+  s.begin(18,false,saved.at)
+  ok('重開仍保留代做紀錄',s.step===2 && c.assists===1 && !sv.cnt.tap_shield)
+  s.begin(18,false,{s:1,t:4}); fly(6.1); c.tap(); c.tap(); fly(3.3)
+  ok('展翅只計一次',s.st.hits===1 && s.st.precise===1 && sv.cnt.tap_shield===1)
+  s.begin(18,false,{s:6,t:90}); fly(14); c.replay()
+  ok('問號重播本次展翅', c.ready && c.demo && c.action==='shield')
+  const dates = Array.from({length:12},(_,i)=>new Date(2027,1,1+i))
+  const days=dates.filter(d=>planFor(d,87,0,19).a==='beacon')
+  ok('舊檔今日題目不換，過關後才加入每日', days.length===2 && days.every(d=>planFor(d,87,0,18).a!=='beacon' && planFor(d,87,1,19).mission===MISSIONS[18]))
+  for (const hz of [30,60]) {
+    const save=parseSave(JSON.stringify(old)), a=new Sim(save,true), r=a.cruise!
+    if(hz===30){save.mission=19; a.plan=planFor(days[0],87,0,19)}
+    applyMood(MOODS.storm)
+    a.begin(a.plan?DAILY:18)
+    const reef=new THREE.Vector3(), tex={value:new THREE.Texture()}, scene=new THREE.Scene()
+    const base=new THREE.MeshStandardMaterial(), props=new THREE.Mesh(new THREE.BufferGeometry(),base)
+    const storm=new Storm({tAlb:tex,tDet:tex},reef,props)
+    ok('燈室材質只在新關變更',props.material!==base)
+    scene.add(storm.group)
+    let released=0, tris=0, cues=0, gusts=0, t=0
+    storm.group.traverse(o=>{
+      if(o instanceof THREE.Mesh) {
+        tris+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3*(o instanceof THREE.InstancedMesh?o.count:1)
+        for(const x of [o.material,o.geometry])x.addEventListener('dispose',()=>released++)
+      }
+    })
+    const fx={emit(){}}
+    for(;t<300 && a.phase==='fly';t+=1/hz){
+      if(r.ready) r.tap()
+      a.update(1/hz)
+      for(const [e] of a.events){if(e==='squall')cues++; if(e==='shield')gusts++}
+      a.events.length=0
+      storm.frame(r,1/hz,fx as any)
+    }
+    ok(hz+'Hz 三次預告、三次擋風、進光後放晴', a.phase==='nest' && t>=180 && t<=300 && cues===3 && gusts===3 && current.storm===0 && r.storm?.clear===1,t.toFixed(1))
+    a.leaveNest()
+    ok(hz+'Hz 三星結算',a.res?.bits===7 && save.mission===19 && (hz===30 ? save.today.bits===7 && !save.stars[18] : save.stars[18]===7))
+    storm.dispose()
+    ok('新場景幾何、材質、浪花都釋放',released===6 && props.material===base && !scene.children.length && reef.lengthSq()===0 && tris<12000,tris)
+  }
+  finish()
+}
 function dailyCrown() {
   const {ok,finish} = assertions()
   const old = parseSave('{"mission":16,"days":14,"pts":63,"v":2}')

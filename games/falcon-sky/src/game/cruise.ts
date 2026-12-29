@@ -5,6 +5,7 @@ import { roofAt } from '../world/trees'
 import { thermals } from '../world/wind'
 import type { Marker } from './missions'
 import type { Pigeon } from './ai'
+import { StormRun } from './storm'
 import type { Sim } from './sim'
 
 // 共用一條航線。飛行、光點、鏡頭與觸控都讀同一個世界座標。
@@ -16,6 +17,7 @@ const actions: Record<string, string> = {
   ring: 'up', gather: 'up', break: 'up', talon: 'flip', slit: 'roll',
 }
 export class Cruise {
+  storm?: StormRun
   target: Marker = { p: new V(), kind: 'prey' }
   from = new V()
   forward = new V()
@@ -56,13 +58,14 @@ export class Cruise {
   get showingNest() { return this.glimpse > 0 || this.nearNest }
   get nearNest() { return this.s.cur.id === 'home' && this.travel >= 1 }
   get stick() { return !!this.s.mi && !this.s.sea && !this.s.airCatch && !this.nearNest && !this.orbit }
+  get stormHint() { return this.storm && !this.ready && !this.firing && this.s.freeze <= 0 && this.push <= 0 ? this.storm.steer : 0 }
   get demo() { return this.ready && (this.wait >= 3 || this.errors >= 2 || this.review || !this.s.save.cnt['tap_' + this.action]) }
   get returning() { return this.lost >= 3 || this.wait >= 6 }
   get helping() { return !this.s.save.cnt.manualAim }
   get firing() { return this.pending > 0 }
   get distance() { return this.nearNest ? 0 : this.target.p.distanceTo(this.s.falcon.pos) }
   get preview() {
-    if (!this.s.mi) return 0
+    if (!this.s.mi || this.storm) return 0
     if (this.first && this.s.airCatch) return 1 - smooth(.35, 1.65, this.elapsed)
     return 1 - smooth(this.first ? .65 : .12, this.first ? 2.65 : .95, this.elapsed)
   }
@@ -88,6 +91,11 @@ export class Cruise {
     this.helpedOnce = auto
     if (auto) { s.st.assists++; s.emit('assist') }
     this.ready = false
+    if (this.storm) {
+      this.pending = this.storm.duration
+      s.emit(this.action)
+      return
+    }
     this.pending = r ? 2 : this.nearNest ? .14 : .52
     if (r) {
       if (s.sea) {
@@ -105,6 +113,7 @@ export class Cruise {
     this.first = true
     this.skim = 0
     this.helpedOnce = false
+    this.storm = this.s.mission.stormRun ? new StormRun(this) : undefined
     this.successes = 0
     this.begin()
   }
@@ -121,6 +130,11 @@ export class Cruise {
     f.tuck = f.sprint = f.brake = 0
     const featherTarget = s.trail.motes[0]
     featherTarget.on = false
+    if (this.storm) {
+      this.storm.begin()
+      if (this.storm.steer * s.input.x > .25) this.push = -1
+      return
+    }
     if (s.airCatch || s.sea) {
       // 舊檔可能存於略過動畫中，不能接著把自動側翻當作新輸入。
       if (s.sea) s.sea.helped = false
@@ -212,6 +226,7 @@ export class Cruise {
   // 只畫前方，近處密一點。海蝕門岔路沿用場景本身的曲線。
   point(k: number, p: Vector3) {
     const s = this.s, r = s.sea, a = s.airCatch
+    if (this.storm) return this.storm.point(k, p)
     if (r) return r.point(r.distance + k * ((r.gates[r.index] ?? r.last + 165) - r.distance), p, true)
     if (a && a.out) return a.point(a.distance + k * (a.last + 80 - a.distance), p)
     if (a || this.orbit || this.nearNest) return p.lerpVectors(s.falcon.pos, this.target.p, k)
@@ -316,7 +331,7 @@ export class Cruise {
     if (!this.assisted) {
       this.successes++
       s.save.cnt['tap_' + this.action] = 1
-      if (this.wait < .65) s.st.precise++
+      if (this.storm ? this.action === 'shield' && this.wait < 1.15 : this.wait < .65) s.st.precise++
       s.emit('learned', this.action)
     }
     s.freeze = first ? .19 : .075
@@ -370,6 +385,34 @@ export class Cruise {
     if (s.freeze > 0) return
     if (this.glimpse > 0) { this.glimpse -= real; return }
     this.elapsed += real; s.stepT += dt; s.t0 += dt
+    if (this.storm) {
+      const run = this.storm, x = s.input.x, y = s.input.y
+      const wrong = x * run.steer < -.25 || y < -.45
+      this.lost = wrong ? this.lost + real : 0
+      if (!this.firing && this.ready) {
+        this.wait += real
+        // 長推錯向也給出口。上一段已代做時，繼續等一個新的手勢。
+        if (this.helping && !this.helpedOnce && this.wait >= 10) this.act(true)
+      }
+      const acting = this.firing
+      if (acting) this.pending = Math.max(0, this.pending - real)
+      run.pose(dt, real, acting ? 1 - this.pending / run.duration : 0)
+      if (acting && !this.pending) {
+        this.success()
+        if (!this.assisted) {
+          if (this.action === 'shield') s.st.hits++
+          s.st.style += this.wait < 1.15 ? 120 : 45
+        }
+        if (this.action === 'beacon') { s.arrive(); return }
+        s.next(); this.begin()
+      } else if (!acting) {
+        if (!this.ready && this.travel === 1) { this.ready = true; s.emit('lock') }
+        if (run.steer * x <= .25) this.push = 0
+        else if (this.push >= 0) this.push += real
+        if (this.ready && run.side && this.push >= .18) this.act(false)
+      }
+      return
+    }
     if (this.ready) {
       this.wait += real
       // 每次代做只限一個動作。長按不交出控制，下一步需有新嘗試才再計時。
@@ -439,6 +482,7 @@ export class Cruise {
   get automatic() { return this.assisted }
   // 固定翼展與目標的構圖，只有預覽時沿航線向前推近。
   camera(cam: PerspectiveCamera) {
+    if (this.storm) return this.storm.camera(cam)
     const s = this.s, p = s.falcon.pos, b = this.target.p
     const v = tmp.subVectors(b, p)
     if (v.lengthSq() < .04) v.copy(this.forward)

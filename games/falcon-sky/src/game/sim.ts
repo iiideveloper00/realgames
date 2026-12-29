@@ -42,8 +42,8 @@ export class Sim {
   st = freshStat(); chain = 0; res: Result | null = null
   private near = 1e9; private missC = 0; private wasBrake = false; private dive = { on: false, y0: 0, min: 99, top: 0 }; private skimT = 0; private chainT = 0; private brushT = 0; private threadT = 0; private fast = false; private soft = 0
   events: [string, any][] = []
-  readonly cruise: Cruise | null
-  constructor(public save: Save, guided = false) {
+  cruise: Cruise | null
+  constructor(public save: Save, private guided = false) {
     this.cruise = guided ? new Cruise(this) : null
     this.applyUpgrades()
   }
@@ -246,7 +246,9 @@ export class Sim {
   begin(i: number, instant = false, from?: Pick<NonNullable<Save['at']>, 's' | 't' | 'st' | 'v' | 'fed'>) {
     if (this.mi !== i) this.tries = 0
     this.airCatch = null; this.sea = null; this.input.swipe = 0; this.eagleLock = false; this.caching = false
-    this.mi = i; this.mission = this.missionOf(i); Sim.swap(this.mission.place ?? 0); { const h = this.mission.home; if (h) this.nest.set(h.p[0], h.p[1], h.p[2]); else if (!this.mission.place) this.nest.copy(nestPos()) } this.lesson = []; this.waive = null; this.tryT = 0; this.tryK = this.gave = ''; this.wasPushing = this.wasBrake = this.wasTuck = false; this.quiet = 0; this.triedK = ''; this.homing = false; this.lag = 0; this.lagK = -1; this.rk.x = 1e6; this.ring.reset(); this.sail = 0; this.gather = 0; this.at = 0; this.kids.post = null; this.herdD = 999; this.phase = 'fly'; this.phaseT = 0; this.step = 0; this.held = this.fallen = this.lock = this.cand = this.gift = null; this.giftK = 0; this.delivered = 0; this.food = .5; this.danger = 0; this.stolen = 0; this.topSpeed = 0; this.slow = this.freeze = 0; this.scale = 1; this.out = 0; this.missT = 0; this.t0 = 0; this.falcon.dist = 0
+    this.mi = i; this.mission = this.missionOf(i)
+    if (!this.guided) this.cruise = this.mission.stormRun ? new Cruise(this) : null
+    Sim.swap(this.mission.place ?? 0); { const h = this.mission.home; if (h) this.nest.set(h.p[0], h.p[1], h.p[2]); else if (!this.mission.place) this.nest.copy(nestPos()) } this.lesson = []; this.waive = null; this.tryT = 0; this.tryK = this.gave = ''; this.wasPushing = this.wasBrake = this.wasTuck = false; this.quiet = 0; this.triedK = ''; this.homing = false; this.lag = 0; this.lagK = -1; this.rk.x = 1e6; this.ring.reset(); this.sail = 0; this.gather = 0; this.at = 0; this.kids.post = null; this.herdD = 999; this.phase = 'fly'; this.phaseT = 0; this.step = 0; this.held = this.fallen = this.lock = this.cand = this.gift = null; this.giftK = 0; this.delivered = 0; this.food = .5; this.danger = 0; this.stolen = 0; this.topSpeed = 0; this.slow = this.freeze = 0; this.scale = 1; this.out = 0; this.missT = 0; this.t0 = 0; this.falcon.dist = 0
     this.glimT = this.wind = 0; this.st = freshStat(); this.chain = 0; this.chainT = 0; this.res = null; this.near = 1e9; this.dive.on = false; this.fast = false; this.leaves = 0; this.soft = 0; this.help = this.idle = this.guard = this.downT = this.maxStep = this.hardT = this.flail = 0; this.flub = this.swoop = this.nag = this.demo = this.demoX = this.noTuck = 0; this.falls = Math.min(this.tries, 2)
     this.flock.off(); this.eagle.mode = 'off'; this.crows.mode = 'off'; this.runner.off(); this.runner.q.st = 'gone'; this.runner.q.hide = true; this.murmur.on = false; this.mate.mode = 'off'; this.mate.has = null; this.kids.off(); this.kids.target = null; for (const q of this.extra) { q.st = 'gone'; q.hide = true }
     this.applyUpgrades(); const f = this.falcon; f.carry = 0
@@ -289,7 +291,7 @@ export class Sim {
     if (this.cruise) {
       if (!i) this.step = this.step < 2 ? 1 : this.step === 2 ? 2 : 5
       // 保留海門與接食的原精準獎勵。其他章的舊速度、體力目標在巡航下不再適用。
-      if (!this.free && !this.daily && !this.sea && !this.mission.catchRun) {
+      if (!this.free && !this.daily && !this.sea && !this.mission.catchRun && !this.mission.stormRun) {
         this.mission = { ...this.mission, goals: [
           { id:'manual', icon:'wing', text:'親手完成', v:'', ok:s => !s.st.assists },
           { id:'timing', icon:'clock', text:'抓準時機', v:'', ok:s => !!s.st.precise && !s.st.assists },
@@ -304,7 +306,7 @@ export class Sim {
   private resume(o: { s: number; t: number }) {
     const L = this.mission.steps; let k = clamp(Math.floor(o.s), 0, L.length - 1); while (k > 0 && !L[k].cp) k--
     if (this.mi === 12 && k > 1) { this.runner.off(); this.runner.q.st = 'gone'; this.runner.q.hide = true }
-    this.step = this.maxStep = k; this.t0 = Math.max(0, o.t) * (o.s > k ? k / o.s : 1) /* 舊存檔可能記在兩個檢查點中間：退回去的那一段不收時間 */; if (L[k].id === 'home' && (this.mi || k > 2)) this.falcon.reset(new V3(this.nest.x - 330, this.nest.y + 130, this.nest.z + 420), new V3(.5, 0, -.8), 18); if (L[k].id === 'find') this.falcon.reset(new V3(this.nest.x - 200, this.nest.y + 95, this.nest.z + 330), new V3(.25, .02, -.95), 17); if (L[k].id === 'pass') this.mate.mode = 'off' /* 讓牠重新帶著獵物飛來 */; if (L[k].carry) { this.give(this.mi === 5 || this.mi === 12 ? 'duck' : this.mi === 7 ? 'starling' : 'pigeon'); this.delivered = L.slice(0, k).filter(s => s.id === 'home').length } if (this.mission.place) this.rejoin(L[k].id); else if (this.mission.raid) { const n = L.slice(0, k).filter(s => s.id === 'eagle').length; this.eagle.hp = 3 - n; if (n > 2) this.eagle.mode = 'off' }
+    this.step = this.maxStep = k; this.t0 = Math.max(0, o.t) * (o.s > k ? k / o.s : 1) /* 舊存檔可能記在兩個檢查點中間：退回去的那一段不收時間 */; if (L[k].id === 'home' && (this.mi || k > 2)) this.falcon.reset(new V3(this.nest.x - 330, this.nest.y + 130, this.nest.z + 420), new V3(.5, 0, -.8), 18); if (L[k].id === 'find') this.falcon.reset(new V3(this.nest.x - 200, this.nest.y + 95, this.nest.z + 330), new V3(.25, .02, -.95), 17); if (L[k].id === 'pass') this.mate.mode = 'off' /* 讓牠重新帶著獵物飛來 */; if (L[k].carry) { this.give(this.mi === 5 || this.mi === 12 ? 'duck' : this.mi === 7 ? 'starling' : 'pigeon'); this.delivered = L.slice(0, k).filter(s => s.id === 'home').length } if (this.mission.stormRun) return; if (this.mission.place) this.rejoin(L[k].id); else if (this.mission.raid) { const n = L.slice(0, k).filter(s => s.id === 'eagle').length; this.eagle.hp = 3 - n; if (n > 2) this.eagle.mode = 'off' }
   }
   /** 遷徙途中接著玩：從上一道氣流上方、或這一段開始的地方出發 */
   private rejoin(id: string) {

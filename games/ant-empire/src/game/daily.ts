@@ -6,14 +6,15 @@ import { K } from '../world/kitchen'
 import { SKIES, type SkyId } from '../world/skies'
 import { I, pic, dots } from '../ui/icons'
 import { B, pads } from '../world/pot'
-import { livingMission, floodMission, beetleStep, spiderStep, bridgeSteps, raftStep, ladyStep, milk, haul, at, nest, mmss, safe, fast, type Mission, type Step, type Show } from './missions'
+import { moveMission, livingMission, floodMission, beetleStep, spiderStep, bridgeSteps, raftStep, ladyStep, milk, haul, at, nest, mmss, safe, fast, type Mission, type Step, type Show } from './missions'
 import { FOOD, type FoodKind } from './foodgeo'
 import type { Game } from './game'
 
-export type GoalId = 'harvest' | 'heavy' | 'defend' | 'spider' | 'beetle' | 'rescue' | 'honey' | 'lady' | 'petal' | 'flood' | 'chain'
+export type GoalId = 'harvest' | 'heavy' | 'defend' | 'spider' | 'beetle' | 'rescue' | 'honey' | 'lady' | 'petal' | 'flood' | 'chain' | 'march'
 export interface Day { old?: boolean; key: string; map: MapId; sky: SkyId; goal: GoalId; cond: CondId; seed: number }
 export const GOALS: Record<GoalId, { name: string; pic: string; lower: boolean }> = {
   harvest: { name: '限時搶收', pic: 'cookie', lower: false }, heavy: { name: '大搬運', pic: 'cheese', lower: true }, defend: { name: '守住蟻巢', pic: 'rival', lower: true }, spider: { name: '獵跳蛛', pic: 'spider', lower: true }, beetle: { name: '獵步行蟲', pic: 'beetle', lower: true }, rescue: { name: '搶救蟻繭', pic: 'cocoon', lower: true },
+  march: { name:'樹根護送', pic:'cocoon', lower:true },
   chain: { name:'急流接力', pic:'bridge', lower:true },
   flood: { name:'雨夜排洪', pic:'cocoon', lower:true },
   honey: { name: '採蜜日', pic: 'aphid', lower: true }, lady: { name: '保衛牧場', pic: 'lady', lower: true }, petal: { name: '花瓣渡河', pic: 'petal', lower: true },
@@ -36,6 +37,8 @@ export function makeDay(key: string, old = false, priorGoal?: GoalId): Day {
   const goal = n >= CUTS ? bag(1e4 + Math.floor((n - CUT) / 9))[(n - CUT) % 9] : bag(six)[((n % 6) + 6) % 6], pot = goal === 'honey' || goal === 'lady' || goal === 'petal'
   const map: MapId = pot ? 'pot' : goal === 'spider' || goal === 'rescue' ? 'yard' : goal === 'beetle' ? (n % 2 ? 'kitchen' : 'yard') : r() < 0.5 ? 'kitchen' : 'yard', sky = goal === 'petal' ? 'brain' : pot ? BS[(n + six) % BS.length] : map === 'yard' ? YS[(n * 3 + six) % YS.length] : KS[(n + six) % KS.length]
   const pool: CondId[] = ['plain', 'lean', 'fade', 'brisk', 'rich']; if (goal === 'harvest' || goal === 'heavy') pool.push('bulky'); if (map === 'kitchen' && goal !== 'beetle') pool.push('sweep', 'sweep'); if (map === 'yard' && (goal === 'harvest' || goal === 'heavy')) pool.push('rivals', 'rivals'); if (goal === 'honey' || goal === 'lady') pool.push('drizzle', 'drizzle'); if (goal === 'heavy') pool.splice(pool.indexOf('lean'), 1)
+  if (goal === 'petal' && (priorGoal === 'march' || (!priorGoal && n>=CUT+27 && Math.floor((n-CUT)/9)%4===3)))
+    return { key, map, sky, goal:'march', cond:'plain', seed:Math.floor(r()*1e9) }
   // 隔一輪把花瓣日換成排洪。已領過獎的日期、舊版題目與進行中快照不重抽。
   if (goal === 'petal' && (priorGoal === 'chain' || (!priorGoal && n >= CUT && Math.floor((n-CUT)/9)%4===2)))
     return { key, map, sky, goal:'chain', cond:'plain', seed:Math.floor(r()*1e9) }
@@ -55,6 +58,7 @@ export function encoreField(g: Game, d: Day) {
   for (const k of kinds) { const p = spot(r, 110, 220, 16, used, kit); g.food.add(k, p.x, p.z, 'big-' + k) } for (let i = 0; i < 12; i++) { const p = spot(r, 45, 200, 5, [], kit); g.food.add(r() < 0.45 ? 'seed' : 'crumb', p.x, p.z, 'bit') }
 }
 export function dayMission(d: Day): Mission {
+  if (d.goal === 'march') return {...moveMission(true),sky:d.sky}
   if (d.goal === 'chain') return {...livingMission(false,true),sky:d.sky}
   if (d.goal === 'flood') return floodMission(false,true)
   const r = rng(d.seed), used: { x: number; z: number }[] = [], kit = d.map === 'kitchen', G = GOALS[d.goal], robot = (g: Game) => { if (d.cond === 'sweep') g.robot.start(38, 44, [0, 1, 2, 3]) }, base = { id: 'day-' + d.goal, name: G.name, pic: G.pic, map: d.map, sky: d.sky }

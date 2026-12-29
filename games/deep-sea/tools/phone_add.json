@@ -9,11 +9,11 @@
   "do": [
     [
       "js",
-      "(async()=>{const g=window.__game;g.go(14,'');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===14&&g.floe)return g.MISSIONS[14].name;await new Promise(r=>setTimeout(r,80))}throw Error('浮冰未就緒')})()"
+      "(async()=>{const g=window.__game;g.go(16,'shoal');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===16&&g.moon)return g.MISSIONS[16].name;await new Promise(r=>setTimeout(r,80))}throw Error('月光淺灘未就緒')})()"
     ],
     [
       "wait",
-      1800
+      1200
     ],
     [
       "mark"
@@ -26,11 +26,11 @@
     ],
     [
       "fps",
-      "極光_慢4倍"
+      "海龜_慢4倍"
     ],
     [
       "shot",
-      "極光冰下"
+      "海龜引路"
     ],
     [
       "cpu",
@@ -47,7 +47,7 @@
     ],
     [
       "fps",
-      "極光_不降速"
+      "海龜_不降速"
     ],
     [
       "cpu",
@@ -55,125 +55,65 @@
     ],
     [
       "js",
-      "(async()=>{const g=window.__game;g.go(14,'cut');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===14&&g.floe)return g.MISSIONS[14].name;await new Promise(r=>setTimeout(r,80))}throw Error('浮冰未就緒')})()"
+      "(async()=>{const g=window.__game;g.go(16,'net');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===16&&g.moon)return g.MISSIONS[16].name;await new Promise(r=>setTimeout(r,80))}throw Error('月光淺灘未就緒')})()"
+    ],
+    [
+      "wait",
+      750
+    ],
+    [
+      "shot",
+      "等待剪網"
     ],
     [
       "mark"
     ],
     [
+      "down",
+      2,
+      839,
+      338
+    ],
+    [
+      "up",
+      2,
+      839,
+      338
+    ],
+    [
       "wait",
-      5200
+      5400
     ],
     [
       "fps",
-      "極光_融冰"
+      "海龜_剪網"
     ],
     [
       "shot",
-      "極光融冰"
+      "開網"
     ],
     [
       "js",
-      "(async()=>{const g=window.__game;g.go(14,'light');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===14&&g.floe)return g.MISSIONS[14].name;await new Promise(r=>setTimeout(r,80))}throw Error('浮冰未就緒')})()"
+      "(async()=>{const g=window.__game;g.go(16,'home');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===16&&g.moon)return g.MISSIONS[16].name;await new Promise(r=>setTimeout(r,80))}throw Error('月光淺灘未就緒')})()"
+    ],
+    [
+      "wait",
+      330
     ],
     [
       "mark"
     ],
     [
       "wait",
-      5700
+      8600
     ],
     [
       "fps",
-      "極光_破冰"
+      "海龜_洋流"
     ],
     [
       "shot",
-      "極光出水"
-    ],
-    [
-      "js",
-      "(async()=>{const g=window.__game;g.go(15,'pod');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===15&&g.floe)return g.MISSIONS[15].name;await new Promise(r=>setTimeout(r,80))}throw Error('浮冰未就緒')})()"
-    ],
-    [
-      "wait",
-      1800
-    ],
-    [
-      "mark"
-    ],
-    [
-      "wander",
-      14,
-      99,
-      "x"
-    ],
-    [
-      "fps",
-      "白鯨_慢4倍"
-    ],
-    [
-      "shot",
-      "白鯨冰下"
-    ],
-    [
-      "cpu",
-      1
-    ],
-    [
-      "mark"
-    ],
-    [
-      "wander",
-      7,
-      99,
-      "x"
-    ],
-    [
-      "fps",
-      "白鯨_不降速"
-    ],
-    [
-      "cpu",
-      4
-    ],
-    [
-      "js",
-      "(async()=>{const g=window.__game;g.go(15,'cut');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===15&&g.floe)return g.MISSIONS[15].name;await new Promise(r=>setTimeout(r,80))}throw Error('浮冰未就緒')})()"
-    ],
-    [
-      "mark"
-    ],
-    [
-      "wait",
-      5200
-    ],
-    [
-      "fps",
-      "白鯨_融冰"
-    ],
-    [
-      "shot",
-      "白鯨融冰"
-    ],
-    [
-      "js",
-      "(async()=>{const g=window.__game;g.go(15,'light');for(let i=0;i<600;i++){if(g.mode==='dive'&&g.mission===15&&g.floe)return g.MISSIONS[15].name;await new Promise(r=>setTimeout(r,80))}throw Error('浮冰未就緒')})()"
-    ],
-    [
-      "mark"
-    ],
-    [
-      "wait",
-      5700
-    ],
-    [
-      "fps",
-      "白鯨_破冰"
-    ],
-    [
-      "shot",
-      "白鯨出水"
+      "海龜回家"
     ]
   ]
 }

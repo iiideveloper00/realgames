@@ -1,0 +1,139 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 300,
+  "do": [
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.untilStorm=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待風暴燈塔逾時')};await G.untilStorm(()=>G.ready&&!G.hud.cover);G.set({mission:18,stage:18,done:true,stars:Array(18).fill(7),at:undefined,prey:40,pts:46,cnt:{}});await G.toTitle();G.hit=q=>{const b=document.querySelector(q);if(!b||!b.getBoundingClientRect().width)throw Error(q);b.click()};G.seek=(f,t)=>{G.step(t,1/60,f);if(!f(G.sim))throw Error('未到達 '+G.sim.step)};return G.sim.phase})()"
+    ],
+    [
+      "wait",
+      850
+    ],
+    [
+      "shot",
+      "舊檔下一站"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#panel.title .bt.main');await G.untilStorm(()=>G.sim.mi===18&&G.sim.phase==='fly'&&G.stage.dim<.02&&!document.querySelector('#hud.hide'));G.turbo(0);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      240
+    ],
+    [
+      "shot",
+      "礁上幼鳥"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.seek(s=>s.cruise.ready,5);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      240
+    ],
+    [
+      "shot",
+      "呼喚手指"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#tuck');G.step(1.15);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "shot",
+      "振翅離礁"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===1&&s.cruise.storm.warning>.52,90);await G.bot(false);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "shot",
+      "風線浪花"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===1&&s.cruise.ready,90);await G.bot(false);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      240
+    ],
+    [
+      "shot",
+      "展翅示範"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#tuck');G.step(1.2);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "shot",
+      "背風處"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===3&&s.cruise.travel>.65,90);await G.bot(false);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===11&&s.cruise.ready,170);await G.bot(false);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      240
+    ],
+    [
+      "shot",
+      "第三陣風"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(true);G.seek(s=>s.step===17&&s.cruise.ready,120);await G.bot(false);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      240
+    ],
+    [
+      "shot",
+      "衝進光束"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.hit('#tuck');G.step(5.5);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "shot",
+      "雲開見日"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.manual(false);G.turbo(1);await G.untilStorm(()=>G.sim.phase==='nest'&&G.stage.view==='nest'&&G.sim.phaseT>2&&G.stage.dim<.05);return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "shot",
+      "相依避雨"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.untilStorm(()=>G.sim.phase==='result'&&document.querySelector('#panel.ok .main'));return [G.sim.phase,G.sim.step,G.stats().tris]})()"
+    ],
+    [
+      "wait",
+      800
+    ],
+    [
+      "shot",
+      "結算"
+    ]
+  ]
+}

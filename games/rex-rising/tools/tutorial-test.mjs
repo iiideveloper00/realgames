@@ -25,6 +25,7 @@ try {
       }
     }
     assert.equal(schedule.some(s=>s.area==='bay'),open)
+    assert.ok(schedule.some(s=>s.area==='pass'))
   }
   delete save.far
   console.log('168 rolling weeks: distinct daily locations and goals OK')

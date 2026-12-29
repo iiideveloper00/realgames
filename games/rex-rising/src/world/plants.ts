@@ -251,6 +251,20 @@ export class Plants {
   /** 給 tools/bake.mjs：把算好的位置排成一個檔 */
   pack() { const ks = Object.values(this.kinds), o: number[] = []; for (const k of ks) o.push(k.n % 65536, Math.floor(k.n / 65536)); for (const k of ks) { for (const v of k.x) o.push(qX(v)); for (const v of k.z) o.push(qX(v)); for (const v of k.s) o.push(qS(v)); for (const v of k.a) o.push(Math.round(v / TAU * 65536)) } for (const h of this.hides) o.push(qX(h.x), qX(h.z)); return new Uint16Array(o) }
   near(x: number, z: number, r: number, f: (t: Tree) => void) { const a = Math.floor((x - r) / 10), b = Math.floor((x + r) / 10), c = Math.floor((z - r) / 10), d = Math.floor((z + r) / 10); for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const l = this.tg.get((j + 64) * 128 + i + 64); if (l) for (const t of l) if (t.kind.alive[t.i]) f(t) } }
+  clearPass(points: readonly (readonly number[])[]) {
+    const hidden: Tree[] = []
+    for (let i = 1; i < points.length; i++) {
+      const [x,z] = points[i-1], dx = points[i][0]-x, dz = points[i][1]-z
+      const d = Math.hypot(dx,dz)
+      this.near(x+dx/2,z+dz/2,d/2+10,t => {
+        const f = clamp(((t.x-x)*dx+(t.z-z)*dz)/(d*d))
+        if (Math.hypot(t.x-x-dx*f,t.z-z-dz*f) > t.r + (i === points.length-1 ? 9 : 5.5)) return
+        hidden.push(t); t.kind.alive[t.i] = 0
+      })
+    }
+    this.last.x = 1e9
+    return () => { for (const t of hidden) t.kind.alive[t.i] = 1; this.last.x = 1e9 }
+  }
   /** 只暫藏角力路徑和側拍鏡頭之間的樹。離場不復活先前已折斷的樹。 */
   clearClash(x: number, z: number) {
     const hidden: Tree[] = []

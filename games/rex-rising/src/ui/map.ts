@@ -27,7 +27,7 @@ export class GameMap {
     }
     x.putImageData(im, 0, 0)
   }
-  where(x: number, z: number) { if (x < -104 && z < -78 && ashy(x, z) > 0.35) return AREAS.caldera.name; if (ashy(x, z) > 0.4) return AREAS.ash.name; if (this.g.bay || z > 178 && z < 240 && x > -72 && x < -5) return AREAS.bay.name; if (z > 178) return z < 240 ? AREAS.river.name : AREAS.south.name; let b = PLACES[0], m = 1e9; for (const p of PLACES) { const d = Math.hypot(x - p[1], z - p[2]); if (d < m) { m = d; b = p } } return b[0] }
+  where(x: number, z: number) { if (x > -101 && x < -23 && z > -132 && z < -90) return AREAS.pass.name; if (x < -104 && z < -78 && ashy(x, z) > 0.35) return AREAS.caldera.name; if (ashy(x, z) > 0.4) return AREAS.ash.name; if (this.g.bay || z > 178 && z < 240 && x > -72 && x < -5) return AREAS.bay.name; if (z > 178) return z < 240 ? AREAS.river.name : AREAS.south.name; let b = PLACES[0], m = 1e9; for (const p of PLACES) { const d = Math.hypot(x - p[1], z - p[2]); if (d < m) { m = d; b = p } } return b[0] }
   private tri(c: CanvasRenderingContext2D, x: number, y: number, a: number, s: number, f: string) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.72, s * 0.8); c.lineTo(0, s * 0.38); c.lineTo(-s * 0.72, s * 0.8); c.closePath(); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.85)'; c.lineWidth = s * 0.22; c.stroke(); c.fill(); c.restore() }
   private dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, f: string) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = f; c.strokeStyle = 'rgba(12,9,6,.8)'; c.lineWidth = r * 0.5; c.stroke(); c.fill() }
   private kids() { return this.g.actors.filter((a) => !a.dead && this.hunts.on && this.hunts.kids.includes(a)) }

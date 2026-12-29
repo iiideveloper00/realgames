@@ -267,6 +267,7 @@ test('限定正式版的量測操作先隔離，uncap 不丟格',async()=>{
   assert.match(main,/__game = \{ get key/);
   for(const re of [/get game\(\) \{ sandbox\(\)/,/goto: async .*?=> \{ sandbox\(\)/,/step\(n = 1,.*?\{ sandbox\(\)/]) assert.match(main,re);
   assert.match(main,/async tunnel\([^)]*\) \{\s*sandbox\(\)/);
+  assert.match(main,/async rescue\([^)]*\) \{\s*sandbox\(\)/);
   assert.doesNotMatch(main,/import\.meta\.env\.DEV/);
   let now=1000;
   document.timeline={get currentTime(){return now;}};
@@ -1689,5 +1690,90 @@ test('24 兩側越界箭頭和距離，左右手互換也避開大鈕及入口�
       assert.ok(m.y<=h-116 && m.y>=104);
       assert.equal(m.meters,9);assert.ok(m.near<waypoint(m,'truck',1).near);
     }
+  }
+});
+
+async function roadSite(t){
+  const {site}=await import('./novice.mjs');
+  const sim=await site({t,demolitionSite,Vector3,noop,data,load,fresh,Game},640,300,32);
+  const {g,tap,display,tick}=sim;
+  assert.match(display.menu,/搶通山路/);
+  delete g.pausePage;
+  const meshes=g.scene.meshes.slice(), materials=g.scene.materials.length;
+  await tap('rescue'); tick(3);
+  return {...sim,meshes,materials};
+}
+test('27 首次不代做、只幫一步、夾住續玩、外層暫停與清場',async t=>{
+  const {g,tick,tap,display,meshes,materials}=await roadSite(t);
+  const d=g.rescue;
+  const triangles=d.site.meshes.reduce((n,m)=>n+m.getTotalIndices()/3,0);
+  t.diagnostic('山路專用網格共 '+triangles+' 三角形');
+  assert.ok(triangles<48000);
+  for(const m of d.site.meshes){
+    assert.ok(m.isVerticesDataPresent('uv') && m.isVerticesDataPresent('normal') && m.material.bumpTexture);
+  }
+  tick(1210); assert.equal(d.run.step,0); assert.ok(display.hand && g.marker);
+  assert.ok(g.teach.need('road-clamp'));
+  g.pause(); await tap('roadHelp'); tick(650);
+  assert.equal(d.run.step,1); assert.equal(d.run.aids,1); assert.ok(g.teach.need('road-clamp'));
+  assert.ok(g.teach.need('road-release')); g.pause(); await tap('ask:home'); await tap('home');
+  assert.equal(g.scene.materials.length,materials); assert.deepEqual(g.scene.meshes,meshes);
+  assert.ok(g.m.excavator.buckN.isEnabled()); assert.equal(g.inp.swing,undefined);
+  g.save=load(); await tap('rescue'); tick();
+  assert.equal(g.rescue.run.step,1); assert.equal(g.hud.al[0].icon,'unload');
+  await g.ui('work',true); tick(20);
+  const elapsed=g.rescue.run.seconds;
+  g.freeze(true); tick(300); assert.equal(g.rescue.run.seconds,elapsed);
+  g.freeze(false); tick(65); assert.equal(g.rescue.run.step,2);
+  assert.ok(!g.teach.need('road-release')); assert.ok(g.teach.need('road-clamp'));
+  await g.ui('work',true); tick(80); assert.ok(!g.teach.need('road-clamp'));
+  tick(295); assert.equal(g.rescue.run.step,4); tick(600); assert.equal(g.rescue.run.step,4);
+  assert.ok(g.rescue.waiting && display.hand);
+});
+test('27 山路每日換日、主線隔離、橋節接合與車隊結算',async t=>{
+  const {g,tick,tap}=await roadSite(t);
+  await g.ui('work',true); tick(80); g.pause(); await tap('ask:home'); await tap('home');
+  g.save.rescue.daily={day:1,step:19,seconds:30,aids:1};
+  await tap('rescueDaily'); tick();
+  const d=g.rescue, day=d.run.day;
+  assert.ok(day>1); assert.equal(d.run.step,0);assert.equal(g.save.rescue.route.step,1);
+  const pit=g.ter.groundAt(0,2); d.preview('bridge');
+  assert.ok(g.ter.groundAt(0,2)>pit+.65);
+  d.preview('exit'); assert.equal(g.save.rescue.last,day); assert.equal(g.save.rescue.stars,3);
+  assert.equal(g.save.rescue.best,0); assert.equal(g.save.rescue.daily,undefined);
+  assert.deepEqual(d.site.pieces.slice(16).map(p=>p.position.z),[20.5,17.5,14.5,11.5,8.5,5.5]);
+  tick(115); const cars=g.crowd.cars; assert.ok(cars[0].fix[1]>10 && cars[1].fix[1]<10);
+  assert.ok(!g.marker && !g.hud.al.length);
+  g.pause();g.freeze(true);g.freeze(false);tick(100);assert.equal(g.state,'pause');
+  await tap('teach'); tick(190); assert.equal(g.state,'result');
+  assert.equal(load().rescue.route.step,1);
+});
+
+test('27 邊緣箭頭縮回途中不蓋住車身',async t=>{
+  const {waypoint}=await import('../src/ui/waypoint.ts');
+  const old={...view}; t.after(()=>Object.assign(view,old));
+  Object.assign(view,{w:915,h:412,sl:24,sr:24,sb:24,st:20});
+  const at={x:467,y:430}, prev=waypoint(at,'dozer',6,0,-1,0,{x:467,y:216});
+  const m=waypoint(at,'dozer',6,0,-1,0,{x:456,y:201},prev,.05);
+  assert.ok(m.small && m.rot);
+});
+
+test('27 首頁暖身、鏡像大鈕、隱藏橋節與救護車在開工前就緒',async t=>{
+  const {site}=await import('./novice.mjs'), {installWarm}=await import('../src/main.ts');
+  const {g,tap,tick,display}=await site({t,demolitionSite,Vector3,noop,data,load,fresh,Game},915,412,32);
+  for(const tex of [g.ctx.dirt.albedoTexture,g.ctx.dirt.bumpTexture]) tex.getInternalTexture().isReady=true;
+  g.scene.fogMode=Scene.FOGMODE_EXP2;
+  installWarm(g); await g.warm(); tick(3);
+  g.inp.mirror=g.save.leftHand=true;
+  const play=display.menu.match(/class="go" data-a="([^"]+)"/)[1];
+  assert.equal(play,g.bootAction());
+  await tap(play); tick(2);
+  assert.equal(display.hand.x,view.sl+48);
+  const d=g.rescue;
+  const programs=d.site.meshes.map(m=>m.subMeshes[0].effect);
+  for(const p of programs) assert.match(p.defines,/#define MASONRY/);
+  d.preview('bridge'); tick(2);g.scene.incrementRenderId();
+  for(const [i,m] of d.site.meshes.entries()) {
+    assert.ok(m.isReady(true));assert.equal(m.subMeshes[0].effect,programs[i]);
   }
 });

@@ -12,6 +12,7 @@ import { Pace } from './pace'
 import { Post } from './post'
 import { DockState, HintK, Hud, Mk, Act, Tab } from './hud'
 import { polar } from './floe'
+import { Moon } from './moon'
 import { FloeView } from './floeView'
 import { isSalvage } from './salvage'
 import { SalvageView } from './salvageView'
@@ -49,12 +50,15 @@ export class Game {
   /** 潛航中（失敗、收尾動畫也算）記著是哪一趟；回到船上由 dock() 和 finish() 清掉。從首頁看圖鑑不算回船，檢查點還在 */
   salvage: SalvageView | null = null
   floe: FloeView | null = null
+  moon: Moon | null = null
   private unloadDive() {
+    if (this.moon) { this.moon.dispose(); this.moon=null; this.objs.length=0 }
     if (this.floe) { this.floe.dispose(); this.floe=null; this.objs.length=0; this.fill=0 }
     if (!this.salvage) return
     this.salvage.dispose(); this.salvage = null; this.objs.length = this.fill = 0; this.sub.armGoal.copy(STOW); this.sub.grab = 0
   }
   private snapshotProgress() {
+    if (this.mode === 'dive' && this.moon) this.s.ck = this.moon.checkpoint()
     if (this.mode === 'dive' && this.floe) this.s.ck = this.floe.h.checkpoint()
     if (this.mode === 'dive' && this.salvage) this.s.ck = this.salvage.h.checkpoint()
     if (this.mode === 'dive' && this.dv?.c2?.cipher && this.step < 6) this.s.ck = this.dv.c2.cipher.checkpoint()
@@ -163,7 +167,11 @@ export class Game {
     let at0: THREE.Object3D[] /* 第一潛和每一關都看得到的：跟開場一起編 */; this.wait = [this.wreck.group, ...this.flora.group.children.filter((o) => !this.flora.sets.some((s) => s.mesh === o)), ...this.life.group.children.filter((o) => !this.life.first.includes(o)), ...this.dv.more.group.children, this.dv.arch.group, this.dv.relic.group, this.dv.ice.group, this.dv.cage.group, this.dv.sens.group, this.dv.rope.mesh, this.dv.line.mesh, this.dv.lift.group, this.dv.snow.o, ...Object.values(this.samples), this.halo.pts]; { /* 每樣東西哪幾關看得到（6–9 是新篇章，D 是每日下潛） */ const D = DAILY, M = this.dv.more, L = this.life, F = this.flora, B = M.beasts, X = [1, 2, 7, 9] /* 深水 */, W = new Map<THREE.Object3D, number[]>(), at = (l: number[], ...os: THREE.Object3D[]) => os.forEach((o) => W.set(o, l)); at([1], this.wreck.group); at([2, 9], ...F.group.children, ...Object.values(this.samples), L.squid.o, L.squid.arms); at([0, ...X] /* 第一潛的結尾牠的影子會游過去 */, L.shark.o); at(X, L.whale.o, ...L.anglers.map((q) => q.s.o), ...L.schools.filter((q) => q.target.id === 'lanternfish').map((q) => q.mesh), ...L.deep); at([5], this.dv.ice.group, M.peng.mesh, M.ice.mesh, this.dv.snow.o, this.dv.rope.mesh, B.seal!.o); at([4, 8], this.dv.relic.group); at([4, D], this.dv.lift.group, this.dv.line.mesh); at([3, D], B.whaleshark!.o, B.mola!.o); at([D], B.oarfish!.o, B.dumbo!.o, this.dv.cage.group); at([6, 10, 11, D], this.dv.sens.group); at([3, 6, D], this.dv.arch.group); at0 = this.wait.filter((o) => W.get(o)?.includes(0) ?? true); this.wait = this.wait.filter((o) => !at0.includes(o)); this.jobs = this.wait.map((o) => ({ o, at: W.get(o), p: o === this.wreck.group ? WRECKP : o === this.dv.relic.group ? V(RELIC.x, RELIC.floor, RELIC.z) : o === this.dv.arch.group ? V(ARCH.x, -30, ARCH.z) : undefined })) } for (const o of this.wait) this.lock(o) /* 還沒準備好的先不畫：不然第一格就得當場編著色器，一個卡一百多毫秒 */
     /* 地形是開到哪裡生到哪裡，現在一塊都還沒有：放一片小樣本，材質才會跟著先編好 */ const chip = this.terrain.chip(); this.scene.add(chip); const A = [chip, ...this.ocean.group.children, this.ship, this.sub.o, this.line.mesh, this.fx.group, ...this.flora.sets.map((s) => s.mesh), ...this.life.first, ...at0];
     // 海拱、鯨鯊和翻車魚原本等選關才編。已建立的場景一次預編，貼圖與網格仍按關卡分批上傳。
-    await this.compile([...A, ...this.wait])
+    // 首頁在水面上。以實際下潛的環境反射編譯水下材質，首頁另由下方的試繪暖身。
+    const skyEnv=this.scene.environment
+    this.scene.environment=this.ocean.envWater
+    try { await this.compile([...A, ...this.wait]) }
+    finally { this.scene.environment=skyEnv }
     mk('comp'); this.hud.loading(.95); for (let i = 0; i < A.length; i += 5) { this.prime(A.slice(i, i + 5), !i); await tick() } this.scene.remove(chip); this.r.setRenderTarget(null); if (this.post) {
       // 首張照片會用半尺寸視口與裁切，載入期間也走過這條繪製路徑。
       await this.post.prepare()
@@ -191,6 +199,7 @@ export class Game {
   /** 背景用的：首頁最多三種一起編，潛航中一次一種，編好才換下一種。整關十幾種一起編，顯示晶片會卡住半秒，正在玩的人看得到 */
   private async compile1(o: THREE.Object3D, go: () => Promise<void>) { const K = this.compiled, L: THREE.Object3D[] = []; o.traverse((q) => { const m = q as THREE.InstancedMesh; if (!m.material) return; const k = [m.material].flat().map((x) => x.uuid).join() + (m.isInstancedMesh ? 'i' : '') + (m.instanceColor ? 'c' : '') + m.receiveShadow; if (!K.has(k)) { K.add(k); L.push(q) } }); for (const q of L) { const one = { traverse: (f: (x: THREE.Object3D) => void) => f(q), traverseVisible() {} } as unknown as THREE.Object3D; this.r.setRenderTarget(this.post ? this.post.rt : null); const p = this.r.compileAsync(one, this.cam, this.scene); this.r.setRenderTarget(null); this.late.push(p); if (this.late.length >= (this.mode === 'dive' ? 1 : 3)) await this.late.shift(); await go() } }
   /** 還沒編好著色器的東西先鎖起來：在場景裡，但鏡頭和陰影都看不到 */ private wait: THREE.Object3D[] = []; lock(o: THREE.Object3D, on = true) { o.traverse((q) => { if (!(q as THREE.Mesh).material) return; q.userData.lock = on; if (on) q.layers.disable(0); else q.layers.enable(0) }) }
+  private reefPrimed=false
   private compiled = new Set<string>(); private late: Promise<unknown>[] = []
   /** 先畫一次（畫到離屏畫布，看不到）：把網格和貼圖送進顯示記憶體，第一次遇到時才不會頓。sh＝順便把陰影用的著色器也編好 */
   private prime(os: THREE.Object3D[], sh = false) {
@@ -199,10 +208,10 @@ export class Game {
   }
   /** 還沒準備好的東西，和哪幾關要用到它（沒寫＝每一關） */ private jobs: Job[] = []; private built = false
   private needs(at: number[] | undefined, m: number) { return !at || at.includes(m) || ((m === 10 || m === 12) && at.includes(1)) || (m === 13 && at.includes(2)) || (polar(m) && at.includes(5)) || (m === DAILY && at.includes(this.dayLv())) }
-  /** 今天的海域看得到的東西跟哪一關一樣 */ private dayLv() { return { reef: 0, arch: 3, relic: 4, wreck: 1, trench: 2, vent: 2, ice: 5, stream: 6, fall: 7, stern: 8, bell: 1, floe: 5 }[this.dv.today().zone] }
+  /** 今天的海域看得到的東西跟哪一關一樣 */ private dayLv() { return { reef: 0, arch: 3, relic: 4, wreck: 1, trench: 2, vent: 2, ice: 5, stream: 6, fall: 7, stern: 8, bell: 1, floe: 5, moon: 16 }[this.dv.today().zone] }
   private texOk = new Set<string>()
   /** 第 m 關要用的都好了沒：其餘的繼續在背景做，不必等 */
-  private can(m: number) { return this.full || (LATE.every((k) => this.texOk.has(k) || this.texs.fallback.has(k) || !this.needs(LATE_AT[k], m)) && ((m === 11 || isSalvage(m) || polar(m)) ? !!this.dv.c2 : (m === DAILY ? this.dayLv() : m) <= this.dv.up2) && !this.jobs.some((j) => this.needs(j.at, m))) }
+  private can(m: number) { return this.full || (LATE.every((k) => this.texOk.has(k) || this.texs.fallback.has(k) || !this.needs(LATE_AT[k], m)) && ((m === 11 || isSalvage(m) || polar(m) || m===16 || (m===DAILY && this.dayLv()===16)) ? !!this.dv.c2 : (m === DAILY ? this.dayLv() : m) <= this.dv.up2) && !this.jobs.some((j) => this.needs(j.at, m))) }
   private okGo(m: number) { return this.earlyOk && (!m || this.can(m)) }
   /** 準備好一樣就看一下：有人在等的那一關能去了就出發。關卡和檢查點是同一次選的，後按的整組蓋掉前一次 */
   private ring() { if (this.pend < 0 || this.held || this.recovering || !this.okGo(this.pend)) return; const m = this.pend, ck = this.pendCk; void Promise.resolve().then(() => { if (!this.held && !this.recovering && this.pend === m && this.pendCk === ck) this.dive(m, ck) }) }
@@ -210,11 +219,11 @@ export class Game {
   private calm() { this.launch = null; if (!this.finishing) this.then = null; if (this.pend < 0) return; this.pend = -1; this.pendCk = ''; this.rush = false; this.hud.busy(false) }
   private async rest() {
     /* 潛航中不準備別關的東西：網格和貼圖第一次送進顯示晶片會卡住它，主執行緒沒事、畫面卻會停。回到船上再繼續 */
-    const soon = (j: Job) => this.needs(j.at, this.mission) || (!!j.p && j.p.distanceTo(this.cam.position) < 75) /* 自己游過去了 */, near = () => (this.mode === 'dive' && !this.rush ? this.jobs.find(soon) : undefined), hold = () => this.mode === 'dive' && !this.rush && !near(), nod = () => new Promise((r) => setTimeout(r, 120)) /* 不用 nap：等的時候自動調畫質要照常運作 */, go = async () => { await this.nap(); while (hold()) await nod() }
+    const soon = (j: Job) => this.needs(j.at, this.mission) || (!this.moon && !!j.p && j.p.distanceTo(this.cam.position) < 75) /* 自己游過去了 */, near = () => (this.mode === 'dive' && !this.rush ? this.jobs.find(soon) : undefined), hold = () => this.mode === 'dive' && !this.rush && !near(), nod = () => new Promise((r) => setTimeout(r, 120)) /* 不用 nap：等的時候自動調畫質要照常運作 */, go = async () => { await this.nap(); while (hold()) await nod() }
     const B = this.texs, D = this.dv, up = async () => { while (B.up()) await go() }
     // 預熱介面只需照片尺寸與動畫，從 WebGL 畫布同步複製會等整條繪圖佇列。
     const ui = this.hud.prewarm([], () => false)
-    const start = this.s.rs?.m ?? this.fresh1([11,12,13,14,15]), entry = start && MISSIONS[start]?.in || LAND
+    const start = this.s.rs?.m ?? this.fresh1([11,12,13,14,15,16]), entry = start && MISSIONS[start]?.in || LAND
     const pos = V(entry[0], entry[1], entry[2])
     for (const d of [30, 50, 70, 90, 110, 130]) {
       await frame()
@@ -224,10 +233,19 @@ export class Game {
     this.earlyOk = true; this.ring()
     await go()
     const each = async (o: THREE.Object3D) => { if (!this.wait.includes(o)) await this.compile1(o, go); if (this.late.length) await Promise.all(this.late.splice(0)); const c = o.children.filter((q) => !(q as THREE.Light).isLight), L = (o as THREE.Mesh).isMesh || c.length < 2 ? [o] : c; for (const q of L) { this.prime([q]); this.lock(q, false); await go() } this.lock(o, false) }
-    /* 先做哪一關的：有人按了在等的、正在玩的、下一站 */ const next = () => (this.rush && this.pend > 0 ? this.pend : this.mode === 'dive' ? this.mission : this.dest().m), lv = (m: number) => (m === DAILY ? this.dayLv() : (m === 11 || isSalvage(m) || polar(m)) && D.c2 ? 5 : m)
+    /* 先做哪一關的：有人按了在等的、正在玩的、下一站 */ const next = () => (this.rush && this.pend > 0 ? this.pend : this.mode === 'dive' ? this.mission : this.dest().m), lv = (m: number) => (D.c2 && (m===16 || m===DAILY && this.dayLv()===16) ? 5 : m === DAILY ? this.dayLv() : (m === 11 || isSalvage(m) || polar(m)) && D.c2 ? 5 : m)
     let lane = Promise.resolve(); const TX = [...LATE], put = (k: string) => (lane = lane.then(async () => { while (this.mode === 'dive' && !this.rush) await nod(); await tick(); B.put(k) })), pull = async () => { while (TX.length) { const w = next(); if (this.rush ? !TX.some((q) => this.needs(LATE_AT[q], w)) : this.mode === 'dive') { await nod(); continue } /* 有人在等時只載那一關的 */ const k = TX.splice(Math.max(0, TX.findIndex((q) => this.needs(LATE_AT[q], w))), 1)[0]; if (!k) break; const loaded = await B.load(k); await put(k); if (loaded) this.texOk.add(k); this.ring() } }, txP = Promise.all([pull(), pull(), pull()]) /* 上了顯示晶片才算好；一次一張，不擠在同一格 */; const J = this.jobs, G = D.build2((o) => this.lock(o))
     while (J.length || !this.built) {
-      await go(); const w = next(), nr = near(); if (!nr && !this.built && (!J.length || lv(w) > D.up2)) { const r = G.next(); if (r.done) { this.built = true; this.ring() } else for (const [o, at] of r.value) J.push({ o, at }); continue }
+      await go()
+      const w=next(),nr=near()
+      // 礁緣的貼圖還在解碼時，不把剩餘時段拿去編別關。否則一開放操作，
+      // 尚未結束的 build2 工作仍會把下一批材質送進顯示晶片。
+      if(this.rush && (w===3 || w===16 || w===DAILY && this.dayLv()===16) && lv(w)<=D.up2 && !J.some(j=>this.needs(j.at,w))){
+        this.ring()
+        await nod()
+        continue
+      }
+      if (!nr && !this.built && (!J.length || lv(w) > D.up2)) { const r = G.next(); if (r.done) { this.built = true; this.ring() } else for (const [o, at] of r.value) J.push({ o, at }); continue }
       const j = nr ?? J.find((q) => this.needs(q.at, w)) ?? J[0]; if (nr) await B.need(LATE.filter((k) => nr.at?.some((m) => LATE_AT[k].includes(m)))) /* 游過去的那一樣，貼圖也要先到 */; await each(j.o); J.splice(J.indexOf(j), 1); this.ring()
     }
     await go()
@@ -262,8 +280,8 @@ export class Game {
   // ───────── 流程 ─────────
   private toShip(m: number, dive = false) { let p = this.dv ? this.dv.shipPos(m) : MISSIONS[m].ship; if (!dive && p.x > 500) p = MISSIONS[2].ship; if (!dive) { this.dv?.zone(false); this.ocean.env = { ...DAYLIGHT } } this.ship.position.set(p.x, 0, p.z); this.sub.reset(p.x + 9.5, -.2, p.z - 5, .25); this.sub.lamp = false; this.sub.motorK = this.sub.powerK = 1; const b = new THREE.Matrix4().makeTranslation(p.x, .2, p.z); this.sub.boxes = [...this.wreck.boxes, { radius: Math.hypot(4.6, 2.6, 18), m: b, inv: b.clone().invert(), h: V(4.6, 2.6, 18) }] }
   /** 首頁發亮的新地方：新篇章裡已經能去、還沒去過的下一個 */
-  private nova() { const m = this.fresh1([6, 7, 8, 9, 10, 11, 12, 13, 14, 15]); return m === undefined ? undefined : { pic: MISSIONS[m].pic, name: MISSIONS[m].name, go: () => { this.snd.unlock(); this.s.lit = m; this.dive(m) } } }
-  toTitle(silent = false) { this.calm(); this.mode = 'title'; this.paused = false; this.hud.show(false); this.inp.enabled = false; if (!silent) this.hud.title(() => this.begin(), () => this.dock(), this.meet(), undefined, this.nova(), this.nextName()) }
+  private nova() { const m = this.fresh1([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]); return m === undefined ? undefined : { pic: MISSIONS[m].pic, name: MISSIONS[m].name, go: () => { this.snd.unlock(); this.s.lit = m; this.dive(m) } } }
+  toTitle(silent = false) { if(this.moon){this.unloadDive();this.toShip(0)} this.calm(); this.mode = 'title'; this.paused = false; this.hud.show(false); this.inp.enabled = false; if (!silent) this.hud.title(() => this.begin(), () => this.dock(), this.meet(), undefined, this.nova(), this.nextName()) }
   private nextName() {
     const n=this.s.rs?.m ?? this.dest().m
     return n===DAILY ? ZONES[this.dv.today().zone].zh : MISSIONS[n].name
@@ -299,7 +317,7 @@ export class Game {
   /** 永遠告訴玩家下一個值得做的事 */
   nextGoal(): { txt: string; tab: Tab; sel?: number } {
     let alt: number | undefined; const S = this.s, main = [0, 1, 2].find((i) => !S.fin[i]); if (main !== undefined) { const M = MISSIONS[main], lack = M.hull > S.ups.hull; if (lack) { const c = UPGRADES.hull.cost.slice(S.ups.hull, M.hull).reduce((a, b) => a + b, 0); return S.pts >= UPGRADES.hull.cost[S.ups.hull] ? { txt: '強化耐壓殼', tab: 'gear' } : (alt = this.fresh1([6, 7, 8, 3, 4])) !== undefined ? { txt: MISSIONS[alt].name, tab: 'job', sel: alt } /* 點數還不夠：先去別的新地方，不用重玩 */ : { txt: `耐壓殼還差 ${(c - S.pts).toLocaleString()}`, tab: 'day' } } return { txt: M.name, tab: 'job', sel: main } }
-    const c2 = this.fresh1([6, 7, 8, 9, 10, 11, 12, 13, 14, 15]); if (c2 !== undefined) return { txt: MISSIONS[c2].name, tab: 'job', sel: c2 }; const side = this.fresh1([3, 4, 5]); if (!this.todayBest()) return { txt: `今天　${ZONES[this.dv.today().zone].zh}`, tab: 'day' }; if (side !== undefined) return { txt: MISSIONS[side].name, tab: 'job', sel: side }
+    const c2 = this.fresh1([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]); if (c2 !== undefined) return { txt: MISSIONS[c2].name, tab: 'job', sel: c2 }; const side = this.fresh1([3, 4, 5]); if (!this.todayBest()) return { txt: `今天　${ZONES[this.dv.today().zone].zh}`, tab: 'day' }; if (side !== undefined) return { txt: MISSIONS[side].name, tab: 'job', sel: side }
     const b = (Object.keys(MODS) as ModId[]).filter((k) => this.canUp(k)).map((k) => ({ k, c: MODS[k].cost[S.base[k] ?? 0] ?? 1e9 })).sort((a, b) => a.c - b.c)[0]; if (b.c < 1e9) return { txt: S.pts >= b.c ? `蓋${MODS[b.k].zh}` : `${MODS[b.k].zh}還差 ${(b.c - S.pts).toLocaleString()}`, tab: 'base' }
     const st = MISSIONS.findIndex((_, i) => (S.fin[i] ?? 0) < 3); if (st >= 0) return { txt: `${MISSIONS[st].name} ${'★'.repeat(S.fin[st] ?? 0)}${'☆'.repeat(3 - (S.fin[st] ?? 0))}`, tab: 'job', sel: st }; const n = Object.keys(SPECIES).filter((k) => (S.photo[k] ?? 0) < 3).length; return { txt: n ? `三星影片還差 ${n}` : `文物 ${S.relics.length}/${RELICS.length}`, tab: 'book' }
   }
@@ -319,10 +337,10 @@ export class Game {
     return { current: S.rs?.m ?? sel, can: (k) => this.canUp(k), open: (i) => this.open(i), tab: this.tab, pts: S.pts, sel, fin: S.fin, ch: S.ch, best: S.best, ups: S.ups, base: S.base, seen: S.seen, photo: S.photo, relics: S.relics, needHull: MISSIONS.some((m, i) => this.open(i) && !S.fin[i] && m.hull > S.ups.hull), next: this.nextGoal(), dots, big: { pic: B ? B.pic : zonePic(d.zone), name: B ? B.name : ZONES[d.zone].zh, st: S.fin[D.m] ?? 0, cost: D.cost }, day: { atlas:S.atlas, today:d.zone, at: (([a, b, c, e]) => [(a + b) / 2, (c + e) / 2, -toUnits(ZONES[d.zone].m)] as [number, number, number])(ZONES[d.zone].area), m: `${ZONES[d.zone].m.toLocaleString()} m`, zone: ZONES[d.zone].zh, pic: zonePic(d.zone), cond: this.dv.condTxt(d), mul: d.mul, goals: d.goals, rare: d.rare ? (S.seen[d.rare] ? SPECIES[d.rare].zh : '？') : '', best: dayBest(S, d.key, d.zone), log } }
   }
   dock(sel = this.sel, tab: Tab = 'go') {
-    if (this.mode === 'dive' && (this.mission === 11 || this.salvage || this.floe)) this.snapshotProgress()
+    if (this.mode === 'dive' && (this.mission === 11 || this.salvage || this.floe || this.moon)) this.snapshotProgress()
     this.unloadDive()
     if (this.arm) this.hud.armMode(false)
-    this.calm(); if (this.mode !== 'title' && this.mode !== 'dock' && this.mode !== 'done' && this.s.rs?.m !== 11 && !isSalvage(this.s.rs?.m ?? -1) && !polar(this.s.rs?.m ?? -1) && !this.s.rs?.ck.startsWith('ice:99:')) this.s.rs = null /* 真的回到船上了 */; this.bookT = false; this.tab = tab; if (tab === 'go') sel = this.dest().m; if (sel >= DAILY) sel = this.sel < DAILY ? this.sel : 0; this.dv.hush(); this.arm = null; this.pick = null; this.inp.setLever(0); this.mode = 'dock'; this.resetClimax(); this.snd.frame(0, 0, 0, true, 0); this.music(0, true); this.sel = sel; this.paused = false; this.hud.show(false); this.hud.finder(false, 0, 0, 0, ''); this.hud.hint(''); this.inp.enabled = false; this.o2 = 100; this.pw = 100; this.hp = 100; this.toShip(sel); this.save(); this.dv.dress(); this.snapCam = true
+    this.calm(); if (this.mode !== 'title' && this.mode !== 'dock' && this.mode !== 'done' && this.s.rs?.m !== 11 && !isSalvage(this.s.rs?.m ?? -1) && !polar(this.s.rs?.m ?? -1) && !this.s.rs?.ck.startsWith('moon:') && !this.s.rs?.ck.startsWith('ice:99:')) this.s.rs = null /* 真的回到船上了 */; this.bookT = false; this.tab = tab; if (tab === 'go') sel = this.dest().m; if (sel >= DAILY) sel = this.sel < DAILY ? this.sel : 0; this.dv.hush(); this.arm = null; this.pick = null; this.inp.setLever(0); this.mode = 'dock'; this.resetClimax(); this.snd.frame(0, 0, 0, true, 0); this.music(0, true); this.sel = sel; this.paused = false; this.hud.show(false); this.hud.finder(false, 0, 0, 0, ''); this.hud.hint(''); this.inp.enabled = false; this.o2 = 100; this.pw = 100; this.hp = 100; this.toShip(sel); this.save(); this.dv.dress(); this.snapCam = true
     const go = (t: Tab) => { if (t !== this.tab && [t, this.tab].some((k) => k === 'base' || k === 'gear')) this.snapCam = true; this.tab = t; this.snd.play('tap'); draw() }, home = (): Tab => (this.nextGoal().tab === 'day' ? 'day' : 'job'), spend = (cost: number, price: () => number | undefined, apply: () => void) => {
       const trial = this.trial || this.auto
       void this.locked(() => {
@@ -339,7 +357,11 @@ export class Game {
   dive(m: number, ck = '') {
     if (this.recovering) { this.then = () => this.dive(m, this.s.rs?.m === m ? this.s.rs.ck : ''); return }
     this.launch = null
-    if ((m === 11 || isSalvage(m) || polar(m) || (m === DAILY && this.s.rs?.ck.startsWith('ice:99:'))) && !ck && this.s.rs?.m === m) ck = this.s.rs.ck
+    if ((m === 11 || isSalvage(m) || polar(m) || m===16 || (m === DAILY && (this.s.rs?.ck.startsWith('moon:99:') || this.s.rs?.ck.startsWith('ice:99:')))) && !ck && this.s.rs?.m === m) ck = this.s.rs.ck
+    if (m===DAILY && ck.startsWith('moon:99:')) {
+      const d=this.dv.today()
+      if (d.zone!=='moon' || !ck.startsWith('moon:99:'+d.key+':')) ck=''
+    }
     if (m===DAILY && ck.startsWith('ice:99:')) {
       const d=this.dv.today()
       if (d.zone!=='floe' || !ck.startsWith('ice:99:'+d.key+':')) ck=''
@@ -356,7 +378,7 @@ export class Game {
     if (this.mode !== 'fail' && this.mode !== 'dive') this.detached = false
     this.unloadDive()
     // 接著同一個檢查點玩，收據沿用原趟次。即使首筆寫入尚在排隊，補發也能清掉舊進度。
-    if ((m !== 11 && !isSalvage(m) && !polar(m) && !(m === DAILY && ck.startsWith('ice:99:'))) || !ck || this.s.rs?.m !== m || this.s.rs.ck !== ck || !this.s.runId || this.s.paid?.includes(this.s.runId)) {
+    if ((m !== 11 && !isSalvage(m) && !polar(m) && m!==16 && !(m === DAILY && (ck.startsWith('moon:99:') || ck.startsWith('ice:99:')))) || !ck || this.s.rs?.m !== m || this.s.rs.ck !== ck || !this.s.runId || this.s.paid?.includes(this.s.runId)) {
       this.s.runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
       this.s.runRev = 0
     }
@@ -368,7 +390,20 @@ export class Game {
     if (m === DAILY) this.dv.day = this.dv.today(); this.snd.play('tap'); this.mode = 'dive'; this.mission = m; if (m < DAILY) this.sel = m; this.hud.screen(null); this.hud.clearToast(); this.hud.show(true); this.inp.enabled = true; this.inp.clear(); this.inp.setLever(0); this.inp.used = { stick: 0, steer: 0, look: 0, lever: 0 }; this.sonarShown = false; this.offT = this.force = this.bad = this.missN = 0; this.tries = {}; this.carried = this.autoS = false; this.air = false; this.rep.length = 0; this.tg = null; this.aimV = this.aimA = 0; this.o2 = 100; this.pw = 100; this.hp = 100; this.step = 0; this.earned = 0; this.arm = null; this.pick = null; this.scanT = null; this.scanning = false; this.scanP = 0; this.contacts.clear(); this.sonarR = -1; this.sinceProg = 0; this.resetClimax(); this.got = new Set(); this.objs.length = 0; this.gN = 3; this.toShip(m, true); this.sub.lampRange = [38, 50, 64][this.s.ups.lamp]; this.tut = m === 0 && !this.s.tut ? 2 : 0; this.stage(); this.met = false; this.lead = ''; this.hiT = 0; this.sweepT = 0; this.tzOn = false; this.life.guide = null; for (const q of this.life.schools) if (q.shift.lengthSq() > 1) { q.move(q.path(q.t, V())); q.shift.set(0, 0, 0) } this.tutT = 0; this.wreck.vdr.visible = true; this.putBack(); this.zone = -1; this.worms = this.flora.wormP; this.sub.lamp = m === 1 || m === 2 || m === 5 || m === 7 || m === 9 || m === 10; this.dv.far = false; this.map.reset(); this.way = null; this.mapOn = false; this.dv.start(m, ck); this.hud.cipher(m === 11); this.snapCam = true
     if (m === 2 && (ck === 'vent' || ck === 'climax')) { this.sub.reset(VENT.x + 4, VENT.floor + 24, VENT.z + 34, .15); this.o2 = 78; this.pw = 72; this.step = 1; if (ck === 'climax') { this.got = new Set(['worm', 'sulf']); this.step = 2; this.sub.reset(VENT.x, -458, VENT.z + 42, 0); this.inp.setLever(1); this.pw = 24; this.cl = 'rise'; this.clT = 0; this.sub.vel.y = 3 } this.camera(0, true) }
     if (m === 1 && ck === 'wreck') { this.sub.reset(WRECK.x - 8, WRECK.floor + 22, WRECK.z + 32, -.2); this.step = 1 }
-    /* 下潛不重複：第一次先快速沉一段；玩過的直接從目標上方下來 */ this.fall = null; if (this.tut) { const [x, y, z, a] = LAND; this.sub.reset(x + 1.5, -.3, z + 17, a); this.fall = { t: 0, T: 2.4, y0: -.3, y1: Math.max(y, height(x, z) + 4), x: x + 1.5, y: -.3, z: z + 17, dx: -1.5, dz: -17 }; this.snd.play('splash', .5); this.escort('fusilier', V(x, this.fall.y1 + .5, z), 0) } /* 按下潛就直接沉到珊瑚前面，到了水下才教操作 */ else if (!ck && m !== 5 && m !== 11 && !isSalvage(m) && !polar(m)) { const Z = m === DAILY ? ZONES[this.dv.day!.zone] : null, M = Z ? null : MISSIONS[m], old = !!Z || !!this.s.fin[m] || !!this.s.vis[m], [x, y, z, a, tilt = 0] = Z ? (Z.cage || Z.start[0] > 500 ? [0, 0, 0, 0] : [Z.start[0], Z.m > 70 ? -16 : -10, Z.start[2] - 10, Z.start[3]]) : old ? M!.in! : M!.first ?? (m === 0 ? LAND : M!.in!); if (y) { const y1 = Math.max(y, height(x, z) + 7, -toUnits(this.rating * .85)) /* 船殼沒升級的人不會一到就被壓壞 */, y0 = old ? Math.min(-3, y1 + 26) : -3; this.sub.reset(x, y0, z, a); this.sub.pitch = this.sub.tp = tilt; this.sub.sync(0); this.fall = { t: 0, T: old ? 1.5 : 2.4, y0, y1, x, y: y0, z }; this.snd.play('splash', .5); if (m === 3) this.parade(V(x, y1, z)); else if (m < 5) this.escort(m === 1 || m === 2 ? 'lanternfish' : 'fusilier', V(x, y1, z), m) } } if (m < DAILY) this.s.vis[m] = 1
+    /* 下潛不重複：第一次先快速沉一段；玩過的直接從目標上方下來 */ this.fall = null; if (this.tut) { const [x, y, z, a] = LAND; this.sub.reset(x + 1.5, -.3, z + 17, a); this.fall = { t: 0, T: 2.4, y0: -.3, y1: Math.max(y, height(x, z) + 4), x: x + 1.5, y: -.3, z: z + 17, dx: -1.5, dz: -17 }; this.snd.play('splash', .5); this.escort('fusilier', V(x, this.fall.y1 + .5, z), 0) } /* 按下潛就直接沉到珊瑚前面，到了水下才教操作 */ else if (!ck && m!==16 && !(m===DAILY && this.dv.day?.zone==='moon') && m !== 5 && m !== 11 && !isSalvage(m) && !polar(m)) { const Z = m === DAILY ? ZONES[this.dv.day!.zone] : null, M = Z ? null : MISSIONS[m], old = !!Z || !!this.s.fin[m] || !!this.s.vis[m], [x, y, z, a, tilt = 0] = Z ? (Z.cage || Z.start[0] > 500 ? [0, 0, 0, 0] : [Z.start[0], Z.m > 70 ? -16 : -10, Z.start[2] - 10, Z.start[3]]) : old ? M!.in! : M!.first ?? (m === 0 ? LAND : M!.in!); if (y) { const y1 = Math.max(y, height(x, z) + 7, -toUnits(this.rating * .85)) /* 船殼沒升級的人不會一到就被壓壞 */, y0 = old ? Math.min(-3, y1 + 26) : -3; this.sub.reset(x, y0, z, a); this.sub.pitch = this.sub.tp = tilt; this.sub.sync(0); this.fall = { t: 0, T: old ? 1.5 : 2.4, y0, y1, x, y: y0, z }; this.snd.play('splash', .5); if (m === 3) this.parade(V(x, y1, z)); else if (m < 5) this.escort(m === 1 || m === 2 ? 'lanternfish' : 'fusilier', V(x, y1, z), m) } } if (m < DAILY) this.s.vis[m] = 1
+    if (m===3 && !this.reefPrimed) {
+      // 貼圖就緒後以水下反射實繪海拱、魚群的兩種細節與跟拍對象。陰影組合在 load 已暖身。
+      const env=this.scene.environment
+      this.scene.environment=this.ocean.envWater
+      try {
+        this.prime([this.dv.arch.group,...this.life.first,this.dv.more.beasts.whaleshark!.o,this.dv.more.beasts.mola!.o])
+        this.reefPrimed=true
+      } finally {this.scene.environment=env}
+    }
+    if (m===16 || (m===DAILY && this.dv.day?.zone==='moon')) {
+      this.moon = new Moon(this,ck)
+      this.prime([this.moon.root,this.ocean.dome,this.ocean.surf])
+    }
     if (polar(m) || (m === DAILY && this.dv.day?.zone === 'floe')) {
       this.floe = new FloeView(this,ck)
       this.dv.time = this.floe.h.time
@@ -412,7 +447,7 @@ export class Game {
       camera:()=>{this.view=1-this.view;this.save();return !!this.view},raised:!!this.view,
       swap:()=>{this.s.leftHand=!this.s.leftHand;this.helm.layout();this.save();return !!this.s.leftHand},
       aid:()=>{this.s.precise=!this.s.precise;this.save();return !this.s.precise},
-      left:!!this.s.leftHand,easy:!this.s.precise, again: () => { this.paused = false; this.snd.pause(false); this.dive(this.mission, this.salvage ? 'rig' : this.floe ? 'restart' : this.s.ck) }, home: () => { this.paused = false; this.snd.pause(false); this.dock(this.mission);this.toTitle() }, ql: () => void this.switchQuality() }, sl, this.tier, this.hud.eco(this.s.eco, (on) => this.eco(on))) } else { this.snd.pause(false); this.hud.screen(null); this.hud.show(true); this.save() } this.pace?.skip(performance.now()) }
+      left:!!this.s.leftHand,easy:!this.s.precise, again: () => { this.paused = false; this.snd.pause(false); this.dive(this.mission, this.salvage ? 'rig' : this.floe || this.moon ? 'restart' : this.s.ck) }, home: () => { this.paused = false; this.snd.pause(false); this.dock(this.mission);this.toTitle() }, ql: () => void this.switchQuality() }, sl, this.tier, this.hud.eco(this.s.eco, (on) => this.eco(on))) } else { this.snd.pause(false); this.hud.screen(null); this.hud.show(true); this.save() } this.pace?.skip(performance.now()) }
   private async switchQuality() {
     const screen = this.hud.scr, q = this.s.q = (this.tier + 1) % 3
     if (await this.save() && !this.trial && !this.auto && this.s.q === q && this.mode === 'dive' && this.paused && !this.held && screen === this.hud.scr) location.reload()
@@ -437,7 +472,7 @@ export class Game {
   private mv: MapView | null = null; private addDot = (_: number, T: Target) => { this.mv!.dots.push(T.pos) }
   private mapView(): MapView { const s = this.sub, v = (this.mv ??= { pos: s.pos, yaw: 0, objs: this.objs, dots: [], ship: this.ship.position, sonar: -1, sonarAt: this.sonarAt, hull: 0, way: null, lead: true, exit: false }); v.yaw = s.yaw; v.objs = this.objs; v.dots.length = 0; this.contacts.forEach(this.addDot); v.sonar = this.soft ? -1 : this.sonarR; v.hull = this.s.ups.hull; v.way = this.way; v.lead = !this.floe && !this.dv.ice.closed; v.exit = this.floe ? false : !!this.s.fin[5] || Math.hypot(s.pos.x - ICE.exit.x, s.pos.y, s.pos.z - ICE.exit.z) < 60; return v }
   /** 海圖：打開時遊戲暫停，慢慢看不耗氧 */
-  chart(on: boolean) { if (this.mode !== 'dive' || on === this.mapOn || (on && this.paused)) return; this.mapOn = this.paused = on; if (!on) this.snd.pause(false); this.still = 4; this.s.chart = true; this.inp.enabled = !on; this.inp.clear(); this.snd.play('tap'); this.hud.show(!on); this.hud.screen(on ? this.map.open(this.mapView(), { close: () => this.chart(false), way: this.mission === 11 || this.salvage || this.floe ? undefined : (p) => { this.way = p; if (!p) this.learn('way'); this.snd.play('tap', 1, p ? 1.3 : .9) }, hand: () => !this.floe && !this.salvage && this.mission !== 11 && !this.s.lab.way }) : null); this.pace?.skip(performance.now()) }
+  chart(on: boolean) { if (this.mode !== 'dive' || on === this.mapOn || (on && this.paused)) return; this.mapOn = this.paused = on; if (!on) this.snd.pause(false); this.still = 4; this.s.chart = true; this.inp.enabled = !on; this.inp.clear(); this.snd.play('tap'); this.hud.show(!on); this.hud.screen(on ? this.map.open(this.mapView(), { close: () => this.chart(false), way: this.mission === 11 || this.salvage || this.floe || this.moon ? undefined : (p) => { this.way = p; if (!p) this.learn('way'); this.snd.play('tap', 1, p ? 1.3 : .9) }, hand: () => !this.floe && !this.moon && !this.salvage && this.mission !== 11 && !this.s.lab.way }) : null); this.pace?.skip(performance.now()) }
   back() { if (this.finishing) return true; if (!this.ready || !this.dv) return false /* 還在載入：返回鍵就是離開 */; if (this.dv.pz.on) return true; if (this.mapOn) { this.chart(false); return true } if (this.mode === 'dive') { this.pause(!this.paused); return true } /* 暫停中再按一次返回＝繼續，連按不會離開這趟 */ if (this.mode === 'dock') { if (this.tab === 'go' || (this.tab === 'book' && this.bookT)) this.toTitle(); else if (this.tab === 'book') this.dock(this.sel, this.nextGoal().tab === 'day' ? 'day' : 'job'); else this.dock(); return true } if (this.mode === 'end') { this.finish(); return true } if (this.mode === 'fail' || this.mode === 'done') { this.dock(this.mission); return true } return false }
   fail(why: string) { if (this.mode !== 'dive') return
     if(this.helm?.easy){
@@ -652,7 +687,7 @@ export class Game {
     if (a === 'map') { if (this.tut === 2 && !this.mapOn) return; if (this.mode !== 'dive' || (this.paused && !this.mapOn)) return; if (!this.mapOn) { this.learn('map'); this.prA = a } this.chart(!this.mapOn); return } if (this.mapOn) { this.chart(false); return }
     if (a === 'pause') { if (this.mode === 'dive') this.pause(!this.paused); return } if (this.mode !== 'dive' || this.paused) return
     if(this.helm && a!=='cam')return this.helm.fire(true)
-    if (this.salvage || this.floe) return
+    if (this.salvage || this.floe || this.moon) return
     const cipher = this.dv.c2?.cipher
     if (cipher && a !== 'cam') {
       if (a === 'lamp' || a === 'sonar') {
@@ -706,7 +741,7 @@ export class Game {
   private cineOn = false; private cineH = V(); private fl = V(); private nq = V(); private fq = V(); /** 每格重用的暫存，遊玩中不再配置新物件 */ private k1 = V(); private k2 = V(); private k3 = V(); private k4 = V(); private k5 = V(); private k6 = V(); private k7 = V(); private cd = V(); private home = V()
   private ct = { surge: 0, sway: 0, dyaw: 0, dpitch: 0, heave: 0 }; private sk = { thrust: 1, free: true, ballast: 1, hold: null as V3 | null, wing: 0, tan: null as V3 | null, tk: 0 }; private hitF = (v: number, p: V3) => this.hit(v, p)
   private _cx: Ctx | null = null
-  private get cx(): Ctx { const s = this.sub; return (this._cx ??= { busy: false, yaw: 0, sub: s.pos, subV: s.vel, lamp: false, noise: 0, cam: this.cam.position, dir: this.cd, t: 0, sound: (n, p, v) => this.snd.at(n, p, this.cam, v), bump: (d, dmg) => { if (this.mode !== 'dive' || this.salvage || this.floe) return; this.dv.sharkHit = true; this.dv.say('m1c'); s.vel.addScaledVector(d, 5); s.yv += (Math.random() - .5) * 1.6; this.damage(dmg, 'crash'); this.shake = 1; this.snd.play('hit', 1); this.fx.bubbles(s.pos, 24, 1.2); if(!this.helm)this.hud.toast('關燈！', true) } }) }
+  private get cx(): Ctx { const s = this.sub; return (this._cx ??= { busy: false, yaw: 0, sub: s.pos, subV: s.vel, lamp: false, noise: 0, cam: this.cam.position, dir: this.cd, t: 0, sound: (n, p, v) => this.snd.at(n, p, this.cam, v), bump: (d, dmg) => { if (this.mode !== 'dive' || this.salvage || this.floe || this.moon) return; this.dv.sharkHit = true; this.dv.say('m1c'); s.vel.addScaledVector(d, 5); s.yv += (Math.random() - .5) * 1.6; this.damage(dmg, 'crash'); this.shake = 1; this.snd.play('hit', 1); this.fx.bubbles(s.pos, 24, 1.2); if(!this.helm)this.hud.toast('關燈！', true) } }) }
   private fdt = 0; private fade = (v: number, T: Target) => { if (v - this.fdt <= 0) this.contacts.delete(T); else this.contacts.set(T, v - this.fdt) }
   get descending(){return !!this.fall}
   get requestPing(){return this.mission===0 && this.askS && !this.sonarShown}
@@ -757,7 +792,7 @@ export class Game {
     }
     const rd = dt; if (this.shot) { this.shotTick(dt); if (this.shot) dt *= .07 } else if (this.hud.fly && (this.flyT += dt) > 2.4) this.hud.fly = ''
     this.t += dt; this.hallTick(rd); const s = this.sub, dive = this.mode === 'dive', c = this.inp.read(dt), flow = this.flow(s.pos, this.fl); U.uFlow.value.copy(flow); const m = toMeters(Math.max(0, -s.pos.y)); let hold: V3 | null = null
-    if (dive && !this.salvage && !this.floe) this.systems(dt, m, c)
+    if (dive && !this.salvage && !this.floe && !this.moon) this.systems(dt, m, c)
     if(dive && this.mode!=='dive')return
     s.drive=null
     if (dive) this.helm?.update(elapsed,c)
@@ -770,7 +805,12 @@ export class Game {
       hold = this.dv.c2.cipher.anchor
     }
     if (this.fall) { heave = 0; if (this.fall.t < .4) surge = 0 /* 還沒沉到底就能開始開 */ } s.powerK = this.pw <= 0 ? 0 : this.pw < 8 / this.cap ? .15 : 1; s.motorK = !s.powerK && this.mission === 10 ? .34 : s.powerK; const hurt = this.cl ? .7 : 1
-    if (dive && this.floe) {
+    if (dive && this.moon) {
+      this.moon.tick(dt,c.surge,c.sway)
+      if (this.mode !== 'dive') return
+      this.helm.refreshRig()
+      s.anim(dt)
+    } else if (dive && this.floe) {
       this.floe.tick(dt,c.surge,this.helm ? c.sway : this.inp.sway || c.sway)
       if (this.mode !== 'dive') return
       this.helm?.refreshRig()
@@ -784,15 +824,19 @@ export class Game {
     if (dive && dt > 0 && !this.inp.lh && !this.inp.keys.has('KeyV') && !this.auto && this.inp.lever < 0 && s.gap < 1.3 && !this.cl && this.tut !== 1 /* 正在教他自己推回來 */) this.inp.setLever(this.inp.lever > -.04 ? 0 : damp(this.inp.lever, 0, 3.2, dt))   // 到底了：浮沉桿自己回到中間，停在海床上方
     if (grabbed) { s.vel.multiplyScalar(Math.exp(-dt * 1.6)); s.vel.y = damp(s.vel.y, -.5, 2, dt); s.roll += Math.sin(this.t * 3.1) * .012; s.pitch += Math.sin(this.t * 2.3) * .006 }
     // 燈：前方多近有東西、要不要追蹤目標
-    if (!s.lamp && s.now < .01 && !s.emerg && !this.arm) this.nrI = 0 /* 燈沒開就不用找 */; else { if (this.nrI-- <= 0) { /* 前方障礙三格找一次：亮度本來就是慢慢變的，看不出差別 */ this.nrI = 2; let nr = this.arm ? 3.4 : 99; const q = this.nq, L2 = this.dv.c2?.cur; for (const d of NEAR) { q.copy(s.pos).addScaledVector(s.fwd, d); q.y += .4 - d * .10; let h = q.y < height(q.x, q.z); for (const b of s.boxes) { if (h) break; if (s.outside(b, q, 1.05)) continue; const l = this.sv.copy(q).applyMatrix4(b.inv); h = Math.abs(l.x) < b.h.x + .6 && Math.abs(l.y) < b.h.y + .6 && Math.abs(l.z) < b.h.z + .6 } for (const c of s.posts) if (!h && q.y > c.p.y && q.y < c.p.y + c.h && Math.hypot(q.x - c.p.x, q.z - c.p.z) < c.r + .9) h = true; if (!h && L2) for (const f of L2.solids) if (f(q) < .5 + d * .36) h = true /* 光錐碰得到的肋骨、艙壁 */; if (h) { nr = d; break } } for (const T of this.life.targets) { if (!T.on) continue; q.subVectors(T.pos, s.pos); const l = q.length(); if (l - T.r < nr && l - T.r < 13 && q.dot(s.fwd) > l * .8) nr = Math.max(1.2, (l - T.r) * .72) } for (const c of s.posts) { const x = c.p.x - s.pos.x, z = c.p.z - s.pos.z, l = Math.hypot(x, z), e = l - c.r; if (e < nr && e < 13 && s.pos.y > c.p.y - 2 && s.pos.y < c.p.y + c.h + 1.5 && x * s.fwd.x + z * s.fwd.z > l * .55) nr = Math.max(1.2, e * .8) } this.nrV = nr } const nr = this.nrV; s.expo = this.dv.film.on ? .5 : this.arm ? lerp(.3, 1, smooth(60, 190, toMeters(-s.pos.y))) : lerp(.1, 1, smooth(14, 52, toMeters(-s.pos.y))); /* 淺處陽光本來就亮，燈自動收小 */ s.near = this.arm ? Math.max(2.4, this.arm.t.distanceTo(s.pos) - .2) : this.focus ? Math.min(nr, Math.max(2.4, Math.min(this.focus.distanceTo(s.pos), this.life.squid.o.position.distanceTo(s.pos)) - 2.2)) : nr }
-    const L0 = this.life, war = this.cl === 'fight' || this.cl === 'charge'; this.focus = this.cl === 'grab' ? L0.squid.o.position : war || (this.cl === 'escape' && s.pos.y < -270) ? (this.fq.lerp(L0.whale.o.position, 1 - Math.exp(-dt * 4))) : null; if (!war && this.cl !== 'escape') this.fq.copy(s.pos).addScaledVector(s.fwd, 20); s.track = this.focus; if (dive && this.mission === 1 && this.step < 2 && !this.fall && !this.focus && this.sweepT < 6) { /* 剛到沉船：探照燈自己從船橋掃到船名 */ this.sweepT += dt; s.track = this.swp.copy(WLIT.uWp.value[1]).add(T3(6, 8, 4)).lerp(this.wreck.name, smooth(.6, 4.6, this.sweepT)) } s.emerg = !!this.cl
+    if (this.moon) this.nrI=0 // 燈距、曝光和追蹤點由引路光斑設定。
+    else if (!s.lamp && s.now < .01 && !s.emerg && !this.arm) this.nrI = 0 /* 燈沒開就不用找 */; else { if (this.nrI-- <= 0) { /* 前方障礙三格找一次：亮度本來就是慢慢變的，看不出差別 */ this.nrI = 2; let nr = this.arm ? 3.4 : 99; const q = this.nq, L2 = this.dv.c2?.cur; for (const d of NEAR) { q.copy(s.pos).addScaledVector(s.fwd, d); q.y += .4 - d * .10; let h = q.y < height(q.x, q.z); for (const b of s.boxes) { if (h) break; if (s.outside(b, q, 1.05)) continue; const l = this.sv.copy(q).applyMatrix4(b.inv); h = Math.abs(l.x) < b.h.x + .6 && Math.abs(l.y) < b.h.y + .6 && Math.abs(l.z) < b.h.z + .6 } for (const c of s.posts) if (!h && q.y > c.p.y && q.y < c.p.y + c.h && Math.hypot(q.x - c.p.x, q.z - c.p.z) < c.r + .9) h = true; if (!h && L2) for (const f of L2.solids) if (f(q) < .5 + d * .36) h = true /* 光錐碰得到的肋骨、艙壁 */; if (h) { nr = d; break } } for (const T of this.life.targets) { if (!T.on) continue; q.subVectors(T.pos, s.pos); const l = q.length(); if (l - T.r < nr && l - T.r < 13 && q.dot(s.fwd) > l * .8) nr = Math.max(1.2, (l - T.r) * .72) } for (const c of s.posts) { const x = c.p.x - s.pos.x, z = c.p.z - s.pos.z, l = Math.hypot(x, z), e = l - c.r; if (e < nr && e < 13 && s.pos.y > c.p.y - 2 && s.pos.y < c.p.y + c.h + 1.5 && x * s.fwd.x + z * s.fwd.z > l * .55) nr = Math.max(1.2, e * .8) } this.nrV = nr } const nr = this.nrV; s.expo = this.dv.film.on ? .5 : this.arm ? lerp(.3, 1, smooth(60, 190, toMeters(-s.pos.y))) : lerp(.1, 1, smooth(14, 52, toMeters(-s.pos.y))); /* 淺處陽光本來就亮，燈自動收小 */ s.near = this.arm ? Math.max(2.4, this.arm.t.distanceTo(s.pos) - .2) : this.focus ? Math.min(nr, Math.max(2.4, Math.min(this.focus.distanceTo(s.pos), this.life.squid.o.position.distanceTo(s.pos)) - 2.2)) : nr }
+    const L0 = this.life, war = this.cl === 'fight' || this.cl === 'charge'; this.focus = this.cl === 'grab' ? L0.squid.o.position : war || (this.cl === 'escape' && s.pos.y < -270) ? (this.fq.lerp(L0.whale.o.position, 1 - Math.exp(-dt * 4))) : null; if (!war && this.cl !== 'escape') this.fq.copy(s.pos).addScaledVector(s.fwd, 20); s.track = this.moon?.light ?? this.focus; if (dive && this.mission === 1 && this.step < 2 && !this.fall && !this.focus && this.sweepT < 6) { /* 剛到沉船：探照燈自己從船橋掃到船名 */ this.sweepT += dt; s.track = this.swp.copy(WLIT.uWp.value[1]).add(T3(6, 8, 4)).lerp(this.wreck.name, smooth(.6, 4.6, this.sweepT)) } s.emerg = !!this.cl
     // 生物
-    const ctx = this.cx; ctx.busy = !!this.arm || !!this.salvage || !!this.floe; ctx.yaw = s.yaw; ctx.lamp = s.lamp && this.pw > 0; ctx.noise = this.noise; ctx.t = this.t; this.noise = Math.max(0, this.noise - dt * .5)
+    const ctx = this.cx; ctx.busy = !!this.moon || !!this.arm || !!this.salvage || !!this.floe; ctx.yaw = s.yaw; ctx.lamp = s.lamp && this.pw > 0; ctx.noise = this.noise; ctx.t = this.t; this.noise = Math.max(0, this.noise - dt * .5)
     this.sonarT += dt
     const fish=dive && !this.shot && this.helm?.fish
     if(fish)focus.value.set(fish.pos.x,fish.pos.y,fish.pos.z,Math.max(2,fish.r*1.75)**2)
     else focus.value.w=0
-    if (dt > 0) { this.life.update(dt, ctx); this.dv.tick(dt, ctx); if (dive) this.climax(dt); this.teaseTick(dt) } this.dv.visible(this.cam.position, this.mode === 'dock' && this.tab === 'base'); this.flash = Math.max(0, this.flash - dt * 2.4); this.fx.update(dt, this.px); this.trail(dt); this.halo.px.value = this.px; { /* 熱泉的橘光：遠遠一點，越靠近越大、越低 */ const c = this.cam.position, v = this.gq.set(VENT.x, VENT.floor, VENT.z), l = c.distanceTo(v), k = smooth(165, 45, l); this.halo.glow.value = lerp(.25, 1.5, k) * this.flora.ventU.uPow.value; const h = Math.hypot(v.x - c.x, v.z - c.z); v.y = lerp(VENT.floor + 9, clamp(c.y - h * .16 - 3, VENT.floor + 9, VENT.floor + 80), smooth(22, 55, h)) /* 煙柱映出來的光，保持在前方看得到的高度 */; if (l < 200) this.halo.put(2, v); this.life.flyby = dive && this.mission === 2 && !this.step && !this.cl && !this.fall && l > 48 } this.halo.pts.visible = this.cam.position.x > 500 || this.cam.position.y < -90
+    if (this.moon) { if (dive) this.dv.time+=dt }
+    else if (dt > 0) { this.life.update(dt, ctx); this.dv.tick(dt, ctx); if (dive) this.climax(dt); this.teaseTick(dt) }
+    if (!this.moon) this.dv.visible(this.cam.position, this.mode === 'dock' && this.tab === 'base')
+    this.flash = Math.max(0, this.flash - dt * 2.4); this.fx.update(dt, this.px); this.trail(dt); this.halo.px.value = this.px; { /* 熱泉的橘光：遠遠一點，越靠近越大、越低 */ const c = this.cam.position, v = this.gq.set(VENT.x, VENT.floor, VENT.z), l = c.distanceTo(v), k = smooth(165, 45, l); this.halo.glow.value = lerp(.25, 1.5, k) * this.flora.ventU.uPow.value; const h = Math.hypot(v.x - c.x, v.z - c.z); v.y = lerp(VENT.floor + 9, clamp(c.y - h * .16 - 3, VENT.floor + 9, VENT.floor + 80), smooth(22, 55, h)) /* 煙柱映出來的光，保持在前方看得到的高度 */; if (l < 200) this.halo.put(2, v); this.life.flyby = dive && this.mission === 2 && !this.step && !this.cl && !this.fall && l > 48 } this.halo.pts.visible = this.cam.position.x > 500 || this.cam.position.y < -90
     // 沉船與紀錄器
     const ws = this.wreck.group; ws.visible = this.cam.position.distanceTo(WRECKP) < 130; if ((ws.visible || (dive && this.mission === 1)) && !this.got.has('vdr')) { const b = (this.t % 1.6) < .08; (this.wreck.strobe.material as THREE.MeshBasicMaterial).color.setScalar(b ? 22 : .05); if (dive && this.mission === 1) { const d = s.pos.distanceTo(this.wreck.vdrPos); this.hitT -= dt; if (d < 45 && this.hitT < 0) { this.hitT = clamp(d / 22, .22, 2); this.snd.play('beep', clamp(1.3 - d / 45, .15, 1)) } } }
     if (this.carry) this.carryTick(dt)
@@ -805,7 +849,7 @@ export class Game {
     const floraCut = cut || !this.flora.group.visible
     // 鏡頭仍在水上時先分批排好附近植被。首次看見海底時只補齊尚未就位的組別。
     if (above && !dip && this.fall) this.flora.update(dt, this.cam.position, this.cam.getWorldDirection(this.cd), s.pos, false)
-    this.ship.visible = !this.floe && this.ship.visible && !(iceV && this.dv.ice.closed); const L = this.ocean.update(dt, this.cam, this.mode === 'dock' && this.tab === 'base' ? this.dv.base.lamp : s.pos, this.px);
+    this.ship.visible = !this.moon && !this.floe && this.ship.visible && !(iceV && this.dv.ice.closed); const L = this.ocean.update(dt, this.cam, this.mode === 'dock' && this.tab === 'base' ? this.dv.base.lamp : s.pos, this.px);
     if(this.floe && !above){
       // 仰視時冰層遮住直射光，避免一般海面散射在裂隙上再次疊亮。
       U.uAmb.value.multiplyScalar(this.floe.h.cutting?.24:.62)
@@ -819,8 +863,8 @@ export class Game {
       U.uAmb.value.g+=deep*(shelf?.038:tow?.021:.015)
       U.uAmb.value.b+=deep*(shelf?.047:tow?.036:.042)
     }
-    this.fill = damp(this.fill, deep ? deep*(this.mission===7?.19:.27) : this.floe && !above ? .22 : this.salvage && !above ? .48 : this.cl && this.cl !== 'erupt' && !above ? .13 : 0, 1.2, dt || .001); this.scene.environmentIntensity = Math.max(this.scene.environmentIntensity, this.fill); const far = this.sonarR >= 0 ? 150 : this.cam.position.y > -90 ? 125 : 82; this.terrain.group.visible = this.flora.group.visible = !above || dip; if (!above || dip) { const cd = this.cam.getWorldDirection(this.cd); const instant = cut && !this.fall && this.mission !== 11 && !this.salvage; this.terrain.update(this.cam.position, far, instant); this.flora.update(dt, this.cam.position, cd, s.pos, s.lamp && this.pw > 0, floraCut) }
-    const u = -this.cam.position.y, dark = 1 - smooth(.0, .32, L); s.setView(this.cockpit, dark, !!this.arm); const deepX = u < 60 ? lerp(1.85, 1.95, u / 60) : u < 150 ? lerp(1.95, 2.7, (u - 60) / 90) : u < 260 ? lerp(2.7, 2.1, (u - 150) / 110) : 2.1; { const e = this.ocean.env.k, lift = e < .3 ? 1.9 : e < .8 ? 1.22 : 1; const eT = this.floe ? (above?.65:this.floe.h.cutting?1.24:1.65) : this.salvage ? (above ? .52 : deepX * (1 + this.fill * 1.35) * lift) : above ? (e < .3 ? 1.5 : .66) : deepX * (1 + this.fill * 3) * lift; this.expo = cut || (this.salvage && above) ? eT : damp(this.expo, eT, 2.2 /* 換場那一格直接到位，從深海重來時天空不會白成一片 */, dt || .001) }; void KD
+    this.fill = damp(this.fill, deep ? deep*(this.mission===7?.19:.27) : this.floe && !above ? .22 : this.salvage && !above ? .48 : this.cl && this.cl !== 'erupt' && !above ? .13 : 0, 1.2, dt || .001); this.scene.environmentIntensity = Math.max(this.scene.environmentIntensity, this.fill); const far = this.sonarR >= 0 ? 150 : this.cam.position.y > -90 ? 125 : 82; this.terrain.group.visible = this.flora.group.visible = !this.moon && (!above || dip); if (this.terrain.group.visible) { const cd = this.cam.getWorldDirection(this.cd); const instant = cut && !this.fall && this.mission !== 11 && !this.salvage; this.terrain.update(this.cam.position, far, instant); this.flora.update(dt, this.cam.position, cd, s.pos, s.lamp && this.pw > 0, floraCut) }
+    const u = -this.cam.position.y, dark = 1 - smooth(.0, .32, L); s.setView(this.cockpit, dark, !!this.arm); const deepX = u < 60 ? lerp(1.85, 1.95, u / 60) : u < 150 ? lerp(1.95, 2.7, (u - 60) / 90) : u < 260 ? lerp(2.7, 2.1, (u - 150) / 110) : 2.1; { const e = this.ocean.env.k, lift = e < .3 ? 1.9 : e < .8 ? 1.22 : 1; const eT = this.moon ? (above ? 1.08 : 1.76) : this.floe ? (above?.65:this.floe.h.cutting?1.24:1.65) : this.salvage ? (above ? .52 : deepX * (1 + this.fill * 1.35) * lift) : above ? (e < .3 ? 1.5 : .66) : deepX * (1 + this.fill * 3) * lift; this.expo = cut || (this.salvage && above) ? eT : damp(this.expo, eT, 2.2 /* 換場那一格直接到位，從深海重來時天空不會白成一片 */, dt || .001) }; void KD
     s.crack.value = this.hp < 72 ? clamp((78 - this.hp) / 78, .1, 1) : 0
     if (++this.sfN % 5 === 0) { /* 音訊參數一秒改十二次就夠平順 */ if (!above && this.mode !== 'title') this.snd.frame(s.thrust, s.bal, m, above, s.powerK); else this.snd.frame(0, 0, 0, above, 0); this.music(m, above) }
     if(dive && this.helm){
@@ -1100,6 +1144,7 @@ export class Game {
     const s = this.sub, c = this.cam, p = this.k1.set(0, 0, 0), look = this.k2.set(0, 0, 0); let fov = 62, rig = false; if (this.snapCam) { snap = true; this.snapCam = false } this.shake = Math.max(0, this.shake - dt * 1.3); this.cockpit = false
     if (this.mode === 'dock' && this.tab === 'base' && this.inHall && this.dv.hall.lv) { fov = this.dv.hall.cam(this.hvT, this.gb.set(BASE.x, BASE.floor, BASE.z), p, look); m4.lookAt(p, look, UPV); qa.setFromRotationMatrix(m4) }
     else if (this.mode === 'dock' && this.tab === 'base') { const a = .06 + Math.sin(this.t * .05) * .42, r = 18.5; p.set(BASE.x + Math.cos(a) * r, BASE.floor + 7.8, BASE.z + Math.sin(a) * r); look.set(BASE.x, BASE.floor + 1.8, BASE.z).add(T3(Math.sin(a) * 4.4, 0, -Math.cos(a) * 4.4)); fov = 50; m4.lookAt(p, look, UPV); qa.setFromRotationMatrix(m4) }
+    else if (this.moon && (this.mode==='dive'||this.mode==='done')) { rig=true; fov=this.moon.camera(p,look); m4.lookAt(p,look,UPV); qa.setFromRotationMatrix(m4) }
     else if (this.mode === 'done') { const a = s.yaw + 2.5 + this.t * .06, r = 9.5; p.set(s.pos.x - Math.sin(a) * r, s.pos.y + 2.4, s.pos.z - Math.cos(a) * r); if (s.pos.y > -3 && !this.dv.ice.group.visible) p.y = waveH(p.x, p.z, U.uTime.value) + 2; look.copy(s.pos); fov = 52; const h = height(p.x, p.z) + .8; if (p.y < h) p.y = h; m4.lookAt(p, look, UPV); qa.setFromRotationMatrix(m4) }
     else if (this.mode === 'title' || this.mode === 'dock' || this.mode === 'end' || this.mode === 'load') { const e = this.mode === 'end', a = e ? s.yaw + 2.55 + this.endT * .035 : 2.4 + Math.sin(this.t * .07) * .32, r = e ? 9 : 7.4; p.set(s.pos.x + 5.2 + Math.sin(this.endT * .1) * .8, 0, s.pos.z + 7.2); void a; void r; const ti = this.mode === 'title'; if (!e) p.set(s.pos.x + (ti ? 2.1 : 3.2) + Math.sin(this.t * .09) * (ti ? .8 : 1.1), 0, s.pos.z - (ti ? 6.4 : 7.6)); p.y = waveH(p.x, p.z, U.uTime.value) + (ti ? .98 : 1.35); look.set(s.pos.x, ti ? .78 : .7, s.pos.z); if (!e) look.x += ti ? 2.3 : this.tab === 'gear' ? -2.6 : 0; else look.add(T3(-6.5, .3, -8)); fov = 48; m4.lookAt(p, look, UPV); qa.setFromRotationMatrix(m4) }
     else if (this.mode === 'dive' && (this.floe || this.salvage)) { rig = true; fov = (this.floe ?? this.salvage!).camera(p,look); m4.lookAt(p,look,UPV); qa.setFromRotationMatrix(m4) }
@@ -1120,7 +1165,7 @@ export class Game {
       m4.lookAt(p,look,UPV);qa.setFromRotationMatrix(m4)
     }
     { const D = this.dv; if (D.ice.group.visible && !this.cockpit && !rig) { p.y = Math.min(p.y, D.ice.roof(p.x, p.z) - .7, -.9); m4.lookAt(p, look, UPV); qa.setFromRotationMatrix(m4) } } const rigid = this.cockpit || rig; { const Q = this.dv.c2; if (Q && Q.wings.k > .01 && this.mode === 'dive' && !rig) fov += 15 * smooth(6, 13, s.vel.length()) * Q.wings.k /* 滑得越快視野越開 */ } if (this.mode === 'dive' && !rigid) qa.multiply(qb.setFromAxisAngle(XV, -.062)); /* 潛艇抬高一點，最下緣留給字幕 */ if (this.mode === 'dive' && rigid !== this.wasRigid) snap = true; this.wasRigid = rigid; const k = snap ? 1 : rigid ? 1 - Math.exp(-dt * 16) : 1 - Math.exp(-dt * (this.mode === 'dive' ? 5.5 : 1.6)); if (rigid && !snap && (this.camP.distanceTo(p) < .8 || this.helm && !this.helm.opening && !this.dv.c2?.cine)) { this.camP.copy(p); this.camQ.slerp(qa, 1 - Math.exp(-dt * 14)) } else { if (!rigid && this.mode === 'dive') this.camP.addScaledVector(s.vel, dt * (this.shot ? .06 : .82)); this.camP.lerp(p, k); this.camQ.slerp(qa, k) }
-    if (this.mode === 'dive') { const h = height(this.camP.x, this.camP.z) + (this.cockpit ? .3 : .6); if (this.camP.y < h) this.camP.y = h } /* 任何鏡頭都不鑽進海床 */
+    if (!this.moon && this.mode === 'dive') { const h = height(this.camP.x, this.camP.z) + (this.cockpit ? .3 : .6); if (this.camP.y < h) this.camP.y = h } /* 任何鏡頭都不鑽進海床 */
     c.position.copy(this.camP); c.quaternion.copy(this.camQ); if (this.mode === 'dive' && !rigid) { /* 最後一關：鏡頭和潛艇之間有東西，就沿著同一條線靠近潛艇，構圖不變、只是變大 */ const a = this.k3.set(0, .5, 0).add(s.pos), soft = this.arm1(a, this.camP, 1.3), hard = this.arm1(a, this.camP, .42); this.armK = snap ? soft : Math.min(damp(this.armK, soft, soft < this.armK ? 7 : 1.5, dt), hard); c.position.lerpVectors(a, this.camP, this.armK) } else this.armK = 1; if (this.shake > 0) { const a = this.shake * (rigid ? .05 : .18); c.position.add(this.k5.set(noise2(this.t * 19, 1) * a, noise2(this.t * 21, 5) * a, noise2(this.t * 17, 9) * a)); c.rotateZ(noise2(this.t * 13, 3) * this.shake * .02) } c.fov = snap ? fov : damp(c.fov, fov, 3, dt); c.updateProjectionMatrix(); c.updateMatrixWorld()
   }
 

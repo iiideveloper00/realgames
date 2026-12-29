@@ -29,6 +29,7 @@ export const mirror = (f: (s: number) => THREE.BufferGeometry) => [f(1), f(-1)]
 export const uvAt = (g: THREE.BufferGeometry, u: number, v: number) => { const a = g.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, u, v); return g }
 
 // 游動著色器：ph 是各自累積的相位，速度變了也不會跳動
+export const turtleStroke = '{ float f=smoothstep(.30,1.25,abs(position.x))*smoothstep(-.46,-.30,position.z); float s=sign(position.x); transformed.y+=f*.50*sin(PH-f*.9); transformed.z-=f*.26*cos(PH-f*.6); float h=smoothstep(-.42,-.8,position.z); transformed.y+=h*.08*sin(PH*.5+s); }'
 export const SWIM = (L: number, amp: number, axis: 'x' | 'y', wave = 5.2) => `{ float k=clamp(.42-position.z/${L.toFixed(3)},0.,1.); float a=${amp.toFixed(3)}*${L.toFixed(3)}*(k*k*.95+.03); transformed.${axis}+=a*sin(k*${wave.toFixed(2)}-PH); }`
 const GLOWN = `uniform float uDist;` // 受擾動的浮游生物發光（高潮戰用）
 const DISTURB = `totalEmissiveRadiance+=uDist*vec3(.05,.36,.70)*(.02+.75*pow(texture2D(uCaus,vSeaP.xy*.16+vSeaP.z*.11+uTime*.05).r,1.5))*(.30+1.7*pow(1.-abs(dot(normalize(vSeaN),normalize(vSeaP-cameraPosition))),2.));`
@@ -39,9 +40,9 @@ const rim = `if(uFocus.w>0.){
   float edge=1.-abs(dot(normalize(vSeaN),normalize(vSeaP-cameraPosition)));
   totalEmissiveRadiance+=vec3(1.65,1.18,.36)*smoothstep(.32,.88,edge)*(1.-smoothstep(.6,1.,dot(d,d)/uFocus.w));
 }`
-export function skin(map: THREE.Texture, o: { swim: string; key: string; inst?: boolean; rough?: number; emis?: string; extra?: any; dist?: any; metal?: number; vc?: boolean }) {
+export function skin(map: THREE.Texture, o: { swim: string; key: string; inst?: boolean; rough?: number; emis?: string; extra?: any; dist?: any; metal?: number; vc?: boolean; guide?: boolean }) {
   const ph = { value: 0 }, dist = o.dist ?? { value: 0 }
-  const m = sea(new THREE.MeshStandardMaterial({ map, roughness: o.rough ?? .55, metalness: o.metal ?? 0, side: THREE.DoubleSide, vertexColors: !!o.vc }), { key: o.key, uniforms: { uFocus: focus, uPh: ph, uDist: dist, ...(o.extra ?? {}) }, vertPars: (o.inst ? 'attribute float ph;\n#define PH ph\n' : 'uniform float uPh;\n#define PH uPh\n'), vert: o.swim, fragPars: GLOWN + "uniform vec4 uFocus;", emis: DISTURB + rim + (o.emis ?? '') })
+  const m = sea(new THREE.MeshStandardMaterial({ map, roughness: o.rough ?? .55, metalness: o.metal ?? 0, side: THREE.DoubleSide, vertexColors: !!o.vc }), { key: o.key, uniforms: { uFocus: focus, uPh: ph, uDist: dist, ...(o.extra ?? {}) }, vertPars: (o.guide?'varying float vGuideScale;\n':'')+(o.inst ? 'attribute float ph;\n#define PH ph\n' : 'uniform float uPh;\n#define PH uPh\n'), vert: (o.guide?'vGuideScale=length(instanceMatrix[0].xyz);':'')+o.swim, fragPars: (o.guide?'varying float vGuideScale;':'')+GLOWN + "uniform vec4 uFocus;", emis: DISTURB + rim + (o.emis ?? '') })
   return { m, ph, dist }
 }
 export interface Target { id: SpeciesId; pos: V3; r: number; on: boolean; bonus?: boolean }
@@ -90,7 +91,7 @@ export class School {
     const depth=-this.q.copy(this.c).applyMatrix4(cam.matrixWorldInverse).z
     if(depth<=0)return
     // 模型從鼻尖到尾鰭長約 1.2，保留擺尾和透視的餘量。
-    const size=this.guideSize=Math.max(solo?2.1:1, (solo?62:32)*2*depth/(screenHeight*cam.projectionMatrix.elements[5]))
+    const size=this.guideSize=Math.max(solo?2.1:2.25, (solo?62:64)*2*depth/(screenHeight*cam.projectionMatrix.elements[5]))
     const right=this.q.setFromMatrixColumn(cam.matrixWorld,0)
     this.qn.setScalar(size)
     guideMatrix.makeRotationY(Math.atan2(right.x,right.z)).scale(this.qn).setPosition(this.c)
@@ -176,7 +177,9 @@ export class Life {
     // ── 烏尾鮗群 ──
     const fus = merge([loft(1, [[0, .008, .008, .006], [.05, .05, .045, .032], [.2, .115, .105, .062], [.42, .13, .125, .068], [.7, .085, .08, .042], [.9, .032, .032, .016], [1, .03, .03, .008]], 10, 4), fin([0, .12, .18], [0, .06, -.28], [0, .10, -.30], [0, .20, .08], .02, 3, 2), fin([0, -.09, -.1], [0, -.055, -.3], [0, -.09, -.32], [0, -.16, -.14], .01, 2, 2), fin([0, .02, -.45], [0, .0, -.47], [0, .20, -.68], [0, .16, -.58], .0, 2, 3), fin([0, -.02, -.45], [0, .0, -.47], [0, -.20, -.68], [0, -.16, -.58], .0, 2, 3), ...mirror((s) => fin([s * .055, -.01, .24], [s * .05, -.05, .22], [s * .15, -.06, .06], [s * .16, -.02, .1], 0, 2, 2))])
     const fusL = () => merge([loft(1, [[0, .008, .008, .006], [.2, .115, .105, .062], [.42, .13, .125, .068], [.7, .085, .08, .042], [1, .03, .03, .008]], 5, 2), fin([0, .12, .18], [0, .06, -.28], [0, .10, -.30], [0, .20, .08], .02, 1, 1), fin([0, .02, -.45], [0, .0, -.47], [0, .20, -.68], [0, .16, -.58], .0, 1, 1), fin([0, -.02, -.45], [0, .0, -.47], [0, -.20, -.68], [0, -.16, -.58], .0, 1, 1)])
-    const fm = skin(t.fusilier, { swim: SWIM(1, .10, 'x', 6), key: 'fish', inst: true, rough: .32, metal: .25 }).m, fp = (ox: number, oz: number, R: number, d: number, w: number) => (tt: number, o: V3) => { const a = tt * w; o.set(ox + Math.cos(a) * R + Math.sin(a * 2.3) * R * .3, 0, oz + Math.sin(a) * R * 1.3); o.y = Math.min(-4, Math.max(height(o.x, o.z) + 4.5, -d + Math.sin(a * 3) * 2)); return o }
+    const fm = skin(t.fusilier, { swim: SWIM(1, .10, 'x', 6), key: 'fish', inst: true, rough: .32, metal: .25, guide:true,
+      emis:'if (vGuideScale>1.3 && uFocus.w>0. && distance(vSeaP,uFocus.xyz)<sqrt(uFocus.w)) totalEmissiveRadiance+=diffuseColor.rgb*2.2+vec3(.48,.38,.09);'
+    }).m, fp = (ox: number, oz: number, R: number, d: number, w: number) => (tt: number, o: V3) => { const a = tt * w; o.set(ox + Math.cos(a) * R + Math.sin(a * 2.3) * R * .3, 0, oz + Math.sin(a) * R * 1.3); o.y = Math.min(-4, Math.max(height(o.x, o.z) + 4.5, -d + Math.sin(a * 3) * 2)); return o }
     const n1 = Math.round(170 * q); this.schools.push(new School('fusilier', fus, fm, n1, fp(REEF.x + 6, REEF.z, 17, 14, .09), V(5.5, 2, 4), 2, .42, 0, fusL()), new School('fusilier', fus.clone(), fm, Math.round(90 * q), fp(REEF.x - 26, REEF.z - 26, 14, 20, -.08), V(4, 1.6, 3.4), 2, .36, 0, fusL()))
     // ── 蓋刺魚：在礁頭附近單獨巡游 ──
     const ang = merge([loft(1, [[0, .012, .012, .01], [.06, .085, .07, .035], [.22, .25, .20, .075], [.48, .33, .29, .085], [.72, .25, .235, .06], [.88, .085, .085, .028], [1, .07, .07, .01]], 13, 5), fin([0, .26, .26], [0, .16, -.34], [0, .30, -.46], [0, .40, .02], .02, 4, 3), fin([0, -.24, .06], [0, -.15, -.34], [0, -.27, -.46], [0, -.36, -.1], .02, 3, 3), fin([0, .07, -.48], [0, -.07, -.48], [0, -.13, -.72], [0, .13, -.72], 0, 5, 3), ...mirror((s) => fin([s * .07, .0, .2], [s * .07, -.09, .19], [s * .17, -.09, .02], [s * .18, .02, .04], 0, 3, 3))])
@@ -220,7 +223,7 @@ export class Life {
   }
   private turtles(t: Tex, r: () => number) {
     const sg = new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), p = sg.attributes.position, uv = sg.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); uv.setXY(i, .5 - z * .47, .5 + x * .47); const e = 1 + (z < 0 ? z * z * .12 : 0); p.setXYZ(i, x * .46 * (1 - .12 * z * z * (z < 0 ? 1 : 0)), Math.pow(y, .8) * .22, z * .6 * e) } sg.computeVertexNormals()
-    const sw = '{ float f=smoothstep(.30,1.25,abs(position.x))*smoothstep(-.46,-.30,position.z); float s=sign(position.x); transformed.y+=f*.50*sin(PH-f*.9); transformed.z-=f*.26*cos(PH-f*.6); float h=smoothstep(-.42,-.8,position.z); transformed.y+=h*.08*sin(PH*.5+s); }'
+    const sw = turtleStroke
     const a = skin(t.shell, { key: 'fishS', swim: '', rough: .42 }), b = skin(t.turtleskin, { key: 'turt', swim: sw, rough: .6, vc: true })
     const flip = (pts: V3[], w: number, th: number) => { const g = tube(pts, 1, 1, 14, 8), c = new THREE.CatmullRomCurve3(pts), q = g.attributes.position, o = V(), v = V(), T = V(); for (let i = 0; i <= 14; i++) { const u = i / 14; c.getPointAt(u, o); c.getTangentAt(u, T); const tl = Math.hypot(T.x, T.z) || 1, px = -T.z / tl, pz = T.x / tl; const ww = w * (.65 + .6 * Math.sin(Math.min(1, u * 1.5) * Math.PI * .62)) * (1 - Math.pow(u, 5) * .85), tt = th * (1 - u * .6); for (let j = 0; j <= 8; j++) { const k = i * 9 + j, an = j / 8 * Math.PI * 2; v.set(Math.cos(an) * ww * px, Math.sin(an) * tt, Math.cos(an) * ww * pz); q.setXYZ(k, o.x + v.x, o.y + v.y, o.z + v.z) } } g.computeVertexNormals(); const u2 = g.attributes.uv; for (let i = 0; i < u2.count; i++) u2.setXY(i, q.getX(i) * 1.4, q.getZ(i) * 1.4); return g }
     const pale = new THREE.Color(1.25, 1.2, 1.05), dk = new THREE.Color(.95, .95, .9), pn = (g: THREE.BufferGeometry) => paint(g, (_, n) => (n.y < -.2 ? pale : dk))

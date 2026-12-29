@@ -3,6 +3,7 @@ import { clamp, hy as hyp, lerp, VH, VW } from './util.ts'
 import { layout, type Guidance } from './guide.ts'
 const S = (d: string, w = 24) => `<svg viewBox="0 0 ${w} 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 export const ICON: Record<string, string> = {
+  push: S('<path d="M2 12h8m-4-4 4 4-4 4M13 5v14m3-12h6v9h-6zM17 19h4" stroke-width="2.5"/>'),
   couple: S('<path d="M9 7H6a5 5 0 0 0 0 10h3m6 0h3a5 5 0 0 0 0-10h-3M7 12h10M12 3v5m-2-2 2 2 2-2" stroke-width="2.4"/>'),
   man: S('<circle cx="12" cy="16" r="5" fill="currentColor" fill-opacity=".22"/><circle cx="12" cy="7.6" r="3.4"/><path d="M7.200 14.200L3.500 11.500M16.800 14.200l3.700-2.700M11 7.200v.01M13.200 7.200v.01M12 15v.01M12 17.600v.01"/>'), fan: S('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 10c-2-3-1-6 1.500-6.500M14 12c3-2 6-1 6.500 1.500M12 14c2 3 1 6-1.500 6.500M10 12c-3 2-6 1-6.500-1.500"/>'), flake: S('<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.200L12 6.500l2.500-2.300M9.500 19.800L12 17.500l2.500 2.300M4 10.600l3.200-1L6.500 6.200M20 13.400l-3.200 1 .700 3.400M20 10.600l-3.200-1 .700-3.400M4 13.400l3.200 1-.700 3.400"/>'),
   pause: S('<path d="M8 5v14M16 5v14" stroke-width="3.4"/>'), cam: S('<path d="M3 8h3l1.6-2.6h5L14 8h3v10H3z"/><circle cx="10" cy="12.8" r="3"/><path d="M17 11l4-2v7l-4-2"/>'),
@@ -174,16 +175,18 @@ export class UI {
   guide(g:Guidance, lock:boolean, custom='') {
     const E=this.el, r=this.box, icon=custom || ICON[g.icon]
     this.mark=g
-    if (g.path!==this.lastPath) { E.railLight.setAttribute?.('d',g.path); this.lastPath=g.path }
+    const redraw=g.path!==this.lastPath
+    if (redraw) { E.railLight.setAttribute?.('d',g.path); this.lastPath=g.path }
     if(g.glow) E.arrival.style.transform='translate('+Math.round(g.ringX)+'px,'+Math.round(g.ringY)+'px) scale('+(.42+g.glow*.8).toFixed(2)+')'
     E.arrival.style.opacity=g.glow.toFixed(2)
     E.destination.style.transform='translate('+Math.round(g.x)+'px,'+Math.round(g.y)+'px)'
     if (icon!==this.lastIcon) { E.sign.innerHTML=icon; this.lastIcon=icon }
     const label=g.intro>0?'':Math.ceil(g.distance)+' m'
-    if (E.metres.textContent!==label) E.metres.textContent=label
+    if ((!g.avalanche || redraw || !g.path) && E.metres.textContent!==label) E.metres.textContent=label
     E.edge.style.transform='rotate('+g.angle+'rad)'
     E.edge.classList.toggle('outside',g.arrow)
     E.destination.classList.toggle('small',g.small)
+    if(g.small && g.steps[1]==='push') E.destination.classList.toggle('inward',g.x>VW-100)
     E.destination.classList.toggle('near',g.distance<48)
     E.hud.classList.toggle('beckon',g.idle>=3 || g.away>=3 || g.wrong>=2 || g.wait>=3)
     E.hud.classList.toggle('resuming',g.helped>0)
@@ -197,7 +200,7 @@ export class UI {
       E.context.dataset.kind=g.action
       if(btn && E.context.animate) E.context.animate([{scale:'.7'},{scale:'1.06'},{scale:'1'}],{duration:220,id:'rail-hand'})
       E.context.innerHTML=btn ? g.action==='horn'?ICON.horn:icon : ''
-      E.context.setAttribute?.('aria-label',({horn:'鳴笛',couple:'接掛',bag:'接郵袋',log:'裝車',lamp:'調度',sell:'交貨',saw:'拉鋸',play:'發車'} as Record<string,string>)[g.action] || '噴雪')
+      E.context.setAttribute?.('aria-label',({horn:'鳴笛',couple:'接掛',push:'頂住前車',bag:'接郵袋',log:'裝車',lamp:'調度',sell:'交貨',saw:'拉鋸',play:'發車'} as Record<string,string>)[g.action] || '噴雪')
     }
     const steps=g.steps.join()+g.phase+custom
     if (steps!==this.lastSteps) {

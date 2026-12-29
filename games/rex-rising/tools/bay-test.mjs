@@ -77,12 +77,12 @@ export async function bayTest({g,m,advance,save,nextTrek,loadSave,run,daily}){
     assert.ok(face.x>-.96 && face.x<0 && Math.abs(face.y)<.85,'victory portrait')
     assert.equal(save.tut['bay:'+cp],run===24&&cp===18?1:3)
     assert.ok(save.tut.dive)
-    assert.equal(nextTrek(),cp===18?19:null)
+    assert.equal(nextTrek(),cp===18?19:20)
     console.log('bay',innerWidth,cp,Math.round(frames/30),'s',save.tut['bay:'+cp],'stars',stops,'stops')
     cardTap(cp===18?'nextBay':'fin');await advance(6)
   }
   assert.ok(home&&!g.bay&&!g.playing&&!g.hud.root.classList.contains('bay'))
-  loadSave();assert.equal(nextTrek(),null);assert.ok(save.tut.turnDive)
+  loadSave();assert.equal(nextTrek(),20);assert.ok(save.tut.turnDive)
   assert.equal(save.best,810);assert.equal(save.h.amber,17)
   console.log('bay one tap, pause, automatic stops, skip, waterline, resume and return OK')
 }

@@ -149,7 +149,7 @@ assert.equal(flow.sim.mi, flow.DAILY)
 flow.result.btns[0].go()
 assert.equal(flow.sim.mi, flow.DAILY)
 assert.ok(js.includes('seaGate(') && js.includes('sunset()'))
-for (const file of ['phone_add.json', 'phone_add_prev.json', 'controls_steps.json', 'newlevel_steps.json', 'newlevel2_steps.json', 'newlevel3_steps.json', 'newlevel4_steps.json']) {
+for (const file of ['phone_add.json', 'phone_add_prev.json', 'controls_steps.json', 'newlevel_steps.json', 'newlevel2_steps.json', 'newlevel3_steps.json', 'newlevel4_steps.json', 'newlevel5_steps.json']) {
   for (const [op, expr] of JSON.parse(read('tools/' + file)).do) if (op === 'js') new Function('return ' + expr)
 }
 console.log('通過 首頁續玩、兩關結算、回首頁、每日、正式海蝕門入口與場景腳本語法')
@@ -172,6 +172,32 @@ flow.result.btns[1].go()
 assert.equal(flow.sim.phase, 'title')
 assert.ok(flow.menu.missions[17].open && js.includes('airPass(') && js.includes('waterfall()'))
 console.log('通過 第五季首頁、結算、下一章、回首頁與正式飛瀑入口')
+
+// 再跑真正的 title → 玩 → fade → start，直到進場交還觸控。只替換載入和繪圖。
+{
+  const calls = [], note = n => async () => { calls.push(n) }
+  flow.MISSIONS.push({stormRun:true,name:'風暴燈塔',place:1,home:{k:'light'},mood:'storm'})
+  flow.save.at = undefined
+  flow.save.cnt = {}
+  Object.assign(flow, { trace:null, FREE:100, wait:noop, frame:noop, current:{}, pace:{reset:noop}, lost(){throw Error('進場失敗')} })
+  Object.assign(flow.hud,{bye:noop,hidePanel:noop,flash:noop})
+  Object.assign(flow.stage,{ more:note('birds'),kin:note('kin'),goto:note('south'),closeSea:note('dispose'),
+    finishWarmup:note('warm'),openStorm:note('storm'),cut:noop })
+  flow.audio.prime=note('audio')
+  flow.map.clearDots=noop
+  flow.sim.missionOf=i=>flow.MISSIONS[i]
+  flow.sim.begin=(i,instant,at)=>{ assert.equal(i,18);assert.equal(at,undefined);calls.push('begin') }
+  runInNewContext(stripTypeScriptTypes(fade+'\n'+start+'\nthis.done=()=>fq'),flow)
+  flow.title()
+  assert.equal(flow.menu.main.t,'玩')
+  assert(flow.menu.missions[18].cur && flow.menu.missions[18].open)
+  flow.menu.main.go()
+  await flow.done()
+  assert.deepEqual(calls.slice(-5),['warm','dispose','storm','warm','begin'])
+  assert(flow.ctl.enabled && !flow.busy && flow.stage.view==='chase')
+  assert(js.includes('lighthouse(') && js.includes('sunbreak()') && assets.some(f=>/^storm-.*\.js$/.test(f)))
+  console.log('通過 舊檔首頁玩 → 南方暖機 → 風暴燈塔 → 交還操作、正式入口')
+}
 
 // 海蝕門載入失敗時仍處於 paused。返回鍵不可把錯誤面板當作暫停選單關掉。
 const offline = {

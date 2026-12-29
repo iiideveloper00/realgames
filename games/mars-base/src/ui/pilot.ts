@@ -22,6 +22,7 @@ export class Pilot {
   working=false
   private id=-1
   private touch=0
+  get touches(){return this.touch}
   private node:Record<string,HTMLElement>={}
   private q=(s:string)=>this.node[s]??=this.root.querySelector<HTMLElement>(s)!
   private point={x:0,y:0}
@@ -121,27 +122,35 @@ export class Pilot {
     return v
   }
   private rawX=0;private rawY=0
-  paint(x:number,y:number,hx:number,hy:number,dx:number,dy:number,index:number,total:number,icons:string[],dock=false,behind=false){
+  paint(x:number,y:number,hx:number,hy:number,dx:number,dy:number,index:number,total:number,icons:string[],dock=false,behind=false,
+        stage?:{phase:number;show:boolean;aid:boolean;dt:number}){
     const d=Math.hypot(dx,dy), n=this.nav, el=this.q('.destination')
     this.rawX=x;this.rawY=y;this.dock=dock
-    const p=this.point=this.motion.update(targetPin(VP,x,y,hx,hy,behind),index,this.paintTime)
+    const pin=targetPin(VP,x,y,hx,hy,behind)
+    // 風暴跟拍把角色放在下方，短螢幕也要保留距離。
+    if(stage && pin.small && !pin.edge && x>VP.l+30 && x<VP.w-VP.r-30){
+      pin.small=false;pin.size=.82;pin.y=pin.base=pin.minY=VP.t+95
+    }
+    const p=this.point=this.motion.update(pin,index,stage?.dt??this.paintTime)
     this.paintTime=0
-    this.q('.pilotAid').hidden=!(this.helped&&(n.returning||this.working))
-    const phase=icons[0]==='rope'?(dock?1:0):index===total-1?2:1
+    this.q('.pilotAid').hidden=!(stage?.aid??(this.helped&&(n.returning||this.working)))
+    const phase=stage?.phase??(icons[0]==='rope'?(dock?1:0):index===total-1?2:1)
     const face=this.q('.destination i')
     if(face.getAttribute('data-icon')!==icons[phase]){
       face.setAttribute('data-icon',icons[phase]);face.innerHTML=icon(icons[phase],30)
     }
-    const a=(p.edge?p.x:x)-hx,b=(p.edge?p.y:y)-hy, beam=this.q('.beam')
-    sty(beam,'width',Math.hypot(a,b)+'px')
-    sty(beam,'transform','translate('+(hx-VP.l)+'px,'+(hy-VP.t)+'px) rotate('+Math.atan2(b,a)+'rad)')
+    if(!stage){
+      const a=(p.edge?p.x:x)-hx,b=(p.edge?p.y:y)-hy, beam=this.q('.beam')
+      sty(beam,'width',Math.hypot(a,b)+'px')
+      sty(beam,'transform','translate('+(hx-VP.l)+'px,'+(hy-VP.t)+'px) rotate('+Math.atan2(b,a)+'rad)')
+    }
     sty(el,'transform','translate('+(p.x-VP.l)+'px,'+(p.y-VP.t)+'px) scale('+p.size+')')
     sty(el,'--dir',p.angle+'rad')
     el.classList.toggle('small',p.small);el.classList.toggle('edge',p.edge);el.classList.toggle('bounce',n.show)
     txt(this.q('.destination b'),Math.ceil(d)+' m')
     steps(this.q('.stages'),icons,phase)
     const hand=this.q('.move i'),scale=36/(d||1)
-    this.q('.pad').hidden=dock;hand.hidden=!(n.show||!index||this.spent)
+    this.q('.pad').hidden=dock;hand.hidden=!(stage?.show??(n.show||!index||this.spent))
     sty(hand,'--dx',dx*scale+'px');sty(hand,'--dy',-dy*scale+'px')
     this.root.classList.toggle('swap',this.g.leftHand)
     this.root.classList.toggle('slow',n.errors>=2)

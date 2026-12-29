@@ -106,6 +106,87 @@
     [
       "shot",
       "王者之爭"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.bay('fish');return G.cps})()"
+    ],
+    [
+      "wait",
+      5000
+    ],
+    [
+      "js",
+      "(window.driveBay=()=>{const g=window.__game.g,b=g.bay;if(!b)throw Error('鱷灣未載入');const drive=()=>{if(g.bay!==b||b.phase==='won'){clearInterval(window.bayTimer);return}if(b.phase==='surface')g.coach.press()};clearInterval(window.bayTimer);window.bayTimer=setInterval(drive,100);drive();return b.phase})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "大河口_慢4倍"
+    ],
+    [
+      "shot",
+      "大河口"
+    ],
+    [
+      "js",
+      "window.__game.bay('turn')"
+    ],
+    [
+      "wait",
+      5000
+    ],
+    [
+      "js",
+      "window.driveBay()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "鱷灣_慢4倍"
+    ],
+    [
+      "shot",
+      "鱷灣"
+    ],
+    [
+      "js",
+      "window.__game.bay('duel')"
+    ],
+    [
+      "wait",
+      5000
+    ],
+    [
+      "js",
+      "window.driveBay()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      18000
+    ],
+    [
+      "fps",
+      "巨鱷對決_慢4倍"
+    ],
+    [
+      "shot",
+      "巨鱷對決"
     ]
   ]
 }

@@ -122,6 +122,11 @@ Object.assign(window, { __game: { get g() { isolateMeasurement(); return g }, ma
       s.links=11; s.stage=s.count-1; s.solved=s.need; s.finish=.001
       g.frame(.016,.016)
     }
+  }, march: async (at=0) => {
+    isolateMeasurement(); ui.hide()
+    await g.start({kind:'story',ch:2,i:10})
+    if (!g.march) throw Error('大搬家載入失敗')
+    if (at) g.march.preview(at)
   }, makeDay, migrate, tp: (x: number, z: number, fx = 0, fz = 1) => { isolateMeasurement(); g.player.spawn(x, z, fx, fz) }, manual: (v: boolean) => { isolateMeasurement(); manual = v }, run: (sec: number, dt = 1 / 60) => { isolateMeasurement(); const r = g.engine.render; g.engine.render = () => {}; for (let i = 0; i < sec / dt; i++) g.frame(dt, 0.016); g.engine.render = r; g.frame(dt, 0.016) } } })
 
 if (import.meta.env.MODE !== 'production') { void import('./dev/bake').then((m) => Object.assign(window, { __bake: m.baker(g), __env: (id: 'clear') => m.bakeEnv(g, id), __skies: m.skies })); void import('./dev/pilot').then((m) => Object.assign(window, { __pilot: m.pilot(g) })) }

@@ -19,6 +19,7 @@ export class Bot {
   drive(s: Sim) {
     const f = s.falcon, i = s.input; i.tuck = i.brake = false; i.x = i.y = 0
     if (s.phase !== 'fly') return
+    if (s.cruise?.storm) { if (s.cruise.ready) s.cruise.tap(); return }
     if (s.sea) { i.swipe = s.sea.ready && s.sea.eta <= .54 ? (s.step % 2 ? -1 : 1) : 0; return }
     if (s.airCatch) { const a = s.airCatch; i.swipe = a.ready && a.eta <= .56 ? a.drift + 2 : 0; return }
     if (s.cur.bank) { if (s.stepT > .65) i.x = s.cur.bank * .8; return }

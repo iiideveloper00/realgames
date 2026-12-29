@@ -7,7 +7,7 @@ import { V, VP } from './util'
 import type { Vector3 } from 'three'
 
 type Icon = keyof typeof IC
-const labels = { scan:'拍照', arm:'機械臂', sonar:'聲納', lamp:'回應燈號', vent:'浮袋', jet:'沖沙', drop:'上浮', film:'跟拍' }
+const labels = { flare:'強光', snip:'剪網', scan:'拍照', arm:'機械臂', sonar:'聲納', lamp:'回應燈號', vent:'浮袋', jet:'沖沙', drop:'上浮', film:'跟拍' }
 type Action = keyof typeof labels
 const node = (tag:string, name:string, html='') => {
   const e=document.createElement(tag)
@@ -18,7 +18,7 @@ const steps:Icon[][]=[
   ['fish','sonar','ship'],['wreck','arm','ship'],['arm','sonar','drop'],['fish','film','ship'],
   ['jet','arm','vent'],['sub','arm','ice'],['wing','buoy','ship'],['cam','ribs','ship'],
   ['wreck','shard','ship'],['sub','dodge','ship'],['buoy','sonar','ship'],['buoy','sonar','lamp'],
-  ['arm','vent','drop'],['arm','vent','drop'],['ice','cut','drop'],['beluga','cut','drop']
+  ['arm','vent','drop'],['arm','vent','drop'],['ice','cut','drop'],['beluga','cut','drop'],['hatch','snip','tide']
 ]
 
 // 步驟列底在 64px，圖示（含靠近時的放大）頂端至少留 12px。
@@ -108,7 +108,7 @@ export class Helm {
   private waiting=false
   private survey:Target[]=[]
   private guides:School[]=[]
-  get canHelp(){return this.easy && !this.waiting && !this.g.inp.touching && this.touchId<0 && !this.g.floe?.drawing}
+  get canHelp(){return this.easy && !this.waiting && (!this.g.inp.touching || !!(this.g.moon && this.action && this.g.inp.point?.drag)) && this.touchId<0 && !this.g.floe?.drawing}
   private get helpedBefore(){
     const g=this.g,lab=g.s.lab
     if(g.floe?.h.cutting)return lab.melt
@@ -129,7 +129,7 @@ export class Helm {
   marker={small:false,x:0,y:0,edge:null as number|null}
   raw={x:0,y:0}
   demo: {x:number;y:number}|null=null
-  get opening(){return this.time<3}
+  get opening(){return this.g.moon ? this.g.moon.intro : this.time<3}
   get zoomIce(){return 4*(1-smooth(.8,3,this.time))}
   get easy(){return !this.g.s.precise}
   get slow(){return this.wrong>=2 && this.idle<6}
@@ -212,7 +212,7 @@ export class Helm {
     if(target && this.action)return this.fire(true)
     // 圖鑑、額外星星：玩家可點附近的其他魚，拍好就接回任務。
     if(!target&&!this.opening && !g.shooting && !g.cl && !g.pick && !g.dv.c2?.cipher &&
-       !g.dv.c2?.tow && !g.floe && !g.salvage && !this.using && !g.requestPing && !g.dv.bag.on){
+       !g.dv.c2?.tow && !g.moon && !g.floe && !g.salvage && !this.using && !g.requestPing && !g.dv.bag.on){
       let best=42
       this.extraFish=null
       for(const t of g.life.targets){
@@ -248,7 +248,7 @@ export class Helm {
     if(manual){navigator.vibrate?.(15);g.snd.play('tap',.7)}
     else this.helped()
     this.idle=this.wrong=0
-    if(h){
+    if(g.moon){g.moon.use(manual)}else if(h){
       if(h.rigging){if(!manual)g.salvage!.autoHook=true;h.hook();g.snd.play('servo')}
       else {g.salvage!.fill(manual);g.snd.play('blow',.55)}
     }else if(d.c2?.cipher){
@@ -269,12 +269,21 @@ export class Helm {
     }
     this.directed=false;this.best=Infinity;this.demo=null;this.hand.hidden=true
     if(manual && !h && !this.using)this.celebrate()
-    if(g.hud.fly||g.cl)this.paint(0)
+    if(g.hud.fly||g.cl||g.moon)this.paint(0)
   }
   get lifting(){return this.launch}
   // 使用關卡本來的可互動對象。同一個位置同時供瞄準、航線與點按判定使用。
   private select(){
     const g=this.g,d=g.dv,c=d.c2,s=g.sub,m=g.mission,h=g.salvage?.h,f=g.floe?.h
+    if(g.moon){
+      const b=g.moon
+      if(!this.at.equals(b.target))this.frame=0
+      this.goal=b.icon;this.at.copy(b.target);this.waypoint.copy(this.at);this.action=b.action
+      this.busy=b.busy||!!b.action;this.ready=!!b.action
+      this.distance=b.distance
+      if(this.route[0]!==this.at)this.route=[this.at]
+      return
+    }
     let o=g.destination(), icon:Icon='sub', action:Action|''='', wait=false
     const home=o?.k==='s'
     this.fish=null
@@ -378,7 +387,9 @@ export class Helm {
     const g=this.g,p=g.sub.pos
     while(this.route.length>1 && p.distanceTo(this.route[0])<1.5)this.route.shift()
     if((this.recal-=dt)>0 && this.route.length && this.waypoint.distanceTo(this.at)<1)return
-    this.recal=.35;this.waypoint.copy(this.at)
+    // 每日海拱跟拍的魚群會在礁壁前轉向，縮短沿用舊直線的時間。
+    this.recal=g.mission===DAILY && g.dv.day?.zone==='arch' && this.fish ? .14 : .35
+    this.waypoint.copy(this.at)
     const path=this.route=[this.at] as Vector3[]
     if(g.floe||g.salvage||g.dv.c2?.cine||g.dv.c2?.tow||this.busy)return
     const zone=g.dv.c2?.cur
@@ -416,6 +427,40 @@ export class Helm {
   }
   update(dt:number,c:{surge:number;sway:number;dx:number;dy:number}){
     const g=this.g,s=g.sub,p=s.pos,I=g.inp,D=g.dv,C=D.c2,h=g.salvage?.h,f=g.floe?.h
+    if(g.moon){
+      this.time+=dt;this.flash-=dt
+      this.select()
+      const b=g.moon,k=b.index+'/'+b.action+'/'+b.busy
+      if(k!==this.key){
+        if(this.auto)this.waiting=true
+        this.auto=this.directed=this.clickPoint=false
+        this.key=k;this.best=b.distance;this.idle=this.away=this.wrong=this.frame=0
+      }
+      const dx=this.marker.x-VP.w/2,dy=VP.h*.68-this.marker.y
+      const dot=(dx*c.sway+dy*c.surge)/(Math.hypot(dx,dy)*Math.hypot(c.sway,c.surge)||1)
+      const tap=this.directed||!!I.point&&!I.point.drag&&this.heldTarget
+      const forward=tap||dot>(this.easy?.32:.73)
+      if(!this.opening&&!b.busy)this.idle+=dt
+      if(b.distance<this.best-.35 && forward && !this.auto){this.best=b.distance;this.idle=0}
+      if(this.action && this.canHelp && this.idle>=10)this.fire(false)
+      if(this.busy||this.opening){c.surge=c.sway=0;return}
+      if(this.easy && !this.waiting && !this.auto && !forward && this.idle>=10){
+        this.auto=true;this.helped()
+      }
+      if(this.auto||forward||this.easy && !this.waiting && this.idle>=6 && (I.touching||this.clickPoint)){
+        const v=this.temp.subVectors(b.target,b.light)
+        const pace=this.auto||forward?1:.35
+        // 先柔和修正航向，不把逆推當成玩家已學會引路。
+        if(!this.auto&&!forward)b.correcting=true
+        const r=Math.hypot(v.x,v.z)||1
+        c.surge=-v.z/r*pace;c.sway=v.x/r*pace
+      }else if(!I.point?.drag && (I.point||this.clickPoint)){
+        c.surge=clamp((VP.h*.7-(I.point?.y??this.pressY))/100,-1,1)
+        c.sway=clamp(((I.point?.x??this.pressX)-VP.w/2)/140,-1,1)
+      }
+      if(!this.auto&&!forward&&this.idle<6){c.surge*=.21;c.sway*=.21}
+      return
+    }
     if(f)f.precise=!this.easy
     this.time+=dt;this.glance-=dt;this.flash-=dt
     if(I.touching || this.touchId>=0 || g.floe?.drawing){
@@ -530,7 +575,7 @@ export class Helm {
   get moved(){return this.learnedMove}
   camera(p:Vector3,look:Vector3){
     const g=this.g,s=g.sub
-    if(g.dv.c2?.cine||g.dv.c2?.tow||g.salvage?.h.finale)return false
+    if(g.moon||g.dv.c2?.cine||g.dv.c2?.tow||g.salvage?.h.finale)return false
     if(g.floe?.h.cutting){
       // 保持圓心不動，拉回原焦距後手指正好落在冰縫上。
       if(this.opening && !g.floe.h.opening)p.y+=this.zoomIce
@@ -628,11 +673,12 @@ export class Helm {
     }
     this.nextTone-=dt
     const scene=g.cl==='charge'||g.cl==='escape'||((g.cl==='grab'||g.cl==='fight')&&!this.action)
-    const covered=this.opening||g.descending||g.shooting||!!g.hud.fly||!!g.dv.c2?.cine||!!f?.cutting||!!h?.finale||scene
+    const covered=this.opening||!!g.moon?.busy||g.descending||g.shooting||!!g.hud.fly||!!g.dv.c2?.cine||!!f?.cutting||!!h?.finale||scene
     if((this.frame-=dt)>1e-6 && covered===this.covered && this.oldAction===(this.opening?'':this.action))return
     this.frame=.05
     if(covered!==this.covered)this.pinKey=''
     this.covered=covered
+    if(g.moon)g.hud.hud.classList.toggle('moonShow',covered)
     g.hud.putStick()
     const project=(v:Vector3)=>{
       const q=this.ndc.copy(v).project(g.cam),behind=q.z>1||q.z< -1
@@ -663,25 +709,25 @@ export class Helm {
     }
     for(;shown<this.options.length;shown++)this.options[shown].hidden=true
     const n=g.mission
-    const icons:Icon[]=f?steps[f.pod?15:14]:daily?[
+    const icons:Icon[]=g.moon?steps[16]:f?steps[f.pod?15:14]:daily?[
       daily.goals[0].id==='relic'?'jet':daily.goals[0].id==='shard'?'shard':'buoy',
       daily.goals[1].id==='film'?'film':'fish','ship'
     ]:n===4 && this.goal==='ship'?['jet','arm','ship']:steps[n]
-    const phase=f?(f.opening?2:f.cutting?1:0):h?(h.rigging?0:h.running && this.action!=='vent'?2:1):
+    const phase=g.moon?g.moon.stage:f?(f.opening?2:f.cutting?1:0):h?(h.rigging?0:h.running && this.action!=='vent'?2:1):
       n===11?(this.action==='lamp'?2:this.action==='sonar'?1:0):this.goal==='ship'||this.goal==='drop'?2:
       n===0?Number(g.requestPing):n===2?Number(!!g.cl):
       n===10?Number(this.goal==='sonar'):daily?Number(g.dv.scanNow||!!this.fish):
       n===4?Number(this.goal==='arm')+2*Number(this.goal==='vent'):
       n===6&&g.step!==2?Number(this.goal==='buoy'):
       n===1||n===7?Number(g.step>0):n===9&&g.step!==2?Number(!!g.dv.c2?.tow):Math.min(2,g.step)
-    const st=icons.join()+phase
+    const st=icons.join()+phase+(g.moon?this.goal:'')
     if(st!==this.oldStep){
       this.oldStep=st
-      this.strip.innerHTML=icons.map((v,i)=>'<i class="'+(i<phase?'checked':i===phase?'next':'')+'">'+IC[v]+'</i>').join('')
+      this.strip.innerHTML=icons.map((v,i)=>'<i class="'+(i<phase?'checked':i===phase?'next':'')+'">'+IC[g.moon && i===phase?this.goal:v]+'</i>').join('')
     }
     if(this.oldIcon!==this.goal){this.oldIcon=this.goal;this.icon.innerHTML=IC[this.goal]}
     const range=Math.round(this.distance)+' m'
-    if(!covered && !m.small && range!==this.oldRange){this.range.textContent=range;this.oldRange=range}
+    if(!covered && (!m.small || g.moon) && range!==this.oldRange){this.range.textContent=range;this.oldRange=range}
     this.mark.style.transform='translate('+m.x+'px,'+m.y+'px)'
     this.mark.classList.toggle('compact',m.small)
     this.mark.classList.toggle('tail',m.edge===null)
@@ -710,7 +756,7 @@ export class Helm {
       this.trail.classList.toggle('bright',this.auto||this.away>=3||this.idle>=3)
     }
     this.stars.hidden=this.flash<=0
-    const a=active?this.action:''
+    const a=active&&!g.moon?.busy?this.action:''
     if(a!==this.oldAction){
       this.oldAction=a;this.button.hidden=!a
       if(a){
@@ -718,7 +764,7 @@ export class Helm {
         this.button.animate?.([{scale:'.7'},{scale:'1.1'},{scale:'1'}],{duration:280})
       }
     }
-    this.demo=!covered&&(this.idle>=3||this.wrong>=2||this.auto)&&(!this.busy||a)
+    this.demo=!covered&&(this.idle>=3||this.wrong>=2||this.auto||g.moon && !g.s.lab[a||'guide'])&&(!this.busy||a)
       ?a?{x:this.actionX,y:this.actionY}:m:null
     this.hand.hidden=!this.demo
     if(this.demo){

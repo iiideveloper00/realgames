@@ -1,0 +1,163 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 330,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;window.startMarch=async scene=>{G.march(scene);for(let i=0;i<400&&!G.g.march;i++)await new Promise(r=>setTimeout(r,100));if(!G.g.march)throw Error('遷徙未載入');return G.g.march.step};return startMarch('start')})()"
+    ],
+    [
+      "wait",
+      1450
+    ],
+    [
+      "shot",
+      "灰雨進關"
+    ],
+    [
+      "wait",
+      1750
+    ],
+    [
+      "shot",
+      "推桿示範"
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(26.3,.05)"
+    ],
+    [
+      "wait",
+      250
+    ],
+    [
+      "shot",
+      "找到孩子"
+    ],
+    [
+      "js",
+      "window.startMarch('log')"
+    ],
+    [
+      "wait",
+      800
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.input.onTap(g.hud.mx,g.hud.my);for(let i=0;i<80&&!g.march.ready;i++)await G.run(.5,.05);if(!g.march.ready)throw Error('路障未到');return g.coach.op})()"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "shot",
+      "倒木開路示範"
+    ],
+    [
+      "js",
+      "window.__game.g.coach.press()"
+    ],
+    [
+      "js",
+      "window.__game.run(1.28,.05)"
+    ],
+    [
+      "shot",
+      "頭頂倒木"
+    ],
+    [
+      "wait",
+      2250
+    ],
+    [
+      "shot",
+      "隊伍通過"
+    ],
+    [
+      "js",
+      "window.startMarch('rock')"
+    ],
+    [
+      "wait",
+      700
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.input.onTap(g.hud.mx,g.hud.my);for(let i=0;i<80&&!g.march.ready;i++)await G.run(.5,.05);if(!g.march.ready)throw Error('路障未到');return g.coach.op})()"
+    ],
+    [
+      "wait",
+      350
+    ],
+    [
+      "shot",
+      "落石前"
+    ],
+    [
+      "js",
+      "window.__game.g.coach.press()"
+    ],
+    [
+      "js",
+      "window.__game.run(1.65,.05)"
+    ],
+    [
+      "shot",
+      "落石移開"
+    ],
+    [
+      "js",
+      "window.startMarch('bridge')"
+    ],
+    [
+      "wait",
+      800
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(4.2,.05)"
+    ],
+    [
+      "shot",
+      "衝上石橋"
+    ],
+    [
+      "js",
+      "window.__game.run(5.5,.05)"
+    ],
+    [
+      "shot",
+      "回望火山爆發"
+    ],
+    [
+      "js",
+      "window.__game.run(4.4,.05)"
+    ],
+    [
+      "shot",
+      "綠谷團聚"
+    ],
+    [
+      "wait",
+      3400
+    ],
+    [
+      "shot",
+      "遷徙結算"
+    ]
+  ]
+}

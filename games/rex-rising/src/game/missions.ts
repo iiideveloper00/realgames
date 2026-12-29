@@ -8,16 +8,17 @@ import * as B from './brains'
 import { save, putSave, loadSave, meet, formOf, win, visitor, LOOT } from './save'
 import { PLAIN } from '../world/south'
 import { buzz } from '../core/haptic'
+import { playMarch } from './march'
 import { playBay } from './bay'
 import { playCrown } from './crown'
 import { TREK, TREK_NAMES } from './trek'
 export { save, putSave, loadSave }
 const [NX, NZ] = LM.nest, [EX, EZ] = LM.eggs, [MX, MZ] = LM.mother, [DX, DZ] = LM.meadow, [AX, AZ] = LM.arena, [KX, KZ] = LM.ankyFlat
-export const CP_NAMES = ['破殼', '偷蛋', '回到媽媽身邊', '追逐', '第一次狩獵', '回到出生地', '繞過三支角', '尾錘', '爭奪領地', '霸主', ...TREK_NAMES, '爭食', '王者之爭', '大河口', '鱷灣']
+export const CP_NAMES = ['破殼', '偷蛋', '回到媽媽身邊', '追逐', '第一次狩獵', '回到出生地', '繞過三支角', '尾錘', '爭奪領地', '霸主', ...TREK_NAMES, '爭食', '王者之爭', '大河口', '鱷灣', '火山大遷徙']
 /** 選單上放短名字，一眼找得到 */
 export const CP_SHORT: Record<number, string> = { 2: '找媽媽', 4: '初獵', 5: '回家', 6: '三角龍', 7: '甲龍', 8: '爭地盤', 13: '巨龍' }
 /** 只用暴龍的回聲不等其他物種下載 */
-export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : cp === 15 || cp === 16 ? ['rex_adult', 'rex_juv'] : cp === 18 ? ['rex_adult'] : cp === 19 ? ['rex_adult', 'croc'] : cp === 17 ? ['rex_adult', 'rex_baby', 'trike'] : DINOS
+export const needs = (cp: number) => cp === 0 ? ['rex_adult', 'rex_baby'] : cp === 1 ? ['edmonto'] : cp === 2 ? ['raptor'] : cp === 15 || cp === 16 ? ['rex_adult', 'rex_juv'] : cp === 20 ? ['rex_adult', 'rex_juv', 'edmonto', 'trike'] : cp === 18 ? ['rex_adult'] : cp === 19 ? ['rex_adult', 'croc'] : cp === 17 ? ['rex_adult', 'rex_baby', 'trike'] : DINOS
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3()
 export class Missions {
   cp = 0; elapsed = 0; /** 這趟是從破殼一路玩下來的，才拿來比最佳時間 */ ranked = false; /** 每日狩獵進行中時，重來交給它 */ redo: (() => void) | null = null; onFail?: () => void; private token = 0
@@ -235,6 +236,7 @@ export class Missions {
     () => playCrown(this, 17),
     () => playBay(this, 18),
     () => playBay(this, 19),
+    () => playMarch(this),
   ]
   /** 守領地：闖入者一個接一個，第一個就站在鏡頭正前方吼，之後越來越強；箭頭一直指著牠 */
   async intruder(n: number) {

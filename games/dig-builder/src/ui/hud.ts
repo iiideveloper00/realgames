@@ -78,7 +78,7 @@ export class Hud {
     (dots[dots.length-1] as HTMLElement).style.transform=`translate(${Math.round(end.x)}px,${Math.round(end.y)}px)`;
     const tag=this.e.tag, b=mark.badge;
     const distance=mark.meters+'m';
-    if (!mark.small && tag.dataset.m!==distance) tag.dataset.m=distance;
+    if ((!mark.small || this.flags.rescue) && tag.dataset.m!==distance) tag.dataset.m=distance;
     tag.classList.toggle('small',mark.small);
     const arrow=tag.lastElementChild as HTMLElement;
     arrow.style.transform=mark.rot

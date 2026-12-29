@@ -1,3 +1,4 @@
+import { lighthouse } from './storm'
 import { seaMission } from './sea'
 import { catchMission } from './airCatch'
 import * as THREE from 'three'
@@ -11,12 +12,12 @@ import type { Move } from './save'
 import type { Sim } from './sim'
 
 const V3 = THREE.Vector3
-export interface Marker { p: THREE.Vector3; kind: 'thermal' | 'nest' | 'prey' | 'flock' | 'eagle' | 'mate' | 'swarm' | 'family' | 'perch' | 'light' | 'up' | 'quill' }
+export interface Marker { p: THREE.Vector3; kind: 'shield' | 'beacon' | 'thermal' | 'nest' | 'prey' | 'flock' | 'eagle' | 'mate' | 'swarm' | 'family' | 'perch' | 'light' | 'up' | 'quill' }
 /** hunt：這一步可以鎖定獵物；chase：貼樹冠追獵的操作；act：煞車鍵改成放手 */
 export interface Step { id: string; bank?: number; text: string; /** 這一步要用到的動作；第一次一定等玩家自己做過，才會往下 */ learn?: Move; /** 可以從這一步接著玩 */ cp?: boolean; /** 這一步開始時爪上有獵物 */ carry?: boolean; hint?: string; hunt?: boolean; chase?: boolean; act?: 'drop'; /** 從盤旋裡往上衝出去 */ leap?: boolean; /** 還不能鎖定 */ wait?(s: Sim): boolean; enter?(s: Sim): void; run(s: Sim, dt: number): boolean | void; marker?(s: Sim): Marker | null; bar?(s: Sim): number }
 /** icon＋v 是畫面上看到的；text 給輔助朗讀與點開查看 */
 export interface Goal { id: string; icon: string; v: string; text: string; ok(s: Sim): boolean }
-export interface Mission { catchRun?: 1 | 2; sea?: 1 | 2; name: string; sub: string; mood: string; season: SeasonK; steps: Step[]; goals: Goal[]; easy: number; par: number; reward?: string; rewardSub?: string; food?: boolean; raid?: boolean; look?: number; reach?: number; wind?: number; /** 1 = 南方 */ place?: number; /** 這一章落腳的地方 */ home?: Spot; /** 光柱飄得多遠 */ wander?: number; /** 用樓邊的上升氣流盤旋 */ gust?: boolean; /** 帶著孩子飛海：牠們會累 */ wings?: boolean; start?(s: Sim): void; always?(s: Sim, dt: number): void }
+export interface Mission { stormRun?: boolean; catchRun?: 1 | 2; sea?: 1 | 2; name: string; sub: string; mood: string; season: SeasonK; steps: Step[]; goals: Goal[]; easy: number; par: number; reward?: string; rewardSub?: string; food?: boolean; raid?: boolean; look?: number; reach?: number; wind?: number; /** 1 = 南方 */ place?: number; /** 這一章落腳的地方 */ home?: Spot; /** 光柱飄得多遠 */ wander?: number; /** 用樓邊的上升氣流盤旋 */ gust?: boolean; /** 帶著孩子飛海：牠們會累 */ wings?: boolean; start?(s: Sim): void; always?(s: Sim, dt: number): void }
 export const FREE = 100, DAILY = 101
 /** 落腳處：腳踩的那一點、站著面向哪裡（0 = 南）、是什麼 */
 export interface Spot { p: [number, number, number]; yaw: number; k: 'light' | 'post' | 'ledge' | 'crown' }
@@ -182,6 +183,7 @@ export const MISSIONS: Mission[] = [
     steps: [1, -1, 1, -1, 1, -1].map(crosswind).concat(toNest('飛回巢', false)) },
   seaMission(false), seaMission(true),
   catchMission(false, toNest('餵雛鳥')), catchMission(true, toNest('餵雛鳥')),
+  lighthouse(HOMES.light),
 ]
 export const FREEM: Mission = {
   name: '自由翱翔', sub: '這片天空是你的', mood: 'warm', season: 'summer', easy: .7, par: 0, goals: [],

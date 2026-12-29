@@ -8,6 +8,13 @@
 @keyframes ropePress{0%,100%{transform:translateY(-19px);opacity:0}20%,85%{transform:translateY(0) scale(.91);opacity:1}}
 .feedbackPaused #rappel *,.feedbackPaused #rappel *:after{animation-play-state:paused!important}
 #rappel .result{left:50%;transform:translateX(-50%);bottom:16px;padding:8px 13px;white-space:nowrap}
+#ui #rappel.shelter .work:disabled{opacity:.44}
+#rappel.shelter .beam{display:none}
+#rappel.shelter .finger{animation:panelTap 1.32s infinite}
+#rappel.shelter .work span{display:grid;place-items:center}
+#rappel.shelter .result button{width:56px;height:56px}
+#title .options:has(#stormStart){overflow-y:auto;align-content:safe center}
+@keyframes panelTap{0%,90%,100%{transform:translateY(-16px);opacity:0}32%,63%{transform:translateY(0) scale(.88);opacity:1}}
 #rappel .result button{width:54px;height:54px;margin-left:4px;color:var(--acc)}
 #ui :is(#rappel,#flight) :is(.pause,.ib){left:auto;right:20px;top:20px;width:56px;height:56px;border-radius:50%}
 #ui #rappel .work{right:26px;bottom:26px;width:100px;height:100px;border:3px solid var(--acc);color:var(--acc)}

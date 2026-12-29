@@ -1,6 +1,8 @@
 // 自己畫的線條圖示
 const S = (p: string, w = 1.8) => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
 export const I = {
+  file: S('<path d="M3 16h24m-6-6 6 6-6 6"/><g fill="currentColor"><circle cx="5" cy="16" r="2.4"/><circle cx="12" cy="16" r="2.4"/><circle cx="19" cy="16" r="2.4"/></g>'),
+  recall: S('<path d="M5 12a12 12 0 1 1 1 11M5 4v8h8M11 19l5-5 5 5"/><circle cx="16" cy="23" r="1.5"/>'),
   jaw: S('<path d="M10 27c-1-6-5-8-5-14 0-4 2-7 6-9 0 5 1 8 5 12"/><path d="M22 27c1-6 5-8 5-14 0-4-2-7-6-9 0 5-1 8-5 12"/><path d="M9 12l3 1M8 16l4 .5M23 12l-3 1M24 16l-4 .5"/>'),
   phero: S('<path d="M5 26c5 0 5-5 9-6s6-4 7-8"/><circle cx="24" cy="8" r="3"/><circle cx="5" cy="26" r="1.2" fill="currentColor"/><path d="M12 13c-2-1-2-3 0-4M18 25c2 0 3-2 2-3M9 20c-1.6-.6-2-2-1-3" stroke-width="1.4"/>'),
   rally: S('<ellipse cx="16" cy="22" rx="3" ry="4.4"/><circle cx="16" cy="15" r="2.3"/><path d="M15 13c-1-3-3-5-5-5M17 13c1-3 3-5 5-5"/><path d="M6 15c-2 4-2 7 0 11M26 15c2 4 2 7 0 11" stroke-width="1.5"/>'),

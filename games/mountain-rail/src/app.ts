@@ -55,6 +55,15 @@ export function measurementAPI(g: Game) {
   return {
     g: guarded(g), w: guarded(w), ui: guarded(ui), au: guarded(au), MISSIONS: guarded(MISSIONS), STEPS: guarded(STEPS),
     loadMs, hotMs: loadMs, ready: true, info: () => g.info(),
+    fog: (stage: 'start'|'signal'|'approach'|'contact'|'climb'|'summit'='start') => {
+      sandbox()
+      g.fast=true
+      try {
+        g.start(MISSIONS.find(m=>m.fog)!)
+        g.fogAt(stage)
+      } finally { g.fast=false }
+      return g.info()
+    },
     timber: (stage: 'mill' | 'storm' | 'run' | 'bridge' | 'bend') => {
       sandbox()
       g.fast = true

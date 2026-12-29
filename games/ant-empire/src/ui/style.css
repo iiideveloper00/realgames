@@ -197,6 +197,10 @@ button,.menu input{min-width:56px;min-height:56px}
 .mark small{top:36px;left:-38px;width:76px}
 .mark:not(.arrow) i{translate:0 30px}
 .mark.arrow span,.mark.arrow small{display:none}
+.hud.march .bite[hidden]{display:grid!important;opacity:.32;pointer-events:none}
+.march .bite[data-i=file]{background:#326758dd}
+.march .bite[data-i=recall]{background:#925122eb}
+.march .mark.arrow small{display:block;top:-11px;left:15px;width:65px;font-size:15px}
 .mark.arrow i:after{right:30px;top:28px;border-width:12px 0 12px 19px;filter:drop-shadow(0 1px 3px #241307)}
 .mark span{box-shadow:0 0 0 3px #ffdc84,0 0 17px #ffbe4dbb}
 .mark.near span{scale:.75}

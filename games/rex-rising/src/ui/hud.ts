@@ -7,6 +7,8 @@ const I = (d: string, extra = '') => `<svg viewBox="0 0 64 64" fill="none" strok
 export const ICON: Record<string, string> = {
   bug: I('<path d="M32 15v41M32 26Q2 0 5 20q1 7 27 6Q6 29 8 40q4 9 24-14Q61 0 59 20q-1 7-27 6 27 3 24 14-4 9-24-14"/><circle cx="32" cy="12" r="5"/>'),
   croc: I('<path d="M4 33l23-7 5-8 7 5 6-5 14 6-6 16-34 4L4 40Z M6 36l46-4M18 36l4 5 3-6m9-1 3 5 4-6"/><circle cx="34" cy="25" r="2"/>'),
+  ram: I('<path d="M5 44Q6 25 26 24l12 5 5 11-22 2-6 10M22 33h3M41 17l6-9m1 16 10-3m-8 12 9 5M35 17l-5-8"/><path d="m22 47 14-1"/>'),
+  bridge: I('<path d="M4 27Q31 10 60 27v15h-9q-3-25-19-23Q15 19 13 42H4ZM6 52q7-6 14 0t14 0 14 0 11 0"/>'),
   dive: I('<path d="M5 40q7-5 14 0t14 0 14 0 12 0M7 51q6-4 13 0t13 0 13 0 11 0M12 27Q32 6 52 27Q32 43 12 27Z"/><circle cx="32" cy="26" r="6" fill="currentColor"/>'),
   bite: I('<path d="M8 27C14 14 30 9 47 13c6 1.500 9 6 9 11-14 1-30 3-48 3Z"/><path d="M10 40c10 9 26 13 42 5-8-6-22-8-42-5Z"/><path d="M17 27l3 7 4-7.500M29 26l3.500 7.500 3.500-8M41 25l3 6.500 4-7M24 39l3-5 3 5M37 40l3-5 3 6.500"/><circle cx="38" cy="18.500" r="1.600" fill="currentColor"/>'),
   pounce: I('<path d="M6 46c8-20 22-30 40-28"/><path d="M38 9l10 9-9 9"/><path d="M42 54l4-14M50 54l3-12M34 54l3-12"/><path d="M10 54h12"/>'),
@@ -41,14 +43,14 @@ const stages = [
   'crack bug hid','nest egg eat','foot sniff duo','foot pounce bite','foot bite eat',
   'nest foot roar','foot dodge bite','foot dodge bite','foot roar push','foot dodge bite',
   'foot lift nest','roar lift nest','duo bite crack','foot bite duo','duo lift nest',
-  'bite roar duo','foot push claw','dodge push claw','dive fish bite','dive croc bite'
+  'bite roar duo','foot push claw','dodge push claw','dive fish bite','dive croc bite','duo ram bridge'
 ].map(s=>s.split(' '))
 const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T
 /** 載入時先把整套遊玩介面疊在底圖上面畫一遍（1% 不透明，看不見）。向量圖示和陰影第一次出現時，瀏覽器的顯示卡行程要現場編譯，會停 60–250 毫秒；先畫過，開玩和暫停時就不會頓。回傳收掉用的函式 */
 export function prime() {
   const w = document.createElement('div'); w.inert = true; w.style.cssText = 'position:fixed;inset:0;z-index:99;opacity:.01;will-change:opacity;pointer-events:none;contain:strict'
   const layer = (hand: string, eye: string, icon: string) => { const h = $('#hud').cloneNode(true) as HTMLElement, q = (s: string) => h.querySelector<HTMLElement>(s)!; h.className = 'play'; q('#act .ic').innerHTML = icon; q('#act').hidden = false; q('#obj').textContent = '暴龍崛起'; q('#obj').className = 'on'; q('#pips').className = 'eat echo'; q('#pips').innerHTML = '<i class="now">' + ICON.bite + '</i><i>' + ICON.roar + '</i>'; q('#boss').className = 'on'; q('#boss span').innerHTML = ICON.fish; q('#push').className = 'on'; q('#cap').textContent = q('#toast').textContent = '森林的早晨'; q('#cap').className = q('#toast').className = 'on'; q('#pop').innerHTML = ICON.fin; const hd = $('#hand').cloneNode(true) as HTMLElement; hd.className = hand; hd.style.transform = 'translate(200px,200px)'; h.append(hd); q('#mark .mi').innerHTML = ICON.hid; q('#mark').dataset.mk = 'hid'; for (const s of ['#pop', '#mark', '#wind', '#hid', '#stick', '#ffw']) q(s).style.opacity = '1'; q('#eye').style.cssText = 'opacity:1;--v:.6'; q('#eye').className = eye; q('#mark').style.transform = 'translate(300px,150px)'; w.append(h) }
-  layer('tap on', '', ICON.bite + ICON.roar + ICON.dodge); layer('drag on', 'hot', ICON.pounce + ICON.sniff + ICON.crack + ICON.eat); const m = $('#menu').cloneNode(true) as HTMLElement; m.className = 'on'; w.append(m); document.body.append(w); return () => w.remove()
+  layer('tap on', '', ICON.bite + ICON.roar + ICON.dodge + ICON.ram + ICON.bridge); layer('drag on', 'hot', ICON.pounce + ICON.sniff + ICON.crack + ICON.eat); const m = $('#menu').cloneNode(true) as HTMLElement; m.className = 'on'; w.append(m); document.body.append(w); return () => w.remove()
 }
 export class Hud {
   leftHand = false

@@ -64,6 +64,10 @@ function inspect(g,api,movingTarget){
     return
   }
   const {target,path}=g.coach,{mp,x,y,b}=g.hud
+  if(g.march&&(g.march.sim.finish||g.march.sim.delay)){
+    assert.ok(!g.input.faint&&!g.input.thumb&&!b.hud.classList.contains('on')&&!g.fx.way.visible&&!+b.mark.style.opacity,'搬家演出收起操作')
+    return
+  }
   if(g.shot>0||g.peek>0||g.turning||g.player.dead||g.pot.flight.st==='sink'||g.mission?.id==='b6'&&g.wave===g.mission.steps.length){
     assert.ok(+b.mark.style.opacity===0&&!g.fx.way.visible,'過場隱藏')
     return
@@ -88,6 +92,14 @@ function inspect(g,api,movingTarget){
     assert.ok(small||y+69<=ty,'向下指 '+[x,y,ty])
   }
   assert.ok(g.fx.way.visible && g.fx.scent===target && path.points.at(-1)?.distanceTo(target)<1,'route '+[g.fx.way.visible,g.fx.scent===target,path.points.at(-1)?.distanceTo(target),g.step,g.clock])
+  if(g.march){
+    const s=g.march.sim
+    assert.ok(p.z<1&&Math.abs(p.x)<1&&Math.abs(p.y)<1,'樹根目標必須在畫面內')
+    assert.ok(target.y>1 && Math.abs(target.z-g.player.b.c.z)<=(s.waiting?34:29),'沿樹根前進')
+    assert.equal(!b.bite.hidden,s.waiting)
+    if(s.waiting)assert.equal(b.bite.dataset.i,s.index===0?'jaw':s.index===1?'file':s.index===17?'rally':s.index===25?'nest':'recall')
+    return
+  }
   // 花瓣從岸邊飛向橋位，路徑走空中，不要求工蟻下水。
   if(g.mission?.id==='b6'){assert.ok(target.y>=0&&target.z===34&&g.player.b.c.x<110);return}
   let a=g.player.b.c
@@ -145,7 +157,10 @@ export async function trial(g,api,ui,ch,i,kind,w,h){
   }
   for(let frame=1;frame<=13000&&g.mode==='play';frame++){
     const t=frame/20
-    if(kind==='d'&&t<=8){
+    if(kind==='r'&&frame%80<27){
+      if(frame%80===1){release();const a=frame*.53;push(Math.sin(a),Math.cos(a))}
+      if(frame%80===26)release()
+    }else if(kind==='d'&&t<=8){
       if(frame===1&&!v)push(-c.dx,-c.dy)
       if(frame===1&&v) p('pointerdown',24,v.pad,...v.screen())
       if(v)p('pointermove',24,v.pad,40,100)
@@ -187,7 +202,7 @@ export async function trial(g,api,ui,ch,i,kind,w,h){
     }
     stability()
     if(frame%10===0){inspect(g,api,movingTarget);checks++}
-    if(s?.finish)continue
+    if(s?.finish||g.march?.sim.finish)continue
     const k=s?[s.links,s.stage,s.solved]:[g.step,g.wave,g.pot.wave,g.got,g.pot.ladies.out,g.player.carry?.id,g.player.grip?.id,g.herd.honey]
     if(k.join('/')!==key){
       if(key)first=Math.min(first,t)
@@ -224,7 +239,8 @@ export async function novice(g,api){
   pin.place(1,.05,false,320,240,95,20,100)
   assert.ok(pin.arrow&&pin.y>=88)
   const errors=[]
-  for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const [ch,i] of [[0,0],[0,1],[0,2],[2,2],[2,8],[2,9]])for(const kind of 'abcd'){
+  // 先完整跑原有的固定亂數序列，再加新關。
+  for(const levels of [[[0,0],[0,1],[0,2],[2,2],[2,8],[2,9]],[[2,10]]])for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const [ch,i] of levels)for(const kind of i===10?'abcdr':'abcd'){
     try{await trial(g,api,ui,ch,i,kind,w,h)}
     catch(e){errors.push([w,ch,i,kind,e.message,e.stack.split('\n').find(x=>x.includes('novice.mjs'))]);console.error('FAIL',errors.at(-1).join(' '));g.input.interrupt();g.toTitle()}
   }

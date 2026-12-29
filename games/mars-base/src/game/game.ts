@@ -21,6 +21,8 @@ import { cableMesh, INFO, ModView } from '../base/modules'
 import { Crate, Drill, loadStatic, Site, SITES, SiteView } from '../base/props'
 import { cap, chargingNow, Env, LOADS, Mod, ModKind, newSim, o2Cap, outTemp, stepSim, stepSuit } from '../base/sim'
 import { Sound } from '../audio'
+import { StormView } from './stormView'
+import { awardStorm, depart, nextStorm, stormRoute, type StormRun } from './storm'
 import { RappelView } from './rappelView'
 import { dailyCliff, awardRope, pitches, rig, type Descent } from './rappel'
 import { FlightView } from './flightView'
@@ -163,6 +165,7 @@ export class Game {
   }
   private *restoreParts(s: Save) {
     this.hud.root?.classList.remove('preview');this.nav?.reset();this.cur=null;this.automatic=false;this.hud.input.rescued=false;this.focusTime=0;this.burstTime=this.hoverTime=0;this.automaticJump=false
+    this.storm?.dispose(); this.storm = undefined
     this.rappel?.dispose(); this.rappel = undefined
     this.flight?.dispose(); this.flight = undefined
     this.snd.calm(); this.committing = null; this.due.length = 0; document.querySelector('#over .card')?.remove(); this.needN++; this.trip.abort(); if (this.mode === 'cine') this.mode = (this as any)._back /* 過場演到一半：先回到原本走路或開車的樣子，下面才收得乾淨 */; this.hero.setVisible(true); this.hud.flash(0, .4); this.ckey = ''; this.braking = false; this.context.length = 0; this.near0 = this.stepD = 1e9; this.went = this.fum = this.hold = 0; this.holdId = ''; this.wasOn = this.offT = false
@@ -257,8 +260,12 @@ export class Game {
   }
 
   snapshot(save = false) {
-    this.trip.save(); const S = this.S, r = this.rover.root.absolutePosition, f = this.rover.fwd; if (this.mode === 'drive') { const o = this.rover.root.getDirection(Vector3.Right()); S.hero = [r.x - o.x * 2.2, r.z - o.z * 2.2, this.yaw] } else S.hero = [this.hero.pos.x, this.hero.pos.z, this.hero.yaw]
-    S.rover = { ...S.rover, p: [r.x, r.z, Math.atan2(f.x, f.z)], bat: this.rover.battery, ice: this.rover.cargoIce }; if (!this.rappel) { S.hour = this.w.atmo.hour; S.storm = this.w.atmo.stormTarget } S.time += this.saveT; this.saveT = 0; if (save && !this.reloadResult && !this.committing && !this.run && !this.dead && S.sim.health > 0) saved(S, ok => {
+    const S = this.S
+    if (!this.storm) {
+      this.trip.save(); const r = this.rover.root.absolutePosition, f = this.rover.fwd; if (this.mode === 'drive') { const o = this.rover.root.getDirection(Vector3.Right()); S.hero = [r.x - o.x * 2.2, r.z - o.z * 2.2, this.yaw] } else S.hero = [this.hero.pos.x, this.hero.pos.z, this.hero.yaw]
+      S.rover = { ...S.rover, p: [r.x, r.z, Math.atan2(f.x, f.z)], bat: this.rover.battery, ice: this.rover.cargoIce }; if (!this.rappel) { S.hour = this.w.atmo.hour; S.storm = this.w.atmo.stormTarget }
+    }
+    S.time += this.saveT; this.saveT = 0; if (save && !this.reloadResult && !this.committing && !this.run && !this.dead && S.sim.health > 0) saved(S, ok => {
       if (!ok && this.S === S && !this.nag && !newer()) { this.nag = true; this.hud.toast(ic('warn', '進度存不進去')) }
     })
     return S
@@ -362,7 +369,8 @@ export class Game {
     }
     this.gov.rest(6); this.snd.start()
     const s = freshStart ? null : this.titleSave
-    if (s?.trip.in && !this.trip.ok) return this.need(() => this.start(false, activity))
+    const storm=activity==='storm'||activity==='stormDay'
+    if (!storm && s?.trip.in && !this.trip.ok) return this.need(() => this.start(false, activity))
     if (freshStart) wipe()
     const want = s ?? (freshStart ? this.fresh() : this.S)
     if (freshStart) want.from = 9e15
@@ -375,6 +383,19 @@ export class Game {
     this.shown = false
     yield
     const atmo = this.w.atmo, night = atmo.hour !== want.hour && (want.hour > 17.7 || want.hour < 6.6)
+    // 此支線借用首頁已載好的地表，保留主線的洞穴、遠征與車輛位置。
+    if(storm && s?.rappel?.lamps){
+      if(!same){
+        const base=structuredClone(s)
+        base.cave.in=base.trip.in=false
+        yield* this.restoreParts(base)
+      }
+      this.S=structuredClone(s)
+      this.offline(this.S)
+      this.mode='walk'
+      this.again=null
+      return this.openStorm(activity==='stormDay'?this.today().key:undefined)
+    }
     const welcome = s && this.offline(same ? this.S : want) && s.step >= 18
     if (same) this.settle(want.cave.in)
     else yield* this.restoreParts(want)
@@ -410,10 +431,12 @@ export class Game {
   private showTitle() {
     this.run?.exit(this); this.run = null; this.main = null
     this.paused = false; this.hud.closeSheet(); this.hud.show(false); const s = this.titleSave = load()
+    const sand=nextStorm(s)
     const signal = s?.flags.surveyDone && !s.flags.signalDone && STEPS[s.step]?.id === 'free' &&
       !s.flags.survey && !s.cave.in && !s.trip.in && !s.flags.wip && !s.flags.wipx &&
       !s.sim.mods.some(m=>m.id!==1 && !m.linked) ? s.flags.signal || 1 : 0
-    const now = s ? structuredClone(s) : this.fresh(), far = now.trip.in; if (far) { now.hero = [...HOME.hero]; now.rover.p = [...HOME.rover]; now.trip = { ...trip0(), old: now.trip.old > 3 ? 4 : 0 } } this.restore(now); this.shown = true; if (now.step >= STEPS.findIndex(s => s.id === 'rise') - 1) this.later.push(() => this.trip.make(), () => { this.trip.load().catch(() => { /* 先抓抓看而已，真的要去的時候會再抓 */ }) }); if (this.cave.on) { this.surface(); this.S.cave.in = true } this.mode = 'title'; { const A = this.w.atmo, own = !!s && s.step >= 3; if (own && (A.hour > 17.7 || A.hour < 6.6)) A.hour = 17.6 }   /* 存檔停在半夜時，首頁改拍太陽快下山的樣子，才看得到自己蓋的東西 */ this.w.atmo.update(0); this.w.atmo.flushEnv(); this.snd.play('explore'); this.hud.objective('', '', ''); P.title(this.hud, !!s && (s.step > 0), (f,base) => this.start(f && !!s && s.step !== 0, f||base?'':nextActivity(!!s?.rappel?.run,!!s?.flight?.run,!!signal)), s && s.step >= 6 ? { d: this.today(), stars: s.days[this.today().key], samples:samples(s), open: () => this.openDays() } : null, () => this.settings(), s ? STEPS[s.step]?.t : '', signal, s?.flags.signalDone ? {
+    const now = s ? structuredClone(s) : this.fresh(), far = now.trip.in; if (far) { now.hero = [...HOME.hero]; now.rover.p = [...HOME.rover]; now.trip = { ...trip0(), old: now.trip.old > 3 ? 4 : 0 } } this.restore(now); this.shown = true; if (now.step >= STEPS.findIndex(s => s.id === 'rise') - 1) this.later.push(() => this.trip.make(), () => { this.trip.load().catch(() => { /* 先抓抓看而已，真的要去的時候會再抓 */ }) }); if (this.cave.on) { this.surface(); this.S.cave.in = true } this.mode = 'title'; { const A = this.w.atmo, own = !!s && s.step >= 3; if (own && (A.hour > 17.7 || A.hour < 6.6)) A.hour = 17.6 }   /* 存檔停在半夜時，首頁改拍太陽快下山的樣子，才看得到自己蓋的東西 */ this.w.atmo.update(0); this.w.atmo.flushEnv(); this.snd.play('explore'); this.hud.objective('', '', ''); P.title(this.hud, !!s && (s.step > 0), (f,base) => this.start(f && !!s && s.step !== 0, f||base?'':sand?'storm':nextActivity(!!s?.rappel?.run,!!s?.flight?.run,!!signal)), s && s.step >= 6 ? { d: this.today(), stars: s.days[this.today().key], samples:samples(s), open: () => this.openDays() } : null, () => this.settings(), s ? STEPS[s.step]?.t : '', signal, s?.flags.signalDone ? {
+      sand, storm:s.stormRun, shelter:daily=>this.start(false,daily?'stormDay':'storm'),
       log: s.flight, rope:s.rappel, descend:daily=>this.start(false,daily?'ropeDay':'rope'), today: this.today().key, go: daily => this.start(false,daily ? 'daily' : 'flight')
     } : undefined); const v = this.tview = s && s.step >= 3 && !s.cave.in ? homeView(this) : null, q = v?.hero ?? [3.5, -10.9, 2.45], T = this.w.terrain; this.hero.teleport(V3(q[0], T.height(q[0], q[1]), q[1]), q[2]); if (v && this.S.rover.free) this.rover.teleport(V3(v.rover[0], T.surface(v.rover[0], v.rover[1]) + 1, v.rover[1]), v.rover[2]); this.onTitle()
   }
@@ -421,7 +444,7 @@ export class Game {
     if (this.dead) return; this.dead = true; this.hold = 0; this.holdId = ''; this.wasOn = false; this.snd.powerDown(); this.hud.flash(.88, 1.6); this.hud.gauge(null); if (this.mini) { this.mini.end?.(); this.mini = null }
     this.after(1700, () => { this.hud.flash(0, .8); P.fail(this.hud, why === '太冷了' ? 'temp' : 'o2', why, () => this.run ? this.startDay(this.run.d, this.run.trial) : this.retry()) }, true)
   }
-  retry() { if (this.rappel) return this.openRappel(this.rappel.f.leg,this.rappel.f.day); if (this.flight) return this.openFlight(this.flight.f.leg,this.flight.f.day); if (this.opening) return; if (this.run) return this.startDay(this.run.d, this.run.trial); const c = this.check; if (!c) return; const s = structuredClone(c); s.sim.suitO2 = Math.max(.75, s.sim.suitO2); s.sim.suitPow = Math.max(.6, s.sim.suitPow); s.sim.health = 1; s.sim.suitT = 36.6; s.sim.battery = Math.max(s.sim.battery, s.flags.power ? 3 : 0); this.restore(s); this.hud.show(true); this.w.atmo.flushEnv(); this.begin(true) }
+  retry() { if(this.storm)return this.openStorm(this.storm.f.day); if (this.rappel) return this.openRappel(this.rappel.f.leg,this.rappel.f.day); if (this.flight) return this.openFlight(this.flight.f.leg,this.flight.f.day); if (this.opening) return; if (this.run) return this.startDay(this.run.d, this.run.trial); const c = this.check; if (!c) return; const s = structuredClone(c); s.sim.suitO2 = Math.max(.75, s.sim.suitO2); s.sim.suitPow = Math.max(.6, s.sim.suitPow); s.sim.health = 1; s.sim.suitT = 36.6; s.sim.battery = Math.max(s.sim.battery, s.flags.power ? 3 : 0); this.restore(s); this.hud.show(true); this.w.atmo.flushEnv(); this.begin(true) }
 
   // ── 模組與電纜 ──
   mod(k: ModKind) { return this.S.sim.mods.find(m => m.kind === k) }
@@ -616,7 +639,7 @@ export class Game {
     this.snd.pause(on || document.hidden || this.shell); if (!on) { if (this.mode !== 'title' && newer()) this.toTitle(); return }
     P.letGo(); if (this.mode === 'title') return
     // 飛抵終點或電量耗盡後已停飛，背景會凍結升鏡，不要再蓋上飛行中的救援和重來。
-    if (!this.paused && !this.dead && !this.hud.veil && !this.flight?.ending && !this.rappel?.ending) { this.pause(); this.autoSheet = this.hud.veil }
+    if (!this.paused && !this.dead && !this.hud.veil && !this.flight?.ending && !this.rappel?.ending && !this.storm?.ending) { this.pause(); this.autoSheet = this.hud.veil }
     else if (!saving() || this.saveT > 0) this.snapshot(true)
   }
   /** 外層網頁蓋上來（選單、直拿手機）：整個停住，但不跳自己的暫停頁；外層收掉就直接接著玩。玩家自己開的暫停和選單不動它 */
@@ -627,13 +650,13 @@ export class Game {
     P.letGo(); if (this.paused) { if (!mine || this.hud.veil !== mine) return; this.hud.closeSheet() } else if (this.dead) return; else this.halt(true)
     this.hud.input.drop(); this.outer = true; if (this.mode !== 'title') this.snapshot(true)
   }
-  private halt(on: boolean) { this.paused = on; if (this.flight || this.rappel) this.hud.input.enabled = false; if (on) { this.flight?.drop(); this.rappel?.drop(); this.braking = false; this.wasOn = false; this.holdId = ''; this.mini?.cancelPress?.(); this.snd.calm() } }
+  private halt(on: boolean) { this.paused = on; if (this.flight || this.rappel || this.storm) this.hud.input.enabled = false; if (on) { this.flight?.drop(); this.rappel?.drop(); this.storm?.drop(); this.braking = false; this.wasOn = false; this.holdId = ''; this.mini?.cancelPress?.(); this.snd.calm() } }
   pause() {
     if (this.paused || this.mode === 'title' || this.dead || this.hud.veil) return; this.halt(true); this.snapshot(true)
     P.pause(this.hud, { ...this.audio(),
       settings:()=>this.settings(()=>{this.halt(false);this.pause()}),
-      map: this.mode!=='cine'&&!this.flight&&!this.rappel&&!this.mini&&!this.cave.on&&!this.frozen?()=>this.openMap():undefined,
-      eye:this.mode==='walk'&&!this.flight&&!this.rappel?this.hud.onEye:undefined,
+      map: this.mode!=='cine'&&!this.flight&&!this.rappel&&!this.storm&&!this.mini&&!this.cave.on&&!this.frozen?()=>this.openMap():undefined,
+      eye:this.mode==='walk'&&!this.flight&&!this.rappel&&!this.storm?this.hud.onEye:undefined,
       helpOn:this.helpOn,left:this.leftHand,toggle:left=>{
         if(left){ this.leftHand=!this.leftHand;this.hud.input.swap(this.leftHand);this.hud.root.classList.toggle('leftHand',this.leftHand);setPref('left',this.leftHand?'1':'0') }
         else {this.helpOn=!this.helpOn;this.nav.reset();setPref('assist',this.helpOn?'1':'0')}
@@ -649,7 +672,7 @@ export class Game {
       document.querySelector<HTMLElement>('#hideMenu')?.click();return true
     }
     if (this.mode === 'title') { const c = this.hud.veil?.querySelector<HTMLElement>('.cx'); c?.click(); return !!c } const v = this.hud.veil; if (v && this.paused) { const b = [...v.querySelectorAll<HTMLElement>('.go')], r = v.querySelector<HTMLElement>('#pr') ?? v.querySelector<HTMLElement>('.cx') ?? v.querySelector<HTMLElement>('#eh') ?? (b.length === 1 ? b[0] : null); r?.click() } else this.pause(); return true }
-  openMap() { if (this.flight || this.rappel || this.paused || this.frozen || this.mode === 'title' || this.mode === 'cine' || this.dead || this.hud.veil) return; if (this.cave.on) { this.hud.toast(ic('map', '', 'n') + ic('beacon', '', 'y')); return } this.halt(true); const p = this.hero.pos, r = this.rover.root.absolutePosition, g = this.wpt?.p ?? this.step.at?.(this); P.map(this.hud, { signal: this.canSignal ? { stage: this.S.flags.signal, open: () => this.openSignal() } : undefined, me: [p.x, p.z, this.mode === 'drive' ? this.rover.heading : this.hero.yaw], rover: this.S.rover.free ? [r.x, r.z] : null, goal: g ? [g.x, g.z] : null, goalI: this.markIcon(g), box: this.S.crate && !this.S.flags.box2 ? HOME.box2 : null, wp: !!this.wpt, learn: this.knows('map') ? null : () => this.learn('map'), go: this.run ? null : (x, z, i) => this.setWay(x, z, i), pit: this.S.step >= 29 || this.cave.on, pad: this.S.step >= 25, land: this.trip.on ? this.trip.pins() : null, sci: this.S.sci, sol: this.S.sol, hour: this.w.atmo.hour, close: () => this.halt(false) }) }
+  openMap() { if (this.storm || this.flight || this.rappel || this.paused || this.frozen || this.mode === 'title' || this.mode === 'cine' || this.dead || this.hud.veil) return; if (this.cave.on) { this.hud.toast(ic('map', '', 'n') + ic('beacon', '', 'y')); return } this.halt(true); const p = this.hero.pos, r = this.rover.root.absolutePosition, g = this.wpt?.p ?? this.step.at?.(this); P.map(this.hud, { signal: this.canSignal ? { stage: this.S.flags.signal, open: () => this.openSignal() } : undefined, me: [p.x, p.z, this.mode === 'drive' ? this.rover.heading : this.hero.yaw], rover: this.S.rover.free ? [r.x, r.z] : null, goal: g ? [g.x, g.z] : null, goalI: this.markIcon(g), box: this.S.crate && !this.S.flags.box2 ? HOME.box2 : null, wp: !!this.wpt, learn: this.knows('map') ? null : () => this.learn('map'), go: this.run ? null : (x, z, i) => this.setWay(x, z, i), pit: this.S.step >= 29 || this.cave.on, pad: this.S.step >= 25, land: this.trip.on ? this.trip.pins() : null, sci: this.S.sci, sol: this.S.sol, hour: this.w.atmo.hour, close: () => this.halt(false) }) }
   private ambient() { const a = this.w.atmo; return this.cave.on ? -58 : outTemp(a.hour, a.storm) }
   private powerNow() { const r = this.rover, p = r.root.absolutePosition; return { temp: this.ambient(), hour: this.w.atmo.hour, storm: this.w.atmo.storm, car: chargingNow(this.S.sim, this.w.atmo.sun.y, Math.hypot(p.x, p.z) < 26, r.driven, r.battery < r.cap - .05) ? LOADS.charge : 0 } }
   openPower(cb?: () => void) { if (!this.S.flags.power || this.trip.on || this.paused || this.frozen || this.mode === 'title' || this.mode === 'cine' || this.dead || this.hud.veil) return; this.halt(true); const sn = this.snd
@@ -693,7 +716,7 @@ export class Game {
     const gh = this.view('greenhouse'), end = this.w.atmo.hour + hours, T = this.w.terrain; this.frozen = true; this.inHab = true; this.hero.setVisible(false); this.hud.show(false); const sec = 1.15, a = gh && this.S.sim.planted ? [gh.world(.1, 1.72, -2.6), gh.world(-.15, 1.5, -1.6), gh.world(-1.1, .8, 1.2), gh.world(-1.3, .8, 1.6)] : [V3(17, T.height(17, -19) + 4, -19), V3(13, T.height(13, -20) + 5, -20), V3(0, 2.4, 0), V3(0, 2.8, 0)]
     this.rate = hours / sec; this.play([{ d: sec, p0: a[0], p1: a[1], l0: a[2], l1: a[3] }], () => { this.rate = RATE; void end; this.frozen = false; this.inHab = false; this.hero.setVisible(true); this.hud.show(true); const T2 = this.w.terrain; this.hero.teleport(V3(.2, T2.height(.2, -8), -8), Math.PI); this.yaw = Math.PI; this.S.sim.suitO2 = Math.max(this.S.sim.suitO2, .95); this.S.sim.suitPow = 1; this.S.flags.slept = (this.S.flags.slept ?? 0) + 1; cb?.() }, false)
   }
-  rescue() { if (this.rappel) return this.rappel.rescue(); if (this.flight) return this.flight.rescue(); if (this.trip.on) return this.trip.rescue(); if (this.cave.on) { this.hero.teleport(this.cave.toWorld(3.4, 2.6, .05), 0); this.yaw = 0; return } if (this.mode === 'drive') this.leave(true); this.endCam(); const h = HOME.hero, T = this.w.terrain, r = HOME.rover; this.hero.teleport(V3(h[0], T.height(h[0], h[1]), h[1]), h[2]); const near = Math.hypot(this.rover.root.position.x, this.rover.root.position.z) < 25; if (!near && this.S.rover.free) this.rover.teleport(V3(r[0], T.height(r[0], r[1]) + 1, r[1]), r[2]); this.yaw = h[2] }
+  rescue() { if(this.storm)return this.storm.rescue(); if (this.rappel) return this.rappel.rescue(); if (this.flight) return this.flight.rescue(); if (this.trip.on) return this.trip.rescue(); if (this.cave.on) { this.hero.teleport(this.cave.toWorld(3.4, 2.6, .05), 0); this.yaw = 0; return } if (this.mode === 'drive') this.leave(true); this.endCam(); const h = HOME.hero, T = this.w.terrain, r = HOME.rover; this.hero.teleport(V3(h[0], T.height(h[0], h[1]), h[1]), h[2]); const near = Math.hypot(this.rover.root.position.x, this.rover.root.position.z) < 25; if (!near && this.S.rover.free) this.rover.teleport(V3(r[0], T.height(r[0], r[1]) + 1, r[1]), r[2]); this.yaw = h[2] }
   endCam() { this.camFix = null }
 
   // ── 過場 ──
@@ -719,6 +742,35 @@ export class Game {
   private phase = 0
   private moduleTime = 0; private dustTime = 0; private dustDue = 0
   private guideTime = 0; private extrasTime = 0
+  storm?: StormView
+  openStorm(day?:string){
+    if(!this.S.rappel?.lamps || this.run || this.committing || this.mode==='title')return
+    this.rappel?.dispose();this.rappel=undefined
+    // 也能從洞裡或遠征存檔重玩繩降，再由結算直接來這裡。
+    if(this.cave.on){this.surface();this.S.cave.in=true}
+    if(this.trip.on){this.trip.leave();this.S.trip.in=true}
+    this.storm?.dispose()
+    const log=this.S.stormRun??={}
+    const f=log.run=day===undefined&&log.run?log.run:depart(day)
+    this.hud.show(false);this.hud.clearSay();this.hud.gesture('')
+    this.hud.input.drop();this.hud.input.enabled=false
+    this.snd.calm()
+    this.unbatch()
+    this.storm=new StormView(this,f,this.guide)
+    this.snapshot(true)
+  }
+  finishStorm(f:StormRun,done:(ok:boolean,bonus:number)=>void){
+    if(this.S.stormRun?.run!==f||this.committing||f.i!==stormRoute(f.day).length)return
+    const result=structuredClone(this.snapshot()),bonus=awardStorm(result,f)
+    this.halt(true)
+    this.commitResult(result,ok=>{
+      if(ok){
+        this.S.sp=result.sp;this.S.stormRun=result.stormRun;this.S.seen=result.seen
+        this.check=structuredClone(this.S)
+      }
+      this.halt(false);done(ok,bonus)
+    })
+  }
   rappel?: RappelView
   openRappel(leg?:Leg,day='') {
     if (!this.S.flight?.lake || this.run || this.committing || this.mode==='title') return
@@ -770,9 +822,9 @@ export class Game {
     })
   }
   frame(dt: number) {
-    if (this.rappel || this.flight) {
+    if (this.storm || this.rappel || this.flight) {
       this.clock(Math.min(.25,dt))
-      if (!this.paused && !this.shell && !this.hud.background) (this.rappel??this.flight)?.tick(Math.min(.05,dt))
+      if (!this.paused && !this.shell && !this.hud.background) (this.storm??this.rappel??this.flight)?.tick(Math.min(.05,dt))
       return
     }
     if(this.hitStop>0&&!this.paused){this.hitStop-=dt;return}
@@ -1164,7 +1216,7 @@ export class Game {
   knows(k: string) { return !!this.kf['k_' + k] && !(this.again && !this.again.has(k)) }
   learn(k: string) { if(this.automatic)return; this.run?.recordSkill(k); if (this.knows(k)) return; this.kf['k_' + k] = 1; this.again?.add(k); this.hitStop=.13; this.hud.praise(); this.snd.chain(4) }
   /** 暫停頁的「？」：全部重教一次，現在該做的那個馬上示範。存檔裡學會的紀錄不動，只是這次玩的時候當作還沒學 */
-  help() { if (this.rappel) return this.rappel.help(); if (this.flight) return this.flight.help(); this.again = new Set(); delete this.kf.jetTip; this.still = 6; this.hud.input.looked = 0; this.mini?.replay?.() }
+  help() { if(this.storm)return this.storm.help(); if (this.rappel) return this.rappel.help(); if (this.flight) return this.flight.help(); this.again = new Set(); delete this.kf.jetTip; this.still = 6; this.hud.input.looked = 0; this.mini?.replay?.() }
   private again: Set<string> | null = null
   aid = 0; private still = 0; private near0 = 1e9; /** 上次算「有前進」的時候離多遠 */ private stepD = 1e9; /** 同一件事放手太早幾次 */ private fum = 0; private braking = false; private ckey = ''; private context: unknown[] = []; private idle = 0; private went = 0; /** 到了，該下車 */ private offT = false
   /** 步行和開車都按目前鏡頭方向提示 */
@@ -1302,7 +1354,22 @@ export class Game {
     const sun = this.screen(this.sunPoint.copyFrom(A.sun).scaleInPlace(100).addInPlace(this.w.cam.position), 0, this.pixels[0]), sk = sun.z > 0 ? A.k[1] * (1 - A.k[0]) * clamp(1.2 - Math.hypot(sun.x / VP.w - .5, sun.y / VP.h - .5) * 1.1, 0, 1) : 0, br = this.snd.ctx ? clamp(Math.sin(this.t * (1.4 + a.exert * 1.6)), 0, 1) : 0; h.helmet(true, br * (.25 + a.exert * .5) + (outTemp(A.hour) < -60 ? .2 : 0), sun.x / VP.w, sun.y / VP.h, sk, .10 + A.storm * .8, A.k[3])
   }
   /** 除錯入口：window.__game */
-  debug() { const g = this, api = debugGame(g); return { g: api, w: api.w, steps: STEPS.map((s, i) => `${i} ${s.id}`), stats: () => ({ ...g.w.stats(), startPeakMs: g.startPeak }), key: keyNow, rappel: (leg:Leg,part='start')=>{
+  debug() { const g = this, api = debugGame(g); return { g: api, w: api.w, steps: STEPS.map((s, i) => `${i} ${s.id}`), stats: () => ({ ...g.w.stats(), startPeakMs: g.startPeak }), key: keyNow, storm: (part='start')=>{
+    sandbox()
+    g.debug().jump('free')
+    g.S.flags.signalDone=g.S.flags.surveyDone=1
+    g.S.flight={pad:3,lake:3};g.S.rappel={strata:3,lamps:3}
+    const f=depart(),path=stormRoute('')
+    const i=({fold:0,wall:2,mate:5,trail:7,link:10,gate:13,wipe:14,light:15} as Record<string,number>)[part]
+    if(i!==undefined){
+      const at=Math.min(i,path.length-1),p=path[at],a=path[at-1]??depart()
+      const d=Math.hypot(a.x-p.x,a.z-p.z),ready=!['trail','wall','light'].includes(part)
+      const t=(ready||part==='light'?p.radius:Math.min(12,d))/d
+      Object.assign(f,{i,ready,time:i*14,x:p.x+(a.x-p.x)*t,z:p.z+(a.z-p.z)*t})
+    }
+    g.S.stormRun={run:f}
+    g.openStorm()
+  }, rappel: (leg:Leg,part='start')=>{
     sandbox()
     g.debug().jump('free')
     g.S.flags.signalDone=g.S.flags.surveyDone=1

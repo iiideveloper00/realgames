@@ -1,3 +1,4 @@
+import type { March } from './march'
 import type { Bay } from './bay'
 import type { Crown } from './crown'
 import { save } from './save'
@@ -118,7 +119,9 @@ export class Game {
   /** 真實時間倒數（不受慢動作影響），重來時清掉 */
   later(s: number, f: () => void) { this.timers.push({ t: s, f }) }
   cancel() { this.timers = []; const w = this.waits; this.waits = []; for (const x of w) x.no(new Cancel()) }
-  reset() { this.bay?.dispose(); this.bay = undefined; this.crown?.dispose(); this.crown = undefined; if (this.echo) this.hud.root.classList.remove('echo'); this.echo = undefined; this.cancel(); this.bug.off(); this.bugIn = 12; this.bugLife = 7; this.bugRest = this.miss = 0; this.noLatch = false; this.ashOn = false; this.ashT = 0; this.vista = 0; this.idle = 0; this.nook = null; this.duel = this.rush = this.punch = this.peek = this.swing = 0; this.spin = null; this.ff = this.noSkip = false; for (const a of this.actors) a.dispose(); this.actors = []; this.fx.clear(); this.hazards.clear(); this.focus = null; this.latch = null; this.grap = null; this.ctx = 'bite'; this.hot = false; this.drop(); this.held = null; this.liftable = []; this.onLift = undefined; this.dash = 0; this.hud.push(-1); this.hud.hush(); this.cine = null; this.objective = null; this.eatable = null; this.ctxT = null; this.tick = null; this.scale = this.scaleTo = 1; this.hidden = false; this.lock = false; this.zoom = this.zoomTo = 1; this.skillMax = 10; this.busy = 0; this.skillQ = this.ranT = this.lead = this.sniffT = 0; this.input.reset(true); /* 上一局按下的不能帶到這一局 */ this.invuln = 0; this.canPounce = true; this.skillCd = 0; this.onSkill = undefined; this.onCatch = undefined; this.snapDone = true; this.hud.boss(null); this.hud.eye(0); this.hud.hid(false); this.hud.cine(false); this.hud.bare(false); this.hud.card(null); this.coach.reset(); this.hud.objective(''); for (const p of G.uPush.value) p.set(0, -999, 0, 0.001) }
+  reset() {
+    this.march?.dispose(); this.march = undefined; this.shelter = undefined
+    this.bay?.dispose(); this.bay = undefined; this.crown?.dispose(); this.crown = undefined; if (this.echo) this.hud.root.classList.remove('echo'); this.echo = undefined; this.cancel(); this.bug.off(); this.bugIn = 12; this.bugLife = 7; this.bugRest = this.miss = 0; this.noLatch = false; this.ashOn = false; this.ashT = 0; this.vista = 0; this.idle = 0; this.nook = null; this.duel = this.rush = this.punch = this.peek = this.swing = 0; this.spin = null; this.ff = this.noSkip = false; for (const a of this.actors) a.dispose(); this.actors = []; this.fx.clear(); this.hazards.clear(); this.focus = null; this.latch = null; this.grap = null; this.ctx = 'bite'; this.hot = false; this.drop(); this.held = null; this.liftable = []; this.onLift = undefined; this.dash = 0; this.hud.push(-1); this.hud.hush(); this.cine = null; this.objective = null; this.eatable = null; this.ctxT = null; this.tick = null; this.scale = this.scaleTo = 1; this.hidden = false; this.lock = false; this.zoom = this.zoomTo = 1; this.skillMax = 10; this.busy = 0; this.skillQ = this.ranT = this.lead = this.sniffT = 0; this.input.reset(true); /* 上一局按下的不能帶到這一局 */ this.invuln = 0; this.canPounce = true; this.skillCd = 0; this.onSkill = undefined; this.onCatch = undefined; this.snapDone = true; this.hud.boss(null); this.hud.eye(0); this.hud.hid(false); this.hud.cine(false); this.hud.bare(false); this.hud.card(null); this.coach.reset(); this.hud.objective(''); for (const p of G.uPush.value) p.set(0, -999, 0, 0.001) }
   setStage(s: Stage, x: number, z: number, yaw: number, grow = 0) { this.calm = 0; this.stage = s; const c = STAGE[s]; this.grow = grow; const a = this.spawn(c.kind, lerp(c.s0, c.s1, grow), x, z, yaw); this.player = a; a.name = 'player'; a.d.mat.userData.uHero.value = s === 'baby' ? 0.45 : 1; this.hp = 1; this.cy = yaw; this.cp = 0; this.cam.near = c.near; this.cam.fov = c.cam.fov; this.cam.updateProjectionMatrix(); this.plants.view = c.view; this.terrain.uTile.value = s === 'baby' ? 1.25 : s === 'juv' ? 2.1 : 3.0; this.skillMax = s === 'adult' ? 9 : 5; this.snapCam(); return a }
   spawn(k: Kind, S: number, x: number, z: number, yaw = 0, skin: Skin = {}) { const a = new Actor(this, k, S, x, z, yaw, skin); a.d.mat.userData.uHero.value = 0; this.actors.push(a); return a }
   remove(a: Actor) { const i = this.actors.indexOf(a); if (i >= 0) this.actors.splice(i, 1); a.dispose() }
@@ -128,10 +131,15 @@ export class Game {
   // ---- 事件
   onStep(a: Actor, x: number, y: number, z: number, f: number) {
     if (!this.fx) return; const S = a.S, big = S > 0.8, me = a === this.player, wet = y < 0.04
+    if (this.march && y>ground(x,z)+.35) {
+      audio.play(big ? 'step_big' : 'step_mid',{x,z,vol:me ? .7 : .36,ref:12,rate:1.1})
+      this.fx.p(x,y+.08,z,{s:.32*S,gs:.8,life:.45,a:.36,vy:.48})
+      return
+    }
     if (big) { audio.play(a.k.step === 'step_mid' ? 'step_mid' : Math.random() < 0.5 ? 'step_big' : 'step_big2', { x, z, vol: (me ? 0.42 : 0.8) * (0.55 + f * 0.6) * Math.min(1.1, S), rate: (a.k.step === 'step_mid' ? 0.7 : 1.02) + Math.random() * 0.12, ref: 15 }); const d = Math.hypot(x - this.cam.position.x, z - this.cam.position.z); if (d < 70) { this.fx.dust(x, z, S * (0.65 + f * 0.7), me ? 5 : 3, 0.34); if (!me && a.k.quad) this.addShake(0.05 * f * (this.stage === 'baby' ? 2 : 0.5), x, z); else this.addShake((me ? 0.055 : this.stage === 'baby' ? 0.42 : 0.12) * (0.4 + f), x, z) } if (!a.k.quad) this.fx.print(x, z, a.yaw, S * 1.45) }
     else if (S > 0.3) { audio.play('step_mid', { x, z, vol: 0.55 * f, rate: 1.15 / Math.sqrt(S * 2) + Math.random() * 0.1, ref: 9 }); if (f > 0.6) this.fx.dust(x, z, S * (me ? 1.25 : 0.8), me ? 5 : 2, me ? 0.34 : 0.24); if (me && f > 0.5) this.addShake(0.16 * f); if (!a.k.quad) this.fx.print(x, z, a.yaw, S * 1.35) }
     else audio.play('step_small', { x, z, vol: me ? 0.55 : 0.7, rate: 0.9 + Math.random() * 0.35, ref: 3 })
-    if (!wet && S > 0.3 && (this.ashOn || this.fx.rifts.length) && (me || Math.random() < 0.4)) { const h = this.heat(x, z, S * (me ? 0.8 : 0.5)); if (h > 0.4) { this.fx.scorch(x, z, S * 1.6, a.yaw, !a.k.quad); if (me) this.hop(x, z); else if (Math.hypot(x - this.cam.position.x, z - this.cam.position.z) < 40) audio.play('sizzle', { x, z, vol: 0.4 }) } }
+    if (!this.march && !wet && S > 0.3 && (this.ashOn || this.fx.rifts.length) && (me || Math.random() < 0.4)) { const h = this.heat(x, z, S * (me ? 0.8 : 0.5)); if (h > 0.4) { this.fx.scorch(x, z, S * 1.6, a.yaw, !a.k.quad); if (me) this.hop(x, z); else if (Math.hypot(x - this.cam.position.x, z - this.cam.position.z) < 40) audio.play('sizzle', { x, z, vol: 0.4 }) } }
     if (wet) { audio.play('splash', { x, z, vol: Math.min(0.7, 0.18 + S * 0.4), rate: 1.4 - Math.min(0.6, S * 0.6), ref: 10 }); this.fx.dust(x, z, S * 0.7, 3) }
   }
   /** 腳下燙不燙：地面的岩漿裂縫，加上劇情裡剛裂開的那條 */
@@ -175,6 +183,7 @@ export class Game {
   private control(dt: number) {
     const p = this.player, I = this.input; I.poll(); if (I.act || I.skill || I.stick || this.travel) this.preview = 0; this.steer(); const T = I.take(); if (this.coach.ask?.op === 'hatch' ? T.act : T.down) this.tapped = true; if (!this.lock || !this.hud.inCine || this.hud.carded) this.ff = false; else if (T.down && this.playing && !this.noSkip) { this.ff = true; this.coach.learn('skip') } const st = STAGE[this.stage]; this.hud.joy(I.stick); this.coach.touch(T)
     if (this.crown) { this.crown.input(T.act); return }
+    if (this.march) { this.march.control(T.act, dt); return }
     if (this.bay) { if (T.act) this.bay.dive(); return }
     if (this.echo) {
       p.stop()
@@ -308,6 +317,39 @@ export class Game {
   aim(o: { x: number; z: number }, dt: number, k: number) { const p = this.player; if (this.freeCam <= 0 && (p.sp > 0.4 || this.idle > 0.8)) this.cy += wrap(p.to(o) - this.cy) * (1 - Math.exp(-dt * k)) }
   snapCam() { const p = this.player, c = STAGE[this.stage].cam; this.camLook.set(p.x, ground(p.x, p.z) + c.l, p.z); this.camPos.set(p.x - Math.sin(this.cy) * c.d, ground(p.x, p.z) + c.h, p.z - Math.cos(this.cy) * c.d); this.lookF.copy(this.camLook) }
   private duel = 0; private rush = 0; /** 開闊的地方鏡頭壓低一點、抬頭看遠方：火山、大海 */ vista = 0; private vs = 0; /** 躲好時鏡頭升高，越過葉子偷看 */ private peek = 0; private blow = 0; /** 咬中時鏡頭往前頂一下 */ private punch = 0
+  private shelter?: { nook: Game['nook']; angle: number }
+  private shelterCamera(eye: THREE.Vector3, look: THREE.Vector3) {
+    const p=this.player, d=p.S*16, pad=p.S*4.6
+    const base=this.shelter?.nook===this.nook && this.shelter ? this.shelter.angle : this.cy
+    // 定住安全的機位。樹根、鼻尖、尾巴任一處進入視線才換邊。
+    for (let i=0; i<12; i++) {
+      const a=base+Math.ceil(i/2)*(i%2 ? 1 : -1)*Math.PI/6
+      const dx=-Math.sin(a), dz=-Math.cos(a)
+      const blocks=(x:number,z:number,r:number)=>{
+        x-=p.x; z-=p.z
+        const t=clamp(x*dx+z*dz,0,d)
+        return Math.hypot(x-dx*t,z-dz*t)<r+pad
+      }
+      let blocked=false
+      this.plants.near(p.x,p.z,d+3,t=>{ if (blocks(t.x,t.z,t.r*1.45)) blocked=true })
+      if (blocked) continue
+      for (const q of this.actors) {
+        if (q===p || q.data.hideMe || q.dead) continue
+        for (let k=-3; k<=3; k++) {
+          const u=(k<0 ? q.k.back : q.k.front)*q.S*k/3
+          if (blocks(q.x+Math.sin(q.yaw)*u,q.z+Math.cos(q.yaw)*u,q.r*1.45)) { blocked=true; break }
+        }
+        if (blocked) break
+      }
+      if (blocked) continue
+      if (this.shelter?.nook!==this.nook || i) this.shelter={nook:this.nook,angle:a}
+      eye.set(p.x+dx*d,p.rig.y+p.S*11,p.z+dz*d)
+      look.set(p.x-dx*p.S*2,p.rig.y+p.S*3.6,p.z-dz*p.S*2)
+      return
+    }
+    eye.set(p.x,p.rig.y+p.S*18,p.z-.3)
+    look.set(p.x,p.rig.y+3*p.S,p.z)
+  }
   private camera(dt: number, rdt: number) {
     const c = STAGE[this.stage].cam, p = this.player; this.cineT += rdt; const pos = this.cPos, look = this.cLook; let fov = c.fov
     if (this.cine) { const f = this.cine(this.cineT, pos, look); if (f) fov = f; this.camPos.copy(pos); this.camLook.copy(look) }
@@ -337,7 +379,8 @@ export class Game {
       lookAt.lerp(v, u + near*Math.min(1,c.d/Math.max(1,p.dist(v))))
       this.preview = Math.max(0,this.preview-rdt)
     }
-    if (this.nook && !this.cine) {
+    if (this.nook?.in && !this.cine) this.shelterCamera(this.cam.position,lookAt)
+    else if (this.nook && !this.cine) {
       // 迅猛龍從背後走過時，把鏡頭收進牠和幼龍之間，保留原本的高度。
       const eye = this.cam.position, dx = eye.x-p.x, dz = eye.z-p.z, d = Math.hypot(dx,dz)
       let reach = d
@@ -362,6 +405,7 @@ export class Game {
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 4, rdt); this.cam.updateProjectionMatrix() } this.cam.updateMatrixWorld()
     const e = this.cam.matrixWorld.elements; audio.lx = this.cine ? this.camPos.x : lerp(this.camPos.x, p.x, 0.5); audio.lz = this.cine ? this.camPos.z : lerp(this.camPos.z, p.z, 0.5); audio.rx = e[0]; audio.rz = e[2]
   }
+  march?: March
   bay?: Bay
   crown?: Crown
   echo?: { cue: 'echoBite' | 'echoRoar' | null; answer: (bite: boolean | null) => void }
@@ -385,7 +429,7 @@ export class Game {
     const cine = !!this.cine, tmp = this.tmpA; tmp.length = 0; for (let i = 0; i < this.actors.length; i++) tmp.push(this.actors[i]); this.fr.setFromProjectionMatrix(this.pv.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); if (!this.sub) this.odd++; /* 照畫出來的格數算：快轉一格更新兩次，不然隔格的永遠輪不到 */ let top = 0, furry = 0; /* 一次十隻以上（群聚、結尾合照）：只有主角用最細的，其他省一級、骨架隔格更新 */ const crowd = tmp.length > 10
     for (let i = 0; i < tmp.length; i++) { const a = tmp[i], d = Math.hypot(a.x - cx, a.z - cz), sz = a.S * 11, ratio = sz / Math.max(d, 0.1), near = !a.data.far && ratio > (cine ? 0.35 : 0.62) && (!a.d.fur.length || ++furry <= 1) && ++top <= (crowd ? 0 : 3) /* 一格最多三隻用最細的模型（有絨毛的只算一隻），主角另外算 */, lod = a === p || near ? 0 : ratio > (crowd ? 0.2 : 0.14) ? 1 : 2;
       // 看不到（連影子都進不了畫面）的恐龍：不畫、不算骨架、不上傳；很遠的骨架隔格更新
-      const wasVisible = a.d.visible, see = a === p || d < 330 && !a.data.hideMe && (cine && d < 140 || this.sees(a, d)); a.d.visible = see; if (see) { a.d.setLod(lod); a.d.mesh.castShadow = lod < 2 && !a.data.far } const rest = a.sp < 0.05 && !a.leap && !a.dead; /* 主角以外：小的、或站著不動的隔格解姿勢；又小又站著的四格一次 */ a.d.still = (!see || this.sub) && !a.rig.contact || wasVisible && a !== this.held && a !== p && !a.rig.contact && ratio < (crowd && cine ? 0.8 : rest ? 0.4 : 0.2) && ((this.odd + i) & (rest && ratio < 0.14 ? 3 : 1)) !== 0; a.update(dt, a !== p && ratio < 0.25); if (!a.ghost && (!rest || a === p)) this.props.collide(a) }
+      const wasVisible = a.d.visible, see = a === p || d < 330 && !a.data.hideMe && (cine && d < 140 || this.sees(a, d)); a.d.visible = see; if (see) { a.d.setLod(lod); a.d.mesh.castShadow = lod < 2 && (!a.data.far || !!this.march) } const rest = a.sp < 0.05 && !a.leap && !a.dead; /* 主角以外：小的、或站著不動的隔格解姿勢；又小又站著的四格一次 */ a.d.still = (!see || this.sub) && !a.rig.contact || wasVisible && a !== this.held && a !== p && !a.rig.contact && ratio < (crowd && cine ? 0.8 : rest ? 0.4 : 0.2) && ((this.odd + i) & (rest && ratio < 0.14 ? 3 : 1)) !== 0; a.update(dt, a !== p && ratio < 0.25); if (!a.ghost && (!rest || a === p)) this.props.collide(a) }
     this.bay?.pose()
     this.apart(dt)
     { const N = this.nook, L = G.uGlow.value; L.w = damp(L.w, N && !N.in && !this.lock ? 1 : 0, 5, dt); if (L.w < 0.01) L.w = 0; if (N) { L.x = N.x; L.y = N.z } }
@@ -393,7 +437,7 @@ export class Game {
     const U = G.uPush.value, s = Math.sin(p.yaw), c = Math.cos(p.yaw), r = p.S * 1.5; U[0].set(p.x + s * p.S * 0.4, p.rig.y, p.z + c * p.S * 0.4, r); U[1].set(p.x + s * p.S * 3.0, p.rig.y, p.z + c * p.S * 3.0, r * 0.9); let n: Actor | null = null, nd = 1e9; for (const a of this.actors) if (a !== p) { const d = a.dist(p) / a.S; if (d < nd && a.S > 0.2) { nd = d; n = a } } if (n) { const s2 = Math.sin(n.yaw), c2 = Math.cos(n.yaw); U[2].set(n.x + s2 * n.S, n.rig.y, n.z + c2 * n.S, n.S * 1.7); U[3].set(n.x + s2 * n.S * 3, n.rig.y, n.z + c2 * n.S * 3, n.S * 1.4) } else { U[2].w = U[3].w = 0.001 }
     if (this.rush > 0.25 && p.sp > 2 && !this.lock) { this.blow += dt * 46 * this.rush; const S = p.S, fx = s, fz = c; while (this.blow > 1) { this.blow--; const sd = Math.random() < 0.5 ? -1 : 1, w = sd * S * (1.6 + Math.random() * 6.5), l = S * (1 + Math.random() * 11), x = p.x + fx * l + fz * w, z = p.z + fz * l - fx * w, y = ground(x, z); if (y < 0.1) continue; this.fx.p(x, y + S * (0.15 + Math.random() * 1.5), z, { vx: -fx * p.sp * 0.55 + fz * sd * 1.2, vz: -fz * p.sp * 0.55 - fx * sd * 1.2, vy: 0.6 + Math.random() * 1.6, s: S * (0.22 + Math.random() * 0.34), gs: 0, life: 0.8, a: 0.95, c: Math.random() < 0.7 ? [0.20, 0.30, 0.07] : [0.34, 0.27, 0.12], g: 2.4 }) } }
     this.haul(dt); if (this.carry) { p.rig.mouth(this.carry.position); this.carry.rotation.set(0.2 * Math.sin(this.time * 6) * clamp(p.sp / 4), p.yaw, p.rig.pose.sweep * 0.5) }
-    this.weather.update(dt, this.cam.position, this.cine ? Math.max(8, st.cam.d) : st.cam.d); if (!this.crown) this.roast(dt); this.guide(rdt); this.camera(dt, rdt); if (--this.ashT < 0) { this.ashT = 12; const a = ashy(p.x, p.z); this.ashOn = this.stage !== 'baby' && a > (this.ashOn ? 0.02 : 0.4) } this.volcano.update(dt, this.ashOn, this.r.domElement.height); G.uLava.value = damp(G.uLava.value, this.ashOn ? 1 : 0, 3, dt); if (!this.ashOn && G.uLava.value < 0.01) G.uLava.value = 0; this.sky.update(dt, this.cam.position); this.terrain.update(this.cam.position, Q[this.quality].terr); const fcs = this.cine ? this.camLook : this.fcs.set(p.x, 0, p.z); this.plants.update(this.cam, fcs, dt, this.cam.fov, this.cam.aspect); this.props.update(this.cam, 0.6 + 0.4 * V * Q[this.quality].plants); this.fx.update(dt, this.cam.position, st.box); this.flock.update(dt, this.cam.position)
+    this.weather.update(dt, this.cam.position, this.cine ? Math.max(8, st.cam.d) : st.cam.d); if (!this.crown && !this.march) this.roast(dt); this.guide(rdt); this.camera(dt, rdt); if (--this.ashT < 0) { this.ashT = 12; const a = ashy(p.x, p.z); this.ashOn = this.stage !== 'baby' && a > (this.ashOn ? 0.02 : 0.4) } this.volcano.update(dt, this.ashOn || !!this.march?.erupting, this.r.domElement.height); G.uLava.value = damp(G.uLava.value, this.ashOn ? 1 : 0, 3, dt); if (!this.ashOn && G.uLava.value < 0.01) G.uLava.value = 0; this.sky.update(dt, this.cam.position); this.terrain.update(this.cam.position, Q[this.quality].terr); const fcs = this.cine ? this.camLook : this.fcs.set(p.x, 0, p.z); this.plants.update(this.cam, fcs, dt, this.cam.fov, this.cam.aspect); this.props.update(this.cam, 0.6 + 0.4 * V * Q[this.quality].plants); this.fx.update(dt, this.cam.position, st.box); this.flock.update(dt, this.cam.position)
     if (this.cine) uCut.value.set(this.camLook.x, this.camLook.y, this.camLook.z, st.cam.d * 0.10); else uCut.value.set(p.x, p.rig.y + st.cam.l * 0.8, p.z, st.cam.d * (this.stage === 'baby' ? 0.17 : 0.24)); uBody.value.set(s * p.front, 0, c * p.front, this.cine ? 0 : p.S * 2.1); uHide.value = damp(uHide.value, this.stage !== 'baby' ? 0 : this.nook?.in ? 0.5 : this.hidden && p.sp < 0.2 ? 0.35 : 0, 4, dt)
     // 陰影跟著鏡頭走，對齊貼素避免閃爍
     const L = this.sky.light, sc = L.shadow.camera, R = st.sh * (this.cine ? 1.1 : 1); if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 1; sc.far = 260; sc.updateProjectionMatrix(); L.shadow.normalBias = R * 0.0016; uShadow.uNB.value = R * 0.0016 } const fw = R * 0.52, dx = this.camLook.x - cx, dz = this.camLook.z - cz, dl = Math.hypot(dx, dz) || 1, tx = cx + (dx / dl) * fw, tz = cz + (dz / dl) * fw, g = (2 * R) / L.shadow.mapSize.x * 4, ax = Math.round(tx / g) * g, az = Math.round(tz / g) * g; L.target.position.set(ax, 0, az); L.position.copy(G.uSunDir.value).multiplyScalar(130).add(L.target.position)
@@ -410,7 +454,7 @@ export class Game {
     this.coach.update(rdt)
     const dest = this.projectMarker(this.target,rdt) ? this.target : null
     this.trail.update(rdt,!!dest,p.x,p.z,dest ? p.to(dest) : 0,dest ? p.dist(dest) : 0,p.S,p.front,
-      this.route.points, dest ? Math.max(.32,Math.min(p.S*5, dest.near || p.S*2)) : 0,this.stalled >= 3 || this.returning)
+      this.route.points, dest ? Math.max(.32,Math.min(p.S*5, dest.near || p.S*2)) : 0,this.stalled >= 3 || this.returning, this.march?.floor)
     return true
   }
   chapter = 0
@@ -472,9 +516,14 @@ export class Game {
       if (this.returning) this.stalled = 0
       this.travel = this.returning = false
     }
+    // 遷徙途中順著箭頭推到位後可以放手，和點路標一樣只走到下一站。
+    if (this.march && !save.precise && !I.stick && this.previousStick && !this.arrived) {
+      const { dx,dy } = this.previousStick, a = p.to(step)-this.cy
+      if (-dx*Math.sin(a)-dy*Math.cos(a) > .57 && p.sp > 1) this.travel = true
+    }
     this.previousStick = I.stick
     // 六秒先沿路帶方向，等到救援時間才走完最後一段。
-    if (this.returning && this.coach.leading && p.dist(this.target) < Math.max(this.target.near*1.6,p.S*14,2)) {
+    if (!this.march && this.returning && this.coach.leading && p.dist(this.target) < Math.max(this.target.near*1.6,p.S*14,2)) {
       I.mx = I.my = 0; p.wantYaw = p.to(step); return
     }
     const angle = p.to(step) - this.cy, x = -Math.sin(angle), y = Math.cos(angle)
@@ -498,7 +547,7 @@ export class Game {
   private guide(dt:number) {
     const p = this.player, ask = this.coach.ask, q = this.objective
     if (q?.a) { q.x = q.a.x; q.z = q.a.z }
-    if (!this.playing || this.hud.carded) { this.target = null; return }
+    if (!this.playing || this.hud.carded || this.march && this.lock) { this.target = null; return }
     let o = q, key: unknown = q?.a ?? q
     const a = this.grap?.t ?? this.latch?.t ?? (this.hot && this.ctxT || this.focus || q?.a)
     const f = this.fallback
@@ -542,7 +591,7 @@ export class Game {
       this.guideKey = key; this.best = d; this.stalled = 0
       this.travel = this.returning = false
       // 幼龍只轉向目標，避免鏡頭飛離主角、鑽進遠處的蕨叢。
-      if (this.stage !== 'baby' && (!this.cine || this.crown || this.bay)) {
+      if (!this.march && this.stage !== 'baby' && (!this.cine || this.crown || this.bay)) {
         this.preview = this.intro ? 3 : 1
         this.introTarget.copy(this.aimAt); this.intro = false
       }
@@ -551,8 +600,8 @@ export class Game {
     this.progress = d < this.best - Math.max(.14,p.S*.42)
     if (this.progress) { this.best = d; this.stalled = 0 }
     else if (!this.lock && !this.arrived) this.stalled += dt
-    if (this.stalled >= 6 && this.coach.canGuide && !save.precise && !this.arrived && !this.travel && !this.lock) {
-      if (!this.returning) { this.coach.guided(); this.hud.pop('foot','good') }
+    if (this.stalled >= (this.march && !this.march.strayed ? 10 : 6) && this.coach.canGuide && !save.precise && !this.arrived && !this.travel && !this.lock) {
+      if (!this.returning) { if (this.march) this.march.assisted = true; this.coach.guided(); this.hud.pop('foot','good') }
       this.returning = true
     }
     if (this.arrived || this.lock) this.returning = false

@@ -9,15 +9,15 @@
   "do": [
     [
       "js",
-      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;G.bay('fish');return G.cps})()"
+      "(async()=>{for(let i=0;i<400&&!window.__game?.ready;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;window.startMarch=async scene=>{G.march(scene);for(let i=0;i<400&&!G.g.march;i++)await new Promise(r=>setTimeout(r,100));if(!G.g.march)throw Error('遷徙未載入');return G.g.march.step};return startMarch('start')})()"
     ],
     [
       "wait",
-      5000
+      3600
     ],
     [
       "js",
-      "(window.driveBay=()=>{const g=window.__game.g,b=g.bay;if(!b)throw Error('鱷灣未載入');const drive=()=>{if(g.bay!==b||b.phase==='won'){clearInterval(window.bayTimer);return}if(b.phase==='surface')g.coach.press()};clearInterval(window.bayTimer);window.bayTimer=setInterval(drive,100);drive();return b.phase})()"
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
     ],
     [
       "mark"
@@ -28,23 +28,31 @@
     ],
     [
       "fps",
-      "大河口_慢4倍"
+      "灰雨尋親_慢4倍"
     ],
     [
       "shot",
-      "大河口"
+      "灰雨尋親"
     ],
     [
       "js",
-      "window.__game.bay('turn')"
+      "window.startMarch('log')"
     ],
     [
       "wait",
-      5000
+      3600
     ],
     [
       "js",
-      "window.driveBay()"
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(18,.05)"
+    ],
+    [
+      "js",
+      "clearInterval(window.marchTimer);window.marchTimer=setInterval(()=>{const g=window.__game.g;if(g.march?.ready){clearInterval(window.marchTimer);g.coach.press()}},120);true"
     ],
     [
       "mark"
@@ -55,38 +63,73 @@
     ],
     [
       "fps",
-      "鱷灣_慢4倍"
+      "頂開倒木_慢4倍"
     ],
     [
       "shot",
-      "鱷灣"
+      "頂開倒木"
     ],
     [
       "js",
-      "window.__game.bay('duel')"
+      "window.startMarch('rock')"
     ],
     [
       "wait",
-      5000
+      3600
     ],
     [
       "js",
-      "window.driveBay()"
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "js",
+      "window.__game.run(10,.05)"
+    ],
+    [
+      "js",
+      "clearInterval(window.marchTimer);window.marchTimer=setInterval(()=>{const g=window.__game.g;if(g.march?.ready){clearInterval(window.marchTimer);g.coach.press()}},120);true"
     ],
     [
       "mark"
     ],
     [
       "wait",
-      18000
+      14000
     ],
     [
       "fps",
-      "巨鱷對決_慢4倍"
+      "落石與隊伍_慢4倍"
     ],
     [
       "shot",
-      "巨鱷對決"
+      "落石與隊伍"
+    ],
+    [
+      "js",
+      "window.startMarch('bridge')"
+    ],
+    [
+      "wait",
+      3600
+    ],
+    [
+      "js",
+      "(()=>{const g=window.__game.g;g.input.onTap(g.hud.mx,g.hud.my);return g.march.step})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      15500
+    ],
+    [
+      "fps",
+      "石橋爆發_慢4倍"
+    ],
+    [
+      "shot",
+      "石橋爆發"
     ]
   ]
 }

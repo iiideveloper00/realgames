@@ -58,9 +58,9 @@ export const TRIALS: Trial[] = [
 ]
 
 /** 按完成過的任務日期收藏。同一天跨模式只算一次，漏玩不扣回。 */
-export function samples(s: Pick<import('./save').Save,'days'|'flight'|'rappel'>) {
+export function samples(s: Pick<import('./save').Save,'days'|'flight'|'rappel'|'stormRun'>) {
   const dates=new Set<string>()
-  for(const log of [s.days,s.flight?.history,s.rappel?.daily]){
+  for(const log of [s.days,s.flight?.history,s.rappel?.daily,s.stormRun?.daily]){
     if(log)for(const day in log)if(day && log[day]>0)dates.add(day)
   }
   if(s.flight?.date && s.flight.daily)dates.add(s.flight.date)

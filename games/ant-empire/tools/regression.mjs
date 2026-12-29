@@ -616,6 +616,7 @@ export async function run(g, G, P, api) {
   menu.soon=fn=>fn(); menu.act('go',api.element())
   pass('同一首頁跨頁更新後進關拒絕覆寫',tab.mode==='play' && tab.save.food===41 && tab.saveFailed && document.body.classList.contains('conflicted') && oldDisk.size===1 && JSON.parse(oldDisk.get(oldKey)).food===49)
   globalThis.localStorage=memory
+  await (await import('./march.mjs')).checkMarch(g,api,pass)
   console.log(n + '/' + n + ' 回歸通過')
-  console.log(routes.length + 6 + '/' + (routes.length + 6) + ' 故事通過')
+  console.log(routes.length + 7 + '/' + (routes.length + 7) + ' 故事通過')
 }

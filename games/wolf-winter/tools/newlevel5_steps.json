@@ -1,0 +1,135 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 460,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.raven('start');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      360
+    ],
+    [
+      "shot",
+      "風雪中的家人"
+    ],
+    [
+      "wait",
+      1400
+    ],
+    [
+      "shot",
+      "抬頭示範"
+    ],
+    [
+      "js",
+      "(window.__game.g.guide.press(false),true)"
+    ],
+    [
+      "wait",
+      1300
+    ],
+    [
+      "shot",
+      "盤旋"
+    ],
+    [
+      "wait",
+      1750
+    ],
+    [
+      "shot",
+      "雪地光路"
+    ],
+    [
+      "js",
+      "(window.__game.g.guide.tap(window.__game.g.guide.marker.x,window.__game.g.guide.marker.y),true)"
+    ],
+    [
+      "wait",
+      4100
+    ],
+    [
+      "shot",
+      "追上渡鴉"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.raven('bear');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      1100
+    ],
+    [
+      "shot",
+      "熊擋路"
+    ],
+    [
+      "js",
+      "(window.__game.g.guide.press(false),true)"
+    ],
+    [
+      "wait",
+      3000
+    ],
+    [
+      "shot",
+      "松林繞行"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.raven('food');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      950
+    ],
+    [
+      "shot",
+      "雪下的食物"
+    ],
+    [
+      "js",
+      "(window.__game.g.guide.press(false),true)"
+    ],
+    [
+      "wait",
+      1120
+    ],
+    [
+      "shot",
+      "挖開積雪"
+    ],
+    [
+      "wait",
+      3500
+    ],
+    [
+      "shot",
+      "渡鴉落地"
+    ],
+    [
+      "wait",
+      4800
+    ],
+    [
+      "shot",
+      "全家團聚"
+    ],
+    [
+      "wait",
+      4400
+    ],
+    [
+      "shot",
+      "結算"
+    ]
+  ]
+}

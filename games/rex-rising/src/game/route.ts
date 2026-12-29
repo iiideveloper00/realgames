@@ -29,9 +29,10 @@ export class Route {
         best = f; hit.x = t.x; hit.z = t.z; hit.r = r
       })
       if (!p.swims) {
-        let h = ground(a.x + x*i, a.z + z*i)
+        const floor = g.march?.floor ?? ground
+        let h = floor(a.x + x*i, a.z + z*i)
         for (let j = i + 1; j < Math.min(i + len + .01, best); j++) {
-          const px = a.x + x*j, pz = a.z + z*j, y = ground(px, pz)
+          const px = a.x + x*j, pz = a.z + z*j, y = floor(px, pz)
           if (y < -.32 - p.S * 1.1 || Math.abs(y - h) > 1.6) {
             hit.x = px; hit.z = pz; hit.r = 2; return true
           }

@@ -23,7 +23,7 @@ const pace = binding(/cap:([$\w]+)\.free/)
 const boot = src.match(/[$\w]+\.free=new URLSearchParams\(location\.search\)[^;]+;/)?.[0]
 assert.ok(boot && boot.includes(guard+'()'),'正式啟動必須執行隔離')
 const urls = ['', '?uncap=0','?uncap=false','?uncap','?uncap=','?uncap=1','?x=1&uncap=1','?x=uncap']
-for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day', 'free', 'tp', 'manual', 'run', 'rain', 'living']) {
+for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day', 'free', 'tp', 'manual', 'run', 'rain', 'living', 'march']) {
   const free = search.includes('uncap=1'), expected = free ? 0 : 1
   let writes = 0, calls = 0, save, store, raw = null
   const localStorage = { getItem: () => raw, setItem: (key, value) => { assert.equal(key,'ant-empire-save-v4'); writes++; raw = value; save = JSON.parse(raw) } }
@@ -53,6 +53,10 @@ for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day',
   assert.equal(writes,expected,search)
   if (!free) assert.equal(save.run.i, 4)
   if (action === 'g' || action === 'ui') assert.ok(G[action])
+  else if(action==='march') {
+    g.march={preview:change}
+    await G.march(); await G.march(25)
+  }
   else if(action==='living') {
     g.living={sim:{count:26,need:1}}
     await G.living(1); await G.living(2,true)
@@ -65,7 +69,7 @@ for (const search of urls) for (const action of ['g', 'ui', 'go', 'play', 'day',
     assert.equal(sim.stage,4); assert.ok(sim.flood>0 && sim.march===sim.end)
   }
   else G[action](0, 1)
-  assert.equal(calls, ['g','ui','manual'].includes(action) ? 0 : action==='rain' || action==='living' ? 3 : 1, action)
+  assert.equal(calls, ['g','ui','manual'].includes(action) ? 0 : action==='rain' || action==='living' || action==='march' ? 3 : 1, action)
   assert.equal(store({ bad: true }),false)
   assert.equal(writes, expected, action)
 }

@@ -82,7 +82,7 @@ export class Den {
       const action = this.first ?? 'today', daily = today()
       const next = action === 'resume' ? GOALS[H.cur!.s.goal as keyof typeof GOALS].name :
         action === 'today' ? GOALS[daily.goal].name : CP_NAMES[nextTrek() ?? save.cp]
-      const options = this.expanded ? '<div class="choices">' + ib('hunt','claw','狩獵') + ib('chapters','story','選關') + ib('fam','fam','家族') + ib('dex','book','圖鑑') + '</div>' : ''
+      const options = this.expanded ? '<div class="choices">' + (action === 'trek' && H.cur ? ib('resume','foot','繼續狩獵') : '') + ib('hunt','claw','狩獵') + ib('chapters','story','選關') + ib('fam','fam','家族') + ib('dex','book','圖鑑') + '</div>' : ''
       e.innerHTML = options + '<div class="hm"><button class="big" data-d="'+action+'">玩'+nu(action==='trek')+'</button><span>'+next+'</span>'+ib('more',this.expanded?'close':'book','更多')+'</div>'
     }
     else if (this.view === 'hunt') { const s = this.spec, td = H.log[dayKey()] ?? 0; e.innerHTML = `${back}<div class="rg"><button data-d="r:today" class="${s.free ? '' : 'on'}">今日${this.claws(td)}</button>${(Object.keys(AREAS) as Area[]).filter((a) => southOpen() || !SOUTH.includes(a)).map((a) => `<button data-d="r:${a}" class="${s.free && s.area === a ? 'on' : ''}">${AREAS[a].name}${this.claws(H.terr[a] ?? 0)}</button>`).join('')}</div><div class="in"><h3>${GOALS[s.goal].name}</h3><ul>${s.chal.map((c) => `<li>${chIcon(c)}<span aria-label="${CH[c]}">${chText(s, c)}</span></li>`).join('')}</ul></div><div class="gos">${s.free ? ib('roll', 'again', '換一個目標') : ''}<button class="big" data-d="go"><b>${this.half(s) ? '繼續' : '出發'}</b></button></div>`; /* 重畫後地區列停在原來的位置，選到的那顆一定看得到 */ const R = e.querySelector('.rg')!; R.scrollLeft = sl; R.querySelector('button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
@@ -91,7 +91,7 @@ export class Den {
   }
   private half(s: Spec) { const c = save.h.cur?.s; return sameDaily(c, s) }
   /** 首頁最該按的那一顆：沒打完的狩獵 → 新篇章 → 故事接著玩 */
-  get first() { const u = save.h.cur?.s as Spec | undefined; return u && AREAS[u.area] && GOALS[u.goal] ? 'resume' : save.done ? nextTrek() === null ? null : 'trek' : 'story' }
+  get first() { if (nextTrek() === 20) return 'trek'; const u = save.h.cur?.s as Spec | undefined; return u && AREAS[u.area] && GOALS[u.goal] ? 'resume' : save.done ? nextTrek() === null ? null : 'trek' : 'story' }
   act(d: string): void {
     const expected = save.h.cur?.runId
     if (this.wait?.(() => d === 'resume' && expected !== save.h.cur?.runId ? this.home() : this.act(d))) { this.el.querySelectorAll('.hit').forEach((b) => b.classList.remove('hit')); this.el.querySelector(`[data-d="${d}"]`)?.classList.add('hit'); return } const g = this.g; g.audio.unlock(); g.audio.play('tap', { vol: 0.6 })

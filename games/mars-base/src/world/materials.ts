@@ -66,12 +66,13 @@ if(mMask!=0)for(int i=0;i<${NL};i++){if(i>=mLN)break;if((mMask&(1<<i))==0)contin
  vec3 H=normalize(L+viewDirectionW);float sp=pow(max(dot(normalW,H),0.),mix(90.,6.,roughness))*(1.-roughness)*.9;
  mLit+=mLC[i].rgb*at*(surfaceAlbedo*max(dot(normalW,L),0.)+sp);}}
 `
+// low：燈在沙塵裡的光暈往上淡掉。天空沒有這層光，遠山不淡掉就會像剪紙一樣貼在天空前面
 const FOG = `
 {finalColor.rgb+=mLit;vec3 V=vPositionW-vEyePosition.xyz;float dist=length(V);vec3 vd=V/max(dist,.001);
  float hf=mFog.y>0.0001?mFog.y:.0001;float k=clamp(vd.y*dist*hf,-6.,40.);float od=dist*mFog.x*exp(-max(vEyePosition.y,0.)*hf)*(abs(k)>.001?(1.-exp(-k))/k:1.);
  if(mFog.z>.02){float w=mn(vPositionW.xz*.045+vec2(mFog.w*1.1,mFog.w*.35))+.5*mn(vPositionW.xz*.13+vec2(mFog.w*2.6,0.));od*=1.+mFog.z*(w-.75)*.9;}
- float f=1.-exp(-od);vec3 fc=vFogC;
- if(mFog.z>.05)for(int i=0;i<${NL};i++){if(i>=mLN)break;vec3 L=mLP[i].xyz-vEyePosition.xyz;float t=clamp(dot(L,vd),0.,dist);float q=length(L-vd*t);fc+=mLC[i].rgb*mFog.z*.10/(1.+q*q*1.5)*(mLC[i].w>-1.5?.12:1.);}
+ float f=1.-exp(-od);vec3 fc=vFogC;float low=1.-smoothstep(-.02,.11,vd.y);
+ if(mFog.z>.05)for(int i=0;i<${NL};i++){if(i>=mLN)break;vec3 L=mLP[i].xyz-vEyePosition.xyz;float t=clamp(dot(L,vd),0.,dist);float q=length(L-vd*t);fc+=mLC[i].rgb*mFog.z*.10*low/(1.+q*q*1.5)*(mLC[i].w>-1.5?.12:1.);}
  finalColor.rgb=mix(finalColor.rgb,fc,f);}
 `
 // 邊角磨損：用螢幕上法線變化的快慢找出倒角，漆面在那裡磨掉、露出底漆；雜訊用零件自己的座標，車子開動時才不會游動

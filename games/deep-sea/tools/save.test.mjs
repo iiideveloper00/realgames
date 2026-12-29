@@ -103,3 +103,25 @@ test('permanent sea album recovers old zones, keeps the higher badge and ignores
   assert.deepEqual(merge(b,m,o).atlas,{reef:4,ice:4,floe:3})
   assert.deepEqual(migrate(m).atlas,m.atlas)
 })
+
+test('the last polar save keeps its stars, gear and controls without granting a turtle medal',()=>{
+  const fin=Object.fromEntries(Array.from({length:16},(_,i)=>[i,1+i%3]))
+  const old={v:1,done:3,rs:null,fin,pts:1700,ups:{hull:2},lab:{melt:1},leftHand:true}
+  const s=migrate(old)
+  assert.deepEqual(s.fin,fin)
+  assert.equal(s.pts,1700)
+  assert.equal(s.ups.hull,2)
+  assert.deepEqual(s.lab,old.lab)
+  assert.equal(s.leftHand,true)
+  assert.deepEqual(migrate(JSON.parse(JSON.stringify(s))),s)
+})
+
+test('moon checkpoint belongs to one route and preserves both assist flags',()=>{
+  for(const [m,ck] of [[16,'moon:16:0:14:1:0:2545'],[99,'moon:99:20281209:5:0:1:602']]){
+    const read=(m,ck)=>migrate({v:1,rs:{m,ck},pts:70}).rs
+    assert.deepEqual(read(m,ck),{m,ck})
+    assert.equal(read(m===16?99:16,ck).ck,'')
+    for(const bad of [undefined,'moon:16:0:15:0:0:0','moon:16:20281209:1:0:1:0','moon:99:0:0:0:1:0','moon:16:0:2:2:0:0'])
+      assert.equal(read(m,bad).ck,'')
+  }
+})

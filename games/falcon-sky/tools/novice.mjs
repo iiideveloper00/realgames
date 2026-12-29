@@ -49,7 +49,7 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
   if(!continued && i<FREE) save.stage = save.mission = i
   save.cnt.swap=+swapped
   const s = continued ?? new Sim(save,true), c = s.cruise
-  if(i===DAILY) s.plan = planFor(new Date(2026,11,1+day),43,0,18)
+  if(i===DAILY) s.plan = planFor(new Date(2026,11,1+day),43,0,19)
   s.south = i===FREE && !!day
   if(!continued) assert.equal(s.phase,'title')
   const start = (id,resume) => s.begin(id,false,resume && save.at?.i===id ? save.at : undefined)
@@ -58,13 +58,14 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
   const hud=Object.assign(Object.create(game.Hud.prototype), {
     open:()=>({querySelector:()=>({addEventListener(){}})}), peek(){}, portal(){}, btns:(_,list)=>{buttons=list}
   })
-  if(continued) assert.equal(i,17)
+  if(continued) assert([17,18].includes(i))
   else if(i<FREE) {
     hud.title({main:game.playButton(save.mission,start),missions:[{cur:true,n:MISSIONS[i].name}]})
     buttons.find(b=>b.t==='玩').go()
   } else start(i,false)
   assert.equal(s.mi,i)
   assert.equal(s.phase,'fly')
+  const resumed = s.step > 0 && !!c.storm
   applyMood(MOODS[s.mission.mood])
   let first=0, last=0, gap=0, prev='', failures=0, delay=0, finished=false, count=0
   const intro = !i && s.step===1 ? 1.3 : 0, dt=1/60
@@ -77,6 +78,7 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
       const visible=game.guideVisible(c,t<intro)
       if(t<intro || c.firing || s.freeze>0 || nest&&!c.nearNest || s.sea?.out || s.airCatch?.out)
         assert(!visible,at+' transition')
+      if(c.storm && c.firing) assert(!visible)
       if(c.ready && !c.firing && s.freeze<=0) assert(visible,at+' missing action marker')
       const m=game.settle(project(c,cam,screen,nest),previous,dt)
       const mark=m.off?[m.x-28,m.y-28,56,66]:m.small?[m.x-9,m.y-12,18,12]:[m.x-21,m.y-52,42,52]
@@ -111,12 +113,22 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
       if(frame%30===0){
         assert(s.marker && Number.isFinite(c.distance),at+' missing')
         const {row,active}=game.track(c)
-        if(i===16||i===17) {
+        if(i===16||i===17||c.storm) {
           assert.equal(row[active],c.nearNest?'family':c.target.kind,at+' wrong objective')
           if(c.ready && s.airCatch) assert(!c.preview && cam.position.distanceTo(s.falcon.pos)<2.3,at+' distant camera')
         }
         assert.equal(new Set(row).size,row.length,at+' duplicate icons')
         assert(row.length>0 && row.length<=3 && active>=0 && active<row.length,at+' icons')
+        if(c.storm) {
+          for(const bird of [s.falcon.pos,c.storm.child]){
+            point.copy(bird).project(cam)
+            assert(Math.abs(point.x)<.95 && Math.abs(point.y)<.95 && Math.abs(point.z)<1, at+' bird '+point.toArray())
+          }
+          if(visible) assert(!m.small,at+' no distance')
+        }
+        samples++
+      }
+      if(frame%30===0 && (!c.storm || visible)) {
         assert(m.tx>=w/3 && m.tx<=w*2/3 && m.ty>=h/3 && m.ty<=h*2/3,at+' target '+[m.tx,m.ty])
         const path = game.flightPath(c,cam,screen,m,nest)
         assert(nest ? !path.length : path.length>=4 && path.every(Number.isFinite),at+' stream')
@@ -135,7 +147,7 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
           c.camera(cam); cam.updateMatrixWorld()
         }
         const boxes={menu,steps,mark}
-        if(c.ready) boxes.button=button
+        if(c.ready || c.storm) boxes.button=button
         if(c.stick) boxes.stick=stick
         checkBoxes(boxes,w,h,at)
         if(m.off) assert(m.x<=70 || m.x>=w-70 || m.y<=70 || m.y>=h-70,at+' edge')
@@ -146,7 +158,6 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
           if(!s.sea&&!s.airCatch&&n<20) assert(point.y>=game.topAt(point.x,point.z)-.1,at+' blocked')
         }
         assert(point.distanceTo(s.marker.p)<.05,at+' wrong endpoint')
-        samples++
       }
       if(t<intro) continue
       const right = Math.sign(m.x-w/2), up = Math.sign(h/2-m.y)
@@ -161,6 +172,11 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
         const hit=frame%48 ? game.hitTarget(m,m.tx,m.ty) : game.hitTarget(m,m.x,m.y)
         assert(hit,at+' tap')
         if(hit)c.tap(true)
+      }
+      if(player==='random'||player==='reverse'){
+        s.input.x=player==='random'?Math.sin(t*7.2):-(c.storm.side||1)
+        s.input.y=player==='random'?Math.sin(t*4.6):-1
+        if(c.ready && frame%49===0)c.tap()
       }
       if(player==='d' || player==='release') {
         if(t<8) {s.input.x=-1; s.input.y=-1}
@@ -191,7 +207,7 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
   }
   assert(finished && gap<=15, [i,player,s.step,gap])
   if(player!=='idle' && player!=='release') {
-    assert(first>0 && first<=10,[i,player,first])
+    assert(first>0 && first<=(resumed ? 22 : 10),[i,player,first])
     assert.equal(c.assists,0,[i,player])
   } else {
     assert.equal(c.successes,0)
@@ -202,10 +218,10 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
   if (i<FREE && s.phase==='result') {
     hud.result({ok:true,title:s.mission.reward,btns:game.resultButtons(i,start,()=>start(DAILY,false),()=>{s.phase='title'})})
     if(i===16) assert.equal(buttons.find(b=>b.main).t,MISSIONS[17].name)
-    if(i===16 && player==='b' && w===915) {
+    if((i===16||i===17) && player==='b' && w===915) {
       buttons.find(b=>b.main).go()
       runs++
-      return run(17,player,w,h,save,day,s)
+      return run(i+1,player,w,h,save,day,s)
     }
     buttons.find(b=>b.t==='回標題').go()
     assert.equal(s.phase,'title')
@@ -213,9 +229,10 @@ function run(i,player,w=640,h=300,save=freshSave(),day=0,continued=null) {
   runs++
   return [first.toFixed(2),gap.toFixed(2),failures].join('/')
 }
-for(const w of [640,915,1200]) for(const i of [0,1,2,8,16,17]) {
+for(const w of [640,915,1200]) for(const i of [0,1,2,8,16,17,18]) {
   console.log(w,MISSIONS[i].name,...Array.from('abcd',p=>run(i,p,w,w===640?300:w===915?412:540)))
 }
+for(const [w,h] of [[640,300],[915,412],[1200,540]]) for(const p of ['random','reverse'])run(18,p,w,h)
 for(let i=0;i<MISSIONS.length;i++) run(i,'b')
 for(let i=0;i<MISSIONS.length;i++)run(i,'idle')
 for(let day=0;day<24;day++)run(DAILY,'c',640,300,freshSave(),day)
@@ -224,7 +241,7 @@ const save=freshSave()
 run(16,'c',640,300,save)
 assert.equal(save.mission,17)
 run(save.mission,'c',640,300,parseSave(JSON.stringify(save)))
-for(const i of [0,1,2,8,16,17])run(i,'release')
+for(const i of [0,1,2,8,16,17,18])run(i,'release')
 // 沒碰螢幕 60 秒，只代抓一次。下一步需等玩家，第一次餵食才有學會回饋。
 {
   const s=new Sim(freshSave(),true), c=s.cruise
@@ -257,7 +274,7 @@ for(const i of [0,1,2,8,16,17])run(i,'release')
   for(let k=0;k<20;k++)s.update(1/30)
   assert(s.held && s.save.cnt.tap_tuck && c.successes===1)
 }
-for(const [i,step] of [[0,1],[0,2],[0,3],[7,4],[11,2],[16,1],[17,9],[17,13]]) {
+for(const [i,step] of [[0,1],[0,2],[0,3],[7,4],[11,2],[16,1],[17,9],[17,13],[18,6],[18,17]]) {
   const old=freshSave()
   old.mission=old.stage=i
   old.at={i,s:step,n:MISSIONS[i].steps.length,t:14,delivery:1,fed:false}

@@ -1,3 +1,4 @@
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { defineConfig } from 'vite'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,6 +32,12 @@ function compactMesh(path: string) {
 const dev = !!process.env.DEVB
 export default defineConfig({
   plugins: [{ name: 'share-mesh-arrays', apply: (config, env) => env.command === 'build' && config.publicDir !== false && !config.build?.ssr && !config.build?.lib, writeBundle(options) {
+    // 沿用高度圖的 gzip 格式，只有解壓後逐位元組相同且更小才換入成品。
+    for (const file of ['south.bin', 'height.bin']) {
+      const path = join(options.dir!, 'data', file), original = readFileSync(path)
+      const field = gunzipSync(original), packed = gzipSync(field, { level: 9 })
+      if (packed.length < original.length && gunzipSync(packed).equals(field)) writeFileSync(path, packed)
+    }
     for (const file of ['mesh0.bin', 'mesh1.bin']) compactMesh(join(options.dir!, 'data', file))
   } }, {
     // 正式包不帶著色器裡的說明文字。保留換行，避免影響 GLSL 巨集。

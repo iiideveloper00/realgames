@@ -69,8 +69,8 @@ export class Hud {
   private icons: Record<string, Record<string, HTMLElement>> = {}
   private current: Record<string, string> = {}
   private prepareIcons() {
-    const m: Record<string, string> = { put: I.drop, leap: I.down, open: I.open, bridge: I.bridge, unbridge: I.bridge + I.no, jaw: I.jaw, heave: I.heave, rally: I.rally, nest: I.nest, done: I.nest + I.ok, wing: I.wing, stroke: I.stroke, dig: I.dig }
-    for (const [key, names] of Object.entries({ bite: ['jaw', 'put', 'leap', 'open', 'bridge', 'heave', 'rally', 'nest', 'wing', 'stroke', 'dig'] })) {
+    const m: Record<string, string> = { file:I.file, recall:I.recall, put: I.drop, leap: I.down, open: I.open, bridge: I.bridge, unbridge: I.bridge + I.no, jaw: I.jaw, heave: I.heave, rally: I.rally, nest: I.nest, done: I.nest + I.ok, wing: I.wing, stroke: I.stroke, dig: I.dig }
+    for (const [key, names] of Object.entries({ bite: ['jaw', 'put', 'leap', 'open', 'bridge', 'heave', 'rally', 'nest', 'wing', 'stroke', 'dig', 'file', 'recall'] })) {
       const e = this.b[key], nodes: Record<string, HTMLElement> = {}
       e.querySelectorAll('svg:not(.ring)').forEach(x => x.remove())
       for (const name of names) { const box = document.createElement('span'); box.style.display = 'none'; box.innerHTML = m[name]; e.append(box); nodes[name] = box }
@@ -105,7 +105,7 @@ export class Hud {
     if (v) { this.goal(p('seed') + I.to + I.nest, '12'); this.toast(p('crumb') + '<img class="pic" style="filter:brightness(0)" src="pic/dew.webp" alt="">' + I.ant, '+2', 'good', 9); this.banner(I.star.repeat(3), '螞蟻', 9); this.b.note.querySelector('b')!.innerHTML = p('crumb'); this.b.note.querySelector('span')!.textContent = '螞蟻'; this.icon('bite', 'nest'); this.gesture('phero'); this.gk.classList.add('on'); this.uih.classList.add('on'); this.markEl.querySelector('span')!.innerHTML = p('seed'); this.loadEl.querySelector('.pips')!.innerHTML = '<i class="f"></i><i></i><b>+1</b>'; this.comboEl.textContent = '×2' }
     else { this.goal('', ''); this.clearNotes(); this.bt = 0; this.b.banner.classList.remove('on'); this.icon('bite', 'jaw'); this.gesture(''); this.gk.classList.remove('on'); this.uih.classList.remove('on'); this.markI = '?'; this.put(this.markEl, '0'); this.put(this.loadEl, '0'); this.ln = -1; this.comboEl.textContent = '' }
   }
-  show(v: boolean) { this.actKey='';this.b.hud.classList.toggle('on', v); this.end(false); this.input.idle(v) }
+  show(v: boolean) { this.actKey=this.stepKey='';this.b.hud.classList.toggle('on', v); this.end(false); this.input.idle(v) }
   /** 過關那一刻：收起所有按鈕，只留星星 */
   end(v: boolean) { this.b.hud.classList.toggle('fin', v); if (v) this.input.idle(false); this.glow(''); this.point(null) }
   /** 左上目標：圖＋數字。圖換了才跳一下，數字換了只改數字 */
@@ -183,7 +183,7 @@ export class Hud {
     if(icon)this.icon('bite',icon)
     const e=this.b.bite
     e.hidden=!ready
-    e.setAttribute('aria-label',({jaw:'咬',rally:'召集',stroke:'採蜜',dig:'挖土',wing:'振翅',heave:'一起用力',bridge:'搭橋',put:'放下',nest:'進巢'} as Record<string,string>)[icon]??'動作')
+    e.setAttribute('aria-label',({file:'排成單列',recall:'召回隊尾',jaw:'咬',rally:'召集',stroke:'採蜜',dig:'挖土',wing:'振翅',heave:'一起用力',bridge:'搭橋',put:'放下',nest:'進巢'} as Record<string,string>)[icon]??'動作')
     this.glow(ready?'bite':'')
     this.markEl.classList.toggle('pulse',pulse)
     this.b.hud.classList.toggle('helping',auto)

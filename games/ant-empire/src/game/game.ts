@@ -56,6 +56,7 @@ const SHOT = 2.9
 // 每段各佔一格，入口網站暫停時不跨到下一段。
 const setupFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => delay(resolve)))
 export class Game {
+  march?: import('./march').March
   living?: import('./livingView').LivingView
   get bridgeRank() { return Math.ceil(((this.save.stars[16] || 0) + (this.save.stars[17] || 0)) / 2) }
   burrow?: import('./burrow').Burrow
@@ -70,7 +71,7 @@ export class Game {
   private calmT = 0; private freeT = 0; private spT = 160; private wallT = 0;  private biteT = 0; private last = V(); private hitT = 0; private stash: { w: number; s: number } | null = null; private from: 'play' | 'title' | 'result' = 'play'; private said = new Set<string>(); private helpT = 0
   constructor(canvas: HTMLCanvasElement) { this.engine = new Engine(canvas); this.hud = new Hud()
     this.input.handed(this.save.swap)
-    this.input.onTap=(x,y)=>this.coach.tap(x,y)
+    this.input.onTap=(x,y)=>this.march?this.march.tap(x,y):this.coach.tap(x,y)
     this.input.onTouch=()=>{if(this.mode==='play'){this.coach.touch();this.shot=0}}
     this.input.onButtonEnd=(_act,cancelled)=>{if(cancelled&&this.mode==='play')this.coach.stopHelp();return false}
   }
@@ -150,7 +151,7 @@ export class Game {
   private localSky(map: MapId): SkyId { const h = new Date().getHours(); if (map === 'pot') return h >= 5 && h < 11 ? 'bmorning' : h >= 11 && h < 16 ? 'bnoon' : 'bsunset'; return map === 'yard' ? (h < 5 || h >= 19 ? 'moon' : h < 9 ? 'mist' : h < 16 ? 'clear' : 'dusk') : h >= 6 && h < 15 ? 'kmorning' : h >= 15 && h < 22 ? 'kevening' : 'knight' }
   /** 每日遠征用臨時編隊；離開時把原來的族群還回來 */
   private restore() { if (!this.stash) return; const s = this.stash; this.stash = null; this.run = { kind: 'free', map: MAP.id }; this.applyRooms(); this.colony.reset(s.w, s.s) }
-  private clearField() { this.living?.dispose(); this.living=undefined; this.burrow?.dispose(); this.burrow = undefined; this.fx.hideWay(); this.fx.scent = null; this.hud.marker(null); this.hud.side = 0; this.party = -1; this.player.low = 0; this.shot = 0; this.bridge.release(); this.pot.clear(); this.food.clear(); this.trails.clear(); this.colony.removeRivals(); this.spider.gone(); this.beetle.gone(); this.robot.stop(); this.stormTo = 0; this.rainT = 0; this.raids = false; this.fx.raining = this.engine.mood.rain ?? 0; this.hud.struggle(-1); this.downT = -1; this.fadeTo = 0; this.hitT = 0 }
+  private clearField() { this.march?.dispose(); this.march=undefined; this.living?.dispose(); this.living=undefined; this.burrow?.dispose(); this.burrow = undefined; this.fx.hideWay(); this.fx.scent = null; this.hud.marker(null); this.hud.side = 0; this.party = -1; this.player.low = 0; this.shot = 0; this.bridge.release(); this.pot.clear(); this.food.clear(); this.trails.clear(); this.colony.removeRivals(); this.spider.gone(); this.beetle.gone(); this.robot.stop(); this.stormTo = 0; this.rainT = 0; this.raids = false; this.fx.raining = this.engine.mood.rain ?? 0; this.hud.struggle(-1); this.downT = -1; this.fadeTo = 0; this.hitT = 0 }
   private async setup() {
     const staged = typeof requestAnimationFrame === 'function' && (this.mode === 'title' || this.mode === 'load' || this.mission?.id === 'b6')
     if (staged) { this.mode = 'load'; this.input.enabled = false }
@@ -161,6 +162,17 @@ export class Game {
     this.player.spawn(7, -13, 0.55, -0.83); this.last.copy(this.player.b.c); this.engine.post.fade = 0; this.input.reset(); this.audio.hidden(false); this.audio.level('amb', MAP.id === 'kitchen' ? 0 : 0.55); this.audio.level('night', MAP.id === 'kitchen' ? 0.7 : 0)
     if (staged) await setupFrame()
     this.wave = 0; if (m?.id === 'b6') this.calledT = 9
+    if (m?.id==='b11'||m?.id==='day-march') {
+      this.mode='load'; this.hud.show(false); this.hud.gesture(''); this.hud.banner('', '', 0)
+      const { March }=await import('./march')
+      await active()
+      this.clock=this.snap?.clock??0
+      this.march=new March(this,this.snap?.march)
+      await this.march.prepare()
+      this.step=this.march.sim.stage; this.snap=null
+      this.turning=false; this.mode='play'; this.input.enabled=true; this.march.draw(); this.persist()
+      return
+    }
     if (m && ['b9','b10','day-chain'].includes(m.id)) {
       this.mode='load'; this.hud.show(false); this.hud.gesture(''); this.hud.banner('', '', 0)
       const { LivingView }=await import('./livingView')
@@ -213,7 +225,7 @@ export class Game {
   restart() { this.audio.hidden(false); this.onPause?.(false); this.mode = 'result'; void this.start(this.run) }
   newGame() { this.restore(); const s = fresh(); s.generation = Date.now() + '-' + Math.random(); for (const k of ['quality', 'eco', 'music', 'sfx', 'voice', 'buzz', 'swap', 'assist'] as const) (s as unknown as Record<string, unknown>)[k] = this.save[k]; this.save = s; this.eggs = this.colony.lost = 0; this.applyRooms(); this.colony.reset(s.workers, 0); store(s) }
   cancelInput() {
-    this.living?.cancel(); this.burrow?.cancel(); this.coach.stopHelp(); this.input.interrupt()
+    this.march?.cancel(); this.living?.cancel(); this.burrow?.cancel(); this.coach.stopHelp(); this.input.interrupt()
     this.pot?.endPress(true, false)
     this.trails?.cancelStroke()
   }
@@ -224,7 +236,8 @@ export class Game {
   onTitle?: () => void
   /** 蟻巢裡的日曆、標本冊、設定 */ onOpen?: (a: string) => void
   toTitle() { this.keep(); this.restore(); this.clearField(); this.mission = null; this.persist(); for (const a of this.colony.ants) if (a.side === 0) { if (a.b.c.distanceTo(this.player.b.c) < 22) a.st = 'nest'; else if (a.st === 'cheer') a.st = 'wander' } /* 特寫只留主角 */; this.mode = 'title'; this.hud.show(false); this.hud.point(null); this.input.reset(); this.input.enabled = false; this.hud.gesture(''); this.audio.hidden(false); this.player.spawn(18, 24, 0.75, 0.66); this.audio.playMusic(tune()); this.onTitle?.() }
-  enterNest() { if ((this.living || this.burrow) && this.mode !== 'result') return
+  enterNest() { if ((this.march || this.living || this.burrow) && this.mode !== 'result') return
+    if (this.march) { this.march.dispose(); this.march=undefined }
     if (this.living) { this.living.dispose(); this.living=undefined }
     if (this.burrow) { this.burrow.dispose(); this.burrow = undefined }
     if (!this.nest.ready) { void this.nest.prepare(true).then(active).then(() => this.enterNest()); return } if (this.mode === 'play' && this.encore >= 0) { if (this.doneT === -1) this.finish(); return } if (!['play', 'title', 'result'].includes(this.mode) || (this.mode === 'play' && this.player.dead)) return; this.from = this.mode as 'play'; if (this.from !== 'play') this.restore(); this.cancelInput(); this.mode = 'nest'; this.input.enabled = false; this.hud.show(false); this.hud.gesture(''); this.nest.enter(this.from !== 'play'); this.audio.playMusic('nest'); this.audio.level('amb', 0.12); this.audio.level('night', 0); this.audio.play('ui') }
@@ -358,7 +371,7 @@ export class Game {
   frame(dt: number, real: number) {
     const e = this.engine; void real; e.post.scale = pace.scale; e.every = pace.cap < 60 ? 1 : 2; this.shakeV *= 1 - damp(4.5, dt); e.post.hurt = lerp(e.post.hurt, this.player.hp < 35 && this.mode === 'play' ? 0.45 : 0, damp(3, dt)); e.post.fade = this.fadeTo ? lerp(e.post.fade, 1, damp(7, dt)) : Math.max(0,e.post.fade-dt*4)
     if (this.mode === 'load') return
-    const special=this.living ?? this.burrow
+    const special=this.march ?? this.living ?? this.burrow
     if (special) {
       if (this.mode !== 'play') {
         if (this.pauseDraw !== e.viewId) {

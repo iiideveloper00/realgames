@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 export async function checkLiving(g,api,ui,pass){
   const old={...g.save,mission:4,ch2:3,ch3:8,chap:2,snap:null,tips:[],stars:Array(16).fill(2),best:Array(16).fill(73)}
   g.save=api.migrate(old)
-  assert.deepEqual(g.save.stars,[...old.stars,0,0])
-  assert.deepEqual(g.save.best,[...old.best,0,0])
+  assert.deepEqual(g.save.stars,[...old.stars,0,0,0])
+  assert.deepEqual(g.save.best,[...old.best,0,0,0])
   ui.home(); ui.chap()
   pass('16 格舊檔首頁與地圖直接亮起活的橋',g.entry.i===8 && ui.p.title.innerHTML.includes('data-c="2" data-m="8"') && /lv now[^>]*data-m="8"/.test(ui.p.chap.innerHTML))
   const soon=ui.soon
@@ -110,7 +110,7 @@ export async function checkLiving(g,api,ui,pass){
     pass('新關 '+i+' 觸控、續玩、兩種安全區、三星結算 '+g.clock.toFixed(1)+' 秒',g.result.stars.every(Boolean) && g.clock>=limits[0] && g.clock<=limits[1])
   }
   ui.act('title',api.element())
-  pass('回首頁保留橋等級、釋放場景',g.mode==='title' && !g.living && g.bridgeRank===3 && !view.scene.group.parent && g.next.kind==='free')
+  pass('回首頁保留橋等級、釋放場景',g.mode==='title' && !g.living && g.bridgeRank===3 && !view.scene.group.parent && g.next.kind==='story' && g.next.ch===2 && g.next.i===10)
   const key=Array.from({length:28},(_,i)=>'2027-01-'+String(i+1).padStart(2,'0')).find(k=>api.makeDay(k).goal==='chain')
   assert.ok(key && api.makeDay(key,false,'petal').goal==='petal')
   ui.day=key;await enter('sail')

@@ -107,10 +107,11 @@ export function hitTarget(m: ReturnType<typeof project> | undefined, x: number, 
 }
 const steps: Record<string, string> = { home: 'nest', land: 'perch', dive: 'prey', seek: 'prey', stoop: 'prey', talon: 'flip', slit: 'roll', openSea: 'sun', soarHome: 'mate', reach: 'thermal', lead: 'sun', join: 'mate', drop: 'drop', watch: 'family', lift: 'up', herd: 'swarm', chase: 'sprint', eagle: 'eagle', split: 'swarm', pass: 'mate', crosswind: 'quill' }
 const labels: Record<string, string> = { tuck: '俯衝', family: '餵食', brake: '降落', up: '離開氣流', quill: '撿羽毛', roll: '側翻', flip: '翻身接食', sprint: '衝刺', drop: '放手', prey: '接住', eagle: '趕走金鵰', swarm: '趕鳥' }
-const icon = (k: string) => k === 'family' ? I.chicks : I[k as keyof typeof I] ?? I.prey
+const icon = (k: string) => k === 'ascend' ? I.up : k === 'family' ? I.chicks : I[k as keyof typeof I] ?? I.prey
 // 同一組最多三格，合併自動接住、盤旋與滑翔，避免顯示不存在的手勢。
 export function track(c: Cruise) {
   const s = c.s
+  if (c.storm) return { row:['family','shield','beacon'], active:s.step === 0 ? 0 : c.target.kind === 'beacon' ? 2 : 1 }
   if (!s.mi) return { row:['prey','nest','family'], active:c.nearNest ? 2 : s.step === 1 ? 0 : 1 }
   if (s.mission.catchRun) return { row:['prey','mate',c.nearNest ? 'family' : 'nest'],
     active:c.target.kind === 'mate' ? 1 : s.cur.id === 'talon' ? 0 : 2 }
@@ -199,14 +200,20 @@ export class Guidance {
   draw(c: Cruise, cam: PerspectiveCamera, intro: boolean, dt: number) {
     const s = c.s, hud = this.hud, b = hud.tuck, root = b.parentElement!
     const nest = c.showingNest
-    const ready = !intro && c.ready, mode = ready ? c.action : ''
+    const ready = !intro && c.ready, mode = ready || c.storm && !c.firing ? c.action : ''
     const swap = !!s.save.cnt.swap
     const k = [s.mi, s.step, c.nearNest, s.ring.on, ready || c.firing, c.target.kind, s.mission.name, intro].join('/')
     if (this.key !== k) {
       this.key = k
+      root.classList.toggle('stormFlight', !!c.storm)
+      b.classList.toggle('waiting', !!c.storm && !ready)
       const { row, active } = track(c)
       this.objective = row[active]
       this.group.innerHTML = row.map((t,n) => `<i class="${n === active ? 'now' : n < active ? 'done' : ''}">${icon(t)}${n < active ? I.check : ''}</i>`).join('')
+      if (c.storm && active === 1) {
+        const n = c.storm.passed
+        this.group.querySelector('.now')!.insertAdjacentHTML('beforeend', '<b>'+'●'.repeat(n)+'○'.repeat(3-n)+'</b>')
+      }
     }
     const viewport = [VIEW.w, VIEW.h, VIEW.top, VIEW.bottom, VIEW.left, VIEW.right, swap].join('/')
     if (this.viewport !== viewport) {
@@ -221,14 +228,15 @@ export class Guidance {
       b.dataset.action = mode
       if (mode) {
         b.innerHTML = icon(mode) + `<span>${I.finger}</span>`
-        b.setAttribute('aria-label', labels[mode] ?? mode)
+        b.setAttribute('aria-label', c.storm ? s.cur.text : labels[mode] ?? mode)
         b.animate([{ transform:'scale(.74)' }, { transform:'scale(1.08)' }, { transform:'none' }], 240)
       }
     }
     b.classList.toggle('showHand', c.demo)
     root.classList.toggle('correcting', c.returning)
-    hud.stick.classList.toggle('guideSide', !!c.side && !c.firing && !ready)
-    if (c.side) hud.stick.style.setProperty('--side', String(c.side))
+    const side = c.side || c.stormHint
+    hud.stick.classList.toggle('guideSide', !!side && !c.firing && !ready)
+    if (side && hud.stick.style.getPropertyValue('--side') !== String(side)) hud.stick.style.setProperty('--side', String(side))
     if (!guideVisible(c, intro)) { this.hide(); return }
     if (!this.last) root.classList.remove('noTarget')
     const m = settle(project(c, cam, VIEW, nest), this.last, dt)

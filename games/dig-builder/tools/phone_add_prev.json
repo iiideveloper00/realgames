@@ -24,6 +24,36 @@
     ["shot","煙囪倒下"],
     ["wait",4400],
     ["fps","倒塌_慢4倍"],
-    ["shot","公園"]
+    ["shot","公園"],
+    ["js","(async()=>{for(let i=0;!window.__game&&i<600;i++)await new Promise(r=>setTimeout(r,100));return await window.__game.tunnel(30)})()"],
+    ["wait",1300],
+    ["mark"],
+    [
+      "js",
+      "(async()=>{let d=window.__game.game.tunnel,p=d.g.hud.points.slice();if(!d.down(p[0],p[1]))throw Error('刀盤');for(let i=2;i<p.length;i+=2)d.move(p[i],p[i+1]);d.up(p.at(-2),p.at(-1));let [x,y]=d.handle;d.down(x,y);d.up(x,y);return 'ok'})()"
+    ],
+    ["wait",8200],
+    ["shot","山嶺環片"],
+    ["wander",4,99,"x"],
+    ["fps","山嶺掘進_慢4倍"],
+    ["js","window.__game.tunnel(31,'')"],
+    ["wait",1200],
+    ["mark"],
+    [
+      "js",
+      "(async()=>{let d=window.__game.game.tunnel,p=d.g.hud.points.slice();if(!d.down(p[0],p[1]))throw Error('刀盤');for(let i=2;i<p.length;i+=2)d.move(p[i],p[i+1]);d.up(p.at(-2),p.at(-1));let [x,y]=d.handle;d.down(x,y);d.up(x,y);return 'ok'})()"
+    ],
+    ["wait",3700],
+    ["shot","海峽滲水"],
+    ["wander",6,99,"x"],
+    ["fps","海峽潛盾_慢4倍"],
+    ["js","window.__game.tunnel(31,'exit')"],
+    ["mark"],
+    ["wait",1500],
+    ["shot","貫通"],
+    ["wait",5800],
+    ["shot","首班車"],
+    ["wait",2650],
+    ["fps","通車_慢4倍"]
   ]
 }

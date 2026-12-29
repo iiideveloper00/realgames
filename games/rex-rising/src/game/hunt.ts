@@ -18,11 +18,12 @@ function raptorCount(g: Game) {
 }
 /** 每日狩獵：日期當種子，決定地區、天候、主目標、轉折與兩個挑戰。完全離線，同一天每個人都一樣 */
 export type Goal = 'ambush' | 'stalk' | 'duel' | 'trike' | 'anky' | 'fish' | 'guard' | 'ferry' | 'pincer'
-export type Area = 'bay' | 'caldera' | 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
+export type Area = 'pass' | 'bay' | 'caldera' | 'meadow' | 'valley' | 'coast' | 'ridge' | 'ash' | 'nest' | 'river' | 'south'
 export type Twist = 'thieves' | 'storm' | 'stampede' | 'king'
 export type Chal = 'nohurt' | 'fast' | 'amber' | 'fewroar' | 'unseen' | 'push' | 'dodge' | 'mosa' | 'eggs'
 export type Spec = { day: string; area: Area; sky: string; goal: Goal; goal2?: Goal; twist: Twist; chal: [Chal, Chal]; seed: number; free?: boolean }
 export const AREAS: Record<Area, { name: string; c: [number, number]; c2: [number, number]; e: [number, number]; e2?: [number, number]; goals: Goal[]; sky: string[]; hide: [number, number]; amb: string; view: [number, number, number] }> = {
+  pass: { name: '遷徙山口', c: [-90, -110], c2: [-36, -120], e: [0, -42], goals: ['anky', 'duel', 'trike'], sky: ['dusk', 'erupt', 'dawn'], hide: [-75, -114], amb: 'amb_ash', view: [0.46, 24, 7] },
   caldera: { name: '灰燼山脊', c: [-145, -112], c2: [-190, -88], e: [-103, -78], goals: ['duel', 'trike', 'anky'], sky: ['erupt', 'dusk', 'night'], hide: [-170, -124], amb: 'amb_ash', view: [0.86, 28, 6] },
   meadow: { name: '草原', c: [78, 126], c2: [112, 104], e: [6, 126], goals: ['ambush', 'stalk', 'trike', 'duel'], sky: ['dawn', 'day', 'dusk', 'rain', 'mist', 'storm'], hide: [46, 146], amb: 'amb_forest', view: [0.9, 26, 7] },
   valley: { name: '河谷', c: [16, -48], c2: [180, -12], e: [-34, 26], goals: ['trike', 'duel', 'stalk'], sky: ['day', 'mist', 'rain', 'night', 'dawn'], hide: [8, -70], amb: 'amb_forest', view: [1.7, 26, 6] },
@@ -54,7 +55,7 @@ const OWN: Record<Goal, Chal> = { ambush: 'fewroar', stalk: 'unseen', duel: 'pus
 const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 /** 大河和南原：走過「渡河」以後才會抽到 */
-export const SOUTH: Area[] = ['river', 'south', 'bay']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'caldera' && !SOUTH.includes(a))
+export const SOUTH: Area[] = ['river', 'south', 'bay']; const OLD = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'caldera' && a !== 'pass' && !SOUTH.includes(a))
 function make(seed: number, day: string, area?: Area, avoid?: Spec, used?: Record<string, number>, ext = false, primary?: Goal): Spec {
   const ridge: Area[] = ext && day >= '2026-12-29' ? ['caldera'] : []
   const all: Area[] = ext ? [...OLD, 'river', 'south', 'river', 'south', ...ridge] : OLD
@@ -76,7 +77,8 @@ export function daily(d = new Date()): Spec {
       s = make(hash(k), k, undefined, prev, used, i >= 7)
     } else {
       const slot = i - 10, [area, goal] = route[slot % route.length]
-      const a = area === 'bay' && Math.floor(slot / route.length) % 2 ? 'river' : area
+      const alternate = Math.floor(slot / route.length) % 2
+      const a = alternate && area === 'ridge' ? 'pass' : alternate && area === 'bay' ? 'river' : area
       s = make(hash('bay/' + k), k, a, prev, used, false, goal)
     }
     used[s.twist] = i + 1; days.push(s)

@@ -1611,3 +1611,74 @@ test('運木線濕彎自動撒砂，不記學會',async()=>{
   for(let i=0;i<90;i++){g.tick(1/60);sand ||= g.sim.sand}
   assert.ok(sand && !g.did('steady'))
 })
+
+test('霧中推車只在接觸後生效，停住只幫一步，隔離量測存檔並釋放乘客',async()=>{
+  const tab=await page(),g=await lumberTrip(tab),G=tab.measurementAPI(g),u=g.ui
+  const before=[key,key+'-b',key+'-progress'].map(k=>tab.disk.get(k))
+  G.fog('approach');u.onAct()
+  assert.ok(!g.fog.pushed && !g.did('push'))
+  G.fog('contact')
+  for(let i=0;i<5*60;i++)g.tick(1/60)
+  assert.equal(g.guide.hand,'tap')
+  assert.ok(!g.fog.pushed && !u.el.context.matches('.hide'))
+  u.frozen=true;u.onAct()
+  for(let i=0;i<600;i++)g.tick(1/60)
+  assert.ok(!g.fog.pushed)
+  u.frozen=false
+  for(let i=0;i<25*60;i++)g.tick(1/60)
+  assert.ok(g.fog.pushed && g.guide.awaitInput && !g.did('push') && !g.sim.v)
+  const root=g.fog.root, old=g.windows.slice()
+  G.fog('contact')
+  assert.ok(!root.parent && old.every(q=>!q.g.parent))
+  u.onAct();u.onAct()
+  assert.ok(g.fog.pushed && g.did('push') && !g.fog.aided)
+  G.fog('summit')
+  for(let i=0;i<300;i++)g.tick(1/60)
+  assert.ok(g.finale && g.windows.every(q=>q.p.wantWave))
+  for(const id of ['destination','master','context','lamps'])assert.ok(u.el[id].matches('.hide'))
+  for(let i=0;i<300;i++)g.tick(1/60)
+  assert.equal(g.st,'result')
+  assert.deepEqual([key,key+'-b',key+'-progress'].map(k=>tab.disk.get(k)),before)
+})
+test('霧線在同一里程接續頂車前後，舊分頁不可倒退推板',async()=>{
+  const {MISSIONS}=await import('../src/missions.ts')
+  const {behind}=await import('../src/save.ts')
+  const tab=await page(),g=await lumberTrip(tab),m=MISSIONS.find(m=>m.fog)
+  g.fast=true;g.start(m);g.fast=false
+  g.ui.setLever(1)
+  for(let i=0;i<6000 && !g.fog.touching;i++) {
+    g.tick(1/60)
+    if(g.guide.action==='horn')g.ui.onAct()
+  }
+  assert.ok(g.fog.touching && !g.did('push'))
+  const prior=tab.load().ck
+  g.title();g.press('go')
+  assert.ok(g.fog.touching && g.guide.action==='push')
+  g.ui.onAct()
+  const now=tab.load().ck
+  assert.ok(now.fog.pushed && behind(prior,now) && !behind(now,prior))
+  g.title();g.press('go')
+  assert.ok(g.fog.pushed && !g.fog.touching && g.guide.phase===2)
+  assert.equal(g.guide.action,'')
+})
+test('雪崩移動目標的光路每秒至多更新十四次，換操作即重畫',async()=>{
+  const {Guidance}=await import('../src/guide.ts')
+  const {DD}=await import('../src/route.ts')
+  const {PerspectiveCamera,Vector3}=await import('three')
+  const a=new Guidance(),cam=new PerspectiveCamera(54,2,.1,2000)
+  a.avalanche=true;a.key='ava';a.point=new Vector3()
+  let draws=0
+  for(let i=0;i<60;i++){
+    const s=410+i*.2
+    DD.pos(s-12,cam.position);cam.position.y+=5
+    DD.pos(s+24+i*.04,a.point);cam.lookAt(a.point)
+    a.target=s+24+i*.04
+    const prev=a.due
+    a.project(DD,s,cam,i/60)
+    if(a.due!==prev)draws++
+    assert.ok(Math.abs(a.from-s)<1.7)
+  }
+  assert.ok(draws>=11 && draws<=14)
+  a.key='next';a.target=500;a.project(DD,422,cam,1)
+  assert.equal(a.to,500)
+})

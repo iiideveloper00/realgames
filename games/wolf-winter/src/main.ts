@@ -8,6 +8,7 @@ else import('./game/game').then(async ({ Game }) => {
   const at = async (ty: any, seed: number, o: any) => { const T = (await dev()).outing(ty, seed, o); return () => g.trip(T, o.cp || 0) }
   const dbg = { g, S,
     fresh: () => { sandbox(); reset();g.title();g.titlePanel() },
+    raven: (point: 'start' | 'bear' | 'food' | 'final' = 'start') => g.ravenScene(point),
     roundup: (chapter: 15 | 16 = 15, point: 'start' | 'gust' | 'final' = 'start') => g.roundupScene(chapter, point),
     slope: (chapter: 13 | 14 = 13, point: 'start' | 'rescue' | 'final' | 'howl' = 'start') => g.slopeScene(chapter, point),
     stats: () => g.stats(), jump: (m: number, cp = 0) => g.begin(m, cp), set: (o: Partial<Record<'warmth' | 'food' | 'sta' | 'hp', number>>) => Object.assign(g, o), wipe: () => { wipe(); location.reload() }, save, /** 現在寫到哪一份 */ key: saveKey,

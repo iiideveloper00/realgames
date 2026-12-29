@@ -11,6 +11,7 @@ export type Running = {
   lone?: { trust: number; t: number; x: number; z: number; px: number; pz: number }
   descent?: { at: number; x: number; gap: number; stuck: number; assisted: boolean; steered?: boolean
     flight?: { takeoff: number; speed: number; good: boolean } }
+  raven?: { x: number; z: number; following: boolean; waiting: boolean }
   herd?: { at: number; x: number; posts: number[]; angles: number[]; wait: number; helped: boolean; manual: boolean; gust: boolean; errors: number; late: boolean }
   beat?: { waiting: number; misses: number }
 }

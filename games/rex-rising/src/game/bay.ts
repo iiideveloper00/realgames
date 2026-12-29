@@ -286,7 +286,7 @@ export async function playBay(m: Missions, cp: Chapter) {
   const b = new Bay(g, cp, r)
   while (b.run.step < total(cp)) await b.round(() => m.onEnd?.())
   const score = rank(b.run)
-  g.hud.card('<h2>' + (cp === 18 ? '大河口' : '鱷灣') + '</h2><div class="un">' + '★'.repeat(score) + '☆'.repeat(3 - score) + '</div><div><button id="fin">回巢</button><button class="b2" id="nextBay">' + (cp === 18 ? '鱷灣 ▶' : '再戰') + '</button></div>')
+  g.hud.card('<h2>' + (cp === 18 ? '大河口' : '鱷灣') + '</h2><div class="un">' + '★'.repeat(score) + '☆'.repeat(3 - score) + '</div><div><button id="fin">回巢</button><button class="b2" id="nextBay">' + (cp === 18 ? '鱷灣 ▶' : '火山大遷徙 ▶') + '</button></div>')
   let choice = ''
   document.getElementById('fin')!.onclick = () => { choice = 'home' }
   document.getElementById('nextBay')!.onclick = () => { choice = 'next' }
@@ -296,6 +296,6 @@ export async function playBay(m: Missions, cp: Chapter) {
     return !!choice || released && g.input.keyAct()
   })
   g.hud.card(null)
-  if (choice === 'next') void m.run(19)
+  if (choice === 'next') void m.run(cp + 1)
   else m.onEnd?.()
 }

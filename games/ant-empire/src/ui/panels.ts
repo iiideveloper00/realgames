@@ -141,7 +141,7 @@ export class Panels {
     this.p.chap.innerHTML = `${CLOSE.replace('</header>','<button class="rnd" data-a="daily" aria-label="每日遠征">'+I.day+'</button></header>')}${land(0)}${land(1)}${land(2)}`
   }
   private daily() {
-    const emblem=(id:GoalId)=>id==='flood'?I.rain:pic(GOALS[id].pic)
+    const emblem=(id:GoalId)=>id==='march'?I.file:id==='flood'?I.rain:pic(GOALS[id].pic)
     const s = this.g.save, today = dayKey(), d = this.dateFor(this.day), m = dayMission(d), G = GOALS[d.goal], rec = s.days[d.key], b = s.dbest[d.goal], tm = makeDay(shift(today, 1)), week = Array.from({ length: 7 }, (_, i) => shift(today, i - 6))
     const stamps=(Object.keys(GOALS) as GoalId[]).map(id=>
       '<i class="medal tier'+(s.stamps[id]??0)+(id===d.goal?' current':'')+'">'+emblem(id)+'</i>').join('')
@@ -166,7 +166,7 @@ export class Panels {
     }
     this.p.result.innerHTML = `<button class="rnd hm" data-a="title" aria-label="回開頭">${I.home}</button><button class="won" data-a="more" aria-label="這一局的紀錄">${stars(n, true)}</button>
       <div class="more"><ol>${r.tags.map((t, i) => `<li class="${r.stars[i] ? 'on' : ''}">${I.star}${t}</li>`).join('')}</ol><div class="nums"><span class="${r.record ? 'rec' : ''}">${low ? I.clock + mmss(Math.ceil(r.time)) : I.food + r.got}${r.record ? I.crown : ''}</span>${low && r.got ? `<span>${I.food}+${r.got}</span>` : ''}${r.lost ? `<span>${I.ant}−${r.lost}</span>` : ''}</div>${this.rank()}<div class="row dock"><button data-a="again" aria-label="再玩一次">${I.again}</button><button data-a="nest" aria-label="蟻巢">${I.nest}</button></div></div>
-      <div class="row foot">${N ? `<button class="go" data-a="next" aria-label="${N.kind === 'story' ? CH[N.ch][N.i].name : '自由覓食'}">${I.play}${pic(img)}${N.kind==='story'?CH[N.ch][N.i].name:'自由覓食'}</button>` : n ? `<button class="go" data-a="nest" aria-label="回蟻巢">${I.nest}</button><div class="tmr">${I.day}${this.scene(makeDay(shift(dayKey(), 1)))}</div>` : `<button class="go" data-a="again" aria-label="再玩一次">${I.again}${pic(r.pic)}</button>`}</div>`; this.show('result'); if (n) g.audio.play('star'); if (!g.burrow && !g.living) this.fly(r); if (d) delay(() => { if (g.mode === 'result') g.say('end') }, 900)
+      <div class="row foot">${N ? `<button class="go" data-a="next" aria-label="${N.kind === 'story' ? CH[N.ch][N.i].name : '自由覓食'}">${I.play}${pic(img)}${N.kind==='story'?CH[N.ch][N.i].name:'自由覓食'}</button>` : n ? `<button class="go" data-a="nest" aria-label="回蟻巢">${I.nest}</button><div class="tmr">${I.day}${this.scene(makeDay(shift(dayKey(), 1)))}</div>` : `<button class="go" data-a="again" aria-label="再玩一次">${I.again}${pic(r.pic)}</button>`}</div>`; this.show('result'); if (n) g.audio.play('star'); if (!g.march && !g.burrow && !g.living) this.fly(r); if (d) delay(() => { if (g.mode === 'result') g.say('end') }, 900)
   }
   /** 每顆新的星星飛到主角身邊，落地的地方站起一隻新同伴 */
   private fly(r: Result) {
@@ -179,7 +179,8 @@ export class Panels {
   // 暫停頁的問號直接指向目前這一步。
   private help() {
     const g=this.g
-    if(g.living)g.living.replay()
+    if(g.march)g.march.replay()
+    else if(g.living)g.living.replay()
     else if(g.burrow)g.burrow.replay()
     else g.coach.replay()
     g.resume()
@@ -192,7 +193,7 @@ export class Panels {
       const key=(a:string,icon:string,name:string,on=false)=>'<button class="rnd'+(on?' selected':'')+'" data-a="'+a+'" aria-label="'+name+'">'+icon+'</button>'
       this.p.menu.innerHTML='<div class="holds">'+key('ask-title',I.back,'存檔回開頭')+key('ask-restart',I.again,'重來')+key('help',I.help,'操作示範')+this.portal()+
         key('swap',I.sides,'左右手互換',s.swap)+key('assist',I.hand,'幫忙',s.assist)+key('chap',I.map,'選關')+key('set',I.gear,'設定')+
-        (this.g.burrow||this.g.living?'':key('visit',I.nest,'進巢'))+'</div><div class="vols">'+vols+'</div><button class="rnd big" data-a="resume" aria-label="繼續">'+I.play+'</button>'
+        (this.g.march||this.g.burrow||this.g.living?'':key('visit',I.nest,'進巢'))+'</div><div class="vols">'+vols+'</div><button class="rnd big" data-a="resume" aria-label="繼續">'+I.play+'</button>'
       return
     }
     this.p.menu.innerHTML = `<div class="row"><button class="rnd" data-a="back" aria-label="返回">${I.back}</button><button class="rnd" data-a="album" aria-label="標本冊">${I.book}</button></div><div class="cols"><div><div class="opt">${I.eye}<div class="seg">${[['auto', '自動'], ['low', '低'], ['mid', '中'], ['high', '高']].map(([k, n]) => `<button data-a="q" data-k="${k}" class="${s.quality === k ? 'on' : ''}">${n}</button>`).join('')}</div></div><div class="opt">${I.buzz}<button class="sw${s.buzz ? ' on' : ''}" data-a="buzz" aria-label="震動"><u></u></button></div><div class="opt">${I.batt}<button class="sw${s.eco ? ' on' : ''}" data-a="eco" aria-label="省電：30 格、低解析度"><u></u></button></div></div><div>${vols}</div></div>${this.g.mode==='pause'?'':'<button class="lnk" data-a="new" aria-label="清除進度">'+I.trash+'</button>'}`

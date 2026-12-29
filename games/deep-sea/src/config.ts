@@ -79,6 +79,7 @@ export const MISSIONS: Mission[] = [
   { name: '沉艦打撈・斷艙', pic: 'wreck', at: [64,-392,-426], in: [64,-424,-395,Math.PI], sub: '868 m', ship: { x: 88, z: -388 }, hull: 2, reward: 1100, after: 12, ch: ['沒有翻轉', '無碰撞・210 秒內'] },
   { name: '冰層之下・極光', pic: 'ice', at: [913,-137,-10], in:[900,-10,18,0], sub:'浮冰 10 m', ship:{x:900,z:52}, hull:1, reward:740, after:13, ch:['沿線融冰','90 秒內'] },
   { name: '冰層之下・白鯨', pic: 'ice', at: [905,-184,-10], in:[900,-10,18,0], sub:'冰緣 10 m', ship:{x:900,z:52}, hull:1, reward:1250, after:14, ch:['沿線融冰','每孔餘 9 秒'] },
+  { name:'海龜回家', pic:'reef', at:[-155,28,-6], in:[-155,-5,41,0], sub:'月光淺灘 6 m', ship:{x:-155,z:52}, hull:0, reward:1350, after:15, ch:['親自引路','親自驅魚剪網'] },
 ]
 export const DAILY = 99
 export const iceSave = /^ice:(14|15|99):(\d{1,8}):([0-5]):(-?\d{1,6}):(-?\d{1,6}):(\d{1,9}):(\d{1,5}):(-?\d{1,5}):([01]):([01]):([01]):([01])(?::(\d{1,4}))?$/

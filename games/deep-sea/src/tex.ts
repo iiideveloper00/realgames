@@ -6,7 +6,7 @@ export type Tex = Record<string, THREE.Texture>
 /** 首頁和第一潛就看得到的／其他海域的。排在前面的先載 */
 export const EARLY = ['sky', 'sand', 'reef', 'coral', 'fusilier', 'turtleskin', 'shell', 'manta', 'angelfish', 'seafan', 'basalt'], LATE = ['sixgill', 'rust', 'squid', 'chimney', 'spermwhale', 'lanternfish', 'angler', 'whaleshark', 'mola', 'oarfish', 'seal', 'icefish', 'ice', 'wood', 'porcelain', 'glacier', 'dish']
 /** 晚載的貼圖哪幾關看得到（99＝每日下潛）；有人按了要等的時候，先載那一關的 */
-export const LATE_AT: Record<string, number[]> = { sixgill: [1, 2, 7, 9], rust: [1, 13], squid: [2, 9], chimney: [2, 9], spermwhale: [1, 2, 7, 9], lanternfish: [1, 2, 7, 9], angler: [1, 2, 7, 9], whaleshark: [3, 99], mola: [3, 99], oarfish: [99], seal: [5], icefish: [5], ice: [5], wood: [4, 8], porcelain: [4, 8], glacier: [5], dish: [8] }
+export const LATE_AT: Record<string, number[]> = { sixgill: [1, 2, 7, 9, 16], rust: [1, 13], squid: [2, 9], chimney: [2, 9], spermwhale: [1, 2, 7, 9], lanternfish: [1, 2, 7, 9], angler: [1, 2, 7, 9], whaleshark: [3, 99], mola: [3, 99], oarfish: [99], seal: [5], icefish: [5], ice: [5], wood: [4, 8], porcelain: [4, 8], glacier: [5], dish: [8] }
 /** 讀不到就再試一次，不因為一次斷線整個載入失敗 */
 const get = async (u: string) => { for (let i = 0; ; i++) try { const r = await fetch(u); if (!r.ok) throw new Error(u); return r } catch (e) { if (i) throw e; await new Promise((r) => setTimeout(r, 300)) } }
 export const bin = async (u: string) => (await get(u)).arrayBuffer()

@@ -12,6 +12,8 @@ if(resolve(process.argv[1])===fileURLToPath(import.meta.url)){
 export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
   const {Helm}=await import('../src/helm.ts')
   const {SPECIES}=await import('../src/config.ts')
+  const {Ocean}=await import('../src/ocean.ts')
+  const {Flora,loadFlora}=await import('../src/world.ts')
   const {Life}=await import('../src/creatures.ts')
   const {Vector3:V,Texture,Object3D,Matrix4}=await import('three')
   let seed=2401
@@ -28,6 +30,12 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
     bag:{p:new V()},snow:snowSub(),tow:{p:new V(),v:new V(),cd:0},pg:new V(),pl:new V(),pk:{p:new V(),id:''},
     pull:new V(),hail:new V(),jet:{t:0},prep:()=>({complete:true,naturalWidth:0})})
   d.base.set=noop
+  const {Scene,MeshStandardMaterial,ShaderLib}=await import('three')
+  const ocean=new Ocean(new Scene(),{},400,2)
+  Object.assign(g.ocean,{dome:ocean.dome,surf:ocean.surf})
+  const floraFile=readFileSync(new URL('../public/bake/f1.bin',import.meta.url))
+  loadFlora(floraFile.buffer.slice(floraFile.byteOffset,floraFile.byteOffset+floraFile.length))
+  g.flora.sets=new Flora(g.texs.t,new MeshStandardMaterial(),.8).sets
   const life=new Life(g.texs.t,.6,new Texture())
   life.addPoints('tubeworm',g.flora.wormP,1)
   life.addPoints('squatlobster',g.flora.crabP,.8)
@@ -65,13 +73,13 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
       assert.deepEqual([x+px('width')/2,y+px('height')/2],[nav.actionX,nav.actionY])
     }
     g.cam.aspect=w/VP.h;g.cam.updateProjectionMatrix()
-    const cases=process.env.DAYS?[...days.keys()]:process.env.OTHER?[3,4,5,6,7,8,9,11,12,13]:[0,1,2,10,14,15]
-    for(const item of cases)for(const who of (process.env.DAYS||process.env.OTHER?'c':'abcd')){
+    const cases=process.env.MOON?[16]:process.env.DAYS?[...days.keys()]:process.env.OTHER?[3,4,5,6,7,8,9,11,12,13]:[0,1,2,10,14,15,16]
+    for(const item of cases)for(const who of (process.env.DAYS||process.env.OTHER?'c':item===16?'abcde':'abcd')){
       const day=days.get(item),m=day?99:item
       if(day)d.today=()=>day
       const label=[w,item,who].join('/')
       const save=fresh()
-      for(let i=0;i<Math.min(16,m);i++)save.fin[i]=1
+      for(let i=0;i<Math.min(MISSIONS.length,m);i++)save.fin[i]=1
       save.ups.hull=day?2:MISSIONS[m].hull
       if(day||process.env.OTHER)save.rs={m,ck:''}
       const read=storage(save)
@@ -96,10 +104,21 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
           assert.equal(new Set(nav.oldStep.slice(0,-1).split(',')).size,3,label+' distinct steps')
           assert.equal(nav.strip.innerHTML.match(/class="next"/g)?.length,1,label+' current step')
           assert.ok(nav.at.toArray().every(Number.isFinite) && nav.route.length && nav.route.at(-1).equals(nav.at),label+' goal')
+          if(g.moon){
+            const moon=g.moon
+            assert.equal(nav.at.distanceTo(moon.target),0)
+            assert.equal(nav.distance,moon.distance)
+            assert.ok(moon.young.slice(0,moon.count).every(p=>p.distanceTo(moon.light)<10||moon.finale))
+            assert.equal(g.hud.hud.classList.contains('moonShow'),!!(moon.busy||moon.intro))
+            if(!moon.busy&&!moon.intro){
+              assert.ok(nav.range.textContent)
+              assert.equal(nav.button.hidden,!moon.action)
+            }
+          }
           if(f && !f.cutting){
             assert.ok(f.target[0]>=878 && f.target[0]<=922 && f.dz>=0 && nav.at.x===f.target[0] && nav.at.z===f.target[1],label+' ice lane')
           }
-          if(!nav.busy&&!g.descending&&!g.dv.c2?.tow&&!g.floe){
+          if(!nav.busy&&!g.descending&&!g.dv.c2?.tow&&!g.floe&&!g.moon){
             let start=g.sub.pos
             const probe=new V()
             for(const end of nav.route){
@@ -119,7 +138,7 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
             assert.ok(!g.floe.pad.hidden && g.floe.r>20 && g.floe.spot.style.transform,label+' ice ring')
             assert.ok(VP.h/2-g.floe.r-16>=(nav.opening?20:54),label+' ice versus steps')
             assert.ok(f.index>=0 && f.index<f.points.length,label+' breathing hole')
-          }else if(nav.opening||g.descending||g.shooting||g.hud.fly||d.c2?.cine||f?.opening||g.salvage?.h.finale||
+          }else if(g.moon?.busy||nav.opening||g.descending||g.shooting||g.hud.fly||d.c2?.cine||f?.opening||g.salvage?.h.finale||
             g.cl==='charge'||g.cl==='escape'||(['grab','fight'].includes(g.cl)&&!nav.action)){
             assert.ok(nav.mark.hidden && nav.trail.hidden && nav.halo.hidden,label+' cinematic '+sec)
           }else{
@@ -155,12 +174,12 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
             assert.ok(nav.actionX-52>=20 && nav.actionX+52<=w-20 && nav.actionY+52<=VP.h-20)
           }
         }
-        const state=[g.step,g.got.size,g.cl,g.hud.yn,d.c2.cur?.ph,Math.floor((d.c2.cur?.U?.s??0)/10),Math.floor((d.c2.cur?.Up?.s??0)/10),m===11?0:Math.floor((d.c2.cur?.settle??0)*3),Math.floor((d.c2.cur?.T?.s??0)/12),d.picked,d.shards,d.found.length,d.way.length,f?.index,!!f?.cutting,!!f?.opening,g.sonarShown].join(',')
+        const state=[g.moon?.index,g.moon?.action,!!g.moon?.finale,g.step,g.got.size,g.cl,g.hud.yn,d.c2.cur?.ph,Math.floor((d.c2.cur?.U?.s??0)/10),Math.floor((d.c2.cur?.Up?.s??0)/10),m===11?0:Math.floor((d.c2.cur?.settle??0)*3),Math.floor((d.c2.cur?.T?.s??0)/12),d.picked,d.shards,d.found.length,d.way.length,f?.index,!!f?.cutting,!!f?.opening,g.sonarShown].join(',')
         if(previous!==state){if(previous)good(sec);best=Infinity;previous=state}
         if(!g.descending && !f?.opening && sec-last>.2){
-          const dist=f?.cutting?-Math.abs(f.arc):f?f.distance:g.salvage?-g.salvage.h.y:m===5&&g.step===2&&d.way.length?g.sub.pos.distanceTo(d.way[0]):g.sub.pos.distanceTo(nav.at)
+          const dist=g.moon?g.moon.distance:f?.cutting?-Math.abs(f.arc):f?f.distance:g.salvage?-g.salvage.h.y:m===5&&g.step===2&&d.way.length?g.sub.pos.distanceTo(d.way[0]):g.sub.pos.distanceTo(nav.at)
           if(dist<best-(f?.cutting ? .25:1)){
-            if(Number.isFinite(best) && (f || g.sub.vel.lengthSq()>.2))good(sec)
+            if(Number.isFinite(best) && (g.moon || f || g.sub.vel.lengthSq()>.2))good(sec)
             best=dist
           }
         }
@@ -188,7 +207,13 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
         }
         else if(sec>=next){
           drawing=false
-          if(wrong||who==='b'){
+          if(who==='e'&&sec%24<7&&!nav.action){
+            z.pointerup(contact(1))
+            z.pointerdown(contact(1,108,VP.h-86))
+            const a=Math.random()*Math.PI*2
+            z.pointermove(contact(1,108+52*Math.sin(a),VP.h-86-52*Math.cos(a)))
+            next=sec+.37
+          }else if(wrong||who==='b'||who==='e'){
             if(!wrong)z.pointerup(contact(1))
             if(!wrong && !nav.button.hidden)press()
             else{
@@ -212,21 +237,26 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
       await new Promise(r=>setImmediate(r))
       assert.ok(screen.result && (day?read().log[day.key]:read().fin[m]),label+' settlement')
       assert.ok(first<=10 && gap<=15 && !fail && checks && progress,label+' '+JSON.stringify({first,gap,fail}))
+      if(g.moon){
+        assert.equal(g.moon.count,8);assert.ok(g.moon.finale>=12)
+        if(who==='b'||who==='c'){assert.ok(g.s.lab.guide&&g.s.lab.snip&&g.s.lab.flare);assert.ok(g.moon.stars().every(Boolean),label)}
+      }
       if(who==='c'&&m>=14)assert.ok(!g.s.lab.melt)
       screen.ok();assert.equal(g.mode,'dock')
       g.back();assert.equal(g.mode,'title')
-      results.push({w,m:item,who,first:first.toFixed(1),gap:gap.toFixed(1),fail,checks,manual})
+      results.push({w,m:item,who,seconds:d.time.toFixed(1),first:first.toFixed(1),gap:gap.toFixed(1),fail,checks,manual})
     }
   }
   for(const r of results)t.diagnostic(Object.values(r).join(' '))
 
-  if(process.env.OTHER||process.env.DAYS)return
+  if(process.env.OTHER||process.env.DAYS||process.env.MOON)return
   // No input: assistance is visible but can't teach a photo, a gesture, or the controls.
   const matrix=new Matrix4(),pos=new V()
   for(const [w,h] of [[640,300],[1200,540],[915,412]]){
     VP.w=w;VP.h=h;g.cam.aspect=w/h;g.cam.updateProjectionMatrix()
     g.s=fresh();storage(g.s);g.raw=JSON.stringify(g.s);g.toTitle();screen.play()
-    let width=Infinity,peak=0
+    const widths={angelfish:Infinity,fusilier:Infinity}
+    let peak=0
     const movement=[]
     for(let j=0;j<1800;j++){
       const prev=nav.marker, fish=nav.fish
@@ -247,16 +277,18 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
       assert.ok(school.mesh.visible && school.mesh.count>0)
       school.mesh.getMatrixAt(0,matrix)
       assert.ok(new V().setFromMatrixPosition(matrix).distanceTo(nav.at)<.001,'fish at pin '+j)
-      if(nav.fish.id==='angelfish'){
+      if(nav.fish.id==='angelfish'||nav.fish.id==='fusilier'){
         const geo=school.mesh.geometry
         if(!geo.boundingBox)geo.computeBoundingBox()
         const x=z=>new V(0,0,z).applyMatrix4(matrix).project(g.cam).x
-        width=Math.min(width,Math.abs(x(geo.boundingBox.max.z)-x(geo.boundingBox.min.z))*w/2)
+        widths[nav.fish.id]=Math.min(widths[nav.fish.id],Math.abs(x(geo.boundingBox.max.z)-x(geo.boundingBox.min.z))*w/2)
       }
     }
     assert.ok(movement.length===30 && peak<=4.001,'stationary marker '+w+' '+peak)
-    assert.ok(width>=60 && Number.isFinite(width),'first fish width '+width)
-    t.diagnostic(w+' first fish minimum width '+width.toFixed(1)+' px, stationary peak '+peak.toFixed(2)+' px/s')
+    for(const [id,width] of Object.entries(widths)){
+      assert.ok(width>=60 && Number.isFinite(width),id+' width '+width)
+      t.diagnostic(w+' '+id+' min '+width.toFixed(1)+' px, stationary peak '+peak.toFixed(2)+' px/s')
+    }
     assert.ok(nav.assisted && !g.s.lab.scan && !g.s.tut && g.got.size===1 && g.mode==='dive','one idle step')
   }
   g.dive(0,'restart')
@@ -312,6 +344,84 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
   g.inp.clear()
   assert.ok(!g.inp.point && !g.inp.sway)
   g.dock();g.toTitle()
+  // Use the actual title button and deferred launch, including a late sixgill texture.
+  const {Hud}=await import('../src/hud.ts')
+  const {migrate}=await import('../src/save.ts')
+  const dom=globalThis.document,create=dom.createElement,nodes=[],title=g.hud.title
+  dom.createElement=k=>{
+    const n={...create(k),insertAdjacentHTML:noop}
+    nodes.push(n);return n
+  }
+  g.s=migrate({v:1,done:3,tut:true,rs:null,ups:{hull:2},fin:Object.fromEntries(Array.from({length:16},(_,i)=>[i,2]))})
+  const read=storage(g.s),water=g.ocean.surf.material
+  Object.assign(g,{raw:JSON.stringify(g.s),full:false,earlyOk:false,jobs:[],texOk:new Set()})
+  g.texs.fallback=new Set()
+  g.hud.title=(...a)=>Hud.prototype.title.call({portalHome:Hud.prototype.portalHome,screen:noop},...a)
+  try{
+    g.toTitle()
+    assert.ok(nodes.some(n=>n.innerHTML.includes('下一站　海龜回家')))
+    nodes.find(n=>n.className==='go').onclick()
+  }finally{dom.createElement=create;g.hud.title=title}
+  assert.equal(g.pend,16)
+  g.earlyOk=true;g.ring();await Promise.resolve()
+  assert.equal(g.mode,'title')
+  g.texOk.add('sixgill');g.ring();await Promise.resolve()
+  assert.equal(g.mission,16);assert.equal(g.mode,'dive')
+  g.full=true
+  const root=g.moon.root
+  const shader=o=>{
+    const s={...ShaderLib.standard,uniforms:{}}
+    o.material.onBeforeCompile(s)
+    return s
+  }
+  const sand=shader(root.children[0]),fish=shader(life.schools[0].mesh)
+  assert.equal(sand.uniforms.uGuide.value,g.moon.light)
+  assert.ok(sand.fragmentShader.includes('lumBump(normal')&&sand.fragmentShader.includes('shadowFish'))
+  assert.ok(fish.vertexShader.includes('vGuideScale=')&&fish.fragmentShader.includes('vGuideScale>1.3'))
+  assert.ok(g.ocean.surf.material.fragmentShader.includes('float wake='))
+  assert.ok(g.ocean.dome.material.fragmentShader.includes('vec3 moon='))
+  let triangles=0
+  root.traverse(o=>{
+    if(o.isMesh)triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3*(o.count??1)
+  })
+  t.diagnostic('moon geometry including hidden hazards '+triangles+' triangles before sub, ocean and shadows')
+  assert.ok(triangles<200000)
+  const advance=n=>{for(let i=0;i<30*n;i++)g.tick(1/30)}
+  advance(3)
+  assert.ok(nav.demo&&!nav.mark.hidden&&nav.range.textContent)
+  advance(40)
+  assert.equal(g.moon.index,1)
+  assert.ok(nav.assisted&&!g.s.lab.guide)
+  g.dock()
+  assert.equal(root.parent,null);assert.equal(g.ocean.surf.material,water)
+  assert.match(read().rs.ck,/^moon:16:0:1:1:0:/)
+  g.depart()
+  assert.equal(g.moon.index,1)
+  g.dive(16,'moon:16:0:3:0:0:900')
+  advance(1)
+  const tap=contact(1,nav.marker.x,nav.marker.y)
+  z.pointerdown(tap);z.pointerup(tap)
+  advance(13)
+  assert.equal(nav.action,'flare')
+  advance(35)
+  assert.equal(g.moon.index,4)
+  assert.ok(nav.assisted && !g.s.lab.flare && g.s.lab.guide)
+  assert.match(g.moon.checkpoint(),/^moon:16:0:4:0:1:/)
+  g.dock();g.toTitle()
+  // Capture the pre-dive draw list with the underwater environment selected.
+  const prime=g.prime,env=g.scene.environment
+  g.ocean.envWater=new Texture()
+  let preflight=0
+  g.prime=os=>{
+    assert.equal(g.scene.environment,g.ocean.envWater)
+    for(const o of [g.dv.arch.group,...life.first,d.more.beasts.whaleshark.o,d.more.beasts.mola.o])assert.ok(os.includes(o))
+    preflight++
+  }
+  g.dive(3);g.dive(3)
+  assert.equal(preflight,1)
+  assert.equal(g.scene.environment,env)
+  g.prime=prime
+  g.dock();g.toTitle()
   const {measurement}=await import('../src/measure.ts')
   const api=measurement(g)
   const original=storage(g.s),snapshot=original()
@@ -322,7 +432,7 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
   }
   const document={querySelector(sel){assert.equal(sel,'.title .go');return {click:()=>screen.play()}}}
   let button=false
-  for(const name of ['controls_steps','newlevel_steps','newlevel2_steps','newlevel3_steps','newlevel4_steps']){
+  for(const name of ['controls_steps','newlevel_steps','newlevel2_steps','newlevel3_steps','newlevel4_steps','newlevel5_steps','phone_add']){
     const script=JSON.parse(readFileSync(new URL(name+'.json',import.meta.url),'utf8'))
     let shots=0,op=0
     for (const [cmd,v,x,y] of script.do) {
@@ -330,6 +440,7 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
       try {
         if(cmd==='js')await Function('window','document','setTimeout','return '+v)({__game:api},document,wait)
         else if(cmd==='wait')wait(noop,v)
+        else if(['mark','fps','cpu','wander'].includes(cmd))continue
         else if(cmd==='down'){
           button=!nav.button.hidden && Math.hypot(x-nav.actionX,y-nav.actionY)<52
           if(button)nav.button.onpointerdown(contact(v,x,y))
@@ -339,6 +450,11 @@ export async function run(t,{polarTrip,storage,noop,VP,fresh,MISSIONS,U}){
           if(button)nav.button.onpointerup(contact(v))
           else z.pointerup(contact(v))
         }else if(cmd==='shot'){
+          if(v==='魚影')assert.equal(nav.action,'flare')
+          if(v==='廢棄漁網'||v==='等待剪網')assert.equal(nav.action,'snip')
+          if(v==='強光'||v==='剪開漁網')assert.ok(g.moon.busy&&nav.mark.hidden)
+          if(v==='跟光集合')assert.equal(g.moon.count,2)
+          if(v==='磷光月海')assert.ok(g.moon.finale>6 && g.cam.position.y>0 && nav.mark.hidden)
           if(v==='一鍵充氣')assert.ok(g.salvage.h.held.includes(true))
           if(v==='目標在畫面外')assert.notEqual(nav.marker.edge,null)
           if(v==='逆向後帶回')assert.ok(nav.auto)

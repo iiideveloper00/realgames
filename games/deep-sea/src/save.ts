@@ -3,7 +3,7 @@ import { iceSave, MISSIONS, type ModId, type UpId } from './config'
 import type { Act } from './hud'
 
 /** 每一種操作做對過幾次；兩次以上就算會了 */
-export type Know = Act | 'melt' | 'inflate' | 'clasp' | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
+export type Know = Act | 'guide' | 'flare' | 'snip' | 'melt' | 'inflate' | 'clasp' | 'pulse' | 'jet' | 'still' | 'dodge' | 'shark' | 'way' | 'vent'
 type Score = { s: number; g: string; z?: string }
 export interface Save {
   leftHand?: boolean
@@ -47,7 +47,8 @@ export function migrate(o: any): Save {
     const code = m === 11 && /^pulse:[0-5]:[01]:[01]:[0-9]{1,9}(:[01])?$/.test(ck)
     const lift = (m === 12 || m === 13) && /^lift:[23]:[0-3]:[0-3]:\d{1,4}:\d{1,10}:\d{1,7}:\d{1,7}:[01](:\d{1,3}){2,3}$/.test(ck)
     const ice = iceSave.exec(ck)
-    s.ck = code || lift || (ice && +ice[1] === m) || ck && valid[m]?.includes(ck) ? ck : ''
+    const moon = (m===16 || m===99) && typeof ck==='string' && ck.startsWith('moon:'+m+':') && /^moon:(16:0|99:\d{8}):([0-9]|1[0-4]):[01]:[01]:\d{1,8}$/.test(ck)
+    s.ck = moon || code || lift || (ice && +ice[1] === m) || ck && valid[m]?.includes(ck) ? ck : ''
     s.rs = { m, ck: s.ck }
     if (m !== 9 || !s.ck) s.giantEye = false
   }

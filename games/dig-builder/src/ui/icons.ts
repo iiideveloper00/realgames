@@ -1,6 +1,8 @@
 const s = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const f = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="currentColor">${p}</svg>`;
 export const IC = {
+  grapple:s('<path d="M16 2v6M12 8h8M12 8 4 15l2 9 5 4-3-11 6-6m6-3 8 7-2 9-5 4 3-11-6-6"/><path fill="currentColor" d="m11 22 4-5 5 2 1 6-8 1Z"/>'),
+  unload:s('<path d="M15 3v12m-5-5 5 5 5-5M3 14l2 8h16l2-8m0 8h6v-6l-3-3h-2"/><circle cx="9" cy="26" r="2.2"/><circle cx="24" cy="26" r="2.2"/>'),
   album: s('<path d="M4 9v19h21M8 4h21v20H8zM9 21l6-7 4 4 4-5 6 7"/><circle cx="15" cy="9" r="2"/>'),
   tunnel: s('<path d="M3 26V14a13 13 0 0 1 26 0v12M8 26V14a8 8 0 0 1 16 0v12M13 21l-3 9m9-9 3 9M11 26h10"/>'),
   disc: s('<circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="4"/><path d="M16 3v9m0 8v9M5 9l8 5m6 4 8 5M5 23l8-5m6-4 8-5"/>'),

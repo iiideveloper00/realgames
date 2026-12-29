@@ -1,4 +1,6 @@
-﻿import {entryDOM} from './entry-dom.mjs'
+﻿import {Mesh,InstancedMesh} from 'three'
+import {asset} from './clash-test.mjs'
+import {entryDOM} from './entry-dom.mjs'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 
@@ -19,7 +21,7 @@ export async function checkEntry(js) {
   const offlineStory=m=>{
     // Run the real chapter selection and progress writes, stopping before 3D setup.
     m.title=m.halt=noop
-    m.list=m.list.map((_,cp)=>()=>{calls.push(cp);return new Promise(()=>{})})
+    m.list=m.list.map((chapter,cp)=>()=>{calls.push(cp);return cp===20 && m.g.enterMarch ? chapter(false) : new Promise(()=>{})})
   }
   let launch
   async function page(search,cp=6,cur=null,broken=false,withDaily=false) {
@@ -28,7 +30,7 @@ export async function checkEntry(js) {
     const window={WebGL2RenderingContext:{},addEventListener,setTimeout:(f,t)=>{timers.set(f,t);return f}}
     const parent={postMessage:(m,origin)=>{parent.posted=[m.type,origin]}}
     window.parent=window.top=search.includes('portal')?parent:window
-    let work=0;const writes=[], data=new Map([[key,JSON.stringify({cp,reunion:cp>=14,done:cp>=14,far:cp>=14,tut:cp>=15?{'echo:step':9,'crown:16':cp>=16?2:0,'crown:17':cp>=17?2:0,'bay:18':cp>=18?3:0}:{},q:'mid',h:{st:1,nw:['shell'],cur}})]])
+    let work=0;const writes=[], data=new Map([[key,JSON.stringify({cp,reunion:cp>=14,done:cp>=14,far:cp>=14,tut:cp>=15?{'echo:step':9,'crown:16':cp>=16?2:0,'crown:17':cp>=17?2:0,'bay:18':cp>=18?3:0,'bay:19':cp>=19?2:0}:{},q:'mid',h:{st:1,nw:['shell'],cur}})]])
     if(withDaily){
       const d=JSON.parse(data.get(key)), day='2026-12-20', s={day,seed:42,area:'river',goal:'ferry',free:false}
       d.tut['save:epoch']=1234
@@ -41,6 +43,14 @@ export async function checkEntry(js) {
     const q=s=>document.querySelector(s)
     const offlineScene=(g,canvas)=>{
       assert.equal(canvas,q('#c'))
+      // Click the shipped Play button from a completed v19 save and run the
+      // actual level constructor with inert world assets, up to the first goal.
+      if(cp===19){
+        g.enterMarch=true
+        g.plants={near:noop,clearPass:()=>noop}
+        g.props={fallen:()=>new Mesh(),stones:n=>new InstancedMesh(undefined,undefined,n)}
+        for(const name of ['rex_adult','rex_juv','trike','edmonto'])g.assets[name]=asset(name)
+      }
       assert.ok(q('#mark .ar') && q('#mark .mi') && q('#hand'))
       Object.assign(g,{r:{domElement:canvas,info:{memory:{}}},sky:fx,fx,weather:fx,audio:fx,
         update:()=>work++,render:()=>work++,rest:noop,arrive:noop,unbusy:noop,setQuality(v){this.quality=v},
@@ -62,7 +72,7 @@ export async function checkEntry(js) {
     } else await launch(...Object.values(env))
     await Promise.resolve();await Promise.resolve()
     const G=window.__game
-    assert.ok(G.ready && G.cps===20)
+    assert.ok(G.ready && G.cps===21)
     assert.ok(document.body.classList.contains('ready') && q('#oops').hidden)
     assert.ok(q('#mark .mi') && q('#mark .ar') && !q('#mini') && !q('#skill') && q('#map'))
     assert.equal(document.querySelectorAll('#mark').length,1)
@@ -128,14 +138,22 @@ export async function checkEntry(js) {
   assert.equal(menu.children.length,17)
   assert.equal(menu.children[15].textContent,'▶ 回聲')
   console.log('production chapter 15 entry OK')
-  for(const size of ["","?small"])for(const cp of [16,17,18,19]){
+  for(const size of ["","?small"])for(const cp of [16,17,18,19,20]){
     const fresh=await page(size,cp-1), target=fresh.q('#den [data-d="trek"]')
     assert.ok(target?.querySelector('.new'))
     fresh.q('#den').emit('click',{target})
     fresh.frame();fresh.frame();fresh.frame()
     assert.equal(calls.at(-1),cp)
+    if(cp===20){
+      await Promise.resolve()
+      const g=fresh.G.g
+      assert.equal(g.march?.step,0)
+      assert.equal(g.objective?.icon,'duo')
+      assert.equal(g.actors.length,5)
+      assert.ok(g.hud.root.classList.contains('play'))
+    }
   }
-  console.log('production old save → glowing chapter 16 / 17 / 18 / 19 OK')
+  console.log('production old save → glowing chapter 16 / 17 / 18 / 19 / 20 OK')
   const album=await page('',17), H=album.G.save.h
   H.log={'2026-12-02':1,'2026-12-12':2}
   H.topics={'2026-12-12':{day:'2026-12-12',goal:'ferry'}}
@@ -160,7 +178,8 @@ export async function checkEntry(js) {
   normal.G.stats();normal.G.tris();normal.G.daily();normal.G.free('river');normal.write()
   assert.deepEqual(normal.writes,['rex-rising-v1','rex-rising-v1-b'])
   for(const [name,action] of Object.entries({
-    jump:G=>{for(const cp of [3,10,11,12,13,14,15,16,17,18,19])G.jump(cp)},
+    jump:G=>{for(const cp of [3,10,11,12,13,14,15,16,17,18,19,20])G.jump(cp)},
+    march:G=>{for(const scene of ['start','log','rock','bridge','vista'])G.march(scene)},
     bay:G=>{for(const scene of ['fish','turn','duel'])G.bay(scene)},
     crown:G=>{for(const scene of ['prey','herd','leader','ridge'])G.crown(scene)},
     hunt:G=>G.hunt({...G.free('river'),goal:'ferry'},1),
@@ -185,6 +204,6 @@ export async function checkEntry(js) {
     assert.deepEqual([...data],before,name)
     assert.deepEqual(writes,[],name)
   }
-  for(const target of [3,10,11,12,13,14,15,16,17,18,19,'ferry','pincer'])assert.ok(calls.includes(target))
+  for(const target of [3,10,11,12,13,14,15,16,17,18,19,20,'ferry','pincer'])assert.ok(calls.includes(target))
   console.log('production hooks, deferred begin and all three save keys OK')
 }

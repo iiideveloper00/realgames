@@ -104,6 +104,7 @@ roughnessFactor = mix(.14, roughnessFactor, vGl); roughnessFactor *= mix(1.0, .7
   #endif
   reflectedLight.indirectDiffuse += diffuseColor.rgb * pow(e, 3.0) * (uAmbSky * .5 + uSunCol * .06 * sh) * vGl;
   reflectedLight.indirectDiffuse += uLit * (diffuseColor.rgb * uAmbSky * 1.1 + uHorizon * (e * e * .5 + .04));
+  if (uStorm > 0.0) reflectedLight.indirectDiffuse += uStorm * (diffuseColor.rgb * .42 + vec3(.62, .74, .80) * pow(e, 2.0) * .55); /* 灰天灰海裡，鳥的輪廓要跳出來 */
   if (uNight > 0.0) reflectedLight.indirectDiffuse += uNight * (diffuseColor.rgb * mix(vec3(.62, .46, .32), vec3(.20, .26, .40), .5 + .5 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))) + mix(vec3(.55, .40, .26), vec3(.40, .52, .80), .5 + .5 * normal.y) * pow(e, 2.6) * .40);
   vec3 up = normalize((viewMatrix * vec4(uSunDir * .55 + vec3(0.0, .8, 0.0), 0.0)).xyz); reflectedLight.indirectDiffuse += uEdge * mix(.45, 1.0, sh) * uSunCol * pow(e, 4.0) * smoothstep(-.1, .5, dot(normal, up));
   reflectedLight.directDiffuse *= 1.0 - uDim; reflectedLight.indirectDiffuse *= 1.0 - uDim * .8; reflectedLight.directSpecular *= 1.0 - uDim * .6; }`)

@@ -20,6 +20,7 @@ const plans: Record<string, [string, string, string]> = {
   sow:['stalk carry bear','sneak','back'],stand:['claw carry howl','wait waves','snatch thief'],
   relay:['howl scent carry','call','trail find'], chorus:['head howl pounce','',''],
   ski:['ski dash pounce','',''],rush:['ski carry pounce','',''],
+  raven:['raven follow dig','seekBird sky','followBird'],
   herding:['flank herding safe','',''], pass:['flank herding pass','',''],
   hare:['scent dash pounce','track','chase'],patrol:['scent claw howl','walk','lone join']
 }
@@ -50,6 +51,7 @@ export class Guide {
   private moveHelped=false
   get waitingForMove(){return !this.moveHelped && (!this.engaged || this.g.coach.owes('move'))}
   private waiting=false
+  get awaitInput(){return this.waiting||this.auto&&this.g.mission?.step!=='followBird'}
   private actionTime=0
   private success=0
   private pulse=0
@@ -102,6 +104,10 @@ export class Guide {
     for(const dot of this.dots)dot.style.opacity='0'
     this.circle=h.querySelector('.arrival')!
     h.classList.add('simple','preview')
+    if(this.key==='raven'){
+      this.skipIntro()
+      this.waiting=!!S.run?.raven?.waiting
+    }
     this.layout()
     if(m instanceof Roundup)m.boardTap=(x,y)=>this.tap(x,y)
     g.input.onGrab=()=>{this.touch();this.walk=false;this.away=0}
@@ -123,8 +129,9 @@ export class Guide {
   }
   // 從未操作過，只帶過一步。下一個示範留在原位，直到玩家接手。
   canHelp(skill:string,seconds:number){
-    if(!this.easy||this.waiting||this.g.input.busy||this.reclaim||seconds<(S.hands[skill]?20:10))return false
-    this.waiting=!this.engaged
+    const raven=this.key==='raven'
+    if(!this.easy||this.waiting||this.g.input.busy||(!raven&&this.reclaim)||seconds<(raven?10:S.hands[skill]?20:10))return false
+    this.waiting=this.key==='raven'||!this.engaged
     return true
   }
   celebrate(){
@@ -164,6 +171,12 @@ export class Guide {
     if(!auto)this.touch()
     if(auto){g.coach.lend(a==='scent'?3.2:1.2);g.hud.press('pounce')}
     else {g.coach.takeOver();g.buzz(14);g.sound.play('chime',.17,1.4)}
+    if(M.T?.type==='raven'){
+      this.action=''
+      M.onAct()
+      this.update(0)
+      return
+    }
     if(M instanceof Roundup){M.assign(M.missing);return}
     if(M instanceof Descent){M.glide(auto);return}
     if(a==='scent'){
@@ -182,7 +195,7 @@ export class Guide {
   // 遊戲時間與示範分開。動畫慢下來時，提醒仍按真實秒數計。
   before(dt:number){
     const g=this.g, m=g.mission!, I=g.input
-    if(I.busy)this.touch()
+    if(I.busy && this.key!=='raven')this.touch()
     this.reclaim=Math.max(0,this.reclaim-dt)
     this.peek=Math.max(0,this.peek-dt)
     this.slow=Math.max(0,this.slow-dt)
@@ -252,6 +265,7 @@ export class Guide {
   private decide(){
     const g=this.g,m=g.mission!,p=g.player,k=m.step, ask=g.hud.asks
     if(this.opening||g.inCine||this.finished||this.pulse>0||p.stun>0||p.airborne||g.sunk>0)return ''
+    if(this.key==='raven')return m.act()||''
     if(m instanceof Roundup)return m.missing>=0?'flank':''
     if(m instanceof Descent)return m.button
     if(k==='chorus'||g.duel)return ask==='howl'||ask==='pounce'?ask:''
@@ -322,7 +336,11 @@ export class Guide {
     if(change){
       this.hud.classList.toggle('meeting',k==='meet')
       this.hud.classList.toggle('finale',this.finished)
-      if(this.lastStep && (k!==this.lastStep||k==='chorus'||special) && !this.opening && !g.inCine && this.lastStep!=='intro'){
+      if(this.key==='raven'){
+        if(this.auto)this.waiting=true
+        this.auto=false;this.away=0
+        if(k!=='followBird')this.walk=false
+      }else if(this.lastStep && (k!==this.lastStep||k==='chorus'||special) && !this.opening && !g.inCine && this.lastStep!=='intro'){
         // 同一目標換步驟時，不再來回搖鏡。
         if(newGoal)this.peek=1
         g.sound.play('chime',.28,1.25)
@@ -346,7 +364,7 @@ export class Guide {
       if(this.action){
         h.act(this.action)
         if(special)h.rehand()
-        this.button.setAttribute('aria-label',({scent:'嗅',howl:'嚎',carry:'叼起',drop:'放下',dig:'挖',claw:'抓痕',ski:'滑行',flank:'補位'} as Record<string,string>)[this.action]||'撲')
+        this.button.setAttribute('aria-label',({raven:'抬頭找渡鴉',scent:'嗅',howl:'嚎',carry:'叼起',drop:'放下',dig:'挖',claw:'抓痕',ski:'滑行',flank:'補位'} as Record<string,string>)[this.action]||'撲')
       }
     }
     const active=!this.opening&&!g.inCine&&!this.finished
@@ -361,7 +379,11 @@ export class Guide {
       const reverse=I.mag>.2&&Math.cos(Math.atan2(-I.mx,I.my)+g.camYaw-this.angle)<-.45
       this.away=reverse||d>this.previous+.002?this.away+dt:d<this.previous-.002?0:this.away
       if(reverse&&this.away>=2&&this.away-dt<2)this.slow=1.25
-      if(this.easy&&!this.waiting&&!I.busy&&!this.reclaim&&!special && !g.duel && k!=='chorus' && (this.away>=6||this.idle>=6) && !this.walk)this.auto=true
+      if(this.key==='raven'){
+        if(this.idle>=5&&this.idle-dt<5)h.rehand()
+        if(this.easy&&!this.waiting&&k==='followBird'&&!this.walk&&
+          (this.away>=6||this.idle>=10&&(!I.busy||I.mag>.05)))this.auto=true
+      }else if(this.easy&&!this.waiting&&!I.busy&&!this.reclaim&&!special && !g.duel && k!=='chorus' && (this.away>=6||this.idle>=6) && !this.walk)this.auto=true
       if(this.auto&&this.action)this.walk=false
       if(I.grabs!==this.grab){
         this.grab=I.grabs;h.rehand()
@@ -423,7 +445,8 @@ export class Guide {
       this.lastDraw=-1
       return
     }
-    const y=g.env.ground(q.x,q.z), body=g.proj(q.x,y+.65,q.z,this.body)
+    const air=this.key==='raven'&&m.step==='seekBird'&&q instanceof Vector3?q.y-.65:0
+    const y=air||g.env.ground(q.x,q.z), body=g.proj(q.x,y+.65,q.z,this.body)
     const P=g.player.pos, py=P.y+g.player.rig.airY
     const top=g.proj(q.x,y+this.height,q.z,this.top)
     const head=g.proj(P.x,py+1.3,P.z,this.heroTop), feet=g.proj(P.x,py,P.z,this.screen)
@@ -517,7 +540,8 @@ export class Guide {
       const n=spot?1:Math.min(30,Math.max(1,Math.ceil(dist(prev,point)/2)))
       for(let j=started?1:0;j<=n;j++){
         const r=j/n,X=prev.x+(point.x-prev.x)*r,Z=prev.z+(point.z-prev.z)*r
-        g.proj(X,(j===0&&prev===p?p.y:g.env.ground(X,Z))+.08,Z,v)
+        const ground=j===0&&prev===p?p.y:g.env.ground(X,Z)
+        g.proj(X,air?ground+.08+(air+.57-ground)*r:ground+.08,Z,v)
         if(!spot&&(v.behind||!Number.isFinite(v.x+v.y)))continue
         const bx=spot?(j?spot.x:w/2):clamp(v.x,-w,w*2)
         const by=spot?(j?spot.y:H*.8):clamp(v.y,-H,H*2)

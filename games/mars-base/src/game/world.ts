@@ -181,6 +181,7 @@ export class World {
   gain = 1; /** 沙塵暴裡的閃光 */ bolt = 0
   /** 每影格的環境更新 */
   stage?: AbstractMesh[]
+  stageGround=false
   env(dt: number, focus: Vector3, light?: () => void, fixedShadows=false) {
     const due = (!fixedShadows || !this.sn) && this.shadowDue(focus, dt); this.atmo.update(dt, due); light?.(); (this.scene.imageProcessingConfiguration as any)._exposure = this.atmo.exposure * this.gain * (1 + this.bolt);   // 走公開的設定會讓所有材質每格重新檢查，白白多花四成時間
     setTone(this.engine, !this.pipe, this.scene.imageProcessingConfiguration.exposure)
@@ -194,7 +195,7 @@ export class World {
   private pickN = 0
   private cand: { data: AbstractMesh[]; length: number } = { data: [], length: 0 }
   private pick() {
-    const s = this.scene, F = s.frustumPlanes, o = this.cand, ms = this.stage ?? this.enabled.current(); let n = 0; const id = ++this.pickN, grouped = this.rocks?.grouped; if (!this.stage) this.terrain?.cull(F)
+    const s = this.scene, F = s.frustumPlanes, o = this.cand, ms = this.stage ?? this.enabled.current(); let n = 0; const id = ++this.pickN, grouped = this.rocks?.grouped; if (!this.stage || this.stageGround) this.terrain?.cull(F)
     for (const mesh of ms) {
       const m = mesh as any
       if (!m.isVisible || !m.layerMask || (this.stage && !m.isEnabled())) continue

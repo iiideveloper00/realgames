@@ -9,6 +9,7 @@ export interface Save {
   cave: { in: boolean; lights: number[][]; finds: string[] }; proj: string[]; harvest: number; days: Record<string, number>; best: Record<string, number>; load: number; seen: number; /** 玩過的每日任務當天是什麼（任務,天候,條件） */ done: Record<string, string>
   /** 第三階段：長途遠征 */
   rappel?: import('./rappel').RappelLog
+  stormRun?: import('./storm').StormLog
   flight?: import('./flight').FlightLog
   trip: TripS
   /** 從舊格子搬過來時，舊檔那時候的時間；重新開始的不再搬 */ from?: number

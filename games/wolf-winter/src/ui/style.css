@@ -194,7 +194,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0}
 @keyframes liftRing{0%,22%{transform:scale(.85);opacity:1}64%,100%{transform:scale(1.65);opacity:0}}
 .descent .h-move u{top:-79px;transform-origin:20px 79px}
 .descent .obj b{white-space:nowrap}
-.wl [data-t=herding],.wl [data-t=pass],.wl [data-t=ski],.wl [data-t=rush]{min-width:116px}
+.wl [data-t=raven],.wl [data-t=herding],.wl [data-t=pass],.wl [data-t=ski],.wl [data-t=rush]{min-width:116px}
 
 .roundup :is(.tl,.stick,.btns,.wind,.mk){display:none}
 .roundup .top{left:calc(22px + var(--sl));transform:none;width:auto}

@@ -1324,7 +1324,7 @@ test('正式 dist 從實際入口跳關後，寫入、清除只動測試檔，un
     for(const key of ['onDebug','state','mission'])assert.ok(key in G.g)
     assert.ok('fake' in G.g.input)
     assert.equal(G.g.pace.free,true); G.g.pace.tick(100); assert.ok(G.g.pace.tick(101)>0)
-    for(const f of [G.roundup,G.slope,G.until,G.untilTrip,G.g.enterDen,G.g.den.story,G.g.input.reset]) assert.equal(typeof f,'function')
+    for(const f of [G.raven,G.roundup,G.slope,G.until,G.untilTrip,G.g.enterDen,G.g.den.story,G.g.input.reset]) assert.equal(typeof f,'function')
     await G.jump(0,99); assert.equal(G.g.state,'choose')
     G.g.checkpoint(2,9); G.S.den=true; G.save()
     assert.equal(JSON.parse(store.get(G.key())).m,9)
@@ -1451,8 +1451,32 @@ test('R14 新章截圖指令從空白進度走完四站（不繪圖）',async()=
   assert.deepEqual(shots,[['進關教學',0],['遊玩中段',3],['快完成',5],['結算','end']])
 })
 
-async function valleyRun(resume = false) {
+// 確實走過首頁與搶先按播放的暖身。只替換畫布和 GPU，保留動物、腳印、氣味與 HUD 的呼叫。
+async function warmHome(g) {
+  const ctx=new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})},{get:(o,k)=>o[k]??noop})
+  const make=document.createElement
+  document.createElement=tag=>Object.assign(make(tag),{getContext:()=>ctx})
+  Object.assign(g.hud.mini,{width:184,getContext:()=>ctx})
+  Object.assign(g.stage,{frustum:new THREE.Frustum(),prep:noop,render:noop})
+  g.wild.prime=g.wild.sleep=g.stage.spring.prime=noop
+  g.shots={take:()=>false}
+  g.cook=async()=>{}
+  try {await g.primePlay()} finally {document.createElement=make}
+}
+async function valleyRun(resume = false, guided = false) {
   const g = fieldGame(resume)
+  if(guided){
+    g.env.iceAt=()=>true
+    g.touch.root.querySelector('.fam').replaceChildren=function(){this.innerHTML=''}
+    globalThis.requestAnimationFrame=f=>f()
+    try {
+      const primed=g.hud.prime()
+      g.connect()
+      await primed
+      g.title()
+      await warmHome(g)
+    } finally {globalThis.requestAnimationFrame=noop}
+  }
   layoutButtons(g.touch)
   if (!resume) {
     S.m = 12; S.den = S.done = true; S.best.chorus = 1234
@@ -1467,6 +1491,7 @@ async function valleyRun(resume = false) {
   }
   g.state='title';g.titlePanel()
   if(!resume)assert.match(g.hud.root.querySelector('.panel').innerHTML,/雪崩谷/)
+  if(guided&&!S.run)assert.match(g.hud.root.querySelector('.panel').innerHTML,/渡鴉帶路/)
   const enter=g.play, frames=[], jobs=[]
   let wait
   g.play=()=>wait=enter.call(g)
@@ -1476,6 +1501,7 @@ async function valleyRun(resume = false) {
     frames.shift()();jobs.shift()();assert.ok(wait)
   } finally {globalThis.requestAnimationFrame=noop;g.hud.later=noop;g.play=enter}
   await wait
+  if(guided&&S.run)await warmHome(g)
   if(S.run){assert.equal(g.state,'play');assert.equal(g.mission.T,S.run.T)}
   else assert.equal(g.state,'den') // 結尾檢查點直接進結算
   return g
@@ -1682,7 +1708,7 @@ test('R18 尋蹤中途切到背景再開，經過時間和失去的限時星仍�
   assert.equal(score(q.mission.T,q.mission.stat).bits & 2,0)
 })
 
-for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps.json','phone_add.json']) test('R18 不繪圖走完量測腳本 '+file,async()=>{
+for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps.json','phone_add.json','newlevel5_steps.json']) test('R18 不繪圖走完量測腳本 '+file,async()=>{
   const g=fieldGame(),shots=[]
   layoutButtons(g.touch)
   g.connect()
@@ -1691,7 +1717,8 @@ for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps
   const before=localStorage.getItem('wolf-winter.v2')
   sandbox()
   assert.equal(saveKey(),'wolf-winter.lab')
-  const G={g,S,key:saveKey,roundup:(...args)=>g.roundupScene(...args),slope:(...args)=>g.slopeScene(...args),sim:(sec,dt)=>{for(let t=0;t<sec;t+=dt)g.step(dt)}}
+  g.env.iceAt=()=>true
+  const G={g,S,key:saveKey,raven:point=>g.ravenScene(point),roundup:(...args)=>g.roundupScene(...args),slope:(...args)=>g.slopeScene(...args),sim:(sec,dt)=>{for(let t=0;t<sec;t+=dt)g.step(dt)}}
   if(file==='newlevel3_steps.json')G.slope=async(...args)=>{
     await g.slopeScene(...args)
     const {Valley}=await import('../src/render/valley.ts')
@@ -1723,10 +1750,16 @@ for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps
       if(arg==='側風缺口')assert.ok(g.mission.posts.includes(-1))
       if(arg==='野牛奔雪')assert.ok(g.mission.step==='over'&&g.extra.length===16)
       if(arg==='全家嚎叫')assert.equal(g.player.rig.want.howl,1)
+      if(arg==='盤旋')assert.ok(g.inCine&&g.mission.rise>.9)
+      if(arg==='熊擋路')assert.ok(g.mission.index===7&&g.guide.action==='raven')
+      if(arg==='追上渡鴉')assert.ok(g.player.speed>2)
+      if(arg==='雪下的食物')assert.equal(g.guide.action,'dig')
+      if(arg==='渡鴉落地')assert.equal(g.mission.flock.st.getX(0),0)
+      if(arg==='全家團聚')assert.ok(g.mission.family.every(c=>c.rig.want.feed>.5))
       if(arg==='結算')assert.equal(g.state,'end')
     }
   }
-  assert.equal(shots.length,file.startsWith('phone_add')?3:file==='newlevel4_steps.json'?8:9)
+  assert.equal(shots.length,({'phone_add_prev.json':6,'phone_add.json':3,'newlevel4_steps.json':8,'newlevel5_steps.json':12})[file]??9)
   assert.equal(localStorage.getItem('wolf-winter.v2'),before)
 })
 async function valleyStage(){
@@ -2179,6 +2212,107 @@ test('R23 每日七星承接舊檔，跨週補玩、重打與備份不扣星或�
     }
   }
   assert.deepEqual(dayStars(S.days),Array(7).fill(3))
+})
+
+test('R27 十六章舊檔從首頁接渡鴉，暫停、重開與章末結算不丟進度',async()=>{
+  const {saveKey}=await import('../src/core/save.ts')
+  const {open}=await import('../src/game/clan.ts')
+  fieldGame()
+  S.m=16;S.den=S.done=true;S.best.pass=1535;S.horns=6;S.peaks=8
+  S.days['2026-12-28']={k:'patrol',s:5,p:920}
+  save()
+  const old=JSON.parse(mem.get(saveKey()))
+  delete old.hands
+  mem.set(saveKey(),JSON.stringify(old))
+  // 沿用雪谷的首頁替身，走 titlePanel 的 click、下一幀和延遲工作。
+  const g=await valleyRun(true,true)
+  assert.equal(g.mission.T.story,17)
+  assert.ok(S.hands.look&&!S.hands.raven&&!open().includes('raven'))
+  assert.equal(g.den.nextName(),'渡鴉帶路')
+  assert.equal(g.guide.action,'raven')
+  assert.ok(g.touch.root.querySelector('.hand').classList.contains('h-pounce'))
+  const pause=portal(g)
+  pause(true);g.guide.press(false);frame(g)
+  assert.ok(!S.hands.raven&&g.mission.searching)
+  pause(false);g.guide.press(false)
+  for(let i=0;i<20;i++)frame(g)
+  const st=g.mission.st
+  pause(true)
+  for(let i=0;i<80;i++)frame(g)
+  assert.equal(g.mission.st,st)
+  assert.equal(S.hands.raven,1)
+  pause(false)
+  const h=await valleyRun(true,true)
+  assert.equal(h.mission.step,'followBird')
+  assert.ok(!h.guide.action)
+  await h.ravenScene('food')
+  h.guide.press(false)
+  assert.equal(S.run.cp,99)
+  const result=await valleyRun(true,true)
+  assert.equal(result.den.tab,'sum')
+  assert.equal(S.m,17);assert.equal(S.run,null)
+  assert.ok(open().includes('raven')&&S.best.raven>0)
+  assert.deepEqual([S.best.pass,S.horns,S.peaks],[1535,6,8])
+  assert.deepEqual(S.days,old.days)
+  const meat=S.meat
+  load();assert.equal(S.meat,meat);assert.equal(S.run,null)
+})
+
+test('R27 等十秒只代做一步，續玩仍等玩家，手動做對與借手分開',async()=>{
+  const g=fieldGame()
+  layoutButtons(g.touch);g.connect();g.env.iceAt=()=>true
+  await g.ravenScene('start')
+  const p=g.player.pos.clone()
+  for(let i=0;i<195;i++)frame(g)
+  assert.ok(g.mission.searching&&!S.hands.raven)
+  for(let i=0;i<520;i++)frame(g)
+  assert.equal(g.mission.step,'followBird')
+  assert.ok(!S.hands.raven&&!S.hands.move&&p.equals(g.player.pos))
+  g.save()
+  const h=fieldGame(true)
+  layoutButtons(h.touch);h.connect();h.env.iceAt=()=>true
+  await h.play()
+  for(let i=0;i<320;i++)frame(h)
+  assert.ok(h.guide.awaitInput&&p.equals(h.player.pos))
+  h.guide.tap(h.guide.marker.x,h.guide.marker.y)
+  for(let i=0;i<600&&!h.mission.searching;i++)frame(h)
+  assert.equal(h.guide.action,'raven')
+  assert.ok(!S.hands.raven&&S.hands.move)
+  h.guide.press(false);assert.equal(S.hands.raven,1)
+  const mesh=h.mission.flock.mesh,disposed=[]
+  for(const o of [mesh,mesh.geometry,mesh.material])o.addEventListener('dispose',()=>disposed.push(o))
+  h.clear()
+  assert.equal(mesh.parent,null);assert.equal(disposed.length,3)
+  assert.equal(h.stage.look2,null)
+})
+
+test('R27 每日輪替保留原題，驚動熊和逾時各少一星',async()=>{
+  const {daily,dayNo,keyOf,score,stat0,harder}=await import('../src/game/daily.ts')
+  const {open}=await import('../src/game/clan.ts')
+  const g=fieldGame()
+  layoutButtons(g.touch);g.connect();g.env.iceAt=()=>true
+  S.m=17;S.den=true
+  const start=dayNo('2026-12-27')
+  const days=Array.from({length:42},(_,i)=>daily(keyOf(start+i),open()))
+  const T=days.find(t=>t.type==='raven')
+  assert.ok(T&&days.some(t=>t.type==='patrol'))
+  assert.equal(daily(T.key,open(),{k:'patrol'}).type,'patrol')
+  assert.deepEqual(daily(T.key,open(),{k:'raven'}),T)
+  assert.equal(score(T,stat0()).bits,7)
+  assert.ok(harder(T).par<T.par)
+  await g.trip(T,7)
+  const m=g.mission
+  g.guide.press(false)
+  for(let i=0;i<60;i++)frame(g)
+  g.player.place(m.bear.pos.x+5,m.bear.pos.z,0)
+  frame(g)
+  assert.equal(score(T,m.stat).bits,5)
+  m.stat.t=T.par+1
+  assert.equal(score(T,m.stat).bits,1)
+  m.finale()
+  for(let i=0;i<250;i++)frame(g)
+  assert.equal(S.days[T.key].k,'raven')
+  assert.equal(S.days[T.key].s,1)
 })
 
 test('R23 浮冰分區對照逐塊查詢，涵蓋河岸、沉沒、換列與邊緣',async()=>{

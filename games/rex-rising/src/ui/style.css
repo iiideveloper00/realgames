@@ -203,6 +203,9 @@ body.bracing #hand.drag b,body.bracing #hand.drag i{animation:braceHand 3.1s inf
 #mark.hey .ar:before{animation:none}
 #hud.swap~#hand.drag em{left:-88px}
 #hud:not(.play) #act{visibility:hidden}
+#hud.march:not(.play) #stick{display:none}
+#hud.march #mark.compact span{display:block;top:-9px;left:14px;width:36px;font-size:12px}
+#hud.march #act[data-k=ram]{background:#873b1edb;box-shadow:inset 0 0 0 4px #ffa451,0 0 18px #ff822788}
 #hud.bare #act:not([hidden]){opacity:1!important;pointer-events:auto!important}
 #hud .dn{animation:none}
 /* 首頁、暫停和確認 */

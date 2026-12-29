@@ -101,6 +101,7 @@ export class RappelView {
       }
       if(ok){
         add('turn','重來',()=>g.openRappel(f.leg,f.day))
+        if(!f.day && f.leg===2) add('wind','沙塵暴',()=>g.openStorm())
         if(!f.day) add(f.leg===1?'go':'flag',f.leg===1?'熔岩管天窗':'水手谷',()=>g.openRappel(f.leg===1?2:1))
       } else add('turn','再存一次',()=>this.commit())
       add('home','首頁',()=>g.toTitle())

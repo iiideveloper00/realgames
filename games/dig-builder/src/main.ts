@@ -172,10 +172,11 @@ async function main() {
   window.addEventListener('keydown', e => { if (e.code === 'Escape') game.back(); });
   const texMB = () => { let b = 0; for (const t of engine.getLoadedTexturesCache()) { if ((t as any)._bytes) { b += (t as any)._bytes; continue; } const bpp = (t.type === 2 ? 2 : t.type === 1 ? 4 : 1) * (t.format === 6 ? 1 : 4); b += (t.width || 0) * (t.height || 0) * (t.depth || 1) * (t.isCube ? 6 : 1) * bpp * (t.generateMipMaps ? 1.33 : 1); } return b / 1048576; };
   const unlockTestLevel = (m: number) => {
-    if (m === 30 || m === 31) {
+    if (m === 32) game.save.tunnel.crossing ||= 1;
+    if (m === 30 || m === 31 || m === 32) {
       game.save.done = Math.max(24,game.save.done);
       game.save.demolition.park ||= 1;
-      if (m === 31) game.save.tunnel.short ||= 1;
+      if (m >= 31) game.save.tunnel.short ||= 1;
     }
     if (m === 28 || m === 29) {
       game.save.done = Math.max(24,game.save.done);
@@ -184,6 +185,12 @@ async function main() {
   };
   /* 量測和測試用。外面的程式一碰到遊戲（跳關、機器人、改小鎮、直接拿 game），這個分頁就換到測試存檔，碰不到玩家的進度 */ (window as any).__game = { get key() { return slotKey(); }, get game() { sandbox(); return game; }, slow, entry,
     fresh() { sandbox(); return fresh(); },
+    async rescue(stage='') {
+      sandbox(); unlockTestLevel(32); hud.screen(null); await game.begin(32);
+      if(game.mission!==32 || !game.rescue) throw Error('未進山路');
+      if(stage) game.rescue.preview(stage);
+      return game.state;
+    },
     async tunnel(m: number, stage = '') {
       sandbox();
       if (m !== 30 && m !== 31) throw Error('30 / 31');

@@ -752,19 +752,20 @@ test('all daily zones retain distinct action goals, scoring snapshots and bonus 
     g.got = new Set(['worm', 'sulf'])
     g.o2 = 44
     Object.assign(d, { minHp: 84, time: 301, shots: {}, picked: 0, shards: 0, found: [] })
-    g.floe=null
+    g.floe=g.moon=null
     const before = d.goalState()
     assert.ok(before.every(q => !q.ok))
     g.got = new Set(ZONES[day.zone].species)
     Object.assign(d, { shots: { [b.sp]: 2 }, picked: a.n, shards: 3, found: ['one'], time: 300, minHp: 85 })
     g.o2 = 45
+    if(day.zone==='moon')g.moon={count:8,finale:1,stars:()=>[true,true]}
     if(day.zone==='floe')g.floe={h:{index:a.n-1,opening:1,minimum:10,stars:()=>[true,true]}}
     assert.equal(d.goalState(live), live)
     assert.ok(live.every(q => q.ok), day.zone + '/' + bonus.id)
     assert.ok(before.every(q => !q.ok))
   }
   assert.deepEqual(zones, new Set(Object.keys(ZONES)))
-  assert.equal(kinds.size, 11)
+  assert.equal(kinds.size, 14)
   d.day = { goals: [{id:'film'}, {id:'sensor'}, {id:'air'}] }
   assert.equal(g.btnFilm,true)
 })
@@ -2037,7 +2038,7 @@ test('salvage production screenshot steps, trial never writes to player storage'
   assert.deepEqual(shots.map(x=>x[0]),[12,12,12,13,13,13,13])
   assert.ok(shots[2][2] && shots[5][2]);assert.equal(g.mode,'done')
   for(const [op,arg] of JSON.parse(readFileSync(new URL('./phone_add_prev.json',import.meta.url),'utf8')).do){
-    if(op==='js') {
+    if(op==='js' && /g\.go\(1[23],/.test(arg)) {
       assert.equal(await Function('window','setTimeout','return '+arg)({__game:api},wait),MISSIONS[g.mission].name)
       assert.equal(g.salvage.h.assisted,arg.includes("'haul'"))
     }
@@ -2422,9 +2423,10 @@ test('polar production hooks run both JSON scripts, clean up every view and neve
   const {measurement}=await import('../src/measure.ts')
   const read=storage(fresh()),before=read(),{g}=await polarTrip(t,read),api=measurement(g)
   const wait=(r,ms)=>{for(let i=0;i<Math.ceil(ms*.03)&&g.mode==='dive';i++)g.tick(1/30);r()}
-  for(const name of ['phone_add','newlevel4_steps']){
+  for(const name of ['phone_add_prev','newlevel4_steps']){
     for(const [op,arg] of JSON.parse(readFileSync(new URL('./'+name+'.json',import.meta.url),'utf8')).do){
       if(op==='js'){
+        if(name==='phone_add_prev'&&!/g\.go\(1[45],/.test(arg))continue
         const last=g.floe?.scene.root
         assert.equal(await Function('window','setTimeout','return '+arg)({__game:api},wait),MISSIONS[g.mission].name)
         if(last)assert.equal(last.parent,null)

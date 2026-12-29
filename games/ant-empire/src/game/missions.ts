@@ -1,4 +1,4 @@
-// 三章任務（草地四個、廚房三個、陽台花盆十個）。每一步：目標（一張圖＋一個數字）、標記、手勢示範、完成條件。每日遠征也用同一種格式。
+// 三章任務（草地四個、廚房三個、陽台花盆十一個）。每一步：目標（一張圖＋一個數字）、標記、手勢示範、完成條件。每日遠征也用同一種格式。
 import { V, hyp } from '../core/math'
 import { I, pic, dots } from '../ui/icons'
 import { wet, bank, water } from '../world/sdf'
@@ -196,6 +196,13 @@ export function livingMission(raft=false,daily=false):Mission {
       [I.heart+' ×0',g=>!g.hurts && !g.living?.sim.assisted]],
     setup:()=>{}, steps:Array.from({length:daily?8:raft?26:12},()=>({show:[I.bridge],done:g=>!!g.living?.sim.complete})) }
 }
+export function moveMission(daily=false):Mission {
+  const par=daily?196:211
+  return { id:daily?'day-march':'b11', name:daily?'樹根護送':'大搬家', pic:'cocoon', map:'pot', sky:'bmorning', par,
+    stars:[fin,[I.clock+mmss(par),g=>g.clock<=par && !g.march?.sim.assisted],
+      [I.rain+' ×0',g=>!g.hurts && !g.march?.sim.assisted]],
+    setup:()=>{}, steps:[pic('cocoon'),I.file,I.nest].map(icon=>({show:[icon],done:g=>!!g.march?.sim.finish})) }
+}
 export const POT: Mission[] = [
   { id: 'b1', name: '花瓣浮橋', pic: 'petal', map: 'pot', sky: 'brain', par: 240, stars: [fin, fast(240), [I.rain + '≤6', (g) => g.pot.rain.hits <= 6]],
     setup: (g) => { B.petals.forEach((p, i) => { g.food.add('petal', p.x, p.z, 'petal' + i) }); g.pot.rain.on = 1; g.food.add('dew', B.far.x + 13, B.far.z + 3, 'dew'); g.herd.put(0, 5) },
@@ -244,7 +251,7 @@ export const POT: Mission[] = [
   { id: 'b6', name: '花瓣拼橋', pic: 'raft', map: 'pot', sky: 'bsunset', par: 60,
     stars: [fin, fast(60), [I.no + ' 0', g => !g.hurts]],
     setup: g => g.player.spawn(B.dock.x - 8, B.dock.z, 1, 0), steps: weaveSteps },
-  floodMission(), floodMission(true), livingMission(), livingMission(true),
+  floodMission(), floodMission(true), livingMission(), livingMission(true), moveMission(),
 ]
 /** 木牌只能從牌腳正面走上去：從旁邊靠近就先繞到前面 */
 function ramp(g: Game) { const p = P(g), a = board.a, d = board.dir, h = hyp(d.x, d.z), x = p.x - a.x, y = p.y - a.y, z = p.z - a.z, t = x * d.x + y * d.y + z * d.z, s = (x * d.z - z * d.x) / h, w = Math.abs(s), f = (x * d.x + z * d.z) / h, k = Math.sign(s) || 1, to = (F: number, S: number) => _h.set(a.x + (d.x * F + d.z * S) / h, a.y, a.z + (d.z * F - d.x * S) / h)

@@ -41,7 +41,9 @@ export function waypoint(goal:Point,t:string,distance:number,behind=0,hand=0,act
   const lift=Math.min(room,same ? clamp(wanted,prev.lift-step,prev.lift+step) : wanted);
   // 縮成箭頭後，多空出 4px 才恢復，避免輕微鏡頭震動讓圖示反覆閃現。
   const gap=same && prev.small?4:0;
-  const small=base-32-wanted<limit+gap || wanted-lift>16 || u<sl+24+gap || u>w-sr-24-gap;
+  // 目標回到車後方時，抬高量還沒降回去，也要檢查這一格實際畫到的位置。
+  const crossing=actor && lift>wanted && Math.abs(u-actor.x)<74 && Math.abs(base-lift-actor.y)<74;
+  const small=!!crossing || base-32-wanted<limit+gap || wanted-lift>16 || u<sl+24+gap || u>w-sr-24-gap;
   const arrowY=clamp(base+44-lift,limit+12,bottom-12);
   const badge={x:u,y:small ? (edge?y:arrowY) : arrowY-44};
   const mark:Marker={x,y,t,badge,aim:a,small,lift,meters:Math.max(0,Math.round(distance)),near:clamp(1-distance/18)};

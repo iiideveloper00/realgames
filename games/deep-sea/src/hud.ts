@@ -13,6 +13,10 @@ function polarBadge(i:number) {
   return '<span class="polarBadge" aria-hidden="true">'+S(shape)+'</span>'
 }
 export const IC = {
+  hatch: S('<ellipse cx="12" cy="13" rx="5" ry="6"/><circle cx="12" cy="4" r="2"/><path d="M7 10Q1 6 2 15L7 12M17 10Q23 6 22 15L17 12M9 18L6 21M15 18L18 21"/>'),
+  flare: S('<path d="M2 9H6L10 6V18L6 15H2ZM14 12H22M13 7L20 3M13 17L20 21M14 9L21 7M14 15L21 17"/>'),
+  snip: S('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M8 15L20 3M16 15L4 3"/>'),
+  tide: S('<path d="M2 8Q5 4 10 7T21 7M2 14Q5 10 10 13T21 13M2 20Q5 16 10 19T21 19"/>'),
   wreck: S('<path d="M2 9L10 12L8 17L4 15ZM12 13L22 16L18 20L11 18ZM6 10L8 5L12 7L10 12M15 14L17 8"/>'),
   ribs: S('<path d="M3 19Q0 5 12 4Q24 5 21 19M7 20Q4 9 12 9Q20 9 17 20M12 4V9"/>'),
   dodge: S('<path d="M8 6L2 12L8 18M16 6L22 12L16 18M2 12H22"/>'),
@@ -394,7 +398,7 @@ export class Hud {
     for(const zone of Object.keys(ZONES) as ZoneId[]){
       const grade=' CBAS'[d.atlas?.[zone]??0]?.trim() || ''
       const card=el('span', (grade?'earned ':'')+(zone===d.today?'today':''),
-        '<img loading="lazy" src="img/z_'+zonePic(zone)+'.webp" alt="'+ZONES[zone].zh+'">'+(zone==='floe'&&grade?polarBadge(15):'')+'<b>'+grade+'</b>')
+        '<img loading="lazy" src="img/'+(zone==='moon'?'turtle':'z_'+zonePic(zone))+'.webp" alt="'+ZONES[zone].zh+'">'+(zone==='floe'&&grade?polarBadge(15):'')+'<b>'+grade+'</b>')
       card.dataset.grade=grade
       album.append(card)
     }
@@ -409,14 +413,15 @@ export class Hud {
     bk.setAttribute('aria-label', '返回'); bk.onclick = () => (s.tab === 'book' ? cb.back() : cb.tab('go')); top.append(bk); if (s.tab !== 'book') /* 圖鑑只有照片，其他都從海圖進去 */ { for (const [k, n, ic] of [['job', '海圖', IC.chart], ['base', '基地', IC.base], ['gear', '潛艇', IC.sub], ['book', '圖鑑', IC.book]] as [Tab, string, string][]) { const on = k === s.tab || (k === 'job' && sea), b = el('button', on ? 'on' : '', `${ic}<span>${n}</span>${s.dots.includes(k) ? '<i></i>' : ''}`); b.setAttribute('aria-label', n); b.onclick = () => { if (!on) cb.tab(k === 'job' ? cb.home() : k) }; top.append(b) } top.append(el('span', 'sp')); if (!sea) { const b = el('button', 'go tg', '出發'); b.onclick = cb.go; top.append(b) } /* 每一頁都看得到出發 */ top.append(el('b', 'pt', P(s.pts))) } e.append(top, body)
     if (sea) { // 海圖上的照片圖釘：點哪裡就去哪裡
       const l = el('div', 'sea', '<canvas></canvas>'), r = el('div', 'det'), pins: { b: HTMLElement; x: number; z: number; far: boolean; i: number }[] = [], day = s.tab === 'day', d = s.day
-      const pin = (i: number, pic: string, name: string, x: number, z: number, cls: string, h: string, f: () => void) => { const b = el('button', 'pin ' + cls, `<img src="img/z_${pic}.webp" alt="">${(i===14||i===15)&&s.open(i)?polarBadge(i):''}${h}`); if (i === s.current) { b.classList.add('here'); b.setAttribute('aria-current','location') }
+      const thumb=(i:number,pic:string)=>i===16 || (i===DAILY && d.today==='moon')?'turtle':'z_'+pic
+      const pin = (i: number, pic: string, name: string, x: number, z: number, cls: string, h: string, f: () => void) => { const b = el('button', 'pin ' + cls, `<img src="img/${thumb(i,pic)}.webp" alt="">${(i===14||i===15)&&s.open(i)?polarBadge(i):''}${h}`); if (i === s.current) { b.classList.add('here'); b.setAttribute('aria-current','location') }
         b.setAttribute('aria-label', name + (i === s.current ? ' 目前位置' : '')); b.dataset.i = String(i); b.onclick = f; l.append(b); pins.push({ b, x, z, far: x > 500, i }); return b }
       MISSIONS.forEach((m, i) => { const lock = !s.open(i), b = pin(i, m.pic, m.name, m.at[0], m.at[1], `${s.fin[i] ? 'ok' : ''} ${lock ? 'lock' : ''} ${!day && i === s.sel ? 'sel' : ''} ${s.next.tab === 'job' && s.next.sel === i ? 'rec' : ''}`, lock ? IC.lock : s.fin[i] ? star(s.fin[i]) : '', () => { if (!lock) return cb.sel(i); b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); const q = pins.find((q) => q.i === (s.fin[m.after] || m.after < 0 ? m.also : m.after))!.b; q.classList.add('rec') }) })
       pin(DAILY, d.pic, '今天', d.at[0], d.at[1], `day ${day ? 'sel' : ''} ${d.best ? 'ok' : s.next.tab === 'day' ? 'rec' : ''}`, `<u>${d.best ? d.best.g : '今天'}</u>`, () => cb.tab('day'))
       let pic = '', name = '', h = '', go = '出發', f = cb.go
       if (day) { pic = d.pic; name = d.zone; if (d.best) go = '再潛'; h = `<ul class="ck">${d.goals.map((g) => `<li>${g.txt}</li>`).join('')}</ul>` } /* 天候看海水、成績看圖釘 */
       else { const m = MISSIONS[s.sel]; pic = m.pic; name = m.name; if (m.hull > s.ups.hull) { go = '升級'; f = () => cb.tab('gear') } h = `<ul class="ck"><li class="${s.fin[s.sel] ? 'ok' : ''}">完成<em>${P(m.reward)}</em></li>${m.ch.map((c, i) => `<li class="${s.ch[s.sel * 2 + i] ? 'ok' : ''}">${c}</li>`).join('')}</ul>${s.best[s.sel] ? `<p class="bt">${Math.floor(s.best[s.sel] / 60)}:${String(Math.floor(s.best[s.sel] % 60)).padStart(2, '0')}</p>` : ''}` }
-      r.innerHTML = `<div class="pic"><img src="img/z_${pic}.webp" alt=""><h2>${name}</h2></div><p class="seaDepth">${day ? d.m : MISSIONS[s.sel].sub}　耐壓 ${HULL_RATING[s.ups.hull]} m</p>${h}`; if(!day&&(s.sel===14||s.sel===15))r.firstElementChild!.classList.add('icePic'); const g = el('button', 'go', go); g.onclick = f; r.firstElementChild!.append(g)
+      r.innerHTML = `<div class="pic"><img src="img/${thumb(day?DAILY:s.sel,pic)}.webp" alt=""><h2>${name}</h2></div><p class="seaDepth">${day ? d.m : MISSIONS[s.sel].sub}　耐壓 ${HULL_RATING[s.ups.hull]} m</p>${h}`; if(!day&&(s.sel===14||s.sel===15))r.firstElementChild!.classList.add('icePic'); const g = el('button', 'go', go); g.onclick = f; r.firstElementChild!.append(g)
       if(day){
         const strip=el('section','diveWeek')
         for(let i=0;i<7;i++){
@@ -455,6 +460,7 @@ export class Hud {
           else g.append(el('div','no',pic))
         }
       }
+      if(s.fin[16])add(ph('turtle')+'<b>'+MISSIONS[16].name+'</b>'+star(s.fin[16]),'最後一隻也跟上了。')
       if(s.day.atlas)g.append(this.album(s.day))
       body.append(g) }
     this.screen(e)

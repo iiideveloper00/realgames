@@ -430,7 +430,10 @@ svg{display:block;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.
 .hud.guided:is(.cine,.off)>:is(.destination,.current,.arrival,.seaDot,.coach){visibility:hidden}
 .hud.guided.cine>:is(.itinerary,.tr):not([hidden]){opacity:1!important}
 .hud.guided.cine>.tr .ib:last-child{pointer-events:auto!important}
-.guided .context[data-action=lamp]{color:#ffdf83}
+.guided.moonShow :is(.stick,.itinerary,.gauge,.reward){visibility:hidden}
+.guided.moon .destination.compact span{opacity:1;top:-23px}
+.guided .context[data-action=snip]{color:#9cffe9}
+.guided .context[data-action=flare],.guided .context[data-action=lamp]{color:#ffdf83}
 .guided .context[data-action=drop]{color:#ff997c}
 .guided .context[data-action=film]{color:#ffce9d}
 .guided.tracing .melt:before{animation:orbit24 15s linear infinite}

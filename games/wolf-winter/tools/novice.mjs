@@ -79,7 +79,8 @@ function verify(g){
   const margin=badge.classList.contains('tiny')?14:28
   assert.ok(x>=margin&&x<=w-margin&&y>=48&&y<=h-48,JSON.stringify({x,y,w,h}))
   assert.equal(badge.style.transform,'translate('+x+'px,'+y+'px)')
-  const v=g.proj(q.x,g.env.ground(q.x,q.z)+.65,q.z)
+  const base=g.mission.step==='seekBird'?q.y-.65:g.env.ground(q.x,q.z)
+  const v=g.proj(q.x,base+.65,q.z)
   const station=!n.opening&&g.mission.station
   // 用頭頂、腳底的透視投影估算動物外框，與標記和距離牌分別求交集。
   const tiny=badge.classList.contains('tiny')
@@ -106,7 +107,7 @@ function verify(g){
   }
   const p=g.player
   overlap(p.pos,p.pos.y+p.rig.airY,1.3,'主角')
-  if(v.on&&!station)overlap(q,g.env.ground(q.x,q.z),n.height,'目標')
+  if(v.on&&!station)overlap(q,base,n.height,'目標')
   if(station)assert.ok(x===station.x && y<station.y-25)
   else {
     assert.equal(edge,!v.on)
@@ -149,7 +150,7 @@ async function run(ch,mode,w,h){
   Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   const g=await start(ch,w,h),n=g.guide,{root,canvas,send}=g.touch
   const hand=root.querySelector('.hand'),button=root.querySelector('.b1')
-  let down=false,first=Infinity,last=0,gap=0,checks=0,fail=0,t=0,next=0,key='',due=0,progress='',best=Infinity,manual=0,furthest=0
+  let corrected=false,down=false,first=Infinity,last=0,gap=0,checks=0,fail=0,t=0,next=0,key='',due=0,progress='',best=Infinity,manual=0,furthest=0
   const stop=()=>{if(down)send(canvas,'up',108,h-85,1);down=false}
   function steer(x,y){
     if(!down){send(canvas,'down',108,h-85,1);down=true}
@@ -167,7 +168,14 @@ async function run(ch,mode,w,h){
     if(mode==='d'&&t===8)stop()
     else if(mode==='d'&&t<8)steer(Math.sin(n.angle-g.camYaw),Math.cos(n.angle-g.camYaw))
     else if(g.inCine||n.opening)stop()
-    else if(mode==='a'){
+    else if(mode==='e'&&m.step==='followBird'&&m.index===0&&m.st<7.5){
+      // 看完第一次盤旋才反推，模擬持續按錯方向，不放手也要轉回來。
+      steer(Math.sin(n.angle-g.camYaw),Math.cos(n.angle-g.camYaw))
+      if(n.away>6.1){assert.ok(n.auto);corrected=true}
+    }else if(mode==='e'&&m.step==='followBird'&&Math.floor(t*2)%7===1){
+      const a=Math.floor(t*2)*2.39996
+      steer(Math.sin(a),Math.cos(a))
+    }else if(mode==='a'){
       if(!prompt || t<due)stop()
       else if(prompt==='post'&&t>=next){const el=root.querySelector('.stations .want');if(el)tap(el,parseFloat(m.hand.style.left),parseFloat(m.hand.style.top))}
       else if(prompt.includes('h-pounce')&&t>=next)tap(button,parseFloat(hand.style.left),parseFloat(hand.style.top))
@@ -183,14 +191,18 @@ async function run(ch,mode,w,h){
       const dx=mark.x-w/2,dy=mark.y-h*.74,len=Math.hypot(dx,dy)||1
       steer(dx/len,dy/len)
     }
+    if(ch===17)g.player.pos.y=g.env.ground(g.player.pos.x,g.player.pos.z)
     frame(g,dt)
     if(g.state!=='play')break
+    if(ch===17&&mode==='a'){
+      for(const p of [g.player.pos,m.bird])assert.ok(g.proj(p.x,p.y,p.z).on,JSON.stringify({w,h,t,step:m.step,p}))
+    }
     if(i%10===0){verify(g);checks++}
     const sig=[m.step,m.feat,m.shieldingPup,!!g.carrying,m.missing,g.howled,g.pounced,!!g.scentT].join()
     if(sig!==progress){progress=sig;last=t;best=n.distance;if(process.env.TRACE)console.log(t.toFixed(1),sig,Math.round(n.distance),n.action)}
     if(n.distance<best-1){last=t;best=n.distance}
     if(m.at>furthest+1){furthest=m.at;last=t}
-    if(!n.opening && (S.hands.move || S.hands.post || S.hands.echoHowl || S.hands.echoJump || g.howled>0 || S.hands.slopeSlide))first=Math.min(t,first)
+    if(!n.opening && (S.hands.raven || S.hands.move || S.hands.post || S.hands.echoHowl || S.hands.echoJump || g.howled>0 || S.hands.slopeSlide))first=Math.min(t,first)
     gap=Math.max(gap,t-last)
     if(process.env.TRACE&&i%100===0)console.log(' ',t,m.step,n.action,g.hud.asks,n.idle.toFixed(1),n.distance.toFixed(1),g.player.pos.toArray().map(Math.round),n.angle.toFixed(1),g.camYaw.toFixed(1),key)
     if(t-last>16)throw Error([mode,ch,t,m.step,n.distance,n.action,'沒有進展'].join(' '))
@@ -199,6 +211,12 @@ async function run(ch,mode,w,h){
   stop()
   assert.ok(['choose','end'].includes(g.state),[ch,g.state,g.mission?.step,t])
   assert.ok(first<=10&&gap<=15&&fail===0,JSON.stringify({mode,ch,first,gap,fail}))
+  if(ch===17){
+    assert.equal(S.hands.raven,7);assert.equal(S.hands.dig,1)
+    assert.ok(t>=180&&t<=300)
+    if(mode==='b')assert.equal(g.mission.stat.miss,0)
+    if(mode==='e')assert.ok(corrected,'持續反推六秒帶回')
+  }
   if(ch>=15){
     assert.equal(S.m,ch);assert.ok(!S.run)
     await valleyHome(g)
@@ -339,5 +357,5 @@ async function scenes(){
 if(!process.argv[2]){await scenes();await outings()}
 if(!process.argv[2])for(const [w,h] of sizes)await checks(w,h)
 console.log('螢幕 章 玩家 首次成功 最長停滯 失敗 完成秒數 檢查次數 點擊')
-for(const [w,h] of sizes)for(const ch of (process.argv[2]||'1,2,3,8,15,16').split(',').map(Number))
-  for(const mode of process.argv[3]||'abcd')await run(ch,mode,w,h)
+for(const [w,h] of sizes)for(const ch of (process.argv[2]||'1,2,3,8,15,16,17').split(',').map(Number))
+  for(const mode of process.argv[3]||(ch===17?'abcde':'abcd'))await run(ch,mode,w,h)

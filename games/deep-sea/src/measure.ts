@@ -22,6 +22,8 @@ export function measurement(g: Game) {
           ck = ['lift',n,n,n,depth,500,0,0,+(ck === 'haul'),...Array(n).fill(66)].join(':') + (ck === 'debris' ? ':rock' : '')
         } else ck = 'rig'
       }
+      // 海龜航線允許從魚影、漁網、洋流和月下出海的鏡頭開始量測。
+      if(m===16 && !ck)ck='start'
       if (m===14 || m===15) {
         const last=m===14 ? '3:91300:-13200' : '5:90500:-17900'
         if (!ck) ck='start'

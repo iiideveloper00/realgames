@@ -32,7 +32,7 @@ const xy=(p,s,x=0,y=0)=>{
   q.x+=x*Math.cos(a); q.z+=x*Math.sin(a); q.y+=y
   return q
 }
-async function start(ix) {
+async function start(ix,depart=false) {
   const tab=await page(), g=await lumberTrip(tab), {w,ui,sim:s,snow:S}=g
   const old=w.train.setup
   w.train.setup=k=>{
@@ -94,9 +94,30 @@ async function start(ix) {
   // 依首頁 CSS 的實際按鈕尺寸，另留入口網站按鈕與把手空間。
   const left=Math.max(42,W*.05), top=H*.92-96
   assert.ok(left>=34 && left+148+2*(72+20)<=W-20 && top>=H*.10+H*.155*1.05+33 && H-top-96>=20)
-  g.press('go')
+  if(depart) {
+    // 正常按玩，跑完整的非快轉換場，實際組裝列車和輪軸。只替代瀏覽器、背景下載與 GPU。
+    globalThis.Image=class { async decode(){} }
+    const {Train}=await import('../src/train.ts')
+    w.train=new Train();w.opp=new Train();w.sc.add(w.train.g,w.opp.g)
+    g.carS=[];delete g.place;delete g.waving
+    w.zoom=1.15;w.cam.setViewOffset(W,H,30,0,W*.85,H*.85)
+    const log=[]
+    Object.assign(w,{pace:noop,upload:()=>log.push('upload'),cold:()=>[w.opp.g],
+      compile:()=>log.push('compile'),warm:()=>log.push('warm'),settle:()=>log.push('settle')})
+    Object.assign(g,{trip:0,waitN:0,ready:async m=>{assert.ok(!g.first(m));log.push('ready')},
+      onBroken:()=>assert.fail('換場失敗')})
+    globalThis.requestAnimationFrame=f=>setImmediate(()=>{if(g.leave)g.leave.t+=.1;f()})
+    const b=ui.actions.go
+    b.send('pointerdown',9);b.send('pointerup',9)
+    for(let i=0;i<200 && g.st!=='drive';i++)await new Promise(r=>setTimeout(r,10))
+    globalThis.requestAnimationFrame=noop
+    assert.equal(g.st,'drive')
+    assert.deepEqual(log,['ready','upload','compile','warm','settle'])
+    assert.equal(new Set([...w.train.cars,...w.opp.cars]).size,4)
+    assert.ok(w.zoom===1 && !w.cam.view.enabled)
+  } else g.press('go')
   assert.equal(g.m.id,MISSIONS[ix].id)
-  g.guide.intro=3 // 同步換場略過了揭幕，補回玩家看到的三秒
+  if(!g.fog)g.guide.intro=3 // 同步換場略過了揭幕，補回玩家看到的三秒
   // 留下實際取樣那一格的投影矩陣，檢查時獨立把世界座標投影回螢幕。
   const m=Object.getPrototypeOf(g.guide)
   const project=m.originalProject??=m.project
@@ -129,7 +150,7 @@ function check(g) {
     const x=parseFloat(u.el.context.style.left),y=parseFloat(u.el.context.style.top)
     assert.ok(x-bw*.53>=0 && x+bw*.53<=W && y-bh*.53>=0 && y+bh*.53<=H)
   }
-  const hidden=m.intro>0 || !!m.freeze || !!g.finale || !!(g.dw && !['sell','saw'].includes(m.action)) ||
+  const hidden=m.intro>0 || !!m.freeze || !!g.finale || !!g.fog?.seating || !!(g.dw && !['sell','saw'].includes(m.action)) ||
     !!(g.timber?.loading && u.el.hoist.hidden)
   assert.equal(u.el.destination.matches('.hide'),hidden)
   assert.equal(u.el.lamps.matches('.hide'),hidden)
@@ -171,7 +192,7 @@ function check(g) {
     assert.equal(m.rawX,fixed.tx);assert.equal(m.rawY,fixed.ty)
     assert.equal(m.path,'M'+fixed.x+' '+fixed.y+'L'+fixed.tx+' '+fixed.ty)
   } else {
-    const cow=icon==='cow',height=point?(icon==='man'?3:action==='sell'?2:.9):cow?2:3.6
+    const cow=icon==='cow',height=m.beacon?4.85:point?(icon==='man'?3:action==='sell'?2:.9):cow?2:3.6
     const at=m.to+(cow?2.7:0)
     projectedBox(at,cow?2.5:1,cow?2.6:1.3,height,point)
     assert.equal(m.arrow,m.rawX<0 || m.rawX>W || m.rawY<0 || m.rawY>H)
@@ -207,7 +228,7 @@ function check(g) {
   }
 }
 async function run(ix,kind) {
-  const g=await start(ix),{ui:u,sim:s}=g
+  const g=await start(ix,ix===14 && kind==='a'),{ui:u,sim:s}=g
   const r=layout(W,H,kind==='c')
   g.save.set.leftHand=kind==='c';u.fit(kind==='c')
   const press=id=>{ u.el[id].send('pointerdown',7); u.el[id].send('pointerup',7) }
@@ -228,9 +249,20 @@ async function run(ix,kind) {
     if(kind==='d' && i===1800) {
       assert.ok(m.awaitInput && g.st==='drive')
       if(g.timber)assert.equal(g.timber.load.offsets.length,1)
+      if(g.fog)assert.ok(!g.fog.signal && m.action==='horn')
       if(!ix)assert.equal(m.action,'horn')
     }
-    if(!m.intro && kind!=='d') {
+    if(kind==='e' && i<=182) {
+      if(i===1) { down(70);move(70+r.travel);up() }
+      if(i===180) assert.ok(u.inp.brake>.9 && m.hand==='up')
+      if(i===182) assert.ok(!u.inp.brake && m.helped && !g.save.seen.includes('x:regUp'))
+    } else if(kind==='f' && !m.action && u.free()) {
+      // 固定亂數序列。亂推一根手指，偶爾煞停或推錯格，再按亮起的鈕。
+      if(i%33===0) {
+        const n=[-1,0,1,1,.32,.64,1,1,1,1,1,1,1][(i*17>>>0)%13]
+        down(H/2);move(H/2-r.travel*n);up()
+      }
+    } else if(!m.intro && kind!=='d') {
       const next=kind==='a'?m.hand:kind==='c'?'point':m.action?'tap':'up'
       if(cue!==next){cue=next;age=0}
       if(next && (age+=dt)>=(kind==='a'?1:.4)) {
@@ -270,7 +302,7 @@ async function run(ix,kind) {
       still.push({x,y,p:s.path,s:s.s,icon:m.icon,at:m.target,point:m.point})
       if(still.length>30) still.shift()
     }
-    const step=[g.i,g.code,g.timber?.load.offsets.length,g.bags[0],g.snow.made,g.dw?.quiet,m.honked].join()
+    const step=[g.i,g.code,g.fog?.signal,g.fog?.pushed,g.timber?.load.offsets.length,g.bags[0],g.snow.made,g.dw?.quiet,m.honked].join()
     const progress=Math.abs(s.s-last)>=.5 || (lastStep && step!==lastStep)
     if(progress){ if(!first)first=i*dt;last=s.s;stall=0 }
     else stall+=dt
@@ -281,6 +313,16 @@ async function run(ix,kind) {
   }
   assert.ok(first>0&&first<=(kind==='d'?14:10),'首次 '+first)
   assert.equal(g.st,'result')
+  if(g.fog) {
+    assert.ok(u.el.master.matches('.hide') && u.el.context.matches('.hide'))
+    assert.ok(g.fog.pushed && g.fog.signal===2)
+    assert.equal(g.save.seen.includes('x:push'),kind!=='d')
+    if(kind==='a') {
+      assert.ok(!assists && g.clk>=180 && g.clk<=300)
+      assert.equal(g.starN,3)
+    }
+    if(kind==='d') assert.equal(g.starN,1)
+  }
   assert.ok(u.el.destination.matches('.hide') && u.el.lamps.matches('.hide'))
   if(!ix && kind==='d') assert.ok(seconds>0)
   if(kind==='d') assert.ok(!g.save.seen.some(k=>k.startsWith('x:')),JSON.stringify(g.save.seen))
@@ -298,7 +340,7 @@ async function run(ix,kind) {
 async function scenes(){
   const g=await start(0),tab=g.testTab,before=tab.disk.get(key)
   window.__game=tab.measurementAPI(g)
-  for(const name of ['controls','newlevel4'])
+  for(const name of ['controls','newlevel4','newlevel5'])
   for(const [type,arg] of JSON.parse(readFileSync(new URL('./'+name+'_steps.json',import.meta.url),'utf8')).do) {
     if(type==='js')await new Function('return '+arg)()
     if(type==='wait')for(let i=0;i<arg*.06;i++)g.tick(1/60)
@@ -312,6 +354,10 @@ async function scenes(){
         const d=g.w.override.p.clone().sub(xy(p,at))
         assert.ok(p.at(p.k,at)<0 && d.dot(xy(p,at,1).sub(xy(p,at)))>3)
       }
+      if(arg==='頂住示範') assert.equal(g.guide.action,'push')
+      if(arg==='壓緊推板') assert.ok(g.fog.pushed && g.fog.seating && g.ui.el.master.matches('.hide'))
+      if(arg==='晨光雲海') assert.ok(g.finale>5 && g.windows.every(q=>q.p.wantWave))
+      if(arg==='救援車票') assert.equal(g.st,'result')
       console.log(arg,g.st,g.m.id,g.guide.icon,g.guide.action)
     }
   }
@@ -319,5 +365,5 @@ async function scenes(){
   delete window.__game
 }
 if(process.argv[3]==='shots')await scenes()
-else for(const ix of process.argv[3]==='all'?MISSIONS.map((_,i)=>i):process.argv[3]?[Number(process.argv[3])]:[0,1,2,5,12,13])
-  for(const k of process.argv[4]||'abcd') await run(ix,k)
+else for(const ix of process.argv[3]==='all'?MISSIONS.map((_,i)=>i):process.argv[3]?[Number(process.argv[3])]:[0,1,2,5,12,13,14])
+  for(const k of process.argv[4]||(ix===14?'abcdef':'abcd')) await run(ix,k)

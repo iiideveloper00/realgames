@@ -62,6 +62,8 @@ export class Guidance {
   to = 0
   path = ''
   private q = new Vector3()
+  beacon=false
+  avalanche=false
   private due = 0
   private projectedKey = ''
   private projectedPath?: Path
@@ -75,14 +77,16 @@ export class Guidance {
   ringY = 0
   // 取樣軌道，近處密、遠處疏。路徑轉到鏡頭後方時斷筆，避免跨山連線。
   project(p: Path, start: number, cam: Camera, now: number, fixed?: {x:number,y:number,tx:number,ty:number}) {
+    // 雪崩中的雪球每格都有新里程。光路與距離同時取樣，切換目標仍立即重畫。
+    const interval=this.avalanche ? .078 : .048
     const same = !!this.path && this.projectedKey===this.key && this.projectedPath===p &&
-      this.fixed===!!fixed && this.screenW===VW && this.screenH===VH && this.to===this.target
-    if (same && !fixed && now < this.due && this.due - now < .06 && Math.abs(this.from-start)<1) return
+      this.fixed===!!fixed && this.screenW===VW && this.screenH===VH && (this.avalanche || this.to===this.target)
+    if (same && !fixed && now < this.due && this.due - now <= interval+.001 && Math.abs(this.from-start)<(this.avalanche?1.7:1)) return
     const parked=same && Math.abs(this.from-start)<.0001
-    const elapsed=now-(this.due-.048)
+    const elapsed=now-(this.due-interval)
     this.screenW=VW; this.screenH=VH
     this.projectedKey=this.key; this.projectedPath=p; this.fixed=!!fixed
-    this.due = now + .048
+    this.due = now + interval
     cam.updateMatrixWorld()
     const q = this.q
     this.from = start
@@ -101,7 +105,7 @@ export class Guidance {
     const cow=this.icon==='cow'
     if (this.point) q.copy(this.point)
     else p.pos(this.target+(cow?2.7:0),q)
-    const height=this.point ? (this.icon==='man'?3:this.action==='sell'?2:.9) : cow?2:3.6
+    const height=this.beacon?4.85:this.point ? (this.icon==='man'?3:this.action==='sell'?2:.9) : cow?2:3.6
     q.y += height
     q.project(cam)
     if (!Number.isFinite(q.x+q.y+q.z)) q.set(0,0,2)

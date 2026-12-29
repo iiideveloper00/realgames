@@ -20,7 +20,7 @@ export interface Save {
 // 13 格版本會截掉花盆第六關。第一次正常存檔才搬移，舊鍵留給舊頁。
 const legacy = 'ant-empire-save', v3 = 'ant-empire-save-v3', K = 'ant-empire-save-v4'
 const prior = () => localStorage.getItem(v3) ?? localStorage.getItem(legacy)
-export const fresh = (): Save => ({ v: 2, mission: 0, ch2: 0, ch3: 0, chap: 0, food: 4, total: 0, workers: 9, soldiers: 0, rooms: [{ id: 'queen', slot: 4, lv: 1 }, { id: 'granary', slot: 0, lv: 1 }], delivered: 0, lost: 0, quality: 'auto', music: 0.7, sfx: 0.9, voice: 0.9, buzz: true, assist: true, swap: false, eco: false, time: 0, stars: Array(18).fill(0), best: Array(18).fill(0), days: {}, dbest: {}, stamps: {}, seen: [], team: 'worker', tips: [], eggs: 0, snap: null })
+export const fresh = (): Save => ({ v: 2, mission: 0, ch2: 0, ch3: 0, chap: 0, food: 4, total: 0, workers: 9, soldiers: 0, rooms: [{ id: 'queen', slot: 4, lv: 1 }, { id: 'granary', slot: 0, lv: 1 }], delivered: 0, lost: 0, quality: 'auto', music: 0.7, sfx: 0.9, voice: 0.9, buzz: true, assist: true, swap: false, eco: false, time: 0, stars: Array(19).fill(0), best: Array(19).fill(0), days: {}, dbest: {}, stamps: {}, seen: [], team: 'worker', tips: [], eggs: 0, snap: null })
 /** 第一階段存檔：巢室搬到同樣的位置，累計糧食用現有糧食加上運回的份數估，過關的任務先給一顆星 */
 const OLD: Record<string, number> = { granary: 0, queen: 4, nursery: 1, barracks: 2, scent: 3 }, REWARD = [9, 20, 30, 94]
 export function stamp(s:Save, goal:GoalId, stars:number) {
@@ -103,6 +103,14 @@ export function migrate(raw: unknown): Save {
           a.pressure>1 || (a.fronts !== undefined && (!Array.isArray(a.fronts) || !a.fronts.every(Number.isFinite))) ||
           ![a.holes,a.braced].every(l=>Array.isArray(l) && l.length<=81*37 && l.every(validCell)) ||
           !Array.isArray(a.cracks) || !a.cracks.every(c=>Array.isArray(c) && validCell(c[0]) && Number.isFinite(c[1]))) s.snap = null
+    }
+    if (s.snap && (mission?.id==='b11'||mission?.id==='day-march')) {
+      const a=s.snap.march
+      if(!a || !Number.isInteger(a.index) || a.index<0 || a.index>25 ||
+        ![a.distance,a.damage,a.finish,a.delay].every(v=>Number.isFinite(v)&&v>=0) ||
+        a.finish>11 || a.delay>2 || Math.abs(a.lane)>7 || !Number.isFinite(a.lane) ||
+        typeof a.assisted!=='boolean' || typeof a.waiting!=='boolean' ||
+        a.finish && a.index!==25) s.snap=null
     }
     if (s.snap && mission && ['b9','b10','day-chain'].includes(mission.id)) {
       const a=s.snap.living, raft=mission.id==='b10'

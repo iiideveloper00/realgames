@@ -11,6 +11,7 @@ import { Concrete, Pump } from '../machines/pump';
 import { Piler, type Pile } from '../machines/piler';
 import { Hillside } from './hillside';
 import { Town } from './townjob';
+import { Rescue, ROAD } from './rescue';
 import { Tunnel, tunneling, RIDGE, CHANNEL } from './tunnel';
 import { Demolition, breaking, WALL, STACK } from './demolition';
 import { Yard, postcard } from '../world/breakyard';
@@ -85,6 +86,7 @@ const BIG: Kind[] = ['excavator', 'truck', 'dozer'], IDLE = Object.freeze(noCtl(
 export class Game {
   save: Save; cam: FreeCamera; m: Record<Kind, any> & { port: any; excavator: Excavator; truck: Truck; dozer: Dozer; crane: Crane; pump: Pump; piler: Piler }; active: Kind = 'excavator'; mission = 0; stage = 0; state: 'title' | 'play' | 'cine' | 'pause' | 'result' | 'fail' | 'free' = 'title'; time = 0; fuel = 1; cost = 0; acc = 0; quality = 1; prog = 0; hulls: Hull[] = []; ground: GroundCollider; concrete: Concrete | null = null; girders: Girder[] = []; ghost: Mesh; base = new Float32Array(257 * 257); camY = 0; camP = .42; camD = 15; camMode = 0; cEye = new Vector3(0, 8, -20); cLook = new Vector3(); shake = 0; snaps: Snap[] = []; snapT = 0; clock = 0; progT = 0; saveT = 0; tut = ''; tutT = 0; burst: Vector3 | null = null; valve = false; flood = -.5; level = -1.35; evT = 0; npcT = 0; thunderT = 5; film: { k: number; t: number; T: number; to: Float32Array; from: Float32Array } | null = null; intro = 0; autoP = { x: 0, z: 0, t: 0 }; placed = 0; craneT: { x: number; z: number; hy: number } | null = null; paused = false; holeDone = [false, false]; loads = 0; seenAt = 0; fails = ''; readonly tmp = new Vector3(); lastPointer: DigTarget | null = null; userOrbit = 0; onQuality?: (q: Save['q']) => void; rainN = 0; stick2 = false; won = false; real = false; auto: ((g: Game, dt: number) => void) | null = null; idleT = 0;
   cargo = new Cargo(this);
+  rescue?: Rescue;
   tunnel?: Tunnel;
   demolition?: Demolition;
   private breakDay = 0;
@@ -147,6 +149,9 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
   private async lay(mi: number, stage: number, cp: boolean) { this.onSetup?.(); this.gen++; this.waits = [];
     this.target=this.marker=undefined; this.running=this.action=this.lastLeg=''; this.best=Infinity;
     this.assisting=this.travel=this.nearHole=this.dumped=false; this.hitStop=this.intro=this.glance=this.stalled=0; this.inp.stickOn=false;
+    if (this.rescue) {
+      this.inp.clear(); this.inp.swing=undefined; this.rescue.site.dispose(); this.rescue=undefined;
+    }
     if (this.demolition) {
       this.inp.clear(); this.inp.swing = undefined; this.demolition.yard.dispose(); this.demolition = undefined;
     }
@@ -154,8 +159,8 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
       this.inp.clear(); this.inp.swing = undefined; this.tunnel.site.dispose(); this.tunnel = undefined;
       this.hud.bore();
     }
-    const demolition = breaking(mi), bore = tunneling(mi);
-    this.mission = mi; this.stage = stage; this.hud.notch(mi === TOWN ? 14 : 10); this.time = 0; this.fuel = 1; this.cost = 0; this.acc = 0; this.quality = 1; this.prog = 0; this.snaps = []; this.snapT = 0; this.placed = 0; this.burst = null; this.valve = false; this.flood = -.5; this.level = -1.35; this.film = null; this.filmDone = false; this.hud.cine(null); this.grip = null; this.holeDone = [false, false]; this.loads = 0; this.won = false; this.craneT = null; this.fx.clear(); this.gigs.leave(); this.crowd.clear(); this.crowd.shy = isFree(mi); this.ter.deck = mi === 5; this.camMode = 0; this.camY = 0; this.userOrbit = 0; this.tut = ''; this.once = null; this.lastPointer = null; this.coach.reset(); this.sw4 = false; this.hk = this.pd = ''; this.dgP = null; this.haul.reset(); this.route.off(); this.trim = this.push = 0; this.onceC = null; this.gT = null; this.gId = ''; this.gOn = false; this.trio = 0; this.benched = false; const Q = !demolition && !bore && isPort(mi), W = isTown(mi), H = mi >= 6 && !W && !Q && !demolition && !bore, layout = bore || demolition || mi === 0 ? 1 : W ? TOWN : mi; this.overW = false; this.pour = PIT; this.proj = mi ? tabOf(mi) : this.proj; if (!W) this.town.leave(); if (H) this.hill.enter(); else this.hill.leave(); if (Q) { this.harbor.pre(mi); this.harbor.enter(); this.scn.goto(4); } else this.harbor.leave(); this.onShadowR?.(Q ? 1.5 : 1); this.ter.thrift = mi === 5 || mi === 10; if (Q) { /* 上面做完了 */ } else if (W) { this.town.enter(); this.scn.lots = this.town.lots(); this.scn.goto(3, false, this.town.trees()); } else this.scn.goto(H ? 2 : 1, mi === 10); this.pk = this.combo = 0; this.p0 = -1; await this.rest();
+    const demolition = breaking(mi), bore = tunneling(mi), road = mi===ROAD;
+    this.mission = mi; this.stage = stage; this.hud.notch(mi === TOWN ? 14 : 10); this.time = 0; this.fuel = 1; this.cost = 0; this.acc = 0; this.quality = 1; this.prog = 0; this.snaps = []; this.snapT = 0; this.placed = 0; this.burst = null; this.valve = false; this.flood = -.5; this.level = -1.35; this.film = null; this.filmDone = false; this.hud.cine(null); this.grip = null; this.holeDone = [false, false]; this.loads = 0; this.won = false; this.craneT = null; this.fx.clear(); this.gigs.leave(); this.crowd.clear(); this.crowd.shy = isFree(mi); this.ter.deck = mi === 5; this.camMode = 0; this.camY = 0; this.userOrbit = 0; this.tut = ''; this.once = null; this.lastPointer = null; this.coach.reset(); this.sw4 = false; this.hk = this.pd = ''; this.dgP = null; this.haul.reset(); this.route.off(); this.trim = this.push = 0; this.onceC = null; this.gT = null; this.gId = ''; this.gOn = false; this.trio = 0; this.benched = false; const Q = !road && !demolition && !bore && isPort(mi), W = isTown(mi), H = mi >= 6 && !W && !Q && !demolition && !bore && !road, layout = road || bore || demolition || mi === 0 ? 1 : W ? TOWN : mi; this.overW = false; this.pour = PIT; this.proj = mi ? tabOf(mi) : this.proj; if (!W) this.town.leave(); if (H) this.hill.enter(); else this.hill.leave(); if (Q) { this.harbor.pre(mi); this.harbor.enter(); this.scn.goto(4); } else this.harbor.leave(); this.onShadowR?.(Q ? 1.5 : 1); this.ter.thrift = mi === 5 || mi === 10; if (Q) { /* 上面做完了 */ } else if (W) { this.town.enter(); this.scn.lots = this.town.lots(); this.scn.goto(3, false, this.town.trees()); } else this.scn.goto(H ? 2 : 1, mi === 10); this.pk = this.combo = 0; this.p0 = -1; await this.rest();
     const soil = this.ter.soil; await this.ter.reset(layout, (s, row, end) => fillSoil(s, layout, row, end)); this.base.set(soil.h); this.ter.ref = this.base; world.dug = H ? 1 : 0; await this.rest(); soil.wet = 0; world.wet = 0; world.rain = 0; if (mi < 6) this.str.set(mi === 0 ? 0 : mi === 5 ? 3 : mi - 1); this.concrete?.dispose(); this.concrete = null; for (const g of this.girders) { unbody(g); g.mesh.dispose(); } this.girders = []; this.aimP = null; this.signal.mesh.setEnabled(mi === 2); this.signal.set(false); this.signal.on_ = false; this.ghost.setEnabled(false); this.water.pitY = -9; const M = this.m, { excavator: E, truck: T } = M, D = (mi > 1 || this.has('dozer') ? M.dozer : null)!; for (const k of ALL) this.show(k, false); E.walk = mi === 2 || mi === 3 ? 0 : 1; E.resetArm(); D?.reset(); T.setFill(0); T.path = null; T.dumpWanted = false; T.tilt = 0; T.auto = false; E.design = null; if (D) { D.design = null; D.fillMode = false; } this.soilP.design = null; this.water.plugin.mud = .25; this.water.plugin.chop = .7; const cones: { k: 'cone' | 'drum'; x: number; z: number }[] = [];
     if (cp && this.ck(mi)) { const c = this.ck(mi)!; this.time = c.t; this.fuel = c.fuel; this.cost = c.cost; this.acc = c.acc; if (c.q !== undefined) this.quality = c.q; else if (mi === 7 && c.cost < 24000) this.quality = 1 - .08 * c.cost / 3000; /* 舊存檔沒記品質：打裂一次扣 3000，可以推回來 */ if (mi === 1 && c.stage && c.extra.length === 1) { this.time = 0; this.fuel = 1; } /* 舊存檔沒記漿面，要重灌，時間和油就不算玩家的 */ if (c.soil) unpackSoil(soil, this.base, c.soil); }
     if (mi <= 1) { this.show('excavator', true); E.place(0, -4.4, 0); E.resetArm(); this.active = 'excavator'; if (stage < 1) { this.show('truck', true); T.place(-6.5, -2.7, 0); this.setDesign(DESIGN_PIT); for (const [x, z] of [[4.0, 4.2], [4.6, .6], [4.6, -3], [4.6, -6.5], [-3.9, 4.2]]) cones.push({ k: 'cone', x, z }); } else { this.toPour(); if (cp) this.concrete!.load(this.ck(mi)?.extra); } cones.push({ k: 'drum', x: 9, z: -9 }, { k: 'drum', x: 9.7, z: -9.2 }, { k: 'drum', x: 9.3, z: -8.5 }); }
@@ -163,7 +168,17 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     if (mi === 3) { const C = M.crane; this.show('crane', true); C.place(12, -6, 0); C.resetArm(1.35); this.active = 'crane'; const n = cp ? (this.ck(mi)?.extra[0] ?? 0) : 0; for (let i = 0; i < 3; i++) { const mesh = makeGirder(this.ctx, this.m.crane.mat); const g: Girder = { mesh, body: null, placed: false, mass: 5500, tx: GIRX[i], tz: GTZ, ty: GTY }; if (i < n) { mesh.position.set(g.tx, g.ty, g.tz); g.placed = true; } else mesh.position.set(20.6 + (i - 1) * .95, this.ter.groundAt(20.6, -12) + .68, -11.5); this.girders.push(g); } this.placed = n; for (let i = 0; i < 4; i++) cones.push({ k: 'cone', x: 7.6, z: -10 + i * 2.6 }); this.show('truck', true); T.place(-9, -20, 2.2); }
     if (mi === 4) { this.show('excavator', true); this.show('dozer', true); this.show('truck', true); E.place(-16.8, -4.6, -.05); E.resetArm(); E.q[0] = 2.1; /* 一開始就對著土堆 */ this.hand = 0; D.place(-5.5, -14, -1.0); T.place(-15, -9.8, -Math.PI / 2); this.npcS = 0; this.active = 'excavator'; this.setDesign(DESIGN_DIKE); D.fillMode = true; soil.deposit(-10.6, -9.2, 13, 1.7); soil.deposit(-9.8, -10.2, 6, 1.3); this.level = -.6; soil.wet = .85; world.wet = .85; world.rain = 1; this.water.plugin.mud = 1; this.water.plugin.chop = 1.5; this.npcT = 6; }
     if (mi === 5) { this.crowd.openDay(); this.show('excavator', true); this.show('dozer', true); this.show('truck', true); this.show('crane', true); Object.assign(bounds, { z0: -60, z1: 56 }); E.place(-11, -9, 2.4); E.resetArm(); D.place(-17, -19, 1); M.crane.place(14, -5, 0); M.crane.resetArm(.3); this.active = 'excavator'; this.setDesign(null); }
-    if (bore) {
+    if (road) {
+      this.str.hide(); this.water.floodY=-9; this.water.level=this.level=-.96;
+      this.inp.clear(); this.active='excavator'; this.show('excavator',true); this.bot=null;
+      const p=this.save.rescue, key=this.breakDay?'daily':'route';
+      const d=this.rescue=new Rescue(this,this.breakDay,cp?p[key]:undefined);
+      await d.build(); p[key]=d.run; this.inp.swing=d;
+      this.hud.actions([]); this.hud.flag('sea',false); this.hud.flag('first',true);
+      this.hud.flag('low',false); this.hud.flag('big',false); this.hud.meter(null);
+      this.hud.tag(null); this.hud.hand(null); this.hud.gauge(null); this.hud.notch(8);
+      void this.flush();
+    } else if (bore) {
       this.str.hide(); this.water.floodY = -9; this.water.level = this.level; this.active = 'port'; this.harbor.sk = 'excavator'; this.inp.clear();
       const p = this.save.tunnel, key = this.breakDay ? 'daily' : mi === CHANNEL ? 'sea' : 'hill';
       const d = this.tunnel = new Tunnel(this, mi === CHANNEL, this.breakDay, cp ? p[key] : undefined);
@@ -183,7 +198,8 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
       this.hud.flag('first', true); this.hud.flag('low', false); this.hud.flag('big', false);
       this.hud.meter(null); this.hud.tag(null); this.hud.hand(null); this.hud.gauge(null);
       this.hud.notch(mi === WALL ? 12 : 9);
-    } else if (mi >= 6) { cones.push(...this.site.setup(mi, stage, cp)); if (cp) (this.concrete as Concrete | null)?.load(this.ck(mi)?.concrete); /* 第 7 關和小鎮：灌到一半的漿 */ } else this.workers(mi); if (mi === 5 || mi === 10) this.gigs.enter(); await this.rest(); await this.scn.makeProps(cones); await this.scn.resetTufts(); const wx = mi === TOWN ? this.town.job!.wx : null; await this.sky.set(mi === 4 || mi === 9 || wx === 'rain' ? 'storm' : isFree(mi) && mi !== VISIT || wx === 'gold' || mi === CHANNEL ? 'gold' : 'clear', this.fx.puffs);
+    } else if (mi >= 6) { cones.push(...this.site.setup(mi, stage, cp)); if (cp) (this.concrete as Concrete | null)?.load(this.ck(mi)?.concrete); /* 第 7 關和小鎮：灌到一半的漿 */ } else this.workers(mi); if (mi === 5 || mi === 10) this.gigs.enter(); await this.rest(); await this.scn.makeProps(cones); await this.scn.resetTufts(); const wx = mi === TOWN ? this.town.job!.wx : null; await this.sky.set(mi === 4 || mi === 9 || wx === 'rain' ? 'storm' : isFree(mi) && mi !== VISIT || wx === 'gold' || road || mi === CHANNEL ? 'gold' : 'clear', this.fx.puffs);
+    if (road) { this.sky.az=.42; this.sky.el=.33; this.sky.orient(); this.scene.fogDensity=.008; }
     // 洞口朝 +Z，把原本工地背後的日光轉向洞口，貫通後光線才照得進來。
     if (bore) { this.sky.az=.13; this.sky.el=mi===CHANNEL?.17:.29; this.sky.orient(); }
     if (wx === 'fog') { this.scene.fogDensity = .0125; this.scene.fogColor.set(.74, .78, .80); } else if (wx === 'rain') this.scene.fogDensity = .0045; await this.rest(); if (mi === SHIPS) await this.harbor.ship.prepare(); await this.ter.prepare(); await this.warm?.(); await this.ground.prepare(); this.autoP.t = 0; this.teach.enter(); /* 東西都擺好、接著玩的進度也還原了，才從這裡開始算 */ this.camSnap();
@@ -196,16 +212,16 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
 
   // ───────── 流程 ─────────
   title(tab = -1, fresh = false) { return this.solo(() => this.title_(tab, fresh)); }
-  private async title_(tab: number, fresh: boolean) { if (!fresh) { await this.hud.fade(true); await this.thawed(); } this.pick(tab); const T = isTown(this.sel); this.state = 'title'; this.film = null; const cp = T ? null : this.ck(this.sel), mi = T ? VISIT : isPort(this.sel) ? this.harbor.sel(this.sel) : cp || this.save.done ? this.sel : 1; if (!fresh || mi !== 1 || cp) await this.setup(mi, cp?.stage ?? 0, !!cp); if (mi === 2 && !cp?.stage) this.m.dozer.place(3.4, -8.2, 2.5); if (mi === 7 && this.stage) this.show('piler', false); /* 首頁要看得到灌好的地基 */ this.camSnap(); this.camD = 11; if(tab<0 || this.returning) this.homeScreen(); else this.menu(); this.returning=false; this.hud.play(false); this.snd.music(T ? 'town' : isPort(this.sel) ? 'port' : 'calm'); if (isPort(this.sel)) { this.save.port.seen = 1; store(this.save); } if (!fresh) await this.settle(); await this.thawed(); this.hud.fade(false); }
+  private async title_(tab: number, fresh: boolean) { if (!fresh) { await this.hud.fade(true); await this.thawed(); } this.pick(tab); const T = isTown(this.sel); this.state = 'title'; this.film = null; const cp = T ? null : this.ck(this.sel), mi = this.sel===ROAD ? 1 : T ? VISIT : isPort(this.sel) ? this.harbor.sel(this.sel) : cp || this.save.done ? this.sel : 1; if (!fresh || mi !== 1 || cp) await this.setup(mi, cp?.stage ?? 0, !!cp); if (mi === 2 && !cp?.stage) this.m.dozer.place(3.4, -8.2, 2.5); if (mi === 7 && this.stage) this.show('piler', false); /* 首頁要看得到灌好的地基 */ this.camSnap(); this.camD = 11; if(tab<0 || this.returning) this.homeScreen(); else this.menu(); this.returning=false; this.hud.play(false); this.snd.music(T ? 'town' : isPort(this.sel) ? 'port' : 'calm'); if (isPort(this.sel)) { this.save.port.seen = 1; store(this.save); } if (!fresh) await this.settle(); await this.thawed(); this.hud.fade(false); }
   private returning=false;
   private portal() {
     return window.parent && window.parent !== window ? ib('portal','home','主頁') : '';
   }
   private homeScreen() {
     const s=this.save, m=this.sel, cargo=!!s.port.sort && s.done>=24 && !tunneling(m) && !breaking(m);
-    const action=tunneling(m)?'bore:'+m:breaking(m)?'break:'+m:cargo?'cargo':
+    const action=m===ROAD?'rescue':tunneling(m)?'bore:'+m:breaking(m)?'break:'+m:cargo?'cargo':
       this.ck(m)?'resume':m===TOWN?s.day.last>=today()?'extra':'daily':'start';
-    const name=tunneling(m)?'穿山隧道 · '+(m===RIDGE?'山嶺':'海峽'):breaking(m)?'拆除大隊 · '+(m===WALL?'壁畫':'煙囪'):
+    const name=m===ROAD?'搶通山路':tunneling(m)?'穿山隧道 · '+(m===RIDGE?'山嶺':'海峽'):breaking(m)?'拆除大隊 · '+(m===WALL?'壁畫':'煙囪'):
       cargo?'貨櫃歸位':m===TOWN?'溪口小鎮':MIS[m-1]?.name ?? '工地大師';
     this.hud.screen(`<div class="scr menu launch"><div class="in"><h1>工地大師</h1>
       <h2>下一站　${name}</h2><button class="go" data-a="${action}" aria-label="玩">${IC.play}</button>
@@ -214,6 +230,10 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
   }
   /** 一打開該看到什麼：沒做完的先繼續，其次是主線，主線做完就是今天的小鎮工程 */
   pick(tab = -1) { const b = this.save.tunnel;
+    if (this.save.done>=24 && b.crossing && (tab===6 || tab<0 && !this.sel && (!this.save.rescue.best || this.save.rescue.route))) {
+      this.sel=ROAD; return;
+    }
+    if (tab===6) tab=-1;
     if (this.save.done >= 24 && this.save.demolition.park && (tab === 5 ||
       tab < 0 && !this.sel && (!b.crossing || b.hill || b.sea))) {
       this.sel = b.short && !b.hill ? CHANNEL : RIDGE; return;
@@ -224,11 +244,13 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     }
     if (tab === 2) this.sel = TOWN; else if (tab >= 0) this.sel = tab === 3 && s.pc ? s.pc.m : s.cp && tabOf(s.cp.m) === tab ? s.cp.m : Math.min(n, PROJ[tab].ids[at(tab === 3 ? s.done - 20 : tab ? s.done - 5 : s.done)]); else if (!this.sel) this.sel = s.port.sort && s.done >= 24 ? s.pc?.m ?? 24 : this.ck(TOWN) ? TOWN : s.pc ? s.pc.m : s.cp ? s.cp.m : s.done >= 9 && s.done < 24 ? n : s.done >= 24 && s.day.last >= today() ? 24 : s.done >= 9 || s.done >= 4 && s.day.last < today() && s.day.n > 0 ? TOWN : n; }
   bootAction() {
+    if (this.sel===ROAD) return 'rescue';
     if (tunneling(this.sel)) return 'bore:' + this.sel;
     if (this.save.done >= 24 && this.save.port.sort) return 'cargo';
     return document.querySelector<HTMLElement>('.menu .go')?.dataset.a;
   }
   menu() {
+    if (this.sel===ROAD) { this.rescueMenu(); return; }
     if (tunneling(this.sel)) { this.tunnelMenu(); return; }
     if (breaking(this.sel)) { this.breakMenu(); return; }
     if (isTown(this.sel)) { this.townMenu(); return; } if (isPort(this.sel) && this.save.done >= 24 && !this.save.pc) { this.portMenu(); return; }
@@ -236,7 +258,19 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     this.hud.screen(`<div class="scr menu"><div class="in"><h1>工地大師</h1>${open ? this.tabs(pi) : ''}<div class="jobs">${P.ids.filter(i => i <= n).map(i => { const c = i === this.sel; return `<button data-a="${c ? on ? 'resume' : 'start' : 'sel:' + i}" aria-label="${MIS[i - 1].name}" class="${c ? 'cur' : ''}">${pic('m' + i)}${c ? `<b>${MIS[i - 1].name}</b>` : ''}<span>${IC.star.repeat(this.save.stars[i - 1] || 0)}</span></button>`; }).join('')}${n < P.ids[3] ? `<i aria-label="還沒開放">${IC.lock}</i>` : ''}</div><div class="row">${on ? go('resume', '繼續施工') + ib('ask:start', 'retry', '重新開始') : go('start', '開工')}${this.save.done >= P.ids[3] ? ib('free:' + P.free, 'sand', '自由工地') : ''}${pi === 3 && this.save.done >= 24 ? ib('convoy', 'light', '燈塔值班', '', '值班') + this.cargoButton() : ''}${this.save.done ? ib('shop', 'shop', '機具行') : ''}${ib('set', 'gear', '設定')}</div></div></div>`); if (!open && !on) this.hud.point('.go'); /* 第一次來：手指指著開工 */
   }
   sel = 0;
-  private tabs(pi: number) { const d = this.save.done, L: [number, Ic, string][] = [[0, 'bridge', PROJ[0].n], ...(d >= 4 ? [[1, 'hill', PROJ[1].n]] : []) as [number, Ic, string][], [2, 'town', '溪口小鎮'], ...(d >= 9 ? [[3, 'ship', PROJ[3].n]] : []) as [number, Ic, string][]], P = this.save.port, dot = (i: number) => i === 5 ? !this.save.tunnel.crossing || this.save.tunnel.last < today() : i === 4 ? !this.save.demolition.park || this.save.demolition.last < today() : i === 2 ? this.save.day.last < today() : i === 3 && (!P.seen || d >= 24 && (P.last < today() || !P.sorted || !!P.sort)); if (d >= 24) L.push([4, 'ball', '拆除大隊']); if (d >= 24 && this.save.demolition.park) L.push([5, 'tunnel', '穿山隧道']); return `<div class="seg proj">${L.map(([i, k, n]) => `<button data-a="proj:${i}" aria-label="${n}" class="${i === pi ? 'on' : i === 3 && !P.seen || i === 4 && !this.save.demolition.park || i === 5 && !this.save.tunnel.crossing ? 'new' : ''}">${IC[k]}${i !== pi && dot(i) ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>`; }
+  private tabs(pi: number) { const d = this.save.done, L: [number, Ic, string][] = [[0, 'bridge', PROJ[0].n], ...(d >= 4 ? [[1, 'hill', PROJ[1].n]] : []) as [number, Ic, string][], [2, 'town', '溪口小鎮'], ...(d >= 9 ? [[3, 'ship', PROJ[3].n]] : []) as [number, Ic, string][]], P = this.save.port, dot = (i: number) => i===6 ? !this.save.rescue.best || this.save.rescue.last<today() : i === 5 ? !this.save.tunnel.crossing || this.save.tunnel.last < today() : i === 4 ? !this.save.demolition.park || this.save.demolition.last < today() : i === 2 ? this.save.day.last < today() : i === 3 && (!P.seen || d >= 24 && (P.last < today() || !P.sorted || !!P.sort)); if (d >= 24) L.push([4, 'ball', '拆除大隊']); if (d >= 24 && this.save.demolition.park) L.push([5, 'tunnel', '穿山隧道']); if(d>=24 && this.save.tunnel.crossing) L.push([6,'grapple','搶通山路']); return `<div class="seg proj">${L.map(([i, k, n]) => `<button data-a="proj:${i}" aria-label="${n}" class="${i === pi ? 'on' : i === 3 && !P.seen || i === 4 && !this.save.demolition.park || i === 5 && !this.save.tunnel.crossing ? 'new' : ''}">${IC[k]}${i !== pi && dot(i) ? '<i class="dot"></i>' : ''}</button>`).join('')}</div>`; }
+  private rescueMenu() {
+    const p=this.save.rescue;
+    this.hud.screen(`<div class="scr menu"><div class="in tn"><div class="hd"><h1>搶通山路</h1><div class="pp">${IC.star.repeat(p.best)}</div></div>
+      ${this.tabs(6)}<div class="row">${go('rescue',p.route?'繼續':'開工','grapple')}${ib('rescueDaily','sun','每日山路','',p.last===today()?'★'+p.stars:'')}${ib('set','gear','設定')}</div></div></div>`);
+  }
+  rescueDone() {
+    const d=this.rescue!;
+    this.state='result'; this.inp.clear(); this.hud.drop(); this.hud.play(false); this.snd.play('win');
+    this.hud.screen(`<div class="scr menu rs"><div class="card"><h2>山路通了</h2>
+      <div class="stars">${star(1,'bridge','通車')}${star(+!d.run.aids,'grapple','獨力搶通')}${star(+d.fast,'clock','四分鐘內')}</div>
+      <div class="row">${go('home','回首頁','home')}${ib('retry','retry','再玩一次')}</div></div></div>`);
+  }
   private tunnelMenu() {
     const p=this.save.tunnel, mi=this.sel;
     const card=(m:number,name:string,score:number,resume:boolean)=>`<button class="${mi===m?'cur':''}" data-a="bore:${m}" aria-label="${name}">
@@ -272,7 +306,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     this.snd.play('win');
     this.hud.screen(`<div class="scr menu rs"><div class="card"><h2>${d.sea?'首班車':'隧道貫通'}</h2>
       <div class="stars">${star(1,'tunnel','貫通')}${star(+safe,'shield','獨力安全推進')}${star(+accurate,'segment','精準安裝')}</div>
-      <div class="row">${d.sea?go('home','回首頁','home'):go('bore:31','穿越海峽','train')}${ib('retry','retry','再玩一次')}${d.sea?'':ib('home','home','回首頁')}</div></div></div>`);
+      <div class="row">${d.sea && !d.run.day?go('rescue','搶通山路','grapple'):d.sea?go('home','回首頁','home'):go('bore:31','穿越海峽','train')}${ib('retry','retry','再玩一次')}${d.sea && d.run.day?'':ib('home','home','回首頁')}</div></div></div>`);
   }
   private album() {
     const mask=this.save.demolition.album ?? 0;
@@ -366,13 +400,13 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     await this.thawed();
     startTiming(true); this.traceTo = this.clock + 2;
     const enter = performance.now();
-    this.harbor.convoy = mi === SHIPS && convoy && this.save.done >= 24; this.state = isFree(mi) ? 'free' : 'play'; this.intro=1; this.inp.stickOn=this.driving; this.hud.actions?.([]); this.camD = DIST[this.active]; this.hud.play(true); this.hud.real(this.real); this.snd.music(mi === 4 || mi === 9 ? 'storm' : isPort(mi) ? 'port' : mi >= TOWN ? 'town' : isFree(mi) ? 'calm' : mi >= 6 ? 'hill' : 'work');
+    this.harbor.convoy = mi === SHIPS && convoy && this.save.done >= 24; this.state = isFree(mi) ? 'free' : 'play'; this.intro=1; this.inp.stickOn=this.driving; this.hud.actions?.([]); this.camD = DIST[this.active]; this.hud.play(true); this.hud.real(this.real); this.snd.music(mi === ROAD ? 'hill' : mi === 4 || mi === 9 ? 'storm' : isPort(mi) ? 'port' : mi >= TOWN ? 'town' : isFree(mi) ? 'calm' : mi >= 6 ? 'hill' : 'work');
     if(mi===2 && !this.stage) {
       this.target=new Vector3(LOAD.x,4.4,LOAD.z);
       this.camera(0,true);
     }
     timed('enterPlay', enter);
-    await this.settle(); await this.thawed(); this.hud.fade(false); if (mi === 4 || mi === 9) this.later(.9, () => this.snd.play('siren', 1)); this.seenAt = this.clock; if (!isFree(mi) && !breaking(mi) && !tunneling(mi)) this.later(3.1, () => this.say(mi === TOWN ? this.town.step?.t ?? '' : 'm' + mi)); }
+    await this.settle(); await this.thawed(); this.hud.fade(false); if (mi === 4 || mi === 9) this.later(.9, () => this.snd.play('siren', 1)); this.seenAt = this.clock; if (mi!==ROAD && !isFree(mi) && !breaking(mi) && !tunneling(mi)) this.later(3.1, () => this.say(mi === TOWN ? this.town.step?.t ?? '' : 'm' + mi)); }
   pause() { if (this.state !== 'play' && this.state !== 'free') return; this.flush(); this.prev = this.state; this.state = 'pause'; this.snd.quiet?.(); this.hush(); this.hud.play(false); this.pausePage(); }
   private pauseAt = 0;
   pausePage() {
@@ -383,7 +417,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     this.hud.screen(`<div class="scr dim pz controls" data-a="back"><div class="tl">
       ${free?'':ib('ask:retry','retry','重來')}${ib('ask:home','album','回遊戲首頁')}${this.portal()}${ib('teach','help','重看操作')}
       ${ib('assist','man','幫忙',s.precise?'':'on','幫忙')}${ib('mirror','swap','左右手互換',s.leftHand?'on':'')}
-      ${ib('set','gear','設定')}${port && !this.stage ? ib('undoPier','retry','撤銷橋墩'):''}${fleet}
+      ${this.rescue?.canHelp?ib('roadHelp','help','幫忙一步','','一步'):''}${ib('set','gear','設定')}${port && !this.stage ? ib('undoPier','retry','撤銷橋墩'):''}${fleet}
       </div>${go('back','繼續')}</div>`);
   }
   private volBar() { const v = Math.max(this.save.vol.fx, this.save.vol.mus), n = v < .05 ? 0 : v < .5 ? 1 : v < .9 ? 2 : 3; return `${IC.spk}<i class="vb">${[1, 2, 3].map(k => `<s class="${k <= n ? 'y' : ''}"></s>`).join('')}</i>`; }
@@ -415,7 +449,11 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
       case 'mirror': this.inp.mirror=s.leftHand=!s.leftHand; this.hud.flag('mirror',this.inp.mirror); store(s); this.pausePage(); break;
       case 'fleet': await this.ui('m:'+v,true); this.unpause(); break;
       case 'pour': if (this.active==='piler') this.m.piler.one=true; else this.harbor.startAction(); this.buzz(12); break;
-      case 'work': if(this.tunnel) this.tunnel.command(); else this.work(); break;
+      case 'roadHelp': if(this.state==='pause' && this.rescue?.canHelp) { this.unpause(); this.rescue.command(true); } break;
+      case 'rescue': case 'rescueDaily':
+        if(s.done>=24 && s.tunnel.crossing) await this.begin(ROAD,true,false,k==='rescueDaily'?today():0);
+        break;
+      case 'work': if(this.rescue) this.rescue.command(); else if(this.tunnel) this.tunnel.command(); else this.work(); break;
       case 'bore': if (s.done >= 24 && s.demolition.park && (+v === RIDGE || +v === CHANNEL && s.tunnel.short)) await this.begin(+v,true); break;
       case 'boreDaily': if (s.tunnel.short) await this.begin(CHANNEL,true,false,today()); break;
       case 'boreHelp': this.tunnel?.assist(); break;
@@ -423,7 +461,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
       case 'album': this.album(); break;
       case 'breakDaily': if (s.done >= 24) await this.begin(WALL, true, false, today()); break;
       case 'breakHelp': this.demolition?.assist(); break;
-      case 'sel': if (this.sel === +v) { this.begin(this.sel, !!this.ck(this.sel)); break; } this.sel = +v; this.menu(); break; case 'find': { const e = document.querySelector('.fd'); if (e) e.textContent = FINDS[+v].n; break; } case 'proj': if (+v === 5 || +v === 4 || +v === 2 || +v === 3 || this.mission === VISIT || isPort(this.mission)) { this.title(+v); } else { this.pick(+v); this.menu(); } break; case 'daily': this.startJob(dailyJob(s)); break; case 'extra': this.startJob(extraJob(s)); break; case 'dropjob': s.tc = null; s.job = null; store(s); this.townMenu(); break; case 'plan': this.drawPlan(); break; case 'visit': this.begin(VISIT); break; case 'finds': this.finds(); break; case 'undoPier': this.harbor.undoPier(); break; case 'gobuild': { const ok = this.harbor.allOk; if (this.harbor.goBuild() && ok) this.teach.did('open'); break; } case 'cargo': if (s.done >= 24) this.begin(CARGO); break;
+      case 'sel': if (this.sel === +v) { this.begin(this.sel, !!this.ck(this.sel)); break; } this.sel = +v; this.menu(); break; case 'find': { const e = document.querySelector('.fd'); if (e) e.textContent = FINDS[+v].n; break; } case 'proj': if (+v === 6 || +v === 5 || +v === 4 || +v === 2 || +v === 3 || this.mission === VISIT || isPort(this.mission)) { this.title(+v); } else { this.pick(+v); this.menu(); } break; case 'daily': this.startJob(dailyJob(s)); break; case 'extra': this.startJob(extraJob(s)); break; case 'dropjob': s.tc = null; s.job = null; store(s); this.townMenu(); break; case 'plan': this.drawPlan(); break; case 'visit': this.begin(VISIT); break; case 'finds': this.finds(); break; case 'undoPier': this.harbor.undoPier(); break; case 'gobuild': { const ok = this.harbor.allOk; if (this.harbor.goBuild() && ok) this.teach.did('open'); break; } case 'cargo': if (s.done >= 24) this.begin(CARGO); break;
       case 'crate': if (this.mission === CARGO && this.state === 'free' && !this.going) this.cargo.tap(+v); break;
       case 'convoy': if (s.done >= 24) this.begin(SHIPS, false, true); break; case 'strait': this.begin(STRAIT); break; case 'replay': this.replay(); break; case 'play': this.begin(+v); break; case 'free': this.begin(+v || 5); break; case 'shop': this.shop(); break; case 'set': this.settings(); break; case 'ok': store(s); this.state==='pause'?this.pausePage():this.menu(); break; case 'home2': this.menu(); break; case 'saveAgain': await this.flush(); break;
       case 'askExit':
@@ -438,12 +476,12 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
         if (this.state !== page || this.gen !== gen || this.going) return;
         if (!saved) { this.saveProblem(true); return; }
         this.leaving = false; this.exitApp = undefined; this.hud.saveWarning?.('');
-      } await this.thawed(); if (!isTown(this.mission)) this.sel = 0; this.returning=true; await this.title(tunneling(this.mission) ? 5 : breaking(this.mission) ? 4 : isTown(this.mission) ? 2 : isPort(this.mission) ? 3 : -1); break; case 'retry': if (this.mission === STRAIT) s.port.daily = null; await this.begin(this.mission, false, this.harbor.convoy, this.breakDay); break; case 'next': if (this.mission === TOWN) this.title(2); else if (this.mission === STRAIT) this.title(3); else if (this.mission === 24) this.begin(SHIPS); else if (this.mission === 4 || this.mission === 9) this.opening(); else { this.sel = this.mission + 1; this.begin(this.sel); } break;
+      } await this.thawed(); if (!isTown(this.mission)) this.sel = 0; this.returning=true; await this.title(this.mission===ROAD ? 6 : tunneling(this.mission) ? 5 : breaking(this.mission) ? 4 : isTown(this.mission) ? 2 : isPort(this.mission) ? 3 : -1); break; case 'retry': if (this.mission === STRAIT) s.port.daily = null; await this.begin(this.mission, false, this.harbor.convoy, this.breakDay); break; case 'next': if (this.mission === TOWN) this.title(2); else if (this.mission === STRAIT) this.title(3); else if (this.mission === 24) this.begin(SHIPS); else if (this.mission === 4 || this.mission === 9) this.opening(); else { this.sel = this.mission + 1; this.begin(this.sel); } break;
       case 'back': if (performance.now() - this.pauseAt < 350) break; void this.flush(); if (this.state === 'pause') this.unpause(); else this.menu(); break; case 'q': s.q = v as any; this.onQuality?.(s.q); this.settings(); break; case 'eco': s.eco = v === 'true'; this.onEco?.(s.eco); this.settings(); break; case 'hap': s.hap = v === 'true'; try { if (s.hap) navigator.vibrate?.(20); } catch { /* */ } this.settings(); break; case 'vm': case 'vf': case 'vv': s.vol[k === 'vm' ? 'mus' : k === 'vf' ? 'fx' : 'voice'] = +v; this.snd.setVol(s.vol); this.settings(); break;
       case 'vol': { const m = Math.max(s.vol.fx, s.vol.mus), n = m < .05 ? 1 : m < .5 ? 0 : m < .9 ? .35 : .7; if (m >= .05 && !n) s.vol0 = { ...s.vol }; const z = s.vol0 ?? { mus: .7, fx: 1, voice: 1 }, zk = 1 / Math.max(.05, z.mus, z.fx); s.vol = m < .05 ? { mus: z.mus * zk, fx: z.fx * zk, voice: Math.min(1, z.voice * zk) } : { mus: s.vol.mus * n / m, fx: s.vol.fx * n / m, voice: s.vol.voice * n / m }; this.snd.setVol(s.vol); const b = document.querySelector('.lv'); if (b) b.innerHTML = this.volBar(); this.snd.play('ui'); break; }
       case 'buy': { const u = UP.find(q => q.k === v)!, l = s.up[u.k], c = u.c[l]; if (c && s.money >= c) { s.money -= c; s.up[u.k]++; this.level_(u.k, s.up[u.k]); this.snd.play('coin'); store(s); this.shop(); } else this.snd.play('creak', .5, 1.5); break; }
       case 'pause': this.pause(); break; case 'm': if (v !== this.active) this.teach.did('swap');
-        else if (v === 'truck' && this.mission === VISIT) this.town.continueTrips(); this.once = null; this.active = v as Kind; this.camD = DIST[this.active]; this.userOrbit = 0; this.tut = ''; break; case 'horn': { this.snd.play('horn'); const a = this.m[this.active]; for (const w of this.crowd.people) if (Math.hypot(w.x - a.x, w.z - a.z) < 28) w.wave = 1.6; break; } case 'teach': if (this.tunnel) this.tunnel.replay(); else if (this.demolition) this.demolition.replay(); else if (this.mission === CARGO) this.cargo.replay(); else this.teach.again(); this.pauseAt = 0; this.ui('back', true); break; case 'send': this.teach.did('send'); this.mission === 6 ? this.hill.send() : this.sendTruck(); break; case 'valve': this.teach.did('valve'); this.closeValve(); break; case 'skip': if (this.film) this.film.t = this.film.T; else if (this.state === 'cine') this.openT = 15; break;
+        else if (v === 'truck' && this.mission === VISIT) this.town.continueTrips(); this.once = null; this.active = v as Kind; this.camD = DIST[this.active]; this.userOrbit = 0; this.tut = ''; break; case 'horn': { this.snd.play('horn'); const a = this.m[this.active]; for (const w of this.crowd.people) if (Math.hypot(w.x - a.x, w.z - a.z) < 28) w.wave = 1.6; break; } case 'teach': if(this.rescue) this.rescue.replay(); else if (this.tunnel) this.tunnel.replay(); else if (this.demolition) this.demolition.replay(); else if (this.mission === CARGO) this.cargo.replay(); else this.teach.again(); this.pauseAt = 0; this.ui('back', true); break; case 'send': this.teach.did('send'); this.mission === 6 ? this.hill.send() : this.sendTruck(); break; case 'valve': this.teach.did('valve'); this.closeValve(); break; case 'skip': if (this.film) this.film.t = this.film.T; else if (this.state === 'cine') this.openT = 15; break;
     }
   }
   actionsKey() { this.tut = ''; }
@@ -494,7 +532,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     }
     return c?.m === mi ? c : null; }
   setCp(mi: number, c: Check | null) { if (isFree(mi) || mi >= SHIPS) return; /* 去自由工地逛一趟，不能動到主線的續玩點 */ if (isTown(mi)) this.save.tc = c; else if (isPort(mi)) this.save.pc = c; else this.save.cp = c; }
-  checkpoint() { if (tunneling(this.mission) || breaking(this.mission)) return; if (this.loading || this.won || this.state !== 'play' || isFree(this.mission)) return; /* 完工領過錢就不再存續玩點，不然鎖屏回來會再領一次 */ this.setCp(this.mission, { jobId: this.mission === TOWN && this.save.job ? jobId(this.save.job) : undefined, m: this.mission, stage: this.stage, t: this.time, fuel: this.fuel, cost: this.cost, acc: this.acc, q: +this.quality.toFixed(3), p0: this.base0, loads: this.loads, piles: this.active === 'piler' ? (this.m.piler.piles as Pile[]).flatMap((p, i) => (p.done ? [i] : [])) : undefined, soil: this.mission <= 2 || this.mission === 6 || this.mission === PORT || this.mission === TOWN && ['dig', 'level'].includes(this.town.step?.t ?? '') ? packSoil(this.ter.soil, this.base) : '', concrete: this.mission === 7 || this.mission === TOWN ? this.concrete?.save() : undefined, extra: this.mission >= 6 ? this.site.extra() : this.mission === 1 && this.stage && this.concrete ? this.concrete.save() : [this.placed] }); return store(this.save); }
+  checkpoint() { if (this.mission===ROAD || tunneling(this.mission) || breaking(this.mission)) return; if (this.loading || this.won || this.state !== 'play' || isFree(this.mission)) return; /* 完工領過錢就不再存續玩點，不然鎖屏回來會再領一次 */ this.setCp(this.mission, { jobId: this.mission === TOWN && this.save.job ? jobId(this.save.job) : undefined, m: this.mission, stage: this.stage, t: this.time, fuel: this.fuel, cost: this.cost, acc: this.acc, q: +this.quality.toFixed(3), p0: this.base0, loads: this.loads, piles: this.active === 'piler' ? (this.m.piler.piles as Pile[]).flatMap((p, i) => (p.done ? [i] : [])) : undefined, soil: this.mission <= 2 || this.mission === 6 || this.mission === PORT || this.mission === TOWN && ['dig', 'level'].includes(this.town.step?.t ?? '') ? packSoil(this.ter.soil, this.base) : '', concrete: this.mission === 7 || this.mission === TOWN ? this.concrete?.save() : undefined, extra: this.mission >= 6 ? this.site.extra() : this.mission === 1 && this.stage && this.concrete ? this.concrete.save() : [this.placed] }); return store(this.save); }
   /** 進度條從哪裡開始算（重新載入時不能拿做到一半的地形當起點） */
   private get base0() { return this.mission === 2 ? this.p0 : this.mission === TOWN ? this.town.p0 : -1; }
   private saving?: Promise<boolean>;
@@ -627,7 +665,7 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
   private releaseAt=-1;
   assisting=false;
   get toMarker(){return this.travel || this.assisting;}
-  get driving() { return this.active==='truck'||this.active==='dozer'||this.active==='port' && this.mission===22 && !!this.stage; }
+  get driving() { return !!this.rescue?.travel || this.active==='truck'||this.active==='dozer'||this.active==='port' && this.mission===22 && !!this.stage; }
   private atTarget(x:number,y:number) {
     const r=this.save.precise?30:52;
     return hitsMarker(this.marker,x,y,r) ||
@@ -853,6 +891,12 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
     if(this.hitStop>0){ this.hitStop-=dt; dt=0; }
     this.glance=Math.max(0,(this.glance||0)-dt);
     dt = Math.min(dt, .05); this.clock += dt; this.hud.planTick?.(dt); world.time = this.clock; if (this.mission === 2) this.signal.update(dt); const soil = this.ter.soil; soil.surcharge.length = 0; const run = this.state === 'play' || this.state === 'free' || this.state === 'title' || this.state === 'result' && isFree(this.mission); const m = this.m;
+    if(this.rescue) {
+      if(this.state==='play') this.rescue.update(dt);
+      this.crowd.update(dt); this.fx.update(dt,this.cam); this.water.update(); this.camera(dt);
+      if(this.state==='play') this.rescue.hint(dt);
+      this.sky.update(dt); this.updateSound(dt); return;
+    }
     if (this.demolition || this.tunnel) {
       if (this.state === 'play') (this.tunnel ?? this.demolition!).update(dt);
       this.fx.update(dt, this.cam); this.water.update(); this.camera(dt); this.sky.update(dt); this.updateSound(dt);
@@ -955,7 +999,8 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
         this.mission===2 && this.state==='play'?this.haul.turn:0;
       if (veh && this.userOrbit < 0 && (Math.abs(m.v) > .3 || lead)) this.camY = damp(this.camY, lead, lead ? 2.2 : 1.2, dt); else if (this.lost && this.userOrbit < 0) this.camY = damp(this.camY, 0, 1.4, dt); if (this.active === 'port' && this.userOrbit < 0 && (this.state === 'play' || this.state === 'free' && this.mission === SHIPS) && this.harbor.aiming) { this.camY = damp(this.camY, 0, 1.4, dt); this.camP = damp(this.camP, .42, 1.4, dt); this.camD = damp(this.camD, DIST.port, 1.4, dt); } { const X = this.m.excavator, on = this.active === 'excavator' && this.state === 'play' && !this.real, p = !on ? 0 : X.phase === 'bite' || X.phase === 'drag' ? 1 : X.phase === 'move' && Math.hypot(X.tip.x - X.dig0.x, X.tip.z - X.dig0.z) < 1.8 ? .6 : X.phase === 'lift' ? .8 : X.phase === 'dump' ? .45 : this.trim ? .7 : 0; this.push = snap ? 0 : damp(this.push, p, p > this.push ? 3.4 : 1.3, dt); }
       const eye = this.eyeT.setAll(0), look = this.lookT.setAll(0);
-      if (this.tunnel) { this.tunnel.site.camera(eye, look); snap = true; }
+      if(this.rescue) { this.rescue.camera(eye,look); snap=true; }
+      else if (this.tunnel) { this.tunnel.site.camera(eye, look); snap = true; }
       else if (this.demolition) { this.demolition.camera(eye, look); snap = true; }
       else if (this.mission === CARGO && this.state === 'free') {
         const w = Math.max(1, (view.w - view.sl - view.sr) / view.h);
@@ -969,9 +1014,9 @@ const mk: Record<Exclude<Kind, 'port'>, () => Machine> = { excavator: () => new 
         const [fw, up, off, pp] = CAMERA[this.active]; let a = m.yaw + off + this.camY, p = this.camP + pp * .4; let D = this.camD * (1); look.set(m.x + Math.sin(m.yaw) * fw, m.y + up, m.z + Math.cos(m.yaw) * fw); if (this.gigs.here && this.active === 'truck') { p -= .2; look.x += Math.sin(m.yaw) * 4; look.z += Math.cos(m.yaw) * 4; } if (this.mission >= 6) { const v = (this.site as Hillside).view(this.active, look, a, p); a = v.a; p = v.p; D *= v.D; } else { if (this.active === 'crane') { const H = m.hook, G = isFree(this.mission) ? null : this.coach.lift(), gx = G?.x ?? H.x, gz = G?.z ?? H.z, sep = Math.hypot(gx - H.x, gz - H.z), nr = smooth(15, 2, sep), u = m.load_ ? lerp(.25, .5, nr) : .6; look.set(lerp(H.x, gx, u), m.load_ ? clamp(m.load_.mesh.position.y * .62 + 2, 3.2, 8.4) : 3.2, lerp(H.z, gz, u)); a = -.95 + this.camY; p = this.camP * .95 - .04 - .06 * nr; if (!isFree(this.mission)) D *= (13.5 + Math.min(30, sep) * .32) / 34; } if (this.active === 'pump') { look.set(1.4, .8, .8); a = -.55 + this.camY; p = this.camP + .1; } } const w = this.active === 'excavator' ? BENCH[this.mission] : undefined; this.benched = !!w || this.active === 'excavator' && (this.mission === 9 || this.mission === TOWN); if (w) { const [wx, wz, a0, u, pt, dd] = w, dx = wx - m.x, dz = wz - m.z, d = Math.hypot(dx, dz); let q = a0; if (d > 2.5) { const g = Math.atan2(dx, dz), e = wrapPi(q - g); if (Math.abs(e) < .72) q = g + (e < 0 ? -.72 : .72); } a = q + this.camY; p = this.camP + pt; D = this.camD * (1) * dd * (1 + clamp(d - 7, 0, 12) * .05); look.set(lerp(m.x, wx, u), m.y + .5, lerp(m.z, wz, u)); } if (this.active === 'excavator' && this.push > .01) { const b = m.bucketAt(), k = this.push * .3; D *= 1 - .24 * this.push; look.set(lerp(look.x, b.x, k), look.y, lerp(look.z, b.z, k)); } eye.set(look.x - Math.sin(a) * Math.cos(p) * D, look.y + Math.sin(p) * D, look.z - Math.cos(a) * Math.cos(p) * D);
       }
       if (this.mission === 2 && this.active === 'truck' && this.state !== 'title') { const k = smooth(8, 4, Math.abs(eye.x - LOAD.x)) * smooth(7, 3.5, Math.abs(eye.z - LOAD.z)); eye.z -= 7.5 * k; eye.y += 1.5 * k; this.loadK = snap ? 0 : damp(this.loadK, this.signal.on_ ? 1 : 0, 3, dt); if (this.loadK > .01 && this.userOrbit <= 0) { const q = this.loadK, y = this.ter.groundAt(LOAD.x, LOAD.z); eye.set(lerp(eye.x, LOAD.x + 9.4, q), lerp(eye.y, y + 4.6, q), lerp(eye.z, LOAD.z + 6.8, q)); look.set(lerp(look.x, LOAD.x + .4, q), lerp(look.y, y + 2.9, q), lerp(look.z, LOAD.z, q)); } }
-      if ((this.state === 'play' || this.state === 'free') && this.active !== 'port' && this.intro <= 0 && this.userOrbit <= 0) this.keep(eye, look);
+      if (!this.rescue && (this.state === 'play' || this.state === 'free') && this.active !== 'port' && this.intro <= 0 && this.userOrbit <= 0) this.keep(eye, look);
       eye.y = Math.max(eye.y, this.ter.groundAt(eye.x, eye.z) + .9);
-      const focus=this.target;
+      const focus=this.rescue?undefined:this.target;
       if(veh && (i.left || i.point)) this.intro=0;
       if(this.intro>0) this.intro=Math.max(0,this.intro-dt/3);
       if((this.tunnel && !this.tunnel.end && this.tunnel.step==='spin' || this.demolition && this.prog<1) && this.intro>0) Vector3.LerpToRef(eye,look,.08*smooth(.05,.88,this.intro),eye);

@@ -79,6 +79,79 @@
     [
       "js",
       "(async()=>{const G=window.__game;await G.bot(false);return G.stats()})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.untilAir=async f=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('等待接食逾時')};await G.untilAir(()=>G.ready&&!G.hud.cover);await G.airPass(false);await G.bot(true);return G.sim.mission.name})()"
+    ],
+    [
+      "wait",
+      950
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "空中接食_慢4倍"
+    ],
+    [
+      "shot",
+      "空中接食"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.airPass(true);return G.sim.mission.name})()"
+    ],
+    [
+      "wait",
+      1100
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      14000
+    ],
+    [
+      "fps",
+      "飛瀑接力_慢4倍"
+    ],
+    [
+      "shot",
+      "飛瀑接力"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.waterfall();return G.sim.step})()"
+    ],
+    [
+      "wait",
+      4900
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      9000
+    ],
+    [
+      "fps",
+      "黃昏水霧_慢4倍"
+    ],
+    [
+      "shot",
+      "黃昏水霧"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;await G.bot(false);return G.stats()})()"
     ]
   ]
 }

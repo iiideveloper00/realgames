@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { Raven } from './raven'
 import { Roundup } from './roundup'
 import { Descent } from './descent'
 import { Beat } from './beat'
@@ -326,4 +327,4 @@ export class Patrol extends Mission {
   onHowl(near: number) { if (this.step === 'fight') { this.will = clamp(this.will - .08 - near * .08, 0, 1); this.g.rivals.forEach((r) => (r.stun = .5)) } }
   struck(c: Creature) { const r = c as Rival, g = this.g, p = g.player; g.coach.did('pounce'); r.stun = .7; r.shoveX = Math.sin(p.yaw) * 6; r.shoveZ = Math.cos(p.yaw) * 6; g.sound.at('yelp', r.pos, .6); g.impact(r.pos, .9, false); this.will = clamp(this.will - .2, 0, 1) }
 }
-export const trip = (g: Game, T: Trip): Mission => (T.type === 'herding' || T.type === 'pass' ? new Roundup(g, T) : T.type === 'ski' || T.type === 'rush' ? new Descent(g, T) : isChorus(T) ? new Chorus(g, T) : isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))
+export const trip = (g: Game, T: Trip): Mission => (T.type === 'raven' ? new Raven(g, T) : T.type === 'herding' || T.type === 'pass' ? new Roundup(g, T) : T.type === 'ski' || T.type === 'rush' ? new Descent(g, T) : isChorus(T) ? new Chorus(g, T) : isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))

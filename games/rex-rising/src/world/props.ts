@@ -8,6 +8,15 @@ export type Log = { x: number; z: number; yaw: number; len: number; r: number }
 export type Egg = { m: THREE.Object3D; x: number; z: number; eaten: boolean }
 export class Props {
   group = new THREE.Group(); logs: Log[] = []; rocks: { x: number; z: number; r: number }[] = []; eggMat: THREE.MeshStandardMaterial; private eggG: THREE.BufferGeometry; private shellG: THREE.BufferGeometry
+  private trunk!: THREE.Mesh
+  // 和預熱時的倒木、實例岩石共用幾何和材質，關卡只擁有新的實例緩衝。
+  fallen() { return this.trunk.clone() }
+  stones(count: number, variant: number, small = false) {
+    const rock = this.rk[variant].ms[+small]
+    const m = new THREE.InstancedMesh(rock.geometry, rock.material, count)
+    m.castShadow = m.receiveShadow = true
+    return m
+  }
   constructor(rock: THREE.Texture, bark: THREE.Texture, barkN: THREE.Texture) {
     rock.wrapS = rock.wrapT = THREE.RepeatWrapping; const r = rng(77)
     const rm = fx(new THREE.MeshStandardMaterial({ map: rock, roughness: 0.88 }), { key: 'rock', vertPars: 'varying vec3 vRn;', vert: '\n#ifdef USE_INSTANCING\n vRn = normalize(mat3(instanceMatrix) * normal);\n#else\n vRn = normalize(mat3(modelMatrix) * normal);\n#endif\n', fragPars: 'varying vec3 vRn;', frag: [['#include <map_fragment>', `{ vec3 w = pow(abs(vRn), vec3(4.0)); w /= w.x + w.y + w.z; vec3 q = vFogW * 0.42; vec3 c = texture2D(map, q.zy).rgb * w.x + texture2D(map, q.xz).rgb * w.y + texture2D(map, q.xy).rgb * w.z; float g = texture2D(map, q.xz * 0.23).g; c *= 0.6 + g; float ah = smoothstep(96.0, 62.0, distance(vFogW.xz, vec2(-146.0, -16.0))), ms = smoothstep(0.55, 0.9, vRn.y + (g - 0.3) * 1.2) * (1.0 - ah); c *= 1.0 - ah * 0.55; diffuseColor.rgb = mix(c, vec3(0.055, 0.085, 0.022) * (0.6 + g * 2.0), ms * 0.75); }`]] })
@@ -23,7 +32,7 @@ export class Props {
     lists.forEach((l, i) => { const ms = [4, 1].map((det, j) => { const m = new THREE.InstancedMesh(mkRock(i, det), rm, j ? l.length : 70); m.name = 'rock' + i + j; m.castShadow = !j; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); return m }); this.rk.push({ ms, src: l.map((q) => q.elements), s: l.map((q) => Math.hypot(q.elements[0], q.elements[1], q.elements[2])) }) })
     // 倒木：中空，幼龍鑽得進去
     const lm = fx(new THREE.MeshStandardMaterial({ map: bark, normalMap: barkN, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true }), { key: 'log', ...cutHook }), spots = [[-37, 57, 1.72], [6, 36, 1.9], [33, 47, 0.9], [44, 33, 2.4], [-26, 41, 2.9], [90, 90, 1.1], [-70, 0, 0.2]], /* 追迅猛龍那片空地的倒木：另外用一組亂數，別的東西位置才不會變 */ rl = rng(808), more = [[66, 72, 1.75], [51, 69, 0.9], [79, 79, 2.3]]
-    for (const [i, [x, z, a]] of [...spots, ...more].entries()) { const own = i >= spots.length, q = own ? rl : r, len = own ? lerp(6.2, 7.4, q()) : lerp(4.6, 6.6, q()), R = own ? lerp(0.44, 0.52, q()) : lerp(0.62, 0.78, q()), g = tube(len, R, q), m = new THREE.Mesh(g, lm); const s = Math.sin(a), c = Math.cos(a), h0 = ground(x - s * len / 2, z - c * len / 2), h1 = ground(x + s * len / 2, z + c * len / 2); m.position.set(x, (h0 + h1) / 2 + R * 0.72, z); m.rotation.set(-Math.atan2(h1 - h0, len), a, 0, 'YXZ'); m.castShadow = m.receiveShadow = true; this.group.add(m); this.logs.push({ x, z, yaw: a, len, r: R }) }
+    for (const [i, [x, z, a]] of [...spots, ...more].entries()) { const own = i >= spots.length, q = own ? rl : r, len = own ? lerp(6.2, 7.4, q()) : lerp(4.6, 6.6, q()), R = own ? lerp(0.44, 0.52, q()) : lerp(0.62, 0.78, q()), g = tube(len, R, q), m = new THREE.Mesh(g, lm); const s = Math.sin(a), c = Math.cos(a), h0 = ground(x - s * len / 2, z - c * len / 2), h1 = ground(x + s * len / 2, z + c * len / 2); m.position.set(x, (h0 + h1) / 2 + R * 0.72, z); m.rotation.set(-Math.atan2(h1 - h0, len), a, 0, 'YXZ'); m.castShadow = m.receiveShadow = true; this.group.add(m); if (!i) this.trunk = m; this.logs.push({ x, z, yaw: a, len, r: R }) }
     // 巢：枯枝圍圈
     const st: THREE.Matrix4[] = [], nest = (cx: number, cz: number, R: number, n: number) => { for (let i = 0; i < n; i++) { const a = r() * TAU, q = R * lerp(0.78, 1.18, r()), x = cx + Math.cos(a) * q, z = cz + Math.sin(a) * q, l = R * lerp(0.35, 1.0, r()); st.push(new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) + 0.03 + r() * 0.07 * R, z), new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * 0.5, -a + (r() - 0.5) * 0.9, (r() - 0.5) * 0.3, 'YXZ')), new THREE.Vector3(0.35 + r() * 0.5, 0.35 + r() * 0.5, l))) } }
     nest(LM.nest[0], LM.nest[1], 1.55, 150); nest(LM.eggs[0], LM.eggs[1], 1.7, 130)

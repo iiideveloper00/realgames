@@ -42,9 +42,10 @@ export class Fx {
     const pg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); this.pa = new THREE.InstancedBufferAttribute(new Float32Array(MAXD), 1).setUsage(THREE.DynamicDrawUsage); pg.setAttribute('al', this.pa); print.anisotropy = 4
     this.prints = new THREE.InstancedMesh(pg, fx(new THREE.MeshStandardMaterial({ map: print, color: 0x0b0806, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), { key: 'print', vertPars: 'attribute float al; varying float vAl;', vert: 'vAl = al;', fragPars: 'varying float vAl;', frag: [['#include <map_fragment>', '#include <map_fragment>\n diffuseColor.a = min(1.0, diffuseColor.a * min(vAl, 1.0) * (vAl > 1.0 ? 1.5 : 0.7));']] }), MAXD); this.prints.frustumCulled = false; this.prints.count = MAXD; this.prints.receiveShadow = true; const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < MAXD; i++) this.prints.setMatrixAt(i, z); this.group.add(this.prints)
   }
-  mood(k: string) {
-    this.ridge.value = +(k === 'ridge')
-    this.motes.geometry.setDrawRange(0, this.ridge.value ? 920 : 340)
+  get basalt() { return this.bm }
+  mood(k: string, basalt = false) {
+    this.ridge.value = +(basalt || k === 'ridge')
+    this.motes.geometry.setDrawRange(0, k === 'ridge' || basalt && k !== 'dawn' ? 920 : 340)
     const m = ({ night: [[0.75, 1.5, 0.35, 0.9], [0.10, 0.04, 0.08, 0.016]], rain: [[0.7, 0.75, 0.78, 0.18], [0.5, -0.6, 0.2, 0.01]], storm: [[0.6, 0.65, 0.7, 0.16], [0.9, -0.8, 0.3, 0.01]], gale: [[0.36, 0.44, 0.56, 0.16], [1.1, -0.8, 0.4, 0.01]], mist: [[1, 0.95, 0.85, 0.4], [0.15, 0.03, 0.06, 0.012]], dawn: [[1.0, 0.86, 0.55, 0.65], [0.03, 0.015, 0.02, 0.006]], day: [[1, 0.95, 0.8, 0.35], [0.25, 0.05, 0.1, 0.02]], dusk: [[0.75, 0.68, 0.62, 0.55], [0.4, -0.45, 0.2, 0.045]], erupt: [[0.42, 0.36, 0.34, 0.85], [0.9, -1.5, 0.5, 0.075]], ridge: [[0.7, 0.62, 0.54, 0.92], [1.1, -1.65, 0.5, 0.105]], ash: [[0.62, 0.58, 0.56, 0.9], [0.8, -1.25, 0.45, 0.115]] } as Record<string, number[][]>)[k]; this.mu.uC.value.fromArray(m[0]); this.mu.uV.value.fromArray(m[1]) }
   p(x: number, y: number, z: number, o: Partial<P> = {}) { const L = this.ps; let q: P; if (L.length >= MAXP) { q = L[0]; L[0] = L[L.length - 1]; L.length-- } else q = this.pool.pop() ?? {} as P; q.x = x; q.y = y; q.z = z; q.vx = o.vx ?? 0; q.vy = o.vy ?? 0; q.vz = o.vz ?? 0; q.s = o.s ?? 1; q.gs = o.gs ?? 1; q.t = 0; q.life = o.life ?? 1; q.a = o.a ?? 0.5; q.c = o.c ?? DUST; q.g = o.g ?? 0; q.rot = Math.random() * TAU; L.push(q) }
   dust(x: number, z: number, s: number, n = 5, a = 0.42) { const y = ground(x, z); if (y < 0.05) { if (y < -0.1) n = Math.ceil(n * 1.6); for (let i = 0; i < n * 2; i++) { const q = Math.random() * TAU; this.p(x, 0.05, z, { vx: Math.cos(q) * s * 1.6, vz: Math.sin(q) * s * 1.6, vy: s * (1.5 + Math.random() * 2), s: s * 0.35, gs: 0.6, life: 0.55 + s * 0.12, a: 0.6, c: [0.72, 0.76, 0.74], g: 9 }) } return }
@@ -175,7 +176,7 @@ export class Trail {
       fragmentShader: `varying vec2 vU; varying float vI; uniform float uTime, uA; void main(){ if(vI > ${TN - 2}.5){float d=abs(length(vU-.5)-.43); gl_FragColor=vec4(1.,.74,.26,(1.-smoothstep(.005,.045,d))*uA);return;} vec2 p = vec2(abs(vU.x - 0.5) * 2.0, vU.y); float y = p.y - 0.70 + p.x * 0.50, d = abs(y) - 0.155 * (1.0 - p.x * 0.30), e = fwidth(y) + 0.012; float a = smoothstep(e, -e, d) * smoothstep(1.0, 0.94, p.x); float o = smoothstep(e + 0.07, -e + 0.05, d) * smoothstep(1.0, 0.92, p.x); float w = fract(uTime * 0.95 - vI * 0.17), on = 0.55 + 0.45 * smoothstep(0.55, 0.0, w); float f = 1.; vec3 c = mix(vec3(0.05, 0.02, 0.01), mix(vec3(1.0, 0.36, 0.10), vec3(1.0, 0.72, 0.40), smoothstep(0.35, 0.0, w)), a); gl_FragColor = vec4(c, max(a * on, o * 0.40) * f * uA); }` }), TN); this.m.frustumCulled = false; this.m.renderOrder = 3; this.m.visible = false
   }
   update(dt: number, on: boolean, x: number, z: number, yaw: number, d: number, S: number, front: number,
-    path: {x:number;z:number}[] = [], radius = 1, flash = false) {
+    path: {x:number;z:number}[] = [], radius = 1, flash = false, floor = ground) {
     this.m.visible = on && path.length > 0
     if (!this.m.visible) return
     this.yaw = yaw; this.u.uD.value = S * .65
@@ -189,7 +190,7 @@ export class Trail {
       this.q2.setFromAxisAngle(UP, Math.atan2(dx,dz)+Math.PI)
       for (; left < L && i < TN - 1; left += step) {
         const px=x+dx*left/L,pz=z+dz*left/L
-        this.M.compose(this.v.set(px,Math.max(0,ground(px,pz))+.045+.13*S,pz),this.q2,this.s.set(w,1,w))
+        this.M.compose(this.v.set(px,Math.max(0,floor(px,pz))+.045+.13*S,pz),this.q2,this.s.set(w,1,w))
         this.m.setMatrixAt(i++,this.M)
       }
       left -= L; x=b.x; z=b.z
@@ -197,7 +198,7 @@ export class Trail {
     this.M.makeScale(0,0,0)
     while(i<TN-1) this.m.setMatrixAt(i++,this.M)
     const R = Math.max(.35, radius)*2.32
-    this.M.compose(this.v.set(x,Math.max(0,ground(x,z))+.08,z),this.q2,this.s.set(R,1,R))
+    this.M.compose(this.v.set(x,Math.max(0,floor(x,z))+.08,z),this.q2,this.s.set(R,1,R))
     this.m.setMatrixAt(i,this.M);this.m.instanceMatrix.needsUpdate=true
   }
 

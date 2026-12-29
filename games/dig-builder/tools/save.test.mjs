@@ -268,3 +268,18 @@ test('18 同頁較大的新進度可借回前一筆待寫空間',async t=>{
   for(const run of queue) run();
   assert.ok(await first && await next); assert.equal(a.load().money,900); assert.equal(a.load().draft.length,84);
 });
+
+test('27 海峽已通車的存檔只補山路欄位，保留原先星星、工程與資產',async()=>{
+  data.clear();
+  const a=await import('../src/core/save.ts?pass27');
+  const before=a.fresh(); delete before.rescue;
+  Object.assign(before,{done:24,money:98340,seen:['k:dig:1']});
+  Object.assign(before.tunnel,{short:3,crossing:2,trains:8});
+  before.demolition.park=3; before.port.ships=19;
+  data.set(key,JSON.stringify(before));
+  const s=a.load();
+  assert.deepEqual(s,{...before,rescue:{best:0,last:0,stars:0}});
+  s.rescue.route={day:0,step:1,seconds:7,aids:0};
+  assert.ok(await a.store(s));
+  assert.deepEqual(a.load(),s);
+});

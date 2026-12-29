@@ -22,9 +22,9 @@ function tray(n:number){
       (i<n?'<path fill="#fff6" stroke="none" d="M3 9 10 '+h+' 16 8 8 14Z"/><path fill="#200b0799" stroke="none" d="M8 14 16 8 19 17 14 22 6 22Z"/>':'')+'</g>'
   }).join('')+'</svg>'
 }
-export function title(h: Hud, has: boolean, go: (fresh: boolean,base?:boolean) => void, day: { d: Day; stars?: number; samples?:number; open: () => void } | null = null, set: () => void = () => {}, land = '', signal = 0, flight?: {log?: import('../game/flight').FlightLog; today: string; go: (daily:boolean)=>void; rope?:import('../game/rappel').RappelLog; descend?:(daily:boolean)=>void}) {
+export function title(h: Hud, has: boolean, go: (fresh: boolean,base?:boolean) => void, day: { d: Day; stars?: number; samples?:number; open: () => void } | null = null, set: () => void = () => {}, land = '', signal = 0, flight?: {log?: import('../game/flight').FlightLog; today: string; go: (daily:boolean)=>void; sand?:boolean;storm?:import('../game/storm').StormLog;shelter?:(daily:boolean)=>void;rope?:import('../game/rappel').RappelLog; descend?:(daily:boolean)=>void}) {
   const t = document.createElement('div'); t.id = 'title'; t.style.pointerEvents = 'auto'
-  const next=flight?.rope?.run ? (flight.rope.run.leg===1?'水手谷':'熔岩管天窗') : flight?.log?.run?'冰洞飛行':signal?'星盤校準':land||'拿補給箱'
+  const next=flight?.sand?'沙塵暴':flight?.rope?.run ? (flight.rope.run.leg===1?'水手谷':'熔岩管天窗') : flight?.log?.run?'冰洞飛行':signal?'星盤校準':land||'拿補給箱'
   t.innerHTML = `<h1>火星基地</h1><div class="row"><button class="go" data-g="0">玩</button><small class="station">${icon('flag',22)}${next}</small></div>
     <button class="ib gr" id="more" aria-label="任務與設定">${icon('map',30)}</button>${portalButton()}
     <div class="options" hidden>
@@ -49,9 +49,15 @@ export function title(h: Hud, has: boolean, go: (fresh: boolean,base?:boolean) =
         (r?.run?'續降':r?.strata?'熔岩管天窗':'水手谷繩降')+'<small>★ '+total+' / 6</small></span></button>'+
         (r?.lamps&&!r.run?'<button id="ropeDay" aria-label="每日繩降">'+icon('rope',21)+'<span>每日<small>★ '+(r.daily?.[flight.today]??0)+'</small></span></button>':'')+link.innerHTML
     }
+    if(flight.rope?.lamps && flight.shelter){
+      const s=flight.storm
+      link.innerHTML='<button id="stormStart">'+icon('wind',26)+'<span>'+(s?.run?'續行':'沙塵暴')+'<small>★ '+(s?.best??0)+' / 3</small></span></button>'+
+        (!s?.run?'<button id="stormDay" aria-label="每日沙塵暴">'+icon('wind',21)+'<span>每日<small>★ '+(s?.daily?.[flight.today]??0)+'</small></span></button>':'')+link.innerHTML
+    }
     on(link,'button',b=>{
       t.remove()
-      if(b.id.startsWith('rope')) flight.descend!(b.id==='ropeDay')
+      if(b.id.startsWith('storm')) flight.shelter!(b.id==='stormDay')
+      else if(b.id.startsWith('rope')) flight.descend!(b.id==='ropeDay')
       else flight.go(b.id==='flyDay')
     })
   }

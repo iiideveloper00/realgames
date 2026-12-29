@@ -7,7 +7,7 @@ import {asset} from './clash-test.mjs'
 const noop=()=>{}, data=new Map()
 Object.assign(localStorage,{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)})
 try {
-  const {Game,Missions,Plants,Props,K,loadSave,save,nextTrek,CP_NAMES}=await import('data:text/javascript,'+encodeURIComponent(src))
+  const {Game,Missions,Plants,Props,Fx,K,loadSave,save,nextTrek,CP_NAMES}=await import('data:text/javascript,'+encodeURIComponent(src))
   const tex=()=>new Texture(), plants=new Plants(tex(),tex(),tex(),null), props=new Props(tex(),tex(),tex())
   await plants.build(1)
   plants.update=props.update=noop
@@ -16,14 +16,14 @@ try {
   const effects=new Proxy({bombs:[],rifts:[],light:new DirectionalLight()},{get:(o,k)=>o[k]??noop})
   const key='rex-rising-v1', ray=new Vector3()
   let samples=0, runs=0, edges=0, returns=0, stillSeconds=0, hidden=0, full=0
-  const required=[0,1,2,10,18,19]
-  const chapters=process.argv.includes('--all')?Array.from({length:20},(_,i)=>i):required
-  for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const cp of chapters)for(const mode of required.includes(cp)?'abcd':'c'){
+  const required=[0,1,2,10,18,19,20]
+  const chapters=process.argv.includes('--march')?[20]:process.argv.includes('--all')?Array.from({length:21},(_,i)=>i):required
+  for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const cp of chapters)for(const mode of cp===20?'abcde':required.includes(cp)?'abcd':'c'){
     let seed=cp*101+w
     Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
     data.clear()
     if(cp)data.set(key,JSON.stringify({cp,hatched:true,done:cp>=10,far:cp>=14,reunion:cp>=15,
-      tut:cp>=16?{'echo:step':9,'crown:16':cp>=17?3:0,'crown:17':cp>=18?3:0,'bay:18':cp===19?3:0}:{}}))
+      tut:cp>=16?{'echo:step':9,'crown:16':cp>=17?3:0,'crown:17':cp>=18?3:0,'bay:18':cp>=19?3:0,'bay:19':cp===20?3:0}:{}}))
     loadSave()
     install();layout(w,h)
     if(cp===0 && mode==='a')checkShell()
@@ -47,10 +47,13 @@ try {
     const hz=30, canvas=get('c'),hud=g.hud,act=get('act'),mark=get('mark')
     let lastMark,stillFrames=0,walkBadge=false
     const note=()=>{first=Math.min(first,frame/hz);last=frame}
-    const desc=()=>JSON.stringify([w,cp,mode,frame/hz,g.coach.op,g.ctx,g.target?.icon,g.player.x,g.player.z,g.target?.x,g.target?.z,g.stalled,g.bay?.phase])
+    const desc=()=>JSON.stringify([w,cp,mode,frame/hz,g.coach.op,g.ctx,g.target?.icon,g.player.x,g.player.z,g.target?.x,g.target?.z,g.stalled,g.bay?.phase,g.march?.phase,g.march?.step])
     m.onEnd=()=>{home=true;m.title(true,true)}
     m.onFail=()=>assert.fail('scene '+desc())
     g.onDeath=()=>failures++
+    if(cp===20 && w===640 && mode==='a'){
+      await (await import('./march-test.mjs')).marchTest({g,m,Fx,save,loadSave,nextTrek,data,key})
+    }
     const success=g.success.bind(g)
     g.success=op=>{note();success(op)}
     m.title()
@@ -80,7 +83,7 @@ try {
       const e=hit(x,y);assert.ok(e===canvas||e===act,'occluded tap '+desc())
       e.emit('pointerdown',{clientX:x,clientY:y});e.emit('pointerup',{clientX:x,clientY:y})
     }
-    for(;frame<240*hz && m.cp===cp && !home;frame++){
+    for(;frame<(cp===20?340:240)*hz && m.cp===cp && !home;frame++){
       await tick()
       if(m.cp!==cp)break
       if(hud.carded&&get('roam')){up();cardTap('roam');note();continue}
@@ -169,6 +172,11 @@ try {
         best=a.dist(o)
         if(!g.arrived&&!g.lock)continue
       }
+      if(mode==='e' && frame%180<45 && !hot){
+        const dir=frame%15===0?Math.random()*Math.PI*2:null
+        if(dir!==null)push(54*Math.sin(dir),54*Math.cos(dir))
+        continue
+      }
       if(mode==='a'){
         const cue=hand.on?hand.how+(hot?act.dataset.k:''):''
         if(cue!==expect){expect=cue;next=frame+hz}
@@ -189,13 +197,17 @@ try {
     if(cp===0)assert.ok(walkBadge,'no full marker after hatching '+desc())
     gap=Math.max(gap,(frame-last)/hz)
     assert.ok(first<=10 && gap<=15 && failures===0,desc()+' '+[first,gap,failures])
-    if(cp>=13)assert.ok(!g.playing && !g.bay && !g.crown && !hud.carded,'return home')
-    if(cp>=16)assert.ok(save.tut[(cp>=18?'bay:':'crown:')+cp],'missing stars')
+    if(cp>=13)assert.ok(!g.playing && !g.march && !g.bay && !g.crown && !hud.carded,'return home')
+    if(cp>=16)assert.ok(save.tut[(cp===20?'march:':cp>=18?'bay:':'crown:')+cp],'missing stars')
+    if(cp===20){
+      assert.ok(save.tut.ram && !save.march && nextTrek()===null,'manual ram and finish')
+      if(mode==='b'||mode==='c')assert.equal(save.tut['march:20'],3)
+    }
     up();m.halt();await task
     console.log(w,cp,CP_NAMES[cp],mode,first.toFixed(2),gap.toFixed(2),failures,(frame/hz).toFixed(1))
     runs++
   }
-  assert.ok(edges && returns && stillSeconds && hidden && full)
+  assert.ok((edges && returns || process.argv.includes('--march')) && stillSeconds && hidden && full)
   console.log({runs,samples,edges,returns,stillSeconds,hidden,full})
 }catch(e){
   const row=e.stack?.match(/data:.*?:(\d+):\d+\)?\n/)?.[1]

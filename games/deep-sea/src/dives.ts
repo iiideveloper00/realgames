@@ -95,7 +95,7 @@ export class Dives {
     if (m === 3) { mk.show(['mola']); this.say('m3a'); if (ck === 'shark') { g.step = 1; this.shark() } }
     if (m === 4) this.say('m4a')
     if (m === 5) { mk.show(['seal', 'penguin', 'icefish']); s.reset(ICE.lead.x - 8, -4.8, ICE.lead.z - 2, 0); this.placeSnow(); if (ck !== 'tow') this.icy(s.pos, -6.5); if (ck === 'tow') { g.step = 2; s.reset(ICE.stuck.x + 9, height(ICE.stuck.x, ICE.stuck.z) + 9, ICE.stuck.z + 14, .3); this.hook(true) } else this.say('m5a') }
-    this.shards = 0; this.c2?.start(ck); if (m === DAILY && this.day!.zone !== 'floe') this.startDaily()
+    this.shards = 0; this.c2?.start(ck); if (m === DAILY && this.day!.zone !== 'floe' && this.day!.zone !== 'moon') this.startDaily()
   }
   private startDaily() {
     const g = this.g, d = this.day!, Z = ZONES[d.zone], s = g.sub, [x, y, z, a] = Z.start, r = mulberry(d.seed + 5); if (Z.cage) { s.reset(x, y, z, a); this.cage.group.visible = true; this.cage.group.position.set(x, y + .6, z + 1); this.cage.group.rotation.y = a } else if (d.zone === 'ice') { s.reset(x, y, z, a) }
@@ -227,6 +227,9 @@ export class Dives {
       const q = goals[i], row = out[i] ??= { q, n: 0, ok: false }
       let n = 0
       switch (q.id) {
+        case 'brood': n = g.moon?.finale ? g.moon.count : 0; break
+        case 'guide': n = Number(g.moon?.stars()[0] ?? false); break
+        case 'rescue': n = Number(g.moon?.stars()[1] ?? false); break
         case 'melt': n = g.floe ? g.floe.h.index + Number(!!g.floe.h.opening) : 0; break
         case 'trace': n = Number(g.floe?.h.stars()[0] ?? false); break
         case 'breath': n = g.floe && !g.floe.h.assisted ? g.floe.h.minimum : 0; break
@@ -279,7 +282,7 @@ export class Dives {
   far = false
   // ───────── 收尾 ─────────
   stars(): { t: string; ok: boolean }[] {
-    const g = this.g, m = this.m, kinds = [...g.got].filter((k) => k in SPECIES).length, ch = MISSIONS[m].ch, ok: [boolean, boolean] = g.floe ? g.floe.h.stars() : g.salvage ? g.salvage.h.stars() : m > 5 ? this.c2!.cur!.stars() : [
+    const g = this.g, m = this.m, kinds = [...g.got].filter((k) => k in SPECIES).length, ch = MISSIONS[m].ch, ok: [boolean, boolean] = g.moon ? g.moon.stars() : g.floe ? g.floe.h.stars() : g.salvage ? g.salvage.h.stars() : m > 5 ? this.c2!.cur!.stars() : [
      
       [kinds >= 6, this.minHp >= 95], [this.time <= 240, !this.sharkHit], [kinds >= 4, this.minHp >= 40], [(this.shots.whaleshark ?? 0) >= 3, Object.keys(this.shots).length >= 5], [this.bag.integ >= 90, !this.bag.burst], [this.tow.hits === 0, g.o2 >= 40],
     ][m] as [boolean, boolean]; return [{ t: '完成', ok: true }, { t: ch[0], ok: ok[0] }, { t: ch[1], ok: ok[1] }]
@@ -289,7 +292,7 @@ export class Dives {
     this.hush(); this.g.finish()
   }
   /** 每日下潛的分數 */
-  score() { const d = this.day!, st = this.goalState(), g = this.g, a = st.reduce((s, x) => s + (x.ok ? x.q.pts : 0), 0), sp = [...g.got].filter((k) => k in SPECIES).length * 20, film = Object.values(this.shots).reduce((s, v) => s + v * 15, 0), rare = this.rareSeen ? 120 : 0, tot = Math.round((a + sp + film + rare) * d.mul * (1 + .1 * (g.s.base.hall ?? 0))), k = st.filter((x) => x.ok).length / 3 * .84 + (rare ? .12 : d.rare ? 0 : .08) + Math.min(.08, sp / 1000); return { st, a, sp, film, rare, tot, g: grade(d.zone==='floe' && st.every(q=>q.ok) ? 1 : k) } }
+  score() { const d = this.day!, st = this.goalState(), g = this.g, a = st.reduce((s, x) => s + (x.ok ? x.q.pts : 0), 0), sp = [...g.got].filter((k) => k in SPECIES).length * 20, film = Object.values(this.shots).reduce((s, v) => s + v * 15, 0), rare = this.rareSeen ? 120 : 0, tot = Math.round((a + sp + film + rare) * d.mul * (1 + .1 * (g.s.base.hall ?? 0))), k = st.filter((x) => x.ok).length / 3 * .84 + (rare ? .12 : d.rare ? 0 : .08) + Math.min(.08, sp / 1000); return { st, a, sp, film, rare, tot, g: grade((d.zone==='moon'||d.zone==='floe') && st.every(q=>q.ok) ? 1 : k) } }
   condTxt(d: Daily) { return [ZONES[d.zone].m > 150 ? '深處' : TIME[d.time], CUR[d.cur], VIS[d.vis]] }
 }
 export { VENT }

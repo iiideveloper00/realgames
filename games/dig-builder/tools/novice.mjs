@@ -8,7 +8,7 @@ if(import.meta.main) {
   process.exitCode=r.status??1;
 }
 
-async function site(ctx,w,h,level) {
+export async function site(ctx,w,h,level) {
   const {t,demolitionSite,Vector3:V,noop,data,fresh}=ctx;
   const sim=demolitionSite(t,w,h),{g}=sim;
   const {Soil}=await import('../src/world/soil.ts'), {fillSoil,LOAD}=await import('../src/world/layout.ts');
@@ -52,15 +52,26 @@ async function site(ctx,w,h,level) {
   g.inp.hit=(x,y)=>g.canPoint(x,y);g.foc=[]; g.r4=0; g.hitStop=0; g.glance=0; g.rainN=0;g.bell=0;g.stalled=0;g.best=Infinity;g.idleT=0;g.place=0;g.dng=[];g.inp.tapGoal=(x,y)=>g.tapGoal(x,y);
   const {actionCenter}=await import('../src/ui/waypoint.ts');
   g.hud.where=()=>actionCenter(g.inp.mirror);
-  data.clear();g.save=fresh();g.save.done=level-1;g.sel=0;g.pick();g.homeScreen();
+  data.clear();g.save=fresh();g.save.done=level-1;g.sel=0;
+  if(level===32){
+    g.save.done=24;g.save.tunnel.crossing=2;g.save.tunnel.short=3;g.save.demolition.park=3;
+    const {Crowd}=await import('../src/world/crowd.ts');
+    g.crowd=new Crowd(g.scene,g.ctx.dirt,g.ter.groundAt,noop);
+    g.crowd.eye=g.cam.position;g.crowd.look=g.cLook;
+    delete g.save.rescue;
+    data.set((await import('../src/core/save.ts')).slotKey(),JSON.stringify(g.save));
+    g.save=ctx.load();
+    await g.setup(1);await g.title(-1,true);sim.tick(2);
+    assert.equal(g.bootAction(),'rescue'); assert.equal(g.rescue,undefined);
+  }else{g.pick();g.homeScreen();}
   return sim;
 }
 async function play(ctx,w,h,m,type) {
   const {t,seaTouch,view}=ctx;
   const {actionCenter}=await import('../src/ui/waypoint.ts');
-  const sim=m>=30 ? ctx.boreSite(t,w,h) : await site(ctx,w,h,m);
+  const sim=m>=30 && m<32 ? ctx.boreSite(t,w,h) : await site(ctx,w,h,m);
   const {g,display,tick,tap}=sim;
-  if(m>=30){if(m===31)g.save.tunnel.short=2;g.sel=0;g.pick();g.homeScreen();}
+  if(m>=30 && m<32){if(m===31)g.save.tunnel.short=2;g.sel=0;g.pick();g.homeScreen();}
   assert.match(display.menu,/下一站/);
   const go=display.menu.match(/class="go" data-a="([^"]+)"/)[1];
   await tap(go);await new Promise(setImmediate);
@@ -89,20 +100,21 @@ async function play(ctx,w,h,m,type) {
   const point=p=>{touch(p,'down');touch(p,'up');};
   g.hud.tag=mark=>{if(!mark)guide=null;};
   g.hud.guide=(mark,path)=>{guide={mark,path,at:g.clock};};
-  const label=()=>[m,type,g.hk,g.stage,g.prog,g.time,g.m.truck.x,g.m.truck.z,g.m.truck.vol,g.m.excavator.phase,g.tunnel?.step,g.coach.helped].join('/');
+  const label=()=>[m,type,g.rescue?.run.step,g.hk,g.stage,g.prog,g.time,g.m.truck.x,g.m.truck.z,g.m.truck.vol,g.m.excavator.phase,g.tunnel?.step,g.coach.helped].join('/');
   let lastMove,leg,release=0;
   for(let f=1;f<=7200 && g.state==='play';f++){
     tick();
-    const finishing=g.won || g.tunnel?.end || g.trim;
+    const finishing=g.won || g.tunnel?.end || g.rescue?.busy && !g.rescue.travel || g.trim;
     if(g.going||g.mission===2 || f%10===0) await new Promise(setImmediate);
     const now=f/20,d=g.tunnel, k=d?.step??g.hk;
     if(g.state==='fail')fail++;
     if(g.state!=='play')break;
     if(finishing) {
+      if(g.rescue) { assert.ok(!display.hand && !g.hud.al.length); next=0; }
       assert.ok(!g.marker && !guide,'演出仍有標記或光路 '+label());
       continue;
     }
-    const eq=d ? [d.step,d.run.section,d.run.pieces,Math.floor(d.run.cut*20),d.run.sealed,d.end>0] :
+    const eq=g.rescue?[g.rescue.run.step]:d ? [d.step,d.run.section,d.run.pieces,Math.floor(d.run.cut*20),d.run.sealed,d.end>0] :
       [g.stage,g.loads,g.placed,!!g.m.crane.load_,g.m.piler.hits,Math.floor(g.prog*30),Math.floor(g.m.truck.vol),g.m.excavator.loaded,g.won];
     const key=eq.join();
     if(!seen) seen=key;
@@ -120,9 +132,10 @@ async function play(ctx,w,h,m,type) {
       const p=g.screen(g.target);
       assert.ok(Math.abs(p.x-w*.5)<w*.08 && Math.abs(p.y-h*.5)<h*.1,'開場未對準裝料架');
     }
-    if(f%10===0){
+    if(f%10===0 || g.rescue && !g.rescue.busy){
       assert.ok(guide && g.clock-guide.at<.11,'沒有更新目標 '+label());
       const {mark,path}=guide;
+      if(g.rescue && !g.rescue.travel && f===10) assert.ok(!mark.small,JSON.stringify(mark));
       assert.ok(mark.t && mark.x>=28 && mark.x<=w-20 && mark.y>=78 && mark.y<=h-18 && Number.isFinite(mark.meters),label()+JSON.stringify(mark));
       assert.ok(path.length>=2 && path.every(p=>Number.isFinite(p.x+p.y)),label());
       const expected=d?{x:d.points[0],y:d.points[1]}:g.screen(g.target);
@@ -171,7 +184,20 @@ async function play(ctx,w,h,m,type) {
     }
     if(type==='a' && !display.hand)next=0;
     if(process.env.TRACE && f%40===0)console.log(now,label(),g.m.piler?.stage,g.m.piler?.lift,g.travel,g.assisting,g.craneT,g.m.dozer?.z,g.m.truck.v,g.haul.rev,g.stalled,g.m.truck.yaw,g.ctl.drive);
-    if(type==='d' && now<=8){
+    if(g.rescue && g.rescue.travel && !g.rescue.busy && (type==='d' || type==='b')){
+      if(!arm){arm=now;touch(g.inp.base,'down');}
+      if(now-arm<(type==='d'?8:3)){
+        const a=type==='d'?g.camYaw():f*.63;
+        touch({x:g.inp.base.x+52*Math.sin(a),y:g.inp.base.y+52*Math.cos(a)},'move');continue;
+      }
+      if(type==='d') {
+        assert.ok(g.rescue.wrong>=6);
+        assert.ok(Math.abs(g.m.excavator.z-(g.stage===1?-10:-1))<.12,'推錯方向後應回起點');
+      }
+      touch(g.inp.base,'up');arm=false;
+      point(g.marker);continue;
+    }
+    if(type==='d' && now<=8 && !g.rescue){
       if(f===1)touch({x:140,y:h*.6},'down');
       const a=g.driving?Math.atan2(g.target.x-g.m[g.active].x,g.target.z-g.m[g.active].z)-g.camYaw():0;
       touch({x:140-54*Math.sin(a),y:h*.6+54*Math.cos(a)},'move');
@@ -208,6 +234,13 @@ async function play(ctx,w,h,m,type) {
   }
   assert.equal(g.state,'result',label());assert.ok(first>0 && first<=10,label()+' first '+first);
   assert.ok(checks>0);assert.equal(fail,0);
+  if(g.rescue){
+    assert.equal(g.rescue.run.aids,0);
+    assert.equal(g.rescue.run.step,46);
+    assert.ok(g.rescue.run.seconds+14>=180 && g.rescue.run.seconds+14<300,g.rescue.run.seconds);
+    assert.ok(!g.marker && !guide && !display.hand);
+    console.log('山路秒數',(g.rescue.run.seconds+14.2).toFixed(1));
+  }
   await tap('home');assert.equal(g.state,'title');assert.match(display.menu,/下一站/);
   console.log([w,m,type,first.toFixed(2),max.toFixed(2),fail,checks].join(' '));
 }
@@ -220,7 +253,7 @@ export async function runNovice(ctx) {
     try{await play({...ctx,t:{after:f=>clean.push(f)}},640,300,1,'idle');}
     finally{for(const f of clean.reverse())f();}
   }
-  for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const m of [1,2,3,7,30,31])for(const type of 'abcd'){
+  for(const [w,h] of [[640,300],[915,412],[1200,540]])for(const m of [1,2,3,7,30,31,32])for(const type of 'abcd'){
     if(process.env.ONE && !process.env.ONE.split(',').includes(String(m)+type)) continue;
     const clean=[];
     try{await play({...ctx,t:{after:f=>clean.push(f)}},w,h,m,type);}

@@ -1,6 +1,6 @@
 /** 自動存檔。鍵名沿用第一階段，舊存檔讀進來時補上新欄位。 */
 export type Up = { loco: number, coach: number, boiler: number, brake: number, sand: number, view: number, diesel: number, /** 雪犁號的葉輪 */ rotor: number }
-export type Save = { v: number, cash: number, stars: Record<string, number>, best: Record<string, number>, up: Up, settled?: string[], receiptV?: number, expired?: number, advances?: Record<string, number>, ck: { timber?: import('./timber.ts').TimberSave, chase?: import('./chase.ts').ChaseSave, tripId?: string, code?: number, aided?: boolean, m: string, i: number, t: number, cash: number, sc: number[], /** 已經先放進口袋的 */ paid?: number, /** 每日班次是哪一種 */ tp?: string, /** 這一趟已經堆好的雪人 */ figs?: string[], /** 這一步裡清到第幾公尺的倒木、每棵鋸得多好 */ at?: number, clr?: number[], /** 不在車站上存的：從第幾公尺、多快接著開（雪崩前後） */ pos?: number, vel?: number, rev?: 1 | -1, brake?: number, /** 市集：招呼到幾位、來了幾位、擺過幾站 */ guests?: number[], vends?: number } | null, set: { music: number, sfx: number, voice: number, /** 暫停頁的總音量 */ vol: number, q: number, cam: number, leftHand?: boolean, precise?: boolean, /** 自動降到第幾級、哪一天量的 */ qa?: { s: number, k: string, /** 鎖 30 格 */ h?: number }, /** 省電 */ eco?: boolean }, tut: boolean, runs: number, km: number, useDiesel: boolean,
+export type Save = { v: number, cash: number, stars: Record<string, number>, best: Record<string, number>, up: Up, settled?: string[], receiptV?: number, expired?: number, advances?: Record<string, number>, ck: { fog?: import('./fog.ts').FogSave, timber?: import('./timber.ts').TimberSave, chase?: import('./chase.ts').ChaseSave, tripId?: string, code?: number, aided?: boolean, m: string, i: number, t: number, cash: number, sc: number[], /** 已經先放進口袋的 */ paid?: number, /** 每日班次是哪一種 */ tp?: string, /** 這一趟已經堆好的雪人 */ figs?: string[], /** 這一步裡清到第幾公尺的倒木、每棵鋸得多好 */ at?: number, clr?: number[], /** 不在車站上存的：從第幾公尺、多快接著開（雪崩前後） */ pos?: number, vel?: number, rev?: 1 | -1, brake?: number, /** 市集：招呼到幾位、來了幾位、擺過幾站 */ guests?: number[], vends?: number } | null, set: { music: number, sfx: number, voice: number, /** 暫停頁的總音量 */ vol: number, q: number, cam: number, leftHand?: boolean, precise?: boolean, /** 自動降到第幾級、哪一天量的 */ qa?: { s: number, k: string, /** 鎖 30 格 */ h?: number }, /** 省電 */ eco?: boolean }, tut: boolean, runs: number, km: number, useDiesel: boolean,
   /** 第二階段：小鎮、每日班次（日期 → 三班的星數）、收藏、塗裝、汽笛、今天的等級 */
   town: Record<string, number>, days: Record<string, number[]>, got: string[], /** 最近每趟大概賺多少 */ pay: number, paint: string, horn: string, today: { k: string, lv: number, /** 今天的班表是改版前排的：照舊的走到換日 */ old?: boolean },
   /** 已經教過、會一直亮著的操作 */ seen: string[], /** 第一次開車是哪一天（天數） */ d0: number, /** 上一批乘客：會坐在首頁那列車的窗邊 */ pax: number[], /** 噴雪做好的雪人，永遠站在那裡 */ figs: string[] }
@@ -49,8 +49,9 @@ function receipts(s: Save, b: Partial<Save>, authoritative = false) {
   if (b.advances) top(s.advances ??= {}, b.advances)
   compact(s)
 }
+const actions = (p:Point) => p.fog ? p.fog.signal + Number(p.fog.pushed) : p.timber?.offsets.length ?? p.code ?? 0
 export const behind = (a: Point, b: Point) => tripOf(a) === tripOf(b) &&
-  (a.i < b.i || a.i === b.i && ((a.timber?.offsets.length ?? a.code ?? 0) < (b.timber?.offsets.length ?? b.code ?? 0) || (a.timber?.offsets.length ?? a.code ?? 0) === (b.timber?.offsets.length ?? b.code ?? 0) && (a.pos ?? a.at ?? 0) < (b.pos ?? b.at ?? 0)))
+  (a.i < b.i || a.i === b.i && (actions(a) < actions(b) || actions(a) === actions(b) && (a.pos ?? a.at ?? 0) < (b.pos ?? b.at ?? 0)))
 /** 兩份存檔併成一份，寫回 a。a：自己手上的；b：剛讀到、別的分頁寫的；c：兩邊還一樣時的樣子（null＝b 是改版前的分頁整份蓋回來的，沒有共同的起點）。
  *  進度（星星、紀錄、小鎮、升級、收藏、教過的）只會變多。錢把兩邊各自賺的和花的都算進去。
  *  其他（開到一半的那一趟、設定、塗裝、乘客）誰動過就照誰的；自己沒動過就留著對方剛存的，不會拿手上的舊資料蓋掉 */
@@ -97,6 +98,8 @@ function candidate(raw: string | null) {
         !Number.isFinite(p.t) || !Number.isFinite(p.cash)) return null
     for (const a of [p.figs,p.guests,p.clr]) if (a != null && !Array.isArray(a)) return null
     for (const v of [p.pos,p.vel,p.paid,p.brake]) if (v != null && !Number.isFinite(v)) return null
+    if (p.fog && (!Number.isInteger(p.fog.signal) || p.fog.signal<0 || p.fog.signal>2 ||
+        typeof p.fog.pushed!=='boolean' || typeof p.fog.aided!=='boolean')) return null
     if (p.chase && ![p.chase.rear,p.chase.speed,p.chase.impact,p.chase.penalty,p.chase.reg,p.chase.brake].every(Number.isFinite)) return null
     if (p.timber) {
       const t=p.timber
