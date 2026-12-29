@@ -1,5 +1,4 @@
 import '@babylonjs/core/Engines/Extensions/engine.renderTargetCube'
-import '@babylonjs/core/Rendering/depthRendererSceneComponent'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -18,6 +17,7 @@ import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture'
 import { bitmap, clamp, DEG, smooth } from '../core/math'
+import { loadFull } from '../core/mats'
 import { TONE } from './glsl'
 import type { Waves } from './waves'
 
@@ -33,7 +33,7 @@ export interface Weather {
   detail: number; foam: number; streak: number; rain: number; lightning: number; skyRot: number
 }
 /** 每日條件：在原本天候上加料 */
-export interface WeatherMod { fog?: number; gust?: number; wind?: number; hs?: number }
+export interface WeatherMod { moonlight?: boolean; fog?: number; gust?: number; wind?: number; hs?: number }
 /** 山谷的光影是照這個方位烘的 */ const ROT = 140 * DEG + 0.6
 export const WEATHER: Record<string, Weather> = {
   gold: { sky: 'gold', gain: 1.7, boost: 1.0, sunAz: 140, sunEl: 7, sun: [1, 0.60, 0.32], sunI: 3.4, fog: 0.00030, scatter: [0.010, 0.034, 0.044], exposure: 1.05, contrast: 1.2, hs: 1.9, lp: 58, wind: 11, windDir: 0.5, gust: 3.6, detail: 0.9, foam: 0.40, streak: 0.1, rain: 0, lightning: 0, skyRot: 0 },
@@ -50,7 +50,7 @@ export const WEATHER: Record<string, Weather> = {
 }
 ShaderStore.ShadersStore['skydomeVertexShader'] = `precision highp float;attribute vec3 position;uniform mat4 world,viewProjection;varying vec3 vD;void main(){vD=position;gl_Position=viewProjection*world*vec4(position,1.);}`
 // uP.w < .5 時接海平線霧、閃電照亮雲層。
-ShaderStore.ShadersStore['skydomeFragmentShader'] = `precision highp float;varying vec3 vD;uniform sampler2D uSky;uniform samplerCube uEnv;uniform vec4 uP;uniform vec4 uFlash;uniform vec3 uSunDir,uSunCol;uniform float uT;
+ShaderStore.ShadersStore['skydomeFragmentShader'] = `precision highp float;varying vec3 vD;uniform sampler2D uSky;uniform samplerCube uEnv;uniform vec4 uP;uniform vec4 uFlash;uniform vec3 uSunDir,uSunCol;uniform float uT,uStorm;
 ${TONE}
 void main(){vec3 d=normalize(vD);float el=asin(clamp(d.y,0.,1.));float az=atan(d.x,d.z)+uP.x+uT*.0011;vec2 uv=vec2(fract(az*.15915494),clamp(sqrt(el*.63661977),.004,.998));
  vec3 c=textureLod(uSky,uv,0.).rgb;c=pow(c,vec3(2.2))*uP.y*uP.z;float l=dot(c,vec3(.3,.6,.1));
@@ -58,6 +58,7 @@ void main(){vec3 d=normalize(vD);float el=asin(clamp(d.y,0.,1.));float az=atan(d
  if(uP.w<.5){
   float g=max(dot(d,normalize(uFlash.xyz)),0.);float tex=clamp(l/(uP.y*.30)+.25,.2,1.8);c+=fl*tex*(.10+.9*pow(g,4.)+2.2*pow(g,40.));
   vec3 fc=textureLod(uEnv,normalize(vec3(d.x,.035,d.z)),2.5).rgb+fl*.20;c=mix(fc,c,smoothstep(-.002,.055,d.y));
+  c=mix(c,vec3(.048,.064,.085)*(.8+.36*l)+fl*(.24+.8*g),uStorm);
   float s=max(dot(d,uSunDir),0.);c+=uSunCol*(smoothstep(.99985,.99995,s)*30.+pow(s,900.)*.8)*clamp(1.6-l*1.1,0.,1.)*step(2.,uSunCol.x);
  } else if(d.y<0.)c=pow(textureLod(uSky,vec2(uv.x,.05),0.).rgb,vec3(2.2))*uP.y*uP.z*mix(1.,.16,smoothstep(-.04,-.35,d.y));
  if(uTone.w>.5)c=vec3(mix(.026,.010,clamp(d.y*3.,0.,1.)));
@@ -73,7 +74,7 @@ export class Env {
   private curves = new ColorCurves(); private horizon: Color3[] = []; private p = new Vector4(); private flashT = 9; private flashA = 0; private nextL = 8; private probe: ReflectionProbe | null = null; /** 還沒拍好環境前的替身，避免取樣器型別衝突與回授迴圈 */ blank: RawCubeTexture; private cache = new Map<string, Texture>(); private envI = 1; private sh!: SphericalHarmonics; private gT = 0; private gA = 0; private gDir = 0
   constructor(private scene: Scene, public waves: Waves) {
     this.dome = CreateSphere('sky', { diameter: 2, segments: 24 }, scene); this.dome.scaling.setAll(6500); this.dome.infiniteDistance = true; this.dome.isPickable = false; this.dome.alwaysSelectAsActiveMesh = true
-    this.mat = new ShaderMaterial('skydome', scene, 'skydome', { attributes: ['position'], uniforms: ['world', 'viewProjection', 'uP', 'uFlash', 'uSunDir', 'uSunCol', 'uTone', 'uT'], samplers: ['uSky', 'uEnv'] })
+    this.mat = new ShaderMaterial('skydome', scene, 'skydome', { attributes: ['position'], uniforms: ['world', 'viewProjection', 'uP', 'uFlash', 'uSunDir', 'uSunCol', 'uTone', 'uT', 'uStorm'], samplers: ['uSky', 'uEnv'] })
     this.mat.setVector4('uP', this.p).setVector4('uFlash', this.flash).setVector3('uSunDir', this.sunDir).setVector3('uSunCol', this.sunCol).setVector4('uTone', this.tone)
     this.mat.backFaceCulling = false; this.mat.disableDepthWrite = true; this.dome.material = this.mat; this.dome.renderingGroupId = 0; this.dome.alphaIndex = -1
     this.light = new DirectionalLight('sun', new Vector3(0, -1, 0), scene); this.fill = new DirectionalLight('flash', new Vector3(0, -1, 0), scene); this.fill.intensity = 0; this.fill.diffuse = new Color3(0.72, 0.82, 1)
@@ -81,14 +82,32 @@ export class Env {
     const ip = scene.imageProcessingConfiguration; ip.toneMappingEnabled = true; ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES; ip.colorCurvesEnabled = true; ip.colorCurves = this.curves; /* 熱像時把飽和度歸零，不必用整個畫面的網頁濾鏡；一開始就打開，切換時才不會重編著色器 */ scene.fogMode = Scene.FOGMODE_EXP2
   }
   /** 目前是哪個天候（含條件），相同就不必重拍環境 */ private key = ''; /** 飛行中改過風浪：下次要重讀 */ dirty = false
-  async load(name: string, mod: WeatherMod = {}) {
+  async refine() {
+    const small = this.cache.get('clear')
+    if (!small) return
+    const sky = await loadFull(this.scene, 'tex/sky_clear.ktx2', true)
+    if (!sky) return
+    if (this.cache.get('clear') !== small) { sky.dispose(); return }
+    sky.wrapU = Texture.WRAP_ADDRESSMODE; sky.wrapV = Texture.CLAMP_ADDRESSMODE
+    this.cache.set('clear', sky)
+    this.mat.setTexture('uSky', sky)
+    small.dispose()
+    // 反射探針的預濾波只在換景時重做，不在飛行中重設光照或編譯著色器。
+    this.dirty = true
+  }
+  private moonlight=false
+  async load(name: string, mod: WeatherMod = {}, quick = false) {
     const key = name + JSON.stringify(mod); if (key === this.key && !this.dirty) { this.time = 0; this.flashT = 9; this.nextL = 5; return } this.key = ''; this.dirty = false
     const b = WEATHER[name], w = (this.w = { ...b, fog: b.fog * (mod.fog ?? 1), gust: b.gust * (mod.gust ?? 1), wind: b.wind * (mod.wind ?? 1), hs: b.hs * (mod.hs ?? 1) }), s = this.scene; this.time = 0; this.flashT = 9; this.nextL = 5
-    let t = this.cache.get(w.sky); if (!t) { const get = () => new Promise<Texture>((ok, no) => { const x = new Texture(`tex/sky_${w.sky}.ktx2`, s, true, true, Texture.BILINEAR_SAMPLINGMODE, () => ok(x), (m) => { x.dispose(); no(new Error(m)) }) }); t = await get().catch(get).catch(() => this.plainSky(w.sky)); t.wrapU = Texture.WRAP_ADDRESSMODE; t.wrapV = Texture.CLAMP_ADDRESSMODE; for (const [k, v] of this.cache) if (k !== w.sky) { v.dispose(); this.cache.delete(k) } this.cache.set(w.sky, t) }
+    this.moonlight=!!mod.moonlight
+    if(this.moonlight){w.gain=.75; w.boost=1.41; w.sunI=.49; w.sunEl=27}
+    let t = this.cache.get(w.sky); if (!t) { const get = () => new Promise<Texture>((ok, no) => { const x = new Texture(quick ? new URL('../../assets_src/tex/sky_clear_h.webp', import.meta.url).href : `tex/sky_${w.sky}.ktx2`, s, true, true, Texture.BILINEAR_SAMPLINGMODE, () => ok(x), (m) => { x.dispose(); no(new Error(m)) }) }); t = await get().catch(get).catch(() => this.plainSky(w.sky)); t.wrapU = Texture.WRAP_ADDRESSMODE; t.wrapV = Texture.CLAMP_ADDRESSMODE; for (const [k, v] of this.cache) if (k !== w.sky) { v.dispose(); this.cache.delete(k) } this.cache.set(w.sky, t) }
     const az = w.sunAz * DEG - w.skyRot, el = w.sunEl * DEG
     this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); this.light.direction = this.sunDir.negate(); this.light.intensity = w.sunI; this.light.diffuse = new Color3(...w.sun); this.light.specular = this.light.diffuse
     this.sunCol.set(w.sun[0], w.sun[1], w.sun[2]).scaleInPlace(w.sunI); this.scatter.set(...w.scatter); this.sea.set(w.detail, w.foam, w.streak, w.rain); this.fog = w.fog; s.fogDensity = w.fog; this.tone.x = w.exposure; this.tone.y = w.contrast
     s.imageProcessingConfiguration.exposure = w.exposure; s.imageProcessingConfiguration.contrast = w.contrast
+    // 風眼沿用晴天的天光，浪長和細浪另依暴風海況設定，浮力也使用同一組波。
+    if(w.hs>=4){w.lp=Math.max(106,w.lp); this.sea.x=Math.min(.66,w.detail);this.sea.z=0}
     this.waves.set(w.hs, w.lp, w.windDir); this.wind.set(Math.sin(w.windDir) * w.wind, 0, Math.cos(w.windDir) * w.wind)
     this.p.set(w.skyRot, w.gain, w.boost, 1); this.mat.setTexture('uSky', t); this.push()
     await this.analyse(`tex/s_${w.sky}.webp`, w)
@@ -96,8 +115,16 @@ export class Env {
     const old = this.probe, oldCube = this.cube, probe = new ReflectionProbe('env', 128, s, true, true, true), rt = probe.cubeTexture; probe.renderList!.push(this.dome); probe.position.setAll(0)
     this.dome.infiniteDistance = false; this.dome.position.setAll(0); this.dome.computeWorldMatrix(true); this.mat.setTexture('uEnv', this.blank)
     const saved = this.tone.clone(); this.tone.z = 1; this.tone.w = 0; this.push()
-    await this.mat.forceCompilationAsync(this.dome); rt.render(); await mobileFilter(new HDRFiltering(s.getEngine()), s.getEngine()).prefilter(rt)
-    this.tone.copyFrom(saved); this.p.w = 0; this.dome.infiniteDistance = true
+    try {
+      await this.mat.forceCompilationAsync(this.dome); rt.render()
+      await mobileFilter(new HDRFiltering(s.getEngine()), s.getEngine()).prefilter(rt)
+    } catch (err) {
+      probe.dispose()
+      this.mat.setTexture('uEnv',oldCube ?? this.blank)
+      throw err
+    } finally {
+      this.tone.copyFrom(saved); this.p.w = 0; this.dome.infiniteDistance = true
+    }
     // 用一般貼圖包起來，場景就不會每次把 probe 當成要重畫的畫布
     const c = new BaseTexture(s, rt.getInternalTexture()); c.coordinatesMode = Texture.CUBIC_MODE; c.gammaSpace = false; c.sphericalPolynomial = SphericalPolynomial.FromHarmonics(this.sh); c.name = 'envCube'
     s.environmentTexture = c; this.cube = c; this.probe = probe; this.mat.setTexture('uEnv', c); this.push(); s.customRenderTargets = s.customRenderTargets.filter((x) => x !== rt)
@@ -120,7 +147,7 @@ export class Env {
   }
   /** 熱像：畫面轉灰、對比加強 */
   setIR(on: boolean) { this.ir = on; this.curves.globalSaturation = on ? -100 : 0; const k = this.w.contrast + (on ? 0.42 : 0); this.tone.y = k; this.scene.imageProcessingConfiguration.contrast = k; this.envI = on ? 0.35 : 1; this.syncLight() }
-  private push() { this.mat.setFloat('uT', this.time) }
+  private push() { this.mat.setFloat('uT', this.time); this.mat.setFloat('uStorm',this.w.sky==='clear' ? this.w.rain : 0) }
   /** 爆炸的閃光 */
   bang() { this.flashT = 0; this.flashA = 1.6 }
   strike(dist = 900 + Math.random() * 2600, az = this.face === null ? Math.random() * 6.283 : this.face + (Math.random() - 0.5) * 1.5) { this.flashT = 0; this.flashA = clamp(1.7 - dist / 3000, 0.45, 1.5); this.flash.x = Math.sin(az); this.flash.y = 0.22; this.flash.z = Math.cos(az); this.onLightning(dist, new Vector3(Math.sin(az), 0, Math.cos(az))) }
@@ -128,7 +155,7 @@ export class Env {
   update(dt: number, viewDir: Vector3) {
     const w = this.w; this.time += dt; const t = this.time
     if (w.lightning > 0) { this.nextL -= dt; if (this.nextL < 0) { this.strike(); this.nextL = -Math.log(Math.random() + 0.02) / w.lightning * 0.8 + 2.5 } }
-    this.flashT += dt; const f = this.flashT; let a = 0; if (f < 2) { a = Math.exp(-f * 2.3) * 0.62 * smooth(2, 1.5, f) + (f < 0.07 ? 0.9 : 0) + (f > 0.2 && f < 0.27 ? 0.6 : 0) } /* 閃兩下再慢慢暗：看得清海面，也不會連閃傷眼 */ this.flash.w = a * this.flashA * 0.55
+    this.flashT += dt; const f = this.flashT; let a = 0; if (f < 2) { a = Math.exp(-f * (this.moonlight?1.38:2.3)) * 0.62 * smooth(2, 1.5, f) + (f < 0.07 ? 0.9 : 0) + (f > 0.2 && f < 0.27 ? 0.6 : 0) } /* 閃兩下再慢慢暗：看得清海面，也不會連閃傷眼 */ this.flash.w = a * this.flashA * 0.55
     if (this.flash.w || this.fill.intensity) { this.fill.direction.set(-this.flash.x, -0.55, -this.flash.z); this.fill.intensity = this.flash.w * 5 }
     // 陣風：連續亂流＋偶發強陣風
     const n = (s: number, k: number) => Math.sin(t * s + k) * 0.5 + Math.sin(t * s * 2.17 + k * 1.7) * 0.3 + Math.sin(t * s * 4.31 + k * 2.9) * 0.2

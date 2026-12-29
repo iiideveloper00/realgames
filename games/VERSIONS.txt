@@ -5,8 +5,8 @@ wolf-winter 29f7cfa
 rex-rising 2245987
 mountain-rail 2510e9a
 fire-rescue 263db2d
-heli-rescue d590b51
-dig-builder 749d310
+heli-rescue 1e94f58
+dig-builder 60477f7
 mars-base 96fd780
 bee-kingdom 35078a2
 termite-city 8c75ab5

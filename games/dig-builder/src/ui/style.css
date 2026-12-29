@@ -74,12 +74,14 @@ svg{display:block}
 .shop{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 16px}.shop button{background:rgba(255,255,255,.1)!important;border-radius:14px;padding:0 18px!important;display:flex!important;align-items:center;gap:16px;height:78px;opacity:.6}.shop button>svg{width:60px;height:46px}.shop span{margin-left:auto;font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}.shop span svg{width:30px;height:30px;color:var(--ok)}.shop .can{outline:3px solid var(--y);opacity:1}
 .vb{display:flex;align-items:flex-end;gap:4px;height:24px}.vb s{width:7px;border-radius:2px;background:currentColor;opacity:.25}.vb s:nth-child(1){height:9px}.vb s:nth-child(2){height:16px}.vb s:nth-child(3){height:24px}.vb .y{opacity:1}.shop .vb .y{background:var(--y)}
 .st .row{margin-bottom:16px}.set{display:flex;flex-direction:column;gap:9px;margin:0 0 14px}.set>div{display:flex;align-items:center;gap:14px}.set label{width:36px;opacity:.85}.set label svg{width:30px;height:30px}.set .seg+label{margin-left:12px}.seg{display:inline-flex;background:rgba(255,255,255,.1);border-radius:12px;overflow:hidden}.seg button{position:relative;min-width:66px;height:56px;font-weight:700!important;padding:0 12px!important;display:grid!important;place-items:center}.seg svg{width:28px;height:28px}.seg button.on{background:var(--y)!important;color:var(--ink)!important}
+.filming .top .obj{display:none}
+.filming .top{top:max(var(--st),calc(9% + 8px))}
 .cine{position:absolute;inset:0;transition:opacity .4s}.cine:before,.cine:after{content:"";position:absolute;left:0;right:0;height:9%;background:#000}.cine:before{top:0}.cine:after{bottom:0}.cine b{position:absolute;left:calc(var(--sl) + 18px);bottom:calc(9% + 14px);font-size:26px;font-weight:900;text-shadow:0 2px 8px #000}.cine button{position:absolute;right:calc(var(--sr) + 8px);bottom:calc(9% + 10px)}
 .fade{position:absolute;inset:0;background:#101213;opacity:0;transition:opacity .35s}.fade.wait:after{content:"";position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;border:6px solid #fff2;border-top-color:var(--y);animation:spn .9s linear infinite}@keyframes spn{to{transform:rotate(360deg)}}
 .port{position:absolute;inset:0;background:#17191a;display:none;place-content:center;justify-items:center;gap:16px;z-index:30}.port svg{width:110px;animation:trn 1.8s infinite}@keyframes trn{0%,20%{transform:rotate(90deg)}60%,100%{transform:rotate(0)}}
 @media (orientation:portrait) and (pointer:coarse),(orientation:portrait) and (max-width:700px){#ui:has(.port){z-index:40}.port{display:grid;pointer-events:auto}}
 @media (max-height:380px){.br button{height:56px}.sd .row{margin-top:8px;flex-wrap:nowrap}.sd .go{width:76px}}
-/* 結算靠左，右邊留給剛蓋好的東西 */.rs .card{left:calc(var(--sl) + 26px);transform:translateY(-50%);width:min(66vw,470px)}
+
 @media (max-height:380px){.menu h1{font-size:34px;margin:0 0 7px}.menu .jobs{margin:8px 0 11px}.jobs button{height:98px;flex-basis:56px}.jobs b{font-size:20px}.menu .row{flex-wrap:nowrap;gap:9px}.menu .go{height:58px;min-width:96px}.menu .in{width:min(48vw,430px)}}
 @media (max-height:420px){.card h2{font-size:28px}.fl h2{font-size:38px}.stars{margin:4px 0 12px}.tot{margin-bottom:12px;font-size:30px}.shop button{height:66px}}
 
@@ -212,8 +214,12 @@ svg{display:block}
 #ui .tag span{width:40px;height:40px;margin:0;box-shadow:0 0 8px #ffc438}
 #ui .tag>svg{position:absolute;left:12px;top:20px;width:24px;height:24px;animation:none}
 .tag::after{content:attr(data-m);background:#15181af0;color:white;padding:0 5px;border-radius:6px;line-height:18px}
-.tag.small span,.tag.small::after{opacity:0}
-.rescue .tag.small::after{position:absolute;bottom:44px;opacity:1;font-size:13px}
+#ui .tag.small span,.tag.small::after{position:absolute;top:20px;left:42px}
+#ui .tag.small span{width:24px;height:24px;box-shadow:none}
+#ui .tag.small span svg{width:19px;height:19px}
+.tag.small::after{top:23px;left:65px;font-size:12px}
+#ui .tag.small.inward span{left:-18px}
+.tag.small.inward::after{left:auto;right:65px}
 .prompt .tag span{outline:2px solid #ffe09a}.prompt .trail{color:white}.lead .trail i{color:#ffcf48;box-shadow:0 1px 2px #181408,0 0 0 1px currentColor}
 .spark{position:absolute;left:50%;top:28%;color:var(--y);animation:cheer .5s forwards;pointer-events:none}
 .spark svg{width:32px;height:32px;filter:drop-shadow(0 1px 2px black)}
@@ -225,8 +231,16 @@ svg{display:block}
 .scr.pz .tl .ic.on{box-shadow:inset 0 0 0 2px var(--y);color:var(--y)!important}
 .scr.pz .tl .ic:has(u){flex-direction:column;gap:0}
 .scr.pz .tl .ic u{font-size:12px}
-.rs .go:is([data-a=next],[data-a^="bore:"],[data-a="break:29"])::after{content:attr(aria-label);font-size:13px;font-weight:bold}
-#ui .rs .go::after{max-width:112px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+/* 完工現場留在畫面中央。星星與操作列靠安全區下緣。 */
+.scr.menu.rs{background:none}
+.scr.rs .card{left:var(--sl);top:auto;bottom:var(--sb);transform:none;width:auto;overflow:visible;padding:0}
+.rs .row{gap:9px;flex-wrap:nowrap}
+.rs .stars{gap:6px;margin:0 0 10px;filter:drop-shadow(0 2px 3px #0009)}
+.rs .stars div,.rs .stars div>svg{width:42px;height:42px}
+.rs .stars i{display:none}
+#ui .rs .ic{width:56px;height:56px;min-width:56px;padding:0!important}
+#ui .rs .go{width:116px;height:64px}
+#ui.unsaved .scr.rs .card{top:auto;bottom:calc(var(--sb) + 64px)}
 .launch .in{padding-left:16px}.launch h2{margin:0 0 14px;font-size:24px}
 #ui .launch .go{width:160px;height:96px;display:flex!important;justify-content:center;gap:8px;font-size:32px;font-weight:900}
 .launch .row{margin-top:16px;justify-content:flex-start}
@@ -248,3 +262,15 @@ svg{display:block}
 @media(max-width:560px){.demolition .row .ic u{display:none}}
 
 @media(max-height:350px){.launch .in h1{font-size:26px;margin:0 0 4px}.launch h2{font-size:18px;margin-bottom:6px}.launch .row{margin-top:10px}}
+
+.rails{position:absolute;display:flex;gap:7px;left:50%;transform:translateX(-50%);bottom:var(--sb);pointer-events:none}
+#ui:not(.playing) .rails{display:none}
+#ui .rails button{pointer-events:auto;width:62px;height:58px;padding:2px;border-radius:13px;border:2px solid #bcf5ff;background:#134457ed;color:#ecffff}
+#ui .rails button.pick{color:var(--ink);background:var(--y);border-color:white}
+.rails svg{display:block;width:35px;height:34px;margin:auto}
+.rails small{font-size:10px;display:block;line-height:11px;height:11px}
+.rails b{display:flex;align-items:center;justify-content:center;gap:5px;position:absolute;bottom:62px;left:50%;transform:translateX(-50%);color:white;white-space:nowrap;background:#0e2335db;border-radius:12px;padding:2px 9px;font-size:13px}
+.rails b svg{width:15px;height:15px;color:var(--y)}
+#ui .parkMedal{display:flex;background:#112f3dda;padding:0 12px;border-radius:14px;align-items:center;gap:5px;color:var(--y);font-weight:bold}
+.parkMedal svg{width:34px;height:34px}
+@media(max-width:620px){.proj:has([data-a="proj:7"]) button{min-width:56px!important;padding:0}.proj:has([data-a="proj:7"]){max-width:94vw;overflow:auto}}

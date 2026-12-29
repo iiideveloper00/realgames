@@ -2,6 +2,14 @@
 
 Babylon.js 9 ＋ Havok 物理的擬真工程機具手機遊戲。你親手開挖土機、砂石車、推土機、吊車，把河邊空地變成一座橋。土是真的：挖下去地形會凹，土會崩落、堆積、裝車、變泥濘、留下履帶痕。
 
+## 蓋遊樂園（第 33、34 關）
+
+搶通山路後，首頁的「玩」會帶你進小飛車工地。左手推吊車到標記，或點一下目的地。每次點亮著的軌型，吊車就會把那一節接上。右下大鈕和點標記都能採用黃色選項。菱形越多，試坐時乘客越興奮。海灣還要吊好六段摩天輪，等試車回站就點燈迎客。暫停頁的「？」可重看示範，卡住十秒後可請求協助一步。
+
+在「選工地」的飛車頁可重玩兩關及每日飛車。正式版使用 `__game.park(33)`、`__game.park(34,'wheel')`，以及 `'track'`、`'high'`、`'last'`、`'ride'`、`'night'`、`'result'`。測試跳關後只寫測試欄位。畫面腳本在 `tools/newlevel6_steps.json`，量測在 `tools/phone_add.json`。
+
+Node 24 離線檢查用 `npm run build`、`node tools/startup.mjs`、`node --experimental-transform-types --test tools/game.test.mjs tools/save.test.mjs`、`node --experimental-transform-types tools/pace.mjs`、`node tools/_trip.mjs` 及 `node tools/novice.mjs`。只跑樂園可用 `node tools/novice.mjs 33 34`。
+
 ## 怎麼玩
 
 四個工地。第 1 關約一分鐘，其他一關約 1–5 分鐘。做完主線第 1 關就會開放小鎮。

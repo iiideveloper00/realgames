@@ -71,7 +71,12 @@ export class Tunnel {
   command() {
     if(!this.ready) return;
     const k=this.step;
-    if(k==='spin'||k==='lock'||k==='trim') this.finish(k,false,.18,true);
+    // 已由玩家啟動的長行程可以快轉，只到下一個操作點。
+    if (this.engaged && this.hold >= 1.25 && (k==='drive'||k==='rock')) {
+      for (let i=0; i<250 && this.step===k; i++) this.advance(.05,1);
+      return;
+    }
+    if(k==='spin'||k==='lock'||k==='trim') this.finish(k,false,0,true);
     else { this.engaged=true; this.lever=k==='rock'?.48:k==='drive'?1:0; this.g.buzz(10); }
   }
   private get ready() { return !this.end && !this.aid && this.g.state === 'play' && !this.g.frozen && !this.g.loading; }
@@ -118,7 +123,7 @@ export class Tunnel {
     const error = Math.abs(wrapPi(this.piece-this.socket));
     const tap=Math.hypot(x-d.x,y-d.y)<14;
     if(tap && (this.tap || d.step!=='trim')) {
-      this.cancel(); this.command(); return;
+      if(!this.engaged) this.cancel(); this.command(); return;
     }
     const wide=!this.g.save.precise;
     const ok = d.step === 'spin' ? d.turn >= TURN*(wide?.56:.85) : d.step === 'lock' ? error < (wide?.48:.26) :
@@ -158,6 +163,7 @@ export class Tunnel {
         g.hud.bump();
       }
     }
+    g.teach.newStep();
     this.idle=this.misses=this.demo=0; this.guided=k!=='lock';
     this.offer(false); g.snd.play(k==='lock'?'clank':'step',.8,error<.13?1.25:.94); g.buzz(k==='lock'?[16,28,28]:15);
     void g.flush();
@@ -214,7 +220,8 @@ export class Tunnel {
       path[2*i]=dial?cx+rad*Math.cos(from+turn*v):(trim?sx:hx)+v*dx;
       path[2*i+1]=dial?cy+rad*Math.sin(from+turn*v):(trim?sy:hy)+v*dy;
     }
-    if(!this.aid) h.actions(dial||trim?[{id:'work',icon:icons[k][0],label:lock?'安裝':trim?'對準':'轉刀盤',hot:true}]:[]);
+    if(!this.aid) h.actions(this.engaged && this.hold>=1.25 && !water ?
+      [{id:'work',icon:'skip',label:'快轉',hot:true}]:dial||trim?[{id:'work',icon:icons[k][0],label:lock?'安裝':trim?'對準':'轉刀盤',hot:true}]:[]);
     const progress=(r.section+r.cut*.76+.06*r.pieces)/this.count;
     h.objective(['disc',water?'pump':slow?'hammer':trim?'sticks':'go','segment'],g.prog=progress,(r.section+1)+'/'+this.count,lock?2:k==='spin'?0:1);
     h.stick('sl',null);
@@ -236,7 +243,7 @@ export class Tunnel {
     if (this.revision!==view.revision) { this.revision=view.revision; this.cancel(); this.replay(); }
     if (this.end) {
       if (this.end<.01) { g.hud.hand(null); g.hud.actions([]); g.hud.stick('sl',null); g.hud.bore(); g.hud.objective(null,0); g.hud.gauge(null); }
-      this.end+=dt; this.site.finale(this.end,dt);
+      const step=dt*(this.sea?4.5:2.4); this.end+=step; this.site.finale(this.end,step);
       if (this.end>(this.sea?11:5.6)) g.tunnelDone();
       return;
     }

@@ -18,7 +18,9 @@ const quit = () => { noWk = true; wk?.terminate(); wk = null; for (const j of jo
 /** 交給背景執行緒長；瀏覽器不支援就算了，要用時主執行緒自己分段長 */
 export const prepBody = (o: Outfit) => {
   if (cache.has(o)) return Promise.resolve(); const old = jobs.get(o); if (old) return old.p; if (noWk) return Promise.resolve()
-  try { if (!wk) { wk = new Worker(new URL('./grow.worker.ts', import.meta.url), { type: 'module' }); wk.onerror = quit; wk.onmessage = (e: MessageEvent<[Outfit, Body]>) => { keep(...e.data); jobs.get(e.data[0])?.ok(); jobs.delete(e.data[0]); if (!jobs.size) { wk?.terminate(); wk = null } } } } catch { quit(); return Promise.resolve() }
+  try { if (!wk) { wk = new Worker(new URL('./grow.worker.ts', import.meta.url), { type: 'module' }); const worker = wk
+    setTimeout(() => { if (wk === worker && jobs.size) quit() }, 8000)
+    wk.onerror = e => { e.preventDefault(); quit() }; wk.onmessage = (e: MessageEvent<[Outfit, Body]>) => { keep(...e.data); jobs.get(e.data[0])?.ok(); jobs.delete(e.data[0]); if (!jobs.size) { wk?.terminate(); wk = null } } } } catch { quit(); return Promise.resolve() }
   let ok!: () => void; const p = new Promise<void>((f) => (ok = f)); jobs.set(o, { p, ok }); wk.postMessage(o); return p
 }
 /** 先把這種衣服的人長好，之後要用就不必等 */

@@ -65,7 +65,11 @@ export class Masonry extends MaterialPluginBase {
             paint=mix(vec3(.235,.205,.156),paint,smoothstep(-aa,aa,seam));
             paint*=.72+.28*smoothstep(-.003,.018,seam);
             paint*=.63+.37*smoothstep(.12,1.65,vPositionW.y+grain-.4);
-            #ifndef THIN_INSTANCES
+            #ifdef THIN_INSTANCES
+            vec2 wallUV=vBond.xy*vec2(1.42,1.87);
+            float crust=sin(wallUV.x+sin(wallUV.y*2.1))+cos(wallUV.y-wallUV.x*.6)+grain*2.1;
+            paint=mix(paint,vec3(.5,.435,.326)*(.68+.34*bake),smoothstep(2.06,2.35,crust));
+            #else
             paint*=1.-.68*smoothstep(8.95,10.5,vBond.y+grain*.8);
             float streak=fract(43.33*fract(floor(vBond.x*9.)*.173));
             paint*=1.-.26*streak*(1.-smoothstep(.2,.42+.13*streak,grain));
@@ -219,6 +223,7 @@ export class Yard {
   private iron: Mesh; private rope: Mesh;
   private marks: Mesh[];
   private stack?: Mesh; private lawn?: Mesh;
+  private panes?: ReturnType<Yard['batch']>;
   private coping?: ReturnType<Yard['batch']>;
   private wall: ReturnType<Yard['batch']>;
   private fly: ReturnType<Yard['batch']>;
@@ -266,6 +271,21 @@ export class Yard {
       foot.lathe([[s*1.2,-s],[s,.01],[s*.58,s*.68],[s*.19,s*.88]],5,i%3?BRICK:S.concrete, {
         p:[x,g.ter.groundAt(x,Z+z),z],r:[r()*.51,r()*6,r()*.6],s:[1+r(),1,.8]});
     }
+    // 後方廢廠鋼架隨地勢錯落，留空讓樹冠、遠山透出來。
+    const frame=new Geo();
+    for(const side of [-1,1]){
+      const x0=side<0?-17:11,z0=side<0?10:7;
+      for(let k=0;k<4;k++){
+        const x=x0+k*2.1,z=z0+k*.65,y=g.ter.groundAt(x,Z+z),top=3.8+(side<0?1:0);
+        frame.box(.18,top+1,.22,S.girder,0,{p:[x,y+top/2-.5,z]});
+        if(k===3) continue;
+        frame.rod([x,y+top,z],[x+2.1,y+top+.1,z+.65],.14,S.rust,5);
+        frame.rod([x,y+.3,z],[x+2.1,y+top,z+.65],.067,S.steel,4);
+        for(let j=0;j<7;j++) frame.box(.32,.8+r()*1.35,.12,j%2?S.track:S.concrete2,0,
+          {p:[x+j*.3,y+.64,z+j*.09],r:[0,-.29,r()*.1]});
+      }
+    }
+    this.stoneMesh(frame,'factory').position.z=Z;
     this.base=this.stoneMesh(foot,'foot'); this.base.position.z=Z;
     if(tower) {
       const h=this.stoneMesh(yardHouse(),'cottage'); h.scaling.setAll(.79); h.position.set(-2.89,0,Z+1.84);
@@ -307,12 +327,31 @@ export class Yard {
     if(!tower) {
       const chipped=new Geo().prism([[-.385,-.275],[.385,-.275],[.385,.22],[.28,.275],
         [.03,.275],[-.04,.16],[-.14,.145],[-.18,.26],[-.385,.26]],.55,masonry,0,{r:[0,Math.PI/2,0]});
+      // 破窗和鋼筋跟著原本的可擊格消失，保留撞擊位置和總格數。
+      for(const x of [-.26,.17]){
+        chipped.rod([x,.17,0],[x+.06,.64,.02],.026,S.rust,5);
+        chipped.rod([x+.06,.64,.02],[x+.18,.8,.04],.026,S.rust,5);
+      }
+      const pane=new Geo().box(.77,.55,.09,S.black,0,{p:[0,0,.15]});
+      for(const a of [-1,1]){
+        pane.box(.047,.55,.4,S.rust,0,{p:[.36*a,0,-.056]});
+        pane.box(.77,.052,.42,S.steel,0,{p:[0,a*.25,-.065]});
+      }
+      pane.prism([[-.33,-.22],[-.14,-.22],[-.21,.02],[-.08,.21],[-.33,.21]],.025,
+        pigment([.13,.24,.27]),0,{p:[0,0,-.17],r:[0,Math.PI/2,0]});
+      pane.rod([.18,-.21,-.19],[.07,.18,-.23],.02,S.worn,4);
+      this.panes=this.batch(this.stoneMesh(pane,'panes'),18);
       this.coping=this.batch(this.stoneMesh(chipped,'coping'),12);
     }
     const ivy=g.scn.ivy(); this.meshes.push(ivy);
     this.vines=this.batch(ivy,d.bricks.length);
     const shard=()=>this.stoneMesh(new Geo().prism([[-.12,-.08],[.11,-.08],[.14,.04],[.06,.09],[-.1,.08]],.37,BRICK,.018),'shard');
-    this.fly=this.batch(shard(),MAX); this.heap=this.batch(shard(),REST); this.rebuild();
+    // 同一飛行實例帶兩片稜角碎料，保留 24 組運算及 40 塊落地上限。
+    const chips=new Geo();
+    chips.box(.33,.155,.2,BRICK,.012);
+    chips.box(.145,.085,.11,S.concrete2,0,{p:[.28,.13,-.16],r:[.42,.31,.7]});
+    chips.box(.21,.105,.13,BRICK,0,{p:[-.24,-.19,.18],r:[-.2,.58,.23]});
+    this.fly=this.batch(this.stoneMesh(chips,'flyingBrick'),MAX); this.heap=this.batch(shard(),REST); this.rebuild();
   }
   private stoneMesh(geo:Geo,name:string,shaft=0) {
     const m=this.make(geo,name);
@@ -336,9 +375,11 @@ export class Yard {
     const ivy=this.vines;
     this.wall.n=ivy.n=0;
     if(this.coping) this.coping.n=0;
+    if(this.panes) this.panes.n=0;
     this.d.bricks.forEach((q,i)=>{
       if(q.gone) return;
-      const b=this.coping && i<12 && (i%5===0 || i===8 || i===11) ? this.coping : this.wall;
+      const windowCell=i>=36 && i<72 && (i%12>=2 && i%12<=4 || i%12>=7 && i%12<=9);
+      const b=this.panes && windowCell ? this.panes : this.coping && i<12 && (i%5===0 || i===8 || i===11) ? this.coping : this.wall;
       Matrix.TranslationToRef(q.x,q.y,q.z,this.mat); this.mat.copyToArray(b.data,b.n++*16);
       // 藤從牆頂垂下、沿兩端向上攀。附著的磚消失時，一起從批次移除。
       const col=i%(this.d.tower?4:12), edge=this.d.tower?3:11;
@@ -348,7 +389,7 @@ export class Yard {
         this.mat.setTranslationFromFloats(q.x+.13*Math.sin(i),q.y+.1,q.z-.32).copyToArray(ivy.data,ivy.n++*16);
       }
     });
-    this.upload(this.wall); this.upload(ivy); if(this.coping) this.upload(this.coping);
+    this.upload(this.wall); this.upload(ivy); if(this.panes) this.upload(this.panes); if(this.coping) this.upload(this.coping);
   }
   aim(x:number,y:number,z:number,ok:boolean,safe:boolean) {
     const i=!safe?2:ok?0:1;
@@ -366,7 +407,7 @@ export class Yard {
   }
   drop(q:Brick,power:number,i:number) {
     const p=this.parts[this.index++%MAX];
-    p.x=q.x; p.y=q.y; p.z=q.z-.42; p.a=0; p.t=1.9;
+    p.x=q.x; p.y=q.y; p.z=q.z-.42; p.a=i*.93; p.t=1.9;
     p.vx=(Math.random()-.42)*3.5; p.vy=power*2+i%3*.4; p.vz=-1.15-Math.random()*1.4;
     this.moving=true;
   }
@@ -424,7 +465,14 @@ export class Yard {
       this.d.g.snd.play(this.stack?'creak':'win');
     }
     if(t-dt<=1.25) { const u=smooth(0,1.25,t); this.ball(-3.55-3.05*u,4.15+1.46*u,Z-2.5); }
-    const m=this.stack; if(!m) return;
+    const m=this.stack;
+    if(!m){
+      if(t-dt<=.002){
+        for(let i=0;i<MAX;i++) this.drop({x:-1.45+i*.38,y:.62+Math.random(),z:Z,gone:true},1.24,i);
+        for(const x of [.3,3,5.7]) this.dust(x,.48,Z,7);
+      }
+      return;
+    }
     const fall=clamp(t/2.1), angle=1.65*fall*fall;
     m.rotation.z=-angle; m.rotation.y=.24*fall;
     m.position.y=Math.max(.03*Math.sin(angle),1.94*Math.sin(angle)-3.48*Math.cos(angle));
@@ -437,7 +485,7 @@ export class Yard {
     if(fall===1 && !this.crashed) {
       this.crashed=true; this.kick=.9; g.shake=1.25; g.snd.play('heavy',1.3,.78); g.snd.play('crash',.78); g.buzz([110,65,90]);
       for(let i=0;i<MAX;i++) {
-        const x=1.5+i*.44,z=Z-.24*(x-1.5); this.drop({x,y:1.36,z,gone:true},1.5,i);
+        const x=1.5+i*10.4/MAX,z=Z-.24*(x-1.5); this.drop({x,y:1.36,z,gone:true},1.5,i);
         g.fx.spawn(x,1,z,(Math.random()-.5)*8,2+Math.random()*3,-3,.12+Math.random()*.22,0);
         if(i%2===0) g.fx.puffs.add(x,1.15,z-1.6,(x-6)*.7,3.9,-2.5,3.6,1,1.4,4,[.7,.59,.49]);
       }

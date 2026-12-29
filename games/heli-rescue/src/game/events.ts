@@ -12,7 +12,7 @@ import type { Victim } from './victim'
 const HQ = '基地', SW = '救生員', DOC = '醫官'
 export const wait = (g: Game, s: number) => { const t = g.time; return () => g.time - t > s }
 import { anchorage } from './wash'
-export type OpId = 'drift' | 'yacht' | 'trawler' | 'capsize' | 'search' | 'turbine' | 'rigfire' | 'shipfire' | 'medevac' | 'sick' | 'flood' | 'ledge' | 'relay'
+export type OpId = 'eye' | 'drift' | 'yacht' | 'trawler' | 'capsize' | 'search' | 'turbine' | 'rigfire' | 'shipfire' | 'medevac' | 'sick' | 'flood' | 'ledge' | 'relay'
 /** 一件出勤事件：par 是熟手大概要幾秒，zone 是同一處設施不連續出現 */
 export interface Op { id: OpId; name: string; par: number; tag: 'hoist' | 'fire' | 'med' | 'raft' | 'search'; dark?: boolean; run: (g: Game, r: () => number) => Step }
 const pick = <T>(r: () => number, L: T[]) => L[Math.floor(r() * L.length) % L.length]
@@ -37,17 +37,17 @@ const VOP = new Set(['ledge', 'relay', 'flood'])
 const sp = (g: Game, r: () => number, a?: number, b?: number) => (g.from = seaSpot(r, g.from, a, b))
 const day = (g: Game) => g.env.w.sunI > 0.5
 
-export const OPS: Record<Exclude<OpId, 'flood' | 'ledge' | 'relay'>, Op> = {
+export const OPS: Record<Exclude<OpId, 'eye' | 'flood' | 'ledge' | 'relay'>, Op> = {
   drift: { id: 'drift', name: '落海搜救', par: 95, tag: 'search', *run(g, r) {
     const at = sp(g, r), nm = areaAt(at), n = r() < 0.6 ? 2 : 1; g.newSite(nm); g.total += n; const vs = overboard(g, r, at, n, 75, deal(r, JOBS, n)); if (day(g)) g.fx.smokeAt = vs[0].pos
     g.radio(HQ, `${nm}，${n > 1 ? '兩' : '一'}個人落海。`, '找人'); g.goal(`飛往${nm}`, () => at, 90); yield () => hdist(g.fl.pos, at) < 170 || vs.some((v) => v.found)
     if (!vs.some((v) => v.found)) { g.radio(SW, day(g) ? '找橘色煙霧！' : '找閃燈！'); g.goal('把人找出來', () => g.seek(at), 90); yield () => vs.some((v) => v.found) } yield* pickup(g, vs, () => at, chill(200), '失溫') } },
   yacht: { id: 'yacht', name: '帆船失控', par: 120, tag: 'hoist', *run(g, r) {
     const at = sp(g, r), nm = areaAt(at); g.newSite(nm); g.total += 2; const s = makeYacht(g.scene); s.pos.copyFrom(at); s.heading = r() * 6.28; s.list = 0.10; s.response = 1.15; g.addShip(s, 0, 2.5); const y = s.deckY(-4), J = deal(r, JOBS, 2), vs = [aboard(g, s, 'oilskin', J[0], V(-0.6, y + 0.12, -4.6), 'wave'), aboard(g, s, 'crew', J[1], V(0.75, y + 0.12, -3.0), 'cling')]
-    g.radio(HQ, '帆船進水，從船尾進去。'); g.goal('去救帆船', () => s.pos, 50); yield () => hdist(g.fl.pos, s.pos) < 120; const t0 = g.time, T = 230 * g.ease, old = g.tick; g.tick = (dt) => { old?.(dt); const k = Math.min(g.soft ? 1 : 1.4, (g.time - t0) / T); s.sink = lerp(s.sink, 0.9 * k, dt); s.list = lerp(s.list, 0.10 + 0.25 * k, dt) }; yield* pickup(g, vs, () => s.pos, T, '沉沒') } },
+    g.radio(HQ, '帆船進水，從船尾進去。'); g.goal('去救帆船', () => s.pos, 50); yield () => hdist(g.fl.pos, s.pos) < 120; const t0 = g.time, T = 230 * g.ease, old = g.tick; g.tick = (dt) => { old?.(dt); const k = Math.min(g.soft ? 1 : 1.4, (g.time - t0) / T); s.sink = lerp(s.sink, 0.9 * k, dt); s.list = lerp(s.list, 0.10 + 0.25 * k, dt) }; try { yield* pickup(g, vs, () => s.pos, T, '沉沒') } finally { g.tick = old } } },
   trawler: { id: 'trawler', name: '漁船進水', par: 120, tag: 'hoist', *run(g, r) {
     const at = sp(g, r), nm = areaAt(at); g.newSite(nm); g.total += 2; const s = makeTrawler(g.scene); s.pos.copyFrom(at); s.heading = r() * 6.28; s.list = 0.16; g.addShip(s, 0); const vs = [aboard(g, s, 'oilskin', '船長', V(0.3, s.deckY(1.5) + 4.52, 3.6), 'wave'), aboard(g, s, 'crew', '輪機員', V(0.2, s.deckY(8.2) + 0.12, 8.2), 'cling')]
-    g.radio(HQ, '漁船進水，兩個人。', '兩個人！'); g.goal('去救漁船', () => s.pos, 50); yield () => hdist(g.fl.pos, s.pos) < 120; const t0 = g.time, T = 230 * g.ease, old = g.tick; let wave = false; g.tick = (dt) => { old?.(dt); const k = Math.min(g.soft ? 1 : 1.4, (g.time - t0) / T); s.sink = lerp(s.sink, 1.7 * k, dt); s.list = lerp(s.list, 0.16 + 0.18 * k + (wave ? 0.08 : 0), dt * 0.7); if (!wave && k > 0.35) { wave = true; g.bigWave(s.pos) } }; yield* pickup(g, vs, () => s.pos, T, '沉沒') } },
+    g.radio(HQ, '漁船進水，兩個人。', '兩個人！'); g.goal('去救漁船', () => s.pos, 50); yield () => hdist(g.fl.pos, s.pos) < 120; const t0 = g.time, T = 230 * g.ease, old = g.tick; let wave = false; g.tick = (dt) => { old?.(dt); const k = Math.min(g.soft ? 1 : 1.4, (g.time - t0) / T); s.sink = lerp(s.sink, 1.7 * k, dt); s.list = lerp(s.list, 0.16 + 0.18 * k + (wave ? 0.08 : 0), dt * 0.7); if (!wave && k > 0.35) { wave = true; g.bigWave(s.pos) } }; try { yield* pickup(g, vs, () => s.pos, T, '沉沒') } finally { g.tick = old } } },
   capsize: { id: 'capsize', name: '小艇翻覆', par: 130, tag: 'raft', *run(g, r) {
     const at = sp(g, r), nm = areaAt(at); g.newSite(nm); const s = makeCapsized(g.scene); s.pos.copyFrom(at); s.heading = r() * 6.28; g.addShip(s, 0, 2.5); const J = deal(r, JOBS, 5), hull = [aboard(g, s, 'crew', J[0], V(0, 0.62, 0.6), 'cling'), aboard(g, s, 'oilskin', J[1], V(0.1, 0.60, -1.5), 'wave')], sea = overboard(g, r, V(at.x + 22, 0, at.z + 14), 3, 11, J.slice(2), true), vs = [...hull, ...sea]; g.total += 5
     g.radio(HQ, '小艇翻了，先投救生筏！', '先投筏'); g.goal('去救小艇', () => s.pos, 50); yield () => hdist(g.fl.pos, s.pos) < 130; const centre = V(), mid = () => { let x = 0, z = 0, n = 0; for (const v of sea) if (v.state === 'wait' && !v.goTo) { x += v.pos.x; z += v.pos.z; n++ } return n ? centre.set(x / n, 0.5, z / n) : null }; g.raftDrop(true); let drops = 0; g.goal('投到人旁邊', mid, 25); if (!save.tips.raft) { save.tips.raft = 1; g.hint('飛低點') }

@@ -11,7 +11,7 @@ export class Input {
   swapped = false
   onTap?: (x: number, y: number) => void
   onGrip?: () => void
-  get touching() { return !!this.ptr.size || !!this.R }
+  get touching() { return !!this.R || (!this.single && !!this.ptr.size) }
   private taps = new Map<number, {x:number,y:number}>()
   stick: Stick = { up: 0, yaw: 0, fwd: 0, right: 0 }; winch = 0; /** 點一下絞車鈕就自己動：1 放、-1 收 */ auto = 0; /** auto 是玩家自己點的（不是機工長幫忙） */ mine = false; look = { dx: 0, dy: 0, active: false }; /** 轉頭教學：實際鏡頭轉角（弧度） */ looked = 0; keys = new Set<string>(); onKey: (k: string) => void = () => {}; sens = 1; usedTouch = false
   private L: Pad | null = null; private R: Pad | null = null; private lookId = -1; private lx = 0; private ly = 0; private ghosts: HTMLElement[] = []
@@ -22,10 +22,14 @@ export class Input {
   constructor(private host: HTMLElement) {
     for (const el of this.pads) el.appendChild(document.createElement('i'))
     const cap = { capture: true }; window.addEventListener('pointerdown', (e) => {
-      const touch = e.pointerType !== 'mouse'; if (touch && e.isPrimary) for (const [id, q] of this.ptr) if (q.touch) { this.ptr.delete(id); this.drop(id) } // 第一根手指落下＝之前的都已經放開，漏掉的放開事件在這裡補上
+      const touch = e.pointerType !== 'mouse'; if (touch && e.isPrimary) for (const [id, q] of this.ptr) if (q.touch) { this.ptr.delete(id); this.taps.delete(id); this.drop(id) } // 第一根手指落下＝之前的都已經放開，漏掉的放開事件在這裡補上
       this.ptr.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, side: '', btn: !!(e.target as Element | null)?.closest?.('button,input,[data-a],.chart,.turn'), touch }) }, cap)
     window.addEventListener('pointermove', (e) => { const tap=this.taps.get(e.pointerId); if(tap && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>14) this.taps.delete(e.pointerId); const q = this.ptr.get(e.pointerId); if (q) { q.x = e.clientX; q.y = e.clientY } }, cap); for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => this.ptr.delete((e as PointerEvent).pointerId), cap)
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release() })
+    host.addEventListener('lostpointercapture', e => {
+      if (!this.ptr.has(e.pointerId)) return
+      this.ptr.delete(e.pointerId); this.up(e)
+    })
     host.addEventListener('pointerdown', (e) => this.down(e)); window.addEventListener('pointermove', (e) => this.move(e)); for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => this.up(e as PointerEvent))
     window.addEventListener('keydown', (e) => { if (e.repeat) return; const k = e.key.toLowerCase(); this.keys.add(k); this.onKey(k); if (k.startsWith('arrow') || k === ' ') e.preventDefault() }); window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); window.addEventListener('blur', () => this.release()); host.addEventListener('contextmenu', (e) => e.preventDefault())
     for (const s of ['l', 'r']) { const g = document.createElement('div'); g.className = 'pad ghost ' + s; g.innerHTML = '<i></i>' + PADS[s as 'l']; host.appendChild(g); this.ghosts.push(g) }
@@ -48,7 +52,10 @@ export class Input {
     const mk = () => this.mk(e.pointerId, { x0: x, y0: y, x, y })
     if (this.single) {
       if (x < 30 && Math.abs(y-H/2)<30 && window.parent !== window) return
+      // 單桿只收一根操縱指與一根點選指。被系統取消的接觸不能觸發點選。
+      if (this.ptr.size > 2 || this.taps.size >= 2 || (this.R && (x<W/2)!==this.swapped)) return
       this.taps.set(e.pointerId,{x,y})
+      this.host.setPointerCapture?.(e.pointerId)
       if ((x < W/2) !== this.swapped && !this.R) {
         this.R = mk()
         this.onGrip?.()
@@ -85,7 +92,12 @@ export class Input {
     nub.style.transform = on ? `translate(${dx}px,${dy}px)` : ''
   }
   read() {
-    if (this.on && this.parked) { if (this.single) this.parked=false; else this.regrip() }
+    if (this.on && this.parked) { if (this.single) {
+      this.parked=false
+      if (!this.R) for (const [id,q] of this.ptr) if (q.side==='R' && !q.btn) {
+        this.R=this.mk(id,q); this.nub(this.R); this.show(); break
+      }
+    } else this.regrip() }
     if (this.single) {
       const p=this.R, s=this.stick
       const x=(p ? (p.x-p.x0)/54 : 0)+this.k('d','a')+this.k('arrowright','arrowleft')

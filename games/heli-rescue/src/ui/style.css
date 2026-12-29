@@ -4,7 +4,15 @@ html,body{margin:0;height:100%;background:#0b1418;overflow:hidden;color:var(--in
 #app{position:fixed;inset:0;touch-action:none}
 #view{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-#boot{position:fixed;inset:0;background:#0b1418;transition:opacity .7s;z-index:20;overflow:hidden}#boot .im{position:absolute;inset:0;background:center/cover;transform-origin:64% 46%;will-change:transform}/* 按下去就往前飛：這段動畫由合成器跑，載入再忙也不會停 */#boot.go .im{animation:dive 7s cubic-bezier(.2,.2,.5,1) forwards}#boot h1,#boot .nx{transition:opacity .3s}#boot.go :is(h1,.nx){opacity:0}#boot.go .title{background:none}#boot p{position:absolute;left:0;right:0;bottom:12%;margin:0;text-align:center;font-size:16px}#boot.gone{opacity:0;pointer-events:none}
+#boot{position:fixed;inset:0;background:linear-gradient(#98b6ce 42%,#475f73 45%,#10232e);transition:opacity .7s;z-index:20;overflow:hidden}#boot .im{position:absolute;inset:0;background:center/cover;transform-origin:64% 46%;will-change:transform}/* 按下去就往前飛：這段動畫由合成器跑，載入再忙也不會停 */#boot.go .im{animation:flyby 6s ease-in-out infinite alternate}
+@keyframes flyby{to{transform:translate(-4%,2%) scale(1.23) rotate(-1.4deg)}}
+/* 兩張 1100×520 的首頁圖，依 cover 的裁切量定位主旋翼軸。 */
+#boot .im{width:max(100vw,211.5385vh);height:max(100vh,47.2727vw);left:50%;top:50%;margin-left:min(-50vw,-105.7692vh);margin-top:min(-50vh,-23.6364vw)}
+#boot.go .im i{position:absolute;left:75.3%;top:34.4%;width:58%;aspect-ratio:1;transform:translate(-50%,-50%) scaleY(.135)}
+#boot.go .im.pad i{left:71.8%;top:27.6%;width:72%;transform:translate(-50%,-50%) scaleY(.24)}
+#boot.go .im i:before{content:"";display:block;height:100%;border-radius:50%;background:repeating-conic-gradient(#151d2b85 0deg,transparent 13deg 72deg);animation:sp .6s linear infinite}
+#boot.go .play svg{transform:scale(.72);opacity:.55}
+#boot h1,#boot .nx{transition:opacity .3s}#boot.go :is(h1,.nx){opacity:0}#boot.go .title{background:none}#boot p{position:absolute;left:0;right:0;bottom:12%;margin:0;text-align:center;font-size:16px}#boot.gone{opacity:0;pointer-events:none}
 /* 直著拿：載入時就先請他轉過來，按不到起飛 */@media (orientation:portrait) and (pointer:coarse){#boot .turn{display:grid}}#boot.bad .play{background:var(--org)}#boot.bad .play::before{display:none}#boot.bad .play svg{margin:0}
 /* 載入中：大鍵外圈轉滿就好；先按也算數 */
 #boot .play{position:relative;background:rgba(255,138,60,.55)}#boot .play::before{content:'';position:absolute;inset:-9px;border-radius:50%;background:conic-gradient(#fff calc(var(--p,0)*1%),rgba(255,255,255,.22) 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));mask:radial-gradient(closest-side,transparent calc(100% - 5px),#000 calc(100% - 4px))}#boot.go .play{background:var(--org)}#boot.go .play::after{animation-duration:1.2s}
@@ -253,6 +261,9 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #meters{position:absolute;top:29px;left:-40px;width:80px;text-align:center;font:bold 15px/20px system-ui;text-shadow:1px 1px 3px black,-1px -1px 2px black}
 #arrow{width:24px;height:34px;margin:-17px -12px;background:#ffa242;clip-path:polygon(0 0,100% 50%,0 100%,25% 50%)}
 #beacon.compact :is(#badge,#meters){display:none}
+#app.single:has(#guidance.offshore.cut) .pad{display:none!important}
+#guidance #beacon.compact #meters{display:block;top:-10px;left:14px;width:62px;background:#102730cf;border-radius:10px}
+#guidance #beacon.compact.inward #meters{left:-76px}
 #beacon.compact{filter:drop-shadow(0 1px 2px #123)}
 #steps,#shine{position:absolute;top:var(--st);left:50%;transform:translateX(-50%);display:flex;gap:14px;align-items:center;height:48px}
 #steps i{font:700 21px system-ui;width:36px;height:36px;color:#bdc9cd;transition:scale .2s}
@@ -270,6 +281,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .swapped .press #gesture{left:calc(max(36px,var(--sl)) + 50px);right:auto}
 #gesture .hand{display:block;position:absolute;width:63px;height:84px;left:-30px;top:-4px;margin:0;animation:pushGuide 1.45s infinite;transform-origin:50% 5%}
 @keyframes pushGuide{0%,18%{transform:translate(0,0)}68%,90%{transform:translate(var(--gx),var(--gy))}100%{opacity:0}}
+.release #gesture .hand{animation:hr 1.7s infinite}
 .press #gesture .hand{animation:tapGuide 1s infinite;rotate:24deg}
 .swapped .press #gesture .hand{rotate:-24deg}
 @keyframes tapGuide{50%{transform:scale(.8)}}
@@ -282,3 +294,17 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .single .title .tt{margin-left:max(0px,calc(36px - 7vw))}
 .single .title .freightNext{font-size:16px;text-shadow:1px 1px 3px #000}
 @media(max-height:355px){.single .mid{gap:5px}.single .mid .got{min-height:0}.single .mid>.stars i svg{width:38px;height:38px}.single .mid .ng{display:none}.single .mid blockquote{padding:2px 6px;font-size:13px}}
+.pumping #steps:after{content:"";position:absolute;top:53px;width:100%;height:8px;border:2px solid #102730;border-radius:6px;background:linear-gradient(90deg,#88fabc var(--oil),#102730bf var(--oil))}
+.tt:has(.wings){gap:clamp(4px,2vh,12px)}
+@media(max-height:260px){.tt:has(.wings) h1{font-size:22px}.tt:has(.wings) .play{width:74px;height:74px}}
+.wings{display:flex;gap:5px;align-items:center;justify-content:center;color:#ffcf6c;filter:drop-shadow(0 2px 3px #122838)}
+.wings svg{width:28px;height:28px}
+.wings:before,.wings:after{content:"";width:34px;height:8px;border-block:3px solid;transform:skewY(12deg)}
+.wings:after{transform:skewY(-12deg)}
+
+.menu.mid.ok{background:transparent;place-content:end end;padding:var(--st) var(--sr) var(--sb) var(--sl);gap:8px}
+.menu.mid.ok .stars{filter:drop-shadow(0 2px 3px #12212c)}
+.menu.mid.ok .stars i svg{width:40px;height:40px}
+.menu.mid.ok .ibs{gap:12px}
+.menu.mid.ok .ibs .ib{background:rgba(9,17,21,.68)}
+@media(max-height:260px){.menu.mid.ok{grid-template-columns:auto auto;align-items:center}.menu.mid.ok .ibs{grid-column:2}}

@@ -23,8 +23,8 @@ vec3 lit(vec3 alb,vec3 N,vec3 P,vec3 V,float D,float vis,float ao,float ir){
  float fg=clamp(1.-exp(-pow(D*uFog,2.)),0.,1.);if(fg>.003){vec3 f=textureLod(uEnv,normalize(vec3(-V.x,.035,-V.z)),2.5).rgb+fl*.20;c=mix(c,f,fg);}
  if(uTone.w>.5)c=vec3(mix(ir*(.75+.35*N.y),.13,fg));return c;}
 `
-ShaderStore.ShadersStore['landVertexShader'] = `precision highp float;attribute vec3 position;attribute vec4 color;uniform mat4 viewProjection;uniform vec4 uO;varying vec3 vL;varying vec4 vM;void main(){vL=position;vM=color;gl_Position=viewProjection*vec4(position+uO.xyz,1.);}`
-ShaderStore.ShadersStore['landFragmentShader'] = `precision highp float;varying vec3 vL;varying vec4 vM;uniform vec4 uO;uniform sampler2D uBase,uNor,uRock,uRockN,uLeaf,uLeafN;
+ShaderStore.ShadersStore['landVertexShader'] = `precision highp float;attribute vec3 position;attribute vec4 color;uniform mat4 viewProjection;uniform float uRidge;uniform vec4 uO;varying vec3 vL;varying vec4 vM;void main(){vL=position;vM=color;if(uRidge>.5){float seam=sin(dot(position,vec3(.081,.21,-.14)));vL.y+=color.r*clamp(position.y*.065,0.,1.)*(2.7*abs(seam)+1.4*sin(position.z*.32)-1.6);}gl_Position=viewProjection*vec4(vL+uO.xyz,1.);}`
+ShaderStore.ShadersStore['landFragmentShader'] = `precision highp float;varying vec3 vL;varying vec4 vM;uniform float uRidge;uniform vec4 uO;uniform sampler2D uBase,uNor,uRock,uRockN,uLeaf,uLeafN;
 ${TONE}${LIGHT}
 void main(){vec3 P=vL+uO.xyz,V=uCam-P;float D=length(V);V/=D;vec2 uv=vL.xz/uO.w+.5;vec4 b=texture2D(uBase,uv);vec3 g=texture2D(uNor,uv).rgb;
  vec3 N;N.xz=(g.xy*2.-1.)*.98;N.y=sqrt(max(.03,1.-dot(N.xz,N.xz)));N=normalize(N);vec3 G=N,alb=pow(b.rgb,vec3(2.2))*.4545;
@@ -41,6 +41,13 @@ void main(){vec3 P=vL+uO.xyz,V=uCam-P;float D=length(V);V/=D;vec2 uv=vL.xz/uO.w+
    vec3 t=pow(textureGrad(uRock,u,du,dv).rgb,vec3(2.2))/vec3(.129,.123,.116),n=textureGrad(uRockN,u,du,dv).rgb*2.-1.;
    float wall=(1.-smoothstep(.19,.74,G.y))*rk;
    alb=mix(alb,macro*macro*vec3(.46,.47,.49)*(.64+.52*b.a),wall*.72);
+   if(uRidge>.5){
+     vec3 face=normalize(cross(dFdx(vL),dFdy(vL)));
+     face*=sign(dot(face,G));
+     N=normalize(mix(N,face,.65*wall));
+     float grass=smoothstep(.34,.75,N.y+.65*macro.g-.22*n.y)*rk;
+     alb=mix(alb*(.58+macro.r),vec3(.064,.124,.028)*(.55+macro.g),grass);
+   }
    alb*=mix(vec3(1.),t*(.55+macro.g*1.15),rk);N=normalize(N+(T*n.x+B*n.y)*rk*1.25);}
  }
  if(uSnow>.5)alb=mix(alb,vec3(.62,.76,.92)*(.62+.5*b.g),smoothstep(.08,.76,N.y+.16*b.b));
@@ -76,7 +83,7 @@ export class Land {
   meta!: Head; ground!: Mesh; trees!: Mesh; mat: ShaderMaterial; tree: ShaderMaterial; falls: { m: Mesh; s: ShaderMaterial }[] = []; /** 高度表：每格 2 公尺 */ H = new Float32Array(NG * NG).fill(-99); treeAt: Float32Array = new Float32Array(0)
   private o4: Vector4; private wet = new Vector4()
   constructor(private scene: Scene, private root: TransformNode, public at: Vector3) {
-    const U = ['uSnow','viewProjection', 'uO', 'uCam', 'uSunDir', 'uSunCol', 'uAmb', 'uFlash', 'uSpotP', 'uSpotD', 'uSpotC', 'uHeli', 'uLP', 'uLC', 'uFog', 'uTone', 'uWet']; this.o4 = new Vector4(at.x, at.y, at.z, 1500)
+    const U = ['uRidge','uSnow','viewProjection', 'uO', 'uCam', 'uSunDir', 'uSunCol', 'uAmb', 'uFlash', 'uSpotP', 'uSpotD', 'uSpotC', 'uHeli', 'uLP', 'uLC', 'uFog', 'uTone', 'uWet']; this.o4 = new Vector4(at.x, at.y, at.z, 1500)
     this.mat = new ShaderMaterial('land', scene, 'land', { attributes: ['position', 'color'], uniforms: U, samplers: ['uBase', 'uNor', 'uRock', 'uRockN', 'uLeaf', 'uLeafN', 'uEnv'] }); this.tree = new ShaderMaterial('tree', scene, 'tree', { attributes: ['position', 'uv', 'color'], uniforms: U, samplers: ['uTree', 'uEnv'] }); this.tree.backFaceCulling = false
   }
   /** 分段造，不卡畫面 */

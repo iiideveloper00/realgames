@@ -16,12 +16,19 @@ import { portHeight } from './portland';
 /** 海面高低：漂在水上的東西都照這個起伏 */
 export const swell = (x: number, z: number, t: number) => .05 * Math.sin(t * .9 + x * .11 + z * .05) + .035 * Math.sin(t * 1.4 - x * .07 + z * .13);
 const FAR = 128, RNG = 160;
+export const fireX=[-34,32,-6], fireZ=52;
 class SeaPlugin extends MaterialPluginBase {
+  surf=false; night=0;
+  bursts=[0,0,0];
   chop = .8; /** 挖泥攪濁的地方 x、z、半徑、多濁 */ murk = [0, 0, 1, 0]; /** 船：x、z、朝向正弦、餘弦；半長、速度 */ ship = [0, 0, 0, 1]; wake = [12, 0];
   constructor(m: PBRMaterial, readonly n: BaseTexture, readonly near: () => BaseTexture, readonly far: BaseTexture) { super(m, 'Sea', 200, { SEAP: false }); this._enable(true); }
   getClassName() { return 'SeaPlugin'; } prepareDefines(d: any) { d.SEAP = true; } getSamplers(s: string[]) { s.push('tWn', 'tHgt', 'tFar'); }
-  getUniforms() { return { ubo: [{ name: 'sq0', size: 4, type: 'vec4' }, { name: 'sq1', size: 4, type: 'vec4' }, { name: 'sq2', size: 4, type: 'vec4' }, { name: 'sq3', size: 4, type: 'vec4' }] }; }
-  bindForSubMesh(u: any) { u.updateFloat4('sq0', world.time, this.chop, world.rain, 0); u.updateFloat4('sq1', this.murk[0], this.murk[1], this.murk[2], this.murk[3]); u.updateFloat4('sq2', this.ship[0], this.ship[1], this.ship[2], this.ship[3]); u.updateFloat4('sq3', this.wake[0], this.wake[1], 0, 0); u.setTexture('tWn', this.n); u.setTexture('tHgt', this.near()); u.setTexture('tFar', this.far); }
+  getUniforms() { return { ubo: [{ name: 'sq0', size: 4, type: 'vec4' }, { name: 'sq1', size: 4, type: 'vec4' }, { name: 'sq2', size: 4, type: 'vec4' }, { name: 'sq3', size: 4, type: 'vec4' }, { name: 'sq4', size: 4, type: 'vec4' }] }; }
+  bindForSubMesh(u: any) {
+    u.updateFloat4('sq0', world.time, this.chop, world.rain, +this.surf); u.updateFloat4('sq1', this.murk[0], this.murk[1], this.murk[2], this.murk[3]); u.updateFloat4('sq2', this.ship[0], this.ship[1], this.ship[2], this.ship[3]); u.updateFloat4('sq3', this.wake[0], this.wake[1], this.night, 0);
+    u.updateFloat4('sq4', this.bursts[0], this.bursts[1], this.bursts[2], 0);
+    u.setTexture('tWn', this.n); u.setTexture('tHgt', this.near()); u.setTexture('tFar', this.far);
+  }
   getCustomCode(t: string): any {
     if (t !== 'fragment') return null; return {
       CUSTOM_FRAGMENT_DEFINITIONS: 'uniform sampler2D tWn; uniform highp sampler2D tHgt; uniform highp sampler2D tFar; vec3 sN; float sF;',
@@ -35,8 +42,32 @@ class SeaPlugin extends MaterialPluginBase {
  vec3 col=mix(vec3(.115,.36,.33),vec3(.03,.155,.19),smoothstep(.3,3.2,dep)); col=mix(col,vec3(.008,.045,.082),smoothstep(2.8,6.6,dep)); col=mix(col,vec3(.23,.185,.11),mk);
  float sh=.5+.5*sin(dep*8.5-T*1.15+a.x*5.+b.y*3.); float foam=smoothstep(.62,.0,dep+b.x*.22)*(.35+.65*sh); foam=max(foam,smoothstep(.80,.97,(a.z*.35+b.x+c.y*.7)*.5+.42*sq0.y-.1)*.55*fd*smoothstep(1.,3.,dep));
  if(sq3.y>.02){ vec2 r=p-sq2.xy; float f=dot(r,sq2.zw),s=abs(dot(r,vec2(sq2.w,-sq2.z))),L=sq3.x,bk=L-f; if(bk>-1.&&bk<L*2.+46.){ float n=b.x+c.y; float arm=abs(s-(.7+bk*.23)); float v=smoothstep(.5+bk*.012,.0,arm)*exp(-bk*.042); float ast=-L-f; float st=ast>-1.?smoothstep(2.3+ast*.07,.4,s)*exp(-max(ast,0.)*.05):smoothstep(.75,.0,abs(s-L*.24*(1.-pow(clamp((f/L-.24)/.76,0.,1.),2.1))-.1))*step(f,L)*.5; foam=max(foam,(v*.8+st)*sq3.y*smoothstep(-.9,.5,n+.45)); } }
+ if(sq0.w>.5 && p.x>28. && dep<3.7){
+   float crest=sin(5.1*dep+2.3*T+1.8*a.x+b.y);
+   float wash=(1.-smoothstep(.45,3.65,dep)) * smoothstep(.12,.92,crest+.68*b.x+.36*c.y);
+   foam=max(foam,.93*wash);
+   sN=normalize(sN+vec3(b.x,.12,c.y)*wash*.44);
+ }
  sF=clamp(foam,0.,1.);
  surfaceAlbedo=mix(col,vec3(.80,.84,.82),sF*.85); alpha=clamp((1.-exp(-dep*mix(.40,2.4,mk)))*.985+sF*.6,0.,1.)*smoothstep(0.,.05,dep); }`,
+      // 沿水波拆散對岸彩燈的倒影，不另外渲染一次整座樂園。
+      CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: `
+ if(sq3.z>0. && vPositionW.z>12.){
+   vec2 bay=vPositionW.xz;
+   float spread=abs(bay.y-19.);
+   float lane=bay.x+(sN.x+.45*sN.z)*(5.+spread*.44);
+   float fleck=smoothstep(.25,.85,.48+sN.z*3.+.28*sin(bay.y*9.+sq0.x*2.));
+   vec3 glow=vec3(1.,.52,.12)*(1.-smoothstep(.2,2.2,abs(abs(lane)-11.)));
+   glow+=vec3(.12,.68,1.)*(1.-smoothstep(.2,2.6,abs(abs(lane)-6.)));
+   glow+=vec3(1.,.14,.38)*(1.-smoothstep(.25,2.1,abs(lane)));
+   finalColor.rgb+=glow*fleck*sq3.z*(1.-smoothstep(2.,26.,spread));
+   // 從眼睛朝每朵煙火的方向投到各段水面，鏡頭平移時亮帶仍對準煙火。
+   float depthRatio=(bay.y-vEyePosition.z)/max(1.,${fireZ}.-vEyePosition.z);
+   vec3 centers=mix(vec3(vEyePosition.x),vec3(${fireX.join(',')}),depthRatio);
+   vec3 streak=sq4.xyz*(1.-smoothstep(vec3(.5),vec3(3.)+sq4.xyz*7.,abs(centers-lane)));
+   vec3 flash=streak.x*vec3(1.,.47,.06)+streak.y*vec3(.06,.78,1.)+streak.z*vec3(1.,.06,.35);
+   finalColor.rgb+=flash*fleck*sq3.z*(1.-smoothstep(28.,89.,bay.y));
+ }`,
       CUSTOM_FRAGMENT_BEFORE_LIGHTS: 'normalW=sN;', CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS: 'metallicRoughness=vec2(0.,mix(.13,.75,sF));',
     };
   }
@@ -50,5 +81,6 @@ export class Sea {
     const S = 1500, v = new VertexData(); v.positions = [-S, 0, -90, S, 0, -90, S, 0, S, -S, 0, S]; v.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]; v.indices = [0, 1, 2, 0, 2, 3]; const q = this.mesh = new Mesh('sea', scene); v.applyToMesh(q); q.material = m; q.isPickable = false; q.receiveShadows = true; q.alphaIndex = 1; q.freezeWorldMatrix(); q.alwaysSelectAsActiveMesh = true; q.setEnabled(false);
   }
   /** 外圍的海底換了就重算（挖好泊位、換一道海峽） */
-  chart(m: number) { for (let j = 0; j < FAR; j++) for (let i = 0; i < FAR; i++) this.hf[j * FAR + i] = toHalf(portHeight(((i + .5) / FAR - .5) * RNG * 2, ((j + .5) / FAR - .5) * RNG * 2, m)); this.far.update(this.hf); }
+  dispose() { this.mesh.dispose(); this.mat.dispose(); this.far.dispose(); }
+  chart(m: number) { this.plugin.surf=m===24; for (let j = 0; j < FAR; j++) for (let i = 0; i < FAR; i++) this.hf[j * FAR + i] = toHalf(portHeight(((i + .5) / FAR - .5) * RNG * 2, ((j + .5) / FAR - .5) * RNG * 2, m)); this.far.update(this.hf); }
 }

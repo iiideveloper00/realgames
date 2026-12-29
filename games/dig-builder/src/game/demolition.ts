@@ -45,6 +45,7 @@ export class Demolition {
   constructor(readonly g: Game, m: number, day: number, cp?: BreakRun) {
     const tower = this.tower = m === STACK;
     this.run = cp && cp.day === day ? cp : { day, gone: [], swings: 0, clean: 0, faults: 0, aids: 0 };
+    this.run.gone=Array.isArray(this.run.gone)?[...new Set(this.run.gone.filter(i=>Number.isInteger(i)&&i>=0&&i<(tower?72:120)))]:[];
     const removed = new Set(this.run.gone);
     // 煙囪只拆空地側的三排承重磚。後排要等前排打穿。
     for (let layer = 0; layer < (tower ? 3 : 1); layer++)
@@ -176,7 +177,7 @@ export class Demolition {
         }
         if (index < 0) break;
         const q = this.bricks[index]; q.gone = true; r.gone.push(index);
-        this.yard.drop(q, this.pull, j);
+        for(let k=0;k<3;k++) this.yard.drop(q, this.pull, j*3+k);
       }
       this.yard.rebuild(); this.yard.dust(b.x, b.y, b.z, 9);
       g.success();
@@ -194,8 +195,9 @@ export class Demolition {
   private setHelp(v: boolean) {
     if (v === this.help) return;
     this.help = v;
-    this.g.hud.actions(v ? [{ id: 'breakHelp', icon: 'help', label: '幫忙拆一步', hot: true }] : []);
+    this.g.hud.actions(v ? [{ id: 'breakHelp', icon: 'ball', label: '幫忙拆一步', hot: true }] : []);
   }
+  private guidePath: {x:number;y:number}[]=[];
   private hint() {
     const h = this.g.hud;
     this.setHelp(!this.drag && (this.idle >= 6 || this.misses >= 2 || this.aided));
@@ -206,8 +208,8 @@ export class Demolition {
       const p = this.g.screen(this.temp.set(x, y, z));
       this.tag.x = clamp(p.x, view.sl + 20, view.w - view.sr - 20);
       this.tag.y = clamp(p.y, 95, view.h - view.sb - 10);
-      const mark=this.g.marker=waypoint(p,drag && !this.safe?'warn':'ball',Math.hypot(z-BZ,x-BX,y-BY),0,0,this.g.save.leftHand?-1:1,{x:this.sx,y:this.sy});
-      h.guide(mark,[{x:this.sx,y:this.sy},p],this.idle>=3);
+      this.g.marker=waypoint(p,drag && !this.safe?'warn':'ball',Math.hypot(z-BZ,x-BX,y-BY),0,0,this.g.save.leftHand?-1:1,{x:this.sx,y:this.sy});
+      this.guidePath=[{x:this.sx,y:this.sy},p];
       this.yard.aim(x, y, z, !drag || i >= 0, !drag || this.safe);
       if (drag) {
         const k = (this.sx - view.w / 2) / BX;
@@ -217,6 +219,8 @@ export class Demolition {
       } else { h.gauge(null); this.yard.ball(BX, BY, BZ); }
       this.changed = false;
     }
+    // 即使準星靜止，光點仍要前進，逾時也要能亮起提示。
+    if (this.g.marker && this.guidePath.length) h.guide(this.g.marker,this.guidePath,this.idle>=3);
     if ((this.drag || !this.show) && this.idle < 3) { h.hand(null); return; }
     const u = this.demo*(this.misses>=2?.5:1) % 2.25, t = smooth(.38, 1.46, u), q = this.suggested;
     const x0 = this.drag?.x ?? this.sx, y0 = this.drag?.y ?? this.sy;
@@ -226,10 +230,12 @@ export class Demolition {
     }
     h.hand(x0 + dx * t, y0 + dy * t, u > .25 && u < 1.55, u > 1.85 ? .4 : .94, -1, this.path);
   }
+  get finished() {return !!this.end && !this.flight && this.lastProgress===this.run.gone.length;}
   update(dt: number) {
     const g = this.g, h = g.hud, r = this.run;
     this.yard.update(dt);
-    if (this.end && !this.flight && this.lastProgress === r.gone.length) {
+    if (this.finished) {
+      if(this.end<.01) h.cine('');
       this.end += dt;
       h.hand(null); h.aid(false); this.yard.finish(this.end, dt);
       if (this.end >= (this.tower ? 7.3 : 3.6)) g.breakDone();

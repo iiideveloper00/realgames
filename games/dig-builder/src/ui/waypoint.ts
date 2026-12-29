@@ -15,7 +15,8 @@ export function waypoint(goal:Point,t:string,distance:number,behind=0,hand=0,act
   const edge=!!behind || goal.x<0 || goal.x>w || goal.y<0 || goal.y>h;
   let x=behind ? behind<0?left:right : clamp(goal.x,left,right);
   const limit=view.st+50+12, edgeTop=Math.max(104,limit+18);
-  let y=clamp(goal.y,edge?edgeTop:82,h-sb-24);
+  // 背後的投影跨過鏡頭平面時會從正無窮變負無窮，固定在側邊中段。
+  let y=clamp(behind?h*.55:goal.y,edge?edgeTop:82,h-sb-24);
   const corner=(side:number,u:number)=>side<0?u:w-u;
   for(const side of [hand,action]) {
     if(!side) continue;

@@ -3,18 +3,89 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import type { Scene } from '@babylonjs/core/scene'
+// 使用已翻正的 WebP 預覽，Babylon 會在上傳時翻面。保留所有 PBR 貼圖槽。
+const previews: Record<string, string> = {
+  heli_c: new URL('../../assets_src/tex/heli_c_h.webp', import.meta.url).href,
+  heli_m: new URL('../../assets_src/tex/heli_m.webp', import.meta.url).href,
+  hull_c: new URL('../../assets_src/tex/hull_c_h.webp', import.meta.url).href,
+  deck_c: new URL('../../assets_src/tex/deck_c.webp', import.meta.url).href,
+  cloth_c: new URL('../../assets_src/tex/cloth_c.webp', import.meta.url).href,
+}
+export async function loadFull(scene: Scene, url: string, sky = false) {
+  for (let i = 0; i < 2; i++) {
+    const src = url + (url.includes('?') ? '&' : '?') + 'stream=' + i
+    const t = await new Promise<Texture | null>(resolve => {
+      const tex = new Texture(src, scene, { noMipmap: sky, samplingMode: sky ? Texture.BILINEAR_SAMPLINGMODE : Texture.TRILINEAR_SAMPLINGMODE,
+        onLoad: () => resolve(tex), onError: () => { tex.dispose(); resolve(null) } })
+    })
+    if (t) return t
+  }
+  return null
+}
 export let mats: Mats
 /** 全遊戲共用的 PBR 材質，盡量少種，讓著色器編譯與繪製次數都低。 */
 export class Mats {
   private tex = new Map<string, Texture>(); private m = new Map<string, PBRMaterial>()
-  constructor(public scene: Scene, public aniso: number, /** 中低檔：機身用半尺寸貼圖（跳過最大的一層） */ public half = false, /** 低檔：岩石、船殼也用半尺寸 */ private low: RegExp | null = null) { mats = this }
-  t(n: string, scale = 1, half = this.low?.test(n) ?? false) { const sk = half ? '?skip=1' : '', k = n + scale; let t = this.tex.get(k); if (!t) { t = new Texture(`tex/${n}.ktx2${sk}`, this.scene, { onError: () => this.lost(n, `tex/${n}.ktx2${sk}`) }); t.uScale = t.vScale = scale; t.anisotropicFilteringLevel = this.aniso; this.tex.set(k, t) } return t }
+  constructor(public scene: Scene, public aniso: number, /** 中低檔：機身用半尺寸貼圖（跳過最大的一層） */ public half = false, /** 低檔：岩石、船殼也用半尺寸 */ private low: RegExp | null = null, private quick = false) { mats = this }
+  private pending = new Map<string, Texture[]>()
+  t(n: string, scale = 1, half = this.low?.test(n) ?? false) {
+    const k = n + scale, old = this.tex.get(k)
+    if (old) return old
+    const url = 'tex/' + n + '.ktx2' + (half ? '?skip=1' : '')
+    let src = url
+    if (this.quick) {
+      src = previews[n]
+      if (!src) {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 2
+        const c = canvas.getContext('2d')!
+        c.fillStyle = n.endsWith('_n') ? '#8080ff' : n.endsWith('_r') ? '#ffb720' : n === 'grass_c' ? '#70805b' : '#929699'
+        c.fillRect(0, 0, 2, 2)
+        src = canvas.toDataURL()
+      }
+    }
+    const t = new Texture(src, this.scene, { onError: () => this.lost(n, src) })
+    if (this.quick) t.name = url
+    t.uScale = t.vScale = scale; t.anisotropicFilteringLevel = this.aniso
+    this.tex.set(k, t)
+    if (this.quick) {
+      const group = this.pending.get(url) ?? []
+      group.push(t); this.pending.set(url, group)
+    }
+    return t
+  }
+  async refine() {
+    this.quick = false
+    // 材質 clone 也要換到同一份貼圖。每種暫用色可能由多張不同貼圖共用。
+    const jobs = [...this.pending].map(([url, group]) => {
+      const textures = this.scene.textures.filter(t => t.name === url || group.includes(t as Texture))
+      return { url, textures }
+    })
+    this.pending.clear()
+    const next = async () => {
+      for (let job; (job = jobs.shift());) {
+        const { url, textures } = job
+        const full = await loadFull(this.scene, url)
+        if (!full) continue
+        const gpu = full.getInternalTexture()!
+        for (const t of textures) {
+          if (!t.getInternalTexture()) continue
+          gpu.incrementReferences()
+          t.releaseInternalTexture()
+          t._texture = gpu
+          if (t instanceof Texture) t.url = url
+        }
+        full.dispose()
+      }
+    }
+    await Promise.all([next(), next()])
+  }
   /** 單張貼圖載不到：再試一次；還是不行就用一小格純色頂著（法線＝平的）。不然那個材質永遠「還沒好」，載入會停在 97% */
   private tried = new Set<string>()
   private lost(n: string, url: string) {
     const again = !this.tried.has(url); this.tried.add(url); let to = url + (url.includes('?') ? '&' : '?') + 'r=1'
     if (!again) { const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = c.height = 4; x.fillStyle = n.endsWith('_n') ? '#8080ff' : n.endsWith('_r') ? '#ffc800' : '#8d9296'; x.fillRect(0, 0, 4, 4); to = c.toDataURL('image/png') }
-    setTimeout(() => { for (const t of this.scene.textures as Texture[]) if (t.url === url || t.url === url + (url.includes('?') ? '&' : '?') + 'r=1') t.updateURL(to, null, undefined, again ? '.ktx2' : '.png') }, again ? 300 : 0)
+    setTimeout(() => { for (const t of this.scene.textures as Texture[]) if (t.url === url || t.url === url + (url.includes('?') ? '&' : '?') + 'r=1') t.updateURL(to, null, undefined, again ? (url.includes('.webp') ? '.webp' : '.ktx2') : '.png') }, again ? 300 : 0)
   }
   /** 帶貼圖的面 */
   surf(name: 'hull' | 'deck' | 'rock' | 'grass' | 'conc' | 'cont' | 'cloth', o: { scale?: number; key?: string; bump?: number; tint?: [number, number, number]; metal?: number; rough?: number } = {}) {

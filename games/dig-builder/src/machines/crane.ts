@@ -53,6 +53,19 @@ export class Crane extends Machine {
     }
     return this.tip;
   }
+  /** 樂園使用導引索吊裝，共用臂架與滑輪。 */
+  railPose(x:number,y:number,z:number) {
+    const dx=x-this.x,dz=z-this.z,a=Math.atan2(dx,dz);
+    this.wreckPose(Math.acos(clamp((Math.hypot(dx,dz)-FZ)/LB,0,1)),a-this.yaw);
+    this.hookM.position.set(x,y,z);
+    Quaternion.RotationYawPitchRollToRef(a,0,0,this.hookM.rotationQuaternion!);
+    for(let i=0;i<2;i++){
+      const d=(i*2-1)*.12, u=d*Math.cos(a), v=-d*Math.sin(a);
+      this.lastTip.set(this.tip.x+u,this.tip.y,this.tip.z+v);
+      this.line(this.ropes[i],this.lastTip,this.hook.set(x+u,y+.5,z+v));
+    }
+    this.hook.set(x,y,z);
+  }
   get radius() { return Math.hypot(this.hook.x - this.x, this.hook.z - this.z); }
   attach(g: Girder) { this.load_ = g; if (!g.body) { g.body = new PhysicsBody(g.mesh, PhysicsMotionType.DYNAMIC, false, this.ctx.scene); const s = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), g.d ? new Vector3(...g.d) : new Vector3(.5, GIR.h, GIR.len), this.ctx.scene); s.material = { friction: .8, restitution: .02 }; g.body.shape = s; const q = g.d, k = g.mass / 7; g.body.setMassProperties({ mass: g.mass, inertia: q ? new Vector3(k * (q[1] ** 2 + q[2] ** 2), k * (q[0] ** 2 + q[2] ** 2), k * (q[0] ** 2 + q[1] ** 2)) : new Vector3(g.mass * 26, g.mass * 26, g.mass * .4) }); g.body.setAngularDamping(.5); g.body.setLinearDamping(.04); } this.latchT = 0; this.ctx.sfx('clank', 1, .7); this.onLatch?.(g); }
   release() { const g = this.load_; this.load_ = null; return g; }

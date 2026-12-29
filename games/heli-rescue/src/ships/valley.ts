@@ -25,6 +25,7 @@ const WALL: P3[] = [[0.74, 0.73, 0.69], [0.62, 0.66, 0.67], [0.74, 0.66, 0.54], 
 export interface Roof { p: Vector3; w: number; d: number; yaw: number }
 /** 青嵐溪谷：山、樹、村子、紅橋、堰塞壩、岩棚、營地。水面是同一片海面著色器 */
 export class Valley extends Fixed {
+  lots: {x:number;z:number;W:number;D:number;top:number;yaw:number;flat:boolean;k:number}[] = []
   get meta() { return this.land.meta }
   land: Land; /** 站得住人的平屋頂 */ roofs: Roof[] = []; school!: Roof; ledges: Ledge[] = []; camp = V(); damTop = V(); bridgeAt = V(); private whole: Mesh[] = []; /** 三段橋面：潰堤時中間那段會掉 */ spans: { n: TransformNode; v: Vector3; w: number; gone: number; at: Vector3 }[] = []; private logs!: Mesh; private lm!: Float32Array; private lz: number[] = []; private campN: TransformNode | null = null; private lake!: Mesh; private wall!: TransformNode; ready_ = false
   /** 橋面的碰撞箱（橋斷了就沒有） */ private deckBox: number[] = []; private deck: PhysicsBody | null = null
@@ -35,7 +36,7 @@ export class Valley extends Fixed {
     yield* this.land.build(buf); const M = this.land.meta, s = this.scene, rn = rng(77), g = new Geo(), t = new Geo(), w = new Geo(), rl = new Geo(), R = (z: number) => this.land.river(z), boxes: number[][] = []; this.ledges = M.ledge; this.camp.set(...M.camp).addInPlace(VALLEY); g.uvs = 0.22; yield
     // ---- 村子：透天厝，一半是鐵皮頂、一半是平頂（人就在平頂上）----
     const spot = (x: number, z: number, W: number, D: number, fl: number, yaw: number, flat: boolean, k: number) => {
-      const H = fl * 3.1, y = GROUND, c = WALL[k % WALL.length], top = y + H; g.at([x, 0, z], [0, yaw, 0], (q) => w.at([x, 0, z], [0, yaw, 0], (e) => { for (let f = 0; f < fl; f++) house(q, e, 0, y + f * 3.1, 0, W, 3.1, D, c, 1.15, 0.55, Math.max(2, Math.round(D / 2.6))); q.color = [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8]; for (let f = 1; f < fl; f++) q.at([0, y + f * 3.1, D / 2 + 0.45], null, (o) => o.box(W * 0.94, 0.95, 0.9, 0.04)) /* 陽台 */
+      const H = fl * 3.1, y = GROUND, c = WALL[k % WALL.length], top = y + H; this.lots.push({x,z,W,D,top,yaw,flat,k}); g.at([x, 0, z], [0, yaw, 0], (q) => w.at([x, 0, z], [0, yaw, 0], (e) => { for (let f = 0; f < fl; f++) house(q, e, 0, y + f * 3.1, 0, W, 3.1, D, c, 1.15, 0.55, Math.max(2, Math.round(D / 2.6))); q.color = [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8]; for (let f = 1; f < fl; f++) q.at([0, y + f * 3.1, D / 2 + 0.45], null, (o) => o.box(W * 0.94, 0.95, 0.9, 0.04)) /* 陽台 */
         if (flat) { q.color = [0.34, 0.35, 0.35]; q.at([0, top + 0.02, 0], null, (o) => o.box(W - 0.2, 0.06, D - 0.2, 0.01)); q.color = c; for (const [a, b, l, m] of [[0, D / 2, W, 0.16], [0, -D / 2, W, 0.16], [W / 2, 0, 0.16, D], [-W / 2, 0, 0.16, D]]) q.at([a, top + 0.4, b], null, (o) => o.box(l, 0.8, m, 0.03)); /* 樓梯間和水塔放在角落，中間留給人 */ q.at([W / 2 - 1.3, top + 1.15, -D / 2 + 1.4], null, (o) => o.box(2.3, 2.3, 2.4, 0.05)); q.color = [0.66, 0.68, 0.70]; q.at([W / 2 - 1.3, top + 3.0, -D / 2 + 1.4], null, (o) => { o.cyl(0.62, 0.62, 1.3, 14); o.at([0, 0.85, 0], null, (i) => i.cyl(0.62, 0.12, 0.4, 14)) }) }
       })); if (flat) { this.roofs.push({ p: V(x, top + 0.06, z), w: W, d: D, yaw: yaw * Math.PI / 180 }); boxes.push([x, y + H / 2, z, W, H + 0.1, D, yaw * Math.PI / 180]) } else { t.color = TIN[k % TIN.length]; t.at([x, 0, z], [0, yaw, 0], (q) => { const e = W / 2 + 0.7, h = 1.5; for (const sg of [-1, 1]) q.surf((u, v) => { const a = u * e; return [sg * a, top + h * (1 - u) + 0.35, (v - 0.5) * (D + 1.4), sg * h / e, 1, 0, v * (D + 1.4) / 3.2, u * 1.6] }, 1, 1) }); boxes.push([x, y + H / 2 + 0.8, z, W + 1, H + 1.6, D, yaw * Math.PI / 180]) }
     }
@@ -84,6 +85,12 @@ export class Valley extends Fixed {
   }
   private span(on: boolean) { if (on && !this.deck) { const b = this.deckBox, s = new PhysicsShapeBox(new Vector3(b[0], b[1], b[2]), Quaternion.Identity(), new Vector3(b[3], b[4], b[5]), this.scene); s.material = { friction: 0.75, restitution: 0.05 }; this.bridgeN ??= Object.assign(new TransformNode('deck', this.scene), { rotationQuaternion: new Quaternion() }); this.bridgeN.position.copyFrom(VALLEY); this.bridgeN.computeWorldMatrix(true); this.deck = new PhysicsBody(this.bridgeN, PhysicsMotionType.STATIC, false, this.scene); this.deck.shape = s } else if (!on && this.deck) { const s = this.deck.shape; this.deck.dispose(); s?.dispose(); this.deck = null } }
   private bridgeN: TransformNode | null = null
+  override dispose(){
+    this.span(false); this.bridgeN?.dispose()
+    this.land.mat.dispose(); this.land.tree.dispose()
+    for(const f of this.land.falls)f.s.dispose()
+    super.dispose()
+  }
   /** 位置（山谷座標）→ 世界 */
   at(x: number, y: number, z: number) { return V(x + VALLEY.x, y + VALLEY.y, z + VALLEY.z) }
   river(z: number, y = 0) { return this.at(this.land.river(z), y, z) }
@@ -92,7 +99,7 @@ export class Valley extends Fixed {
   /** 橋斷：第 i 段開始往下掉 */
   drop(i: number) { this.span(false); if (this.whole[0].isEnabled(false)) { for (const m of this.whole) m.setEnabled(false); for (const s of this.spans) s.n.setEnabled(true) } const q = this.spans[i]; if (!q.gone) { q.gone = 0.001; q.v.set((i - 1) * -1.2, 0, 2.5); q.w = (i ? 1 : -1) * 0.35 } }
   private lastBroke = NaN
-  flow(dt: number, w: Waves, cam: Vector3, env: Env, sea: Ocean, t: number) {
+  flow(dt: number, w: Waves, cam: Vector3, env: Env, sea: Ocean, t: number, flood=false) {
     if (!this.ready_) return; this.land.update(cam, env, sea, t, w.level)
     if (this.lastBroke !== this.broke) {
       this.lastBroke = this.broke
@@ -113,13 +120,13 @@ export class Valley extends Fixed {
         x = w.channel! - VALLEY.x + (i-6)*5.3 + 1.2*Math.sin(t*1.8+i)
         z = w.front(x+VALLEY.x) - VALLEY.z - 4 - i*7%16 + 1.5*v
       } else x = this.land.river(z) + Math.sin(i * 2.4 + z * 0.013) * (z > 80 && z < 430 ? 30 : 11)
-      const a = i * 1.9 + Math.sin(t * 0.3 + i) * 0.6, k = .6 + (i*5%7)*.12, c = Math.cos(a) * k, s = Math.sin(a) * k
+      const a = (flood ? .28*Math.sin(i+t*.57) : i * 1.9) + Math.sin(t * 0.3 + i) * 0.6, k = (flood ? .93 : .6) + (i*5%7)*.12, c = Math.cos(a) * k, s = Math.sin(a) * k
       const wz = z + VALLEY.z, y = w.sk <= 0 || wz > w.sz + 8 + 2 * w.sw ? w.level : w.lift(x + VALLEY.x, wz)
       // 繞木頭長軸翻滾，回到一般水面時還原。
       L[o] = c*u; L[o+1] = k*v; L[o+2] = -s*u
       L[o+4] = -c*v; L[o+5] = k*u; L[o+6] = s*v
       L[o+8] = s; L[o+10] = c
-      L[o + 12] = x; L[o + 13] = y + 0.16 * Math.sin(t * 1.9 + i * 2.1) + (crest ? .18 : -.12); L[o + 14] = z
+      L[o + 12] = x; L[o + 13] = y + 0.16 * Math.sin(t * 1.9 + i * 2.1) + (crest ? .18 : flood ? .075 : -.12); L[o + 14] = z
     }
     this.logs.thinInstanceBufferUpdated('matrix')
   }
@@ -132,6 +139,15 @@ export function makeHut(scene: Scene) {
 /** 橋上的遊覽車（不會動） */
 export function makeBus(scene: Scene, school = false) {
   const s = new Fixed(scene, school ? '校車' : '遊覽車', 11), g = new Geo(), w = new Geo(); g.uvs = 0.2; g.color = school ? [1, 0.58, 0.025] : [0.86, 0.86, 0.83]; g.at([0, 1.95, 0], null, (q) => q.box(2.5, 2.9, 11.4, 0.18)); g.color = [0.80, 0.27, 0.03]; g.at([0, 1.05, 0], null, (q) => q.box(2.54, 0.7, 11.44, 0.12)); g.color = [0.04, 0.24, 0.34]; g.at([0, 1.6, 0], null, (q) => q.box(2.53, 0.16, 11.42, 0.03)); g.color = [0.03, 0.03, 0.03]; for (const z of [-3.6, 3.9]) for (const q of [-1, 1]) g.at([q * 1.1, 0.5, z], [0, 0, 90], (e) => e.cyl(0.5, 0.5, 0.34, 16))
+  if(school){
+    g.col(.036,.03,.023).at([0,.09,0],null,q=>q.box(2.36,.09,10.75,0))
+    for(const s of [-1,1]){
+      for(const y of [.86,1.78,3.09])g.at([1.28*s,y,0],null,q=>q.box(.05,.105,11.14,0))
+      g.col(1,.91,.53).at([s*.88,1.16,5.76],null,q=>q.box(.44,.26,.09,0))
+      g.col(.86,.06,.01).at([s*.98,1.16,-5.76],null,q=>q.box(.23,.58,.09,0))
+      g.col(.036,.03,.023)
+    }
+  }
   for (let i = 0; i < 6; i++) for (const q of [-1, 1]) w.at([q * 1.26, 2.45, -4.6 + i * 1.78], null, (e) => e.box(0.04, 1.0, 1.55, 0.02)); w.at([0, 2.3, 5.72], null, (e) => e.box(2.2, 1.5, 0.05, 0.02)); w.at([0, 2.5, -5.72], null, (e) => e.box(2.0, 0.9, 0.05, 0.02)); s.add(g, mats.surf('hull', { bump: 0.2, rough: 0.6 }), true); s.add(w, win(0.12)); if (!school) s.collide([[0, 1.8, 0, 2.5, 3.2, 11.4]]); return s
 }
 void clamp; void Matrix

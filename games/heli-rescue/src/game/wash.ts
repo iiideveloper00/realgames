@@ -15,6 +15,7 @@ export class Wash {
   readonly raft = V()
   private drift = V()
   private view!: WashView
+  floatRafts(dt:number){this.view.draw(this,dt)}
   private best = Infinity
   private stall = 0
   private assist = false
@@ -248,10 +249,13 @@ export class Wash {
   }
   camera(P:Vector3,T:Vector3) {
     const p=this.g.fl.pos, t=this.finale
-    if (t && this.snow) {
+    if(t && !this.snow && this.g.mode==='result'){
+      P.set(this.dock.x-6,3.8,this.dock.z-6.6)
+      T.set(this.dock.x+2.4,1.15,this.dock.z+2)
+    }else if (t && this.snow) {
       const k=smooth(1.8,10,t),s=this.sites[2]
-      P.set(s.x+10+10*k,this.floor+3.6+5.8*k,s.z-19-11*k)
-      T.set(s.x+3,this.floor+1.65+2.3*k,s.z-12+5*k)
+      P.set(s.x+10+5*k,this.floor+3.6+2.8*k,s.z-20-6*k)
+      T.set(s.x+2.5,this.floor+1.7+1.1*k,s.z-12+2*k)
     } else if (t) {
       P.set(this.dock.x-34+2.4*t,12+t,this.dock.z-28)
       T.set(this.dock.x,5,this.dock.z)

@@ -73,6 +73,11 @@ export class Beacon {
     // 抬升、放回途中仍然相交時，避免整張圓牌掃過機身。
     this.compact=small || this.y-head<ceiling || this.y+foot>floor ||
       (!this.edge && this.y+foot>tip+.5) || (inColumn && this.y-head<bodyBottom && this.y+foot>bodyTop+.5)
+    // 目標就在機腹下，圓牌縮成箭頭時也要避開機身。光圈仍釘在落點上。
+    if(this.compact && inColumn && a.distance<12 && this.y>bodyTop-10 && this.y<bodyBottom+10){
+      if(bodyBottom+10<=floor-10 && bodyBottom+10<Y)this.y=bodyBottom+10
+      else if(bodyTop-10>=ceiling+10)this.y=bodyTop-10
+    }
     this.scale=this.compact?1:scale
     this.lastPos.copyFrom(p);this.heading=g.fl.heading;this.view=view
     // 觀景鏡頭兩端都在視野外時，仍沿出框方向導引。

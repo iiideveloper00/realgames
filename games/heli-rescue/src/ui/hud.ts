@@ -8,8 +8,8 @@ import { MINI, MiniMap, seaMap, whereText } from './map'
 import { Reticle, RETICLE } from './reticle'
 import type { Mission } from '../game/missions'
 import { clamp, wrapPi } from '../core/math'
-import { dayKey, FACS, save, store, UPS, storeSky, wipe, type FacKey, type UpKey, onSave } from '../core/save'
-import { flightBadges, addDays, dailyMission, newLetter, nextFac, patrolMission, planFor, toDate, type Plan } from '../game/daily'
+import { FACS, save, store, UPS, storeSky, wipe, type FacKey, type UpKey, onSave } from '../core/save'
+import { flightBadges, dailyMission, newLetter, nextFac, patrolMission, planFor, toDate, type Plan } from '../game/daily'
 import type { Action } from '../game/game'
 import type { Input } from './input'
 import type { Sound } from '../audio/audio'
@@ -18,6 +18,9 @@ const IC = {
   deck: I('<circle cx="15" cy="5" r="2"/><path d="M15 8v7m-4-7 4 3 5-5M2 15h20l-4 6H6zM4 15V9h4v6"/>'),
   castaway: I('<circle cx="12" cy="7" r="3"/><path d="M5 4l3 8h8l3-8M8 12v3m8-3v3M2 16q3-3 5 0t5 0 5 0 5 0M3 21q3-3 6 0t6 0 6 0"/>'),
   dinghy: I('<circle cx="12" cy="5" r="2"/><path d="M12 8v6M6 6l6 5 6-5M2 15h20l-3 5H5zM6 15v5m12-5v5"/>'),
+  refuel: I('<path d="M12 2v4M8 7l-4 6h16l-4-6Z M12 22v-6m-3 3 3-3 3 3"/><path d="M9 10h6"/>'),
+  cyclone: I('<path d="M20 3C6 0 1 15 8 18m-4 3c14 3 19-12 12-15"/><circle cx="12" cy="12" r="4"/>'),
+  brake: I('<path d="M10 9V3l2-1 1 7m-1 3 6 3 1-2-6-4M9 12l-5 5-2-1 6-7M10 13v8H7m3 0h3"/><circle cx="10.5" cy="10.5" r="2"/><rect x="15" y="16" width="7" height="6" rx="1" fill="currentColor"/>'),
   wind: I('<path d="M2 8h13a3 3 0 1 0-3-3M2 12h18a2 2 0 1 0-2-2M3 16h11a3 3 0 1 1-3 3"/>'),
   snow: I('<path d="M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3M3 11l4-2-1-4M18 19l-1-4 4-2M3 13l4 2-1 4M18 5l-1 4 4 2"/>'),
   sling: I('<path d="M12 2v5c4 0 4 5 0 5s-4-3-4-3M3 15l9-3 9 3v6H3zM3 15h18M8 16v4m8-4v4"/>'),
@@ -37,7 +40,7 @@ const IC = {
   f_radar: I('<path d="M4 6a11 11 0 0 0 13 13zM10 12l5-5M9 20h8M12 17l-1.500 3"/><circle cx="16" cy="6" r="1.500"/>'), f_fuel: I('<ellipse cx="12" cy="6" rx="7" ry="2.800"/><path d="M5 6v12c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800V6M12 11.500s2 2.200 2 3.700a2 2 0 0 1-4 0c0-1.500 2-3.700 2-3.700z"/>'), f_med: I('<path d="M4 9l8-5 8 5v11H4zM12 10.500v6M9 13.500h6"/>'), f_shop: I('<path d="M14.500 6.500a4 4 0 0 1 5-3l-2.500 2.500.500 2 2 .500L22 6a4 4 0 0 1-5.500 4.500L8 19a2.100 2.100 0 0 1-3-3l8.500-8.500"/>'), f_dorm: I('<path d="M3 18v-7h18v7M3 14.500h18M5.500 11V8h5.500v3M3 18v2M21 18v2"/>'), f_mast: I('<path d="M12 9L7.500 21M12 9l4.500 12M9 17h6M10.300 13h3.400M8 9a5 5 0 0 1 0-5M16 9a5 5 0 0 0 0-5M5.500 11a9 9 0 0 1 0-9M18.500 11a9 9 0 0 0 0-9"/>'), f_hangar: I('<path d="M3 20V12a9 7.500 0 0 1 18 0v8zM7 20v-7h10v7M7 16.500h10"/>'), f_pier: I('<path d="M2.500 11h19M5 11v8M12 11v8M19 11v8M2.500 21.500c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 3-1M12 11V5l4 2-4 2"/>'),
 }
 /** 天候、事件、任務各用一個圖示表示 */
-const WX: Record<string, string> = { gold: 'sun', clear: 'sun', grey: 'cloud', moon: 'moon', mist: 'fog', dusk: 'rain', night: 'rain', flood: 'rain', ridge: 'sun', vnight: 'moon' }, OPI: Record<string, string> = { drift: 'search', search: 'search', yacht: 'ship', trawler: 'ship', capsize: 'raft', turbine: 'turbine', rigfire: 'flame', shipfire: 'flame', medevac: 'heart', sick: 'heart', flood: 'roof', ledge: 'wall', relay: 'heart' }, MI: Record<string, string> = { m1: 'raise', m2: 'ship', m3: 'search', m4: 'ship', m5: 'turbine', m6: 'flame', m7: 'heart', m8: 'roof', m9: 'wall', m10: 'heart', m11: 'dam', m12: 'raise', m13: 'lamp', m14: 'sling', m15: 'span', m16:'wind', m17:'snow' }
+const OPI: Record<string, string> = { eye:'cyclone', drift: 'search', search: 'search', yacht: 'ship', trawler: 'ship', capsize: 'raft', turbine: 'turbine', rigfire: 'flame', shipfire: 'flame', medevac: 'heart', sick: 'heart', flood: 'roof', ledge: 'wall', relay: 'heart' }, MI: Record<string, string> = { m1: 'raise', m2: 'ship', m3: 'search', m4: 'ship', m5: 'turbine', m6: 'flame', m7: 'heart', m8: 'roof', m9: 'wall', m10: 'heart', m11: 'dam', m12: 'raise', m13: 'lamp', m14: 'sling', m15: 'span', m16:'wind', m17:'snow', m18:'brake', m19:'refuel', m20:'cyclone' }
 const fmt = (s: number) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)
 export class Hud {
@@ -97,9 +100,9 @@ export class Hud {
   cancelHolds() { this.touchEpoch++; this.les?.interrupt(); this.g?.resetLookLesson(); for (const f of this.offs.values()) f() }
   private get stopped() { return this.root.inert || document.hidden || this.turned || !!this.g?.held }
   /** 檔案沒載到，回到首頁了：說一聲 */
-  oops() { const e = this.q.nosave, t = e.textContent; e.textContent = '再試一次'; e.classList.add('show'); setTimeout(() => { e.textContent = t; e.classList.toggle('show', !!t) }, 5000) }
+  oops() { const e = this.q.nosave, t = e.textContent; if(t)return; e.textContent = '再試一次'; e.classList.add('show'); setTimeout(() => { if(e.textContent!=='再試一次')return; e.textContent = t; e.classList.toggle('show', !!t) }, 5000) }
   /** 同一款開了兩個分頁，另一頁飛了更新的進度：這一頁停住，只留一顆重新載入 */
-  stale() { this.g?.halt(true); const d = document.createElement('div'); d.className = 'redo'; d.innerHTML = `<button class="play" aria-label="重新載入">${IC.retry}</button>`; d.firstElementChild!.addEventListener('click', () => location.reload()); document.body.append(d) }
+  stale() { if(document.querySelector('.redo'))return; this.g?.halt(true); const d = document.createElement('div'); d.className = 'redo'; d.innerHTML = `<button class="play" aria-label="重新載入">${IC.retry}</button>`; d.firstElementChild!.addEventListener('click', () => location.reload()); document.body.append(d) }
   /** 返回鍵：先關最上面那一層。沒有可以關的就回傳 false */
   backMenu() { if (this.leaveDemo) { this.leaveDemo(); return true } const b = this.menu.querySelector<HTMLElement>('.back'); if (!b || !this.acts.back) return false; this.acts.back(b); return true }
   private leaveDemo: (() => void) | null = null
@@ -186,7 +189,7 @@ export class Hud {
   warmVeil(g: Game) { g.copyFrame(this.q.veil as HTMLCanvasElement) }
   primeMap(g: Game) { this.mm.draw(g, 0); this.fold = 0 }
   /** 換場不用黑畫面：把眼前這一格留下來慢慢往前推，新的一場在後面準備好再疊化過去 */
-  fade(on: boolean) { this.root.inert = on; if (on) this.cancelHolds(); const f = this.q.fade; if (on) { f.classList.remove('pic'); if (this.g?.mode !== 'title') this.g?.still(this.q.veil as HTMLCanvasElement, () => { if (this.root.inert) f.classList.add('pic') }) } f.classList.toggle('show', on) }
+  fade(on: boolean) { this.root.inert = on; if (on) this.cancelHolds(); const f = this.q.fade; if (on) { f.classList.remove('pic'); this.g?.still(this.q.veil as HTMLCanvasElement, () => { if (this.root.inert) f.classList.add('pic') }) } f.classList.toggle('show', on) }
   /** 按下大鍵的那一刻：選單先收掉，畫面還在 */
   leave() { this.menu.className = 'menu'; this.menu.innerHTML = '' }
   /** 貼壁：右搖桿靠岩壁那一側亮一道弧，踩住變綠、太重變紅 */ wall(on: boolean, grip = false, slip = false, lo = 0, hi = 0) { if (on) {
@@ -210,11 +213,6 @@ export class Hud {
   }) }
   private hot_ = false; private tapAt = -999; private mk = false
   // ---- 標題：一顆大鍵就起飛 ----
-  private threshold(q: Plan['goals'][number]) {
-    return q.ic === 'clock' ? '≤' + q.text.split(' ')[0] : q.ic === 'steady' ? (q.text.includes('兩次') ? '×2' : '零打滑') : q.ic === 'man' ? '全員' : q.text.split(' ').pop()
-  }
-  private icons(L: string[], done = 0) { return `<div class="nx">${L.map((k, i) => `<i class="${i > 0 && i <= done ? 'done' : ''}">${IC[k as 'ship']}</i>`).join('')}</div>` }
-  private hot() { const f = nextFac(); return !!f && save.saved >= f.need && save.money >= f.cost }
   depart() { this.root.inert = true; this.menu.classList.add('depart') }
   launch() { this.root.dataset.mode = 'play'; this.pro() }
   private fly(g: Game, m: Mission) { void g.fly(m); this.full() }
@@ -272,14 +270,14 @@ export class Hud {
     this.g=g; this.root.dataset.mode='title'
     const f=g.next()
     this.sky(f.weather)
-    this.open('title', `<div class="tt"><h1>怒海直升機</h1><button class="play" data-a="go" aria-label="玩">${IC.play}</button>
+    this.open('title', `<div class="tt"><h1>怒海直升機</h1>${save.done.m19?'<div class="wings" role="img" aria-label="遠洋救援翼章">'+IC.refuel+(save.done.m20?IC.cyclone:'')+'</div>':''}<button class="play" data-a="go" aria-label="玩">${IC.play}</button>
       <div class="nx freightNext">${IC[MI[f.id] as 'heli']??IC.heli}<b>${f.no}　${esc(f.name)}</b></div></div>
-      <div class="dock">${this.portal()}${this.ib('set','gear','選單')}</div>`,
+      ${save.done.m1?this.badges():''}<div class="dock">${this.portal()}${this.ib('set','gear','選單')}</div>`,
       {go:()=>this.fly(g,f),set:()=>this.hub(g),portal:()=>this.portalHome()})
   }
   /** 選任務就是點海圖：點哪裡就飛哪裡 */
   private pick(g: Game) {
-    const M = g.missions(), nx = g.next(), t = save.resume ? planFor(save.resume.key) : nx.key ? planFor(nx.key) : this.today()! /* 昨天飛到一半的先飛完，不要被今天的蓋掉 */, AT: Record<string, [number, number]> = { m1: [430, -210], m2: [-560, 420], m3: [-170, 690], m4: [300, 800], m5: [1130, 330], m6: [-900, -470], m7: [230, -1130], m8: [-1830, -1700], m9: [-1890, -2080], m10: [-1560, -1880], m11: [-1960, -2440], m12: [-1670, -2260], m13: [350, -320], m14: [-1909, -1772], m15: [-1876, -1794], m16:[395,-360], m17:[-1853,-1961] }; let open = true
+    const M = g.missions(), nx = g.next(), t = save.resume ? planFor(save.resume.key) : nx.key ? planFor(nx.key) : this.today()! /* 昨天飛到一半的先飛完，不要被今天的蓋掉 */, AT: Record<string, [number, number]> = { m1: [430, -210], m2: [-560, 420], m3: [-170, 690], m4: [300, 800], m5: [1130, 330], m6: [-900, -470], m7: [230, -1130], m8: [-1830, -1700], m9: [-1890, -2080], m10: [-1560, -1880], m11: [-1960, -2440], m12: [-1670, -2260], m13: [350, -320], m14: [-1909, -1772], m15: [-1876, -1794], m16:[395,-360], m17:[-1853,-1961], m18:[1405,588], m19:[480,1180], m20:[465,2040] }; let open = true
     this.open('sea', `<canvas></canvas><div class="pins"></div>${this.ib('back', 'back', '返回', 'back')}`, { back: () => this.title(g), m: (b) => this.fly(g, M[+b.dataset.a!.slice(2)]), day: () => this.fly(g, dailyMission(t)), pat: () => this.fly(g, patrolMission(t.weather)) })
     const c = this.menu.querySelector('canvas')!; c.height = 720; c.width = Math.round(720 * innerWidth / innerHeight); const at = seaMap(c.getContext('2d')!, g, false, true, !!save.done.m7 || !!save.done.m8), pin = (a: string, x: number, z: number, body: string, label: string, stars = -1, cls = '') => { const [u, v] = at(x, z); return `<button class="pin ${cls}" data-a="${a}" aria-label="${label}" data-u="${u}" data-v="${v}" style="left:${(u * 100).toFixed(1)}%;top:${(v * 100).toFixed(1)}%">${body}${stars >= 0 ? this.stars(stars) : ''}</button>` }
     this.menu.querySelector('.pins')!.innerHTML = pin('pat', 0, 40, IC.heli, '自由巡邏', -1, 'pat') + pin('day', -390, -270, `<b>${toDate(t.key).getDate()}</b>`, '今日出勤', save.daily[t.key]?.g ?? -1, 'big' + (nx.kind === 'daily' ? ' now' : '')) + M.map((m, i) => { const d = save.done[m.id], ok = open; if (i > 6 && !save.done.m7 && !d) return ''; open = !!d; const [x, z] = AT[m.id]; if (ok) return pin('m:' + i, x, z, IC[MI[m.id] as 'ship'], m.name, d ? d.stars : -1, nx.id === m.id ? 'now' : ''); const [u, v] = at(x, z); return `<i class="pin lock" style="left:${(u * 100).toFixed(1)}%;top:${(v * 100).toFixed(1)}%"></i>` }).join('')
@@ -325,19 +323,22 @@ export class Hud {
     }
     pins.forEach((p, i) => { p.style.left = occupied[i + 1].x + 'px'; p.style.top = occupied[i + 1].y + 'px' })
   }
-  // ---- 收尾：星星、獲救的人、下一個要蓋的東西 ----
+  // ---- 收尾 ----
   private people(n: number, total: number, freight = false) { return total > 9 || n > 9 ? `<div class="pp"><i class="on">${IC.man}</i><b>${n}</b></div>` : `<div class="pp">${Array.from({ length: Math.max(n, total) }, (_, i) => `<i class="${i < n ? 'on' : ''}">${freight ? IC.sling : IC.man}</i>`).join('')}</div>` }
-  private need() { const f = nextFac(); if (!f) return ''; const p = save.saved < f.need; return `<div class="ng">${IC[('f_' + f.k) as 'f_radar']}<i><u style="width:${Math.min(100, Math.round((p ? save.saved / f.need : save.money / f.cost) * 100))}%"></u></i></div>` }
-  private letter() { const l = newLetter(); return l ? `<blockquote>「${l[2]}」<cite>${l[1]}</cite></blockquote>` : '' }
-  private over(g: Game, cls: string, body: string, next: Mission | null) {
-    this.root.dataset.mode = 'result'; this.les.reset(); this.pop(''); const base = !next
-    this.open('mid ' + cls, `${body}${next ? '<small class="station">➜ '+esc(next.name)+'</small>' : ''}<div class="ibs">${base ? this.ib('b', 'base', '看看基地', 'play') : next ? this.ib('n', 'play', '下一趟', 'play') : ''}${this.ib('a', 'retry', '再飛一次')}${!base && this.hot() ? this.ib('b', 'base', '看看基地', 'dot') : ''}${this.ib('t', 'home', '回主畫面')}</div>`, { b: () => void this.toBase(g), n: () => this.fly(g, next!), a: () => g.retry(false), t: () => void g.toTitle() })
+  private letter() { const l = newLetter(); return l ? `「${l[2]}」<small>${l[1]}</small>` : '' }
+  private over(g: Game, stars: number | null) {
+    this.root.dataset.mode = 'result'; this.les.reset(); this.pop('')
+    const story=g.missions(),at=story.findIndex(m=>m.id===g.mission?.id)
+    const next=at>=0 && story[at+1] || g.next()
+    this.open('mid ok', (stars===null?'':this.stars(stars)) +
+      this.ib('n','play','下一趟 '+next.name,'play') +
+      '<div class="ibs">'+this.ib('a','retry','再飛一次')+this.ib('t','home','回主畫面')+'</div>',
+      { n: () => this.fly(g,next), a: () => g.retry(false), t: () => void g.toTitle() })
   }
   dayResult(g: Game, r: { plan: Plan; ok: boolean[]; score: number; best: boolean; old: number; money: number; t: number }) {
-    const n = planFor(addDays(dayKey(), 1)); this.over(g, 'ok', `${this.badges()}<div class="st3">${r.plan.goals.map((q, i) => `<i class="${r.ok[i] ? 'on' : ''}" aria-label="${q.text}">${IC.star}<em>${IC[q.ic]}</em><small>${this.threshold(q)}</small></i>`).join('')}</div><div class="sc">${r.score}${r.best ? '<small>新紀錄</small>' : ''}</div><div class="got">${this.people(g.names.length, g.total)}<span>${IC.coin}+${r.money}</span></div>${this.letter()}${this.need()}<div class="tmr">明天${this.icons([WX[n.weather], ...n.ops.map((o) => OPI[o.id])])}</div>`, null)
+    this.over(g,r.ok.filter(Boolean).length)
   }
-  patrolResult(g: Game, r: { n: number; money: number; best: boolean; t: number }) { this.over(g, 'ok', `<div class="sc">${r.n}${r.best && r.n ? '<small>新紀錄</small>' : ''}</div><div class="got">${this.people(g.names.length, g.names.length)}<span>${IC.coin}+${r.money}</span></div>${this.letter()}${this.need()}`, null) }
-  private async toBase(g: Game) { await g.toTitle(); this.base(g) }
+  patrolResult(g: Game, r: { n: number; money: number; best: boolean; t: number }) { this.over(g,null) }
   // ---- 基地：看著島長大，底下一排圖示，點了就蓋 ----
   private base(g: Game) {
     g.baseCam = true; const f = nextFac(); if (save.done.m8) void g.lookCamp(this.hillOn); const U: Record<UpKey, keyof typeof IC> = { fuel: 'fuel', winch: 'raise', light: 'light', stab: 'steady' }
@@ -346,7 +347,7 @@ export class Hud {
     const skin = save.fac.hangar || save.done.m14 ? `<div class="dots">${['#e8622c', '#5f7f9c', '#b8322a', '#56bc8e', '#ffbf34','#42ddff'].slice(0, save.done.m17 ? 6 : save.done.m15 ? 5 : save.done.m14 ? 4 : 3).map((c, i) => `<button data-a="s:${i}" class="${save.skin === i ? 'on' : ''}" aria-label="塗裝 ${i + 1}"><i style="background:${c}"></i></button>`).join('')}</div>` : ''
     this.open('bs', `${this.ib('back', 'back', '返回', 'back')}<div class="lit">${IC.lamp}<b>${save.saved}</b>${IC.coin}<b>${save.money}</b></div>${skin}${save.done.m8 ? this.ib('hill', this.hillOn ? 'base' : 'wall', this.hillOn ? '看基地' : '看山上的營地', 'hill') : ''}<p class="who"></p><div class="tiles">${fac}${ups}</div>`, { hill: () => { this.hillOn = !this.hillOn; this.base(g) }, back: () => { g.baseCam = false; this.hillOn = false; void g.lookCamp(false); this.title(g) }, b: (b) => { const f = FACS.find((x) => x.k === (b.dataset.a!.slice(2) as FacKey))!; if (save.money < f.cost) return; save.money -= f.cost; save.fac[f.k] = 1; store(); if (f.k.startsWith('camp')) this.hillOn = true; g.growBase(); this.snd.good(); this.base(g) }, u: (b) => { const k = b.dataset.a!.slice(2) as UpKey, c = UPS[k].cost[save.up[k]]; if (save.money >= c) { save.money -= c; save.up[k]++; store(); this.snd.good(); this.base(g) } }, s: (b) => { save.skin = +b.dataset.a!.slice(2); store(); g.paint(); this.base(g) } })
     // 救過的人，名字一個一個在島上亮起來
-    const w = this.menu.querySelector<HTMLElement>('.who')!, L = save.log.slice(-60); if (L.length) { let i = Math.floor(Math.random() * L.length); const next = () => { const x = L[i++ % L.length]; w.innerHTML = `${esc(x.n)}<small>${esc(x.r)}</small>`; w.classList.remove('show'); void w.offsetWidth; w.classList.add('show') }; next(); this.whoT = window.setInterval(() => { if (!this.stopped) next() }, 3200) }
+    const w = this.menu.querySelector<HTMLElement>('.who')!, L = save.log.slice(-60); if (L.length) { let i = Math.floor(Math.random() * L.length); const next = () => { const x = L[i++ % L.length]; w.innerHTML = `${esc(x.n)}<small>${esc(x.r)}</small>`; w.classList.remove('show'); void w.offsetWidth; w.classList.add('show') }; const letter=this.letter(); if(letter){w.innerHTML=letter;w.classList.add('show')}else next(); this.whoT = window.setInterval(() => { if (!this.stopped) next() }, 3200) }
   }
   private whoT = 0; /** 基地畫面正在看山上的營地 */ private hillOn = false
   private full() { if (window.top !== window) return /* 在入口網站的框裡：全螢幕交給外層 */; try { if (/Android|iPhone|Mobile/i.test(navigator.userAgent) && !document.fullscreenElement) void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as any)?.lock?.('landscape')).catch(() => {}) } catch { /* 不支援就算了 */ } }
@@ -355,7 +356,7 @@ export class Hud {
   settings(g: Game, back: () => void, live = false) {
     const scroll = this.menu.querySelector('.sets')?.scrollTop ?? 0
     const seg = (id: string, v: unknown, o: [unknown, string][]) => `<div class="seg">${o.map(([x, t]) => `<button data-a="${id}:${x}" class="${x === v ? 'on' : ''}">${t}</button>`).join('')}</div>`, sl = (id: string, icon: keyof typeof IC, name: string, v: number, a: number, b: number) => `<label aria-label="${name}">${IC[icon]}<input type="range" id="s-${id}" min="${a}" max="${b}" step="0.05" value="${v}"></label>`
-    this.open('panel', `${this.ib('back', 'back', '返回', 'back')}<div class="sets"><div>${sl('sfx', 'speaker', '音效', save.sfx, 0, 1)}${sl('music', 'note', '配樂', save.music, 0, 1)}${this.snd.voice.any ? sl('voice', 'voice', '語音', save.voice, 0, 1) : ''}${live ? '</div></div>' : `</div><div><label aria-label="畫質">${IC.view}${seg('ql', save.quality, [['auto', '自動'], [0, '低'], [1, '中'], [2, '高']])}</label><div class="two"><button class="tg ${save.vib ? 'on' : ''}" data-a="vib" aria-label="震動" aria-pressed="${save.vib}">${IC.vib}</button><button class="tg ${save.eco ? 'on' : ''}" data-a="eco" aria-label="省電" aria-pressed="${save.eco}">${IC.eco}</button></div>${this.held('wipe', 'trash', '按住兩秒清除', 2000)}</div></div>`}`, { back, vib: () => { save.vib = !save.vib; store(); g.buzz(40); this.settings(g, back) }, eco: () => { g.setEco(!save.eco); this.settings(g, back) }, ql: (b) => { const v = b.dataset.a!.split(':')[1]; save.quality = v === 'auto' ? 'auto' : (+v as 0); store(); if (v !== 'auto') g.setQuality(+v as 0); this.settings(g, back) }, wipe: () => { wipe(); g.growBase(); g.paint(); this.title(g) } })
+    this.open('panel', `${this.ib('back', 'back', '返回', 'back')}<div class="sets"><div>${sl('sfx', 'speaker', '音效', save.sfx, 0, 1)}${sl('music', 'note', '配樂', save.music, 0, 1)}${this.snd.voice.any ? sl('voice', 'voice', '語音', save.voice, 0, 1) : ''}${live ? '</div></div>' : `</div><div><label aria-label="畫質">${IC.view}${seg('ql', save.quality, [['auto', '自動'], [0, '低'], [1, '中'], [2, '高']])}</label><div class="two"><button class="tg ${save.vib ? 'on' : ''}" data-a="vib" aria-label="震動" aria-pressed="${save.vib}">${IC.vib}</button><button class="tg ${save.eco ? 'on' : ''}" data-a="eco" aria-label="省電" aria-pressed="${save.eco}">${IC.eco}</button></div>${this.held('wipe', 'trash', '按住兩秒清除', 2000)}</div></div>`}`, { back, vib: () => { save.vib = !save.vib; store(); g.buzz(40); this.settings(g, back) }, eco: () => { g.setEco(!save.eco); this.settings(g, back) }, ql: (b) => { const v = b.dataset.a!.split(':')[1]; save.quality = v === 'auto' ? 'auto' : (+v as 0); store(); if (v !== 'auto') g.setQuality(+v as 0); this.settings(g, back) }, wipe: () => { wipe(); if(g.parked)g.title(); g.growBase(); g.paint(); this.title(g) } })
     if (scroll) this.menu.querySelector('.sets')!.scrollTop = scroll
     for (const k of ['sfx', 'music', 'voice', 'sens'] as const) this.menu.querySelector<HTMLInputElement>('#s-' + k)?.addEventListener('input', (e) => { save[k] = +(e.target as HTMLInputElement).value; if (k === 'sens') this.input.sens = save.sens; else { this.snd.vol[k] = save[k]; this.snd.setVol() } store() })
     if (live) {
@@ -370,8 +371,9 @@ export class Hud {
   /** 進階與硬派才顯示羅盤帶和航速；第一趟才顯示按鈕名稱 */
   private pro() { this.root.classList.toggle('pro', save.assist > 0); this.root.classList.toggle('novice', !save.done.m1) }
   private confirm(g:Game,icon:'home'|'retry',yes:()=>void){
-    this.open('mid confirm','<div class="ibs">'+IC[icon]+this.ib('back','close','否','back')+
-      '<button class="ib" data-a="yes" aria-label="是">✓</button></div>',{back:()=>this.pause(true,g),yes})
+    const park=icon==='home' && g.mission?.kind==='patrol' ? this.ib('park','pause','稍後續飛') : ''
+    this.open('mid confirm','<div class="ibs">'+IC[icon]+park+this.ib('back','close','否','back')+
+      '<button class="ib" data-a="yes" aria-label="是">✓</button></div>',{back:()=>this.pause(true,g),park:()=>g.parkFlight(),yes})
   }
   pause(on: boolean, g: Game) {
     if(on){
@@ -384,8 +386,8 @@ export class Hud {
         r:()=>g.pause(false),portal:()=>this.portalHome(),map:()=>this.openMap(true),
         o:()=>this.settings(g,()=>this.pause(true,g),true),
         v:()=>{if(g.pilot)g.pilot.overhead=!g.pilot.overhead;g.pause(false)},
-        q:()=>{if(g.pilot)g.pilot.idle=3;g.pause(false)},
-        t:()=>this.confirm(g,'home',()=>{if(g.mission?.kind==='patrol')g.endFlight();else void g.toTitle()}),
+        q:()=>{if(g.pilot){g.pilot.replay()}g.pause(false)},
+        t:()=>this.confirm(g,'home',()=>{if(g.mission?.kind==='patrol')g.endFlight();else if(g.pilot)g.parkFlight();else void g.toTitle()}),
         s:()=>this.confirm(g,'retry',()=>g.restart()),
         swap:()=>{save.swapped=!save.swapped;this.handed();store();this.pause(true,g)},
         help:()=>{save.precise=!save.precise;g.pilot?.grip();store();this.pause(true,g)}
@@ -396,7 +398,7 @@ export class Hud {
   }
   result(g: Game, r: { ok: boolean; stars: number; money: number; t: number; saved: number; total: number; why?: string; assisted?: boolean }) {
     if (!r.ok) { this.root.dataset.mode = 'result'; this.les.reset(); this.open('mid bad', `<h2>${esc(r.why ?? '')}</h2><div class="ibs">${this.ib('s', 'retry', '重來', 'play')}${this.ib('q', 'help', '操作')}${this.ib('t', 'home', '回主畫面')}</div>`, { s: () => { this.les.again(); g.retry(true) }, q: () => this.replay(g, () => this.result(g, r)), t: () => void g.toTitle() }); return }
-    this.over(g, 'ok', `${this.stars(r.stars)}<div class="got">${r.assisted ? '<span class="helped" aria-label="機長協助">' + IC.heli + '</span>' : ''}${this.people(r.saved, r.total, !!g.sling)}<span>${IC.coin}+${r.money}</span></div>${this.letter()}${this.need()}`, g.next())
+    this.over(g,r.stars)
   }
   private needT = 0; /** 地名換了才亮五秒 */ private hereT = 0
   private handoff(seconds: number) {
@@ -518,6 +520,7 @@ export class Hud {
   private tapPilot(){
     const a=this.g.pilot!
     a.tap()
+    if(this.g.eye?.linked || (this.g.eye || this.g.offshore) && a.hideRoute){this.drawIn=-1;this.guide(0,this.g)}
     if(!a.ready){
       this.q['b-act'].style.display='none'
       this.k_.ready=0
@@ -529,6 +532,8 @@ export class Hud {
   private guide(dt:number,g:Game){
     const a=g.pilot!,q=this.q,btn=q['b-act']
     this.cls('guidance','cut',a.hideRoute)
+    this.cls('guidance','offshore',!!g.offshore || !!g.eye)
+    this.cls('guidance','pumping',!!g.eye && !g.eye.full)
     if(this.k_.cine!==+g.cine_){
       this.k_.cine=+g.cine_
       this.root.classList.toggle('cine',g.cine_)
@@ -543,33 +548,60 @@ export class Hud {
       this.set('badge',icon)
       this.drawIn=-1
     }
-    const w=g.wash, deck=a.onDeck
-    const step=w ? w.snow ? w.phase : w.finale || w.cleared>.8 ? 2 : w.blowing ? 1 : 0 :
+    const w=g.wash, deck=a.onDeck, m=g.mission, id=m?.id, stage=g.completedStage
+    const home=g.homing || g.goalText==='回家'
+    const phase=m?.key ? Math.min(2,g.opN) :
+      id==='m11' ? task==='takeoff'?2:stage?1:0 :
+      id==='m12'||id==='m8'||id==='m9'||id==='m10'||id==='m7' ? Math.min(2,stage) :
+      id==='m13' ? Math.min(2,g.aboard) :
+      id==='m6' ? g.pail?0:1 : task==='lower' && id!=='m1' || g.aboard ? 1 : 0
+    const step=g.eye ? g.eye.returning?2:g.eye.full?1:0 : g.offshore ? g.offshore.returning?2:g.offshore.locked?1:0 : w ? w.snow ? w.phase : w.finale || w.cleared>.8 ? 2 : w.blowing ? 1 : 0 :
       g.sling ? g.sling.bridge ? Math.min(2,g.sling.n) : g.sling.finale ? 2 : ready ? 1 : 0 :
-      task==='pad' || g.homing ? 2 : Math.min(1,g.aboard)
+      home ? 2 : phase
     const key=g.mission?.id+':'+step+':'+task+':'+deck
     if(this.k_.steps!==key){
       this.k_.steps=key
+      const itinerary:Record<string,string[]> = {
+        m1:[IC.deck,IC.castaway,IC.pad],m2:[IC.ship,IC.lower,IC.pad],m3:[IC.search,IC.lower,IC.pad],
+        m4:[IC.ship,IC.lower,IC.pad],m5:[IC.turbine,IC.lower,IC.pad],m6:[IC.water,IC.man,IC.pad],
+        m7:[IC.deck,IC.heart,IC.pad],m8:[IC.roof,IC.ship,IC.lower],m9:[IC.wall,IC.man,IC.pad],
+        m10:[IC.wall,IC.heart,IC.pad],m11:[IC.dam,IC.pad,IC.takeoff],m12:[IC.roof,IC.wall,IC.pad],
+        m13:[IC.lamp,IC.search,IC.lower]
+      }
+      const route=m?.key ? planFor(m.key).ops.map(o=>IC[(OPI[o.id]??o.id) as keyof typeof IC]??IC.man) : itinerary[id??'']
       const person=deck?IC.deck:IC.castaway
-      const jobs=w ? w.snow ? [IC.snow,IC.home,IC.man] : [IC.dinghy,IC.wind,IC.ship] :
+      const jobs=g.eye ? [IC.refuel,IC.lower,IC.pad] : g.offshore ? [IC.brake,IC.lower,IC.ship] : w ? w.snow ? [IC.snow,IC.home,IC.man] : [IC.dinghy,IC.wind,IC.ship] :
         g.sling ? [IC.sling,IC.steady,IC.span] :
+        route ? [route[0],route[1]??IC.lower,route[2]??IC.pad] :
         task==='lower' ? (step===0 ? [person,deck?IC.castaway:IC.deck,IC.pad] : [deck?IC.castaway:IC.deck,person,IC.pad]) :
         task==='pad' ? [IC.deck,IC.castaway,IC.pad] :
         step===0 ? [icon,task==='wall'?IC.man:IC.lower,IC.pad] : [task==='heli'?IC.ship:IC.heli,icon,IC.pad]
+      // 保留三格的順序，當下那格必須與目標、動作鈕使用同一圖示。
+      const other=jobs.indexOf(icon)
+      if(other>=0)jobs[other]=jobs[step]
+      jobs[step]=icon
+      for(let i=0;i<3;i++)if(i!==step && (jobs[i]===icon || jobs.indexOf(jobs[i])<i))
+        jobs[i]=[IC.man,IC.lower,IC.pad].find(x=>!jobs.includes(x))!
       this.set('steps',jobs.map((job,i)=>'<i class="'+(i===step?'current':i<step?'done':'')+'">'+job+'</i>').join(''))
     }
     this.cls('guidance','helping',g.aid)
     this.cls('guidance','showHand',a.demo && a.active)
+    this.cls('guidance','release',a.task==='heart')
     this.cls('guidance','press',ready)
     this.cls('guidance','star',a.flash>0)
     this.cls('guidance','warnRoute',a.away>=3 || a.demo)
     if(a.hideRoute){this.drawIn=-1;return}
     if(this.drawIn>=0 && (this.drawIn+=dt)<.033)return
-    const b=this.beacon.layout(g,this.W,this.H,this.sl,this.sr,Math.max(0,this.topInset-20),Math.max(0,this.bottomInset-20),this.drawIn)
+    const b=this.beacon.layout(g,this.W,this.H,this.sl,this.sr,Math.max(0,this.topInset-12),Math.max(0,this.bottomInset-10),this.drawIn)
     this.drawIn=0
     this.markerX=b.x;this.markerY=b.y
     q.beacon.style.transform='translate('+b.x+'px,'+b.y+'px) scale('+b.scale.toFixed(2)+')'
     this.cls('beacon','compact',b.compact)
+    if(g.eye && !g.eye.full){
+      const oil=Math.round(100*g.fuel/g.fuelMax)
+      if(this.k_.oil!==oil){this.k_.oil=oil;q.steps.style.setProperty('--oil',oil+'%')}
+    }
+    this.cls('beacon','inward',b.x>this.W/2)
     q.arrow.style.transform='rotate('+(b.edge?b.angle:Math.PI/2)+'rad) '+(b.compact?'scale(.65)':b.edge?'translateX(33px)':'translateX(57px) scale(.53)')
     q.zone.style.transform='translate('+Math.round(b.tx)+'px,'+Math.round(b.ty)+'px)'
     q.zone.style.display=b.edge?'none':''

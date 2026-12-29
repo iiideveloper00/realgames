@@ -29,6 +29,7 @@ export class Waves {
   /** 海：沒有河 */ still() { this.channel = null; this.level = this.fx = this.fz = this.flow = this.sk = 0 }
   set(hs: number, lp: number, dir: number, seed = 5) {
     const r = rng(seed), ratio = [1.55, 1.22, 1, 0.81, 0.63, 0.47, 0.35, 0.25, 0.175, 0.12], w = [0.35, 0.75, 1, 0.82, 0.6, 0.42, 0.3, 0.21, 0.15, 0.1]
+    if(hs>=4)w.splice(6,4,.2,.1,.045,.02)
     this.windX = Math.sin(dir); this.windZ = Math.cos(dir)
     let e = 0; for (const a of w) e += a * a / 2
     const s = hs / (4 * Math.sqrt(e)); let steep = 0

@@ -23,7 +23,7 @@ export class Coach {
   private last: (number | string | boolean | undefined)[] = [];
   private step() {
     const g = this.g, m = g.m, p = g.has('piler') ? m.piler : null, h = g.mission >= 21 ? g.harbor : null;
-    const l = this.last, load = !!m.crane.load_, path = !!h?.ship?.path.length;
+    const l = this.last, load = g.has('crane') && !!m.crane.load_, path = !!h?.ship?.path.length;
     if (l[0] !== g.mission || l[1] !== g.stage || l[2] !== g.active || l[3] !== g.placed ||
         l[4] !== g.loads || l[5] !== load || l[6] !== p?.stage || l[7] !== p?.hits ||
         l[8] !== h?.scoops || l[9] !== h?.piers.length || l[10] !== path || l[11] !== h?.shipN) {
@@ -41,7 +41,11 @@ export class Coach {
     if (this.wait() && hk!=='unload') { this.still = Math.min(this.still, 4); if (this.on) this.stop(); return; } this.still += dt;
     if (!this.on) {
       if(g.teach.blocked) { this.still=Math.min(6,this.still); return; }
-      if (can && this.still >= g.teach.delay(hk) && !g.save.precise) {
+      if (g.guided && (hk === 'dig' || hk === 'dump') && g.teach.need(hk)) return;
+      // 一直按錯也會刷新「最後一次動作」，改看同一個未學會的提示持續多久。
+      // 上方 blocked 仍會等玩家放開，做對或換步驟就由 Teach 重置計時。
+      const repeated=g.teach.slow(hk) && g.teach.tired(hk);
+      if (can && (this.still >= g.teach.delay(hk) || repeated) && !g.save.precise) {
         this.on = this.forced = true; this.fk = hk; g.teach.assisted(); g.teach.lead(hk);
         this.t = 0; this.s0 = k; this.helped++;
       }

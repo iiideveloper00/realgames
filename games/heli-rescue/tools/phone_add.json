@@ -9,15 +9,69 @@
   "do": [
     [
       "js",
-      "(async()=>{window.waitWind=async f=>{const end=performance.now()+45000;while(!f()){if(performance.now()>end)throw Error('等待逾時');await new Promise(r=>setTimeout(r,40))}return 'ok'};return window.waitWind(()=>window.__ready)})()"
+      "(async()=>{window.waitEye=async f=>{const end=performance.now()+45000;while(!f()){if(performance.now()>end)throw Error('等待逾時');await new Promise(r=>setTimeout(r,40))}return 'ok'};return window.waitEye(()=>window.__ready)})()"
     ],
     [
       "js",
-      "window.__game.jumpWash(16,'start').then(()=>window.__game.mission.id)"
+      "window.__game.jumpEye(19,'start').then(()=>window.__game.mission.id)"
     ],
     [
       "wait",
-      1500
+      650
+    ],
+    [
+      "mark"
+    ],
+    [
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "js",
+      "window.waitEye(()=>window.__game.pilot.ready)"
+    ],
+    [
+      "fps",
+      "黃昏對準_慢4倍"
+    ],
+    [
+      "shot",
+      "加油傘套"
+    ],
+    [
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "wait",
+      600
+    ],
+    [
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      11000
+    ],
+    [
+      "fps",
+      "黃昏跟飛_慢4倍"
+    ],
+    [
+      "shot",
+      "加油中"
+    ],
+    [
+      "js",
+      "window.__game.jumpEye(20,'start').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "wait",
+      800
     ],
     [
       "mark"
@@ -30,59 +84,111 @@
     ],
     [
       "fps",
-      "火海推筏_慢4倍"
-    ],
-    [
-      "shot",
-      "火海推筏"
+      "暴風進場_慢4倍"
     ],
     [
       "js",
-      "window.__game.jumpWash(16,'finale').then(()=>window.__game.mission.id)"
+      "window.__game.jumpEye(20,'wall').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "js",
+      "window.waitEye(()=>window.__game.eye.reveal>2.5)"
+    ],
+    [
+      "fps",
+      "穿過雲牆_慢4倍"
+    ],
+    [
+      "shot",
+      "颱風眼"
+    ],
+    [
+      "js",
+      "window.__game.jumpEye(20,'dock').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "js",
+      "window.waitEye(()=>window.__game.pilot.ready)"
+    ],
+    [
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "wait",
+      550
+    ],
+    [
+      "js",
+      "window.__game.pilot.tap();1"
     ],
     [
       "mark"
     ],
     [
       "wait",
-      4600
+      12500
     ],
     [
       "fps",
-      "火海推筏_結尾"
-    ],
-    [
-      "shot",
-      "火海推筏結尾"
+      "風眼跟飛_慢4倍"
     ],
     [
       "js",
-      "window.__game.jumpWash(17,'start').then(()=>window.__game.mission.id)"
+      "window.__game.jumpEye(20,'pickup').then(()=>window.__game.mission.id)"
     ],
     [
-      "wait",
-      1500
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "js",
+      "window.waitEye(()=>window.__game.pilot.ready)"
     ],
     [
       "mark"
     ],
     [
-      "wander",
-      12,
-      99,
-      "x"
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "wait",
+      11500
     ],
     [
       "fps",
-      "雪崩山屋_慢4倍"
-    ],
-    [
-      "shot",
-      "雪崩山屋"
+      "貨輪吊掛_慢4倍"
     ],
     [
       "js",
-      "window.__game.jumpWash(17,'finale').then(()=>window.__game.mission.id)"
+      "window.__game.jumpEye(20,'return').then(()=>window.__game.mission.id)"
+    ],
+    [
+      "js",
+      "window.__game.pilot.tap();1"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      42500
+    ],
+    [
+      "fps",
+      "穿出雨牆_慢4倍"
+    ],
+    [
+      "js",
+      "window.__game.jumpEye(20,'finale').then(()=>window.__game.mission.id)"
     ],
     [
       "mark"
@@ -93,11 +199,11 @@
     ],
     [
       "fps",
-      "雪崩山屋_結尾"
+      "僚機致意_慢4倍"
     ],
     [
       "shot",
-      "雪崩山屋結尾"
+      "全員回家"
     ]
   ]
 }

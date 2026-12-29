@@ -1,8 +1,4 @@
-import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Scene } from '@babylonjs/core/scene'
-import { rng } from '../core/math'
+import { rng } from '../core/num'
 /** 小浪細節：載入時用逆 FFT 算出一段會無縫循環、可無縫拼接的真實海面斜率動畫（N×N×F 張）。 */
 export const DETAIL_F = 32, DETAIL_T = 6.4, DETAIL_L = 24
 function fft(re: Float64Array, im: Float64Array, n: number, off: number, st: number, cs: Float64Array, sn: Float64Array) {
@@ -39,9 +35,4 @@ export function* bakeDetail(n: number): Generator<undefined, Uint8Array> {
     let o = f * N2 * 4; for (let q = 0; q < N2; q++) { data[o++] = Math.max(0, Math.min(255, 127.5 + 127.5 * a[q] * sc)); data[o++] = Math.max(0, Math.min(255, 127.5 + 127.5 * b[q] * sc)); data[o++] = Math.max(0, Math.min(255, 127.5 + 127.5 * d[q] * hsC)); data[o++] = 255 }
   }
   return data
-}
-export function makeDetail(scene: Scene, data: Uint8Array) {
-  const F = DETAIL_F, n = Math.round(Math.sqrt(data.length / 4 / F)), tex = new RawTexture2DArray(data, n, n, F, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
-  tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE; tex.anisotropicFilteringLevel = 4
-  return tex
 }

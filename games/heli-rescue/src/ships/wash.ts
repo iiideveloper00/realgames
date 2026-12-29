@@ -61,25 +61,43 @@ export class WashView {
   }
   private valley(w:Wash) {
     const g=this.g, land=g.valley!.land, r=rng(19), floor=w.floor
-    const snow=mats.surf('cloth',{scale:1.27,bump:.27,tint:[1.52,1.57,1.62],rough:1})
+    const snow=mats.surf('cloth',{scale:1.27,bump:.52,tint:[1.28,1.36,1.47],rough:1})
     g.fx.powder=floor
     land.mat.setFloat('uSnow',1); land.tree.setFloat('uSnow',1)
     const field=new Geo(), wood=new Geo(), glass=new Geo(), caps=new Geo(), iron=new Geo()
     // 不規則風積脊。屋前走道壓平，屋腳和雪簷下保留接觸暗部。
     const origin=g.valley!.at(0,floor,0)
     this.root.position.copyFrom(origin)
-    field.loft((u,v)=>{
+    const drift=(u:number,v:number):[number,number,number]=>{
       const x=u*356-152,z=v*685-56
       let d=1e4
       for(const p of w.sites) d=Math.min(d,Math.hypot(x+origin.x-p.x,z+origin.z-p.z+5))
       const depth=smooth(12,33,d), edge=smooth(49,149,Math.abs(x-30))
       const wind=z+.31*x+3*Math.sin(x*.081+z*.027)
       const ridge=Math.sin(wind*.26)+.36*Math.sin(wind*.62+x*.05)+.21*Math.cos(z*.47-x*.19)
-      const c=(.91+.055*Math.sin(x*.08+z*.071)+.045*ridge)*(.66+.34*smooth(4,12,d))
+      const c=(.85+.086*Math.sin(x*.08+z*.071)+.088*ridge)*(.66+.34*smooth(4,12,d))
       field.color=[c*.96,c*.99,c]
-      const slope=2.3+1.7*Math.sin(z*.046+x*.052)+.66*ridge
+      const slope=2.3+1.7*Math.sin(z*.046+x*.052)+1.25*ridge+.6*Math.abs(ridge)
       return [x,slope*depth+edge*(18+ridge*3)-24*(1-smooth(0,.13,Math.min(v,1-v))),z]
-    },88,164,()=>[0,1,0],undefined,0,(u,v)=>[u*15+v*8+.25*Math.sin(v*43),v*72+u*11+.32*Math.sin(u*31+v*13)])
+    }
+    field.loft(drift,84,154,()=>[0,1,0],undefined,0,(u,v)=>[u*15+v*8+.25*Math.sin(v*43),v*72+u*11+.32*Math.sin(u*31+v*13)])
+    // 使用同一高度函式把迎風面的林帶和露出雪面的碎石埋進坡裡。
+    const rnd=rng(912)
+    for(const p of w.sites)for(const side of [-1,1])for(let j=0;j<13;j++){
+      const x=p.x-origin.x+side*(15+rnd()*26), z=p.z-origin.z+54*rnd()-19
+      const y=drift((x+152)/356,(z+56)/685)[1], h=3+rnd()*7
+      if(j%3===0){
+        iron.col(.19,.18,.17).at([x,y-.39,z],[rnd()*25,j*47,13],q=>q.cyl(h*.42,h*.21,h*.33,6))
+        caps.col(.74,.85,.96).at([x,y+h*.13,z],[9,0,13],q=>q.cyl(h*.24,.21,h*.086,6))
+      }else{
+        wood.col(.13,.073,.04).at([x,y+.5,z],null,q=>q.cyl(.32,.16,3.8,5))
+        for(let k=0;k<3;k++){
+          const r=h*(.24-k*.047), a=y+h*(.31+k*.216)
+          wood.col(.03,.105,.073).at([x,a,z],[0,j*43+k*17,3],q=>q.cyl(r,.04,h*.53,6))
+          caps.col(.65+.1*k,.79,.86).at([x,a+.057*h,z],[0,j*43+k*17,3],q=>q.cyl(r*.96,.05,h*.5,6))
+        }
+      }
+    }
     field.build('snowpack',g.scene,snow,this.root).receiveShadows=true
     for (let i=0;i<3;i++) {
       const s=w.sites[i], x=s.x-origin.x,z=s.z-origin.z, width=10+i
@@ -216,6 +234,7 @@ export class WashView {
       const roll=i===w.n ? Math.PI*smooth(2.5,1.6,w.roll)*(1-smooth(.9,0,w.roll)) : 0
       Quaternion.RotationYawPitchRollToRef(.23*i+.1*Math.sin(g.time+i),s.nz,-s.nx+roll,b.rotationQuaternion!)
       n.p.set(x,s.h+.21,z+.6)
+      if(w.finale){n.h.pose=n.idle='wave';n.ph=i*1.12}
       if (n.h.root.isEnabled(false)!==(roll<1)) n.h.root.setEnabled(roll<1)
       // 此關前兩格留給兩艘船，另外三格給筏底的水線和接觸暗部。
       g.ocean.setObj(i+2,x,z-.5,x,z+.5,1.35,.42,1.55,.92)

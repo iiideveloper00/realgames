@@ -11,7 +11,7 @@ export class Hud {
   root = document.getElementById('ui')!; private e: Record<string, HTMLElement> = {}; on: (id: string, down: boolean, cancel?: boolean) => void = () => { }; private tT?: () => void; scr: HTMLElement | null = null; held = new Set<string>();
   constructor() {
     const add = (k: string, h: string) => (this.root.appendChild(this.e[k] = $(h)), this.e[k]);
-    add('hands', `<div class="hands">${'<s class="pt"></s>'.repeat(8)}<svg class="tip" viewBox="0 0 24 24"><path d="M4 3 21 12 4 21 8.500 12z"/></svg><div class="ring hid"><i></i></div><div class="hand hid">${IC.hand}</div></div>`); add('aid', `<div class="aid hid">${IC.man}<b>幫忙中</b></div>`); add('gauge', '<svg class="gauge hid" viewBox="0 0 52 52"><circle cx="26" cy="26" r="20" fill="#0008" stroke="#fff3" stroke-width="6"/><circle class="g" cx="26" cy="26" r="20" fill="none" stroke="#ffb71b" stroke-width="6" stroke-dasharray="0 126" transform="rotate(-90 26 26)"/></svg>'); add('tag', `<div class="tag hid"><span></span>${IC.arrow}</div>`);
+    add('hands', `<div class="hands">${'<s class="pt"></s>'.repeat(8)}<svg class="tip" viewBox="0 0 24 24"><path d="M4 3 21 12 4 21 8.500 12z"/></svg><div class="ring hid"><i></i></div><div class="hand hid">${IC.hand}</div></div>`); add('aid', `<div class="aid hid" role="img" aria-label="協助中">${IC.man}${IC.hand}</div>`); add('gauge', '<svg class="gauge hid" viewBox="0 0 52 52"><circle cx="26" cy="26" r="20" fill="#0008" stroke="#fff3" stroke-width="6"/><circle class="g" cx="26" cy="26" r="20" fill="none" stroke="#ffb71b" stroke-width="6" stroke-dasharray="0 126" transform="rotate(-90 26 26)"/></svg>'); add('tag', `<div class="tag hid"><span></span>${IC.arrow}</div>`);
     add('trail', '<div class="trail hid">'+'<i></i>'.repeat(96)+'<b></b></div>');
     add('spark', '<div class="spark hid">'+IC.star+IC.check+IC.star+'</div>');
     add('top', `<div class="top hid"><button class="ib" data-a="pause" aria-label="暫停">${IC.pause}</button><div class="obj"><div><span></span><div class="bar"><i></i></div><em></em></div></div></div>`);
@@ -19,7 +19,7 @@ export class Hud {
     add('lmi', '<div class="lmi hid"><svg viewBox="0 0 104 58"><path d="M10 52a42 42 0 0 1 84 0" fill="none" stroke="#0009" stroke-width="12"/><path d="M10 52a42 42 0 0 1 58.100-38.800" fill="none" stroke="#5fd37a" stroke-width="7"/><path d="M68.100 13.200A42 42 0 0 1 85 26" fill="none" stroke="#ffb71b" stroke-width="7"/><path d="M85 26a42 42 0 0 1 9 26" fill="none" stroke="#ff6a3d" stroke-width="7"/><path class="n" d="M52 52 52 18" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="52" cy="52" r="5" fill="#fff"/></svg></div>');
     add('save', '<div class="saveNotice" role="alert"></div>');
     add('toast', '<div class="toast hid"></div>'); add('cine', `<div class="cine hid"><b></b><button class="ib" data-a="skip" aria-label="略過">${IC.skip}</button></div>`); add('fade', '<div class="fade"></div>'); add('scr', '<div></div>'); add('port', '<div class="port"><svg viewBox="0 0 64 64" width="64" fill="none" stroke="#ffb71b" stroke-width="4"><rect x="8" y="20" width="48" height="26" rx="4"/><path d="M20 12a22 22 0 0 1 24 0l-1-7m1 7-7 1"/></svg></div>');
-    this.root.addEventListener('pointerdown', e => this.down(e)); for (const k of ['pointerup', 'pointercancel'] as const) window.addEventListener(k, e => this.up(e.pointerId, k === 'pointercancel', e)); this.root.addEventListener('contextmenu', e => e.preventDefault()); this.refs(); measure();
+    this.root.addEventListener('pointerdown', e => this.down(e)); this.root.addEventListener('lostpointercapture',e=>this.up(e.pointerId,true)); for (const k of ['pointerup', 'pointercancel'] as const) window.addEventListener(k, e => this.up(e.pointerId, k === 'pointercancel', e)); this.root.addEventListener('contextmenu', e => e.preventDefault()); this.refs(); measure();
   }
   /** 顯示狀態記起來，沒變就不碰畫面 */
   private sh: Record<string, boolean> = {}; private vis(k: string, v: boolean) { if (this.sh[k] === v) return; this.sh[k] = v; this.e[k].classList.toggle('hid', !v); }
@@ -43,6 +43,19 @@ export class Hud {
     const w = Math.round(Math.min(1, Math.max(0, p)) * 1000), d = p >= 1; if (this.lw !== w && (!this.hold || d || ics[cur] !== 'excavator')) { this.lw = w; R.bar.style.transform = `scaleX(${w / 1000})`; } if (d !== this.od) { this.od = d; R.obj.classList.toggle('done', d); }
   }
   real(_on:boolean) { this.wh.clear(); }
+  private railTray?:HTMLElement;
+  private railKey='';
+  rails(options:Ic[],best:number,score:number,goal:number) {
+    if(!options.length){
+      this.railTray?.remove(); this.railTray=undefined; this.railKey=''; return;
+    }
+    const key=options.join()+':'+best+':'+score+':'+goal;
+    if(key===this.railKey) return;
+    this.railKey=key;
+    const tray=this.railTray??=this.root.appendChild($('<div class="rails"></div>'));
+    tray.innerHTML=options.map((k,i)=>`<button class="${i===best?'pick':''}" data-a="rail:${i}" aria-label="${({flat:'直線',bend:'彎道',rise:'上坡',dive:'俯衝'} as Record<string,string>)[k]}">${IC[k]}<small>${'◆'.repeat(k==='dive'?3:k==='flat'?0:1)}</small></button>`).join('')+
+      `<b>${IC.star} ${score} / ${goal}</b>`;
+  }
   private trailCount = 0;
   private covered = false;
   private flash?: () => void;
@@ -78,7 +91,8 @@ export class Hud {
     (dots[dots.length-1] as HTMLElement).style.transform=`translate(${Math.round(end.x)}px,${Math.round(end.y)}px)`;
     const tag=this.e.tag, b=mark.badge;
     const distance=mark.meters+'m';
-    if ((!mark.small || this.flags.rescue) && tag.dataset.m!==distance) tag.dataset.m=distance;
+    tag.classList.toggle('inward',mark.small && b.x>view.w/2);
+    if (tag.dataset.m!==distance) tag.dataset.m=distance;
     tag.classList.toggle('small',mark.small);
     const arrow=tag.lastElementChild as HTMLElement;
     arrow.style.transform=mark.rot
@@ -128,14 +142,14 @@ export class Hud {
     }
     return changed;
   }
-  hand(x: number | null, y = 0, down = false, a = 1, fill = -1, path?: number[], above = false) {
+  hand(x: number | null, y = 0, down = false, a = 1, fill = -1, path?: number[], above: boolean|'edge' = false) {
     const R = this.r, on = x !== null, n = on && path ? path.length >> 1 : 0; if (this.sh.hh !== on) { this.sh.hh = on; R.ring.classList.toggle('hid', !on); R.hand.classList.toggle('hid', !on); }
     if (this.dn !== n) { this.dn = n; R.dots.forEach((d, i) => { d.style.opacity = i < n - 1 ? '1' : '0'; }); R.tip.style.opacity = n > 1 ? '1' : '0'; }
     if (n > 1 && this.changedPath(path!)) { const P = this.points; for (let i = 0; i < n - 1 && i < 8; i++) R.dots[i].style.transform = `translate(${P[i * 2]}px,${P[i * 2 + 1]}px)`; const X = P[n * 2 - 2], Y = P[n * 2 - 1]; R.tip.style.transform = `translate(${X}px,${Y}px) rotate(${Math.atan2(Y - P[n * 2 - 3], X - P[n * 2 - 4])}rad)`; }
-    if (x === null) return; x = Math.round(x); y = Math.round(y); const H = this.hp, d = +down; if (H[0] !== x || H[1] !== y || H[2] !== d || H[3] !== a || H[5] !== view.revision || H[6] !== +!!this.flags?.big || H[7] !== +above) { H[7] = +above; H[5] = view.revision; H[6] = +!!this.flags?.big; H[0] = x!; H[1] = y; H[2] = d; H[3] = a; const right = view.w - x - view.sr, bottom = view.h - y - view.sb;
+    if (x === null) return; x = Math.round(x); y = Math.round(y); const H = this.hp, d = +down; if (H[0] !== x || H[1] !== y || H[2] !== d || H[3] !== a || H[5] !== view.revision || H[6] !== +!!this.flags?.big || H[7] !== (above==='edge'?2:+above)) { H[7] = above==='edge'?2:+above; H[5] = view.revision; H[6] = +!!this.flags?.big; H[0] = x!; H[1] = y; H[2] = d; H[3] = a; const right = view.w - x - view.sr, bottom = view.h - y - view.sb;
       const left = x - view.sl, edge = Math.min(left, right, bottom, y), big = this.flags?.big;
-      const flipX = right < 58, flipY = above || bottom < 80;
-      const scale = Math.min(down ? .92 : 1.08, Math.max(0, Math.min(left, right)) / (big ? 28 : 20));
+      const flipX = right < 58, atEdge = above==='edge', flipY = !atEdge && (above || bottom < 80);
+      const scale = Math.min(atEdge ? (down ? .37 : .44) : down ? .92 : 1.08, Math.max(0, Math.min(left, right)) / (big ? 28 : 20));
       // SVG 指尖在 (26.5,3)，以此為縮放及翻轉中心。
       R.hand.style.transform = `translate(${x}px,${y}px) scale(${flipX ? -scale : scale},${flipY ? -scale : scale})`; R.hand.style.opacity = a + ''; R.ring.style.transform = `translate(${x}px,${y}px) scale(${Math.min(down ? 1 : 1.22, Math.max(0, edge - 1) / (big ? 46 : 28))})`; R.ring.style.opacity = a * (down ? 1 : .55) + ''; }
     if (H[4] !== fill) { H[4] = fill; R.fill.style.transform = `scale(${Math.max(0, fill)})`; }
@@ -244,18 +258,22 @@ export class Hud {
   get toasting() { return !!this.sh.toast; }
   /** 事件：大圖示，最多再加一個名字或數字 */
   toast(i: Ic | '', t = '', bad = false, ms = 1500) { this.e.toast.innerHTML = ic(i) + (t ? `<b>${t}</b>` : ''); this.e.toast.classList.toggle('bad', bad); this.vis('toast', true); this.tT?.(); this.tT = this.after(ms, () => this.vis('toast', false)); }
-  cine(t: string | null) { this.vis('cine', t !== null); if (t !== null) this.e.cine.querySelector('b')!.textContent = t; }
+  cine(t: string | null) { this.flag('filming',t!==null); this.vis('cine', t !== null); if (t !== null) this.e.cine.querySelector('b')!.textContent = t; }
   private fT?: () => void;
   /** 黑幕；慢手機要等久一點時才轉圈 */
-  fade(v: boolean) { const f = this.e.fade; f.classList.toggle('cover', v); this.fT?.(); f.classList.remove('wait');
+  fade(v: boolean, direct=false) {
+    if (v && direct) return Promise.resolve();
+    const f = this.e.fade; f.classList.toggle('cover', v); this.fT?.(); f.classList.remove('wait');
     this.covered=v;
     if(v && this.e.tag) this.tag(null);
     if (v) this.fT = this.after(900, () => f.classList.add('wait'));
     f.style.opacity = v ? '1' : '0';
     return new Promise<void>(r => this.after(380, r)); }
+  closePlan?:()=>void;
   planTick?: (dt: number) => void;
   finishStroke?: () => void;
   screen(h: string | null) {
+    this.closePlan?.(); this.closePlan=undefined;
     if (this.planTick) { this.finishStroke?.(); this.planTick = this.finishStroke = undefined; this.hand(null); }
     for (const [id, f] of this.fingers) if (f.wait) this.up(id, true);
     this.scr?.remove(); this.scr = null; if (h) { this.vis('toast', false); this.scr = $(h); this.e.scr.appendChild(this.scr); } }

@@ -64,8 +64,7 @@ export class Cargo {
     this.g.hud.notch(3); this.revision = -1;
   }
   replay() {
-    this.g.save.seen = this.g.save.seen.filter(k => k !== 'k:sort:27');
-    this.g.teach.enter();
+    this.g.teach.again();
     this.wait = this.misses = this.help = 0; this.pick = -1; this.revision = -1; }
   private dest(i: number) { return i !== this.pick && legal(this.board[this.pick], this.board[i]); }
   private canPick(i: number) { return this.board.some((s, j) => i !== j && legal(this.board[i], s)); }

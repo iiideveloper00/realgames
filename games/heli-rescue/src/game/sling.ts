@@ -247,9 +247,10 @@ export class Sling {
       // 不論交貨花多久，後半段都以 20 m/s 通過橋下。8.8 秒浪脊到橋心。
       w.sz = b.z - gap + smooth(0, 4.2, this.finale) * (gap - 92) + 20 * Math.max(0, this.finale - 4.2)
       // 橋墩濺水優先，其餘時間從浪腳向前噴，水霧只離開水面一小段。
-      if (!(this.finale > 7.8 && this.impact()) && this.finale > 4.2 + this.spray*.1) {
+      if (!(this.finale > 7.8 && this.impact()) && this.finale > 4.2 + this.spray*.0625) {
         const x = b.x + 30*Math.sin(this.spray++*2.4)
-        g.fx.splash(V(x,w.level+.5,w.front(x)+9),4,7,.4,0,26)
+        const z=w.front(x)+2
+        g.fx.splash(V(x,w.lift(x,z)+.42,z),4,8,.47,0,26)
       }
     }
     if(!g.pilot)Quaternion.RotationYawPitchRollToRef(0, f.vel.z * 0.023, -f.vel.x * 0.025, f.q)
@@ -274,10 +275,19 @@ export class Sling {
   }
   camera(P: Vector3, T: Vector3) {
     const p = this.g.fl.pos, b = this.base, t = this.finale
-    if (t && this.bridge) {
-      const pull = smooth(4,8.6,t), x = this.busX * (1 - pull)
-      P.set(b.x + x*.58 + 14, b.y + 10 + 6*pull, b.z + 35 + 14*pull)
-      T.set(b.x + x*.7 + 3*pull, b.y - 1, b.z - 10)
+    if (t && this.g.mode==='result'){
+      if(this.bridge){
+        P.set(b.x+43,b.y+2.25,b.z+8.4)
+        T.set(b.x+39.6,b.y+1.1,b.z+2.4)
+      }else{
+        const v=this.g.valley!, a=v.school.p
+        P.set(v.pos.x+a.x+11,a.y+2.6,v.pos.z+a.z+1)
+        T.set(v.pos.x+a.x+4,a.y+1.15,v.pos.z+a.z+3)
+      }
+    } else if (t && this.bridge) {
+      const pull = smooth(3.7,8.4,t), x = this.busX * (1 - .79*pull)
+      P.set(b.x + x + 10, b.y + 5 + 8*pull, b.z + 16 + 27*pull)
+      T.set(b.x + x + 1, b.y + 1.6 - 1.9*pull, b.z - 5*pull)
     } else if (t) {
       const pan = smooth(3.7,8,t)
       P.set(b.x + 36 - 45*pan, 20 + 5*Math.sin(t*.46), b.z - 26 - 19*pan)

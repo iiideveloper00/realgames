@@ -9,19 +9,19 @@ import { yardHouse } from './shops';
 import { world } from './terrainMat';
 
 const Y=.16, deck=Y+.12;
-const shale:Surf={...S.concrete2,c:[.215,.165,.105]}, earth:Surf={...S.bark,c:[.23,.115,.052]};
+const shale:Surf={...S.concrete2,c:[.18,.204,.208]}, earth:Surf={...S.bark,c:[.23,.115,.052]};
 // 不同斷面共用稜線，底部埋進坡面。向下的面和近地碎石壓暗。
 function rock(g:Geo,r:()=>number,x:number,y:number,z:number,w:number,h:number,d:number,s:Surf) {
   const rings:number[][]=[], n=w<.45?5:9, phase=r()*6;
-  const outline=Array.from({length:n},()=>.71+r()*.41);
-  const cut=r()*.46-.23, offset=r()*.32-.16;
+  const outline=Array.from({length:n},()=>.59+r()*.57);
+  const cut=r()*.71-.355, offset=r()*.6-.3;
   for(let j=0;j<5;j++){
     const ring:number[]=[]; rings.push(ring);
     for(let i=0;i<n;i++){
       const a=phase+i*2*Math.PI/n+j*.09, c=Math.cos(a), b=Math.sin(a), t=j/4;
-      const k=outline[i]*[.72,1,.94,.7,0][j]*(.89+.19*r());
+      const k=outline[i]*[.74,1,.97,.76,0][j]*(.89+.19*r());
       ring.push(g.vert([x+w*(c*k+offset*t),y+h*(2*t-1+cut*c*k+(j && j<4?r()*.32-.16:0)),z+d*b*k],
-        [c*k,2*t-.86,b*k],s,0,.43+.53*t));
+        [c*k-cut*.52,2*t-.86,b*k],s,0,.43+.53*t));
     }
     if(j) for(let i=0;i<n;i++){
       const a=rings[j-1],b=(i+1)%n;
@@ -155,6 +155,30 @@ export class Pass {
         bank.rod([x,-.65,z],[x,-.5,z],.201,S.yellow,10);
       }
     }
+    // 破邊露出瀝青、級配與土層，接到原來的兩座橋台。
+    for(let i=0;i<17;i++){
+      const x=(i-8)*.308,z=4.02+r()*.29;
+      bank.box(.32,.43,.47,earth,0,{p:[x,Y-.51,z]});
+      bank.box(.318,.23,.5,shale,0,{p:[x,Y-.204,z]});
+      bank.box(.32,.118,.56,S.asphalt,0,{p:[x,Y-.047,z],r:[r()*.08,0,r()*.06]});
+      if(i%3===1) bank.rod([x,Y-.18,z],[x+.14,Y-.32,z+.59+r()*.32],.024,S.rust,5);
+    }
+    // 沖刷留下的泥潭和斷枝集中在路肩，不占車道。
+    const pool:Surf={c:[.099,.138,.132],r:.16,m:.26,w:0};
+    for(let j=0;j<13;j++){
+      const x=j%3===0?-2.12:2.06,z=-14.5+j*1.09;
+      bank.lathe([[.01,0],[.47,-.002],[.68,-.018]],9,pool,
+        {p:[x,Y+.014,z],s:[.48+r()*.53,1,.77+r()*.92],r:[0,r()*.6-.3,0]},false);
+    }
+    for(const [x,z,dx,dz] of [[3.54,-9.8,2.65,4.5],[3.28,-1.2,1.75,-4.4]]){
+      const a:V3=[x,Y+.19,z],b:V3=[x+dx,g.ter.groundAt(x+dx,z+dz)+.2,z+dz];
+      bank.rod(a,b,.24,S.bark,9,.115);
+      bank.rod([x-.03,a[1],z-.06],a,.205,S.wood,8);
+      for(let i=1;i<9;i++){
+        const u=i/10,xx=x+dx*u,y=lerp(a[1],b[1],u),zz=z+dz*u;
+        bank.rod([xx,y,zz],[xx+(i%2?-.82:1),y+.13+r()*.82,zz+dz*.2],.075,S.bark,5,.017);
+      }
+    }
     this.make(bank,'scree');
     const sling=new Geo();
     for(const s of [-1,1]) for(const v of [-1,1]) {
@@ -170,9 +194,17 @@ export class Pass {
     await inFrames('passParts',22,i=>{
       if(i<16){
         const a=new Geo(), mud=i>=8, j=mud?i%8:7-i;
-        const x=(j%2?1:-1)*(.74+r()*.51), z=(mud?-4.3:-12.55)+Math.floor(j/2)*(mud?1.19:1.92)+.32*r();
-        const w=mud?.93:.72+r()*.18,h=mud?.45+r()*.27:.63+r()*.2;
-        rock(a,r,0,0,0,w,h,mud?.73:.61,mud?earth:j%3?shale:S.concrete2);
+        const x=mud?(j%2?1:-1)*(.74+r()*.51):[-1.46,.56,1.53,-.66,-1.37,1.05,-.34,1.37][j];
+        const z=mud?-4.3+Math.floor(j/2)*1.19+.32*r():[-12.9,-12.26,-10.63,-10.19,-8.38,-8.64,-6.63,-6.14][j];
+        const w=mud?.93:.50+r()*.53,h=mud?.45+r()*.27:.44+r()*.62;
+        rock(a,r,0,0,0,w,h,mud?.73:.46+r()*.39,mud?earth:j%3?shale:S.concrete2);
+        // 每塊石頭有自己的傾角，提起後仍沿同一個夾點移動。
+        if(!mud) for(const v of [a.pos,a.nor]){
+          const k=(j-3.5)*.63,c=Math.cos(k),s=Math.sin(k);
+          for(let f=0;f<v.length;f+=3){
+            const X=v[f],Z=v[f+2]; v[f]=X*c+Z*s; v[f+2]=Z*c-X*s;
+          }
+        }
         this.pieces.push(this.make(a,mud?'talus':'boulder'));
         this.start.push(new Vector3(x,Y+h*.72,z));
         this.finish.push(mud?new Vector3(x,-.17,.52+Math.floor(j/2)*.94):

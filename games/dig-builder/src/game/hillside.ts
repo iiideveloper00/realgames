@@ -27,7 +27,7 @@ export class Hillside {
   /** 進出山坡工地 */
   enter() { this.build(); Object.assign(bounds, { x0: -18.3, x1: 30, z0: -12.2, z1: 12.5, low: -1.4 }); this.g.str.hide(); this.g.water.site(2); }
   leave() { Object.assign(bounds, { x0: -30.5, x1: 30.5, z0: -38, z1: 30, low: -1.7 }); this.g.water.site(1); if (this.house) { this.house.hide(); this.run.reset(false); this.hoist.clear(); } }
-  extra() { const m = this.g.mission; return m === 7 ? [(this.g.m.piler.piles as Pile[]).filter(p => p.done).length] : [this.g.placed]; }
+  extra() { const m = this.g.mission; return m===9 ? [this.p0,this.flood,this.nextSlide,this.calm] : m === 7 ? [(this.g.m.piler.piles as Pile[]).filter(p => p.done).length] : [this.g.placed]; }
 
   setup(mi: number, stage: number, cp: boolean): Cone[] {
     const g = this.g, { excavator: E, truck: T, dozer: D, crane: C, piler: P } = g.m, soil = g.ter.soil, cones: Cone[] = []; this.crumb = null; this.slides = 0; this.p0 = -1; this.flood = 0; this.top = -9; this.nextSlide = 0; this.calm = 0; this.combo = 0; this.allT = 0; this.sw = false; this.ditchP = 0; this.spill = 0; this.hoist.clear(); g.level = VY - .9; g.flood = -9; this.house.set(mi - 1); this.house.props(mi, (x, z) => g.ter.groundAt(x, z)); this.run.reset(mi >= 9); P.clear(); const n = cp ? g.ck(mi)?.extra[0] ?? 0 : 0;
@@ -37,7 +37,9 @@ export class Hillside {
       g.show('crane', true); C.place(12.5, -6.5, 0); C.resetArm(2.0); g.active = 'crane'; this.hoist.begin(PANELS, n, (i, m, gh) => this.house.panel(i, m, gh), this.paint); for (let i = 0; i < n; i++) this.house.braces[i]?.setEnabled(true); if (n >= 4) for (const b of this.house.braces) b.setEnabled(false);
       for (let i = 0; i < 4; i++) cones.push({ k: 'cone', x: 8.4, z: -10.5 + i * 2.4 });
     }
-    if (mi === 9) { g.show('excavator', true); E.place(-6.9, -1.2, 0); E.resetArm(); E.q[0] = -Math.PI / 2; E.walk = 2; g.active = 'excavator'; g.setDesign(DESIGN_DITCH); soil.wet = .55; world.wet = .8; world.rain = 1; this.run.block = SLAB; this.run.plugin.mud = 1; this.run.rain = 5e-5; this.run.src = [{ x: GX + .3, z: 23, q: .1, r: 1 }]; cones.push({ k: 'cone', x: -5.4, z: 5.4 }, { k: 'drum', x: 5.6, z: -1.4 }, { k: 'drum', x: 6.2, z: -1.1 }, { k: 'cone', x: 2.4, z: -4.6 }, { k: 'cone', x: -2.6, z: -4.8 }); }
+    if (mi === 9) {
+      if(cp && g.ck(mi)) [this.p0,this.flood,this.nextSlide,this.calm]=g.ck(mi)!.extra;
+      g.show('excavator', true); E.place(-6.9, -1.2, 0); E.resetArm(); E.q[0] = -Math.PI / 2; E.walk = 2; g.active = 'excavator'; g.setDesign(DESIGN_DITCH); soil.wet = .55; world.wet = .8; world.rain = 1; this.run.block = SLAB; this.run.plugin.mud = 1; this.run.rain = 5e-5; this.run.src = [{ x: GX + .3, z: 23, q: .1, r: 1 }]; cones.push({ k: 'cone', x: -5.4, z: 5.4 }, { k: 'drum', x: 5.6, z: -1.4 }, { k: 'drum', x: 6.2, z: -1.1 }, { k: 'cone', x: 2.4, z: -4.6 }, { k: 'cone', x: -2.6, z: -4.8 }); }
     if (mi === 10) { this.run.block = SLAB; this.run.plugin.mud = .12; this.run.src = [{ x: GX + .3, z: 23, q: .16, r: 1 }]; for (const k of ['excavator', 'dozer', 'truck', 'crane'] as const) g.show(k, true); E.place(-9, -2.8, -1.7); E.resetArm(); E.walk = 1; D.place(12, -4.2, -1.2); T.place(18, -9.4, -Math.PI / 2); C.place(19, 1.2, 0); C.resetArm(.55); g.active = 'excavator'; g.setDesign(null); this.family(); }
     this.workers(mi); return cones;
   }
@@ -81,7 +83,7 @@ export class Hillside {
   }
   pileDone() { const g = this.g, P = g.m.piler; g.snd.play('step'); g.snd.play('bolt', .7); if (g.state !== 'play') return; g.cheer(2.2); g.checkpoint(); if ((P.piles as Pile[]).every(p => p.done)) { g.hud.toast('pump'); } else { g.hud.toast('check'); g.toPile(); } }
   private toPour() {
-    const g = this.g, s = g.ter.soil, P = g.m.pump, d = g.m.piler; g.stage = 1; g.prog = 0; const i0 = Math.round((SLAB.cx - SLAB.hx - s.ox) / s.cell), i1 = Math.round((SLAB.cx + SLAB.hx - s.ox) / s.cell), j0 = Math.round((SLAB.cz - SLAB.hz - s.oz) / s.cell), j1 = Math.round((SLAB.cz + SLAB.hz - s.oz) / s.cell); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * s.S + i; s.h[k] = SLAB.bed; s.l[k] = 0; s.hard[k] = 1; } s.touch(i0, j0, i1, j1, false); for (const p of d.piles) p.top = .03; d.setPiles(PILES, 6);
+    const g = this.g, s = g.ter.soil, P = g.m.pump, d = g.m.piler; g.stage = 1; g.prog = 0; g.hud.objective(['piler', 'hammer', 'pump'], 0, '', 2); const i0 = Math.round((SLAB.cx - SLAB.hx - s.ox) / s.cell), i1 = Math.round((SLAB.cx + SLAB.hx - s.ox) / s.cell), j0 = Math.round((SLAB.cz - SLAB.hz - s.oz) / s.cell), j1 = Math.round((SLAB.cz + SLAB.hz - s.oz) / s.cell); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * s.S + i; s.h[k] = SLAB.bed; s.l[k] = 0; s.hard[k] = 1; } s.touch(i0, j0, i1, j1, false); for (const p of d.piles) p.top = .03; d.setPiles(PILES, 6);
     d.place(-9.4, -5.4, .5); this.house.form.setEnabled(true); this.house.mat7.setEnabled(true); g.show('pump', true); P.place(1.6, -9.6, 0); P.nozzle.set(0, 3, SLAB.cz); g.pour = SLAB; g.concrete = new Concrete(g.ter, SLAB.cx - SLAB.hx, SLAB.cz - SLAB.hz, SLAB.hx * 2, SLAB.hz * 2, SLAB.top, SLAB.top - SLAB.bed); P.concrete = g.concrete; P.rate = 2.1; g.active = 'pump'; g.camD = 17; g.userOrbit = 0; g.hud.meter(null); g.tut = ''; g.scn.clearProps();
   }
 
@@ -98,7 +100,7 @@ export class Hillside {
     if (this.nextSlide < 2 && t > [55, 115][this.nextSlide] && g.prog < .97) { this.nextSlide++; this.slide(GX - 2.6, GX + 3, 5.6, 11.5, .16, .9); for (let i = 0; i < 7; i++) s.deposit(GX + (Math.random() - .5) * 2.4, 5 + (Math.random() - .3) * 1.6, .42, .7); g.hud.toast('slide', '', true, 2000); }
     const z0 = 5, sp = R.speed(GX, z0); if (sp > .5 && Math.random() < dt * 9 * Math.min(1, sp)) { const x = GX + (Math.random() - .5) * 2; g.fx.puffs.splash(x, s.height(x, z0) + R.at(x, z0) + .05, z0, (Math.random() - .5) * .6, .9, -sp * .6, .4, .3); }
     g.hud.objective(['excavator'], g.prog); g.hud.meter({ v: clamp((this.top + .25) / .75), line: (SLAB.top + .25) / .75, bad: over > 0 });
-    if (g.prog >= 1) { this.calm += dt; if (this.calm > 6 && over < 0) g.complete(); } else { this.calm = 0; if (t > PEAK + 60 && over < 0) g.complete(); }
+    if (g.prog >= 1) { this.calm += dt; if (this.calm > 1.8 && over < 0) g.complete(); } else { this.calm = 0; if (t > PEAK + 60 && over < 0) g.complete(); }
     g.thunderT -= dt; if (g.thunderT < 0) { g.thunderT = 8 + Math.random() * 13; g.sky.flash = 1; g.later(.5 + Math.random() * 1.6, () => g.snd.play('thunder', .5 + Math.random() * .5)); }
   }
 

@@ -8,12 +8,14 @@ import { boarding, boardPatient, brake, douse, FIRES, hospital } from './events'
 import { RIGAT, type Zone } from './places'
 import { VALLEY_MISSIONS } from './valley'
 import { bits, breath, clamp, hdist, lerp, smooth, V } from '../core/math'
+import { eyeMission } from './eye'
+import { turbineTop } from './offshore'
 import { rotorWind } from './wash'
 import { freight } from './sling'
 import { save, store } from '../core/save'
 export type Kit = 'std' | 'tank' | 'double' | 'calm'
 export type Step = Generator<() => boolean, void, unknown>
-export interface Mission { id: string; no: string; name: string; weather: string; place: string; need: number; total: number; reward: number; par: number; fuel: number; /** 起飛時油箱幾成滿 */ fill?: number; /** 每日出勤的日期 */ key?: string; /** 今天帶的裝備 */ kit?: Kit; run: (g: Game, scene: boolean) => Step; /** 沒寫就是主線 */ kind?: 'story' | 'daily' | 'patrol'; mod?: WeatherMod; zones?: Zone[]; power?: boolean; anchorage?: boolean; /** 從檢查點重來時保留已救的人 */ staged?: boolean; finish?: (g: Game, t: number) => void }
+export interface Mission { id: string; no: string; name: string; weather: string; place: string; need: number; total: number; reward: number; par: number; fuel: number; /** 起飛時油箱幾成滿 */ fill?: number; /** 每日出勤的日期 */ key?: string; /** 今天帶的裝備 */ kit?: Kit; run: (g: Game, scene: boolean) => Step; /** 沒寫就是主線 */ kind?: 'story' | 'daily' | 'patrol'; mod?: WeatherMod; zones?: Zone[]; power?: boolean; anchorage?: boolean; offshore?: boolean; eye?: boolean; /** 從檢查點重來時保留已救的人 */ staged?: boolean; finish?: (g: Game, t: number) => void }
 const HQ = '基地', SW = '救生員', DOC = '醫官', wait = (g: Game, s: number) => { const t = g.time; return () => g.time - t > s }
 export const padTop = PAD.y + PADH
 export const home = function* (g: Game, line: string): Step {
@@ -26,7 +28,7 @@ function* hoistAll(g: Game, done: () => boolean): Step { yield () => done() }
 export const MISSIONS: Mission[] = [
   { id: 'm1', no: '01', name: '第一趟救援', weather: 'clear', place: '北方三島海域', need: 1, total: 2, reward: 350, par: 150, fuel: 460, staged: true,
     *run(g, scene) {
-      const s = yield* bits(cutterS(g.scene)); s.pos.set(166, 0, -21); s.heading = 0.75; g.addShip(s, 0); yield breath; const b = g.saved('釣客') ? null : g.victim('swimmer', '釣客', null, V(236, 0, 46)); if (b) { b.drift.set(0.12, 0, 0.10); b.found = false }
+      const s = g.firstCutter ?? (yield* bits(cutterS(g.scene))); g.firstCutter=undefined; s.pos.set(166, 0, -21); s.heading = 0.75; g.addShip(s, 0); yield breath; const b = g.saved('釣客') ? null : g.victim('swimmer', '釣客', null, V(236, 0, 46)); if (b) { b.drift.set(0.12, 0, 0.10); b.found = false }
       yield breath
       // 第一個人：船尾就有人揮手。靠近後按一次吊鉤，接人與收索連著做完
       const a = g.saved('水手') ? null : g.victim('crew', '水手', s, V(0, s.deckY(-13) + 0.12, -13), 'wave'); if (scene || !a) g.place(V(150, 36, -34), 0.85); else {
@@ -36,7 +38,7 @@ export const MISSIONS: Mission[] = [
       // 第二個人：看著橘煙自己飛過去
       if (b && b.state === 'wait') { b.found = true; g.fx.smokeAt = b.pos; g.radio(HQ, '還有一個！看那道橘煙。', '還有一個') } g.goal('救人', () => (b && b.state === 'wait' ? b : g.nearestWaiting())?.center() ?? null, 12)
       yield () => (g.waiting() === 0 && !g.winch.out) || g.enough(1, 90); g.fx.smokeAt = null; yield* homeward(g, g.aboard > 1 ? '兩個都在，回家！' : '做得好，回家。') } },
-  { id: 'm2', no: '02', name: '漁船擱淺', weather: 'dusk', place: '沉船角礁區', need: 1, total: 2, reward: 650, par: 170, fuel: 430,
+  { id: 'm2', staged: true, no: '02', name: '漁船擱淺', weather: 'dusk', place: '沉船角礁區', need: 1, total: 2, reward: 650, par: 170, fuel: 430,
     *run(g, scene) {
       const at = V(-430, 0, 560), s = makeTrawler(g.scene), rf = makeReef(g.scene, g.ocean, at, 0.6, 2); g.extra.push(rf); s.pos.copyFrom(at); s.heading = 0.6; s.list = 0.27; s.trim = 0.10; s.sink = -0.7; s.response = 0.30; g.addShip(s, 0); yield breath
       const y = s.deckY(1.5), a = g.victim('oilskin', '船長', s, V(0.3, y + 4.52, 3.6), 'wave'), c = g.victim('crew', '甲板員', null, V(at.x + 48, 0, at.z - 26)); c.drift.set(0.35, 0, 0.30); c.light(true)
@@ -44,7 +46,7 @@ export const MISSIONS: Mission[] = [
       g.goal('去救漁船', () => at, 60); yield () => hdist(g.fl.pos, at) < 140; g.checkpoint(); g.radio('順漁發', '有人掉進海裡了！'); g.goal('救人', () => { const w = g.nearestWaiting(); return w ? w.center() : at }, 12); const TL = 300 * g.ease; g.setTimer(TL, '船體解體')
       let big = false; const t0 = g.time; g.tick = (dt) => { const k = Math.min(g.soft ? 0.8 : 2, (g.time - t0) / TL); s.list = lerp(s.list, 0.27 + 0.20 * k + (big ? 0.16 : 0), dt * 0.7); s.sink = lerp(s.sink, -0.7 + 1.5 * k, dt); if (!big && (g.aboard >= 1 || k > 0.55)) { big = true; g.bigWave(at); g.radio(SW, '瘋狗浪！小心桅杆！', '瘋狗浪！') } if (k >= 1) if (a.state === 'wait') g.lose(a, '船體解體') }
       yield* hoistAll(g, () => (g.waiting() === 0 && !g.winch.out) || g.enough(1, 75)); g.setTimer(0); g.tick = null; if (g.aboard === 0) { g.fail('沒有人獲救'); return } yield* homeward(g, g.aboard === 2 ? '兩個都在，回家！' : '盡力了，回來吧。') } },
-  { id: 'm3', no: '03', name: '暴雨夜搜', weather: 'night', place: '外海搜索區', need: 1, total: 2, reward: 900, par: 420, fuel: 480,
+  { id: 'm3', staged: true, no: '03', name: '暴雨夜搜', weather: 'night', mod:{moonlight:true}, place: '外海搜索區', need: 1, total: 2, reward: 900, par: 420, fuel: 480,
     *run(g, scene) {
       const lkp = V(-260, 0, 700), cur = V(0.30, 0, 0.17), mins = 16, off = V(cur.x * 60 * mins, 0, cur.z * 60 * mins), c = lkp.add(off), a0 = Math.random() * 6.28, d0 = 45 + Math.random() * 45, p1 = V(c.x + Math.cos(a0) * d0, 0, c.z + Math.sin(a0) * d0), p2 = V(c.x - Math.cos(a0 + 0.7) * (d0 + 20), 0, c.z - Math.sin(a0 + 0.7) * (d0 + 20))
       const a = g.victim('crew', '二副', null, p1), b = g.victim('crew', '水手', null, p2); for (const v of [a, b]) { v.drift.set(cur.x, 0, cur.z); v.found = false; v.light(true) } { const u = lkp.subtract(PAD); u.y = 0; u.normalize(); const T: Vector3[] = []; for (let d = 205; d > 20; d -= 38) T.push(lkp.subtract(u.scale(d))); for (let k = 1; k < 9; k++) T.push(lkp.add(off.scale(k / 8.6))); g.trail(T, lkp) } /* 漂流物和求救燈從眼前一路排到搜索區 */
@@ -53,7 +55,7 @@ export const MISSIONS: Mission[] = [
       let f1 = g.time + 16, n = 0; g.tick = () => { const v = a.state === 'wait' && !a.found ? a : b.state === 'wait' && !b.found ? b : null; if (v && g.time > f1 && n < 4) { n++; f1 = g.time + 48; g.flare(v.pos); if (n === 1) g.radio(SW, '信號彈！在那邊！', '信號彈！') } }
       yield () => g.anyFound(); g.goal('吊起來', () => { const w = g.nearestWaiting(); return w ? w.center() : c }, 12); g.setTimer(330 * g.ease, '失溫'); const t0 = g.time; const old = g.tick; let lookFor = false; g.tick = (dt) => { old?.(dt); const need = g.waiting() > 0 && !g.nearestWaiting() && !g.winch.riders.length; if (need !== lookFor) { lookFor = need; if (need) { g.radio(HQ, '還有一個人！', '還有一個'); g.goal('找另一個人', () => g.seek(c), 150) } else if (g.waiting() > 0) g.goal('吊起來', () => { const w = g.nearestWaiting(); return w ? w.center() : g.seek(c) }, 12) } if (g.time - t0 > 330 * g.ease) for (const v of [a, b]) if (v.state === 'wait') g.lose(v, '失溫') }
       yield () => (g.waiting() === 0 && !g.winch.out) || g.enough(1, 90); g.tick = null; g.setTimer(0); g.chart = null; if (!g.aboard) { g.fail('沒有人獲救'); return } yield* home(g, '跟著燈塔回家。') } },
-  { id: 'm4', no: '04', name: '海源輪的最後一吊', weather: 'typhoon', place: '颱風暴風圈', need: 3, total: 7, reward: 1600, par: 480, fuel: 620,
+  { id: 'm4', staged: true, no: '04', name: '海源輪的最後一吊', weather: 'typhoon', place: '颱風暴風圈', need: 3, total: 7, reward: 1600, par: 480, fuel: 620,
     *run(g, scene) {
       const at = V(260, 0, 820), s = makeCargo(g.scene); s.pos.copyFrom(at); s.heading = -0.5; s.list = 0.16; s.trim = 0.02; g.addShip(s, 0, 9); yield breath; const y = s.deckY(-40), by = y + 11.2, cy = s.deckY(0) + 1.12 + 2.62, fy = s.deckY(41)
       const br = [g.victim('crew', '輪機長', s, V(8.5, by + 0.1, -41.9), 'wave'), g.victim('crew', '二管輪', s, V(8.4, by + 0.1, -40.6), 'cling')], mid = [g.victim('crew', '水手長', s, V(3.4, cy, -5.6), 'wave'), g.victim('oilskin', '廚師', s, V(5.0, cy, -7.6), 'cling')], bow = [g.victim('oilskin', '實習生', s, V(1.2, fy + 0.15, 40.5), 'wave'), g.victim('crew', '大副', s, V(-0.6, fy + 0.15, 41.8), 'cling')]
@@ -71,13 +73,13 @@ export const MISSIONS: Mission[] = [
       g.tick = (dt) => { const k = Math.min(g.soft ? 0.8 : 1, (g.time - t1) / (120 * g.ease)); s.list = lerp(s.list, l0 + 0.18 * k, dt * 0.5); s.trim = lerp(s.trim, r0 + 0.34 * k * k, dt * 0.5); s.sink = lerp(s.sink, k0 + 5 * k * k, dt * 0.5); g.boil(s, k); if (g.time > gu) { gu = g.time + 13 + Math.random() * 5; g.hint('強陣風！'); g.env.triggerGust(13) } if ((k >= 1 || (g.soft && g.time - t1 > 90)) && cap.state === 'wait') g.lose(cap, '與船同沉') }
       yield () => cap.state !== 'wait'; if (cap.state === 'hook') g.radio(SW, '抓到船長了！快走！', '快走！'); yield () => !g.winch.out; g.setTimer(0); const t2 = g.time, l1 = s.list, r1 = s.trim, k1 = s.sink; g.radio(HQ, '全員離船。'); g.goal('拉高！', null); g.cine(s.pos, 15)
       g.tick = (dt) => { const k = clamp((g.time - t2) / 14); s.list = lerp(s.list, l1 + 0.3 * k, dt); s.trim = r1 + (1.05 - r1) * k * k; s.sink = k1 + 62 * k * k * k; g.boil(s, 1.6 * (1 - k * 0.4)) }; g.snd.creak(1.3); yield wait(g, 14.5); g.tick = null } },
-  { id: 'm5', no: '05', name: '風機上的人', weather: 'gold', place: '離岸風場', need: 1, total: 2, reward: 1300, par: 190, fuel: 560, zones: ['farm'],
+  { id: 'm5', staged: true, no: '05', name: '風機上的人', weather: 'gold', place: '離岸風場', need: 1, total: 2, reward: 1300, par: 190, fuel: 560, zones: ['farm'],
     *run(g, scene) {
       const F = g.zone('farm') as WindFarm, i = 5, at = F.deck(i), sea = V(F.at[i].x - 70, 0, F.at[i].z - 95), vs = [g.victim('crew', '維修技師', F, F.deck(i, 0, -6.4).subtract(F.pos), 'wave')], w = g.victim('crew', '船務員', null, sea); w.drift.set(0.12, 0, -0.10); w.light(true); g.fx.smokeAt = w.pos
       g.enter(F.at[i], 230, 104, V(F.at[i].x - Math.sin(F.yaw) * 300, 0, F.at[i].z - Math.cos(F.yaw) * 300)); /* 從機尾那一側進場，不必繞過葉片 */ if (!scene) { g.radio(HQ, '風機上一個，海裡一個。', '兩個人！') }
       const T: Record<string, number> = { 海上: 250 * g.ease, 機艙: 330 * g.ease }; vs.forEach((v) => (v.group = '機艙')); w.group = '海上'; g.goal('去風場', () => V(at.x, 60, at.z), 60); yield () => hdist(g.fl.pos, at) < 330; g.checkpoint(); const t0 = g.time; g.groups = Object.keys(T).map((k) => ({ name: k, left: () => (g.soft ? Infinity : T[k] - (g.time - t0)), n: () => { let n = 0; for (const v of g.victims) if (v.group === k && v.state === 'wait') n++; return n }, at: () => null })); g.radio('維修技師', '小陳掉下去了！')
       g.tick = () => { const e = g.time - t0; if (e > T.海上 && w.state === 'wait') g.lose(w, '失溫了'); if (e > T.機艙) for (const v of vs) if (v.state === 'wait') g.lose(v, '被葉片掃落') }; yield* brake(g, F, i, [...vs, w], at); g.groups = []; g.fx.smokeAt = null; g.tick = null; if (!g.aboard) { g.fail('沒有人獲救'); return }
-      g.checkpoint(2); F.spin[i] = 1.3; g.snd.creak(1.4); g.radio(SW, '葉片要斷了！快走！', '快走！'); { const e = V(F.at[i].x - Math.sin(F.yaw) * 190, g.fl.pos.y, F.at[i].z - Math.cos(F.yaw) * 190); g.goal('快離開', () => e, 12) } /* 往機尾那一側飛出去 */ yield () => hdist(g.fl.pos, F.at[i]) > 75 || g.fl.pos.y > 150 || g.fl.pos.y < 26; const c = F.at[i]; F.snap_(i); g.snd.crash(); g.shakeBy(1.2); g.cine(V(c.x, 52, c.z), 7.5); let hit = false; g.tick = () => { const p = F.fallen; if (!hit && p && p.y < 4) { hit = true; g.fx.splash(V(p.x, 1, p.z), 260, 22, 1.4); g.snd.splash(1.8); g.snd.thud(1) } }; yield wait(g, 7.4); g.tick = null; yield* homeward(g, g.aboard === 2 ? '回來吧，晚餐還熱著。' : '盡力了，回來吧。') } },
+      g.checkpoint(1+g.aboard); F.spin[i] = 1.3; g.snd.creak(1.4); g.radio(SW, '葉片要斷了！快走！', '快走！'); { const e = V(F.at[i].x - Math.sin(F.yaw) * 190, g.fl.pos.y, F.at[i].z - Math.cos(F.yaw) * 190); g.goal('快離開', () => e, 12) } /* 往機尾那一側飛出去 */ yield () => hdist(g.fl.pos, F.at[i]) > 75 || g.fl.pos.y > 150 || g.fl.pos.y < 26; const c = F.at[i]; F.snap_(i); g.snd.crash(); g.shakeBy(1.2); g.cine(V(c.x, 52, c.z), 7.5); let hit = false; g.tick = () => { const p = F.fallen; if (!hit && p && p.y < 4) { hit = true; g.fx.splash(V(p.x, 1, p.z), 260, 22, 1.4); g.snd.splash(1.8); g.snd.thud(1) } }; yield wait(g, 7.4); g.tick = null; yield* homeward(g, g.aboard === 2 ? '回來吧，晚餐還熱著。' : '盡力了，回來吧。') } },
   { id: 'm6', no: '06', name: '海神平台大火', weather: 'grey', place: '海神平台', need: 1, total: 6, reward: 1700, par: 420, fuel: 640, zones: ['rig'], staged: true,
     *run(g) {
       if (g.stage > 1) { g.place(V(-600, 70, -330), 1.07); yield* home(g, '一個都沒少。回家。'); return }
@@ -113,7 +115,7 @@ MISSIONS.push({
     for (const v of people) {
       const began = g.time
       let hit = false, auto = false, tried = false, misses = 0, rounds = 0, until = 0, next = began + (g.aboard ? 1.4 + g.aboard * 0.45 : 0.4)
-      const ready = () => !hit && (g.time < until || !!g.pilot && g.time>=began+.4)
+      const ready = () => !hit && g.time < until
       g.goal('燈號', () => v.center())
       g.groups = [{ name: '燈號', n: () => 4 - g.aboard, at: () => v.center(), left: () => Math.max(0, (ready() ? until : next) - g.time) }]
       g.setAction({ icon: 'lamp', label: '回應燈號', ready, fn: mine => { hit = true; auto = !mine }, miss: () => { tried = true }, nearMiss: () => { if (++misses >= 3) tried = true } })
@@ -143,4 +145,4 @@ MISSIONS.push({
   },
 })
 
-MISSIONS.push(freight('m14'), freight('m15'), rotorWind('m16'), rotorWind('m17'))
+MISSIONS.push(freight('m14'), freight('m15'), rotorWind('m16'), rotorWind('m17'), turbineTop, eyeMission(false), eyeMission(true))

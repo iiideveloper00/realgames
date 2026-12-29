@@ -14,11 +14,11 @@ export class Pace {
   /** 換關、回前景：重新計時，別把載入的停頓當成跑不動 */
   wait(s = 3) { this.last = 0; this.t = this.n = this.late = this.sum = 0; this.settle = s; }
   /** 這個螢幕更新要不要畫；要畫就回傳離上一格多久（毫秒），不畫回 0 */
-  tick() {
+  tick(title=false) {
     const now = (document.timeline?.currentTime as number | null) ?? performance.now(), d = now - this.lr; this.lr = now; if (d > .02 && d < 40) this.vs += (d - this.vs) * .04;
     if (this.uncap) { const q = this.last ? now - this.last : 16; this.last = now; return q || .01; }
     // 只有真的接近 60 Hz 的螢幕每次都畫（61 Hz 的螢幕照算會每秒掉一格）；再快的一律照時間點
-    const step = 1000 / this.cap, slack = Math.min(2.5, this.vs * .3); if (this.last && now < this.due - slack && !(this.cap === 60 && this.vs > 15.6)) return 0;
+    const cap=title ? 30 : this.cap, step = 1000 / cap, slack = Math.min(2.5, this.vs * .3); if (this.last && now < this.due - slack && !(cap === 60 && this.vs > 15.6)) return 0;
     const raw = this.last ? now - this.last : step; this.last = now; /* 晚到的記著，下一格提早補回來；欠超過一格就算了；差一點點就慢慢對齊螢幕節拍，不要停在邊緣時快時慢 */ const off = now - this.due; this.due = Math.abs(off) > step ? now + step : this.due + step + (Math.abs(off) < slack ? off * .1 : 0); return raw;
   }
   /** 每畫一格報一次；playing＝正在玩 */
@@ -41,7 +41,7 @@ export class Pace {
 /** 正式渲染迴圈與測試共用的單格入口。 */
 export function runFrame(game: { loading: boolean; frozen: boolean; state: string }, pace: Pace, frame: (dt: number) => void) {
   if (document.hidden || game.loading || game.frozen) { pace.wait(1); return; }
-  const raw = pace.tick();
+  const raw = pace.tick(game.state==='title');
   if (!raw) return;
   frame(Math.min(.05, raw / 1000));
   pace.note(raw, game.state === 'play' || game.state === 'free');

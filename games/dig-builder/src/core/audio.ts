@@ -34,7 +34,7 @@ export class Sound {
   }
   suspend() { this.ctx?.suspend(); this.line?.pause(); for (const e of Object.values(this.el)) e.pause(); }
   resume() { if (!this.ctx) return; this.ctx.resume().catch(() => { }); if (this.cur) this.el[this.cur]?.play().catch(() => { }); }
-  music(name: string, prepare = false) { if (this.cur === name) return; const old = this.el[this.cur]; this.cur = name; if (!this.ctx) return; if (old) { const o = old; let v = o.volume; clearInterval(this.fade.get(o)); const t = window.setInterval(() => { v -= .06; if (v <= 0) { o.pause(); clearInterval(t); } else o.volume = v; }, 60); this.fade.set(o, t); } if (!name) return; let e = this.el[name]; if (!e) { e = this.el[name] = new Audio(`audio/${name}.m4a`); e.loop = true; this.ctx.createMediaElementSource(e).connect(this.mus); } clearInterval(this.fade.get(e)); /* 上一次淡出還沒完，不能讓它把剛開始的又關掉 */ e.volume = 1; if (!prepare) e.play().catch(() => { }); }
+  music(name: string, prepare = false) { if (this.cur === name) return; const old = this.el[this.cur]; this.cur = name; if (!this.ctx) return; if (old) { const o = old; let v = o.volume; clearInterval(this.fade.get(o)); const t = window.setInterval(() => { v -= .06; if (v <= 0) { o.pause(); clearInterval(t); } else o.volume = v; }, 60); this.fade.set(o, t); } if (!name) return; let e = this.el[name]; if (!e) { e = this.el[name] = new Audio(); e.preload = 'none'; e.src = `audio/${name}.m4a`; e.loop = true; this.ctx.createMediaElementSource(e).connect(this.mus); } clearInterval(this.fade.get(e)); /* 上一次淡出還沒完，不能讓它把剛開始的又關掉 */ e.volume = 1; if (!prepare) e.play().catch(() => { }); }
   private fade = new Map<HTMLAudioElement, number>();
   /** 同時最多幾個短音效。一次斷橋會排五十幾個，舊手機會爆音 */
   private live = 0; private room(s: AudioScheduledSourceNode) { this.live++; s.addEventListener('ended', () => { this.live--; }, { once: true }); }
@@ -65,6 +65,13 @@ export class Sound {
     if (!this.ctx || this.ctx.state !== 'running') return; this.log.push(n); if (this.log.length > 60) this.log.shift(); const c = this;
     switch (n) {
       case 'prog': c.tone(523 * p, .13, .07 * v, 'triangle', 5000); c.tone(784 * p, .2, .06 * v, 'triangle', 6000, undefined, c.fx, .07); c.burst('lowpass', 210, .8, .5 * v, .2, .004, 70, c.brown); break;
+      case 'scream':
+        for(let i=0;i<3;i++) {
+          const f=(440+57*i)*p;
+          c.tone(f,.41,.026*v,'triangle',2300,f*1.93,c.fx,i*.078);
+          c.tone(f*1.85,.62,.016*v,'sine',2700,f*1.24,c.fx,.29+i*.078);
+        }
+        c.burst('bandpass',1450,1,.13*v,.95,.18,810); break;
       case 'whistle': c.whistle(.05 * v); break;
       case 'cheer': c.whistle(.05 * v); c.clip(c.cb, .62 * v, c.fx, .1); break;
       case 'scrape': c.burst('bandpass', 900 * p, 1.1, .34 * v, .28, .03, 520 * p); c.burst('lowpass', 260 * p, .8, .5 * v, .22, .02, 120, c.brown); if (Math.random() < .3) c.metal(300 * p, .10 * v, .22); break;

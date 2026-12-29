@@ -130,7 +130,7 @@ export class Excavator extends Machine {
       case 'move': { const [ux, uz, l] = hv(T!.x, T!.z), r = clamp(l, 4.0, 9.7); const x = base.x + ux * r, z = base.z + uz * r, y = gH(x, z); this.dig0 = { x, y, z }; const err = Math.hypot(this.tip.x - x, this.tip.z - z); this.high = err > 1.6 ? this.ridge(x, z) : -99; const q = this.ik(new Vector3(x, err > 1.6 ? Math.max(y + 1.1, this.high + .8) : y + (err > .8 ? 1.1 : .25), z), -112 * D2R); if (err < .55 && this.tip.y < y + .8) set('bite'); return q; }
       case 'bite': { if (T && Math.hypot(T.x - this.dig0.x, T.z - this.dig0.z) > .9 && this.fill < .1) { set('move'); } const { x, y, z } = this.dig0; let ty = y - .64; const L = this.limit(x, z); if (L === 'stop') ty = y; else if (L !== null) ty = Math.max(ty, L); this.dragged = 0; if (this.tip.y < ty + .12 || this.pt > .9) set('drag'); return this.ik(new Vector3(x, ty, z), -118 * D2R); }
       case 'drag': {
-        const [ux, uz, l] = hv(this.dig0.x, this.dig0.z); this.dragged += dt * 2.1 * this.speed / (1 + this.resist * .5); const k = clamp(this.dragged / 2.7), r = Math.max(3.4, l - this.dragged), x = base.x + ux * r, z = base.z + uz * r; let ty = Math.min(this.dig0.y, gH(x, z)) - .72 * (1 - k * .5); const L = this.limit(x, z); if (L === 'stop') { ty = gH(x, z) + .12; if (this.fill > .15) set('lift'); } else if (L !== null) ty = Math.max(ty, L);
+        const [ux, uz, l] = hv(this.dig0.x, this.dig0.z); this.dragged += dt * 3.25 * this.speed / (1 + this.resist * .5); const k = clamp(this.dragged / 2.7), r = Math.max(3.4, l - this.dragged), x = base.x + ux * r, z = base.z + uz * r; let ty = Math.min(this.dig0.y, gH(x, z)) - .72 * (1 - k * .5); const L = this.limit(x, z); if (L === 'stop') { ty = gH(x, z) + .12; if (this.fill > .15) set('lift'); } else if (L !== null) ty = Math.max(ty, L);
         if (k >= 1 || this.fill >= this.cap * .98 || r <= 3.41) set('lift'); return this.ik(new Vector3(x, ty, z), lerp(-120, -158, k) * D2R); }
       case 'lift': { const [ux, uz, l] = hv(this.tip.x, this.tip.z), r = clamp(l, 4.2, 7.2); if (this.pt > .5 && this.tip.y > gH(this.tip.x, this.tip.z) + .9 || this.pt > 1.6) set(this.fill > .02 ? 'carry' : T ? 'move' : 'idle'); return this.ik(new Vector3(base.x + ux * r, Math.max(this.dig0.y, base.y) + 1.9, base.z + uz * r), -186 * D2R); }
       case 'carry': case 'idle': {
@@ -150,15 +150,16 @@ export class Excavator extends Machine {
 
   private manual = false;
   update(dt: number, ctl: Ctl, T: DigTarget | null, real: boolean) {
-    this.manual = real;
+    if (this.waiting && !real && !T && !ctl.drive && !ctl.steer) return;
+    this.waiting = false; this.manual = real;
     const ter = this.ctx.ter; if (!real && T && this.walk && Math.abs(ctl.drive) + Math.abs(ctl.steer) < .05) this.stroll(T, ctl); else this.going = false; crawl(this, this.track, ctl.drive, ctl.steer, dt, 1.7 * this.speed, .31, this.ph);
-    const vm = [1.12, .74, 1.12, 2.2].map(v => v * this.speed), want = [0, 0, 0, 0]; let q: number[] | null = null;
+    const vm = [1.12, .74, 1.12, 2.2].map(v => v * this.speed * (real ? 1 : 1.85)), want = [0, 0, 0, 0]; let q: number[] | null = null;
     if (real) { want[0] = ctl.a * vm[0]; want[2] = ctl.b * vm[2]; want[1] = ctl.c * vm[1]; want[3] = ctl.d * vm[3]; this.phase = 'idle'; }
-    else { q = this.assist(dt, T); const gain = [3.6, 5, 5, 6]; for (let i = 0; i < 4; i++) { const e = i === 0 ? wrapPi(q[0] - this.q[0]) : q[i] - this.q[i]; const lim = i === 0 ? Math.sqrt(2 * 1.5 * Math.abs(e)) : 9; want[i] = clamp(e * gain[i], -Math.min(vm[i], lim), Math.min(vm[i], lim)); } }
+    else { q = this.assist(dt, T); const gain = [6, 7, 7, 8]; for (let i = 0; i < 4; i++) { const e = i === 0 ? wrapPi(q[0] - this.q[0]) : q[i] - this.q[i]; const lim = i === 0 ? Math.sqrt(2 * 5 * Math.abs(e)) : 9; want[i] = clamp(e * gain[i], -Math.min(vm[i], lim), Math.min(vm[i], lim)); } }
     const back = this.phase === 'move' && this.high > -90 && this.pt < 2.5; if (!real && (this.phase === 'lift' || this.phase === 'carry' || this.phase === 'idle' || back)) { const { p } = this.plane(), sc = this.bucketScale, hl = this.w(loc(p, this.q[3], .95 * sc, .6 * sc)), lo = Math.min(hl.y, this.tip.y), g = Math.max(this.ctx.ter.groundAt(hl.x, hl.z), this.ctx.ter.groundAt(this.tip.x, this.tip.z), this.y - .1, back ? this.high - .15 : -99); if (lo < g + .35) want[0] *= .06; }   // 斗還在坑裡先舉高再迴轉
     if (this.forceDump) { if (this.fill > .01) want[3] = 1.6; else this.forceDump = false; }
     // 液壓：總流量有限、挖到硬土變慢、起步有延遲
-    let dem = 0; for (let i = 0; i < 4; i++) dem += Math.abs(want[i]) / vm[i]; const share = dem > 2.1 ? 2.1 / dem : 1, slow = 1 / (1 + this.resist * 1.1); const tau = [3.4, 7, 8, 10];
+    let dem = 0; for (let i = 0; i < 4; i++) dem += Math.abs(want[i]) / vm[i]; const share = dem > 2.1 ? 2.1 / dem : 1, slow = 1 / (1 + this.resist * 1.1); const tau = real ? [3.4, 7, 8, 10] : [7, 10, 11, 12];
     this.resist = damp(this.resist, 0, 5, dt); let act = 0;
     for (let i = 0; i < 4; i++) { const t = want[i] * share * (i ? slow : 1); this.qv[i] = damp(this.qv[i], t, tau[i], dt); act += Math.abs(this.qv[i]) / vm[i]; }
     const old = [...this.q]; this.q[0] = wrapPi(this.q[0] + this.qv[0] * dt); for (let i = 1; i < 4; i++) this.q[i] += this.qv[i] * dt; const free = [...this.q];
@@ -210,7 +211,12 @@ export class Excavator extends Machine {
     this.q[1] = (40 + 8 * Math.sin(t * 1.48)) * D2R;
     this.pose();
   }
-  resetArm() { this.q = [0, 42 * D2R, -72 * D2R, -150 * D2R]; this.qv = [0, 0, 0, 0]; this.fill = 0; this.phase = 'idle'; this.lastTip = null;
+  private waiting = false;
+  readyAt(x: number, z: number) {
+    this.tip.set(x, this.ctx.ter.groundAt(x,z) + .18, z);
+    this.q = this.ik(this.tip, -112 * D2R); this.pose(); this.waiting = true;
+  }
+  resetArm() { this.waiting = false; this.q = [0, 42 * D2R, -72 * D2R, -150 * D2R]; this.qv = [0, 0, 0, 0]; this.fill = 0; this.phase = 'idle'; this.lastTip = null;
     this.soilMesh.setEnabled(false); this.hyd = this.load = this.resist = 0; this.rpm = 1;
     this.dumping = this.forceDump = false; this.pose(); }
   cabView() { return { eye: this.toWorld([-.9, 2.62, .35], this.swing), look: this.toWorld([-.2, .9, 6], this.swing) }; }

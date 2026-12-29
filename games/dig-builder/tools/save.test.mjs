@@ -283,3 +283,33 @@ test('27 海峽已通車的存檔只補山路欄位，保留原先星星、工�
   assert.ok(await a.store(s));
   assert.deepEqual(a.load(),s);
 });
+
+test('29 山路通關舊檔只補樂園，選過的軌道和每日進度分開保存',async()=>{
+  data.clear();
+  const a=await import('../src/core/save.ts?park29');
+  const before=a.fresh(); delete before.park;
+  Object.assign(before,{done:24,money:98340,seen:['k:dig:1']});
+  Object.assign(before.rescue,{best:3,last:20261109,stars:2});
+  before.tunnel.crossing=3; before.port.ships=19;
+  data.set(key,JSON.stringify(before));
+  const s=a.load();
+  assert.deepEqual(s,{...before,park:{junior:0,pier:0,last:0,stars:0,record:0}});
+  s.park.small={day:0,rails:['rise','bend'],wheel:0,moved:true,seconds:15,aids:1};
+  s.park.daily={...s.park.small,day:20261110,rails:['flat']};
+  assert.ok(await a.store(s));
+  assert.deepEqual(a.load(),s);
+});
+
+test('30 損壞的主檔只讀備份，未知版拒絕回寫，地形不可越界',async()=>{
+  data.clear();
+  const a=await import('../src/core/save.ts?guard30');
+  const s=a.load();s.money=6400;assert.ok(await a.store(s));
+  s.money=7400;assert.ok(await a.store(s));
+  data.set(key,'{');
+  const r=a.load();assert.equal(r.money,6400);assert.equal(await a.store(r),false);assert.equal(data.get(key),'{');
+  data.set(key,'{"v":9}');
+  const n=a.load();n.money=10;assert.equal(await a.store(n),false);assert.equal(data.get(key),'{"v":9}');
+  const c={m:9,t:1,stage:0,fuel:1,cost:0,acc:0,extra:[.1,0,1,2],soil:''};
+  assert.ok(a.validCheck(c,false));
+  for(const soil of ['!',btoa('x'),btoa(String.fromCharCode(255,255).repeat(3))]) assert.ok(!a.validCheck({...c,soil},false));
+});

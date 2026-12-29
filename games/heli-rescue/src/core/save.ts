@@ -5,9 +5,9 @@ export type FacKey = 'radar' | 'fuel' | 'med' | 'shop' | 'dorm' | 'hangar' | 'ma
 /** 救援名冊的一筆 */
 export interface LogRow { n: string; r: string; w: string; d: string }
 /** 某一天的出勤成績：s 分數、g 完成幾個條件、n 救了幾人、t 秒數 */
-export interface DayRec { s: number; g: number; n: number; t: number; /** 那天飛的是山谷那一份（舊紀錄沒有這一欄，一定是海上） */ valley?: boolean; power?: boolean; anchorage?: boolean }
+export interface DayRec { s: number; g: number; n: number; t: number; /** 那天飛的是山谷那一份（舊紀錄沒有這一欄，一定是海上） */ valley?: boolean; power?: boolean; anchorage?: boolean; offshore?: boolean; eye?: boolean }
 /** 每日出勤飛到一半：哪一天、做完幾件、當時的狀態。關掉 App 也能接著飛 */
-export interface Resume { key: string; n: number; s: any; /** 飛的是山谷還是海上那一份（舊存檔沒有這一欄，一定是海上） */ valley?: boolean; power?: boolean; anchorage?: boolean }
+export interface Resume { key: string; n: number; s: any; /** 飛的是山谷還是海上那一份（舊存檔沒有這一欄，一定是海上） */ valley?: boolean; power?: boolean; anchorage?: boolean; offshore?: boolean; eye?: boolean }
 export interface CargoSave {
   n: number; back: boolean; x: number; z: number; angle: number; omega: number
   pitch?: number; rate?: number; vx?: number; vz?: number
@@ -18,6 +18,8 @@ export interface WashSave {
   errors:number; used:boolean; assist:boolean; stall:number; lowered:boolean; steer:number; departure:number
 }
 export interface Save {
+  flights?: Record<string, { n: number; s: import('../game/game').Snap; weather: string }>
+  ongoing?: string
   wash?: Partial<Record<'m16'|'m17',WashSave>>
   washLast?: 'm16'|'m17'
   cargo?: Partial<Record<'m14' | 'm15', CargoSave>>
@@ -64,7 +66,7 @@ export function sandbox() { if (K === 'heli-rescue-test') return; K = 'heli-resc
 export function storeSky(sky: string) {
   if (K !== 'heli-rescue-test') try { localStorage.setItem('heli-rescue-sky', sky) } catch { /* 無痕模式 */ }
 }
-const def = (): Save => ({ v: 3, money: 0, up: { fuel: 0, winch: 0, light: 0, stab: 0 }, done: {}, assist: 0, quality: 'auto', sfx: 0.9, music: 0.6, voice: 0.9, vib: true, sens: 1, tut: false, auto: 0, res: 1, eco: false, log: [], saved: 0, fac: {}, daily: {}, dbest: 0, patrol: { best: 0, n: 0 }, stat: { flights: 0, hoists: 0, smooth: 0, ops: 0, fires: 0, patients: 0 }, tips: {}, mile: 0, skin: 0, resume: null })
+const def = (): Save => ({ v: 3, flights: {}, ongoing: undefined, money: 0, up: { fuel: 0, winch: 0, light: 0, stab: 0 }, done: {}, assist: 0, quality: 'auto', sfx: 0.9, music: 0.6, voice: 0.9, vib: true, sens: 1, tut: false, auto: 0, res: 1, eco: false, log: [], saved: 0, fac: {}, daily: {}, dbest: 0, patrol: { best: 0, n: 0 }, stat: { flights: 0, hoists: 0, smooth: 0, ops: 0, fires: 0, patients: 0 }, tips: {}, mile: 0, skin: 0, resume: null })
 export let save: Save = def()
 /** 上次讀到或寫進去的原文：和現在存著的不一樣，表示另一個分頁飛了更新的進度，這一頁就不能再寫，免得蓋回去 */
 let raw: string | null = null
@@ -118,7 +120,8 @@ function current(key: string) {
 }
 function commit(key: string) {
   try {
-    if (!current(key) || !journal || localStorage.getItem(own) !== journal) return false
+    if (!current(key)) return false
+    if (!journal || localStorage.getItem(own) !== journal) { onSave.lost(true); return false }
     const entry = JSON.parse(journal), s = JSON.stringify(entry.save)
     delete entry.base
     const next = JSON.stringify(entry)
@@ -126,6 +129,10 @@ function commit(key: string) {
     localStorage.setItem(key, s); raw = s
     if (localStorage.getItem(own) === journal) localStorage.removeItem(own)
     journal = null; retireInherited()
+    // 只有新版復原檔與主檔都已落盤，才回收先前中斷、確定已過期的快照。
+    for (const { k, p } of candidates()) {
+      if (p.rev <= revision && p.id && parse(localStorage.getItem(k))?.id === p.id) localStorage.removeItem(k)
+    }
     try { localStorage.setItem(B, s) } catch { /* 另有獨立復原紀錄 */ }
     if (staged === requested) onSave.lost(false)
     return true
@@ -167,7 +174,8 @@ export async function store(): Promise<boolean> {
     // 兩種鎖都不能用時僅保留可復原的私有快照，不在鎖外覆寫共用主檔。
     const fallback = () => {
       queue = undefined
-      if (!current(key) || !journal || localStorage.getItem(own) !== journal) return false
+      if (!current(key)) return false
+      if (!journal || localStorage.getItem(own) !== journal) { onSave.lost(true); return false }
       retireInherited()
       inherited = [{ k: own, p: JSON.parse(journal) }]
       journal = null

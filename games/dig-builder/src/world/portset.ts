@@ -60,6 +60,35 @@ export class PortSet extends Stages {
   private fixed: Mesh[] = []; private bmesh: Mesh | null = null; private bkey = ''; private stackM: Mesh | null = null; private stackN = -1; crane!: Mesh; trolley!: Mesh;
   constructor(scene: Scene, paint: PBRMaterial, cast: (m: Mesh) => void) { super(scene, paint, cast); this.build(); this.show(false); }
   private put(g: Geo, n: string, cast = true) { const m = g.mesh(n, this.scene, this.paint); if (cast) this.cast(m); m.receiveShadows = true; m.isPickable = false; m.freezeWorldMatrix(); this.fixed.push(m); return m; }
+  private trail?:Mesh;
+  island(on:boolean){
+    if(on && !this.trail){
+      const g=new Geo(),r=rng(2411);
+      // 從塔座繞往引道，步道避開待吊裝的塔節與吊車回轉區。
+      for(let i=0;i<23;i++){
+        const x=43.9+.45*i,z=13.1+.19*i+Math.sin(i*.31)*.46;
+        g.box(.48,.18,1.08+r()*.21,i%4?C2:C,.018,
+          {p:[x,portHeight(x,z,24)-.04,z],r:[0,-.39-.21*Math.cos(i*.31),0]});
+        if(i%4===1) {
+          const y=portHeight(x,z+.83,24);
+          g.rod([x,y-.14,z+.83],[x,y+.7,z+.83],.078,SURF.wood,6);
+        }
+      }
+      for(const [cx,cz] of [[37,9],[39,15],[46,10],[48,1.2],[54,12],[59,2],[57,15],[42,2]]){
+        for(let j=0;j<10;j++){
+          const x=cx+(r()-.5)*3.6,z=cz+(r()-.5)*2.2,y=portHeight(x,z,24),w=.22+r()*.69;
+          if(y<.2 || Math.hypot(x-LIGHT.x,z-LIGHT.z)<3.35) continue;
+          const shrub=j%3!==0;
+          const c:Surf=shrub?{...SURF.bark,c:[.038+r()*.067,.103+r()*.11,.023]}:j%2?C2:SURF.track;
+          g.lathe([[.59,-.65],[1,.18],[.68,.63],[.1,.84]],6,c,
+            {p:[x,y-.08,z],s:[w,w*(shrub?1.32:.89),w*.84],r:[.32*r(),r()*6,r()*.4]});
+        }
+      }
+      this.trail=g.mesh('islandTrail',this.scene,this.paint); this.trail.receiveShadows=true;
+      this.cast(this.trail); this.trail.freezeWorldMatrix();
+    }
+    this.trail?.setEnabled(on);
+  }
   private build() {
     { // 岸壁：鋼板樁、老舊的面、防舷材、繫船柱
       const g = new Geo(), stain=rng(321), L = QUAY.x1 - QUAY.x0, cx = (QUAY.x0 + QUAY.x1) / 2, z = QUAY.z; for (let i = 0; i < L / .7; i++) { const x = QUAY.x0 + .35 + i * .7; const dz=z+(i&1?.08:-.04), k=.54+stain()*.64;
@@ -133,7 +162,7 @@ export class PortSet extends Stages {
   }
   /** 停在旁邊的小船 */
   boats(): Mesh[] { return [fisher(HULL.teal), fisher(HULL.red), cargoShip(HULL.green, 1, 2)].map((g, i) => g.mesh('boat' + i, this.scene, this.paint)); }
-  show(on: boolean) { for (const m of this.boxes) m.setEnabled(false); for (const m of this.fixed) m.setEnabled(on); if (!on) { this.more?.setEnabled(false); this.lamps?.setEnabled(false); this.finish([2, 4, 5], -1); this.bmesh?.setEnabled(false); this.stackM?.setEnabled(false); } }
+  show(on: boolean) { for (const m of this.boxes) m.setEnabled(false); for (const m of this.fixed) m.setEnabled(on); if (!on) { this.island(false); this.more?.setEnabled(false); this.lamps?.setEnabled(false); this.finish([2, 4, 5], -1); this.bmesh?.setEnabled(false); this.stackM?.setEnabled(false); } }
   /** done：2＝碼頭好了、4＝燈塔好了 */
   set(quay: boolean, tower: boolean, cx = 0) { this.show(true); this.finish([2], quay ? 9 : -1); this.finish([5], quay ? 9 : -1); this.finish([4], tower ? 9 : -1); this.trolley.setEnabled(quay); this.trolley.position.set(cx, 0, -15.7); const m = this.whole[5]; if (m && m.position.x !== cx) { m.unfreezeWorldMatrix(); m.position.x = cx; m.computeWorldMatrix(true); m.freezeWorldMatrix(); } }
 }

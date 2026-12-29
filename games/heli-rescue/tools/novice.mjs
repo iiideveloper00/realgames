@@ -1,7 +1,7 @@
 // node tools/novice.mjs — 真實任務、操控、投影與選單。只有繪圖、音訊、儲存裝置及船模是替身。
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import {db,MISSIONS,daily,V,PAD,PADH,setup,mockWind,cargoFlight,noop,Quaternion} from './u_rescue.mjs'
+import {IC,rng,OPS,db,MISSIONS,daily,V,PAD,PADH,setup,mockWind,mockTop,cargoFlight,noop,Quaternion} from './u_rescue.mjs'
 // 讀正式樣式的單桿尺寸、瀏海最小邊距及進場最大縮放，左右手各驗一次。
 const css=readFileSync('src/ui/style.css','utf8')
 function buttonBounds(W,H){
@@ -37,9 +37,18 @@ function session(n,W,H){
   const farm=Object.assign(g.cutter(),{spin:[],at:Array(12).fill(V(1000,0,280)),yaw:0,deck:(_,x=0,z=0)=>V(1000+x,86,280+z),snap_:noop})
   g.zone=id=>id==='farm'?farm:{toWorld:p=>p.add(V(-900,0,-500))}
   g.fire.add=(p,size,k,smoke)=>{const f={p,size,k,smoke};g.fire.list.push(f);return f}
-  g.fire.dump=g.fire.remove=g.env.bang=g.slide=noop
+  g.fire.dump=g.fire.remove=g.env.triggerGust=g.env.bang=g.slide=noop
   g.valley.drop=g.valley.breakBridge=g.valley.crack=noop
   g.env.w.sunI=n===3?.25:1.5
+  if(n>=18){
+    const farm=mockTop(g), rig={pos:V(-520,0,-120),toWorld(p){return p.add(this.pos)}}
+    g.zone=id=>id==='farm'?(g.farm=farm):rig
+    const ship=g.cutter
+    g.cutter=g.boat=()=>{const s=ship();Object.assign(s.root,{scaling:V(),position:V()});return s}
+  }
+  // 只跳過非遊戲時間的換頁淡出。
+  const active=g.active.bind(g)
+  g.active=()=>active()
   return ctx
 }
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -108,7 +117,7 @@ function sample(g,h,q,W,H){
   rel.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),rel)
   const k=H*.5/Math.tan(g.cam.fov*.5)/Math.max(.1,rel.z)
   const x=W/2+k*rel.x,y=H/2-k*rel.y
-  assert.ok(Math.hypot(x-b.tx,y-b.ty)<1,'標記投影與鏡頭不符')
+  assert.ok(Math.hypot(x-b.tx,y-b.ty)<1,'標記投影與鏡頭不符 '+[g.time,a.task,g.goalText,x,y,b.tx,b.ty])
   assert.equal(b.edge,rel.z<=0 || x<0 || x>W || y<0 || y>H)
   assert.ok(/^M-?\d+ -?\d+(L-?\d+ -?\d+)+$/.test(b.path) && b.path.endsWith('L'+Math.round(b.edge?b.x:x)+' '+Math.round(b.edge?b.y:y)),'光路中斷 '+b.path)
   if(!b.edge){
@@ -119,6 +128,7 @@ function sample(g,h,q,W,H){
   const steps=[...q.steps.innerHTML.matchAll(/<i class="([^"]*)">(.*?)<\/i>/g)]
   assert.equal(new Set(steps.map(m=>m[2])).size,3)
   assert.equal(steps.filter(m=>m[1]==='current').length,1)
+  assert.equal(steps.find(m=>m[1]==='current')[2],IC[a.task],'步驟圖示 '+a.task)
   const body=g.fl.pos.subtract(g.cam.position)
   body.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),body)
   if(body.z>.1 && !b.compact){
@@ -133,13 +143,38 @@ function sample(g,h,q,W,H){
   }
   assert.equal(q['b-act'].style.display==='grid',a.ready)
 }
-async function fly(n,who,W,H){
+async function fly(level,who,W,H,seed=0){
+  const n=+level||21, random=rng(2800+seed), errors=rng(seed+287)
+  Math.random=random
   const {g,h,tap,input,q}=session(n,W,H)
-  g.title()
-  assert.match(h.menu.innerHTML,/data-a="go"/)
-  assert.equal(g.next().id,'m'+n)
-  await tap('go')
-  assert.equal(g.mission?.id,'m'+n)
+  if(n>=18 && n<=20)assert.equal(await g.rehearse(),false)
+  const patrol=String(level).startsWith('p-'),date=String(level).startsWith('d-')?level.slice(2):''
+  let count=0, picks=[]
+  if(patrol){
+    g.env.w.sunI=.2
+    const id=level.slice(2),first=OPS[id].par>160?'drift':id
+    const choose=(id,list)=>{assert.ok(list.includes(id));picks.push((list.indexOf(id)+.5)/list.length)}
+    choose(first,Object.keys(OPS).filter(k=>OPS[k].par<=160))
+    if(first!==id)choose(id,Object.keys(OPS).filter(k=>k!==first))
+    count=picks.length
+    await g.play(daily.patrolMission('night'))
+  }else if(date){
+    const plan=daily.planFor(date)
+    g.env.w.sunI=['moon','night','vnight'].includes(plan.weather)?.25:1.5
+    await g.play(daily.dailyMission(plan))
+  }else{
+    if(n===1){
+      globalThis.window??={}
+      assert.equal(await g.rehearse(),false)
+      assert.equal(g.prepared,MISSIONS[0])
+      g.mode='title';h.title(g)
+    }else g.title()
+    assert.match(h.menu.innerHTML,/data-a="go"/)
+    assert.equal(g.next().id,'m'+n)
+    await tap('go')
+    assert.equal(g.mission?.id,'m'+n)
+  }
+  if(n===18)assert.ok(g.pilot.demo && g.pilot.task==='brake')
   if(n===1 && who==='c'){
     g.pause(true)
     await tap('swap');assert.equal(input.swapped,true)
@@ -152,12 +187,26 @@ async function fly(n,who,W,H){
     }
     await tap('r');assert.equal(g.mode,'play')
   }
+  let control=Infinity,cables=0
   let first=Infinity,max=0,last=0,done=0,delay=0,dir=null,prev='',lastTap=-1,checks=0,back=false,fail=0
-  let best=Infinity,forward=0,returned=false
+  let best=Infinity,forward=0,returned=false,elapsed=0,missing=0,gap=0,jumps=0,was=null
+  let mistake=0,wrongFor=0,lastStep='',exited=false,lastSite=-1
+  const trace=[]
+  currentTrace=trace
+  if(patrol){
+    const site=g.newSite.bind(g)
+    g.newSite=name=>{site(name);Math.random=random}
+  }
   const result=h.result.bind(h)
   h.result=(g,r)=>{if(!r.ok)fail++;result(g,r)}
-  for(let i=1;i<=6000 && g.mode==='play';i++){
+  for(let i=1;i<=12000 && g.mode==='play';i++){
     const time=i*dt,a=g.pilot,b=h.beacon
+    elapsed=time
+    if(a.active && input.enabled && !g.blind && !a.hideRoute && !h.root.inert)control=Math.min(control,time)
+    if(patrol && g.site===g.opN && g.site<count && g.site!==lastSite){
+      lastSite=g.site
+      Math.random=()=>picks[lastSite]
+    }
     const key=[a.task,g.aboard,g.wash?.phase,g.goalText,a.ready,!!a.work].join('/')
     if(key!==prev){dir=null;prev=key;delay=0;best=a.distance}
     input.R=null
@@ -175,6 +224,30 @@ async function fly(n,who,W,H){
       else if(!a.hideRoute)dir=Math.atan2(b.x-W/2,H*.66-b.y)
     }else if(who==='c'){
       if(!a.hideRoute && time-lastTap>.7){input.onTap(b.x,b.y);lastTap=time}
+    }else if(who==='e'){
+      const step=[g.site,a.task,a.progress,a.ready,g.aboard,g.goalText].join('/')
+      if(step!==lastStep && !a.hideRoute){
+        lastStep=step;mistake=Math.floor(errors()*5);wrongFor=.4+errors()*1.6
+        if(mistake===0){
+          if(a.ready)q['b-act'].emit('pointerdown')
+          else input.onTap(W-30,H-30)
+        }else if(mistake===2){g.pause(true);await tap('r')}
+        else if(mistake===3){
+          const clock=g.time
+          g.halt(true);for(let j=0;j<10/dt;j++)g.frame()
+          assert.equal(g.time,clock);g.halt(false)
+        }else if(mistake===4){
+          const state=[g.aboard,g.opN,g.time,a.progress]
+          g.pause(true)
+          await tap('t');await tap(patrol?'park':'yes');assert.equal(g.mode,'title');await tap('go');exited=true
+          assert.deepEqual([g.aboard,g.opN,g.time,g.pilot.progress],state)
+        }
+      }
+      dir=null
+      if(!a.hideRoute){
+        if((wrongFor-=dt)>0 && mistake===1)dir=a.bearing+Math.PI
+        else if(time-lastTap>.5){input.onTap(b.x,b.y);lastTap=time}
+      }
     }else {
       dir=time<8?a.bearing+Math.PI:null
       if(time<8)assert.ok(!a.returning,'握桿中被接管')
@@ -184,6 +257,26 @@ async function fly(n,who,W,H){
     if(dir!=null)input.R={x0:100,y0:H-90,x:100+56*Math.sin(dir),y:H-90-56*Math.cos(dir),el:{remove:noop}}
     const x0=g.fl.pos.x,z0=g.fl.pos.z,tx=a.target.x-x0,tz=a.target.z-z0
     if(!a.pauseFrame(dt))g.sim(dt)
+    if(patrol && g.opN===count){
+      assert.equal(trace.at(-1),level.slice(2))
+      g.endFlight()
+    }
+    if(a.work && a.task==='lower' && g.winch.out && !g.cine_){
+      const w=g.winch
+      for(const point of [w.anchor,w.pos]){
+        const v=point.subtract(g.cam.position)
+        v.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),v)
+        const height=v.z*Math.tan(g.cam.fov/2)
+        assert.ok(Math.abs(v.y)<height && Math.abs(v.x)<height*W/H,'吊掛出框 '+[level,a.work,v])
+      }
+      cables++
+    }
+    if(g.mode==='play' && !a.hideRoute){
+      const valid=Number.isFinite(a.marker.x+a.marker.y+a.marker.z+b.x+b.y) && q.badge.innerHTML && !q.guidance.classList.contains('cut')
+      gap=valid?0:gap+dt;missing=Math.max(missing,gap)
+      if(was && was.source===a.source && Math.hypot(was.x-b.x,was.y-b.y)>.32*W && Math.hypot(was.tx-b.tx,was.ty-b.ty)<6)jumps++
+      was={source:a.source,x:b.x,y:b.y,tx:b.tx,ty:b.ty}
+    }else was=null
     if(!a.intro){
       forward=Math.max(0,forward+((g.fl.pos.x-x0)*tx+(g.fl.pos.z-z0)*tz)/(Math.hypot(tx,tz)||1))
       if(forward>=2 || a.progress>0)first=Math.min(first,time)
@@ -198,37 +291,41 @@ async function fly(n,who,W,H){
     }
     if(a.returning && !returned){best=d;returned=true}
     max=Math.max(max,time-last)
+    if(process.argv.includes('--trace') && i%10===0)console.log(time,key,a.source?.name,a.glance,a.target.toString(),d,a.readyTime,a.demo,a.idle,a.returning)
     if(time-last>15)throw Error([n,who,'停滯',time,key,d,a.bearing,g.fl.pos,g.aboard,a.idle,b.x,b.y,a.work].join(' '))
   }
   assert.equal(g.mode,'result',JSON.stringify([n,who,g.aboard,g.wash?.phase,g.elapsed,g.pilot.idle,g.pilot.readyTime]))
   assert.equal(h.root.dataset.mode,'result')
   assert.equal(fail,0)
+  assert.ok(control<=2)
   assert.ok(first<=10,[who,n,first])
   if(who==='d'){
     assert.ok(back)
     for(const key of ['navigate','rescue','snow','wash','man'])assert.ok(!db.save.tips['op_'+key],key+' 不可代學')
   }
+  if(n===18){
+    assert.equal(g.aboard,2)
+    if(who==='d')assert.ok(!db.save.tips.op_brake)
+    else {assert.equal(db.save.tips.op_brake,1);assert.equal(db.save.tips.op_rescue,1)}
+    if(who==='c')assert.ok(g.elapsed>=180 && g.elapsed<=300,'M18 '+g.elapsed)
+  }
+  if(g.eye){
+    assert.equal(g.aboard,g.eye.storm?3:2)
+    if(who==='d')assert.ok(!db.save.tips.op_refuel)
+    if(who==='c' || who==='a'){
+      assert.equal(db.save.tips.op_refuel,1)
+      const [min,max]=g.eye.storm?[180,300]:[120,180]
+      assert.ok(g.elapsed>=min && g.elapsed<=max,'航程 '+g.elapsed)
+    }
+  }
   if(who==='c')assert.ok(!g.pilot.used,'點按玩家不應靠逾時援助')
-  assert.ok(db.save.done['m'+n])
-  // 只省略回首頁的黑幕等待，保留實際按鍵、換場與選單判定。
-  const active=g.active.bind(g)
-  g.active=()=>active()
+  if(date)assert.ok(db.save.daily[date])
+  else if(patrol)assert.ok(db.save.patrol.n>=count)
+  else assert.ok(db.save.done['m'+n])
+  assert.ok(missing<=2 && !jumps,'無目標或跳動 '+[missing,jumps])
   await tap('t')
   assert.equal(g.mode,'title')
-  console.log([W,n,who,first.toFixed(2),max.toFixed(2),fail,checks].join(' '))
-}
-async function openFlight(patrol){
-  const {g,h,tap,q}=session(patrol?18:3,640,300)
-  // 固定出勤日期及自由巡邏的第一件事件，讓每次測試都能重現。
-  if(patrol){g.title();await tap('go')}
-  else await g.play(daily.dailyMission(daily.planFor('2026-12-29')))
-  assert.equal(g.mission?.kind,patrol?'patrol':'daily')
-  for(let i=1;i<=100;i++){
-    g.sim(dt)
-    if(i%10===0)sample(g,h,q,640,300)
-  }
-  assert.ok(g.goalAt && g.pilot.distance>0)
-  console.log(g.mission.kind,'10 checks OK')
+  console.log([level,who+seed,control.toFixed(2),first.toFixed(2),max.toFixed(2),missing,jumps,fail,elapsed.toFixed(2),checks,+exited,cables].join(' '))
 }
 async function assistance(learned){
   const {g,tap,input,q}=session(1,640,300)
@@ -236,7 +333,8 @@ async function assistance(learned){
   g.title();await tap('go')
   const a=g.pilot
   const run=seconds=>{for(let i=0;i<seconds/dt;i++)if(!a.pauseFrame(dt))g.sim(dt)}
-  run(learned?19:9)
+  if(!learned){run(21);assert.ok(!a.returning && !a.work && a.demo)}
+  run(learned?19:3.05)
   assert.ok(a.returning && !a.ready && !a.work)
   run(5)
   assert.ok(a.ready && !a.work)
@@ -255,17 +353,63 @@ async function assistance(learned){
   run(19);assert.ok(!a.work && a.ready)
   run(2);assert.ok(a.work && !a.manual)
 }
-if(process.argv.includes('--open')){
-  await openFlight(false)
-  const random=Math.random
-  try{Math.random=()=>.025;await openFlight(true)}finally{Math.random=random}
-}else if(process.argv.includes("--extra")){for(const n of [6,11,8,4,5,12,13,14,15,10,7])await fly(n,"c",640,300)}else{
-await assistance(false);await assistance(true)
+let currentTrace
+for(const op of Object.values(OPS)){
+  const run=op.run
+  op.run=function*(...args){currentTrace.push(op.id);yield* run(...args)}
+}
+const start=performance.now()
 for(const [W,H] of [[640,300],[915,412],[1200,540]]){
-  buttonBounds(W,H)
-  await steadyMarker(W,H)
-  for(const n of [1,2,3,9,16,17])
-    for(const who of 'abcd')await fly(n,who,W,H)
+  buttonBounds(W,H);await steadyMarker(W,H)
 }
-console.log('72/72 OK')
+// 首頁仍在載入就先按「玩」，直接沿用已建好的那一場。
+{
+  const {g,input}=session(1,640,300)
+  const old=globalThis.window
+  try{
+    globalThis.window={__early:1}
+    assert.equal(await g.rehearse(),true)
+    g.takeoff()
+    assert.equal(g.mode,'play')
+    assert.ok(input.enabled && g.pilot.active && g.pilot.demo && !g.pilot.intro)
+    const from=g.fl.pos.clone()
+    input.R={x0:100,y0:210,x:100,y:154,el:{remove:noop}}
+    g.sim(dt)
+    assert.ok(dist(from,g.fl.pos)>0,'第一格推桿未移動')
+  }finally{globalThis.window=old}
 }
+await assistance(false);await assistance(true)
+session(21,640,300)
+const days=[],covered=new Set()
+for(let i=1;i<370;i++){
+  const key=daily.addDays('2026-01-01',i),p=daily.planFor(key)
+  const tags=[...p.ops.map(o=>o.id),p.weather,p.cond.id]
+  if(p.power)tags.push('power')
+  if(p.offshore)tags.push('offshore')
+  if(p.anchorage)tags.push('anchorage')
+  if(tags.some(k=>!covered.has(k))){days.push('d-'+key);tags.forEach(k=>covered.add(k))}
+}
+const all=[...MISSIONS.map((_,i)=>String(i+1)),...days,...Object.keys(OPS).map(k=>'p-'+k)]
+const arg=k=>process.argv.find(a=>a.startsWith('--'+k+'='))?.split('=')[1]
+const levels=arg('levels')?.split(',')??(process.argv.includes('--top')?['18']:
+  process.argv.includes('--open')?all.filter(id=>isNaN(+id)):
+  process.argv.includes('--extra')?['6','11','8','4','5','12','13','14','15','10','7']:all)
+console.log('levels',all.join(','),[...covered].join(','))
+for(const id of days){
+  const p=daily.planFor(id.slice(2))
+  console.log('daily',id,p.ops.map(o=>o.name).join('/'),p.weather,p.cond.id)
+}
+for(const id of [...Object.keys(OPS),'ledge','relay','flood','power','anchorage','offshore','eye'])assert.ok(covered.has(id),id)
+console.log('關卡 玩家 可操作 首次進展 最長停滯 無目標 跳動 失敗 完成 抽查格 暫離 吊掛格')
+let total=0,bad=0
+for(const level of levels){
+  assert.ok(all.includes(level),level)
+  for(const who of arg('who')??(process.argv.includes('--extra')?'c':'abcde'))for(const seed of who==='e'?[1,2,3]:[0]){
+    total++
+    const [W,H]=[[640,300],[915,412],[1200,540]][seed?seed-1:0]
+    try{await fly(level,who,W,H,seed)}
+    catch(e){bad++;console.log('ERR',level,who+seed,e.message.slice(0,200),e.stack.split('\n').slice(1,3).join(' '))}
+  }
+}
+console.log(total-bad+'/'+total+' OK',((performance.now()-start)/1000).toFixed(2)+' s')
+if(bad)process.exitCode=1

@@ -116,7 +116,7 @@ export class Rescue {
       else if(r.day===p.last) p.stars=Math.max(p.stars,stars);
     }else {delete p.route; p.best=Math.max(p.best,stars);}
     world.rain=0; g.scene.fogDensity=.003;
-    this.end=.001; g.prog=1; g.target=undefined;
+    g.hud.cine(''); this.end=.001; g.prog=1; g.target=undefined;
     this.cancel(); this.hide(); g.hud.aid(false); g.hud.objective(null,0);
     g.snd.play('horn'); g.crowd.cheer(4);
   }
@@ -145,14 +145,14 @@ export class Rescue {
       const power=this.elapsed?1:this.wrong>=6?Math.max(.5,this.steer):this.steer;
       // 推錯時退回起點，不算到站，需玩家向前或點一下目的地。
       const limit=this.wrong>=6 && !this.elapsed && this.steer<=0?Math.max(e.z,stations[this.stage-1]):goal;
-      const z=clamp(e.z+3.3*dt*power,stations[this.stage-1]-2.3,limit);
+      const z=clamp(e.z+4.2*dt*power,stations[this.stage-1]-2.3,limit);
       if(e.z!==z){
         if(z>e.z && this.steer>0) this.idle=0;
         this.site.position(z); this.site.pose(this.index,false,0,true);
       }
       if(z>=goal-.01) this.complete();
     }else if(this.elapsed){
-      const duration=this.drop?3.65:3.85, u=clamp((this.elapsed+=dt)/duration);
+      const duration=this.drop?2.1:2.35, u=clamp((this.elapsed+=dt)/duration);
       this.site.pose(this.index,this.drop,u);
       const hit=this.drop?.57:.34;
       if(u>=hit && (this.elapsed-dt)/duration<hit) this.site.impact(this.index,this.drop);
@@ -170,9 +170,11 @@ export class Rescue {
   camera(eye:Vector3,look:Vector3) {
     const e=this.g.m.excavator,f=this.focus;
     const pulse=this.elapsed && !this.travel?Math.sin(Math.PI*clamp(this.elapsed/3.85)):0;
-    look.set(lerp(e.x,f.x,.69),(view.h<350?4.15:3.15)+.47*f.y,lerp(e.z,f.z,.71));
+    const near=this.stage<2 && !this.travel;
+    look.set(lerp(e.x,f.x,near?.54:.69),(near?2.52:view.h<350?4.15:3.15)+.47*f.y,lerp(e.z,f.z,near?.56:.71));
     const side=smooth(-2.5,-6.5,f.z-e.z);
     eye.set(look.x+5+10*side-pulse,look.y+9.8-.7*pulse,look.z-14+10*side);
+    if(near) eye.set(look.x+4.3+8.6*side-pulse,look.y+7.45-.7*pulse,look.z-11.8+8.6*side);
     if(!this.end) return;
     const t=this.end,enter=smooth(0,2.4,t),pan=smooth(2,10,t),wide=smooth(7,14,t);
     look.set(lerp(look.x,0,enter),lerp(look.y,1.2,enter),lerp(look.z,3+13*pan,enter));

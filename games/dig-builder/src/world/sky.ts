@@ -20,7 +20,7 @@ export function mobileFilter(f: HDRFiltering, engine: unknown) {
 }
 
 Effect.ShadersStore.domeVertexShader = 'precision highp float;attribute vec3 position;attribute vec2 uv;uniform mat4 world;uniform mat4 viewProjection;varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vP=position;vec4 p=viewProjection*world*vec4(position,1.);gl_Position=p.xyww;gl_Position.z*=.99999;}';
-Effect.ShadersStore.domeFragmentShader = 'precision highp float;varying vec2 vUv;varying vec3 vP;uniform sampler2D sky;uniform vec4 k;uniform vec3 gnd;uniform vec3 sunDir;uniform vec3 sunCol;void main(){vec3 c=texture2D(sky,vUv).rgb*k.x+k.y;vec3 d=normalize(vP);float s=max(dot(d,sunDir),0.);c+=sunCol*(pow(s,900.)*1.4+pow(s,60.)*.22)*k.z;if(k.w>.5){c=pow(c,vec3(2.2));c=d.y<-.02?gnd:c*1.0;c+=sunCol*pow(s,120.)*1.2*k.z;}gl_FragColor=vec4(c,1.);}';
+Effect.ShadersStore.domeFragmentShader = 'precision highp float;varying vec2 vUv;varying vec3 vP;uniform sampler2D sky;uniform vec4 k;uniform vec3 gnd;uniform vec3 sunDir;uniform vec3 sunCol;void main(){vec3 c=texture2D(sky,vUv).rgb*k.x+k.y;vec3 d=normalize(vP);c+=vec3(.022,.105,.34)*(1.-k.x)*(1.2-.55*max(d.y,0.));float s=max(dot(d,sunDir),0.);c+=sunCol*(pow(s,900.)*1.4+pow(s,60.)*.22)*k.z;if(k.w>.5){c=pow(c,vec3(2.2));c=d.y<-.02?gnd:c*1.0;c+=sunCol*pow(s,120.)*1.2*k.z;}gl_FragColor=vec4(c,1.);}';
 
 export type SkyName = 'clear' | 'storm' | 'gold';
 const CFG: Record<SkyName, { sun: [number, number]; col: number[]; I: number; env: number; fog: number[]; dens: number; exp: number; con: number; gnd: number[]; k: number; puff: number }> = {
@@ -48,7 +48,22 @@ export class Sky {
     const s = this.scene; if (!this.probes[n]) { const p = new ReflectionProbe('env' + n, 128, s, true, true, true); this.pd.setEnabled(true); this.bindU(this.pm, n, 1); p.renderList!.push(this.pd); p.refreshRate = 0; p.cubeTexture.activeCamera = null; for (let i = 0; i < 400 && !this.pd.isReady(true); i++) await new Promise(r => setTimeout(r, 10)); p.cubeTexture.render(); this.pd.setEnabled(false); p.cubeTexture.sphericalPolynomial = this.sh(n); try { const f = mobileFilter(new HDRFiltering(s.getEngine() as any, { hdrScale: 1 }), s.getEngine()); await f.prefilter(p.cubeTexture); } catch (e) { console.warn('prefilter', e); } this.probes[n] = p; }
   }
   /** 顯示晶片重來過：反光圖是畫出來的，沒有檔案可以重讀，要再畫一次 */
-  async restore() { const old = this.probes, n = this.name; await new Promise(r => setTimeout(r, 60)); this.probes = {}; await this.probe(n); if (this.name !== n) return; this.scene.environmentTexture = this.probes[n]!.cubeTexture; for (const k in old) old[k as SkyName]?.dispose(); this.onSet?.(); }
+  // 大圖換好後只更新晴天反射，其他天氣仍沿用各自的快取。
+  async detailReady() {
+    const old = this.probes.clear;
+    if (!old) return;
+    delete this.probes.clear;
+    if (this.name === 'clear') {
+      await this.probe('clear');
+      if (this.name === 'clear') this.scene.environmentTexture = this.probes.clear!.cubeTexture;
+    }
+    old.dispose();
+  }
+  async restore() { const old = this.probes; await new Promise(r => setTimeout(r, 60)); this.probes = {}; try {
+    await this.probe(this.name);
+    if (this.probes[this.name]) this.scene.environmentTexture = this.probes[this.name]!.cubeTexture;
+    this.onSet?.();
+  } finally { for (const k in old) old[k as SkyName]?.dispose(); } }
   /** 直接從天空圖積分出環境光（球諧），比讀回立方貼圖快 */
   private sh(n: SkyName) {
     const c = CFG[n], h = new SphericalHarmonics(), im = this.small[n]; let W = 0; const cs = im ? im : null; const dir = new Vector3(); for (let j = 0; j < 24; j++) for (let i = 0; i < 48; i++) { const el = ((j + .5) / 24 - .5) * Math.PI, az = ((i + .5) / 48 * 2 - 1) * Math.PI, w = Math.cos(el) * (Math.PI / 24) * (Math.PI * 2 / 48); dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); let col: Color3; const ed = el * 180 / Math.PI; if (ed < -3 || !cs) col = new Color3(...(c.gnd as [number, number, number])); else { const y = Math.min(15, Math.max(0, ((90 - ed) / 96 * 16) | 0)), x = (i / 48 * 64) | 0, k = (y * 64 + x) * 4; col = new Color3((cs[k] / 255) ** 2.2, (cs[k + 1] / 255) ** 2.2, (cs[k + 2] / 255) ** 2.2); } h.addLight(dir, col, w); W += w; } h.scaleInPlace(4 * Math.PI / W); h.convertIncidentRadianceToIrradiance(); h.convertIrradianceToLambertianRadiance(); return SphericalPolynomial.FromHarmonics(h);
@@ -58,5 +73,14 @@ export class Sky {
   async preload(n: SkyName) { await Promise.all([this.load(n), this.thumb ??= (async () => { const im = new Image(); im.src = 'tex/sky_s.png'; await im.decode(); const c = document.createElement('canvas'); c.width = 64; c.height = 48; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(im, 0, 0); (['clear', 'gold', 'storm'] as const).forEach((k, i) => { this.small[k] = g.getImageData(0, i * 16, 64, 16).data; }); })().catch(e => { console.warn('環境光縮圖', e); /* 少了它只是環境光粗一點 */ })]); }
   onSet?: () => void;
   orient() { this.sunDir.set(Math.sin(this.az) * Math.cos(this.el), Math.sin(this.el), Math.cos(this.az) * Math.cos(this.el)); this.sun.direction = this.sunDir.scale(-1); this.mat.setVector3('sunDir', this.sunDir); }
+  private duskK={x:1,y:0,z:1,w:0};
+  dusk(u:number) {
+    this.sun.intensity=5.4-4.12*u;
+    this.sun.diffuse.set(1-.59*u,.7-.21*u,.42+.45*u);
+    this.scene.environmentIntensity=3-1.82*u;
+    this.scene.fogColor.set(.86-.74*u,.72-.5*u,.56-.13*u);
+    this.duskK.x=1-.81*u; this.duskK.z=1-u;
+    this.mat.setVector4('k',this.duskK as any);
+  }
   update(dt: number) { if (!this.flash) return; this.flash = Math.max(0, this.flash - dt * 3.2); const f = this.flash * (.6 + .4 * Math.sin(this.flash * 40)); this.sun.intensity = this.I + f * 9; this.mat.setVector4('k', { x: 1, y: f * .5, z: CFG[this.name].k, w: 0 } as any); }
 }

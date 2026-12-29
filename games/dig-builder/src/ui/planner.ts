@@ -22,7 +22,13 @@ export function planEditor(hud: Hud, draft: string, save: (p: string) => void, g
   const R = hud.scr!, gr = R.querySelector('.gr') as HTMLElement, cs = [...gr.children] as HTMLElement[], bal = [...R.querySelectorAll('.bal i')] as HTMLElement[], goB = R.querySelector('[data-b="g"]') as HTMLButtonElement;
   const panel = R.querySelector<HTMLElement>('.sd')!, frame = gr.parentElement!;
   const arrows = [...panel.querySelectorAll<HTMLButtonElement>('.nav button')];
-  let pointer: number | null = null;
+  let pointer: number | null = null, undo:Plan|undefined;
+  const clear=R.querySelector<HTMLButtonElement>('[data-b="x"]')!;
+  const remember=(plan?:Plan)=>{
+    undo=plan;
+    clear.innerHTML=undo?IC.retry:IC.cross;
+    clear.setAttribute('aria-label',undo?'復原藍圖':'清空');
+  };
   const finish = hud.finishStroke = () => { if (pointer !== null) { pointer = null; show(); save(planStr(P)); } };
   let win = planWindow(0, 0), bounds: DOMRect | undefined;
   const centers = new Map<Element, number[]>(), D: number[] = [];
@@ -42,10 +48,10 @@ export function planEditor(hud: Hud, draft: string, save: (p: string) => void, g
     arrows.forEach((a,i) => a.disabled = [!win.x, !win.y, win.y + win.rows === GM, win.x + win.cols === GN][i]);
     bounds = undefined; centers.clear();
   };
-  fit(); const re = () => { if (gr.isConnected) fit(); else removeEventListener('resize', re); }; addEventListener('resize', re); const at = (n: number) => { const j = Math.floor(n / GN), i = n % GN; return (GM - 1 - j) * GN + i; };   // 畫面上方＝北
+  fit(); const re = () => { if (gr.isConnected) fit(); else removeEventListener('resize', re); }; addEventListener('resize', re); hud.closePlan=()=>removeEventListener('resize',re); const at = (n: number) => { const j = Math.floor(n / GN), i = n % GN; return (GM - 1 - j) * GN + i; };   // 畫面上方＝北
   const show = () => { cs.forEach((c, n) => { c.className = 'c' + (P[at(n)] + 2); }); const v = planVol(P), ok = canBuild(v); goB.disabled = pointer !== null || !ok; const M = Math.max(12, v.cut, v.fill); [v.cut, v.fill].forEach((q, i) => { (bal[i].firstElementChild as HTMLElement).style.width = q / M * 100 + '%'; }); bal[0].classList.toggle('no', !ok); bal[1].classList.toggle('no', !ok && v.fill > 1); for (const b of R.querySelectorAll('.br button')) b.classList.toggle('on', (b as HTMLElement).dataset.b === String(brush)); };
   const paint = (e: PointerEvent) => { const r = bounds ??= gr.getBoundingClientRect(), i = Math.floor((e.clientX - r.left - 2) / 56), j = Math.floor((e.clientY - r.top - 2) / 56);
-    if (i < win.x || j < win.y || i >= win.x + win.cols || j >= win.y + win.rows) return; const k = at(j * GN + i); if (P[k] !== brush) { P[k] = brush; snd('ui'); show(); } };
+    if (i < win.x || j < win.y || i >= win.x + win.cols || j >= win.y + win.rows) return; const k = at(j * GN + i); if (P[k] !== brush) { if(undo) remember(); P[k] = brush; snd('ui'); show(); } };
   /* 手指一次示範一件事：拿到會挖的筆 → 在還沒挖的格子上橫著塗 → 按開工 */
   let elapsed = 0, was = '';
   hud.planTick = dt => {
@@ -72,5 +78,10 @@ export function planEditor(hud: Hud, draft: string, save: (p: string) => void, g
   R.addEventListener('pointerdown', e => { const b = (e.target as HTMLElement).closest('[data-b]') as HTMLButtonElement | null; if (!b || b.disabled || pointer !== null) return; const k = b.dataset.b!; snd('ui'); if (k[0] === 'n') {
     const a = +k[1], x = Math.max(1, win.cols - 1), y = Math.max(1, win.rows - 1);
     fit(a === 0 ? -x : a === 3 ? x : 0, a === 1 ? -y : a === 2 ? y : 0); return;
-  } else if (k === 's') { shape = (shape + 1) % 4; P = preset(shape); } else if (k === 'x') P.fill(0); else if (k === 'g') { save(planStr(P)); go(planStr(P)); return; } else if (k === 'q') { save(planStr(P)); back(); return; } else brush = +k; show(); if (k === 's' || k === 'x') save(planStr(P)); }); show();
+  } else if (k === 's') { if(!undo && P.some(Boolean)) remember(P);
+    shape = (shape + 1) % 4; P = preset(shape);
+  } else if (k === 'x') {
+    if(undo) { P=undo; remember(); }
+    else if(P.some(Boolean)) { remember(P.slice()); P.fill(0); }
+  } else if (k === 'g') { save(planStr(P)); go(planStr(P)); return; } else if (k === 'q') { save(planStr(P)); back(); return; } else brush = +k; show(); if (k === 's' || k === 'x') save(planStr(P)); }); show();
 }

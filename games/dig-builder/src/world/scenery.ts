@@ -1,3 +1,4 @@
+import { initialPlants } from './initial';
 import { ktx } from '../core/ktx';
 import { packUV } from '../core/vb';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -30,7 +31,6 @@ interface Spot { x: number; y: number; z: number; r: number; s: number; sy?: num
 const GARDEN: [number, number, number, number, number][] = [[-9.4, 2.2, 1, .52, 0], [11.6, 1.6, 2.2, .6, 1], [-7.6, -9.6, .4, .46, 2], [13.4, -3.6, 4, .5, 0]];
 /** 每個工地玩的地方在哪：這附近的樹用細模型 */
 const NEAR: Record<number, [number, number]> = { 1: [0, -4], 2: [2, 2], 3: [0, -4], 4: [30, 6] };
-const SH = (x: number) => Math.sin(x * .011) * Math.max(0, Math.abs(x) - 60) * .35;
 export class Scenery {
   /** 水紋法線：地表水共用 */ wn: Texture;
   static: Mesh[] = []; tufts!: Mesh; private tb!: Float32Array; private tp!: Float32Array; private th!: Float32Array; private tc: number[][] = []; cards: PBRMaterial; props: { m: Mesh; a: PhysicsAggregate; p: Vector3 }[] = []; hopperLip = new Vector3(LOAD.x, 4.6, LOAD.z); private trees: Mesh[] = []; /** 遠一點的樹用省的版本 */ private lite: Mesh[] = [];
@@ -53,15 +53,13 @@ export class Scenery {
     const cy = H * .66, ry = H * .36; for (let i = 0; i < n; i++) { const a = i * 2.39996, v = 1 - 2 * (i + .5) / n, h = Math.sqrt(1 - v * v), k = .62 + .36 * r(), lump = .8 + .4 * noise2(Math.cos(a) * h * 1.6 + seed, v * 1.6 + Math.sin(a) * h); const c: V3 = [Math.cos(a) * h * R * k * lump, cy + v * ry * k * lump, Math.sin(a) * h * R * k * lump], N: V3 = [c[0] / R, (c[1] - cy) / ry * .9 + .45, c[2] / R], nl = Math.hypot(...N); const s = R * (.36 + .2 * r()) * Math.sqrt(74 / n) * (f ? 1.02 : .92), t1 = r() * 6.28, t2 = (r() - .5) * 1.5; const u: V3 = [Math.cos(t1) * s, Math.sin(t2) * s * .5, Math.sin(t1) * s], w: V3 = [-Math.sin(t1) * Math.sin(t2) * s * 1.1, Math.cos(t2) * s * 1.9, Math.cos(t1) * Math.sin(t2) * s * 1.1]; q.push({ p: [c[0] - w[0] / 2, c[1] - w[1] / 2, c[2] - w[2] / 2], u, v: w, n: N.map(x => x / nl), uv: [.004, .01, .496, .99], c: .55 + .45 * k * (v * .3 + .8) }); }
     const T = g.mesh(name + 't', this.scene, this.paint); T.isPickable = false; return [T, this.cardMesh(name, q)];
   }
-  async build() {
-    const r = rng(42), T: any[][] = [[], [], []], far: any[] = [], reed: any[] = []; const free = (x: number, z: number, m: number) => { const zz = z - SH(x); if (zz > -3 && zz < 27) return false; if (Math.abs(x) < 10 && zz < 120 && z > -260) return false; if (Math.abs(x) < 34 && z > -36 && z < 30) return false; if (z < -44 && z > -96 && Math.abs(x) < 112) return x < -10 ? r() < .06 : r() < .05; return m > 0; };
-    for (let i = 0; i < 2600 && T[0].length + T[1].length + T[2].length < 150; i++) { const a = r() * 6.283, d = 36 + 120 * r() ** 1.2, x = Math.sin(a) * d, z = Math.cos(a) * d; if (fbm(x * .02 + 4, z * .02, 3) < .47 || !free(x, z, 1)) continue; const k = (r() * 3) | 0; T[k].push({ x, y: baseHeight(x, z, 1) - .1, z, r: r() * 6.28, s: .75 + r() * .6 }); } for (const t of T) for (let i = t.length - 1; i >= 0; i--) if (Math.hypot(t[i].x - 37, t[i].z + 21) < 17) t.splice(i, 1); /* 吊車關鏡頭的位置 */
-    for (let i = 0; i < 5200 && far.length < 620; i++) { const a = r() * 6.283, d = 125 + 260 * r(), x = Math.sin(a) * d, z = Math.cos(a) * d; if (fbm(x * .011 + 4, z * .011, 3) < .46 || !free(x, z, 1)) continue; far.push({ x, y: baseHeight(x, z, 1) - 1.4, z, r: r() * 6.28, s: 5 + r() * 5, sy: .8 + r() * .5 }); }
+  async build(seed?:Promise<Awaited<ReturnType<typeof initialPlants>>|undefined>) {
     const sp: [number, number, number, number][] = [[1, 9.5, 4.4, 74], [2, 12.5, 4.0, 82], [3, 7, 3.6, 60]]; await inFrames('trees', sp.length, k => { const [s, H, R, n] = sp[k]; this.trees.push(...this.tree(s, H, R, Math.round(n * 2.1), 'tree' + k, 1)); this.lite.push(...this.tree(s, H, R, Math.round(n * .34), 'treel' + k, 0)); }); const fq: any[] = []; for (let i = 0; i < 5; i++) { const a = i * 1.257, o = .35; fq.push({ p: [Math.cos(a) * o, 0, Math.sin(a) * o], u: [Math.cos(a + 1.2) * .75, 0, Math.sin(a + 1.2) * .75], v: [0, 1.35, 0], n: [Math.cos(a) * .5, .85, Math.sin(a) * .5], uv: [.004, .01, .496, .99], c: .62 }); } this.trees.push(this.cardMesh('far', fq));
     // 芒草沿河岸
-    for (let i = 0; i < 2400 && reed.length < 260; i++) { const x = (r() - .5) * 180, zz = r() < .5 ? lerp(5.6, 7.8, r()) : lerp(17.8, 20.4, r()); if (Math.abs(x) < 6.5 || noise2(x * .16, zz * .5) < .42) continue; const z = zz + SH(x); reed.push({ x, y: baseHeight(x, z, 2) - .08, z, r: r() * 6.28, s: .8 + r() * .8 }); } const cr = (a: number, w: number, h: number, uv: any, c: number, t: number[]) => ({ p: [0, 0, 0] as V3, u: [Math.cos(a) * w, 0, Math.sin(a) * w] as V3, v: [0, h, 0] as V3, n: [0, 1, 0] as V3, uv, c, t }); const R1 = this.cardMesh('reed', [0, 1.05, 2.1].map(a => cr(a, 1.5, 1.6, [.502, .505, .998, .995], .95, [.74, .62, .43]))); this.reed = R1;
+    const cr = (a: number, w: number, h: number, uv: any, c: number, t: number[]) => ({ p: [0, 0, 0] as V3, u: [Math.cos(a) * w, 0, Math.sin(a) * w] as V3, v: [0, h, 0] as V3, n: [0, 1, 0] as V3, uv, c, t }); const R1 = this.cardMesh('reed', [0, 1.05, 2.1].map(a => cr(a, 1.5, 1.6, [.502, .505, .998, .995], .95, [.74, .62, .43]))); this.reed = R1;
     // 短草叢：會被挖掉、壓掉
-    const tu: any[] = []; await inFrames('grass', 300, () => { for (let i = 0; i < 100 && tu.length < 2100; i++) { const x = (r() - .5) * 86, z = (r() - .5) * 78; const [g] = surface(x, z, 1); if (g < .55 || r() > g * noise2(x * .35, z * .35) * 1.5 || (z > 7.6 && z < 18.6)) continue; tu.push({ x, y: baseHeight(x, z, 1) - .04, z, r: r() * 6.28, s: .55 + r() * .7 }); } }); this.tufts = this.cardMesh('tuft', [.3, 1.87].map(a => cr(a, .55, .5, [.502, .005, .998, .495], .95, [.62, .78, .34]))); this.ter.onRebuild = (k, r) => this.fixTufts(k, false, r); this.lists[1] = { T, far, reed, tu }; this.plant(1);
+    const {T,far,reed,tu}=await seed ?? await initialPlants();
+    this.tufts = this.cardMesh('tuft', [.3, 1.87].map(a => cr(a, .55, .5, [.502, .005, .998, .495], .95, [.62, .78, .34]))); this.ter.onRebuild = (k, r) => this.fixTufts(k, false, r); this.lists[1] = { T, far, reed, tu }; this.plant(1);
     const n0 = this.scene.meshes.length; await inFrames('village', 2, i => i ? this.site() : this.village()); this.s1 = this.scene.meshes.slice(n0) as Mesh[];
   }
   // ───────── 兩個工地共用同一批植栽網格，只換擺放 ─────────

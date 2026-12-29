@@ -37,7 +37,7 @@ export class Town {
 
   setup(mi: number, stage: number, cp: boolean): Cone[] {
     const g = this.g, s = g.save; this.drop(); this.busy = false; this.combo = 0; g.level = -9; g.flood = -9; g.crowd.floor = (x, z) => { const o = Math.abs(z - STREET); return o < 5.62 ? Math.max(g.ter.groundAt(x, z), o < 3.6 ? .005 : .06) : g.ter.groundAt(x, z); }; this.mesh.build(s.town, this.cur); this.people(mi === 12);
-    if (mi === 12) { this.job = null; this.steps = []; bounds.x0 = -100; bounds.x1 = 100; const E = g.m.excavator, T = g.m.truck, D = g.m.dozer; for (const k of ['truck', 'excavator', 'dozer'] as const) g.show(k, true); T.place(-9, STREET - 1.75, Math.PI / 2); T.setFill(T.cap * .6); E.place(-4, -3, .5); E.resetArm(); E.walk = 1; D.place(6, -3, 0); g.active = 'truck'; g.setDesign(null); return [{ k: 'cone', x: -7, z: -9 }, { k: 'cone', x: 7, z: -9 }]; }
+    if (mi === 12) { this.tripT=0; this.job = null; this.steps = []; bounds.x0 = -100; bounds.x1 = 100; const E = g.m.excavator, T = g.m.truck, D = g.m.dozer; for (const k of ['truck', 'excavator', 'dozer'] as const) g.show(k, true); T.place(-9, STREET - 1.75, Math.PI / 2); T.setFill(T.cap * .6); E.place(-4, -3, .5); E.resetArm(); E.walk = 1; D.place(6, -3, 0); g.active = 'truck'; g.setDesign(null); return [{ k: 'cone', x: -7, z: -9 }, { k: 'cone', x: 7, z: -9 }]; }
     const j = this.job = s.job!, k = j.k; this.b = bldOf(k) ?? null; this.steps = stepsOf(j); this.bldNow = { k, s: j.seed % 1000, ...(j.p ? { p: j.p } : {}) }; const dg = this.steps.find(q => q.t === 'dig') as { plan: string } | undefined; this.plan = j.p ? planOf(j.p) : dg ? makePlan(dg.plan, this.bldNow.s) : []; this.design = this.plan.length ? planDesign(this.plan) : null; if (j.wx === 'rain') { g.ter.soil.wet = .5; world.wet = .7; world.rain = .5; }
     if (!cp && this.steps[0].t === 'level') { addBumps(g.ter.soil, j.seed); } if (this.design && this.steps[0].t === 'dig' && stage === 0 && j.find >= 0 && !s.finds.includes(j.find) && !(cp && s.tc?.extra[1])) this.bury(j.find); this.begin(stage, cp ? s.tc?.extra[0] ?? 0 : 0); if (cp && (s.tc?.p0 ?? -1) >= 0) this.p0 = s.tc!.p0!; if (cp && s.tc?.piles && this.step?.t === 'pile') g.m.piler.setPiles(this.step.ps, s.tc.piles); const cones: Cone[] = []; for (const x of [-7.6, 7.6]) for (const z of [-3.4, 1, 5.4]) if (!(this.step?.t === 'lift' && x * this.side > 0)) cones.push({ k: 'cone', x, z }); return cones;
   }
@@ -46,7 +46,7 @@ export class Town {
   private begin(k: number, n = 0) {
     const g = this.g, S = this.steps[k], { excavator: E, dozer: D, crane: C, piler: P } = g.m, B = this.b; g.stage = k; g.prog = 0; this.p0 = -1; this.cut = this.fill = 0; for (const q of ['excavator', 'dozer', 'crane', 'pump', 'piler', 'truck'] as const) g.show(q, false); g.setDesign(null); g.userOrbit = 0; g.camY = 0; g.tut = ''; g.hud.meter(null); g.craneT = null; if (S.t !== 'lift' && S.t !== 'pour') P.clear();
     if (S.t === 'dig') { g.show('excavator', true); E.place(0, -4.4, 0); E.resetArm(); E.walk = 1; g.active = 'excavator'; g.setDesign(this.design); }
-    if (S.t === 'level') { g.show('dozer', true); D.place(0, -7.2, 0); D.reset(); g.active = 'dozer'; g.setDesign(DESIGN_LOT); }
+    if (S.t === 'level') { g.show('dozer', true); this.lane=0; this.reverse=false; D.place(0, -7.2, 0); D.reset(); g.active = 'dozer'; g.setDesign(DESIGN_LOT); }
     if (S.t === 'pile') { g.show('piler', true); P.bottom = .05; P.setPiles(S.ps, n); P.place(0, -6.4, 0); g.active = 'piler'; }
     if (S.t === 'pour') { const L = this.slab = { ...RC, hx: S.hx, hz: S.hz, top: .1, bed: -.26 }, s = g.ter.soil, i0 = Math.round((L.cx - L.hx - s.ox) / s.cell), i1 = Math.round((L.cx + L.hx - s.ox) / s.cell), j0 = Math.round((L.cz - L.hz - s.oz) / s.cell), j1 = Math.round((L.cz + L.hz - s.oz) / s.cell); for (let j = j0 - 6; j <= j1 + 6; j++) for (let i = i0 - 6; i <= i1 + 6; i++) { const q = j * s.S + i, inn = i >= i0 && i <= i1 && j >= j0 && j <= j1; if (inn) { s.h[q] = L.bed; s.l[q] = 0; s.hard[q] = 1; } else s.h[q] = clamp(s.h[q], -.05, .04); } s.touch(i0 - 6, j0 - 6, i1 + 6, j1 + 6, false); this.form?.dispose(); this.form = this.forms(L); const U = g.m.pump; g.show('pump', true); U.place(2.2, -9.4, 0); U.nozzle.set(0, 3, L.cz); g.pour = L; g.concrete?.dispose(); g.concrete = new Concrete(g.ter, L.cx - L.hx, L.cz - L.hz, L.hx * 2, L.hz * 2, L.top, L.top - L.bed); U.concrete = g.concrete; U.rate = 1.9; g.active = 'pump'; g.scn.clearProps(); }
     if (S.t === 'lift') { this.form?.dispose(); this.form = null; if (this.steps[k - 1]?.t === 'pile' && n >= 0) { const ps = (this.steps[k - 1] as { ps: V2[] }).ps; if ((P.piles as Pile[]).length !== ps.length) P.setPiles(ps, ps.length); } const sd = this.side, parts = B!.parts!.map(p => ({ ...p, store: [p.store[0] * sd, p.store[1]] as [number, number] })); this.flat(); g.show('crane', true); C.place(9.5 * this.side, -9, 0); C.resetArm(1.1 * this.side); C.load_ = null; g.active = 'crane'; this.hoist.begin(parts, n, (i, m) => { const q = new Geo(); parts[i].make(q); return recenter(q, parts[i].c).mesh('part', g.scene, m); }, this.paint, B!.high ?? 10.5); }
@@ -76,7 +76,7 @@ export class Town {
   pileDone() { const g = this.g, L = g.m.piler.piles as Pile[]; g.snd.play('step'); g.snd.play('bolt', .7); if (g.state !== 'play') return; g.cheer(2.2); if (L.every(p => p.done)) this.next(); else { g.checkpoint(); g.hud.toast('check'); g.toPile(); } }
 
   // ───────── 送貨 ─────────
-  private trip: { n: string; x: number; z: number; t: number; lim: number; hold: number; from: number } | null = null; private frame: Mesh | null = null; private run = 0; private tripT = 2.5;
+  private trip: { n: string; x: number; z: number; t: number; lim: number; hold: number; from: number } | null = null; private frame: Mesh | null = null; private run = 0; private tripT = 0;
   /** 開車逛街時的小差事：把東西送到某一戶門口的藍框。準時連續加成；超時照樣給錢，不處罰 */
   waitSwap = false;
   continueTrips() { this.waitSwap = false; }
@@ -85,7 +85,7 @@ export class Town {
     if (!this.trip) {
       if (this.waitSwap && g.teach.need('swap')) return;
       this.waitSwap = false;
-      if ((this.tripT -= dt) > 0) return; const L = [...s.town.map((b, i) => ({ n: nameOf(b), x: plotAt(i, this.cur)[0] })), { n: '東邊路口', x: 78 }, { n: '西邊路口', x: -78 }].filter(q => Math.abs(q.x) < 84 && Math.abs(q.x - T.x) > 16 && Math.abs(q.x - T.x) < 95), near = L.filter(q => Math.abs(q.x) < 72), C = near.length > 1 ? near : L, fw = C.filter(q => (q.x - T.x) * Math.sin(T.yaw) > 0), P = fw.length && (s.trips < 5 || Math.random() < .7) ? fw : C; if (!P.length) return; /* 先派前方的，不用一開始就迴轉 */
+      if ((this.tripT -= dt) > 0) return; const L = [...s.town.map((b, i) => ({ n: nameOf(b), x: plotAt(i, this.cur)[0] })), { n: '東邊路口', x: 78 }, { n: '西邊路口', x: -78 }].filter(q => Math.abs(q.x) < 84 && Math.abs(q.x - T.x) > 16 && Math.abs(q.x - T.x) < 95), near = L.filter(q => Math.abs(q.x) < 72), C = near.length > 1 ? near : L, fw = C.filter(q => (q.x - T.x) * Math.sin(T.yaw) > 0), P = fw.length && (s.trips < 5 || Math.random() < .7) ? fw : C; if (!P.length) P.push({n:"中央路口",x:0}); /* 先派前方的，不用一開始就迴轉 */
       const q = P[(Math.random() * P.length) | 0], d = Math.abs(q.x - T.x), z = STREET - Math.sign(q.x - T.x) * 1.75; this.trip = { n: q.n, x: q.x, z, t: 0, lim: Math.round(9 + d / 3.6), hold: 0, from: T.x }; const f = new Geo(); for (const a of [-1, 1]) f.box(9.4, .05, .22, SURF.white, 0, { p: [0, 0, a * 1.72] }).box(.22, .05, 3.4, SURF.white, 0, { p: [a * 4.6, 0, 0] }); const m = this.frame = f.mesh('stop', g.scene, this.ghostMat); m.position.set(q.x, .06, z); g.snd.play('step'); return;
     }
     const q = this.trip, e = Math.hypot(T.x - q.x, T.z - q.z); q.t += dt; if (this.frame) this.frame.scaling.y = 1 + 5 * (.5 + .5 * Math.sin(q.t * 4)); g.hud.objective(['truck'], clamp(1 - e / Math.max(20, Math.abs(q.x - q.from))), q.t < q.lim ? mmss(Math.ceil(q.lim - q.t)) : '');
@@ -133,13 +133,31 @@ export class Town {
   }
   hint(_i?: unknown): Hint {
     const g = this.g, S = this.step, E = g.m.excavator, G = g.ter; let tag: Tag = null, A: Vector3 | null = null, B: Vector3 | null = null, pad: Pad = '', k = ''; if (!S || this.busy) return { tag, A, B, pad }; const at = (q: V2) => new Vector3(q[0], G.groundAt(q[0], q[1]) + .5, q[1]);
-    if (S.t === 'dig') { const full = E.loaded; if (full !== this.hF || this.hN++ % 10 === 0 && !['bite', 'drag', 'lift'].includes(E.phase)) { this.hF = full; this.hQ = this.spot(full); } const q = this.hQ; if (q) { A = B = at(q); tag = { p: A, t: full ? 'dump' : '' }; k = full ? 'dump' : 'dig'; } if (this.job!.find >= 0 && this.find && this.find.t < 0 && g.time > 30 && g.time < 36 && !full) tag = { p: new Vector3(this.find.x, G.groundAt(this.find.x, this.find.z) + .4, this.find.z), t: 'find' }; }
-    if (S.t === 'level') { const D = g.m.dozer, r = D.z > 4.6; pad = r ? 'back' : 'drive'; k = r ? 'pull' : 'push'; tag = { p: at(this.hump()), t: '' }; }
+    if (S.t === 'dig') { const full = E.loaded; if (full !== this.hF || this.hN++ % 10 === 0 && !['bite', 'drag', 'lift'].includes(E.phase)) { this.hF = full; this.hQ = this.spot(full); } const q = this.hQ; if (q) { A = B = at(q); tag = { p: A, t: full ? 'dump' : '' }; k = full ? 'dump' : 'dig'; } if (this.job!.find >= 0 && this.find && this.find.t < 0 && g.time > 30 && g.time < 36 && !full) { A=B=new Vector3(this.find.x,G.groundAt(this.find.x,this.find.z)+.4,this.find.z); tag={p:A,t:'find'}; k='dig'; } }
+    if (S.t === 'level') {
+      const D=g.m.dozer;
+      // 鏟刀在車身前方。推過整條土帶才換道，不能一直追車底的最高點。
+      if (!this.reverse && D.z>3.3) { this.reverse=true; this.lane=this.roughLane(); }
+      if (this.reverse && D.z < -6.6) this.reverse=false;
+      pad=this.reverse?'back':'drive'; k=this.reverse?'pull':'push';
+      tag={p:at([this.lane,this.reverse?-7.4:5.2]),t:''};
+    }
     if (S.t === 'pile') { const P = g.m.piler; if (P.stage === 'walk') { const q = P.tgt ?? P.next(); if (q) { tag = { p: at([q.x, q.z]), t: '' }; if (!P.tgt) { A = B = at([q.x, q.z]); k = 'pileAim'; } } } else if (P.cur) { tag = { p: new Vector3(P.cur.x, P.y + 2.6, P.cur.z), t: P.stage === 'drive' ? '' : 'clock' }; if (P.stage === 'drive') { pad = 'hold'; k = 'hammer'; } } }
     if (S.t === 'pour') { const q = g.lowPour(); tag = { p: new Vector3(q[0], .3, q[1]), t: '' }; A = new Vector3(-3, .2, 1.9); B = new Vector3(3, .2, 1.9); k = 'pour'; } if (S.t === 'lift') return this.hoist.hint(); return { tag, A, B, pad, k };
   }
   /** 整地：還最高的地方，半秒看一次 */
-  private hpT = -9; private hpQ: V2 = [0, 0]; private hump(): V2 { const g = this.g; if (Math.abs(g.clock - this.hpT) < .5) return this.hpQ; this.hpT = g.clock; let b = -9; for (let z = -4.6; z <= 5.4; z += 1) for (let x = -5; x <= 5; x += 1) { const h = g.ter.soil.height(x, z); if (h > b + .02) { b = h; this.hpQ = [x, z]; } } return this.hpQ; }
+  private lane=0;
+  private reverse=false;
+  private roughLane() {
+    let best=-1, lane=0;
+    for (const x of [-3.3,0,3.3]) {
+      let error=0;
+      for(let z=-3;z<=5;z+=.5) for(const dx of [-1,0,1])
+        error+=Math.abs(this.g.ter.groundAt(x+dx,z));
+      if(error>best){best=error;lane=x;}
+    }
+    return lane;
+  }
   /** 下一個最該挖（或堆）的格子 */
   spot(dump: boolean): V2 | null { const s = this.g.ter.soil, E = this.g.m.excavator, { h } = this.design!.map!; let b = dump ? .12 : .16, o: V2 | null = null; for (let j = 0; j < GM; j++) for (let i = 0; i < GN; i++) { const v = h[j * GN + i]; if (Number.isNaN(v) || dump !== v > 0) continue; const x = -GN * GC / 2 + (i + .5) * GC, z = GZ - GM * GC / 2 + (j + .5) * GC, e = (s.height(x, z) - v) * (dump ? -1 : 1), w = e - Math.hypot(x - E.x, z - E.z) * .02; if (e > .1 && w > b) { b = w; o = [x, z]; } } return o ?? (dump ? [this.plan[3 * GN + 10] > 0 ? 6.9 : -6.9, 1] : null); }
   /** 手指點的地方是不是該倒土 */

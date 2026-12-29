@@ -73,6 +73,37 @@ function bank(d: number,z: number,side: number) {
 }
 function floodplain(g: Game, root: TransformNode) {
   const v = g.valley!, land = v.land, soil = new Geo(), road = new Geo(), random = rng(414)
+  // 同一批濕牆、瓦壟、街道附件跟著送電／斷橋的河岸一起釋放。
+  const town = new Geo()
+  for (const {x,z,W,D,top,yaw,flat,k} of v.lots ?? []) town.at([x,0,z],[0,yaw,0],q=>{
+    const a=W/2,b=D/2
+    for(const s of [-1,1]){
+      for(const side of [false,true])q.surf((u,h)=>{
+        const t=h*Math.min(top-.09,2.85+.35*Math.sin(15*u+k)+.17*Math.cos(23*u+z))
+        q.col(.13+h*.32,.095+h*.24,.06+h*.16)
+        return side?[s*(a+.025),t,(2*u-1)*b,s,0,0]:[(2*u-1)*a,t,s*(b+.025),0,0,s]
+      },7,1)
+      if(!flat)q.surf((u,t)=>{
+        const lip=Math.round(u*10)%2, tile=Math.round(t*14)%2
+        q.col(.19+.26*lip+.12*tile,.066+.094*lip,.04+.055*lip)
+        return [s*u*(a+.71),top+1.88-1.5*u+.062*lip+.05*tile,(t-.5)*(D+1.42),s*.4,1,tile-.5]
+      },10,14)
+    }
+    if(top<3) return
+    const y=top-3.05
+    block(q,[.31,.29,.26],0,y-.055,-b-.49,W+.3,.09,1.18)
+    block(q,[.12,.075,.042],0,y+1.1,-b-.05,1.28,2.25,.09)
+    block(q,steel,0,y+2.27,-b-.34,2.25,.09,.85)
+    for(const s of [-1,1]){
+      block(q,[.063,.125,.155],s*a*.65,y+1.6,-b-.06,1.28,1.35,.075)
+      block(q,white,s*a*.65,y+1.6,-b-.12,.065,1.39,.065)
+      block(q,[.48,.39,.28],s*(a+.28),1.9,-b*.53,.09,4.3,b+2)
+      block(q,[.27,.215,.16],s*(a+.28),4.1,-b*.53,.28,.09,b+2.16)
+      q.col(.54,.18,.085).at([s*1.42,y+.36,-b-.56],null,o=>o.cyl(.24,.36,.72,6))
+      q.col(.12,.27,.061).at([s*1.42,y+.91,-b-.56],null,o=>o.cyl(.51,.22,.66,6))
+    }
+  })
+  if(town.p.length)metal(g,town,root).position.copyFrom(v.pos)
   for (const side of [-1,1]) {
     const strip = (q: Geo, start: number, width: number, rise: number, n: number) => {
       q.loft((u,t) => {
@@ -88,7 +119,39 @@ function floodplain(g: Game, root: TransformNode) {
       const k = (.54+.52*dry)*(.8+.35*random())
       soil.c[i*4]=k*(1.3-.72*grass); soil.c[i*4+1]=k*(.86+.12*grass); soil.c[i*4+2]=k*(.48-.2*grass)
     }
-    road.col(.29,.29,.28); strip(road,42,6,.07,1)
+    let last:[number,number,number] | undefined
+    for(let z=139;z<390;z+=37){
+      const x=land.river(z)+side*49.5,y=bank(49.5,z,side)+7.8
+      road.col(.27,.24,.2).at([x,y-4.6,z],null,q=>q.cyl(.19,.125,10,6))
+      block(road,steel,x,y,z,2.7,.09,.25)
+      if(last)for(const dx of [-1,1]){
+        const [px,py,pz]=last
+        road.tube([[px+dx,py,pz],[(px+x)/2+dx,(py+y)/2-1.14,(pz+z)/2],[x+dx,y,z]],.039,3)
+      }
+      last=[x,y,z]
+    }
+    const begin=road.p.length/3
+    strip(road,42,6,.085,8)
+    for(let i=begin;i<road.p.length/3;i++){
+      const lane=(i-begin)%9, z=road.p[3*i+2]
+      const wear=(lane%2 ? .185 : .27)+.048*Math.sin(z*.31+lane)+.036*Math.cos(z*.086)
+      road.c.fill(wear,i*4,i*4+3)
+    }
+    for(let z=115;z<409;z+=10){
+      const x=land.river(z), y=bank(45,z,side)
+      const slope=-(bank(45,z+2,side)-bank(45,z-2,side))*14.32
+      road.at([x+side*45,y+.13,z],[slope,Math.atan((land.river(z+2)-land.river(z-2))/4)*57.3,0],q=>{
+        block(q,yellow,0,0,0,.14,.024,3.7)
+        if((z+side*10)%70!==35 || y<.4)return
+        const d=side*1.55, paint=side<0?[.52,.055,.025] as RGB:white
+        block(q,[.048,.038,.03],d,.065,0,1.72,.09,3.96)
+        block(q,paint,d,.61,0,1.86,.76,4.4)
+        block(q,[.046,.095,.12],d,1.23,-.22,1.64,.69,2.67)
+        block(q,paint,d,1.6,-.22,1.68,.085,2.6)
+        for(const s of [-1,1])for(const r of [-1,1])
+          q.col(.024,.022,.021).at([d+s*.84,.36,r*1.32],[0,0,90],o=>o.cyl(.36,.36,.29,7))
+      })
+    }
     road.col(.82,.72,.5); strip(road,42.35,.15,.095,1); strip(road,47.5,.15,.095,1)
     for (let i=0;i<6;i++) {
       const z=137+44*i+random()*12, d=32+random()*5
@@ -162,6 +225,7 @@ export class SlingView {
   private lamps: Vector3[] = []
   private windows?: ReturnType<Geo['build']>
   private litIndices: number[] = []
+  private riders: ReturnType<Game['npc']>[]=[]
   private axis = V()
   constructor(private g: Game, s: Sling) {
     const root = new TransformNode('sling', g.scene)
@@ -191,6 +255,11 @@ export class SlingView {
       const bus = this.bus = makeBus(g.scene, true)
       bus.heading = Math.PI/2; bus.pos.set(a.x-42,a.y,a.z); bus.update(0,g.waves)
       bus.root.parent = root
+      for(const i of [-1,1]){
+        const n=g.npc(i<0?'oilskin':'crew',V(a.x+42+i*1.25,a.y,a.z+2.45),0,'wave')
+        n.ph=i*1.4; n.h.root.setEnabled(false)
+        this.riders.push(n)
+      }
       // 堆料台和待吊梁。
       block(w,steel,0,-0.8,0,27,1.6,10)
       for (const x of [-10,10]) block(w,steel,x,-5,0,2,10,6)
@@ -290,6 +359,9 @@ export class SlingView {
       this.cable.scaling.y = d.length()
       Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly,d.normalize(),this.cable.rotationQuaternion!)
     }
-    if (this.bus && s.finale) this.bus.root.position.x = a.x+s.busX
+    if (this.bus && s.finale) {
+      this.bus.root.position.x = a.x+s.busX
+      if(s.finale>7.4)for(const n of this.riders)if(!n.h.root.isEnabled(false))n.h.root.setEnabled(true)
+    }
   }
 }

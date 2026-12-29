@@ -14,8 +14,19 @@ export const hdist = (a: { x: number; z: number }, b: { x: number; z: number }) 
 const gate = new MessageChannel(), queue: (() => void)[] = []; gate.port1.onmessage = () => queue.shift()?.()
 /** 讓出一下主執行緒；setTimeout 連續用會被瀏覽器硬加 4 毫秒，切很多段時很可觀 */
 export const rest = () => new Promise<void>((f) => { queue.push(f); gate.port2.postMessage(0) })
-/** 在背景把圖片解開，主執行緒不用等 */
-export const bitmap = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); return createImageBitmap(await r.blob()) }
+/** 必要下載逾時或斷線時，略過快取再試一次。 */
+export async function download(url: string) {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 18000)
+    try {
+      const r = await fetch(url, { signal: controller.signal, cache: attempt ? 'reload' : 'default' })
+      if (!r.ok) throw new Error(url + ' ' + r.status)
+      return await r.arrayBuffer()
+    } catch (e) { if (attempt) throw e }
+    finally { clearTimeout(timer) }
+  }
+}
+export const bitmap = async (url: string) => createImageBitmap(new Blob([await download(url)]))
 export async function slice<T>(g: Generator<unknown, T>, ms = 12): Promise<T> { let t = performance.now(); for (;;) { const r = g.next(); if (r.done) return r.value; if (performance.now() - t > ms) { await rest(); t = performance.now() } } }
 /** 任務開場佈置到一半的記號：讓瀏覽器先畫一格 */
 export const breath = () => true

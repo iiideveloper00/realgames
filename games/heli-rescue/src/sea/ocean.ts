@@ -9,9 +9,15 @@ import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import { bitmap, smooth } from '../core/math'
 import { NW, Waves } from './waves'
-import { makeDetail, DETAIL_F, DETAIL_L, DETAIL_T } from './detail'
+import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
+import { DETAIL_F, DETAIL_L, DETAIL_T } from './detail'
 import { TONE } from './glsl'
 import type { Env } from './env'
+function makeDetail(scene: Scene, data: Uint8Array) {
+  const F = DETAIL_F, n = Math.round(Math.sqrt(data.length / 4 / F)), tex = new RawTexture2DArray(data, n, n, F, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
+  tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE; tex.anisotropicFilteringLevel = 4
+  return tex
+}
 export const NOBJ = 8
 const NEAR = 78, FAR = 5200, POW = 6
 // 註解放在 shader 字串外，正式包只帶 GLSL。
@@ -53,7 +59,7 @@ void main(){ vec2 b=uC+position.xz; float cell=position.y; vec3 p=vec3(b.x,0.,b.
 ShaderStore.ShadersStore['oceanFragmentShader'] = `
 precision highp float; precision highp sampler2DArray;
 varying vec3 vP; varying vec2 vB; varying float vDepth; varying vec3 vG; varying vec3 vH; varying float vS; uniform vec4 uRiv;
-uniform vec4 uA[${NW}]; uniform vec4 uB[${NW}]; uniform float uT; uniform vec3 uCam; uniform vec2 uWind,uChannel;
+uniform vec4 uA[${NW}]; uniform vec4 uB[${NW}]; uniform float uT; uniform vec3 uCam,uReach; uniform vec2 uWind,uChannel;
 uniform sampler2DArray uDet; uniform sampler2D uFoam; uniform samplerCube uEnv;
 uniform vec3 uSunDir,uSunCol,uAmb,uScat; uniform vec4 uSea;
 uniform vec4 uSpotP,uSpotD; uniform vec3 uSpotC; uniform vec4 uWash; uniform vec4 uFlash; uniform float uFog;
@@ -68,12 +74,14 @@ void main(){
  for(int i=0;i<${NW};i++){vec4 a=uA[i];vec4 w=uB[i];float f=(1.-smoothstep(.18,.6,foot/w.w))*(1.-smoothstep(6.,10.,w.w/vH.z));if(f<=0.)continue;float th=a.z*dot(a.xy,vB)-w.x*uT+w.y+brk*(1.+float(i)*.35);float c=cos(th)*a.w*a.z*f,s=sin(th)*a.w*a.z*f;xx-=w.z*c*a.x*a.x;zz-=w.z*c*a.y*a.y;xz-=w.z*c*a.x*a.y;yx-=a.x*s;yz-=a.y*s;}
  float J=xx*zz-xz*xz; vec3 N=normalize(vec3(xz*yz-yx*zz,xx*zz-xz*xz,yx*xz-xx*yz));
  vec2 W=uWind,Wp=vec2(W.y,-W.x); vec2 fb=vB-uRiv.yz; vec2 du=vec2(dot(fb,Wp),dot(fb,W));
- float f1=1.-smoothstep(.10,1.5,foot),f2=1.-smoothstep(.03,.34,foot);
+ float storm=smoothstep(.72,1.08,uA[2].w);
+ float fade=storm*smoothstep(60.,390.,D);
+ float f1=(1.-smoothstep(.10,1.5,foot))*(1.-fade),f2=(1.-smoothstep(.03,.34,foot))*(1.-storm);
  vec4 d1=vec4(.5),d2=d1; float dl=log2(D*.0022/sqrt(max(V.y,.06)));
  if(f1>0.)d1=det(du/${DETAIL_L}.,uT/${DETAIL_T},max(dl+uDN,0.)); if(f2>0.)d2=det((du*mat2(.94,.342,-.342,.94))/6.7+vec2(.31,uT*.013),uT/${DETAIL_T}*1.9+.4,max(dl+uDN+1.84,0.));
  vec2 s1=(d1.xy*2.-1.),s2=(d2.xy*2.-1.)*mat2(.94,-.342,.342,.94);
  vec2 sl=(s1*.62*f1+s2*.42*f2)*uSea.x;
- if(uSea.w>.01&&D<70.){vec2 r=vB*2.3;float rf=(1.-D/70.)*uSea.w;for(int k=0;k<2;k++){vec2 c=floor(r),f=fract(r)-.5;float h=h2(c+float(k)*17.);float t=fract(uT*1.7+h);vec2 o=(vec2(h2(c+3.1),h2(c+7.7))-.5)*.5;vec2 q=f-o;float l=length(q);float w=sin(l*38.-t*17.)*smoothstep(.08,.0,abs(l-t*.42))*(1.-t);sl+=q/(l+.01)*w*.55*rf;r=r*1.37+5.2;}}
+ if(uSea.w>.01&&D<70.){vec2 r=vB*2.3;float rf=(1.-D/70.)*uSea.w;for(int k=0;k<2;k++){vec2 c=floor(r),f=fract(r)-.5;float h=h2(c+float(k)*17.);float t=fract(uT*1.7+h);vec2 o=(vec2(h2(c+3.1),h2(c+7.7))-.5)*.5;vec2 q=f-o;float l=length(q);float w=sin(l*38.-t*17.)*(1.-smoothstep(.0,.08,abs(l-t*.42)))*(1.-t);sl+=q/(l+.01)*w*.55*rf;r=r*1.37+5.2;}}
  float washF=0.; vec2 wd=vP.xz-uWash.xy; float wr=length(wd);
  if(uWash.z>.01&&wr<uWash.w*3.4){
    vec2 wn=wd/(wr+.01);
@@ -91,12 +99,25 @@ void main(){
    washF=force*(.06+.32*smoothstep(.25,.82,nz)+.54*smoothstep(.48,.99,spray*.76+nz*.51+eddy*.24));
  }
  N=normalize(N+vec3(-sl.x*W.y-sl.y*W.x,0.,sl.x*W.x-sl.y*W.y)*vec3(1.,1.,1.));
+ N=normalize(mix(N,vec3(0.,1.,0.),fade*.86));
  float nv0=dot(N,V),nvs=.5*(nv0+sqrt(nv0*nv0+.016)); N=normalize(N+V*(nvs-nv0));
- vec2 fu=fb+vec2(uT*.25)*W; float t1=texture2D(uFoam,fu/13.).r,t2=texture2D(uFoam,fu.yx/5.1+.37).r,t3=texture2D(uFoam,fu/47.+.11).r;
+ vec2 fu=fb+vec2(uT*.25)*W; float t3=texture2D(uFoam,fu/47.+.11).r;
+ bool muddy=uReach.x==1.||uReach.x==3.;
+ float swirl=0.;
+ if(muddy){
+    // 低頻泥沙使流線分叉，局部回水只旋轉取樣點，保留原來的取樣次數。
+    vec2 ed=mod(fb+vec2(6.*t3,7.*sin(fb.x*.13)),vec2(37.,53.))-vec2(18.5,26.5);
+    float r=length(ed),spin=(1.-smoothstep(0.,8.,r))*(3.4+1.7*sin(uT*1.6+fb.x*.09));
+    fu=(fb+vec2(5.*t3,0.)+ed*(cos(spin)-1.)+vec2(-ed.y,ed.x)*sin(spin))*vec2(1.27,.32);
+    swirl=(1.-smoothstep(1.,7.,r))*.57;
+ }
+ float t1=texture2D(uFoam,fu/13.).r,t2=texture2D(uFoam,fu.yx/5.1+.37).r;
  float lace=mix(t1*.62+t2*.45,t3,smoothstep(60.,400.,D)*.6);
- float cr=smoothstep(uSea.y+.26,uSea.y-.16,J-(d1.z-.5)*.42*f1);
+ float cr=1.-smoothstep(uSea.y-.16,uSea.y+.26,J-(d1.z-.5)*.42*f1);
  float hgt=clamp(vP.y/(uA[2].w*2.+.4),-1.,1.); cr*=.55+.45*smoothstep(-.1,.7,hgt);
  float foam=smoothstep(1.-cr*1.02,1.28-cr*.62,lace+.22*cr); foam=max(foam,cr*cr*.72*smoothstep(.25,.7,t3+.35*t1));
+ // 白頭集中在近處高浪，遠處不留下平行的高反差峰線。
+ foam=max(foam,storm*smoothstep(.56,1.,hgt)*smoothstep(.29,.64,lace)*.84)*(1.-fade);
  float streak=0.; vec2 gx=dFdx(du),gy=dFdy(du); if(uSea.z>.01){float st=textureGrad(uFoam,vec2(du.x/7.5,du.y/95.),gx/vec2(7.5,95.),gy/vec2(7.5,95.)).r*textureGrad(uFoam,vec2(du.x/23.+.2,du.y/210.),gx/vec2(23.,210.),gy/vec2(23.,210.)).r;streak=uSea.z*smoothstep(.14,.62,st)*(.25+.75*smoothstep(.3,.75,t2))*smoothstep(.12,.5,t3)*.9;}
  float ao=1.;
  for(int i=0;i<${NOBJ};i++){vec4 o=uOB[i];if(float(i)>=uNO)break;if(o.y<=0.)continue;vec2 a=uOA[i].xy,b=uOA[i].zw,p=vP.xz-a,ba=b-a;float h=clamp(dot(p,ba)/max(dot(ba,ba),.001),0.,1.);float d=length(p-ba*h)-o.x;
@@ -108,9 +129,18 @@ void main(){
     // 岸邊白沫分成碎浪、回水與泥沙帶，避免水深貼圖邊界出現等寬的白線。
     foam*=mix(1.,.32+.68*smoothstep(.21,.82,lace+.24*t3),shal);
     ao*=1.-.33*shal*(1.-.65*foam);}
+ if(muddy){
+    vec2 p=abs(vB-uReach.yz);
+    float dx=uReach.x==3.?min(abs(p.x-12.),abs(p.x-36.)):abs(p.x-46.);
+    float pier=length(vec2(dx,abs(p.y-2.8)*.57));
+    float bow=1.-smoothstep(1.,4.5,pier+1.6*(t2-.5));
+    float lip=smoothstep(.18,.81,vS+.48*(t2-.34));
+    foam=max(foam*(.16+.31*t3),max(bow,lip)*(.62+.59*t1)+swirl*smoothstep(.24,.75,lace));
+    streak*=.14;
+ }
  foam=clamp(max(foam,max(streak,washF)),0.,1.)*(1.-.35*smoothstep(500.,2500.,D));
  float shd=1.; if(uHeli.w>0.){vec2 q=vP.xz-uHeli.xy;shd=1.-uHeli.w*(1.-smoothstep(uHeli.z*.35,uHeli.z,length(q)))*.55;}
- float ndv=max(dot(N,V),0.001); float rough=clamp(.07+.16*smoothstep(80.,1800.,D)+.05*uSea.w+foam*.4,0.,1.);
+ float ndv=max(dot(N,V),0.001); float rough=clamp(.07+.16*smoothstep(80.,1800.,D)+.05*uSea.w+storm*.08+fade*.18+foam*.4,0.,1.);
  float sg=.07+.05*uSea.x+.10*uSea.x*(1.-.5*f1-.5*f2); float F=.02+.98*pow(1.-ndv,5.*exp(-2.69*sg))/(1.+22.7*pow(sg,1.5));
  vec3 R=reflect(-V,N); R.y=abs(R.y)+.02*smoothstep(100.,1500.,D); R=normalize(R);
  vec3 fl=uFlash.w*vec3(.72,.82,1.);
@@ -127,7 +157,10 @@ void main(){
    body=sc*(amb*1.1+uSunCol*(.10+.16*ndl)*shd)+sc*vec3(.9,1.7,1.45)*sss*(uSunCol*.34*shd+amb*.55);
     if(uRiv.w>0.)body*=mix(vec3(1.),vec3(.68,.56,.41)+vec3(.83,1.,1.21)*t3,.63*uRiv.w);
   }
-  vec3 H=normalize(uSunDir+V);float a2=pow(rough*.8+.055,4.);float nh=max(dot(N,H),0.);float dn=nh*nh*(a2-1.)+1.;float spec=a2/(3.1416*dn*dn)*.25*(.02+.98*pow(1.-max(dot(H,V),0.),5.))/max(max(dot(uSunDir,V),.35),.1);
+  if(muddy)body*=vec3(1.15,.97,.81)*(.59+.74*t3+.31*t1);
+ if(uReach.x==2.)body=vec3(.034,.066,.078)*(amb*1.3+uSunCol*(.16+.28*ndl))*(.76+.48*t3+.16*shal);
+ if(uReach.x==4.)body+=vec3(.018,.042,.075)*(.22+.78*ndl+.7*cr);
+ vec3 H=normalize(uSunDir+V);float a2=pow(rough*.8+.055,4.);float nh=max(dot(N,H),0.);float dn=nh*nh*(a2-1.)+1.;float spec=a2/(3.1416*dn*dn)*.25*(.02+.98*pow(1.-max(dot(H,V),0.),5.))/max(max(dot(uSunDir,V),.35),.1);
  vec3 col=mix(body,env,F)+uSunCol*min(spec*ndl,18.)*shd;
  vec3 fc=vec3(.86,.89,.90)*(amb*1.25+uSunCol*(.10+.30*ndl)*shd)*(.72+.4*t2);
  if(uChannel.y>.5&&vS>.01)fc*=vec3(.84,.73,.59);
@@ -136,7 +169,8 @@ void main(){
      col+=sl2*((sc*.9+vec3(.012,.017,.017))*(nl*1.1+.12)+min(sp,30.)*nl);fc+=vec3(.8)*sl2*(nl*.6+.4)*.32;}}
  for(int i=0;i<3;i++){if(float(i)>=uNL)break;vec3 L=uLP[i].xyz-vP;float ld=length(L);L/=ld;vec3 h=normalize(L+V);float nl=max(dot(N,L),0.),n2=max(dot(N,h),0.),a=pow(rough+.17,4.),e=n2*n2*(a-1.)+1.,sp=a/(3.1416*e*e)*.25*(.02+.98*pow(1.-max(dot(h,V),0.),5.));vec3 I=uLC[i]/(ld*ld+uLP[i].w);col+=I*((sc*.9+vec3(.012,.017,.017))*(nl+.10)+min(sp,30.)*nl);fc+=I*(nl*.6+.3)*.30;}
  col=mix(col,fc,foam*.93);
- float fg=clamp(1.-exp(-pow(D*uFog,2.)),0.,1.); if(fg>.003){vec3 fogc=textureLod(uEnv,normalize(vec3(-V.x,.035,-V.z)),2.5).rgb+fl*.20;col=mix(col,fogc,fg);}
+ col=mix(col,vec3(.052,.071,.09)+fl*.14,storm*uSea.w*smoothstep(115.,620.,D)*.76);
+ float fg=clamp(1.-exp(-pow(D*uFog,2.)),0.,1.); if(fg>.003){vec3 fogc=textureLod(uEnv,normalize(vec3(-V.x,.035,-V.z)),2.5).rgb+fl*.20;col=mix(col,mix(fogc,vec3(.052,.071,.09)+fl*.14,storm*uSea.w*.85),fg);}
  if(uTone.w>.5){float g=.075+.050*(F*.6+s1.x*.25)+foam*.05;g=mix(g,.13,clamp(fg,0.,1.));gl_FragColor=outC(vec3(g),1.);}
  else gl_FragColor=outC(col,1.);
  gl_FragColor.rgb+=(dith(gl_FragCoord.xy)-.5)/255.;
@@ -164,7 +198,7 @@ export class Ocean {
     const m = (this.mesh = new Mesh('ocean', scene)), vd = new VertexData(); vd.positions = pos; vd.indices = idx; vd.applyToMesh(m)
     m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.doNotSyncBoundingInfo = true
     const mat = (this.mat = new ShaderMaterial('ocean', scene, 'ocean', {
-      attributes: ['position'], uniforms: ['viewProjection', 'uA', 'uB', 'uT', 'uC', 'uCam', 'uWind', 'uSunDir', 'uSunCol', 'uAmb', 'uScat', 'uSea', 'uSpotP', 'uSpotD', 'uSpotC', 'uWash', 'uFlash', 'uFog', 'uOA', 'uOB', 'uTone', 'uIsleR', 'uHeli', 'uNO', 'uDN', 'uLP', 'uLC', 'uNL', 'uRiv', 'uSurge', 'uChannel'], samplers: ['uDet', 'uFoam', 'uEnv', 'uIsle'],
+      attributes: ['position'], uniforms: ['viewProjection', 'uA', 'uB', 'uT', 'uC', 'uCam', 'uWind', 'uSunDir', 'uSunCol', 'uAmb', 'uScat', 'uSea', 'uSpotP', 'uSpotD', 'uSpotC', 'uWash', 'uFlash', 'uFog', 'uOA', 'uOB', 'uTone', 'uIsleR', 'uHeli', 'uNO', 'uDN', 'uLP', 'uLC', 'uNL', 'uRiv', 'uSurge', 'uChannel', 'uReach'], samplers: ['uDet', 'uFoam', 'uEnv', 'uIsle'],
     }))
     mat.backFaceCulling = false; m.material = mat
     mat.setTexture('uDet', makeDetail(scene, det) as unknown as Texture); mat.setFloat('uDN', Math.log2(Math.sqrt(det.length / 4 / DETAIL_F) / DETAIL_L))

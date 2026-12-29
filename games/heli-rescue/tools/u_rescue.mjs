@@ -10,8 +10,10 @@ const read = p => readFileSync(p, 'utf8')
 writeFileSync('.tmp/u/rescue-entry.mjs', `
 export { install, background } from '../../src/main'
 export { Game } from '../../src/game/game'
-export { PAD, PADH } from '../../src/ships/island'
-export { Hud } from '../../src/ui/hud'
+export { upload } from '../../src/core/ktx2'
+export { PAD, PADH, isleH } from '../../src/ships/island'
+export { EyeView } from '../../src/ships/eye'
+export { Hud, IC } from '../../src/ui/hud'
 export { Reticle } from '../../src/ui/reticle'
 export { seaMap } from '../../src/ui/map'
 export { Lesson } from '../../src/ui/lesson'
@@ -21,6 +23,7 @@ export { Input } from '../../src/ui/input'
 export { Winch } from '../../src/heli/winch'
 export { hospital } from '../../src/game/events'
 export { camp } from '../../src/game/valley'
+export { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 export { Matrix, Quaternion, Vector4 } from '@babylonjs/core/Maths/math.vector'
 export { Fx } from '../../src/sea/fx'
 export { Env } from '../../src/sea/env'
@@ -32,6 +35,8 @@ export { PhysicsEngine } from '@babylonjs/core/Physics/v2/physicsEngine'
 export { HavokPlugin } from '@babylonjs/core/Physics/v2/Plugins/havokPlugin'
 export { Valley } from '../../src/ships/valley'
 export { Mats } from '../../src/core/mats'
+export { RegisterThinInstanceMesh } from '@babylonjs/core/Meshes/thinInstanceMesh.pure'
+export { topLayout } from '../../src/game/offshore'
 export { VALLEY } from '../../src/game/places'
 export { OPS } from '../../src/game/events'
 export { V, rng } from '../../src/core/math'
@@ -47,6 +52,7 @@ const bundle = await rolldown({
     resolveId(id) { if (id.endsWith('.wasm?url')) return '\0wasm' },
     load(id) { if (id === '\0wasm') return 'export default ""' },
     transform(code, id) {
+      if (id.endsWith('ktx2.ts')) return code.replace('async function upload(', 'export async function upload(')
       if (id.endsWith('/main.ts') || id.endsWith('\\main.ts')) {
         return code.slice(0,code.indexOf('const W =')) +
           'export function install(W, game) {\n' +
@@ -57,12 +63,19 @@ const bundle = await rolldown({
       if (/[/\\]game[/\\]game\.ts$/.test(id)) return code
         .replace(/this\.engine = new Engine.*units\(this\.engine\)/,'')
         .replaceAll('await prepHuman(o)', 'void o')
+        .replace('const s = makeRaftShip(this.scene)', 'const s = this.cutter()')
         .replace('  private setRatio(', '  bindWinchHit() { '+code.slice(code.indexOf('this.winch.onHit ='),code.indexOf('this.winch.onSplash ='))+' }\n  private setRatio(')
         .replace('new Human(this.scene, o)', 'this.scene.human(o)')
       if (/[/\\]game[/\\]victim\.ts$/.test(id)) return code.replace('new Human(scene, outfit)','scene.human(outfit)')
       if (/[/\\]heli[/\\]winch\.ts$/.test(id)) return code.replace(/this\.node = new TransformNode[\s\S]*?this\.setOut\(false, V\(\)\)/,
         'for(let i=0;i<N;i++){ this.P.push(V()); this.O.push(V()) }')
-      if (/[/\\]ui[/\\]hud\.ts$/.test(id)) return code.replace('seaMap(this.map, this.g, this.near)', 'void 0').replace('whereText(this.g)', "''")
+      if (/[/\\]ui[/\\]hud\.ts$/.test(id)) return code.replace('const IC =', 'export const IC =').replace('seaMap(this.map, this.g, this.near)', 'void 0').replace('whereText(this.g)', "''")
+      if (process.argv[1]?.endsWith('novice.mjs') && id.endsWith('daily.ts')) return code.replace(/const pier = new TransformNode[^\n]*\n[^\n]*powerPier[^\n]*/, 'void g')
+      if (/[/\\]game[/\\]eye\.ts$/.test(id)) return code
+        .replace('new EyeView(g,storm)','g.cutter ? {draw(){},dispose(){}} : new EyeView(g,storm)')
+        .replace('storm?makeCargo(g.scene):makeTrawler(g.scene)','g.cutter ? g.cutter() : storm?makeCargo(g.scene):makeTrawler(g.scene)')
+        .replace('g.extra.push(makeReef','if(!g.cutter)g.extra.push(makeReef')
+      if (id.endsWith('offshore.ts')) return code.replace('yield* bits(cutterS(g.scene))','g.cutter ? g.cutter() : yield* bits(cutterS(g.scene))')
       if (id.endsWith('missions.ts')) return code
         .replace('yield* bits(cutterS(g.scene))','g.cutter()')
         .replace('makeTrawler(g.scene)','g.cutter()')
@@ -72,6 +85,7 @@ const bundle = await rolldown({
       if (/[/\\]game[/\\]valley\.ts$/.test(id)) return code.replace('makeBus(g.scene)', 'g.bus()').replace('makeHut(g.scene)', 'g.cutter()')
       if (/[/\\]game[/\\]events\.ts$/.test(id)) return code.replace('makeCapsized(g.scene)', 'g.boat()')
         .replaceAll('makeTrawler(g.scene)','g.cutter()')
+        .replace(/make(Yacht|Cargo)\(g.scene\)/g,'g.cutter()')
     }
   }]
 })
@@ -80,7 +94,7 @@ await bundle.close()
 globalThis.MessageChannel = class { port1 = {}; port2 = {} }
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ flight: { a: 0, b: 70 } }) })
 globalThis.location = { search: '?uncap=1', origin: 'https://game.example' }
-const { PAD,PADH,Env, Input, Winch, Matrix, hospital, camp, install, background, Game, Hud, Lesson, Reticle, WallHover, MISSIONS, OPS, Land, VALLEY, Quaternion, V, rng, Pace, daily, db, Tape } = await import('../.tmp/u/rescue.mjs')
+const { IC,PAD,PADH,isleH,Env, Input, Winch, Matrix, hospital, camp, install, background, Game, Hud, Lesson, Reticle, WallHover, MISSIONS, OPS, Land, topLayout, VALLEY, Quaternion, V, rng, Pace, daily, db, Tape } = await import('../.tmp/u/rescue.mjs')
 const noop = () => {}, data = new Map()
 Object.defineProperty(globalThis, 'localStorage', {value: {
   get length(){return data.size},key:i=>[...data.keys()][i],getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k)
@@ -142,7 +156,7 @@ test('五個正式入口分別第一次讀取；排隊中的正式存檔、跳�
       }
       mockWind(g)
       const wind=new Set()
-      for(const file of ['tools/phone_add.json','tools/newlevel4_steps.json']){
+      for(const file of ['tools/phone_add_prev.json','tools/newlevel4_steps.json']){
         for(const [kind,js] of JSON.parse(read(file)).do)if(kind==='js'){
           const m=js.match(/jumpWash\((16|17),'(start|work|pickup|finale)'\)/)
           if(m)wind.add(m[1]+' '+m[2])
@@ -335,8 +349,8 @@ test('自由巡邏翻船事件，投筏落空與自動命中均不寫學會',()=
     g.onRaft({pos:g.goalNow.clone()},mine);assert.ok(success());assert.equal(les.knows('act'),mine)
   }
 })
-test('模擬安全區內的最多十九顆圖釘及返回鍵，縮放後不互壓',()=>{
-  for(const [width,height,count=15] of [[870,350,19],[480,288,19],[580,300],[480,260],[360,230],[330,230,14]]) {
+test('模擬安全區內的最多二十二顆圖釘及返回鍵，縮放後不互壓',()=>{
+  for(const [width,height,count=15] of [[870,350,MISSIONS.length+2],[480,288,MISSIONS.length+2],[580,300],[480,260],[360,230],[330,230,14]]) {
     let compact=false
     const pins=Array.from({length:count},(_,i)=>({dataset:{u:(i%4+1)/6,v:(i%5+1)/7},style:{},offsetWidth:i===1?72:56}))
     const menu={querySelectorAll:()=>pins,querySelector:()=>({getBoundingClientRect:()=>({width,height})}),classList:{add:()=>compact=true,remove:noop}}
@@ -406,6 +420,16 @@ test('M12 舊檔完成 M11 後解鎖，保留原來的每日優先順序',()=>{
   db.save.done.m16={stars:3,best:100}
   assert.equal(daily.nextFlight(MISSIONS).id,'m17')
   db.save.done.m17={stars:3,best:155}
+  assert.equal(daily.nextFlight(MISSIONS).id,'m18')
+  db.save.done.m18={stars:2,best:210}
+  const upgraded=db.upgrade(JSON.parse(JSON.stringify(db.save)))
+  assert.equal(upgraded.money,776)
+  assert.deepEqual(upgraded.done,db.save.done)
+  Object.assign(db.save,upgraded)
+  assert.equal(daily.nextFlight(MISSIONS).id,'m19')
+  db.save.done.m19={stars:3,best:145}
+  assert.equal(daily.nextFlight(MISSIONS).id,'m20')
+  db.save.done.m20={stars:3,best:225}
   assert.equal(daily.nextFlight(MISSIONS).kind,'daily')
 })
 test('M12 兩次實際 retry / load_ 保留檢查點，完整結算重載後只領一次',async()=>{
@@ -902,7 +926,7 @@ test('雙人吊一人可放、滿載不能放，暫停或開圖中放手不變�
   }finally{globalThis.window=previous}
 })
 test('288×200 海圖安排捲動欄位，另由瀏覽器檢查命中',()=>{
-  const pins=Array.from({length:15},()=>({offsetWidth:56,dataset:{u:.5,v:.5},style:{}}))
+  const pins=Array.from({length:MISSIONS.length+2},()=>({offsetWidth:56,dataset:{u:.5,v:.5},style:{}}))
   const menu=element();menu.querySelectorAll=()=>pins
   menu.querySelector=()=>({getBoundingClientRect:()=>({width:288,height:200})})
   Hud.prototype.spread.call({menu})
@@ -1273,7 +1297,7 @@ test('M13 逾時可放行，無人按燈不記成學會',async()=>{
 
 // Simulate the title and result buttons, Game.fly, live input, HUD and mission generator.
 // Replace only the meshes, audio device and WebGL, as in flightScene above.
-export {db,MISSIONS,daily,V,PAD,PADH,setup,mockWind,cargoFlight,noop,Quaternion}
+export {IC,rng,OPS,db,MISSIONS,daily,V,PAD,PADH,setup,mockWind,cargoFlight,noop,Quaternion}
 function cargoFlight(single=false) {
   const {g,input}=flightScene()
   input.single=single
@@ -1695,6 +1719,51 @@ test('新關各進出五次還原樹木與資源，電站每日的操作面可�
     }
     t.diagnostic(MISSIONS[id].id+' meshes/nodes/materials/textures/bodies/NPC/extra '+baseline)
   }
+  // 使用真實的風機實例、巡護船和碰撞體，驗證主線進出不累積資源。
+  g.input.single=true
+  const {RegisterThinInstanceMesh}=await import('../.tmp/u/rescue.mjs')
+  RegisterThinInstanceMesh()
+  engine.getCaps().instancedArrays=true
+  g.zone=Game.prototype.zone
+  scene.render=noop // 保留實際網格及碰撞，略過開場陰影預畫。
+  Object.assign(g.env,{sea:{},strike:noop})
+  let baseline
+  for(let turn=0;turn<3;turn++){
+    await g.play(MISSIONS[17])
+    assert.equal(g.farm.blades.thinInstanceCount,12)
+    assert.equal(g.ships.filter(s=>!s.keep).length,1)
+    const tris=g.ships.reduce((sum,s)=>sum+s.meshes.reduce((n,m)=>n+m.getTotalIndices()/3*Math.max(1,m.thinInstanceCount||1),0),0)
+    if(!turn)t.diagnostic('M18 farm + cutter triangles '+tris)
+    assert.ok(tris>0 && tris<280000)
+    g.clear()
+    assert.equal(g.farm,null);assert.equal(g.zones.farm,undefined)
+    assert.equal(pe.getBodies().length,before)
+    baseline??=counts();assert.deepEqual(counts(),baseline)
+  }
+  const {Vector4,TransformNode}=await import('../.tmp/u/rescue.mjs')
+  g.heli.root=new TransformNode('testHeli',scene)
+  g.heli.root.rotationQuaternion=Quaternion.Identity()
+  g.ocean.foam=Promise.resolve(mats.t('foam'))
+  g.env.tone=new Vector4(1,1,0,0);g.env.flash=new Vector4()
+  for(const level of [19,20]){
+    let cleared
+    for(let i=0;i<3;i++){
+      await g.jumpEye(level,'dock')
+      const plane=scene.getMeshByName('tanker')
+      assert.ok(plane && scene.getMeshByName('hose') && scene.getMeshByName('probe'))
+      assert.equal(!!scene.getMeshByName('spiral'),level===20)
+      const tris=scene.meshes.filter(m=>m.isEnabled()).reduce((n,m)=>n+m.getTotalIndices()/3*Math.max(1,m.thinInstanceCount||1),0)
+      if(!i)t.diagnostic('M'+level+' active scene triangles (without hero/ocean) '+tris)
+      assert.ok(tris>0 && tris<280000)
+      g.eye.finale=1;g.eye.full=true;g.eye.step(.05)
+      assert.ok(!scene.getMeshByName('hose').isEnabled())
+      g.clear()
+      assert.equal(pe.getBodies().length,before)
+      assert.equal(scene.getMeshByName('probe'),null)
+      assert.ok(plane.isDisposed())
+      cleared??=counts();assert.deepEqual(counts(),cleared)
+    }
+  }
 })
 
 test('光暈只傳變動前綴，停住不傳，燈熄滅再亮仍保留整份頂點',async t=>{
@@ -1719,6 +1788,21 @@ test('光暈只傳變動前綴，停住不傳，燈熄滅再亮仍保留整份�
   assert.equal(p.length,96*12);assert.equal(p[0],7);assert.equal(p[12],4)
 })
 
+export function mockTop(g){
+  g.cutter=()=>({pos:V(),root:{rotationQuaternion:Quaternion.Identity()},deckY:()=>4,
+    toWorld(p,o=V()){return p.addToRef(this.pos,o)},dispose:noop})
+  const yaw=Math.PI+.6, farm=Object.assign(g.cutter(),{
+    spin:[],ang:[],at:topLayout(),yaw,slots:[],root:{isEnabled:()=>true,rotationQuaternion:Quaternion.Identity()},
+    reset(){this.spin=this.at.map((_,i)=>.55+i*7%5*.05);this.ang=this.at.map((_,i)=>i*1.3)},
+    turn(dt){this.spin.forEach((s,i)=>this.ang[i]+=dt*s)},
+    deck(i,x=0,z=-6.6){const a=this.at[i];return V(a.x+x*Math.cos(yaw)+z*Math.sin(yaw),84.52,a.z-x*Math.sin(yaw)+z*Math.cos(yaw))}
+  })
+  g.zone=()=>g.farm=farm
+  g.fire.add=(p,size,k,smoke)=>{const f={p,size,k,smoke};g.fire.list.push(f);return f}
+  g.fire.remove=f=>{g.fire.list=g.fire.list.filter(x=>x!==f)}
+  Object.assign(g.env,{sea:{},sunCol:V(),strike:noop})
+  return farm
+}
 function mockWind(g) {
   g.buildWash=()=>({draw:noop,dispose:noop,approach:noop,board:(_,name)=>g.take(name)})
 }
@@ -1854,4 +1938,346 @@ test('每日：貨輪失火加入東南錨地，舊題與當日續飛位置固�
   db.save.daily[key]={s:500,g:2,n:4,t:330}
   assert.ok(!daily.planFor(key).anchorage)
   assert.deepEqual(daily.fromOf(first,n),daily.fromOf(daily.planFor(key),n))
+})
+
+test('風機頂端：17 關舊檔由首頁直飛，停機暫停、援助不代學、重啟後結算',async()=>{
+  setup()
+  const done=Object.fromEntries(MISSIONS.slice(0,17).map(m=>[m.id,{stars:3,best:99}]))
+  Object.assign(db.save,db.upgrade({v:3,money:783,done,tips:{flown:1},daily:{},resume:{key:'2026-12-28',n:1,s:{}}}))
+  const {g,h,tap,q}=cargoFlight(true),farm=mockTop(g)
+  assert.equal(await g.rehearse(),false)
+  assert.equal(g.farm,null)
+  g.title();assert.match(h.menu.innerHTML,/18　風機頂端/)
+  await tap('go')
+  assert.equal(g.mission.id,'m18');assert.equal(db.save.money,783)
+  assert.equal(db.save.done.m17.best,99);assert.equal(db.save.resume.key,'2026-12-28')
+  const run=n=>{for(let i=0;i<n;i++)if(!g.pilot.pauseFrame(.05))g.sim(.05)}
+  assert.equal(g.act(true),false)
+  run(750)
+  assert.ok(g.pilot.ready && !g.offshore.locked && !g.offshore.braking)
+  assert.ok(!db.save.tips.op_navigate)
+  q['b-act'].emit('pointerdown')
+  run(40);assert.ok(g.cine_ && !g.winch.out && !db.save.tips.op_brake)
+  const a=farm.ang.slice()
+  g.pause(true);assert.equal(g.act(true),false);g.pause(false)
+  assert.deepEqual(farm.ang,a)
+  run(140);assert.ok(g.offshore.locked && db.save.tips.op_brake)
+  assert.ok(farm.ang.every(x=>Math.abs(Math.cos(3*x)+1)<1e-6))
+  assert.ok(farm.spin.every(x=>x===0))
+  await g.jumpTop('start')
+  g.input.keys.add('arrowdown')
+  run(520);g.input.keys.clear()
+  assert.ok(g.pilot.ready && g.pilot.used && !db.save.tips.op_navigate)
+  delete db.save.tips.op_brake
+  await g.jumpTop('brake')
+  run(215);assert.ok(g.offshore.braking)
+  run(660);assert.ok(g.offshore.locked && !g.aboard && !g.winch.out)
+  assert.ok(!db.save.tips.op_brake)
+  assert.ok(g.pilot.distance>80,'援助停機後應等待下一次輸入')
+  await g.jumpTop('pickup');assert.ok(g.offshore.locked && !g.cine_)
+  await g.jumpTop('return');assert.ok(g.offshore.returning && !g.cine_)
+  run(75);assert.ok(g.env.w.rain>0 && g.fl.pos.y<14)
+  await g.jumpTop('finale');assert.ok(g.cine_ && g.offshore.finale>0)
+  run(160);assert.ok(farm.spin.every(x=>x>0))
+  const visible=p=>{
+    const v=p.subtract(g.cam.position)
+    v.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),v)
+    const h=v.z*Math.tan(g.cam.fov/2)
+    return Math.abs(v.x)<2*h && Math.abs(v.y)<h
+  }
+  assert.ok(visible(g.fl.pos) && visible(g.offshore.home))
+  assert.ok(farm.at.filter(p=>visible(p.add(V(0,82,0)))).length>=6)
+  run(45);assert.equal(g.mode,'result');assert.equal(g.aboard,2)
+  await tap('t');assert.equal(g.offshore,null);assert.equal(g.fire.list.length,0)
+})
+test('每日：風機頂端沿用當天版本與位置，舊成績和續飛都不換題',async()=>{
+  setup()
+  db.save.daily={}
+  let key='2027-01-01'
+  while(daily.planFor(key).ops[0].id!=='turbine')key=daily.addDays(key,1)
+  db.save.done.m18={stars:2,best:204}
+  const plan=daily.planFor(key),n=plan.ops.findIndex(o=>o.id==='turbine')+1
+  assert.ok(plan.offshore && daily.dailyMission(plan).offshore)
+  assert.deepEqual(daily.fromOf(plan,n),topLayout()[11])
+  const {g}=cargoFlight(true)
+  mockTop(g)
+  await g.play(daily.dailyMission(plan))
+  let lock=false
+  for(let i=0;i<2400 && !db.save.resume;i++){
+    const a=g.pilot
+    if(!a.hideRoute && (a.ready || !a.flying))a.tap()
+    if(!a.pauseFrame(.05))g.sim(.05)
+    if(g.offshore?.locked)lock=true
+  }
+  assert.ok(lock && g.aboard===2 && !g.offshore)
+  assert.ok(db.save.resume.offshore && db.save.resume.key===key && db.save.resume.n===n)
+  db.save.resume=null
+  db.save.daily[key]={s:700,g:2,n:2,t:300}
+  assert.ok(!daily.planFor(key).offshore)
+  db.save.resume={key,n,s:{},offshore:true}
+  assert.ok(daily.planFor(key).offshore)
+  delete db.save.resume.offshore
+  assert.ok(!daily.planFor(key).offshore)
+})
+
+test('空中加油：舊檔首頁、接管後停住、背景凍結、本人跟飛、援助不代學與返航',async()=>{
+  setup()
+  const done=Object.fromEntries(MISSIONS.slice(0,18).map(m=>[m.id,{stars:2,best:123}]))
+  Object.assign(db.save,db.upgrade({v:3,money:702,done,tips:{flown:1},resume:{key:'2026-12-27',n:1,s:{}}}))
+  const {g,h,tap,q}=cargoFlight(true)
+  mockTop(g)
+  const run=n=>{for(let i=0;i<n;i++)if(!g.pilot.pauseFrame(.05))g.sim(.05)}
+  assert.equal(await g.rehearse(),false)
+  assert.equal(g.eye,null)
+  g.title();await tap('go')
+  assert.equal(g.mission.id,'m19')
+  assert.equal(db.save.money,702)
+  assert.equal(g.act(true),false)
+  g.pilot.tap();run(180)
+  assert.ok(g.pilot.ready)
+  q['b-act'].emit('pointerdown')
+  run(95)
+  assert.ok(g.eye.linked && !g.eye.full && !db.save.tips.op_refuel)
+  assert.ok(g.fuel<g.fuelMax*.3)
+  g.halt(true)
+  const before=[g.time,g.fuel,g.eye.lead.z]
+  for(let i=0;i<240;i++)g.frame()
+  assert.deepEqual([g.time,g.fuel,g.eye.lead.z],before)
+  g.halt(false);g.pilot.tap();run(330)
+  assert.ok(g.eye.full && db.save.tips.op_refuel && g.fuel>.9*g.fuelMax)
+  await g.jumpEye(19,'finale');run(235);assert.equal(g.mode,'result')
+  await tap('t')
+  assert.match(h.menu.innerHTML,/遠洋救援翼章/)
+  assert.equal(g.eye,null);assert.equal(g.next().id,'m20')
+  await tap('go')
+  assert.equal(g.mission.id,'m20');assert.equal(db.save.resume.key,'2026-12-27')
+  delete db.save.tips.op_refuel
+  await g.jumpEye(20,'dock');run(230)
+  assert.ok(g.eye.linked && g.pilot.used)
+  run(500);assert.ok(!g.eye.full)
+  g.pilot.tap();run(500)
+  assert.ok(g.eye.full && !db.save.tips.op_refuel)
+  await g.jumpEye(20,'eye');run(2);assert.equal(g.env.w.rain,0)
+  assert.ok(g.cine_ && g.eye.reveal && g.pilot.hideRoute && !g.pilot.active)
+  run(120);assert.ok(!g.cine_ && g.pilot.active && !g.pilot.hideRoute)
+  await g.jumpEye(20,'wall');run(2);assert.ok(g.env.w.rain>.9)
+  await g.jumpEye(20,'return');assert.equal(g.aboard,3)
+  g.pads[0].p.copyFrom(PAD).y+=PADH // 測試場景原點的假機坪換成實際島嶼座標
+  await g.jumpEye(20,'finale');run(160)
+  assert.ok(g.cine_ && g.eye.finale>7 && g.pilot.hideRoute)
+  assert.equal(g.eye.wallOpacity,0)
+  const body=g.fl.pos.subtract(g.cam.position)
+  body.rotateByQuaternionToRef(g.cam.rotationQuaternion.conjugate(),body)
+  const span=2*body.z*Math.tan(g.cam.fov/2)
+  assert.ok(span>0 && span<30 && Math.abs(body.x)<span*.65 && Math.abs(body.y)<span*.35)
+  run(80);assert.equal(g.mode,'result')
+  assert.equal(g.eye.wallOpacity,0);assert.equal(g.env.w.rain,0)
+  for(let i=0;i<=40;i++){
+    g.eye.finale=.01+i*.25
+    const p=V()
+    g.eye.camera(p,V())
+    assert.ok(p.y-isleH(p.x,p.z)>3,'結尾鏡頭太靠近地形 '+p)
+  }
+  await tap('t');assert.equal(g.eye,null)
+})
+
+test('空中加油：沒學過導航也有出口，教練只帶到傘套，跟飛可暫停重看示範',async()=>{
+  setup()
+  const {g,tap}=cargoFlight(true);mockTop(g)
+  await g.jumpEye(19)
+  const run=n=>{for(let i=0;i<n;i++)if(!g.pilot.pauseFrame(.05))g.sim(.05)}
+  run(110);assert.ok(g.pilot.demo && !g.pilot.used)
+  run(150);assert.ok(g.pilot.used && g.pilot.ready)
+  run(400);assert.ok(!g.eye.linked && !db.save.tips.op_navigate)
+  g.pilot.tap();run(8);g.pilot.tap();run(25)
+  assert.ok(g.eye.linked && g.pilot.flying)
+  g.pause(true);await tap('q');run(2)
+  assert.ok(g.pilot.demo && !g.pilot.flying && !db.save.tips.op_refuel)
+  run(650)
+  assert.ok(g.eye.full && !db.save.tips.op_refuel && !g.aboard)
+})
+
+test('風眼出勤：舊日不換題，跟飛加滿後重開保留地點、油量及救援進度',async()=>{
+  setup()
+  db.save.done.m20={stars:3,best:214}
+  let key='2026-05-01'
+  for(let i=0;i<30 && !daily.planFor(key).eye;i++)key=daily.addDays(key,1)
+  assert.ok(daily.planFor(key).eye)
+  db.save.daily[key]={s:110,g:1,n:2,t:50}
+  assert.ok(!daily.planFor(key).eye)
+  delete db.save.daily[key]
+  const {g}=cargoFlight(true);mockTop(g)
+  const m=daily.dailyMission(daily.planFor(key))
+  await g.play(m)
+  g.eye.misses=1;g.pilot.used=true
+  for(let i=0;i<1800 && !g.eye.full;i++){
+    if(i%10===0)g.pilot.tap()
+    if(!g.pilot.pauseFrame(.05))g.sim(.05)
+  }
+  assert.equal(db.save.resume.key,key)
+  assert.ok(db.save.resume.eye && db.save.resume.s.fuel>.99)
+  delete db.save.done.m20
+  assert.ok(daily.planFor(key).eye)
+  const fresh=daily.dailyMission(daily.planFor(key))
+  let load
+  g.play=(...args)=>load=Game.prototype.play.apply(g,args)
+  g.resume(fresh);await load
+  assert.ok(g.eye.full && !g.eye.linked && g.fuel>.99*g.fuelMax)
+  assert.equal(g.pilot.task,'lower');assert.equal(g.aboard,0)
+  assert.ok(g.pilot.used && g.eye.misses===1)
+  assert.equal(daily.planFor(key).goals[2].ok(g),false)
+  for(let i=0;i<1800 && db.save.resume.n<2;i++){
+    if(i%10===0)g.pilot.tap()
+    if(!g.pilot.pauseFrame(.05))g.sim(.05)
+  }
+  assert.equal(db.save.resume.n,2)
+  g.resume(fresh);await load
+  assert.equal(g.aboard,1)
+  assert.equal(g.victims.filter(v=>v.state==='wait').length,2)
+  assert.equal(g.eye.misses,1)
+})
+
+test('單桿急救要放手，持續推錯獲援助也不寫學會',async()=>{
+  setup()
+  const {g,input}=cargoFlight(true)
+  g.zone=()=>({toWorld:p=>p.add(V(-900,0,-500))})
+  await g.play(MISSIONS[6],1)
+  const p=g.patient, run=n=>{for(let i=0;i<n;i++)g.sim(.05)}
+  const read=input.read.bind(input)
+  let fwd=1
+  input.read=()=>({...read(),fwd})
+  p.vf=true
+  run(100)
+  assert.ok(g.pilot.demo && p.vf && !p.steady && !g.pilot.used)
+  fwd=0;run(80)
+  assert.equal(p.shocks,1);assert.ok(!g.pilot.used)
+  fwd=1;p.vf=true;run(285)
+  assert.equal(p.shocks,2);assert.ok(g.pilot.used && !db.save.tips.op_release)
+})
+
+test('單桿燈號在兩次閃光之間不可作答，下一輪會再開放',async()=>{
+  setup()
+  const {g}=cargoFlight(true)
+  await g.play(MISSIONS[12])
+  const run=n=>{for(let i=0;i<n;i++)g.sim(.05)}
+  run(20);assert.ok(g.action.ready())
+  run(90);assert.ok(!g.action.ready() && !g.act(true))
+  run(40);assert.ok(g.action.ready())
+  g.pilot.tap()
+  run(320)
+  assert.ok(g.pilot.approach && !g.pilot.used && !g.aboard,'導航操作不可縮短首次回燈的等待')
+})
+
+test('結尾只留三個操作，下一關接續主線，不跳去每日出勤',async()=>{
+  setup()
+  const {g,h,tap}=cargoFlight(true);mockTop(g)
+  await g.jumpEye(19,'finale')
+  for(let i=0;i<250 && g.mode!=='result';i++)g.sim(.05)
+  assert.equal(g.mode,'result')
+  assert.deepEqual(Object.keys(h.acts).sort(),['a','n','t'])
+  await tap('n')
+  assert.equal(g.mission.id,'m20')
+})
+
+test('高解析貼圖每格最多 512 KiB，壓縮與一般格式都上傳到最小一層',async()=>{
+  const {upload}=await import('../.tmp/u/rescue.mjs')
+  const old=globalThis.requestAnimationFrame
+  try{
+    for(const format of [37496,0]){
+      const levels=[2048,1024,512,256,128,64,32,16,8,4,2,1].map(w=>[w,w,new Uint8Array(format?Math.ceil(w/4)**2*16:w*w*4)])
+      const rows=levels.map(()=>0)
+      let frame=0,allocated=0
+      globalThis.requestAnimationFrame=fn=>{frame=0;fn()}
+      const put=(_,i,x,y,w,h,...args)=>{
+        const part=args.at(-1)
+        assert.equal(y,rows[i])
+        assert.equal(w,levels[i][0])
+        assert.equal(part.buffer,levels[i][2].buffer)
+        assert.equal(part.byteOffset,y/w*levels[i][2].length)
+        assert.equal(part.length,h/w*levels[i][2].length)
+        rows[i]+=h
+        frame+=part.length
+        assert.ok(frame<=524288)
+      }
+      const gl={texStorage2D:(_,n)=>{allocated++;assert.equal(n,levels.length)},[format?'compressedTexSubImage2D':'texSubImage2D']:put}
+      await upload({_hardwareTexture:{},getEngine:()=>({_gl:gl,_bindTextureDirectly:noop,_unpackFlipY:noop})},format,levels)
+      assert.equal(allocated,1)
+      assert.deepEqual(rows,levels.map(l=>l[1]))
+    }
+  }finally{globalThis.requestAnimationFrame=old}
+})
+
+test('風機頂端：關頁後從已停機、已救一人繼續，保留每日出勤與援助記號',async()=>{
+  setup()
+  const resume={key:'2026-12-27',n:1,s:{}}
+  Object.assign(db.save,db.upgrade({v:3,resume}))
+  const {g}=cargoFlight(true)
+  mockTop(g)
+  await g.jumpTop('pickup')
+  g.pilot.used=true
+  for(let i=0;i<980 && !g.aboard;i++){
+    if(i%12===0)g.pilot.tap()
+    if(!g.pilot.pauseFrame(.05))g.sim(.05)
+  }
+  assert.equal(db.save.flights.m18.n,2)
+  const copy=JSON.parse(JSON.stringify(db.save))
+  Object.assign(db.save,db.upgrade(copy))
+  const next=cargoFlight(true)
+  mockTop(next.g)
+  next.g.title();await next.tap('go')
+  const b=next.g
+  assert.ok(b.offshore.locked && b.pilot.used)
+  assert.equal(b.aboard,1)
+  assert.equal(b.victims.filter(v=>v.state==='wait').length,1)
+  assert.equal(b.pilot.task,'lower')
+  assert.deepEqual(db.save.resume,resume)
+  Object.assign(db.save,db.upgrade({v:3}))
+})
+
+test('提交後只回收過期候選，未來版與主檔保留',()=>isolatedSave(async d=>{
+  const old='heli-rescue-pending-expired',future='heli-rescue-pending-future'
+  data.set(old,JSON.stringify({rev:0,id:'expired',save:{money:2}}))
+  data.set(future,JSON.stringify({rev:7,id:'future',save:{money:3}}))
+  d.save.money=455
+  assert.equal(await d.store(),true)
+  assert.equal(data.has(old),false)
+  assert.equal(data.has(future),true)
+  assert.equal(JSON.parse(data.get(key)).money,455)
+}))
+
+test('風暴進場保留三層雲牆，同一路段返航漸淡，到基地全部停畫',async t=>{
+  setup()
+  const {g}=cargoFlight(true);mockTop(g)
+  await g.jumpEye(20,'start')
+  const {EyeView,NullEngine,Scene,Mats,Texture,TransformNode}=await import('../.tmp/u/rescue.mjs')
+  const engine=new NullEngine(),scene=new Scene(engine)
+  t.after(()=>{scene.dispose();engine.dispose()})
+  new Mats(scene,1).t=()=>new Texture(null,scene)
+  g.eye.view=new EyeView({...g,scene,heli:{root:new TransformNode('heli',scene)},
+    fx:{addHalo:()=>({p:V(),c:[]}),removeHalo:noop}},true)
+  const banks=scene.meshes.filter(m=>m.name==='spiral')
+  assert.equal(banks.length,3)
+  g.eye.step(.01)
+  const mat=banks[0].material
+  assert.equal(mat._floats.wallOpacity,1)
+  g.eye.returning=g.eye.full=true
+  g.eye.step(.01)
+  assert.ok(mat._floats.wallOpacity>0 && mat._floats.wallOpacity<1)
+  assert.ok(banks.every(m=>m.isEnabled() && m.material===mat))
+  g.fl.pos.copyFrom(PAD);g.eye.step(.01)
+  assert.equal(mat._floats.wallOpacity,0)
+  assert.ok(banks.every(m=>!m.isEnabled()))
+  g.eye.dispose()
+})
+
+test('風眼雲牆頂點與片段介面對應，泡沫與天空檔存在',()=>{
+  const src=read('src/ships/eye.ts')
+  const [v,f]=['wallVertex','wallFragment'].map(name=>src.split('const '+name+'=\x60')[1].split('\x60')[0])
+  assert.doesNotMatch(f,/\b(modelMatrix|viewProjection|position|uv)\b/)
+  for(const [decl] of f.matchAll(/varying vec[234] \w+;/g))assert.ok(v.includes(decl))
+  for(const f of ['foam.webp','sky_clear.ktx2','sky_gold.ktx2'])assert.ok(readFileSync('public/tex/'+f).length)
+  const steps=JSON.parse(read('tools/oldlevel_steps.json')).do
+  const shots=steps.filter(([op])=>op==='shot')
+  assert.ok(shots.length>=10 && shots.length<=16)
+  for(const [op,code] of steps)if(op==='js')new Function(code)
 })

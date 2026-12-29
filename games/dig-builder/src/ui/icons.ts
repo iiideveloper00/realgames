@@ -1,6 +1,12 @@
 const s = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const f = (p: string, vb = '0 0 32 32') => `<svg viewBox="${vb}" fill="currentColor">${p}</svg>`;
 export const IC = {
+  coaster:s('<path d="M2 24C9 24 9 7 16 7S23 24 30 24M3 28C10 28 11 12 16 12S22 28 29 28M8 23v6m8-16v16m8-6v6"/>'),
+  wheel:s('<circle cx="16" cy="14" r="12"/><path d="M10 30l6-16 6 16M4 14h24M16 2v12M8 6l16 16M24 6 8 22"/><circle cx="16" cy="14" r="2"/>'),
+  flat:s('<path d="M3 16h26m-7-7 7 7-7 7"/>'),
+  bend:s('<path d="M6 27v-7Q6 8 18 8h9m-6-5 6 5-6 6"/>'),
+  rise:s('<path d="M3 25h6L27 6M16 6h11v11"/>'),
+  dive:s('<path d="M3 6h6l18 19M16 25h11V14"/>'),
   grapple:s('<path d="M16 2v6M12 8h8M12 8 4 15l2 9 5 4-3-11 6-6m6-3 8 7-2 9-5 4 3-11-6-6"/><path fill="currentColor" d="m11 22 4-5 5 2 1 6-8 1Z"/>'),
   unload:s('<path d="M15 3v12m-5-5 5 5 5-5M3 14l2 8h16l2-8m0 8h6v-6l-3-3h-2"/><circle cx="9" cy="26" r="2.2"/><circle cx="24" cy="26" r="2.2"/>'),
   album: s('<path d="M4 9v19h21M8 4h21v20H8zM9 21l6-7 4 4 4-5 6 7"/><circle cx="15" cy="9" r="2"/>'),

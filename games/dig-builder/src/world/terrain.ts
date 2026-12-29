@@ -7,6 +7,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Matrix } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { outerGrid, type initialGround } from './initial';
 import { Soil } from './soil';
 import { baseHeight, CELL, CREST, HALF, N, surface } from './layout';
 import { clamp, hash2, inFrames, noise2 } from '../core/util';
@@ -163,12 +164,14 @@ export class Terrain {
     if ((b - a + 1) & 1) { if (a) a--; else if (b < S - 1) b++; else { put(0, S - 1); put(S - 2, 2); return; } } put(a, b - a + 1);
   }
   /** 外圍粗網格（到 420 m） */
+  private initialOuter?: Awaited<ReturnType<typeof outerGrid>>;
+  seed(data: Awaited<ReturnType<typeof initialGround>>) {
+    const {outer,plants,...memo}=data;
+    this.memo=memo; this.initialOuter=outer;
+  }
   private async buildOuter() {
-    const xs: number[] = []; for (let v = 0; v <= 32; v += 2) xs.push(v); let st = 3; while (xs[xs.length - 1] < 430) { xs.push(xs[xs.length - 1] + st); st *= 1.17; } const ax = [...xs.slice(1).reverse().map(v => -v), ...xs]; const az = this.mission >= 6 && this.mission < 11 ? [...ax.filter(z => z < -134 || z > -90), -132, -129, -126, -123, -112, -101, -98, -95, -92].sort((a, b) => a - b) : ax; const V = ax.length, W = az.length, ind: number[] = [], ring: [number, number][] = [], ix = [ax.indexOf(-32), ax.indexOf(32)], jz = [az.indexOf(-32), az.indexOf(32)]; for (const i of ix) for (let j = jz[0]; j < jz[1]; j++) ring.push([j * V + i, (j + 1) * V + i]); for (const j of jz) for (let i = ix[0]; i < ix[1]; i++) ring.push([j * V + i, j * V + i + 1]); const n = V * W + ring.length * 2, B = new ArrayBuffer(n * VB), F = new Float32Array(B), I = new Int16Array(B);
-    await inFrames('outer', W, j => { for (let i = 0; i < V; i++) { const x = ax[i], z = az[j], y = baseHeight(x, z, this.mission), e = Math.max(.5, Math.hypot(x, z) * .02); const a = baseHeight(x - e, z, this.mission) - baseHeight(x + e, z, this.mission), b = baseHeight(x, z - e, this.mission) - baseHeight(x, z + e, this.mission), l = Math.hypot(a, b, 2 * e); const k = (j * V + i) * 7, o = k * 2; F[k] = x; F[k + 1] = y - .015; F[k + 2] = z; I[o + 6] = a / l * Q; I[o + 7] = 2 * e / l * Q; I[o + 8] = b / l * Q; const [g, r] = surface(x, z, this.mission); I[o + 12] = i16((1 + clamp(g) * .5 + (r > .5 ? 10 : 0)) / 16); } });
-    for (let j = 0; j < W - 1; j++) for (let i = 0; i < V - 1; i++) { const mx = (ax[i] + ax[i + 1]) / 2, mz = (az[j] + az[j + 1]) / 2; if (Math.abs(mx) < 32 && Math.abs(mz) < 32) continue; const p = j * V + i; ind.push(p, p + 1, p + V + 1, p, p + V + 1, p + V); }
-    // 外圈的格子粗，陡坡的地方會跟內圈對不齊：沿著接縫往下垂一片，才不會看穿
-    { const U = new Uint8Array(B); ring.forEach(([a, b], q) => { const o = V * W + q * 2; for (const [f, t] of [[a, o], [b, o + 1]]) { U.copyWithin(t * VB, f * VB, (f + 1) * VB); F[t * 7 + 1] -= 2.6; } ind.push(a, b, o + 1, a, o + 1, o, b, a, o, b, o, o + 1); }); }
+    const {B,ind,n}=this.mission===1 && this.initialOuter ? this.initialOuter : await outerGrid(this.mission);
+    this.initialOuter=undefined;
     this.outer?.dispose(); const m = this.outer = new Mesh('outer', this.scene); for (const v of pack(m, B, VB, ATTR).vbs) m.setVerticesBuffer(v); m.setIndices(indices(ind, n), n); m.material = this.mat; m.receiveShadows = false; m.isPickable = false; m.freezeWorldMatrix();
   }
   /** 射線與地形求交 */
