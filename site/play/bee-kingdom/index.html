@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1a1206">
+<meta name="mobile-web-app-capable" content="yes">
+<title>蜜蜂王國</title>
+<link rel="icon" href="data:,">
+<style>html,body{color:#fff4dc;background:#1a1206;margin:0;overflow:hidden}[hidden]{display:none!important}</style>
+  <script type="module" crossorigin src="./assets/index-C230Bi6V.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-ClefmbDV.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud" hidden>
+  <div id="controls">
+    <div id="steps"></div><div id="sun"></div>
+    <div id="marker" hidden><div id="badge"><i></i><b></b></div><span></span></div>
+    <div id="stick"><i></i><b></b></div>
+    <button id="action" aria-label="動作" hidden><span></span><i></i></button>
+    <b id="spark"></b>
+    <div id="finger" hidden></div>
+  </div>
+  <button id="pause" class="corner right" aria-label="暫停"></button>
+</div>
+<div id="menu" hidden></div>
+<section id="home">
+  <div style="background-image:url(./pic/home.webp)" id="cover"></div>
+  <div class="splash">
+    <h1>蜜蜂王國</h1>
+    <button id="play" class="gold" aria-label="玩"><strong>玩</strong>
+      <i><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="4"/><path d="M12 8C12 0 20 0 20 8Q30 2 26 12Q35 16 26 20Q30 30 20 24C20 32 12 32 12 24Q2 30 6 20Q-3 16 6 12Q2 2 12 8Z"/></svg></i>
+    </button>
+    <div id="shortcuts"></div>
+  </div>
+  <div id="utilities"></div>
+</section>
+<div id="veil" hidden></div>
+<div id="rotate" aria-label="把手機橫過來"><svg viewBox="0 0 48 48"><rect x="9" y="14" width="30" height="20" rx="3"/><path d="M34 21v6M5 10Q17 0 30 6l4 3M33 3l1 6h-6M43 38q-12 10-25 4l-4-3m1 6-1-6h6"/></svg></div>
+<script>
+/* 慢網路上也要接住第一下手勢，等模組載完再進關。 */
+(() => {
+  const b = document.getElementById('play'), body = document.body
+  const boot = window.beeBoot = { queued:false, ready:false, failed:false, portal:false }
+  addEventListener('message', e => {
+    if (parent !== window && e.source === parent && e.origin === location.origin &&
+        e.data?.type === 'portal-pause' && typeof e.data.paused === 'boolean') {
+      boot.portal = e.data.paused
+      body.classList.toggle('portal', boot.portal)
+    }
+  })
+  boot.full = async () => {
+    if (window.top !== window) return
+    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen() } catch {}
+    try { await screen.orientation.lock('landscape') } catch {}
+  }
+  boot.fail = () => {
+    boot.failed = true
+    body.classList.remove('loading')
+    document.getElementById('home').hidden = false
+    document.getElementById('menu').hidden = true
+    document.getElementById('hud').hidden = true
+    document.getElementById('veil').hidden = true
+    b.setAttribute('aria-label','再試一次')
+    b.innerHTML = '<svg viewBox="0 0 32 32"><path d="M26 12a11 11 0 1 0 1 7M26 5v7h-7"/></svg>'
+  }
+  let id
+  b.onpointerdown = e => { if (!boot.portal && e.button === 0) id = e.pointerId }
+  b.onpointercancel = () => { id = undefined }
+  b.onpointerup = e => {
+    if (id !== e.pointerId || boot.portal || document.hidden || innerHeight > innerWidth) return
+    id = undefined
+    if (document.elementFromPoint(e.clientX,e.clientY)?.closest('button') !== b) return
+    if (boot.failed) { location.reload(); return }
+    if (boot.ready || boot.queued) return
+    boot.full()
+    boot.queued = true
+    body.classList.add('loading')
+  }
+  addEventListener('error', e => {
+    if (!boot.ready && (e.target === window || e.target?.tagName === 'SCRIPT')) boot.fail()
+  }, true)
+  setTimeout(() => { if (!boot.ready) boot.fail() }, 20000)
+})()
+</script>
+</body>
+</html>

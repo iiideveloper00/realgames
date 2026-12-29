@@ -1,0 +1,246 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 4,
+  "max": 340,
+  "do": [
+    [
+      "js",
+      "(async()=>{while(!window.__game)await new Promise(r=>setTimeout(r,60));return window.__game.stats()})()"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('first','orient');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "開場_慢4倍"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('first','orient');return G.stats()})()"
+    ],
+    [
+      "wait",
+      100
+    ],
+    [
+      "shot",
+      "開場"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('dance','parade');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "整隊出洞_慢4倍"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('dance','parade');return G.stats()})()"
+    ],
+    [
+      "wait",
+      890
+    ],
+    [
+      "shot",
+      "整隊出洞"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('first','collect');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "花田採蜜_慢4倍"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('first','collect');return G.stats()})()"
+    ],
+    [
+      "wait",
+      450
+    ],
+    [
+      "shot",
+      "花田採蜜"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('dance','run');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "蜂巢跳舞_慢4倍"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('dance','run');return G.stats()})()"
+    ],
+    [
+      "wait",
+      650
+    ],
+    [
+      "shot",
+      "蜂巢跳舞"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('fan','fanning');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "搧風_慢4倍"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('fan','fanning');return G.stats()})()"
+    ],
+    [
+      "wait",
+      900
+    ],
+    [
+      "shot",
+      "搧風"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('rain','shelter');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "大雨_慢4倍"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('rain','shelter');return G.stats()})()"
+    ],
+    [
+      "wait",
+      1100
+    ],
+    [
+      "shot",
+      "大雨"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('hornet','ball');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "熱球_慢4倍"
+    ],
+    [
+      "shot",
+      "熱球"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('swarm','pour');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "分蜂湧出_慢4倍"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('swarm','pour');return G.stats()})()"
+    ],
+    [
+      "wait",
+      1800
+    ],
+    [
+      "shot",
+      "分蜂湧出"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;cancelAnimationFrame(window.__beeFrame);G.stick(0,0);await G.go('swarm','migration');const drive=()=>{const s=G.state,c=s.coach,d=s.dance;const moving=s.phase==='play'&&!s.actionReady&&(!d.on||d.phase==='aim')&&!s.beat.on;G.stick(moving?c.x:0,moving?c.y:0);if(s.actionReady&&(!s.beat.on||s.beat.ring<.14)&&(!d.on||d.ring<.14))G.press();window.__beeFrame=requestAnimationFrame(drive)};drive();return G.stats()})()"
+    ],
+    [
+      "mark"
+    ],
+    [
+      "wait",
+      10000
+    ],
+    [
+      "fps",
+      "遷徙_慢4倍"
+    ],
+    [
+      "shot",
+      "遷徙"
+    ],
+    [
+      "js",
+      "cancelAnimationFrame(window.__beeFrame);window.__game.stick(0,0);window.__game.stats()"
+    ]
+  ]
+}

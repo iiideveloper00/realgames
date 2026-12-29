@@ -1,0 +1,1 @@
+{"tag":"cover","w":1280,"h":720,"dpr":1,"max":120,"do":[["js","window.__game.scene('flight')"],["wait",7000],["js","window.__game.ui(false)"],["shot","a"],["wait",900],["shot","b"],["wait",900],["shot","c"],["wait",1200],["shot","d"],["js","window.__game.ui(true);window.__game.scene('elephant')"],["wait",2500],["js","window.__game.ui(false)"],["shot","e"]]}

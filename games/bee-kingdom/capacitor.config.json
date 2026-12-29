@@ -1,0 +1,14 @@
+{
+  "appId": "tw.ayan.beekingdom",
+  "appName": "蜜蜂王國",
+  "webDir": "dist",
+  "backgroundColor": "#1a1206",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    }
+  }
+}

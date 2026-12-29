@@ -1,0 +1,108 @@
+{
+ "tag": "phone",
+ "phone": 1,
+ "w": 915,
+ "h": 412,
+ "dpr": 2.625,
+ "cpu": 4,
+ "max": 330,
+ "do": [
+  [
+   "big"
+  ],
+  [
+   "wait",
+   4200
+  ],
+  [
+   "shot",
+   "stick"
+  ],
+  [
+   "js",
+   "window.__game.auto()"
+  ],
+  [
+   "wait",
+   4800
+  ],
+  [
+   "shot",
+   "scoop"
+  ],
+  [
+   "wait",
+   6300
+  ],
+  [
+   "shot",
+   "stick-mud"
+  ],
+  [
+   "js",
+   "window.__game.level(3,1)"
+  ],
+  [
+   "wait",
+   4000
+  ],
+  [
+   "shot",
+   "climb"
+  ],
+  [
+   "wander",
+   4,
+   99,
+   "x"
+  ],
+  [
+   "shot",
+   "arrow"
+  ],
+  [
+   "wait",
+   3300
+  ],
+  [
+   "shot",
+   "return"
+  ],
+  [
+   "js",
+   "window.__game.level(5)"
+  ],
+  [
+   "wait",
+   4900
+  ],
+  [
+   "shot",
+   "bang"
+  ],
+  [
+   "js",
+   "window.__game.level(6,1)"
+  ],
+  [
+   "wait",
+   4400
+  ],
+  [
+   "shot",
+   "seal"
+  ],
+  [
+   "js",
+   "window.__game.level(6,16)"
+  ],
+  [
+   "wait",
+   4200
+  ],
+  [
+   "shot",
+   "dig"
+  ]
+ ]
+}

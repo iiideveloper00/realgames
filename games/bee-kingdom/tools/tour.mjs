@@ -1,0 +1,15 @@
+// 自動駕駛玩一關，每隔幾秒拍一張：node tools/tour.mjs <關> [--every=5] [--n=12] [--part=名稱] [--fresh] → .phone/tour/<關>/*.png。多關請同時開多個行程。
+import { createServer } from 'node:http'; import { readFile, mkdir, rm } from 'node:fs/promises'; import { resolve, extname } from 'node:path'; import puppeteer from 'puppeteer-core'
+const lv = process.argv[2], arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d, every = +arg('every', 5) * 1000, n = +arg('n', 12), part = arg('part', ''), out = `.phone/tour/${lv}${part}`
+const T = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.webp': 'image/webp', '.wasm': 'application/wasm', '.ktx2': 'image/ktx2', '.mp3': 'audio/mpeg' }
+await rm(out, { recursive: true, force: true }); await mkdir(out, { recursive: true })
+const srv = createServer(async (q, r) => { try { const p = new URL(q.url, 'http://x').pathname, b = await readFile(resolve('dist', '.' + (p === '/' ? '/index.html' : p))); r.writeHead(200, { 'Content-Type': T[extname(p)] ?? 'text/html' }).end(b) } catch { r.writeHead(404).end() } }); await new Promise((o) => srv.listen(0, '127.0.0.1', o))
+const br = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio'], defaultViewport: { width: 915, height: 412, deviceScaleFactor: 2, isMobile: true, hasTouch: true } })
+const kill = setTimeout(() => { console.log(lv, '逾時'); br.process()?.kill(); process.exit(1) }, 40000 + every * n * 1.5)
+const p = await br.newPage(), errs = new Set(); p.on('pageerror', (e) => errs.add(String(e).slice(0, 300))); p.on('console', (m) => ['error', 'warn'].includes(m.type()) && !/X4122|X3557|404/.test(m.text()) && errs.add(m.text().slice(0, 300)))
+await p.goto(`http://127.0.0.1:${srv.address().port}/index.html`); await p.waitForFunction('window.__game', { timeout: 20000 })
+if (!process.argv.includes('--idle')) await p.evaluate(async (lv, part) => { const G = window.__game; await (part ? G.go(lv, part) : G.start(lv)); let hold = 0
+  const f = () => { const s = G.state, c = s.coach, d = s.dance, mv = s.phase === 'play' && !s.actionReady && (!d.on || d.phase === 'aim') && !s.beat.on; const t = s.target; G.stick(mv ? c.x : 0, mv ? c.y : 0); if (s.actionReady && --hold < 0 && (!s.beat.on || s.beat.ring < 0.14) && (!d.on || d.ring < 0.14)) { G.press(); hold = 20 } requestAnimationFrame(f) }; f() }, lv, part)
+else await p.touchscreen.tap(210, 215)
+for (let i = 0; i < n; i++) { await new Promise((o) => setTimeout(o, every)); const s = await p.evaluate(() => { const t = window.__game.stats(); return [t.level, t.stage, t.phase, t.calls, Math.round((t.tris ?? 0) / 1000) + 'k', t.programs].join('_') }); await p.screenshot({ path: `${out}/${String(i).padStart(2, '0')}_${s}.png` }); if (/won/.test(s)) break }
+console.log(lv, [...errs].slice(0, 4).join(' | ') || 'ok'); await br.close(); srv.close(); clearTimeout(kill)

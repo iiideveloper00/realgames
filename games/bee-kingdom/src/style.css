@@ -1,0 +1,110 @@
+:root {
+  --ink:#1a1206; --honey:#ffbe4d; --wax:#fff4dc;
+  --l:max(20px,env(safe-area-inset-left)); --r:max(20px,env(safe-area-inset-right));
+  --t:max(20px,env(safe-area-inset-top)); --b:max(20px,env(safe-area-inset-bottom));
+  font:600 18px system-ui,sans-serif;
+}
+* { box-sizing:border-box; user-select:none; -webkit-user-select:none; touch-action:none; -webkit-tap-highlight-color:transparent }
+body { position:fixed; inset:0; padding:var(--t) var(--r) var(--b) var(--l) }
+#view,#home,#cover,#menu,#rotate,#veil,#hud,#controls { position:absolute; inset:0; width:100%; height:100% }
+svg { display:block; width:32px; height:32px; fill:none; stroke:currentColor; stroke-width:2.3; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
+button { position:relative; padding:0 13px; min-width:56px; min-height:56px; border-radius:50px; border:1px solid #ffde9970; display:inline-flex; justify-content:center; align-items:center; gap:8px; font:inherit; color:var(--wax); background:#201507dc; cursor:pointer; white-space:nowrap }
+button:active { scale:.94 }
+.gold { color:var(--ink); border:2px solid #ffdf88; background:linear-gradient(#ffd47d,#ffbe4d 60%,#eda130); box-shadow:0 4px #8e4d15; font-size:clamp(26px,7vh,38px); min-height:clamp(68px,19vh,96px); padding:0 35px; gap:14px }
+.gold svg { width:38px; height:38px }
+.gold:active { box-shadow:0 1px #8e4d15 }
+#home { background:radial-gradient(ellipse at 75% 21%,#ffe6a1,#bf792c 24%,#67491c 44%,#313519 70%,#1a1206) }
+#cover { background:var(--photo,none) 50% 50% / cover }
+#home::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(95deg,#1a1206da,#1a120652 46%,transparent 77%) }
+.splash { position:absolute; z-index:1; left:max(var(--l),8%); top:50%; translate:0 -50%; display:flex; flex-direction:column; align-items:center; gap:clamp(14px,5vh,40px) }
+h1 { font:700 clamp(40px,min(9vw,16vh),108px)/1.2 "Noto Serif TC","Songti TC","PMingLiU",serif; letter-spacing:.09em; margin:0 -.09em 0 0; text-shadow:0 2px 4px #25130080 }
+#play { min-width:clamp(162px,23vw,238px); min-height:clamp(78px,23vh,114px); font-size:clamp(37px,10vh,58px) }
+#play i { display:flex }
+#shortcuts,.row,#utilities { display:flex; align-items:center; gap:14px }
+#shortcuts { min-height:56px }
+#utilities,.corner { position:absolute; top:var(--t) }
+#utilities,.right { right:var(--r); z-index:2 }
+.left { left:var(--l) }
+.loading #cover { animation:zoom 11s ease-in-out alternate infinite }
+.loading #play { scale:.94 }
+.loading #play>* { visibility:hidden }
+.loading #play:after,#veil:after { content:""; position:absolute; width:42px; height:42px; border-radius:50%; border:4px solid #75451655; border-top-color:#52320c; animation:spin 1s linear infinite }
+.loading #home button { pointer-events:none }
+#veil { display:grid; place-items:center; background:var(--ink); z-index:4 }
+#veil:after { border-color:#fff4dc44; border-top-color:var(--honey) }
+#menu { z-index:3; display:flex; align-items:center; justify-content:center; gap:clamp(12px,4vh,26px); background:#1a120690 }
+#menu.visit { pointer-events:none; background:none }
+#menu.visit button { pointer-events:auto }
+#menu.settings { background:#1a1206ea }
+.options,.won { flex-direction:column }
+.options { display:flex; gap:14px; align-items:center }
+.options .row { gap:10px }
+.options .row:not(:last-child) button { min-width:136px }
+button[aria-pressed=true] { color:var(--ink); background:var(--honey) }
+button[aria-pressed=false]:not([data-cmd=swap]):not([data-cmd=low]):not([data-cmd=mid]):not([data-cmd=high])::after { content:""; position:absolute; width:38px; height:3px; background:var(--wax); rotate:-45deg; left:10px; box-shadow:0 2px var(--ink) }
+.pause-options { position:absolute; left:var(--l); bottom:var(--b); gap:9px }
+.continue { position:absolute; right:max(6%,var(--r)) }
+.confirm>svg { width:72px; height:72px; margin-right:22px }
+.confirm button { width:76px; height:76px; min-height:0; padding:0 }
+.score { gap:6px; font-size:clamp(24px,8vh,44px) }
+.score i svg { width:clamp(52px,18vh,100px); height:auto; stroke-width:1.5; color:#fff4dc88 }
+.score i:nth-child(2) { margin-top:-19px }
+.score i.earned { animation:fall .46s both }
+.score i.earned svg { fill:var(--honey); color:#ffedac }
+.score span { margin-left:18px; display:flex; align-items:center; gap:4px; font-variant-numeric:tabular-nums }
+.score span svg { width:48px; height:48px; color:var(--honey) }
+#hud,#controls { pointer-events:none }
+#hud button { pointer-events:auto }
+#steps { position:absolute; left:50%; translate:-50%; top:var(--t); display:flex; gap:12px; align-items:center }
+#steps>div { display:grid; place-items:center; width:40px; height:40px; position:relative; background:#1a1206bc; border:1px solid #fff4dc99; border-radius:50%; color:#fff4dcbd }
+#steps i svg { width:26px; height:26px }
+#steps b { display:none; position:absolute; right:-5px; bottom:-4px; background:var(--wax); color:var(--ink); border-radius:50% }
+#steps b svg { width:18px; height:18px; stroke-width:4 }
+#steps .done b { display:block }
+#steps .current { transform:scale(1.24); background:var(--honey); border-color:var(--wax); color:var(--ink); animation:pop .32s ease-out }
+#sun { position:absolute; left:50%; top:var(--t); translate:-50%; color:var(--honey); filter:drop-shadow(0 1px 2px #603309) }
+#sun svg { fill:var(--wax); width:32px; height:32px }
+#steps.dancing { left:var(--l); translate:0; transform-origin:left top }
+#stick,#action,#finger,#marker { position:absolute; left:0; top:0; will-change:transform }
+#stick { width:116px; height:116px; margin:-58px; border-radius:50%; display:grid; place-items:center; border:3px solid #fff4dcb8; background:#1a120638; opacity:.62 }
+#stick i { width:51px; height:51px; background:#fff4dca6; border-radius:50%; border:2px solid var(--wax) }
+#stick.held,#stick:has(b:not([hidden])) { opacity:1 }
+#stick b { position:absolute; border-radius:50%; width:18px; height:18px; border:3px solid white; background:var(--honey); box-shadow:0 0 10px #ffd153 }
+#action { width:104px; height:104px; margin:-52px; border:3px solid #fff4dcaa; background:#362411ad; transition:scale 65ms; padding:0; border-radius:50% }
+#action.ready { background:radial-gradient(circle at 40% 23%,#ffe4a0,var(--honey) 67%,#dd8321); color:var(--ink); border-color:var(--wax); box-shadow:0 4px #794312 }
+#action.down { scale:.88; box-shadow:none }
+#action i svg { width:58px; height:58px }
+#action span { position:absolute; inset:-6px; border:3px solid var(--wax); border-radius:50% }
+#action.now { background:#fff8d3; box-shadow:0 0 15px #ffcc4d }
+#spark { position:absolute; top:0; left:0; width:100px; height:100px; margin:-50px; opacity:0; pointer-events:none }
+#spark svg { fill:var(--honey); color:white; position:absolute; left:32px; top:-16px }
+#spark svg:nth-child(2) { top:47px; left:-15px }
+#spark svg:last-child { top:56px; left:78px }
+#homeLine { position:absolute; top:0; left:0; width:100px; height:1.5px; transform-origin:left center; background:linear-gradient(90deg,transparent,#fff3b8 22%,#ffc34e); box-shadow:0 0 3px #ffc34e99 }
+#marker { width:0; height:0 }
+#badge { width:46px; height:56px; position:absolute; left:-23px; top:-25px; background:#241503e6; color:var(--wax); border:2px solid var(--honey); border-radius:24px 24px 16px 16px; display:grid; justify-items:center; align-content:center; gap:1px }
+#badge svg { width:29px; height:29px; color:var(--honey) }
+#badge b { font:700 14px/16px system-ui; font-variant-numeric:tabular-nums }
+#badge.near { color:var(--ink); background:var(--honey); border-color:#fff }
+#badge.near svg { color:inherit }
+#marker.nudge #badge { animation:nudge 1s infinite }
+#marker span { position:absolute; left:-15px; top:-15px; color:var(--ink); background:var(--honey); border:1px solid var(--wax); border-radius:50% }
+#marker span svg { width:28px; height:28px; stroke-width:3.6 }
+#finger { margin:-25px 0 0 -25px; width:60px; height:60px; transform-origin:25px 6px; color:#422306; filter:drop-shadow(0 2px 2px #28170366) }
+#finger svg { width:100%; height:100%; fill:var(--wax); stroke-width:1.5; translate:0 19px }
+#finger.helping svg { fill:var(--honey) }
+#rotate { display:none; z-index:6; background:var(--ink); place-items:center; color:var(--honey) }
+#rotate svg { width:90px; height:90px; animation:turn 2s ease infinite }
+@media (orientation:portrait) { #rotate { display:grid } }
+@media (max-height:340px) {
+  .continue { right:var(--r); padding:0 22px }
+  #steps { scale:.88; transform-origin:top }
+  .score i svg { width:56px }
+}
+.portal *, .halted * { animation-play-state:paused!important }
+@keyframes zoom { to { transform:scale(1.09) } }
+@keyframes turn { 0%,20% { transform:rotate(-90deg) } 70%,100% { transform:rotate(0) } }
+@keyframes spin { to { transform:rotate(360deg) } }
+@keyframes nudge { 45% { translate:0 -7px } }
+@keyframes pop { from { transform:scale(.8) } 65% { transform:scale(1.38) } }
+@keyframes fall { from { transform:translateY(-110px) scale(1.6); opacity:0 } 70% { transform:translateY(6px) scale(.92); opacity:1 } to { transform:none } }

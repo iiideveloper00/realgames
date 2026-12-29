@@ -1,0 +1,34 @@
+#ui svg{width:68%;height:68%;pointer-events:none}
+#ui .float{position:absolute;left:0;top:0;will-change:transform}
+#pause,#portal{position:absolute;right:max(20px,env(safe-area-inset-right));top:max(20px,env(safe-area-inset-top))}
+#steps,#heads,#stars,#options{position:absolute;display:flex;justify-content:center;left:50%;translate:-50%;gap:8px}
+#steps,#heads{top:12px;background:#3a1e13a8;border-radius:40px;padding:4px 12px;align-items:center}
+#steps i,#heads i,#stars i{width:38px;height:38px;display:grid;place-items:center;opacity:.51}
+#steps .on,#heads .on,#stars .on{color:#ffdc6a;opacity:1}
+#steps .on{transform:scale(1.28)}
+#steps .ok{color:#f6edc2;opacity:.97}
+#mark{width:56px;height:56px;border:3px solid #fff7c5;background:#a74c1c;color:#fff0ac}
+#mark b{position:absolute;top:100%;font:700 14px system-ui;color:white;background:#42230dda;padding:1px 8px;border-radius:12px}
+#mark em{position:absolute;width:100%;height:100%;display:grid;place-items:center}
+#mark em svg{width:30px;transform:translateX(44px);stroke-width:6;color:#fff5b4}
+#stick{width:100px;height:100px;border-radius:50%;background:#48231440;border:3px solid #ffefc288}
+#stick i{width:44px;height:44px;background:#fff0c995;display:block;margin:25px;border-radius:50%;border:2px solid #fff7d7}
+#finger{width:70px;height:70px;color:#62331f;z-index:3}
+#finger.aided{color:#2a8d99}
+#cue{position:absolute;width:15%;height:100%;background:radial-gradient(ellipse at left,#ffbb4a99,transparent 70%)}
+#panel,#won{position:absolute;inset:0;background:#28150f99;pointer-events:auto}
+#options{top:50%;translate:-50% -50%;gap:12px;align-items:center}
+#options [aria-pressed=false]{opacity:.58}
+#won{background:linear-gradient(#26160ab8,transparent 43%,#31190955)}
+#stars{top:4%;gap:0}
+#stars i{width:clamp(64px,18vh,92px);height:clamp(64px,18vh,92px);color:#442011}
+#stars i:nth-child(2){transform:translateY(-7%) scale(1.16)}
+#veil{position:absolute;inset:0;background:#160a05;opacity:0;pointer-events:none}
+#mark span{display:grid;place-items:center;width:100%;height:100%}#mark span svg{width:39px;height:39px}#ui #finger svg{width:100%;height:100%}#cue{left:0}#panel button{flex-shrink:0}#mark em,#mark span,#mark b{pointer-events:none}
+
+#chapters{position:absolute;bottom:22px;left:22px;display:flex;gap:8px}
+#skip{position:absolute;bottom:24px;left:calc(50% - 28px)}
+#heads{gap:1px}
+#heads i{width:clamp(17px,3.6vw,36px);height:30px}
+#act.dim{opacity:.55;filter:saturate(.35)}
+#act.lit{box-shadow:0 0 28px 9px #ffdd5999,0 4px #833810}

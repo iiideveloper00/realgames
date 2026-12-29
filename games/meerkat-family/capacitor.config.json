@@ -1,0 +1,14 @@
+{
+  "appId": "tw.ayan.meerkatfamily",
+  "appName": "狐獴家族",
+  "webDir": "dist",
+  "backgroundColor": "#2a1509",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    }
+  }
+}

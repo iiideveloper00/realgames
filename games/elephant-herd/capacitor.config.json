@@ -1,0 +1,8 @@
+{
+  "appId": "tw.ayan.elephantherd",
+  "appName": "象群大地",
+  "webDir": "dist",
+  "backgroundColor": "#1a130b",
+  "android": { "allowMixedContent": false },
+  "plugins": { "SystemBars": { "insetsHandling": "disable" } }
+}

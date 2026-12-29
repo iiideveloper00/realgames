@@ -1,0 +1,308 @@
+{
+ "tag": "tut",
+ "rec": 1,
+ "w": 960,
+ "h": 444,
+ "dpr": 1.3334,
+ "max": 290,
+ "music": "E:/1000_claude/realgames/meerkat-family/tutorial/out/ambience.wav",
+ "vol": 0.8,
+ "crf": 29,
+ "do": [
+  [
+   "js",
+   "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100))\n    Element.prototype.requestFullscreen=()=>Promise.resolve()\n    const G=window.G=window.__game;G.fresh()\n    const nap=n=>new Promise(r=>setTimeout(r,n)),box=id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}\n    const touch=(id)=>{const el=document.getElementById(id),[clientX,clientY]=box(id),t=new Touch({identifier:9,target:el,clientX,clientY})\n      el.dispatchEvent(new TouchEvent('touchstart',{touches:[t],bubbles:true}));el.click();setTimeout(()=>window.dispatchEvent(new TouchEvent('touchend',{touches:[]})),170)}\n    window.T={touch,until:async f=>{for(let i=0;i<400;i++){if(f(G.stats()))return;await nap(40)}throw Error('等不到 '+JSON.stringify(G.stats()).slice(0,200))},\n      play:async(f,ms,late=0)=>{const end=performance.now()+ms;let hit=0,go=0,step=-1,lit=0;while(performance.now()<end){const s=G.stats(),n=performance.now();if(f(s))return;\n        if(s.step!==step){step=s.step;go=n+350}\n        if(!s.action)lit=n;if(s.action){if(n-hit>620&&n-lit>=late){hit=n;touch('act')}}else if(n>go){go=n+4000;touch('mark')}\n        await nap(40)}}}})()"
+  ],
+  [
+   "wait",
+   900
+  ],
+  [
+   "rec"
+  ],
+  [
+   "wait",
+   1700
+  ],
+  [
+   "shot",
+   "01"
+  ],
+  [
+   "wait",
+   300
+  ],
+  [
+   "js",
+   "(async()=>{T.touch('play')})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.until(s=>s.mode==='play')})()"
+  ],
+  [
+   "wait",
+   1100
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"推搖桿，跟光走\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "down",
+   1,
+   150,
+   330
+  ],
+  [
+   "move",
+   1,
+   150,
+   300
+  ],
+  [
+   "move",
+   1,
+   150,
+   272
+  ],
+  [
+   "wait",
+   1100
+  ],
+  [
+   "shot",
+   "02"
+  ],
+  [
+   "wait",
+   900
+  ],
+  [
+   "up",
+   1
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"到了就按大鈕挖\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.play(s=>s.step>=1,9000,450)})()"
+  ],
+  [
+   "wait",
+   2300
+  ],
+  [
+   "rec",
+   0
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(1,'dig',0,0,0)})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.play(s=>!!s.action,9000)})()"
+  ],
+  [
+   "wait",
+   500
+  ],
+  [
+   "shot",
+   "03"
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(2,'horizon',3.4,0,0)})()"
+  ],
+  [
+   "wait",
+   200
+  ],
+  [
+   "rec"
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"站哨找老鷹\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "js",
+   "(async()=>{T.touch('mark')})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.until(s=>!!s.action||s.kind==='sky')})()"
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"看到就大喊\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "wait",
+   650
+  ],
+  [
+   "shot",
+   "04"
+  ],
+  [
+   "js",
+   "(async()=>{await T.play(s=>s.kind==='flight',4000,300)})()"
+  ],
+  [
+   "wait",
+   2600
+  ],
+  [
+   "rec",
+   0
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(3,'pin',1.2,0,0)})()"
+  ],
+  [
+   "wait",
+   200
+  ],
+  [
+   "rec"
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"尾巴放下就撲\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "wait",
+   1300
+  ],
+  [
+   "shot",
+   "05"
+  ],
+  [
+   "js",
+   "(async()=>{await T.play(s=>s.kind!=='pin',5000,0)})()"
+  ],
+  [
+   "wait",
+   1100
+  ],
+  [
+   "rec",
+   0
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(4,'escape',1.2,3,0)})()"
+  ],
+  [
+   "wait",
+   150
+  ],
+  [
+   "rec"
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"叼起弟弟，快跑\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.play(s=>s.kind==='sweep',7000,0)})()"
+  ],
+  [
+   "wait",
+   2100
+  ],
+  [
+   "rec",
+   0
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(5,'counter',0.3,0,0)})()"
+  ],
+  [
+   "wait",
+   150
+  ],
+  [
+   "rec"
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"全家一起蹦\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.play(s=>s.kind!=='counter',4200,0)})()"
+  ],
+  [
+   "rec",
+   0
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(5,'highest',0.15,5,0)})()"
+  ],
+  [
+   "rec"
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"嚇退眼鏡蛇\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='bottom:3%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "wait",
+   700
+  ],
+  [
+   "shot",
+   "06"
+  ],
+  [
+   "wait",
+   1700
+  ],
+  [
+   "rec",
+   0
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(4,'den',0.3,0,0)})()"
+  ],
+  [
+   "wait",
+   100
+  ],
+  [
+   "rec"
+  ],
+  [
+   "js",
+   "(async()=>{window.__cap(\"回家，挖新房間\");const c=document.getElementById('__cap');c.style.top=c.style.bottom='';const [k,v]='top:13%'.split(':');c.style[k]=v})()"
+  ],
+  [
+   "js",
+   "(async()=>{await T.play(s=>s.digs>=3,4200,0)})()"
+  ],
+  [
+   "wait",
+   3000
+  ],
+  [
+   "shot",
+   "07"
+  ],
+  [
+   "rec",
+   0
+  ]
+ ]
+}

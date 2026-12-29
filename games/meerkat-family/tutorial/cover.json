@@ -1,0 +1,57 @@
+{
+ "tag": "cover",
+ "w": 1280,
+ "h": 720,
+ "dpr": 1,
+ "max": 120,
+ "do": [
+  [
+   "js",
+   "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));window.G=window.__game;G.fresh()})()"
+  ],
+  [
+   "js",
+   "(async()=>{document.getElementById('ui').style.opacity=document.getElementById('title').style.opacity='0';return 1})()"
+  ],
+  [
+   "wait",
+   1500
+  ],
+  [
+   "shot",
+   "a"
+  ],
+  [
+   "wait",
+   1800
+  ],
+  [
+   "shot",
+   "b"
+  ],
+  [
+   "wait",
+   1600
+  ],
+  [
+   "shot",
+   "c"
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(5,'highest',0.88,5,0)})()"
+  ],
+  [
+   "shot",
+   "d"
+  ],
+  [
+   "js",
+   "(async()=>{G.scene(4,'sweep',0.33,3,0)})()"
+  ],
+  [
+   "shot",
+   "e"
+  ]
+ ]
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">蜜蜂王國</string>
+    <string name="title_activity_main">蜜蜂王國</string>
+    <string name="package_name">tw.ayan.beekingdom</string>
+    <string name="custom_url_scheme">tw.ayan.beekingdom</string>
+</resources>

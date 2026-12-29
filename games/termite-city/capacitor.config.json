@@ -1,0 +1,8 @@
+{
+  "appId": "tw.ayan.termitecity",
+  "appName": "白蟻之城",
+  "webDir": "dist",
+  "backgroundColor": "#2a160b",
+  "android": { "allowMixedContent": false },
+  "plugins": { "SystemBars": { "insetsHandling": "disable" } }
+}

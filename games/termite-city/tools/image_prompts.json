@@ -1,0 +1,46 @@
+[
+ {
+  "out": "mud.png",
+  "prompt": "Extreme macro photograph texture of the outer surface of a freshly built African termite mound seen straight on: thousands of tiny rounded clay pellets pressed together side by side, warm red-ochre brown laterite earth, small gaps and pores between pellets, granular bumpy mud texture. Fills the whole square frame edge to edge, perfectly flat even diffuse overcast light, no strong shadows, no vignette, uniform density, no focal object, seamless tileable texture, photorealistic, sharp everywhere."
+ },
+ {
+  "out": "wall.png",
+  "prompt": "Extreme macro photograph texture of the smooth inner wall of a termite nest gallery, compacted fine clay plaster in warm ochre and sienna earth, faint layered ripples, tiny embedded sand grains, subtle hairline cracks and mandible marks. Fills the whole square frame edge to edge, perfectly flat even diffuse light, no strong shadows, no vignette, uniform density, seamless tileable texture, photorealistic, sharp everywhere."
+ },
+ {
+  "out": "ground.png",
+  "prompt": "Macro photograph texture of dry African savanna red soil seen straight from above, fine orange red dust, scattered tiny quartz grains, small clods, a few tiny pieces of broken dry straw. Fills the whole square frame edge to edge, flat even diffuse overcast light, no strong shadows, no vignette, uniform density, no focal object, seamless tileable texture, photorealistic, sharp everywhere."
+ },
+ {
+  "out": "comb.png",
+  "prompt": "Extreme macro photograph texture of a Macrotermes termite fungus comb surface: spongy greyish tan walnut-like porous material made of tiny packed chewed plant pellets, covered with a delicate velvety white mycelium bloom and a few tiny round pearl white nodules. Fills the whole square frame edge to edge, flat even diffuse light, no strong shadows, no vignette, uniform density, seamless tileable texture, photorealistic, sharp everywhere."
+ },
+ {
+  "out": "hide.png",
+  "prompt": "Close photograph texture of African elephant skin, deep network of wrinkles and cracks forming irregular cells, grey brown with red dust in the creases. Fills the whole square frame edge to edge as a flat surface, flat even diffuse light, no strong shadows, no vignette, uniform density, seamless tileable texture, photorealistic, sharp everywhere."
+ },
+ {
+  "out": "straw.png",
+  "prompt": "Macro photograph texture of the surface of a single dry golden savanna grass blade, perfectly parallel fine longitudinal fibres running exactly vertically from bottom to top, pale straw gold with a few small brown specks and faint greenish streaks. Blade surface fills the whole square frame edge to edge, no background visible, flat even diffuse light, no vignette, photorealistic, sharp everywhere."
+ },
+ {
+  "out": "tuft.png",
+  "prompt": "A single wide dense tuft of tall dry golden African savanna grass with many thin separate blades and feathery seed heads, whole tuft visible from its roots at the exact bottom edge to the tips, straight side view at ground level, isolated on a pure solid black background, soft even light, photorealistic, sharp."
+ },
+ {
+  "out": "wing.png",
+  "prompt": "One single long translucent termite wing laid flat, elongated rounded paddle shape, smoky amber brown transparent membrane with fine dark parallel veins and a darker leading edge, wing base at the exact bottom centre and rounded tip at the top centre, whole wing visible, isolated on a pure solid black background, backlit, macro photograph, photorealistic, sharp."
+ },
+ {
+  "out": "pano_gold.png",
+  "prompt": "Photorealistic wide panorama of the African savanna at golden hour seen from very low near the ground, endless golden dry grass plain, a few huge baobab trees with thick trunks and flat topped acacia trees scattered far away on the horizon, warm hazy light layers, distant blue hills, soft glowing apricot sky with thin high clouds, horizon line exactly at the vertical centre of the image, no animals, no people, no sun disc, no text."
+ },
+ {
+  "out": "pano_storm.png",
+  "prompt": "Photorealistic wide panorama of the African savanna right after the first rain of the season at sunset seen from very low near the ground, dark violet blue rain clouds with curtains of distant rain on the left, brilliant golden orange light breaking under the clouds on the horizon, wet fresh grass plain, a few huge baobab trees and flat topped acacias far away, horizon line exactly at the vertical centre of the image, no animals, no people, no sun disc, no text."
+ },
+ {
+  "out": "baobab.png",
+  "prompt": "A single huge old African baobab tree with a massive thick grey-brown trunk and short twisted branches with sparse green leaves, whole tree visible from roots at the exact bottom edge to the crown, straight side view, isolated on a pure flat white background, bright soft even overcast light from the front, no dark shadows on the trunk, no ground, photorealistic, sharp."
+ }
+]
