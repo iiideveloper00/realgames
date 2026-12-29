@@ -74,8 +74,9 @@ export function leafMat(kind: 'near' | 'imp', imp?: THREE.Texture, under = false
     s.uniforms.uL = uL; s.uniforms.uSp = { value: NAMES.map(n => new THREE.Vector2(SPECS[n].w, SPECS[n].h)) }
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${kind === 'near' ? 'attribute vec3 kind;' : 'attribute vec4 ia,ib,ic; uniform vec2 uSp[10]; varying vec3 vTint;'} uniform float uTime,uWind; uniform vec3 uCam; uniform vec4 uSe; varying vec4 vK; varying vec3 vWp;`)
       .replace('#include <begin_vertex>', kind === 'near' ? `vec3 transformed=position; vec3 io=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz; vK=vec4(kind.xy,distance(io,uCam),fract(io.x*.37+io.z*.73));
-        ${under ? '/* 積雪蓋住大半草叢，只露出一些 */ if(uSe.x>.5){ transformed*=step(fract(io.x*3.17+io.z*1.93),.4); transformed.y*=.8; }' : ''} float wv=sin(uTime*1.3+io.x*.21+io.z*.17)*.6+sin(uTime*2.7+io.x*.5+position.y)*.3; transformed.xz+=wv*uWind*vec2(.022,.014)*position.y*.16*(.3+kind.z); if(kind.x<.5) transformed+=normal*sin(uTime*5.+position.x*3.+position.z*2.+io.x)*.018*uWind*kind.z;`
+        ${under ? '/* 積雪蓋住大半草叢，只露出一些 */ if(uSe.x>.5){ transformed*=step(fract(io.x*3.17+io.z*1.93),uSe.w==1. ? .76 : .4); transformed.y*=uSe.w==1. ? 1.25 : .8; }' : ''} float wv=sin(uTime*1.3+io.x*.21+io.z*.17)*.6+sin(uTime*2.7+io.x*.5+position.y)*.3; transformed.xz+=wv*uWind*vec2(.022,.014)*position.y*.16*(.3+kind.z); if(kind.x<.5) transformed+=normal*sin(uTime*5.+position.x*3.+position.z*2.+io.x)*.018*uWind*kind.z;`
         : `vec3 io=ia.xyz; vec3 tc=uCam-io; vec2 fw=normalize(tc.xz+vec2(1e-4)); vec2 sz=uSp[int(ib.x+.5)]*ia.w; vec3 rt=vec3(fw.y,0.,-fw.x); vTint=ib.z>.5?vec3(ib.z*10.+ic.x*2.5):ic.rgb*2.5;
+        if(ib.z>1.5&&(uSe.w==2.||uSe.w==4.)) sz.y*=.68+.64*fract(io.x*.37+io.z*.73);
         vec3 wp=rt*position.x*sz.x*(ib.y*2.-1.)+vec3(0.,position.y*sz.y,0.); vec3 transformed=position; vK=vec4(0.,1.,length(tc),fract(io.x*.37+io.z*.73)); vWp=vec3(position.x*2.,position.y,0.);`)
     if (kind === 'imp') s.vertexShader = s.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv=vec2(mod(ib.x+.01,5.)/5.,floor(ib.x/5.+.01)*.5)+vec2(uv.x*(1./5.),uv.y*.5);`)
       .replace('#include <beginnormal_vertex>', `vec2 fw2=normalize((uCam-ia.xyz).xz+vec2(1e-4)); vec3 objectNormal=normalize(vec3(fw2.y,0.,-fw2.x)*position.x*1.3+vec3(fw2.x,0.,fw2.y)*.6+vec3(0.,.25+position.y*.5,0.));`)
@@ -86,7 +87,11 @@ export function leafMat(kind: 'near' | 'imp', imp?: THREE.Texture, under = false
       .replace('#include <map_fragment>', `float dz=ig(gl_FragCoord.xy); float fd=smoothstep(uL.x,uL.y,vK.z+(vK.w-.5)*5.); ${kind === 'near' ? 'if(fd>dz) discard;' : 'if(1.-fd>dz) discard;'}
         ${kind === 'near' ? `vec3 wq=(vec4(vFogMv,0.)*viewMatrix).xyz; float cd=length(wq); if(cd<3.2&&smoothstep(1.,3.2,cd)<dz) discard; vec3 fv=uFocus-cameraPosition; float ft=clamp(dot(wq,fv)/dot(fv,fv),0.,.86); float fq=distance(wq,fv*ft); if(ft>.02&&ft<.85&&fq<2.6&&smoothstep(1.2,2.6,fq)<dz) discard;` : ''}
         vec4 tx=texture2D(map,vMapUv); vec2 dx=dFdx(vMapUv*2048.),dy=dFdy(vMapUv*2048.); float lod=max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy)))); tx.a*=1.+lod*.22;
-        ${kind === 'near' ? 'if(vK.x>.5) tx=vec4(vK.x<1.5?texture(tCol,vec3(vMapUv,8.)).rgb*1.5:(vK.x<2.5?vec3(.27,.27,.2):vec3(.16,.23,.07))*(.72+.4*smoothstep(0.,.12,abs(fract(vMapUv.y*2.)-.5))),1.);' : ''} /* 色差大於 5 是暗號：10 開頭開花、20 開頭紅葉 */ if(vColor.r>5.&&vK.x<.5){ float lu=dot(tx.rgb,vec3(.33)), hq=fract(vK.w*7.3); ${kind === 'imp' ? 'float brn=smoothstep(.02,.1,tx.g-tx.r*.86);' : 'float brn=1.;'} vec3 bl=vColor.r<15.?mix(vec3(.78,.27,.22),mix(vec3(1.,.62,.55),vec3(1.,.8,.7),hq),clamp(lu*5.5,0.,1.)):mix(vec3(.24,.05,.015),mix(vec3(.78,.13,.03),vec3(.95,.46,.05),hq),clamp(lu*5.5,0.,1.)); tx.rgb=mix(tx.rgb,bl,brn); } diffuseColor*=tx; diffuseColor.rgb*=mix(.4,1.,vK.y)*(1.-.25*uWet);`)
+        ${kind === 'near' ? 'if(vK.x>.5) tx=vec4(vK.x<1.5?texture(tCol,vec3(vMapUv,8.)).rgb*1.5:(vK.x<2.5?vec3(.27,.27,.2):vec3(.16,.23,.07))*(.72+.4*smoothstep(0.,.12,abs(fract(vMapUv.y*2.)-.5))),1.);' : ''} /* 色差大於 5 是暗號：10 開頭開花、20 開頭紅葉 */ if(vColor.r>5.&&vK.x<.5){ float lu=dot(tx.rgb,vec3(.33)), hq=fract(vK.w*7.3); ${kind === 'imp' ? 'float brn=smoothstep(.02,.1,tx.g-tx.r*.86);' : 'float brn=1.;'} vec3 bl=vColor.r<15.?mix(vec3(.78,.27,.22),mix(vec3(1.,.62,.55),vec3(1.,.8,.7),hq),clamp(lu*5.5,0.,1.)):mix(vec3(.24,.05,.015),mix(vec3(.78,.13,.03),vec3(.95,.46,.05),hq),clamp(lu*5.5,0.,1.)); if(vColor.r>15.&&(uSe.w==2.||uSe.w==4.)){
+          bl*=mix(vec3(.76,.28,.3),vec3(1.13,1.45,.72),smoothstep(.08,.94,vK.w));
+          bl*=.8+.38*min(tx.a,1.);
+        }
+        tx.rgb=mix(tx.rgb,bl,brn); } diffuseColor*=tx; diffuseColor.rgb*=mix(.4,1.,vK.y)*(1.-.25*uWet);`)
       .replace('#include <color_fragment>', `diffuseColor.rgb*=vColor.r>15.?vec3(vColor.r-20.):vColor.r>5.?vec3(vColor.r-10.):vColor.rgb; float seX=max(uSe.x,smoothstep(284.,336.,vWp.y+vK.w*26.)); if(seX>.001){ float up=dot(normalize(vNormal),normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz)); float det=clamp(dot(tx.rgb,vec3(.33))*${kind === 'imp' ? '7.' : under ? '3.' : '3.4'},0.,1.); /* 雪積在朝上、受光的葉面，葉縫和下面留著深綠 */ float sn=seX*smoothstep(.12,.86,up*.72+det*.42+(vK.w-.5)*.22)*mix(.2,1.,vK.y)*${under ? '.6' : '.92'}; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.7,.76,.85)*(.62+.46*det),sn); }`)
       .replace('#include <normal_fragment_begin>', `float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 sv=normalize((viewMatrix*vec4(uSunDir,0.)).xyz); if(vK.x<.5) normal=normalize(mix(normal,sv,.28)); vec3 nonPerturbedNormal=normal;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\nfloat bk=pow(max(dot(-normalize(vViewPosition),sv),0.),3.); reflectedLight.directDiffuse*=1.+(1.-step(.5,vK.x))*bk*${under ? '.35' : '1.5'}; reflectedLight.indirectDiffuse*=mix(.45,1.,vK.y);`)
@@ -126,13 +131,17 @@ export class Veg {
   /** 倒下的柳杉（除障任務） */
   fallen(s: number) { this.fm ??= (() => { const m = leafMat('near'); m.userData.lod.value.set(900, 905); return m })(); const i = NAMES.indexOf('cedar'), im = new THREE.InstancedMesh(this.geos[i], this.fm, 1); im.setMatrixAt(0, new THREE.Matrix4().makeScale(s, s, s)); im.setColorAt(0, new THREE.Color(1, .98, .85)); im.castShadow = im.receiveShadow = true; im.customDepthMaterial = this.shade[i].customDepthMaterial; im.frustumCulled = false; return im } private fm?: THREE.MeshStandardMaterial
   /** 貼圖載入後烘替身圖 */
+  private atlas?:THREE.WebGLRenderTarget
+  private baker?:THREE.ShaderMaterial
   bake() {
-    const W = 192, H = 384, rt = new THREE.WebGLRenderTarget(W * 5, H * 2, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: THREE.NoColorSpace }); rt.texture.anisotropy = 2
-    const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { map: { value: leaves.value }, tCol: G.tCol }, vertexShader: 'attribute vec3 kind; varying vec2 u; varying vec3 k; varying vec3 n; void main(){u=uv;k=kind;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `precision highp sampler2DArray; uniform sampler2D map; uniform sampler2DArray tCol; varying vec2 u; varying vec3 k; varying vec3 n; void main(){ vec4 c=k.x>.5?vec4(k.x<1.5?texture(tCol,vec3(u,8.)).rgb*1.5:(k.x<2.5?vec3(.27,.27,.2):vec3(.16,.23,.07)),1.):texture2D(map,u); if(c.a<.35) discard; c.rgb*=mix(.35,1.,k.y)*(.72+.28*clamp(n.y*.5+n.z*.6+.4,0.,1.)); gl_FragColor=vec4(pow(c.rgb,vec3(1./2.2)),1.); }` })
+    const refresh=!!this.atlas
+    const W = 192, H = 384, rt = this.atlas ??= new THREE.WebGLRenderTarget(W * 5, H * 2, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: THREE.NoColorSpace }); rt.texture.anisotropy = 2
+    const mat = this.baker ??= new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { map: { value: leaves.value }, tCol: G.tCol }, vertexShader: 'attribute vec3 kind; varying vec2 u; varying vec3 k; varying vec3 n; void main(){u=uv;k=kind;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `precision highp sampler2DArray; uniform sampler2D map; uniform sampler2DArray tCol; varying vec2 u; varying vec3 k; varying vec3 n; void main(){ vec4 c=k.x>.5?vec4(k.x<1.5?texture(tCol,vec3(u,8.)).rgb*1.5:(k.x<2.5?vec3(.27,.27,.2):vec3(.16,.23,.07)),1.):texture2D(map,u); if(c.a<.35) discard; c.rgb*=mix(.35,1.,k.y)*(.72+.28*clamp(n.y*.5+n.z*.6+.4,0.,1.)); gl_FragColor=vec4(pow(c.rgb,vec3(1./2.2)),1.); }` })
     const sc = new THREE.Scene(), old = this.gl.getRenderTarget(), cc = new THREE.Color(); this.gl.getClearColor(cc); const ca = this.gl.getClearAlpha()
     this.gl.setClearColor(0x2c3a1c, 0); this.gl.setRenderTarget(rt); this.gl.clear(); const auto = this.gl.autoClear; this.gl.autoClear = false
     NAMES.forEach((n, i) => { const sp = SPECS[n], me = new THREE.Mesh(this.geos[i], mat); sc.add(me); const cam = new THREE.OrthographicCamera(-sp.w / 2, sp.w / 2, sp.h * 1.0, 0, -50, 50); cam.position.set(0, 0, 0); rt.viewport.set((i % 5) * W, (i / 5 | 0) * H, W, H); rt.scissor.copy(rt.viewport); rt.scissorTest = true; this.gl.setRenderTarget(rt); this.gl.render(sc, cam); sc.remove(me) })
     rt.scissorTest = false; rt.viewport.set(0, 0, W * 5, H * 2); this.gl.setRenderTarget(old); this.gl.autoClear = auto; this.gl.setClearColor(cc, ca)
+    if(refresh)return
     const im = leafMat('imp', rt.texture); this.mats.push(im); im.alphaTest = .3
     const own = im.onBeforeCompile; im.onBeforeCompile = (s, r) => { own.call(im, s, r); s.fragmentShader = s.fragmentShader.replace('vec4 tx=texture2D(map,vMapUv);', 'vec4 tx=texture2D(map,vMapUv); tx.rgb=pow(tx.rgb/max(tx.a,.35),vec3(2.2));') }
     const q = new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), g = new THREE.InstancedBufferGeometry(), N = this.caps.imp; g.index = q.index; for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, q.attributes[k]); g.instanceCount = 0
@@ -141,30 +150,44 @@ export class Veg {
   }
   private ia!: THREE.InstancedBufferAttribute; private ib!: THREE.InstancedBufferAttribute; private ic!: THREE.InstancedBufferAttribute; private fx = 1e9; private fz = 1e9; private la = 0; private lw = 0
   /** 斷橋近岸的樹冠會擋住斷口。只在進、出關時更新附近九格，近樹、遠景與影子一致。 */
-  clearBank(mid: THREE.Matrix4) {
+  clearBank(mid: THREE.Matrix4, clear?:(side:number,back:number)=>boolean, cells=1) {
     const e = mid.elements, ci = Math.floor(e[12]/64), cj = Math.floor(e[14]/64)
-    const old = new Map<number, Inst[]>()
-    for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) {
+    const old = new Map<number, Inst[]>(), grass = new Map<number, Inst[]>()
+    const filter=(t:Inst)=>{
+      const x=t.x-e[12], z=t.z-e[14], side=x*e[0]+z*e[2], back=x*e[8]+z*e[10]
+      return clear ? !clear(side,back) : side<0 || side>17 || back< -4 || back>45
+    }
+    for (let i=-cells;i<=cells;i++) for (let j=-cells;j<=cells;j++) {
       const key = (ci+i+500)*2000+cj+j+1000, trees = this.cells.get(key)
+      const under=clear && this.ucells.get(key)
+      if(under) { grass.set(key,under); this.ucells.set(key,under.filter(filter)) }
       if (!trees) continue
-      const keep = trees.filter(t => {
-        const x = t.x-e[12], z = t.z-e[14], side = x*e[0]+z*e[2], back = x*e[8]+z*e[10]
-        return side < 0 || side > 17 || back < -4 || back > 45
-      })
+      const keep = trees.filter(filter)
       if (keep.length < trees.length) { old.set(key, trees); this.cells.set(key, keep) }
     }
     this.redo()
-    return () => { for (const [key,trees] of old) this.cells.set(key,trees); this.redo() }
+    return () => { for (const [key,trees] of old) this.cells.set(key,trees); for(const [key,u] of grass)this.ucells.set(key,u); this.redo() }
   }
   private redo() { this.lx = this.fx = 1e9 }
   /** 背景種好的樹裝進來：[x,y,z,大小,方向,種類,色差]×n，照 64 公尺一格分好 */
-  *fill(P: Planted) { for (const [k, m] of [['t', this.cells], ['u', this.ucells]] as const) { const { d, key, at } = P[k]; for (let i = 0; i < key.length; i++) { const a: Inst[] = []; for (let o = at[i] * 7, e = at[i + 1] * 7; o < e; o += 7) a.push({ x: d[o], y: d[o + 1], z: d[o + 2], s: d[o + 3], r: d[o + 4], k: d[o + 5], c: d[o + 6] }); m.set(key[i], a); this.count += a.length; if (!(i & 15)) yield } } }
+  *fill(P: Planted, home?:{x:number,z:number}, far=false) { for (const [k, m] of [['t', this.cells], ['u', this.ucells]] as const) { const { d, key, at } = P[k]; for (let i = 0; i < key.length; i++) {
+      if(home){
+        const x=(Math.floor(key[i]/2000)-500)*64+32,z=(key[i]%2000-1000)*64+32
+        if(((x-home.x)**2+(z-home.z)**2>600**2)!==far)continue
+      }
+      const a: Inst[] = []; for (let o = at[i] * 7, e = at[i + 1] * 7; o < e; o += 7) a.push({ x: d[o], y: d[o + 1], z: d[o + 2], s: d[o + 3], r: d[o + 4], k: d[o + 5], c: d[o + 6] }); m.set(key[i], a); this.count += a.length; if (!(i & 15)) yield } } this.redo() }
   setRange(imp: number, under: number, near: number) { this.range = imp; this.undR = under; this.mats[0].userData.lod.value.set(near - 4, near); this.mats[2]?.userData.lod.value.set(near - 4, near); this.mats[1].userData.lod.value.set(under - 7, under - 2); this.redo() }
-  /** 景色：讓一部分的樹換成開花或紅葉的闊葉樹 */ private se = 0; season(se: [number, number, number]) { const q = se[1] ? 1 : se[2] ? 2 : 0; if (q !== this.se) { this.se = q; this.redo() } }
-  private kind(t: Inst) { return this.se && t.k !== 9 && t.k !== BROAD && NAMES[t.k] !== 'giant' && (t.c * 57 % 1) < .56 ? BROAD : t.k }
+  /** 景色：讓一部分的樹換成開花或紅葉的闊葉樹 */ private se = 0; private landscape=0; season(se: [number, number, number]) { const q = se[1] ? 1 : se[2] ? 2 : 0; if (q !== this.se || this.landscape!==G.uSe.value.w) { this.landscape=G.uSe.value.w; this.se = q; this.redo() } }
+  private kind(t: Inst) { return this.se && t.k !== 9 && t.k !== BROAD && NAMES[t.k] !== 'giant' && (t.c * 57 % 1) < (this.landscape===4?.13:this.landscape===2?.34:.56) ? BROAD : t.k }
   /** 每棵樹的色差寫進 T；花與紅葉另外回傳 1、2 */
   private tint(c: number, k: number) { const w = k === 9 ? 1.5 : 1, v = (.78 + c * .42) * (k < 20 ? 1.18 : 1); T[0] = v * w * (1 + (c * 7 % 1 - .5) * .28); T[1] = v * w; T[2] = v * w * (1 - (c * 13 % 1 - .5) * .22); if (k >= 20) { const q = UT[k - 20]; T[0] *= q[0]; T[1] *= q[1]; T[2] *= q[2] } else if (this.se && k === BROAD) { T[0] = T[1] = T[2] = .72 + c * .34; return this.se } return 0 }
-  private put(m: THREE.InstancedMesh, n: number, t: Inst) { const e = m.instanceMatrix.array, o = n * 16, c = Math.cos(t.r) * t.s, s = Math.sin(t.r) * t.s; e[o] = c; e[o + 1] = 0; e[o + 2] = -s; e[o + 3] = 0; e[o + 4] = 0; e[o + 5] = t.s; e[o + 6] = 0; e[o + 7] = 0; e[o + 8] = s; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0; e[o + 12] = t.x; e[o + 13] = t.y; e[o + 14] = t.z; e[o + 15] = 1 }
+  private put(m: THREE.InstancedMesh, n: number, t: Inst, size=t.s, height=size) { const e = m.instanceMatrix.array, o = n * 16, c = Math.cos(t.r) * size, s = Math.sin(t.r) * size; e[o] = c; e[o + 1] = 0; e[o + 2] = -s; e[o + 3] = 0; e[o + 4] = 0; e[o + 5] = height; e[o + 6] = 0; e[o + 7] = 0; e[o + 8] = s; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0; e[o + 12] = t.x; e[o + 13] = t.y; e[o + 14] = t.z; e[o + 15] = 1 }
+  // 近景、投影和遠景用同一棵樹的高寬比。
+  private crown(t:Inst,k:number) {
+    const seed=t.x*.37+t.z*.73
+    return k===BROAD && this.se===2 && (this.landscape===2||this.landscape===4)
+      ? t.s*(.68+.64*(seed-Math.floor(seed))) : t.s
+  }
   private color(m: THREE.InstancedMesh, n: number, c: number, k: number) { const f = this.tint(c, k), a = m.instanceColor!.array, o = n * 3; a[o] = T[0] + f * 10; a[o + 1] = T[1] + f * 10; a[o + 2] = T[2] + f * 10 }
   private send(L: THREE.InstancedMesh[], n: Int32Array) { for (let k = 0; k < L.length; k++) { const m = L[k], c = n[k]; m.count = c; m.visible = c > 0; if (!c) continue; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, c * 16); m.instanceMatrix.needsUpdate = true; const q = m.instanceColor; if (q) { q.clearUpdateRanges(); q.addUpdateRange(0, c * 3); q.needsUpdate = true } } }
   /** span＝鏡頭看得到的方位。背後的樹和草不送，只留影子 */
@@ -176,11 +199,21 @@ export class Veg {
     /* 錐形往後退一點，樹冠探進畫面的也算 */ const see = (dx: number, dz: number, r: number) => { if (all) return true; const b = r / si, x = dx + vx * b, z = dz + vz * b; return x * vx + z * vz > co * Math.sqrt(x * x + z * z) }
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const key = (ci + i + 500) * 2000 + cj + j + 1000, a = this.cells.get(key), u = this.ucells.get(key), uR = this.undR
-      if (a) for (const t of a) { const dx = t.x - cam.x, dz = t.z - cam.z; if (dx * dx + dz * dz > L * L) continue; const k = this.kind(t), sm = this.shade[k], m = this.near[k]; if (N1[k] < sm.instanceMatrix.count) this.put(sm, N1[k]++, t); if (see(dx, dz, SPECS[NAMES[k]].w * t.s * .55)) { const q = NT[nn] ??= { t, k, d: 0 }; nn++; q.t = t; q.k = k; q.d = dx * dx + dz * dz } }
+      if (a) for (const t of a) { const dx = t.x - cam.x, dz = t.z - cam.z; if (dx * dx + dz * dz > L * L) continue; const k = this.kind(t), sm = this.shade[k], m = this.near[k]; if (N1[k] < sm.instanceMatrix.count) this.put(sm, N1[k]++, t,t.s,this.crown(t,k)); if (see(dx, dz, SPECS[NAMES[k]].w * t.s * .55)) { const q = NT[nn] ??= { t, k, d: 0 }; nn++; q.t = t; q.k = k; q.d = dx * dx + dz * dz } }
       if (u) for (const t of u) { const dx = t.x - cam.x, dz = t.z - cam.z; if (dx * dx + dz * dz > uR * uR || (this.density < 1 && t.c > this.density) || !see(dx, dz, 1.4)) continue; const m = this.under[t.k]; if (N2[t.k] >= m.instanceMatrix.count) continue; this.color(m, N2[t.k], t.c, t.k === 1 && t.y < 205 ? 24 : 20 + t.k); this.put(m, N2[t.k]++, t) }
     }
     /* 由近到遠：近的先畫，後面被擋住的葉子就不用算。樹種之間也照最近的一棵排 */ for (let i = nn; i < NT.length; i++) NT[i].d = 1e12; NT.sort(byD); let rank = 0
-    for (let i = 0; i < nn; i++) { const q = NT[i], m = this.near[q.k]; if (N0[q.k] >= m.instanceMatrix.count) continue; if (!N0[q.k]) m.renderOrder = .4 + rank++ * .005; this.color(m, N0[q.k], q.t.c, q.k); this.put(m, N0[q.k]++, q.t) }
+    const uR2=this.undR*this.undR
+    for (let i = 0; i < nn; i++) { const q = NT[i], m = this.near[q.k]; if (N0[q.k] >= m.instanceMatrix.count) continue; if (!N0[q.k]) m.renderOrder = .4 + rank++ * .005; this.color(m, N0[q.k], q.t.c, q.k); this.put(m, N0[q.k]++, q.t,q.t.s,this.crown(q.t,q.k))
+      // 借用林下植被批次，在樹根向外鋪一圈深淺不同的蕨叢。
+      if(q.d<uR2 && (this.landscape===3 && q.k<3 || this.landscape===1 && q.k===8)){
+        const j=q.k===1||q.k===8?3:0, b=this.under[j], t=q.t
+        if(N2[j]<b.instanceMatrix.count){
+          this.color(b,N2[j],t.c,20+j)
+          this.put(b,N2[j]++,t,t.s*(j?2.7:1.43),1.14+t.c*.67)
+        }
+      }
+    }
     this.send(this.near, N0); this.send(this.shade, N1); this.send(this.under, N2)
   }
   /** 遠處的替身：走十一公尺才重排一次 */

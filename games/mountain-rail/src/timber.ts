@@ -1,10 +1,10 @@
 import * as THREE from 'three'
-import { LogCar, logMesh } from './cars.ts'
+import { LogCar, logMesh, rings } from './cars.ts'
 import { Kit } from './kit.ts'
 import { DA } from './route.ts'
 import { frame } from './track.ts'
 import { ICON, type UI } from './ui.ts'
-import { clamp, lerp, ss, VW, VH } from './util.ts'
+import { clamp, lerp, rng, ss, VW, VH } from './util.ts'
 import type { Sound } from './audio.ts'
 import type { Sim } from './physics.ts'
 import type { World } from './world.ts'
@@ -90,7 +90,7 @@ export class Timber {
   private arrived=false
   get loading() { return !this.load.loaded || this.settle>0 }
   constructor(private w:World, private u:UI, private au:Sound, long:boolean, end:number,
-    saved:TimberSave|undefined, private active:()=>boolean, private placed:(manual:boolean)=>void) {
+    saved:TimberSave|undefined, private active:()=>boolean, private placed:(manual:boolean)=>void, millDetail=false) {
     this.load=new Cargo(long,saved)
     this.end=end
     this.half=long?6.66:3.13
@@ -98,12 +98,12 @@ export class Timber {
     for(const c of this.cars) c.set(0)
     this.rig.add(this.bundle); w.sc.add(this.rig)
     for(let i=0;i<3;i++) {
-      const log=logMesh(.305,this.half*2-.09*i,9+i*7)
+      const log=logMesh(.305,this.half*2-.09*i,9+i*7,millDetail)
       log.rotation.z=i*2.17
       this.bundle.add(log); this.logs.push(log)
     }
     this.align()
-    if (!this.load.loaded) this.yard()
+    if (!this.load.loaded) this.yard(millDetail)
     this.destination()
     this.controls()
     this.paint()
@@ -122,7 +122,7 @@ export class Timber {
     }
     this.rig.updateMatrix()
   }
-  private yard() {
+  private yard(detail:boolean) {
     const w=this.w, k=new Kit(), bus=new Kit(), line=new Kit()
     this.rack.applyMatrix4(this.rig.matrix)
     const bank=this.rig.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(-7,0,-4))
@@ -150,7 +150,15 @@ export class Timber {
     for(let i=0;i<4;i++) {
       k.tint(.64+i*.06,.45,.31)
       k.cylZ('bark',-3.18+i*.52,.56,i*.12,.258,this.half*2-.25*i,14,.24)
-      k.cylZ('wood',-3.18+i*.52,.56,this.half-.005*i,.233,.025,15)
+      if(detail) rings(k,-3.18+i*.52,.56,this.half-.005*i+.004,.219,i+37)
+      else k.cylZ('wood',-3.18+i*.52,.56,this.half-.005*i,.233,.025,15)
+    }
+    // 木片落在承木台前緣，雨天同樣吃場內光照與濕度。
+    const chip=rng(91)
+    for(let i=0;detail && i<74;i++){
+      const x=-3.22+chip()*1.68, z=this.half+.04+chip()*.18
+      k.tint(1.1+chip(),.77+chip()*.54,.35)
+      k.box('wood',x,.303+chip()*.018,z,.028+chip()*.06,.015,.034+chip()*.13,0,1,[chip()*.4,chip()*6,0])
     }
     this.rack.add(k.build(w.tr.M)); w.sc.add(this.rack)
     bus.tint(.9,.48,.08); bus.box('paint',0,0,0,.44,.36,.4,.04)
@@ -223,7 +231,7 @@ export class Timber {
       if(this.finger!==e.pointerId || !this.active()) return
       this.finger=-1
       const dx=e.clientX-u.hoist.tx,dy=e.clientY-u.hoist.ty
-      if(dx*dx+dy*dy<=(this.radius+20)**2) this.drop(dx/this.radius,true)
+      if(dx*dx+dy*dy<=(this.radius+20)**2) this.drop(Math.abs(dx)<this.radius*.28?0:dx/this.radius,true)
       else {
         this.load.misses++; this.au.clank(.24); u.buzz([18,45,18]); this.cancel()
         this.placed(false)

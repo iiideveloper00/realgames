@@ -144,7 +144,7 @@ export class Descent extends Mission {
   private advance(nice: boolean) {
     const g = this.g
     if (nice && !this.helped) { this.stat.nice++; g.sound.play('chime', .58, 1.18); g.buzz(16); this.gap = Math.min(40, this.gap + 5) }
-    else if (!this.helped) this.stat.miss++
+    // 通過門或落地就算成功，漂亮的時機另加分。
     if (this.index === this.gates.length - 1) return this.finale()
     if (this.helped) this.held = 0
     this.index++; this.stuck = 0; this.helped = this.steered = false
@@ -185,7 +185,7 @@ export class Descent extends Mission {
     const tap = I.take('pounce'), lift = I.take('lift')
     if(g.guide&&tap)this.sliding=true
     const down = this.sliding || I.pawDown || this.helped
-    const steer = !g.guide && this.helped || g.guide && !I.busy && !I.mag ? clamp(q.x - this.x,-1,1) : I.mx * Math.min(1,I.mag)
+    const steer = !g.guide && this.helped || g.guide?.easy && !I.busy && !I.mag ? clamp(q.x - this.x,-1,1) : I.mx * Math.min(1,I.mag)
     I.lookX = I.lookY = 0
     this.pan = Math.max(0,this.pan-dt)
     if (this.hop > 0) { this.hop = Math.max(0,this.hop-dt); if (!this.hop) this.air = 0 }
@@ -386,6 +386,7 @@ export class Descent extends Mission {
     const t = this.st, g = this.g, q = this.gate
     if (this.rush) {
       const k = clamp(1-(t-1.8)/2.9,0,1)
+      this.world?.fracture(t)
       const crash = clamp(1-Math.abs(t-1.35)/.65,0,1)
       this.world?.avalanche(q.at-4-this.runout*Math.max(0,1-t/1.35),this.t,k,dt,crash)
       g.shake = Math.max(g.shake,.84*crash)
@@ -412,9 +413,9 @@ export class Descent extends Mission {
       if (this.rush) {
         // 落地時已在下坡側，留住對岸浪頂，雪霧散後才推近全家。
         const u = clamp((this.st-1.85)/2.55,0,1), k = u*u*(3-2*u)
-        C.pos.set(p.x*.72+bend(s)*.28,p.y+2.45-1.35*k,p.z-9.6+2.4*k)
-        C.look.set(p.x*.72+bend(s)*.28,p.y+3.76-2.89*k,p.z)
-        C.fov = 60-5*k
+        C.pos.set(p.x*.72+bend(s)*.28+2.1*(1-k),p.y+1.15-.05*k,p.z-5.56-1.64*k)
+        C.look.set(p.x*.72+bend(s)*.28,p.y+2.41-1.54*k,p.z)
+        C.fov = 54+k
         return
       }
       const t = clamp(this.st/4,0,1), a = Math.PI*t*t*(3-2*t)

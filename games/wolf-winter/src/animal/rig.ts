@@ -45,6 +45,7 @@ export class Rig {
   // 姿勢權重（0–1），外部設定目標，內部平滑
   want = { crouch: 0, sit: 0, lie: 0, howl: 0, air: 0, feed: 0, side: 0, rear: 0, shake: 0, brace: 0 }
   w = { ...this.want }
+  dangling = false
   jaw = 0; tailUp = 0; earBack = 0; look = V(); lookW = 0; limp = -1; airY = 0; airPitch = 0; sink = 0; slip = 0; headLow = 0; /** 搖尾巴 0–1 */ wag = 0; private wagW = 0
   gait = 'walk'; phase = 0; onFoot: FootEvent | null = null; legs: Leg[] = []; headPos = V(); mouth = V(); scale: number
   private g: Gait = { ph: [0, .5, .25, .75], duty: .63, lift: .075 }
@@ -142,7 +143,7 @@ export class Rig {
     }
     const flex = gl * Math.cos(ph + .44) * .40 * (sp === 'deer' || sp === 'stag' ? .5 : 1) - gl * .05
     if (this.limp >= 0) { const s = this.legs[this.limp].planted && u > .1 ? 1 : 0; this.hp += (s - this.hp) * Math.min(1, dt * 14); dy -= this.hp * .015; pit += (this.legs[this.limp].fore ? 1 : -1) * this.hp * .07 }
-    const cr = w.crouch; dy -= cr * .185 + this.sink / (k * this.scale) * .85; pit += w.sit * .60 + w.rear * .95 + this.airPitch * w.air - w.brace * .06
+    const cr = w.crouch; dy -= cr * .185 + this.sink / (k * this.scale) * .85; pit += w.sit * .76 + w.rear * .95 + this.airPitch * w.air - w.brace * .06
     if (this.glide) {
       const brake = cr*(1-w.air)
       dy -= brake*(.096+.042*Math.abs(this.yawRate))
@@ -155,7 +156,7 @@ export class Rig {
     // 骨盆：俯仰繞髖附近
     const pv = B.pelvis; P[pv].copy(R[pv]); P[pv].y += (dy + breath * .3) * k; P[pv].x += (wk * Math.sin(ph) * .010 + Math.sin(T * .7) * .004 * still) * k; P[pv].z -= w.sit * .02 * k + w.rear * .1 * k
     O[pv].setFromAxisAngle(X, -pit - flex * .55); q1.setFromAxisAngle(Y, wk * Math.sin(ph + .3) * .055 - clamp(this.yawRate, -3, 3) * .055); O[pv].multiply(q1); q1.setFromAxisAngle(Z, wk * Math.sin(ph + .2) * .035); O[pv].multiply(q1)
-    if (w.sit > .01) P[pv].y -= 0
+    if (sp === 'wolf' || sp === 'pup') P[pv].y -= w.sit * .15 * k
     const yr = clamp(this.yawRate, -3, 3)
     A[0] = flex * .75 + w.sit * .10; A[1] = yr * .075 - wk * Math.sin(ph + .3) * .035; A[2] = -wk * Math.sin(ph + .2) * .02; this.fk('spine', 'pelvis'); A[0] = flex * .55 + w.sit * .22 + w.rear * .1 - w.brace * .05; A[1] = yr * .085 - wk * Math.sin(ph + .3) * .045; A[2] = -wk * Math.sin(ph + .2) * .03; this.fk('chest', 'spine')
     // 頭頸：先決定想看的方向，再分攤到三節
@@ -178,17 +179,19 @@ export class Rig {
     const st = clamp(-this.yawRate * .22, -.8, .8) + (wk * Math.sin(ph) * .13 + tr * Math.sin(ph) * .06 + still * Math.sin(T * .9) * .07); this.swayV += ((st - this.sway) * 60 - this.swayV * 9) * dt; this.sway += this.swayV * dt
     const up = clamp(this.tailUp + gl * .62 + tr * .22 + w.air * .5, -.5, 1.3), tk = isW ? 1 : .35
     this.wagW = damp(this.wagW, this.wag, 5, dt);
-    A[0] = (up * .85 + tq + Math.sin(ph) * gl * .15) * tk + w.sit * .75; A[1] = this.wg(0); A[2] = 0; this.fk('tail1', 'pelvis'); A[0] = up * .25 * tk + w.sit * .15; A[1] = this.wg(1); A[2] = 0; this.fk('tail2', 'tail1'); A[0] = up * .10 * tk; A[1] = this.wg(2); A[2] = 0; this.fk('tail3', 'tail2'); A[0] = -.06 + up * .1 * tk; A[1] = this.wg(3); A[2] = 0; this.fk('tail4', 'tail3')
+    const curl = isW ? Math.min(1,w.sit+w.lie) : 0
+    A[0] = (up * .85 + tq + Math.sin(ph) * gl * .15) * tk + w.sit * .75; A[1] = lerp(this.wg(0), 0.94, curl); A[2] = 0; this.fk('tail1', 'pelvis'); A[0] = up * .25 * tk + w.sit * .15; A[1] = lerp(this.wg(1), 1.05, curl); A[2] = 0; this.fk('tail2', 'tail1'); A[0] = up * .10 * tk; A[1] = lerp(this.wg(2), 0.83, curl); A[2] = 0; this.fk('tail3', 'tail2'); A[0] = -.06 + up * .1 * tk; A[1] = lerp(this.wg(3), 0.57, curl); A[2] = 0; this.fk('tail4', 'tail3')
     for (let i = 0; i < 4; i++) this.leg(this.legs[i], i, dt)
     // 輸出：身體矩陣 × 關節旋轉 × 靜止位移
     const M = this.skel.boneMatrices!, S = this.scale
     for (let i = 0; i < R.length; i++) {
       // 直接寫入 column-major 骨骼貼圖，靜止點共用同一組旋轉基底。
       q2.multiplyQuaternions(bq, O[i])
-      const { x, y, z, w } = q2, a = 2*S, xx = x*a, yy = y*a, zz = z*a
-      const m0 = S-y*yy-z*zz, m1 = x*yy+w*zz, m2 = x*zz-w*yy
-      const m4 = x*yy-w*zz, m5 = S-x*xx-z*zz, m6 = y*zz+w*xx
-      const m8 = x*zz+w*yy, m9 = y*zz-w*xx, m10 = S-x*xx-y*yy
+      const size = sp !== 'pup' ? S : i===B.head||i===B.jaw ? S*1.21 : i===B.chest||i===B.spine||i===B.pelvis ? S*1.14 : S
+      const { x, y, z, w } = q2, a = 2*size, xx = x*a, yy = y*a, zz = z*a
+      const m0 = size-y*yy-z*zz, m1 = x*yy+w*zz, m2 = x*zz-w*yy
+      const m4 = x*yy-w*zz, m5 = size-x*xx-z*zz, m6 = y*zz+w*xx
+      const m8 = x*zz+w*yy, m9 = y*zz-w*xx, m10 = size-x*xx-y*yy
       const j = i*16, r = R[i]
       M[j]=m0; M[j+1]=m1; M[j+2]=m2; M[j+3]=0
       M[j+4]=m4; M[j+5]=m5; M[j+6]=m6; M[j+7]=0
@@ -217,7 +220,12 @@ export class Rig {
     const tgt = t4.copy(l.cur).sub(this.org).applyQuaternion(this.inv).multiplyScalar(1 / this.scale); tgt.y += l.rest.y - this.sink / this.scale * (l.planted ? 1 : 1 - .9 * Math.sin(Math.PI * clamp(l.sw, 0, 1)))
     // 姿勢權重平常都是 0：先看再叫，不要白白傳一堆小數進去
     if (l.fore) { if (w.air > .001) mix(tgt, l.rest.x, l.rest.y + .32 * k, l.rest.z + .34 * k, w.air); if (w.lie > .001) mix(tgt, l.rest.x * 1.0, l.rest.y + .02, l.rest.z + .24 * k, w.lie); if (w.rear > .001) mix(tgt, l.rest.x * 1.1, l.rest.y + .62 * k + Math.sin(this.T * 7 + sd) * .06, l.rest.z + .30 * k, w.rear) }
-    else { if (w.air > .001) mix(tgt, l.rest.x, l.rest.y + .16 * k, l.rest.z - .34 * k, w.air); if (w.sit > .001) mix(tgt, l.rest.x * 1.45, l.rest.y, l.rest.z + .30 * k, w.sit); if (w.lie > .001) mix(tgt, l.rest.x * 1.7, l.rest.y + .02, l.rest.z + .26 * k, w.lie) }
+    else { if (w.air > .001) mix(tgt, l.rest.x, l.rest.y + .16 * k, l.rest.z - .34 * k, w.air); if (w.sit > .001) mix(tgt, l.rest.x * 1.45, l.rest.y, l.rest.z + .38 * k, w.sit); if (w.lie > .001) mix(tgt, l.rest.x * 1.7, l.rest.y + .02, l.rest.z + .26 * k, w.lie) }
+    if (this.dangling) {
+      const kick = Math.max(0,Math.sin(this.T*2.4+sd)-.67)*3
+      const swing = (.23+kick)*Math.sin(this.T * 14.7 + (l.fore ? 0 : 2.2) + sd * 1.4)
+      tgt.set(l.rest.x, l.rest.y + (.09 + .055*swing)*k, l.rest.z + (.16*swing - .08)*k)
+    }
     if (w.side > .01) mix(tgt, l.rest.x + (sd > 0 ? -.0 : .06) * k, l.rest.y + .10 * k, l.rest.z + (l.fore ? .10 : -.06) * k, w.side)
     const m = l.sw > 0 ? l.sw : 0, sw = Math.sin(Math.PI * m) * (l.sw > 0 ? 1 : 0)
     // 肩胛隨步伐前後滑動，讓肩部真的在動
@@ -231,7 +239,7 @@ export class Rig {
     // 掌骨／蹠骨方向：支撐期隨身體前移而前傾，擺動期向後收折
     const dz = clamp((tgt.z - H.z) / k, -.6, .6); let a: number
     if (l.fore) a = l.planted ? -dz * .75 : -dz * .5 - sw * 1.55 * (1 - m * .55); else a = l.planted ? -dz * .55 : -dz * .3 - sw * .55
-    a = lerp(a, l.fore ? -.2 : -.5, w.air); a = lerp(a, l.fore ? .9 : .95, w.lie); if (!l.fore) a = lerp(a, .95, w.sit); if (l.fore) a = lerp(a, -1.0, w.rear)
+    a = lerp(a, l.fore ? -.2 : -.5, w.air); a = lerp(a, l.fore ? .9 : .95, w.lie); if (!l.fore) a = lerp(a, 1.24, w.sit); if (l.fore) a = lerp(a, -1.0, w.rear)
     const md = t1.copy(R[an]).sub(R[tj]).applyAxisAngle(X, -a), K = P[an].copy(tgt).add(md)
     if (this.sp.name === 'hare' && w.lie < .5) { const lo = H.y - (L1 + L2) * (l.fore ? .52 : .46); if (K.y > lo) { tgt.y += lo - K.y; K.y = lo } }   // 腿太短，收腳時別讓膝蓋翻過背
     const max = (L1 + L2) * .992, min = Math.abs(L1 - L2) * 1.08

@@ -51,7 +51,7 @@ export const nextAt = (r: RegionId) => STEP[level(r)] || 0
 export const levels = () => (['pine', 'meadow', 'ford', 'home', 'east', 'north', 'tundra', 'gorge', 'slope', 'bend'] as RegionId[]).reduce((a, r) => a + level(r), 0)
 /** 0–1：地盤帶來的好處，在哪裡都有效 */
 export const perk = (r: RegionId) => level(r) / 3
-export const open = (): TripType[] => ['hare', 'elk', 'patrol', ...(S.m > 4 ? ['musk'] : []), ...(S.m > 5 ? ['gorge'] : []), ...(SPRING && S.m > 6 ? ['cub'] : []), ...(SPRING && S.m > 7 ? ['floe'] : []), ...(SPRING && S.m >= 13 ? ['ski'] : []), ...(S.m >= 15 ? ['herding'] : []), ...(S.m >= 16 ? ['pass'] : []), ...(S.m >= 17 ? ['raven'] : [])] as TripType[]
+export const open = (): TripType[] => ['hare', 'elk', 'patrol', ...(S.m > 4 ? ['musk'] : []), ...(S.m > 5 ? ['gorge'] : []), ...(SPRING && S.m > 6 ? ['cub'] : []), ...(SPRING && S.m > 7 ? ['floe'] : []), ...(SPRING && S.m >= 13 ? ['ski'] : []), ...(S.m >= 15 ? ['herding'] : []), ...(S.m >= 16 ? ['pass'] : []), ...(S.m >= 17 ? ['raven'] : []), ...(S.m>=18 ? ['ford'] : []), ...(S.m>=19 ? ['haven'] : [])] as TripType[]
 /** 這個地方去得了嗎；late＝還要多走完一章才算 */
 export const reach = (r: RegionId, late = 0) => !(r === 'tundra' && S.m <= 3 + late) && !(r === 'gorge' && S.m <= 4 + late) && !((r === 'slope' || r === 'bend') && (!SPRING || S.m <= 5 + late))
 // —— 見聞錄

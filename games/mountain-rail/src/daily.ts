@@ -1,7 +1,7 @@
 /** 每日時刻表：只看本機日期與司機等級，同一天重開都一樣。純資料，可在 node 測試。 */
 import { A, B, C, DN, DA, DB, DS, STUB, STATIONS, stopAt } from './route.ts'
 import { FIGS, type FigKind } from './snowline.ts'
-import { fogLine, recovery, timberLine, st, type Mission, type Evt, type Step, type Job } from './missions.ts'
+import { nightTrain, fogLine, recovery, timberLine, st, type Mission, type Evt, type Step, type Job } from './missions.ts'
 import type { CarKind } from './train.ts'
 import { rng } from './util.ts'
 import { lookFor } from './season.ts'
@@ -39,7 +39,7 @@ Object.assign(T, {
 } satisfies Record<string, Tpl>)
 const POOL = [['mail', 'climb', 'flat', 'fair'], ['back', 'log', 'market', 'down', 'peak'], ['clear', 'night', 'lamp']], /** 雪山線開通以後，每天至少有一班在雪山上 */ SNOW = ['plow', 'fair', 'supply'], TIME: [number, number][] = [[6, 40], [12, 20], [18, 30]]
 export const SLOT = ['早班', '午班', '末班']
-export const levelOf = (stars: Record<string, number>) => stars.f1 ? 9 : stars.t2 ? 8 : stars.t1 ? 7 : stars.r1 ? 6 : stars.s3 ? 5 : stars.m4 ? 4 : stars.m3 ? 3 : stars.m2 ? 2 : 1
+export const levelOf = (stars: Record<string, number>) => stars.y2 ? 10 : stars.f1 ? 9 : stars.t2 ? 8 : stars.t1 ? 7 : stars.r1 ? 6 : stars.s3 ? 5 : stars.m4 ? 4 : stars.m3 ? 3 : stars.m2 ? 2 : 1
 /** 看得到雲海的路線，雲頂在多高 */
 export const CLOUD: Record<string, number> = { climb: 62, log: 84, down: 70 }
 export const RAIN: Record<string, [number, number]> = { storm: [1, 1], mist: [.25, .5] }
@@ -47,6 +47,7 @@ export const RAIN: Record<string, [number, number]> = { storm: [1, 1], mist: [.2
 const POOL0 = [['mail', 'climb', 'flat'], ['back', 'log', 'down', 'peak'], ['clear', 'night', 'lamp']]
 const which = (n: number, i: number, lv: number, old = false) => { const p = (old ? POOL0 : POOL)[i].filter(id => T[id].lv <= lv), sn = old ? [] : SNOW.filter(id => T[id].lv <= lv); return sn.length && i === n % 3 ? sn[Math.floor(n / 3) % sn.length] : p[(n + i) % p.length] }
 function trip(key: string, i: number, lv: number, id: string): Mission {
+  if (id === 'lake') return { ...nightTrain(true), id:`d-${key}-${i}-${lv}`, intro:'d_lake', time:'23:56' }
   if (id === 'fog') return { ...fogLine(), id:`d-${key}-${i}-${lv}`, intro:'d_fog', time:'06:25' }
   if (id === 'longwood') return { ...timberLine(true), id:`d-${key}-${i}-${lv}`, intro:'d_longwood', time:'12:35' }
   if (id === 'timber') return { ...timberLine(false), id: `d-${key}-${i}-${lv}`, intro:'d_timber', name:'運木班', time:'12:25', look:Math.floor(dayNum(key)/7)%2 ? 'maple':'sakura' }
@@ -65,7 +66,7 @@ export function timetable(key: string, lv: number, old = false): Mission[] {
   const n = dayNum(key)
   if (!old && lv >= 7) {
     return week[n % 7].map((tag,i)=>{
-      const id=tag==='flat' && i===0 && lv>=9 ? 'fog' : tag==='log' && lv>=8 ? 'longwood' : tag
+      const id=lv>=10 && tag==='night' && n%7===4 ? 'lake' : tag==='flat' && i===0 && lv>=9 ? 'fog' : tag==='log' && lv>=8 ? 'longwood' : tag
       const m=trip(key,i,lv,id)
       if(i===0 && m.p!==DS && m.look==='snow') m.look=n%2 ? 'sakura':'maple'
       return m
@@ -77,5 +78,5 @@ export function timetable(key: string, lv: number, old = false): Mission[] {
 export const tableOf = (S: Pick<Save, 'today' | 'stars'>, k = dayKey()) => S.today.k === k ? timetable(k, S.today.lv, S.today.old) : timetable(k, levelOf(S.stars))
 export const tipOf = (m: Mission) => T[m.intro.slice(2)]?.tip ?? ''
 /** 開到一半的班次：存檔記了是哪一種（tp）就照它找；沒記的是改版前的存檔，照舊班表找，不會接到另一趟車 */
-export function dailyById(id: string, tp?: string) { const r = /^d-(\d{4}-\d\d-\d\d)-(\d)-(\d)$/.exec(id); if (!r) return null; const i = +r[2], lv = +r[3], w = tp ?? which(dayNum(r[1]), i, lv, true), m = timetable(r[1], lv)[i]; return m?.intro === 'd_' + w ? m : m && (T[w] || w === 'rescue' || w === 'timber' || w === 'longwood' || w === 'fog') ? trip(r[1], i, lv, w) : null }
+export function dailyById(id: string, tp?: string) { const r = /^d-(\d{4}-\d\d-\d\d)-(\d)-(10|\d)$/.exec(id); if (!r) return null; const i = +r[2], lv = +r[3], w = tp ?? which(dayNum(r[1]), i, lv, true), m = timetable(r[1], lv)[i]; return m?.intro === 'd_' + w ? m : m && (T[w] || w === 'rescue' || w === 'timber' || w === 'longwood' || w === 'fog' || w === 'lake') ? trip(r[1], i, lv, w) : null }
 void B

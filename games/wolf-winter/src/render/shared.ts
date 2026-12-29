@@ -4,6 +4,7 @@ import * as THREE from 'three'
 /** 畫面大小（resize 時更新）。每幀去讀 innerWidth 會逼瀏覽器當場重排版面 */
 export const VIEW = { w: innerWidth, h: innerHeight }
 export const U = {
+  uSite: { value: new THREE.Vector4() }, // x：巢穴 1、融雪林地 2、風積雪 3；yz：鏡頭起始方向
   uTime: { value: 0 }, uScent: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0.4, 0.3, -0.6).normalize() }, uSunCol: { value: new THREE.Color(1, 0.8, 0.6) },
   uZen: { value: new THREE.Color(0.1, 0.2, 0.45) }, uHor: { value: new THREE.Color(0.6, 0.65, 0.8) }, uGlow: { value: new THREE.Color(1, 0.5, 0.25) },
@@ -19,7 +20,7 @@ export const U = {
 }
 
 export const GLSL_COMMON = /* glsl */ `
-uniform float uTime, uScent; uniform vec3 uSunDir, uSunCol, uZen, uHor, uGlow, uWind, uSnowCol, uFocus, uFocus2; uniform vec4 uFog, uShake, uHawk; uniform vec2 uFlow, uWave; uniform sampler2D uNoise, uND; uniform vec3 uSH[9], uThaw; uniform float uEnvI;
+uniform float uTime, uScent; uniform vec3 uSunDir, uSunCol, uZen, uHor, uGlow, uWind, uSnowCol, uFocus, uFocus2; uniform vec4 uSite, uFog, uShake, uHawk; uniform vec2 uFlow, uWave; uniform sampler2D uNoise, uND; uniform vec3 uSH[9], uThaw; uniform float uEnvI;
 // 這裡還剩多少雪（0–1）：樹蔭下、窪地化得慢；草和雪地用同一個算法才對得起來
 float snowLeft(vec2 W, float shade, float l){ float n = textureLod(uNoise, W * .0137, max(0., l - 6.2)).r * .62 + textureLod(uNoise, W * .083, max(0., l - 3.6)).g * .38; return smoothstep(-.05, .05, n + shade * .30 - uThaw.x * 1.12 + .04); }
 vec3 thawed(vec3 c, float k){ float l = dot(c, vec3(.36)); return mix(c, mix(vec3(.026, .058, .038), vec3(.046, .088, .028), uThaw.z) * (.80 + l * 1.05), k); }   // 積雪的枝葉化開後的深綠：原本有雪的地方只比旁邊亮一點，不要一塊一塊的

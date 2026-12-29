@@ -1,0 +1,14 @@
+{
+  "appId": "tw.ayan.penguincolony",
+  "appName": "企鵝大遊行",
+  "webDir": "dist",
+  "backgroundColor": "#0b1826",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    }
+  }
+}

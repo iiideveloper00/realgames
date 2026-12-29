@@ -3,27 +3,19 @@ import * as THREE from 'three'
 import { FS, CS, type HF } from './heightfield.ts'
 import { fx, G, VN } from './mats.ts'
 import { Paddy } from './paddy.ts'
-const LV = 6, N = 96, SP = [3, 6, 12, 24, 48, 96]
-/** 方位切成幾塊：只畫鏡頭看得到的那一扇 */
-const SEC = 48, NEAR = 7
+import { LV, N, SEC, NEAR, type mesh as buildMesh } from './grid.ts'
+const SP = [3, 6, 12, 24, 48, 96]
 export class Terrain {
   mesh: THREE.Mesh; /** 腳下那一塊，每格都畫 */ core: THREE.Mesh; group = new THREE.Group(); u: Record<string, THREE.IUniform>; private at: number[] = []
   yard = new THREE.Vector4(0,0,0,0)
   heightTex: THREE.DataTexture; coarseTex: THREE.DataTexture
-  constructor(public hf: HF, pre: Uint8Array[], paddy: Paddy) {
-    const pos: number[] = [], core: number[] = [], sec: number[][] = Array.from({ length: SEC }, () => [])
-    for (let l = 0; l < LV; l++) {
-      const base = pos.length / 3, h = N / 2
-      for (let j = -h; j <= h; j++) for (let i = -h; i <= h; i++) pos.push(i, l, j)
-      const q = h / 2 - 1
-      for (let j = -h; j < h; j++) for (let i = -h; i < h; i++) {
-        if (l && i >= -q && i < q && j >= -q && j < q) continue
-        const a = base + (j + h) * (N + 1) + i + h, b = a + 1, c = a + N + 1, d = c + 1
-        const idx = !l && i >= -NEAR && i < NEAR && j >= -NEAR && j < NEAR ? core : sec[Math.floor((Math.atan2(i + .5, -(j + .5)) / (Math.PI * 2) + 1) * SEC) % SEC]
-          ; ((i + j) & 1) ? idx.push(a, c, b, b, c, d) : idx.push(a, c, d, a, d, b)
-      }
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); { /* 同一圈排兩遍，跨過正北方時也是連續的一段 */ const I: number[] = []; for (let r = 0; r < 2; r++) for (const q of sec) { this.at.push(I.length); for (const x of q) I.push(x) } this.at.push(I.length); g.setIndex(new THREE.BufferAttribute(new Uint16Array(I), 1)) } const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', g.attributes.position); g0.setIndex(new THREE.BufferAttribute(new Uint16Array(core), 1))
+  constructor(public hf: HF, pre: Uint8Array[], paddy: Paddy, mesh:ReturnType<typeof buildMesh>) {
+    this.at=mesh.at
+    const g=new THREE.BufferGeometry(),g0=new THREE.BufferGeometry()
+    g.setAttribute('position',new THREE.BufferAttribute(mesh.pos,3))
+    g.setIndex(new THREE.BufferAttribute(mesh.index,1))
+    g0.setAttribute('position',g.attributes.position)
+    g0.setIndex(new THREE.BufferAttribute(mesh.core,1))
     const ft = (a: Float32Array, w: number, h: number) => { const t = new THREE.DataTexture(a, w, h, THREE.RedFormat, THREE.FloatType); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t }
     this.heightTex = ft(hf.f, hf.nx, hf.nz); this.coarseTex = ft(hf.c, hf.cnx, hf.cnz)
     const aux = (d: Uint8Array, w: number, h: number) => {
@@ -78,6 +70,11 @@ export class Terrain {
         cg*=mix(vec3(.68,.84,.72),vec3(1.46,1.23,.87),n1)*(.72+.56*n2);
         // 遠處以樹冠色呈現森林
         float woods=(1.-wA)*smoothstep(12.,26.,y)*smoothstep(170.,420.,dcam); float seX=max(uSe.x,smoothstep(284.,336.,vW.y+n1*26.)), cn=0.; /* 高山上終年有雪 */ if(woods+seX+uSe.y+uSe.z>.001) cn=vn(vW.xz/7.)*.6+vn(vW.xz/16.)*.4; cg=mix(cg,mix(vec3(.018,.034,.014),vec3(.055,.085,.03),cn),woods*.92); wR*=1.-woods*.75; float mt=smoothstep(900.,2200.,dcam); if(mt>0.) wR=mix(wR,wR*smoothstep(.3,.62,vn(vW.xz/140.)+N0.y*.1),mt);
+        float outcrop=0.;
+        if(uSe.w==1.){
+          outcrop=smoothstep(.45,.67,steep*1.5+cn*.48+n2*.29-.19)*(1.-wB);
+          wR=max(wR,outcrop);
+        }
         vec3 cc=cg; if(wR>.002) cc=mix(cg,txr(textureGrad(tCol,vec3(ur*.21*.137+.31,3.),rx*.21*.137,ry*.21*.137).rgb,3.,ur,.21,rx,ry,far,vfar),wR); cc=mix(cc,ck,smoothstep(.25,.75,wB)); 
         vec3 dn=vec3(0.,0.,1.); if(far<.998){ float ns=wR>.5?.21:wB>.5?1.5:.42; dn=(wR>.5?textureGrad(tNrm,vec3(ur*ns,wB>.5?4.:3.),rx*ns,ry*ns):textureGrad(tNrm,vec3(uv*ns,wB>.5?4.:LG),dx*ns,dy*ns)).xyz*2.-1.; } dn.xy*=(1.-far)*(wR>.5?1.5:wB>.5?.74:1.2);
         vec3 T=normalize(vec3(N0.y,-N0.x,0.)), B2=cross(N0,T); gN=N0+T*dn.x*.9-B2*dn.y*.9; if(woods>.001) gN+=woods*vec3(cn-.5,0.,vn(vW.xz/7.+40.)-.5)*1.1; gN=normalize(gN);
@@ -102,10 +99,23 @@ export class Terrain {
           }
         }
         if(seX+uSe.y+uSe.z>.001){ /* 景色：積雪、落花、紅葉 */ float tr=smoothstep(.42,.6,vn(vW.xz/19.+7.)*.6+cn*.4);
-          float sn=seX*mix(smoothstep(.62,.8,N0.y+(n2-.5)*.22),.5+.4*cn,woods)*(1.-.45*wB*(1.-far)); cc=mix(cc,vec3(.7,.75,.83)*(.86+.2*n2),sn); gR=mix(gR,.8,sn);
+          float sn=seX*mix(smoothstep(.62,.8,N0.y+(n2-.5)*.22),.5+.4*cn,woods)*(1.-.45*wB*(1.-far)); vec3 ice=vec3(.7,.75,.83)*(.86+.2*n2);
+          if(uSe.w==1.){
+            float lip=vn(vec2(dot(vW.xz,vec2(.07,.03)),dot(vW.xz,vec2(-.24,.58)))+n2);
+            float drift=lip*.52+cn*.28+n1*.2;
+            ice*=mix(vec3(.49,.62,.83),vec3(1.1,1.06,1.),smoothstep(.18,.76,drift));
+            gN=normalize(gN+vec3(-.09,0.,.23)*(lip-.5)*sn);
+            sn*=1.-outcrop*.96;
+          }
+          cc=mix(cc,ice,sn); gR=mix(gR,.8,sn);
           cc=mix(cc,mix(vec3(.42,.2,.26),vec3(.8,.5,.57),cn),uSe.y*woods*tr*.9); cc=mix(cc,mix(vec3(.3,.07,.02),vec3(.62,.27,.05),fract(cn*3.7+n1)),uSe.z*woods*tr*.95);
           if(uSe.y+uSe.z>.001){ float cl=vn(vW.xz/2.3+11.)*.55+vn(vW.xz/.8+3.)*.45, dn=clamp(smoothstep(.34,.72,cl*.7+n2*.45)*1.1,0.,.9)*(1.-.75*wB); vec2 q=mat2(.829,.559,-.559,.829)*vW.xz, el=mix(vec2(.3,.19),vec2(.36,.24),uSe.z); vec2 q2=q.yx*7.1+vW.xz*2.3; float p1=pet(q*11.3,dn,el,11.3*length(fwidth(q))), p2=pet(q2,dn*.8,el,length(fwidth(q2))), pt=max(p1,p2)*(1.-far), v=vn(vW.xz*5.);
-            cc=mix(cc,mix(vec3(.5,.24,.29),vec3(.72,.42,.48),cl),uSe.y*dn*.32*(1.-far)); cc=mix(cc,mix(vec3(.82,.44,.5),vec3(.95,.66,.7),v),uSe.y*pt*.85); cc=mix(cc,mix(vec3(.32,.09,.02),vec3(.69,.32,.06),v),uSe.z*max(pt*.84,dn*.23)*(1.-far)); } }
+            cc=mix(cc,mix(vec3(.5,.24,.29),vec3(.72,.42,.48),cl),uSe.y*dn*.32*(1.-far)); cc=mix(cc,mix(vec3(.82,.44,.5),vec3(.95,.66,.7),v),uSe.y*pt*.85); float litter=max(pt*.84,dn*.23);
+            if(uSe.w==2.||uSe.w==4.){
+              litter=max(litter,smoothstep(.4,.8,cl*.74+n1*.43)*(.42+.48*v)*(1.-wB));
+              gN=normalize(gN+vec3(v-.5,0.,cl-.5)*litter*.42*(1.-far));
+            }
+            cc=mix(cc,mix(vec3(.32,.09,.02),vec3(.69,.32,.06),v),uSe.z*litter*(1.-far)); } }
         cc*=1.-.35*uWet; diffuseColor.rgb=cc*(.45+.55*gAO);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;')
         .replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize((viewMatrix*vec4(gN,0.)).xyz); vec3 nonPerturbedNormal=normal;')

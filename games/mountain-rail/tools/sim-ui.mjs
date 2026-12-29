@@ -6,7 +6,7 @@ registerHooks({ resolve(id, ctx, next) { const tag = ctx.parentURL?.split('?page
     if (tag && /^\.\/(game|save)\.ts$/.test(id)) id += '?page=' + tag
     return next(/^\.\/\w+$/.test(id) ? id + '.ts' : id, ctx) }, load(url, ctx, next) {
   if (!new URL(url).pathname.endsWith('.ts')) return next(url, ctx)
-  const source = url.endsWith('/jobs.ts') ? 'export const early={}, ktx={}, rest=()=>{}, job=()=>{}'
+  const source = url.endsWith('/jobs.ts') ? 'export const early={farm:Promise.resolve([])}, ktx={}, detail=()=>null, rest=()=>{}, job=async()=>{}'
     : stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' })
   return { format: 'module', source, shortCircuit: true }
 } })
@@ -186,10 +186,11 @@ async function rescueTrip(tab) {
     train.setup = kinds => {
       train.cars = kinds.map(k => ({ name:k, len:8, mass:12, m:new Matrix4(), g:new Group() }))
       train.loco = train.cars[0]
+      train.off = kinds.map((_,i)=>8.1*i)
     }
     train.place = noop
   }
-  w.tr.M.rock = w.tr.M.rail = w.tr.M.timber = w.tr.M.stone = w.tr.M.lampion = w.tr.M.lamp = w.tr.M.paint
+  w.tr.M.ballast = w.tr.M.rock = w.tr.M.rail = w.tr.M.timber = w.tr.M.stone = w.tr.M.lampion = w.tr.M.lamp = w.tr.M.paint
   w.tr.chunks = []; w.tr.resetSleepers = noop; w.veg = {clearBank:()=>noop}
   w.beside = (p,s,x,q) => q.set(x,0,-s)
   w.at = () => new Vector3()

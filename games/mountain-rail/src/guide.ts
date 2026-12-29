@@ -9,7 +9,17 @@ export function layout(w = VW, h = VH, swap = false) {
     ax: swap ? 88 : w - 78, ay: h - 78, pauseX: w - 48, pauseY: 48 }
 }
 export class Guidance {
-  intro = 3
+  intro = 0
+  previewed = false
+  backing = false
+  haltAt = Infinity
+  brakeAt = Infinity
+  rails = ''
+  brakeLine = ''
+  haltLine = ''
+  speedX = 0
+  speedY = 0
+  kmh = 0
   freeze = 0
   greenDelay = 0
   glance = 0
@@ -62,11 +72,15 @@ export class Guidance {
   to = 0
   path = ''
   private q = new Vector3()
+  fork?: import('./eve.ts').Fork
+  eve=false
   beacon=false
   avalanche=false
   private due = 0
   private projectedKey = ''
   private projectedPath?: Path
+  private projectedPoint: Vector3 | null = null
+  private origin = new Vector3()
   private fixed = false
   private screenW = 0
   private screenH = 0
@@ -79,18 +93,58 @@ export class Guidance {
   project(p: Path, start: number, cam: Camera, now: number, fixed?: {x:number,y:number,tx:number,ty:number}) {
     // 雪崩中的雪球每格都有新里程。光路與距離同時取樣，切換目標仍立即重畫。
     const interval=this.avalanche ? .078 : .048
-    const same = !!this.path && this.projectedKey===this.key && this.projectedPath===p &&
+    const same = !!this.path && this.projectedKey===this.key && this.projectedPath===p && this.projectedPoint===this.point &&
       this.fixed===!!fixed && this.screenW===VW && this.screenH===VH && (this.avalanche || this.to===this.target)
     if (same && !fixed && now < this.due && this.due - now <= interval+.001 && Math.abs(this.from-start)<(this.avalanche?1.7:1)) return
-    const parked=same && Math.abs(this.from-start)<.0001
+    const parked=same && this.from===start
     const elapsed=now-(this.due-interval)
     this.screenW=VW; this.screenH=VH
-    this.projectedKey=this.key; this.projectedPath=p; this.fixed=!!fixed
+    this.projectedKey=this.key; this.projectedPath=p; this.projectedPoint=this.point; this.fixed=!!fixed
     this.due = now + interval
     cam.updateMatrixWorld()
     const q = this.q
     this.from = start
     this.to = this.target
+    // 和光路同一套投影，枕木方向的橫線落在實際停車點、煞車點和限速區。
+    const bar=(at:number,width:number)=>{
+      if(this.eve || fixed || at<0 || at>p.len || Math.abs(at-start)>180)return ''
+      const a=p.at(p.th,at)
+      let path=''
+      for(const side of [-width,width]){
+        p.pos(at,q);q.x+=side*Math.cos(a);q.z+=side*Math.sin(a);q.y+=.24;q.project(cam)
+        if(Math.abs(q.z)>=1 || Math.abs(q.x)>1 || Math.abs(q.y)>1)return ''
+        path+=(path?'L':'M')+Math.round((1+q.x)*VW/2)+' '+Math.round((1-q.y)*VH/2)
+      }
+      return path
+    }
+    this.haltLine=bar(this.haltAt,2.3)
+    this.brakeLine=bar(this.brakeAt,2)+bar(this.brakeAt+2,2)
+    this.rails=''
+    if(!fixed && !this.avalanche && !this.eve) {
+      for(let a=12;a<=40 && a<this.haltAt-start;a+=7)this.rails+=bar(start+a,1.1)
+      p.pos(Math.min(start+19,p.len),q);q.y+=.4;q.project(cam)
+      if(Math.abs(q.z)<1 && Math.abs(q.x)<.64 && Math.abs(q.y)<.65 && this.rails){
+        this.speedX=Math.round((1+q.x)*VW/2);this.speedY=Math.round((1-q.y)*VH/2)
+        this.kmh=Math.round(this.speed*3.6)
+      } else this.kmh=0
+    } else this.kmh=0
+    if(this.eve) {
+      this.rails=this.brakeLine=this.haltLine=''
+      this.kmh=0
+      if(this.fork) {
+        const f=this.fork
+        const trace=(route:Path)=>{
+          let path=''
+          for(let d=0;d<=54;d+=3) {
+            route.pos(f.at+d,q);q.y+=.21;q.project(cam)
+            if(Math.abs(q.z)<1) path+=(path?'L':'M')+Math.round((1+q.x)*VW/2)+' '+Math.round((1-q.y)*VH/2)
+          }
+          return path
+        }
+        this.brakeLine=trace(f.branch?f.main:f.far)
+        this.haltLine=trace(f.branch?f.far:f.main)
+      }
+    }
     let line = '', pen = false
     for (let a = 0, len = Math.abs(this.to - start); ; a = Math.min(len, a + (a < 45 ? 3 : a < 160 ? 9 : 24))) {
       p.pos(start + Math.sign(this.to - start) * a, q)
@@ -136,17 +190,23 @@ export class Guidance {
     }
     // 進度條底端 73.5，向下留 12px。沿目標垂線避開車頂、光圈和吊鉤。
     const ceiling=86, x=clamp(rx,48,VW-48)
-    let tip=Math.min(ry-(fixed?42:10),VH-20)
-    // 近距離斜看雪人時，外緣比中心投影高。
-    if(this.point && !behind) {
-      const a=p.at(p.th,this.target), c=Math.cos(a), s=Math.sin(a)
-      for(let i=0;i<4;i++) {
-        const dx=i&1?1.3:-1.3, dz=i&2?1:-1
-        q.copy(this.point)
-        q.x+=dx*c+dz*s; q.z+=dx*s-dz*c; q.y+=height
+    let tip=behind && !fixed?ceiling+20:Math.min(ry-(fixed?42:10),VH-20)
+    // 近看時保護整個目標，不只保護中心點。斜視時外側角可能比中心高很多。
+    if(!fixed && (this.point || Math.abs(this.to-start)<70 || behind)) {
+      const center=this.to+(cow?2.7:0)
+      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity
+      const origin=this.point?p.pos(center,this.origin):null
+      for(let i=0;i<8;i++) {
+        const at=center+(i&1?1:-1)*(cow?2.5:1), a=p.at(p.th,at), dx=(i&2?1:-1)*(cow?2.6:1.3)
+        p.pos(at,q)
+        if(origin && this.point)q.sub(origin).add(this.point)
+        q.x+=dx*Math.cos(a);q.z+=dx*Math.sin(a);q.y+=i&4?height:0
         q.project(cam)
-        if(Math.abs(q.z)<1) tip=Math.min(tip,(1-q.y)*VH/2-4)
+        if(Math.abs(q.z)>=1)continue
+        const sx=(1+q.x)*VW/2,sy=(1-q.y)*VH/2
+        x0=Math.min(x0,sx);x1=Math.max(x1,sx);y0=Math.min(y0,sy);y1=Math.max(y1,sy)
       }
+      if(x>x0-34 && x<x1+34 && y1>0 && y0<VH)tip=Math.min(tip,y0-4)
     }
     let limit=tip
     if(x>left-34 && x<right+34 && tip>top && tip-74<bottom) limit=Math.min(limit,top-5)
@@ -165,7 +225,7 @@ export class Guidance {
       this.small=this.arrow || Math.min(limit,tip-this.lift)<ceiling+74 || x<52 || x>VW-52
       const half=this.small?10:37
       this.x=x
-      this.y=Math.max(ceiling+half,Math.min(tip-this.lift,controlTop)-half)
+      this.y=Math.max(ceiling+half,Math.min(tip-this.lift,limit,controlTop)-half)
     }
     if(this.small && Math.abs(this.x-this.ringX)<58 && Math.abs(this.y-this.ringY)<25) this.glow=0
     this.angle=this.arrow?Math.atan2(ry-this.y,rx-this.x):Math.PI/2

@@ -71,11 +71,22 @@ export class Forest {
   private near: THREE.InstancedMesh[] = []; private mid: THREE.InstancedMesh[] = []; private far: THREE.InstancedMesh[] = []; private rockM: THREE.InstancedMesh[] = []; private rockL: { x: number; y: number; z: number; s: number; d: number; m: Float32Array }[][] = []; private grass!: THREE.InstancedMesh; private timer = 0; private sorted: Tree[] = []
   dist = { near: 34, mid: 95, far: 420, shadow: 40 }; density = 1; private last = V(1e9, 0, 0); private cast: THREE.InstancedMesh[] = []; private castR: THREE.InstancedMesh[] = []; private pool: Seen[] = []; private seen: Seen[] = []; /** 遠樹看板：位置只送一次，近的（畫立體的）和太遠的由顯示卡自己略過。xy 中心、z 近、w 遠 */ private uLod = { value: new THREE.Vector4() }
   constructor(private scene: THREE.Scene, private r: THREE.WebGLRenderer) {}
+  private barkMaps: {value: THREE.Texture}[] = []
+  private posters: {map: THREE.Texture, draw: (t: THREE.Texture) => void}[] = []
+  async replaceTexture(old: THREE.Texture, next: THREE.Texture, frame: () => Promise<void>) {
+    for(const u of this.barkMaps) if(u.value===old) u.value=next
+    for(const poster of this.posters) if(poster.map===old) {
+      await frame()
+      poster.draw(next)
+    }
+    this.posters=this.posters.filter(p=>p.map!==old)
+  }
   /** 分段種樹，段與段之間讓出畫面 */
   async plant(tex: Record<string, THREE.Texture>) {
     const r = this.r, scene = this.scene; await this.scatter(); await bakeSplat(); await this.bakeShade()
+    const barkMap = (value: THREE.Texture) => { const u={value}; this.barkMaps.push(u); return u }
     const aa = !!r.getContextAttributes()?.antialias; const leaf = (map: THREE.Texture, bark: THREE.Texture, key: string, snowTrunk: number) => patch(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, alphaTest: key === 'birch' ? 0 : .42 }), {
-      key, uniforms: { uBark: { value: bark } }, vertHead: 'attribute vec2 aS; varying float vK, vCut, vBare, vNr; uniform vec4 uBare[3];', vert: { begin_vertex: `#C\n vK = aS.y; ${SWAY} vBare = 0.; for (int i = 0; i < 3; i++) vBare = max(vBare, uBare[i].z * step(length(instanceMatrix[3].xz - uBare[i].xy), .5));
+      key, uniforms: { uBark: barkMap(bark) }, vertHead: 'attribute vec2 aS; varying float vK, vCut, vBare, vNr; uniform vec4 uBare[3];', vert: { begin_vertex: `#C\n vK = aS.y; ${SWAY} vBare = 0.; for (int i = 0; i < 3; i++) vBare = max(vBare, uBare[i].z * step(length(instanceMatrix[3].xz - uBare[i].xy), .5));
         { vec2 q = instanceMatrix[3].xz - cameraPosition.xz; vNr = length(q) < max(length(uFocus.xz - cameraPosition.xz), length(uFocus2.xz - cameraPosition.xz)) + length(instanceMatrix[1].xyz) * .4 ? 1. : 0.; vCut = smoothstep(1.3, 2.3, length(q)); for (int i = 0; i < 2; i++) { vec2 ax = (i == 0 ? uFocus.xz : uFocus2.xz) - cameraPosition.xz; float L = max(length(ax), .01), al = dot(q, ax / L); if (al > -.6 && al < L - .3) vCut = min(vCut, smoothstep(.75, 1.35, length(q - ax / L * al))); } }` }, fragHead: 'uniform sampler2D uBark; varying float vK, vCut, vBare, vNr;',
       // 鏡頭與頭狼間只裁近枝。樹幹整根隱退，避免樹皮局部挖空。
       frag: { map_fragment: `if(vCut<.5)discard; if (vNr > .5 && vK < .5) { vec3 q = vWP - cameraPosition; float cut = 1.; for (int i = 0; i < 2; i++) { vec3 ax = (i == 0 ? uFocus : uFocus2) + vec3(0., .7, 0.) - cameraPosition; float L = length(ax), al = dot(q, ax / L), pr = length(q - ax / L * al); if (al < L - .4 && al > -1.) cut = min(cut, smoothstep(1.2, 1.4, pr - al * .10)); } cut = min(min(cut, smoothstep(3.0, 3.35, length(q))), vCut); if (cut < .98 && max(.02, vMapUv.x * .7 + (textureLod(uNoise, vMapUv * vec2(3.1, 1.3), 1.).r - .5) * .7 + .15) > cut * cut) discard; }
@@ -114,7 +125,17 @@ export class Forest {
       const rt = new THREE.WebGLRenderTarget(W, H, { type: mode ? THREE.UnsignedByteType : THREE.UnsignedShort4444Type, format: mode ? THREE.RGFormat : THREE.RGBAFormat, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); const s = new THREE.Scene(), c = new THREE.OrthographicCamera(-hw, hw, 1.0, -.0, -2, 2)
       const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { map: { value: m.map }, bk: { value: k < 2 ? null : null } }, vertexShader: 'attribute vec2 aS; varying vec2 u; varying vec3 n; varying float k; void main(){ u = uv; n = normal; k = aS.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
         fragmentShader: `uniform sampler2D map; varying vec2 u; varying vec3 n; varying float k; void main(){ vec4 t = k > .5 ? vec4(${k < 2 ? '.10,.075,.06' : '.60,.58,.56'}, 1.) : texture2D(map, u); if (t.a < .35) discard; vec3 N = normalize(n); ${mode ? 'gl_FragColor = vec4(N.xy * .5 + .5, 0., 1.);' : 'gl_FragColor = vec4(t.rgb * (k > .5 ? 1. : .62 + .38 * smoothstep(0., .45, u.x)), 1.);'} }` })
-      s.add(new THREE.Mesh(g, mat)); const o = this.r.getRenderTarget(); this.r.setRenderTarget(rt); this.r.setClearColor(mode ? 0x8080ff : (k < 2 ? 0x8a99a8 : 0x4c4440), 0); this.r.clear(); this.r.render(s, c); this.r.setRenderTarget(o); return rt.texture
+      s.add(new THREE.Mesh(g, mat))
+      // 重畫遠樹時沿用首次的網格、材質、著色器與畫布。
+      const draw = (t: THREE.Texture) => {
+        mat.uniforms.map.value = t
+        const o = this.r.getRenderTarget(), color = this.r.getClearColor(new THREE.Color()), alpha = this.r.getClearAlpha()
+        this.r.setRenderTarget(rt); this.r.setClearColor(mode ? 0x8080ff : (k < 2 ? 0x8a99a8 : 0x4c4440), 0); this.r.clear(); this.r.render(s, c); this.r.setRenderTarget(o);
+        this.r.setClearColor(color, alpha)
+      }
+      draw(m.map!)
+      this.posters.push({map:m.map!,draw})
+      return rt.texture
     }
     const col = mk(0); await breathe(8); const nor = mk(1), aa = !!this.r.getContextAttributes()?.antialias
     return patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaToCoverage: k === 2 && aa }), { key: 'imp' + (k < 2 ? 0 : 1), uniforms: { uC: { value: col }, uN: { value: nor }, uLod: this.uLod },
@@ -218,7 +239,7 @@ export class Forest {
   /** 兩點之間擋住視線的樹有幾棵（大樹樹裙寬，算得寬一點） */
   between(x0: number, z0: number, x1: number, z1: number) { const dx = x1 - x0, dz = z1 - z0, L = hyp(dx, dz) || 1, ux = dx / L, uz = dz / L; let n = 0; const T = this.trees, K = this.rocks; for (let i = 0; i < T.length; i++) { const t = T[i], ex = t.x - x0, ez = t.z - z0, f = ex * ux + ez * uz; if (f < -5 || f > L + 1) continue; if (Math.abs(ex * uz - ez * ux) < (t.kind < 2 ? .5 + t.h * .16 : .6)) n++ } for (let i = 0; i < K.length; i++) { const r = K[i], ex = r.x - x0, ez = r.z - z0, f = ex * ux + ez * uz; if (f > 0 && f < L + 1 && Math.abs(ex * uz - ez * ux) < r.r) n++ } return n }
   /** 避風程度 0–1：上風側有樹或岩石 */
-  shelter(x: number, z: number) { const w = U.uWind.value, L = hyp(w.x, w.z) || 1; let s = 0; for (let k = 1; k <= 3; k++) for (const t of this.grid.get(this.key(x - w.x / L * k * 5, z - w.z / L * k * 5)) || NONE) if (t.kind < 2) s += t.h / 45; const K = this.nearby(x, z); for (let i = 0; i < K.length; i++) { const k = K[i], ex = k.x - x, ez = k.z - z, f = -(ex * w.x + ez * w.z) / L, l = Math.abs(ex * w.z - ez * w.x) / L; if (f > 0 && f < k.r * 4 + 2 && l < k.r + .6) s += Math.min(1, k.r * .55) } return Math.min(1, s) }
+  shelter(x: number, z: number, w = U.uWind.value) { const L = hyp(w.x, w.z) || 1; let s = 0; for (let k = 1; k <= 3; k++) for (const t of this.grid.get(this.key(x - w.x / L * k * 5, z - w.z / L * k * 5)) || NONE) if (t.kind < 2) s += t.h / 45; const K = this.nearby(x, z); for (let i = 0; i < K.length; i++) { const k = K[i], ex = k.x - x, ez = k.z - z, f = -(ex * w.x + ez * w.z) / L, l = Math.abs(ex * w.z - ez * w.x) / L; if (f > 0 && f < k.r * 4 + 2 && l < k.r + .6) s += Math.min(1, k.r * .55) } return Math.min(1, s) }
   private async bakeShade() {
     const c = SPLAT_N / (HALF * 2); const add = (x: number, z: number, R: number, a: number) => { const i0 = (x + HALF) * c, j0 = (z + HALF) * c, r = R * c; for (let j = Math.floor(j0 - r); j <= j0 + r; j++) for (let i = Math.floor(i0 - r); i <= i0 + r; i++) { if (i < 0 || j < 0 || i >= SPLAT_N || j >= SPLAT_N) continue; const d = hyp(i + .5 - i0, j + .5 - j0) / r; if (d < 1) { const k = (j * SPLAT_N + i) * 4; splat[k] = Math.min(255, splat[k] + (1 - d * d) * a * 255) } } }
     let n = 0; for (const t of this.trees) { if (!(++n & 15)) await breathe(12); add(t.x, t.z, t.kind < 2 ? t.h * .20 + .8 : 1.3, t.kind < 2 ? .62 : .25) } STEX.needsUpdate = true
@@ -235,7 +256,16 @@ export class Forest {
     // 岩石：每一層雜訊都轉個角度再疊，才不會露出格子；高低同時拿來算起伏、裂縫與積雪
     const mat = patch(new THREE.MeshLambertMaterial(), { key: 'rock', fragHead: `const mat2 RT = mat2(.80, .60, -.60, .80); vec2 rkUV(vec3 p, vec3 n){ float w = smoothstep(.42, .58, abs(n.x) / max(abs(n.x) + abs(n.z), 1e-3)); return mix(vec2(p.x + p.z * .3, p.y * 1.15), vec2(p.z - p.x * .3 + 7.3, p.y * 1.15), step(.5, w)); }
         float rkH(vec2 u, float l){ vec2 a = RT * u, b = RT * a, c = RT * b; float s1 = textureLod(uNoise, a * vec2(.13, .19), l - 2.6).r, s2 = textureLod(uNoise, b * .31 + s1 * .22, l - 1.7).g, s3 = textureLod(uNoise, c * .83 + s2 * .12, l - .3).b, s4 = textureLod(uNoise, a.yx * 2.1, l + 1.).r; float cr = 1. - abs(2. * textureLod(uNoise, b * vec2(.11, .21) + s2 * .10, l - 2.7).b - 1.); return s1 * .42 + s2 * .30 + s3 * .19 + s4 * .09 - pow(cr, 22.) * .34; }`,
-      frag: { map_fragment: `float kd = length(vWP - cameraPosition), kl = log2(kd * .0022 + 1e-3) + 8.; vec3 wn0 = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz); vec2 ru = rkUV(vWP, wn0); float r1 = rkH(ru, kl), r2 = textureLod(uNoise, RT * ru * 5.7, kl + 2.5).g, h1 = clamp((r1 - .5) * 2.6 + .5, 0., 1.); vec3 rc = mix(vec3(.085, .085, .095), vec3(.33, .315, .30), h1) * (.80 + .40 * r2); rc = mix(rc, vec3(.36, .36, .27), smoothstep(.60, .74, textureLod(uNoise, ru * .43 + 3.1, kl - 1.2).r) * smoothstep(.42, .62, r2) * .55); float sn = smoothstep(.50, .66, wn0.y + (h1 - .5) * .42 + (r2 - .5) * .16) * (1. - uThaw.x); rc = mix(rc, mix(vec3(.075, .095, .028), vec3(.17, .19, .06), r2), smoothstep(.45, .85, wn0.y + (h1 - .5) * .7) * uThaw.x * .7); diffuseColor.rgb = mix(rc, vec3(.85, .885, .94), sn);`,
+      frag: { map_fragment: `float kd = length(vWP - cameraPosition), kl = log2(kd * .0022 + 1e-3) + 8.; vec3 wn0 = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz); vec2 ru = rkUV(vWP, wn0); float r1 = rkH(ru, kl), r2 = textureLod(uNoise, RT * ru * 5.7, kl + 2.5).g, h1 = clamp((r1 - .5) * 2.6 + .5, 0., 1.); vec3 rc = mix(vec3(.085, .085, .095), vec3(.33, .315, .30), h1) * (.80 + .40 * r2); rc = mix(rc, vec3(.36, .36, .27), smoothstep(.60, .74, textureLod(uNoise, ru * .43 + 3.1, kl - 1.2).r) * smoothstep(.42, .62, r2) * .55); float sn = smoothstep(.50, .66, wn0.y + (h1 - .5) * .42 + (r2 - .5) * .16) * (1. - uThaw.x); rc = mix(rc, mix(vec3(.075, .095, .028), vec3(.17, .19, .06), r2), smoothstep(.45, .85, wn0.y + (h1 - .5) * .7) * uThaw.x * .7); if(uSite.x==1.){
+          float depth=dot(vec2(168.,318.)-vWP.xz,uSite.yz);
+          float fissure=1.-smoothstep(.14,.24,r1);
+          rc=mix(rc,vec3(.105,.141,.038)*(.5+r2),smoothstep(.34,.72,r2+.29*wn0.y)*.83);
+          rc*=1.-.84*fissure;
+          sn=smoothstep(.26,.61,wn0.y+(h1-.5)*.63)*(1.-uThaw.x*.55);
+          float cavity=smoothstep(4.5,6.65,depth)*(1.-smoothstep(13.,14.,vWP.y));
+          rc*=1.-.97*cavity;sn*=1.-cavity;
+        }
+        diffuseColor.rgb = mix(rc, vec3(.85, .885, .94), sn);`,
       normal_fragment_maps: `if (kd < 40. && sn < .98) { float e = .035; vec2 g = vec2(rkH(ru + vec2(e, 0.), kl) - r1, rkH(ru + vec2(0., e), kl) - r1) / e; vec3 tx = normalize(cross(vec3(0., 1., .01), wn0)); normal = normalize(normal - (viewMatrix * vec4(tx * g.x + cross(wn0, tx) * g.y, 0.)).xyz * .42 * (1. - sn)); }` } })
     for (let v = 0; v < 3; v++) { const L = list.filter((q) => q.v === v), G = rockGeo(v + 1), T = rim(G), m = new THREE.InstancedMesh(G, mat, L.length); const M = new THREE.Matrix4(), q = new THREE.Quaternion(); L.forEach((k, i) => { const ex = (rnd() - .5) * .3, yaw = rnd() * 6.28; q.setFromEuler(new THREE.Euler(ex, yaw, (rnd() - .5) * .3)); M.compose(V(k.x, height(k.x, k.z) + k.s * .12, k.z), q, V(k.s, k.s, k.s)); m.setMatrixAt(i, M); if (k.s > .5) this.rocks.push({ x: k.x, z: k.z, r: k.s * .86, s: k.s, yaw, rim: T }) }); m.receiveShadow = true; m.frustumCulled = false; m.renderOrder = -7; this.scene.add(m); this.rockM.push(m); const sh = new THREE.InstancedMesh(G, NO, 40); sh.castShadow = true; sh.frustumCulled = false; sh.count = 0; casters(this.scene).add(sh); this.castR.push(sh); this.rockL.push(L.map((k, i) => ({ x: k.x, y: height(k.x, k.z), z: k.z, s: k.s, d: 0, m: (m.instanceMatrix.array as Float32Array).slice(i * 16, i * 16 + 16) }))); m.count = 0 }
   }

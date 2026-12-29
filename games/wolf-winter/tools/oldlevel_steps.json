@@ -1,0 +1,203 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 460,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());G.S.den=G.S.done=true;G.S.run=null;G.S.m=4;await G.den('morning');G.g.den.home();return G.g.state})()"
+    ],
+    [
+      "wait",
+      1500
+    ],
+    [
+      "shot",
+      "09_晨光岩洞"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;await G.den('night');g.den.home();return g.state})()"
+    ],
+    [
+      "wait",
+      1700
+    ],
+    [
+      "shot",
+      "09_夜間草窩"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;G.S.m=8;G.S.run=null;await g.den.story();return g.state})()"
+    ],
+    [
+      "wait",
+      3900
+    ],
+    [
+      "shot",
+      "15_兩家人"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.guide.tap(g.guide.marker.x,g.guide.marker.y);return g.state})()"
+    ],
+    [
+      "wait",
+      3500
+    ],
+    [
+      "shot",
+      "15_靠近小熊"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;G.S.m=9;G.S.run=null;await g.den.story();return g.state})()"
+    ],
+    [
+      "wait",
+      3900
+    ],
+    [
+      "shot",
+      "17_守領地"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.guide.tap(g.guide.marker.x,g.guide.marker.y);return g.state})()"
+    ],
+    [
+      "wait",
+      1700
+    ],
+    [
+      "shot",
+      "17_迎向敵狼"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;await G.roundup(16,'final');return g.state})()"
+    ],
+    [
+      "wait",
+      2400
+    ],
+    [
+      "shot",
+      "29_衝出雪霧"
+    ],
+    [
+      "wait",
+      4900
+    ],
+    [
+      "shot",
+      "29_野牛奔雪"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());const g=G.g;await G.slope(14,'final');G.sim(3.1,.05);let delay=0;g.onDebug=dt=>{if(g.guide.action&&(delay+=dt)>.24){g.guide.press(false);delay=0}};return g.mission.title})()"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());const g=G.g;for(let i=0;i<300&&!g.mission.landing;i++)G.sim(.05,.05);if(!g.mission.landing)throw Error('jump');return g.mission.title})()"
+    ],
+    [
+      "wait",
+      870
+    ],
+    [
+      "shot",
+      "23_飛越冰崖"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.onDebug=null;for(let i=0;i<120&&g.mission.step!=='over';i++)G.sim(.05,.05);if(g.mission.step!=='over')throw Error('landing');return g.state})()"
+    ],
+    [
+      "wait",
+      1540
+    ],
+    [
+      "shot",
+      "23_冰簷裂開"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game;G.S.run=null;await G.jump(1);return G.g.state})()"
+    ],
+    [
+      "wait",
+      3450
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.guide.tap(g.guide.marker.x,g.guide.marker.y);return g.state})()"
+    ],
+    [
+      "wait",
+      3100
+    ],
+    [
+      "shot",
+      "05_圍獵"
+    ],
+    [
+      "wait",
+      4050
+    ],
+    [
+      "shot",
+      "05_追鹿"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;await G.raven('bear');return g.state})()"
+    ],
+    [
+      "wait",
+      1100
+    ],
+    [
+      "shot",
+      "33_熊擋路"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;g.guide.press(false);return g.state})()"
+    ],
+    [
+      "wait",
+      3350
+    ],
+    [
+      "shot",
+      "33_繞過棕熊"
+    ],
+    [
+      "js",
+      "(async()=>{const G=window.__game,g=G.g;await G.raven('final');return g.state})()"
+    ],
+    [
+      "wait",
+      4450
+    ],
+    [
+      "shot",
+      "35_雪原團聚"
+    ],
+    [
+      "wait",
+      3250
+    ],
+    [
+      "shot",
+      "35_抬頭相望"
+    ]
+  ]
+}

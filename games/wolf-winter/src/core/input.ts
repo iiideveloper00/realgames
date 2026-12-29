@@ -32,31 +32,32 @@ export class Input {
   constructor(root: HTMLElement, private canvas: HTMLElement) {
     this.el = root; this.ring = root.querySelector('.stick')!; this.knob = root.querySelector('.knob')!
     // 右半邊、補位板和多指也算。動作鍵按下就可能隱藏，放開由視窗收尾。
-    const begin = (e:PointerEvent) => { if(this.enabled)this.contacts.add(e.pointerId) }
+    const begin = (e:PointerEvent) => { if(!this.enabled || this.contacts.size>=2&&!this.contacts.has(e.pointerId))return false; this.contacts.add(e.pointerId); return true }
     const release = (e:PointerEvent) => this.contacts.delete(e.pointerId)
     addEventListener('pointerdown',begin,true)
     addEventListener('pointerup',release,true)
     addEventListener('pointercancel',release,true)
     addEventListener('blur',()=>this.contacts.clear())
     const down = (e: PointerEvent) => {
-      this.onAny?.(); if (!this.enabled) return; if (e.pointerType === 'touch') this.touched = true
+      if (!begin(e)) return; this.onAny?.(); if (e.pointerType === 'touch') this.touched = true
       if (window.parent && window.parent !== window && e.clientX <= 28 && Math.abs(e.clientY - VIEW.h/2) <= 29) return
       this.taps.set(e.pointerId,{x:e.clientX,y:e.clientY})
       if (this.stickSide(e.clientX) && !this.stick) this.grab(e)
       else if (!this.look) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }
       this.canvas.setPointerCapture?.(e.pointerId)
     }
-    canvas.addEventListener('pointerdown', down); canvas.addEventListener('pointermove', (e) => this.move(e)); for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, (e) => this.up(e as PointerEvent))
+    canvas.addEventListener('pointerdown', down); canvas.addEventListener('pointermove', (e) => this.move(e)); for (const n of ['pointerup', 'pointercancel','lostpointercapture']) canvas.addEventListener(n, (e) => this.up(e as PointerEvent))
     canvas.addEventListener('contextmenu', (e) => e.preventDefault())
     root.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => {
       const act = b.dataset.act!
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.onAny?.(); if (!this.enabled) return; b.classList.add('hit'); b.setPointerCapture(e.pointerId)
-        if (act === 'pounce' && this.onAction) { begin(e); this.onAction(); return }
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!begin(e)) return; this.onAny?.(); b.classList.add('hit'); b.setPointerCapture(e.pointerId)
+        if (act === 'pounce' && this.onAction) { this.onAction(); return }
         if (act === 'pounce') this.paws.add(e.pointerId)
         if (act === 'scent') { this.scentIds.add(e.pointerId) } else if (act === 'cmd') { this.option = null; this.cmd = { id: e.pointerId, x: e.clientX, y: e.clientY }; root.classList.toggle('picked', root.classList.contains('cmdopen')); root.classList.add('cmdopen') } else this.pressed.add(act) })
       b.addEventListener('pointermove', (e) => { if (act === 'cmd' && this.cmd?.id === e.pointerId) this.hover(e.clientX - this.cmd.x, e.clientY - this.cmd.y) })
       const end = (e: PointerEvent) => {
-        if (act === 'pounce' && this.onAction) { if(e.type!=='lostpointercapture')release(e); b.classList.remove('hit'); return }
+        release(e)
+        if (act === 'pounce' && this.onAction) { b.classList.remove('hit'); return }
         if (act === 'pounce') {
           if (!this.paws.delete(e.pointerId) || this.pawDown) return
           if (e.type === 'pointerup') this.pressed.add('lift')
@@ -66,21 +67,22 @@ export class Input {
           if (!this.scentIds.delete(e.pointerId) || this.scentIds.size) return
           if (!this.manualScent) this.scentRelease++
         }
-        b.classList.remove('hit'); if (act === 'cmd' && this.cmd?.id === e.pointerId) { const o = this.pick(e.clientX - this.cmd.x, e.clientY - this.cmd.y); if (o && e.type !== 'pointercancel') this.order = o; this.cmd = null; root.classList.toggle('cmdopen', !o && e.type === 'pointerup' && !root.classList.contains('picked')); root.classList.remove('picked'); this.hover(0, 0) } }
-      b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); if (act === 'scent' || act === 'pounce') b.addEventListener('lostpointercapture', end)
+        b.classList.remove('hit'); if (act === 'cmd' && this.cmd?.id === e.pointerId) { const o = this.pick(e.clientX - this.cmd.x, e.clientY - this.cmd.y); if (o && e.type === 'pointerup') this.order = o; this.cmd = null; root.classList.toggle('cmdopen', !o && e.type === 'pointerup' && !root.classList.contains('picked')); root.classList.remove('picked'); this.hover(0, 0) } }
+      b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end)
     })
     // 也可先點群令，再點方向。拖曳放開仍走原本的判定。
     for (const item of root.querySelectorAll<HTMLElement>('[data-ord]')) {
       const active = () => this.enabled && !this.cmd && (root.classList.contains('cmdopen') || root.classList.contains('demo'))
       item.addEventListener('pointerdown', e => {
-        if (!active() || this.option) return
+        if (!active() || this.option || !begin(e)) return
         e.preventDefault(); this.onAny?.(); item.setPointerCapture(e.pointerId)
         this.option = { id: e.pointerId, item, x: e.clientX, y: e.clientY }
       })
-      const cancel = (e: PointerEvent) => { if (this.option?.id === e.pointerId) this.option = null }
+      const cancel = (e: PointerEvent) => { release(e); if (this.option?.id === e.pointerId) this.option = null }
       item.addEventListener('pointercancel', cancel)
       item.addEventListener('lostpointercapture', cancel)
       item.addEventListener('pointerup', e => {
+        release(e)
         const start = this.option
         if (!start || start.id !== e.pointerId || start.item !== item) return
         this.option = null
@@ -97,7 +99,7 @@ export class Input {
   }
   /** 面板關掉、換場之後：手指沒放開過就接回原本的搖桿，方向也照舊 */
   back() { const k = this.kept; this.kept = null; if (!k || this.stick || !this.enabled) return; this.grabs++; this.stick = { id: k.id, x: k.x, y: k.y }; this.ring.style.left = k.x + 'px'; this.ring.style.top = k.y + 'px'; this.ring.classList.add('on'); this.push(k.cx, k.cy) }
-  forget() { this.kept = null }
+  forget() { this.kept = null; this.contacts.clear() }
   /** 放開手指：底圈回到原來的位置，不留在螢幕邊上 */
   private home() { this.grabs++; this.ring.classList.remove('on', 'dash'); this.knob.style.transform = ''; this.ring.style.left = this.ring.style.top = '' }
   reset() { this.taps.clear(); this.stickCancel++; this.pawCancel++; this.option = null; if (this.stick) this.kept = { ...this.stick, cx: this.cur.x, cy: this.cur.y }; this.keys.clear(); this.paws.clear(); this.stick = this.look = this.cmd = null; this.clearScent(); this.lookX = this.lookY = this.mx = this.my = this.mag = 0; this.home(); this.el.classList.remove('cmdopen', 'picked'); this.hover(0, 0); for (const b of this.el.querySelectorAll('.btns .hit')) b.classList.remove('hit'); this.pressed.clear(); this.order = null }
@@ -118,9 +120,10 @@ export class Input {
   }
   private up(e: PointerEvent) {
     const tap = this.taps.get(e.pointerId)
+    this.contacts.delete(e.pointerId)
     this.taps.delete(e.pointerId)
     if (this.enabled && tap && e.type === 'pointerup' && hyp(tap.x-e.clientX,tap.y-e.clientY)<14) this.onTarget?.(tap.x,tap.y)
-    if (this.kept?.id === e.pointerId) this.kept = null; if (this.stick?.id === e.pointerId) { if (e.type === 'pointercancel') this.stickCancel++; this.stick = null; this.mag = 0; this.home() } if (this.look?.id === e.pointerId) this.look = null }
+    if (this.kept?.id === e.pointerId) this.kept = null; if (this.stick?.id === e.pointerId) { if (e.type !== 'pointerup') this.stickCancel++; this.stick = null; this.mx = this.my = this.mag = 0; this.home() } if (this.look?.id === e.pointerId) this.look = null }
   /** 每幀呼叫：合併鍵盤 */
   poll() {
     if (this.stick) return; const k = this.keys; let x = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0), y = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0); const l = hyp(x, y)

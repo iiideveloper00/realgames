@@ -79,7 +79,7 @@ for (const m of [0,1,2]) test('第' + (m+1) + '章結尾重讀，選能力後才
   g.enterDen = () => next = 'den'; g.begin = n => next = n
   click(); load()
   assert.deepEqual(S.traits,['legs']); assert.equal(S.m,m+1); assert.equal(S.cp,0)
-  assert.equal(next,m===2?'den':m+1); assert.equal(S.den,m===2)
+  assert.equal(next,m+1); assert.equal(S.den,m===2)
   if (m===1) { assert.equal(S.hunts,1); assert.equal(S.food,.8) }
 })
 test('第四章黎明過場已存第五章入口', async () => {
@@ -328,7 +328,7 @@ function fieldGame(resume=false) {
   g.hud.later=noop
   g.wild={clear:noop,update:noop,marks:noop,prey:()=>[]}
   Object.assign(g.stage,{scene,sky:{set:noop,cur:{storm:0,moon:0,fog:0}},snow:{amount:{}},
-    terrain:{uIce:{uHoles:{},uCrack:{value:new THREE.Vector4()}}},spring:{season:(...v)=>U.uThaw.value.set(...v),flow:noop,hawk:{flush:noop},bugs:{flush:noop}},
+    terrain:{uIce:{uHoles:{},uCrack:{value:new THREE.Vector4()}}},spring:{burst:noop,season:(...v)=>U.uThaw.value.set(...v),flow:noop,hawk:{flush:noop},bugs:{flush:noop}},
     forest:{avoid:()=>0,collide:()=>false,shelter:()=>0,trees:[],rocks:[]},trail:{update:noop,clear:noop,stamp:noop,clearRoute:noop},
     puffs:{burst:noop,emit:noop,splash:noop},scent:new ScentFX(scene)})
   Object.assign(g.env,{stage:g.stage,ground:height,iceAt:()=>false,sound:g.sound,raft:()=>false,after:g.after.bind(g)})
@@ -1324,7 +1324,7 @@ test('正式 dist 從實際入口跳關後，寫入、清除只動測試檔，un
     for(const key of ['onDebug','state','mission'])assert.ok(key in G.g)
     assert.ok('fake' in G.g.input)
     assert.equal(G.g.pace.free,true); G.g.pace.tick(100); assert.ok(G.g.pace.tick(101)>0)
-    for(const f of [G.raven,G.roundup,G.slope,G.until,G.untilTrip,G.g.enterDen,G.g.den.story,G.g.input.reset]) assert.equal(typeof f,'function')
+    for(const f of [G.crossing,G.raven,G.roundup,G.slope,G.until,G.untilTrip,G.g.enterDen,G.g.den.story,G.g.input.reset]) assert.equal(typeof f,'function')
     await G.jump(0,99); assert.equal(G.g.state,'choose')
     G.g.checkpoint(2,9); G.S.den=true; G.save()
     assert.equal(JSON.parse(store.get(G.key())).m,9)
@@ -1384,7 +1384,7 @@ test('舊每日成績另存，同一天不同任務不合併星星或高分', as
   const {make,stat0}=await import('../src/game/daily.ts')
   const g=game(), den=new Den(g), key='2026-12-27', T=make(key,'hare',7)
   globalThis.requestAnimationFrame=noop
-  g.hud.tags=g.hud.later=noop
+  g.hud.show=g.hud.cine=g.hud.say=g.hud.tags=g.hud.later=noop
   g.hud.panel=()=>({querySelector:()=>({addEventListener:noop})})
   const before={p:99999,s:15}
   S.days[key]={...before}; T.goals=['done','fast','noHurt']
@@ -1491,7 +1491,7 @@ async function valleyRun(resume = false, guided = false) {
   }
   g.state='title';g.titlePanel()
   if(!resume)assert.match(g.hud.root.querySelector('.panel').innerHTML,/雪崩谷/)
-  if(guided&&!S.run)assert.match(g.hud.root.querySelector('.panel').innerHTML,/渡鴉帶路/)
+  if(guided&&!S.run)assert.match(g.hud.root.querySelector('.panel').innerHTML,S.m>=17?/新家/:/渡鴉帶路/)
   const enter=g.play, frames=[], jobs=[]
   let wait
   g.play=()=>wait=enter.call(g)
@@ -1708,7 +1708,7 @@ test('R18 尋蹤中途切到背景再開，經過時間和失去的限時星仍�
   assert.equal(score(q.mission.T,q.mission.stat).bits & 2,0)
 })
 
-for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps.json','phone_add.json','newlevel5_steps.json']) test('R18 不繪圖走完量測腳本 '+file,async()=>{
+for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps.json','phone_add.json','newlevel5_steps.json','newlevel6_steps.json']) test('R18 不繪圖走完量測腳本 '+file,async()=>{
   const g=fieldGame(),shots=[]
   layoutButtons(g.touch)
   g.connect()
@@ -1718,7 +1718,7 @@ for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps
   sandbox()
   assert.equal(saveKey(),'wolf-winter.lab')
   g.env.iceAt=()=>true
-  const G={g,S,key:saveKey,raven:point=>g.ravenScene(point),roundup:(...args)=>g.roundupScene(...args),slope:(...args)=>g.slopeScene(...args),sim:(sec,dt)=>{for(let t=0;t<sec;t+=dt)g.step(dt)}}
+  const G={g,S,key:saveKey,crossing:(...args)=>g.crossingScene(...args),raven:point=>g.ravenScene(point),roundup:(...args)=>g.roundupScene(...args),slope:(...args)=>g.slopeScene(...args),sim:(sec,dt)=>{for(let t=0;t<sec;t+=dt)g.step(dt)}}
   if(file==='newlevel3_steps.json')G.slope=async(...args)=>{
     await g.slopeScene(...args)
     const {Valley}=await import('../src/render/valley.ts')
@@ -1756,10 +1756,14 @@ for(const file of ['newlevel3_steps.json','phone_add_prev.json','newlevel4_steps
       if(arg==='雪下的食物')assert.equal(g.guide.action,'dig')
       if(arg==='渡鴉落地')assert.equal(g.mission.flock.st.getX(0),0)
       if(arg==='全家團聚')assert.ok(g.mission.family.every(c=>c.rig.want.feed>.5))
-      if(arg==='結算')assert.equal(g.state,'end')
+      if(arg==='推倒枯木')assert.equal(g.mission.step,'falling')
+      if(arg==='輕叼幼狼'||arg==='踏石過溪')assert.ok(g.carrying?.rig.dangling)
+      if(arg==='穴口放下示範')assert.equal(g.guide.action,'drop')
+      if(arg==='星河極光')assert.ok(g.inCine&&g.pups.every(p=>p.saved))
+      if(arg==='結算'||arg==='融雪結算'||arg==='星河結算')assert.equal(g.state,'end')
     }
   }
-  assert.equal(shots.length,({'phone_add_prev.json':6,'phone_add.json':3,'newlevel4_steps.json':8,'newlevel5_steps.json':12})[file]??9)
+  assert.equal(shots.length,({'phone_add_prev.json':9,'newlevel6_steps.json':16,'phone_add.json':3,'newlevel4_steps.json':8,'newlevel5_steps.json':12})[file]??9)
   assert.equal(localStorage.getItem('wolf-winter.v2'),before)
 })
 async function valleyStage(){
@@ -1917,6 +1921,8 @@ test('R20 初滑、冰河各進出五次，物件、貼圖回到原狀，專用�
     assert.equal(sharedFreed,0)
     assert.deepEqual(collect(),before)
     g.hud.root.querySelector('[data-hold=drop]').dispatchEvent(new Event('held'))
+    assert.ok(S.run)
+    g.hud.root.querySelector('[data-k=yes]').dispatchEvent(new Event('click'))
     assert.equal(S.run,null)
   }
 })
@@ -2422,4 +2428,257 @@ test('R25 野牛各級網格都有雙角與肩峰，沿用麝牛三角面且不�
     assert.ok(shoulder>1.58)
   }
   assert.deepEqual(source,before)
+})
+
+test('R29 十七章存檔從首頁按玩，暖身、入口暫停、叼放續玩與章末只發一次', async()=>{
+  const {saveKey}=await import('../src/core/save.ts')
+  const {open}=await import('../src/game/clan.ts')
+  fieldGame()
+  S.den=S.done=true;S.m=17;S.best.raven=1650;S.horns=4;S.peaks=6
+  S.days['2026-12-29']={k:'floe',s:3,p:921}
+  save()
+  const old=JSON.parse(mem.get(saveKey()))
+  delete old.rescued
+  mem.set(saveKey(),JSON.stringify(old))
+  const g=await valleyRun(true,true)
+  assert.equal(g.mission.T.story,18)
+  assert.equal(g.guide.action,'bridge')
+  assert.equal(S.rescued,0);assert.ok(!open().includes('ford'))
+  assert.equal(g.pups.length,5)
+  const pause=portal(g)
+  pause(true);g.guide.press(false);frame(g)
+  assert.ok(!S.hands.bridge)
+  pause(false);g.guide.press(false)
+  assert.equal(S.hands.bridge,1);assert.ok(g.inCine)
+  for(let i=0;i<22;i++)frame(g)
+  const t=g.mission.st
+  pause(true)
+  for(let i=0;i<100;i++)frame(g)
+  assert.equal(g.mission.st,t);pause(false)
+  const h=await valleyRun(true,true)
+  assert.equal(h.mission.step,'fetch')
+  await h.crossingScene(18,'pup')
+  h.guide.press(false)
+  assert.equal(h.carrying,h.pups[0])
+  for(let i=0;i<22;i++)frame(h)
+  h.background(true,true)
+  const a=await valleyRun(true,true)
+  assert.equal(a.carrying,a.pups[0]);assert.ok(a.carrying.rig.dangling)
+  a.guide.press(false)
+  assert.equal(a.carrying,null)
+  const b=await valleyRun(true,true)
+  assert.equal(b.guide.action,'carry')
+  assert.equal(b.mission.n,0)
+  await b.crossingScene(18,'final')
+  assert.equal(S.run.cp,99)
+  const r=await valleyRun(true,true)
+  assert.equal(S.rescued,3);assert.equal(S.m,18)
+  assert.ok(open().includes('ford'))
+  const night=await valleyRun(true,true)
+  assert.equal(night.mission.T.story,19)
+  await night.crossingScene(19,'final')
+  for(let i=0;i<278;i++)frame(night)
+  assert.equal(S.m,19);assert.equal(S.rescued,5)
+  assert.equal(S.run,null)
+  const meat=S.meat
+  load()
+  assert.equal(S.meat,meat);assert.equal(S.rescued,5)
+  assert.deepEqual([S.best.raven,S.horns,S.peaks],[1650,4,6])
+  assert.deepEqual(S.days,old.days)
+  night.title();night.titlePanel()
+  assert.equal(night.touch.root.querySelectorAll('.brood svg').length,6)
+})
+
+test('R29 初次架橋先重播，學過十秒援手，代做一步停住，重新開啟仍等待',async()=>{
+  for(const count of [0,1]){
+    const g=fieldGame()
+    g.connect();S.hands.bridge=count
+    await g.crossingScene(18)
+    for(let i=0;i<(count?190:410);i++)frame(g)
+    assert.equal(g.mission.step,'timber')
+    assert.ok(g.touch.root.querySelector('.hand').classList.contains('h-pounce'))
+    for(let i=0;i<112;i++)frame(g)
+    assert.equal(g.mission.step,'fetch')
+    assert.equal(S.hands.bridge,count);assert.ok(!g.carrying)
+    g.background(true,true)
+    const h=await valleyRun(true,true),pos=h.player.pos.clone()
+    for(let i=0;i<650;i++)frame(h)
+    assert.ok(pos.equals(h.player.pos)&&!h.carrying)
+    assert.equal(S.hands.bridge,count)
+  }
+})
+
+test('R29 每日河灣沿用原題，踩水、驚熊和超時各有獨立星等',async()=>{
+  const {daily,dayNo,keyOf,score,stat0}=await import('../src/game/daily.ts')
+  const {open}=await import('../src/game/clan.ts')
+  fieldGame();S.m=19
+  const days=Array.from({length:42},(_,i)=>daily(keyOf(dayNo('2026-12-27')+i),open()))
+  for(const type of ['ford','haven']){
+    const T=days.find(t=>t.type===type)
+    assert.ok(T)
+    assert.deepEqual(daily(T.key,open(),{k:type}),T)
+    assert.equal(daily(T.key,open(),{k:'floe'}).type,'floe')
+    assert.equal(score(T,stat0()).bits,7)
+    assert.equal(score(T,{...stat0(),[type==='ford'?'hurt':'miss']:1}).bits,5)
+    assert.equal(score(T,{...stat0(),t:T.par+.01}).bits,3)
+  }
+})
+
+test('R29 河灣實際場景反覆建立與釋放，樹皮、岩石與原場景不丟失',async()=>{
+  const {RiverCamp}=await import('../src/render/riverCamp.ts')
+  const st=await valleyStage(),before=st.scene.children.slice()
+  let shared=0
+  st.bark.addEventListener('dispose',()=>shared++)
+  for(const r of st.forest.rockM)r.material.addEventListener('dispose',()=>shared++)
+  for(const night of [false,true,false,true]){
+    const camp=new RiverCamp(st,night?{x:47,z:211}:{x:50,z:185},{x:137,z:185},night)
+    camp.fall(1);camp.rise(.85)
+    let removed=0,tris=0
+    for(const m of [...camp.rocks,camp.trunk]){
+      assert.ok(m.count<=m.instanceMatrix.count)
+      m.addEventListener('dispose',()=>removed++)
+      tris+=m.count*(m.geometry.index?.count||m.geometry.attributes.position.count)/3
+    }
+    for(const m of [camp.trunk,camp.pool])for(const r of [m.geometry,m.material])r.addEventListener('dispose',()=>removed++)
+    assert.ok(tris>1000&&tris<13000)
+    assert.equal(camp.trunk.material.map,st.bark)
+    camp.dispose()
+    assert.equal(removed,8);assert.equal(shared,0)
+    assert.deepEqual(st.scene.children,before)
+  }
+})
+
+test('R29 倒木中央可立即放下，續玩不下沉也不計成送達',async()=>{
+  const g=fieldGame()
+  g.connect()
+  await g.crossingScene(18,'bridge')
+  g.player.place(60,185,Math.PI/2)
+  frame(g)
+  g.guide.press(false)
+  assert.equal(g.carrying,null)
+  assert.equal(g.guide.action,'carry')
+  assert.ok(g.pups[0].pos.distanceTo(g.player.pos)>.5)
+  const h=await valleyRun(true,true)
+  for(let i=0;i<28;i++)frame(h)
+  assert.ok(h.pups[0].floe&&!h.pups[0].swim)
+  assert.equal(h.mission.n,0)
+  assert.equal(h.mission.stat.hurt,0)
+  h.guide.press(false)
+  assert.equal(h.carrying,h.pups[0])
+  h.guide.press(false)
+  assert.equal(h.carrying,null)
+  assert.equal(h.guide.action,'carry')
+  assert.ok(!S.hands.drop)
+})
+
+// 只用記憶體、遊戲時間與 Three 的 CPU 投影，沒有 WebGL。
+test('R30 舊關卡截圖入口走完十六張，佈景跟著場次卸下',async()=>{
+  const {Understory}=await import('../src/render/understory.ts')
+  const {sandbox,saveKey}=await import('../src/core/save.ts')
+  const g=fieldGame(),st=g.stage, shots=[]
+  sandbox()
+  layoutButtons(g.touch);g.connect();g.state='title'
+  st.forest=new Forest(st.scene);await st.forest.scatter();st.forest.makeRocks()
+  st.frustum=new THREE.Frustum()
+  st.forest.indexRocks()
+  st.spring.bugs.put=g.wild.road=g.wild.struck=g.wild.startle=noop
+  g.hud.fade=async()=>{}
+  st.understory=new Understory(st.scene,st.forest)
+  const before=st.forest.rocks.length
+  const G={g,S,key:saveKey,den:t=>g.enterDen(t),raven:p=>g.ravenScene(p),
+    roundup:(...a)=>g.roundupScene(...a),slope:(...a)=>g.slopeScene(...a),
+    jump:m=>g.begin(m,0),sim:(sec,dt)=>{for(let t=0;t<sec;t+=dt)g.step(dt)}}
+  const script=JSON.parse(readFileSync(new URL('oldlevel_steps.json',import.meta.url),'utf8'))
+  st.cam.aspect=script.w/script.h
+  for(const [op,arg] of script.do){
+    if(op==='js')await new Function('window','return '+arg)({__game:G})
+    if(op==='wait')for(let i=0;i<arg;i+=50)frame(g)
+    if(op!=='shot')continue
+    const key=arg.slice(0,2), m=g.mission
+    shots.push(key)
+    const site=U.uSite.value.x
+    console.log(arg,g.state,m?.step,site)
+    assert.equal(site,{'09':1,'15':2,'17':2,'29':0,'23':0,'05':3,'33':3,'35':3}[key])
+    assert.equal(st.forest.rocks.length,before)
+    if(site){
+      const geo=st.understory.litter.geometry
+      assert.ok(geo.attributes.normal.array.every(Number.isFinite))
+      assert.ok(geo.attributes.position.count/3<=3000)
+    }
+    if(key==='35'||key==='29'){
+      assert.equal(m.step,'over')
+      const p=g.player.pos.clone(),foot=p.clone().project(st.cam)
+      p.y+=1
+      const head=p.project(st.cam)
+      assert.ok(head.y-foot.y>=.4 && Math.abs(head.x)<.9 && Math.abs(foot.y)<.95,JSON.stringify({arg,foot,head}))
+    }
+    if(arg.includes('裂開'))assert.ok(m.step==='over'&&m.st>1.15&&m.st<2.2)
+  }
+  assert.equal(new Set(shots).size,8)
+  for(const key of shots)assert.equal(shots.filter(k=>k===key).length,2)
+  g.clear();assert.equal(U.uSite.value.x,0)
+})
+
+test('R31 搖桿失去捕捉時消除方向與觸控，第三指不能誤點',()=>{
+  const g=fieldGame(),{canvas,send}=g.touch,I=g.input
+  let taps=0
+  I.onTarget=()=>taps++
+  send(canvas,'down',90,210,1);send(canvas,'move',130,175,1)
+  assert.ok(I.mag>0)
+  send(canvas,'down',600,200,2)
+  send(canvas,'down',300,110,3);send(canvas,'up',300,110,3)
+  assert.equal(taps,0)
+  const cancel=I.stickCancel
+  canvas.dispatchEvent(Object.assign(new Event('lostpointercapture'),{pointerId:1}))
+  send(canvas,'cancel',600,200,2)
+  assert.equal(I.stickCancel,cancel+1)
+  assert.deepEqual([I.mag,I.mx,I.my,I.busy,taps],[0,0,0,false,0])
+})
+test('R31 雪崩谷攀爬時切背景，帶回統計，沒有提前挖到同伴',async()=>{
+  const g=fieldGame()
+  S.den=S.done=true;S.m=5
+  await g.den.story()
+  assert.equal(g.mission.step,'climb')
+  Object.assign(g.mission.stat,{t:34,hurt:1})
+  g.background(true);load()
+  assert.equal(S.run.stat.t,34);assert.equal(S.run.stat.hurt,1)
+  const h=fieldGame(true)
+  await h.den.resume(S.run)
+  assert.equal(h.mission.step,'climb')
+  h.mission.stat.extra=2;h.track(0);load()
+  const i=fieldGame(true)
+  await i.den.resume(S.run)
+  assert.equal(i.mission.step,'climb');assert.equal(i.mission.stat.extra,2)
+})
+test('R31 第十八章結算直接接第十九章，七隻都在鏡內，結尾留景',async()=>{
+  fieldGame();S.m=17;S.den=S.done=true;save()
+  const g=await valleyRun(true,true)
+  await g.crossingScene(18,'final')
+  for(let i=0;i<170;i++)frame(g)
+  const panel=g.hud.root.querySelector('.panel')
+  assert.ok(panel.classList.contains('results')&&!panel.classList.contains('dimmed'))
+  await clickTrip(g,'[data-k=next]')
+  assert.equal(g.mission.T.story,19)
+  await g.crossingScene(19,'final')
+  const cam=g.stage.cam
+  cam.aspect=915/412;cam.updateProjectionMatrix()
+  let start
+  for(let i=0;i<265;i++){
+    frame(g)
+    if(i!==10&&i!==252)continue
+    assert.ok(cam.getWorldDirection(new THREE.Vector3()).y>0)
+    const d=cam.position.distanceTo(g.pups[2].pos)
+    if(i===10)start=d
+    else assert.ok(d<start-1)
+    const family=[g.player,g.mates[0],...g.pups]
+    assert.equal(family.length,7)
+    for(const c of family){
+      const foot=c.pos.clone().project(cam)
+      assert.ok(Math.abs(foot.x)<.7&&foot.y<0&&foot.y>-.99,JSON.stringify(foot))
+      assert.ok(c.rig.want.sit||c.rig.want.lie)
+    }
+  }
+  assert.equal(g.state,'end')
+  assert.equal(panel.querySelectorAll('button').length,3)
+  assert.ok(panel.querySelector('.stars') && !panel.querySelector('[data-k=next]'))
 })

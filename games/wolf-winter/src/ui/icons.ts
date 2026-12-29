@@ -3,6 +3,9 @@ const I = (p: string) => `<svg viewBox="0 0 48 48" fill="none" stroke="currentCo
 const PAD = '<ellipse cx="24" cy="30" rx="7" ry="6"/><ellipse cx="13" cy="21" rx="3" ry="4.6"/><ellipse cx="35" cy="21" rx="3" ry="4.6"/><ellipse cx="20" cy="13" rx="3" ry="4.8"/><ellipse cx="28" cy="13" rx="3" ry="4.8"/>'
 /** 腳掌踩在冰上 */ const ICE = `<g transform="translate(1.6 -8.5) scale(.93)" stroke-width="2.8">${PAD}</g>`
 export const ICON = {
+  bridge: I('<path d="M9 36 15 9l7 2-6 26M16 22l-7-7m11 3 5-4M28 10q12 6 11 17l-7-5m7 5 5-7M5 41h38M26 35h16" />'),
+  ford: I('<path d="M5 34q4-5 9-1t10 0 10 0 9 0M5 41q4-5 9-1t10 0 10 0 9 0M6 25l2-7 12-1 2 7zm21-7 2-8 10 1 3 6z"/>'),
+  haven: I('<path d="M5 39V28L24 13l19 15v11H5Zm12 0v-6a7 7 0 0 1 14 0v6M30 9q8 0 9-7 0 7 7 7-7 0-7 7-1-7-9-7Z"/>'),
   raven: I('<path d="M5 24Q13 23 21 29L24 25Q27 23 30 26L35 27 30 29 26 35 30 42 19 40 21 35Q10 34 5 24ZM26 25Q32 15 45 16L38 22 33 23 29 26" fill="currentColor"/><path d="M14 15 23 6 32 15M23 6v13" stroke-width="3.6"/>'),
   herding: I('<path d="M13 15Q6 16 4 7q-2 15 10 14m21-6q7 1 9-8 2 15-10 14M12 14q12-13 24 0l-4 22-8 6-8-6zM19 23v2m10-2v2m-9 8h8"/>'),
   pass: I('<path d="M2 32L13 9l8 14 7-9 6 9 3-4 9 15M18 43l6-14 6 14M10 17l4 2 3-2"/>'),

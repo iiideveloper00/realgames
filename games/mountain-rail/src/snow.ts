@@ -20,10 +20,15 @@ const snowMat = () => {
     s.uniforms.uCut = u.uCut
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aX; uniform float uCut; varying vec3 vW; varying float vCut,vWn;').replace('#include <begin_vertex>', 'vec3 transformed=position; float cu=1.-smoothstep(uCut-.5,uCut+1.5,aX.x); transformed.y=mix(position.y,min(position.y,aX.y),cu); vW=transformed; vCut=cu*aX.z; vWn=aX.z;')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform float uTime; varying vec3 vW; varying float vCut,vWn;
+      uniform float uTime; uniform vec4 uSe; varying vec3 vW; varying float vCut,vWn;
       float h2(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); } ${VN}`)
       .replace('#include <map_fragment>', `float n1=vn(vW.xz*1.7), n2=vn(vW.xz*7.3), up=vNormal.y; vec3 wn=normalize((vec4(normalize(vNormal),0.)*viewMatrix).xyz); float st=1.-smoothstep(.25,.75,abs(wn.y));
-        float ly=vW.y*5.+n1*.8, band=.5+.5*sin(ly*2.1+sin(ly*.7)*2.); vec3 sc=vec3(.74,.79,.87)*(.88+.14*n1+.07*n2); sc=mix(sc,vec3(.5,.63,.82)*(.82+.26*band+.16*vn(vec2(vW.x+vW.z,vW.y*9.)*1.3)),st*.72); diffuseColor.rgb=sc;`)
+        float ly=vW.y*5.+n1*.8, band=.5+.5*sin(ly*2.1+sin(ly*.7)*2.); vec3 sc=vec3(.74,.79,.87)*(.88+.14*n1+.07*n2); sc=mix(sc,vec3(.5,.63,.82)*(.82+.26*band+.16*vn(vec2(vW.x+vW.z,vW.y*9.)*1.3)),st*.72);
+        if(uSe.w==1.){
+          float drift=vn(vec2(dot(vW.xz,vec2(.21,.09)),dot(vW.xz,vec2(-1.7,4.1)))+n1*.35);
+          sc*=mix(vec3(.71,.8,.93),vec3(1.08,1.05,1.),smoothstep(.18,.81,drift*.64+n1*.36));
+        }
+        diffuseColor.rgb=sc;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=roughness; ')
       .replace('#include <normal_fragment_maps>', `{ float e=.09; vec2 p=vW.xz*2.3; float a=vn(p),b=vn(p+vec2(e,0.)),c=vn(p+vec2(0.,e)); normal=normalize(normal+(viewMatrix*vec4((a-b)*1.6,0.,(a-c)*1.6,0.)).xyz*(1.-st)); }`)
       .replace('#include <emissivemap_fragment>', `{ float d=length(vViewPosition); vec2 g=floor(vW.xz*26.); float r=h2(g+floor(vW.y*26.)); totalEmissiveRadiance+=vec3(1.,.97,.9)*step(.9965,r)*smoothstep(26.,4.,d)*(.35+.65*sin(uTime*3.+r*900.))*1.4*(1.-st); }`)
@@ -36,8 +41,11 @@ function* blanket(w: World, z: SnowZone, mat: THREE.Material): Generator<void, T
   const P = new Float32Array((n + 1) * nc * 3), N = new Float32Array(P.length), E = new Float32Array(P.length), I: number[] = []; let mid = V()
   const top = (s: number, x: number) => {
     const g = land(w, p, s, x), q = Math.abs(x), X0 = D.x, Z0 = D.z, y0 = p.at(p.y, s), d = deep(z, s); if (z.plug) return y0 + d * (1 + .1 * noise(s * .6, x)); const nz = noise(X0 / 3.1, Z0 / 3.1)
-    if (H) { const e = ss(a, a + 24, s) * (1 - ss(b - 24, b, s)), h = q < 2.1 ? d : lerp(d, H * (1 + .07 * nz), e) * (q < 3.6 ? 1 : lerp(1, -.08, ss(3.6, 10, q))); return Math.max(g, q < 3.6 ? y0 - .1 : g) + h }
-    return g + d * (1 - .12 * nz * (q > 1 ? 1 : .4)) * (q < 2.3 ? 1 : lerp(1, .06, ss(2.3, 8.6, q))) - (q > 8.6 ? .35 : 0) + (d > 0 ? 0 : -.2)
+    // 雪溝保留原寬；外坡的迎風脊與背風窪沿里程起伏，端點仍埋入地面。
+    const ridge=G.uSe.value.w===1 ? ss(2.1,3.2,q)*(1-ss(5,8.6,q))*
+      (.55*noise(s*.12,x*.34)+.22*noise(s*.39,x*.51)) : 0
+    if (H) { const e = ss(a, a + 24, s) * (1 - ss(b - 24, b, s)), h = q < 2.1 ? d : lerp(d, H * (1 + .07 * nz + ridge*.45), e) * (q < 3.6 ? 1 : lerp(1, -.08, ss(3.6, 10, q))); return Math.max(g, q < 3.6 ? y0 - .1 : g) + h }
+    return g + d * (1 + ridge - .12 * nz * (q > 1 ? 1 : .4)) * (q < 2.3 ? 1 : lerp(1, .06, ss(2.3, 8.6, q))) - (q > 8.6 ? .35 : 0) + (d > 0 ? 0 : -.2)
   }
   for (let i = 0; i <= n; i++) { const s = lerp(a, b, i / n), fl = p.at(p.y, s) - .05; for (let j = 0; j < nc; j++) { const o = (i * nc + j) * 3, y = top(s, X[j]); P[o] = D.x; P[o + 1] = y; P[o + 2] = D.z; E[o] = s; E[o + 1] = K[j] === 2 ? Math.min(y, fl) : y; E[o + 2] = K[j] ? 1 : 0 } if (i % 40 === 0) yield }
   const nr = (i: number, j: number, j0: number, j1: number) => { const l = (i * nc + j0) * 3, r = (i * nc + j1) * 3, u = (Math.max(0, i - 1) * nc + j) * 3, v = (Math.min(n, i + 1) * nc + j) * 3; A.set(P[r] - P[l], P[r + 1] - P[l + 1], P[r + 2] - P[l + 2]); B.set(P[v] - P[u], P[v + 1] - P[u + 1], P[v + 2] - P[u + 2]); return C.crossVectors(A, B).normalize() }

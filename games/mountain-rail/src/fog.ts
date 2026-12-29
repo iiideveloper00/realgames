@@ -30,7 +30,7 @@ export class FogRescue {
   private beam={p:new Vector3(),t:new Vector3()}
   private w:World
   crest:number
-  constructor(w:World,crest:number,saved?:FogSave) {
+  constructor(w:World,crest:number,saved?:FogSave,private clearClimb=false) {
     this.w=w; this.crest=crest
     if(saved) { this.signal=saved.signal; this.pushed=saved.pushed; this.aided=saved.aided }
     const k=new Kit()
@@ -151,16 +151,20 @@ export class FogRescue {
     this.shoe.visible=o.g.visible
     const close=1-ss(3,36,Math.abs(front-rear))
     const lift=ss(1.5,7.2,end)
-    w.env.extraFogT=(.021+.003*Math.sin(s.s*.044)-close*.012)*(1-ss(3030,this.crest,s.s)*.58)*(1-ss(0,2.4,end))
+    // 推坡時保留山谷的霧帶，車頭上方留空。登頂接回原本的雲海高度。
+    const climb=this.pushed && this.clearClimb
+    const rise=climb?ss(rear,rear+50,s.s)*(1-ss(3000,this.crest,s.s)):0
+    w.env.cy.value=242-rise*32
+    w.env.extraFogT=(.021+.003*Math.sin(s.s*.044)-close*.012-rise*.012)*(1-ss(3030,this.crest,s.s)*.58)*(1-ss(0,2.4,end))
     // 離開山壁的一側看進客車。結尾先貼窗，再拉到稜線西側，向東看晨光與雲海。
     const q=this.pose, lead=this.pushed?9:6
-    const eyeS=end?s.s+8+lift*12:s.s-lerp(this.pushed?14:11,1,close)
-    const side=end?-lerp(7,25,lift):-lerp(this.pushed?6:3.6,7,close)
+    const eyeS=end?s.s+8+lift*12:s.s-lerp(this.pushed?14-4*rise:11,1,close)
+    const side=end?-lerp(7,25,lift):-lerp(this.pushed?6+rise*1.9:3.6,7,close)
     w.beside(C,eyeS,side,q.p)
-    q.p.y=Math.max(w.hf.height(q.p.x,q.p.z)+1.4,q.p.y+(end?lerp(2.45,12,lift):lerp(this.pushed?7:5.6,3,close)))
+    q.p.y=Math.max(w.hf.height(q.p.x,q.p.z)+1.4,q.p.y+(end?lerp(2.45,12,lift):lerp(this.pushed?7-1.6*rise:5.6,3,close)))
     w.beside(C,s.s+(end?8-4*lift:lerp(lead,4,close)),0,q.t)
     q.t.y+=end?1.7+lift*2:lerp(1.75,1.45,close)
-    q.fov=end?lerp(44,48,lift):lerp(54,48,close)
+    q.fov=end?lerp(44,48,lift):lerp(54-rise*5,48,close)
     // 里程已平滑控制跟車鏡頭，停車後不能再向前滑掉標記。
     w.override=q
     if(!end) w.cut()

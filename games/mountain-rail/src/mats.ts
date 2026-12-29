@@ -1,7 +1,7 @@
 /** 共用材質：高度霧（含日光散射）、濕潤、貼圖載入 */
 import * as THREE from 'three'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
-import { ktx } from './jobs.ts'
+import { ktx, detail } from './jobs.ts'
 const C = THREE.ShaderChunk as Record<string, string>
 C.fog_pars_vertex = `#ifdef USE_FOG
 varying vec3 vFogMv;
@@ -81,7 +81,7 @@ export function fx<T extends THREE.Material>(m: T, key = '', hook?: Hook): T {
 }
 /** 還在下載的東西 */
 const pend = new Set<Promise<unknown>>()
-export const loading = <T,>(p: Promise<T>) => { pend.add(p); void p.finally(() => pend.delete(p)); return p }
+export const loading = <T,>(p: Promise<T>) => { pend.add(p); void p.then(() => pend.delete(p), () => pend.delete(p)); return p }
 export const settled = async () => { while (pend.size) await Promise.allSettled([...pend]) }
 /** 剛下載好、還沒送進顯示卡的貼圖；每幀送一張，免得第一次出現時卡一下 */
 export const fresh: THREE.Texture[] = []
@@ -96,7 +96,7 @@ async function grab(t: THREE.Texture, url: string) {
 }
 export function tex(name: string, srgb = !name.endsWith('_n')) {
   let t = cache.get(name); if (t) return t
-  t = new THREE.Texture(); t.flipY = false; void loading(grab(t, `tex/${name}.webp`)); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace
+  t = new THREE.Texture(); t.flipY = false; void loading(grab(t, `tex/${name}.webp`).catch(e=>console.warn(name,e))); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace
   cache.set(name, t); return t
 }
 /** 顏色層、法線層的順序要和 jobs.ts 的下載清單一樣 */
@@ -105,13 +105,60 @@ export const LAYER: Record<string, number> = { forest: 0, grass: 1, alpine: 2, r
 export const leaves = { value: new THREE.CompressedTexture([], 4, 4) as THREE.CompressedTexture }
 /** 壓縮貼圖：下載早就開始了，這裡解成這支手機吃的格式（在背景執行緒），一層一層疊進陣列 */
 export function openTex(gl: THREE.WebGLRenderer) {
-  const L = new KTX2Loader().setTranscoderPath('basis/').setWorkerLimit(2).detectSupport(gl), read = async (b: Promise<ArrayBuffer>) => { const q = await b; /* 解碼器不回應也要有結果 */ return await new Promise<THREE.CompressedTexture>((ok, no) => { setTimeout(no, 3e4, new Error('解碼太久')); (L as unknown as { parse: (b: ArrayBuffer, ok: (t: THREE.CompressedTexture) => void, no: (e: unknown) => void) => void }).parse(q, ok, no) }) }
+  const L = new KTX2Loader().setTranscoderPath('basis/').setWorkerLimit(2).detectSupport(gl)
+  if(L.workerConfig.etc2Supported)L.workerConfig.astcSupported=false
+  const init=L.init().catch(()=>{L.transcoderPending=null;return L.init()})
+  const read=async (b:Promise<ArrayBuffer>)=>{
+    const [q]=await Promise.all([b,init])
+    return new Promise<THREE.CompressedTexture>((ok,no)=>{
+      const timer=setTimeout(no,30000,new Error('解碼太久'))
+      L.parse(q,t=>{clearTimeout(timer);ok(t)},e=>{clearTimeout(timer);no(e)})
+    })
+  }
   const wrap = (t: THREE.Texture, srgb: boolean) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = false; t.anisotropy = aniso; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace }
-  const stack = (B: Promise<ArrayBuffer>[], u: { value: THREE.CompressedArrayTexture | null }, srgb: boolean) => { let t: THREE.CompressedArrayTexture | null = null; const n = B.length, hit: number[] = []; return Promise.all(B.map(async (b, k) => { try {
+  const stack = (B: Promise<ArrayBuffer>[], u: typeof G.tCol, srgb: boolean, full=false) => { let t: THREE.CompressedArrayTexture | null = null; const n = B.length, hit: number[] = []; return Promise.all(B.map(async (b, k) => { try {
     const q = await read(b), M = q.mipmaps as { data: Uint8Array, width: number, height: number }[]; if (!t) { t = new THREE.CompressedArrayTexture(M.map(m => ({ data: new Uint8Array(m.data.length * n), width: m.width, height: m.height })) as never, M[0].width, M[0].height, n, q.format as THREE.CompressedPixelFormat, q.type); wrap(t, srgb) }
-    (t.mipmaps as unknown as { data: Uint8Array }[]).forEach((m, i) => m.data.set(M[i].data, k * M[i].data.length)); hit.push(k) } catch (e) { console.warn('貼圖沒載到', k, e) } })).then(() => { if (!t) return; const a = t as THREE.CompressedArrayTexture; /* 少一層就拿最近的那層頂替，不要整組都沒有 */ for (let k = 0; k < n; k++) if (!hit.includes(k)) { const j = hit.reduce((p, q) => Math.abs(q - k) < Math.abs(p - k) ? q : p); for (const m of a.mipmaps as unknown as { data: Uint8Array }[]) { const l = m.data.length / n; m.data.copyWithin(k * l, j * l, (j + 1) * l) } } if (a.format as unknown as number !== THREE.RGBAFormat) { a.addLayerUpdate(0); layers.push(a) } a.needsUpdate = true; u.value = a; fresh.push(a) }) }
-  void loading(stack(ktx.col, G.tCol, true)); void loading(stack(ktx.nrm, G.tNrm, false)); void loading(read(ktx.leaves).then(q => { wrap(q, true); const t = leaves.value; t.mipmaps = q.mipmaps; t.image = q.image; t.format = q.format; t.type = q.type; wrap(t, true); t.needsUpdate = true; fresh.push(t) }))
-  void settled().then(() => { L.dispose() })
+    (t.mipmaps as unknown as { data: Uint8Array }[]).forEach((m, i) => m.data.set(M[i].data, k * M[i].data.length)); hit.push(k) } catch (e) { console.warn('貼圖沒載到', k, e) } })).then(() => { if (!t || full && hit.length<n) return; const a = t as THREE.CompressedArrayTexture; /* 少一層就拿最近的那層頂替，不要整組都沒有 */ for (let k = 0; k < n; k++) if (!hit.includes(k)) { const j = hit.reduce((p, q) => Math.abs(q - k) < Math.abs(p - k) ? q : p); for (const m of a.mipmaps as unknown as { data: Uint8Array }[]) { const l = m.data.length / n; m.data.copyWithin(k * l, j * l, (j + 1) * l) } } if(full)return a
+    if (a.format as unknown as number !== THREE.RGBAFormat) { a.addLayerUpdate(0); layers.push(a) }
+    a.needsUpdate = true; u.value = a; fresh.push(a)
+  }) }
+  function foliage(q:THREE.CompressedTexture) {
+    const t=leaves.value
+    t.mipmaps=q.mipmaps;t.image=q.image;t.format=q.format;t.type=q.type
+    wrap(t,true);t.needsUpdate=true
+  }
+  void loading(stack(ktx.col,G.tCol,true))
+  void loading(stack(ktx.nrm,G.tNrm,false))
+  void loading(read(ktx.leaves).then(q=>{foliage(q);fresh.push(leaves.value)},()=>{
+    // 葉片圖集缺失仍能開車。
+    const t=leaves.value
+    t.mipmaps=[{data:new Uint8Array([90,124,52,255]),width:1,height:1}] as never
+    t.format=THREE.RGBAFormat as never;t.minFilter=THREE.LinearFilter;t.needsUpdate=true
+  }))
+  // 只有列車開動後才呼叫。新陣列完整上傳前保留原材質和小圖。
+  return async (bake:()=>void)=>{
+    const frame=()=>new Promise(r=>requestAnimationFrame(r))
+    try {
+      // 不支援壓縮陣列的手機保留小圖，避免一次展開、上傳整套 RGBA。
+      if([G.tCol,G.tNrm].some(u=>Number(u.value?.format)===THREE.RGBAFormat))return
+      const high=detail()
+      if(!high)return
+      for(const [data,u,srgb] of [[high.col,G.tCol,true],[high.nrm,G.tNrm,false]] as const){
+        const next=await stack(data,u,srgb,true)
+        if(!next)continue
+        const compressed=Number(next.format)!==THREE.RGBAFormat
+        for(let i=0;i<=(compressed?data.length:0);i++){
+          await frame()
+          if(compressed)next.addLayerUpdate(i%data.length) // WebView 最後再補第 0 層
+          next.needsUpdate=true;gl.initTexture(next)
+        }
+        const old=u.value;u.value=next;old?.dispose()
+      }
+      const leaf=await read(high.leaves)
+      await frame();leaves.value.dispose();foliage(leaf);gl.initTexture(leaves.value)
+      await frame();bake()
+    } finally { L.dispose() }
+  }
 }
 export type StdOpt = { /** 和另一份材質共用同一個髒污值 */ ud?: { value: number }, map?: string, n?: number, rough?: number, metal?: number, color?: THREE.ColorRepresentation, vc?: boolean, side?: THREE.Side, wet?: number, dirt?: number, emissive?: THREE.ColorRepresentation, ei?: number, env?: number, rust?: number, cab?: { value: THREE.Vector4 }, /** 會不會積雪 */ snow?: number, /** 一個材質畫完所有材料：每個頂點自己帶貼圖層號、粗糙、金屬、髒污（kit.ts 寫進去） */ arch?: Record<string, Lay> }
 /** 一種材料：[顏色層（−1＝純色）, 法線層, 法線強度, 粗糙, 金屬（>1＝發光代號）, 髒污（<0＝跟著車走）, 生鏽, 積雪, 底色] */

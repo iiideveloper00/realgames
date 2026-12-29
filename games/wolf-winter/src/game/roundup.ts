@@ -333,6 +333,11 @@ export class Roundup extends Mission {
     this.at+=speed*dt;this.position(dt,speed)
     g.gust=Math.max(0,.5-t*.15);g.snowAmt=Math.max(.12,.8-t*.18)
     g.shake=(.31+.12*Math.sin(t*22))*clamp(1-t/10,0,1)
+    // 蹄尖雪粉之外，讓被捲起的細雪滯留在後排，沿側風散開。
+    if(this.storm && Math.floor(t*18)!==Math.floor((t-dt)*18)){
+      const p=this.herd[Math.floor(t*18)%this.herd.length].c.pos
+      g.stage.puffs.emit(p.x,p.y+.38,p.z+.8,2.8,1.22,1.5,2.05,.51,2.56,.47,.76)
+    }
     for(const {c} of this.herd)if(Math.random()<dt*5)
       g.stage.puffs.emit(c.pos.x,c.pos.y+.11,c.pos.z+.77,-1,1.6+Math.random(),2.6,1.28,.16,1.26,.68,2.35)
     if(t>(this.storm?12:7))void g.finish()
@@ -341,6 +346,13 @@ export class Roundup extends Mission {
     const x=this.x,z=-this.at, y=this.g.env.ground(x,z)
     if(this.step==='over'){
       // 從隊伍後方降到雪面，再沿側翼追拍；頭狼始終在近景。
+      if(this.storm){
+        const p=this.g.player.pos,u=clamp(this.st/7,0,1),k=u*u*(3-2*u)
+        C.pos.set(p.x+4.25*k,p.y+2.18-.96*k,p.z+4.32-1.27*k)
+        C.look.set(p.x,p.y+.73,p.z-2.52)
+        C.fov=50-7*k
+        return
+      }
       const u=clamp(this.st/7,0,1), k=u*u*(3-2*u), a=1.33*k
       C.pos.set(x+Math.sin(a)*18,y+10.5-8.05*k+Math.sin(this.st*.7)*.28,z+Math.cos(a)*19+3*k)
       C.look.set(x,y+.48+k*.53,z+1.7-1.2*k);C.fov=55+5*k

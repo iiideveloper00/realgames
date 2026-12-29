@@ -35,7 +35,12 @@ export class Terrain {
             vec2 e = abs(gp) / ${G / 2}.; float m = clamp((max(e.x, e.y) - .80) / .17, 0., 1.); vec2 odd = fract(gp * .5) * 2.; gp -= odd * m * sign(gp + .001) * 1.; }
           vec2 wxz = org + gp * cell; vec3 hh = hB(wxz); vec3 objectNormal = normalize(vec3(-hh.y, 1., -hh.z)); vN = objectNormal;`,
         begin_vertex: `vec3 transformed = vec3(wxz.x, hh.x, wxz.y);
-          { vec2 tuv = (wxz - uTrailC.xy) * uTrailC.z + .5; vec2 b = abs(tuv - .5); if (position.y < 4. && max(b.x, b.y) < .49) { vec4 t = textureLod(uTrail, tuv, max(0., log2(cell * uTrailC.z / uTrailC.w) + .6)); transformed.y += -t.r * .5 + t.g * .05 * (1. - smoothstep(.05, .35, t.r)); } 
+          { vec2 tuv = (wxz - uTrailC.xy) * uTrailC.z + .5; vec2 b = abs(tuv - .5); if (position.y < 4. && max(b.x, b.y) < .49) { vec4 t = textureLod(uTrail, tuv, max(0., log2(cell * uTrailC.z / uTrailC.w) + .6)); transformed.y += -t.r * (uSite.x == 2. ? .11 : .5) + t.g * .05 * (1. - smoothstep(.05, .35, t.r)); }
+            if(uSite.x==3.){
+              vec2 wind=wxz*vec2(.017,.079)+wxz.yx*vec2(.004,-.021);
+              float bank=textureLod(uNoise,wind,0.).r;
+              transformed.y+=.22*smoothstep(.39,.84,bank)*smoothstep(1.5,6.,length(wxz-uFocus.xz));
+            }
             float rv = textureLod(uSplat, wxz / ${HALF * 2}. + .5, 0.).a; if (rv > .50) { float wd = textureLod(uNoise, wxz * .021, 0.).r - .5, w2 = textureLod(uNoise, wxz * vec2(.11, .05), 0.).g - .5; transformed.y += (wd * .10 + w2 * .035) * smoothstep(.50, .62, rv); } else { transformed.y -= uThaw.y * .30 * smoothstep(.50, .44, rv); if (uWave.y > 0.) { float q = wxz.y - uWave.x + sin(wxz.x * .7) * .8; transformed.y += uWave.y * smoothstep(.50, .44, rv) * (exp(-q * q * .10) + .45 * smoothstep(0., 2., q) * exp(-max(q, 0.) * .06) * (.6 + .4 * sin(q * 1.7 + wxz.x))); } } }`,
       },
       // 只在用得到的地方才算：冰面、露岩、雪痕、閃點各自用 if 包起來，貼圖層級自己給（條件裡面自動算的層級會讓整段都得執行）
@@ -67,7 +72,11 @@ export class Terrain {
             if (ti > 0.) { float e = uTrailC.w * .75, l = max(0., lw - 8. + log2(uTrailC.z / uTrailC.w)); vec2 a = textureLod(uTrail, tuv + vec2(0., -e), l).rg, b = textureLod(uTrail, tuv + vec2(.866 * e, .5 * e), l).rg, c = textureLod(uTrail, tuv + vec2(-.866 * e, .5 * e), l).rg;   // 三個點就能定出這裡往哪邊斜
               vec3 h = vec3(a.x - a.y * .35, b.x - b.y * .35, c.x - c.y * .35); tr = (a.x + b.x + c.x) * .3333 * ti; tg = vec2((h.y - h.z) * 1.54, (h.y + h.z - 2. * h.x) * .889) * ti; } }
           gDip = tr; tg *= 1. - .62 * smoothstep(.25, .85, tr); snow = mix(snow, vec3(.52, .62, .78), clamp(tr * 1.05, 0., .55)); gMelt = 0.; vec2 gb = vec2(0.);
-          if (uThaw.x > .001) { float left = snowLeft(W, sp.r, lw); gMelt = 1. - left; if (left < .995) { // 雪化開的地面：乾草、新草、濕泥、樹下的苔
+          if (uThaw.x > .001) { float left = snowLeft(W, sp.r, lw); if(uSite.x==2.){
+                float thaw=smoothstep(.83,1.,uThaw.x);
+                left=max(left,(1.-thaw)*smoothstep(.57,.69,n0*.62+n1*.29+sp.r*.26));
+              }
+              gMelt = 1. - left; if (left < .995) { // 雪化開的地面：乾草、新草、濕泥、樹下的苔
               vec2 Wr=mat2(.82,.57,-.57,.82)*W, F=W*.93+vec2(n0,n1)*.42;
               float m=nz(W*.047,lw-4.4).g, j=nz(Wr*.163,lw-2.6).r;
               float blade=.58*nz(F,lw-.1).r+.42*nz(Wr*vec2(2.9,1.15)+m,lw+1.5).g;
@@ -76,10 +85,28 @@ export class Terrain {
                 smoothstep(.15,.85,uThaw.z*.78+m*.66+j*.24-.4));
               gr=mix(gr,vec3(.058,.046,.027),smoothstep(.52,.84,j*.52+m*.22+wet*.39));
               gr=mix(gr,vec3(.064,.089,.039),sp.r*.73)*(.55+.91*blade)* (1.-wet*.28-tr*.32);
+              if(uSite.x==2.){
+                gr=mix(gr*vec3(1.38,1.19,1.09),vec3(.48,.286,.105),smoothstep(.53,.82,m*.62+j*.5)*blade);
+                gr=mix(gr,vec3(.043,.026,.017),smoothstep(.03,.27,tr)*.91);
+              }
               snow=mix(gr,snow,left);
               gb=(textureLod(uND,F,lw-.1).rg-.5)*.64+(textureLod(uND,Wr*.163,lw-2.6).rg-.5)*.66;
             } }
           
+          if(uSite.x==3.){
+            vec2 wind=W*vec2(.017,.079)+W.yx*vec2(.004,-.021);
+            float bank=nz(wind,lw-3.7).r;
+            vec2 dn=textureLod(uND,wind,lw-3.7).rg-.5;
+            gWN=normalize(gWN-vec3(.16*dn.x-.19*dn.y,0.,dn.y*.72));
+            snow*=.83+.26*bank+.06*n1;
+          }
+          if(uSite.x==1.){
+            vec2 D=W-vec2(168.,318.);
+            float b=-dot(D,uSite.yz),x=dot(D,vec2(uSite.z,-uSite.y))+.36;
+            float nest=length(vec2(x*.6,(b-.42)*.87))+.26*(n1-.5);
+            snow=mix(snow,vec3(.24,.132,.046)*(.49+n1),1.-smoothstep(.7,1.11,nest));
+            snow*=1.-.93*smoothstep(2.5,5.35,b)*(1.-smoothstep(3.,5.,abs(x)));
+          }
           gRock = 0.; vec3 rN = gWN;
           if (gWN.y < .95) { // 陡坡露岩：山腰以上、或谷壁
             vec2 q = textureLod(uHN, W / ${HALF * 2}. + .5, 0.).rg * 2. - 1.; vec3 wn1 = max(abs(W.x), abs(W.y)) < ${HALF - 2}. ? vec3(q.x, sqrt(max(.01, 1. - dot(q, q))), q.y) : gWN; float w = wn1.z * wn1.z / max(1e-4, wn1.x * wn1.x + wn1.z * wn1.z) + (ign(gl_FragCoord.xy) - .5) * .5, lod = log2(max(length(dpx), length(dpy)) * 256. * .31 + 1e-4); vec3 r0 = rockH(vWP, w, lod); 

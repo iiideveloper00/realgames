@@ -36,7 +36,10 @@ export class Creature {
   constructor(public env: Env, public kind: Kind, coat: string | Coat, scale = 1, shape?: Animal['sp']) { this.a = new Animal(env.stage.scene, kind, coat, scale, shape); this.spec = SPEC[kind]; this.a.rig.onFoot = (i, p, y, v) => this.foot(i, p, y, v) }
   get pos() { return this.a.rig.pos } get yaw() { return this.a.rig.yaw } get speed() { return this.a.rig.speed } get rig() { return this.a.rig }
   get airborne() { return this.air > 0 || this.airV > 0 }
-  place(x: number, z: number, yaw: number) { this.a.rig.place(x, z, yaw, this.env.ground); this.floe = null; this.swim = false; this.dive = 0; this.wantYaw = yaw; this.wantSpeed = 0; this.air = this.airV = this.lunge = this.stun = this.fallen = 0 }
+  place(x: number, z: number, yaw: number) { this.a.rig.place(x, z, yaw, this.env.ground); this.floe = null; this.swim = false; this.dive = 0; this.wantYaw = yaw; this.wantSpeed = 0; this.air = this.airV = this.lunge = this.stun = this.fallen = 0
+    this.shoveX = this.shoveZ = this.vx = this.vz = this.jam = this.jamT = this.skid = 0
+    this.rig.airY = this.rig.airPitch = this.rig.want.air = 0
+  }
   scent(kind: ScentKind) { this.trail = this.env.stage.scent.add(kind); return this.trail }
   face(p: P2) { this.wantYaw = Math.atan2(p.x - this.pos.x, p.z - this.pos.z) }
   screenMove = false
@@ -53,6 +56,8 @@ export class Creature {
   private foot(i: number, p: THREE.Vector3, yaw: number, v: number) {
     if (this.swim) return
     const S = this.env.stage, s = this.a.rig.scale, rd = riverDist(p.x, p.z), d = snowDepth(p.x, p.z, rd), near = dist(p, S.cam.position) < 60
+    if (near && rd>0 && d<=.016 && U.uSite.value.x===2)
+      S.trail.stamp(p.x,p.z,yaw,this.spec.pr*s*1.24,this.spec.print,.31)
     if (rd > -.4 && d > .016) { const e = d * (1 - packedAt(p.x, p.z) * .72); S.trail.stamp(p.x, p.z, yaw + rand(-.1, .1), this.spec.pr * s * (1.05 + d * .8), this.spec.print, clamp(.22 + e * 1.6, 0, 1)); if (e > .24) S.trail.stamp(this.pos.x - Math.sin(yaw) * .2, this.pos.z - Math.cos(yaw) * .2, yaw, .17 * s * Math.sqrt(this.spec.mass) + .08, Print.Plow, clamp((e - .16) * 1.35, 0, .66), 2.4)
       const k = pk(p.x, p.z); packed[k] = Math.min(255, packed[k] + 34 * Math.min(2, this.spec.mass) + 12)
       if (near && v > 3.5 && !(i & 1)) S.puffs.emit(p.x, p.y + .05, p.z, -Math.sin(yaw) * v * .18 + rand(-.4, .4), rand(.6, 1.5), -Math.cos(yaw) * v * .18 + rand(-.4, .4), rand(.4, .8), .05, .18 + d * .6 + v * .012, .30 + d * .5, 3); if (near && v > 8.5) for (let q = 0; q < 2; q++) S.puffs.emit(p.x + rand(-.1, .1), p.y + .08, p.z + rand(-.1, .1), -Math.sin(yaw) * v * .34 + rand(-.9, .9), rand(1.3, 2.7), -Math.cos(yaw) * v * .34 + rand(-.9, .9), rand(.45, .95), .04, (.20 + d * .7) * Math.sqrt(s * Math.min(2, .4 + this.spec.mass * .6)), .42 + d * .4, 4.4) }

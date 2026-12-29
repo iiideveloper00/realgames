@@ -1,8 +1,29 @@
 // Node 24. 真正的選單、PointerEvent 處理、相機投影、雪地碰撞和關卡狀態機，不啟動 WebGL。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import postcss from 'postcss'
 import {fieldGame, frame, valleyHome, S, VIEW, Forest, THREE, noop} from './round7.test.mjs?fixture'
+const {daily,dayNo,keyOf,wild,harder,rng}=await import('../src/game/daily.ts')
+const {open}=await import('../src/game/clan.ts')
+const types=['hare','elk','patrol','musk','gorge','cub','floe','ski','herding','pass','raven']
+const choices=[...types,'rush','relay','chorus']
+const newPlaces=['ford','haven']
+const levels=[...Array.from({length:17},(_,i)=>i+1),...types.map(t=>'day-'+t),...choices.flatMap(t=>['free-'+t,'hard-'+t]),'side-elk',18,19,...newPlaces.flatMap(t=>['day-'+t,'free-'+t,'hard-'+t])]
+function outing(g,id,seed){
+  const [kind,type]=id.split('-')
+  if(kind==='side')return wild(type,20) // 岔路在出發後 55 公尺，靠近原來的獵鹿路線。
+  if(kind==='day'){
+    for(let i=0;i<90;i++){
+      const t=daily(keyOf(dayNo('2026-12-27')+i),open())
+      if(t.type===type)return t
+    }
+    throw Error(id)
+  }
+  const t=type==='relay'||type==='chorus'?g.den.tale(type==='relay'?true:'chorus'):wild(type,seed)
+  return kind==='hard'?harder(t):t
+}
+Math.random=rng(28)
 const forest=new Forest(new THREE.Scene())
 await forest.scatter()
 forest.makeRocks()
@@ -27,10 +48,13 @@ function click(g,key){
   assert.ok(b,key)
   b.dispatchEvent(new Event('click'))
 }
-async function start(ch,w,h,titleOnly=false){
+async function start(ch,w,h,titleOnly=false,resume=false,seed=7){
   innerWidth=VIEW.w=w;innerHeight=VIEW.h=h
-  const g=fieldGame(),{root}=g.touch
+  const g=fieldGame(resume),{root}=g.touch
   g.connect()
+  const available=new Set(['wolf'])
+  g.need=async(kinds=['pup'])=>{for(const kind of kinds)available.add(kind)}
+  g.available=available
   g.stage.forest=forest;g.stage.frustum=new THREE.Frustum()
   g.stage.cam.aspect=w/h;g.stage.cam.updateProjectionMatrix()
   g.hud.fade=async()=>{}
@@ -41,7 +65,10 @@ async function start(ch,w,h,titleOnly=false){
   g.stage.spring.burst=noop
   g.stage.spring.hawk={flush:noop,put:noop}
   g.env.iceAt=(x,z)=>!g.holes.some(o=>Math.hypot(x-o.x,z-o.z)<o.r)
-  S.m=ch-1;S.den=ch>3;S.done=ch>4
+  if(!resume){
+    S.m=typeof ch==='number'?ch-1:19;S.den=S.m>=3;S.done=S.m>=4
+    if(typeof ch==='string')S.best[ch.split('-')[1]]=3
+  }
   if(ch===3)S.traits=['legs','nose']
   const rect=(x,y,width,height)=>({x,y,width,height,left:x,top:y,right:x+width,bottom:y+height})
   const stick=root.querySelector('.stick'),paw=root.querySelector('.b1')
@@ -50,6 +77,11 @@ async function start(ch,w,h,titleOnly=false){
   g.state='title';g.titlePanel()
   assert.ok(root.querySelector('.peakTitle'))
   if(titleOnly)return g
+  if(!resume&&typeof ch==='string'){
+    await g.trip(outing(g,ch,seed))
+    assert.equal(g.state,'play')
+    return g
+  }
   let started
   const play=g.play.bind(g)
   g.play=()=>started=play()
@@ -59,10 +91,11 @@ async function start(ch,w,h,titleOnly=false){
   globalThis.requestAnimationFrame=noop;g.hud.later=noop
   await started
   assert.equal(g.state,'play')
-  assert.equal(g.mission.T?.story??S.m+1,ch)
+  if(typeof ch==='number')assert.equal(g.mission.T?.story??S.m+1,ch)
   return g
 }
 function verify(g){
+  for(const c of g.all())assert.ok(g.available.has(c.kind==='bison'?'musk':c.kind),'尚未載入 '+c.kind)
   const n=g.guide,{x,y,edge}=n.marker,{w,h}=VIEW,q=n.goal
   if(n.opening||g.inCine||n.finished){
     const cls=n.opening?'preview':g.inCine?'cinema':'finale'
@@ -72,6 +105,7 @@ function verify(g){
   }
   const badge=g.hud.root.querySelector('.mk')
   assert.ok(q&&Number.isFinite(q.x+q.z+n.distance)&&n.mark,'目標')
+  assert.ok(Math.abs(n.distance-Math.hypot(q.x-g.player.pos.x,q.z-g.player.pos.z))<.001,'距離要算到真正目標')
   const icons=n.plan[0]
   assert.equal(new Set(icons).size,3)
   if(n.action&&icons.includes(n.action))assert.equal(icons[n.lastCell],n.action,'亮起的是目前的動作')
@@ -117,7 +151,7 @@ function verify(g){
       assert.ok(!badge.querySelector('i').style.transform,'箭頭朝下')
     }
   }
-  assert.ok(n.route.points.length&&n.route.points.at(-1)===q)
+  assert.ok(n.route.points.length&&(n.route.direct?n.route.points.at(-1)===q:n.route.destination===q&&n.route.points.at(-1)!==q))
   const dots=n.dots.filter(d=>d.style.opacity==='1')
   assert.equal(dots.length,n.dotCount)
   for(const dot of dots)assert.match(dot.style.transform,/^translate\(\d+px,\d+px\)$/)
@@ -145,11 +179,23 @@ function verify(g){
     assert.ok(Math.abs(x-(w-74))>=78||Math.abs(y-(h-74))>=78,'按鍵遮住目標')
   }
 }
-async function run(ch,mode,w,h){
-  let seed=20261229+ch
+async function run(ch,mode,w,h,chaos=0){
+  let seed=20261229+levels.indexOf(ch)+1+chaos
+  const random=rng(seed), tried=new Set()
+  let backAt=0,corner,loaded=false,interrupts=0
+  const reloadAt=(chaos===89?11:5)+random()*4
   Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  const g=await start(ch,w,h),n=g.guide,{root,canvas,send}=g.touch
-  const hand=root.querySelector('.hand'),button=root.querySelector('.b1')
+  let g=await start(ch,w,h,false,false,chaos||7),n,root,canvas,send,hand,button
+  let missing=0,empty=0,jumps=0,mismatch=0,prev,still=0
+  function bind(){
+    n=g.guide
+    ;({root,canvas,send}=g.touch)
+    hand=root.querySelector('.hand');button=root.querySelector('.b1')
+    const failFn=g.fail.bind(g)
+    g.fail=why=>{failFn(why);if(g.state==='fail')fail++}
+    prev=null
+  }
+  bind()
   let corrected=false,down=false,first=Infinity,last=0,gap=0,checks=0,fail=0,t=0,next=0,key='',due=0,progress='',best=Infinity,manual=0,furthest=0
   const stop=()=>{if(down)send(canvas,'up',108,h-85,1);down=false}
   function steer(x,y){
@@ -157,18 +203,63 @@ async function run(ch,mode,w,h){
     send(canvas,'move',108+x*58,h-85+y*58,1)
   }
   function tap(el,x,y){stop();send(el,'down',x,y,2);send(el,'up',x,y,2);next=t+.72;manual++}
-  const failFn=g.fail.bind(g)
-  g.fail=why=>{failFn(why);if(g.state==='fail')fail++}
   for(let i=0;i<7200&&g.state==='play';i++){
     t=i*dt
     const m=g.mission,mark=n.marker
     const hit=()=>tap(button,w-74,h-74)
     const prompt=hand.classList.contains('on')?hand.className:m.hand?.classList?.contains('show')?'post':''
     if(prompt!==key){key=prompt;due=t+1}
-    if(mode==='d'&&t===8)stop()
+    const active=!g.inCine&&!n.opening&&!n.finished
+    const task=[m.step,m.index,m.n,m.missing,m.wave,m.round,!!g.carrying,n.mark==='dig'].join()
+    // 合唱只有六拍，最後一拍就已經存成勝利，最晚在中間離開。
+    const leave=ch==='side-elk'&&chaos===89 ? m.stat.extra===2 : t>=reloadAt || m.step==='chorus' && m.n>=3
+    if(chaos && active && !loaded && leave && (S.run?.cp??S.cp)!==99){
+      stop();g.pause();click(g,'out');click(g,'yes');await Promise.resolve()
+      assert.equal(g.state,'title')
+      const saved=[S.m,S.cp,S.run?.cp,S.run?.T.key,S.run?.T.seed,S.run?.stat.extra]
+      g=await start(ch,w,h,false,true)
+      assert.deepEqual([S.m,S.cp,S.run?.cp,S.run?.T.key,S.run?.T.seed,S.run?.stat.extra],saved,'續玩檢查點')
+      loaded=true;bind();interrupts++
+      continue
+    }
+    if(chaos && active && !tried.has(task)){
+      tried.add(task);interrupts++;stop()
+      switch(Math.floor(random()*4)){
+        case 0:hit();break
+        case 1:{
+          // 朝路旁最近的樹幹或岩石推，空曠處就往反方向走。
+          const p=g.player.pos
+          corner=undefined
+          let nearest=10
+          for(const list of [forest.trees,forest.rocks])for(const c of list){
+            const dx=c.x-p.x,dz=c.z-p.z
+            if(Math.abs(dx)>12||Math.abs(dz)>12)continue
+            const d=Math.hypot(dx,dz)
+            if(d<nearest && Math.cos(Math.atan2(dx,dz)-n.angle)<.3){nearest=d;corner=c}
+          }
+          backAt=t+1+random()*1.5
+          break
+        }
+        case 2:g.pause();click(g,'go');break
+        case 3:{
+          const time=g.env.t
+          g.background(true)
+          for(let j=0;j<200;j++)g.step(.05)
+          assert.equal(g.env.t,time)
+          g.background(false)
+          if(g.state==='pause')click(g,'go')
+          break
+        }
+      }
+      assert.equal(g.state,'play')
+    }else if(t<backAt){
+      const p=g.player.pos,a=(corner?Math.atan2(corner.x-p.x,corner.z-p.z):n.angle+Math.PI)-g.camYaw
+      steer(-Math.sin(a),-Math.cos(a))
+    }
+    else if(mode==='d'&&t===8)stop()
     else if(mode==='d'&&t<8)steer(Math.sin(n.angle-g.camYaw),Math.cos(n.angle-g.camYaw))
     else if(g.inCine||n.opening)stop()
-    else if(mode==='e'&&m.step==='followBird'&&m.index===0&&m.st<7.5){
+    else if(mode==='e'&&(m.step==='followBird'&&m.index===0 || newPlaces.includes(n.key)&&m.step==='fetch'&&!g.carrying&&!corrected)&&m.st<7.5){
       // 看完第一次盤旋才反推，模擬持續按錯方向，不放手也要轉回來。
       steer(Math.sin(n.angle-g.camYaw),Math.cos(n.angle-g.camYaw))
       if(n.away>6.1){assert.ok(n.auto);corrected=true}
@@ -191,18 +282,32 @@ async function run(ch,mode,w,h){
       const dx=mark.x-w/2,dy=mark.y-h*.74,len=Math.hypot(dx,dy)||1
       steer(dx/len,dy/len)
     }
-    if(ch===17)g.player.pos.y=g.env.ground(g.player.pos.x,g.player.pos.z)
+    // CPU 模擬略過 Animal.update，補回渡鴉鏡頭需要的貼地高度。
+    if(n.key==='raven'||newPlaces.includes(n.key))g.player.pos.y=g.env.ground(g.player.pos.x,g.player.pos.z)
     frame(g,dt)
     if(g.state!=='play')break
     if(ch===17&&mode==='a'){
       for(const p of [g.player.pos,m.bird])assert.ok(g.proj(p.x,p.y,p.z).on,JSON.stringify({w,h,t,step:m.step,p}))
     }
     if(i%10===0){verify(g);checks++}
-    const sig=[m.step,m.feat,m.shieldingPup,!!g.carrying,m.missing,g.howled,g.pounced,!!g.scentT].join()
+    if(!g.inCine&&!n.opening&&!n.finished){
+      const q=n.goal,p=g.player.pos,b=n.badge
+      const valid=q&&q!==p&&Number.isFinite(q.x+q.z+mark.x+mark.y+n.distance)&&b.style.opacity==='1'&&(n.route.direct?n.route.points.at(-1)===q:n.route.destination===q&&n.route.points.at(-1)!==q)
+      empty=valid?0:empty+dt
+      missing=Math.max(missing,empty)
+      if(n.steps.querySelector('.current')?.dataset.icon!==(n.action||n.mark))mismatch++
+      // 相同目標、角色、視角都靜止時，來回跳動也要計入。
+      if(prev&&prev.x===q.x&&prev.z===q.z&&p.x===prev.px&&p.z===prev.pz&&prev.yaw===g.camYaw&&prev.edge===mark.edge&&!n.peek){
+        still+=dt
+        if(still>1&&Math.hypot(prev.u-mark.x,prev.v-mark.y)>12)jumps++
+      }else still=0
+      prev={x:q.x,z:q.z,px:p.x,pz:p.z,yaw:g.camYaw,u:mark.x,v:mark.y,edge:mark.edge}
+    }else {empty=still=0;prev=null}
+    const sig=[m.step,m.feat,m.shieldingPup,!!g.carrying,m.missing,m.got,m.round,m.stat.extra,m.hop,Math.floor(g.bear?.resolve*10),Math.floor(m.will*10),m.solid,m.old?.hits].join()
     if(sig!==progress){progress=sig;last=t;best=n.distance;if(process.env.TRACE)console.log(t.toFixed(1),sig,Math.round(n.distance),n.action)}
     if(n.distance<best-1){last=t;best=n.distance}
     if(m.at>furthest+1){furthest=m.at;last=t}
-    if(!n.opening && (S.hands.raven || S.hands.move || S.hands.post || S.hands.echoHowl || S.hands.echoJump || g.howled>0 || S.hands.slopeSlide))first=Math.min(t,first)
+    if(g.input.enabled&&!g.hidden&&!g.inCine&&!n.opening)first=Math.min(t,first)
     gap=Math.max(gap,t-last)
     if(process.env.TRACE&&i%100===0)console.log(' ',t,m.step,n.action,g.hud.asks,n.idle.toFixed(1),n.distance.toFixed(1),g.player.pos.toArray().map(Math.round),n.angle.toFixed(1),g.camYaw.toFixed(1),key)
     if(t-last>16)throw Error([mode,ch,t,m.step,n.distance,n.action,'沒有進展'].join(' '))
@@ -210,7 +315,20 @@ async function run(ch,mode,w,h){
   }
   stop()
   assert.ok(['choose','end'].includes(g.state),[ch,g.state,g.mission?.step,t])
-  assert.ok(first<=10&&gap<=15&&fail===0,JSON.stringify({mode,ch,first,gap,fail}))
+  assert.ok(first<=3.05&&gap<=15&&fail===0&&missing<=2&&!jumps&&!mismatch,JSON.stringify({mode,ch,first,gap,fail,missing,jumps,mismatch}))
+  if(chaos)assert.ok(loaded&&interrupts>1)
+  if(ch==='side-elk'){
+    assert.equal(g.mission.stat.extra,2,'埋鹿岔路沒挖到')
+    assert.ok(S.hands.dig,'親手挖出才算學會')
+  }
+  if(newPlaces.includes(n.key)){
+    const day=n.key==='ford',count=day?3:2
+    assert.equal(S.hands.bridge,1)
+    assert.ok(S.hands.carry>=count)
+    assert.equal(S.hands.drop,count)
+    if(mode==='e')assert.ok(corrected,'反推六秒後帶回河岸')
+    if(ch===18||ch===19)assert.ok(day?t>=120&&t<=180:t>=180&&t<=300)
+  }
   if(ch===17){
     assert.equal(S.hands.raven,7);assert.equal(S.hands.dig,1)
     assert.ok(t>=180&&t<=300)
@@ -224,7 +342,7 @@ async function run(ch,mode,w,h){
     await Promise.resolve()
     assert.equal(g.state,'title');assert.ok(g.hud.root.querySelector('[data-k=go]'))
   }
-  console.log([w+'×'+h,ch,mode,first.toFixed(2),gap.toFixed(2),fail,t.toFixed(2),checks,manual].join('\t'))
+  console.log([w+'×'+h,ch,mode+(chaos||''),first.toFixed(2),gap.toFixed(2),missing.toFixed(2),jumps,mismatch,fail,t.toFixed(2),checks,manual,interrupts].join('\t'))
 }
 // 讀取實際樣式的按區尺寸，以相同 DOM 走暫停、換手、拿回控制和確認頁。
 function layout(w,h){
@@ -246,7 +364,7 @@ async function checks(w,h){
   assert.ok(css.nodes.some(r=>r.selector==='.simple.preview .bars'&&r.nodes.some(d=>d.prop==='display'&&d.value==='none')))
   // 同一秒每格累加實際標記的位移，來回跳回原位也會超標。
   const still=await start(1,w,h)
-  for(let i=0;i<160&&(still.guide.opening||still.inCine);i++)frame(still)
+  for(const p of [still.player.pos,still.mission.lead()])assert.ok(still.proj(p.x,p.y+.6,p.z).on,'首幀要看得到頭狼和細雪')
   assert.ok(!still.guide.opening&&!still.inCine)
   let travel=0
   const p0=still.player.pos.clone(),q0=still.guide.goal.clone()
@@ -260,16 +378,21 @@ async function checks(w,h){
   assert.ok(travel<=4,'靜止一秒移動 '+travel+' px')
   assert.ok(!css.nodes.some(r=>r.selector?.includes('.mk.bounce')&&r.nodes.some(d=>d.prop==='animation')))
   console.log(w+'×'+h,'靜止一秒',travel.toFixed(2),'px')
+  const {send:push,canvas:surface}=still.touch
+  push(surface,'down',100,h-76);push(surface,'move',100,h-132)
+  for(let i=0;i<180&&!still.inCine;i++)frame(still)
+  assert.ok(still.inCine&&still.mission.step==='meet'&&still.player.pos.distanceTo(p0)>1)
+  assert.ok(still.cineDur<=1.65)
+  push(surface,'up',100,h-132)
+  push(surface,'down',w/2,h/2);push(surface,'up',w/2,h/2)
+  frame(still)
+  assert.ok(!still.inCine&&still.mission.step==='howl'&&!S.hands.howl,'點掉會合後還要自己嚎叫')
   const g=await start(1,w,h),n=g.guide
   assert.equal(g.hud.root.querySelectorAll('.btns button').length,1)
-  for(let i=0;i<240&&!n.auto;i++){
+  for(let i=0;i<480&&!n.auto;i++){
     frame(g)
-    const p=g.stage.cam.position
-    if(n.opening){
-      const near=forest.trees.filter(t=>Math.hypot(t.x-p.x,t.z-p.z)<=4)
-      if(i===8)assert.ok(near.some(t=>t.kind===1&&t.h>16),'重現第一幕擋住鏡頭的雲杉')
-      for(const t of near)assert.ok(forest.masked.has(t),'開場鏡頭四公尺內不畫樹')
-    }else assert.equal(forest.masked.size,0)
+    assert.ok(!n.opening)
+    assert.equal(forest.masked.size,0)
   }
   assert.ok(n.auto)
   assert.ok(!S.hands.move)
@@ -354,8 +477,30 @@ async function scenes(){
   }
   console.log('截圖流程',shots.length,shots.join('、'))
 }
-if(!process.argv[2]){await scenes();await outings()}
-if(!process.argv[2])for(const [w,h] of sizes)await checks(w,h)
-console.log('螢幕 章 玩家 首次成功 最長停滯 失敗 完成秒數 檢查次數 點擊')
-for(const [w,h] of sizes)for(const ch of (process.argv[2]||'1,2,3,8,15,16,17').split(',').map(Number))
-  for(const mode of process.argv[3]||(ch===17?'abcde':'abcd'))await run(ch,mode,w,h)
+const begin=performance.now()
+if(!process.argv[2]){
+  await scenes();await outings()
+  for(const [w,h] of sizes)await checks(w,h)
+  console.log('螢幕 章 玩家 可操作 最長停滯 無目標 亂跳 錯圖 失敗 完成秒數 檢查次數 點擊 干擾')
+  const status=await Promise.all([0,1,2,3].map(k=>new Promise(resolve=>{
+    const group=levels.filter((_,i)=>i%4===k)
+    spawn(process.execPath,[process.argv[1],group.join(',')],{stdio:'inherit',windowsHide:true}).on('exit',resolve)
+  })))
+  const elapsed=(performance.now()-begin)/1000
+  console.log(levels.length,'個情境，耗時',elapsed.toFixed(1),'秒')
+  if(status.some(code=>code!==0)||elapsed>180)process.exitCode=1
+}else{
+  const select=process.argv[2].split(',').map(k=>Number(k)||k)
+  let failed=0
+  for(const ch of select)for(const mode of process.argv[3]||(ch>=17||newPlaces.includes(ch.toString().split('-')[1])?'abcdef':'abcdf')){
+    assert.ok(levels.includes(ch)&&'abcdef'.includes(mode))
+    for(const seed of mode==='f'?[17,43,89]:[0]){
+      const screens=!seed&&[1,2,3,8,15,16,17,18,19].includes(ch)?sizes:[sizes[seed===43?1:seed===89?2:0]]
+      for(const size of screens){
+        try{await run(ch,mode,...size,seed)}
+        catch(e){failed++;console.error('FAIL',ch,mode+seed,e.stack.slice(0,600))}
+      }
+    }
+  }
+  if(failed)process.exitCode=1
+}

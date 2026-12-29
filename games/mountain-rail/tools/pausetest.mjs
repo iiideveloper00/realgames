@@ -82,21 +82,21 @@ test('雪山換場即使著色器已熱，也先畫新雪地再揭幕', async t 
   assert.deepEqual(log, [true, snow.g, false])
 })
 
-test('載入順序：鋪完雪、橋站、全部車輛、貼圖與離屏繪製，最後才放行', async () => {
-  const log = []
+test('首頁雪景完成就能出發，第一關不用等遠站，其他關卡重用同一次鋪路',async()=>{
+  const {MISSIONS}=await import('../src/missions.ts')
+  const log=[]
   let release
-  const g = game({ hot: false, snowRun: (function* () { log.push('snow'); yield; log.push('snow-end') })(),
-    w: { later: () => log.push('road'), upload: () => log.push('textures'), warm: () => log.push('draw'),
-      settle: () => new Promise(r => { release = r }) },
-    warm: async () => { await Promise.resolve(); log.push('cars') } })
+  const g=game({save:{},at0:MISSIONS[0],hot:false,snowRun:(function*(){log.push('snow');yield;log.push('snow-end')})(),
+    w:{later:()=>{log.push('road');return new Promise(r=>{release=r})}}})
   await g.prepareScene()
-  const done = g.prepareRoad()
-  await new Promise(setImmediate)
-  assert.deepEqual(log, ['snow', 'snow-end', 'road', 'cars', 'textures', 'draw'])
-  assert.equal(g.hot, false)
-  release()
-  await done
-  assert.equal(g.hot, true)
+  await g.ready(MISSIONS[0])
+  assert.deepEqual(log,['snow','snow-end'])
+  const done=g.prepareRoad()
+  assert.equal(g.ready(MISSIONS[1]),done)
+  assert.equal(g.hot,false)
+  release();await done
+  assert.deepEqual(log,['snow','snow-end','road'])
+  assert.equal(g.hot,true)
 })
 
 // DOM 僅提供事件與繪圖表面。UI 自己綁定按鈕、更新可見狀態和示範。
@@ -584,7 +584,11 @@ for(const manual of [false,true])test('雪簷優先，一按噴完，只有手�
   const {g,S,fig,ledge}=await rescueScene()
   g.plan(.05);assert.equal(g.guide.action,'ledge')
   if(manual)g.ui.onAct()
-  else for(let i=0;i<200;i++)g.plan(.05)
+  else {
+    for(let i=0;i<200;i++)g.plan(.05)
+    assert.ok(!S.crewTarget)
+    g.ui.onHelp()
+  }
   assert.equal(S.crewTarget,ledge.pos)
   for(let i=0;i<50 && !ledge.st;i++)g.plough(.05,4)
   assert.ok(ledge.hp<=0)
@@ -628,7 +632,10 @@ test('R14-01 雪崩實際追逐等待十秒，打碎雪球後恢復行駛', asyn
   for(let j=0;j<500 && g.guide.action!=='ava';j++) g.tick(.05)
   assert.equal(g.guide.action,'ava')
   const pos=g.sim.s
-  for(let j=0;j<230 && !S.hits;j++) g.tick(.05)
+  for(let j=0;j<200;j++)g.tick(.05)
+  assert.ok(!S.hits)
+  g.ui.onHelp()
+  for(let j=0;j<30 && !S.hits;j++)g.tick(.05)
   assert.ok(S.hits && g.sim.s>pos && !g.did('ava'))
 })
 test('R14-02 鎖停滯有重試出口，遲到的回呼無效，損毀紀錄可升級', async t => {
@@ -815,6 +822,8 @@ test('雪線調度救援不記學會，暫停及錯按不通關',async()=>{
   for(let i=0;i<190;i++)g.tick(.05)
   assert.equal(g.code,0)
   for(let i=0;i<12;i++)g.tick(.05)
+  assert.equal(g.code,0)
+  g.ui.onHelp()
   assert.equal(g.code,1)
   g.signalTap(0)
   assert.ok(!g.routing && !g.did('dispatch'))
@@ -888,14 +897,20 @@ async function lastLeg(ck=dispatchPoint) {
   const g=await journey(tab,false,(await import('../src/missions.ts')).MISSIONS[9],true)
   return {g,tab}
 }
-test('R16-01 進站區保留安全點，過站失敗那一格不存，舊死點能重試',async()=>{
+test('R16-01 進站區保留安全點，過站可點箭頭倒回，過站那一格不存，舊死點能重試',async()=>{
   const {g,tab}=await lastLeg()
-  g.sim.q[0]=1263
+  const moveTo=at=>{const d=at-g.sim.s;g.sim.q=g.sim.q.map(q=>q+d)}
+  moveTo(1263)
   g.point(false,g.sim.s)
   const point=tab.load().ck.pos
-  g.sim.q[0]=1339
+  moveTo(1339)
   g.tick(0)
-  assert.equal(g.failWhy,'missed')
+  assert.equal(g.failWhy,'')
+  assert.equal(g.guide.action,'back')
+  assert.ok(!g.ui.el.context.matches('.hide'))
+  g.ui.onAct()
+  for(let n=0;n<900 && !g.dw;n++)g.tick(.05)
+  assert.ok(g.dw && Math.abs(g.sim.s-1168)<.1 && !g.failWhy,JSON.stringify([g.sim.s,g.failWhy,g.guide.action,g.guide.backing,g.st]))
   assert.equal(tab.load().ck.pos,910)
   assert.equal(point,910)
   const {g:retry}=await lastLeg({...dispatchPoint,pos:1339,vel:12})
@@ -1171,7 +1186,7 @@ test('追車太急撞開、太慢溜走、中斷長按與司爐救援不記學�
   assert.equal(c.step(.05,0,0,I,false,false,0),'escaped')
   const tab=await page(), g=await rescueTrip(tab)
   g.rescueAt('match')
-  for (let n=0;n<60*65 && !g.chase.linked;n++) g.tick(1/60)
+  for (let n=0;n<60*65 && !g.chase.linked;n++) { g.tick(1/60); if(g.guide.helped && g.guide.action)g.ui.onHelp() }
   assert.ok(g.chase.linked && g.chase.aided)
   assert.ok(!g.save.seen.includes('x:couple'))
 })
@@ -1322,7 +1337,7 @@ test('R20 接掛後提早煞停，重播後才鬆煞車，暫停不計時也不�
   g.pause();ui.frozen=true;run(45);ui.frozen=false;run(5);assert.equal(g.st,'pause')
   g.resume();run(3);assert.ok(g.guide.helped>0)
   assert.equal(ui.inp.brake,1)
-  run(4)
+  ui.onHelp();run(4)
   assert.ok(g.sim.v>0 && !tab.load().seen.includes('x:brkDown'))
 })
 
@@ -1354,6 +1369,12 @@ test('R20 追車失敗後重試、暫停重來，音效恢復且不把手煞車�
   let silent=false
   g.au=new Proxy({suspend:()=>silent=true,resume:()=>silent=false},{get:(o,k)=>o[k]??noop})
   g.save.set.precise=true
+  const start=g.sim.s, rear=g.chase.rear
+  for(let i=0;i<32*30;i++)g.tick(1/30)
+  assert.ok(g.st==='drive' && g.sim.s===start && g.chase.rear===rear && !g.failWhy)
+  // 先由玩家起步，再故意煞住讓前車溜走，重試仍應恢復音效。
+  g.ui.setLever(1);for(let i=0;i<30;i++)g.tick(1/30)
+  g.ui.setLever(-1)
   for(let i=0;i<32*30 && g.st==='drive';i++) g.tick(1/30)
   assert.equal(g.st,'fail')
   g.press('re')
@@ -1517,6 +1538,8 @@ test('運木線外層暫停、逾時協助與正式測量入口隔離',async t=>
   g.ui.frozen=true;g.tick(50);g.ui.frozen=false
   assert.equal(g.timber.load.offsets.length,0)
   for(let i=0;i<210;i++) g.tick(.05)
+  assert.equal(g.timber.load.assists,0)
+  g.ui.el.helper.send('pointerdown',9);g.ui.el.helper.send('pointerup',9)
   assert.equal(g.timber.load.assists,1)
   assert.ok(!tab.load().seen.includes('x:hoist'))
   const before=tab.disk.get(key),api=tab.measurementAPI(g)
@@ -1530,6 +1553,8 @@ test('吊木只代做一步，多指都放開才重新計時，自己做對後�
   const tab=await page(),g=await lumberTrip(tab),u=g.ui
   const run=n=>{for(let i=0;i<n*20;i++)g.tick(.05)}
   run(40)
+  assert.equal(g.timber.load.offsets.length,0)
+  u.onHelp();run(2)
   assert.equal(g.timber.load.offsets.length,1)
   assert.ok(!g.did('hoist'))
   u.onAct()
@@ -1626,6 +1651,8 @@ test('霧中推車只在接觸後生效，停住只幫一步，隔離量測存�
   assert.ok(!g.fog.pushed)
   u.frozen=false
   for(let i=0;i<25*60;i++)g.tick(1/60)
+  assert.ok(!g.fog.pushed && g.guide.helped)
+  u.onHelp()
   assert.ok(g.fog.pushed && g.guide.awaitInput && !g.did('push') && !g.sim.v)
   const root=g.fog.root, old=g.windows.slice()
   G.fog('contact')
@@ -1681,4 +1708,107 @@ test('雪崩移動目標的光路每秒至多更新十四次，換操作即重�
   assert.ok(draws>=11 && draws<=14)
   a.key='next';a.target=500;a.project(DD,422,cam,1)
   assert.equal(a.to,500)
+})
+test('跨年岔路初見不代按，學過才在十秒幫一步，切背景不計時',async()=>{
+  const tab=await page(),g=await lumberTrip(tab),G=tab.measurementAPI(g),u=g.ui
+  const tick=n=>{for(let i=0;i<n*60;i++)g.tick(1/60)}
+  G.eve('yard','fork')
+  tick(13)
+  assert.ok(!g.eve.thrown && !g.did('turn') && g.guide.helped)
+  g.assistStep();tick(1)
+  assert.ok(g.eve.thrown && !g.did('turn') && g.guide.awaitInput)
+  G.eve('yard','fork')
+  u.onAct();tick(1)
+  assert.ok(g.eve.thrown && g.did('turn'))
+  G.eve('lake','fork')
+  tick(8)
+  const before=[g.eve.wait,g.clk,g.sim.s]
+  u.letGo();u.frozen=true;tick(7);u.frozen=false
+  assert.deepEqual([g.eve.wait,g.clk,g.sim.s],before)
+  tick(1)
+  assert.ok(!g.eve.thrown)
+  tick(1.2)
+  assert.ok(g.eve.thrown && g.eve.aided && g.guide.awaitInput)
+  tick(92)
+  assert.equal(g.eve.done,1)
+  assert.ok(!g.eve.thrown && g.guide.awaitInput)
+})
+test('測量直達煙火，離開恢復原地形、原軌道與正式進度',async()=>{
+  const {buildHeightfield}=await import('../src/heightfield.ts')
+  const {DA}=await import('../src/route.ts')
+  const tab=await page(),g=await lumberTrip(tab),G=tab.measurementAPI(g)
+  const h=g.w.hf=buildHeightfield(false), original=h.f.slice(), rail=DA.x.slice()
+  g.w.ter={heightTex:{},yard:{set:noop}}
+  const stored=tab.disk.get(key)
+  G.eve('lake','fireworks')
+  g.tick(1/60)
+  assert.ok(g.finale>5 && g.w.ter.heightTex.needsUpdate && h.f.some((x,i)=>x!==original[i]))
+  assert.ok(g.ui.el.master.matches('.hide') && g.ui.el.destination.matches('.hide'))
+  G.eve('yard','fork')
+  assert.deepEqual(h.f,original)
+  assert.deepEqual(DA.x,rail)
+  g.ui.onAct();g.pause()
+  assert.equal(tab.disk.get(key),stored)
+})
+test('跨年同一個岔路扳道後存檔，續玩保留選線，舊分頁不會倒退',async()=>{
+  const {MISSIONS}=await import('../src/missions.ts')
+  const {behind}=await import('../src/save.ts')
+  const tab=await page(),g=await lumberTrip(tab)
+  g.fast=true;g.start(MISSIONS.find(m=>m.id==='y1'));g.fast=false
+  g.ui.setLever(1)
+  for(let i=0;i<900 && !g.guide.action;i++)g.tick(1/60)
+  assert.equal(g.guide.action,'turn')
+  g.pause()
+  const before=tab.load().ck
+  g.press('go');g.ui.onAct()
+  const after=tab.load().ck
+  assert.equal(before.pos,after.pos)
+  assert.ok(behind(before,after) && !behind(after,before))
+  g.title();g.press('go')
+  const e=g.eve,j=e.fork.at+36
+  assert.ok(e.thrown && !e.aided && g.did('turn'))
+  assert.equal(e.path.x[j],e.side.x[j])
+  assert.notEqual(e.path.x[j],e.main.x[j])
+})
+
+test('郵車接兩袋後暫停續玩，第三袋不重領前兩袋',async()=>{
+  const tab=await page(), g=await journey(tab)
+  for(const post of g.ev.filter(q=>q.e.k==='bag').slice(0,2)){
+    const d=post.s-g.sim.q[1]-1.4
+    for(let i=0;i<g.sim.n;i++)g.sim.q[i]+=d
+    g.w.train.cars[1].out=1
+    post.upd(.02)
+  }
+  g.pause()
+  assert.deepEqual(tab.load().ck.mail,[2470,2710])
+  const b=await journey(tab,false,g.m)
+  assert.deepEqual(b.bags,[2,3])
+  const cash=b.save.cash
+  for(const o of b.ev)if(o.e.k==='bag')o.upd(.02)
+  assert.deepEqual(b.bags,[2,3])
+  assert.equal(b.save.cash,cash)
+  assert.equal(b.earn,g.earn)
+  const post=b.ev.find(o=>o.s===2960)
+  const d=post.s-b.sim.q[1]-1.4
+  for(let i=0;i<b.sim.n;i++)b.sim.q[i]+=d
+  b.w.train.cars[1].out=1;post.upd(.02);post.upd(.02)
+  assert.deepEqual(tab.load().ck.mail,[2470,2710,2960])
+  assert.deepEqual(b.bags,[3,3])
+  assert.ok(b.earn>g.earn)
+  assert.equal(b.save.cash-cash,b.earn-g.earn)
+})
+test('追車起步後按住煞車三十秒，求助保持可見且不會追丟',async()=>{
+  const g=await rescueTrip(await page()), u=g.ui
+  u.setLever(1)
+  for(let i=0;i<60;i++)g.tick(1/60)
+  u.swipe('pointerdown',170,125);u.swipe('pointermove',170,300)
+  for(let i=0;i<1800;i++)g.tick(1/60)
+  assert.equal(g.st,'drive')
+  assert.ok(!g.failWhy && g.guide.helped && g.guide.hand==='up')
+  assert.ok(!g.did('couple'))
+  u.swipe('pointerup',170,300);u.setLever(1)
+  for(let i=0;i<4200 && !g.chase.touching;i++)g.tick(1/60)
+  assert.ok(g.chase.touching && !g.chase.linked)
+  u.onAct();for(let i=0;i<60;i++)g.tick(1/60)
+  assert.ok(g.chase.linked && g.did('couple'))
 })

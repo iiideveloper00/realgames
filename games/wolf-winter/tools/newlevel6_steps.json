@@ -1,0 +1,179 @@
+{
+  "tag": "phone",
+  "phone": 1,
+  "w": 915,
+  "h": 412,
+  "dpr": 2.625,
+  "cpu": 1,
+  "max": 460,
+  "do": [
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(18,'start');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      320
+    ],
+    [
+      "shot",
+      "融雪河岸"
+    ],
+    [
+      "wait",
+      1250
+    ],
+    [
+      "shot",
+      "架橋示範"
+    ],
+    [
+      "js",
+      "(window.__game.g.guide.press(false),true)"
+    ],
+    [
+      "wait",
+      1450
+    ],
+    [
+      "shot",
+      "推倒枯木"
+    ],
+    [
+      "wait",
+      2020
+    ],
+    [
+      "shot",
+      "倒木成橋"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(18,'pup');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      720
+    ],
+    [
+      "shot",
+      "小狼等候"
+    ],
+    [
+      "js",
+      "(window.__game.g.guide.press(false),true)"
+    ],
+    [
+      "wait",
+      920
+    ],
+    [
+      "shot",
+      "輕叼幼狼"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(18,'bridge');const g=G.g;let delay=0;g.onDebug=dt=>{const n=g.guide;if(n.action&&(delay+=dt)>.9){n.press(false);delay=0}else if(!n.action&&!g.inCine&&!n.walk)n.tap(n.marker.x,n.marker.y)};return g.mission.title})()"
+    ],
+    [
+      "wait",
+      5210
+    ],
+    [
+      "shot",
+      "踏石過溪"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(18,'final');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      8800
+    ],
+    [
+      "shot",
+      "融雪結算"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(19,'start');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      880
+    ],
+    [
+      "shot",
+      "夜裡架橋"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(19,'spring');const g=G.g;let delay=0;g.onDebug=dt=>{const n=g.guide;if(n.action&&(delay+=dt)>.9){n.press(false);delay=0}else if(!n.action&&!g.inCine&&!n.walk)n.tap(n.marker.x,n.marker.y)};return g.mission.title})()"
+    ],
+    [
+      "wait",
+      1800
+    ],
+    [
+      "shot",
+      "溫泉旁的黑熊"
+    ],
+    [
+      "wait",
+      4720
+    ],
+    [
+      "shot",
+      "伴侶引路"
+    ],
+    [
+      "js",
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(19,'den');const g=G.g;return g.mission.title})()"
+    ],
+    [
+      "wait",
+      750
+    ],
+    [
+      "shot",
+      "穴口放下示範"
+    ],
+    [
+      "js",
+      "(window.__game.g.guide.press(false),true)"
+    ],
+    [
+      "wait",
+      1450
+    ],
+    [
+      "shot",
+      "五隻依偎"
+    ],
+    [
+      "wait",
+      5050
+    ],
+    [
+      "shot",
+      "一家齊嚎"
+    ],
+    [
+      "wait",
+      4690
+    ],
+    [
+      "shot",
+      "星河極光"
+    ],
+    [
+      "wait",
+      2900
+    ],
+    [
+      "shot",
+      "星河結算"
+    ]
+  ]
+}

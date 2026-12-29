@@ -64,17 +64,28 @@ export function snowBanks(track?: { uniforms: Record<string, { value: unknown }>
         }
         ${track?.fragment || ''}`,
       normal_fragment_begin: 'vec3 normal = mat3(viewMatrix)*N;',
-      lights_fragment_end: `reflectedLight.indirectDiffuse *= 1.-vShade*.22;
+      lights_fragment_end: `${track ? `
+        // 衝刺時在陰影貼圖邊界之前漸退，依雪紋打破規整的投影邊緣。
+        if(sprint>0.){
+          float fade=smoothstep(11.,20.,length(W-uFocus.xz)+4.*(n-.5))*sprint;
+          reflectedLight.directDiffuse+=gDif*RECIPROCAL_PI*SUN*gNL*(1.-gSh)*fade;
+        }` : ''}
+        reflectedLight.indirectDiffuse *= 1.-vShade*.22;
         reflectedLight.indirectDiffuse += vec3(.015,.026,.05)*max(0.,1.-gNL*3.)*max(0.,wn.y);`
     }
   })
 }
 
 // 兩岸各自的垂直投影，水面另用水平投影；斷口頂點與雪道共用同一排座標。
-function iceShelf() {
+function iceShelf(crash:{value:number}) {
   return patch(new THREE.MeshLambertMaterial(), {
-    key: 'valley-ice', vertHead: 'varying vec2 vShelf;', fragHead: `varying vec2 vShelf; ${SKY_REFLECTION}`,
-    vert: { begin_vertex: '#C\n vShelf=uv;',
+    key: 'valley-ice', uniforms:{uCrash:crash}, vertHead: 'varying vec2 vShelf; uniform float uCrash;', fragHead: `varying vec2 vShelf; uniform float uCrash; ${SKY_REFLECTION}`,
+    vert: { begin_vertex: `#C
+        vShelf=uv;
+        if(uv.x>2.5){
+          float t=clamp(uCrash-.22*fract(uv.x),0.,1.);
+          transformed+=vec3(sin(uv.x*51.)*t,1.5*t-13.*t*t,-(2.+fract(uv.x)*4.)*t);
+        }`,
       fog_vertex: '#C\n vFog.a = max(vFog.a, smoothstep(85., 290., length(vWP-cameraPosition)));' },
     frag: {
       map_fragment: `vec3 wn = normalize(vec3(vec4(vNormal,0.) * viewMatrix));
@@ -90,6 +101,14 @@ function iceShelf() {
           diffuseColor.rgb = mix(vec3(.026,.09,.16),vec3(.28,.61,.72),vShelf.y)
             * (.58+.74*frost.g) + vec3(.26,.34,.37)*vein;
           diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.83,.87,.94),cap);
+          if(ice>1.5){
+            float split=abs(fract(vWP.x*.29+.32*frost.r+.14*grad.y)-.5);
+            float opened=smoothstep(0.,.26,uCrash);
+            float seam=1.-smoothstep(.006,.025+.045*opened,split);
+            diffuseColor.rgb*=1.-.79*seam;
+            diffuseColor.rgb+=vec3(.47,.73,.82)*(1.-smoothstep(.01,.13,split))*(1.-seam)*(.3+opened);
+            diffuseColor.rgb*=.59+.49*vShelf.y;
+          }
           wn = normalize(wn-vec3(grad,grad.x*.35)*.56);
         } else {
           vec2 rip; ${RIVER_RIPPLE};
@@ -129,13 +148,16 @@ function channel(gates: Gate[], end: number, bank: typeof shoulder) {
       arr.push(a-1,a,i, a-1,i,i-1)
     }
   }
+  const crash={value:0}
+  const tooth=(x:number)=>.54*Math.sin(x*2.2)+.46*Math.cos(x*1.31)
   let prev = false
-  const row = (s: number) => {
+  const row = (s: number,broken=false) => {
     const start = land.length/3
     const ridge = Math.max(0,-40-s,s-end+88)
     for (const x of cols) {
       const y = bank(x,s) + ridge*(1.04+.23*Math.sin(x*.11+s*.04)+.13*Math.sin(x*.31))
-      land.push(bend(s)+x,hill(s)+y,-s)
+      const t=broken?tooth(x):0
+      land.push(bend(s)+x,hill(s)+y+t*.42,-s+t)
       shade.push(Math.min(.76,Math.max(0,Math.abs(x)-8)*.13)*(.72+.26*Math.cos(x+s*.48)))
     }
     if (prev) { join(faces,start); rows.push(s) }
@@ -145,7 +167,8 @@ function channel(gates: Gate[], end: number, bank: typeof shoulder) {
   for (const gate of gates) if (gate.width) {
     const a = gate.at, b = a+gate.width, water = hill(b)-(gate.width>5 ? 7 : 4)
     for (; cursor < a-.5; cursor+=3) row(cursor)
-    row(a); prev = false; row(b); cursor = b+3
+    const broken=gate.kind==='river'
+    row(a,broken); prev = false; row(b,broken); cursor = b+3
     // 河床兩端抬升並銜接遠山，側拍時不會看到水面盡頭。
     const bed = (x: number) => water+Math.max(0,Math.abs(x)-48)*.38
     // 兩岸收進冰壁，水面伸到壁底。各自複製交界，避免平滑法線跨過直角。
@@ -154,10 +177,21 @@ function channel(gates: Gate[], end: number, bank: typeof shoulder) {
       for (const x of cols) {
         const rim = hill(s)+bank(x,s), rough = .5+.28*Math.sin(x*2.3+s)+.18*Math.cos(x*4.7)
         const inset = k===0 ? 0 : k===1 ? .58 : k<.1 ? .08+rough*.04 : .16 + rough*.77*k
-        ice.push(bend(s)+x, rim+(bed(x)-rim)*k, -s+side*inset)
-        uv.push(wet && Math.abs(x)<=48 ? 0 : 1,wet ? 1 : 1-k)
+        const t=broken?tooth(x)*(1-k):0
+        ice.push(bend(s)+x, rim+(bed(x)-rim)*k+t*.42, -s+side*inset+t)
+        uv.push(wet && Math.abs(x)<=48 ? 0 : broken&&!wet?2:1,wet ? 1 : 1-k)
       }
       if (connect) join(shelf,start)
+    }
+    // 和冰壁共用一批。碎冰初始嵌在上游冰簷，衝擊時先外翻再落向河心。
+    if(broken)for(let i=-12;i<=12;i++){
+      const x=i*1.14, y=hill(a)+bank(x,a)+tooth(x)*.42, z=-a+tooth(x)
+      const start=ice.length/3
+      for(const [dx,dy,dz] of [[-.74,-.26,0],[.76,-.17,0],[.17,-2.34,-.63],[0,-.72,-1.15]]){
+        ice.push(bend(a)+x+dx,y+dy,z+dz)
+        uv.push(3+.44+.41*Math.sin(i*57),1+dy*.2)
+      }
+      for(const n of [0,1,2,0,3,1,1,3,2,2,3,0])shelf.push(start+n)
     }
     for (const k of [0,.055,.13,.44,.78,1]) edge(a,k,false,k>0)
     edge(a,1,true,false)
@@ -181,12 +215,12 @@ function channel(gates: Gate[], end: number, bank: typeof shoulder) {
     return g
   }
   const surface = new THREE.Mesh(geo(land,faces,'shade',shade,1),snowBanks())
-  const river = new THREE.Mesh(geo(ice,shelf,'uv',uv,2),iceShelf())
+  const river = new THREE.Mesh(geo(ice,shelf,'uv',uv,2),iceShelf(crash))
   // 不讓遠端抬升的岸坡把相鄰水平水面的反射法線拉斜。
   const normal = river.geometry.attributes.normal
   for (let i=0;i<normal.count;i++) if (!uv[i*2]) normal.setXYZ(i,0,1,0)
   surface.receiveShadow = river.receiveShadow = true
-  return {surface,river,rows,stride: (cols.length-1)*6}
+  return {surface,river,crash,rows,stride: (cols.length-1)*6}
 }
 
 // 從上坡往前排，遠霧、翻捲的主流、碎屑和貼地噴粉一次畫完。各片只共用雜訊，不寫深度。
@@ -349,6 +383,7 @@ export class Valley {
     const first = rows.findIndex(q=>q>=cell-320), last = rows.findIndex(q=>q>cell+344)
     surface.geometry.setDrawRange(first*stride,((last<0 ? rows.length : last)-first)*stride)
   }
+  fracture(t:number){this.strip.crash.value=Math.max(0,t-1.15)}
   avalanche(at: number, time: number, power: number, dt=0, close=0) {
     if (!this.wall) return
     const {mesh,power:weight} = this.wall

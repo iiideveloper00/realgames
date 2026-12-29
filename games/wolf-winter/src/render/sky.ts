@@ -65,12 +65,12 @@ void main(){
   // 星、月
   if (uStars > .01 && rd.y > 0.) {
     vec3 q = rd * 190.; vec3 id = floor(q); float h = fract(sin(dot(id, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-    float st = step(.9915, h) * smoothstep(.42, .0, length(fract(q) - .5)); float mag = fract(h * 7919.); 
-    col += vec3(.85, .92, 1.) * st * (.25 + 1.9 * mag * mag) * uStars * smoothstep(.02, .3, rd.y) * (.75 + .25 * sin(uTime * (1. + mag * 3.) + h * 900.));
+    float st = step(.986, h) * (1. - smoothstep(.0, .49, length(fract(q) - .5))); float mag = fract(h * 7919.);
+    col += vec3(.85, .92, 1.) * st * (.25 + 1.9 * mag * mag) * uStars * smoothstep(.02, .18, rd.y) * (.75 + .25 * sin(uTime * (1. + mag * 3.) + h * 900.));
     float mw = textureLod(uNoise, rd.xz / (rd.y + .35) * .22, 0.).r; col += vec3(.05, .065, .11) * smoothstep(.45, .95, mw) * uStars * .5;
   }
   if (uMoon > .01) {
-    float m = acos(clamp(dot(rd, uSunDir), -1., 1.)); float disc = smoothstep(.0165, .0150, m);
+    float m = acos(clamp(dot(rd, uSunDir), -1., 1.)); float disc = 1. - smoothstep(.0150, .0165, m);
     vec3 t = normalize(cross(uSunDir, vec3(0, 1, 0))), b = cross(t, uSunDir); vec2 mp = vec2(dot(rd, t), dot(rd, b)) / .0165;
     float mar = textureLod(uNoise, mp * .16 + .37, 0.).r; col = mix(col, vec3(1.25, 1.22, 1.12) * (.62 + .55 * mar), disc * uMoon);
     col += vec3(.30, .42, .62) * (exp(-m * 9.) * .16 + exp(-m * 55.) * .25) * uMoon;
@@ -85,7 +85,7 @@ void main(){
       au += k * c * exp(-t * 2.1);
     }
     float reg = smoothstep(.25, .75, textureLod(uNoise, rd.xz / (rd.y + .3) * .10 + uTime * .0007, 0.).g + .18);
-    col += au / n * 3.1 * uAurora * reg * smoothstep(.03, .28, rd.y);
+    col += au / n * 3.1 * uAurora * (.35+.65*reg) * smoothstep(.03, .21, rd.y);
   }
   // 雲：兩層，朝陽側亮
   if (uCloud > .01 && rd.y > .0) {

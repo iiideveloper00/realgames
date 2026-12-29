@@ -106,8 +106,10 @@ export class Sound {
   }
   private song(n: string) { let u = this.music.get(n); if (!u) this.music.set(n, u = fetch(`audio/${n}.m4a`).then(async r => r.ok && /audio|octet|mp4/.test(r.headers.get('content-type') ?? 'audio') ? URL.createObjectURL(await r.blob()) : '').catch(() => '').then(q => { /* 沒抓到就忘掉，下次再抓 */ if (!q) this.music.delete(n); return q })); return u }
   /** 三台唱盤輪流用：換歌、接回開頭都是兩台疊著淡過去 */ private decks: Deck[] = []
+  private musicOn=false
+  enableMusic(){ this.musicOn=true; void this.play(this.wantMusic) }
   async play(n: string, fade = 1.8, again?: Deck) {
-    this.wantMusic = n; if (!this.ctx || (this.cur?.n === n && !again)) return; const u = n ? await this.song(n) : ''; if (this.wantMusic !== n || (again ? this.cur !== again : this.cur?.n === n)) return
+    this.wantMusic = n; if (!this.musicOn || !this.ctx || (this.cur?.n === n && !again)) return; const u = n ? await this.song(n) : ''; if (this.wantMusic !== n || (again ? this.cur !== again : this.cur?.n === n)) return
     const c = this.ctx, t = c.currentTime, o = this.cur; if (o) { o.g.gain.setTargetAtTime(0, t, fade / 3); o.off = t + fade + .5; this.cur = undefined; setTimeout(() => { if (o !== this.cur && o.off <= c.currentTime + .1) o.el.pause() }, fade * 1000 + 600) } if (!u) return
     let d = this.decks.filter(d => d !== o).sort((a, b) => a.off - b.off)[0]; if (!d || (d.off > t && this.decks.length < 3)) { const el = this.primed?.src === u ? this.primed : new Audio(), g = c.createGain(); if (el === this.primed) this.primed = undefined; el.loop = true; el.preload = 'auto'; el.addEventListener('error', () => { /* 放不出來：丟掉重抓 */ if (!d) return; this.music.delete(d.n); if (this.cur === d) this.cur = undefined }); c.createMediaElementSource(el).connect(g).connect(this.mus); this.decks.push(d = { el, g, n, off: 0, end: false }) }
     d.n = n; d.off = Infinity; d.end = false; if (d.el.src !== u) d.el.src = u; else d.el.currentTime = 0; d.g.gain.cancelScheduledValues(t); d.g.gain.setValueAtTime(0, t); d.g.gain.setTargetAtTime(1, t, fade / 3); this.cur = d; if (!this.still) void d.el.play().catch(() => 0)

@@ -5,7 +5,7 @@ import { A, DA, C, DN, DS, STOPS, PATHS } from '../src/route.ts'
 import { upgrade, townLv } from '../src/save.ts'
 const OLD: [string, string][] = [["d-2026-12-20-0-3","平地普通車"],["d-2026-12-20-1-3","回程普通車"],["d-2026-12-20-2-3","末班夜車"],["d-2026-12-21-0-3","郵便快車"],["d-2026-12-21-1-3","檜木專列"],["d-2026-12-21-2-3","夜行上山"],["d-2026-12-22-0-3","上山普通車"],["d-2026-12-22-1-3","下山普通車"],["d-2026-12-22-2-3","除障列車"],["d-2026-12-23-0-3","平地普通車"],["d-2026-12-23-1-3","雲海觀景列車"],["d-2026-12-23-2-3","末班夜車"],["d-2026-12-24-0-3","郵便快車"],["d-2026-12-24-1-3","回程普通車"],["d-2026-12-24-2-3","夜行上山"],["d-2026-12-25-0-3","上山普通車"],["d-2026-12-25-1-3","檜木專列"],["d-2026-12-25-2-3","除障列車"],["d-2026-12-26-0-3","平地普通車"],["d-2026-12-26-1-3","下山普通車"],["d-2026-12-26-2-3","末班夜車"],["d-2026-12-27-0-3","郵便快車"],["d-2026-12-27-1-3","雲海觀景列車"],["d-2026-12-27-2-3","夜行上山"]]
 let bad = 0; const no = (t: string) => { bad++; if (bad < 20) console.log('BAD', t) }, count: Record<string, number> = {}
-for (const lv of [1, 2, 3, 4, 5, 6, 7, 8]) { let prev = '', k = '2026-12-25'; for (let i = 0; i < 400; i++, k = addDay(k, 1)) { const T = timetable(k, lv), names = T.map(m => m.name).join('/'); if (names === prev) no(`${k} 和昨天一樣 ${names}`); prev = names; if (new Set(T.map(m => m.name)).size < 3) no(`${k} 同天重複 ${names}`)
+for (const lv of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) { let prev = '', k = '2026-12-25'; for (let i = 0; i < 400; i++, k = addDay(k, 1)) { const T = timetable(k, lv), names = T.map(m => m.name).join('/'); if (names === prev) no(`${k} 和昨天一樣 ${names}`); prev = names; if (new Set(T.map(m => m.name)).size < 3) no(`${k} 同天重複 ${names}`)
   if (JSON.stringify(timetable(k, lv).map(m => [m.name, m.mood, m.ev.map(e => (e as { s?: number }).s)])) !== JSON.stringify(T.map(m => [m.name, m.mood, m.ev.map(e => (e as { s?: number }).s)]))) no('不固定'); for (const m of T) if (dailyById(m.id, m.intro.slice(2))?.name !== m.name) no('續玩找不到班次')
   for (const m of T) { count[m.name + '｜' + m.mood] = (count[m.name + '｜' + m.mood] ?? 0) + 1; const L = legsOf(m); for (const l of L) if (l.b <= l.a || l.b > l.p.len) no(`${m.name} 里程反了 ${l.a} ${l.b}`)
     for (const e of m.ev) { if (!('s' in e)) continue; const p = e.p; if (p.inStruct(e.s) || p.inStruct(e.s + 6)) no(`${m.name} ${e.k} 落在橋或隧道 ${e.s}`); if (!L.some(l => l.p === p && e.s > l.a + 60 && e.s < l.b - 60)) no(`${m.name} ${e.k} 不在路段內 ${e.s}`); if ((e.k === 'tree' || e.k === 'rock') && STOPS.some(q => PATHS[q.path] === p && e.s > q.a - 70 && e.s < q.b + 60)) no(`${m.name} ${e.k} 在車站裡 ${e.s}`) } } } }
@@ -30,7 +30,7 @@ for (const lv of [7,8]) {
 }
 // 舊全破檔保留當天的班次。過霧線後下次排班才換第九級。
 {
-  const key='2026-12-29', stars=Object.fromEntries(MISSIONS.slice(0,-1).map(m=>[m.id,3]))
+  const key='2026-12-29', stars=Object.fromEntries(MISSIONS.slice(0,MISSIONS.findIndex(m=>m.fog)).map(m=>[m.id,3]))
   const s=upgrade({v:2,cash:987,stars,up:{rotor:1},today:{k:key,lv:8},days:{[key]:[2,0,3]},seen:['x:couple']} as never)
   if(MISSIONS.find(m=>!s.stars[m.id])?.id!=='f1' || s.cash!==987 || s.seen.includes('x:push') ||
     s.seen[0]!=='x:couple' || JSON.stringify(s.stars)!==JSON.stringify(stars)) no('全破檔升級')
@@ -40,5 +40,19 @@ for (const lv of [7,8]) {
   const trips=days.flat().filter(m=>m.fog)
   if(trips.length!==2 || trips.some(m=>!dailyById(m.id,m.intro.slice(2))?.fog) ||
     days.some(d=>!d.some(m=>m.p===DS))) no('霧線班次或跨日續玩')
+}
+{
+  const key='2026-12-29', stars=Object.fromEntries(MISSIONS.filter(m=>!m.eve).map(m=>[m.id,3]))
+  const s=upgrade({v:2,stars,cash:919,up:{rotor:2},today:{k:key,lv:9},days:{[key]:[1,2,3]},seen:['x:push']} as never)
+  const next=()=>MISSIONS.find(m=>!s.stars[m.id])?.id
+  if(next()!=='y1'||s.cash!==919||s.seen.join()!=='x:push'||s.up.rotor!==2) no('舊全破檔接調車場')
+  s.stars.y1=2
+  if(next()!=='y2')no('調車完成接夜車')
+  s.stars.y2=3
+  const week=Array.from({length:7},(_,i)=>tableOf(s,addDay(key,i+1)))
+  const lake=week.flat().find(m=>m.eve==='lake')
+  if(!lake||dailyById(lake.id,'lake')?.eve!=='lake'||levelOf(s.stars)!==10||
+    s.days[key].join()!=='1,2,3'||tableOf(s,key)[2].id!==timetable(key,9)[2].id||
+    week.some(d=>!d.some(m=>m.p===DS)))no('湖畔班次解鎖或舊班表移位')
 }
 console.log(bad ? `有 ${bad} 個問題` : '全部通過'); process.exit(bad ? 1 : 0)

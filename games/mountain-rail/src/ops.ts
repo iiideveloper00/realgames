@@ -1,11 +1,13 @@
 /** 開機要算的重活。平常在背景執行緒跑（work.ts），不能用背景時在主執行緒跑。 */
 import { hfGen, buildHeightfield, type HF, type HFData } from './heightfield.ts'
 import { prep, paddyGrid, townSites, relief, type Site } from './land.ts'
+import { mesh } from './grid.ts'
 import { plant } from './plant.ts'
 import { body } from './body.ts'
 import { drain } from './util.ts'
 let hf: HF | null = null, sites: Site[] = [], grid = new Uint8Array(0)
 export const OPS = {
+  mesh,
   /** 地形、遮蔽、水田、房址 */
   land() { hf = drain(hfGen()); sites = townSites(hf); grid = paddyGrid(hf, sites); const aux = drain(prep(hf)), { f, c, dist, nx, nz, bx0, bz0, cnx, cnz, cx0, cz0 } = hf, d: HFData = { f: f.slice(), c: c.slice(), dist: dist.slice(), nx, nz, bx0, bz0, cnx, cnz, cx0, cz0 }; return { d, aux, grid: grid.slice(), sites } },
   /** 種樹 */

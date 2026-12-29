@@ -7,6 +7,7 @@ import { ICON, type Icon } from '../ui/icons'
 import { isRelay, isChorus } from './daily'
 import { Descent } from './descent'
 import { Roundup } from './roundup'
+import { Crossing } from './crossing'
 import { Route } from './route'
 
 const plans: Record<string, [string, string, string]> = {
@@ -20,6 +21,8 @@ const plans: Record<string, [string, string, string]> = {
   sow:['stalk carry bear','sneak','back'],stand:['claw carry howl','wait waves','snatch thief'],
   relay:['howl scent carry','call','trail find'], chorus:['head howl pounce','',''],
   ski:['ski dash pounce','',''],rush:['ski carry pounce','',''],
+  ford:['bridge carry home','timber falling','fetch lift'],
+  haven:['bridge carry home','timber falling','fetch lift'],
   raven:['raven follow dig','seekBird sky','followBird'],
   herding:['flank herding safe','',''], pass:['flank herding pass','',''],
   hare:['scent dash pounce','track','chase'],patrol:['scent claw howl','walk','lone join']
@@ -41,6 +44,22 @@ export class Guide {
   peek=0
   mistakes=0
   private shielding=false
+  private dodge={x:0,z:0}
+  private dodgeTime=0
+  hide: 'manual'|'help'|''=''
+  evade(from:P2,side:string){
+    const g=this.g,p=g.player.pos,a=Math.atan2(from.x-p.x,from.z-p.z)
+    const turn=side==='right'?-1:1
+    for(const d of [4,-4,2.5,-2.5]){
+      const q=this.dodge
+      q.x=p.x+Math.cos(a)*turn*d;q.z=p.z-Math.sin(a)*turn*d
+      if(!this.route.blocked(p,q)&&!g.stage.forest.collide(this.pos.set(q.x,0,q.z),.45)){
+        this.dodgeTime=1.25
+        return
+      }
+    }
+    this.dodgeTime=0
+  }
   private lastStep=''
   private lastFeat=-1
   private best=Infinity
@@ -59,6 +78,8 @@ export class Guide {
   private chime=0
   private lastIcon=''
   private lastCell=-1
+  private role='goal'
+  private currentIcon=''
   private time=0
   private previousGoal?:P2
   private glow?: {value:number}
@@ -90,7 +111,7 @@ export class Guide {
   private alternatives:HTMLElement[]=[]
   constructor(private g:Game){
     const m=g.mission!, T=m.T, h=g.hud.root
-    this.key=T ? isRelay(T)?'relay':isChorus(T)?'chorus':T.type : ['family','elk','ice','night'][S.m]
+    this.key=T ? isRelay(T)?'relay':isChorus(T)?'chorus':T.type : ['family','elk','ice','night'][Math.min(S.m,3)]
     this.plan=plans[this.key].map(s=>s.split(' '))
     this.route=new Route(g)
     this.goal=m.lead() || g.goal || g.player.pos
@@ -104,6 +125,12 @@ export class Guide {
     for(const dot of this.dots)dot.style.opacity='0'
     this.circle=h.querySelector('.arrival')!
     h.classList.add('simple','preview')
+    if(m instanceof Crossing){
+      this.skipIntro()
+      this.waiting=!!S.run?.crossing?.waiting
+      h.classList.add('crossing')
+    }
+    if(this.key==='family')this.skipIntro()
     if(this.key==='raven'){
       this.skipIntro()
       this.waiting=!!S.run?.raven?.waiting
@@ -129,8 +156,13 @@ export class Guide {
   }
   // 從未操作過，只帶過一步。下一個示範留在原位，直到玩家接手。
   canHelp(skill:string,seconds:number){
+    if(this.g.mission instanceof Crossing){
+      if(!this.easy||this.waiting||this.g.input.busy||seconds<(S.hands[skill]?10:23))return false
+      this.waiting=true
+      return true
+    }
     const raven=this.key==='raven'
-    if(!this.easy||this.waiting||this.g.input.busy||(!raven&&this.reclaim)||seconds<(raven?10:S.hands[skill]?20:10))return false
+    if(!this.easy||this.waiting||this.g.input.busy||(!raven&&this.reclaim)||seconds<(S.hands[skill]&&this.key!=='family'?10:23))return false
     this.waiting=this.key==='raven'||!this.engaged
     return true
   }
@@ -167,11 +199,15 @@ export class Guide {
   }
   press(auto:boolean){
     const g=this.g,I=g.input,M=g.mission!, a=this.action
+    if(!a && !auto && M instanceof Crossing && g.carrying && !g.inCine && !g.hidden && g.state==='play' && I.enabled){
+      this.touch();M.restPup();this.update(0)
+      return
+    }
     if(!a||g.inCine||g.hidden||this.opening||g.state!=='play'||!I.enabled||auto&&I.busy)return
     if(!auto)this.touch()
     if(auto){g.coach.lend(a==='scent'?3.2:1.2);g.hud.press('pounce')}
     else {g.coach.takeOver();g.buzz(14);g.sound.play('chime',.17,1.4)}
-    if(M.T?.type==='raven'){
+    if(M instanceof Crossing||M.T?.type==='raven'){
       this.action=''
       M.onAct()
       this.update(0)
@@ -179,7 +215,9 @@ export class Guide {
     }
     if(M instanceof Roundup){M.assign(M.missing);return}
     if(M instanceof Descent){M.glide(auto);return}
-    if(a==='scent'){
+    if(a==='flank'||a==='drive')g.command(a,auto)
+    else if(a==='stalk'){this.hide=auto?'help':'manual';g.stalk=true}
+    else if(a==='scent'){
       this.sniff=1.2
       if(auto)I.autoScent=true
       else I.scent=true
@@ -195,7 +233,8 @@ export class Guide {
   // 遊戲時間與示範分開。動畫慢下來時，提醒仍按真實秒數計。
   before(dt:number){
     const g=this.g, m=g.mission!, I=g.input
-    if(I.busy && this.key!=='raven')this.touch()
+    this.dodgeTime=Math.max(0,this.dodgeTime-dt)
+    if(I.busy && !(this.auto&&this.away>=6&&I.mag>.2) && this.key!=='raven' && !(m instanceof Crossing))this.touch()
     this.reclaim=Math.max(0,this.reclaim-dt)
     this.peek=Math.max(0,this.peek-dt)
     this.slow=Math.max(0,this.slow-dt)
@@ -218,13 +257,10 @@ export class Guide {
       this.moveHelped=true;g.coach.pass('move')
     }
     if(m.step==='ring' && g.coach.owes('gap') && this.canHelp('gap',this.idle))g.coach.pass('gap')
-    const sneak=m.step==='sneak'||this.key==='sow'&&m.step==='back'||m.step==='lone'||m.step==='hide'||
-      this.key==='gorge'&&m.step==='climb'||m.step==='observe'||m.step==='wait'&&!!g.bear
+    const sneak=m.step==='sneak'||this.key==='sow'&&m.step==='back'||m.step==='lone'||m.step==='hide'&&!!this.hide||
+      this.key==='gorge'&&m.step==='climb'||m.step==='observe'&&(!g.coach.owes('stalk')||!!this.hide)||m.step==='wait'&&!!g.bear
+    if(m.step==='observe' && this.hide==='manual' && g.coach.owes('stalk') && g.player.rig.want.crouch>.5)g.coach.did('stalk')
     g.stalk=sneak || I.mag>.05&&I.mag<.53 || I.mag<=1.18 && !!g.herd && !g.target && this.distance<32
-    if(m.step==='flank'||m.step==='plan'){
-      if(g.lastOrder!=='flank' && m.st<1)g.command('flank',true)
-      else if(m.st>=1 && g.lastOrder!=='drive')g.command('drive',true)
-    }else if((m.step==='drive'||m.step==='fight'&&g.bear) && g.lastOrder!=='drive')g.command('drive',true)
   }
   move(speed:number){
     const g=this.g,p=g.player,I=g.input,m=g.mission!,k=m.step
@@ -244,6 +280,7 @@ export class Guide {
       }
       p.wantYaw=a
       if(this.auto||this.walk)speed=this.auto&&this.idle<10?3.5:10.8
+      if(this.easy && k==='chase' && (this.key==='musk'||this.key==='hare') && speed>1)speed=10.8
       if(this.key==='ice' && k!=='ice')speed=Math.min(5.5,speed)
       if(g.stalk)speed=Math.min(speed,1.75)
       if(g.carrying)speed=Math.min(speed,3.4)
@@ -253,6 +290,8 @@ export class Guide {
     if(this.easy&&k==='climb'&&this.key==='gorge'&&speed>0)speed=3.9
     if(this.easy && (k==='ice'||m.approach))speed=Math.min(speed,1.7)
     if(this.easy && k==='run' && speed>1)speed=11.5
+    // 持續走反時先放慢，留給玩家自己轉向的時間。
+    if(this.easy && !this.auto && !this.walk && this.away>2 && Math.cos(p.wantYaw-a)<-.45)speed=Math.min(speed,2.2)
     if(this.easy && ready && !speed)p.face(this.goal)
     return speed
   }
@@ -265,7 +304,13 @@ export class Guide {
   private decide(){
     const g=this.g,m=g.mission!,p=g.player,k=m.step, ask=g.hud.asks
     if(this.opening||g.inCine||this.finished||this.pulse>0||p.stun>0||p.airborne||g.sunk>0)return ''
-    if(this.key==='raven')return m.act()||''
+    if(this.dodgeTime||m.halt||this.key==='night'&&k==='retreat')return ''
+    if(k==='observe'&&g.coach.owes('stalk')&&!this.hide)return 'stalk'
+    if(k==='hide'&&!this.hide&&this.distance<7&&ask!=='move'&&ask!=='pounce')return 'stalk'
+    if((k==='flank'||k==='plan')&&(!g.lastOrder||g.coach.owes('flank')))return 'flank'
+    if((k==='drive'||k==='plan'||k==='fight'&&g.bear)&&g.lastOrder!=='drive'&&g.mates.length)return 'drive'
+    if(m.cache?.p===this.goal)return m.canDig()||''
+    if(m instanceof Crossing||this.key==='raven')return m.act()||''
     if(m instanceof Roundup)return m.missing>=0?'flank':''
     if(m instanceof Descent)return m.button
     if(k==='chorus'||g.duel)return ask==='howl'||ask==='pounce'?ask:''
@@ -285,6 +330,8 @@ export class Guide {
     return ''
   }
   private skill(){
+    if(this.action==='stalk')return this.g.mission?.step==='hide'?'hide':'stalk'
+    if(this.action==='flank'||this.action==='drive')return this.action
     if(this.action==='scent')return this.key==='relay'?'trailSniff':'scent'
     if(this.action==='howl')return 'howl'
     return this.g.mission!.skill()
@@ -311,7 +358,12 @@ export class Guide {
   update(dt:number){
     const g=this.g,h=g.hud,m=g.mission!,p=g.player,k=m.step,I=g.input
     const special=m instanceof Descent||m instanceof Roundup
-    const q=g.pups.find(c=>c.inWater>0)?.pos || m.lead() || g.goal ||
+    const lead=m.lead()
+    // 路過埋鹿時沿用同一顆大鈕。走開或挖完就回到原來的方向。
+    const cache=m.cache
+    const detour=cache && cache.n<3 && dist(cache.p,p.pos)<12 && /^(near|track|climb|walk)$/.test(k) && !m.act() &&
+      (!lead || dist(lead,p.pos)>10) && !g.duel && !g.carrying
+    const q=this.dodgeTime?this.dodge:g.pups.find(c=>c.inWater>0)?.pos || (detour ? cache.p : lead) || g.goal ||
       (g.bear&&!g.bear.away?g.bear.pos:null) || g.rivals.find(c=>!c.leave)?.pos ||
       g.mates.find(c=>!c.here&&!c.gone)?.pos || g.pups[0]?.pos || g.mates[0]?.pos || this.goal
     const newGoal=this.previousGoal!==q
@@ -321,6 +373,9 @@ export class Guide {
       const c=g.all().find(c=>c.pos===q && c!==p)
       this.height=c ? (c.kind==='musk'||c.kind==='deer'||c.kind==='stag'||c.kind==='bear'?2.1:1.18)*c.rig.scale : 1.15
       this.glow=c?.a.fur.u.uMark
+      this.role=c?.kind==='bear'?'bear':g.rivals.some(r=>r.pos===q)?'rival':
+        c && ['hare','deer','stag','musk'].includes(c.kind)?'prey':
+        c && (c.kind==='wolf'||c.kind==='pup')?'pack':'goal'
     }
     if(this.glow)this.glow.value=this.opening||g.inCine||this.finished?0:.9
     this.goal=q
@@ -328,43 +383,49 @@ export class Guide {
     this.shielding=m.shieldingPup
     const d=this.distance=dist(q,p.pos)
     const next=this.route.update(dt,q,special||!!g.floes)
-    if(!this.route.direct){
-      this.goal=this.route.points[this.route.points.length-1]
-      this.distance=dist(p.pos,this.goal)
-    }
-    this.angle=Math.atan2(next.x-p.pos.x,next.z-p.pos.z)
+    const heading=!this.route.direct&&dist(next,p.pos)<.1?q:next
+    this.angle=Math.atan2(heading.x-p.pos.x,heading.z-p.pos.z)
     if(change){
       this.hud.classList.toggle('meeting',k==='meet')
       this.hud.classList.toggle('finale',this.finished)
-      if(this.key==='raven'){
+      if(m instanceof Crossing){
+        if(this.auto)this.waiting=true
+        this.auto=false;this.away=0
+      }else if(this.key==='raven'){
         if(this.auto)this.waiting=true
         this.auto=false;this.away=0
         if(k!=='followBird')this.walk=false
       }else if(this.lastStep && (k!==this.lastStep||k==='chorus'||special) && !this.opening && !g.inCine && this.lastStep!=='intro'){
         // 同一目標換步驟時，不再來回搖鏡。
         if(newGoal)this.peek=1
-        g.sound.play('chime',.28,1.25)
-        g.impact(p.pos,.3,true)
-        this.hud.classList.toggle('spark',false)
-        requestAnimationFrame(()=>this.hud.classList.add('spark'))
       }
       if(this.lastStep!==k || special || m.step==='chorus'){
         this.walk=this.auto=false
         if(this.lastStep!=='intro' && k!=='come')this.away=0
       }
+      if(k!=='hide'&&k!=='observe')this.hide=''
       this.lastStep=k;this.lastFeat=m.feat;this.best=Infinity
       this.idle=this.mistakes=this.actionTime=0
     }
     this.action=this.decide()
     if(this.action!==this.lastIcon)this.actionTime=0
-    if(this.lastIcon!==this.action||this.button.classList.contains('lock')===!!this.action){
+    if(m instanceof Crossing){
+      const icon=this.action || (g.carrying?'drop':m.step==='timber'?'bridge':'carry')
+      const ready=!!this.action || !!g.carrying
+      this.lastIcon=this.action
+      this.button.classList.toggle('lock',!ready)
+      if(this.button.dataset.kind!==icon){
+        this.button.dataset.kind=icon;h.act(icon);h.rehand()
+        this.button.setAttribute('aria-label',icon==='bridge'?'推木架橋':icon==='carry'?'叼起':'放下')
+      }
+    }else if(this.lastIcon!==this.action||this.button.classList.contains('lock')===!!this.action){
       this.lastIcon=this.action
       this.button.classList.toggle('lock',!this.action)
       this.button.dataset.kind=this.action
       if(this.action){
         h.act(this.action)
         if(special)h.rehand()
-        this.button.setAttribute('aria-label',({raven:'抬頭找渡鴉',scent:'嗅',howl:'嚎',carry:'叼起',drop:'放下',dig:'挖',claw:'抓痕',ski:'滑行',flank:'補位'} as Record<string,string>)[this.action]||'撲')
+        this.button.setAttribute('aria-label',({raven:'抬頭找渡鴉',scent:'嗅',howl:'嚎',carry:'叼起',drop:'放下',dig:'挖',claw:'抓痕',ski:'滑行',flank:special?'補位':'包抄',drive:'驅趕',stalk:'趴下'} as Record<string,string>)[this.action]||'撲')
       }
     }
     const active=!this.opening&&!g.inCine&&!this.finished
@@ -379,16 +440,19 @@ export class Guide {
       const reverse=I.mag>.2&&Math.cos(Math.atan2(-I.mx,I.my)+g.camYaw-this.angle)<-.45
       this.away=reverse||d>this.previous+.002?this.away+dt:d<this.previous-.002?0:this.away
       if(reverse&&this.away>=2&&this.away-dt<2)this.slow=1.25
-      if(this.key==='raven'){
-        if(this.idle>=5&&this.idle-dt<5)h.rehand()
+      if((this.idle>=5&&this.idle-dt<5)||(this.idle>=20&&this.idle-dt<20))h.rehand()
+      if(m instanceof Crossing){
+        if(this.action && this.auto){this.auto=false;this.waiting=true}
+        if(this.easy&&!this.waiting&&!this.walk&&!this.action && (this.away>=6||this.idle>=(S.hands.move?10:23)&&(!I.busy||I.mag>.05)))this.auto=true
+      }else if(this.key==='raven'){
         if(this.easy&&!this.waiting&&k==='followBird'&&!this.walk&&
-          (this.away>=6||this.idle>=10&&(!I.busy||I.mag>.05)))this.auto=true
-      }else if(this.easy&&!this.waiting&&!I.busy&&!this.reclaim&&!special && !g.duel && k!=='chorus' && (this.away>=6||this.idle>=6) && !this.walk)this.auto=true
+          (this.away>=6||this.idle>=22&&(!I.busy||I.mag>.05)))this.auto=true
+      }else if(this.easy&&!this.waiting&&!special && !g.duel && k!=='chorus' && (this.away>=6&&!!S.hands.move&&I.mag>.2||!I.busy&&!this.reclaim&&this.idle>=(S.hands.move&&this.key!=='family'?10:22)) && !this.walk)this.auto=true
       if(this.auto&&this.action)this.walk=false
       if(I.grabs!==this.grab){
         this.grab=I.grabs;h.rehand()
       }
-      if(this.auto&&d<1)this.auto=false
+      if(this.auto&&d<1&&!(m instanceof Crossing))this.auto=false
     }
     this.previous=d
     g.coax=this.idle>=10?3:this.idle>=6?2:this.idle>=3||this.away>=3?1:0
@@ -397,25 +461,30 @@ export class Guide {
     if(this.auto && I.mag>.1 && Math.cos(Math.atan2(-I.mx,I.my)+g.camYaw-this.angle)>.6 && !this.away)this.auto=false
     if(!special){
       const a=wrap(this.angle-g.camYaw)
-      const helpful=this.auto||this.slow>0||g.coax>0
-      const wanted=this.action?'pounce':(m.rest||g.duel||k==='chorus'||d<.8||this.sniff>0||this.pulse>0)?'':k==='ice'?'soft':'move'
+      const helpful=this.dodgeTime>0||this.auto||this.slow>0||g.coax>0
+      const wanted=this.action?'pounce':(m.halt||m.rest||g.duel||k==='chorus'||d<.8||this.sniff>0||this.pulse>0)?'':k==='ice'?'soft':'move'
       const skill=this.action?this.skill():wanted
-      const show=active && (helpful || !!g.floes&&!!this.action || g.coach.fresh(skill) || I.holding && g.coach.shown===wanted) && (!this.walk || !!this.action)
+      const show=active && (m instanceof Crossing || helpful || detour || k==='ring' || k==='chase' || !!g.floes || this.key==='hare' || k==='stray' || g.coach.fresh(skill) || I.holding && g.coach.shown===wanted) && (!this.walk || !!this.action)
       if(wanted!=='pounce')h.aim(a)
       g.coach.key=skill
       h.coax(g.coach.shown=show?wanted:'')
       h.auto(this.auto||g.coach.lending)
     }
-    const cell=this.cell(), completed=k==='over'||k==='down'||k==='bloom'?3:cell
-    if(completed!==this.lastCell){
-      this.lastCell=completed
-      this.steps.innerHTML=this.plan[0].map((icon,i)=>'<i class="'+(i===completed?'current':i<completed&&!special&&this.key!=='family'&&k!=='chorus'?'done':'')+'">'+ICON[icon as Icon]+'</i>').join('')
-    }
-    this.mark=this.action || (this.key==='family'?'head':m instanceof Roundup ? 'drive': m instanceof Descent ? m.destination :
+    const icons=this.plan[0], phase=this.cell()
+    this.mark=this.dodgeTime?'dodge':m.halt?'still':this.action || (m instanceof Crossing ? icons[phase] as Icon : detour?'dig':this.key==='family'?'head':m instanceof Roundup ? 'drive': m instanceof Descent ? m.destination :
       g.carrying?'home':k==='trail'?'scent':k==='find'||k==='sneak'?'carry':k==='drive'||k==='chase'?'pounce':
-      h.symbol || this.plan[0][cell] as Icon)
-
-
+      h.symbol || icons[phase] as Icon)
+    // 當下要做的動作可能不在原本的三格內（例如送小狼回家）。
+    const slot=icons.indexOf(this.mark)
+    const completed=k==='over'||k==='down'||k==='bloom'?3:slot<0?phase:slot
+    if(completed!==this.lastCell || this.currentIcon!==this.mark){
+      this.lastCell=completed
+      this.currentIcon=this.mark
+      this.steps.innerHTML=icons.map((icon,i)=>{
+        const key=i===completed ? this.mark : icon
+        return '<i data-icon="'+key+'" class="'+(i===completed?'current':i<completed&&i<phase&&!special&&!detour&&!this.dodgeTime&&!m.halt&&this.key!=='family'&&k!=='chorus'?'done':'')+'">'+ICON[key as Icon]+'</i>'
+      }).join('')
+    }
   }
   camera(dt:number,cam:import('three').PerspectiveCamera,look:Vector3){
     if(!this.opening&&this.peek<=0)return false
@@ -476,7 +545,7 @@ export class Guide {
     const limit=spot?spot.y-25:edge?Infinity:top.y
     const base=clamp(edge?ty:limit-tail-10,low,high)
     const pw=clamp(Math.abs(feet.y-head.y)*.48,26,w*.55)
-    const avoid=!head.behind&&!feet.behind&&Math.abs(x-(feet.x+head.x)*.5)<pw+28&&feet.y>base-radius
+    const avoid=!head.behind&&!feet.behind&&Math.abs(x-(feet.x+head.x)*.5)<pw+28&&(feet.y>base-this.lift-radius-8||edge&&this.distance<1.5)
     const clearance=avoid?Math.min(limit,head.y):limit
     const tailRoom=edge?34:tail
     const lift=Math.max(0,base-Math.max(low,clearance-tailRoom-5))
@@ -491,10 +560,14 @@ export class Guide {
     ty=Math.max(low,base-this.lift)
     if(ty+tailRoom+2>clearance)ty=Math.max(ceiling+(edge?14:7),Math.min(ty,clearance-(edge?16:10)))
     // 同一地點的投影只受鏡頭餘震、呼吸影響時，限制每秒總位移。
-    if(same && P.x===anchor.px && P.z===anchor.pz && q.x===anchor.x && q.z===anchor.z && !g.looking && Math.abs(wrap(g.camYaw-anchor.yaw))<=dt*.01){
+    if(same && last.y+9<=clearance && Math.abs(x-last.x)<11 && Math.abs(ty-last.y)<11 && P.x===anchor.px && P.z===anchor.pz && q.x===anchor.x && q.z===anchor.z && !g.looking && Math.abs(wrap(g.camYaw-anchor.yaw))<=dt*.01){
       const dx=x-last.x,dy=ty-last.y,len=Math.hypot(dx,dy)
       const ratio=len<1?0:Math.min(1,3.95*dt/len)
       x=last.x+ratio*dx;ty=last.y+ratio*dy
+    }
+    if(edge && avoid && head.y<ceiling+30){
+      x=clamp(head.x+(x<head.x?-1:1)*(pw+32),h.sl+48,w-h.sr-48)
+      ty=ceiling+15
     }
     const tiny=x<h.sl+28 || x>w-h.sr-28 || ty+tailRoom+(same&&b.classList.contains('tiny')?5:2)>clearance || ty<low
     anchor.yaw=g.camYaw;anchor.px=P.x;anchor.pz=P.z;anchor.x=q.x;anchor.z=q.z;anchor.w=w;anchor.h=H;anchor.spot=spot
@@ -505,6 +578,8 @@ export class Guide {
     if(b.style.opacity!=='1')b.style.opacity='1'
     if(edge)this.pointer.style.transform='rotate('+angle+'rad)'
     else if(this.pointer.style.transform)this.pointer.style.transform=''
+    const role=this.role==='goal' && (this.key==='hare'||this.key==='elk'||this.key==='musk')?'prey':this.role
+    if(b.dataset.role!==role)b.dataset.role=role
     if(b.dataset.icon!==this.mark){
       b.dataset.icon=this.mark;b.querySelector('b')!.innerHTML=ICON[this.mark]
     }
@@ -516,10 +591,12 @@ export class Guide {
     if(same && this.time<this.drawing)return
     this.drawing=this.time+.045
     const v=this.screen, p=g.player.pos
-    // 自選與每日追獵只給最近的一隻大標記，其他可追的獵物留一點微光。
+    // 非目標的威脅僅畫警示，不要把返家路線或小狼指成敵人。
     let count=0
-    if(m.T && !m.T.story && !g.inCine && !this.opening && (this.key==='hare'||m.step==='waves')){
-      for(const c of m.prey()){
+    if(g.bear||g.rivals.length||this.key==='sow'||this.key==='raven'||this.key==='hare'){
+      for(const c of g.all()){
+        const danger=c.kind==='bear'&&c.a.visible?'bear':c.kind==='wolf'&&g.rivals.some(r=>r===c&&!r.leave)?'rival':''
+        if(!danger && !(this.key==='hare'&&c.kind==='hare'&&m.prey().includes(c)))continue
         if(c.pos===q||!g.proj(c.pos.x,c.pos.y+1.15,c.pos.z,v).on||Math.hypot(v.x-x,v.y-ty)<65)continue
         if(v.x<145||v.x>w-145||v.y<80||v.y>H-60)continue
         if(!this.alternatives[count]){
@@ -527,6 +604,7 @@ export class Guide {
           dot.className='otherPrey';this.hud.querySelector('.hud')!.append(dot);this.alternatives.push(dot)
         }
         const dot=this.alternatives[count++]
+        if(dot.dataset.role!==danger)dot.dataset.role=danger
         dot.style.opacity='1'
         dot.style.transform='translate('+Math.round(v.x)+'px,'+Math.round(v.y)+'px)'
         if(count===3)break
@@ -561,10 +639,18 @@ export class Guide {
       }
       prev=point
     }
+    // 仰視或跳起時整段地面可能在畫面下方，接一小段到仍可見的目標。
+    if(!used && this.route.direct && body.on && head.on && this.distance>2){
+      for(let i=1;i<=3;i++){
+        const dot=this.dots[used++], u=i/4
+        dot.style.transform='translate('+Math.round(head.x+(body.x-head.x)*u)+'px,'+Math.round(head.y+(body.y-head.y)*u)+'px)'
+        dot.style.opacity='1'
+      }
+    }
     for(let i=used;i<this.dotCount;i++)this.dots[i].style.opacity='0'
     this.dotCount=used
     this.hud.classList.toggle('lost',g.coax>0)
-    this.circle.style.opacity=body.on&&!spot?'1':'0'
+    this.circle.style.opacity=body.on&&!spot&&this.route.direct?'1':'0'
     if(body.on&&!spot)this.circle.style.transform='translate('+Math.round(ax)+'px,'+Math.round(ay)+'px) scale('+(.5+near*1.2)+')'
   }
 }

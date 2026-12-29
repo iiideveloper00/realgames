@@ -111,6 +111,7 @@ export function furMaterial(c: Coat, a2c: boolean, furMax: number): FurMat {
             amb += (dif * mix(1.1, .26, smoothstep(.10, .45, sky)) + .008) * (mix(uHor, vec3(1., .93, .84) * hm, .55) + mix(.20, .05, smoothstep(.08, .40, sky))) * ((.35 + .65 * fc) * uAmt.w * (1. - gEye) * (1. - uFog.z * .75));
             float ri = 1. - fc; lit += mix(uHor, uSunCol, .45) * (sky * ri * ri * ri * (.30 + .70 * clamp(vRN.y * .6 + .5, 0., 1.)) * fk * uAmt.w * smoothstep(.25, .95, vSh + .1) * .62 * (1. - uFog.z * .7));
             amb *= 1. - uFog.z * uAmt.w * .42; lit *= 1. - uFog.z * uAmt.w * .3; }   // 暴風雪裡反過來：背景亮、狼深，剪影才清楚
+          if(uSite.x==2.)lit+=vec3(1.,.78,.51)*(.08+.26*uAmt.w)*fk*rim*(.42+.58*max(wn.y,0.));
           if (uPass > .0) {
             float snowLight = uPass * uFog.z;
             amb *= 1. - .22 * snowLight;

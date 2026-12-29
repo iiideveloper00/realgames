@@ -9,7 +9,7 @@
   "do": [
     [
       "js",
-      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.raven('start');const g=G.g;let delay=0;g.onDebug=dt=>{const n=g.guide;if(n.action&&(delay+=dt)>.9){n.press(false);delay=0}else if(!n.action&&!g.inCine&&!n.walk)n.tap(n.marker.x,n.marker.y)};return g.mission.title})()"
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(18,'start');const g=G.g;let delay=0;g.onDebug=dt=>{const n=g.guide;if(n.action&&(delay+=dt)>.9){n.press(false);delay=0}else if(!n.action&&!g.inCine&&!n.walk)n.tap(n.marker.x,n.marker.y)};return g.mission.title})()"
     ],
     [
       "wait",
@@ -20,19 +20,19 @@
     ],
     [
       "wait",
-      18000
+      17600
     ],
     [
       "fps",
-      "渡鴉穿林_慢4倍"
+      "推木過河_慢4倍"
     ],
     [
       "shot",
-      "渡鴉穿林"
+      "推木過河"
     ],
     [
       "js",
-      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.raven('bear');const g=G.g;let delay=0;g.onDebug=dt=>{const n=g.guide;if(n.action&&(delay+=dt)>.9){n.press(false);delay=0}else if(!n.action&&!g.inCine&&!n.walk)n.tap(n.marker.x,n.marker.y)};return g.mission.title})()"
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(19,'spring');const g=G.g;let delay=0;g.onDebug=dt=>{const n=g.guide;if(n.action&&(delay+=dt)>.9){n.press(false);delay=0}else if(!n.action&&!g.inCine&&!n.walk)n.tap(n.marker.x,n.marker.y)};return g.mission.title})()"
     ],
     [
       "wait",
@@ -43,19 +43,19 @@
     ],
     [
       "wait",
-      15000
+      19000
     ],
     [
       "fps",
-      "繞過棕熊_慢4倍"
+      "溫泉引熊_慢4倍"
     ],
     [
       "shot",
-      "繞過棕熊"
+      "溫泉引熊"
     ],
     [
       "js",
-      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.raven('final');const g=G.g;return g.mission.title})()"
+      "(async()=>{for(let i=0;i<600&&!window.__game;i++)await new Promise(r=>setTimeout(r,100));const G=window.__game;if(G.key()!=='wolf-winter.lab')throw Error(G.key());await G.crossing(19,'final');const g=G.g;return g.mission.title})()"
     ],
     [
       "wait",
@@ -66,15 +66,15 @@
     ],
     [
       "wait",
-      9800
+      10800
     ],
     [
       "fps",
-      "雪原團聚_慢4倍"
+      "新家極光_慢4倍"
     ],
     [
       "shot",
-      "雪原團聚"
+      "新家極光"
     ]
   ]
 }

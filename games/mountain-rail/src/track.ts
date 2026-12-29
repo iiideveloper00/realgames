@@ -1,11 +1,13 @@
 /** 軌道、道碴、枕木、棧橋、隧道、車站、號誌與沿線景物 */
 import * as THREE from 'three'
+import { CLEARING } from './snowline.ts'
 import { Kit, ghost, SHADE } from './kit.ts'
 import { std, fx, G, type Lay } from './mats.ts'
 import type { HF } from './heightfield.ts'
 import { A, B, C, DN, DS, D_PRE, PATHS, SPUR, SAND_FROM, SPUR_AT, SPUR_LEN, STATIONS, STUB, S1, S2, Path, altitude, curveLimit, type Station } from './route.ts'
 import { clamp, lerp, noise, rng, ss, hy } from './util.ts'
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
+export const BAZAAR=[[442,-1],[730,-1],[1480,1]]
 export const GAUGE = .762
 export function makeMats() {
   const glass = fx(new THREE.MeshStandardMaterial({ color: 0x16201f, roughness: .08, metalness: 0, transparent: true, opacity: .42, envMapIntensity: 1.6 }), 'glass')
@@ -29,6 +31,98 @@ export class Track {
   lampPos: THREE.Vector3[] = []; tunnels: { a: THREE.Vector4, b: THREE.Vector4, c: THREE.Vector3 }[] = []; crossing!: { arms: THREE.Object3D[], lights: THREE.MeshStandardMaterial[], s: number }; range = 620
   /** 首頁看不到的遠處先不蓋，記在 late；首頁出來以後再由 world.later() 一段一段補 */ late: (() => void)[] = []; private far(p: Path, a: number, b: number) { const q = p.pos((a + b) / 2, { x: 0, y: 0, z: 0 }), h = this.home; return !!h && Math.hypot(q.x - h.x, q.z - h.z) > 800 + (b - a) / 2 }
   constructor(private hf: HF, private home?: { x: number, z: number }) { }
+  // 沿線佈景按趟建立，分段烘進既有軌道材質。離開時不留在共用路網。
+  private backdrop?:THREE.Group
+  undress() {
+    this.backdrop?.removeFromParent()
+    this.backdrop?.traverse(o=>{ if(o instanceof THREE.Mesh) o.geometry.dispose() })
+    this.backdrop=undefined
+  }
+  *dress(id:string, market:boolean) {
+    const group=this.backdrop=new THREE.Group(), hf=this.hf, q=rng(730)
+    this.group.add(group)
+    const ground=(p:Path,s:number,x:number)=>{
+      const m=frame(p,s,x), e=m.elements
+      e[13]=hf.height(e[12],e[14])
+      return m
+    }
+    if(id==='s1'||id==='s3'||id==='s4'){
+      const rock=new THREE.IcosahedronGeometry(1).scale(1.45,.84,1)
+      const start=id==='s1'?385:2380, end=id==='s1'?1090:3220
+      for(let a=start;a<end;a+=280){
+        const k=new Kit()
+        for(let s=a;s<Math.min(a+280,end);s+=16+q()*19){
+          if(DS.inStruct(s))continue
+          const side=q()<.5?-1:1, x=side*(9+q()*12)
+          for(let i=0;i<4;i++){
+            const m=ground(DS,s+q()*6,x+side*q()*4), e=m.elements
+            if(hf.trackDist(e[12],e[14])<8 || CLEARING.some(([a,b,r])=>(a-e[12])**2+(b-e[14])**2<(r+2)**2))continue
+            const r=(.45+q()*1.6)*(1-i*.17)
+            k.tint(.41,.46,.54).at(e[12],e[13]-.16*r,e[14],()=>k.add('rock',rock,.38),q()*6,.35*q(),q()-.5,r)
+          }
+        }
+        group.add(k.build(this.M)); yield
+      }
+    } else if(market) {
+      const k=new Kit()
+      for(const [s,side] of BAZAAR){
+        const red=side<0
+        for(const i of [-1,1]) k.in(ground(A,s+i*1.85,side*8),()=>{
+          for(const z of [-1.4,1.4]) for(const x of [-.83,.83])
+            k.tint(1.3).box('timber',x,1.06,z,.095,2.97,.095,0)
+          for(let j=-3;j<=3;j++){
+            if(j%2) k.tint(.9,.72,.43)
+            else if(red===(i===1)) k.tint(.64,.076,.025)
+            else k.tint(.04,.29,.27)
+            k.box('flag',0,2.5,j*.48,2.66,.07,.481,0,1,[0,0,side*.19])
+            k.box('flag',-side*1.27,2.13,j*.48,.06,.28,.48,0)
+          }
+          k.tint(1.35).box('wood',-side*.65,.36,0,.68,.95,2.9,0)
+          for(let j=-1;j<=1;j++){
+            k.tint(1.7,1.3,.9).box('wood',-side*.65,.9,j*.88,.65,.22,.8,0)
+            for(let n=0;n<6;n++) {
+              k.tint(...(j===0?[.42,.54,.045]:j===i?[.89,.29,.018]:[.65,.042,.018]) as [number,number,number])
+              k.sphere('paint',-side*.65+(n%2-.5)*.24,1.03,j*.88+(n%3-1)*.23,.14,5,3)
+            }
+          }
+        })
+        yield
+      }
+      group.add(k.build(this.M))
+    } else if(id==='m1'||id==='r1'){
+      // 兩幢屋的偏移分別避開既有樹幹與灌水田。
+      for(const [s,side,left,right] of [[224,-1,31,46],[489,1,27,38],[960,-1,30,43],[1250,1,50,32]]){
+        const k=new Kit()
+        let last:THREE.Vector3|undefined
+        for(let i=-2;i<=2;i++){
+          const f=ground(A,s+32*i,side*(24+i*4)), tip=v(0,5.9,0).applyMatrix4(f)
+          k.in(f,()=>{
+            k.tint(.96).cylY('timber',0,2.82,0,.135,6.7,6,.086)
+            k.box('timber',0,5.68,0,1.8,.14,.14,0)
+            for(const x of [-.7,0,.7])k.tint(.5,.61,.57).cylY('stone',x,5.88,0,.09,.27,5)
+          })
+          if(last){
+            const mid=tip.clone().lerp(last,.5); mid.y-=.82
+            k.tint(.18).beam('iron',last,mid,.038,.038)
+            k.beam('iron',mid,tip,.038,.038)
+          }
+          last=tip
+        }
+        for(const i of [-1,1]) k.in(ground(A,s+11*i,side*(i<0?left:right)),()=>{
+          const h=3.4+i*.53
+          k.tint(.67,.47+i*.13,.29+i*.18).box('plaster',0,h/2-.5,0,6,h+1,9,0)
+          k.extrude('plaster',[[-3,h],[3,h],[0,h+.98]],9)
+          k.tint(.68).box('stone',0,0,0,6.2,1.2,9.2,0)
+          for(const e of [-1,1]){
+            k.tint(1.5,.72,.43).box('roof',e*1.8,h+.38,0,4,.2,10.6,0,.5,[0,0,-e*.34])
+            for(const z of [-2.7,0,2.7]) k.tint(.24).box('wood',e*3.04,1.54,z,.12,1.47,1.45,0)
+          }
+        })
+        group.add(k.build(this.M)); yield
+      }
+    }
+    group.traverse(o=>{ o.updateMatrix(); o.matrixAutoUpdate=false })
+  }
   *make() {
     const M = this.M, runs: Run[] = [{ p: A, a: 0, b: A.len }, { p: B, a: STUB - 2, b: B.len }, { p: C, a: STUB - 2, b: C.len }, { p: DS, a: D_PRE, b: DS.len }, { p: SPUR, a: SPUR_AT, b: SPUR.len }]
     for (const st of STATIONS) if (LOOP[st.id]) { const p = PATHS[st.path]; runs.push({ p, a: Math.max(1, st.a - 62), b: Math.min(p.len, st.b + 58), off: loopOff(st), flat: true }) }
@@ -38,10 +132,17 @@ export class Track {
     { const k = new Kit(); k.tint(1.24, 1.36, 1.5); k.add('timber', g); this.sl = new THREE.InstancedMesh(k.pack(LAY), std({ arch: LAY }), 700) }
     this.sl.frustumCulled = false; this.sl.receiveShadow = true; this.group.add(this.sl)
     for (const p of [A, C, DS]) for (const q of p.structs) if (q.kind !== 'tunnel') { const f = () => q.kind === 'trestle' ? this.trestle(p, q.a, q.b) : p === DS ? this.steel(p, q.a, q.b) : this.girder(p, q.a, q.b); if (this.far(p, q.a, q.b)) this.late.push(f); else { f(); yield } } else { this.tunnel(p, q.a, q.b, q.name!); yield }
-    for (const st of STATIONS) { yield* this.station(st); yield }
+    const distant=STATIONS.filter(st=>this.far(PATHS[st.path],st.a,st.b))
+    for(const st of STATIONS)if(!distant.includes(st)){yield* this.station(st);yield}
+    // 遠站的站牌共用第二張圖集，使用相同材質程式。
+    for(const st of distant)this.late.push(()=>{ for(const _ of this.station(st)); })
     this.buffer(A, A.len); this.buffer(B, B.len); this.gate = this.buffer(C, C.len); this.buffer(DS, DS.len); for (const r of DS.rack) this.cog(DS, r.a, r.b); this.spurEnd()
     for (const [p, s, side] of [[A, S1 + 4, -1], [B, S2 + 4, 1], [DN, SPUR_AT - 3, -1]] as const) this.switchStand(p, s, side)
     yield; this.level(); yield; this.scenery(); yield; this.signs(); yield; { const m = plates(this.boards, 2048); m.frustumCulled = false; this.group.add(m) }
+    const start=this.boards.length
+    if(distant.length)this.late.push(()=>{
+      const m=plates(this.boards.slice(start),2048);m.frustumCulled=false;this.group.add(m)
+    })
     this.group.traverse(o => { o.updateMatrix(); /* 欄杆會動，其他都固定 */ o.matrixAutoUpdate = !!o.userData.live })
   }
   /** 雲頂站盡頭的車止：往雪山開的時候打開 */ private gate!: THREE.Object3D; open(b: boolean) { for (const c of this.gate.children) c.visible = !b }

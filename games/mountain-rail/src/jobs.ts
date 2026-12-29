@@ -17,12 +17,45 @@ export function job<K extends keyof Ops>(lane: 0 | 1, op: K, ...a: Parameters<Op
   return new Promise((ok, no) => { const q: Wait = { op, a, ok: ok as Wait['ok'], no }, w = worker(lane); if (!w) { void here(q); return } const id = n++ * 2 + lane; P.set(id, q); w.postMessage({ id, op, a, slow }) })
 }
 /** 壓縮貼圖先下載：地面五層、木、石、瓦、樹皮，各有顏色和法線；法線最後兩層是金屬刮痕與髒污。順序要和 mats.ts 的 LAYER 一樣 */
-const get = (f: string) => { const one = async (o?: RequestInit) => { const r = await fetch(new URL(`tex/${f}.ktx2`, document.baseURI).href, o); if (!r.ok) throw new Error(`${r.status} ${f}`); return await r.arrayBuffer() }, /* 沒抓到就再抓一次，還是不行由 mats.ts 找別層頂替 */ p = one().catch(async () => { await new Promise(r => setTimeout(r, 400)); return await one({ cache: 'reload' }) }); p.catch(() => 0); return p }, L = ['forest', 'grass', 'alpine', 'rock', 'ballast', 'wood', 'stone', 'roof', 'bark']
-export const ktx = { col: L.map(get), nrm: [...L.map(k => k + '_n'), 'metal_n', 'metal'].map(get), leaves: get('leaves') }
+import { preview } from './mips.ts'
+const files=new Map<string,Promise<ArrayBuffer>>()
+function get(f:string) {
+  const old=files.get(f)
+  if(old)return old
+  const once=async (cache:RequestCache)=>{
+    const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),12000)
+    try {
+      const r=await fetch(new URL('tex/'+f,document.baseURI),{cache,signal:abort.signal})
+      if(!r.ok)throw Error(f)
+      return await r.arrayBuffer()
+    } finally {clearTimeout(timer)}
+  }
+  const data=once('default').catch(()=>once('reload'))
+  files.set(f,data);data.catch(()=>files.delete(f))
+  return data
+}
+const L=['forest','grass','alpine','rock','ballast','wood','stone','roof','bark']
+const textures=(full:boolean)=>{
+  const load=async (key:string)=>{
+    const f=key+'.ktx2',head=await get(f)
+    if(!import.meta.env.PROD)return head.slice(0)
+    if(!full)return preview(head)
+    const tail=await get(f+'.hi'),b=new Uint8Array(head.byteLength+tail.byteLength)
+    b.set(new Uint8Array(head));b.set(new Uint8Array(tail),head.byteLength)
+    files.delete(f);files.delete(f+'.hi')
+    return b.buffer
+  }
+  const read=(k:string)=>{const p=load(k);p.catch(()=>0);return p}
+  return {col:L.map(read),nrm:[...L.map(k=>k+'_n'),'metal_n','metal'].map(read),leaves:read('leaves')}
+}
+export const ktx=textures(false)
+export const detail=()=>import.meta.env.PROD?textures(true):null
 /** 開機就先排好的工作 */
+const farm=()=>Promise.all([job(1,'body','buffalo'),job(1,'body','egret')])
+let herd:ReturnType<typeof farm>|undefined
 export const early = {
-  hiss: job(1, 'hiss', 48000), land: job(0, 'land'), plant: job(0, 'plant'), map: job(0, 'map'),
-  goat: job(1, 'body', 'goat'), folk: Promise.all([0, 1, 2, 3, 4, 5].map(i => job(1, 'body', 'h' + i))), farm: Promise.all([job(1, 'body', 'buffalo'), job(1, 'body', 'egret')]), deer: job(1, 'body', 'deer'),
+  hiss: job(1, 'hiss', 48000), mesh: job(1,'mesh'), land: job(0, 'land'), plant: job(0, 'plant'), map: job(0, 'map'),
+  folk: Promise.all([0, 1, 2, 3, 4, 5].map(i => job(1, 'body', 'h' + i))), get farm(){return herd ??= farm()},
 }
 /** 用完就收掉，把記憶體還給手機 */
 export const rest = () => { if (!P.size) { for (const w of W) w?.terminate(); W.length = 0 } }

@@ -25,7 +25,7 @@
     ],
     [
       "js",
-      "window.W(()=>window.__game.g.guide?.opening)"
+      "window.W(()=>window.__game.g.guide?.goal)"
     ],
     [
       "wait",

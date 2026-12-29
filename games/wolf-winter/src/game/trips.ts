@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { Crossing } from './crossing'
 import { Raven } from './raven'
 import { Roundup } from './roundup'
 import { Descent } from './descent'
@@ -64,9 +65,15 @@ class HareHunt extends Mission {
     wolves.length = g.mates.length + 1
     this.since+=dt; const slack = g.guide?.easy ? clamp((this.since-3)/7,0,1) : clamp((this.since-75)/110,0,1); for (const q of this.hares) if (!q.gone) { q.slack = slack; q.think(dt, wolves, deep) }
     if (this.held) { this.heldT -= dt; this.held.hold(p.rig.mouth, p.yaw, height(p.rig.mouth.x, p.rig.mouth.z)); if (this.heldT < 0) { this.held.gone = true; this.held.a.visible = false; this.held = null } }
-    const run = this.nearest(true), live = this.nearest(); if (g.coax >= 2 && !this.lured && this.step === 'track' && live && dist(live.pos, p.pos) > 30) { this.lured = true; const q = live, a = Math.atan2(q.pos.x - p.pos.x, q.pos.z - p.pos.z); q.place(p.pos.x + Math.sin(a) * 22, p.pos.z + Math.cos(a) * 22, a); q.home = { x: q.pos.x, z: q.pos.z }; this.lay(q) }   // 太久沒找到：最近的那隻其實就在附近
+    const run = this.nearest(true), live = this.nearest()
+    // 轉彎的空檔原本比慢一秒的手勢短。被追上時伏低，留給玩家親自撲的時間。
+    if (run && g.guide?.easy && this.step === 'chase') {
+      if (dist(run.pos,p.pos)<5 || this.st>8) run.wantSpeed=0
+      else if (this.st>3) run.wantSpeed=Math.min(run.wantSpeed,4)
+    }
+    if (g.coax >= 2 && !this.lured && this.step === 'track' && live && dist(live.pos, p.pos) > 30) { this.lured = true; const q = live, a = Math.atan2(q.pos.x - p.pos.x, q.pos.z - p.pos.z); q.place(p.pos.x + Math.sin(a) * 22, p.pos.z + Math.cos(a) * 22, a); q.home = { x: q.pos.x, z: q.pos.z }; this.lay(q) }   // 太久沒找到：最近的那隻其實就在附近
     switch (this.step) {
-      case 'track': { const n = live, d = n ? dist(n.pos, p.pos) : 99; this.idle += dt; g.goal = this.idle > 3.5 && n && d > 14 ? n.pos : null; h.objective(d < 15 ? 'stalk' : 'scent', '找雪兔', this.got, this.need); h.hand(d < 15 && !g.stalk ? 'stalk' : this.idle > 5 && d > 22 && !g.scentT ? 'scent' : ''); if (run) { this.go('chase'); this.idle = 0 } break }
+      case 'track': { const n = live, d = n ? dist(n.pos, p.pos) : 99; this.idle += dt; g.goal = this.idle > 3.5 && n && d > 14 ? n.pos : null; h.objective(d < 15 ? 'stalk' : 'scent', '找雪兔', this.got, this.need); h.hand(d < 15 && !g.stalk ? 'stalk' : this.idle > 5 && d > 22 && !g.scentT && (!g.guide || g.coach.owes('scent')) ? 'scent' : ''); if (run) { this.go('chase'); this.idle = 0 } break }
       case 'chase': { g.goal = run ? run.pos : null; if (!run) { this.go(this.got >= this.need ? 'end' : 'track'); g.sound.mood('calm'); break } h.objective('hare', '', this.got, this.need); const d = dist(run.pos, p.pos)
         if (g.coach.key !== 'hare' && !g.inCine) g.coach.wait(dt, 'hare')
         h.hand(g.stalk ? 'dash' : d < 5.4 && run.open && g.facing(run.pos, 1.15) ? 'pounce' : d > 20 && this.st > 3 && this.st < 7 && g.lastOrder !== 'flank' ? 'flank' : 'move'); if (g.guide || g.lastOrder === 'flank' || g.lastOrder === 'ambush') this.cut(run); break }
@@ -94,7 +101,7 @@ class MuskHunt extends Mission {
     // 起跳至落地約半秒，回位速度 3 m/s，圓陣本身每秒最多轉動約 0.4 m。
     if (gap && bull?.act === 'back' && bull.t < .52 &&
         dist(bull.pos, gap) <= 1.4 + .4 * .52 + Math.max(3, bull.speed) * (.52 - Math.max(0, bull.t))) return false
-    return !!gap && R.gap?.act !== 'warn' && dist(p.pos, gap) < 5 && g.facing(gap, 1.15) && !p.airborne && p.stun <= 0 && g.sta >= .08
+    return !!gap && R.gap?.act !== 'warn' && dist(p.pos, gap) < 5 && (g.guide?.easy || g.facing(gap, 1.15)) && !p.airborne && p.stun <= 0 && g.sta >= .08
   }
   // 缺口是空位，不能靠一般撲擊搜尋到牛才算命中。
   private landing: (P2 & { bull: Musk }) | null = null
@@ -145,6 +152,8 @@ class MuskHunt extends Mission {
       R.integrity = Math.max(.01, R.integrity)
       if (R.gap && R.gap.act !== 'warn' && g.coach.key !== 'gap') g.coach.wait(dt, 'gap')
     }
+    // 讓看完手勢才按的玩家也有時間起跳與落地。
+    if (g.guide?.easy && R.gap?.act==='back' && R.gap.away<2.8) R.gap.t=Math.max(.7,R.gap.t)
     R.think(dt, wolves, p)
     const gp = R.gapAt(), open = !!gp && R.gap!.act !== 'warn'; if (R.state === 'ring') for (const [i, m] of g.mates.entries()) this.circle(m, i, open ? gp! : null)
     const seg = R.integrity <= .34 ? 2 : R.integrity <= .67 ? 1 : 0
@@ -152,7 +161,12 @@ class MuskHunt extends Mission {
     switch (this.step) {
       case 'near': g.goal = R.c; h.objective('musk', '靠近麝牛'); if (R.state === 'ring') this.go('ring'); break
       case 'ring': { const warn = R.gap?.act === 'warn' && R.focus === p; if (warn && !this.warned) this.side = g.evade(R.gap!.pos); this.warned = warn; g.goal = warn ? null : open ? gp : D > 13 ? R.c : null; h.bear('musk', R.integrity, -1); if (open) h.objective(this.pounceHint() ? 'pounce' : 'aim'); else if (R.gap?.act === 'warn' && R.focus === p) h.objective('dodge'); else h.objective('musk'); h.hand(warn ? this.side : open ? this.pounceHint() ? 'pounce' : 'move' : D > 13 ? 'move' : R.press > 2 && g.howlCd < 0 ? 'howl' : '', open); if (R.state === 'flee') { h.bear(null); this.go('chase'); g.sound.mood('hunt'); g.note('ring'); g.impact(p.pos, 1, false); g.shake = .6 } break }
-      case 'chase': { const o = this.old, d = dist(o.pos, p.pos); g.goal = d > 9 ? o.pos : null; h.objective(o.atBay ? 'round' : 'aim'); g.target = null; h.hand(d < 5.4 && g.sweet(o) ? 'pounce' : d > 9 ? 'dash' : ''); if (g.lastOrder !== 'drive') g.mates.forEach((m) => m.command('drive')); for (const [i, m] of g.mates.entries()) this.press(m, i, o); this.far = d > 70 ? this.far + dt : 0; if (this.far > 5) { this.far = 0; o.sta = Math.min(o.sta, .15) } break }
+      case 'chase': { const o = this.old, d = dist(o.pos, p.pos)
+        if (g.guide?.easy && !o.atBay) {
+          if (d<5 || this.st>9) o.wantSpeed=0
+          else if (this.st>3) o.wantSpeed=Math.min(o.wantSpeed,4)
+        }
+        g.goal = d > 9 ? o.pos : null; h.objective(o.atBay ? 'round' : 'aim'); g.target = null; h.hand(d < 5.4 && g.sweet(o) ? 'pounce' : d > 9 ? 'dash' : ''); if (g.lastOrder !== 'drive') g.mates.forEach((m) => m.command('drive')); for (const [i, m] of g.mates.entries()) this.press(m, i, o); this.far = d > 70 ? this.far + dt : 0; if (this.far > 5) { this.far = 0; o.sta = Math.min(o.sta, .15) } break }
     }
   }
   /** 同伴圍著方陣繞；有缺口又下令驅趕就衝 */
@@ -178,7 +192,7 @@ class GorgeRun extends Mission {
   title = '雪崩谷'; ava!: Avalanche; noise = 0; private lost!: Wolf; private dug = 0; private zones: [number, number][] = []; private slabs: { s: number; side: number; done: boolean }[] = []; private caught = 0; gap = 40; private lastJump = 0; private fell = 0; private gone = false; private bar = false; private lv = 0; private helped = false
   constructor(g: Game, T: Trip) { super(g); this.T = T; if (T.story) this.title = '第六章　雪崩谷' }
   start(cp: number) {
-    const g = this.g, T = this.T!, r = rng(T.seed + 9); this.dress(T); g.snowAmt = .2; const ids: string[] = g.crew(2), miss = ids[ids.length - 1]; const run = cp === 1, dig = cp === 2 || (!cp && this.stat.t > 0); /* 2＝已經找到牠；舊存檔記成 0，但時間已經在走 */ this.ava = new Avalanche(g.stage); const p0 = run || dig ? gorgePt(52) : gorgePt(GORGE_LEN - 4); g.team(ids.filter((i) => i !== miss), p0.x, p0.z, run ? p0.yaw : p0.yaw + Math.PI); this.lost = g.join(miss); const q = gorgePt(44, 1.5)
+    const g = this.g, T = this.T!, r = rng(T.seed + 9); this.dress(T); g.snowAmt = .2; const ids: string[] = g.crew(2), miss = ids[ids.length - 1]; const run = cp === 1, dig = cp === 2 || (!cp && !S.run?.climbing && this.stat.t > 0 && !this.stat.extra); /* 2＝已經找到牠；舊存檔記成 0，但時間已經在走 */ this.ava = new Avalanche(g.stage); const p0 = run || dig ? gorgePt(52) : gorgePt(GORGE_LEN - 4); g.team(ids.filter((i) => i !== miss), p0.x, p0.z, run ? p0.yaw : p0.yaw + Math.PI); this.lost = g.join(miss); const q = gorgePt(44, 1.5)
     for (const s of [118, 176, 236, 292, 344]) { const a = s + r() * 22 - 11, side = (r() - .5) * 5; this.ava.addLog(a, side, 11 + r() * 5) } for (let s = 92; s < GORGE_LEN - 60; s += 30 + r() * 22) this.slabs.push({ s, side: r() < .5 ? -1 : 1, done: false }); for (let s = GORGE_LEN - 95; s > 90; s -= 62 + r() * 26) this.zones.push([s - 20, s])
     if (run) { this.lost.place(p0.x + 1.5, p0.z + 1, p0.yaw); this.go('ready'); this.noise = 0; g.after(1.2, () => this.crack()) } else { this.lost.here = false; this.lost.place(q.x, q.z, 1); this.lost.rig.want.lie = 1; this.lost.a.fur.u.uSnow.value = .85; const pts: [number, number][] = []; for (let s = GORGE_LEN; s > 44; s -= 24) { const k = gorgePt(s, Math.sin(s * .05) * 3); pts.push([k.x, k.z]) } pts.push([q.x, q.z]); g.stage.scent.lay(this.lost.trail!, pts, 280, 40); this.ava.cracks(56, GORGE_LEN - 6); if (dig) { this.go('dig'); return } this.go('climb'); if (T.story) g.say(`${this.lost.p.name}昨晚沒回來。`, 3.6); g.after(T.story ? 4 : 1.2, () => g.hud.cue('hush')) }
   }
@@ -327,4 +341,4 @@ export class Patrol extends Mission {
   onHowl(near: number) { if (this.step === 'fight') { this.will = clamp(this.will - .08 - near * .08, 0, 1); this.g.rivals.forEach((r) => (r.stun = .5)) } }
   struck(c: Creature) { const r = c as Rival, g = this.g, p = g.player; g.coach.did('pounce'); r.stun = .7; r.shoveX = Math.sin(p.yaw) * 6; r.shoveZ = Math.cos(p.yaw) * 6; g.sound.at('yelp', r.pos, .6); g.impact(r.pos, .9, false); this.will = clamp(this.will - .2, 0, 1) }
 }
-export const trip = (g: Game, T: Trip): Mission => (T.type === 'raven' ? new Raven(g, T) : T.type === 'herding' || T.type === 'pass' ? new Roundup(g, T) : T.type === 'ski' || T.type === 'rush' ? new Descent(g, T) : isChorus(T) ? new Chorus(g, T) : isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))
+export const trip = (g: Game, T: Trip): Mission => (T.type==='ford'||T.type==='haven' ? new Crossing(g,T) : T.type === 'raven' ? new Raven(g, T) : T.type === 'herding' || T.type === 'pass' ? new Roundup(g, T) : T.type === 'ski' || T.type === 'rush' ? new Descent(g, T) : isChorus(T) ? new Chorus(g, T) : isRelay(T) ? new Relay(g, T) : T.type === 'cub' ? new Outing(g, T) : T.type === 'floe' ? new Drift(g, T) : T.type === 'sow' ? new Sows(g, T) : T.type === 'stand' ? new Stand(g, T) : T.type === 'hare' ? new HareHunt(g, T) : T.type === 'elk' ? new Elk(g, T) : T.type === 'musk' ? new MuskHunt(g, T) : T.type === 'gorge' ? new GorgeRun(g, T) : new Patrol(g, T))

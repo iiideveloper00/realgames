@@ -26,16 +26,17 @@ export class Pass {
   private shade: THREE.InstancedMesh<THREE.PlaneGeometry,THREE.ShaderMaterial>
   private obj = new THREE.Object3D()
   private batches: { mesh: THREE.InstancedMesh; s: number }[] = []
+  private sprint={value:0}
   private rowSize = 0
-  constructor(private st: Stage, end: number, private storm: boolean, seed: number, ground: (x:number,z:number)=>number) {
+  constructor(private st: Stage, private end: number, private storm: boolean, seed: number, ground: (x:number,z:number)=>number) {
     const r = rng(seed), keep = [st.sky.mesh, st.snow.mesh, st.puffs.mesh] as THREE.Object3D[]
     for (const m of [...st.scene.children, ...(st.scene.userData.cast?.children || [])]) {
       if (m.visible && m.isMesh && !m.isSkinnedMesh && !keep.includes(m)) { m.visible=false; this.hidden.push(m) }
     }
     st.valley = st.valleyTracks = true; st.scene.add(this.root)
     const mat = snowBanks({
-      uniforms: { ...st.trail.uni, lakeSide:{value:storm ? 0 : seed%2 ? 1 : -1} },
-      head: 'uniform sampler2D uTrail; uniform vec4 uTrailC; uniform float lakeSide;',
+      uniforms: { ...st.trail.uni, sprint:this.sprint, lakeSide:{value:storm ? 0 : seed%2 ? 1 : -1} },
+      head: 'uniform sampler2D uTrail; uniform vec4 uTrailC; uniform float lakeSide,sprint;',
       fragment: `vec2 uvTrack=(W-uTrailC.xy)*uTrailC.z;
         float bankDist=max(abs(uvTrack.x),abs(uvTrack.y));
         if(bankDist<.49) {
@@ -117,6 +118,7 @@ export class Pass {
   }
   draw(list:Creature[], at:number, ground:(x:number,z:number)=>number){
     const o=this.obj
+    this.sprint.value=this.storm?THREE.MathUtils.smoothstep(at,this.end,this.end+8):0
     // 風雪下只送身後 64 m 到前方 184 m 的雪坡。轉晴的結尾恢復遠景。
     if(this.storm && U.uFog.value.z>.8)
       this.bank.geometry.setDrawRange(Math.floor((at+138-64)/2)*this.rowSize,124*this.rowSize)

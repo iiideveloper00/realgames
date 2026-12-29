@@ -7,11 +7,35 @@ import { GOODS, good } from './stall.ts'
 import { noise, rng } from './util.ts'
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), U = 'uber', S = [-1, 1]
 let LOG: THREE.Mesh | undefined, bark: THREE.MeshStandardMaterial | undefined
+/** 端面偏心的深色晚材與裂口，和筒身一起合批。 */
+export function rings(k:Kit,x:number,y:number,z:number,r:number,seed:number) {
+  const q=rng(seed)
+  k.at(x,y,z,()=>{
+    k.tint(.96,.65,.34).add('wood',new THREE.CircleGeometry(r,18))
+    k.at((q()-.5)*r*.22,(q()-.5)*r*.2,.001,()=>{
+      for(const a of [.13,.32,.54,.68,.84]){
+        const d=r*(a+q()*.039)
+        k.tint(.38,.18,.075).add('wood',new THREE.RingGeometry(d-r*.045,d,18).scale(1,.92,.98))
+      }
+    })
+    k.tint(.19,.082,.04).at(0,0,.002,()=>k.box('bark',r*.71,0,0,r*.54,r*.048,.002,0),0,0,q()*6)
+  })
+}
 /** 一段原木：樹皮筒身加年輪端面；沿 z 軸 */
-export function logMesh(r: number, len: number, seed = 1) {
-  bark ??= std({ arch: { bark: [8, 8, 1.3, 1, 0, 0, 0, .94, 0xe6c8b0], wood: [5, 5, 1, .9, 0, 0, 0, .94, 0xe2b27c] } }); const g = new THREE.CylinderGeometry(r * .96, r * 1.04, len, 12, 4), p = g.attributes.position, uv = g.attributes.uv
+export function logMesh(r: number, len: number, seed = 1, mill=false) {
+  bark ??= std({ arch: { bark: [8, 8, 1.3, 1, 0, 0, 0, .94, 0xe6c8b0], wood: [5, 5, 1, .9, 0, 0, 0, .94, 0xe2b27c] } }); const g = new THREE.CylinderGeometry(r * .96, r * 1.04, len, mill?22:12, mill?7:4), p = g.attributes.position, uv = g.attributes.uv
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = p.getY(i), k = 1 + .07 * noise(x * 3 / r * .3 + seed, y * .6 + z * 2) + .05 * noise(Math.atan2(x, z) * 2 + seed * 3, y * .9); p.setX(i, x * k); p.setZ(i, z * k); if (Math.abs(g.attributes.normal.getY(i)) < .5) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * len * .45); else uv.setXY(i, x * .8, z * .8) }
-  g.rotateX(Math.PI / 2); g.computeVertexNormals(); const k = new Kit(), I = Array.from(g.index!.array), n = g.groups[0].count, h = g.clone(); g.setIndex(I.slice(0, n)); h.setIndex(I.slice(n)); k.add('bark', g); k.add('wood', h); const m = new THREE.Mesh(k.pack(bark.userData.lay), bark); m.castShadow = m.receiveShadow = true; return m
+  g.rotateX(Math.PI / 2); g.computeVertexNormals(); const k = new Kit(), I = Array.from(g.index!.array), n = g.groups[0].count, h = g.clone(); g.setIndex(I.slice(0, n)); h.setIndex(I.slice(n)); k.add('bark', g); k.add('wood', h)
+  if(mill){
+    const b=k.buf('bark')
+    for(let i=0;i<8*23;i++){
+      const j=i%23, shade=.77+.31*Math.sin(j*2.57+seed)+.17*noise(j,i*.012)
+      b.c.fill(shade,i*3,i*3+3)
+    }
+    rings(k,0,0,len*.5+.003,r*.84,seed)
+    k.at(0,0,-len*.5-.003,()=>rings(k,0,0,0,r*.9,seed+1),Math.PI)
+  }
+  const m = new THREE.Mesh(k.pack(bark.userData.lay), bark); m.castShadow = m.receiveShadow = true; return m
 }
 /** 運木車：轉向架平車、鐵柱、三疊二的檜木 */
 export class LogCar extends Vehicle {

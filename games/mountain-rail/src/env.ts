@@ -31,6 +31,7 @@ const col = new THREE.Color(), col2 = new THREE.Color(), CK = ['zen', 'hor', 'su
 export class Env {
   sun = new THREE.DirectionalLight(0xffffff, 3); sky: THREE.Mesh; sea: THREE.Mesh; rain: THREE.LineSegments; fog = new THREE.FogExp2(0xffffff, .001)
   cur: Mood = { ...MOODS.morning }; from = this.cur; rainAmt = 0; rainT = 0; seaOn = false; inCloud = 0; flash = 0; extraFog = 0; extraFogT = 0; tunnel = 0; /** 雲海的高度 */ cy = { value: CLOUD_Y }; private fall!: THREE.Points; private fu!: Record<string, THREE.IUniform>; private fallK = 0
+  bloom=new THREE.Color(0,0,0)
   private u: Record<string, THREE.IUniform>; private pm: THREE.PMREMGenerator; private rt?: THREE.WebGLRenderTarget; private envScene = new THREE.Scene(); private lastEnv: Mood | null = null; private ru: Record<string, THREE.IUniform>
   constructor(public scene: THREE.Scene, private gl: THREE.WebGLRenderer, hTex: THREE.DataTexture, hp: THREE.Vector4, cTex: THREE.DataTexture, cp: THREE.Vector4, shadow: number) {
     scene.fog = this.fog; scene.add(this.sun, this.sun.target); for (const k of CK) { this.C[k].set(this.cur[k]); this.C2[k].set(this.target[k]) }
@@ -65,15 +66,22 @@ export class Env {
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cg.setIndex(idx)
     this.sea = new THREE.Mesh(cg, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...this.u, tH: { value: hTex }, uF: { value: hp }, tC: { value: cTex }, uK: { value: cp }, uFogD: { value: 0 }, uCY: this.cy },
-      vertexShader: `uniform vec3 uCam; uniform float uTime,uCY; uniform sampler2D tNoise; varying vec3 vW; varying float vH;
+      vertexShader: `uniform vec3 uCam; uniform float uTime,uCY; uniform vec4 uSe; uniform sampler2D tNoise; varying vec3 vW; varying float vH;
       float cl(vec2 p){ vec2 w=vec2(uTime*.9,uTime*.35); float a=textureLod(tNoise,(p+w)/1900.,0.).r, b=textureLod(tNoise,(p+w*1.5)/520.,0.).g; return (a-.5)*52.+(b-.5)*20.; }
-      void main(){ vec3 p=position; p.xz+=uCam.xz; float d=length(position.xz); vH=cl(p.xz); p.y=uCY+vH*(.35+.65*smoothstep(30.,400.,d)); vW=p; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
-      fragmentShader: `uniform vec3 uSC,uZen,uHor,uCC,uFC,uSunDir,uFogSun; uniform float uTime; uniform highp sampler2D tH; uniform highp sampler2D tC; uniform vec4 uF,uK; uniform sampler2D tNoise; varying vec3 vW; varying float vH;
+      void main(){ vec3 p=position; p.xz+=uCam.xz; float d=length(position.xz); vH=cl(p.xz);
+        if(uSe.w==1.) vH=vH*1.55+8.*smoothstep(45.,210.,d);
+        p.y=uCY+vH*(.35+.65*smoothstep(30.,400.,d)); vW=p; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+      fragmentShader: `uniform vec3 uSC,uZen,uHor,uCC,uFC,uSunDir,uFogSun; uniform vec4 uSe; uniform float uTime; uniform highp sampler2D tH; uniform highp sampler2D tC; uniform vec4 uF,uK; uniform sampler2D tNoise; varying vec3 vW; varying float vH;
       float fb(vec2 p){ vec2 w=vec2(uTime*.9,uTime*.35); return texture2D(tNoise,(p+w)/520.).g*.6+texture2D(tNoise,(p+w*1.6)/130.).g*.28+texture2D(tNoise,(p+w*2.)/37.).b*.12; }
       float bh(sampler2D t,vec2 p){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p); return mix(mix(texelFetch(t,i,0).r,texelFetch(t,i+ivec2(1,0),0).r,f.x),mix(texelFetch(t,i+ivec2(0,1),0).r,texelFetch(t,i+ivec2(1,1),0).r,f.x),f.y); }
       void main(){ vec3 v=vW-cameraPosition; float d=length(v); vec3 n=v/d; vec2 p=vW.xz; float e=7.+d*.012; float a=fb(p), ax=fb(p+vec2(e,0.)), az=fb(p+vec2(0.,e));
         vec3 N=normalize(vec3((a-ax)*19./e*3.,1.,(a-az)*19./e*3.)); float l=clamp(dot(N,uSunDir)*1.5+.28,0.,1.3); float s=max(dot(n,uSunDir),0.);
         vec3 c=mix(uZen*.55+uHor*.28, uSC*1.02+uHor*.12, l); c*=.62+.62*smoothstep(.3,.72,a); /* 雲要偏白：照著夕陽整片染黃會像沙丘 */ c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.5)*1.12; c+=uSC*pow(s,5.)*.35;
+        if(uSe.w==1.){
+          float crest=smoothstep(-12.,23.,vH+(a-.5)*24.);
+          c*=mix(vec3(.54,.66,.86),vec3(1.16,1.11,1.03),crest);
+          c+=uSC*crest*pow(1.-abs(dot(N,n)),2.)*.22;
+        }
         vec2 q=(p-uF.xy)/${3}.; float th; if(q.x>1.&&q.y>1.&&q.x<uF.z-2.&&q.y<uF.w-2.) th=bh(tH,q); else th=bh(tC,clamp((p-uK.xy)/24.,vec2(0.),uK.zw-2.));
         float thick=vW.y+(a-.5)*16.-th; float al=smoothstep(-2.,30.,thick)*.97; al*=smoothstep(4.,70.,d); al*=smoothstep(-4.,14.,cameraPosition.y-vW.y+d*.02);
         float f=1.-exp(-d*.00016); c=mix(c,mix(uFC,uFogSun,pow(s,4.)*.8),f); al*=1.-smoothstep(4600.,6100.,d); gl_FragColor=vec4(c,al);
@@ -101,7 +109,7 @@ export class Env {
       fragmentShader: `uniform float uK,uL; varying float vA; varying vec2 vE; varying float vT; void main(){ vec2 q=gl_PointCoord*2.-1.; vec3 c; float a; if(uK<1.5){ a=smoothstep(1.,.25,length(q)); c=vec3(.93,.96,1.); } else { float r=vT*(1.+2.*vE.x)+vE.y*6.28; q=mat2(cos(r),sin(r),-sin(r),cos(r))*q; q.y/=.35+.55*abs(sin(vT*(1.6+vE.y*2.)+vE.x*9.)); a=smoothstep(1.,.8,length(q)+.25*max(0.,q.x)*step(uK,2.5)); c=uK<2.5?mix(vec3(1.,.7,.78),vec3(1.,.88,.91),vE.x):mix(vec3(.72,.16,.04),vec3(.95,.55,.1),vE.x); c*=.82+.3*q.x*.5; } gl_FragColor=vec4(c*uL,a*vA*.92); if(gl_FragColor.a<.02) discard; }` })); this.fall.frustumCulled = false; this.fall.renderOrder = 19; this.fall.visible = false; this.scene.add(this.fall)
   }
   /** 換景色：k＝飄什麼（0 沒有）、se＝[雪, 櫻, 楓] */
-  season(k: number, se: [number, number, number], dark: boolean) { G.uSe.value.set(se[0], se[1], se[2], 0); this.fallK = k; this.fu.uK.value = Math.max(1, k); this.fu.uL.value = dark ? .62 : 1 }
+  season(k: number, se: [number, number, number], dark: boolean) { G.uSe.value.set(se[0], se[1], se[2], G.uSe.value.w); this.fallK = k; this.fu.uK.value = Math.max(1, k); this.fu.uL.value = dark ? .62 : 1 }
   private lit!: THREE.LineSegments; private lr!: Record<string, THREE.IUniform>
   lampRain(p: THREE.Vector3, d: THREE.Vector3, on: number) { this.lr.uP.value.copy(p); this.lr.uD.value.copy(d); this.lr.uI.value = on * .62; this.lit.visible = on > .2 && this.rainAmt > .05 }
   /** 天色變化的快慢；收尾鏡頭會調快 */ rate = .35
@@ -134,7 +142,7 @@ export class Env {
     this.fog.density = c.fogD; G.uFogH.value.set(band * .021 + this.extraFog, 0, c.fogH, c.haze)
     if (this.extraFog > .001 || band > .05) { const q = clamp(Math.max(this.extraFog * 40, band)); this.fog.color.lerp(col.copy(this.C.hor).lerp(c.overcast > .5 ? this.C.fog : col2.set(0xaab4b8), .5), q * .6) ; this.u.uFC.value.copy(this.fog.color); this.u.uOv.value = Math.max(this.u.uOv.value, q); (this.u.uHor.value as THREE.Color).lerp(this.fog.color, q); (this.u.uZen.value as THREE.Color).lerp(this.fog.color, q * .85); this.u.uCl.value = lerp(this.u.uCl.value, 0, q) }
     const dark = 1 - .7 * this.tunnel, sunI = c.sunI * (1 - .8 * band) * dark; this.u.uFl.value = this.flash
-    this.sun.color.copy(this.C.sun); this.sun.intensity = sunI + this.flash * 4; G.uSunMul.value = dark
+    this.sun.color.copy(this.C.sun).add(this.bloom); this.sun.intensity = sunI + this.flash * 4; G.uSunMul.value = dark
     this.scene.environmentIntensity = c.envI * dark + this.flash * .6; this.gl.toneMappingExposure = lerp(this.gl.toneMappingExposure, c.exp * (1 + .75 * this.tunnel), 1 - Math.exp(-dt * 2))
     if (this.tunnel > .01) this.fog.color.multiplyScalar(1 - .96 * this.tunnel), G.uFogSun.value.multiplyScalar(1 - .96 * this.tunnel)
     // 陰影跟隨並對齊像素

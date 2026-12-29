@@ -82,6 +82,8 @@ export class Raven extends Mission {
   }
   private arrive(following=false){
     const g=this.g,p=g.player
+    if(this.index===7)g.stage.understory?.place('drift',trail[7],bearing(trail[7],trail[8]))
+    if(this.index===8)g.stage.understory?.clear()
     if(this.index===last){
       this.go('uncover');p.wantSpeed=0;p.face(this.deer.pos)
       return
@@ -230,6 +232,7 @@ export class Raven extends Mission {
   }
   finale(){
     const g=this.g
+    g.stage.understory?.place('drift',this.deer.pos,-2.35)
     this.descentStart.copy(this.bird)
     this.go('over');g.clinch();g.hud.cine(true);g.input.calm()
     g.stalk=false;g.player.rig.headLow=g.player.rig.want.crouch=0
@@ -238,7 +241,7 @@ export class Raven extends Mission {
   }
   private feast(dt:number){
     const g=this.g,p=g.player,t=this.st,b=this.deer.pos,k=ease(t/1.8)
-    p.go(b,1.2,1.22);p.rig.want.feed=1;p.rig.want.shake=(1-k)*.72
+    p.go(b,1.2,1.22);p.rig.want.feed=1-.78*ease((t-5)/1.25)*(1-ease((t-9)/1.6));p.rig.want.shake=(1-k)*.72
     if(t<1.9&&(this.dust-=dt)<=0){
       this.dust=.23
       g.stage.puffs.burst(b,9,2.6,.8,.74)
@@ -258,9 +261,11 @@ export class Raven extends Mission {
   camera(C:{pos:Vector3;look:Vector3;fov:number},dt:number){
     const g=this.g,p=g.player.pos
     if(this.step==='over'){
-      const b=this.deer.pos,k=ease((this.st-2)/9),a=.2+k*.93,d=5.7+3.9*k
-      C.pos.set(b.x+Math.sin(a)*d,b.y+1.7+.32*k,b.z-Math.cos(a)*d)
-      C.look.set(b.x,b.y+.95+k*.65,b.z);C.fov=45
+      const b=this.deer.pos,k=ease((this.st-1)/9),a=.49+k*.55,d=4.72-1.02*k
+      C.pos.set(b.x+Math.sin(a)*d,b.y+1.94-.78*k,b.z+Math.cos(a)*d)
+      // 渡鴉落地前留出上緣，落地後才收近到狼眼的高度。
+      const high=clamp((this.bird.y-b.y-.8)*.48,0,1)
+      C.look.set(b.x-.45*k,b.y+.52+.12*k+high,b.z-.41*k);C.fov=43-4*k+high*6
       return
     }
     const sky=this.step==='sky',q=this.lead(),a=sky?bearing(p,this.bird):g.guide?.angle??bearing(p,q)
@@ -270,11 +275,13 @@ export class Raven extends Mission {
     const h=g.env.ground(p.x,p.z),up=this.rise
     const raised=this.searching?(this.index?ease(this.st/.35):1):sky?1-ease((this.st-1.6)/.7):0
     const elevation=lerp(1.96,1.28,raised)
-    C.pos.set(p.x-x*5.4,h+lerp(elevation,.64,up),p.z-z*5.4)
+    const d=this.index===7?4.25:5.4
+    C.pos.set(p.x-x*d,h+lerp(elevation,.64,up),p.z-z*d)
     C.pos.y=Math.max(C.pos.y,g.env.ground(C.pos.x,C.pos.z)+.45)
     const slope=(g.env.ground(q.x,q.z)-h)/Math.max(6,dist(q,p))
     C.look.set(p.x+x*2,h+1.94+clamp(slope*6,-.32,.56),p.z+z*2)
     C.look.y=lerp(C.look.y,h+2.6,raised)
+    if(this.index===7)C.look.y-=.58
     C.look.lerp(this.bird,up)
     C.look.y-=up*2.66
     C.fov=54+up*3

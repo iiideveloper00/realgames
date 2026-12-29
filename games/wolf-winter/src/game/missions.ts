@@ -27,7 +27,7 @@ export abstract class Mission {
   update(dt: number) { this.t += dt; this.st += dt; if (this.T) this.outing(dt); this.tick(dt) }
   protected abstract tick(dt: number): void
   go(s: string) { this.step = s; this.st = 0; this.g.hud.hand('') }
-  onHowl(_near: number) {} onOrder(_o: Order) {} onHit(_c: Creature, _good: boolean) {} onGrab(_p: Pup) {} onPupFall(_p: Pup) {} end() {}
+  onHowl(_near: number) {} onOrder(_o: Order, _assisted = false) {} onHit(_c: Creature, _good: boolean) {} onGrab(_p: Pup) {} onPupFall(_p: Pup) {} end() {}
   /** 嚎叫鍵被任務接手（對決時） */ takeHowl() { return false }
   /** 「撲」暫時變成別的動作：回傳按鈕圖示 */ act(): Icon | null { return null }
   onAct() {}
@@ -65,11 +65,12 @@ export abstract class Mission {
   /** 岔路：雪底下埋著前一場風雪凍死的鹿，繞過去可以多帶食物回家 */
   cache: { p: P2; n: number; c: Creature } | null = null
   bury() {
-    const g = this.g, p = g.player.pos, r = rng(this.T!.seed + 77), taken = [...g.extra, ...(g.herd?.members || [])].map((c) => c.pos); for (let i = 0; i < 80; i++) { const a = r() * 6.28, d = 48 + r() * 34, q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d }; if (riverDist(q.x, q.z) < 8 || hyp(q.x, q.z) > 380 || Math.abs(height(q.x, q.z) - p.y) > 9 || taken.some((t) => dist(t, q) < 26) || g.stage.forest.shelter(q.x, q.z) > .9) continue
+    if(this.stat.extra)return
+    const g = this.g, p = g.player.pos, r = rng(this.T!.seed + 77), taken = [...g.extra, ...(g.herd?.members || [])].map((c) => c.pos); for (let i = 0; i < 80; i++) { const a = r() * 6.28, d = 48 + r() * 34, q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d }; if (riverDist(q.x, q.z) < 8 || hyp(q.x, q.z) > 380 || Math.abs(height(q.x, q.z) - p.y) > 9 || taken.some((t) => dist(t, q) < 26) || g.stage.forest.shelter(q.x, q.z, g.wind) > .9) continue
       const c = new Creature(g.env, 'deer', 'deer', .92); c.ghost = true; c.place(q.x, q.z, r() * 6.28); c.alive = false; c.rig.want.side = 1; c.a.fur.u.uSnow.value = .9; g.extra.push(c); this.cache = { p: q, n: 0, c }; const t = g.stage.scent.add('kill'); g.stage.scent.lay(t, [[p.x + Math.sin(a + .5) * 9, p.z + Math.cos(a + .5) * 9], [p.x + Math.sin(a + .16) * d * .5, p.z + Math.cos(a + .16) * d * .5], [q.x, q.z]], 230, 120); return }
   }
   canDig(): Icon | null { const C = this.cache; return C && C.n < 3 && dist(C.p, this.g.player.pos) < 2.8 ? 'dig' : null }
-  dig() { const g = this.g, C = this.cache!, p = g.player; C.n++; p.face(C.p); p.rig.want.feed = 1; p.rig.want.shake = .5; g.after(.35, () => { p.rig.want.shake = 0; p.rig.want.feed = 0 }); g.stage.puffs.burst(C.c.pos, 12, 2.4, .7, .75); g.sound.at('deep' + (C.n % 2 + 1), C.p, .8); g.buzz(14); if (C.n >= 3) { g.coach.did('dig'); this.stat.extra = 2; g.food = Math.min(1, g.food + .2); g.sound.play('chime', .5); g.hud.toast('@meat|+2'); g.note('cache') } }
+  dig() { const g = this.g, C = this.cache!, p = g.player; C.n=g.guide?3:C.n+1; p.face(C.p); p.rig.want.feed = 1; p.rig.want.shake = .5; g.after(.35, () => { p.rig.want.shake = 0; p.rig.want.feed = 0 }); g.stage.puffs.burst(C.c.pos, 12, 2.4, .7, .75); g.sound.at('deep' + (C.n % 2 + 1), C.p, .8); g.buzz(14); if (C.n >= 3) { g.coach.did('dig'); this.stat.extra = 2; g.food = Math.min(1, g.food + .2); g.track(S.run?.cp || 0); g.sound.play('chime', .5); g.hud.toast('@meat|+2'); g.note('cache') } }
   /** 套用今天的天候 */
   protected dress(T: Trip) { const g = this.g; g.stage.sky.set(T.sky); g.snowAmt = T.sky === 'fog' ? .14 : T.mods.includes('deep') ? .55 : .24; g.sound.mood('calm'); const a = (T.seed % 628) / 100, w = T.mods.includes('gale') ? 3.4 : 2.4; g.wind.set(Math.sin(a) * w, 0, Math.cos(a) * w); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd']); const W = isRelay(T) || isChorus(T) ? SEASON[11] : (T.story && SEASON[T.story]) || THAW[T.type]; if (W) { g.snowAmt = 0; g.stage.spring.season(...W); g.stage.spring.flow(.9); g.sound.mood('spring') } }
 }
@@ -89,7 +90,7 @@ class Lost extends Mission {
   start(cp: number) {
     const g = this.g; g.stage.sky.set('morning'); g.wind.set(1.8, 0, 1.0); g.snowAmt = .28; g.sound.mood('calm'); const s = P('start'), sc = g.stage.scent
     const add = (id: string, q: P2, yaw: number) => { const m = g.join(id); m.here = false; m.place(q.x, q.z, yaw); return m }
-    if (cp === 0) { g.player.place(s.x, s.z, .62); add('frost', { x: s.x + 12.4, z: s.z + 17 }, 3.7); add('fir', FIR, 1.4); add('iron', IRON, 3.2); sc.lay(sc.add('deer'), [[s.x - 26, s.z + 14], [s.x + 2, s.z + 22], [s.x + 44, s.z + 20], [s.x + 90, s.z + 8]], 190, 120); g.hud.unlock(['pause', 'pounce']); this.go('intro'); this.intro() }
+    if (cp === 0) { g.player.place(s.x, s.z, .62); add('frost', { x: s.x + 12.4, z: s.z + 17 }, 3.7); add('fir', FIR, 1.4); add('iron', IRON, 3.2); sc.lay(sc.add('deer'), [[s.x - 26, s.z + 14], [s.x + 2, s.z + 22], [s.x + 44, s.z + 20], [s.x + 90, s.z + 8]], 190, 120); g.hud.unlock(['pause', 'pounce']); if (g.hud.root.classList.contains('simple')) this.go('move'); else { this.go('intro'); this.intro() } }
     else { if (cp >= 2) g.team(['frost', 'fir'], FIR.x + 5, FIR.z + 4, .17); else { g.team(['frost'], s.x + 6, s.z + 9, -.05); add('fir', FIR, 1.4) } add('iron', IRON, 3.2); g.hud.unlock(['pause', 'scent', 'howl', 'pounce']); this.go(cp >= 2 ? 'iron' : 'howl'); this.road(cp >= 2 ? 'iron' : 'fir') }
     for (const m of g.mates) if (!m.here) { m.rig.want.lie = 1; m.wantSpeed = 0; if (m.p.id === 'fir') m.a.fur.u.uSnow.value = .85 }
   }
@@ -102,7 +103,7 @@ class Lost extends Mission {
     g.player.face(m.pos); g.player.rig.tailUp = .6; m.rig.want.shake = 1; g.sound.at('bark', m.pos, .4, 1.1); m.look(g.player.rig.headPos); g.sound.play('chime', .5); g.buzz(24)
     // 抖掉雪 → 走近、搖尾巴 → 鼻子碰鼻子 → 一起長嚎 → 頭像飛到畫面上
     const p = g.player, a = a0 + 1.5, t0 = id === 'frost' ? .15 : .8, orb = orbit(mid(m, p), a, a + .5, 3.2, 2.45, .72, 40); let s = 0, tn = 0; const gap = () => hyp(p.rig.mouth.x - m.rig.mouth.x, p.rig.mouth.z - m.rig.mouth.z)
-    g.cine(t0 + 4.5, (t, k, C) => {
+    g.cine(id === 'frost' ? 1.65 : t0 + 4.5, (t, k, C) => {
       orb(t, k, C); p.look(m.rig.headPos); if (s < 3) m.look(p.rig.headPos)
       if (s === 0 && t > t0) { s = 1; m.rig.want.shake = 0; m.a.fur.u.uSnow.value = 0; m.rig.wag = p.rig.wag = .8 }
       if (s === 1) { const q = gap(), d = dist(m.pos, p.pos); m.face(p.pos); m.wantSpeed = q < .10 || d < 1.15 ? 0 : clamp(q * 3, .5, 2.2); if (q < .13 || d < 1.15 || t > t0 + 1.9) { s = 2; tn = t; m.wantSpeed = 0; m.rig.wag = p.rig.wag = 1; g.sound.at('pant', m.pos, .5, 1.15); g.timed('name', () => g.hud.pop(m.p.name)); g.buzz([18, 60, 18]) } }
@@ -140,6 +141,7 @@ export class Hunt extends Mission {
   title = '第二章　落後的那一隻'; protected from: P2 = P('mateIron'); private obs = 0; private taught = 0; private lost = 0; private bayT = 0; protected free = false; protected home = P('meadow')
   start(_cp: number) {
     const g = this.g, i = this.from; if (this.T) { this.dress(this.T); g.team(g.crew(), i.x, i.z, Math.atan2(this.home.x - i.x, this.home.z - i.z)) } else { g.stage.sky.set('noon'); g.snowAmt = .22; g.sound.mood('calm'); g.team(['frost', 'fir', 'iron'], i.x + 4, i.z + 6, .1); g.wind.set(.7, 0, 2.7); g.hud.unlock(['pause', 'scent', 'howl', 'pounce', 'stalk', 'cmd']) }
+    if(!this.free)g.stage.understory?.place('drift',g.player.pos,g.player.yaw,157)
     const H = (g.herd = new Herd(g.env, this.home, 8, 2)); H.onKick = (w, d) => g.onKick(w, d); H.onFlee = () => { g.sound.mood('hunt'); for (const d of H.members.slice(0, 4)) g.sound.at('snort', d.pos, .8); if (this.step === 'near' || this.step === 'observe') g.hud.cue(H.reason) }; H.onBay = (d) => { if (d.weak) { this.bayT = 0; g.hud.cue('round') } }
     for (const d of H.members.slice(0, 5)) { const a = rand(-6, 6); g.stage.scent.lay(d.trail!, this.T ? [[i.x + a, i.z + a], [(i.x + this.home.x) / 2 + a * 2, (i.z + this.home.z) / 2 - a], [d.pos.x, d.pos.z]] : [[i.x + 40 + a, i.z + 10], [i.x + 34 + a, i.z + 60], [this.home.x + 10 + a, this.home.z - 40], [d.pos.x, d.pos.z]], 160, 4) } this.go('near'); if (!this.free) { g.say('草原上，有鹿。', 3); g.wild.road(g.player.pos, this.home, { ice: [15], birds: [29] }) }
   }
@@ -151,6 +153,7 @@ export class Hunt extends Mission {
   get escort() { return this.step !== 'bay' && (this.step !== 'observe' || this.gone) } get pace() { return this.step === 'observe' ? 1.7 : 4.6 }
   wantsOrder(o: Order) {
     if (this.step === 'plan') {
+      if (this.g.guide) return o === 'flank' || o === 'drive' && !this.g.coach.owes('flank')
       if (this.g.hud.asks) return super.wantsOrder(o)
       return o === 'flank' || (o === 'drive' && !this.g.coach.owes('flank'))
     }
@@ -285,10 +288,17 @@ class WhiteNight extends Mission {
     switch (this.step) {
       case 'wait': this.away -= dt; if (this.away > 9) { h.objective('flame'); if (g.warmth < .8 && !g.huddle && !g.stalk) h.hand('stalk'); else h.hand('') } else { h.hand(''); h.objective('bear'); const n = this.away < 1 ? 3 : this.away < 2.3 ? 2 : this.away < 3.6 ? 1 : 0, t = this.omen[Math.max(0, this.beat - 1)]; if (n > this.beat) { this.beat = n; this.stir(this.omen[n - 1]) } if (this.beat && t) p.look(new THREE.Vector3(t.x, t.y + 2.2, t.z)) } g.still = this.away < 6; h.bear(null); g.goal = D > 22 ? k : null   // 血條等牠露臉才亮；先聽到腳步、看到樹搖
         if (this.away <= 0) { p.look(null); g.still = false; const { a, R } = this.gate(); b.enter(k.x + Math.sin(a) * R, k.z + Math.cos(a) * R); b.a.visible = true; this.go('fight'); b.rise(2.2); b.onRoar?.(); g.stage.puffs.burst(b.pos, 26, 3, 1.2, .8); g.cine(this.round ? 2.4 : 3.6, (_t, q, C) => { C.pos.set(b.pos.x - Math.sin(a) * (7 - q * 1.5) + Math.cos(a) * 1.6, b.pos.y + .7, b.pos.z - Math.cos(a) * (7 - q * 1.5) - Math.sin(a) * 1.6); C.look.copy(b.pos); C.look.y += 1.25; C.fov = 42 }) } break
-      case 'fight': { const rush = b.focus === p && p.stun <= 0 && (b.charging || (b.state === 'warn' && (b as any).t < .5)); if (rush && !this.rush) this.side = g.evade(b.pos); this.rush = rush; if (b.charging && b.focus === p) { if (g.input.mag > .3) this.dodging = true; this.mark ||= { x: p.pos.x, z: p.pos.z } } else if (this.mark) { if (this.dodging && p.stun <= 0 && dist(p.pos, this.mark) > 1.6) { g.coach.did('dodge'); g.hud.cue('dodge', true); g.hud.sting(); b.daunt(.02) } this.dodging = false; this.mark = null } /* 閃過了：給個勾，牠的氣勢也少一點 */   // 牠站起來快要衝了（或衝到一半改衝你）：往反方向閃，箭頭和手勢指同一邊
+      case 'fight': {
+        // 第一回合的佯衝要給玩家閃的機會，別讓同伴一口把警告轉走。
+        if (g.guide && b.bluff && b.state==='warn' && dist(b.pos,p.pos)<12 && g.coach.owes('dodge')) b.focus=p
+        const rush = b.focus === p && p.stun <= 0 && (b.charging || (b.state === 'warn' && (b as any).t < .5)); if (rush && !this.rush) this.side = g.evade(b.pos); this.rush = rush; if (rush) { if (!g.guiding && (g.input.mag > .3 || g.guide?.walk)) this.dodging = true; this.mark ||= { x: p.pos.x, z: p.pos.z } } else if (this.mark) { if (this.dodging && !g.guiding && p.stun <= 0 && dist(p.pos, this.mark) > 1.6) { g.coach.did('dodge'); g.hud.cue('dodge', true); g.hud.sting(); b.daunt(.02) } this.dodging = false; this.mark = null } /* 閃過了：給個勾，牠的氣勢也少一點 */   // 牠站起來快要衝了（或衝到一半改衝你）：往反方向閃，箭頭和手勢指同一邊
+        if (g.guide && this.round===0 && g.coach.owes('dodge')) {
+          if (this.st>=20 && this.st-dt<20) h.rehand()
+          if (this.st>=23) g.coach.pass('dodge')
+        }
         b.floor = this.round === 0 && g.coach.owes('dodge') ? .68 : 0   // 還沒自己閃過一次：誰咬牠都不會先走
         if (!this.helped && g.hp > 0 && g.hp < .34) this.rescue(); h.bear('bear', b.resolve, this.left); g.goal = rush ? null : D > 26 ? k : b.pos; h.objective(D > 26 ? 'meat' : 'bear', D > 26 ? '守住獵物' : '趕走牠'); h.hand(rush ? this.side : this.st > 9 && (this.st < 16 || g.coach.fresh('drive')) && this.round === 0 && (!g.lastOrder || g.lastOrder === 'follow') ? 'drive' : ''); break }
-      case 'retreat': g.goal = D > 10 ? k : null; h.bear('bear', b.resolve, this.left); h.objective('meat', '守住獵物'); if (b.away) { b.a.visible = false; g.mates.forEach((m) => { m.command('follow') }); this.wait(21) } break
+      case 'retreat': g.goal = D > 10 ? k : null; h.bear('bear', b.resolve, this.left); h.objective('meat', '守住獵物'); if (b.away) { b.a.visible = false; g.mates.forEach((m) => { m.command('follow') }); this.wait(g.guide ? 9 : 21) } break
       case 'won': h.objective('') ; break
     }
   }
@@ -311,6 +321,6 @@ class WhiteNight extends Mission {
       g.cine(g.guide?7.5:12.5, (_t, e, C) => { const s = e * e * (3 - 2 * e), a = y + .75 - s * .9, d = 4.2 + s * 6; q.y = height(q.x, q.z); C.pos.set(q.x + Math.sin(a) * d, q.y + .6 + s * 1.1, q.z + Math.cos(a) * d); C.look.set(q.x, q.y + .85 + s * .5, q.z); C.fov = 40 + s * 8 }, () => this.credits())
     })
   }
-  private credits() { const g = this.g; g.state = 'end'; const p = g.hud.panel(`<h2>活過了白色之夜</h2><button class="btn main rb" data-k="r" aria-label="回家">${ICON.home}</button>`, 'dim'); p.querySelector('[data-k=r]')!.addEventListener('click', () => void g.enterDen('night')) }
+  private credits() { const g = this.g; g.state = 'end'; g.den.awards([true], () => void g.begin(3,0), true) }
 }
 export const MISSIONS: (new (g: Game) => Mission)[] = [Lost, Hunt, River, WhiteNight]

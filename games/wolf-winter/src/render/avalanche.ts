@@ -58,8 +58,18 @@ export class Avalanche {
   addLog(s: number, side: number, len: number) { const c = gorgePt(s, side), yaw = c.yaw + Math.PI / 2 + Math.sin(s * 7) * .2, g = new THREE.CylinderGeometry(.27, .36, len, 9, 6); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) + Math.sin(y * .7 + s) * .14) } g.rotateX(Math.PI / 2); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.logMat); m.position.set(c.x, height(c.x, c.z) + .34, c.z); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true; this.grp.add(m)
     for (let k = 0; k < 5; k++) { const b = new THREE.Mesh(new THREE.ConeGeometry(.05, .8 + (k % 3) * .3, 5), this.logMat); const u = (k / 5 - .4) * len; b.position.set(c.x + Math.sin(yaw) * u, m.position.y + .35, c.z + Math.cos(yaw) * u); b.rotation.set(Math.sin(k * 5) * .9, k, Math.cos(k * 3) * .9); this.grp.add(b) } this.logs.push({ s, x: c.x, z: c.z, yaw, half: len / 2 }) }
   /** 一塊雪從谷壁上塌下來。回傳落點 */
-  slab(s: number, side: number, r = 2.4) { const w = gorgePt(s, side * 7.2), top = gorgePt(s, side * 13); const y1 = height(w.x, w.z), y0 = height(top.x, top.z) + 6; for (let k = 0; k < 4; k++) { const g = new THREE.IcosahedronGeometry(r * (k ? .42 : 1), 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 + (Math.sin(p.getX(i) * 2.1 + s) * Math.cos(p.getZ(i) * 1.7 + k) * .16); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f * .72, p.getZ(i) * f) } soft(g); const m = new THREE.Mesh(g, this.snow); const a = k * 2.1 + s; m.position.set(w.x + (k ? Math.cos(a) * r * 1.2 : 0), y0 + k * 1.3, w.z + (k ? Math.sin(a) * r * 1.2 : 0)); m.castShadow = m.receiveShadow = true; this.grp.add(m); this.lumps.push({ m, y: y1 + (k ? r * .16 : r * .28), vy: 0, g: k }) } return { x: w.x, z: w.z, r } }
-  settle(x: number, z: number, r: number) { const q = { x, z, r: r * .95 }; this.rocks.push(q); this.st.forest.rocks.push(q) }
+  slab(s: number, side: number, r = 2.4) {
+    // 反覆驚動積雪也只留下最近八次落石。
+    if (this.lumps.length >= 32) for (const {m} of this.lumps.splice(0,4)) {
+      this.grp.remove(m); m.geometry.dispose()
+    }
+    const w = gorgePt(s, side * 7.2), top = gorgePt(s, side * 13); const y1 = height(w.x, w.z), y0 = height(top.x, top.z) + 6; for (let k = 0; k < 4; k++) { const g = new THREE.IcosahedronGeometry(r * (k ? .42 : 1), 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 + (Math.sin(p.getX(i) * 2.1 + s) * Math.cos(p.getZ(i) * 1.7 + k) * .16); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f * .72, p.getZ(i) * f) } soft(g); const m = new THREE.Mesh(g, this.snow); const a = k * 2.1 + s; m.position.set(w.x + (k ? Math.cos(a) * r * 1.2 : 0), y0 + k * 1.3, w.z + (k ? Math.sin(a) * r * 1.2 : 0)); m.castShadow = m.receiveShadow = true; this.grp.add(m); this.lumps.push({ m, y: y1 + (k ? r * .16 : r * .28), vy: 0, g: k }) } return { x: w.x, z: w.z, r } }
+  settle(x: number, z: number, r: number) {
+    if (this.rocks.length >= 8) {
+      const all=this.st.forest.rocks, i=all.indexOf(this.rocks.shift()!)
+      if (i>=0) all.splice(i,1)
+    }
+    const q = { x, z, r: r * .95 }; this.rocks.push(q); this.st.forest.rocks.push(q) }
   start(s = -26) { this.s = s; this.on = true; this.front.visible = true; this.power = 1; this.shape() }
   private shape() {
     const P = this.P; let o = 0; for (let j = 0; j < NV; j++) { const v = j / (NV - 1); const back = v < .5 ? -Math.sin(v * Math.PI) * 3.2 + v * 9 : 4.5 - 3.2 + (v - .5) * 62, hh = Math.pow(Math.sin(Math.min(1, v * 1.75) * Math.PI / 2), .8) * (v > .6 ? 1 - (v - .6) * 1.3 : 1); const s = this.s - back; const c = gorgePt(Math.max(0, Math.min(GORGE_LEN, s))), ex = s < 0 ? s : s > GORGE_LEN ? s - GORGE_LEN : 0; const cx = c.x + Math.sin(c.yaw) * ex, cz = c.z + Math.cos(c.yaw) * ex, over = Math.max(0, (this.s - GORGE_LEN + 40) / 40); const W = 17 + over * 10, hc = height(cx, cz) + 2.4   // 谷壁太陡，雪浪不跟著爬上去

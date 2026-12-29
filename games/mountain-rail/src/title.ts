@@ -28,7 +28,7 @@ export function titleHtml(S: Save) {
   const trip=m ?? daily?.find((_,i)=>!S.days[day]?.[i]) ?? daily?.[0]
   const stop = trip?.steps.slice(cm ? ck!.i : 0).find(q => q.k === 'stop')
   const next = stop?.k === 'stop' ? stop.st.name : '避難側線'
-  return `<div class="n">高山列車<small>${m?.name ?? '今日班次'}　→　${next}</small></div>
+  return `<div class="n">高山列車${S.stars.y1 ? `<i class="souvenir">${ICON.car}${S.stars.y2 ? ICON.bloom : ''}</i>` : ''}<small>${m?.name ?? '今日班次'}　→　${next}</small></div>
     <div class="m"><button class="pl" data-a="${m ? 'go' : 'day'}" aria-label="${cm ? '繼續' : '玩'}">玩${TAP(3)}</button>
     <button class="ib" data-a="map" aria-label="任務">${ICON.map}</button>${portalButton()}</div>`
 }

@@ -37,7 +37,7 @@ for i, (s, name) in enumerate(G):
         need = ["cover.jpg", "tutorial.mp4"] + [x["img"] for x in t["steps"]]
         lost = [n for n in need if not (T / n).exists()]
         if s in opt("--hold2", "").split(","): t["steps"] = [x for x in t["steps"] if x["t"] != HOLD2[s]]
-        if lost or not 4 <= len(t["steps"]) <= 9: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
+        if lost or not 4 <= len(t["steps"]) <= 10: raise FileNotFoundError(f"缺 {lost} 或步驟數不對")
         for n in need: shutil.copy(T / n, d / n)
         if "--hold-new" in sys.argv and s not in SWS and s not in opt("--new", "").split(","):   # --new a,b＝這幾款線上已換成新版，不用擋。 線上版還沒換成新篇章時：不打「新篇章」，教新篇章操作的那一步也先拿掉（玩家照著找不到按鈕）
             t.pop("whatsnew", None); t["steps"] = [x for x in t["steps"] if x["t"] not in HOLD.get(s, ())]
@@ -69,7 +69,7 @@ for i, g in enumerate(games):
 <div class="wrap nav"><a class="btn sm" href="../{pv["slug"]}/index.html">{IC["prev"]}{e(pv["name"])}</a><a class="btn sm go" href="../../index.html">{IC["home"]}回主頁</a><a class="btn sm" href="../{nx["slug"]}/index.html">{e(nx["name"])}{IC["next"]}</a></div>
 <footer><div class="wrap">擬真十部曲 · 全部原創 · 沒有廣告、付費與抽卡</div></footer></body></html>''', encoding="utf-8")
     (d / "play.html").write_text((P / "src/play.html").read_text(encoding="utf-8").replace("{name}", e(g["name"])).replace("{slug}", s).replace("{tagline}", e(g["tagline"])).replace("{site}", SITE).replace("{ic_home}", IC["home"]).replace("{ic_book}", IC["book"]).replace("{ic_full}", IC["full"]).replace("{ic_play}", IC["play"]).replace("{steps}", json.dumps([{"img": x["img"], "t": e(x["t"]), "d": e(x["d"])} for x in g.get("steps", [])], ensure_ascii=False).replace("</", "<\\/")), encoding="utf-8")
-def cards(L): return "".join(f'''<article class="card"><img src="g/{g["slug"]}/cover.jpg" alt="" width="1280" height="720" decoding="async" {'fetchpriority="high"' if g["no"] == "01" else 'loading="lazy"'}><span class="no">{g["no"]}</span>{'<span class="new">新篇章</span>' if g.get("whatsnew") else ""}
+def cards(L): return "".join(f'''<article class="card"><img src="g/{g["slug"]}/cover.jpg" alt="" width="1280" height="720" decoding="async" {'fetchpriority="high"' if g["no"] == "01" else 'loading="lazy"'}><span class="no">{g["no"]}</span>{'<span class="new">新遊戲</span>' if g["slug"] in SWS else '<span class="new">新篇章</span>' if g.get("whatsnew") else ""}
 <a class="main" href="g/{g["slug"]}/index.html"><h2>{e(g["name"])}</h2><p>{e(g["tagline"])}</p></a><a class="btn go sm play" aria-label="玩{e(g["name"])}" href="g/{g["slug"]}/play.html">{IC["play"]}玩</a></article>''' for g in L)
 ten = [g for g in games if g["slug"] not in SWS]; herd = [g for g in games if g["slug"] in SWS]
 (OUT / "index.html").write_text(head("擬真十部曲｜十個真實世界", "assets/site.css", "十款原創擬真手機遊戲：線上玩、下載與教學") + f'''

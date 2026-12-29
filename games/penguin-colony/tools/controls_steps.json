@@ -1,0 +1,443 @@
+{
+"tag": "phone",
+"phone": 1,
+"w": 915,
+"h": 412,
+"dpr": 2.625,
+"cpu": 1,
+"max": 340,
+"do": [
+[
+"js",
+"(async()=>{for(let i=0;!window.__game&&i<300;i++)await new Promise(r=>setTimeout(r,100));window.PC=window.__game;PC.manual(true);return 'ok'})()"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.home();const e=document.querySelector('#play');for(const type of ['pointerdown','pointerup'])e.dispatchEvent(new PointerEvent(type,{pointerId:7,clientX:175,clientY:190,bubbles:true}));for(let i=0;i<200&&PC.stats().loading;i++)await new Promise(r=>setTimeout(r,50));if(PC.g.mode!=='play')throw Error('首頁沒有開始');if(PC.g.level!==1)await PC.goto(1,1);PC.run(.1);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"1_跟上隊伍"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.play(1);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"js",
+"(()=>{PC.tp(5,35);PC.run(.05);return PC.stats()})()"
+],
+[
+"shot",
+"畫外箭頭"
+],
+[
+"js",
+"(async()=>{await PC.play(1);PC.ui.input.my=-1;PC.run(6.6);PC.ui.input.my=0;return PC.stats()})()"
+],
+[
+"shot",
+"走錯帶回"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(1,2);for(let i=0;i<180&&PC.g.s.stage!==2;i++){PC.ui.input.tapWorld={x:0,z:0,marker:true};PC.run(.1)}PC.run(3);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"1_滑下坡"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(1,3);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"1_找到牠"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(1);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"1_相認"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(2,1);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"2_走近"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(2,2);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"2_接蛋"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(2,3);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"2_告別"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(2);PC.run(1.2);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"2_送行"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(3,1);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"3_迎風"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(3,2);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"3_擋風"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(3,3);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"3_回暖"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(3);PC.run(5);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"3_極光"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(4,1);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"4_破殼"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(4,2);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"4_餵食"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(4,3);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"4_呼喚"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(4);PC.run(1.1);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"4_一家三口"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(5,1);for(let i=0;i<70&&PC.g.s.stage===0;i++){PC.ui.input.tapWorld={x:0,z:0,marker:true};PC.run(.1)}PC.run(.3);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"5_追魚"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(5,2);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"5_海豹"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(5,3);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"5_冰洞"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(5);PC.run(0.98);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"5_破水"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(6,1);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"6_跟著爸爸"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(6,2);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"6_排隊"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(6,3);PC.run(0);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"6_跳海"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(6);PC.run(4.6);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"6_水下"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(2,2);for(let i=0;i<1500&&!(PC.g.s.stage===2&&PC.g.guide.near);i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=PC.g.s.stage===1&&PC.g.frame.ring.hot;PC.run(1/60)}PC.run(1.5);PC.manual(true);return PC.stats()})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"2_護蛋"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(2,2);for(let i=0;i<900&&PC.g.film!=='catch';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(0.7);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"2_蛋過來了"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(3);for(let i=0;i<900&&PC.g.film!=='aurora';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(1.8);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"3_俯看"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(3);for(let i=0;i<900&&PC.g.film!=='aurora';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(8.3);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"3_蛋裂"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(4,1);for(let i=0;i<900&&PC.g.film!=='hatch';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(1.0);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"4_出來了"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(4,2);for(let i=0;i<900&&PC.g.film!=='meal';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(1.0);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"4_第一口"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.goto(5,1);for(let i=0;i<900&&PC.g.film!=='plunge';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(0.75);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"5_入水"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(5);for(let i=0;i<900&&PC.g.film!=='breach';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(4.6);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"5_回家"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(6);for(let i=0;i<900&&PC.g.film!=='sea';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(1.5);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"6_孩子先跳"
+],
+[
+"js",
+"(async()=>{PC.manual(true);await PC.big(6);for(let i=0;i<900&&PC.g.film!=='sea';i++){const a=PC.g.guide;PC.ui.input.tapWorld={x:a.x,z:a.z,marker:true};PC.ui.input.btn=!!a.act;PC.run(1/60)}PC.run(7.8);PC.manual(true);return PC.g.film+' '+PC.g.s.filmT.toFixed(2)})()"
+],
+[
+"wait",
+250
+],
+[
+"shot",
+"6_遠去"
+]
+]
+}

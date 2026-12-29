@@ -330,7 +330,7 @@ export class Outing extends Family {
   private open() { const g = this.g, l = this.L; g.track(this.i); this.hinted = 0; for (const k of this.kids) { k.n = 0; k.eye = 0; k.fly = 0; k.bore = rand(9, 14); k.st = 'watch' } this.go(l.k)
     if (l.k === 'leap') { this.side0 = -1; this.kids.forEach((k, i) => (k.at = this.seat(i, -2.7))) }
     else if (l.k === 'vole') { this.kids.forEach((k, i) => (k.at = this.seat(i, -1.2))); this.voles = []; for (let i = 0; i < 5; i++) this.pop(i < 2) }
-    else if (l.k === 'hide') { this.passes = 0; this.kids.forEach((k, i) => (k.at = this.seat(i, .8))); const a = this.T!.story ? this.hawk.enter(l.p) : (this.hawk.circle(l.p), 0); this.danger = 3.4; g.sound.at('caw', this.hawk.p, 1, .62, 80); g.note('eagle')
+    else if (l.k === 'hide') { this.passes = S.run?.hidePasses || 0; this.kids.forEach((k, i) => (k.at = this.seat(i, .8))); const a = this.T!.story ? this.hawk.enter(l.p) : (this.hawk.circle(l.p), 0); this.danger = 3.4; g.sound.at('caw', this.hawk.p, 1, .62, 80); g.note('eagle')
       if (this.T!.story) { const H = this.hawk, s = Math.sin(a), c = Math.cos(a), x = l.p.x - s * 6.5, z = l.p.z - c * 6.5, y = Math.max(height(x, z), height(l.p.x, l.p.z)) + .75; this.danger = 5.2; g.cine(3.5, (_t, k, C) => { const d = hyp(H.p.x - x, H.p.z - z), e = Math.min((H.p.y - y) / Math.max(d, 1), .62) * .62; C.pos.set(x - s * k * .5, y, z - c * k * .5); C.look.set(x + s * 10, y + e * 10, z + c * 10); C.fov = 44 }) } }
     else { this.base = { x: l.p.x, z: l.p.z }; this.kids.forEach((k, i) => (k.at = this.seat(i, 0))); this.lone = this.kids[Math.floor(rand(this.all - .01))]; const k = this.lone, r = Math.random; k.mark = field(g, l.p, l.yaw + 1.5, 34, 3, r); g.after(1.4, () => { k.st = 'stray'; k.t = 0; g.sound.at('pupcry', k.p.pos, .6, 1.25) }) } }
   /** near：就在位子旁邊，站著就抓得到 */ private pop(near = false) { const l = this.L, a = rand(6.28), d = near ? rand(3, 4.8) : rand(4.2, 8.5); this.voles.push({ x: l.p.x + Math.sin(a) * d, z: l.p.z + Math.cos(a) * d, t: rand(.2, 2), up: 0, got: false, who: null }) }
@@ -362,14 +362,14 @@ export class Outing extends Family {
   private drawVoles() { const B = this.g.stage.spring.bugs, t = this.g.env.t; let n = 0; for (const v of this.voles) { if (v.got) continue; B.put('vole', n++, v.x, height(v.x, v.z) + (v.up ? .02 : -.05), v.z, v.x * 7 + Math.sin(t * 1.5 + v.z) * .5, v.up ? -.75 : 0, v.up ? 1.5 : .01) } B.flush('vole', n) }
   private snatch(v: Vole, by: Creature) { const g = this.g; v.got = true; g.stage.puffs.burst(by.rig.mouth, 8, 1.6, .35, .5); g.sound.at('thump', v, .4, 1.6); by.rig.want.feed = .8; g.after(.6, () => (by.rig.want.feed = 0)); if (this.voles.filter((q) => !q.got).length < 4) this.pop() }
   /** 站在木頭前面按下去一定跨得過去：示範說可以跳的距離，就真的跳得過 */ private get facing() { const q = this.rel(this.g.player.pos), I = this.g.input; return this.step === 'leap' && Math.abs(q.f) < 4.3 && Math.abs(q.s) < 3 && (I.mag < .15 || Math.abs(wrap(this.g.player.wantYaw - this.L.yaw - (q.f > 0 ? Math.PI : 0))) < 1.3) }
-  act(): Icon | null { return this.facing || (this.step === 'vole' && this.near()) ? 'pounce' : this.step === 'stray' && !this.g.carrying && this.lone?.st === 'stray' && dist(this.lone.p.pos, this.g.player.pos) < 2.4 ? 'carry' : null }
+  act(): Icon | null { return (this.facing || (this.step === 'vole' && this.g.sta >= .06 && this.near())) && this.count() > 0 && this.ne === this.nl ? 'pounce' : this.step === 'stray' && !this.g.carrying && this.lone?.st === 'stray' && dist(this.lone.p.pos, this.g.player.pos) < 2.4 ? 'carry' : null }
   onAct() { const g = this.g, p = g.player; if (this.step === 'leap') { if (p.airborne || p.stun > 0) return; const f = this.rel(p.pos).f, y = this.L.yaw + (f > 0 ? Math.PI : 0); this.side0 = this.leapSide = f > 0 ? 1 : -1; p.rig.yaw = p.wantYaw = y; p.leap(y, clamp(Math.abs(f) + 1.7, 3.2, 6)); g.sound.play('whoosh', .45); return } if (this.step === 'stray') { this.danger = 14; if (this.hawk.st === 'dive') this.hawk.scare(); g.grab(this.lone!.p); g.note('mouth'); return } const v = this.near(); if (!v || p.airborne || g.sta < .06) return; v.who = this.kids[0]; const d = dist(v, p.pos), y = Math.atan2(v.x - p.pos.x, v.z - p.pos.z); p.wantYaw = y; p.leap(y, clamp(d - .3, 1, 5.2)); g.sound.play('whoosh', .45); g.sta = Math.max(0, g.sta - .08); g.after(.46, () => { this.snatch(v, p); g.food = Math.min(1, g.food + .05); this.shown() }) }
   // —— 老鷹
   private autoHide = false
   private watchSky(dt: number) {
-    const g = this.g, h = g.hud, p = g.player, H = this.hawk, low = p.rig.want.crouch > .5 || p.rig.want.lie > .5, need = this.T!.story ? 2 : 3; this.danger -= dt; if (g.stalk && g.coach.lending) this.autoHide = true; else if (!g.stalk) this.autoHide = false; h.objective('stalk', '', this.passes, need); h.hand(!g.stalk && (H.st === 'pass' || this.danger < 2.2) ? 'stalk' : '')
+    const g = this.g, h = g.hud, p = g.player, H = this.hawk, low = p.rig.want.crouch > .5 || p.rig.want.lie > .5, need = this.T!.story ? 2 : 3; this.danger -= dt; if (g.stalk && (g.guide ? g.guide.hide !== 'manual' : g.coach.lending)) this.autoHide = true; else if (!g.stalk) this.autoHide = false; h.objective('stalk', '', this.passes, need); h.hand(!g.stalk && (H.st === 'pass' || this.danger < 2.2) ? 'stalk' : '')
     if (H.st === 'circle' && this.danger < 0) { if (this.passes >= need) { H.off(); this.done(); return } this.danger = 9; H.pass(this.L.p) }
-    if (H.st === 'pass' && !H.over) { const d = dist(H.p, this.L.p); if (d < 15) { const bad = this.kids.find((k) => k.p.rig.want.crouch < .5); if (bad || !low) { H.dive((bad || this.kids[0]).p); g.hud.cue('warn') } } } else if (H.st === 'pass' && H.over && this.danger > 4) { if (low && g.stalk && !this.autoHide) g.coach.did('hide'); this.passes++; this.danger = 3.6; g.track(this.i); g.sound.play('chime', .4, 1.1); h.cue('safe', true); if (this.passes === need) this.stat.nice++ }
+    if (H.st === 'pass' && !H.over) { const d = dist(H.p, this.L.p); if (d < 15) { const bad = this.kids.find((k) => k.p.rig.want.crouch < .5); if (bad || !low) { H.dive((bad || this.kids[0]).p); g.hud.cue('warn') } } } else if (H.st === 'pass' && H.over && this.danger > 4) { if (low && g.stalk && !this.autoHide) g.coach.did('hide'); this.passes++; if (S.run) S.run.hidePasses = this.passes; this.danger = 3.6; g.track(this.i); g.sound.play('chime', .4, 1.1); h.cue('safe', true); if (this.passes === need) this.stat.nice++ }
     if (H.st === 'dive') { const d = dist(p.pos, H.prey!.pos); g.goal = H.prey!.pos; h.hand(d < 2.6 ? 'pounce' : 'move', true); if (d < 2.6 && dist(p.pos, H.p) < 5 && (p.airborne || p.howlT > 0 || d < 1.6)) { H.scare(); this.danger = 5; h.cue('safe', true); g.shake = .3 } }
     else if (dist(p.pos, this.L.p) > 7) { g.goal = this.L.p; h.hand('move', true) }   // 離小狼太遠，牠們看不到你趴下：先走回來
   }
@@ -384,7 +384,7 @@ export class Outing extends Family {
       case 'watch': { const hide = this.step === 'hide' && P.rig.want.crouch > .5 && k.eye > .35 && dist(P.pos, p.pos) < 11; if (hide) { p.wantSpeed = 0; w.crouch = 1; w.lie = .5; k.eye = Math.max(k.eye, .5); k.fly = 0 } else this.watch(k, dt, this.step !== 'stray'); break }
       case 'try': if (k.t > 0) { p.wantSpeed = 0; p.look(P.rig.headPos); break } this.step === 'vole' ? this.catch(k) : this.over(k); break
       case 'ok': if (this.step === 'leap') { p.go(k.at, 3, .3) } else p.wantSpeed = 0; w.sit = p.speed < .3 ? 1 : 0; p.look(P.rig.headPos); break
-      case 'stray': { const d = p.go(k.mark, 3.4, .6); if (d < 1.2) { p.wantSpeed = 0; if (Math.random() < dt * 1.2) p.leap(p.yaw + rand(-1, 1), .8) } if (Math.random() < dt * .3) g.sound.at('pupcry', p.pos, .5, 1.2); break }
+      case 'stray': { const d = p.go(k.mark, g.guide?.easy && dist(P.pos,p.pos)<8 ? 1.5 : 3.4, .6); if (d < 1.2) { p.wantSpeed = 0; if (Math.random() < dt * 1.2) p.leap(p.yaw + rand(-1, 1), .8) } if (Math.random() < dt * .3) g.sound.at('pupcry', p.pos, .5, 1.2); break }
     }
   }
   /** 輪到牠跳：第一次常常會撞到，再來一次就過了 */
@@ -434,7 +434,14 @@ export class Drift extends Family {
     switch (this.step) {
       case 'shore': { const q = this.bank(this.z0 - 4, this.from, 1.5); g.goal = q; h.objective('follow', '到河邊'); if (riverDist(p.pos.x, p.pos.z) < 5.5 || (this.st > 14 && riverDist(p.pos.x, p.pos.z) < 14)) this.calve(); break }
       case 'calve': break
-      case 'chase': { const k = this.lost, d = dist(k.p.pos, p.pos); g.goal = d > 3 ? k.p.pos : null; h.objective('carry'); this.ask(this.hop < 3 || this.dry > 4); if (Math.random() < dt * .4) g.sound.at('pupcry', k.p.pos, .8, rand(1, 1.2)); { const f = this.raft, dz = p.pos.z - f.z; f.vz = -F.speed(f.u) * clamp(1 - (dz - 2) * .045, .4, 1.4); f.u = p.floe && d < 15 ? damp(f.u, clamp((p.pos.x - riverX(p.pos.z)) / riverW(p.pos.z) / .88, -.8, .8), .22, dt) : damp(f.u, this.from < 0 ? .22 : -.15, .14, dt) } break }
+      case 'chase': { const k = this.lost, d = dist(k.p.pos, p.pos); g.goal = d > 3 ? k.p.pos : null; h.objective('carry'); this.ask(this.hop < 3 || this.dry > 4); if (Math.random() < dt * .4) g.sound.at('pupcry', k.p.pos, .8, rand(1, 1.2)); { const f = this.raft, dz = p.pos.z - f.z; f.vz = -F.speed(f.u) * clamp(1 - (dz - 2) * .045, .4, 1.4)
+        // 同一段久候無冰，讓載著小狼的冰靠近，最後一跳與叼起仍由玩家操作。
+        if(g.guide?.easy && this.dry>3 && (p.floe || p.swim) && p.floe!==f){
+          f.vz=clamp((p.pos.z-f.z)*.45,-4,2)
+          f.u=damp(f.u,clamp((p.pos.x-riverX(f.z))/(riverW(f.z)*.88),-.9,.9),.8,dt)
+          break
+        }
+        f.u = p.floe && d < 15 ? damp(f.u, clamp((p.pos.x - riverX(p.pos.z)) / riverW(p.pos.z) / .88, -.8, .8), .22, dt) : damp(f.u, this.from < 0 ? .22 : -.15, .14, dt) } break }
       case 'back': { if (g.carrying !== this.lost.p) { this.go('chase'); break } g.goal = this.shore; h.objective('home'); this.ask(this.st < 4 || this.dry > 4); if (!this.moose.length && this.st > .6) this.herd(); if (riverDist(p.pos.x, p.pos.z) > 1.2 && (p.pos.x - riverX(p.pos.z)) * this.side > 0 && !p.airborne && p.swim !== true) this.landed(); break }
       case 'safe': break
     } F.draw()
@@ -443,14 +450,18 @@ export class Drift extends Family {
   private water(dt: number) {
     const g = this.g, p = g.player, near = this.lack > 1.2 && p.floe ? this.F.toward(p.pos, this.aimed, 14) : null; if (near) near.pull = p.pos; else if (this.lack > 1.2 && p.floe) { const f = p.floe as Floe; f.u = clamp(f.u + Math.sin(this.aimed) * 1.3 * dt / riverW(f.z), -.94, .94) } const in0 = this.inW; this.inW = p.swim; if (p.swim) { if (!in0) { this.stat.hurt++; g.stage.puffs.splash(p.pos, 26, 4.5, .8); g.buzz(50); this.wet = 0; g.warmth = Math.max(.12, g.warmth - .1) } this.wet += dt; p.pos.z -= this.F.speed(0) * .8 * dt; if (Math.random() < dt * 5) g.stage.puffs.splash(p.pos, 3, 1.4, .5) }
     else if (in0 && !p.airborne) { p.rig.want.shake = 1; g.after(.8, () => (p.rig.want.shake = 0)) }
-    if (!p.floe || p.airborne) return; const f = p.floe as Floe; if ((this.peek -= dt) < 0) { this.peek = .3; const T = this.step === 'chase' ? this.lost.p.pos : this.shore, m = g.carrying ? 5 : 5.4; this.aimed = Math.atan2(T.x - p.pos.x, T.z - p.pos.z); f.hold = !this.F.aim(p.pos, p.yaw, m, 3.2); this.lack = this.F.aim(p.pos, this.aimed, m, .95) ? 0 : this.lack + .3 } const a = p.pos.x - f.x, b = p.pos.z - f.z, d = hyp(a, b), R = f.r * f.k - .28; if (d > R) { p.pos.x = f.x + a / d * R; p.pos.z = f.z + b / d * R }   // 用走的走不出冰面；要過去就得跳
+    if (!p.floe || p.airborne) return; const f = p.floe as Floe
+    // 若回程一直沒有下一塊，腳下的冰會隨水流向東岸靠攏。
+    if (g.guide?.easy && this.step==='back' && this.dry>2.5 && !this.over)
+      f.u=clamp(f.u+this.side*2.6*dt/riverW(f.z),-.95,.95)
+    if ((this.peek -= dt) < 0) { this.peek = .3; const T = this.step === 'chase' ? this.lost.p.pos : this.shore, m = g.carrying ? 5 : 5.4; this.aimed = Math.atan2(T.x - p.pos.x, T.z - p.pos.z); f.hold = !this.F.aim(p.pos, p.yaw, m, 3.2); this.lack = this.F.aim(p.pos, this.aimed, m, .95) ? 0 : this.lack + .3 } const a = p.pos.x - f.x, b = p.pos.z - f.z, d = hyp(a, b), R = f.r * f.k - .28; if (d > R) { p.pos.x = f.x + a / d * R; p.pos.z = f.z + b / d * R }   // 用走的走不出冰面；要過去就得跳
   }
   /** 掉下去的時候：浮冰上隨時可以跳，方向自動對準下一塊 */
   act(): Icon | null { const g = this.g; if (this.step === 'chase' && this.can) return 'carry'; return /^(chase|back)$/.test(this.step) && riverDist(g.player.pos.x, g.player.pos.z) < 1.4 ? 'pounce' : null }
   ready() { return this.over || (this.step === 'chase' && this.can) }
   skill() { return this.step === 'chase' && this.can ? 'carry' : 'floe' }
   private get onRiver() { const p = this.g.player.pos; return /^(chase|back)$/.test(this.step) && riverDist(p.x, p.z) < 1.4 }
-  /** 四周真的沒有地方跳：等冰漂過來，這時候什麼都不催 */ get rest() { return this.onRiver && !this.over && !(this.step === 'chase' && this.can) && (this.g.player.airborne || !this.way && (!this.g.guide || !!this.g.player.floe || this.g.player.swim)) }
+  /** 四周真的沒有地方跳：等冰漂過來，這時候什麼都不催 */ get rest() { return this.onRiver && !this.over && !(this.step === 'chase' && this.can) && (this.g.player.airborne || !this.way && (!this.g.guide || !!this.g.player.floe)) }
   /** 每一步看一次：面前跳不跳得到、不行的話該轉向哪邊；剛落地就看是不是真的跳成了 */
   private scan(dt: number) {
     const g = this.g, p = g.player; if (p.airborne) { this.spot = null; this.over = false; return }
@@ -479,7 +490,7 @@ export class Drift extends Family {
   private reach(yaw: number, max: number, half: number) { const p = this.g.player, F = this.F; return F.aim(p.pos, yaw, max, half) || F.aim(p.pos, yaw, max + .5, 1.7) || (p.swim ? F.aim(p.pos, yaw, max + .5, 3.2) : null) }
   marks() { if (this.step === 'chase' && this.can) this.g.mark(this.lost.p.pos, .95, '@carry', 'hot'); else if (this.spot?.f) this.g.mark(this.spot.f, .35, '@pounce', 'go') }
   private landed() {
-    const g = this.g, k = this.lost, p = g.player; g.drop(); this.n++; this.lick(k); k.n = 1; k.eye = 1; if (this.n < this.need) g.track(this.n); else g.clinch(); g.sound.mood('calm'); g.hud.cue('safe', true); if (this.n < this.need) { this.go('safe'); g.after(2.4, () => { this.from = this.side; this.z0 = p.pos.z - 10; this.go('shore') }); return }
+    const g = this.g, k = this.lost, p = g.player; g.drop(); this.n++; this.lick(k); k.n = 1; k.eye = 1; if (this.n < this.need) g.track(this.n); else g.clinch(); g.sound.mood('calm'); g.hud.cue('safe', true); if (this.n < this.need) { this.from = this.side; this.z0 = p.pos.z - 10; this.go('shore'); return }
     // 結尾：上游的冰壩垮了，整條河一次放開
     this.go('over'); g.goal = null; g.hud.objective(''); const q = { x: p.pos.x, z: p.pos.z }, M = g.mates[0]; g.after(.9, () => { g.sound.play('icebreak', 1, .5); g.shake = .8; g.stage.spring.burst(q.z + 40) }); g.cine(this.T!.story ? 7.4 : 4.6, (t, _k, C) => { const u = clamp(t / 1.2, 0, 1), rx = riverX(q.z + 6); C.pos.set(q.x + 3.4, p.pos.y + 2.3 + u * 1.3, q.z - 6.4); C.look.set(q.x + (rx - q.x) * u * .6, .4, q.z + 4 + u * 11); C.fov = 46 + u * 8; this.F.flow = 1.9 + clamp((t - 1.1) * 3, 0, 5.4); g.shake = Math.max(g.shake, t > 1 && t < 5 ? .22 : 0); p.face({ x: rx, z: q.z + 14 }); M?.face({ x: rx, z: q.z + 14 }) }, () => void g.finish()); if (this.T!.story) g.after(3.6, () => g.say('冬天漂遠了', 3.2))
   }
@@ -491,16 +502,18 @@ export class Drift extends Family {
 export class Sows extends Family {
   title = '兩家人'; private sow!: Creature; private cub!: Creature; private c: P2 = { x: 0, z: 0 }; private q!: Kid; private mood: 'feed' | 'rise' | 'look' | 'rush' | 'calm' = 'feed'; private mt = 3; private from: P2 = { x: 0, z: 0 }; private sus = 0; private B: Bear | null = null; private swat = 0
   constructor(g: Game, T: Trip) { super(g); this.T = T; if (T.story) this.title = '第九章　兩家人' }
-  get feat() { return (this.g.carrying ? 4 : 0) + Math.round(40 - dist(this.g.player.pos, this.c)) / 8 + (this.B ? Math.round((1 - this.B.resolve) * 10) + 10 : 0) } get escort() { return !this.red && /^(sneak|back)$/.test(this.step) } get halt() { return this.red } /** 牠抬頭時站著不動就對了，不催 */ get rest() { return this.red && this.g.input.mag <= .1 } get pace() { return 1.3 } get nosy() { return false } cozy() { return false }
+  get feat() { return (this.g.carrying ? 4 : 0) + Math.round(40 - dist(this.g.player.pos, this.c)) / 8 + (this.B ? Math.round((1 - this.B.resolve) * 10) + 10 : 0) } get escort() { return !this.red && /^(sneak|back)$/.test(this.step) } get halt() { return this.red && (this.step === 'sneak' || this.step === 'back') } /** 牠抬頭時站著不動就對了，不催 */ get rest() { return this.halt && this.g.input.mag <= .1 } get pace() { return 1.3 } get nosy() { return false } cozy() { return false }
   keys() { return ['stalk'] }
   /** 母熊抬頭了 */ private get red() { return this.mood === 'rise' || this.mood === 'look' } /** 牠抬頭前你正在走：這時候停下來才算會停 */ private went = false; private cancel = 0; /** 你有沒有真的出力：下令驅趕，或撲中公熊 */ private helped = false
   private get canStop() { return this.went && this.g.input.stickCancel === this.cancel }
-  onOrder(o: string) { if (this.step === 'fight' && o === 'drive') this.helped = true }
-  onHit(c: Creature, good: boolean) { if (this.step === 'fight' && c === this.B && good) this.helped = true }
+  onOrder(o: string, assisted = false) { if (!assisted && this.step === 'fight' && o === 'drive') this.helped = true }
+  onHit(c: Creature, good: boolean) { if (this.step === 'fight' && c === this.B && good && !this.g.coach.lending) this.helped = true }
   get wary() { return this.step === 'sneak' || this.step === 'back' ? this.sus : null }
   lead() { return this.step === 'sneak' ? this.q.p.pos : this.step === 'back' ? this.from : this.step === 'fight' && this.B && !this.B.away ? this.B.pos : null }
   start(cp: number) {
     const g = this.g, T = this.T!, r = rng(T.seed + 41); this.dress(T); g.snowAmt = 0; const R = REGIONS[T.region]; const a = r() * 6.28; this.c = field(g, { x: R.x, z: R.z }, a, 14, 7, r); const y = Math.atan2(this.c.x - R.x, this.c.z - R.z) + Math.PI + (r() - .5); this.from = field(g, this.c, y, 34, 4, r); const f = Math.atan2(this.c.x - this.from.x, this.c.z - this.from.z); g.team(g.crew(), this.from.x, this.from.z, f); this.bring(3, this.from.x, this.from.z, f)
+    g.stage.sky.set('morning')
+    g.stage.understory?.place('thaw',this.from,f)
     this.sow = new Creature(g.env, 'bear', 'sow', 1.12); this.sow.ghost = true; this.sow.place(this.c.x + Math.sin(f) * 5, this.c.z + Math.cos(f) * 5, f + 1.4); this.cub = new Creature(g.env, 'bear', 'cub', .40); this.cub.ghost = true; this.cub.place(this.c.x + 1, this.c.z, 0); g.extra.push(this.sow, this.cub); this.q = this.kids[this.all - 1]; this.q.st = 'stray'; this.q.p.place(this.c.x - 1, this.c.z, 1.5); g.note('sow'); if (cp) { this.home(true); return } this.go('sneak'); this.mt = 4
     if (T.story) { const F = g.stage.forest, P0 = { x: g.player.pos.x, z: g.player.pos.z }, bx = this.c.x + Math.sin(f) * 3, bz = this.c.z + Math.cos(f) * 3; let o = .3, bs = 1e9; for (let i = 0; i < 25; i++) { const q = (i & 1 ? -1 : 1) * (i + 2 >> 1) * .1, x0 = P0.x - Math.sin(f + q) * 4, z0 = P0.z - Math.cos(f + q) * 4, dx = bx - x0, dz = bz - z0, L = hyp(dx, dz); let n = Math.abs(q); for (const t of F.trees) { const ex = t.x - x0, ez = t.z - z0, s = (ex * dx + ez * dz) / L; if (s > 0 && s < L + 1 && Math.abs(ex * dz - ez * dx) / L < (t.kind < 2 ? .8 + t.h * .16 : 2.3)) n += 5 } if (n < bs) { bs = n; o = q } }   // 熊前面沒有樹擋著的那一邊
       g.cine(6, (_t, k, C) => { const e = clamp(k * 1.5, 0, 1), z = e * e * (3 - 2 * e), p = g.player.pos; C.pos.set(P0.x - Math.sin(f + o) * 4, p.y + 1.5, P0.z - Math.cos(f + o) * 4); C.look.set(this.c.x + Math.sin(f) * 3 * z, height(this.c.x, this.c.z) + .8, this.c.z + Math.cos(f) * 3 * z); C.fov = 48 - z * 30 }); g.say('牠交了新朋友。', 2.6); g.after(3.1, () => g.say('熊媽媽好大', 2.8)) }
@@ -523,13 +536,13 @@ export class Sows extends Family {
   private watchMe(dt: number) {
     const g = this.g, S = this.sow, w = S.rig.want, p = g.player, d = dist(p.pos, S.pos); this.mt -= dt; w.feed = this.mood === 'feed' ? 1 : 0; w.rear = this.mood === 'rush' ? 0 : this.mood === 'rise' || this.mood === 'look' ? .55 : 0; S.look(this.mood === 'look' ? p.rig.headPos : null)
     if (this.mood !== 'rush') { S.wantSpeed = 0; const moving = p.speed > .7 && !p.airborne, seen = this.mood === 'look' && moving && d < 40, loud = this.mood === 'feed' && p.speed > 4.4 && d < 22; this.sus = clamp(this.sus + dt * (seen ? 1.5 : loud ? .8 : -.35), 0, 1); if (this.sus >= 1) { this.went = false; this.mood = 'rush'; this.mt = 2.4; g.sound.at('roar', S.pos, 1); g.shake = .4; g.hud.cue('warn') } }
-    if (this.mood === 'feed') { if (this.mt < 0) { this.cancel = g.input.stickCancel; this.went = g.input.mag > .1 && p.speed > .1 && !p.airborne && p.stun <= 0; this.mood = 'rise'; this.mt = .75; g.sound.at('snort', S.pos, .9, .7); S.wantYaw = Math.atan2(p.pos.x - S.pos.x, p.pos.z - S.pos.z) } }
+    if (this.mood === 'feed') { if (this.mt < 0) { this.cancel = g.input.stickCancel; this.went = !g.guiding && g.input.mag > .1 && p.speed > .1 && !p.airborne && p.stun <= 0; this.mood = 'rise'; this.mt = .75; g.sound.at('snort', S.pos, .9, .7); S.wantYaw = Math.atan2(p.pos.x - S.pos.x, p.pos.z - S.pos.z) } }
     else if (this.mood === 'rise') { if (this.mt < 0) { this.mood = 'look'; this.mt = rand(1.7, 2.6) } }
     else if (this.mood === 'look') { if (this.mt < 0) { if (this.sus < .3 && this.canStop && g.input.mag < .1 && p.speed < .7 && !p.airborne && p.stun <= 0) g.coach.did('stop'); this.went = false; this.mood = 'feed'; this.mt = rand(3, 4.6) } }
     else if (this.mood === 'rush') { S.go(p.pos, 10, 2.2); if (d < 3) { const a = Math.atan2(p.pos.x - this.c.x, p.pos.z - this.c.z); this.stat.hurt++; if (g.carrying) { const k = this.q; g.drop(); k.st = 'stray'; this.go('sneak') } p.shoveX = Math.sin(a) * 14; p.shoveZ = Math.cos(a) * 14; p.stun = .8; g.shake = .7; g.sound.at('thump', p.pos, .8); g.buzz(50) } if (d < 3 || this.mt < 0) { this.mood = 'calm'; this.mt = 2.4; this.sus = 0 } }
     else { S.go({ x: this.c.x + Math.sin(S.yaw) * .1 + 4, z: this.c.z }, 3.4, 1); if (this.mt < 0) { this.mood = 'feed'; this.mt = 3.4 } }
   }
-  act(): Icon | null { return this.step === 'sneak' && !this.g.carrying && dist(this.q.p.pos, this.g.player.pos) < 2.3 ? 'carry' : null }
+  act(): Icon | null { return this.step === 'sneak' && !this.red && !this.g.carrying && dist(this.q.p.pos, this.g.player.pos) < 2.3 ? 'carry' : null }
   onAct() { const g = this.g; this.q.st = 'follow'; g.grab(this.q.p); g.note('mouth'); this.go('back') }
   private home(skip: boolean) { const g = this.g; if (!skip) { g.drop(); this.q.n = 1; this.lick(this.q); g.track(1) } else { this.q.st = 'follow'; this.q.n = 1; this.q.p.place(this.from.x + 1, this.from.z, 0) } this.go('gap'); g.goal = null; g.after(1.6, () => this.male()) }
   /** 公熊來了：牠不分熊和狼 */
@@ -562,7 +575,9 @@ export class Stand extends Family {
   }
   private near() { const p = this.g.player.pos; let b: Rival | null = null, m = 1e9; for (const r of this.g.rivals) if (!r.leave && !r.gone) { const d = dist(r.pos, p); if (d < m) { m = d; b = r } } return b }
   start(cp: number) {
-    const g = this.g, T = this.T!, H = this.home; this.dress(T); g.stage.sky.set('dawn'); const f = Math.atan2(PLACES.gate[0] - H.x, PLACES.gate[1] - H.z); this.entry={x:H.x+Math.sin(f-.25)*32,z:H.z+Math.cos(f-.25)*32}; g.team(g.crew(2), H.x + Math.sin(f) * 5, H.z + Math.cos(f) * 5, f); this.bring(3, H.x + Math.sin(f) * 1.5, H.z + Math.cos(f) * 1.5, f); this.q = this.kids[1] || this.kids[0]; g.sound.mood('tense'); this.wave = cp
+    const g = this.g, T = this.T!, H = this.home; this.dress(T); const f = Math.atan2(PLACES.gate[0] - H.x, PLACES.gate[1] - H.z); this.entry={x:H.x+Math.sin(f-.25)*32,z:H.z+Math.cos(f-.25)*32}; g.team(g.crew(2), H.x + Math.sin(f) * 5, H.z + Math.cos(f) * 5, f); this.bring(3, H.x + Math.sin(f) * 1.5, H.z + Math.cos(f) * 1.5, f); this.q = this.kids[1] || this.kids[0]; g.sound.mood('tense'); this.wave = cp
+    g.stage.sky.set('morning')
+    g.stage.understory?.place('thaw',g.player.pos,f)
     if (cp >= 2) { this.call(); return } this.go('wait'); if (cp === 1) { g.after(1, () => this.steal()); return }
     g.cine(6, (t, k, C) => { const e = k * k * (3 - 2 * k), p = g.player.pos; C.pos.set(p.x - Math.sin(f - .5) * (3 + e), p.y + 1 + e * .8, p.z - Math.cos(f - .5) * (3 + e)); C.look.set(p.x + Math.sin(f) * 10, p.y + 1, p.z + Math.cos(f) * 10); C.fov = 44 + e * 6; if (t > 1.6) g.once('far', () => { g.sound.play('howl3', .5, .8, .4, 1200); for (const c of g.pals) c.look(null) }) }, () => this.spawn(2, f)); g.say('外來狼來了', 3)
   }

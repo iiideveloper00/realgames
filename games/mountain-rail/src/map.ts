@@ -10,7 +10,7 @@ export type Here = { p: Path, s: number, legs: Leg[], leg: number, next: string,
 /** 任一路線上的位置 → 共用的上山里程 [路, 里程] */
 const base = (p: Path, s: number): [Path, number] => p === DN || (p === SPUR && s < SPUR_AT) ? [C, C.len - s] : p === PATHS[5] ? [A, A.len - s] : p === PATHS[6] ? [B, B.len - s] : p === DD ? base(DS, DS.len - s) : p === DS && s < D_PRE ? [C, C.len - D_PRE + s] : [p, s]
 /** 地圖上的點：六個車站，加上下山那關的避難側線 */
-const PTS = [{ name:'鋸木場', p:DA, s:DA.len-1500, alt:0 }, { name:'迴環場', p:DA, s:1720, alt:0 }, { name: '調度二', p: DS, s: 630, alt: 0 }, { name: '調度三', p: DS, s: 910, alt: 0 }, { name: '斷橋', p: DA, s: DA.len - 682, alt: 0 }, { name: '救援線', p: DA, s: DA.len - 880, alt: 0 }, ...STATIONS.map(q => ({ name: q.name, p: PATHS[q.path], s: (q.a + q.b) / 2, alt: altitude(PATHS[q.path].at(PATHS[q.path].y, q.stop)) })), { name: '避難側線', p: SPUR, s: SPUR_AT + 70, alt: 0 }]
+const PTS = [{name:'湖畔高架橋',p:DA,s:DA.len-655,alt:0},{name:'調車場',p:A,s:952,alt:0},{ name:'鋸木場', p:DA, s:DA.len-1500, alt:0 }, { name:'迴環場', p:DA, s:1720, alt:0 }, { name: '調度二', p: DS, s: 630, alt: 0 }, { name: '調度三', p: DS, s: 910, alt: 0 }, { name: '斷橋', p: DA, s: DA.len - 682, alt: 0 }, { name: '救援線', p: DA, s: DA.len - 880, alt: 0 }, ...STATIONS.map(q => ({ name: q.name, p: PATHS[q.path], s: (q.a + q.b) / 2, alt: altitude(PATHS[q.path].at(PATHS[q.path].y, q.stop)) })), { name: '避難側線', p: SPUR, s: SPUR_AT + 70, alt: 0 }]
 const MARKS: [Path, number, number, string, number][] = [[A, 2010, 2800, '螺旋線', 1], [A, 3352, 3444, '霧杉隧道', -1], [B, 0, 477, '之字形折返', 1], [C, 1435, 1655, '巨檜隧道', 1], [C, 1735, 1895, '雲門棧橋', -1], [DS, 642, 716, '白嶺橋', 1], [DS, 1238, 1572, '齒軌', 1], [DS, 1800, 2372, '穿雲隧道', -1]]
 /** 現在在哪裡：車站、地標，或哪兩站之間 */
 export function whereAt(p0: Path, s0: number): string {

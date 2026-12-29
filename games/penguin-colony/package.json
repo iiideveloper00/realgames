@@ -1,0 +1,28 @@
+{
+  "name": "penguin-colony",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5314 --strictPort",
+    "build": "tsc && vite build",
+    "preview": "vite preview --port 5314 --strictPort",
+    "test": "node tools/test.mjs",
+    "novice": "node tools/novice.mjs"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.5.3",
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.186.0",
+    "esbuild": "^0.27.0",
+    "puppeteer-core": "^24.0.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.5"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.5.3",
+    "three": "^0.186.1"
+  }
+}

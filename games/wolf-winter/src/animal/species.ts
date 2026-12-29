@@ -1,40 +1,32 @@
 import * as THREE from 'three'
+import { unpack } from './unpack'
 import { limit } from '../core/limit'
 
 export type V3 = [number, number, number]
 export type Species = { name: string; height: number; bones: string[]; joints: Record<string, V3>; fur: number; lods: Geo[]; bi: Record<string, number> }
 export type Geo = { pos: Float32Array; nor: Int8Array; ji: Uint8Array; jw: Uint8Array; pat: Uint8Array; flow: Int8Array; idx: Uint16Array; tris: number }
 
+async function decode(name: string, ab: ArrayBuffer) {
+  if (typeof Worker === 'undefined') return unpack(name, ab)
+  let worker: Worker | undefined
+  try {
+    worker = new Worker(new URL('./unpack.ts', import.meta.url), { type: 'module' })
+    return await limit(new Promise<Species>((resolve, reject) => {
+      worker!.onmessage = e => resolve(e.data)
+      worker!.onerror = reject
+      // 保留小份壓縮原檔，Worker 若被 WebView 擋下仍能就地解碼。
+      worker!.postMessage({ name, ab })
+    }), 4000)
+  } catch { return unpack(name, ab) }
+  finally { worker?.terminate() }
+}
+
 const cache = new Map<string, Promise<Species>>()
 export const SPECIES: Record<string, Species> = {}
 export function loadSpecies(name: string): Promise<Species> {
   if (!cache.has(name)) cache.set(name, (async () => {
     const ab = await limit(fetch(`models/${name}.bin`).then((re) => { if (!re.ok) throw new Error(`${name}.bin ${re.status}`); return re.arrayBuffer() }), 20000)
-    const n = new DataView(ab).getUint32(0, true); const m = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 4, n))); const base = 4 + n
-    const bytes = new Uint8Array(ab)
-    const indices = (offset:number,count:number) => {
-      if(!m.delta)return new Uint16Array(ab,offset,count)
-      const idx=new Uint16Array(count)
-      let prev=0
-      for(let i=0;i<count;i++){
-        let d=0, shift=0, b
-        do {
-          b=bytes[offset++]
-          if(b===undefined || shift>14)throw Error(name+'.bin')
-          d|=(b&127)<<shift;shift+=7
-        }while(b&128)
-        prev+=(d>>>1)^-(d&1)
-        idx[i]=prev
-      }
-      return idx
-    }
-    const lods = m.lods.map((l: any): Geo => {
-      const stride = m.xyz ? 3 : 4, q = new Uint16Array(ab, base + l.pos, l.n * stride), pos = new Float32Array(l.n * 3)
-      for (let i = 0; i < l.n; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = m.lo[k] + q[i * stride + k] / 65535 * (m.hi[k] - m.lo[k])
-      return { pos, nor: new Int8Array(ab, base + l.nor, l.n * 4), ji: new Uint8Array(ab, base + l.ji, l.n * 4), jw: new Uint8Array(ab, base + l.jw, l.n * 4),
-        pat: new Uint8Array(ab, base + l.pat, l.n * 4), flow: new Int8Array(ab, base + l.flow, l.n * 4), idx: indices(base+l.idx,l.t*3), tris: l.t }
-    })
-    const s: Species = { ...m, lods, bi: Object.fromEntries(m.bones.map((b: string, i: number) => [b, i])) }
+    const s = await decode(name, ab)
     SPECIES[name] = s; return s
   })().catch((e) => { cache.delete(name); throw e }))   // 沒抓到就忘掉，下次要用時重新抓
   return cache.get(name)!

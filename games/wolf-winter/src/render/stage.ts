@@ -1,6 +1,7 @@
 import { limit } from '../core/limit'
 import * as THREE from 'three'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+import { Understory } from './understory'
 import { Sky } from './sky'
 import { Terrain } from './terrain'
 import { Trail } from './trail'
@@ -9,7 +10,7 @@ import { Snowfall, Puffs } from './particles'
 import { ScentFX } from './scentfx'
 import { Spring } from './spring'
 import { U, VIEW, hookCasters } from './shared'
-import { breathe } from './field'
+import { breathe, height } from './field'
 import { FUR_Q, balanceFur } from '../animal/animal'
 import { RigSkeleton } from '../animal/rig'
 
@@ -28,12 +29,61 @@ export class Stage {
     hookCasters(this.r, this.scene); this.resize(); addEventListener('resize', () => this.resize())
   }
   private static fur(Q: (typeof TIERS)[Tier]) { FUR_Q.shells = Q.shells; FUR_Q.dist[0] = Q.hero; FUR_Q.cover = Q.cover; FUR_Q.tri = Q.tri }
-  async load() {
-    const L = new THREE.TextureLoader(), K = new KTX2Loader().setWorkerLimit(2).detectSupport(this.r); const T = async (n: string) => { const t: THREE.Texture = await limit(K.loadAsync(`tex/${n}.ktx2`), 8000).catch(() => L.loadAsync(`tex/${n}.webp`)); t.colorSpace = THREE.SRGBColorSpace;   // 壓縮貼圖在背景執行緒解；解不了的機器退回 webp
-      t.wrapS = t.wrapT = n === 'bark' || n === 'birch' ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.anisotropy = 4; return t }
-    const Q = TIERS[this.tier], pics = Promise.all(['spruce', 'twigs', 'grass', 'bark', 'birch'].map((n) => T(n))); await breathe(0)   // 圖先去抓，同時一樣一樣搭場景，每搭一樣讓一下
+  understory!: Understory
+  private names = ['spruce','twigs','grass','bark','birch']
+  private previews: THREE.Texture[] = []
+  private setup(t: THREE.Texture, name: string) {
+    t.colorSpace = THREE.SRGBColorSpace
+    t.wrapS = t.wrapT = name === 'bark' || name === 'birch' ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
+    t.anisotropy = 4
+    return t
+  }
+  async load(progress = (_: number) => {}) {
+    const loader = new THREE.TextureLoader(), Q = TIERS[this.tier]
+    let loaded = 0
+    const pics = Promise.all(this.names.map(async name => {
+      for (let i=0; i<2; i++) try {
+        const t = await limit(loader.loadAsync('tex/'+name+'.webp'), 4500)
+        progress(20 + ++loaded * 5)
+        return this.setup(t,name)
+      } catch { /* 首輪網路錯誤再抓一次 */ }
+      const t = new THREE.DataTexture(new Uint8Array([95,102,104,255]),1,1)
+      t.needsUpdate = true
+      return this.setup(t,name)
+    }))
+    await breathe(0)
     RigSkeleton.stock(this.r, 20); this.sky = new Sky(this.r, this.scene); this.sky.setShadow(Q.shadow, Q.half); this.trail = new Trail(Q.trail, 44); this.trail.prime(this.r); await breathe(0); this.terrain = new Terrain(this.scene, this.trail); await breathe(0); this.snow = new Snowfall(this.scene, Q.snow); this.puffs = new Puffs(this.scene); this.scent = new ScentFX(this.scene); await breathe(0)
-    const five = await pics, [spruce, twigs, grass, bark, birch] = five; for (const t of five) { this.r.initTexture(t); await breathe(0) } K.dispose(); this.spring = new Spring(this.scene, grass, bark, this.puffs); await breathe(0); this.forest = await new Forest(this.scene, this.r).plant({ spruce, twigs, grass, bark, birch }); this.forest.dist = { near: Q.near, mid: Q.mid, far: Q.far, shadow: Q.half + 3 }; this.forest.density = Q.grass
+    // 天空與雪地已組好，讓驅動程式在種樹的同時編譯。
+    void this.r.compileAsync(this.scene,this.cam).catch(() => {})
+    const five = this.previews = await pics, [spruce, twigs, grass, bark, birch] = five; for (const t of five) { this.r.initTexture(t); await breathe(0) } progress(50); this.spring = new Spring(this.scene, grass, bark, this.puffs); await breathe(0); this.forest = await new Forest(this.scene, this.r).plant({ spruce, twigs, grass, bark, birch }); this.forest.dist = { near: Q.near, mid: Q.mid, far: Q.far, shadow: Q.half + 3 }; this.forest.density = Q.grass
+    this.understory = new Understory(this.scene,this.forest)
+  }
+  /** 只換同色域的取樣來源，不改材質開關。每幀至多送一張（最大 512²）。 */
+  async upgrade() {
+    const loader = new KTX2Loader().setWorkerLimit(2).detectSupport(this.r)
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    try {
+      const jobs = this.names.map(async name => {
+        for (let i=0; i<2; i++) try {
+          return this.setup(await limit(loader.loadAsync('tex/'+name+'.ktx2'), 12000),name)
+        } catch { /* 失敗時保留 WebP */ }
+      })
+      for (const [i,job] of jobs.entries()) {
+        const t = await job
+        if (!t) continue
+        await frame()
+        const old = this.previews[i]
+        this.r.initTexture(t)
+        this.scene.traverse(o => {
+          const mesh = o as THREE.Mesh
+          for (const m of [mesh.material,mesh.customDepthMaterial]) {
+            if (m && !Array.isArray(m) && 'map' in m && m.map === old) m.map = t
+          }
+        })
+        await this.forest.replaceTexture(old,t,frame)
+        old.dispose()
+      }
+    } finally { loader.dispose(); this.previews = [] }
   }
   /** 執行中換畫質（反鋸齒要下次啟動才會變） */
   setTier(t: Tier) { this.tier = t; const Q = TIERS[t]; Stage.fur(Q); this.sky.setShadow(Q.shadow, Q.half); this.snow.setMax(Q.snow); if (this.forest) { this.forest.dist = { near: Q.near, mid: Q.mid, far: Q.far, shadow: Q.half + 3 }; this.forest.density = Q.grass } this.resize() }
@@ -46,10 +96,10 @@ export class Stage {
   private shadowAge = 0
   render(dt: number, focus: THREE.Vector3) {
     this.tick(dt, focus)
-    // 跑動、換景、日照改變時保持逐格更新，停下時仍追蹤呼吸與步態。
+    // 大幅位移、換景或日照改變立即更新，其餘至多每 32 毫秒更新一次。
     const sm = this.r.shadowMap
     this.shadowAge += dt
-    const refresh = !dt || this.shadowAge >= .032 || !focus.equals(this.shadowAt) || !this.shadowSun.equals(U.uSunDir.value)
+    const refresh = !dt || this.shadowAge >= .032 || focus.distanceToSquared(this.shadowAt) > .04 || this.shadowSun.distanceToSquared(U.uSunDir.value) > .000004
     if (refresh) { this.shadowAge = 0; this.shadowAt.copy(focus); this.shadowSun.copy(U.uSunDir.value) }
     sm.autoUpdate = refresh
     try { this.r.render(this.scene, this.cam) } finally { sm.autoUpdate = true }
@@ -67,9 +117,19 @@ export class Stage {
       d.side = m.shadowSide ?? back[m.side as 0 | 1 | 2]; d.map = m.map ?? null; d.alphaMap = m.alphaMap ?? null; d.alphaTest = m.alphaToCoverage ? .5 : m.alphaTest; a.material = d; this.r.setRenderTarget(rt); q.push(this.r.compileAsync(a, this.cam, S)); a.material = m
     }); this.r.setRenderTarget(old); rt.dispose(); return Promise.all(q)
   }
+  private drift = new THREE.Vector3()
   valley = false
   valleyTracks = false
   private tick(dt: number, focus: THREE.Vector3) {
+    if(U.uSite.value.x===3 && dt>0){
+      const t=U.uTime.value
+      if(Math.floor(t*3)!==Math.floor((t+dt)*3)){
+        const d=28+15*Math.cos(t*5.6), side=24*Math.sin(t*3.3)
+        this.cam.getWorldDirection(this.drift)
+        const x=focus.x+d*this.drift.x+side*this.drift.z,z=focus.z+d*this.drift.z-side*this.drift.x
+        this.puffs.emit(x,height(x,z)+.48,z,3.7,.4,-.55,3.75,2.3,8.7,.31)
+      }
+    }
     balanceFur(); U.uTime.value += dt; if (!this.valley) this.spring.update(dt); U.uFocus.value.copy(focus); U.uFocus2.value.copy(this.look2 || focus); this.r.info.reset(); this.sky.update(dt, focus); if (!this.valley || this.valleyTracks) this.trail.update(this.r, focus.x, focus.z, U.uFog.value.z); if (!this.valley) this.forest.update(dt, this.cam, this.frustum); this.snow.update(dt); this.puffs.update(dt); this.scent.update(dt, this.cam.position)
   }
 }

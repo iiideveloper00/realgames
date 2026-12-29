@@ -23,7 +23,9 @@ const STORY: Record<number, Tale> = { 3: { n: '白色之夜', t: 'elk' }, 4: { n
   13: { n: TYPE.rush.name, t: 'rush', seed: 1414, sky: 'dusk', goals: ['done', 'fast', 'clean'], par: TYPE.rush.par },
   14: { n: TYPE.herding.name, t: 'herding', seed: 1515, sky: 'morning', goals: ['done','fast','clean'], par: TYPE.herding.par },
   15: { n: TYPE.pass.name, t: 'pass', seed: 1616, sky: 'storm', goals: ['done','fast','clean'], par: TYPE.pass.par },
-  16: { n: TYPE.raven.name, t:'raven', seed:1717, sky:'dawn', goals:['done','quiet','fast'], par:TYPE.raven.par }
+  16: { n: TYPE.raven.name, t:'raven', seed:1717, sky:'dawn', goals:['done','quiet','fast'], par:TYPE.raven.par },
+  17: { n:TYPE.ford.name, t:'ford', seed:1818, sky:'morning', goals:['done','noHurt','fast'], par:TYPE.ford.par },
+  18: { n:TYPE.haven.name, t:'haven', seed:1919, sky:'night', goals:['done','quiet','fast'], par:TYPE.haven.par }
 } as Record<number, Tale> : {}) }
 /** 走到春天的哪裡，家門口的雪就退到哪裡 */
 export const denThaw = (): [number, number, number] | null => (!SPRING || S.m < 6 ? null : S.m < 7 ? [.45, 1, .2] : S.m < 8 ? [.62, 1, .43] : S.m < 9 ? [.70, 1, .52] : S.m < 10 ? [.79, 1, .63] : [.96, 1, .95])
@@ -43,16 +45,20 @@ type Life = { c: Creature; m: Member | null; t: number; mode: string; home: { x:
 
 /** 巢穴：狼群的家。每次出門的起點和終點，也看得見牠們長大 */
 export class Den {
-  private life: Life[] = []; private t = 0; private tab = 'home'; private sel: RegionId = 'pine'; private howlT = 12; private last: Trip | null = null; private day = ''; /** 長夜：多一個條件，分數 ×1.5 */ private hard = false
+  private life: Life[] = []; private t = 0; private tab = 'home'; private sel: RegionId = 'pine'; private howlT = 12; private day = ''; /** 長夜：多一個條件，分數 ×1.5 */ private hard = false
   constructor(private g: Game) {}
   private at(r: number, b: number) { const [x, z] = PLACES.newDen; return { x: x + Math.cos(Q0) * r - Math.sin(Q0) * b, z: z - Math.sin(Q0) * r - Math.cos(Q0) * b } }
   /** 真實時間決定天色 */
   static hourSky() { const h = new Date().getHours(); if (SPRING && S.m >= 7 && h >= 7 && h < 16) return 'spring'; return h < 5 ? 'night' : h < 7 ? 'dawn' : h < 10 ? 'morning' : h < 15 ? 'noon' : h < 18 ? 'dusk' : 'night' }
   enter(sky?: string) {
     const g = this.g; g.clear(); g.state = 'den'; g.hud.show(false); g.stage.sky.set(sky && sky !== 'home' ? sky : Den.hourSky()); g.wind.set(1, 0, .4); const W = denThaw(); g.snowAmt = W ? W[0] > .5 ? 0 : .05 : .16; if (W) { g.stage.spring.season(...W); g.stage.spring.flow(.9) } g.warmth = g.hp = g.sta = 1; g.stage.trail.clear(); const p = this.at(0, 0); g.player.place(p.x, p.z, Q0 - .35); g.player.pose({ lie: 1 }); this.life = []; this.tab = 'home'; this.t = 0; this.howlT = rand(9, 16); this.day = dayKey()
+    g.stage.understory?.place('den',p,Q0)
     let born = litter(); if (W && S.m < 10 && wantsHatch()) { const v = hatch(3); if (v.length) born = [...(born || []), ...v] } if (born) { g.save(); g.note('litter') } const old = [...S.pack].filter((m) => m.stage > 0).sort((a, b) => (S.party.includes(b.id) ? 1 : 0) - (S.party.includes(a.id) ? 1 : 0)).slice(0, SEAT.length)
     old.forEach((m, i) => { const [r, b, y] = SEAT[i], q = this.at(r, b), w = new Wolf(g.env, PERSONAS[m.id] || persona(m)); w.place(q.x, q.z, Q0 + y); w.here = false; g.mates.push(w); this.life.push({ c: w, m, t: rand(4, 14), mode: ['lie', 'sit', 'lie', ''][i % 4], home: q }) }); young().filter((m) => m.stage === 0).slice(0, 4).forEach((m, i) => { const [r, b] = CUB[i], q = this.at(r, b), u = new Pup(g.env, m.name, m.coat === 'sand' ? 'pup' : m.coat, .56 + clamp(m.grow / HALF_AT, 0, 1) * .12); u.saved = true; u.place(q.x, q.z, Q0 + rand(-.6, .6)); g.pups.push(u); this.life.push({ c: u, m, t: rand(2, 6), mode: i ? 'sit' : 'play', home: q }) }); this.life.forEach((l) => this.pose(l))
-    for (let i = 0; i < 46; i++) { const q = this.at(rand(-3.6, 2), rand(-1.6, 3)); g.stage.trail.stamp(q.x, q.z, rand(6.28), .075, Print.Paw, rand(.35, .7)) }   // 踩得亂亂的雪，才像住了一陣子
+    for(const lane of [-1,1])for(let i=0;i<18;i++){
+      const q=this.at(lane*(1.42+.32*Math.sin(i*.32))+(i%2?.11:-.11),4.25-i*.42)
+      g.stage.trail.stamp(q.x,q.z,Q0+lane*.18,.135,Print.Paw,.41)
+    }
     g.camPitch = .1; g.stage.trail.update(g.stage.r, g.player.pos.x, g.player.pos.z, 0); g.sound.mood('den'); g.sound.loop('blizzard', 0); this.home(); if (born) this.newborn(born); else if (pending()) this.grow()
   }
   close() { this.sideWatch?.disconnect(); this.life = []; this.g.hud?.tags(''); this.g.hud?.closePanel() }
@@ -65,7 +71,7 @@ export class Den {
     if (this.day !== dayKey() && this.tab === 'home') { this.day = dayKey(); this.home() }
   }
   camera(C: { pos: THREE.Vector3; look: THREE.Vector3; fov: number }) {
-    const [nx, nz] = PLACES.newDen, wide = VIEW.w / VIEW.h, a = Q0 + Math.sin(this.t * .06) * .09, D = 5.7 + Math.sin(this.t * .043) * .3, y = height(nx, nz), off = this.tab === 'home' ? 1.55 : 1.9; const rx = Math.cos(a), rz = -Math.sin(a); C.pos.set(nx + Math.sin(a) * D + rx * off * .5, y + 1.2, nz + Math.cos(a) * D + rz * off * .5); C.pos.y = Math.max(C.pos.y, height(C.pos.x, C.pos.z) + .4); C.look.set(nx + rx * off, y + .72, nz + rz * off); C.fov = 40 * clamp(2.1 / wide, .85, 1.35)
+    const [nx, nz] = PLACES.newDen, wide = VIEW.w / VIEW.h, a = Q0 + Math.sin(this.t * .06) * .09, D = 5.08 + Math.sin(this.t * .043) * .3, y = height(nx, nz), off = this.tab === 'home' ? 1.43 : 1.9; const rx = Math.cos(a), rz = -Math.sin(a); C.pos.set(nx + Math.sin(a) * D + rx * off * .5, y + 1.56, nz + Math.cos(a) * D + rz * off * .5); C.pos.y = Math.max(C.pos.y, height(C.pos.x, C.pos.z) + .4); C.look.set(nx + rx * off, y + .9, nz + rz * off); C.fov = 40 * clamp(2.1 / wide, .85, 1.35)
   }
   private panel(html: string, cls: string) { const p = this.g.hud.panel(html, 'dn ' + cls); p.querySelectorAll<HTMLElement>('[data-go]').forEach((b) => b.addEventListener('click', () => { void this.g.sound.start(); this.g.buzz(8); this.nav(b.dataset.go!) })); return p }
   private nav(k: string) { const [a, b] = k.split(':'); if (a === 'home') this.home(); else if (a === 'day') this.start(this.today()); else if (a === 'prep') this.prepare(); else if (a === 'pack') this.pack(b); else if (a === 'land') this.land(b as RegionId); else if (a === 'book') this.book(b); else if (a === 'wild') this.wild(); else if (a === 'story') this.story(); else if (a === 'set') { this.tab = 'set'; this.g.hud.tags(''); this.g.settings(() => this.home()) } else if (a === 'title') { this.g.hud.closePanel(); this.g.toTitle() } }
@@ -73,11 +79,19 @@ export class Den {
   /** 隊伍與準備：沒選過就幫忙選好，按下去就能走 */
   private party() { if (!PREP[S.prep]) S.prep = 'full'; S.party = S.party.filter((i) => (member(i)?.stage || 0) > 0).slice(0, 3); if (!S.party.length) S.party = adults().slice(0, 3).map((m) => m.id); return S.party }
   /** 一鍵出發 */
-  private start(T: Trip) { if (S.run) return this.home(); /* 還有一趟沒走完：先接著走或放棄，別的入口不能把它蓋掉 */ this.party(); this.g.hud.tags(''); return this.g.trip(this.hard && !T.story ? harder(T) : T) }
+  private start(T: Trip) { if (S.run) return this.discard(S.run); /* 還有一趟沒走完：先接著走或放棄，別的入口不能把它蓋掉 */ this.party(); this.g.hud.tags(''); return this.g.trip(this.hard && !T.story ? harder(T) : T) }
   tale(replay: boolean | 'chorus' = false): Trip {
     const q = STORY[replay === 'chorus' ? 11 : replay ? 10 : S.m]
     const T = make(replay === 'chorus' ? 'free-chorus' : replay ? 'free-relay' : 'story', q.t, q.seed!)
     return { ...T, story: replay ? undefined : S.m + 1, region: q.at || T.region, sky: q.sky!, mods: [], goals: q.goals!, par: q.par! }
+  }
+  private discard(run: NonNullable<typeof S.run>) {
+    if (run !== S.run) return
+    const p=this.panel('<h2>放棄「'+this.name(run.T)+'」？</h2><div class="act"><button class="btn main rb" data-go="home" aria-label="保留">'+ICON.back+'</button><button class="btn rb" data-k="yes" aria-label="確定放棄">'+ICON.close+'</button></div>', 'dim')
+    p.querySelector('[data-k=yes]')!.addEventListener('click', () => {
+      if (run !== S.run) return
+      S.run=null; this.g.save(); this.home()
+    })
   }
   story(replay = false) { if (S.m < 4) return this.g.begin(S.m, S.cp); return this.start(this.tale(replay)) }
   private limits(T: Trip, missed = false) {
@@ -89,8 +103,8 @@ export class Den {
   home() {
     this.tab = 'home'; const run = S.run, T = run ? run.T : this.today(), done = S.days[T.key], G = S.horns && S.horns < 9 ? { go: 'wild', icon: 'herding' as const, t: '野牛 ' + S.horns + '/9', v: S.horns / 9 } : S.peaks && S.peaks < 9 ? { go: 'wild', icon: 'ski' as const, t: '雪峰 ' + S.peaks + '/9', v: S.peaks / 9 } : goals(REGIONS)[0], tm = daily(keyOf(dayNo(dayKey()) + 1), open()), st = STORY[S.m]
     const act = run ? `<button class="btn main go" data-k="cont" aria-label="接著走">${ICON.play}</button><button class="btn rb hold" data-hold="drop" aria-label="放棄這一趟">${ICON.close}<svg class="hr" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" pathLength="100"/></svg></button>` : `<button class="btn main go" data-go="day" aria-label="出發">${ICON.play}</button><button class="btn pty ${this.hard ? 'hard' : ''}" data-go="prep" aria-label="隊伍">${this.heads(herding(T) ? this.g.crew(2).slice(0,2) : this.party())}</button>`
-    const p = this.panel(`<div class="side"><button data-go="title" class="x" aria-label="回標題">${ICON.close}</button><div class="card2"><div class="tc"><span class="ic">${dayBadge(T)}</span><div><b>${this.name(T)}</b>${run && isChorus(T) ? `<small>目前位置 ${Math.min(6,run.cp)}/6</small>` : ''}${run && isRelay(T) ? this.limits(T, !!run.stat.miss) + this.mods(T) : done && !run ? `<div class="tm">明天${ICON[tm.type]}</div>` : this.mods(T)}</div>${done && !run ? paws(done.p ? done.s & 7 : 0) : ''}</div><div class="act">${act}</div></div>${st && !run ? `<button class="sty ${S.m > 5 ? 'new' : ''}" data-go="story">${S.m === 11 ? ICON.howl : ICON[st.t]}<b>${st.n}</b>${S.m === 11 ? '<small>目前位置</small>' : ''}${S.m === 10 ? this.limits(this.tale()) : ''}${ICON.play}</button>` : ''}<button class="nx" data-go="${G.go}">${ICON[G.icon]}<b>${G.t}</b><div class="bar"><i style="width:${G.v * 100}%"></i></div></button><nav>${Object.entries(NAV).map(([k, [n, i]]) => `<button data-go="${k}" aria-label="${n}">${ICON[i]}${k === 'pack' && pending() ? '<u></u>' : ''}</button>`).join('')}</nav></div>`, 'home')
-    p.querySelector('[data-k=cont]')?.addEventListener('click', () => this.resume(run)); p.querySelector('[data-hold=drop]')?.addEventListener('held', () => { if (!run || run !== S.run) return; S.run = null; this.g.save(); this.home() }); this.tags()
+    const p = this.panel(`<div class="side"><button data-go="title" class="x" aria-label="回標題">${ICON.close}</button><div class="card2"><div class="tc"><span class="ic">${dayBadge(T)}</span><div><b>${this.name(T)}</b>${run && isChorus(T) ? `<small>目前位置 ${Math.min(6,run.cp)}/6</small>` : ''}${run && isRelay(T) ? this.limits(T, !!run.stat.miss) + this.mods(T) : done && !run ? `<div class="tm">明天${ICON[tm.type]}</div>` : this.mods(T)}</div>${done && !run ? paws(done.p ? done.s & 7 : 0) : ''}</div><div class="act">${act}</div></div>${st && !run ? `<button class="sty ${S.m > 5 ? 'new' : ''}" data-go="story">${S.m === 3 ? ICON.bear : S.m === 11 ? ICON.howl : ICON[st.t]}<b>${st.n}</b>${S.m === 11 ? '<small>目前位置</small>' : ''}${S.m === 10 ? this.limits(this.tale()) : ''}${ICON.play}</button>` : ''}<details><summary aria-label="更多選單">${ICON.more}</summary><button class="nx" data-go="${G.go}">${ICON[G.icon]}<b>${G.t}</b><div class="bar"><i style="width:${G.v * 100}%"></i></div></button><nav>${Object.entries(NAV).map(([k, [n, i]]) => `<button data-go="${k}" aria-label="${n}">${ICON[i]}${k === 'pack' && pending() ? '<u></u>' : ''}</button>`).join('')}</nav></details></div>`, 'home')
+    p.querySelector('[data-k=cont]')?.addEventListener('click', () => this.resume(run)); p.querySelector('[data-hold=drop]')?.addEventListener('held', () => { if (run) this.discard(run) }); this.tags()
   }
   resume(run: typeof S.run) {
     if (!run || run !== S.run) return
@@ -156,7 +170,7 @@ export class Den {
   // —— 自選與補走：點了就出發
   private wild() {
     const run = S.run, blocked = run && !isChorus(run.T)
-    this.tab = 'wild'; this.g.hud.tags(''); const all: TripType[] = [...open().filter(t=>t==='herding'||t==='pass'||t==='raven'), ...(S.m >= 14 ? ['rush' as const] : []), ...(S.m >= 13 ? ['ski' as const] : []), 'hare', 'elk', 'patrol', 'musk', 'gorge', ...(SPRING ? ['cub', 'floe'] as TripType[] : [])], O = open(), n = dayNo(dayKey()), past = [1, 2, 3, 4, 5, 6].map((d) => daily(keyOf(n - d), O, S.days[keyOf(n - d)])); const p = this.panel(`<div class="wide"><div class="hd"><button class="bk" data-go="home" aria-label="返回">${ICON.back}</button><b>${S.peaks ? `雪峰 ${S.peaks}/9` : ''} ${S.horns ? `野牛 ${S.horns}/9` : ''}</b>${this.moon()}</div><div class="wl">${SPRING && S.m >= 11 ? `<button data-k="chorus" ${blocked ? 'class="no" disabled' : ''}>${ICON.howl}<b>星夜合唱</b><em>${blocked ? '先完成出獵' : run || S.m === 11 ? '目前位置' : S.best.chorus || ''}</em></button>` : ''}${all.map((t) => { const o = O.includes(t) || t === 'rush'; return `<button data-t="${t}" class="${o ? '' : 'no'}">${ICON[t]}<b>${o ? TYPE[t].name : '？'}</b><em>${S.best[t] || ''}</em></button>` }).join('')}${SPRING && S.m >= 11 ? `<button data-k="relay">${ICON.follow}<b>春日尋蹤</b><em>${S.best.relay || ''}</em>${this.limits(this.hard ? harder(this.tale(true)) : this.tale(true))}</button>` : ''}</div><div class="ds">${past.map((T, i) => { const d = S.days[T.key], old = !!d && !d.k; return `<button data-d="${i}" class="${old ? 'old' : ''}"><b>${nice(T.key)}</b>${old ? ICON.book : ICON[T.type]}${paws(d ? d.s & 7 : 0)}</button>` }).join('')}</div></div>`, 'dimmed')
+    this.tab = 'wild'; this.g.hud.tags(''); const all: TripType[] = [...open().filter(t=>t==='herding'||t==='pass'||t==='raven'||t==='ford'||t==='haven'), ...(S.m >= 14 ? ['rush' as const] : []), ...(S.m >= 13 ? ['ski' as const] : []), 'hare', 'elk', 'patrol', 'musk', 'gorge', ...(SPRING ? ['cub', 'floe'] as TripType[] : [])], O = open(), n = dayNo(dayKey()), past = [1, 2, 3, 4, 5, 6].map((d) => daily(keyOf(n - d), O, S.days[keyOf(n - d)])); const p = this.panel(`<div class="wide"><div class="hd"><button class="bk" data-go="home" aria-label="返回">${ICON.back}</button><b>${S.peaks ? `雪峰 ${S.peaks}/9` : ''} ${S.horns ? `野牛 ${S.horns}/9` : ''}</b>${this.moon()}</div><div class="wl">${SPRING && S.m >= 11 ? `<button data-k="chorus" ${blocked ? 'class="no" disabled' : ''}>${ICON.howl}<b>星夜合唱</b><em>${blocked ? '先完成出獵' : run || S.m === 11 ? '目前位置' : S.best.chorus || ''}</em></button>` : ''}${all.map((t) => { const o = O.includes(t) || t === 'rush'; return `<button data-t="${t}" class="${o ? '' : 'no'}">${ICON[t]}<b>${o ? TYPE[t].name : '？'}</b><em>${S.best[t] || ''}</em></button>` }).join('')}${SPRING && S.m >= 11 ? `<button data-k="relay">${ICON.follow}<b>春日尋蹤</b><em>${S.best.relay || ''}</em>${this.limits(this.hard ? harder(this.tale(true)) : this.tale(true))}</button>` : ''}</div><div class="ds">${past.map((T, i) => { const d = S.days[T.key], old = !!d && !d.k; return `<button data-d="${i}" class="${old ? 'old' : ''}"><b>${nice(T.key)}</b>${old ? ICON.book : ICON[T.type]}${paws(d ? d.s & 7 : 0)}</button>` }).join('')}</div></div>`, 'dimmed')
     p.querySelector('[data-k=relay]')?.addEventListener('click', () => this.story(true))
     p.querySelector('[data-k=chorus]')?.addEventListener('click', () => {
       if (blocked) return
@@ -190,10 +204,28 @@ export class Den {
   // —— 結算
   results(T: Trip, s: Stat) {
     if (S.run?.T !== T) return // 這趟已結算或已換場
-    this.tab = 'sum'; this.g.hud.tags(''); const g = this.g, R = score(T, s), record = isChorus(T) ? 'chorus' : isRelay(T) ? 'relay' : T.type, old = S.best[record] || 0, day = /^\d/.test(T.key), n0 = R.stars.filter(Boolean).length, L0 = level(T.region), oldPeaks = herding(T) ? S.horns : S.peaks; const firstStory = T.story && S.m < T.story; const meat = Math.round((firstStory ? 8 : day ? 4 + n0 : 2 + n0 * .7) + perk('north') * 2) + (s.extra || 0); if (day) { const was = S.days[T.key]; if (was && !was.k) S.days['old-' + T.key] ??= { ...was };   /* 舊版沒記那天玩的是哪一種：另外留著，不跟這次的星星混在一起 */ const d = was?.k === T.type ? was : { s: 0, p: 0 }; S.days[T.key] = { s: d.s | R.bits | (T.hard ? 8 : 0), p: Math.max(d.p, R.sum), k: T.type } } if (herding(T)) S.horns = Math.min(9, S.horns + n0); if (downhill(T)) S.peaks = Math.min(9, S.peaks + n0)
-    S.best[record] = Math.max(old, R.sum); S.land[T.region] = (S.land[T.region] || 0) + 1; S.nights++; const yb = young().map((m) => [m.name, m.grow, m.stage === 0 ? HALF_AT : FULL_AT] as const); feed(meat); for (const i of S.run?.party || S.party) { const m = member(i); if (m) { m.trips++; if (m.stage === 1) m.grow = Math.min(FULL_AT, m.grow + 3) } } if (T.story) S.m = Math.max(S.m, T.story); const L1 = level(T.region); S.run = null; g.food = Math.min(1, g.food + .2); g.save(); this.last = T
-    const ya = yb.map(([n, a, need]) => { const m = S.pack.find((q) => q.name === n)!, up = m.grow >= need; return `<div class="gr"><b>${n}</b><div class="bar ${up ? 'up' : ''}"><i style="width:${a / need * 100}%" data-w="${m.grow / need * 100}"></i></div></div>` }).join(''); const tm = daily(keyOf(dayNo(dayKey()) + 1), open()), rec = R.sum > old && old > 0
-    const p = g.hud.panel(`<div class="wide rs"><div class="hd"><span class="ic">${dayBadge(T)}</span><b>${this.name(T)}</b></div><div class="cols"><div class="lf"><div class="gl big">${T.goals.map((q, i) => `<div class="${R.stars[i] ? 'on' : ''}" style="--d:${.3 + i * .28}s">${PAW}${(isRelay(T) || isChorus(T) || downhill(T) || herding(T) || T.type === 'raven') && q === 'fast' ? elapsed(s.t > T.par ? Math.ceil(s.t) : s.t) + ' / ' : ''}${(isChorus(T) || downhill(T) || herding(T)) && q === 'clean' ? '失誤 ' + s.miss + ' / 2' : goalText(T, q)}</div>`).join('')}</div><div class="sum"><b data-sum="${R.sum}">0</b>${T.hard ? `<span>${ICON.moon}</span>` : ''}${rec ? '<em>新紀錄！</em>' : ''}</div></div><div class="rt"><div class="mt">${ICON.meat}<b>+${meat}</b></div><div class="ys ${yb.length > 3 ? 'many' : ''}">${ya}</div><div class="gr"><b>${herding(T) ? "野牛 " + S.horns + "/9" : downhill(T) ? "雪峰 " + S.peaks + "/9" : REGIONS[T.region].name}</b>${pips(herding(T) ? Math.floor(S.horns / 3) : downhill(T) ? Math.floor(S.peaks / 3) : L1).replace('class="lv"', `class="lv ${((herding(T) || downhill(T)) ? Math.floor((herding(T) ? S.horns : S.peaks)/3) > Math.floor(oldPeaks/3) : L1 > L0) ? 'up' : ''}"`)}</div>${T.story && STORY[T.story] ? `<div class="tmw new">${ICON[STORY[T.story].t]}<b>${STORY[T.story].n}</b></div>` : `<div class="tmw">明天${ICON[tm.type]}</div>`}</div></div><div class="ft"><button class="btn rb" data-k="re" aria-label="再一次">${ICON.retry}</button><button class="btn main rb xl" data-k="ok" aria-label="回巢穴">${ICON.home}</button></div></div>`, 'dn dimmed')
-    requestAnimationFrame(() => requestAnimationFrame(() => p.querySelectorAll<HTMLElement>('[data-w]').forEach((e) => (e.style.width = Math.min(100, +e.dataset.w!) + '%')))); const e = p.querySelector<HTMLElement>('[data-sum]')!, up = () => { const n = performance.now(); if (!g.hidden) ran += Math.min(n - at, 100); at = n; const k = Math.min(1, ran / 1300); e.textContent = String(Math.round(R.sum * (1 - Math.pow(1 - k, 3)) / 5) * 5); if (k < 1 && e.isConnected) requestAnimationFrame(up) }; let ran = 0, at = performance.now(); up(); R.stars.forEach((v, i) => v && g.hud.later(() => { if (e.isConnected) { g.sound.play('chime', .3, 1 + i * .12); g.buzz(12) } }, 420 + i * 280)); p.querySelector('[data-k=ok]')!.addEventListener('click', () => void g.enterDen()); p.querySelector('[data-k=re]')!.addEventListener('click', () => { if (T.story) void g.trip({ ...T, story: undefined, key: isChorus(T) ? 'free-chorus' : isRelay(T) ? 'free-relay' : 'free-' + T.type }); else void g.trip(T) })
+    this.tab = 'sum'; this.g.hud.tags(''); const g = this.g, R = score(T, s), record = isChorus(T) ? 'chorus' : isRelay(T) ? 'relay' : T.type, old = S.best[record] || 0, day = /^\d/.test(T.key), n0 = R.stars.filter(Boolean).length; const firstStory = T.story && S.m < T.story; const meat = Math.round((firstStory ? 8 : day ? 4 + n0 : 2 + n0 * .7) + perk('north') * 2) + (s.extra || 0); if (day) { const was = S.days[T.key]; if (was && !was.k) S.days['old-' + T.key] ??= { ...was };   /* 舊版沒記那天玩的是哪一種：另外留著，不跟這次的星星混在一起 */ const d = was?.k === T.type ? was : { s: 0, p: 0 }; S.days[T.key] = { s: d.s | R.bits | (T.hard ? 8 : 0), p: Math.max(d.p, R.sum), k: T.type } } if (herding(T)) S.horns = Math.min(9, S.horns + n0); if (downhill(T)) S.peaks = Math.min(9, S.peaks + n0)
+    if(T.story===18 || T.story===19)S.rescued=Math.max(S.rescued,T.story===18?3:5)
+    S.best[record] = Math.max(old, R.sum); S.land[T.region] = (S.land[T.region] || 0) + 1; S.nights++; feed(meat); for (const i of S.run?.party || S.party) { const m = member(i); if (m) { m.trips++; if (m.stage === 1) m.grow = Math.min(FULL_AT, m.grow + 3) } } if (T.story) S.m = Math.max(S.m, T.story); S.run = null; g.food = Math.min(1, g.food + .2); g.save()
+    const labels = T.goals.map(q => q==='fast' ? elapsed(s.t>T.par?Math.ceil(s.t):s.t)+' / '+goalText(T,q)
+      : q==='clean' ? '失誤 '+s.miss+' / 2' : goalText(T,q))
+    const retry = () => void g.trip(isChorus(T)||isRelay(T)
+      ? {...T, story:undefined, key:isChorus(T)?'free-chorus':'free-relay'} : T)
+    this.awards(R.stars, retry, !!T.story && !!STORY[S.m], labels)
+  }
+  awards(stars:boolean[], retry:()=>void, next:boolean, labels:string[]=[]){
+    const g=this.g
+    g.hud.show(false);g.hud.cine(false);g.hud.say('',0)
+    const row=stars.map((v,i)=>'<span aria-label="'+(labels[i]||'')+'" class="'+(v?'lit':'')+'" style="animation-delay:'+(.25+i*.28)+'s">'+(v?'★':'☆')+'</span>').join('')
+    const p=g.hud.panel('<div class="awards"><div class="stars">'+row+'</div>'+
+      '<button class="btn main rb" data-k="'+(next?'next':'ok')+'" aria-label="'+(next?'下一關':'回巢穴')+'">'+(next?ICON.play:ICON.home)+'</button>'+
+      '<div><button class="btn rb" data-k="re" aria-label="重玩">'+ICON.retry+'</button>'+
+      '<button class="btn rb" data-k="'+(next?'ok':'title')+'" aria-label="'+(next?'回巢穴':'回首頁')+'">'+(next?ICON.home:ICON.back)+'</button></div></div>', 'results')
+    const el=p.querySelector('.stars')!
+    stars.forEach((v,i)=>v&&g.hud.later(()=>{if(el.isConnected){g.sound.play('chime',.3,1+i*.12);g.buzz(12)}},250+i*280))
+    p.querySelector('[data-k=next]')?.addEventListener('click',()=>void this.story())
+    p.querySelector('[data-k=ok]')!.addEventListener('click',()=>void g.enterDen())
+    p.querySelector('[data-k=title]')?.addEventListener('click',()=>g.toTitle())
+    p.querySelector('[data-k=re]')!.addEventListener('click',retry)
   }
 }

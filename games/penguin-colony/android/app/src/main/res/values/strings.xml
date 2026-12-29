@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">企鵝大遊行</string>
+    <string name="title_activity_main">企鵝大遊行</string>
+    <string name="package_name">tw.ayan.penguincolony</string>
+    <string name="custom_url_scheme">tw.ayan.penguincolony</string>
+</resources>

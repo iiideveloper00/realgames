@@ -7,11 +7,11 @@ import { denPin, map, mini, prepaint, type Pin } from '../ui/map'
 import { prepFur } from '../animal/fur'
 import { Print } from '../render/trail'
 import { height, riverDist, iceThick, snowMod, regionAt, PLACES, REGIONS, breathe } from '../render/field'
-import { loadSpecies, SPECIES } from '../animal/species'
+import { loadSpecies } from '../animal/species'
 import { Grab } from '../render/grab'
 import { Input, type Order } from '../core/input'
 import { Sound } from '../core/audio'
-import { S, load, save, onStale, stale, reset, type Trait } from '../core/save'
+import { S, load, save, onStale, onSaveError, stale, reset, type Trait } from '../core/save'
 import { Pace } from '../core/pace'
 import { HUD, type Hand, type Mate } from '../ui/hud'
 import { ICON, type Icon } from '../ui/icons'
@@ -23,6 +23,7 @@ import { Pup, Rival } from './young'
 import { MISSIONS, type Mission } from './missions'
 import { Patrol, trip } from './trips'
 import { course } from '../render/valley'
+import { Crossing } from './crossing'
 import { Raven } from './raven'
 import { Roundup } from './roundup'
 import { Descent } from './descent'
@@ -44,7 +45,17 @@ export const TRAITS: Record<Trait, { name: string; text: string; icon: string }>
 }
 const CRACK_LEVELS = [.3, .6, .85]
 /** 已贏的出獵（S.run.cp）或待選能力的章節（S.cp） */ const WON = 99, BTNS = /^(howl|pounce|stalk|scent|flank|drive|follow|ambush|look)$/
-const KINDS = ['hare', 'pup', 'deer', 'stag', 'bear', 'musk']
+// 僅載入當場會建立的骨架。冬季自選的岔路還有埋在雪裡的鹿。
+function models(t: Trip) {
+  const kinds: Record<Trip['type'], string[]> = {
+    hare:['hare'], elk:['deer','stag'], patrol:[], musk:['musk'], gorge:[],
+    cub:['pup'], floe:['pup','deer','stag'], sow:['pup','bear'], stand:['pup'],
+    ski:['pup'], rush:['pup'], herding:['musk'], pass:['musk'], raven:['pup','bear','deer'], ford:['pup'], haven:['pup','bear']
+  }
+  const result = kinds[t.type]
+  if (!t.story && ['hare','patrol','musk','gorge'].includes(t.type)) result.push('deer')
+  return result
+}
 const inWater = (q: Pup) => q.inWater > 0
 const present = (m: Wolf) => m.here && !m.gone
 /** 遊戲本體：主迴圈、頭狼操控、鏡頭、生存、冰面、存檔；任務腳本在 missions.ts */
@@ -61,24 +72,42 @@ export class Game {
     this.hud.root.classList.add('simple')
     for(const el of this.hud.root.querySelectorAll('.b2,.b3,.b4,.b5,.wheel'))el.remove()
     this.input.swapped=!!S.swapped
+    this.input.onAny = () => { if (this.hidden || this.switching) return; void this.sound.start(); this.skipScene() }
   }
   async boot(canvas: HTMLCanvasElement, ui: HTMLElement) {
     load(); this.food = S.food; this.hud = new HUD(ui); const L = document.querySelector<HTMLElement>('.boot'), primed = this.hud.prime()   // 載入畫面就是首頁那張極光和播放鈕（index.html）；底下趁載入先把介面畫過一次
-    const mobile = matchMedia('(pointer: coarse)').matches; const tier: Tier = S.tier !== 'auto' ? S.tier : S.autoTier || (mobile ? 'mid' : 'high'); this.sound.vol = { music: S.music, fx: S.fx, voice: S.voice }; this.sound.preload(); await breathe(0); this.sound.open(); (window as any).__ac = this.sound.ctx; void this.sound.decode(); await breathe(0)
-    this.stage = new Stage(canvas, tier); await Promise.all([this.stage.load(), loadSpecies('wolf')]); for (const k of KINDS) void loadSpecies(k).catch(() => 0)   // 第一章只有狼，其他動物在背後慢慢抓
+    const mobile = matchMedia('(pointer: coarse)').matches
+    try { this.safeGraphics = sessionStorage.getItem('wolf-winter.safe') === '1' } catch {}
+    const tier: Tier = this.safeGraphics ? 'low' : S.tier !== 'auto' ? S.tier : S.autoTier || (mobile ? 'mid' : 'high'); this.sound.vol = { music: S.music, fx: S.fx, voice: S.voice }; await breathe(0); this.sound.open(); (window as any).__ac = this.sound.ctx
+    const progress = (n: number) => L?.style.setProperty('--loaded', n + '%')
+    progress(20)
+    const fur = prepFur()
+    await breathe(0)
+    const fallback = () => { try { sessionStorage.setItem('wolf-winter.safe','1') } catch {} }
+    canvas.addEventListener('webglcontextlost', fallback)
+    try { this.stage = new Stage(canvas, tier) } catch (e) { fallback(); throw e }
+    const world = this.stage.load(progress)
+    await Promise.all([world, fur, this.modelsReady(['wolf'])])
+    progress(65)
     this.pace.eco = S.eco; this.pace.floor = S.tier !== 'auto' || tier === 'low'; this.fit(); this.env = { stage: this.stage, sound: this.sound, dt: 0, t: 0, iceAt: (x, z) => !this.holes.some((h) => hyp(h.x - x, h.z - z) < h.r), ground: height, raft: () => false, after: (t, f) => this.after(t, f) }
-    this.input = new Input(ui, canvas); this.connect(); this.input.sens = S.sens; this.input.onAny = () => { if (this.hidden || this.switching) return; void this.sound.start(); if (this.cineFn && !this.cineSkip && this.cineT > (this.lead ? .4 : .9)) this.cineSkip = this.lead ? Math.max(6, (this.cineDur - this.cineT) / .35) : 6 }
-    await prepFur(); await breathe(0); this.player = new Creature(this.env, 'wolf', 'alpha', 1.06); this.player.a.hero = true; this.den = new Den(this); this.wild = new Wild(this); this.shots = new Grab(this.stage.r); await breathe(0)
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.background(true); setTimeout(() => { if (!document.hidden) location.reload() }, 5000) }); canvas.addEventListener('webglcontextrestored', () => location.reload())   // 顯示晶片把畫布收走了：先停下來，還回來（或五秒還沒還）就從檢查點重開
-    addEventListener('resize', () => (this.held = 4)); this.tall.addEventListener('change', () => { this.input.reset(); this.input.forget(); this.last = 0 }); addEventListener('visibilitychange', () => this.seen()); addEventListener('pageshow', () => this.seen()); this.listenPortal(); addEventListener('pagehide', () => this.background(true)); void this.native()
-    if (document.hidden) this.seen(); onStale(() => this.newer())
-    const early = () => !!(window as any).__go, off = () => { L?.classList.add('out'); setTimeout(() => L?.remove(), 1100) }, loop = () => this.stage.r.setAnimationLoop((t) => this.frame(t)); await prepaint(this.stage.forest); await breathe(0)
+    this.input = new Input(ui, canvas); this.connect(); this.input.sens = S.sens
+    await breathe(0); this.player = new Creature(this.env, 'wolf', 'alpha', 1.06); this.player.a.hero = true; this.den = new Den(this); this.wild = new Wild(this); this.shots = new Grab(this.stage.r); await breathe(0)
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.background(true); setTimeout(() => this.restoreGraphics(), 5000) }); canvas.addEventListener('webglcontextrestored', () => this.restoreGraphics())   // 顯示晶片把畫布收走了：先停下來，還回來（或五秒還沒還）就從檢查點重開
+    addEventListener('resize', () => (this.held = 4)); this.tall.addEventListener('change', () => this.seen()); addEventListener('visibilitychange', () => this.seen()); addEventListener('pageshow', () => this.seen()); this.listenPortal(); addEventListener('pagehide', () => this.background(true)); void this.native()
+    const bootPause = (window as any).__portalBoot
+    if (bootPause) removeEventListener('message', bootPause)
+    this.byPortal = !!(window as any).__paused
+    onSaveError(() => this.hud.toast('@warn|無法暫存，請檢查剩餘空間'))
+    this.seen(); onStale(() => this.newer())
+    const early = () => !!(window as any).__go, off = () => { L?.classList.add('out'); setTimeout(() => L?.remove(), 350) }, loop = () => this.stage.r.setAnimationLoop((t) => this.frame(t)); await breathe(0)
+    progress(72)
     const fromTitle = !early()
     if (fromTitle) {
       this.title(); await this.ready(); await breathe(0)
       await this.primePlay()
     } else await this.prepareOpening()
     await primed
+    progress(85)
     await this.visible()
     if (early()) {
       this.covered = true
@@ -89,8 +118,26 @@ export class Game {
         await this.primePlay()
       }
       this.covered = false
-    } else { this.titlePanel(); void this.rest() }
-    await this.visible(); loop(); off()
+    } else { this.titlePanel() }
+    await this.visible(); progress(100); loop(); off()
+    if (this.state !== 'title') this.afterStart()
+  }
+  private streaming = false
+  private afterStart() {
+    if (this.streaming || this.noRender) return
+    this.streaming = true
+    requestAnimationFrame(() => {
+      void this.sound.decode()
+      if (!this.safeGraphics) void this.stage.upgrade().catch(() => {})
+      void prepaint(this.stage.forest).catch(() => {})
+      if (!S.m) void loadSpecies('hare').catch(() => {})
+    })
+  }
+  private skipScene() {
+    if (this.guide?.opening) this.guide.skipIntro()
+    if (!this.cineFn) return
+    if (this.lead || this.mission?.step === 'meet') this.cineT = this.cineDur
+    else if (this.cineT > .9) this.cineSkip = 6
   }
   private shots!: Grab
   private async prepareOpening() {
@@ -103,10 +150,6 @@ export class Game {
   /** 先把所有材質編譯好，避免遊戲中第一次出現動物時卡住 */
   private async primePlay() {
     const { stage: st, player: P } = this
-    // 模型已在背景下載，慢網路只多等一小段時間。
-    await Promise.race([Promise.allSettled(['hare', 'pup'].map(loadSpecies)), new Promise(r => setTimeout(r, 350))])
-    const kinds = ['hare', 'pup'].filter(k => SPECIES[k] && !this.hot.has(k))
-    mini(this.hud.mini, st.forest, P.pos.x, P.pos.z, this.camYaw, this.pins())
     // 不能只編譯，雪地、極光、腳印與粒子要在鏡頭裡實際畫到。
     const yaw = st.cam.getWorldDirection(this.tp), px = P.pos.x + yaw.x, pz = P.pos.z + yaw.z
     st.trail.stamp(px, pz, 0, .16, Print.Paw, .55, 1, true)
@@ -119,7 +162,7 @@ export class Game {
     const trail = st.scent.add('mate'), { x, z } = P.pos
     // 少於五點會被 ScentFX.flush 丟掉。預熱時要真的畫到絲帶。
     st.scent.lay(trail, [[x, z], [x + 12, z]], 4, 1, 1)
-    try { await this.warm(kinds, true, SPRING && S.m >= 6 && !this.hot.has('spring'), true) }
+    try { await this.warm([], true, SPRING && S.m >= 6 && !this.hot.has('spring'), true) }
     finally {
       st.scent.remove(trail); U.uAurora.value = aurora
       for (const w of this.opening.values()) { w.a.visible = false; w.render(.016); st.scent.remove(w.trail) }
@@ -144,45 +187,76 @@ export class Game {
     }
     this.wild.sleep(); if (bud) this.stage.spring.prime(false); U.uScent.value = s; P.a.fade = 1; c.forEach((q) => q.remove()) }
   private opening = new Map<string, Wolf>()
-  private hot = new Set<string>(); private pre: (() => void) | null = null; /** 載入圖還蓋著，不用再演黑幕 */ private covered = false
+  private hot = new Set<string>(); /** 載入圖還蓋著，不用再演黑幕 */ private covered = false
   /** 首頁的播放鍵：接著上次，或從頭 */
   private play() { const cont = S.m > 0 || S.cp > 0 || S.done || S.den; if(!S.den)return this.begin(S.m,S.cp,!cont)
     if(S.run)return this.den.resume(S.run)
-    if(S.m>=3&&S.m<17)return this.den.story()
+    if(S.m>=3&&S.m<19)return this.den.story()
     return this.enterDen() }
-  /** 停在首頁時，每隔一會兒準備一種動物；在正式那一張之前偷畫，畫面上看不到 */
-  private async rest() { await new Promise((r) => setTimeout(r, 200)); void this.sound.decode(); for (const k of KINDS) { try { await loadSpecies(k) } catch { continue } await new Promise((r) => setTimeout(r, 240)); if (this.state !== 'title') return; if (!this.hot.has(k)) this.pre = () => void this.warm([k]) } }
-  /** 黑畫面時：這一場要用、還沒準備好的動物一次補齊 */
-  private async need() { for (let i = 0; ; i++) try { await Promise.all(KINDS.map(loadSpecies)); break } catch { if (i < 2) await new Promise((r) => setTimeout(r, 500 + i * 900)); else await this.again() } const r = KINDS.filter((k) => !this.hot.has(k)), bud = SPRING && S.m >= 6 && !this.hot.has('spring'); if ((r.length || bud) && !this.noRender) await this.warm(r, true, bud) }
-  /** 網路斷了，動物抓不下來：黑畫面上放一顆「再試一次」 */
-  private again() { return new Promise<void>((r) => { const L = document.querySelector<HTMLElement>('.boot'); if (L) L.style.display = 'none'; const p = this.hud.panel(`<button class="btn main rb xl" aria-label="再試一次">${ICON.retry}</button>`, 'dim'); p.querySelector('button')!.addEventListener('click', () => { this.hud.closePanel(); if (L) L.style.display = ''; r() }) }) }
+  private async modelsReady(kinds: string[]) {
+    for (let i = 0; ; i++) {
+      try { await Promise.all(kinds.map(loadSpecies)); return }
+      catch {
+        if (i < 2) await new Promise(r => setTimeout(r, 500 + i * 900))
+        else { await this.again(); i = -1 }
+      }
+    }
+  }
+  private async need(kinds = ['pup']) {
+    await this.modelsReady(kinds)
+    const r = kinds.filter(k => !this.hot.has(k)), bud = SPRING && S.m >= 6 && !this.hot.has('spring')
+    if ((r.length || bud) && !this.noRender) await this.warm(r, true, bud)
+  }
+  /** 模型失敗時先暫停開機逾時計時，等待玩家重試。 */
+  private again() { return new Promise<void>((r) => { const L = document.querySelector<HTMLElement>('.boot'); if (L) { clearTimeout((window as any).__watch); L.style.display = 'none'; this.hud.root.classList.add('loading') } const p = this.hud.panel(`<button class="btn main rb xl" aria-label="再試一次">${ICON.retry}</button>`, 'dim'); p.querySelector('button')!.addEventListener('click', () => { this.hud.closePanel(); if (L) { L.style.display = ''; this.hud.root.classList.remove('loading') } r() }) }) }
   /** 讓顯示卡在背後把著色器編完再畫，主執行緒不用停下來等 */
-  private async cook() { const st = this.stage; try { const q: Promise<unknown>[] = []; for (const o of [...st.scene.children]) if (!(o as THREE.Light).isLight && (!o.userData.late || this.hot.has('spring'))) { q.push(st.r.compileAsync(o, st.cam, st.scene)); await breathe(6) } if (this.raw) q.push(st.shade()); await Promise.race([Promise.all(q), new Promise((r) => setTimeout(r, 2500))]) } catch { /* 編不了就照舊 */ } }
-  private dark(sec: number) { return this.covered ? Promise.resolve() : this.hud.fade(1, sec) }
-  private light(sec: number) { return this.hud.fade(0, this.covered ? 0 : sec) }
+  private async cook() { const st = this.stage; try { const q: Promise<unknown>[] = []; for (const o of [...st.scene.children]) if (!(o as THREE.Light).isLight && (!o.userData.late || this.hot.has('spring'))) { q.push(st.r.compileAsync(o, st.cam, st.scene)); await breathe(6) } if (this.raw || this.mission?.T) q.push(st.shade()); await Promise.race([Promise.all(q), new Promise((r) => setTimeout(r, 2500))]) } catch { /* 編不了就照舊 */ } }
+  private dark(sec: number) {
+    if (this.covered) return Promise.resolve()
+    this.hud.root.classList.add('loading')
+    return this.hud.fade(1, Math.min(sec,.2))
+  }
+  private async light(sec: number) {
+    await this.hud.fade(0, this.covered ? 0 : Math.min(sec,.25))
+    this.hud.root.classList.remove('loading')
+  }
   private async native() { try { const { App } = await import('@capacitor/app'); const { Capacitor } = await import('@capacitor/core'); if (!Capacitor.isNativePlatform()) return; App.addListener('backButton', () => { if (this.switching || this.hidden) return; if (this.shutMap) this.shutMap(); else if (this.state === 'play') this.pause(); else if (this.state === 'pause') this.resume(); else if (this.state === 'fail' || this.state === 'end') { this.hud.closePanel(); this.leave() } else if (this.state === 'den') this.den.back(); else if (this.state === 'title') { if (document.querySelector('#ui .panel.title')) void App.exitApp(); else { this.save(); this.titlePanel() } } }); App.addListener('pause', () => { this.away = true; this.seen() }); App.addListener('resume', () => { this.away = false; this.seen() }) } catch { /* 網頁版 */ } }
+  private safeGraphics = false
   /** 畫布被系統收走了 */ private lost = false
+  private restoreGraphics() {
+    if (document.hidden || !this.lost) return
+    if (!this.safeGraphics) return location.reload()
+    // 已用低畫質重開過，避免同一台手機反覆重載。
+    if (document.querySelector('.newer')) return
+    const b = document.createElement('button')
+    b.className = 'newer'; b.setAttribute('aria-label','再試一次')
+    b.innerHTML = '<i class="btn main rb xl">'+ICON.retry+'</i>'
+    b.addEventListener('click', () => location.reload()); document.body.append(b)
+  }
   /** 手機把 App 停住了（來電、分割畫面）：畫面可能還看得到，也要停 */ private away = false
   private listenPortal() {
     if (window.top !== window) addEventListener('message', e => {
       if (e.source !== parent || e.origin !== location.origin || e.data?.type !== 'portal-pause') return
-      this.byPortal = !!e.data.paused; this.seen()
+      this.byPortal = !!e.data.paused; (window as any).__paused = this.byPortal; this.seen()
     })
   }
-  /** 網頁看不到，或 App 被停住，任何一個就先停 */ private seen() { const h = this.away || this.byPortal || document.hidden; if (h !== this.hidden) this.background(h, this.byPortal) }
+  /** 網頁看不到，或 App 被停住，任何一個就先停 */ private seen() { const h = this.away || this.byPortal || document.hidden || this.tall.matches; if (h !== this.hidden) this.background(h, this.byPortal || this.tall.matches) }
   /** 另一個視窗玩得比較新：這一頁停住（再玩也存不進去），按一下接上新的 */
   private newer() { if (this.hidden) return; this.background(true, true); const b = document.createElement('button'); b.className = 'newer'; b.innerHTML = `<i class="btn main rb xl">${ICON.retry}</i><b>別頁有新進度</b>`; b.addEventListener('click', () => location.reload()); document.body.append(b) }
   /** 入口網站的選單蓋上來了：安靜地停住，不跳自己的暫停頁；收起來就接著玩 */ private byPortal = false
-  background(h: boolean, quiet = false) { if (!h && stale()) return location.reload(); if (this.lost) { if (!h) location.reload(); h = true } this.hidden = h; this.hud.hold(h); this.sound.suspend(h); this.input.reset(); this.input.forget(); if (h) { if (this.mission instanceof Roundup) this.mission.cancel(); this.tripProgress(); save(); if (!quiet && !this.switching && this.state === 'play' && !this.cineFn) this.pause() } this.last = 0 }
+  background(h: boolean, quiet = false) { if (!h && stale()) return location.reload(); if (this.lost) { if (!h) this.restoreGraphics(); h = true } this.hidden = h; this.hud.hold(h); this.sound.suspend(h); this.input.reset(); this.input.forget(); if (h) { if (this.mission instanceof Roundup) this.mission.cancel(); this.tripProgress(); save(); if (!quiet && !this.switching && this.state === 'play' && !this.cineFn) this.pause() } this.last = 0 }
 
   // —— 場次
   clear() {
+    this.snap = this.stage.look2 = this.cineEnd = null
+    this.shake = this.lull = this.mixIn = 0
+    this.stage.understory?.clear()
     for(const e of this.hud.root.querySelectorAll('.otherPrey'))e.remove()
     if(this.guide?.opening)this.guide.skipIntro()
     this.guide=undefined
     this.input.onGrab=this.input.onTarget=this.input.onAction=undefined
     this.player.screenMove=false
-    this.hud.root.classList.remove('lost','spark','meeting','finale')
+    this.hud.root.classList.remove('lost','spark','meeting','finale','crossing')
     this.hud.root.classList.toggle('preview',this.switching && this.hud.root.classList.contains('simple'))
     this.looked = this.howlCd = this.peekT = 0; this.lastOrder = null; this.helped = false; { const c = this.coach; this.coach = new Coach(this); if (this.redo) this.coach.keep(c); this.redo = false } this.mission?.end(); this.mission = null; this.wild?.clear(); this.hud.calm(); for (const c of [...this.mates, ...this.pups, ...this.rivals, ...this.extra]) c.remove(); this.mates = []; this.pups = []; this.rivals = []; this.extra = []; this.herd?.remove(); this.herd = null; this.bear?.remove(); this.bear = null; this.target = null; this.stage.scent.trails = []; this.holes = []; this.syncHoles(); this.carrying = null; this.goal = null; this.timers = []; this.gust = 0; this.crumbs = []; this.cineFn = null; this.hud.cine(false); this.hud.say('', 0); this.hud.lock = null; this.hud.labelsOff(0); this.labels = 0; this.hud.bear(null); this.hud.alert(null); this.hud.hand(''); this.hud.objective(''); this.hint = ''; this.still = false; this.grip = 0; this.warned.clear(); this.stress = 0; this.sunk = 0; this.huddle = this.stalk = false; snowMod.deep = 0; this.adrenaline = this.stopT = this.punch = this.side = 0; this.hud.duel(null); this.hud.upwind(false); this.den.close(); this.player.pose({}); this.player.stun = 0; this.player.howlT = 0; this.ts = 1; this.white = 0; this.stage.terrain.uIce.uCrack.value.set(0, 0, 0, 0); U.uScent.value = this.player.rig.headLow = this.sniffT = this.scentT = this.brittle = 0; this.hud.sniff(false); this.coax = this.stall = this.helpT = this.voleN = this.voleT = 0; this.near = 1e9; this.stallStep = ''; this.stallFeat = -1; this.hud.coax(''); this.float(null); const V = this.stage.spring; V.season(0, 0, 0); V.flow(0) }
   /** 河面上有浮冰：所有動物改踩在冰上 */
@@ -198,12 +272,12 @@ export class Game {
     if(window.parent!==window)window.parent.postMessage({type:'portal-home'},location.origin)
   }
   titlePanel() {
-    const cont = S.m > 0 || S.cp > 0 || S.done || S.den; const pic = cont ? S.last || Object.values(S.book).reverse().find((b) => b.img)?.img : ''; const p = this.hud.panel(`<h1>狼群之冬</h1><div class="row"><button class="${pic ? 'again' : 'btn main rb xl'}${SPRING && S.m >= 6 && S.m < 17 ? ' bud' : ''}" data-k="go" aria-label="${cont ? '接著玩' : '開始'}" ${pic ? `style="background-image:url(${pic})"` : ''}>${ICON.play}<b class="peakTitle">${this.den.nextName()}</b></button><button class="btn rb" data-k="set" aria-label="設定">${ICON.gear}</button>${this.portal()}</div>`, 'title')
+    const cont = S.m > 0 || S.cp > 0 || S.done || S.den; const pic = cont ? S.last || Object.values(S.book).reverse().find((b) => b.img)?.img : ''; const p = this.hud.panel(`<h1>狼群之冬</h1>${S.rescued ? `<div class="brood" aria-label="新家 ${S.rescued}/5">${ICON.haven}${ICON.head.repeat(S.rescued)}</div>` : ''}<div class="row"><button class="${pic ? 'again' : 'btn main rb xl'}${SPRING && S.m >= 6 && S.m < 19 ? ' bud' : ''}" data-k="go" aria-label="${cont ? '接著玩' : '開始'}" ${pic ? `style="background-image:url(${pic})"` : ''}>${ICON.play}<b class="peakTitle">${this.den.nextName()}</b></button><button class="btn rb" data-k="set" aria-label="設定">${ICON.gear}</button>${this.portal()}</div>`, 'title')
     p.querySelectorAll<HTMLElement>('[data-k]').forEach(b => b.addEventListener('click', () => {
       if (p.classList.contains('starting')) return
       if(b.dataset.k==='portal')return this.portalHome()
       if (b.dataset.k === 'set') { void this.sound.start(); this.settings(() => this.titlePanel(), cont); return }
-      p.classList.add('starting'); this.pre = null
+      p.classList.add('starting')
       // 音訊需使用者手勢，這裡只恢復已開好的 context。先讓瀏覽器畫出按下回饋。
       void this.sound.start()
       requestAnimationFrame(() => this.hud.later(() => {
@@ -217,6 +291,13 @@ export class Game {
   leave() { if (this.mission?.T && S.den) void this.enterDen(); else this.toTitle() }
   async enterDen(sky?: string) { this.save(); this.hud.closePanel(); await this.dark(.4); await this.need(); await this.visible(); this.den.enter(sky); await this.light(.7) }
   /** 正式版量測入口。只有切到實驗存檔後的 __game 會呼叫。 */
+  async crossingScene(chapter:18|19, point='start') {
+    this.onDebug=null; this.input.fake=false
+    S.den=S.done=true; S.m=chapter-1; S.run=null
+    await this.trip(this.den.tale(),point==='start'?0:point==='pup'?1:point==='bridge'?2:point==='spring'&&chapter===19?3:4)
+    if(point==='final' && this.mission instanceof Crossing)this.guide?.press(false)
+    return this.mission?.title
+  }
   async ravenScene(point: 'start' | 'bear' | 'food' | 'final') {
     this.onDebug = null; this.input.fake = false
     S.den = S.done = true; S.m = 16; S.run = null
@@ -243,7 +324,7 @@ export class Game {
   /** 出獵：每日、自選或故事的一趟 */
   async trip(T: Trip, cp = 0, stat = stat0()) {
     const pending = S.run
-    this.hud.closePanel(); await this.dark(.35); await this.need(); await this.visible()
+    this.hud.closePanel(); await this.dark(.35); await this.need(cp>=WON ? ['pup'] : models(T)); await this.visible()
     if (S.run !== pending || (cp >= WON && pending?.T !== T)) return void this.light(.7)
     if (cp >= WON && isRelay(T) && S.run?.T === T) S.run.party = this.crew().slice(0, 1)
     if (cp >= WON || (T.type === 'floe' && cp >= (T.hard ? 3 : 2))) { this.den.enter(); this.den.results(T, stat); return void this.light(.7) }   // 上次已經做完、結尾沒看完就關掉：直接拿成績，不用再做一次
@@ -258,9 +339,9 @@ export class Game {
       run.party = party
       run.pups = brood(3, party, slots).map(m => m.id)
     }
-    const M = (this.mission = trip(this, T)); this.lead = true; M.stat = { ...stat }; M.start(cp); if (!(M instanceof Descent || M instanceof Roundup || M instanceof Raven) && !cp && !T.story && !THAW[T.type]) M.bury(); this.camYaw = this.player.yaw; this.camPitch = .11; this.camPos.set(0, 0, 0); this.learned(); this.hud.show(true); this.stage.trail.update(this.stage.r, this.player.pos.x, this.player.pos.z, 0); await this.ready(); await this.visible()
+    const M = (this.mission = trip(this, T)); this.lead = true; M.stat = { ...stat }; M.start(cp); if (!(M instanceof Descent || M instanceof Roundup || M instanceof Raven || M instanceof Crossing) && !cp && !T.story && !THAW[T.type]) M.bury(); this.camYaw = this.player.yaw; this.camPitch = .11; this.camPos.set(0, 0, 0); this.learned(); this.hud.show(true); this.stage.trail.update(this.stage.r, this.player.pos.x, this.player.pos.z, 0); await this.ready(); await this.visible()
     const fade = this.light(.7)
-    if (M.step === 'chorus' || M instanceof Descent || M instanceof Roundup || M instanceof Raven) await fade
+    if (M.step === 'chorus' || M instanceof Descent || M instanceof Roundup || M instanceof Raven || M instanceof Crossing) await fade
     this.startPlaying()
   }
   /** 黑畫面時先把這一場會用到的材質編好、先畫一張，淡入後才不會頓 */
@@ -280,15 +361,24 @@ export class Game {
   }
   private startPlaying() {
     this.switching = false; this.input.enabled = true
+    if (!this.covered) this.afterStart()
     if(this.hud.root.classList.contains('simple') && this.mission){
       this.guide=new Guide(this)
-      if(this.cineFn)this.cineSkip=this.cineDur/3
+      if(this.cineFn)this.cineSkip=Math.max(1,this.cineDur/2.8)
+      else this.lead=false
     }
-    this.input.reset(); this.input.back(); this.last = 0
+    this.input.reset(); this.input.forget(); this.last = 0
+    if (this.guide && this.mission?.step === 'move') {
+      this.camYaw=this.guide.angle; this.camDist=3.55; this.fov=51
+      this.camPos.set(0,0,0)
+      this.camera(0)
+      this.stage.cam.updateMatrixWorld()
+      this.ui()
+    }
     this.save()
   }
   /** 這次換場是同一關重來 */ private redo = false
-  retry() { this.tripProgress(); const M = this.mission; this.cineEnd = null; this.redo = true; if (M?.T) void this.trip(M.T, S.run?.cp || 0, S.run ? { ...stat0(), ...S.run.stat } : stat0()); else void this.begin(S.m, S.cp) }
+  retry() { this.tripProgress(); const M = this.mission; this.cineEnd = null; this.redo = true; if (M?.T) void this.trip(M.T, S.run?.cp || 0, S.run ? { ...stat0(), ...S.run.stat } : stat0()); else void this.begin(Math.min(S.m,3), S.cp) }
   /** 出獵途中的足跡 */
   track(cp: number) { const M = this.mission; if (M?.T && S.run) { S.run.cp = cp; S.run.stat = { ...M.stat }; this.save() } }
   /** 贏了：從這一刻起，關掉再開也算贏 */ clinch() { if (this.mission?.T) this.track(WON) }
@@ -303,7 +393,8 @@ export class Game {
   /** 拍一張小照片放進見聞錄。用非同步的縮圖：直接把整張畫面讀回來會卡住一幀（降速 5 倍時 260 ms） */
   private photo(id: string) {
     if (id === '@last') this.lastShot = this.env.t
-    const W = id === '@last' ? 336 : 168; return this.shots.take(W, W * 4 / 7, 1.75, (c) => c.toBlob((b) => { if (!b) return; const f = new FileReader(); f.onload = () => { if (id === '@last') { S.last = f.result as string; save() } else if (S.book[id]) { S.book[id].img = f.result as string; save() } }; f.readAsDataURL(b) }, 'image/jpeg', .72))
+    const scene = this.mission, book = S.book
+    const W = id === '@last' ? 336 : 168; return this.shots.take(W, W * 4 / 7, 1.75, (c) => c.toBlob((b) => { if (!b) return; const f = new FileReader(); f.onload = () => { if (scene !== this.mission || book !== S.book) return; if (id === '@last') { S.last = f.result as string; save() } else if (S.book[id]) { S.book[id].img = f.result as string; save() } }; f.readAsDataURL(b) }, 'image/jpeg', .72))
   }
   /** 每秒看一次：走到哪、看見什麼 */
   private witness() { const P = this.player.pos, st = this.stage.sky, r = regionAt(P.x, P.z); if (r && reach(r)) this.note('r-' + r); if (st.cur.storm > .6) this.note('storm'); if (st.name === 'fog') this.note('fog'); if (this.mission?.T?.mods.includes('moon')) this.note('moon'); if (U.uAurora.value > .5 && st.cur.storm < .2) this.note('aurora'); if (this.rivals.some((q) => !q.gone && dist(q.pos, P) < 40)) this.note('rival'); if (this.bear && !this.bear.away) this.note('bear') }
@@ -320,8 +411,7 @@ export class Game {
       this.state = 'choose'
       if (m === 2) S.den = true
       this.checkpoint(0, m + 1)
-      if (m === 2) void this.enterDen('home')
-      else void this.begin(m + 1, 0)
+      void this.begin(m + 1, 0)
     })
   }
   /** 從某任務的檢查點開始 */
@@ -332,11 +422,12 @@ export class Game {
       await this.visible(); this.reward(m)
       return
     }
-    this.hud.closePanel(); if (!fresh) await this.dark(.35); if (m > 0) await this.need(); await this.gap(fresh)
+    this.hud.closePanel(); if (!fresh) await this.dark(.35); if (m > 0) await this.need(m===1 ? ['deer','stag'] : m===2 ? ['pup'] : ['bear','deer','pup']); await this.gap(fresh)
     this.switching = true; this.input.enabled = false
     this.timed('start-clear', () => this.clear())
     await this.gap(fresh)
-    S.m = m; S.cp = cp; this.warmth = 1; this.sta = 1; this.hp = 1; this.food = Math.max(.5, S.food); this.state = 'play'; if (!fresh) { this.stage.trail.clear(); clearPacked() }
+    if (!(m === 3 && S.done && S.m === 4)) { S.m = m; S.cp = cp }
+    this.warmth = 1; this.sta = 1; this.hp = 1; this.food = Math.max(.5, S.food); this.state = 'play'; if (!fresh) { this.stage.trail.clear(); clearPacked() }
     this.mission = new MISSIONS[Math.min(m, MISSIONS.length - 1)](this)
     this.lead = true
     this.timed('start-scene', () => this.mission!.start(cp))
@@ -357,11 +448,14 @@ export class Game {
     work()
     performance.measure?.('wolf:' + name, { start })
   }
-  checkpoint(cp: number, m = S.m) { S.m = m; S.cp = cp; S.food = this.food; this.save() }
+  checkpoint(cp: number, m = S.m) { if (S.done && S.m === 4 && m === 4 && cp) return; S.m = m; S.cp = cp; S.food = this.food; this.save() }
   private tripProgress() {
     const m = this.mission
-    if (m instanceof Descent || m instanceof Roundup || m instanceof Raven || m instanceof Patrol) m.progress()
-    if (m?.T && isRelay(m.T) && S.run?.T === m.T && S.run.cp !== WON) S.run.stat = { ...m.stat }
+    if (m instanceof Descent || m instanceof Roundup || m instanceof Raven || m instanceof Crossing || m instanceof Patrol) m.progress()
+    if (m?.T && S.run?.T === m.T && S.run.cp !== WON) {
+      if (m.T.type === 'gorge' && !S.run.cp) S.run.climbing = m.step === 'climb'
+      S.run.stat = { ...m.stat }
+    }
     if (m instanceof Chorus && m.step === 'chorus' && S.run && S.run.T === m.T) { m.progress(); S.run.stat = { ...m.stat } }
   }
   save() { this.tripProgress(); S.food = this.food; save(); if ((this.state === 'play' || this.state === 'den') && !this.snap && !this.noRender && this.env.t - this.lastShot > 20) this.snap = { id: '@last', t: this.cineFn ? 9 : 2 } }
@@ -383,7 +477,7 @@ export class Game {
   once(k: string, f: () => void) { if (!this.warned.has(k)) { this.warned.add(k); f() } }
   has(t: Trait) { return S.traits.includes(t) }
   cine(dur: number, fn: CineFn, end?: () => void) { this.cineFn = fn; this.cineT = 0; this.cineDur = dur; this.cineEnd = end || null; this.cineSkip = 0; this.hud.cine(true); this.input.calm(); this.player.wantSpeed = 0; this.stalk = false }
-  get inCine() { return !!this.cineFn || this.mission instanceof Raven && (this.mission.step === 'sky' || this.mission.step === 'over') }
+  get inCine() { return !!this.cineFn || this.mission instanceof Crossing && this.mission.cinematic || this.mission instanceof Raven && (this.mission.step === 'sky' || this.mission.step === 'over') }
   /** 開場過場還在演，就先教搖桿：一推就收掉過場、開始走 */ tease() { this.after(.5, () => { if (this.cineFn) this.hud.tease(true) }) }
 
   // —— 畫面板
@@ -465,7 +559,7 @@ export class Game {
   }
   setTier(t: Tier) { this.pace.floor = S.tier !== 'auto' || t === 'low'; this.pace.eco = S.eco; this.stage.prScale = this.pace.scale; this.stage.setTier(t) }
   /** 三選一成長 */
-  choose(title: string, next: () => void) { const left = (Object.keys(TRAITS) as Trait[]).filter((t) => !this.has(t)); if (!left.length) return next(); this.state = 'choose'; this.input.reset(); this.hud.objective(''); const p = this.hud.panel(`<h2>${title}</h2><div class="cards">${left.map((t) => `<button class="card" data-t="${t}">${TRAITS[t].icon}<b>${TRAITS[t].text}</b></button>`).join('')}</div>`, 'dim'); p.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => b.addEventListener('click', () => { S.traits.push(b.dataset.t as Trait); this.sound.play('chime', .7); this.hud.closePanel(); this.state = 'play'; next(); this.save() })) }
+  choose(title: string, next: () => void) { const left = (Object.keys(TRAITS) as Trait[]).filter((t) => !this.has(t)); if (!left.length) return next(); this.state = 'choose'; this.input.reset(); this.hud.objective(''); const p = this.hud.panel(`<div class="cards" aria-label="${title}">${left.map((t) => `<button class="card" data-t="${t}">${TRAITS[t].icon}<b>${TRAITS[t].text}</b></button>`).join('')}</div>`, 'traits'); p.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => b.addEventListener('click', () => { S.traits.push(b.dataset.t as Trait); this.sound.play('chime', .7); this.hud.closePanel(); this.state = 'play'; next(); this.save() })) }
   fail(why: string) {
     if(this.guide?.easy && this.state==='play'){
       this.hp=Math.max(this.hp,.6);this.warmth=Math.max(.55,this.warmth)
@@ -500,9 +594,10 @@ export class Game {
     this.spareTimers = batch
   }
   private frame(now: number) {
-    if (this.hidden || this.switching || this.tall.matches) return; const p = this.pace; if (!this.last) { p.rest(); this.last = 1 } p.calm = this.state === 'pause'; const raw = p.tick(now); if (raw < 0) return; if (this.state !== 'pause') this.held = 2; else if (this.held-- <= 0) return; const w0 = performance.now(); if (this.state === 'play' || this.state === 'den') { const a = p.watch(raw, this.work); if (a) this.adapt(a === 'down') }
+    if (this.hidden || this.switching || this.tall.matches) return; const p = this.pace; if (!this.last) { p.rest(); this.last = 1 } p.calm = this.state === 'pause' || this.state === 'title' || this.state === 'end' || this.state === 'choose'; const raw = p.tick(now); if (raw < 0) return; if (this.state !== 'pause') this.held = 2; else if (this.held-- <= 0) return; const w0 = performance.now(); if (this.state === 'play' || this.state === 'den') { const a = p.watch(raw, this.work); if (a) this.adapt(a === 'down') }
     const t = Math.min(raw, .1); if (t > .05) { this.step(t / 2); this.step(t / 2) } else this.step(t)   // 掉到 20 格以下分兩步走：遊戲快慢不跟著格數變
-    if (!this.noRender) { const f = this.pre; if (f && this.state === 'title') { this.pre = null; f() } this.draw(t) }   /* 過場和模擬用同一個時間，慢手機上才不會一個跑得比另一個快 */ this.work = performance.now() - w0
+    if (!this.noRender) this.draw(t)
+    /* 過場和模擬用同一個時間，慢手機上才不會一個跑得比另一個快 */ this.work = performance.now() - w0
   }
   /** 暫停後再畫幾格就停手 */ private held = 0; /** 直拿手機：旋轉提示蓋著，時間停住（條件和 .rot 相同） */ private tall = matchMedia('(orientation:portrait) and (max-width:900px)')
   /** 模擬一步（自動測試會直接連續呼叫） */
@@ -516,8 +611,20 @@ export class Game {
       const preview=this.guide?.opening
       this.guide?.before(raw)
       if(preview && !this.cineFn){this.guide?.update(0);return}
-      S.time += dt; this.tickTimers(dt); if (this.input.take('map') && !this.cineFn) { this.openMap(); return } if ((this.seeT -= dt) < 0) { this.seeT = 1; if (!this.cineFn && this.mission && !(this.mission instanceof Descent || this.mission instanceof Roundup) && !(this.mission instanceof Raven) && this.mission.t > 4) this.witness() } }
+      S.time += dt; this.tickTimers(dt); if (this.input.take('map') && !this.cineFn) { this.openMap(); return } if ((this.seeT -= dt) < 0) { this.seeT = 1; if (!this.cineFn && this.mission && !(this.mission instanceof Descent || this.mission instanceof Roundup) && !(this.mission instanceof Raven || this.mission instanceof Crossing) && this.mission.t > 4) this.witness() } }
     this.weather(dt)
+    if (this.mission instanceof Crossing) {
+      if(this.state==='play'){
+        const m=this.mission
+        if(!m.cinematic)this.control(dt)
+        m.update(dt); this.coach.tick(dt)
+        for(const c of this.gather())if(!c.carried)c.update(dt)
+        if(this.carrying)this.hold(this.carrying)
+        m.settle(dt)
+        this.guide?.update(raw)
+      }
+      return
+    }
     if (this.mission instanceof Raven) {
       if (this.state === 'play') {
         if (this.mission.step === 'followBird') this.control(dt)
@@ -550,7 +657,7 @@ export class Game {
     this.ice(dt); if (this.carrying) this.hold(this.carrying)
     if(this.state==='play')this.guide?.update(raw)
   }
-  private idle(dt: number) { const n = this.mates[this.mates.length - 1]; if (n) n.look(this.stage.cam.position); this.idleT -= dt; if (this.idleT < 0) { this.idleT = rand(15, 22); this.player.howl(4.2); this.sound.howl(this.player, .55); this.after(0, () => 0); const m = this.mates[this.mates.length > 1 ? 0 : 9]; if (m) this.hud.later(() => { if (this.state === 'title') { m.howl(3); this.sound.howl(m, .35) } }, 1700) } }
+  private idle(dt: number) { const n = this.mates[this.mates.length - 1]; if (n) n.look(this.stage.cam.position); this.idleT -= dt; if (this.idleT < 0) { this.idleT = rand(15, 22); this.player.howl(4.2); this.sound.howl(this.player, .55); const m = this.mates[this.mates.length > 1 ? 0 : 9]; if (m) this.hud.later(() => { if (this.state === 'title') { m.howl(3); this.sound.howl(m, .35) } }, 1700) } }
   /** 灰熊來時風雪歇一歇，看得清楚牠在哪 */ private lull = 0; /** 有東西正在靠近：風雪也先歇一歇 */ still = false
   private mixIn = 0
   private weather(dt: number) {
@@ -583,7 +690,7 @@ export class Game {
   tired = false
   howl() { if (this.howlCd > 0 || this.player.howlT > 0 || this.player.airborne) return; this.coach.did('howl'); this.howlCd = 5.5; this.howled++; if (this.mission) this.mission.stat.howl++; this.stalk = false; this.player.howl(3.3); this.sound.howl(this.player, .95)
     const here = this.mates.filter((m) => m.here && dist(m.pos, this.player.pos) < 90); here.forEach((m, i) => this.after(.9 + i * .55 + rand(.3), () => { m.howl(2.4); this.sound.howl(m, .7); if (!this.bear && !this.mission?.prey().length) m.command('follow') })); this.mission?.onHowl(here.filter((m) => dist(m.pos, this.player.pos) < 26).length); if (this.herd && this.herd.state === 'calm' && this.herd.active && dist(this.herd.center, this.player.pos) < 110) { this.herd.alert = Math.min(1, this.herd.alert + .75); this.herd.source = { x: this.player.pos.x, z: this.player.pos.z } } }
-  command(o: Order, assisted = false) { if (!this.mates.length) return; if (!assisted && this.mission?.wantsOrder(o)) { this.coach.did(o); this.use(o) } this.lastOrder = o; this.orders++; this.mates.forEach((m) => m.command(o)); this.sound.play('bark', .55, rand(.95, 1.05)); this.player.rig.jaw = .8; this.hud.label(9, VIEW.w / 2, VIEW.h * .74, '@' + o, 'go'); this.after(.9, () => this.hud.label(9, 0, 0, '')); this.mission?.onOrder(o) }
+  command(o: Order, assisted = false) { if (!this.mates.length) return; if (!assisted && this.mission?.wantsOrder(o)) { this.coach.did(o); this.use(o) } this.lastOrder = o; this.orders++; this.mates.forEach((m) => m.command(o)); this.sound.play('bark', .55, rand(.95, 1.05)); this.player.rig.jaw = .8; this.hud.label(9, VIEW.w / 2, VIEW.h * .74, '@' + o, 'go'); this.after(.9, () => this.hud.label(9, 0, 0, '')); this.mission?.onOrder(o, assisted) }
   /** 面前最近、角度最合的目標 */
   /** 現在撲過去打得中嗎：夠近、面對牠、又不在牠正面 */
   sweet(T: Creature) { const P = this.player.pos; return dist(T.pos, P) < 5.4 && this.facing(T.pos, 1.15) && Math.abs(wrap(Math.atan2(P.x - T.pos.x, P.z - T.pos.z) - T.yaw)) > (T.kind === 'bear' ? 1.15 : .85) }
@@ -694,7 +801,7 @@ export class Game {
   /** 同伴擋在鏡頭和主角中間就整隻退掉，讓開了再出現；不留半透明的網點 */
   private cut = false
   private clearView(dt: number) {
-    const c = this.stage.cam.position, P = this.player.pos, on = this.state === 'play' && !this.cineFn || this.state === 'pause', fx = P.x - c.x, fz = P.z - c.z, L = hyp(fx, fz) || 1
+    const c = this.stage.cam.position, P = this.player.pos, on = (this.state === 'play' && !this.cineFn || this.state === 'pause') && !(this.mission instanceof Crossing && this.mission.cinematic), fx = P.x - c.x, fz = P.z - c.z, L = hyp(fx, fz) || 1
     for (let i = this.mates.length + this.pups.length - 1; i >= 0; i--) { const m: Creature = this.mates[i] || this.pups[i - this.mates.length]; let k = 1; const v = m.a.veil; if (on && m !== this.carrying) { const dx = m.pos.x - c.x, dz = m.pos.z - c.z, f = (dx * fx + dz * fz) / L, l = Math.abs(dx * fz - dz * fx) / L, d = hyp(dx, dz); k = clamp((d - 1.9) / 1.1, 0, 1); if (f > -.4 && f < L - .7) k = Math.min(k, clamp((l - .45) / .7, 0, 1)) } if (v ? k > .75 : k < .4) m.a.veil = !v; m.a.fade = this.cut !== on ? (m.a.veil ? 0 : 1) : clamp(m.a.fade + (m.a.veil ? -dt : dt) * 7, 0, 1) } this.cut = on   // 剛切鏡頭的那一格直接到位，不用演淡出
   }
 
@@ -706,14 +813,15 @@ export class Game {
   mark(p: P2, y: number, t: string, c: string) { const o = (this.tags[this.tn] ||= { p, y, t, c }); o.p = p; o.y = y; o.t = t; o.c = c; this.tn++ }
   /** 目標旁邊已經有記號了嗎 */ private tagged(g: P2) { for (let i = 0; i < this.tn; i++) { const m = this.tags[i]; if (dist(m.p, g) < 4 && this.proj(m.p.x, height(m.p.x, m.p.z) + m.y, m.p.z, this.screen).on) return true } return false }
   private lift = 0
-  /** 有東西衝過來：往牠的反方向閃。腳邊的大箭頭指那一邊，回傳方向給搖桿上的手勢用 */ evade(from: P2) { const s = wrap(Math.atan2(from.x - this.player.pos.x, from.z - this.player.pos.z) - this.camYaw) > 0 ? 'right' as const : 'left' as const; this.hud.cue(s); this.coach.wait(6, 'dodge'); return s }
+  /** 有東西衝過來：往牠的反方向閃。腳邊的大箭頭指那一邊，回傳方向給搖桿上的手勢用 */ evade(from: P2) { const s = wrap(Math.atan2(from.x - this.player.pos.x, from.z - this.player.pos.z) - this.camYaw) > 0 ? 'right' as const : 'left' as const; this.hud.cue(s); this.guide?.evade(from,s); if (!this.guide) this.coach.wait(6, 'dodge'); return s }
   /** 對峙時對手站在主角的哪一邊（1 左、-1 右）：離主角至少 0.23 弧度，牠的身體不會被主角擋住 */ private flank = 1; /** 灰熊正要衝過來（0–1）：鏡頭往後拉、轉得快，整隻看得到 */ private grip = 0
   private shotCamera = { pos: this.camPos, look: this.camLook, fov: 52 }
   private camera(dt: number) {
+    if (this.state === 'end' && !this.cineFn) return // 保留最後一格構圖
     const P = this.player, r = P.rig, cam = this.stage.cam, C = this.shotCamera; C.fov = 52
     if (this.state === 'title') { const t = this.env.t, a = 3.02 + Math.sin(t * .07) * .10; const D = 2.75 + Math.sin(t * .05) * .15; C.pos.set(P.pos.x + Math.sin(a) * D, 0, P.pos.z + Math.cos(a) * D); C.pos.y = Math.max(height(C.pos.x, C.pos.z) + .3, P.pos.y + .42); const s = a + Math.PI / 2; C.look.set(P.pos.x - Math.sin(s) * .72, P.pos.y + .92, P.pos.z - Math.cos(s) * .72); C.fov = 44 }
     else if (this.state === 'den') this.den.camera(C)
-    else if (this.mission instanceof Raven) this.mission.camera(C,dt)
+    else if (this.mission instanceof Raven || this.mission instanceof Crossing) this.mission.camera(C,dt)
     else if (this.mission instanceof Descent || this.mission instanceof Roundup) this.mission.camera(C)
     else if (this.cineFn) { this.cineT += dt * (this.cineSkip || 1); const k = clamp(this.cineT / this.cineDur, 0, 1); this.cineFn(this.cineT, k, C); C.pos.y = Math.max(C.pos.y, height(C.pos.x, C.pos.z) + .25); if (k >= 1) { const e = this.cineEnd; this.lead = false; this.cineFn = null; this.cineEnd = null; this.hud.cine(false); this.camYaw = Math.atan2(C.look.x - C.pos.x, C.look.z - C.pos.z); this.camPitch = .11; e?.() } }
     else {
@@ -733,7 +841,7 @@ export class Game {
       const up = clamp((height(tx + sy * 9, tz + cy * 9) - P.pos.y) / 9, 0, .5) * 2.1; const L = this.tp.set(tx + sy * .9, ty + (this.lift = damp(this.lift, up, 3, dt)), tz + cy * .9);   // 往上坡看時抬頭，坡上的獵物才不會躲在畫面頂端
       if (far) this.camLook.copy(L); else this.camLook.lerp(L, 1 - Math.exp(-dt * 16)); C.fov = this.guide?51:54 + run * 9 - (this.stalk ? 4 : 0) - U.uScent.value * 3
     }
-    this.punch = damp(this.punch, 0, 7, dt); this.fov = this.cineFn || this.mission instanceof Descent || this.mission instanceof Roundup || this.mission instanceof Raven || this.state === 'title' || this.state === 'den' ? C.fov : damp(this.fov, C.fov + this.side * 3 + this.adrenaline * 4, 4, dt); cam.position.copy(this.camPos); const s = (this.shake = Math.max(0, this.shake - dt * 1.7)); if (s > 0) { const q = s * s * .09, t = this.env.t; cam.position.x += Math.sin(t * 61) * q; cam.position.y += Math.sin(t * 53 + 1) * q } if(!this.guide?.camera(dt,cam,this.camLook))cam.lookAt(this.camLook); const asp = VIEW.w / VIEW.h; const fv = this.fov + this.punch; const nextFov = asp < 1.5 ? fv * Math.min(1.35, 1.5 / asp) : fv; if (Math.abs(cam.fov - nextFov) > .0001) { cam.fov = nextFov; cam.updateProjectionMatrix() }
+    this.punch = damp(this.punch, 0, 7, dt); this.fov = this.cineFn || this.mission instanceof Descent || this.mission instanceof Roundup || this.mission instanceof Raven || this.mission instanceof Crossing || this.state === 'title' || this.state === 'den' ? C.fov : damp(this.fov, C.fov + this.side * 3 + this.adrenaline * 4, 4, dt); cam.position.copy(this.camPos); const s = (this.shake = Math.max(0, this.shake - dt * 1.7)); if (s > 0) { const q = s * s * .09, t = this.env.t; cam.position.x += Math.sin(t * 61) * q; cam.position.y += Math.sin(t * 53 + 1) * q } if(!this.guide?.camera(dt,cam,this.camLook))cam.lookAt(this.camLook); const asp = VIEW.w / VIEW.h; const fv = this.fov + this.punch; const nextFov = asp < 1.5 ? fv * Math.min(1.35, 1.5 / asp) : fv; if (Math.abs(cam.fov - nextFov) > .0001) { cam.fov = nextFov; cam.updateProjectionMatrix() }
     this.sound.ear.copy(cam.position); this.sound.right.set(1, 0, 0).applyQuaternion(cam.quaternion)
   }
   /** 世界座標 → 螢幕；回傳是否在畫面內 */
@@ -761,16 +869,17 @@ export class Game {
   }
   private ui() {
     const h = this.hud, P = this.player; if (this.state === 'den') this.den.draw(); if (this.state !== 'play') return
-    if (this.mission instanceof Raven) { this.guide?.draw(); return }
+    if (this.mission instanceof Raven || this.mission instanceof Crossing) { this.guide?.draw(); return }
     if (this.mission instanceof Descent || this.mission instanceof Roundup) { this.mission.ui(); this.guide?.draw(); return }
     h.vitals(this.warmth, this.food, this.sta, clamp(1 - this.warmth * 2.2, 0, 1) * .9, clamp((1 - this.hp) * 1.1, 0, .95), this.huddle); const w = U.uWind.value, fy = this.camYaw; h.wind(Math.atan2(-w.x * Math.cos(fy) + w.z * Math.sin(fy), w.x * Math.sin(fy) + w.z * Math.cos(fy)))
     this.sos(h); h.foe(!!(this.bear && !this.bear.away) || this.duel || !!this.target?.atBay)
     if(this.guide){
-      this.stage.look2=this.guide.opening && this.guide.goal instanceof THREE.Vector3 ? this.guide.goal : this.bear&&!this.bear.away?this.bear.pos:this.target?.pos??null
+      this.stage.look2=(this.guide.opening || this.mission?.step === 'move' || this.mission?.step === 'come') && this.guide.goal instanceof THREE.Vector3 ? this.guide.goal : this.bear&&!this.bear.away?this.bear.pos:this.target?.pos??null
+      h.alert(this.mission?.wary ?? null)
       this.guide.draw()
       return
     }
-    if (!this.cineFn && (this.mapT -= 1) < 0) { this.mapT = 5; const r = regionAt(P.pos.x, P.pos.z); mini(h.mini, this.stage.forest, P.pos.x, P.pos.z, this.camYaw, this.pins()); h.place(r ? REGIONS[r].name : '') }
+    if (!h.root.classList.contains('simple') && !this.cineFn && (this.mapT -= 1) < 0) { this.mapT = 5; const r = regionAt(P.pos.x, P.pos.z); mini(h.mini, this.stage.forest, P.pos.x, P.pos.z, this.camYaw, this.pins()); h.place(r ? REGIONS[r].name : '') }
     const B = this.bear, seen = B && !B.away && this.goal && dist(this.goal, B.pos) < 1 && this.proj(B.pos.x, B.pos.y + 1, B.pos.z, this.screen).on; const g = seen ? null : this.goal || (this.coax >= 1 || this.coach.idle > 5 ? this.mission?.lead() : null); this.tn = 0; if (!this.cineFn) { this.mission?.marks(); this.wild.marks() }
     const gd = g ? dist(g, P.pos) : 0
     const q = g && !this.cineFn && (gd > 2.5 || h.lock) && !this.tagged(g)
