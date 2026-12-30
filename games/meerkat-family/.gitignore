@@ -12,6 +12,7 @@ shots
 release/*.apk
 .tmp
 art/music
+.cache
 art/voice*
 __pycache__
 .phone

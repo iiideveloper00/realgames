@@ -6,7 +6,7 @@ for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
 OUT = Path(__file__).resolve().parent.parent / "art/music"; OUT.mkdir(parents=True, exist_ok=True)
 T = {
  "home": ("Instrumental only. Warm sunrise in the Kalahari desert, intimate wildlife documentary score: gentle kalimba and mbira ostinato, soft marimba, warm cello, breathy wooden flute, light shaker, tender family feeling, playful and sunny, organic, cinematic, loop-friendly, no vocals, no drum kit.", 88, 90, "G major"),
- "watch": ("Instrumental only. A tiny sentinel stands high above tall savanna grass: sparse bowed vibraphone, airy strings holding, quiet udu and frame drum heartbeat, distant wooden flute, alert, spacious, quietly suspenseful wonder, cinematic nature documentary, loop-friendly, no vocals.", 84, 80, "E minor"),
+ "watch": ("Instrumental only. A tiny sentinel watches over tall golden savanna grass: clear memorable kalimba melody over steady plucked pizzicato strings and warm sustained strings, soft marimba pulse, hand drum heartbeat, gentle wooden flute answering, curious, watchful, quietly suspenseful wonder, consistent dynamics, polished cinematic nature documentary score, loop-friendly, no vocals.", 92, 80, "E minor"),
  "cobra": ("Instrumental only. A small brave family faces a cobra at dusk: driving djembe and dundun ensemble, low cello ostinato, staccato strings, rattles and shakers, rising brass swells, courageous and tense but not scary, building to triumph, cinematic, loop-friendly, no vocals.", 126, 90, "D minor"),
 }
 from acestep.handler import AceStepHandler

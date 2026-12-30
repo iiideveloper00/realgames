@@ -38,7 +38,7 @@
 
 沿用本專案 `public/models/` 的狐獴與幼崽、`public/tex/` 的毛皮、蛇鱗、土壤、樹皮和植被貼圖。動物骨架與毛皮來自 `src/animal/`，眼鏡蛇、蠍子、甲蟲和幼蟲由 `src/critter/` 的專案模型生成。老鷹的逐根羽毛與骨架抄自同系列 `falcon-sky/src/birds/`（自製程式），羽毛貼圖由 `node tools/make_eagle.mjs` 烘成 `public/tex/eagle.webp`。地形、洞穴與光影使用 `src/render/`。音效在 `public/audio/`，相關生成程式在 `tools/synth_audio.py`。
 
-配樂用本機 ACE-Step 1.5 生成（`tools/gen_music.py`），`tools/pick_music.py score` 評分、`cut` 剪成循環。檔名為 `public/audio/home.mp3`、`watch.mp3`、`cobra.mp3`。放入後重新建置，Vite 會列入可用曲目。開始遊戲才載入，缺檔不發請求。切到背景、手動暫停或入口網站發出 portal-pause 時會停聲。
+配樂用本機 ACE-Step 1.5 生成（`tools/gen_music.py`），`tools/pick_music.py score` 評分、`cut` 剪成循環。檔名為 `public/audio/home.mp3`、`watch.mp3`、`cobra.mp3`。放入後重新建置，Vite 會列入可用曲目。開始遊戲才載入，缺檔不發請求。`node tools/mix.mjs` 會在正式版裡量各場景播哪首、配樂與其他聲音各多大、有沒有爆音。切到背景、手動暫停或入口網站發出 portal-pause 時會停聲。
 
 ## 上架素材與檢查
 

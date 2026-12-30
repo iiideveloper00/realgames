@@ -20,7 +20,7 @@ export class Sound{
   music(){
     if(!this.ctx||this.requested)return
     this.requested=true
-    // 空缺的配樂不送出請求，主審加入檔案後再建置就會自動接上。
+    // 空缺的配樂不送出請求；檔案放進 public/audio 再建置就會接上。
     for(const name of __MUSIC__)void this.decode(this.ctx,name)
   }
   async decode(c:AudioContext,name:string){
@@ -55,9 +55,10 @@ export class Sound{
     const t=this.ctx.currentTime
     const watch=g.mode==='play'&&!g.den&&(g.level===2&&g.kind!=='kits'||g.level===4&&(g.watch||g.kind==='stand'))
     const cobra=g.mode==='play'&&!g.den&&g.level===5
-    this.loops.get('home')?.gain.setTargetAtTime(g.den?.042:watch||cobra?0:.105,t,.43)
-    this.loops.get('watch')?.gain.setTargetAtTime(watch?.11:0,t,.43)
-    this.loops.get('cobra')?.gain.setTargetAtTime(cobra?.115:0,t,.43)
+    const duck=g.alarm?.45:1 // 警報時配樂壓低，心跳和叫聲才聽得清楚
+    this.loops.get('home')?.gain.setTargetAtTime(g.den?.128:watch||cobra?0:.32*duck,t,.43)
+    this.loops.get('watch')?.gain.setTargetAtTime(watch?.34*duck:0,t,.43)
+    this.loops.get('cobra')?.gain.setTargetAtTime(cobra?.36*duck:0,t,.43)
     this.loops.get('wind')?.gain.setTargetAtTime(g.den?.022:.15+.24*g.rise,t,.22)
     this.loops.get('birds')?.gain.setTargetAtTime(g.den||g.alarm||g.level===4&&(g.watch||g.kind==='stand'||g.round===3)||g.level===2&&g.step>=7?.0:.175,t,.21)
     this.loops.get('heart')?.gain.setTargetAtTime(g.alarm?.48:g.watch?.14:0,t,.2)

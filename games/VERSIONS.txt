@@ -10,6 +10,6 @@ dig-builder 60477f7
 mars-base 96fd780
 bee-kingdom 14fe639
 termite-city 673c72d
-meerkat-family 1fbb46c
+meerkat-family 63232d7
 elephant-herd b00ace0
 penguin-colony 256181f
