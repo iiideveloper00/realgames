@@ -1,5 +1,5 @@
 import { BeeAudio } from './audio'
-import { Cell, type LevelId, type Place, type Tier } from './game/contract'
+import { Cell, type LevelId, type Tier } from './game/contract'
 import { Sim } from './game/sim'
 import { applyDays, disableSaving, levels, loadSave, nextLevel, saveGame, today } from './game/save'
 import { Engine } from './render/engine'
@@ -52,6 +52,7 @@ const framed=window.parent!==window
 const portrait=matchMedia('(orientation: portrait)')
 const tier=query.get('tier')
 if (isTier(tier)) settings.tier=tier
+else if(query.get('uncap')==='1')settings.tier='high'
 function setTier(name:Tier['name']) {
   if (isTier(name)) { settings.tier=name; engine?.setTier(name) }
 }
@@ -127,7 +128,7 @@ function title() {
   panels.title(resumeLevel??nextLevel(save))
   sync()
 }
-function begin(place:Place) {
+function begin() {
   complete?.()
   waiting=true
   loadingTime=0
@@ -136,7 +137,7 @@ function begin(place:Place) {
   input.clear()
   panels.loading()
   sync()
-  void stage.prepare(place,visit?.state??sim.state).catch(fail)
+  void stage.prepareAll(visit?.state??sim.state).catch(fail)
   // 把關卡就緒定義成第一格真的畫完，入口網站暫停時不在 Promise 裡偷換場。
   return new Promise<void>(resolve=>{ complete=resolve })
 }
@@ -150,12 +151,12 @@ function start(level:LevelId,resume=false,opts?:StartOptions) {
   }
   resumeLevel=undefined
   if (opts) seek(sim,opts,innerWidth/innerHeight)
-  return begin(sim.state.place)
+  return begin()
 }
 function tour() {
   game=false
   visit=new Visit(save.colony,hatch)
-  void begin('hive')
+  void begin()
 }
 function pause(on:boolean) {
   if (!game || waiting) return
@@ -246,7 +247,7 @@ function draw(dt:number) {
       sync()
       void stage.prepare(s.place,s).catch(fail)
     }
-    if ((loadingTime+=dt)>20) fail(Error('場景載入逾時'))
+    if ((loadingTime+=dt)>90) fail(Error('場景載入逾時'))
     return
   }
   if (visit) visit.update(dt,stage.fx,audio)
@@ -292,7 +293,7 @@ function testStart(level:LevelId,opts:StartOptions={}) {
 const api={
   get sim() { isolate(); return sim },
   get state() { isolate(); return visit?.state??sim.state },
-  get engine() { return engine },
+  get engine() { isolate(); return engine },
   start:testStart,
   go:(level:LevelId,part?:string|number)=>testStart(level,{part,skipIntro:true}),
   stats:()=>({...engine.stats(),level:sim.state.level,step:sim.state.step,stage:sim.stage,
@@ -314,9 +315,6 @@ async function init() {
   if (boot.failed) return
   window.__game=api
   boot.ready=true
-  // 首頁可按後立即準備兩個場景，玩家早按則沿用既有載入畫面。
-  void stage.prepare('meadow',sim.state).catch(fail)
-  void stage.prepare('hive',sim.state).catch(fail)
   if (boot.queued) void start(resumeLevel??nextLevel(save),!!resumeLevel)
   requestAnimationFrame(tick)
 }

@@ -4,7 +4,7 @@ import { el, levelIcon, svg, visible, type Glyph } from './icons'
 const key='bee-kingdom-settings'
 const tiers=['low','mid','high'] as const
 export const isTier=(v:unknown):v is Tier['name'] => v==='low'||v==='mid'||v==='high'
-export const settings={ swap:false, assist:true, music:.65, sfx:.85, tier:'mid' as Tier['name'] }
+export const settings={ swap:false, assist:true, music:.65, sfx:.85, tier:'high' as Tier['name'] }
 type Setting=keyof typeof settings
 try {
   const d=JSON.parse(localStorage.getItem(key) || '{}')

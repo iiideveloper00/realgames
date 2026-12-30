@@ -36,10 +36,11 @@ function chamber(level:number) {
     edge?new V(160,52,70):new V(104,71,142))
 }
 const starts=[0,4,9,15]
+export const tongueLength=98
 /** The shadow, the tongue mesh and contact tests all follow the same centreline. */
 export function taste(j:number,t:number,u:number,out:V) {
   const s=j===1?-1:1,base=cracks[j]
-  const x=base+s*83*u
+  const x=base+s*tongueLength*u
   const z=mix(bend(base)-26,bend(x)+Math.sin(9*u-2*t)*6,clamp(u*5))
   const curl=clamp((u-.83)*6)
   return out.set(x-5*s*curl*curl,1.8+(j===1?11:5)*Math.max(0,1-u*6)**2+
@@ -267,7 +268,7 @@ export class Siege implements Level {
       if (!this.opened && this.age>=2.45) this.open()
       if (this.age>=4.5 && this.age-dt<4.5) this.onEvent('lick',h.p)
       if (reach>0 && t-this.wet>1) {
-        const u=clamp((h.p.x-cracks[j])/(j===1?-83:83),0,reach)
+        const u=clamp((h.p.x-cracks[j])/(j===1?-tongueLength:tongueLength),0,reach)
         if (taste(j,t,u,q).dist(h.p)<5) {
           this.wet=t
           // A lick must never push the alarm button out of reach or restart its lesson.
@@ -280,22 +281,26 @@ export class Siege implements Level {
     const ants=this.colony.ants
     for (let i=0;i<ants.length;i++) {
       const a=ants[i]
-      a.timer-=dt
+      if (!this.stolen.has(i)) a.timer-=dt
       const arrive=this.drumming-a.p.dist(this.origin)/30
       if (edge && reach && !this.stolen.has(i) && a.mode!=='retreat') {
-        const u=clamp((a.p.x-cracks[j])/(j===1?-83:83),0,reach)
+        const u=clamp((a.p.x-cracks[j])/(j===1?-tongueLength:tongueLength),0,reach)
         if (taste(j,t,u,q).dist(a.p)<4.6) {
           this.stolen.add(i)
-          a.timer=u
+          a.timer=clamp(u/reach,.21,.94)
         }
       }
       if (this.stolen.has(i)) {
         if (!this.finish) {
-          a.timer=Math.max(0,a.timer+dt-.24*dt)
-          taste(j,t,Math.min(reach,a.timer),a.p)
-          a.p.y+=1
+          // Stay on the same patch of saliva as the tongue waves and retracts.
+          if(!reach) a.timer=0
+          const u=a.timer*reach
+          taste(j,t,u,a.p)
+          a.p.y+=.38*(3.5-1.5*a.timer+.28*Math.sin(23*u+t*4))*Math.sqrt(clamp(14*(1-a.timer)))
+          a.n.set(0,1,0)
+          a.f.set(Math.sin(i*2.4),0,Math.cos(i*2.4))
           a.hauling=false
-          a.size=a.timer>0 && reach?.78:0
+          a.size=.68*clamp((u-.18)*18)
           continue
         }
         a.size=.83
@@ -349,11 +354,11 @@ export class Siege implements Level {
     const {tap,press,ground}=input
     input.press=input.tap=false
     input.ground=undefined
-    if (this.preview==='tongue' && this.age>12) {
+    if (this.preview==='tongue' && this.age>14) {
       this.stolen.clear()
       this.populate()
-      this.age=3
-      this.wave=this.time+1.85
+      this.age=5.9
+      this.wave=this.time+.35
     }
     if (this.preview==='plug') this.wave=this.time-2
     if (!this.finish || this.level===5) this.crowd(dt)

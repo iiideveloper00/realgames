@@ -170,6 +170,14 @@ export function section(plan:Plan) {
       lip=Math.min(lip,.42+clamp((e-1)*1.6))
       if (r.comb && e<1.2) comb=Math.max(comb,clamp((-ey-.05)*2))
     }
+    if (!plan.whole) for (const [a,b] of links) {
+      const along=a.side?z:x,off=a.side?x-CUT+.8:z+.8
+      const dx=b.x-a.x,dy=b.y-a.y
+      const t=clamp(((along-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy))
+      const bow=Math.sin(t*Math.PI)*1.5
+      const d=Math.hypot(along-a.x-dx*t+bow,y-a.y-dy*t+bow*.4,off)
+      old=Math.max(old,.54*clamp(2.6-d)*(.85+.15*Math.cos(t*11)))
+    }
     v[i+6]=mix(v[i+6],1,.2)
     v[i+7]=old
     v[i+8]=fresh

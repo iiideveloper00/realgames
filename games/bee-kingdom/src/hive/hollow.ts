@@ -7,13 +7,15 @@ export function hollow(u:Lighting){
   const tex=detailMap('wax'),wood=detailMap('bark'),normal=detailMap('bark_n')
   const planes=new T.InstancedBufferGeometry(),base=new T.PlaneGeometry(1,1)
   planes.setIndex(base.index);planes.setAttribute('position',base.attributes.position)
-  const obj=mesh(planes,new T.ShaderMaterial({uniforms:{...u,wax:tex.map,wood:wood.map,woodNormal:normal.map},side:T.DoubleSide,
+  const obj=mesh(planes,new T.ShaderMaterial({uniforms:{...u,wax:tex.map,wood:wood.map,woodNormal:normal.map,sheetCount:{value:6}},side:T.DoubleSide,
     vertexShader:`
+    uniform int sheetCount;
     varying vec3 world; varying vec2 v; varying float sheet;
     void main(){
-      float j=float(gl_InstanceID);
+      // 先畫較近的巢脾，最後才畫覆蓋整面的後壁。
+      float j=gl_InstanceID==sheetCount-1?0.:float(gl_InstanceID+1);
       sheet=j;v=position.xy;
-      if(j<.5)world=vec3(v*vec2(113.,85.),-19.);
+      if(j<.5)world=vec3(v*vec2(162.,124.),-16.);
       else if(j<1.5)world=vec3(v*vec2(69.,9.)+vec2(0.,14.),-.64);
       else if(j<2.5)world=vec3(v*vec2(24.,8.)+vec2(-7.,14.4),2.18);
       else if(j<3.5)world=vec3(v*vec2(32.,10.)+vec2(0.,-15.),.5);
@@ -22,7 +24,7 @@ export function hollow(u:Lighting){
         if(j<5.5){
           float side=j<4.5?-1.:1.;
           world=vec3(side*(19.+v.x*10.),v.y*39.,v.x*7.-3.);
-        }else world=vec3(v*vec2(24.,29.)+vec2((mod(i,2.)*2.-1.)*(10.+i*1.69),3.+1.9*sin(i*4.)), -3.2*i);
+        }else world=vec3(v*vec2(29.,34.)+vec2((mod(i,2.)*2.-1.)*(10.+i*1.69),3.+1.9*sin(i*4.)), -3.2*i);
       }
       gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
     }`,
@@ -42,14 +44,25 @@ export function hollow(u:Lighting){
       if(sheet<1.5||(sheet>3.5&&sheet<5.5)){
         vec2 uv=p*vec2(.063,.046)+vec2(.028*p.y,.019*sin(p.x*.69))+.093*grain.rg;
         vec3 fibres=texture2D(wood,uv).rgb;
-        vec3 n=normalize(texture2D(woodNormal,uv).rgb*2.-1.);
+        vec3 packedWood=texture2D(woodNormal,uv).rgb;
+        vec2 xy=packedWood.xy*2.-1.;
+        vec3 n=vec3(xy,sqrt(max(.001,1.-dot(xy,xy))));
         float pit=fibres.g*.61+grain.g*.32+n.z*.17;
         if(sheet>.5&&sheet<1.5&&v.y<-.45+.14*(pit-.55)+.031*sin(p.x*2.))discard;
         if(sheet>3.5&&v.x<-.39+.072*sin(p.y*.7)+.22*(pit-.45))discard;
         float face=max(dot(n,normalize(vec3(-.4,.8,.5))),0.);
         float light=exp(-.005*dot(p,p));
         vec2 gate=(p-vec2(0.,-13.))*vec2(.14,.19);
-        c=pow(fibres,vec3(2.2))*vec3(.64,.41,.27)*(.14+face)*(.15+light)*pit;
+        c=pow(fibres,vec3(2.2))*vec3(.64,.41,.27)*(.14+face*(1.21-.29*packedWood.b))*(.15+light)*pit;
+        // Tangled grain and the rims of an older comb catch stray amber light
+        // outside the live cells. Keep a dark floor under the heat grade.
+        vec2 woodUv=vec2(p.x*.29+.14*grain.g,p.y*.076+.031*sin(p.x*2.));
+        float split=texture2D(wood,woodUv).r;
+        float seam=hex((p+.092*grain.rg)/.71);
+        float waxEdge=smoothstep(.36,.47,seam)*(.35+.65*grain.r);
+        float old=smoothstep(.22,.72,.37*grain.r+.31*sin(p.x*.41+p.y*.28)+.25*f+.22);
+        c+=vec3(.068,.027,.008)*(.29+split*1.68)*(.33+.54*face);
+        c+=vec3(.17,.067,.013)*old*waxEdge*(.24+.65*split);
         c+=vec3(.36,.113,.019)*exp(-dot(gate,gate))*(.38+pit);
       }else if(sheet>2.5&&sheet<3.5){
         float hole=length((p-vec2(0.,-13.))*vec2(.17,.48));
@@ -64,11 +77,14 @@ export function hollow(u:Lighting){
         float trans=.28+.26*sin(.74*p.x+.4*p.y+sheet)+.44*grain.g;
         c=mix(vec3(.032,.006,.001),vec3(.44,.134,.017),glow);
         c*=trans*(.45+.74*smoothstep(.64,.98,edge)+.27*cos(.51*p.y));
+        float age=.5+.5*cos(sheet*2.4+.28*p.x+.48*grain.g);
+        c*=mix(vec3(1.37,1.58,1.89),vec3(.53,.32,.24),age);
         if(sheet<2.5)c*=.32;
       }
       c.g*=1.-.4*heat;
       gl_FragColor=vec4(c,1.);
     ${output}`}))
+  obj.renderOrder=4
   obj.material.addEventListener('dispose',()=>{tex.tex.dispose();wood.tex.dispose();normal.tex.dispose()})
   return obj
 }
@@ -97,13 +113,15 @@ export function air(u:Lighting){
       }else{
         float y=fract(f+clock*(.012+.012*r+.014*heat))*28.-15.;
         p=vec3(32.*r-16.+.64*sin(2.*clock+f*97.),y,seed*5.1+.36);
-        p.xy+=v*(.012+.068*pow(seed,6.));
+        float angle=seed*6.28;
+        p.xy+=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*(v*vec2(1.,.63))*(.012+.068*pow(seed,6.));
         tint=vec4(1.6,.953,.31,.31*(1.-.55*seed)*(.61+.39*sin(clock*2.+r*36.)));
       }
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
     fragmentShader:`varying vec2 v;varying vec4 tint;void main(){
-      gl_FragColor=vec4(tint.rgb,tint.a*pow(max(0.,1.-dot(v,v)),2.));
+      vec2 q=v+vec2(.19*v.y*v.y,0.);
+      gl_FragColor=vec4(tint.rgb,tint.a*exp(-4.7*dot(q,q))*(1.-smoothstep(.52,1.,dot(v,v))));
     ${output}`}))
   obj.renderOrder=3
   return obj

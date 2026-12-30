@@ -112,11 +112,44 @@ for(const gather of [0,.82,1]){
   console.log('swarm',gather,count(swarm.group));assert.ok(count(swarm.group).faces<=80000)
   if(!gather)assert.equal(swarm.obj.geometry.instanceCount+swarm.front.geometry.instanceCount,3000)
 }
+// 洞口近景與中景不能重複畫同一隻，兩批的翅膜也必須跟著換級。
+river.origin.set(0,120,-38);river.hang.set(268,205,-326)
+river.pour=.67;river.head=25*river.pour;river.gather=0
+cam.position.set(-8,123,-53);cam.lookAt(0,120,-42);cam.updateMatrixWorld()
+swarm.update(river,1.8,cam)
+const ids=new Set()
+assert.equal(swarm.near.geometry.instanceCount,12)
+for(const [body,film] of [[swarm.near,swarm.nearFilm],[swarm.front,swarm.frontFilm]]){
+  const {attributes,instanceCount}=body.geometry
+  assert.equal(instanceCount,film.geometry.instanceCount)
+  assert.equal(attributes.identity,film.geometry.attributes.identity)
+  for(let j=0;j<instanceCount;j++)ids.add(attributes.identity.getX(j))
+}
+assert.equal(ids.size,swarm.front.geometry.instanceCount+12)
+assert.ok(count(swarm.group).faces<=80000)
+const body=swarm.front.geometry
+const tail=body.attributes.position.array.findIndex((z,i)=>i%3===2&&z>.78)
+assert.ok(tail>=0)
+assert.equal(body.index.array.filter(i=>i===(tail-2)/3).length,8)
+river.origin.copy(river.hang).add(new T.Vector3(-46,-14,0))
+river.head=188;river.pour=1
+swarm.update(river,4,cam)
+assert.equal(swarm.front.geometry.instanceCount+swarm.obj.geometry.instanceCount,3000)
+assert.equal(swarm.near.geometry.instanceCount,0)
+c.n=12;c.wing.fill(1);c.heat.fill(0)
+cam.position.set(0,0,0);cam.quaternion.identity()
+for(let i=0;i<12;i++)c.pos[3*i+2]=-12-i
+crowd.update(c,cam,4,true)
+assert.deepEqual(crowd.sets.map(b=>b.obj.geometry.instanceCount),[0,0,12])
+console.log('jet LOD, closed abdomen and dusk migration OK')
 const colony={version:1,bees:3000,sheets:4,kind:new Uint8Array(1728),fill:new Float32Array(1728),tint:new Float32Array(1728)}
 for(let i=0;i<1500;i++)colony.kind[i]=i%7+1
 b.p.set(0,0,0)
 const s={bee:b,crowd:c,time:2,colony,weather:{heat:1},dance:{on:true,center:vec(),length:4,angle:1,run:.5},airflow:{on:true,from:vec(),to:vec(),k:1}}
 const view=makeHive(null,s),queen=new Queen(),hornet=new Hornet()
+// 透光用蠟壁本身的顏色，不能讓後排六角格經由 MSAA 的缺口透出來。
+const cups=view.scene.getObjectByProperty('isGroup',true).children.find(o=>o.material?.uniforms?.cells)
+assert.ok(cups.material.depthWrite && !cups.material.transparent && !cups.material.alphaToCoverage)
 queen.update({on:true,p:vec(),q:new T.Quaternion()},1)
 hornet.update({on:true,p:vec(),q:new T.Quaternion(),mode:'dizzy',heat:1,t:1},1)
 count(hornet.group)

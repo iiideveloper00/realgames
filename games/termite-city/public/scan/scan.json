@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "surfaces": {
+    "wall": {
+      "color": "",
+      "surface": ""
+    },
+    "mud": {
+      "color": "",
+      "surface": ""
+    },
+    "ground": {
+      "color": "",
+      "surface": ""
+    },
+    "comb": {
+      "color": "",
+      "surface": ""
+    },
+    "cuticle": {
+      "color": "",
+      "surface": ""
+    },
+    "wood": {
+      "color": "",
+      "surface": ""
+    },
+    "shale": {
+      "color": "",
+      "surface": ""
+    },
+    "leaf": {
+      "color": "",
+      "surface": ""
+    },
+    "hide": {
+      "color": "",
+      "surface": ""
+    }
+  },
+  "models": {
+    "chip": "",
+    "pebble": "",
+    "clod": "",
+    "twig": "",
+    "root": "",
+    "boulder": "",
+    "leaflet": ""
+  },
+  "priority": [
+    {
+      "key": "surfaces.wall",
+      "use": "口器壓實的乾泥團，含弧形刮痕",
+      "meters": 0.018,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.mud",
+      "use": "剛咬下的濕泥球，保留咬痕和細孔",
+      "meters": 0.018,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.ground",
+      "use": "通道底部細砂、細小足印和碎纖維",
+      "meters": 0.018,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.comb",
+      "use": "灰白菌絲、菌球與咀嚼過的木質基底",
+      "meters": 0.018,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.cuticle",
+      "use": "半透明甲殼的微孔和細紋",
+      "meters": 0.001,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.wood",
+      "use": "縱向撕裂的木纖維與樹根表皮",
+      "meters": 0.003,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "models.chip",
+      "use": "斷面不齊的木屑薄片",
+      "meters": 0.0021,
+      "maxTriangles": 48,
+      "texture": 1024
+    },
+    {
+      "key": "models.pebble",
+      "use": "有磨平切面的灰黑碎石",
+      "meters": 0.0016,
+      "maxTriangles": 80,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.shale",
+      "use": "有斷層的頁岩與粉砂",
+      "meters": 0.002,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "models.clod",
+      "use": "崩落的土團",
+      "meters": 0.0011,
+      "maxTriangles": 60,
+      "texture": 1024
+    },
+    {
+      "key": "models.twig",
+      "use": "枯枝、尖端開裂的根鬚",
+      "meters": 0.0034,
+      "maxTriangles": 80,
+      "texture": 1024
+    },
+    {
+      "key": "models.root",
+      "use": "剖面側壁的主根與分枝",
+      "meters": 0.9,
+      "maxTriangles": 640,
+      "texture": 1024
+    },
+    {
+      "key": "models.boulder",
+      "use": "土層裡的半埋岩塊",
+      "meters": 0.12,
+      "maxTriangles": 320,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.leaf",
+      "use": "乾燥葉肉、葉脈和褐色斑點",
+      "meters": 0.0025,
+      "maxTriangles": 0,
+      "texture": 1024
+    },
+    {
+      "key": "models.leaflet",
+      "use": "捲邊枯葉碎片",
+      "meters": 0.0025,
+      "maxTriangles": 56,
+      "texture": 1024
+    },
+    {
+      "key": "surfaces.hide",
+      "use": "土豚鼻端與象皮的皺褶和細孔",
+      "meters": 0.04,
+      "maxTriangles": 0,
+      "texture": 1024
+    }
+  ]
+}

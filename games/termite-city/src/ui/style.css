@@ -95,3 +95,6 @@ h1{
 #steps small{display:block;font:12px Arial;white-space:nowrap;color:#ffe6a0;text-shadow:0 1px 4px #301908}
 .ending h1{animation:reveal 2.5s both}
 @keyframes reveal{from{opacity:0;transform:translateY(9px)}}
+
+
+#act:disabled{opacity:.29;filter:saturate(.45);pointer-events:none;animation:none}

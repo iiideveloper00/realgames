@@ -21,3 +21,4 @@ dist-lab
 .e*.py
 
 release/
+public/scan/*.pak

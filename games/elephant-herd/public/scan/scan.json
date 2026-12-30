@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "items": {
+    "soil": null,
+    "turf": null,
+    "mudcrack": null,
+    "bole": null,
+    "baobab": null,
+    "acacia": null,
+    "stone": null,
+    "boulder": null,
+    "gravel": null,
+    "litter": null,
+    "twig": null,
+    "clod": null,
+    "track": null,
+    "dung": null,
+    "mound": null,
+    "bush": null
+  }
+}

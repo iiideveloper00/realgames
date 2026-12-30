@@ -1,3 +1,5 @@
+import { setReflection } from '../render/reflection'
+import { loadMaterials } from './tex'
 import { Engine } from '../render/engine'
 import { Fx } from '../render/fx'
 import { makeMeadow } from './meadow'
@@ -33,6 +35,7 @@ function draw(now:number) {
     s.drops.pos[j]-=dt*(38+i*.34)
     if(s.drops.pos[j]<s.cam.p.y-34)s.drops.pos[j]+=68
   }
+  setReflection(s)
   engine.applyCam(s.cam)
   view.update(s,dt,engine.cam)
   fx.update(dt,s,engine.cam)
@@ -42,7 +45,7 @@ function draw(now:number) {
 async function start(){
   const ready=engine.compile(view)
   while(!view.more())await new Promise(requestAnimationFrame)
-  await Promise.all([view.ready,ready])
+  await Promise.all([view.ready,ready,loadMaterials(engine.renderer)])
   requestAnimationFrame(draw)
 }
 void start()

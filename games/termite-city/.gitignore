@@ -16,3 +16,4 @@ android/local.properties
 *.apk
 tutorial/out/
 __pycache__/
+public/scan/*.pak

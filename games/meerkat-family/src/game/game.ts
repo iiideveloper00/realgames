@@ -180,7 +180,7 @@ export class Game {
     if(!this.live||this.pause.stopped)return
     this.intro=0
     if(!auto)this.helping=this.assisted=false
-    if(this.den){if(!auto)this.learn('excavate');excavate(this);return}
+    if(this.den){excavate(this);if(!auto&&this.digs===3)this.learn('excavate');return}
     if(this.stage.press?.(this,auto))return
     const k=this.kind
     if(k==='birds'&&this.locked){if(this.startle<=0){this.startle=1;this.sound('sky')}return}
@@ -197,7 +197,7 @@ export class Game {
     const p=this.hero,k=this.kind,oldX=p.x,oldZ=p.z,oldYaw=p.yaw
     const mag=Math.min(1,Math.hypot(this.mx,this.my)),manual=mag>.08||this.follow||this.go
     const err=this.watch?Math.abs(this.delta)*6:this.dist
-    if(err<this.best-.18){this.best=err;if(!this.helping)this.idle=0;this.progress++}
+    if(err<this.best-.18&&(!this.watch||manual)){this.best=err;if(!this.helping)this.idle=0;this.progress++}
     this.idle+=dt;if(this.idle>=3)this.show=true
     if(!this.watch&&!this.action&&manual&&this.dist<9&&this.clock>this.beat){
       this.beat=this.clock+.48+this.dist*.16;this.sound('peep')
@@ -212,7 +212,7 @@ export class Game {
       if(!this.freeLook&&this.turned&&Math.abs(angle(bearing(p,this.target)-this.yaw))<(help?.38:.23)&&!this.locked){
         this.locked=true;this.learn('look');this.resetCoach();this.follow=false;this.sound('peep')
       }
-      if(this.freeLook&&this.turned&&Math.abs(this.delta)<.3&&this.correct===0){this.progress++;this.correct=1}
+      if(this.freeLook&&this.turned&&Math.abs(this.delta)<.3&&this.correct===0){this.progress++;this.correct=1;this.learn('look')}
       if(this.locked)this.yaw+=this.delta*Math.min(1,dt*9)
       const twist=angle(this.yaw-p.yaw)
       if(Math.abs(twist)>.7)p.yaw+=clamp(twist,-3*dt,3*dt)
@@ -288,6 +288,10 @@ export class Game {
     else family(this,dt)
     if(k!==this.kind||!d||t<d)return
 
+    // Keep the first viewing lesson available even when the flock has flown past.
+    if((k==='birds'&&!this.locked||this.freeLook&&!this.correct)&&!this.knows('look')){
+      this.time=0;this.show=true;this.miss++;return
+    }
     if(this.watch&&!this.freeLook&&k!=='birds'){
       this.retries++;this.sound(k);this.penalty=Math.max(1,this.penalty);this.retry=this.late=true
       if(this.step===12||this.level===4){this.startle=1;this.recover=3.45;this.enter(this.step);return}

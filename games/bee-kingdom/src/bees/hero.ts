@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { BeeState, FlowerKind } from '../game/contract'
-import { PATCHES } from '../game/field'
+import { HOME, PATCHES } from '../game/field'
 import { daily } from '../game/daily'
 import { anatomy,pollen,shell,type Species } from './anatomy'
 import { Wings } from './wings'
@@ -29,6 +29,7 @@ export class HeroBee {
   private sun=V(.4,.8,-.6).normalize()
   private shell:ReturnType<typeof shell>
   private wings=new Wings()
+  private dust?:ReturnType<typeof pollen>
   private feet=Array.from({length:6},()=>({pos:V(),from:V(),phase:-1}))
   private prevQ=new T.Quaternion()
   private velocity=V()
@@ -42,7 +43,7 @@ export class HeroBee {
     this.shell=shell(this.bones,this.sun,species)
     const model=anatomy(species)
     this.body.add(mesh(model.solid,this.shell.mat),this.wings.obj)
-    if(model.grains.length)this.body.add(pollen(model.grains,this.shell.uniforms))
+    if(model.grains.length)this.body.add(this.dust=pollen(model.grains,this.shell.uniforms))
     this.group.add(this.body)
     this.group.scale.setScalar(species==='hornet'?2.72:species==='queen'?1.14:1)
     this.wings.u.span.value=species==='queen'?.79:1
@@ -53,12 +54,16 @@ export class HeroBee {
     const feed=b.mode==='collect'?Math.min(1,b.t*6):0
     const u=this.shell.uniforms,m=this.bones,alpha=1-Math.exp(-16*dt)
     this.sun.copy(sunDir).normalize()
-    u.honey.value=b.nectar;u.load.value=b.pollen
-    if(b.basket>this.lastBasket&&this.species==='worker'){
+    // Visual transfer during the sip. The simulation commits nectar only at the end.
+    const dust=b.mode==='collect'?Math.min(.16,b.t*.125):0
+    const basket=Math.min(1,b.basket+dust)
+    u.honey.value=b.nectar;u.load.value=Math.min(1,b.pollen+dust)
+    if(this.dust)this.dust.visible=u.load.value>0
+    if(basket>this.lastBasket && (dust===0 || this.lastBasket<=b.basket) && this.species==='worker'){
       const kind=source??(b.p.z< -50?sourceAt(b.p):'daisy')
       u.basketColor.value.copy(pollenColors[kind])
     }
-    this.lastBasket=b.basket
+    this.lastBasket=basket
     if(this.airborne<0){this.airborne=+fly;this.prevQ.copy(b.q);this.velocity.copy(b.v)}
     this.airborne+=(+fly-this.airborne)*alpha
     inverse.copy(b.q).invert()
@@ -72,11 +77,12 @@ export class HeroBee {
     // p 是接觸面上的腳點；飛行時收起離地高度。翻滾的主旋轉已由模擬寫進 q。
     const jitter=Math.sin(t*86)*feed
     this.body.position.set(.012*jitter,(1-this.airborne)*.326-.067*feed+.009*jitter,0)
-    this.body.rotation.set(this.lean*this.airborne-.24*feed+(b.mode==='tumble'?.41*Math.sin(b.t*tau*2):0),
+    this.body.rotation.set((this.lean+(this.species==='worker'?.17:0))*this.airborne-.24*feed+(b.mode==='tumble'?.41*Math.sin(b.t*tau*2):0),
       .025*jitter,.033*jitter+.03*b.waggle*Math.sin(t*82))
     invBody.copy(this.body.quaternion).invert()
     const breath=.016*Math.sin(t*4.6)
-    m[2].makeRotationFromEuler(rot.set(fan?-.57:.048+breath,
+    const poised=b.mode==='rest' && b.p.distanceToSquared(HOME.hole)<4
+    m[2].makeRotationFromEuler(rot.set(fan?-.57:.048+breath+(this.species==='worker'?(poised?.31:.15*this.airborne):0),
       this.bend+.45*b.waggle*Math.sin(t*tau*13),.04*Math.sin(t*2.4)))
     m[2].scale(X.set(1+.052*b.nectar+breath,1+.06*b.nectar+breath,
       (this.species==='queen'?1.63:1)+.112*b.nectar+breath*1.8)).setPosition(0,0,.123)
@@ -121,7 +127,7 @@ export class HeroBee {
       if(b.mode==='rest')E.lerp(delta.set(.145*s,.386,-.785),Math.max(0,Math.sin(t*3+s*1.6)))
     }
     E.sub(this.body.position).applyQuaternion(invBody)
-    E.lerp(delta.set(s*(.19+k*.083),-.228-k*.046,-.123+.357*k),this.airborne)
+    E.lerp(delta.set(s*(.19+k*.083+(k===2?.105:0)),-.228-k*.046,-.123+.357*k),this.airborne)
     A.set(.092*s,-.127,-.244+.146*k)
     B.set(.158*s,-.194,-.244+.156*k)
     D.copy(E).add(delta.set(-.07*s,.067,(1-k)*.099-.074*this.airborne))
@@ -133,10 +139,10 @@ export class HeroBee {
     C.lerpVectors(B,D,.5).addScaledVector(pole,h)
     bone(m[j],A,B);bone(m[j+1],B,C);bone(m[j+2],C,D,side);bone(m[j+3],D,E)
     if(k===2&&this.species==='worker'){
-      const load=Math.sqrt(b.basket)
+      const load=Math.sqrt(this.lastBasket)
       // 長軸沿脛節，向外側偏移，收腳時花粉不會浮在半空。
       bone(m[i<3?32:33],C,D,side)
-      m[i<3?32:33].scale(X.set(load,load,load/Math.max(.001,C.distanceTo(D))))
+      m[i<3?32:33].scale(X.set(load*1.16,load*1.12,load/Math.max(.001,C.distanceTo(D))))
         .setPosition(delta.lerpVectors(C,D,.61).addScaledVector(side,s*(.027+.043*load)))
     }
   }

@@ -1,4 +1,9 @@
-import { Group, Mesh, ShaderMaterial, Vector3 } from 'three'
+import { cling } from '../game/levels/rain'
+import { beeLight } from '../bees/workers'
+import { setReflection } from '../render/reflection'
+import { loadMaterials } from '../world/tex'
+import { sunHeight } from '../render/air'
+import { Group, Mesh, Quaternion, ShaderMaterial, Vector3 } from 'three'
 import { HeroBee } from '../bees/hero'
 import { CrowdView } from '../bees/crowd'
 import { SwarmView } from '../bees/swarm'
@@ -18,6 +23,8 @@ export class Stage {
   private views={ meadow:slot(), hive:slot() }
   private actors=new Group()
   private hero=new HeroBee()
+  private hangingPoint=new Vector3()
+  private hangingPose=new Quaternion()
   private walker={} as GameState['bee']
   private crowd=new CrowdView()
   private swarm=new SwarmView()
@@ -45,6 +52,10 @@ export class Stage {
     this.actors.add(this.hero.group,this.crowd.group,this.swarm.group,this.queen.group,
       this.hornet.group,this.trail.mesh,this.ring.mesh,this.fx.group)
   }
+  private loading?:Promise<void>
+  prepareAll(s:GameState){
+    return this.loading??=Promise.all([this.prepare('meadow',s),this.prepare('hive',s)]).then(()=>{})
+  }
   ready(_place:Place) { return this.views.meadow.compiled && this.views.hive.compiled }
   prepare(place:Place,s:GameState) {
     const job=this.views[place]
@@ -60,10 +71,11 @@ export class Stage {
     view.hidden=()=>hidden().concat(this.actors)
     job.more=true
     // 貼圖解碼與編譯互不依賴，慢網路上也能先用等待時間準備著色器。
-    const assets=view.ready
+    const assets=Promise.all([view.ready,loadMaterials(this.engine.renderer)])
     // 等分批建立的花冠和第二棵樹也入列，避免初次切鏡才出現新的材質組合。
     while(job.more) await new Promise(requestAnimationFrame)
     await Promise.all([assets,this.engine.compile(view)])
+    this.engine.warm(view,this.actors)
     job.compiled=true
   }
   more() {
@@ -76,10 +88,12 @@ export class Stage {
     const view=this.views[s.place].view!, cam=this.engine.cam, t=s.time
     if (this.actors.parent!==view.scene) view.scene.add(this.actors)
     this.engine.applyCam(s.cam)
+    setReflection(s)
     view.update(s,dt,cam)
     const hive=s.place==='hive', a=s.weather.sun
     if (hive) this.sun.set(-.4,.8,.5)
-    else this.sun.set(Math.sin(a),.68,-Math.cos(a)).normalize()
+    else this.sun.set(Math.sin(a),Math.tan(sunHeight(s.weather.day)),-Math.cos(a)).normalize()
+    beeLight.value.copy(this.sun).normalize()
     this.water.value=s.bee.water??0
     this.hero.group.visible=showBee
     this.hero.group.scale.setScalar(!hive && s.dance.on?1.68:1)
@@ -87,13 +101,18 @@ export class Stage {
       const b=s.bee
       // 行走時讓腳跟著步幅，深入花蕊才伸口器。模擬仍鎖在同一次採集動作。
       const walking=s.target?.icon==='foxglove' && b.mode==='collect' && (b.t<.42 || b.t>.88)
-      const pose=walking?Object.assign(this.walker,b):b
+      const hanging=s.level==='rain' && s.phase==='show' && s.target?.icon==='rain' && !hive
+      const pose=walking||hanging?Object.assign(this.walker,b):b
+      if(hanging){
+        cling(b.p,0,this.hangingPoint,this.hangingPose)
+        pose.p=this.hangingPoint;pose.q=this.hangingPose
+      }
       if(walking) pose.mode='walk'
       this.hero.update(pose,dt,t,this.sun)
     }
-    this.crowd.update(s.crowd,cam,t)
+    this.crowd.update(s.crowd,cam,t,!hive && s.swarm.on && s.crowd.n===12)
     this.swarm.update(s.swarm,t,cam)
-    this.queen.update(s.queen,t,this.sun)
+    this.queen.update(s.queen,t,this.sun,hive?s.bee.p:undefined)
     this.hornet.update(s.hornet,t,this.sun)
     const target=s.target
     if (target && target.place===s.place && (s.phase==='play'||s.phase==='intro')) {

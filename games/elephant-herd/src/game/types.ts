@@ -4,7 +4,7 @@ import type { Well } from '../world/land'
 export type Icon = 'stand' | 'walk' | 'mom' | 'twig' | 'tail' | 'suck' | 'spray' | 'mud' | 'ring' | 'sand' | 'lion' | 'charge' | 'listen' | 'family' | 'dig' | 'drink' | 'wade' | 'lift' | 'push' | 'shore' | 'snag' | 'tree' | 'baby' | 'rain'
 export type Kind = 'adult' | 'juv' | 'calf'
 /** 一頭象。el 負責動作與位置；其他是規則與畫面都要看的狀態 */
-export type Actor = { id: number; name: 'me' | 'gran' | 'mom' | 'sis' | 'aunt' | 'bro' | 'cousin' | 'friend' | 'newborn'; kind: Kind; el: Elephant; /** 目前縮放 */ S: number; /** 泡過水 0..1 */ wet: number; on: boolean; tint: number }
+export type Actor = { id: number; name: 'me' | 'gran' | 'mom' | 'sis' | 'aunt' | 'bro' | 'cousin' | 'friend' | 'newborn'; kind: Kind; el: Elephant; /** 目前縮放 */ S: number; /** 泡過水 0..1 */ wet: number; on: boolean; tint: number; fade?: number }
 export type BeastKind = 'lion' | 'zebra' | 'impala' | 'egret'
 /** 其他動物：鏡頭外也照算。act：stand 站、walk 走、run 跑、drink 低頭喝、crouch 壓低、flee 逃、fly 飛 */
 export type Beast = { kind: BeastKind; x: number; y: number; z: number; yaw: number; speed: number; act: 'stand' | 'walk' | 'run' | 'drink' | 'crouch' | 'flee' | 'fly'; S: number; t: number; on: boolean }
@@ -12,7 +12,7 @@ export type PropKind = 'twig' | 'snag' | 'log' | 'fruit'
 /** 會動的東西。lean 0..1＝枯樹倒了多少；held＝被誰的鼻子捲著 */
 export type Prop = { kind: PropKind; x: number; y: number; z: number; yaw: number; lean: number; held: number; S: number; on: boolean }
 export type FxKind = /** 腳步或撒沙的塵 */ 'dust' | 'sand' | /** 水花、噴水（dx dy dz 是方向與力道） */ 'spray' | 'splash' | 'mud' | 'leaf' | /** 低沉呼喚的地面波紋 */ 'rumble' | /** 做對了的光點 */ 'joy' | 'ripple'
-export type FxEvent = { k: FxKind; x: number; y: number; z: number; p: number; dx: number; dy: number; dz: number }
+export type FxEvent = { footprint?: number; heading?: number; k: FxKind; x: number; y: number; z: number; p: number; dx: number; dy: number; dz: number }
 export type SkyName = 'dawn' | 'morning' | 'dusk' | 'dry' | 'cloudy' | 'storm' | 'clear'
 /** 目前要去哪裡、做什麼。target 除了演出與結算，任何時候都不可以是 null */
 export type Guide = { target: { x: number; y: number; z: number; icon: Icon; /** 到達圈半徑 */ r: number } | null; /** 光路：xz 交錯，n 個點 */ path: Float32Array; n: number; steps: [Icon, Icon, Icon]; step: number; /** 這一步做到幾分（0..1，例如補了三個缺口中的兩個） */ part: number; parts: number }

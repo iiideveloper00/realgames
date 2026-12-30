@@ -23,6 +23,9 @@ export class Hud {
   private mx = 0
   private my = 0
   private prev?: Icon
+  private lastScale = -1
+  private lastAngle = NaN
+  private lastArrowOnly = false
   private lastDist = -1
   private age = 0
   private button = el('action')
@@ -98,11 +101,15 @@ export class Hud {
     visible(this.arrow,edge)
     if (edge) {
       const angle=arrowOnly?Math.atan2(ty-this.my,tx-this.mx):-p.angle
-      this.arrow.style.transform=`rotate(${angle}rad) translateX(${arrowOnly?0:36}px)`
+      if(Math.abs(angle-this.lastAngle)>.002 || !Number.isFinite(this.lastAngle) || arrowOnly!==this.lastArrowOnly){
+        this.lastAngle=angle
+        this.lastArrowOnly=arrowOnly
+        this.arrow.style.transform=`rotate(${angle}rad) translateX(${arrowOnly?0:36}px)`
+      }
     }
     this.badge.classList.toggle('near',close>.56)
     this.marker.classList.toggle('nudge',s.coach.nudge)
-    this.badge.style.transform=`scale(${scale})`
+    if(this.lastScale!==scale){this.lastScale=scale;this.badge.style.transform=`scale(${scale})`}
     this.age+=dt
     const cm=Math.max(0,Math.round(goal.dist))
     if (jump || this.age>=.09) {
@@ -156,7 +163,8 @@ export class Hud {
     } else if (k==='tap') { x=this.mx; y=this.my }
     const down=k==='stick' || (s.dance.phase==='beat' && s.dance.on ? s.dance.ring<.15 :
       s.beat.on ? s.beat.ring<.15 : t>.42 && t<.74)
-    this.hand.style.opacity=String(clamp((1.42-t)*4,0,1))
+    const opacity=String(Math.round(100*clamp((1.42-t)*4,0,1))/100)
+    if(this.hand.style.opacity!==opacity)this.hand.style.opacity=opacity
     move(this.hand,x,y+(down?0:-9),down?' scale(.89)':'')
   }
   update(s:GameState,dt:number) {

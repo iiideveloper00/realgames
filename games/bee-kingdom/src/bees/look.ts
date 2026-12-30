@@ -1,3 +1,4 @@
+import { loadMaterials } from '../world/tex'
 import * as T from 'three'
 import { COLS,ROWS,cellX,cellY,type GameState } from '../game/contract'
 import { rng } from '../game/field'
@@ -141,4 +142,4 @@ function frame(now:number){
   post.heat=s.weather.heat
   post.render(scene,cam)
 }
-r.setAnimationLoop(frame)
+void loadMaterials(r).then(()=>r.setAnimationLoop(frame))

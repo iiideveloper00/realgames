@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import type { Flower } from '../contract'
 import type { Sim } from '../sim'
 import { groundY } from '../field'
@@ -11,6 +11,19 @@ export function shelterPoint(f:Flower,out:Vector3) {
   out.copy(f.p).addScaledVector(f.n,-4)
   out.y-=f.r*.73
   return out
+}
+// Local coordinates of the curved sunflower leaf. Resting feet and leaf vertices
+// use the same height function. No change to shelterPoint or the arrival radius.
+export function leafHeight(x:number,z:number) {
+  return .66+.046*x*x+.11*z-.031*(z+2.2)**2
+}
+const down=new Vector3(),up=new Vector3(0,1,0),spin=new Quaternion()
+export function cling(anchor:Vector3,i:number,out:Vector3,q:Quaternion){
+  const a=i*2.399963,r=i?Math.sqrt((i+.93)/18.93):0
+  const x=4.36*r*Math.cos(a),z=-2.61+3.01*r*Math.sin(a)
+  out.set(x,leafHeight(x,z),z).add(anchor)
+  down.set(.092*x,-1,.11-.062*(z+2.2)).normalize()
+  q.setFromUnitVectors(up,down).multiply(spin.setFromAxisAngle(up,Math.PI+.65*Math.sin(a*3.1)))
 }
 function approach(g:Sim,f:Flower) {
   // 先繞到花瓣後緣，再往內鑽，不讓高度控制沿盤面穿下去。

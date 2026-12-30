@@ -4,13 +4,15 @@ import { Trunk } from './trunk'
 import { clamp, damp, lerp, smooth, wrap, TAU } from '../core/g'
 /**
  * 一頭象的動作：位置與轉向由外面給，這裡只負責「看起來像真的在走」。
- * 側序步行：左後 → 左前 → 右後 → 右前，支撐比永遠 ≥0.58，任何時候都有腳在地上，沒有騰空。站立腳鎖在世界座標。
+ * 側序步行：左後 → 左前 → 右後 → 右前，支撐比永遠 ≥0.56，任何時候都有腳在地上，沒有騰空。站立腳鎖在世界座標。
  */
 type Leg = { u: number; l: number; f: number; off: number; front: boolean; sx: number; L1: number; L2: number; a: number[]; b: number[]; home: number[]; ank: number[]; x: number; y: number; z: number; fx: number; fy: number; fz: number; swing: number; down: boolean; done: boolean; q1: number[]; q2: number[]; tilt: number }
 export type Ground = (x: number, z: number) => number
 const t0 = [0, 0, 0], t1 = [0, 0, 0], qa = [0, 0, 0, 1]
 export class Elephant {
   revision = 0
+  readonly pressure=new Float32Array(4)
+  get feet(){return this.legs as readonly Leg[]}
   pose: Pose; trunk: Trunk; x = 0; y = 0; z = 0; yaw = 0; /** 縮放：1＝成體 */ S = 1
   speed = 0; vx = 0; vz = 0; phase = Math.random(); amp = 0; private legs: Leg[] = []; private px = 0; private pz = 0; private pyaw = 0; turn = 0; private acc = 0; private t = Math.random() * 60; private fresh = true
   /** 耳朵：0 放鬆慢搧、1 全張開（警戒、威嚇） */ alert = 0; private al = 0; /** 趴下 0..1（1＝肚子貼地） */ lie = 0; /** 前腳先撐起來時，後半身還在地上（-1..1，正＝前低） */ rock = 0; /** 身體側傾、俯仰（弧度，外加的搖晃） */ roll = 0; pitch = 0
@@ -19,7 +21,7 @@ export class Elephant {
   private ex = [0, 0]; private ev = [0, 0]; private tail = [0, 0, 0, 0, 0, 0, 0, 0]; private belly = 0; private bv = 0; private gy = 0; private gp = 0; private gr = 0; private i: Record<string, number>; H: number; wet = 0; private kneel = 0
   constructor(public skel: Skel, S: number, private ground: Ground, skill = 1) {
     this.pose = new Pose(skel); this.trunk = new Trunk(this.pose); this.trunk.skill = skill; this.S = S; this.H = skel.meta.hip; const I = this.i = skel.idx, r = skel.rest, v = (n: string) => [r[I[n] * 3], r[I[n] * 3 + 1], r[I[n] * 3 + 2]]
-    for (const [k, off, front] of [['h', 0, false], ['f', 0.25, true]] as const) for (const [sd, o2] of [['.L', 0], ['.R', 0.5]] as const) {
+    for (const [k, off, front] of [['h', 0, false], ['f', 0.16, true]] as const) for (const [sd, o2] of [['.L', 0], ['.R', 0.5]] as const) {
       const A = v(k + 'a' + sd), B = v(k + 'b' + sd), C = v(k + 'c' + sd)
       this.legs.push({ u: I[k + 'a' + sd], l: I[k + 'b' + sd], f: I[k + 'c' + sd], off: off + o2, front, sx: Math.sign(A[0]), L1: Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), L2: Math.hypot(C[0] - B[0], C[1] - B[1], C[2] - B[2]), a: [B[0] - A[0], B[1] - A[1], B[2] - A[2]], b: [C[0] - B[0], C[1] - B[1], C[2] - B[2]], home: [C[0], 0, C[2]], ank: C, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, swing: 0, down: true, done: false, q1: [0, 0, 0, 1], q2: [0, 0, 0, 1], tilt: 0 })
     }
@@ -39,7 +41,7 @@ export class Elephant {
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), fwd = this.vx * sy + this.vz * cy; this.speed = Math.hypot(this.vx, this.vz); this.acc = damp(this.acc, ((this.vx - ovx) * sy + (this.vz - ovz) * cy) / dt / S, 8, dt)
     this.turn = damp(this.turn, wrap(this.yaw - this.pyaw) / dt, 8, dt); this.pyaw = this.yaw
     // ---- 步頻：步幅隨速度加長，再快就靠步頻
-    const veff = this.speed + Math.abs(this.turn) * h * 0.42, moving = veff > h * 0.05 && this.lie < 0.35, fr = veff * veff / (9.81 * h), run = smooth(0.25, 1.1, fr), duty = lerp(0.76, 0.56, run), /* 站立期腳掃過的距離不超過腿搆得到的範圍 */ lam = Math.min(clamp(1.66 * Math.pow(Math.max(fr, 1e-4), 0.24), 0.5, 2.0), 0.80 / duty) * h, freq = moving ? veff / lam : 0
+    const veff = this.speed + Math.abs(this.turn) * h * 0.42, moving = veff > h * 0.05 && this.lie < 0.35, fr = veff * veff / (9.81 * h), run = smooth(0.25, 1.1, fr), duty = lerp(0.76, 0.56, run), /* 站立期腳掃過的距離不超過腿搆得到的範圍 */ lam = Math.min(clamp(1.66 * Math.pow(Math.max(fr, 1e-4), 0.24), 0.5, 2.0), (0.80 - .065 * clamp(Math.abs(this.turn))) / duty) * h, freq = moving ? veff / lam : 0
     this.amp = damp(this.amp, moving ? 1 : 0, 5, dt); this.phase = (this.phase + freq * dt) % 1
     let gF = 0, gH = 0, gL = 0, gR = 0; const up = 1 - this.lie
     for (const L of this.legs) {
@@ -61,6 +63,10 @@ export class Elephant {
       }
       const g = L.down ? L.y : this.ground(X, Z); if (L.front) gF += g / 2; else gH += g / 2; if (L.sx > 0) gL += g / 2; else gR += g / 2
     }
+    for(let j=0;j<4;j++){
+      const leg=this.legs[j]
+      this.pressure[j]=damp(this.pressure[j],leg.down?1:0,leg.down?24:14,dt)
+    }
     const gt = (gF + gH) / 2; this.gy = this.fresh ? gt : damp(this.gy, gt, 9, dt); this.y = this.gy
     const wide = (this.legs[2].home[2] - this.legs[0].home[2]) * S; this.gp = damp(this.gp, clamp(-Math.atan2(gF - gH, wide), -0.5, 0.5), 6, dt); this.gr = damp(this.gr, clamp((gR - gL) / (h * 0.7), -0.25, 0.25), 5, dt)
     this.fresh = false; if (lite) return
@@ -78,7 +84,7 @@ export class Elephant {
     // 耳朵：慢慢搧（大的更慢），警戒張開
     this.al = damp(this.al, this.alert, 5, dt); const fq = lerp(2.6, 1.5, smooth(0.3, 1, S)) , fl = Math.max(0, Math.sin(t * 0.33 + this.S * 9)) * 0.5 + 0.5
     for (const [j, n, m, sd] of [[0, 'ea.L', 'eb.L', 1], [1, 'ea.R', 'eb.R', -1]] as const) {
-      const flap = Math.sin(t * fq + j * 0.25) * 0.24 * fl * (1 - this.al * 0.75), tg = lerp(-0.34 + flap, 0.42, this.al) - A * run * 0.12 + this.belly * 0.5
+      const flap = Math.sin(t * fq + j * (.37+.22*Math.sin(t*.73))) * 0.24 * fl * (1 - this.al * 0.75), tg = lerp(-0.34 + flap, 0.42, this.al) - A * run * 0.12 + this.belly * 0.5
       const K = 55; this.ev[j] += ((tg - this.ex[j]) * K - this.ev[j] * 6.5) * dt; this.ex[j] += this.ev[j] * dt; P.e(I[n], 0, this.ex[j] * sd, 0); P.e(I[m], 0, clamp(-this.ev[j] * 0.085 + this.ex[j] * 0.25, -0.5, 0.5) * sd, 0)
     }
     // 尾巴

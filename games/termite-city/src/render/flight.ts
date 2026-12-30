@@ -1,3 +1,4 @@
+import {models,batch} from './scenery'
 import * as T from 'three'
 import {clamp,mix,rng,V} from '../core/math'
 import {Walker} from '../sim/walker'
@@ -17,13 +18,13 @@ function flock() {
   const count=5230
   for (let i=0;i<count;i++) {
     const start=pos.length/3
-    const id=i%3,smoke=i>=4630
+    const id=i%3,smoke=i>=4630,aloft=i>=30 && i<930
     const launch=smoke?3+random()*9:i<30?i*.154:1.6+Math.pow(random(),.62)*10.6
     const lane=smoke?3+id:id+3*Math.floor(random()**2*3)
     const seed=random()
     const add=(x:number,y:number,z:number,wing:number,u:number,v:number)=>{
       pos.push(x,y,z)
-      seeds.push(smoke?-lane:lane,launch,seed,wing)
+      seeds.push(aloft?10+id:smoke?-lane:lane,aloft?-launch:launch,seed,wing)
       uv.push(u,v)
     }
     if (i<30) {
@@ -75,6 +76,15 @@ function flock() {
           p=vec3(port*44.-14.,high*(.55+.08*port),-50.+port*6.)+
             vec3(2.*sin(a)+eddy*width,3.2*t,-t*2.)*v;
         }
+        // A preceding wave is already circling on the first frame. The
+        // three depth bands drift across the launch plume independently.
+        bool circling=lane>=10.;
+        if(circling){
+          float depth=6.+(lane-10.)*14.+k*9.;
+          float angle=seed.y*4.13+k*13.+age*(.22+.16*k);
+          p=vec3(depth*(.89*sin(angle)-.16),high+depth*(.025+.39*fract(67.*k)+.07*sin(angle*3.)),
+            -depth*(.82+.21*cos(angle)));
+        }
         float beat=sin(age*(27.+k*9.)+k*123.);
         vec3 b=position;
         float sail=abs(seed.w);
@@ -82,14 +92,14 @@ function flock() {
         b.y+=sail*(abs(b.x)*beat+1.5);
         b.yz=mat2(.74,.67,-.67,.74)*b.yz;
         b.z=-b.z;
-        float size=distant?.05:(.03+.022*k)*(.8+.34*t);
+        float size=circling?.054+.041*fract(36.*k):distant?.067:(.03+.022*k)*(.8+.34*t);
         float shine=pow(max(.0,dot(normal,normalize(vec3(.25,.78,.56)))),16.);
         vec3 body=vec3(.043,.016,.012)+vec3(.25,.19,.15)*shine;
         // Wings flash gold only for the instant they face the sun.
         float flare=pow(.5+.5*beat,5.);
         tint=mix(body,mix(vec3(.42,.25,.17),vec3(2.7,1.18,.24),flare),sail);
         st=uv;
-        alpha=step(0.,span)*mix(.95,.26+.6*flare,sail)*(1.-smoothstep(11.,15.,t));
+        alpha=step(0.,span)*mix(.95,.32+.48*flare,sail)*(circling?1.:1.-smoothstep(11.,15.,t));
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p+size*b,1.);
         if(span<0.) gl_Position=vec4(2.,2.,2.,1.);
       }`,
@@ -146,9 +156,21 @@ export class Flight {
       this.distant.setMatrixAt(i+1,o.matrix)
     }
     this.distant.instanceMatrix.needsUpdate=true
+    if(models.size && this.distant.visible) {
+      this.distant.visible=false
+      const m=batch('sand',3)
+      for(let i=-1;i<=1;i++) {
+        o.position.set(i*44-14,-.45,-50+i*6)
+        o.rotation.set(.03*i,i*2.3,0)
+        o.scale.set(14,H*(.55+.08*i)+.45,12)
+        o.updateMatrix()
+        m.setMatrixAt(i+1,o.matrix)
+      }
+      this.group.add(m)
+    }
     const a=this.hero
     a.size=.119
-    a.p.set(-.74,H+.14,1.62)
+    a.p.set(0,H+.015,0)
     a.n.set(0,1,.14).unit()
     a.f.set(.17,.24,-1).unit()
     this.worker.add(a,-.48)
@@ -166,11 +188,12 @@ export class Flight {
     this.flakes.instanceMatrix.needsUpdate=true
     const u=clamp((t-3.5)/10.5),k=u*u*(3-2*u)
     const d=clamp(t/5)
-    camera.position.set(-.7+k*19,H+1.08+d*1.8-k*33,4.25+d*3+k*92)
-    camera.lookAt(mix(-.5,-15,k),H+1.12+d*2.6-k*15,-1-k*8)
+    camera.position.set(-.7+k*19,H+2.65+d*2.2-k*35,7.4+d*4+k*88)
+    camera.lookAt(mix(-.5,-15,k),H+2.12+d*2.25-k*17,-1-k*8)
   }
   dispose() {
     this.group.removeFromParent()
+    for(const m of this.group.children) if(m instanceof T.InstancedMesh && m.geometry.userData.packed) m.dispose()
     for (const b of [this.worker,this.patch]) b.mesh.geometry.dispose()
     for (const o of [this.cloud,this.distant,this.flakes]) {
       o.geometry.dispose()

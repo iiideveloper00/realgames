@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { branchSpine as spine,branchRadius,branchForks } from '../game/obstacles'
 import { groundY,HOME,NEWHOME,rng } from '../game/field'
-import { batch,flush,mat,put,rot,scale,Surface,tau,up,v } from './surface'
+import { flush,mat,put,rot,scale,Surface,tau,up,v } from './surface'
 
 function bough(g:Surface,a:T.Vector3,b:T.Vector3,r:number,end:number,lift:number,rows=9) {
   const axis=b.clone().sub(a).normalize(), length=b.distanceTo(a)
@@ -16,13 +16,13 @@ function bough(g:Surface,a:T.Vector3,b:T.Vector3,r:number,end:number,lift:number
   })
 }
 
-export function oak(scene:T.Scene,m:T.Material,leaves:T.Material,second:boolean){
+export function oak(scene:T.Scene,m:T.Material,canopy:T.InstancedMesh,second:boolean){
   const rnd=rng(second?887:552), g=new Surface(), home=second?NEWHOME:HOME
   const hole=home.hole, base=second?NEWHOME.p:new T.Vector3()
   const dir=second?1:-1,R=Math.abs(hole.z-base.z),H=hole.y
   const arc=10/R
   function bark(p:T.Vector3,uv:T.Vector2,a:number,y:number) {
-    const k=Math.min(1,Math.max(Math.abs(y-H)/18,Math.abs(Math.atan2(Math.sin(a),Math.cos(a)))*R/13))**2
+    const k=T.MathUtils.smoothstep(Math.hypot((y-H)/19,2*Math.sin(.5*a)*R/14),.47,1.35)
     const root=Math.max(0,1-Math.max(0,y)/85)**2
     const bend=Math.max(0,y-H-15)
     const knot=Math.exp(-((y-H-29)**2)/87-12*(1-Math.cos(a-.53)))+
@@ -49,39 +49,75 @@ export function oak(scene:T.Scene,m:T.Material,leaves:T.Material,second:boolean)
       hole.z+dir*(.28*Math.cos(3*a)+.18*Math.sin(7*a)))
   }
   const dest=new T.Vector3()
-  g.grid(48,12,4,(u,t,p,uv)=>{
+  // Only the fallback needs the transition to the rectangular topology of the shell.
+  // The scan intersects the oval below its rolled shoulder, before that transition.
+  function collar(u:number,t:number,p:T.Vector3,uv:T.Vector2){
     // 均勻走過外框的邊，四個角與相鄰樹皮共用座標。
     const a=u*tau,c=Math.cos(a),s=Math.sin(a)
     const side=Math.round(u*4),edge=2*(u*4-side),axis=side*Math.PI*.5
     lip(a,p)
     bark(dest,uv,arc*(Math.cos(axis)-edge*Math.sin(axis)),H+12*(Math.sin(axis)+edge*Math.cos(axis)))
-    p.lerp(dest,t)
-    const fold=Math.sin(Math.PI*t),knot=Math.max(0,-s)**5
-    const roll=(2.05+.61*Math.sin(5*a)+.31*Math.sin(13*a+t*5))*Math.sin(Math.PI*Math.min(1,t*2.1))
-    p.z+=dir*(roll*(1-.78*knot)+.37*fold*Math.sin(15*a+3*t)+knot*8.8*fold**.74)
-    // 保留熱球下緣的淨空（集合點 y=117.65、半徑 4.43）。
-    p.y+=knot*1.27*fold
-    p.x+=knot*4.3*c*fold
-    uv.set(Math.atan2(p.x-hole.x,dir*(p.z-base.z))/tau*7,(p.y+knot*fold*3.2)*.021)
+    const blend=T.MathUtils.smoothstep(t,.68,1)
+    const w=1+.054*Math.sin(7*a+.8)+.029*Math.cos(11*a)
+    const reach=Math.min(1,t/.73)
+    p.x+=reach*(hole.x+7.85*c*w-p.x)
+    p.y+=reach*(H+10.48*s*w-p.y)
+    const roll=Math.sin(Math.PI*Math.min(1,t/.64))**1.42
+    const ridge=(1.48+.34*Math.sin(5*a)+.18*Math.sin(13*a+3*t))*roll
+    const knot=Math.max(0,-s)**4*roll
+    p.z+=dir*(ridge+5.82*knot-.5*(p.x-hole.x)**2/R-2.65*reach**3)
+    p.y+=knot*(1.06+.17*Math.sin(19*a)+.08*Math.sin(a*43+4*t))
+    p.x+=knot*2.3*c
+    p.lerp(dest,blend)
+    uv.set(T.MathUtils.lerp((p.x-hole.x)/R/tau*7,uv.x-(uv.x>3.5?7:0),blend),
+      T.MathUtils.lerp((p.y+knot*2.9)*.021,uv.y,blend))
+  }
+  const sides=second?48:96
+  // 外框仍接原本每邊 12 段的樹幹。新頂點落在相鄰舊頂點的連線上。
+  const nextEdge=new T.Vector3(),edgeUV=new T.Vector2()
+  g.grid(sides,6,4,(u,t,p,uv)=>{
+    if(t===1 && sides===96 && Math.round(u*sides)%2){
+      collar(u-1/sides,1,p,uv)
+      collar(u+1/sides,1,nextEdge,edgeUV)
+      p.lerp(nextEdge,.5);uv.lerp(edgeUV,.5)
+    }else collar(u,(2+t)/3,p,uv)
   })
-  // 樹脂只覆在裂縫內側。沿著內壁變寬變窄，並非套在樹幹上的圓環。
+  const shellEnd=g.indexCount
+  g.grid(sides,12,4,(u,t,p,uv)=>collar(u,2*t/3,p,uv))
+  // 樹脂只覆在裂縫內側。
   function throat(a:number,d:number,p:T.Vector3) {
     lip(a,p)
     const ridge=Math.sin(Math.min(1,d/2.1)*Math.PI)*(.31+.11*Math.cos(7*a))
     p.x+=(p.x-hole.x)*(.037*d-ridge*.26)
     p.y+=(p.y-H)*(.036*d-ridge*.16)
+    const furrow=d*.018*Math.sin(15*a+.26*d)+.064*Math.sin(27*a+.31*d)*Math.min(1,d)
+    p.x+=furrow*Math.cos(a)
+    p.y+=furrow*Math.sin(a)
     p.z-=dir*d
   }
   function resin(a:number){return .93+.52*Math.sin(3*a)+.22*Math.cos(9*a)+.14*Math.cos(17*a)}
-  for(let i=0;i<2;i++)g.grid(48,i?8:4,i?4:5,(u,t,p,uv)=>{
+  // 洞內最靠近鏡頭。沿深度加密，兩段共用同一圈，保留洞口與外圈接縫。
+  for(let i=0;i<2;i++)g.grid(sides,i?13:6,i?4:5,(u,t,p,uv)=>{
     const a=u*tau,r=resin(a),d=i?r+(19-r)*t:r*t
     throat(a,d,p)
-    uv.set(2*u,i?d*.058:t)
+    uv.set(u,d*.034)
   })
-  g.grid(48,4,6,(u,t,p)=>{
+  g.grid(sides,4,6,(u,t,p)=>{
     throat(u*tau,19,p)
     p.sub(hole).multiplyScalar(t).add(hole);p.z-=dir*(1-t)*21
   })
+  // Propolis beads are recessed into the inner lip.
+  const anchor=new T.Vector3()
+  for(let j=0;j<34;j++){
+    const a=j*2.39996,size=.035+.143*rnd()
+    throat(a,resin(a)*.36,anchor)
+    g.grid(6,3,5,(u,t,p)=>{
+      const rad=size*Math.sin(t*Math.PI)
+      p.set(rad*Math.sin(u*tau),size*(2.7*t-1.9),rad*Math.cos(u*tau)).add(anchor)
+    })
+  }
+  // Keep the original seed sequence for the branches after removing loose plates.
+  for(let j=0;j<84*4;j++)rnd()
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3()
   for(let j=0;j<10;j++){
     const angle=tau*(j+rnd()*.52)/10,d=85+rnd()*74,x=Math.sin(angle),z=Math.cos(angle)
@@ -90,8 +126,6 @@ export function oak(scene:T.Scene,m:T.Material,leaves:T.Material,second:boolean)
     b.y=groundY(b.x,b.z)-4
     bough(g,a,b,13+rnd()*9,2,-11)
   }
-  const canopy=batch(new T.PlaneGeometry(1,1),leaves,600,scene)
-  canopy.renderOrder=1
   const e=new T.Euler(),fork=new T.Vector3()
   function cluster(center:T.Vector3,size:number){
     // 內層交叉葉幕較暗，外層往受光面拱起；保留斜躺的葉片給仰視鏡頭。
@@ -146,6 +180,9 @@ export function oak(scene:T.Scene,m:T.Material,leaves:T.Material,second:boolean)
   cluster(b.set(base.x,652,base.z),284)
   flush(canopy)
   const mesh=new T.Mesh(g.geometry(),m)
+  mesh.userData.shellEnd=shellEnd
+  const geo=mesh.geometry
+  for(let i=0;i<shellEnd;i++)geo.attributes.part.setX(geo.index!.getX(i),14)
   mesh.receiveShadow=true
   scene.add(mesh)
 }

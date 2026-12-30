@@ -1,4 +1,4 @@
-"""把參考圖做成毛色圖集 public/tex/coat.webp（1024×1024）：上半＝身體側面，左下＝臉正面，右下＝頭側面。背景往外補毛色，投影稍微超出輪廓也不會露灰底。"""
+"""把參考圖做成毛色圖集 art/tex/coat.webp（1024×1024）：上半＝身體側面，左下＝臉正面，右下＝頭側面。背景往外補毛色，投影稍微超出輪廓也不會露灰底。"""
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -25,4 +25,4 @@ yt = [.95,.931,.835,.784,.718,.69]
 def side(u, v):
     z = .46 + u * .44; y = .95 - v * .26; py = np.interp(-y, [-q for q in yt], [40, 72, 245, 372, 478, 530]) + (z - .72) * 0; ear = np.clip((.70 - z) / .13, 0, 1) * np.clip((.90 - y) / .05, 0, 1); return X[0]*z + X[1]*np.clip(y, .74, .90) + X[2], py + ear * 12
 out[512:, 512:] = warp(S, 512, 512, side)
-im = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)); im.save(R / 'art/raw/coat.png'); im.save(R / 'public/tex/coat.webp', quality=88); print('coat', (R / 'public/tex/coat.webp').stat().st_size // 1024, 'KB')
+im = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)); im.save(R / 'art/raw/coat.png'); im.save(R / 'art/tex/coat.webp', quality=88); print('coat', (R / 'art/tex/coat.webp').stat().st_size // 1024, 'KB')

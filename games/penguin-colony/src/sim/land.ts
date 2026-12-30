@@ -223,27 +223,30 @@ function procession(g:Game,j:number,i:number){
   b[i+B.HEADY]=speed?0:Math.sin(g.frame.t*2)
 }
 function children(g:Game,j:number,i:number){
-  const b=g.b,s=g.s,own=j===1,seed=b[i+B.SEED],sea=g.film==='sea',x=4+(own?.66:((j-2)%29-14)*.61)
-  const row=own?0:Math.floor((j-2)/29),end=edgeZ(x)+.55+.55*row
-  const delay=own?.68:1.34+(j-2)*5.52/(g.n-2)+b[i+B.SEED]*.18
+  // 每排交錯起跳，最後一排留到遠景收尾。後排先走到冰緣再跳。
+  const b=g.b,s=g.s,own=j===1,seed=b[i+B.SEED],sea=g.film==='sea',x=4+(own?.66:((j-2)*11%29-14)*.61)
+  const row=own?0:Math.floor((j-2)/29),edge=edgeZ(x)+.48
+  const interval=7.58/Math.max(1,g.n-2)
+  const delay=own?.68:1.34+(j-2)*interval+seed*.07
   if(sea&&s.filmT>=delay){
-    const t=s.filmT-delay, dz=t*3.7+Math.min(row*.55,t*row*.66)
-    const z=end-dz,arc=z*.92+seed*6.3,late=s.filmT>5.6&&t>1.6
+    const t=s.filmT-delay,z=edge-t*(3.9+seed*.65),arc=z*.92+seed*6.3,late=s.filmT>5.6&&t>1.6
     const y=t<.88?.93+2.48*t-5.82*t*t:late?.95*Math.sin(arc)-.42:-1.4-1.5*Math.min(1,(t-.88)*.9)+.35*Math.sin(t*2+seed*6)
-    if(t>=.67&&t<.67+dt)g.emit('splash',x,0,z,.62).up=false
+    if(t>=.67&&t<.67+dt)g.emit('splash',x,0,z,s.filmT>5.6?.88:.62).up=false
+    if(late&&b[i+1]>=0&&y<0&&seed<.4)g.emit('splash',x,0,z,.3).up=false
     b[i]=x;b[i+1]=y;b[i+2]=z;b[i+3]=PI;b[i+B.PITCH]=late?1.571+.75*Math.cos(arc):t<1.5?clamp(t*3,0,2.12):2.12+(1.55-2.12)*clamp((t-1.5)*2)
-    if(late&&y<.02&&y>-.1&&seed<.4)g.emit('splash',x,0,z,.3).up=false
-    if(t>.8&&t<2.4&&g.tick%5===j%5)g.emit('bubbles',x,y,z,.5)
+    // 轉回岸上後，別讓水面下看不見的泡泡占滿水花粒子池。
+    if(g.frame.under&&t>.8&&t<2.4&&g.tick%5===j%5)g.emit('bubbles',x,y,z,.5)
     b[i+B.FLIP]=.92;b[i+B.FLAP]=Math.sin(t*17)*.73;b[i+B.GAIT]=0
   }else{
-    const z=Math.max(end,g.z+.56+row*.83)
+    const z=sea?edge+.55*Math.min(row,(delay-s.filmT)/(29*interval)):Math.max(edge+.55*row,g.z+.56+row*.83)
     const toX=own&&!sea?g.x+.69:x
-    follow(g,i,toX,z,own?4.2:2.7,b[B.PITCH]>.65?1:0)
+    follow(g,i,toX,z,own||sea?4.2:2.7,b[B.PITCH]>.65?1:0)
     if(g.s.stage===2)b[i+B.HEADY]=own?1.1:Math.sin(g.frame.t*4+j)*.54
   }
 }
 export function crowd(g:Game){
   const b=g.b,l=g.level,s=g.s,t=g.frame.t
+  if(l===6&&g.mode==='win')return // 結算底圖停在入水途中，別把泳姿切回站姿。
   for(let j=1;j<g.n;j++){
     const i=j*BN
     if(j===g.older){follow(g,i,g.x+.82,g.z+(l===1?-.6:.8),11,b[B.PITCH]>.6?1:0);continue}
@@ -271,6 +274,9 @@ export function landFilm(g:Game){
   switch(g.film){
     case 'aurora':
       f.mood2='aurora';f.moodK=clamp(t/4);f.wind=clamp(.36-t*.24)
+      b[B.GAIT]=0;b[B.TUCK]=1-.82*clamp(t/2)
+      b[B.HEADY]=0;b[B.HEADP]=.92*clamp((t-6.3)/1.05)
+      b[B.EGG]=.35+.65*clamp((t-5.9)/.7)
       if(t>=7.4&&t<7.4+dt)g.emit('crack',g.x,g.y+.2,g.z)
       break
     case 'meet':

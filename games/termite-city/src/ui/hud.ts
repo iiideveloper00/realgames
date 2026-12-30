@@ -7,7 +7,7 @@ import type {Game} from '../sim/level'
 const cursor=new T.Vector3()
 const dir=new V()
 const labels={scoop:'啣泥',stick:'黏泥',dig:'挖開',bang:'敲頭',guard:'堵洞',fly:'展翅'}
-const marker=el('goal'),hand=el('hand'),action=el('act')
+const marker=el('goal'),hand=el('hand'),action=el('act') as HTMLButtonElement
 const arrow=marker.querySelector('b')!,distance=marker.querySelector('small')!
 let prev='',lastStep=-1,lastDist=-1,lastCount=-1
 arrow.innerHTML=icon('arrow')
@@ -47,7 +47,8 @@ export function hud(g:Game,cam:T.Camera,touch:Touch) {
       return '<i class="'+status+'">'+icon(i<g.step?'yes':s)+holes+'</i>'
     }).join('')
   }
-  if (action.hidden===g.near) action.hidden=!g.near
+  if (action.hidden) action.hidden=false
+  if (action.disabled===g.near) action.disabled=!g.near
   const w=innerWidth,h=innerHeight
   const p=goal.p
   cursor.set(p.x,p.y+1.6,p.z).project(cam)
@@ -77,9 +78,10 @@ export function hud(g:Game,cam:T.Camera,touch:Touch) {
   hand.classList.toggle('tap',g.near)
   const left=g.near?touch.swap:!touch.swap
   const held=touch.active>=0 && !g.near
-  const ax=held?touch.x:left?84:w-72
-  const ay=held?touch.y:h-72
-  hand.style.transform='translate('+(ax-21)+'px,'+(ay-6)+'px)'
+  const ax=touch.x,ay=touch.y
+  const transform=held?'translate('+(ax-21)+'px,'+(ay-6)+'px)':
+    'translate('+(left?'calc(var(--l) + 31px)':'calc(100vw - var(--r) - 73px)')+',calc(100vh - var(--b) - 58px))'
+  if (hand.style.transform!==transform) hand.style.transform=transform
   const point=guide.path[Math.min(2,guide.path.length-1)]??p
   dir.copy(point).add(hero.p,-1)
   const a=dir.dot(touch.data.right),b=dir.dot(touch.data.up)

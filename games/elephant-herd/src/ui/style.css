@@ -53,3 +53,6 @@ u.done{background:var(--glow)}
 #boot button svg{width:34px;height:34px}
 @media(max-height:345px){#marker b{width:38px;height:38px}#steps{top:calc(var(--t) + 6px)}#title{top:calc(var(--t) + 57px)}#tools{gap:9px}}
 @media(prefers-reduced-motion:reduce){.jump b{animation:none}}
+
+#play.loading::after{content:"";position:absolute;inset:-9px;border:4px solid #fff0;border-top-color:#fff5cc;border-right-color:#fff5cc;border-radius:50%;animation:preparing .85s linear infinite}
+@keyframes preparing{to{transform:rotate(360deg)}}

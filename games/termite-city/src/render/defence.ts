@@ -5,6 +5,7 @@ import {Walker} from '../sim/walker'
 import {Batch} from './insects'
 import {Aardvark} from './aardvark'
 import {lampTints,localLights} from './mudmat'
+import {tile} from '../core/ktx'
 import {daylight} from './look'
 
 class Guards {
@@ -27,12 +28,16 @@ class Guards {
   }
   update(g:Siege) {
     const a=this.a,t=g.time,n=g.count,age=t-g.last
+    let index=0
     const place=(b:Batch,x:number,z:number,dx:number,dz:number,size:number)=>{
       a.p.set(x,slope(z),z)
       a.p.y-=g.field.sample(a.p)
       g.field.grad(a.p,a.n)
       a.f.set(dx,0,dz).plane(a.n).unit()
-      a.size=size
+      const individual=Math.sin(index++*17.43)
+      a.size=size*(1+.065*individual)
+      a.tint=1+.12*individual
+      a.phase+=individual*.51
       b.add(a)
       this.shade.add(a)
     }
@@ -109,7 +114,7 @@ export class Defence {
     const style=daylight[2]
     scene.fog=new T.FogExp2(style.fog,style.density)
     // Daylight behind the snout reads as sky, not as a hole in the picture.
-    scene.background=new T.Color(g.level===5?0xb8682f:style.fog)
+    scene.background=new T.Color(g.level===5?0xb3d9f2:style.fog)
     scene.userData.open=false
     const hemi=scene.children.find(o=>o instanceof T.HemisphereLight) as T.HemisphereLight
     hemi.color.setHex(style.sky)
@@ -117,22 +122,23 @@ export class Defence {
     sun.color.setHex(style.sun)
     Object.assign(sun.shadow.camera,{left:-41,right:41,top:41,bottom:-41,far:160})
     sun.shadow.camera.updateProjectionMatrix()
-    if (g.level===5) this.predator=new Aardvark()
-    else {
+    if (g.level===5) {
+      this.predator=new Aardvark()
+      const photo=tile('pano_gold')
+      this.sky=new T.Mesh(new T.PlaneGeometry(220,82),new T.MeshBasicMaterial({map:photo.value,fog:false,color:0xaac6e0}))
+      this.sky.material.onBeforeRender=()=>{ this.sky!.material.map=photo.value }
+      this.group.add(this.sky)
+    } else {
       this.guard=new Guards(g)
       // The rain front itself, seen through the three doors at the top.
-      const map=new T.Texture()
-      map.colorSpace=T.SRGBColorSpace
+      const map=tile('pano_storm').value
       this.sky=new T.Mesh(new T.PlaneGeometry(420,190),new T.MeshBasicMaterial({map,fog:false,side:T.BackSide,color:0xd8d8e8}))
       this.sky.position.set(0,-6,190)
       this.sky.visible=false
       this.group.add(this.sky)
-      new T.ImageLoader().load('./tex/pano_storm.webp',img=>{
-        if (!this.group.parent) return
-        map.image=img
-        map.needsUpdate=true
-      },undefined,()=>{})
+      this.sky.material.onBeforeRender=()=>{ this.sky!.material.map=tile('pano_storm').value }
     }
+    this.sky.renderOrder=100
     this.rings.frustumCulled=false
     this.group.add((this.predator??this.guard!).group,this.rings)
     scene.add(this.group)
@@ -150,11 +156,14 @@ export class Defence {
       lamp[1].set(p.x,p.y,p.z+4,24)
     }
     const glare=g.level===5 && g.age>2.4 && !g.finish
+    if(glare) lampTints.value[0].set(1,.84,.61)
+    if(this.predator) this.sky!.position.set(b.x,b.y-2,b.z-36)
     lamp[0].set(b.x,b.y+4,b.z+4,glare?42-5*Math.max(0,g.repair):19)
     if (g.level!==6 || g.count<12 || g.count>=15) lamp[1].set(h.x,h.y+6,h.z,16)
     lamp[2].set(g.origin.x,3,g.origin.z,Math.max(0,1-g.drumming/3)*24)
     lamp[3].set(h.x,h.y+2,h.z-5,g.carrying?10:0)
-    if (this.sky) this.sky.visible=g.climbing
+    scene.userData.hour=g.climbing?'storm':'nest'
+    if (this.sky) this.sky.visible=!!this.predator || g.climbing
     if (g.climbing) {
       lampTints.value[0].set(.62,.78,1)
       lamp[2].set(0,35,73,31)
@@ -185,6 +194,9 @@ export class Defence {
         const u=clamp((g.finish-2.7)/1.6)
         cam.position.set(p.x+4*u,p.y+3+5*u,p.z+17+20*u)
         cam.lookAt(p.x,p.y+3-7*u,p.z+11*u)
+      } else if (g.preview==='tongue') {
+        cam.position.set(p.x-14*s,11,p.z+33)
+        cam.lookAt(p.x+14*s,6,p.z+13)
       } else if (g.opening) {
         cam.position.set(p.x+8*s,13,p.z+29)
         cam.lookAt(p.x,p.y,p.z)
@@ -204,7 +216,6 @@ export class Defence {
   }
   dispose() {
     this.guard?.dispose()
-    this.sky?.material.map?.dispose()
     this.group.removeFromParent()
     this.group.traverse(o=>{
       if (o instanceof T.InstancedMesh) o.dispose()

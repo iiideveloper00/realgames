@@ -1,9 +1,9 @@
-"""art/img/*.png → public/tex/*.webp。沙、龜裂地、土牆、樹皮做成可平鋪；草去黑底留透明並把草色往外推。"""
+"""art/img/*.png → art/tex/*.webp。沙、龜裂地、土牆、樹皮做成可平鋪；草去黑底留透明並把草色往外推。"""
 from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter
-R = Path(__file__).resolve().parent.parent; T = R / 'public/tex'; T.mkdir(exist_ok=True)
+R = Path(__file__).resolve().parent.parent; T = R / 'art/tex'; T.mkdir(exist_ok=True)
 def load(n, s): return np.asarray(Image.open(R / f'art/img/{n}.png').convert('RGB').resize(s, Image.LANCZOS), np.float32) / 255
 def tile(a, m=48):
     """邊緣和對邊交疊漸變；再拿掉大範圍明暗，鋪開才看不出重複"""

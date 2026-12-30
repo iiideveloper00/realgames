@@ -1,3 +1,4 @@
+import {cloudSamples} from './cloudSamples'
 import * as THREE from 'three'
 import { U, GLSL_COMMON } from './shared'
 import { hyp } from '../core/num'
@@ -30,12 +31,13 @@ const lerpP = (a: EnvPreset, b: EnvPreset, t: number): EnvPreset => {
 const DIRS = Array.from({ length: 320 }, (_, i) => { const y = 1 - (i + .5) / 160, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [Math.cos(a) * r, y, Math.sin(a) * r] as const })
 const K1 = 2 / 3 * .488603, K2 = .25, ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 function ambient(p: EnvPreset): Float32Array {
-  const o = new Float32Array(27), N = (U.uNoise.value!.image as { data: Uint8Array }).data, tx = (u: number, v: number, c: number) => N[(((v * 256) & 255) * 256 + ((u * 256) & 255)) * 4 + c] / 255
+  const o = new Float32Array(27)
+  let sample=0
   const az = p.sun[0] * Math.PI / 180, el = p.sun[1] * Math.PI / 180, sx = Math.sin(az) * Math.cos(el), sy = Math.sin(el), sz = -Math.cos(az) * Math.cos(el), sl = hyp(sx, sz), day = (1 - p.moon) * (1 - p.storm), L = [0, 0, 0]
   const add = (x: number, y: number, z: number, w: number) => { for (let c = 0; c < 3; c++) { const l = L[c] * w, q = l * .315392 * (3 * z * z - 1) * K2 * .315392; o[c] += l * .282095 * .282095 - q; o[3 + c] += l * .488603 * y * K1; o[6 + c] += l * .488603 * z * K1; o[9 + c] += l * .488603 * x * K1; const k = K2 * 1.092548 * 1.092548 * l; o[12 + c] += k * x * y; o[15 + c] += k * y * z; o[18 + c] += q * 3; o[21 + c] += k * x * z; o[24 + c] += K2 * .546274 * .546274 * l * (x * x - y * y) } }
   for (const [x, y, z] of DIRS) {
     const rl = hyp(x, z) || 1, a = Math.min(1, Math.max(0, .5 + .5 * (x * sx + z * sz) / (rl * sl))), g = (a ** 5 * .75 + a ** 1.6 * .25) * (1 - p.storm), up = Math.max(y, 0), sd = Math.max(0, x * sx + y * sy + z * sz), e = 1 - Math.exp(-up * 4.2), low = Math.exp(-up * (16 - 11 * p.storm)); let cl = 0, lit = 0, au = 0
-    if (y > 0 && p.cloud > .01) { const u = x / (y + .09), v = z / (y + .09), f = tx(u * .085 + 5, v * .085 + 5, 0) * .62 + tx(u * .31 + 9, v * .24 + 9, 1) * .28 + .05; cl = ss(1.02 - p.cloud * .78, 1.28 - p.cloud * .62, f + .22) * ss(0, .14, y) * (.88 + .09 * p.storm); lit = .5 }
+    if (y > 0 && p.cloud > .01) { const f=cloudSamples[sample++]/255+.05; cl = ss(1.02 - p.cloud * .78, 1.28 - p.cloud * .62, f + .22) * ss(0, .14, y) * (.88 + .09 * p.storm); lit = .5 }
     if (y > .03 && p.aurora > .01) au = .20 * p.aurora * ss(.03, .28, y)
     for (let c = 0; c < 3; c++) { const hz = p.hor[c] + (p.glow[c] - p.hor[c]) * g; let k = hz + (p.zen[c] - hz) * e + p.glow[c] * sd ** 6 * .22 * day; k += [.30, 1, .52][c] * au; if (cl) { const d = (p.zen[c] + (p.hor[c] - p.zen[c]) * .62) * .92, b = (p.hor[c] + (p.glow[c] - p.hor[c]) * (.4 + .6 * sd * sd)) * 1.25; k += (d + (b - d) * lit + p.sunCol[c] * sd ** 10 * .35 * day * (1 - cl * .6) - k) * cl } k += (hz - k) * low; if (y < 0) k = hz + (p.snowCol[c] - hz) * ss(0, -.18, y); L[c] = k }
     add(x, y, z, 12.56637 / 320)
@@ -90,9 +92,11 @@ void main(){
     vec2 p = rd.xz / (rd.y + .09); vec2 w = uWind.xz * uTime * .00035;
     float a = textureGrad(uNoise, p * .085 + w, bx * .085, by * .085).r * .62 + textureGrad(uNoise, p * vec2(.31, .24) + w * 2.1, bx * .3, by * .3).g * .28 + textureGrad(uNoise, p * .95 + w * 3., bx * .95, by * .95).r * .10;
     float c = smoothstep(1.02 - uCloud * .78, 1.28 - uCloud * .62, a + .22) * smoothstep(.0, .14, rd.y);
-    float a2 = textureGrad(uNoise, (p + normalize(uSunDir.xz) * .22) * .085 + w, bx * .085, by * .085).r; float lit = clamp((a - a2) * 2.2 + .55, 0., 1.);
-    vec3 cc = mix(mix(uZen, uHor, .62) * .92, mix(uHor, uGlow, .4 + .6 * pow(sd, 2.)) * 1.25, lit); cc += uSunCol * pow(sd, 10.) * .35 * day * (1. - c * .6);
-    col = mix(col, cc, c * mix(.88, .97, uFog.z));
+    if(c>0.){
+      float a2 = textureGrad(uNoise, (p + normalize(uSunDir.xz) * .22) * .085 + w, bx * .085, by * .085).r; float lit = clamp((a - a2) * 2.2 + .55, 0., 1.);
+      vec3 cc = mix(mix(uZen, uHor, .62) * .92, mix(uHor, uGlow, .4 + .6 * pow(sd, 2.)) * 1.25, lit); cc += uSunCol * pow(sd, 10.) * .35 * day * (1. - c * .6);
+      col = mix(col, cc, c * mix(.88, .97, uFog.z));
+    }
   }
   col = mix(col, hz, exp(-up * mix(16., 5., uFog.z)));       // 地平線霧
   if (rd.y < 0.) col = hz;
@@ -107,6 +111,17 @@ export class Sky {
   mesh: THREE.Mesh; sun = new THREE.DirectionalLight(0xffffff, 3); cur: EnvPreset = PRESETS.dawn
   private from = this.cur; private to = this.cur; private t = 1; private dur = 1; private A: ArrayLike<number> = []; private B: ArrayLike<number> = []
   name = 'dawn'
+  private skies=new Map<string,THREE.Texture>()
+  private reflect(name:string){
+    if(typeof document==='undefined')return
+    const cached=this.skies.get(name)
+    if(cached){U.uRadiance.value=cached;return}
+    new THREE.TextureLoader().load('./env/'+name+'.webp',t=>{
+      t.flipY=false;t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;t.wrapS=THREE.RepeatWrapping
+      this.skies.set(name,t)
+      if(this.name===name)U.uRadiance.value=t
+    })
+  }
   constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene) {
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({
       uniforms: { ...U } as any, side: THREE.BackSide, depthWrite: false,
@@ -115,7 +130,7 @@ export class Sky {
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 50; scene.add(this.mesh)     // 最後畫：只填沒被地形遮住的像素
     scene.add(this.sun, this.sun.target)
     this.sun.castShadow = true; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03
-    this.apply(this.cur); this.A = this.B = ambient(this.cur); this.shine(1)
+    this.reflect(this.name); this.apply(this.cur); this.A = this.B = ambient(this.cur); this.shine(1)
   }
   setShadow(size: number, half: number) {
     const s = this.sun.shadow; this.sun.castShadow = size > 0; if (!size) return
@@ -123,7 +138,7 @@ export class Sky {
       const m = new THREE.WebGLRenderTarget(size, size, { format: THREE.RedFormat, generateMipmaps: false }), z = new THREE.DepthTexture(size, size, THREE.UnsignedShortType); z.format = THREE.DepthFormat; z.compareFunction = THREE.LessEqualCompare; z.minFilter = z.magFilter = THREE.LinearFilter; m.depthTexture = z; s.map = m as typeof s.map }
     const c = s.camera; c.left = c.bottom = -half; c.right = c.top = half; c.near = 1; c.far = 260; c.updateProjectionMatrix()
   }
-  set(name: string, dur = 0) { this.name = name; this.from = this.cur; this.to = PRESETS[name]; this.dur = Math.max(dur, 0.001); this.t = 0; this.A = this.now(); this.B = ambient(this.to); if (!dur) { this.t = 1; this.apply(this.to); this.shine(1) } }
+  set(name: string, dur = 0) { this.name = name; this.reflect(name); this.from = this.cur; this.to = PRESETS[name]; this.dur = Math.max(dur, 0.001); this.t = 0; this.A = this.now(); this.B = ambient(this.to); if (!dur) { this.t = 1; this.apply(this.to); this.shine(1) } }
   private now() { const s = U.uSH.value, o = new Float32Array(27); for (let i = 0; i < 9; i++) s[i].toArray(o, i * 3); return o }
   /** 天空柔光：從舊的漸變到新的 */ private shine(k: number) { const { A, B } = this; U.uSH.value.forEach((v, i) => v.set(A[i * 3] + (B[i * 3] - A[i * 3]) * k, A[i * 3 + 1] + (B[i * 3 + 1] - A[i * 3 + 1]) * k, A[i * 3 + 2] + (B[i * 3 + 2] - A[i * 3 + 2]) * k)) }
   private apply(p: EnvPreset) {

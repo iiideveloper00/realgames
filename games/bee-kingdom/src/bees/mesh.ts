@@ -1,3 +1,4 @@
+import { materialSlot } from '../world/tex'
 import * as T from 'three'
 import { rng } from '../game/field'
 
@@ -82,32 +83,11 @@ export const output=`
   #include <colorspace_fragment>
 }`
 
-// 熱更新或素材尚未輸出時仍使用同一個取樣器，避免素材載完又編一次程式。
-export function detailMap(name:'wing'|'wax'|'wax_n'|'bark'|'bark_n'|'cells'){
-  const size=128, d=new Uint8Array(size*size*4),rand=rng(121)
-  for(let i=0;i<size*size;i++){
-    const x=i%size/size,y=Math.floor(i/size)/size
-    const grain=rand()*36+104+17*Math.sin(tau*(6*y+Math.sin(tau*x*3)))+11*Math.cos(tau*(11*x+4*y))
-    if(name.endsWith('_n'))d.set([128,128,255,255],4*i)
-    else {d.fill(name==='wing'?220:grain,4*i,4*i+3);d[4*i+3]=name==='wing'?76:255}
-  }
-  const tex=new T.DataTexture(d,size,size)
-  tex.wrapS=tex.wrapT=T.RepeatWrapping
-  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true
+// The placeholder is never drawn. Stage waits for all shared KTX2 uniforms before the first frame.
+export function detailMap(name:'wing'|'wax'|'wax_n'|'bark'|'bark_n'|'cells'|'cells_n'|'wing_n'){
+  const tex=new T.Texture()
   const map:{value:T.Texture}={value:tex}
-  let disposed=false
-  tex.addEventListener('dispose',()=>{disposed=true;if(map.value!==tex)map.value.dispose()})
-  if(typeof document!=='undefined'){
-    const img=new Image()
-    img.onload=()=>{
-      if(disposed)return
-      const t=new T.Texture(img)
-      t.wrapS=t.wrapT=T.RepeatWrapping;t.needsUpdate=true
-      map.value=t
-    }
-    img.onerror=()=>{ /* 無素材時保留程序紋理。 */ }
-    img.src='./tex/'+name+'.webp'
-  }
+  materialSlot(name,map,tex)
   return {map,tex}
 }
 

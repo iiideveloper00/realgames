@@ -98,7 +98,10 @@ export class Ocean {
       }
     }
     if(t>3.35){
-      if(++s.round>=3){f.seal=null;g.go(3)}
+      // 三次都沒閃過，留在最後一次警示重試，重播不再扣魚。
+      if(s.round===2&&!g.save.learned.dodge&&s.dodgeTime<25){
+        this.warn(g);s.hit=true;g.guide.reset()
+      }else if(++s.round>=3){f.seal=null;g.go(3)}
       else {this.warn(g);g.guide.reset()}
     }
   }
@@ -153,7 +156,7 @@ export class Ocean {
         }
         break
       }
-    }else if(s.stage===2)this.chase(g)
+    }else if(s.stage===2){s.dodgeTime+=dt;this.chase(g)}
   }
   film(g:Game){
     const s=g.s,t=s.filmT,b=g.b,f=g.frame

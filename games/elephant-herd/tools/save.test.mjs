@@ -23,6 +23,8 @@ try{
   assert(land.ground(118,-8)<h-.7);ok('well')
   const g=new Game(assets,fresh()),input=new Input()
   g.play()
+  input.tap(50,50);g.tick(1/60,input);input.stick.x=.03;g.tick(1/60,input);input.reset()
+  assert(!g.acting);assert.deepEqual(g.save.learned,[]);ok('off-target tap and stick jitter do not stand')
   for(let f=0;f<60*21;f++)g.tick(1/60,input)
   assert.equal(g.index,0);assert.equal(g.acting,false);assert.deepEqual(g.save.learned,[])
   for(let f=0;f<60*7;f++)g.tick(1/60,input)
@@ -43,5 +45,14 @@ try{
   const prior=mem.v;resumed.jump(3);resumed.checkpoint();assert(!write(resumed.save,mem));assert.equal(mem.v,prior)
   sandbox(s);assert(!write(s,db));ok('debug session isolated')
   raw='{"version":99,"stamp":123}';assert(!write(read(db),db));assert.equal(JSON.parse(raw).version,99);ok('future version protected')
+  const tail=new Game(assets,fresh())
+  tail.play(2,false);tail.place(0,-119,94);tail.tick(.05,input)
+  input.press();tail.tick(.1,input)
+  for(let f=0;f<270;f++)tail.tick(1/60,input)
+  assert.equal(tail.index,1);assert(!tail.save.learned.includes('walk'))
+  const at=[tail.p.x,tail.p.z]
+  for(let f=0;f<180;f++)tail.tick(1/60,input)
+  assert(Math.hypot(tail.p.x-at[0],tail.p.z-at[1])<.04)
+  assert(tail.hint);ok('tether waits for the first real walk')
   console.log(n+' passed')
 }finally{await done()}

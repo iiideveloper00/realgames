@@ -2,8 +2,8 @@
 import type { GameState } from '../game/contract'
 import { groundY,PATCHES,rng } from '../game/field'
 import { batch,flush,mat,put,rot,scale,Surface,tau,up,v } from './surface'
-import { swath } from './foliage'
-import type { Light } from './materials'
+import { litter } from './litter'
+import { surfaceMaterial,type Light } from './materials'
 import type { SplashSites } from './weather'
 
 /** 地面取樣直接用 field 的高度。保留近處密度，遠方的取樣格隨距離放大。 */
@@ -13,82 +13,40 @@ function ground(scene:T.Scene,m:T.Material) {
     p.set(axis(2*u-1),0,axis(1-2*t))
     uv.set(p.x*.029,p.z*.029)
   })
-  const geom=g.geometry(),pos=geom.getAttribute('position') as T.BufferAttribute
-  // 面法線先以浮點累加，只上傳正規化後的方向，跨關大幅移動時也保留草叢的頻寬。
-  const scratch=geom.getAttribute('normal') as T.BufferAttribute
-  const normals=new T.Int8BufferAttribute(new Int8Array(pos.count*3),3,true)
-  const mesh=new T.Mesh(geom,m)
+  // Vertex displacement follows the same height function as the simulation. The grid never streams.
+  const mesh=new T.Mesh(g.geometry(),m)
   mesh.frustumCulled=false
   mesh.receiveShadow=true
+  mesh.renderOrder=5
   scene.add(mesh)
-  let cx=Infinity,cz=Infinity
-  return (p:T.Vector3)=>{
-    const x=Math.round(p.x/68)*68,z=Math.round(p.z/68)*68
-    if(x===cx && z===cz)return
-    mesh.position.set(cx=x,0,cz=z)
-    for(let i=0;i<pos.count;i++){
-      const a=x+pos.getX(i),b=z+pos.getZ(i)
-      pos.setY(i,groundY(a,b)-.11)
-    }
-    // 地表材質由世界座標取樣，UV 不跟著鏡頭重傳。
-    pos.needsUpdate=true
-    geom.setAttribute('normal',scratch)
-    geom.computeVertexNormals()
-    for(let i=0;i<pos.count;i++)normals.setXYZ(i,scratch.getX(i),scratch.getY(i),scratch.getZ(i))
-    normals.needsUpdate=true
-    geom.setAttribute('normal',normals)
-    return true
-  }
+  return (p:T.Vector3)=>mesh.position.set(Math.round(p.x/12)*12,0,Math.round(p.z/12)*12)
 }
 function grass(near:boolean){
   const g=new Surface()
   for(let j=0;j<(near?5:4);j++){
-    const a=j*2.4,c=Math.cos(a),s=Math.sin(a),h=12+j*3.2
+    const a=j*2.4,c=Math.cos(a),s=Math.sin(a),h=10+j*3.6
     g.grid(near?2:1,near?2:1,3,(u,t,p)=>{
-      const x=(u-.5)*(near?2.15:5.9)*(1-.98*t**1.8)
-      const r=1.5+(6+j)*t*t+(near?.29*Math.abs(x):0)
+      const x=(u-.5)*(near?(.82+.43*j):4.4)*(1-.98*t**1.8)
+      const r=1.5+(j%2?12:4+j)*t*t+(near?.29*Math.abs(x):0)
       p.set(c*r-s*x,h*t-1.5,s*r+c*x)
     })
   }
   return g.geometry()
 }
-function scatter(){
-  const g=new Surface()
-  g.grid(6,3,7,(u,t,p)=>{
-    const r=(1+.19*Math.sin(11*u))*Math.sin(t*Math.PI)
-    p.set(Math.sin(tau*u)*r,t*1.45-.48,Math.cos(tau*u)*r*.7)
-  })
-  g.grid(2,4,8,(u,t,p)=>p.set((u-.5)*2.2*Math.sin(t*Math.PI),.14+.35*t*t+.28*Math.abs(u-.5),t*5))
-  return g.geometry()
-}
-
-function cover(scene:T.Scene,m:T.Material,kind:number) {
-  const n=kind===0?27:kind===1?29:9, spacing=kind===0?6.4:kind===1?12:11
-  const o=batch(kind===2?scatter():grass(kind===0),m,n*n,scene)
-  let last=-1,x0=Infinity,z0=Infinity
-  return (p:T.Vector3,density:number,defer=false)=>{
-    const cx=Math.round(p.x/spacing/2)*2,cz=Math.round(p.z/spacing/2)*2
-    if(defer && last===density && Math.abs(cx-x0)<=2 && Math.abs(cz-z0)<=2)return o
-    if(x0===cx && z0===cz && last===density)return o
-    x0=cx;z0=cz;last=density
-    o.count=0
-    if(density<=0){flush(o);return o}
-    for(let i=0;i<n;i++)for(let j=0;j<n;j++){
-      const a=i-(n>>1),b=j-(n>>1)
-      if(a*a+b*b>n*n*.25)continue
-      const ix=cx+a,iz=cz+b
-      // 依世界格子雜湊，重設視野範圍後同一株草不會換位置。
-      let k=Math.imul(ix,1597334677)^Math.imul(iz,3812015801)^kind
-      k=Math.imul(k^(k>>>16),2246822507);k^=k>>>13
-      const f=(k&255)/256,l=((k>>>8)&255)/256,r=((k>>>16)&255)/256
-      if(r>density*.94)continue
-      const x=(ix+f-.5)*spacing,z=(iz+l-.5)*spacing
-      const h=.74+r*.63+.23*Math.sin(x*.084+z*.05)+(kind===0 && l>.85?.48:0)
-      v.set(x,groundY(x,z),z)
-      mat.compose(v,rot.setFromAxisAngle(up,tau*((k>>>24)/256)),scale.set(h,kind===1?h*1.22:h,h))
-      put(o,mat,kind,f,l*l)
-    }
-    flush(o)
+function cover(scene:T.Scene,m:T.Material,near:boolean) {
+  const n=near?23:25,spacing=near?6.4:12,span=n*spacing
+  const o=batch(grass(near),m,n*n,scene),rand=rng(near?88:93)
+  for(let i=0;i<n*n;i++){
+    const f=rand(),l=rand(),h=.69+rand()*.74+(near&&l>.85?.4:0)
+    v.set((i%n+f)*spacing,0,(Math.floor(i/n)+l)*spacing)
+    mat.compose(v,rot.setFromAxisAngle(up,tau*rand()),scale.set(h,near?h:h*1.19,h))
+    put(o,mat,span,f,l*l)
+  }
+  flush(o)
+  o.renderOrder=near?-1:0
+  return (density:number)=>{
+    o.count=density>0?n*n:0
+    o.visible=o.count>0
     return o
   }
 }
@@ -239,26 +197,60 @@ function wildflowers(scene:T.Scene,m:T.Material,u:Light,jobs:Array<()=>void>){
   }
 }
 
-export function prairie(scene:T.Scene,green:T.Material,petal:T.Material,foliage:T.Material,u:Light,jobs:Array<()=>void>){
-  const soil=ground(scene,green),near=cover(scene,green,0),far=cover(scene,green,1)
-  const stones=cover(scene,green,2),decor=wildflowers(scene,petal,u,jobs)
-  let lastNear=0
-  const middle=swath(scene,foliage,19),horizon=swath(scene,foliage,67)
+// Fixed world positions give the nearer trunks parallax. A single mesh for the
+// trunks and forks, and the same cutout canopy material used on both home oaks.
+function woodlandEdge(scene:T.Scene,tops:T.InstancedMesh) {
+  const g=new Surface(),random=rng(303)
+  const a=new T.Vector3(),b=new T.Vector3(),fork=new T.Vector3(),tilt=new T.Euler()
+  for(let i=0;i<76;i++){
+    const side=i%2?1:-1,deep=random(),tall=175+deep*165+random()*148
+    if(i<52){
+      // Keep the seeded daily patches (up to 1,250 cm from home) inside the clearing.
+      const z=540-random()*3920
+      a.set(side*(Math.max(992,Math.sqrt(Math.max(0,1420**2-z*z)))+deep*496),-69,z)
+    }
+    else a.set((random()-.5)*2740,-69,side>0?560+deep*480:-3310-deep*545)
+    const r=(7+36*random()**2)*(.65+tall/760)
+    b.copy(a);b.y=tall;b.x+=random()*101-51;b.z+=random()*75-38
+    g.tube(a,b,r*1.52,r*.54,4,5,2,r*.53)
+    fork.lerpVectors(a,b,.52+.25*random())
+    v.copy(b);v.x+=side*(56+random()*103);v.y-=random()*72
+    g.tube(fork,v,r*.59,3,4,4)
+    for(let k=0;k<4;k++){
+      const d=(207+random()*275)*(.62+tall/810)
+      v.copy(b);v.x+=random()*258-129;v.y+=random()*111-63;v.z+=random()*213-106
+      rot.setFromEuler(tilt.set(.36*Math.sin(i+k*3),random()*tau,.24*Math.cos(i*3+k),'YXZ'))
+      put(tops,mat.compose(v,rot,scale.set(d,d*(.52+.29*random()),1)),1,random(),.24+.19*k)
+    }
+  }
+  flush(tops)
+  const trunks=new T.Mesh(g.geometry(),new T.MeshLambertMaterial({color:0x514233}))
+  scene.add(trunks)
+}
+
+export function prairie(scene:T.Scene,green:T.Material,petal:T.Material,foliage:T.InstancedMesh,u:Light,jobs:Array<()=>void>){
+  jobs.push(()=>woodlandEdge(scene,foliage))
+  const tile=surfaceMaterial(u,false,true)
+  const soil=ground(scene,green),near=cover(scene,tile,true),far=cover(scene,tile,false)
+  const stones=litter(scene,tile),decor=wildflowers(scene,petal,u,jobs)
   return (cam:T.PerspectiveCamera,density:number,s:GameState,hits:SplashSites)=>{
     const p=cam.position
     // 高空由草浪接手單葉，避免為了每次爬升重填整批矩陣。
     const detail=p.y-groundY(p.x,p.z)>91?0:density
-    const moved=soil(p)
-    const blades=near(p,detail,moved)
-    far(p,detail,moved||blades.instanceMatrix.version!==lastNear)
-    lastNear=blades.instanceMatrix.version
-    stones(p,detail);decor(cam,density,s)
-    middle(p,density);horizon(p,density)
-    if(s.weather.rain>.001){
+    soil(p)
+    const blades=near(detail)
+    const blend=u.scanFade.value
+    blades.visible=far(detail).visible=detail>0 && blend<1
+    stones(p,detail,blend);decor(cam,density,s)
+    if(s.weather.rain>.001 && blades.visible){
       const pos=blades.geometry.attributes.position,t=s.time
       for(let i=0;i<blades.count && hits.n<hits.centers.count;i+=5){
         blades.getMatrixAt(i,mat)
         v.setFromMatrixPosition(mat)
+        const span=blades.instanceColor!.getX(i)
+        v.x+=span*Math.round((p.x-v.x)/span);v.z+=span*Math.round((p.z-v.z)/span)
+        v.y=groundY(v.x,v.z)
+        mat.setPosition(v)
         const d=(v.x-p.x)**2+(v.z-p.z)**2
         if(d<12**2 || d>51**2 || p.y-v.y>49)continue
         // 取最後一片草尖，和 materials.ts 的近草共用同一陣風。

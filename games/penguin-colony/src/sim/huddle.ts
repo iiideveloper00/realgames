@@ -173,7 +173,8 @@ export class Huddle {
       b[B.EGG]=.2;b[B.TUCK]=Math.max(b[B.TUCK],(s.round===2||s.day!==0)&&s.time>s.duration-2?1:.55)
       if(b[B.WARM]<.17&&!this.cover){this.cover=1;s.bonus=false;b[B.WARM]=.44;g.emit('heat',g.x,g.y,g.z)}
       if(a.press){this.ripple(g);g.did('shield');s.extra++}
-      if(s.time>=s.duration){g.go(2);b[B.EGG]=.35}
+      // 新手要有時間按到擋風。逾時由 Guide 帶過，did 不會寫入學會。
+      if(s.time>=s.duration&&(g.save.learned.shield||a.press)){g.go(2);b[B.EGG]=.35}
     }else{
       // 團內只能一點點換腳，離開外圈就恢復步速。
       const packed=clamp((this.radius+.45-length(g.x,g.z))*2)

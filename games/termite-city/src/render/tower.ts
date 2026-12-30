@@ -1,3 +1,4 @@
+import {batch,models,reveal} from './scenery'
 import * as T from 'three'
 import {V,clamp,mix,rng} from '../core/math'
 import type {Save} from '../sim/save'
@@ -8,8 +9,9 @@ import {Batch} from './insects'
 import {mud,rise} from './mudmat'
 import {meadow,savanna} from './savanna'
 import {Elephant} from './elephant'
-import {steam} from './fx'
+import {lump,steam} from './fx'
 import {Flight} from './flight'
+import {crossSection} from './litter'
 import {look} from './look'
 
 const view=new T.Vector3()
@@ -29,6 +31,75 @@ export class Tower {
   /** The uncut mound, its foreground and the giants of the savanna. */
   private mound:T.Mesh<T.BufferGeometry>
   private wings=new T.Group()
+  private dressCut=crossSection(this.wings)
+  private colony=new T.Group()
+  private summit?:T.InstancedMesh
+  private shell?:T.Mesh
+  /** Retain the scanned outer flank. Fold its cut edge behind the live
+   * section so neither the front nor the return face covers a gallery. */
+  addPeak(a:{geometry:T.BufferGeometry,material:T.MeshStandardMaterial}) {
+    if(this.shell) return
+    const g=a.geometry.clone(),p=g.attributes.position
+    for(let i=0;i<p.count;i++) {
+      const z=-p.getZ(i),x=-p.getX(i)-.21
+      p.setXYZ(i,Math.min(x,-.21+Math.max(0,-z-.04)*1.7),p.getY(i),z)
+    }
+    g.deleteAttribute('normal')
+    g.computeVertexNormals()
+    const m=a.material.clone(),compile=a.material.onBeforeCompile
+    m.customProgramCacheKey=()=>'section-peak'
+    m.onBeforeCompile=(s,r)=>{
+      compile.call(m,s,r)
+      s.uniforms.scanFade={value:1}
+    }
+    m.color.setRGB(.83,.64,.48)
+    this.shell=new T.Mesh(g,m)
+    this.shell.receiveShadow=this.shell.castShadow=true
+    this.wings.add(this.shell)
+    this.scene.userData.shadowDirty=true
+  }
+  applyScans() {
+    if(!models.size || this.summit) return
+    this.addPeak(models.get('peak')!)
+    this.dressCut()
+    const random=rng(74),d=new T.Object3D(),tint=new T.Color()
+    this.front.add(this.colony)
+    const contact=new T.InstancedMesh(new T.PlaneGeometry(2,2).rotateX(-Math.PI/2),new T.ShaderMaterial({
+      transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
+      vertexShader:`varying vec2 patchUV; void main(){
+        patchUV=uv*2.-1.;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+      fragmentShader:`varying vec2 patchUV;void main(){
+        gl_FragColor=vec4(.029,.013,.007,.61*(1.-smoothstep(.03,1.,dot(patchUV,patchUV)+.05*sin(8.*patchUV.x+patchUV.y*4.))));
+      }`
+    }),45)
+    contact.count=0
+    this.colony.add(contact)
+    for(const id of ['peak','sand','apron','rock','stones','wood'] as const) {
+      const mesh=batch(id,({peak:1,sand:3,apron:6,rock:5,stones:22,wood:8})[id])
+      if(id==='peak') this.summit=mesh
+      mesh.castShadow=id==='peak'||id==='sand'
+      for(let i=0;i<mesh.count;i++) {
+        const main=id==='peak',shoulder=id==='sand' && !i
+        const a=random()*6.283,r=main?0:shoulder?2:17+random()**2*54
+        const w=main?18:shoulder?22:(id==='wood'?2:id==='stones'?1.3:4.7)*(.52+1.56*random())
+        const h=main?1:shoulder?11:w*(id==='wood'?.3:id==='sand'?1.28:.72)
+        d.position.set(Math.sin(a)*r,main?-.1:-.16-h*.14,Math.cos(a)*r)
+        d.rotation.set(main?0:random()*.12-.06,random()*6.283,main?0:random()*.12-.06)
+        d.scale.set(w,h,w*(id==='wood'?.24:.72+random()*.28))
+        d.updateMatrix()
+        mesh.setMatrixAt(i,d.matrix)
+        mesh.setColorAt(i,tint.setRGB(1,.84,.64).multiplyScalar(.82+.27*random()))
+        d.position.y=-.06
+        d.rotation.set(0,d.rotation.y,0)
+        d.scale.set(w*1.29,1,d.scale.z*1.29)
+        d.updateMatrix()
+        contact.setMatrixAt(contact.count++,d.matrix)
+      }
+      this.colony.add(mesh)
+    }
+  }
   private front=new T.Group()
   private flock?:Flight
   private line=new T.Mesh(new T.TorusGeometry(3.8,.075,5,64),
@@ -39,6 +110,9 @@ export class Tower {
   private wholeId=-1
   private sky
   private dusk=false
+  private beds=new T.InstancedMesh(lump(1,.19),new T.MeshStandardMaterial({
+    color:0xe7ac68,emissive:0x8c4719,roughness:.86
+  }),rooms.filter(r=>r.comb).length*15)
   private termites=new Batch('worker',2,64)
   private queen=new Batch('queen',1,1)
   private king=new Batch('king',2,1)
@@ -62,9 +136,11 @@ export class Tower {
     this.mound=new T.Mesh(new T.BufferGeometry(),material)
     this.mound.castShadow=this.mound.receiveShadow=true
     this.mound.frustumCulled=false
-    meadow(this.front)
+    meadow(this.front,this.sky.floor)
     this.front.add(this.mound,this.beast.group,this.steam)
     this.front.visible=false
+    this.beds.count=0
+    this.wings.add(this.beds)
     this.scene.add(this.wings,this.front)
     this.scene.add(this.earth,this.shade.mesh,this.termites.mesh,this.queen.mesh,this.king.mesh)
     // The same strata carry on past the edges of the modelled slab.
@@ -95,7 +171,7 @@ export class Tower {
       a.n.set(0,1,0)
       return a
     }
-    for (let i=0;i<64;i++) this.actors.push(walker(.19+.035*random()))
+    for (let i=0;i<64;i++) this.actors.push(walker(.31+.05*random()))
     this.lady=walker(.92)
     this.lord=walker(.27)
     this.lady.f.set(1,0,.12).unit()
@@ -130,11 +206,35 @@ export class Tower {
   }
   receive(slab:Slab) {
     if (slab.whole) {
-      if (slab.id===this.wholeId) { this.dress(this.mound,slab); this.prepared=true }
+      if (slab.id===this.wholeId) {
+        this.dress(this.mound,slab)
+        this.scene.userData.shadowDirty=true
+        this.prepared=true
+      }
       return
     }
     if (slab.id!==this.cutId) return
     this.dress(this.earth,slab)
+    this.scene.userData.shadowDirty=true
+    // Clusters on the rear slope leave a walking lane along the cut.
+    const bud=new T.Object3D()
+    this.beds.count=0
+    for(const r of rooms) if(r.comb && r.at<=this.rooms) {
+      for(let i=0;i<15;i++) {
+        const u=(i%5-2)*.24+.05*Math.sin(i*7),tier=Math.floor(i/5)
+        const x=r.x+u*r.w,depth=-1-r.w*(.19+.11*tier)
+        const y=r.y-r.h*(.81-.17*tier-.6*u*u)
+        if(r.side) bud.position.set(CUT+depth,y,x)
+        else bud.position.set(x,y,depth)
+        const size=r.w*(.12+.035*Math.cos(i*5))
+        bud.scale.set(size,size*(.84+.28*Math.sin(i*3.5)),size)
+        bud.rotation.y=i*2.4
+        bud.updateMatrix()
+        this.beds.setMatrixAt(this.beds.count++,bud.matrix)
+      }
+    }
+    this.beds.instanceMatrix.needsUpdate=true
+    this.beds.boundingSphere=null
     this.built=tall(this.height)
     this.ready=true
   }
@@ -165,10 +265,22 @@ export class Tower {
       } else if (o instanceof T.LightProbe) o.intensity=dusk?look.bounce*.3:look.bounce
     })
     this.sky.shade(dusk?.34:1)
+    ;(this.scene.fog as T.FogExp2).color.setHex(dusk?0x765339:0xe9bb83)
   }
   /** Swap between the sliced city and the whole mound in its landscape. */
   private stage(whole:boolean) {
-    if (this.front.visible===whole) return
+    if (this.front.visible===whole && this.scene.userData.whole===whole) return
+    this.scene.userData.whole=whole
+    this.scene.userData.staticShadows=!whole
+    this.scene.userData.shadowDirty=true
+    ;(this.scene.fog as T.FogExp2).density=whole?look.horizon*2.14:look.horizon*.72
+    for(const light of this.scene.children) {
+      if(light instanceof T.DirectionalLight) {
+        if(whole) light.position.set(46,62,58)
+        else light.position.set(-74,48,32)
+      }
+      if(light instanceof T.HemisphereLight) light.intensity=whole?1.5:1.05
+    }
     this.front.visible=whole
     this.wings.visible=this.earth.visible=!whole
     for (const b of [this.termites,this.queen,this.king,this.shade]) b.mesh.visible=!whole
@@ -181,6 +293,18 @@ export class Tower {
     this.line.visible=false
     this.steam.visible=kind!=='flight'
     if (this.flock) this.flock.group.visible=kind==='flight'
+    // Only the elephant casts a moving shadow. Wings and steam do not.
+    const hour=kind==='flight'?'dusk':kind==='sunrise'?'dawn':'day'
+    if(this.scene.userData.hour!==hour) this.scene.userData.shadowDirty=true
+    this.scene.userData.hour=hour
+    this.scene.userData.staticShadows=kind!=='chimney'
+    if(this.summit) {
+      const scale=kind==='flight'?this.stature+.1:this.stature/.9
+      if(this.colony.visible!==(reveal.value>=1) || this.summit.scale.y!==scale) this.scene.userData.shadowDirty=true
+      this.colony.visible=reveal.value>=1
+      this.mound.visible=!this.colony.visible
+      this.summit.scale.y=scale
+    }
     this.sky.storm(kind==='flight'?1:0)
     this.evening(kind==='flight')
     rise.value.set(1,1)
@@ -209,14 +333,20 @@ export class Tower {
   }
   /** The title and win scene use the same cameras, galleries and live workers. */
   update(time:number,camera:T.PerspectiveCamera,progress=1,from=0,waking=false) {
-    this.stage(false)
+    this.scene.userData.hour="day"
     this.evening(false)
+    this.stage(false)
     this.sky.storm(0)
     this.line.visible=waking
     this.line.position.y=tall(from)-.4
     this.line.material.opacity=.75*(1-progress)
     const t=progress*progress*(3-2*progress)
     const live=tall(mix(Math.min(from,this.height),this.height,t))
+    if(this.shell) {
+      this.shell.position.set(-1,-.32,-.35)
+      if (this.shell.scale.y!==live*.96+.32) this.scene.userData.shadowDirty=true
+      this.shell.scale.set(19,live*.96+.32,17)
+    }
     const k=live/this.built
     rise.value.set(k,clamp(t*1.4-.4))
     let i=0
@@ -227,10 +357,10 @@ export class Tower {
       for (let m=0;m<share && i<this.actors.length;m++) {
         const a=this.actors[i++]
         // Ping-pong patrols over the floor bowl, slowing near each end.
-        const u=time*(.13+.035*(m%3))+m*1.7+j
+        const u=time*(.24+.045*(m%3))+m*1.7+j
         const s=Math.sin(u)*.78,z=((m*.37)%1-.45)*.9
         const e=1-s*s-(z*z)/(.64*r.w*r.w)*4
-        const low=y-r.h*Math.sqrt(Math.max(.03,e))*.96
+        const low=y-r.h*Math.sqrt(Math.max(.03,e))*.93
         if (r.side) a.p.set(CUT-1+z*2,low,r.x+s*r.w)
         else a.p.set(r.x+s*r.w,low,-1+z*2)
         const slope=clamp(s*r.h/(r.w*Math.sqrt(Math.max(.12,1-s*s))),-.9,.9)

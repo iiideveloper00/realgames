@@ -1,3 +1,4 @@
+import { reflection,reflectionGLSL } from '../render/reflection'
 import * as T from 'three'
 import { detailMap,mesh,output } from './mesh'
 
@@ -16,7 +17,8 @@ vec4 filmAt(sampler2D tex, vec2 coord, float light, float beat){
 // 兩片翅共用前緣轉軸；殘影是掃過的弧面，停在兩端的時間較長。
 export class Wings {
   private tex=detailMap('wing')
-  u={vein:this.tex.map,beat:{value:0},spread:{value:0},clock:{value:0},span:{value:1},blur:{value:1}}
+  private relief=detailMap('wing_n')
+  u={...reflection,filmNormal:this.relief.map,vein:this.tex.map,beat:{value:0},spread:{value:0},clock:{value:0},span:{value:1},blur:{value:1}}
   obj:T.Mesh<T.BufferGeometry,T.ShaderMaterial>
   constructor(){
     const p:number[]=[],ix:number[]=[]
@@ -57,22 +59,31 @@ export class Wings {
       }`,
       fragmentShader:`
       varying vec3 wingUV,wingView; varying float glint;
-      uniform sampler2D vein; uniform float beat,blur;
+      uniform sampler2D vein,filmNormal; uniform float beat,blur;
+      ${reflectionGLSL}
       ${membrane}
       void main(){
         float u=wingUV.x,v=wingUV.y;
         float edge=smoothstep(0.,.07,v)*(1.-smoothstep(.92,1.,v));
         if(wingUV.z>1.5){
           float a=(.089+.31*pow(abs(v*2.-1.),3.))*beat*smoothstep(.05,.4,u)*(1.-smoothstep(.75,1.,u))*edge;
-          gl_FragColor=vec4(1.27,1.06,.74,a*blur);
+          float streak=.82+.18*cos(32.*v+glint*.35);
+          gl_FragColor=vec4(1.18,1.08,.86,a*blur*streak);
         }else{
           gl_FragColor=filmAt(vein,vec2(u,v),glint,beat);
           vec3 n=normalize(cross(dFdx(wingView),dFdy(wingView)));
           float grazing=1.-smoothstep(.04,.68,abs(dot(n,normalize(wingView))));
+          vec3 relief=texture2D(filmNormal,vec2(.468+.032*u+(v*2.-1.)*(.023+.155*sqrt(max(0.,sin(3.14159*pow(u,1.44))))),u)).xyz;
+          float optical=abs(dot(normalize(wingView),normalize(n+vec3((relief.xy-.5)*.38,0.))));
+          vec3 sheen=.5+.5*cos(vec3(0.,2.09,4.19)+15.*optical+glint*1.9);
+          gl_FragColor.rgb+=sheen*(.14+.65*grazing)*(1.-relief.z);
+          gl_FragColor.a+=.085*grazing;
           float rim=grazing*(.23+.77*(1.-edge));
           gl_FragColor+=vec4(.84,.78,.65,.32)*rim;
+          gl_FragColor.rgb+=.23*reflectedSky(reflect(normalize(wingView),n)*mat3(viewMatrix),.2);
+          gl_FragColor.a*=1.-.76*beat;
         }
       ${output}`}))
-    this.obj.material.addEventListener('dispose',()=>this.tex.tex.dispose())
+    this.obj.material.addEventListener('dispose',()=>{this.tex.tex.dispose();this.relief.tex.dispose()})
   }
 }

@@ -26,6 +26,14 @@ export function inBeat(g:Game){return g.time%1.6>=.82}
 export function slot(i:number){return (i%2?1:-1)*Math.ceil(i/2)}
 /** 圍上去的隊形：肩並肩、前後交錯兩排，兩翼往後收 */
 function flankOf(i:number){const u=slot(i>13?i-4:i),x=u*.8;return point(x,-.03*x*x-(Math.abs(u)%2?.95:.12))}
+/** Signed progress also drives compression on contact. The player's beat stays fixed. */
+export function flightTime(t:number,kind:string,i:number){
+  const high=kind==='highest',counter=kind==='counter',second=counter&&t>=1.88
+  const start=counter?(second?2.1:.62):.18,duration=counter?(second?.86:.83):high?1.65:.82
+  if(!i)return (t-start)/duration
+  const delay=((i*7)%13)/13*(high?.46:.23)-.06
+  return (t-start-delay)/(duration*(.74+.29*((i*5)%11)/10))
+}
 function jump(g:Game,dt:number){
   const t=g.time,k=g.kind,p=g.hero,high=k==='highest',double=k==='counter'
   const s=double?(t<2?clamp((t-.62)/.83):1+clamp((t-2.1)/.86)):clamp((t-.18)/(high?1.65:.82))
@@ -86,6 +94,7 @@ const sunset:Level={
   },
   onTick(g,dt){
     const k=g.kind,p=g.hero,t=g.time
+    if(k==='hop'&&g.helping&&inBeat(g)){g.press(true);return true}
     if(k==='hop'||k==='rock')p.z=g.origin.z+.21*Math.sin(t*Math.PI*1.25)
     if(k==='move')g.speedLimit=2.8+.65*Math.sin(t*1.2)
     if((k==='hop'||k==='rock')&&t%1.6>=.82&&(t-dt)%1.6<.82){g.sound('heart');g.pulse=.26}
@@ -94,7 +103,15 @@ const sunset:Level={
         p.x-=Math.sign(g.mx)*dt*5
         if(Math.abs(p.x-g.origin.x)>.85){g.missed=false;g.learn('dodge');g.enter(g.step+1);return true}
       }
-      if(t>3.4){g.missed=true;g.penalty=Math.max(g.penalty,1);g.enter(g.step+1);return true}
+      if(t>3.4){
+        g.penalty=Math.max(g.penalty,1)
+        if(!g.knows('dodge')){
+          // Replay the lunge without resetting the coach's idle/miss counters.
+          g.time=0;g.show=true;g.miss++;g.sound('hiss')
+          return true
+        }
+        g.missed=true;g.enter(g.step+1);return true
+      }
     }
     if(k==='flank'){
       if(distance(p,flank)<1.15){
@@ -125,9 +142,10 @@ const sunset:Level={
         if(t>1.5+i*.34){a.pose='stand';a.yaw=-1.43}
       }else if(travel){
         if(baby){a.carrier=i-9;const adult=g.actors[a.carrier];a.x=adult.x;a.z=adult.z;a.pose='curl';a.speed=0;continue}
-        const j=i>13?i-4:i,dir=bearing(g.def.from,summit),d=1.36*j
+        const j=i>13?i-4:i,dir=bearing(g.def.from,summit),d=1.36*j+.17*Math.sin(j*2.37)
         const yaw=k==='gather'?bearing(p,summit):k==='stand'?bearing(steps[steps.length-4].from,summit):dir
-        a.move(p.x-d*Math.sin(yaw)+.32*Math.cos(t+i),p.z-d*Math.cos(yaw)+.3*Math.sin(i),dt,5.8,.12)
+        const lane=.52*Math.sin(j*2.1)+.23*Math.cos(t*.76+j)
+        a.move(p.x-d*Math.sin(yaw)+lane*Math.cos(yaw),p.z-d*Math.cos(yaw)-lane*Math.sin(yaw),dt,5.8,.12)
       }else if(baby){a.x=nursery.x+(i-11.5)*.35;a.z=nursery.z;a.pose='curl';a.sink=1.5}
       else if(k==='call'){
         if(i===7){a.x=10.95;a.z=64;a.pose='stand'}
@@ -137,6 +155,11 @@ const sunset:Level={
         const z=p.z+o.z+(k==='hop'||k==='rock'?wave*.22:0)
         a.move(p.x+o.x,z,dt,k==='rally'?4:9,.035)
         a.pose='puff';a.lift=p.lift;a.yaw=bearing(a,g.foe)
+        if(k==='leap'||k==='highest'||k==='counter'){
+          const f=clamp(flightTime(t,k,i)),arc=4*f*(1-f)
+          a.lift=arc*(k==='highest'?1.48:.79)*(.66+.41*((i*3)%13)/12)
+          a.yaw+=arc*(.19+.28*Math.sin(i*2.3))*(i%2?1:-1)
+        }
         if(k==='counter'&&g.missed&&i===6&&t<1.45)a.move(p.x-1,p.z,dt,8)
       }
     }

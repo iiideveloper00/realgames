@@ -18,7 +18,7 @@ function state(){
   return { stage:0,time:0,round:0,day:0,seed:1,duration:0,cool:0,weather:0,extra:0,
     skill:true,bonus:true,film:'',filmT:0,filmEnd:0,speed:0,boost:0,spin:0,crossed:false,
     fish:0,caught:0,target:0,light:0,lead:0,stars:0, startX:0,startZ:0, startY:0, next:0,
-    jump:0,drift:0, swimPhase:0, tick:0, hit:false, ally:0, direction:0, best:0 }
+    jump:0,drift:0, swimPhase:0, tick:0, hit:false, ally:0, direction:0, dodgeTime:0 }
 }
 const moods:MoodId[]=['summer','dusk','twilight','storm','dawn','spring','summer']
 export interface Options {seed?:number;day?:number;resume?:boolean;count?:number;month?:number}

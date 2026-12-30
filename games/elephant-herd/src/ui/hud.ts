@@ -22,7 +22,7 @@ export class Hud {
   private ui=by('ui');private distance=-1;private lastButton=''
   private anchorX=0;private anchorY=0;private arrow=0
   blocked=false
-  constructor(private g:Game,private input:Input,private project:Project,private sync:()=>void){
+  constructor(private g:Game,private input:Input,private project:Project,private sync:()=>void,private prepare:()=>Promise<void>){
     const portal=framed?btn('portal','home','主頁'):''
     this.ui.innerHTML='<section id="home">'+btn('play','play','玩','hero')+btn('settings','settings','設定')+portal+'</section>'+
       '<section id="game"><div id="steps"></div><div id="title"></div>'+
@@ -67,7 +67,17 @@ export class Hud {
     const g=this.g,s=g.save.settings
     this.clear()
     switch(id){
-      case 'play':void fullscreen();g.play();break
+      case 'play':{
+        void fullscreen()
+        // Keep the animated home scene alive while the worker prepares the first game.
+        if(by('play').classList.contains('loading'))return
+        by('play').classList.add('loading')
+        void this.prepare().catch(console.warn).finally(()=>{
+          by('play').classList.remove('loading')
+          if(!this.blocked&&g.mode==='home'&&!g.pause){g.play();this.refresh();this.sync()}
+        })
+        return
+      }
       case 'next':g.next();break
       case 'settings':case 'pause':g.pause=true;this.panel='menu';g.checkpoint();break
       case 'demo':g.replay=true;g.idle=0;g.pause=false;break

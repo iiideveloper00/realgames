@@ -36,7 +36,7 @@ function simulate(level,player,seed){
   const random=()=>((rng=(1664525*rng+1013904223)>>>0)/4294967296)
   save.progress=level;g.home();g.play()
   let key='',since=0,first=Infinity,gap=0,worst=0,missing=0,prev=g.progress,leave=false,pauses=0,follow=false
-  let seconds=0,previousX=g.p.x,previousZ=g.p.z
+  let seconds=0,previousX=g.p.x,previousZ=g.p.z,steep=0,frames=0,maxPitch=0
   try{
     for(let f=0;f<60*(level===7?900:220);f++){
       seconds=f/60
@@ -73,6 +73,11 @@ function simulate(level,player,seed){
         }
       }
       g.tick(1/60,input)
+      const {x,y,z,tx,ty,tz}=g.cam
+      const pitch=Math.atan2(y-ty,Math.hypot(tx-x,tz-z))*180/Math.PI
+      assert(Number.isFinite(pitch),'camera pitch')
+      frames++;if(pitch>22)steep++
+      maxPitch=Math.max(maxPitch,pitch)
       const moved=Math.hypot(g.p.x-previousX,g.p.z-previousZ)
       assert(moved<.25,'teleport '+moved)
       previousX=g.p.x;previousZ=g.p.z
@@ -80,6 +85,7 @@ function simulate(level,player,seed){
       else if(g.mode==='play'){gap+=1/60;worst=Math.max(worst,gap)}
     }
     assert(g.mode==='result'||level===7&&g.index===3&&g.acting,'timeout')
+    assert(steep/frames<.03,'pitch >22° for '+steep+'/'+frames)
     assert(first<=10&&worst<=15&&missing<=2,'timing')
     if(player==='e')assert(leave&&pauses>0)
     if(['a','b','c'].includes(player))assert.equal(g.assists,0,'needed rescue')
@@ -87,10 +93,10 @@ function simulate(level,player,seed){
   }catch(e){
     fails++;console.error('FAIL',level,player,seed,'t',seconds.toFixed(1),'cue',g.index,'d',g.distance.toFixed(2),e.message)
   }
-  return [first,worst,missing,seconds]
+  return [first,worst,missing,seconds,maxPitch,100*steep/frames]
 }
 try{
-  console.log('level player first maxIdle noTarget finish failures (seconds)')
+  console.log('level player first maxIdle noTarget finish (seconds) maxPitch° >22°% failures')
   for(const level of chosen?[+chosen]:[1,2,3,4,5,6,7]){
     for(const player of who?[who]:['a','b','c','d','e']){
       const before=fails

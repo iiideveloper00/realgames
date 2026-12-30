@@ -78,7 +78,7 @@ export class Family {
       const a:Actor={id,name,S,kind,on,el,wet:0,tint:((id*17)%7-3)*.025}
       const dx=side[id]??0,dz=back[id]??0
       el.place(x+dx*Math.cos(yaw)-dz*Math.sin(yaw),z-dx*Math.sin(yaw)-dz*Math.cos(yaw),yaw)
-      el.onStep=(x,y,z,f)=>this.g.foot(a,x,y,z,f)
+      el.onStep=(x,y,z,f,front)=>this.g.foot(a,x,y,z,f,front)
       arr.push(a)
     }
     this.delay.fill(0)

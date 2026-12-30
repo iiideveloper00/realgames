@@ -1,8 +1,8 @@
 import * as T from 'three'
 import {V,clamp,rng,tau} from '../core/math'
 import {tile} from '../core/ktx'
-import {breach,Siege,taste} from '../sim/levels/siege'
-import {beyond,mud} from './mudmat'
+import {breach,Siege,taste,tongueLength} from '../sim/levels/siege'
+import {beyond,mud,clock} from './mudmat'
 import {lump} from './fx'
 
 export function skin(color:number,roughness=.66,wet=false) {
@@ -13,23 +13,58 @@ export function skin(color:number,roughness=.66,wet=false) {
     s.vertexShader='varying vec2 st;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nst=uv;')
     s.fragmentShader='uniform sampler2D skinMap,hideN; varying vec2 st;\n'+s.fragmentShader
       .replace('#include <map_fragment>',`
-        vec3 pore=texture2D(hideN,st*2.).xyz-.5;
-        float crease=pow(.5+.5*sin(95.*st.y+3.*sin(st.x*8.)+pore.x),8.);
-        diffuseColor.rgb*=(.57+texture2D(skinMap,st).rgb)* (1.-crease*.17);
+        vec3 nr=texture2D(hideN,st*2.).rgb;
+        vec3 pore=vec3(nr.xy-.5,0.);
+        float crease=pow(.5+.5*sin(67.*st.y+3.*sin(st.x*8.)+pore.x*3.),8.);
+        float nap=sin(st.x*930.+sin(st.y*29.+st.x*78.)+pore.y*4.);
+        diffuseColor.rgb*=(.57+texture2D(skinMap,st).rgb)* (1.-crease*.13+.072*nap);
         totalEmissiveRadiance+=diffuseColor.rgb*.17;
       `).replace('#include <normal_fragment_maps>',`
+        roughnessFactor=clamp(roughnessFactor*(.61+.78*nr.b),.08,.94);
         normal=normalize(normal+.45*pore+vec3(0.,.11*crease,0.));
         // Round the form: skin turning away from the eye falls into shade.
         diffuseColor.rgb*=mix(.3,1.08,pow(abs(dot(normal,normalize(vViewPosition))),1.3));
         ${wet?`
-        vec2 cell=fract(st*vec2(42.,64.)+pore.xy*.53)-.5;
-        float bud=1.-smoothstep(.06,.3,length(cell));
-        normal=normalize(normal+vec3(cell*bud*.85,0.));
-        diffuseColor.rgb+=bud*vec3(.084,.035,.024);
+        vec2 patchUV=st*vec2(61.,172.)+pore.xy*.63;
+        patchUV.x+=.5*mod(floor(patchUV.y),2.);
+        vec2 cell=fract(patchUV)-.5;
+        float bud=1.-smoothstep(.04,.41,length(cell*vec2(1.15,.85)));
+        float slime=smoothstep(.11,.42,nr.g+sin(st.x*34.+st.y*5.)*.22);
+        float film=pow(.5+.5*cos(12.566*st.x+.2*sin(22.*st.y)+.25*pore.y),19.);
+        roughnessFactor=mix(.21,.085,slime)+bud*.044;
+        totalEmissiveRadiance+=vec3(.37,.23,.16)*film*slime;
+        normal=normalize(normal+vec3(cell*bud*1.74,0.));
+        diffuseColor.rgb+=bud*vec3(.135,.046,.046);
         vec3 v=normalize(vViewPosition);
         float glint=pow(max(0.,dot(reflect(-v,normal),normalize(vec3(.3,.65,.6)))),56.);
-        totalEmissiveRadiance+=vec3(1.,.8,.65)*(glint+.29*pow(1.-abs(dot(v,normal)),3.));`:''}
+        totalEmissiveRadiance+=vec3(1.,.8,.65)*(glint*(1.+slime)+.29*pow(1.-abs(dot(v,normal)),3.));`:''}
       `)
+  }
+  return m
+}
+// A single surface blends from short fur to the wet, hairless nose.
+function snout() {
+  const m=new T.MeshStandardMaterial({side:T.DoubleSide})
+  m.customProgramCacheKey=()=>'snout-fur'
+  m.onBeforeCompile=s=>{
+    Object.assign(s.uniforms,{beyond,grainMap:tile('cuticle_n')})
+    s.vertexShader='attribute float cavity; varying vec3 coat;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncoat=vec3(uv,cavity);')
+    s.fragmentShader='varying vec3 coat; uniform sampler2D grainMap;\n'+s.fragmentShader.replace('#include <normal_fragment_maps>',`
+      vec2 st=coat.xy;
+      vec2 pore=texture2D(grainMap,st*2.).rg-.5;
+      float wet=1.-smoothstep(.38,.49,st.y+.018*pore.x+.015*sin(st.x*25.13));
+      vec2 fibre=texture2D(grainMap,st*vec2(3.,.53)+.009*pore).rg-.5;
+      normal=normalize(normal+vec3(mix(fibre*.85,pore*.36,wet),0.));
+      vec3 eyeDir=normalize(vViewPosition);
+      float edge=abs(dot(normal,eyeDir));
+      float openSkin=1.-coat.z;
+      roughnessFactor=mix(.83,.22+pore.y*.14,wet*openSkin);
+      diffuseColor.rgb=mix(vec3(.215,.135,.088),vec3(.062,.054,.053),wet);
+      diffuseColor.rgb*=(.68+.32*edge+fibre.x*.47)*(.035+.965*openSkin);
+      float drop=pow(max(0.,dot(reflect(-eyeDir,normal),normalize(vec3(-.36,.69,.62)))),38.);
+      totalEmissiveRadiance+=diffuseColor.rgb*(.15+.24*pow(1.-edge,3.));
+      totalEmissiveRadiance+=vec3(1.,.91,.82)*wet*openSkin*(1.24*drop+.12*pow(1.-edge,4.));
+    `)
   }
   return m
 }
@@ -48,56 +83,116 @@ function sheet(n:number,w:number,mat:T.Material) {
   o.receiveShadow=true
   return o
 }
+/** Sweep a round cross-section perpendicular to the moving tongue. */
+function tongueMesh() {
+  const m=skin(0xb6666b,.18,true)
+  const path={value:new T.Vector4()},lipPoint={value:new T.Vector3()}
+  const base=m.onBeforeCompile
+  m.customProgramCacheKey=()=>'muscular-tongue'
+  m.onBeforeCompile=(s,r)=>{
+    base.call(m,s,r)
+    Object.assign(s.uniforms,{path,lipPoint,tick:clock})
+    s.vertexShader=`
+      uniform vec4 path;
+      uniform vec3 lipPoint;
+      uniform float tick;
+      vec3 centre(float u){
+        float x=path.x+path.y*${tongueLength}.*u;
+        float z=.0014*x*x+sin(9.*u-2.*tick)*6.;
+        float curl=clamp((u-.83)*6.,0.,1.);
+        vec3 trailPoint=vec3(x-5.*path.y*curl*curl,1.8+
+          curl*curl*(3.+2.*sin(tick*3.)),z);
+        // Only the root follows the lips. The sweep rejoins taste() before
+        // the first reachable strip of trail, with a nonzero initial tangent.
+        vec3 mouth=lipPoint+vec3(path.y*34.,-9.,42.)*u;
+        return mix(mouth,trailPoint,smoothstep(.0,.185,u));
+      }
+    `+s.vertexShader.replace('#include <beginnormal_vertex>',`
+      float u=1.-uv.y,l=u*path.w,a=uv.x*6.2831853;
+      vec3 p=centre(l);
+      vec3 dir=normalize(centre(l+.002)-centre(l-.002));
+      vec3 side=normalize(cross(dir,vec3(0.,1.,0.)));
+      vec3 up=cross(side,dir);
+      float radius=(1.56-.61*u+.07*sin(23.*l+tick*4.))*sqrt(clamp(16.*(1.-u),0.,1.));
+      radius*=mix(.34,1.,smoothstep(0.,.075,l));
+      vec3 objectNormal=side*cos(a)+up*sin(a);
+      vec3 flesh=p+radius*objectNormal;
+    `).replace('#include <begin_vertex>','vec3 transformed=flesh;')
+  }
+  const mesh=sheet(92,28,m)
+  mesh.userData.path=path.value
+  mesh.userData.lipPoint=lipPoint.value
+  return mesh
+}
 const random=rng(590),p=new V(),next=new V(),stamp=new T.Object3D()
 export class Aardvark {
   group=new T.Group()
   muzzle=new T.Group()
   eye=new T.Group()
-  pores:T.Mesh[]=[]
-  nails:T.Mesh[]=[]
-  tongue=sheet(60,16,skin(0xa35a55,.24,true))
-  trail=sheet(60,4,new T.MeshStandardMaterial({color:0x521f16,roughness:.09,transparent:true,
-    opacity:.56,depthWrite:false,side:T.DoubleSide}))
+  // Two torn shafts along the light direction, attenuated before the floor.
+  shafts=new T.Mesh(new T.PlaneGeometry(2,1),new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,blending:T.AdditiveBlending,
+    vertexShader:`
+      varying vec2 beamUV;
+      void main(){
+        beamUV=uv;
+        vec3 p=vec3(position.x*(11.+5.*uv.y),8.-12.*uv.y,1.+32.*uv.y);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 beamUV;
+      void main(){
+        float x=beamUV.x,y=beamUV.y;
+        float veil=exp(-78.*(x-.39)*(x-.39))+.62*exp(-310.*(x-.73)*(x-.73));
+        float streak=.84+.12*sin(48.*x)+.04*sin(154.*x);
+        float fade=smoothstep(.0,.064,y)*(1.-smoothstep(.16,1.,y));
+        gl_FragColor=vec4(1.,.64,.29,.29*veil*streak*fade);
+      }`
+  }))
+  tongue=tongueMesh()
+  trail=sheet(60,4,Object.assign(skin(0x8e4739,.12,true),{transparent:true,opacity:.56,depthWrite:false,forceSinglePass:true}))
   rubble=new T.InstancedMesh(lump(1),mud('stone'),54)
   constructor() {
-    const hide=skin(0xa87f6c),lip=skin(0x723937,.27,true),dark=skin(0x291317,.24)
-    const nose=sheet(54,36,hide),v=nose.geometry.attributes.position
+    const hide=skin(0x837269),lip=skin(0x723937,.27,true),dark=skin(0x291317,.24)
+    const shaft=46,cap=28,sides=80
+    const nose=sheet(shaft+cap,sides,snout()),v=nose.geometry.attributes.position
+    const cavity=new T.BufferAttribute(new Float32Array(v.count),1)
+    nose.geometry.setAttribute('cavity',cavity)
     const hair:number[]=[]
-    for (let i=0;i<=54;i++) for (let j=0;j<=36;j++) {
-      const u=i/54,a=j*tau/36
-      const fold=Math.sin(73*u+2*Math.sin(3*a)+.7*Math.cos(9*a))
-      const r=(5.4+9*(1-u)**2+1.1*Math.sin(u*10)+1.6*Math.exp(-((u-.91)**2)*290))*
-        (1+.036*fold+.06*Math.sin(3*a-u*8)+.025*Math.sin(8*a))*Math.sqrt(clamp((1-u)*15))
-      const x=r*Math.cos(a),y=.76*r*Math.sin(a)+2*(1-u)**2+.46*Math.cos(a*2),z=32*u-26
-      v.setXYZ(i*37+j,x,y,z)
-      if (u>.96 || random()>.62) continue
-      const l=.4+random()**2*2.6
-      hair.push(x,y,z,x+.06,y+.035,z+.04,x+Math.cos(a)*l,y+Math.sin(a)*l,z-l*1.5)
+    for (let i=0;i<=shaft+cap;i++) for (let j=0;j<=sides;j++) {
+      const u=Math.min(1,i/shaft),a=j*tau/sides,c=Math.cos(a),s=Math.sin(a)
+      const t=Math.max(0,i-shaft)/cap*Math.PI/2
+      // Shallow, interrupted folds die away before the rounded nose.
+      const fold=Math.sin(u*51+3*Math.sin(3*a+4*u)+Math.cos(7*a-3*u))
+      const r=(3.68+4.94*(1-u)**1.65+.08*fold*(.5+.5*Math.sin(5*a+u*17))*(1-u))*
+        (1+.028*Math.sin(3*a-4*u)+.011*Math.cos(5*a))*Math.cos(t)
+      const x=r*c*(1+.07*s),y=r*s*(.89+.1*u)+1.9*(1-u)**2-.57
+      const z=31.35*u-29+3.22*Math.sin(t)
+      // Carve paired, oblique wells directly into the front surface.
+      const dx=Math.abs(x)-1.68,dy=y-.06
+      const d=((dx+.31*dy)/.79)**2+((dy-.31*dx)/1.11)**2
+      const depth=i>shaft?Math.exp(-1.38*d*d):0
+      const k=i*(sides+1)+j
+      v.setXYZ(k,x,y,z-1.34*depth)
+      cavity.setX(k,clamp(depth*1.63))
+      if (u>.88 || j===sides || random()>.57) continue
+      const l=.07+random()**2*.17
+      hair.push(x,y,z,x-.036*s,y+.036*c,z+.02,x+c*l,y+s*l,z-l*2.1)
     }
     nose.geometry.computeVertexNormals()
     const bristles=new T.BufferGeometry()
     bristles.setAttribute('position',new T.Float32BufferAttribute(hair,3))
     bristles.computeVertexNormals()
-    this.muzzle.add(nose,new T.Mesh(bristles,skin(0x51332a)))
-    for (const sign of [-1,1]) {
-      // Slit nostrils tucked under a soft, folded rim, never round like eyes.
-      const rim=oval(this.muzzle,hide,sign*2.5,-.3,4.3,2.5,3.5,2.1)
-      rim.rotation.z=.42*sign
-      this.pores.push(oval(this.muzzle,dark,sign*2.75,-.75,5.95,.95,2.35,.62))
-      oval(this.muzzle,dark,sign*12,17,-24,5,18,2.4).rotation.z=-sign*.43
-    }
-    const nail=skin(0xa17e60,.42)
-    for (let i=0;i<3;i++) {
-      const claw=sheet(16,12,nail),v=claw.geometry.attributes.position
-      for (let k=0;k<v.count;k++) {
-        const u=Math.floor(k/13)/16,a=k%13*tau/12,r=1-u**2
-        v.setXYZ(k,2.2*r*Math.cos(a),1.36*r*Math.sin(a)-7*u*u,13*u)
-      }
-      claw.geometry.computeVertexNormals()
-      claw.position.set((i-1)*4.1,8,-8)
-      this.nails.push(claw)
-      this.muzzle.add(claw)
-    }
+    const pelt=new T.MeshStandardMaterial({color:0x614f41,side:T.DoubleSide,roughness:.87})
+    pelt.onBeforeCompile=s=>{s.uniforms.beyond=beyond}
+    this.muzzle.add(nose,new T.Mesh(bristles,pelt))
+    // Tuck the jaw under the muzzle, with the tongue rooted in the slit.
+    const snoutJaw=new T.MeshStandardMaterial({color:0x503c35,roughness:.42})
+    snoutJaw.onBeforeCompile=s=>{s.uniforms.beyond=beyond}
+    const mouth=new T.MeshBasicMaterial({color:0x1a0b0b})
+    oval(this.muzzle,snoutJaw,0,-3.59,.24,2.7,1.19,3.86)
+    oval(this.muzzle,mouth,0,-4.14,3.78,2.06,.31,.62)
+    oval(this.muzzle,snoutJaw,0,-4.48,2.15,2.12,.38,2.1)
     oval(this.eye,hide,0,0,-4,12,10,4)
     oval(this.eye,lip,0,0,-1.1,6.7,5,2.5)
     oval(this.eye,skin(0x713c19,.14,true),0,0,0,5.1,4,2)
@@ -105,27 +200,36 @@ export class Aardvark {
     const gloss=new T.MeshBasicMaterial({color:new T.Color(3,2.4,1.7)})
     oval(this.eye,gloss,-.82,1.18,2.27,.68,.42,.17)
     oval(this.eye,gloss,.44,.7,2.39,.17,.17,.09)
-    this.trail.material.onBeforeCompile=s=>{s.uniforms.beyond=beyond}
     this.rubble.frustumCulled=false
-    this.group.add(this.muzzle,this.eye,this.rubble,this.tongue,this.trail)
+    this.shafts.frustumCulled=false
+    this.group.add(this.muzzle,this.eye,this.rubble,this.tongue,this.trail,this.shafts)
   }
   update(g:Siege) {
     const j=g.round,b=breach(j),t=g.time,age=g.age,f=g.finish
-    this.muzzle.visible=!f && age>=2.38 && age<12 && (!g.carrying || g.delay>0)
-    this.muzzle.position.set(b.x+Math.sin(4*t),b.y+2+.55*Math.sin(6*t),b.z+1.5-15*clamp((age-8)/3))
-    this.muzzle.scale.setScalar(1.42)
-    this.muzzle.rotation.y=.19*Math.sin(t*3)
-    this.pores.forEach((o,i)=>{o.scale.x=.95+.3*Math.sin(t*9);o.rotation.z=(i?1:-1)*.5})
-    this.nails.forEach((o,i)=>o.rotation.x=.62*Math.sin(t*9+i*.33))
+    this.muzzle.visible=!f && age>=2.45 && (g.repair<0 || g.delay>0)
+    const reach=clamp((age-2.45)/1.36)*(g.delay?clamp(g.delay/1.3):1)
+    const extension=reach*reach*(3-2*reach),side=j===1?-1:1
+    const yaw=side*(.31+.055*Math.sin(t*2.1)),pitch=.16+.039*Math.sin(3*t)
+    const travel=-6+18*extension
+    this.muzzle.rotation.set(pitch,yaw,0,'YXZ')
+    this.muzzle.scale.setScalar(1.06)
+    this.muzzle.position.set(0,0,travel).applyQuaternion(this.muzzle.quaternion)
+    this.muzzle.position.add(b).y+=1.54
+    this.muzzle.updateMatrix()
+    this.tongue.userData.lipPoint.set(0,-4.14,4.02).applyMatrix4(this.muzzle.matrix)
+
     this.eye.visible=!!f && f<3
     this.eye.position.set(b.x+Math.sin(f*3)*.6,b.y+3,b.z+3-8*clamp(f-2.1))
     this.eye.scale.y=1-.98*Math.exp(-(((f-1.72)/.13)**2))
-    this.rubble.count=age<3.5?54:0
+    this.shafts.visible=this.muzzle.visible
+    this.shafts.position.copy(b)
+    this.rubble.count=this.muzzle.visible?54:0
     for (let i=0;i<this.rubble.count;i++) {
-      const k=clamp((age-i*.042)*1.35),s=(.4+(i*.618%1)**2*1.9)*(1-k)
-      const ring=Math.sqrt(i/54)*8.6
-      const x=j===2?(i%2?7:-7)+Math.sin(i*7)*1.7:ring*Math.cos(i*2.4)
-      stamp.position.set(b.x+x,b.y+ring*.9*Math.sin(i*2.4)+(j===1?17:2)-(j===1?31:18)*k*k,b.z+2+12*k)
+      const a=i*2.4,r=10.2+j*1.2+Math.sin(i*35)*.82
+      const k=i<32?0:clamp((age-2.45-(i-32)*.19)*1.18)
+      const s=(.46+(i*.618%1)**2*1.46)*(1-.53*k)
+      const y=b.y+r*Math.sin(a)
+      stamp.position.set(b.x+r*Math.cos(a)+k*Math.sin(i)*2,Math.max(s*.39,y-25*k*k),b.z+1.25+6*k)
       stamp.scale.set(s,s*.7,s*.84)
       stamp.rotation.set(i*k,5*k,i*3)
       stamp.updateMatrix()
@@ -133,27 +237,24 @@ export class Aardvark {
     }
     if (this.rubble.count) this.rubble.instanceMatrix.needsUpdate=true
     this.tongue.visible=g.tongue>0
+    this.tongue.userData.path.set(b.x,j===1?-1:1,j===1?11:5,g.tongue)
     this.trail.visible=age>=3 && !f && (!g.carrying || g.delay>0)
     if (!this.trail.visible) return
     this.trail.material.opacity=.33+.25*clamp((age-3)*2)+.06*Math.sin(t*5)
-    for (const o of [this.tongue,this.trail]) {
-      if (!o.visible) continue
-      const film=o===this.trail,w=film?4:16,v=o.geometry.attributes.position
-      for (let i=0;i<=60;i++) {
-        const u=i/60,l=u*(film?1:g.tongue)
-        taste(j,t,l,p)
-        taste(j,t,l+.002,next).add(p,-1)
-        const length=Math.hypot(next.x,next.z)||1
-        const width=(3.5-1.5*u+.28*Math.sin(23*l+t*4)+.5*Math.exp(-((u-.94)**2)*300))*Math.sqrt(clamp(14*(1-u)))
-        for (let k=0;k<=w;k++) {
-          const a=k*tau/w,d=width*(film?(k/2-1)*1.32:Math.cos(a))
-          const x=p.x-d*next.z/length,z=p.z+d*next.x/length
-          const y=film?.18-g.field.at(x,0,z):p.y+width*(.5*Math.sin(a)-.17*Math.max(0,Math.sin(a))*Math.exp(-9*Math.cos(a)**2)+.05*Math.cos(4*a)+.12*Math.sin(15*l+t)*Math.cos(a))
-          v.setXYZ(i*(w+1)+k,x,y,z)
-        }
+    const v=this.trail.geometry.attributes.position
+    for (let i=0;i<=60;i++) {
+      const u=i/60
+      taste(j,t,u,p)
+      taste(j,t,u+.002,next).add(p,-1)
+      const length=Math.hypot(next.x,next.z)||1
+      const width=(1.56-.61*u+.07*Math.sin(23*u+t*4))*Math.sqrt(clamp(14*(1-u)))
+      for(let k=0;k<=4;k++){
+        const d=width*(k/2-1)*(1.23+.1*Math.sin(i*4+k))
+        const x=p.x-d*next.z/length,z=p.z+d*next.x/length
+        v.setXYZ(i*5+k,x,.16-g.field.at(x,0,z),z)
       }
-      v.needsUpdate=true
-      o.geometry.computeVertexNormals()
     }
+    v.needsUpdate=true
+    this.trail.geometry.computeVertexNormals()
   }
 }

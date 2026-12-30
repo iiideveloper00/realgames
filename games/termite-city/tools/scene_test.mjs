@@ -3,6 +3,12 @@ import {build} from 'esbuild'
 // Geometry and transforms only. No canvas, WebGL context or browser.
 const {outputFiles}=await build({
   stdin:{contents:`
+    export * from "./src/render/terrain"
+    export * from "./src/render/scenery"
+    export {shareBasis} from "./src/render/scan"
+    export {GpuTimer} from "./src/render/timer"
+    export * from "./src/render/litter"
+    export * from "./src/core/scans"
     export * from "./src/render/anatomy"
     export * from "./src/render/chapter"
     export * from "./src/render/defence"
@@ -25,6 +31,28 @@ const {outputFiles}=await build({
 globalThis.document={createElementNS:()=>({addEventListener(){},removeEventListener(){}})}
 const scene=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const {T,anatomy,Engine,Tower,Insects,Effects,levels,controls,fresh,V,section}=scene
+// Assemble shader patches against this installed Three version, without WebGL.
+const checked=new Set()
+function checkShaders(root) {
+  root.traverse(o=>{
+    for (const m of [o.material,o.customDepthMaterial]) {
+      if (!m || checked.has(m)) continue
+      checked.add(m)
+      const src=m.isMeshStandardMaterial?T.ShaderLib.standard:m.isMeshDepthMaterial?T.ShaderLib.depth:
+        m.isMeshLambertMaterial?T.ShaderLib.lambert:m.isShaderMaterial?m:T.ShaderLib.basic
+      const shader={vertexShader:src.vertexShader,fragmentShader:src.fragmentShader,uniforms:{}}
+      m.onBeforeCompile(shader,{})
+      if(m.customProgramCacheKey()==='elephant-legs') {
+        assert.ok(shader.fragmentShader.includes('float folds='))
+        assert.ok(shader.fragmentShader.indexOf('float weight=')<shader.fragmentShader.indexOf('weight*sin(folds)'))
+      }
+      for(const code of [shader.vertexShader,shader.fragmentShader]){
+        assert.ok(!code.includes('\\n') && !code.includes('undefined'),m.customProgramCacheKey())
+        assert.equal(code.split('{').length,code.split('}').length)
+      }
+    }
+  })
+}
 for(const species of ['worker','soldier','king','queen','alate','matabele']) {
   const counts=[]
   for(let i=0;i<4;i++) {
@@ -42,13 +70,29 @@ for(const [w,h] of [[640,300],[915,412],[844,390]]) {
     assert.ok(x>=28 || y>=h/2+29 || x+104<=28)
   }
 }
+if(process.argv.includes('--scans')) {
+  const {checkScans}=await import('./scan_test.mjs')
+  await checkScans(scene)
+}
 const tower=new Tower()
+tower.applyScans()
 tower.request=plan=>tower.receive(section(plan))
 const camera=new T.PerspectiveCamera(52,915/412,.16,320)
 for (const cm of [0,6,42,60,140,300]) {
   tower.set(cm,cm===0?0:cm===6?1:6,[])
   tower.update(1,camera)
   tower.scene.updateMatrixWorld()
+  if(cm<=6) assert.equal(tower.beds.count,0)
+  if(cm===300) {
+    assert.ok(tower.beds.count>0 && tower.beds.instanceMatrix.array.every(Number.isFinite))
+    assert.ok(tower.beds.parent.visible)
+    if(scene.models.size) assert.ok(tower.shell?.visible && tower.shell.parent.visible)
+    const workers=tower.termites
+    const x=workers.buffer.array[0]
+    tower.update(2,camera)
+    assert.ok(workers.mesh.geometry.instanceCount>=40 && workers.buffer.array[0]!==x)
+    console.log('Live galleries',workers.mesh.geometry.instanceCount,'workers')
+  }
   tower.scene.traverse(o=>{
     if(o.geometry?.attributes.position) assert.ok(o.geometry.attributes.position.array.every(Number.isFinite))
   })
@@ -59,9 +103,22 @@ for (const [kind,cm] of [['chimney',30],['sunrise',60],['flight',300]]) {
   const span=kind==='flight'?14:6
   for (let t=0;t<=span;t+=.25) {
     tower.vista(kind,t,span,camera)
+    if(kind==='flight' && t===0) {
+      const seed=tower.flock.cloud.geometry.attributes.seed
+      const bands=new Set(),cohort=new Set()
+      for(let i=0;i<seed.count;i++) if(seed.getY(i)<0) {
+        bands.add(seed.getX(i))
+        cohort.add(seed.getZ(i))
+      }
+      assert.ok(bands.size>=3 && cohort.size>=800)
+      const tip=new T.Vector3(0,tower.stature,0).project(camera)
+      assert.ok(Math.abs(tip.x)<1 && Math.abs(tip.y)<1 && tip.z<1)
+      console.log('Opening swarm',cohort.size,'in',bands.size,'depth bands')
+    }
     assert.ok(camera.matrixWorld.elements.every(Number.isFinite))
   }
-  let tris=2,calls=1
+  checkShaders(tower.scene)
+  let tris=3,calls=3
   tower.scene.traverseVisible(o=>{
     const g=o.geometry,n=o.isInstancedMesh?o.count:g?.instanceCount??1
     if (!g?.attributes.position || !n) return
@@ -74,6 +131,9 @@ for (const [kind,cm] of [['chimney',30],['sunrise',60],['flight',300]]) {
 }
 const g=levels[0](fresh()),input=controls()
 const insects=new Insects(g),fx=new Effects()
+const firstLitter=new scene.Litter(),firstBlocks=new Map()
+firstLitter.reset(g)
+let firstFaces=0,firstCalls=0
 const engine=Object.assign(Object.create(Engine.prototype),{
   camera,axis:new V(),forward:new V(),frame:new V(0,1,0),locked:false
 })
@@ -86,6 +146,20 @@ for(let i=0;i<5400 && !g.done;i++) {
   if(i%4!==0) continue
   insects.update(g,camera,0)
   fx.update(g)
+  firstLitter.track(g)
+  for(const k of g.field.dirty) firstBlocks.set(k,scene.mesh(g.field,k).indices.length/3)
+  g.field.dirty.clear()
+  const geo=[...firstBlocks.values()].filter(Boolean)
+  let all=geo.reduce((a,b)=>a+2*b,3),calls=geo.length*2+3
+  for(const root of [insects.group,fx.group,firstLitter.group]) root.traverseVisible(o=>{
+    const b=o.geometry,n=o.isInstancedMesh?o.count:b?.instanceCount??1
+    if(!b?.attributes.position || !n) return
+    const passes=1+Number(o.castShadow)
+    if(!o.isPoints) all+=passes*(b.index??b.attributes.position).count*n/3
+    calls+=passes
+  })
+  firstFaces=Math.max(firstFaces,all)
+  firstCalls=Math.max(firstCalls,calls)
   p.set(camera.position.x,camera.position.y,camera.position.z)
   if(!(g.field.sample(p)>0)) bad++
   shortest=Math.min(shortest,p.dist(g.hero.p))
@@ -95,6 +169,8 @@ for(let i=0;i<5400 && !g.done;i++) {
   })
   peak=Math.max(peak,tris)
 }
+console.log('Roof including relay faces',firstFaces,'draws',firstCalls)
+assert.ok(firstFaces<=280000 && firstCalls<=100)
 console.log('Camera inside mud',bad,'min radius',shortest.toFixed(1),'peak insect faces',peak)
 assert.ok(g.done && bad===0 && shortest>5 && peak<200000)
 // Follow the projected direction using the live camera axes, including the
@@ -137,7 +213,10 @@ for (const level of [2,3,4,5,6,7,8,9,10]) {
     engine.resetCamera()
     let short=Infinity,inside=0,faces=0,draws=0,assisted=false
     const actors=new Insects(run),effects=new Effects()
-    room.add(actors.group,effects.group)
+    const litter=new scene.Litter()
+    litter.reset(run)
+    room.add(actors.group,effects.group,litter.group)
+    checkShaders(room)
     const v=new V(),chunks=new Map()
     for (let i=0;i<10800 && !run.done;i++) {
       engine.chase(run,stick,1/60)
@@ -170,6 +249,7 @@ for (const level of [2,3,4,5,6,7,8,9,10]) {
       }
       chapter.camera(camera)
       actors.update(run,camera,0)
+      litter.track(run)
       effects.update(run)
       assert.ok(camera.matrixWorld.elements.every(Number.isFinite))
       if (!run.busy) {
@@ -180,7 +260,7 @@ for (const level of [2,3,4,5,6,7,8,9,10]) {
       for(const k of run.field.dirty) chunks.set(k,scene.mesh(run.field,k).indices.length/3)
       run.field.dirty.clear()
       const geo=[...chunks.values()].filter(Boolean)
-      let tris=geo.reduce((a,b)=>a+2*b,2),calls=geo.length*2+1
+      let tris=geo.reduce((a,b)=>a+2*b,3),calls=geo.length*2+3
       room.traverseVisible(o=>{
         if (!o.geometry) return
         const g=o.geometry,n=o.isInstancedMesh?o.count:g.instanceCount??1
@@ -213,6 +293,33 @@ for (const name of ['chimney','elephant','sunrise','eye','tongue','plug','flight
     chapter.update(room)
     chapter.camera(camera)
     assert.ok(camera.matrixWorld.elements.every(Number.isFinite))
+    if(name==='tongue' && g.tongue>0) {
+      const predator=chapter.predator
+      assert.ok(predator.muzzle.visible && predator.tongue.visible)
+      if(frame===60) {
+        assert.ok(chapter.sky.visible && chapter.sky.material.map)
+        // Probe the whole muzzle so a projecting cap cannot hide the wells.
+        const muzzle=predator.muzzle
+        muzzle.updateMatrixWorld(true)
+        const depth=x=>{
+          const ray=new T.Raycaster(new T.Vector3(x,.06,10).applyMatrix4(muzzle.matrixWorld),
+            new T.Vector3(0,0,-1).transformDirection(muzzle.matrixWorld))
+          return ray.intersectObject(muzzle,true)[0].distance
+        }
+        for(const sign of [-1,1]) {
+          assert.ok(depth(sign*1.68)>Math.max(depth(sign*.7),depth(sign*2.64))+.5)
+        }
+        assert.ok([...g.stolen].some(i=>g.colony.ants[i].size>0))
+      }
+      const path=predator.tongue.userData.path
+      const lip=predator.tongue.userData.lipPoint
+      const socket=.0014*path.x*path.x-21
+      assert.ok(lip.z-socket>11 && lip.y>1 && predator.shafts.visible)
+      const root=new T.Vector3(0,0,-29).applyMatrix4(predator.muzzle.matrix)
+      assert.ok(root.z<socket-5 && predator.rubble.count>0)
+      const mouth=predator.tongue.userData.lipPoint.clone().applyMatrix4(predator.muzzle.matrix.clone().invert())
+      assert.ok(mouth.distanceTo(new T.Vector3(0,-4.14,4.02))<.001)
+    }
     assert.ok(g.busy && !g.done)
   }
   if (name==='chimney') {
@@ -223,3 +330,59 @@ for (const name of ['chimney','elephant','sunrise','eye','tongue','plug','flight
   chapter.dispose()
   console.log('Inspection scene',name,'pass')
 }
+
+console.log('Shader sources assembled without WebGL',checked.size)
+const raw={position:[0,0,0,0,1,0,1,0,0],uv:[0,0,0,1,1,0],normal:[0,0,1,0,0,1,0,0,1],index:[0,1,2]}
+assert.equal(scene.geometry('chip',raw).index.count,3)
+assert.equal(scene.geometry('chip',{...raw,index:[0,1,3]}),undefined)
+assert.equal(scene.geometry('chip',{...raw,index:Array(150).fill(0)}),undefined)
+console.log('Scan model bounds pass')
+globalThis.Worker=class { postMessage(){} }
+const terrain=new scene.Terrain(),field=levels[0](fresh()).field
+const chunks=Array.from(field.dirty,k=>scene.mesh(field,k)).filter(c=>c.indices.length)
+const original=chunks.sort((a,b)=>b.vertices.length-a.vertices.length)[0]
+terrain.reset(field)
+terrain.queue.push(original)
+while(terrain.uploading) terrain.update(field)
+const old=terrain.blocks.get(original.key)
+const updated={...original,vertices:original.vertices.slice()}
+updated.vertices[0]+=.2
+terrain.queue.push(updated)
+let frames=0,peakBytes=0
+while (terrain.uploading) {
+  const bytes=terrain.update(field,true)
+  peakBytes=Math.max(bytes,peakBytes)
+  assert.ok(bytes<=6144 && ++frames<100)
+  if (terrain.uploading) assert.equal(terrain.blocks.get(original.key),old)
+}
+const replacement=terrain.blocks.get(original.key)
+assert.notEqual(replacement,old)
+assert.equal(replacement.geometry.attributes.position.getX(0),updated.vertices[0])
+assert.equal(replacement.geometry.drawRange.count,original.indices.length)
+assert.ok(frames>1)
+console.log('Staged mesh swap pass',frames,'frames, max',peakBytes,'bytes')
+
+// A profiler may claim TIME_ELAPSED between poll and begin.
+let active=false,queries=0
+const gl={getExtension:()=>({TIME_ELAPSED_EXT:1}),getParameter:()=>false,
+  getQuery:()=>active,createQuery:()=>({}),getQueryParameter:()=>false,
+  beginQuery(){assert.equal(active,false);queries++},endQuery(){}}
+const timer=new scene.GpuTimer(gl)
+timer.poll({free:true},0)
+timer.begin(0)
+timer.poll({free:false},300)
+active=true
+timer.begin(300)
+active=false
+timer.poll({free:false},600)
+globalThis.__gpuProbe={}
+timer.begin(600)
+timer.poll({free:false},900)
+timer.begin(900)
+assert.equal(queries,0)
+delete globalThis.__gpuProbe
+timer.poll({free:false},1200)
+timer.begin(1200)
+timer.end()
+assert.equal(queries,1)
+console.log('External query isolation pass')

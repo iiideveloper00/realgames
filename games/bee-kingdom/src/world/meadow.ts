@@ -6,18 +6,21 @@ import { textures } from './tex'
 import { lighting,surfaceMaterial } from './materials'
 import { flowers } from './flowers'
 import { foliage } from './foliage'
+import { forest } from './scan'
 import { prairie } from './prairie'
 import { oak } from './oak'
 import { SplashSites,weather } from './weather'
 
 export const makeMeadow:MakeView=(renderer,state)=>{
   const scene=new T.Scene(), maps=textures(), light=lighting(maps.uniforms)
+  const woodland=renderer?forest(scene,light):null
+  if(renderer)void woodland!.load(renderer).catch(()=>{ /* Keep the built-in meadow. */ })
   const green=surfaceMaterial(light),petal=surfaceMaterial(light,true)
   const jobs:Array<()=>void>=[]
   const hits=new SplashSites(),sky=weather(scene,light,hits)
   const leaf=dewLeaf(scene,green)
   const field=flowers(scene,green,petal,jobs)
-  const leaves=foliage(light)
+  const leaves=foliage(scene,light)
   const grass=prairie(scene,green,petal,leaves,light,jobs)
   oak(scene,green,leaves,false)
   jobs.push(()=>oak(scene,green,leaves,true))
@@ -26,7 +29,7 @@ export const makeMeadow:MakeView=(renderer,state)=>{
   let next=0,density=1,disposed=false
   return {
     scene, ready:maps.ready,
-    setTier(t){ density=t.density },
+    setTier(t){ density=t.density;light.coverDensity.value=density },
     more(){
       if(disposed || next===jobs.length)return true
       const start=performance.now()
@@ -43,6 +46,7 @@ export const makeMeadow:MakeView=(renderer,state)=>{
       hits.n=0
       leaf(s)
       field(s,dt,cam,hits)
+      woodland?.update(cam,dt)
       grass(cam,density,s,hits)
       sky(s,cam)
     },
@@ -59,6 +63,7 @@ export const makeMeadow:MakeView=(renderer,state)=>{
         scene.remove(o)
       }
       for(const m of materials)m.dispose()
+      woodland?.dispose()
       maps.dispose()
       own.clear()
     }

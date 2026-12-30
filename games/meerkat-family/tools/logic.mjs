@@ -34,6 +34,18 @@ check('首次操作不能靠閒置學會，代做不記學會',()=>{
   g.press();g.press();tick(g,5);assert(!g.knows('walk'));assert.equal(g.step,0)
   const a=new Game();a.play();a.tap();tick(a,3);assert(a.knows('walk'));tick(a,30);assert(!a.knows('dig'));assert.equal(a.step,0)
 })
+check('初次看鳥與開房不能等倒數，求助不記學會',()=>{
+  const g=new Game();g.play(2,1);tick(g,25)
+  assert(g.stuck&&g.demo&&g.kind==='birds'&&!g.knows('look'))
+  g.requestHelp();tick(g,6);assert.equal(g.kind,'horizon');assert(!g.knows('look'))
+  g.play(1,19);tick(g,26);assert(g.live&&g.den&&!g.knows('excavate'))
+  g.press();g.press();assert(!g.knows('excavate'));g.press();assert(g.knows('excavate'))
+  tick(g,4);assert.equal(g.mode,'win')
+})
+check('錯拍時求助等到亮起才帶過，不學會蹦跳',()=>{
+  const g=new Game();g.play(5,3);g.miss=4;g.requestHelp()
+  assert.equal(g.kind,'hop');tick(g,1);assert.equal(g.kind,'leap');assert(!g.knows('hop'))
+})
 check('爸爸救場重試、星數與家族成長',()=>{
   const g=new Game();g.play(2,3);tick(g,24.2)
   assert.equal(g.step,3);assert.equal(g.penalty,1);assert(!g.knows('sky'))
@@ -123,6 +135,27 @@ check('全家 7 → 10 → 14 → 18，長大保留外觀、技能與房間',()=
   for(let i=7;i<10;i++){assert(sizeAt(i,2)<sizeAt(i,3));assert.equal(sizeAt(i,4),.78)}
   g.next();g.play();assert.equal(g.level,1);assert.deepEqual(g.data.stars,[3,3,3,3,3])
 })
+check('初次閃蛇重播，親自閃才學會，求助只跳過',()=>{
+  const g=new Game();g.play(5)
+  const step=g.stage.steps.findIndex(s=>s.kind==='dodge')
+  g.play(5,step);tick(g,4)
+  assert.equal(g.kind,'dodge');assert(g.demo&&!g.knows('dodge'))
+  tick(g,20);assert(g.stuck);g.requestHelp()
+  assert.equal(g.kind,'counter');assert(!g.knows('dodge'))
+  g.play(5,step);g.press()
+  assert.equal(g.kind,'counter');assert(g.knows('dodge'))
+})
+check('全家蹦跳有起跳時差、不同高度，落地後回到地面',()=>{
+  const g=new Game();g.play(5,24);g.intro=0
+  const crew=()=>g.actors.filter(a=>a.sink<1)
+  tick(g,.33)
+  assert.equal(g.kind,'highest')
+  assert(crew().some(a=>a.lift===0)&&crew().some(a=>a.lift>.1))
+  tick(g,.52)
+  assert(new Set(crew().map(a=>a.lift.toFixed(2))).size>=7)
+  tick(g,1.6)
+  assert(crew().every(a=>a.lift<.001))
+})
 check('第五關蹦跳隊形有間距、放著不會蹦',()=>{
   const g=new Game();g.play(5);g.press();tick(g,13)
   assert.equal(g.kind,'hop');assert(!g.knows('hop'))
@@ -172,6 +205,15 @@ registerHooks({
 })
 globalThis.location={search:''}
 const {Rig}=await import('../src/animal/rig.ts')
+check('平地站哨時尾巴向側後方撐地、後膝分開',()=>{
+  const b=readFileSync('public/models/meerkat.bin'),sp=unpack('meerkat',b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength))
+  const rig=new Rig(sp),flat=()=>0
+  rig.want.stand=1
+  for(let i=0;i<180;i++)rig.update(1/60,flat)
+  const tail=rig.P[sp.bi.tail4]
+  assert(Math.abs(tail.x)>.22&&tail.z<-.65&&Math.abs(tail.y)<.06)
+  assert(rig.P[sp.bi.tibL].x-rig.P[sp.bi.tibR].x>.26)
+})
 check('骨架著地腳世界座標',()=>{
   const b=readFileSync('public/models/meerkat.bin'),sp=unpack('meerkat',b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength))
   const rig=new Rig(sp);rig.place(0,0,0,ground)

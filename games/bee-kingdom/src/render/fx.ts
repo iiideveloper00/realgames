@@ -1,11 +1,12 @@
 import * as T from 'three'
 import type { EventType, GameState } from '../game/contract'
 import { sunHeight } from './air'
+import { terrainGLSL } from '../world/litter'
 import { rng } from '../game/field'
 
 const CAP = 288, DUST = 112
 // 常駐微塵只需要編號。讓座標在鏡頭旁的小盒子循環，轉頭時仍留在世界裡。
-const vertexShader = `
+const vertexShader = terrainGLSL+`
 attribute vec4 seed;
 uniform float clock, flight, inside;
 uniform vec3 eye, sun;
@@ -21,7 +22,8 @@ void main(){
   kind=seed.y;
   float a=1., size=.15;
   vec3 col=vec3(1.8,.84,.06);
-  tangent2D=vec2(1.,0.);
+  float angle=2.39996*i+seed.z*5.;
+  tangent2D=vec2(cos(angle),sin(angle));
   if(i>288. && breeze>0.){
     // 搧風時以原有微塵排出七股流線，沿巢脾展開，前端比尾端亮。
     float j=i-289.,lane=floor(j/16.),tail=mod(j,16.)/16.;
@@ -65,6 +67,7 @@ void main(){
     else if(kind==3.){ col=vec3(.46,1.27,1.65);p+=breeze>0.?(destination-source)*q:vec3(q*2.,0.,0.);size*=1.8; }
     else if(kind==4.){ size*=2.4;col=vec3(3.,2.,.47); }
   }
+  if(inside<.5 && p.y<77.)a*=smoothstep(-.05,.21+size,p.y-soilHeight(p.xz));
   vec4 mv=viewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(size*projectionMatrix[1][1]*340./max(.1,-mv.z),1.,50.);
@@ -81,8 +84,10 @@ void main(){
     gl_FragColor=vec4(tint.rgb,tint.a*(1.-smoothstep(.02,.21,width))*(1.-smoothstep(.29,.97,length(p))));
     return;
   }
+  p=mat2(tangent2D.x,tangent2D.y,-tangent2D.y,tangent2D.x)*p;
+  p.y=(p.y+.32*p.x*p.x)*(kind==2.?1.86:1.24);
   float d=dot(p,p);
-  float a=(1.-smoothstep(.03,.28,d))*.77+.23*(1.-smoothstep(.1,1.,d));
+  float a=exp(-5.8*d)*(1.-smoothstep(.42,.86,d));
   if(kind==4.) a+=exp(-abs(p.x*p.y)*49.)*(1.-smoothstep(.1,1.,d));
   if(kind==3.) a*=exp(-abs(p.y)*7.);
   if(kind==1. || kind==2.) a+=.7*exp(-45.*dot(p+.26,p+.26));

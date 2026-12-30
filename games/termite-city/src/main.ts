@@ -1,9 +1,11 @@
+import {stream,reveal,models,titlePeak} from './render/scenery'
+import {loadLight,light} from './render/environment'
 import * as T from 'three'
 import './ui/style.css'
-import {V,clamp,rng} from './core/math'
-import {Pace,STEP} from './core/pace'
-import {pump} from './core/later'
-import {upgrade} from './core/ktx'
+import {V,clamp} from './core/math'
+import {Pace,STEP,QUALITY} from './core/pace'
+import {Litter} from './render/litter'
+import {assets,preview,upgrade} from './core/ktx'
 import {Pause} from './sim/pause'
 import {levels,daily} from './sim/level'
 import {Journal,nextLevel,overnight,localDate} from './sim/save'
@@ -14,9 +16,9 @@ import {icon} from './ui/icons'
 import {Engine,lighting} from './render/engine'
 import {Terrain} from './render/terrain'
 import {Insects,zoo} from './render/insects'
-import {Effects,lump} from './render/fx'
+import {Effects} from './render/fx'
 import {Tower} from './render/tower'
-import {clock,lampTints,localLights,mud} from './render/mudmat'
+import {chamberLevel,clock,lampTints,localLights,mud} from './render/mudmat'
 import {look} from './render/look'
 import {Sound} from './audio'
 import {el,Touch} from './ui/input'
@@ -36,14 +38,17 @@ let morning=0
 let replay=false
 const engine=new Engine()
 const {renderer,camera}=engine
-const pace=new Pace(new URLSearchParams(location.search).get('uncap')==='1')
+let titleReady=false
+void preview(renderer).then(()=>{titleReady=true})
+const pace=new Pace(new URLSearchParams(location.search).get('uncap')==='1',matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints>0)
 const sound=new Sound()
 sound.volume=save.volume
 const tower=new Tower()
 lighting(tower.scene,false)
+void titlePeak(renderer).then(a=>{if(a) tower.addPeak(a)})
 const cave=new T.Scene()
-cave.background=new T.Color(0xffd798)
-cave.fog=new T.FogExp2(0x915434,look.fog)
+cave.background=new T.Color(0xb8dcff)
+cave.fog=new T.FogExp2(0x64505b,look.fog)
 const sun=lighting(cave,true)
 const terrain=new Terrain()
 tower.request=plan=>terrain.worker.postMessage({plan,edits:[]})
@@ -58,32 +63,19 @@ const lamps=localLights.value.map(v=>v.clone())
 const bugs=new Insects(game)
 const fx=new Effects()
 cave.add(terrain.group,bugs.group,fx.group)
-const random=rng(810)
-const grit=new T.InstancedMesh(lump(1,.3),mud('stone'),165)
-const dummy=new T.Object3D()
-const tint=new T.Color()
-for (let i=0;i<grit.count;i++) {
-  const p=game.field.settle(new V(random()*70-35,2,random()*56-28))
-  const s=.18+random()**4*1.28
-  dummy.position.set(p.x,p.y,p.z)
-  dummy.rotation.set(random(),random()*6,random())
-  dummy.scale.set(s,s*.59,s*.83)
-  dummy.updateMatrix()
-  grit.setMatrixAt(i,dummy.matrix)
-  grit.setColorAt(i,tint.setHSL(.06+random()*.03,.12,.5+random()*.3))
-}
-grit.castShadow=grit.receiveShadow=true
-cave.add(grit)
+const litter=new Litter()
+cave.add(litter.group)
 
 type Mode='home'|'play'|'win'|'zoo'
 let mode:Mode='home'
 const pause=new Pause()
 pause.hidden=document.hidden
 let elapsed=0,winTime=0,fromHeight=waking?yesterday:save.cm
-let pending=false,compiled=false,warming=false,upgraded=false
+let pending=false,compiled=false,warming=false,loading=false
 let gallery:T.Scene|undefined
-let lastHeight=-1,bytes=0,activeFrames=0
-let lastPose=0
+let lastHeight=-1,bytes=0
+let lastPose=0,refreshView=true
+addEventListener('resize',()=>{refreshView=true})
 const home=el('home'),play=el('play'),load=el('load')
 const number=el('height').querySelector('strong')!
 const screenRay=new T.Vector3()
@@ -101,6 +93,7 @@ const touch=new Touch(renderer.domElement,(x,y)=>{
 })
 const stopped=()=>pause.stopped
 function syncPause() {
+  refreshView=true
   touch.clear()
   el('ui').classList.toggle('frozen',stopped())
   touch.enabled=mode==='play' && !stopped()
@@ -108,6 +101,7 @@ function syncPause() {
   el('hud').hidden=pause.manual || mode!=='play' || game.busy
   sound.suspend(stopped())
   pace.reset()
+  engine.timer.reset()
 }
 addEventListener('message',e=>{
   if (e.origin!==location.origin || e.source!==parent || e.data?.type!=='portal-pause') return
@@ -131,42 +125,32 @@ addEventListener('keydown',e=>{
 /** Connect ephemeral effects to the deterministic level. */
 function attach() {
   compiled=requested=false
+  delete cave.userData.hour
   chapter?.dispose()
   chapter=undefined
   if (terrain.material!==standard) terrain.material.dispose()
+  chamberLevel.value=game.level
   terrain.garden=game.level===2?game.blooms:undefined
-  terrain.material=game.level===2?mud('field',true):standard
-  if (game.level===5) {
-    const edge=mud('field')
-    const compile=edge.onBeforeCompile
-    edge.customProgramCacheKey=()=>'sunlit-wall'
-    edge.onBeforeCompile=(shader,renderer)=>{
-      compile.call(edge,shader,renderer)
-      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n'+
-        'float wallGlow=smoothstep(16.,20.,.0014*wp.x*wp.x-wp.z)*max(0.,wn.z);'+
-        'totalEmissiveRadiance+=vec3(.38,.083,.012)*wallGlow*(.6+.4*sin(wp.x*.32+wp.y*.5));')
-    }
-    terrain.material=edge
-  }
-  grit.visible=game.level===1
+  terrain.material=game.level===2 || game.level===5?mud('field',game.level===2,game.level===5):standard
+  if (assets.full) litter.reset(game)
   bugs.queen.field=bugs.mate.field=game.field
   if (game instanceof Siege) chapter=new Defence(game,cave,sun)
   else if (game.level!==1) chapter=new Chapter(game,cave,sun)
   else {
     cave.userData.open=false
     cave.fog=originalFog
-    ;(cave.background as T.Color).setHex(0xffd798)
+    ;(cave.background as T.Color).setHex(0xb8dcff)
     const hemi=cave.children.find(o=>o instanceof T.HemisphereLight) as T.HemisphereLight
     hemi.color.setHex(0xc3cede)
     hemi.intensity=look.ambient
-    sun.color.setHex(0xffdca0)
+    sun.color.setHex(0xcde6ff)
     sun.position.set(9,65,0)
     sun.target.position.set(9,0,-19)
     Object.assign(sun.shadow.camera,{left:-32,right:32,bottom:-32,top:32,far:118})
     sun.shadow.camera.updateProjectionMatrix()
     lamps.forEach((v,i)=>localLights.value[i].copy(v))
     for (const tint of lampTints.value) tint.set(1,.68,.38)
+    lampTints.value[0].set(.46,.71,1)
   }
   camera.far=game.level>=3?780:320
   camera.updateProjectionMatrix()
@@ -188,10 +172,33 @@ function attach() {
   fx.burst(game.hero.p,-100)
 }
 attach()
+function vistaReady() {
+  return !(game.level===3 || game.level===4 && !game.day || game.level===6) || tower.prepared
+}
+let scanning=false,scanBytes=0
 function start() {
+  if (!assets.full && !loading) {
+    loading=true
+    if(!scanning) {
+      scanning=true
+      void stream(renderer,cave,camera).then(n=>{
+        scanBytes=n
+        tower.applyScans()
+        litter.reset(game)
+      }).catch(()=>assets.failed.push('termite-city.pak'))
+    }
+    void loadLight(renderer).catch(()=>assets.failed.push('environment'))
+    void upgrade(renderer).then(()=>{
+      light(cave)
+      light(tower.scene)
+      tower.applyScans()
+      litter.reset(game)
+      loading=false
+    }).catch(()=>{terrain.failed=true})
+  }
   waking=false
   el('floors').hidden=true
-  if (!compiled || !terrain.ready || terrain.queue.length || game.level===6 && !tower.prepared) {
+  if (loading || !compiled || !terrain.ready || terrain.uploading || !vistaReady()) {
     pending=true
     load.hidden=false
     play.style.opacity='.55'
@@ -203,7 +210,6 @@ function start() {
   mode='play'
   renderer.domElement.classList.add('live')
   pause.manual=false
-  activeFrames=0
   fromHeight=save.cm
   syncPause()
   if (game.level===4) sound.scene('amb_savanna','m_build')
@@ -375,6 +381,7 @@ function pose(dt:number) {
     chapter.update(cave)
     if (!engine.locked) chapter.camera(camera)
   }
+  litter.track(game)
   bugs.update(game,camera,pace.tier)
   fx.update(game)
   if (chapter) return
@@ -388,6 +395,7 @@ async function warm() {
   const epoch=terrain.epoch
   try {
     pose(STEP)
+    light(cave)
     await renderer.compileAsync(cave,camera)
     if (game.level>=3 && game.level!==5 && !(game.level===4 && game.day) && epoch===terrain.epoch && mode!=='play') {
       // The finale reuses the title scene. Compile and upload its cast now.
@@ -411,6 +419,10 @@ async function warm() {
     cave.traverse(obj=>{
       if (!obj.visible) { obj.visible=true; restore.push(()=>obj.visible=false) }
       if (obj.frustumCulled) { obj.frustumCulled=false; restore.push(()=>obj.frustumCulled=true) }
+      if (obj instanceof T.Mesh && obj.geometry.isInstancedBufferGeometry && !obj.geometry.instanceCount) {
+        obj.geometry.instanceCount=1
+        restore.push(()=>obj.geometry.instanceCount=0)
+      }
       if (obj instanceof T.InstancedMesh && !obj.count) {
         obj.count=1
         restore.push(()=>obj.count=0)
@@ -425,36 +437,39 @@ async function warm() {
       restore.forEach(fn=>fn())
     }
     compiled=true
-  } catch {
+  } catch (error) {
+    console.error(error)
     if (epoch===terrain.epoch) terrain.failed=true
-  }
-  warming=false
+  } finally { warming=false }
 }
 function render(now:number) {
   requestAnimationFrame(render)
   if (stopped() || !pace.frame(now,simulate)) return
-  engine.size(pace.scale)
+  if (mode==='play') engine.timer.poll(pace,now)
+  if(models.size) reveal.value=Math.min(1,reveal.value+.035)
+  engine.size(pace.tier)
   const uniforms=engine.pass.uniforms
   uniforms.seconds.value=game.time
   uniforms.heat.value=uniforms.flash.value=0
-  bytes=terrain.update(game.field)
-  if (!bytes) pump()
+  bytes=terrain.update(game.field,mode==='play')
   if (terrain.failed) {
     play.textContent='重試'
     play.style.opacity=''
     load.hidden=true
     pending=false
-  } else if (terrain.ready && !terrain.queue.length) {
-    if (!compiled && !warming && (game.level!==6 || tower.prepared)) void warm()
-    if (compiled && pending && (game.level!==6 || tower.prepared)) start()
+  } else if (terrain.ready && !terrain.uploading) {
+    if (assets.full && !loading && !compiled && !warming && vistaReady()) void warm()
+    if (compiled && pending && vistaReady()) start()
   }
   if (mode==='play') {
-    if (!upgraded && ++activeFrames>5) {
-      upgraded=true
-      void upgrade()
+    // On 120 Hz screens several draws may share one simulation tick.
+    const changed=refreshView || game.time!==lastPose
+    if (changed) {
+      pose(clamp(game.time-lastPose,0,.1))
+      lastPose=game.time
+      refreshView=false
+      hud(game,camera,touch)
     }
-    pose(clamp(game.time-lastPose,0,.1))
-    lastPose=game.time
     uniforms.heat.value=chapter?.heat??0
     uniforms.flash.value=chapter?.flash??0
     const rolling=game.level===4 && !game.day && !!game.finish
@@ -463,12 +478,15 @@ function render(now:number) {
       const value=Math.round(30+30*clamp(game.finish/6.6))+' cm'
       if (el('rise').textContent!==value) el('rise').textContent=value
     }
-    hud(game,camera,touch)
     const wide=chapter && !engine.locked?chapter.wide:-1
-    if (wide>=0) {
+    if (wide>=0 && changed) {
       tower.vista(game.level===6?'flight':game.level===3?'chimney':'sunrise',wide,game.level===6?14:game.level===3?5.76:6.05,camera)
-      engine.draw(tower.scene,pace.tier)
-    } else engine.draw(cave,pace.tier)
+    }
+    engine.timer.begin()
+    try {
+      if (wide>=0) engine.draw(tower.scene,pace.tier)
+      else engine.draw(cave,pace.tier,game)
+    } finally {engine.timer.end()}
   } else if (mode==='zoo' && gallery) {
     clock.value=elapsed
     engine.draw(gallery,pace.tier)
@@ -482,15 +500,13 @@ function render(now:number) {
       lastHeight=cm
     }
     if (pending) {
-      const fraction=(terrain.received-terrain.queue.length)/terrain.total
-      load.firstElementChild!.setAttribute('style','transform:scaleX('+clamp(fraction*.93,.03,1)+')')
+      const fraction=.22*clamp((terrain.received-terrain.queue.length)/terrain.total)+.71*assets.progress
+      const progress='scaleX('+clamp(fraction,.03,1).toFixed(2)+')'
+      const bar=load.firstElementChild as HTMLElement
+      if (bar.style.transform!==progress) bar.style.transform=progress
     }
     engine.draw(tower.scene,pace.tier)
-    if (tower.shown===1) renderer.domElement.classList.add('live')
-    if (!upgraded && compiled && elapsed>3.5) {
-      upgraded=true
-      void upgrade()
-    }
+    if (tower.shown===1 && titleReady) renderer.domElement.classList.add('live')
   }
 }
 
@@ -541,6 +557,7 @@ const api={
   },
   tp(x:number,y:number,z:number) {
     isolate()
+    refreshView=true
     game.hero.place(new V(x,y,z))
     if (game.level!==1) game.relocate()
     game.guide.reset()
@@ -549,10 +566,14 @@ const api={
   stats() {
     const {calls,triangles}=renderer.info.render
     return {calls,draws:calls,triangles,width:engine.width,height:engine.height,
-      resolution:[engine.width,engine.height],scale:pace.scale,tier:pace.tier,cap:pace.free?0:pace.cap,meshBytes:bytes}
+      quality:QUALITY[pace.tier].name,px:engine.width+'x'+engine.height,
+      canvas:[renderer.domElement.width,renderer.domElement.height],hdr:engine.post.hdr,samples:engine.rt.samples,
+      gpuMs:engine.timer.ms,textures:renderer.info.memory.textures,programs:renderer.info.programs?.length,
+      full:assets.full,scanBytes,missing:[...assets.failed],resolution:[engine.width,engine.height],scale:pace.scale,tier:pace.tier,cap:pace.free?0:pace.cap,meshBytes:bytes}
   },
   cam(view?:{pos:XYZ,look:XYZ}) {
     if (view) journal.isolated=true
+    refreshView=true
     engine.locked=!!view
     if (!view) return
     camera.up.set(0,1,0)

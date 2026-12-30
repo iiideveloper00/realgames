@@ -28,7 +28,7 @@ type Leg = {
 }
 
 export class Rig {
-  /** 31 根骨頭 × 3 列（列向量排列的 3×4 矩陣），由 Herd 配一段共用緩衝 */ mat = new Float32Array(31 * 12); pos = V(); yaw = 0; speed = 0; yawRate = 0
+  /** 31 組旋轉、相對位移與比例，另存整數原點以保留遠方的腳掌精度。 */ mat = new Uint16Array(63 * 4); pos = V(); yaw = 0; speed = 0; yawRate = 0
   // 姿勢權重（0–1），外部設定目標，內部平滑
   want = { crouch: 0, sit: 0, lie: 0, air: 0, feed: 0, side: 0, shake: 0, brace: 0, /** 站直 */ stand: 0, /** 曬肚子（坐著靠後）；要和 stand 一起開 */ sun: 0, /** 挖沙 */ dig: 0, /** 豎毛弓背翹尾 */ puff: 0, /** 蜷著睡 */ curl: 0 }
   w = { ...this.want }
@@ -61,6 +61,7 @@ export class Rig {
     return (this.gait === 'walk' ? 0.62 + 0.50 * u : this.gait === 'trot' ? 1.45 + 0.20 * u : 1.85 + 0.085 * u) * s
   }
   glide = 0
+  tuck = 0
   update(dt: number, ground: Ground, pose = true) {
     if (!this.init) this.place(this.pos.x, this.pos.z, this.yaw, ground)
     this.T += dt; const v = this.speed, kk = this.k * this.scale, u = v / Math.sqrt(kk) / TEMPO
@@ -165,21 +166,25 @@ export class Rig {
     const up = clamp(this.tailUp + gl * .42 + tr * .30 + wk * .22 + dg * .5 + w.air * .3, -.5, 1.4) * (1 - sd) * (1 - pf) * (1 - cu); this.wagW = damp(this.wagW, this.wag, 5, dt)
     // 尾：走路翹成一道弧、站直時撐地當第三隻腳、豎毛時筆直朝天、睡覺時繞到鼻子前
     const y0 = this.wg(0) * (1 - cu), ts = 1 - Math.min(1, sd)
-    A[0] = up * .70 + tq * ts + Math.sin(ph) * gl * .12 + sd * (1.02 + sun * .35) + pf * 1.05 + w.sit * .5 - w.lie * .06; A[1] = y0 * (1 - sd * .7) + cu * .75; A[2] = 0; this.fk('tail1', 'pelvis')
+    A[0] = up * .70 + tq * ts + Math.sin(ph) * gl * .12 + sd * (1.27 + sun * .10) + pf * 1.05 + w.sit * .5 - w.lie * .06; A[1] = y0 * (1 - sd * .7) + cu * .75 + (sd-sun)*.57; A[2] = 0; this.fk('tail1', 'pelvis')
     A[0] = up * .30 + sd * (.12 + sun * .20) + pf * .22 + w.sit * .06; A[1] = this.wg(1) * (1 - sd * .6) + cu * .85; A[2] = 0; this.fk('tail2', 'tail1'); A[0] = up * .16 + sd * .10 + pf * .06; A[1] = this.wg(2) + this.kink + cu * .8; A[2] = 0; this.fk('tail3', 'tail2'); A[0] = -.10 + up * .06 + sd * .12; A[1] = this.wg(3) + this.kink * .5 + cu * .7; A[2] = 0; this.fk('tail4', 'tail3')
     for (let i = 0; i < 4; i++) this.leg(this.legs[i], i, dt)
-    // 輸出 3×4（每根骨頭三列：x y z 軸在該列的分量＋位移），顯示晶片直接拿來蒙皮
-    const M = this.mat, S = this.scale
+    // 每根骨頭兩個 RGBA16F，著色器從四元數重建旋轉矩陣。
+    const M = this.mat, S = this.scale, half=THREE.DataUtils.toHalfFloat
+    const ox=Math.round(this.org.x),oy=Math.round(this.org.y),oz=Math.round(this.org.z)
+    M[248]=half(ox);M[249]=half(oy);M[250]=half(oz)
     for (let i = 0; i < R.length; i++) {
       q2.multiplyQuaternions(bq, O[i])
       const { x, y, z, w } = q2, a = 2*S, xx = x*a, yy = y*a, zz = z*a
       const m0 = S-y*yy-z*zz, m1 = x*yy+w*zz, m2 = x*zz-w*yy
       const m4 = x*yy-w*zz, m5 = S-x*xx-z*zz, m6 = y*zz+w*xx
       const m8 = x*zz+w*yy, m9 = y*zz-w*xx, m10 = S-x*xx-y*yy
-      const j = i*12, r = R[i]; t1.copy(P[i]).multiplyScalar(S).applyQuaternion(bq).add(this.org)
-      M[j]=m0; M[j+1]=m4; M[j+2]=m8; M[j+3]=t1.x-m0*r.x-m4*r.y-m8*r.z
-      M[j+4]=m1; M[j+5]=m5; M[j+6]=m9; M[j+7]=t1.y-m1*r.x-m5*r.y-m9*r.z
-      M[j+8]=m2; M[j+9]=m6; M[j+10]=m10; M[j+11]=t1.z-m2*r.x-m6*r.y-m10*r.z
+      const j=i*8,r=R[i]
+      t1.copy(P[i]).multiplyScalar(S).applyQuaternion(bq).add(this.org)
+      M[j]=half(x);M[j+1]=half(y);M[j+2]=half(z);M[j+3]=half(w)
+      M[j+4]=half(t1.x-ox-m0*r.x-m4*r.y-m8*r.z)
+      M[j+5]=half(t1.y-oy-m1*r.x-m5*r.y-m9*r.z)
+      M[j+6]=half(t1.z-oz-m2*r.x-m6*r.y-m10*r.z);M[j+7]=half(S)
     }
     const hb = B.head; q2.copy(bq).multiply(O[hb]); this.headPos.copy(P[hb]).multiplyScalar(S).applyQuaternion(bq).add(this.org)
     const jw = R[B.jaw]; this.mouth.set(0, jw.y - R[hb].y, (jw.z - R[hb].z) * 2.6).multiplyScalar(S).applyQuaternion(q2).add(this.headPos)
@@ -208,6 +213,7 @@ export class Rig {
       if (w.dig > .001) { const p = this.digT + (sd > 0 ? 0 : Math.PI), c = Math.cos(p); mix(tgt, l.rest.x * .62, l.rest.y - .015 + Math.max(0, c) * .11, l.rest.z + .085 + Math.sin(p) * .115, w.dig) }
       if (w.curl > .001) mix(tgt, l.rest.x * .7 + .20, l.rest.y + .02, l.rest.z - .16, w.curl)
     } else { if (w.air > .001) mix(tgt, l.rest.x, l.rest.y + .14 * k, l.rest.z - .30 * k, w.air); if (w.sit > .001) mix(tgt, l.rest.x * 1.25, l.rest.y, l.rest.z + .16 * k, w.sit); if (w.lie > .001) mix(tgt, l.rest.x * 1.6, l.rest.y + .02, l.rest.z + .16 * k, w.lie); if (su > .001) mix(tgt, l.rest.x * 1.7, l.rest.y + .01, l.rest.z + .16, su); if (w.dig > .001) mix(tgt, l.rest.x * 1.25, l.rest.y, l.rest.z - .05, w.dig * .7) }
+    if (this.tuck) mix(tgt,l.rest.x*1.34,l.rest.y+(l.fore?.39:.24)*k,l.rest.z+(l.fore?-.06:.14)*k,this.tuck)
     if (w.side > .01) mix(tgt, l.rest.x + (sd > 0 ? -.0 : .06) * k, l.rest.y + .10 * k, l.rest.z + (l.fore ? .10 : -.06) * k, w.side)
     const m = l.sw > 0 ? l.sw : 0, sw = Math.sin(Math.PI * m) * (l.sw > 0 ? 1 : 0)
     // 肩胛隨步伐前後滑動，讓肩部真的在動
@@ -229,7 +235,7 @@ export class Rig {
     }
     t2.copy(K).sub(H); let d = t2.length(); if (d > max) { t2.multiplyScalar(max / d); const mv = t3.copy(H).add(t2).sub(K); K.add(mv); tgt.add(mv); d = max }
     const u = t2.normalize(), ax = clamp((L1 * L1 - L2 * L2 + d * d) / (2 * d), -L1, L1), hh = Math.sqrt(Math.max(0, L1 * L1 - ax * ax))
-    const pole = t3.set(sd * (l.fore ? .10 + st * .28 : .16 + su * .7), 0, l.fore ? -1 : 1); pole.addScaledVector(u, -pole.dot(u)).normalize()
+    const pole = t3.set(sd * (l.fore ? .10 + st * .56 : .16 + su * .7 + (st-su)*.65), 0, l.fore ? -1 : 1); pole.addScaledVector(u, -pole.dot(u)).normalize()
     P[kn].copy(H).addScaledVector(u, ax).addScaledVector(pole, hh); P[tj].copy(tgt)
     
     this.seg(hipI, kn, O[par]); this.seg(kn, an, O[hipI]); this.seg(an, tj, O[kn])

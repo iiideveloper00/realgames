@@ -14,6 +14,26 @@ function stamp(mesh:T.InstancedMesh,index:number,p:V,x:number,y=x,z=x) {
   dummy.updateMatrix()
   mesh.setMatrixAt(index,dummy.matrix)
 }
+// One stable orientation per particle. Use an analytic distance to the
+// emitter surface so the lower edge fades before the depth test cuts it off.
+export const moteVertex=`
+  varying vec3 eddy;
+  void spinMote(float height){
+    float a=float(gl_VertexID)*2.39996;
+    eddy=vec3(cos(a),sin(a),height);
+  }
+`
+export const moteFragment=`
+  varying vec3 eddy;
+  float fluff(){
+    vec2 q=gl_PointCoord-.5;
+    vec2 p=mat2(eddy.x,eddy.y,-eddy.y,eddy.x)*q;
+    p.x+=.064*sin(14.*p.y+eddy.x*3.)+.036*sin(28.*p.y);
+    p.y*=1.31+.18*eddy.y;
+    float haze=1.-smoothstep(.01,.176,dot(p,p));
+    return haze*(1.-smoothstep(.38,.5,length(q)))*smoothstep(-.06,.3,eddy.z-q.y);
+  }
+`
 /** Dust and falling crumbs move entirely in the vertex shader. */
 function dust() {
   const geo=new T.BufferGeometry()
@@ -24,6 +44,7 @@ function dust() {
     transparent:true,depthWrite:false,
     uniforms:{tick:clock,gap:{value:1}},
     vertexShader:`
+      ${moteVertex}
       uniform float tick,gap;
       varying float alpha,stone;
       void main(){
@@ -33,15 +54,17 @@ function dust() {
         float a=position.x*6.283;
         vec3 p=vec3(9.,0.,-19.)+vec3(cos(a),0.,sin(a))*(4.+t*5.)*gap;
         p+=vec3(sin(a+tick*.4),35.*h,h*10.);
+        spinMote(p.y);
         vec4 mv=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp((38.+stone*110.)/max(1.,-mv.z),1.,9.);
         alpha=gap*sin(h*3.14159);
       }`,
     fragmentShader:`
+      ${moteFragment}
       varying float alpha,stone;
       void main(){
-        float f=1.-smoothstep(.1,.5,length(gl_PointCoord-.5));
+        float f=fluff();
         gl_FragColor=vec4(mix(vec3(2.,1.4,.7),vec3(.27,.1,.035),stone),f*alpha);
       }`
   }))
@@ -74,6 +97,7 @@ export function steam() {
   const o=new T.Points(geo,new T.ShaderMaterial({
     transparent:true,depthWrite:false,uniforms:{tick:clock,reach:{value:1}},
     vertexShader:`
+      ${moteVertex}
       uniform float tick,reach;
       varying float alpha,glow;
       void main(){
@@ -81,6 +105,7 @@ export function steam() {
         float a=position.z*6.283+t*3.;
         float w=.5+t*t*7.5;
         vec3 p=vec3(cos(a)*w*position.y+t*t*7.,t*30.*reach,sin(a)*w*position.y-t*3.);
+        spinMote(p.y*.3);
         vec4 mv=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp((240.+1900.*t)/max(1.,-mv.z),1.,110.);
@@ -88,9 +113,10 @@ export function steam() {
         alpha=.1*smoothstep(0.,.12,t)*pow(1.-t,1.6);
       }`,
     fragmentShader:`
+      ${moteFragment}
       varying float alpha,glow;
       void main(){
-        float d=1.-smoothstep(.0,.5,length(gl_PointCoord-.5));
+        float d=fluff();
         gl_FragColor=vec4(mix(vec3(1.7,1.1,.55),vec3(1.5,1.3,1.),glow),d*d*alpha);
       }`
   }))
@@ -105,7 +131,8 @@ export class Effects {
     new T.ShaderMaterial({
       transparent:true,depthWrite:false,uniforms:{age:{value:0},center:{value:new T.Vector3()}},
       vertexShader:`
-        uniform float age;
+        ${moteVertex}
+      uniform float age;
         uniform vec3 center;
         varying float fade;
         void main(){
@@ -113,15 +140,17 @@ export class Effects {
           float a=position.x*6.283;
           vec3 p=center+vec3(cos(a),position.y*.9,sin(a))*(.4+t*7.);
           p.y-=3.*t*t;
+        spinMote((p.y-center.y+.22)/(.4+2.*t));
           vec4 mv=viewMatrix*vec4(p,1.);
           gl_Position=projectionMatrix*mv;
           gl_PointSize=clamp((130.+800.*t)/max(1.,-mv.z),1.,64.);
           fade=.24*max(0.,1.-t);
         }`,
       fragmentShader:`
+        ${moteFragment}
         varying float fade;
         void main(){
-          float w=1.-smoothstep(.03,.5,length(gl_PointCoord-.5));
+          float w=fluff();
           gl_FragColor=vec4(.83,.44,.19,fade*w*w);
         }`
     }))
@@ -135,7 +164,7 @@ export class Effects {
   ring=new T.Mesh(new T.TorusGeometry(1,.029,6,52),
     new T.MeshBasicMaterial({color:0xffdb7b,transparent:true,depthWrite:false}))
   beam=new T.Mesh(new T.CylinderGeometry(8.6,11.5,37,40,1,true),new T.ShaderMaterial({
-    transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+    transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,blending:T.AdditiveBlending,
     uniforms:{strength:{value:1}},
     vertexShader:`
       varying vec3 N,E;
@@ -154,7 +183,7 @@ export class Effects {
       void main(){
         float rim=abs(dot(normalize(N),normalize(E)));
         float density=pow(rim,1.55)*smoothstep(0.,.22,h)*(.55+h*.55);
-        gl_FragColor=vec4(1.,.69,.33,${look.shaft}*density*strength);
+        gl_FragColor=vec4(.53,.78,1.,${look.shaft}*density*strength);
       }`
   }))
   private dynamic=[this.spark,this.flecks,this.path,this.cargo,this.loads]
@@ -179,7 +208,7 @@ export class Effects {
     stamp(this.cargo,i,pos,s*(1+.22*press),s*(1-.56*press),s)
   }
   update(g:Game) {
-    this.motes.visible=this.beam.visible=g.level===1
+    this.motes.visible=this.beam.visible=g.level===1 && g.light>0
     this.cargo.material.color.setHex(g.level===2?0x77864c:0xffffff)
     const t=g.time
     const light=clamp(g.light)
@@ -231,7 +260,11 @@ export class Effects {
     }
     this.spark.count=this.flecks.count=count
     for (const mesh of this.dynamic) {
-      if (mesh.count) mesh.instanceMatrix.needsUpdate=true
+      if (mesh.count) {
+        mesh.instanceMatrix.clearUpdateRanges()
+        mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
+        mesh.instanceMatrix.needsUpdate=true
+      }
     }
   }
 }

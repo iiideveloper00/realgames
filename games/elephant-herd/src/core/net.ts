@@ -19,8 +19,11 @@ async function one(url: string, signal: AbortSignal) {
 /** 抓一個檔案。斷線會再試幾次（約 12 秒內），檔案不存在就馬上放棄 */
 export async function grab(url: string, tries = 5): Promise<ArrayBuffer> {
   for (let k = 0; ; k++) try { const c = new AbortController(); const b = await watch(one(url, c.signal), () => c.abort())
-    if (import.meta.env.VITE_PACKED && url.endsWith('.bin')) {
-      const raw = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    if (url.endsWith('.bin') && b.byteLength >= 2 && new DataView(b).getUint16(0,true) === 0x8b1f) {
+      let raw = b
+      // A portal may wrap an already compressed build. Raw development meshes also work.
+      for (let i=0;i<2 && raw.byteLength>=2 && new DataView(raw).getUint16(0,true)===0x8b1f;i++)
+        raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
       if (url === 'world/ground.bin') {
         const u = new Uint32Array(raw, 0, 2*321*321)
         for (let i=0,n=321*321;i<n;i++) u[n+i] ^= u[i]

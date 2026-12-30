@@ -17,10 +17,10 @@ export class BarkContacts {
     for(const o of root.children){
       if(!(o instanceof T.Mesh)||o instanceof T.InstancedMesh)continue
       const g=o.geometry,part=g.attributes.part,p=g.attributes.position,ix=g.index
-      if(!part||!ix||part.getX(0)!==4)continue
+      if(!part||!ix||part.getX(0)!==14)continue
       for(let j=0;j<ix.count;j+=3){
         const i=ix.getX(j)
-        if(part.getX(i)!==4||p.getZ(i)>-20||Math.abs(p.getX(i))>23||Math.abs(p.getY(i)-H)>48)continue
+        if((part.getX(i)!==4&&part.getX(i)!==14)||p.getZ(i)>-20||Math.abs(p.getX(i))>23||Math.abs(p.getY(i)-H)>48)continue
         const a=V().fromBufferAttribute(p,i),b=V().fromBufferAttribute(p,ix.getX(j+1)),c=V().fromBufferAttribute(p,ix.getX(j+2))
         const lo=Math.max(H-19,Math.floor(Math.min(a.y,b.y,c.y))),hi=Math.min(H+19,Math.floor(Math.max(a.y,b.y,c.y)))
         if(lo>hi)continue

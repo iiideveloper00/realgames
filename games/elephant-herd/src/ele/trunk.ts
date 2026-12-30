@@ -27,6 +27,10 @@ export class Trunk {
       const u = i / (NT - 1), live = A === 'idle' ? 1 : 0.35
       let c = lerp(idle[i], sh[i], this.amt) + live * (Math.sin(t * 0.8 - u * 2.4) * 0.028 + Math.sin(t * 0.37 + 1 + u * 1.2) * 0.03) * (0.4 + u) + step * 0.02 * Math.sin(u * 3)
       let w = live * (Math.sin(t * 0.53 - u * 1.9) * 0.03 + Math.sin(t * 0.21 + 2) * 0.02) * (0.3 + u)
+      if(A==='idle'&&i>6){
+        const sniff=u*u*Math.max(0,Math.sin(t*1.27-.5))**2
+        w+=.076*sniff*Math.sin(t*3.1+u*2);c+=.053*sniff*Math.cos(t*3.9-u*3)
+      }
       if (A === 'idle') { const curious = Math.max(0, Math.sin(t * 0.23 + 4)) ** 3; c += curious * (i < 4 ? 0.16 : i > 7 ? 0.12 : 0.02); w += curious * Math.sin(t * 0.9) * 0.05 }
       if (A === 'flail') { c = 0.10 + Math.sin(t * 7.5 - u * 3.2) * 0.34 * (0.3 + u); w = Math.sin(t * 5.3 - u * 2.6 + 1) * 0.30 * (0.3 + u) }
       if (this.hold && i > 7) c += this.hold * 0.42

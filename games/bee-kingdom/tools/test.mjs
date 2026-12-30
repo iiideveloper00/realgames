@@ -43,7 +43,9 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const {clearance,obstacles,separate}=await import('../src/game/obstacles.ts')
   const {seek}=await import('../src/ui/seek.ts')
   const tests=[]
+  let total=0
   function test(name,fn) {
+    total++
     try {fn(); tests.push(name);console.log('OK',name)}
     catch(e) {console.error(name,e); process.exitCode=1}
   }
@@ -176,6 +178,28 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     assert.ok(g.index>=1 && g.assisted)
     until(g,()=>g.collected>0,()=>{},60,130)
     assert.deepEqual(g.learned,{})
+  })
+  test('連點錯方向不能中斷首次救援，也不算學會',()=>{
+    const g=sim(),i=input()
+    g.skipIntro()
+    for(let j=0;j<60*45 && !g.index;j++) {
+      i.tap=j%30===0?{x:-.64,y:-.6}:null
+      g.step(1/60,i)
+      if(j===60*20) assert.ok(g.state.coach.nudge && !g.assisted)
+    }
+    assert.ok(g.index===1 && g.assisted)
+    assert.deepEqual(g.learned,{})
+  })
+  test('點對標記抵達只算會點標記，不能算會搖桿',()=>{
+    const g=sim()
+    g.skipIntro()
+    const i=input()
+    play(g,i,true)
+    g.step(1/60,i)
+    assert.deepEqual(g.learned,{})
+    until(g,()=>g.index>0,()=>{})
+    assert.equal(g.learned.marker,true)
+    assert.equal(g.learned.fly,undefined)
   })
   test('起步、放手、懸停、巢面方向與固定步長',()=>{
     const g=sim('rain'),s=g.state,i=input()
@@ -339,6 +363,49 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     }
     assert.ok(sides.size===2 && fan>1500 && bells>60 && hang>700)
   })
+  const {leafHeight,cling,shelterPoint}=await import('../src/game/levels/rain.ts')
+  const {Quaternion}=await import('three')
+  test('躲雨時十九隻蜂都在同一片向日葵葉背，有落腳間距',()=>{
+    const g=sim('rain')
+    seek(g,{part:'shelter',skipIntro:true},915/412)
+    for(let i=0;i<66;i++)g.step(1/60,input())
+    const {bee,cam,crowd,flowers}=g.state
+    assert.equal(crowd.n,18)
+    assert.ok(cam.p.y<bee.p.y)
+    assert.ok(flowers.some(f=>f.kind==='sunflower' && shelterPoint(f,new Vector3()).distanceTo(bee.p)<.001))
+    const q=new Quaternion(),feet=[]
+    for(let i=0;i<=crowd.n;i++){
+      const p=new Vector3()
+      if(i){p.fromArray(crowd.pos,(i-1)*3);q.fromArray(crowd.quat,(i-1)*4);assert.equal(crowd.wing[i-1],0)}
+      else cling(bee.p,0,p,q)
+      p.sub(bee.p)
+      const t=(1.55-p.z)/8.32
+      assert.ok(t>0 && t<1 && Math.abs(p.x)<5.46*Math.sin(t*Math.PI)**.65-.5)
+      assert.ok(Math.abs(p.y-leafHeight(p.x,p.z))<.001)
+      assert.ok(new Vector3(0,1,0).applyQuaternion(q).y<-.85)
+      assert.ok(feet.every(v=>v.distanceTo(p)>1.12))
+      feet.push(p)
+    }
+  })
+  test('舞台與搧風時同伴不共用落腳點',()=>{
+    for(const [level,part] of [['fan','fanning'],['dance','run'],['swarm','queen']]){
+      const g=sim(level)
+      seek(g,{part,skipIntro:true},915/412)
+      const s=g.state,c=s.crowd,controls=input()
+      let samples=0
+      for(let f=0;f<1200 && s.place==='hive';f++){
+        play(g,controls);g.step(1/60,controls)
+        if(s.place!=='hive'||f%8)continue
+        for(let i=0;i<c.n;i++){
+          const x=c.pos[3*i],y=c.pos[3*i+1]
+          assert.ok(Math.hypot(x-s.bee.p.x,y-s.bee.p.y)>1.1,level+' player')
+          for(let j=0;j<i;j++)assert.ok((x-c.pos[3*j])**2+(y-c.pos[3*j+1])**2>1.1**2,level+' pair '+i+'/'+j)
+          samples++
+        }
+      }
+      assert.ok(samples>0,level)
+    }
+  })
   test('兩百隻球殼最近距離、三千隻隊伍及遷徙秒數',()=>{
     const g=sim('hornet')
     until(g,()=>g.state.hornet.heat>0.65)
@@ -488,6 +555,32 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     assert.deepEqual(starts,['./audio/storm.mp3','./audio/flight.mp3','./audio/hive.mp3'])
     assert.deepEqual(ramps,[[1,2.7],[0,2.7],[1,2.7],[0,2.7],[1,2.7]])
   })
+  test('蒲公英黃花與種子球可點停，沒有任務進度或學習紀錄',()=>{
+    for(const f of field.perches.slice(0,2)){
+      const g=new Sim(save.newSave(),7),i=input()
+      g.start('first')
+      const s=g.state
+      g.goal('home',field.HOME.hole,'home',5,null,2)
+      s.bee.p.copy(f.p);s.bee.p.z+=11
+      s.cam.p.copy(s.bee.p);s.cam.p.z+=5;s.cam.p.y+=2
+      s.cam.look.copy(f.p)
+      i.tap=project(f.p,s.cam,i.aspect)
+      g.step(1/60,i)
+      assert.equal(g.freeFlower?.id,f.id)
+      i.tap=null
+      for(let n=0;n<180;n++)g.step(1/60,i)
+      assert.equal(s.bee.mode,'rest')
+      assert(s.bee.p.distanceTo(f.p)<.01)
+      assert.equal(g.stage,'home')
+      assert.deepEqual(g.learned,{})
+      g.checkpoint()
+      const resumed=new Sim(g.save)
+      assert(resumed.resume())
+      assert.equal(resumed.freeFlower,f)
+      i.mx=1;resumed.step(1/60,i)
+      assert.equal(resumed.freeFlower,null)
+    }
+  })
   test('測試入口停寫後重新開關也不能存檔',()=>{
     const a=save.loadSave()
     save.disableSaving()
@@ -496,5 +589,5 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     g.title()
     assert.equal(save.saveGame(a),false)
   })
-  console.log(tests.length+'/18 通過')
+  console.log(tests.length+'/'+total+' 通過')
 }

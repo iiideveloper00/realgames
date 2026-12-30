@@ -1,6 +1,7 @@
 // node tools/uploads.mjs — 只跑模擬和場景更新，不建立 WebGL context。
 import assert from 'node:assert/strict'
-import { MeshDepthMaterial,PerspectiveCamera } from 'three'
+import { CompressedTexture,MeshDepthMaterial,PerspectiveCamera,RGBA_ETC2_EAC_Format } from 'three'
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 import { Sim,save,input,play } from './test.mjs'
 const {Stage}=await import('../src/ui/stage.ts')
 const {seek}=await import('../src/ui/seek.ts')
@@ -10,13 +11,19 @@ const {Post,QUALITY}=await import('../src/render/post.ts')
 const cam=new PerspectiveCamera(52,915/412,.055,6500)
 // 記錄實際預編排程送出的材質，僅驗證覆蓋率，不宣稱已由 GPU 編譯。
 const warmed=new Map()
-const renderer={extensions:{has:()=>false},getRenderTarget(){return null},setRenderTarget(){},
+// 貼圖解碼另由 check_ktx2 / scan_check 驗證。以一塊 ETC2 走完預載，不開網路或 WebGL。
+const gl={getInternalformatParameter:()=>[4,2],isContextLost:()=>false,
+  compressedTexSubImage2D(){},compressedTexSubImage3D(){}}
+const handle={}
+const renderer={extensions:{has:()=>false,get:()=>({COMPRESSED_RGBA8_ETC2_EAC:1})},
+  getContext:()=>gl,properties:{get:()=>({__webglTexture:handle})},state:{bindTexture(){},unbindTexture(){}},
+  initTexture(){},getRenderTarget(){return null},setRenderTarget(){},shadowMap:{},render(){},setSize(){},setPixelRatio(){},
   async compileAsync(o,_cam,target){
     if(!warmed.has(target))warmed.set(target,new Set())
     warmed.get(target).add(o.material)
   }}
 const engine={cam,renderer,views:new Set(),depth:new MeshDepthMaterial(),post:new Post(renderer),
-  tier:QUALITY.mid,compile:Engine.prototype.compile,applyCam(c){
+  tier:QUALITY.mid,warm:Engine.prototype.warm,compile:Engine.prototype.compile,applyCam(c){
   cam.position.copy(c.p)
   cam.lookAt(c.look)
   cam.fov=c.fov
@@ -26,7 +33,18 @@ const engine={cam,renderer,views:new Set(),depth:new MeshDepthMaterial(),post:ne
 const stage=new Stage(engine), versions=new WeakMap()
 globalThis.requestAnimationFrame=fn=>setImmediate(()=>{stage.more();fn()})
 const initial=new Sim(save.newSave()).state
-await Promise.all(['meadow','hive'].map(place=>stage.prepare(place,initial)))
+Object.assign(globalThis,{innerWidth:915,innerHeight:412,devicePixelRatio:2.625})
+engine.post.setQuality(engine.tier)
+const load=KTX2Loader.prototype.loadAsync,fetch=globalThis.fetch
+try{
+  globalThis.fetch=async()=>new Response(null,{status:404})
+  KTX2Loader.prototype.loadAsync=async()=>new CompressedTexture(
+    [{data:new Uint8Array(16),width:4,height:4}],4,4,RGBA_ETC2_EAC_Format)
+  await stage.prepareAll(initial)
+}finally{
+  KTX2Loader.prototype.loadAsync=load
+  globalThis.fetch=fetch
+}
 
 // 同一個緩衝在主體、翅膀、投影間僅更新一次。首次 bufferData 不算 bufferSubData。
 function frame(scene){

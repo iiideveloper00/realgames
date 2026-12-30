@@ -24,7 +24,7 @@ export const makeHive:MakeView=(_renderer,initial)=>{
     u.clock.value=s.time;u.player.value.copy(s.bee.p);u.heat.value=s.weather.heat
     u.wind.value.set(a.from.x,a.from.y,a.to.x,a.to.y)
     u.breeze.value=a.on?a.k:0
-    cave.geometry.instanceCount=6+Math.min(4,c.sheets)
+    cave.material.uniforms.sheetCount.value=cave.geometry.instanceCount=6+Math.min(4,c.sheets)
     dust.geometry.instanceCount=108+Math.floor(326*density)
     u.stage.value=+d.on;u.dance.value.set(d.center.x,d.center.y,Math.max(3,d.length*.7))
     trail.visible=d.on

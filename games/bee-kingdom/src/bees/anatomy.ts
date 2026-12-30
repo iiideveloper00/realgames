@@ -1,3 +1,4 @@
+import { reflection,reflectionGLSL } from '../render/reflection'
 import * as T from 'three'
 import { Form,V,tau,mesh,output } from './mesh'
 
@@ -12,19 +13,38 @@ export function anatomy(species:Species){
       const p=V(x+X*w,y+Y*h,z+Z*d),normal=V(X/w,Y/h,Z/d).normalize()
       const ink=shade*(.52+.7*r())*(Y<-.25?.5:1)
       const down=r()<.58
-      const end=g.strand(p,normal,len*((down?.32:.76)+r()*.52),worker?.0027:.003,ink,g.part===1?-.32:.7,down)
-      if(worker&&r()<(g.part===1?.44:.185))grains.push(end.x,end.y,end.z,g.part,r()*.97,.0032+r()**2*.008)
+      const end=g.strand(p,normal,len*((down?.32:.76)+r()*.52),worker?.0031:.003,ink,g.part===1?-.32:.7,down)
+      // Plumose guard hairs have paired barbs. The tip is also the attachment point for pollen.
+      if(worker && g.part===0 && !down && i%4===0){
+        const tangent=V(-normal.y,normal.x,.18).normalize()
+        for(const side of [-1,1]){
+          const a=p.clone().lerp(end,side===1?.46:.62).addScaledVector(normal,len*.09)
+          const k=g.vertex(a,normal,ink*.67,1)
+          g.vertex(a.clone().addScaledVector(tangent,.0021*side),normal,ink*.82,1)
+          g.vertex(a.lerp(end,.54).addScaledVector(tangent,side*.018),normal,ink*1.42,1)
+          g.ix.push(k,k+1,k+2)
+        }
+      }
+      if(worker&&r()<(g.part===1?.32:.138))grains.push(end.x,end.y,end.z,g.part,r()*.97,.004+r()**2*.009)
     }
   }
   const chest=wasp?.295:.239
   g.oval(0,0,-.104,chest,chest*.99,.294,wasp?.045:.25,24,14)
-  coat(wasp?1140:queen?700:4020,0,0,-.104,chest,chest*.99,.294,wasp?.037:.083,wasp?.38:.68)
+  coat(wasp?1140:queen?700:4020,0,0,-.104,chest,chest*.99,.294,wasp?.037:.128,wasp?.38:.68)
   g.part=1
   const W=wasp?.318:.214,H=wasp?.248:.205
   g.oval(0,0,-.15,W,H,.185,wasp?1.22:.055,24,14)
   coat(wasp?185:queen?220:1360,0,0,-.15,W,H,.185,.033,wasp?.29:.64)
   for(const s of [-1,1]){
     g.oval(s*W*.8,.017,-.202,W*.334,H*.713,.107,-1,18,12,2,-s*.22)
+    if(worker)for(let j=0;j<92;j++){
+      const z=2*r()-1,theta=j*2.399963,rad=Math.sqrt(1-z*z)
+      const x=s*Math.abs(Math.cos(theta))*rad,y=Math.sin(theta)*rad
+      const axis=V(0,0,1),tilt=-s*.22
+      const root=V(W*.334*x,H*.713*y,.107*z).applyAxisAngle(axis,tilt).add(V(s*W*.8,.017,-.202))
+      const normal=V(x/(W*.334),y/(H*.713),z/.107).applyAxisAngle(axis,tilt).normalize()
+      g.strand(root,normal,.012+.015*r(),.0016,.58,.36,true)
+    }
     g.oval(s*.052,.187,-.149,.024,.021,.024,-1,8,5,2)
     if(wasp)for(let j=0;j<3;j++){
       const z=-.477+.036*j,x=.052+.024*j
@@ -57,15 +77,15 @@ export function anatomy(species:Species){
   const radius=wasp?[.068,.214,.274,.278,.242,.175,.004]:[.09,.201,.24,.241,.212,.144,.006]
   for(let i=0;i<6;i++){
     const z=i*.116,a=radius[i],b=radius[i+1],m=(a+b)*.525
-    const gold=wasp?1.14:queen?.8:[.62,.62,.62,.62,.46,.035][i],dark=queen?.29:.035
+    const gold=wasp?1.14:queen?.8:[.63,.73,.81,.84,.74,.52][i],dark=queen?.29:worker?.061:.035
     g.loft([[z-.009,a*.93,a*.84,dark],[z+.006,a,a*.91,gold],
-      [z+(wasp?.054:.017),m,m*.92,gold],[z+(wasp?.062:.024),m,m*.92,dark],
+      [z+(wasp?.054:worker?.043:.017),m,m*.92,gold],[z+(wasp?.062:worker?.052:.024),m,m*.92,dark],
       [z+.112,b*1.02,b*.94,dark],[z+.119,b*.96,b*.86,.024]],22,3)
     for(let j=0;j<(worker?208:wasp?72:46);j++){
       const u=r()*tau,c=Math.cos(u),s=Math.sin(u),band=worker&&j<148
       const f=r(),rad=band?a+(m-a)*f:m+(1.02*b-m)*f
-      g.strand(V(c*rad,.92*s*rad,z+(band?.006+f*.011:.025+f*.087)),
-        V(c,s,(a-b)*6).normalize(),.009+.014*r(),.0019,band?i>4||s<-.35?.07+r()*.06:.63+r()*.32:.21,1.8,true)
+      g.strand(V(c*rad,.92*s*rad,z+(band?.006+f*.036:(worker?.052:.025)+f*(worker?.06:.087))),
+        V(c,s,(a-b)*6).normalize(),.012+.021*r(),worker?.0033:.0019,band?s<-.52?.32+r()*.17:.74+r()*.24:.22,1.8,true)
     }
   }
   for(let i=0;i<6;i++){
@@ -75,8 +95,12 @@ export function anatomy(species:Species){
     g.part++
     g.loft([[0,.023,.023,.08],[.12,.037,.035,.17],[.53,.033,.032,.084],[.94,.02,.019,.11],[1,.023,.024,.21]],8)
     g.part++
-    const w=hind&&!wasp?.062:.025
+    const w=hind&&worker?.082:hind&&!wasp?.062:.025
     g.loft([[0,.017,.018,.12],[.19,.022,.023,.16],[.74,w,.024,.23],[.92,w*.89,.019,.1],[1,.02,.018,.18]],9)
+    if(hind&&worker)for(let k=0;k<22;k++){
+      const z=.39+.51*r(),s=k%2?1:-1
+      g.strand(V(s*.049,0,z),V(s*.26,-.81,.15),.054+.027*r(),.003,.71,.46,true)
+    }
     for(let k=0;k<36;k++){
       const s=k%2?1:-1,z=.2+r()*.72
       g.strand(V(s*(.02+(w-.02)*z),0,z),V(s,r()-.5,0),.021+r()*.029,.0025,.52,1.2,true)
@@ -115,7 +139,7 @@ vec3 amber(float k){
 }
 `
 export function shell(bones:T.Matrix4[],sun:T.Vector3,species:Species){
-  const uniforms={species:{value:species==='hornet'?2:species==='queen'?1:0},bones:{value:bones},sun:{value:sun},honey:{value:0},load:{value:0},fever:{value:0},basketColor:{value:V(.88,.55,.09)}}
+  const uniforms={...reflection,species:{value:species==='hornet'?2:species==='queen'?1:0},bones:{value:bones},sun:{value:sun},honey:{value:0},load:{value:0},fever:{value:0},basketColor:{value:V(.88,.55,.09)}}
   const mat=new T.ShaderMaterial({uniforms,side:T.DoubleSide,
     vertexShader:`
     attribute vec3 info;
@@ -132,6 +156,7 @@ export function shell(bones:T.Matrix4[],sun:T.Vector3,species:Species){
     varying vec3 vN,vP,vLocal,vInk;
     uniform vec3 sun,basketColor;
     uniform float honey,fever,species;
+    ${reflectionGLSL}
     ${palette}
     void main(){
       vec3 n=normalize(vN),eye=normalize(cameraPosition-vP),h=normalize(sun+eye);
@@ -143,7 +168,7 @@ export function shell(bones:T.Matrix4[],sun:T.Vector3,species:Species){
       if(species>1.5)base=mix(vec3(.024,.012,.006),vec3(.96,.37,.025),smoothstep(.2,1.18,k));
       else if(part>=3.&&surface!=4.)base*=vec3(.33,.25,.22);
       else if(surface==1.&&part==1.)base=vec3(.56,.48,.38)*k;
-      else if(part==2.&&species<.5)base=mix(vec3(.021,.011,.007),vec3(.86,.69,.43),k);
+      else if(part==2.&&species<.5)base=mix(vec3(.029,.013,.006),vec3(.96,.59,.193),k);
       else if(part==1.)base=vec3(.028,.015,.009);
       vec3 c=base*(.29+.27*facing+.14*n.y+nl*1.16);
       float grain=fract(sin(dot(floor(vLocal*390.),vec3(13.5,75.1,22.5)))*512.35);
@@ -153,19 +178,34 @@ export function shell(bones:T.Matrix4[],sun:T.Vector3,species:Species){
         vec2 uv=vec2(vLocal.y,vLocal.z+.4*abs(vLocal.x))*108.;
         vec2 cell=vec2(1.,1.73205),a=mod(uv,cell)-.5*cell,b=mod(uv+.5*cell,cell)-.5*cell;
         vec2 d=dot(a,a)<dot(b,b)?a:b;
-        float facet=1.-smoothstep(.34,.48,length(d));
-        if(species>1.5)shine=max(0.,dot(normalize(n+.085*vec3(d.x,d.y,0.)),h));
+        vec2 tile=abs(d);
+        float border=max(tile.x,dot(tile,vec2(.5,.866)));
+        float facet=1.-smoothstep(.399,.495,border);
+        shine=max(0.,dot(normalize(n+.085*vec3(d.x,d.y,0.)),h));
         vec3 refl=reflect(-eye,n);
         c=vec3(.017,.009,.006)+vec3(.11,.125,.128)*smoothstep(.22,.9,refl.y)*(.38+.62*facet)
           +vec3(1.35)*pow(shine,102.)*(.58+.42*facet)+vec3(.38,.43,.47)*pow(max(0.,dot(n,normalize(eye+vec3(-.45,.63,.18)))),85.);
+        c+=reflectedSky(refl,.09)*(.16+.21*fres)*(.6+.4*facet);
         if(species>1.5)c+=vec3(.055,.016,.008)*facet*(.45+fres);
       }else if(surface==1.){
-        c+=vec3(1.,.65,.21)*k*(.09*nl+fres*(.32+1.53*back));
+        c+=vec3(1.,.65,.21)*k*(.09*nl+fres*(.43+2.66*back));
+        c+=reflectedSky(reflect(-eye,n),.89)*(.047+.12*fres)*k;
       }else{
-        c+=vec3(.47,.39,.3)*pow(shine,48.);
+        float micro=.5+.5*sin(72.*vLocal.z+grain*4.+9.*vLocal.y);
+        vec3 shellN=normalize(n+.054*vec3(grain-.5,micro-.5,grain-micro));
+        c+=vec3(.47,.39,.3)*pow(max(0.,dot(shellN,h)),mix(32.,76.,micro));
+        c+=reflectedSky(reflect(-eye,shellN),.38)*(.037+.18*fres);
         if(surface==3.)c+=vec3(1.,.43,.043)*honey*(.012+k*.24+back*fres*.4);
         if(surface==3.&&species>1.5)c+=vec3(.51,.32,.16)*(.68+.32*k)*pow(shine,17.);
         if(surface==4.)c=basketColor*k*(.44+.61*nl+.32*facing)*(.68+.56*grain);
+      }
+      if(species<.5){
+        if(part==2. || (surface==1. && part==0.)){
+          float halo=pow(1.-facing,2.)*(.22+.92*back);
+          c+=vec3(1.,.56,.136)*halo*(.28+.68*k);
+          c+=base*(.13+.17*back);
+        }
+        if((part==18. || part==30.) && surface!=4.)c+=vec3(.32,.145,.028)*(.23+fres+.44*k);
       }
       if(surface!=4.)c+=vec3(1.,.58,.16)*fres*(.044+back*.32+fever*.85+(species==1.?.39:0.));
       gl_FragColor=vec4(c,1.);
@@ -188,6 +228,6 @@ export function pollen(data:number[],uniforms:ReturnType<typeof shell>['uniforms
       light=.87+.28*normal.y+.32*seed.y;
       gl_Position=projectionMatrix*modelViewMatrix*bones[int(seed.x)]*vec4(root+position*seed.z*k,1.);
     }`,
-    fragmentShader:`varying float light;void main(){gl_FragColor=vec4(vec3(1.48,.87,.032)*light,1.);
+    fragmentShader:`uniform vec3 basketColor;varying float light;void main(){gl_FragColor=vec4(basketColor*vec3(1.77,1.59,1.42)*light,1.);
     ${output}`}))
 }

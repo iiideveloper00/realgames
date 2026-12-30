@@ -1,3 +1,4 @@
+import {light} from './environment'
 import * as T from 'three'
 import {initKtx} from '../core/ktx'
 import {look} from './look'
@@ -6,43 +7,12 @@ import {V,clamp,mix} from '../core/math'
 import type {Game} from '../sim/level'
 import type {Input} from '../sim/level'
 
-/** A single linear HDR pass with four off-axis taps for soft highlights. */
-function post(texture:T.Texture) {
-  return new T.ShaderMaterial({
-    uniforms:{heat:{value:0},flash:{value:0},seconds:{value:0},frame:{value:texture},pixel:{value:new T.Vector2()}},
-    depthTest:false,depthWrite:false,
-    vertexShader:`
-      varying vec2 st;
-      void main(){
-        st=uv;
-        gl_Position=vec4(position.xy,0.,1.);
-      }`,
-    fragmentShader:`
-      uniform sampler2D frame;
-      uniform vec2 pixel;
-      uniform float heat,flash,seconds;
-      varying vec2 st;
-      void main(){
-        vec2 refraction=vec2(sin(st.y*80.-seconds*5.+sin(st.x*24.)),cos(32.*st.x+seconds*4.));
-        vec3 c=texture2D(frame,st+refraction*.0026*heat*smoothstep(.4,1.,st.y)).rgb;
-        c*=vec3(1.+heat*.1,1.-heat*.05,1.-heat*.16);
-        c+=vec3(1.,.87,.55)*flash;
-        vec2 d=pixel*2.6;
-        vec3 halo=texture2D(frame,st+d).rgb+texture2D(frame,st-d).rgb
-          +texture2D(frame,st+vec2(d.x,-d.y)).rgb+texture2D(frame,st+vec2(-d.x,d.y)).rgb;
-        c+=max(vec3(0.),halo*.25-.55)*${look.glow};
-        c*=1.-${look.vignette}*dot(st-.5,st-.5)*2.;
-        c=max(vec3(0.),c*${look.exposure});
-        c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);
-        c=clamp(c,0.,1.);
-        c=mix(c,c*c*(3.-2.*c),${look.contrast});
-        gl_FragColor=vec4(c,1.);
-        #include <colorspace_fragment>
-      }`
-  })
-}
+import {Post} from './post'
+import {resolution} from '../core/pace'
+import {GpuTimer} from './timer'
+
 export function lighting(scene:T.Scene,inside:boolean) {
-  const sun=new T.DirectionalLight(inside?0xffdca0:0xffdfb0,inside?look.sun:3.7)
+  const sun=new T.DirectionalLight(inside?0xcde6ff:0xffdfb0,inside?look.sun:3.7)
   sun.castShadow=true
   sun.position.set(inside?9:46,inside?65:62,inside?0:58)
   sun.target.position.set(inside?9:4,0,inside?-19:-4)
@@ -53,10 +23,10 @@ export function lighting(scene:T.Scene,inside:boolean) {
   shadow.camera.updateProjectionMatrix()
   shadow.bias=-.00045
   shadow.normalBias=inside?.09:.3
-  const sky=new T.HemisphereLight(inside?0xc3cede:0xdfe4f0,inside?0xb4623a:0xc98a55,
+  const sky=new T.HemisphereLight(inside?0xc3cede:0xdfe4f0,inside?0x976449:0xc98a55,
     inside?look.ambient:1.5)
   const sh=new T.SphericalHarmonics3()
-  sh.coefficients[0].set(2.4,1.67,1.3)
+  sh.coefficients[0].set(1.88,1.62,1.51)
   sh.coefficients[1].set(.21,.26,.34)
   sh.coefficients[3].set(.17,.1,.05)
   scene.userData.open=!inside
@@ -68,11 +38,10 @@ const target=new T.Vector3()
 export class Engine {
   renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'})
   camera=new T.PerspectiveCamera(look.fov,1,.16,320)
-  rt=new T.WebGLRenderTarget(1,1,{type:this.renderer.extensions.has('EXT_color_buffer_float')?
-    T.HalfFloatType:T.UnsignedByteType})
-  pass=post(this.rt.texture)
-  quad=new T.Mesh(new T.PlaneGeometry(2,2),this.pass)
-  flat=new T.OrthographicCamera(-1,1,1,-1,0,1)
+  post=new Post(this.renderer)
+  timer=new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext)
+  rt=this.post.rt
+  pass=this.post.pass
   axis=new V()
   locked=false
   step=0
@@ -81,8 +50,13 @@ export class Engine {
   private forward=new V()
   private frame=new V(0,1,0)
   private last?:T.Scene
+  private shadowTime=-1
   constructor() {
     const r=this.renderer
+    // Keep explicit foreground/background bands, then prefer depth over
+    // material id so near chunks reject the more distant cave walls.
+    r.setOpaqueSort((a,b)=>a.groupOrder-b.groupOrder || a.renderOrder-b.renderOrder ||
+      a.z-b.z || a.material.id-b.material.id || a.id-b.id)
     r.shadowMap.enabled=true
     r.shadowMap.type=T.PCFShadowMap
     r.shadowMap.autoUpdate=false
@@ -90,17 +64,20 @@ export class Engine {
     document.body.prepend(r.domElement)
     initKtx(r)
   }
-  size(scale:number) {
-    const ratio=Math.min(1.75,devicePixelRatio,1440/innerWidth)*scale
-    const w=Math.round(innerWidth*ratio),h=Math.round(innerHeight*ratio)
-    if (this.width===w && this.height===h) return
+  size(tier:number) {
+    const {width:w,height:h,canvas}=resolution(innerWidth,innerHeight,devicePixelRatio||1,tier)
+    const fullW=Math.round(innerWidth*canvas),fullH=Math.round(innerHeight*canvas)
+    const resized=this.rt.width!==fullW || this.rt.height!==fullH || canvas!==this.renderer.getPixelRatio()
+    if (!resized && this.width===w && this.height===h) return
     this.width=w
     this.height=h
-    this.camera.aspect=w/h
+    this.camera.aspect=fullW/fullH
     this.camera.updateProjectionMatrix()
-    this.renderer.setSize(w,h,false)
-    this.rt.setSize(w,h)
-    this.pass.uniforms.pixel.value.set(1/w,1/h)
+    if (resized) {
+      this.renderer.setPixelRatio(canvas)
+      this.renderer.setSize(innerWidth,innerHeight,false)
+    }
+    this.post.resize(w,h,tier,fullW,fullH)
   }
   resetCamera() {
     this.axis.set(0,0,0)
@@ -164,16 +141,30 @@ export class Engine {
     input.right.set(m[0],m[1],m[2])
     input.up.set(m[4],m[5],m[6])
   }
-  draw(scene:T.Scene,tier:number) {
+  draw(scene:T.Scene,tier:number,g?:Game) {
     const r=this.renderer
+    light(scene)
     r.info.reset()
     // A scene never seen before has no shadow texture to compare against yet.
-    r.shadowMap.needsUpdate=this.step++%(tier?4:2)===0 || scene!==this.last
+    const animated=!scene.userData.staticShadows && (!g || g.time!==this.shadowTime)
+    r.shadowMap.needsUpdate=scene!==this.last || !!scene.userData.shadowDirty || (this.step++%2===0 && animated)
+    if (r.shadowMap.needsUpdate) {
+      this.shadowTime=g?.time??-1
+      scene.userData.shadowDirty=false
+    }
     this.last=scene
     beyond.value=scene.userData.open?1:0
+    let z=30,aperture=0
+    if (g && !g.busy && !this.locked) {
+      const p=g.hero.p,n=g.hero.n
+      z=-target.set(p.x+n.x*1.3,p.y+n.y*1.3,p.z+n.z*1.3).applyMatrix4(this.camera.matrixWorldInverse).z
+      aperture=g.level===4?.12:g.guide.distance>26 || g.level>=3?.23:.38
+    }
+    // Three resolves at the end of render(), before the post passes run.
+    this.rt.resolveDepthBuffer=this.post.hdr && aperture>0
+    this.rt.storeMultisampledDepthBuffer=this.rt.resolveDepthBuffer
     r.setRenderTarget(this.rt)
     r.render(scene,this.camera)
-    r.setRenderTarget(null)
-    r.render(this.quad,this.flat)
+    this.post.finish(this.camera,tier,z,aperture)
   }
 }

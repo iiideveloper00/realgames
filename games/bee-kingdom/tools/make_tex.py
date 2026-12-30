@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 art = Path('art')
-out = Path('public/tex')
+out = Path('assets_src/tex')
 out.mkdir(parents=True, exist_ok=True)
 shared = Path('../ant-empire/assets_src/tex')
 for k in ['soil', 'soil_n', 'moss', 'moss_n', 'leaf', 'leaf_n']:

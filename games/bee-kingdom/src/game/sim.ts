@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
 import type { EventType, Flower, GameEvent, GameState, Icon, LevelId, Place, PlayerInput, Target } from './contract'
-import { HOME, rng } from './field'
+import { HOME, perches, rng } from './field'
 import { type SaveData, levels } from './save'
 import { daily, localDate } from './daily'
 import { advance,built,grow,landing,makeColony } from './colony'
@@ -139,7 +139,7 @@ export class Sim extends Run {
       run.best??=Infinity
       run.previous??=Infinity
       run.flower=state.flowers[run.flower?.id]??null
-      run.freeFlower=state.flowers[run.freeFlower?.id]??null
+      run.freeFlower=(run.freeFlower?.id<0?perches[-1-run.freeFlower.id]:state.flowers[run.freeFlower?.id])??null
       if(state.target) run.target=state.target
       for(const key of Object.keys(new Run())) Reflect.set(this,key,run[key])
       // 舊快照把完整遷徙路線存在 swarm.path。

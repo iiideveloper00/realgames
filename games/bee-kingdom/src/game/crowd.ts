@@ -4,15 +4,22 @@ import { HOME } from './field'
 import { clamp,dt,smooth } from './state'
 import { under, nearest, cx, cy } from './colony'
 import { guardPoint } from './levels/hornet'
-import { shelterPoint } from './levels/rain'
+import { cling, shelterPoint } from './levels/rain'
 import { groups, river } from './levels/swarm'
+import { CombSpace } from './spacing'
 import { faceWall } from './flight'
 
+const space=new CombSpace()
 const p=new Vector3(),q=new Quaternion(),spin=new Quaternion(),up=new Vector3(0,1,0)
 export function crowd(g:Sim,initial=false) {
   const s=g.state,c=s.crowd,b=s.bee,h=s.hornet
   const yaw=g.bodyYaw,cs=Math.cos(g.rig.yaw),sn=Math.sin(g.rig.yaw)
   if(g.stage==='migration') river(g)
+  if(s.place==='hive'){
+    space.clear()
+    space.reserve(b.p.x,b.p.y,.905)
+    if(s.queen.on)space.reserve(s.queen.p.x,s.queen.p.y,1.13)
+  }
   const flight=s.place==='meadow' && (g.team || s.level==='rain' || g.stage==='migration')
   const camera=s.cam.p, view=s.cam.look
   const slope=(view.y-camera.y)/(Math.hypot(view.x-camera.x,view.z-camera.z)||1)
@@ -55,8 +62,8 @@ export function crowd(g:Sim,initial=false) {
         wing=1
       }
     } else if(s.dance.on || g.stage==='rally') {
-      const d=s.dance,angle=2*Math.PI*(i%14)/14
-      const r=3.28+1.08*Math.floor(i/14)
+      const d=s.dance,angle=2*Math.PI*((i%14)+.49*Math.floor(i/14))/14
+      const r=3.46+1.31*Math.floor(i/14)
       p.set(Math.sin(angle)*r,Math.cos(angle)*r,0).add(d.center)
       faceWall(q,-Math.sin(angle),-Math.cos(angle))
       wing=0
@@ -68,7 +75,9 @@ export function crowd(g:Sim,initial=false) {
       wing=0.1
     } else if(s.airflow.on) {
       const lane=(1+(i>>1))*(i%2?1:-1)
-      p.set(b.p.x+lane*1.02,b.p.y+.08*Math.abs(lane),0)
+      const rank=Math.abs(lane)
+      p.set(b.p.x+lane*1.74,b.p.y+(rank===2?1.47:.29)+.16*seed,0)
+      faceWall(q,s.airflow.to.x-b.p.x-lane*.34,s.airflow.to.y-b.p.y)
       wing=.7+.3*s.airflow.k
       k=1
     } else if(s.level==='fan' && s.place==='hive') {
@@ -90,17 +99,18 @@ export function crowd(g:Sim,initial=false) {
       p.z+=Math.cos(a+s.time)*5
       p.y+=Math.sin(a)*4
     } else if(g.stage==='shelter') {
-      p.copy(b.p)
-      p.x+=col*1.2
-      p.z+=(row-1.5)*1.22
-      p.y+=seed*.6
-      wing=.18
+      cling(b.p,i+1,p,q)
+      wing=0
+      k=1
     } else if(g.stage==='parade') {
       const u=clamp((g.timer-i*1.22/c.n)/1.6)
       p.copy(HOME.hole)
       p.z-=u*66
-      p.x+=Math.sin(u*7)*5*u
-      p.y+=Math.sin(u*5)*4*u
+      // Use a spiral queue inside the mouth, then fan out as the bees clear the lip.
+      const r=1.14+1.04*seed+u*4.1
+      p.x+=Math.sin(u*7)*5*u+r*Math.cos(a)
+      p.y+=Math.sin(u*5)*4*u+r*Math.sin(a)
+      q.setFromAxisAngle(up,-.36*Math.cos(a))
       k=1
     } else if(flight && (i<12 || g.stage==='migration' || !g.team || !(g.bloom[i]>0 && g.bloom[i]<1.35))) {
       // 在鏡頭兩翼保留近隊；不套用世界座標的追趕延遲，否則高速時全掉在背後。
@@ -131,9 +141,26 @@ export function crowd(g:Sim,initial=false) {
     if(initial||i>=g.lastCount || (s.place==='hive' &&
       under(s.colony,c.pos[j]+(p.x-c.pos[j])*k,c.pos[j+1]+(p.y-c.pos[j+1])*k)<0)) k=1
     const dx=(p.x-c.pos[j])*k,dy=(p.y-c.pos[j+1])*k,dz=(p.z-c.pos[j+2])*k
-    c.pos[j]+=dx
-    c.pos[j+1]+=dy
-    c.pos[j+2]+=dz
+    p.set(c.pos[j]+dx,c.pos[j+1]+dy,c.pos[j+2]+dz)
+    // Wall projection can snap several companions to the same cell. Choose the
+    // nearest free foothold before committing their display positions.
+    if(s.place==='hive' && !s.airflow.on){
+      const x=p.x,y=p.y
+      if(space.room(x,y)<.65){
+        // If the next step would collide, keep the previous planted feet when possible.
+        let best=-Infinity
+        for(let attempt=0;attempt<96;attempt++){
+          const angle=a+attempt*2.4,r=.64*Math.sqrt(attempt)
+          const xx=attempt?x+r*Math.sin(angle):c.pos[j],yy=attempt?y+r*Math.cos(angle):c.pos[j+1]
+          if((!attempt && (initial||i>=g.lastCount||k===1)) || under(s.colony,xx,yy)<0)continue
+          const gap=space.room(xx,yy)
+          if(gap>best){p.x=xx;p.y=yy;best=gap}
+          if(best>=.65)break
+        }
+      }
+      space.reserve(p.x,p.y,.65)
+    }
+    p.toArray(c.pos,j)
     q.toArray(c.quat,i*4)
     c.wing[i]=wing
     c.waggle[i]=waggle

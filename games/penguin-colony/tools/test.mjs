@@ -64,6 +64,26 @@ test('冰縫停下，玩家按跳才學會',()=>{
   g.step(1/60,{...stick,btn:true});advance(g,1.2)
   assert(g.s.crossed&&g.save.learned.jump)
 })
+test('反覆點錯地面也能脫困，不記成自己走對',()=>{
+  const g=new Game();g.start(1)
+  const v={...sim.idle,tapWorld:{x:4,z:-10,marker:false}}
+  advance(g,21,v)
+  assert(g.goal.demo&&!g.goal.help&&!g.save.learned.walk)
+  advance(g,5,v)
+  assert(g.goal.help&&!g.save.learned.walk)
+})
+test('第一次擋風、閃避須留時間重試，逾時不記成學會',()=>{
+  for(const [level,key] of [[3,'shield'],[5,'dodge']]){
+    const g=new Game();g.start(level);g.seek(1)
+    const stage=g.s.stage
+    advance(g,21)
+    assert.equal(g.s.stage,stage)
+    assert(!g.save.learned[key])
+    advance(g,8)
+    assert(g.s.stage>stage)
+    assert(!g.save.learned[key])
+  }
+})
 test('格子、體溫交換、靠緊與聚集範圍',()=>{
   const g=new Game();g.start(3,{count:300})
   const h=g.huddle,b=g.b
@@ -116,6 +136,41 @@ test('存檔復原、暫停與所有數值有效',()=>{
     assert(other.b.every(Number.isFinite)&&other.frame.fish.data.every(Number.isFinite))
     assert(Object.values(other.frame.cam).every(Number.isFinite))
   }
+})
+test('極光收尾低頭護蛋，頭頂和腳下都有留白',()=>{
+  const g=new Game(),p={}
+  g.start(3);g.seek(2,true);advance(g,6.65)
+  for(let k=0;k<10;k++){
+    const c=g.frame.cam
+    assert.equal(g.shot,10)
+    for(const height of [0,1.12]){
+      sim.project(c,915,412,g.x,g.y+height,g.z,p)
+      assert(!p.z&&p.x>120&&p.x<795&&p.y>56&&p.y<388)
+    }
+    assert(g.b[B.EGG]>.95&&g.frame.moodK===1)
+    if(k>=4)assert(g.b[B.HEADP]>.85)
+    advance(g,.25)
+  }
+})
+test('跳海遠景最後一秒仍有多隻在畫面內起跳和入水',()=>{
+  const g=new Game(),p={}
+  g.start(6);g.seek(2,true);advance(g,8)
+  let entries=0,minAir=Infinity
+  for(let k=0;k<60;k++){
+    g.step(1/60)
+    for(const e of g.evs)if(e.t==='splash'&&e.k>.6)entries++
+    g.evs.length=0
+    const c=g.frame.cam,b=g.b
+    let air=0
+    for(let i=BN;i<g.n*BN;i+=BN){
+      if(b[i+B.PITCH]<.16||b[i+1]<1.02||b[i+B.FLIP]<.8)continue
+      sim.project(c,915,412,b[i],b[i+1]+.2,b[i+2],p)
+      if(!p.z&&p.x>20&&p.x<895&&p.y>20&&p.y<392)air++
+    }
+    minAir=Math.min(minAir,air)
+  }
+  console.log('sea final second: min airborne',minAir,'entries',entries)
+  assert(minAir>=3&&entries>=10)
 })
 test('大場面可跳過、全隊逐隻跳海',()=>{
   for(const l of [3,5,6]){
@@ -175,6 +230,15 @@ test('量測腳本格式與大場面入口',()=>{
     for(const cmd of spec.do)if(cmd[0]==='js')new Function('return '+cmd[1])
     if(file.startsWith('phone'))assert.equal(spec.do.filter(c=>c[0]==='fps'&&c[1].endsWith('_慢4倍')).length,6)
   }
+  const review='../_shared/review/tools/phone_penguin-colony.json'
+  if(existsSync(review)){
+    const spec=JSON.parse(readFileSync(review,'utf8'))
+    for(const [action,js] of spec.do)if(action==='js'){
+      new Function('return '+js)
+      for(const [,key] of js.matchAll(/PC\.(\w+)/g))
+        assert(['manual','play','run','stats','goto','big','g','ui'].includes(key),key)
+    }
+  }
   const g=new Game();g.start(3);g.seek(1,false,2)
   assert.equal(g.s.round,2);assert.equal(g.s.stage,1)
 })
@@ -187,8 +251,10 @@ test('300 隻邏輯時間與常駐堆積',()=>{
   assert(ms<1.2&&delta<16*1024*1024)
 })
 if(existsSync('dist/index.html'))test('正式版起始資源與量測入口',()=>{
-  const files=['index.html',...readdirSync('dist/assets').filter(n=>/\.(js|css)$/.test(n)).map(n=>'assets/'+n),
-    ...['feather','ice','snow','noise'].map(n=>'tex/'+n+'.webp')]
+  const files=['index.html',...readdirSync('dist/assets').filter(n=>/\.(js|css|wasm)$/.test(n)).map(n=>'assets/'+n),
+    ...readdirSync('dist/env').map(n=>'env/'+n),
+    ...readdirSync('dist/tex/preview').map(n=>'tex/preview/'+n),
+    ...['tap','step0','step1','step2','wind','murmur','m_home'].map(n=>'audio/'+n+'.mp3')]
   if(existsSync('dist/home.webp'))files.push('home.webp')
   let total=0,src=''
   for(const file of files){

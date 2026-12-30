@@ -11,6 +11,7 @@ let storage:Storage|undefined
 try{storage=localStorage}catch{}
 const saves=new Saves(storage),g=new Game(saves.read()),sound=new Sound(g.save)
 const embedded=top!==window
+const mobile=Capacitor.isNativePlatform()||navigator.maxTouchPoints>0||matchMedia('(pointer: coarse)').matches
 pace.free=new URLSearchParams(location.search).get('uncap')==='1'
 if(pace.free)saves.isolated=true
 let view:View,loading=true,manual=false,portal=false,hidden=document.hidden,user=false,portrait=false
@@ -28,7 +29,7 @@ function checkpoint(){
 }
 function sync(){
   const stop=stopped()
-  if(stop){g.pause();ui.clear();pace.suspend()}
+  if(stop){g.pause();ui.clear();pace.suspend();view?.timer.reset()}
   else g.resume()
   previous=0
   ui.enabled=!portal&&!hidden&&!portrait
@@ -80,9 +81,11 @@ if(Capacitor.isNativePlatform()){
 addEventListener('keydown',e=>{if(e.key==='Escape')pause()})
 
 let queue:Promise<void>=Promise.resolve()
+let reveal:Animation|undefined
 function load(){
   const id=++serial,home=g.mode==='home',place=g.frame.place,mood=g.frame.mood
   user=false;loading=true;checkpointAt=g.frame.t;pace.fresh()
+  reveal?.cancel()
   el('cover').hidden=false;ui.open(home?'home':'load');ui.progress(.04);sync()
   const task=async()=>{
     if(id!==serial)return
@@ -92,10 +95,14 @@ function load(){
         view=new View(canvas)
       }
       if(id!==serial)return
-      await view.load(place,mood,k=>{if(id===serial)ui.progress(k)})
+      await view.load(place,mood,k=>{if(id===serial)ui.progress(k)},!home)
       if(id!==serial)return
       view.draw(g.frame,g.evs,0)
-      g.evs.length=0;loading=false;attempt=0;el('cover').hidden=true
+      g.evs.length=0;loading=false;attempt=0
+      const cover=el('cover')
+      reveal=cover.animate?.([{opacity:1},{opacity:0}],{duration:210,easing:'ease-out',fill:'forwards'})
+      if(reveal)reveal.onfinish=()=>{if(id===serial)cover.hidden=true}
+      else cover.hidden=true
       if(!home||ui.page!=='levels')ui.open(home?'home':'hud')
       ui.draw(view,0);sync()
     }catch(err){
@@ -152,27 +159,25 @@ function paint(dt:number){
   input.enabled=!stopped()&&g.mode==='play'&&!g.film
   ui.draw(view,dt)
 }
-function drop(){
-  if(view.tier==='low')return false
-  view.setTier(view.tier==='high'?'mid':'low');return true
-}
 let accumulator=0
 function animate(now:number){
   requestAnimationFrame(animate)
   if(loading||stopped()||manual||!pace.due(now))return
-  const start=performance.now(),ms=previous?now-previous:16.667
+  const ms=previous?now-previous:16.667
   previous=now;pace.eco=g.save.eco
   const dt=Math.min(.1,pace.smooth(ms)/1000)
   accumulator+=dt
   while(accumulator>=1/60){
     g.step(1/60,ui.input);ui.consumed();accumulator-=1/60
   }
-  if(view.scale!==pace.scale){view.scale=pace.scale;view.resize()}
-  paint(dt)
+  if(g.mode==='play'){
+    if(mobile)view.setScale(pace.scale(now))
+    view.timer.begin(now)
+  }
+  try{paint(dt)}finally{view.timer.end()}
   if(g.mode==='play'&&!g.s.day&&!saves.isolated&&g.frame.t-checkpointAt>=12){
     checkpointAt=g.frame.t;checkpoint()
   }
-  pace.note(ms,performance.now()-start,drop)
 }
 function isolate(){saves.isolated=true}
 function scene(l:number,slot:number,big:boolean,round=0){
@@ -197,7 +202,7 @@ const api={
     }
     paint(0)
   },
-  manual(v:boolean){isolate();manual=v;previous=0},
+  manual(v:boolean){isolate();manual=v;previous=0;pace.suspend()},
   tp(x:number,z:number){isolate();g.tp(x,z);if(!loading)paint(0)},
   stats(){return {...view?.stats(),level:g.level,stage:g.s.stage,birds:g.n,mode:g.mode,loading,free:pace.free,cap:pace.cap}}
 }

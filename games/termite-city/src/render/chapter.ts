@@ -1,3 +1,4 @@
+import {models,batch} from './scenery'
 import * as T from 'three'
 import {V,clamp,mix,tau,rng} from '../core/math'
 import {Works} from '../sim/levels/works'
@@ -6,7 +7,7 @@ import {daylight} from './look'
 import {beyond,bloom,lampTints,localLights,mud,clock} from './mudmat'
 import {savanna} from './savanna'
 import {Elephant} from './elephant'
-import {lump} from './fx'
+import {lump,moteVertex,moteFragment} from './fx'
 
 const dummy=new T.Object3D(),random=rng(431)
 function put(mesh:T.InstancedMesh,p:V,r:number,y=r,z=r) {
@@ -27,6 +28,7 @@ function air() {
     transparent:true,depthWrite:false,blending:T.AdditiveBlending,
     uniforms:{time:clock,start:{value:0},end:{value:1},rush:{value:0},outdoor:{value:0}},
     vertexShader:`
+      ${moteVertex}
       uniform float time,start,end,rush,outdoor;
       varying float opacity;
       void main(){
@@ -39,6 +41,7 @@ function air() {
         if(outdoor>.0){
           p=mix(p,vec3(3.*sin(k+t*5.)+drift,54.*t,3.*cos(k+t*5.)),outdoor);
         }
+        spinMote(outdoor>.0?p.y:1.);
         vec4 mv=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp((90.+rush*170.+100.*position.z)/max(1.,-mv.z),1.,28.);
@@ -46,7 +49,8 @@ function air() {
       }`,
     fragmentShader:`
       varying float opacity;
-      void main(){float v=1.-smoothstep(.0,.5,length(gl_PointCoord-.5));
+      ${moteFragment}
+      void main(){float v=fluff();
         gl_FragColor=vec4(1.5,.76,.16,v*v*opacity);}`
   }))
   o.frustumCulled=false
@@ -57,7 +61,30 @@ function air() {
  * from the broad foundation to ridges left by individual mouthfuls. */
 function trunk() {
   const g=new T.CylinderGeometry(1,1,1,72,28,true)
-  const mesh=new T.Mesh(g,mud('field'))
+  const mat=mud('field')
+  const mesh=new T.Mesh(g,mat)
+  const height={value:0}
+  mesh.userData.height=height
+  const compile=mat.onBeforeCompile
+  const displace=`
+    #include <begin_vertex>
+    float t=1.-uv.y;
+    float a=uv.x*6.2831853;
+    float r=31.6-growth*.12*(1.-t)+32.*t*t+sin(5.*a+2.*t)*(1.4+5.*t)+cos(11.*a-4.*t)*(.8+2.*t)+imprint*20.;
+    transformed=vec3(r*sin(a),-10.-(91.+growth)*t,r*cos(a));
+  `
+  const depth=new T.MeshDepthMaterial()
+  mesh.customDepthMaterial=depth
+  for (const m of [mat,depth]) {
+    m.customProgramCacheKey=()=>m===mat?'crown':'crown-depth'
+    m.onBeforeCompile=(s,r)=>{
+      if (m===mat) compile.call(mat,s,r)
+      s.uniforms.growth=height
+      s.vertexShader='attribute float imprint; uniform float growth;\n'+s.vertexShader.replace('#include <begin_vertex>',displace)
+    }
+  }
+  g.setAttribute('imprint',new T.BufferAttribute(new Uint8Array(g.attributes.position.count),1,true))
+  g.addEventListener('dispose',()=>depth.dispose())
   const p=g.getAttribute('position')
   const data=new Float32Array(p.count*4)
   for(let i=0;i<p.count;i++) data.set([.94,1,-40,1],i*4)
@@ -93,6 +120,7 @@ export class Chapter {
     new T.MeshStandardMaterial({color:0xfffbeb,emissive:daylight.comb,emissiveIntensity:.2,roughness:.21}),144)
   private debris=new T.InstancedMesh(lump(0),mud('stone'),90)
   private buttress=new T.InstancedMesh(spire(),mud('spire'),34)
+  private buttressScan?:T.InstancedMesh
   private previous=-1
   private pop:{at:number,p:V,r:number}[]=[]
   private seen=0
@@ -143,8 +171,8 @@ export class Chapter {
     this.group.traverse(o=>{
       if (o instanceof T.InstancedMesh) o.dispose()
       if (o instanceof T.Mesh || o instanceof T.Points) {
-        o.geometry.dispose()
-        o.material.dispose()
+        if(!o.geometry.userData.packed) o.geometry.dispose()
+        if(!o.material.userData.packed) o.material.dispose()
       }
     })
   }
@@ -172,22 +200,20 @@ export class Chapter {
     }
   }
   private ridge(g:Works) {
-    if (this.previous===g.count && !g.lift) return
-    this.previous=g.lift?-1:g.count
-    const pos=this.base!.geometry.getAttribute('position')
-    const height=100+g.height
-    for (let i=0;i<pos.count;i++) {
+    this.base!.userData.height.value=g.height
+    if (this.previous===g.count) return
+    this.previous=g.count
+    const imprint=this.base!.geometry.getAttribute('imprint')
+    for (let i=0;i<imprint.count;i++) {
       const a=i%73*tau/72,t=Math.floor(i/73)/28
-      const h=10+(height-9)*t
-      let r=31.6-g.height*.12*(1-t)+32*t*t+Math.sin(5*a+2*t)*(1.4+5*t)+Math.cos(11*a-4*t)*(.8+2*t)
-      for (const m of g.marks) {
-        const angle=Math.cos(a-m.angle)
-        r+=Math.max(0,angle-.9)*25*Math.exp(-(((h-19-m.height*2)/13)**2))
+      const h=10+(91+g.height)*t
+      let bump=0
+      for(const m of g.marks){
+        bump+=Math.max(0,Math.cos(a-m.angle)-.9)*25*Math.exp(-(((h-19-m.height*2)/13)**2))
       }
-      pos.setXYZ(i,r*Math.sin(a),-h,r*Math.cos(a))
+      imprint.setX(i,clamp(bump/20))
     }
-    pos.needsUpdate=true
-    this.base!.geometry.computeVertexNormals()
+    imprint.needsUpdate=true
   }
   private exterior(g:Works) {
     const crown=g.level===4,t=g.time
@@ -215,12 +241,23 @@ export class Chapter {
     beast.group.position.set(0,0,-111)
     if (beast.group.visible) beast.walk(g.day?(t%36)*.64-10:g.quake?g.quake-2.6:g.count<15?-16+g.count*.78:5+(t-g.surge))
     this.ridge(g)
+    if(models.size && !this.buttressScan) {
+      this.buttressScan=batch('rock',18)
+      // The tall overlapping flutes sit behind the playable rim and trunk.
+      this.buttressScan.renderOrder=5
+      this.buttressScan.frustumCulled=false
+      this.group.add(this.buttressScan)
+      this.buttress.visible=false
+    }
+    const flutes=this.buttressScan??this.buttress
+    flutes.count=0
     for (let i=0;i<9;i++) {
       const a=i*2.4
       const s=(g.height/36)*(.65+.32*Math.sin(7*a))
-      put(this.buttress,polar(a,35,-100-g.height),13,92+s*30+8*Math.sin(i*5),13)
-      if (s>0) put(this.buttress,polar(a+.35,28.5,-14),4.6,12+s*15,5)
+      put(flutes,polar(a,35,-100-g.height),13,92+s*30+8*Math.sin(i*5),13)
+      if (s>0) put(flutes,polar(a+.35,28.5,-14),4.6,12+s*15,5)
     }
+    if(this.buttressScan) this.buttressScan.instanceMatrix.needsUpdate=true
     if (g.carrying && !g.busy && !g.fixing) {
       // Only the current placement pulses. Keep the remaining outline quiet.
       put(this.line,g.goal.p.clone().add(up,.48),.54+.11*Math.sin(t*6))
@@ -288,6 +325,8 @@ export class Chapter {
       sun.color.setHex(style.sun).lerp(new T.Color(daylight.gold),g.round/3)
     }
     if (outside) {
+      fog.density=.00265
+      scene.userData.hour=g.day?['dawn','day','dusk','storm'][g.day.weather]:'dawn'
       const t=smooth(g.finish/7)
       sun.color.setHex(style.sun).lerp(new T.Color(daylight.morning),t)
       sun.target.position.set(0,g.level===4?-g.height*.5:60,0)

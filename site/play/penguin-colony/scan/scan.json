@@ -1,0 +1,22 @@
+{
+  "materials": {
+    "drift": null,
+    "powder": null,
+    "blue": null,
+    "strata": null,
+    "firn": null,
+    "keel": null,
+    "basalt": null,
+    "gravel": null,
+    "rime": null
+  },
+  "models": {
+    "cliff": null,
+    "peak": null,
+    "chip": null,
+    "crust": null,
+    "calf": null,
+    "shard": null,
+    "stone": null
+  }
+}

@@ -50,6 +50,12 @@ export class CameraRig {
       tilt=36*rad
       lift=-1.72
       dist=2.75
+    } else if(g.stage==='shelter') {
+      // Look under the blade from the lee side, clear of the stem.
+      wanted=Math.PI
+      tilt=12*rad
+      dist=10.6
+      lift=-2.56
     } else if(g.stage==='orient') {
       const u=smooth((-b.p.z-45)/72)
       const back=bearing(-b.p.x,HOME.hole.z-b.p.z)

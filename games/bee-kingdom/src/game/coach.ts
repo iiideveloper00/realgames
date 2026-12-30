@@ -1,3 +1,4 @@
+import { perches } from './field'
 import type { Sim } from './sim'
 import { project } from './marker'
 import { direction, fly, walk, petals } from './flight'
@@ -31,15 +32,16 @@ export function coach(g:Sim) {
   const known=g.learned[skill]===true
   const tap=g.input.tap
   const toward=g.stick && (g.input.mx*c.x+g.input.my*c.y)>0.77
-  if((g.stick && !g.wasStick)||tap||(g.returning && toward)) {
+  // 救援中只讓正確操作接手，連點空白或反覆推錯方向都不能中斷返航。
+  if(g.returning ? toward || g.onMarker : (g.stick && !g.wasStick)||tap) {
     g.returning=false
     g.wrong=0
     g.auto=false
     g.tapTime=0
   }
   // 一旦開始救援就帶到這一步結束。移動本身會縮短距離，不能因此反覆停下來等。
-  if(((known && g.wrong>=6) || g.idle>=(known?6:21)) && !toward && !tap) g.returning=true
-  g.helpMove=(g.returning && !toward && !tap) || (g.idle>=22 && !button)
+  if(((known && g.wrong>=6) || g.idle>=(known?6:21)) && !toward && !g.onMarker) g.returning=true
+  g.helpMove=g.returning || (g.idle>=22 && !button)
   g.helpPress=g.idle>=(known?10:21)
   const active=(!d.on||d.phase==='aim'||d.phase==='beat') && b.mode!=='collect' &&
     !(b.mode==='fan'&&!s.beat.on) && !((g.stage==='ball'||g.stage==='wave')&&!s.beat.on)
@@ -74,7 +76,7 @@ export function move(g:Sim) {
   let x=i.mx,y=i.my
   const a=g.rig.yaw
   if(g.stick) { g.auto=false; g.tapTime=0 }
-  else if(i.tap) {
+  else if(i.tap && !g.helpMove) {
     if(g.onMarker) g.auto=true
     else {
       let nearest=0.22
@@ -84,6 +86,13 @@ export function move(g:Sim) {
         project(f.p,s.cam,i.aspect,mark)
         const err=Math.hypot((mark.x-i.tap.x)*i.aspect,mark.y-i.tap.y)
         if(mark.on && err<nearest) { nearest=err; g.freeFlower=f }
+      }
+      if(!wall && !s.actionReady && (g.stage==='flower'||g.stage==='home'))for(const f of perches){
+        const d=f.p.distanceTo(s.cam.p)
+        if(d>160)continue
+        project(f.p,s.cam,i.aspect,mark)
+        const err=Math.hypot((mark.x-i.tap.x)*i.aspect,mark.y-i.tap.y)
+        if(mark.on && err<Math.min(nearest,.038+2*f.r/d)){nearest=err;g.freeFlower=f}
       }
       g.auto=!!g.freeFlower
       g.tapTime=2
@@ -123,7 +132,7 @@ export function move(g:Sim) {
     g.leave=0.45
   }
   if(g.leave>0) g.leave-=dt
-  if(g.freeFlower && dist<4 && Math.abs(b.p.y-goal.y)<6) {
+  if(g.freeFlower && dist<(g.freeFlower.id<0?.85:4) && Math.abs(b.p.y-goal.y)<6) {
     b.p.copy(goal)
     if(g.freeFlower.kind==='sunflower') b.p.addScaledVector(g.freeFlower.n,.8)
     b.v.set(0,0,0)
@@ -144,11 +153,14 @@ export function move(g:Sim) {
   else if(wall) walk(g,x,y)
   else fly(g,x*Math.cos(a)+y*Math.sin(a),x*Math.sin(a)-y*Math.cos(a),goal,guide)
   const after=wall?b.p.distanceTo(t.p):horizontal(b.p,t.p)
-  if(!g.helpMove && (manual || (g.auto&&!g.freeFlower) || toward>0.5) && after<dist && !g.freeFlower) {
+  // A marker tap is a valid shortcut, but the ensuing automatic flight cannot teach stick control.
+  if(!g.helpMove && !g.auto && g.stick && (manual || toward>0.5) && after<dist && !g.freeFlower) {
     g.manualDistance+=dist-after
     if(g.manualDistance>=(wall?0.45:3)) g.learned[petal?'petal':wall?'walk':'fly']=true
   }
   if(!g.freeFlower && after<=t.r && g.leave<=0 && (wall||Math.abs(b.p.y-t.p.y)<7)) {
+    // Only credit navigation by marker once it actually reached the marked destination.
+    if(g.auto && !g.helpMove && !g.assistedStep)g.learned.marker=true
     g.arrived=true
     g.auto=false
     g.landingYaw=g.rig.yaw
@@ -157,6 +169,8 @@ export function move(g:Sim) {
     mode(b,wall?'walk':'rest')
     b.wing=0
     g.emit('land')
+    // The navigation gesture cannot also activate a button that has not appeared yet.
+    if(g.action){g.onMarker=false;i.press=false}
     g.button(g.action)
     g.resetCoach()
   }

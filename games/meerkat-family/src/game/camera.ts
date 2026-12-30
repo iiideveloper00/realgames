@@ -12,10 +12,10 @@ export class View {
   update(g:Game){
     const c=this.cam,p=g.hero,k=g.kind,r=smooth(g.rise),a=g.yaw
     const run=clamp(p.speed/14),intro=smooth(g.intro)
-    const fov=55+run*3+r*5
+    const fov=k==='highest'?39:55+run*3+r*5
     if(c.fov!==fov){c.fov=fov;c.updateProjectionMatrix()}
     if(k==='title'){
-      const d=Math.max(g.count>10?4.85:3.85,7.4/c.aspect)+.09*Math.sin(g.clock*.43)
+      const d=Math.max(g.count>10?4.85:4.14,7.8/c.aspect)+.09*Math.sin(g.clock*.43)
       const y=ground(p.x,p.z)
       const e=(g.data.stars[4]?-1:1)*d   // 站在太陽那一側：肚皮與臉才曬得到
       c.position.set(p.x+e*.92,y+.86,p.z-d*.32);c.lookAt(p.x-.2,y+.86,p.z-.62)
@@ -32,32 +32,38 @@ export class View {
     }else if(g.level===5&&k!=='move'&&k!=='stand'&&k!=='gather'){
       const y=ground(p.x,p.z),d=Math.max(6.3,13.8/c.aspect)
       // 平常站在隊伍斜後方，看得到蛇；最高的一跳壓低鏡頭仰拍，全家襯著天空
-      if(k==='highest'){const x=p.x-4.2,z=p.z-d*.92;c.position.set(x,ground(x,z)+.5,z);c.lookAt(p.x+.5,y+1.75,p.z+1)}
+      if(k==='highest'){
+        // Keep the low skyline at takeoff, then reveal the gap to the retreating cobra.
+        const land=smooth(clamp((g.time-.94)/1.08)),x=p.x-6.5,z=p.z-d*1.56
+        c.position.set(x,Math.max(ground(x,z)+.45,y-.96)+land*3.5,z)
+        c.lookAt(p.x+.32,y+1.50-land*.93,p.z+.65+land*.5)
+      }
       else{c.position.set(p.x+3.1,y+2.35,p.z-d);c.lookAt(p.x+.1,y+.8,p.z+2)}
     }else if(k==='discover'){
       const u=smooth(clamp(g.time/5)),x=p.x+(g.foe.x-p.x)*u,z=p.z+(g.foe.z-p.z)*u
       c.position.set(x-4*Math.sin(a),ground(x,z)+2.6,z-4*Math.cos(a));c.lookAt(x,ground(x,z)+.46,z)
     }else if(g.level===3&&(k==='pin'&&g.dist<3||k==='pluck'||k==='chew'||k==='catch'||k==='imitate'||k==='lap')){
-      const scene=k==='imitate'||k==='lap',d=scene?5:2.16,y=ground(p.x,p.z)
-      c.position.set(p.x-d*Math.sin(a+.63),y+(scene?1.7:.96),p.z-d*Math.cos(a+.63))
+      const scene=k==='imitate'||k==='lap',d=scene?4.32:2.16,y=ground(p.x,p.z)
+      c.position.set(p.x-d*Math.sin(a+.63),y+(scene?2.24:.96),p.z-d*Math.cos(a+.63))
       c.lookAt(p.x+.57*Math.sin(a),y+(scene?.8:.4),p.z+.57*Math.cos(a))
     }else if((g.level===2&&k==='hole')||k==='escape'||k==='sweep'){
       const y=ground(p.x,p.z)
-      c.position.set(p.x-5.2*Math.sin(a+.71),y+2.25,p.z-5.2*Math.cos(a+.71));c.lookAt(p.x,y+1,p.z)
+      c.position.set(p.x-5.6*Math.sin(a+.71),y+2.34,p.z-5.6*Math.cos(a+.71));c.lookAt(p.x,y+1.22,p.z)
     }else if(g.reunion){
       c.position.set(3,ground(0,0)+2.4,-5.1);c.lookAt(0,ground(0,0)+.65,0)
     }else{
-      const h=ground(p.x,p.z),y=h+1.43-run*.24+r*1.23
+      // Leave room below the standing animal for its rear paws and supporting tail.
+      const h=ground(p.x,p.z),y=h+.96-run*.18+r*.95
       const yaw=a-intro*1.48,s=Math.sin(yaw),z=Math.cos(yaw)
-      let d=3.12+r*.22+intro*.28
+      let d=2.72+r*1.56+intro*.68
       for(const o of trees){
         const x=p.x-o.x,b=p.z-o.z,q=x*s+b*z
         if(q>0&&q<d+.65&&Math.abs(x*z-b*s)<.85)d=Math.min(d,Math.max(.84,q-.85))
       }
       const x=p.x-d*s,b=p.z-d*z
       c.position.set(x,Math.max(y,ground(x,b)+.69),b)
-      const high=g.kind==='flight'||g.recover?1.52:g.snake?1.86:g.step===12&&g.watch?2.81:2.5
-      c.lookAt(p.x,h+.96+(high-.96)*r+intro*.1,p.z)
+      const high=g.kind==='flight'||g.recover?1.52:g.snake?1.53:g.step===12&&g.watch?1.94:1.73
+      c.lookAt(p.x,h+.77+(high-.77)*r+intro*.1,p.z)
     }
     c.updateMatrixWorld()
     if(g.live)this.project(g)

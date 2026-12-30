@@ -45,6 +45,7 @@
   addEventListener('message', e => {
     if (parent !== window && e.source === parent && e.origin === location.origin &&
         e.data?.type === 'portal-pause' && typeof e.data.paused === 'boolean') {
+      if (e.data.paused) id = undefined
       boot.portal = e.data.paused
       body.classList.toggle('portal', boot.portal)
     }

@@ -1,6 +1,7 @@
 ﻿import * as T from 'three'
 import type { GameState, Flower } from '../game/contract'
-import { groundY } from '../game/field'
+import { leafHeight,shelterPoint } from '../game/levels/rain'
+import { groundY,perches } from '../game/field'
 import { batch,flush,upload,mat,put,rot,scale,Surface,tau,up,v } from './surface'
 import { core,corolla,diskFlower,floret,kinds } from './corolla'
 import type { SplashSites } from './weather'
@@ -44,17 +45,17 @@ function leaf() {
 }
 
 // 只在最接近的一朵長出立體管花，旋角與半徑分別決定螺旋和等面積密度。
-function florets(mesh:Batch,tubes:Batch,buds:Batch,f:Flower,honey:number,pose:T.Matrix4) {
-  const kind=f.kind==='daisy'?0:2,n=kind===0?172:412,r=core[kind]
+function florets(mesh:Batch,tubes:Batch,buds:Batch,kind:number,honey:number) {
+  const n=kind===0?172:412,r=core[kind]
   for(let j=0;j<n;j++){
     const a=j*2.39996323,d=Math.sqrt((j+.25)/n),w=r/Math.sqrt(n)*1.03
-    const closed=kind===2 && d<.54+.045*Math.cos(7*a)
+    const closed=d<(kind===0?.36:.54)+.045*Math.cos(7*a)
     const h=kind===0?.025+.011*Math.sin(23*a)+.014*d:
       (closed?.038:.064)+.009*Math.sin(23*a)+.006*Math.cos(17*a)
     point.set(Math.sin(a)*r*d,-.039-.096*d*d,Math.cos(a)*r*d)
     rot.setFromAxisAngle(up,a)
-    mat.compose(point,rot,scale.set(w,h,w)).premultiply(pose)
-    put(kind===0?mesh:closed?buds:tubes,mat,kind,closed?0:honey,.41+.58*d)
+    mat.compose(point,rot,scale.set(w,h,w))
+    put(kind===0?mesh:closed?buds:tubes,mat,kind,closed&&kind!==0?0:honey,closed?-d:.41+.58*d)
   }
 }
 const petalAxis=new T.Quaternion()
@@ -70,7 +71,7 @@ function align(f:Flower,m:T.Matrix4) {
     m.compose(f.p,petalAxis,scale.set(f.r*aspect,f.r*(.82+.36*f.seed),f.r/aspect))
   }
 }
-function stemFor(f:Flower,foot:T.Vector3,stems:Batch,leaves:Batch,detail:boolean) {
+function stemFor(f:Flower,foot:T.Vector3,stems:Batch,leaves:Batch,detail:boolean,hits?:SplashSites) {
   const bell=f.kind==='foxglove',big=f.kind==='sunflower'
   foot.copy(f.p).addScaledVector(f.n,bell?-6.2:-f.r*.16)
   const y=groundY(foot.x,foot.z), h=bell?f.h*2:foot.y-y
@@ -80,10 +81,14 @@ function stemFor(f:Flower,foot:T.Vector3,stems:Batch,leaves:Batch,detail:boolean
   put(stems,mat,0,f.seed,0)
   const n=detail?7:3
   for(let i=0;i<n;i++) {
-    const a=f.seed*tau+2.4*i,d=(big?28:bell?16:9)*(1-i*.053)
-    v.copy(foot);v.y+=h*(.055+i/n*(bell?.38:.71))
-    mat.compose(v,rot.setFromAxisAngle(up,a),scale.setScalar(d))
+    const a=f.seed*tau+2.4*i,d=(big?31:bell?21:15)*(1-i*.053)
+    v.copy(foot);v.y+=h*(.055+i/n*(bell?.38:.88))
+    const top=detail && !big && !bell && i===n-1
+    if(top)v.y=foot.y+h-3.36
+    const direction=top?Math.atan2(f.n.x,f.n.z)+(f.seed>.5?1.26:-1.26):a
+    mat.compose(v,rot.setFromAxisAngle(up,direction),scale.setScalar(d))
     put(leaves,mat,0,f.seed,0)
+    if(hits && i>=n-2)hits.add(point.fromBufferAttribute(leaves.geometry.attributes.position,17).applyMatrix4(mat))
   }
 }
 function tower(o:Batch,foot:T.Vector3,h:number,seed:number) {
@@ -104,16 +109,22 @@ function halos(scene:T.Scene) {
   const power=new T.BufferAttribute(new Float32Array(max*2),2)
   const g=new T.BufferGeometry().setAttribute('position',pos).setAttribute('power',power)
   const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    vertexShader:`attribute vec2 power; varying float glow;
+    vertexShader:`attribute vec2 power; varying float glow;varying vec2 dir;
       void main(){
         vec4 p=viewMatrix*vec4(position,1.);
         float d=max(1.,-p.z);
         gl_PointSize=clamp(1050.*power.x/d,1.,220.);
+        float angle=float(gl_VertexID)*2.39996;
+        dir=vec2(cos(angle),sin(angle));
         glow=power.y*(.15+.24*smoothstep(20.,160.,d))*(1.-smoothstep(330.,940.,d));
         gl_Position=projectionMatrix*p;
       }`,
-    fragmentShader:`varying float glow;
-      void main(){vec2 p=gl_PointCoord-.5;gl_FragColor=vec4(1.65,.78,.116,glow*exp(-22.*dot(p,p)));}`
+    fragmentShader:`varying float glow;varying vec2 dir;
+      void main(){
+        vec2 q=gl_PointCoord-.5,p=mat2(dir.x,dir.y,-dir.y,dir.x)*q;
+        p.y=(p.y+.35*p.x*p.x)*1.37;
+        gl_FragColor=vec4(1.65,.78,.116,glow*exp(-26.*dot(p,p))*(1.-smoothstep(.29,.49,length(q))));
+      }`
   })
   const mesh=new T.Points(g,m)
   mesh.frustumCulled=false
@@ -121,24 +132,57 @@ function halos(scene:T.Scene) {
   return {g,pos,power}
 }
 
+// The contact point is the top of the seed head, not its centre.
+function dandelion(seed:boolean){
+  const g=new Surface(),top=new T.Vector3(0,seed?-2.14:-.17,0)
+  g.tube(new T.Vector3(0,seed?-50:-42,0),top,.16,.094,2,6)
+  for(let j=0;j<(seed?98:57);j++){
+    const a=j*2.399963,c=Math.cos(a),s=Math.sin(a)
+    if(seed){
+      const y=(j+.5)/49-1,r=Math.sqrt(1-y*y)
+      const axis=new T.Vector3(c*r,y,s*r)
+      const across=new T.Vector3(-s,0,c),tangent=new T.Vector3().crossVectors(across,axis)
+      g.grid(1,1,5,(u,t,p)=>p.copy(top).addScaledVector(axis,1.82*t).addScaledVector(across,(u-.5)*.024))
+      for(let k=0;k<4;k++)g.grid(1,1,5,(u,t,p)=>{
+        const angle=k*2.4+j
+        p.copy(top).addScaledVector(axis,1.82+.32*t).addScaledVector(across,.27*t*Math.cos(angle)+(u-.5)*.053)
+          .addScaledVector(tangent,.27*t*Math.sin(angle))
+      })
+    }else g.grid(1,3,8,(u,t,p)=>{
+      const w=(u-.5)*(.09+.23*t),d=(.15+2.39*t)*(1-.66*j/57)
+      p.set(c*d-s*w,-.25+.12*t+.37*t*t*Math.sin(a*8)+.61*j/57,s*d+c*w)
+    })
+  }
+  return g.geometry()
+}
+
 export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Work){
   const close:Batch[]=[], far:Batch[]=[], all:Batch[]=[]
   const stalks=batch(stalk(),green,max,scene), leaves=batch(leaf(),green,max*7,scene)
+  const blade=new Surface()
+  blade.grid(14,16,1,(u,t,p)=>{
+    const z=1.55-t*8.32
+    const x=(2*u-1)*5.46*Math.sin(t*Math.PI)**.65*(1+.034*Math.sin(41*t))
+    p.set(x,leafHeight(x,z),z)
+  })
+  const shelters=batch(blade.geometry(),green,8,scene)
+  all.push(shelters)
   const rods=batch(floret(),petal,480,scene,true), glow=halos(scene)
   const tubes=batch(diskFlower(false),petal,364,scene,true)
   const buds=batch(diskFlower(true),petal,150,scene,true)
+  for(const k of [0,2])florets(rods,tubes,buds,k,1)
+  for(const o of [rods,tubes,buds]){flush(o);o.visible=false;o.renderOrder=-2}
   const diskPose=new T.Matrix4()
+  // Keep the spiral in flower-local space. Moving to another flower only changes the parent transform.
+  for(const o of [rods,tubes,buds])o.matrixAutoUpdate=false
   let diskKind=-1
-  function updateDisk(f:Flower,k:number,h:number){
-    // 花蕊相對花盤不會動。換花或姿勢改變才重排，採蜜只改開花部分的亮度。
+  function updateDisk(k:number,h:number){
+    // 換花只改整盤的位置與角度，採蜜只改亮度。
     if(k!==diskKind || !diskPose.equals(offset)){
-      diskKind=k
+      for(const o of [rods,tubes,buds]){o.matrix.copy(offset);o.matrixWorldNeedsUpdate=true}
       diskPose.copy(offset)
-      rods.count=tubes.count=buds.count=0
-      florets(rods,tubes,buds,f,h,offset)
-      flush(rods);flush(tubes);flush(buds)
-      return
     }
+    diskKind=k
     const open=k===0?rods:tubes, color=open.instanceColor!
     if(color.getY(0)!==h){
       for(let i=0;i<open.count;i++)color.setY(i,h)
@@ -147,15 +191,20 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
     open.visible=true
     buds.visible=k===2
   }
+  const stops=[batch(dandelion(false),petal,4,scene),batch(dandelion(true),petal,4,scene)]
+  all.push(...stops)
   const hairs=batch(fuzz(),green,1,scene)
   const levels=new Float32Array(max).fill(-1), references:(Flower|undefined)[]=new Array(max)
   const foot=new T.Vector3(), frustum=new T.Frustum(), vp=new T.Matrix4()
+  let shadowHead:Flower|undefined
+  const shadowPose=new T.Matrix4()
   function add(k:number){
     far[k]=batch(corolla(k,false),petal,k===3?max*7:max,scene)
     all.push(far[k])
   }
   function hero(k:number){
     close[k]=batch(corolla(k,true),petal,1,scene,true)
+    close[k].renderOrder=-1
     all.push(close[k])
   }
   add(0);hero(0)
@@ -166,6 +215,11 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
     for(let j=0;j<all.length;j++) all[j].count=0
     rods.visible=tubes.visible=buds.visible=false
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+    for(const f of perches){
+      if(cam.position.distanceToSquared(f.p)>170**2)continue
+      ball.center.copy(f.p);ball.center.y-=22;ball.radius=27
+      if(frustum.intersectsSphere(ball))put(stops[f.seed],mat.makeTranslation(f.p.x,f.p.y,f.p.z),0,0,.7)
+    }
     let nearest=-1,min=Infinity,lit=0
     let posStart=max,posEnd=0,powerStart=max,powerEnd=0
     const {pos,power}=glow
@@ -189,13 +243,25 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
       if(k!==3)ball.center.y-=f.h*.5
       ball.radius=f.h*(k===3?1.1:.5)+f.r+7
       if(first && frustum.intersectsSphere(ball)) {
-        stemFor(f,foot,stalks,leaves,d<250)
+        stemFor(f,foot,stalks,leaves,d<250,s.weather.rain>.001 && d<66?hits:undefined)
+        if(k===2 && d<80 && shelters.count<8){
+          const anchor=shelterPoint(f,point)
+          put(shelters,mat.makeTranslation(anchor.x,anchor.y,anchor.z),0,f.seed,0)
+          if(s.weather.rain>.001)for(let i=0;i<5;i++){
+            const x=2.87*Math.sin(i*2.4),z=-1.4-.71*i
+            hits.add(v.set(x,leafHeight(x,z),z).add(anchor))
+          }
+        }
         if(k===3 && d<850) tower(far[k],foot,f.h*2,f.seed)
       }
       ball.center.copy(f.p);ball.radius=f.r+(k===3?7:0)
       if(!frustum.intersectsSphere(ball))continue
       align(f,offset)
       const hero=j===nearest
+      if(hero && !shadowPose.equals(offset)){
+        shadowPose.copy(offset)
+        scene.userData.shadowRevision++
+      }
       if(hero && k!==3){
         v.copy(f.p).addScaledVector(f.n,-f.r*.16)
         v.y-=17
@@ -212,7 +278,7 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
           hits.add(v.fromBufferAttribute(petals,index).applyMatrix4(offset))
         }
       }
-      if(hero && (k===0 || k===2))updateDisk(f,k,h)
+      if(hero && (k===0 || k===2))updateDisk(k,h)
       if(h>.001) {
         v.copy(f.p).addScaledVector(f.n,.11*f.r)
         // 按實際繪製順序比對，花進出視野時也能更新移位的光點。
@@ -226,6 +292,10 @@ export function flowers(scene:T.Scene,green:T.Material,petal:T.Material,jobs:Wor
         }
         lit++
       }
+    }
+    if(shadowHead!==flowers[nearest]){
+      shadowHead=flowers[nearest]
+      scene.userData.shadowRevision++
     }
     glow.g.setDrawRange(0,lit)
     if(posEnd>posStart)upload(pos,posEnd-posStart,posStart)

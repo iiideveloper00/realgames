@@ -1,11 +1,11 @@
 {
   "name": "penguin-colony",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5314 --strictPort",
-    "build": "tsc && vite build",
+    "build": "tsc && node tools/shader-test.mjs && vite build",
     "preview": "vite preview --port 5314 --strictPort",
     "test": "node tools/test.mjs",
     "novice": "node tools/novice.mjs"

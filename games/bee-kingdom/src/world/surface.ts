@@ -35,6 +35,7 @@ export class Surface {
       p.lerpVectors(a,b,t).addScaledVector(right,d*Math.cos(tau*u)+bend*Math.sin(t*Math.PI)).addScaledVector(back,d*Math.sin(tau*u))
     })
   }
+  get indexCount(){return this.index.length}
   geometry() {
     const g=new T.BufferGeometry().setIndex(this.index)
     g.setAttribute('position',new T.Float32BufferAttribute(this.xyz,3))

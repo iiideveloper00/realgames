@@ -12,3 +12,22 @@ export const MOODS: Record<SkyName, MoodSet> = {
   clear: { az: 328, el: 27, sun: [6.0, 4.6, 2.95], up: [.42, .54, .72], side: [.58, .59, .55], down: [.26, .29, .14], fog: [.74, .68, .54], glow: [1.25, .88, .50], den: 0.0017, ex: .95, sky: 'sky_after', gain: 1.0, wind: .32 },
 }
 export const sunDir = (m: MoodSet, o = new THREE.Vector3()) => { const a = m.az * Math.PI / 180, e = m.el * Math.PI / 180; return o.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)) }
+
+const maps=new Map<SkyName,Promise<THREE.DataTexture>>()
+export function environment(name:SkyName){
+  if(!maps.has(name))maps.set(name,fetch('./env/'+name+'.bin').then(async res=>{
+    if(!res.ok)throw Error('environment')
+    const bytes=await res.arrayBuffer(),levels=[]
+    let offset=0
+    for(let i=0;i<8;i++){
+      const width=128>>i,height=Math.max(1,64>>i),size=4*width*height
+      levels.push({width,height,data:new Uint8Array(bytes,offset,size)})
+      offset+=size
+    }
+    const t=new THREE.DataTexture(levels[0].data,128,64)
+    t.mipmaps=levels;t.wrapS=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter
+    t.minFilter=THREE.LinearMipmapLinearFilter;t.needsUpdate=true
+    return t
+  }))
+  return maps.get(name)!
+}

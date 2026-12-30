@@ -1,11 +1,11 @@
 {
   "name": "termite-city",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5312 --strictPort",
-    "build": "tsc && vite build",
+    "build": "tsc && node tools/shader_test.mjs && vite build",
     "preview": "vite preview --port 5312 --strictPort"
   },
   "devDependencies": {

@@ -64,5 +64,5 @@ export function inside(g:Game,dt:number){
       }
     }
   }
-  if(t>=12||opened&&t-g.openTime>3.9)excavate(g,true)
+  if(opened&&t-g.openTime>3.9||t>=12&&g.knows('excavate')&&!opened)excavate(g,true)
 }

@@ -12,8 +12,10 @@ const settings={music:'音樂',sound:'音效',swap:'左右互換',assist:'幫忙
 function button(id:string,icon:string,label:string,cls='',text=''){
   return '<button id="'+id+'" aria-label="'+label+'" class="'+cls+'">'+(icons[icon]||'')+text+'</button>'
 }
+const transforms=new WeakMap<HTMLElement,string>()
 function move(e:HTMLElement,x:number,y:number,scale=1){
-  e.style.transform='translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) scale('+scale.toFixed(3)+')'
+  const next='translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) scale('+scale.toFixed(3)+')'
+  if(transforms.get(e)!==next){transforms.set(e,next);e.style.transform=next}
 }
 function show(e:HTMLElement,v:boolean){if(e.hidden===v)e.hidden=!v}
 export class Hud {
@@ -193,7 +195,7 @@ export class Hud {
     // 目標在正前方時，標記往上讓，別把主角蓋住
     const me=view.project(g.x,g.y+(f.under?.35:g.b[4]>.8?.55:1.12),g.z,this.head)
     if(q.z<=1&&Math.abs(q.x-me.x)<56&&q.y>me.y-40&&q.y<me.y+110)q.y=me.y-40
-    l.locate(g.w,g.h,q.x,q.y,q.z>1,this.jx,this.jy,dt||.5)
+    l.locate(g.w,g.h,q.x,q.y,q.z>1,this.jx,this.jy,dt||.5,f.under&&a.icon==='fish')
     const marker=this.marker
     const icon=escape?'dodge':a.icon
     if(this.lastIcon!==icon){const old=this.preview.get(this.lastIcon);if(old)old.hidden=true;this.preview.get(icon)!.hidden=false;this.lastIcon=icon}
@@ -202,7 +204,8 @@ export class Hud {
     if(this.lastDist!==distance){marker.children[1].textContent=distance>1?distance+' m':'';this.lastDist=distance}
     marker.classList.toggle('hot',a.near)
     const arrow=marker.lastElementChild as HTMLElement
-    arrow.style.transform=escape?(escape>0?'rotate(-90deg)':'rotate(90deg)'):l.arrow?'rotate('+(l.angle-Math.PI)+'rad)':''
+    const rotation=escape?(escape>0?'rotate(-90deg)':'rotate(90deg)'):l.arrow?'rotate('+(l.angle-Math.PI)+'rad)':''
+    if(arrow.style.transform!==rotation)arrow.style.transform=rotation
     move(marker,l.x,l.y-(a.stalled>=3?beat*6:0),a.near?1.09:1)
     show(this.hand,a.demo)
     if(a.demo){

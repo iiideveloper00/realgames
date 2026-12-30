@@ -6,10 +6,22 @@ import { Form, V, tau,output } from './mesh'
 export function worker(level:0|1|2|3|'swarm',contact=false){
   const g=new Form(),r=g.rand
   if(level==='swarm'){
-    // 六邊截面共用平滑法線，腰線分隔頭、胸和漸尖的腹部。
-    g.loft([[-.69,.012,.012,.03],[-.51,.214,.204,.07],[-.35,.148,.147,.11],
-      [-.14,.267,.254,.52],[.113,.137,.131,.18],[.32,.243,.222,.06],
-      [.55,.209,.19,.055],[.79,.006,.006,.018]],6)
+    // 共用平滑法線，兩端用單一極點封口，保留胸毛與腹節輪廓。
+    const sides=8
+    g.loft([[-.525,.214,.204,.07],[-.35,.148,.147,.11],[-.14,.267,.254,.52],
+      [.113,.137,.131,.18],[.365,.249,.225,.06],[.625,.188,.17,.055]],sides)
+    for(const end of [0,1]){
+      const tip=g.vertex(V(0,0,end?.79:-.69),V(0,0,end?1:-1),.035)
+      const start=end*5*sides
+      for(let j=0;j<sides;j++){
+        const a=start+j,b=start+(j+1)%sides
+        g.ix.push(tip,end?a:b,end?b:a)
+      }
+    }
+    for(let i=0;i<6;i++){
+      const a=i*2.39996,n=V(Math.cos(a),Math.sin(a),0)
+      g.strand(V(.254*n.x,.244*n.y,-.14),n,.048+.034*r(),.013,.48,.63,true)
+    }
   }else if(level<=1){
     const n=level?4:3
     const rows=level?
@@ -37,6 +49,10 @@ export function worker(level:0|1|2|3|'swarm',contact=false){
       [.013,.24,.235,.46],[.115,.138,.138,.2],[.164,.171,.167,.06],
       [.29,.232,.215,.08],[.427,.245,.221,.055],[.573,.217,.196,.05],
       [.714,.139,.124,.06],[.798,.003,.003,.034]],sides)
+    if(near&&!contact){
+      const tip=g.vertex(V(0,0,.799),V(0,0,1),.034)
+      for(let j=0;j<sides;j++)g.ix.push(tip,13*sides+j,13*sides+(j+1)%sides)
+    }
     for(const s of [-1,1]){
       g.oval(.163*s,.016,-.537,.075,.139,.109,.012,near?6:4,near?4:3,2)
       if(near)g.loft([[-.925,.006,.006,.12,.103,s*.235],[-.773,.014,.014,.13,.158,s*.132],
@@ -103,36 +119,30 @@ export function worker(level:0|1|2|3|'swarm',contact=false){
       g.vertex(V(s*(.137+.895*u),.148,-.185+.12*u+w),V(0,1,0),u,1)
       if(i)g.ix.push(a-2,a-1,a,a-1,a,a+1)
     }
+    if(level===0||level==='swarm')continue
     // 掃掠弧在翅根合成一點，每側一面。靜止時兩個翼尖重合。
     const j=g.vertex(V(s*.137,.14,-.185),V(0,1,0),0,2.5)
     for(const v of [2,3])g.vertex(V(s*1.097,.14,-.065),V(0,1,0),1,v)
     g.ix.push(j,j+1,j+2)
-    if(level==='swarm'){
-      for(let i=0;i<=2;i++){
-        const u=i*.5,w=i===1?.104:.018,x=s*(.137+.61*u),z=-.067+.222*u
-        const k=g.vertex(V(x,.126,z-w),V(0,1,0),u,0)
-        g.vertex(V(x,.126,z+w),V(0,1,0),u,1)
-        if(i)g.ix.push(k-2,k-1,k,k-1,k,k+1)
-      }
-    }
   }
   const geo=g.geometry(true) as T.InstancedBufferGeometry
   geo.userData.bodyIndices=bodyIndices
   return geo
 }
 
+export const beeLight={value:V(-.4,.8,.5).normalize()}
 export const pose=`
 attribute vec3 info;
 varying vec3 pigment;
 varying vec4 detail;
 varying vec3 lighting;
 varying vec4 nap;
-uniform float clock;
+uniform float clock; uniform vec3 keyDir;
 vec3 spin(vec4 q,vec3 p){return p+2.*cross(q.xyz,cross(q.xyz,p)+q.w*p);}
 vec3 moveBee(vec3 p,float seed,float flight,float stride,float waggle){
-  float beat=clock*43.+seed;
+  float beat=clock*(41.+4.*sin(seed*7.3))+seed;
   if(info.x==1.){
-    float s=sign(p.x),u=abs(p.x)-.137,a=1.36-1.12*flight,z=p.z+.185;
+    float s=sign(p.x),u=abs(p.x)-.137,a=1.36-1.12*flight+.096*sin(seed*17.),z=p.z+.185;
     p.x=s*(.137+u*cos(a)-z*sin(a));
     p.z=-.185+u*sin(a)+z*cos(a);
     p.y+=u*(.133+(info.z>1.5?(info.z-2.5)*1.02:.38*sin(beat))*flight);
@@ -154,39 +164,49 @@ vec3 moveBee(vec3 p,float seed,float flight,float stride,float waggle){
 }
 void shadeBee(vec3 n,vec3 view,float seed,float heat,float dust,float wag){
   float k=info.y;
-  float rim=pow(max(0.,1.-abs(dot(view,n))),2.);
-  vec3 sun=normalize(vec3(-.4,.8,.5));
-  float nl=max(0.,dot(n,sun));
-  float light=.27+.18*abs(dot(view,n))+.85*nl+.055*sin(seed);
+  float facing=abs(dot(view,n));
+  float rim=max(0.,1.-facing);rim*=rim;
   float wear=.5+.5*sin(seed*2.33);
+  float flash=(1.-smoothstep(.01,.12,heat))*smoothstep(.45,.94,wag);
+  detail=vec4(position.z,info.x,info.yz);
+  if(info.x==1. || info.x==9.){
+    // 翅膜與接觸陰影不使用甲殼的逐頂點光澤、毛色與熱球發光。
+    nap=vec4(rim,0.,wear,flash);
+    lighting=vec3(0.,heat,1.);
+    pigment=vec3(0.);
+    return;
+  }
+  vec3 sun=normalize(keyDir);
+  float nl=max(0.,dot(n,sun));
+  float light=.27+.18*facing+.85*nl+.055*sin(seed);
   vec3 ink=vec3(.018,.009,.005)+vec3(.73,.445,.173)*k;
   ink*=mix(vec3(.82,.71,.65),vec3(1.07,1.13,1.19),wear);
   float gloss=pow(max(0.,dot(n,normalize(view+sun))),26.);
   if(info.z==2.)ink=vec3(.018,.011,.008);
   float coat=info.x==0.&&info.z<1.5&&position.z<.125?1.:0.;
   pigment=ink*light+vec3(.32,.268,.21)*gloss*(1.-.92*coat);
-  float flash=(1.-smoothstep(.01,.12,heat))*smoothstep(.45,.94,wag);
   pigment+=vec3(1.,.62,.21)*(rim*(.14+flash*.98)+dust*k*.51);
   // 熱只從縫隙和掠射角透出。中央仍能辨認體節、複眼和毛色。
   vec3 fire=mix(vec3(.68,.109,.012),vec3(1.58,.79,.21),heat*heat);
   pigment+=fire*heat*(.02+.27*rim*rim);
-  nap=vec4(position.xy,wear,info.x==1.?flash:coat);
-  if(info.x==1.)nap.x=rim;
+  nap=vec4(position.xy,wear,coat);
   lighting=vec3(light,heat,1.);
-  detail=vec4(position.z,info.x,info.yz);
 }
 `
 export const workerFragment=`
 varying vec3 pigment,lighting;
 varying vec4 nap;
 varying vec4 detail;
+#ifndef OPAQUE
 uniform sampler2D vein;
 ${membrane}
+#endif
 void main(){
+  #ifndef OPAQUE
   if(detail.y>8.5){
     float a=max(0.,1.-dot(detail.zw,detail.zw));
     gl_FragColor=vec4(.008,.003,.001,.77*a*a);
-  }else if(abs(detail.y-1.)<.01){
+  }else{
     if(detail.w>1.5){
       float v=abs(detail.w-2.5)*2.;
       gl_FragColor=vec4(1.18,.94,.62,(.076+.11*v*v)*smoothstep(.08,.38,detail.z)*(1.-smoothstep(.73,1.,detail.z)));
@@ -194,16 +214,21 @@ void main(){
       vec4 film=filmAt(vein,detail.zw,sin(detail.z*15.+detail.w*2.),.22);
       film.rgb*=vec3(.91,.86,.79)+lighting.y*vec3(.28,.11,.035);
       float rim=smoothstep(.34,.5,abs(detail.w-.5))*(.21+.79*nap.x);
-      film+=vec4(.58,.53,.41,.23)*rim*(1.-nap.z*.48)+vec4(1.7,1.22,.47,.39)*nap.w;
+      film+=vec4(.58,.53,.41,.23)*rim*(1.-nap.z*.48)+vec4(1.7,1.22,.47,.39)*max(0.,nap.w);
       gl_FragColor=vec4(film.rgb*lighting.z,film.a);
     }
-  }else{
+    if(nap.w<0.){
+      float edge=1.-smoothstep(.19,.5,abs(fract(detail.w)-.5));
+      gl_FragColor.a*=mix(.23,.48,edge)*(1.-smoothstep(.74,1.,detail.z));
+    }
+  }
+  #else
     vec3 c=pigment;
     // 在甲殼座標中拉長雜訊，順體軸形成細絨；不到一像素時漸退。
     float fibre=0.;
-    if(detail.y<.5){
-      float u=(nap.x+.71*nap.y)*37.+detail.x*4.;
-      float width=fwidth(u);
+    float u=(nap.x+.71*nap.y)*37.+detail.x*4.;
+    float width=fwidth(u);
+    if(detail.y<.5 && width<2.8 && (nap.w>0. || detail.x>.137)){
       float coarse=fract(52.982*fract(floor(u)*.06711+floor(detail.x*13.)*.00584+nap.z));
       float fine=fract(52.982*fract(floor(u*3.7)*.06711+floor(detail.x*29.)*.00584+nap.z));
       fibre=(mix(fine,coarse,smoothstep(.21,.64,width))-.5)*(1.-smoothstep(.96,2.8,width));
@@ -221,7 +246,7 @@ void main(){
       #endif
     }
     gl_FragColor=vec4(c,1.);
-  }
+  #endif
 ${output}`
 
 // 共用頂點及實例資料，翅膜等所有實體寫完深度才混色。

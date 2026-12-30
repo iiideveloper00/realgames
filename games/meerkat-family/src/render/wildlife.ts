@@ -37,6 +37,7 @@ function wing(){
 export class Wildlife{
   wings:T.InstancedMesh;body:T.InstancedMesh;snake:Cobra;eagle:Eagle;t=0;larva:T.InstancedMesh;beetle:T.InstancedMesh
   scorps:Scorpion[]=[];sting:T.InstancedMesh;warning:T.Mesh;refuges=new T.Group();hide:((cam:T.Vector3)=>void)[]=[]
+  rockCover:T.InstancedMesh;shrubCover:T.InstancedMesh
   moving:T.InstancedMesh[]
   bounds=new T.Sphere(new T.Vector3(),7);animals=new T.Group()
   plumage:T.MeshLambertMaterial; gaze=new T.Vector3()
@@ -45,7 +46,7 @@ export class Wildlife{
     this.plumage=natural(m.bark,0xffefde,'feathers');this.plumage.vertexColors=true
     this.wings=batch(s,wing(),this.plumage,24)
     this.body=batch(s,ball,natural(m.bark,0x976e51),40)
-    this.snake=new Cobra(scene,m.scale)
+    this.snake=new Cobra(scene,m.scale,m.scale_n)
     this.eagle=new Eagle(s,m.eagle);this.eagle.mesh.visible=false
     this.snake.place(-23,21,2)
     this.snake.update(.016,ground)
@@ -57,10 +58,13 @@ export class Wildlife{
     this.sting.frustumCulled=false
     this.warning=new T.Mesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),patch(new T.MeshBasicMaterial({color:0xe42f18,transparent:true,opacity:.64,depthWrite:false}),{
       key:'warning',fragHead:'varying vec2 tailUV;',vertHead:'varying vec2 tailUV;',
-      vert:{begin_vertex:'#C\n tailUV=uv;'},frag:{map_fragment:'diffuseColor.a*=1.-smoothstep(.13,.5,length(tailUV-.5));'}}))
+      vert:{begin_vertex:'#C\n tailUV=uv;'},frag:{map_fragment:`
+        vec2 q=tailUV-.5;
+        q.x+=.058*sin(q.y*9.)+.1*(texture2D(uNoise,vWP.xz*.76).r-.5);
+        diffuseColor.a*=(1.-smoothstep(.03,.38,abs(q.x)))*(1.-smoothstep(.15,.5,abs(q.y)));`}}))
     s.add(this.warning,this.refuges,this.animals)
-    const bush=batch(this.refuges,upright(1),bushCard(m.bush),7)
-    const clay=batch(this.refuges,rock(2,3),natural(m.clay,0xa6653d),5,true)
+    const bush=this.shrubCover=batch(this.refuges,upright(1),bushCard(m.bush),7)
+    const clay=this.rockCover=batch(this.refuges,rock(2,3),natural(m.clay,0xa6653d),5,true)
     const [,island,hill]=cover
     for(let i=0;i<7;i++)put(bush,island.x+Math.sin(i)*1.15,ground(island.x,island.z),island.z+Math.cos(i),2.4,2.1,2,i)
     for(let i=0;i<5;i++)put(clay,hill.x+.87*Math.sin(i*2),ground(hill.x,hill.z),hill.z+1+.52*Math.cos(i),.68,1.3+i*.42,.67,i)
@@ -73,13 +77,30 @@ export class Wildlife{
       put(far,x+2.6,y+7.43,z,.7,.39,.38)
       for(let j=0;j<4;j++)put(far,x+(j%2?1:-1),y+1.43,z+(j<2?.37:-.37),.14,1.58,.14)
     }
+    // Small antelope groups on separate ridges. One opaque batch, no collision bodies.
+    const silhouettes=batch(s,new T.IcosahedronGeometry(1,0),patch(new T.MeshLambertMaterial({color:0x624739}),{key:'oryx',
+      vert:{begin_vertex:`#C
+        float d=length(instanceMatrix[3].xz-cameraPosition.xz);
+        transformed*=smoothstep(26.,49.,d);`}}),160)
+    for(const [x,z,count] of [[-47,23,5],[39,81,4],[68,17,5]]){
+      for(let i=0;i<count;i++){
+        const u=x+i*3.76,v=z+Math.sin(i*5+x)*4.4,y=ground(u,v),h=.79+.33*Math.sin(i*1.1+z)**2
+        put(silhouettes,u,y+1.94*h,v,1.42*h,.68*h,.5*h)
+        put(silhouettes,u+1.08*h,y+2.65*h,v,.37*h,.94*h,.34*h,0,-.45)
+        put(silhouettes,u+1.57*h,y+3.31*h,v,.61*h,.32*h,.28*h,0,-.32)
+        for(const side of [-1,1]){
+          put(silhouettes,u+1.23*h,y+3.98*h,v+side*.18,.05,.88*h,.055,0,.43)
+          for(const end of [-1,1])put(silhouettes,u+end*.82*h,y+.89*h,v+side*.27,.105,1.17*h,.12,0,side*.18)
+        }
+      }
+    }
     this.moving=[this.wings,this.body,this.larva,this.beetle]
     for(const a of this.moving)a.frustumCulled=false
   }
   bird(x:number,y:number,z:number,a:number,size:number,beat:number,dive=0){
     if(size>1){   // 老鷹：逐根羽毛的骨架模型，一次只會有一隻
       const e=this.eagle,p=e.pose;e.mesh.visible=true;e.mesh.position.set(x,y,z);e.mesh.rotation.set(dive*.35,a,.12*Math.sin(this.t*1.1),'YXZ');e.mesh.scale.setScalar(size*3.5)
-      p.dihedral=.09+beat*.8;p.bend=.5;p.flutter=.6;p.spread=.35+dive*.6;p.fold=dive*.22;p.legs=dive;p.headPitch=-.25*dive;e.apply(this.t)
+      p.dihedral=.09+beat*.8;p.bend=.5;p.flutter=.6;p.spread=.35+dive*.6;p.fold=dive*.22;p.legs=dive;p.headPitch=-.15*dive;p.headYaw=-.22*dive;e.apply(this.t)
       return
     }
     put(this.body,x,y,z,.19*size,.18*size,.71*size,a)
@@ -96,12 +117,13 @@ export class Wildlife{
       const carried=k==='give'||k==='pluck'&&t>3||k==='lap'||k==='chew'||k==='snuggle'||k==='catch'&&t>1.6
       const free=k==='pin'&&!vulnerable(g)
       a.sting=active&&(k==='uncover'||k==='discover'||k==='pin'||k==='pluck'&&t<2.2)
-      a.want.raise=free||a.sting&&k!=='pin'&&k!=='pluck'?1:.38;a.root.scale.setScalar(carried||previous||k==='imitate'?.62:1)   // 叼在嘴邊時尾巴捲著，不要攤成一長條
+      a.want.raise=free||a.sting&&k!=='pin'&&k!=='pluck'?1:.38;a.root.scale.setScalar(carried?.62:k==='imitate'?.79:1)
       a.want.wave=free?.92:.18;a.want.flip=+(previous||k==='chew')
       a.speed=active&&k==='chase'?1.6:0
       const loc=a.root.position
       if(previous||k==='imitate'){
-        const kit=h.all[7+i].rig.pos;loc.set(kit.x,kit.y+.05,kit.z+.52)
+        const kit=h.all[7+i].rig.pos,x=kit.x+.09*Math.sin(i*4),z=kit.z+.57+.08*i
+        loc.set(x,ground(x,z)+.035,z)
       }else if(carried)loc.copy((k==='lap'||k==='chew'||k==='catch'||k==='snuggle'||j===2?child:h.all[0]).rig.mouth)
       else loc.set(q.x,ground(q.x,q.z)+.025,q.z)
       a.root.rotation.y=carried?g.hero.yaw+1.57:Math.atan2(g.hero.x-loc.x,g.hero.z-loc.z)

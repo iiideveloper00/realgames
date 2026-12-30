@@ -23,13 +23,21 @@ export class Queen {
   private halo=aura()
   group=this.rig.group
   constructor(){this.halo.material.uniforms.strength.value=.25;this.group.add(this.halo);this.group.visible=false}
-  update(q:GameState['queen'],t:number,sun: T.Vector3=sunlight){
+  update(q:GameState['queen'],t:number,sun:T.Vector3=sunlight,player?:T.Vector3){
     this.group.visible=q.on
     if(!q.on)return
     const b=this.b
     b.p.copy(q.p);b.q.copy(q.q)
     // 女王沒有 mode。巢內迎接時的位置在 z=0，未轉向前先讓背朝洞外。
     const landed=q.p.z===0&&q.p.y>0&&q.p.y<10
+    // At the greeting the interaction target is the queen's centre. Let her
+    // step aside as the worker arrives, keeping the marker and hit radius intact.
+    if(player && q.p.z===0){
+      const dx=b.p.x-player.x,dy=b.p.y-player.y
+      if(Math.abs(dy)<1.43 && Math.abs(dx)<1.43){
+        b.p.x=player.x+(dx<0?-1:1)*Math.max(Math.abs(dx),Math.sqrt(1.43**2-dy*dy))
+      }
+    }
     b.mode=landed?'rest':'fly';b.wing=landed?0:1
     if(landed&&Math.abs(q.q.w)>.999)b.q.copy(this.wall)
     if(!landed)b.p.y+=.047*Math.sin(5.1*t)

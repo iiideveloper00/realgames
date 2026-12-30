@@ -1,7 +1,7 @@
 // 老鷹：逐根飛羽、翼面覆羽與骨架姿勢，抄自 falcon-sky/src/birds（同一套自製程式），材質改接本款的光照與霧。
 // 用法：const e = new Eagle(scene, 貼圖)；e.pose 調姿勢後 e.apply(秒)；mesh 的位置、方向、大小自己設（+z 是前面）。
 import * as THREE from 'three'
-import { patch } from '../render/shared'
+import {patch,halfSkeleton} from '../render/shared'
 import { CELL, clamp, contourUV, flightUV, lerp, mixRGB, noise2, rng, smooth, type RGB } from './plume'
 type Job<T> = Generator<void, T>
 const run = <T>(g: Job<T>): T => { for (;;) { const r = g.next(); if (r.done) return r.value } }
@@ -31,15 +31,15 @@ const body = (k: { w: number; h: number; head: number; neck?: number; long?: num
 }
 /** 猛鵰：背深褐、頭頸帶金色 */
 export const EAGLE: BirdSpec = (() => {
-    const top = L(.265, .205, .155), gold = L(.55, .415, .255), bel = L(.215, .165, .128)
+    const top = L(.34, .245, .17), gold = L(.68, .51, .32), bel = L(.31, .215, .15)
     return {
-      scale: 1.95, headZ: [.08, .12], featherStep: .0155, profile: body({ w: 1.04, h: 1.0, head: 1.02, neck: 1.08 }),
-      tint: (z, a) => { const aa = Math.abs(a > Math.PI ? 2 * Math.PI - a : a); const g = smooth(.07, .115, z) * smooth(2.5, 1.2, aa); return { c: mixRGB(mixRGB(top, bel, smooth(1.3, 1.9, aa)), gold, g * .9), cell: noise2(z * 260, a * 8) > .25 ? 3 : 0 } },
-      eye: { z: .1555, x: .0224, y: .0232, r: .0040, ring: L(.42, .33, .14), iris: L(.62, .40, .10) },
+      scale: 1.95, headZ: [.08, .12], featherStep: .0155, profile: body({ w: 1.04, h: 1.0, head: 1.11, neck: 1.08 }),
+      tint: (z, a) => { const aa = Math.abs(a > Math.PI ? 2 * Math.PI - a : a); const g = smooth(.07, .115, z) * smooth(2.96, 1.42, aa); return { c: mixRGB(mixRGB(top, bel, smooth(1.3, 1.9, aa)), gold, g * .9), cell: noise2(z * 260, a * 8) > .25 ? 3 : 0 } },
+      eye: { z: .1555, x: .0244, y: .0232, r: .0048, ring: L(.38, .24, .12), iris: L(.91, .63, .21) },
       beak: { z: .1760, y: .0145, len: .030, w: .0085, h: .0108, hook: .60, base: L(.88, .72, .22), tip: L(.12, .12, .14) },
       foot: { c: L(.88, .70, .20), size: 1.18, tarsus: .026 },
       wing: { S: [.040, .020, .052], hum: .088, fore: .112, hand: .070, nPri: 10, nSec: 16, pri: [.150, .245, .205], sec: [.148, .152], width: .042, finger: 1, chord: .046 },
-      wingTint: { top, edge: mixRGB(top, gold, .5), under: L(.265, .205, .16), topCell: 3, underCell: 3 },
+      wingTint: { top, edge: mixRGB(top, gold, .5), under: L(.46, .335, .225), topCell: 3, underCell: 3 },
       tail: { len: .165, w: .036, n: 12, z: -.135, wedge: .06 },
     }
 })()
@@ -73,7 +73,7 @@ export class Eagle {
   constructor(scene: THREE.Object3D, tex: THREE.Texture, readonly lod = 0) {
     const sp = this.sp
     this.legY = -this.prof(-.012)[2] * .55
-    this.primaryCurve = Array.from({ length: sp.wing.nPri }, (_, i) => Math.pow(i / (sp.wing.nPri - 1), .9))
+    this.primaryCurve = Array.from({ length: sp.wing.nPri }, (_, i) => Math.pow(i / (sp.wing.nPri - 1), 1.16))
     const w = sp.wing
     this.iHead = 1; this.iLeg = 2; this.iTail = 4; this.nb = 4 + sp.tail.n
     const nf = w.nPri + w.nSec
@@ -95,12 +95,36 @@ export class Eagle {
   }
   private grow(tex: THREE.Texture) {
     const g = run(this.build()), u = { uFl: { value: this.fl } }
-    this.rig(g, patch(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: .42 }), { key: 'eagle', uniforms: u,
-      vertHead: 'attribute vec2 aEx; uniform vec4 uFl;',
+    this.rig(g, patch(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: .38, alphaToCoverage:true }), { key: 'eagle', uniforms: u,
+      vertHead: 'attribute vec2 aEx; uniform vec4 uFl; varying vec2 vDetail;',
+      fragHead: 'varying vec2 vDetail;',
       vert: { begin_vertex: `#C
+        vDetail=vec2(aEx.y,skinWeight.y*float(skinIndex.y==1.)+float(skinIndex.x==1.));
         { float f2 = aEx.x * aEx.x, ph = float(skinIndex.x) * 2.4; transformed.y += f2 * (uFl.z + uFl.x * (sin(uFl.y * 41. + ph + aEx.x * 3.) + .6 * sin(uFl.y * 67. + ph * 1.7))); }` },
       // 逆光時羽毛邊緣透一點天光，才不會是一塊黑影
-      frag: { lights_fragment_end: '{ float e = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.); reflectedLight.indirectDiffuse += diffuseColor.rgb * (.55 + pow(e, 3.) * .8); }' } }))
+      // make_eagle and the KTX bake both flip rows. Restore the atlas UV convention here.
+      frag: { map_fragment: 'diffuseColor*=texture2D(map,vec2(vMapUv.x,1.-vMapUv.y));',normal_fragment_maps: `#C
+        float vane=dot(diffuseColor.rgb,vec3(.34));
+        normal=normalize(normal+vec3(dFdx(vane),dFdy(vane),0.)*.48);
+        float edge=0.;
+        if(vMapUv.x<.75){
+          // Six atlas columns hold the upper and lower vanes of each flight feather.
+          float u=fract(vMapUv.x*8.),t=vMapUv.y;
+          float bar=smoothstep(-.4,.65,sin(29.*t+2.4*abs(u-.34)+.7*u));
+          edge=max(smoothstep(.77,.99,t),smoothstep(.32,.51,abs(u-.5)));
+          diffuseColor.rgb=diffuseColor.rgb*vec3(1.48,1.32,1.16)
+            +vec3(.092,.047,.019)*(.36+.64*bar)*(1.-.48*smoothstep(.68,.96,t));
+        }`,
+        lights_fragment_end: `
+          vec3 viewDir=normalize(vViewPosition);
+          float shine=pow(max(0.,dot(normal,normalize(viewDir+directionalLights[0].direction))),24.+vane*35.);
+          float grazing=1.-clamp(dot(normal,viewDir),0.,1.);
+          float back=max(0.,-dot(viewDir,directionalLights[0].direction));
+          reflectedLight.directDiffuse+=SUN*shine*.045;
+          reflectedLight.indirectDiffuse+=diffuseColor.rgb*(.26+.46*vDetail.y+.55*grazing*grazing)*(.65+uHor);
+          reflectedLight.indirectDiffuse+=vec3(.17,.086,.032)*edge*(.26+back+.42*grazing);
+          if(vDetail.x<.1)reflectedLight.directDiffuse+=vec3(1.3,1.1,.86)*(1.-smoothstep(.04,.28,length(normal.xy-vec2(-.25,.31))));
+        ` } }))
   }
   private rig(geo: THREE.BufferGeometry, mat: THREE.Material) {
     this.M = new Float32Array(this.nb * 16)
@@ -108,6 +132,7 @@ export class Eagle {
     this.skel = new THREE.Skeleton(dummy, dummy.map(() => new THREE.Matrix4()))
     this.skel.boneMatrices = this.M as any; this.skel.computeBoneTexture(); this.M = this.skel.boneMatrices as any   // three 會另外配一塊陣列，之後都直接寫那一塊
     ;(this.skel as any).update = () => { if (this.skel.boneTexture) this.skel.boneTexture.needsUpdate = true }
+    halfSkeleton(this.skel)
     this.mesh = new THREE.SkinnedMesh(geo, mat); this.mesh.boundingSphere = new THREE.Sphere(new V3(), 1.2)   /* 直接給定，不然第一次畫時要把每個頂點都算一遍 */; this.mesh.bindMode = THREE.DetachedBindMode
     this.mesh.bind(this.skel, new THREE.Matrix4()); this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false
     this.mesh.scale.setScalar(this.sp.scale)
@@ -164,7 +189,7 @@ export class Eagle {
       if (L) { this.ball(g, new V3((e.x + e.r * .3) * s, e.y, e.z), e.r * 1.1, [.01, .008, .008], H, 0, .7, 6); continue }
       this.ball(g, new V3((e.x + e.r * .10) * s, e.y, e.z), e.r * 1.26, e.ring, H, .8, .42, 18)   // 眼圈只露出一圈細邊
       this.ball(g, new V3((e.x + e.r * .24) * s, e.y, e.z), e.r * 1.0, e.iris, H, 0, .66, 18)
-      this.ball(g, new V3((e.x + e.r * .44) * s, e.y, e.z), e.r * .66, [.004, .004, .005], H, 0, .74, 14)
+      this.ball(g, new V3((e.x + e.r * .63) * s, e.y, e.z), e.r * .60, [.004, .004, .005], H, 0, .74, 14)
       // 眉骨：猛禽銳利的眼神來自壓低的眉緣
       if (k.hook > .3) { const c = this.sp.tint(e.z, .7, e.y).c; this.tube(g, [new V3((e.x - e.r * .1) * s, e.y + e.r * .85, e.z - e.r * 1.7), new V3((e.x + e.r * .45) * s, e.y + e.r * 1.22, e.z), new V3((e.x - e.r * .2) * s, e.y + e.r * .75, e.z + e.r * 1.7)], [[.0003, .0003], [e.r * .42, e.r * .3], [.0003, .0003]], [c, c, c], H, 1, 6) }
     }
@@ -202,8 +227,9 @@ export class Eagle {
       const b = g.count, S = this.lod > 1 ? 1 : this.lod ? 2 : 6, C = this.lod > 1 ? 2 : 3, sh = .3
       for (let j = 0; j <= S; j++) for (let i = 0; i < C; i++) {
         const t = j / S, u = i / (C - 1), x = (u - sh) * W * lead, cam = -(1 - Math.abs(u - sh) * 1.6) * -.0016 - t * t * L * .05
-        const nx = (u - .4) * .5 * lead * (under ? -1 : 1)
-        g.v(new V3(x * sg, y + cam - (under ? .0005 : 0), -t * L), new V3(-nx * sg * 0 + (u - .4) * .35 * sg * lead, under ? -1 : 1, 0).normalize(), flightUV(cellT + under, u, t), tint, bone, t * flexK * Math.sqrt(L / .25))
+        const face=under?-1:1, bow=t*t*W*(cellT===CELL.priT?.16:.06)
+        const shade=1+.105*Math.sin(bone*2.37)-.13*Math.abs(u-sh)
+        g.v(new V3((x+bow)*sg, y + cam - (under ? .0005 : 0), -t * L), new V3((u-.4)*.35*sg*lead*face,face,-.10*t*face).normalize(), flightUV(cellT + under, u, t), [tint[0]*shade,tint[1]*shade,tint[2]*shade], bone, t * flexK * Math.sqrt(L / .25))
       }
       g.auto(b, C, S + 1)
     }
@@ -211,7 +237,7 @@ export class Eagle {
   private *wing(g: Geo, k: number, r: () => number): Job<void> {
     const sg = k ? -1 : 1, w = this.sp.wing, T = this.sp.wingTint
     for (let i = 0; i < w.nSec; i++) { const q = i / (w.nSec - 1); this.quill(g, this.iF[k] + i, lerp(w.sec[0], w.sec[1], q) * (i === 0 ? .80 : i === 1 ? .90 : i === 2 ? .97 : 1), w.width * (1.25 - .1 * q), CELL.secT, sg, i * -.00035, -1) }
-    for (let i = 0; i < w.nPri; i++) { const q = i / (w.nPri - 1), L = q < .86 ? lerp(w.pri[0], w.pri[1], Math.pow(q / .86, .92)) : lerp(w.pri[1], w.pri[2], (q - .86) / .14); this.quill(g, this.iF[k] + w.nSec + i, L, w.width * lerp(1.12, .92, q) * (1 - w.finger * .25 * q), CELL.priT, sg, -.0035 - i * .0004, -1) }
+    for (let i = 0; i < w.nPri; i++) { const q = i / (w.nPri - 1), L = q < .86 ? lerp(w.pri[0], w.pri[1], Math.pow(q / .86, .92)) : lerp(w.pri[1], w.pri[2], (q - .86) / .14); this.quill(g, this.iF[k] + w.nSec + i, L, w.width * lerp(1.38, 1.04, q) * (1 - w.finger * .12 * q), CELL.priT, sg, -.0035 - i * .0004, -1) }
     yield; if (this.lod > 1) {   // 遠景：翼面只留五個點一圈、隔一站一圈，不畫覆羽
       const Q = this.stations.map((_, j) => j).filter((j, _, a) => j % 2 === 0 || j === a.length - 1), pf = [[1, 0], [.55, .8], [-.62, .1], [.4, -.18], [1, 0]], b1 = g.count
       Q.forEach(j => { const th = lerp(.0145, .0045, Math.min(1, j / (this.stations.length - 1) * 1.15)) * (w.chord / .035); pf.forEach(([z, y], i) => g.v(new V3(0, y * th, z), new V3(0, i === 0 || i === 4 ? 0 : i < 3 ? 1 : -1, z > .7 ? .9 : .1).normalize(), contourUV(0, .5, .62), i < 3 ? (i ? T.top : T.edge) as RGB : T.under, this.iC[k] + j)) })
@@ -287,7 +313,7 @@ export class Eagle {
     const nS = w.nSec, nP = w.nPri, tw = p.twist
     for (let i = 0; i < nS + nP; i++) {
       const sec = i < nS, q = sec ? i / (nS - 1) : (i - nS) / (nP - 1), ph = sec ? lerp(phi, phiH, q * .3) : phiH
-      let a = sec ? lerp(-1.62, -1.30, q) : lerp(-1.24, -.30 - w.finger * .0 - p.sweep * .72, this.primaryCurve[i - nS])
+      let a = sec ? lerp(-1.62, -1.30, q) : lerp(-1.24, -.38 - p.sweep * .72, this.primaryCurve[i - nS])
       a = lerp(a, -1.545 + (sec ? .05 * q : .055 - .05 * q), ff)
       if (sec) { if (i < 3) O.copy(S).lerp(E, .30 + i * .27); else O.copy(E).lerp(W, (i - 3 + .3) / (nS - 3)) }   // 前三根是三級飛羽，填滿翅膀與身體之間
       else O.copy(W).lerp(T, (i - nS + .3) / nP)

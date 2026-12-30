@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { CamState, GameState, Tier, View } from '../game/contract'
-import { Pace } from './pace'
+import { Pace, Budget, GpuTimer } from './pace'
 import { Post, QUALITY } from './post'
 
 const yieldFrame = () => new Promise(requestAnimationFrame)
@@ -16,11 +16,12 @@ export class Engine {
   private tick = 0
   private current?: T.Scene
   private shadowBee?: GameState['bee']
-  private shadowTime = -1
+  private shadowRevision = -1
+  private budget = new Budget()
+  private touch = navigator.maxTouchPoints>0 || matchMedia('(pointer: coarse)').matches
   private postQueued = false
   private depth = new T.MeshDepthMaterial()
-  private ceiling: Tier['name'] = 'mid'
-  private steady = 0
+  private gpu: GpuTimer
   get tier() { return this.post.q }
   constructor(canvas: HTMLCanvasElement) {
     const r = this.renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', depth: false, stencil: false })
@@ -30,7 +31,8 @@ export class Engine {
     r.info.autoReset = false
     this.dynamic.free = new URLSearchParams(location.search).get('uncap') === '1'
     this.post = new Post(r)
-    this.setTier('mid')
+    this.gpu = new GpuTimer(r.getContext() as WebGL2RenderingContext)
+    this.setTier('high')
     this.resize()
   }
   private quality(name: Tier['name']) {
@@ -39,14 +41,12 @@ export class Engine {
     return this.tier
   }
   setTier(name: Tier['name']) {
-    this.steady = 0
-    this.ceiling = name
-    this.dynamic.scale = this.post.scale = 1
-    this.dynamic.slow = false
-    this.dynamic.ignore(2)
+    this.budget.reset()
+    this.gpu.reset()
     return this.quality(name)
   }
   resize() {
+    this.budget.reset()
     this.shadowBee = undefined // 也涵蓋 WebGL 內容恢復與視錐改變。
     this.cam.aspect = innerWidth / Math.max(innerHeight, 1)
     this.cam.updateProjectionMatrix()
@@ -60,12 +60,6 @@ export class Engine {
     cam.updateMatrixWorld()
     this.post.focus = Math.max(.1, c.focus)
   }
-  private drop = () => {
-    this.steady = 0
-    if (this.tier.name === 'low') return false
-    this.quality(this.tier.name === 'high' ? 'mid' : 'low')
-    return true
-  }
   /** RAF 的時間是毫秒，給模擬的是秒。暫停切回來不補跑整段。 */
   frame(now: number): number | null {
     const p = this.dynamic
@@ -73,8 +67,7 @@ export class Engine {
     this.elapsed = this.last < 0 ? 1000 / 60 : now - this.last
     this.last = now
     this.start = performance.now()
-    if (this.elapsed > 250) p.suspend()
-    this.post.scale = p.free ? 1 : p.scale
+    if (this.elapsed > 250) this.gpu.reset()
     return Math.min(.06, Math.max(0, p.free ? this.elapsed : p.smooth(this.elapsed)) * .001)
   }
   render(scene: T.Scene, s: GameState) {
@@ -84,34 +77,76 @@ export class Engine {
     p.heat = s.level === 'fan' && s.place === 'hive' ? s.weather.heat : 0
     p.storm = s.place === 'meadow' ? s.weather.storm : 0
     p.fade = s.veil
-    p.aperture = s.place === 'meadow' ? (s.bee.mode === 'fly' ? .68 : .91) : .54
+    const wide=s.swarm.on || s.dance.on || p.focus>27 || (s.target?.dist??0)>55
+    const atOak=s.place==='meadow' && Math.abs(s.bee.p.x)<16 && Math.abs(s.bee.p.z+38)<26
+    p.aperture = atOak ? .135 : wide ? .16 : s.place==='hive' ? .34 :
+      s.bee.mode==='fly' ? .34 : s.level==='rain' && s.phase==='show' ? .28 : .88
     // 草原的投影只有近花和蜂身替身。兩次物理步之間，花蜜亮度與粒子不影響深度。
     // 仍按原來的隔格時機檢查，換場或新一局即使時間相同也不能沿用舊圖。
     const due = (this.tick++ & 1) === 0 || this.current !== scene
-    r.shadowMap.needsUpdate = due && (this.current !== scene || s.place !== 'meadow' ||
-      this.shadowBee !== s.bee || this.shadowTime !== s.time)
+    const revision=scene.userData.shadowRevision??s.time
+    r.shadowMap.needsUpdate = due && s.place==='meadow' && (this.current !== scene ||
+      this.shadowBee !== s.bee || this.shadowRevision !== revision)
     if (r.shadowMap.needsUpdate) {
       this.shadowBee = s.bee
-      this.shadowTime = s.time
+      this.shadowRevision = revision
     }
     this.current = scene
-    p.render(scene, this.cam)
-    if (this.elapsed > 0) this.dynamic.note(this.elapsed, performance.now() - this.start, this.drop)
-    // 降檔容易，升回去必須連續穩定一段時間，且不能超過玩家選的畫質。
-    if (!this.dynamic.free && !this.dynamic.slow && this.dynamic.scale === 1 &&
-        this.tier.name !== this.ceiling && this.elapsed < 23) {
-      this.steady += this.elapsed
-      if (this.steady >= 45000) {
-        this.steady = 0
-        this.quality(this.tier.name === 'low' ? 'mid' : 'high')
-        this.dynamic.ignore(2)
+    if(!this.dynamic.free){
+      if(this.touch){
+        const scale=this.budget.frame(this.last,this.elapsed,p.scale)
+        if(scale!==p.scale)p.setScale(scale)
       }
-    } else this.steady = 0
+      this.gpu.begin(this.start)
+    }
+    try { p.render(scene, this.cam) } finally { this.gpu.end() }
     this.elapsed = 0
   }
   stats() {
     const {calls, tris} = this.post.stats
-    return { calls, tris, programs: this.renderer.info.programs?.length ?? 0, tier: this.tier.name }
+    const {viewport:{z:width,w:height},samples}=this.post.rt, quality=this.tier.name
+    return { calls, tris, quality, q:quality, width, height, px:width+'x'+height,
+      samples, scale:this.post.scale,hdr:this.post.hdr, gpuMs:this.gpu.ms, programs: this.renderer.info.programs?.length ?? 0, tier: this.tier.name }
+  }
+
+  /** compileAsync only prepares programs. Touch every hidden geometry before handing over control. */
+  warm(view:View,actors:T.Group){
+    const r=this.renderer,scene=view.scene
+    const texture=this.post.rt.texture
+    const tiny=new T.WebGLRenderTarget(4,4,{type:texture.type,format:texture.format===T.RGBFormat?T.RGBFormat:T.RGBAFormat})
+    const before=r.getRenderTarget(),undo:Array<()=>void>=[]
+    scene.add(actors)
+    try{
+      scene.traverse(o=>{
+        const visible=o.visible,culled=o.frustumCulled
+        undo.push(()=>{o.visible=visible;o.frustumCulled=culled})
+        o.visible=true;o.frustumCulled=false
+        const mesh=o as T.InstancedMesh,g=mesh.geometry as T.InstancedBufferGeometry
+        if(!g)return
+        const {start,count}=g.drawRange
+        undo.push(()=>g.setDrawRange(start,count))
+        g.setDrawRange(0,3)
+        if(mesh.isInstancedMesh){
+          const n=mesh.count
+          mesh.count=1
+          undo.push(()=>{mesh.count=n})
+        }
+        if(g.isInstancedBufferGeometry){
+          const n=g.instanceCount
+          g.instanceCount=1
+          undo.push(()=>{g.instanceCount=n})
+        }
+      })
+      r.setRenderTarget(tiny)
+      r.shadowMap.needsUpdate=true
+      r.render(scene,this.cam)
+    }finally{
+      for(let i=undo.length-1;i>=0;i--)undo[i]()
+      scene.remove(actors)
+      r.setRenderTarget(before)
+      tiny.dispose()
+      this.current=undefined
+    }
   }
 
   /** 材質是否共用取決於燈、霧、實例屬性及輸出色域。分批送編譯，不把隱藏模型加到正在玩的場景。 */

@@ -255,3 +255,34 @@ for(let i=0;i<2;i++) {
   assert.equal(city.bites.at(-1).shape,day.shape)
 }
 console.log('Legacy progression, overnight cap and same-day replay pass')
+
+
+const pace=new sim.Pace()
+assert.deepEqual(sim.resolution(915,412,2.625,0),{width:1830,height:824,canvas:2})
+assert.deepEqual(sim.resolution(915,412,2.625,4),{width:1373,height:618,canvas:2})
+assert.deepEqual(sim.resolution(800,400,1.5,4),{width:900,height:450,canvas:1.5})
+assert.ok(sim.QUALITY.every(q=>q.samples===4 && q.scale>=.75))
+let now=100
+const feed=(p,hz,seconds)=>{
+  for(let i=0;i<hz*seconds;i++) p.frame(now+=1000/hz,()=>{})
+}
+pace.frame(now,()=>{})
+feed(pace,54,2)
+feed(pace,55,1)
+feed(pace,50,2)
+assert.equal(pace.tier,0)
+feed(pace,50,1)
+assert.equal(pace.scale,.9375)
+feed(pace,30,15)
+assert.equal(pace.scale,.75)
+feed(pace,60,4)
+assert.equal(pace.scale,.75)
+feed(pace,60,1)
+assert.equal(pace.scale,.8125)
+feed(pace,60,16)
+assert.equal(pace.scale,1)
+for(const fixed of [new sim.Pace(true),new sim.Pace(false,false)]) {
+  feed(fixed,30,16)
+  assert.equal(fixed.scale,1)
+}
+console.log('Resolution, 55 fps threshold, recovery and fixed high quality pass')

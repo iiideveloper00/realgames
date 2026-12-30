@@ -9,12 +9,14 @@ export const steps=[
 ]
 export class Guide {
   x=0;y=0;z=0;icon='';act='';near=false;dist=0;slot=0;radius=0
+  private closest=1e6; private blocked=0
   best=1e6; stalled=0; wrong=0; last=0; auto=false; walking=false; marker=false
   tx=0;tz=0;ty=0;dx=0;dz=0;dy=0; press=false; manual=false; help=false; demo=false
   idleTime=0;waiting=0;enter=false;steering=false;before=0;manualTravel=0;previousAct=''
   prompt=false;ux=0;uy=1; progress=0; replay=false; far=0; locked=false; ready=false
   reset(){
     this.idleTime=this.waiting=this.manualTravel=this.before=0;this.enter=false;this.previousAct='';this.far=0;this.best=1e6;this.stalled=this.wrong=this.last=0
+    this.closest=1e6;this.blocked=0
     this.auto=this.walking=this.marker=this.replay=false
     this.progress++
   }
@@ -31,6 +33,8 @@ export class Guide {
     this.locked=locked
     const ring=g.frame.ring
     ring.x=x;ring.z=z;ring.y=y+.045;ring.r=r;ring.hot=this.near
+    // 退後再追上也是進展，但在同一段來回不能無限延後脫困。
+    if(this.dist<this.closest-.24){this.closest=this.dist;this.blocked=0}
     if(this.dist>this.best+.6)this.best=this.dist
     if(this.dist<this.best-.24){
       this.best=this.dist;this.stalled=0;this.progress++
@@ -38,7 +42,7 @@ export class Guide {
     const move=!this.near&&!locked
     const key=move?(g.frame.under?'swim':'walk'):this.lesson(g)
     this.prompt=move && this.ready && !this.help && !!g.save.learned[key] && !g.save.learned[this.act] && this.stalled<5
-    this.demo=this.prompt || (move||this.ready) && !!key && (this.replay||this.help||!g.save.learned[key]||this.stalled>=5||this.idleTime>=5||this.wrong>2)
+    this.demo=this.prompt || (move||this.ready) && !!key && (this.replay||this.help||!g.save.learned[key]||this.stalled>=5||this.blocked>=20||this.idleTime>=5||this.wrong>2)
   }
   lesson(g:Game){
     if(g.level===3&&g.s.stage===1)return 'shield'
@@ -50,7 +54,7 @@ export class Guide {
     const tap=edge?v.tapWorld:null, m=length(v.mx,v.my)
     if(this.dist>this.last+.001 && m>.08) this.wrong+=dt
     else if(this.dist<this.last-.001||m<=.08) this.wrong=0
-    this.last=this.dist;this.stalled+=dt
+    this.last=this.dist;this.stalled+=dt;this.blocked+=dt
     if(tap) {
       this.marker=!!tap.marker||length(tap.x-this.x,tap.z-this.z)<this.radius+.5
       this.tx=tap.x; this.tz=tap.z; this.ty=tap.y??this.y
@@ -61,9 +65,10 @@ export class Guide {
     this.idleTime=tap||m>.07||this.walking?0:this.idleTime+dt
     const fresh=m>.07&&!this.steering;this.steering=m>.07
     // 初次走／游先留給玩家重試。逾時帶路不算玩家的位移。
-    if((assist&&g.save.learned[swim?'swim':'walk']&&(this.wrong>=6||this.stalled>=10||this.idleTime>=10))||this.stalled>=25||this.idleTime>=25) this.auto=true
-    if(fresh||tap||m>.07&&this.ux*v.mx+this.uy*v.my>.35){
-      if(this.auto){this.stalled=0;this.wrong=0}
+    if((assist&&g.save.learned[swim?'swim':'walk']&&(this.wrong>=6||this.stalled>=10||this.idleTime>=10))||this.stalled>=25||this.idleTime>=25||this.blocked>=25) this.auto=true
+    // 玩家連續點錯時不重設脫困計時，往正確方向操作才收回帶路。
+    if((tap&&this.marker)||(fresh&&this.ux*v.mx+this.uy*v.my>.35)){
+      if(this.auto){this.stalled=this.blocked=0;this.wrong=0}
       this.auto=false
     }
     this.help=this.auto&&!this.near&&!this.locked

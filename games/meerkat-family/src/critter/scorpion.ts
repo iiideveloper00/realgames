@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { patch } from '../render/shared'
+import { patch,halfSkeleton } from '../render/shared'
 import { COBRA_LIGHT } from './cobra'
 
 /** 喀拉哈里粗尾蠍（Parabuthus）。身長約 .6。遊戲推進 s.root 的位置與 rotation.y、s.speed；
@@ -52,7 +52,7 @@ function make() {
   for (const sg of [1, -1]) b.loft([.127, .130, .135, .140, .143].map((q) => V(sg * .009, .1295, q)), (_, i) => { const w = [.0005, .0055, .0075, .0055, .0005][i]; return [w, w] }, () => [.004, .003, .003], () => [0, 0, 0], { seg: 8, gran: 0 })
   const mat = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key: 'mk-scorp', vertHead: 'attribute float aG; varying float vG; varying vec3 vQ;', vert: { begin_vertex: '#C\n vG = aG; vQ = position;' }, fragHead: 'varying float vG; varying vec3 vQ; float scH;',
     frag: { map_fragment: `{ vec3 q = vQ * 3.4; vec2 u = abs(vQ.x) > .1 ? q.zy + 3.1 : q.xz; float n = texture2D(uNoise, u).a * .55 + texture2D(uNoise, u * .43 + .3).b * .45; scH = smoothstep(.42, .80, n) * vG; diffuseColor.rgb *= .74 + .75 * scH; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.5, 1.35, 1.2) + vec3(.02, .010, .004), smoothstep(.55, .9, scH) * .5); }`,
-      normal_fragment_maps: `{ vec3 dx = dFdx(vWP), dy = dFdy(vWP), nW = normalize((vec4(normal, 0.) * viewMatrix).xyz), r1 = cross(dy, nW), r2 = cross(nW, dx); float dt = dot(dx, r1); vec3 gr = sign(dt) * (dFdx(scH) * r1 + dFdy(scH) * r2); normal = normalize((viewMatrix * vec4(normalize(abs(dt) * nW - gr * .0022), 0.)).xyz); }`, lights_fragment_begin: COBRA_LIGHT('.62') } })
+      normal_fragment_maps: `{ vec3 dx = dFdx(vWP), dy = dFdy(vWP), nW = normalize((vec4(normal, 0.) * viewMatrix).xyz), r1 = cross(dy, nW), r2 = cross(nW, dx); float dt = dot(dx, r1); vec3 gr = sign(dt) * (dFdx(scH) * r1 + dFdy(scH) * r2); normal = normalize((viewMatrix * vec4(normalize(abs(dt) * nW - gr * .0022), 0.)).xyz); }`, lights_fragment_begin: COBRA_LIGHT('(.36+.62*vG+.32*scH)') } })
   return { geo: b.geo(), bones, mat }
 }
 export class Scorpion {
@@ -60,7 +60,7 @@ export class Scorpion {
   private b: THREE.Bone[]; private q0: THREE.Vector3[]; private t = Math.random() * 9; private ph = 0
   constructor(scene: THREE.Object3D) {
     RIG ||= make(); const R = RIG; this.b = R.bones.map(() => new THREE.Bone()); R.bones.forEach((k, i) => { const o = this.b[i]; if (k.p >= 0) { this.b[k.p].add(o); o.position.copy(k.at).sub(R.bones[k.p].at) } else o.position.copy(k.at) }); this.q0 = this.b.map((o) => o.position.clone())
-    const m = this.mesh = new THREE.SkinnedMesh(R.geo, R.mat); m.add(this.b[0]); m.updateMatrixWorld(true); m.bind(new THREE.Skeleton(this.b)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.root.add(m); scene.add(this.root)
+    const m = this.mesh = new THREE.SkinnedMesh(R.geo, R.mat); m.add(this.b[0]); m.updateMatrixWorld(true); m.bind(new THREE.Skeleton(this.b));halfSkeleton(m.skeleton); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.root.add(m); scene.add(this.root)
   }
   strike() { if (this.striking < 0) this.striking = 0 }
   update(dt: number) {

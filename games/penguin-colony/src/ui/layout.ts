@@ -7,7 +7,9 @@ export class Layout {
     this.cx=swap?w-95-this.right:95+this.left;this.cy=h-88-this.bottom
     this.bx=swap?76+this.left:w-76-this.right;this.by=h-76-this.bottom
   }
-  locate(w:number,h:number,x:number,y:number,behind:boolean,joyX=this.cx,joyY=this.cy,dt=.5){
+  locate(w:number,h:number,x:number,y:number,behind:boolean,joyX=this.cx,joyY=this.cy,dt=.5,school=false){
+    // Keep the pin above the shoal. Preserve the direction of offscreen arrows.
+    if(school&&!behind&&y>35&&y<h-46-this.bottom)y-=Math.min(55,h*.14)
     const dx=x-w/2,dy=y-h/2
     this.arrow=behind||x<38+this.left||x>w-38-this.right||y<35||y>h-46-this.bottom
     if(behind){x=dx>0?w:0;y=h*.65}

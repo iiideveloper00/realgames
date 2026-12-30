@@ -70,7 +70,7 @@ export class Game implements View {
   }
   emit(k:FxKind,x:number,y:number,z:number,p=1,dx=0,dy=0,dz=0){
     const f=this.pool[this.fx.length];if(!f)return
-    f.k=k;f.x=x;f.y=y;f.z=z;f.p=p;f.dx=dx;f.dy=dy;f.dz=dz
+    f.footprint=0;f.k=k;f.x=x;f.y=y;f.z=z;f.p=p;f.dx=dx;f.dy=dy;f.dz=dz
     this.fx.push(f)
   }
   dirt(x:number,z:number,r:number){
@@ -79,7 +79,7 @@ export class Game implements View {
     a[0]=Math.min(a[0],Math.floor(x-r));a[1]=Math.min(a[1],Math.floor(z-r))
     a[2]=Math.max(a[2],Math.ceil(x+r));a[3]=Math.max(a[3],Math.ceil(z+r))
   }
-  foot(a:Actor,x:number,y:number,z:number,f:number){
+  foot(a:Actor,x:number,y:number,z:number,f:number,front=true){
     if(this.mode==='home'||this.mode==='result')return
     const d=(this.p.x-x)**2+(this.p.z-z)**2
     if(wear(x,z,.9+a.S,.45*a.S)){
@@ -87,7 +87,11 @@ export class Game implements View {
     }
     if(d>225)return
     const wet=depthAt(x,z,this.wells)>.03
+    const index=this.fx.length
     this.emit(wet?'splash':'dust',x,y,z,f*a.S)
+    // Rear feet follow the forefeet. Leave one impression per side, only on land.
+    const step=this.fx[index]
+    if(step&&front&&!wet){step.footprint=a.S;step.heading=a.el.yaw}
     this.sound?.(wet?'splash':'foot',a.S*f/(1+d*.1))
   }
   private season(){
@@ -297,19 +301,20 @@ export class Game implements View {
     if(d>this.prev+.0005)this.away+=DT
     else if(d<this.prev-.0005)this.away=0
     this.prev=d
+    // Walking into reach starts a fresh wait for the first press, even after a rescue.
+    if(this.near&&c.press&&this.best>t.r+.001){this.idle=0;this.best=d}
     const learned=this.save.learned.includes(this.op)
     const help=this.save.settings.assist!==false
     const exit=this.idle>=22, assisted=help&&learned&&this.idle>=10 && !(this.level===1&&c.icon==='twig')
     if(c.icon==='stand'){
-      if((moving&&!this.standHeld)||input.tapped||this.auto||exit||assisted){
-        this.standHeld=moving
+      if((mag>=.24&&!this.standHeld)||tap||this.auto||exit||assisted){
+        this.standHeld=mag>=.24
         this.begin(!this.auto&&!exit&&!assisted)
       }
       return
     }
     if(this.near){
       this.tapMove=false
-      if(this.cue.press && this.idle>0 && this.best>this.target.r){this.idle=0;this.best=d}
       const f=this.face??t
       if(this.face||d>.1)turn(p,Math.atan2(f.x-p.x,f.z-p.z))
       if(!c.press){this.begin(!this.aidWalk&&!this.auto);return}
@@ -327,7 +332,7 @@ export class Game implements View {
     if(exit || (help&&learned&&this.idle>=6 && !moving) || this.returning)this.aidWalk=true
     if(moving&&!this.returning&&!exit)this.aidWalk=false
     const tether=this.level===2&&(this.index===1||this.index===3)
-    const pull=tether&&!moving&&this.age>2
+    const pull=tether&&!moving&&this.age>2&&this.save.learned.includes('walk')
     this.helping=this.aidWalk||this.auto
     let x=0,z=0,force=mag
     const gx=this.guide.path[2]-p.x,gz=this.guide.path[3]-p.z,gd=Math.hypot(gx,gz)||1
@@ -412,7 +417,11 @@ export class Game implements View {
       }
       for(let i=0;i<this.beasts.length;i++){
         const b=this.beasts[i];b.t+=DT
-        if(b.act==='fly'){b.y+=DT*1.6;b.x+=DT*3;b.z-=DT*2;if(b.y>25)b.on=false}
+        if(b.act==='fly'){
+          b.yaw=Math.atan2(3,-2);b.x+=DT*3;b.z-=DT*2
+          b.y=Math.max(ground(b.x,b.z),b.y+DT*1.6)
+          if(b.y>25)b.on=false
+        }
       }
       this.herd.update(this.frame)
       for(let i=0;i<this.props.length;i++){

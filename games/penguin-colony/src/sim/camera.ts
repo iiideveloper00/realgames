@@ -35,10 +35,11 @@ function shot(g:Game):number{
     if(s.stage===2){face(g,1.9,.8,.55,.50,46);if(!film)aside(.5);return 7}
   }
   if(g.level===3){
-    if(film==='aurora'){
+    if(film==='aurora'||g.mode==='win'){
       if(t<3.4){const q=.5+t*.10;put(Math.sin(q)*5.5,8.6-.5*t,-Math.cos(q)*5.5,0,.2,0,56);return 8}
       if(t<6.6){const k=(t-3.4)/3.2,l=length(x,z)||1,ux=x/l,uz=z/l;put(x*.1+ux*(8.3-.7*k),.62,z*.1+uz*(8.3-.7*k)-2.2+k,0,2.15+.35*k,0,62);return 9}
-      face(g,.98,.34,.24,.20,40,.14);return 10
+      // 低角度三分之四側面，蛋下留雪地，頭頂留出極光。
+      face(g,1.42,1.21,.36,.65,50,.08);aside(.24);return 10
     }
     if(s.stage===1){
       // 站在團外看主角：順著圓心往外退，才不會被同伴擋住
@@ -56,11 +57,11 @@ function shot(g:Game):number{
       put(x+2.5,y+.62,z+.9,x+.1,y+.42,z+.25,46);return 14
     }
   }
-  if(film==='sea'){
+  if(film==='sea'||g.level===6&&g.mode==='win'){
     const e=edgeZ(4)
     if(t<2.3){put(x+4.3,1.75,e-3.4,x+1.2-t*.3,.85,e-.4,52);return 15}
     if(t<5.6){const k=(t-2.3)/3.3;put(x+4.4-1.4*k,-3.1+.5*k,e-13.5+k,x-.6,-2.0,e-4.5,64);return 16}
-    const k=clamp((t-5.6)/3.4);put(x-1.6,2.35+.5*k,e+4.1,x+1.2,1.05,e-8,50);return 17
+    const k=clamp((t-5.6)/3.4);put(x-1.6,2.35+.5*k,e+4.48,x+1.2,1.05,e-8,50);return 17
   }
   return 0
 }
@@ -71,7 +72,7 @@ export function camera(g:Game,snap=false) {
   const slide=s.speed>2.4 && !f.under, home=g.mode==='home'
   if(a.dist<.45||a.locked)yaw=g.heading
   if(g.level===1&&s.stage<5)yaw=Math.atan2(trailX(z+5)-trailX(z),5)
-  if(g.level===6||g.level===5&&!f.under)yaw=PI
+  if(g.level===6||g.level===5&&(!f.under||g.film==='plunge'))yaw=PI
   if(home)yaw=.11*Math.sin(f.t*.15)
   if(f.under&&s.stage===2)yaw=g.heading
   const diff=angle(yaw-g.heading)
@@ -94,8 +95,13 @@ export function camera(g:Game,snap=false) {
     }
     let cx=x-sn*d-cs*side*.6,cz=z-cs*d+sn*side*.6,cy=y+h
     if(f.under){
+      // Keep the first school between the HUD and the swimmer's back.
+      const fishing=g.level===5&&s.stage===1
+      if(fishing){
+        cx+=sn*.65;cz+=cs*.65;cy+=.76
+        ty=y+1.08+clamp((a.y-y)*.10,-.55,.17)
+      }else ty+=clamp((a.y-y)*.21,-1,1)
       cy=Math.min(cy,ceiling(cx,cz)-.42)
-      ty+=clamp((a.y-y)*.21,-1,1)
     }else{
       const rocks=BERGS(f.place)
       for(let j=0;j<rocks.length;j++){

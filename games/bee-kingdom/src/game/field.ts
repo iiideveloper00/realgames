@@ -41,3 +41,10 @@ export function plant(pt: Patch, seed = 7, first = 0): Flower[] {
 }
 export const allFlowers = () => { const L: Flower[] = []; for (const p of PATCHES) L.push(...plant(p, 7, L.length)); return L }
 export const bearing = (x: number, z: number) => Math.atan2(x, -z)
+
+// Extra rest stops use negative IDs. They never enter the nectar/quest list.
+export const perches:Flower[]=PATCHES.flatMap((patch,j)=>[0,1].map(side=>{
+  const x=patch.x+(side?19:-17),z=patch.z+patch.r*.72+(side?6:0),h=side?49:41
+  return {id:-1-j*2-side,kind:'daisy' as const,p:new Vector3(x,groundY(x,z)+h,z),
+    n:new Vector3(0,1,0),r:side?2.14:2.56,h,seed:side,patch:-1,nectar:0}
+}))
