@@ -31,5 +31,5 @@ for(const [key,[sky,earth,sun,dir]] of Object.entries(palettes)){
       pixels[off+3]=255
     }
   }
-  writeFileSync('public/env/'+key+'.bin.gz',gzipSync(pixels,{level:9}))
+  writeFileSync('public/env/'+key+'.binz',gzipSync(pixels,{level:9}))
 }
