@@ -9,7 +9,7 @@ export const names=['ice_cliff_82a9','ice_cliff_198d','large_ice_cliff_57a5','sn
   'snow_pile_8e55','snow_hill_6188','snowy_ground_6034','snowy_rocks_pile_0427','rocky_snow_pile_f9c3']
 export interface Deposit {
   id:number; x:number; y:number; z:number; width:number; height:number; depth:number
-  yaw:number; sx:number; sz:number; seed:number; dist:number
+  yaw:number; sx:number; sz:number; seed:number; dist:number; viewZ:number
 }
 
 // Base centres and extents are in world metres. No new simulation obstacles.
@@ -32,7 +32,7 @@ export function deposits(place:PlaceId){
       if(corridor<w*.48+1.25)h=Math.min(h,.14)
     }
     const y=floor(x,z)-h*sink
-    out.push({id,x,y,z,width:w,height:h,depth:d,yaw,sx,sz,seed,dist:0})
+    out.push({id,x,y,z,width:w,height:h,depth:d,yaw,sx,sz,seed,dist:0,viewZ:0})
   }
   for(const b of BERGS(place)){
     const {x,z,r,h,seed}=b
@@ -134,27 +134,30 @@ void main(){
   float dist=length(toEye);
   if(hiddenByStorm(W,dist)){put(fogged(vec3(0.),W),1.);return;}
   vec3 n=normalize(N),eye=toEye/dist;
-  vec3 a=cross(dFdy(W),n),b=cross(n,dFdx(W));
+  vec3 wx=dFdx(W),wy=dFdy(W);
+  vec3 a=cross(wy,n),b=cross(n,wx);
   vec2 x=dFdx(st),y=dFdy(st);
   vec3 t=a*x.x+b*y.x,v=a*x.y+b*y.y;
   // 掃描件縮放後，UV 過度拉長的斜面改沿主軸投影。保留其餘原始掃描。
-  float span=max(1.e-16,dot(t,t)+dot(v,v));
+  float tt=dot(t,t),vv=dot(v,v),span=max(1.e-16,tt+vv);
   float stretch=1.-smoothstep(.16,.45,2.*length(cross(t,v))/span);
-  vec3 axis=abs(n);
-  bool top=axis.y>max(axis.x,axis.z);
-  // 先算梯度，分支邊界仍使用同一層 mip。只有接縫要讀兩種材質。
-  vec2 plane=(top?W.xz:axis.x>axis.z?W.zy:W.xy)*.16;
-  vec2 dx=dFdx(plane),dy=dFdy(plane);
   vec4 data=vec4(.5,.5,.71,.84);
   vec3 al=vec3(0.),bump=vec3(0.);
-  if(stretch<1.){
+  if(stretch<.98){
     data=textureGrad(detailTex,st,x,y);
     al=textureGrad(colorTex,st,x,y).rgb;
     vec2 s=data.rg*2.-1.;
-    bump=(t*s.x+v*s.y)*inversesqrt(max(1.e-12,max(dot(t,t),dot(v,v))))*.85;
-  }
-  if(stretch>0.){
-    vec4 relief=textureGrad(uSurface,vec3(plane,3.),dx,dy);
+    bump=(t*s.x+v*s.y)*inversesqrt(max(1.e-12,max(tt,vv)))*.85;
+  }else stretch=1.;
+  if(stretch>.02){
+    // Project the world derivatives along the same axis as the point. Taking
+    // derivatives after changing axes creates a coarse mip stripe at the seam.
+    vec3 axis=abs(n);
+    bool top=axis.y>max(axis.x,axis.z);
+    vec2 plane=top?W.xz:axis.x>axis.z?W.zy:W.xy;
+    vec2 dx=top?wx.xz:axis.x>axis.z?wx.zy:wx.xy;
+    vec2 dy=top?wy.xz:axis.x>axis.z?wy.zy:wy.xy;
+    vec4 relief=textureGrad(uSurface,vec3(plane*.16,3.),dx*.16,dy*.16);
     vec3 tilt=top?vec3(relief.r-.5,0.,relief.g-.5):axis.x>axis.z?
       vec3(0.,relief.g-.5,relief.r-.5):vec3(relief.rg-.5,0.);
     al=mix(al,vec3(.69+.32*(relief.b-.5)),stretch);
@@ -177,7 +180,7 @@ void main(){
   float sh=sunlit(W,n,.075);
   vec3 c=al*(ambient(n)*(.57+.33*ao)+uSunC*.31*sh*sat(dot(n,uSun)+.055));
   c*=mix(vec3(.78,.86,.94),vec3(1.),h)*(.72+.28*ao);
-  float fresnel=pow(1.-sat(dot(eye,n)),4.);
+  float rim=1.-sat(dot(eye,n)),rim2=rim*rim,fresnel=rim2*rim2;
   c+=polar(reflect(-eye,n),data.b)*(.034+.37*fresnel)*(1.-data.b*.69);
   c+=uSunC*sh*.18*(1.-data.b)*pow(sat(dot(n,normalize(eye+uSun))),58.);
   put(fogged(c,W),1.);
@@ -207,9 +210,10 @@ function batch(geo:T.BufferGeometry,material:T.Material,capacity:number){
   const mesh=new T.Mesh(g,material)
   mesh.frustumCulled=false
   g.instanceCount=0
-  return {mesh,g,data,capacity,tris:geo.index!.count/3,nearest:Infinity}
+  return {mesh,g,data,capacity,tris:geo.index!.count/3,selected:[] as Deposit[]}
 }
 type Batch=ReturnType<typeof batch>
+const frontFirst=(a:Deposit,b:Deposit)=>a.viewZ-b.viewZ
 function write(b:Batch,p:Deposit,ao=false){
   const i=b.g.instanceCount++*10,a=b.data.array
   a[i]=p.x;a[i+1]=ao?p.y+p.height*(p.id<3?.23+p.seed*.11:.17+p.seed*.16):p.y
@@ -270,30 +274,35 @@ export class Shelf {
     items.length=0
     for(const p of this.list){
       const x=p.x-eye.x,y=p.y+p.height*.5-eye.y,z=p.z-eye.z,d=Math.sqrt(x*x+y*y+z*z)
-      if(d>(p.id<3?245:14+p.width*8)||x*dir.x+y*dir.y+z*dir.z<cone*d-p.width-2)continue
+      p.viewZ=x*dir.x+y*dir.y+z*dir.z
+      if(d>(p.id<3?245:14+p.width*8)||p.viewZ<cone*d-p.width-2)continue
       p.dist=d
       items.push(p)
     }
     items.sort((a,b)=>a.dist/(Math.min(a.width,9)+2)-b.dist/(Math.min(b.width,9)+2))
-    for(const b of this.batches){b.g.instanceCount=0;b.nearest=Infinity}
+    for(const b of this.batches){b.g.instanceCount=0;b.selected.length=0}
     let remaining=66000,high=3,medium=7
     for(const p of items){
       const row=this.rows[p.id]
       const level=p.dist<5&&p.width>.85&&high>0?0:p.dist<12&&p.width>1.2&&medium>0?1:2
       const b=row[level]
-      if(b.g.instanceCount>=b.capacity||remaining<b.tris)continue
+      if(b.selected.length>=b.capacity||remaining<b.tris)continue
       if(!level)high--
       if(level===1)medium--
       remaining-=b.tris
-      // Draw close scans first. The ground hides buried faces of the distant cliffs.
-      if(p.dist<b.nearest){
-        b.nearest=p.dist
-        b.mesh.renderOrder=level-1.5+p.dist*.001
-      }
-      write(b,p)
+      b.selected.push(p)
       if(p.dist<24&&p.width<4&&this.contact.g.instanceCount<this.contact.capacity)write(this.contact,p,true)
     }
-    for(const {g,data,mesh} of this.batches){
+    // Keep the original size-based selection and contact order. Sort the
+    // opaque instances only after the geometry budget has been allocated.
+    for(const b of this.batches){
+      const {g,data,mesh,selected}=b
+      if(selected.length){
+        selected.sort(frontFirst)
+        const z=selected[0].viewZ
+        mesh.renderOrder=(z<12?-1:.5)+z*.001
+        for(const p of selected)write(b,p)
+      }
       mesh.visible=g.instanceCount>0
       if(!mesh.visible)continue
       data.clearUpdateRanges();data.addUpdateRange(0,g.instanceCount*10);data.needsUpdate=true

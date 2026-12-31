@@ -167,6 +167,14 @@ const budget=count(view.scene)
 console.log('1500 cells + hero + queen + 90 crowd',budget)
 assert.ok(budget.faces<=220000&&budget.draws<=50)
 const g=view.scene.children[0].children[0].geometry,buf=g.attributes.cell.data
+const floor=view.scene.children[0].children.find(o=>o!==cups && o.material?.uniforms?.cells).geometry
+assert.equal(floor.attributes.position,g.attributes.position)
+assert.equal(floor.attributes.cell,g.attributes.cell)
+assert.equal(g.index.count+floor.index.count,54*3)
+const common=[...new Set(g.index.array)].filter(i=>floor.index.array.includes(i))
+assert.deepEqual(common.sort((a,b)=>a-b),[18,19,20,21,22,23])
+for(const i of common)assert.equal(g.attributes.position.getZ(i),5)
+console.log('shared six-vertex cup seam OK')
 const nursery=view.scene.children[0].children[1].geometry
 assert.equal(nursery.instanceCount,112)
 for(let i=0;i<nursery.instanceCount;i++)assert.equal(nursery.attributes.cell.getX(i),5)
@@ -176,6 +184,7 @@ assert.equal(buf.updateRanges.length,0)
 colony.version++;view.update(s,1/60,cam)
 assert.equal(buf.updateRanges.length,1)
 colony.kind[0]=0;colony.version++;view.update(s,1/60,cam);assert.equal(g.instanceCount,1499)
+assert.equal(floor.instanceCount,g.instanceCount)
 colony.kind[0]=1;colony.version++;view.update(s,1/60,cam);assert.equal(g.instanceCount,1500)
 console.log('colony incremental edits OK')
 const lights=view.scene.children[0].children[0].material.uniforms

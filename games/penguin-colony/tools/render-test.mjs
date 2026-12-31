@@ -141,8 +141,40 @@ const cam=new T.Vector3(),dir=new T.Vector3()
   assert.deepEqual([0,1,2,3].map(i=>loc.getZ(i)/256),[4,5,6,7])
   assert.deepEqual([0,1,2,3].map(i=>identity.getY(i)),[1,3,2,0])
   assert.equal(batch.uploadBytes,4*24)
+  assert(!/\bdiscard\b|gl_FragDepth/.test(body.material.fragmentShader))
+  assert(body.material.vertexShader.includes('smoothstep(60.,90.,pixels)'))
+  // One bird crossing the sightline. Keep the ordinary flock on early depth.
+  data[0]=.48
+  const focus=new T.Vector3(0,0,9)
+  for(const j of [1,2,3])data[j*sim.BN]=1
+  batch.update({data,n:4},cam,new T.Vector3(0,0,1),1,15,focus,0)
+  const fade=batch.group.children.find(o=>o.geometry.instanceCount&&o.material.uniforms.uCutout?.value)
+  assert.equal(fade.geometry.instanceCount,1)
+  assert.equal(fade.geometry.attributes.loc.getZ(0),7*256)
+  assert.equal(fade.geometry.index,body.geometry.index)
+  assert.equal(batch.uploadBytes,5*24)
+  data[0]=0
+  batch.update({data,n:4},cam,new T.Vector3(0,0,1),1,15,focus,0)
+  assert.equal(fade.geometry.instanceCount,0)
+  assert.equal(batch.uploadBytes,4*24)
+  console.log('PASS isolated dither stream and opaque bird materials')
   console.log('PASS single weather batch and front-to-back poses')
 }
+for(const place of ['march','colony','edge']){
+  const land=buildLand(place,light,true)
+  const tops=land.group.children.filter(o=>o.userData.top)
+  const cuts=tops.filter(o=>/\bdiscard\b/.test(o.material.fragmentShader))
+  assert(tops.length>cuts.length)
+  assert.equal(!!cuts.length,place==='edge')
+  if(place==='edge')for(const h of sim.HOLES){
+    for(const o of tops){
+      const {min,max}=o.geometry.boundingBox
+      if(min.z<=h.z+1.085*h.r&&max.z>=h.z-1.085*h.r)assert(cuts.includes(o))
+    }
+  }
+  land.dispose()
+}
+console.log('PASS solid snow and coastal cutouts')
 function count(root){
   let tris=0,calls=0
   root.traverseVisible(m=>{

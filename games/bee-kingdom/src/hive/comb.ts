@@ -5,6 +5,7 @@ import { mesh,output,tau,detailMap,V } from '../bees/mesh'
 
 const count=COLS*ROWS
 const nurseryLimit=112
+const innerRadius=.863
 export const centers=Array.from({length:count},(_,i)=>V(cellX(i%COLS,Math.floor(i/COLS)),cellY(Math.floor(i/COLS))))
 export function lighting(){
   return {...reflection,clock:{value:0},heat:{value:0},player:{value:V()},wind:{value:new T.Vector4()},
@@ -19,7 +20,7 @@ const shared=`
   attribute vec4 cell;
   attribute vec2 at;
   varying vec3 local;
-  varying vec4 state;
+  flat varying vec4 state;
   varying vec3 world;
   float draft(vec2 p,vec4 flow){
     vec2 d=flow.zw-flow.xy;
@@ -39,7 +40,7 @@ function cup(){
   const g=new T.InstancedBufferGeometry(),p:number[]=[],ix:number[]=[]
   const R=PITCH/Math.sqrt(3)
   // 保留內側弧面，厚壁和下緣共用截面，滿巢每格 54 面。
-  const rings=[[1,0],[.969,2],[.917,3],[.863,5],[.534,6]]
+  const rings=[[1,0],[.969,2],[.917,3],[innerRadius,5],[.534,6]]
   for(const [i,[r,z]] of rings.entries()){
     for(let j=0;j<6;j++){
       const a=tau*(j+.5)/6,k=i*6+j,l=i*6+(j+1)%6
@@ -47,13 +48,24 @@ function cup(){
       if(i)ix.push(k-6,l-6,k,l-6,l,k)
     }
   }
+  // 杯壁止於 z=5 的環。杯底從同一圈頂點起算，兩批沒有重疊三角形。
+  const wallEnd=3*6*6
   p.push(0,0,7)
   for(let j=0;j<6;j++)ix.push(24+j,24+(j+1)%6,30)
-  g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix)
-  return g
+  const floor=new T.InstancedBufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+  floor.setAttribute('position',g.attributes.position)
+  // 先畫凸緣和內壁，再畫容易被它們遮住的外壁。
+  g.setIndex(ix.slice(36,wallEnd).concat(ix.slice(0,36)))
+  floor.setIndex(ix.slice(wallEnd))
+  return {wall:g,floor}
 }
 
 const vertexShader=`${shared}
+invariant gl_Position;
+varying vec3 lightingAt;
+varying vec2 photoUV;
+flat varying vec2 rotation;
 void main(){
   float k=cell.x,h=temperature(at),seed=sin(dot(at,vec2(77.1,63.7)));
   float growth=smoothstep(0.,.5,clock-cell.w);
@@ -79,6 +91,18 @@ void main(){
   p.x+=.011*hot*sin(7.*clock+at.y*4.);
   world=vec3(at+p*mix(.12,1.,growth),mix(-.54,height,growth));
   local=vec3(position.xy,z);state=vec4(k,cell.y<0.?-1.:cell.z,h,seed);
+  vec2 delta=world.xy-player.xy,gate=(world.xy-vec2(-1.4,-11.))*vec2(.18,.093);
+  lightingAt.xy=exp(-vec2(dot(delta,delta)*.046,dot(gate,gate)));
+  lightingAt.z=.41*cos(world.x*.79+world.y*.33)+seed*.29;
+  #ifndef CUP_WALL
+    float slot=k==3.?0.:k==7.?1.:k==4.?2.:k==6.?3.:k==2.?4.:5.;
+    float turn=k==2.?0.:floor(fract(seed*37.7)*6.)*1.0471976;
+    if(k==6.)turn+=.055*sin(clock*2.6+seed*31.);
+    rotation=vec2(cos(turn),sin(turn));
+    vec2 q=mat2(rotation,vec2(-rotation.y,rotation.x))*position.xy;
+    if(k!=2.&&fract(seed*91.3)>.5)q.x=-q.x;
+    photoUV=(q*1.3968+.5+vec2(mod(slot,3.),1.-floor(slot/3.)))/vec2(3.,2.);
+  #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
 }`
 // HDR 下的蠟壁以厚度、掠射角與洞口方向決定透光。遠處只留薄邊。
@@ -96,43 +120,47 @@ float opening(vec2 p){
 const fragmentShader=`
 ${reflectionGLSL}
 uniform sampler2D wax,waxNormal,cells,cellNormal;
-uniform float clock;
 varying vec3 local,world;
-varying vec4 state;
-${illumination}
+flat varying vec4 state;
+varying vec3 lightingAt;
+varying vec2 photoUV;
+flat varying vec2 rotation;
 void main(){
-  float k=floor(state.x+.5),tint=state.y,heat=state.z,seed=state.w;
+  float k=state.x,tint=state.y,heat=state.z,seed=state.w;
   vec2 p=local.xy;
   vec2 uv=world.xy*.58+vec2(world.z*.17,world.z*.26);
   vec3 relief=texture2D(waxNormal,uv).rgb;
   vec2 bump=relief.xy*2.-1.;
-  // 杯底的實拍圖完全覆蓋蠟壁。分支前先取梯度，保留交界的 mip 選擇。
-  bool wallPixel=local.z<4.999;
+  // MSAA 的像素中心可能在三角形外，不能用插值高度猜它屬於哪一面。
+  #ifdef CUP_WALL
+    const bool wallPixel=true;
+  #else
+    const bool wallPixel=false;
+  #endif
   vec2 grainUV=world.xy*2.3+seed*.46;
   vec2 dx=dFdx(uv),dy=dFdy(uv),gx=dFdx(grainUV),gy=dFdy(grainUV);
   vec3 tex=vec3(0.);
   if(wallPixel || k==3. || k==7.)tex=textureGrad(wax,uv,dx,dy).rgb;
   float grain=0.;
   if(wallPixel || heat>0. || k==2.)grain=textureGrad(wax,grainUV,gx,gy).g;
-  float rim=(1.-smoothstep(.08,1.54,abs(local.z-2.15)))*smoothstep(-.15,.008,world.z);
-  float depth=smoothstep(2.86,5.,local.z);
-  float light=pool(world.xy),hole=opening(world.xy);
-  float shaft=exp(-pow(abs(world.x+.21*world.y-.91)*.58,2.));
+  float light=lightingAt.x,hole=lightingAt.y;
+  float along=(world.x+.21*world.y-.91)*.58;
+  float shaft=exp(-along*along);
   hole+=.41*shaft*(.77+.23*cos(world.x*7.+world.y*1.47))*smoothstep(-3.,11.,-world.y+6.);
   float pass=.12+.71*light+.58*hole;
   vec3 eye=normalize(cameraPosition-world);
   vec3 sun=normalize(vec3(-.4,.8,.5)),halfDir=normalize(eye+sun);
-  vec3 n=normalize(cross(dFdx(world),dFdy(world)));
-  float edge=smoothstep(.155,.31,length(p));
-  float old=smoothstep(-.25,.74,.49*sin(world.y*.47+tex.r)+.41*cos(world.x*.79+world.y*.33)+seed*.29);
+  float old=smoothstep(-.25,.74,.49*sin(world.y*.47+tex.r)+lightingAt.z);
   vec3 c;
-  float spec=0.;
-  if(wallPixel){
+  #ifdef CUP_WALL
+    float rim=(1.-smoothstep(.08,1.54,abs(local.z-2.15)))*smoothstep(-.15,.008,world.z);
+    float depth=smoothstep(2.86,5.,local.z);
     float waxLight=clamp(.97+1.08*(tex.g-.57)+.92*(grain-.57),.59,1.32);
     float mottling=.83+.16*sin(world.x*1.7+world.y*.82+tex.g)+.16*seed;
+    vec3 n=normalize(cross(dFdx(world),dFdy(world)));
     n=normalize(n+vec3(bump,0.)*1.72);
     float facing=max(dot(n,sun),0.);
-    spec=pow(max(0.,dot(n,halfDir)),mix(84.,19.,relief.b));
+    float spec=pow(max(0.,dot(n,halfDir)),mix(84.,19.,relief.b));
     float scatter=rim*(.35+.65*max(0.,-n.y))*(.17+.86*light+1.25*hole);
     c=mix(vec3(.3,.088,.013),vec3(.82,.33,.066),rim)
       *(.3+1.03*facing)*pass*(1.-.62*depth);
@@ -141,19 +169,15 @@ void main(){
     c*=waxLight*mottling*mix(vec3(1.04,1.12,1.22),vec3(.68,.45,.28),old);
     float thin=rim*pow(1.-abs(dot(n,eye)),2.);
     c+=vec3(1.56,.79,.24)*thin*(hole+.26*light)*(1.-.62*old);
-  }else{
+  #else
     // 每種內容一格實拍感貼圖。蜜面保持水平，其餘以六十度錯開，避免整片重複。
-    float slot=k==3.?0.:k==7.?1.:k==4.?2.:k==6.?3.:k==2.?4.:5.;
-    float turn=k==2.?0.:floor(fract(seed*37.7)*6.)*1.0471976;
-    if(k==6.)turn+=.055*sin(clock*2.6+seed*31.);
-    vec2 q=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*p;
-    if(k!=2.&&fract(seed*91.3)>.5)q.x=-q.x;
-    q=q*1.3968+.5;
-    vec2 tile=vec2(mod(slot,3.),1.-floor(slot/3.));
-    vec2 atlas=(clamp(q,.02,.98)+tile)/vec2(3.,2.);
-    vec3 photo=texture2D(cells,atlas).rgb;
-    vec3 grainMap=texture2D(cellNormal,atlas).rgb;
-    vec2 reliefXY=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*(grainMap.xy*2.-1.);
+    float edge=smoothstep(.155,.31,length(p));
+    vec3 photo=texture2D(cells,photoUV).rgb;
+    vec3 grainMap=texture2D(cellNormal,photoUV).rgb;
+    vec2 reliefXY=mat2(rotation.x,-rotation.y,rotation.y,rotation.x)*(grainMap.xy*2.-1.);
+    // 反光沿六邊形的接觸線收進弧面，保留貼圖和微法線的清晰度。
+    float inset=${PITCH*innerRadius*.5}-max(abs(p.x),dot(abs(p),vec2(.5,.8660254)));
+    float sheen=smoothstep(.0,.047,inset);
     photo*=photo*(photo*.31+.69);
     float lum=dot(photo,vec3(.3,.6,.1));
     vec3 dome=normalize(vec3(p*(k==7.?1.6:k==3.?1.1:.3)+bump*.33+reliefXY*.87,1.));
@@ -164,7 +188,7 @@ void main(){
     if(k==3. || k==7.){
       c*=mix(vec3(1.06,1.04,.98),vec3(.67,.45,.32),old);
       c+=photo*vec3(.72,.39,.15)*(.35*light+.62*hole);
-      c+=vec3(.77,.56,.37)*pow(max(0.,dot(dome,halfDir)),mix(72.,16.,grainMap.b))*pass;
+      c+=vec3(.77,.56,.37)*pow(max(0.,dot(dome,halfDir)),mix(72.,16.,grainMap.b))*pass*sheen;
     }
     if(k==2.){
       vec3 liquid=normalize(vec3(-p*(.13+edge*1.72)+bump*.12,1.));
@@ -172,8 +196,8 @@ void main(){
       float sky=pow(max(0.,dot(refl,normalize(vec3(-.35,.54,1.)))),94.);
       float windowLight=pow(max(0.,dot(refl,normalize(vec3(-.21,-.61,1.)))),49.);
       c*=1.35;
-      c+=reflectedSky(refl,.065)*(.29+.49*edge)*(.4+pass);
-      c+=vec3(2.1,1.63,.94)*(sky*(.14+.55*light)+windowLight*(.17+.92*hole));
+      c+=reflectedSky(refl,.065)*(.29+.49*edge)*(.4+pass)*sheen;
+      c+=vec3(2.1,1.63,.94)*(sky*(.14+.55*light)+windowLight*(.17+.92*hole))*sheen;
       c+=vec3(.69,.28,.043)*edge*(.56+grain*.44)*pass;
     }
     if(k==6.)c+=vec3(.6,.55,.48)*smoothstep(.42,.8,lum)*pow(max(0.,dot(dome,halfDir)),20.)*light;
@@ -182,17 +206,22 @@ void main(){
       float d=length((p-vec2(0.,.024))*vec2(1.,.48))/.024;
       c=mix(c,vec3(.85,.75,.574)*(.25+.66*sqrt(max(0.,1.-d*d)))*(.21+.72*light),1.-smoothstep(.91,1.04,d));
     }
-  }
+  #endif
   // 熱從杯壁下緣透出來，只在空房底部保留一點餘暉，蜜、蛹和花粉保持原色。
   if(heat>0.){
-    float lower=smoothstep(-.08,.28,-p.y),upper=smoothstep(.03,.28,p.y);
-    float wall=1.-step(4.999,local.z);
-    float deep=depth*(.32+.68*smoothstep(.01,.36,-world.z));
-    float red=wall*(.59*deep+.68*lower*(.39+.61*rim))+(1.-wall)*(k==1.?.32:.037)*edge;
+    #ifdef CUP_WALL
+      float lower=smoothstep(-.08,.28,-p.y),upper=smoothstep(.03,.28,p.y);
+      float deep=depth*(.32+.68*smoothstep(.01,.36,-world.z));
+      float red=.59*deep+.68*lower*(.39+.61*rim);
+    #else
+      float red=(k==1.?.32:.037)*edge;
+    #endif
     float warmth=heat*(.82+.13*seed+.12*grain);
     c*=1.-vec3(.04,.55,.49)*min(1.,red*warmth);
     c+=vec3(.41,.047,.006)*warmth*red;
-    c+=vec3(1.18,.78,.39)*upper*rim*warmth*(.105+1.32*spec)*pass;
+    #ifdef CUP_WALL
+      c+=vec3(1.18,.78,.39)*upper*rim*warmth*(.105+1.32*spec)*pass;
+    #endif
   }
   // 透光已由蠟壁散射表現，杯緣要遮住後方間距不同的巢脾。
   gl_FragColor=vec4(c,1.);
@@ -302,6 +331,7 @@ export class Comb {
   private cellNormal=detailMap('cells_n')
   private larvaSlots:Slots
   private cupSlots:Slots
+  private floor:T.InstancedBufferGeometry
   private broodSlots:Slots
   private previous?:Colony
   private version=-1
@@ -311,15 +341,21 @@ export class Comb {
   private tint=new Float32Array(count)
   private birth=new Float32Array(count)
   constructor(parent:T.Group,u:Lighting){
-    const cups=mesh(cup(),new T.ShaderMaterial({uniforms:{...u,wax:this.tex.map,waxNormal:this.normal.map,cells:this.photo.map,cellNormal:this.cellNormal.map},vertexShader,fragmentShader,
-      side:T.DoubleSide,depthWrite:true}))
-    cups.renderOrder=-3
+    const {wall,floor}=cup()
+    const params={uniforms:{...u,wax:this.tex.map,waxNormal:this.normal.map,cells:this.photo.map,cellNormal:this.cellNormal.map},
+      vertexShader,fragmentShader,side:T.FrontSide}
+    const cups=mesh(wall,new T.ShaderMaterial({...params,defines:{CUP_WALL:1}}))
+    const contents=mesh(floor,new T.ShaderMaterial(params))
+    cups.renderOrder=1
+    contents.renderOrder=2
     cups.material.addEventListener('dispose',()=>{this.tex.tex.dispose();this.normal.tex.dispose();this.photo.tex.dispose();this.cellNormal.tex.dispose()})
     const standing=eggs(u)
     const larva=larvae(u)
-    parent.add(cups,standing,larva)
+    parent.add(cups,standing,larva,contents)
     this.larvaSlots=new Slots(larva.geometry)
     this.cupSlots=new Slots(cups.geometry);this.broodSlots=new Slots(standing.geometry)
+    this.floor=floor
+    for(const key of ['at','cell'])floor.setAttribute(key,wall.attributes[key])
   }
   update(c:Colony,t:number){
     // 重玩時模擬時鐘會歸零，不能把上一關尚未完成的長蠟時間帶過來。
@@ -343,7 +379,7 @@ export class Comb {
       this.kind[i]=k;this.fill[i]=c.fill[i];this.tint[i]=c.tint[i]
     }
     this.previous=c;this.version=c.version
-    this.cupSlots.g.instanceCount=this.cupSlots.n
+    this.floor.instanceCount=this.cupSlots.g.instanceCount=this.cupSlots.n
     this.larvaSlots.g.instanceCount=Math.min(48,this.larvaSlots.n)
     this.broodSlots.g.instanceCount=Math.min(nurseryLimit,this.broodSlots.n)
     return shapeChanged

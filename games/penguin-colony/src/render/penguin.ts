@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { ground } from '../field'
 import { BN, STRIDE, type Flock } from '../contract'
-import { FRAG, VERT, mat, U } from './glsl'
+import { FRAG, VERT, LIT_FRAG, LIT_VERT, mat, U } from './glsl'
 
 // ───────────── 模型：身高 1.12 公尺，面向 +z，腳底 y=0 ─────────────
 /** 身體的截面：y、中心 z、半寬、前厚、後厚 */
@@ -116,20 +116,39 @@ void pose(inout vec3 p, inout vec3 n){
   float pr=sin(clamp(P,0.,1.571)); rx(p,n,vec3(0,.10*(1.-lie),0.),foot?P*lie:P); p.y+=.185*pr*lie; p.z-=.50*pr*lie;
   rz(p,n,vec3(0,.18*lie,0),-iB.y); p*=iE.x; ry(p,n,vec3(0),iA.w); p+=iA.xyz; }
 `
-const VS = VERT + POSE + /* glsl */`
+const VS = LIT_VERT + POSE + /* glsl */`
+uniform float uPixelHeight; uniform bool uCutout;
+flat out float vDetail;
 out vec3 vW,vN,vP; flat out vec4 vD,vE; flat out float vPart; flat out float vFade; flat out float vSh; uniform float uShellLen;
 void main(){
   vec3 p=position, n=normal; unpackBird();
-  { vec2 q=iA.xz-uEye.xz, l=uFocus.xz-uEye.xz; float d=length(q), L=max(length(l),.01), t=dot(q,l)/L, w=abs(q.x*l.y-q.y*l.x)/L; float a=max(smoothstep(1.72,1.62,d), smoothstep(.52,.44,w)*step(0.,t)*smoothstep(L-.36,L-.46,t)); vFade=iE.w>.5&&iE.w<2.5||uUnder>.5?0.:clamp(a*5.-2.,0.,1.)*step(abs(iA.y-uEye.y),3.); }
+  { vec2 q=iA.xz-uEye.xz, l=uFocus.xz-uEye.xz; float d=length(q), L=max(length(l),.01), t=dot(q,l)/L, w=abs(q.x*l.y-q.y*l.x)/L;
+    float a=max(1.-smoothstep(1.62,1.72,d),(1.-smoothstep(.44,.52,w))*step(0.,t)*(1.-smoothstep(L-.46,L-.36,t)));
+    vFade=iE.w>.5&&iE.w<2.5||uUnder>.5?0.:clamp(a*5.-2.,0.,1.)*step(abs(iA.y-uEye.y),3.); }
   // Fully faded birds and collapsed eggs cannot contribute any samples.
-  if(vFade*1.04-.02>=1.||(part==8.&&iE.z<.02)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  if(vFade*1.04-.02>=1.||(part==8.&&iE.z<.02)||
+     (uShellLen==0.&&uCutout!=(vFade*1.04>.02))){gl_Position=vec4(2.,2.,2.,1.);return;}
   vP=p; if(uShellLen>0.){ float fa=atan(abs(p.x),p.z), sl=uShellLen*(1.-.86*smoothstep(1.75,1.2,fa)*smoothstep(.93,.97,p.y))*(1.-.45*smoothstep(.86,.95,p.y)); p+=n*shell*sl; p.y-=shell*shell*sl*.45; } pose(p,n); vW=p; vN=n; vD=iD; vE=iE; vPart=part; vSh=shell;
+  lightingAt(p,n,.045);
+  float depth=-(viewMatrix*vec4(iA.xyz+vec3(0.,.55*iE.x,0.),1.)).z;
+  float pixels=.56*iE.x*projectionMatrix[1][1]*uPixelHeight/max(.06,depth);
+  vDetail=smoothstep(60.,90.,pixels);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`
-const FS = FRAG + /* glsl */`
+const fadeTest = `if(vFade>.01){ vec2 q=floor(gl_FragCoord.xy); if(fract(52.9829*fract(dot(q,vec2(.06711,.00584))))<vFade*1.04-.02) discard; }`
+const downTest = /* glsl */`
+  if(uShellLen>0.&&chickK>=.5&&!foot&&vPart<=5.){
+    if(vSh>0.){
+      float h=texture(uNoiseT,vec2(full*.955,y*3.1)).b+texture(uNoiseT,vec2(full*1.91,y*5.7)+.37).b*.5;
+      if(h*.86<vSh+.12)discard;
+    }
+    fur=.42+.95*vSh;
+  }else if(uShellLen>0.&&vSh>0.)discard;`
+const birdFS = (cutout:boolean)=>LIT_FRAG + /* glsl */`
+flat in float vDetail;
 in vec3 vW,vN,vP; flat in vec4 vD,vE; flat in float vPart; flat in float vFade; flat in float vSh; uniform float uShellLen; uniform float uNear;
 void main(){
-  if(vFade>.01){ vec2 q=floor(gl_FragCoord.xy); if(fract(52.9829*fract(dot(q,vec2(.06711,.00584))))<vFade*1.04-.02) discard; }
+  ${cutout?fadeTest:''}
   vec3 eye=uEye-vW; float dist=length(eye);
   vec3 N=normalize(vN), V=eye/dist, P=vP; float y=P.y, kind=vD.w, seed=vE.y; bool flip=vPart==1.||vPart==2., foot=vPart==3.||vPart==4., head=vPart==6.||vPart==7.;
   float full=atan(P.x,P.z), a=abs(full), rough=.62, spec=.10, ao=1.; vec3 c;
@@ -141,17 +160,21 @@ void main(){
   // noise.ktx2 packs the broad colour variation and the fine edge grain in RB.
   // The other read packs slope XY, feather colour and roughness in RGBA.
   float storm=smoothstep(.05,.38,uFog.z);
-  float grainWeight=1.-storm*smoothstep(10.,16.,dist);
+  float grainWeight=vDetail*(1.-storm*smoothstep(10.,16.,dist));
+  float sn=max(vD.y,uFog.z*(.74+.26*seed)),snow=0.;
+  bool snowZone=sn>.01&&uUnder<.5&&(vPart==0.||flip)&&y>.56;
+  // Away from the breast boundary, neither channel affects the dark back
+  // below the neck once tip lighting has faded and there is no snow.
+  bool plainBack=vPart==0.&&a>1.82&&y<.78&&dist>=5.&&!snowZone;
   vec2 grainUV=vec2(full*.63662,y*1.8)+seed;
   vec2 gx=dFdx(grainUV),gy=dFdy(grainUV),grain=vec2(0.);
-  if(!head&&grainWeight>0.)grain=(textureGrad(uNoiseT,grainUV,gx,gy).rb-.5)*grainWeight;
+  if(!head&&!plainBack&&grainWeight>.02)grain=(textureGrad(uNoiseT,grainUV,gx,gy).rb-.5)*grainWeight;
   float cl=grain.x;
   float layer=vPart==8.?14.:foot?10.:flip?8.:chickK>.3?9.:a<1.31?7.:6.;
   vec4 ft=vec4(.5,.5,.54,.67);
   vec2 dx=dFdx(fu),dy=dFdy(fu),baseUV=fu+cl*.048;
   vec2 bx=dFdx(baseUV),by=dFdy(baseUV);
-  float sn=max(vD.y,uFog.z*(.74+.26*seed)),snow=0.;
-  if(sn>.01&&uUnder<.5&&(vPart==0.||flip)&&y>.56){
+  if(snowZone){
     float crown=smoothstep(1.037,1.086,y+cl*.023);
     float upper=smoothstep(.57,.75,y)*(1.-smoothstep(.79,.875,y));
     float shoulder=upper*(flip?1.:smoothstep(1.16,1.84,a));
@@ -161,15 +184,15 @@ void main(){
   vec4 featherMean=vec4(.5,.5,149./255.,148./255.);
   bool plumage=layer>=6.&&layer<=8.;
   if(uNear>0.&&!head&&(vPart!=0.||dist<5.||snow>0.)){
-    float baseWeight=plumage?1.-storm*smoothstep(5.,8.,dist):1.;
+    float baseWeight=plumage?vDetail*(1.-storm*smoothstep(5.,8.,dist)):1.;
     ft=featherMean;
-    if(baseWeight>0.){
+    if(baseWeight>.02){
       ft=textureGrad(uSurface,vec3(baseUV,layer),bx,by);
       ft=mix(featherMean,ft,baseWeight);
       if(dist<4.){
         float detail=plumage?1.-storm*smoothstep(1.4,2.4,dist):1.;
         vec4 fine=featherMean;
-        if(detail>0.)fine=textureGrad(uSurface,vec3(fu*2.8+seed,layer),dx*2.8,dy*2.8);
+        if(detail>.02)fine=textureGrad(uSurface,vec3(fu*2.8+seed,layer),dx*2.8,dy*2.8);
         ft=mix(ft,mix(featherMean,fine,detail),.24);
       }
     }
@@ -199,26 +222,21 @@ void main(){
     if(kind<1.02)c=k; else c=mix(c,k,smoothstep(kind-1.15,kind-.95,texture(uNoiseT,vec2(full*.32,y*.9)+seed*3.).r*.9+.05)); spec=mix(spec,.03,chickK); rough=.9; }
   if(kind>=1.98){ c=mix(c,vec3(dot(c,vec3(.33)))*1.15,vPart==0.&&y>.84&&y<.99?.55:.12); }  // 剛換好羽的少年：耳斑還是淡的
   float fur=1.;
-  if(uShellLen>0.&&chickK>=.5&&!foot&&vPart<=5.){
-    if(vSh>0.){
-      float h=texture(uNoiseT,vec2(full*.955,y*3.1)).b+texture(uNoiseT,vec2(full*1.91,y*5.7)+.37).b*.5;
-      if(h*.86<vSh+.12)discard;
-    }
-    fur=.42+.95*vSh;
-  }else if(uShellLen>0.&&vSh>0.)discard;
+  ${cutout?downTest:''}
   // Only upward-facing crown, shoulders and upper mantle collect snow.
   vec3 Nw=N;
-  if(snow>0.){
+  if(snow>.02){
     float rime=132./255.;
-    if(grainWeight>0.)rime=mix(rime,textureGrad(uSurface,vec3(fu,17.),dx,dy).b,grainWeight);
+    if(grainWeight>.02)rime=mix(rime,textureGrad(uSurface,vec3(fu,17.),dx,dy).b,grainWeight);
     float nz=rime*.62+ft.b*.38;
     float k=snow*smoothstep(.31,.83,sn*.76+nz*.55)*.83;
     c=mix(c,vec3(.79,.845,.90),k); spec=mix(spec,.04,k); rough=mix(rough,.86,k);
   }
   float near=uNear*(1.-smoothstep(2.,5.,dist));
   if(near>0.&&(tips>0.||foot||chickK>.5)&&(vPart==0.||flip||foot)){ vec3 T=normalize(cross(vec3(0,1,0),N)+1e-4), Bt=cross(N,T); vec2 g=(ft.xy-.5)*2.*near*(foot?.89:chickK>.5?.26:.22*tips); g+=vec2(cl,cl*.6)*.04*tips; N=normalize(N-T*g.x+Bt*g.y); }
-  float ndl=dot(N,uSun), wrap=.18; float sh=sunlit(vW,Nw,.045); float dif=sat((ndl+wrap)/(1.+wrap)); vec3 L=uSunC*dif*sh;
-  vec3 H=normalize(uSun+V); float nh=sat(dot(N,H)), sp=pow(nh,2./(rough*rough+.01))*(.4/(rough*rough+.04)); float fr=pow(1.-sat(dot(N,V)),4.);
+  float ndl=dot(N,uSun), wrap=.18; float sh=shadowAt(vShadowN,vShadowF); float dif=sat((ndl+wrap)/(1.+wrap)); vec3 L=uSunC*dif*sh;
+  vec3 H=normalize(uSun+V); float nh=sat(dot(N,H)), sp=pow(nh,2./(rough*rough+.01))*(.4/(rough*rough+.04));
+  float rim=1.-sat(dot(N,V)),rim2=rim*rim,fr=rim2*rim2;
   vec3 A=ambient(N)*ao; vec3 col=c*(L*.32+A)*fur+uSunC*sp*spec*sh*.25*step(0.,ndl+.1)+ polar(reflect(-V,N),rough)*(.018+fr*(.15+spec*.44));
   if((vPart==0.||flip)&&near>0.){
     vec3 fiber=normalize(vec3(0.,1.,0.)-Nw*Nw.y+vec3(.001));
@@ -235,11 +253,12 @@ void main(){
   }
   if(vPart==7.) { col+=vec3(1.6)*smoothstep(.968,.999,dot(N,normalize(V+vec3(.14,.52,.12)))); col+=vec3(1.)*pow(nh,300.)*3.*max(uSunC.r,.4)+skyAt(reflect(-V,N))*.10; }
   // 背光時絨毛邊透光
-  float bk=pow(sat(dot(-V,uSun)),3.)*fr*sh; col+=uSunC*bk*.35*(.4+chickK);
+  float backlight=sat(dot(-V,uSun)),bk=backlight*backlight*backlight*fr*sh; col+=uSunC*bk*.35*(.4+chickK);
   // 體溫：冷的發藍、暖的有暖色邊光
-  float warm=vD.z; float tk=vD.x; col=mix(col,col*vec3(.72,.90,1.22)+vec3(.0,.012,.03),sat(.55-warm)*1.4); col+=vec3(1.,.42,.10)*(uWarmth.w*tk*smoothstep(.55,1.,warm))*(.012+.34*pow(1.-sat(dot(N,V)),2.4));
-  if(uRip.z>=0.){ float d=length(vW.xz-uRip.xy)-uRip.z; col+=vec3(1.,.55,.18)*exp(-d*d*2.2)*uRip.w*(.035+.62*pow(1.-sat(dot(N,V)),1.5))*smoothstep(.1,.9,y); }
-  float mk=vE.w; if(mk>2.5) col+=vec3(1.,.58,.16)*pow(1.-sat(dot(N,V)),2.)*(.9+.4*sin(uTime*4.)); else if(mk>1.5) col+=vec3(1.,.66,.30)*pow(1.-sat(dot(N,V)),2.6)*.45; else if(mk>.5) col+=(uHor+uSky)*pow(1.-sat(dot(N,V)),3.)*.22;
+  float warm=vD.z; float tk=vD.x; col=mix(col,col*vec3(.72,.90,1.22)+vec3(.0,.012,.03),sat(.55-warm)*1.4);
+  if(uWarmth.w*tk>0.&&warm>.55)col+=vec3(1.,.42,.10)*(uWarmth.w*tk*smoothstep(.55,1.,warm))*(.012+.34*pow(rim,2.4));
+  if(uRip.z>=0.){ float d=length(vW.xz-uRip.xy)-uRip.z; col+=vec3(1.,.55,.18)*exp(-d*d*2.2)*uRip.w*(.035+.62*rim*sqrt(rim))*smoothstep(.1,.9,y); }
+  float mk=vE.w; if(mk>2.5) col+=vec3(1.,.58,.16)*rim2*(.9+.4*sin(uTime*4.)); else if(mk>1.5) col+=vec3(1.,.66,.30)*pow(rim,2.6)*.45; else if(mk>.5) col+=(uHor+uSky)*rim2*rim*.22;
   if(uUnder>.5){ float ca=texture(uNoiseT,vW.xz*.16+vec2(uTime*.05,0)).g*texture(uNoiseT,vW.xz*.13-vec2(0,uTime*.06)).g; col=col*vec3(.58,.83,.94)+c*vec3(.35,.75,.8)*pow(ca,3.)*max(N.y,0.)*2.2*exp(vW.y*.08); }
   if(uAurora>.0&&vE.z>.0&&near>0.&&(vPart==0.||vPart==8.)){
     float breast=vPart==8.?1.:smoothstep(.39,.79,c.b)*(1.-smoothstep(1.03,1.33,a));
@@ -248,7 +267,7 @@ void main(){
     vec3 fill=vec3(1.12,1.,.84)*(light+.075*ao+.045*max(0.,N.y))*feather;
     col=mix(col,fill,breast*near*sat(uAurora)*.86);
   }
-  col=fogged(col,vW);
+  col=uUnder>.5?fogged(col,vW):hazed(col);
   if(uFog.z>.05&&(vPart==0.||flip||vPart==5.)){
     // 近處背羽保留暗灰，霧中的遠景、積雪、胸口和耳斑仍用原色。
     float dark=(1.-smoothstep(.13,.36,c.r))*smoothstep(.06,.32,uFog.z)
@@ -291,6 +310,9 @@ export class Crowd {
   private buckets:ReturnType<Crowd['bucket']>[]=[]
   private origin={value:0}
   private originX={value:0}
+  readonly pixelHeight={value:824}
+  private fades:ReturnType<Crowd['bucket']>[]=[]
+  private fadeCount=0
   private n=new Int32Array(6)
   private want=new Int32Array(4)
   private bucket(cap:number){
@@ -323,8 +345,17 @@ export class Crowd {
     this.caps.forEach((max,i)=>{
       const b=this.bucket(max);this.buckets.push(b)
       if(i<5){
-        const m=mat(VS,FS,{u:{uOrigin:this.origin,uOriginX:this.originX,uNear:{value:i===3?0:1},uShellLen:{value:i===4?.036:0}}})
-        add(this.group,b.dress(i===4?build(1,6):build(i)),m,i===4?-5:-6+i)
+        const u={uOrigin:this.origin,uOriginX:this.originX,uPixelHeight:this.pixelHeight,uNear:{value:i===3?0:1},uShellLen:{value:i===4?.036:0}}
+        const base=i===4?build(1,6):build(i)
+        const body=(cut:boolean)=>mat(VS,birdFS(cut),{u:{...u,uCutout:{value:cut}}})
+        add(this.group,b.dress(base),body(i===4),i===4?-5:-6+i)
+        if(i!==4){
+          // Reuse the static mesh. Only the narrow band crossing the camera
+          // needs a second instance stream, never the entire sorted flock.
+          const fade=this.bucket(max)
+          this.fades.push(fade)
+          add(this.group,fade.dress(base),body(true),-6+i+.1)
+        }
         if(i!==3)add(this.group,b.dress(plane),ao,.75)
       }
       add(this.shadow,b.dress(proxy),depth,0)
@@ -380,8 +411,34 @@ export class Crowd {
       }
     }
     for(let i=0;i<3;i++)this.eff[i]=W[i]>C[i]?this.eff[i]*.97:W[i]<C[i]*.8?Math.min(this.dist[i],this.eff[i]*1.01):this.eff[i]
+    const lx=focus.x-cam.x,lz=focus.z-cam.z,L=Math.max(.01,Math.hypot(lx,lz))
+    this.fadeCount=0
     for(let i=0;i<6;i++){
       const b=this.buckets[i]
+      if(i<4){
+        // Conservative bounds for the two smoothstep ramps in VS. Use the
+        // packed coordinates, including finale birds. Fully hidden birds are
+        // clipped in VS and do not require the dither program.
+        const loc=b.loc.array,pose=b.pose.array,fade=this.fades[i]
+        let count=0
+        if(U.uUnder.value<.5)for(let j=0;j<n[i];j++){
+          const k=j*4,mark=pose[j*16+15]
+          if(mark===1||mark===2||Math.abs(loc[k+1]/512-cam.y)>3.001)continue
+          const x=loc[k]/256+this.originX.value-cam.x,z=loc[k+2]/256+this.origin.value-cam.z
+          const d2=x*x+z*z,t=(x*lx+z*lz)/L,w=Math.abs(x*lz-z*lx)/L
+          if(d2<1.65**2||t>.001&&t<L-.43&&w<.46)continue
+          if(d2<1.69**2||t>=-.001&&t<L-.39&&w<.50){
+            for(let m=0;m<4;m++)fade.loc.array[count*4+m]=loc[k+m]
+            for(let m=0;m<16;m++)fade.pose.array[count*16+m]=pose[j*16+m]
+            count++
+          }
+        }
+        fade.parts[0].instanceCount=count
+        this.fadeCount+=count
+        if(count)for(const a of [fade.loc,fade.pose]){
+          a.clearUpdateRanges();a.addUpdateRange(0,count*a.stride);a.needsUpdate=true
+        }
+      }
       for(const g of b.parts)g.instanceCount=n[i]
       if(n[i])for(const a of [b.loc,b.pose]){
         a.clearUpdateRanges();a.addUpdateRange(0,n[i]*a.stride);a.needsUpdate=true
@@ -400,5 +457,5 @@ export class Crowd {
     }
   }
   get counts(){return [...this.n]}
-  get uploadBytes(){return this.n.reduce((sum,n)=>sum+n*24,0)}
+  get uploadBytes(){return this.n.reduce((sum,n)=>sum+n*24,this.fadeCount*24)}
 }

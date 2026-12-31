@@ -58,7 +58,9 @@ export function hollow(u:Lighting){
         // outside the live cells. Keep a dark floor under the heat grade.
         vec2 woodUv=vec2(p.x*.29+.14*grain.g,p.y*.076+.031*sin(p.x*2.));
         float split=texture2D(wood,woodUv).r;
-        float seam=hex((p+.092*grain.rg)/.71);
+        // 跳舞鏡頭離主巢約 5.8 cm。後壁在 -16，放大舊巢痕後仍比前景小約兩成。
+        float pitch=sheet<.5?1.84:.71+max(0.,-world.z)*.064;
+        float seam=hex((p+.092*grain.rg)/pitch);
         float waxEdge=smoothstep(.36,.47,seam)*(.35+.65*grain.r);
         float old=smoothstep(.22,.72,.37*grain.r+.31*sin(p.x*.41+p.y*.28)+.25*f+.22);
         c+=vec3(.068,.027,.008)*(.29+split*1.68)*(.33+.54*face);
@@ -72,7 +74,9 @@ export function hollow(u:Lighting){
         float edge=length(vec2(v.x*2.26,min(0.,v.y-.076)*1.89))
           +.045*sin(p.y*2.3)+.086*sin(p.x*.83+p.y*.42)+.19*(f-.82);
         if(edge>.976)discard;
-        float d=hex((p+.069*grain.rg)/.62),blur=.014+.004*sheet;
+        // 每張巢脾沿自己的平面定距，移動鏡頭時仍有視差，不隨鏡頭縮放。
+        float pitch=.62+.073*max(0.,-world.z);
+        float d=hex((p+.069*grain.rg)/pitch),blur=.014+.004*sheet;
         float glow=smoothstep(.412-blur,.48+blur,d);
         float trans=.28+.26*sin(.74*p.x+.4*p.y+sheet)+.44*grain.g;
         c=mix(vec3(.032,.006,.001),vec3(.44,.134,.017),glow);

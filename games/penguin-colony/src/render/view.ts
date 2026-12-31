@@ -119,6 +119,7 @@ export class View {
     }
     for (const e of evs) this.event(e, t)
     this.prints.flush(); this.puffs.flush(); this.path.update(f); this.sea.update(f)
+    this.crowd.pixelHeight.value=this.post.rt.viewport.w
     c.getWorldDirection(_d); const tan = Math.tan(c.fov * .00872665) * Math.hypot(1, c.aspect); this.crowd.update(f.birds, c.position, _d, tan, 15, U.uFocus.value, t, f.mood==='storm'&&f.moodK>0)
     this.shelf?.update(c.position,_d,tan,f.under)
     this.puffs.mesh.visible=t<this.puffs.liveUntil

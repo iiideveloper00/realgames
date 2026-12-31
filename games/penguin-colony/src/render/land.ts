@@ -4,19 +4,39 @@ import { scatter } from './scatter'
 import * as THREE from 'three'
 import type { PlaceId } from '../contract'
 import { BERGS, CRACK_W, HOLES, crackZ, edgeZ, fbm, ground, hash, iceUnder, noise, trailX, type Berg } from '../field'
-import { FRAG, VERT, mat } from './glsl'
+import { FRAG, VERT, LIT_FRAG, LIT_VERT, mat } from './glsl'
 
 const LVS = VERT + /* glsl */`in float ice; out vec3 vW,vN; out float vIce; void main(){ vW=(modelMatrix*vec4(position,1.)).xyz; vN=normal; vIce=ice; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`
 /** 雪：低太陽的長藍影、風刻紋、閃、貼地吹雪；裸冰的地方透青 */
-const SNOW = FRAG + /* glsl */`
-in vec3 vW,vN; in float vIce; uniform float uEdge; uniform vec3 uHole[3];
-float edgeAt(float x){ return 1.6*sin(x*.11)+1.1*sin(x*.31+1.)+.35*sin(x*.83+2.)+.16*sin(x*2.1); }
+const snowVS=LIT_VERT + /* glsl */`
+in float ice; out vec3 vW,vN; out float vIce; out vec2 vWind;
 void main(){
+  vW=(modelMatrix*vec4(position,1.)).xyz; vN=normal; vIce=ice;
+  lightingAt(vW,vN,.05);
+  vec2 wd=normalize(uWind.xy+1e-4);
+  vWind=vec2(dot(vW.xz,wd),dot(vW.xz,vec2(-wd.y,wd.x)));
+  gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);
+}`
+// Only coastal strips intersect the scalloped coast or breathing holes.
+const coast = /* glsl */`
+  for(int i=0;i<3;i++){
+    vec2 q=vW.xz-uHole[i].xy;
+    float radius=length(q);
+    if(radius>1.085*uHole[i].z)continue;
+    float a=atan(q.y,q.x);
+    if(radius<uHole[i].z*(1.+.05*sin(a*5.)+.035*sin(a*11.+2.)))discard;
+  }
+  float x=vW.x;
+  if(vW.z<1.6*sin(x*.11)+1.1*sin(x*.31+1.)+.35*sin(x*.83+2.)+.16*sin(x*2.1)-.25)discard;`
+const snowFS = (colony:boolean,openings=false)=>LIT_FRAG + /* glsl */`
+in vec3 vW,vN; in float vIce; in vec2 vWind; uniform vec3 uHole[3];
+void main(){
+  ${openings?coast:''}
   vec3 V0=uEye-vW; float d=length(V0); vec3 V=V0/d;
-  if(uEdge<.5&&hiddenByStorm(vW,d)){put(fogged(vec3(0.),vW),1.);return;}
-  if(uEdge>.5){ for(int i=0;i<3;i++){ vec2 q=vW.xz-uHole[i].xy; float radius=length(q); if(radius>1.085*uHole[i].z)continue; float a=atan(q.y,q.x); if(radius<uHole[i].z*(1.+.05*sin(a*5.)+.035*sin(a*11.+2.))) discard; } if(vW.z<edgeAt(vW.x)-.25) discard; }
-  vec2 wd=normalize(uWind.xy+1e-4); mat2 R=mat2(.92,.39,-.39,.92); vec2 uv=vW.xz*R; // 風刻紋順著盛行風
+  if(vHaze.a>.9995){put(vHaze.rgb,1.);return;}
+  mat2 R=mat2(.92,.39,-.39,.92); vec2 uv=vW.xz*R;
   float nr=1.-smoothstep(4.,22.,d), md=1.-smoothstep(28.,128.,d);
+  nr*=smoothstep(.02,.045,nr);
   vec3 field=texture(uNoiseT,vW.xz*.013).rgb;
   vec2 warp=(field.rb-.5)*.24;
   // 材質本身已順風拉長。讓兩層雪脊略為交錯，在平坦處漸隱。
@@ -29,13 +49,14 @@ void main(){
   vec4 s3=surface(1.,(uv*mat2(.97,.24,-.24,.97))*.071-bend*.085);
   float crust=smoothstep(.28,.69,field.r+s1.b*.27-.145);
   float ic=sat(vIce+(s3.b-.5)*.67+.18*(crust-.6));
+  float iceWeight=smoothstep(.02,.045,ic);
   vec2 iceUV=uv*.093+warp*.21,crackUV=vW.xz*.09+warp*.19;
   vec2 ix=dFdx(iceUV),iy=dFdy(iceUV),cx=dFdx(crackUV),cy=dFdy(crackUV);
   vec4 iceRelief=vec4(.5);
   float crack=0.;
-  if(ic>0.){
-    iceRelief=textureGrad(uSurface,vec3(iceUV,3.),ix,iy);
-    crack=textureGrad(uIceT,crackUV,cx,cy).r;
+  if(ic>.02){
+    iceRelief=mix(iceRelief,textureGrad(uSurface,vec3(iceUV,3.),ix,iy),iceWeight);
+    crack=textureGrad(uIceT,crackUV,cx,cy).r*iceWeight;
   }
   // Steeper lee faces and a sheltered trough, using the signed drift slopes.
   float crest=smoothstep(.54,.76,s1.b)*md*drift;
@@ -47,9 +68,10 @@ void main(){
   snow*=.99+md*((s1.b-.54)*.32*drift+crest*.046)+nr*(s2.b-.52)*.22;
   snow*=1.-.08*md*smoothstep(.035,.21,-g.y);
   vec3 icec=mix(vec3(.082,.24,.38),vec3(.36,.64,.79),iceRelief.b)+vec3(.5,.62,.66)*crack;
-  float ndl=dot(N,uSun), sh=sunlit(vW,vN,.05); float dif=sat((ndl+.06)/1.06);
+  float ndl=dot(N,uSun), sh=shadowAt(vShadowN,vShadowF); float dif=sat((ndl+.06)/1.06);
   // 逆光時雪會透光、被掃過的邊緣特別亮
-  float back=pow(sat(dot(-V,uSun)),4.)*sat(.6-ndl)*sh; vec3 L=uSunC*(dif*sh*.32+back*.125);
+  float rim=sat(dot(-V,uSun)); rim*=rim;
+  float back=rim*rim*sat(.6-ndl)*sh; vec3 L=uSunC*(dif*sh*.32+back*.125);
   vec3 A=ambient(N)*(.80+.28*(s1.b-.5)*md+.16*(s2.b-.5)*nr); vec3 al=mix(snow,icec,ic); vec3 c=al*(L+A*mix(vec3(.70,.88,1.14),vec3(1.),sh));
   // 閃：只有近處、只有照得到太陽的
   float nh=sat(dot(N,normalize(uSun+V)));
@@ -57,16 +79,17 @@ void main(){
   // In noise.ktx2 the alpha peaks below the sparkle threshold from mip 4.
   // Test the footprint before reading a minified grain on grazing surfaces.
   float footprint=max(dot(dx,dx),dot(dy,dy));
-  if(nr>0.&&ic<1.&&footprint<.0025){
+  if(nr*(1.-ic)>.02&&footprint<.0025){
     vec3 grain=textureGrad(uNoiseT,uv*.32,dx*.32,dy*.32).bga;
     float sparkle=smoothstep(.68,.88,grain.z)*smoothstep(.69,.98,grain.x+dot(V.xz,g)*.58);
-    c+=(uSunC*sh*.66+uSky*.32)*(1.-ic)*sparkle*nr*(.49+back);
+    c+=(uSunC*sh*.66+uSky*.32)*(1.-ic)*sparkle*nr*(.49+back)*smoothstep(.02,.04,nr*(1.-ic));
   }
   float sp=pow(nh,mix(240.,18.,rough)); c+=uSunC*sh*sp*mix(.045,.64,ic);
-  float fr=pow(1.-sat(dot(N,V)),5.);
-  c+=polar(reflect(-V,N),rough)*fr*mix(.10,.65,ic);
+  float grazing=1.-sat(dot(N,V)),g2=grazing*grazing,fr=g2*g2*grazing;
+  float reflectance=fr*mix(.10,.65,ic);
+  if(reflectance>.001)c+=polar(reflect(-V,N),rough)*reflectance*smoothstep(.001,.003,reflectance);
   c+=(uSky+uSunC*.25)*vec3(.30,.60,.83)*fr*back*(.45+ic);
-  if(uAurora>.001){
+  ${colony?`if(uAurora>.001){
     // A broad, rough reflection of the lower curtain in sky.ts, in the same coordinates.
     vec3 ray=reflect(-V,normalize(mix(vN,N,.24+.38*ic)));
     vec2 p=ray.xz/(max(.025,ray.y)+.16)*1.19;
@@ -75,12 +98,21 @@ void main(){
     float band=abs(fract((dot(p,vec2(.62,.38))+w*3.4+w2*.55)*.30)-.5)*2.;
     vec3 glow=mix(vec3(.055,.79,.48),vec3(.35,.19,.83),smoothstep(.11,.65,band));
     c+=glow*(1.-smoothstep(.02,.78,band))*uAurora*(.047+.11*ic+.038*fr)*(.65+s1.b)*(.51+.49*sh);
-  }
+  }`:''}
   // 貼地吹雪：一條一條往下風處跑
-  if(uWind.z>.02){ vec2 q=vec2(dot(vW.xz,wd),dot(vW.xz,vec2(-wd.y,wd.x))); float t=uTime*(3.+uWind.z*9.); float st=texture(uNoiseT,vec2(q.x*.035-t*.035,q.y*.21+sin(q.x*.12+uTime*.5)*.06)).r*texture(uNoiseT,vec2(q.x*.011-t*.017,q.y*.05)).r; float k=smoothstep(.24,.52,st)*uWind.z*(1.-ic*.4)*smoothstep(1.2,5.,d); vec3 sc=uSunC*.26*mix(.4,1.,sh)+uSky*.62+uGnd*.3; c=mix(c,sc,sat(k*1.05)); }
+  float wind=uWind.z*(1.-ic*.4)*smoothstep(1.2,5.,d);
+  vec2 gust=vec2(vWind.x*.035,vWind.y*.21+sin(vWind.x*.12+uTime*.5)*.06);
+  vec2 wx=dFdx(gust),wy=dFdy(gust),flow=vWind*vec2(.011,.05);
+  vec2 fx=dFdx(flow),fy=dFdy(flow);
+  if(wind>.02){
+    float t=uTime*(3.+uWind.z*9.);
+    float st=textureGrad(uNoiseT,gust-vec2(t*.035,0.),wx,wy).r*textureGrad(uNoiseT,flow-vec2(t*.017,0.),fx,fy).r;
+    vec3 sc=uSunC*.26*mix(.4,1.,sh)+uSky*.62+uGnd*.3;
+    c=mix(c,sc,sat(smoothstep(.24,.52,st)*wind*smoothstep(.02,.04,wind)*1.05));
+  }
   if(uRip.z>=0.){ float q=length(vW.xz-uRip.xy)-uRip.z; c+=vec3(1.,.5,.15)*exp(-q*q*1.6)*uRip.w*.10; }
   if(uWarmth.w>0.){float wq=exp(-dot(vW.xz-uWarmth.xy,vW.xz-uWarmth.xy)/(uWarmth.z*uWarmth.z+.01)*1.6); c+=al*vec3(1.,.44,.13)*wq*uWarmth.w*.16;}
-  put(fogged(c,vW),1.); }`
+  put(hazed(c),1.); }`
 
 /** 冰山與冰壁：上面積雪，側面一層一層的壓縮冰，薄的地方透青光 */
 const BVS = VERT + /* glsl */`in vec3 bpos; in vec4 bdat; out vec3 vW,vN,vL; out float vS; void main(){ float a=bdat.w*6.2832; vec3 p=position*bdat.xyz; p.xz=rot(a)*p.xz; vec3 n=normal/bdat.xyz; n.xz=rot(a)*n.xz; vW=p+bpos; vN=normalize(n); vL=position; vS=bdat.y; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`
@@ -200,8 +232,8 @@ function bergMesh(list: Berg[], place: PlaceId, kind: number, v: number, light: 
   g.setAttribute('bpos', new THREE.InstancedBufferAttribute(p, 3)); g.setAttribute('bdat', new THREE.InstancedBufferAttribute(d, 4)); const m = mat(BVS, BFS, { side: THREE.DoubleSide }), o = new THREE.Mesh(g, m), dm = depthMat(true, light), s = new THREE.Mesh(g, dm); o.frustumCulled = s.frustumCulled = false; o.userData.top=1; land.add(o); cast.add(s); bin.geos.push(g); bin.mats.push(m, dm)
 }
 export function buildLand(place: PlaceId, light: { value: THREE.Matrix4 }, scanned=false): Land {
-  const group = new THREE.Group(), casters = new THREE.Group(), bin: Part = { o: group, geos: [], mats: [] }, holes = { uHole: { value: HOLES.map((h) => new THREE.Vector3(h.x, h.z, h.r)) }, uEdge: { value: place === 'edge' ? 1 : 0 } }
-  const m = mat(LVS, SNOW, { u: holes }); bin.mats.push(m); let ms: THREE.Mesh[], bounds: [number, number, number, number], water: THREE.Mesh | null = null
+  const group = new THREE.Group(), casters = new THREE.Group(), bin: Part = { o: group, geos: [], mats: [] }, holes = { uHole: { value: HOLES.map((h) => new THREE.Vector3(h.x, h.z, h.r)) } }
+  const m = mat(snowVS, snowFS(place==='colony')); bin.mats.push(m); let ms: THREE.Mesh[], bounds: [number, number, number, number], water: THREE.Mesh | null = null
   const put = (o: THREE.Mesh, cast = false) => { group.add(o); bin.geos.push(o.geometry); bin.mats.push(o.material as THREE.Material); if (cast) { const d = depthMat(false, light), s = new THREE.Mesh(o.geometry, d); s.frustumCulled = false; casters.add(s); bin.mats.push(d) } }
   if (place === 'march') {
     const vs: number[] = []; for (let z = -70; z < 420;) { vs.push(z); z += z < -8 ? 3 : z > 168 && z < 176.5 ? .28 : z > 310 ? 4 : .95 } const h = (x: number, z: number) => ground('march', x, z)
@@ -212,6 +244,11 @@ export function buildLand(place: PlaceId, light: { value: THREE.Matrix4 }, scann
   } else {
     const vs: number[] = []; for (let z = -4.2; z < 260;) { vs.push(z); z += z < 46 ? .7 : 2.2 * (1 + (z - 46) * .02) } const top = (x: number, z: number) => { let g = ground('edge', x, z); for (const h of HOLES) if (g < .6 && Math.hypot(x - h.x, z - h.z) < h.r * 1.3) g = .95; return z < edgeZ(x) ? .84 : Math.max(g, .8) }
     ms = grid(spread(12, .8, 200, 1.2), vs, (u, v) => [u, v], top, (x, z) => .9 * Math.max(0, noise(x * .08 + 8, z * .08) - .30) * 1.7, 30, m); bounds = [-70, 70, -25, 110]
+    const cut=mat(snowVS,snowFS(false,true),{u:holes})
+    for(const o of ms){
+      const {min,max}=o.geometry.boundingBox!
+      if(min.z<3.21||HOLES.some(h=>min.z<=h.z+1.085*h.r&&max.z>=h.z-1.085*h.r))o.material=cut
+    }
     // 冰緣的厚邊與洞壁
     const wall = (pts: [number, number][], close: boolean) => { const P: number[] = [], D: number[] = [], ix: number[] = [], K = 7, n = pts.length; for (let j = 0; j <= K; j++) pts.forEach(([x, z], i) => { const y0 = .86, t = j / K, y1 = iceUnder(x, z) - .1, y = y0 + (y1 - y0) * t, [ax, az] = pts[close ? (i + 1) % n : Math.min(n - 1, i + 1)], [bx, bz] = pts[close ? (i + n - 1) % n : Math.max(0, i - 1)], l = Math.hypot(ax - bx, az - bz) || 1, k = .30 * fbm(x * .8 + z * .5, y * 1.3, 3) + (t > .3 && t < .45 ? .22 : 0); P.push(x + (az - bz) / l * k * -1, y, z + (ax - bx) / l * k); D.push(y0 - y); if (j < K && (close || i < n - 1)) { const q = j * n + i, r = j * n + (i + 1) % n; ix.push(q, q + n, r, r, q + n, r + n) } }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('ice', new THREE.Float32BufferAttribute(D, 1)); g.setIndex(ix); g.computeVertexNormals(); put(new THREE.Mesh(g, mat(LVS, EFS, { side: THREE.DoubleSide }))) }
     const line: [number, number][] = []; for (let x = -150; x <= 150; x += Math.abs(x) < 24 ? .7 : 3) line.push([x, edgeZ(x) - .25]); wall(line, false)

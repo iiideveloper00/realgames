@@ -24,26 +24,33 @@ uniform highp sampler2DArray uSurface,uPolar;
 uniform vec3 uSeason;
 vec4 surface(float id,vec2 uv){return texture(uSurface,vec3(uv,id));}
  uniform sampler2DShadow uShN,uShF; uniform mat4 uMN,uMF;`
-export const FRAG = decl + /* glsl */`
+const skyLight = /* glsl */`
+vec3 skyAt(vec3 d){ float h=max(d.y,0.); vec3 c=mix(uHor,uZen,1.-exp(-h*4.2)); float g=max(dot(d,uSun),0.); return c+uGlow*(pow(g,6.)*.35+pow(g,40.)*.6)*smoothstep(-.06,.05,d.y); }
+`
+export const FRAG = decl + skyLight + /* glsl */`
 out vec4 oC;
 #define sat(x) clamp(x,0.,1.)
 float tap(sampler2DShadow s, vec3 p){ return texture(s,p); }
 /** 太陽照不照得到：近的四次取樣，遠的一次 */
-float sunlit(vec3 w, vec3 n, float bias){
-  vec3 q=w+n*bias; vec4 a=uMN*vec4(q,1.); vec3 p=a.xyz*.5+.5; vec4 b=uMF*vec4(w+n*(bias+.25),1.); vec3 f=b.xyz*.5+.5; float far=1.;
+float shadowAt(vec3 a, vec3 b){
+  vec3 p=a*.5+.5, f=b*.5+.5; float far=1.;
   if(f.x>0.&&f.x<1.&&f.y>0.&&f.y<1.&&f.z<1.){ far=tap(uShF,f); }
   if(far<=0.)return 0.;
   vec2 m=abs(a.xy); float k=1.-smoothstep(.86,1.,max(m.x,m.y)); if(k<=0.||p.z>1.) return far; const float e=.8/1024.;
   float s=(tap(uShN,p+vec3(e,e,0))+tap(uShN,p+vec3(-e,e,0))+tap(uShN,p+vec3(e,-e,0))+tap(uShN,p+vec3(-e,-e,0)))*.25; return min(far,mix(1.,s,k)); }
+float sunlit(vec3 w, vec3 n, float bias){
+  return shadowAt((uMN*vec4(w+n*bias,1.)).xyz,(uMF*vec4(w+n*(bias+.25),1.)).xyz);
+}
 /** 環境光：上藍下反光，朝地平線亮的那側偏暖 */
 vec3 ambient(vec3 n){ vec3 c=mix(uGnd,uSky,n.y*.5+.5); vec2 s=normalize(uSun.xz+1e-4); return c+uHor*.22*(1.-abs(n.y))*(.65+.35*dot(n.xz,s)); }
-vec3 skyAt(vec3 d){ float h=max(d.y,0.); vec3 c=mix(uHor,uZen,1.-exp(-h*4.2)); float g=max(dot(d,uSun),0.); return c+uGlow*(pow(g,6.)*.35+pow(g,40.)*.6)*smoothstep(-.06,.05,d.y); }
 vec3 polar(vec3 d,float rough){
   if(uSeason.x<0.)return skyAt(d);
   vec2 uv=vec2(atan(d.x,d.z)*.15915494,asin(clamp(d.y,-1.,1.))*.31830989)+.5;
   float level=floor(clamp(rough,0.,1.)*2.+.5);
-  vec3 a=texture(uPolar,vec3(uv,uSeason.x+level)).rgb;
-  if(uSeason.z>0.)a=mix(a,texture(uPolar,vec3(uv,uSeason.y+level)).rgb,uSeason.z);
+  // Roughness selects an array slice. There are no mip levels, and the
+  // snow reflectance test may diverge across neighbouring fragments.
+  vec3 a=textureLod(uPolar,vec3(uv,uSeason.x+level),0.).rgb;
+  if(uSeason.z>0.)a=mix(a,textureLod(uPolar,vec3(uv,uSeason.y+level),0.).rgb,uSeason.z);
   return a*a*9.;
 }
 // Beyond 7.6 optical depths the storm transmits less than 0.05% of the surface.
@@ -72,6 +79,31 @@ export const VERT = decl + /* glsl */`
 in vec3 position; in vec3 normal; uniform mat4 viewMatrix, projectionMatrix, modelMatrix;
 #define sat(x) clamp(x,0.,1.)
 mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
+`
+// Orthographic shadow coordinates are affine, including the normal bias.
+// Interpolate premultiplied aerial haze so clear vertices never tint a face.
+export const LIT_VERT = VERT + skyLight + /* glsl */`
+out vec3 vShadowN,vShadowF;
+out vec4 vHaze;
+void lightingAt(vec3 w,vec3 n,float bias){
+  vShadowN=(uMN*vec4(w+n*bias,1.)).xyz;
+  vShadowF=(uMF*vec4(w+n*(bias+.25),1.)).xyz;
+  vec3 delta=w-uEye;
+  float d=length(delta);
+  vHaze=vec4(0.);
+  if(d>uFog.w&&uUnder<.5){
+    vec3 r=delta/d;
+    float density=uFog.x*exp(-max(min(uEye.y,w.y),0.)*uFog.y);
+    float a=1.-exp(-(d-uFog.w)*(1.-uFog.z*.55*(1.-smoothstep(6.,18.,d)))*density);
+    vec3 f=mix(uFogC,skyAt(vec3(r.x,max(r.y,.02),r.z)),.55*(1.-uFog.z));
+    vHaze=vec4(f*a,a);
+  }
+}
+`
+export const LIT_FRAG = FRAG + /* glsl */`
+in vec3 vShadowN,vShadowF;
+in vec4 vHaze;
+vec3 hazed(vec3 c){return c*(1.-vHaze.a)+vHaze.rgb;}
 `
 /** 只寫深度的影子 */
 export const DEPTH_F = 'precision highp float; out vec4 o; void main(){ o=vec4(1.); }'
